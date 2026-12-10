@@ -17,6 +17,7 @@ from pgdorm.migrate._catalog._models import (
     PartitionSnapshot,
     TableSnapshot,
     TemporalSnapshot,
+    TriggerSnapshot,
     UniqueSnapshot,
     normalize_sql_expr,
 )
@@ -30,6 +31,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgNamespace,
     PgPartitionedTable,
     PgPolicy,
+    PgTrigger,
     PgType,
 )
 from pgdorm.migrate._catalog._pooler import (
@@ -285,6 +287,30 @@ def _match_type_tables(
     ]
 
 
+def _build_triggers(
+    trg_rows: Sequence[ResultRow], rel_name_by_oid: Mapping[int, tuple[str, str]]
+) -> tuple[TriggerSnapshot, ...]:
+    out: list[TriggerSnapshot] = []
+    for row in trg_rows:
+        schema, tbl_name = rel_name_by_oid[as_int(row[0])]
+        out.append(
+            TriggerSnapshot(
+                schema=schema,
+                table=tbl_name,
+                name=str(row[1]),
+                definition=str(row[2] or ""),
+            )
+        )
+    return tuple(sorted(out, key=lambda tr: tr.key))
+
+
+def _collect_policies(rows: Sequence[ResultRow]) -> dict[int, tuple[str, ...]]:
+    policies_raw: dict[int, list[str]] = defaultdict(list)
+    for relid_r, polname_r in rows:
+        policies_raw[as_int(relid_r)].append(str(polname_r))
+    return {k: tuple(v) for k, v in policies_raw.items()}
+
+
 async def _introspect_target_schemas(
     conn: Pool | Transaction,
     schemas: Sequence[str],
@@ -297,21 +323,20 @@ async def _introspect_target_schemas(
     if not schemas:  # pragma: no cover
         return SchemaSnapshot(schema=default_schema, schemas=(), tables={})
 
-    # Wave 1 (1 RTT): namespaces, tables, views, and extension owners across all target schemas.
-    existing, rel_rows, ext_owned_oids, exts, views = await fetch_schemas_rels_and_exts(
-        conn, schemas
-    )
-    if multi_schema and not existing:
+    # Pass 1 (1 RTT): namespaces, tables, views, routines, and extension owners across all schemas.
+    disc = await fetch_schemas_rels_and_exts(conn, schemas)
+    if multi_schema and not disc.existing:
         return SchemaSnapshot(schema=default_schema, schemas=(), tables={}, extensions=())
 
-    target_rels = _filter_target_rels(rel_rows, ignore_tables, ext_owned_oids)
+    target_rels = _filter_target_rels(disc.rels, ignore_tables, disc.ext_owners)
     if not target_rels:
         return SchemaSnapshot(
             schema=default_schema,
-            schemas=existing if multi_schema else (),
+            schemas=disc.existing if multi_schema else (),
             tables={},
-            extensions=exts,
-            views=views,
+            extensions=disc.extensions,
+            functions=disc.functions,
+            views=disc.views,
         )
 
     table_oids = [r.oid for r in target_rels]
@@ -324,7 +349,7 @@ async def _introspect_target_schemas(
         single_schema=None if multi_schema else default_schema,
     )
 
-    # Wave 2 (1 RTT): fuse ALL pg_catalog reads + TypeTable seed reads across ALL schemas.
+    # Pass 2 (1 RTT): fuse ALL pg_catalog reads + TypeTable seed reads across ALL schemas.
     seed_handles: list[tuple[tuple[str, str], PipeHandle[ResultRow]]] = []
     async with catalog_pipeline(conn) as pipe:
         h_attrs = pipe.add(
@@ -441,6 +466,16 @@ async def _introspect_target_schemas(
             .where(PgPolicy.polrelid.in_any(table_oids))
             .order_by(PgPolicy.polname.asc())
         )
+        h_triggers = pipe.add(
+            select(PgTrigger)
+            .columns(
+                PgTrigger.tgrelid,
+                PgTrigger.tgname,
+                func("pg_catalog.pg_get_triggerdef", PgTrigger.oid),
+            )
+            .where(PgTrigger.tgrelid.in_any(table_oids) & (PgTrigger.tgisinternal == _FALSE))
+            .order_by(PgTrigger.tgrelid.asc(), PgTrigger.tgname.asc())
+        )
         for key, tbl in matched_tts:
             pk_c = tbl.__pg_columns__[f"{tbl.__pg_table__}_id"]
             cd_c = tbl.__pg_columns__["code"]
@@ -453,10 +488,7 @@ async def _introspect_target_schemas(
     await _resolve_external_fk_targets(conn, con_rows, rel_name_by_oid, attname_by_rel)
 
     pk_order, pk_names, nn_by_col, cons_by_rel, con_idx_oids = index_constraints(con_rows)
-    idxs_by_rel, nnd_by_idx_oid = index_rows_by_rel(h_idxs.all(), con_idx_oids, ext_owned_oids)
-    policies_raw: dict[int, list[str]] = defaultdict(list)
-    for relid_r, polname_r in h_policies.all():
-        policies_raw[as_int(relid_r)].append(str(polname_r))
+    idxs_by_rel, nnd_by_idx_oid = index_rows_by_rel(h_idxs.all(), con_idx_oids, disc.ext_owners)
     tbl_comments, schema_comment = extract_comments(
         h_tbl_comments.all(), h_schema_comment.all() if h_schema_comment is not None else ()
     )
@@ -477,7 +509,7 @@ async def _introspect_target_schemas(
             key: tuple(sorted((str(r[0]), str(r[1])) for r in h.all())) for key, h in seed_handles
         },
         tbl_comments=tbl_comments,
-        policies_by_rel={k: tuple(v) for k, v in policies_raw.items()},
+        policies_by_rel=_collect_policies(h_policies.all()),
     )
     tables = {
         (f"{rel.schema}.{rel.relname}" if multi_schema else rel.relname): _build_table_snapshot(
@@ -487,12 +519,14 @@ async def _introspect_target_schemas(
     }
     return SchemaSnapshot(
         schema=default_schema,
-        schemas=existing if multi_schema else (),
+        schemas=disc.existing if multi_schema else (),
         tables=tables,
         view_dependencies=parse_view_deps(h_vdeps.all(), rel_name_by_oid, attname_by_rel),
-        extensions=exts,
+        extensions=disc.extensions,
         schema_comment=schema_comment,
-        views=views,
+        functions=disc.functions,
+        views=disc.views,
+        triggers=_build_triggers(h_triggers.all(), rel_name_by_oid),
     )
 
 

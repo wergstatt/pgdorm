@@ -122,11 +122,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -178,7 +188,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -218,11 +233,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -245,11 +270,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -301,7 +336,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -362,7 +402,7 @@ SELECT pg_class.relname, idx_cls.relname, pg_index.indkey, pg_index.indnkeyatts,
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class ON pg_index.indrelid = pg_class.oid
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND idx_cls.relname = ANY($2)
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1)
 -- [8]
 COMMIT
 
@@ -384,11 +424,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -440,7 +490,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -547,11 +602,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -603,7 +668,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -643,11 +713,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -699,7 +779,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -736,11 +821,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -792,7 +887,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -837,11 +937,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -893,7 +1003,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -954,7 +1069,7 @@ SELECT pg_class.relname, idx_cls.relname, pg_index.indkey, pg_index.indnkeyatts,
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class ON pg_index.indrelid = pg_class.oid
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND idx_cls.relname = ANY($2)
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1)
 -- [8]
 COMMIT
 
@@ -976,11 +1091,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1032,7 +1157,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -1123,11 +1253,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1179,7 +1319,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -1219,11 +1364,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1275,7 +1430,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -1335,7 +1495,7 @@ SELECT pg_class.relname, idx_cls.relname, pg_index.indkey, pg_index.indnkeyatts,
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class ON pg_index.indrelid = pg_class.oid
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND idx_cls.relname = ANY($2)
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1)
 -- [8]
 COMMIT
 
@@ -1357,11 +1517,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1413,7 +1583,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -1458,11 +1633,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1514,7 +1699,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -1596,11 +1786,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1652,7 +1852,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -1702,7 +1907,7 @@ ORDER BY migration_id ASC
 SELECT migration_step_id, migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, executed_at, error_detail
 FROM _pgdorm.migration_step
 WHERE migration_id = $1
-ORDER BY step_index ASC
+ORDER BY migration_step_id ASC
 
 -- flush 72 · 1 RTT
 -- [1] → 3 rows
@@ -1752,11 +1957,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1808,7 +2023,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -1831,11 +2051,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1887,7 +2117,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -1926,11 +2161,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -1982,7 +2227,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -2005,11 +2255,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -2061,7 +2321,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -2142,11 +2407,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -2198,7 +2473,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -2246,11 +2526,21 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [4] → 348 rows
+-- [4]
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC
+-- [5] → 348 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1
--- [5] → 4 rows
+-- [6] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
@@ -2302,7 +2592,12 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [10] → 4 rows
+-- [10]
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC
+-- [11] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC

@@ -258,7 +258,7 @@ async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_adopting_legacy_schemas -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 300 statements in 59 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 320 statements in 59 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -285,7 +285,7 @@ CREATE TABLE IF NOT EXISTS public.bunks (
     REFERENCES public.room_kinds (id) ON DELETE RESTRICT
 );
 
--- ── round trip 4 · 5 statements pipelined ──
+-- ── round trip 4 · 6 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -303,6 +303,15 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 2 rows
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC;
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -312,7 +321,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 5 · 10 statements pipelined ──
+-- ── round trip 5 · 11 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -359,6 +368,10 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC;
 
 -- ── round trip 6 · 5 statements pipelined ──
 SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition, pg_class.reltuples
@@ -463,7 +476,7 @@ FROM pg_catalog.pg_depend
 WHERE objid = ANY($1) AND deptype = ANY($2);
 -- → 4 rows
 
--- ── round trip 12 · 5 statements pipelined ──
+-- ── round trip 12 · 6 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -481,6 +494,15 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 2 rows
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC;
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -490,7 +512,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- … 258 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
+-- … 275 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
 ```
 
 </details>

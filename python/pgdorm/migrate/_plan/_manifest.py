@@ -54,6 +54,16 @@ from pgdorm.routine import SqlFunction
 from pgdorm.view import View
 
 MIGRATION_JSON_SCHEMA_VERSION: Final[int] = 1
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _opt_sha256(data: Mapping[str, JsonValue], key: str) -> str | None:
+    val = opt_str(data, key)
+    if val is not None and not _SHA256_HEX_RE.match(val):
+        raise MigrationError(
+            f"Invalid SHA-256 hex digest for {key!r} in migration manifest: {val!r}"
+        )
+    return val
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -150,18 +160,23 @@ class Migration:
         ops = tuple(_decode_op_item(item) for item in raw_ops)
         if verify_checksum:
             _verify_manifest_checksum(data, version=version, title=title, ops=ops)
-        return cls(
-            version=version,
-            title=title,
-            ops=ops,
-            before_snapshot_hash=opt_str(data, "before_snapshot_hash"),
-            after_snapshot_hash=opt_str(data, "after_snapshot_hash"),
-        )
+        before_hash = _opt_sha256(data, "before_snapshot_hash")
+        after_hash = _opt_sha256(data, "after_snapshot_hash")
+        try:
+            return cls(
+                version=version,
+                title=title,
+                ops=ops,
+                before_snapshot_hash=before_hash,
+                after_snapshot_hash=after_hash,
+            )
+        except ValueError as exc:
+            raise MigrationError(f"Invalid migration manifest metadata: {exc}") from exc
 
     @classmethod
     def from_json(cls, raw: str, *, verify_checksum: bool = True) -> Migration:
         try:
-            parsed: JsonValue = json.loads(raw)
+            parsed: JsonValue = json.loads(raw.removeprefix("\ufeff"))
         except json.JSONDecodeError as exc:
             raise MigrationError(f"Invalid migration JSON: {exc}") from exc
         if not isinstance(parsed, Mapping):

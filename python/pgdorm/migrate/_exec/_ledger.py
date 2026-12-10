@@ -41,7 +41,17 @@ from pgdorm.migrate._exec._schema import (
     MigrationStepRecord,
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots, op_to_dict
-from pgdorm.query import Insert, Returning, Select, Update, currval, insert, select, update
+from pgdorm.query import (
+    Insert,
+    Returning,
+    Select,
+    Update,
+    currval,
+    insert,
+    not_exists,
+    select,
+    update,
+)
 from pgdorm.runtime import Pool, ReadPool, Transaction
 
 _PGDORM_TYPE_TABLES = tuple(t for t in PGDORM_LEDGER_TABLES if t.__pg_is_type_table__)
@@ -367,9 +377,10 @@ async def fail_migration(
 async def begin_rollback(
     pool: Pool, *, target_schema: str, migration_id: int, lease_seconds: int = 300
 ) -> MigrationRecord:
-    """Reclaim expired leases and transition an APPLIED row to RUNNING for rollback in 1 RTT."""
+    """Reclaim expired leases and transition the latest APPLIED row to RUNNING in 1 RTT."""
     await ensure_pgdorm_schema(pool)
     now_utc = datetime.now(UTC)
+    newer = MigrationRecord.alias("newer")
     claim = (
         update(MigrationRecord)
         .set(
@@ -380,6 +391,13 @@ async def begin_rollback(
         .where(
             (MigrationRecord.migration_id == migration_id)
             & (MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED)
+            & not_exists(
+                select(newer).where(
+                    (newer.target_schema == target_schema)
+                    & (newer.migration_status_type_id == MigrationStatusType.APPLIED)
+                    & (newer.migration_id > migration_id)
+                )
+            )
         )
         .returning(MigrationRecord)
     )
@@ -393,8 +411,8 @@ async def begin_rollback(
         ) from exc
     if not (rows := claimed.all()):
         raise MigrationLockError(
-            f"Migration id={migration_id} is no longer in APPLIED state "
-            "(concurrent rollback or state change)."
+            f"Migration id={migration_id} is no longer in APPLIED state or has been superseded "
+            "by a newer applied migration (concurrent upgrade, rollback, or state change)."
         )
     return rows[0]
 
@@ -463,35 +481,39 @@ async def abort_rollback(
     )
 
 
-async def find_dirty_failed_migration(
+async def list_applied_and_dirty_failed(
     pool: Pool,
     *,
     target_schema: str,
-    latest_applied_id: int,
     include_forward_partial: bool = True,
-) -> MigrationRecord | None:
-    """Return any newer FAILED migration with partial DDL, non-tx steps, or failed rollback."""
-    failed_q = (
+) -> tuple[list[MigrationRecord], MigrationRecord | None]:
+    """Read APPLIED history and detect any newer dirty FAILED migration in 1 RTT."""
+    query = (
         select(MigrationRecord)
         .where(
             (MigrationRecord.target_schema == target_schema)
-            & (MigrationRecord.migration_status_type_id == MigrationStatusType.FAILED)
-            & (MigrationRecord.migration_id > latest_applied_id)
+            & MigrationRecord.migration_status_type_id.in_any(
+                [MigrationStatusType.APPLIED, MigrationStatusType.FAILED]
+            )
         )
-        .order_by(MigrationRecord.migration_id.desc())
+        .order_by(MigrationRecord.migration_id.asc())
     )
-    failed_rows = await read_ledger(pool, lambda: pool.all(failed_q), [])
-    for rec in failed_rows:
+    rows = await read_ledger(pool, lambda: pool.all(query), [])
+    applied = [r for r in rows if r.migration_status_type_id is MigrationStatusType.APPLIED]
+    latest_id = applied[-1].migration_id if applied else 0
+    for rec in reversed(rows):
+        if rec.migration_id <= latest_id:
+            break
         if rec.schema_snapshot:
-            return rec
+            return applied, rec
         if include_forward_partial:
             steps = await migration_steps(pool, migration_id=rec.migration_id)
             if any(
                 s.migration_status_type_id is MigrationStatusType.APPLIED or not s.transactional
                 for s in steps
             ):
-                return rec
-    return None
+                return applied, rec
+    return applied, None
 
 
 async def record_baseline(

@@ -144,12 +144,12 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
 
 <!-- dorm:wire assimilating_legacy_hostel -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 160 statements in 36 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 170 statements in 36 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/assimilating_legacy_hostel.sql
 
--- ── round trip 1 · 5 statements pipelined ──
+-- ── round trip 1 · 6 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -167,6 +167,15 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 2 rows
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC;
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -176,7 +185,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 2 · 10 statements pipelined ──
+-- ── round trip 2 · 11 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -223,6 +232,10 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC;
 
 -- ── round trip 3 · 5 statements pipelined ──
 SELECT pg_class.oid, pg_class.relname, pg_class.relkind, pg_class.relispartition, pg_class.reltuples
@@ -326,7 +339,7 @@ FROM pg_catalog.pg_depend
 WHERE objid = ANY($1) AND deptype = ANY($2);
 -- → 4 rows
 
--- ── round trip 9 · 5 statements pipelined ──
+-- ── round trip 9 · 6 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -344,6 +357,15 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 2 rows
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC;
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -353,55 +375,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 10 · 10 statements pipelined ──
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
-FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC;
--- → 5 rows
-SELECT oid, pg_catalog.obj_description(oid, $1)
-FROM pg_catalog.pg_class
-WHERE oid = ANY($2);
--- → 1 row
-SELECT pg_catalog.obj_description(oid, $1)
-FROM pg_catalog.pg_namespace
-WHERE nspname = $2;
--- → 1 row
-SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
-FROM pg_catalog.pg_attrdef
-WHERE adrelid = ANY($1);
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
-FROM pg_catalog.pg_constraint
-WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
-ORDER BY conname ASC;
--- → 6 rows
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
-FROM pg_catalog.pg_index
-JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
-WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
-ORDER BY idx_cls.relname ASC;
--- → 1 row
-SELECT partrelid, partstrat, partattrs
-FROM pg_catalog.pg_partitioned_table
-WHERE partrelid = ANY($1);
-SELECT view_nsp.nspname, view_cls.relname, view_cls.relkind, pg_depend.refobjid, pg_depend.refobjsubid
-FROM pg_catalog.pg_depend
-JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
-JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
-JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
-WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3);
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1;
--- → 186 rows
-SELECT polrelid, polname
-FROM pg_catalog.pg_policy
-WHERE polrelid = ANY($1)
-ORDER BY polname ASC;
-
--- … 111 more statements in examples/__wire__/assimilating_legacy_hostel.sql
+-- … 128 more statements in examples/__wire__/assimilating_legacy_hostel.sql
 ```
 
 </details>

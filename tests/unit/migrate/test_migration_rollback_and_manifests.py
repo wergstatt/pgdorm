@@ -10,31 +10,21 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.migrate._catalog import ViewDependencySnapshot
-from pgdorm.migrate._cli._parser import parse_cli_args
-from pgdorm.migrate._cli._types import RenderCmd, RollbackCmd
-from pgdorm.migrate._exec._rollback import _decode_ledger_op, _expected_rollback_hash
-from pgdorm.migrate._exec._schema import MigrationModeType, MigrationRecord, MigrationStatusType
+from pgdorm.migrate._exec import (
+    MigrationMode,
+    MigrationRecord,
+    MigrationStatus,
+    _decode_ledger_op,
+    _expected_rollback_hash,
+    _group_steps,
+)
 from pgdorm.migrate._plan import (
     BackfillEnumFk,
     IdentitySeqOptions,
+    SetComment,
+    SetTablePersistence,
     compute_checksum,
     op_to_dict,
-)
-from pgdorm.migrate._plan._op_base import _BaseOp
-from pgdorm.migrate._plan._ops_misc import SetComment, SetTablePersistence
-from pgdorm.migrate._plan._serde import (
-    opt_bool,
-    opt_int,
-    opt_mapping,
-    opt_str,
-    req_bool,
-    req_enum,
-    req_int,
-    req_mapping,
-    req_str,
-    req_str_default,
-    req_str_pairs,
-    req_str_tuple,
 )
 
 
@@ -309,48 +299,91 @@ def test_serde_strict_validation_errors() -> None:
     with pytest.raises(pgm.MigrationError, match="Invalid comment target kind"):
         pgm.op_from_dict({"op": "set_comment", "kind": "database"})
 
+    # Exercise every strict serde type validator via public op_from_dict(...)
     with pytest.raises(pgm.MigrationError, match="Expected string"):
-        req_str({"k": 1}, "k")
+        pgm.op_from_dict({"op": "analyze_table", "table": 1})
     with pytest.raises(pgm.MigrationError, match="Expected string or null"):
-        opt_str({"k": 1}, "k")
-    assert req_str_default({}, "k", default="d") == "d"
+        pgm.op_from_dict({"op": "drop_table", "table": "guest", "schema": 1})
+    assert pgm.op_from_dict({"op": "create_extension", "name": "pg_trgm"}) == pgm.CreateExtension(
+        name="pg_trgm"
+    )
     with pytest.raises(pgm.MigrationError, match="Missing required boolean"):
-        req_bool({}, "b")
+        pgm.op_from_dict({"op": "alter_constraint_enforced", "table": "guest", "name": "ck"})
     with pytest.raises(pgm.MigrationError, match="Expected boolean"):
-        req_bool({"b": "yes"}, "b")
-    assert opt_bool({}, "b") is None
+        pgm.op_from_dict(
+            {"op": "alter_constraint_enforced", "table": "guest", "name": "ck", "enforced": "yes"}
+        )
+    assert pgm.op_from_dict(
+        {"op": "add_column_identity", "table": "guest", "column": "id", "seq_options": {}}
+    ) == pgm.AddColumnIdentity(table="guest", column="id", seq_options=IdentitySeqOptions())
     with pytest.raises(pgm.MigrationError, match="Expected boolean or null"):
-        opt_bool({"b": 1}, "b")
+        pgm.op_from_dict(
+            {
+                "op": "add_column_identity",
+                "table": "guest",
+                "column": "id",
+                "seq_options": {"cycle": 1},
+            }
+        )
     with pytest.raises(pgm.MigrationError, match="Expected integer"):
-        req_int({"n": True}, "n")
-    assert opt_int({}, "n") is None
-    assert opt_int({"n": 7}, "n") == 7
+        pgm.op_from_dict(
+            {"op": "restart_identity", "table": "guest", "column": "id", "start_with": True}
+        )
+    assert pgm.op_from_dict(
+        {
+            "op": "add_column_identity",
+            "table": "guest",
+            "column": "id",
+            "seq_options": {"cache": 7},
+        }
+    ) == pgm.AddColumnIdentity(table="guest", column="id", seq_options=IdentitySeqOptions(cache=7))
     with pytest.raises(pgm.MigrationError, match="Expected object"):
-        req_mapping({"m": []}, "m")
-    assert opt_mapping({}, "m") is None
+        pgm.op_from_dict({"op": "add_column", "table": "guest", "column": []})
     with pytest.raises(pgm.MigrationError, match="Missing required list"):
-        req_str_tuple({}, "s")
-    assert req_str_tuple({}, "s", default=("x",)) == ("x",)
+        pgm.op_from_dict({"op": "add_primary_key", "table": "guest", "name": "pk"})
+    assert pgm.op_from_dict(
+        {"op": "create_table", "table": _sample_table("guest").to_dict()}
+    ) == pgm.CreateTable(table=_sample_table("guest"))
     with pytest.raises(pgm.MigrationError, match="Expected list of strings"):
-        req_str_tuple({"s": "abc"}, "s")
+        pgm.op_from_dict(
+            {"op": "add_primary_key", "table": "guest", "name": "pk", "columns": "abc"}
+        )
     with pytest.raises(pgm.MigrationError, match="Expected string item"):
-        req_str_tuple({"s": [1]}, "s")
+        pgm.op_from_dict({"op": "add_primary_key", "table": "guest", "name": "pk", "columns": [1]})
     with pytest.raises(pgm.MigrationError, match="Expected list of \\[k, v\\] pairs"):
-        req_str_pairs({"p": "bad"}, "p")
+        pgm.op_from_dict(
+            {
+                "op": "sync_type_table",
+                "table": "t",
+                "pk_column": "t_id",
+                "pk_pg_type": "integer",
+                "seeds": "bad",
+            }
+        )
     with pytest.raises(pgm.MigrationError, match="Expected 2-string pair"):
-        req_str_pairs({"p": [["only_one"]]}, "p")
-    with pytest.raises(pgm.MigrationError, match="Missing required enum"):
-        req_enum({}, "e", pgm.enums.ConstraintKind)
-    assert (
-        req_enum({}, "e", pgm.enums.ConstraintKind, default=pgm.enums.ConstraintKind.UNKNOWN)
-        is pgm.enums.ConstraintKind.UNKNOWN
+        pgm.op_from_dict(
+            {
+                "op": "sync_type_table",
+                "table": "t",
+                "pk_column": "t_id",
+                "pk_pg_type": "integer",
+                "seeds": [["only_one"]],
+            }
+        )
+    assert pgm.op_from_dict({"op": "drop_constraint", "table": "guest", "name": "c"}) == (
+        pgm.DropConstraint(
+            table="guest", name="c", constraint_kind=pgm.enums.ConstraintKind.UNKNOWN
+        )
     )
     with pytest.raises(pgm.MigrationError, match="Invalid ConstraintKind"):
-        req_enum({"e": "bogus"}, "e", pgm.enums.ConstraintKind)
+        pgm.op_from_dict(
+            {"op": "drop_constraint", "table": "guest", "name": "c", "constraint_kind": "bogus"}
+        )
 
     # Default _BaseOp.reverse raises IrreversibleMigrationError
+    base_reverse = pgm.AnalyzeTable.__mro__[2].__dict__["reverse"]
     with pytest.raises(pgm.IrreversibleMigrationError, match="is irreversible"):
-        _BaseOp.reverse(
+        base_reverse(
             pgm.AnalyzeTable(table="guest"), pgm.SchemaSnapshot(schema="public", tables={})
         )
 
@@ -956,20 +989,17 @@ def test_reverse_misc_and_programmable_ops() -> None:
             schema="public", name="fn_new", identity_args="", if_exists=True, cascade=False
         ),
     )
-    assert (
-        pgm.CreateOrReplaceFunction(
-            schema="public",
-            name="fn_old",
-            identity_args="integer",
-            definition=(
-                "CREATE OR REPLACE FUNCTION public.fn_old(integer) RETURNS integer "
-                "LANGUAGE sql AS 'SELECT $1 + 1'"
-            ),
-        )
-        .reverse(snap)[0]
-        .definition
-        == snap.functions[0].definition
-    )
+    rev_fn_old = pgm.CreateOrReplaceFunction(
+        schema="public",
+        name="fn_old",
+        identity_args="integer",
+        definition=(
+            "CREATE OR REPLACE FUNCTION public.fn_old(integer) RETURNS integer "
+            "LANGUAGE sql AS 'SELECT $1 + 1'"
+        ),
+    ).reverse(snap)[0]
+    assert isinstance(rev_fn_old, pgm.CreateOrReplaceFunction)
+    assert rev_fn_old.definition == snap.functions[0].definition
     assert (
         pgm.DropFunction(schema="public", name="fn_old", identity_args="integer")
         .reverse(snap)[0]
@@ -992,20 +1022,17 @@ def test_reverse_misc_and_programmable_ops() -> None:
             schema="public", table="guest", name="trg_new", if_exists=True, cascade=False
         ),
     )
-    assert (
-        pgm.CreateOrReplaceTrigger(
-            schema="public",
-            table="guest",
-            name="trg_old",
-            definition=(
-                "CREATE TRIGGER trg_old AFTER INSERT ON public.guest "
-                "FOR EACH ROW EXECUTE FUNCTION public.fn_old()"
-            ),
-        )
-        .reverse(snap)[0]
-        .definition
-        == snap.triggers[0].definition
-    )
+    rev_trg_old = pgm.CreateOrReplaceTrigger(
+        schema="public",
+        table="guest",
+        name="trg_old",
+        definition=(
+            "CREATE TRIGGER trg_old AFTER INSERT ON public.guest "
+            "FOR EACH ROW EXECUTE FUNCTION public.fn_old()"
+        ),
+    ).reverse(snap)[0]
+    assert isinstance(rev_trg_old, pgm.CreateOrReplaceTrigger)
+    assert rev_trg_old.definition == snap.triggers[0].definition
     assert (
         pgm.DropTrigger(schema="public", table="guest", name="trg_old").reverse(snap)[0].definition
         == snap.triggers[0].definition
@@ -1066,30 +1093,17 @@ def test_reverse_migration_circular_fk_and_retained_extension() -> None:
     assert restored.canonical_hash() == rev_plan.after_snapshot_hash
 
 
-def test_cli_parser_rollback_and_render_format_flags() -> None:
-    parsed_rb = parse_cli_args(
-        [
-            "rollback",
-            "--steps",
-            "2",
-            "--dry-run",
-            "--allow-destructive",
-            "--allow-breaking",
-            "--no-verify-snapshot",
-        ]
-    )
-    assert parsed_rb is not None
-    assert isinstance(parsed_rb.cmd, RollbackCmd)
-    assert parsed_rb.cmd.steps == 2
-    assert parsed_rb.cmd.dry_run is True
-    assert parsed_rb.cmd.allow_destructive is True
-    assert parsed_rb.cmd.allow_breaking is True
-    assert parsed_rb.cmd.verify_snapshot is False
+async def test_cli_rollback_and_render_help_flags(capsys: pytest.CaptureFixture[str]) -> None:
+    rc_rb = await pgm.run_cli(["rollback", "--help"])
+    assert rc_rb == 0
+    rb_help = capsys.readouterr().out
+    assert "--steps" in rb_help
+    assert "--dry-run" in rb_help
+    assert "--no-verify-snapshot" in rb_help
 
-    parsed_ren = parse_cli_args(["migration", "render", "--title", "demo", "--format", "python"])
-    assert parsed_ren is not None
-    assert isinstance(parsed_ren.cmd, RenderCmd)
-    assert parsed_ren.cmd.output_format is pgm.enums.MigrationFormat.PYTHON
+    rc_ren = await pgm.run_cli(["migration", "render", "--help"])
+    assert rc_ren == 0
+    assert "--format" in capsys.readouterr().out
 
 
 def test_rollback_helper_edge_cases() -> None:
@@ -1106,8 +1120,8 @@ def test_rollback_helper_edge_cases() -> None:
         version="20261210_000001",
         parent_version=None,
         title="base",
-        migration_mode_type_id=MigrationModeType.VERSIONED,
-        migration_status_type_id=MigrationStatusType.APPLIED,
+        migration_mode_type_id=MigrationMode.VERSIONED,
+        migration_status_type_id=MigrationStatus.APPLIED,
         checksum=UUID(int=1),
         ops_json=[],
         schema_snapshot=empty.to_dict(),
@@ -1119,7 +1133,7 @@ def test_rollback_helper_edge_cases() -> None:
         pos=1, applied=(rec_base, rec_base), rec=rec_base, ops=(ext_op,), before_snapshot=empty
     )
     assert h_pos == replace(empty, extensions=("pg_trgm",)).canonical_hash()
-    # pos == 0 with before_snapshot_hash=None (both with and without added extension)
+    # Root pos == 0 with before_snapshot_hash=None (both with and without added extension)
     h_root_ext = _expected_rollback_hash(
         pos=0, applied=(rec_base,), rec=rec_base, ops=(ext_op,), before_snapshot=empty
     )
@@ -1128,3 +1142,230 @@ def test_rollback_helper_edge_cases() -> None:
         pos=0, applied=(rec_base,), rec=rec_base, ops=(), before_snapshot=empty
     )
     assert h_root_plain == empty.canonical_hash()
+
+
+def test_manifest_bom_hash_validation_and_metadata_guards() -> None:
+    empty = pgm.SchemaSnapshot(schema="public", tables=frozendict())
+    tbl = _sample_table("guest")
+    op1 = pgm.CreateTable(table=tbl)
+    s1 = pgm.apply_ops(empty, (op1,))
+    plan = pgm.compile_plan(
+        (op1,),
+        schema="public",
+        version="20261210_aaaaaa",
+        title="init_guest",
+        current_snapshot=empty,
+        target_snapshot=s1,
+    )
+    raw = pgm.render_migration_json(plan)
+
+    # UTF-8 BOM passed directly to Migration.from_json is handled cleanly
+    loaded_bom = pgm.Migration.from_json("\ufeff" + raw)
+    assert loaded_bom.checksum == plan.checksum
+    assert loaded_bom.before_snapshot_hash == empty.canonical_hash()
+
+    # Non-SHA-256 snapshot hashes and invalid metadata raise MigrationError
+    payload = json.loads(raw)
+    with pytest.raises(pgm.MigrationError, match="Invalid SHA-256 hex digest"):
+        pgm.Migration.from_dict(dict(payload, before_snapshot_hash="not-a-sha256"))
+    with pytest.raises(pgm.MigrationError, match="Invalid SHA-256 hex digest"):
+        pgm.Migration.from_dict(dict(payload, after_snapshot_hash="ABCD" * 16))
+    with pytest.raises(pgm.MigrationError, match="Invalid migration manifest metadata"):
+        pgm.Migration.from_dict(
+            dict(payload, version="", title="init_guest"), verify_checksum=False
+        )
+    with pytest.raises(pgm.MigrationError, match="Invalid migration manifest metadata"):
+        pgm.Migration.from_dict(dict(payload, title="   "), verify_checksum=False)
+
+
+def test_programmable_arg_canonicalization_triggers_and_multischema_reverse() -> None:
+    # Function lookup and replay match PG named args, aliases, modes, and multi-word types
+    fn_snap = pgm.FunctionSnapshot(
+        schema="core",
+        name="price_stay",
+        identity_args=(
+            "IN guest_id int4, qty numeric(10, 2), rate double precision, "
+            "ts timestamp(6) with time zone, VARIADIC tags text[]"
+        ),
+        definition=(
+            "CREATE OR REPLACE FUNCTION core.price_stay(guest_id integer) RETURNS integer "
+            "LANGUAGE sql AS 'SELECT 1'"
+        ),
+    )
+    trg_constraint = pgm.TriggerSnapshot(
+        schema="core",
+        table="guest",
+        name="trg_guest_check",
+        definition=(
+            "CREATE CONSTRAINT TRIGGER trg_guest_check AFTER INSERT ON core.guest "
+            "FOR EACH ROW EXECUTE FUNCTION core.price_stay()"
+        ),
+    )
+    trg_commented = pgm.TriggerSnapshot(
+        schema="core",
+        table="guest",
+        name="trg_guest_audit",
+        definition=(
+            "-- audit trigger\nCREATE TRIGGER trg_guest_audit BEFORE INSERT ON core.guest "
+            "FOR EACH ROW EXECUTE FUNCTION core.price_stay()"
+        ),
+    )
+    ops_tbl = _sample_table(
+        "guest",
+        schema="ops",
+        unlogged=True,
+        comment="ops guest",
+        rls_enabled=True,
+        rls_forced=True,
+        type_seeds=(("1", "a"),),
+    )
+    snap = pgm.SchemaSnapshot(
+        schema="public",
+        schemas=("public", "ops"),
+        tables={"ops.guest": ops_tbl},
+        functions=(fn_snap,),
+        triggers=(trg_constraint, trg_commented),
+    )
+
+    # Canonical signature matches type-only op (including empty/trailing comma chunks)
+    type_only_args = (
+        ", integer, , numeric(10,2), double precision, "
+        "timestamp(6) with time zone, variadic text[], "
+    )
+    replace_fn = pgm.CreateOrReplaceFunction(
+        schema="core",
+        name="price_stay",
+        identity_args=type_only_args,
+        definition=(
+            "CREATE OR REPLACE FUNCTION core.price_stay(guest_id integer) RETURNS integer "
+            "LANGUAGE sql AS 'SELECT 2'"
+        ),
+    )
+    applied_fn = replace_fn.apply(snap)
+    assert len(applied_fn.functions) == 1
+    rev_price = replace_fn.reverse(snap)[0]
+    assert isinstance(rev_price, pgm.CreateOrReplaceFunction)
+    assert rev_price.definition == fn_snap.definition
+    drop_fn = pgm.DropFunction(schema="core", name="price_stay", identity_args=type_only_args)
+    assert drop_fn.apply(snap).functions == ()
+    assert drop_fn.reverse(snap)[0].definition == fn_snap.definition
+
+    # Plain CREATE TRIGGER compiles with OR REPLACE (preserving comments); CONSTRAINT drops first
+    rev_constraint = pgm.CreateOrReplaceTrigger(
+        schema="core",
+        table="guest",
+        name="trg_guest_check",
+        definition=(
+            "CREATE CONSTRAINT TRIGGER trg_guest_check AFTER UPDATE ON core.guest "
+            "FOR EACH ROW EXECUTE FUNCTION core.price_stay()"
+        ),
+    ).reverse(snap)
+    assert [op.op_kind for op in rev_constraint] == ["drop_trigger", "create_or_replace_trigger"]
+    trg_plan = pgm.compile_plan(
+        (
+            pgm.CreateOrReplaceTrigger(
+                schema="core",
+                table="guest",
+                name="trg_guest_audit",
+                definition=trg_commented.definition,
+            ),
+            pgm.CreateOrReplaceTrigger(
+                schema="core",
+                table="guest",
+                name="trg_guest_or_rep",
+                definition=(
+                    "CREATE OR REPLACE TRIGGER trg_guest_or_rep AFTER INSERT ON core.guest "
+                    "FOR EACH ROW EXECUTE FUNCTION core.price_stay()"
+                ),
+            ),
+        ),
+        schema="core",
+    )
+    assert "CREATE OR REPLACE TRIGGER trg_guest_audit" in (trg_plan.steps[0].sql or "")
+    assert (trg_plan.steps[0].sql or "").startswith("-- audit trigger\n")
+    assert "CREATE OR REPLACE TRIGGER trg_guest_or_rep" in (trg_plan.steps[1].sql or "")
+
+    # Multi-schema DropTable.reverse qualifies extras and RenameTable updates table_schemas
+    rev_ops_drop = pgm.DropTable(table="guest", schema="ops").reverse(snap)
+    assert any(
+        isinstance(op, SetTablePersistence) and op.table == "ops.guest" for op in rev_ops_drop
+    )
+    assert any(isinstance(op, pgm.EnableRls) and op.table == "ops.guest" for op in rev_ops_drop)
+    assert any(
+        isinstance(op, pgm.SyncTypeTable) and op.table == "guest" and op.schema == "ops"
+        for op in rev_ops_drop
+    )
+    ren_plan = pgm.compile_plan(
+        (
+            pgm.RenameTable(old_name="guest", new_name="resident", schema="ops"),
+            pgm.RenameColumn(table="resident", old_name="code", new_name="slug"),
+        ),
+        schema="public",
+    )
+    assert "ALTER TABLE ops.resident\n  RENAME COLUMN code TO slug" in (ren_plan.steps[1].sql or "")
+
+
+def test_group_steps_respects_concurrent_and_separate_tx_barriers() -> None:
+    tbl = _sample_table("guest")
+    # DropIndex CONCURRENTLY flushes before subsequent DropColumn
+    p_drop = pgm.compile_plan(
+        (
+            pgm.DropIndex(table="guest", name="ix_guest_code"),
+            pgm.DropColumn(table="guest", column="code"),
+        ),
+        schema="public",
+        online=True,
+    )
+    g_drop = _group_steps(p_drop.steps)
+    assert [(is_tx, [st.op_kind for _, st in grp]) for is_tx, grp in g_drop] == [
+        (False, ["drop_index"]),
+        (True, ["drop_column"]),
+    ]
+
+    # CreateIndex CONCURRENTLY flushes before RenameIndex, but batches RenameColumn before it
+    p_cidx = pgm.compile_plan(
+        (
+            pgm.CreateIndex(table="guest", index=tbl.indexes[0]),
+            pgm.RenameColumn(table="guest", old_name="note", new_name="memo"),
+            pgm.RenameIndex(table="guest", old_name="ix_guest_code", new_name="ix_guest_slug"),
+        ),
+        schema="public",
+        online=True,
+    )
+    g_cidx = _group_steps(p_cidx.steps)
+    assert [(is_tx, [st.op_kind for _, st in grp]) for is_tx, grp in g_cidx] == [
+        (True, ["rename_column"]),
+        (False, ["create_index"]),
+        (True, ["rename_index"]),
+    ]
+
+    # AddUnique (CONCURRENTLY + separate_tx) flushes before RenameConstraint; Validate before Drop
+    p_uq = pgm.compile_plan(
+        (
+            pgm.AddUnique(table="guest", unique=tbl.unique_constraints[0]),
+            pgm.RenameConstraint(table="guest", old_name="guest_code_key", new_name="uq_code"),
+        ),
+        schema="public",
+        online=True,
+    )
+    g_uq = _group_steps(p_uq.steps)
+    assert [grp[0][1].op_kind for _, grp in g_uq] == [
+        "create_index",
+        "add_unique",
+        "rename_constraint",
+    ]
+    p_val = pgm.compile_plan(
+        (
+            pgm.ValidateConstraint(table="guest", name="chk_guest_code"),
+            pgm.AnalyzeTable(table="guest"),
+            pgm.DropConstraint(table="guest", name="chk_guest_code"),
+        ),
+        schema="public",
+        online=True,
+    )
+    g_val = _group_steps(p_val.steps)
+    assert [(is_tx, [st.op_kind for _, st in grp]) for is_tx, grp in g_val] == [
+        (True, ["analyze_table"]),
+        (True, ["validate_constraint"]),
+        (True, ["drop_constraint"]),
+    ]

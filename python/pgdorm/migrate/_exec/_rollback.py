@@ -18,8 +18,7 @@ from pgdorm.migrate._exec._ledger import (
     complete_rollback,
     complete_rollback_in_tx,
     fail_migration,
-    find_dirty_failed_migration,
-    list_applied,
+    list_applied_and_dirty_failed,
 )
 from pgdorm.migrate._exec._schema import MigrationModeType, MigrationRecord
 from pgdorm.migrate._exec._step_exec import (
@@ -213,10 +212,13 @@ def _build_rollback_step_plan(
         before_snapshot = SchemaSnapshot.from_dict(applied[pos - 1].schema_snapshot)
     else:
         created_schemas = {op.schema for op in ops if isinstance(op, CreateSchema)}
-        rec_schemas = SchemaSnapshot.from_dict(rec.schema_snapshot).schemas
-        root_schemas = tuple(s for s in rec_schemas if s not in created_schemas)
+        rec_snap = SchemaSnapshot.from_dict(rec.schema_snapshot)
+        root_schemas = tuple(s for s in rec_snap.schemas if s not in created_schemas)
         before_snapshot = SchemaSnapshot(
-            schema=target_schema, schemas=root_schemas, tables=frozendict()
+            schema=target_schema,
+            schemas=root_schemas,
+            tables=frozendict(),
+            extensions=rec_snap.extensions,
         )
     rev_plan = reverse_migration(
         Migration(version=rec.version, title=rec.title, ops=ops),
@@ -252,13 +254,8 @@ async def plan_rollback(
     """Plan ledger-backed reverse migrations without acquiring locks or mutating PostgreSQL."""
     eff_steps, eff_to = _validate_rollback_args(steps, to)
     target_schema = resolve_schema(pool, schema)
-    applied = await list_applied(pool, target_schema=target_schema)
-    latest_id = applied[-1].migration_id if applied else 0
-    if (
-        dirty := await find_dirty_failed_migration(
-            pool, target_schema=target_schema, latest_applied_id=latest_id
-        )
-    ) is not None:
+    applied, dirty = await list_applied_and_dirty_failed(pool, target_schema=target_schema)
+    if dirty is not None:
         raise HistoryDivergenceError(
             f"Dirty failed migration {dirty.slug!r} (id={dirty.migration_id}) exists in schema "
             f"{target_schema!r}; inspect `pgdorm migration history` and `pgdorm drift` before "

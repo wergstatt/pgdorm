@@ -163,9 +163,13 @@ def compile_plan(
                 op, schema=eff_schema, online=online, is_new_table=is_new, op_hazards=op_hazards
             )
         )
-        if isinstance(op, RenameTable) and (eff_schema, op.old_name) in new_tables:
-            new_tables.remove((eff_schema, op.old_name))
-            new_tables.add((eff_schema, op.new_name))
+        if isinstance(op, RenameTable):
+            ren_schema = op.schema or eff_schema
+            if (ren_schema, op.old_name) in new_tables:
+                new_tables.remove((ren_schema, op.old_name))
+                new_tables.add((ren_schema, op.new_name))
+            table_schemas[f"{ren_schema}.{op.new_name}"] = ren_schema
+            table_schemas.setdefault(op.new_name, ren_schema)
 
     return MigrationPlan(
         version=ver,

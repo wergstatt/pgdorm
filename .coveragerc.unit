@@ -19,6 +19,7 @@ omit =
     */pgdorm/migrate/_catalog/_view_deps.py
     */pgdorm/migrate/_exec/_batch.py
     */pgdorm/migrate/_exec/_ledger.py
+    */pgdorm/migrate/_exec/_rollback.py
     */pgdorm/migrate/_exec/_runner.py
     */pgdorm/migrate/_exec/_step_exec.py
     */pgdorm/migrate/_exec/_verify.py

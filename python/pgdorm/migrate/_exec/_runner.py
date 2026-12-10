@@ -23,9 +23,9 @@ from pgdorm.migrate._exec._batch import (
     type_tables,
 )
 from pgdorm.migrate._exec._ledger import (
-    find_dirty_failed_migration,
     latest_applied,
     list_applied,
+    list_applied_and_dirty_failed,
     record_baseline,
 )
 from pgdorm.migrate._exec._schema import MigrationModeType, MigrationRecord
@@ -270,18 +270,8 @@ async def sync_schema(  # noqa: PLR0913
     return rec
 
 
-async def _guard_no_dirty_failed(
-    pool: Pool, *, target_schema: str, applied: Sequence[MigrationRecord]
-) -> None:
-    latest_id = applied[-1].migration_id if applied else 0
-    if (
-        dirty := await find_dirty_failed_migration(
-            pool,
-            target_schema=target_schema,
-            latest_applied_id=latest_id,
-            include_forward_partial=False,
-        )
-    ) is not None:
+def _raise_if_dirty_failed(dirty: MigrationRecord | None, *, target_schema: str) -> None:
+    if dirty is not None:
         raise HistoryDivergenceError(
             f"Dirty failed migration {dirty.slug!r} (id={dirty.migration_id}) exists in schema "
             f"{target_schema!r}; inspect `pgdorm migration history` and `pgdorm drift` before "
@@ -313,8 +303,10 @@ async def upgrade_schema(  # noqa: PLR0913
     """Mode B: apply ordered `pgm.Migration` values with checksum & snapshot hash verification."""
     require_write_pool(pool)
     target_schema = resolve_schema(pool, schema)
-    applied = await list_applied(pool, target_schema=target_schema)
-    await _guard_no_dirty_failed(pool, target_schema=target_schema, applied=applied)
+    applied, dirty = await list_applied_and_dirty_failed(
+        pool, target_schema=target_schema, include_forward_partial=False
+    )
+    _raise_if_dirty_failed(dirty, target_schema=target_schema)
     pending = resolve_pending_migrations(
         migrations,
         applied,

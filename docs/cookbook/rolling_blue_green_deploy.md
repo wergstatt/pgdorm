@@ -49,7 +49,7 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
         api_sync = pgm.sync_object_mirror(desk_snap, mirror_dir)
         api_chk = pgm.check_object_mirror(desk_snap, mirror_dir)
         print(f"python mirror: written={len(api_sync.written)} in_sync={api_chk.in_sync}")
-        # => python mirror: written=2 in_sync=True
+        # => python mirror: written=7 in_sync=True
 
         cli_dir = Path(tmp) / "cli_mirror"
         common = (
@@ -102,7 +102,7 @@ See the [CLI Reference](../reference/cli.md#objects-sync) for `--json` and `--no
 
 <!-- dorm:wire cookbook_rolling_blue_green_deploy -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 113 statements in 20 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 119 statements in 20 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -384,7 +384,7 @@ CREATE OR REPLACE TRIGGER tr_stamp_updated_at
   EXECUTE FUNCTION desk.stamp_updated_at_booking();
 COMMIT;
 
--- … 62 more statements in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
+-- … 68 more statements in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
 ```
 
 </details>
