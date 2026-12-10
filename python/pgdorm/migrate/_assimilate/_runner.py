@@ -161,7 +161,9 @@ async def plan_adoption(
     )
     extras = await introspect_catalog_extras(pool, target_schema, include_definitions=True)
     raw_desired = snapshot_from_tables(*tables, schema=target_schema)
-    canon_desired = await canonicalize_snapshot_with_pg(pool, raw_desired)
+    canon_desired = await canonicalize_snapshot_with_pg(
+        pool, raw_desired, installed_extensions=frozenset(live.extensions)
+    )
 
     ops = build_adoption_ops(
         live,

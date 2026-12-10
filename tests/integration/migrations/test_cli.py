@@ -551,3 +551,70 @@ async def test_cli_multischema_and_desc_expr_index_scaffold(
         assert f"schemas=({s1!r}, {s2!r})" in out_scaf
     finally:
         await pgm.apply_ddl(pg_db, pgm.DropSchema(schema=s2, if_exists=True, cascade=True))
+
+
+async def test_cli_upgrade_discovers_migrations_from_dir(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base_args = [
+        "--app",
+        "tests.integration.migrations.schema:CLI_APP",
+        "--dsn",
+        pg_db.dsn,
+        "--schema",
+        pg_db.schema,
+        "--pool-mode",
+        pg_info.pool_mode,
+    ]
+    # 1. Empty app.migrations and no migrations/ dir on disk -> applies 0 cleanly
+    monkeypatch.chdir(tmp_path)
+    rc, out, err = await _invoke(capsys, "migration", "upgrade", *base_args)
+    assert rc == 0, err
+    assert "Applied 0 migration(s)." in out
+
+    # 2. Explicit missing --dir fails cleanly with MigrationError (exit 1)
+    rc, _, err = await _invoke(
+        capsys, "migration", "upgrade", "--dir", str(tmp_path / "does_not_exist"), *base_args
+    )
+    assert rc == 1
+    assert "Migrations directory does not exist" in err
+
+    # 3. Render a JSON migration to a custom directory, then upgrade via `--dir`
+    custom_dir = tmp_path / "custom_migs"
+    rc, out, err = await _invoke(
+        capsys,
+        "migration",
+        "render",
+        "--title",
+        "dir_init",
+        "--out-dir",
+        str(custom_dir),
+        *base_args,
+    )
+    assert rc == 0, err
+    assert len(list(custom_dir.glob("*_dir_init.json"))) == 1
+
+    rc, out, err = await _invoke(
+        capsys, "migration", "upgrade", "--dir", str(custom_dir), *base_args, "--json"
+    )
+    assert rc == 0, err
+    rows = json.loads(out)
+    assert len(rows) == 1
+    assert rows[0]["title"] == "dir_init"
+
+    # 4. Rollback then auto-discover from default `migrations/` dir without `--dir`
+    rc, out, err = await _invoke(
+        capsys, "rollback", "--steps", "1", "--allow-destructive", *base_args
+    )
+    assert rc == 0, err
+    assert "Rolled back 1 migration(s)" in out
+
+    default_dir = tmp_path / "migrations"
+    custom_dir.rename(default_dir)
+    rc, out, err = await _invoke(capsys, "migration", "upgrade", *base_args)
+    assert rc == 0, err
+    assert "Applied 1 migration(s)." in out

@@ -297,6 +297,10 @@ pub(crate) fn extract_pred_tree(
     guards: &[ProbeBool],
     ctx: &mut ExtractCtx<'_, '_>,
 ) {
+    if ctx.env.is_group_by_expr(expr) {
+        extract_atomic_pred(expr, pred_kind, guards, ctx);
+        return;
+    }
     match expr {
         Expr::Binary {
             left,
@@ -329,38 +333,45 @@ pub(crate) fn extract_pred_tree(
         } => {
             extract_between_branches(expr, (val, low, high), pred_kind, guards, ctx);
         }
-        atom => {
-            let decision_id = ctx.catalog.next_decision_id();
-            let frag = render_expr_fragment(atom, ctx.qualify);
-            ctx.catalog.push_sql(
-                &mut ctx.stage.probes,
-                (decision_id, pred_kind),
-                "true",
-                frag.clone(),
-                format!("predicate `{frag}` is TRUE"),
-                ProbeBool::guarded(guards, ProbeBool::IsTrue(atom.clone())),
-            );
-            ctx.catalog.push_sql(
-                &mut ctx.stage.probes,
-                (decision_id, pred_kind),
-                "false",
-                frag.clone(),
-                format!("predicate `{frag}` is FALSE"),
-                ProbeBool::guarded(guards, ProbeBool::IsFalse(atom.clone())),
-            );
-            if expr_can_be_null(atom, ctx.env) {
-                ctx.catalog.push_sql(
-                    &mut ctx.stage.probes,
-                    (decision_id, pred_kind),
-                    "unknown",
-                    frag.clone(),
-                    format!("predicate `{frag}` is UNKNOWN (NULL)"),
-                    ProbeBool::guarded(guards, ProbeBool::IsNull(atom.clone())),
-                );
-            }
-            extract_expr_branches(atom, guards, ctx);
-        }
+        atom => extract_atomic_pred(atom, pred_kind, guards, ctx),
     }
+}
+
+fn extract_atomic_pred(
+    atom: &Expr,
+    pred_kind: SqlBranchKind,
+    guards: &[ProbeBool],
+    ctx: &mut ExtractCtx<'_, '_>,
+) {
+    let decision_id = ctx.catalog.next_decision_id();
+    let frag = render_expr_fragment(atom, ctx.qualify);
+    ctx.catalog.push_sql(
+        &mut ctx.stage.probes,
+        (decision_id, pred_kind),
+        "true",
+        frag.clone(),
+        format!("predicate `{frag}` is TRUE"),
+        ProbeBool::guarded(guards, ProbeBool::IsTrue(atom.clone())),
+    );
+    ctx.catalog.push_sql(
+        &mut ctx.stage.probes,
+        (decision_id, pred_kind),
+        "false",
+        frag.clone(),
+        format!("predicate `{frag}` is FALSE"),
+        ProbeBool::guarded(guards, ProbeBool::IsFalse(atom.clone())),
+    );
+    if expr_can_be_null(atom, ctx.env) {
+        ctx.catalog.push_sql(
+            &mut ctx.stage.probes,
+            (decision_id, pred_kind),
+            "unknown",
+            frag.clone(),
+            format!("predicate `{frag}` is UNKNOWN (NULL)"),
+            ProbeBool::guarded(guards, ProbeBool::IsNull(atom.clone())),
+        );
+    }
+    extract_expr_branches(atom, guards, ctx);
 }
 
 fn extract_between_branches(
@@ -439,6 +450,9 @@ pub(crate) fn extract_expr_branches(
     guards: &[ProbeBool],
     ctx: &mut ExtractCtx<'_, '_>,
 ) {
+    if ctx.env.is_group_by_expr(expr) {
+        return;
+    }
     match expr {
         Expr::Case { whens, else_expr } => {
             extract_case_branches(whens, else_expr.as_deref(), guards, ctx);

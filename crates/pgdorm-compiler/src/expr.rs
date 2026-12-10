@@ -7,6 +7,23 @@ use pgdorm_ir::Value;
 
 impl SqlWriter {
     pub(crate) fn write_expr(&mut self, expr: &Expr, parent_prec: u8, qualify_tables: bool) {
+        if let Some(pos) = self.group_by_cache.iter().position(|(ge, _)| ge == expr) {
+            if let Some(rendered) = self.group_by_cache[pos].1.clone() {
+                self.with_parens(parent_prec > 0, |w| w.push_str(&rendered));
+                return;
+            }
+            let saved = std::mem::take(&mut self.group_by_cache);
+            let start = self.sql.len();
+            self.write_expr(expr, 0, qualify_tables);
+            let rendered = self.sql[start..].to_owned();
+            self.group_by_cache = saved;
+            self.group_by_cache[pos].1 = Some(rendered);
+            if parent_prec > 0 {
+                self.sql.insert(start, '(');
+                self.sql.push(')');
+            }
+            return;
+        }
         match expr {
             Expr::Column { table, name } => {
                 if let (true, Some(t)) = (qualify_tables, table) {

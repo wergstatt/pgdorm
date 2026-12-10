@@ -4044,3 +4044,144 @@ fn coverage_cte_lateral_shadowing_dml_ctes_multiranges_and_xact_id_safety() {
         .iter()
         .any(|b| b.sql_fragment.contains("u_in.v = u_j.w")));
 }
+
+#[test]
+fn group_by_case_and_compound_expr_probes_avoid_ungrouped_columns() {
+    let schema = dorm_schema();
+    let i32_p = |n: i32| Expr::Param {
+        value: Value::Int4(n),
+        pg_type: PgType::Int4,
+    };
+    let str_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+
+    // 1) GROUP BY CASE expr echoed in SELECT and ORDER BY: branches probed pre-group only (no 42803).
+    let bucket_case = Expr::Case {
+        whens: vec![(
+            Expr::Binary {
+                left: Box::new(col(Some("room"), "capacity")),
+                op: BinOp::Gt,
+                right: Box::new(i32_p(2)),
+            },
+            str_p("large"),
+        )],
+        else_expr: Some(Box::new(str_p("small"))),
+    };
+    let mut sel = base_select("room");
+    sel.items = vec![
+        SelectItem::Expr {
+            expr: col(Some("room"), "name"),
+            alias: None,
+        },
+        SelectItem::Expr {
+            expr: bucket_case.clone(),
+            alias: Some("bucket".into()),
+        },
+        SelectItem::Expr {
+            expr: func("count", vec![Expr::Star]),
+            alias: Some("n".into()),
+        },
+    ];
+    sel.group_by = vec![
+        GroupByItem::Expr(col(Some("room"), "name")),
+        GroupByItem::Expr(bucket_case.clone()),
+    ];
+    sel.order_by = vec![OrderBy {
+        table: None,
+        column: String::new(),
+        descending: false,
+        nulls_first: false,
+        nulls_last: false,
+        expr: Some(bucket_case.clone()),
+    }];
+    let probe = compile_coverage_probe(&QueryAst::Select(Box::new(sel)), &schema).unwrap();
+    assert_eq!(probe.branches.len(), 2);
+    let sql = &probe.probe_query.as_ref().unwrap().sql;
+    assert!(
+        !sql.contains("GROUP BY"),
+        "expected flat pre-group probe only:\n{sql}"
+    );
+
+    // 2) Post-group HAVING + SELECT COALESCE wrapping a parameterized GROUP BY CASE expr +
+    //    compound boolean GROUP BY expr used directly in HAVING: shares $N params & stays valid SQL.
+    let nullable_case = Expr::Case {
+        whens: vec![(
+            Expr::Binary {
+                left: Box::new(col(Some("room"), "capacity")),
+                op: BinOp::Eq,
+                right: Box::new(i32_p(4)),
+            },
+            str_p("quad"),
+        )],
+        else_expr: None,
+    };
+    let compound_gb = Expr::Binary {
+        left: Box::new(Expr::Binary {
+            left: Box::new(col(Some("room"), "capacity")),
+            op: BinOp::Gt,
+            right: Box::new(i32_p(1)),
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::Binary {
+            left: Box::new(col(Some("room"), "capacity")),
+            op: BinOp::Lt,
+            right: Box::new(i32_p(10)),
+        }),
+    };
+    let mut wrapped = base_select("room");
+    wrapped.items = vec![
+        SelectItem::Expr {
+            expr: func("coalesce", vec![nullable_case.clone(), str_p("other")]),
+            alias: Some("label".into()),
+        },
+        SelectItem::Expr {
+            expr: func("count", vec![Expr::Star]),
+            alias: Some("n".into()),
+        },
+    ];
+    wrapped.group_by = vec![
+        GroupByItem::Expr(nullable_case.clone()),
+        GroupByItem::Expr(compound_gb.clone()),
+    ];
+    wrapped.having = Some(Expr::Binary {
+        left: Box::new(compound_gb),
+        op: BinOp::And,
+        right: Box::new(Expr::Binary {
+            left: Box::new(nullable_case),
+            op: BinOp::Eq,
+            right: Box::new(str_p("quad")),
+        }),
+    });
+    let wrapped_probe =
+        compile_coverage_probe(&QueryAst::Select(Box::new(wrapped)), &schema).unwrap();
+    let wrapped_sql = &wrapped_probe.probe_query.as_ref().unwrap().sql;
+    // In grouped stages (_cov_p1 / _cov_p2), the CASE expression must reuse the same $N param
+    // between the SELECT probe list and GROUP BY so PostgreSQL accepts it without 42803.
+    let grouped_part = wrapped_sql.split("_cov_p1 AS").nth(1).unwrap();
+    assert!(
+        !grouped_part.contains("((capacity = $"),
+        "must not split GROUP BY CASE into ungrouped column predicate:\n{grouped_part}"
+    );
+    assert!(
+        grouped_part.contains("GROUP BY CASE WHEN capacity = $"),
+        "expected cached CASE in GROUP BY:\n{grouped_part}"
+    );
+    // Verify the exact same CASE parameter appears in both SELECT probes and GROUP BY of _cov_p1.
+    let p1 = grouped_part.split("_cov_p2 AS").next().unwrap();
+    let gb_start = p1.find("GROUP BY ").unwrap();
+    let select_part = &p1[..gb_start];
+    let gb_case_prefix = "CASE WHEN capacity = $";
+    let case_in_gb = &p1[gb_start..];
+    let idx_in_gb = case_in_gb.find(gb_case_prefix).unwrap() + gb_case_prefix.len();
+    let param_num: String = case_in_gb[idx_in_gb..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    let expected_case = format!("CASE WHEN capacity = ${param_num} ");
+    assert!(
+        select_part.contains(&expected_case),
+        "expected SELECT probe to reuse {expected_case} from GROUP BY:\n{p1}"
+    );
+}

@@ -63,6 +63,7 @@ from pgdorm.model._table_builder import (
     register_mixin_specs,
     seed_inherited_columns,
     validate_default_filters,
+    validate_table_class_attrs,
     validate_table_subclass_kwargs,
 )
 from pgdorm.model._type_table import TypeTable
@@ -175,6 +176,7 @@ class Table(metaclass=TableMeta):
         validate_unlogged_table(cls.__name__, unlogged=unlogged, temp=temp, partitioned=False)
         resolved_schema = schema if schema is not None else find_abstract_schema(cls.__mro__, Table)
         validate_table_subclass_kwargs(cls.__name__, cls.__module__, resolved_schema, kwargs)
+        validate_table_class_attrs(cls.__name__, cls.__dict__)
         super().__init_subclass__(**kwargs)
         cls._reset_class_state(
             abstract=abstract,

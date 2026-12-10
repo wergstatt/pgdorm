@@ -58,7 +58,7 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonObject:
                 "generated_expr": normalize_sql_expr(c.generated_expr),
                 "generated_stored": c.generated_stored,
             }
-            for c in tbl.columns
+            for c in sorted(tbl.columns, key=lambda c: c.name)
         ],
         "primary_key_columns": list(tbl.pk_columns()),
         "foreign_keys": [

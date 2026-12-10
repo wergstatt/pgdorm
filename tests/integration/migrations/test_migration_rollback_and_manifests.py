@@ -977,3 +977,169 @@ async def test_run_python_failure_concurrent_rollback_toctou_and_root_extensions
         await pgm.plan_rollback(
             pg_db, steps=1, schema=s, migrations=(m1, m2, m3_oneway, m4_single, m5_multi)
         )
+
+
+async def test_after_snapshot_hash_gist_default_opclass_and_mid_class_add_column(
+    pg_db: TestDB,
+) -> None:
+    from pgdorm.model import auto_nn_ident
+
+    s = pg_db.schema
+    empty = await pgm.introspect_schema(pg_db, s)
+
+    # 0. When pg_trgm is not yet installed, canonicalization preserves gin_trgm_ops without error.
+    trgm_tbl = pgm.TableSnapshot(
+        name="trgm_probe",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="trgm_probe_id",
+                pg_type="bigint",
+                nullable=False,
+                primary_key=True,
+                identity=True,
+            ),
+            pgm.ColumnSnapshot(name="label", pg_type="text", nullable=False),
+        ),
+        primary_key_columns=("trgm_probe_id",),
+        indexes=(
+            pgm.IndexSnapshot(
+                name="ix_trgm_probe_label",
+                columns=("label",),
+                using="gin",
+                opclass="gin_trgm_ops",
+            ),
+        ),
+    )
+    canon_trgm = await pgm.canonicalize_snapshot_with_pg(
+        pg_db,
+        pgm.SchemaSnapshot(schema=s, tables={"trgm_probe": trgm_tbl}),
+        installed_extensions=frozenset(),
+    )
+    assert canon_trgm.tables["trgm_probe"].indexes[0].opclass == "gin_trgm_ops"
+
+    # 1. Table with GiST default opclass ("inet_ops") on cidr/inet columns:
+    #    canonicalization strips PG's default opclass so after_snapshot_hash matches live PG
+    #    and subsequent diffs produce zero spurious index churn.
+    net_tbl = pgm.TableSnapshot(
+        name="network_prefix",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="network_prefix_id",
+                pg_type="bigint",
+                nullable=False,
+                primary_key=True,
+                identity=True,
+            ),
+            pgm.ColumnSnapshot(name="prefix", pg_type="cidr", nullable=False),
+            pgm.ColumnSnapshot(name="gateway", pg_type="inet", nullable=True),
+            pgm.ColumnSnapshot(
+                name="description", pg_type="text", nullable=False, default_sql="''"
+            ),
+        ),
+        primary_key_columns=("network_prefix_id",),
+        indexes=(
+            pgm.IndexSnapshot(
+                name="ix_network_prefix_prefix_gist",
+                columns=("prefix",),
+                using="gist",
+                opclass="inet_ops",
+            ),
+            pgm.IndexSnapshot(
+                name="ix_network_prefix_gateway_gist",
+                columns=("gateway",),
+                using="gist",
+                opclass="inet_ops",
+            ),
+        ),
+    )
+    raw_v1 = pgm.SchemaSnapshot(schema=s, tables={"network_prefix": net_tbl})
+    canon_v1 = await pgm.canonicalize_snapshot_with_pg(
+        pg_db, raw_v1, installed_extensions=frozenset(empty.extensions)
+    )
+    assert all(ix.opclass is None for ix in canon_v1.tables["network_prefix"].indexes)
+
+    ops_v1 = pgm.diff_snapshots(empty, raw_v1, canonical_desired=canon_v1)
+    after_v1 = replace(canon_v1, extensions=empty.extensions)
+    plan_v1 = pgm.compile_plan(
+        ops_v1,
+        schema=s,
+        version="20261210_510001",
+        title="create_network_prefix",
+        current_snapshot=empty,
+        target_snapshot=after_v1,
+    )
+    m1 = pgm.Migration(
+        version=plan_v1.version,
+        title=plan_v1.title,
+        ops=plan_v1.ops,
+        before_snapshot_hash=plan_v1.before_snapshot_hash,
+        after_snapshot_hash=plan_v1.after_snapshot_hash,
+    )
+    applied1 = await pgm.upgrade_schema(pg_db, (m1,), schema=s)
+    assert len(applied1) == 1
+
+    live_v1 = await pgm.introspect_schema(pg_db, s)
+    assert pgm.diff_snapshots(live_v1, raw_v1, canonical_desired=canon_v1) == ()
+    assert (await pgm.check_drift(pg_db, schema=s)).in_sync
+
+    # 2. Adding nullable + NOT NULL (with default + named constraint) columns in the MIDDLE
+    #    of the table snapshot must match live PG's appended ADD COLUMN order.
+    mid_nn_col = pgm.ColumnSnapshot(
+        name="priority_weight",
+        pg_type="bigint",
+        nullable=False,
+        not_null_constraint=auto_nn_ident("network_prefix", "priority_weight"),
+        default_sql="1",
+    )
+    mid_null_col = pgm.ColumnSnapshot(
+        name="certified_by",
+        pg_type="character varying(250)",
+        nullable=True,
+    )
+    net_tbl_v2 = replace(
+        net_tbl,
+        columns=(
+            net_tbl.columns[0],
+            mid_nn_col,
+            mid_null_col,
+            *net_tbl.columns[1:],
+        ),
+    )
+    raw_v2 = pgm.SchemaSnapshot(schema=s, tables={"network_prefix": net_tbl_v2})
+    canon_v2 = await pgm.canonicalize_snapshot_with_pg(
+        pg_db, raw_v2, installed_extensions=frozenset(live_v1.extensions)
+    )
+    ops_v2 = pgm.diff_snapshots(live_v1, raw_v2, canonical_desired=canon_v2)
+    assert len(ops_v2) == 2
+    after_v2 = replace(canon_v2, extensions=live_v1.extensions)
+    plan_v2 = pgm.compile_plan(
+        ops_v2,
+        schema=s,
+        version="20261210_510002",
+        title="add_mid_columns",
+        current_snapshot=live_v1,
+        target_snapshot=after_v2,
+    )
+    m2 = pgm.Migration(
+        version=plan_v2.version,
+        title=plan_v2.title,
+        ops=plan_v2.ops,
+        before_snapshot_hash=plan_v2.before_snapshot_hash,
+        after_snapshot_hash=plan_v2.after_snapshot_hash,
+    )
+    applied2 = await pgm.upgrade_schema(pg_db, (m1, m2), schema=s)
+    assert [r.version for r in applied2] == ["20261210_510002"]
+
+    live_v2 = await pgm.introspect_schema(pg_db, s)
+    assert live_v2.canonical_hash() == m2.after_snapshot_hash
+    assert pgm.diff_snapshots(live_v2, raw_v2, canonical_desired=canon_v2) == ()
+    assert (await pgm.check_drift(pg_db, schema=s)).in_sync
+
+    # Rollback + re-apply verifies hash symmetry in both directions
+    rolled = await pgm.rollback_schema(
+        pg_db, steps=1, schema=s, migrations=(m1, m2), allow_destructive=True
+    )
+    assert [r.version for r in rolled] == ["20261210_510002"]
+    reapplied = await pgm.upgrade_schema(pg_db, (m1, m2), schema=s)
+    assert [r.version for r in reapplied] == ["20261210_510002"]
+    assert (await pgm.check_drift(pg_db, schema=s)).in_sync
