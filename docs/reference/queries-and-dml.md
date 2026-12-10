@@ -10,7 +10,9 @@ See [Patch & Returning](../story/02_patch_and_returning.md), [Bulk Insert & Upse
 
 | Need | Exact `pgdorm` API |
 | :--- | :--- |
-| **Select columns** | `pg.select(T).columns(T.a, T.b)` returns typed `tuple[A, B]` (1–8 cols) or `ResultRow` (9+); add `.into(MyDataclass)` for named hydration. |
+| **Select columns** | `pg.select(Table).columns(Table.a, Table.b)` returns typed `tuple[A, B]` (1–8 cols) or `ResultRow` (9+); add `.into(MyDataclass)` for named hydration. |
+| **Filtering (`.where`)** | Single-argument boolean expression — combine predicates with `&` / `\|` (`.where((Table.a == 1) & (Table.b > 0))`, never `.where(a, b)`). |
+| **Inserts** | `pg.insert(Table).values(Table(...))` — pass a model instance or `pg.Create[Table]` (not bare keyword arguments). |
 | **Aggregates & SQL funcs** | Use built-ins `pg.count()`, `pg.sum(x)`, `pg.avg(x)`, `pg.min(x)`, `pg.max(x)` or `pg.func("date_trunc", "day", T.ts)`. |
 | **Type casts** | `pg.cast(expr, "numeric")` or `expr.cast("text", returns=str)`. |
 | **CTEs & joins** | `c = pg.cte("c", q)`, reference columns with `c.col("id")` (never `c.c.id` / `c["id"]`), run via `pg.with_(c, query=pg.select(c).columns(...))` or `.join_cte(c, on=...)`. |

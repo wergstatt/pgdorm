@@ -263,6 +263,43 @@ def _class_methods(
     )
 
 
+def _own_init_defs(node: ast.ClassDef) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    return [
+        s
+        for s in node.body
+        if isinstance(s, ast.FunctionDef | ast.AsyncFunctionDef) and s.name == "__init__"
+    ]
+
+
+def _has_init_false_dataclass(node: ast.ClassDef) -> bool:
+    for dec in node.decorator_list:
+        if _decorator_name(dec) != "dataclass" or not isinstance(dec, ast.Call):
+            continue
+        for kw in dec.keywords:
+            if kw.arg == "init" and isinstance(kw.value, ast.Constant) and kw.value.value is False:
+                return True
+    return False
+
+
+def _custom_init_methods(node: ast.ClassDef, lines: tuple[str, ...], *, def_mod: str) -> list[str]:
+    inits = _own_init_defs(node)
+    if inits:
+        return _render_method_groups({"__init__": inits}, lines)
+    if not _has_init_false_dataclass(node):
+        return []
+    for base in _base_names(node):
+        if not base.startswith("_"):
+            continue
+        try:
+            _, base_lines, base_defs = resolve_symbol(def_mod, base)
+        except ValueError:
+            continue
+        base_cls = next((d for d in base_defs if isinstance(d, ast.ClassDef)), None)
+        if base_cls is not None and (base_inits := _own_init_defs(base_cls)):
+            return _render_method_groups({"__init__": base_inits}, base_lines)
+    return []
+
+
 def _render_class(node: ast.ClassDef, lines: tuple[str, ...], *, def_mod: str) -> str:
     bases, header = _base_names(node), _extract_header(node, lines)
     dc_decs = [
@@ -271,8 +308,13 @@ def _render_class(node: ast.ClassDef, lines: tuple[str, ...], *, def_mod: str) -
         if _decorator_name(d) == "dataclass"
     ]
     if dc_decs:
+        custom_init = _custom_init_methods(node, lines, def_mod=def_mod)
         fields = _public_ann_fields(node, lines)
-        body = fields or _class_methods(node, lines, is_protocol=False, def_mod=def_mod)
+        body = (
+            [*custom_init, *fields]
+            if custom_init
+            else (fields or _class_methods(node, lines, is_protocol=False, def_mod=def_mod))
+        )
         prefix = "\n".join([*dc_decs, header])
         return f"{prefix}\n" + "\n".join(body) if body else f"{prefix} ..."
     if node.name.endswith(("Error", "Exception")) or any(

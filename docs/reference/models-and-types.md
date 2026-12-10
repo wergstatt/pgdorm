@@ -6,6 +6,19 @@ See [Hello Dorm](../story/01_hello_dorm.md), [Column Types & DDL](../story/04_co
 
 ---
 
+## Agent Quick-Reference Cheat Sheet {#agent-quick-reference-cheat-sheet}
+
+| Need | Exact `pgdorm` API |
+| :--- | :--- |
+| **Primary key** | `widget_id: pg.Col[int] = pg.pk(default=pg.identity())` (or `pg.Col[UUID] = pg.pk(default=pg.uuidv7())`); permanent tables declare `<table_name>_id`. |
+| **Foreign key (`Table` / `TypeTable`)** | `status_id: pg.Col[StatusType] = pg.fk(StatusType, on_delete=pg.enums.OnDelete.RESTRICT)` — pass the `Table` / `TypeTable` class directly (not `.col`). |
+| **Constraints & indexes** | Return `pg.Unique(...)`, `pg.Index(..., where=...)`, and `pg.Check(predicate)` from `@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]` — **never** assign them as bare class attributes or define `__indexes__`. |
+| **Typed predicates (`Check` / partial `Index`)** | Pass a typed `pg.Expr[bool]` (`pg.Check(cls.amount >= 0)`, `pg.Index(cls.email, where=cls.deleted_at.is_null())`), never raw SQL strings. |
+| **Queries & writes** | `pg.select(Table).columns(Table.a, Table.b)`, single-arg `.where((Table.a == 1) & (Table.b > 0))` (combine with `&` / `\|`), and `pg.insert(Table).values(Table(...))`. |
+| **Versioned migrations** | Pass `migrations=pgm.discover_migrations("migrations")` in `pgm.MigrationApp(...)` to load `.json` / `.py` revisions. |
+
+---
+
 ## Python → PostgreSQL Type Map {#python-to-postgresql-type-map}
 
 Every `pg.Col[T]` annotation resolves statically to a deterministic PostgreSQL column type:
@@ -195,7 +208,7 @@ def pk(
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +10 more
 <!-- /dorm:sig -->
 
-Marks a field as the table's primary key (`<table_name>_id`). Entity `int` PKs default to `BIGINT` (`int8`); `TypeTable` PKs default to `INTEGER` (`int4`). Pair with `identity()` or `uuidv7()`.
+Marks a field as the table's primary key (`<table_name>_id`). Entity `int` PKs default to `BIGINT` (`int8`); `TypeTable` PKs default to `INTEGER` (`int4`). Pair with `pg.pk(default=pg.identity())` or `pg.pk(default=pg.uuidv7())`.
 
 ### `fk` {#fk}
 
@@ -218,7 +231,7 @@ def fk(  # noqa: PLR0913
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +6 more
 <!-- /dorm:sig -->
 
-Declares a single-column foreign key referencing `target` (either a `Table` class or an explicit `Table.column`). Automatically generates a supporting B-tree index (`auto_index=True`, deduplicated against leftmost-prefix indexes) and supports `unique=True` and `DEFERRABLE` / `INITIALLY DEFERRED` constraints.
+Declares a single-column foreign key referencing `target`. Pass the target `Table` or `TypeTable` class directly (e.g. `pg.fk(StatusType, on_delete=pg.enums.OnDelete.RESTRICT)` — pass the class, not `.col`, especially for `TypeTable` enums; an explicit `Table.column` is only needed when targeting a non-PK unique column). Automatically generates a supporting B-tree index (`auto_index=True`, deduplicated against leftmost-prefix indexes) and supports `unique=True` and `DEFERRABLE` / `INITIALLY DEFERRED` constraints.
 
 ### `self_fk` {#self_fk}
 
@@ -325,6 +338,7 @@ Opt-in change stamp with the same DDL as `created_at`. Every pgdorm write that c
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Generated:
+    def __init__[T: PgValue](self, col: Col[T], expr: ValueExpr[T]) -> None: ...
     col: ColBase
     expr_sql: str
 ```
@@ -407,12 +421,16 @@ Returns a typed `Col[int]` descriptor for PostgreSQL's `xmin` system column on `
 
 ## Table Constraints & Partitioning
 
+> [!IMPORTANT]
+> **Always return constraints from `@classmethod def __constraints__(cls)`**: `pg.Unique`, `pg.Index`, `pg.Check`, `pg.ForeignKey`, `pg.PrimaryKey`, `pg.TemporalPrimaryKey`, `pg.TemporalUnique`, and `pg.PartitionBy` **must** be returned in the tuple from `@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]`. Never assign them as bare class attributes on a `Table` and never define `__indexes__`.
+
 ### `PrimaryKey` {#PrimaryKey}
 
 <!-- dorm:sig pgdorm:PrimaryKey -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class PrimaryKey(_ColRefsConstraint): ...
+class PrimaryKey(_ColRefsConstraint):
+    def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None: ...
 ```
 <!-- /dorm:sig -->
 
@@ -424,6 +442,17 @@ Declares a composite table-level `PRIMARY KEY` inside `__constraints__`.
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ForeignKey:
+    def __init__(
+        self,
+        local_refs: tuple[ColRefArg, ...],
+        ref_cols: tuple[ColRefArg, ...],
+        *,
+        on_delete: OnDelete | SetNull,
+        auto_index: bool = True,
+        deferrable: bool = False,
+        initially_deferred: bool = False,
+        enforced: bool = True,
+    ) -> None: ...
     local_refs: tuple[ColRefArg, ...]
     ref_cols: tuple[ColRefArg, ...]
     on_delete: OnDelete | SetNull
@@ -442,13 +471,16 @@ Declares a composite or table-level `FOREIGN KEY` constraint inside `__constrain
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Unique(_ColRefsConstraint):
+    def __init__(
+        self, first: ColRefArg, *rest: ColRefArg, nulls: UniqueNulls | None = None
+    ) -> None: ...
     nulls: UniqueNulls | None = None
 ```
 
 Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [2 · TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
 <!-- /dorm:sig -->
 
-Declares a `UNIQUE` constraint across one or more columns.
+Declares a `UNIQUE` constraint across one or more columns. Must be returned from `@classmethod def __constraints__(cls)` (never assigned as a bare class attribute).
 
 ### `Check` {#Check}
 
@@ -456,6 +488,7 @@ Declares a `UNIQUE` constraint across one or more columns.
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Check:
+    def __init__(self, predicate: Expr[bool], *, enforced: bool = True) -> None: ...
     expr_sql: str
     enforced: bool = True
 ```
@@ -463,7 +496,7 @@ class Check:
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · +2 more
 <!-- /dorm:sig -->
 
-Declares a `CHECK (<expr_sql>)` constraint on a `Table`.
+Declares a `CHECK (<predicate>)` constraint returned from `@classmethod def __constraints__(cls)` (never assigned as a bare class attribute). Pass a typed `pg.Expr[bool]` predicate such as `pg.Check(cls.max_weight_kg >= 500)` — raw SQL strings are rejected (use `pgm.legacy_check(...)` only when adopting brownfield schemas).
 
 ### `Index` {#Index}
 
@@ -471,6 +504,16 @@ Declares a `CHECK (<expr_sql>)` constraint on a `Table`.
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Index:
+    def __init__(
+        self,
+        first: IndexColArg,
+        *rest: IndexColArg,
+        unique: bool = False,
+        nulls: UniqueNulls | None = None,
+        where: Expr[bool] | LegacyWhere | None = None,
+        using: IndexMethod = IndexMethod.BTREE,
+        opclass: str | None = None,
+    ) -> None: ...
     col_refs: tuple[IndexColArg, ...]
     unique: bool = False
     nulls: UniqueNulls | None = None
@@ -482,29 +525,31 @@ class Index:
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +5 more
 <!-- /dorm:sig -->
 
-Declares a B-tree, unique, or partial (`where_sql=...`) index inside `__indexes__`.
+Declares a B-tree, unique, expression, GIN/GiST/BRIN/Hash, or partial (`where=...`) index returned from `@classmethod def __constraints__(cls)` (never assigned as a bare class attribute or in `__indexes__`). Pass a typed `pg.Expr[bool]` predicate to `where=...` (use `pgm.legacy_where(...)` only when adopting brownfield schemas).
 
 ### `TemporalPrimaryKey` {#TemporalPrimaryKey}
 
 <!-- dorm:sig pgdorm:TemporalPrimaryKey -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalPrimaryKey(_ColRefsConstraint): ...
+class TemporalPrimaryKey(_ColRefsConstraint):
+    def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None: ...
 ```
 <!-- /dorm:sig -->
 
-Declares a PostgreSQL `PRIMARY KEY (..., <range_col> WITHOUT OVERLAPS)` constraint. Exempts the table from the single-column `<table_name>_id` lint rule. See [Temporal Bookings](../story/06_temporal_bookings.md).
+Declares a PostgreSQL `PRIMARY KEY (..., <range_col> WITHOUT OVERLAPS)` constraint returned from `@classmethod def __constraints__(cls)`. Exempts the table from the single-column `<table_name>_id` lint rule. See [Temporal Bookings](../story/06_temporal_bookings.md).
 
 ### `TemporalUnique` {#TemporalUnique}
 
 <!-- dorm:sig pgdorm:TemporalUnique -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class TemporalUnique(_ColRefsConstraint): ...
+class TemporalUnique(_ColRefsConstraint):
+    def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None: ...
 ```
 <!-- /dorm:sig -->
 
-Declares a PostgreSQL `UNIQUE (..., <range_col> WITHOUT OVERLAPS)` constraint.
+Declares a PostgreSQL `UNIQUE (..., <range_col> WITHOUT OVERLAPS)` constraint returned from `@classmethod def __constraints__(cls)`.
 
 ### `PartitionBy` {#PartitionBy}
 
@@ -525,6 +570,7 @@ Configures declarative PostgreSQL partitioning (`PARTITION BY RANGE | LIST | HAS
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetNull:
+    def __init__(self, *cols: ColRefArg) -> None: ...
     col_refs: tuple[ColRefArg, ...]
 ```
 <!-- /dorm:sig -->
@@ -709,6 +755,7 @@ Maps a Python `float` field to PostgreSQL `REAL` (`float4`).
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Numeric:
+    def __init__(self, precision: int, scale: int | None = None) -> None: ...
     precision: int
     scale: int | None = None
 ```
@@ -724,6 +771,7 @@ Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_onl
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MaxLen:
+    def __init__(self, length: int) -> None: ...
     length: int
 ```
 <!-- /dorm:sig -->

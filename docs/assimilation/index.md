@@ -137,7 +137,12 @@ async def apply_adoption(
 
 | Need | Exact `pgdorm` API |
 | :--- | :--- |
-| **Multi-column SELECT** | `pg.select(T).columns(T.a, T.b)` → typed `tuple[A, B]` (1–8 cols) or `ResultRow` (9+); add `.into(MyRow)` for named dataclasses. |
+| **Primary keys** | `widget_id: pg.Col[int] = pg.pk(default=pg.identity())` (or `pg.Col[UUID] = pg.pk(default=pg.uuidv7())`); every permanent table declares `<table_name>_id`. |
+| **Foreign keys (`Table` / `TypeTable`)** | `pg.fk(StatusType, on_delete=pg.enums.OnDelete.RESTRICT)` — pass the `Table` / `TypeTable` class directly (not `.col`). |
+| **Constraints & indexes** | Return `pg.Unique(...)`, `pg.Index(..., where=...)`, and `pg.Check(predicate)` from `@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]` — **never** assign them as bare class attributes or define `__indexes__`. Both `pg.Check(...)` and `pg.Index(..., where=...)` take typed `pg.Expr[bool]` predicates, not raw SQL strings. |
+| **Versioned migrations** | Register revision files explicitly in `pgm.MigrationApp(..., migrations=pgm.discover_migrations("migrations"))`. |
+| **Multi-column SELECT & filters** | `pg.select(Table).columns(Table.a, Table.b)` → typed `tuple[A, B]` (1–8 cols) or `ResultRow` (9+); `.where(...)` takes a **single** boolean expression — combine conditions with `&` / `\|` (`.where((Table.a == 1) & (Table.b > 0))`, never `.where(a, b)`). Add `.into(MyRow)` for named dataclasses. |
+| **Inserts** | `pg.insert(Table).values(Table(...))` — pass a model instance or `pg.Create[Table]` (not bare keyword arguments). |
 | **SQL functions & casts** | `pg.count()`, `pg.sum(x)`, `pg.func("coalesce", a, b)`, `pg.cast(expr, "numeric")`. |
 | **CTEs** | `c = pg.cte("c", q)` → reference via `c.col("name")` (never `.c` or `["..."]`); execute via `pg.with_(c, query=pg.select(c).columns(...))` or `.join_cte(c, on=...)`. |
 | **Transactions & pipelines** | `async with pool.transaction() as tx:` (`await tx.execute(...) -> int`, `await tx.lock(...)`, auto-rollback on error); `async with pool.pipeline() as pipe: h = pipe.add(q)` then read `h.all()` after exiting. |

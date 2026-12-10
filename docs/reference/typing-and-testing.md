@@ -98,6 +98,7 @@ type DmlStatement[T: Table = Table, S: Table = Table] = (
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Generated:
+    def __init__[T: PgValue](self, col: Col[T], expr: ValueExpr[T]) -> None: ...
     col: ColBase
     expr_sql: str
 ```
