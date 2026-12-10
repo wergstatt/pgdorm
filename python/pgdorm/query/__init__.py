@@ -9,10 +9,12 @@ from pgdorm.query._compile import (
     compile_lock_table_batch,
     compile_stage_batch,
     compile_statement,
+    extract_coverage_cols,
     extract_not_null_cols,
     extract_unprobeable_ack_reason,
     hydration_target,
     table_not_null_cols,
+    table_range_cols,
 )
 from pgdorm.query._compile_select import (
     ScalarExpr,
@@ -197,6 +199,7 @@ __all__ = [
     "excluded",
     "exists",
     "extract",
+    "extract_coverage_cols",
     "extract_not_null_cols",
     "extract_unprobeable_ack_reason",
     "first_value",
@@ -243,6 +246,7 @@ __all__ = [
     "subquery",
     "sum",
     "table_not_null_cols",
+    "table_range_cols",
     "tuple_",
     "union",
     "union_all",

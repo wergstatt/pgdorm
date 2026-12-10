@@ -272,13 +272,13 @@ async def merge_and_enforce_reports(
 
 ---
 
-## 5. 3-Tier Verifiability Matrix, `inspect_coverage()`, and the 564-Builtin Catalog
+## 5. 3-Tier Verifiability Matrix, `inspect_coverage()`, and the 562-Builtin Catalog
 
 Every PostgreSQL operation in `pgdorm` falls into one of three explicit, non-overlapping verifiability tiers — no silent skips and no false 100% claims:
 
 | Tier | Category | Examples | Coverage Behavior & CI Gate |
 | :--- | :--- | :--- | :--- |
-| **Tier 1** | **Coverage-Verifiable Arm** | Standard `SELECT` / `INSERT` / `UPDATE` / `DELETE` / `MERGE`, `WHERE` / `CASE` / `COALESCE` / `NULLIF` / outer `JOIN` / set ops / recursive CTEs, any of the **564 `pg_proc`-verified built-in functions**, and declared `IMMUTABLE`/`STABLE` `@pg.function` routines | Every AST branch is statically enumerated and proven live in PostgreSQL via unnamed `SAVEPOINT _pgdorm_cov` shadow probes. Enforced by `--pgdorm-sql-cov-fail-under` and `--pgdorm-sql-cov-fail-on-probe-error`. |
+| **Tier 1** | **Coverage-Verifiable Arm** | Standard `SELECT` / `INSERT` / `UPDATE` / `DELETE` / `MERGE`, `WHERE` / `CASE` / `COALESCE` / `NULLIF` / outer `JOIN` / set ops / recursive CTEs, any of the **562 `pg_proc`-verified built-in functions**, and declared `IMMUTABLE`/`STABLE` `@pg.function` routines | Every AST branch is statically enumerated and proven live in PostgreSQL via unnamed `SAVEPOINT _pgdorm_cov` shadow probes. Enforced by `--pgdorm-sql-cov-fail-under` and `--pgdorm-sql-cov-fail-on-probe-error`. |
 | **Tier 2** | **AST-Skipped / `.allow_unprobeable(reason=...)` Arm** | Writable CTEs (`writable_cte`), volatile or deceptive-stable built-ins (`volatile_function:<name>` such as `uuidv7()`, `random()`, `nextval()`, `set_config()`, `pg_notify()`), undeclared PL/pgSQL, and `FOR UPDATE SKIP LOCKED` (`skip_locked`) | Never double-executed and never counted as covered; reported under `report.unprobeable_queries`. Under `--pgdorm-sql-cov-fail-on-unprobeable` (or `tools/sql_cov_combine.py --fail-on-unprobeable`), every unprobeable query must either be refactored into Tier 1 or explicitly acknowledged with `.allow_unprobeable(reason="...")`. |
 | **Tier 3** | **Out-of-Band DDL, `COPY`, and Locks** | `CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX CONCURRENTLY`, `COPY ... FROM/TO` (`copy_from_arrow`), `LOCK TABLE`, `LISTEN/NOTIFY`, `CREATE/DROP DATABASE` | Not query-AST statements; verified directly by PostgreSQL execution, planner/schema tests, `pgdorm drift`, and ledger snapshot hashes rather than branch probes. |
 
@@ -307,9 +307,9 @@ def inspect_static_coverage() -> None:
 ```
 <!-- /dorm:code -->
 
-### 564 `pg_proc`-verified PostgreSQL built-in catalog
+### 562 `pg_proc`-verified PostgreSQL built-in catalog
 
-`pgdorm-compiler` maintains a single Rust catalog of **564 `pg_proc`-verified PostgreSQL built-in functions** verified continuously against live `pg_catalog.pg_proc` metadata (`provolatile`, `prokind`, `proretset`, and 3-valued nullability rules). Every entry is guaranteed to have zero `VOLATILE` overloads, while volatile functions (`uuidv7`, `gen_random_uuid`, `random`, `nextval`, `set_config`, `pg_notify`, advisory locks) and deceptive-`STABLE` state mutators are deliberately excluded so shadow probes can never mutate database or session state. Declared `IMMUTABLE` / `STABLE` `@pg.function` routines and PostgreSQL's read-only `pg_catalog` introspection functions (`format_type`, `pg_get_expr`, `pg_get_indexdef`, etc.) are automatically probe-safe as well.
+`pgdorm-compiler` maintains a single Rust catalog of **562 `pg_proc`-verified PostgreSQL built-in functions** verified continuously against live `pg_catalog.pg_proc` metadata (`provolatile`, `prokind`, `proretset`, and 3-valued nullability rules). Every entry is guaranteed to have zero `VOLATILE` overloads, while volatile functions (`uuidv7`, `gen_random_uuid`, `random`, `nextval`, `set_config`, `pg_notify`, advisory locks) and deceptive-`STABLE` state mutators are deliberately excluded so shadow probes can never mutate database or session state. Declared `IMMUTABLE` / `STABLE` `@pg.function` routines and PostgreSQL's read-only `pg_catalog` introspection functions (`format_type`, `pg_get_expr`, `pg_get_indexdef`, etc.) are automatically probe-safe as well.
 
 ---
 

@@ -30,6 +30,8 @@ pub enum PySafeFuncEntry {
 pub struct PyCoverageSchemaSpec {
     pub not_null_cols: Vec<(String, Vec<String>)>,
     pub safe_funcs: Vec<PySafeFuncEntry>,
+    #[pyo3(default)]
+    pub range_cols: Vec<(String, Vec<String>)>,
 }
 
 impl PyCoverageSchemaSpec {
@@ -57,6 +59,7 @@ impl PyCoverageSchemaSpec {
             }
         });
         SchemaNullability::from_specs(self.not_null_cols, user_funcs)
+            .with_range_cols(self.range_cols)
     }
 }
 

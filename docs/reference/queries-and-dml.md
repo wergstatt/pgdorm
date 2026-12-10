@@ -1285,7 +1285,7 @@ def inspect_coverage(
 Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
-Statically inspects an `Executable` or `PreparedQuery` without touching PostgreSQL, returning its `SqlQueryCoverage` branch plan, shadow `probe_sql`, `probe_timing`, `unprobeable_reason`, and any `.allow_unprobeable(reason=...)` acknowledgement (`unprobeable_ack_reason`). Uses the 564 `pg_proc`-verified PostgreSQL built-in catalog plus registered `@pg.function` metadata to distinguish probeable queries from volatile/side-effecting statements before tests even connect to PostgreSQL.
+Statically inspects an `Executable` or `PreparedQuery` without touching PostgreSQL, returning its `SqlQueryCoverage` branch plan, shadow `probe_sql`, `probe_timing`, `unprobeable_reason`, and any `.allow_unprobeable(reason=...)` acknowledgement (`unprobeable_ack_reason`). Uses the 562 `pg_proc`-verified PostgreSQL built-in catalog plus registered `@pg.function` metadata to distinguish probeable queries from volatile/side-effecting statements before tests even connect to PostgreSQL.
 
 Every query and DML builder (`Select`, `Insert`, `InsertMany`, `InsertFromSelect`, `InsertSubtype`, `Update`, `Delete`, `Merge`, `Returning`, `SetOp`, `WithQuery`) also exposes `.allow_unprobeable(reason="...")` to explicitly acknowledge statements that cannot be shadow-probed (such as `SKIP LOCKED`, writable CTEs, or volatile functions) when enforcing `--pgdorm-sql-cov-fail-on-unprobeable` / `--fail-on-unprobeable`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 

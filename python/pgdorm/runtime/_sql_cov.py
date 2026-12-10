@@ -15,9 +15,10 @@ from pgdorm.query import (
     Executable,
     PreparedQuery,
     compile_statement,
-    extract_not_null_cols,
+    extract_coverage_cols,
     extract_unprobeable_ack_reason,
     table_not_null_cols,
+    table_range_cols,
 )
 from pgdorm.runtime._sql_cov_report import (
     SqlBranch,
@@ -49,6 +50,7 @@ class CoverageSchemaSpec:
 
     not_null_cols: Sequence[tuple[str, Sequence[str]]]
     safe_funcs: Sequence[UserFuncSpec | str] = ()
+    range_cols: Sequence[tuple[str, Sequence[str]]] = ()
 
 
 class _CovState:
@@ -194,6 +196,18 @@ def _not_null_for_tables(
     out: dict[str, tuple[str, ...]] = {}
     for tbl in tables:
         cols = table_not_null_cols(tbl)
+        out.setdefault(tbl.__pg_table__, cols)
+        if tbl.__pg_schema__ is not None:
+            out.setdefault(f"{tbl.__pg_schema__}.{tbl.__pg_table__}", cols)
+    return tuple(out.items())
+
+
+def _range_cols_for_tables(
+    tables: tuple[type[Table], ...],
+) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    out: dict[str, tuple[str, ...]] = {}
+    for tbl in tables:
+        cols = table_range_cols(tbl)
         out.setdefault(tbl.__pg_table__, cols)
         if tbl.__pg_schema__ is not None:
             out.setdefault(f"{tbl.__pg_schema__}.{tbl.__pg_table__}", cols)
@@ -483,10 +497,16 @@ def prepare_query_probe(
     )
     if not targets:
         return compiled, None
-    not_null = (
-        extract_not_null_cols(stmt) if stmt is not None else _not_null_for_tables(extra_tables)
+    if stmt is not None:
+        not_null, range_cols = extract_coverage_cols(stmt)
+    else:
+        not_null = _not_null_for_tables(extra_tables)
+        range_cols = _range_cols_for_tables(extra_tables)
+    spec = CoverageSchemaSpec(
+        not_null_cols=not_null,
+        safe_funcs=_collect_safe_funcs(),
+        range_cols=range_cols,
     )
-    spec = CoverageSchemaSpec(not_null_cols=not_null, safe_funcs=_collect_safe_funcs())
     probed_q, probe = compiled.attach_coverage_probe(spec)
     pending = _PendingProbe(
         shape_hash=f"{compiled.shape_hash:016x}",
@@ -518,8 +538,15 @@ def inspect_coverage(
     else:
         compiled = compile_statement(stmt, search_path=search_path)
         inner_stmt = stmt
-    not_null = extract_not_null_cols(inner_stmt) if inner_stmt is not None else ()
-    spec = CoverageSchemaSpec(not_null_cols=not_null, safe_funcs=_collect_safe_funcs())
+    if inner_stmt is not None:
+        not_null, range_cols = extract_coverage_cols(inner_stmt)
+    else:
+        not_null, range_cols = (), ()
+    spec = CoverageSchemaSpec(
+        not_null_cols=not_null,
+        safe_funcs=_collect_safe_funcs(),
+        range_cols=range_cols,
+    )
     probe = compiled.inspect_coverage(spec)
     branches = _convert_branches(probe.branches)
     return SqlQueryCoverage(

@@ -141,7 +141,7 @@ _EXCLUDED_LEGACY_INTERNAL: frozenset[str] = frozenset(
 )
 
 
-def _oid(col: pg.Col[int]) -> pg.Expr[int]:
+def _oid(col: pg.Col[int]) -> pg.Expr[pg.PgValue]:
     return pg.cast(col, "oid")
 
 
@@ -361,3 +361,106 @@ async def test_pg19_catalog_builtins_exhaustive_parity(dorm_db: TestDB) -> None:
         if name in by_name:
             vols = {ov[2] for ov in by_name[name] if not _is_internal_overload(ov[6], ov[7])}
             assert vols == {"v"}, f"Expected session mutator {name!r} to be VOLATILE, got {vols}"
+
+
+async def test_pg19_null_returning_strict_builtins_soundness(dorm_db: TestDB) -> None:
+    """Verify strict PG 19 functions that return NULL on non-null args are classified nullable."""
+    builtin_map = {fn.name: fn for fn in _PGDORM_EXT.builtin_functions()}
+    deceptive = set(_PGDORM_EXT.deceptive_stable_builtins())
+    assert {"pg_current_xact_id_if_assigned", "txid_current_if_assigned"} <= deceptive
+
+    # Live PG 19 expressions with all-non-null arguments that evaluate to SQL NULL.
+    null_cases: tuple[tuple[str, pg.Expr[bool]], ...] = (
+        ("substring", pg.func("substring", "abc", "xyz", returns=str).is_null()),
+        (
+            "uuid_extract_timestamp",
+            pg.func(
+                "uuid_extract_timestamp",
+                pg.cast("00000000-0000-4000-8000-000000000000", "uuid"),
+            ).is_null(),
+        ),
+        (
+            "uuid_extract_version",
+            pg.func(
+                "uuid_extract_version",
+                pg.cast("00000000-0000-0000-0000-000000000000", "uuid"),
+            ).is_null(),
+        ),
+        (
+            "jsonb_path_exists",
+            pg.func(
+                "jsonb_path_exists",
+                pg.cast('{"a":1}', "jsonb"),
+                pg.cast("strict $.b", "jsonpath"),
+                pg.cast("{}", "jsonb"),
+                True,
+            ).is_null(),
+        ),
+        (
+            "jsonb_path_exists_tz",
+            pg.func(
+                "jsonb_path_exists_tz",
+                pg.cast('{"a":1}', "jsonb"),
+                pg.cast("$.a / 0", "jsonpath"),
+                pg.cast("{}", "jsonb"),
+                True,
+            ).is_null(),
+        ),
+        (
+            "jsonb_path_query_first",
+            pg.func(
+                "jsonb_path_query_first",
+                pg.cast('{"a":1}', "jsonb"),
+                pg.cast("$.missing", "jsonpath"),
+            ).is_null(),
+        ),
+        ("scale", pg.func("scale", pg.cast("NaN", "numeric")).is_null()),
+        ("min_scale", pg.func("min_scale", pg.cast("Infinity", "numeric")).is_null()),
+        ("to_char", pg.func("to_char", pg.cast("infinity", "date"), "YYYY").is_null()),
+        (
+            "pg_encoding_max_length",
+            pg.func("pg_encoding_max_length", pg.cast(9999, "int4")).is_null(),
+        ),
+        ("pg_input_error_info", pg.func("pg_input_error_info", "123", "integer").is_null()),
+        (
+            "pg_table_is_visible",
+            pg.func("pg_table_is_visible", pg.cast(9_999_999, "oid")).is_null(),
+        ),
+        (
+            "pg_relation_is_publishable",
+            pg.func("pg_relation_is_publishable", pg.cast(9_999_999, "oid")).is_null(),
+        ),
+        (
+            "has_table_privilege",
+            pg.func("has_table_privilege", pg.cast(9_999_999, "oid"), "SELECT").is_null(),
+        ),
+        (
+            "array_length",
+            pg.func("array_length", pg.cast("{}", "int4[]"), pg.cast(1, "int4")).is_null(),
+        ),
+        (
+            "array_lower",
+            pg.func("array_lower", pg.cast("{}", "int4[]"), pg.cast(1, "int4")).is_null(),
+        ),
+        (
+            "array_upper",
+            pg.func("array_upper", pg.cast("{}", "int4[]"), pg.cast(1, "int4")).is_null(),
+        ),
+        (
+            "array_position",
+            pg.func("array_position", pg.cast("{1,2}", "int4[]"), pg.cast(9, "int4")).is_null(),
+        ),
+        ("regexp_match", pg.func("regexp_match", "abc", "xyz").is_null()),
+        ("regexp_substr", pg.func("regexp_substr", "abc", "xyz").is_null()),
+        ("to_regclass", pg.func("to_regclass", "nonexistent_pgdorm_rel").is_null()),
+    )
+
+    async with dorm_db.pipeline() as pipe:
+        handles = [(name, pipe.add(pg.select_expr(expr))) for name, expr in null_cases]
+
+    for name, handle in handles:
+        assert handle.one() == (True,), f"Expected {name!r} probe to return NULL on live PG 19"
+        assert builtin_map[name].nullability == "always_can_be_null", (
+            f"Built-in {name!r} returns NULL on non-null args but has "
+            f"nullability={builtin_map[name].nullability!r}"
+        )

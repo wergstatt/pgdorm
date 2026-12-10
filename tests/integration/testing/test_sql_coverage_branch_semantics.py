@@ -19,6 +19,9 @@ from pgdorm.testing import (
     sql_coverage,
 )
 from tests.test_support.dorm import (
+    Booking,
+    BookingChannel,
+    BookingStatus,
     Dormitory,
     Guest,
     LoyaltyTier,
@@ -27,6 +30,7 @@ from tests.test_support.dorm import (
     RoomCategory,
     Species,
     StageGuestFeed,
+    nightly_price,
 )
 from tests.test_support.factories import create_dorm_schema
 
@@ -1781,3 +1785,240 @@ async def test_dml_merge_returning_case_must_observe_post_update_values(dorm_db:
     q = _single_query(cov)
     assert q.probe_errors == ()
     assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": False}
+
+
+async def test_3vl_range_lower_upper_and_null_returning_builtins(dorm_db: TestDB) -> None:
+    dorm = await dorm_db.one(pg.insert(Dormitory).values(_dorm("RNG")).returning(Dormitory))
+    guest = await dorm_db.one(
+        pg.insert(Guest).values(_guest("rng@savanna.org", first_name="Jumbo")).returning(Guest)
+    )
+    await dorm_db.all(
+        pg.insert_many(
+            Booking,
+            [
+                Booking(
+                    dormitory_id=dorm.dormitory_id,
+                    primary_guest_id=guest.guest_id,
+                    booking_status_type_id=BookingStatus.CONFIRMED,
+                    booking_channel_type_id=BookingChannel.DIRECT,
+                    stay=pg.Range(empty=True),
+                    reference_code="BK-EMPTY-1",
+                ),
+                Booking(
+                    dormitory_id=dorm.dormitory_id,
+                    primary_guest_id=guest.guest_id,
+                    booking_status_type_id=BookingStatus.CONFIRMED,
+                    booking_channel_type_id=BookingChannel.DIRECT,
+                    stay=pg.Range(lower=date(2025, 6, 1), upper=date(2025, 6, 5)),
+                    reference_code="BK-BOUND-1",
+                ),
+            ],
+        ).returning(Booking.booking_id)
+    )
+
+    # lower(NOT NULL range col) returns NULL on 'empty' -> must emit and hit `unknown`.
+    with sql_coverage() as cov_range:
+        rows = await dorm_db.all(
+            pg.select(Booking).where(
+                pg.func("lower", Booking.stay, returns=date) > date(2025, 1, 1)
+            )
+        )
+    assert len(rows) == 1
+    q_range = _single_query(cov_range)
+    assert q_range.probe_errors == ()
+    assert _hits_by_outcome(q_range, SqlBranchKind.WHERE_PREDICATE) == {
+        "true": True,
+        "false": False,
+        "unknown": True,
+    }
+
+    # COALESCE(lower(stay), upper(stay)) hits `all_null` on empty range despite NOT NULL `stay`.
+    with sql_coverage() as cov_coal:
+        await dorm_db.all(
+            pg.select(Booking).columns(
+                pg.coalesce(
+                    pg.func("lower", Booking.stay, returns=date),
+                    pg.func("upper", Booking.stay, returns=date),
+                )
+            )
+        )
+    q_coal = _single_query(cov_coal)
+    assert q_coal.probe_errors == ()
+    assert _hits_by_outcome(q_coal, SqlBranchKind.COALESCE_ARG) == {
+        "arg[0]": True,
+        "arg[1]": False,
+        "all_null": True,
+    }
+
+    # substring() regex mismatch on NOT NULL Guest.first_name hits `unknown`.
+    with sql_coverage() as cov_sub:
+        rows = await dorm_db.all(
+            pg.select(Guest).where(
+                pg.func("substring", Guest.first_name, "zzz", returns=str) == "x"
+            )
+        )
+    assert rows == []
+    q_sub = _single_query(cov_sub)
+    assert q_sub.probe_errors == ()
+    assert _hits_by_outcome(q_sub, SqlBranchKind.WHERE_PREDICATE) == {
+        "true": False,
+        "false": False,
+        "unknown": True,
+    }
+
+    # Deceptive STABLE xact-id inspector in UPDATE RETURNING must be unprobeable (no divergence).
+    with sql_coverage() as cov_xid:
+        xid_rows = await dorm_db.all(
+            pg.update(Guest)
+            .set(peanut_points=25)
+            .where(Guest.guest_id == guest.guest_id)
+            .returning(
+                pg.case(
+                    (pg.func("pg_current_xact_id_if_assigned").is_not_null(), pg.lit("assigned")),
+                    else_=pg.lit("none"),
+                )
+            )
+        )
+    assert xid_rows == [("assigned",)]
+    q_xid = _single_query(cov_xid)
+    assert q_xid.unprobeable_reason == "volatile_function:pg_current_xact_id_if_assigned"
+    assert q_xid.probe_errors == ()
+
+
+async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: TestDB) -> None:
+    d1, _d2 = await dorm_db.all(
+        pg.insert_many(Dormitory, [_dorm("SH1"), _dorm("SH2")]).returning(Dormitory)
+    )
+    await dorm_db.one(
+        pg.insert(Room).values(_room(d1.dormitory_id, "101", floor=2)).returning(Room)
+    )
+    guest = await dorm_db.one(pg.insert(Guest).values(_guest("sh@savanna.org")).returning(Guest))
+    await dorm_db.one(
+        pg.insert(Booking)
+        .values(
+            Booking(
+                dormitory_id=d1.dormitory_id,
+                primary_guest_id=guest.guest_id,
+                booking_status_type_id=BookingStatus.CONFIRMED,
+                booking_channel_type_id=BookingChannel.DIRECT,
+                stay=pg.Range(lower=date(2025, 7, 1), upper=date(2025, 7, 3)),
+                reference_code="BK-SH-1",
+            )
+        )
+        .returning(Booking)
+    )
+
+    # LEFT JOIN CTE named "room" omitting `room_id` wraps with `_cov_j0` instead of `room.room_id`.
+    room_cte = pg.cte("room", pg.select(Room).columns(Room.dormitory_id, Room.floor))
+    with sql_coverage() as cov_lj:
+        rows = await dorm_db.all(
+            pg.select(Dormitory)
+            .join_cte(room_cte, Dormitory.dormitory_id, "dormitory_id", kind=pg.enums.JoinKind.LEFT)
+            .columns(Dormitory.code, room_cte.col("floor", int))
+        )
+    assert len(rows) == 2
+    q_lj = _single_query(cov_lj)
+    assert q_lj.probe_errors == ()
+    assert _hits_by_outcome(q_lj, SqlBranchKind.JOIN_MATCH) == {"matched": True, "unmatched": True}
+
+    # INNER JOIN CTE named "room" outputting NULL `floor` shadows NOT NULL Room.floor -> `unknown`.
+    room_null_cte = pg.cte(
+        "room",
+        pg.select(Dormitory)
+        .left_join(Room)
+        .columns(Dormitory.dormitory_id, pg.nullif(Room.floor, 2).alias("floor")),
+    )
+    with sql_coverage() as cov_ij:
+        rows = await dorm_db.all(
+            pg.select(Dormitory)
+            .join_cte(room_null_cte, Dormitory.dormitory_id, "dormitory_id")
+            .columns(Dormitory.code)
+            .where(room_null_cte.col("floor", int) > 1)
+        )
+    assert rows == []
+    q_ij = _single_query(cov_ij)
+    assert q_ij.probe_errors == ()
+    assert _hits_by_outcome(q_ij, SqlBranchKind.WHERE_PREDICATE) == {
+        "true": False,
+        "false": False,
+        "unknown": True,
+    }
+
+    # LEFT JOIN LATERAL aliased "room" with ON predicate shadows NOT NULL Room.floor -> `unknown`.
+    lat_room = pg.lateral(
+        pg.select(Room)
+        .columns(Room.dormitory_id, pg.nullif(Room.floor, 2).alias("floor"))
+        .limit(1),
+        alias="room",
+    )
+    with sql_coverage() as cov_lat:
+        await dorm_db.all(
+            pg.select(Dormitory)
+            .join_lateral(
+                lat_room,
+                kind=pg.enums.LateralJoinKind.LEFT,
+                on=lat_room.col("floor", int) > 1,
+            )
+            .columns(Dormitory.code)
+        )
+    q_lat = _single_query(cov_lat)
+    assert q_lat.probe_errors == ()
+    assert _hits_by_outcome(q_lat, SqlBranchKind.JOIN_PREDICATE) == {
+        "true": False,
+        "false": False,
+        "unknown": True,
+    }
+
+    # UPDATE ... FROM CTE named "room" must shadow NOT NULL Room.floor -> `unknown`.
+    with sql_coverage() as cov_upd:
+        await dorm_db.all(
+            pg.update(Dormitory)
+            .from_(room_null_cte)
+            .set(name="Updated")
+            .where(
+                (Dormitory.dormitory_id == room_null_cte.col("dormitory_id", int))
+                & (room_null_cte.col("floor", int) > 1)
+            )
+            .returning(Dormitory.code)
+        )
+    q_upd = _single_query(cov_upd)
+    assert q_upd.probe_errors == ()
+    assert _hits_by_outcome(
+        q_upd, SqlBranchKind.WHERE_PREDICATE, fragment_contains="room.floor"
+    ) == {"true": False, "false": False, "unknown": True}
+
+    # Correlated EXISTS referencing outer CTE and outer LATERAL must not crash standalone probes.
+    g_cte = pg.cte("guest_ids", pg.select(Guest).columns(Guest.guest_id, Guest.email))
+    corr_cte_sub = pg.select(Booking).where(Booking.primary_guest_id == g_cte.col("guest_id", int))
+    with sql_coverage() as cov_corr_cte:
+        cte_rows = await dorm_db.all(
+            pg.select(g_cte).columns(g_cte.col("email", str)).where(pg.exists(corr_cte_sub))
+        )
+    assert cte_rows == [("sh@savanna.org",)]
+    assert _single_query(cov_corr_cte).probe_errors == ()
+
+    lat_g = pg.lateral(pg.select(Guest).columns(Guest.guest_id).limit(1), alias="lat_g")
+    corr_lat_sub = pg.select(Booking).where(Booking.primary_guest_id == lat_g.col("guest_id", int))
+    with sql_coverage() as cov_corr_lat:
+        lat_rows = await dorm_db.all(
+            pg.select(Dormitory)
+            .join_lateral(lat_g, kind=pg.enums.LateralJoinKind.LEFT)
+            .columns(Dormitory.code)
+            .where(pg.exists(corr_lat_sub))
+        )
+    assert len(lat_rows) == 2
+    assert _single_query(cov_corr_lat).probe_errors == ()
+
+    # BEGIN ATOMIC @pg.function (`nightly_price`) emits and hits `unknown` when returning NULL.
+    with sql_coverage() as cov_atomic:
+        atomic_rows = await dorm_db.all(
+            pg.select(Dormitory).where(nightly_price(Dormitory.dormitory_id, date(2025, 1, 1)) > 50)
+        )
+    assert atomic_rows == []
+    q_atomic = _single_query(cov_atomic)
+    assert q_atomic.probe_errors == ()
+    assert _hits_by_outcome(q_atomic, SqlBranchKind.WHERE_PREDICATE) == {
+        "true": False,
+        "false": False,
+        "unknown": True,
+    }

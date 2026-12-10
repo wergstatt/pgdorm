@@ -15,7 +15,7 @@ use crate::coverage::extract::{
     render_expr_fragment, rewrite_excluded_in_expr, rewrite_probe_bool_post_image, BranchCatalog,
     ExtractCtx, ProbeBool, StageProbes,
 };
-use crate::coverage::nullability::{expr_can_be_null, NullabilityEnv};
+use crate::coverage::nullability::{expr_can_be_null, is_cte_relation, NullabilityEnv};
 use crate::coverage::probe_select::{
     strip_locks_in_ast, CustomCte, CustomFrom, ProbePlan, ProbeStage,
 };
@@ -23,6 +23,25 @@ use crate::coverage::types::{ResultDerivedRule, SchemaNullability, SqlBranchKind
 use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::{write_insert_value, write_merge_source};
 use crate::writer::{OrderQualify, SqlWriter};
+
+fn register_from_tables(
+    env: &mut NullabilityEnv<'_>,
+    tables: &[crate::ast::FromTable],
+    active_ctes: &[String],
+) {
+    for ft in tables {
+        if ft.is_cte_ref || is_cte_relation(ft.schema.as_deref(), &ft.table, active_ctes) {
+            env.shadowed_relations
+                .insert(ft.alias.as_deref().unwrap_or(&ft.table).to_owned());
+        } else {
+            let entry = (ft.schema.clone(), ft.table.clone());
+            env.alias_to_table.insert(ft.table.clone(), entry.clone());
+            if let Some(a) = &ft.alias {
+                env.alias_to_table.insert(a.clone(), entry);
+            }
+        }
+    }
+}
 
 /// Collect `DmlMatch` + `WHERE`/`SET`/`RETURNING` probes for `UPDATE`.
 pub(crate) fn collect_update_probe(
@@ -34,13 +53,7 @@ pub(crate) fn collect_update_probe(
     push_dml_match_branches(catalog, &stmt.table, "UPDATE");
     let qualify = !stmt.from.is_empty();
     let mut env = NullabilityEnv::for_table(schema, stmt.schema.as_deref(), &stmt.table, None);
-    for ft in &stmt.from {
-        let entry = (ft.schema.clone(), ft.table.clone());
-        env.alias_to_table.insert(ft.table.clone(), entry.clone());
-        if let Some(a) = &ft.alias {
-            env.alias_to_table.insert(a.clone(), entry);
-        }
-    }
+    register_from_tables(&mut env, &stmt.from, &plan.active_ctes);
     let mut stage = StageProbes::default();
     let where_guard: Vec<ProbeBool> = stmt
         .filter
@@ -110,13 +123,7 @@ pub(crate) fn collect_delete_probe(
     push_dml_match_branches(catalog, &stmt.table, "DELETE");
     let qualify = !stmt.using.is_empty();
     let mut env = NullabilityEnv::for_table(schema, stmt.schema.as_deref(), &stmt.table, None);
-    for ft in &stmt.using {
-        let entry = (ft.schema.clone(), ft.table.clone());
-        env.alias_to_table.insert(ft.table.clone(), entry.clone());
-        if let Some(a) = &ft.alias {
-            env.alias_to_table.insert(a.clone(), entry);
-        }
-    }
+    register_from_tables(&mut env, &stmt.using, &plan.active_ctes);
     let mut stage = StageProbes::default();
     {
         let mut ctx = ExtractCtx {

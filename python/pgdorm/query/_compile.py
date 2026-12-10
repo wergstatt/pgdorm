@@ -704,6 +704,32 @@ def compile_statement(
     return compiled.with_statement_timeout(timeout_ms) if timeout_ms is not None else compiled
 
 
+_RANGE_PG_TYPES: frozenset[str] = frozenset(
+    {
+        "daterange",
+        "int4range",
+        "int8range",
+        "numrange",
+        "tsrange",
+        "tstzrange",
+        "datemultirange",
+        "int4multirange",
+        "int8multirange",
+        "nummultirange",
+        "tsmultirange",
+        "tstzmultirange",
+    }
+)
+
+
+class _SchemaColAcc:
+    __slots__ = ("not_null", "ranges")
+
+    def __init__(self) -> None:
+        self.not_null: dict[str, tuple[str, ...]] = {}
+        self.ranges: dict[str, tuple[str, ...]] = {}
+
+
 def table_not_null_cols(tbl: AnyTable) -> tuple[str, ...]:
     """Return ordered NOT NULL column names for `tbl`, with primary key columns first."""
     base, _ = unwrap_table_alias(tbl)
@@ -716,25 +742,38 @@ def table_not_null_cols(tbl: AnyTable) -> tuple[str, ...]:
     return (*pks, *rest)
 
 
+def table_range_cols(tbl: AnyTable) -> tuple[str, ...]:
+    """Return ordered PostgreSQL range/multirange column names for `tbl`."""
+    base, _ = unwrap_table_alias(tbl)
+    return tuple(
+        n
+        for n in base.__pg_column_order__
+        if base.__pg_columns__[n].pg_type.removeprefix("custom:") in _RANGE_PG_TYPES
+    )
+
+
 def _record_table_not_null(
-    out: dict[str, tuple[str, ...]],
+    out: _SchemaColAcc,
     tbl: AnyTable,
     *,
     alias: str | None = None,
 ) -> None:
     base, tbl_alias = unwrap_table_alias(tbl)
     cols = table_not_null_cols(base)
-    out.setdefault(base.__pg_table__, cols)
+    rcols = table_range_cols(base)
+    out.not_null.setdefault(base.__pg_table__, cols)
+    out.ranges.setdefault(base.__pg_table__, rcols)
     if base.__pg_schema__ is not None:
-        out.setdefault(f"{base.__pg_schema__}.{base.__pg_table__}", cols)
+        qual = f"{base.__pg_schema__}.{base.__pg_table__}"
+        out.not_null.setdefault(qual, cols)
+        out.ranges.setdefault(qual, rcols)
     eff_alias = alias or tbl_alias
     if eff_alias is not None:
-        out.setdefault(eff_alias, cols)
+        out.not_null.setdefault(eff_alias, cols)
+        out.ranges.setdefault(eff_alias, rcols)
 
 
-def _collect_cte_not_null(
-    cte_obj: Cte | WriteCte, out: dict[str, tuple[str, ...]], seen: set[int]
-) -> None:
+def _collect_cte_not_null(cte_obj: Cte | WriteCte, out: _SchemaColAcc, seen: set[int]) -> None:
     if id(cte_obj) in seen:
         return
     seen.add(id(cte_obj))
@@ -743,7 +782,7 @@ def _collect_cte_not_null(
         _collect_stmt_not_null(cte_obj.recursive_step[1], out, seen)
 
 
-def _collect_source_not_null(src: object, out: dict[str, tuple[str, ...]], seen: set[int]) -> None:
+def _collect_source_not_null(src: object, out: _SchemaColAcc, seen: set[int]) -> None:
     match src:
         case TableSource(table=tbl, alias=alias):
             _record_table_not_null(out, tbl, alias=alias)
@@ -755,16 +794,12 @@ def _collect_source_not_null(src: object, out: dict[str, tuple[str, ...]], seen:
             _record_table_not_null(out, tgt.table, alias=tgt.alias)
 
 
-def _collect_expr_subqueries_not_null(
-    expr: object, out: dict[str, tuple[str, ...]], seen: set[int]
-) -> None:
+def _collect_expr_subqueries_not_null(expr: object, out: _SchemaColAcc, seen: set[int]) -> None:
     for sub in getattr(expr, "_subqueries", ()):
         _collect_select_not_null(sub, out, seen)
 
 
-def _collect_select_not_null(
-    node: Select[object], out: dict[str, tuple[str, ...]], seen: set[int]
-) -> None:
+def _collect_select_not_null(node: Select[object], out: _SchemaColAcc, seen: set[int]) -> None:
     _collect_source_not_null(node._source, out, seen)
     for j in node._joins:
         _collect_source_not_null(j.target, out, seen)
@@ -780,7 +815,7 @@ def _collect_select_not_null(
 
 
 def _collect_dml_sources_not_null(
-    srcs: Sequence[type[Table] | object], out: dict[str, tuple[str, ...]], seen: set[int]
+    srcs: Sequence[type[Table] | object], out: _SchemaColAcc, seen: set[int]
 ) -> None:
     for src in srcs:
         if isinstance(src, Cte):
@@ -790,9 +825,7 @@ def _collect_dml_sources_not_null(
             _record_table_not_null(out, src)  # ty: ignore[invalid-argument-type]
 
 
-def _collect_merge_not_null(
-    node: Merge[Table, Table], out: dict[str, tuple[str, ...]], seen: set[int]
-) -> None:
+def _collect_merge_not_null(node: Merge[Table, Table], out: _SchemaColAcc, seen: set[int]) -> None:
     _record_table_not_null(out, node._table)
     src = node._source
     if isinstance(src, MergeUnnestSource):
@@ -803,7 +836,7 @@ def _collect_merge_not_null(
         _record_table_not_null(out, src)
 
 
-def _collect_stmt_not_null(node: object, out: dict[str, tuple[str, ...]], seen: set[int]) -> None:
+def _collect_stmt_not_null(node: object, out: _SchemaColAcc, seen: set[int]) -> None:
     match node:
         case Returning(_stmt=inner):
             _collect_stmt_not_null(inner, out, seen)
@@ -839,12 +872,23 @@ def _collect_stmt_not_null(node: object, out: dict[str, tuple[str, ...]], seen: 
             return
 
 
+def extract_coverage_cols(
+    stmt: Executable[object],
+) -> tuple[
+    tuple[tuple[str, tuple[str, ...]], ...],
+    tuple[tuple[str, tuple[str, ...]], ...],
+]:
+    """Lazily collect `(not_null_cols, range_cols)` table mappings for SQL coverage."""
+    inner: object = getattr(stmt, "_cov_stmt", stmt)
+    acc = _SchemaColAcc()
+    _collect_stmt_not_null(inner, acc, set())
+    return tuple(acc.not_null.items()), tuple(acc.ranges.items())
+
+
 def extract_not_null_cols(stmt: Executable[object]) -> tuple[tuple[str, tuple[str, ...]], ...]:
     """Lazily collect `(table_or_alias, not_null_cols)` pairs with PK columns first."""
-    inner: object = getattr(stmt, "_cov_stmt", stmt)
-    out: dict[str, tuple[str, ...]] = {}
-    _collect_stmt_not_null(inner, out, set())
-    return tuple(out.items())
+    not_null, _ = extract_coverage_cols(stmt)
+    return not_null
 
 
 def extract_unprobeable_ack_reason(stmt: Executable[object] | None) -> str | None:
