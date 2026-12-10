@@ -78,7 +78,7 @@ async def first_table(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_internship -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 846 statements in 122 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 852 statements in 123 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 6 statements pipelined ──
@@ -311,7 +311,7 @@ FROM pg_catalog.pg_trigger
 WHERE tgrelid = ANY($1) AND tgisinternal = $2
 ORDER BY tgrelid ASC, tgname ASC;
 
--- … 797 more statements in examples/__wire__/mig_internship.sql
+-- … 803 more statements in examples/__wire__/mig_internship.sql
 ```
 
 </details>

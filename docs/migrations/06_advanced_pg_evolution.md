@@ -203,7 +203,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_advanced_pg_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 343 statements in 58 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 357 statements in 59 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 6 statements pipelined ──
@@ -601,7 +601,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 251 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
+-- … 265 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
 ```
 
 </details>
