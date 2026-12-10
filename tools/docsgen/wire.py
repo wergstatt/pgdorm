@@ -131,6 +131,27 @@ def summarize(slug: str) -> tuple[int, int] | None:
     return sum(len(f.statements) for f in rest), sum(f.rtts for f in rest)
 
 
+def _stmt_result_comment(st: Stmt) -> str | None:
+    if st.rows:
+        return f"-- → {st.rows} {'row' if st.rows == 1 else 'rows'}"
+    if st.affected:
+        return f"-- → {st.affected} affected"
+    return None
+
+
+def _render_flush_block(idx: int, fl: Flush) -> list[str]:
+    pipelined = f" · {len(fl.statements)} statements pipelined" if len(fl.statements) > 1 else ""
+    lines = ["", f"-- ── round trip {idx}{pipelined} ──"]
+    for st in fl.statements:
+        lines.append(st.sql.rstrip() + ";")
+        comment = _stmt_result_comment(st)
+        if comment is not None:
+            lines.append(comment)
+    if fl.error:
+        lines.append(f"-- ✗ PostgreSQL rejected this round trip: SQLSTATE {fl.error}")
+    return lines
+
+
 def render_book_sql(slug: str, flushes: list[Flush]) -> tuple[str, int, int]:
     """SQL block body for the book plus (statements, round trips) after schema setup."""
     setup, rest = split_setup(flushes)
@@ -149,17 +170,6 @@ def render_book_sql(slug: str, flushes: list[Flush]) -> tuple[str, int, int]:
             remaining = sum(len(f.statements) for f in rest[i - 1 :])
             out.extend(("", f"-- … {remaining} more statements in examples/__wire__/{slug}.sql"))
             break
-        pipelined = (
-            f" · {len(fl.statements)} statements pipelined" if len(fl.statements) > 1 else ""
-        )
-        out.extend(("", f"-- ── round trip {i}{pipelined} ──"))
-        for st in fl.statements:
-            out.append(st.sql.rstrip() + ";")
-            if st.rows:
-                out.append(f"-- → {st.rows} {'row' if st.rows == 1 else 'rows'}")
-            elif st.affected:
-                out.append(f"-- → {st.affected} affected")
-            shown += 1
-        if fl.error:
-            out.append(f"-- ✗ PostgreSQL rejected this round trip: SQLSTATE {fl.error}")
+        out.extend(_render_flush_block(i, fl))
+        shown += len(fl.statements)
     return "\n".join(out).strip("\n"), n_stmts, n_rtts

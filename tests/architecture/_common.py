@@ -1,5 +1,6 @@
 import ast
 import re
+from functools import cache
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -69,6 +70,7 @@ def parse_imports(path: Path) -> list[str]:
     return sorted(found)
 
 
+@cache
 def collect_pkg_dag() -> dict[str, list[str]]:
     graph: dict[str, list[str]] = {}
     for p in sorted(PKG_ROOT.rglob("*.py")):
@@ -118,15 +120,3 @@ def has_typing_boundary_comment(lines: list[str], lineno: int) -> bool:
     if prev >= 0:
         window.append(lines[prev])
     return any(TYPING_BOUNDARY_RE.search(line) for line in window)
-
-
-def is_dataclass_class(node: ast.ClassDef) -> ast.AST | None:
-    for dec in node.decorator_list:
-        is_dc = (isinstance(dec, ast.Name) and dec.id == "dataclass") or (
-            isinstance(dec, ast.Call)
-            and isinstance(dec.func, ast.Name)
-            and dec.func.id == "dataclass"
-        )
-        if is_dc:
-            return dec
-    return None

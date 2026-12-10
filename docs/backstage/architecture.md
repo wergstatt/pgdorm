@@ -210,7 +210,7 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
     <div class="dorm-flow__node dorm-flow__node--amber">
       <span class="dorm-flow__kicker">4 · Python &amp; Pytest</span>
       <span class="dorm-flow__title"><code>_pgdorm_pytest</code> + <code>pgdorm.runtime</code></span>
-      <span class="dorm-flow__desc"><code>xdist</code> merge, CI exports &amp; 95% floor</span>
+      <span class="dorm-flow__desc"><code>xdist</code> merge, CI exports &amp; 99% floor</span>
     </div>
   </div>
 </div>
@@ -218,39 +218,21 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 - **Compiler (`pgdorm-compiler::coverage`):** Extracts a deterministic, value-invariant branch catalog from `(QueryAst, SchemaNullability)` across 6 stages (safety/volatility check, `NOT NULL` 3-valued logic pruning, SELECT/CTE/set-op & DML branch extraction, short-circuit barrier wrapping, shadow probe SQL emission, and `CommandComplete` result-derived hit finalization).
 - **Wire engine (`pgdorm-wire::conn::probe`):** Interleaves unnamed shadow probes inside self-healing `SAVEPOINT _pgdorm_cov` / `RELEASE SAVEPOINT _pgdorm_cov` slots in the same 1-RTT pipeline `Sync` batch. Probe and wrapper slots are classified as non-visible (`SlotKind::is_visible() == false`), so `pool.trace()`, `TelemetryHook`, `PoolCounters`, prepared-statement caches, and `examples/__wire__/` never drift.
 - **FFI boundary (`pgdorm-py::query::coverage`):** Attaches an optional `Option<Arc<AttachedProbe>>` handle onto compiled queries only when coverage is active; in production the field stays `None` with zero allocations or stack inspection.
-- **Python runtime & pytest plugin (`pgdorm.runtime._sql_cov*`, `pgdorm.testing`, `_pgdorm_pytest`):** Aggregates branch hits by `ShapeHash`, merges `pytest-xdist` worker payloads on the controller, renders `term-missing` / JSON reports, and enforces `pgdorm`'s own `sql_branch_cov = 95.0%` self-dogfooding ratchet in `tools/archmap/budget.toml`. See the [Structural SQL AST Branch Coverage guide](../guide/sql-branch-coverage.md) for usage and CI recipes.
+- **Python runtime & pytest plugin (`pgdorm.runtime._sql_cov*`, `pgdorm.testing`, `_pgdorm_pytest`):** Aggregates branch hits by `ShapeHash`, merges `pytest-xdist` worker payloads on the controller, renders `term-missing` / JSON reports, and enforces `pgdorm`'s own `sql_branch_cov` self-dogfooding ratchet in `tools/archmap/budget.toml`. See the [Structural SQL AST Branch Coverage guide](../guide/sql-branch-coverage.md) for usage and CI recipes.
 
 ## Complexity & parameter budget
 
-`tools/archmap/budget.toml` turns complexity and signature budgets into a ratchet, and `tests/architecture/test_archmap.py` enforces it:
+`tools/archmap/budget.toml` turns complexity, signature, boundary, and coverage budgets into a ratchet, and `tests/architecture/test_archmap.py` enforces it:
 
-- a new Python function must take at most 8 non-`self`/`cls` parameters and stay within a cognitive complexity of 15;
-- existing overruns are *grandfathered* at their current cap and must not grow;
-- `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
+- every Python function must stay within a SonarSource cognitive complexity of 15 with **zero grandfathered exceptions**;
+- every Python function must take at most 8 non-`self`/`cls` parameters (grandfathered caps apply only to public ergonomic `pgdorm` APIs);
+- `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new parameter or table debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **Parameter count:** 15 Python functions take more than 8 parameters.
-- **Cognitive complexity:** 11 Python functions score over 15.
+- **Parameter count:** 10 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
+- **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
+- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 18, `_pgdorm.pyi` `object` annotations ≤ 4, `pgdorm.__all__` ≤ 196, `pgdorm.migrate.__all__` ≤ 165.
 - **Coverage floors:** SQL AST branches ≥ 99.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
-
-<details markdown="1">
-<summary>Grandfathered functions (cognitive-complexity caps)</summary>
-
-| Function | Cap |
-| :--- | ---: |
-| `bench/orm_benchmarks/pgdorm_bench.py::run_pgdorm_suite` | 32 |
-| `tools/docsgen/bench_code.py::_extract_adapter_snippets` | 24 |
-| `tools/docsgen/assimilation.py::render_case_part` | 23 |
-| `tools/release.py::_cmd_pre_push` | 22 |
-| `tools/archmap/dot.py::modules_dot` | 20 |
-| `bench/proxy.py::PgWireProxy::_parse_frontend_frames` | 19 |
-| `bench/metrics.py::measure_work` | 18 |
-| `tools/docsgen/wire.py::render_book_sql` | 18 |
-| `tools/docsgen/art.py::_eyes` | 17 |
-| `tools/docsgen/lint.py::check_markdown` | 16 |
-| `tools/docsgen/lint.py::check_registry` | 16 |
-
-</details>
 
 <details markdown="1">
 <summary>Grandfathered functions (parameter-count caps)</summary>
@@ -258,20 +240,15 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 | Function | Cap |
 | :--- | ---: |
 | `pgdorm/runtime/_read_pool.py::ReadPool::connect` | 16 |
-| `bench/profile.py::build_tachyon_command` | 13 |
-| `tools/docsgen/renovation_pages.py::_mch` | 13 |
-| `tools/docsgen/story_chapters_early.py::chapter_page` | 13 |
 | `pgdorm/migrate/_assimilate/_runner.py::scaffold_from_db` | 12 |
 | `pgdorm/migrate/_exec/_runner.py::upgrade_schema` | 12 |
 | `pgdorm/migrate/_exec/_runner.py::sync_schema` | 11 |
 | `pgdorm/model/_fields.py::col` | 11 |
 | `pgdorm/model/_table.py::Table::__init_subclass__` | 11 |
-| `tools/docsgen/bench_charts.py::render_dual_chart` | 10 |
 | `pgdorm/migrate/_assimilate/_adoption.py::suggest_adoption_map` | 9 |
 | `pgdorm/model/_fields.py::fk` | 9 |
 | `pgdorm/model/_fields.py::self_fk` | 9 |
 | `pgdorm/runtime/_pool.py::Pool::retry_transaction` | 9 |
-| `tools/docsgen/bench_charts.py::render_single_chart` | 9 |
 
 </details>
 <!-- /dorm:arch -->

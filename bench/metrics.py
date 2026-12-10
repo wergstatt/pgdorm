@@ -194,9 +194,20 @@ def _iqr(values: list[float] | list[int]) -> float:
     return float(qs[2] - qs[0])
 
 
-def _append_int_delta(buf: list[int], start: int | None, end: int | None) -> None:
-    if start is not None and end is not None:
-        buf.append(max(0, end - start))
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _WorkSample:
+    instructions: int | None
+    server_instructions: int | None
+    cycles: int | None
+    cpu_ms: float
+    wall_ms: float
+    server_ms: float | None
+
+
+def _delta_int(start: int | None, end: int | None) -> int | None:
+    if start is None or end is None:
+        return None
+    return max(0, end - start)
 
 
 def _median_int(buf: list[int]) -> int | None:
@@ -207,17 +218,13 @@ def _iqr_int(buf: list[int]) -> int | None:
     return int(_iqr(buf)) if buf else None
 
 
-async def measure_work[T](
+async def _run_warmup[T](
     fn: Callable[[], Awaitable[T]],
     *,
-    before_each: Callable[[], Awaitable[None]] | None = None,
-    verify: Callable[[T], None] | None = None,
-    read_server_ms: Callable[[], float | None] | None = None,
-    read_server_instr: Callable[[], int | None] | None = None,
-    warmup: int = 3,
-    repeats: int = 11,
-) -> WorkStats:
-    """Measure hardware CPU instructions, cycles, CPU/wall time, and optional PG server metrics."""
+    before_each: Callable[[], Awaitable[None]] | None,
+    verify: Callable[[T], None] | None,
+    warmup: int,
+) -> None:
     for _ in range(warmup):
         if before_each is not None:
             await before_each()
@@ -225,37 +232,46 @@ async def measure_work[T](
         if verify is not None:
             verify(res)
 
-    instrs: list[int] = []
-    server_instrs: list[int] = []
-    cycles: list[int] = []
-    cpu_ms_list: list[float] = []
-    wall_ms_list: list[float] = []
-    server_ms_list: list[float] = []
-    probe_ms = read_server_ms or (lambda: None)
-    probe_instr = read_server_instr or (lambda: None)
 
-    for _ in range(repeats):
-        if before_each is not None:
-            await before_each()
-        gc.collect()
-        s0 = probe_ms()
-        si0 = probe_instr()
-        c0 = read_counters()
-        t0 = time.perf_counter_ns()
-        res = await fn()
-        t1 = time.perf_counter_ns()
-        c1 = read_counters()
-        si1 = probe_instr()
-        s1 = probe_ms()
-        if verify is not None:
-            verify(res)
-        _append_int_delta(instrs, c0.instructions, c1.instructions)
-        _append_int_delta(server_instrs, si0, si1)
-        _append_int_delta(cycles, c0.cycles, c1.cycles)
-        cpu_ms_list.append(max(0, c1.cpu_ns - c0.cpu_ns) / 1_000_000)
-        wall_ms_list.append(max(0, t1 - t0) / 1_000_000)
-        if s0 is not None and s1 is not None:
-            server_ms_list.append(max(0.0, s1 - s0))
+async def _run_one_sample[T](
+    fn: Callable[[], Awaitable[T]],
+    *,
+    before_each: Callable[[], Awaitable[None]] | None,
+    verify: Callable[[T], None] | None,
+    probe_ms: Callable[[], float | None],
+    probe_instr: Callable[[], int | None],
+) -> _WorkSample:
+    if before_each is not None:
+        await before_each()
+    gc.collect()
+    s0 = probe_ms()
+    si0 = probe_instr()
+    c0 = read_counters()
+    t0 = time.perf_counter_ns()
+    res = await fn()
+    t1 = time.perf_counter_ns()
+    c1 = read_counters()
+    si1 = probe_instr()
+    s1 = probe_ms()
+    if verify is not None:
+        verify(res)
+    return _WorkSample(
+        instructions=_delta_int(c0.instructions, c1.instructions),
+        server_instructions=_delta_int(si0, si1),
+        cycles=_delta_int(c0.cycles, c1.cycles),
+        cpu_ms=max(0, c1.cpu_ns - c0.cpu_ns) / 1_000_000,
+        wall_ms=max(0, t1 - t0) / 1_000_000,
+        server_ms=max(0.0, s1 - s0) if (s0 is not None and s1 is not None) else None,
+    )
+
+
+def _build_work_stats(samples: list[_WorkSample], repeats: int) -> WorkStats:
+    instrs = [s.instructions for s in samples if s.instructions is not None]
+    server_instrs = [s.server_instructions for s in samples if s.server_instructions is not None]
+    cycles = [s.cycles for s in samples if s.cycles is not None]
+    cpu_ms_list = [s.cpu_ms for s in samples]
+    wall_ms_list = [s.wall_ms for s in samples]
+    server_ms_list = [s.server_ms for s in samples if s.server_ms is not None]
 
     c_med = _median_int(instrs)
     s_med = _median_int(server_instrs)
@@ -274,6 +290,33 @@ async def measure_work[T](
         server_ms_median=float(statistics.median(server_ms_list)) if server_ms_list else None,
         repeats=repeats,
     )
+
+
+async def measure_work[T](
+    fn: Callable[[], Awaitable[T]],
+    *,
+    before_each: Callable[[], Awaitable[None]] | None = None,
+    verify: Callable[[T], None] | None = None,
+    read_server_ms: Callable[[], float | None] | None = None,
+    read_server_instr: Callable[[], int | None] | None = None,
+    warmup: int = 3,
+    repeats: int = 11,
+) -> WorkStats:
+    """Measure hardware CPU instructions, cycles, CPU/wall time, and optional PG server metrics."""
+    await _run_warmup(fn, before_each=before_each, verify=verify, warmup=warmup)
+    probe_ms = read_server_ms or (lambda: None)
+    probe_instr = read_server_instr or (lambda: None)
+    samples = [
+        await _run_one_sample(
+            fn,
+            before_each=before_each,
+            verify=verify,
+            probe_ms=probe_ms,
+            probe_instr=probe_instr,
+        )
+        for _ in range(repeats)
+    ]
+    return _build_work_stats(samples, repeats)
 
 
 async def measure_memory[T](

@@ -74,24 +74,20 @@ def _ranked(entries: Mapping[str, int]) -> list[tuple[str, int]]:
 
 def render_budget() -> str:
     b = load_budget()
+    lim = b.limits
     return "\n".join(
         [
-            f"- **Parameter count:** {len(b.function_args_caps)} Python functions take more than "
-            f"{b.function_args} parameters.",
-            f"- **Cognitive complexity:** {len(b.functions)} Python functions score over "
-            f"{b.function_cognitive}.",
+            f"- **Parameter count:** {len(b.function_args_caps)} public Python API functions take "
+            f"more than {b.function_args} parameters (0 internal/tools/bench exceptions).",
+            f"- **Cognitive complexity:** 0 exceptions — every Python function scores "
+            f"≤ {b.function_cognitive} (hard rule).",
+            f"- **Boundary & surface caps:** FFI call arity ≤ {lim.ffi_call_arity}, "
+            f"typing casts ≤ {lim.typing_casts}, `_pgdorm.pyi` `object` annotations "
+            f"≤ {lim.stub_objects}, `pgdorm.__all__` ≤ {lim.public_api_root}, "
+            f"`pgdorm.migrate.__all__` ≤ {lim.public_api_migrate}.",
             f"- **Coverage floors:** SQL AST branches ≥ {b.sql_branch_cov:.1f}%, "
             f"docs example branches ≥ {b.docs_branch_cov:.1f}%, "
             f"added/modified Rust lines ≥ {b.rust_diff_cov:.1f}%.",
-            "",
-            '<details markdown="1">',
-            "<summary>Grandfathered functions (cognitive-complexity caps)</summary>",
-            "",
-            "| Function | Cap |",
-            "| :--- | ---: |",
-            *(f"| `{k.removeprefix('python/')}` | {v} |" for k, v in _ranked(b.functions)),
-            "",
-            "</details>",
             "",
             '<details markdown="1">',
             "<summary>Grandfathered functions (parameter-count caps)</summary>",

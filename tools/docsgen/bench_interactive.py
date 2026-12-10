@@ -8,6 +8,7 @@ from typing import Any
 from docsgen import bench
 from docsgen.bench_charts import (
     BarRow,
+    ChartSpec,
     DualBarRow,
     fmt_duration_ms,
     render_dual_chart,
@@ -242,30 +243,34 @@ def render_duration_svg_files(data: dict[str, Any] | None = None) -> dict[Path, 
             ]
             sub = f"{spec['subtitle']} · Normalized Duration (pgdorm = 100 · 1 ms/RTT)"
             out[path] = render_dual_chart(
-                aria_label=f"{spec['title']} normalized duration at 1 ms/RTT",
-                title=spec["title"],
-                subtitle=sub,
+                ChartSpec(
+                    aria_label=f"{spec['title']} normalized duration at 1 ms/RTT",
+                    title=spec["title"],
+                    subtitle=sub,
+                    footer=footer,
+                    id_prefix=prefix,
+                    show_values=False,
+                    axis_unit="index",
+                ),
+                drows,
                 left_heading=spec["left_heading"],
                 right_heading=spec["right_heading"],
-                rows=drows,
-                footer=footer,
-                id_prefix=prefix,
-                show_values=False,
-                axis_unit="index",
             )
         else:
             b = _duration_base(spec["rows"])
             rows = sorted((_duration_row(e, base=b) for e in spec["rows"]), key=lambda r: r.value)
             sub = f"{spec['subtitle']} · Normalized Duration (pgdorm = 100 · 1 ms/RTT)"
             out[path] = render_single_chart(
-                aria_label=f"{spec['title']} normalized duration at 1 ms/RTT",
-                title=spec["title"],
-                subtitle=sub,
-                rows=rows,
-                footer=footer,
-                id_prefix=prefix,
-                show_values=False,
-                axis_unit="index",
+                ChartSpec(
+                    aria_label=f"{spec['title']} normalized duration at 1 ms/RTT",
+                    title=spec["title"],
+                    subtitle=sub,
+                    footer=footer,
+                    id_prefix=prefix,
+                    show_values=False,
+                    axis_unit="index",
+                ),
+                rows,
             )
     return out
 

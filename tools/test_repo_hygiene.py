@@ -1,7 +1,10 @@
 from pathlib import Path
 
+import pytest
+
+from archmap.metrics import load_budget
 from repo_hygiene import MAX_FILE_BYTES, MAX_SVG_BYTES, check_files, is_allowed_path
-from repo_lint import lint_file
+from repo_lint import lint_file, lint_file_issues, lint_repo_report
 
 
 def test_allowlist_accepts_known_and_rejects_binaries() -> None:
@@ -165,3 +168,109 @@ def test_indented_multiline_sql_rule_in_tests(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert lint_file(ok, root=tmp_path) == []
+
+
+def test_repo_lint_consolidated_rules(tmp_path: Path) -> None:
+    def _write(rel: str, src: str) -> Path:
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(src, encoding="utf-8")
+        return path
+
+    # 1. `no-mocking` catches `unittest.mock.*` submodule imports.
+    mock_file = _write("tests/test_m.py", "from unittest.mock.patch import object\n")
+    issues, _ = lint_file_issues(mock_file, root=tmp_path)
+    assert {i.rule for i in issues} == {"no-mocking"}
+
+    # 2. `type-ignore` scans comments via tokenize and ignores string literals.
+    ti_ok = _write("python/pgdorm/ok_str.py", 'MSG = "never use # type: ignore here"\n')
+    assert lint_file(ti_ok, root=tmp_path) == []
+    ti_bad = _write("tools/bad_ti.py", "x = 1  # type: ignore[assignment]\n")
+    issues, _ = lint_file_issues(ti_bad, root=tmp_path)
+    assert {i.rule for i in issues} == {"type-ignore"}
+
+    # 3. `dataclass-options` and `dataclass-replace`.
+    dc_bad = _write(
+        "python/pgdorm/bad_dc.py",
+        "from dataclasses import dataclass\n\n"
+        "@dataclass\n"
+        "class Box:\n"
+        "    a: int\n    b: int\n    c: int\n    d: int\n"
+        "    def clone(self) -> 'Box':\n"
+        "        return Box(a=self.a, b=self.b, c=self.c, d=self.d)\n",
+    )
+    issues, _ = lint_file_issues(dc_bad, root=tmp_path)
+    assert {"dataclass-options", "dataclass-replace"} <= {i.rule for i in issues}
+
+    # 4. `ffi-arity`, `cli-no-getattr`, `raw-sql-ast`, `no-internal-typed-dict`.
+    ffi_bad = _write(
+        "python/pgdorm/bad_ffi.py",
+        "from pgdorm._pgdorm import compile_query\ncompile_query(1, 2, 3, 4, 5, 6, 7, 8, 9)\n",
+    )
+    assert {i.rule for i in lint_file_issues(ffi_bad, root=tmp_path)[0]} == {"ffi-arity"}
+
+    cli_bad = _write(
+        "python/pgdorm/migrate/_cli/_x.py",
+        "def f(o: object) -> object:\n    return getattr(o, 'x')\n",
+    )
+    assert {i.rule for i in lint_file_issues(cli_bad, root=tmp_path)[0]} == {"cli-no-getattr"}
+
+    raw_bad = _write(
+        "python/pgdorm/runtime/_raw.py",
+        "def f(p: object) -> str:\n    p.query_raw('x')\n    return 'CREATE TABLE foo (id INT)'\n",
+    )
+    raw_issues, _ = lint_file_issues(raw_bad, root=tmp_path)
+    assert len(raw_issues) == 2
+    assert {i.rule for i in raw_issues} == {"raw-sql-ast"}
+
+    td_bad = _write(
+        "python/pgdorm/bad_td.py",
+        "from typing import TypedDict\nclass Bad(TypedDict):\n    x: int\n",
+    )
+    assert {i.rule for i in lint_file_issues(td_bad, root=tmp_path)[0]} == {
+        "no-internal-typed-dict"
+    }
+
+    # 5. `redundant-asyncio-mark` and `typing-boundary` + `typing-casts-cap`.
+    async_bad = _write(
+        "tests/test_async.py",
+        "import pytest\n@pytest.mark.asyncio\nasync def test_x() -> None:\n    pass\n",
+    )
+    assert {i.rule for i in lint_file_issues(async_bad, root=tmp_path)[0]} == {
+        "redundant-asyncio-mark"
+    }
+
+    tb_bad = _write(
+        "python/pgdorm/bad_tb.py",
+        "from typing import Any, cast\ndef f(x: Any) -> int:\n    return cast(int, x)\n",
+    )
+    tb_issues, cast_count = lint_file_issues(tb_bad, root=tmp_path)
+    assert cast_count == 1
+    assert {i.rule for i in tb_issues} == {"typing-boundary-any", "typing-boundary-cast"}
+
+    # Repo report respects `[limits].typing_casts` from budget.toml.
+    _write(
+        "tools/archmap/budget.toml",
+        "[limits]\nfunction_args = 8\nfunction_cognitive = 15\n"
+        "ffi_call_arity = 8\ntyping_casts = 0\n",
+    )
+    report = lint_repo_report(root=tmp_path, dirs=("python",))
+    assert report.typing_cast_count == 1
+    assert report.errors_for("typing-casts-cap")
+
+
+def test_load_budget_rejects_cognitive_complexity_grandfathering(tmp_path: Path) -> None:
+    bad_budget = tmp_path / "budget.toml"
+    bad_budget.write_text(
+        "[limits]\n"
+        "function_args = 8\n"
+        "function_cognitive = 15\n"
+        "docs_branch_cov = 70.0\n"
+        "rust_diff_cov = 90.0\n"
+        "sql_branch_cov = 99.0\n\n"
+        "[functions]\n"
+        '"tools/demo.py::heavy" = 20\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Cognitive-complexity grandfathering"):
+        load_budget(bad_budget)

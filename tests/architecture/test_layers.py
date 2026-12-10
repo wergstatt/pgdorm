@@ -1,5 +1,4 @@
-import ast
-
+from repo_lint import lint_repo_cached
 from tests.architecture._common import (
     ALLOWED_TEST_PGDORM_IMPORTS,
     NESTED_SUBPACKAGES,
@@ -17,15 +16,7 @@ def test_pgdorm_imports_are_acyclic_and_have_no_type_checking_blocks() -> None:
     cycles = find_cycles(dag)
     assert not cycles, f"Circular imports detected in python/pgdorm: {cycles}"
 
-    tc_hits: list[str] = []
-    for p in sorted(PKG_ROOT.rglob("*.py")):
-        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.If) and (
-                (isinstance(node.test, ast.Name) and node.test.id == "TYPE_CHECKING")
-                or (isinstance(node.test, ast.Attribute) and node.test.attr == "TYPE_CHECKING")
-            ):
-                tc_hits.append(f"{p.relative_to(PKG_ROOT)}:{node.lineno}")
+    tc_hits = lint_repo_cached().errors_for("type-checking-guard")
     assert not tc_hits, f"`if TYPE_CHECKING:` blocks are forbidden in python/pgdorm/: {tc_hits}"
 
 

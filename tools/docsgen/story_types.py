@@ -65,3 +65,40 @@ class Page:
         if self.kind == "act" and self.act is not None:
             return acts_for_section(self.section)[self.act - 1].label
         return self.nav
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ChapterSpec:
+    number: int
+    path: str
+    nav: str
+    act: int
+    clock: str
+    example: str
+    difficulty: int
+    features: tuple[str, ...]
+    pitch: str
+    scene: str
+    tech_nav: str = ""
+    deep_dives: tuple[str, ...] = ()
+    wire: bool = True
+
+    def to_page(self, *, dir_prefix: str, act_override: int | None = None) -> Page:
+        return Page(
+            path=f"{dir_prefix}/{self.path}",
+            title=f"Chapter {self.number} — {self.nav}",
+            nav=self.nav,
+            kind="chapter",
+            section="The Story",
+            act=self.act if act_override is None else act_override,
+            chapter=self.number,
+            clock=self.clock,
+            example=self.example,
+            difficulty=self.difficulty,
+            features=self.features,
+            pitch=self.pitch,
+            scene=self.scene,
+            deep_dives=self.deep_dives,
+            wire=self.wire,
+            tech_nav=self.tech_nav,
+        )

@@ -5,6 +5,7 @@ from typing import Any
 
 from docsgen.bench import (
     BarRow,
+    ChartSpec,
     fmt_bytes,
     fmt_instr_cell,
     fmt_ms,
@@ -119,12 +120,14 @@ def render_deep_join_chart(
         else "Deep 7-table stay graph total CPU instructions across ORMs."
     )
     return render_single_chart(
-        aria_label=aria,
-        title=f"11. Deep 7-Table Stay Graph ({n_bk:,} stays) — Total CPU: Client + PG",
-        subtitle="pgdorm nested .into() + = ANY($1) (2 RTT) vs ORM eager-load graphs",
-        rows=rows,
-        footer="Zero Cartesian blowup; constant = ANY($1) shapes vs variable-length IN (...).",
-        id_prefix="bench-deep-join-graph",
+        ChartSpec(
+            aria_label=aria,
+            title=f"11. Deep 7-Table Stay Graph ({n_bk:,} stays) — Total CPU: Client + PG",
+            subtitle="pgdorm nested .into() + = ANY($1) (2 RTT) vs ORM eager-load graphs",
+            footer="Zero Cartesian blowup; constant = ANY($1) shapes vs variable-length IN (...).",
+            id_prefix="bench-deep-join-graph",
+        ),
+        rows,
     )
 
 

@@ -421,10 +421,14 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
 
 def test_bench_stacked_server_instructions_hatch_svg(tmp_path: Path) -> None:
     single = bench.render_single_chart(
-        aria_label="Stacked CPU test",
-        title="Stacked Client + PG Server",
-        subtitle="Test chart",
-        rows=[
+        bench.ChartSpec(
+            aria_label="Stacked CPU test",
+            title="Stacked Client + PG Server",
+            subtitle="Test chart",
+            footer="Test footer",
+            id_prefix="bench-api-json",
+        ),
+        [
             bench.BarRow(
                 label="pgdorm (pool.json)",
                 value=15_000_000.0,
@@ -440,8 +444,6 @@ def test_bench_stacked_server_instructions_hatch_svg(tmp_path: Path) -> None:
                 tone="pgdorm",
             ),
         ],
-        footer="Test footer",
-        id_prefix="bench-api-json",
     )
     assert '<pattern id="bench-api-json-hatch-fast"' in single
     assert '<clipPath id="bench-api-json-clip-0">' in single
@@ -452,12 +454,14 @@ def test_bench_stacked_server_instructions_hatch_svg(tmp_path: Path) -> None:
     assert lint.check_svg(svg_path) == []
 
     dual = bench.render_dual_chart(
-        aria_label="Stacked Dual CPU test",
-        title="Stacked Dual",
-        subtitle="Test dual",
-        left_heading="Total CPU",
-        right_heading="Heap",
-        rows=[
+        bench.ChartSpec(
+            aria_label="Stacked Dual CPU test",
+            title="Stacked Dual",
+            subtitle="Test dual",
+            footer="Test footer",
+            id_prefix="bench-oltp-read",
+        ),
+        [
             bench.DualBarRow(
                 label="pgdorm",
                 left_value=10_000_000.0,
@@ -468,8 +472,8 @@ def test_bench_stacked_server_instructions_hatch_svg(tmp_path: Path) -> None:
                 tone="pgdorm",
             ),
         ],
-        footer="Test footer",
-        id_prefix="bench-oltp-read",
+        left_heading="Total CPU",
+        right_heading="Heap",
     )
     assert '<pattern id="bench-oltp-read-hatch-pgdorm"' in dual
     assert '<clipPath id="bench-oltp-read-clip-l-0">' in dual

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from docsgen import bench
-from docsgen.bench_charts import BarRow, render_single_chart
+from docsgen.bench_charts import BarRow, ChartSpec, render_single_chart
 from docsgen.paths import DIAGRAMS_DIR, DOCS_DIR, FOOTPRINT_RESULTS, rel_link
 
 _MIB = 1024 * 1024
@@ -193,29 +193,39 @@ def chart_files(data: FootprintSnapshot | Mapping[str, Any] | None = None) -> di
     pg = loaded.by_key("pgdorm")
     return {
         DIAGRAMS_DIR / "bench-footprint-wheel.svg": render_single_chart(
-            aria_label=(
-                "Compressed wheel download footprint across 8 Python ORMs (MiB, lower is better): "
-                f"pgdorm {_fmt_mib(pg.total_wheel_bytes)} required install "
-                "(ORM with built-in driver)"
+            ChartSpec(
+                aria_label=(
+                    "Compressed wheel download footprint across 8 Python ORMs "
+                    "(MiB, lower is better): "
+                    f"pgdorm {_fmt_mib(pg.total_wheel_bytes)} required install "
+                    "(ORM with built-in driver)"
+                ),
+                title="Compressed Wheel Footprint — Required Install (MiB, lower is better)",
+                subtitle=(
+                    "ORM + PG driver + required deps (pgdorm's driver is built into its wheel)"
+                ),
+                id_prefix="bench-footprint-wheel",
+                legend_labels=("ORM", "PG Driver", "Deps"),
+                footer=footer,
             ),
-            title="Compressed Wheel Footprint — Required Install (MiB, lower is better)",
-            subtitle="ORM + PG driver + required deps (pgdorm's driver is built into its wheel)",
-            rows=_build_rows(loaded.contenders, kind="wheel"),
-            id_prefix="bench-footprint-wheel",
-            legend_labels=("ORM", "PG Driver", "Deps"),
-            footer=footer,
+            _build_rows(loaded.contenders, kind="wheel"),
         ),
         DIAGRAMS_DIR / "bench-footprint-unpacked.svg": render_single_chart(
-            aria_label=(
-                "Unpacked on-disk install footprint across 8 Python ORMs (MiB, lower is better): "
-                f"pgdorm {_fmt_mib(pg.total_unpacked_bytes)} total"
+            ChartSpec(
+                aria_label=(
+                    "Unpacked on-disk install footprint across 8 Python ORMs "
+                    "(MiB, lower is better): "
+                    f"pgdorm {_fmt_mib(pg.total_unpacked_bytes)} total"
+                ),
+                title=(
+                    "Unpacked On-Disk Install Footprint — Required Install (MiB, lower is better)"
+                ),
+                subtitle="Installed site-packages bytes without .pyc",
+                id_prefix="bench-footprint-unpacked",
+                legend_labels=("ORM", "PG Driver", "Deps"),
+                footer=footer,
             ),
-            title="Unpacked On-Disk Install Footprint — Required Install (MiB, lower is better)",
-            subtitle="Installed site-packages bytes without .pyc",
-            rows=_build_rows(loaded.contenders, kind="unpacked"),
-            id_prefix="bench-footprint-unpacked",
-            legend_labels=("ORM", "PG Driver", "Deps"),
-            footer=footer,
+            _build_rows(loaded.contenders, kind="unpacked"),
         ),
     }
 

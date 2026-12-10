@@ -44,45 +44,50 @@ type FormatKind = Literal[
 ]
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TachyonOptions:
+    python: str = sys.executable
+    is_module: bool = False
+    mode: str = "cpu"
+    rate: str = "2khz"
+    fmt: FormatKind = "flamegraph"
+    output: str | None = None
+    diff_baseline: str | None = None
+    native: bool = True
+    async_aware: bool = False
+    opcodes: bool = False
+    all_threads: bool = False
+    live: bool = False
+
+
 def build_tachyon_command(
-    target_args: list[str],
-    *,
-    python: str = sys.executable,
-    is_module: bool = False,
-    mode: str = "cpu",
-    rate: str = "2khz",
-    fmt: FormatKind = "flamegraph",
-    output: str | None = None,
-    diff_baseline: str | None = None,
-    native: bool = True,
-    async_aware: bool = False,
-    opcodes: bool = False,
-    all_threads: bool = False,
-    live: bool = False,
+    target_args: Sequence[str],
+    opts: TachyonOptions | None = None,
 ) -> list[str]:
     """Build the `python -m profiling.sampling run ...` command line."""
-    cmd: list[str] = [python, "-m", "profiling.sampling", "run", "-r", rate]
-    if live:
+    cfg = opts or TachyonOptions()
+    cmd: list[str] = [cfg.python, "-m", "profiling.sampling", "run", "-r", cfg.rate]
+    if cfg.live:
         cmd.append("--live")
-    if native:
+    if cfg.native:
         cmd.append("--native")
-    if opcodes:
+    if cfg.opcodes:
         cmd.append("--opcodes")
-    if all_threads:
+    if cfg.all_threads:
         cmd.append("--all-threads")
-    if async_aware:
+    if cfg.async_aware:
         cmd.append("--async-aware")
     else:
-        cmd.extend(["--mode", mode])
+        cmd.extend(["--mode", cfg.mode])
 
-    if diff_baseline is not None:
-        cmd.extend(["--diff-flamegraph", diff_baseline])
-    elif not live:
-        cmd.append(f"--{fmt}")
+    if cfg.diff_baseline is not None:
+        cmd.extend(["--diff-flamegraph", cfg.diff_baseline])
+    elif not cfg.live:
+        cmd.append(f"--{cfg.fmt}")
 
-    if output is not None:
-        cmd.extend(["-o", output])
-    if is_module:
+    if cfg.output is not None:
+        cmd.extend(["-o", cfg.output])
+    if cfg.is_module:
         cmd.append("-m")
     cmd.extend(target_args)
     return cmd
@@ -181,6 +186,21 @@ class _ProfileOptions:
         Parameter(negative="", help="Print the exact Tachyon command without executing it."),
     ] = False
 
+    def to_tachyon_options(self, *, is_module: bool) -> TachyonOptions:
+        return TachyonOptions(
+            is_module=is_module,
+            mode=self.mode,
+            rate=self.rate,
+            fmt=self.fmt,
+            output=self.output,
+            diff_baseline=self.diff_flamegraph,
+            native=not self.no_native,
+            async_aware=self.async_aware,
+            opcodes=self.opcodes,
+            all_threads=self.all_threads,
+            live=self.live,
+        )
+
 
 _APP = App(
     name="python -m bench.profile",
@@ -212,20 +232,7 @@ def _run_cli(
         return 2
 
     if target:
-        cmd = build_tachyon_command(
-            list(target),
-            is_module=False,
-            mode=opts.mode,
-            rate=opts.rate,
-            fmt=opts.fmt,
-            output=opts.output,
-            diff_baseline=opts.diff_flamegraph,
-            native=not opts.no_native,
-            async_aware=opts.async_aware,
-            opcodes=opts.opcodes,
-            all_threads=opts.all_threads,
-            live=opts.live,
-        )
+        cmd = build_tachyon_command(list(target), opts.to_tachyon_options(is_module=False))
         return _run_tachyon(cmd, dry_run=opts.dry_run)
 
     with tempfile.TemporaryDirectory(prefix="pgdorm-tachyon-") as tmp_dir:
@@ -245,20 +252,7 @@ def _run_cli(
                 "--out",
                 out_json,
             ]
-            cmd = build_tachyon_command(
-                worker_args,
-                is_module=True,
-                mode=opts.mode,
-                rate=opts.rate,
-                fmt=opts.fmt,
-                output=opts.output,
-                diff_baseline=opts.diff_flamegraph,
-                native=not opts.no_native,
-                async_aware=opts.async_aware,
-                opcodes=opts.opcodes,
-                all_threads=opts.all_threads,
-                live=opts.live,
-            )
+            cmd = build_tachyon_command(worker_args, opts.to_tachyon_options(is_module=True))
             return _run_tachyon(cmd, dry_run=opts.dry_run)
 
         from bench.run import _ensure_rls_role
@@ -280,20 +274,7 @@ def _run_cli(
                 "--out",
                 out_json,
             ]
-            cmd = build_tachyon_command(
-                worker_args,
-                is_module=True,
-                mode=opts.mode,
-                rate=opts.rate,
-                fmt=opts.fmt,
-                output=opts.output,
-                diff_baseline=opts.diff_flamegraph,
-                native=not opts.no_native,
-                async_aware=opts.async_aware,
-                opcodes=opts.opcodes,
-                all_threads=opts.all_threads,
-                live=opts.live,
-            )
+            cmd = build_tachyon_command(worker_args, opts.to_tachyon_options(is_module=True))
             return _run_tachyon(cmd, dry_run=False)
 
 

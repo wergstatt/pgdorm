@@ -82,11 +82,10 @@ def _module_label(module: str, group: str) -> str:
     return module.removeprefix(group + ".")
 
 
-def modules_dot(graph: PyGraph, groups: tuple[str, ...], name: str) -> str:
-    members = {m for g in groups for m in graph.members(g)}
-    lines = ["digraph " + _q(name) + " {", *HEADER]
+def _emit_group_nodes(graph: PyGraph, groups: tuple[str, ...]) -> list[str]:
+    boxed = len(groups) > 1
+    lines: list[str] = []
     for group in groups:
-        boxed = len(groups) > 1
         if boxed:
             lines.append(
                 f"subgraph {_q('cluster_' + group)} {{ style=rounded; label={_q(_short(group))};"
@@ -98,23 +97,42 @@ def modules_dot(graph: PyGraph, groups: tuple[str, ...], name: str) -> str:
             )
         if boxed:
             lines.append("}")
-    inner = [e for g in groups for e in graph.internal_edges(g)]
-    cross = [e for e in graph.edges if e.src in members and e.dst in members and e not in inner]
-    for e in [*inner, *cross]:
-        cls = "e-lazy" if e.lazy else "e-dep"
-        lines.append(f"{_q(e.src)} -> {_q(e.dst)} {_attrs(**{'class': cls})};")
+    return lines
+
+
+def _emit_outside_edges(graph: PyGraph, members: set[str]) -> list[str]:
     outside = sorted(
         {(e.src, group_of(e.dst)) for e in graph.edges if e.src in members and e.dst not in members}
     )
-    if outside:
-        lines.append("subgraph uses { rank=sink;")
-        for target in sorted({t for _, t in outside}):
-            label = _short(target)
-            lines.append(f"  {_q('ext:' + target)} {_attrs(label=label, **{'class': 'k-ext'})};")
-        lines.append("}")
-        for src, target in outside:
-            lines.append(f"{_q(src)} -> {_q('ext:' + target)} {_attrs(**{'class': 'e-ext'})};")
+    if not outside:
+        return []
+    lines = ["subgraph uses { rank=sink;"]
+    for target in sorted({t for _, t in outside}):
+        lines.append(
+            f"  {_q('ext:' + target)} {_attrs(label=_short(target), **{'class': 'k-ext'})};"
+        )
     lines.append("}")
+    for src, target in outside:
+        lines.append(f"{_q(src)} -> {_q('ext:' + target)} {_attrs(**{'class': 'e-ext'})};")
+    return lines
+
+
+def modules_dot(graph: PyGraph, groups: tuple[str, ...], name: str) -> str:
+    members = {m for g in groups for m in graph.members(g)}
+    inner = [e for g in groups for e in graph.internal_edges(g)]
+    cross = [e for e in graph.edges if e.src in members and e.dst in members and e not in inner]
+    edge_lines = [
+        f"{_q(e.src)} -> {_q(e.dst)} {_attrs(**{'class': 'e-lazy' if e.lazy else 'e-dep'})};"
+        for e in [*inner, *cross]
+    ]
+    lines = [
+        "digraph " + _q(name) + " {",
+        *HEADER,
+        *_emit_group_nodes(graph, groups),
+        *edge_lines,
+        *_emit_outside_edges(graph, members),
+        "}",
+    ]
     return "\n".join(lines) + "\n"
 
 

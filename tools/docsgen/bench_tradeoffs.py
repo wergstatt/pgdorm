@@ -5,6 +5,7 @@ from typing import Any
 
 from docsgen.bench import (
     BarRow,
+    ChartSpec,
     fmt_instr_cell,
     fmt_ms,
     fmt_server_ms,
@@ -119,12 +120,18 @@ def render_point_lookup_chart(
     rows.sort(key=lambda r: r.value)
     n = int(scale.get("point_lookup_count", 50))
     return render_single_chart(
-        aria_label="Single-row ad-hoc point lookups total CPU instructions across ORMs.",
-        title=f"12. Single-Row Ad-Hoc Point Lookups ({n} PKs) — Total CPU: Client + PG",
-        subtitle="Fresh un-prepared query per row: per-call AST compilation vs lightweight peers",
-        rows=rows,
-        footer="Honest trade-off: ad-hoc pgdorm compiles AST each call; pg.prepare() removes it.",
-        id_prefix="bench-point-lookup",
+        ChartSpec(
+            aria_label="Single-row ad-hoc point lookups total CPU instructions across ORMs.",
+            title=f"12. Single-Row Ad-Hoc Point Lookups ({n} PKs) — Total CPU: Client + PG",
+            subtitle=(
+                "Fresh un-prepared query per row: per-call AST compilation vs lightweight peers"
+            ),
+            footer=(
+                "Honest trade-off: ad-hoc pgdorm compiles AST each call; pg.prepare() removes it."
+            ),
+            id_prefix="bench-point-lookup",
+        ),
+        rows,
     )
 
 
@@ -153,14 +160,19 @@ def render_identity_map_chart(
     rows.sort(key=lambda r: r.value)
     n = int(scale.get("identity_map_ids", 30))
     return render_single_chart(
-        aria_label="Repeated-PK service lookups total CPU instructions across ORMs.",
-        title=f"13. Repeated-PK Service Lookups (3x {n} PKs) — Total CPU: Client + PG",
-        subtitle="Identity Map ORMs cache passes 2-3 in RAM; stateless ORMs re-query PostgreSQL",
-        rows=rows,
-        footer=(
-            "Honest trade-off: pgdorm has no Identity Map; pass loaded rows or batch with in_any."
+        ChartSpec(
+            aria_label="Repeated-PK service lookups total CPU instructions across ORMs.",
+            title=f"13. Repeated-PK Service Lookups (3x {n} PKs) — Total CPU: Client + PG",
+            subtitle=(
+                "Identity Map ORMs cache passes 2-3 in RAM; stateless ORMs re-query PostgreSQL"
+            ),
+            footer=(
+                "Honest trade-off: pgdorm has no Identity Map; "
+                "pass loaded rows or batch with in_any."
+            ),
+            id_prefix="bench-identity-map",
         ),
-        id_prefix="bench-identity-map",
+        rows,
     )
 
 

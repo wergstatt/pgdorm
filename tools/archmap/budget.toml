@@ -3,14 +3,18 @@
 
 [limits]
 function_args = 8  # Max non-self/cls parameters per function
-function_cognitive = 15  # SonarSource default threshold
+function_cognitive = 15  # SonarSource hard ceiling (0 grandfathered exceptions)
+ffi_call_arity = 8  # Max args+kwargs on `_pgdorm` / `Rust*` / `._rust.*` FFI calls
+typing_casts = 18  # Max `typing.cast(...)` calls in `python/pgdorm/` (ratcheted)
+stub_objects = 4  # Max `object` annotations in `python/pgdorm/_pgdorm.pyi`
+public_api_root = 196  # Max symbols in `pgdorm.__all__`
+public_api_migrate = 165  # Max symbols in `pgdorm.migrate.__all__`
 docs_branch_cov = 70.0  # Docs example branch coverage floor (%)
 rust_diff_cov = 90.0  # Added/modified Rust executable line coverage floor (%)
 sql_branch_cov = 99.0  # Combined SQL AST branch coverage floor (%)
 
-# Grandfathered functions over `function_args`: path::function = parameter cap.
+# Grandfathered public APIs over `function_args`: path::function = parameter cap.
 [function_args]
-"bench/profile.py::build_tachyon_command" = 13
 "python/pgdorm/migrate/_assimilate/_adoption.py::suggest_adoption_map" = 9
 "python/pgdorm/migrate/_assimilate/_runner.py::scaffold_from_db" = 12
 "python/pgdorm/migrate/_exec/_runner.py::sync_schema" = 11
@@ -21,24 +25,6 @@ sql_branch_cov = 99.0  # Combined SQL AST branch coverage floor (%)
 "python/pgdorm/model/_table.py::Table::__init_subclass__" = 11
 "python/pgdorm/runtime/_pool.py::Pool::retry_transaction" = 9
 "python/pgdorm/runtime/_read_pool.py::ReadPool::connect" = 16
-"tools/docsgen/bench_charts.py::render_dual_chart" = 10
-"tools/docsgen/bench_charts.py::render_single_chart" = 9
-"tools/docsgen/renovation_pages.py::_mch" = 13
-"tools/docsgen/story_chapters_early.py::chapter_page" = 13
-
-# Grandfathered functions over `function_cognitive`: path::function = cap.
-[functions]
-"bench/metrics.py::measure_work" = 18
-"bench/orm_benchmarks/pgdorm_bench.py::run_pgdorm_suite" = 32
-"bench/proxy.py::PgWireProxy::_parse_frontend_frames" = 19
-"tools/archmap/dot.py::modules_dot" = 20
-"tools/docsgen/art.py::_eyes" = 17
-"tools/docsgen/assimilation.py::render_case_part" = 23
-"tools/docsgen/bench_code.py::_extract_adapter_snippets" = 24
-"tools/docsgen/lint.py::check_markdown" = 16
-"tools/docsgen/lint.py::check_registry" = 16
-"tools/docsgen/wire.py::render_book_sql" = 18
-"tools/release.py::_cmd_pre_push" = 22
 
 # Legacy test files declaring their own tables instead of using the Elephant Dormitory
 # (tests/test_support/dorm.py): path = count. Only shrinks; tables inside

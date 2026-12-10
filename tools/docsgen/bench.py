@@ -1,7 +1,13 @@
 """Facade for benchmark Markdown tables, values, and theme-aware SVG bar charts."""
 
 from docsgen.bench_chart_builders import chart_files
-from docsgen.bench_charts import BarRow, DualBarRow, render_dual_chart, render_single_chart
+from docsgen.bench_charts import (
+    BarRow,
+    ChartSpec,
+    DualBarRow,
+    render_dual_chart,
+    render_single_chart,
+)
 from docsgen.bench_fmt import (
     fmt_bytes,
     fmt_instr,
@@ -20,6 +26,7 @@ from docsgen.bench_values import render_value
 
 __all__ = [
     "BarRow",
+    "ChartSpec",
     "DualBarRow",
     "chart_files",
     "fmt_bytes",

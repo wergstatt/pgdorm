@@ -80,12 +80,14 @@ def test_pager_md_emits_dorm_swap_for_story_chapters() -> None:
 
 def test_bench_charts_svg_has_title_desc_role_and_no_double_escape() -> None:
     svg = bench_charts.render_single_chart(
-        aria_label="Client &amp; Server Latency",
-        title="Client &amp; Server",
-        subtitle="Lower is better &amp; faster",
-        rows=[bench_charts.BarRow(label="pgdorm", value=1.0, value_text="1.0 ms", tone="pgdorm")],
-        footer="PG 18+",
-        id_prefix="test-chart",
+        bench_charts.ChartSpec(
+            aria_label="Client &amp; Server Latency",
+            title="Client &amp; Server",
+            subtitle="Lower is better &amp; faster",
+            footer="PG 18+",
+            id_prefix="test-chart",
+        ),
+        [bench_charts.BarRow(label="pgdorm", value=1.0, value_text="1.0 ms", tone="pgdorm")],
     )
     assert 'role="img"' in svg
     assert "<title>Client &amp; Server</title>" in svg
@@ -279,10 +281,16 @@ def test_fmt_duration_ms_and_three_part_interactive_bench_ui() -> None:
     assert bench_charts.fmt_duration_ms(145.6) == "146 ms"
 
     svg = bench_charts.render_single_chart(
-        aria_label="Point Lookup",
-        title="Point Lookup",
-        subtitle="Duration @ 1 ms",
-        rows=[
+        bench_charts.ChartSpec(
+            aria_label="Point Lookup",
+            title="Point Lookup",
+            subtitle="Duration @ 1 ms",
+            footer="Hover bars",
+            id_prefix="bench-point-lookup",
+            show_values=False,
+            axis_unit="ms",
+        ),
+        [
             bench_charts.BarRow(
                 label="pgdorm",
                 value=1.77,
@@ -293,10 +301,6 @@ def test_fmt_duration_ms_and_three_part_interactive_bench_ui() -> None:
                 tooltip="pgdorm: 1.77 ms",
             )
         ],
-        footer="Hover bars",
-        id_prefix="bench-point-lookup",
-        show_values=False,
-        axis_unit="ms",
     )
     assert "bench-point-lookup-hatch-pgdorm" in svg
     assert "bench-point-lookup-dots-pgdorm" in svg

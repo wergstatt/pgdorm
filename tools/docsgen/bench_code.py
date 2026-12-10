@@ -178,6 +178,43 @@ def _adapter_methods(tree: ast.Module) -> dict[str, ast.FunctionDef | ast.AsyncF
     return {n.name: n for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
 
 
+def _assigned_names(node: ast.stmt) -> set[str]:
+    if isinstance(node, ast.Assign):
+        return {t.id for t in node.targets if isinstance(t, ast.Name)}
+    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+        return {node.target.id}
+    return set()
+
+
+def _extract_helpers(tree: ast.Module, lines: list[str], wanted: set[str]) -> list[str]:
+    out: list[str] = []
+    for node in tree.body:
+        if _assigned_names(node) & wanted:
+            end = node.end_lineno or node.lineno
+            out.append("\n".join(lines[node.lineno - 1 : end]))
+    return out
+
+
+def _extract_methods(
+    tree: ast.Module,
+    lines: list[str],
+    method_names: tuple[str, ...],
+    filename: str,
+) -> list[str]:
+    methods_by_name = _adapter_methods(tree)
+    out: list[str] = []
+    for m_name in method_names:
+        fn = methods_by_name.get(m_name)
+        if fn is None:
+            raise KeyError(f"Method {m_name!r} not found in {filename}")
+        start = fn.lineno - 1
+        if fn.decorator_list:
+            start = min(start, *(d.lineno - 1 for d in fn.decorator_list))
+        end = fn.end_lineno or fn.lineno
+        out.append(textwrap.dedent("\n".join(lines[start:end])))
+    return out
+
+
 def _extract_adapter_snippets(
     adapter_path: Path,
     *,
@@ -190,36 +227,10 @@ def _extract_adapter_snippets(
     tree = ast.parse(source, filename=str(adapter_path))
 
     parts: list[str] = []
-
     if helper_names:
-        wanted_helpers = set(helper_names)
-        for node in tree.body:
-            if isinstance(node, ast.Assign):
-                names = {t.id for t in node.targets if isinstance(t, ast.Name)}
-                if names & wanted_helpers:
-                    end = node.end_lineno or node.lineno
-                    parts.append("\n".join(lines[node.lineno - 1 : end]))
-            elif (
-                isinstance(node, ast.AnnAssign)
-                and isinstance(node.target, ast.Name)
-                and node.target.id in wanted_helpers
-            ):
-                end = node.end_lineno or node.lineno
-                parts.append("\n".join(lines[node.lineno - 1 : end]))
-
+        parts.extend(_extract_helpers(tree, lines, set(helper_names)))
     if method_names:
-        methods_by_name = _adapter_methods(tree)
-        for m_name in method_names:
-            fn = methods_by_name.get(m_name)
-            if fn is None:
-                raise KeyError(f"Method {m_name!r} not found in {adapter_path.name}")
-            start = fn.lineno - 1
-            if fn.decorator_list:
-                start = min(start, *(d.lineno - 1 for d in fn.decorator_list))
-            end = fn.end_lineno or fn.lineno
-            snippet = textwrap.dedent("\n".join(lines[start:end]))
-            parts.append(snippet)
-
+        parts.extend(_extract_methods(tree, lines, method_names, adapter_path.name))
     return "\n\n\n".join(parts)
 
 
