@@ -40,7 +40,7 @@ def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
 def select(table: CteTarget | UnnestSource) -> Select[ResultRow]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +34 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +35 more
 <!-- /dorm:sig -->
 
 Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
@@ -291,7 +291,7 @@ Use `.select_except(*cols)` on a `Table` or `TypeTable` query to project every c
 def insert[T: Table](table: type[T]) -> Insert[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +31 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +32 more
 <!-- /dorm:sig -->
 
 Starts a single-row `INSERT INTO <table>` builder.
@@ -441,7 +441,7 @@ def insert_many[T: Table](
 ) -> InsertMany[T]: ...
 ```
 
-Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +18 more
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +19 more
 <!-- /dorm:sig -->
 
 Starts a constant-shape bulk `INSERT` using PostgreSQL `UNNEST(...) WITH ORDINALITY ORDER BY u.ord` so any batch size shares one prepared statement. See [Bulk Insert & Upsert](../story/03_bulk_insert_and_upsert.md).
@@ -556,7 +556,7 @@ Executable 1-RTT CTI subtype insert statement returned by `insert_subtype(...)`.
 def update[T: Table](table: type[T]) -> Update[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +13 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +14 more
 <!-- /dorm:sig -->
 
 Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
@@ -687,7 +687,7 @@ Immutable `DELETE` builder supporting `USING` and `RETURNING`.
 def merge[T: Table](target: type[T]) -> Merge[T, Table]: ...
 ```
 
-Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
 Starts a `MERGE INTO <target>` builder. See [Staging & Merge Import](../story/13_staging_and_merge_import.md).
@@ -763,7 +763,7 @@ Immutable `MERGE` builder supporting table, `SELECT`, or `UNNEST` sources and `R
 def merge_action() -> ReturningRef[str]: ...
 ```
 
-Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
+Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
 <!-- /dorm:sig -->
 
 Emits PostgreSQL's `merge_action()` expression inside `Merge.returning(...)` (`'INSERT'`, `'UPDATE'`, or `'DELETE'`).
@@ -864,7 +864,7 @@ def cte(
 ) -> WriteCte: ...
 ```
 
-Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Defines a named Common Table Expression (`WITH <name> AS [NOT] MATERIALIZED (...)`). Returns `WriteCte` when wrapping a DML statement (`Insert`/`Update`/`Delete`/`Merge`), or `Cte` for read queries.
@@ -964,7 +964,7 @@ def with_[RetT](
 ) -> WriteWithQuery[RetT]: ...
 ```
 
-Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Attaches one or more CTEs to a main query. Returns `WithQuery[RetT]` (a `ReadQuery`) when all CTEs and `query` are read-only, or `WriteWithQuery[RetT]` (an `Executable`) when any CTE or `query` writes.

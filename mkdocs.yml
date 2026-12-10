@@ -187,6 +187,7 @@ nav:
       - "Bulk Reconciliation & Staging": cookbook/bulk_reconciliation_staging.md
       - "Optimistic Concurrency & Algebra": cookbook/optimistic_concurrency_and_algebra.md
       - "Operational Doctor & Types": cookbook/operational_doctor_and_types.md
+      - "Probing Complex & Migration SQL": cookbook/probing_complex_and_migration_sql.md
   - "Assimilation":
       - assimilation/index.md
       - "Framework Differences": assimilation/differences.md

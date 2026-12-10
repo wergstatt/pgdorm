@@ -169,5 +169,5 @@ async def apply_adoption(
 
 | Previous | Next |
 | :--- | ---: |
-| [← Operational Doctor & Types](../cookbook/operational_doctor_and_types.md) | [Framework Differences →](differences.md) |
+| [← Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) | [Framework Differences →](differences.md) |
 <!-- /dorm:nav -->

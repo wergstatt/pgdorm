@@ -23,7 +23,14 @@ from pgdorm.testing import (
     normalize_sql_for_docs,
 )
 
-_PROBE_EXAMPLES: frozenset[str] = frozenset({"sql_branch_coverage", "testing_your_app"})
+_PROBE_EXAMPLE_EXTRA_SOURCES: frozendict[str, tuple[str, ...]] = frozendict(
+    {
+        "sql_branch_coverage": (),
+        "testing_your_app": (),
+        "cookbook_probing_complex_and_migration_sql": ("pgdorm.migrate",),
+    }
+)
+_SITE_PKG_PGDORM = "/site-packages/pgdorm/"
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # `tools/compat.py old-examples` points this at a released tag's examples: behaviour must hold.
@@ -156,10 +163,37 @@ def _diagnosis_for_decision(
     return ""
 
 
+def _canonical_callsite_file(raw: str) -> str:
+    posix = raw.replace("\\", "/")
+    if _SITE_PKG_PGDORM in posix:
+        _, tail = posix.rsplit(_SITE_PKG_PGDORM, 1)
+        return f"python/pgdorm/{tail}"
+    return posix
+
+
+def _ordered_probe_queries(
+    queries: tuple[SqlQueryCoverage, ...],
+) -> list[tuple[SqlQueryCoverage, str]]:
+    ranked: list[tuple[tuple[str, int, str, str, str], SqlQueryCoverage, str]] = []
+    for q in queries:
+        if q.callsites:
+            cs = q.callsites[0]
+            cfile = _canonical_callsite_file(cs.file)
+            loc = f"{cfile}:{cs.line} ({cs.function})"
+            label = f"{loc} [{q.op_tag}]" if q.op_tag else loc
+            key = (cfile, cs.line, cs.function, q.op_tag or "", q.shape_hash)
+        else:
+            label = f"[{q.op_tag}] ({q.shape_hash[:8]})" if q.op_tag else q.shape_hash[:12]
+            key = ("~", 0, "", q.op_tag or "", q.shape_hash)
+        ranked.append((key, q, label))
+    ranked.sort(key=lambda item: item[0])
+    return [(q, label) for _, q, label in ranked]
+
+
 def _build_probe_transcript(slug: str, report: SqlCoverageReport) -> str:
     probe_queries: list[probes.ProbeQuery] = []
     branchless = 0
-    for q in report.queries:
+    for q, label in _ordered_probe_queries(report.queries):
         if q.unprobeable_reason is None and q.total_count == 0:
             branchless += 1
         by_decision: dict[int, list[int]] = {}
@@ -184,12 +218,6 @@ def _build_probe_transcript(slug: str, report: SqlCoverageReport) -> str:
                     diagnosis=diag,
                 )
             )
-        if q.callsites:
-            cs = q.callsites[0]
-            loc = f"{cs.file}:{cs.line} ({cs.function})"
-            label = f"{loc} [{q.op_tag}]" if q.op_tag else loc
-        else:
-            label = f"[{q.op_tag}] ({q.shape_hash[:8]})" if q.op_tag else q.shape_hash[:12]
         probe_queries.append(
             probes.ProbeQuery(
                 label=label,
@@ -286,18 +314,20 @@ async def test_example_sqllogictest(
         "online_migrations",
         "assimilating_legacy_hostel",
         "cookbook_rolling_blue_green_deploy",
+        "cookbook_probing_complex_and_migration_sql",
     } or slug_name.startswith("mig_"):
         await pgm.ensure_pgdorm_schema(pg_db)
 
     # Released examples prove behaviour (`# =>` output); their SQL may legitimately improve.
     canonical_wire = pg_info.major_version == 19 and not pg_info.pgbouncer and not COMPAT_EXAMPLES
+    extra_sources = _PROBE_EXAMPLE_EXTRA_SOURCES.get(slug_name)
     probe_recorder = (
         SqlCoverageRecorder(
-            sources=(str(example_path),),
+            sources=(str(example_path), *extra_sources),
             capture_probe_sql=True,
             root=REPO_ROOT,
         )
-        if canonical_wire and slug_name in _PROBE_EXAMPLES
+        if canonical_wire and extra_sources is not None
         else None
     )
 

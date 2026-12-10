@@ -67,5 +67,6 @@ Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` c
 | `248` | [`mig_online_ddl_and_hazards.py`](./mig_online_ddl_and_hazards.py) | [Path 1 Ch. 2 — Knocking Down Walls Safely](../docs/migrations/02_online_ddl_and_hazards.md) | Online DDL choreography, lock modes, safe widenings, and hazard guards on canonical Room. |
 | `284` | [`mig_versioned_migrations.py`](./mig_versioned_migrations.py) | [Path 1 Ch. 3 — Signed Work Orders](../docs/migrations/03_versioned_migrations.md) | Versioned migrations: Migration, JSON manifests, automatic rollbacks, renames & checksums. |
 | `303` | [`fts_jsonpath_and_dml.py`](./fts_jsonpath_and_dml.py) | [Field Notes · Design & Internals · 6 · Search, JSONPath & DML](../docs/story/field_notes_search_json_and_dml.md) | Field Note 6 — Search, JSONPath, Lateral, Multi-Table DML & Deferrable FKs. |
+| `332` | [`cookbook_probing_complex_and_migration_sql.py`](./cookbook_probing_complex_and_migration_sql.py) | [Probing Complex & Migration SQL](../docs/cookbook/probing_complex_and_migration_sql.md) | Cookbook: Deep-dive SQL AST branch coverage on CTEs, MERGE, and pgdorm.migrate internals. |
 
 > Keep this index, ERDs, and the book in sync after edits with `uv run --no-sync python tools/sync.py`.
