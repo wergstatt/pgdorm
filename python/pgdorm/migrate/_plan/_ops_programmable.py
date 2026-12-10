@@ -1,6 +1,7 @@
 """First-class view, materialized view, function, and trigger `MigrationOp`s."""
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
@@ -8,6 +9,7 @@ from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.migrate._catalog import (
     FunctionSnapshot,
     HazardLevel,
+    IrreversibleMigrationError,
     LockMode,
     MigrationHazard,
     MigrationStep,
@@ -23,6 +25,8 @@ from pgdorm.migrate._plan._op_base import (
     dep,
     dep_absent,
 )
+from pgdorm.migrate._plan._serde import req_bool, req_str, req_str_default
+from pgdorm.model import JsonValue
 
 _SQL_SKIP_BASE = (
     r"--[^\n]*|/\*(?:[^*]|\*(?!/))*\*/|'(?:''|[^'])*'"
@@ -93,6 +97,25 @@ def _norm_args(identity_args: str) -> str:
     return " ".join(identity_args.strip().lower().split())
 
 
+def _find_view(
+    before: SchemaSnapshot, schema: str, name: str, *, materialized: bool
+) -> ViewSnapshot | None:
+    return next(
+        (v for v in before.views if v.key == (schema, name) and v.materialized is materialized),
+        None,
+    )
+
+
+def _require_prev_def[T: ViewSnapshot | FunctionSnapshot | TriggerSnapshot](
+    prev: T | None, op_kind: str, label: str
+) -> T:
+    if prev is None or not prev.definition:
+        raise IrreversibleMigrationError(
+            f"Cannot reverse {op_kind!r} for {label}: previous definition missing in snapshot."
+        )
+    return prev
+
+
 def _drop_hazard(
     code: str, message: str, suggestion: str, *, table: str | None = None
 ) -> tuple[MigrationHazard, ...]:
@@ -142,6 +165,15 @@ class CreateOrReplaceView(_CreateObjOp):
     definition: str
     body_sha256: str = ""
 
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateOrReplaceView:
+        return cls(
+            schema=req_str(data, "schema"),
+            name=req_str(data, "name"),
+            definition=req_str(data, "definition"),
+            body_sha256=req_str_default(data, "body_sha256", default=""),
+        )
+
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         v = ViewSnapshot(
             schema=self.schema,
@@ -174,6 +206,20 @@ class CreateOrReplaceView(_CreateObjOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[CreateOrReplaceView | DropView]:
+        prev = _find_view(before, self.schema, self.name, materialized=False)
+        if prev is None:
+            return (DropView(schema=self.schema, name=self.name, if_exists=True, cascade=False),)
+        prev = _require_prev_def(prev, self.op_kind, f"view {self.schema}.{self.name}")
+        return (
+            CreateOrReplaceView(
+                schema=prev.schema,
+                name=prev.name,
+                definition=prev.definition,
+                body_sha256=prev.body_sha256,
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropView(_SchemaObjOp):
@@ -182,6 +228,15 @@ class DropView(_SchemaObjOp):
     name: str
     if_exists: bool = True
     cascade: bool = False
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropView:
+        return cls(
+            schema=req_str(data, "schema"),
+            name=req_str(data, "name"),
+            if_exists=req_bool(data, "if_exists", default=True),
+            cascade=req_bool(data, "cascade", default=False),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         return replace(
@@ -216,6 +271,25 @@ class DropView(_SchemaObjOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[CreateOrReplaceView]:
+        if self.cascade:
+            raise IrreversibleMigrationError(
+                f"Cannot reverse 'drop_view' CASCADE on {self.schema}.{self.name}."
+            )
+        prev = _require_prev_def(
+            _find_view(before, self.schema, self.name, materialized=False),
+            self.op_kind,
+            f"view {self.schema}.{self.name}",
+        )
+        return (
+            CreateOrReplaceView(
+                schema=prev.schema,
+                name=prev.name,
+                definition=prev.definition,
+                body_sha256=prev.body_sha256,
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreateMaterializedView(_CreateObjOp):
@@ -226,6 +300,17 @@ class CreateMaterializedView(_CreateObjOp):
     with_data: bool = True
     if_not_exists: bool = False
     body_sha256: str = ""
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateMaterializedView:
+        return cls(
+            schema=req_str(data, "schema"),
+            name=req_str(data, "name"),
+            definition=req_str(data, "definition"),
+            with_data=req_bool(data, "with_data", default=True),
+            if_not_exists=req_bool(data, "if_not_exists", default=False),
+            body_sha256=req_str_default(data, "body_sha256", default=""),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         v = ViewSnapshot(
@@ -271,6 +356,27 @@ class CreateMaterializedView(_CreateObjOp):
             ),
         )
 
+    def reverse(
+        self, before: SchemaSnapshot
+    ) -> tuple[DropMaterializedView | CreateMaterializedView, ...]:
+        prev = _find_view(before, self.schema, self.name, materialized=True)
+        drop = DropMaterializedView(
+            schema=self.schema, name=self.name, if_exists=True, cascade=False
+        )
+        if prev is None:
+            return (drop,)
+        prev = _require_prev_def(prev, self.op_kind, f"materialized view {self.schema}.{self.name}")
+        return (
+            drop,
+            CreateMaterializedView(
+                schema=prev.schema,
+                name=prev.name,
+                definition=prev.definition,
+                with_data=self.with_data,
+                body_sha256=prev.body_sha256,
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropMaterializedView(_SchemaObjOp):
@@ -279,6 +385,15 @@ class DropMaterializedView(_SchemaObjOp):
     name: str
     if_exists: bool = True
     cascade: bool = False
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropMaterializedView:
+        return cls(
+            schema=req_str(data, "schema"),
+            name=req_str(data, "name"),
+            if_exists=req_bool(data, "if_exists", default=True),
+            cascade=req_bool(data, "cascade", default=False),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         return replace(
@@ -313,6 +428,26 @@ class DropMaterializedView(_SchemaObjOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[CreateMaterializedView]:
+        if self.cascade:
+            raise IrreversibleMigrationError(
+                f"Cannot reverse 'drop_materialized_view' CASCADE on {self.schema}.{self.name}."
+            )
+        prev = _require_prev_def(
+            _find_view(before, self.schema, self.name, materialized=True),
+            self.op_kind,
+            f"materialized view {self.schema}.{self.name}",
+        )
+        return (
+            CreateMaterializedView(
+                schema=prev.schema,
+                name=prev.name,
+                definition=prev.definition,
+                with_data=True,
+                body_sha256=prev.body_sha256,
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreateOrReplaceFunction(_CreateObjOp):
@@ -322,6 +457,16 @@ class CreateOrReplaceFunction(_CreateObjOp):
     identity_args: str = ""
     definition: str
     body_sha256: str = ""
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateOrReplaceFunction:
+        return cls(
+            schema=req_str(data, "schema"),
+            name=req_str(data, "name"),
+            identity_args=req_str_default(data, "identity_args", default=""),
+            definition=req_str(data, "definition"),
+            body_sha256=req_str_default(data, "body_sha256", default=""),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         fn = FunctionSnapshot(
@@ -354,6 +499,32 @@ class CreateOrReplaceFunction(_CreateObjOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[CreateOrReplaceFunction | DropFunction]:
+        key = (self.schema, self.name, _norm_args(self.identity_args))
+        prev = next((fn for fn in before.functions if fn.key == key), None)
+        if prev is None:
+            return (
+                DropFunction(
+                    schema=self.schema,
+                    name=self.name,
+                    identity_args=self.identity_args,
+                    if_exists=True,
+                    cascade=False,
+                ),
+            )
+        prev = _require_prev_def(
+            prev, self.op_kind, f"function {self.schema}.{self.name}({self.identity_args})"
+        )
+        return (
+            CreateOrReplaceFunction(
+                schema=prev.schema,
+                name=prev.name,
+                identity_args=prev.identity_args,
+                definition=prev.definition,
+                body_sha256=prev.body_sha256,
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropFunction(_SchemaObjOp):
@@ -363,6 +534,16 @@ class DropFunction(_SchemaObjOp):
     identity_args: str = ""
     if_exists: bool = True
     cascade: bool = False
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropFunction:
+        return cls(
+            schema=req_str(data, "schema"),
+            name=req_str(data, "name"),
+            identity_args=req_str_default(data, "identity_args", default=""),
+            if_exists=req_bool(data, "if_exists", default=True),
+            cascade=req_bool(data, "cascade", default=False),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         key = (self.schema, self.name, _norm_args(self.identity_args))
@@ -404,6 +585,28 @@ class DropFunction(_SchemaObjOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[CreateOrReplaceFunction]:
+        if self.cascade:
+            raise IrreversibleMigrationError(
+                f"Cannot reverse 'drop_function' CASCADE on "
+                f"{self.schema}.{self.name}({self.identity_args})."
+            )
+        key = (self.schema, self.name, _norm_args(self.identity_args))
+        prev = _require_prev_def(
+            next((fn for fn in before.functions if fn.key == key), None),
+            self.op_kind,
+            f"function {self.schema}.{self.name}({self.identity_args})",
+        )
+        return (
+            CreateOrReplaceFunction(
+                schema=prev.schema,
+                name=prev.name,
+                identity_args=prev.identity_args,
+                definition=prev.definition,
+                body_sha256=prev.body_sha256,
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreateOrReplaceTrigger(_CreateObjOp):
@@ -413,6 +616,16 @@ class CreateOrReplaceTrigger(_CreateObjOp):
     name: str
     definition: str
     body_sha256: str = ""
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateOrReplaceTrigger:
+        return cls(
+            schema=req_str(data, "schema"),
+            table=req_str(data, "table"),
+            name=req_str(data, "name"),
+            definition=req_str(data, "definition"),
+            body_sha256=req_str_default(data, "body_sha256", default=""),
+        )
 
     @property
     def target_table(self) -> str | None:
@@ -451,6 +664,32 @@ class CreateOrReplaceTrigger(_CreateObjOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[CreateOrReplaceTrigger | DropTrigger]:
+        key = (self.schema, self.table, self.name)
+        prev = next((tr for tr in before.triggers if tr.key == key), None)
+        if prev is None:
+            return (
+                DropTrigger(
+                    schema=self.schema,
+                    table=self.table,
+                    name=self.name,
+                    if_exists=True,
+                    cascade=False,
+                ),
+            )
+        prev = _require_prev_def(
+            prev, self.op_kind, f"trigger {self.schema}.{self.table}.{self.name}"
+        )
+        return (
+            CreateOrReplaceTrigger(
+                schema=prev.schema,
+                table=prev.table,
+                name=prev.name,
+                definition=prev.definition,
+                body_sha256=prev.body_sha256,
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropTrigger(_SchemaObjOp):
@@ -460,6 +699,16 @@ class DropTrigger(_SchemaObjOp):
     name: str
     if_exists: bool = True
     cascade: bool = False
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropTrigger:
+        return cls(
+            schema=req_str(data, "schema"),
+            table=req_str(data, "table"),
+            name=req_str(data, "name"),
+            if_exists=req_bool(data, "if_exists", default=True),
+            cascade=req_bool(data, "cascade", default=False),
+        )
 
     @property
     def target_table(self) -> str | None:
@@ -495,5 +744,26 @@ class DropTrigger(_SchemaObjOp):
                 f"Drop trigger {self.schema}.{self.table}.{self.name}",
                 lock=LockMode.ACCESS_EXCLUSIVE,
                 hazard=HazardLevel.DESTRUCTIVE,
+            ),
+        )
+
+    def reverse(self, before: SchemaSnapshot) -> tuple[CreateOrReplaceTrigger]:
+        if self.cascade:
+            raise IrreversibleMigrationError(
+                f"Cannot reverse 'drop_trigger' CASCADE on {self.schema}.{self.table}.{self.name}."
+            )
+        key = (self.schema, self.table, self.name)
+        prev = _require_prev_def(
+            next((tr for tr in before.triggers if tr.key == key), None),
+            self.op_kind,
+            f"trigger {self.schema}.{self.table}.{self.name}",
+        )
+        return (
+            CreateOrReplaceTrigger(
+                schema=prev.schema,
+                table=prev.table,
+                name=prev.name,
+                definition=prev.definition,
+                body_sha256=prev.body_sha256,
             ),
         )

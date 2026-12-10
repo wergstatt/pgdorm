@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import replace
 
 from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
@@ -21,7 +22,12 @@ from pgdorm.migrate._exec._batch import (
     plan_with_snapshot,
     type_tables,
 )
-from pgdorm.migrate._exec._ledger import latest_applied, list_applied, record_baseline
+from pgdorm.migrate._exec._ledger import (
+    find_dirty_failed_migration,
+    latest_applied,
+    list_applied,
+    record_baseline,
+)
 from pgdorm.migrate._exec._schema import MigrationModeType, MigrationRecord
 from pgdorm.migrate._exec._step_exec import enforce_hazards, execute_plan, execute_step
 from pgdorm.migrate._exec._verify import (
@@ -264,6 +270,31 @@ async def sync_schema(  # noqa: PLR0913
     return rec
 
 
+async def _guard_no_dirty_failed(
+    pool: Pool, *, target_schema: str, applied: Sequence[MigrationRecord]
+) -> None:
+    latest_id = applied[-1].migration_id if applied else 0
+    if (
+        dirty := await find_dirty_failed_migration(
+            pool,
+            target_schema=target_schema,
+            latest_applied_id=latest_id,
+            include_forward_partial=False,
+        )
+    ) is not None:
+        raise HistoryDivergenceError(
+            f"Dirty failed migration {dirty.slug!r} (id={dirty.migration_id}) exists in schema "
+            f"{target_schema!r}; inspect `pgdorm migration history` and `pgdorm drift` before "
+            "upgrading."
+        )
+
+
+def _with_before_hash(plan: MigrationPlan, eff_before_hash: str | None) -> MigrationPlan:
+    if eff_before_hash is not None and plan.before_snapshot_hash != eff_before_hash:
+        return replace(plan, before_snapshot_hash=eff_before_hash)
+    return plan
+
+
 async def upgrade_schema(  # noqa: PLR0913
     pool: Pool,
     migrations: Sequence[Migration],
@@ -283,6 +314,7 @@ async def upgrade_schema(  # noqa: PLR0913
     require_write_pool(pool)
     target_schema = resolve_schema(pool, schema)
     applied = await list_applied(pool, target_schema=target_schema)
+    await _guard_no_dirty_failed(pool, target_schema=target_schema, applied=applied)
     pending = resolve_pending_migrations(
         migrations,
         applied,
@@ -295,11 +327,16 @@ async def upgrade_schema(  # noqa: PLR0913
     await enforce_closed_world_fks(pool, managed)
     results: list[MigrationRecord] = []
     parent_version = applied[-1].version if applied else None
+    prev_after_hash = applied[-1].after_snapshot_hash if applied else None
     compiled = [
         (
             m,
-            compile_plan(
-                m.ops, schema=target_schema, version=m.version, title=m.title, online=online
+            replace(
+                compile_plan(
+                    m.ops, schema=target_schema, version=m.version, title=m.title, online=online
+                ),
+                before_snapshot_hash=m.before_snapshot_hash,
+                after_snapshot_hash=m.after_snapshot_hash,
             ),
         )
         for m in pending
@@ -324,11 +361,12 @@ async def upgrade_schema(  # noqa: PLR0913
             verify_live_snapshot_hash(
                 live_before, mig.before_snapshot_hash, phase="before", slug=plan.slug
             )
+        exec_plan = _with_before_hash(plan, mig.before_snapshot_hash or prev_after_hash)
         after_hash = mig.after_snapshot_hash
-        slug = plan.slug
+        slug = exec_plan.slug
         rec, before_snapshot = await execute_plan(
             pool,
-            plan,
+            exec_plan,
             scope=exec_scope,
             mode=MigrationModeEnum.VERSIONED,
             parent_version=parent_version,
@@ -346,6 +384,7 @@ async def upgrade_schema(  # noqa: PLR0913
         )
         results.append(rec)
         parent_version = rec.version
+        prev_after_hash = rec.after_snapshot_hash
     return results
 
 

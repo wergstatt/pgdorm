@@ -41,7 +41,7 @@ from pgdorm.migrate._exec._schema import (
     MigrationStepRecord,
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots, op_to_dict
-from pgdorm.query import Insert, Select, currval, insert, select, update
+from pgdorm.query import Insert, Returning, Select, Update, currval, insert, select, update
 from pgdorm.runtime import Pool, ReadPool, Transaction
 
 _PGDORM_TYPE_TABLES = tuple(t for t in PGDORM_LEDGER_TABLES if t.__pg_is_type_table__)
@@ -168,6 +168,22 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
     remember_current_layout(pool)
 
 
+def _steal_expired_lease_query(target_schema: str, now_utc: datetime) -> Update[MigrationRecord]:
+    return (
+        update(MigrationRecord)
+        .set(
+            migration_status_type_id=MigrationStatusType.FAILED,
+            finished_at=now_utc,
+            error_detail="Migration lease expired and was reclaimed",
+        )
+        .where(
+            (MigrationRecord.target_schema == target_schema)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING)
+            & (MigrationRecord.lease_expires_at < now_utc)
+        )
+    )
+
+
 async def acquire_running(
     pool: Pool,
     *,
@@ -182,19 +198,7 @@ async def acquire_running(
     """Reclaim an expired lease, insert the RUNNING row and its START event in one round trip."""
     await ensure_pgdorm_schema(pool)
     now_utc = datetime.now(UTC)
-    steal = (
-        update(MigrationRecord)
-        .set(
-            migration_status_type_id=MigrationStatusType.FAILED,
-            finished_at=now_utc,
-            error_detail="Migration lease expired and was reclaimed",
-        )
-        .where(
-            (MigrationRecord.target_schema == target_schema)
-            & (MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING)
-            & (MigrationRecord.lease_expires_at < now_utc)
-        )
-    )
+    steal = _steal_expired_lease_query(target_schema, now_utc)
     row = MigrationRecord(
         target_schema=target_schema,
         version=plan.version,
@@ -326,13 +330,18 @@ async def complete_migration(
     return done.one()
 
 
-async def fail_migration(
-    pool: Pool, *, migration_id: int, duration_ms: int, error_detail: str
+async def _set_migration_status(
+    pool: Pool,
+    *,
+    migration_id: int,
+    status: MigrationStatusType,
+    duration_ms: int,
+    error_detail: str,
 ) -> None:
     await pool.execute(
         update(MigrationRecord)
         .set(
-            migration_status_type_id=MigrationStatusType.FAILED,
+            migration_status_type_id=status,
             finished_at=datetime.now(UTC),
             duration_ms=duration_ms,
             locked_by=None,
@@ -341,6 +350,148 @@ async def fail_migration(
         )
         .where(MigrationRecord.migration_id == migration_id)
     )
+
+
+async def fail_migration(
+    pool: Pool, *, migration_id: int, duration_ms: int, error_detail: str
+) -> None:
+    await _set_migration_status(
+        pool,
+        migration_id=migration_id,
+        status=MigrationStatusType.FAILED,
+        duration_ms=duration_ms,
+        error_detail=error_detail,
+    )
+
+
+async def begin_rollback(
+    pool: Pool, *, target_schema: str, migration_id: int, lease_seconds: int = 300
+) -> MigrationRecord:
+    """Reclaim expired leases and transition an APPLIED row to RUNNING for rollback in 1 RTT."""
+    await ensure_pgdorm_schema(pool)
+    now_utc = datetime.now(UTC)
+    claim = (
+        update(MigrationRecord)
+        .set(
+            migration_status_type_id=MigrationStatusType.RUNNING,
+            locked_by=_runner_id(),
+            lease_expires_at=now_utc + timedelta(seconds=lease_seconds),
+        )
+        .where(
+            (MigrationRecord.migration_id == migration_id)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED)
+        )
+        .returning(MigrationRecord)
+    )
+    try:
+        async with pool.pipeline() as pipe:
+            pipe.add(_steal_expired_lease_query(target_schema, now_utc))
+            claimed = pipe.add(claim)
+    except UniqueViolationError as exc:
+        raise MigrationLockError(
+            f"Another migration is currently running for schema {target_schema!r}"
+        ) from exc
+    if not (rows := claimed.all()):
+        raise MigrationLockError(
+            f"Migration id={migration_id} is no longer in APPLIED state "
+            "(concurrent rollback or state change)."
+        )
+    return rows[0]
+
+
+def _complete_rollback_queries(
+    *, migration_id: int, duration_ms: int, detail: str
+) -> tuple[Returning[MigrationRecord], Insert[MigrationEventRecord]]:
+    done_q = (
+        update(MigrationRecord)
+        .set(
+            migration_status_type_id=MigrationStatusType.ROLLED_BACK,
+            finished_at=datetime.now(UTC),
+            duration_ms=duration_ms,
+            locked_by=None,
+            lease_expires_at=None,
+            error_detail=None,
+        )
+        .where(MigrationRecord.migration_id == migration_id)
+        .returning(MigrationRecord)
+    )
+    event_q = _event_insert(
+        MigrationEventTypeEnum.ROLLBACK,
+        detail,
+        migration_id=migration_id,
+        duration_ms=duration_ms,
+    )
+    return done_q, event_q
+
+
+async def complete_rollback(
+    pool: Pool, *, migration_id: int, duration_ms: int, detail: str
+) -> MigrationRecord:
+    """Mark the migration ROLLED_BACK and append its ROLLBACK event in one round trip."""
+    done_q, event_q = _complete_rollback_queries(
+        migration_id=migration_id, duration_ms=duration_ms, detail=detail
+    )
+    async with pool.pipeline() as pipe:
+        done = pipe.add(done_q)
+        pipe.add(event_q)
+    return done.one()
+
+
+async def complete_rollback_in_tx(
+    tx: Transaction, *, migration_id: int, duration_ms: int, detail: str
+) -> MigrationRecord:
+    """Atomically mark ROLLED_BACK and log its ROLLBACK event inside an active DDL transaction."""
+    done_q, event_q = _complete_rollback_queries(
+        migration_id=migration_id, duration_ms=duration_ms, detail=detail
+    )
+    async with tx.pipeline(commit=False) as pipe:
+        done = pipe.add(done_q)
+        pipe.add(event_q)
+    return done.one()
+
+
+async def abort_rollback(
+    pool: Pool, *, migration_id: int, duration_ms: int, error_detail: str
+) -> None:
+    """Restore a RUNNING rollback back to APPLIED when failure occurred before any DDL committed."""
+    await _set_migration_status(
+        pool,
+        migration_id=migration_id,
+        status=MigrationStatusType.APPLIED,
+        duration_ms=duration_ms,
+        error_detail=error_detail,
+    )
+
+
+async def find_dirty_failed_migration(
+    pool: Pool,
+    *,
+    target_schema: str,
+    latest_applied_id: int,
+    include_forward_partial: bool = True,
+) -> MigrationRecord | None:
+    """Return any newer FAILED migration with partial DDL, non-tx steps, or failed rollback."""
+    failed_q = (
+        select(MigrationRecord)
+        .where(
+            (MigrationRecord.target_schema == target_schema)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusType.FAILED)
+            & (MigrationRecord.migration_id > latest_applied_id)
+        )
+        .order_by(MigrationRecord.migration_id.desc())
+    )
+    failed_rows = await read_ledger(pool, lambda: pool.all(failed_q), [])
+    for rec in failed_rows:
+        if rec.schema_snapshot:
+            return rec
+        if include_forward_partial:
+            steps = await migration_steps(pool, migration_id=rec.migration_id)
+            if any(
+                s.migration_status_type_id is MigrationStatusType.APPLIED or not s.transactional
+                for s in steps
+            ):
+                return rec
+    return None
 
 
 async def record_baseline(
@@ -435,12 +586,15 @@ async def migration_steps(
     base = select(MigrationStepRecord)
     query = (
         base.where(MigrationStepRecord.migration_id == migration_id).order_by(
-            MigrationStepRecord.step_index.asc()
+            MigrationStepRecord.migration_step_id.asc()
         )
         if migration_id is not None
         else base.join(MigrationRecord)
         .where(MigrationRecord.target_schema == _target_schema(pool, schema))
-        .order_by(MigrationStepRecord.migration_id.asc(), MigrationStepRecord.step_index.asc())
+        .order_by(
+            MigrationStepRecord.migration_id.asc(),
+            MigrationStepRecord.migration_step_id.asc(),
+        )
     )
     return await read_ledger(pool, lambda: pool.all(query), [])
 

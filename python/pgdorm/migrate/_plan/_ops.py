@@ -1,9 +1,10 @@
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import get_args
 from uuid import UUID
 
-from pgdorm.migrate._catalog import SchemaSnapshot, dataclass_to_json_dict
+from pgdorm.migrate._catalog import MigrationError, SchemaSnapshot, dataclass_to_json_dict
 from pgdorm.migrate._plan._ops_column import (
     AddColumn,
     AddColumnIdentity,
@@ -24,20 +25,22 @@ from pgdorm.migrate._plan._ops_constraint import (
     AddTemporalConstraint,
     AddUnique,
     AlterConstraintEnforced,
-    CreateIndex,
     DropConstraint,
-    DropIndex,
     ValidateConstraint,
 )
+from pgdorm.migrate._plan._ops_index import CreateIndex, DropIndex
 from pgdorm.migrate._plan._ops_misc import (
     AnalyzeTable,
     BackfillEnumFk,
     CreateExtension,
     CreatePolicy,
+    DisableRls,
+    DropPolicy,
     DropSequence,
     EnableRls,
     GrantSchema,
     RepackTable,
+    RevokeSchema,
     RunPython,
     SetComment,
     SetTablePersistence,
@@ -63,7 +66,7 @@ from pgdorm.migrate._plan._ops_table import (
     RenameIndex,
     RenameTable,
 )
-from pgdorm.model import JsonObject
+from pgdorm.model import JsonObject, JsonValue
 
 # fmt: on
 
@@ -106,8 +109,11 @@ type MigrationOp = (
     | AnalyzeTable
     | RepackTable
     | EnableRls
+    | DisableRls
     | CreatePolicy
+    | DropPolicy
     | GrantSchema
+    | RevokeSchema
     | CreateOrReplaceFunction
     | DropFunction
     | CreateOrReplaceView
@@ -120,6 +126,15 @@ type MigrationOp = (
 )
 
 
+_OP_BY_KIND: frozendict[str, type[MigrationOp]] = frozendict(
+    {cls.op_kind: cls for cls in get_args(MigrationOp.__value__)}
+)
+
+
+def _callable_ref(fn: object) -> str:
+    return f"{getattr(fn, '__module__', '')}.{getattr(fn, '__qualname__', repr(fn))}"
+
+
 def op_target_table(op: MigrationOp) -> str | None:
     """Return the primary table affected by a `MigrationOp`."""
     return op.target_table
@@ -127,10 +142,31 @@ def op_target_table(op: MigrationOp) -> str | None:
 
 def op_to_dict(op: MigrationOp) -> JsonObject:
     if isinstance(op, RunPython):
-        fn = op.fn
-        fn_ref = f"{getattr(fn, '__module__', '')}.{getattr(fn, '__qualname__', repr(fn))}"
-        return {"op": op.op_kind, "name": op.name, "fn": fn_ref, "target_table": op.target_table}
+        if op.reverse_fn is not None:
+            return {
+                "op": op.op_kind,
+                "name": op.name,
+                "fn": _callable_ref(op.fn),
+                "target_table": op.target_table,
+                "reverse_fn": _callable_ref(op.reverse_fn),
+            }
+        return {
+            "op": op.op_kind,
+            "name": op.name,
+            "fn": _callable_ref(op.fn),
+            "target_table": op.target_table,
+        }
     return {"op": op.op_kind, **dataclass_to_json_dict(op)}
+
+
+def op_from_dict(data: Mapping[str, JsonValue]) -> MigrationOp:
+    """Deserialize a structural `MigrationOp` from its canonical JSON dict."""
+    if not isinstance(data, Mapping):
+        raise MigrationError(f"Expected JSON object for MigrationOp, got {type(data).__name__}")
+    kind = data.get("op")
+    if not isinstance(kind, str) or kind not in _OP_BY_KIND:
+        raise MigrationError(f"Unknown migration op kind: {kind!r}")
+    return _OP_BY_KIND[kind].from_dict(data)
 
 
 def compute_checksum(version: str, ops: Sequence[MigrationOp]) -> UUID:

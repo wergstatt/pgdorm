@@ -1,17 +1,23 @@
 import importlib
+import importlib.util
+import itertools
+import json
 import pkgutil
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
 from enum import StrEnum
 from pathlib import Path
+from typing import Final
 from uuid import UUID
 
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
+    ChecksumMismatchError,
     ColumnSnapshot,
     FkSnapshot,
     HazardLevel,
+    HistoryDivergenceError,
     IndexSnapshot,
     LockPolicy,
     MigrationError,
@@ -28,16 +34,26 @@ from pgdorm.migrate._plan._objects import (
     ProgrammableDefs,
     plan_programmable_objects,
 )
-from pgdorm.migrate._plan._ops import MigrationOp, RunPython
+from pgdorm.migrate._plan._ops import (
+    MigrationOp,
+    RunPython,
+    apply_ops,
+    compute_checksum,
+    op_from_dict,
+    op_to_dict,
+)
+from pgdorm.migrate._plan._serde import opt_str, req_int, req_str
 from pgdorm.migrate._plan._version import (
     format_migration_slug,
     validate_migration_title,
     validate_migration_versions,
 )
 from pgdorm.migrate.enums import CommentPolicy
-from pgdorm.model import AnyTable
+from pgdorm.model import AnyTable, JsonObject, JsonValue
 from pgdorm.routine import SqlFunction
 from pgdorm.view import View
+
+MIGRATION_JSON_SCHEMA_VERSION: Final[int] = 1
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -87,6 +103,152 @@ class Migration:
     @property
     def slug(self) -> str:
         return format_migration_slug(self.version, self.title)
+
+    @property
+    def checksum(self) -> UUID:
+        return compute_checksum(self.version, self.ops)
+
+    def to_dict(self) -> JsonObject:
+        for op in self.ops:
+            if isinstance(op, RunPython):
+                raise MigrationError(
+                    "Cannot serialize Migration containing RunPython to structural JSON; "
+                    "use render_python_migration() instead."
+                )
+        return {
+            "schema_version": MIGRATION_JSON_SCHEMA_VERSION,
+            "version": self.version,
+            "title": self.title,
+            "checksum": str(self.checksum),
+            "before_snapshot_hash": self.before_snapshot_hash,
+            "after_snapshot_hash": self.after_snapshot_hash,
+            "ops": [op_to_dict(op) for op in self.ops],
+        }
+
+    def to_json(self, *, indent: int = 2) -> str:
+        return json.dumps(self.to_dict(), indent=indent)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue], *, verify_checksum: bool = True) -> Migration:
+        if not isinstance(data, Mapping):
+            raise MigrationError(
+                f"Expected JSON object for Migration manifest, got {type(data).__name__}"
+            )
+        schema_ver = req_int(data, "schema_version")
+        if schema_ver != MIGRATION_JSON_SCHEMA_VERSION:
+            raise MigrationError(
+                f"Unsupported migration manifest schema_version={schema_ver}; "
+                f"expected {MIGRATION_JSON_SCHEMA_VERSION}."
+            )
+        version = req_str(data, "version")
+        title = req_str(data, "title")
+        raw_ops = data.get("ops")
+        if not isinstance(raw_ops, Sequence) or isinstance(raw_ops, (str, bytes)):
+            raise MigrationError(
+                f"Expected list for 'ops' in migration manifest, got {type(raw_ops).__name__}"
+            )
+        ops = tuple(_decode_op_item(item) for item in raw_ops)
+        if verify_checksum:
+            _verify_manifest_checksum(data, version=version, title=title, ops=ops)
+        return cls(
+            version=version,
+            title=title,
+            ops=ops,
+            before_snapshot_hash=opt_str(data, "before_snapshot_hash"),
+            after_snapshot_hash=opt_str(data, "after_snapshot_hash"),
+        )
+
+    @classmethod
+    def from_json(cls, raw: str, *, verify_checksum: bool = True) -> Migration:
+        try:
+            parsed: JsonValue = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise MigrationError(f"Invalid migration JSON: {exc}") from exc
+        if not isinstance(parsed, Mapping):
+            raise MigrationError(
+                f"Expected JSON object for Migration manifest, got {type(parsed).__name__}"
+            )
+        return cls.from_dict(parsed, verify_checksum=verify_checksum)
+
+
+def _decode_op_item(item: JsonValue) -> MigrationOp:
+    if not isinstance(item, Mapping):
+        raise MigrationError(f"Expected JSON object for MigrationOp, got {type(item).__name__}")
+    return op_from_dict(item)
+
+
+def _verify_manifest_checksum(
+    data: Mapping[str, JsonValue], *, version: str, title: str, ops: tuple[MigrationOp, ...]
+) -> None:
+    raw_sum = data.get("checksum")
+    if not isinstance(raw_sum, str):
+        raise ChecksumMismatchError(
+            f"Migration manifest {version!r} ({title}) is missing a valid string 'checksum'."
+        )
+    try:
+        declared = UUID(raw_sum)
+    except ValueError as exc:
+        raise ChecksumMismatchError(
+            f"Migration manifest {version!r} ({title}) has malformed checksum {raw_sum!r}."
+        ) from exc
+    actual = compute_checksum(version, ops)
+    if declared != actual:
+        raise ChecksumMismatchError(
+            f"Migration manifest {version!r} ({title}) failed checksum verification: "
+            f"declared {declared}, computed {actual}."
+        )
+
+
+def render_migration_json(plan: MigrationPlan, *, indent: int = 2) -> str:
+    """Render a tamper-sealed structural `<slug>.json` manifest from `plan`."""
+    mig = Migration(
+        version=plan.version,
+        title=plan.title,
+        ops=plan.ops,
+        before_snapshot_hash=plan.before_snapshot_hash,
+        after_snapshot_hash=plan.after_snapshot_hash,
+    )
+    return mig.to_json(indent=indent) + "\n"
+
+
+def verify_migration_chain(
+    migrations: Sequence[Migration], *, initial_snapshot: SchemaSnapshot | None = None
+) -> None:
+    """Verify monotonic versions, adjacent snapshot hash continuity, and optional full replay."""
+    validate_migration_versions([m.version for m in migrations])
+    for prev, curr in itertools.pairwise(migrations):
+        if (
+            prev.after_snapshot_hash is not None
+            and curr.before_snapshot_hash is not None
+            and prev.after_snapshot_hash != curr.before_snapshot_hash
+        ):
+            raise HistoryDivergenceError(
+                f"Migration snapshot chain broken between {prev.slug!r} "
+                f"(after={prev.after_snapshot_hash[:12]}...) and {curr.slug!r} "
+                f"(before={curr.before_snapshot_hash[:12]}...)."
+            )
+    if initial_snapshot is not None:
+        _verify_chain_replay(migrations, initial_snapshot)
+
+
+def _verify_chain_replay(migrations: Sequence[Migration], initial_snapshot: SchemaSnapshot) -> None:
+    cur = initial_snapshot
+    for mig in migrations:
+        if mig.before_snapshot_hash is not None and (cur_hash := cur.canonical_hash()) != (
+            mig.before_snapshot_hash
+        ):
+            raise HistoryDivergenceError(
+                f"Migration {mig.slug!r} before_snapshot_hash mismatch during replay: "
+                f"expected {mig.before_snapshot_hash[:12]}..., got {cur_hash[:12]}..."
+            )
+        cur = apply_ops(cur, mig.ops)
+        if mig.after_snapshot_hash is not None and (after_hash := cur.canonical_hash()) != (
+            mig.after_snapshot_hash
+        ):
+            raise HistoryDivergenceError(
+                f"Migration {mig.slug!r} after_snapshot_hash mismatch during replay: "
+                f"expected {mig.after_snapshot_hash[:12]}..., got {after_hash[:12]}..."
+            )
 
 
 def _check_member_schema(kind: str, sch: str, name: str, managed: frozenset[str]) -> None:
@@ -193,26 +355,85 @@ class MigrationApp:
         )
 
 
-def discover_migrations(package: str) -> tuple[Migration, ...]:
-    """Import every non-private module in ``package`` and return sorted ``Migration`` values."""
+def _collect_module_migrations(
+    values: Sequence[object], seen_ids: set[int], found: list[Migration]
+) -> None:
+    for value in values:
+        if isinstance(value, Migration) and id(value) not in seen_ids:
+            seen_ids.add(id(value))
+            found.append(value)
+
+
+def _load_json_files(directory: Path, *, verify_checksums: bool, found: list[Migration]) -> None:
+    for path in sorted(directory.glob("*.json")):
+        if path.name.startswith("_"):
+            continue
+        found.append(
+            Migration.from_json(
+                path.read_text(encoding="utf-8-sig"), verify_checksum=verify_checksums
+            )
+        )
+
+
+def _load_py_files(directory: Path, *, seen_ids: set[int], found: list[Migration]) -> None:
+    for path in sorted(directory.glob("*.py")):
+        if path.name.startswith("_"):
+            continue
+        mod_name = f"_pgdorm_mig_{abs(hash(path.resolve()))}_{path.stem}"
+        spec = importlib.util.spec_from_file_location(mod_name, path)
+        if spec is None or spec.loader is None:  # pragma: no cover - standard .py always has loader
+            continue
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _collect_module_migrations(list(vars(mod).values()), seen_ids, found)
+
+
+def _is_dir_source(source: str | Path) -> bool:
+    if isinstance(source, Path):
+        return True
+    p = Path(source)
+    return p.is_dir() and ("/" in source or "\\" in source or not (p / "__init__.py").is_file())
+
+
+def _load_package_migrations(
+    package: str, *, verify_checksums: bool, seen_ids: set[int], found: list[Migration]
+) -> None:
     pkg = importlib.import_module(package)
     pkg_path = getattr(pkg, "__path__", None)
     if pkg_path is None:
         raise ValueError(f"{package!r} is not a package (missing __path__).")
-
-    seen_ids: set[int] = set()
-    found: list[Migration] = []
     for mod_info in sorted(pkgutil.iter_modules(pkg_path), key=lambda m: m.name):
         if mod_info.name.startswith("_"):
             continue
         mod = importlib.import_module(f"{pkg.__name__}.{mod_info.name}")
-        for value in vars(mod).values():
-            if isinstance(value, Migration) and id(value) not in seen_ids:
-                seen_ids.add(id(value))
-                found.append(value)
+        _collect_module_migrations(list(vars(mod).values()), seen_ids, found)
+    for entry in pkg_path:
+        if (p := Path(entry)).is_dir():  # pragma: no branch - package __path__ entries are dirs
+            _load_json_files(p, verify_checksums=verify_checksums, found=found)
+
+
+def discover_migrations(
+    source: str | Path, *, verify_checksums: bool = True, verify_chain: bool = True
+) -> tuple[Migration, ...]:
+    """Load sorted `Migration` values (`.json` and `.py`) from a directory path or package."""
+    seen_ids: set[int] = set()
+    found: list[Migration] = []
+    if _is_dir_source(source):
+        dir_path = Path(source)
+        if not dir_path.is_dir():
+            raise ValueError(f"Migrations directory does not exist: {dir_path}")
+        _load_json_files(dir_path, verify_checksums=verify_checksums, found=found)
+        _load_py_files(dir_path, seen_ids=seen_ids, found=found)
+    else:
+        _load_package_migrations(
+            str(source), verify_checksums=verify_checksums, seen_ids=seen_ids, found=found
+        )
 
     found.sort(key=lambda m: m.version)
-    validate_migration_versions([m.version for m in found])
+    if verify_chain:
+        verify_migration_chain(found)
+    else:
+        validate_migration_versions([m.version for m in found])
     return tuple(found)
 
 
@@ -258,6 +479,11 @@ def _render_value(val: object) -> str:
 
 def _render_op_expr(op: MigrationOp) -> str:
     if isinstance(op, RunPython):
-        return f"pgm.RunPython(name={op.name!r}, fn={getattr(op.fn, '__name__', op.name)})"
+        rev = (
+            f", reverse_fn={getattr(op.reverse_fn, '__name__', 'reverse_fn')}"
+            if op.reverse_fn is not None
+            else ""
+        )
+        return f"pgm.RunPython(name={op.name!r}, fn={getattr(op.fn, '__name__', op.name)}{rev})"
     args = ", ".join(f"{f.name}={_render_value(getattr(op, f.name))}" for f in fields(op))
     return f"pgm.{type(op).__name__}({args})"

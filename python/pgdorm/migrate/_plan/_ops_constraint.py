@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
@@ -8,7 +9,7 @@ from pgdorm.migrate._catalog import (
     CreateIndexDdlSpec,
     FkSnapshot,
     HazardLevel,
-    IndexSnapshot,
+    IrreversibleMigrationError,
     LockMode,
     MigrationError,
     MigrationHazard,
@@ -28,14 +29,25 @@ from pgdorm.migrate._plan._op_base import (
     fk_spec,
     hazard,
     ident_len_hazards,
-    index_ddl_spec,
     require_table,
     resolve_table_key,
     split_table,
     uq_cols_key,
     with_table,
 )
+from pgdorm.migrate._plan._ops_column import DropNotNull, SetNotNull
+from pgdorm.migrate._plan._serde import (
+    lookup_before_table,
+    opt_str,
+    req_bool,
+    req_enum,
+    req_mapping,
+    req_str,
+    req_str_tuple,
+    require_before_table,
+)
 from pgdorm.migrate.enums import ConstraintKind
+from pgdorm.model import JsonValue
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -44,6 +56,14 @@ class AddForeignKey(_TableOp):
     table: str
     fk: FkSnapshot
     schema: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddForeignKey:
+        return cls(
+            table=req_str(data, "table"),
+            fk=FkSnapshot.from_dict(req_mapping(data, "fk")),
+            schema=opt_str(data, "schema"),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind, schema=self.schema)
@@ -95,12 +115,30 @@ class AddForeignKey(_TableOp):
             self._step(ddl, f"Add FK {self.fk.name} on {bare}", lock=LockMode.SHARE_ROW_EXCLUSIVE),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[DropConstraint]:
+        del before
+        return (
+            DropConstraint(
+                table=self.table,
+                name=self.fk.name,
+                constraint_kind=ConstraintKind.FK,
+                schema=self.schema,
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddCheck(_TableOp):
     op_kind: ClassVar[str] = "add_check"
     table: str
     check: CheckSnapshot
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddCheck:
+        return cls(
+            table=req_str(data, "table"),
+            check=CheckSnapshot.from_dict(req_mapping(data, "check")),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -159,6 +197,14 @@ class AddCheck(_TableOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[DropConstraint]:
+        del before
+        return (
+            DropConstraint(
+                table=self.table, name=self.check.name, constraint_kind=ConstraintKind.CHECK
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddUnique(_TableOp):
@@ -166,6 +212,14 @@ class AddUnique(_TableOp):
     table: str
     unique: UniqueSnapshot
     transactional_only: bool = False
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddUnique:
+        return cls(
+            table=req_str(data, "table"),
+            unique=UniqueSnapshot.from_dict(req_mapping(data, "unique")),
+            transactional_only=req_bool(data, "transactional_only", default=False),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -228,6 +282,14 @@ class AddUnique(_TableOp):
         )
         return (self._step(ddl, f"Add UNIQUE constraint {uq.name}"),)
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[DropConstraint]:
+        del before
+        return (
+            DropConstraint(
+                table=self.table, name=self.unique.name, constraint_kind=ConstraintKind.UNIQUE
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddPrimaryKey(_TableOp):
@@ -235,6 +297,14 @@ class AddPrimaryKey(_TableOp):
     table: str
     name: str
     columns: tuple[str, ...]
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddPrimaryKey:
+        return cls(
+            table=req_str(data, "table"),
+            name=req_str(data, "name"),
+            columns=req_str_tuple(data, "columns"),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -285,12 +355,30 @@ class AddPrimaryKey(_TableOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[DropConstraint | DropNotNull, ...]:
+        ops: list[DropConstraint | DropNotNull] = [
+            DropConstraint(table=self.table, name=self.name, constraint_kind=ConstraintKind.PK)
+        ]
+        if (tbl := lookup_before_table(before, self.table)) is not None:
+            col_map = tbl.column_map()
+            for col_name in self.columns:
+                if (col := col_map.get(col_name)) is not None and col.nullable:
+                    ops.append(DropNotNull(table=self.table, column=col_name))
+        return tuple(ops)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddTemporalConstraint(_TableOp):
     op_kind: ClassVar[str] = "add_temporal_constraint"
     table: str
     temporal: TemporalSnapshot
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddTemporalConstraint:
+        return cls(
+            table=req_str(data, "table"),
+            temporal=TemporalSnapshot.from_dict(req_mapping(data, "temporal")),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -321,6 +409,16 @@ class AddTemporalConstraint(_TableOp):
         )
         return (self._step(ddl, f"Add temporal constraint {tc.name} on {bare}", retry=True),)
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[DropConstraint]:
+        del before
+        return (
+            DropConstraint(
+                table=self.table,
+                name=self.temporal.name,
+                constraint_kind=ConstraintKind.TEMPORAL,
+            ),
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropConstraint(_TableOp):
@@ -332,6 +430,17 @@ class DropConstraint(_TableOp):
 
     def __post_init__(self) -> None:
         _require_enum(self.constraint_kind, ConstraintKind, param="constraint_kind")
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropConstraint:
+        return cls(
+            table=req_str(data, "table"),
+            name=req_str(data, "name"),
+            constraint_kind=req_enum(
+                data, "constraint_kind", ConstraintKind, default=ConstraintKind.UNKNOWN
+            ),
+            schema=opt_str(data, "schema"),
+        )
 
     def _is_pk_name(self, pk_name: str | None) -> bool:
         return (
@@ -417,12 +526,45 @@ class DropConstraint(_TableOp):
             ),
         )
 
+    def reverse(
+        self, before: SchemaSnapshot
+    ) -> tuple[
+        AddForeignKey | AddUnique | AddCheck | AddTemporalConstraint | AddPrimaryKey | SetNotNull
+    ]:
+        tbl = require_before_table(before, self.table, self.op_kind, schema=self.schema)
+        if (fk := next((f for f in tbl.foreign_keys if f.name == self.name), None)) is not None:
+            return (AddForeignKey(table=self.table, fk=fk, schema=self.schema),)
+        if (
+            uq := next((u for u in tbl.unique_constraints if u.name == self.name), None)
+        ) is not None:
+            return (AddUnique(table=self.table, unique=uq),)
+        if (ck := next((c for c in tbl.checks if c.name == self.name), None)) is not None:
+            return (AddCheck(table=self.table, check=ck),)
+        if (
+            tc := next((t for t in tbl.temporal_constraints if t.name == self.name), None)
+        ) is not None:
+            return (AddTemporalConstraint(table=self.table, temporal=tc),)
+        if self._is_pk_name(tbl.primary_key_name) and (pk_cols := tbl.pk_columns()):
+            return (AddPrimaryKey(table=self.table, name=self.name, columns=pk_cols),)
+        if (
+            nn_col := next((c for c in tbl.columns if c.not_null_constraint == self.name), None)
+        ) is not None:
+            return (SetNotNull(table=self.table, column=nn_col.name, constraint_name=self.name),)
+        raise IrreversibleMigrationError(
+            f"Cannot reverse 'drop_constraint': constraint {self.name!r} not found on "
+            f"{self.table!r} in before snapshot."
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ValidateConstraint(_TableOp):
     op_kind: ClassVar[str] = "validate_constraint"
     table: str
     name: str
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> ValidateConstraint:
+        return cls(table=req_str(data, "table"), name=req_str(data, "name"))
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -456,6 +598,10 @@ class ValidateConstraint(_TableOp):
             ),
         )
 
+    def reverse(self, before: SchemaSnapshot) -> tuple[()]:
+        del before
+        return ()
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AlterConstraintEnforced(_TableOp):
@@ -463,6 +609,14 @@ class AlterConstraintEnforced(_TableOp):
     table: str
     name: str
     enforced: bool
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> AlterConstraintEnforced:
+        return cls(
+            table=req_str(data, "table"),
+            name=req_str(data, "name"),
+            enforced=req_bool(data, "enforced"),
+        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -523,96 +677,14 @@ class AlterConstraintEnforced(_TableOp):
             ),
         )
 
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CreateIndex(_TableOp):
-    op_kind: ClassVar[str] = "create_index"
-    table: str
-    index: IndexSnapshot
-    partitioned: bool = False
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
-        idxs = tuple(sorted((*tbl.indexes, replace(self.index, valid=True)), key=lambda i: i.name))
-        return with_table(snapshot, replace(tbl, indexes=idxs))
-
-    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        return ident_len_hazards(self.index.name, self.table)
-
-    def requires(
-        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
-        return frozenset(
-            {
-                dep("table", eff, bare),
-                dep_absent("index", eff, bare, self.index.name),
-                *(
-                    dep("col", eff, bare, c)
-                    for i, c in enumerate(self.index.columns)
-                    if i >= len(self.index.exprs) or self.index.exprs[i] is None
-                ),
-            }
+    def reverse(self, before: SchemaSnapshot) -> tuple[AlterConstraintEnforced, ...]:
+        tbl = lookup_before_table(before, self.table)
+        matched = (
+            next((c for c in (*tbl.foreign_keys, *tbl.checks) if c.name == self.name), None)
+            if tbl is not None
+            else None
         )
-
-    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
-        use_concurrent = ctx.online and not ctx.is_new_table and not self.partitioned
-        ddl = RustCompiledDdl.create_index(
-            index_ddl_spec(eff, bare, self.index, concurrently=use_concurrent)
-        )
-        return (
-            self._step(
-                ddl,
-                f"Create index {self.index.name} on {bare}",
-                transactional=not use_concurrent,
-                lock=LockMode.SHARE_UPDATE_EXCLUSIVE if use_concurrent else LockMode.SHARE,
-            ),
-        )
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DropIndex(_TableOp):
-    op_kind: ClassVar[str] = "drop_index"
-    table: str
-    name: str
-    partitioned: bool = False
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
-        new_idxs = tuple(i for i in tbl.indexes if i.name != self.name)
-        if len(new_idxs) == len(tbl.indexes):
-            raise MigrationError(
-                f"Cannot apply drop_index: index {self.name!r} not found on {self.table!r}"
-            )
-        return with_table(snapshot, replace(tbl, indexes=new_idxs))
-
-    def provides(
-        self, schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
-        out = {dep_absent("index", eff, bare, self.name)}
-        if current is not None and (
-            tbl := current.tables.get(resolve_table_key(current, self.table))
-        ):
-            for idx in tbl.indexes:
-                if idx.name == self.name:
-                    out.update(dep_absent("col_dep", eff, bare, c) for c in idx.columns)
-        return frozenset(out)
-
-    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, _ = split_table(self.table, ctx.schema)
-        use_concurrent = ctx.online and not self.partitioned
-        ddl = RustCompiledDdl.drop_index(eff, self.name, concurrently=use_concurrent)
-        return (
-            self._step(
-                ddl,
-                f"Drop index {self.name}",
-                transactional=not use_concurrent,
-                lock=(
-                    LockMode.SHARE_UPDATE_EXCLUSIVE if use_concurrent else LockMode.ACCESS_EXCLUSIVE
-                ),
-                hazard=HazardLevel.LOCK_SENSITIVE,
-                retry=not use_concurrent,
-            ),
-        )
+        prev = matched.enforced if matched is not None else (not self.enforced)
+        if prev == self.enforced:
+            return ()
+        return (AlterConstraintEnforced(table=self.table, name=self.name, enforced=prev),)

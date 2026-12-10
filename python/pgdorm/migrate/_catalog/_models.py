@@ -177,6 +177,10 @@ class AdoptionTargetError(MigrationError):
     pass
 
 
+class IrreversibleMigrationError(MigrationError):
+    pass
+
+
 _TYPE_ALIASES: frozendict[str, str] = frozendict(
     {
         "int2": "smallint",

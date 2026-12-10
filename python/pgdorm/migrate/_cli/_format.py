@@ -2,7 +2,7 @@ import json
 from collections.abc import Sequence
 
 from pgdorm.migrate._catalog import DriftReport
-from pgdorm.migrate._exec import MigrationRecord
+from pgdorm.migrate._exec import MigrationRecord, RollbackStepPlan
 from pgdorm.migrate._plan import MigrationPlan
 
 
@@ -98,3 +98,42 @@ def format_history(hist: Sequence[MigrationRecord], *, as_json: bool) -> str:
         f"{r.title} ({r.duration_ms}ms)"
         for r in hist
     )
+
+
+def format_rollback_plan(items: Sequence[RollbackStepPlan], *, as_json: bool) -> str:
+    if as_json:
+        return json.dumps(
+            [
+                {
+                    "version": item.record.version,
+                    "title": item.record.title,
+                    "slug": item.record.slug,
+                    "checksum": str(item.plan.checksum),
+                    "expected_after_hash": item.expected_after_hash,
+                    "steps": [
+                        {
+                            "description": s.description,
+                            "sql": s.sql,
+                            "lock_mode": s.lock_mode.label,
+                            "transactional": s.transactional,
+                            "separate_tx": s.separate_tx,
+                        }
+                        for s in item.plan.steps
+                    ],
+                    "hazards": [
+                        {"level": h.level.label, "code": h.code, "message": h.message}
+                        for h in item.plan.hazards
+                    ],
+                }
+                for item in items
+            ],
+            indent=2,
+        )
+    if not items:
+        return "Nothing to roll back."
+    blocks = [
+        f"Rollback {item.record.slug} ({item.record.title}):\n"
+        f"{format_plan(item.plan, as_json=False)}"
+        for item in items
+    ]
+    return "\n\n".join(blocks)
