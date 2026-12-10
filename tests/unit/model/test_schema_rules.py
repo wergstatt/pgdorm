@@ -622,6 +622,54 @@ def test_unsupported_constraint_object_is_named_in_the_error() -> None:
         )
 
 
+def test_table_rejects_indexes_hook_and_bare_constraint_class_attributes() -> None:
+    with pytest.raises(
+        pg.SchemaLintError, match=r"`__indexes__` is not supported.*__constraints__"
+    ):
+
+        class TableWithIndexesHook(pg.Table, schema="public"):
+            table_with_indexes_hook_id: pg.Col[int] = pg.pk(default=pg.identity())
+            code: pg.Col[str] = pg.col()
+
+            @classmethod
+            def __indexes__(cls) -> tuple[pg.Index, ...]:
+                return (pg.Index(cls.code),)
+
+    bad_constraints: tuple[pg.TableConstraint, ...] = (
+        pg.Unique(DoorEvent.door_event_id),
+        pg.Index(DoorEvent.door_event_id),
+        pg.Check(DoorEvent.door_event_id > 0),
+        pg.ForeignKey(
+            (DoorEvent.door_event_id,),
+            (DoorEvent.door_event_id,),
+            on_delete=pg.enums.OnDelete.CASCADE,
+        ),
+        pg.PrimaryKey(DoorEvent.door_event_id),
+        pg.TemporalPrimaryKey(DoorEvent.door_event_id, DoorEvent.door_event_id),
+        pg.TemporalUnique(DoorEvent.door_event_id, DoorEvent.door_event_id),
+        pg.PartitionBy(strategy=pg.enums.PartitionStrategy.RANGE, columns=("created_at",)),
+    )
+    for bad in bad_constraints:
+        with pytest.raises(pg.SchemaLintError, match=r"cannot be assigned.*__constraints__"):
+            type(
+                f"Bare{type(bad).__name__}Table",
+                (pg.Table,),
+                {
+                    "__annotations__": {f"bare_{type(bad).__name__.lower()}_table_id": pg.Col[int]},
+                    f"bare_{type(bad).__name__.lower()}_table_id": pg.pk(default=pg.identity()),
+                    "stray_constraint": bad,
+                },
+                schema="public",
+            )
+
+    with pytest.raises(pg.SchemaLintError, match=r"Unique cannot be assigned.*__constraints__"):
+
+        class TableWithConstraintTupleAttr(pg.Table, schema="public"):
+            table_with_constraint_tuple_attr_id: pg.Col[int] = pg.pk(default=pg.identity())
+            code: pg.Col[str] = pg.col()
+            constraints = (pg.Unique(DoorEvent.door_event_id),)
+
+
 def test_constraint_referencing_foreign_or_string_column_fails() -> None:
     with pytest.raises(pg.SchemaLintError, match="does not belong"):
 

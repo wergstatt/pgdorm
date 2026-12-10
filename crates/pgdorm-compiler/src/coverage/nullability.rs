@@ -25,6 +25,8 @@ pub struct NullabilityEnv<'a> {
     /// Columns made nullable by `ROLLUP` / `CUBE` / `GROUPING SETS` in post-`GROUP BY` stages,
     /// keyed by `(normalized_table_qualifier, column_name)`.
     pub nullable_group_cols: HashSet<(Option<String>, String)>,
+    /// Non-column `GROUP BY` expressions that are atomic in post-`GROUP BY` stages.
+    pub group_by_exprs: Vec<Expr>,
 }
 
 impl<'a> NullabilityEnv<'a> {
@@ -48,6 +50,7 @@ impl<'a> NullabilityEnv<'a> {
             nullable_relations: HashSet::new(),
             shadowed_relations: HashSet::new(),
             nullable_group_cols: HashSet::new(),
+            group_by_exprs: Vec::new(),
         }
     }
 
@@ -85,6 +88,7 @@ impl<'a> NullabilityEnv<'a> {
             nullable_relations: HashSet::new(),
             shadowed_relations: HashSet::new(),
             nullable_group_cols: HashSet::new(),
+            group_by_exprs: Vec::new(),
         };
         let mut seen_relations: Vec<String> = Vec::new();
         if let Some(u) = &stmt.unnest_from {
@@ -158,6 +162,7 @@ impl<'a> NullabilityEnv<'a> {
             nullable_relations: self.nullable_relations.clone(),
             shadowed_relations: self.shadowed_relations.clone(),
             nullable_group_cols: self.nullable_group_cols.clone(),
+            group_by_exprs: self.group_by_exprs.clone(),
         };
         let default_rel = self.default_rel.as_deref();
         let mut always_present: HashSet<(Option<String>, String)> = HashSet::new();
@@ -166,9 +171,11 @@ impl<'a> NullabilityEnv<'a> {
             match item {
                 GroupByItem::Expr(e) => {
                     collect_col_keys(std::slice::from_ref(e), default_rel, &mut always_present);
+                    collect_non_col_exprs(std::slice::from_ref(e), &mut next.group_by_exprs);
                 }
                 GroupByItem::Rollup(es) | GroupByItem::Cube(es) => {
                     collect_col_keys(es, default_rel, &mut maybe_null);
+                    collect_non_col_exprs(es, &mut next.group_by_exprs);
                 }
                 GroupByItem::GroupingSets(sets) => {
                     collect_grouping_set_nulls(
@@ -177,6 +184,9 @@ impl<'a> NullabilityEnv<'a> {
                         &mut always_present,
                         &mut maybe_null,
                     );
+                    for set in sets {
+                        collect_non_col_exprs(set, &mut next.group_by_exprs);
+                    }
                 }
             }
         }
@@ -186,6 +196,10 @@ impl<'a> NullabilityEnv<'a> {
             }
         }
         next
+    }
+
+    pub fn is_group_by_expr(&self, expr: &Expr) -> bool {
+        self.group_by_exprs.contains(expr)
     }
 
     pub fn is_column_nullable(&self, table: Option<&str>, name: &str) -> bool {
@@ -232,6 +246,14 @@ impl<'a> NullabilityEnv<'a> {
                 .default_table
                 .as_ref()
                 .is_some_and(|(sch, phys)| self.schema.is_col_range(sch.as_deref(), phys, name)),
+        }
+    }
+}
+
+fn collect_non_col_exprs(exprs: &[Expr], out: &mut Vec<Expr>) {
+    for e in exprs {
+        if !matches!(e, Expr::Column { .. }) && !out.contains(e) {
+            out.push(e.clone());
         }
     }
 }

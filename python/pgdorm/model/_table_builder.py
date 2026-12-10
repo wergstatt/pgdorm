@@ -5,16 +5,24 @@ from pgdorm.enums import OnCommit
 from pgdorm.model._auto_ident import auto_ck_ident, auto_ix_ident
 from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
+    Check,
     CtiSubtypeInfo,
     DiscriminatedRootInfo,
+    ForeignKey,
+    Index,
     InheritanceInfo,
+    PrimaryKey,
     StiVariantInfo,
+    TemporalPrimaryKey,
+    TemporalUnique,
+    Unique,
     fixed_variant,
 )
 from pgdorm.model._defaults import _FieldSpec
 from pgdorm.model._expr import Expr
 from pgdorm.model._inheritance import build_inheritance_checks, init_cti_subclass
 from pgdorm.model._ir_specs import (
+    PartitionBy,
     ResolvedCheck,
     ResolvedIndex,
     TableIrSpec,
@@ -528,6 +536,46 @@ def build_table_ir_spec_checked[T](
         )
     )
     return build_table_ir_spec(cls, disc_col, build_inheritance_checks(cls))
+
+
+_TABLE_CONSTRAINT_TYPES = (
+    PrimaryKey,
+    Unique,
+    Index,
+    Check,
+    ForeignKey,
+    TemporalPrimaryKey,
+    TemporalUnique,
+    PartitionBy,
+)
+
+
+def _find_bare_constraint(val: object) -> type | None:
+    if isinstance(val, _TABLE_CONSTRAINT_TYPES):
+        return type(val)
+    if isinstance(val, (tuple, list)):
+        for item in val:
+            if isinstance(item, _TABLE_CONSTRAINT_TYPES):
+                return type(item)
+    return None
+
+
+def validate_table_class_attrs(cls_name: str, cls_dict: Mapping[str, object]) -> None:
+    """Reject `__indexes__` and bare class-attribute `TableConstraint` declarations."""
+    if "__indexes__" in cls_dict:
+        raise SchemaLintError(
+            f"{cls_name}: `__indexes__` is not supported; declare indexes inside "
+            "`@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]`."
+        )
+    for attr_name, val in cls_dict.items():
+        if attr_name == "__constraints__" or attr_name.startswith("__pg_"):
+            continue
+        if (bad_type := _find_bare_constraint(val)) is not None:
+            raise SchemaLintError(
+                f"{cls_name}.{attr_name}: {bad_type.__name__} cannot be assigned as a class "
+                "attribute; return it from "
+                "`@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]`."
+            )
 
 
 def validate_table_subclass_kwargs(

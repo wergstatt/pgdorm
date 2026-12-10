@@ -16,6 +16,7 @@ from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
     FunctionSnapshot,
     HistoryDivergenceError,
+    MigrationError,
     MigrationModeEnum,
     SchemaSnapshot,
     TriggerSnapshot,
@@ -69,6 +70,7 @@ from pgdorm.migrate._plan import (
     MigrationPlan,
     check_object_mirror,
     compile_plan,
+    discover_migrations,
     new_migration_version,
     render_migration_json,
     render_python_migration,
@@ -439,10 +441,28 @@ async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
     )
 
 
+def _has_migration_files(directory: Path) -> bool:
+    return directory.is_dir() and any(
+        not p.name.startswith("_") for pat in ("*.json", "*.py") for p in directory.glob(pat)
+    )
+
+
+def _resolve_migrations(ctx: AppContext) -> tuple[Migration, ...]:
+    if ctx.explicit_migrations_dir:
+        if not ctx.migrations_dir.is_dir():
+            raise MigrationError(f"Migrations directory does not exist: {ctx.migrations_dir}")
+        return discover_migrations(ctx.migrations_dir)
+    if ctx.app.migrations:
+        return ctx.app.migrations
+    if _has_migration_files(ctx.migrations_dir):
+        return discover_migrations(ctx.migrations_dir)
+    return ()
+
+
 async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
     applied = await upgrade_schema(
         ctx.pool,
-        ctx.app.migrations,
+        _resolve_migrations(ctx),
         schema=ctx.schema,
         schemas=ctx.schemas,
         tables=ctx.app.tables,
@@ -484,7 +504,7 @@ async def _cmd_drift(ctx: AppContext) -> CmdResult:
 async def _cmd_baseline(ctx: AppContext, cmd: BaselineCmd) -> CmdResult:
     target_mig = None
     if cmd.as_of is not None:
-        target_mig = next((m for m in ctx.app.migrations if m.version == cmd.as_of), None)
+        target_mig = next((m for m in _resolve_migrations(ctx) if m.version == cmd.as_of), None)
         if target_mig is None:
             raise HistoryDivergenceError(
                 f"Baseline version {cmd.as_of!r} not found in app.migrations."
@@ -525,6 +545,7 @@ async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
 
 
 async def _cmd_rollback(ctx: AppContext, cmd: RollbackCmd) -> CmdResult:
+    migrations = _resolve_migrations(ctx)
     try:
         if cmd.dry_run:
             items = await plan_rollback(
@@ -532,7 +553,7 @@ async def _cmd_rollback(ctx: AppContext, cmd: RollbackCmd) -> CmdResult:
                 steps=cmd.steps,
                 to=cmd.to,
                 schema=ctx.schema,
-                migrations=ctx.app.migrations,
+                migrations=migrations,
                 online=ctx.app.online,
             )
             return CmdResult(output=format_rollback_plan(items, as_json=ctx.as_json))
@@ -541,7 +562,7 @@ async def _cmd_rollback(ctx: AppContext, cmd: RollbackCmd) -> CmdResult:
             steps=cmd.steps,
             to=cmd.to,
             schema=ctx.schema,
-            migrations=ctx.app.migrations,
+            migrations=migrations,
             allow_destructive=cmd.allow_destructive,
             allow_breaking=cmd.allow_breaking,
             options=RollbackOptions(

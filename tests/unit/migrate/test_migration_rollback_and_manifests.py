@@ -1178,6 +1178,43 @@ def test_manifest_bom_hash_validation_and_metadata_guards() -> None:
         pgm.Migration.from_dict(dict(payload, title="   "), verify_checksum=False)
 
 
+def test_canonical_hash_is_column_order_invariant() -> None:
+    col_id = pgm.ColumnSnapshot(
+        name="region_id", pg_type="bigint", nullable=False, primary_key=True, identity=True
+    )
+    col_code = pgm.ColumnSnapshot(name="code", pg_type="text", nullable=False)
+    col_mid = pgm.ColumnSnapshot(
+        name="priority",
+        pg_type="bigint",
+        nullable=False,
+        not_null_constraint="nn_region_priority",
+        default_sql="1",
+    )
+    col_name = pgm.ColumnSnapshot(name="name", pg_type="text", nullable=False)
+
+    snap_mid = pgm.SchemaSnapshot(
+        schema="core",
+        tables={
+            "region": pgm.TableSnapshot(
+                name="region",
+                columns=(col_id, col_code, col_mid, col_name),
+                primary_key_columns=("region_id",),
+            )
+        },
+    )
+    snap_end = pgm.SchemaSnapshot(
+        schema="core",
+        tables={
+            "region": pgm.TableSnapshot(
+                name="region",
+                columns=(col_id, col_code, col_name, col_mid),
+                primary_key_columns=("region_id",),
+            )
+        },
+    )
+    assert snap_mid.canonical_hash() == snap_end.canonical_hash()
+
+
 def test_programmable_arg_canonicalization_triggers_and_multischema_reverse() -> None:
     # Function lookup and replay match PG named args, aliases, modes, and multi-word types
     fn_snap = pgm.FunctionSnapshot(

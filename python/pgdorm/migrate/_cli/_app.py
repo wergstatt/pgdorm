@@ -261,6 +261,7 @@ async def _run_online_app(
             ignore_tables=_effective_ignore_tables(app, common, cfg),
             as_json=common.as_json,
             migrations_dir=common.migrations_dir or app.migrations_path,
+            explicit_migrations_dir=common.migrations_dir is not None,
             app_target=app_target,
         )
         try:

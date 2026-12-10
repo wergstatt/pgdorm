@@ -49,6 +49,7 @@ class AppContext:
     ignore_tables: frozenset[str]
     as_json: bool
     migrations_dir: Path = Path("migrations")
+    explicit_migrations_dir: bool = False
     app_target: str
 
 

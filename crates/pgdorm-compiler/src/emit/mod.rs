@@ -37,50 +37,52 @@ pub(crate) fn write_select_body(
         || !stmt.joins.is_empty()
         || stmt.table_alias.is_some()
         || stmt.unnest_from.is_some();
-    let select_cache = write_select_projection(
-        w,
-        &stmt.items,
-        qualify,
-        exists_one,
-        !stmt.group_by.is_empty(),
-    );
-    if let Some(unnest) = &stmt.unnest_from {
-        w.push_str("\nFROM ");
-        write_unnest_table(w, unnest);
-    } else if !stmt.table.is_empty() {
-        let eff_schema = stmt.schema.as_deref().or(if stmt.is_cte_ref {
-            None
-        } else {
-            w.default_schema.as_deref()
-        });
-        let q = qualify_table(eff_schema, &stmt.table);
-        w.push_str("\nFROM ");
-        w.push_str(&q);
-        if let Some(alias) = &stmt.table_alias {
-            w.push_str(" AS ");
-            w.push_str(&quote_ident(alias));
+    w.with_group_by_expr_cache(&stmt.group_by, |w| {
+        let select_cache = write_select_projection(
+            w,
+            &stmt.items,
+            qualify,
+            exists_one,
+            !stmt.group_by.is_empty(),
+        );
+        if let Some(unnest) = &stmt.unnest_from {
+            w.push_str("\nFROM ");
+            write_unnest_table(w, unnest);
+        } else if !stmt.table.is_empty() {
+            let eff_schema = stmt.schema.as_deref().or(if stmt.is_cte_ref {
+                None
+            } else {
+                w.default_schema.as_deref()
+            });
+            let q = qualify_table(eff_schema, &stmt.table);
+            w.push_str("\nFROM ");
+            w.push_str(&q);
+            if let Some(alias) = &stmt.table_alias {
+                w.push_str(" AS ");
+                w.push_str(&quote_ident(alias));
+            }
         }
-    }
 
-    for j in &stmt.joins {
-        write_join_clause(w, j);
-    }
+        for j in &stmt.joins {
+            write_join_clause(w, j);
+        }
 
-    if let Some(filter) = &stmt.filter {
-        w.push_str("\nWHERE ");
-        w.write_expr(filter, 0, qualify);
-    }
+        if let Some(filter) = &stmt.filter {
+            w.push_str("\nWHERE ");
+            w.write_expr(filter, 0, qualify);
+        }
 
-    write_group_by_clause(w, &stmt.group_by, qualify, &select_cache);
+        write_group_by_clause(w, &stmt.group_by, qualify, &select_cache);
 
-    if let Some(having) = &stmt.having {
-        w.push_str("\nHAVING ");
-        w.write_expr(having, 0, qualify);
-    }
+        if let Some(having) = &stmt.having {
+            w.push_str("\nHAVING ");
+            w.write_expr(having, 0, qualify);
+        }
 
-    if include_tail {
-        write_select_tail(w, stmt, qualify);
-    }
+        if include_tail {
+            write_select_tail(w, stmt, qualify);
+        }
+    });
 }
 
 pub(super) fn write_select_tail(w: &mut SqlWriter, stmt: &SelectStmt, qualify: bool) {

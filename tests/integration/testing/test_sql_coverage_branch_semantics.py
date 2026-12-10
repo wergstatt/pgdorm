@@ -2022,3 +2022,66 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
         "false": False,
         "unknown": True,
     }
+
+
+async def test_group_by_case_expression_probes_without_grouping_error(dorm_db: TestDB) -> None:
+    d_row = await dorm_db.one(pg.insert(Dormitory).values(_dorm("GBC")).returning(Dormitory))
+    await dorm_db.all(
+        pg.insert(Room)
+        .values(
+            Room(
+                dormitory_id=d_row.dormitory_id,
+                number="101",
+                floor=1,
+                room_category_type_id=RoomCategory.BUNK,
+                max_guests=4,
+            )
+        )
+        .returning(Room.room_id)
+    )
+    await dorm_db.all(
+        pg.insert(Room)
+        .values(
+            Room(
+                dormitory_id=d_row.dormitory_id,
+                number="102",
+                floor=1,
+                room_category_type_id=RoomCategory.PRIVATE,
+                max_guests=1,
+            )
+        )
+        .returning(Room.room_id)
+    )
+
+    # 1. GROUP BY CASE expression echoed in SELECT and ORDER BY (no PG 42803).
+    size_bucket = pg.case((Room.max_guests > 2, pg.lit("large")), else_=pg.lit("small"))
+    with sql_coverage() as cov_gb_case:
+        rows = await dorm_db.all(
+            pg.select(Dormitory)
+            .join(Room)
+            .columns(Dormitory.code, size_bucket.alias("bucket"), pg.count())
+            .group_by(Dormitory.code, size_bucket)
+            .order_by(size_bucket.asc())
+        )
+    assert rows == [("GBC", "large", 1), ("GBC", "small", 1)]
+    q_case = _single_query(cov_gb_case)
+    assert q_case.probe_errors == ()
+    assert _hits_by_outcome(q_case, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": True}
+
+    # 2. Post-group COALESCE & HAVING wrapping a parameterized GROUP BY CASE expression.
+    quad_bucket = pg.case((Room.max_guests == 4, pg.lit("quad")))
+    with sql_coverage() as cov_wrapped:
+        wrapped_rows = await dorm_db.all(
+            pg.select(Room)
+            .columns(pg.coalesce(quad_bucket, "other").alias("label"), pg.count())
+            .group_by(quad_bucket)
+            .having(pg.coalesce(quad_bucket, "other") == "quad")
+        )
+    assert wrapped_rows == [("quad", 1)]
+    q_wrap = _single_query(cov_wrapped)
+    assert q_wrap.probe_errors == ()
+    assert _hits_by_outcome(q_wrap, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": True}
+    assert _hits_by_outcome(q_wrap, SqlBranchKind.HAVING_PREDICATE) == {
+        "true": True,
+        "false": True,
+    }

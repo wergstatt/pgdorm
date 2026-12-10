@@ -5,7 +5,7 @@ use std::hash::Hasher;
 use pgdorm_ir::{PgType, Value};
 use siphasher::sip::SipHasher24;
 
-use crate::ast::{OrderBy, ReturningItem, UpdateValue};
+use crate::ast::{Expr, GroupByItem, OrderBy, ReturningItem, UpdateValue};
 use crate::ddl::quote_ident;
 
 #[derive(Clone, Copy)]
@@ -62,6 +62,7 @@ pub(crate) struct SqlWriter {
     pub(crate) default_schema: Option<String>,
     pub(crate) table_aliases: Vec<(String, &'static str)>,
     pub(crate) cte_names: Vec<String>,
+    pub(crate) group_by_cache: Vec<(Expr, Option<String>)>,
 }
 
 impl SqlWriter {
@@ -79,6 +80,7 @@ impl SqlWriter {
             default_schema: None,
             table_aliases: Vec::new(),
             cte_names: Vec::new(),
+            group_by_cache: Vec::new(),
         }
     }
 
@@ -109,6 +111,33 @@ impl SqlWriter {
         f(self);
         self.indent -= 1;
         self.push_str("\n)");
+    }
+
+    pub(crate) fn with_group_by_expr_cache(
+        &mut self,
+        group_by: &[GroupByItem],
+        f: impl FnOnce(&mut Self),
+    ) {
+        let mut cache: Vec<(Expr, Option<String>)> = Vec::new();
+        for gb in group_by {
+            let mut push = |e: &Expr| {
+                if !matches!(e, Expr::Column { .. }) && !cache.iter().any(|(prev, _)| prev == e) {
+                    cache.push((e.clone(), None));
+                }
+            };
+            match gb {
+                GroupByItem::Expr(e) => push(e),
+                GroupByItem::Rollup(es) | GroupByItem::Cube(es) => es.iter().for_each(push),
+                GroupByItem::GroupingSets(sets) => sets.iter().flatten().for_each(push),
+            }
+        }
+        if cache.is_empty() {
+            f(self);
+            return;
+        }
+        let prev = std::mem::replace(&mut self.group_by_cache, cache);
+        f(self);
+        self.group_by_cache = prev;
     }
 
     pub(crate) fn with_parens(&mut self, need: bool, f: impl FnOnce(&mut Self)) {

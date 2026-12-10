@@ -1124,6 +1124,7 @@ fn collect_set_op_order_by_probes(
         nullable_relations: HashSet::new(),
         shadowed_relations: HashSet::new(),
         nullable_group_cols: HashSet::new(),
+        group_by_exprs: Vec::new(),
     };
     let mut ob_stage = StageProbes::default();
     {
@@ -2342,17 +2343,19 @@ fn write_grouped_stage(
     let prev_schema = std::mem::replace(&mut w.default_schema, stmt.schema.clone());
     write_outer_col_agg(w, probes.len(), gates.len(), alias_col);
     w.with_indented_parens(|w| {
-        w.push_str("SELECT ");
-        write_inner_probe_cols_aliased(w, probes, gates, qualify);
-        if needs_ungrouped_agg_anchor(stmt) {
-            w.push_str(", count(*) AS _cov_agg_anchor");
-        }
-        write_from_and_joins(w, stmt, false, &[]);
-        if let Some(filter) = &stmt.filter {
-            w.push_str("\nWHERE ");
-            w.write_expr(filter, 0, qualify);
-        }
-        write_group_by_clause(w, &stmt.group_by, qualify, &[]);
+        w.with_group_by_expr_cache(&stmt.group_by, |w| {
+            w.push_str("SELECT ");
+            write_inner_probe_cols_aliased(w, probes, gates, qualify);
+            if needs_ungrouped_agg_anchor(stmt) {
+                w.push_str(", count(*) AS _cov_agg_anchor");
+            }
+            write_from_and_joins(w, stmt, false, &[]);
+            if let Some(filter) = &stmt.filter {
+                w.push_str("\nWHERE ");
+                w.write_expr(filter, 0, qualify);
+            }
+            write_group_by_clause(w, &stmt.group_by, qualify, &[]);
+        });
     });
     w.push_str(" AS _cov_g");
     w.default_schema = prev_schema;
@@ -2369,21 +2372,23 @@ fn write_window_stage(
     let prev_schema = std::mem::replace(&mut w.default_schema, stmt.schema.clone());
     write_outer_col_agg(w, probes.len(), gates.len(), alias_col);
     w.with_indented_parens(|w| {
-        w.push_str("SELECT ");
-        write_inner_probe_cols_aliased(w, probes, gates, qualify);
-        if needs_ungrouped_agg_anchor(stmt) {
-            w.push_str(", count(*) AS _cov_agg_anchor");
-        }
-        write_from_and_joins(w, stmt, false, &[]);
-        if let Some(filter) = &stmt.filter {
-            w.push_str("\nWHERE ");
-            w.write_expr(filter, 0, qualify);
-        }
-        write_group_by_clause(w, &stmt.group_by, qualify, &[]);
-        if let Some(having) = &stmt.having {
-            w.push_str("\nHAVING ");
-            w.write_expr(having, 0, qualify);
-        }
+        w.with_group_by_expr_cache(&stmt.group_by, |w| {
+            w.push_str("SELECT ");
+            write_inner_probe_cols_aliased(w, probes, gates, qualify);
+            if needs_ungrouped_agg_anchor(stmt) {
+                w.push_str(", count(*) AS _cov_agg_anchor");
+            }
+            write_from_and_joins(w, stmt, false, &[]);
+            if let Some(filter) = &stmt.filter {
+                w.push_str("\nWHERE ");
+                w.write_expr(filter, 0, qualify);
+            }
+            write_group_by_clause(w, &stmt.group_by, qualify, &[]);
+            if let Some(having) = &stmt.having {
+                w.push_str("\nHAVING ");
+                w.write_expr(having, 0, qualify);
+            }
+        });
     });
     w.push_str(" AS _cov_w");
     w.default_schema = prev_schema;
@@ -2487,27 +2492,29 @@ fn write_bounded_with_qualify(
     );
     w.push_str("\nFROM ");
     w.with_indented_parens(|w| {
-        w.push_str("SELECT ");
-        write_inner_probe_cols_aliased(w, probes, gates, qualify);
-        for (alias, expr) in &extra {
-            w.push_str(", ");
-            w.write_expr(expr, 0, qualify);
-            w.push_str(" AS ");
-            w.push_str(&quote_ident(alias));
-        }
-        if needs_ungrouped_agg_anchor(stmt) {
-            w.push_str(", count(*) AS _cov_agg_anchor");
-        }
-        write_from_and_joins(w, stmt, false, &[]);
-        if let Some(filter) = &stmt.filter {
-            w.push_str("\nWHERE ");
-            w.write_expr(filter, 0, qualify);
-        }
-        write_group_by_clause(w, &stmt.group_by, qualify, &[]);
-        if let Some(having) = &stmt.having {
-            w.push_str("\nHAVING ");
-            w.write_expr(having, 0, qualify);
-        }
+        w.with_group_by_expr_cache(&stmt.group_by, |w| {
+            w.push_str("SELECT ");
+            write_inner_probe_cols_aliased(w, probes, gates, qualify);
+            for (alias, expr) in &extra {
+                w.push_str(", ");
+                w.write_expr(expr, 0, qualify);
+                w.push_str(" AS ");
+                w.push_str(&quote_ident(alias));
+            }
+            if needs_ungrouped_agg_anchor(stmt) {
+                w.push_str(", count(*) AS _cov_agg_anchor");
+            }
+            write_from_and_joins(w, stmt, false, &[]);
+            if let Some(filter) = &stmt.filter {
+                w.push_str("\nWHERE ");
+                w.write_expr(filter, 0, qualify);
+            }
+            write_group_by_clause(w, &stmt.group_by, qualify, &[]);
+            if let Some(having) = &stmt.having {
+                w.push_str("\nHAVING ");
+                w.write_expr(having, 0, qualify);
+            }
+        });
     });
     w.push_str(" AS _cov_q\nWHERE _cov_q_pass");
     if need_order && !stmt.order_by.is_empty() {
@@ -2585,46 +2592,48 @@ fn write_bounded_select_inner(
     let is_plain_distinct = distinct_on.is_some_and(<[Expr]>::is_empty);
     let has_bounds = apply_limit && (stmt.limit.is_some() || stmt.offset.is_some());
 
-    w.push_str("SELECT");
-    if let Some(on) = distinct_on {
-        if !on.is_empty() {
-            w.push_str(" DISTINCT ON (");
-            w.write_sep(on, ", ", |w, e| w.write_expr(e, 0, qualify));
-            w.push_str(")");
-        } else if has_bounds {
-            w.push_str(" DISTINCT");
+    w.with_group_by_expr_cache(&stmt.group_by, |w| {
+        w.push_str("SELECT");
+        if let Some(on) = distinct_on {
+            if !on.is_empty() {
+                w.push_str(" DISTINCT ON (");
+                w.write_sep(on, ", ", |w, e| w.write_expr(e, 0, qualify));
+                w.push_str(")");
+            } else if has_bounds {
+                w.push_str(" DISTINCT");
+            }
         }
-    }
-    w.push_str(" ");
-    write_inner_probe_cols_aliased(w, probes, gates, qualify);
-    if is_plain_distinct && has_bounds {
-        write_distinct_order_items(w, &stmt.items, qualify);
-    }
-    if needs_ungrouped_agg_anchor(stmt) {
-        w.push_str(", count(*) AS _cov_agg_anchor");
-    }
-    write_from_and_joins(w, stmt, false, &[]);
-    if let Some(filter) = &stmt.filter {
-        w.push_str("\nWHERE ");
-        w.write_expr(filter, 0, qualify);
-    }
-    write_group_by_clause(w, &stmt.group_by, qualify, &[]);
-    if let Some(having) = &stmt.having {
-        w.push_str("\nHAVING ");
-        w.write_expr(having, 0, qualify);
-    }
-    if (has_distinct_on || has_bounds) && !stmt.order_by.is_empty() {
-        w.push_str("\nORDER BY ");
-        let q = if qualify {
-            crate::writer::OrderQualify::Table
-        } else {
-            crate::writer::OrderQualify::None
-        };
-        w.write_order_by(&stmt.order_by, q);
-    }
-    if apply_limit {
-        write_limit_offset(w, stmt);
-    }
+        w.push_str(" ");
+        write_inner_probe_cols_aliased(w, probes, gates, qualify);
+        if is_plain_distinct && has_bounds {
+            write_distinct_order_items(w, &stmt.items, qualify);
+        }
+        if needs_ungrouped_agg_anchor(stmt) {
+            w.push_str(", count(*) AS _cov_agg_anchor");
+        }
+        write_from_and_joins(w, stmt, false, &[]);
+        if let Some(filter) = &stmt.filter {
+            w.push_str("\nWHERE ");
+            w.write_expr(filter, 0, qualify);
+        }
+        write_group_by_clause(w, &stmt.group_by, qualify, &[]);
+        if let Some(having) = &stmt.having {
+            w.push_str("\nHAVING ");
+            w.write_expr(having, 0, qualify);
+        }
+        if (has_distinct_on || has_bounds) && !stmt.order_by.is_empty() {
+            w.push_str("\nORDER BY ");
+            let q = if qualify {
+                crate::writer::OrderQualify::Table
+            } else {
+                crate::writer::OrderQualify::None
+            };
+            w.write_order_by(&stmt.order_by, q);
+        }
+        if apply_limit {
+            write_limit_offset(w, stmt);
+        }
+    });
 }
 
 fn write_distinct_order_items(w: &mut SqlWriter, items: &[SelectItem], qualify: bool) {
