@@ -213,9 +213,13 @@ async def _open_isolated_schema(
     cfg: _IsolationConfig,
 ) -> AsyncGenerator[TestDB]:
     await admin.create_schema(schema, if_not_exists=False)
-    pool = await Pool.connect(
-        dsn, max_size=cfg.max_size, search_path=schema, pool_mode=cfg.pool_mode
-    )
+    try:
+        pool = await Pool.connect(
+            dsn, max_size=cfg.max_size, search_path=schema, pool_mode=cfg.pool_mode
+        )
+    except BaseException:
+        await admin.drop_schema(schema, if_exists=True, cascade=True)
+        raise
     async with _yield_isolated_pool(
         pool,
         schema=schema,
@@ -237,9 +241,13 @@ async def _open_isolated_database(
     apply_setup: bool,
 ) -> AsyncGenerator[TestDB]:
     db_dsn = _replace_dsn_database(dsn, db_name)
-    pool = await Pool.connect(
-        db_dsn, max_size=cfg.max_size, search_path="public", pool_mode=cfg.pool_mode
-    )
+    try:
+        pool = await Pool.connect(
+            db_dsn, max_size=cfg.max_size, search_path="public", pool_mode=cfg.pool_mode
+        )
+    except BaseException:
+        await admin.drop_database(db_name, if_exists=True, force=True)
+        raise
     async with _yield_isolated_pool(
         pool,
         schema="public",
@@ -538,10 +546,15 @@ async def reset_tables(
                 pipe.add(
                     pgdorm.update(tbl)
                     .set(**dict.fromkeys(fk_cols))
+                    .unfiltered(reason="reset_tables")
                     .allow_full_table(reason="reset_tables")
                 )
         for tbl in reset_order:
-            pipe.add(pgdorm.delete(tbl).allow_full_table(reason="reset_tables"))
+            pipe.add(
+                pgdorm.delete(tbl)
+                .unfiltered(reason="reset_tables")
+                .allow_full_table(reason="reset_tables")
+            )
     return [tbl.__pg_table__ for tbl in reset_order]
 
 

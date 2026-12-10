@@ -229,3 +229,72 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
     assert report.unacknowledged_unprobeable_queries == ()
     assert len(report.acknowledged_unprobeable_queries) == 1
     report.assert_min_coverage(100.0)
+
+
+async def test_audit_boundary_and_external_fk_dropped_column_coverage(pg_db: TestDB) -> None:
+    other_schema = f"{pg_db.schema}_ext"
+    await pg_db.create_schema(other_schema, if_not_exists=True)
+    try:
+        # Build Region + Dormitory in both schemas using Dormitory IR specs (0 local tables).
+        managed_reg = replace(Region._to_ir_spec(), schema=pg_db.schema, foreign_keys=[])
+        ext_reg = replace(Region._to_ir_spec(), schema=other_schema, foreign_keys=[])
+        managed_dorm = replace(Dormitory._to_ir_spec(), schema=pg_db.schema, foreign_keys=[])
+        ext_dorm = replace(Dormitory._to_ir_spec(), schema=other_schema, foreign_keys=[])
+
+        async with pg_db.transaction() as tx:
+            for spec in (managed_reg, ext_reg, managed_dorm, ext_dorm):
+                for ddl in _RUST_DDL.create_table_from_ir(spec):
+                    await tx._rust.execute_ddl(ddl)
+            # Enable RLS + policy in BOTH schemas so polrelid = ANY($1) hits TRUE and FALSE.
+            for sch in (pg_db.schema, other_schema):
+                await tx._rust.execute_ddl(_RUST_DDL.enable_rls(sch, "region", False))
+                await tx._rust.execute_ddl(_RUST_DDL.create_policy(sch, "region", "p_all", "true"))
+            # Drop a column on external target so _resolve_external_fk_targets hits attisdropped.
+            await tx._rust.execute_ddl(
+                _RUST_DDL.drop_column(other_schema, "region", "parent_region_id")
+            )
+
+        # Add one outward FK (managed -> ext) and one inward FK (ext -> managed).
+        fk_plan = pgm.compile_plan(
+            (
+                pgm.AddForeignKey(
+                    table="dormitory",
+                    schema=pg_db.schema,
+                    fk=pgm.FkSnapshot(
+                        name="fk_dorm_ext_region",
+                        columns=("region_id",),
+                        ref_schema=other_schema,
+                        ref_table="region",
+                        ref_columns=("region_id",),
+                    ),
+                ),
+                pgm.AddForeignKey(
+                    table="dormitory",
+                    schema=other_schema,
+                    fk=pgm.FkSnapshot(
+                        name="fk_ext_dorm_managed_region",
+                        columns=("region_id",),
+                        ref_schema=pg_db.schema,
+                        ref_table="region",
+                        ref_columns=("region_id",),
+                    ),
+                ),
+            ),
+            schema=pg_db.schema,
+            online=False,
+        )
+        async with pg_db.transaction() as tx:
+            for step in fk_plan.steps:
+                assert isinstance(step.action, pgm_catalog.DdlAction)
+                await tx._rust.execute_ddl(step.action.ddl)
+
+        with SqlCoverageRecorder(sources=("pgdorm.migrate",)) as cov:
+            audit_report = await pgm.audit_schema(pg_db, schema=pg_db.schema)
+
+        blocker_codes = {b.code for b in audit_report.blockers}
+        assert {"CROSS_SCHEMA_FK_OUTWARD", "CROSS_SCHEMA_FK_INWARD"}.issubset(blocker_codes)
+        report = cov.report()
+        assert report.probe_error_queries == ()
+        assert report.unacknowledged_unprobeable_queries == ()
+    finally:
+        await pg_db.drop_schema(other_schema, if_exists=True, cascade=True)

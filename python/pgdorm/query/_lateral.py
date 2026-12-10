@@ -286,6 +286,7 @@ def build_cte_join(
 def build_selected_exprs(items: Sequence[ColBase | ExprBase]) -> SelectedExprs:
     exprs: list[tuple[RustExpr, str | None]] = []
     meta: list[tuple[str | None, str | None]] = []
+    subqueries: list[object] = []
     for it in items:
         if isinstance(it, ColBase):
             exprs.append((it._rust_col(), None))
@@ -294,7 +295,8 @@ def build_selected_exprs(items: Sequence[ColBase | ExprBase]) -> SelectedExprs:
             exprs.append((it._rust, it._alias))
             col_name = it._alias or (it._col_ref[1] if it._col_ref is not None else None)
             meta.append((col_name, it._pg_type))
-    return SelectedExprs(exprs=tuple(exprs), meta=tuple(meta))
+            subqueries.extend(getattr(it, "_subqueries", ()))
+    return SelectedExprs(exprs=tuple(exprs), meta=tuple(meta), subqueries=tuple(subqueries))
 
 
 def build_cti_joins(base_table: AnyTable, alias: str | None = None) -> tuple[JoinSpec, ...]:

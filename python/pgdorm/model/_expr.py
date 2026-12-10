@@ -621,9 +621,15 @@ class _SubqueryCarrierExpr[T = PgValue](Expr[T]):
         *,
         subqueries: tuple[object, ...],
         pg_type: str | None = None,
+        alias: str | None = None,
     ) -> None:
-        super().__init__(rust_expr, pg_type=pg_type)
+        super().__init__(rust_expr, pg_type=pg_type, alias=alias)
         self._subqueries = subqueries
+
+    def alias(self, name: str) -> Self:
+        return type(self)(
+            self._rust, subqueries=self._subqueries, pg_type=self._pg_type, alias=name
+        )
 
 
 def _make_expr[R](rust_expr: RustExpr, *sources: object, pg_type: str | None = None) -> Expr[R]:

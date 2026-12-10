@@ -1604,3 +1604,204 @@ def test_user_func_spec_nullability_and_builtins_consolidation() -> None:
             "desk._cov_volatile_udf",
         ):
             registered_functions().pop(key, None)
+
+
+def test_unprobeable_reason_and_payload_blank_validation() -> None:
+    import importlib
+
+    sql_cov_mod = importlib.import_module("pgdorm.runtime._sql_cov")
+
+    # Non-str and blank/whitespace reasons raise QueryBuildError on both builders and Returning.
+    upd = pg.update(Guest).set(peanut_points=1).where(Guest.guest_id == 1)
+    for bad in ("", "   ", "\t\n", None, 42):
+        with pytest.raises(pg.QueryBuildError, match="non-empty reason"):
+            pg.select(Region).allow_unprobeable(reason=bad)  # ty: ignore[invalid-argument-type]
+        with pytest.raises(pg.QueryBuildError, match="non-empty reason"):
+            upd.returning(Guest.guest_id).allow_unprobeable(
+                reason=bad  # ty: ignore[invalid-argument-type]
+            )
+
+    # Blank or whitespace-only unprobeable_ack_reason / unprobeable_reason rejected in JSON payload.
+    base_entry: dict[str, object] = {
+        "shape_hash": "deadbeef00000001",
+        "sql": "SELECT random()",
+        "op_tag": None,
+        "callsites": [],
+        "branches": [],
+        "hit_mask_hex": "0",
+        "hit_counts": [],
+        "executions": 1,
+        "unprobeable_reason": "volatile_function:random",
+        "unprobeable_ack_reason": "   ",
+        "probe_errors": [],
+    }
+    with pytest.raises(ValueError, match="'unprobeable_ack_reason' must be a non-empty string"):
+        SqlCoverageReport.from_payload({"schema_version": 1, "queries": [base_entry]})
+    with pytest.raises(ValueError, match="'unprobeable_reason' must be a non-empty string"):
+        SqlCoverageReport.from_payload(
+            {
+                "schema_version": 1,
+                "queries": [
+                    {**base_entry, "unprobeable_reason": "  ", "unprobeable_ack_reason": None}
+                ],
+            }
+        )
+    # Surrounding whitespace on valid ack reason is normalized cleanly on load.
+    trimmed_rep = SqlCoverageReport.from_payload(
+        {
+            "schema_version": 1,
+            "queries": [{**base_entry, "unprobeable_ack_reason": "  valid ack  "}],
+        }
+    )
+    assert trimmed_rep.queries[0].unprobeable_ack_reason == "valid ack"
+
+    # prepare_query_probe(None, ...) fallback path with extra_tables remains covered.
+    compiled = pg.query.compile_statement(pg.select(Region).where(Region.code == "EU"))
+    with SqlCoverageRecorder() as rec:
+        _, pending = sql_cov_mod.prepare_query_probe(None, compiled, extra_tables=(Region,))
+        assert pending is not None
+        sql_cov_mod.finish_probe(pending)
+    assert len(rec.report().queries) == 1
+
+
+def test_not_null_extraction_for_cti_dml_aliased_sources_and_projection_subqueries() -> None:
+    import importlib
+
+    from tests.test_support.dorm import RoomFixture
+
+    get_pk_template = importlib.import_module("pgdorm.runtime._executors").get_pk_template
+
+    # 1. CTI UPDATE and DELETE include ancestor NOT NULL columns (no spurious unknown on PK joins).
+    upd_cti = pg.update(MudBath).set(mud_temp_c=40).where(RoomFixture.room_id == 1)
+    del_cti = pg.delete(MudBath).where(RoomFixture.room_id == 1)
+    for stmt in (upd_cti, del_cti):
+        nn_tables = {tbl for tbl, _ in extract_not_null_cols(stmt)}
+        assert {"mud_bath", "bath", "room_fixture"}.issubset(nn_tables)
+        cov = pg.inspect_coverage(stmt)
+        assert cov.is_probeable is True
+        assert all(b.outcome != "unknown" for b in cov.branches)
+
+    # 2. Update.from_(Table.alias) and Delete.using(Table.alias) include aliased NOT NULL columns.
+    g_alias = Guest.alias("g2")
+    upd_alias = (
+        pg.update(Booking)
+        .from_(g_alias)
+        .set(reference_code="REF-1")
+        .where((Booking.primary_guest_id == g_alias.guest_id) & (g_alias.email == "a@b.org"))
+    )
+    del_alias = (
+        pg.delete(Booking)
+        .using(g_alias)
+        .where((Booking.primary_guest_id == g_alias.guest_id) & (g_alias.email == "a@b.org"))
+    )
+    for stmt in (upd_alias, del_alias):
+        nn_tables = {tbl for tbl, _ in extract_not_null_cols(stmt)}
+        assert {"booking", "guest", "g2"}.issubset(nn_tables)
+        cov = pg.inspect_coverage(stmt)
+        assert cov.is_probeable is True
+        assert all(b.outcome != "unknown" for b in cov.branches)
+
+    # 3. Uncorrelated scalar subquery in SELECT columns() (including .alias on subquery & carrier).
+    sub_cnt = pg.select(Room).columns(pg.func("count", pg.lit(1))).where(Room.room_id > 2)
+    scalar_expr = pg.scalar(sub_cnt).alias("room_cnt")
+    carrier_expr = (pg.scalar(sub_cnt) + 1).alias("room_cnt_plus")
+    sel_sub = pg.select(Dormitory).columns(Dormitory.code, scalar_expr, carrier_expr)
+    nn_sub = {tbl for tbl, _ in extract_not_null_cols(sel_sub)}
+    assert {"dormitory", "room"}.issubset(nn_sub)
+    cov_sub = pg.inspect_coverage(sel_sub)
+    assert cov_sub.is_probeable is True
+    assert all(b.outcome != "unknown" for b in cov_sub.branches if "room_id" in b.sql_fragment)
+
+    # Scalar subquery inside projection referencing a read CTE still hoists the CTE cleanly.
+    rcte = pg.cte("active_rooms", pg.select(Room).where(Room.room_id > 0))
+    sub_from_cte = pg.select(rcte).columns(pg.func("count", pg.lit(1)))
+    hoisted_sel = pg.select(Dormitory).columns(Dormitory.code, pg.scalar(sub_from_cte).alias("c"))
+    assert "WITH active_rooms AS" in pg.compile(hoisted_sel).sql
+
+    # 4. get_pk_template returns the compiled Select statement with CTI ancestor NOT NULL info.
+    pk_col, pk_stmt, _ = get_pk_template(MudBath, None)
+    assert pk_col.name == "room_fixture_id"
+    assert {"mud_bath", "bath", "room_fixture"}.issubset(
+        {tbl for tbl, _ in extract_not_null_cols(pk_stmt)}
+    )
+
+
+def test_inspect_coverage_flags_nested_unprobeable_constructs() -> None:
+    q_skip = pg.select(Guest).where(Guest.guest_id == 1).for_update(skip_locked=True)
+    nested_unprobeable = [
+        (pg.union_all(q_skip, pg.select(Guest)), "skip_locked"),
+        (pg.select(Booking).where(pg.exists(q_skip)), "skip_locked"),
+        (
+            pg.with_(
+                c := pg.cte("locked_g", q_skip),
+                query=pg.select(c).columns(c.col("guest_id")),
+            ),
+            "skip_locked",
+        ),
+        (
+            pg.merge(Guest).using(q_skip).on(Guest.guest_id).when_matched_delete(),
+            "skip_locked",
+        ),
+        (
+            pg.select(Dormitory).columns(
+                Dormitory.code,
+                pg.scalar(
+                    pg.select(Room).columns(Room.room_id).for_update(skip_locked=True).limit(1)
+                ).alias("r"),
+            ),
+            "skip_locked",
+        ),
+        (
+            pg.select(Booking).where(
+                pg.in_subquery(
+                    Booking.primary_guest_id,
+                    pg.select(Guest).columns(Guest.guest_id).for_update(skip_locked=True),
+                )
+            ),
+            "skip_locked",
+        ),
+        (
+            pg.update(Guest)
+            .set(peanut_points=1)
+            .where(Guest.guest_id == 1)
+            .returning(pg.func("random").alias("r")),
+            "volatile_function:random",
+        ),
+        (pg.select(Guest).order_by(pg.func("random").asc()), "volatile_function:random"),
+        (
+            pg.select(Guest).columns(Guest.country).group_by(Guest.country, pg.func("random")),
+            "volatile_function:random",
+        ),
+        (
+            pg.select(Guest)
+            .columns(Guest.country)
+            .group_by(Guest.country)
+            .having(pg.func("random") > 0.5),
+            "volatile_function:random",
+        ),
+        (
+            pg.select(Guest).columns(Guest.guest_id).qualify(pg.func("random") > 0.5),
+            "volatile_function:random",
+        ),
+        (pg.select(Guest).distinct(pg.func("random")), "volatile_function:random"),
+        (
+            pg.select(Guest).columns(pg.func("count", pg.lit(1)).filter(pg.func("random") > 0.5)),
+            "volatile_function:random",
+        ),
+        (
+            pg.select(Guest).columns(pg.func("row_number").over(partition_by=[pg.func("random")])),
+            "volatile_function:random",
+        ),
+        (
+            pg.with_(
+                pg.cte("w", pg.delete(Task).where(Task.task_id == 1).returning(Task.task_id)),
+                query=pg.update(Guest).set(peanut_points=1).where(Guest.guest_id == 1),
+            ),
+            "writable_cte",
+        ),
+    ]
+    for stmt, expected_reason in nested_unprobeable:
+        cov = pg.inspect_coverage(stmt)
+        assert cov.is_probeable is False
+        assert cov.unprobeable_reason == expected_reason
+        assert cov.unprobeable_ack_reason is None
