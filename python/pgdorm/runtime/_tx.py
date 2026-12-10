@@ -3,7 +3,7 @@ from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import timedelta
 from types import TracebackType
-from typing import Literal, cast, overload
+from typing import Literal, overload
 
 from pgdorm._pgdorm import RustExpr, RustPool, RustSession, RustTx
 from pgdorm.enums import IsolationLevel, PoolMode, TableLockMode, _require_opt_enum
@@ -14,12 +14,15 @@ from pgdorm.query import (
     compile_stage_batch,
     compile_statement,
     func,
-    hydration_target,
     select_expr,
 )
-from pgdorm.runtime._executors import _ReadExecutor, _WriteExecutor
+from pgdorm.runtime._executors import (
+    _ReadExecutor,
+    _WriteExecutor,
+    exec_compiled_affected,
+    exec_compiled_all,
+)
 from pgdorm.runtime._pipeline import Pipeline
-from pgdorm.runtime._sql_cov import _STATE, finish_probe, prepare_query_probe
 
 
 class _PipelineContext(AbstractAsyncContextManager[Pipeline]):
@@ -192,25 +195,10 @@ class Connection:
         self._search_path = search_path
 
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
-        compiled = compile_statement(stmt, search_path=self._search_path)
-        pending = None
-        if _STATE.active:
-            compiled, pending = prepare_query_probe(stmt, compiled)
-        rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt))
-        if pending is not None:
-            finish_probe(pending)
-        # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
-        return cast(list[RetT], rows)
+        return await exec_compiled_all(self._rust, stmt, search_path=self._search_path)
 
     async def execute(self, stmt: Executable[object]) -> int:
-        compiled = compile_statement(stmt, search_path=self._search_path)
-        pending = None
-        if _STATE.active:
-            compiled, pending = prepare_query_probe(stmt, compiled)
-        _, affected = await self._rust.execute_compiled(compiled)
-        if pending is not None:
-            finish_probe(pending)
-        return affected
+        return await exec_compiled_affected(self._rust, stmt, search_path=self._search_path)
 
     async def set_config(self, setting: str, value: str) -> None:
         expr: Expr[str] = Expr(

@@ -29,7 +29,9 @@ from pgdorm.migrate._plan._op_base import (
     ident_len_hazards,
     is_safe_type_widening,
     is_volatile_default,
+    lookup_before_table,
     max_hazard_level,
+    require_before_column,
     require_table,
     resolve_table_key,
     sequence_ddls_for_columns,
@@ -38,18 +40,7 @@ from pgdorm.migrate._plan._op_base import (
 )
 from pgdorm.migrate._plan._ops_index import CreateIndex
 from pgdorm.migrate._plan._ops_misc import SetComment
-from pgdorm.migrate._plan._serde import (
-    lookup_before_table,
-    opt_bool,
-    opt_int,
-    opt_mapping,
-    opt_str,
-    req_bool,
-    req_int,
-    req_mapping,
-    req_str,
-    require_before_column,
-)
+from pgdorm.migrate._plan._serde import decode_op_fields
 from pgdorm.model import JsonValue, auto_nn_ident
 
 
@@ -58,13 +49,6 @@ class AddColumn(_TableOp):
     op_kind: ClassVar[str] = "add_column"
     table: str
     column: ColumnSnapshot
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddColumn:
-        return cls(
-            table=req_str(data, "table"),
-            column=ColumnSnapshot.from_dict(req_mapping(data, "column")),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -178,10 +162,6 @@ class DropColumn(_ColumnOp):
     table: str
     column: str
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropColumn:
-        return cls(table=req_str(data, "table"), column=req_str(data, "column"))
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
         if self.column not in tbl.column_map():
@@ -273,16 +253,6 @@ class AlterColumnType(_ColumnOp):
     new_type: str
     using_sql: str | None = None
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> AlterColumnType:
-        return cls(
-            table=req_str(data, "table"),
-            column=req_str(data, "column"),
-            old_type=opt_str(data, "old_type"),
-            new_type=req_str(data, "new_type"),
-            using_sql=opt_str(data, "using_sql"),
-        )
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         norm_ty = normalize_pg_type(self.new_type)
         return self._update_col(snapshot, lambda c: replace(c, pg_type=norm_ty))
@@ -361,16 +331,6 @@ class AlterColumnExpression(_ColumnOp):
     old_expr: str | None = None
     new_expr: str
     stored: bool = False
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> AlterColumnExpression:
-        return cls(
-            table=req_str(data, "table"),
-            column=req_str(data, "column"),
-            old_expr=opt_str(data, "old_expr"),
-            new_expr=req_str(data, "new_expr"),
-            stored=req_bool(data, "stored", default=False),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         norm = normalize_sql_expr(self.new_expr) or self.new_expr
@@ -451,14 +411,7 @@ class IdentitySeqOptions:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> IdentitySeqOptions:
-        return cls(
-            start_with=opt_int(data, "start_with"),
-            increment_by=opt_int(data, "increment_by"),
-            min_value=opt_int(data, "min_value"),
-            max_value=opt_int(data, "max_value"),
-            cache=opt_int(data, "cache"),
-            cycle=opt_bool(data, "cycle"),
-        )
+        return cls(**decode_op_fields(cls, data))  # ty: ignore[invalid-argument-type]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -467,15 +420,6 @@ class AddColumnIdentity(_ColumnOp):
     table: str
     column: str
     seq_options: IdentitySeqOptions | None = None
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddColumnIdentity:
-        raw_opts = opt_mapping(data, "seq_options")
-        return cls(
-            table=req_str(data, "table"),
-            column=req_str(data, "column"),
-            seq_options=IdentitySeqOptions.from_dict(raw_opts) if raw_opts is not None else None,
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         def _set_identity(col: ColumnSnapshot) -> ColumnSnapshot:
@@ -516,10 +460,6 @@ class DropColumnIdentity(_ColumnOp):
     table: str
     column: str
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropColumnIdentity:
-        return cls(table=req_str(data, "table"), column=req_str(data, "column"))
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         return self._update_col(snapshot, lambda c: replace(c, identity=False))
 
@@ -541,14 +481,6 @@ class SetColumnDefault(_ColumnOp):
     table: str
     column: str
     default_sql: str
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> SetColumnDefault:
-        return cls(
-            table=req_str(data, "table"),
-            column=req_str(data, "column"),
-            default_sql=req_str(data, "default_sql"),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         norm = normalize_sql_expr(self.default_sql)
@@ -578,10 +510,6 @@ class DropColumnDefault(_ColumnOp):
     op_kind: ClassVar[str] = "drop_column_default"
     table: str
     column: str
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropColumnDefault:
-        return cls(table=req_str(data, "table"), column=req_str(data, "column"))
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         return self._update_col(snapshot, lambda c: replace(c, default_sql=None))
@@ -614,14 +542,6 @@ class SetNotNull(_ColumnOp):
     table: str
     column: str
     constraint_name: str | None = None
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> SetNotNull:
-        return cls(
-            table=req_str(data, "table"),
-            column=req_str(data, "column"),
-            constraint_name=opt_str(data, "constraint_name"),
-        )
 
     def _effective_name(self) -> str:
         return self.constraint_name or auto_nn_ident(self._bare_table(), self.column)
@@ -677,10 +597,6 @@ class DropNotNull(_ColumnOp):
     table: str
     column: str
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropNotNull:
-        return cls(table=req_str(data, "table"), column=req_str(data, "column"))
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         return self._update_col(
             snapshot,
@@ -718,14 +634,6 @@ class RestartIdentity(_ColumnOp):
     table: str
     column: str
     start_with: int
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> RestartIdentity:
-        return cls(
-            table=req_str(data, "table"),
-            column=req_str(data, "column"),
-            start_with=req_int(data, "start_with"),
-        )
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]

@@ -2,10 +2,11 @@
 
 import hashlib
 import re
-from collections.abc import Mapping, Sequence
-from dataclasses import Field, dataclass, fields, is_dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import MISSING, Field, dataclass, fields, is_dataclass
 from enum import IntEnum
-from typing import ClassVar, Protocol
+from functools import cache
+from typing import ClassVar, Protocol, Self, get_type_hints
 
 from pgdorm.migrate._catalog._ident_norm import (
     collapse_ws_outside_quotes,
@@ -201,9 +202,11 @@ _TYPE_ALIASES: frozendict[str, str] = frozendict(
     }
 )
 
-_VARCHAR_RE = re.compile(r"^(?:character varying|varchar)\s*\((\d+)\)$", re.IGNORECASE)
-_CHAR_RE = re.compile(r"^(?:character|char|bpchar)\s*\((\d+)\)$", re.IGNORECASE)
-_NUMERIC_RE = re.compile(r"^(?:numeric|decimal)\s*\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)$", re.IGNORECASE)
+VARCHAR_LEN_RE = re.compile(r"^(?:character varying|varchar)\s*\((\d+)\)$", re.IGNORECASE)
+CHAR_LEN_RE = re.compile(r"^(?:character|char|bpchar)\s*\((\d+)\)$", re.IGNORECASE)
+NUMERIC_PREC_RE = re.compile(
+    r"^(?:numeric|decimal)\s*\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)$", re.IGNORECASE
+)
 _TIMESTAMP_PREC_RE = re.compile(
     r"^(timestamp|time)(tz)?\s*\(\s*(\d+)\s*\)(?:\s+(with|without)\s+time\s+zone)?$",
     re.IGNORECASE,
@@ -237,11 +240,11 @@ def normalize_pg_type(raw: str) -> str:
         return f"{normalize_pg_type(m.group(1))}[]"
     if s in _TYPE_ALIASES:
         return _TYPE_ALIASES[s]
-    if m := _VARCHAR_RE.match(s):
+    if m := VARCHAR_LEN_RE.match(s):
         out = f"character varying({m.group(1)})"
-    elif m := _CHAR_RE.match(s):
+    elif m := CHAR_LEN_RE.match(s):
         out = f"character({m.group(1)})"
-    elif m := _NUMERIC_RE.match(s):
+    elif m := NUMERIC_PREC_RE.match(s):
         out = f"numeric({m.group(1)},{m.group(2) if m.group(2) is not None else '0'})"
     elif m := _TIMESTAMP_PREC_RE.match(s):
         base, tz_flag, prec, tz_clause = m.group(1).lower(), m.group(2), m.group(3), m.group(4)
@@ -346,11 +349,57 @@ def identity_args_sig8(identity_args: str) -> str:
     return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:8]
 
 
+type _SnapDecoder = Callable[[Mapping[str, JsonValue]], object]
+
+
+def _snap_str_decoder(name: str, default: object) -> _SnapDecoder:
+    if name == "schema":
+        return lambda d: str(d.get("schema", "public"))
+    if default is not MISSING:
+        return lambda d: str(d.get(name, default))
+    return lambda d: str(d[name])
+
+
+def _snap_field_decoder(name: str, ann: object, default: object) -> _SnapDecoder:
+    if ann is str:
+        return _snap_str_decoder(name, default)
+    if ann == str | None:
+        return lambda d: _opt_str(d.get(name))
+    if ann is bool:
+        return (
+            (lambda d: bool(d.get(name, default)))
+            if default is not MISSING
+            else (lambda d: bool(d[name]))
+        )
+    if ann is int:
+        return lambda d: int(str(d.get(name, default)))
+    if ann == tuple[str, ...]:
+        return (
+            (lambda d: _str_tuple(d.get(name, ())))
+            if default is not MISSING
+            else (lambda d: _str_tuple(d[name]))
+        )
+    raise TypeError(f"Unsupported snapshot field {name!r}: {ann!r}")  # pragma: no cover
+
+
+@cache
+def _snap_decoders(cls: type[object]) -> tuple[tuple[str, _SnapDecoder], ...]:
+    hints = get_type_hints(cls)
+    return tuple(
+        (f.name, _snap_field_decoder(f.name, hints[f.name], f.default))
+        for f in fields(cls)  # ty: ignore[invalid-argument-type]
+    )
+
+
 class _ToDictMixin:
     __slots__ = ()
 
     def to_dict(self: _DataclassProto) -> JsonObject:
         return dataclass_to_json_dict(self)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> Self:
+        return cls(**{name: dec(data) for name, dec in _snap_decoders(cls)})
 
 
 class _SqlBodyMixin(_ToDictMixin):
@@ -427,35 +476,12 @@ class FkSnapshot(_ToDictMixin):
     initially_deferred: bool = False
     enforced: bool = True
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> FkSnapshot:
-        return cls(
-            name=str(data["name"]),
-            columns=_str_tuple(data["columns"]),
-            ref_schema=_opt_str(data.get("ref_schema")),
-            ref_table=str(data["ref_table"]),
-            ref_columns=_str_tuple(data["ref_columns"]),
-            on_delete=_opt_str(data.get("on_delete")),
-            validated=bool(data.get("validated", True)),
-            deferrable=bool(data.get("deferrable", False)),
-            initially_deferred=bool(data.get("initially_deferred", False)),
-            enforced=bool(data.get("enforced", True)),
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class UniqueSnapshot(_ToDictMixin):
     name: str
     columns: tuple[str, ...]
     nulls_not_distinct: bool = False
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> UniqueSnapshot:
-        return cls(
-            name=str(data["name"]),
-            columns=_str_tuple(data["columns"]),
-            nulls_not_distinct=bool(data.get("nulls_not_distinct", False)),
-        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -465,15 +491,6 @@ class CheckSnapshot(_ToDictMixin):
     validated: bool = True
     enforced: bool = True
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> CheckSnapshot:
-        return cls(
-            name=str(data["name"]),
-            expr_sql=str(data["expr_sql"]),
-            validated=bool(data.get("validated", True)),
-            enforced=bool(data.get("enforced", True)),
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalSnapshot(_ToDictMixin):
@@ -481,15 +498,6 @@ class TemporalSnapshot(_ToDictMixin):
     columns: tuple[str, ...]
     range_column: str
     is_primary_key: bool
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> TemporalSnapshot:
-        return cls(
-            name=str(data["name"]),
-            columns=_str_tuple(data["columns"]),
-            range_column=str(data["range_column"]),
-            is_primary_key=bool(data["is_primary_key"]),
-        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -531,15 +539,6 @@ class UnmanagedIndexSnapshot(_ToDictMixin):
     access_method: str
     indexdef: str
     reason: str
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> UnmanagedIndexSnapshot:
-        return cls(
-            name=str(data["name"]),
-            access_method=str(data["access_method"]),
-            indexdef=str(data["indexdef"]),
-            reason=str(data["reason"]),
-        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -627,16 +626,6 @@ class FunctionSnapshot(_SqlBodyMixin):
     def key(self) -> tuple[str, str, str]:
         return (self.schema, self.name, " ".join(self.identity_args.strip().lower().split()))
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> FunctionSnapshot:
-        return cls(
-            schema=str(data.get("schema", "public")),
-            name=str(data["name"]),
-            identity_args=str(data.get("identity_args", "")),
-            definition=str(data.get("definition", "")),
-            body_sha256=str(data.get("body_sha256", "")),
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ViewSnapshot(_SqlBodyMixin):
@@ -649,16 +638,6 @@ class ViewSnapshot(_SqlBodyMixin):
     @property
     def key(self) -> tuple[str, str]:
         return (self.schema, self.name)
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> ViewSnapshot:
-        return cls(
-            schema=str(data.get("schema", "public")),
-            name=str(data["name"]),
-            definition=str(data.get("definition", "")),
-            materialized=bool(data.get("materialized", False)),
-            body_sha256=str(data.get("body_sha256", "")),
-        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -673,16 +652,6 @@ class TriggerSnapshot(_SqlBodyMixin):
     def key(self) -> tuple[str, str, str]:
         return (self.schema, self.table, self.name)
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> TriggerSnapshot:
-        return cls(
-            schema=str(data.get("schema", "public")),
-            table=str(data["table"]),
-            name=str(data["name"]),
-            definition=str(data.get("definition", "")),
-            body_sha256=str(data.get("body_sha256", "")),
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SequenceSnapshot(_ToDictMixin):
@@ -693,28 +662,9 @@ class SequenceSnapshot(_ToDictMixin):
     increment_by: int = 1
     cycle: bool = False
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> SequenceSnapshot:
-        return cls(
-            schema=str(data.get("schema", "public")),
-            name=str(data["name"]),
-            data_type=str(data.get("data_type", "bigint")),
-            start_value=int(str(data.get("start_value", 1))),
-            increment_by=int(str(data.get("increment_by", 1))),
-            cycle=bool(data.get("cycle", False)),
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class EnumSnapshot(_ToDictMixin):
     schema: str
     name: str
     labels: tuple[str, ...] = ()
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> EnumSnapshot:
-        return cls(
-            schema=str(data.get("schema", "public")),
-            name=str(data["name"]),
-            labels=_str_tuple(data.get("labels", ())),
-        )

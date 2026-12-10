@@ -14,7 +14,7 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import assert_never, overload
+from typing import overload
 from uuid import UUID
 
 from pgdorm._pgdorm import RustExpr
@@ -292,16 +292,6 @@ def to_jsonb(target: type[Table] | TableAlias | ExprArg) -> Expr[JsonValue]:
     return Expr(RustExpr.func("to_jsonb", [_whole_row_or_arg(target)]), pg_type="jsonb")
 
 
-def _col_or_expr_to_rust(item: ColBase | ExprBase) -> RustExpr:
-    match item:
-        case ColBase():
-            return item._rust_col()
-        case ExprBase():
-            return item._rust
-        case _:
-            assert_never(item)
-
-
 def _expr_pg_type(item: object) -> str | None:
     if isinstance(item, ColBase):
         return item.pg_type
@@ -406,7 +396,7 @@ def tuple_(
 ) -> ExprBase:
     """Build a PostgreSQL row-value tuple `(c1, c2)` for index-backed keyset pagination."""
     items = (first, second, *rest)
-    rust_items = [_col_or_expr_to_rust(c) for c in items]
+    rust_items = [c._to_rust_value() for c in items]
     item_types = tuple(
         (c.pg_type if isinstance(c, ColBase) else (c._pg_type or "text")) for c in items
     )

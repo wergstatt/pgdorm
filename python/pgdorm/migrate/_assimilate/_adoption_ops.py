@@ -39,85 +39,127 @@ def _is_varchar_type(pg_type: str) -> bool:
     return norm == "character varying" or norm.startswith("character varying(")
 
 
+def _add_impact(
+    warnings: list[AdoptionImpactWarning],
+    *,
+    kind: str,
+    name: str,
+    table: str | None,
+    ref_old: str,
+    detail: str,
+    definition: str | None = None,
+) -> None:
+    warnings.append(
+        AdoptionImpactWarning(
+            object_kind=kind,
+            object_name=name,
+            table=table,
+            referenced_old=ref_old,
+            detail=detail,
+            definition=definition,
+        )
+    )
+
+
 def _detect_trigger_and_view_impacts(
     extras: CatalogExtras, affected: set[str], warnings: list[AdoptionImpactWarning]
 ) -> None:
     for trg in extras.triggers:
         if trg.table in affected:
-            warnings.append(
-                AdoptionImpactWarning(
-                    object_kind="trigger",
-                    object_name=trg.name,
-                    table=trg.table,
-                    referenced_old=trg.table,
-                    detail=(
-                        f"Trigger {trg.name!r} on {trg.table!r} calls {trg.function_name}(); "
-                        "verify trigger body against renamed table/columns."
-                    ),
-                    definition=trg.definition,
-                )
+            _add_impact(
+                warnings,
+                kind="trigger",
+                name=trg.name,
+                table=trg.table,
+                ref_old=trg.table,
+                detail=(
+                    f"Trigger {trg.name!r} on {trg.table!r} calls {trg.function_name}(); "
+                    "verify trigger body against renamed table/columns."
+                ),
+                definition=trg.definition,
             )
     for view in extras.views:
         if hit := sorted(t for t in view.depends_on_tables if t in affected):
             kind = "materialized_view" if view.materialized else "view"
-            warnings.append(
-                AdoptionImpactWarning(
-                    object_kind=kind,
-                    object_name=view.name,
-                    table=hit[0],
-                    referenced_old=", ".join(hit),
-                    detail=(
-                        f"{kind.replace('_', ' ').title()} {view.name!r} depends on renamed "
-                        f"table(s) {', '.join(hit)}; recreate in external TX if column types "
-                        "or definitions change."
-                    ),
-                    definition=view.definition,
-                )
+            _add_impact(
+                warnings,
+                kind=kind,
+                name=view.name,
+                table=hit[0],
+                ref_old=", ".join(hit),
+                detail=(
+                    f"{kind.replace('_', ' ').title()} {view.name!r} depends on renamed "
+                    f"table(s) {', '.join(hit)}; recreate in external TX if column types "
+                    "or definitions change."
+                ),
+                definition=view.definition,
             )
 
 
-def _detect_routine_and_check_impacts(
+def _detect_routine_impacts(
+    extras: CatalogExtras, watched: set[str], warnings: list[AdoptionImpactWarning]
+) -> None:
+    if not watched:
+        return
+    for rt in extras.routines:
+        if hits := sorted(expr_referenced_columns(rt.source, watched)):
+            _add_impact(
+                warnings,
+                kind=rt.kind,
+                name=rt.name,
+                table=None,
+                ref_old=", ".join(hits),
+                detail=(
+                    f"{rt.kind.title()} {rt.name!r} body references renamed identifier(s) "
+                    f"{', '.join(hits)}; update routine SQL manually."
+                ),
+                definition=rt.definition,
+            )
+
+
+def _detect_check_impacts(
     live: SchemaSnapshot,
-    extras: CatalogExtras,
-    renamed_tables: dict[str, str],
     renamed_cols_by_table: dict[str, dict[str, str]],
     warnings: list[AdoptionImpactWarning],
 ) -> None:
-    if watched := set(renamed_tables) | {
-        c for cmap in renamed_cols_by_table.values() for c in cmap
-    }:
-        for rt in extras.routines:
-            if hits := sorted(expr_referenced_columns(rt.source, watched)):
-                warnings.append(
-                    AdoptionImpactWarning(
-                        object_kind=rt.kind,
-                        object_name=rt.name,
-                        table=None,
-                        referenced_old=", ".join(hits),
-                        detail=(
-                            f"{rt.kind.title()} {rt.name!r} body references renamed identifier(s) "
-                            f"{', '.join(hits)}; update routine SQL manually."
-                        ),
-                        definition=rt.definition,
-                    )
-                )
     for src, cmap in sorted(renamed_cols_by_table.items()):
         if (tbl := live.tables.get(src)) is None:
             continue
         old_set = set(cmap)
         for chk in tbl.checks:
             if hits := sorted(expr_referenced_columns(chk.expr_sql, old_set)):
-                warnings.append(
-                    AdoptionImpactWarning(
-                        object_kind="check",
-                        object_name=chk.name,
-                        table=src,
-                        referenced_old=", ".join(hits),
-                        detail=(
-                            f"CHECK {chk.name!r} on {src!r} references renamed column(s) "
-                            f"{', '.join(hits)}."
-                        ),
-                    )
+                _add_impact(
+                    warnings,
+                    kind="check",
+                    name=chk.name,
+                    table=src,
+                    ref_old=", ".join(hits),
+                    detail=(
+                        f"CHECK {chk.name!r} on {src!r} references renamed column(s) "
+                        f"{', '.join(hits)}."
+                    ),
+                )
+
+
+def _detect_demoted_pk_fk_impacts(
+    live: SchemaSnapshot, demoted_pk_tables: set[str], warnings: list[AdoptionImpactWarning]
+) -> None:
+    if not demoted_pk_tables:
+        return
+    for tname, tbl in sorted(live.tables.items()):
+        for fk in tbl.foreign_keys:
+            if (fk.ref_schema or live.schema) == live.schema and fk.ref_table in demoted_pk_tables:
+                _add_impact(
+                    warnings,
+                    kind="foreign_key",
+                    name=fk.name,
+                    table=tname,
+                    ref_old=f"{fk.ref_table}({', '.join(fk.ref_columns)})",
+                    detail=(
+                        f"FK {fk.name!r} on {tname!r} references demoted PK of "
+                        f"{fk.ref_table!r}; ensure UNIQUE constraint exists before "
+                        "dropping old PK."
+                    ),
                 )
 
 
@@ -143,18 +185,17 @@ def _check_table_view_widenings(
             continue
         hit = sorted({*views_by_col.get((src, col.name), ()), *views_by_col.get((src, None), ())})
         if hit:
-            warnings.append(
-                AdoptionImpactWarning(
-                    object_kind="view",
-                    object_name=", ".join(hit),
-                    table=src,
-                    referenced_old=f"{src}.{col.name}",
-                    detail=(
-                        f"Skipped cosmetic {col.pg_type} -> text widening on "
-                        f"{target_tbl}.{target_col} because dependent view(s) "
-                        f"{', '.join(hit)} reference it; recreate views to widen."
-                    ),
-                )
+            _add_impact(
+                warnings,
+                kind="view",
+                name=", ".join(hit),
+                table=src,
+                ref_old=f"{src}.{col.name}",
+                detail=(
+                    f"Skipped cosmetic {col.pg_type} -> text widening on "
+                    f"{target_tbl}.{target_col} because dependent view(s) "
+                    f"{', '.join(hit)} reference it; recreate views to widen."
+                ),
             )
 
 
@@ -197,27 +238,11 @@ def detect_rename_impacts(
         and any(c.primary_key for c in live.tables[src].columns)
     }
     warnings: list[AdoptionImpactWarning] = []
+    watched = set(renamed_tables) | {c for cmap in renamed_cols.values() for c in cmap}
     _detect_trigger_and_view_impacts(extras, set(renamed_tables) | set(renamed_cols), warnings)
-    _detect_routine_and_check_impacts(live, extras, renamed_tables, renamed_cols, warnings)
-    if demoted_pk_tables:
-        for tname, tbl in sorted(live.tables.items()):
-            for fk in tbl.foreign_keys:
-                if (
-                    fk.ref_schema or live.schema
-                ) == live.schema and fk.ref_table in demoted_pk_tables:
-                    warnings.append(
-                        AdoptionImpactWarning(
-                            object_kind="foreign_key",
-                            object_name=fk.name,
-                            table=tname,
-                            referenced_old=f"{fk.ref_table}({', '.join(fk.ref_columns)})",
-                            detail=(
-                                f"FK {fk.name!r} on {tname!r} references demoted PK of "
-                                f"{fk.ref_table!r}; ensure UNIQUE constraint exists before "
-                                "dropping old PK."
-                            ),
-                        )
-                    )
+    _detect_routine_impacts(extras, watched, warnings)
+    _detect_check_impacts(live, renamed_cols, warnings)
+    _detect_demoted_pk_fk_impacts(live, demoted_pk_tables, warnings)
     _detect_view_blocked_type_widenings(live, desired, adoption, warnings)
     return tuple(warnings)
 

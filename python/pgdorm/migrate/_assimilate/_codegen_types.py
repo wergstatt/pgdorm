@@ -5,12 +5,16 @@ import re
 from collections.abc import Mapping, Sequence
 
 from pgdorm.migrate._assimilate._adoption import AdoptionMap, TableMapping, is_legacy_uuid_default
-from pgdorm.migrate._catalog import ColumnSnapshot, TableSnapshot, normalize_pg_type
+from pgdorm.migrate._catalog import (
+    CHAR_LEN_RE,
+    NUMERIC_PREC_RE,
+    VARCHAR_LEN_RE,
+    ColumnSnapshot,
+    TableSnapshot,
+    normalize_pg_type,
+)
 from pgdorm.migrate.enums import PkStrategy, SurrogatePkType
 
-_VARCHAR_RE = re.compile(r"^character varying\((\d+)\)$")
-_CHAR_RE = re.compile(r"^character\((\d+)\)$")
-_NUMERIC_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
 _INTERVAL_RE = re.compile(r"^interval(?:\s+[a-z]+(?:\s+to\s+[a-z]+)?)?(?:\s*\(\d+\))?$")
 _TEMPORAL_PREC_RE = re.compile(r"^(timestamp|time)\(6\)( (?:with|without) time zone)$")
 _STR_LIT_RE = re.compile(r"^'((?:[^']|'')*)'(?:::[a-zA-Z0-9_.\"\s\[\]()]+)?$")
@@ -118,11 +122,11 @@ def _map_custom_or_parametric(
     norm: str, pg_type: str, imports: set[str], warnings: list[str], col_label: str
 ) -> str:
     imports.add("from typing import Annotated")
-    if m := _VARCHAR_RE.match(norm):
+    if m := VARCHAR_LEN_RE.match(norm):
         return f"Annotated[str, pg.MaxLen({m.group(1)})]"
-    if m := _CHAR_RE.match(norm):
+    if m := CHAR_LEN_RE.match(norm):
         return f"Annotated[str, pg.CustomType(pg_type='character({m.group(1)})')]"
-    if m := _NUMERIC_RE.match(norm):
+    if m := NUMERIC_PREC_RE.match(norm):
         imports.add("import decimal as _decimal")
         scale = m.group(2)
         args = f"{m.group(1)}, {scale}" if scale and scale != "0" else m.group(1)
@@ -164,9 +168,9 @@ def map_col_type_and_mods(
     """Map a PG column type, extracting `max_len`/`precision`/`scale` kwargs when inlinable."""
     if allow_inline_mods:
         norm = normalize_pg_type(pg_type)
-        if m := _VARCHAR_RE.match(norm):
+        if m := VARCHAR_LEN_RE.match(norm):
             return "str", (f"max_len={m.group(1)}",)
-        if m := _NUMERIC_RE.match(norm):
+        if m := NUMERIC_PREC_RE.match(norm):
             imports.add("import decimal as _decimal")
             scale = m.group(2)
             mods = (

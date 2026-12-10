@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
@@ -35,6 +35,7 @@ from pgdorm.migrate._plan._op_base import (
     index_ddl_spec,
     index_function_ddls,
     rename_in_tuple,
+    require_before_table,
     require_table,
     resolve_table_key,
     sequence_ddls_for_columns,
@@ -48,16 +49,8 @@ from pgdorm.migrate._plan._ops_misc import (
     SetTablePersistence,
     SyncTypeTable,
 )
-from pgdorm.migrate._plan._serde import (
-    opt_str,
-    req_bool,
-    req_mapping,
-    req_str,
-    req_str_tuple,
-    require_before_table,
-)
 from pgdorm.migrate.enums import DependencyState
-from pgdorm.model import DdlFkSpec, JsonValue, PartitionBy
+from pgdorm.model import DdlFkSpec, PartitionBy
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -78,13 +71,6 @@ class CreateSchema(_BaseOp):
     op_kind: ClassVar[str] = "create_schema"
     schema: str
     if_not_exists: bool = True
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateSchema:
-        return cls(
-            schema=req_str(data, "schema"),
-            if_not_exists=req_bool(data, "if_not_exists", default=True),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         if self.schema == snapshot.schema or self.schema in snapshot.schemas:
@@ -125,14 +111,6 @@ class DropSchema(_BaseOp):
     schema: str
     if_exists: bool = True
     cascade: bool = False
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropSchema:
-        return cls(
-            schema=req_str(data, "schema"),
-            if_exists=req_bool(data, "if_exists", default=True),
-            cascade=req_bool(data, "cascade", default=False),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         kept_schemas = tuple(s for s in snapshot.schemas if s != self.schema)
@@ -176,13 +154,6 @@ class CreateTable(_BaseOp):
     op_kind: ClassVar[str] = "create_table"
     table: TableSnapshot
     defer_fks: tuple[str, ...] = ()
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateTable:
-        return cls(
-            table=TableSnapshot.from_dict(req_mapping(data, "table")),
-            defer_fks=req_str_tuple(data, "defer_fks", default=()),
-        )
 
     @property
     def target_table(self) -> str | None:
@@ -333,14 +304,6 @@ class DropTable(_TableOp):
     schema: str | None = None
     cascade: bool = False
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropTable:
-        return cls(
-            table=req_str(data, "table"),
-            schema=opt_str(data, "schema"),
-            cascade=req_bool(data, "cascade", default=False),
-        )
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         require_table(snapshot, self.table, self.op_kind, schema=self.schema)
         key = resolve_table_key(snapshot, self.table, self.schema)
@@ -433,14 +396,6 @@ class RenameTable(_BaseOp):
     new_name: str
     schema: str | None = None
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> RenameTable:
-        return cls(
-            old_name=req_str(data, "old_name"),
-            new_name=req_str(data, "new_name"),
-            schema=opt_str(data, "schema"),
-        )
-
     @property
     def target_table(self) -> str | None:
         return self.old_name
@@ -514,14 +469,6 @@ class RenameConstraint(_TableOp):
     table: str
     old_name: str
     new_name: str
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> RenameConstraint:
-        return cls(
-            table=req_str(data, "table"),
-            old_name=req_str(data, "old_name"),
-            new_name=req_str(data, "new_name"),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -601,14 +548,6 @@ class RenameIndex(_TableOp):
     table: str
     old_name: str
     new_name: str
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> RenameIndex:
-        return cls(
-            table=req_str(data, "table"),
-            old_name=req_str(data, "old_name"),
-            new_name=req_str(data, "new_name"),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -716,15 +655,6 @@ class RenameColumn(_TableOp):
     old_name: str
     new_name: str
     schema: str | None = None
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> RenameColumn:
-        return cls(
-            table=req_str(data, "table"),
-            old_name=req_str(data, "old_name"),
-            new_name=req_str(data, "new_name"),
-            schema=opt_str(data, "schema"),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         eff_schema, bare = split_table(self.table, snapshot.schema, self.schema)

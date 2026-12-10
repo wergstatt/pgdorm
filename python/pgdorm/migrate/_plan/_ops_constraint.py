@@ -1,4 +1,3 @@
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
@@ -29,6 +28,8 @@ from pgdorm.migrate._plan._op_base import (
     fk_spec,
     hazard,
     ident_len_hazards,
+    lookup_before_table,
+    require_before_table,
     require_table,
     resolve_table_key,
     split_table,
@@ -36,18 +37,7 @@ from pgdorm.migrate._plan._op_base import (
     with_table,
 )
 from pgdorm.migrate._plan._ops_column import DropNotNull, SetNotNull
-from pgdorm.migrate._plan._serde import (
-    lookup_before_table,
-    opt_str,
-    req_bool,
-    req_enum,
-    req_mapping,
-    req_str,
-    req_str_tuple,
-    require_before_table,
-)
 from pgdorm.migrate.enums import ConstraintKind
-from pgdorm.model import JsonValue
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -56,14 +46,6 @@ class AddForeignKey(_TableOp):
     table: str
     fk: FkSnapshot
     schema: str | None = None
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddForeignKey:
-        return cls(
-            table=req_str(data, "table"),
-            fk=FkSnapshot.from_dict(req_mapping(data, "fk")),
-            schema=opt_str(data, "schema"),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind, schema=self.schema)
@@ -132,13 +114,6 @@ class AddCheck(_TableOp):
     op_kind: ClassVar[str] = "add_check"
     table: str
     check: CheckSnapshot
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddCheck:
-        return cls(
-            table=req_str(data, "table"),
-            check=CheckSnapshot.from_dict(req_mapping(data, "check")),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -212,14 +187,6 @@ class AddUnique(_TableOp):
     table: str
     unique: UniqueSnapshot
     transactional_only: bool = False
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddUnique:
-        return cls(
-            table=req_str(data, "table"),
-            unique=UniqueSnapshot.from_dict(req_mapping(data, "unique")),
-            transactional_only=req_bool(data, "transactional_only", default=False),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -298,14 +265,6 @@ class AddPrimaryKey(_TableOp):
     name: str
     columns: tuple[str, ...]
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddPrimaryKey:
-        return cls(
-            table=req_str(data, "table"),
-            name=req_str(data, "name"),
-            columns=req_str_tuple(data, "columns"),
-        )
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
         col_set = set(self.columns)
@@ -373,13 +332,6 @@ class AddTemporalConstraint(_TableOp):
     table: str
     temporal: TemporalSnapshot
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> AddTemporalConstraint:
-        return cls(
-            table=req_str(data, "table"),
-            temporal=TemporalSnapshot.from_dict(req_mapping(data, "temporal")),
-        )
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
         tcs = tuple(sorted((*tbl.temporal_constraints, self.temporal), key=lambda x: x.name))
@@ -430,17 +382,6 @@ class DropConstraint(_TableOp):
 
     def __post_init__(self) -> None:
         _require_enum(self.constraint_kind, ConstraintKind, param="constraint_kind")
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropConstraint:
-        return cls(
-            table=req_str(data, "table"),
-            name=req_str(data, "name"),
-            constraint_kind=req_enum(
-                data, "constraint_kind", ConstraintKind, default=ConstraintKind.UNKNOWN
-            ),
-            schema=opt_str(data, "schema"),
-        )
 
     def _is_pk_name(self, pk_name: str | None) -> bool:
         return (
@@ -562,10 +503,6 @@ class ValidateConstraint(_TableOp):
     table: str
     name: str
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> ValidateConstraint:
-        return cls(table=req_str(data, "table"), name=req_str(data, "name"))
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
         return with_table(
@@ -609,14 +546,6 @@ class AlterConstraintEnforced(_TableOp):
     table: str
     name: str
     enforced: bool
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> AlterConstraintEnforced:
-        return cls(
-            table=req_str(data, "table"),
-            name=req_str(data, "name"),
-            enforced=req_bool(data, "enforced"),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)

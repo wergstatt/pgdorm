@@ -9,14 +9,13 @@ from pgdorm.model import (
     Assign,
     ColBase,
     Create,
-    CtiSubtypeInfo,
     ExprBase,
     ParamRefBase,
     PgValue,
     QueryBuildError,
-    StiVariantInfo,
     Table,
     UnsetType,
+    fixed_variant,
 )
 from pgdorm.query._funcs import excluded
 from pgdorm.query._select_cols import CurrvalRef, UpdateValue
@@ -200,16 +199,6 @@ def apply_explicit_conflict_sets(
             merged[col_name] = val
             explicit.add(col_name)
     return explicit
-
-
-def fixed_variant(target: type[Table]) -> tuple[str, PgValue] | None:
-    match target.__pg_inheritance__:
-        case StiVariantInfo(discriminator_col=col, variant=var):
-            return (col, var)
-        case CtiSubtypeInfo(disjoint=d) if d is not None:
-            return (d.discriminator_col, d.variant)
-        case _:
-            return None
 
 
 def check_writable_target(target: type[Table], name: str, src_ty: str | None, context: str) -> None:
@@ -399,7 +388,7 @@ def build_insert_by_name[T: Table](
             mapped[name] = getattr(source.rows[0], attr)
     mapped.update(active)
     supplied = frozenset(mapped)
-    if (fv := fixed_variant(table)) is not None and fv[0] not in mapped:
+    if (fv := fixed_variant(table.__pg_inheritance__)) is not None and fv[0] not in mapped:
         mapped[fv[0]] = fv[1]
     validate_required_target_cols(table, mapped, "Insert.values")
     return _instantiate_insert_model(table, mapped), supplied
@@ -511,7 +500,7 @@ def build_insert_many_plan(
     kept = [n for n in src_fields if n not in excl]
     for name in kept:
         check_writable_target(table, name, src_types.get(name), "insert_many")
-    kept_set, fv = set(kept), fixed_variant(table)
+    kept_set, fv = set(kept), fixed_variant(table.__pg_inheritance__)
     validate_required_target_cols(
         table, kept_set | ({fv[0]} if fv is not None else set()), "insert_many"
     )

@@ -37,6 +37,7 @@ from pgdorm.model._constraints import (
     TemporalPrimaryKey,
     TemporalUnique,
     Unique,
+    fixed_variant,
     make_legacy_check,
     make_legacy_generated,
 )
@@ -54,7 +55,16 @@ from pgdorm.model._defaults import (
 )
 from pgdorm.model._dto import Create, Patch
 from pgdorm.model._error_match import install_violation_matchers
-from pgdorm.model._expr import Expr, ExprArg, ExprBase, and_, or_
+from pgdorm.model._expr import (
+    Expr,
+    ExprArg,
+    ExprBase,
+    and_,
+    or_,
+)
+from pgdorm.model._expr import (
+    _SubqueryCarrierExpr as _SubqueryCarrierExpr,
+)
 from pgdorm.model._expr_builders import (
     case,
     cast,
@@ -263,6 +273,7 @@ __all__ = [
     "dump_json",
     "extract",
     "extract_class_annotations",
+    "fixed_variant",
     "fk",
     "func",
     "generated",

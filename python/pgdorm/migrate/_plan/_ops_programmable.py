@@ -1,7 +1,6 @@
 """First-class view, materialized view, function, and trigger `MigrationOp`s."""
 
 import re
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
@@ -26,8 +25,6 @@ from pgdorm.migrate._plan._op_base import (
     dep,
     dep_absent,
 )
-from pgdorm.migrate._plan._serde import req_bool, req_str, req_str_default
-from pgdorm.model import JsonValue
 
 _SQL_SKIP_BASE = (
     r"--[^\n]*|/\*(?:[^*]|\*(?!/))*\*/|'(?:''|[^'])*'"
@@ -191,20 +188,6 @@ def _require_prev_def[T: ViewSnapshot | FunctionSnapshot | TriggerSnapshot](
     return prev
 
 
-def _drop_hazard(
-    code: str, message: str, suggestion: str, *, table: str | None = None
-) -> tuple[MigrationHazard, ...]:
-    return (
-        MigrationHazard(
-            level=HazardLevel.DESTRUCTIVE,
-            code=code,
-            table=table,
-            message=message,
-            suggestion=suggestion,
-        ),
-    )
-
-
 class _SchemaObjOp(_BaseOp):
     __slots__ = ()
     schema: str
@@ -214,6 +197,32 @@ class _SchemaObjOp(_BaseOp):
         return (
             frozenset({dep("schema", self.schema, "")}) if self.schema != "public" else frozenset()
         )
+
+
+class _DropObjOp(_SchemaObjOp):
+    __slots__ = ()
+    if_exists: bool
+    cascade: bool
+
+    def _drop_obj_hazard(self, message: str, suggestion: str) -> tuple[MigrationHazard, ...]:
+        return (
+            MigrationHazard(
+                level=HazardLevel.DESTRUCTIVE,
+                code=self.op_kind,
+                table=self.target_table,
+                message=message,
+                suggestion=suggestion,
+            ),
+        )
+
+    def _drop_step(self, ddl: RustCompiledDdl, desc: str) -> tuple[MigrationStep, ...]:
+        return (
+            self._step(ddl, desc, lock=LockMode.ACCESS_EXCLUSIVE, hazard=HazardLevel.DESTRUCTIVE),
+        )
+
+    def _reject_cascade_reverse(self, label: str) -> None:
+        if self.cascade:
+            raise IrreversibleMigrationError(f"Cannot reverse {self.op_kind!r} CASCADE on {label}.")
 
 
 class _CreateObjOp(_SchemaObjOp):
@@ -239,15 +248,6 @@ class CreateOrReplaceView(_CreateObjOp):
     name: str
     definition: str
     body_sha256: str = ""
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateOrReplaceView:
-        return cls(
-            schema=req_str(data, "schema"),
-            name=req_str(data, "name"),
-            definition=req_str(data, "definition"),
-            body_sha256=req_str_default(data, "body_sha256", default=""),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         v = ViewSnapshot(
@@ -297,21 +297,12 @@ class CreateOrReplaceView(_CreateObjOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropView(_SchemaObjOp):
+class DropView(_DropObjOp):
     op_kind: ClassVar[str] = "drop_view"
     schema: str
     name: str
     if_exists: bool = True
     cascade: bool = False
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropView:
-        return cls(
-            schema=req_str(data, "schema"),
-            name=req_str(data, "name"),
-            if_exists=req_bool(data, "if_exists", default=True),
-            cascade=req_bool(data, "cascade", default=False),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         return replace(
@@ -320,8 +311,7 @@ class DropView(_SchemaObjOp):
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
-        return _drop_hazard(
-            "drop_view",
+        return self._drop_obj_hazard(
             f"Dropping view '{self.schema}.{self.name}'.",
             "Pass allow_destructive=True if dropping this view is intentional.",
         )
@@ -337,20 +327,10 @@ class DropView(_SchemaObjOp):
         ddl = RustCompiledDdl.drop_view(
             self.schema, self.name, if_exists=self.if_exists, cascade=self.cascade
         )
-        return (
-            self._step(
-                ddl,
-                f"Drop view {self.schema}.{self.name}",
-                lock=LockMode.ACCESS_EXCLUSIVE,
-                hazard=HazardLevel.DESTRUCTIVE,
-            ),
-        )
+        return self._drop_step(ddl, f"Drop view {self.schema}.{self.name}")
 
     def reverse(self, before: SchemaSnapshot) -> tuple[CreateOrReplaceView]:
-        if self.cascade:
-            raise IrreversibleMigrationError(
-                f"Cannot reverse 'drop_view' CASCADE on {self.schema}.{self.name}."
-            )
+        self._reject_cascade_reverse(f"{self.schema}.{self.name}")
         prev = _require_prev_def(
             _find_view(before, self.schema, self.name, materialized=False),
             self.op_kind,
@@ -375,17 +355,6 @@ class CreateMaterializedView(_CreateObjOp):
     with_data: bool = True
     if_not_exists: bool = False
     body_sha256: str = ""
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateMaterializedView:
-        return cls(
-            schema=req_str(data, "schema"),
-            name=req_str(data, "name"),
-            definition=req_str(data, "definition"),
-            with_data=req_bool(data, "with_data", default=True),
-            if_not_exists=req_bool(data, "if_not_exists", default=False),
-            body_sha256=req_str_default(data, "body_sha256", default=""),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         v = ViewSnapshot(
@@ -454,21 +423,12 @@ class CreateMaterializedView(_CreateObjOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropMaterializedView(_SchemaObjOp):
+class DropMaterializedView(_DropObjOp):
     op_kind: ClassVar[str] = "drop_materialized_view"
     schema: str
     name: str
     if_exists: bool = True
     cascade: bool = False
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropMaterializedView:
-        return cls(
-            schema=req_str(data, "schema"),
-            name=req_str(data, "name"),
-            if_exists=req_bool(data, "if_exists", default=True),
-            cascade=req_bool(data, "cascade", default=False),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         return replace(
@@ -477,8 +437,7 @@ class DropMaterializedView(_SchemaObjOp):
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
-        return _drop_hazard(
-            "drop_materialized_view",
+        return self._drop_obj_hazard(
             f"Dropping materialized view '{self.schema}.{self.name}'.",
             "Pass allow_destructive=True if dropping this matview is intentional.",
         )
@@ -494,20 +453,10 @@ class DropMaterializedView(_SchemaObjOp):
         ddl = RustCompiledDdl.drop_materialized_view(
             self.schema, self.name, if_exists=self.if_exists, cascade=self.cascade
         )
-        return (
-            self._step(
-                ddl,
-                f"Drop materialized view {self.schema}.{self.name}",
-                lock=LockMode.ACCESS_EXCLUSIVE,
-                hazard=HazardLevel.DESTRUCTIVE,
-            ),
-        )
+        return self._drop_step(ddl, f"Drop materialized view {self.schema}.{self.name}")
 
     def reverse(self, before: SchemaSnapshot) -> tuple[CreateMaterializedView]:
-        if self.cascade:
-            raise IrreversibleMigrationError(
-                f"Cannot reverse 'drop_materialized_view' CASCADE on {self.schema}.{self.name}."
-            )
+        self._reject_cascade_reverse(f"{self.schema}.{self.name}")
         prev = _require_prev_def(
             _find_view(before, self.schema, self.name, materialized=True),
             self.op_kind,
@@ -532,16 +481,6 @@ class CreateOrReplaceFunction(_CreateObjOp):
     identity_args: str = ""
     definition: str
     body_sha256: str = ""
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateOrReplaceFunction:
-        return cls(
-            schema=req_str(data, "schema"),
-            name=req_str(data, "name"),
-            identity_args=req_str_default(data, "identity_args", default=""),
-            definition=req_str(data, "definition"),
-            body_sha256=req_str_default(data, "body_sha256", default=""),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         fn = FunctionSnapshot(
@@ -604,23 +543,13 @@ class CreateOrReplaceFunction(_CreateObjOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropFunction(_SchemaObjOp):
+class DropFunction(_DropObjOp):
     op_kind: ClassVar[str] = "drop_function"
     schema: str
     name: str
     identity_args: str = ""
     if_exists: bool = True
     cascade: bool = False
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropFunction:
-        return cls(
-            schema=req_str(data, "schema"),
-            name=req_str(data, "name"),
-            identity_args=req_str_default(data, "identity_args", default=""),
-            if_exists=req_bool(data, "if_exists", default=True),
-            cascade=req_bool(data, "cascade", default=False),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         sig = _fn_sig(self.schema, self.name, self.identity_args)
@@ -636,8 +565,7 @@ class DropFunction(_SchemaObjOp):
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
         sig = f"{self.schema}.{self.name}({self.identity_args})"
-        return _drop_hazard(
-            "drop_function",
+        return self._drop_obj_hazard(
             f"Dropping function {sig!r} permanently removes it.",
             "Pass allow_destructive=True if removing this routine is intentional.",
         )
@@ -660,21 +588,12 @@ class DropFunction(_SchemaObjOp):
         ddl = RustCompiledDdl.drop_function(
             self.schema, self.name, arg_types, if_exists=self.if_exists, cascade=self.cascade
         )
-        return (
-            self._step(
-                ddl,
-                f"Drop function {self.schema}.{self.name}({self.identity_args})",
-                lock=LockMode.ACCESS_EXCLUSIVE,
-                hazard=HazardLevel.DESTRUCTIVE,
-            ),
+        return self._drop_step(
+            ddl, f"Drop function {self.schema}.{self.name}({self.identity_args})"
         )
 
     def reverse(self, before: SchemaSnapshot) -> tuple[CreateOrReplaceFunction]:
-        if self.cascade:
-            raise IrreversibleMigrationError(
-                f"Cannot reverse 'drop_function' CASCADE on "
-                f"{self.schema}.{self.name}({self.identity_args})."
-            )
+        self._reject_cascade_reverse(f"{self.schema}.{self.name}({self.identity_args})")
         prev = _require_prev_def(
             _find_function(before, self.schema, self.name, self.identity_args),
             self.op_kind,
@@ -699,16 +618,6 @@ class CreateOrReplaceTrigger(_CreateObjOp):
     name: str
     definition: str
     body_sha256: str = ""
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateOrReplaceTrigger:
-        return cls(
-            schema=req_str(data, "schema"),
-            table=req_str(data, "table"),
-            name=req_str(data, "name"),
-            definition=req_str(data, "definition"),
-            body_sha256=req_str_default(data, "body_sha256", default=""),
-        )
 
     @property
     def target_table(self) -> str | None:
@@ -785,23 +694,13 @@ class CreateOrReplaceTrigger(_CreateObjOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropTrigger(_SchemaObjOp):
+class DropTrigger(_DropObjOp):
     op_kind: ClassVar[str] = "drop_trigger"
     schema: str
     table: str
     name: str
     if_exists: bool = True
     cascade: bool = False
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropTrigger:
-        return cls(
-            schema=req_str(data, "schema"),
-            table=req_str(data, "table"),
-            name=req_str(data, "name"),
-            if_exists=req_bool(data, "if_exists", default=True),
-            cascade=req_bool(data, "cascade", default=False),
-        )
 
     @property
     def target_table(self) -> str | None:
@@ -813,11 +712,9 @@ class DropTrigger(_SchemaObjOp):
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
-        return _drop_hazard(
-            "drop_trigger",
+        return self._drop_obj_hazard(
             f"Dropping trigger {self.name!r} on {self.schema}.{self.table}.",
             "Pass allow_destructive=True if dropping this trigger is intentional.",
-            table=self.table,
         )
 
     def provides(
@@ -831,20 +728,10 @@ class DropTrigger(_SchemaObjOp):
         ddl = RustCompiledDdl.drop_trigger(
             self.schema, self.table, self.name, if_exists=self.if_exists, cascade=self.cascade
         )
-        return (
-            self._step(
-                ddl,
-                f"Drop trigger {self.schema}.{self.table}.{self.name}",
-                lock=LockMode.ACCESS_EXCLUSIVE,
-                hazard=HazardLevel.DESTRUCTIVE,
-            ),
-        )
+        return self._drop_step(ddl, f"Drop trigger {self.schema}.{self.table}.{self.name}")
 
     def reverse(self, before: SchemaSnapshot) -> tuple[CreateOrReplaceTrigger]:
-        if self.cascade:
-            raise IrreversibleMigrationError(
-                f"Cannot reverse 'drop_trigger' CASCADE on {self.schema}.{self.table}.{self.name}."
-            )
+        self._reject_cascade_reverse(f"{self.schema}.{self.table}.{self.name}")
         key = (self.schema, self.table, self.name)
         prev = _require_prev_def(
             next((tr for tr in before.triggers if tr.key == key), None),

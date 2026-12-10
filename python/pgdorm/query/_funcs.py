@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import assert_never, overload
+from typing import overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import GroupByKind
@@ -26,16 +26,6 @@ from pgdorm.model import (
 class GroupBySpec:
     kind: GroupByKind
     sets: tuple[tuple[RustExpr, ...], ...]
-
-
-def _col_or_expr_to_rust(item: ColBase | ExprBase) -> RustExpr:
-    match item:
-        case ColBase():
-            return item._rust_col()
-        case ExprBase():
-            return item._rust
-        case _:
-            assert_never(item)
 
 
 @overload
@@ -125,7 +115,7 @@ def grouping(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> Expr[int]:
 
 def rollup(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec:
     return GroupBySpec(
-        kind=GroupByKind.ROLLUP, sets=(tuple(_col_or_expr_to_rust(c) for c in (first, *rest)),)
+        kind=GroupByKind.ROLLUP, sets=(tuple(c._to_rust_value() for c in (first, *rest)),)
     )
 
 
@@ -291,7 +281,7 @@ def percentile_disc[T: PgValue](
 def cube(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec:
     """Emit PostgreSQL `GROUP BY CUBE(...)`."""
     return GroupBySpec(
-        kind=GroupByKind.CUBE, sets=(tuple(_col_or_expr_to_rust(c) for c in (first, *rest)),)
+        kind=GroupByKind.CUBE, sets=(tuple(c._to_rust_value() for c in (first, *rest)),)
     )
 
 
@@ -301,5 +291,5 @@ def grouping_sets(*sets: Sequence[ColBase | ExprBase]) -> GroupBySpec:
         raise QueryBuildError("pg.grouping_sets(...) requires at least one grouping set")
     return GroupBySpec(
         kind=GroupByKind.GROUPING_SETS,
-        sets=tuple(tuple(_col_or_expr_to_rust(c) for c in s) for s in sets),
+        sets=tuple(tuple(c._to_rust_value() for c in s) for s in sets),
     )

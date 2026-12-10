@@ -10,6 +10,7 @@ from pgdorm._pgdorm import (
     RustPgType,
     RustPool,
     RustRowStream,
+    RustSession,
     RustTx,
 )
 from pgdorm.enums import CopyOnError, JsonMode, _require_enum
@@ -46,7 +47,41 @@ from pgdorm.query import compile as compile_query
 from pgdorm.query import insert as build_insert
 from pgdorm.query import insert_many as build_insert_many
 from pgdorm.query import select as build_select
-from pgdorm.runtime._sql_cov import _STATE, finish_probe, prepare_query_probe
+from pgdorm.runtime._sql_cov import _STATE, _PendingProbe, finish_probe, prepare_query_probe
+
+
+def _probe_compiled(
+    stmt: Executable[object], compiled: RustCompiledQuery
+) -> tuple[RustCompiledQuery, _PendingProbe | None]:
+    if _STATE.active:
+        return prepare_query_probe(stmt, compiled)
+    return compiled, None
+
+
+def _cast_hydrated_rows[RetT](rows: Sequence[object]) -> list[RetT]:
+    # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
+    return cast(list[RetT], rows)
+
+
+async def exec_compiled_all[RetT](
+    rust: RustPool | RustTx | RustSession, stmt: Executable[RetT], *, search_path: str | None
+) -> list[RetT]:
+    compiled, pending = _probe_compiled(stmt, compile_statement(stmt, search_path=search_path))
+    rows, _ = await rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt))
+    if pending is not None:
+        finish_probe(pending)
+    return _cast_hydrated_rows(rows)
+
+
+async def exec_compiled_affected(
+    rust: RustPool | RustTx | RustSession, stmt: Executable[object], *, search_path: str | None
+) -> int:
+    compiled, pending = _probe_compiled(stmt, compile_statement(stmt, search_path=search_path))
+    _, rows_affected = await rust.execute_compiled(compiled)
+    if pending is not None:
+        finish_probe(pending)
+    return rows_affected
+
 
 _GET_TEMPLATE_CACHE: WeakKeyDictionary[
     type[Table], tuple[ColBase, Select[object], dict[str | None, RustCompiledQuery]]
@@ -200,15 +235,10 @@ class _ReadExecutor:
     async def _fetch_compiled[RetT](
         self, compiled: RustCompiledQuery, *, hydrate_cls: HydrationTarget
     ) -> list[RetT]:
-        rows = await self._run_read_compiled(compiled, hydrate_cls=hydrate_cls)
-        # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
-        return cast(list[RetT], rows)
+        return _cast_hydrated_rows(await self._run_read_compiled(compiled, hydrate_cls=hydrate_cls))
 
     async def _exec_all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
-        compiled = self._compile(stmt)
-        pending = None
-        if _STATE.active:
-            compiled, pending = prepare_query_probe(stmt, compiled)
+        compiled, pending = _probe_compiled(stmt, self._compile(stmt))
         rows: list[RetT] = await self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt))
         if pending is not None:
             finish_probe(pending)
@@ -223,10 +253,7 @@ class _ReadExecutor:
     async def _exec_json(
         self, stmt: Executable[object], *, single_object: bool, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes:
-        compiled = self._compile(stmt)
-        pending = None
-        if _STATE.active:
-            compiled, pending = prepare_query_probe(stmt, compiled)
+        compiled, pending = _probe_compiled(stmt, self._compile(stmt))
         compiled, server_mode = prepare_json_query(compiled, single_object=single_object, mode=mode)
         try:
             out = await self._run_read_json(
@@ -241,10 +268,7 @@ class _ReadExecutor:
         return out
 
     async def _exec_arrow(self, stmt: Executable[object]) -> ArrowStream:
-        compiled = self._compile(stmt)
-        pending = None
-        if _STATE.active:
-            compiled, pending = prepare_query_probe(stmt, compiled)
+        compiled, pending = _probe_compiled(stmt, self._compile(stmt))
         out = await self._run_read_arrow(compiled)
         if pending is not None:
             finish_probe(pending)
@@ -261,10 +285,9 @@ class _ReadExecutor:
 
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None:
         pk_col, stmt, tmpl = get_pk_template(table, self._search_path)
-        compiled = tmpl.bind_slots({"pk": pk_col._bind_value(pk_value)})
-        pending = None
-        if _STATE.active:
-            compiled, pending = prepare_query_probe(stmt, compiled)
+        compiled, pending = _probe_compiled(
+            stmt, tmpl.bind_slots({"pk": pk_col._bind_value(pk_value)})
+        )
         rows: list[T] = await self._fetch_compiled(compiled, hydrate_cls=table)
         if pending is not None:
             finish_probe(pending)
@@ -289,10 +312,7 @@ class _ReadExecutor:
         return RowStream(_open)
 
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]:
-        compiled = self._compile(stmt)
-        pending = None
-        if _STATE.active:
-            compiled, pending = prepare_query_probe(stmt, compiled)
+        compiled, pending = _probe_compiled(stmt, self._compile(stmt))
         on_open = (lambda: finish_probe(pending)) if pending is not None else None
         return self._stream_compiled(
             compiled,
@@ -327,11 +347,8 @@ class _ReadExecutor:
         omit_child_fk: bool = True,
     ) -> bytes:
         parent_key, child_fk = on
-        p_comp, c_comp = self._compile(parent), self._compile(child)
-        p_pend = c_pend = None
-        if _STATE.active:
-            p_comp, p_pend = prepare_query_probe(parent, p_comp)
-            c_comp, c_pend = prepare_query_probe(child, c_comp)
+        p_comp, p_pend = _probe_compiled(parent, self._compile(parent))
+        c_comp, c_pend = _probe_compiled(child, self._compile(child))
         out = await self._run_nested_json(
             p_comp,
             c_comp,
@@ -389,14 +406,7 @@ class _WriteExecutor(_ReadExecutor):
         )
 
     async def execute(self, stmt: Executable[object]) -> int:
-        compiled = self._compile(stmt)
-        pending = None
-        if _STATE.active:
-            compiled, pending = prepare_query_probe(stmt, compiled)
-        _, rows_affected = await self._rust.execute_compiled(compiled)
-        if pending is not None:
-            finish_probe(pending)
-        return rows_affected
+        return await exec_compiled_affected(self._rust, stmt, search_path=self._search_path)
 
     async def insert[T: Table](self, row: T | Create[T]) -> T:
         tbl: type[T] = row.target if isinstance(row, Create) else type(row)

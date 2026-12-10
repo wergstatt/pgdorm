@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import date, datetime
 from datetime import timedelta as _td
 from decimal import Decimal as _Dc
-from typing import Literal, Self, cast, disjoint_base, overload
+from typing import Literal, Self, disjoint_base, overload
 
 import pgdorm.model._expr_ops as _eo
 from pgdorm._pgdorm import RustExpr
@@ -85,7 +85,7 @@ class ExprBase:
         )
         return TypeError(f"Comparing Expr {op} None is forbidden; use {alt}.")
 
-    def _coerce_rhs(self, other: ExprArg) -> RustExpr:
+    def _coerce_rhs(self, other: object) -> RustExpr:
         if isinstance(other, ParamRefBase):
             pg_ty = other.pg_type or self._pg_type
             if pg_ty is None:
@@ -105,7 +105,9 @@ class ExprBase:
                 RustExpr.param(val, ty) for val, ty in zip(other, self._tuple_types, strict=True)
             ]
             return RustExpr.tuple_(items)
-        return RustExpr.param(other, self._pg_type or _infer_scalar_pg_type(other))
+        pg_ty = self._pg_type or _infer_scalar_pg_type(other)
+        # typing-boundary: non-expr scalar operand is a PgValue or TypeDecorator PyT
+        return RustExpr.param(other, pg_ty)  # ty: ignore[invalid-argument-type]
 
     def _order_spec(self, *, descending: bool, nulls_first: bool, nulls_last: bool) -> OrderSpec:
         col = self._alias or (self._col_ref[1] if self._col_ref is not None else "")
@@ -581,8 +583,7 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
     __slots__ = ()
 
     def _rhs_rust(self, other: TypedOperand[T]) -> RustExpr:
-        # typing-boundary: unbounded Expr[T] operand allows TypeDecorator PyT alongside PgValue
-        return self._coerce_rhs(cast(ExprArg, other))
+        return self._coerce_rhs(other)
 
     # fmt: off
     def alias(self, name: str) -> Self:
@@ -611,19 +612,19 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
     # fmt: on
 
 
-class _SubqueryCarrierExpr[T = PgValue](Expr[T]):
+class _SubqueryCarrierExpr[T = PgValue, S = object](Expr[T]):
     __slots__ = ("_subqueries",)
-    _subqueries: tuple[object, ...]
+    _subqueries: tuple[S, ...]
 
     def __init__(
         self,
-        rust_expr: RustExpr,
+        rust: RustExpr,
         *,
-        subqueries: tuple[object, ...],
+        subqueries: tuple[S, ...],
         pg_type: str | None = None,
         alias: str | None = None,
     ) -> None:
-        super().__init__(rust_expr, pg_type=pg_type, alias=alias)
+        super().__init__(rust, pg_type=pg_type, alias=alias)
         self._subqueries = subqueries
 
     def alias(self, name: str) -> Self:

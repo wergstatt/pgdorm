@@ -1,12 +1,12 @@
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from itertools import groupby
-from typing import Protocol, TypedDict, cast, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 from pgdorm._pgdorm import RustExecutedStmt, RustPoolStats, RustTraceRecorder, RustWireFlush
-from pgdorm.model import Table
+from pgdorm.model import JsonValue, Table
 
 _EPHEMERAL_SCHEMA_RE = re.compile(r'(?:"t_[0-9a-f]{12}"|t_[0-9a-f]{12})\.')
 
@@ -15,28 +15,26 @@ _UUID_RE = re.compile(
 )
 
 
-RawPlanNodeDict = TypedDict(
-    "RawPlanNodeDict",
-    {
-        "Node Type": str,
-        "Operation": str,
-        "Join Type": str,
-        "Relation Name": str,
-        "Index Name": str,
-        "Scan Direction": str,
-        "Parent Relationship": str,
-        "Total Cost": float,
-        "Sort Key": list[str],
-        "Index Cond": str,
-        "Recheck Cond": str,
-        "Hash Cond": str,
-        "Merge Cond": str,
-        "Join Filter": str,
-        "Filter": str,
-        "Plans": list["RawPlanNodeDict"],
-    },
-    total=False,
-)
+def _opt_str(raw: Mapping[str, JsonValue], key: str) -> str | None:
+    val = raw.get(key)
+    return val if isinstance(val, str) else None
+
+
+def _float_val(raw: Mapping[str, JsonValue], key: str) -> float:
+    val = raw.get(key)
+    return float(val) if isinstance(val, (int, float)) else 0.0
+
+
+def _str_tuple(raw: Mapping[str, JsonValue], key: str) -> tuple[str, ...]:
+    val = raw.get(key)
+    return tuple(str(k) for k in val) if isinstance(val, list) else ()
+
+
+def _plan_children(raw: Mapping[str, JsonValue]) -> tuple[PlanNode, ...]:
+    val = raw.get("Plans")
+    if not isinstance(val, list):
+        return ()
+    return tuple(PlanNode.from_raw(c) for c in val if isinstance(c, Mapping))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -107,24 +105,24 @@ class PlanNode:
     plans: tuple[PlanNode, ...] = ()
 
     @classmethod
-    def from_raw(cls, raw: RawPlanNodeDict) -> PlanNode:
+    def from_raw(cls, raw: Mapping[str, JsonValue]) -> PlanNode:
         return cls(
             node_type=str(raw["Node Type"]),
-            operation=raw.get("Operation"),
-            join_type=raw.get("Join Type"),
-            relation_name=raw.get("Relation Name"),
-            index_name=raw.get("Index Name"),
-            scan_direction=raw.get("Scan Direction"),
-            parent_relationship=raw.get("Parent Relationship"),
-            total_cost=float(raw.get("Total Cost", 0.0)),
-            sort_key=tuple(str(k) for k in raw.get("Sort Key", ())),
-            index_cond=raw.get("Index Cond"),
-            recheck_cond=raw.get("Recheck Cond"),
-            hash_cond=raw.get("Hash Cond"),
-            merge_cond=raw.get("Merge Cond"),
-            join_filter=raw.get("Join Filter"),
-            filter=raw.get("Filter"),
-            plans=tuple(cls.from_raw(child) for child in raw.get("Plans", ())),
+            operation=_opt_str(raw, "Operation"),
+            join_type=_opt_str(raw, "Join Type"),
+            relation_name=_opt_str(raw, "Relation Name"),
+            index_name=_opt_str(raw, "Index Name"),
+            scan_direction=_opt_str(raw, "Scan Direction"),
+            parent_relationship=_opt_str(raw, "Parent Relationship"),
+            total_cost=_float_val(raw, "Total Cost"),
+            sort_key=_str_tuple(raw, "Sort Key"),
+            index_cond=_opt_str(raw, "Index Cond"),
+            recheck_cond=_opt_str(raw, "Recheck Cond"),
+            hash_cond=_opt_str(raw, "Hash Cond"),
+            merge_cond=_opt_str(raw, "Merge Cond"),
+            join_filter=_opt_str(raw, "Join Filter"),
+            filter=_opt_str(raw, "Filter"),
+            plans=_plan_children(raw),
         )
 
 
@@ -260,9 +258,15 @@ class ExplainPlan:
     def __init__(self, sql: str, raw_json: str) -> None:
         self.sql = sql
         self.raw_json = raw_json
-        # typing-boundary: json.loads returns Any for PG EXPLAIN (FORMAT JSON) TypedDict payload
-        parsed = cast(list[dict[str, RawPlanNodeDict]], json.loads(raw_json))
-        self.root: PlanNode = PlanNode.from_raw(parsed[0]["Plan"])
+        parsed: JsonValue = json.loads(raw_json)
+        if (
+            not isinstance(parsed, list)
+            or not parsed
+            or not isinstance(parsed[0], Mapping)
+            or not isinstance(plan_node := parsed[0].get("Plan"), Mapping)
+        ):
+            raise ValueError("Invalid EXPLAIN (FORMAT JSON) payload")
+        self.root: PlanNode = PlanNode.from_raw(plan_node)
 
     def _walk(self, node: PlanNode | None = None) -> list[PlanNode]:
         cur = self.root if node is None else node

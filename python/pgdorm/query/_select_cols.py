@@ -98,6 +98,14 @@ class _TaggableMixin(_TimeoutMixin):
         """Explicitly acknowledge that this statement uses the Non-Verifiable SQL coverage arm."""
         return replace(self, _allow_unprobeable_reason=_require_unprobeable_reason(reason))
 
+    def _copy_tags[Q: _TaggableMixin](self, target: Q) -> Q:
+        return replace(
+            target,
+            _tag=self._tag,
+            _timeout_ms=self._timeout_ms,
+            _allow_unprobeable_reason=self._allow_unprobeable_reason,
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _OrderLimitMixin(_TaggableMixin):
@@ -110,6 +118,9 @@ class _OrderLimitMixin(_TaggableMixin):
 
     def limit(self, n: int) -> Self:
         return replace(self, _limit=n)
+
+    def _copy_order_limit[Q: _OrderLimitMixin](self, target: Q) -> Q:
+        return replace(self._copy_tags(target), _order_by=self._order_by, _limit=self._limit)
 
 
 def _and_pred(cur: Expr[bool] | None, pred: Expr[bool]) -> Expr[bool]:
