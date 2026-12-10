@@ -26,9 +26,10 @@ def test_size_and_complexity_stay_within_budget() -> None:
     problems = budget_violations(load_budget())
     assert not problems, (
         "Parameter count or cognitive complexity over budget (tools/archmap/budget.toml). "
-        "Group parameters into a frozen dataclass or split the function; to knowingly grandfather "
-        "it, run `uv run --no-sync python tools/archmap update --accept-new-debt` and justify "
-        "the budget.toml diff in review:\n  " + "\n  ".join(problems)
+        "Cognitive complexity has zero grandfathering (split the function to <= 15). "
+        "For parameter counts, group parameters into a frozen dataclass; to knowingly grandfather "
+        "a public API cap, run `uv run --no-sync python tools/archmap update --accept-new-debt` "
+        "and justify the budget.toml diff in review:\n  " + "\n  ".join(problems)
     )
 
 

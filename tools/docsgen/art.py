@@ -22,32 +22,36 @@ class Face:
     blush: str = "#ff9aa8"
 
 
+def _eye_svg(x: float, y: float, face: Face, expression: str) -> str:
+    r = face.eye_r
+    if expression == "happy":
+        return f'<path d="M{x - r - 1} {y + 1} Q{x} {y - r - 3} {x + r + 1} {y + 1}" {THIN}/>'
+    if expression == "smug":
+        return (
+            f'<path d="M{x - r - 1} {y} L{x + r + 1} {y}" {THIN}/>'
+            f'<path d="M{x - r} {y} Q{x} {y + r + 1} {x + r} {y}" fill="{face.eye_fill}"/>'
+        )
+    return (
+        f'<circle cx="{x}" cy="{y}" r="{r}" fill="{face.eye_fill}"/>'
+        f'<circle cx="{x + r * 0.35}" cy="{y - r * 0.4}" r="{r * 0.35}" fill="#ffffff"/>'
+    )
+
+
+def _brow_svg(x: float, y: float, side: int, face: Face, expression: str) -> str:
+    by = y - face.brow_dy
+    if expression == "worried":
+        return f'<path d="M{x - 5} {by + 1} L{x + 5} {by - 3}" {THIN}/>'
+    if expression == "smug" and side > 0:
+        return f'<path d="M{x - 5} {by} Q{x} {by - 4} {x + 5} {by - 1}" {THIN}/>'
+    return ""
+
+
 def _eyes(face: Face, expression: str) -> str:
     parts: list[str] = []
     for i, (x, y) in enumerate(face.eyes):
         side = -1 if i == 0 else 1
-        r = face.eye_r
-        if expression == "happy":
-            parts.append(
-                f'<path d="M{x - r - 1} {y + 1} Q{x} {y - r - 3} {x + r + 1} {y + 1}" {THIN}/>'
-            )
-        elif expression == "smug":
-            parts.append(f'<path d="M{x - r - 1} {y} L{x + r + 1} {y}" {THIN}/>')
-            parts.append(
-                f'<path d="M{x - r} {y} Q{x} {y + r + 1} {x + r} {y}" fill="{face.eye_fill}"/>'
-            )
-        else:
-            parts.append(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{face.eye_fill}"/>')
-            parts.append(
-                f'<circle cx="{x + r * 0.35}" cy="{y - r * 0.4}" r="{r * 0.35}" fill="#ffffff"/>'
-            )
-        by = y - face.brow_dy
-        if expression == "worried":
-            inner, outer = (by - 3, by + 1) if side < 0 else (by + 1, by - 3)
-            y0, y1 = (inner, outer) if side > 0 else (outer, inner)
-            parts.append(f'<path d="M{x - 5} {y0} L{x + 5} {y1}" {THIN}/>')
-        elif expression == "smug" and side > 0:
-            parts.append(f'<path d="M{x - 5} {by} Q{x} {by - 4} {x + 5} {by - 1}" {THIN}/>')
+        parts.append(_eye_svg(x, y, face, expression))
+        parts.append(_brow_svg(x, y, side, face, expression))
     return "".join(parts)
 
 

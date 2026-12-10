@@ -14,7 +14,13 @@ from docsgen.bench_chart_extended import (
     json_bar,
     rtt_aria,
 )
-from docsgen.bench_charts import BarRow, DualBarRow, render_dual_chart, render_single_chart
+from docsgen.bench_charts import (
+    BarRow,
+    ChartSpec,
+    DualBarRow,
+    render_dual_chart,
+    render_single_chart,
+)
 from docsgen.bench_fmt import MULT, fmt_ms, load_results, metric_parts, ordered_adapters
 from docsgen.paths import DIAGRAMS_DIR
 lazy from docsgen.bench_stay import maybe_add_deep_join_chart
@@ -39,15 +45,19 @@ def _chart_pipeline_tx(loaded: dict[str, Any], adapters: AdapterList) -> str:
         )
     rows.sort(key=lambda r: (r.value, 0 if r.tone == "fast" else 1, r.label))
     return render_single_chart(
-        aria_label=rtt_aria("Multi-statement checkout wire RTTs", loaded, adapters, "pipeline_tx"),
-        title="1. Multi-Statement Transaction — Wire Round Trips (lower is better)",
-        subtitle="BEGIN + INSERT booking + 3 INSERT charges + COMMIT",
-        rows=rows,
-        footer=(
-            "Wire RTTs counted as true client/server network turnarounds. "
-            f"Add RTTs {MULT} your DB ping for cloud latency."
+        ChartSpec(
+            aria_label=rtt_aria(
+                "Multi-statement checkout wire RTTs", loaded, adapters, "pipeline_tx"
+            ),
+            title="1. Multi-Statement Transaction — Wire Round Trips (lower is better)",
+            subtitle="BEGIN + INSERT booking + 3 INSERT charges + COMMIT",
+            footer=(
+                "Wire RTTs counted as true client/server network turnarounds. "
+                f"Add RTTs {MULT} your DB ping for cloud latency."
+            ),
+            id_prefix="bench-pipeline-tx",
         ),
-        id_prefix="bench-pipeline-tx",
+        rows,
     )
 
 
@@ -73,15 +83,17 @@ def _chart_bulk_insert(adapters: AdapterList, scale: dict[str, Any]) -> str:
     pg_txt = next((r.value_text for r in rows if r.tone == "pgdorm"), "")
     peer_min = next((r.value_text for r in rows if r.tone != "pgdorm"), "")
     return render_single_chart(
-        aria_label=f"Bulk insert total CPU instructions: pgdorm {pg_txt}; best peer {peer_min}",
-        title=(
-            f"2. Bulk Insert ({scale['oltp_rows']:,} rows) "
-            "— Total CPU Instructions: Client + PG Server"
+        ChartSpec(
+            aria_label=f"Bulk insert total CPU instructions: pgdorm {pg_txt}; best peer {peer_min}",
+            title=(
+                f"2. Bulk Insert ({scale['oltp_rows']:,} rows) "
+                "— Total CPU Instructions: Client + PG Server"
+            ),
+            subtitle="Retired CPU instructions + distinct SQL shapes (5 batch / 5 IN sizes)",
+            footer="pgdorm emits 1 UNNEST shape and 1 = ANY($1) shape regardless of batch size.",
+            id_prefix="bench-bulk-insert",
         ),
-        subtitle="Retired CPU instructions + distinct SQL shapes (5 batch / 5 IN sizes)",
-        rows=rows,
-        footer="pgdorm emits 1 UNNEST shape and 1 = ANY($1) shape regardless of batch size.",
-        id_prefix="bench-bulk-insert",
+        rows,
     )
 
 
@@ -113,17 +125,21 @@ def _chart_oltp_read(adapters: AdapterList, scale: dict[str, Any]) -> str:
         else "Bulk OLTP model hydration CPU instructions and retained memory per row"
     )
     return render_dual_chart(
-        aria_label=aria,
-        title=(
-            f"3. Bulk OLTP Read ({scale['oltp_rows']:,} rows) "
-            "— Total CPU & Retained Memory (lower is better)"
+        ChartSpec(
+            aria_label=aria,
+            title=(
+                f"3. Bulk OLTP Read ({scale['oltp_rows']:,} rows) "
+                "— Total CPU & Retained Memory (lower is better)"
+            ),
+            subtitle="Full typed ORM hydration; CPU and tracemalloc measured in separate passes",
+            footer=(
+                "pgdorm hydrates Rust binary PG v3 tuples straight into __slots__ (no __dict__)."
+            ),
+            id_prefix="bench-oltp-read",
         ),
-        subtitle="Full typed ORM hydration; CPU and tracemalloc measured in separate passes",
+        rows,
         left_heading="Total CPU (Client + PG)",
         right_heading="Retained Python heap (B/row)",
-        rows=rows,
-        footer="pgdorm hydrates Rust binary PG v3 tuples straight into __slots__ (no __dict__).",
-        id_prefix="bench-oltp-read",
     )
 
 
@@ -147,15 +163,17 @@ def _chart_api_json(adapters: AdapterList, scale: dict[str, Any]) -> str:
         else "API JSON serialization total CPU instructions across Python ORMs"
     )
     return render_single_chart(
-        aria_label=aria,
-        title=(
-            f"4. API JSON Endpoint ({scale['json_rows']:,} rows) "
-            "— Total CPU Instructions: Client + PG Server"
+        ChartSpec(
+            aria_label=aria,
+            title=(
+                f"4. API JSON Endpoint ({scale['json_rows']:,} rows) "
+                "— Total CPU Instructions: Client + PG Server"
+            ),
+            subtitle="Query to UTF-8 JSON bytes: Rust client, PG server JSON, and OLTP+Pydantic",
+            footer="Peer ORMs use their fastest idiomatic ORM path (zero raw SQL strings).",
+            id_prefix="bench-api-json",
         ),
-        subtitle="Query to UTF-8 JSON bytes: Rust client, PG server JSON, and OLTP+Pydantic",
-        rows=rows,
-        footer="Peer ORMs use their fastest idiomatic ORM path (zero raw SQL strings).",
-        id_prefix="bench-api-json",
+        rows,
     )
 
 
@@ -187,15 +205,17 @@ def _chart_split_load(adapters: AdapterList, scale: dict[str, Any]) -> str:
         else "Parent-child graph loading CPU instructions and wire RTTs across Python ORMs"
     )
     return render_single_chart(
-        aria_label=aria,
-        title=(
-            f"5. Parent + Children ({n_parents} + {n_children:,} rows) "
-            "— Total CPU: Client + PG Server"
+        ChartSpec(
+            aria_label=aria,
+            title=(
+                f"5. Parent + Children ({n_parents} + {n_children:,} rows) "
+                "— Total CPU: Client + PG Server"
+            ),
+            subtitle="pgdorm split_load() (= ANY($1)) vs selectinload / prefetch_related",
+            footer="RTT differences come from session BEGIN/ROLLBACK and asyncpg pool RESET ALL.",
+            id_prefix="bench-split-load",
         ),
-        subtitle="pgdorm split_load() (= ANY($1)) vs selectinload / prefetch_related",
-        rows=rows,
-        footer="RTT differences come from session BEGIN/ROLLBACK and asyncpg pool RESET ALL.",
-        id_prefix="bench-split-load",
+        rows,
     )
 
 

@@ -1,5 +1,6 @@
 """Theme-aware SVG bar chart renderers with 3-part Client / PG Server / Network shading."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from html import escape, unescape
 
@@ -77,6 +78,18 @@ def _esc(s: str) -> str:
 
 
 _DEFAULT_LEGEND: tuple[str, str, str] = ("Client", "PG Server", "Network")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ChartSpec:
+    aria_label: str
+    title: str
+    subtitle: str
+    footer: str
+    id_prefix: str = "chart"
+    show_values: bool = True
+    axis_unit: str = ""
+    legend_labels: tuple[str, str, str] = _DEFAULT_LEGEND
 
 
 def _render_legend(
@@ -228,90 +241,79 @@ def _dual_layout(*, show_values: bool, has_stacked: bool) -> tuple[int, int, int
     return (132, 165, 445, 165) if has_stacked else (152, 200, 468, 200)
 
 
-def render_single_chart(
-    *,
-    aria_label: str,
-    title: str,
-    subtitle: str,
-    rows: list[BarRow],
-    footer: str,
-    id_prefix: str = "chart",
-    show_values: bool = True,
-    axis_unit: str = "",
-    legend_labels: tuple[str, str, str] = ("Client", "PG Server", "Network"),
-) -> str:
+def render_single_chart(spec: ChartSpec, rows: Sequence[BarRow]) -> str:
     has_net = any(r.network_value > 0.0 for r in rows)
     has_stacked = has_net or any(r.server_value > 0.0 for r in rows)
     w, top, row_h, bar_h = 760, 72, 30, 18
-    bar_x, bar_w = (166, 566) if not show_values else ((162, 266) if has_stacked else (178, 340))
-    h = top + len(rows) * row_h + 34 + (18 if (not show_values and axis_unit) else 0)
-    raw_max = max((r.value for r in rows), default=1.0) or 1.0
-    use_grid = not show_values and bool(axis_unit)
-    axis_max, ticks = (
-        compute_grid(raw_max, unit_fmt=axis_unit, target_count=5) if use_grid else (raw_max, ())
+    bar_x, bar_w = (
+        (166, 566) if not spec.show_values else ((162, 266) if has_stacked else (178, 340))
     )
-    defs = bar_patterns(id_prefix, include_dots=has_net) if has_stacked else []
+    use_grid = not spec.show_values and bool(spec.axis_unit)
+    h = top + len(rows) * row_h + 34 + (18 if use_grid else 0)
+    raw_max = max((r.value for r in rows), default=1.0) or 1.0
+    axis_max, ticks = (
+        compute_grid(raw_max, unit_fmt=spec.axis_unit, target_count=5)
+        if use_grid
+        else (raw_max, ())
+    )
+    defs = bar_patterns(spec.id_prefix, include_dots=has_net) if has_stacked else []
     body = _chart_chrome(
         w,
         h,
-        (title, subtitle, id_prefix),
+        (spec.title, spec.subtitle, spec.id_prefix),
         has_stacked=has_stacked,
         has_net=has_net,
-        legend_labels=legend_labels,
+        legend_labels=spec.legend_labels,
     )
     if use_grid:
         body += render_grid_and_axis(
             (bar_x, bar_w, top - 4, top + len(rows) * row_h - 6),
             axis_max,
             ticks,
-            unit_fmt=axis_unit,
+            unit_fmt=spec.axis_unit,
             fmt_ms=fmt_duration_ms,
         )
     for idx, row in enumerate(rows):
         y, mid_y = top + idx * row_h, top + idx * row_h + bar_h / 2 + 4
         lbl = _row_label(bar_x - 10, mid_y, row.label, row.tone)
-        val = _val_svg(bar_x + bar_w + 10, mid_y, row.value_text, show=show_values, note=row.note)
-        meta = (row.label, row.tone, row.value_text, row.tooltip, f"{id_prefix}-clip-{idx}")
+        val = _val_svg(
+            bar_x + bar_w + 10, mid_y, row.value_text, show=spec.show_values, note=row.note
+        )
+        meta = (row.label, row.tone, row.value_text, row.tooltip, f"{spec.id_prefix}-clip-{idx}")
         vals = (row.value, row.server_value, row.network_value)
         body += _bar_cell_svg(
-            (bar_x, bar_w, y, bar_h), axis_max, vals, meta, (id_prefix, val, lbl), defs
+            (bar_x, bar_w, y, bar_h), axis_max, vals, meta, (spec.id_prefix, val, lbl), defs
         )
-    body.append(f'<text x="20" y="{h - 10}" class="b-s">{escape(footer)}</text>')
-    return _assemble_svg(w, h, aria_label, title, subtitle, defs, body)
+    body.append(f'<text x="20" y="{h - 10}" class="b-s">{escape(spec.footer)}</text>')
+    return _assemble_svg(w, h, spec.aria_label, spec.title, spec.subtitle, defs, body)
 
 
 def render_dual_chart(
+    spec: ChartSpec,
+    rows: Sequence[DualBarRow],
     *,
-    aria_label: str,
-    title: str,
-    subtitle: str,
     left_heading: str,
     right_heading: str,
-    rows: list[DualBarRow],
-    footer: str,
-    id_prefix: str = "chart",
-    show_values: bool = True,
-    axis_unit: str = "",
 ) -> str:
     has_net = any(r.left_network_value > 0.0 or r.right_network_value > 0.0 for r in rows)
     has_stacked = has_net or any(
         r.left_server_value > 0.0 or r.right_server_value > 0.0 for r in rows
     )
     w, top, row_h, bar_h = 760, 92, 30, 18
-    lx, lw, rx, rw = _dual_layout(show_values=show_values, has_stacked=has_stacked)
-    h = top + len(rows) * row_h + 34 + (18 if (not show_values and axis_unit) else 0)
+    lx, lw, rx, rw = _dual_layout(show_values=spec.show_values, has_stacked=has_stacked)
+    use_grid = not spec.show_values and bool(spec.axis_unit)
+    h = top + len(rows) * row_h + 34 + (18 if use_grid else 0)
     raw_l = max((r.left_value for r in rows), default=1.0) or 1.0
     raw_r = max((r.right_value for r in rows), default=1.0) or 1.0
-    use_grid = not show_values and bool(axis_unit)
     max_l, ticks_l = (
-        compute_grid(raw_l, unit_fmt=axis_unit, target_count=4) if use_grid else (raw_l, ())
+        compute_grid(raw_l, unit_fmt=spec.axis_unit, target_count=4) if use_grid else (raw_l, ())
     )
     max_r, ticks_r = (
-        compute_grid(raw_r, unit_fmt=axis_unit, target_count=4) if use_grid else (raw_r, ())
+        compute_grid(raw_r, unit_fmt=spec.axis_unit, target_count=4) if use_grid else (raw_r, ())
     )
-    defs = bar_patterns(id_prefix, include_dots=has_net) if has_stacked else []
+    defs = bar_patterns(spec.id_prefix, include_dots=has_net) if has_stacked else []
     body = _chart_chrome(
-        w, h, (title, subtitle, id_prefix), has_stacked=has_stacked, has_net=has_net
+        w, h, (spec.title, spec.subtitle, spec.id_prefix), has_stacked=has_stacked, has_net=has_net
     )
     body += [
         f'<text x="{lx}" y="79" class="b-sh">{_esc(left_heading)}</text>',
@@ -320,20 +322,32 @@ def render_dual_chart(
     if use_grid:
         yb = top + len(rows) * row_h - 6
         body += render_grid_and_axis(
-            (lx, lw, top - 4, yb), max_l, ticks_l, unit_fmt=axis_unit, fmt_ms=fmt_duration_ms
+            (lx, lw, top - 4, yb), max_l, ticks_l, unit_fmt=spec.axis_unit, fmt_ms=fmt_duration_ms
         ) + render_grid_and_axis(
-            (rx, rw, top - 4, yb), max_r, ticks_r, unit_fmt=axis_unit, fmt_ms=fmt_duration_ms
+            (rx, rw, top - 4, yb), max_r, ticks_r, unit_fmt=spec.axis_unit, fmt_ms=fmt_duration_ms
         )
     for idx, row in enumerate(rows):
         y, mid_y = top + idx * row_h, top + idx * row_h + bar_h / 2 + 4
         body.append(_row_label(lx - 10, mid_y, row.label, row.tone))
         lv = (row.left_value, row.left_server_value, row.left_network_value)
         rv = (row.right_value, row.right_server_value, row.right_network_value)
-        lm = (row.label, row.tone, row.left_text, row.left_tooltip, f"{id_prefix}-clip-l-{idx}")
-        rm = (row.label, row.tone, row.right_text, row.right_tooltip, f"{id_prefix}-clip-r-{idx}")
-        lval = _val_svg(lx + lw + 6, mid_y, row.left_text, show=show_values)
-        rval = _val_svg(rx + rw + 6, mid_y, row.right_text, show=show_values)
-        body += _bar_cell_svg((lx, lw, y, bar_h), max_l, lv, lm, (id_prefix, lval, ""), defs)
-        body += _bar_cell_svg((rx, rw, y, bar_h), max_r, rv, rm, (id_prefix, rval, ""), defs)
-    body.append(f'<text x="20" y="{h - 10}" class="b-s">{escape(footer)}</text>')
-    return _assemble_svg(w, h, aria_label, title, subtitle, defs, body)
+        lm = (
+            row.label,
+            row.tone,
+            row.left_text,
+            row.left_tooltip,
+            f"{spec.id_prefix}-clip-l-{idx}",
+        )
+        rm = (
+            row.label,
+            row.tone,
+            row.right_text,
+            row.right_tooltip,
+            f"{spec.id_prefix}-clip-r-{idx}",
+        )
+        lval = _val_svg(lx + lw + 6, mid_y, row.left_text, show=spec.show_values)
+        rval = _val_svg(rx + rw + 6, mid_y, row.right_text, show=spec.show_values)
+        body += _bar_cell_svg((lx, lw, y, bar_h), max_l, lv, lm, (spec.id_prefix, lval, ""), defs)
+        body += _bar_cell_svg((rx, rw, y, bar_h), max_r, rv, rm, (spec.id_prefix, rval, ""), defs)
+    body.append(f'<text x="20" y="{h - 10}" class="b-s">{escape(spec.footer)}</text>')
+    return _assemble_svg(w, h, spec.aria_label, spec.title, spec.subtitle, defs, body)

@@ -196,33 +196,41 @@ class PgWireProxy:
                 if sql:
                     self._sql_statements.append(sql)
 
-    def _parse_frontend_frames(self, buf: bytearray, state: _ConnTurnState) -> None:
-        while True:
-            if state.in_startup:
-                if len(buf) < 8:
-                    return
-                msg_len = int.from_bytes(buf[0:4], "big")
-                if msg_len < 8 or len(buf) < msg_len:
-                    return
-                code = int.from_bytes(buf[4:8], "big")
-                del buf[:msg_len]
-                if code not in _SSL_OR_GSS_CODES:
-                    with self._lock:
-                        state.in_startup = False
-                        state.expect_request = True
-                continue
-
-            if len(buf) < 5:
-                return
-            tag = buf[0]
-            msg_len = int.from_bytes(buf[1:5], "big")
-            frame_len = 1 + msg_len
-            if len(buf) < frame_len:
-                return
+    def _consume_startup_frame(self, buf: bytearray, state: _ConnTurnState) -> bool:
+        if len(buf) < 8:
+            return False
+        msg_len = int.from_bytes(buf[0:4], "big")
+        if msg_len < 8 or len(buf) < msg_len:
+            return False
+        code = int.from_bytes(buf[4:8], "big")
+        del buf[:msg_len]
+        if code not in _SSL_OR_GSS_CODES:
             with self._lock:
-                if self._capture_sql:
-                    self._capture_frontend_sql(tag, bytes(buf[5:frame_len]))
-            del buf[:frame_len]
+                state.in_startup = False
+                state.expect_request = True
+        return True
+
+    def _consume_regular_frame(self, buf: bytearray) -> bool:
+        if len(buf) < 5:
+            return False
+        tag = buf[0]
+        msg_len = int.from_bytes(buf[1:5], "big")
+        frame_len = 1 + msg_len
+        if len(buf) < frame_len:
+            return False
+        with self._lock:
+            if self._capture_sql:
+                self._capture_frontend_sql(tag, bytes(buf[5:frame_len]))
+        del buf[:frame_len]
+        return True
+
+    def _parse_frontend_frames(self, buf: bytearray, state: _ConnTurnState) -> None:
+        while (
+            self._consume_startup_frame(buf, state)
+            if state.in_startup
+            else self._consume_regular_frame(buf)
+        ):
+            pass
 
     async def _pipe_s2c(
         self,

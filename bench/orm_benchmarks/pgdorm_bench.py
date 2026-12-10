@@ -7,6 +7,7 @@ Reads the same environment variables as upstream (`DBTYPE`, `PASSWORD`, `PGPORT`
 import asyncio
 import os
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from random import choice, randint, randrange
@@ -113,6 +114,227 @@ def _make_tables(
     return Journal, (Journal,), col_names
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _PreparedQueries:
+    ins: Any
+    ins_no_ret: Any
+    filter_all: Any
+    filter_small: Any
+    filter_tuples: Any
+    upd_whole: Any
+    upd_part: Any
+    delete: Any
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _BenchCtx:
+    pool: pg.Pool
+    journal: type[pg.Table]
+    j_any: Any
+    col_names: tuple[str, ...]
+    concurrents: int
+    iters: int
+    count: int
+    prepared: _PreparedQueries
+    label: str = "pgdorm"
+
+
+def _prepare_queries(
+    journal: type[pg.Table],
+    j_any: Any,
+    select_cols: tuple[Any, ...],
+) -> _PreparedQueries:
+    # Idiomatic compile-once templates bound per call and pipelined inside transactions.
+    return _PreparedQueries(
+        ins=pg.prepare(
+            lambda ts, lvl, txt: (
+                pg.insert(journal)
+                .values(j_any(recorded_at=ts, level=lvl, text=txt))
+                .returning(j_any.journal_id)
+            )
+        ),
+        ins_no_ret=pg.prepare(
+            lambda ts, lvl, txt: pg.insert(journal).values(
+                j_any(recorded_at=ts, level=lvl, text=txt)
+            )
+        ),
+        filter_all=pg.prepare(lambda lvl: pg.select(journal).where(j_any.level == lvl)),
+        filter_small=pg.prepare(
+            lambda lvl, after_id: (
+                pg.select(journal)
+                .where((j_any.level == lvl) & (j_any.journal_id > after_id))
+                .order_by(j_any.journal_id.asc())
+                .limit(20)
+            )
+        ),
+        filter_tuples=pg.prepare(
+            lambda lvl: pg.select(journal).columns(*select_cols).where(j_any.level == lvl)
+        ),
+        upd_whole=pg.prepare(
+            lambda pk, lvl, txt: (
+                pg.update(journal).set(level=lvl, text=txt).where(j_any.journal_id == pk)
+            )
+        ),
+        upd_part=pg.prepare(
+            lambda pk, lvl: pg.update(journal).set(level=lvl).where(j_any.journal_id == pk)
+        ),
+        delete=pg.prepare(lambda pk: pg.delete(journal).where(j_any.journal_id == pk)),
+    )
+
+
+def _print_rate(label: str, code: str, rows: int, elapsed: float) -> None:
+    print(f"{label}, {code}: Rows/sec: {rows / elapsed: 10.2f}", flush=True)
+
+
+async def _bench_insert_single(ctx: _BenchCtx, n: int) -> None:
+    for i in range(n):
+        await ctx.pool.one(
+            ctx.prepared.ins.bind(_now(), choice(LEVEL_CHOICE), f"Insert from A, item {i}")
+        )
+
+
+async def _bench_insert_batch(ctx: _BenchCtx, n: int) -> None:
+    async with ctx.pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        for i in range(n):
+            pipe.add(
+                ctx.prepared.ins_no_ret.bind(
+                    _now(), choice(LEVEL_CHOICE), f"Insert from B, item {i}"
+                )
+            )
+
+
+async def _bench_insert_bulk(ctx: _BenchCtx, n: int) -> None:
+    rows = [
+        ctx.j_any(level=choice(LEVEL_CHOICE), text=f"Insert from C, item {i}") for i in range(n)
+    ]
+    await ctx.pool.execute(pg.insert_many(ctx.journal, rows))
+
+
+async def _run_inserts(ctx: _BenchCtx) -> None:
+    per_worker = ctx.count // ctx.concurrents
+    for code, fn in (
+        ("A", _bench_insert_single),
+        ("B", _bench_insert_batch),
+        ("C", _bench_insert_bulk),
+    ):
+        t0 = time.perf_counter()
+        await asyncio.gather(*[fn(ctx, per_worker) for _ in range(ctx.concurrents)])
+        _print_rate(ctx.label, code, ctx.count, time.perf_counter() - t0)
+
+
+async def _bench_filter_all(ctx: _BenchCtx, inrange: int) -> int:
+    n = 0
+    for _ in range(inrange):
+        for lvl in LEVEL_CHOICE:
+            n += len(await ctx.pool.all(ctx.prepared.filter_all.bind(lvl)))
+    return n
+
+
+async def _bench_filter_small(ctx: _BenchCtx, e_loops: int) -> int:
+    n = 0
+    for _ in range(e_loops):
+        for lvl in LEVEL_CHOICE:
+            after_id = randrange(max(1, ctx.iters - 20))
+            n += len(await ctx.pool.all(ctx.prepared.filter_small.bind(lvl, after_id)))
+    return n
+
+
+async def _bench_get_by_pk(ctx: _BenchCtx, n: int, maxval: int) -> None:
+    for _ in range(n):
+        await ctx.pool.get(ctx.journal, randint(1, maxval))
+
+
+async def _bench_filter_dicts(ctx: _BenchCtx, inrange: int) -> int:
+    n = 0
+    for _ in range(inrange):
+        for lvl in LEVEL_CHOICE:
+            rows = await ctx.pool.all(ctx.prepared.filter_tuples.bind(lvl))
+            n += len([dict(zip(ctx.col_names, row, strict=False)) for row in rows])
+    return n
+
+
+async def _bench_filter_tuples(ctx: _BenchCtx, inrange: int) -> int:
+    n = 0
+    for _ in range(inrange):
+        for lvl in LEVEL_CHOICE:
+            n += len(await ctx.pool.all(ctx.prepared.filter_tuples.bind(lvl)))
+    return n
+
+
+async def _run_reads(ctx: _BenchCtx) -> None:
+    inrange = max(1, 10 // ctx.concurrents)
+    e_loops = max(1, ctx.iters // 10 // ctx.concurrents)
+    maxval, f_count = max(1, ctx.iters - 1), ctx.count * 2
+
+    t0 = time.perf_counter()
+    d_rows = sum(
+        await asyncio.gather(*[_bench_filter_all(ctx, inrange) for _ in range(ctx.concurrents)])
+    )
+    _print_rate(ctx.label, "D", d_rows, time.perf_counter() - t0)
+
+    # E: Filter small (limit 20; keyset window since pgdorm intentionally omits OFFSET)
+    t0 = time.perf_counter()
+    e_rows = sum(
+        await asyncio.gather(*[_bench_filter_small(ctx, e_loops) for _ in range(ctx.concurrents)])
+    )
+    _print_rate(ctx.label, "E", e_rows, time.perf_counter() - t0)
+
+    t0 = time.perf_counter()
+    await asyncio.gather(
+        *[_bench_get_by_pk(ctx, f_count // ctx.concurrents, maxval) for _ in range(ctx.concurrents)]
+    )
+    _print_rate(ctx.label, "F", f_count, time.perf_counter() - t0)
+
+    t0 = time.perf_counter()
+    g_rows = sum(
+        await asyncio.gather(*[_bench_filter_dicts(ctx, inrange) for _ in range(ctx.concurrents)])
+    )
+    _print_rate(ctx.label, "G", g_rows, time.perf_counter() - t0)
+
+    t0 = time.perf_counter()
+    h_rows = sum(
+        await asyncio.gather(*[_bench_filter_tuples(ctx, inrange) for _ in range(ctx.concurrents)])
+    )
+    _print_rate(ctx.label, "H", h_rows, time.perf_counter() - t0)
+
+
+async def _bench_update_whole(ctx: _BenchCtx, objs: list[Any]) -> int:
+    async with ctx.pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        for obj in objs:
+            pipe.add(
+                ctx.prepared.upd_whole.bind(
+                    obj.journal_id, choice(LEVEL_CHOICE), f"{obj.text} Update"
+                )
+            )
+    return len(objs)
+
+
+async def _bench_update_part(ctx: _BenchCtx, objs: list[Any]) -> int:
+    async with ctx.pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        for obj in objs:
+            pipe.add(ctx.prepared.upd_part.bind(obj.journal_id, choice(LEVEL_CHOICE)))
+    return len(objs)
+
+
+async def _bench_delete(ctx: _BenchCtx, objs: list[Any]) -> int:
+    async with ctx.pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        for obj in objs:
+            pipe.add(ctx.prepared.delete.bind(obj.journal_id))
+    return len(objs)
+
+
+async def _run_mutations(ctx: _BenchCtx) -> None:
+    for code, fn in (
+        ("I", _bench_update_whole),
+        ("J", _bench_update_part),
+        ("K", _bench_delete),
+    ):
+        slices = _chunk_rows(await ctx.pool.all(pg.select(ctx.journal)), ctx.concurrents)
+        t0 = time.perf_counter()
+        rows = sum(await asyncio.gather(*[fn(ctx, s) for s in slices]))
+        _print_rate(ctx.label, code, rows, time.perf_counter() - t0)
+
+
 async def run_pgdorm_suite() -> None:
     ensure_release_pgdorm()
     test_num = int(os.environ.get("TEST", "1"))
@@ -123,189 +345,27 @@ async def run_pgdorm_suite() -> None:
     port = os.environ.get("PGPORT", "5432")
     dsn = f"postgresql://postgres:{pw}@127.0.0.1:{port}/tbench"
 
-    label = "pgdorm"
-
-    Journal, all_tables, col_names = _make_tables(test_num)
-    j_any: Any = Journal
-    select_cols = tuple(getattr(Journal, c) for c in col_names)
-
-    # Idiomatic compile-once templates bound per call and pipelined inside transactions.
-    p_ins = pg.prepare(
-        lambda ts, lvl, txt: (
-            pg.insert(Journal)
-            .values(j_any(recorded_at=ts, level=lvl, text=txt))
-            .returning(j_any.journal_id)
-        )
-    )
-    p_ins_no_ret = pg.prepare(
-        lambda ts, lvl, txt: pg.insert(Journal).values(j_any(recorded_at=ts, level=lvl, text=txt))
-    )
-    p_filter_all = pg.prepare(lambda lvl: pg.select(Journal).where(j_any.level == lvl))
-    p_filter_small = pg.prepare(
-        lambda lvl, after_id: (
-            pg.select(Journal)
-            .where((j_any.level == lvl) & (j_any.journal_id > after_id))
-            .order_by(j_any.journal_id.asc())
-            .limit(20)
-        )
-    )
-    p_filter_tuples = pg.prepare(
-        lambda lvl: pg.select(Journal).columns(*select_cols).where(j_any.level == lvl)
-    )
-    p_upd_whole = pg.prepare(
-        lambda pk, lvl, txt: (
-            pg.update(Journal).set(level=lvl, text=txt).where(j_any.journal_id == pk)
-        )
-    )
-    p_upd_part = pg.prepare(
-        lambda pk, lvl: pg.update(Journal).set(level=lvl).where(j_any.journal_id == pk)
-    )
-    p_del = pg.prepare(lambda pk: pg.delete(Journal).where(j_any.journal_id == pk))
+    journal, all_tables, col_names = _make_tables(test_num)
+    j_any: Any = journal
+    select_cols = tuple(getattr(journal, c) for c in col_names)
+    prepared = _prepare_queries(journal, j_any, select_cols)
 
     pool = await pg.Pool.connect(dsn, max_size=concurrents)
     try:
         await pool.create_all(*all_tables)
-
-        # A: Insert single
-        async def _a(n: int) -> None:
-            for i in range(n):
-                lvl = choice(LEVEL_CHOICE)
-                txt = f"Insert from A, item {i}"
-                await pool.one(p_ins.bind(_now(), lvl, txt))
-
-        t0 = time.perf_counter()
-        await asyncio.gather(*[_a(count // concurrents) for _ in range(concurrents)])
-        print(f"{label}, A: Rows/sec: {count / (time.perf_counter() - t0): 10.2f}", flush=True)
-
-        # B: Insert batch (1 transaction per coroutine, 1-RTT pipeline)
-        async def _b(n: int) -> None:
-            async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-                for i in range(n):
-                    pipe.add(
-                        p_ins_no_ret.bind(_now(), choice(LEVEL_CHOICE), f"Insert from B, item {i}")
-                    )
-
-        t0 = time.perf_counter()
-        await asyncio.gather(*[_b(count // concurrents) for _ in range(concurrents)])
-        print(f"{label}, B: Rows/sec: {count / (time.perf_counter() - t0): 10.2f}", flush=True)
-
-        # C: Insert bulk (UNNEST)
-        async def _c(n: int) -> None:
-            rows = [
-                j_any(level=choice(LEVEL_CHOICE), text=f"Insert from C, item {i}") for i in range(n)
-            ]
-            await pool.execute(pg.insert_many(Journal, rows))
-
-        t0 = time.perf_counter()
-        await asyncio.gather(*[_c(count // concurrents) for _ in range(concurrents)])
-        print(f"{label}, C: Rows/sec: {count / (time.perf_counter() - t0): 10.2f}", flush=True)
-
-        # D: Filter large (all rows per level)
-        inrange = max(1, 10 // concurrents)
-
-        async def _d() -> int:
-            n = 0
-            for _ in range(inrange):
-                for lvl in LEVEL_CHOICE:
-                    n += len(await pool.all(p_filter_all.bind(lvl)))
-            return n
-
-        t0 = time.perf_counter()
-        d_rows = sum(await asyncio.gather(*[_d() for _ in range(concurrents)]))
-        print(f"{label}, D: Rows/sec: {d_rows / (time.perf_counter() - t0): 10.2f}", flush=True)
-
-        # E: Filter small (limit 20; keyset window since pgdorm intentionally omits OFFSET)
-        e_loops = max(1, iters // 10 // concurrents)
-
-        async def _e() -> int:
-            n = 0
-            for _ in range(e_loops):
-                for lvl in LEVEL_CHOICE:
-                    after_id = randrange(max(1, iters - 20))
-                    res = await pool.all(p_filter_small.bind(lvl, after_id))
-                    n += len(res)
-            return n
-
-        t0 = time.perf_counter()
-        e_rows = sum(await asyncio.gather(*[_e() for _ in range(concurrents)]))
-        print(f"{label}, E: Rows/sec: {e_rows / (time.perf_counter() - t0): 10.2f}", flush=True)
-
-        # F: Get by PK (2 * count random PKs)
-        maxval, f_count = max(1, iters - 1), count * 2
-
-        async def _f(n: int) -> None:
-            for _ in range(n):
-                await pool.get(Journal, randint(1, maxval))
-
-        t0 = time.perf_counter()
-        await asyncio.gather(*[_f(f_count // concurrents) for _ in range(concurrents)])
-        print(f"{label}, F: Rows/sec: {f_count / (time.perf_counter() - t0): 10.2f}", flush=True)
-
-        # G: Filter dicts
-        async def _g() -> int:
-            n = 0
-            for _ in range(inrange):
-                for lvl in LEVEL_CHOICE:
-                    rows = await pool.all(p_filter_tuples.bind(lvl))
-                    n += len([dict(zip(col_names, row, strict=False)) for row in rows])
-            return n
-
-        t0 = time.perf_counter()
-        g_rows = sum(await asyncio.gather(*[_g() for _ in range(concurrents)]))
-        print(f"{label}, G: Rows/sec: {g_rows / (time.perf_counter() - t0): 10.2f}", flush=True)
-
-        # H: Filter tuples
-        async def _h() -> int:
-            n = 0
-            for _ in range(inrange):
-                for lvl in LEVEL_CHOICE:
-                    n += len(await pool.all(p_filter_tuples.bind(lvl)))
-            return n
-
-        t0 = time.perf_counter()
-        h_rows = sum(await asyncio.gather(*[_h() for _ in range(concurrents)]))
-        print(f"{label}, H: Rows/sec: {h_rows / (time.perf_counter() - t0): 10.2f}", flush=True)
-
-        # I: Update whole (load all rows, update across 10 concurrent transactions)
-        slices_i = _chunk_rows(await pool.all(pg.select(Journal)), concurrents)
-
-        async def _i(objs: list[Any]) -> int:
-            async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-                for obj in objs:
-                    pipe.add(
-                        p_upd_whole.bind(obj.journal_id, choice(LEVEL_CHOICE), f"{obj.text} Update")
-                    )
-            return len(objs)
-
-        t0 = time.perf_counter()
-        i_rows = sum(await asyncio.gather(*[_i(s) for s in slices_i]))
-        print(f"{label}, I: Rows/sec: {i_rows / (time.perf_counter() - t0): 10.2f}", flush=True)
-
-        # J: Update partial (single column `level`)
-        slices_j = _chunk_rows(await pool.all(pg.select(Journal)), concurrents)
-
-        async def _j(objs: list[Any]) -> int:
-            async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-                for obj in objs:
-                    pipe.add(p_upd_part.bind(obj.journal_id, choice(LEVEL_CHOICE)))
-            return len(objs)
-
-        t0 = time.perf_counter()
-        j_rows = sum(await asyncio.gather(*[_j(s) for s in slices_j]))
-        print(f"{label}, J: Rows/sec: {j_rows / (time.perf_counter() - t0): 10.2f}", flush=True)
-
-        # Workload K — Delete
-        slices_k = _chunk_rows(await pool.all(pg.select(Journal)), concurrents)
-
-        async def _k(objs: list[Any]) -> int:
-            async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-                for obj in objs:
-                    pipe.add(p_del.bind(obj.journal_id))
-            return len(objs)
-
-        t0 = time.perf_counter()
-        k_rows = sum(await asyncio.gather(*[_k(s) for s in slices_k]))
-        print(f"{label}, K: Rows/sec: {k_rows / (time.perf_counter() - t0): 10.2f}", flush=True)
+        ctx = _BenchCtx(
+            pool=pool,
+            journal=journal,
+            j_any=j_any,
+            col_names=col_names,
+            concurrents=concurrents,
+            iters=iters,
+            count=count,
+            prepared=prepared,
+        )
+        await _run_inserts(ctx)
+        await _run_reads(ctx)
+        await _run_mutations(ctx)
     finally:
         await pool.close()
 

@@ -1,35 +1,13 @@
 import ast
 import importlib
-import io
-import re
-import tokenize
 import typing
-from pathlib import Path
 
+from archmap.metrics import load_budget
+from repo_lint import lint_repo_cached
 from tests.architecture._common import (
     PKG_ROOT,
-    REPO_ROOT,
     TESTS_ROOT,
     has_typing_boundary_comment,
-)
-
-_MAX_TYPING_CASTS = 18
-_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
-_TY_IGNORE_RE = re.compile(r"#\s*ty:\s*ignore\b")
-_CORE_BENCH_FILES = (
-    "bench/check.py",
-    "bench/run.py",
-    "bench/worker.py",
-    "bench/worker_stay.py",
-    "bench/profile.py",
-    "bench/proxy.py",
-    "bench/base.py",
-    "bench/dataset.py",
-    "bench/stay_graph.py",
-    "bench/metrics.py",
-    "bench/adapters/pgdorm_adapter.py",
-    "bench/adapters/stay_pgdorm.py",
-    "bench/orm_benchmarks/pgdorm_bench.py",
 )
 
 
@@ -51,7 +29,7 @@ def test_pgdorm_stub_has_no_any() -> None:
 
 
 def test_pgdorm_stub_objects_require_typing_boundary() -> None:
-    """Every `object` in `_pgdorm.pyi` must carry `# typing-boundary:` and total count <= 4."""
+    """Every `object` in `_pgdorm.pyi` must carry `# typing-boundary:` within budget cap."""
     stub_path = PKG_ROOT / "_pgdorm.pyi"
     src = stub_path.read_text(encoding="utf-8")
     lines = src.splitlines()
@@ -67,7 +45,8 @@ def test_pgdorm_stub_objects_require_typing_boundary() -> None:
         "Every `object` in python/pgdorm/_pgdorm.pyi must carry `# typing-boundary: <reason>`:\n  "
         + "\n  ".join(unannotated)
     )
-    assert total <= 4, f"`object` count in _pgdorm.pyi regressed to {total} (budget: <= 4)"
+    cap = load_budget().limits.stub_objects
+    assert total <= cap, f"`object` count in _pgdorm.pyi regressed to {total} (budget: <= {cap})"
 
 
 def test_pgdorm_stub_forbids_bare_str() -> None:
@@ -98,89 +77,23 @@ def test_pgdorm_stub_forbids_bare_str() -> None:
 
 def test_pgdorm_casts_require_typing_boundary_comment() -> None:
     """Every `typing.cast(...)` in `python/pgdorm/` must carry `# typing-boundary: <reason>`."""
-    total_casts = 0
-    unannotated: list[str] = []
-    for p in sorted(PKG_ROOT.rglob("*.py")):
-        src = p.read_text(encoding="utf-8")
-        lines = src.splitlines()
-        tree = ast.parse(src, filename=str(p))
-
-        cast_aliases: set[str] = set()
-        typing_aliases: set[str] = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module == "typing":
-                for alias in node.names:
-                    if alias.name == "cast":
-                        cast_aliases.add(alias.asname or alias.name)
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name == "typing":
-                        typing_aliases.add(alias.asname or alias.name)
-
-        if not cast_aliases and not typing_aliases:
-            continue
-
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            is_typing_cast = (isinstance(node.func, ast.Name) and node.func.id in cast_aliases) or (
-                isinstance(node.func, ast.Attribute)
-                and node.func.attr == "cast"
-                and isinstance(node.func.value, ast.Name)
-                and node.func.value.id in typing_aliases
-            )
-            if not is_typing_cast:
-                continue
-            total_casts += 1
-            if not has_typing_boundary_comment(lines, node.lineno):
-                unannotated.append(f"{p.relative_to(PKG_ROOT)}:{node.lineno}")
-
+    report = lint_repo_cached()
+    unannotated = report.errors_for("typing-boundary-cast")
     assert not unannotated, (
         "Every typing.cast(...) in python/pgdorm/ must be documented with "
         "`# typing-boundary: <reason>` on the call line or preceding line:\n  "
         + "\n  ".join(unannotated)
     )
-    assert total_casts <= _MAX_TYPING_CASTS, (
-        f"typing.cast(...) count in python/pgdorm/ regressed to {total_casts} "
-        f"(budget: <= {_MAX_TYPING_CASTS}); prefer narrower types or runtime validation."
+    max_casts = load_budget().limits.typing_casts
+    assert report.typing_cast_count <= max_casts, (
+        f"typing.cast(...) count in python/pgdorm/ regressed to {report.typing_cast_count} "
+        f"(budget: <= {max_casts}); prefer narrower types or runtime validation."
     )
 
 
 def test_pgdorm_any_requires_typing_boundary_comment() -> None:
     """Every `typing.Any` reference in `python/pgdorm/` must carry `# typing-boundary: <reason>`."""
-    unannotated: list[str] = []
-    for p in sorted(PKG_ROOT.rglob("*.py")):
-        src = p.read_text(encoding="utf-8")
-        lines = src.splitlines()
-        tree = ast.parse(src, filename=str(p))
-
-        any_aliases: set[str] = set()
-        typing_aliases: set[str] = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module == "typing":
-                for alias in node.names:
-                    if alias.name == "Any":
-                        any_aliases.add(alias.asname or alias.name)
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name == "typing":
-                        typing_aliases.add(alias.asname or alias.name)
-
-        if not any_aliases and not typing_aliases:
-            continue
-
-        for node in ast.walk(tree):
-            if not isinstance(node, (ast.Name, ast.Attribute)):
-                continue
-            is_any = (isinstance(node, ast.Name) and node.id in any_aliases) or (
-                isinstance(node, ast.Attribute)
-                and node.attr == "Any"
-                and isinstance(node.value, ast.Name)
-                and node.value.id in typing_aliases
-            )
-            if is_any and not has_typing_boundary_comment(lines, node.lineno):
-                unannotated.append(f"{p.relative_to(PKG_ROOT)}:{node.lineno}")
-
+    unannotated = lint_repo_cached().errors_for("typing-boundary-any")
     assert not unannotated, (
         "Every typing.Any reference in python/pgdorm/ must be documented with "
         "`# typing-boundary: <reason>` on the same or preceding line:\n  "
@@ -190,39 +103,7 @@ def test_pgdorm_any_requires_typing_boundary_comment() -> None:
 
 def test_pgdorm_forbids_internal_typed_dict() -> None:
     """Forbid `TypedDict` in `python/pgdorm/` outside explicit external JSON boundaries."""
-    allowed_defs = frozenset({("runtime/_trace.py", "RawPlanNodeDict")})
-    allowed_import_files = frozenset({rel for rel, _ in allowed_defs})
-    violations: list[str] = []
-
-    for p in [*sorted(PKG_ROOT.rglob("*.py")), PKG_ROOT / "_pgdorm.pyi"]:
-        rel = p.relative_to(PKG_ROOT).as_posix()
-        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
-        for node in tree.body:
-            if isinstance(node, ast.ImportFrom) and node.module == "typing":
-                if (
-                    any(a.name == "TypedDict" for a in node.names)
-                    and rel not in allowed_import_files
-                ):
-                    violations.append(f"{rel}:{node.lineno} (import TypedDict)")
-            elif isinstance(node, ast.ClassDef):
-                uses_td = any(
-                    (isinstance(b, ast.Name) and b.id == "TypedDict")
-                    or (isinstance(b, ast.Attribute) and b.attr == "TypedDict")
-                    for b in node.bases
-                )
-                if uses_td and (rel, node.name) not in allowed_defs:
-                    violations.append(f"{rel}:{node.lineno} (class {node.name}(TypedDict))")
-            elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
-                fn = node.value.func
-                is_td_call = (isinstance(fn, ast.Name) and fn.id == "TypedDict") or (
-                    isinstance(fn, ast.Attribute) and fn.attr == "TypedDict"
-                )
-                if is_td_call:
-                    for tgt in node.targets:
-                        name = tgt.id if isinstance(tgt, ast.Name) else "<expr>"
-                        if (rel, name) not in allowed_defs:
-                            violations.append(f"{rel}:{node.lineno} ({name} = TypedDict(...))")
-
+    violations = lint_repo_cached().errors_for("no-internal-typed-dict")
     assert not violations, (
         "Prefer `@dataclass(frozen=True, kw_only=True, slots=True)` or Rust `#[pyclass(frozen, "
         "get_all)]` over `TypedDict` in python/pgdorm/ (only external JSON payloads are "
@@ -339,24 +220,7 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
 
 def test_forbids_mypy_type_ignore_comments() -> None:
     """Use `# ty: ignore[...]` directly; legacy `# type: ignore` comments are forbidden."""
-    paths: list[Path] = []
-    for root in (PKG_ROOT, TESTS_ROOT, REPO_ROOT / "tools", REPO_ROOT / "examples"):
-        paths.extend(sorted(root.rglob("*.py")))
-    paths.extend(REPO_ROOT / rel for rel in _CORE_BENCH_FILES)
-
-    violations: list[str] = []
-    for p in paths:
-        src = p.read_text(encoding="utf-8")
-        seen_lines: set[int] = set()
-        for tok in tokenize.generate_tokens(io.StringIO(src).readline):
-            if tok.type != tokenize.COMMENT:
-                continue
-            lineno = tok.start[0]
-            if lineno in seen_lines:
-                continue
-            if _TYPE_IGNORE_RE.search(tok.string):
-                seen_lines.add(lineno)
-                violations.append(f"{p.relative_to(REPO_ROOT)}:{lineno}")
+    violations = lint_repo_cached().errors_for("type-ignore")
     assert not violations, (
         "Legacy `# type: ignore[...]` comments are forbidden (use `# ty: ignore[...]`):\n  "
         + "\n  ".join(violations)
@@ -475,14 +339,16 @@ def test_facade_dunder_all_hygiene_and_pure_typing_facade() -> None:
         if missing:
             violations.append(f"{mod_name}: __all__ names missing from module: {missing}")
 
+    limits = load_budget().limits
     root_mod = importlib.import_module("pgdorm")
-    assert len(root_mod.__all__) <= 196, (
-        f"pgdorm.__all__ grew to {len(root_mod.__all__)} (cap: <= 196)"
+    assert len(root_mod.__all__) <= limits.public_api_root, (
+        f"pgdorm.__all__ grew to {len(root_mod.__all__)} (cap: <= {limits.public_api_root})"
     )
 
     migrate_mod = importlib.import_module("pgdorm.migrate")
-    assert len(migrate_mod.__all__) <= 165, (
-        f"pgdorm.migrate.__all__ grew to {len(migrate_mod.__all__)} (cap: <= 165)"
+    assert len(migrate_mod.__all__) <= limits.public_api_migrate, (
+        f"pgdorm.migrate.__all__ grew to {len(migrate_mod.__all__)} "
+        f"(cap: <= {limits.public_api_migrate})"
     )
 
     typing_mod = importlib.import_module("pgdorm.typing")

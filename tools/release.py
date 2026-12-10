@@ -562,6 +562,32 @@ def _cmd_bump(
     return 0
 
 
+def _check_branch_commits(local_ref: str, rev_range: str) -> int:
+    messages = read_commit_messages(rev_range)
+    _bump, invalid = compute_required_bump(messages)
+    if not invalid:
+        return 0
+    print(f"pre-push blocked {local_ref}:", file=sys.stderr)
+    for err in invalid:
+        print(f"  - {err}", file=sys.stderr)
+    return 1
+
+
+def _verify_pushed_ref(local_ref: str, local_sha: str, remote_sha: str, *, zero_sha: str) -> int:
+    if local_sha == zero_sha:
+        return 0
+    if local_ref.startswith("refs/tags/v"):
+        tag = local_ref.removeprefix("refs/tags/")
+        try:
+            verify_release(tag=tag, check_signature=True, check_commits=True)
+        except ValueError as exc:
+            print(f"pre-push blocked tag {tag}: {exc}", file=sys.stderr)
+            return 1
+        return 0
+    rev_range = local_sha if remote_sha == zero_sha else f"{remote_sha}..{local_sha}"
+    return _check_branch_commits(local_ref, rev_range)
+
+
 @_APP.command(name="pre-push", help="Git pre-push validator for commits and v* tags.")
 def _cmd_pre_push() -> int:
     # Git passes lines of: <local_ref> <local_sha> <remote_ref> <remote_sha>
@@ -575,24 +601,9 @@ def _cmd_pre_push() -> int:
         if len(parts) != 4:
             continue
         local_ref, local_sha, _remote_ref, remote_sha = parts
-        if local_sha == zero_sha:
-            continue
-        if local_ref.startswith("refs/tags/v"):
-            tag = local_ref.removeprefix("refs/tags/")
-            try:
-                verify_release(tag=tag, check_signature=True, check_commits=True)
-            except ValueError as exc:
-                print(f"pre-push blocked tag {tag}: {exc}", file=sys.stderr)
-                return 1
-        else:
-            rev_range = local_sha if remote_sha == zero_sha else f"{remote_sha}..{local_sha}"
-            messages = read_commit_messages(rev_range)
-            _bump, invalid = compute_required_bump(messages)
-            if invalid:
-                print(f"pre-push blocked {local_ref}:", file=sys.stderr)
-                for err in invalid:
-                    print(f"  - {err}", file=sys.stderr)
-                return 1
+        rc = _verify_pushed_ref(local_ref, local_sha, remote_sha, zero_sha=zero_sha)
+        if rc != 0:
+            return rc
     return 0
 
 

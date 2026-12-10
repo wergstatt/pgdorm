@@ -16,6 +16,11 @@ from docsgen.usage_index import UNREFERENCED_API_SECTIONS, collect_unreferenced_
 class BudgetLimits:
     function_args: int
     function_cognitive: int
+    ffi_call_arity: int = 8
+    typing_casts: int = 18
+    stub_objects: int = 4
+    public_api_root: int = 196
+    public_api_migrate: int = 165
     docs_branch_cov: float
     rust_diff_cov: float
     sql_branch_cov: float
@@ -25,7 +30,6 @@ class BudgetLimits:
 class Budget:
     limits: BudgetLimits
     function_args_caps: frozendict[str, int]
-    functions: frozendict[str, int]
     test_local_tables: frozendict[str, int]
     unreferenced_public_api: frozendict[str, tuple[str, ...]]
     rust_coverage_lines: frozendict[str, float]
@@ -143,6 +147,11 @@ def file_complexity() -> dict[str, int]:
 
 def load_budget(path: Path = BUDGET_TOML) -> Budget:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
+    if "functions" in data:
+        raise ValueError(
+            "Cognitive-complexity grandfathering (`[functions]`) is forbidden; "
+            "every Python function must stay <= [limits].function_cognitive."
+        )
     raw_limits = data["limits"]
     raw_unref = data.get("unreferenced_public_api", {})
     raw_rust_cov = data.get("rust_coverage", {})
@@ -151,6 +160,11 @@ def load_budget(path: Path = BUDGET_TOML) -> Budget:
         limits=BudgetLimits(
             function_args=int(raw_limits["function_args"]),
             function_cognitive=int(raw_limits["function_cognitive"]),
+            ffi_call_arity=int(raw_limits.get("ffi_call_arity", 8)),
+            typing_casts=int(raw_limits.get("typing_casts", 18)),
+            stub_objects=int(raw_limits.get("stub_objects", 4)),
+            public_api_root=int(raw_limits.get("public_api_root", 196)),
+            public_api_migrate=int(raw_limits.get("public_api_migrate", 165)),
             docs_branch_cov=float(raw_limits.get("docs_branch_cov", 70.0)),
             rust_diff_cov=float(raw_limits.get("rust_diff_cov", 90.0)),
             sql_branch_cov=float(raw_limits.get("sql_branch_cov", 50.0)),
@@ -158,7 +172,6 @@ def load_budget(path: Path = BUDGET_TOML) -> Budget:
         function_args_caps=frozendict(
             {str(k): int(v) for k, v in data.get("function_args", {}).items()}
         ),
-        functions=frozendict({str(k): int(v) for k, v in data.get("functions", {}).items()}),
         test_local_tables=frozendict(
             {str(k): int(v) for k, v in data.get("test_local_tables", {}).items()}
         ),
@@ -207,7 +220,7 @@ def unreferenced_api_violations(
 
 def budget_violations(budget: Budget) -> list[str]:
     args_over = _overruns(function_arg_counts(), budget.function_args, budget.function_args_caps)
-    cc_over = _overruns(function_complexity(), budget.function_cognitive, budget.functions)
+    cc_over = _overruns(function_complexity(), budget.function_cognitive, {})
     tables_over = _overruns(local_table_counts(), 0, budget.test_local_tables)
     return (
         [o.describe("parameters") for o in args_over]
@@ -258,9 +271,6 @@ def render_budget(budget: Budget, *, accept_new_debt: bool) -> str:
     fn_args = _debt(
         function_arg_counts(), budget.function_args, budget.function_args_caps, accept_new_debt
     )
-    functions = _debt(
-        function_complexity(), budget.function_cognitive, budget.functions, accept_new_debt
-    )
     tables = _debt(local_table_counts(), 0, budget.test_local_tables, accept_new_debt)
     unreferenced = _tighten_unreferenced(
         collect_unreferenced_public_api(), budget.unreferenced_public_api, accept_new_debt
@@ -268,27 +278,41 @@ def render_budget(budget: Budget, *, accept_new_debt: bool) -> str:
     unref_lines: list[str] = []
     for section in UNREFERENCED_API_SECTIONS:
         unref_lines.extend(_format_toml_str_array(section, unreferenced[section]))
+    lim = budget.limits
     lines = [
         "# Complexity & parameter-count ratchet, checked by tests/architecture/test_archmap.py.",
         "# `python tools/archmap update` only tightens caps; adding debt needs --accept-new-debt.",
         "",
         "[limits]",
-        f"function_args = {budget.function_args}  # Max non-self/cls parameters per function",
-        f"function_cognitive = {budget.function_cognitive}  # SonarSource default threshold",
-        f"docs_branch_cov = {budget.docs_branch_cov}  # Docs example branch coverage floor (%)",
+        f"function_args = {lim.function_args}  # Max non-self/cls parameters per function",
         (
-            f"rust_diff_cov = {budget.rust_diff_cov}  "
+            f"function_cognitive = {lim.function_cognitive}  "
+            "# SonarSource hard ceiling (0 grandfathered exceptions)"
+        ),
+        (
+            f"ffi_call_arity = {lim.ffi_call_arity}  "
+            "# Max args+kwargs on `_pgdorm` / `Rust*` / `._rust.*` FFI calls"
+        ),
+        (
+            f"typing_casts = {lim.typing_casts}  "
+            "# Max `typing.cast(...)` calls in `python/pgdorm/` (ratcheted)"
+        ),
+        (
+            f"stub_objects = {lim.stub_objects}  "
+            "# Max `object` annotations in `python/pgdorm/_pgdorm.pyi`"
+        ),
+        f"public_api_root = {lim.public_api_root}  # Max symbols in `pgdorm.__all__`",
+        f"public_api_migrate = {lim.public_api_migrate}  # Max symbols in `pgdorm.migrate.__all__`",
+        f"docs_branch_cov = {lim.docs_branch_cov}  # Docs example branch coverage floor (%)",
+        (
+            f"rust_diff_cov = {lim.rust_diff_cov}  "
             "# Added/modified Rust executable line coverage floor (%)"
         ),
-        f"sql_branch_cov = {budget.sql_branch_cov}  # Combined SQL AST branch coverage floor (%)",
+        f"sql_branch_cov = {lim.sql_branch_cov}  # Combined SQL AST branch coverage floor (%)",
         "",
-        "# Grandfathered functions over `function_args`: path::function = parameter cap.",
+        "# Grandfathered public APIs over `function_args`: path::function = parameter cap.",
         "[function_args]",
         *(f'"{k}" = {v}' for k, v in fn_args.items()),
-        "",
-        "# Grandfathered functions over `function_cognitive`: path::function = cap.",
-        "[functions]",
-        *(f'"{k}" = {v}' for k, v in functions.items()),
         "",
         "# Legacy test files declaring their own tables instead of using the Elephant Dormitory",
         "# (tests/test_support/dorm.py): path = count. Only shrinks; tables inside",

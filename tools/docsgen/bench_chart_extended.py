@@ -2,7 +2,13 @@
 
 from typing import Any
 
-from docsgen.bench_charts import BarRow, DualBarRow, render_dual_chart, render_single_chart
+from docsgen.bench_charts import (
+    BarRow,
+    ChartSpec,
+    DualBarRow,
+    render_dual_chart,
+    render_single_chart,
+)
 from docsgen.bench_fmt import fmt_bytes, fmt_ms, metric_parts, peer_range
 
 type AdapterList = list[tuple[str, dict[str, Any]]]
@@ -67,17 +73,19 @@ def chart_arrow_polars(adapters: AdapterList, scale: dict[str, Any]) -> str:
         else "PostgreSQL to Polars export and ingest CPU instructions across Python ORMs"
     )
     return render_dual_chart(
-        aria_label=aria,
-        title=(
-            f"6. PostgreSQL \u2194 Polars ({scale['arrow_rows']:,} rows) "
-            "— Total CPU: Client + PG Server"
+        ChartSpec(
+            aria_label=aria,
+            title=(
+                f"6. PostgreSQL \u2194 Polars ({scale['arrow_rows']:,} rows) "
+                "— Total CPU: Client + PG Server"
+            ),
+            subtitle="pgdorm Rust COPY BINARY + Arrow C Stream vs ORM row/dict bridges",
+            footer="pgdorm decodes/encodes binary COPY in Rust with zero Python row objects.",
+            id_prefix="bench-arrow-polars",
         ),
-        subtitle="pgdorm Rust COPY BINARY + Arrow C Stream vs ORM row/dict bridges",
+        rows,
         left_heading="PG \u2192 Polars export",
         right_heading="Polars \u2192 PG ingest",
-        rows=rows,
-        footer="pgdorm decodes/encodes binary COPY in Rust with zero Python row objects.",
-        id_prefix="bench-arrow-polars",
     )
 
 
@@ -108,12 +116,16 @@ def chart_staging_merge(adapters: AdapterList, scale: dict[str, Any]) -> str:
         else "Nightly feed sync and delta reporting CPU instructions and wire RTTs"
     )
     return render_single_chart(
-        aria_label=aria,
-        title=f"7. Nightly Feed Merge ({n_feed:,} rows) — Total CPU: Client + PG Server",
-        subtitle="Sync updates + inserts and return (action, sku, old, new) audit deltas",
-        rows=rows,
-        footer="pgdorm fuses temp staging + UNNEST + INDEX + MERGE ... RETURNING OLD/NEW in 1 RTT.",
-        id_prefix="bench-staging-merge",
+        ChartSpec(
+            aria_label=aria,
+            title=f"7. Nightly Feed Merge ({n_feed:,} rows) — Total CPU: Client + PG Server",
+            subtitle="Sync updates + inserts and return (action, sku, old, new) audit deltas",
+            footer=(
+                "pgdorm fuses temp staging + UNNEST + INDEX + MERGE ... RETURNING OLD/NEW in 1 RTT."
+            ),
+            id_prefix="bench-staging-merge",
+        ),
+        rows,
     )
 
 
@@ -135,14 +147,16 @@ def chart_rls_tenant(loaded: dict[str, Any], adapters: AdapterList) -> str:
         )
     rows.sort(key=lambda r: (r.value, r.label))
     return render_single_chart(
-        aria_label=rtt_aria(
-            "Multi-tenant RLS request wire RTTs", loaded, adapters, "rls_tenant_query"
+        ChartSpec(
+            aria_label=rtt_aria(
+                "Multi-tenant RLS request wire RTTs", loaded, adapters, "rls_tenant_query"
+            ),
+            title="8. Multi-Tenant RLS Request — Wire Round Trips (lower is better)",
+            subtitle="BEGIN + set_config(role, tenant) + RLS SELECT + UPDATE RETURNING + COMMIT",
+            footer="pgdorm fuses transaction-scoped local_settings + pipeline + COMMIT into 1 RTT.",
+            id_prefix="bench-rls-tenant",
         ),
-        title="8. Multi-Tenant RLS Request — Wire Round Trips (lower is better)",
-        subtitle="BEGIN + set_config(role, tenant) + RLS SELECT + UPDATE RETURNING + COMMIT",
-        rows=rows,
-        footer="pgdorm fuses transaction-scoped local_settings + pipeline + COMMIT into 1 RTT.",
-        id_prefix="bench-rls-tenant",
+        rows,
     )
 
 
@@ -173,15 +187,17 @@ def chart_nested_json(adapters: AdapterList, scale: dict[str, Any]) -> str:
         else "Nested parent-child JSON API CPU instructions across Python ORMs"
     )
     return render_single_chart(
-        aria_label=aria,
-        title=(
-            f"9. Nested JSON API ({n_parents} + {n_children:,} rows) "
-            "— Total CPU: Client + PG Server"
+        ChartSpec(
+            aria_label=aria,
+            title=(
+                f"9. Nested JSON API ({n_parents} + {n_children:,} rows) "
+                "— Total CPU: Client + PG Server"
+            ),
+            subtitle="pgdorm lateral_jsonb() + pool.json() (1 RTT) vs ORM prefetch + JSON",
+            footer="pgdorm builds nested JSONB in PostgreSQL and emits UTF-8 bytes in Rust.",
+            id_prefix="bench-nested-json",
         ),
-        subtitle="pgdorm lateral_jsonb() + pool.json() (1 RTT) vs ORM prefetch + JSON",
-        rows=rows,
-        footer="pgdorm builds nested JSONB in PostgreSQL and emits UTF-8 bytes in Rust.",
-        id_prefix="bench-nested-json",
+        rows,
     )
 
 
@@ -202,12 +218,14 @@ def chart_reverse_etl(adapters: AdapterList, scale: dict[str, Any]) -> str:
         else "PostgreSQL to DuckDB analytics and Reverse ETL write-back CPU instructions"
     )
     return render_single_chart(
-        aria_label=aria,
-        title=(
-            f"10. Reverse ETL via DuckDB ({n_ev:,} \u2192 {n_bk} rows) — Total CPU: Client + PG"
+        ChartSpec(
+            aria_label=aria,
+            title=(
+                f"10. Reverse ETL via DuckDB ({n_ev:,} \u2192 {n_bk} rows) — Total CPU: Client + PG"
+            ),
+            subtitle="Extract PG \u2192 DuckDB GROUP BY \u2192 upsert curated table back to PG",
+            footer="pgdorm bridges PG <-> DuckDB over Arrow C Stream + COPY BINARY + MERGE.",
+            id_prefix="bench-reverse-etl",
         ),
-        subtitle="Extract PG \u2192 DuckDB GROUP BY \u2192 upsert curated table back to PG",
-        rows=rows,
-        footer="pgdorm bridges PG <-> DuckDB over Arrow C Stream + COPY BINARY + MERGE.",
-        id_prefix="bench-reverse-etl",
+        rows,
     )

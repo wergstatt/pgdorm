@@ -101,16 +101,18 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
     rows_overall.sort(key=lambda r: -r.value)
     pg_gm = float(loaded["contenders"]["pgdorm"]["overall_geomean_rows_per_sec"])
     out[DIAGRAMS_DIR / "bench-orm-benchmarks.svg"] = bench.render_single_chart(
-        aria_label=(
-            f"tortoise/orm-benchmarks overall geometric mean rows/sec (higher is better): "
-            f"pgdorm {_fmt_rate(pg_gm)}"
+        bench.ChartSpec(
+            aria_label=(
+                f"tortoise/orm-benchmarks overall geometric mean rows/sec (higher is better): "
+                f"pgdorm {_fmt_rate(pg_gm)}"
+            ),
+            title="Overall Geometric Mean — 33 Workloads (rows/sec, higher is better)",
+            subtitle=(
+                "Upstream tortoise/orm-benchmarks (Tests 1-3 x Ops A-K) executed verbatim on PG 18"
+            ),
+            footer=footer_base,
         ),
-        title="Overall Geometric Mean — 33 Workloads (rows/sec, higher is better)",
-        subtitle=(
-            "Upstream tortoise/orm-benchmarks (Tests 1-3 x Ops A-K) executed verbatim on PG 18"
-        ),
-        rows=rows_overall,
-        footer=footer_base,
+        rows_overall,
     )
 
     # 2. Dual chart: Test 1 Simple (4 cols) vs Test 3 Wide (35 cols)
@@ -130,16 +132,18 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
         )
     rows_models.sort(key=lambda r: -r.left_value)
     out[DIAGRAMS_DIR / "bench-orm-models.svg"] = bench.render_dual_chart(
-        aria_label=(
-            "Geometric mean rows/sec by model width: Test 1 Simple (4 columns) vs "
-            "Test 3 Wide (35 columns with JSONB and Numeric), higher is better"
+        bench.ChartSpec(
+            aria_label=(
+                "Geometric mean rows/sec by model width: Test 1 Simple (4 columns) vs "
+                "Test 3 Wide (35 columns with JSONB and Numeric), higher is better"
+            ),
+            title="By Model Width — Simple 4-Col vs. Wide 35-Col (rows/sec, higher is better)",
+            subtitle="Geometric mean across all 11 operations (A-K) per model complexity",
+            footer=footer_base,
         ),
-        title="By Model Width — Simple 4-Col vs. Wide 35-Col (rows/sec, higher is better)",
-        subtitle="Geometric mean across all 11 operations (A-K) per model complexity",
+        rows_models,
         left_heading="Test 1: Simple (4 cols)",
         right_heading="Test 3: Wide (35 cols + JSONB)",
-        rows=rows_models,
-        footer=footer_base,
     )
 
     # 3. Dual chart: Writes (A-C) vs Reads (D-F)
@@ -160,15 +164,17 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
         )
     rows_wr.sort(key=lambda r: -r.right_value)
     out[DIAGRAMS_DIR / "bench-orm-writes-reads.svg"] = bench.render_dual_chart(
-        aria_label=(
-            "Geometric mean rows/sec for Writes (ops A-C) and Reads (ops D-F), higher is better"
+        bench.ChartSpec(
+            aria_label=(
+                "Geometric mean rows/sec for Writes (ops A-C) and Reads (ops D-F), higher is better"
+            ),
+            title="Operation Families — Writes (A-C) vs. Reads (D-F) (rows/sec, higher is better)",
+            subtitle="Geometric mean across all 3 models (Test 1 + Test 2 + Test 3)",
+            footer=footer_base,
         ),
-        title="Operation Families — Writes (A-C) vs. Reads (D-F) (rows/sec, higher is better)",
-        subtitle="Geometric mean across all 3 models (Test 1 + Test 2 + Test 3)",
+        rows_wr,
         left_heading="Writes (A single, B tx, C bulk)",
         right_heading="Reads (D large, E small, F PK)",
-        rows=rows_wr,
-        footer=footer_base,
     )
 
     # 4. Dual chart: Raw Projections (G-H) vs In-Tx Mutations (I-K)
@@ -189,19 +195,21 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
         )
     rows_pm.sort(key=lambda r: -r.right_value)
     out[DIAGRAMS_DIR / "bench-orm-proj-mut.svg"] = bench.render_dual_chart(
-        aria_label=(
-            "Geometric mean rows/sec for Projections (ops G-H) and Mutations (ops I-K), "
-            "higher is better"
+        bench.ChartSpec(
+            aria_label=(
+                "Geometric mean rows/sec for Projections (ops G-H) and Mutations (ops I-K), "
+                "higher is better"
+            ),
+            title=(
+                "Operation Families — Projections (G-H) vs. Mutations (I-K) "
+                "(rows/sec, higher is better)"
+            ),
+            subtitle="1-RTT pipelined pgdorm (pg.prepare() + tx.pipeline()) vs upstream peer ORMs",
+            footer=footer_base,
         ),
-        title=(
-            "Operation Families — Projections (G-H) vs. Mutations (I-K) "
-            "(rows/sec, higher is better)"
-        ),
-        subtitle="1-RTT pipelined pgdorm (pg.prepare() + tx.pipeline()) vs upstream peer ORMs",
+        rows_pm,
         left_heading="Projections (G dicts, H tuples)",
         right_heading="Mutations (I whole, J part, K del)",
-        rows=rows_pm,
-        footer=footer_base,
     )
 
     return out

@@ -120,6 +120,17 @@ def check_freshness() -> list[str]:
     ]
 
 
+def _check_page_assets() -> list[str]:
+    errors: list[str] = []
+    for page in PAGES:
+        for dive in page.deep_dives:
+            if not (REPO_ROOT / dive).is_file():
+                errors.append(f"docs/{page.path}: deep dive {dive} does not exist")
+        if page.example and page.wire and not wire.wire_path(page.example).is_file():
+            errors.append(f"missing wire snapshot examples/__wire__/{page.example}.sql")
+    return errors
+
+
 def check_registry() -> list[str]:
     errors: list[str] = []
     registered = {p.path for p in PAGES}
@@ -135,12 +146,20 @@ def check_registry() -> list[str]:
         f"example {s!r} has no chapter in the registry" for s in sorted(slugs - chapter_slugs)
     ]
     errors += [f"chapter example {s!r} does not exist" for s in sorted(chapter_slugs - slugs)]
-    for page in PAGES:
-        for dive in page.deep_dives:
-            if not (REPO_ROOT / dive).is_file():
-                errors.append(f"docs/{page.path}: deep dive {dive} does not exist")
-        if page.example and page.wire and not wire.wire_path(page.example).is_file():
-            errors.append(f"missing wire snapshot examples/__wire__/{page.example}.sql")
+    errors += _check_page_assets()
+    return errors
+
+
+def _check_comics(rel: str, text: str) -> list[str]:
+    errors: list[str] = []
+    for comic in comics.find_comics(text):
+        errors += [f"{rel}: {p}" for p in comics.problems(comic)]
+        if comic.scene and not (ART_DIR / "scenes" / f"{comic.scene}.svg").is_file():
+            errors.append(f"{rel}: comic scene {comic.scene!r} has no art/scenes/{comic.scene}.svg")
+        for line in comic.lines:
+            c = character(line.speaker)
+            if c is not None and not (ASSETS_DIR / c.avatar(line.expression)).is_file():
+                errors.append(f"{rel}: missing avatar docs/assets/{c.avatar(line.expression)}")
     return errors
 
 
@@ -167,14 +186,7 @@ def check_markdown(src: Path, text: str) -> list[str]:
     for tag in _IMG_TAG_RE.findall(text):
         if "alt=" not in tag:
             errors.append(f"{rel}: <img> without alt attribute: {tag[:60]}")
-    for comic in comics.find_comics(text):
-        errors += [f"{rel}: {p}" for p in comics.problems(comic)]
-        if comic.scene and not (ART_DIR / "scenes" / f"{comic.scene}.svg").is_file():
-            errors.append(f"{rel}: comic scene {comic.scene!r} has no art/scenes/{comic.scene}.svg")
-        for line in comic.lines:
-            c = character(line.speaker)
-            if c is not None and not (ASSETS_DIR / c.avatar(line.expression)).is_file():
-                errors.append(f"{rel}: missing avatar docs/assets/{c.avatar(line.expression)}")
+    errors += _check_comics(rel, text)
     errors += check_links(src, text)
     return errors
 
