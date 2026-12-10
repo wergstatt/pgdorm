@@ -82,24 +82,41 @@ def _flush_segment(
         seg_post.clear()
 
 
+_POST_UNIQUE_BARRIERS = frozenset({"add_foreign_key", "rename_constraint", "drop_constraint"})
+_POST_CREATE_INDEX_BARRIERS = frozenset({"rename_index", "drop_table", "drop_column"})
+_POST_VALIDATE_BARRIERS = frozenset(
+    {"drop_constraint", "rename_constraint", "alter_constraint_enforced"}
+)
+
+
+def _needs_post_flush(post_kinds: set[str], op_kind: str) -> bool:
+    if "drop_index" in post_kinds:
+        return True
+    if "add_unique" in post_kinds and op_kind in _POST_UNIQUE_BARRIERS:
+        return True
+    if "create_index" in post_kinds and op_kind in _POST_CREATE_INDEX_BARRIERS:
+        return True
+    return "validate_constraint" in post_kinds and op_kind in _POST_VALIDATE_BARRIERS
+
+
 def _group_steps(steps: tuple[MigrationStep, ...]) -> list[_StepGroup]:
-    """Batch transactional DDL before post steps, flushing before Python/FK barriers."""
+    """Batch transactional DDL before post steps, flushing before Python/dependency barriers."""
     groups: list[_StepGroup] = []
     seg_tx: list[tuple[int, MigrationStep]] = []
     seg_post: list[_StepGroup] = []
-    post_has_unique = False
+    post_kinds: set[str] = set()
     for idx, step in enumerate(steps):
         if isinstance(step.action, PythonAction):
             _flush_segment(groups, seg_tx, seg_post)
-            post_has_unique = False
+            post_kinds.clear()
             groups.append((True, [(idx, step)]))
         elif not step.transactional or step.separate_tx:
             seg_post.append((step.transactional, [(idx, step)]))
-            post_has_unique = post_has_unique or step.op_kind == "add_unique"
+            post_kinds.add(step.op_kind)
         else:
-            if post_has_unique and step.op_kind == "add_foreign_key":
+            if post_kinds and _needs_post_flush(post_kinds, step.op_kind):
                 _flush_segment(groups, seg_tx, seg_post)
-                post_has_unique = False
+                post_kinds.clear()
             seg_tx.append((idx, step))
     _flush_segment(groups, seg_tx, seg_post)
     return groups

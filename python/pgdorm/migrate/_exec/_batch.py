@@ -260,11 +260,18 @@ async def plan_with_snapshot(
         skip_live_check=(not live.tables and not scope.ignore_tables),
     )
     canon_desired = await canonicalize_snapshot_with_pg(pool, raw_desired)
-    # Declarative table planning manages only tables; leave unmanaged views untouched.
-    ops = diff_snapshots(replace(live, views=()), raw_desired, canonical_desired=canon_desired)
+    # Declarative table planning manages only tables; leave unmanaged objects untouched.
+    ops = diff_snapshots(
+        replace(live, views=(), functions=(), triggers=()),
+        raw_desired,
+        canonical_desired=canon_desired,
+    )
     after_snap = replace(
         canon_desired,
         extensions=tuple(sorted(set(live.extensions) | set(canon_desired.extensions))),
+        views=live.views,
+        functions=live.functions,
+        triggers=live.triggers,
     )
     return compile_plan(
         ops,

@@ -158,7 +158,7 @@ async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_
 
 <!-- dorm:wire cookbook_bulk_reconciliation_staging -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 40 statements in 11 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 42 statements in 11 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 8 statements pipelined ──
@@ -216,7 +216,7 @@ RETURNING batch_code, row_count;
 -- ── round trip 3 ──
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
-WHERE target_schema = $1 AND migration_status_type_id = $2
+WHERE target_schema = $1 AND migration_status_type_id = ANY($2)
 ORDER BY migration_id ASC;
 
 -- ── round trip 4 ──
@@ -266,7 +266,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- ── round trip 8 · 5 statements pipelined ──
+-- ── round trip 8 · 6 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -283,6 +283,16 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC;
+-- → 1 row
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -292,7 +302,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 5 rows
 
--- ── round trip 9 · 9 statements pipelined ──
+-- ── round trip 9 · 10 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -336,6 +346,10 @@ SELECT polrelid, polname
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC;
 
 -- ── round trip 10 · 2 statements pipelined ──
 UPDATE _pgdorm.migration
@@ -354,10 +368,7 @@ INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step
 VALUES ($1, $2, $3, $4, $5);
 -- → 1 affected
 
--- ── round trip 11 ──
-INSERT INTO desk.reconciliation_batch (dormitory_id, batch_code, row_count)
-VALUES ($1, $2, $3);
--- ✗ PostgreSQL rejected this round trip: SQLSTATE 23503
+-- … 1 more statements in examples/__wire__/cookbook_bulk_reconciliation_staging.sql
 ```
 
 </details>

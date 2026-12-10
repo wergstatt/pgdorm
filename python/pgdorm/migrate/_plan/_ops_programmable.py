@@ -16,6 +16,7 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     TriggerSnapshot,
     ViewSnapshot,
+    normalize_pg_type,
     sql_body_sha256,
 )
 from pgdorm.migrate._plan._op_base import (
@@ -47,6 +48,18 @@ _CREATE_FUNC_RE = re.compile(
 )
 _CREATE_TRIGGER_RE = re.compile(
     r"^CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\b", re.IGNORECASE
+)
+_PLAIN_CREATE_TRIGGER_RE = re.compile(r"^(CREATE)(\s+TRIGGER\b)", re.IGNORECASE)
+_CONSTRAINT_TRIGGER_RE = re.compile(r"^CREATE\s+CONSTRAINT\s+TRIGGER\b", re.IGNORECASE)
+_ARG_MODES = frozenset({"in", "inout", "out", "variadic"})
+_MULTI_WORD_TYPE_PREFIXES = (
+    "double precision",
+    "character varying",
+    "bit varying",
+    "timestamp ",
+    "timestamp(",
+    "time ",
+    "time(",
 )
 
 
@@ -95,6 +108,68 @@ def _upsert[T: ViewSnapshot | FunctionSnapshot | TriggerSnapshot](
 
 def _norm_args(identity_args: str) -> str:
     return " ".join(identity_args.strip().lower().split())
+
+
+def _split_arg_list(identity_args: str) -> list[str]:
+    parts: list[str] = []
+    depth, start = 0, 0
+    for idx, ch in enumerate(identity_args):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            if chunk := identity_args[start:idx].strip():
+                parts.append(chunk)
+            start = idx + 1
+    if tail := identity_args[start:].strip():
+        parts.append(tail)
+    return parts
+
+
+def _canon_one_arg(raw_arg: str) -> str:
+    tokens = raw_arg.strip().split()
+    variadic = False
+    if tokens and tokens[0].lower() in _ARG_MODES:
+        variadic = tokens[0].lower() == "variadic"
+        tokens = tokens[1:]
+    joined = " ".join(tokens)
+    if (
+        len(tokens) >= 2
+        and "(" not in tokens[0]
+        and "[" not in tokens[0]
+        and not joined.lower().startswith(_MULTI_WORD_TYPE_PREFIXES)
+    ):
+        joined = " ".join(tokens[1:])
+    norm_ty = normalize_pg_type(joined)
+    return f"variadic {norm_ty}" if variadic else norm_ty
+
+
+def _canon_identity_args(identity_args: str) -> str:
+    return ", ".join(_canon_one_arg(p) for p in _split_arg_list(identity_args))
+
+
+def _fn_sig(schema: str, name: str, identity_args: str) -> tuple[str, str, str]:
+    return (schema, name, _canon_identity_args(identity_args))
+
+
+def _find_function(
+    before: SchemaSnapshot, schema: str, name: str, identity_args: str
+) -> FunctionSnapshot | None:
+    target = _fn_sig(schema, name, identity_args)
+    return next(
+        (fn for fn in before.functions if _fn_sig(fn.schema, fn.name, fn.identity_args) == target),
+        None,
+    )
+
+
+def _as_create_or_replace_trigger(stmt: str) -> str:
+    lead = _LEAD_COMMENT_RE.match(stmt)
+    prefix_len = lead.end() if lead is not None else 0
+    head = stmt[prefix_len:]
+    if _PLAIN_CREATE_TRIGGER_RE.match(head):
+        return stmt[:prefix_len] + _PLAIN_CREATE_TRIGGER_RE.sub(r"\1 OR REPLACE\2", head, count=1)
+    return stmt
 
 
 def _find_view(
@@ -476,7 +551,10 @@ class CreateOrReplaceFunction(_CreateObjOp):
             definition=self.definition,
             body_sha256=self.body_sha256,
         )
-        return replace(snapshot, functions=_upsert(snapshot.functions, fn))
+        sig = _fn_sig(self.schema, self.name, self.identity_args)
+        kept = [f for f in snapshot.functions if _fn_sig(f.schema, f.name, f.identity_args) != sig]
+        kept.append(fn)
+        return replace(snapshot, functions=tuple(sorted(kept, key=lambda x: x.key)))
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
@@ -500,8 +578,7 @@ class CreateOrReplaceFunction(_CreateObjOp):
         )
 
     def reverse(self, before: SchemaSnapshot) -> tuple[CreateOrReplaceFunction | DropFunction]:
-        key = (self.schema, self.name, _norm_args(self.identity_args))
-        prev = next((fn for fn in before.functions if fn.key == key), None)
+        prev = _find_function(before, self.schema, self.name, self.identity_args)
         if prev is None:
             return (
                 DropFunction(
@@ -546,8 +623,15 @@ class DropFunction(_SchemaObjOp):
         )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        key = (self.schema, self.name, _norm_args(self.identity_args))
-        return replace(snapshot, functions=tuple(fn for fn in snapshot.functions if fn.key != key))
+        sig = _fn_sig(self.schema, self.name, self.identity_args)
+        return replace(
+            snapshot,
+            functions=tuple(
+                fn
+                for fn in snapshot.functions
+                if _fn_sig(fn.schema, fn.name, fn.identity_args) != sig
+            ),
+        )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
@@ -591,9 +675,8 @@ class DropFunction(_SchemaObjOp):
                 f"Cannot reverse 'drop_function' CASCADE on "
                 f"{self.schema}.{self.name}({self.identity_args})."
             )
-        key = (self.schema, self.name, _norm_args(self.identity_args))
         prev = _require_prev_def(
-            next((fn for fn in before.functions if fn.key == key), None),
+            _find_function(before, self.schema, self.name, self.identity_args),
             self.op_kind,
             f"function {self.schema}.{self.name}({self.identity_args})",
         )
@@ -658,13 +741,13 @@ class CreateOrReplaceTrigger(_CreateObjOp):
         stmt, _ = _validate_ddl(self.definition, _CREATE_TRIGGER_RE, "CreateOrReplaceTrigger")
         return (
             self._step(
-                RustCompiledDdl.legacy_routine(stmt),
+                RustCompiledDdl.legacy_routine(_as_create_or_replace_trigger(stmt)),
                 f"Create or replace trigger {self.schema}.{self.table}.{self.name}",
                 lock=LockMode.SHARE_ROW_EXCLUSIVE,
             ),
         )
 
-    def reverse(self, before: SchemaSnapshot) -> tuple[CreateOrReplaceTrigger | DropTrigger]:
+    def reverse(self, before: SchemaSnapshot) -> tuple[CreateOrReplaceTrigger | DropTrigger, ...]:
         key = (self.schema, self.table, self.name)
         prev = next((tr for tr in before.triggers if tr.key == key), None)
         if prev is None:
@@ -680,15 +763,25 @@ class CreateOrReplaceTrigger(_CreateObjOp):
         prev = _require_prev_def(
             prev, self.op_kind, f"trigger {self.schema}.{self.table}.{self.name}"
         )
-        return (
-            CreateOrReplaceTrigger(
-                schema=prev.schema,
-                table=prev.table,
-                name=prev.name,
-                definition=prev.definition,
-                body_sha256=prev.body_sha256,
-            ),
+        recreate = CreateOrReplaceTrigger(
+            schema=prev.schema,
+            table=prev.table,
+            name=prev.name,
+            definition=prev.definition,
+            body_sha256=prev.body_sha256,
         )
+        if _CONSTRAINT_TRIGGER_RE.match(_LEAD_COMMENT_RE.sub("", prev.definition)):
+            return (
+                DropTrigger(
+                    schema=prev.schema,
+                    table=prev.table,
+                    name=prev.name,
+                    if_exists=True,
+                    cascade=False,
+                ),
+                recreate,
+            )
+        return (recreate,)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

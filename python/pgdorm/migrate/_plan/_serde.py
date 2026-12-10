@@ -119,12 +119,10 @@ def req_str_pairs(data: Mapping[str, JsonValue], key: str) -> tuple[tuple[str, s
 
 
 def req_enum[E: StrEnum](
-    data: Mapping[str, JsonValue], key: str, enum_cls: type[E], *, default: E | None = None
+    data: Mapping[str, JsonValue], key: str, enum_cls: type[E], *, default: E
 ) -> E:
     if key not in data or data[key] is None:
-        if default is not None:
-            return default
-        raise MigrationError(f"Missing required enum field {key!r}")
+        return default
     raw = req_str(data, key)
     try:
         return enum_cls(raw)

@@ -16,6 +16,8 @@ from pgdorm.migrate._exec._ledger import (
 from pgdorm.migrate._exec._rollback import (
     RollbackOptions,
     RollbackStepPlan,
+    _decode_ledger_op,
+    _expected_rollback_hash,
     plan_rollback,
     rollback_schema,
 )
@@ -40,7 +42,7 @@ from pgdorm.migrate._exec._schema import (
     MigrationStatus,
     MigrationStepRecord,
 )
-from pgdorm.migrate._exec._step_exec import execute_plan
+from pgdorm.migrate._exec._step_exec import _group_steps, execute_plan
 
 __all__ = [
     "PGDORM_LEDGER_TABLES",
@@ -56,6 +58,9 @@ __all__ = [
     "MigrationStepRecord",
     "RollbackOptions",
     "RollbackStepPlan",
+    "_decode_ledger_op",
+    "_expected_rollback_hash",
+    "_group_steps",
     "abort_rollback",
     "acquire_running",
     "apply_ddl",

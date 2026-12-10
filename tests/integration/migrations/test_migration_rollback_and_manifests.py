@@ -1,5 +1,6 @@
 """Live PG 19 integration tests for tamper-sealed JSON manifests and ledger-backed rollbacks."""
 
+import asyncio
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -8,9 +9,8 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-from pgdorm._pgdorm import ForeignKeyViolationError
 from pgdorm.migrate._catalog import MigrationModeEnum
-from pgdorm.migrate._exec._ledger import acquire_running, begin_rollback, complete_rollback
+from pgdorm.migrate._exec import acquire_running, begin_rollback, complete_rollback
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Dormitory, Region, RoomCategoryType
 
@@ -438,7 +438,7 @@ async def test_nontx_concurrent_index_rollback_dirty_guard_and_locks(pg_db: Test
             pg_db, target_schema=pg_db.schema, migration_id=applied[0].migration_id
         )
     # Nonexistent migration_id exercises complete_rollback's dml_match:zero_rows branch cleanly
-    with pytest.raises(ForeignKeyViolationError):
+    with pytest.raises(pg.ForeignKeyViolationError):
         await complete_rollback(pg_db, migration_id=999_999_999, duration_ms=0, detail="missing")
 
 
@@ -500,3 +500,480 @@ async def test_cli_rollback_dry_run_execute_and_errors(
     rc = await pgm.run_cli(["rollback", "--steps", "1", "--allow-destructive", *common])
     assert rc == 0
     assert "Rolled back 1 migration(s):" in capsys.readouterr().out
+
+
+async def test_chained_rename_alter_default_rollback_drift_and_tampered_manifests(
+    pg_db: TestDB, tmp_path: Path
+) -> None:
+    region, _, _ = _local_dorm_snapshots()
+    s = pg_db.schema
+    empty = await pgm.introspect_schema(pg_db, s)
+
+    m1_ops = (pgm.CreateTable(table=region),)
+    s1 = pgm.apply_ops(empty, m1_ops)
+    p1 = pgm.compile_plan(
+        m1_ops,
+        schema=s,
+        version="20261210_310001",
+        title="init_region",
+        current_snapshot=empty,
+        target_snapshot=s1,
+    )
+    m2_ops = (
+        pgm.RenameTable(old_name="region", new_name="zone"),
+        pgm.RenameColumn(table="zone", old_name="name", new_name="label"),
+        pgm.AlterColumnType(
+            table="zone", column="label", old_type="text", new_type="character varying(120)"
+        ),
+        pgm.SetColumnDefault(table="zone", column="label", default_sql="'unnamed'"),
+    )
+    s2 = pgm.apply_ops(s1, m2_ops)
+    p2 = pgm.compile_plan(
+        m2_ops,
+        schema=s,
+        version="20261210_310002",
+        title="rename_and_alter_chain",
+        current_snapshot=s1,
+        target_snapshot=s2,
+    )
+    m3_ops = (
+        pgm.SetColumnDefault(table="zone", column="label", default_sql="'zone_default'"),
+        pgm.AlterColumnType(
+            table="zone",
+            column="label",
+            old_type="character varying(120)",
+            new_type="character varying(200)",
+        ),
+    )
+    s3 = pgm.apply_ops(s2, m3_ops)
+    p3 = pgm.compile_plan(
+        m3_ops,
+        schema=s,
+        version="20261210_310003",
+        title="widen_and_redefault",
+        current_snapshot=s2,
+        target_snapshot=s3,
+    )
+
+    # Tampered before_snapshot_hash in manifest is rejected before any DDL executes
+    tampered_before_dir = tmp_path / "tampered_before"
+    tampered_before_dir.mkdir()
+    raw_p1 = pgm.render_migration_json(p1)
+    bad_p1 = json.loads(raw_p1)
+    bad_p1["before_snapshot_hash"] = "0" * 64
+    (tampered_before_dir / f"{p1.slug}.json").write_text(json.dumps(bad_p1), encoding="utf-8")
+    tampered_m1 = pgm.discover_migrations(tampered_before_dir)
+    with pytest.raises(pgm.DriftError, match="Snapshot hash mismatch"):
+        await pgm.upgrade_schema(pg_db, tampered_m1, schema=s)
+    assert (await pgm.introspect_schema(pg_db, s)).tables == frozendict()
+
+    # Out-of-order chain hashes in a directory fail discovery with HistoryDivergenceError
+    broken_dir = tmp_path / "broken_chain"
+    broken_dir.mkdir()
+    (broken_dir / f"{p1.slug}.json").write_text(raw_p1, encoding="utf-8")
+    (broken_dir / f"{p3.slug}.json").write_text(pgm.render_migration_json(p3), encoding="utf-8")
+    with pytest.raises(pgm.HistoryDivergenceError, match="snapshot chain broken"):
+        pgm.discover_migrations(broken_dir)
+
+    # Valid BOM-prefixed JSON chain: upgrade -> multi-step rollback -> check_drift -> re-upgrade
+    chain_dir = tmp_path / "valid_chain"
+    chain_dir.mkdir()
+    (chain_dir / f"{p1.slug}.json").write_bytes(b"\xef\xbb\xbf" + raw_p1.encode("utf-8"))
+    (chain_dir / f"{p2.slug}.json").write_text(pgm.render_migration_json(p2), encoding="utf-8")
+    (chain_dir / f"{p3.slug}.json").write_text(pgm.render_migration_json(p3), encoding="utf-8")
+    discovered = pgm.discover_migrations(chain_dir)
+
+    await pgm.upgrade_schema(
+        pg_db, discovered, schema=s, allow_breaking=True, allow_destructive=True
+    )
+    rolled = await pgm.rollback_schema(
+        pg_db, steps=2, schema=s, allow_breaking=True, allow_destructive=True
+    )
+    assert [r.version for r in rolled] == [p3.version, p2.version]
+    assert (await pgm.check_drift(pg_db, schema=s)).in_sync
+
+    reapplied = await pgm.upgrade_schema(
+        pg_db, discovered, schema=s, allow_breaking=True, allow_destructive=True
+    )
+    assert [r.version for r in reapplied] == [p2.version, p3.version]
+    assert (await pgm.check_drift(pg_db, schema=s)).in_sync
+
+
+async def test_programmable_object_overwrite_and_drop_rollbacks(pg_db: TestDB) -> None:
+    region, _, _ = _local_dorm_snapshots()
+    s = pg_db.schema
+
+    # 1. Standalone function (no tables yet!) overwrite & rollback with named vs type-only args
+    fn_v1 = (
+        f'CREATE OR REPLACE FUNCTION "{s}".scale_val(x integer) RETURNS integer '
+        "LANGUAGE sql IMMUTABLE AS $$ SELECT x * 2 $$"
+    )
+    fn_v2 = (
+        f'CREATE OR REPLACE FUNCTION "{s}".scale_val(x integer) RETURNS integer '
+        "LANGUAGE sql IMMUTABLE AS $$ SELECT x * 5 $$"
+    )
+    m_fn1 = pgm.Migration(
+        version="20261210_320001",
+        title="create_fn_v1",
+        ops=(
+            pgm.CreateOrReplaceFunction(
+                schema=s, name="scale_val", identity_args="integer", definition=fn_v1
+            ),
+        ),
+    )
+    m_fn2 = pgm.Migration(
+        version="20261210_320002",
+        title="replace_fn_v2",
+        ops=(
+            pgm.CreateOrReplaceFunction(
+                schema=s, name="scale_val", identity_args="int", definition=fn_v2
+            ),
+        ),
+    )
+    await pgm.upgrade_schema(pg_db, (m_fn1, m_fn2), schema=s)
+    val_v2 = await pg_db.one(
+        pg.select_expr(pg.func(f"{s}.scale_val", pg.cast(pg.lit(7), "int4"), returns=int))
+    )
+    assert val_v2[0] == 35
+
+    await pgm.rollback_schema(pg_db, steps=1, schema=s)
+    val_v1 = await pg_db.one(
+        pg.select_expr(pg.func(f"{s}.scale_val", pg.cast(pg.lit(7), "int4"), returns=int))
+    )
+    assert val_v1[0] == 14
+    assert (await pgm.check_drift(pg_db, schema=s)).in_sync
+
+    # 2. View + Trigger + Function with tables: overwrite and drop rollbacks restore v1 cleanly
+    trg_fn = (
+        f'CREATE OR REPLACE FUNCTION "{s}".trg_region_noop() RETURNS trigger '
+        "LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$"
+    )
+    trg_v1 = (
+        f'CREATE TRIGGER trg_region_audit BEFORE INSERT ON "{s}".region '
+        f'FOR EACH ROW EXECUTE FUNCTION "{s}".trg_region_noop()'
+    )
+    trg_v2 = (
+        f'CREATE OR REPLACE TRIGGER trg_region_audit AFTER INSERT ON "{s}".region '
+        f'FOR EACH ROW EXECUTE FUNCTION "{s}".trg_region_noop()'
+    )
+    m_obj1 = pgm.Migration(
+        version="20261210_320003",
+        title="create_view_and_trigger_v1",
+        ops=(
+            pgm.CreateTable(table=region),
+            pgm.CreateOrReplaceView(
+                schema=s,
+                name="v_region_codes",
+                definition=f'SELECT region_id, code FROM "{s}".region',
+            ),
+            pgm.CreateOrReplaceFunction(
+                schema=s, name="trg_region_noop", identity_args="", definition=trg_fn
+            ),
+            pgm.CreateOrReplaceTrigger(
+                schema=s, table="region", name="trg_region_audit", definition=trg_v1
+            ),
+        ),
+    )
+    m_obj2 = pgm.Migration(
+        version="20261210_320004",
+        title="replace_view_and_trigger_v2",
+        ops=(
+            pgm.CreateOrReplaceView(
+                schema=s,
+                name="v_region_codes",
+                definition=f"SELECT region_id, code FROM \"{s}\".region WHERE code <> ''",
+            ),
+            pgm.CreateOrReplaceTrigger(
+                schema=s, table="region", name="trg_region_audit", definition=trg_v2
+            ),
+        ),
+    )
+    m_obj3 = pgm.Migration(
+        version="20261210_320005",
+        title="drop_trigger_and_fn",
+        ops=(
+            pgm.DropTrigger(schema=s, table="region", name="trg_region_audit"),
+            pgm.DropFunction(schema=s, name="scale_val", identity_args="integer"),
+        ),
+    )
+    await pgm.upgrade_schema(
+        pg_db, (m_fn1, m_obj1, m_obj2, m_obj3), schema=s, allow_destructive=True
+    )
+
+    # Rollback M_obj3 restores dropped trigger and dropped function
+    await pgm.rollback_schema(pg_db, steps=1, schema=s)
+    snap_after_drop_rb = await pgm.introspect_schema(pg_db, s)
+    assert any(tr.name == "trg_region_audit" for tr in snap_after_drop_rb.triggers)
+    assert any(fn.name == "scale_val" for fn in snap_after_drop_rb.functions)
+    assert (await pgm.check_drift(pg_db, schema=s)).in_sync
+
+    # Rollback M_obj2 restores v1 view and v1 BEFORE INSERT trigger without 42710 collision
+    await pgm.rollback_schema(pg_db, steps=1, schema=s)
+    snap_v1 = await pgm.introspect_schema(pg_db, s)
+    assert len(snap_v1.views) == 1
+    assert "WHERE" not in snap_v1.views[0].definition.upper()
+    assert len(snap_v1.triggers) == 1
+    assert "BEFORE INSERT" in snap_v1.triggers[0].definition.upper()
+    assert (await pgm.check_drift(pg_db, schema=s)).in_sync
+
+
+async def test_concurrent_index_ordering_two_phase_fk_and_rls_rollbacks(pg_db: TestDB) -> None:
+    region, dorm, _ = _local_dorm_snapshots()
+    s = pg_db.schema
+    dorm_no_fk = replace(dorm, foreign_keys=())
+    fk = dorm.foreign_keys[0]
+
+    # 1. Online CONCURRENTLY index drop executes BEFORE DropColumn on rollback (including PgBouncer)
+    m1 = pgm.Migration(
+        version="20261210_330001",
+        title="init_region_dorm_no_fk",
+        ops=(
+            pgm.CreateTable(table=region),
+            pgm.CreateTable(table=dorm_no_fk),
+            pgm.CreateIndex(
+                table="region",
+                index=pgm.IndexSnapshot(name="ix_reg_a", columns=("name",)),
+            ),
+            pgm.CreateIndex(
+                table="region",
+                index=pgm.IndexSnapshot(name="ix_reg_b", columns=("code",)),
+            ),
+        ),
+    )
+    m2 = pgm.Migration(
+        version="20261210_330002",
+        title="add_col_and_concurrent_idx",
+        ops=(
+            pgm.AddColumn(
+                table="region",
+                column=pgm.ColumnSnapshot(name="tag", pg_type="text", nullable=True),
+            ),
+            pgm.CreateIndex(
+                table="region",
+                index=pgm.IndexSnapshot(name="ix_region_tag", columns=("tag",)),
+            ),
+        ),
+    )
+    await pgm.upgrade_schema(pg_db, (m1, m2), schema=s, online=True)
+    rb_idx = await pgm.rollback_schema(
+        pg_db, steps=1, schema=s, allow_destructive=True, options=pgm.RollbackOptions(online=True)
+    )
+    steps_m2 = await pgm.migration_steps(pg_db, migration_id=rb_idx[0].migration_id)
+    assert [st.op_kind for st in steps_m2[-2:]] == ["drop_index", "drop_column"]
+    assert (await pgm.check_drift(pg_db, schema=s)).in_sync
+
+    # 2. DropIndex CONCURRENTLY + RenameIndex preserves barrier order forward and on rollback
+    m3 = pgm.Migration(
+        version="20261210_330003",
+        title="drop_idx_then_rename",
+        ops=(
+            pgm.DropIndex(table="region", name="ix_reg_a"),
+            pgm.RenameIndex(table="region", old_name="ix_reg_b", new_name="ix_reg_a"),
+        ),
+    )
+    await pgm.upgrade_schema(pg_db, (m1, m3), schema=s, online=True)
+    await pgm.rollback_schema(pg_db, steps=1, schema=s, options=pgm.RollbackOptions(online=True))
+    assert (await pgm.check_drift(pg_db, schema=s)).in_sync
+
+    # 3. Two-phase AddForeignKey (NOT VALID + VALIDATE) rollback & DropConstraint two-phase rollback
+    m4 = pgm.Migration(
+        version="20261210_330004",
+        title="add_fk_online",
+        ops=(pgm.AddForeignKey(table="dormitory", fk=fk),),
+    )
+    applied_fk = await pgm.upgrade_schema(pg_db, (m1, m4), schema=s, online=True)
+    fk_steps = await pgm.migration_steps(pg_db, migration_id=applied_fk[0].migration_id)
+    assert [st.op_kind for st in fk_steps] == ["add_foreign_key", "validate_constraint"]
+    await pgm.rollback_schema(pg_db, steps=1, schema=s, allow_breaking=True)
+    assert (await pgm.check_drift(pg_db, schema=s)).in_sync
+
+    await pgm.upgrade_schema(pg_db, (m1, m4), schema=s, online=True)
+    m5 = pgm.Migration(
+        version="20261210_330005",
+        title="drop_fk_for_rollback",
+        ops=(
+            pgm.DropConstraint(
+                table="dormitory", name=fk.name, constraint_kind=pgm.enums.ConstraintKind.FK
+            ),
+        ),
+    )
+    await pgm.upgrade_schema(pg_db, (m1, m4, m5), schema=s, online=True, allow_breaking=True)
+    await pgm.rollback_schema(pg_db, steps=1, schema=s, options=pgm.RollbackOptions(online=True))
+    assert (await pgm.check_drift(pg_db, schema=s)).in_sync
+
+    # 4. DisableRls + RevokeSchema rollback restores RLS/FORCE/Grant; DropPolicy is irreversible
+    m6 = pgm.Migration(
+        version="20261210_330006",
+        title="enable_rls_and_grant",
+        ops=(
+            pgm.EnableRls(table="region", force=True),
+            pgm.CreatePolicy(table="region", name="p_reg_iso", using_sql="true"),
+            pgm.GrantSchema(schema=s, role="pg_read_all_data"),
+        ),
+    )
+    m7 = pgm.Migration(
+        version="20261210_330007",
+        title="disable_rls_and_revoke",
+        ops=(
+            pgm.DisableRls(table="region", disable=True, no_force=True),
+            pgm.RevokeSchema(schema=s, role="pg_read_all_data"),
+        ),
+    )
+    await pgm.upgrade_schema(pg_db, (m1, m4, m6, m7), schema=s, allow_breaking=True)
+    await pgm.rollback_schema(pg_db, steps=1, schema=s)
+    snap_rls = await pgm.introspect_schema(pg_db, s)
+    assert snap_rls.tables["region"].rls_enabled is True
+    assert snap_rls.tables["region"].rls_forced is True
+    assert (await pgm.check_drift(pg_db, schema=s)).in_sync
+
+    m8 = pgm.Migration(
+        version="20261210_330008",
+        title="drop_policy_irreversible",
+        ops=(pgm.DropPolicy(table="region", name="p_reg_iso"),),
+    )
+    await pgm.upgrade_schema(pg_db, (m1, m4, m6, m8), schema=s, allow_breaking=True)
+    with pytest.raises(pgm.IrreversibleMigrationError, match="drop_policy"):
+        await pgm.plan_rollback(pg_db, steps=1, schema=s)
+
+
+async def test_run_python_failure_concurrent_rollback_toctou_and_root_extensions(
+    pg_db: TestDB,
+) -> None:
+    region, dorm, _ = _local_dorm_snapshots()
+    s = pg_db.schema
+
+    # 1. Root Python migration (before_snapshot_hash=None) rolls back cleanly with pre-existing exts
+    m_root = pgm.Migration(
+        version="20261210_340001",
+        title="root_region_and_ext",
+        ops=(pgm.CreateExtension(name="pg_trgm"), pgm.CreateTable(table=region)),
+    )
+    await pgm.upgrade_schema(pg_db, (m_root,), schema=s)
+    rb_root = await pgm.rollback_schema(pg_db, steps=1, schema=s, allow_destructive=True)
+    assert [r.version for r in rb_root] == [m_root.version]
+    assert (await pgm.introspect_schema(pg_db, s)).tables == frozendict()
+
+    # 2. Deterministic concurrent rollback lease contention & TOCTOU superseded-migration guard
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def fwd_hold(tx: pg.Transaction) -> None:
+        del tx
+
+    async def rev_hold(tx: pg.Transaction) -> None:
+        del tx
+        entered.set()
+        await release.wait()
+
+    m1 = pgm.Migration(
+        version="20261210_340002", title="m1_region", ops=(pgm.CreateTable(table=region),)
+    )
+    m2 = pgm.Migration(
+        version="20261210_340003",
+        title="m2_dorm_hold",
+        ops=(
+            pgm.CreateTable(table=dorm),
+            pgm.RunPython(name="hold", fn=fwd_hold, reverse_fn=rev_hold),
+        ),
+    )
+    applied = await pgm.upgrade_schema(pg_db, (m1, m2), schema=s)
+
+    async def _contender() -> None:
+        await entered.wait()
+        try:
+            with pytest.raises(
+                pgm.MigrationLockError, match="Another migration is currently running"
+            ):
+                await pgm.rollback_schema(
+                    pg_db, steps=1, schema=s, migrations=(m1, m2), allow_destructive=True
+                )
+        finally:
+            release.set()
+
+    rb_holder, _ = await asyncio.gather(
+        pgm.rollback_schema(pg_db, steps=1, schema=s, migrations=(m1, m2), allow_destructive=True),
+        _contender(),
+    )
+    assert [r.version for r in rb_holder] == [m2.version]
+
+    # Re-apply M2 so M1 is superseded -> begin_rollback(M1) MUST raise MigrationLockError.
+    # Also apply a revision in a sibling schema so target_schema isolation is exercised.
+    other_sch = f"{s}_sibling"
+    await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema=other_sch, if_not_exists=True))
+    try:
+        await pgm.upgrade_schema(pg_db, (m1,), schema=other_sch)
+        await pgm.upgrade_schema(pg_db, (m1, m2), schema=s)
+        with pytest.raises(pgm.MigrationLockError, match="no longer in APPLIED state"):
+            await begin_rollback(pg_db, target_schema=s, migration_id=applied[0].migration_id)
+    finally:
+        await pgm.apply_ddl(pg_db, pgm.DropSchema(schema=other_sch, if_exists=True, cascade=True))
+
+    # 3. RunPython without reverse_fn, failing single-tx reverse_fn, and failing multi-group reverse
+    async def fwd_add_col(tx: pg.Transaction) -> None:
+        await pgm.apply_ddl(
+            tx,
+            pgm.AddColumn(
+                table="region",
+                column=pgm.ColumnSnapshot(name="py_note", pg_type="text", nullable=True),
+            ),
+            schema=s,
+        )
+
+    async def rev_boom(tx: pg.Transaction) -> None:
+        await pgm.apply_ddl(tx, pgm.DropColumn(table="region", column="py_note"), schema=s)
+        raise RuntimeError("reverse_fn failure")
+
+    async def fwd_noop(tx: pg.Transaction) -> None:
+        del tx
+
+    m3_oneway = pgm.Migration(
+        version="20261210_340004",
+        title="py_no_reverse",
+        ops=(pgm.RunPython(name="oneway", fn=fwd_noop),),
+    )
+    await pgm.upgrade_schema(pg_db, (m1, m2, m3_oneway), schema=s)
+    with pytest.raises(pgm.IrreversibleMigrationError, match="no reverse_fn"):
+        await pgm.plan_rollback(pg_db, steps=1, schema=s, migrations=(m1, m2, m3_oneway))
+
+    m4_single = pgm.Migration(
+        version="20261210_340005",
+        title="py_fail_single",
+        ops=(pgm.RunPython(name="py_fail", fn=fwd_add_col, reverse_fn=rev_boom),),
+    )
+    await pgm.upgrade_schema(pg_db, (m1, m2, m3_oneway, m4_single), schema=s)
+    with pytest.raises(RuntimeError, match="reverse_fn failure"):
+        await pgm.rollback_schema(
+            pg_db, steps=1, schema=s, migrations=(m1, m2, m3_oneway, m4_single)
+        )
+    # Single-tx rollback rolled back atomically: column still present and ledger restored APPLIED
+    assert "py_note" in (await pgm.introspect_schema(pg_db, s)).tables["region"].column_map()
+    hist_single = await pgm.migration_history(pg_db, schema=s)
+    assert hist_single[-1].migration_status_type_id is pgm.MigrationStatus.APPLIED
+
+    m5_multi = pgm.Migration(
+        version="20261210_340006",
+        title="py_fail_multi",
+        ops=(
+            pgm.RunPython(name="py_noop_fail", fn=fwd_noop, reverse_fn=rev_boom),
+            pgm.AddColumn(
+                table="region",
+                column=pgm.ColumnSnapshot(name="extra_col", pg_type="text", nullable=True),
+            ),
+        ),
+    )
+    await pgm.upgrade_schema(pg_db, (m1, m2, m3_oneway, m4_single, m5_multi), schema=s)
+    with pytest.raises(RuntimeError, match="reverse_fn failure"):
+        await pgm.rollback_schema(
+            pg_db,
+            steps=1,
+            schema=s,
+            migrations=(m1, m2, m3_oneway, m4_single, m5_multi),
+            allow_destructive=True,
+        )
+    # Multi-group partial failure leaves FAILED row and blocks future rollbacks
+    hist_multi = await pgm.migration_history(pg_db, schema=s)
+    assert hist_multi[-1].migration_status_type_id is pgm.MigrationStatus.FAILED
+    with pytest.raises(pgm.HistoryDivergenceError, match="Dirty failed migration"):
+        await pgm.plan_rollback(
+            pg_db, steps=1, schema=s, migrations=(m1, m2, m3_oneway, m4_single, m5_multi)
+        )

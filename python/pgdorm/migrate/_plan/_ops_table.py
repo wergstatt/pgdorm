@@ -313,7 +313,7 @@ def _restore_table_extras(
     ):
         extras.append(
             SyncTypeTable(
-                table=table,
+                table=tbl.name,
                 schema=tbl.schema,
                 pk_column=pk_col.name,
                 pk_pg_type=pk_col.pg_type,
@@ -388,7 +388,10 @@ class DropTable(_TableOp):
                 f"Cannot reverse 'drop_table' CASCADE on {self.table!r}: "
                 "incoming foreign keys or views were cascaded."
             )
-        return (CreateTable(table=tbl), *_restore_table_extras(self.table, tbl))
+        target_ref = (
+            f"{tbl.schema}.{tbl.name}" if tbl.schema and "." not in self.table else self.table
+        )
+        return (CreateTable(table=tbl), *_restore_table_extras(target_ref, tbl))
 
 
 def _rewrite_renamed_table_snapshot(
