@@ -1,7 +1,10 @@
-# Versioned migrations: Migration, MigrationApp, render_python_migration, renames & checksums.
+# Versioned migrations: Migration, JSON manifests, automatic rollbacks, renames & checksums.
 
 import asyncio
+import json
+import tempfile
 from datetime import date, datetime
+from pathlib import Path
 from uuid import UUID
 
 import pgdorm as pg
@@ -157,10 +160,113 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
     # => re-run applied=0
 
 
+async def tamper_sealed_json_manifests(migrations: list[pgm.Migration]) -> None:
+    # Serialize tamper-sealed <slug>.json manifests, verify chain continuity, and reverse RLS ops.
+    m_init, m_rename = migrations
+    payload = m_rename.to_dict()
+    assert payload["schema_version"] == pgm.MIGRATION_JSON_SCHEMA_VERSION
+    assert pgm.Migration.from_dict(payload) == m_rename
+    raw_json = m_rename.to_json()
+    assert pgm.Migration.from_json(raw_json).checksum == m_rename.checksum
+
+    tampered_payload = json.loads(raw_json)
+    tampered_payload["title"] = "tampered_but_check_ops"
+    tampered_payload["ops"][0]["new_name"] = "hijacked_phone"
+    try:
+        pgm.Migration.from_json(json.dumps(tampered_payload))
+    except pgm.ChecksumMismatchError as exc:
+        print(f"json tamper guard: {type(exc).__name__}")
+        # => json tamper guard: ChecksumMismatchError
+
+    p_init = pgm.compile_plan(m_init.ops, schema="desk", version=m_init.version, title=m_init.title)
+    p_rename = pgm.compile_plan(
+        m_rename.ops, schema="desk", version=m_rename.version, title=m_rename.title
+    )
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        migs_dir = Path(tmp_dir)
+        (migs_dir / f"{p_init.slug}.json").write_text(
+            pgm.render_migration_json(p_init), encoding="utf-8"
+        )
+        (migs_dir / f"{p_rename.slug}.json").write_text(
+            pgm.render_migration_json(p_rename), encoding="utf-8"
+        )
+        discovered = pgm.discover_migrations(migs_dir)
+        pgm.verify_migration_chain(discovered)
+
+    sec_mig = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="lock_down_guest",
+        ops=(
+            pgm.EnableRls(table="guest", force=True),
+            pgm.CreatePolicy(table="guest", name="p_tenant", using_sql="true"),
+            pgm.GrantSchema(schema="desk", role="app_reader"),
+        ),
+    )
+    sec_rev = pgm.reverse_migration(
+        sec_mig, pgm.snapshot_from_tables(*RENAMED_TABLES, schema="desk")
+    )
+    assert isinstance(sec_rev.ops[0], pgm.RevokeSchema)
+    assert isinstance(sec_rev.ops[1], pgm.DropPolicy)
+    assert isinstance(sec_rev.ops[2], pgm.DisableRls)
+    rehydrated = pgm.op_from_dict({"op": "revoke_schema", "schema": "desk", "role": "app_reader"})
+    assert rehydrated == pgm.RevokeSchema(schema="desk", role="app_reader")
+    print(
+        f"json manifests={len(discovered)} v={pgm.MIGRATION_JSON_SCHEMA_VERSION} "
+        f"rev={[op.op_kind for op in sec_rev.ops]}"
+    )
+    # => json manifests=2 v=1 rev=['revoke_schema', 'drop_policy', 'disable_rls']
+
+
+async def automatic_ledger_rollback(pool: pg.Pool, migrations: list[pgm.Migration]) -> None:
+    # Preview and execute an atomic ledger-backed rollback, guard irreversible ops, then re-apply.
+    rb_plans: list[pgm.RollbackStepPlan] = await pgm.plan_rollback(
+        pool, steps=1, schema="desk", migrations=migrations
+    )
+    assert len(rb_plans) == 1
+    assert rb_plans[0].plan.ops[0].op_kind == "rename_column"
+
+    one_way = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="drop_old_policy",
+        ops=(pgm.DropPolicy(table="guest", name="p_legacy"),),
+    )
+    try:
+        pgm.reverse_migration(one_way, pgm.snapshot_from_tables(*RENAMED_TABLES, schema="desk"))
+    except pgm.IrreversibleMigrationError as exc:
+        print(f"irreversible guard: {type(exc).__name__}")
+        # => irreversible guard: IrreversibleMigrationError
+
+    rolled = await pgm.rollback_schema(
+        pool,
+        steps=1,
+        schema="desk",
+        migrations=migrations,
+        allow_breaking=True,
+        options=pgm.RollbackOptions(schemas=("core", "desk")),
+    )
+    guest_before = await pool.one(pg.select(Guest).where(Guest.email == "pip@borneo.org"))
+    assert rolled[0].migration_status_type_id is pgm.MigrationStatus.ROLLED_BACK
+    reapplied = await pgm.upgrade_schema(
+        pool,
+        migrations,
+        tables=RENAMED_TABLES,
+        allow_breaking=True,
+        schema="desk",
+        schemas=("core", "desk"),
+    )
+    print(
+        f"rolled_back={rolled[0].migration_status_type_id.name} "
+        f"restored_phone={guest_before.phone!r} reapplied={len(reapplied)}"
+    )
+    # => rolled_back=ROLLED_BACK restored_phone='+60-89-555-010' reapplied=1
+
+
 async def run(pool: pg.Pool) -> None:
     migs = await render_and_apply_versioned(pool)
     migs = await detect_and_apply_explicit_rename(pool, migs)
     await checksum_and_divergence_guards(pool, migs)
+    await tamper_sealed_json_manifests(migs)
+    await automatic_ledger_rollback(pool, migs)
 
 
 async def main() -> None:

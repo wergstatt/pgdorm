@@ -1,7 +1,7 @@
 # Chapter 20 — Moby's Test Lab
 
 <!-- dorm:hero -->
-**Path 5 · Chapter 20** · 🕛 Launch Day · 18:00 · ⏱ 11 min read · 🥜🥜◌◌◌
+**Path 5 · Chapter 20** · 🕛 Launch Day · 18:00 · ⏱ 12 min read · 🥜🥜◌◌◌
 
 `pool.trace()` · `tr.rtts` · `assert_uses_index()` · `compile()` · `to_svg_erd()`
 
@@ -139,10 +139,10 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 
 ## 3. The `pgdorm.testing` toolkit & template databases
 
-Beyond live traces and `EXPLAIN` proofs, `pgdorm.testing` ships first-class helpers for offline SQL assertions, deterministic snapshot normalization, single-source PostgreSQL containers, and native wire-protocol template database cloning (`Pool.create_database(..., template=)` / `Pool.drop_database(..., force=True)`):
+Beyond live traces and `EXPLAIN` proofs, `pgdorm.testing` ships first-class helpers for offline SQL assertions, deterministic snapshot normalization, single-source PostgreSQL containers, session-scoped `TemplateDatabase` cloning, per-test `isolated_db(...)`, and 1-RTT `reset_tables(...)`:
 
 <!-- dorm:code testing_your_app#verify_testing_toolkit -->
-```python title="examples/testing_your_app.py · verify_testing_toolkit" hl_lines="19 26 35"
+```python title="examples/testing_your_app.py · verify_testing_toolkit" hl_lines="19 26 44 49"
 async def verify_testing_toolkit(pool: pg.Pool) -> None:
     # 5. Offline SQL compilation & assertions with pgdorm.testing (zero DB needed).
     probe_q = (
@@ -170,16 +170,28 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
     print(f"testing helpers ready: {snapshot_ext.__name__} / {container.image}")
     # => testing helpers ready: PgdormSnapshotExtension / postgres:18-alpine
 
-    # 7. Wrap a Pool in TestDB and clone/drop an isolated template database over native wire DDL.
+    # 7. Clone a session-scoped TemplateDatabase, run 1-RTT reset_tables, and use isolated_db.
+    dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
     test_db = TestDB(pool, schema=SCHEMA)
     assert test_db.schema == SCHEMA
-    await test_db.drop_database(SCRATCH_DB, if_exists=True, force=True)
-    await test_db.create_database(SCRATCH_DB, template="template0")
-    try:
-        print(f"template DB cloned: {SCRATCH_DB} (schema={test_db.schema})")
-        # => template DB cloned: ex_testing_lab_clone (schema=ex_testing_your_app)
-    finally:
-        await test_db.drop_database(SCRATCH_DB, if_exists=True, force=True)
+    async with TemplateDatabase(dsn, tables=ACT1_TABLES) as tpl, tpl.clone() as db:
+        await seed_lisbon_dorm(db)
+        async with db.trace() as tr:
+            cleared = await reset_tables(db, *ACT1_TABLES)
+        assert tr.rtts == 1
+        assert "guest" in cleared
+        assert "species_type" not in cleared
+        assert await db.all(pg.select(Guest)) == []
+        print(
+            f"template clone reset: {len(cleared)} tables cleared in {tr.rtts} RTT "
+            f"(template_ready={tpl.name is not None})"
+        )
+        # => template clone reset: 4 tables cleared in 1 RTT (template_ready=True)
+
+    async with isolated_db(dsn, tables=(Region,)) as iso:
+        await iso.insert(Region(code="EU", name="Europe"))
+        print(f"isolated_db rows={len(await iso.all(pg.select(Region)))}")
+        # => isolated_db rows=1
 ```
 <!-- /dorm:code -->
 
@@ -188,13 +200,14 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
 - `compile_query()` and `assert_compiles()` compile queries locally in Rust and verify exact SQL, parameter OID types, and prepared-statement cacheability with zero database connection.
 - `normalize_sql_for_docs()` strips ephemeral `t_<hex>` schema prefixes so snapshots and docs stay deterministic across parallel workers, while `make_syrupy_extension()` teaches Syrupy to format typed `Table` rows, `Trace` waves, and `ExplainPlan` trees cleanly.
 - `postgres_container(image=PG18_IMAGE)` constructs a consistent PostgreSQL test container without duplicating image strings or driver flags across test suites.
-- `TestDB` wraps a `Pool` pinned to an isolated schema, and `create_database(..., template="template0")` / `drop_database(..., force=True)` clone and tear down full scratch databases over the native wire protocol — zero `psql` subprocesses required.
+- `TemplateDatabase(dsn, tables=..., setup=...)` runs your schema setup once on a dedicated template database and clones fresh isolated `TestDB` databases per test via `async with tpl.clone() as db:` (with automatic schema fallback on `42501` insufficient privilege and teardown connection-leak checks).
+- `isolated_db(dsn, tables=..., setup=...)` provisions a standalone per-test database (or fallback schema) in one context manager, and `reset_tables(pool, *tables, exclude=...)` clears mutable rows in reverse FK/CTI dependency order inside a single 1-RTT pipeline while leaving `TypeTable` lookup rows untouched.
 
 ## What PostgreSQL actually received
 
 <!-- dorm:wire testing_your_app -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 6 statements in 4 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 3 statements in 1 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 3 statements pipelined ──
@@ -212,15 +225,6 @@ WHERE email = ANY($1)
 ORDER BY last_name ASC, guest_id ASC
 /* op:desk.lookup_herd */;
 -- → 2 rows
-
--- ── round trip 2 ──
-DROP DATABASE IF EXISTS ex_testing_lab_clone WITH (FORCE);
-
--- ── round trip 3 ──
-CREATE DATABASE ex_testing_lab_clone TEMPLATE template0;
-
--- ── round trip 4 ──
-DROP DATABASE IF EXISTS ex_testing_lab_clone WITH (FORCE);
 ```
 
 </details>
@@ -228,10 +232,10 @@ DROP DATABASE IF EXISTS ex_testing_lab_clone WITH (FORCE);
 
 <!-- dorm:probes testing_your_app -->
 <details class="wire" markdown="1">
-<summary>🔬 Compiled SQL coverage probes: 4/6 branches (66.7%) across 3 queries (captured live on PostgreSQL)</summary>
+<summary>🔬 Compiled SQL coverage probes: 4/6 branches (66.7%) across 6 queries (captured live on PostgreSQL)</summary>
 
 ```sql
--- ══ query 1 · examples/testing_your_app.py:40 (verify_app_invariants) ══
+-- ══ query 1 · examples/testing_your_app.py:43 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -250,7 +254,7 @@ SELECT ARRAY[
 ]
 FROM core.dormitory;
 
--- ══ query 2 · examples/testing_your_app.py:41 (verify_app_invariants) ══
+-- ══ query 2 · examples/testing_your_app.py:44 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -269,7 +273,7 @@ SELECT ARRAY[
 ]
 FROM ops.room;
 
--- ══ query 3 · examples/testing_your_app.py:42 (verify_app_invariants) [desk.lookup_herd] ══
+-- ══ query 3 · examples/testing_your_app.py:45 (verify_app_invariants) [desk.lookup_herd] ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -289,6 +293,40 @@ SELECT ARRAY[
   count(*) FILTER (WHERE (email = ANY($2)) IS FALSE) > 0 -- [ 2] HIT
 ]
 FROM desk.guest;
+
+-- ══ query 4 · examples/testing_your_app.py:120 (verify_testing_toolkit) ══
+-- coverage: 0/0 branches (100.0%) · 1 exec
+--
+-- application SQL:
+--   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+--   FROM desk.guest
+--
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 5 · examples/testing_your_app.py:128 (verify_testing_toolkit) ══
+-- coverage: 0/0 branches (100.0%) · 1 exec
+--
+-- application SQL:
+--   INSERT INTO core.region (code, name, parent_region_id)
+--   VALUES ($1, $2, $3)
+--   RETURNING region_id, code, name, parent_region_id
+--
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 6 · examples/testing_your_app.py:129 (verify_testing_toolkit) ══
+-- coverage: 0/0 branches (100.0%) · 1 exec
+--
+-- application SQL:
+--   SELECT region_id, code, name, parent_region_id
+--   FROM core.region
+--
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
 ```
 
 </details>

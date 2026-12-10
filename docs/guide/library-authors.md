@@ -143,7 +143,10 @@ Host applications frequently run behind PgBouncer or Supavisor in transaction-po
 Install the optional `pgdorm[testing]` extra in your package's dev dependencies to reuse `pgdorm`'s zero-mock PostgreSQL test harness in your own `conftest.py` (see [Typing & Testing Reference](../reference/typing-and-testing.md)):
 
 - **`PG18_IMAGE`** & **`postgres_container(...)`**: Launches a stock PostgreSQL container at the supported baseline (lazy-imports `testcontainers`).
-- **`TestDB`**: Per-test isolated schema fixture (`t_<hex>`) so parallel pytest workers never collide.
+- **`TemplateDatabase(dsn, tables=..., setup=...)`**: Runs schema creation and seed setup once on a session-scoped template database, then exposes `async with tpl.clone() as db:` for fast per-test isolated databases (with automatic schema fallback on `42501` and teardown connection-leak checks).
+- **`isolated_db(dsn, tables=..., setup=...)`**: Single-test async context manager that provisions an isolated `TestDB` database (or fallback schema), warns on leaked connections at teardown, and cleans up automatically (`keep_on_failure=True` for debugging).
+- **`reset_tables(pool, *tables, exclude=...)`**: Clears all rows from mutable tables in reverse foreign-key and CTI dependency order inside a single 1-RTT pipeline (skipping `TypeTable`, `View`, and `read_only=True` tables, and nulling nullable self-FKs first).
+- **`TestDB`**: Per-test isolated `Pool` subclass pinned to an isolated database or schema (`t_<hex>`) so parallel pytest workers never collide.
 - **`assert_compiles(query, expected_sql)`**: Fast, zero-Docker unit assertion for verifying compiled SQL shapes.
 - **`make_syrupy_extension(...)`**: Deterministic snapshot extension for pinning SQL and `EXPLAIN` plans in CI.
 

@@ -1,9 +1,9 @@
 -- pgdorm coverage probes · example `testing_your_app`
 -- Captured live from PostgreSQL by tests/docs/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/docs/test_examples.py --update-examples
--- summary: 4/6 branches (66.7%) · 3 queries · 0 branchless · 0 unprobeable · 0 probe errors
+-- summary: 4/6 branches (66.7%) · 6 queries · 3 branchless · 0 unprobeable · 0 probe errors
 
--- ══ query 1 · examples/testing_your_app.py:40 (verify_app_invariants) ══
+-- ══ query 1 · examples/testing_your_app.py:43 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -22,7 +22,7 @@ SELECT ARRAY[
 ]
 FROM core.dormitory;
 
--- ══ query 2 · examples/testing_your_app.py:41 (verify_app_invariants) ══
+-- ══ query 2 · examples/testing_your_app.py:44 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -41,7 +41,7 @@ SELECT ARRAY[
 ]
 FROM ops.room;
 
--- ══ query 3 · examples/testing_your_app.py:42 (verify_app_invariants) [desk.lookup_herd] ══
+-- ══ query 3 · examples/testing_your_app.py:45 (verify_app_invariants) [desk.lookup_herd] ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -61,3 +61,37 @@ SELECT ARRAY[
   count(*) FILTER (WHERE (email = ANY($2)) IS FALSE) > 0 -- [ 2] HIT
 ]
 FROM desk.guest;
+
+-- ══ query 4 · examples/testing_your_app.py:120 (verify_testing_toolkit) ══
+-- coverage: 0/0 branches (100.0%) · 1 exec
+--
+-- application SQL:
+--   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+--   FROM desk.guest
+--
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 5 · examples/testing_your_app.py:128 (verify_testing_toolkit) ══
+-- coverage: 0/0 branches (100.0%) · 1 exec
+--
+-- application SQL:
+--   INSERT INTO core.region (code, name, parent_region_id)
+--   VALUES ($1, $2, $3)
+--   RETURNING region_id, code, name, parent_region_id
+--
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 6 · examples/testing_your_app.py:129 (verify_testing_toolkit) ══
+-- coverage: 0/0 branches (100.0%) · 1 exec
+--
+-- application SQL:
+--   SELECT region_id, code, name, parent_region_id
+--   FROM core.region
+--
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
