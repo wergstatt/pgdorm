@@ -294,25 +294,18 @@ def check_table_constraints(
             f"{len(uncovered)} FK(s) on {tname} ({fk_cols}) lack a covering B-tree index; "
             "adoption adds FK indexes automatically.",
         )
-    for fk in tbl.foreign_keys:
-        if not fk.validated:
+    for label, name, validated in (
+        *(("FK", fk.name, fk.validated) for fk in tbl.foreign_keys),
+        *(("CHECK", chk.name, chk.validated) for chk in tbl.checks),
+    ):
+        if not validated:
             _add(
                 findings,
                 "UNVALIDATED_CONSTRAINT",
                 "constraint",
-                fk.name,
+                name,
                 tname,
-                f"FK {fk.name!r} on {tname!r} is NOT VALID.",
-            )
-    for chk in tbl.checks:
-        if not chk.validated:
-            _add(
-                findings,
-                "UNVALIDATED_CONSTRAINT",
-                "constraint",
-                chk.name,
-                tname,
-                f"CHECK {chk.name!r} on {tname!r} is NOT VALID.",
+                f"{label} {name!r} on {tname!r} is NOT VALID.",
             )
     for idx in tbl.indexes:
         if not idx.valid:
@@ -345,6 +338,22 @@ def _is_lookup_code_type(pg_type: str) -> bool:
     return width.isdigit() and int(width) <= _MAX_LOOKUP_CODE_VARCHAR
 
 
+def _find_lookup_code_col(tbl: TableSnapshot, pk_name: str) -> ColumnSnapshot | None:
+    unique_single = {uq.columns[0] for uq in tbl.unique_constraints if len(uq.columns) == 1} | {
+        idx.columns[0]
+        for idx in tbl.indexes
+        if idx.unique and idx.where_sql is None and len(idx.columns) == 1
+    }
+    return next(
+        (
+            c
+            for c in tbl.columns
+            if c.name != pk_name and c.name in unique_single and _is_lookup_code_type(c.pg_type)
+        ),
+        None,
+    )
+
+
 def _candidate_for_table(
     tname: str, tbl: TableSnapshot, refs: tuple[str, ...], row_count: int | None = None
 ) -> TypeTableCandidate | None:
@@ -358,19 +367,7 @@ def _candidate_for_table(
     if len(pk_cols) != 1 or pk_cols[0].pg_type not in _LOOKUP_PK_TYPES:
         return None
     pk_col = pk_cols[0]
-    unique_single = {uq.columns[0] for uq in tbl.unique_constraints if len(uq.columns) == 1} | {
-        idx.columns[0]
-        for idx in tbl.indexes
-        if idx.unique and idx.where_sql is None and len(idx.columns) == 1
-    }
-    code_col = next(
-        (
-            c
-            for c in tbl.columns
-            if c.name != pk_col.name and c.name in unique_single and _is_lookup_code_type(c.pg_type)
-        ),
-        None,
-    )
+    code_col = _find_lookup_code_col(tbl, pk_col.name)
     if code_col is None or (not refs and not tname.endswith(("_type", "_types"))):
         return None
     is_small = len(tbl.columns) <= 4 and code_col.name.lower() in _LOOKUP_CODE_NAMES
@@ -389,15 +386,21 @@ def _candidate_for_table(
     )
 
 
+def _collect_incoming_fks(snapshot: SchemaSnapshot, ignored: set[str]) -> dict[str, set[str]]:
+    incoming: dict[str, set[str]] = defaultdict(set)
+    for tname, tbl in snapshot.tables.items():
+        if tname in ignored:
+            continue
+        for fk in tbl.foreign_keys:
+            if (fk.ref_schema or snapshot.schema) == snapshot.schema and fk.ref_table != tname:
+                incoming[fk.ref_table].add(tname)
+    return incoming
+
+
 def detect_type_table_candidates(
     snapshot: SchemaSnapshot, ignored: set[str], *, row_estimates: Mapping[str, int] = frozendict()
 ) -> tuple[TypeTableCandidate, ...]:
-    incoming: dict[str, set[str]] = defaultdict(set)
-    for tname, tbl in snapshot.tables.items():
-        if tname not in ignored:
-            for fk in tbl.foreign_keys:
-                if (fk.ref_schema or snapshot.schema) == snapshot.schema and fk.ref_table != tname:
-                    incoming[fk.ref_table].add(tname)
+    incoming = _collect_incoming_fks(snapshot, ignored)
     return tuple(
         cand
         for tname in sorted(snapshot.tables)

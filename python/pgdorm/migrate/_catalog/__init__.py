@@ -28,8 +28,11 @@ from pgdorm.migrate._catalog._ext_filter import (
 from pgdorm.migrate._catalog._from_pg import introspect_schema, introspect_schemas
 from pgdorm.migrate._catalog._from_tables import snapshot_from_tables
 from pgdorm.migrate._catalog._models import (
+    CHAR_LEN_RE,
+    NUMERIC_PREC_RE,
     PG_MAX_IDENT_BYTES,
     PGDORM_SCHEMA,
+    VARCHAR_LEN_RE,
     AdoptionTargetError,
     CheckSnapshot,
     ChecksumMismatchError,
@@ -110,8 +113,11 @@ from pgdorm.migrate._catalog._snapshot import (
 from pgdorm.migrate._catalog._view_deps import ViewDependencySnapshot
 
 __all__ = [
+    "CHAR_LEN_RE",
+    "NUMERIC_PREC_RE",
     "PGDORM_SCHEMA",
     "PG_MAX_IDENT_BYTES",
+    "VARCHAR_LEN_RE",
     "AdoptionTargetError",
     "CheckSnapshot",
     "ChecksumMismatchError",

@@ -172,6 +172,13 @@ def test_explain_plan_structure_summary_and_snapshot_serializer() -> None:
     rendered = ext.serialize(plan)
     assert rendered.startswith("ExplainPlan(")
     assert '"t_0123456789ab"' not in rendered
+    with pytest.raises(ValueError, match="Invalid EXPLAIN"):
+        pgt.ExplainPlan("SELECT 1", "{}")
+    with pytest.raises(ValueError, match="Invalid EXPLAIN"):
+        pgt.ExplainPlan("SELECT 1", "[{}]")
+    minimal = pgt.ExplainPlan("SELECT 1", '[{"Plan": {"Node Type": "Result", "Plans": ["skip"]}}]')
+    assert minimal.total_cost == 0.0
+    assert minimal.root.plans == ()
 
 
 def test_postgres_container_helper_and_lazy_import(monkeypatch: pytest.MonkeyPatch) -> None:

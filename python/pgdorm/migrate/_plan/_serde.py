@@ -1,17 +1,21 @@
-"""Strict JSON deserialization and pre-state lookup helpers for `MigrationOp`."""
+"""Strict JSON deserialization helpers for `MigrationOp`."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import fields
 from enum import StrEnum
+from functools import cache
+from types import UnionType
+from typing import Protocol, get_args, get_type_hints, runtime_checkable
 
-from pgdorm.migrate._catalog import (
-    ColumnSnapshot,
-    IrreversibleMigrationError,
-    MigrationError,
-    SchemaSnapshot,
-    TableSnapshot,
-)
-from pgdorm.migrate._plan._op_base import resolve_table_key
+from pgdorm.migrate._catalog import MigrationError
 from pgdorm.model import JsonValue
+
+type _FieldDecoder = Callable[[Mapping[str, JsonValue]], object]
+
+
+@runtime_checkable
+class _FromDictClass(Protocol):
+    def from_dict(self, data: Mapping[str, JsonValue]) -> object: ...
 
 
 def req_str(data: Mapping[str, JsonValue], key: str) -> str:
@@ -130,30 +134,63 @@ def req_enum[E: StrEnum](
         raise MigrationError(f"Invalid {enum_cls.__name__} value for {key!r}: {raw!r}") from exc
 
 
-def lookup_before_table(
-    before: SchemaSnapshot, table: str, *, schema: str | None = None
-) -> TableSnapshot | None:
-    return before.tables.get(resolve_table_key(before, table, schema))
+def _unwrap_optional(ann: object) -> tuple[object, bool]:
+    if isinstance(ann, UnionType):
+        return get_args(ann)[0], True
+    return ann, False
 
 
-def require_before_table(
-    before: SchemaSnapshot, table: str, op_kind: str, *, schema: str | None = None
-) -> TableSnapshot:
-    tbl = lookup_before_table(before, table, schema=schema)
-    if tbl is None:
-        raise IrreversibleMigrationError(
-            f"Cannot reverse {op_kind!r}: table {table!r} is missing from before snapshot."
-        )
-    return tbl
+def _str_decoder(name: str, is_opt: bool, default: object) -> _FieldDecoder:
+    if is_opt:
+        return lambda d: opt_str(d, name)
+    if isinstance(default, str):
+        return lambda d: req_str_default(d, name, default=default)
+    return lambda d: req_str(d, name)
 
 
-def require_before_column(
-    before: SchemaSnapshot, table: str, column: str, op_kind: str
-) -> tuple[TableSnapshot, ColumnSnapshot]:
-    tbl = require_before_table(before, table, op_kind)
-    col = tbl.column_map().get(column)
-    if col is None:
-        raise IrreversibleMigrationError(
-            f"Cannot reverse {op_kind!r}: column {table}.{column} is missing from before snapshot."
-        )
-    return tbl, col
+def _scalar_decoder(name: str, base: object, is_opt: bool, default: object) -> _FieldDecoder | None:
+    if base is str:
+        return _str_decoder(name, is_opt, default)
+    if base is bool:
+        if is_opt:
+            return lambda d: opt_bool(d, name)
+        bool_default = default if isinstance(default, bool) else None
+        return lambda d: req_bool(d, name, default=bool_default)
+    if base is int:
+        return (lambda d: opt_int(d, name)) if is_opt else (lambda d: req_int(d, name))
+    return None
+
+
+def _decoder_for_field(name: str, ann: object, default: object) -> _FieldDecoder:
+    base, is_opt = _unwrap_optional(ann)
+    if (scalar := _scalar_decoder(name, base, is_opt, default)) is not None:
+        return scalar
+    if base == tuple[str, ...]:
+        tup_default: tuple[str, ...] | None = () if default == () else None
+        return lambda d: req_str_tuple(d, name, default=tup_default)
+    if base == tuple[tuple[str, str], ...]:
+        return lambda d: req_str_pairs(d, name)
+    if isinstance(base, type) and issubclass(base, StrEnum) and isinstance(default, base):
+        return lambda d: req_enum(d, name, base, default=default)
+    if isinstance(base, _FromDictClass):
+        if is_opt:
+            return lambda d: base.from_dict(m) if (m := opt_mapping(d, name)) is not None else None
+        return lambda d: base.from_dict(req_mapping(d, name))
+    raise TypeError(f"Unsupported op field {name!r}: {ann!r}")  # pragma: no cover
+
+
+_EMPTY_DEFAULTS: frozendict[str, object] = frozendict()
+
+
+@cache
+def _field_decoders(cls: type[object]) -> tuple[tuple[str, _FieldDecoder], ...]:
+    hints = get_type_hints(cls)
+    defaults: Mapping[str, object] = getattr(cls, "_from_dict_defaults", _EMPTY_DEFAULTS)
+    return tuple(
+        (f.name, _decoder_for_field(f.name, hints[f.name], defaults.get(f.name, f.default)))
+        for f in fields(cls)  # ty: ignore[invalid-argument-type]
+    )
+
+
+def decode_op_fields(cls: type[object], data: Mapping[str, JsonValue]) -> dict[str, object]:
+    return {name: dec(data) for name, dec in _field_decoders(cls)}

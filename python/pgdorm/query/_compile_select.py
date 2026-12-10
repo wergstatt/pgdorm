@@ -1,5 +1,5 @@
 from dataclasses import replace
-from typing import Self, assert_never
+from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr
 from pgdorm.enums import SetOpKind
@@ -13,6 +13,8 @@ from pgdorm.model import (
     QueryBuildError,
     StiVariantInfo,
     Table,
+    _SubqueryCarrierExpr,
+    and_,
 )
 from pgdorm.query._compile_specs import (
     JoinCompileSpec,
@@ -76,11 +78,7 @@ def compile_create_partition(
 
 
 def and_filter(base: Expr[bool] | None, extra: Expr[bool] | None) -> Expr[bool] | None:
-    if base is None or extra is None:
-        return extra if base is None else base
-    combined = base & extra
-    subs = (*getattr(base, "_subqueries", ()), *getattr(extra, "_subqueries", ()))
-    return _SubqueryExpr(combined._rust, subqueries=subs) if subs else combined
+    return and_(base, extra)
 
 
 def relation_filter(
@@ -385,28 +383,7 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
     )
 
 
-class _SubqueryExpr[T](Expr[T]):
-    __slots__ = ("_subqueries",)
-    _subqueries: tuple[Select[object], ...]
-
-    def __init__(
-        self,
-        rust: RustExpr,
-        *,
-        subqueries: tuple[Select[object], ...],
-        pg_type: str | None = None,
-        alias: str | None = None,
-    ) -> None:
-        super().__init__(rust, pg_type=pg_type, alias=alias)
-        self._subqueries = subqueries
-
-    def alias(self, name: str) -> Self:
-        return type(self)(
-            self._rust, subqueries=self._subqueries, pg_type=self._pg_type, alias=name
-        )
-
-
-class ScalarExpr[T](_SubqueryExpr[T]):
+class ScalarExpr[T](_SubqueryCarrierExpr[T, Select[object]]):
     """Typed scalar subquery expression usable in queries and `@pg.function` bodies."""
 
     __slots__ = ()
@@ -417,19 +394,19 @@ class ScalarExpr[T](_SubqueryExpr[T]):
 
 
 def exists[RetT](sub: Select[RetT]) -> Expr[bool]:
-    return _SubqueryExpr(
+    return _SubqueryCarrierExpr(
         RustExpr.exists(compile_select(sub, search_path=None), False), subqueries=(sub,)
     )
 
 
 def not_exists[RetT](sub: Select[RetT]) -> Expr[bool]:
-    return _SubqueryExpr(
+    return _SubqueryCarrierExpr(
         RustExpr.exists(compile_select(sub, search_path=None), True), subqueries=(sub,)
     )
 
 
 def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr[PgValue]:
-    return _SubqueryExpr(
+    return _SubqueryCarrierExpr(
         RustExpr.scalar_subquery(compile_select(sub, search_path=None)),
         subqueries=(sub,),
         pg_type=pg_type,
@@ -455,9 +432,8 @@ def scalar[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> ScalarExpr
 def _in_subquery_expr[RetT](
     lhs: ColBase | ExprBase, sub: Select[RetT], *, negated: bool
 ) -> Expr[bool]:
-    lhs_rust = lhs._rust_col() if isinstance(lhs, ColBase) else lhs._rust
-    return _SubqueryExpr(
-        RustExpr.in_subquery(lhs_rust, compile_select(sub, search_path=None), negated),
+    return _SubqueryCarrierExpr(
+        RustExpr.in_subquery(lhs._to_rust_value(), compile_select(sub, search_path=None), negated),
         subqueries=(sub,),
     )
 

@@ -104,6 +104,15 @@ def resolve_effective_comment(comment: str | None, volatility_override: str | No
     return reason if comment is None else f"{comment} (volatility override: {reason})"
 
 
+def iter_sql_callee_names(sql: str) -> tuple[str, ...]:
+    stripped_lower = _SINGLE_QUOTED_RE.sub("''", sql).lower()
+    return tuple(
+        name
+        for match in _CALL_IDENT_RE.finditer(stripped_lower)
+        if (name := match.group(1)) not in _NON_FUNC_CALL_TOKENS
+    )
+
+
 def _iter_untracked_sql_calls(stripped_lower: str, tracked: frozenset[str]) -> tuple[str, ...]:
     out: list[str] = []
     for match in _CALL_IDENT_RE.finditer(stripped_lower):

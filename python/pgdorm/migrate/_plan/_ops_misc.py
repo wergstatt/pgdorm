@@ -26,22 +26,15 @@ from pgdorm.migrate._plan._op_base import (
     dep_absent,
     hazard,
     ident_len_hazards,
+    lookup_before_table,
     parse_seed_pk,
+    require_before_column,
+    require_before_table,
     require_table,
     split_table,
     with_table,
 )
-from pgdorm.migrate._plan._serde import (
-    lookup_before_table,
-    opt_str,
-    req_bool,
-    req_enum,
-    req_str,
-    req_str_default,
-    req_str_pairs,
-    require_before_column,
-    require_before_table,
-)
+from pgdorm.migrate._plan._serde import opt_str, req_str
 from pgdorm.migrate.enums import GrantScope
 from pgdorm.model import EXTENSION_SCHEMA, JsonValue, SchemaLintError
 from pgdorm.runtime import Transaction
@@ -101,17 +94,6 @@ class SyncTypeTable(_TableOp):
     pk_pg_type: str
     seeds: tuple[tuple[str, str], ...]
     prune: bool = False
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> SyncTypeTable:
-        return cls(
-            table=req_str(data, "table"),
-            schema=opt_str(data, "schema"),
-            pk_column=req_str(data, "pk_column"),
-            pk_pg_type=req_str(data, "pk_pg_type"),
-            seeds=req_str_pairs(data, "seeds"),
-            prune=req_bool(data, "prune", default=False),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind, schema=self.schema)
@@ -208,18 +190,6 @@ class BackfillEnumFk(_TableOp):
     schema: str | None = None
     type_schema: str | None = None
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> BackfillEnumFk:
-        return cls(
-            table=req_str(data, "table"),
-            fk_col=req_str(data, "fk_col"),
-            old_col=req_str(data, "old_col"),
-            type_table=req_str(data, "type_table"),
-            type_pk=req_str(data, "type_pk"),
-            schema=opt_str(data, "schema"),
-            type_schema=opt_str(data, "type_schema"),
-        )
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         require_table(snapshot, self.table, self.op_kind, schema=self.schema)
         return snapshot
@@ -283,10 +253,6 @@ class AnalyzeTable(_TableOp):
     op_kind: ClassVar[str] = "analyze_table"
     table: str
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> AnalyzeTable:
-        return cls(table=req_str(data, "table"))
-
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff, bare = split_table(self.table, ctx.schema)
         ddl = RustCompiledDdl.analyze_table(eff, bare)
@@ -318,16 +284,6 @@ class RepackTable(_TableOp):
     using_index: str | None = None
     analyze: bool = True
     schema: str | None = None
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> RepackTable:
-        return cls(
-            table=req_str(data, "table"),
-            concurrently=req_bool(data, "concurrently", default=True),
-            using_index=opt_str(data, "using_index"),
-            analyze=req_bool(data, "analyze", default=True),
-            schema=opt_str(data, "schema"),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         require_table(snapshot, self.table, self.op_kind, schema=self.schema)
@@ -396,10 +352,6 @@ class EnableRls(_TableOp):
     table: str
     force: bool = True
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> EnableRls:
-        return cls(table=req_str(data, "table"), force=req_bool(data, "force", default=True))
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         if (tbl := lookup_before_table(snapshot, self.table)) is None:
             return snapshot
@@ -443,14 +395,6 @@ class DisableRls(_TableOp):
     table: str
     disable: bool = True
     no_force: bool = True
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DisableRls:
-        return cls(
-            table=req_str(data, "table"),
-            disable=req_bool(data, "disable", default=True),
-            no_force=req_bool(data, "no_force", default=True),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         if (tbl := lookup_before_table(snapshot, self.table)) is None:
@@ -514,15 +458,6 @@ class CreatePolicy(_TableOp):
     using_sql: str
     with_check_sql: str | None = None
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreatePolicy:
-        return cls(
-            table=req_str(data, "table"),
-            name=req_str(data, "name"),
-            using_sql=req_str(data, "using_sql"),
-            with_check_sql=opt_str(data, "with_check_sql"),
-        )
-
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         if (tbl := lookup_before_table(snapshot, self.table)) is None:
             return snapshot
@@ -559,14 +494,6 @@ class DropPolicy(_TableOp):
     table: str
     name: str
     if_exists: bool = True
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropPolicy:
-        return cls(
-            table=req_str(data, "table"),
-            name=req_str(data, "name"),
-            if_exists=req_bool(data, "if_exists", default=True),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         if (tbl := lookup_before_table(snapshot, self.table)) is None:
@@ -617,14 +544,6 @@ class GrantSchema(_BaseOp):
     def __post_init__(self) -> None:
         _require_enum(self.scope, GrantScope, param="scope")
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> GrantSchema:
-        return cls(
-            schema=req_str(data, "schema"),
-            role=req_str(data, "role"),
-            scope=req_enum(data, "scope", GrantScope, default=GrantScope.SCHEMA_USAGE),
-        )
-
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         ddl = RustCompiledDdl.grant_schema(self.schema, self.role, self.scope)
         return (
@@ -647,14 +566,6 @@ class RevokeSchema(_BaseOp):
 
     def __post_init__(self) -> None:
         _require_enum(self.scope, GrantScope, param="scope")
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> RevokeSchema:
-        return cls(
-            schema=req_str(data, "schema"),
-            role=req_str(data, "role"),
-            scope=req_enum(data, "scope", GrantScope, default=GrantScope.SCHEMA_USAGE),
-        )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
@@ -694,16 +605,6 @@ class DropSequence(_BaseOp):
     column: str | None = None
     if_exists: bool = True
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropSequence:
-        return cls(
-            name=req_str(data, "name"),
-            seq_schema=opt_str(data, "seq_schema"),
-            table=opt_str(data, "table"),
-            column=opt_str(data, "column"),
-            if_exists=req_bool(data, "if_exists", default=True),
-        )
-
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:  # pragma: no cover - exercised by live PG serial tests
@@ -730,15 +631,9 @@ class DropSequence(_BaseOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetTablePersistence(_TableOp):
     op_kind: ClassVar[str] = "set_table_persistence"
+    _from_dict_defaults: ClassVar[frozendict[str, object]] = frozendict({"unlogged": False})
     table: str
     unlogged: bool
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> SetTablePersistence:
-        return cls(
-            table=req_str(data, "table"),
-            unlogged=req_bool(data, "unlogged", default=False),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -911,13 +806,6 @@ class CreateExtension(_BaseOp):
     op_kind: ClassVar[str] = "create_extension"
     name: str
     schema: str = EXTENSION_SCHEMA
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateExtension:
-        return cls(
-            name=req_str(data, "name"),
-            schema=req_str_default(data, "schema", default=EXTENSION_SCHEMA),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         return replace(snapshot, extensions=tuple(sorted({*snapshot.extensions, self.name})))

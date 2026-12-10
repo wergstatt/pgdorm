@@ -165,7 +165,7 @@ _VALUE_PG_TYPES: frozendict[object, str] = frozendict(
 )
 
 
-def _infer_scalar_pg_type(value: PgValue) -> str:
+def _infer_scalar_pg_type(value: object) -> str:
     if isinstance(value, Enum):
         return _infer_scalar_pg_type(value.value)
     return _VALUE_PG_TYPES.get(type(value), "text")

@@ -1,13 +1,15 @@
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, Self
 from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledDdl, create_extension_ddl, lookup_builtin_func
 from pgdorm.enums import IndexMethod, IndexOrder, OnDelete, Volatility
 from pgdorm.migrate._catalog import (
+    NUMERIC_PREC_RE,
     PG_MAX_IDENT_BYTES,
+    VARCHAR_LEN_RE,
     ColumnSnapshot,
     CreateIndexDdlSpec,
     DdlAction,
@@ -27,50 +29,16 @@ from pgdorm.migrate._catalog import (
     validate_opclass,
     validate_sql_fragment,
 )
+from pgdorm.migrate._plan._serde import decode_op_fields
 from pgdorm.migrate.enums import DependencyState
-from pgdorm.model import EXTENSION_SCHEMA, DdlFkSpec
-from pgdorm.routine import registered_functions
+from pgdorm.model import EXTENSION_SCHEMA, DdlFkSpec, JsonValue
+from pgdorm.routine import iter_sql_callee_names, registered_functions
 
 type _SeqDataType = Literal["smallint", "integer", "bigint"]
 
 _NEXTVAL_RE = re.compile(r"^\s*nextval\(\s*'((?:[^']|'')+)'(?:::regclass)?\s*\)\s*$", re.IGNORECASE)
 _IDENT_PART_RE = re.compile(r'"((?:[^"]|"")+)"|([^".\s]+)')
 _IDENT_RE = re.compile(r'"([^"]+)"|\b([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
-_SINGLE_QUOTED_RE = re.compile(r"'(?:[^']|'')*'")
-_CALL_IDENT_RE = re.compile(r"\b([a-z_][a-z0-9_$]*(?:\.[a-z_][a-z0-9_$]*)?)\s*\(", re.IGNORECASE)
-_NON_FUNC_CALL_TOKENS = frozenset(
-    {
-        "all",
-        "and",
-        "any",
-        "array",
-        "bit",
-        "case",
-        "cast",
-        "char",
-        "character",
-        "decimal",
-        "double",
-        "exists",
-        "float",
-        "in",
-        "interval",
-        "not",
-        "numeric",
-        "or",
-        "row",
-        "some",
-        "time",
-        "timestamp",
-        "timestamptz",
-        "values",
-        "varbit",
-        "varchar",
-        "varying",
-    }
-)
-_VARCHAR_LEN_RE = re.compile(r"^character varying\((\d+)\)$")
-_NUMERIC_PREC_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
 
 _SEQ_DATA_TYPES: frozendict[str, _SeqDataType] = frozendict(
     {
@@ -210,9 +178,8 @@ def expr_referenced_columns(expr_sql: str, known_columns: set[str]) -> frozenset
     )
 
 
-def _is_non_volatile_callee(raw_name: str) -> bool:
-    lower = raw_name.lower()
-    if lower in _NON_FUNC_CALL_TOKENS or lookup_builtin_func(lower) is not None:
+def _is_non_volatile_callee(lower: str) -> bool:
+    if lookup_builtin_func(lower) is not None:
         return True
     reg = registered_functions()
     key = lower if "." in lower else f"public.{lower}"
@@ -226,29 +193,28 @@ def _is_non_volatile_callee(raw_name: str) -> bool:
 def is_volatile_default(default_sql: str | None) -> bool:
     if not default_sql:
         return False
-    stripped = _SINGLE_QUOTED_RE.sub("''", default_sql)
-    return any(not _is_non_volatile_callee(m.group(1)) for m in _CALL_IDENT_RE.finditer(stripped))
+    return any(not _is_non_volatile_callee(name) for name in iter_sql_callee_names(default_sql))
 
 
 def _is_safe_varchar_widening(old_n: str, new_n: str) -> bool:
     if old_n == "character varying" and new_n == "text":
         return True
-    old_vc = _VARCHAR_LEN_RE.match(old_n)
+    old_vc = VARCHAR_LEN_RE.match(old_n)
     if not old_vc:
         return False
     if new_n == "text":
         return True
-    new_vc = _VARCHAR_LEN_RE.match(new_n)
+    new_vc = VARCHAR_LEN_RE.match(new_n)
     return bool(new_vc and int(new_vc.group(1)) >= int(old_vc.group(1)))
 
 
 def _is_safe_numeric_widening(old_n: str, new_n: str) -> bool:
-    old_num = _NUMERIC_PREC_RE.match(old_n)
+    old_num = NUMERIC_PREC_RE.match(old_n)
     if not old_num:
         return False
     if new_n == "numeric":
         return True
-    new_num = _NUMERIC_PREC_RE.match(new_n)
+    new_num = NUMERIC_PREC_RE.match(new_n)
     if not new_num:
         return False
     return int(new_num.group(2) or 0) == int(old_num.group(2) or 0) and int(
@@ -297,6 +263,35 @@ def require_table(
     if tbl is None:
         raise MigrationError(f"Cannot apply {op_kind}: table {table!r} does not exist")
     return tbl
+
+
+def lookup_before_table(
+    before: SchemaSnapshot, table: str, *, schema: str | None = None
+) -> TableSnapshot | None:
+    return before.tables.get(resolve_table_key(before, table, schema))
+
+
+def require_before_table(
+    before: SchemaSnapshot, table: str, op_kind: str, *, schema: str | None = None
+) -> TableSnapshot:
+    tbl = lookup_before_table(before, table, schema=schema)
+    if tbl is None:
+        raise IrreversibleMigrationError(
+            f"Cannot reverse {op_kind!r}: table {table!r} is missing from before snapshot."
+        )
+    return tbl
+
+
+def require_before_column(
+    before: SchemaSnapshot, table: str, column: str, op_kind: str
+) -> tuple[TableSnapshot, ColumnSnapshot]:
+    tbl = require_before_table(before, table, op_kind)
+    col = tbl.column_map().get(column)
+    if col is None:
+        raise IrreversibleMigrationError(
+            f"Cannot reverse {op_kind!r}: column {table}.{column} is missing from before snapshot."
+        )
+    return tbl, col
 
 
 def with_table(snap: SchemaSnapshot, tbl: TableSnapshot) -> SchemaSnapshot:
@@ -407,6 +402,10 @@ def max_hazard_level(hazards: tuple[MigrationHazard, ...]) -> HazardLevel:
 class _BaseOp:
     __slots__ = ()
     op_kind: ClassVar[str]
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> Self:
+        return cls(**decode_op_fields(cls, data))
 
     @property
     def target_table(self) -> str | None:

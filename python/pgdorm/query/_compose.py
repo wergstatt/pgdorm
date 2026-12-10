@@ -1,6 +1,6 @@
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
-from typing import ClassVar, cast, overload
+from dataclasses import dataclass
+from typing import ClassVar, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import SearchOrder, SetOpKind, _require_enum
@@ -154,8 +154,8 @@ class SetOpBase(_OrderLimitMixin):
 class SetOp[RetT = ResultRow](SetOpBase, ReadQuery[RetT]):
     def into[M](self, model: type[M]) -> SetOp[M]:
         row_model_fields(model)
-        # typing-boundary: dataclasses.replace preserves SetOp[RetT]; retype phantom RetT -> M
-        return cast(SetOp[M], replace(self, _into=model))
+        base: SetOp[M] = SetOp(_op=self._op, _left=self._left, _right=self._right, _into=model)
+        return self._copy_order_limit(base)
 
     def union(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
         return SetOp(_op=SetOpKind.UNION, _left=self, _right=other)
@@ -200,8 +200,8 @@ class WithQuery[RetT = ResultRow](_TaggableMixin, ReadQuery[RetT]):
 
     def into[M](self, model: type[M]) -> WithQuery[M]:
         row_model_fields(model)
-        # typing-boundary: dataclasses.replace preserves WithQuery[RetT]; retype phantom RetT -> M
-        return cast(WithQuery[M], replace(self, _into=model))
+        base: WithQuery[M] = WithQuery(_ctes=self._ctes, _main=self._main, _into=model)
+        return self._copy_tags(base)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -215,12 +215,7 @@ class WriteWithQuery[RetT = ResultRow](_TaggableMixin, Executable[RetT]):
     def into[M](self, model: type[M]) -> WriteWithQuery[M]:
         row_model_fields(model)
         base: WriteWithQuery[M] = WriteWithQuery(_ctes=self._ctes, _main=self._main, _into=model)
-        return replace(
-            base,
-            _tag=self._tag,
-            _timeout_ms=self._timeout_ms,
-            _allow_unprobeable_reason=self._allow_unprobeable_reason,
-        )
+        return self._copy_tags(base)
 
 
 @overload

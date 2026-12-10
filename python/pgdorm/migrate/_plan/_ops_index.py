@@ -1,4 +1,3 @@
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
@@ -21,18 +20,12 @@ from pgdorm.migrate._plan._op_base import (
     dep_absent,
     ident_len_hazards,
     index_ddl_spec,
+    require_before_table,
     require_table,
     resolve_table_key,
     split_table,
     with_table,
 )
-from pgdorm.migrate._plan._serde import (
-    req_bool,
-    req_mapping,
-    req_str,
-    require_before_table,
-)
-from pgdorm.model import JsonValue
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -41,14 +34,6 @@ class CreateIndex(_TableOp):
     table: str
     index: IndexSnapshot
     partitioned: bool = False
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> CreateIndex:
-        return cls(
-            table=req_str(data, "table"),
-            index=IndexSnapshot.from_dict(req_mapping(data, "index")),
-            partitioned=req_bool(data, "partitioned", default=False),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -100,14 +85,6 @@ class DropIndex(_TableOp):
     table: str
     name: str
     partitioned: bool = False
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> DropIndex:
-        return cls(
-            table=req_str(data, "table"),
-            name=req_str(data, "name"),
-            partitioned=req_bool(data, "partitioned", default=False),
-        )
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
