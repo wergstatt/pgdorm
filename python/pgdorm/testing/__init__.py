@@ -179,6 +179,20 @@ async def _apply_setup(
         await setup(pool)
 
 
+async def _teardown_isolated_pool(
+    pool: Pool,
+    *,
+    cfg: _IsolationConfig,
+    failed: bool,
+    cleanup: Callable[[], Awaitable[None]],
+) -> None:
+    if cfg.check_leaks:
+        _check_pool_leaks(pool, strict=cfg.strict_leaks and not failed)
+    await pool.close()
+    if not (failed and cfg.keep_on_failure):
+        await cleanup()
+
+
 @asynccontextmanager
 async def _yield_isolated_pool(
     pool: Pool,
@@ -198,11 +212,7 @@ async def _yield_isolated_pool(
         failed = True
         raise
     finally:
-        if cfg.check_leaks:
-            _check_pool_leaks(pool, strict=cfg.strict_leaks and not failed)
-        await pool.close()
-        if not (failed and cfg.keep_on_failure):
-            await cleanup()
+        await _teardown_isolated_pool(pool, cfg=cfg, failed=failed, cleanup=cleanup)
 
 
 @asynccontextmanager
