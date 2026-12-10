@@ -81,6 +81,18 @@ def test_sig_sync_renders_inherited_executor_methods_on_pool_and_tx() -> None:
     assert "async def update_versioned" not in read_sig
 
 
+def test_sig_sync_renders_custom_init_on_dataclass_constraints() -> None:
+    check_sig = render_symbol_code("pgdorm", "Check")
+    assert (
+        "def __init__(self, predicate: Expr[bool], *, enforced: bool = True) -> None: ..."
+        in check_sig
+    )
+    index_sig = render_symbol_code("pgdorm", "Index")
+    assert "where: Expr[bool] | LegacyWhere | None = None" in index_sig
+    pk_sig = render_symbol_code("pgdorm", "PrimaryKey")
+    assert "def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None: ..." in pk_sig
+
+
 def test_onboarding_rule_claims_catches_stale_blocker_and_allows_accurate_prose() -> None:
     stale = (
         "- Multi-dim arrays are flagged as a `BLOCKER` (`MULTIDIM_ARRAY_TYPE`).\n"

@@ -505,7 +505,7 @@ class MigrationApp:
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
 <!-- /dorm:sig -->
 
-Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`.
+Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`. Register versioned `.json` / `.py` revisions via `migrations=pgm.discover_migrations("migrations")`.
 
 ### `MigrationOp` {#MigrationOp}
 
