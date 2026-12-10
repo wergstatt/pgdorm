@@ -1,4 +1,4 @@
-<!-- archmap source sha256=b36536ab04ce38d8fab98f2a6b6f3fab9b17662e72ff834d6303f5a163eaf5f5 -->
+<!-- archmap source sha256=c73dff5d9bf92a21b1359e3ab0de5d09471b3e1866a0cdfa101428f88951d686 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 698.00 811.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:931px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -122,7 +122,7 @@
 <title>pgdorm.migrate._plan</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M610.16,-401.32C610.16,-401.32 529.84,-401.32 529.84,-401.32 524.38,-401.32 518.92,-395.86 518.92,-390.4 518.92,-390.4 518.92,-379.48 518.92,-379.48 518.92,-374.02 524.38,-368.56 529.84,-368.56 529.84,-368.56 610.16,-368.56 610.16,-368.56 615.62,-368.56 621.08,-374.02 621.08,-379.48 621.08,-379.48 621.08,-390.4 621.08,-390.4 621.08,-395.86 615.62,-401.32 610.16,-401.32"/>
 <text xml:space="preserve" text-anchor="middle" x="570" y="-387.99" font-family="Courier,monospace" font-size="11.00">migrate._plan</text>
-<text xml:space="preserve" text-anchor="middle" x="570" y="-374.49" font-family="Courier,monospace" font-size="11.00">16 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="570" y="-374.49" font-family="Courier,monospace" font-size="11.00">19 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._plan&#45;&gt;pgdorm.migrate.enums</title>
@@ -138,7 +138,7 @@
 <title>pgdorm.migrate._exec</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M610.16,-458.08C610.16,-458.08 529.84,-458.08 529.84,-458.08 524.38,-458.08 518.92,-452.62 518.92,-447.16 518.92,-447.16 518.92,-436.24 518.92,-436.24 518.92,-430.78 524.38,-425.32 529.84,-425.32 529.84,-425.32 610.16,-425.32 610.16,-425.32 615.62,-425.32 621.08,-430.78 621.08,-436.24 621.08,-436.24 621.08,-447.16 621.08,-447.16 621.08,-452.62 615.62,-458.08 610.16,-458.08"/>
 <text xml:space="preserve" text-anchor="middle" x="570" y="-444.75" font-family="Courier,monospace" font-size="11.00">migrate._exec</text>
-<text xml:space="preserve" text-anchor="middle" x="570" y="-431.25" font-family="Courier,monospace" font-size="11.00">7 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="570" y="-431.25" font-family="Courier,monospace" font-size="11.00">8 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._exec&#45;&gt;pgdorm.migrate._plan</title>

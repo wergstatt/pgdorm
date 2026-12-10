@@ -1,6 +1,6 @@
 # Migrations: Runner, Ledger & Exceptions
 
-Core execution lifecycle (`sync_schema`, `upgrade_schema`, `baseline_schema`), `_pgdorm` ledger records, structured migration exceptions, and `pgdorm.migrate.enums`. See [Renovations Ch. 3 — Versioned Migrations](../migrations/03_versioned_migrations.md), [Chapter 19](../story/19_online_migrations.md), and sibling references: [Snapshots & Diff](migrations-snapshots-and-diff.md), [Operations](migrations-ops.md), and [Assimilation](migrations-assimilation.md).
+Core execution lifecycle (`sync_schema`, `upgrade_schema`, `rollback_schema`, `baseline_schema`), tamper-sealed structural JSON manifests, automatic ledger-backed rollbacks, `_pgdorm` ledger records, structured migration exceptions, and `pgdorm.migrate.enums`. See [Renovations Ch. 3 — Versioned Migrations](../migrations/03_versioned_migrations.md), [Chapter 19](../story/19_online_migrations.md), and sibling references: [Snapshots & Diff](migrations-snapshots-and-diff.md), [Operations](migrations-ops.md), and [Assimilation](migrations-assimilation.md).
 
 ---
 
@@ -243,19 +243,159 @@ Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_m
 
 Mode B: apply ordered `pgm.Migration` values with checksum & baseline verification.
 
+### `reverse_migration` {#reverse_migration}
+
+<!-- dorm:sig pgdorm.migrate:reverse_migration -->
+```python title="signature"
+def reverse_migration(
+    migration: Migration,
+    before: SchemaSnapshot,
+    *,
+    schema: str | None = None,
+    online: bool = True,
+) -> MigrationPlan: ...
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Pure in-memory two-phase reversal of a `Migration` given its exact `before: SchemaSnapshot`. Replays forward ops to capture intermediate snapshots, then inverts every op LIFO into a compiled `MigrationPlan` (or raises `IrreversibleMigrationError` before any DB I/O).
+
+### `plan_rollback` {#plan_rollback}
+
+<!-- dorm:sig pgdorm.migrate:plan_rollback -->
+```python title="signature"
+async def plan_rollback(
+    pool: Pool,
+    *,
+    steps: int | None = None,
+    to: str | None = None,
+    schema: str | None = None,
+    migrations: Sequence[Migration] = (),
+    online: bool = True,
+    verify_checksums: bool = True,
+) -> list[RollbackStepPlan]: ...
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Plan automatic ledger-backed reverse migrations (`steps=` or `to=`) from `_pgdorm.migration` snapshots without acquiring locks or mutating PostgreSQL.
+
+### `rollback_schema` {#rollback_schema}
+
+<!-- dorm:sig pgdorm.migrate:rollback_schema -->
+```python title="signature"
+async def rollback_schema(
+    pool: Pool,
+    *,
+    steps: int | None = None,
+    to: str | None = None,
+    schema: str | None = None,
+    migrations: Sequence[Migration] = (),
+    allow_destructive: bool = False,
+    allow_breaking: bool = False,
+    options: RollbackOptions = _DEFAULT_ROLLBACK_OPTIONS,
+) -> list[MigrationRecord]: ...
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Roll back applied migrations newest-to-oldest (`steps=` or `to=`, mutually exclusive; defaults to `steps=1`) using persisted ledger snapshots, pre-flight hazard gates (`allow_destructive`, `allow_breaking`), atomic single-transaction execution (when all steps are transactional), and post-rollback live `pg_catalog` canonical-hash verification.
+
+### `RollbackOptions` {#RollbackOptions}
+
+<!-- dorm:sig pgdorm.migrate:RollbackOptions -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RollbackOptions:
+    schemas: Sequence[str] | None = None
+    tables: Sequence[AnyTable] = ()
+    online: bool = True
+    lock_policy: LockPolicy = _DEFAULT_LOCK_POLICY
+    verify_checksums: bool = True
+    verify_snapshot: bool = True
+    ignore_tables: frozenset[str] = frozenset()
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Execution, lock, checksum, and post-rollback snapshot verification options for `rollback_schema()`.
+
+### `RollbackStepPlan` {#RollbackStepPlan}
+
+<!-- dorm:sig pgdorm.migrate:RollbackStepPlan -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RollbackStepPlan:
+    record: MigrationRecord
+    plan: MigrationPlan
+    target_before_snapshot: SchemaSnapshot
+    expected_after_hash: str | None
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Single planned rollback target returned by `plan_rollback()`, pairing the applied `MigrationRecord`, compiled reverse `MigrationPlan`, target `SchemaSnapshot`, and `expected_after_hash`.
+
 ---
 
-## Migration Ledger & Constants
+## Structural JSON Manifests & Ledger
+
+### `MIGRATION_JSON_SCHEMA_VERSION` {#MIGRATION_JSON_SCHEMA_VERSION}
+
+<!-- dorm:sig pgdorm.migrate:MIGRATION_JSON_SCHEMA_VERSION -->
+```python title="signature"
+MIGRATION_JSON_SCHEMA_VERSION: Final[int] = 1
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
+<!-- /dorm:sig -->
+
+Schema version integer (`1`) stamped into tamper-sealed structural `<slug>.json` migration manifests (`Migration.to_dict()` / `render_migration_json()`).
+
+### `render_migration_json` {#render_migration_json}
+
+<!-- dorm:sig pgdorm.migrate:render_migration_json -->
+```python title="signature"
+def render_migration_json(plan: MigrationPlan, *, indent: int = 2) -> str: ...
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Render a tamper-sealed structural `<slug>.json` manifest from a `MigrationPlan`, embedding `schema_version`, `checksum`, `before_snapshot_hash`, `after_snapshot_hash`, and typed `ops`.
+
+### `verify_migration_chain` {#verify_migration_chain}
+
+<!-- dorm:sig pgdorm.migrate:verify_migration_chain -->
+```python title="signature"
+def verify_migration_chain(
+    migrations: Sequence[Migration], *, initial_snapshot: SchemaSnapshot | None = None
+) -> None: ...
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Verify strictly monotonic UTC migration versions, adjacent `after_snapshot_hash == before_snapshot_hash` continuity, and (when `initial_snapshot` is provided) full deterministic in-memory replay.
 
 ### `discover_migrations` {#discover_migrations}
 
 <!-- dorm:sig pgdorm.migrate:discover_migrations -->
 ```python title="signature"
-def discover_migrations(package: str) -> tuple[Migration, ...]: ...
+def discover_migrations(
+    source: str | Path, *, verify_checksums: bool = True, verify_chain: bool = True
+) -> tuple[Migration, ...]: ...
 ```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
 <!-- /dorm:sig -->
 
-Import every non-private module in `package`, collect `Migration` values sorted by UTC version, and validate strictly increasing versions.
+Load sorted `Migration` values from a filesystem directory (`Path` / path string) or Python package, reading both tamper-sealed `.json` manifests (with checksum verification enabled by default) and `.py` modules, and verifying chain continuity (`verify_chain=True`).
 
 ### `MigrationMode` {#MigrationMode}
 
@@ -288,7 +428,7 @@ Persisted migration execution record in `_pgdorm.migration`.
 MigrationStatus = MigrationStatusType
 ```
 
-Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 Lookup table base class backed by a Python Enum (enforces unique `code` column).
@@ -341,7 +481,19 @@ class HistoryDivergenceError(MigrationError): ...
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
 <!-- /dorm:sig -->
 
-Base exception for all Python-side pgdorm errors.
+Raised when local migration history diverges from `_pgdorm.migration` (missing applied revisions, broken snapshot hash chains, dirty failed migrations, or invalid rollback targets).
+
+### `IrreversibleMigrationError` {#IrreversibleMigrationError}
+
+<!-- dorm:sig pgdorm.migrate:IrreversibleMigrationError -->
+```python title="signature"
+class IrreversibleMigrationError(MigrationError): ...
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Raised when `reverse_migration()`, `plan_rollback()`, or `rollback_schema()` encounters an operation that cannot be safely inverted (such as `RunPython` without `reverse_fn`, `DropPolicy`, `DropSequence`, `BackfillEnumFk`, or a `BASELINE` ledger entry).
 
 ### `MigrationError` {#MigrationError}
 
@@ -395,7 +547,7 @@ import pgdorm.migrate.enums as enums  # noqa: PLR0402
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
 <!-- /dorm:sig -->
 
-Submodule namespace holding all migration `StrEnum` option types (`pgm.enums.*`).
+Submodule namespace holding all migration `StrEnum` option types (`pgm.enums.*`), including `MigrationFormat` (`JSON` / `PYTHON`) for `pgdorm migration render --format`.
 
 ### `AdoptOutputFormat` {#AdoptOutputFormat}
 

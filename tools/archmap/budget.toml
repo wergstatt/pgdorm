@@ -221,7 +221,6 @@ sql_branch_cov = 99.0  # Combined SQL AST branch coverage floor (%)
   "apply_op",
   "build_adoption_ops",
   "detect_drift",
-  "discover_migrations",
   "execute_plan_tx",
   "finalize_external",
   "legacy_default",

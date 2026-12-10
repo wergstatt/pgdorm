@@ -63,6 +63,7 @@ pytest -n 4 --pgdorm-sql-cov --pgdorm-sql-cov-fail-under=90 \
 | `--pgdorm-sql-cov-source=<pkg_or_path>` | Repeatable attribution filter (mirrors `pytest-cov`'s `--cov`). Auto-enables collection. |
 | `--pgdorm-sql-cov-fail-under=<pct>` | Float in `0..100`; fails CI if combined coverage is below `<pct>`, **or** if `<pct> > 0` and 0 coverable SQL branches ran (guards against vacuous passes), **or** if any `pytest-xdist` worker crashed before reporting. Auto-enables collection. |
 | `--pgdorm-sql-cov-fail-on-probe-error` | Fails the test run if any SQL coverage probe raised an error instead of silently ignoring broken probes. Auto-enables collection. |
+| `--pgdorm-sql-cov-fail-on-unprobeable` | Fails the test run if any executed query is unprobeable without an explicit `.allow_unprobeable(reason=...)` acknowledgement. Mirrors `--fail-on-unprobeable` in `tools/sql_cov_combine.py`. Auto-enables collection. |
 | `--pgdorm-sql-cov-base-dir=<dir>` | Base directory used to normalize repo-relative POSIX paths in exported terminal, LCOV, Cobertura, and Code Quality reports. |
 | `--pgdorm-sql-cov-report=<spec>` | Repeatable: `term`, `term-missing` (default when active), `json:<path>`, `lcov:<path>`, `cobertura:<path>`, or `codequality:<path>` (auto-creates parent directories). |
 
@@ -271,15 +272,44 @@ async def merge_and_enforce_reports(
 
 ---
 
-## 5. Honest accounting for unprobeable queries
+## 5. 3-Tier Verifiability Matrix, `inspect_coverage()`, and the 564-Builtin Catalog
 
-Some PostgreSQL statements cannot be safely shadow-probed without double-executing side effects or diverging from the main statement:
+Every PostgreSQL operation in `pgdorm` falls into one of three explicit, non-overlapping verifiability tiers — no silent skips and no false 100% claims:
 
-- **Writable CTEs** (`WITH ... INSERT/UPDATE/DELETE/MERGE`) -> `unprobeable_reason = "writable_cte"`
-- **Volatile or side-effecting functions** (`random()`, `nextval()`, `currval()`, `pg_notify()`, `set_config()`, undeclared user PL/pgSQL) -> `unprobeable_reason = "volatile_function:<name>"`
-- **`FOR UPDATE SKIP LOCKED`** -> `unprobeable_reason = "skip_locked"`
+| Tier | Category | Examples | Coverage Behavior & CI Gate |
+| :--- | :--- | :--- | :--- |
+| **Tier 1** | **Coverage-Verifiable Arm** | Standard `SELECT` / `INSERT` / `UPDATE` / `DELETE` / `MERGE`, `WHERE` / `CASE` / `COALESCE` / `NULLIF` / outer `JOIN` / set ops / recursive CTEs, any of the **564 `pg_proc`-verified built-in functions**, and declared `IMMUTABLE`/`STABLE` `@pg.function` routines | Every AST branch is statically enumerated and proven live in PostgreSQL via unnamed `SAVEPOINT _pgdorm_cov` shadow probes. Enforced by `--pgdorm-sql-cov-fail-under` and `--pgdorm-sql-cov-fail-on-probe-error`. |
+| **Tier 2** | **AST-Skipped / `.allow_unprobeable(reason=...)` Arm** | Writable CTEs (`writable_cte`), volatile or deceptive-stable built-ins (`volatile_function:<name>` such as `uuidv7()`, `random()`, `nextval()`, `set_config()`, `pg_notify()`), undeclared PL/pgSQL, and `FOR UPDATE SKIP LOCKED` (`skip_locked`) | Never double-executed and never counted as covered; reported under `report.unprobeable_queries`. Under `--pgdorm-sql-cov-fail-on-unprobeable` (or `tools/sql_cov_combine.py --fail-on-unprobeable`), every unprobeable query must either be refactored into Tier 1 or explicitly acknowledged with `.allow_unprobeable(reason="...")`. |
+| **Tier 3** | **Out-of-Band DDL, `COPY`, and Locks** | `CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX CONCURRENTLY`, `COPY ... FROM/TO` (`copy_from_arrow`), `LOCK TABLE`, `LISTEN/NOTIFY`, `CREATE/DROP DATABASE` | Not query-AST statements; verified directly by PostgreSQL execution, planner/schema tests, `pgdorm drift`, and ledger snapshot hashes rather than branch probes. |
 
-`pgdorm` **never** double-executes these statements and **never** silently marks them 100% covered. Instead, they are excluded from the coverable denominator and listed explicitly under `report.unprobeable_queries` in both `term-missing` and JSON output. Declared `IMMUTABLE` / `STABLE` `@pg.function` routines and PostgreSQL's read-only `pg_catalog` introspection functions (`format_type`, `pg_get_expr`, `pg_get_indexdef`, etc.) are safely probed.
+### Zero-Docker static inspection with `pg.inspect_coverage(stmt)`
+
+Call `pg.inspect_coverage(stmt)` (also re-exported from `pgdorm.testing`) in pure unit tests to inspect a query's static `SqlBranch` catalog, compiled `probe_sql`, `is_probeable`, `unprobeable_reason`, and `.allow_unprobeable(reason=...)` acknowledgement without connecting to PostgreSQL:
+
+<!-- dorm:code sql_branch_coverage#inspect_static_coverage -->
+```python title="examples/sql_branch_coverage.py · inspect_static_coverage" hl_lines="16"
+def inspect_static_coverage() -> None:
+    # Statically inspect verifiable and acknowledged unprobeable queries without PostgreSQL.
+    verifiable = pg.inspect_coverage(pg.select(Guest).where(Guest.peanut_points >= 50))
+    assert verifiable.is_probeable is True
+    assert verifiable.probe_sql is not None
+    unprobeable = inspect_coverage(
+        pg.select_expr(pg.func("uuidv7")).allow_unprobeable(reason="volatile uuidv7 generation")
+    )
+    assert unprobeable.is_probeable is False
+    assert unprobeable.unprobeable_ack_reason == "volatile uuidv7 generation"
+    print(
+        f"inspect branches={len(verifiable.branches)} "
+        f"reason={unprobeable.unprobeable_reason} "
+        f"ack={unprobeable.unprobeable_ack_reason!r}"
+    )
+    # => inspect branches=2 reason=volatile_function:uuidv7 ack='volatile uuidv7 generation'
+```
+<!-- /dorm:code -->
+
+### 564 `pg_proc`-verified PostgreSQL built-in catalog
+
+`pgdorm-compiler` maintains a single Rust catalog of **564 `pg_proc`-verified PostgreSQL built-in functions** verified continuously against live `pg_catalog.pg_proc` metadata (`provolatile`, `prokind`, `proretset`, and 3-valued nullability rules). Every entry is guaranteed to have zero `VOLATILE` overloads, while volatile functions (`uuidv7`, `gen_random_uuid`, `random`, `nextval`, `set_config`, `pg_notify`, advisory locks) and deceptive-`STABLE` state mutators are deliberately excluded so shadow probes can never mutate database or session state. Declared `IMMUTABLE` / `STABLE` `@pg.function` routines and PostgreSQL's read-only `pg_catalog` introspection functions (`format_type`, `pg_get_expr`, `pg_get_indexdef`, etc.) are automatically probe-safe as well.
 
 ---
 

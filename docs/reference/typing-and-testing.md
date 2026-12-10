@@ -438,7 +438,29 @@ class SqlQueryCoverage:
 Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
-Per-query (`shape_hash`) SQL AST branch coverage snapshot holding static branches, arbitrary-precision `hit_mask`, per-branch `hit_counts`, callsites, `unprobeable_reason`, `probe_errors`, and optional opt-in `probe_sql`/`probe_timing`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+Per-query (`shape_hash`) SQL AST branch coverage snapshot holding static branches, arbitrary-precision `hit_mask`, per-branch `hit_counts`, callsites, `unprobeable_reason`, `unprobeable_ack_reason` (set via `.allow_unprobeable(reason=...)`), `probe_errors`, and optional opt-in `probe_sql`/`probe_timing`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+
+### `TemplateDatabase` {#TemplateDatabase}
+
+<!-- dorm:sig pgdorm.testing:TemplateDatabase -->
+```python title="signature"
+class TemplateDatabase:
+    @property
+    def name(self) -> str | None: ...
+    async def clone(
+        self,
+        *,
+        max_size: int = 4,
+        keep_on_failure: bool = False,
+        check_leaks: bool = True,
+        strict_leaks: bool = False,
+    ) -> AsyncGenerator[TestDB]: ...
+```
+
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Session-scoped async context manager that creates a dedicated template database, runs `tables` (`create_all`) and `setup(pool)` once, and exposes `async with tpl.clone() as db:` to provision fast per-test isolated `TestDB` clones over native wire DDL (`CREATE DATABASE ... TEMPLATE ...`) with automatic per-test schema fallback on `InsufficientPrivilegeError` (`42501`) and teardown connection-leak checks (`check_leaks`, `strict_leaks`, `keep_on_failure`).
 
 ### `TestDB` {#TestDB}
 
@@ -545,7 +567,45 @@ def inspect_coverage(
 Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
-Re-export of [`pgdorm.inspect_coverage`](queries-and-dml.md#inspect_coverage) for zero-Docker static SQL branch coverage inspection in unit tests.
+Re-export of [`pgdorm.inspect_coverage`](queries-and-dml.md#inspect_coverage) for zero-Docker static SQL branch coverage inspection in unit tests. Verifies whether a query falls into the coverage-verifiable arm (backed by the 564 `pg_proc`-verified PostgreSQL built-in catalog) or requires refactoring / `.allow_unprobeable(reason=...)` under `--pgdorm-sql-cov-fail-on-unprobeable`.
+
+### `isolated_db` {#isolated_db}
+
+<!-- dorm:sig pgdorm.testing:isolated_db -->
+```python title="signature"
+async def isolated_db(
+    dsn: str,
+    *,
+    tables: Sequence[AnyTable] = (),
+    setup: _SetupCallback | None = None,
+    template: str | None = None,
+    max_size: int = 4,
+    pool_mode: pgdorm.enums.PoolMode = pgdorm.enums.PoolMode.DIRECT,
+    keep_on_failure: bool = False,
+    check_leaks: bool = True,
+) -> AsyncGenerator[TestDB]: ...
+```
+
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Per-test async context manager that provisions an isolated `TestDB` database (optionally from `template=`, with automatic schema fallback when `CREATE DATABASE` is restricted), runs `tables`/`setup`, checks for leaked connections on exit (`check_leaks=True`), and tears down the database unless `keep_on_failure=True`.
+
+### `reset_tables` {#reset_tables}
+
+<!-- dorm:sig pgdorm.testing:reset_tables -->
+```python title="signature"
+async def reset_tables(
+    pool: Pool,
+    *tables: AnyTable,
+    exclude: Sequence[AnyTable] = (),
+) -> list[str]: ...
+```
+
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Delete all rows from `tables` in reverse foreign-key and CTI dependency order inside a single 1-RTT transaction pipeline (skipping `View`, `TypeTable`, `read_only=True`, and `exclude=` tables, and nulling nullable self-FKs first). Returns the list of cleared table names.
 
 ### `sql_coverage` {#sql_coverage}
 

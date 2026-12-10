@@ -1,23 +1,26 @@
 # Testing your pgdorm app: pgdorm.testing helpers, RTT budgets, EXPLAIN proofs, and template DBs.
 
 import asyncio
+import os
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
 from pgdorm.testing import (
     PG18_IMAGE,
+    TemplateDatabase,
     TestDB,
     assert_compiles,
     compile_query,
+    isolated_db,
     make_syrupy_extension,
     normalize_sql_for_docs,
     postgres_container,
+    reset_tables,
     sql_coverage,
 )
-from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room
+from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Region, Room
 
 SCHEMA = "ex_testing_your_app"
-SCRATCH_DB = "ex_testing_lab_clone"
 
 
 async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
@@ -103,16 +106,28 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
     print(f"testing helpers ready: {snapshot_ext.__name__} / {container.image}")
     # => testing helpers ready: PgdormSnapshotExtension / postgres:18-alpine
 
-    # 7. Wrap a Pool in TestDB and clone/drop an isolated template database over native wire DDL.
+    # 7. Clone a session-scoped TemplateDatabase, run 1-RTT reset_tables, and use isolated_db.
+    dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
     test_db = TestDB(pool, schema=SCHEMA)
     assert test_db.schema == SCHEMA
-    await test_db.drop_database(SCRATCH_DB, if_exists=True, force=True)
-    await test_db.create_database(SCRATCH_DB, template="template0")
-    try:
-        print(f"template DB cloned: {SCRATCH_DB} (schema={test_db.schema})")
-        # => template DB cloned: ex_testing_lab_clone (schema=ex_testing_your_app)
-    finally:
-        await test_db.drop_database(SCRATCH_DB, if_exists=True, force=True)
+    async with TemplateDatabase(dsn, tables=ACT1_TABLES) as tpl, tpl.clone() as db:
+        await seed_lisbon_dorm(db)
+        async with db.trace() as tr:
+            cleared = await reset_tables(db, *ACT1_TABLES)
+        assert tr.rtts == 1
+        assert "guest" in cleared
+        assert "species_type" not in cleared
+        assert await db.all(pg.select(Guest)) == []
+        print(
+            f"template clone reset: {len(cleared)} tables cleared in {tr.rtts} RTT "
+            f"(template_ready={tpl.name is not None})"
+        )
+        # => template clone reset: 4 tables cleared in 1 RTT (template_ready=True)
+
+    async with isolated_db(dsn, tables=(Region,)) as iso:
+        await iso.insert(Region(code="EU", name="Europe"))
+        print(f"isolated_db rows={len(await iso.all(pg.select(Region)))}")
+        # => isolated_db rows=1
 
 
 async def setup(pool: pg.Pool) -> int:

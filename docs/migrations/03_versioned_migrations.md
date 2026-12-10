@@ -1,7 +1,7 @@
 # Chapter 3 — Signed Work Orders
 
 <!-- dorm:hero -->
-**Path 1 · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 10 min read · 🥜🥜🥜◌◌
+**Path 1 · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 15 min read · 🥜🥜🥜◌◌
 
 `Migration` · `MigrationApp` · `upgrade_schema()` · `render_python_migration()` · `ChecksumMismatchError`
 
@@ -19,12 +19,13 @@
 
 ## The mission
 
-Declarative `sync_schema()` (Mode A) is unbeatable for local development and simple services, but multi-environment production teams want **immutable, code-reviewed releases** committed to version control. Mode B gives you plain typed Python `pgm.Migration` dataclasses bundled in a `pgm.MigrationApp` — no magic folder scanner, no template files, no raw SQL:
+Declarative `sync_schema()` (Mode A) is unbeatable for local development and simple services, but multi-environment production teams want **immutable, code-reviewed releases** committed to version control. Mode B gives you tamper-sealed structural `<slug>.json` manifests (default) or typed Python `pgm.Migration` values bundled in a `pgm.MigrationApp` — zero template files, zero raw SQL:
 
-1. render a Python `pgm.Migration` constant straight from a live plan with `pgm.render_python_migration()` (`pgdorm migration render --title ...`),
+1. render tamper-sealed JSON manifests with `pgm.render_migration_json()` (`pgdorm migration render --format json`, the default) or Python modules with `pgm.render_python_migration()` (`--format python`), and load directories or packages via `pgm.discover_migrations(Path | str)`,
 2. apply versioned releases with `pgm.upgrade_schema()` (`pgdorm migration upgrade`, `mode=VERSIONED`),
 3. catch an accidental drop+recreate rename with `pgm.detect_potential_renames()` and author an explicit `pgm.RenameColumn(...)` inside `MigrationApp` so live data survives untouched,
-4. verify tamper-proof history via `pgm.ChecksumMismatchError` and `pgm.HistoryDivergenceError`.
+4. verify tamper-proof history via `pgm.ChecksumMismatchError`, `pgm.HistoryDivergenceError`, and `pgm.verify_migration_chain()`,
+5. roll back applied revisions automatically from persisted ledger snapshots with `pgm.plan_rollback()` and `pgm.rollback_schema()` (`pgdorm rollback --steps 1` / `--to <version>`).
 
 > [!WARNING]
 > **🐼 The Panda's plan**
@@ -203,7 +204,128 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 >
 > By design, `pgdorm` exposes **no** `timezone`, `file_template`, `truncate_slug_length`, or `down_revision` DAG knobs: every version is UTC (`YYYYMMDD_<6-char base-26 ms>`, lossless bijection to UTC ms), titles slugify cleanly to `<= 40` chars, and `MigrationApp.migrations` keeps history strictly linear.
 
-## 5. Production project layout, Mode A vs Mode B & deploys
+## 5. Tamper-sealed structural JSON manifests
+
+For pure DDL releases (no `RunPython` callbacks), `pgdorm migration render` defaults to `--format json` (`pgm.enums.MigrationFormat.JSON`) and writes a tamper-sealed `<slug>.json` manifest via `pgm.render_migration_json(plan)`. Every manifest stamps `schema_version` (`MIGRATION_JSON_SCHEMA_VERSION = 1`), `checksum` (`Migration.checksum`), `before_snapshot_hash`, `after_snapshot_hash`, and typed `ops` deserialized strictly via `pgm.op_from_dict(...)`.
+
+`Migration.to_dict()` / `Migration.from_dict()` and `Migration.to_json()` / `Migration.from_json()` enforce checksum verification on load by default (`verify_checksum=True`), `pgm.discover_migrations(path_or_package)` loads both `.json` and `.py` revisions in UTC version order, and `pgm.verify_migration_chain()` verifies monotonic versions and adjacent snapshot-hash continuity:
+
+<!-- dorm:code mig_versioned_migrations#tamper_sealed_json_manifests -->
+```python title="examples/mig_versioned_migrations.py · tamper_sealed_json_manifests" hl_lines="17 55"
+async def tamper_sealed_json_manifests(migrations: list[pgm.Migration]) -> None:
+    # Serialize tamper-sealed <slug>.json manifests, verify chain continuity, and reverse RLS ops.
+    m_init, m_rename = migrations
+    payload = m_rename.to_dict()
+    assert payload["schema_version"] == pgm.MIGRATION_JSON_SCHEMA_VERSION
+    assert pgm.Migration.from_dict(payload) == m_rename
+    raw_json = m_rename.to_json()
+    assert pgm.Migration.from_json(raw_json).checksum == m_rename.checksum
+
+    tampered_payload = json.loads(raw_json)
+    tampered_payload["title"] = "tampered_but_check_ops"
+    tampered_payload["ops"][0]["new_name"] = "hijacked_phone"
+    try:
+        pgm.Migration.from_json(json.dumps(tampered_payload))
+    except pgm.ChecksumMismatchError as exc:
+        print(f"json tamper guard: {type(exc).__name__}")
+        # => json tamper guard: ChecksumMismatchError
+
+    p_init = pgm.compile_plan(m_init.ops, schema="desk", version=m_init.version, title=m_init.title)
+    p_rename = pgm.compile_plan(
+        m_rename.ops, schema="desk", version=m_rename.version, title=m_rename.title
+    )
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        migs_dir = Path(tmp_dir)
+        (migs_dir / f"{p_init.slug}.json").write_text(
+            pgm.render_migration_json(p_init), encoding="utf-8"
+        )
+        (migs_dir / f"{p_rename.slug}.json").write_text(
+            pgm.render_migration_json(p_rename), encoding="utf-8"
+        )
+        discovered = pgm.discover_migrations(migs_dir)
+        pgm.verify_migration_chain(discovered)
+
+    sec_mig = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="lock_down_guest",
+        ops=(
+            pgm.EnableRls(table="guest", force=True),
+            pgm.CreatePolicy(table="guest", name="p_tenant", using_sql="true"),
+            pgm.GrantSchema(schema="desk", role="app_reader"),
+        ),
+    )
+    sec_rev = pgm.reverse_migration(
+        sec_mig, pgm.snapshot_from_tables(*RENAMED_TABLES, schema="desk")
+    )
+    assert isinstance(sec_rev.ops[0], pgm.RevokeSchema)
+    assert isinstance(sec_rev.ops[1], pgm.DropPolicy)
+    assert isinstance(sec_rev.ops[2], pgm.DisableRls)
+    rehydrated = pgm.op_from_dict({"op": "revoke_schema", "schema": "desk", "role": "app_reader"})
+    assert rehydrated == pgm.RevokeSchema(schema="desk", role="app_reader")
+    print(
+        f"json manifests={len(discovered)} v={pgm.MIGRATION_JSON_SCHEMA_VERSION} "
+        f"rev={[op.op_kind for op in sec_rev.ops]}"
+    )
+    # => json manifests=2 v=1 rev=['revoke_schema', 'drop_policy', 'disable_rls']
+```
+<!-- /dorm:code -->
+
+## 6. Automatic ledger-backed rollbacks
+
+Because `_pgdorm.migration` persists each applied revision's typed `ops_json` and full `schema_snapshot`, `pgdorm` derives exact reverse DDL automatically — zero hand-written `downgrade()` scripts to drift out of date:
+
+- **`pgm.reverse_migration(migration, before_snapshot)`** replays forward ops in memory to capture exact intermediate snapshots, then inverts every op LIFO (including symmetric RLS and grant reversals via `DisableRls`, `DropPolicy`, and `RevokeSchema`) and fails fast with `IrreversibleMigrationError` on one-way ops (`RunPython` without `reverse_fn`, `DropPolicy`, `DropSequence`, `BackfillEnumFk`, or `BASELINE` records).
+- **`pgm.plan_rollback(pool, steps=1)`** (or `to=<version>`) dry-runs the reverse `RollbackStepPlan` list from `_pgdorm.migration` without acquiring locks.
+- **`pgm.rollback_schema(pool, steps=1, options=RollbackOptions(...))`** (`pgdorm rollback --steps 1` / `pgdorm rollback --to <version>`) enforces pre-flight hazard gates (`allow_destructive`, `allow_breaking`), executes transactional rollbacks atomically in a single transaction, verifies the live `pg_catalog` canonical hash against the prior snapshot, marks the ledger row `ROLLED_BACK`, and allows clean re-application via `upgrade_schema()`:
+
+<!-- dorm:code mig_versioned_migrations#automatic_ledger_rollback -->
+```python title="examples/mig_versioned_migrations.py · automatic_ledger_rollback" hl_lines="18 42"
+async def automatic_ledger_rollback(pool: pg.Pool, migrations: list[pgm.Migration]) -> None:
+    # Preview and execute an atomic ledger-backed rollback, guard irreversible ops, then re-apply.
+    rb_plans: list[pgm.RollbackStepPlan] = await pgm.plan_rollback(
+        pool, steps=1, schema="desk", migrations=migrations
+    )
+    assert len(rb_plans) == 1
+    assert rb_plans[0].plan.ops[0].op_kind == "rename_column"
+
+    one_way = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="drop_old_policy",
+        ops=(pgm.DropPolicy(table="guest", name="p_legacy"),),
+    )
+    try:
+        pgm.reverse_migration(one_way, pgm.snapshot_from_tables(*RENAMED_TABLES, schema="desk"))
+    except pgm.IrreversibleMigrationError as exc:
+        print(f"irreversible guard: {type(exc).__name__}")
+        # => irreversible guard: IrreversibleMigrationError
+
+    rolled = await pgm.rollback_schema(
+        pool,
+        steps=1,
+        schema="desk",
+        migrations=migrations,
+        allow_breaking=True,
+        options=pgm.RollbackOptions(schemas=("core", "desk")),
+    )
+    guest_before = await pool.one(pg.select(Guest).where(Guest.email == "pip@borneo.org"))
+    assert rolled[0].migration_status_type_id is pgm.MigrationStatus.ROLLED_BACK
+    reapplied = await pgm.upgrade_schema(
+        pool,
+        migrations,
+        tables=RENAMED_TABLES,
+        allow_breaking=True,
+        schema="desk",
+        schemas=("core", "desk"),
+    )
+    print(
+        f"rolled_back={rolled[0].migration_status_type_id.name} "
+        f"restored_phone={guest_before.phone!r} reapplied={len(reapplied)}"
+    )
+    # => rolled_back=ROLLED_BACK restored_phone='+60-89-555-010' reapplied=1
+```
+<!-- /dorm:code -->
+
+## 7. Production project layout, Mode A vs Mode B & deploys
 
 ### Choosing Mode A (`sync_schema`) vs Mode B (`upgrade_schema`)
 
@@ -218,9 +340,9 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 app/
 ├── models.py                              # Single live source of truth (current pg.Table classes)
 └── migrations/
-    ├── __init__.py                        # Exports `APP = pgm.MigrationApp(schemas=(...), tables=..., migrations=(...))`
-    ├── 20261203_fxkrmq_initial.py         # Generated via `pgdorm migration render --title initial --out-dir app/migrations`
-    └── 20261204_bkmqpt_add_loyalty.py     # Self-contained ops — never imports mutable classes from app/models.py
+    ├── __init__.py                        # Exports `APP = pgm.MigrationApp(schemas=(...), tables=..., migrations=pgm.discover_migrations(Path(__file__).parent))`
+    ├── 20261203_fxkrmq_initial.json       # Default tamper-sealed manifest via `pgdorm migration render --title initial --out-dir app/migrations`
+    └── 20261204_bkmqpt_backfill.py        # Python module via `--format python` or `pgdorm migration new` when RunPython is needed
 ```
 
 Point `[tool.pgdorm]` in `pyproject.toml` at your app once:
@@ -252,7 +374,7 @@ Configure lock timeouts and retries directly on `MigrationApp(lock_timeout="2s",
 
 <!-- dorm:wire mig_versioned_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 127 statements in 25 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 202 statements in 51 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 5 statements pipelined ──
@@ -279,19 +401,60 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 2 ──
+-- ── round trip 2 · 6 statements pipelined ──
+BEGIN;
+CREATE TEMP TABLE _pgdorm_canon_0 (
+  guest_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  public_id UUID NOT NULL DEFAULT uuidv7(),
+  email TEXT NOT NULL,
+  first_name TEXT NOT NULL,
+  last_name TEXT NOT NULL,
+  full_name TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL,
+  species_type_id INTEGER NOT NULL DEFAULT 1,
+  phone TEXT,
+  country CHARACTER VARYING(2),
+  birth_date DATE,
+  loyalty_tier_type_id INTEGER NOT NULL DEFAULT 1,
+  peanut_points BIGINT NOT NULL DEFAULT 0,
+  preferences JSONB NOT NULL,
+  marketing_opt_in BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+) ON COMMIT DROP;
+SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
+FROM pg_catalog.pg_attribute
+JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2;
+-- → 15 rows
+SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
+FROM pg_catalog.pg_attrdef
+JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1);
+-- → 7 rows
+SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
+FROM pg_catalog.pg_constraint
+JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2;
+COMMIT;
+
+-- ── round trip 3 ──
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id ASC;
 
--- ── round trip 3 ──
+-- ── round trip 4 ──
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration
+WHERE target_schema = $1 AND migration_status_type_id = $2 AND migration_id > $3
+ORDER BY migration_id DESC;
+
+-- ── round trip 5 ──
 SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2);
 
--- ── round trip 4 · 3 statements pipelined ──
+-- ── round trip 6 · 3 statements pipelined ──
 UPDATE _pgdorm.migration
 SET
   migration_status_type_id = $1,
@@ -306,7 +469,7 @@ INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4);
 -- → 1 affected
 
--- ── round trip 5 · 56 statements pipelined ──
+-- ── round trip 7 · 56 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
@@ -487,7 +650,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 61 more statements in examples/__wire__/mig_versioned_migrations.sql
+-- … 129 more statements in examples/__wire__/mig_versioned_migrations.sql
 ```
 
 </details>
@@ -496,10 +659,11 @@ COMMIT;
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Generated reviewable Python migration code via `pgm.render_python_migration()`
+> - [x] Generated tamper-sealed structural `<slug>.json` manifests (`pgm.render_migration_json()`, `Migration.to_json()` / `from_json()`, `pgm.discover_migrations(Path)`, `pgm.verify_migration_chain()`) and Python modules (`pgm.render_python_migration()`)
 > - [x] Applied versioned releases with `pgm.Migration`, `pgm.MigrationApp`, and `pgm.upgrade_schema()`
 > - [x] Preserved live guest data through a rename using `pgm.detect_potential_renames()` and `pgm.RenameColumn(...)`
-> - [x] Verified tamper and missing-revision guards (`ChecksumMismatchError` and `HistoryDivergenceError`)
+> - [x] Verified tamper and missing-revision guards (`ChecksumMismatchError`, `HistoryDivergenceError`, `IrreversibleMigrationError`)
+> - [x] Previewed and executed atomic ledger-backed rollbacks (`pgm.reverse_migration()`, `pgm.plan_rollback()`, `pgm.rollback_schema()`, `RollbackOptions`, `DisableRls`, `DropPolicy`, `RevokeSchema`) and re-applied cleanly
 
 > [!TIP]
 > **🧪 Try it yourself**

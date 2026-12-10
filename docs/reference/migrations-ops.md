@@ -208,7 +208,7 @@ class CreatePolicy(_TableOp):
     with_check_sql: str | None = None
 ```
 
-Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 CreatePolicy(*, table: str, name: str, using_sql: str, with_check_sql: str | None = None)
@@ -258,6 +258,23 @@ Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_
 <!-- /dorm:sig -->
 
 CreateTable(*, table: pgdorm.migrate._catalog._models.TableSnapshot, defer_fks: tuple[str, ...] = ())
+
+### `DisableRls` {#DisableRls}
+
+<!-- dorm:sig pgdorm.migrate:DisableRls -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DisableRls(_TableOp):
+    op_kind: ClassVar[str] = "disable_rls"
+    table: str
+    disable: bool = True
+    no_force: bool = True
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Disable row-level security (`ALTER TABLE ... NO FORCE ROW LEVEL SECURITY` / `DISABLE ROW LEVEL SECURITY`); emitted automatically when reversing `EnableRls` (`HazardLevel.BREAKING`).
 
 ### `DropColumn` {#DropColumn}
 
@@ -348,6 +365,23 @@ class DropNotNull(_ColumnOp):
 
 DropNotNull(*, table: str, column: str)
 
+### `DropPolicy` {#DropPolicy}
+
+<!-- dorm:sig pgdorm.migrate:DropPolicy -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropPolicy(_TableOp):
+    op_kind: ClassVar[str] = "drop_policy"
+    table: str
+    name: str
+    if_exists: bool = True
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Drop a PostgreSQL RLS policy (`DROP POLICY [IF EXISTS] <name> ON <table>`); emitted automatically when reversing `CreatePolicy` (`HazardLevel.BREAKING`, itself irreversible).
+
 ### `DropSchema` {#DropSchema}
 
 <!-- dorm:sig pgdorm.migrate:DropSchema -->
@@ -389,7 +423,7 @@ class EnableRls(_TableOp):
     force: bool = True
 ```
 
-Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 EnableRls(*, table: str, force: bool = True)
@@ -406,7 +440,7 @@ class GrantSchema(_BaseOp):
     scope: GrantScope = GrantScope.SCHEMA_USAGE
 ```
 
-Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
 <!-- /dorm:sig -->
 
 GrantSchema(*, schema: str, role: str, scope: GrantScopeName = 'schema_usage')
@@ -442,7 +476,7 @@ class Migration:
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · +2 more
 <!-- /dorm:sig -->
 
-Pure immutable migration value (no subclassing ceremony required).
+Pure immutable migration value (no subclassing ceremony required). Exposes `.checksum` (deterministic MD5 `UUID` over `(version, ops)`), `.to_dict()` / `.from_dict(..., verify_checksum=True)`, and `.to_json()` / `.from_json(..., verify_checksum=True)` for tamper-sealed structural JSON manifests.
 
 ### `MigrationApp` {#MigrationApp}
 
@@ -516,8 +550,11 @@ type MigrationOp = (
     | AnalyzeTable
     | RepackTable
     | EnableRls
+    | DisableRls
     | CreatePolicy
+    | DropPolicy
     | GrantSchema
+    | RevokeSchema
     | CreateOrReplaceFunction
     | DropFunction
     | CreateOrReplaceView
@@ -620,6 +657,35 @@ class RestartIdentity(_ColumnOp):
 
 RestartIdentity(*, table: str, column: str, start_with: int)
 
+### `RevokeSchema` {#RevokeSchema}
+
+<!-- dorm:sig pgdorm.migrate:RevokeSchema -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RevokeSchema(_BaseOp):
+    op_kind: ClassVar[str] = "revoke_schema"
+    schema: str
+    role: str
+    scope: GrantScope = GrantScope.SCHEMA_USAGE
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Revoke schema privileges (`REVOKE USAGE ON SCHEMA`, `REVOKE ALL ON ALL TABLES IN SCHEMA`, or `REVOKE ALL ON ALL SEQUENCES IN SCHEMA`); symmetric inverse of `GrantSchema` (`HazardLevel.BREAKING`).
+
+### `op_from_dict` {#op_from_dict}
+
+<!-- dorm:sig pgdorm.migrate:op_from_dict -->
+```python title="signature"
+def op_from_dict(data: Mapping[str, JsonValue]) -> MigrationOp: ...
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Deserialize a single structural JSON operation object (`{"op": "<op_kind>", ...}`) into its strongly typed `MigrationOp` dataclass. Rejects `run_python` and unknown or malformed fields with `MigrationError`.
+
 ### `RunPython` {#RunPython}
 
 <!-- dorm:sig pgdorm.migrate:RunPython -->
@@ -630,6 +696,7 @@ class RunPython(_BaseOp):
     name: str
     fn: Callable[[Transaction], Awaitable[None]]
     target_table: str | None = None
+    reverse_fn: Callable[[Transaction], Awaitable[None]] | None = None
 ```
 
 Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)

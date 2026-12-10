@@ -162,6 +162,12 @@ def inspect_static_coverage() -> None:
     )
     assert unprobeable.is_probeable is False
     assert unprobeable.unprobeable_ack_reason == "volatile uuidv7 generation"
+    print(
+        f"inspect branches={len(verifiable.branches)} "
+        f"reason={unprobeable.unprobeable_reason} "
+        f"ack={unprobeable.unprobeable_ack_reason!r}"
+    )
+    # => inspect branches=2 reason=volatile_function:uuidv7 ack='volatile uuidv7 generation'
 
 
 async def setup(pool: pg.Pool) -> None:

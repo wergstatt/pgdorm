@@ -36,7 +36,9 @@
 /guide/sql-branch-coverage/#2-programmatic-sql_coverage-and-the-sql_cov-fixture
 /guide/sql-branch-coverage/#3-dml-on-conflict-pipelines-and-readpool
 /guide/sql-branch-coverage/#4-merging-reports-across-suites-and-enforcing-floors
-/guide/sql-branch-coverage/#5-honest-accounting-for-unprobeable-queries
+/guide/sql-branch-coverage/#5-3-tier-verifiability-matrix-inspect_coverage-and-the-564-builtin-catalog
+/guide/sql-branch-coverage/#zero-docker-static-inspection-with-pginspect_coveragestmt
+/guide/sql-branch-coverage/#564-pg_proc-verified-postgresql-built-in-catalog
 /guide/sql-branch-coverage/#6-ci-pipeline-integration-agentic-coding-loops
 /guide/sql-branch-coverage/#standard-ci-ide-export-formats
 /guide/sql-branch-coverage/#compact-json-report-format
@@ -224,7 +226,9 @@
 /migrations/03_versioned_migrations/#2-rendering-applying-a-code-defined-migration
 /migrations/03_versioned_migrations/#3-detecting-renames-bundling-a-migrationapp
 /migrations/03_versioned_migrations/#4-checksum-history-divergence-guards
-/migrations/03_versioned_migrations/#5-production-project-layout-mode-a-vs-mode-b-deploys
+/migrations/03_versioned_migrations/#5-tamper-sealed-structural-json-manifests
+/migrations/03_versioned_migrations/#6-automatic-ledger-backed-rollbacks
+/migrations/03_versioned_migrations/#7-production-project-layout-mode-a-vs-mode-b-deploys
 /migrations/03_versioned_migrations/#choosing-mode-a-sync_schema-vs-mode-b-upgrade_schema
 /migrations/03_versioned_migrations/#recommended-directory-layout-mode-b
 /migrations/03_versioned_migrations/#self-contained-snapshot-ops-vs-model-class-bound-ops
@@ -256,7 +260,7 @@
 /migrations/07_cli_and_ci_gates/#chapter-7-the-foremans-toolkit-cli-ci
 /migrations/07_cli_and_ci_gates/#the-mission
 /migrations/07_cli_and_ci_gates/#1-zero-boilerplate-configuration-pyprojecttoml-migrationapp
-/migrations/07_cli_and_ci_gates/#2-live-cli-lifecycle-doctor-plan-migration-render-sync-status-drift
+/migrations/07_cli_and_ci_gates/#2-live-cli-lifecycle-doctor-plan-migration-render-sync-rollback-drift
 /migrations/07_cli_and_ci_gates/#3-static-safety-in-ci-readpool-rejected-before-tests-even-run
 /migrations/07_cli_and_ci_gates/#what-postgresql-actually-received
 /migrations/08_adopting_legacy_schemas/
@@ -931,7 +935,15 @@
 /reference/migrations-runner/#lockpolicy-lockpolicy
 /reference/migrations-runner/#sync_schema-sync_schema
 /reference/migrations-runner/#upgrade_schema-upgrade_schema
-/reference/migrations-runner/#migration-ledger-constants
+/reference/migrations-runner/#reverse_migration-reverse_migration
+/reference/migrations-runner/#plan_rollback-plan_rollback
+/reference/migrations-runner/#rollback_schema-rollback_schema
+/reference/migrations-runner/#rollbackoptions-rollbackoptions
+/reference/migrations-runner/#rollbackstepplan-rollbackstepplan
+/reference/migrations-runner/#structural-json-manifests-ledger
+/reference/migrations-runner/#migration_json_schema_version-migration_json_schema_version
+/reference/migrations-runner/#render_migration_json-render_migration_json
+/reference/migrations-runner/#verify_migration_chain-verify_migration_chain
 /reference/migrations-runner/#discover_migrations-discover_migrations
 /reference/migrations-runner/#migrationmode-migrationmode
 /reference/migrations-runner/#migrationrecord-migrationrecord
@@ -941,6 +953,7 @@
 /reference/migrations-runner/#checksummismatcherror-checksummismatcherror
 /reference/migrations-runner/#drifterror-drifterror
 /reference/migrations-runner/#historydivergenceerror-historydivergenceerror
+/reference/migrations-runner/#irreversiblemigrationerror-irreversiblemigrationerror
 /reference/migrations-runner/#migrationerror-migrationerror
 /reference/migrations-runner/#migrationlockerror-migrationlockerror
 /reference/migrations-runner/#unsafemigrationerror-unsafemigrationerror
@@ -1019,12 +1032,14 @@
 /reference/migrations-ops/#createextension-createextension
 /reference/migrations-ops/#createschema-createschema
 /reference/migrations-ops/#createtable-createtable
+/reference/migrations-ops/#disablerls-disablerls
 /reference/migrations-ops/#dropcolumn-dropcolumn
 /reference/migrations-ops/#dropcolumndefault-dropcolumndefault
 /reference/migrations-ops/#dropcolumnidentity-dropcolumnidentity
 /reference/migrations-ops/#dropconstraint-dropconstraint
 /reference/migrations-ops/#dropindex-dropindex
 /reference/migrations-ops/#dropnotnull-dropnotnull
+/reference/migrations-ops/#droppolicy-droppolicy
 /reference/migrations-ops/#dropschema-dropschema
 /reference/migrations-ops/#droptable-droptable
 /reference/migrations-ops/#enablerls-enablerls
@@ -1038,6 +1053,8 @@
 /reference/migrations-ops/#renametable-renametable
 /reference/migrations-ops/#repacktable-repacktable
 /reference/migrations-ops/#restartidentity-restartidentity
+/reference/migrations-ops/#revokeschema-revokeschema
+/reference/migrations-ops/#op_from_dict-op_from_dict
 /reference/migrations-ops/#runpython-runpython
 /reference/migrations-ops/#setcolumndefault-setcolumndefault
 /reference/migrations-ops/#setnotnull-setnotnull
@@ -1109,6 +1126,7 @@
 /reference/cli/#plan
 /reference/cli/#sync
 /reference/cli/#baseline
+/reference/cli/#rollback
 /reference/cli/#migration-command-group
 /reference/cli/#migration-new
 /reference/cli/#migration-render
@@ -1157,6 +1175,7 @@
 /reference/typing-and-testing/#sqlcoveragerecorder-sqlcoveragerecorder
 /reference/typing-and-testing/#sqlcoveragereport-sqlcoveragereport
 /reference/typing-and-testing/#sqlquerycoverage-sqlquerycoverage
+/reference/typing-and-testing/#templatedatabase-templatedatabase
 /reference/typing-and-testing/#testdb-testdb
 /reference/typing-and-testing/#assert_compiles-assert_compiles
 /reference/typing-and-testing/#compile_query-compile_query
@@ -1164,6 +1183,8 @@
 /reference/typing-and-testing/#normalize_sql_for_docs-normalize_sql_for_docs
 /reference/typing-and-testing/#postgres_container-postgres_container
 /reference/typing-and-testing/#inspect_coverage-inspect_coverage
+/reference/typing-and-testing/#isolated_db-isolated_db
+/reference/typing-and-testing/#reset_tables-reset_tables
 /reference/typing-and-testing/#sql_coverage-sql_coverage
 /reference/typing-and-testing/#write_or_check_readme-write_or_check_readme
 /reference/typing-and-testing/#pgdormenums-strict-strenum-option-namespace

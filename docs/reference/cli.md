@@ -14,7 +14,7 @@ For guided workflows, see **[The Foreman's Toolkit (CLI & CI)](../migrations/07_
 
 ```text
 pgdorm
-├── init | doctor | status | drift | plan | sync | baseline
+├── init | doctor | status | drift | plan | sync | baseline | rollback
 ├── migration   → new | render | upgrade | history
 ├── objects     → sync | check
 └── adopt       → audit | scaffold | plan | apply
@@ -98,7 +98,7 @@ Show the latest applied migration in `_pgdorm`, whether live `pg_catalog` has dr
 ### `drift`
 
 <!-- dorm:cli-usage drift -->
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · [Assimilation](../assimilation/index.md) · +4 more
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · +5 more
 <!-- /dorm:cli-usage -->
 
 Compare live `pg_catalog` against the last recorded `_pgdorm` snapshot. Exits with code `0` when clean or `2` when drift is detected.
@@ -138,6 +138,21 @@ Adopt an existing live schema into the `_pgdorm` ledger without executing DDL, r
 - `--title` (default `"baseline"`): Baseline migration title.
 - `--as-of` (default `None`): Optional existing `Migration.version` in `app.migrations` to mark as the baseline point.
 
+### `rollback`
+
+<!-- dorm:cli-usage rollback -->
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
+<!-- /dorm:cli-usage -->
+
+Roll back applied migrations automatically (newest to oldest) using persisted `_pgdorm.migration` snapshots, executing transactional rollbacks atomically and verifying live `pg_catalog` canonical hashes afterward.
+
+- `--steps` (default `1` when `--to` is omitted): Number of applied migrations to roll back (mutually exclusive with `--to`).
+- `--to` (default `None`): Target applied migration version to roll back down to (stops at that version without rolling it back; mutually exclusive with `--steps`).
+- `--dry-run`: Print planned reverse steps, lock modes, and hazards without executing DDL.
+- `--allow-destructive`: Permit `DESTRUCTIVE` rollback operations (for example `DROP TABLE` when reversing `CreateTable`).
+- `--allow-breaking`: Permit `BREAKING` rollback operations (for example `DisableRls`, `DropPolicy`, `RevokeSchema`, or `RenameColumn`).
+- `--no-verify-snapshot`: Skip post-rollback live `pg_catalog` canonical hash verification.
+
 ---
 
 ## `migration` Command Group
@@ -145,7 +160,7 @@ Adopt an existing live schema into the `_pgdorm` ledger without executing DDL, r
 ### `migration new`
 
 <!-- dorm:cli-usage migration new -->
-Used in: [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md)
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md)
 <!-- /dorm:cli-usage -->
 
 Create an empty or data-backfill `pgm.Migration` skeleton (no DB connection required).
@@ -159,11 +174,12 @@ Create an empty or data-backfill `pgm.Migration` skeleton (no DB connection requ
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md) · [Path 1 · Schema Evolution & Migrations](../migrations/index.md)
 <!-- /dorm:cli-usage -->
 
-Render a code-defined `pgm.Migration` Python value from the current schema diff with an automatically generated UTC version (`YYYYMMDD_<6-char base-26 ms>`).
+Render a tamper-sealed structural JSON manifest (default) or a code-defined Python `pgm.Migration` value from the current schema diff with an automatically generated UTC version (`YYYYMMDD_<6-char base-26 ms>`).
 
 - `--title` (required): Human title for the rendered migration (slugified to `<= 40` chars).
-- `--out-dir` (`PATH`, default stdout): Write `<version>_<slug>.py` into this directory instead of stdout.
-- `--var-name` (default `None`): Optional Python variable name for the rendered `Migration` constant (defaults to `M_<VERSION>_<SLUG>`).
+- `--out-dir` (`PATH`, default stdout): Write `<version>_<slug>.json` (or `.py` when `--format python`) into this directory instead of stdout.
+- `--format` (`json` | `python`, default `json`, `pgm.enums.MigrationFormat`): Choose tamper-sealed structural JSON (default) or Python module output.
+- `--var-name` (default `None`): Optional Python variable name for the rendered `Migration` constant (implies `--format python`; defaults to `M_<VERSION>_<SLUG>`).
 - `--offline`: Replay `app.migrations` in memory from empty instead of connecting to PostgreSQL.
 - `--rename` (repeatable, `table.old_col=new_col`): Emit `rename_column` instead of drop+add.
 - `--rename-table` (repeatable, `old_table=new_table`): Emit `rename_table` instead of drop+create.
