@@ -475,7 +475,12 @@ Index preserved untouched by `pgdorm.migrate` (non-B-tree, expression, or INCLUD
 
 <!-- dorm:sig pgdorm.migrate:canonicalize_snapshot_with_pg -->
 ```python title="signature"
-async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> SchemaSnapshot: ...
+async def canonicalize_snapshot_with_pg(
+    pool: Pool,
+    desired: SchemaSnapshot,
+    *,
+    installed_extensions: frozenset[str] | None = None,
+) -> SchemaSnapshot: ...
 ```
 
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)

@@ -3,7 +3,7 @@
 Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL program in [`examples/`](../../examples/README.md) built on one shared 4-schema Dormitory (`core`, `desk`, `ops`, `security`). Start with the **Foundation** (Prologue + 4 core shifts), then pick whichever **Path** matches what you are shipping today.
 
 <!-- dorm:stats -->
-**47** runnable programs · **330** outputs verified on every test run · **4,367** SQL statements captured live from PostgreSQL
+**47** runnable programs · **330** outputs verified on every test run · **4,393** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 <div class="dorm-progress" data-track="story" data-chapters="30"></div>

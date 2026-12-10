@@ -53,7 +53,7 @@ ALLOWED_EXACT_NAMES: frozenset[str] = frozenset(
 
 MAX_FILE_BYTES = 512 * 1024  # 512 KiB (largest today: uv.lock ~262 KiB)
 MAX_SVG_BYTES = 192 * 1024  # 192 KiB: the full-Dormitory ERDs grow with the story (~135 KiB)
-MAX_TOTAL_BYTES = 12 * 1024 * 1024  # 12 MiB working-tree budget (today: ~10.0 MiB)
+MAX_TOTAL_BYTES = 14 * 1024 * 1024  # 14 MiB working-tree budget (today: ~12.0 MiB)
 
 
 def is_allowed_path(path: Path) -> bool:

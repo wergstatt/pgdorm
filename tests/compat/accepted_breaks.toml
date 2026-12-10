@@ -6,3 +6,4 @@
 [api]
 
 [examples]
+"cookbook_rolling_blue_green_deploy.py" = "introspect_schema() now populates functions and triggers in addition to views, matching CLI objects sync (written=7 instead of 2)."

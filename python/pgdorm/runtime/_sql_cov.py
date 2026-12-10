@@ -534,14 +534,12 @@ def inspect_coverage(
     """Statically inspect a query's SQL AST coverage plan without touching PostgreSQL."""
     if isinstance(stmt, PreparedQuery):
         compiled = stmt._template(search_path=search_path)
-        inner_stmt: Executable[object] | None = stmt._stmt
+        assert stmt._stmt is not None
+        inner_stmt: Executable[object] = stmt._stmt
     else:
         compiled = compile_statement(stmt, search_path=search_path)
         inner_stmt = stmt
-    if inner_stmt is not None:
-        not_null, range_cols = extract_coverage_cols(inner_stmt)
-    else:
-        not_null, range_cols = (), ()
+    not_null, range_cols = extract_coverage_cols(inner_stmt)
     spec = CoverageSchemaSpec(
         not_null_cols=not_null,
         safe_funcs=_collect_safe_funcs(),
