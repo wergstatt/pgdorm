@@ -122,9 +122,15 @@ def test_pg_container_info_external_dsn_and_doctor_report_dataclasses() -> None:
     assert local.dsn == "postgresql://postgres:secret@127.0.0.1:5432/pgdorm"
     assert local.pool_mode is pg.enums.PoolMode.DIRECT
 
-    custom_cmd = postgres_container(command="postgres -c fsync=off")
+    custom_cmd = postgres_container(command="postgres -c fsync=off").with_env("PGDORM_PROBE", "1")
     assert custom_cmd._command == "postgres -c fsync=off"
     assert custom_cmd.get_docker_client() is custom_cmd.get_docker_client()
+    assert custom_cmd.env["PGDORM_PROBE"] == "1"
+    custom_cmd.stop()
+
+    default_ctr = postgres_container()
+    assert default_ctr.get_docker_client() is default_ctr.get_docker_client()
+    default_ctr.stop()
 
     ext_cls = make_syrupy_extension()
     ext_inst = ext_cls()

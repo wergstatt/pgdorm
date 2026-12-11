@@ -198,7 +198,22 @@ def test_postgres_container_helper_and_lazy_import(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("DOCKER_HOST", "tcp://127.0.0.1:9")
     ctr = postgres_container(command="postgres -c fsync=off")
     assert ctr.image == PG18_IMAGE
+    assert ctr.username == "postgres"
+    assert ctr.password == "pgdorm_test_password"
+    assert ctr.dbname == "pgdorm"
+    assert ctr.port == 5432
+    assert ctr.driver == ""
     assert ctr._command == "postgres -c fsync=off"
+    # Fluent builders queue lazily without contacting Docker; unknown/dunder attrs fail cleanly.
+    assert ctr.with_env("PGDORM_LAZY", "1") is ctr
+    assert ctr.waiting_for(object()) is ctr  # ty: ignore[invalid-argument-type]
+    assert not hasattr(ctr, "__nonexistent_dunder__")
+    assert not hasattr(ctr, "with_nonexistent_option")
+    # Stopping/exiting an unstarted container is a no-op; entering tries to connect to Docker.
+    ctr.stop()
+    ctr.__exit__(None, None, None)
+    with pytest.raises(Exception, match=r"."), ctr:
+        pass  # pragma: no cover
 
 
 async def test_template_database_unentered_clone_raises() -> None:

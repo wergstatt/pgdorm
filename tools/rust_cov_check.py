@@ -405,7 +405,7 @@ def collect_llvm_cov_report(*, cobertura_path: Path | None = None) -> CoverageRe
 
 def resolve_diff_base(diff_base: str, *, repo_root: Path = REPO_ROOT) -> str:
     if diff_base != "auto":
-        return diff_base
+        return _try_git(("merge-base", diff_base, "HEAD"), cwd=repo_root) or diff_base
     wt_diff = _run_checked(["git", "diff", "-U0", "HEAD", "--", "crates/"], cwd=repo_root)
     untracked = _run_checked(
         ["git", "ls-files", "--others", "--exclude-standard", "crates/"],

@@ -459,68 +459,71 @@ async def test_pgbouncer_zero_prepared_statements_proxy(pg_info: PgContainerInfo
         .with_env("MAX_PREPARED_STATEMENTS", "0")
         .waiting_for(LogMessageWaitStrategy("process up"))
     )
-    pg_box.start()
     try:
-        bouncer.start()
-        try:
-            dsn = (
-                f"postgresql://postgres:pgdorm_test_password@"
-                f"{bouncer.get_container_host_ip()}:{bouncer.get_exposed_port(5432)}/pgdorm"
+        with pg_box as started_pg:
+            assert started_pg.get_connection_url().startswith(
+                "postgresql://postgres:pgdorm_test_password@"
             )
-            async with await pg.Pool.connect(
-                dsn,
-                max_size=4,
-                pool_mode=pg.enums.PoolMode.TRANSACTION,
-                prepared_statements=False,
-            ) as pool:
-                report = await pg.doctor(pool, write_probe=True)
-                assert report.ok is True
-                assert "prepared_statements=False" in report.recommended_connect_snippet
-                assert (
-                    "pool_mode=pg.enums.PoolMode.TRANSACTION" in report.recommended_connect_snippet
+            bouncer.start()
+            try:
+                dsn = (
+                    f"postgresql://postgres:pgdorm_test_password@"
+                    f"{bouncer.get_container_host_ip()}:{bouncer.get_exposed_port(5432)}/pgdorm"
                 )
+                async with await pg.Pool.connect(
+                    dsn,
+                    max_size=4,
+                    pool_mode=pg.enums.PoolMode.TRANSACTION,
+                    prepared_statements=False,
+                ) as pool:
+                    report = await pg.doctor(pool, write_probe=True)
+                    assert report.ok is True
+                    assert "prepared_statements=False" in report.recommended_connect_snippet
+                    assert (
+                        "pool_mode=pg.enums.PoolMode.TRANSACTION"
+                        in report.recommended_connect_snippet
+                    )
 
-                await ensure_desk_unaccent(pool)
-                await pool.create_all(SpeciesType, LoyaltyTierType, Guest)
-                async with (
-                    pool.trace() as tr,
-                    pool.transaction() as tx,
-                    tx.pipeline(commit=True) as pipe,
-                ):
-                    pipe.stage(
-                        StageGuestFeed,
-                        [
-                            StageGuestFeed(
-                                email="acme@dorm.test",
-                                first_name="Acme",
-                                last_name="Tusks",
-                                species_type_id=Species.SAVANNA,
-                                peanut_points=50,
-                            )
-                        ],
-                        analyze=False,
-                    )
-                    h = pipe.add(
-                        pg.merge(Guest)
-                        .using(StageGuestFeed)
-                        .on(Guest.email)
-                        .when_matched_update(peanut_points=StageGuestFeed.peanut_points)
-                        .when_not_matched_insert(
-                            email=StageGuestFeed.email,
-                            first_name=StageGuestFeed.first_name,
-                            last_name=StageGuestFeed.last_name,
-                            species_type_id=StageGuestFeed.species_type_id,
-                            peanut_points=StageGuestFeed.peanut_points,
-                            preferences=StageGuestFeed.preferences,
+                    await ensure_desk_unaccent(pool)
+                    await pool.create_all(SpeciesType, LoyaltyTierType, Guest)
+                    async with (
+                        pool.trace() as tr,
+                        pool.transaction() as tx,
+                        tx.pipeline(commit=True) as pipe,
+                    ):
+                        pipe.stage(
+                            StageGuestFeed,
+                            [
+                                StageGuestFeed(
+                                    email="acme@dorm.test",
+                                    first_name="Acme",
+                                    last_name="Tusks",
+                                    species_type_id=Species.SAVANNA,
+                                    peanut_points=50,
+                                )
+                            ],
+                            analyze=False,
                         )
-                        .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
-                    )
-                assert tr.rtts == 1
-                assert h.all() == [("INSERT", "acme@dorm.test", 50)]
-        finally:
-            bouncer.stop()
+                        h = pipe.add(
+                            pg.merge(Guest)
+                            .using(StageGuestFeed)
+                            .on(Guest.email)
+                            .when_matched_update(peanut_points=StageGuestFeed.peanut_points)
+                            .when_not_matched_insert(
+                                email=StageGuestFeed.email,
+                                first_name=StageGuestFeed.first_name,
+                                last_name=StageGuestFeed.last_name,
+                                species_type_id=StageGuestFeed.species_type_id,
+                                peanut_points=StageGuestFeed.peanut_points,
+                                preferences=StageGuestFeed.preferences,
+                            )
+                            .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
+                        )
+                    assert tr.rtts == 1
+                    assert h.all() == [("INSERT", "acme@dorm.test", 50)]
+            finally:
+                bouncer.stop()
     finally:
-        pg_box.stop()
         network.remove()
 
 

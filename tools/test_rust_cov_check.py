@@ -206,3 +206,38 @@ def test_llvm_cov_cleans_stale_workspace_artifacts_and_resolves_auto_diff_base(
     # Uncommitted edits under crates/ diff against HEAD instead.
     src.write_text("pub fn a() -> i32 { 4 }\n", encoding="utf-8")
     assert resolve_diff_base("auto", repo_root=repo) == "HEAD"
+
+
+def test_resolve_diff_base_uses_merge_base_when_explicit_ref_advances(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.email", "test@pgdorm.dev")
+    _git(repo, "config", "user.name", "Test")
+
+    src = repo / "crates" / "pgdorm-ir" / "src" / "lib.rs"
+    src.parent.mkdir(parents=True)
+    src.write_text("pub fn a() -> i32 { 1 }\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "fork point")
+    fork_sha = _git(repo, "rev-parse", "HEAD")
+
+    # Missing ref falls back to the literal diff_base string.
+    assert resolve_diff_base("origin/main", repo_root=repo) == "origin/main"
+
+    # Advance main (origin/main) ahead of the fork point, while feature branch diverges.
+    _git(repo, "checkout", "-b", "feature")
+    src.write_text("pub fn a() -> i32 { 2 }\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "feature commit")
+
+    _git(repo, "checkout", "main")
+    other = repo / "crates" / "pgdorm-ir" / "src" / "other.rs"
+    other.write_text("pub fn b() -> i32 { 9 }\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "main advances")
+    main_tip = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "update-ref", "refs/remotes/origin/main", main_tip)
+
+    _git(repo, "checkout", "feature")
+    assert resolve_diff_base("origin/main", repo_root=repo) == fork_sha
