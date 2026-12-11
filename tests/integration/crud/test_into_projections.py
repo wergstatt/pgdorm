@@ -538,7 +538,7 @@ async def test_pydantic_tuple_hydration_flat_nested_and_fallbacks(dorm_db: TestD
     with pytest.raises(ValidationError, match="bob blocked by after validator"):
         await dorm_db.all(pg.select(Guest).order_by(Guest.guest_id.asc()).into(_AfterCheckedBM))
 
-    # 4. Models requiring dict semantics fall back cleanly to model_validate(kwargs).
+    # 4. Models with before validators, aliases, extra="allow", and default subsets work cleanly.
     before_rows = await dorm_db.all(
         pg.select(Guest).order_by(Guest.guest_id.asc()).into(_BeforeFallbackBM)
     )

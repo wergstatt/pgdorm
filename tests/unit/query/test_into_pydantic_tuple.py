@@ -74,8 +74,9 @@ def test_compile_pydantic_tuple_validator_fast_paths_and_caching() -> None:
     assert v_inner is not None
     assert compile_pydantic_tuple_validator(_Inner, ("x", "y")) is v_inner
     inner_obj = v_inner.validate_python((7, "ok"))
+    assert isinstance(inner_obj, _Inner)
     assert inner_obj == _Inner(x=7, y="ok")
-    assert inner_obj.__pydantic_fields_set__ == {"x", "y"}
+    assert inner_obj.model_fields_set == {"x", "y"}
 
     with pytest.raises(ValidationError, match="x must be positive"):
         v_inner.validate_python((-1, "bad"))
@@ -113,6 +114,7 @@ def test_compile_pydantic_tuple_validator_post_init_and_definitions() -> None:
     v_tree = compile_pydantic_tuple_validator(_TreeNode, ("node_id", "children"))
     assert v_tree is not None
     leaf = v_tree.validate_python((2, []))
+    assert isinstance(leaf, _TreeNode)
     root = v_tree.validate_python((1, [leaf]))
     assert root == _TreeNode(node_id=1, children=[_TreeNode(node_id=2, children=[])])
 
@@ -125,14 +127,21 @@ def test_compile_pydantic_tuple_validator_post_init_and_definitions() -> None:
     assert v_pair.validate_python((leaf, leaf)) == _PairHolder(left=leaf, right=leaf)
 
 
-def test_compile_pydantic_tuple_validator_fallbacks() -> None:
+def test_compile_pydantic_tuple_validator_extended_models_and_non_models() -> None:
+    class _DuckNonModel:
+        model_fields = frozendict({"a": int})
+
+        @classmethod
+        def model_validate(cls, data: object) -> object:
+            return data
+
     class _WithBefore(BaseModel):
         a: int
 
         @model_validator(mode="before")
         @classmethod
         def _before(cls, v: object) -> object:
-            return v
+            return {"a": int(v["a"]) * 10} if isinstance(v, dict) else v
 
     class _WithWrap(BaseModel):
         a: int
@@ -140,8 +149,8 @@ def test_compile_pydantic_tuple_validator_fallbacks() -> None:
         @model_validator(mode="wrap")
         @classmethod
         def _wrap(cls, v: object, handler: object) -> object:
-            _ = handler
-            return v
+            assert callable(handler)
+            return handler(v)
 
     class _WithAlias(BaseModel):
         a: int = Field(alias="alpha")
@@ -180,18 +189,47 @@ def test_compile_pydantic_tuple_validator_fallbacks() -> None:
         a: int
         b: str = "default"
 
-    assert compile_pydantic_tuple_validator(_WithBefore, ("a",)) is None
-    assert compile_pydantic_tuple_validator(_WithWrap, ("a",)) is None
-    assert compile_pydantic_tuple_validator(_WithAlias, ("a",)) is None
-    assert compile_pydantic_tuple_validator(_WithExtraAllow, ("a",)) is None
-    assert compile_pydantic_tuple_validator(_WithPrivate, ("a",)) is None
-    assert compile_pydantic_tuple_validator(_WithCustomInit, ("a",)) is None
+    # Non-BaseModel duck types and RootModel subclasses are not field-keyed row models.
+    assert compile_pydantic_tuple_validator(_DuckNonModel, ("a",)) is None
     assert compile_pydantic_tuple_validator(_Root, ("root",)) is None
-    assert compile_pydantic_tuple_validator(_WithFieldInfo, ("a", "b")) is None
-    # Subset or extra columns fall back to model_validate(kwargs).
-    assert compile_pydantic_tuple_validator(_Plain, ("a",)) is None
-    assert compile_pydantic_tuple_validator(_Plain, ("a", "b", "c")) is None
-    # A nested model's own with-info validator must not disqualify the outer model.
+
+    # Public TypeAdapter handles every BaseModel feature cleanly without private schema walking.
+    v_before = compile_pydantic_tuple_validator(_WithBefore, ("a",))
+    assert v_before is not None
+    assert v_before.validate_python((3,)) == _WithBefore(a=3)
+
+    v_wrap = compile_pydantic_tuple_validator(_WithWrap, ("a",))
+    assert v_wrap is not None
+    assert v_wrap.validate_python((4,)) == _WithWrap(a=4)
+
+    v_alias = compile_pydantic_tuple_validator(_WithAlias, ("alpha",))
+    assert v_alias is not None
+    assert v_alias.validate_python((5,)) == _WithAlias(alpha=5)
+
+    v_extra = compile_pydantic_tuple_validator(_WithExtraAllow, ("a", "extra_col"))
+    assert v_extra is not None
+    extra_obj = v_extra.validate_python((1, "bonus"))
+    assert isinstance(extra_obj, _WithExtraAllow)
+    assert extra_obj.model_extra == {"extra_col": "bonus"}
+
+    v_priv = compile_pydantic_tuple_validator(_WithPrivate, ("a",))
+    assert v_priv is not None
+    priv_obj = v_priv.validate_python((6,))
+    assert isinstance(priv_obj, _WithPrivate)
+    assert priv_obj._secret == "x"
+
+    v_init = compile_pydantic_tuple_validator(_WithCustomInit, ("a",))
+    assert v_init is not None
+    assert v_init.validate_python((7,)) == _WithCustomInit(a=7)
+
+    v_info = compile_pydantic_tuple_validator(_WithFieldInfo, ("a", "b"))
+    assert v_info is not None
+    assert v_info.validate_python((2, 3)) == _WithFieldInfo(a=2, b=3)
+
+    v_subset = compile_pydantic_tuple_validator(_Plain, ("a",))
+    assert v_subset is not None
+    assert v_subset.validate_python((9,)) == _Plain(a=9, b="default")
+
     v_nested = compile_pydantic_tuple_validator(_NestedHasInfo, ("a", "child"))
     assert v_nested is not None
     child = _WithFieldInfo(a=2, b=3)

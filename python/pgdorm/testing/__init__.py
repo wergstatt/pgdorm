@@ -16,7 +16,6 @@ from uuid import UUID, uuid4
 lazy from syrupy.extensions.amber import AmberSnapshotExtension
 lazy from testcontainers.community.postgres import PostgresContainer
 lazy from testcontainers.core.config import testcontainers_config
-lazy from testcontainers.core.docker_client import DockerClient
 
 import pgdorm
 from pgdorm import (
@@ -745,6 +744,83 @@ def make_syrupy_extension() -> type[_SnapshotExtensionProto]:
     return PgdormSnapshotExtension
 
 
+class _LazyPostgresContainer:
+    """Composition proxy deferring `PostgresContainer` (and `DockerClient`) creation until use."""
+
+    def __init__(
+        self,
+        *,
+        image: str,
+        username: str,
+        password: str,
+        dbname: str,
+        command: str | None,
+        port: int = 5432,
+    ) -> None:
+        self._raw_image = image
+        self.image = testcontainers_config.hub_image_name_prefix + image
+        self.username = username
+        self.password = password
+        self.dbname = dbname
+        self.port = port
+        self.driver = ""
+        self._command = command
+        self._inner: PostgresContainer | None = None
+        self._pending: list[tuple[str, tuple[object, ...], dict[str, object]]] = []
+
+    def _materialize(self) -> PostgresContainer:
+        if self._inner is None:
+            ctr = PostgresContainer(
+                image=self._raw_image,
+                username=self.username,
+                password=self.password,
+                dbname=self.dbname,
+                port=self.port,
+                driver=None,
+            )
+            if self._command is not None:
+                ctr = ctr.with_command(self._command)
+            for method_name, args, kwargs in self._pending:
+                getattr(ctr, method_name)(*args, **kwargs)
+            self._pending.clear()
+            self._inner = ctr
+        return self._inner
+
+    def stop(self, *, force: bool = True, delete_volume: bool = True) -> None:
+        if self._inner is not None:
+            self._inner.stop(force=force, delete_volume=delete_volume)
+
+    def __enter__(self) -> PostgresContainer:
+        return self._materialize().__enter__()
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        self.stop()
+
+    def __getattr__(
+        self, name: str
+    ) -> Any:  # typing-boundary: delegates testcontainers container attributes and fluent builders
+        if name.startswith("__") and name.endswith("__"):
+            raise AttributeError(name)
+        if self._inner is None and (name.startswith("with_") or name == "waiting_for"):
+            if not hasattr(PostgresContainer, name):
+                raise AttributeError(name)
+
+            def _defer(
+                *args: Any,  # typing-boundary: forwards fluent testcontainers method args
+                **kwargs: Any,  # typing-boundary: forwards fluent testcontainers method kwargs
+            ) -> Self:
+                self._pending.append((name, args, kwargs))
+                return self
+
+            return _defer
+        return getattr(self._materialize(), name)
+
+
 def postgres_container(
     *,
     image: str = PG18_IMAGE,
@@ -758,32 +834,13 @@ def postgres_container(
     Defers connecting to the Docker daemon until `get_docker_client()` / `start()` is invoked,
     so callers can construct and inspect the container config even when no daemon is reachable.
     """
-
-    class _LazyPostgresContainer(PostgresContainer):
-        _lazy_docker: DockerClient | None = None
-
-        def __init__(self) -> None:
-            self.env, self.ports, self.volumes, self.tmpfs, self._kwargs = {}, {}, {}, {}, {}
-            self.image = testcontainers_config.hub_image_name_prefix + image
-            self._command = command
-            self._container = self._name = self._network = self._network_aliases = None
-            self._wait_strategy = self._cached_container_info = None
-            self._transferable_specs = []
-            self.username, self.password, self.dbname, self.port, self.driver = (
-                username,
-                password,
-                dbname,
-                5432,
-                "",
-            )
-            self.with_exposed_ports(self.port)
-
-        def get_docker_client(self) -> DockerClient:
-            if self._lazy_docker is None:
-                self._lazy_docker = DockerClient()
-            return self._lazy_docker
-
-    return _LazyPostgresContainer()
+    return _LazyPostgresContainer(  # ty: ignore[invalid-explicit-return]
+        image=image,
+        username=username,
+        password=password,
+        dbname=dbname,
+        command=command,
+    )
 
 
 def write_or_check_readme(readme_path: Path, content: str, *, update: bool, check: bool) -> None:

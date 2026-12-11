@@ -25,7 +25,7 @@ fn pydantic_tuple_validate_fn(
     cls: &Bound<'_, PyAny>,
     field_names: &[Py<PyString>],
 ) -> PyResult<Option<Py<PyAny>>> {
-    if !cls.hasattr("__pydantic_core_schema__")? {
+    if !cls.hasattr("model_validate")? || !cls.hasattr("model_fields")? {
         return Ok(None);
     }
     let helper = tuple_validator_helper(py)?;
