@@ -21,6 +21,7 @@ from pgdorm.testing import (
     SqlQueryCoverage,
     sql_coverage,
 )
+from pgdorm.typing import SqlReportTargets
 
 
 class _FixtureProto(Protocol):
@@ -175,6 +176,7 @@ def test_plugin_cli_validation_errors(request: pytest.FixtureRequest) -> None:
         ["--pgdorm-sql-cov-report=lcov:"],
         ["--pgdorm-sql-cov-report=cobertura:"],
         ["--pgdorm-sql-cov-report=codequality:"],
+        ["--pgdorm-sql-cov-report=probes:"],
     ):
         cfg = _make_config(plugin, bad_args)
         with pytest.raises(pytest.UsageError):
@@ -258,11 +260,12 @@ def test_plugin_xdist_worker_and_controller_merge(
     plugin.pytest_sessionfinish(_DummySession(worker_no_out))
     plugin.pytest_unconfigure(worker_no_out)
 
-    # 2. Controller merges two complementary worker payloads -> 100%, writes all 4 formats.
+    # 2. Controller merges two complementary worker payloads -> 100%, writes all 5 formats.
     out_json = tmp_path / "nested" / "sql-cov.json"
     out_lcov = tmp_path / "nested" / "sql-cov.lcov"
     out_cob = tmp_path / "nested" / "sql-cov.xml"
     out_cq = tmp_path / "nested" / "gl-sql-cov.json"
+    out_probes = tmp_path / "nested" / "sql-probes.sql"
     ctrl_cfg = _make_config(
         plugin,
         [
@@ -276,6 +279,7 @@ def test_plugin_xdist_worker_and_controller_merge(
             f"--pgdorm-sql-cov-report=lcov:{out_lcov}",
             f"--pgdorm-sql-cov-report=cobertura:{out_cob}",
             f"--pgdorm-sql-cov-report=codequality:{out_cq}",
+            f"--pgdorm-sql-cov-report=probes:{out_probes}",
         ],
     )
     plugin.pytest_configure(ctrl_cfg)
@@ -304,6 +308,8 @@ def test_plugin_xdist_worker_and_controller_merge(
     assert out_lcov.is_file()
     assert out_cob.is_file()
     assert out_cq.is_file()
+    assert out_probes.is_file()
+    assert "pgdorm SQL Branch Coverage Probes" in out_probes.read_text(encoding="utf-8")
     assert "SF:app/queries.py" in out_lcov.read_text(encoding="utf-8")
     assert "coverage-04.dtd" in out_cob.read_text(encoding="utf-8")
     assert json.loads(out_cq.read_text(encoding="utf-8")) == []
@@ -422,6 +428,7 @@ def test_sql_cov_combine_cli_and_floor_enforcement(tmp_path: Path) -> None:
     out_lcov = tmp_path / "combined" / "merged.lcov"
     out_cob = tmp_path / "combined" / "merged.xml"
     out_cq = tmp_path / "combined" / "merged-cq.json"
+    out_probes = tmp_path / "combined" / "merged-probes.sql"
     p0.write_text(_sample_report(hit_mask=0b01, hit_counts=(1, 0)).to_json(), encoding="utf-8")
     p1.write_text(_sample_report(hit_mask=0b10, hit_counts=(0, 1)).to_json(), encoding="utf-8")
     empty_p.write_text(SqlCoverageReport().to_json(), encoding="utf-8")
@@ -448,6 +455,8 @@ def test_sql_cov_combine_cli_and_floor_enforcement(tmp_path: Path) -> None:
             str(out_cob),
             "--codequality-out",
             str(out_cq),
+            "--probes-out",
+            str(out_probes),
             "--base-dir",
             str(tmp_path),
             "--fail-under",
@@ -459,6 +468,8 @@ def test_sql_cov_combine_cli_and_floor_enforcement(tmp_path: Path) -> None:
     assert out_lcov.is_file()
     assert out_cob.is_file()
     assert out_cq.is_file()
+    assert out_probes.is_file()
+    assert "pgdorm SQL Branch Coverage Probes" in out_probes.read_text(encoding="utf-8")
     assert SqlCoverageReport.from_json(out_p.read_text(encoding="utf-8")).coverage_pct == 100.0
 
     rc_fail_partial = combine_main([str(p0), "--fail-under", "80", "--no-show-missing"])
@@ -675,3 +686,104 @@ def test_plugin_xdist_fail_closed_on_crashed_malformed_and_partial_ack_workers(
     )
     with pytest.raises(ValueError, match="unprobeable_ack_reason"):
         combine_sql_coverage([p_blank], fail_under=0.0, fail_on_unprobeable=True)
+
+
+def test_to_probes_sql_and_report_targets(tmp_path: Path) -> None:
+    q_probed = SqlQueryCoverage(
+        shape_hash="aaa1111111111111",
+        sql='SELECT "a"\n\nFROM "t"\nWHERE "a" > $1',
+        op_tag="items.load",
+        branches=(
+            SqlBranch(
+                branch_id="b0",
+                kind=SqlBranchKind.WHERE_PREDICATE,
+                outcome="true",
+                sql_fragment='"a" > $1',
+                description="predicate true",
+            ),
+            SqlBranch(
+                branch_id="b1",
+                kind=SqlBranchKind.WHERE_PREDICATE,
+                outcome="false",
+                sql_fragment='"a" > $1',
+                description="predicate false",
+            ),
+        ),
+        hit_mask=0b01,
+        hit_counts=(3, 0),
+        executions=3,
+        probe_sql='SELECT ARRAY[bool_or("a" > $1), bool_or(NOT ("a" > $1))] FROM "t";',
+        probe_timing="pre",
+        callsites=(SqlCallsite(file=str(tmp_path / "app.py"), line=42, function="load_items"),),
+    )
+    q_branchless = SqlQueryCoverage(
+        shape_hash="bbb2222222222222",
+        sql='SELECT 1 FROM "t"',
+        branches=(
+            SqlBranch(
+                branch_id="r0",
+                kind=SqlBranchKind.WHERE_PREDICATE,
+                outcome="non_empty",
+                sql_fragment="result",
+                description="at least one row",
+            ),
+            SqlBranch(
+                branch_id="r1",
+                kind=SqlBranchKind.WHERE_PREDICATE,
+                outcome="empty",
+                sql_fragment="result",
+                description="zero rows",
+            ),
+        ),
+        hit_mask=0b11,
+        hit_counts=(),
+        executions=2,
+    )
+    q_unp = SqlQueryCoverage(
+        shape_hash="ccc3333333333333",
+        sql="SELECT clock_timestamp()",
+        executions=1,
+        unprobeable_reason="volatile_function:clock_timestamp",
+    )
+    report = SqlCoverageReport(queries=(q_probed, q_branchless, q_unp))
+    rendered = report.to_probes_sql(base_dir=tmp_path)
+    assert "-- pgdorm SQL Branch Coverage Probes (3/4 branches, 75.0%)" in rendered
+    assert "op_tag=items.load" in rendered
+    assert "-- callsite: app.py:42 (load_items)" in rendered
+    assert "[HIT x3] where_predicate:true" in rendered
+    assert "[MISS] where_predicate:false" in rendered
+    assert "[HIT x1] where_predicate:non_empty" in rendered
+    assert 'SELECT ARRAY[bool_or("a" > $1), bool_or(NOT ("a" > $1))] FROM "t";' in rendered
+    assert "-- (no SQL probe: result-derived or branchless)" in rendered
+    assert "-- (unprobeable: volatile_function:clock_timestamp)" in rendered
+    assert "\n--\n" in rendered
+
+    default_on = SqlReportTargets.parse((), default_term_missing=True)
+    assert default_on.show_term is True
+    assert default_on.show_missing is True
+    assert default_on.needs_probe_sql is False
+
+    default_off = SqlReportTargets.parse((), default_term_missing=False)
+    assert default_off.show_term is False
+    assert default_off.show_missing is False
+    default_off.write_files(report, base_dir=tmp_path)
+
+    full = SqlReportTargets.parse(
+        (
+            "term-missing",
+            f"json:{tmp_path / 'out' / 'cov.json'}",
+            f"lcov:{tmp_path / 'out' / 'cov.lcov'}",
+            f"cobertura:{tmp_path / 'out' / 'cov.xml'}",
+            f"codequality:{tmp_path / 'out' / 'cq.json'}",
+            f"probes:{tmp_path / 'out' / 'probes.sql'}",
+        ),
+        default_term_missing=False,
+    )
+    assert full.needs_probe_sql is True
+    full.write_files(report, base_dir=tmp_path)
+    assert (tmp_path / "out" / "probes.sql").is_file()
+
+    with pytest.raises(ValueError, match="non-empty file path"):
+        SqlReportTargets.parse(("probes:   ",), default_term_missing=False)
+    with pytest.raises(ValueError, match="Invalid SQL coverage report spec"):
+        SqlReportTargets.parse(("xml:bad.xml",), default_term_missing=False)

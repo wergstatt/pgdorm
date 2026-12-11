@@ -159,28 +159,30 @@ impl SqlWriter {
                     crate::emit::write_select_subquery(w, subquery, false)
                 });
             }
-            Expr::Collate { expr, collation } => self.with_parens(9 < parent_prec, |w| {
+            Expr::Collate { expr, collation } => self.with_parens(5 < parent_prec, |w| {
                 w.write_expr(expr, 9, qualify_tables);
                 w.sql.push_str(" COLLATE ");
                 w.sql.push_str(&quote_ident(collation));
             }),
-            Expr::AtTimeZone { expr, tz } => self.with_parens(9 < parent_prec, |w| {
+            Expr::AtTimeZone { expr, tz } => self.with_parens(5 < parent_prec, |w| {
                 w.write_expr(expr, 9, qualify_tables);
                 w.sql.push_str(" AT TIME ZONE ");
                 w.write_expr(tz, 9, qualify_tables);
             }),
             Expr::IsNull(inner) | Expr::IsNotNull(inner) => {
-                self.write_expr(inner, 4, qualify_tables);
-                self.sql.push_str(if matches!(expr, Expr::IsNull(_)) {
-                    " IS NULL"
-                } else {
-                    " IS NOT NULL"
-                });
+                self.with_parens(3 < parent_prec, |w| {
+                    w.write_expr(inner, 4, qualify_tables);
+                    w.sql.push_str(if matches!(expr, Expr::IsNull(_)) {
+                        " IS NULL"
+                    } else {
+                        " IS NOT NULL"
+                    });
+                })
             }
-            Expr::Not(inner) => {
-                self.sql.push_str("NOT ");
-                self.with_parens(true, |w| w.write_expr(inner, 0, qualify_tables));
-            }
+            Expr::Not(inner) => self.with_parens(2 < parent_prec, |w| {
+                w.sql.push_str("NOT ");
+                w.with_parens(true, |w| w.write_expr(inner, 0, qualify_tables));
+            }),
             Expr::Cast { expr, pg_type } => {
                 self.sql.push_str("cast(");
                 self.write_expr(expr, 0, qualify_tables);

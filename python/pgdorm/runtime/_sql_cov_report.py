@@ -902,6 +902,19 @@ class SqlCoverageReport:
         findings.extend(_build_unprobeable_codequality_findings(self.queries, resolved))
         return json.dumps(findings, indent=indent)
 
+    def to_probes_sql(self, *, base_dir: Path | str | None = None) -> str:
+        """Render a deterministic, auditable SQL file listing every query and its coverage probe."""
+        resolved = _resolve_base_dir(base_dir, self.root)
+        ordered = sorted(self.queries, key=_query_sort_key)
+        lines: list[str] = [
+            f"-- pgdorm SQL Branch Coverage Probes "
+            f"({self.covered_branches}/{self.total_branches} branches, {self.coverage_pct:.1f}%)",
+        ]
+        for idx, q in enumerate(ordered, start=1):
+            lines.append("")
+            lines.extend(_format_probe_sql_entry(idx, q, resolved))
+        return "\n".join(lines) + "\n"
+
     def to_payload(self) -> dict[str, object]:
         unprobeable = self.unprobeable_queries
         ack_unprobeable = self.acknowledged_unprobeable_queries
@@ -989,3 +1002,131 @@ class SqlCoverageReport:
                 raise ValueError(f"Failed to load SQL coverage report {path}: {exc}") from exc
             merged = merged.merge(report)
         return merged
+
+
+def _format_probe_branch_line(q: SqlQueryCoverage, b_idx: int, branch: SqlBranch) -> str:
+    is_hit = bool((q.hit_mask >> b_idx) & 1)
+    count = q.hit_counts[b_idx] if b_idx < len(q.hit_counts) else (1 if is_hit else 0)
+    tag = f"HIT x{max(count, 1)}" if is_hit else "MISS"
+    return (
+        f"--   [{tag}] {branch.kind.value}:{branch.outcome} — "
+        f"{branch.sql_fragment} ({branch.description})"
+    )
+
+
+def _format_probe_sql_entry(idx: int, q: SqlQueryCoverage, base_dir: Path) -> list[str]:
+    op_part = q.op_tag or "none"
+    timing_part = q.probe_timing or "none"
+    lines: list[str] = [
+        f"-- #{idx}  shape={q.shape_hash}  op_tag={op_part}  "
+        f"execs={q.executions}  branches={q.covered_count}/{q.total_count}  timing={timing_part}",
+    ]
+    if q.callsites:
+        cs = q.callsites[0]
+        lines.append(f"-- callsite: {_rel_posix_path(cs.file, base_dir)}:{cs.line} ({cs.function})")
+    lines.extend(_format_probe_branch_line(q, i, b) for i, b in enumerate(q.branches))
+    lines.append("-- Original SQL:")
+    lines.extend(f"--   {raw_line}" if raw_line else "--" for raw_line in q.sql.splitlines())
+    if q.unprobeable_reason is not None:
+        lines.append(f"-- (unprobeable: {q.unprobeable_reason})")
+    elif q.probe_sql is None:
+        lines.append("-- (no SQL probe: result-derived or branchless)")
+    else:
+        lines.append(f"{q.probe_sql.strip().rstrip(';')};")
+    return lines
+
+
+def _parse_prefixed_report_path(
+    spec: str,
+    targets_by_prefix: tuple[tuple[str, list[Path]], ...],
+) -> bool:
+    for prefix, dest in targets_by_prefix:
+        if spec.startswith(prefix):
+            path_text = spec.removeprefix(prefix).strip()
+            if not path_text:
+                raise ValueError(f"Report spec '{prefix}<path>' requires a non-empty file path.")
+            dest.append(Path(path_text))
+            return True
+    return False
+
+
+def _write_report_files(paths: tuple[Path, ...], content: str) -> None:
+    for path in paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlReportTargets:
+    """Parsed SQL coverage output destinations for pytest and report exporters."""
+
+    show_term: bool = False
+    show_missing: bool = False
+    json_paths: tuple[Path, ...] = ()
+    lcov_paths: tuple[Path, ...] = ()
+    cobertura_paths: tuple[Path, ...] = ()
+    codequality_paths: tuple[Path, ...] = ()
+    probes_paths: tuple[Path, ...] = ()
+
+    @property
+    def needs_probe_sql(self) -> bool:
+        return bool(self.probes_paths)
+
+    @classmethod
+    def parse(
+        cls,
+        specs: Sequence[str],
+        *,
+        default_term_missing: bool,
+    ) -> SqlReportTargets:
+        show_term = False
+        show_missing = False
+        json_paths: list[Path] = []
+        lcov_paths: list[Path] = []
+        cobertura_paths: list[Path] = []
+        codequality_paths: list[Path] = []
+        probes_paths: list[Path] = []
+        targets_by_prefix = (
+            ("json:", json_paths),
+            ("lcov:", lcov_paths),
+            ("cobertura:", cobertura_paths),
+            ("codequality:", codequality_paths),
+            ("probes:", probes_paths),
+        )
+        for raw in specs:
+            spec = raw.strip()
+            if spec == "term":
+                show_term = True
+            elif spec == "term-missing":
+                show_term = True
+                show_missing = True
+            elif not _parse_prefixed_report_path(spec, targets_by_prefix):
+                raise ValueError(
+                    f"Invalid SQL coverage report spec: {raw!r}. "
+                    "Expected 'term', 'term-missing', 'json:<path>', 'lcov:<path>', "
+                    "'cobertura:<path>', 'codequality:<path>', or 'probes:<path>'."
+                )
+        if default_term_missing and not specs:
+            show_term = True
+            show_missing = True
+        return cls(
+            show_term=show_term,
+            show_missing=show_missing,
+            json_paths=tuple(json_paths),
+            lcov_paths=tuple(lcov_paths),
+            cobertura_paths=tuple(cobertura_paths),
+            codequality_paths=tuple(codequality_paths),
+            probes_paths=tuple(probes_paths),
+        )
+
+    def write_files(self, report: SqlCoverageReport, *, base_dir: Path | None = None) -> None:
+        if self.json_paths:
+            _write_report_files(self.json_paths, report.to_json())
+        if self.lcov_paths:
+            _write_report_files(self.lcov_paths, report.to_lcov(base_dir=base_dir))
+        if self.cobertura_paths:
+            _write_report_files(self.cobertura_paths, report.to_cobertura(base_dir=base_dir))
+        if self.codequality_paths:
+            _write_report_files(self.codequality_paths, report.to_codequality(base_dir=base_dir))
+        if self.probes_paths:
+            _write_report_files(self.probes_paths, report.to_probes_sql(base_dir=base_dir))

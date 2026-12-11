@@ -7,19 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from pgdorm.typing import SqlCoverageRecorder, SqlCoverageReport
+from pgdorm.typing import SqlCoverageRecorder, SqlCoverageReport, SqlReportTargets
 
 _XDIST_PAYLOAD_KEY = "pgdorm_sql_cov"
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _ReportTargets:
-    show_term: bool
-    show_missing: bool
-    json_paths: tuple[Path, ...]
-    lcov_paths: tuple[Path, ...]
-    cobertura_paths: tuple[Path, ...]
-    codequality_paths: tuple[Path, ...]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -30,7 +20,7 @@ class _CliOptions:
     fail_on_probe_error: bool
     fail_on_unprobeable: bool
     base_dir: Path | None
-    targets: _ReportTargets
+    targets: SqlReportTargets
 
 
 class _PluginState:
@@ -74,59 +64,11 @@ def _parse_fail_under(raw: object) -> float | None:
     return value
 
 
-def _parse_prefixed_path(
-    spec: str,
-    targets_by_prefix: tuple[tuple[str, list[Path]], ...],
-) -> bool:
-    for prefix, dest in targets_by_prefix:
-        if spec.startswith(prefix):
-            path_text = spec.removeprefix(prefix).strip()
-            if not path_text:
-                raise pytest.UsageError(
-                    f"--pgdorm-sql-cov-report='{prefix}<path>' requires a non-empty file path."
-                )
-            dest.append(Path(path_text))
-            return True
-    return False
-
-
-def _parse_report_specs(specs: Sequence[str], *, enabled: bool) -> _ReportTargets:
-    show_term = False
-    show_missing = False
-    json_paths: list[Path] = []
-    lcov_paths: list[Path] = []
-    cobertura_paths: list[Path] = []
-    codequality_paths: list[Path] = []
-    targets_by_prefix = (
-        ("json:", json_paths),
-        ("lcov:", lcov_paths),
-        ("cobertura:", cobertura_paths),
-        ("codequality:", codequality_paths),
-    )
-    for raw in specs:
-        spec = raw.strip()
-        if spec == "term":
-            show_term = True
-        elif spec == "term-missing":
-            show_term = True
-            show_missing = True
-        elif not _parse_prefixed_path(spec, targets_by_prefix):
-            raise pytest.UsageError(
-                f"Invalid --pgdorm-sql-cov-report spec: {raw!r}. "
-                "Expected 'term', 'term-missing', 'json:<path>', 'lcov:<path>', "
-                "'cobertura:<path>', or 'codequality:<path>'."
-            )
-    if enabled and not specs:
-        show_term = True
-        show_missing = True
-    return _ReportTargets(
-        show_term=show_term,
-        show_missing=show_missing,
-        json_paths=tuple(json_paths),
-        lcov_paths=tuple(lcov_paths),
-        cobertura_paths=tuple(cobertura_paths),
-        codequality_paths=tuple(codequality_paths),
-    )
+def _parse_report_specs(specs: Sequence[str], *, enabled: bool) -> SqlReportTargets:
+    try:
+        return SqlReportTargets.parse(specs, default_term_missing=enabled)
+    except ValueError as exc:
+        raise pytest.UsageError(str(exc)) from exc
 
 
 def _parse_cli_options(config: pytest.Config) -> _CliOptions:
@@ -198,12 +140,6 @@ def _evaluate_failures(
     return _evaluate_fail_under(report, options.fail_under)
 
 
-def _write_report_files(paths: tuple[Path, ...], content: str) -> None:
-    for path in paths:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-
-
 def _store_worker_payload(config: pytest.Config, report: SqlCoverageReport) -> None:
     workeroutput: object = getattr(config, "workeroutput", None)
     if isinstance(workeroutput, dict):
@@ -262,7 +198,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         metavar="SPEC",
         help=(
             "Repeatable report spec: 'term', 'term-missing' (default), 'json:<path>', "
-            "'lcov:<path>', 'cobertura:<path>', or 'codequality:<path>'."
+            "'lcov:<path>', 'cobertura:<path>', 'codequality:<path>', or 'probes:<path>'."
         ),
     )
 
@@ -271,7 +207,10 @@ def pytest_configure(config: pytest.Config) -> None:
     options = _parse_cli_options(config)
     if not options.enabled:
         return
-    recorder = SqlCoverageRecorder(sources=options.sources)
+    recorder = SqlCoverageRecorder(
+        sources=options.sources,
+        capture_probe_sql=options.targets.needs_probe_sql,
+    )
     recorder.install_session()
     is_worker = hasattr(config, "workerinput")
     config.stash[_STATE_KEY] = _PluginState(options, recorder, is_worker=is_worker)
@@ -325,16 +264,7 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
         merged = merged.merge(worker_report)
     state.final_report = merged
 
-    targets = state.options.targets
-    base_dir = state.options.base_dir
-    if targets.json_paths:
-        _write_report_files(targets.json_paths, merged.to_json())
-    if targets.lcov_paths:
-        _write_report_files(targets.lcov_paths, merged.to_lcov(base_dir=base_dir))
-    if targets.cobertura_paths:
-        _write_report_files(targets.cobertura_paths, merged.to_cobertura(base_dir=base_dir))
-    if targets.codequality_paths:
-        _write_report_files(targets.codequality_paths, merged.to_codequality(base_dir=base_dir))
+    state.options.targets.write_files(merged, base_dir=state.options.base_dir)
 
     failure = _evaluate_failures(merged, state.options, state.incomplete_workers)
     state.failure_reason = failure
