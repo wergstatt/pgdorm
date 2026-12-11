@@ -232,7 +232,7 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 - **Parameter count:** 10 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
 - **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 18, `_pgdorm.pyi` `object` annotations ≤ 4, `pgdorm.__all__` ≤ 196, `pgdorm.migrate.__all__` ≤ 165.
-- **Coverage floors:** SQL AST branches ≥ 99.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
+- **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
 
 <details markdown="1">
 <summary>Grandfathered functions (parameter-count caps)</summary>

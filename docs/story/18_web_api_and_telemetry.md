@@ -245,7 +245,7 @@ async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
 
 <!-- dorm:wire web_api_and_telemetry -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 29 statements in 22 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 30 statements in 22 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -350,12 +350,16 @@ FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
 ORDER BY u.ord;
 -- → 2 affected
 
--- ── round trip 17 ──
+-- ── round trip 17 · 2 statements pipelined ──
 UPDATE pg_temp.pgdorm_doctor_stage
 SET val = $1
 WHERE code = $2
 RETURNING OLD.val, NEW.val;
 -- → 1 row
+UPDATE pg_temp.pgdorm_doctor_stage
+SET val = $1
+WHERE code = $2
+RETURNING OLD.val, NEW.val;
 
 -- ── round trip 18 ──
 SELECT has_database_privilege(current_database(), $1);

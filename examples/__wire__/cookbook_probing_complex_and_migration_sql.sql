@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `cookbook_probing_complex_and_migration_sql`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 28
+-- round trips: 29
 
 -- flush 1 · 1 RTT
 -- [1] → 1 row
@@ -240,40 +240,6 @@ FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
 -- flush 13 · 1 RTT
--- [1] → 1 affected
-INSERT INTO _pgdorm.migration (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
--- [2] → 1 row
-UPDATE _pgdorm.migration
-SET migration_status_type_id = $1
-WHERE target_schema = $2 AND migration_status_type_id = $3
-RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
--- [3] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4)
-
--- flush 14 · 1 RTT
--- [1] → 1 row
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration
-WHERE target_schema = $1 AND migration_status_type_id = ANY($2)
-ORDER BY migration_id ASC
-
--- flush 15 · 1 RTT
--- [1] → 10 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
-
--- flush 16 · 1 RTT
--- [1] → 10 rows
-SELECT conname, conrelid, confrelid
-FROM pg_catalog.pg_constraint
-WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
-ORDER BY conname ASC
-
--- flush 17 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration
 SET
@@ -289,7 +255,61 @@ RETURNING migration_id, target_schema, version, parent_version, title, migration
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4)
 
+-- flush 14 · 1 RTT
+-- [1] → 1 row
+UPDATE _pgdorm.migration
+SET
+  migration_status_type_id = $1,
+  schema_snapshot = $2,
+  after_snapshot_hash = $3,
+  locked_by = $4,
+  lease_expires_at = $5,
+  finished_at = $6,
+  duration_ms = $7
+WHERE migration_id = $8
+RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+-- [2] → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+VALUES ($1, $2, $3, $4, $5)
+
+-- flush 15 · 1 RTT
+-- [1] → 1 row
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration
+WHERE target_schema = $1 AND migration_status_type_id = ANY($2)
+ORDER BY migration_id ASC
+
+-- flush 16 · 1 RTT
+-- [1] → 10 rows
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+
+-- flush 17 · 1 RTT
+-- [1] → 10 rows
+SELECT conname, conrelid, confrelid
+FROM pg_catalog.pg_constraint
+WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
+ORDER BY conname ASC
+
 -- flush 18 · 1 RTT
+-- [1]
+UPDATE _pgdorm.migration
+SET
+  migration_status_type_id = $1,
+  finished_at = $2,
+  error_detail = $3
+WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6
+-- [2] → 1 row
+INSERT INTO _pgdorm.migration (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+-- [3] → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4)
+
+-- flush 19 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -310,7 +330,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- [8]
 COMMIT
 
--- flush 19 · 1 RTT
+-- flush 20 · 1 RTT
 -- [1] → 3 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -347,7 +367,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 20 · 1 RTT
+-- flush 21 · 1 RTT
 -- [1] → 59 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -400,7 +420,7 @@ FROM pg_catalog.pg_trigger
 WHERE tgrelid = ANY($1) AND tgisinternal = $2
 ORDER BY tgrelid ASC, tgname ASC
 
--- flush 21 · 1 RTT
+-- flush 22 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -417,14 +437,14 @@ RETURNING migration_id, target_schema, version, parent_version, title, migration
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 22 · 1 RTT
+-- flush 23 · 1 RTT
 -- [1] → 2 rows
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = ANY($2)
 ORDER BY migration_id ASC
 
--- flush 23 · 1 RTT
+-- flush 24 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration
 SET
@@ -445,7 +465,7 @@ WHERE migration_id = $4 AND migration_status_type_id = $5 AND NOT EXISTS (
 )
 RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 
--- flush 24 · 1 RTT
+-- flush 25 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -464,7 +484,7 @@ SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timesta
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5
 
--- flush 25 · 1 RTT
+-- flush 26 · 1 RTT
 -- [1] → 3 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -501,7 +521,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 26 · 1 RTT
+-- flush 27 · 1 RTT
 -- [1] → 58 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -574,7 +594,7 @@ SELECT booking_channel_type_id, code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
--- flush 27 · 1 RTT
+-- flush 28 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -590,6 +610,6 @@ RETURNING migration_id, target_schema, version, parent_version, title, migration
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 28 · 1 RTT
+-- flush 29 · 1 RTT
 -- [1]
 COMMIT

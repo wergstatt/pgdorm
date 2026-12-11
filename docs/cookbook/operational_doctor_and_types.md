@@ -125,7 +125,7 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
 
 <!-- dorm:wire cookbook_operational_doctor_and_types -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 23 statements in 16 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 24 statements in 16 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -186,12 +186,16 @@ FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
 ORDER BY u.ord;
 -- → 2 affected
 
--- ── round trip 11 ──
+-- ── round trip 11 · 2 statements pipelined ──
 UPDATE pg_temp.pgdorm_doctor_stage
 SET val = $1
 WHERE code = $2
 RETURNING OLD.val, NEW.val;
 -- → 1 row
+UPDATE pg_temp.pgdorm_doctor_stage
+SET val = $1
+WHERE code = $2
+RETURNING OLD.val, NEW.val;
 
 -- ── round trip 12 ──
 SELECT has_database_privilege(current_database(), $1);

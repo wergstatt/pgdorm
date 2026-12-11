@@ -354,3 +354,19 @@ async def test_drift_without_tables_and_adopt_apply_cli(pg_db: TestDB, tmp_path:
     finally:
         sys.path.remove(str(tmp_path))
         sys.modules.pop("adopt_cli_app", None)
+
+
+async def test_introspect_schema_excludes_user_defined_aggregates(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    """User-defined SQL aggregates (`prokind = 'a'`) must be skipped before `pg_get_functiondef`."""
+    schema = pg_db.schema
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        f'CREATE AGGREGATE "{schema}".sum_ints(integer) '
+        "(SFUNC = int4pl, STYPE = integer, INITCOND = '0');",
+    )
+    snap = await pgm.introspect_schema(pg_db, schema)
+    assert all(fn.name != "sum_ints" for fn in snap.functions)

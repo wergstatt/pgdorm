@@ -458,9 +458,9 @@
 /cookbook/probing_complex_and_migration_sql/#spotlight-compiled-shadow-probe-for-cookbookmerge_loyalty_feed
 /cookbook/probing_complex_and_migration_sql/#3-turning-sql_coverage-onto-pgdormmigrate-itself
 /cookbook/probing_complex_and_migration_sql/#spotlight-a-18-branch-correlated-not-exists-rollback-claim-begin_rollback
-/cookbook/probing_complex_and_migration_sql/#spotlight-b-honest-non-100-structurally-unreachable-defensive-invariant-record_baseline
+/cookbook/probing_complex_and_migration_sql/#spotlight-b-short-circuit-and-guarding-in-lease-reclaim-acquire_running
 /cookbook/probing_complex_and_migration_sql/#spotlight-c-acknowledged-unprobeable-query-volatile_functioncurrval
-/cookbook/probing_complex_and_migration_sql/#honest-scorecard-pgdorms-own-991-336339-ci-gate
+/cookbook/probing_complex_and_migration_sql/#scorecard-pgdorms-own-1000-sql-branch-coverage-ci-gate
 /cookbook/probing_complex_and_migration_sql/#4-full-live-wire-probe-transcripts
 /assimilation/
 /assimilation/#assimilation-switching-stacks-onboarding-existing-databases

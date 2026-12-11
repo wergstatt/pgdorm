@@ -11,7 +11,7 @@ public_api_root = 196  # Max symbols in `pgdorm.__all__`
 public_api_migrate = 165  # Max symbols in `pgdorm.migrate.__all__`
 docs_branch_cov = 70.0  # Docs example branch coverage floor (%)
 rust_diff_cov = 90.0  # Added/modified Rust executable line coverage floor (%)
-sql_branch_cov = 99.0  # Combined SQL AST branch coverage floor (%)
+sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 
 # Grandfathered public APIs over `function_args`: path::function = parameter cap.
 [function_args]
