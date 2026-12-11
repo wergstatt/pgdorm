@@ -310,9 +310,15 @@ async def record_step(
 
 
 async def complete_migration(
-    pool: Pool, *, migration_id: int, snapshot: SchemaSnapshot, duration_ms: int, detail: str
+    pool: Pool,
+    *,
+    migration_id: int,
+    snapshot: SchemaSnapshot,
+    duration_ms: int,
+    detail: str,
+    event_type: MigrationEventTypeEnum = MigrationEventTypeEnum.COMPLETE,
 ) -> MigrationRecord:
-    """Mark the migration APPLIED and append its COMPLETE event in one round trip."""
+    """Mark the migration APPLIED and append its completion event in one round trip."""
     done_q = (
         update(MigrationRecord)
         .set(
@@ -331,7 +337,7 @@ async def complete_migration(
         done = pipe.add(done_q)
         pipe.add(
             _event_insert(
-                MigrationEventTypeEnum.COMPLETE,
+                event_type,
                 detail,
                 migration_id=migration_id,
                 duration_ms=duration_ms,
@@ -514,57 +520,6 @@ async def list_applied_and_dirty_failed(
             ):
                 return applied, rec
     return applied, None
-
-
-async def record_baseline(
-    pool: Pool,
-    *,
-    target_schema: str,
-    version: str,
-    title: str,
-    checksum: UUID,
-    snapshot: SchemaSnapshot,
-) -> MigrationRecord:
-    """Atomically acquire the RUNNING slot, mark BASELINE APPLIED, and emit its event in 1 RTT."""
-    await ensure_pgdorm_schema(pool)
-    row = MigrationRecord(
-        target_schema=target_schema,
-        version=version,
-        parent_version=None,
-        title=title,
-        migration_mode_type_id=MigrationModeType.BASELINE,
-        migration_status_type_id=MigrationStatusType.RUNNING,
-        checksum=checksum,
-        ops_json=[],
-        schema_snapshot=snapshot.to_dict(),
-        after_snapshot_hash=snapshot.canonical_hash(),
-        finished_at=datetime.now(UTC),
-        duration_ms=0,
-    )
-    finish = (
-        update(MigrationRecord)
-        .set(migration_status_type_id=MigrationStatusType.APPLIED)
-        .where(
-            (MigrationRecord.target_schema == target_schema)
-            & (MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING)
-        )
-        .returning(MigrationRecord)
-    )
-    try:
-        async with pool.pipeline() as pipe:
-            pipe.add(insert(MigrationRecord).values(row))
-            applied = pipe.add(finish)
-            pipe.add(
-                _event_insert(
-                    MigrationEventTypeEnum.BASELINE,
-                    f"Baselined schema {target_schema!r} at {version!r}",
-                )
-            )
-    except UniqueViolationError as exc:
-        raise MigrationLockError(
-            f"Another migration is currently running for schema {target_schema!r}"
-        ) from exc
-    return applied.one()
 
 
 def _applied_query(target_schema: str, *, desc: bool = False) -> Select[MigrationRecord]:

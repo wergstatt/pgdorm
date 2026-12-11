@@ -8,6 +8,7 @@ from pgdorm.migrate._catalog import (
     HistoryDivergenceError,
     LockPolicy,
     MigrationError,
+    MigrationEventTypeEnum,
     MigrationModeEnum,
     SchemaSnapshot,
     check_desired_fk_closure,
@@ -23,10 +24,11 @@ from pgdorm.migrate._exec._batch import (
     type_tables,
 )
 from pgdorm.migrate._exec._ledger import (
+    acquire_running,
+    complete_migration,
     latest_applied,
     list_applied,
     list_applied_and_dirty_failed,
-    record_baseline,
 )
 from pgdorm.migrate._exec._schema import MigrationModeType, MigrationRecord
 from pgdorm.migrate._exec._step_exec import enforce_hazards, execute_plan, execute_step
@@ -403,11 +405,20 @@ async def baseline_schema(
         pool, target_schema, tables, ignore_tables, type_tables(tables), schemas=schemas
     )
     ver = as_of.version if as_of is not None else new_migration_version()
-    return await record_baseline(
+    plan = compile_plan([], schema=target_schema, version=ver, title=clean_title, online=False)
+    migration_id = await acquire_running(
         pool,
         target_schema=target_schema,
-        version=ver,
-        title=clean_title,
-        checksum=compute_checksum(ver, ()),
+        plan=plan,
+        mode=MigrationModeEnum.BASELINE,
+        parent_version=None,
+        start_detail=f"Baselining schema {target_schema!r} at {ver!r}",
+    )
+    return await complete_migration(
+        pool,
+        migration_id=migration_id,
         snapshot=live,
+        duration_ms=0,
+        detail=f"Baselined schema {target_schema!r} at {ver!r}",
+        event_type=MigrationEventTypeEnum.BASELINE,
     )

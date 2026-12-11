@@ -282,12 +282,21 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
                 ],
                 analyze=False,
             )
-            updated = await tx.one(
-                update(PgdormDoctorStage)
-                .set(val=10)
-                .where(PgdormDoctorStage.code == "probe-a")
-                .returning(old(PgdormDoctorStage.val), new(PgdormDoctorStage.val))
-            )
+            async with tx.pipeline(commit=False) as pipe:
+                h_hit = pipe.add(
+                    update(PgdormDoctorStage)
+                    .set(val=10)
+                    .where(PgdormDoctorStage.code == "probe-a")
+                    .returning(old(PgdormDoctorStage.val), new(PgdormDoctorStage.val))
+                )
+                h_miss = pipe.add(
+                    update(PgdormDoctorStage)
+                    .set(val=10)
+                    .where(PgdormDoctorStage.code == "probe-none")
+                    .returning(old(PgdormDoctorStage.val), new(PgdormDoctorStage.val))
+                )
+            updated = h_hit.one()
+            assert h_miss.all() == []
             probe_old_new = (int(updated[0]), int(updated[1]))
             [(can_create_raw,)] = await tx.all(
                 select_expr(func("has_database_privilege", func("current_database"), "CREATE"))

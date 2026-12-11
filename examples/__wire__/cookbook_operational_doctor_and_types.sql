@@ -73,6 +73,11 @@ UPDATE pg_temp.pgdorm_doctor_stage
 SET val = $1
 WHERE code = $2
 RETURNING OLD.val, NEW.val
+-- [2]
+UPDATE pg_temp.pgdorm_doctor_stage
+SET val = $1
+WHERE code = $2
+RETURNING OLD.val, NEW.val
 
 -- flush 12 · 1 RTT
 -- [1] → 1 row

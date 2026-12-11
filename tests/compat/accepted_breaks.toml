@@ -6,4 +6,4 @@
 [api]
 
 [examples]
-"cookbook_rolling_blue_green_deploy.py" = "introspect_schema() now populates functions and triggers in addition to views, matching CLI objects sync (written=7 instead of 2)."
+"cookbook_probing_complex_and_migration_sql.py" = "baseline_schema() now reuses acquire_running() + complete_migration() instead of bespoke record_baseline(), reducing internal pgdorm.migrate query shapes in the recipe from 34 (105/145) to 32 (99/137)."
