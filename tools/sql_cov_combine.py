@@ -34,6 +34,10 @@ class ExportPaths:
         Path | None,
         Parameter(help="Optional path to write the GitLab Code Quality JSON report."),
     ] = None
+    probes_out: Annotated[
+        Path | None,
+        Parameter(help="Optional path to write the auditable SQL coverage probes file."),
+    ] = None
 
 
 def _write_text(path: Path, content: str) -> None:
@@ -55,6 +59,8 @@ def _write_exports(
         _write_text(exports.cobertura_out, report.to_cobertura(base_dir=base_dir))
     if exports.codequality_out is not None:
         _write_text(exports.codequality_out, report.to_codequality(base_dir=base_dir))
+    if exports.probes_out is not None:
+        _write_text(exports.probes_out, report.to_probes_sql(base_dir=base_dir))
 
 
 def combine_sql_coverage(

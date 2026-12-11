@@ -61,11 +61,11 @@
   "python": {
     "fan_in": [
       [
-        "pgdorm.model",
-        68
+        "pgdorm._pgdorm",
+        65
       ],
       [
-        "pgdorm._pgdorm",
+        "pgdorm.model",
         65
       ],
       [
@@ -352,7 +352,7 @@
       [
         "pgdorm.migrate._plan",
         "pgdorm.model",
-        12
+        9
       ],
       [
         "pgdorm.migrate._plan",

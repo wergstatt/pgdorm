@@ -982,6 +982,24 @@ class SqlFunction[R]:
 
 Typed SQL-standard function descriptor supporting `.overload(...)` and DDL compilation.
 
+### `SqlReportTargets` {#SqlReportTargets}
+
+<!-- dorm:sig pgdorm.typing:SqlReportTargets -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlReportTargets:
+    show_term: bool = False
+    show_missing: bool = False
+    json_paths: tuple[Path, ...] = ()
+    lcov_paths: tuple[Path, ...] = ()
+    cobertura_paths: tuple[Path, ...] = ()
+    codequality_paths: tuple[Path, ...] = ()
+    probes_paths: tuple[Path, ...] = ()
+```
+<!-- /dorm:sig -->
+
+Parsed SQL coverage output destinations (`term`, `term-missing`, `json:`, `lcov:`, `cobertura:`, `codequality:`, `probes:`) for pytest and report exporters.
+
 ### `Stmt` {#Stmt}
 
 <!-- dorm:sig pgdorm.typing:Stmt -->

@@ -19,6 +19,7 @@ lazy from pgdorm.runtime._sql_cov_report import (
     SqlCallsite,
     SqlCoverageReport,
     SqlQueryCoverage,
+    SqlReportTargets,
 )
 lazy from pgdorm.runtime._trace import (
     PoolStats,
@@ -50,6 +51,7 @@ __all__ = [
     "SqlCoverageRecorder",
     "SqlCoverageReport",
     "SqlQueryCoverage",
+    "SqlReportTargets",
     "TelemetryHook",
     "Trace",
     "Transaction",

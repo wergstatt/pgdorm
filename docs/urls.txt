@@ -1223,6 +1223,7 @@
 /reference/typing-and-testing/#recordref-recordref
 /reference/typing-and-testing/#returnstmt-returnstmt
 /reference/typing-and-testing/#sqlfunction-sqlfunction
+/reference/typing-and-testing/#sqlreporttargets-sqlreporttargets
 /reference/typing-and-testing/#stmt-stmt
 /guide/glossary/
 /guide/glossary/#glossary

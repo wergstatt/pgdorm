@@ -930,7 +930,7 @@ Create or replace a PostgreSQL function with SHA-256 body diffing.
 <!-- dorm:sig pgdorm.migrate:DropFunction -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropFunction(_SchemaObjOp):
+class DropFunction(_DropObjOp):
     op_kind: ClassVar[str] = "drop_function"
     schema: str
     name: str
@@ -963,7 +963,7 @@ Create or replace a PostgreSQL view with SHA-256 body diffing.
 <!-- dorm:sig pgdorm.migrate:DropView -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropView(_SchemaObjOp):
+class DropView(_DropObjOp):
     op_kind: ClassVar[str] = "drop_view"
     schema: str
     name: str
@@ -997,7 +997,7 @@ Create a PostgreSQL materialized view with SHA-256 body diffing.
 <!-- dorm:sig pgdorm.migrate:DropMaterializedView -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropMaterializedView(_SchemaObjOp):
+class DropMaterializedView(_DropObjOp):
     op_kind: ClassVar[str] = "drop_materialized_view"
     schema: str
     name: str
@@ -1030,7 +1030,7 @@ Create or replace a PostgreSQL trigger on a table with SHA-256 body diffing.
 <!-- dorm:sig pgdorm.migrate:DropTrigger -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropTrigger(_SchemaObjOp):
+class DropTrigger(_DropObjOp):
     op_kind: ClassVar[str] = "drop_trigger"
     schema: str
     table: str

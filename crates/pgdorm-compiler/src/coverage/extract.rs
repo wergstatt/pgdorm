@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use pgdorm_ir::Value;
+use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
     BinOp, DeleteStmt, Expr, FuncExpr, GroupByItem, InsertFromSelectStmt, InsertStmt, InsertValue,
@@ -67,8 +67,8 @@ pub(crate) fn write_probe_bool(w: &mut SqlWriter, pb: &ProbeBool, qualify: bool)
         ProbeBool::IsFalse(e) => write_is_pred(w, e, " IS FALSE", qualify),
         ProbeBool::IsNotTrue(e) => write_is_pred(w, e, " IS NOT TRUE", qualify),
         ProbeBool::IsNotFalse(e) => write_is_pred(w, e, " IS NOT FALSE", qualify),
-        ProbeBool::IsNull(e) => write_is_pred(w, e, " IS NULL", qualify),
-        ProbeBool::IsNotNull(e) => write_is_pred(w, e, " IS NOT NULL", qualify),
+        ProbeBool::IsNull(e) => write_null_pred(w, e, " IS NULL", qualify),
+        ProbeBool::IsNotNull(e) => write_null_pred(w, e, " IS NOT NULL", qualify),
         ProbeBool::ColNotNull(tbl, col) => {
             write_col_null_check(w, tbl.as_deref(), col, " IS NOT NULL")
         }
@@ -110,6 +110,21 @@ fn write_is_pred(w: &mut SqlWriter, expr: &Expr, suffix: &str, qualify: bool) {
     w.push_str(suffix);
 }
 
+fn write_null_pred(w: &mut SqlWriter, expr: &Expr, suffix: &str, qualify: bool) {
+    w.push_str("(");
+    match expr {
+        Expr::Param { value, pg_type } if pg_type.pg_oid() == 0 => {
+            w.push_param(value.clone(), PgType::Text);
+        }
+        Expr::ParamSlot { name, pg_type } if pg_type.pg_oid() == 0 => {
+            w.push_param_slot(name.clone(), PgType::Text);
+        }
+        _ => w.write_expr(expr, 0, qualify),
+    }
+    w.push_str(")");
+    w.push_str(suffix);
+}
+
 fn write_col_null_check(w: &mut SqlWriter, tbl: Option<&str>, col: &str, suffix: &str) {
     if let Some(t) = tbl {
         w.push_str(&quote_ident(t));
@@ -121,7 +136,27 @@ fn write_col_null_check(w: &mut SqlWriter, tbl: Option<&str>, col: &str, suffix:
 
 fn write_eq_pred(w: &mut SqlWriter, a: &Expr, b: &Expr, suffix: &str, qualify: bool) {
     w.push_str("((");
-    w.write_expr(a, 0, qualify);
+    let b_oid0 = matches!(
+        b,
+        Expr::Param { pg_type, .. } | Expr::ParamSlot { pg_type, .. } if pg_type.pg_oid() == 0
+    );
+    match a {
+        Expr::Param { value, pg_type } if b_oid0 && pg_type.pg_oid() == 0 => {
+            w.push_str("cast(");
+            w.push_param(value.clone(), PgType::Text);
+            w.push_str(" AS ");
+            w.push_str(&pg_type.sql_name());
+            w.push_str(")");
+        }
+        Expr::ParamSlot { name, pg_type } if b_oid0 && pg_type.pg_oid() == 0 => {
+            w.push_str("cast(");
+            w.push_param_slot(name.clone(), PgType::Text);
+            w.push_str(" AS ");
+            w.push_str(&pg_type.sql_name());
+            w.push_str(")");
+        }
+        _ => w.write_expr(a, 0, qualify),
+    }
     w.push_str(") = (");
     w.write_expr(b, 0, qualify);
     w.push_str("))");
@@ -829,134 +864,222 @@ pub(crate) fn expr_contains_window(expr: &Expr) -> bool {
     }
 }
 
-/// Conservatively check whether `subquery` references any table/alias from the outer `env`.
-pub(crate) fn is_subquery_correlated(subquery: &SelectStmt, outer: &NullabilityEnv<'_>) -> bool {
-    let mut inner_rels: HashSet<&str> = HashSet::new();
-    if let Some(u) = &subquery.unnest_from {
-        inner_rels.insert(&u.alias);
-    } else if let Some(a) = &subquery.table_alias {
-        inner_rels.insert(a);
-    } else if !subquery.table.is_empty() {
-        inner_rels.insert(&subquery.table);
-    }
-    for j in &subquery.joins {
-        if let Some(a) = &j.alias {
-            inner_rels.insert(a);
-        } else if let Some(u) = &j.unnest {
-            inner_rels.insert(&u.alias);
-        } else if !j.table.is_empty() {
-            inner_rels.insert(&j.table);
-        }
-    }
-    let check_ref = |tbl: &str| {
-        !inner_rels.contains(tbl)
-            && (outer.alias_to_table.contains_key(tbl) || outer.shadowed_relations.contains(tbl))
-    };
-    select_refs_outer(subquery, &check_ref)
+struct OuterRefScope<'a> {
+    outer: &'a NullabilityEnv<'a>,
+    outer_has_rels: bool,
+    inner_rels: HashSet<&'a str>,
+    inner_phys: Vec<(Option<&'a str>, &'a str)>,
+    inner_unnest_cols: HashSet<&'a str>,
+    inner_aliases: HashSet<&'a str>,
 }
 
-fn select_refs_outer(subquery: &SelectStmt, check_ref: &impl Fn(&str) -> bool) -> bool {
+impl<'a> OuterRefScope<'a> {
+    fn from_select(subquery: &'a SelectStmt, outer: &'a NullabilityEnv<'a>) -> Self {
+        let mut inner_rels = HashSet::new();
+        let mut inner_phys = Vec::new();
+        let mut inner_unnest_cols = HashSet::new();
+        if let Some(u) = &subquery.unnest_from {
+            inner_rels.insert(u.alias.as_str());
+            inner_unnest_cols.extend(u.columns.iter().map(String::as_str));
+            inner_unnest_cols.insert("ord");
+        } else if !subquery.table.is_empty() {
+            inner_rels.insert(subquery.table_alias.as_deref().unwrap_or(&subquery.table));
+            if !subquery.is_cte_ref {
+                inner_phys.push((subquery.schema.as_deref(), subquery.table.as_str()));
+            }
+        }
+        for j in &subquery.joins {
+            if let Some(u) = &j.unnest {
+                inner_rels.insert(j.alias.as_deref().unwrap_or(&u.alias));
+                inner_unnest_cols.extend(u.columns.iter().map(String::as_str));
+                inner_unnest_cols.insert("ord");
+            } else if !j.table.is_empty() {
+                inner_rels.insert(j.alias.as_deref().unwrap_or(&j.table));
+                if j.lateral_subquery.is_none() {
+                    inner_phys.push((j.schema.as_deref(), j.table.as_str()));
+                }
+            }
+        }
+        let inner_aliases = subquery
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                SelectItem::Expr { alias: Some(a), .. } => Some(a.as_str()),
+                _ => None,
+            })
+            .collect();
+        let outer_has_rels =
+            !outer.alias_to_table.is_empty() || !outer.shadowed_relations.is_empty();
+        Self {
+            outer,
+            outer_has_rels,
+            inner_rels,
+            inner_phys,
+            inner_unnest_cols,
+            inner_aliases,
+        }
+    }
+
+    fn is_outer_table(&self, tbl: &str) -> bool {
+        !self.inner_rels.contains(tbl)
+            && (self.outer.alias_to_table.contains_key(tbl)
+                || self.outer.shadowed_relations.contains(tbl))
+    }
+
+    fn is_unqualified_outer(&self, col: &str, allow_alias: bool) -> bool {
+        if !self.outer_has_rels {
+            return false;
+        }
+        if allow_alias && self.inner_aliases.contains(col) {
+            return false;
+        }
+        if self.inner_unnest_cols.contains(col) {
+            return false;
+        }
+        !self
+            .inner_phys
+            .iter()
+            .any(|(sch, tbl)| self.outer.schema.is_col_not_null(*sch, tbl, col))
+    }
+}
+
+/// Conservatively check whether `subquery` references any table/alias from the outer `env`.
+pub(crate) fn is_subquery_correlated(subquery: &SelectStmt, outer: &NullabilityEnv<'_>) -> bool {
+    let scope = OuterRefScope::from_select(subquery, outer);
+    select_refs_outer(subquery, &scope)
+}
+
+fn ast_refs_outer(ast: &QueryAst, scope: &OuterRefScope<'_>) -> bool {
+    match ast {
+        QueryAst::Select(s) => select_refs_outer(s, scope),
+        QueryAst::SetOp(s) => ast_refs_outer(&s.left, scope) || ast_refs_outer(&s.right, scope),
+        QueryAst::With(w) => {
+            w.ctes.iter().any(|c| {
+                ast_refs_outer(&c.base, scope)
+                    || c.recursive_step
+                        .as_ref()
+                        .is_some_and(|(_, st)| ast_refs_outer(st, scope))
+            }) || ast_refs_outer(&w.main, scope)
+        }
+        _ => false,
+    }
+}
+
+fn select_refs_outer(subquery: &SelectStmt, scope: &OuterRefScope<'_>) -> bool {
     subquery
         .filter
         .as_ref()
-        .is_some_and(|e| expr_refs_outer(e, check_ref))
+        .is_some_and(|e| expr_refs_outer(e, scope, false))
         || subquery
             .having
             .as_ref()
-            .is_some_and(|e| expr_refs_outer(e, check_ref))
+            .is_some_and(|e| expr_refs_outer(e, scope, false))
         || subquery
             .qualify
             .as_ref()
-            .is_some_and(|e| expr_refs_outer(e, check_ref))
-        || order_bys_ref_outer(&subquery.order_by, check_ref)
-        || group_bys_ref_outer(&subquery.group_by, check_ref)
+            .is_some_and(|e| expr_refs_outer(e, scope, false))
+        || order_bys_ref_outer(&subquery.order_by, scope, true)
+        || group_bys_ref_outer(&subquery.group_by, scope)
         || subquery.items.iter().any(|item| match item {
-            SelectItem::Expr { expr, .. } => expr_refs_outer(expr, check_ref),
-            SelectItem::Column(c) => c.table.as_deref().is_some_and(check_ref),
-            SelectItem::Distinct(es) => es.iter().any(|e| expr_refs_outer(e, check_ref)),
+            SelectItem::Expr { expr, .. } => expr_refs_outer(expr, scope, false),
+            SelectItem::Column(c) => match c.table.as_deref() {
+                Some(t) => scope.is_outer_table(t),
+                None => scope.is_unqualified_outer(&c.name, false),
+            },
+            SelectItem::Distinct(es) => es.iter().any(|e| expr_refs_outer(e, scope, false)),
         })
         || subquery.joins.iter().any(|j| {
             let cond_outer = match &j.condition {
                 JoinCondition::On(pairs) => pairs
                     .iter()
-                    .any(|(lt, _, rt, _)| check_ref(lt) || check_ref(rt)),
-                JoinCondition::OnExpr(e) => expr_refs_outer(e, check_ref),
+                    .any(|(lt, _, rt, _)| scope.is_outer_table(lt) || scope.is_outer_table(rt)),
+                JoinCondition::OnExpr(e) => expr_refs_outer(e, scope, false),
                 JoinCondition::Using(_) | JoinCondition::None => false,
             };
             cond_outer
                 || j.extra_filter
                     .as_ref()
-                    .is_some_and(|e| expr_refs_outer(e, check_ref))
-                || j.lateral_subquery.as_deref().is_some_and(|ast| match ast {
-                    QueryAst::Select(s) => select_refs_outer(s, check_ref),
-                    _ => false,
-                })
+                    .is_some_and(|e| expr_refs_outer(e, scope, false))
+                || j.lateral_subquery
+                    .as_deref()
+                    .is_some_and(|ast| ast_refs_outer(ast, scope))
         })
 }
 
-fn order_bys_ref_outer(items: &[OrderBy], is_outer: &impl Fn(&str) -> bool) -> bool {
+fn order_bys_ref_outer(items: &[OrderBy], scope: &OuterRefScope<'_>, allow_alias: bool) -> bool {
     items.iter().any(|ob| {
-        ob.table.as_deref().is_some_and(is_outer)
+        let col_ref = match ob.table.as_deref() {
+            Some(t) => scope.is_outer_table(t),
+            None if !ob.column.is_empty() => scope.is_unqualified_outer(&ob.column, allow_alias),
+            None => false,
+        };
+        col_ref
             || ob
                 .expr
                 .as_ref()
-                .is_some_and(|e| expr_refs_outer(e, is_outer))
+                .is_some_and(|e| expr_refs_outer(e, scope, allow_alias))
     })
 }
 
-fn group_bys_ref_outer(items: &[GroupByItem], is_outer: &impl Fn(&str) -> bool) -> bool {
+fn group_bys_ref_outer(items: &[GroupByItem], scope: &OuterRefScope<'_>) -> bool {
     items.iter().any(|gb| match gb {
-        GroupByItem::Expr(e) => expr_refs_outer(e, is_outer),
+        GroupByItem::Expr(e) => expr_refs_outer(e, scope, true),
         GroupByItem::Rollup(es) | GroupByItem::Cube(es) => {
-            es.iter().any(|e| expr_refs_outer(e, is_outer))
+            es.iter().any(|e| expr_refs_outer(e, scope, true))
         }
         GroupByItem::GroupingSets(sets) => sets
             .iter()
-            .any(|s| s.iter().any(|e| expr_refs_outer(e, is_outer))),
+            .any(|s| s.iter().any(|e| expr_refs_outer(e, scope, true))),
     })
 }
 
-fn expr_refs_outer(expr: &Expr, is_outer: &impl Fn(&str) -> bool) -> bool {
+fn expr_refs_outer(expr: &Expr, scope: &OuterRefScope<'_>, allow_alias: bool) -> bool {
     match expr {
-        Expr::Column { table: Some(t), .. } => is_outer(t),
+        Expr::Column { table: Some(t), .. } | Expr::TableRow(t) => scope.is_outer_table(t),
+        Expr::Column { table: None, name } => scope.is_unqualified_outer(name, allow_alias),
+        Expr::Excluded(_) => true,
         Expr::Binary { left, right, .. } => {
-            expr_refs_outer(left, is_outer) || expr_refs_outer(right, is_outer)
+            expr_refs_outer(left, scope, allow_alias) || expr_refs_outer(right, scope, allow_alias)
         }
         Expr::Between {
             expr, low, high, ..
         } => {
-            expr_refs_outer(expr, is_outer)
-                || expr_refs_outer(low, is_outer)
-                || expr_refs_outer(high, is_outer)
+            expr_refs_outer(expr, scope, allow_alias)
+                || expr_refs_outer(low, scope, allow_alias)
+                || expr_refs_outer(high, scope, allow_alias)
         }
         Expr::Case { whens, else_expr } => {
-            whens
-                .iter()
-                .any(|(c, r)| expr_refs_outer(c, is_outer) || expr_refs_outer(r, is_outer))
-                || else_expr
-                    .as_deref()
-                    .is_some_and(|e| expr_refs_outer(e, is_outer))
+            whens.iter().any(|(c, r)| {
+                expr_refs_outer(c, scope, allow_alias) || expr_refs_outer(r, scope, allow_alias)
+            }) || else_expr
+                .as_deref()
+                .is_some_and(|e| expr_refs_outer(e, scope, allow_alias))
         }
         Expr::Func(f) => {
-            f.args.iter().any(|a| expr_refs_outer(a, is_outer))
+            f.args
+                .iter()
+                .any(|a| expr_refs_outer(a, scope, allow_alias))
                 || f.filter
                     .as_deref()
-                    .is_some_and(|e| expr_refs_outer(e, is_outer))
-                || order_bys_ref_outer(&f.order_by, is_outer)
-                || order_bys_ref_outer(&f.within_group, is_outer)
+                    .is_some_and(|e| expr_refs_outer(e, scope, allow_alias))
+                || order_bys_ref_outer(&f.order_by, scope, false)
+                || order_bys_ref_outer(&f.within_group, scope, false)
                 || f.over.as_ref().is_some_and(|w| {
-                    w.partition_by.iter().any(|p| expr_refs_outer(p, is_outer))
-                        || order_bys_ref_outer(&w.order_by, is_outer)
+                    w.partition_by
+                        .iter()
+                        .any(|p| expr_refs_outer(p, scope, false))
+                        || order_bys_ref_outer(&w.order_by, scope, false)
                 })
         }
         Expr::Exists { subquery, .. } | Expr::ScalarSubquery(subquery) => {
-            select_refs_outer(subquery, is_outer)
+            is_subquery_correlated(subquery, scope.outer)
         }
         Expr::InSubquery { expr, subquery, .. } => {
-            expr_refs_outer(expr, is_outer) || select_refs_outer(subquery, is_outer)
+            expr_refs_outer(expr, scope, allow_alias)
+                || is_subquery_correlated(subquery, scope.outer)
         }
         Expr::AtTimeZone { expr, tz } => {
-            expr_refs_outer(expr, is_outer) || expr_refs_outer(tz, is_outer)
+            expr_refs_outer(expr, scope, allow_alias) || expr_refs_outer(tz, scope, allow_alias)
         }
         Expr::EqAny { expr, .. }
         | Expr::EqAnySlot { expr, .. }
@@ -967,8 +1090,8 @@ fn expr_refs_outer(expr: &Expr, is_outer: &impl Fn(&str) -> bool) -> bool {
         | Expr::IsNotNull(expr)
         | Expr::Not(expr)
         | Expr::Cast { expr, .. }
-        | Expr::Extract { source: expr, .. } => expr_refs_outer(expr, is_outer),
-        Expr::Tuple(items) => items.iter().any(|e| expr_refs_outer(e, is_outer)),
+        | Expr::Extract { source: expr, .. } => expr_refs_outer(expr, scope, allow_alias),
+        Expr::Tuple(items) => items.iter().any(|e| expr_refs_outer(e, scope, allow_alias)),
         _ => false,
     }
 }

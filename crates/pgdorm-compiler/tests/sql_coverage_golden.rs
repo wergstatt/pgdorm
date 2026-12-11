@@ -4185,3 +4185,465 @@ fn group_by_case_and_compound_expr_probes_avoid_ungrouped_columns() {
         "expected SELECT probe to reuse {expected_case} from GROUP BY:\n{p1}"
     );
 }
+
+#[test]
+fn collate_at_time_zone_and_boolean_precedence_in_between_and_comparisons() {
+    let schema = dorm_schema();
+    let str_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+
+    // COLLATE inside BETWEEN must parenthesize operands (PG b_expr grammar).
+    let mut s_col = base_select("room");
+    s_col.filter = Some(Expr::Between {
+        expr: Box::new(Expr::Collate {
+            expr: Box::new(str_p("abc")),
+            collation: "C".into(),
+        }),
+        low: Box::new(Expr::Collate {
+            expr: Box::new(col(None, "code")),
+            collation: "C".into(),
+        }),
+        high: Box::new(Expr::Collate {
+            expr: Box::new(col(None, "code")),
+            collation: "C".into(),
+        }),
+        negated: false,
+    });
+    let compiled_col = pgdorm_compiler::compile_select(&s_col);
+    assert!(
+        compiled_col
+            .sql
+            .contains("($1 COLLATE \"C\") BETWEEN (code COLLATE \"C\") AND (code COLLATE \"C\")"),
+        "got:\n{}",
+        compiled_col.sql
+    );
+    let probe_col = compile_coverage_probe(&QueryAst::Select(Box::new(s_col)), &schema).unwrap();
+    let probe_sql = &probe_col.probe_query.as_ref().unwrap().sql;
+    assert!(
+        probe_sql.contains("COLLATE \"C\") BETWEEN (code COLLATE \"C\") AND (code COLLATE \"C\")"),
+        "got:\n{probe_sql}"
+    );
+
+    // AT TIME ZONE inside BETWEEN must parenthesize operands too.
+    let mut s_atz = base_select("booking");
+    s_atz.filter = Some(Expr::Between {
+        expr: Box::new(Expr::AtTimeZone {
+            expr: Box::new(col(None, "created_at")),
+            tz: Box::new(str_p("UTC")),
+        }),
+        low: Box::new(Expr::AtTimeZone {
+            expr: Box::new(col(None, "created_at")),
+            tz: Box::new(str_p("UTC")),
+        }),
+        high: Box::new(Expr::AtTimeZone {
+            expr: Box::new(col(None, "created_at")),
+            tz: Box::new(str_p("UTC")),
+        }),
+        negated: false,
+    });
+    let compiled_atz = pgdorm_compiler::compile_select(&s_atz);
+    assert!(
+        compiled_atz
+            .sql
+            .contains("(created_at AT TIME ZONE $1) BETWEEN (created_at AT TIME ZONE $2) AND (created_at AT TIME ZONE $3)"),
+        "got:\n{}",
+        compiled_atz.sql
+    );
+
+    // IS NULL / IS NOT NULL and NOT inside higher-precedence binary comparisons preserve grouping.
+    let mut s_prec = base_select("room");
+    s_prec.filter = Some(Expr::Binary {
+        left: Box::new(Expr::IsNull(Box::new(col(None, "code")))),
+        op: BinOp::Eq,
+        right: Box::new(Expr::Not(Box::new(Expr::IsNotNull(Box::new(col(
+            None, "capacity",
+        )))))),
+    });
+    let compiled_prec = pgdorm_compiler::compile_select(&s_prec);
+    assert!(
+        compiled_prec
+            .sql
+            .contains("(code IS NULL) = (NOT (capacity IS NOT NULL))"),
+        "got:\n{}",
+        compiled_prec.sql
+    );
+}
+
+#[test]
+fn coalesce_and_nullif_probe_bind_concrete_types_for_oid0_params() {
+    let schema = dorm_schema();
+    let custom_param = Expr::Param {
+        value: Value::Text("active".into()),
+        pg_type: PgType::Custom("room_mood".into()),
+    };
+    let custom_slot = Expr::ParamSlot {
+        name: "fallback".into(),
+        pg_type: PgType::Custom("room_mood".into()),
+    };
+
+    // COALESCE with OID-0 custom Param binds PgType::Text (OID 25) in IS [NOT] NULL shadow probes.
+    let mut s_param = base_select("room");
+    s_param.items = vec![SelectItem::Expr {
+        expr: func("coalesce", vec![col(None, "note"), custom_param.clone()]),
+        alias: Some("mood".into()),
+    }];
+    let p_param = compile_coverage_probe(&QueryAst::Select(Box::new(s_param)), &schema).unwrap();
+    let pq_param = p_param.probe_query.as_ref().unwrap();
+    assert!(
+        pq_param.param_types.iter().all(|ty| ty.pg_oid() != 0),
+        "COALESCE IS [NOT] NULL probe params must have non-zero OIDs: {:?}",
+        pq_param.param_types
+    );
+
+    // COALESCE with OID-0 ParamSlot also binds PgType::Text in IS [NOT] NULL shadow probes.
+    let mut s_slot = base_select("room");
+    s_slot.items = vec![SelectItem::Expr {
+        expr: func("coalesce", vec![col(None, "note"), custom_slot.clone()]),
+        alias: Some("mood".into()),
+    }];
+    let p_slot = compile_coverage_probe(&QueryAst::Select(Box::new(s_slot)), &schema).unwrap();
+    let pq_slot = p_slot.probe_query.as_ref().unwrap();
+    assert!(
+        pq_slot.param_types.iter().all(|ty| ty.pg_oid() != 0),
+        "COALESCE slot probe params must have non-zero OIDs: {:?}",
+        pq_slot.param_types
+    );
+
+    // NULLIF with two OID-0 custom params casts the LHS to avoid 42P18.
+    let mut s_nullif = base_select("room");
+    s_nullif.items = vec![SelectItem::Expr {
+        expr: func("nullif", vec![custom_param.clone(), custom_slot.clone()]),
+        alias: Some("diff".into()),
+    }];
+    let p_nullif = compile_coverage_probe(&QueryAst::Select(Box::new(s_nullif)), &schema).unwrap();
+    let pq_nullif = p_nullif.probe_query.as_ref().unwrap();
+    assert!(
+        pq_nullif.sql.contains("cast($1 AS room_mood)"),
+        "expected typed cast for dual OID-0 NULLIF probe, got:\n{}",
+        pq_nullif.sql
+    );
+    assert!(
+        pq_nullif
+            .param_types
+            .first()
+            .is_some_and(|t| *t == PgType::Text),
+        "expected Text OID on cast LHS bind, got {:?}",
+        pq_nullif.param_types
+    );
+
+    // NULLIF with ParamSlot as LHS and Param as RHS also casts the LHS slot cleanly.
+    let mut s_nullif_slot = base_select("room");
+    s_nullif_slot.items = vec![SelectItem::Expr {
+        expr: func("nullif", vec![custom_slot, custom_param]),
+        alias: Some("diff".into()),
+    }];
+    let p_nullif_slot =
+        compile_coverage_probe(&QueryAst::Select(Box::new(s_nullif_slot)), &schema).unwrap();
+    let pq_nullif_slot = p_nullif_slot.probe_query.as_ref().unwrap();
+    assert!(
+        pq_nullif_slot.sql.contains("cast($1 AS room_mood)"),
+        "expected typed cast for slot-LHS dual OID-0 NULLIF probe, got:\n{}",
+        pq_nullif_slot.sql
+    );
+}
+
+#[test]
+fn unqualified_correlated_outer_columns_stay_inline_in_subquery_probes() {
+    let i32_p = |v: i32| Expr::Param {
+        value: Value::Int4(v),
+        pg_type: PgType::Int4,
+    };
+    let schema = pgdorm_compiler::SchemaNullability::from_pairs(
+        [
+            ("public.outer_tbl".into(), vec!["outer_id".into()]),
+            ("public.inner_tbl".into(), vec!["inner_id".into()]),
+        ],
+        vec![],
+    );
+
+    // Unqualified `outer_id` inside EXISTS is not in inner_tbl NOT NULL cols -> correlated -> inline (no _cov_p1).
+    let mut inner_corr = base_select("inner_tbl");
+    inner_corr.schema = Some("public".into());
+    inner_corr.filter = Some(Expr::Binary {
+        left: Box::new(col(None, "inner_id")),
+        op: BinOp::Eq,
+        right: Box::new(col(None, "outer_id")),
+    });
+    let mut outer_corr = base_select("outer_tbl");
+    outer_corr.schema = Some("public".into());
+    outer_corr.filter = Some(Expr::Exists {
+        subquery: Box::new(inner_corr),
+        negated: true,
+    });
+    let p_corr = compile_coverage_probe(&QueryAst::Select(Box::new(outer_corr)), &schema).unwrap();
+    let pq_corr = &p_corr.probe_query.as_ref().unwrap().sql;
+    assert!(
+        !pq_corr.contains("_cov_p1"),
+        "correlated unqualified NOT EXISTS must not hoist standalone CTE:\n{pq_corr}"
+    );
+    assert!(pq_corr.contains("NOT EXISTS"));
+
+    // Unqualified `inner_id` IS provably inner NOT NULL -> uncorrelated -> hoists standalone _cov_p1.
+    let mut inner_uncorr = base_select("inner_tbl");
+    inner_uncorr.schema = Some("public".into());
+    inner_uncorr.filter = Some(Expr::Binary {
+        left: Box::new(col(None, "inner_id")),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    });
+    let mut outer_uncorr = base_select("outer_tbl");
+    outer_uncorr.schema = Some("public".into());
+    outer_uncorr.filter = Some(Expr::Exists {
+        subquery: Box::new(inner_uncorr),
+        negated: false,
+    });
+    let p_uncorr =
+        compile_coverage_probe(&QueryAst::Select(Box::new(outer_uncorr)), &schema).unwrap();
+    let pq_uncorr = &p_uncorr.probe_query.as_ref().unwrap().sql;
+    assert!(
+        pq_uncorr.contains("_cov_p1"),
+        "provably inner unqualified column should hoist standalone:\n{pq_uncorr}"
+    );
+
+    // Output alias in ORDER BY of inner subquery stays uncorrelated and hoists _cov_p1.
+    let mut inner_alias = base_select("inner_tbl");
+    inner_alias.schema = Some("public".into());
+    inner_alias.items = vec![SelectItem::Expr {
+        expr: col(None, "inner_id"),
+        alias: Some("k".into()),
+    }];
+    inner_alias.filter = Some(Expr::Binary {
+        left: Box::new(col(None, "inner_id")),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    });
+    inner_alias.order_by = vec![OrderBy {
+        table: None,
+        column: "k".into(),
+        expr: None,
+        descending: false,
+        nulls_first: false,
+        nulls_last: false,
+    }];
+    let mut outer_alias = base_select("outer_tbl");
+    outer_alias.schema = Some("public".into());
+    outer_alias.filter = Some(Expr::Exists {
+        subquery: Box::new(inner_alias),
+        negated: false,
+    });
+    let p_alias =
+        compile_coverage_probe(&QueryAst::Select(Box::new(outer_alias)), &schema).unwrap();
+    let pq_alias = &p_alias.probe_query.as_ref().unwrap().sql;
+    assert!(
+        pq_alias.contains("_cov_p1"),
+        "inner SELECT alias in ORDER BY should remain uncorrelated:\n{pq_alias}"
+    );
+
+    // UNNEST subquery referencing its own column `v` stays uncorrelated -> hoists _cov_p1.
+    let mut inner_unnest = base_select("");
+    inner_unnest.schema = None;
+    inner_unnest.unnest_from = Some(UnnestTable {
+        alias: "u".into(),
+        columns: vec!["v".into()],
+        column_types: vec![PgType::Int4],
+        column_arrays: vec![vec![Value::Int4(1)]],
+    });
+    inner_unnest.items = vec![SelectItem::Column(SelectColumn {
+        table: None,
+        name: "v".into(),
+    })];
+    inner_unnest.filter = Some(Expr::Binary {
+        left: Box::new(col(None, "v")),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    });
+    let mut outer_unnest = base_select("outer_tbl");
+    outer_unnest.schema = Some("public".into());
+    outer_unnest.filter = Some(Expr::Exists {
+        subquery: Box::new(inner_unnest),
+        negated: false,
+    });
+    let p_unnest =
+        compile_coverage_probe(&QueryAst::Select(Box::new(outer_unnest)), &schema).unwrap();
+    assert!(
+        p_unnest
+            .probe_query
+            .as_ref()
+            .unwrap()
+            .sql
+            .contains("_cov_p1"),
+        "UNNEST inner column should remain uncorrelated"
+    );
+
+    // Correlated LATERAL SetOp inside subquery stays inline (no _cov_p1).
+    let mut lat_left = base_select("inner_tbl");
+    lat_left.schema = Some("public".into());
+    lat_left.filter = Some(Expr::Binary {
+        left: Box::new(col(None, "inner_id")),
+        op: BinOp::Eq,
+        right: Box::new(col(Some("outer_tbl"), "outer_id")),
+    });
+    let mut lat_right = base_select("inner_tbl");
+    lat_right.schema = Some("public".into());
+    let mut inner_lat = base_select("inner_tbl");
+    inner_lat.schema = Some("public".into());
+    inner_lat.joins.push(JoinClause {
+        kind: JoinKind::Inner,
+        schema: None,
+        table: String::new(),
+        alias: Some("lat".into()),
+        condition: JoinCondition::None,
+        extra_filter: None,
+        lateral_subquery: Some(Box::new(QueryAst::SetOp(Box::new(SetOpStmt {
+            op: SetOpKind::UnionAll,
+            left: QueryAst::Select(Box::new(lat_left)),
+            right: QueryAst::Select(Box::new(lat_right)),
+            order_by: vec![],
+            limit: None,
+            tag: None,
+        })))),
+        unnest: None,
+    });
+    let mut outer_lat = base_select("outer_tbl");
+    outer_lat.schema = Some("public".into());
+    outer_lat.filter = Some(Expr::Exists {
+        subquery: Box::new(inner_lat),
+        negated: false,
+    });
+    let p_lat = compile_coverage_probe(&QueryAst::Select(Box::new(outer_lat)), &schema).unwrap();
+    assert!(
+        !p_lat.probe_query.as_ref().unwrap().sql.contains("_cov_p1"),
+        "LATERAL SetOp referencing outer table must stay inline"
+    );
+
+    // EXCLUDED inside ON CONFLICT DO UPDATE EXISTS stays correlated (no _cov_p1).
+    let mut inner_excl = base_select("inner_tbl");
+    inner_excl.schema = Some("public".into());
+    inner_excl.filter = Some(Expr::Binary {
+        left: Box::new(col(None, "inner_id")),
+        op: BinOp::Eq,
+        right: Box::new(Expr::Excluded("outer_id".into())),
+    });
+    let ins_oc = InsertStmt {
+        schema: Some("public".into()),
+        table: "outer_tbl".into(),
+        columns: vec!["outer_id".into()],
+        values: vec![InsertValue::Param(Value::Int4(1), PgType::Int4)],
+        on_conflict: Some(OnConflict {
+            target_columns: vec!["outer_id".into()],
+            action: OnConflictAction::DoUpdate {
+                sets: vec![(
+                    "outer_id".into(),
+                    UpdateValue::Expr(Expr::Excluded("outer_id".into())),
+                )],
+                where_clause: Some(Box::new(Expr::Exists {
+                    subquery: Box::new(inner_excl),
+                    negated: false,
+                })),
+            },
+        }),
+        returning: vec![],
+        tag: None,
+    };
+    let p_oc = compile_coverage_probe(&QueryAst::Insert(Box::new(ins_oc)), &schema).unwrap();
+    assert!(
+        !p_oc.probe_query.as_ref().unwrap().sql.contains("_cov_p1"),
+        "EXCLUDED inside ON CONFLICT EXISTS must stay correlated"
+    );
+
+    // Tableless outer SELECT (`!outer_has_rels`) with subquery + JOIN + UNNEST + HAVING + DISTINCT + BETWEEN + LATERAL With.
+    let mut inner_rich = base_select("inner_tbl");
+    inner_rich.schema = Some("public".into());
+    inner_rich.items = vec![
+        SelectItem::Distinct(vec![col(None, "inner_id")]),
+        SelectItem::Column(SelectColumn {
+            table: Some("inner_tbl".into()),
+            name: "inner_id".into(),
+        }),
+    ];
+    inner_rich.joins.push(JoinClause {
+        kind: JoinKind::Inner,
+        schema: Some("public".into()),
+        table: "inner_tbl".into(),
+        alias: Some("i2".into()),
+        condition: JoinCondition::On(vec![(
+            "inner_tbl".into(),
+            "inner_id".into(),
+            "i2".into(),
+            "inner_id".into(),
+        )]),
+        extra_filter: Some(Expr::Between {
+            expr: Box::new(col(Some("i2"), "inner_id")),
+            low: Box::new(i32_p(1)),
+            high: Box::new(i32_p(10)),
+            negated: false,
+        }),
+        lateral_subquery: None,
+        unnest: None,
+    });
+    inner_rich.joins.push(JoinClause {
+        kind: JoinKind::Inner,
+        schema: None,
+        table: String::new(),
+        alias: Some("ju".into()),
+        condition: JoinCondition::None,
+        extra_filter: None,
+        lateral_subquery: None,
+        unnest: Some(UnnestTable {
+            alias: "ju".into(),
+            columns: vec!["x".into()],
+            column_types: vec![PgType::Int4],
+            column_arrays: vec![vec![Value::Int4(1)]],
+        }),
+    });
+    inner_rich.joins.push(JoinClause {
+        kind: JoinKind::Inner,
+        schema: None,
+        table: String::new(),
+        alias: Some("lw".into()),
+        condition: JoinCondition::None,
+        extra_filter: None,
+        lateral_subquery: Some(Box::new(QueryAst::With(Box::new(WithStmt {
+            ctes: vec![CteDef {
+                name: "c".into(),
+                columns: vec![],
+                recursive: false,
+                materialized: None,
+                base: QueryAst::Select(Box::new(base_select("inner_tbl"))),
+                recursive_step: None,
+                search: None,
+                cycle: None,
+            }],
+            main: QueryAst::Select(Box::new(base_select("inner_tbl"))),
+            tag: None,
+        })))),
+        unnest: None,
+    });
+    inner_rich.having = Some(Expr::Binary {
+        left: Box::new(func("count", vec![Expr::Star])),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    });
+    inner_rich.order_by = vec![OrderBy {
+        table: Some("inner_tbl".into()),
+        column: "inner_id".into(),
+        expr: None,
+        descending: false,
+        nulls_first: false,
+        nulls_last: false,
+    }];
+    let mut tableless_outer = base_select("");
+    tableless_outer.schema = None;
+    tableless_outer.items = vec![SelectItem::Expr {
+        expr: Expr::Exists {
+            subquery: Box::new(inner_rich),
+            negated: false,
+        },
+        alias: Some("ok".into()),
+    }];
+    let p_rich =
+        compile_coverage_probe(&QueryAst::Select(Box::new(tableless_outer)), &schema).unwrap();
+    assert!(p_rich.probe_query.is_some());
+}
