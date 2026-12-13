@@ -13,8 +13,12 @@ from pgdorm.query import (
     compile_lock_table_batch,
     compile_stage_batch,
     compile_statement,
-    func,
     select_expr,
+)
+from pgdorm.runtime._advisory import (
+    AdvisoryLockKey,
+    build_advisory_xact_lock_query,
+    build_try_advisory_xact_lock_query,
 )
 from pgdorm.runtime._executors import (
     _ReadExecutor,
@@ -103,10 +107,15 @@ class Transaction(_WriteExecutor, ReadTransaction):
     def _clear_on_commit(self) -> None:
         self._on_commit_callbacks.clear()
 
-    async def advisory_xact_lock(self, key: str) -> None:
+    async def advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> None:
         """Acquire a transaction-scoped PostgreSQL advisory lock (PgBouncer-safe)."""
-        compiled = self._compile(select_expr(func("pg_advisory_xact_lock", func("hashtext", key))))
+        compiled = self._compile(build_advisory_xact_lock_query(key, shared=shared))
         await self._rust.execute_compiled(compiled)
+
+    async def try_advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> bool:
+        """Try to acquire a transaction-scoped PostgreSQL advisory lock without blocking."""
+        (locked,) = await self.one(build_try_advisory_xact_lock_query(key, shared=shared))
+        return bool(locked)
 
     async def lock(
         self,

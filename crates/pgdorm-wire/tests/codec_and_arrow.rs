@@ -137,7 +137,96 @@ fn col_meta(name: &str, pg_oid: u32) -> ColumnMeta {
 fn decodes_macaddr_macaddr8_tsvector_and_composite_edge_cases() {
     assert!(is_binary_supported_oid(oid::MACADDR));
     assert!(is_binary_supported_oid(oid::MACADDR8));
+    assert!(is_binary_supported_oid(oid::MACADDR_ARRAY));
+    assert!(is_binary_supported_oid(oid::MACADDR8_ARRAY));
+    assert!(is_binary_supported_oid(oid::OID));
+    assert!(is_binary_supported_oid(oid::OID_ARRAY));
+    assert!(is_binary_supported_oid(oid::NUMRANGE));
+    assert!(is_binary_supported_oid(oid::NUMRANGE_ARRAY));
+    assert!(is_binary_supported_oid(oid::TSRANGE));
+    assert!(is_binary_supported_oid(oid::TSRANGE_ARRAY));
     assert!(is_binary_supported_oid(oid::TSVECTOR));
+
+    // Binary array decode for MACADDR_ARRAY (1040), MACADDR8_ARRAY (775), OID_ARRAY (1028)
+    let mut mac_arr = BytesMut::new();
+    mac_arr.put_i32(1);
+    mac_arr.put_i32(1);
+    mac_arr.put_u32(oid::MACADDR);
+    mac_arr.put_i32(2);
+    mac_arr.put_i32(1);
+    mac_arr.put_i32(6);
+    mac_arr.put_slice(&[0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]);
+    mac_arr.put_i32(-1);
+    assert_eq!(
+        decode_value(&mac_arr, oid::MACADDR_ARRAY).unwrap(),
+        Value::Array(
+            PgType::Text,
+            vec![Value::Text("aa:bb:cc:dd:ee:ff".into()), Value::Null]
+        )
+    );
+
+    let mut mac8_arr = BytesMut::new();
+    mac8_arr.put_i32(1);
+    mac8_arr.put_i32(0);
+    mac8_arr.put_u32(oid::MACADDR8);
+    mac8_arr.put_i32(1);
+    mac8_arr.put_i32(1);
+    mac8_arr.put_i32(8);
+    mac8_arr.put_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(
+        decode_value(&mac8_arr, oid::MACADDR8_ARRAY).unwrap(),
+        Value::Array(
+            PgType::Text,
+            vec![Value::Text("01:02:03:04:05:06:07:08".into())]
+        )
+    );
+
+    let mut oid_arr = BytesMut::new();
+    oid_arr.put_i32(1);
+    oid_arr.put_i32(0);
+    oid_arr.put_u32(oid::OID);
+    oid_arr.put_i32(2);
+    oid_arr.put_i32(1);
+    oid_arr.put_i32(4);
+    oid_arr.put_u32(25);
+    oid_arr.put_i32(4);
+    oid_arr.put_u32(3_000_000_000);
+    assert_eq!(
+        decode_value(&oid_arr, oid::OID_ARRAY).unwrap(),
+        Value::Array(
+            PgType::Int8,
+            vec![Value::Int8(25), Value::Int8(3_000_000_000)]
+        )
+    );
+
+    // NUMRANGE (3906) and TSRANGE (3908) binary roundtrip
+    let num_rng = Value::Range(
+        RangeSubType::Numeric,
+        PgRange {
+            empty: false,
+            lower: Some(Box::new(Value::Numeric("1.25".parse().unwrap()))),
+            upper: Some(Box::new(Value::Numeric("9.50".parse().unwrap()))),
+            lower_inc: true,
+            upper_inc: false,
+        },
+    );
+    let mut rbuf = BytesMut::new();
+    encode_value(&num_rng, &mut rbuf).unwrap();
+    assert_eq!(decode_value(&rbuf, oid::NUMRANGE).unwrap(), num_rng);
+
+    let ts_rng = Value::Range(
+        RangeSubType::Timestamp,
+        PgRange {
+            empty: false,
+            lower: Some(Box::new(Value::TimestampMicros(1_000_000))),
+            upper: Some(Box::new(Value::TimestampMicros(2_000_000))),
+            lower_inc: true,
+            upper_inc: true,
+        },
+    );
+    rbuf.clear();
+    encode_value(&ts_rng, &mut rbuf).unwrap();
+    assert_eq!(decode_value(&rbuf, oid::TSRANGE).unwrap(), ts_rng);
 
     assert_eq!(
         decode_value(&[0x41, 0x42, 0x43, 0x44, 0x45, 0x46], oid::MACADDR).unwrap(),

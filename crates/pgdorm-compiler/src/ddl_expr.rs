@@ -633,7 +633,11 @@ fn write_range_bound(val: &Value, out: &mut String) -> Result<(), IrError> {
             let _ = write!(out, "{n}");
         }
         Value::DateDays(d) => write_pg_date_body(*d, out),
+        Value::TimestampMicros(us) => write_pg_ts_body(*us, false, out),
         Value::TimestamptzMicros(us) => write_pg_ts_body(*us, true, out),
+        Value::Numeric(n) => {
+            let _ = write!(out, "{n}");
+        }
         _ => return Err(ddl_err("unsupported range bound value in DDL expression")),
     }
     Ok(())

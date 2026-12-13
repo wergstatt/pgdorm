@@ -140,6 +140,11 @@ impl WireError {
             _ => false,
         }
     }
+
+    /// Returns true if PostgreSQL rejected startup with `57P03` (`cannot_connect_now`).
+    pub fn is_cannot_connect_now(&self) -> bool {
+        matches!(self, WireError::Postgres(pg) if pg.sqlstate == "57P03")
+    }
 }
 
 #[cfg(test)]

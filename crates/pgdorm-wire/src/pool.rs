@@ -11,7 +11,7 @@ use arrow_schema::Schema;
 use parking_lot::Mutex;
 use pgdorm_compiler::CompiledQuery;
 use pgdorm_ir::{PgCapabilities, PgType};
-use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore, TryAcquireError};
 
 use crate::codec::is_binary_supported_oid;
 use crate::config::{PgConfig, PoolMode};
@@ -21,7 +21,8 @@ use crate::conn::probe::{
 };
 use crate::conn::{
     apply_pooler_search_path, classify_simple_exec, pooler_search_path_guc,
-    set_local_search_path_query, spawn_cancel_request, PgConn, SimpleExecMode,
+    requires_pg19_simple_sql, set_local_search_path_query, spawn_cancel_request, spawn_terminate,
+    PgConn, SimpleExecMode,
 };
 use crate::error::WireError;
 use crate::listen::PgListener;
@@ -77,13 +78,18 @@ impl PoolInner {
     }
 
     fn clear_idle(&self) {
-        let mut idle = self.idle.lock();
-        let closed = idle.len() as u64;
-        idle.clear();
+        let conns: Vec<PgConn> = {
+            let mut idle = self.idle.lock();
+            std::mem::take(&mut *idle)
+        };
+        let closed = conns.len() as u64;
         if closed > 0 {
             self.counters
                 .connections_closed
                 .fetch_add(closed, Ordering::Relaxed);
+            for conn in conns {
+                spawn_terminate(conn);
+            }
         }
     }
 }
@@ -129,6 +135,8 @@ impl PooledConn {
             if let Some((addr, pid, key)) = conn.cancel_info() {
                 spawn_cancel_request(addr, pid, key);
             }
+        } else {
+            spawn_terminate(conn);
         }
         self.inner
             .counters
@@ -158,6 +166,7 @@ impl Drop for PooledConn {
         if let Some(mut conn) = self.conn.take() {
             let current_gen = self.inner.generation.load(Ordering::Acquire);
             if conn.is_idle() && !self.inner.is_conn_stale(&conn, false, current_gen) {
+                conn.shrink_buffers_if_large();
                 conn.touch_used();
                 self.inner.idle.lock().push(conn);
             } else {
@@ -313,9 +322,15 @@ impl PgPool {
 
     async fn acquire_inner(&self, allow_idle: bool) -> Result<PooledConn, WireError> {
         let started = Instant::now();
+        if self.inner.permits.is_closed() {
+            return Err(WireError::Protocol("pool closed".into()));
+        }
         let permit = match Arc::clone(&self.inner.permits).try_acquire_owned() {
             Ok(p) => p,
-            Err(_) => {
+            Err(TryAcquireError::Closed) => {
+                return Err(WireError::Protocol("pool closed".into()));
+            }
+            Err(TryAcquireError::NoPermits) => {
                 let _waiter_guard = if let Some(max_w) = self.inner.config.max_waiting {
                     let prev = self.inner.waiters.fetch_add(1, Ordering::AcqRel);
                     let guard = WaiterGuard(&self.inner.waiters);
@@ -347,9 +362,11 @@ impl PgPool {
                 let Some(mut c) = candidate else {
                     break;
                 };
-                if self.inner.is_conn_stale(&c, true, current_gen)
-                    || (self.inner.config.test_before_acquire && c.ping().await.is_err())
-                {
+                let stale = self.inner.is_conn_stale(&c, true, current_gen);
+                if stale || (self.inner.config.test_before_acquire && c.ping().await.is_err()) {
+                    if stale {
+                        spawn_terminate(c);
+                    }
                     self.inner
                         .counters
                         .connections_closed
@@ -431,12 +448,17 @@ impl PgPool {
 
 impl PgPool {
     pub async fn execute_simple(&self, sql: &str) -> Result<(), WireError> {
+        if requires_pg19_simple_sql(sql) && !self.capabilities().is_pg19_or_newer() {
+            return Err(WireError::UnsupportedFeature {
+                feature: "PostgreSQL 19 DDL feature (REPACK)",
+                required_major: 19,
+                actual: self.capabilities().server_version_num(),
+            });
+        }
         let mode = classify_simple_exec(sql);
         let sp = match mode {
             SimpleExecMode::Bare => None,
-            SimpleExecMode::Normal | SimpleExecMode::ConcurrentSearchPath => {
-                pooler_search_path_guc(self.config())
-            }
+            SimpleExecMode::Normal => pooler_search_path_guc(self.config()),
         };
         let is_drop_table = sql
             .trim_start()
@@ -450,17 +472,6 @@ impl PgPool {
                 let (sent, res) = match guard.conn_or_err() {
                     Ok(conn) => {
                         let (sent, res) = match (mode, sp) {
-                            (SimpleExecMode::ConcurrentSearchPath, Some(sp)) => {
-                                let set_res = conn
-                                    .execute_simple(&format!("SET search_path = {sp}"))
-                                    .await;
-                                let run_res = match set_res {
-                                    Ok(()) => conn.execute_simple(sql).await,
-                                    Err(e) => Err(e),
-                                };
-                                let _ = conn.execute_simple("RESET search_path").await;
-                                (sql.to_string(), run_res)
-                            }
                             (SimpleExecMode::Normal, Some(sp)) => {
                                 let escaped = sp.replace('\'', "''");
                                 let sent = format!(

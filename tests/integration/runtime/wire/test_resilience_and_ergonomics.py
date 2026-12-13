@@ -1,5 +1,6 @@
 import asyncio
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal
 
 import pytest
 
@@ -261,3 +262,100 @@ async def test_postgres_error_structured_diagnostics(dorm_db: TestDB) -> None:
     assert err.constraint_name == reg_uq
     assert err.hint is None
     assert err.column_name is None
+
+
+@pytest.mark.integration
+async def test_advisory_xact_locks_64bit_shared_try_and_validation(
+    dorm_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    pool2 = await pg.Pool.connect(dorm_db.dsn, max_size=2, pool_mode=pg_info.pool_mode)
+    try:
+        # 1. String key uses 64-bit hashtextextended(key, 0) and blocks exclusive contention
+        async with dorm_db.trace() as tr, dorm_db.transaction() as tx1:
+            await tx1.advisory_xact_lock("dorm:billing:invoice-42")
+            async with pool2.transaction() as tx2:
+                assert await tx2.try_advisory_xact_lock("dorm:billing:invoice-42") is False
+                assert (
+                    await tx2.try_advisory_xact_lock("dorm:billing:invoice-42", shared=True)
+                    is False
+                )
+        assert any("hashtextextended" in s.sql for s in tr.statements)
+
+        # 2. Shared locks allow concurrent shared readers but reject exclusive contender
+        async with dorm_db.transaction() as tx1:
+            await tx1.advisory_xact_lock(9_000_000_000_001, shared=True)
+            async with pool2.transaction() as tx2:
+                assert await tx2.try_advisory_xact_lock(9_000_000_000_001, shared=True) is True
+                assert await tx2.try_advisory_xact_lock(9_000_000_000_001) is False
+
+        # 3. 32-bit (int, int) pair keys work cleanly and contend across transactions
+        async with dorm_db.transaction() as tx1:
+            assert await tx1.try_advisory_xact_lock((101, 202)) is True
+            async with pool2.transaction() as tx2:
+                assert await tx2.try_advisory_xact_lock((101, 202)) is False
+                assert await tx2.try_advisory_xact_lock((101, 203)) is True
+
+        # 4. Out-of-range and invalid key types raise cleanly
+        async with dorm_db.transaction() as tx:
+            for bad_int in (1 << 63, -(1 << 63) - 1):
+                with pytest.raises(ValueError, match="64-bit signed BIGINT"):
+                    await tx.advisory_xact_lock(bad_int)
+            for bad_pair in ((1 << 31, 0), (0, -(1 << 31) - 1)):
+                with pytest.raises(ValueError, match="32-bit signed INTEGER"):
+                    await tx.try_advisory_xact_lock(bad_pair)
+            for bad_key in (True, False, (True, 1), (1, False), (1,), 1.5):
+                with pytest.raises(TypeError, match="Advisory lock key must be"):
+                    await tx.advisory_xact_lock(bad_key)  # ty: ignore[invalid-argument-type]
+    finally:
+        await pool2.close()
+
+
+@pytest.mark.integration
+async def test_binary_range_array_oids_and_cold_1rtt_custom_result_formats(
+    dorm_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    sep = "&" if "?" in dorm_db.dsn else "?"
+    dsn = f"{dorm_db.dsn}{sep}keepalives=1&keepalives_idle=30&load_balance_hosts=random"
+    fresh = await pg.Pool.connect(
+        dsn,
+        max_size=2,
+        pool_mode=pg_info.pool_mode,
+    )
+    try:
+        # 1. Cold 1-RTT binary decode for NUMRANGE, TSRANGE, MACADDR[], MACADDR8[], OID[]
+        oid_q = pg.select_expr(
+            pg.cast(pg.lit("[1.25,9.50)"), "numrange"),
+            pg.cast(pg.lit("[2026-05-01 10:00:00,2026-05-01 12:00:00)"), "tsrange"),
+            pg.cast(pg.lit("{08:00:2b:01:02:03,aa:bb:cc:dd:ee:ff}"), "macaddr[]"),
+            pg.cast(pg.lit("{08:00:2b:01:02:03:04:05}"), "macaddr8[]"),
+            pg.cast(pg.lit("{25,26}"), "oid[]"),
+        )
+        async with fresh.trace() as tr:
+            num_r, ts_r, macs, mac8s, oids = await fresh.one(oid_q)
+        assert tr.rtts == 1
+        assert num_r == pg.Range(
+            lower=Decimal("1.25"), upper=Decimal("9.50"), lower_inc=True, upper_inc=False
+        )
+        assert ts_r == pg.Range(
+            lower=datetime(2026, 5, 1, 10, 0, 0),
+            upper=datetime(2026, 5, 1, 12, 0, 0),
+            lower_inc=True,
+            upper_inc=False,
+        )
+        assert macs == ["08:00:2b:01:02:03", "aa:bb:cc:dd:ee:ff"]
+        assert mac8s == ["08:00:2b:01:02:03:04:05"]
+        assert oids == [25, 26]
+
+        # 2. Cold fused-COMMIT custom-type query runs in 1 RTT without binary decode errors
+        custom_q = pg.select_expr(
+            pg.lit(7),
+            pg.cast(pg.lit("int4"), "custom:regtype"),
+        )
+        async with fresh.trace() as tr2, fresh.transaction() as tx, tx.pipeline(commit=True) as p:
+            h = p.add(custom_q)
+        assert tr2.rtts == 1
+        assert h.one() == (7, "integer")
+    finally:
+        await fresh.close()

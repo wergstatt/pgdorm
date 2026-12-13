@@ -26,8 +26,8 @@ pub mod tx;
 
 pub use arrow::query_result_to_record_batch;
 pub use config::{
-    ChannelBindingMode, PasswordProvider, PgConfig, PgHost, PoolMode, SslMode, SslNegotiation,
-    SslRootCert, TargetSessionAttrs,
+    ChannelBindingMode, LoadBalanceHosts, PasswordProvider, PgConfig, PgHost, PoolMode, SslMode,
+    SslNegotiation, SslRootCert, TargetSessionAttrs,
 };
 pub use conn::probe::{
     CompletedProbe, ProbeSpec, ProbedPipelineError, ProbedQuery, WireProbeOutcome,

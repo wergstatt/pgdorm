@@ -315,7 +315,14 @@ SCALAR_PG_TYPES: frozendict[object, str] = frozendict(
 
 
 _RANGE_PG_TYPES: frozendict[str, str] = frozendict(
-    {"int4": "int4range", "int8": "int8range", "timestamptz": "tstzrange", "date": "daterange"}
+    {
+        "int4": "int4range",
+        "int8": "int8range",
+        "numeric": "numrange",
+        "timestamp": "tsrange",
+        "timestamptz": "tstzrange",
+        "date": "daterange",
+    }
 )
 
 

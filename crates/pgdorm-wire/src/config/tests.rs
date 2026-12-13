@@ -1,8 +1,9 @@
 use std::time::Duration;
 
 use super::{
-    ChannelBindingMode, PgConfig, PgHost, SslMode, SslNegotiation, SslRootCert, TargetSessionAttrs,
-    DEFAULT_CONNECT_TIMEOUT,
+    ChannelBindingMode, LoadBalanceHosts, PgConfig, PgHost, SslMode, SslNegotiation, SslRootCert,
+    TargetSessionAttrs, DEFAULT_CONNECT_TIMEOUT, DEFAULT_KEEPALIVES_COUNT, DEFAULT_KEEPALIVES_IDLE,
+    DEFAULT_KEEPALIVES_INTERVAL,
 };
 
 #[test]
@@ -133,4 +134,61 @@ fn bracketed_ipv6_host_without_port_uses_default_port() {
 fn malformed_percent_encoding_is_rejected() {
     assert!(PgConfig::from_dsn("postgresql://app:bad%ZZ@localhost/db", None).is_err());
     assert!(PgConfig::from_dsn("postgresql://app:bad%2@localhost/db", None).is_err());
+}
+
+#[test]
+fn keepalives_and_load_balance_hosts_dsn_params_and_validation() {
+    let def = PgConfig::from_dsn("postgresql://app:pw@localhost/db", None).expect("default DSN");
+    assert_eq!(def.load_balance_hosts, LoadBalanceHosts::Disable);
+    assert!(def.keepalives);
+    assert_eq!(def.keepalives_idle, Some(DEFAULT_KEEPALIVES_IDLE));
+    assert_eq!(def.keepalives_interval, Some(DEFAULT_KEEPALIVES_INTERVAL));
+    assert_eq!(def.keepalives_count, Some(DEFAULT_KEEPALIVES_COUNT));
+
+    let custom = PgConfig::from_dsn(
+        "postgresql://app:pw@h1:5432,h2:5432/db\
+         ?load_balance_hosts=random&keepalives=1&keepalives_idle=30&keepalives_interval=5&keepalives_count=3",
+        None,
+    )
+    .expect("custom keepalive + load_balance DSN");
+    assert_eq!(custom.load_balance_hosts, LoadBalanceHosts::Random);
+    assert!(custom.keepalives);
+    assert_eq!(custom.keepalives_idle, Some(Duration::from_secs(30)));
+    assert_eq!(custom.keepalives_interval, Some(Duration::from_secs(5)));
+    assert_eq!(custom.keepalives_count, Some(3));
+
+    let disabled = PgConfig::from_dsn(
+        "postgresql://app:pw@localhost/db\
+         ?load_balance_hosts=disable&keepalives=0&keepalives_idle=0&keepalives_interval=0&keepalives_count=0",
+        None,
+    )
+    .expect("disabled keepalive DSN");
+    assert_eq!(disabled.load_balance_hosts, LoadBalanceHosts::Disable);
+    assert!(!disabled.keepalives);
+    assert_eq!(disabled.keepalives_idle, None);
+    assert_eq!(disabled.keepalives_interval, None);
+    assert_eq!(disabled.keepalives_count, None);
+
+    let built = def
+        .with_load_balance_hosts(LoadBalanceHosts::Random)
+        .with_keepalives(false)
+        .with_keepalives_idle(Some(Duration::from_secs(15)))
+        .with_keepalives_interval(Some(Duration::from_secs(3)))
+        .with_keepalives_count(Some(2));
+    assert_eq!(built.load_balance_hosts, LoadBalanceHosts::Random);
+    assert!(!built.keepalives);
+    assert!(format!("{built:?}").contains("load_balance_hosts: Random"));
+
+    for bad in [
+        "postgresql://app:pw@localhost/db?load_balance_hosts=roundrobin",
+        "postgresql://app:pw@localhost/db?keepalives=2",
+        "postgresql://app:pw@localhost/db?keepalives_idle=abc",
+        "postgresql://app:pw@localhost/db?keepalives_interval=-1",
+        "postgresql://app:pw@localhost/db?keepalives_count=xyz",
+    ] {
+        assert!(
+            PgConfig::from_dsn(bad, None).is_err(),
+            "expected DSN to be rejected: {bad}"
+        );
+    }
 }

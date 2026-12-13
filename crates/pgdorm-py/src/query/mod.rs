@@ -436,6 +436,11 @@ impl PyCompiledQuery {
         seen
     }
 
+    #[getter]
+    fn result_formats(&self) -> Vec<i16> {
+        self.inner.result_formats.clone()
+    }
+
     fn bind_slots(&self, bound: &Bound<'_, PyDict>) -> PyResult<Self> {
         let mut inner = self.inner.clone();
         let mut expected: std::collections::HashSet<&str> = std::collections::HashSet::new();

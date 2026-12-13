@@ -132,6 +132,42 @@ fn compiles_rich_pg_literals() {
         pg_type: PgType::Range(RangeSubType::Int4),
     };
     assert_eq!(compile_ddl_expr(&e_range).unwrap(), "'[1,10)'::int4range");
+
+    let e_numrange = Expr::Param {
+        value: Value::Range(
+            RangeSubType::Numeric,
+            PgRange {
+                empty: false,
+                lower: Some(Box::new(Value::Numeric("1.5".parse().unwrap()))),
+                upper: Some(Box::new(Value::Numeric("9.25".parse().unwrap()))),
+                lower_inc: true,
+                upper_inc: false,
+            },
+        ),
+        pg_type: PgType::Range(RangeSubType::Numeric),
+    };
+    assert_eq!(
+        compile_ddl_expr(&e_numrange).unwrap(),
+        "'[1.5,9.25)'::numrange"
+    );
+
+    let e_tsrange = Expr::Param {
+        value: Value::Range(
+            RangeSubType::Timestamp,
+            PgRange {
+                empty: false,
+                lower: Some(Box::new(Value::TimestampMicros(0))),
+                upper: Some(Box::new(Value::TimestampMicros(86_400_000_000))),
+                lower_inc: true,
+                upper_inc: true,
+            },
+        ),
+        pg_type: PgType::Range(RangeSubType::Timestamp),
+    };
+    assert_eq!(
+        compile_ddl_expr(&e_tsrange).unwrap(),
+        "'[2000-01-01 00:00:00,2000-01-02 00:00:00]'::tsrange"
+    );
 }
 
 #[test]

@@ -14,6 +14,9 @@ use crate::error::WireError;
 
 pub const DEFAULT_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub const DEFAULT_KEEPALIVES_IDLE: Duration = Duration::from_secs(60);
+pub const DEFAULT_KEEPALIVES_INTERVAL: Duration = Duration::from_secs(10);
+pub const DEFAULT_KEEPALIVES_COUNT: u32 = 5;
 
 /// Dynamic async password/token factory invoked on each new connection (e.g. cloud IAM tokens).
 pub type PasswordProvider =
@@ -87,6 +90,14 @@ pub enum TargetSessionAttrs {
     PreferStandby,
 }
 
+/// Multi-host selection policy (`load_balance_hosts`, libpq 16+).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LoadBalanceHosts {
+    #[default]
+    Disable,
+    Random,
+}
+
 /// Single parsed connection endpoint (TCP host:port or Unix domain socket directory + port).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PgHost {
@@ -112,6 +123,11 @@ pub struct PgConfig {
     pub sslnegotiation: SslNegotiation,
     pub channel_binding: ChannelBindingMode,
     pub target_session_attrs: TargetSessionAttrs,
+    pub load_balance_hosts: LoadBalanceHosts,
+    pub keepalives: bool,
+    pub keepalives_idle: Option<Duration>,
+    pub keepalives_interval: Option<Duration>,
+    pub keepalives_count: Option<u32>,
     pub pool_mode: PoolMode,
     pub prepared_statements: bool,
     pub prepare_threshold: u32,
@@ -142,6 +158,11 @@ impl fmt::Debug for PgConfig {
             .field("sslnegotiation", &self.sslnegotiation)
             .field("channel_binding", &self.channel_binding)
             .field("target_session_attrs", &self.target_session_attrs)
+            .field("load_balance_hosts", &self.load_balance_hosts)
+            .field("keepalives", &self.keepalives)
+            .field("keepalives_idle", &self.keepalives_idle)
+            .field("keepalives_interval", &self.keepalives_interval)
+            .field("keepalives_count", &self.keepalives_count)
             .field("pool_mode", &self.pool_mode)
             .field("prepared_statements", &self.prepared_statements)
             .field("prepare_threshold", &self.prepare_threshold)
@@ -189,6 +210,11 @@ impl PgConfig {
     }
 
     config_setters! {
+        pub const fn with_load_balance_hosts(load_balance_hosts: LoadBalanceHosts);
+        pub const fn with_keepalives(keepalives: bool);
+        pub const fn with_keepalives_idle(keepalives_idle: Option<Duration>);
+        pub const fn with_keepalives_interval(keepalives_interval: Option<Duration>);
+        pub const fn with_keepalives_count(keepalives_count: Option<u32>);
         pub const fn with_pool_mode(pool_mode: PoolMode);
         pub const fn with_prepared_statements(prepared_statements: bool);
         pub const fn with_connect_timeout(connect_timeout: Option<Duration>);

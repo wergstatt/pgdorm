@@ -7,7 +7,7 @@ mod startup;
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
 use fallible_iterator::FallibleIterator;
@@ -18,13 +18,17 @@ use postgres_protocol::message::backend::{ErrorResponseBody, Message, RowDescrip
 use postgres_protocol::message::frontend;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::config::{PgConfig, PgHost, PoolMode, SslMode, TargetSessionAttrs};
+use crate::config::{LoadBalanceHosts, PgConfig, PgHost, PoolMode, SslMode, TargetSessionAttrs};
 use crate::error::{PgError, WireError};
 use crate::row::ColumnMeta;
 use crate::transport::{connect_stream, send_cancel_request_to_host, PgStream};
 use crate::tx::TxOptions;
 
 const STMT_CACHE_CAPACITY: usize = 256;
+const DEFAULT_READ_BUF_CAP: usize = 65_536;
+const DEFAULT_WRITE_BUF_CAP: usize = 4096;
+const MAX_RETAINED_BUF_CAP: usize = 256 * 1024;
+const STARTUP_57P03_BACKOFF_MS: [u64; 4] = [25, 50, 100, 200];
 
 #[derive(Clone)]
 pub(crate) struct PreparedEntry {
@@ -77,8 +81,8 @@ impl PgConn {
         let now = Instant::now();
         let mut conn = Self {
             stream,
-            read_buf: BytesMut::with_capacity(65_536),
-            write_buf: BytesMut::with_capacity(4096),
+            read_buf: BytesMut::with_capacity(DEFAULT_READ_BUF_CAP),
+            write_buf: BytesMut::with_capacity(DEFAULT_WRITE_BUF_CAP),
             capabilities: PgCapabilities::from_version_num(pgdorm_ir::MIN_POSTGRES_VERSION)?,
             server_version_str: String::new(),
             tls_active,
@@ -142,51 +146,46 @@ impl PgConn {
         Ok(is_ro)
     }
 
-    pub async fn connect(config: &PgConfig) -> Result<Self, WireError> {
+    async fn try_connect_round(
+        config: &PgConfig,
+        order: &[usize],
+    ) -> Result<Self, (Option<WireError>, bool)> {
         let mut last_err: Option<WireError> = None;
+        let mut saw_57p03 = false;
         let mut standby_fallback: Option<Self> = None;
 
-        for host in &config.hosts {
+        for &idx in order {
+            let host = &config.hosts[idx];
             let conn_res = match Self::connect_single_host(host, config, false).await {
                 Ok(c) => Ok(c),
-                Err(WireError::Postgres(_)) if config.sslmode == SslMode::Allow => {
+                Err(e)
+                    if config.sslmode == SslMode::Allow
+                        && matches!(e, WireError::Postgres(_))
+                        && !e.is_cannot_connect_now() =>
+                {
                     Self::connect_single_host(host, config, true).await
                 }
                 Err(e) => Err(e),
             };
-            let mut conn = match conn_res {
+            let conn = match conn_res {
                 Ok(c) => c,
                 Err(e) => {
+                    saw_57p03 |= e.is_cannot_connect_now();
                     last_err = Some(e);
                     continue;
                 }
             };
 
-            match config.target_session_attrs {
-                TargetSessionAttrs::Any => return Ok(conn),
-                TargetSessionAttrs::ReadWrite => {
-                    if !conn.check_is_read_only().await? {
-                        return Ok(conn);
+            match Self::check_session_attrs(conn, config, &mut standby_fallback).await {
+                Ok(Some(accepted)) => {
+                    if let Some(mut fb) = standby_fallback {
+                        fb.send_terminate().await;
                     }
-                    last_err = Some(WireError::Protocol(
-                        "host is read-only; target_session_attrs=read-write".into(),
-                    ));
+                    return Ok(accepted);
                 }
-                TargetSessionAttrs::ReadOnly => {
-                    if conn.check_is_read_only().await? {
-                        return Ok(conn);
-                    }
-                    last_err = Some(WireError::Protocol(
-                        "host is read-write; target_session_attrs=read-only".into(),
-                    ));
-                }
-                TargetSessionAttrs::PreferStandby => {
-                    if conn.check_is_read_only().await? {
-                        return Ok(conn);
-                    }
-                    if standby_fallback.is_none() {
-                        standby_fallback = Some(conn);
-                    }
+                Ok(None) => {}
+                Err(err) => {
+                    last_err = Some(err);
                 }
             }
         }
@@ -194,6 +193,78 @@ impl PgConn {
         if let Some(fallback) = standby_fallback {
             return Ok(fallback);
         }
+        Err((last_err, saw_57p03))
+    }
+
+    async fn check_session_attrs(
+        mut conn: Self,
+        config: &PgConfig,
+        standby_fallback: &mut Option<Self>,
+    ) -> Result<Option<Self>, WireError> {
+        let reject = match config.target_session_attrs {
+            TargetSessionAttrs::Any => return Ok(Some(conn)),
+            TargetSessionAttrs::ReadWrite => match conn.check_is_read_only().await {
+                Ok(false) => return Ok(Some(conn)),
+                Ok(true) => {
+                    WireError::Protocol("host is read-only; target_session_attrs=read-write".into())
+                }
+                Err(e) => e,
+            },
+            TargetSessionAttrs::ReadOnly => match conn.check_is_read_only().await {
+                Ok(true) => return Ok(Some(conn)),
+                Ok(false) => {
+                    WireError::Protocol("host is read-write; target_session_attrs=read-only".into())
+                }
+                Err(e) => e,
+            },
+            TargetSessionAttrs::PreferStandby => match conn.check_is_read_only().await {
+                Ok(true) => return Ok(Some(conn)),
+                Ok(false) => {
+                    if standby_fallback.is_none() {
+                        *standby_fallback = Some(conn);
+                    } else {
+                        conn.send_terminate().await;
+                    }
+                    return Ok(None);
+                }
+                Err(e) => e,
+            },
+        };
+        conn.send_terminate().await;
+        Err(reject)
+    }
+
+    pub async fn connect(config: &PgConfig) -> Result<Self, WireError> {
+        let order = host_connect_order(config.hosts.len(), config.load_balance_hosts);
+        let deadline = config.connect_timeout.map(|d| Instant::now() + d);
+        let mut last_err: Option<WireError> = None;
+
+        for attempt in 0..=STARTUP_57P03_BACKOFF_MS.len() {
+            match Self::try_connect_round(config, &order).await {
+                Ok(conn) => return Ok(conn),
+                Err((err, saw_57p03)) => {
+                    last_err = err;
+                    let Some(&delay_ms) = saw_57p03
+                        .then(|| STARTUP_57P03_BACKOFF_MS.get(attempt))
+                        .flatten()
+                    else {
+                        break;
+                    };
+                    let mut delay = Duration::from_millis(delay_ms);
+                    if let Some(dl) = deadline {
+                        let Some(rem) = dl.checked_duration_since(Instant::now()) else {
+                            break;
+                        };
+                        if rem.is_zero() {
+                            break;
+                        }
+                        delay = delay.min(rem);
+                    }
+                    tokio::time::sleep(delay).await;
+                }
+            }
+        }
+
         Err(last_err
             .unwrap_or_else(|| WireError::Protocol("no PostgreSQL hosts configured".into())))
     }
@@ -285,6 +356,27 @@ impl PgConn {
         self.initialized_temp_tables.clear();
     }
 
+    /// Reclaim oversized read/write wire buffers after large queries or bulk batches.
+    pub(crate) fn shrink_buffers_if_large(&mut self) {
+        if self.read_buf.is_empty() && self.read_buf.capacity() > MAX_RETAINED_BUF_CAP {
+            self.read_buf = BytesMut::with_capacity(DEFAULT_READ_BUF_CAP);
+        }
+        if self.write_buf.capacity() > MAX_RETAINED_BUF_CAP {
+            self.write_buf = BytesMut::with_capacity(DEFAULT_WRITE_BUF_CAP);
+        }
+    }
+
+    /// Best-effort graceful PostgreSQL `Terminate ('X')` message + socket shutdown.
+    pub(crate) async fn send_terminate(&mut self) {
+        if self.in_flight || self.write_dirty {
+            return;
+        }
+        self.write_buf.clear();
+        frontend::terminate(&mut self.write_buf);
+        let _ = self.stream.write_all(&self.write_buf).await;
+        let _ = self.stream.shutdown().await;
+    }
+
     /// If a previous command on this connection was cancelled after flushing to PostgreSQL,
     /// drain its remaining backend messages up to `ReadyForQuery` so the wire stays synchronized.
     pub(crate) async fn drain_pending_reply(&mut self) -> Result<(), WireError> {
@@ -306,6 +398,13 @@ impl PgConn {
 
     /// Execute a simple DDL or utility SQL statement (no bind parameters).
     pub async fn execute_simple(&mut self, sql: &str) -> Result<(), WireError> {
+        if requires_pg19_simple_sql(sql) && !self.capabilities.is_pg19_or_newer() {
+            return Err(WireError::UnsupportedFeature {
+                feature: "PostgreSQL 19 DDL feature (REPACK)",
+                required_major: 19,
+                actual: self.capabilities.server_version_num(),
+            });
+        }
         self.drain_pending_reply().await?;
         self.write_buf.clear();
         frontend::query(sql, &mut self.write_buf)?;
@@ -437,12 +536,40 @@ pub(crate) fn spawn_cancel_request(host: PgHost, process_id: i32, secret_key: i3
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
         handle.spawn(async move {
             let _ = tokio::time::timeout(
-                std::time::Duration::from_secs(2),
+                Duration::from_secs(2),
                 send_cancel_request_to_host(&host, process_id, secret_key),
             )
             .await;
         });
     }
+}
+
+/// Send a best-effort PostgreSQL `Terminate ('X')` frame when an idle connection is closed or evicted.
+pub(crate) fn spawn_terminate(mut conn: PgConn) {
+    if conn.is_in_flight() || conn.write_dirty {
+        return;
+    }
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(async move {
+            let _ = tokio::time::timeout(Duration::from_millis(500), conn.send_terminate()).await;
+        });
+    }
+}
+
+fn host_connect_order(len: usize, policy: LoadBalanceHosts) -> Vec<usize> {
+    use std::collections::hash_map::RandomState;
+    use std::hash::BuildHasher;
+
+    let mut order: Vec<usize> = (0..len).collect();
+    if policy == LoadBalanceHosts::Random && len > 1 {
+        let hasher = RandomState::new();
+        for i in (1..len).rev() {
+            let r = hasher.hash_one(i as u64);
+            let j = (r as usize) % (i + 1);
+            order.swap(i, j);
+        }
+    }
+    order
 }
 
 pub(crate) fn format_config_search_path_option(config: &PgConfig) -> Option<String> {
@@ -504,8 +631,12 @@ pub(crate) fn set_local_search_path_query(guc: String) -> CompiledQuery {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SimpleExecMode {
     Normal,
-    ConcurrentSearchPath,
     Bare,
+}
+
+pub(crate) fn requires_pg19_simple_sql(sql: &str) -> bool {
+    let upper = sql.trim_start().to_ascii_uppercase();
+    upper == "REPACK" || upper.starts_with("REPACK ") || upper.starts_with("REPACK(")
 }
 
 pub(crate) fn classify_simple_exec(sql: &str) -> SimpleExecMode {
@@ -514,19 +645,19 @@ pub(crate) fn classify_simple_exec(sql: &str) -> SimpleExecMode {
         return SimpleExecMode::Bare;
     }
     let upper = trimmed.to_ascii_uppercase();
-    if matches!(upper.as_str(), "BEGIN" | "COMMIT" | "ROLLBACK")
+    if matches!(upper.as_str(), "BEGIN" | "COMMIT" | "ROLLBACK" | "REPACK")
         || upper.starts_with("BEGIN ")
         || upper.starts_with("BEGIN;")
         || upper.starts_with("COMMIT;")
         || upper.starts_with("ROLLBACK;")
         || upper.starts_with("CREATE DATABASE ")
         || upper.starts_with("DROP DATABASE ")
+        || upper.starts_with("REPACK ")
+        || upper.starts_with("REPACK(")
         || upper.contains("VACUUM")
+        || upper.contains("CONCURRENTLY")
     {
         return SimpleExecMode::Bare;
-    }
-    if upper.contains("CONCURRENTLY") {
-        return SimpleExecMode::ConcurrentSearchPath;
     }
     SimpleExecMode::Normal
 }
@@ -543,5 +674,58 @@ pub(crate) fn apply_pooler_search_path(config: &PgConfig, options: &mut TxOption
         options
             .local_settings
             .insert(0, ("search_path".to_owned(), val));
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::{
+        classify_simple_exec, host_connect_order, requires_pg19_simple_sql, SimpleExecMode,
+    };
+    use crate::config::LoadBalanceHosts;
+
+    #[test]
+    fn classifies_concurrently_and_repack_bare_and_gates_repack_pg19() {
+        assert_eq!(
+            classify_simple_exec("CREATE INDEX CONCURRENTLY ix ON dorm.room (code)"),
+            SimpleExecMode::Bare
+        );
+        assert_eq!(
+            classify_simple_exec("REPACK (CONCURRENTLY) dorm.room"),
+            SimpleExecMode::Bare
+        );
+        assert_eq!(
+            classify_simple_exec("REPACK dorm.room"),
+            SimpleExecMode::Bare
+        );
+        assert_eq!(
+            classify_simple_exec("CREATE TABLE dorm.t (id int)"),
+            SimpleExecMode::Normal
+        );
+        assert!(requires_pg19_simple_sql("REPACK (CONCURRENTLY) dorm.room"));
+        assert!(requires_pg19_simple_sql("  repack(analyze) dorm.room"));
+        assert!(!requires_pg19_simple_sql(
+            "CREATE INDEX CONCURRENTLY ix ON dorm.room (id)"
+        ));
+    }
+
+    #[test]
+    fn host_connect_order_preserves_or_permutes_hosts() {
+        assert_eq!(
+            host_connect_order(3, LoadBalanceHosts::Disable),
+            vec![0, 1, 2]
+        );
+        assert_eq!(host_connect_order(1, LoadBalanceHosts::Random), vec![0]);
+        let mut saw_non_identity = false;
+        for _ in 0..32 {
+            let ord = host_connect_order(4, LoadBalanceHosts::Random);
+            let mut sorted = ord.clone();
+            sorted.sort_unstable();
+            assert_eq!(sorted, vec![0, 1, 2, 3]);
+            if ord != vec![0, 1, 2, 3] {
+                saw_non_identity = true;
+            }
+        }
+        assert!(saw_non_identity);
     }
 }

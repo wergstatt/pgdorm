@@ -84,6 +84,29 @@ pub(crate) fn overlay_result_formats(cols: &mut [ColumnMeta], result_formats: &[
     }
 }
 
+fn resolve_result_formats(
+    query_formats: &[i16],
+    cached_columns: Option<&[ColumnMeta]>,
+) -> Vec<i16> {
+    if let Some(cols) = cached_columns.filter(|c| !c.is_empty()) {
+        cols.iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let compile_fmt = if query_formats.len() == 1 {
+                    query_formats[0]
+                } else {
+                    *query_formats.get(i).unwrap_or(&1)
+                };
+                i16::from(compile_fmt != 0 && is_binary_supported_oid(c.pg_oid))
+            })
+            .collect()
+    } else if !query_formats.is_empty() {
+        query_formats.to_vec()
+    } else {
+        vec![1i16]
+    }
+}
+
 fn collect_text_fallback_retries(
     queries: &[CompiledQuery],
     pending: &[PreparedBind],
@@ -212,15 +235,10 @@ impl PgConn {
             .param_types
             .iter()
             .map(|ty| i16::from(!ty.uses_text_param_format()));
-        let result_formats: Vec<i16> = if !query.result_formats.is_empty() {
-            query.result_formats.clone()
-        } else if let Some(cols) = cached_columns.as_deref().filter(|c| !c.is_empty()) {
-            cols.iter()
-                .map(|c| i16::from(is_binary_supported_oid(c.pg_oid)))
-                .collect()
-        } else {
-            vec![1i16]
-        };
+        let result_formats = resolve_result_formats(
+            &query.result_formats,
+            cached_columns.as_deref().map(Vec::as_slice),
+        );
         let cached_columns = cached_columns.map(|cols| {
             let mut updated: Vec<ColumnMeta> = cols.as_ref().clone();
             overlay_result_formats(&mut updated, &result_formats);
