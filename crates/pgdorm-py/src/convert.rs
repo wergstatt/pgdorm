@@ -609,6 +609,8 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
         "cidr" => Ok(PgType::Cidr),
         "int4range" => Ok(PgType::Range(RangeSubType::Int4)),
         "int8range" => Ok(PgType::Range(RangeSubType::Int8)),
+        "numrange" => Ok(PgType::Range(RangeSubType::Numeric)),
+        "tsrange" => Ok(PgType::Range(RangeSubType::Timestamp)),
         "tstzrange" => Ok(PgType::Range(RangeSubType::Timestamptz)),
         "daterange" => Ok(PgType::Range(RangeSubType::Date)),
         "xid" => Ok(PgType::Xid),

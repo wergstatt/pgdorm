@@ -48,6 +48,7 @@ rustls-pki-types = "1"
 ryu = "1.0"
 sha2 = "0.11"
 siphasher = "1.0"
+socket2 = "0.6"
 sqlparser = { version = "0.64", default-features = false, features = ["std"] }
 thiserror = "2.0"
 tokio = { version = "1.44", features = ["io-util", "net", "rt-multi-thread", "sync", "time"] }

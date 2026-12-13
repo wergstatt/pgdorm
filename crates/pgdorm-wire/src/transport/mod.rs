@@ -8,6 +8,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use socket2::{SockRef, TcpKeepalive};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
 #[cfg(unix)]
@@ -127,8 +128,43 @@ where
     }
 }
 
+fn configure_tcp_keepalive(tcp: &TcpStream, config: &PgConfig) -> Result<(), WireError> {
+    let sock = SockRef::from(tcp);
+    if !config.keepalives {
+        sock.set_keepalive(false)?;
+        return Ok(());
+    }
+    let mut ka = TcpKeepalive::new();
+    if let Some(idle) = config.keepalives_idle {
+        ka = ka.with_time(idle);
+    }
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "ios",
+        target_os = "windows"
+    ))]
+    if let Some(interval) = config.keepalives_interval {
+        ka = ka.with_interval(interval);
+    }
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "ios"
+    ))]
+    if let Some(count) = config.keepalives_count {
+        ka = ka.with_retries(count);
+    }
+    sock.set_tcp_keepalive(&ka)?;
+    Ok(())
+}
+
 /// Open a transport stream to `host` obeying `sslmode`, `sslrootcert`, `sslcert`/`sslkey`,
-/// `sslnegotiation`, and `connect_timeout`.
+/// `sslnegotiation`, TCP keepalives, and `connect_timeout`.
 pub async fn connect_stream(
     host: &PgHost,
     config: &PgConfig,
@@ -163,6 +199,7 @@ pub async fn connect_stream(
                 let addr = format!("{h}:{port}");
                 let mut tcp = TcpStream::connect(&addr).await?;
                 tcp.set_nodelay(true)?;
+                configure_tcp_keepalive(&tcp, config)?;
 
                 let want_tls = force_tls
                     || matches!(

@@ -8,6 +8,7 @@ pub mod oid {
     pub const INT2: u32 = 21;
     pub const INT4: u32 = 23;
     pub const TEXT: u32 = 25;
+    pub const OID: u32 = 26;
     pub const XID: u32 = 28;
     pub const CID: u32 = 29;
     pub const JSON: u32 = 114;
@@ -34,6 +35,8 @@ pub mod oid {
 
     // Built-in range OIDs
     pub const INT4RANGE: u32 = 3904;
+    pub const NUMRANGE: u32 = 3906;
+    pub const TSRANGE: u32 = 3908;
     pub const TSTZRANGE: u32 = 3910;
     pub const DATERANGE: u32 = 3912;
     pub const INT8RANGE: u32 = 3926;
@@ -41,6 +44,7 @@ pub mod oid {
     // Built-in 1D array OIDs
     pub const JSON_ARRAY: u32 = 199;
     pub const CIDR_ARRAY: u32 = 651;
+    pub const MACADDR8_ARRAY: u32 = 775;
     pub const BOOL_ARRAY: u32 = 1000;
     pub const BYTEA_ARRAY: u32 = 1001;
     pub const INT2_ARRAY: u32 = 1005;
@@ -51,6 +55,8 @@ pub mod oid {
     pub const INT8_ARRAY: u32 = 1016;
     pub const FLOAT4_ARRAY: u32 = 1021;
     pub const FLOAT8_ARRAY: u32 = 1022;
+    pub const OID_ARRAY: u32 = 1028;
+    pub const MACADDR_ARRAY: u32 = 1040;
     pub const INET_ARRAY: u32 = 1041;
     pub const BPCHAR: u32 = 1042;
     pub const VARCHAR: u32 = 1043;
@@ -67,13 +73,15 @@ pub mod oid {
     pub const JSONB_ARRAY: u32 = 3807;
     pub const JSONPATH_ARRAY: u32 = 4073;
     pub const INT4RANGE_ARRAY: u32 = 3905;
+    pub const NUMRANGE_ARRAY: u32 = 3907;
+    pub const TSRANGE_ARRAY: u32 = 3909;
     pub const TSTZRANGE_ARRAY: u32 = 3911;
     pub const DATERANGE_ARRAY: u32 = 3913;
     pub const INT8RANGE_ARRAY: u32 = 3927;
 }
 
 macro_rules! range_subtypes {
-    ($(($var:ident, $sql:literal, $oid:ident, $arr_oid:ident, $elem_oid:ident, $elem_ty:ident)),* $(,)?) => {
+    ($(($var:ident, $sql:literal, $oid:ident, $arr_oid:ident, $elem_oid:ident, $elem_ty:expr)),* $(,)?) => {
         /// Element subtype for PostgreSQL built-in range types.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum RangeSubType {
@@ -98,7 +106,7 @@ macro_rules! range_subtypes {
             }
 
             pub const fn elem_pg_type(self) -> PgType {
-                match self { $(RangeSubType::$var => PgType::$elem_ty,)* }
+                match self { $(RangeSubType::$var => $elem_ty,)* }
             }
 
             pub(crate) fn from_oid(pg_oid: u32) -> Option<PgType> {
@@ -113,10 +121,22 @@ macro_rules! range_subtypes {
 }
 
 range_subtypes! {
-    (Int4, "INT4RANGE", INT4RANGE, INT4RANGE_ARRAY, INT4, Int4),
-    (Int8, "INT8RANGE", INT8RANGE, INT8RANGE_ARRAY, INT8, Int8),
-    (Timestamptz, "TSTZRANGE", TSTZRANGE, TSTZRANGE_ARRAY, TIMESTAMPTZ, Timestamptz),
-    (Date, "DATERANGE", DATERANGE, DATERANGE_ARRAY, DATE, Date),
+    (Int4, "INT4RANGE", INT4RANGE, INT4RANGE_ARRAY, INT4, PgType::Int4),
+    (Int8, "INT8RANGE", INT8RANGE, INT8RANGE_ARRAY, INT8, PgType::Int8),
+    (
+        Numeric,
+        "NUMRANGE",
+        NUMRANGE,
+        NUMRANGE_ARRAY,
+        NUMERIC,
+        PgType::Numeric {
+            precision: None,
+            scale: None,
+        }
+    ),
+    (Timestamp, "TSRANGE", TSRANGE, TSRANGE_ARRAY, TIMESTAMP, PgType::Timestamp),
+    (Timestamptz, "TSTZRANGE", TSTZRANGE, TSTZRANGE_ARRAY, TIMESTAMPTZ, PgType::Timestamptz),
+    (Date, "DATERANGE", DATERANGE, DATERANGE_ARRAY, DATE, PgType::Date),
 }
 
 /// PostgreSQL-native column/parameter types.
@@ -281,11 +301,16 @@ impl PgType {
                 match pg_oid {
                     $(oid::$oid => Some(PgType::$var),)*
                     $(oid::$arr => Some(PgType::Array(Box::new(PgType::$var))),)*
+                    oid::OID => Some(PgType::Int8),
+                    oid::OID_ARRAY => Some(PgType::Array(Box::new(PgType::Int8))),
                     oid::XID => Some(PgType::Xid),
-                    oid::BPCHAR | oid::VARCHAR => Some(PgType::Text),
-                    oid::BPCHAR_ARRAY | oid::VARCHAR_ARRAY => {
-                        Some(PgType::Array(Box::new(PgType::Text)))
+                    oid::BPCHAR | oid::VARCHAR | oid::MACADDR | oid::MACADDR8 => {
+                        Some(PgType::Text)
                     }
+                    oid::BPCHAR_ARRAY
+                    | oid::VARCHAR_ARRAY
+                    | oid::MACADDR_ARRAY
+                    | oid::MACADDR8_ARRAY => Some(PgType::Array(Box::new(PgType::Text))),
                     oid::NUMERIC => Some(PgType::Numeric {
                         precision: None,
                         scale: None,

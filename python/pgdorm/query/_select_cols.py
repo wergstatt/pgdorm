@@ -267,6 +267,7 @@ class ReturningRefBase:
     table: str | None = None
     expr: RustExpr | None = None
     alias: str | None = None
+    pg_type: str | None = None
 
 
 class ReturningRef[T = PgValue](ReturningRefBase):
@@ -321,7 +322,11 @@ def normalize_returning(
             case ColBase():
                 refs.append(ReturningRef(kind="col", column=item.name))
             case ExprBase():
-                refs.append(ReturningRef(kind="expr", expr=item._rust, alias=item._alias))
+                refs.append(
+                    ReturningRef(
+                        kind="expr", expr=item._rust, alias=item._alias, pg_type=item._pg_type
+                    )
+                )
             case _:
                 raise TypeError(f"Invalid RETURNING target: {item!r}")
     return False, tuple(refs)

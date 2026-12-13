@@ -32,8 +32,13 @@ const fn is_array_oid(pg_oid: u32) -> bool {
             | oid::JSONB_ARRAY
             | oid::INET_ARRAY
             | oid::CIDR_ARRAY
+            | oid::MACADDR_ARRAY
+            | oid::MACADDR8_ARRAY
+            | oid::OID_ARRAY
             | oid::INT4RANGE_ARRAY
             | oid::INT8RANGE_ARRAY
+            | oid::NUMRANGE_ARRAY
+            | oid::TSRANGE_ARRAY
             | oid::TSTZRANGE_ARRAY
             | oid::DATERANGE_ARRAY
             | oid::RECORD_ARRAY
@@ -50,7 +55,7 @@ pub const fn is_binary_supported_oid(pg_oid: u32) -> bool {
                 | 2278
                 | oid::INT2
                 | oid::INT4
-                | 26
+                | oid::OID
                 | oid::XID
                 | oid::CID
                 | 18
@@ -78,6 +83,8 @@ pub const fn is_binary_supported_oid(pg_oid: u32) -> bool {
                 | oid::TSVECTOR
                 | oid::INT4RANGE
                 | oid::INT8RANGE
+                | oid::NUMRANGE
+                | oid::TSRANGE
                 | oid::TSTZRANGE
                 | oid::DATERANGE
                 | oid::RECORD
@@ -260,7 +267,7 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
         2278 /* VOID */ => Ok(Value::Null),
         oid::INT2 => Ok(Value::Int2(i16::from_be_bytes(read_fixed(bytes, "int2")?))),
         oid::INT4 => Ok(Value::Int4(i32::from_be_bytes(read_fixed(bytes, "int4")?))),
-        26 /* OID */ | oid::XID | oid::CID => Ok(Value::Int8(i64::from(u32::from_be_bytes(
+        oid::OID | oid::XID | oid::CID => Ok(Value::Int8(i64::from(u32::from_be_bytes(
             read_fixed(bytes, "oid/xid")?,
         )))),
         18 /* "char" (internal 1-byte pg_catalog enum tag) */ => decode_pg_char(bytes),
@@ -301,6 +308,8 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
         oid::TSVECTOR => decode_tsvector(bytes),
         oid::INT4RANGE => decode_range(bytes, RangeSubType::Int4),
         oid::INT8RANGE => decode_range(bytes, RangeSubType::Int8),
+        oid::NUMRANGE => decode_range(bytes, RangeSubType::Numeric),
+        oid::TSRANGE => decode_range(bytes, RangeSubType::Timestamp),
         oid::TSTZRANGE => decode_range(bytes, RangeSubType::Timestamptz),
         oid::DATERANGE => decode_range(bytes, RangeSubType::Date),
         oid::RECORD => decode_record(bytes),

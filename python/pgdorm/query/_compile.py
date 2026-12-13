@@ -69,7 +69,13 @@ from pgdorm.query._joins import (
     TableSource,
 )
 from pgdorm.query._select import AllTableCols, QueryRow, Select, SelectedCols, select_expr
-from pgdorm.query._select_cols import Executable, Returning, SelectedExprs, _TaggableMixin
+from pgdorm.query._select_cols import (
+    Executable,
+    Returning,
+    SelectedExprs,
+    _ReturningMixin,
+    _TaggableMixin,
+)
 
 _COPY_ON_ERROR_OPTS: frozendict[CopyOnError, tuple[str, bool, bool]] = frozendict(
     {
@@ -599,28 +605,62 @@ def _selected_result_cols(
 
 
 def _is_text_result_pg_type(pg_type: str) -> bool:
-    return pg_type.startswith("custom:") or pg_type in _TEXT_RESULT_PG_TYPES
+    return pg_type.startswith("custom:") or pg_type.rstrip("[]") in _TEXT_RESULT_PG_TYPES
+
+
+def _result_pg_types_for_stmt(
+    stmt: Executable[object] | _TaggableMixin | SetOpBase,
+) -> list[str | None] | None:
+    out: list[str | None] | None
+    match stmt:
+        case Returning(_stmt=inner):
+            out = _result_pg_types_for_stmt(inner)
+        case WithQuery(_main=main) | WriteWithQuery(_main=main):
+            out = _result_pg_types_for_stmt(main)
+        case SetOpBase(_left=left):
+            out = _result_pg_types_for_stmt(left)
+        case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
+            out = [c.pg_type if c is not None else None for c in _table_all_cols(tbl)]
+        case Select(_source=TableSource(table=tbl), _projection=SelectedCols(cols=sel_cols)):
+            out = [
+                c.pg_type if c is not None else None
+                for c in _selected_result_cols(stmt, tbl, sel_cols)
+            ]
+        case Select(_projection=SelectedCols(pg_types=pg_types)):
+            out = list(pg_types)
+        case Select(_projection=SelectedExprs(meta=meta)) if meta:
+            out = [pg_ty for _, pg_ty in meta]
+        case (
+            Insert()
+            | InsertFromSelect()
+            | InsertMany()
+            | InsertSubtype()
+            | Update()
+            | Delete()
+            | Merge()
+        ):
+            out = _dml_result_pg_types(stmt)
+        case _:
+            out = None
+    return out
+
+
+def _dml_result_pg_types[T: Table](stmt: _ReturningMixin[T]) -> list[str | None] | None:
+    if stmt._hydrate_table:
+        return [c.pg_type if c is not None else None for c in _table_all_cols(stmt._table)]
+    if not stmt._returning:
+        return None
+    cols = stmt._table.__pg_columns__
+    return [
+        r.pg_type if r.kind == "expr" else (c.pg_type if (c := cols.get(r.column)) else None)
+        for r in stmt._returning
+    ]
 
 
 def _result_formats_for_stmt(stmt: Executable[object] | _TaggableMixin) -> list[int] | None:
-    cols: list[ColBase | None] | None = None
-    match stmt:
-        case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
-            cols = _table_all_cols(tbl)
-        case Select(_source=TableSource(table=tbl), _projection=SelectedCols(cols=sel_cols)):
-            cols = _selected_result_cols(stmt, tbl, sel_cols)
-        case Insert() | InsertFromSelect() | InsertMany() | InsertSubtype() | Update() | Delete():
-            cols = (
-                _table_all_cols(stmt._table)
-                if stmt._hydrate_table
-                else [stmt._table.__pg_columns__.get(r.column) for r in stmt._returning]
-                if stmt._returning
-                else None
-            )
-        case _:
-            return None
-    if cols is not None and any(c is not None and _is_text_result_pg_type(c.pg_type) for c in cols):
-        return [0 if c is not None and _is_text_result_pg_type(c.pg_type) else 1 for c in cols]
+    pg_types = _result_pg_types_for_stmt(stmt)
+    if pg_types is not None and any(t is not None and _is_text_result_pg_type(t) for t in pg_types):
+        return [0 if t is not None and _is_text_result_pg_type(t) else 1 for t in pg_types]
     return None
 
 

@@ -3,9 +3,10 @@
 use std::time::Duration;
 
 use super::{
-    parse_single_host_port, percent_decode, ChannelBindingMode, PgConfig, PgHost, PoolMode,
-    SslMode, SslNegotiation, SslRootCert, TargetSessionAttrs, DEFAULT_ACQUIRE_TIMEOUT,
-    DEFAULT_CONNECT_TIMEOUT,
+    parse_single_host_port, percent_decode, ChannelBindingMode, LoadBalanceHosts, PgConfig, PgHost,
+    PoolMode, SslMode, SslNegotiation, SslRootCert, TargetSessionAttrs, DEFAULT_ACQUIRE_TIMEOUT,
+    DEFAULT_CONNECT_TIMEOUT, DEFAULT_KEEPALIVES_COUNT, DEFAULT_KEEPALIVES_IDLE,
+    DEFAULT_KEEPALIVES_INTERVAL,
 };
 use crate::error::WireError;
 
@@ -17,6 +18,11 @@ struct ParsedQueryParams {
     sslnegotiation: SslNegotiation,
     channel_binding: ChannelBindingMode,
     target_session_attrs: TargetSessionAttrs,
+    load_balance_hosts: LoadBalanceHosts,
+    keepalives: bool,
+    keepalives_idle: Option<Duration>,
+    keepalives_interval: Option<Duration>,
+    keepalives_count: Option<u32>,
     application_name: Option<String>,
     options: Option<String>,
     connect_timeout: Option<Duration>,
@@ -34,6 +40,11 @@ impl Default for ParsedQueryParams {
             sslnegotiation: SslNegotiation::Postgres,
             channel_binding: ChannelBindingMode::Prefer,
             target_session_attrs: TargetSessionAttrs::Any,
+            load_balance_hosts: LoadBalanceHosts::Disable,
+            keepalives: true,
+            keepalives_idle: Some(DEFAULT_KEEPALIVES_IDLE),
+            keepalives_interval: Some(DEFAULT_KEEPALIVES_INTERVAL),
+            keepalives_count: Some(DEFAULT_KEEPALIVES_COUNT),
             application_name: None,
             options: None,
             connect_timeout: Some(DEFAULT_CONNECT_TIMEOUT),
@@ -65,11 +76,62 @@ fn require_non_empty(val: String, msg: &str) -> Result<String, WireError> {
     }
 }
 
+fn parse_opt_secs(key: &str, val: &str) -> Result<Option<Duration>, WireError> {
+    let secs = val.parse::<u64>().map_err(|_| {
+        WireError::InvalidDsn(format!(
+            "invalid {key} value: {val:?} (expected non-negative integer seconds)"
+        ))
+    })?;
+    Ok((secs > 0).then(|| Duration::from_secs(secs)))
+}
+
+fn parse_keepalive_param(
+    parsed: &mut ParsedQueryParams,
+    key: &str,
+    val: &str,
+) -> Result<bool, WireError> {
+    match key {
+        "keepalives" => {
+            parsed.keepalives = match val {
+                "1" => true,
+                "0" => false,
+                _ => {
+                    return Err(WireError::InvalidDsn(format!(
+                        "invalid keepalives value: {val:?} (expected '0' or '1')"
+                    )));
+                }
+            };
+            Ok(true)
+        }
+        "keepalives_idle" => {
+            parsed.keepalives_idle = parse_opt_secs("keepalives_idle", val)?;
+            Ok(true)
+        }
+        "keepalives_interval" => {
+            parsed.keepalives_interval = parse_opt_secs("keepalives_interval", val)?;
+            Ok(true)
+        }
+        "keepalives_count" => {
+            let cnt = val.parse::<u32>().map_err(|_| {
+                WireError::InvalidDsn(format!(
+                    "invalid keepalives_count value: {val:?} (expected non-negative integer)"
+                ))
+            })?;
+            parsed.keepalives_count = (cnt > 0).then_some(cnt);
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
 fn apply_query_param(
     parsed: &mut ParsedQueryParams,
     key: &str,
     val: String,
 ) -> Result<(), WireError> {
+    if parse_keepalive_param(parsed, key, &val)? {
+        return Ok(());
+    }
     match key {
         "sslmode" => parsed.sslmode = parse_sslmode(&val)?,
         "sslrootcert" => {
@@ -129,16 +191,22 @@ fn apply_query_param(
                 }
             };
         }
+        "load_balance_hosts" => {
+            parsed.load_balance_hosts = match val.as_str() {
+                "disable" => LoadBalanceHosts::Disable,
+                "random" => LoadBalanceHosts::Random,
+                _ => {
+                    return Err(WireError::InvalidDsn(format!(
+                        "unknown load_balance_hosts value: {val:?} (expected 'disable' or 'random')"
+                    )));
+                }
+            };
+        }
         "application_name" => parsed.application_name = Some(val),
         "options" if !val.is_empty() => parsed.options = Some(val),
         "options" => {}
         "connect_timeout" => {
-            let secs = val.parse::<u64>().map_err(|_| {
-                WireError::InvalidDsn(format!(
-                    "invalid connect_timeout value: {val:?} (expected non-negative integer seconds)"
-                ))
-            })?;
-            parsed.connect_timeout = (secs > 0).then(|| Duration::from_secs(secs));
+            parsed.connect_timeout = parse_opt_secs("connect_timeout", &val)?;
         }
         "host" => {
             parsed.host_override = Some(require_non_empty(
@@ -265,6 +333,11 @@ impl PgConfig {
             sslnegotiation: qp.sslnegotiation,
             channel_binding: qp.channel_binding,
             target_session_attrs: qp.target_session_attrs,
+            load_balance_hosts: qp.load_balance_hosts,
+            keepalives: qp.keepalives,
+            keepalives_idle: qp.keepalives_idle,
+            keepalives_interval: qp.keepalives_interval,
+            keepalives_count: qp.keepalives_count,
             pool_mode: PoolMode::Direct,
             prepared_statements: true,
             prepare_threshold: 1,

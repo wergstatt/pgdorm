@@ -1,10 +1,12 @@
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated
 
 import pytest
 
 import pgdorm as pg
 from pgdorm import Col, CustomType, Table
+from pgdorm.model import resolve_pg_type
 from pgdorm.query import compile_statement as compile_stmt
 from tests.test_support.dorm import Dormitory
 
@@ -94,3 +96,58 @@ def test_extract_and_common_sql_cast_spellings() -> None:
     ):
         q_cast = pg.compile(pg.select(Dormitory).columns(pg.cast(Dormitory.dormitory_id, spelling)))
         assert f"cast(dormitory_id AS {expected_sql})" in q_cast.sql
+
+
+def test_compile_time_result_formats_and_numrange_tsrange_resolution() -> None:
+    assert compile_stmt(pg.select(TaskRun)).result_formats == [1, 1, 0]
+    assert compile_stmt(pg.select(TaskRun).columns(TaskRun.task_run_id)).result_formats == []
+    assert compile_stmt(
+        pg.select(TaskRun).columns(TaskRun.task_run_id, TaskRun.state)
+    ).result_formats == [1, 0]
+    assert compile_stmt(
+        pg.select(TaskRun).columns(
+            TaskRun.task_run_id,
+            pg.cast(TaskRun.dag_id, "custom:task_state").alias("s"),
+        )
+    ).result_formats == [1, 0]
+    assert compile_stmt(pg.union(pg.select(TaskRun), pg.select(TaskRun))).result_formats == [
+        1,
+        1,
+        0,
+    ]
+
+    cte = pg.cte("runs", pg.select(TaskRun))
+    assert compile_stmt(pg.with_(cte, query=pg.select(TaskRun))).result_formats == [1, 1, 0]
+
+    ins_no_ret = pg.insert(TaskRun).values(TaskRun(dag_id="d1", state="queued"))
+    assert compile_stmt(ins_no_ret).result_formats == []
+    assert compile_stmt(ins_no_ret.returning(TaskRun)).result_formats == [1, 1, 0]
+    assert compile_stmt(
+        ins_no_ret.returning(TaskRun.task_run_id, TaskRun.state)
+    ).result_formats == [1, 0]
+    assert compile_stmt(
+        ins_no_ret.returning(pg.cast(TaskRun.dag_id, "custom:task_state").alias("s"))
+    ).result_formats == [0]
+    assert compile_stmt(
+        pg.with_(
+            cte,
+            query=pg.insert(TaskRun)
+            .values(TaskRun(dag_id="d1", state="queued"))
+            .returning(TaskRun.state),
+        )
+    ).result_formats == [0]
+
+    mrg = (
+        pg.merge(TaskRun)
+        .using_rows([TaskRun(task_run_id=1, dag_id="d1", state="queued")])
+        .on(TaskRun.task_run_id)
+        .when_matched_update(state=TaskRun.state)
+        .returning(pg.merge_action(), TaskRun.state)
+    )
+    assert compile_stmt(mrg).result_formats == [1, 0]
+
+    assert resolve_pg_type(pg.Range[Decimal], col_origin=Col).pg_type == "numrange"
+    assert (
+        resolve_pg_type(pg.Range[Annotated[datetime, pg.Timestamp]], col_origin=Col).pg_type
+        == "tsrange"
+    )
