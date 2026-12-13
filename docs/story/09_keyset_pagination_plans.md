@@ -21,9 +21,9 @@
 
 A growing guest directory exposes two silent performance killers: `OFFSET` pagination and fetching nested child lists with repeated queries. Maya fixes both and adds an automated planner check so neither can regress:
 
-1. paginate guests with a **row-value keyset cursor** `(last_name, guest_id) > ($1, $2)` that stays O(log N) on page 10,000,
+1. paginate guests with a **keyset cursor** via `.seek_after(...)` that stays O(log N) on page 10,000,
 2. prove with `pool.explain()` that PostgreSQL actually uses the composite `(last_name, guest_id)` index,
-3. return a dormitory with its nested sorted rooms in one query via `pg.lateral_jsonb()`.
+3. return a dormitory with its nested sorted rooms in one query via `Select.include(...)`.
 
 > [!WARNING]
 > **🐼 The Panda's plan**
@@ -92,59 +92,25 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `pg.tuple_(Guest.last_name, Guest.guest_id) > cursor` compiles to PostgreSQL's native row-value comparison `("last_name", "guest_id") > ($1, $2)`.
+- `.seek_after(last_name, guest_id)` compiles to a sound B-tree keyset predicate matching `.order_by(...)` (falling back cleanly to lexicographic predicates for mixed `ASC`/`DESC` or nullable keys).
 - Because the tuple order matches `idx_guest_directory (last_name, guest_id)`, PostgreSQL jumps straight into the B-tree at the cursor — page 10,000 does the exact same work as page 1.
 - Notice Pip Kinabatangan (`page 2`) and Dumbo Kinabatangan (`page 3`): identical `last_name`, cleanly split by `guest_id` with zero skipped or duplicated rows.
 - `.tag("examples.guest_keyset_page")` appends a trailing `/* op:examples.guest_keyset_page */` comment so `pg_stat_statements` attributes latency straight back to this code path.
 - `plan.assert_uses_index("idx_guest_directory")` turns the planner's index choice into a real assertion you can run in CI.
 
-## 2. Nested child JSON with `LATERAL`
+## 2. Nested child collections with `Select.include()`
 
-When an API endpoint wants a dormitory alongside an ordered JSON array of its rooms in a single query without row duplication, `pg.lateral_jsonb()` builds a correlated `LEFT JOIN LATERAL (...)` that aggregates child rows inside PostgreSQL:
+When an API endpoint wants a dormitory alongside an ordered typed list of its rooms in a single query without row duplication, `Select.include(...)` builds a correlated `LEFT JOIN LATERAL (...)` and hydrates directly into your dataclass or Pydantic DTO via `.into(...)`:
 
-<!-- dorm:code keyset_pagination_plans#nested_rooms_with_lateral_jsonb -->
-```python title="examples/keyset_pagination_plans.py · nested_rooms_with_lateral_jsonb" hl_lines="21"
-async def nested_rooms_with_lateral_jsonb(pool: pg.Pool) -> None:
-    # LATERAL JSONB aggregates child rooms directly in PostgreSQL without Cartesian bloat.
-    q_lat = (
-        pg.lateral_jsonb(
-            Dormitory,
-            Room,
-            on=(Dormitory.dormitory_id, Room.dormitory_id),
-            fields=[("number", "number"), ("floor", "floor")],
-            alias="rooms_json",
-            child_order_by=(Room.number.asc(),),
-        )
-        .where(Dormitory.code == "LIS")
-        .tag("examples.dorm_lateral_rooms")
-    )
-    rows = await pool.all(q_lat)
-    raw_rooms = rows[0][-1]
-    rooms_list = json.loads(raw_rooms) if isinstance(raw_rooms, str) else raw_rooms
-    assert isinstance(rooms_list, list)
-    first_three = [r["number"] for r in rooms_list[:3] if isinstance(r, dict)]
-    print(f"lateral_jsonb nested {len(rooms_list)} rooms (first 3: {first_three})")
-    # => lateral_jsonb nested 12 rooms (first 3: ['101', '102', '103'])
-    # Use pg.lateral_json() for streaming plain JSON (json_agg) when JSONB indexing is unneeded.
-    assert (
-        "json_agg("
-        in pg.compile(
-            pg.lateral_json(
-                Dormitory,
-                Room,
-                on=(Dormitory.dormitory_id, Room.dormitory_id),
-                fields=[("number", "number")],
-                alias="rooms_json",
-            )
-        ).sql
-    )
+<!-- dorm:code keyset_pagination_plans#nested_rooms_with_include -->
+```python title="examples/keyset_pagination_plans.py · nested_rooms_with_include"
 ```
 <!-- /dorm:code -->
 
 **What just happened**
 
-- PostgreSQL collects only the requested `Room` fields (`number`, `floor`), sorted by `Room.number.asc()`, directly into a JSONB array column (`rooms_json`).
-- Even if a dormitory has zero rooms, `LEFT JOIN LATERAL` preserves the parent row with an empty array instead of dropping it.
+- PostgreSQL collects only the requested `Room` columns (`number`, `floor`), sorted by `Room.number.asc()`, directly into a lateral JSONB array and hydrates each element into `RoomSummary`.
+- Even if a dormitory has zero rooms, `LEFT JOIN LATERAL` preserves the parent row with an empty list instead of dropping it.
 
 > [!TIP]
 > **🦀 Ferris' basement: why `disable_seqscan=True` in `explain()`?**
@@ -213,10 +179,10 @@ LEFT JOIN LATERAL (
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Paginated with row-value keyset cursors (`pg.tuple_(...) > cursor`)
+> - [x] Paginated with keyset cursors (`.seek_after(...)`)
 > - [x] Verified B-tree index usage with `pool.explain()` and `assert_uses_index()`
 > - [x] Tagged hot queries with `.tag()` for `pg_stat_statements` visibility
-> - [x] Nested ordered child objects in one query with `pg.lateral_jsonb()`
+> - [x] Nested ordered child objects in one query with `Select.include(...)`
 
 > [!TIP]
 > **🧪 Try it yourself**

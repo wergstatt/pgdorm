@@ -167,7 +167,7 @@ async def test_isolated_db_connect_failure_drops_database_and_reset_tables_sql_c
             for row in await admin.all(pg.select(PgDatabase).columns(PgDatabase.datname))
             if str(row[0]).startswith("pgdorm_iso_")
         }
-        with pytest.raises(TypeError, match="max_size"):
+        with pytest.raises(ValueError, match="max_size"):
             async with isolated_db(pg_info.dsn, max_size=-1):
                 pass  # pragma: no cover
         after_dbs = {
@@ -180,7 +180,7 @@ async def test_isolated_db_connect_failure_drops_database_and_reset_tables_sql_c
         # Schema fallback cleanup when Pool.connect fails after CREATE SCHEMA.
         bad_schema = "t_connect_fail_cleanup"
         bad_cfg = testing_mod._IsolationConfig(max_size=-1)
-        with pytest.raises(TypeError, match="max_size"):
+        with pytest.raises(ValueError, match="max_size"):
             async with testing_mod._open_isolated_schema(admin, pg_info.dsn, bad_schema, bad_cfg):
                 pass  # pragma: no cover
         remaining = await admin.all(pg.select(PgNamespace).where(PgNamespace.nspname == bad_schema))
@@ -254,26 +254,26 @@ async def test_template_setup_error_keep_on_failure_and_strict_leaks(
     if pg_info.pgbouncer:
         pytest.skip("TemplateDatabase lifecycle test requires direct local container")
 
+    failed_tpl_name: str | None = None
+
     async def _boom(_pool: pg.Pool) -> None:
+        nonlocal failed_tpl_name
+        failed_tpl_name = tpl_fail.name
         raise ValueError("setup boom")
 
     async with await pg.Pool.connect(pg_info.dsn, max_size=2) as admin:
-        before_dbs = {
-            row[0]
-            for row in await admin.all(pg.select(PgDatabase).columns(PgDatabase.datname))
-            if str(row[0]).startswith("pgdorm_tpl_")
-        }
         tpl_fail = TemplateDatabase(pg_info.dsn, setup=_boom)
         with pytest.raises(ValueError, match="setup boom"):
             async with tpl_fail:
                 pass  # pragma: no cover
+        assert failed_tpl_name is not None
         assert tpl_fail.name is None
         after_dbs = {
             row[0]
             for row in await admin.all(pg.select(PgDatabase).columns(PgDatabase.datname))
             if str(row[0]).startswith("pgdorm_tpl_")
         }
-        assert after_dbs <= before_dbs
+        assert failed_tpl_name not in after_dbs
 
         # keep_on_failure=True preserves the database on exception; check_leaks=False skips check.
         kept_db_name = ""
@@ -434,7 +434,7 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
     testing_mod = importlib.import_module("pgdorm.testing")
 
     # 1. Exercise make_db_fixtures() closures in-process + schema-fallback + container starter.
-    fixtures = testing_mod.make_db_fixtures(tables=(Region,), dsn=pg_info.dsn)
+    fixtures = testing_mod.make_db_fixtures(pg.Registry(Region), dsn=pg_info.dsn)
     pg_dsn_fn = getattr(fixtures["pg_dsn"], "_fixture_function")  # noqa: B009
     pg_tpl_fn = getattr(fixtures["pg_template"], "_fixture_function")  # noqa: B009
     db_fn = getattr(fixtures["db"], "_fixture_function")  # noqa: B009

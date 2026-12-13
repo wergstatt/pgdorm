@@ -229,8 +229,8 @@ def render_tradeoffs_tile(src: Path) -> str:
             "compilation overhead; use <code>pg.prepare()</code> on hot paths.</li>",
             "<li><strong>Native Rust / Arrow buffers:</strong> zero-copy buffers live outside "
             "Python <code>tracemalloc</code> heap metrics.</li>",
-            "<li><strong>Server-side JSONB work:</strong> <code>lateral_jsonb()</code> moves "
-            "serialization CPU from Python onto PostgreSQL.</li>",
+            "<li><strong>Server-side JSONB work:</strong> <code>Select.include()</code> lateral "
+            "aggregation moves nested JSON assembly onto PostgreSQL.</li>",
             "</ul>",
             "",
             '<div class="dorm-tile__cta" aria-hidden="true">'

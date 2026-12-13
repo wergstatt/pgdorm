@@ -26,7 +26,7 @@ use crate::coverage::probe_dml::{
     collect_insert_probe, collect_merge_probe, collect_update_probe,
 };
 use crate::coverage::probe_select::{
-    collect_lateral_jsonb_probe, collect_select_probe_with_outer, collect_set_op_probe_with_outer,
+    collect_select_probe_with_outer, collect_set_op_probe_with_outer,
     collect_with_probe_with_outer, emit_probe_plan, ProbePlan,
 };
 pub use crate::coverage::types::{
@@ -125,10 +125,6 @@ pub(crate) fn collect_ast_probe_with_outer(
             collect_with_probe_with_outer(s, outer_env, schema, catalog, plan);
             None
         }
-        QueryAst::LateralJsonb(s) => {
-            collect_lateral_jsonb_probe(s, schema, catalog, plan);
-            None
-        }
         QueryAst::Update(s) => {
             collect_update_probe(s, schema, catalog, plan);
             None
@@ -152,9 +148,7 @@ pub(crate) fn collect_ast_probe_with_outer(
 
 fn probe_timing_for(ast: &QueryAst) -> ProbeTiming {
     match ast {
-        QueryAst::Select(_) | QueryAst::SetOp(_) | QueryAst::LateralJsonb(_) => {
-            ProbeTiming::ReadOnly
-        }
+        QueryAst::Select(_) | QueryAst::SetOp(_) => ProbeTiming::ReadOnly,
         QueryAst::With(w) => probe_timing_for(&w.main),
         QueryAst::Insert(_)
         | QueryAst::InsertMany(_)
@@ -181,12 +175,6 @@ fn ast_has_row_lock(ast: &QueryAst) -> bool {
                             .as_ref()
                             .is_some_and(|(_, st)| ast_has_row_lock(st))
                 })
-        }
-        QueryAst::LateralJsonb(l) => {
-            opt_expr_has_row_lock(l.parent_filter.as_ref())
-                || opt_expr_has_row_lock(l.child_filter.as_ref())
-                || order_bys_have_row_lock(&l.child_order_by)
-                || order_bys_have_row_lock(&l.order_by)
         }
         _ => false,
     }

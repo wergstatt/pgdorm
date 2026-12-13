@@ -906,7 +906,7 @@ async def test_select_order_by_case_under_limit_must_capture_all_sorted_rows(
 
 
 # ---------------------------------------------------------------------------
-# Attack Vector 4: Subqueries, LATERAL, LateralJsonb, SetOp, WITH RECURSIVE
+# Attack Vector 4: Subqueries, LATERAL, SetOp, WITH RECURSIVE
 # ---------------------------------------------------------------------------
 
 
@@ -1157,36 +1157,6 @@ async def test_with_recursive_cycle_step_probe_must_not_feed_cycle_rows(dorm_db:
     q = _single_query(cov)
     assert q.probe_errors == ()
     assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": False, "else": True}
-
-
-async def test_lateral_jsonb_limit_must_bound_join_match(dorm_db: TestDB) -> None:
-    d1, _d2 = await dorm_db.all(
-        pg.insert_many(Dormitory, [_dorm("L1"), _dorm("L2")]).returning(Dormitory)
-    )
-    await dorm_db.one(pg.insert(Room).values(_room(d1.dormitory_id, "101")).returning(Room))
-
-    stmt = (
-        pg.lateral_jsonb(
-            Dormitory,
-            Room,
-            on=(Dormitory.dormitory_id, Room.dormitory_id),
-            fields=(Room.number,),
-            alias="rooms",
-            parent_cols=(Dormitory.dormitory_id, Dormitory.code),
-        )
-        .order_by(Dormitory.dormitory_id.asc())
-        .limit(1)
-    )
-    with sql_coverage() as cov:
-        rows = await dorm_db.all(stmt)
-    assert len(rows) == 1
-    assert rows[0][1] == "L1"
-    q = _single_query(cov)
-    assert q.probe_errors == ()
-    assert _hits_by_outcome(q, SqlBranchKind.JOIN_MATCH) == {
-        "matched": True,
-        "unmatched": False,
-    }
 
 
 async def test_set_op_union_all_limit_must_not_probe_unexecuted_right_arm(dorm_db: TestDB) -> None:

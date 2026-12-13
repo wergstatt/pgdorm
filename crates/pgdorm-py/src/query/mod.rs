@@ -12,8 +12,8 @@ use crate::convert::{extract_pg_type, py_to_value};
 use crate::expr::PyExpr;
 use crate::schema::{parse_table_def, PyTableIrSpec};
 use compose::{
-    build_cti_insert, build_insert_subtype, build_lateral_jsonb, build_merge, build_set_op,
-    build_with_ctes, map_order_by, parse_on_conflict, parse_returning_items, parse_update_sets,
+    build_cti_insert, build_insert_subtype, build_merge, build_set_op, build_with_ctes,
+    map_order_by, parse_on_conflict, parse_returning_items, parse_update_sets,
 };
 pub use coverage::{AttachedProbe, PyBranchSpec, PyCoverageProbe, PyCoverageSchemaSpec};
 use insert_select::{build_insert_many, parse_insert_values};
@@ -31,8 +31,8 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use specs::{
     parse_row_lock, PyCteDefSpec, PyCtiInsertSpec, PyInsertFromSelectSpec, PyInsertManySpec,
-    PyInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec, PyMergeSpec, PyOrderBySpec,
-    PyReturningSpec, PySelectSpec, PyUpdateSpec,
+    PyInsertSpec, PyInsertSubtypeSpec, PyMergeSpec, PyOrderBySpec, PyReturningSpec, PySelectSpec,
+    PyUpdateSpec,
 };
 
 #[pyclass(name = "RustCompiledQuery", frozen, from_py_object)]
@@ -373,11 +373,6 @@ impl PyCompiledQuery {
         tag: Option<String>,
     ) -> PyResult<Self> {
         build_with_ctes(ctes, main, tag)
-    }
-
-    #[staticmethod]
-    fn compile_lateral_jsonb(spec: PyLateralJsonbSpec) -> Self {
-        build_lateral_jsonb(spec)
     }
 
     #[staticmethod]

@@ -191,7 +191,6 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("InsertFromSelectCompileSpec", "_InsertFromSelectCompileSpecProto"),
         ("UpdateCompileSpec", "_UpdateCompileSpecProto"),
         ("MergeCompileSpec", "_MergeCompileSpecProto"),
-        ("LateralJsonbCompileSpec", "_LateralJsonbCompileSpecProto"),
         ("CtiInsertCompileSpec", "_CtiInsertCompileSpecProto"),
         ("InsertSubtypeCompileSpec", "_InsertSubtypeCompileSpecProto"),
         ("RepackTableDdlSpec", "_RepackTableDdlSpecProto"),

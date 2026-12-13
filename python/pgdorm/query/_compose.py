@@ -4,7 +4,7 @@ from typing import ClassVar, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import SearchOrder, SetOpKind, _require_enum
-from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, QueryBuildError, Table
+from pgdorm.model import Expr, PgValue, QueryBuildError
 from pgdorm.query._select import ReadQuery, ResultRow, Select, row_model_fields
 from pgdorm.query._select_cols import (
     Executable,
@@ -12,7 +12,6 @@ from pgdorm.query._select_cols import (
     _OrderLimitMixin,
     _ReturningMixin,
     _TaggableMixin,
-    _WhereOrderLimitMixin,
 )
 
 
@@ -237,101 +236,3 @@ def with_[RetT](
     if len(read_ctes) == len(ctes) and isinstance(query, (Select, SetOp)):
         return WithQuery(_ctes=read_ctes, _main=query)
     return WriteWithQuery(_ctes=ctes, _main=query)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class LateralJsonb(_WhereOrderLimitMixin, ReadQuery[ResultRow]):
-    """1-query `LEFT JOIN LATERAL` JSONB aggregation with 50-field chunking (`||`)."""
-
-    _parent: type[Table]
-    _child: type[Table]
-    _parent_key: ColBase
-    _child_fk: ColBase
-    _parent_cols: tuple[ColBase, ...]
-    _json_fields: tuple[tuple[str, str], ...]
-    _alias: str
-    _child_order_by: tuple[OrderSpec, ...] = ()
-    _use_json: bool = False
-
-
-def _build_lateral_json(
-    parent: type[Table],
-    child: type[Table],
-    *,
-    on: tuple[ColBase, ColBase],
-    fields: Sequence[ColBase | tuple[str, str]],
-    alias: str,
-    parent_cols: Sequence[ColBase] | None = None,
-    child_order_by: Sequence[OrderSpec] = (),
-    use_json: bool,
-) -> LateralJsonb:
-    parent_key, child_fk = on
-    pcols = (
-        tuple(parent_cols)
-        if parent_cols is not None
-        else tuple(parent.__pg_columns__[n] for n in parent.__pg_column_order__)
-    )
-    field_pairs: list[tuple[str, str]] = []
-    for item in fields:
-        match item:
-            case ColBase():
-                field_pairs.append((item.name, item.name))
-            case (str() as key, str() as col_name):
-                field_pairs.append((key, col_name))
-            case _:
-                raise TypeError(f"Invalid lateral_jsonb field spec: {item!r}")
-    return LateralJsonb(
-        _parent=parent,
-        _child=child,
-        _parent_key=parent_key,
-        _child_fk=child_fk,
-        _parent_cols=pcols,
-        _json_fields=tuple(field_pairs),
-        _alias=alias,
-        _child_order_by=tuple(child_order_by),
-        _use_json=use_json,
-    )
-
-
-def lateral_jsonb(
-    parent: type[Table],
-    child: type[Table],
-    *,
-    on: tuple[ColBase, ColBase],
-    fields: Sequence[ColBase | tuple[str, str]],
-    alias: str,
-    parent_cols: Sequence[ColBase] | None = None,
-    child_order_by: Sequence[OrderSpec] = (),
-) -> LateralJsonb:
-    return _build_lateral_json(
-        parent,
-        child,
-        on=on,
-        fields=fields,
-        alias=alias,
-        parent_cols=parent_cols,
-        child_order_by=child_order_by,
-        use_json=False,
-    )
-
-
-def lateral_json(
-    parent: type[Table],
-    child: type[Table],
-    *,
-    on: tuple[ColBase, ColBase],
-    fields: Sequence[ColBase | tuple[str, str]],
-    alias: str,
-    parent_cols: Sequence[ColBase] | None = None,
-    child_order_by: Sequence[OrderSpec] = (),
-) -> LateralJsonb:
-    return _build_lateral_json(
-        parent,
-        child,
-        on=on,
-        fields=fields,
-        alias=alias,
-        parent_cols=parent_cols,
-        child_order_by=child_order_by,
-        use_json=True,
-    )

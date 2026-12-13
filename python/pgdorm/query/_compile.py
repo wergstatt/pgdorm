@@ -24,20 +24,16 @@ from pgdorm.query._compile_dml import (
     cti_ancestors,
 )
 from pgdorm.query._compile_select import (
-    and_filter,
     compile_select,
-    relation_filter,
     resolve_schema,
 )
 from pgdorm.query._compile_specs import (
     CteCompileSpec,
     CteCycleSpec,
     CteSearchSpec,
-    LateralJsonbCompileSpec,
 )
 from pgdorm.query._compose import (
     Cte,
-    LateralJsonb,
     SetOp,
     SetOpBase,
     WithQuery,
@@ -341,37 +337,6 @@ def compile_insert_source(
     return compile_subquery(q, search_path=search_path)
 
 
-def compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> RustCompiledQuery:
-    use_user_filters = stmt._unfiltered_reason is None
-    eff_parent_filter = and_filter(
-        relation_filter(stmt._parent, include_user_filters=use_user_filters),
-        stmt._filter,
-    )
-    eff_child_filter = relation_filter(
-        stmt._child, qualifier="_c", include_user_filters=use_user_filters
-    )
-    return RustCompiledQuery.compile_lateral_jsonb(
-        LateralJsonbCompileSpec(
-            parent_schema=resolve_schema(stmt._parent, search_path),
-            parent_table=stmt._parent.__pg_table__,
-            parent_cols=[c.name for c in stmt._parent_cols],
-            parent_key=stmt._parent_key.name,
-            child_schema=resolve_schema(stmt._child, search_path),
-            child_table=stmt._child.__pg_table__,
-            child_fk=stmt._child_fk.name,
-            json_fields=list(stmt._json_fields),
-            alias=stmt._alias,
-            child_order_by=stmt._child_order_by or None,
-            parent_filter=eff_parent_filter._rust if eff_parent_filter is not None else None,
-            child_filter=eff_child_filter._rust if eff_child_filter is not None else None,
-            order_by=stmt._order_by or None,
-            limit=stmt._limit,
-            tag=stmt._tag,
-            use_json=stmt._use_json,
-        )
-    )
-
-
 type HydrationTarget = type[object] | None
 
 
@@ -577,7 +542,7 @@ def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
             out = left_h if left_h is not None and left_h == hydration_target(right) else None
         case WithQuery(_main=main) | WriteWithQuery(_main=main):
             out = hydration_target(main)
-        case Select() | LateralJsonb():
+        case Select():
             out = None
         case _ if isinstance(target, _DML_CLASSES):
             out = target._table if target._hydrate_table else None
@@ -690,8 +655,6 @@ def _compile_raw(
                     )
                 ),
             )
-        case LateralJsonb():
-            out = compile_lateral_jsonb(inner, search_path=sp)
         case Insert():
             out = compile_insert(inner, search_path=sp)
         case InsertFromSelect():
@@ -897,9 +860,6 @@ def _collect_stmt_not_null(node: object, out: _SchemaColAcc, seen: set[int]) -> 
             for c in ctes:
                 _collect_cte_not_null(c, out, seen)
             _collect_stmt_not_null(main, out, seen)
-        case LateralJsonb(_parent=parent, _child=child):
-            _record_table_not_null(out, parent, alias="_p")
-            _record_table_not_null(out, child, alias="_c")
         case Insert(_table=tbl) | InsertMany(_table=tbl) | InsertSubtype(_table=tbl):
             _record_table_not_null(out, tbl)
         case InsertFromSelect(_table=tbl, _source=src):

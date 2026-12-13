@@ -9,10 +9,9 @@ use crate::ast::{Expr, GroupByItem, OrderBy, ReturningItem, UpdateValue};
 use crate::ddl::quote_ident;
 
 #[derive(Clone, Copy)]
-pub(crate) enum OrderQualify<'a> {
+pub(crate) enum OrderQualify {
     None,
     Table,
-    Fixed(&'a str),
 }
 
 #[derive(Debug, Clone)]
@@ -179,18 +178,18 @@ impl SqlWriter {
         self.write_sep(cols, ", ", |w, c| w.push_str(&quote_ident(c)));
     }
 
-    pub(crate) fn write_order_by(&mut self, items: &[OrderBy], qualify: OrderQualify<'_>) {
+    pub(crate) fn write_order_by(&mut self, items: &[OrderBy], qualify: OrderQualify) {
         self.write_order_by_inner(items, qualify, false);
     }
 
-    pub(crate) fn write_window_order_by(&mut self, items: &[OrderBy], qualify: OrderQualify<'_>) {
+    pub(crate) fn write_window_order_by(&mut self, items: &[OrderBy], qualify: OrderQualify) {
         self.write_order_by_inner(items, qualify, true);
     }
 
     fn write_order_by_inner(
         &mut self,
         items: &[OrderBy],
-        qualify: OrderQualify<'_>,
+        qualify: OrderQualify,
         prefer_expr: bool,
     ) {
         self.write_sep(items, ", ", |w, ob| {
@@ -208,10 +207,6 @@ impl SqlWriter {
                             w.push_str(&quote_ident(t));
                             w.sql.push('.');
                         }
-                    }
-                    OrderQualify::Fixed(alias) => {
-                        w.push_str(&quote_ident(alias));
-                        w.sql.push('.');
                     }
                 }
                 w.push_str(&quote_ident(&ob.column));

@@ -10,7 +10,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.typing as pgt
-from pgdorm.testing import TestDB
+from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import (
     DoorEvent,
     DoorEventDefault,
@@ -198,54 +198,77 @@ async def test_backfill_batches_retries_55p03_without_skipping_rows(pg_db: TestD
 
 
 async def test_backfill_enum_fk_reuses_batched_engine(pg_db: TestDB) -> None:
-    await pg_db.drop_schema("core", cascade=True)
-    await pg_db.create_all(Region, RoomCategoryType)
+    from tests.test_support.dorm import Species
 
-    # Add a nullable FK column on core.region pointing to core.room_category_type and backfill
+    await pg_db.drop_schema("desk", cascade=True)
+    await pg_db.drop_schema("core", cascade=True)
+    await pg_db.create_all(SpeciesType, LoyaltyTierType, RoomCategoryType, Guest)
+
+    # Add a nullable FK column on desk.guest pointing to core.room_category_type and backfill
     m_prep = pgm.Migration(
         version="20260602_000001",
         title="add_legacy_fk_col",
         ops=(
             pgm.AddColumn(
-                table="core.region",
+                table="desk.guest",
                 column=pgm.ColumnSnapshot(
                     name="room_category_type_id", pg_type="integer", nullable=True
                 ),
             ),
         ),
     )
-    await pgm.upgrade_schema(pg_db, (m_prep,), schema="core")
-    await pg_db.execute(
+    policy = pgm.MigrationPolicy(schemas=("core", "desk"))
+    await pgm.upgrade_schema(pg_db, (m_prep,), schema="desk", policy=policy)
+    inserted = await pg_db.all(
         pg.insert_many(
-            Region,
+            Guest,
             [
-                {"code": "R1", "name": "BUNK"},
-                {"code": "R2", "name": "POD"},
-                {"code": "R3", "name": "PRIVATE"},
-                {"code": "R4", "name": "PENTHOUSE"},
+                Guest(
+                    email=f"bf-{i}@savanna.org",
+                    first_name="Guest",
+                    last_name=f"N{i}",
+                    species_type_id=Species.SAVANNA,
+                    country="KE",
+                    phone=phone,
+                )
+                for i, phone in enumerate(
+                    (None, None, None, None, None, "penthouse"),
+                    start=1,
+                )
             ],
-            by_name=True,
-        )
+        ).returning(Guest.guest_id)
     )
+    guest_ids = [row[0] for row in inserted]
     bf_op = pgm.op_from_dict(
         {
             "op": "backfill_enum_fk",
-            "table": "core.region",
+            "table": "desk.guest",
             "fk_col": "room_category_type_id",
-            "old_col": "name",
+            "old_col": "phone",
+            "type_schema": "core",
             "type_table": "room_category_type",
             "type_pk": "room_category_type_id",
             "batch_size": 2,
         }
     )
-    bf_step = pgm.compile_plan((bf_op,), schema="core").steps[0]
+    bf_step = pgm.compile_plan((bf_op,), schema="desk").steps[0]
     async with pg_db.transaction() as tx:
         with pytest.raises(pgm.MigrationError, match="requires a Pool"):
             await pgm.execute_step(tx, bf_step)
 
-    m_bf = pgm.Migration(version="20260602_000002", title="batched_enum_backfill", ops=(bf_op,))
-    await pgm.upgrade_schema(pg_db, (m_prep, m_bf), schema="core")
-    # Verify all 4 rows were backfilled accurately via RoomCategoryType lookup
+    # First pass populates row 6 ("penthouse"), leaving rows 1..5 NULL for the multi-batch pass.
+    m_bf1 = pgm.Migration(
+        version="20260602_000002", title="batched_enum_backfill_seed", ops=(bf_op,)
+    )
+    await pgm.upgrade_schema(pg_db, (m_prep, m_bf1), schema="desk", policy=policy)
+
+    # Populate rows 1..4 with matching + unmapped codes; row 5 stays NULL, row 6 is already filled.
+    for gid, code in zip(guest_ids[:4], ("bunk", "bunk", "pod", "unmapped"), strict=True):
+        await pg_db.execute(pg.update(Guest).set(phone=code).where(Guest.guest_id == gid))
+
+    m_bf2 = pgm.Migration(version="20260602_000003", title="batched_enum_backfill", ops=(bf_op,))
+    await pgm.upgrade_schema(pg_db, (m_prep, m_bf1, m_bf2), schema="desk", policy=policy)
+    await pg_db.drop_schema("desk", cascade=True)
     await pg_db.drop_schema("core", cascade=True)
 
 
@@ -341,7 +364,10 @@ async def test_upgrade_to_version_cli_and_assert_migration_roundtrip(
         await pgm.assert_migration_roundtrip(pg_db, app)
 
 
-async def test_partition_bounds_attach_detach_and_finalize_auto_resume(pg_db: TestDB) -> None:
+async def test_partition_bounds_attach_detach_and_finalize_auto_resume(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
     for sch in ("security", "desk", "ops", "core"):
         await pg_db.drop_schema(sch, cascade=True)
     await pg_db.create_all(
@@ -377,6 +403,14 @@ async def test_partition_bounds_attach_detach_and_finalize_auto_resume(pg_db: Te
     )
     assert "MODULUS 2, REMAINDER 0" in sql_hash
 
+    # Cross-schema and missing-partition mismatches fail closed without false matches
+    with pytest.raises(pg.PostgresError):
+        await pg_db.detach_partition(Region, "core.no_such_part", concurrently=True)
+    with pytest.raises(pg.PostgresError):
+        await pg_db.detach_partition(DoorEvent, "core.door_event_2026_05", concurrently=True)
+    with pytest.raises(pg.PostgresError):
+        await pg_db.detach_partition(DoorEvent, "security.no_such_part", concurrently=True)
+
     # Concurrent detach (schema-qualified string) -> re-attach -> synchronous detach -> re-attach
     det_sql = await pg_db.detach_partition(
         DoorEvent, "security.door_event_2026_05", concurrently=True
@@ -390,27 +424,33 @@ async def test_partition_bounds_attach_detach_and_finalize_auto_resume(pg_db: Te
     assert det_sync.endswith("security.door_event_2026_05")
     await pg_db.attach_partition(DoorEvent, "door_event_2026_05", bounds=b_may)
 
-    # Causal inhdetachpending FINALIZE auto-resume proof!
-    async def _set_short_timeout(conn: pgt.Connection) -> None:
-        await conn.set_config("statement_timeout", "150ms")
+    # Causal inhdetachpending FINALIZE auto-resume proof (uses after_connect -> direct mode only)!
+    if not pg_info.pgbouncer:
 
-    snap_pool = await pg.Pool.connect(pg_db.dsn, max_size=2)
-    timeout_pool = await pg.Pool.connect(pg_db.dsn, max_size=2, after_connect=_set_short_timeout)
-    try:
-        async with snap_pool.transaction(isolation=pg.enums.IsolationLevel.REPEATABLE_READ) as tx:
-            await tx.all(pg.select(DoorEvent))
-            with pytest.raises(pg.QueryCanceledError):
-                await timeout_pool.detach_partition(
-                    DoorEvent, "door_event_2026_05", concurrently=True
-                )
-        # Snapshot TX has committed; inhdetachpending is now true in PostgreSQL!
-        resumed_sql = await pg_db.detach_partition(
-            DoorEvent, "door_event_2026_05", concurrently=True
+        async def _set_short_timeout(conn: pgt.Connection) -> None:
+            await conn.set_config("statement_timeout", "150ms")
+
+        snap_pool = await pg.Pool.connect(pg_db.dsn, max_size=2)
+        timeout_pool = await pg.Pool.connect(
+            pg_db.dsn, max_size=2, after_connect=_set_short_timeout
         )
-        assert resumed_sql.endswith("FINALIZE")
-    finally:
-        await timeout_pool.close()
-        await snap_pool.close()
+        try:
+            async with snap_pool.transaction(
+                isolation=pg.enums.IsolationLevel.REPEATABLE_READ
+            ) as tx:
+                await tx.all(pg.select(DoorEvent))
+                with pytest.raises(pg.QueryCanceledError):
+                    await timeout_pool.detach_partition(
+                        DoorEvent, "door_event_2026_05", concurrently=True
+                    )
+            # Snapshot TX has committed; inhdetachpending is now true in PostgreSQL!
+            resumed_sql = await pg_db.detach_partition(
+                DoorEvent, "door_event_2026_05", concurrently=True
+            )
+            assert resumed_sql.endswith("FINALIZE")
+        finally:
+            await timeout_pool.close()
+            await snap_pool.close()
 
     # DEFAULT partition creation via PartitionBounds.default() + Table-class detach
     sql_def = await pg_db.create_partition(

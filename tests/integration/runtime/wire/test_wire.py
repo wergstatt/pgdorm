@@ -410,32 +410,41 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
         await conn.set_config("work_mem", "16MB")
         await conn.execute(pg.select_expr(pg.lit(1)))
 
-    async with await pg.Pool.connect(
-        pg_db.dsn,
-        max_size=2,
-        search_path=pg_db.schema,
-        pool_mode=pg_info.pool_mode,
-        application_name="pgdorm-test-app",
-        after_connect=on_connect,
-        test_before_acquire=True,
-        idle_timeout=0.05,
-        max_lifetime=0.15,
-    ) as pool:
-        assert hook_calls == 1
-        [(app_name,)] = await pool.all(
-            pg.select_expr(pg.func("current_setting", "application_name"))
-        )
-        assert app_name == "pgdorm-test-app"
-        if not pg_info.pgbouncer:
+    if pg_info.pgbouncer:
+        with pytest.raises(ValueError, match="after_connect"):
+            await pg.Pool.connect(
+                pg_db.dsn,
+                max_size=2,
+                search_path=pg_db.schema,
+                pool_mode=pg_info.pool_mode,
+                after_connect=on_connect,
+            )
+    else:
+        async with await pg.Pool.connect(
+            pg_db.dsn,
+            max_size=2,
+            search_path=pg_db.schema,
+            pool_mode=pg_info.pool_mode,
+            application_name="pgdorm-test-app",
+            after_connect=on_connect,
+            test_before_acquire=True,
+            idle_timeout=0.05,
+            max_lifetime=0.15,
+        ) as pool:
+            assert hook_calls == 1
+            [(app_name,)] = await pool.all(
+                pg.select_expr(pg.func("current_setting", "application_name"))
+            )
+            assert app_name == "pgdorm-test-app"
             [(wm,)] = await pool.all(pg.select_expr(pg.func("current_setting", "work_mem")))
             assert wm == "16MB"
 
-        # Wait past idle_timeout so the next acquire recycles the idle connection & re-runs hook
-        await asyncio.sleep(0.08)
-        [(ok_val,)] = await pool.all(pg.select_expr(pg.lit(1)))
-        assert ok_val == 1
-        assert pool.stats().connections_opened >= 2
-        assert hook_calls >= 2
+            # Wait past idle_timeout so the next acquire recycles the idle connection & re-runs hook
+            await asyncio.sleep(0.08)
+            [(ok_val,)] = await pool.all(pg.select_expr(pg.lit(1)))
+            assert ok_val == 1
+            assert pool.stats().connections_opened >= 2
+            assert hook_calls >= 2
 
     # 4. Multi-host DSN failover + target_session_attrs
     multi_dsn = (

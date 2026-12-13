@@ -1,9 +1,9 @@
 use pgdorm_compiler::{
-    compile_explain, compile_explain_opts, compile_lateral_jsonb, compile_select, compile_set_op,
-    compile_with_ctes, validate_func_name, BinOp, CteCycle, CteDef, CteMaterialized, CteSearch,
-    Expr, FrameBound, FrameUnits, GroupByItem, JoinClause, JoinCondition, JoinKind,
-    LateralJsonbStmt, LockMode, OrderBy, QueryAst, RowLock, RowLockWait, SearchOrder, SelectColumn,
-    SelectItem, SelectStmt, SetOpKind, SetOpStmt, WindowFrame, WindowSpec, WithStmt,
+    compile_explain, compile_explain_opts, compile_select, compile_set_op, compile_with_ctes,
+    validate_func_name, BinOp, CteCycle, CteDef, CteMaterialized, CteSearch, Expr, FrameBound,
+    FrameUnits, GroupByItem, JoinClause, JoinCondition, JoinKind, LockMode, OrderBy, QueryAst,
+    RowLock, RowLockWait, SearchOrder, SelectColumn, SelectItem, SelectStmt, SetOpKind, SetOpStmt,
+    WindowFrame, WindowSpec, WithStmt,
 };
 use pgdorm_ir::{PgType, Value};
 
@@ -289,32 +289,6 @@ fn golden_set_op_recursive_cte_lateral_nested_and_explain() {
     };
     let c_with = compile_with_ctes(&with_stmt);
     insta::assert_snapshot!("recursive_cte_search_and_cycle", c_with.sql);
-
-    let lat = LateralJsonbStmt {
-        parent_schema: Some("dorm".into()),
-        parent_table: "dormitory".into(),
-        parent_cols: vec!["dormitory_id".into(), "code".into()],
-        parent_key: "dormitory_id".into(),
-        child_schema: Some("dorm".into()),
-        child_table: "room".into(),
-        child_fk: "dormitory_id".into(),
-        json_fields: vec![("number".into(), "number".into())],
-        child_order_by: vec![],
-        alias: "rooms".into(),
-        parent_filter: None,
-        child_filter: None,
-        order_by: vec![],
-        limit: Some(5),
-        tag: None,
-        use_json: false,
-    };
-    let c_lat = compile_lateral_jsonb(&lat);
-    insta::assert_snapshot!("lateral_jsonb", c_lat.sql);
-
-    let mut lat_json = lat;
-    lat_json.use_json = true;
-    let c_lat_json = compile_lateral_jsonb(&lat_json);
-    insta::assert_snapshot!("lateral_json", c_lat_json.sql);
 
     let explained = compile_explain(&c_set, true, true);
     insta::assert_snapshot!("explain_analyze_buffers", explained.sql);

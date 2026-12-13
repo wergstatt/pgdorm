@@ -202,8 +202,16 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     print(f"rows={rows}")
     # => rows=[('Jumbo', '+26771555010'), ('Bram', '+35191555020'), ('Pip', '+6089555030')]
 
-    # Untracked targeted DDL helper (does not write a ledger revision) + 0-ms snapshot replay!
+    # Untracked targeted DDL helper + batched lock-safe backfill helper + 0-ms snapshot replay!
     await pgm.apply_ddl(pool, pgm.AnalyzeTable(table="guest"), schema="desk")
+    batched = await pgm.backfill_batches(
+        pool,
+        AfterContract.Guest,
+        where=AfterContract.Guest.peanut_points == 0,
+        set={AfterContract.Guest.peanut_points: 10},
+        batch_size=2,
+    )
+    assert batched == 3
     replayed = pgm.apply_ops(
         pgm.snapshot_from_tables(Guest, schema="desk"),
         (*m_expand.ops, *m_enforce.ops, *m_contract.ops),

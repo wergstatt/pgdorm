@@ -20,6 +20,7 @@ from schema import (
     Species,
     SpeciesType,
     StayPreferences,
+    immutable_unaccent,
 )
 
 SCHEMA = "ex_mig_versioned_migrations"
@@ -39,9 +40,7 @@ class RenamedPhone:
         contact_phone: pg.Col[str | None] = pg.col(default=None)
         country: pg.Col[Country | None] = pg.col(default=None)
         birth_date: pg.Col[date | None] = pg.col(default=None)
-        loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.fk(
-            LoyaltyTierType, default=LoyaltyTier.CALF, on_delete=pg.enums.OnDelete.NO_ACTION
-        )
+        loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
         peanut_points: pg.Col[int] = pg.col(default=0)
         preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
         marketing_opt_in: pg.Col[bool] = pg.col(default=False)
@@ -53,7 +52,14 @@ class RenamedPhone:
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Index(cls.last_name, cls.guest_id),)
+            return (
+                pg.Index(cls.last_name, cls.guest_id),
+                pg.Index(
+                    immutable_unaccent(cls.last_name),
+                    using=pg.enums.IndexMethod.GIN,
+                    opclass="gin_trgm_ops",
+                ),
+            )
 
 
 RENAMED_TABLES = replace_tables(BASE_TABLES, RenamedPhone.Guest)
@@ -260,6 +266,13 @@ async def automatic_ledger_rollback(pool: pg.Pool, migrations: list[pgm.Migratio
         schema="desk",
         policy=pgm.MigrationPolicy(schemas=("core", "desk")),
     )
+    roundtrip_app = pgm.MigrationApp(
+        schema="desk",
+        schemas=("core", "desk"),
+        tables=RENAMED_TABLES,
+        migrations=tuple(migrations),
+    )
+    await pgm.assert_migration_roundtrip(pool, roundtrip_app)
     print(
         f"rolled_back={rolled[0].migration_status_type_id.name} "
         f"restored_phone={guest_before.phone!r} reapplied={len(reapplied)}"

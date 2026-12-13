@@ -142,10 +142,10 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         chart="bench-nested-json.svg",
         blurb=(
             "Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — "
-            "`pg.lateral_jsonb()` + `pool.json()` in 1 RTT vs prefetch + Python encode."
+            "`pool.nested_json()` in 1 RTT vs prefetch + Python encode."
         ),
         methods=("nested_json_bookings",),
-        pgdorm_helpers=("_NESTED_BOOKINGS_STMT",),
+        pgdorm_helpers=("_NESTED_PARENTS_STMT", "_NESTED_CHILDREN_STMT"),
         story_path="story/09_keyset_pagination_plans.md",
         story_label="Chapter 9 · The Endless Guest List",
     ),

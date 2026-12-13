@@ -149,27 +149,6 @@ _NESTED_CHILDREN_STMT = (
     )
     .order_by(CheckoutCharge.checkout_charge_id.asc())
 )
-
-_NESTED_BOOKINGS_STMT = pg.lateral_json(
-    CheckoutBooking,
-    CheckoutCharge,
-    on=(CheckoutBooking.checkout_booking_id, CheckoutCharge.checkout_booking_id),
-    fields=[
-        CheckoutCharge.checkout_charge_id,
-        CheckoutCharge.description,
-        CheckoutCharge.quantity,
-        CheckoutCharge.unit_price,
-    ],
-    alias="charges",
-    parent_cols=(
-        CheckoutBooking.checkout_booking_id,
-        CheckoutBooking.reference_code,
-        CheckoutBooking.guest_name,
-        CheckoutBooking.nights,
-        CheckoutBooking.total_eur,
-    ),
-    child_order_by=(CheckoutCharge.checkout_charge_id.asc(),),
-).order_by(CheckoutBooking.checkout_booking_id.asc())
 _MERGE_SUMMARY_STMT = (
     pg.merge(RevenueSummary)
     .using(StageRevenueSummary)

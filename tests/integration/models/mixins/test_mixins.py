@@ -206,35 +206,6 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     )
     assert upd_unfiltered == 1
 
-    # lateral_jsonb filters both parent and child; .unfiltered(reason=...) bypasses both
-    lat = await pg_db.all(
-        pg.lateral_jsonb(
-            Workspace,
-            Doc,
-            on=(Workspace.rf_workspace_id, Doc.rf_workspace_id),
-            fields=[Doc.title],
-            alias="docs",
-            parent_cols=[Workspace.name],
-        )
-    )
-    assert lat == [("live", [{"title": "visible"}])]
-    lat_all = await pg_db.all(
-        pg.lateral_jsonb(
-            Workspace,
-            Doc,
-            on=(Workspace.rf_workspace_id, Doc.rf_workspace_id),
-            fields=[Doc.title],
-            alias="docs",
-            parent_cols=[Workspace.name],
-        )
-        .unfiltered(reason="audit lateral")
-        .order_by(Workspace.name.asc())
-    )
-    assert len(lat_all) == 2
-    docs = lat_all[1][1]
-    assert isinstance(docs, list)
-    assert len(docs) == 2
-
     # split_load respects child default_filter and SplitRelation.unfiltered_reason
     docs_rel = pg.SplitRelation(
         name="docs",
@@ -290,14 +261,6 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     # Guardrails
     with pytest.raises(ValueError, match="non-empty reason"):
         pg.select(Workspace).unfiltered(reason="  ")
-    with pytest.raises(ValueError, match="non-empty reason"):
-        pg.lateral_jsonb(
-            Workspace,
-            Doc,
-            on=(Workspace.rf_workspace_id, Doc.rf_workspace_id),
-            fields=[Doc.title],
-            alias="docs",
-        ).unfiltered(reason="")
     with pytest.raises(pg.SchemaLintError, match="must be a"):
         type(
             "BadFilterNotCallable",

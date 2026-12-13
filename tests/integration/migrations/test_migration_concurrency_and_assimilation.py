@@ -257,7 +257,7 @@ async def test_transaction_pool_mode_preserves_search_path_for_concurrent_index_
                     index=pgm.IndexSnapshot(
                         name="idx_note_norm_body",
                         columns=("expr_0",),
-                        exprs=("norm_body(body)",),
+                        exprs=(f'"{sch}".norm_body(body)',),
                     ),
                 ),
             ),

@@ -271,3 +271,54 @@ async def test_cli_status_reports_pending_and_checksum_mismatch(
         assert bad_payload["checksum_mismatches"] == [m1.version]
     finally:
         sys.path.remove(str(tmp_path))
+
+
+async def test_registry_legacy_routines_mixed_args_and_named_policy_roles(
+    pg_db: TestDB,
+    tmp_path: Path,
+) -> None:
+    pool = pg_db
+    await pool.drop_schema("core", cascade=True)
+
+    # 1. Mixing Registry and individual Table arguments raises TypeError
+    with pytest.raises(TypeError, match="not both"):
+        await pool.create_all(pg.Registry(Region), Dormitory)
+
+    # 2. Registry with LegacyRoutines (and a custom no-op RoutineSpec) runs through create_all
+    sql_path = tmp_path / "legacy_helper.sql"
+    sql_path.write_text(
+        "CREATE OR REPLACE FUNCTION core.legacy_one() RETURNS integer "
+        "LANGUAGE sql IMMUTABLE AS $$ SELECT 1 $$;",
+        encoding="utf-8",
+    )
+
+    class _NoopRoutine:
+        name = "noop"
+
+        def to_ddl(self) -> object:
+            return None
+
+    reg = pg.Registry(Region, routines=(pgm.legacy_routines(sql_path), _NoopRoutine()))
+    await pool.create_all(reg)
+    (val,) = await pool.one(pg.select_expr(pg.func("core.legacy_one", returns=int)))
+    assert val == 1
+
+    # 3. Introspecting an RLS policy targeting a named PG role resolves role OIDs via PgRoles
+    m_pol = pgm.Migration(
+        version="20260502_000001",
+        title="named_role_policy",
+        ops=(
+            pgm.EnableRls(table="core.region"),
+            pgm.CreatePolicy(
+                table="core.region",
+                name="region_named_role",
+                cmd="SELECT",
+                roles=("postgres",),
+                using_sql="true",
+            ),
+        ),
+    )
+    await pgm.upgrade_schema(pool, (m_pol,), schema="core")
+    live = await pgm.introspect_schema(pool, "core")
+    pol = next(p for p in live.tables["region"].policies if p.name == "region_named_role")
+    assert pol.roles == ("postgres",)

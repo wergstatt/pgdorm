@@ -397,3 +397,6 @@ def test_shared_postgres_dsn_xdist_coordination_and_make_db_fixtures(
     # 5. make_db_fixtures returns the 3-fixture dictionary ready for `globals().update(...)`.
     fixtures = testing_mod.make_db_fixtures(tables=(Region,))
     assert set(fixtures) == {"pg_dsn", "pg_template", "db"}
+    reg_fixtures = testing_mod.make_db_fixtures(pg.Registry(Region))
+    frozen_fixtures = testing_mod.make_db_fixtures(pg.Registry(Region).freeze())
+    assert set(reg_fixtures) == set(frozen_fixtures) == {"pg_dsn", "pg_template", "db"}

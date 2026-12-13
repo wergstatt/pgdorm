@@ -1,6 +1,5 @@
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
 
 import pytest
 
@@ -8,57 +7,6 @@ import pgdorm as pg
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Booking, DoorEvent, DoorEventDefault, Dormitory, Room, Species
 from tests.test_support.factories import DormSeededEnv, seed_lisbon
-
-
-async def test_lateral_jsonb_60_field_chunking_and_limit(dorm_seeded: DormSeededEnv) -> None:
-    sixty_fields: list[tuple[str, str]] = [
-        ("number", "number"),
-        *((f"k{i}", "number") for i in range(59)),
-    ]
-    q_lat = (
-        pg.lateral_jsonb(
-            Dormitory,
-            Room,
-            on=(Dormitory.dormitory_id, Room.dormitory_id),
-            fields=sixty_fields,
-            alias="rooms_json",
-            parent_cols=(Dormitory.code,),
-            child_order_by=(Room.number.asc(),),
-        )
-        .where(Dormitory.code.in_any(["LIS", "OPO"]))
-        .order_by(Dormitory.dormitory_id.asc())
-        .tag("graph.lateral_chunked_jsonb")
-    )
-    compiled_lat = dorm_seeded.pool.compile(q_lat)
-    assert compiled_lat.sql.count("jsonb_build_object(") == 2
-    assert " || " in compiled_lat.sql
-
-    lat_rows: list[tuple[Any, ...]] = await dorm_seeded.pool.all(q_lat)
-    assert len(lat_rows) == 2
-    lis_code, lis_rooms = lat_rows[0]
-    assert lis_code == "LIS"
-    assert len(lis_rooms) == 8
-    assert lis_rooms[0]["number"] == "101"
-    assert lis_rooms[0]["k58"] == "101"
-
-    # Bare Col field + limit + unfiltered direct SQL path
-    lat_bare = (
-        pg.lateral_jsonb(
-            parent=Dormitory,
-            child=Room,
-            on=(Dormitory.dormitory_id, Room.dormitory_id),
-            fields=[Room.number],
-            alias="rooms",
-            child_order_by=(Room.number.asc(),),
-        )
-        .order_by(Dormitory.dormitory_id.asc())
-        .limit(1)
-        .tag("graph.lat_unfiltered")
-    )
-    bare_rows = await dorm_seeded.pool.all(lat_bare)
-    assert len(bare_rows) == 1
-    assert isinstance(bare_rows[0][-1], list)
-    assert len(bare_rows[0][-1]) == 8
 
 
 async def test_split_load_two_rtts_dedup_empty_and_explain_helpers(

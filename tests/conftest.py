@@ -360,7 +360,7 @@ def pg_info(
             remaining = state["refs"]
 
         if owner_stop is not None:
-            deadline = time.monotonic() + 30.0
+            deadline = time.monotonic() + 600.0
             while remaining > 0 and time.monotonic() < deadline:
                 time.sleep(0.05)
                 with lock:

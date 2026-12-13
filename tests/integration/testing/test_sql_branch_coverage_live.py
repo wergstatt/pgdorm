@@ -299,6 +299,7 @@ async def test_sql_coverage_live_order_independence_and_exporters(
     assert json.loads(rep_ab.to_codequality()) == []
 
 
+@pytest.mark.pool_mode("direct")
 async def test_sql_coverage_inactive_fast_path_and_connection_execute(
     dorm_db: TestDB,
     pg_info: PgContainerInfo,

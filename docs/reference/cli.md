@@ -114,6 +114,7 @@ Dry-run the schema diff between live `pg_catalog` (or in-memory replayed `app.mi
 
 - `--title` (default `"plan"`): Human-readable title for the planned migration.
 - `--offline`: Replay `app.migrations` in memory from empty instead of connecting to PostgreSQL.
+- `--check`: Exit with code `2` when pending operations exist (CI gate for missing migrations).
 
 ### `sync`
 

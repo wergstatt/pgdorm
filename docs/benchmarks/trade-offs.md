@@ -24,7 +24,7 @@ When building fresh ad-hoc queries for tiny 1–4 row operations on a 0 ms local
 
 ## 3. Server-side JSONB offloading ([Workload 9 · Nested JSON API](nested-json-api.md))
 
-Using `pg.lateral_jsonb()` + `pool.json()` cuts Python client CPU dramatically and drops nested payloads to **1 RTT**, but shifts JSONB aggregation work onto the PostgreSQL server (`Server ms` rises, so combined Client + PG total instructions can be close to lightweight peers that hydrate in Python). On CPU-bound PostgreSQL primaries with abundant stateless web workers, a 2-RTT `split_load()` + client serialization can leave more headroom on the database server.
+Using `Select.include()` or `pool.nested_json()` cuts Python client CPU dramatically and drops nested payloads to **1 RTT**, while shifting nested aggregation work into PostgreSQL or Rust wire assembly (`Server ms` can rise on heavy JSONB lateral loads). On CPU-bound PostgreSQL primaries with abundant stateless web workers, a 2-RTT `split_load()` + client serialization can leave more headroom on the database server.
 
 ## 4. Native Rust memory outside Python `tracemalloc` ([Workload 6 · PG ↔ Polars](arrow-polars.md), [Workload 10 · Reverse ETL](reverse-etl-duckdb.md))
 

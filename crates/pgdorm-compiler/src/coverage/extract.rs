@@ -10,7 +10,7 @@ use crate::ast::{
     MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy, ReturningItem, SelectItem,
     SelectStmt, UpdateStmt, UpdateValue, WindowSpec,
 };
-use crate::compose::{write_query_ast, CteDef, LateralJsonbStmt, QueryAst, SetOpStmt, WithStmt};
+use crate::compose::{write_query_ast, CteDef, QueryAst, SetOpStmt, WithStmt};
 use crate::coverage::builtins::{lookup_builtin, BuiltinKind};
 use crate::coverage::nullability::{expr_can_be_null, NullabilityEnv};
 use crate::coverage::types::{ResultDerivedRule, SqlBranchKind, SqlBranchSpec};
@@ -39,7 +39,6 @@ pub(crate) enum ProbeBool {
         check: Box<ProbeBool>,
     },
     ExistsAst(Box<QueryAst>),
-    NotExistsAst(Box<QueryAst>),
     LtInt8Count {
         ast: Box<QueryAst>,
         limit: i64,
@@ -85,10 +84,6 @@ pub(crate) fn write_probe_bool(w: &mut SqlWriter, pb: &ProbeBool, qualify: bool)
         ProbeBool::Guarded { guards, check } => write_guarded(w, guards, check, qualify),
         ProbeBool::ExistsAst(ast) => {
             w.push_str("EXISTS ");
-            w.with_indented_parens(|w| write_query_ast(w, ast));
-        }
-        ProbeBool::NotExistsAst(ast) => {
-            w.push_str("NOT EXISTS ");
             w.with_indented_parens(|w| write_query_ast(w, ast));
         }
         ProbeBool::LtInt8Count { ast, limit } => {
@@ -1544,13 +1539,6 @@ pub(crate) fn substitute_slots_in_ast(ast: &QueryAst, slots: &HashMap<String, Va
             tag: s.tag.clone(),
         })),
         QueryAst::Merge(s) => QueryAst::Merge(Box::new(subst_merge(s, slots))),
-        QueryAst::LateralJsonb(s) => QueryAst::LateralJsonb(Box::new(LateralJsonbStmt {
-            parent_filter: s.parent_filter.as_ref().map(|e| subst_expr(e, slots)),
-            child_filter: s.child_filter.as_ref().map(|e| subst_expr(e, slots)),
-            child_order_by: subst_order_bys(&s.child_order_by, slots),
-            order_by: subst_order_bys(&s.order_by, slots),
-            ..(**s).clone()
-        })),
     }
 }
 

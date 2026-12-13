@@ -243,3 +243,43 @@ def test_migration_policy_and_options_defaults() -> None:
     assert sc_opt.modernize is True
     assert sc_opt.emit_app is False
     assert Booking.__triggers__()
+
+
+def test_canon_programmable_and_verify_edge_branches(tmp_path: Path) -> None:
+    import importlib
+
+    canon_mod = importlib.import_module("pgdorm.migrate._catalog._canon")
+    verify_mod = importlib.import_module("pgdorm.migrate._exec._verify")
+
+    # 1. _index_func_names handles mixed (None, expr) index tuples; _canon_programmable_ddls
+    #    handles installed_extensions=None; _merge_canon_indexes handles empty & missing live table.
+    tbl = pgm.TableSnapshot(
+        name="region",
+        schema="core",
+        columns=(pgm.ColumnSnapshot(name="code", pg_type="text"),),
+        indexes=(
+            pgm.IndexSnapshot(
+                name="ix_mixed_expr",
+                columns=("code",),
+                exprs=(None, "lower(code)"),
+            ),
+        ),
+    )
+    snap = pgm.SchemaSnapshot(schema="core", schemas=("core",), tables={"region": tbl})
+    assert "lower" in canon_mod._index_func_names(snap)
+    ddls, canon_idxs = canon_mod._canon_programmable_ddls(snap, installed_extensions=None)
+    assert ddls
+    assert canon_mod._merge_canon_indexes(snap, snap, set()) == snap.tables
+    empty_live = pgm.SchemaSnapshot(schema="core", schemas=("core",), tables={})
+    merged = canon_mod._merge_canon_indexes(snap, empty_live, {("region", "ix_mixed_expr")})
+    assert merged["region"] == tbl
+    assert canon_idxs == set()
+
+    # 2. resolve_managed_schemas skips non-SqlFunction routines (e.g. LegacyRoutines).
+    sql_path = tmp_path / "legacy.sql"
+    sql_path.write_text(
+        "CREATE OR REPLACE FUNCTION core.noop() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;",
+        encoding="utf-8",
+    )
+    leg = pgm.legacy_routines(sql_path)
+    assert verify_mod.resolve_managed_schemas("core", (Region,), routines=(leg,)) == ("core",)

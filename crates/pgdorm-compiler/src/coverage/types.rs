@@ -70,7 +70,7 @@ pub struct SqlBranchSpec {
 /// When the probe executes relative to the main user query in a pipeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProbeTiming {
-    /// Runs after the main statement inside the same snapshot (`SELECT`, `SetOp`, read `With`, `LateralJsonb`).
+    /// Runs after the main statement inside the same snapshot (`SELECT`, `SetOp`, read `With`).
     ReadOnly,
     /// Runs before the main statement on the pre-mutation snapshot (`UPDATE`, `DELETE`, `INSERT`, `MERGE`).
     BeforeMain,

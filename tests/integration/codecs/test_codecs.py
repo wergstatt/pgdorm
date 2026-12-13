@@ -11,6 +11,7 @@ from ipaddress import (
     IPv6Network,
 )
 from typing import Annotated, Any
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import BaseModel
@@ -24,6 +25,7 @@ from tests.test_support.dorm import (
     ACT4_TABLES,
     DoorEvent,
     GuestReview,
+    Region,
     Species,
 )
 from tests.test_support.factories import seed_lisbon
@@ -407,12 +409,28 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     # Table-column hydration for Jsonb[BaseModel], Json[dataclass], TypeDecorator & CustomType
     class ExtendedCodecRow(pg.Table, schema="public"):
         extended_codec_row_id: pg.Col[int] = pg.pk(default=pg.identity())
+        region_id: pg.Col[int | None] = pg.fk(
+            Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None
+        )
         doc_model: pg.Col[pg.Jsonb[_PayloadModel]] = pg.col()
         doc_dc: pg.Col[pg.Json[_PayloadDc] | None] = pg.col()
         decorated: pg.Col[Annotated[str, _UpperText()] | None] = pg.col()
         mac: pg.Col[Annotated[str, pg.CustomType(pg_type="macaddr")]] = pg.col()
+        raw_bytes: pg.Col[bytes | None] = pg.col(default=None)
+        host_ip: pg.Col[IPv4Address | IPv4Interface | None] = pg.col(default=None)
+        iface_ip: pg.Col[IPv4Interface | None] = pg.col(default=None)
+        net_cidr: pg.Col[IPv4Network | None] = pg.col(default=None)
+        ts_naive: pg.Col[pg.Timestamp | None] = pg.col(default=None)
+        date_rng_hi: pg.Col[pg.Range[date] | None] = pg.col(default=None)
+        date_rng_lo: pg.Col[pg.Range[date] | None] = pg.col(default=None)
+        int_rng: pg.Col[pg.Range[int] | None] = pg.col(default=None)
+        num_rng: pg.Col[pg.Range[Decimal] | None] = pg.col(default=None)
+        tstz_rng: pg.Col[pg.Range[datetime] | None] = pg.col(default=None)
+        uid: pg.Col[UUID | None] = pg.col(default=None)
+        ratio: pg.Col[float | None] = pg.col(default=None)
+        tags: pg.Col[list[str] | None] = pg.col(default=None)
 
-    await pg_db.create_all(ExtendedCodecRow)
+    await pg_db.create_all(Region, ExtendedCodecRow)
 
     row = ExtendedCodecRow(
         doc_model=_PayloadModel(label="alpha", count=7),
@@ -478,6 +496,77 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     # Zero-hydration json() works cleanly on extended codecs & text-format columns
     raw_json = await pg_db.json(pg.select(ExtendedCodecRow))
     assert b"08:00:2b:01:02:03" in raw_json
+
+    # Nested Select.include() JSONB coercion for bytea, inet/interface, cidr, timestamp,
+    # +/-infinity, int4range, numrange, tstzrange, uuid, float, and array columns
+    reg = await pg_db.one(
+        pg.insert(Region).values(Region(code="EU", name="Europe")).returning(Region)
+    )
+    uid_val = uuid4()
+    ts_lo = datetime(2026, 7, 1, 10, 0, tzinfo=UTC)
+    ts_hi = datetime(2026, 7, 2, 10, 0, tzinfo=UTC)
+    await pg_db.execute(
+        pg.insert(ExtendedCodecRow).values(
+            ExtendedCodecRow(
+                region_id=reg.region_id,
+                doc_model=_PayloadModel(label="nested", count=9),
+                doc_dc=_PayloadDc(key="k2", active=False),
+                decorated="AbC",
+                mac="08:00:2b:01:02:04",
+                raw_bytes=b"\x00\x01\xfe\xff",
+                host_ip=IPv4Address("10.0.0.1"),
+                iface_ip=IPv4Interface("10.0.0.5/24"),
+                net_cidr=IPv4Network("10.0.0.0/8"),
+                ts_naive=datetime(2026, 7, 2, 12, 30, 0),
+                int_rng=pg.Range(lower=1, upper=5),
+                num_rng=pg.Range(lower=Decimal("1.5"), upper=Decimal("9.5")),
+                tstz_rng=pg.Range(lower=ts_lo, upper=ts_hi),
+                uid=uid_val,
+                ratio=2.0,
+                tags=["alpha", "beta"],
+            )
+        )
+    )
+    await pg_db.execute(
+        pg.update(ExtendedCodecRow)
+        .set(
+            date_rng_hi=pg.lit(
+                pg.Range(lower=date(2026, 1, 1), upper=pg.PgInfinity.POSITIVE),
+                pg_type="daterange",
+            ),
+            date_rng_lo=pg.lit(
+                pg.Range(lower=pg.PgInfinity.NEGATIVE, upper=date(2026, 1, 2)),
+                pg_type="daterange",
+            ),
+        )
+        .where(ExtendedCodecRow.region_id == reg.region_id)
+    )
+
+    class _RegionWithExtended(BaseModel):
+        region_id: int
+        rows: list[ExtendedCodecRow]
+
+    nested_reg = await pg_db.one(
+        pg.select(Region)
+        .include(ExtendedCodecRow, alias="rows", order_by=ExtendedCodecRow.extended_codec_row_id)
+        .where(Region.region_id == reg.region_id)
+        .into(_RegionWithExtended)
+    )
+    assert len(nested_reg.rows) == 1
+    got = nested_reg.rows[0]
+    assert got.raw_bytes == b"\x00\x01\xfe\xff"
+    assert got.host_ip == IPv4Address("10.0.0.1")
+    assert got.iface_ip == IPv4Interface("10.0.0.5/24")
+    assert got.net_cidr == IPv4Network("10.0.0.0/8")
+    assert got.ts_naive == datetime(2026, 7, 2, 12, 30, 0)
+    assert got.date_rng_hi == pg.Range(lower=date(2026, 1, 1), upper=pg.PgInfinity.POSITIVE)
+    assert got.date_rng_lo == pg.Range(lower=pg.PgInfinity.NEGATIVE, upper=date(2026, 1, 2))
+    assert got.int_rng == pg.Range(lower=1, upper=5)
+    assert got.num_rng == pg.Range(lower=Decimal("1.5"), upper=Decimal("9.5"))
+    assert got.tstz_rng == pg.Range(lower=ts_lo, upper=ts_hi)
+    assert got.uid == uid_val
+    assert got.ratio == 2.0
+    assert got.tags == ["alpha", "beta"]
 
     # Strict RFC 8259 JSON rejects NaN/Infinity (O8)
     with pytest.raises(ValueError, match="Out of range float"):

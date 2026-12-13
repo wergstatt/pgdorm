@@ -39,6 +39,8 @@ from pgdorm import compile as compile_query
 from pgdorm.typing import (
     CompiledQuery,
     ExplainPlan,
+    FrozenRegistry,
+    Registry,
     SqlBranch,
     SqlBranchKind,
     SqlCallsite,
@@ -144,11 +146,19 @@ class TestDB(Pool):
 
 
 type _SetupCallback = Callable[[Pool], Awaitable[object]]
+type _SchemaInput = Registry | FrozenRegistry | Sequence[AnyTable]
+type _NormalizedSchema = Registry | FrozenRegistry | tuple[AnyTable, ...]
+
+
+def _normalize_schema_input(tables: _SchemaInput) -> _NormalizedSchema:
+    if isinstance(tables, (Registry, FrozenRegistry)):
+        return tables
+    return tuple(tables)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _IsolationConfig:
-    tables: tuple[AnyTable, ...] = ()
+    tables: _NormalizedSchema = ()
     setup: _SetupCallback | None = None
     template: str | None = None
     max_size: int = 4
@@ -176,10 +186,10 @@ def _check_pool_leaks(pool: Pool, *, strict: bool = False) -> int:
     return in_use
 
 
-async def _apply_setup(
-    pool: Pool, tables: Sequence[AnyTable], setup: _SetupCallback | None
-) -> None:
-    if tables:
+async def _apply_setup(pool: Pool, tables: _NormalizedSchema, setup: _SetupCallback | None) -> None:
+    if isinstance(tables, (Registry, FrozenRegistry)):
+        await pool.create_all(tables)
+    elif tables:
         await pool.create_all(*tables)
     if setup is not None:
         await setup(pool)
@@ -306,12 +316,12 @@ class TemplateDatabase:
         self,
         dsn: str,
         *,
-        tables: Sequence[AnyTable] = (),
+        tables: _SchemaInput = (),
         setup: _SetupCallback | None = None,
         pool_mode: pgdorm.enums.PoolMode = pgdorm.enums.PoolMode.DIRECT,
     ) -> None:
         self._dsn = dsn
-        self._tables = tuple(tables)
+        self._tables = _normalize_schema_input(tables)
         self._setup = setup
         self._pool_mode = pool_mode
         self._admin_pool: Pool | None = None
@@ -412,7 +422,7 @@ class TemplateDatabase:
 async def isolated_db(
     dsn: str,
     *,
-    tables: Sequence[AnyTable] = (),
+    tables: _SchemaInput = (),
     setup: _SetupCallback | None = None,
     template: str | None = None,
     max_size: int = 4,
@@ -423,7 +433,7 @@ async def isolated_db(
     """Provision an isolated database (or fallback schema) for a single test and clean it up."""
     target_name = f"t_{uuid4().hex[:12]}"
     cfg = _IsolationConfig(
-        tables=tuple(tables),
+        tables=_normalize_schema_input(tables),
         setup=setup,
         template=template,
         max_size=max_size,
@@ -918,7 +928,7 @@ def _release_shared_dsn(
     state_file: Path,
     owner_stop: Callable[[], None] | None,
     *,
-    drain_timeout: float = 30.0,
+    drain_timeout: float = 300.0,
 ) -> None:
     with _interprocess_lock(lock_path):
         state = _SharedPgState.from_json(state_file.read_text(encoding="utf-8"))
@@ -975,7 +985,7 @@ def _shared_postgres_dsn(
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _TemplateSpec:
     dsn: str
-    tables: tuple[AnyTable, ...]
+    tables: _NormalizedSchema
     setup: _SetupCallback | None
     pool_mode: pgdorm.enums.PoolMode
     template_name: str | None
@@ -984,7 +994,7 @@ class _TemplateSpec:
 
 async def _create_template_spec(
     dsn: str,
-    tables: tuple[AnyTable, ...],
+    tables: _NormalizedSchema,
     setup: _SetupCallback | None,
     pool_mode: pgdorm.enums.PoolMode,
 ) -> _TemplateSpec:
@@ -1054,8 +1064,8 @@ def _get_cli_flag(config: object, name: str, default: object) -> object:
 
 
 def make_db_fixtures(
+    tables: _SchemaInput = (),
     *,
-    tables: Sequence[AnyTable] = (),
     setup: _SetupCallback | None = None,
     image: str = PG18_IMAGE,
     command: str | None = None,
@@ -1069,11 +1079,11 @@ def make_db_fixtures(
     Usage (3-line `conftest.py`)::
 
         from pgdorm.testing import make_db_fixtures
-        from myapp.models import TABLES
+        from myapp.models import SCHEMA
 
-        globals().update(make_db_fixtures(tables=TABLES))
+        globals().update(make_db_fixtures(SCHEMA))
     """
-    frozen_tables = tuple(tables)
+    frozen_tables = _normalize_schema_input(tables)
 
     @pytest.fixture(scope="session")
     def pg_dsn(
