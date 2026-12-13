@@ -264,6 +264,33 @@ def check_positive_type_reveals(
     assert_type(pg.or_(Guest.guest_id == 1, opt_pred), pg.Expr[bool])
     assert_type(pg.or_(opt_pred), pg.Expr[bool] | None)
     assert_type(pg.select(Guest).where(opt_pred), pgt.Select[Guest])
+    assert_type(pg.select(Guest).where(opt_pred, Guest.guest_id == 1), pgt.Select[Guest])
+    opt_name: str | None = "Kalahari" if bool(opt_pred) else None
+    assert_type(
+        pg.select(Guest)
+        .apply_if(opt_name, lambda q, n: q.where(Guest.last_name == n))
+        .when(True, lambda q: q.limit(10)),
+        pgt.Select[Guest],
+    )
+    assert_type(
+        pg.select(Guest).order_by(Guest.last_name.desc(), Guest.guest_id.asc()).seek_after("A", 1),
+        pgt.Select[Guest],
+    )
+    assert_type(
+        pg.select(Guest).order_by(Guest.guest_id.asc()).seek_before(10),
+        pgt.Select[Guest],
+    )
+    assert_type(pg.count(filter=Guest.peanut_points > 0), pg.Expr[int])
+    assert_type(
+        pg.sum(Guest.peanut_points, filter=Guest.peanut_points > 0), pg.Expr[int | Decimal | None]
+    )
+    assert_type(
+        pg.avg(Guest.peanut_points, filter=Guest.peanut_points > 0), pg.Expr[Decimal | None]
+    )
+    assert_type(pg.min(Guest.peanut_points, filter=Guest.peanut_points > 0), pg.Expr[int | None])
+    assert_type(pg.max(Guest.peanut_points, filter=Guest.peanut_points > 0), pg.Expr[int | None])
+    pipe_h: pgt.PipeHandle[Guest] = pgt.PipeHandle()
+    assert_type(pipe_h.one_or_none(), Guest | None)
 
     assert_type(pg.coalesce(Guest.first_name, "anon"), pg.Expr[str])
     assert_type(pg.nullif(Guest.first_name, ""), pg.Expr[str | None])
@@ -282,7 +309,7 @@ def check_positive_type_reveals(
 
 def check_model_sugar_typing() -> None:
     class SugarOwner(pg.Table, schema="public"):
-        sugar_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
+        sugar_owner_id: pg.Col[int] = pg.pk()
         handle: pg.Col[str] = pg.col(max_len=80, unique=True, index=True)
         parent_id: pg.Col[int | None] = pg.self_fk(
             on_delete=pg.enums.OnDelete.SET_NULL, default=None
@@ -294,18 +321,20 @@ def check_model_sugar_typing() -> None:
             return (pg.Check(cls.handle != ""),)
 
     class SugarLedger(pg.Table, schema="public"):
-        sugar_ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
+        sugar_ledger_id: pg.Col[int] = pg.pk(manual=True)
         sugar_owner_id: pg.Col[int] = pg.fk(
             SugarOwner, on_delete=pg.enums.OnDelete.CASCADE, unique=True
         )
         amount: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal("0.00"))
 
     owner = SugarOwner(handle="kofi", bio="keeper")
+    owner_explicit = SugarOwner(sugar_owner_id=10, handle="kofi", bio="keeper")
     assert_type(owner.handle, str)
+    assert_type(owner_explicit.sugar_owner_id, int)
     assert_type(owner.parent_id, int | None)
     assert_type(owner.bio, str)
 
-    ledger = SugarLedger(sugar_owner_id=1)
+    ledger = SugarLedger(sugar_ledger_id=1, sugar_owner_id=1)
     assert_type(ledger.sugar_owner_id, int)
     assert_type(ledger.amount, Decimal)
 

@@ -52,6 +52,12 @@ class Executable[RetT]:
     def pipe[R](self, fn: Callable[[Self], R]) -> R:
         return fn(self)
 
+    def apply_if[V, R](self, val: V | None, fn: Callable[[Self, V], R]) -> Self | R:
+        return self if val is None else fn(self, val)
+
+    def when[R](self, cond: bool, fn: Callable[[Self], R]) -> Self | R:
+        return fn(self) if cond else self
+
 
 class ReadQuery[RetT](Executable[RetT]):
     """Covariant base for read-only queries allowed on `ReadPool` and `ReadTransaction`."""
@@ -128,15 +134,24 @@ def _and_pred(cur: Expr[bool] | None, pred: Expr[bool]) -> Expr[bool]:
     return pred if cur is None else (cur & pred)
 
 
+def _and_preds(
+    cur: Expr[bool] | None, predicates: tuple[Expr[bool] | None, ...]
+) -> Expr[bool] | None:
+    acc = cur
+    for pred in predicates:
+        if pred is not None:
+            acc = _and_pred(acc, pred)
+    return acc
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _WhereOrderLimitMixin(_OrderLimitMixin):
     _filter: Expr[bool] | None = None
     _unfiltered_reason: str | None = None
 
-    def where(self, predicate: Expr[bool] | None) -> Self:
-        return (
-            self if predicate is None else replace(self, _filter=_and_pred(self._filter, predicate))
-        )
+    def where(self, *predicates: Expr[bool] | None) -> Self:
+        nxt = _and_preds(self._filter, predicates)
+        return self if nxt is self._filter else replace(self, _filter=nxt)
 
     def unfiltered(self, *, reason: str) -> Self:
         """Bypass declarative table `default_filter`s (never bypasses STI discriminator scope)."""

@@ -48,6 +48,36 @@ async def test_keyset_pagination_uses_guest_directory_index(
 
 
 @pytest.mark.pg("==19")
+async def test_mixed_direction_keyset_seek_warm_generic_plan_uses_index_scan(
+    dorm_seeded: DormSeededEnv, pg_snapshot: Any
+) -> None:
+    pq = pg.prepare(
+        pg.select(Guest)
+        .order_by(Guest.last_name.desc(), Guest.guest_id.asc())
+        .seek_after(pg.param("ln", str), pg.param("gid", int))
+        .limit(10)
+    )
+    # Warm the prepared statement across 6 executions (5 custom plans + execution #6 generic).
+    for i in range(6):
+        await dorm_seeded.pool.all(pq.bind("Kalahari", i + 1))
+
+    dir_idx = next(
+        i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
+    )
+    with pytest.raises(ValueError, match="generic_plan=True"):
+        await dorm_seeded.pool.explain(
+            pq.bind("Kalahari", 6), disable_seqscan=True, analyze=True, generic_plan=True
+        )
+    plan = await dorm_seeded.pool.explain(
+        pq.bind("Kalahari", 6), disable_seqscan=True, generic_plan=True
+    )
+    plan.assert_no_seq_scan()
+    plan.assert_uses_index(dir_idx)
+    assert "Index Scan" in plan.node_types
+    assert plan == pg_snapshot
+
+
+@pytest.mark.pg("==19")
 async def test_partial_index_used_for_available_rooms(
     dorm_seeded: DormSeededEnv, pg_snapshot: Any
 ) -> None:

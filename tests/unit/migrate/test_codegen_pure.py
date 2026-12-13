@@ -924,7 +924,16 @@ def test_codegen_index_opclass_and_enum_assimilate_without_enum_cols() -> None:
                     ),
                 ),
             ),
+            "tag": pgm.TableSnapshot(
+                name="tag",
+                columns=(
+                    pgm.ColumnSnapshot(name="tag_id", pg_type="uuid", primary_key=True),
+                    pgm.ColumnSnapshot(name="label", pg_type="text"),
+                ),
+            ),
         },
     )
     code = pgm.scaffold_models(live, enum_types={"mood": ("happy", "sleepy")}).code
     assert "opclass='gin_trgm_ops'" in code
+    assert "note_id: pg.Col[int] = pg.pk(manual=True)" in code
+    assert "tag_id: pg.Col[_uuid.UUID] = pg.pk()" in code

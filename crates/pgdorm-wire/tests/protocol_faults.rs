@@ -858,6 +858,17 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
                                         }));
                                         continue;
                                     }
+                                    if q_str.contains("FAIL_EXPLAIN") {
+                                        resp.extend_from_slice(&error_frame(
+                                            "42601",
+                                            "bad explain",
+                                        ));
+                                        resp.extend_from_slice(&ready_frame(b'E'));
+                                        continue;
+                                    }
+                                    if q_str.contains("EXPLAIN") {
+                                        resp.extend_from_slice(&data_row_single_text("Seq Scan"));
+                                    }
                                     for _ in 0..q_str.matches(';').count().max(1) {
                                         resp.extend_from_slice(&command_complete_frame("OK"));
                                     }
@@ -1031,8 +1042,26 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
         // EXPLAIN with search_path + per-query statement_timeout_ms
         let mut q = simple_select_query("SELECT 1");
         q.statement_timeout_ms = Some(500);
-        let plan = pool.explain_compiled(&q, true, false, false).await.unwrap();
+        let plan = pool
+            .explain_compiled(&q, true, false, false, false)
+            .await
+            .unwrap();
         assert!(plan.contains("Seq Scan"));
+        let gplan = pool
+            .explain_compiled(&q, true, false, false, true)
+            .await
+            .unwrap();
+        assert!(gplan.contains("Seq Scan"));
+        assert!(pool
+            .explain_compiled(
+                &simple_select_query("FAIL_EXPLAIN"),
+                true,
+                false,
+                false,
+                true
+            )
+            .await
+            .is_err());
 
         // Pool query & multi-query pipeline with statement_timeout_ms + pooler search_path
         let _ = pool.query_compiled(&q).await.unwrap();

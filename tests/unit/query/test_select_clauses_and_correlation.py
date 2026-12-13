@@ -102,3 +102,202 @@ def test_select_except_projection_and_validation() -> None:
             Region.name,
             Region.parent_region_id,
         )
+
+
+def test_variadic_where_apply_if_when_and_aggregate_filters() -> None:
+    base = pg.select(Guest)
+    assert base.where() is base
+    assert base.where(None, None) is base
+    multi = base.where(None, Guest.peanut_points > 0, None, Guest.last_name == "Tusk")
+    assert pg.compile(multi).sql.endswith("WHERE peanut_points > $1 AND last_name = $2")
+
+    upd_base = pg.update(Guest).set(peanut_points=1)
+    assert upd_base.where(None, None) is upd_base
+    upd_multi = upd_base.where(None, Guest.guest_id == 1, Guest.peanut_points >= 0)
+    assert "WHERE guest_id = $2 AND peanut_points >= $3" in pg.compile(upd_multi).sql
+
+    del_multi = pg.delete(Guest).where(Guest.guest_id == 1, None, Guest.peanut_points == 0)
+    assert "WHERE guest_id = $1 AND peanut_points = $2" in pg.compile(del_multi).sql
+
+    q_fluent = (
+        pg.select(Guest)
+        .apply_if(None, lambda q, v: q.where(Guest.last_name == v))
+        .apply_if(0, lambda q, pts: q.where(Guest.peanut_points >= pts))
+        .when(False, lambda q: q.limit(1))
+        .when(True, lambda q: q.limit(10))
+    )
+    assert pg.compile(q_fluent).sql.endswith("WHERE peanut_points >= $1\nLIMIT $2")
+
+    agg_sql = pg.compile(
+        pg.select(Guest).columns(
+            pg.count(filter=Guest.marketing_opt_in.is_true()),
+            pg.count(Guest.country, distinct=True, filter=Guest.peanut_points > 0),
+            pg.sum(Guest.peanut_points, filter=Guest.marketing_opt_in.is_true()),
+            pg.avg(Guest.peanut_points, filter=Guest.peanut_points > 0),
+            pg.min(Guest.peanut_points, filter=Guest.peanut_points > 0),
+            pg.max(Guest.peanut_points, filter=Guest.peanut_points > 0),
+        )
+    ).sql
+    assert "count(*) FILTER (WHERE marketing_opt_in IS TRUE)" in agg_sql
+    assert "count(DISTINCT country) FILTER (WHERE peanut_points > $1)" in agg_sql
+    assert "sum(peanut_points) FILTER (WHERE marketing_opt_in IS TRUE)" in agg_sql
+    assert "avg(peanut_points) FILTER (WHERE peanut_points > $2)" in agg_sql
+    assert "min(peanut_points) FILTER (WHERE peanut_points > $3)" in agg_sql
+    assert "max(peanut_points) FILTER (WHERE peanut_points > $4)" in agg_sql
+
+
+def test_pipe_handle_one_or_none() -> None:
+    from pgdorm.runtime import PipeHandle
+
+    unflushed: PipeHandle[int] = PipeHandle()
+    with pytest.raises(RuntimeError, match="not flushed"):
+        unflushed.one_or_none()
+
+    empty: PipeHandle[int] = PipeHandle()
+    empty._resolve([], 0)
+    assert empty.one_or_none() is None
+
+    single: PipeHandle[int] = PipeHandle()
+    single._resolve([42], 1)
+    assert single.one_or_none() == 42
+
+    many: PipeHandle[int] = PipeHandle()
+    many._resolve([1, 2], 2)
+    with pytest.raises(pg.MultipleResultsError, match="Expected at most 1 row, got 2"):
+        many.one_or_none()
+
+
+def test_seek_after_and_seek_before_sql_and_errors() -> None:
+    with pytest.raises(pg.QueryBuildError, match=r"requires \.order_by"):
+        pg.select(Guest).seek_after(1)
+    with pytest.raises(pg.QueryBuildError, match="expects 2 cursor value"):
+        pg.select(Guest).order_by(Guest.last_name.asc(), Guest.guest_id.asc()).seek_after("A")
+    with pytest.raises(pg.QueryBuildError, match="only supports column ORDER BY"):
+        pg.select(Guest).order_by((Guest.peanut_points + 1).asc()).seek_after(1)
+    cte = pg.cte("g_cte", pg.select(Guest).columns(Guest.guest_id))
+    with pytest.raises(pg.QueryBuildError, match="could not resolve ORDER BY column"):
+        pg.select(cte).columns(cte.col("guest_id")).order_by(Guest.guest_id.asc()).seek_after(1)
+    with pytest.raises(
+        pg.QueryBuildError, match="requires explicit nulls_first=True or nulls_last=True"
+    ):
+        pg.select(Guest).order_by(Guest.country.asc(), Guest.guest_id.asc()).seek_after("PT", 1)
+    with pytest.raises(pg.QueryBuildError, match="cannot be None"):
+        pg.select(Guest).order_by(Guest.guest_id.asc()).seek_after(None)
+
+    # Single non-null column
+    assert (
+        "WHERE guest_id > $1"
+        in pg.compile(pg.select(Guest).order_by(Guest.guest_id.asc()).seek_after(5)).sql
+    )
+    assert (
+        "WHERE guest_id < $1"
+        in pg.compile(pg.select(Guest).order_by(Guest.guest_id.asc()).seek_before(5)).sql
+    )
+    assert (
+        "WHERE guest_id < $1"
+        in pg.compile(pg.select(Guest).order_by(Guest.guest_id.desc()).seek_after(5)).sql
+    )
+
+    # Uniform multi-column non-null -> row-value tuple comparison (also with pg.param)
+    q_uni_asc = (
+        pg.select(Guest)
+        .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
+        .seek_after("Kalahari", pg.param("gid", int))
+    )
+    assert "WHERE (last_name, guest_id) > ($1, $2)" in pg.compile(q_uni_asc).sql
+    q_uni_desc = (
+        pg.select(Guest)
+        .order_by(Guest.last_name.desc(), Guest.guest_id.desc())
+        .seek_after("Kalahari", 1)
+    )
+    assert "WHERE (last_name, guest_id) < ($1, $2)" in pg.compile(q_uni_desc).sql
+    q_uni_before = (
+        pg.select(Guest)
+        .order_by(Guest.last_name.desc(), Guest.guest_id.desc())
+        .seek_before("Kalahari", 1)
+    )
+    assert "WHERE (last_name, guest_id) > ($1, $2)" in pg.compile(q_uni_before).sql
+
+    # Mixed-direction NOT NULL -> 100%-coverable trichotomy (NEVER tautological `=`)
+    q_mixed = (
+        pg.select(Guest)
+        .order_by(Guest.last_name.desc(), Guest.guest_id.asc())
+        .seek_after("Kalahari", 10)
+    )
+    mixed_sql = pg.compile(q_mixed).sql
+    assert "WHERE last_name <= $1 AND (last_name < $2 OR guest_id > $3)" in mixed_sql
+    assert "last_name = " not in mixed_sql
+
+    q_mixed3 = (
+        pg.select(Guest)
+        .order_by(Guest.last_name.desc(), Guest.peanut_points.asc(), Guest.guest_id.desc())
+        .seek_before("Kalahari", 50, 10)
+    )
+    mixed3_sql = pg.compile(q_mixed3).sql
+    assert (
+        "WHERE last_name >= $1 AND (last_name > $2 OR peanut_points <= $3 "
+        "AND (peanut_points < $4 OR guest_id > $5))"
+    ) in mixed3_sql
+
+    # Joined & aliased columns in ORDER BY + CTE join skipped cleanly
+    d_alias = Dormitory.alias("d")
+    q_joined = (
+        pg.select(Room)
+        .join(d_alias)
+        .join_cte(cte, Room.room_id, cte.col("guest_id"))
+        .order_by(d_alias.code.desc(), Room.room_id.asc())
+        .seek_after("LIS", 3)
+    )
+    assert "d.code <= $1 AND (d.code < $2 OR room.room_id > $3)" in pg.compile(q_joined).sql
+
+    # Nullable sort columns with explicit nulls_first / nulls_last
+    q_nf_val = (
+        pg.select(Guest)
+        .order_by(Guest.country.asc(nulls_first=True), Guest.guest_id.asc())
+        .seek_after("PT", 3)
+    )
+    assert "WHERE country >= $1 AND (country > $2 OR guest_id > $3)" in pg.compile(q_nf_val).sql
+    q_nl_val = (
+        pg.select(Guest)
+        .order_by(Guest.country.asc(nulls_last=True), Guest.guest_id.asc())
+        .seek_after("PT", 3)
+    )
+    assert (
+        "WHERE (country >= $1 OR country IS NULL) "
+        "AND (country > $2 OR country IS NULL OR guest_id > $3)"
+    ) in pg.compile(q_nl_val).sql
+    q_nf_none = (
+        pg.select(Guest)
+        .order_by(Guest.country.asc(nulls_first=True), Guest.guest_id.asc())
+        .seek_after(None, 3)
+    )
+    assert "WHERE country IS NOT NULL OR guest_id > $1" in pg.compile(q_nf_none).sql
+    q_nl_none = (
+        pg.select(Guest)
+        .order_by(Guest.country.asc(nulls_last=True), Guest.guest_id.asc())
+        .seek_after(None, 3)
+    )
+    assert "WHERE country IS NULL AND guest_id > $1" in pg.compile(q_nl_none).sql
+    q_single_nl_none = (
+        pg.select(Guest).order_by(Guest.country.asc(nulls_last=True)).seek_after(None)
+    )
+    assert "WHERE $1" in pg.compile(q_single_nl_none).sql
+    q_single_nf_none = (
+        pg.select(Guest).order_by(Guest.country.asc(nulls_first=True)).seek_after(None)
+    )
+    assert "WHERE country IS NOT NULL" in pg.compile(q_single_nf_none).sql
+    q_single_nl_val = pg.select(Guest).order_by(Guest.country.asc(nulls_last=True)).seek_after("PT")
+    assert "WHERE country > $1 OR country IS NULL" in pg.compile(q_single_nl_val).sql
+    q_single_nf_val = (
+        pg.select(Guest).order_by(Guest.country.asc(nulls_first=True)).seek_after("PT")
+    )
+    assert "WHERE country > $1" in pg.compile(q_single_nf_val).sql
+    # Leading non-null key + trailing nullable key exercises non-null branch inside nullable path
+    q_mixed_null_tail = (
+        pg.select(Guest)
+        .order_by(Guest.last_name.asc(), Guest.country.asc(nulls_last=True))
+        .seek_after("Kalahari", "PT")
+    )
+    assert (
+        "WHERE last_name >= $1 AND (last_name > $2 OR (country > $3 OR country IS NULL))"
+    ) in pg.compile(q_mixed_null_tail).sql

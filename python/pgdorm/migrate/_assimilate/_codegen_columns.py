@@ -498,6 +498,23 @@ def _render_plain_col_rhs(
     return f"pg.col({', '.join(col_args)})" if col_args else None
 
 
+def _render_single_pk_rhs(col: ColumnSnapshot, ctx: _TableRenderCtx) -> str:
+    def_arg = render_default_arg(
+        col,
+        migrate_serial_to_identity=ctx.mapping.migrate_serial_to_identity,
+        migrate_uuid_to_uuidv7=ctx.mapping.migrate_uuid_to_uuidv7,
+        is_type_table=ctx.mapping.as_type_table,
+        imports=ctx.imports,
+    )
+    if def_arg == SERVER_MANAGED_DEFAULT:
+        return "pg.pk(server_managed=True)"
+    if def_arg:
+        return f"pg.pk(default={def_arg})"
+    if normalize_pg_type(col.pg_type) in ("smallint", "integer", "bigint"):
+        return "pg.pk(manual=True)"
+    return "pg.pk()"
+
+
 def _render_column_rhs(
     col: ColumnSnapshot,
     ctx: _TableRenderCtx,
@@ -510,16 +527,7 @@ def _render_column_rhs(
         mode = "STORED" if col.generated_stored else "VIRTUAL"
         return f"pg.generated(mode=pg.enums.GeneratedMode.{mode})"
     if is_single_pk:
-        def_arg = render_default_arg(
-            col,
-            migrate_serial_to_identity=ctx.mapping.migrate_serial_to_identity,
-            migrate_uuid_to_uuidv7=ctx.mapping.migrate_uuid_to_uuidv7,
-            is_type_table=ctx.mapping.as_type_table,
-            imports=ctx.imports,
-        )
-        if def_arg == SERVER_MANAGED_DEFAULT:
-            return "pg.pk(server_managed=True)"
-        return f"pg.pk(default={def_arg})" if def_arg else "pg.pk()"
+        return _render_single_pk_rhs(col, ctx)
     unique = col.name in ctx.hints.unique_cols
     nnd = col.name in ctx.hints.unique_nnd_cols
     if inline_fk is not None:

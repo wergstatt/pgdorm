@@ -85,6 +85,7 @@ class DiscriminatorSpec:
 class _FieldSpec:
     primary_key: bool = False
     identity: bool = False
+    manual: bool = False
     unique: bool = False
     nulls: UniqueNulls | None = None
     index: bool = False

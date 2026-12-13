@@ -39,6 +39,7 @@ from pgdorm.query._lateral import (
     build_semi_join,
     build_table_joins,
 )
+from pgdorm.query._seek import SeekCursorVal, build_seek_predicate
 from pgdorm.query._select_cols import (
     AllTableCols,
     CteJoinCol,
@@ -211,6 +212,18 @@ class SelectClausesMixin(JoinSugarMixin):
         if reason is not None and not reason.strip():
             raise QueryBuildError("Select.offset(...) requires a non-empty reason when provided")
         return replace(self, _offset=n, _offset_reason=reason)
+
+    def seek_after(self, *cursor_vals: SeekCursorVal) -> Self:
+        pred = build_seek_predicate(
+            self._source, self._joins, self._order_by, cursor_vals, forward=True
+        )
+        return self.where(pred)
+
+    def seek_before(self, *cursor_vals: SeekCursorVal) -> Self:
+        pred = build_seek_predicate(
+            self._source, self._joins, self._order_by, cursor_vals, forward=False
+        )
+        return self.where(pred)
 
 
 _ALL_TABLE_COLS = AllTableCols()

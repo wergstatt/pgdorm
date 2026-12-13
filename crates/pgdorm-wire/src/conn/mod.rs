@@ -396,6 +396,39 @@ impl PgConn {
         }
     }
 
+    /// Execute a simple SQL query with no bind parameters and return column 0 of the first row.
+    pub(crate) async fn query_simple_scalar(&mut self, sql: &str) -> Result<String, WireError> {
+        self.drain_pending_reply().await?;
+        self.write_buf.clear();
+        frontend::query(sql, &mut self.write_buf)?;
+        self.flush_write().await?;
+
+        let mut pg_err: Option<WireError> = None;
+        let mut out: Option<String> = None;
+        loop {
+            match self.read_message().await? {
+                Message::ReadyForQuery(rfq) => {
+                    self.mark_ready(rfq.status());
+                    break;
+                }
+                Message::ErrorResponse(err) if pg_err.is_none() => {
+                    pg_err = Some(parse_pg_error(&err));
+                }
+                Message::DataRow(dr) if out.is_none() => {
+                    if let Ok(Some(Some(range))) = dr.ranges().next() {
+                        let bytes = &dr.buffer()[range];
+                        out = Some(String::from_utf8_lossy(bytes).into_owned());
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(err) = pg_err {
+            return Err(err);
+        }
+        out.ok_or_else(|| WireError::Protocol("EXPLAIN returned no rows".into()))
+    }
+
     /// Execute a simple DDL or utility SQL statement (no bind parameters).
     pub async fn execute_simple(&mut self, sql: &str) -> Result<(), WireError> {
         if requires_pg19_simple_sql(sql) && !self.capabilities.is_pg19_or_newer() {

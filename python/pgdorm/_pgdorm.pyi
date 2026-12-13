@@ -1847,6 +1847,7 @@ class RustPool:
         disable_seqscan: bool = True,
         analyze: bool = False,
         buffers: bool = False,
+        generic_plan: bool = False,
     ) -> Awaitable[_FreeText]: ...
     def listen(
         self, channels: list[_PgIdent], auto_reconnect: bool = False

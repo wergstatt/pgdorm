@@ -61,6 +61,14 @@ class PipeHandle[RetT]:
             raise MultipleResultsError(f"Expected exactly 1 row, got {len(rows)}")
         return rows[0]
 
+    def one_or_none(self) -> RetT | None:
+        rows = self.all()
+        if not rows:
+            return None
+        if len(rows) > 1:
+            raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
+        return rows[0]
+
     @property
     def rows_affected(self) -> int:
         if self._rows is None:

@@ -119,8 +119,11 @@ def col(  # noqa: PLR0913
 def pk(
     *,
     default: ServerDefault | UnsetType = UNSET,
+    manual: bool = False,
     server_managed: bool = False,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
+    if manual and default is not UNSET:
+        raise SchemaLintError("pg.pk(manual=True) cannot be combined with default=...")
     if isinstance(default, ServerDefault) and default.is_pk_mode:
         return _with_default(_FieldSpec(primary_key=True, server_managed=server_managed), default)
     if default is not UNSET:
@@ -128,7 +131,7 @@ def pk(
             "pg.pk(default=...) only accepts pg.identity(), pg.uuidv4(), pg.uuidv7(), "
             "or no default."
         )
-    return _FieldSpec(primary_key=True, server_managed=server_managed)
+    return _FieldSpec(primary_key=True, manual=manual, server_managed=server_managed)
 
 
 def _resolve_fk_target(target: ColBase | TableRef) -> tuple[str | None, str, str, TableRef | None]:
@@ -241,4 +244,5 @@ def discriminator(
 
 
 # PEP 681 field specifiers for `pg.Table` (`dataclass_transform`), in one place.
-FIELD_SPECIFIERS = (col, pk, fk, self_fk, generated, discriminator, created_at, updated_at)
+# `pk` is intentionally omitted so bare `= pg.pk()` stays optional in `__init__` (identity default).
+FIELD_SPECIFIERS = (col, fk, self_fk, generated, discriminator, created_at, updated_at)

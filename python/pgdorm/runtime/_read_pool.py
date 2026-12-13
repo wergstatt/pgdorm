@@ -301,7 +301,10 @@ class ReadPool(_ReadExecutor):
         disable_seqscan: bool = True,
         analyze: bool = False,
         buffers: bool = False,
+        generic_plan: bool = False,
     ) -> ExplainPlan:
+        if generic_plan and analyze:
+            raise ValueError("explain() cannot combine generic_plan=True with analyze=True")
         compiled = self._compile(stmt)
         if self._read_only_wrap and not isinstance(stmt, ReadQuery):
             rust_tx = await self._rust.begin(read_only=True)
@@ -310,7 +313,11 @@ class ReadPool(_ReadExecutor):
             finally:
                 await rust_tx.rollback()
         raw_json = await self._rust.explain_compiled(
-            compiled, disable_seqscan=disable_seqscan, analyze=analyze, buffers=buffers
+            compiled,
+            disable_seqscan=disable_seqscan,
+            analyze=analyze,
+            buffers=buffers,
+            generic_plan=generic_plan,
         )
         return ExplainPlan(compiled.sql, raw_json)
 
