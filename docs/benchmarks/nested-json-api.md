@@ -37,26 +37,30 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 **pgdorm** `0.96.0` (pgdorm-wire (Rust)) · **1 RTT** · **8.2M** instr · 2.13 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
-_NESTED_BOOKINGS_STMT = pg.lateral_json(
-    CheckoutBooking,
-    CheckoutCharge,
-    on=(CheckoutBooking.checkout_booking_id, CheckoutCharge.checkout_booking_id),
-    fields=[
-        CheckoutCharge.checkout_charge_id,
-        CheckoutCharge.description,
-        CheckoutCharge.quantity,
-        CheckoutCharge.unit_price,
-    ],
-    alias="charges",
-    parent_cols=(
+_NESTED_PARENTS_STMT = (
+    pg.select(CheckoutBooking)
+    .columns(
         CheckoutBooking.checkout_booking_id,
         CheckoutBooking.reference_code,
         CheckoutBooking.guest_name,
         CheckoutBooking.nights,
         CheckoutBooking.total_eur,
-    ),
-    child_order_by=(CheckoutCharge.checkout_charge_id.asc(),),
-).order_by(CheckoutBooking.checkout_booking_id.asc())
+    )
+    .order_by(CheckoutBooking.checkout_booking_id.asc())
+)
+
+
+_NESTED_CHILDREN_STMT = (
+    pg.select(CheckoutCharge)
+    .columns(
+        CheckoutCharge.checkout_charge_id,
+        CheckoutCharge.checkout_booking_id,
+        CheckoutCharge.description,
+        CheckoutCharge.quantity,
+        CheckoutCharge.unit_price,
+    )
+    .order_by(CheckoutCharge.checkout_charge_id.asc())
+)
 
 
 async def nested_json_bookings(self) -> bytes:

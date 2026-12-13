@@ -184,7 +184,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -352,7 +352,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -506,7 +506,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -684,7 +684,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -795,7 +795,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -903,7 +903,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -1019,7 +1019,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -1173,7 +1173,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -1335,7 +1335,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -1446,7 +1446,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -1599,7 +1599,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -1715,7 +1715,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -1868,7 +1868,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -2039,7 +2039,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -2133,7 +2133,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -2243,7 +2243,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -2337,7 +2337,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -2489,7 +2489,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -2608,7 +2608,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC

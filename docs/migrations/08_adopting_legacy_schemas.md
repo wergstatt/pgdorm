@@ -100,7 +100,7 @@ class AssimilatedBunk:
 ## 2. Auditing & scaffolding with `scaffold_from_db()`
 
 <!-- dorm:code mig_adopting_legacy_schemas#audit_and_compare_scaffold_modes -->
-```python title="examples/mig_adopting_legacy_schemas.py · audit_and_compare_scaffold_modes" hl_lines="9 11 16"
+```python title="examples/mig_adopting_legacy_schemas.py · audit_and_compare_scaffold_modes" hl_lines="9 11 18"
 async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
     # 1. Seed the acquired hostel's legacy schema (plural names, bare `id` PKs, unindexed FK).
     await _seed_legacy_hostel(pool)
@@ -114,7 +114,9 @@ async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
     # => findings: ['EXTENSION_PRESENT', 'PK_NAME_MISMATCH', 'TABLE_NAME_PLURAL', 'TYPE_TABLE_CANDIDATE', 'UNINDEXED_FK']
 
     # 3. Scaffold idiomatic pgdorm models + AdoptionMap for full assimilation.
-    assim_scaf = await pgm.scaffold_from_db(pool, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
+    assim_scaf = await pgm.scaffold_from_db(
+        pool, options=pgm.ScaffoldOptions(mode=pgm.enums.ScaffoldMode.ASSIMILATE)
+    )
     print(f"assimilate suggests Bunk: {'class Bunk(pg.Table):' in assim_scaf.code}")
     # => assimilate suggests Bunk: False
 ```
@@ -125,7 +127,7 @@ async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
 `pgm.plan_adoption()` compiles table/column renames into Phase 2 (atomic transactional DDL) and online `CREATE INDEX CONCURRENTLY` into Phase 4 (autocommit post-commit steps). When unmanaged SQL views or triggers reference renamed tables, `pgm.execute_plan_tx()` + `pgm.finalize_external()` let you wrap Phase 1 (`DROP VIEW`), Phase 2 (`execute_plan_tx`), and Phase 3 (`CREATE VIEW`) inside one atomic external transaction before running Phase 4 online steps and recording the `_pgdorm` snapshot:
 
 <!-- dorm:code mig_adopting_legacy_schemas#plan_and_execute_adoption -->
-```python title="examples/mig_adopting_legacy_schemas.py · plan_and_execute_adoption" hl_lines="25 56 58"
+```python title="examples/mig_adopting_legacy_schemas.py · plan_and_execute_adoption" hl_lines="27 58 60"
 async def plan_and_execute_adoption(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
@@ -134,7 +136,9 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
     desired = pgm.snapshot_from_tables(
         Assimilated.RoomKind, AssimilatedBunk.Bunk, schema=schema_name
     )
-    adoption = pgm.suggest_adoption_map(live, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
+    adoption = pgm.suggest_adoption_map(
+        live, options=pgm.SuggestOptions(mode=pgm.enums.ScaffoldMode.ASSIMILATE)
+    )
     pgm.validate_adoption_map(live, desired, adoption)
 
     ap = await pgm.plan_adoption(
@@ -258,7 +262,7 @@ async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_adopting_legacy_schemas -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 320 statements in 59 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 321 statements in 60 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -364,7 +368,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 188 rows
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
@@ -512,7 +516,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- … 275 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
+-- … 276 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
 ```
 
 </details>

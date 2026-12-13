@@ -37,16 +37,12 @@ OFFSET $2
 
 -- flush 5 · 1 RTT
 -- [1] → 1 row
-WITH _p AS NOT MATERIALIZED (
-  SELECT dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
-  FROM core.dormitory
-  WHERE code = $1
-)
-SELECT _p.dormitory_id, _p.region_id, _p.code, _p.name, _p.city, _p.country, _p.timezone, _p.check_in, _p.check_out, _p.city_tax, _p.opened_on, _lat.rooms_json
-FROM _p
+SELECT dormitory.code, _inc_rooms.items
+FROM core.dormitory
 LEFT JOIN LATERAL (
-  SELECT coalesce(jsonb_agg(jsonb_build_object('number', _c.number, 'floor', _c.floor) ORDER BY _c.number ASC), '[]'::jsonb) AS rooms_json
-  FROM ops.room AS _c
-  WHERE _c.dormitory_id = _p.dormitory_id
-) AS _lat ON TRUE
-/* op:examples.dorm_lateral_rooms */
+  SELECT coalesce(jsonb_agg(jsonb_build_array(room.number, room.floor) ORDER BY room.number ASC), jsonb_build_array()) AS items
+  FROM ops.room AS room
+  WHERE room.dormitory_id = dormitory.dormitory_id
+) AS _inc_rooms ON TRUE
+WHERE dormitory.code = $1
+/* op:examples.dorm_include_rooms */

@@ -3,7 +3,7 @@
 -- Regenerate: uv run --no-sync pytest tests/docs/test_examples.py --update-examples
 -- summary: 4/6 branches (66.7%) · 6 queries · 3 branchless · 0 unprobeable · 0 probe errors
 
--- ══ query 1 · examples/testing_your_app.py:43 (verify_app_invariants) ══
+-- ══ query 1 · examples/testing_your_app.py:44 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -22,7 +22,7 @@ SELECT ARRAY[
 ]
 FROM core.dormitory;
 
--- ══ query 2 · examples/testing_your_app.py:44 (verify_app_invariants) ══
+-- ══ query 2 · examples/testing_your_app.py:45 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -41,7 +41,7 @@ SELECT ARRAY[
 ]
 FROM ops.room;
 
--- ══ query 3 · examples/testing_your_app.py:45 (verify_app_invariants) [desk.lookup_herd] ══
+-- ══ query 3 · examples/testing_your_app.py:46 (verify_app_invariants) [desk.lookup_herd] ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -62,7 +62,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 4 · examples/testing_your_app.py:120 (verify_testing_toolkit) ══
+-- ══ query 4 · examples/testing_your_app.py:123 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -73,7 +73,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 5 · examples/testing_your_app.py:128 (verify_testing_toolkit) ══
+-- ══ query 5 · examples/testing_your_app.py:131 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -85,7 +85,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 6 · examples/testing_your_app.py:129 (verify_testing_toolkit) ══
+-- ══ query 6 · examples/testing_your_app.py:132 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:

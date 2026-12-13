@@ -325,7 +325,7 @@
 /story/09_keyset_pagination_plans/#chapter-9-the-endless-guest-list
 /story/09_keyset_pagination_plans/#the-mission
 /story/09_keyset_pagination_plans/#1-keyset-pagination-that-never-slows-down
-/story/09_keyset_pagination_plans/#2-nested-child-json-with-lateral
+/story/09_keyset_pagination_plans/#2-nested-child-collections-with-selectinclude
 /story/09_keyset_pagination_plans/#what-postgresql-actually-received
 /story/10_pipelining_prepared_stream/
 /story/10_pipelining_prepared_stream/#chapter-10-harbour-wi-fi
@@ -772,9 +772,6 @@
 /reference/queries-and-dml/#lateral-lateral
 /reference/queries-and-dml/#lateralsubquery-lateralsubquery
 /reference/queries-and-dml/#lateraljoinkind-lateraljoinkind
-/reference/queries-and-dml/#lateral_json-lateral_json
-/reference/queries-and-dml/#lateral_jsonb-lateral_jsonb
-/reference/queries-and-dml/#lateraljsonb-lateraljsonb
 /reference/queries-and-dml/#joinkind-joinkind
 /reference/queries-and-dml/#rowlockwait-rowlockwait
 /reference/queries-and-dml/#union-union
@@ -941,6 +938,9 @@
 /reference/migrations-runner/#migrations-runner-ledger-exceptions
 /reference/migrations-runner/#execution-lifecycle
 /reference/migrations-runner/#apply_ddl-apply_ddl
+/reference/migrations-runner/#assert_migration_roundtrip-assert_migration_roundtrip
+/reference/migrations-runner/#backfill_batches-backfill_batches
+/reference/migrations-runner/#migrationpolicy-migrationpolicy
 /reference/migrations-runner/#baseline_schema-baseline_schema
 /reference/migrations-runner/#check_drift-check_drift
 /reference/migrations-runner/#ensure_pgdorm_schema-ensure_pgdorm_schema
@@ -1026,6 +1026,8 @@
 /reference/migrations-snapshots-and-diff/#triggersnapshot-triggersnapshot
 /reference/migrations-snapshots-and-diff/#sequencesnapshot-sequencesnapshot
 /reference/migrations-snapshots-and-diff/#enumsnapshot-enumsnapshot
+/reference/migrations-snapshots-and-diff/#partitionbounds-partitionbounds
+/reference/migrations-snapshots-and-diff/#policysnapshot-policysnapshot
 /reference/migrations-snapshots-and-diff/#objectmirrorsyncresult-objectmirrorsyncresult
 /reference/migrations-snapshots-and-diff/#objectmirrordrift-objectmirrordrift
 /reference/migrations-snapshots-and-diff/#objectmirrorcheckresult-objectmirrorcheckresult
@@ -1109,6 +1111,8 @@
 /reference/migrations-assimilation/#catalogextras-catalogextras
 /reference/migrations-assimilation/#externalplanphases-externalplanphases
 /reference/migrations-assimilation/#externalsqlexecutor-externalsqlexecutor
+/reference/migrations-assimilation/#scaffoldoptions-scaffoldoptions
+/reference/migrations-assimilation/#suggestoptions-suggestoptions
 /reference/migrations-assimilation/#onboardingreport-onboardingreport
 /reference/migrations-assimilation/#pkstrategy-pkstrategy
 /reference/migrations-assimilation/#rulecategory-rulecategory
@@ -1195,6 +1199,9 @@
 /reference/typing-and-testing/#sqlcallsite-sqlcallsite
 /reference/typing-and-testing/#sqlcoveragerecorder-sqlcoveragerecorder
 /reference/typing-and-testing/#sqlcoveragereport-sqlcoveragereport
+/reference/typing-and-testing/#make_db_fixtures-make_db_fixtures
+/reference/typing-and-testing/#sqlbranchdelta-sqlbranchdelta
+/reference/typing-and-testing/#sqlcoveragediff-sqlcoveragediff
 /reference/typing-and-testing/#sqlquerycoverage-sqlquerycoverage
 /reference/typing-and-testing/#templatedatabase-templatedatabase
 /reference/typing-and-testing/#testdb-testdb

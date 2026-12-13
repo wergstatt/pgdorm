@@ -144,7 +144,7 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
 
 <!-- dorm:wire assimilating_legacy_hostel -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 170 statements in 36 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 171 statements in 37 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/assimilating_legacy_hostel.sql
@@ -228,7 +228,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 186 rows
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
@@ -375,7 +375,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- … 128 more statements in examples/__wire__/assimilating_legacy_hostel.sql
+-- … 129 more statements in examples/__wire__/assimilating_legacy_hostel.sql
 ```
 
 </details>

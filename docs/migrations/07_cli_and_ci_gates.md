@@ -106,7 +106,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
         f"plan rc={rc_plan} steps={len(plan_json['steps'])} | "
         f"render json_ops={len(ren_manifest['ops'])} py_rc={rc_ren} ({ren_head})"
     )
-    # => plan rc=0 steps=27 | render json_ops=16 py_rc=0 (M_INIT_ACT1 = pgm.Migration()
+    # => plan rc=0 steps=28 | render json_ops=17 py_rc=0 (M_INIT_ACT1 = pgm.Migration()
 
     # 3. Sync via CLI, then inspect status + history in --json mode.
     rc_sync, out_sync = await _cli("sync", "--title", "init_act1", *common, "--json")
@@ -121,7 +121,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
         f"in_sync={stat_json['in_sync']} pending={stat_json['pending_ops']} | "
         f"history={len(hist_json)}"
     )
-    # => sync rc=0 status=APPLIED | in_sync=True pending=2 | history=1
+    # => sync rc=0 status=APPLIED | in_sync=True pending=0 | history=1
 
     # 4. Dry-run `rollback` previews automatic ledger reversal without mutating live tables.
     rc_rb, out_rb = await _cli("rollback", "--steps", "1", "--dry-run", *common, "--json")
@@ -141,7 +141,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     )
     adopt_json = json.loads(out_adopt)
     print(f"adopt apply dry-run rc={rc_adopt} steps={len(adopt_json['steps'])}")
-    # => adopt apply dry-run rc=0 steps=9
+    # => adopt apply dry-run rc=0 steps=6
 
     # 6. CI drift gate: exit 0 when clean, exit 2 the instant out-of-band DDL appears!
     rc_clean, _ = await _cli("drift", *common)

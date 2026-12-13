@@ -262,7 +262,7 @@ def tuple_(
 ) -> Expr[tuple[PgValue, ...]]: ...
 ```
 
-Used in: [Ch. 9 — The Endless Guest List](../story/09_keyset_pagination_plans.md) · [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Builds a SQL row-value tuple `(a, b, ...)` for keyset pagination comparisons (`tuple_(Booking.created_at, Booking.booking_id) > (last_ts, last_id)`). See [Keyset Pagination & Plans](../story/09_keyset_pagination_plans.md).

@@ -15,7 +15,7 @@
 ## 1. Define the `MigrationApp` and run the blue/green rollout
 
 <!-- dorm:code cookbook_rolling_blue_green_deploy#run_blue_green_deploy -->
-```python title="examples/cookbook_rolling_blue_green_deploy.py · run_blue_green_deploy" hl_lines="13 20 26 34 61"
+```python title="examples/cookbook_rolling_blue_green_deploy.py · run_blue_green_deploy" hl_lines="15 24 33 41 68"
 async def run_blue_green_deploy(pool: pg.Pool) -> None:
     dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
@@ -26,19 +26,26 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
     desk_snap = await pgm.introspect_schema(pool, "desk")
     m1 = pgm.Migration(version="20260801_000001", title="baseline_dormitory_v1", ops=())
     m2 = pgm.Migration(version="20260802_000002", title="expand_folio_views_v2", ops=())
-    applied = await pgm.upgrade_schema(pool, [m1, m2], schema=schema_name, schemas=APP.schemas)
+    applied = await pgm.upgrade_schema(
+        pool, [m1, m2], schema=schema_name, policy=pgm.MigrationPolicy(schemas=APP.schemas)
+    )
     print(f"green pod applied={[m.title for m in applied]}")
     # => green pod applied=['baseline_dormitory_v1', 'expand_folio_views_v2']
 
     # 2. Blue pod booting with [m1] fails strictly, then succeeds with allow_newer_migrations=True.
     try:
-        await pgm.upgrade_schema(pool, [m1], schema=schema_name, schemas=APP.schemas)
+        await pgm.upgrade_schema(
+            pool, [m1], schema=schema_name, policy=pgm.MigrationPolicy(schemas=APP.schemas)
+        )
     except pgm.HistoryDivergenceError:
         print("blue pod strict check: blocked by HistoryDivergenceError")
         # => blue pod strict check: blocked by HistoryDivergenceError
 
     rolled = await pgm.upgrade_schema(
-        pool, [m1], schema=schema_name, schemas=APP.schemas, allow_newer_migrations=True
+        pool,
+        [m1],
+        schema=schema_name,
+        policy=pgm.MigrationPolicy(schemas=APP.schemas, allow_newer_migrations=True),
     )
     print(f"blue pod allow_newer_migrations=True: applied={len(rolled)} (safe rolling boot)")
     # => blue pod allow_newer_migrations=True: applied=0 (safe rolling boot)

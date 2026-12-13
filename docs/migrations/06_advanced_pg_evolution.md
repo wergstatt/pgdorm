@@ -1,7 +1,7 @@
 # Chapter 6 — Wings, Policies & Living Lookups
 
 <!-- dorm:hero -->
-**Path 1 · Chapter 6** · 🕛 Year 2 · Autumn · 10:00 · ⏱ 7 min read · 🥜🥜🥜🥜◌
+**Path 1 · Chapter 6** · 🕛 Year 2 · Autumn · 10:00 · ⏱ 8 min read · 🥜🥜🥜🥜◌
 
 `SyncTypeTable` · `DEFERRABLE FKs` · `enable_rls() / create_policy()` · `PartitionBy.range()` · `order_ops_by_dependencies()`
 
@@ -133,7 +133,7 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
 `pgdorm.migrate` captures `condeferrable`, `condeferred`, `relrowsecurity`, and `pg_partitioned_table` directly from PostgreSQL's catalog so deferrable FKs, RLS enablement, and range partitions stay 100% in sync:
 
 <!-- dorm:code mig_advanced_pg_evolution#deferrable_fk_and_rls_migrations -->
-```python title="examples/mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 25 27"
+```python title="examples/mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 31 33"
 async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # Canonical Region uses a self-FK (parent_region_id -> region_id) for nested regions.
     (eu_id,) = await pool.one(
@@ -148,7 +148,10 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 
     # Apply EnableRls + CreatePolicy on canonical FrontDeskNote inside a versioned Migration!
     applied = await pgm.upgrade_schema(
-        pool, (M_RLS,), schema="ops", schemas=("core", "desk", "ops", "security")
+        pool,
+        (M_RLS,),
+        schema="ops",
+        policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops", "security")),
     )
     note_rel = await pool.read_only().one(
         pg.select(pgm.PgClass)
@@ -156,6 +159,9 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
         .where((pgm.PgNamespace.nspname == "ops") & (pgm.PgClass.relname == "front_desk_note"))
     )
     live = await pgm.introspect_schema(pool, "security")
+    ops_live = await pgm.introspect_schema(pool, "ops")
+    note_policies = ops_live.tables["front_desk_note"].policies
+    assert note_policies and isinstance(note_policies[0], pgm.PolicySnapshot)
     door_snap = live.tables["door_event"]
     print(f"rls applied={[r.slug for r in applied]} relrowsecurity={note_rel.relrowsecurity}")
     # => rls applied=['<UTC_VER>_enable_front_desk_note_rls'] relrowsecurity=True
@@ -169,7 +175,7 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 Extensions are tracked as first-class `MigrationOp`s (`pgm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** whenever a table requires one — for example, adding a `TemporalPrimaryKey` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table:
 
 <!-- dorm:code mig_advanced_pg_evolution#extensions_explicit_and_inferred -->
-```python title="examples/mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="12 18"
+```python title="examples/mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="15 21"
 async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     # 1. Explicit extension op in a versioned migration (e.g. pg_trgm, citext, ltree).
     m_ext = pgm.Migration(
@@ -178,7 +184,10 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
         ops=(pgm.CreateExtension(name="pg_trgm"),),
     )
     applied = await pgm.upgrade_schema(
-        pool, (M_RLS, m_ext), schema="ops", schemas=("core", "desk", "ops", "security")
+        pool,
+        (M_RLS, m_ext),
+        schema="ops",
+        policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops", "security")),
     )
     print(f"explicit extension applied={[r.slug for r in applied]}")
     # => explicit extension applied=['<UTC_VER>_install_pg_trgm']
@@ -194,7 +203,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
         (M_RLS, m_ext, m_rates),
         tables=WITH_RATE_TABLES,
         schema="ops",
-        schemas=("core", "desk", "ops", "security"),
+        policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops", "security")),
     )
 ```
 <!-- /dorm:code -->
@@ -203,7 +212,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_advanced_pg_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 357 statements in 59 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 376 statements in 62 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 6 statements pipelined ──
@@ -601,7 +610,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 265 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
+-- … 284 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
 ```
 
 </details>

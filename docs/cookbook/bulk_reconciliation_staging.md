@@ -92,7 +92,7 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
 ## 2. Upsert the batch watermark and promote the NOT ENFORCED FK
 
 <!-- dorm:code cookbook_bulk_reconciliation_staging#record_batch_and_enforce_fk -->
-```python title="examples/cookbook_bulk_reconciliation_staging.py · record_batch_and_enforce_fk" hl_lines="24 51"
+```python title="examples/cookbook_bulk_reconciliation_staging.py · record_batch_and_enforce_fk" hl_lines="24 56"
 async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_rows: int) -> None:
     # Upsert the batch audit row with typed Assign, excluded, and greatest for a high-water mark.
     keep_high_water: pg.Assign = ReconciliationBatch.row_count.to(
@@ -128,7 +128,12 @@ async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_
             pgm.AlterConstraintEnforced(table="reconciliation_batch", name=fk_name, enforced=True),
         ),
     )
-    await pgm.upgrade_schema(pool, (enforce_mig,), schema="desk", schemas=("core", "desk", "ops"))
+    await pgm.upgrade_schema(
+        pool,
+        (enforce_mig,),
+        schema="desk",
+        policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops")),
+    )
 
     # Confirm the promoted FK now rejects orphan dormitory_id references.
     try:
@@ -342,7 +347,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
 -- → 200 rows
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;

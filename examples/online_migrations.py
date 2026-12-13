@@ -72,7 +72,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
     replan = await pgm.plan_migration(pool, V1_TABLES)
     drift1 = await pgm.check_drift(pool, tables=V1_TABLES)
     print(f"v1 idempotent={replan.is_empty} in_sync={drift1.in_sync}")
-    # => v1 idempotent=False in_sync=True
+    # => v1 idempotent=True in_sync=True
 
     # Seed live production data before evolving v1 -> v2.
     await pool.execute(

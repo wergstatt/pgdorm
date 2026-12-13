@@ -119,25 +119,25 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `testing` | 2 | `pgdorm`, `typing` | 0 | 1.00 |
 | `pgdorm` | 1 | `runtime`, `trigger`, `view`, `routine`, `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.90 |
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `trigger`, `view`, `routine`, `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.92 |
-| `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 1 | 0.86 |
+| `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `model` | 1 | 0.88 |
 | `migrate._cli` | 8 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 1 | 0.90 |
 | `migrate._assimilate` | 16 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.82 |
-| `migrate._exec` | 8 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.70 |
-| `migrate._plan` | 19 | `migrate._catalog`, `migrate.enums`, `runtime`, `trigger`, `view`, `routine`, `model`, `enums`, `_pgdorm` | 4 | 0.69 |
-| `migrate._catalog` | 13 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.50 |
+| `migrate._exec` | 10 | `migrate._plan`, `migrate._catalog`, `runtime`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.75 |
+| `migrate._plan` | 19 | `migrate._catalog`, `migrate.enums`, `view`, `routine`, `model`, `enums`, `_pgdorm` | 4 | 0.64 |
+| `migrate._catalog` | 13 | `runtime`, `trigger`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.62 |
 | `migrate.enums` | 1 | `enums` | 5 | 0.17 |
-| `runtime` | 13 | `trigger`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 7 | 0.50 |
+| `runtime` | 17 | `trigger`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 6 | 0.54 |
 | `trigger` | 3 | `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.56 |
-| `view` | 2 | `query`, `model`, `enums`, `_pgdorm` | 4 | 0.50 |
-| `routine` | 2 | `query`, `model`, `enums`, `_pgdorm` | 4 | 0.50 |
+| `view` | 2 | `query`, `model`, `enums`, `_pgdorm` | 6 | 0.40 |
+| `routine` | 2 | `query`, `model`, `enums`, `_pgdorm` | 6 | 0.40 |
 | `plpgsql` | 3 | `query`, `model`, `_pgdorm` | 3 | 0.50 |
-| `query` | 19 | `model`, `enums`, `_pgdorm` | 10 | 0.23 |
-| `model` | 23 | `enums`, `_pgdorm` | 13 | 0.13 |
+| `query` | 21 | `model`, `enums`, `_pgdorm` | 10 | 0.23 |
+| `model` | 24 | `enums`, `_pgdorm` | 14 | 0.12 |
 | `enums` | 1 | — | 14 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (65), `pgdorm.model` (65), `pgdorm.enums` (57), `pgdorm.migrate._catalog` (42), `pgdorm.query` (27).
+**Most imported from other packages:** `pgdorm.model` (72), `pgdorm._pgdorm` (68), `pgdorm.enums` (60), `pgdorm.migrate._catalog` (43), `pgdorm.query` (32).
 
-**Widest importers:** `pgdorm.model` (19), `pgdorm.migrate._assimilate._runner` (16), `pgdorm.model._table` (15), `pgdorm.query` (13), `pgdorm.query._compile` (13).
+**Widest importers:** `pgdorm.model` (20), `pgdorm.migrate._assimilate._runner` (16), `pgdorm.model._table` (15), `pgdorm.query` (13), `pgdorm.query._compile` (13).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -151,7 +151,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm-erd` | `pgdorm-ir` | — |
 | `pgdorm-ir` | — | `sha2`, `thiserror`, `uuid` |
 | `pgdorm-py` | `pgdorm-compiler`, `pgdorm-erd`, `pgdorm-ir`, `pgdorm-wire` | `arrow`, `parking_lot`, `pyo3`, `tokio`, `uuid` |
-| `pgdorm-wire` | `pgdorm-compiler`, `pgdorm-ir` | `arrow`, `bytes`, `fallible-iterator`, `itoa`, `lru`, `parking_lot`, `postgres-protocol`, `rustls`, `ryu`, `sha2`, `thiserror`, `tokio`, `uuid` |
+| `pgdorm-wire` | `pgdorm-compiler`, `pgdorm-ir` | `arrow`, `bytes`, `fallible-iterator`, `itoa`, `lru`, `parking_lot`, `postgres-protocol`, `rustls`, `ryu`, `sha2`, `socket2`, `thiserror`, `tokio`, `uuid` |
 | `pgdorm-wirecov` | `pgdorm-compiler`, `pgdorm-ir`, `pgdorm-wire` | `bytes`, `itoa`, `parking_lot`, `postgres-protocol`, `sqlparser`, `tokio` |
 | `pgdorm-wirecov-py` | `pgdorm-compiler`, `pgdorm-ir`, `pgdorm-wire`, `pgdorm-wirecov` | `pyo3` |
 <!-- /dorm:arch -->
@@ -246,9 +246,9 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new parameter or table debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **Parameter count:** 10 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
+- **Parameter count:** 6 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 18, `_pgdorm.pyi` `object` annotations ≤ 4, `pgdorm.__all__` ≤ 196, `pgdorm.migrate.__all__` ≤ 165.
+- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 16, `_pgdorm.pyi` `object` annotations ≤ 4, `pgdorm.__all__` ≤ 194, `pgdorm.migrate.__all__` ≤ 164.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
 
 <details markdown="1">
@@ -257,12 +257,8 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 | Function | Cap |
 | :--- | ---: |
 | `pgdorm/runtime/_read_pool.py::ReadPool::connect` | 16 |
-| `pgdorm/migrate/_assimilate/_runner.py::scaffold_from_db` | 12 |
-| `pgdorm/migrate/_exec/_runner.py::upgrade_schema` | 12 |
-| `pgdorm/migrate/_exec/_runner.py::sync_schema` | 11 |
 | `pgdorm/model/_fields.py::col` | 11 |
 | `pgdorm/model/_table.py::Table::__init_subclass__` | 11 |
-| `pgdorm/migrate/_assimilate/_adoption.py::suggest_adoption_map` | 9 |
 | `pgdorm/model/_fields.py::fk` | 9 |
 | `pgdorm/model/_fields.py::self_fk` | 9 |
 | `pgdorm/runtime/_pool.py::Pool::retry_transaction` | 9 |

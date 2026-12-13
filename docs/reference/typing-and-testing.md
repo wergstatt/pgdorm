@@ -418,6 +418,21 @@ Immutable merged SQL branch coverage report supporting `format_term()`, `to_json
 ### `make_db_fixtures` {#make_db_fixtures}
 
 <!-- dorm:sig pgdorm.testing:make_db_fixtures -->
+```python title="signature"
+def make_db_fixtures(
+    tables: _SchemaInput = (),
+    *,
+    setup: _SetupCallback | None = None,
+    image: str = PG18_IMAGE,
+    command: str | None = None,
+    dsn: str | None = None,
+    pool_mode: pgdorm.enums.PoolMode = pgdorm.enums.PoolMode.DIRECT,
+    max_size: int = 4,
+    keep_on_failure: bool = False,
+) -> dict[str, object]: ...
+```
+
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 3-line `conftest.py` helper returning xdist-safe `pg_dsn`, `pg_template`, and per-test `db` pytest fixtures for a `pg.Registry` or table sequence.
@@ -425,6 +440,15 @@ Immutable merged SQL branch coverage report supporting `format_term()`, `to_json
 ### `SqlBranchDelta` {#SqlBranchDelta}
 
 <!-- dorm:sig pgdorm.typing:SqlBranchDelta -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlBranchDelta:
+    shape_hash: str
+    sql: str
+    op_tag: str | None
+    callsites: tuple[SqlCallsite, ...]
+    branch: SqlBranch
+```
 <!-- /dorm:sig -->
 
 Single branch coverage transition (`regressed`, `improved`, `added`, or `removed`) returned by `SqlCoverageReport.diff(...)`.
@@ -432,6 +456,24 @@ Single branch coverage transition (`regressed`, `improved`, `added`, or `removed
 ### `SqlCoverageDiff` {#SqlCoverageDiff}
 
 <!-- dorm:sig pgdorm.typing:SqlCoverageDiff -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlCoverageDiff:
+    baseline_pct: float
+    current_pct: float
+    delta_pct: float
+    baseline_covered: int
+    baseline_total: int
+    current_covered: int
+    current_total: int
+    newly_covered: tuple[SqlBranchDelta, ...] = ()
+    regressed: tuple[SqlBranchDelta, ...] = ()
+    new_queries: tuple[SqlQueryCoverage, ...] = ()
+    removed_queries: tuple[SqlQueryCoverage, ...] = ()
+    new_unprobeable: tuple[SqlQueryCoverage, ...] = ()
+    new_probe_errors: tuple[SqlQueryCoverage, ...] = ()
+    root: str | None = None
+```
 <!-- /dorm:sig -->
 
 Structured diff between a baseline and current `SqlCoverageReport`, backing `--pgdorm-sql-cov-baseline` and `--pgdorm-sql-cov-fail-on-regression`.
@@ -598,7 +640,7 @@ Re-export of [`pgdorm.inspect_coverage`](queries-and-dml.md#inspect_coverage) fo
 async def isolated_db(
     dsn: str,
     *,
-    tables: Sequence[AnyTable] = (),
+    tables: _SchemaInput = (),
     setup: _SetupCallback | None = None,
     template: str | None = None,
     max_size: int = 4,

@@ -284,7 +284,7 @@ async def probe_migration_framework_internals(pool: pg.Pool) -> None:
         f"branches={report.covered_branches}/{report.total_branches} ({report.coverage_pct:.1f}%) "
         f"ack={len(report.acknowledged_unprobeable_queries)} rolled={len(rolled)}"
     )
-    # => pgdorm.migrate: queries=32 branches=99/137 (72.3%) ack=1 rolled=1
+    # => pgdorm.migrate: queries=32 branches=103/143 (72.0%) ack=1 rolled=1
 
 
 async def setup(pool: pg.Pool) -> None:
