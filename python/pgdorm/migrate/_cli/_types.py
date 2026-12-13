@@ -78,6 +78,7 @@ class UpgradeCmd:
     allow_destructive: bool
     allow_breaking: bool
     allow_newer_migrations: bool = False
+    to: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

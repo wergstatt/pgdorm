@@ -1,3 +1,4 @@
+from pgdorm.migrate._exec._backfill import backfill_batches
 from pgdorm.migrate._exec._batch import HazardPolicy, ManagedScope, MigrationPolicy
 from pgdorm.migrate._exec._ledger import (
     abort_rollback,
@@ -21,6 +22,7 @@ from pgdorm.migrate._exec._rollback import (
     plan_rollback,
     rollback_schema,
 )
+from pgdorm.migrate._exec._roundtrip import assert_migration_roundtrip
 from pgdorm.migrate._exec._runner import (
     apply_ddl,
     baseline_schema,
@@ -65,6 +67,8 @@ __all__ = [
     "abort_rollback",
     "acquire_running",
     "apply_ddl",
+    "assert_migration_roundtrip",
+    "backfill_batches",
     "baseline_schema",
     "begin_rollback",
     "check_drift",

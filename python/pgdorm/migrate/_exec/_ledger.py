@@ -5,6 +5,7 @@ import json
 import os
 import socket
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from typing import assert_never
@@ -15,6 +16,7 @@ from pgdorm._pgdorm import PostgresError, RustCompiledDdl, UniqueViolationError
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
     DdlAction,
+    EnumBackfillAction,
     MigrationEventTypeEnum,
     MigrationLockError,
     MigrationModeEnum,
@@ -59,6 +61,7 @@ _PGDORM_TYPE_TABLES = tuple(t for t in PGDORM_LEDGER_TABLES if t.__pg_is_type_ta
 # undefined_table, invalid_schema_name, undefined_column: the ledger changed under this pool.
 STALE_LEDGER_SQLSTATES = frozenset({"42P01", "3F000", "42703"})
 _KNOWN_LAYOUT: WeakKeyDictionary[ReadPool, UUID] = WeakKeyDictionary()
+ACTIVE_LEASE: ContextVar[tuple[int, int] | None] = ContextVar("pgdorm_active_lease", default=None)
 
 
 @cache
@@ -170,8 +173,8 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
                         await tx._execute_ddl(d)
                     case QueryAction(query=q):
                         await tx._execute_compiled(q)
-                    case PythonAction(fn=fn):  # pragma: no cover - _pgdorm bootstrap is pure DDL
-                        await fn(tx)
+                    case PythonAction() | EnumBackfillAction():  # pragma: no cover - pure DDL
+                        raise AssertionError("Bootstrap plan contains non-DDL step")
                     case _:
                         assert_never(step.action)
         await stamp_layout(tx)
@@ -263,6 +266,19 @@ def _event_insert(
         )
         if migration_id is None
         else stmt
+    )
+
+
+async def renew_lease(pool: Pool, *, migration_id: int, lease_seconds: int = 300) -> None:
+    """Extend `lease_expires_at` on the active RUNNING migration row (1 RTT)."""
+    new_expiry = datetime.now(UTC) + timedelta(seconds=lease_seconds)
+    await pool.execute(
+        update(MigrationRecord)
+        .set(lease_expires_at=new_expiry)
+        .where(
+            (MigrationRecord.migration_id == migration_id)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING)
+        )
     )
 
 

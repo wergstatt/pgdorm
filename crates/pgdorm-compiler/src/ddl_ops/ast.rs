@@ -112,6 +112,22 @@ pub enum DdlStmt {
         for_values: Option<String>,
         is_default: bool,
     },
+    AttachPartition {
+        schema: Option<String>,
+        parent: String,
+        partition_schema: Option<String>,
+        partition: String,
+        for_values: Option<String>,
+        is_default: bool,
+    },
+    DetachPartition {
+        schema: Option<String>,
+        parent: String,
+        partition_schema: Option<String>,
+        partition: String,
+        concurrently: bool,
+        finalize: bool,
+    },
     DropTable {
         schema: Option<String>,
         table: String,

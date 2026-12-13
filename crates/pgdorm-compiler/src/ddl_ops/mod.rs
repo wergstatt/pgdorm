@@ -144,6 +144,8 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::CreateTable { .. }
         | DdlStmt::CreateTempScratch { .. }
         | DdlStmt::CreatePartition { .. }
+        | DdlStmt::AttachPartition { .. }
+        | DdlStmt::DetachPartition { .. }
         | DdlStmt::DropTable { .. }
         | DdlStmt::RenameTable { .. }
         | DdlStmt::SetTablePersistence { .. } => table::compile_schema_and_table_ddl(stmt),

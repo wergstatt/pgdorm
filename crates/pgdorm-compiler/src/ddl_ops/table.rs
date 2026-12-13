@@ -121,7 +121,74 @@ pub fn compile_create_extension(name: &str, schema: &str) -> String {
     )
 }
 
+fn compile_partition_ddl(stmt: &DdlStmt) -> Option<String> {
+    match stmt {
+        DdlStmt::CreatePartition {
+            schema,
+            parent,
+            name,
+            for_values,
+            is_default,
+        } => {
+            let clause = if *is_default {
+                "DEFAULT".to_string()
+            } else {
+                format!("FOR VALUES {}", for_values.as_deref().unwrap_or_default())
+            };
+            Some(format!(
+                "CREATE TABLE IF NOT EXISTS {} PARTITION OF {} {clause}",
+                qualify_table(schema.as_deref(), name),
+                qualify_table(schema.as_deref(), parent)
+            ))
+        }
+        DdlStmt::AttachPartition {
+            schema,
+            parent,
+            partition_schema,
+            partition,
+            for_values,
+            is_default,
+        } => {
+            let clause = if *is_default {
+                "DEFAULT".to_string()
+            } else {
+                format!("FOR VALUES {}", for_values.as_deref().unwrap_or_default())
+            };
+            Some(format!(
+                "ALTER TABLE {} ATTACH PARTITION {} {clause}",
+                qualify_table(schema.as_deref(), parent),
+                qualify_table(partition_schema.as_deref().or(schema.as_deref()), partition),
+            ))
+        }
+        DdlStmt::DetachPartition {
+            schema,
+            parent,
+            partition_schema,
+            partition,
+            concurrently,
+            finalize,
+        } => {
+            let suffix = if *finalize {
+                " FINALIZE"
+            } else if *concurrently {
+                " CONCURRENTLY"
+            } else {
+                ""
+            };
+            Some(format!(
+                "ALTER TABLE {} DETACH PARTITION {}{suffix}",
+                qualify_table(schema.as_deref(), parent),
+                qualify_table(partition_schema.as_deref().or(schema.as_deref()), partition),
+            ))
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn compile_schema_and_table_ddl(stmt: &DdlStmt) -> String {
+    if let Some(sql) = compile_partition_ddl(stmt) {
+        return sql;
+    }
     match stmt {
         DdlStmt::CreateSchema {
             schema,
@@ -150,24 +217,6 @@ pub(super) fn compile_schema_and_table_ddl(stmt: &DdlStmt) -> String {
                 "CREATE TEMP TABLE {} ({}) ON COMMIT DROP",
                 quote_ident(name),
                 format_table_body(&col_defs, &con_defs)
-            )
-        }
-        DdlStmt::CreatePartition {
-            schema,
-            parent,
-            name,
-            for_values,
-            is_default,
-        } => {
-            let clause = if *is_default {
-                "DEFAULT".to_string()
-            } else {
-                format!("FOR VALUES {}", for_values.as_deref().unwrap_or_default())
-            };
-            format!(
-                "CREATE TABLE IF NOT EXISTS {} PARTITION OF {} {clause}",
-                qualify_table(schema.as_deref(), name),
-                qualify_table(schema.as_deref(), parent)
             )
         }
         DdlStmt::DropTable {

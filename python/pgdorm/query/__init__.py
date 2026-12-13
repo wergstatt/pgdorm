@@ -18,7 +18,9 @@ from pgdorm.query._compile import (
 )
 from pgdorm.query._compile_select import (
     ScalarExpr,
+    compile_attach_partition,
     compile_create_partition,
+    compile_detach_partition,
     compile_type_table_seed,
     exists,
     in_subquery,
@@ -181,9 +183,11 @@ __all__ = [
     "coalesce",
     "col_ref",
     "compile",
+    "compile_attach_partition",
     "compile_copy_from",
     "compile_copy_to",
     "compile_create_partition",
+    "compile_detach_partition",
     "compile_lock_table_batch",
     "compile_pydantic_tuple_validator",
     "compile_stage_batch",

@@ -525,6 +525,9 @@ def _render_op_expr(op: MigrationOp) -> str:
             if op.reverse_fn is not None
             else ""
         )
-        return f"pgm.RunPython(name={op.name!r}, fn={getattr(op.fn, '__name__', op.name)}{rev})"
+        atom = ", atomic=False" if not op.atomic else ""
+        return (
+            f"pgm.RunPython(name={op.name!r}, fn={getattr(op.fn, '__name__', op.name)}{rev}{atom})"
+        )
     args = ", ".join(f"{f.name}={_render_value(getattr(op, f.name))}" for f in fields(op))
     return f"pgm.{type(op).__name__}({args})"

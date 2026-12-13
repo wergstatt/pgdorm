@@ -272,6 +272,73 @@ pub(crate) fn build_create_partition(
     })
 }
 
+#[derive(FromPyObject)]
+pub(crate) struct PyAttachPartitionSpec {
+    #[pyo3(attribute("schema"))]
+    pub schema: Option<String>,
+    #[pyo3(attribute("parent"))]
+    pub parent: String,
+    #[pyo3(attribute("partition_schema"))]
+    pub partition_schema: Option<String>,
+    #[pyo3(attribute("partition"))]
+    pub partition: String,
+    #[pyo3(attribute("for_values"))]
+    pub for_values: Option<String>,
+    #[pyo3(attribute("is_default"))]
+    pub is_default: bool,
+}
+
+pub(crate) fn build_attach_partition(spec: PyAttachPartitionSpec) -> PyResult<DdlStmt> {
+    if !spec.is_default {
+        let Some(ref fv) = spec.for_values else {
+            return Err(PyValueError::new_err(
+                "attach_partition requires either `bounds=...`/`for_values=...` or `default=True`",
+            ));
+        };
+        validate_partition_for_values(fv)?;
+    }
+    Ok(DdlStmt::AttachPartition {
+        schema: spec.schema,
+        parent: spec.parent,
+        partition_schema: spec.partition_schema,
+        partition: spec.partition,
+        for_values: spec.for_values,
+        is_default: spec.is_default,
+    })
+}
+
+#[derive(FromPyObject)]
+pub(crate) struct PyDetachPartitionSpec {
+    #[pyo3(attribute("schema"))]
+    pub schema: Option<String>,
+    #[pyo3(attribute("parent"))]
+    pub parent: String,
+    #[pyo3(attribute("partition_schema"))]
+    pub partition_schema: Option<String>,
+    #[pyo3(attribute("partition"))]
+    pub partition: String,
+    #[pyo3(attribute("concurrently"))]
+    pub concurrently: bool,
+    #[pyo3(attribute("finalize"))]
+    pub finalize: bool,
+}
+
+pub(crate) fn build_detach_partition(spec: PyDetachPartitionSpec) -> PyResult<DdlStmt> {
+    if spec.concurrently && spec.finalize {
+        return Err(PyValueError::new_err(
+            "detach_partition cannot combine `concurrently=True` and `finalize=True`",
+        ));
+    }
+    Ok(DdlStmt::DetachPartition {
+        schema: spec.schema,
+        parent: spec.parent,
+        partition_schema: spec.partition_schema,
+        partition: spec.partition,
+        concurrently: spec.concurrently,
+        finalize: spec.finalize,
+    })
+}
+
 pub(crate) fn parse_grant_scope(scope: &str) -> PyResult<GrantScope> {
     match scope {
         "schema_usage" => Ok(GrantScope::SchemaUsage),

@@ -47,6 +47,8 @@ from pgdorm.migrate._exec import (
     RollbackOptions,
     RollbackStepPlan,
     apply_ddl,
+    assert_migration_roundtrip,
+    backfill_batches,
     baseline_schema,
     check_drift,
     ensure_pgdorm_schema,
@@ -142,6 +144,7 @@ from pgdorm.migrate._plan import (
 from pgdorm.migrate._plan import (
     ObjectMirrorSyncResult as ObjectMirrorSyncResult,
 )
+from pgdorm.model import PartitionBounds
 lazy from pgdorm.migrate._assimilate import (
     LEGACY_MIGRATION_TABLES,
     ONBOARDING_RULES,
@@ -210,7 +213,8 @@ __all__ = [
     "MigrationOp", "MigrationPlan", "MigrationPolicy", "MigrationRecord", "MigrationStatus",
     "MigrationStep",
     "OnboardingReport",
-    "PartitionSnapshot", "PgClass", "PgNamespace", "PolicySnapshot", "RenameColumn",
+    "PartitionBounds", "PartitionSnapshot", "PgClass", "PgNamespace", "PolicySnapshot",
+    "RenameColumn",
     "RenameConstraint", "RenameIndex", "RenameTable", "RepackTable",
     "RestartIdentity", "RevokeSchema", "RollbackOptions", "RollbackStepPlan",
     "RunPython", "ScaffoldOptions", "ScaffoldResult", "SchemaSnapshot",
@@ -220,8 +224,8 @@ __all__ = [
     "UniqueSnapshot", "UnmanagedIndexSnapshot", "UnsafeMigrationError", "ValidateConstraint",
     "ViewSnapshot",
     "analyze_onboarding",
-    "apply_ddl", "apply_op", "apply_ops",
-    "audit_schema", "baseline_schema", "build_adoption_ops",
+    "apply_ddl", "apply_op", "apply_ops", "assert_migration_roundtrip",
+    "audit_schema", "backfill_batches", "baseline_schema", "build_adoption_ops",
     "canonicalize_snapshot_with_pg", "check_drift", "check_object_mirror",
     "compile_plan", "detect_drift", "detect_potential_renames",
     "detect_rename_impacts", "diff_snapshots", "discover_migrations",
