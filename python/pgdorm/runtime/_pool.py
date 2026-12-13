@@ -6,11 +6,18 @@ from typing import ClassVar, Literal, cast, overload
 
 from pgdorm._pgdorm import RetryablePgError, RustCompiledDdl
 from pgdorm.enums import IsolationLevel, OnCommit, PoolMode
-from pgdorm.model import AnyTable, SchemaLintError, Table, validate_schema_set
+from pgdorm.model import (
+    AnyTable,
+    FrozenRegistry,
+    Registry,
+    SchemaLintError,
+    Table,
+    validate_schema_set,
+)
 from pgdorm.query import cast as sql_cast
 from pgdorm.query import compile_create_partition, func, lit, select_expr
 from pgdorm.runtime._executors import _WriteExecutor, validate_retry_args
-from pgdorm.runtime._extensions import create_all_tables, drop_all_tables
+from pgdorm.runtime._extensions import create_all_tables, drop_all_tables, unpack_schema_targets
 from pgdorm.runtime._pipeline import Pipeline
 from pgdorm.runtime._read_pool import ReadPool
 from pgdorm.runtime._tx import ReadTransaction, Transaction, _PipelineContext, _TxContext
@@ -52,10 +59,20 @@ class Pool(_WriteExecutor, ReadPool):
             RustCompiledDdl.drop_schema(name, if_exists=if_exists, cascade=cascade)
         )
 
-    async def drop_all(self, *tables: AnyTable, cascade: bool = False) -> list[str]:
-        validate_schema_set(tables)
+    async def drop_all(
+        self, *tables: AnyTable | Registry | FrozenRegistry, cascade: bool = False
+    ) -> list[str]:
+        phys, views, routines = unpack_schema_targets(tables, method_name="drop_all")
+        validate_schema_set(phys)
         async with self.transaction() as tx:
-            return await drop_all_tables(tx, tables, search_path=self._search_path, cascade=cascade)
+            return await drop_all_tables(
+                tx,
+                phys,
+                views=views,
+                routines=routines,
+                search_path=self._search_path,
+                cascade=cascade,
+            )
 
     async def _deallocate_all(self) -> None:
         await self._rust.execute_ddl(RustCompiledDdl.deallocate_all())
@@ -63,10 +80,11 @@ class Pool(_WriteExecutor, ReadPool):
     async def _debug_leave_conn_in_tx(self) -> None:
         await self._rust._debug_leave_conn_in_tx()
 
-    async def create_all(self, *tables: AnyTable) -> list[str]:
-        validate_schema_set(tables)
+    async def create_all(self, *tables: AnyTable | Registry | FrozenRegistry) -> list[str]:
+        phys, views, routines = unpack_schema_targets(tables, method_name="create_all")
+        validate_schema_set(phys)
         if self._pool_mode is PoolMode.TRANSACTION and (
-            bad := next((t for t in tables if t.__pg_temp_mode__ is OnCommit.DELETE_ROWS), None)
+            bad := next((t for t in phys if t.__pg_temp_mode__ is OnCommit.DELETE_ROWS), None)
         ):
             raise SchemaLintError(
                 f"{bad.__name__} uses on_commit=OnCommit.DELETE_ROWS, which is "
@@ -74,7 +92,9 @@ class Pool(_WriteExecutor, ReadPool):
                 "on_commit=OnCommit.DROP instead."
             )
         async with self.transaction() as tx:
-            return await create_all_tables(tx, tables, search_path=self._search_path)
+            return await create_all_tables(
+                tx, phys, views=views, routines=routines, search_path=self._search_path
+            )
 
     async def refresh(
         self,

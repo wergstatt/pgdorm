@@ -171,7 +171,7 @@ async def test_messy_pg18_schema_bind_and_sync_roundtrip(
         ) as src_pool:
             with tempfile.TemporaryDirectory() as tmp_dir:
                 res = await pgm.scaffold_from_db(
-                    src_pool, schema=src_schema, migrations_dir=tmp_dir
+                    src_pool, schema=src_schema, options=pgm.ScaffoldOptions(migrations_dir=tmp_dir)
                 )
             app = _exec_migration_app(res.code, f"<assimilate_{suffix}>")
             if spec.has_view:

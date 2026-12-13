@@ -11,9 +11,11 @@ from pgdorm.migrate._catalog import (
     MigrationError,
     MigrationHazard,
     MigrationStep,
+    PolicySnapshot,
     PythonAction,
     QueryAction,
     SchemaSnapshot,
+    normalize_sql_expr,
     validate_sql_fragment,
 )
 from pgdorm.migrate._plan._op_base import (
@@ -451,18 +453,53 @@ class DisableRls(_TableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CreatePolicy(_TableOp):
-    op_kind: ClassVar[str] = "create_policy"
+class CreatePolicyDdlSpec:
+    schema: str
     table: str
     name: str
-    using_sql: str
+    using_sql: str | None = None
     with_check_sql: str | None = None
+    cmd: str = "ALL"
+    permissive: bool = True
+    roles: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreatePolicy(_TableOp):
+    op_kind: ClassVar[str] = "create_policy"
+    _from_dict_defaults: ClassVar[frozendict[str, object]] = frozendict(
+        {
+            "using_sql": None,
+            "with_check_sql": None,
+            "cmd": "ALL",
+            "permissive": True,
+            "roles": (),
+        }
+    )
+    table: str
+    name: str
+    using_sql: str | None = None
+    with_check_sql: str | None = None
+    cmd: str = "ALL"
+    permissive: bool = True
+    roles: tuple[str, ...] = ()
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         if (tbl := lookup_before_table(snapshot, self.table)) is None:
             return snapshot
-        policies = tuple(sorted({*tbl.policies, self.name}))
-        return with_table(snapshot, replace(tbl, policies=policies))
+        pol = PolicySnapshot(
+            name=self.name,
+            permissive=self.permissive,
+            cmd=self.cmd.upper(),
+            roles=tuple(self.roles) if self.roles else ("PUBLIC",),
+            using_sql=normalize_sql_expr(self.using_sql),
+            with_check_sql=normalize_sql_expr(self.with_check_sql),
+        )
+        kept = [p for p in tbl.policies if p.name != self.name]
+        kept.append(pol)
+        return with_table(
+            snapshot, replace(tbl, policies=tuple(sorted(kept, key=lambda p: p.name)))
+        )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.name, self.table)
@@ -472,7 +509,16 @@ class CreatePolicy(_TableOp):
         validate_sql_fragment(self.with_check_sql, label=f"policy WITH CHECK on {self.name!r}")
         eff, bare = split_table(self.table, ctx.schema)
         ddl = RustCompiledDdl.create_policy(
-            eff, bare, self.name, self.using_sql, with_check_sql=self.with_check_sql
+            CreatePolicyDdlSpec(
+                schema=eff,
+                table=bare,
+                name=self.name,
+                using_sql=self.using_sql,
+                with_check_sql=self.with_check_sql,
+                cmd=self.cmd,
+                permissive=self.permissive,
+                roles=self.roles,
+            )
         )
         return (
             self._step(
@@ -499,7 +545,7 @@ class DropPolicy(_TableOp):
         if (tbl := lookup_before_table(snapshot, self.table)) is None:
             return snapshot
         return with_table(
-            snapshot, replace(tbl, policies=tuple(p for p in tbl.policies if p != self.name))
+            snapshot, replace(tbl, policies=tuple(p for p in tbl.policies if p.name != self.name))
         )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
@@ -526,11 +572,24 @@ class DropPolicy(_TableOp):
             ),
         )
 
-    def reverse(self, before: SchemaSnapshot) -> NoReturn:
-        del before
-        raise IrreversibleMigrationError(
-            f"Operation 'drop_policy' ({self.name!r} on {self.table!r}) is irreversible "
-            "because policy USING/WITH CHECK expressions are not stored in SchemaSnapshot."
+    def reverse(self, before: SchemaSnapshot) -> tuple[CreatePolicy]:
+        tbl = require_before_table(before, self.table, self.op_kind)
+        pol = next((p for p in tbl.policies if p.name == self.name), None)
+        if pol is None or (pol.using_sql is None and pol.with_check_sql is None):
+            raise IrreversibleMigrationError(
+                f"Operation 'drop_policy' ({self.name!r} on {self.table!r}) is irreversible "
+                "because policy USING/WITH CHECK expressions are not stored in SchemaSnapshot."
+            )
+        return (
+            CreatePolicy(
+                table=self.table,
+                name=pol.name,
+                using_sql=pol.using_sql,
+                with_check_sql=pol.with_check_sql,
+                cmd=pol.cmd,
+                permissive=pol.permissive,
+                roles=() if pol.roles == ("PUBLIC",) else pol.roles,
+            ),
         )
 
 

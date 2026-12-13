@@ -44,7 +44,7 @@ def _sample_table(
     comment: str | None = None,
     rls_enabled: bool = False,
     rls_forced: bool = False,
-    policies: tuple[str, ...] = (),
+    policies: tuple[pgm.PolicySnapshot, ...] = (),
     type_seeds: tuple[tuple[str, str], ...] = (),
 ) -> pgm.TableSnapshot:
     return pgm.TableSnapshot(
@@ -572,11 +572,31 @@ def test_reverse_table_and_schema_ops() -> None:
     ]
     with pytest.raises(pgm.IrreversibleMigrationError, match="missing from before snapshot"):
         pgm.DropTable(table="missing").reverse(snap)
-    snap_with_pol = pgm.SchemaSnapshot(
-        schema="public", tables={"guest": replace(tbl, policies=("p1",))}
+    snap_with_legacy_pol = pgm.SchemaSnapshot(
+        schema="public", tables={"guest": replace(tbl, policies=(pgm.PolicySnapshot(name="p1"),))}
     )
     with pytest.raises(pgm.IrreversibleMigrationError, match="RLS policy"):
-        pgm.DropTable(table="guest").reverse(snap_with_pol)
+        pgm.DropTable(table="guest").reverse(snap_with_legacy_pol)
+    full_pol = pgm.PolicySnapshot(
+        name="p_tenant",
+        permissive=False,
+        cmd="SELECT",
+        roles=("app_reader",),
+        using_sql="true",
+    )
+    snap_with_full_pol = pgm.SchemaSnapshot(
+        schema="public", tables={"guest": replace(tbl, policies=(full_pol,))}
+    )
+    rev_full = pgm.DropTable(table="guest").reverse(snap_with_full_pol)
+    assert rev_full[-1] == pgm.CreatePolicy(
+        table="guest",
+        name="p_tenant",
+        using_sql="true",
+        with_check_sql=None,
+        cmd="SELECT",
+        permissive=False,
+        roles=("app_reader",),
+    )
     # DropTable CASCADE blocked when incoming FK or view dependency exists
     child = pgm.TableSnapshot(
         name="stay",
@@ -896,17 +916,23 @@ def test_reverse_misc_and_programmable_ops() -> None:
     assert any("REVOKE USAGE ON SCHEMA" in (s.sql or "") for s in plan_rls.steps)
 
     s_pol = pgm.CreatePolicy(table="guest", name="p1", using_sql="true").apply(s_rls)
-    assert "p1" in s_pol.tables["guest"].policies
+    assert pgm.PolicySnapshot(name="p1", using_sql="true") in s_pol.tables["guest"].policies
     assert pgm.CreatePolicy(table="missing", name="p1", using_sql="true").apply(snap) == snap
     assert pgm.CreatePolicy(table="guest", name="p1", using_sql="true").reverse(snap) == (
         pgm.DropPolicy(table="guest", name="p1", if_exists=True),
     )
-    assert (
-        "p1" not in pgm.DropPolicy(table="guest", name="p1").apply(s_pol).tables["guest"].policies
-    )
+    after_drop_pol = pgm.DropPolicy(table="guest", name="p1").apply(s_pol)
+    assert all(p.name != "p1" for p in after_drop_pol.tables["guest"].policies)
     assert pgm.DropPolicy(table="missing", name="p1").apply(snap) == snap
+    assert pgm.DropPolicy(table="guest", name="p1").reverse(s_pol) == (
+        pgm.CreatePolicy(table="guest", name="p1", using_sql="true"),
+    )
+    legacy_pol_snap = pgm.SchemaSnapshot(
+        schema="public",
+        tables={"guest": replace(s_rls.tables["guest"], policies=(pgm.PolicySnapshot(name="p1"),))},
+    )
     with pytest.raises(pgm.IrreversibleMigrationError, match="drop_policy"):
-        pgm.DropPolicy(table="guest", name="p1").reverse(s_pol)
+        pgm.DropPolicy(table="guest", name="p1").reverse(legacy_pol_snap)
 
     assert pgm.GrantSchema(schema="public", role="app").reverse(snap) == (
         pgm.RevokeSchema(schema="public", role="app"),

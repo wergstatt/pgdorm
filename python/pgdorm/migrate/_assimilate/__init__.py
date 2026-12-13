@@ -68,6 +68,7 @@ from pgdorm.migrate._assimilate._rules import (
 )
 from pgdorm.migrate._assimilate._runner import (
     ExternalSqlExecutor,
+    ScaffoldOptions,
     execute_plan_tx,
     finalize_external,
     plan_adoption,
@@ -102,6 +103,7 @@ __all__ = [
     "OnboardingRule",
     "OnboardingWorkflowStep",
     "RoutineInfo",
+    "ScaffoldOptions",
     "ScaffoldResult",
     "SequenceState",
     "SerialConversionSpec",

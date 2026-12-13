@@ -119,9 +119,11 @@ def test_scaffold_end_to_end_roundtrip_and_exec() -> None:
     audit_rep = pgm.analyze_onboarding(live, pgm.CatalogExtras())
     adoption = pgm.suggest_adoption_map(
         live,
-        candidates=audit_rep.type_table_candidates,
-        type_tables=frozenset({"order_statuses"}),
-        ignore_tables=frozenset({"django_migrations"}),
+        options=pgm.SuggestOptions(
+            candidates=audit_rep.type_table_candidates,
+            type_tables=frozenset({"order_statuses"}),
+            ignore_tables=frozenset({"django_migrations"}),
+        ),
     )
     # Also test migrate_serial_to_identity=True on `users`.
     users_m = adoption.tables["users"]
@@ -488,9 +490,11 @@ def test_modernize_and_uuidv7_surrogate_pure() -> None:
 
     adoption = pgm.suggest_adoption_map(
         snap,
-        type_tables=frozenset({"order_statuses"}),
-        modernize=True,
-        surrogate_pk=pgm.enums.SurrogatePkType.UUIDV7,
+        options=pgm.SuggestOptions(
+            type_tables=frozenset({"order_statuses"}),
+            modernize=True,
+            surrogate_pk=pgm.enums.SurrogatePkType.UUIDV7,
+        ),
     )
     assert adoption.tables["account"].migrate_serial_to_identity is True
     assert adoption.tables["account"].migrate_uuid_to_uuidv7 is False

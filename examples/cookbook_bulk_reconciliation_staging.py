@@ -144,7 +144,12 @@ async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_
             pgm.AlterConstraintEnforced(table="reconciliation_batch", name=fk_name, enforced=True),
         ),
     )
-    await pgm.upgrade_schema(pool, (enforce_mig,), schema="desk", schemas=("core", "desk", "ops"))
+    await pgm.upgrade_schema(
+        pool,
+        (enforce_mig,),
+        schema="desk",
+        policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops")),
+    )
 
     # Confirm the promoted FK now rejects orphan dormitory_id references.
     try:

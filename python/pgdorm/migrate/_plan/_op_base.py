@@ -318,7 +318,12 @@ def ident_len_hazards(name: str, table: str) -> tuple[MigrationHazard, ...]:
 def resolve_table_key(snap: SchemaSnapshot, table: str, schema: str | None = None) -> str:
     if table in snap.tables:
         return table
-    qualified = f"{schema or snap.schema}.{table}"
+    eff_schema = schema or snap.schema
+    if "." in table:
+        tbl_schema, bare = table.split(".", 1)
+        if tbl_schema == eff_schema and bare in snap.tables:
+            return bare
+    qualified = f"{eff_schema}.{table}"
     return qualified if qualified in snap.tables else table
 
 

@@ -262,10 +262,12 @@ def test_legacy_routines_body_sha256_noop(tmp_path: Path) -> None:
     legacy = pgm.legacy_routines(sql_file)
     app = pgm.MigrationApp(schemas=("public",), tables=(), routines=(legacy,))
 
-    steps1, _ = app.plan_objects()
-    assert len(steps1) == 1
-    steps2, _ = app.plan_objects(existing_functions={f"legacy:{legacy.checksum}": legacy.checksum})
-    assert steps2 == ()
+    desired = pgm.snapshot_from_tables(*app.tables, schema="public", routines=app.routines)
+    empty = pgm.SchemaSnapshot(schema="public", tables={})
+    ops1 = pgm.diff_snapshots(empty, desired)
+    assert len(ops1) == 1
+    assert isinstance(ops1[0], pgm.CreateOrReplaceFunction)
+    assert pgm.diff_snapshots(desired, desired) == ()
 
 
 def test_object_mirror_sync_and_check(tmp_path: Path) -> None:

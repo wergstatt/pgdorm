@@ -3,7 +3,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from pgdorm.enums import _require_enum
-from pgdorm.migrate._assimilate._adoption import AdoptionMap, suggest_adoption_map
+from pgdorm.migrate._assimilate._adoption import (
+    AdoptionMap,
+    SuggestOptions,
+    suggest_adoption_with_options,
+)
 from pgdorm.migrate._assimilate._codegen_columns import (
     _TableRenderCtx,
     classify_table_fks,
@@ -252,7 +256,9 @@ def scaffold_models(
     eff_adoption = (
         adoption
         if adoption is not None
-        else suggest_adoption_map(snapshot, mode=mode, enum_types=enum_types)
+        else suggest_adoption_with_options(
+            snapshot, SuggestOptions(mode=mode, enum_types=enum_types)
+        )
     )
     proj = build_scaffold_projection(snapshot, eff_adoption)
 

@@ -754,7 +754,7 @@ async def test_concurrent_index_ordering_two_phase_fk_and_rls_rollbacks(pg_db: T
             ),
         ),
     )
-    await pgm.upgrade_schema(pg_db, (m1, m2), schema=s, online=True)
+    await pgm.upgrade_schema(pg_db, (m1, m2), schema=s, policy=pgm.MigrationPolicy(online=True))
     rb_idx = await pgm.rollback_schema(
         pg_db, steps=1, schema=s, allow_destructive=True, options=pgm.RollbackOptions(online=True)
     )
@@ -771,7 +771,7 @@ async def test_concurrent_index_ordering_two_phase_fk_and_rls_rollbacks(pg_db: T
             pgm.RenameIndex(table="region", old_name="ix_reg_b", new_name="ix_reg_a"),
         ),
     )
-    await pgm.upgrade_schema(pg_db, (m1, m3), schema=s, online=True)
+    await pgm.upgrade_schema(pg_db, (m1, m3), schema=s, policy=pgm.MigrationPolicy(online=True))
     await pgm.rollback_schema(pg_db, steps=1, schema=s, options=pgm.RollbackOptions(online=True))
     assert (await pgm.check_drift(pg_db, schema=s)).in_sync
 
@@ -781,13 +781,15 @@ async def test_concurrent_index_ordering_two_phase_fk_and_rls_rollbacks(pg_db: T
         title="add_fk_online",
         ops=(pgm.AddForeignKey(table="dormitory", fk=fk),),
     )
-    applied_fk = await pgm.upgrade_schema(pg_db, (m1, m4), schema=s, online=True)
+    applied_fk = await pgm.upgrade_schema(
+        pg_db, (m1, m4), schema=s, policy=pgm.MigrationPolicy(online=True)
+    )
     fk_steps = await pgm.migration_steps(pg_db, migration_id=applied_fk[0].migration_id)
     assert [st.op_kind for st in fk_steps] == ["add_foreign_key", "validate_constraint"]
     await pgm.rollback_schema(pg_db, steps=1, schema=s, allow_breaking=True)
     assert (await pgm.check_drift(pg_db, schema=s)).in_sync
 
-    await pgm.upgrade_schema(pg_db, (m1, m4), schema=s, online=True)
+    await pgm.upgrade_schema(pg_db, (m1, m4), schema=s, policy=pgm.MigrationPolicy(online=True))
     m5 = pgm.Migration(
         version="20261210_330005",
         title="drop_fk_for_rollback",
@@ -797,7 +799,9 @@ async def test_concurrent_index_ordering_two_phase_fk_and_rls_rollbacks(pg_db: T
             ),
         ),
     )
-    await pgm.upgrade_schema(pg_db, (m1, m4, m5), schema=s, online=True, allow_breaking=True)
+    await pgm.upgrade_schema(
+        pg_db, (m1, m4, m5), schema=s, allow_breaking=True, policy=pgm.MigrationPolicy(online=True)
+    )
     await pgm.rollback_schema(pg_db, steps=1, schema=s, options=pgm.RollbackOptions(online=True))
     assert (await pgm.check_drift(pg_db, schema=s)).in_sync
 
@@ -828,12 +832,15 @@ async def test_concurrent_index_ordering_two_phase_fk_and_rls_rollbacks(pg_db: T
 
     m8 = pgm.Migration(
         version="20261210_330008",
-        title="drop_policy_irreversible",
+        title="drop_policy_reversible",
         ops=(pgm.DropPolicy(table="region", name="p_reg_iso"),),
     )
     await pgm.upgrade_schema(pg_db, (m1, m4, m6, m8), schema=s, allow_breaking=True)
-    with pytest.raises(pgm.IrreversibleMigrationError, match="drop_policy"):
-        await pgm.plan_rollback(pg_db, steps=1, schema=s)
+    rb_plan = await pgm.plan_rollback(pg_db, steps=1, schema=s)
+    assert len(rb_plan) == 1
+    await pgm.rollback_schema(pg_db, steps=1, schema=s)
+    snap_restored = await pgm.introspect_schema(pg_db, s)
+    assert any(p.name == "p_reg_iso" for p in snap_restored.tables["region"].policies)
 
 
 async def test_run_python_failure_concurrent_rollback_toctou_and_root_extensions(

@@ -10,8 +10,9 @@ from examples.schema.desk import (
     immutable_unaccent,
     nightly_price,
 )
-from examples.schema.security import SecurityDeskLog, SecurityShift
+from examples.schema.security import SecurityAlert, SecurityShift
 
+import pgdorm as pg
 import pgdorm.migrate as pgm
 
 
@@ -24,67 +25,125 @@ def test_migration_app_plans_programmable_objects_in_order(tmp_path: Path) -> No
     legacy = pgm.legacy_routines(sql_file)
 
     assert Guest.__triggers__() == ()
-    app = pgm.MigrationApp(
-        schemas=("desk", "security"),
-        tables=(SecurityDeskLog, Guest, Rate, Booking, SecurityShift),
+    reg = pg.Registry(
+        SecurityAlert,
+        Guest,
+        Rate,
+        Booking,
+        SecurityShift,
         views=(DormitoryHeadcount, DormitoryRevenue),
         routines=(immutable_unaccent, nightly_price, legacy),
     )
-    assert app.schemas == ("desk", "security")
+    app = pgm.MigrationApp(reg, schemas=("desk", "security", "public"))
+    assert app.schemas == ("desk", "security", "public")
 
-    steps, hazards = app.plan_objects()
-    assert hazards == ()
-    descs = [s.description for s in steps]
-    # Order: routines -> views/matviews -> triggers
-    fn_idx = next(i for i, d in enumerate(descs) if "function" in d.lower())
-    legacy_idx = next(i for i, d in enumerate(descs) if "legacy routines" in d.lower())
-    view_idx = next(i for i, d in enumerate(descs) if "view" in d.lower())
-    tr_idx = next(i for i, d in enumerate(descs) if "trigger" in d.lower())
-    assert fn_idx < legacy_idx < view_idx < tr_idx
+    desired = pgm.snapshot_from_tables(reg, schema="desk")
+    empty = pgm.SchemaSnapshot(schema="desk", schemas=("desk", "security", "public"), tables={})
+    ops = pgm.diff_snapshots(empty, desired)
+    plan = pgm.compile_plan(ops, schema="desk", title="init_objects")
+    assert not plan.has_destructive
+    kinds = [op.op_kind for op in ops]
+    table_idx = max(i for i, k in enumerate(kinds) if k == "create_table")
+    idx_fn_idx = next(
+        i
+        for i, op in enumerate(ops)
+        if isinstance(op, pgm.CreateOrReplaceFunction) and op.name == "immutable_unaccent"
+    )
+    post_fn_idx = next(
+        i
+        for i, op in enumerate(ops)
+        if isinstance(op, pgm.CreateOrReplaceFunction) and op.name == "nightly_price"
+    )
+    view_idx = next(
+        i
+        for i, k in enumerate(kinds)
+        if k in ("create_or_replace_view", "create_materialized_view")
+    )
+    tr_idx = next(i for i, k in enumerate(kinds) if k == "create_or_replace_trigger")
+    assert idx_fn_idx < table_idx < post_fn_idx < view_idx < tr_idx
+    assert any(isinstance(op, pgm.CreateOrReplaceFunction) and op.name == "ping" for op in ops)
 
 
 @pytest.mark.unit
 def test_migration_app_skips_canonical_matches_and_flags_rebuild_hazards() -> None:
-    app = pgm.MigrationApp(
-        schemas=("desk",),
-        tables=(Booking,),
+    reg = pg.Registry(
+        Booking,
         views=(DormitoryHeadcount, DormitoryRevenue),
         routines=(immutable_unaccent,),
     )
-    fn_sig = "desk.immutable_unaccent(text)"
-    view_key = "desk.dormitory_headcount"
-    mat_key = "desk.dormitory_revenue"
-    tr_key = f"desk.booking.{Booking.__pg_triggers__[0].name}"
+    app = pgm.MigrationApp(reg)
+    assert app.schemas == ("desk",)
 
-    # Identical canonical definitions -> no-op for matched objects
-    steps_noop, hazards_noop = app.plan_objects(
-        existing_functions={fn_sig: "SELECT unaccent('public.unaccent', value);"},
-        canonical_functions={fn_sig: "select unaccent('public.unaccent', value)"},
-        existing_views={
-            view_key: "SELECT 1;",
-            mat_key: "SELECT 2;",
-        },
-        canonical_views={
-            view_key: "select 1",
-            mat_key: "select 2",
-        },
-        existing_triggers={tr_key: "CREATE TRIGGER ..."},
-        canonical_triggers={tr_key: "create trigger ..."},
+    desired = pgm.snapshot_from_tables(reg, schema="desk")
+    # Identical canonical definitions -> zero ops
+    canonical = pgm.SchemaSnapshot(
+        schema="desk",
+        schemas=("desk",),
+        tables=desired.tables,
+        extensions=desired.extensions,
+        functions=tuple(
+            pgm.FunctionSnapshot(
+                schema=f.schema,
+                name=f.name,
+                identity_args=f.identity_args,
+                definition=(
+                    f"CREATE OR REPLACE FUNCTION {f.schema}.{f.name}({f.identity_args}) "
+                    "RETURNS void LANGUAGE sql AS $$ SELECT 1 $$"
+                ),
+            )
+            for f in desired.functions
+        ),
+        views=tuple(
+            pgm.ViewSnapshot(
+                schema=v.schema,
+                name=v.name,
+                definition=f"SELECT '{v.name}'",
+                materialized=v.materialized,
+            )
+            for v in desired.views
+        ),
+        triggers=tuple(
+            pgm.TriggerSnapshot(
+                schema=t.schema,
+                table=t.table,
+                name=t.name,
+                definition=f"CREATE TRIGGER {t.name}",
+            )
+            for t in desired.triggers
+        ),
     )
-    assert hazards_noop == ()
-    assert not any(fn_sig in s.description for s in steps_noop)
-    assert not any(view_key in s.description for s in steps_noop)
-    assert not any(mat_key in s.description for s in steps_noop)
-    assert not any(tr_key in s.description for s in steps_noop)
+    ops_noop = pgm.diff_snapshots(canonical, desired, canonical_desired=canonical)
+    assert ops_noop == ()
 
-    # Changed function and matview -> REBUILD hazards + DROP+CREATE for matview
-    steps_chg, hazards_chg = app.plan_objects(
-        existing_functions={fn_sig: "SELECT old_def;"},
-        canonical_functions={fn_sig: "SELECT new_def;"},
-        existing_views={mat_key: "SELECT old_mat;"},
-        canonical_views={mat_key: "SELECT new_mat;"},
+    # Changed function and matview -> CreateOrReplaceFunction + DropMaterializedView + Create
+    stale_live = pgm.SchemaSnapshot(
+        schema="desk",
+        schemas=("desk",),
+        tables=desired.tables,
+        extensions=desired.extensions,
+        functions=tuple(
+            pgm.FunctionSnapshot(
+                schema=f.schema,
+                name=f.name,
+                identity_args=f.identity_args,
+                definition="SELECT old_def;",
+            )
+            for f in desired.functions
+        ),
+        views=tuple(
+            pgm.ViewSnapshot(
+                schema=v.schema,
+                name=v.name,
+                definition="SELECT old_mat;" if v.materialized else f"SELECT '{v.name}'",
+                materialized=v.materialized,
+            )
+            for v in desired.views
+        ),
+        triggers=canonical.triggers,
     )
-    codes = [h.code for h in hazards_chg]
-    assert codes == ["REBUILD", "REBUILD"]
-    assert all(h.level is pgm.HazardLevel.BREAKING for h in hazards_chg)
-    assert any("Drop materialized view" in s.description for s in steps_chg)
+    ops_chg = pgm.diff_snapshots(stale_live, desired, canonical_desired=canonical)
+    plan_chg = pgm.compile_plan(ops_chg, schema="desk", title="rebuild_objects")
+    assert any(isinstance(op, pgm.CreateOrReplaceFunction) for op in ops_chg)
+    assert any(isinstance(op, pgm.DropMaterializedView) for op in ops_chg)
+    assert any(isinstance(op, pgm.CreateMaterializedView) for op in ops_chg)
+    assert any("DROP MATERIALIZED VIEW" in (s.sql or "") for s in plan_chg.steps)

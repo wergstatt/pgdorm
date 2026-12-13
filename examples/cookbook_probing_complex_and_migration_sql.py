@@ -261,7 +261,12 @@ async def probe_migration_framework_internals(pool: pg.Pool) -> None:
             title="baseline_desk",
             as_of=m1,
         )
-        await pgm.upgrade_schema(pool, (m1, m2), schema="desk", schemas=("core", "desk", "ops"))
+        await pgm.upgrade_schema(
+            pool,
+            (m1, m2),
+            schema="desk",
+            policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops")),
+        )
         rolled = await pgm.rollback_schema(
             pool,
             steps=1,

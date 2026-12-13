@@ -2,10 +2,21 @@ import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
-from pgdorm._pgdorm import RustCompiledDdl, ddl_as_query
+from pgdorm._pgdorm import RustCompiledDdl, create_extension_ddl, ddl_as_query
 from pgdorm.enums import IndexMethod, IndexOrder
-from pgdorm.migrate._catalog._from_pg import strip_check_wrapper
-from pgdorm.migrate._catalog._models import IndexSnapshot, TableSnapshot, normalize_sql_expr
+from pgdorm.migrate._catalog._from_pg import introspect_schemas, strip_check_wrapper
+from pgdorm.migrate._catalog._models import (
+    CheckSnapshot,
+    DdlColSpec,
+    FunctionSnapshot,
+    IndexSnapshot,
+    TableSnapshot,
+    TemporalSnapshot,
+    TriggerSnapshot,
+    UniqueSnapshot,
+    ViewSnapshot,
+    normalize_sql_expr,
+)
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAttrdef,
     PgAttribute,
@@ -22,7 +33,7 @@ from pgdorm.migrate._catalog._pooler import (
     pooler_search_path,
 )
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
-from pgdorm.model import SchemaLintError
+from pgdorm.model import EXTENSION_SCHEMA, DdlFkSpec, SchemaLintError
 from pgdorm.query import ResultRow, func, select
 from pgdorm.runtime import Pool
 
@@ -414,13 +425,224 @@ async def _fetch_uncached_canon(
     return fetched
 
 
+class _CanonRollbackError(Exception):
+    pass
+
+
+def _abort_canon() -> None:
+    raise _CanonRollbackError
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _CanonTableSpec:
+    schema: str
+    name: str
+    columns: Sequence[DdlColSpec]
+    pk_columns: list[str]
+    uniques: Sequence[UniqueSnapshot] = ()
+    temporals: Sequence[TemporalSnapshot] = ()
+    fks: Sequence[DdlFkSpec] = ()
+    checks: Sequence[CheckSnapshot] = ()
+    partition_by: None = None
+
+
+_PLAIN_TRG_RE = re.compile(r"^(\s*CREATE)(\s+TRIGGER\b)", re.IGNORECASE)
+
+
+def _index_func_names(desired: SchemaSnapshot) -> frozenset[str]:
+    names: set[str] = set()
+    for tbl in desired.tables.values():
+        for idx in tbl.indexes:
+            for expr in idx.exprs:
+                if expr:
+                    names.update(fn for _, fn in extract_default_func_names(expr))
+    return frozenset(names)
+
+
+def _append_prog_index_ddls(
+    desired: SchemaSnapshot, declared_funcs: frozenset[str], ddls: list[RustCompiledDdl]
+) -> set[tuple[str, str]]:
+    """Emit functional indexes skipped by temp-table canon so PG canonicalizes exprs + opclass."""
+    created: set[tuple[str, str]] = set()
+    for tname, tbl in desired.tables.items():
+        t_schema = tbl.schema or desired.schema
+        for idx in tbl.indexes:
+            if not any(idx.exprs) or can_canon_index_exprs(idx.exprs, declared_funcs):
+                continue
+            ddls.append(
+                RustCompiledDdl.create_index(
+                    CreateIndexDdlSpec(
+                        schema=t_schema,
+                        table=tbl.name,
+                        name=idx.name,
+                        columns=list(idx.columns),
+                        unique=idx.unique,
+                        nulls_not_distinct=idx.nulls_not_distinct,
+                        where_sql=idx.where_sql,
+                        using=IndexMethod(idx.using.lower()) if idx.using else None,
+                        opclass=idx.opclass,
+                        exprs=list(idx.exprs),
+                    )
+                )
+            )
+            created.add((tname, idx.name))
+    return created
+
+
+def _canon_programmable_ddls(
+    desired: SchemaSnapshot, installed_extensions: frozenset[str] | None
+) -> tuple[list[RustCompiledDdl], set[tuple[str, str]]]:
+    ddls: list[RustCompiledDdl] = []
+    if installed_extensions is not None:
+        ddls.extend(
+            create_extension_ddl(ext, EXTENSION_SCHEMA)
+            for ext in desired.extensions
+            if ext not in installed_extensions
+        )
+    all_schemas = sorted(
+        {
+            *desired.schemas,
+            *(t.schema or desired.schema for t in desired.tables.values()),
+            *(f.schema for f in desired.functions),
+            *(v.schema for v in desired.views),
+            *(tr.schema for tr in desired.triggers),
+        }
+    )
+    ddls.extend(
+        RustCompiledDdl.create_schema(sch, if_not_exists=True)
+        for sch in all_schemas
+        if sch != "public"
+    )
+    idx_fns = _index_func_names(desired)
+    pre_fns = [fn for fn in desired.functions if fn.name.lower() in idx_fns]
+    post_fns = [fn for fn in desired.functions if fn.name.lower() not in idx_fns]
+    ddls.extend(RustCompiledDdl.legacy_routine(fn.definition) for fn in pre_fns)
+    for tbl in desired.tables.values():
+        cols = [
+            DdlColSpec(name=c.name, pg_type=c.pg_type, nullable=c.nullable) for c in tbl.columns
+        ]
+        ddls.append(
+            RustCompiledDdl.create_table(
+                _CanonTableSpec(
+                    schema=tbl.schema or desired.schema,
+                    name=tbl.name,
+                    columns=cols,
+                    pk_columns=list(tbl.pk_columns()),
+                )
+            )
+        )
+    declared_funcs = frozenset(fn.name.lower() for fn in desired.functions)
+    canon_idxs = _append_prog_index_ddls(desired, declared_funcs, ddls)
+    ddls.extend(RustCompiledDdl.legacy_routine(fn.definition) for fn in post_fns)
+    for v in desired.views:
+        if v.materialized:
+            ddls.append(
+                RustCompiledDdl.drop_materialized_view(
+                    v.schema, v.name, if_exists=True, cascade=True
+                )
+            )
+            ddls.append(
+                RustCompiledDdl.create_materialized_view(
+                    v.schema, v.name, v.definition, with_data=False, if_not_exists=False
+                )
+            )
+        else:
+            ddls.append(RustCompiledDdl.drop_view(v.schema, v.name, if_exists=True, cascade=True))
+            ddls.append(
+                RustCompiledDdl.create_view(v.schema, v.name, v.definition, or_replace=True)
+            )
+    for tr in desired.triggers:
+        stmt = _PLAIN_TRG_RE.sub(r"\1 OR REPLACE\2", tr.definition, count=1)
+        ddls.append(RustCompiledDdl.legacy_routine(stmt))
+    return ddls, canon_idxs
+
+
+def _merge_canon_indexes(
+    desired: SchemaSnapshot, live: SchemaSnapshot, canon_idxs: set[tuple[str, str]]
+) -> Mapping[str, TableSnapshot]:
+    if not canon_idxs:
+        return desired.tables
+    new_tables = dict(desired.tables)
+    for tname, tbl in desired.tables.items():
+        live_tbl = live.tables.get(tname) or live.tables.get(
+            f"{tbl.schema or desired.schema}.{tbl.name}"
+        )
+        if live_tbl is None:
+            continue
+        live_by_name = {i.name: i for i in live_tbl.indexes}
+        updated_idxs = tuple(
+            replace(
+                idx,
+                exprs=live_by_name[idx.name].exprs or idx.exprs,
+                opclass=live_by_name[idx.name].opclass,
+            )
+            if (tname, idx.name) in canon_idxs and idx.name in live_by_name
+            else idx
+            for idx in tbl.indexes
+        )
+        new_tables[tname] = replace(tbl, indexes=updated_idxs)
+    return frozendict(new_tables)
+
+
+def _merge_canon_programmable(
+    desired: SchemaSnapshot, live: SchemaSnapshot, canon_idxs: set[tuple[str, str]]
+) -> SchemaSnapshot:
+    fn_by_key = {f.key: f for f in live.functions}
+    v_by_key = {v.key: v for v in live.views}
+    tr_by_key = {tr.key: tr for tr in live.triggers}
+    new_fns: list[FunctionSnapshot] = [fn_by_key.get(f.key, f) for f in desired.functions]
+    new_views: list[ViewSnapshot] = [v_by_key.get(v.key, v) for v in desired.views]
+    new_trgs: list[TriggerSnapshot] = [tr_by_key.get(tr.key, tr) for tr in desired.triggers]
+    return replace(
+        desired,
+        tables=_merge_canon_indexes(desired, live, canon_idxs),
+        functions=tuple(sorted(new_fns, key=lambda f: f.key)),
+        views=tuple(sorted(new_views, key=lambda v: v.key)),
+        triggers=tuple(sorted(new_trgs, key=lambda tr: tr.key)),
+    )
+
+
+async def _canonicalize_programmable_objects(
+    pool: Pool,
+    desired: SchemaSnapshot,
+    *,
+    installed_extensions: frozenset[str] | None,
+) -> SchemaSnapshot:
+    if not (desired.functions or desired.views or desired.triggers):
+        return desired
+    ddls, canon_idxs = _canon_programmable_ddls(desired, installed_extensions)
+    target_schemas = tuple(
+        sorted(
+            {
+                desired.schema,
+                *desired.schemas,
+                *(f.schema for f in desired.functions),
+                *(v.schema for v in desired.views),
+                *(tr.schema for tr in desired.triggers),
+            }
+        )
+    )
+    canon_live: SchemaSnapshot | None = None
+    try:
+        async with pool.transaction(local_settings=pooler_search_path(pool)) as tx:
+            async with tx.pipeline(commit=False) as pipe:
+                for ddl in ddls:
+                    pipe._add_compiled(ddl_as_query(ddl))
+            canon_live = await introspect_schemas(tx, target_schemas, default_schema=desired.schema)
+            _abort_canon()
+    except _CanonRollbackError:
+        pass
+    assert canon_live is not None
+    return _merge_canon_programmable(desired, canon_live, canon_idxs)
+
+
 async def canonicalize_snapshot_with_pg(
     pool: Pool,
     desired: SchemaSnapshot,
     *,
     installed_extensions: frozenset[str] | None = None,
 ) -> SchemaSnapshot:
-    """Canonicalize CHECK/DEFAULT/generated/index expressions on the server in 1 RTT."""
+    """Canonicalize CHECK/DEFAULT/generated/index and programmable expressions on PG."""
     targets = [
         (tname, tbl)
         for tname, tbl in desired.tables.items()
@@ -431,29 +653,30 @@ async def canonicalize_snapshot_with_pg(
             for idx in tbl.indexes
         )
     ]
-    if not targets:
-        return desired
+    out = desired
+    if targets:
+        ver, search_path = pool.server_version_num, pool._search_path or ""
+        has_pg_trgm = installed_extensions is None or "pg_trgm" in installed_extensions
+        results: dict[str, _CanonTableResult] = {}
+        uncached: list[tuple[str, TableSnapshot, _CanonCacheKey]] = []
+        for tname, tbl in targets:
+            cache_key = (ver, search_path, desired.schema, has_pg_trgm, _table_ddl_key(tbl))
+            if (cached := _CANON_CACHE.get(cache_key)) is not None:
+                results[tname] = cached
+            else:
+                uncached.append((tname, tbl, cache_key))
 
-    ver, search_path = pool.server_version_num, pool._search_path or ""
-    has_pg_trgm = installed_extensions is None or "pg_trgm" in installed_extensions
-    results: dict[str, _CanonTableResult] = {}
-    uncached: list[tuple[str, TableSnapshot, _CanonCacheKey]] = []
-    for tname, tbl in targets:
-        cache_key = (ver, search_path, desired.schema, has_pg_trgm, _table_ddl_key(tbl))
-        if (cached := _CANON_CACHE.get(cache_key)) is not None:
-            results[tname] = cached
-        else:
-            uncached.append((tname, tbl, cache_key))
-
-    if uncached:
-        declared_funcs = frozenset(fn.name.lower() for fn in desired.functions)
-        results.update(
-            await _fetch_uncached_canon(
-                pool, uncached, desired.schema, declared_funcs, has_pg_trgm=has_pg_trgm
+        if uncached:
+            declared_funcs = frozenset(fn.name.lower() for fn in desired.functions)
+            results.update(
+                await _fetch_uncached_canon(
+                    pool, uncached, desired.schema, declared_funcs, has_pg_trgm=has_pg_trgm
+                )
             )
-        )
-
-    return _apply_canon_results(desired, results)
+        out = _apply_canon_results(desired, results)
+    return await _canonicalize_programmable_objects(
+        pool, out, installed_extensions=installed_extensions
+    )
 
 
 def extract_default_func_names(default_sql: str) -> tuple[tuple[str | None, str], ...]:

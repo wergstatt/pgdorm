@@ -15,6 +15,7 @@ from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
     FkSnapshot,
     PartitionSnapshot,
+    PolicySnapshot,
     TableSnapshot,
     TemporalSnapshot,
     TriggerSnapshot,
@@ -31,6 +32,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgNamespace,
     PgPartitionedTable,
     PgPolicy,
+    PgRoles,
     PgTrigger,
     PgType,
 )
@@ -46,7 +48,7 @@ from pgdorm.migrate._catalog._pooler import (
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.migrate._catalog._view_deps import build_view_deps_query, parse_view_deps
 from pgdorm.model import AnyTable
-from pgdorm.query import ResultRow, func, lit, select
+from pgdorm.query import ResultRow, cast, func, lit, select
 from pgdorm.runtime import PipeHandle, Pool, Transaction
 
 __all__ = ["introspect_schema", "introspect_schemas", "strip_check_wrapper"]
@@ -57,6 +59,9 @@ _CHECK_WRAP_RE = re.compile(
 )
 _WITHOUT_OVERLAPS_RE = re.compile(r"WITHOUT\s+OVERLAPS", re.IGNORECASE)
 _PART_STRATEGIES = frozendict({"r": "RANGE", "l": "LIST", "h": "HASH"})
+_POLCMD_LABELS = frozendict(
+    {"*": "ALL", "r": "SELECT", "a": "INSERT", "w": "UPDATE", "d": "DELETE"}
+)
 
 type TableConstraints = tuple[
     tuple[FkSnapshot, ...],
@@ -114,7 +119,7 @@ class _CatalogLookup:
     user_type_nsp: Mapping[int, str]
     live_seeds: Mapping[tuple[str, str], tuple[tuple[str, str], ...]]
     tbl_comments: Mapping[int, str | None]
-    policies_by_rel: Mapping[int, tuple[str, ...]]
+    policies_by_rel: Mapping[int, tuple[PolicySnapshot, ...]]
 
 
 def _build_table_constraints(rel_oid: int, lookup: _CatalogLookup) -> TableConstraints:
@@ -304,11 +309,38 @@ def _build_triggers(
     return tuple(sorted(out, key=lambda tr: tr.key))
 
 
-def _collect_policies(rows: Sequence[ResultRow]) -> dict[int, tuple[str, ...]]:
-    policies_raw: dict[int, list[str]] = defaultdict(list)
-    for relid_r, polname_r in rows:
-        policies_raw[as_int(relid_r)].append(str(polname_r))
-    return {k: tuple(v) for k, v in policies_raw.items()}
+async def _resolve_policy_roles(
+    conn: Pool | Transaction, rows: Sequence[ResultRow]
+) -> dict[int, str]:
+    role_oids = sorted({oid for row in rows for oid in as_int_list(row[6]) if oid > 0})
+    if not role_oids:
+        return {}
+    role_rows = await conn.all(
+        select(PgRoles).columns(PgRoles.oid, PgRoles.rolname).where(PgRoles.oid.in_any(role_oids))
+    )
+    return {as_int(r[0]): str(r[1]) for r in role_rows}
+
+
+def _collect_policies(
+    rows: Sequence[ResultRow], role_names: Mapping[int, str]
+) -> dict[int, tuple[PolicySnapshot, ...]]:
+    policies_raw: dict[int, list[PolicySnapshot]] = defaultdict(list)
+    for relid_r, polname_r, polcmd_r, perm_r, qual_r, wc_r, roles_r in rows:
+        oids = as_int_list(roles_r)
+        roles = tuple("PUBLIC" if oid == 0 else role_names.get(oid, str(oid)) for oid in oids) or (
+            "PUBLIC",
+        )
+        policies_raw[as_int(relid_r)].append(
+            PolicySnapshot(
+                name=str(polname_r),
+                permissive=bool(perm_r),
+                cmd=_POLCMD_LABELS.get(str(polcmd_r), str(polcmd_r).upper()),
+                roles=roles,
+                using_sql=normalize_sql_expr(str(qual_r)) if qual_r is not None else None,
+                with_check_sql=normalize_sql_expr(str(wc_r)) if wc_r is not None else None,
+            )
+        )
+    return {k: tuple(sorted(v, key=lambda p: p.name)) for k, v in policies_raw.items()}
 
 
 async def _introspect_target_schemas(
@@ -328,11 +360,12 @@ async def _introspect_target_schemas(
     if multi_schema and not disc.existing:
         return SchemaSnapshot(schema=default_schema, schemas=(), tables={}, extensions=())
 
+    existing_schemas = disc.existing if (multi_schema or default_schema != "public") else ()
     target_rels = _filter_target_rels(disc.rels, ignore_tables, disc.ext_owners)
     if not target_rels:
         return SchemaSnapshot(
             schema=default_schema,
-            schemas=disc.existing if multi_schema else (),
+            schemas=existing_schemas,
             tables={},
             extensions=disc.extensions,
             functions=disc.functions,
@@ -462,7 +495,15 @@ async def _introspect_target_schemas(
         )
         h_policies = pipe.add(
             select(PgPolicy)
-            .columns(PgPolicy.polrelid, PgPolicy.polname)
+            .columns(
+                PgPolicy.polrelid,
+                PgPolicy.polname,
+                PgPolicy.polcmd,
+                PgPolicy.polpermissive,
+                func("pg_catalog.pg_get_expr", PgPolicy.polqual, PgPolicy.polrelid),
+                func("pg_catalog.pg_get_expr", PgPolicy.polwithcheck, PgPolicy.polrelid),
+                cast(PgPolicy.polroles, "int8[]"),
+            )
             .where(PgPolicy.polrelid.in_any(table_oids))
             .order_by(PgPolicy.polname.asc())
         )
@@ -484,8 +525,10 @@ async def _introspect_target_schemas(
             )
 
     con_rows = h_cons.all()
+    pol_rows = h_policies.all()
     attname_by_rel, attrs_by_rel = _index_attr_rows(h_attrs.all())
     await _resolve_external_fk_targets(conn, con_rows, rel_name_by_oid, attname_by_rel)
+    role_names = await _resolve_policy_roles(conn, pol_rows)
 
     pk_order, pk_names, nn_by_col, cons_by_rel, con_idx_oids = index_constraints(con_rows)
     idxs_by_rel, nnd_by_idx_oid = index_rows_by_rel(h_idxs.all(), con_idx_oids, disc.ext_owners)
@@ -509,7 +552,7 @@ async def _introspect_target_schemas(
             key: tuple(sorted((str(r[0]), str(r[1])) for r in h.all())) for key, h in seed_handles
         },
         tbl_comments=tbl_comments,
-        policies_by_rel=_collect_policies(h_policies.all()),
+        policies_by_rel=_collect_policies(pol_rows, role_names),
     )
     tables = {
         (f"{rel.schema}.{rel.relname}" if multi_schema else rel.relname): _build_table_snapshot(
@@ -519,7 +562,7 @@ async def _introspect_target_schemas(
     }
     return SchemaSnapshot(
         schema=default_schema,
-        schemas=disc.existing if multi_schema else (),
+        schemas=existing_schemas,
         tables=tables,
         view_dependencies=parse_view_deps(h_vdeps.all(), rel_name_by_oid, attname_by_rel),
         extensions=disc.extensions,

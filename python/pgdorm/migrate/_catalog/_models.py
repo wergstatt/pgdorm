@@ -552,6 +552,28 @@ class PartitionSnapshot(_ToDictMixin):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class PolicySnapshot(_ToDictMixin):
+    """Full PostgreSQL row-level security policy snapshot enabling reversible drops."""
+
+    name: str
+    permissive: bool = True
+    cmd: str = "ALL"
+    roles: tuple[str, ...] = ("PUBLIC",)
+    using_sql: str | None = None
+    with_check_sql: str | None = None
+
+
+def _parse_policies(raw: JsonValue) -> tuple[PolicySnapshot, ...]:
+    out: list[PolicySnapshot] = []
+    for item in _as_seq(raw, "policies"):
+        if isinstance(item, str):
+            out.append(PolicySnapshot(name=item))
+        else:
+            out.append(PolicySnapshot.from_dict(_as_mapping(item, "policies")))
+    return tuple(sorted(out, key=lambda p: p.name))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class TableSnapshot(_ToDictMixin):
     name: str
     schema: str | None = None
@@ -571,7 +593,7 @@ class TableSnapshot(_ToDictMixin):
     comment: str | None = None
     rls_enabled: bool = False
     rls_forced: bool = False
-    policies: tuple[str, ...] = ()
+    policies: tuple[PolicySnapshot, ...] = ()
 
     def pk_columns(self) -> tuple[str, ...]:
         return self.primary_key_columns or tuple(c.name for c in self.columns if c.primary_key)
@@ -610,7 +632,7 @@ class TableSnapshot(_ToDictMixin):
             comment=_opt_str(data.get("comment")),
             rls_enabled=bool(data.get("rls_enabled", False)),
             rls_forced=bool(data.get("rls_forced", False)),
-            policies=_str_tuple(data.get("policies", ())),
+            policies=_parse_policies(data.get("policies", ())),
         )
 
 

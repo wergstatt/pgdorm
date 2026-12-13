@@ -15,7 +15,7 @@ from pgdorm.migrate._plan._manifest import (
     render_python_migration,
     verify_migration_chain,
 )
-from pgdorm.migrate._plan._objects import (
+from pgdorm.migrate._plan._mirror import (
     ObjectMirrorCheckResult,
     ObjectMirrorDrift,
     ObjectMirrorSyncResult,

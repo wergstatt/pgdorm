@@ -44,6 +44,7 @@ from pgdorm.migrate._plan._op_base import (
     with_table,
 )
 from pgdorm.migrate._plan._ops_misc import (
+    CreatePolicy,
     EnableRls,
     SetComment,
     SetTablePersistence,
@@ -73,7 +74,7 @@ class CreateSchema(_BaseOp):
     if_not_exists: bool = True
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        if self.schema == snapshot.schema or self.schema in snapshot.schemas:
+        if self.schema == "public" or self.schema in snapshot.schemas:
             return snapshot
         return replace(snapshot, schemas=tuple(sorted({*snapshot.schemas, self.schema})))
 
@@ -266,8 +267,8 @@ def _has_cascade_dependents(before: SchemaSnapshot, tbl: TableSnapshot) -> bool:
 
 def _restore_table_extras(
     table: str, tbl: TableSnapshot
-) -> list[SetTablePersistence | SetComment | SyncTypeTable | EnableRls]:
-    extras: list[SetTablePersistence | SetComment | SyncTypeTable | EnableRls] = []
+) -> list[SetTablePersistence | SetComment | SyncTypeTable | EnableRls | CreatePolicy]:
+    extras: list[SetTablePersistence | SetComment | SyncTypeTable | EnableRls | CreatePolicy] = []
     if tbl.unlogged:
         extras.append(SetTablePersistence(table=table, unlogged=True))
     if tbl.comment is not None:
@@ -294,6 +295,18 @@ def _restore_table_extras(
         )
     if tbl.rls_enabled:
         extras.append(EnableRls(table=table, force=tbl.rls_forced))
+    extras.extend(
+        CreatePolicy(
+            table=table,
+            name=pol.name,
+            using_sql=pol.using_sql,
+            with_check_sql=pol.with_check_sql,
+            cmd=pol.cmd,
+            permissive=pol.permissive,
+            roles=() if pol.roles == ("PUBLIC",) else pol.roles,
+        )
+        for pol in tbl.policies
+    )
     return extras
 
 
@@ -339,12 +352,17 @@ class DropTable(_TableOp):
 
     def reverse(
         self, before: SchemaSnapshot
-    ) -> tuple[CreateTable | SetTablePersistence | SetComment | SyncTypeTable | EnableRls, ...]:
+    ) -> tuple[
+        CreateTable | SetTablePersistence | SetComment | SyncTypeTable | EnableRls | CreatePolicy,
+        ...,
+    ]:
         tbl = require_before_table(before, self.table, self.op_kind, schema=self.schema)
-        if tbl.policies:
+        if missing_pol := [
+            p.name for p in tbl.policies if p.using_sql is None and p.with_check_sql is None
+        ]:
             raise IrreversibleMigrationError(
                 f"Cannot reverse 'drop_table' on {self.table!r}: RLS policy expressions "
-                f"{list(tbl.policies)!r} are not stored in TableSnapshot."
+                f"{missing_pol!r} are not stored in TableSnapshot."
             )
         if self.cascade and _has_cascade_dependents(before, tbl):
             raise IrreversibleMigrationError(

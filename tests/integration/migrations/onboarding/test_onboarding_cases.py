@@ -153,8 +153,7 @@ async def test_onboarding_sql_case(
     scaf = await pgm.scaffold_from_db(
         pg_db,
         schema=pg_db.schema,
-        type_tables=type_tables,
-        ignore_tables=ignore_tables,
+        options=pgm.ScaffoldOptions(type_tables=type_tables, ignore_tables=ignore_tables),
     )
     migrate_serial_tables = frozenset(str(t) for t in cfg.get("migrate_serial_tables", ()))
     rename_tables = {str(src): str(dst) for src, dst in cfg.get("rename_tables", {}).items()}
@@ -180,8 +179,7 @@ async def test_onboarding_sql_case(
             pg_db,
             schema=pg_db.schema,
             adoption=custom_adoption,
-            type_tables=type_tables,
-            ignore_tables=ignore_tables,
+            options=pgm.ScaffoldOptions(type_tables=type_tables, ignore_tables=ignore_tables),
         )
 
     _assert_or_update_capture(
@@ -282,10 +280,9 @@ async def test_onboarding_sql_case(
             (mig,),
             schema=pg_db.schema,
             tables=app.tables,
-            online=True,
             allow_breaking=True,
             allow_destructive=True,
-            ignore_tables=ignore_tables,
+            policy=pgm.MigrationPolicy(online=True, ignore_tables=ignore_tables),
         )
         assert len(applied) == 1
 

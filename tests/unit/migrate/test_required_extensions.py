@@ -23,7 +23,12 @@ def test_scalar_without_overlaps_key_needs_btree_gist_range_only_does_not() -> N
 
 def test_diff_creates_missing_extensions_first_and_never_drops_them() -> None:
     desired = pgm.snapshot_from_tables(RoomAssignment, schema="desk")
-    empty = pgm.SchemaSnapshot(schema="desk", tables={})
+    empty_missing_schema = pgm.SchemaSnapshot(schema="desk", tables={})
+    ops_with_schema = pgm.diff_snapshots(empty_missing_schema, desired)
+    assert ops_with_schema[0] == pgm.CreateSchema(schema="desk")
+    assert ops_with_schema[1] == pgm.CreateExtension(name="btree_gist")
+
+    empty = pgm.SchemaSnapshot(schema="desk", schemas=("desk",), tables={})
     ops = pgm.diff_snapshots(empty, desired)
     assert ops[0] == pgm.CreateExtension(name="btree_gist")
     assert [op.op_kind for op in ops].count("create_extension") == 1

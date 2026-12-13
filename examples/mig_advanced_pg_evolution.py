@@ -90,7 +90,10 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 
     # Apply EnableRls + CreatePolicy on canonical FrontDeskNote inside a versioned Migration!
     applied = await pgm.upgrade_schema(
-        pool, (M_RLS,), schema="ops", schemas=("core", "desk", "ops", "security")
+        pool,
+        (M_RLS,),
+        schema="ops",
+        policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops", "security")),
     )
     note_rel = await pool.read_only().one(
         pg.select(pgm.PgClass)
@@ -113,7 +116,10 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
         ops=(pgm.CreateExtension(name="pg_trgm"),),
     )
     applied = await pgm.upgrade_schema(
-        pool, (M_RLS, m_ext), schema="ops", schemas=("core", "desk", "ops", "security")
+        pool,
+        (M_RLS, m_ext),
+        schema="ops",
+        policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops", "security")),
     )
     print(f"explicit extension applied={[r.slug for r in applied]}")
     # => explicit extension applied=['<UTC_VER>_install_pg_trgm']
@@ -129,7 +135,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
         (M_RLS, m_ext, m_rates),
         tables=WITH_RATE_TABLES,
         schema="ops",
-        schemas=("core", "desk", "ops", "security"),
+        policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops", "security")),
     )
 
 

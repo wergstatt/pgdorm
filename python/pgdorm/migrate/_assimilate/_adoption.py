@@ -1,7 +1,7 @@
 import keyword
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pgdorm._pgdorm import is_pg_keyword
 from pgdorm.enums import _require_enum
@@ -580,29 +580,20 @@ def suggest_adoption_with_options(
     )
 
 
-def suggest_adoption_map(  # noqa: PLR0913
+def suggest_adoption_map(
     snapshot: SchemaSnapshot,
     *,
-    candidates: Sequence[TypeTableCandidate] = (),
-    type_tables: frozenset[str] = frozenset(),
-    promote_type_tables: bool = False,
-    ignore_tables: frozenset[str] = frozenset(),
-    enum_types: Mapping[str, Sequence[str]] = frozendict(),
-    modernize: bool = False,
-    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT,
-    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
+    options: SuggestOptions | None = None,
+    mode: ScaffoldMode | None = None,
+    type_tables: frozenset[str] | None = None,
+    candidates: Sequence[TypeTableCandidate] | None = None,
 ) -> AdoptionMap:
     """Propose an `AdoptionMap` normalizing legacy names and primary keys."""
-    return suggest_adoption_with_options(
-        snapshot,
-        SuggestOptions(
-            candidates=candidates,
-            type_tables=type_tables,
-            promote_type_tables=promote_type_tables,
-            ignore_tables=ignore_tables,
-            enum_types=enum_types,
-            modernize=modernize,
-            surrogate_pk=surrogate_pk,
-            mode=mode,
-        ),
-    )
+    opts = options if options is not None else SuggestOptions()
+    if mode is not None:
+        opts = replace(opts, mode=mode)
+    if type_tables is not None:
+        opts = replace(opts, type_tables=type_tables)
+    if candidates is not None:
+        opts = replace(opts, candidates=candidates)
+    return suggest_adoption_with_options(snapshot, opts)

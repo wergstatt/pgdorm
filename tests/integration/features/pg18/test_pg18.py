@@ -232,7 +232,7 @@ async def test_unique_nulls_distinct_and_not_distinct_roundtrip(pg_db: TestDB) -
             ),
         ),
         schema="ops",
-        schemas=("core", "ops"),
+        policy=pgm.MigrationPolicy(schemas=("core", "ops")),
     )
     with pytest.raises(pg.UniqueViolationError):
         await pg_db.execute(
@@ -309,7 +309,9 @@ async def test_not_enforced_constraints_ddl_introspect_and_alter_roundtrip(pg_db
         title="init_not_enforced",
         ops=pgm.diff_snapshots(empty, snap_un),
     )
-    await pgm.upgrade_schema(pg_db, (m_init,), schema="ops", schemas=("core", "ops"))
+    await pgm.upgrade_schema(
+        pg_db, (m_init,), schema="ops", policy=pgm.MigrationPolicy(schemas=("core", "ops"))
+    )
 
     # Live introspection reads conenforced=False with zero drift.
     live_un = await pgm.introspect_schema(pg_db, "ops")
@@ -397,7 +399,11 @@ async def test_not_enforced_constraints_ddl_introspect_and_alter_roundtrip(pg_db
     )
     m_en = pgm.Migration(version="20261206_aaaaab", title="enforce_room_constraints", ops=ops_en)
     await pgm.upgrade_schema(
-        pg_db, (m_init, m_en), schema="ops", schemas=("core", "ops"), allow_breaking=True
+        pg_db,
+        (m_init, m_en),
+        schema="ops",
+        allow_breaking=True,
+        policy=pgm.MigrationPolicy(schemas=("core", "ops")),
     )
 
     live_en = await pgm.introspect_schema(pg_db, "ops")
@@ -445,9 +451,8 @@ async def test_not_enforced_constraints_ddl_introspect_and_alter_roundtrip(pg_db
         pg_db,
         (m_init, m_en, m_off),
         schema="ops",
-        schemas=("core", "ops"),
-        online=True,
         allow_breaking=True,
+        policy=pgm.MigrationPolicy(schemas=("core", "ops"), online=True),
     )
     live_relaxed = await pgm.introspect_schema(pg_db, "ops")
     fks = {f.name: f for f in live_relaxed.tables["room"].foreign_keys}

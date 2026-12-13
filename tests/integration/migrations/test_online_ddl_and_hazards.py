@@ -270,7 +270,10 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
         ),
     )
     applied = await pgm.upgrade_schema(
-        pg_db, [m0002], schema="security", schemas=("core", "ops", "security")
+        pg_db,
+        [m0002],
+        schema="security",
+        policy=pgm.MigrationPolicy(schemas=("core", "ops", "security")),
     )
     assert len(applied) == 1
     steps = await pgm.migration_steps(pg_db, migration_id=applied[0].migration_id)

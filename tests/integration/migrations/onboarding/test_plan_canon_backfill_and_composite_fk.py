@@ -34,9 +34,9 @@ async def _apply_adoption(pg_db: TestDB, app: pgm.MigrationApp, plan: pgm.Adopti
         (mig,),
         schema=pg_db.schema,
         tables=app.tables,
-        online=True,
         allow_breaking=True,
         allow_destructive=True,
+        policy=pgm.MigrationPolicy(online=True),
     )
     assert len(applied) == 1
 

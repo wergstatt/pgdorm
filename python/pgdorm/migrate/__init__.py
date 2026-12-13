@@ -24,6 +24,7 @@ from pgdorm.migrate._catalog import (
     PartitionSnapshot,
     PgClass,
     PgNamespace,
+    PolicySnapshot,
     SchemaSnapshot,
     SequenceSnapshot,
     TableSnapshot,
@@ -40,6 +41,7 @@ from pgdorm.migrate._catalog import (
 from pgdorm.migrate._cli import run_cli
 from pgdorm.migrate._exec import (
     MigrationMode,
+    MigrationPolicy,
     MigrationRecord,
     MigrationStatus,
     RollbackOptions,
@@ -101,9 +103,6 @@ from pgdorm.migrate._plan import (
     MigrationApp,
     MigrationOp,
     MigrationPlan,
-    ObjectMirrorCheckResult,
-    ObjectMirrorDrift,
-    ObjectMirrorSyncResult,
     RenameColumn,
     RenameConstraint,
     RenameIndex,
@@ -134,6 +133,15 @@ from pgdorm.migrate._plan import (
     sync_object_mirror,
     verify_migration_chain,
 )
+from pgdorm.migrate._plan import (
+    ObjectMirrorCheckResult as ObjectMirrorCheckResult,
+)
+from pgdorm.migrate._plan import (
+    ObjectMirrorDrift as ObjectMirrorDrift,
+)
+from pgdorm.migrate._plan import (
+    ObjectMirrorSyncResult as ObjectMirrorSyncResult,
+)
 lazy from pgdorm.migrate._assimilate import (
     LEGACY_MIGRATION_TABLES,
     ONBOARDING_RULES,
@@ -141,11 +149,10 @@ lazy from pgdorm.migrate._assimilate import (
     AdoptionPlan,
     AuditSeverity,
     CatalogExtras,
-    ExternalPlanPhases,
-    ExternalSqlExecutor,
-    LegacyRoutines,
     OnboardingReport,
+    ScaffoldOptions,
     ScaffoldResult,
+    SuggestOptions,
     TableMapping,
     analyze_onboarding,
     audit_schema,
@@ -169,6 +176,15 @@ lazy from pgdorm.migrate._assimilate import (
     sync_identity_from_max,
     validate_adoption_map,
 )
+lazy from pgdorm.migrate._assimilate import (
+    ExternalPlanPhases as ExternalPlanPhases,
+)
+lazy from pgdorm.migrate._assimilate import (
+    ExternalSqlExecutor as ExternalSqlExecutor,
+)
+lazy from pgdorm.migrate._assimilate import (
+    LegacyRoutines as LegacyRoutines,
+)
 
 # fmt: off
 __all__ = [
@@ -185,22 +201,21 @@ __all__ = [
     "DropColumnIdentity", "DropConstraint", "DropFunction", "DropIndex", "DropMaterializedView",
     "DropNotNull", "DropPolicy", "DropSchema", "DropSequence", "DropTable", "DropTrigger",
     "DropView",
-    "EnableRls", "EnumSnapshot", "ExternalPlanPhases",
-    "ExternalSqlExecutor", "FkSnapshot", "FunctionSnapshot", "GrantSchema",
+    "EnableRls", "EnumSnapshot",
+    "FkSnapshot", "FunctionSnapshot", "GrantSchema",
     "HazardLevel", "HistoryDivergenceError", "IndexSnapshot", "IrreversibleMigrationError",
-    "LegacyRoutines",
     "LockMode", "LockPolicy",
     "Migration", "MigrationApp", "MigrationError",
     "MigrationHazard", "MigrationLockError", "MigrationMode",
-    "MigrationOp", "MigrationPlan", "MigrationRecord", "MigrationStatus",
-    "MigrationStep", "ObjectMirrorCheckResult",
-    "ObjectMirrorDrift", "ObjectMirrorSyncResult",
+    "MigrationOp", "MigrationPlan", "MigrationPolicy", "MigrationRecord", "MigrationStatus",
+    "MigrationStep",
     "OnboardingReport",
-    "PartitionSnapshot", "PgClass", "PgNamespace", "RenameColumn",
+    "PartitionSnapshot", "PgClass", "PgNamespace", "PolicySnapshot", "RenameColumn",
     "RenameConstraint", "RenameIndex", "RenameTable", "RepackTable",
     "RestartIdentity", "RevokeSchema", "RollbackOptions", "RollbackStepPlan",
-    "RunPython", "ScaffoldResult", "SchemaSnapshot",
-    "SequenceSnapshot", "SetColumnDefault", "SetNotNull", "SyncTypeTable", "TableMapping",
+    "RunPython", "ScaffoldOptions", "ScaffoldResult", "SchemaSnapshot",
+    "SequenceSnapshot", "SetColumnDefault", "SetNotNull", "SuggestOptions", "SyncTypeTable",
+    "TableMapping",
     "TableSnapshot", "TemporalSnapshot", "TriggerSnapshot",
     "UniqueSnapshot", "UnmanagedIndexSnapshot", "UnsafeMigrationError", "ValidateConstraint",
     "ViewSnapshot",

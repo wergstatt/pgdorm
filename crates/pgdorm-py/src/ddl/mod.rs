@@ -482,21 +482,8 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (s, t, n, using_sql, with_check_sql=None))]
-    fn create_policy(
-        s: String,
-        t: String,
-        n: String,
-        using_sql: String,
-        with_check_sql: Option<String>,
-    ) -> Self {
-        Self::from_stmt(&DdlStmt::CreatePolicy {
-            schema: s,
-            table: t,
-            name: n,
-            using_sql,
-            with_check_sql,
-        })
+    fn create_policy(spec: PyCreatePolicySpec) -> PyResult<Self> {
+        Ok(Self::from_stmt(&build_create_policy(spec)?))
     }
 
     #[staticmethod]

@@ -104,7 +104,10 @@ def test_type_table_promotion_heuristic_for_plural_types() -> None:
     assert not default_map.tables["tier_types"].as_type_table
 
     promoted_map = suggest_adoption_map(
-        snap, candidates=report.type_table_candidates, promote_type_tables=True
+        snap,
+        options=pgm.SuggestOptions(
+            candidates=report.type_table_candidates, promote_type_tables=True
+        ),
     )
     assert promoted_map.tables["tier_types"].target == "tier_type"
     assert promoted_map.tables["tier_types"].as_type_table
