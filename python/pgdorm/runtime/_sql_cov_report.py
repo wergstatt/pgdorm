@@ -655,6 +655,226 @@ class SqlCoverageReport:
             merged = merged.merge(report)
         return merged
 
+    def diff(self, baseline: SqlCoverageReport) -> SqlCoverageDiff:
+        """Compare this report against `baseline`, returning branch- and query-level deltas."""
+        return _diff_reports(current=self, baseline=baseline)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlBranchDelta:
+    """One SQL branch whose coverage status changed relative to a baseline report."""
+
+    shape_hash: str
+    sql: str
+    op_tag: str | None
+    callsites: tuple[SqlCallsite, ...]
+    branch: SqlBranch
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "shape_hash": self.shape_hash,
+            "op_tag": self.op_tag,
+            "sql": self.sql,
+            "callsites": [_callsite_to_dict(cs) for cs in self.callsites],
+            "branch": _branch_to_dict(self.branch),
+        }
+
+
+def _delta_label(delta: SqlBranchDelta, base_dir: Path) -> str:
+    if delta.callsites:
+        cs = delta.callsites[0]
+        return f"{_rel_posix_path(cs.file, base_dir)}:{cs.line} ({cs.function})"
+    return f"op:{delta.op_tag}" if delta.op_tag else f"shape:{delta.shape_hash[:12]}"
+
+
+def _format_delta_lines(
+    heading: str,
+    prefix: str,
+    deltas: tuple[SqlBranchDelta, ...],
+    base_dir: Path,
+) -> list[str]:
+    if not deltas:
+        return []
+    lines = [f"{heading} ({len(deltas)}):"]
+    for d in deltas:
+        loc = _delta_label(d, base_dir)
+        lines.append(
+            f"  {prefix} {loc} {d.branch.kind.value}:{d.branch.outcome} — {d.branch.sql_fragment}"
+        )
+    return lines
+
+
+def _format_query_delta_lines(
+    heading: str,
+    prefix: str,
+    queries: tuple[SqlQueryCoverage, ...],
+    base_dir: Path,
+) -> list[str]:
+    if not queries:
+        return []
+    lines = [f"{heading} ({len(queries)}):"]
+    for q in queries:
+        lines.append(
+            f"  {prefix} {_query_label(q, base_dir)}: "
+            f"{q.covered_count}/{q.total_count} ({q.coverage_pct:.1f}%)"
+        )
+    return lines
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlCoverageDiff:
+    """Structured diff comparing a current `SqlCoverageReport` against a baseline."""
+
+    baseline_pct: float
+    current_pct: float
+    delta_pct: float
+    baseline_covered: int
+    baseline_total: int
+    current_covered: int
+    current_total: int
+    newly_covered: tuple[SqlBranchDelta, ...] = ()
+    regressed: tuple[SqlBranchDelta, ...] = ()
+    new_queries: tuple[SqlQueryCoverage, ...] = ()
+    removed_queries: tuple[SqlQueryCoverage, ...] = ()
+    new_unprobeable: tuple[SqlQueryCoverage, ...] = ()
+    new_probe_errors: tuple[SqlQueryCoverage, ...] = ()
+    root: str | None = None
+
+    @property
+    def has_regressions(self) -> bool:
+        return bool(
+            self.regressed or self.new_unprobeable or self.new_probe_errors or self.delta_pct < 0.0
+        )
+
+    def format_term(self, *, base_dir: Path | str | None = None) -> str:
+        resolved = _resolve_base_dir(base_dir, self.root)
+        sign = "+" if self.delta_pct >= 0.0 else ""
+        lines: list[str] = [
+            f"SQL Coverage Diff: {self.baseline_pct:.1f}% -> {self.current_pct:.1f}% "
+            f"({sign}{self.delta_pct:.1f} pp) "
+            f"[{self.baseline_covered}/{self.baseline_total} -> "
+            f"{self.current_covered}/{self.current_total} branches]"
+        ]
+        lines.extend(_format_delta_lines("Regressed branches", "REGRESS", self.regressed, resolved))
+        lines.extend(
+            _format_delta_lines("Newly covered branches", "COVERED", self.newly_covered, resolved)
+        )
+        lines.extend(_format_query_delta_lines("New queries", "NEW", self.new_queries, resolved))
+        lines.extend(
+            _format_query_delta_lines("Removed queries", "REMOVED", self.removed_queries, resolved)
+        )
+        lines.extend(
+            _format_query_delta_lines(
+                "New unprobeable queries", "UNPROBEABLE", self.new_unprobeable, resolved
+            )
+        )
+        lines.extend(
+            _format_query_delta_lines(
+                "New probe errors", "PROBE_ERR", self.new_probe_errors, resolved
+            )
+        )
+        return "\n".join(lines)
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "baseline_pct": self.baseline_pct,
+            "current_pct": self.current_pct,
+            "delta_pct": self.delta_pct,
+            "baseline_covered": self.baseline_covered,
+            "baseline_total": self.baseline_total,
+            "current_covered": self.current_covered,
+            "current_total": self.current_total,
+            "has_regressions": self.has_regressions,
+            "newly_covered": [d.to_payload() for d in self.newly_covered],
+            "regressed": [d.to_payload() for d in self.regressed],
+            "new_queries": [q.shape_hash for q in self.new_queries],
+            "removed_queries": [q.shape_hash for q in self.removed_queries],
+            "new_unprobeable": [q.shape_hash for q in self.new_unprobeable],
+            "new_probe_errors": [q.shape_hash for q in self.new_probe_errors],
+        }
+
+    def to_json(self, *, indent: int = 2) -> str:
+        return json.dumps(self.to_payload(), indent=indent)
+
+
+def _branch_hit_map(query: SqlQueryCoverage) -> dict[tuple[str, SqlBranchKind, str], bool]:
+    return {
+        (branch.branch_id, branch.kind, branch.outcome): bool((query.hit_mask >> idx) & 1)
+        for idx, branch in enumerate(query.branches)
+    }
+
+
+def _collect_query_branch_deltas(
+    current: SqlQueryCoverage,
+    baseline: SqlQueryCoverage,
+    newly_covered: list[SqlBranchDelta],
+    regressed: list[SqlBranchDelta],
+) -> None:
+    base_hits = _branch_hit_map(baseline)
+    for idx, branch in enumerate(current.branches):
+        key = (branch.branch_id, branch.kind, branch.outcome)
+        was_hit = base_hits.get(key)
+        if was_hit is None:
+            continue
+        is_hit = bool((current.hit_mask >> idx) & 1)
+        if was_hit == is_hit:
+            continue
+        delta = SqlBranchDelta(
+            shape_hash=current.shape_hash,
+            sql=current.sql,
+            op_tag=current.op_tag,
+            callsites=current.callsites or baseline.callsites,
+            branch=branch,
+        )
+        (newly_covered if is_hit else regressed).append(delta)
+
+
+def _diff_reports(
+    *,
+    current: SqlCoverageReport,
+    baseline: SqlCoverageReport,
+) -> SqlCoverageDiff:
+    base_by_hash = {q.shape_hash: q for q in baseline.queries}
+    curr_by_hash = {q.shape_hash: q for q in current.queries}
+    newly_covered: list[SqlBranchDelta] = []
+    regressed: list[SqlBranchDelta] = []
+    new_queries: list[SqlQueryCoverage] = []
+    for q in current.queries:
+        prev = base_by_hash.get(q.shape_hash)
+        if prev is None:
+            new_queries.append(q)
+        else:
+            _collect_query_branch_deltas(q, prev, newly_covered, regressed)
+    removed_queries = tuple(q for q in baseline.queries if q.shape_hash not in curr_by_hash)
+    base_unprobeable = {q.shape_hash for q in baseline.unacknowledged_unprobeable_queries}
+    new_unprobeable = tuple(
+        q
+        for q in current.unacknowledged_unprobeable_queries
+        if q.shape_hash not in base_unprobeable
+    )
+    base_probe_errs = {q.shape_hash for q in baseline.probe_error_queries}
+    new_probe_errors = tuple(
+        q for q in current.probe_error_queries if q.shape_hash not in base_probe_errs
+    )
+    raw_delta = round(current.coverage_pct - baseline.coverage_pct, 6)
+    delta_pct = 0.0 if raw_delta == 0.0 else raw_delta
+    return SqlCoverageDiff(
+        baseline_pct=baseline.coverage_pct,
+        current_pct=current.coverage_pct,
+        delta_pct=delta_pct,
+        baseline_covered=baseline.covered_branches,
+        baseline_total=baseline.total_branches,
+        current_covered=current.covered_branches,
+        current_total=current.total_branches,
+        newly_covered=tuple(newly_covered),
+        regressed=tuple(regressed),
+        new_queries=tuple(new_queries),
+        removed_queries=removed_queries,
+        new_unprobeable=new_unprobeable,
+        new_probe_errors=new_probe_errors,
+        root=current.root or baseline.root,
+    )
+
 
 def _parse_prefixed_report_path(
     spec: str,

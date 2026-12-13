@@ -51,6 +51,9 @@ pgdorm-wirecov = "pgdorm_wirecov._cli:main"
 [project.entry-points."pgdorm.cli"]
 sql-cov = "pgdorm_wirecov._cli:register_cli"
 
+[project.entry-points.pytest11]
+pgdorm_wirecov = "pgdorm_wirecov._pytest_plugin"
+
 [tool.maturin]
 python-source = "python"
 python-packages = ["pgdorm_wirecov"]

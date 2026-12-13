@@ -1,6 +1,7 @@
 import importlib
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -313,3 +314,86 @@ def test_order_tables_for_reset_dedup_exclude_cti_and_cycles(
     )
     monkeypatch.setattr(Region, "__pg_resolved_fks__", (cycle_fk,))
     assert order_for_reset((Region, Dormitory), (), default_schema="core") == (Dormitory, Region)
+
+
+def test_shared_postgres_dsn_xdist_coordination_and_make_db_fixtures(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+    import time
+
+    testing_mod = importlib.import_module("pgdorm.testing")
+    shared_dsn = testing_mod._shared_postgres_dsn
+    shared_state_cls = testing_mod._SharedPgState
+    get_cli_flag = testing_mod._get_cli_flag
+
+    # 1. Explicit DSN & PGDORM_TEST_DSN env bypass container startup.
+    with shared_dsn(tmp_path, dsn="postgresql://u:p@127.0.0.1:5432/explicit") as url:
+        assert url == "postgresql://u:p@127.0.0.1:5432/explicit"
+
+    monkeypatch.setenv("PGDORM_TEST_DSN", "postgresql://u:p@127.0.0.1:5432/from_env")
+    with shared_dsn(tmp_path) as url:
+        assert url == "postgresql://u:p@127.0.0.1:5432/from_env"
+    monkeypatch.delenv("PGDORM_TEST_DSN")
+
+    # 2. Single-process master starts and stops once.
+    events: list[str] = []
+
+    def _stop() -> None:
+        events.append("stop")
+
+    def _starter() -> tuple[str, Callable[[], None]]:
+        events.append("start")
+        return ("postgresql://postgres:pw@127.0.0.1:54321/pgdorm", _stop)
+
+    with shared_dsn(tmp_path, worker_id="master", _starter=_starter) as url:
+        assert url == "postgresql://postgres:pw@127.0.0.1:54321/pgdorm"
+        assert events == ["start"]
+    assert events == ["start", "stop"]
+
+    # 3. Multi-worker xdist shares one container, refcounts accurately, and waits for peer exit.
+    events.clear()
+    gw1_entered = threading.Event()
+    gw1_exited = threading.Event()
+    gw1_seen: list[str] = []
+
+    def _run_gw1() -> None:
+        with shared_dsn(tmp_path, worker_id="gw1", _starter=_starter) as peer_url:
+            gw1_seen.append(peer_url)
+            gw1_entered.set()
+            time.sleep(0.12)
+        gw1_exited.set()
+
+    with shared_dsn(tmp_path, worker_id="gw0", _starter=_starter) as owner_url:
+        assert owner_url == "postgresql://postgres:pw@127.0.0.1:54321/pgdorm"
+        t = threading.Thread(target=_run_gw1)
+        t.start()
+        assert gw1_entered.wait(timeout=5.0)
+        assert events == ["start"]
+    t.join(timeout=5.0)
+    assert gw1_exited.is_set()
+    assert gw1_seen == [owner_url]
+    assert events == ["start", "stop"]
+
+    # 4. _SharedPgState validation & _get_cli_flag fallback paths.
+    with pytest.raises(TypeError, match="Expected JSON object"):
+        shared_state_cls.from_json("[]")
+
+    assert get_cli_flag(object(), "--pgdorm-dsn", "fallback") == "fallback"
+
+    class _BadOpt:
+        def getoption(self, _name: str) -> object:
+            raise ValueError("unknown option")
+
+    assert get_cli_flag(_BadOpt(), "--pgdorm-dsn", "fallback") == "fallback"
+
+    class _GoodOpt:
+        def getoption(self, _name: str) -> object:
+            return "postgresql://cli/db"
+
+    assert get_cli_flag(_GoodOpt(), "--pgdorm-dsn", None) == "postgresql://cli/db"
+
+    # 5. make_db_fixtures returns the 3-fixture dictionary ready for `globals().update(...)`.
+    fixtures = testing_mod.make_db_fixtures(tables=(Region,))
+    assert set(fixtures) == {"pg_dsn", "pg_template", "db"}

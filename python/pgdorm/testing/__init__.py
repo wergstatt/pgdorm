@@ -1,5 +1,10 @@
+import asyncio
+import hashlib
 import heapq
+import json
+import os
 import re
+import time
 import warnings
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Sequence
 from contextlib import asynccontextmanager, contextmanager
@@ -7,11 +12,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
 from functools import singledispatch
+from pathlib import Path
 from types import TracebackType
 from typing import Any, Protocol, Self
 from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID, uuid4
+lazy import fcntl
 
+lazy import pytest
 lazy from syrupy.extensions.amber import AmberSnapshotExtension
 lazy from testcontainers.community.postgres import PostgresContainer
 lazy from testcontainers.core.config import testcontainers_config
@@ -56,6 +64,7 @@ __all__ = [
     "compile_query",
     "inspect_coverage",
     "isolated_db",
+    "make_db_fixtures",
     "make_syrupy_extension",
     "normalize_sql_for_docs",
     "postgres_container",
@@ -199,6 +208,7 @@ async def _yield_isolated_pool(
     cfg: _IsolationConfig,
     apply_setup: bool,
     cleanup: Callable[[], Awaitable[None]],
+    is_failed: Callable[[], bool] | None = None,
 ) -> AsyncGenerator[TestDB]:
     failed = False
     try:
@@ -209,6 +219,8 @@ async def _yield_isolated_pool(
         failed = True
         raise
     finally:
+        if not failed and is_failed is not None:
+            failed = bool(is_failed())
         await _teardown_isolated_pool(pool, cfg=cfg, failed=failed, cleanup=cleanup)
 
 
@@ -218,6 +230,8 @@ async def _open_isolated_schema(
     dsn: str,
     schema: str,
     cfg: _IsolationConfig,
+    *,
+    is_failed: Callable[[], bool] | None = None,
 ) -> AsyncGenerator[TestDB]:
     await admin.create_schema(schema, if_not_exists=False)
     try:
@@ -234,6 +248,7 @@ async def _open_isolated_schema(
         cfg=cfg,
         apply_setup=True,
         cleanup=lambda: admin.drop_schema(schema, if_exists=True, cascade=True),
+        is_failed=is_failed,
     ) as db:
         yield db
 
@@ -246,6 +261,7 @@ async def _open_isolated_database(
     cfg: _IsolationConfig,
     *,
     apply_setup: bool,
+    is_failed: Callable[[], bool] | None = None,
 ) -> AsyncGenerator[TestDB]:
     db_dsn = _replace_dsn_database(dsn, db_name)
     try:
@@ -262,6 +278,7 @@ async def _open_isolated_database(
         cfg=cfg,
         apply_setup=apply_setup,
         cleanup=lambda: admin.drop_database(db_name, if_exists=True, force=True),
+        is_failed=is_failed,
     ) as db:
         yield db
 
@@ -839,3 +856,275 @@ def postgres_container(
         dbname=dbname,
         command=command,
     )
+
+
+def _start_postgres_container(image: str, command: str | None) -> tuple[str, Callable[[], None]]:
+    ctr = postgres_container(image=image, command=command)
+    ctr.start()
+    host = ctr.get_container_host_ip()
+    port = int(ctr.get_exposed_port(5432))
+    url = f"postgresql://{ctr.username}:{ctr.password}@{host}:{port}/{ctr.dbname}"
+    return url, ctr.stop
+
+
+@contextmanager
+def _interprocess_lock(lock_path: Path) -> Generator[None]:
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _SharedPgState:
+    refs: int
+    dsn: str
+
+    def to_json(self) -> str:
+        return json.dumps({"refs": self.refs, "dsn": self.dsn})
+
+    @classmethod
+    def from_json(cls, text: str) -> _SharedPgState:
+        raw: object = json.loads(text)
+        if not isinstance(raw, dict):
+            raise TypeError(f"Expected JSON object in shared PG state file, got {type(raw)}")
+        return cls(refs=int(raw.get("refs", 0)), dsn=str(raw.get("dsn", "")))
+
+
+def _acquire_shared_dsn(
+    lock_path: Path,
+    state_file: Path,
+    starter: Callable[[], tuple[str, Callable[[], None]]],
+) -> tuple[str, Callable[[], None] | None]:
+    with _interprocess_lock(lock_path):
+        if state_file.is_file():
+            state = _SharedPgState.from_json(state_file.read_text(encoding="utf-8"))
+            updated = _SharedPgState(refs=state.refs + 1, dsn=state.dsn)
+            state_file.write_text(updated.to_json(), encoding="utf-8")
+            return state.dsn, None
+        dsn, stop_fn = starter()
+        state_file.write_text(_SharedPgState(refs=1, dsn=dsn).to_json(), encoding="utf-8")
+        return dsn, stop_fn
+
+
+def _release_shared_dsn(
+    lock_path: Path,
+    state_file: Path,
+    owner_stop: Callable[[], None] | None,
+    *,
+    drain_timeout: float = 30.0,
+) -> None:
+    with _interprocess_lock(lock_path):
+        state = _SharedPgState.from_json(state_file.read_text(encoding="utf-8"))
+        remaining = max(0, state.refs - 1)
+        state_file.write_text(
+            _SharedPgState(refs=remaining, dsn=state.dsn).to_json(), encoding="utf-8"
+        )
+    if owner_stop is None:
+        return
+    deadline = time.monotonic() + drain_timeout
+    while remaining > 0 and time.monotonic() < deadline:
+        time.sleep(0.05)
+        with _interprocess_lock(lock_path):
+            remaining = _SharedPgState.from_json(state_file.read_text(encoding="utf-8")).refs
+    try:
+        owner_stop()
+    finally:
+        state_file.unlink(missing_ok=True)
+
+
+@contextmanager
+def _shared_postgres_dsn(
+    tmp_dir: Path,
+    *,
+    image: str = PG18_IMAGE,
+    command: str | None = None,
+    dsn: str | None = None,
+    worker_id: str = "master",
+    _starter: Callable[[], tuple[str, Callable[[], None]]] | None = None,
+) -> Generator[str]:
+    """Yield one PostgreSQL DSN shared across pytest-xdist workers (or an external DSN)."""
+    resolved = dsn or os.environ.get("PGDORM_TEST_DSN") or None
+    if resolved is not None:
+        yield resolved
+        return
+    starter = _starter or (lambda: _start_postgres_container(image, command))
+    if worker_id == "master":
+        started_dsn, stop_fn = starter()
+        try:
+            yield started_dsn
+        finally:
+            stop_fn()
+        return
+    key = hashlib.sha256(f"{image}\0{command or ''}".encode()).hexdigest()[:12]
+    lock_path = tmp_dir / f"pgdorm_pg_{key}.lock"
+    state_file = tmp_dir / f"pgdorm_pg_{key}.json"
+    shared_dsn, owner_stop = _acquire_shared_dsn(lock_path, state_file, starter)
+    try:
+        yield shared_dsn
+    finally:
+        _release_shared_dsn(lock_path, state_file, owner_stop)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _TemplateSpec:
+    dsn: str
+    tables: tuple[AnyTable, ...]
+    setup: _SetupCallback | None
+    pool_mode: pgdorm.enums.PoolMode
+    template_name: str | None
+    can_create_db: bool
+
+
+async def _create_template_spec(
+    dsn: str,
+    tables: tuple[AnyTable, ...],
+    setup: _SetupCallback | None,
+    pool_mode: pgdorm.enums.PoolMode,
+) -> _TemplateSpec:
+    async with TemplateDatabase(dsn, tables=tables, setup=setup, pool_mode=pool_mode) as tpl:
+        tpl_name = tpl.name
+        can_create = tpl._can_create_db
+        tpl._template_name = None  # keep template DB alive for session lifetime
+    return _TemplateSpec(
+        dsn=dsn,
+        tables=tables,
+        setup=setup,
+        pool_mode=pool_mode,
+        template_name=tpl_name,
+        can_create_db=can_create,
+    )
+
+
+async def _drop_template_spec(spec: _TemplateSpec) -> None:
+    if spec.template_name is None:
+        return
+    async with await Pool.connect(spec.dsn, max_size=1, pool_mode=spec.pool_mode) as admin:
+        await admin.drop_database(spec.template_name, if_exists=True, force=True)
+
+
+@asynccontextmanager
+async def _clone_template_spec(
+    spec: _TemplateSpec,
+    *,
+    max_size: int,
+    keep_on_failure: bool,
+    strict_leaks: bool,
+    is_failed: Callable[[], bool] | None = None,
+) -> AsyncGenerator[TestDB]:
+    target_name = f"t_{uuid4().hex[:12]}"
+    cfg = _IsolationConfig(
+        tables=spec.tables,
+        setup=spec.setup,
+        template=spec.template_name,
+        max_size=max_size,
+        pool_mode=spec.pool_mode,
+        keep_on_failure=keep_on_failure,
+        check_leaks=True,
+        strict_leaks=strict_leaks,
+    )
+    async with await Pool.connect(spec.dsn, max_size=2, pool_mode=spec.pool_mode) as admin:
+        if spec.can_create_db and spec.template_name is not None:
+            await admin.create_database(target_name, template=spec.template_name)
+            async with _open_isolated_database(
+                admin, spec.dsn, target_name, cfg, apply_setup=False, is_failed=is_failed
+            ) as test_db:
+                yield test_db
+        else:
+            async with _open_isolated_schema(
+                admin, spec.dsn, target_name, cfg, is_failed=is_failed
+            ) as test_db:
+                yield test_db
+
+
+def _get_cli_flag(config: object, name: str, default: object) -> object:
+    getoption = getattr(config, "getoption", None)
+    if not callable(getoption):
+        return default
+    try:
+        return getoption(name)
+    except ValueError:
+        return default
+
+
+def make_db_fixtures(
+    *,
+    tables: Sequence[AnyTable] = (),
+    setup: _SetupCallback | None = None,
+    image: str = PG18_IMAGE,
+    command: str | None = None,
+    dsn: str | None = None,
+    pool_mode: pgdorm.enums.PoolMode = pgdorm.enums.PoolMode.DIRECT,
+    max_size: int = 4,
+    keep_on_failure: bool = False,
+) -> dict[str, object]:
+    """Return xdist-safe `pg_dsn`, `pg_template`, and per-test `db` fixtures for `conftest.py`.
+
+    Usage (3-line `conftest.py`)::
+
+        from pgdorm.testing import make_db_fixtures
+        from myapp.models import TABLES
+
+        globals().update(make_db_fixtures(tables=TABLES))
+    """
+    frozen_tables = tuple(tables)
+
+    @pytest.fixture(scope="session")
+    def pg_dsn(
+        tmp_path_factory: pytest.TempPathFactory,
+        request: pytest.FixtureRequest,
+    ) -> Generator[str]:
+        cli_dsn = _get_cli_flag(request.config, "--pgdorm-dsn", None)
+        resolved_dsn = str(cli_dsn) if cli_dsn else dsn
+        worker_input = getattr(request.config, "workerinput", None)
+        worker_id = (
+            str(worker_input.get("workerid", "master"))
+            if isinstance(worker_input, dict)
+            else "master"
+        )
+        with _shared_postgres_dsn(
+            tmp_path_factory.getbasetemp().parent,
+            image=image,
+            command=command,
+            dsn=resolved_dsn,
+            worker_id=worker_id,
+        ) as active_dsn:
+            yield active_dsn
+
+    @pytest.fixture(scope="session")
+    def pg_template(pg_dsn: str) -> Generator[_TemplateSpec]:
+        spec = asyncio.run(_create_template_spec(pg_dsn, frozen_tables, setup, pool_mode))
+        try:
+            yield spec
+        finally:
+            asyncio.run(_drop_template_spec(spec))
+
+    @pytest.fixture
+    async def db(
+        pg_template: _TemplateSpec,
+        request: pytest.FixtureRequest,
+    ) -> AsyncGenerator[TestDB]:
+        cli_keep = bool(_get_cli_flag(request.config, "--pgdorm-keep-db-on-failure", False))
+        cli_strict = bool(_get_cli_flag(request.config, "--pgdorm-strict-leaks", False))
+        env_strict = os.environ.get("PGDORM_STRICT_LEAKS", "").lower() in ("1", "true", "yes")
+        node = request.node
+        async with _clone_template_spec(
+            pg_template,
+            max_size=max_size,
+            keep_on_failure=keep_on_failure or cli_keep,
+            strict_leaks=cli_strict or env_strict,
+            is_failed=lambda: bool(node.__dict__.get("_pgdorm_call_failed", False)),
+        ) as test_db:
+            yield test_db
+
+    return {
+        "pg_dsn": pg_dsn,
+        "pg_template": pg_template,
+        "db": db,
+    }

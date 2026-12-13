@@ -39,6 +39,7 @@ def test_testing_module_all_is_explicit_and_sorted() -> None:
         "compile_query",
         "inspect_coverage",
         "isolated_db",
+        "make_db_fixtures",
         "make_syrupy_extension",
         "normalize_sql_for_docs",
         "postgres_container",

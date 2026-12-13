@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 
 from _pgdorm_pytest import pytest_addoption as _register_options
-from pgdorm.typing import SqlCoverageRecorder, SqlCoverageReport, SqlReportTargets
+from pgdorm.typing import (
+    SqlCoverageDiff,
+    SqlCoverageRecorder,
+    SqlCoverageReport,
+    SqlReportTargets,
+)
 
 _XDIST_PAYLOAD_KEY = "pgdorm_sql_cov"
 
@@ -20,12 +25,16 @@ class _CliOptions:
     fail_under: float | None
     fail_on_probe_error: bool
     fail_on_unprobeable: bool
+    baseline_path: Path | None
+    fail_on_regression: bool
     base_dir: Path | None
     targets: SqlReportTargets
 
 
 class _PluginState:
     __slots__ = (
+        "baseline_report",
+        "diff_report",
         "failure_reason",
         "final_report",
         "incomplete_workers",
@@ -41,13 +50,16 @@ class _PluginState:
         recorder: SqlCoverageRecorder,
         *,
         is_worker: bool,
+        baseline_report: SqlCoverageReport | None = None,
     ) -> None:
         self.options = options
         self.recorder = recorder
         self.is_worker = is_worker
+        self.baseline_report = baseline_report
         self.worker_reports: list[SqlCoverageReport] = []
         self.incomplete_workers: list[str] = []
         self.final_report: SqlCoverageReport | None = None
+        self.diff_report: SqlCoverageDiff | None = None
         self.failure_reason: str | None = None
 
 
@@ -72,6 +84,15 @@ def _parse_report_specs(specs: Sequence[str], *, enabled: bool) -> SqlReportTarg
         raise pytest.UsageError(str(exc)) from exc
 
 
+def _load_baseline_report(path: Path | None) -> SqlCoverageReport | None:
+    if path is None:
+        return None
+    try:
+        return SqlCoverageReport.from_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError) as exc:
+        raise pytest.UsageError(f"Failed to load --pgdorm-sql-cov-baseline {path}: {exc}") from exc
+
+
 def _parse_cli_options(config: pytest.Config) -> _CliOptions:
     flag_cov = bool(config.getoption("--pgdorm-sql-cov"))
     raw_sources: list[str] = list(config.getoption("--pgdorm-sql-cov-source") or ())
@@ -79,6 +100,13 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
     fail_under = _parse_fail_under(config.getoption("--pgdorm-sql-cov-fail-under"))
     fail_on_probe_error = bool(config.getoption("--pgdorm-sql-cov-fail-on-probe-error"))
     fail_on_unprobeable = bool(config.getoption("--pgdorm-sql-cov-fail-on-unprobeable"))
+    raw_baseline: object = config.getoption("--pgdorm-sql-cov-baseline")
+    baseline_path = Path(str(raw_baseline)) if raw_baseline is not None else None
+    fail_on_regression = bool(config.getoption("--pgdorm-sql-cov-fail-on-regression"))
+    if fail_on_regression and baseline_path is None:
+        raise pytest.UsageError(
+            "--pgdorm-sql-cov-fail-on-regression requires --pgdorm-sql-cov-baseline=<path>."
+        )
     raw_base_dir: object = config.getoption("--pgdorm-sql-cov-base-dir")
     base_dir = Path(str(raw_base_dir)) if raw_base_dir is not None else None
     raw_reports: list[str] = list(config.getoption("--pgdorm-sql-cov-report") or ())
@@ -88,6 +116,9 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
         or bool(sources)
         or fail_on_probe_error
         or fail_on_unprobeable
+        or baseline_path is not None
+        or fail_on_regression
+        or bool(raw_reports)
     )
     targets = _parse_report_specs(raw_reports, enabled=enabled)
     return _CliOptions(
@@ -96,6 +127,8 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
         fail_under=fail_under,
         fail_on_probe_error=fail_on_probe_error,
         fail_on_unprobeable=fail_on_unprobeable,
+        baseline_path=baseline_path,
+        fail_on_regression=fail_on_regression,
         base_dir=base_dir,
         targets=targets,
     )
@@ -118,10 +151,37 @@ def _evaluate_fail_under(report: SqlCoverageReport, threshold: float | None) -> 
     return None
 
 
+def _evaluate_regression(
+    diff: SqlCoverageDiff | None,
+    *,
+    fail_on_regression: bool,
+) -> str | None:
+    if not fail_on_regression or diff is None or not diff.has_regressions:
+        return None
+    parts: list[str] = []
+    if diff.regressed:
+        parts.append(f"{len(diff.regressed)} regressed branch(es)")
+    if diff.new_unprobeable:
+        parts.append(f"{len(diff.new_unprobeable)} new unprobeable query(ies)")
+    if diff.new_probe_errors:
+        parts.append(f"{len(diff.new_probe_errors)} new probe error(s)")
+    if diff.delta_pct < 0.0:
+        parts.append(
+            f"coverage dropped {diff.baseline_pct:.1f}% -> {diff.current_pct:.1f}% "
+            f"({diff.delta_pct:.1f} pp)"
+        )
+    return (
+        f"SQL coverage regression vs baseline ({', '.join(parts)}) "
+        "(--pgdorm-sql-cov-fail-on-regression)."
+    )
+
+
 def _evaluate_failures(
     report: SqlCoverageReport,
     options: _CliOptions,
     incomplete_workers: Sequence[str],
+    *,
+    diff: SqlCoverageDiff | None = None,
 ) -> str | None:
     if incomplete_workers:
         details = "; ".join(incomplete_workers)
@@ -138,6 +198,9 @@ def _evaluate_failures(
             "(--pgdorm-sql-cov-fail-on-unprobeable); refactor to the coverage-verifiable arm "
             "or call .allow_unprobeable(reason=...)."
         )
+    regression = _evaluate_regression(diff, fail_on_regression=options.fail_on_regression)
+    if regression is not None:
+        return regression
     return _evaluate_fail_under(report, options.fail_under)
 
 
@@ -155,13 +218,16 @@ def pytest_configure(config: pytest.Config) -> None:
     options = _parse_cli_options(config)
     if not options.enabled:
         return
+    is_worker = hasattr(config, "workerinput")
+    baseline = None if is_worker else _load_baseline_report(options.baseline_path)
     recorder = SqlCoverageRecorder(
         sources=options.sources,
         capture_probe_sql=options.targets.needs_probe_sql,
     )
     recorder.install_session()
-    is_worker = hasattr(config, "workerinput")
-    config.stash[_STATE_KEY] = _PluginState(options, recorder, is_worker=is_worker)
+    config.stash[_STATE_KEY] = _PluginState(
+        options, recorder, is_worker=is_worker, baseline_report=baseline
+    )
 
 
 def _worker_id(node: object) -> str:
@@ -211,10 +277,12 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
     for worker_report in state.worker_reports:
         merged = merged.merge(worker_report)
     state.final_report = merged
+    diff = merged.diff(state.baseline_report) if state.baseline_report is not None else None
+    state.diff_report = diff
 
     state.options.targets.write_files(merged, base_dir=state.options.base_dir)
 
-    failure = _evaluate_failures(merged, state.options, state.incomplete_workers)
+    failure = _evaluate_failures(merged, state.options, state.incomplete_workers, diff=diff)
     state.failure_reason = failure
     if failure is not None and session.exitstatus in (
         pytest.ExitCode.OK,
@@ -238,6 +306,9 @@ def pytest_terminal_summary(
                 base_dir=state.options.base_dir,
             )
         )
+    if state.diff_report is not None:
+        terminalreporter.section("pgdorm SQL coverage diff", sep="-")
+        terminalreporter.write_line(state.diff_report.format_term(base_dir=state.options.base_dir))
     for warning in state.incomplete_workers:
         terminalreporter.write_line(
             f"WARNING: incomplete xdist SQL coverage worker ({warning})",

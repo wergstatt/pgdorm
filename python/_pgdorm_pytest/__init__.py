@@ -4,7 +4,7 @@ Lives outside `pgdorm/` so pytest plugin discovery never imports `pgdorm` before
 `pytest-cov` starts coverage measurement.
 """
 
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 
 import pytest
 
@@ -19,6 +19,8 @@ def _is_enabled(config: pytest.Config) -> bool:
         or getattr(config.option, "pgdorm_sql_cov_fail_under", None) is not None
         or getattr(config.option, "pgdorm_sql_cov_fail_on_probe_error", False)
         or getattr(config.option, "pgdorm_sql_cov_fail_on_unprobeable", False)
+        or getattr(config.option, "pgdorm_sql_cov_baseline", None) is not None
+        or getattr(config.option, "pgdorm_sql_cov_fail_on_regression", False)
         or getattr(config.option, "pgdorm_sql_cov_report", None)
     )
 
@@ -78,6 +80,52 @@ def pytest_addoption(parser: pytest.Parser) -> None:
             "'lcov:<path>', 'cobertura:<path>', 'codequality:<path>', or 'probes:<path>'."
         ),
     )
+    group.addoption(
+        "--pgdorm-sql-cov-baseline",
+        action="store",
+        default=None,
+        metavar="JSON_PATH",
+        help="Path to baseline SQL coverage JSON report to diff against. Auto-enables collection.",
+    )
+    group.addoption(
+        "--pgdorm-sql-cov-fail-on-regression",
+        action="store_true",
+        default=False,
+        help=(
+            "Fail test run if SQL coverage regresses vs --pgdorm-sql-cov-baseline. "
+            "Auto-enables collection."
+        ),
+    )
+    group.addoption(
+        "--pgdorm-dsn",
+        action="store",
+        default=None,
+        metavar="DSN",
+        help="External PostgreSQL 18+ DSN for pgdorm.testing.make_db_fixtures().",
+    )
+    group.addoption(
+        "--pgdorm-keep-db-on-failure",
+        action="store_true",
+        default=False,
+        help="Preserve per-test databases/schemas on failure in pgdorm.testing.make_db_fixtures().",
+    )
+    group.addoption(
+        "--pgdorm-strict-leaks",
+        action="store_true",
+        default=False,
+        help="Raise RuntimeError on leaked pool connections in pgdorm.testing.make_db_fixtures().",
+    )
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item,
+    call: pytest.CallInfo[object],
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    rep = yield
+    if call.when == "call" and rep.failed:
+        item.__dict__["_pgdorm_call_failed"] = True
+    return rep
 
 
 @pytest.hookimpl(trylast=True)
