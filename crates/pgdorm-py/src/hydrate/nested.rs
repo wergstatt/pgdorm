@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use pgdorm_wire::QueryResult;
+use pgdorm_wire::{ColumnMeta, PgRow, QueryResult};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -10,6 +10,9 @@ use pyo3::types::{PyDict, PyString, PyTuple};
 
 use crate::convert::py_types;
 use crate::decode_py::decode_row_col_to_py;
+use crate::hydrate::table::{
+    get_or_build_plan, object_new_fn, oids_compatible, RowHydrateCtx, TableHydrationPlan,
+};
 
 static TUPLE_VALIDATOR_HELPER: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
@@ -39,6 +42,20 @@ fn pydantic_tuple_validate_fn(
 
 enum NestedFieldKind {
     Leaf(usize),
+    Table {
+        plan: Py<TableHydrationPlan>,
+        cls_name: String,
+        nullable: bool,
+        col_offset: usize,
+        col_end: usize,
+    },
+    TypeTable {
+        cls: Py<PyAny>,
+        cls_name: String,
+        nullable: bool,
+        col_offset: usize,
+        col_end: usize,
+    },
     Child(NestedNode),
 }
 
@@ -56,6 +73,46 @@ struct NestedNode {
     leaf_start: usize,
     leaf_end: usize,
     fields: Vec<NestedField>,
+}
+
+fn all_cells_null(row: &PgRow, start: usize, end: usize) -> PyResult<bool> {
+    for idx in start..end {
+        let raw = row
+            .raw_col(idx)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        if raw.is_some() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn parse_table_field(py: Python<'_>, tup: &Bound<'_, PyTuple>) -> PyResult<NestedFieldKind> {
+    let table_cls = tup.get_item(0)?;
+    let nullable: bool = tup.get_item(1)?.extract()?;
+    let col_offset: usize = tup.get_item(2)?.extract()?;
+    let col_end: usize = tup.get_item(3)?.extract()?;
+    let cls_name: String = table_cls.getattr("__name__")?.extract()?;
+    let is_type_table = table_cls.hasattr("__pg_is_type_table__")?
+        && table_cls.getattr("__pg_is_type_table__")?.is_truthy()?;
+    if is_type_table {
+        Ok(NestedFieldKind::TypeTable {
+            cls: table_cls.unbind(),
+            cls_name,
+            nullable,
+            col_offset,
+            col_end,
+        })
+    } else {
+        let plan = get_or_build_plan(py, &table_cls)?.unbind();
+        Ok(NestedFieldKind::Table {
+            plan,
+            cls_name,
+            nullable,
+            col_offset,
+            col_end,
+        })
+    }
 }
 
 impl NestedNode {
@@ -80,7 +137,12 @@ impl NestedNode {
             let kind = if let Ok(idx) = target.extract::<usize>() {
                 NestedFieldKind::Leaf(idx)
             } else {
-                NestedFieldKind::Child(Self::from_py(py, &target)?)
+                let sub_tup = target.cast::<PyTuple>()?;
+                if sub_tup.len() == 4 {
+                    parse_table_field(py, sub_tup)?
+                } else {
+                    NestedFieldKind::Child(Self::from_py(py, &target)?)
+                }
             };
             fields.push(NestedField { name, kind });
         }
@@ -104,26 +166,100 @@ impl NestedNode {
         })
     }
 
-    fn hydrate(&self, py: Python<'_>, decoded: &[Py<PyAny>]) -> PyResult<Py<PyAny>> {
+    fn check_oids(&self, py: Python<'_>, columns: &[ColumnMeta]) -> PyResult<()> {
+        for field in &self.fields {
+            match &field.kind {
+                NestedFieldKind::Leaf(_) => {}
+                NestedFieldKind::Table {
+                    plan, col_offset, ..
+                } => {
+                    plan.bind(py)
+                        .borrow()
+                        .check_column_oids(columns, *col_offset)?;
+                }
+                NestedFieldKind::TypeTable {
+                    cls_name,
+                    col_offset,
+                    ..
+                } => {
+                    let meta = &columns[*col_offset];
+                    if !oids_compatible(23, meta.pg_oid) {
+                        return Err(PyValueError::new_err(format!(
+                            "Schema drift hydrating TypeTable {cls_name} (wire column {:?}): expected PostgreSQL OID 23, server returned OID {}",
+                            meta.name, meta.pg_oid
+                        )));
+                    }
+                }
+                NestedFieldKind::Child(child) => child.check_oids(py, columns)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn hydrate_field(
+        py: Python<'_>,
+        field: &NestedField,
+        row: &PgRow,
+        ctx: &RowHydrateCtx<'_>,
+    ) -> PyResult<Py<PyAny>> {
+        match &field.kind {
+            NestedFieldKind::Leaf(idx) => decode_row_col_to_py(py, row, *idx, ctx.cache),
+            NestedFieldKind::Table {
+                plan,
+                cls_name,
+                nullable,
+                col_offset,
+                col_end,
+            } => {
+                if *col_offset < *col_end && all_cells_null(row, *col_offset, *col_end)? {
+                    if *nullable {
+                        return Ok(py.None());
+                    }
+                    return Err(PyValueError::new_err(format!(
+                        "Non-optional nested table field {cls_name} received all-NULL columns; annotate as {cls_name} | None for outer joins"
+                    )));
+                }
+                plan.bind(py)
+                    .borrow()
+                    .hydrate_row_at(py, row, *col_offset, None, ctx)
+            }
+            NestedFieldKind::TypeTable {
+                cls,
+                cls_name,
+                nullable,
+                col_offset,
+                col_end,
+            } => {
+                if *col_offset < *col_end && all_cells_null(row, *col_offset, *col_end)? {
+                    if *nullable {
+                        return Ok(py.None());
+                    }
+                    return Err(PyValueError::new_err(format!(
+                        "Non-optional nested TypeTable field {cls_name} received all-NULL columns; annotate as {cls_name} | None for outer joins"
+                    )));
+                }
+                let pk_val = decode_row_col_to_py(py, row, *col_offset, ctx.cache)?;
+                Ok(cls.bind(py).call1((pk_val,))?.unbind())
+            }
+            NestedFieldKind::Child(child) => child.hydrate(py, row, ctx),
+        }
+    }
+
+    fn hydrate(&self, py: Python<'_>, row: &PgRow, ctx: &RowHydrateCtx<'_>) -> PyResult<Py<PyAny>> {
         if self.nullable
             && self.leaf_start < self.leaf_end
-            && decoded[self.leaf_start..self.leaf_end]
-                .iter()
-                .all(|v| v.is_none(py))
+            && all_cells_null(row, self.leaf_start, self.leaf_end)?
         {
             return Ok(py.None());
         }
 
-        let eval_field = |f: &NestedField| -> PyResult<Py<PyAny>> {
-            match &f.kind {
-                NestedFieldKind::Leaf(idx) => Ok(decoded[*idx].clone_ref(py)),
-                NestedFieldKind::Child(child) => child.hydrate(py, decoded),
-            }
-        };
         if self.tuple_validate.is_none() && (self.model_validate.is_some() || self.kw_only) {
             let kwargs = PyDict::new(py);
             for field in &self.fields {
-                kwargs.set_item(field.name.bind(py), eval_field(field)?)?;
+                kwargs.set_item(
+                    field.name.bind(py),
+                    Self::hydrate_field(py, field, row, ctx)?,
+                )?;
             }
             let inst = match &self.model_validate {
                 Some(validate_fn) => validate_fn.bind(py).call1((&kwargs,))?,
@@ -135,7 +271,7 @@ impl NestedNode {
         let args = self
             .fields
             .iter()
-            .map(eval_field)
+            .map(|f| Self::hydrate_field(py, f, row, ctx))
             .collect::<PyResult<Vec<_>>>()?;
         let args_tup = PyTuple::new(py, args)?;
         let inst = match &self.tuple_validate {
@@ -161,15 +297,20 @@ pub(super) fn hydrate_nested_model(
             expected
         )));
     }
-    let cache = py_types(py)?;
+    if !res.columns.is_empty() && res.columns.len() >= expected {
+        root.check_oids(py, &res.columns)?;
+    }
+    let zero_obj = 0u8.into_pyobject(py)?;
+    let none_obj = py.None();
+    let ctx = RowHydrateCtx {
+        cache: py_types(py)?,
+        obj_new: object_new_fn(py)?,
+        zero_ptr: zero_obj.as_ptr(),
+        none_ptr: none_obj.as_ptr(),
+    };
     let mut out = Vec::with_capacity(res.rows.len());
-    let mut decoded: Vec<Py<PyAny>> = Vec::with_capacity(expected);
     for row in &res.rows {
-        decoded.clear();
-        for i in 0..expected {
-            decoded.push(decode_row_col_to_py(py, row, i, cache)?);
-        }
-        out.push(root.hydrate(py, &decoded)?);
+        out.push(root.hydrate(py, row, &ctx)?);
     }
     Ok(out)
 }

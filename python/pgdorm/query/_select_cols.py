@@ -20,7 +20,8 @@ from pgdorm.model import (
     TableRef,
     TypeTable,
 )
-from pgdorm.query._joins import CteTarget
+from pgdorm.query._into import resolve_into
+from pgdorm.query._joins import CteTarget, TableSource
 
 type ResultRow = tuple[PgValue, ...]
 type QueryRow = Table | TypeTable | ResultRow
@@ -161,15 +162,29 @@ def row_model_fields(model: type[object]) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class _ReturningStmtBase(_TaggableMixin):
+    _returning: tuple[ReturningRefBase, ...] = ()
+    _hydrate_table: bool = False
+
+    def _narrow_into(
+        self, model: type[object], fields: tuple[str, ...]
+    ) -> tuple[Self, type[object]]:
+        raise NotImplementedError  # pragma: no cover
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Returning[RetT](_TimeoutMixin, Executable[RetT]):
     """Terminal DML statement with a `RETURNING` clause yielding rows of type `RetT`."""
 
-    _stmt: _TaggableMixin
+    _stmt: _ReturningStmtBase
     _into: type[object] | None = None
 
     def into[M](self, model: type[M]) -> Returning[M]:
         """Hydrate returned columns by name into a `@dataclass`, `NamedTuple`, or `BaseModel`."""
-        row_model_fields(model)
+        fields = row_model_fields(model)
+        if self._stmt._hydrate_table:
+            narrowed, target = self._stmt._narrow_into(model, fields)
+            return Returning(_stmt=narrowed, _timeout_ms=self._timeout_ms, _into=target)
         return Returning(_stmt=self._stmt, _timeout_ms=self._timeout_ms, _into=model)
 
     def tag(self, op_name: str) -> Returning[RetT]:
@@ -181,10 +196,21 @@ class Returning[RetT](_TimeoutMixin, Executable[RetT]):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class _ReturningMixin[T: Table](_TaggableMixin):
+class _ReturningMixin[T: Table](_ReturningStmtBase):
     _table: type[T]
-    _returning: tuple[ReturningRefBase, ...] = ()
-    _hydrate_table: bool = False
+
+    def _narrow_into(
+        self, model: type[object], fields: tuple[str, ...]
+    ) -> tuple[Self, type[object]]:
+        projected, _, target = resolve_into(
+            model,
+            fields,
+            TableSource(table=self._table, alias=None),
+            (),
+            row_model_fields,
+        )
+        refs = tuple(ReturningRef(kind="col", column=col_name) for _, col_name in projected)
+        return replace(self, _returning=refs, _hydrate_table=False), target
 
     @overload
     def returning(self, target: type[T], /) -> Returning[T]: ...

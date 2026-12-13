@@ -701,3 +701,143 @@ pub struct MergeStmt {
     pub returning: Vec<MergeReturningItem>,
     pub tag: Option<String>,
 }
+
+impl Expr {
+    /// Collect every distinct table qualifier referenced by `Column` or `TableRow` leaves.
+    pub fn referenced_tables(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        self.collect_tables(&mut out);
+        out
+    }
+
+    fn collect_tables(&self, out: &mut Vec<String>) {
+        match self {
+            Self::Column { table: Some(t), .. } | Self::TableRow(t) => {
+                if !out.iter().any(|existing| existing == t) {
+                    out.push(t.clone());
+                }
+            }
+            Self::Binary { left, right, .. }
+            | Self::AtTimeZone {
+                expr: left,
+                tz: right,
+            } => {
+                left.collect_tables(out);
+                right.collect_tables(out);
+            }
+            Self::EqAny { expr, .. }
+            | Self::EqAnySlot { expr, .. }
+            | Self::NeAll { expr, .. }
+            | Self::IsBool { expr, .. }
+            | Self::InSubquery { expr, .. }
+            | Self::Collate { expr, .. }
+            | Self::Cast { expr, .. }
+            | Self::Extract { source: expr, .. }
+            | Self::IsNull(expr)
+            | Self::IsNotNull(expr)
+            | Self::Not(expr) => expr.collect_tables(out),
+            Self::Between {
+                expr, low, high, ..
+            } => {
+                expr.collect_tables(out);
+                low.collect_tables(out);
+                high.collect_tables(out);
+            }
+            Self::Case { whens, else_expr } => {
+                for (c, r) in whens {
+                    c.collect_tables(out);
+                    r.collect_tables(out);
+                }
+                if let Some(el) = else_expr {
+                    el.collect_tables(out);
+                }
+            }
+            Self::Tuple(items) => {
+                for item in items {
+                    item.collect_tables(out);
+                }
+            }
+            Self::Func(f) => {
+                for arg in &f.args {
+                    arg.collect_tables(out);
+                }
+                if let Some(flt) = &f.filter {
+                    flt.collect_tables(out);
+                }
+            }
+            Self::Column { table: None, .. }
+            | Self::Param { .. }
+            | Self::ParamSlot { .. }
+            | Self::Exists { .. }
+            | Self::ScalarSubquery(_)
+            | Self::Star
+            | Self::Excluded(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn col(table: &str, name: &str) -> Expr {
+        Expr::Column {
+            table: Some(table.to_owned()),
+            name: name.to_owned(),
+        }
+    }
+
+    #[test]
+    fn expr_referenced_tables_collects_distinct_qualifiers() -> Result<(), CompileError> {
+        let complex = Expr::Tuple(vec![
+            Expr::Binary {
+                left: Box::new(col("room_assignment", "room_id")),
+                op: BinOp::Eq,
+                right: Box::new(col("room", "room_id")),
+            },
+            Expr::Not(Box::new(Expr::IsNull(Box::new(Expr::TableRow(
+                "room_assignment".to_owned(),
+            ))))),
+            Expr::Between {
+                expr: Box::new(col("booking", "stay")),
+                low: Box::new(Expr::Param {
+                    value: Value::Int4(1),
+                    pg_type: PgType::Int4,
+                }),
+                high: Box::new(col("dormitory", "dormitory_id")),
+                negated: false,
+            },
+            Expr::Case {
+                whens: vec![(
+                    Expr::Column {
+                        table: None,
+                        name: "flag".to_owned(),
+                    },
+                    col("guest", "guest_id"),
+                )],
+                else_expr: Some(Box::new(Expr::Func(Box::new(FuncExpr {
+                    name: FuncName::parse("coalesce")?,
+                    args: vec![col("region", "region_id")],
+                    distinct: false,
+                    order_by: Vec::new(),
+                    within_group: Vec::new(),
+                    filter: Some(Box::new(col("payment", "payment_id"))),
+                    over: None,
+                })))),
+            },
+        ]);
+        assert_eq!(
+            complex.referenced_tables(),
+            vec![
+                "room_assignment",
+                "room",
+                "booking",
+                "dormitory",
+                "guest",
+                "region",
+                "payment",
+            ]
+        );
+        Ok(())
+    }
+}

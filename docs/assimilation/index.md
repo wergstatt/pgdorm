@@ -169,5 +169,5 @@ async def apply_adoption(
 
 | Previous | Next |
 | :--- | ---: |
-| [← Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) | [Framework Differences →](differences.md) |
+| [← FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md) | [Framework Differences →](differences.md) |
 <!-- /dorm:nav -->

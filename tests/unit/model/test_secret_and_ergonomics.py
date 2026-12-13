@@ -1,9 +1,11 @@
+from decimal import Decimal
+
 import pytest
 from pydantic import TypeAdapter
 
 import pgdorm as pg
 from pgdorm.runtime import ExecutedStmtInfo, Trace, WireFlushInfo
-from tests.test_support.dorm import Guest
+from tests.test_support.dorm import BankTransfer, CardPayment, Guest, Payment
 
 
 class Credential(pg.Table, schema="public"):
@@ -41,6 +43,20 @@ def test_secret_column_redacts_pydantic_json_serialization() -> None:
     adapter = TypeAdapter(Credential)
     dumped_json = adapter.dump_json(row)
     assert b"sk-live-super-secret" not in dumped_json
+
+    # STI variant secret=True propagates onto root Payment and keeps NULL variant cols as None.
+    assert BankTransfer.iban.secret is True
+    assert Payment.__pg_columns__["iban"].secret is True
+    pay_adapter = TypeAdapter(Payment)
+    transfer = BankTransfer(booking_id=1, amount=Decimal("99.00"), iban="DE89370400440532013000")
+    transfer_json = pay_adapter.dump_json(transfer)
+    assert b"DE89370400440532013000" not in transfer_json
+    assert b'"iban":"<redacted>"' in transfer_json
+
+    card = CardPayment(booking_id=1, amount=Decimal("50.00"), card_last4="4242")
+    card_dump = pay_adapter.dump_python(card)
+    assert card_dump["iban"] is None
+    assert card_dump["card_last4"] == "4242"
 
 
 @pytest.mark.unit

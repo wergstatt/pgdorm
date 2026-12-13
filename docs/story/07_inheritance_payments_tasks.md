@@ -53,7 +53,7 @@ class CardPayment(Payment, variant=PaymentMethodType.CARD):
 
 
 class BankTransfer(Payment, variant=PaymentMethodType.TRANSFER):
-    iban: Col[str]
+    iban: Col[str] = pg.col(secret=True)
 
 
 class VoucherPayment(Payment, variant=PaymentMethodType.VOUCHER):

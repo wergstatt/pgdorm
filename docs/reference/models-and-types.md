@@ -57,7 +57,7 @@ Every `pg.Col[T]` annotation resolves statically to a deterministic PostgreSQL c
 type AnyTable = type[Table | TypeTable]
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · +8 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · +9 more
 <!-- /dorm:sig -->
 
 Union alias (`type[Table] | type[TypeTable]`) accepted by schema, DDL, and read-query APIs (`create_all`, `drop_all`, `to_svg_erd`, `Registry`, `select`, `join`, `plan_migration`).
@@ -619,7 +619,7 @@ class Create[T: Table = Table](_DtoBase[T]):
     def target(self) -> type[T]: ...
 ```
 
-Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md)
+Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md)
 <!-- /dorm:sig -->
 
 Typed creation DTO for `Pool.insert(...)` and `insert(...)`, omitting server-managed and generated columns. See [Patch & Returning](../story/02_patch_and_returning.md).
@@ -642,7 +642,7 @@ class Patch[T: Table = Table](_DtoBase[T]):
     def target(self) -> type[T]: ...
 ```
 
-Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md) · +1 more
 <!-- /dorm:sig -->
 
 Typed partial-update DTO distinguishing omitted fields (`UNSET`) from explicit `None` (`NULL`) values. Used with `Update.patch(...)` and `Pool.update_versioned(...)`.
@@ -839,7 +839,7 @@ class Range[T]:
     empty: bool = False
 ```
 
-Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · +13 more
+Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · +14 more
 <!-- /dorm:sig -->
 
 Immutable representation of PostgreSQL range types (`int4range`, `int8range`, `numrange`, `daterange`, `tsrange`, `tstzrange`). See [Temporal Bookings](../story/06_temporal_bookings.md).

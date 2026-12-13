@@ -245,7 +245,9 @@ def _propagate_sti_variant_column[TableClsT: TableRef](
     existing = sti_root.__pg_columns__.get(field_name)
     if existing is None:
         # Uniqueness is scoped to the declaring variant's rows (see `scoped_variant_constraints`).
-        root_spec = _FieldSpec(default=None, index=spec.index, fk=spec.fk, self_fk=spec.self_fk)
+        root_spec = _FieldSpec(
+            default=None, index=spec.index, fk=spec.fk, self_fk=spec.self_fk, secret=spec.secret
+        )
         sti_root.__pg_columns__[field_name] = descriptor._clone(
             owner=sti_root, nullable=True, spec=root_spec
         )

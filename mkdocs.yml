@@ -188,6 +188,7 @@ nav:
       - "Optimistic Concurrency & Algebra": cookbook/optimistic_concurrency_and_algebra.md
       - "Operational Doctor & Types": cookbook/operational_doctor_and_types.md
       - "Probing Complex & Migration SQL": cookbook/probing_complex_and_migration_sql.md
+      - "FastAPI Nested Endpoints": cookbook/fastapi_nested_endpoints.md
   - "Assimilation":
       - assimilation/index.md
       - "Framework Differences": assimilation/differences.md

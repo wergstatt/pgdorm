@@ -151,8 +151,9 @@ def _make_table_serializer[T](
     if is_sti_root or secret_names:
         entries = tuple((n, cols[n].slot_name, n in secret_names) for n in col_names)
         return lambda inst: {
-            name: "<redacted>" if is_sec else getattr(inst, slot, None)
+            name: "<redacted>" if is_sec and val is not None else val
             for name, slot, is_sec in entries
+            for val in (getattr(inst, slot, None),)
         }
     if len(col_names) == 1:
         only_name, only_getter = col_names[0], attrgetter(slot_names[0])
@@ -183,9 +184,16 @@ def build_table_core_schema[T, ClsT: _PydanticMetaCls](
             c_schema,
             required=not _has_input_default(c, is_discriminator=name == fixed_disc_col),
         )
-        ser_fields[name] = core_schema.typed_dict_field(
-            core_schema.str_schema() if c.secret else c_schema, required=True
+        ser_col_schema = (
+            (
+                core_schema.nullable_schema(core_schema.str_schema())
+                if c.nullable
+                else core_schema.str_schema()
+            )
+            if c.secret
+            else c_schema
         )
+        ser_fields[name] = core_schema.typed_dict_field(ser_col_schema, required=True)
     title = table_cls.__name__
     ref = f"pgdorm.{table_cls.__module__}.{table_cls.__qualname__}"
     sti_root_disc = (

@@ -1,5 +1,5 @@
-<!-- archmap source sha256=201af165b54d95a4109cb46c26382e5c9e496870404c23a5b5bd256fc4a150f2 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 346.00 545.00" role="img" aria-label="Module dependencies inside the pgdorm-py crate" style="max-width:461px;margin-inline:auto">
+<!-- archmap source sha256=c0302471c937d7f2f3c8b49fe5f45a0a3473828926ff220b6779b9264cf3ce26 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 346.00 590.00" role="img" aria-label="Module dependencies inside the pgdorm-py crate" style="max-width:461px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
 .archmap text{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
@@ -22,9 +22,9 @@
 .archmap .e-ext polygon{fill:var(--dorm-d-line,#c9c4b8);stroke:var(--dorm-d-line,#c9c4b8)}
 @media (prefers-color-scheme: dark){:root{--dorm-d-bg:#121726;--dorm-d-panel:#171d2f;--dorm-d-ink:#f3f4f8;--dorm-d-muted:#8e96ab;--dorm-d-line:#252c41;--dorm-d-primary:#8c98ff;--dorm-d-ok:#3dd6b5;--dorm-d-rust:#ff9a62;--dorm-d-bad:#ff8ba0}}
 </style>
-<g class="graph archmap" transform="scale(1 1) rotate(0) translate(10.8 534)">
+<g class="graph archmap" transform="scale(1 1) rotate(0) translate(10.8 579.6)">
 <title>pgdorm&#45;py</title>
-<polygon fill="white" stroke="none" points="-10.8,10.8 -10.8,-534 335.38,-534 335.38,10.8 -10.8,10.8"/>
+<polygon fill="white" stroke="none" points="-10.8,10.8 -10.8,-579.6 335.38,-579.6 335.38,10.8 -10.8,10.8"/>
 <g class="node k&#45;facade">
 <title>_pgdorm</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M206.82,-477.6C206.82,-477.6 166.33,-477.6 166.33,-477.6 162.72,-477.6 159.12,-474 159.12,-470.4 159.12,-470.4 159.12,-463.2 159.12,-463.2 159.12,-459.6 162.72,-456 166.33,-456 166.33,-456 206.82,-456 206.82,-456 210.42,-456 214.02,-459.6 214.02,-463.2 214.02,-463.2 214.02,-470.4 214.02,-470.4 214.02,-474 210.42,-477.6 206.82,-477.6"/>
@@ -142,23 +142,23 @@
 </g>
 <g class="node k&#45;mod">
 <title>_pgdorm::hydrate::nested</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M173.2,-523.2C173.2,-523.2 71.95,-523.2 71.95,-523.2 68.35,-523.2 64.75,-519.6 64.75,-516 64.75,-516 64.75,-508.8 64.75,-508.8 64.75,-505.2 68.35,-501.6 71.95,-501.6 71.95,-501.6 173.2,-501.6 173.2,-501.6 176.8,-501.6 180.4,-505.2 180.4,-508.8 180.4,-508.8 180.4,-516 180.4,-516 180.4,-519.6 176.8,-523.2 173.2,-523.2"/>
-<text xml:space="preserve" text-anchor="middle" x="122.57" y="-508.7" font-family="Courier,monospace" font-size="11.00">hydrate::nested</text>
-</g>
-<g class="edge e&#45;dep">
-<title>_pgdorm::hydrate::nested&#45;&gt;_pgdorm</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M137.74,-501.07C146.19,-495.31 156.83,-488.07 166.02,-481.81"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="166.93,-483.51 170.39,-478.83 164.76,-480.33 166.93,-483.51"/>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M237.2,-568.8C237.2,-568.8 135.95,-568.8 135.95,-568.8 132.35,-568.8 128.75,-565.2 128.75,-561.6 128.75,-561.6 128.75,-554.4 128.75,-554.4 128.75,-550.8 132.35,-547.2 135.95,-547.2 135.95,-547.2 237.2,-547.2 237.2,-547.2 240.8,-547.2 244.4,-550.8 244.4,-554.4 244.4,-554.4 244.4,-561.6 244.4,-561.6 244.4,-565.2 240.8,-568.8 237.2,-568.8"/>
+<text xml:space="preserve" text-anchor="middle" x="186.57" y="-554.3" font-family="Courier,monospace" font-size="11.00">hydrate::nested</text>
 </g>
 <g class="node k&#45;mod">
 <title>_pgdorm::hydrate::table</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M297.82,-523.2C297.82,-523.2 203.32,-523.2 203.32,-523.2 199.72,-523.2 196.12,-519.6 196.12,-516 196.12,-516 196.12,-508.8 196.12,-508.8 196.12,-505.2 199.72,-501.6 203.32,-501.6 203.32,-501.6 297.82,-501.6 297.82,-501.6 301.42,-501.6 305.02,-505.2 305.02,-508.8 305.02,-508.8 305.02,-516 305.02,-516 305.02,-519.6 301.43,-523.2 297.82,-523.2"/>
-<text xml:space="preserve" text-anchor="middle" x="250.57" y="-508.7" font-family="Courier,monospace" font-size="11.00">hydrate::table</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M233.82,-523.2C233.82,-523.2 139.32,-523.2 139.32,-523.2 135.72,-523.2 132.12,-519.6 132.12,-516 132.12,-516 132.12,-508.8 132.12,-508.8 132.12,-505.2 135.72,-501.6 139.32,-501.6 139.32,-501.6 233.82,-501.6 233.82,-501.6 237.42,-501.6 241.02,-505.2 241.02,-508.8 241.02,-508.8 241.02,-516 241.02,-516 241.02,-519.6 237.42,-523.2 233.82,-523.2"/>
+<text xml:space="preserve" text-anchor="middle" x="186.57" y="-508.7" font-family="Courier,monospace" font-size="11.00">hydrate::table</text>
+</g>
+<g class="edge e&#45;dep">
+<title>_pgdorm::hydrate::nested&#45;&gt;_pgdorm::hydrate::table</title>
+<path fill="none" stroke="black" stroke-width="0.9" d="M186.57,-546.89C186.57,-541.94 186.57,-535.84 186.57,-530.21"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="188.5,-530.32 186.58,-524.82 184.65,-530.32 188.5,-530.32"/>
 </g>
 <g class="edge e&#45;dep">
 <title>_pgdorm::hydrate::table&#45;&gt;_pgdorm</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M235.41,-501.07C226.96,-495.31 216.32,-488.07 207.13,-481.81"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="208.39,-480.33 202.76,-478.83 206.22,-483.51 208.39,-480.33"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M186.57,-501.29C186.57,-496.34 186.57,-490.24 186.57,-484.61"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="188.5,-484.72 186.58,-479.22 184.65,-484.72 188.5,-484.72"/>
 </g>
 <g class="edge e&#45;dep">
 <title>_pgdorm::listen&#45;&gt;_pgdorm</title>

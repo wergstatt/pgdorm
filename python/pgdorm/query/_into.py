@@ -9,9 +9,9 @@ from typing import Any
 lazy from pydantic import BaseModel, RootModel, TypeAdapter
 
 from pgdorm.enums import JoinKind
-from pgdorm.model import AnyTable, ColBase, QueryBuildError, Table
+from pgdorm.model import AnyTable, ColBase, QueryBuildError, Table, TypeTable
 from pgdorm.query._cti_scope import column_qualifier
-from pgdorm.query._joins import JoinSpec, TableSource
+from pgdorm.query._joins import CrossJoin, JoinSpec, OnExprJoin, OnJoin, TableSource, UsingJoin
 
 
 class _PydanticTupleValidator:
@@ -45,7 +45,9 @@ def compile_pydantic_tuple_validator(
     return _PydanticTupleValidator(field_order, TypeAdapter(model).validate_python)
 
 
-type _PlanField = tuple[str, int] | tuple[str, _PlanNode]
+type _PlanTable = tuple[AnyTable, bool, int, int]
+
+type _PlanField = tuple[str, int] | tuple[str, _PlanTable] | tuple[str, _PlanNode]
 
 type _PlanNode = tuple[type[object], bool, bool, int, int, tuple[_PlanField, ...]]
 
@@ -84,21 +86,52 @@ def _is_optional_hint(ann: object) -> bool:
     ) in typing.get_args(ann)
 
 
-def _unwrap_nested_model(ann: object) -> tuple[type[object], bool] | None:
+def _unwrap_type(ann: object) -> tuple[type[object], bool] | None:
     if typing.get_origin(ann) in (types.UnionType, typing.Union):
         args = typing.get_args(ann)
         non_none = [a for a in args if a is not type(None)]
-        return (
-            (non_none[0], len(non_none) < len(args))
-            if len(non_none) == 1 and _is_row_model(non_none[0])
-            else None
-        )
-    return (ann, False) if isinstance(ann, type) and _is_row_model(ann) else None
+        if len(non_none) == 1 and isinstance(non_none[0], type):
+            return non_none[0], len(non_none) < len(args)
+        return None
+    return (ann, False) if isinstance(ann, type) else None
+
+
+def _unwrap_nested_model(ann: object) -> tuple[type[object], bool] | None:
+    unwrapped = _unwrap_type(ann)
+    return unwrapped if unwrapped is not None and _is_row_model(unwrapped[0]) else None
+
+
+def _unwrap_nested_table(ann: object) -> tuple[AnyTable, bool] | None:
+    unwrapped = _unwrap_type(ann)
+    if unwrapped is None:
+        return None
+    cls, is_opt = unwrapped
+    if issubclass(cls, (Table, TypeTable)) and cls not in (Table, TypeTable):
+        return cls, is_opt
+    return None
+
+
+def _is_scalar_type_table_col(
+    fname: str,
+    tbl_cls: AnyTable,
+    current: _BoundSource,
+    all_sources: tuple[_BoundSource, ...],
+) -> bool:
+    return (
+        issubclass(tbl_cls, TypeTable)
+        and fname in current.table.__pg_columns__
+        and current.table.__pg_columns__[fname].enum_type is tbl_cls
+        and not any(fname in (s.alias, s.table.__pg_table__) for s in all_sources)
+    )
 
 
 def _scalar_field_names(model: type[object], fields: tuple[str, ...]) -> tuple[str, ...]:
     hints = typing.get_type_hints(model)
-    return tuple(f for f in fields if _unwrap_nested_model(hints.get(f)) is None)
+    return tuple(
+        f
+        for f in fields
+        if _unwrap_nested_model(hints.get(f)) is None and _unwrap_nested_table(hints.get(f)) is None
+    )
 
 
 def _pick_unique_source(
@@ -115,25 +148,50 @@ def _pick_unique_source(
     return None
 
 
-def _match_joined_source(
+def _try_match_joined_source(
     parent_cls: type[object],
     rel_field: str,
     sub_cls: type[object],
-    sub_fields: tuple[str, ...],
+    scalars: tuple[str, ...],
     joined: tuple[_BoundSource, ...],
-) -> _BoundSource:
+) -> _BoundSource | None:
     exact = [s for s in joined if rel_field in (s.alias, s.table.__pg_table__)]
     if (hit := _pick_unique_source(exact, parent_cls, rel_field, sub_cls)) is not None:
         return hit
-    scalars = _scalar_field_names(sub_cls, sub_fields)
     by_cols = (
         [s for s in joined if all(f in s.table.__pg_columns__ for f in scalars)] if scalars else []
     )
-    if (hit := _pick_unique_source(by_cols, parent_cls, rel_field, sub_cls)) is not None:
+    return _pick_unique_source(by_cols, parent_cls, rel_field, sub_cls)
+
+
+def _match_table_source(
+    parent_cls: type[object],
+    rel_field: str,
+    target_cls: AnyTable,
+    all_sources: tuple[_BoundSource, ...],
+) -> _BoundSource:
+    by_name = [s for s in all_sources if rel_field in (s.alias, s.table.__pg_table__)]
+    if by_name:
+        compat = [s for s in by_name if issubclass(s.table, target_cls)]
+        if not compat:
+            actual = by_name[0].table.__name__
+            raise QueryBuildError(
+                f"Nested table field {rel_field!r} ({target_cls.__name__}) on "
+                f"{parent_cls.__name__} matches source {rel_field!r} ({actual}), "
+                f"which is not a {target_cls.__name__}"
+            )
+        hit = _pick_unique_source(compat, parent_cls, rel_field, target_cls)
+        assert hit is not None
+        return hit
+    exact_cls = [s for s in all_sources if s.table is target_cls]
+    if (hit := _pick_unique_source(exact_cls, parent_cls, rel_field, target_cls)) is not None:
+        return hit
+    sub_cls = [s for s in all_sources if issubclass(s.table, target_cls)]
+    if (hit := _pick_unique_source(sub_cls, parent_cls, rel_field, target_cls)) is not None:
         return hit
     raise QueryBuildError(
-        f"Nested field {rel_field!r} ({sub_cls.__name__}) on {parent_cls.__name__} "
-        "does not match any joined table; add .join(...) for it"
+        f"Nested table field {rel_field!r} ({target_cls.__name__}) on {parent_cls.__name__} "
+        "does not match any FROM/JOIN table; add .join(...) for it"
     )
 
 
@@ -175,6 +233,75 @@ class _IntoWalkState:
     field_getter: typing.Callable[[type[object]], tuple[str, ...]]
 
 
+def _bind_table_field(
+    model: type[object],
+    fname: str,
+    tbl_cls: AnyTable,
+    field_nullable: bool,
+    state: _IntoWalkState,
+    *,
+    parent_nullable: bool,
+) -> _PlanField:
+    all_sources = (state.root, *state.joined)
+    matched = _match_table_source(model, fname, tbl_cls, all_sources)
+    if (matched.nullable or parent_nullable) and not field_nullable:
+        raise QueryBuildError(
+            f"Nested field {fname!r} on {model.__name__} targets an outer join "
+            f"({matched.qualifier!r}) and must be typed as {tbl_cls.__name__} | None"
+        )
+    col_offset = len(state.leaf_cols)
+    for col_name in matched.table.__pg_column_order__:
+        col = matched.table.__pg_columns__[col_name]
+        qual = column_qualifier(matched.table, matched.alias, col_name)
+        state.leaf_cols.append((qual, col_name))
+        state.leaf_pg_types.append(col.pg_type)
+    return (fname, (matched.table, field_nullable, col_offset, len(state.leaf_cols)))
+
+
+def _bind_child_model(
+    model: type[object],
+    fname: str,
+    sub_cls: type[object],
+    field_nullable: bool,
+    current: _BoundSource,
+    state: _IntoWalkState,
+    *,
+    parent_nullable: bool,
+) -> _PlanField:
+    sub_fields = state.field_getter(sub_cls)
+    scalars = _scalar_field_names(sub_cls, sub_fields)
+    matched = _try_match_joined_source(model, fname, sub_cls, scalars, state.joined)
+    if matched is None:
+        if sub_fields and not scalars:
+            child = _build_node(
+                sub_cls,
+                sub_fields,
+                current,
+                state,
+                nullable=field_nullable,
+                parent_nullable=parent_nullable,
+            )
+            return (fname, child)
+        raise QueryBuildError(
+            f"Nested field {fname!r} ({sub_cls.__name__}) on {model.__name__} "
+            "does not match any joined table; add .join(...) for it"
+        )
+    if (matched.nullable or parent_nullable) and not field_nullable:
+        raise QueryBuildError(
+            f"Nested field {fname!r} on {model.__name__} targets an outer join "
+            f"({matched.qualifier!r}) and must be typed as {sub_cls.__name__} | None"
+        )
+    child = _build_node(
+        sub_cls,
+        sub_fields,
+        matched,
+        state,
+        nullable=field_nullable,
+        parent_nullable=parent_nullable or matched.nullable,
+    )
+    return (fname, child)
+
+
 def _build_node(
     model: type[object],
     fields: tuple[str, ...],
@@ -186,32 +313,35 @@ def _build_node(
 ) -> _PlanNode:
     hints = typing.get_type_hints(model)
     leaf_start = len(state.leaf_cols)
+    all_sources = (state.root, *state.joined)
     plan_fields: list[_PlanField] = []
     for fname in fields:
-        nested = _unwrap_nested_model(hints.get(fname))
-        if nested is not None:
-            sub_cls, field_nullable = nested
-            sub_fields = state.field_getter(sub_cls)
-            matched = _match_joined_source(model, fname, sub_cls, sub_fields, state.joined)
-            if (matched.nullable or parent_nullable) and not field_nullable:
-                raise QueryBuildError(
-                    f"Nested field {fname!r} on {model.__name__} targets an outer join "
-                    f"({matched.qualifier!r}) and must be typed as {sub_cls.__name__} | None"
+        ann = hints.get(fname)
+        if (nested := _unwrap_nested_model(ann)) is not None:
+            plan_fields.append(
+                _bind_child_model(
+                    model,
+                    fname,
+                    nested[0],
+                    nested[1],
+                    current,
+                    state,
+                    parent_nullable=parent_nullable,
                 )
-            child = _build_node(
-                sub_cls,
-                sub_fields,
-                matched,
-                state,
-                nullable=field_nullable,
-                parent_nullable=parent_nullable or matched.nullable,
             )
-            plan_fields.append((fname, child))
+        elif (tbl := _unwrap_nested_table(ann)) is not None and not _is_scalar_type_table_col(
+            fname, tbl[0], current, all_sources
+        ):
+            plan_fields.append(
+                _bind_table_field(
+                    model, fname, tbl[0], tbl[1], state, parent_nullable=parent_nullable
+                )
+            )
         else:
             col_pair, pg_type, src = _resolve_scalar(
                 model, fname, current, state.joined, is_root=(current is state.root)
             )
-            if current is state.root and src.nullable and not _is_optional_hint(hints.get(fname)):
+            if current is state.root and src.nullable and not _is_optional_hint(ann):
                 raise QueryBuildError(
                     f"Field {fname!r} on {model.__name__} targets an outer-joined table "
                     f"({src.qualifier!r}) and must be typed as optional (| None)"
@@ -230,9 +360,19 @@ def _build_node(
     )
 
 
-def has_nested_fields(model: type[object], fields: tuple[str, ...]) -> bool:
+def has_nested_fields(model: type[object], fields: tuple[str, ...], source_table: AnyTable) -> bool:
     hints = typing.get_type_hints(model)
-    return any(_unwrap_nested_model(hints.get(f)) is not None for f in fields)
+    for f in fields:
+        if _unwrap_nested_model(hints.get(f)) is not None:
+            return True
+        tbl = _unwrap_nested_table(hints.get(f))
+        if tbl is not None and not (
+            issubclass(tbl[0], TypeTable)
+            and f in source_table.__pg_columns__
+            and source_table.__pg_columns__[f].enum_type is tbl[0]
+        ):
+            return True
+    return False
 
 
 def resolve_into(
@@ -242,7 +382,7 @@ def resolve_into(
     joins: tuple[JoinSpec, ...],
     field_getter: typing.Callable[[type[object]], tuple[str, ...]],
 ) -> tuple[tuple[tuple[str | None, str], ...], tuple[str | None, ...], type[object]]:
-    if not joins and not has_nested_fields(model, fields):
+    if not joins and not has_nested_fields(model, fields, source.table):
         tbl = source.table
         missing = [f for f in fields if f not in tbl.__pg_columns__]
         if missing:
@@ -255,6 +395,22 @@ def resolve_into(
         pg_types = tuple(tbl.__pg_columns__[f].pg_type for f in fields)
         return projected, pg_types, model
     return resolve_nested_into(model, fields, source, joins, field_getter)
+
+
+def _join_parent_nullable(j: JoinSpec, seen: list[_BoundSource]) -> bool:
+    by_qual = {s.qualifier: s for s in seen}
+    match j.predicate:
+        case OnJoin(pairs=pairs):
+            return any(
+                by_qual[q].nullable for lt, _, rt, _ in pairs for q in (lt, rt) if q in by_qual
+            )
+        case UsingJoin(cols=cols):
+            matching = [s for s in seen if all(c in s.table.__pg_columns__ for c in cols)]
+            return all(s.nullable for s in matching)
+        case OnExprJoin(expr=expr):
+            return any(by_qual[q].nullable for q in expr._rust.referenced_tables() if q in by_qual)
+        case CrossJoin():  # pragma: no cover - CROSS JOIN never uses JoinKind.INNER
+            return False
 
 
 def _bind_join_sources(
@@ -271,12 +427,15 @@ def _bind_join_sources(
         if j.kind in (JoinKind.RIGHT, JoinKind.FULL):
             seen = [dataclasses.replace(s, nullable=True) for s in seen]
         if isinstance(j.target, TableSource):
+            is_nullable = j.kind in (JoinKind.LEFT, JoinKind.FULL) or (
+                j.kind is JoinKind.INNER and _join_parent_nullable(j, seen)
+            )
             seen.append(
                 _BoundSource(
                     table=j.target.table,
                     qualifier=j.target.alias or j.target.table.__pg_table__,
                     alias=j.target.alias,
-                    nullable=j.kind in (JoinKind.LEFT, JoinKind.FULL),
+                    nullable=is_nullable,
                 )
             )
     return seen[0], tuple(seen[1:])

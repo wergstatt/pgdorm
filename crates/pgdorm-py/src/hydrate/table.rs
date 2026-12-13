@@ -14,7 +14,7 @@ use crate::hydrate::{ClassSlotPlan, ColPostProcess, SlotTarget};
 static OBJECT_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static HYDRATION_PLAN_ATTR: PyOnceLock<Py<PyString>> = PyOnceLock::new();
 
-fn object_new_fn(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
+pub(super) fn object_new_fn(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
     OBJECT_NEW
         .get_or_try_init(py, || {
             Ok(py
@@ -54,7 +54,7 @@ pub struct TableHydrationPlan {
     kind: HydrateKind,
 }
 
-fn oids_compatible(expected: u32, actual: u32) -> bool {
+pub(super) fn oids_compatible(expected: u32, actual: u32) -> bool {
     if expected == 0 || actual == 0 || expected == actual {
         return true;
     }
@@ -144,11 +144,11 @@ fn build_sti_kind(
     })
 }
 
-struct RowHydrateCtx<'py> {
-    cache: &'static PyTypeCache,
-    obj_new: &'py Bound<'py, PyAny>,
-    zero_ptr: *mut ffi::PyObject,
-    none_ptr: *mut ffi::PyObject,
+pub(super) struct RowHydrateCtx<'py> {
+    pub(super) cache: &'static PyTypeCache,
+    pub(super) obj_new: &'py Bound<'py, PyAny>,
+    pub(super) zero_ptr: *mut ffi::PyObject,
+    pub(super) none_ptr: *mut ffi::PyObject,
 }
 
 impl TableHydrationPlan {
@@ -203,11 +203,32 @@ impl TableHydrationPlan {
         })
     }
 
+    pub(super) fn expected_oids(&self) -> &[(String, u32)] {
+        &self.expected_oids
+    }
+
+    pub(super) fn check_column_oids(
+        &self,
+        columns: &[pgdorm_wire::ColumnMeta],
+        col_offset: usize,
+    ) -> PyResult<()> {
+        for ((col_name, exp_oid), meta) in self.expected_oids().iter().zip(&columns[col_offset..]) {
+            if !oids_compatible(*exp_oid, meta.pg_oid) {
+                return Err(PyValueError::new_err(format!(
+                    "Schema drift hydrating column {col_name:?} (wire column {:?}): expected PostgreSQL OID {exp_oid}, server returned OID {}",
+                    meta.name, meta.pg_oid
+                )));
+            }
+        }
+        Ok(())
+    }
+
     #[inline]
-    fn hydrate_row(
+    pub(super) fn hydrate_row_at(
         &self,
         py: Python<'_>,
         row: &PgRow,
+        col_offset: usize,
         xmin_col: Option<usize>,
         ctx: &RowHydrateCtx<'_>,
     ) -> PyResult<Py<PyAny>> {
@@ -227,13 +248,13 @@ impl TableHydrationPlan {
                 let inst_ptr = inst.as_ptr();
                 if *has_any_post_process {
                     for (i, (slot, post)) in slots.iter().enumerate() {
-                        let raw = decode_row_col_to_py(py, row, i, ctx.cache)?;
+                        let raw = decode_row_col_to_py(py, row, col_offset + i, ctx.cache)?;
                         let py_val = post.apply(py, raw)?;
                         slot.set_ptr(py, inst_ptr, py_val.as_ptr())?;
                     }
                 } else {
                     for (i, (slot, _)) in slots.iter().enumerate() {
-                        let py_val = decode_row_col_to_py(py, row, i, ctx.cache)?;
+                        let py_val = decode_row_col_to_py(py, row, col_offset + i, ctx.cache)?;
                         slot.set_ptr(py, inst_ptr, py_val.as_ptr())?;
                     }
                 }
@@ -247,7 +268,7 @@ impl TableHydrationPlan {
             } => {
                 let mut decoded = Vec::with_capacity(col_post.len());
                 for (i, post) in col_post.iter().enumerate() {
-                    let raw = decode_row_col_to_py(py, row, i, ctx.cache)?;
+                    let raw = decode_row_col_to_py(py, row, col_offset + i, ctx.cache)?;
                     decoded.push(post.apply(py, raw)?);
                 }
                 let disc_val = decoded[*disc_idx].bind(py);
@@ -290,14 +311,7 @@ impl TableHydrationPlan {
             )));
         }
         if !res.columns.is_empty() && res.columns.len() >= expected {
-            for ((col_name, exp_oid), meta) in self.expected_oids.iter().zip(res.columns.iter()) {
-                if !oids_compatible(*exp_oid, meta.pg_oid) {
-                    return Err(PyValueError::new_err(format!(
-                        "Schema drift hydrating column {col_name:?} (wire column {:?}): expected PostgreSQL OID {exp_oid}, server returned OID {}",
-                        meta.name, meta.pg_oid
-                    )));
-                }
-            }
+            self.check_column_oids(&res.columns, 0)?;
         }
         let xmin_col = if has_xmin { Some(expected) } else { None };
         let zero_obj = 0u8.into_pyobject(py)?;
@@ -310,7 +324,7 @@ impl TableHydrationPlan {
         };
         let mut out = Vec::with_capacity(res.rows.len());
         for row in &res.rows {
-            out.push(self.hydrate_row(py, row, xmin_col, &ctx)?);
+            out.push(self.hydrate_row_at(py, row, 0, xmin_col, &ctx)?);
         }
         Ok(out)
     }
