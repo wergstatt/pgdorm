@@ -129,7 +129,7 @@ where
 
 /// Open a transport stream to `host` obeying `sslmode`, `sslrootcert`, `sslcert`/`sslkey`,
 /// `sslnegotiation`, and `connect_timeout`.
-pub(crate) async fn connect_stream(
+pub async fn connect_stream(
     host: &PgHost,
     config: &PgConfig,
     force_tls: bool,
@@ -217,7 +217,7 @@ pub(crate) async fn connect_stream(
 }
 
 /// Send an out-of-band PostgreSQL `CancelRequest` over TCP or Unix socket.
-pub(crate) async fn send_cancel_request_to_host(host: &PgHost, pid: i32, secret_key: i32) {
+pub async fn send_cancel_request_to_host(host: &PgHost, pid: i32, secret_key: i32) {
     let mut buf = bytes::BytesMut::with_capacity(16);
     postgres_protocol::message::frontend::cancel_request(pid, secret_key, &mut buf);
     match host {

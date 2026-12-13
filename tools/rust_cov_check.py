@@ -339,6 +339,8 @@ LLVM_COV_RUN_CMD: tuple[str, ...] = (
     "--workspace",
     "--exclude",
     "pgdorm-py",
+    "--exclude",
+    "pgdorm-wirecov-py",
     "--no-report",
 )
 

@@ -12,7 +12,14 @@ type Source = Literal["python", "cargo", "cargo-modules"]
 MIGRATE = tuple(
     f"pgdorm.migrate.{n}" for n in ("_catalog", "_plan", "_exec", "_assimilate", "_cli")
 )
-RUST_CRATES = ("pgdorm-ir", "pgdorm-erd", "pgdorm-compiler", "pgdorm-wire", "pgdorm-py")
+RUST_CRATES = (
+    "pgdorm-ir",
+    "pgdorm-erd",
+    "pgdorm-compiler",
+    "pgdorm-wire",
+    "pgdorm-wirecov",
+    "pgdorm-py",
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

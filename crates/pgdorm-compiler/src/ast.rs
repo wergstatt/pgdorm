@@ -118,6 +118,18 @@ pub enum Expr {
         name: String,
         pg_type: PgType,
     },
+    /// Bare SQL `NULL` literal (emits `NULL`, zero params, always nullable).
+    Null,
+    /// Table-qualified wildcard (`tbl.*`).
+    QualifiedStar(String),
+    /// Non-literal unary numeric negation (`-expr`).
+    UnaryMinus(Box<Expr>),
+    /// Non-literal or NULL-containing `expr [NOT] IN (e1, e2, ...)` predicate.
+    InList {
+        expr: Box<Expr>,
+        list: Vec<Expr>,
+        negated: bool,
+    },
     Binary {
         left: Box<Expr>,
         op: BinOp,
@@ -618,6 +630,7 @@ pub enum UpdateValue {
 pub struct UpdateStmt {
     pub schema: Option<String>,
     pub table: String,
+    pub table_alias: Option<String>,
     pub sets: Vec<(String, UpdateValue)>,
     pub from: Vec<FromTable>,
     pub filter: Option<Expr>,
@@ -629,6 +642,7 @@ pub struct UpdateStmt {
 pub struct DeleteStmt {
     pub schema: Option<String>,
     pub table: String,
+    pub table_alias: Option<String>,
     pub using: Vec<FromTable>,
     pub filter: Option<Expr>,
     pub returning: Vec<ReturningItem>,
@@ -712,7 +726,7 @@ impl Expr {
 
     fn collect_tables(&self, out: &mut Vec<String>) {
         match self {
-            Self::Column { table: Some(t), .. } | Self::TableRow(t) => {
+            Self::Column { table: Some(t), .. } | Self::TableRow(t) | Self::QualifiedStar(t) => {
                 if !out.iter().any(|existing| existing == t) {
                     out.push(t.clone());
                 }
@@ -735,7 +749,14 @@ impl Expr {
             | Self::Extract { source: expr, .. }
             | Self::IsNull(expr)
             | Self::IsNotNull(expr)
-            | Self::Not(expr) => expr.collect_tables(out),
+            | Self::Not(expr)
+            | Self::UnaryMinus(expr) => expr.collect_tables(out),
+            Self::InList { expr, list, .. } => {
+                expr.collect_tables(out);
+                for item in list {
+                    item.collect_tables(out);
+                }
+            }
             Self::Between {
                 expr, low, high, ..
             } => {
@@ -771,6 +792,7 @@ impl Expr {
             | Self::Exists { .. }
             | Self::ScalarSubquery(_)
             | Self::Star
+            | Self::Null
             | Self::Excluded(_) => {}
         }
     }
@@ -825,6 +847,12 @@ mod tests {
                     over: None,
                 })))),
             },
+            Expr::UnaryMinus(Box::new(Expr::QualifiedStar("charge".to_owned()))),
+            Expr::InList {
+                expr: Box::new(col("invoice", "invoice_id")),
+                list: vec![Expr::Null, col("stay", "stay_id")],
+                negated: false,
+            },
         ]);
         assert_eq!(
             complex.referenced_tables(),
@@ -836,6 +864,9 @@ mod tests {
                 "guest",
                 "region",
                 "payment",
+                "charge",
+                "invoice",
+                "stay",
             ]
         );
         Ok(())

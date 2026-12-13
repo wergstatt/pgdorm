@@ -166,7 +166,7 @@ def _is_ci_linux_cp315_wheel(url: str) -> bool:
 
 
 def test_uv_lock_has_prebuilt_cp315_wheels_for_ci_linux() -> None:
-    """Every active locked package (except `pgdorm` and `pywin32`) ships a CI Linux wheel."""
+    """Every active locked package (except workspace packages and `pywin32`) ships a CI wheel."""
     lock = tomllib.loads((REPO_ROOT / "uv.lock").read_text(encoding="utf-8"))
     excluded = {
         ov["name"]
@@ -176,7 +176,7 @@ def test_uv_lock_has_prebuilt_cp315_wheels_for_ci_linux() -> None:
     missing: list[str] = []
     for pkg in lock.get("package", []):
         name: str = pkg["name"]
-        if name in {"pgdorm", "pywin32"} or name in excluded:
+        if name in {"pgdorm", "pgdorm-wirecov", "pywin32"} or name in excluded:
             continue
         wheels = [w["url"] for w in pkg.get("wheels", [])]
         if not any(_is_ci_linux_cp315_wheel(url) for url in wheels):

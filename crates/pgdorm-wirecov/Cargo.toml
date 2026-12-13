@@ -1,0 +1,27 @@
+[package]
+name = "pgdorm-wirecov"
+description = "PostgreSQL v3 wire-level SQL AST branch coverage parser and loopback proxy for pgdorm."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+bytes.workspace = true
+itoa.workspace = true
+parking_lot.workspace = true
+pgdorm-compiler.workspace = true
+pgdorm-ir.workspace = true
+pgdorm-wire.workspace = true
+postgres-protocol.workspace = true
+sqlparser.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

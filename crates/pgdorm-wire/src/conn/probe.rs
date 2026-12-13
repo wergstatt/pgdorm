@@ -115,7 +115,7 @@ impl SlotKind {
 }
 
 /// Decode a 1-row coverage probe result (`bool[]` or `(bool[], int8)`).
-pub(crate) fn decode_probe_result(
+pub fn decode_probe_result(
     res: &QueryResult,
     needs_attempted_count: bool,
 ) -> Result<WireProbeOutcome, WireError> {

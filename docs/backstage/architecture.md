@@ -152,6 +152,8 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm-ir` | — | `sha2`, `thiserror`, `uuid` |
 | `pgdorm-py` | `pgdorm-compiler`, `pgdorm-erd`, `pgdorm-ir`, `pgdorm-wire` | `arrow`, `parking_lot`, `pyo3`, `tokio`, `uuid` |
 | `pgdorm-wire` | `pgdorm-compiler`, `pgdorm-ir` | `arrow`, `bytes`, `fallible-iterator`, `itoa`, `lru`, `parking_lot`, `postgres-protocol`, `rustls`, `ryu`, `sha2`, `thiserror`, `tokio`, `uuid` |
+| `pgdorm-wirecov` | `pgdorm-compiler`, `pgdorm-ir`, `pgdorm-wire` | `bytes`, `itoa`, `parking_lot`, `postgres-protocol`, `sqlparser`, `tokio` |
+| `pgdorm-wirecov-py` | `pgdorm-compiler`, `pgdorm-ir`, `pgdorm-wire`, `pgdorm-wirecov` | `pyo3` |
 <!-- /dorm:arch -->
 
 `cargo machete` reports no unused dependencies in the workspace.
@@ -181,6 +183,13 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 <summary><code>pgdorm-wire</code>: the Tokio PostgreSQL v3 binary wire client &amp; interleaved SQL coverage probe slots</summary>
 
 ![Module dependencies inside the pgdorm-wire crate](../assets/art/diagrams/arch-rust-wire.svg)
+
+</details>
+
+<details markdown="1">
+<summary><code>pgdorm-wirecov</code>: optional PostgreSQL v3 wire SQL parser &amp; loopback coverage proxy (shipped via <code>pgdorm-wirecov</code>)</summary>
+
+![Module dependencies inside the pgdorm-wirecov crate](../assets/art/diagrams/arch-rust-wirecov.svg)
 
 </details>
 

@@ -57,10 +57,7 @@ pub struct PgRow {
 }
 
 impl PgRow {
-    pub(crate) fn from_body(
-        columns: Arc<Vec<ColumnMeta>>,
-        body: &DataRowBody,
-    ) -> Result<Self, WireError> {
+    pub fn from_body(columns: Arc<Vec<ColumnMeta>>, body: &DataRowBody) -> Result<Self, WireError> {
         let ncols = columns.len();
         let mut iter = body.ranges();
         let (ranges, actual) = if ncols <= INLINE_COLS {

@@ -267,7 +267,7 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
         | PgType::Tsvector
         | PgType::Tsquery
         | PgType::Regconfig => Ok(Value::Text(obj.extract::<String>()?)),
-        PgType::Custom(_) => Ok(Value::Text(obj.str()?.extract::<String>()?)),
+        PgType::Custom(_) | PgType::Unknown => Ok(Value::Text(obj.str()?.extract::<String>()?)),
         PgType::Bytea => Ok(Value::Bytea(obj.extract::<Vec<u8>>()?)),
         PgType::Uuid => {
             let bytes: Vec<u8> = obj.getattr("bytes")?.extract()?;

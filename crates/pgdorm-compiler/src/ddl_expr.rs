@@ -78,6 +78,25 @@ fn write_expr_inner(
             Ok(())
         }
         Expr::Param { value, pg_type } => write_ddl_value(value, Some(pg_type), out),
+        Expr::Null => {
+            out.push_str("NULL");
+            Ok(())
+        }
+        Expr::UnaryMinus(inner) => with_parens(9 < parent_prec, out, |out| {
+            out.push('-');
+            write_expr_inner(inner, 10, plpgsql, out)
+        }),
+        Expr::InList {
+            expr: inner,
+            list,
+            negated,
+        } => with_parens(4 < parent_prec, out, |out| {
+            write_expr_inner(inner, 5, plpgsql, out)?;
+            out.push_str(if *negated { " NOT IN (" } else { " IN (" });
+            write_sep(list, plpgsql, out)?;
+            out.push(')');
+            Ok(())
+        }),
         Expr::Binary { left, op, right } => {
             write_ddl_binary_inner(left, *op, right, parent_prec, plpgsql, out)
         }
@@ -128,7 +147,7 @@ fn write_expr_inner(
         Expr::Excluded(_) => Err(ddl_err(
             "EXCLUDED references are not valid in DDL expressions",
         )),
-        Expr::TableRow(_) | Expr::Star => Err(ddl_err(
+        Expr::TableRow(_) | Expr::Star | Expr::QualifiedStar(_) => Err(ddl_err(
             "whole-row or * references are not valid in DDL expressions",
         )),
         Expr::Exists { subquery, negated } if plpgsql => {

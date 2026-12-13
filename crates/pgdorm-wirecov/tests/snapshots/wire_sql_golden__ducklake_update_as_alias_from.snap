@@ -1,0 +1,73 @@
+---
+source: crates/pgdorm-compiler/tests/wire_sql_golden.rs
+expression: "render_golden_bundle(upd_q, &schema)"
+---
+=== CANONICAL SQL ===
+UPDATE ducklake_column AS renamed
+SET end_snapshot = $1
+FROM ducklake_column AS original
+WHERE renamed.parent_column IS NOT NULL AND renamed.parent_column = original.column_id AND NOT EXISTS (
+  SELECT 1
+  FROM ducklake_data_file AS df
+  WHERE df.table_id = renamed.table_id
+)
+RETURNING renamed.column_id
+=== PARAM TYPES ===
+[Int4]
+=== PROBE ===
+SELECT ARRAY[
+  count(*) FILTER (WHERE (renamed.parent_column IS NOT NULL AND renamed.parent_column = original.column_id AND NOT EXISTS (
+  SELECT 1
+  FROM ducklake_data_file AS df
+  WHERE df.table_id = renamed.table_id
+)) IS TRUE) > 0,
+  count(*) FILTER (WHERE (renamed.parent_column IS NOT NULL AND renamed.parent_column = original.column_id AND NOT EXISTS (
+  SELECT 1
+  FROM ducklake_data_file AS df
+  WHERE df.table_id = renamed.table_id
+)) IS NOT TRUE) > 0,
+  count(*) FILTER (WHERE (renamed.parent_column IS NOT NULL) IS TRUE) > 0,
+  count(*) FILTER (WHERE (renamed.parent_column IS NOT NULL) IS FALSE) > 0,
+  count(*) FILTER (WHERE CASE WHEN (renamed.parent_column IS NOT NULL) IS NOT FALSE THEN (renamed.parent_column = original.column_id) IS TRUE ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (renamed.parent_column IS NOT NULL) IS NOT FALSE THEN (renamed.parent_column = original.column_id) IS FALSE ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (renamed.parent_column IS NOT NULL) IS NOT FALSE THEN (renamed.parent_column = original.column_id) IS NULL ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (renamed.parent_column IS NOT NULL AND renamed.parent_column = original.column_id) IS NOT FALSE THEN (NOT EXISTS (
+  SELECT 1
+  FROM ducklake_data_file AS df
+  WHERE df.table_id = renamed.table_id
+)) IS TRUE ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (renamed.parent_column IS NOT NULL AND renamed.parent_column = original.column_id) IS NOT FALSE THEN (NOT EXISTS (
+  SELECT 1
+  FROM ducklake_data_file AS df
+  WHERE df.table_id = renamed.table_id
+)) IS FALSE ELSE false END) > 0
+]
+FROM ducklake_column AS renamed, ducklake_column AS original
+=== BRANCHES ===
+[0] dml_match:non_zero_rows:0 | UPDATE ducklake_column
+[1] dml_match:zero_rows:0 | UPDATE ducklake_column
+[2] where_clause:kept:1 | renamed.parent_column IS NOT NULL AND renamed.parent_column = original.column_id AND NOT EXISTS (
+  SELECT 1
+  FROM ducklake_data_file AS df
+  WHERE df.table_id = renamed.table_id
+)
+[3] where_clause:filtered_out:1 | renamed.parent_column IS NOT NULL AND renamed.parent_column = original.column_id AND NOT EXISTS (
+  SELECT 1
+  FROM ducklake_data_file AS df
+  WHERE df.table_id = renamed.table_id
+)
+[4] where_predicate:true:2 | renamed.parent_column IS NOT NULL
+[5] where_predicate:false:2 | renamed.parent_column IS NOT NULL
+[6] where_predicate:true:3 | renamed.parent_column = original.column_id
+[7] where_predicate:false:3 | renamed.parent_column = original.column_id
+[8] where_predicate:unknown:3 | renamed.parent_column = original.column_id
+[9] where_predicate:true:4 | NOT EXISTS (
+  SELECT 1
+  FROM ducklake_data_file AS df
+  WHERE df.table_id = renamed.table_id
+)
+[10] where_predicate:false:4 | NOT EXISTS (
+  SELECT 1
+  FROM ducklake_data_file AS df
+  WHERE df.table_id = renamed.table_id
+)

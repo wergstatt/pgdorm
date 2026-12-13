@@ -84,6 +84,7 @@ _RUST_CRATE_LABELS: frozendict[str, str] = frozendict(
         "pgdorm-compiler": "SQL & DDL compiler",
         "pgdorm-erd": "Schema IR & ERD",
         "pgdorm-wire": "Wire protocol & Arrow",
+        "pgdorm-wirecov": "SQL branch coverage",
         "pgdorm-ir": "Schema IR & ERD",
         "pgdorm-py": "PyO3 FFI bridge",
     }
@@ -252,9 +253,16 @@ def _classify_path(
     if top == "crates" and path.suffix == ".rs":
         _classify_rust(path, rel_parts, buckets)
         return
+    if top == "packages" and path.suffix == ".rs":
+        prod, tst = split_rust_sloc(path.read_text(encoding="utf-8", errors="ignore"))
+        _add(buckets, "Rust", "PyO3 FFI bridge", prod)
+        _add(buckets, "Tests", "Rust crate tests", tst)
+        return
     sloc = _count_sloc(path)
     if top == "python":
         _add(buckets, "Python", python_label(rel_parts), sloc)
+    elif top == "packages" and path.suffix in {".py", ".pyi"}:
+        _add(buckets, "Python", "SQL coverage & testing", sloc)
     elif top == "tests":
         _add(buckets, "Tests", tests_label(rel_parts), sloc)
     elif top in _SIMPLE_TOP_BUCKETS:

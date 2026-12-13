@@ -1,6 +1,7 @@
 import importlib.metadata
+import inspect
 import os
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
@@ -587,9 +588,13 @@ def _cmd_adopt_apply(
     )
 
 
-def parse_cli_args(raw_argv: Sequence[str]) -> ParsedCli | None:
+def get_cli_app() -> App:
+    return _APP
+
+
+def parse_cli_args(raw_argv: Sequence[str]) -> ParsedCli | Awaitable[int] | None:
     res: object = _APP(list(raw_argv), result_action="return_value")
-    if res is None:
-        return None
-    assert isinstance(res, ParsedCli)
+    if res is None or isinstance(res, ParsedCli):
+        return res
+    assert inspect.isawaitable(res)
     return res

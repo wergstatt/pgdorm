@@ -50,6 +50,7 @@ pub(crate) enum ProbeStage {
     DmlFilter {
         schema: Option<String>,
         table: String,
+        table_alias: Option<String>,
         extra_tables: Vec<crate::ast::FromTable>,
         probes: Vec<(usize, ProbeBool)>,
         qualify: bool,
@@ -1729,6 +1730,7 @@ pub(crate) fn strip_locks_in_ast(ast: &QueryAst) -> QueryAst {
 /// Emit a complete `ProbePlan` into a single 1-RTT `CompiledQuery` (`op_tag = None`, uncacheable).
 pub(crate) fn emit_probe_plan(
     plan: &ProbePlan,
+    preserve_unqualified: bool,
 ) -> Option<(crate::writer::CompiledQuery, Vec<usize>)> {
     let mut indices = Vec::new();
     for ps in &plan.stages {
@@ -1740,6 +1742,7 @@ pub(crate) fn emit_probe_plan(
 
     let mut w = SqlWriter::new(None);
     w.mark_uncacheable();
+    w.preserve_unqualified = preserve_unqualified;
 
     let single_flat = plan.user_ctes.is_empty()
         && plan.stages.len() == 1
@@ -1925,14 +1928,19 @@ fn write_stage_gates_only(w: &mut SqlWriter, stage: &ProbeStage, gates: &[ProbeB
         ProbeStage::DmlFilter {
             schema,
             table,
+            table_alias,
             extra_tables,
             qualify,
             ..
         } => {
-            let prev_schema = std::mem::replace(&mut w.default_schema, schema.clone());
+            let prev_schema = w.replace_default_schema(schema.clone());
             write_filter_array_header(w, &as_probes, &[], *qualify, false);
             w.push_str("\nFROM ");
             w.push_str(&qualify_table(schema.as_deref(), table));
+            if let Some(alias) = table_alias {
+                w.push_str(" AS ");
+                w.push_str(&quote_ident(alias));
+            }
             crate::emit::write_from_tables(w, ", ", extra_tables);
             w.default_schema = prev_schema;
         }
@@ -1943,7 +1951,7 @@ fn write_stage_gates_only(w: &mut SqlWriter, stage: &ProbeStage, gates: &[ProbeB
             default_schema,
             ..
         } => {
-            let prev_schema = std::mem::replace(&mut w.default_schema, default_schema.clone());
+            let prev_schema = w.replace_default_schema(default_schema.clone());
             let prev_aliases = std::mem::replace(&mut w.table_aliases, table_aliases.clone());
             write_filter_array_header(w, &as_probes, &[], *qualify, false);
             crate::coverage::probe_dml::write_custom_from(w, from_sql);
@@ -2031,14 +2039,19 @@ fn write_stage_body(w: &mut SqlWriter, stage: &ProbeStage, gates: &[ProbeBool], 
         ProbeStage::DmlFilter {
             schema,
             table,
+            table_alias,
             extra_tables,
             probes,
             qualify,
         } => {
-            let prev_schema = std::mem::replace(&mut w.default_schema, schema.clone());
+            let prev_schema = w.replace_default_schema(schema.clone());
             write_filter_array_header(w, probes, gates, *qualify, alias_col);
             w.push_str("\nFROM ");
             w.push_str(&qualify_table(schema.as_deref(), table));
+            if let Some(alias) = table_alias {
+                w.push_str(" AS ");
+                w.push_str(&quote_ident(alias));
+            }
             crate::emit::write_from_tables(w, ", ", extra_tables);
             w.default_schema = prev_schema;
         }
@@ -2050,7 +2063,7 @@ fn write_stage_body(w: &mut SqlWriter, stage: &ProbeStage, gates: &[ProbeBool], 
             default_schema,
             ..
         } => {
-            let prev_schema = std::mem::replace(&mut w.default_schema, default_schema.clone());
+            let prev_schema = w.replace_default_schema(default_schema.clone());
             let prev_aliases = std::mem::replace(&mut w.table_aliases, table_aliases.clone());
             write_filter_array_header(w, probes, gates, *qualify, alias_col);
             crate::coverage::probe_dml::write_custom_from(w, from_sql);
@@ -2126,7 +2139,7 @@ fn write_flat_select_stage(
     alias_col: bool,
 ) {
     let (wrap_base, wrapped_joins) = wraps;
-    let prev_schema = std::mem::replace(&mut w.default_schema, stmt.schema.clone());
+    let prev_schema = w.replace_default_schema(stmt.schema.clone());
     let qualify =
         !stmt.joins.is_empty() || stmt.table_alias.is_some() || stmt.unnest_from.is_some();
     write_filter_array_header(w, probes, gates, qualify, alias_col);
@@ -2340,7 +2353,7 @@ fn write_grouped_stage(
     flags: (bool, bool),
 ) {
     let (qualify, alias_col) = flags;
-    let prev_schema = std::mem::replace(&mut w.default_schema, stmt.schema.clone());
+    let prev_schema = w.replace_default_schema(stmt.schema.clone());
     write_outer_col_agg(w, probes.len(), gates.len(), alias_col);
     w.with_indented_parens(|w| {
         w.with_group_by_expr_cache(&stmt.group_by, |w| {
@@ -2369,7 +2382,7 @@ fn write_window_stage(
     flags: (bool, bool),
 ) {
     let (qualify, alias_col) = flags;
-    let prev_schema = std::mem::replace(&mut w.default_schema, stmt.schema.clone());
+    let prev_schema = w.replace_default_schema(stmt.schema.clone());
     write_outer_col_agg(w, probes.len(), gates.len(), alias_col);
     w.with_indented_parens(|w| {
         w.with_group_by_expr_cache(&stmt.group_by, |w| {
@@ -2402,7 +2415,7 @@ fn write_bounded_stage(
     flags: (bool, bool, bool),
 ) {
     let (qualify, apply_limit, alias_col) = flags;
-    let prev_schema = std::mem::replace(&mut w.default_schema, stmt.schema.clone());
+    let prev_schema = w.replace_default_schema(stmt.schema.clone());
     write_outer_col_agg(w, probes.len(), gates.len(), alias_col);
     w.with_indented_parens(|w| {
         if let Some(qualify_expr) = &stmt.qualify {

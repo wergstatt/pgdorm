@@ -46,6 +46,7 @@
 /guide/sql-branch-coverage/#gitlab-ci
 /guide/sql-branch-coverage/#live-wire-transcript
 /guide/sql-branch-coverage/#live-compiled-sql-coverage-probes
+/guide/sql-branch-coverage/#external-postgresql-clients-pgdorm-wirecov-pgdorm-sql-cov
 /guide/coming-from-other-orms/
 /guide/coming-from-other-orms/#coming-from-another-orm
 /guide/coming-from-other-orms/#the-three-biggest-shifts
@@ -1158,6 +1159,8 @@
 /reference/cli/#adopt-scaffold
 /reference/cli/#adopt-plan
 /reference/cli/#adopt-apply
+/reference/cli/#optional-plugins-pgdormcli-entry-points
+/reference/cli/#sql-cov-pgdormwirecov-pgdorm-wirecov
 /reference/typing-and-testing/
 /reference/typing-and-testing/#typing-testing-reference
 /reference/typing-and-testing/#pgdormtyping-typing-only-protocols-aliases

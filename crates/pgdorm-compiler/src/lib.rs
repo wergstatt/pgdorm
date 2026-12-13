@@ -30,17 +30,17 @@ pub use ast::{
 };
 pub use compose::{
     compile_cti_insert, compile_insert_subtype, compile_lateral_jsonb, compile_set_op,
-    compile_with_ctes, format_chunked_jsonb_object, CteCycle, CteDef, CteMaterialized, CteSearch,
-    CtiInsertStep, CtiInsertStmt, InsertSubtypeStmt, LateralJsonbStmt, QueryAst, SearchOrder,
-    SetOpKind, SetOpStmt, WithStmt, MAX_JSONB_OBJECT_FIELDS,
+    compile_wire_query_ast, compile_with_ctes, format_chunked_jsonb_object, CteCycle, CteDef,
+    CteMaterialized, CteSearch, CtiInsertStep, CtiInsertStmt, InsertSubtypeStmt, LateralJsonbStmt,
+    QueryAst, SearchOrder, SetOpKind, SetOpStmt, WithStmt, MAX_JSONB_OBJECT_FIELDS,
 };
 pub use coverage::{
     check_probe_safety, compile_coverage_probe, compile_coverage_probe_with_slots,
-    finalize_probe_hits, is_deceptive_stable_builtin, is_session_mutating_builtin, lookup_builtin,
-    BuiltinFuncMeta, BuiltinKind, BuiltinVolatility, CoverageProbe, NullabilityRule,
-    ProbeSkipReason, ProbeTiming, ResultDerivedRule, SchemaNullability, SqlBranchKind,
-    SqlBranchSpec, UserFuncMeta, BUILTIN_FUNC_TABLE, DECEPTIVE_STABLE_BUILTINS,
-    SESSION_MUTATING_BUILTINS,
+    compile_wire_coverage_probe, finalize_probe_hits, is_deceptive_stable_builtin,
+    is_session_mutating_builtin, lookup_builtin, BuiltinFuncMeta, BuiltinKind, BuiltinVolatility,
+    CoverageProbe, NullabilityRule, ProbeSkipReason, ProbeTiming, ResultDerivedRule,
+    SchemaNullability, SqlBranchKind, SqlBranchSpec, UserFuncMeta, BUILTIN_FUNC_TABLE,
+    DECEPTIVE_STABLE_BUILTINS, SESSION_MUTATING_BUILTINS,
 };
 pub use ddl::compile_create_table;
 pub use ddl_expr::{compile_ddl_expr, compile_plpgsql_expr};

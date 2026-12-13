@@ -154,6 +154,8 @@ pub enum PgType {
     Range(RangeSubType),
     Array(Box<PgType>),
     Custom(String),
+    /// Unresolved inline text literal (`OID 0`, text wire format `0`) inferred by PostgreSQL.
+    Unknown,
 }
 
 macro_rules! for_simple_pg_types {
@@ -188,15 +190,17 @@ macro_rules! for_simple_pg_types {
 
 impl PgType {
     /// Whether parameters of this type are sent in PostgreSQL text wire format (`0`) instead of binary (`1`).
-    pub const fn uses_text_param_format(&self) -> bool {
-        matches!(
-            self,
+    pub fn uses_text_param_format(&self) -> bool {
+        match self {
             PgType::Custom(_)
-                | PgType::Jsonpath
-                | PgType::Tsvector
-                | PgType::Tsquery
-                | PgType::Regconfig
-        )
+            | PgType::Unknown
+            | PgType::Jsonpath
+            | PgType::Tsvector
+            | PgType::Tsquery
+            | PgType::Regconfig => true,
+            PgType::Array(inner) => matches!(inner.as_ref(), PgType::Unknown),
+            _ => false,
+        }
     }
 
     /// Canonical PostgreSQL SQL type name for DDL and explicit casts.
@@ -215,6 +219,7 @@ impl PgType {
                     PgType::Range(sub) => sub.sql_name().to_string(),
                     PgType::Array(inner) => format!("{}[]", inner.sql_name()),
                     PgType::Custom(name) => name.clone(),
+                    PgType::Unknown => "UNKNOWN".to_string(),
                 }
             };
         }
@@ -232,7 +237,7 @@ impl PgType {
                     PgType::Numeric { .. } => oid::NUMERIC,
                     PgType::Range(sub) => sub.pg_oid(),
                     PgType::Array(inner) => inner.array_oid(),
-                    PgType::Custom(_) => 0,
+                    PgType::Custom(_) | PgType::Unknown => 0,
                 }
             };
         }
@@ -251,6 +256,7 @@ impl PgType {
                     PgType::Range(sub) => sub.array_oid(),
                     PgType::Array(inner) => inner.array_oid(),
                     PgType::Custom(_) => oid::TEXT_ARRAY,
+                    PgType::Unknown => 0,
                 }
             };
         }

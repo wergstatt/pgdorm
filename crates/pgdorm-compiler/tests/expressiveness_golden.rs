@@ -64,6 +64,7 @@ fn golden_multi_table_update_and_delete() {
     let upd = UpdateStmt {
         schema: None,
         table: "job".into(),
+        table_alias: None,
         sets: vec![(
             "score".into(),
             UpdateValue::Expr(col(Some("candidate"), "score")),
@@ -90,6 +91,7 @@ fn golden_multi_table_update_and_delete() {
     let del = DeleteStmt {
         schema: None,
         table: "job".into(),
+        table_alias: None,
         using: vec![FromTable {
             schema: None,
             table: "old_batch".into(),
@@ -115,6 +117,7 @@ fn golden_writable_ctes_preserve_param_numbering_and_shape_hash() {
     let del_cte = DeleteStmt {
         schema: None,
         table: "job".into(),
+        table_alias: None,
         using: vec![],
         filter: Some(Expr::Binary {
             left: Box::new(col(None, "status")),

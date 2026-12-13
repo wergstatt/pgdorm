@@ -998,7 +998,7 @@ class SqlReportTargets:
 ```
 <!-- /dorm:sig -->
 
-Parsed SQL coverage output destinations (`term`, `term-missing`, `json:`, `lcov:`, `cobertura:`, `codequality:`, `probes:`) for pytest and report exporters.
+Parsed SQL coverage output destinations (`term`, `term-missing`, `json:`, `lcov:`, `cobertura:`, `codequality:`, `probes:`) shared by the pytest plugin and `pgdorm sql-cov` (`pgdorm-wirecov`).
 
 ### `Stmt` {#Stmt}
 

@@ -17,7 +17,8 @@ pgdorm
 ├── init | doctor | status | drift | plan | sync | baseline | rollback
 ├── migration   → new | render | upgrade | history
 ├── objects     → sync | check
-└── adopt       → audit | scaffold | plan | apply
+├── adopt       → audit | scaffold | plan | apply
+└── sql-cov     (registered via optional `pgdorm[wirecov]` / `pgdorm-wirecov` plugin)
 ```
 
 Shared connection and project options are passed **after the leaf subcommand**, and commands only expose the option groups they actually use (`init` and `migration new` take no database flags; `doctor`, `adopt audit`, and `adopt scaffold` do not require `--app`):
@@ -282,3 +283,24 @@ Plan and execute an `AdoptionMap` against the live database in one command (or p
 - `--allow-destructive`: Permit `DESTRUCTIVE` operations.
 - `--allow-breaking`: Permit `BREAKING` operations.
 - `--allow-unmapped-drops`: Permit dropping unmapped tables or columns during adoption.
+
+---
+
+## Optional Plugins (`pgdorm.cli` Entry Points)
+
+### `sql-cov` (`pgdorm[wirecov]` / `pgdorm-wirecov`)
+
+Registered automatically when the companion **`pgdorm-wirecov`** package is installed (`uv add "pgdorm[cli,wirecov]"`), and also available directly as `pgdorm-wirecov`.
+
+Run a local PostgreSQL v3 loopback coverage proxy (`SqlCoverageProxy`) to measure structural SQL AST branch coverage for any external PostgreSQL client (DuckDB/DuckLake, `libpq`, Go `pgx`, Rust `sqlx`, Python `psycopg`, `psql`). Pass `-- <COMMAND> [ARGS...]` to wrap a command with `DATABASE_URL`, `PGHOST`, `PGPORT`, and `PGSSLMODE=disable` set, or omit `-- <COMMAND>` to run as a foreground daemon until `SIGINT`/`SIGTERM`.
+
+- `--listen` (`HOST:PORT`, default `127.0.0.1:0`): Loopback bind address (`0` selects an ephemeral port).
+- `--report` (repeatable, default `term-missing`): Output targets (`term`, `term-missing`, `json:<path>`, `lcov:<path>`, `cobertura:<path>`, `codequality:<path>`, `probes:<path>`).
+- `--fail-under` (`0..100`): Exit `1` if structural SQL branch coverage is below the floor.
+- `--fail-on-probe-error`: Exit `1` if any shadow coverage probe errored.
+- `--fail-on-unprobeable`: Exit `1` if any observed query was unprobeable.
+- `--include-pg-catalog`: Include `pg_catalog` / `information_schema` driver queries in the report.
+- `--capture-probe-sql`: Retain compiled probe SQL in JSON output (auto-enabled for `--report probes:<path>`).
+- `--base-dir` (`DIR`): Base directory for repo-relative POSIX paths in exported reports.
+- `--source-map` (`PATH`): Optional JSON source map attributing external SQL shapes/patterns to source files.
+- `--dsn-env` (repeatable, default `DATABASE_URL`): Environment variable name(s) set to the proxy DSN in wrapped child processes.

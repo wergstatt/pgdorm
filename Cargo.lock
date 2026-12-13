@@ -701,7 +701,7 @@ dependencies = [
 
 [[package]]
 name = "pgdorm-compiler"
-version = "0.111.0"
+version = "0.112.0"
 dependencies = [
  "insta",
  "itoa",
@@ -713,14 +713,14 @@ dependencies = [
 
 [[package]]
 name = "pgdorm-erd"
-version = "0.111.0"
+version = "0.112.0"
 dependencies = [
  "pgdorm-ir",
 ]
 
 [[package]]
 name = "pgdorm-ir"
-version = "0.111.0"
+version = "0.112.0"
 dependencies = [
  "proptest",
  "sha2",
@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "pgdorm-py"
-version = "0.111.0"
+version = "0.112.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -747,7 +747,7 @@ dependencies = [
 
 [[package]]
 name = "pgdorm-wire"
-version = "0.111.0"
+version = "0.112.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -768,6 +768,35 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "uuid",
+]
+
+[[package]]
+name = "pgdorm-wirecov"
+version = "0.112.0"
+dependencies = [
+ "bytes",
+ "insta",
+ "itoa",
+ "parking_lot",
+ "pgdorm-compiler",
+ "pgdorm-ir",
+ "pgdorm-wire",
+ "postgres-protocol",
+ "proptest",
+ "sqlparser",
+ "tokio",
+]
+
+[[package]]
+name = "pgdorm-wirecov-py"
+version = "0.112.0"
+dependencies = [
+ "pgdorm-compiler",
+ "pgdorm-ir",
+ "pgdorm-wire",
+ "pgdorm-wirecov",
+ "pyo3",
+ "pyo3-async-runtimes",
 ]
 
 [[package]]
@@ -1195,6 +1224,15 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "sqlparser"
+version = "0.64.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92e0d273b4f8ddd14a35ed36862acbc9cc96cec578e36ee1881a9d42e0e0f2c8"
+dependencies = [
+ "log",
 ]
 
 [[package]]

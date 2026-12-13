@@ -201,6 +201,14 @@ pub(crate) fn write_query_ast(w: &mut SqlWriter, ast: &QueryAst) {
     }
 }
 
+/// Emit a lowered wire `QueryAst` into canonical SQL while keeping unqualified relations unqualified.
+pub fn compile_wire_query_ast(ast: &QueryAst, op_tag: Option<&str>) -> CompiledQuery {
+    let mut writer = SqlWriter::new(op_tag);
+    writer.preserve_unqualified = true;
+    write_query_ast(&mut writer, ast);
+    writer.finish()
+}
+
 #[derive(Debug, Clone)]
 pub struct CtiInsertStep {
     pub schema: Option<String>,

@@ -41,6 +41,11 @@ impl SqlWriter {
             Expr::ParamSlot { name, pg_type } => {
                 self.push_param_slot(name.clone(), pg_type.clone())
             }
+            Expr::Null => self.sql.push_str("NULL"),
+            Expr::QualifiedStar(tbl) => {
+                self.sql.push_str(&quote_ident(tbl));
+                self.sql.push_str(".*");
+            }
             Expr::Binary { left, op, right } => {
                 self.write_binary_expr(left, *op, right, parent_prec, qualify_tables);
             }
@@ -53,23 +58,14 @@ impl SqlWriter {
                 expr: e,
                 elem_type,
                 values,
-            } => {
-                let op = if matches!(expr, Expr::NeAll { .. }) {
-                    " <> ALL("
-                } else {
-                    " = ANY("
-                };
-                self.with_parens(4 < parent_prec, |w| {
-                    w.write_expr(e, 5, qualify_tables);
-                    w.sql.push_str(op);
-                    w.push_array_bind(
-                        Value::Array(elem_type.clone(), values.clone()),
-                        elem_type,
-                        None,
-                    );
-                    w.sql.push(')');
-                });
-            }
+            } => self.write_eq_any_expr(
+                e,
+                elem_type,
+                values,
+                matches!(expr, Expr::NeAll { .. }),
+                parent_prec,
+                qualify_tables,
+            ),
             Expr::EqAnySlot {
                 expr: e,
                 name,
@@ -103,6 +99,8 @@ impl SqlWriter {
             | Expr::IsNull(_)
             | Expr::IsNotNull(_)
             | Expr::Not(_)
+            | Expr::UnaryMinus(_)
+            | Expr::InList { .. }
             | Expr::Cast { .. }
             | Expr::Extract { .. } => self.write_predicate_expr(expr, parent_prec, qualify_tables),
         }
@@ -183,6 +181,15 @@ impl SqlWriter {
                 w.sql.push_str("NOT ");
                 w.with_parens(true, |w| w.write_expr(inner, 0, qualify_tables));
             }),
+            Expr::UnaryMinus(inner) => self.with_parens(9 < parent_prec, |w| {
+                w.sql.push('-');
+                w.write_expr(inner, 10, qualify_tables);
+            }),
+            Expr::InList {
+                expr: e,
+                list,
+                negated,
+            } => self.write_in_list_expr(e, list, *negated, parent_prec, qualify_tables),
             Expr::Cast { expr, pg_type } => {
                 self.sql.push_str("cast(");
                 self.write_expr(expr, 0, qualify_tables);
@@ -199,6 +206,44 @@ impl SqlWriter {
             }
             _ => unreachable!("non-predicate Expr routed to write_predicate_expr"),
         }
+    }
+
+    fn write_eq_any_expr(
+        &mut self,
+        expr: &Expr,
+        elem_type: &pgdorm_ir::PgType,
+        values: &[Value],
+        is_ne_all: bool,
+        parent_prec: u8,
+        qualify_tables: bool,
+    ) {
+        let op = if is_ne_all { " <> ALL(" } else { " = ANY(" };
+        self.with_parens(4 < parent_prec, |w| {
+            w.write_expr(expr, 5, qualify_tables);
+            w.sql.push_str(op);
+            w.push_array_bind(
+                Value::Array(elem_type.clone(), values.to_vec()),
+                elem_type,
+                None,
+            );
+            w.sql.push(')');
+        });
+    }
+
+    fn write_in_list_expr(
+        &mut self,
+        expr: &Expr,
+        list: &[Expr],
+        negated: bool,
+        parent_prec: u8,
+        qualify_tables: bool,
+    ) {
+        self.with_parens(4 < parent_prec, |w| {
+            w.write_expr(expr, 5, qualify_tables);
+            w.sql.push_str(if negated { " NOT IN (" } else { " IN (" });
+            w.write_sep(list, ", ", |w, item| w.write_expr(item, 0, qualify_tables));
+            w.sql.push(')');
+        });
     }
 
     fn write_binary_expr(

@@ -142,18 +142,26 @@ fn write_eq_pred(w: &mut SqlWriter, a: &Expr, b: &Expr, suffix: &str, qualify: b
     );
     match a {
         Expr::Param { value, pg_type } if b_oid0 && pg_type.pg_oid() == 0 => {
-            w.push_str("cast(");
-            w.push_param(value.clone(), PgType::Text);
-            w.push_str(" AS ");
-            w.push_str(&pg_type.sql_name());
-            w.push_str(")");
+            if matches!(pg_type, PgType::Unknown) {
+                w.push_param(value.clone(), PgType::Text);
+            } else {
+                w.push_str("cast(");
+                w.push_param(value.clone(), PgType::Text);
+                w.push_str(" AS ");
+                w.push_str(&pg_type.sql_name());
+                w.push_str(")");
+            }
         }
         Expr::ParamSlot { name, pg_type } if b_oid0 && pg_type.pg_oid() == 0 => {
-            w.push_str("cast(");
-            w.push_param_slot(name.clone(), PgType::Text);
-            w.push_str(" AS ");
-            w.push_str(&pg_type.sql_name());
-            w.push_str(")");
+            if matches!(pg_type, PgType::Unknown) {
+                w.push_param_slot(name.clone(), PgType::Text);
+            } else {
+                w.push_str("cast(");
+                w.push_param_slot(name.clone(), PgType::Text);
+                w.push_str(" AS ");
+                w.push_str(&pg_type.sql_name());
+                w.push_str(")");
+            }
         }
         _ => w.write_expr(a, 0, qualify),
     }
@@ -531,6 +539,12 @@ pub(crate) fn extract_expr_branches(
             extract_expr_branches(expr, guards, ctx);
             extract_expr_branches(tz, guards, ctx);
         }
+        Expr::InList { expr, list, .. } => {
+            extract_expr_branches(expr, guards, ctx);
+            for item in list {
+                extract_expr_branches(item, guards, ctx);
+            }
+        }
         Expr::EqAny { expr, .. }
         | Expr::EqAnySlot { expr, .. }
         | Expr::NeAll { expr, .. }
@@ -539,6 +553,7 @@ pub(crate) fn extract_expr_branches(
         | Expr::IsNull(expr)
         | Expr::IsNotNull(expr)
         | Expr::Not(expr)
+        | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
         | Expr::Extract { source: expr, .. } => extract_expr_branches(expr, guards, ctx),
         Expr::Tuple(items) => {
@@ -549,7 +564,9 @@ pub(crate) fn extract_expr_branches(
         Expr::Column { .. }
         | Expr::Param { .. }
         | Expr::ParamSlot { .. }
+        | Expr::Null
         | Expr::Star
+        | Expr::QualifiedStar(_)
         | Expr::Excluded(_)
         | Expr::TableRow(_) => {}
     }
@@ -622,6 +639,12 @@ pub(crate) fn extract_agg_inner_branches(
             extract_agg_inner_branches(expr, where_guard, ctx);
             extract_agg_inner_branches(tz, where_guard, ctx);
         }
+        Expr::InList { expr, list, .. } => {
+            extract_agg_inner_branches(expr, where_guard, ctx);
+            for item in list {
+                extract_agg_inner_branches(item, where_guard, ctx);
+            }
+        }
         Expr::EqAny { expr, .. }
         | Expr::EqAnySlot { expr, .. }
         | Expr::NeAll { expr, .. }
@@ -630,6 +653,7 @@ pub(crate) fn extract_agg_inner_branches(
         | Expr::IsNull(expr)
         | Expr::IsNotNull(expr)
         | Expr::Not(expr)
+        | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
         | Expr::Extract { source: expr, .. } => extract_agg_inner_branches(expr, where_guard, ctx),
         Expr::Tuple(items) => {
@@ -813,6 +837,9 @@ pub(crate) fn expr_contains_aggregate(expr: &Expr) -> bool {
         Expr::AtTimeZone { expr, tz } => {
             expr_contains_aggregate(expr) || expr_contains_aggregate(tz)
         }
+        Expr::InList { expr, list, .. } => {
+            expr_contains_aggregate(expr) || list.iter().any(expr_contains_aggregate)
+        }
         Expr::EqAny { expr, .. }
         | Expr::EqAnySlot { expr, .. }
         | Expr::NeAll { expr, .. }
@@ -821,6 +848,7 @@ pub(crate) fn expr_contains_aggregate(expr: &Expr) -> bool {
         | Expr::IsNull(expr)
         | Expr::IsNotNull(expr)
         | Expr::Not(expr)
+        | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
         | Expr::Extract { source: expr, .. } => expr_contains_aggregate(expr),
         Expr::Tuple(items) => items.iter().any(expr_contains_aggregate),
@@ -849,6 +877,9 @@ pub(crate) fn expr_contains_window(expr: &Expr) -> bool {
                 || else_expr.as_deref().is_some_and(expr_contains_window)
         }
         Expr::AtTimeZone { expr, tz } => expr_contains_window(expr) || expr_contains_window(tz),
+        Expr::InList { expr, list, .. } => {
+            expr_contains_window(expr) || list.iter().any(expr_contains_window)
+        }
         Expr::EqAny { expr, .. }
         | Expr::EqAnySlot { expr, .. }
         | Expr::NeAll { expr, .. }
@@ -857,6 +888,7 @@ pub(crate) fn expr_contains_window(expr: &Expr) -> bool {
         | Expr::IsNull(expr)
         | Expr::IsNotNull(expr)
         | Expr::Not(expr)
+        | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
         | Expr::Extract { source: expr, .. } => expr_contains_window(expr),
         Expr::Tuple(items) => items.iter().any(expr_contains_window),
@@ -1035,7 +1067,9 @@ fn group_bys_ref_outer(items: &[GroupByItem], scope: &OuterRefScope<'_>) -> bool
 
 fn expr_refs_outer(expr: &Expr, scope: &OuterRefScope<'_>, allow_alias: bool) -> bool {
     match expr {
-        Expr::Column { table: Some(t), .. } | Expr::TableRow(t) => scope.is_outer_table(t),
+        Expr::Column { table: Some(t), .. } | Expr::TableRow(t) | Expr::QualifiedStar(t) => {
+            scope.is_outer_table(t)
+        }
         Expr::Column { table: None, name } => scope.is_unqualified_outer(name, allow_alias),
         Expr::Excluded(_) => true,
         Expr::Binary { left, right, .. } => {
@@ -1081,6 +1115,10 @@ fn expr_refs_outer(expr: &Expr, scope: &OuterRefScope<'_>, allow_alias: bool) ->
         Expr::AtTimeZone { expr, tz } => {
             expr_refs_outer(expr, scope, allow_alias) || expr_refs_outer(tz, scope, allow_alias)
         }
+        Expr::InList { expr, list, .. } => {
+            expr_refs_outer(expr, scope, allow_alias)
+                || list.iter().any(|e| expr_refs_outer(e, scope, allow_alias))
+        }
         Expr::EqAny { expr, .. }
         | Expr::EqAnySlot { expr, .. }
         | Expr::NeAll { expr, .. }
@@ -1089,6 +1127,7 @@ fn expr_refs_outer(expr: &Expr, scope: &OuterRefScope<'_>, allow_alias: bool) ->
         | Expr::IsNull(expr)
         | Expr::IsNotNull(expr)
         | Expr::Not(expr)
+        | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
         | Expr::Extract { source: expr, .. } => expr_refs_outer(expr, scope, allow_alias),
         Expr::Tuple(items) => items.iter().any(|e| expr_refs_outer(e, scope, allow_alias)),
@@ -1162,7 +1201,7 @@ fn map_probe_bool_exprs(pb: &ProbeBool, f: &impl Fn(&Expr) -> Expr) -> ProbeBool
 }
 
 /// Top-down non-recursive leaf replacement over `Expr` (does not re-walk returned replacements).
-pub(crate) fn map_expr_leaves(expr: &Expr, f: &impl Fn(&Expr) -> Option<Expr>) -> Expr {
+pub fn map_expr_leaves(expr: &Expr, f: &impl Fn(&Expr) -> Option<Expr>) -> Expr {
     if let Some(repl) = f(expr) {
         return repl;
     }
@@ -1240,6 +1279,16 @@ fn map_expr_leaves_unary(expr: &Expr, f: &impl Fn(&Expr) -> Option<Expr>) -> Exp
         Expr::IsNull(e) => Expr::IsNull(Box::new(map_expr_leaves(e, f))),
         Expr::IsNotNull(e) => Expr::IsNotNull(Box::new(map_expr_leaves(e, f))),
         Expr::Not(e) => Expr::Not(Box::new(map_expr_leaves(e, f))),
+        Expr::UnaryMinus(e) => Expr::UnaryMinus(Box::new(map_expr_leaves(e, f))),
+        Expr::InList {
+            expr,
+            list,
+            negated,
+        } => Expr::InList {
+            expr: Box::new(map_expr_leaves(expr, f)),
+            list: list.iter().map(|e| map_expr_leaves(e, f)).collect(),
+            negated: *negated,
+        },
         Expr::Cast { expr, pg_type } => Expr::Cast {
             expr: Box::new(map_expr_leaves(expr, f)),
             pg_type: pg_type.clone(),
@@ -1328,6 +1377,7 @@ pub(crate) fn substitute_slots_in_ast(ast: &QueryAst, slots: &HashMap<String, Va
         QueryAst::Update(s) => QueryAst::Update(Box::new(UpdateStmt {
             schema: s.schema.clone(),
             table: s.table.clone(),
+            table_alias: s.table_alias.clone(),
             sets: subst_update_sets(&s.sets, slots),
             from: s.from.clone(),
             filter: s.filter.as_ref().map(|e| subst_expr(e, slots)),
@@ -1337,6 +1387,7 @@ pub(crate) fn substitute_slots_in_ast(ast: &QueryAst, slots: &HashMap<String, Va
         QueryAst::Delete(s) => QueryAst::Delete(Box::new(DeleteStmt {
             schema: s.schema.clone(),
             table: s.table.clone(),
+            table_alias: s.table_alias.clone(),
             using: s.using.clone(),
             filter: s.filter.as_ref().map(|e| subst_expr(e, slots)),
             returning: subst_returning(&s.returning, slots),
@@ -1675,6 +1726,16 @@ fn subst_expr_unary(expr: &Expr, slots: &HashMap<String, Value>) -> Expr {
         Expr::IsNull(e) => Expr::IsNull(Box::new(subst_expr(e, slots))),
         Expr::IsNotNull(e) => Expr::IsNotNull(Box::new(subst_expr(e, slots))),
         Expr::Not(e) => Expr::Not(Box::new(subst_expr(e, slots))),
+        Expr::UnaryMinus(e) => Expr::UnaryMinus(Box::new(subst_expr(e, slots))),
+        Expr::InList {
+            expr,
+            list,
+            negated,
+        } => Expr::InList {
+            expr: Box::new(subst_expr(expr, slots)),
+            list: list.iter().map(|e| subst_expr(e, slots)).collect(),
+            negated: *negated,
+        },
         Expr::Tuple(items) => Expr::Tuple(items.iter().map(|e| subst_expr(e, slots)).collect()),
         Expr::Cast { expr, pg_type } => Expr::Cast {
             expr: Box::new(subst_expr(expr, slots)),

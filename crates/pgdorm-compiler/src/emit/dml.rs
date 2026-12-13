@@ -30,16 +30,20 @@ pub(crate) fn write_from_tables(w: &mut SqlWriter, kw: &str, tables: &[FromTable
 }
 
 pub(crate) fn write_update(w: &mut SqlWriter, stmt: &UpdateStmt) {
-    let qualify = !stmt.from.is_empty();
+    let qualify = !stmt.from.is_empty() || stmt.table_alias.is_some();
     w.push_str("UPDATE ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
+    if let Some(alias) = &stmt.table_alias {
+        w.push_str(" AS ");
+        w.push_str(&quote_ident(alias));
+    }
     w.write_assignments("\nSET", "  ", &stmt.sets, qualify);
     write_from_tables(w, "\nFROM ", &stmt.from);
     if let Some(filter) = &stmt.filter {
         w.push_str("\nWHERE ");
         w.write_expr(filter, 0, qualify);
     }
-    w.write_returning(&stmt.returning);
+    w.write_returning(&stmt.returning, qualify);
 }
 
 pub fn compile_update(stmt: &UpdateStmt) -> CompiledQuery {
@@ -50,15 +54,19 @@ pub fn compile_update(stmt: &UpdateStmt) -> CompiledQuery {
 }
 
 pub(crate) fn write_delete(w: &mut SqlWriter, stmt: &DeleteStmt) {
-    let qualify = !stmt.using.is_empty();
+    let qualify = !stmt.using.is_empty() || stmt.table_alias.is_some();
     w.push_str("DELETE FROM ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
+    if let Some(alias) = &stmt.table_alias {
+        w.push_str(" AS ");
+        w.push_str(&quote_ident(alias));
+    }
     write_from_tables(w, "\nUSING ", &stmt.using);
     if let Some(filter) = &stmt.filter {
         w.push_str("\nWHERE ");
         w.write_expr(filter, 0, qualify);
     }
-    w.write_returning(&stmt.returning);
+    w.write_returning(&stmt.returning, qualify);
 }
 
 pub fn compile_delete(stmt: &DeleteStmt) -> CompiledQuery {
@@ -210,7 +218,7 @@ fn write_merge_returning(w: &mut SqlWriter, returning: &[MergeReturningItem]) {
 }
 
 pub(crate) fn write_merge(w: &mut SqlWriter, stmt: &MergeStmt) {
-    let prev_schema = std::mem::replace(&mut w.default_schema, stmt.target_schema.clone());
+    let prev_schema = w.replace_default_schema(stmt.target_schema.clone());
     let prev_aliases = std::mem::take(&mut w.table_aliases);
     w.push_str("MERGE INTO ");
     w.push_str(&qualify_table(

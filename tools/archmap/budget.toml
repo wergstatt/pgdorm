@@ -230,12 +230,14 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 "pgdorm-erd" = 88.5
 "pgdorm-ir" = 85.0
 "pgdorm-wire" = 52.0
+"pgdorm-wirecov" = 90.0
 
 [rust_coverage.regions]
 "pgdorm-compiler" = 81.0
 "pgdorm-erd" = 87.5
 "pgdorm-ir" = 85.0
 "pgdorm-wire" = 51.5
+"pgdorm-wirecov" = 86.0
 
 # Per-crate cross-FFI combined (`cargo test` + `pytest` PG 18) coverage floors (%).
 # Enforced by `tools/rust_cov_ffi.py` in `pre-push` and CI (`rust-coverage-combine`).
@@ -245,6 +247,7 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 "pgdorm-ir" = 92.0
 "pgdorm-py" = 90.5
 "pgdorm-wire" = 83.0
+"pgdorm-wirecov" = 91.0
 
 [rust_coverage_combined.regions]
 "pgdorm-compiler" = 91.5
@@ -252,3 +255,4 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 "pgdorm-ir" = 92.0
 "pgdorm-py" = 81.5
 "pgdorm-wire" = 79.5
+"pgdorm-wirecov" = 87.0

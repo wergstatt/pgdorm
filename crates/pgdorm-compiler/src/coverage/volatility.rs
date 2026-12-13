@@ -304,6 +304,10 @@ fn check_expr(expr: &Expr, schema: &SchemaNullability) -> Result<(), ProbeSkipRe
             check_expr(expr, schema)?;
             check_expr(tz, schema)
         }
+        Expr::InList { expr, list, .. } => {
+            check_expr(expr, schema)?;
+            check_exprs(list, schema)
+        }
         Expr::EqAny { expr, .. }
         | Expr::EqAnySlot { expr, .. }
         | Expr::NeAll { expr, .. }
@@ -312,13 +316,16 @@ fn check_expr(expr: &Expr, schema: &SchemaNullability) -> Result<(), ProbeSkipRe
         | Expr::IsNull(expr)
         | Expr::IsNotNull(expr)
         | Expr::Not(expr)
+        | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
         | Expr::Extract { source: expr, .. } => check_expr(expr, schema),
         Expr::Tuple(items) => check_exprs(items, schema),
         Expr::Column { .. }
         | Expr::Param { .. }
         | Expr::ParamSlot { .. }
+        | Expr::Null
         | Expr::Star
+        | Expr::QualifiedStar(_)
         | Expr::Excluded(_)
         | Expr::TableRow(_) => Ok(()),
     }

@@ -314,7 +314,10 @@ pub fn expr_can_be_null(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
         | Expr::Param { .. }
         | Expr::ParamSlot { .. }
         | Expr::Star
+        | Expr::QualifiedStar(_)
         | Expr::TableRow(_) => false,
+
+        Expr::Null => true,
 
         Expr::Column { table, name } => env.is_column_nullable(table.as_deref(), name),
         Expr::Excluded(name) => env.is_column_nullable(None, name),
@@ -346,8 +349,13 @@ pub fn expr_can_be_null(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
 
         Expr::AtTimeZone { expr, tz } => expr_can_be_null(expr, env) || expr_can_be_null(tz, env),
 
+        Expr::InList { expr, list, .. } => {
+            expr_can_be_null(expr, env) || list.iter().any(|e| expr_can_be_null(e, env))
+        }
+
         Expr::Collate { expr, .. }
         | Expr::Not(expr)
+        | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
         | Expr::Extract { source: expr, .. } => expr_can_be_null(expr, env),
 

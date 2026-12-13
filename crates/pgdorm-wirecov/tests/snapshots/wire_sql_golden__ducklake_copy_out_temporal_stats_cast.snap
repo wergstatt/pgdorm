@@ -1,0 +1,62 @@
+---
+source: crates/pgdorm-compiler/tests/wire_sql_golden.rs
+expression: "render_golden_bundle(q, &schema)"
+---
+=== CANONICAL SQL ===
+WITH col_1_stats AS MATERIALIZED (
+  SELECT data_file_id, min_value, max_value
+  FROM ducklake_file_column_stats
+  WHERE column_id = $1
+)
+SELECT f.data_file_id, f.path
+FROM ducklake_data_file AS f
+LEFT JOIN col_1_stats AS s USING (data_file_id)
+WHERE CASE WHEN s.min_value = ANY($2) THEN NULL WHEN s.min_value ~ $3 THEN CASE WHEN cast(substr(s.min_value, $4, $5) AS INTEGER) = ANY($6) THEN cast(s.min_value AS TIMESTAMP) + cast($7 AS INTERVAL) ELSE cast(s.min_value AS TIMESTAMP) END ELSE NULL END BETWEEN cast($8 AS TIMESTAMP) AND cast($9 AS TIMESTAMP)
+=== PARAM TYPES ===
+[Int4, Array(Unknown), Unknown, Int4, Int4, Array(Int4), Text, Text, Text]
+=== PROBE ===
+WITH col_1_stats AS MATERIALIZED (
+  SELECT data_file_id, min_value, max_value
+  FROM ducklake_file_column_stats
+  WHERE column_id = $1
+),
+_cov_p0 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (column_id = $2) IS TRUE) > 0,
+    count(*) FILTER (WHERE (column_id = $3) IS FALSE) > 0
+  ] AS b
+  FROM ducklake_file_column_stats
+),
+_cov_p1 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE s._cov_j0 IS NOT NULL) > 0,
+    count(*) FILTER (WHERE s._cov_j0 IS NULL) > 0,
+    count(*) FILTER (WHERE (CASE WHEN s.min_value = ANY($4) THEN NULL WHEN s.min_value ~ $5 THEN CASE WHEN cast(substr(s.min_value, $6, $7) AS INTEGER) = ANY($8) THEN cast(s.min_value AS TIMESTAMP) + cast($9 AS INTERVAL) ELSE cast(s.min_value AS TIMESTAMP) END ELSE NULL END >= cast($10 AS TIMESTAMP) AND CASE WHEN s.min_value = ANY($11) THEN NULL WHEN s.min_value ~ $12 THEN CASE WHEN cast(substr(s.min_value, $13, $14) AS INTEGER) = ANY($15) THEN cast(s.min_value AS TIMESTAMP) + cast($16 AS INTERVAL) ELSE cast(s.min_value AS TIMESTAMP) END ELSE NULL END <= cast($17 AS TIMESTAMP)) IS TRUE) > 0,
+    count(*) FILTER (WHERE (CASE WHEN s.min_value = ANY($18) THEN NULL WHEN s.min_value ~ $19 THEN CASE WHEN cast(substr(s.min_value, $20, $21) AS INTEGER) = ANY($22) THEN cast(s.min_value AS TIMESTAMP) + cast($23 AS INTERVAL) ELSE cast(s.min_value AS TIMESTAMP) END ELSE NULL END < cast($24 AS TIMESTAMP)) IS TRUE) > 0,
+    count(*) FILTER (WHERE (CASE WHEN s.min_value = ANY($25) THEN NULL WHEN s.min_value ~ $26 THEN CASE WHEN cast(substr(s.min_value, $27, $28) AS INTEGER) = ANY($29) THEN cast(s.min_value AS TIMESTAMP) + cast($30 AS INTERVAL) ELSE cast(s.min_value AS TIMESTAMP) END ELSE NULL END > cast($31 AS TIMESTAMP)) IS TRUE) > 0,
+    count(*) FILTER (WHERE (CASE WHEN s.min_value = ANY($32) THEN NULL WHEN s.min_value ~ $33 THEN CASE WHEN cast(substr(s.min_value, $34, $35) AS INTEGER) = ANY($36) THEN cast(s.min_value AS TIMESTAMP) + cast($37 AS INTERVAL) ELSE cast(s.min_value AS TIMESTAMP) END ELSE NULL END BETWEEN cast($38 AS TIMESTAMP) AND cast($39 AS TIMESTAMP)) IS NULL) > 0,
+    count(*) FILTER (WHERE (s.min_value = ANY($40)) IS TRUE) > 0,
+    count(*) FILTER (WHERE CASE WHEN (s.min_value = ANY($41)) IS NOT TRUE THEN (s.min_value ~ $42) IS TRUE ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN (s.min_value = ANY($43)) IS NOT TRUE THEN CASE WHEN (s.min_value ~ $44) IS TRUE THEN (cast(substr(s.min_value, $45, $46) AS INTEGER) = ANY($47)) IS TRUE ELSE false END ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN (s.min_value = ANY($48)) IS NOT TRUE THEN CASE WHEN (s.min_value ~ $49) IS TRUE THEN CASE WHEN (cast(substr(s.min_value, $50, $51) AS INTEGER) = ANY($52)) IS NOT TRUE THEN true ELSE false END ELSE false END ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN (s.min_value = ANY($53)) IS NOT TRUE THEN CASE WHEN (s.min_value ~ $54) IS NOT TRUE THEN true ELSE false END ELSE false END) > 0
+  ] AS b
+  FROM ducklake_data_file AS f
+  LEFT JOIN (SELECT true AS _cov_j0, * FROM col_1_stats) AS s USING (data_file_id)
+)
+SELECT _cov_p0.b || _cov_p1.b
+FROM _cov_p0, _cov_p1
+=== BRANCHES ===
+[0] where_predicate:true:0 | column_id = $1
+[1] where_predicate:false:0 | column_id = $1
+[2] join_match:matched:1 | LEFT JOIN s
+[3] join_match:unmatched:1 | LEFT JOIN s
+[4] where_predicate:in_range:2 | CASE WHEN s.min_value = ANY($1) THEN NULL WHEN s.min_value ~ $2 THEN CASE WHEN cast(substr(s.min_value, $3, $4) AS INTEGER) = ANY($5) THEN cast(s.min_value AS TIMESTAMP) + cast($6 AS INTERVAL) ELSE cast(s.min_value AS TIMESTAMP) END ELSE NULL END BETWEEN cast($7 AS TIMESTAMP) AND cast($8 AS TIMESTAMP)
+[5] where_predicate:below_low:2 | CASE WHEN s.min_value = ANY($1) THEN NULL WHEN s.min_value ~ $2 THEN CASE WHEN cast(substr(s.min_value, $3, $4) AS INTEGER) = ANY($5) THEN cast(s.min_value AS TIMESTAMP) + cast($6 AS INTERVAL) ELSE cast(s.min_value AS TIMESTAMP) END ELSE NULL END BETWEEN cast($7 AS TIMESTAMP) AND cast($8 AS TIMESTAMP)
+[6] where_predicate:above_high:2 | CASE WHEN s.min_value = ANY($1) THEN NULL WHEN s.min_value ~ $2 THEN CASE WHEN cast(substr(s.min_value, $3, $4) AS INTEGER) = ANY($5) THEN cast(s.min_value AS TIMESTAMP) + cast($6 AS INTERVAL) ELSE cast(s.min_value AS TIMESTAMP) END ELSE NULL END BETWEEN cast($7 AS TIMESTAMP) AND cast($8 AS TIMESTAMP)
+[7] where_predicate:unknown:2 | CASE WHEN s.min_value = ANY($1) THEN NULL WHEN s.min_value ~ $2 THEN CASE WHEN cast(substr(s.min_value, $3, $4) AS INTEGER) = ANY($5) THEN cast(s.min_value AS TIMESTAMP) + cast($6 AS INTERVAL) ELSE cast(s.min_value AS TIMESTAMP) END ELSE NULL END BETWEEN cast($7 AS TIMESTAMP) AND cast($8 AS TIMESTAMP)
+[8] case_arm:when[0]:3 | s.min_value = ANY($1)
+[9] case_arm:when[1]:3 | s.min_value ~ $1
+[10] case_arm:when[0]:4 | cast(substr(s.min_value, $1, $2) AS INTEGER) = ANY($3)
+[11] case_arm:else:4 | ELSE cast(s.min_value AS TIMESTAMP)
+[12] case_arm:else:3 | ELSE NULL
