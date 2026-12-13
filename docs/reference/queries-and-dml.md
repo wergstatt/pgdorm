@@ -726,17 +726,34 @@ class Merge[TargetT: Table, SourceT: Table](
         *assignments: Assign,
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
+        where: Expr[bool] | None = None,
         **sets: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]: ...
-    def when_matched_delete(self) -> Merge[TargetT, SourceT]: ...
+    def when_matched_delete(self, where: Expr[bool] | None = None) -> Merge[TargetT, SourceT]: ...
+    def when_matched_do_nothing(self, where: Expr[bool] | None = None) -> Merge[TargetT, SourceT]: ...
     def when_not_matched_insert(
         self,
         *assignments: Assign,
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
+        where: Expr[bool] | None = None,
         **cols: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]: ...
-    def when_not_matched_do_nothing(self) -> Merge[TargetT, SourceT]: ...
+    def when_not_matched_do_nothing(
+        self, where: Expr[bool] | None = None
+    ) -> Merge[TargetT, SourceT]: ...
+    def when_not_matched_by_source_delete(
+        self, where: Expr[bool] | None = None
+    ) -> Merge[TargetT, SourceT]: ...
+    def when_not_matched_by_source_update(
+        self,
+        *assignments: Assign,
+        where: Expr[bool] | None = None,
+        **sets: MergeAssignValue,
+    ) -> Merge[TargetT, SourceT]: ...
+    def when_not_matched_by_source_do_nothing(
+        self, where: Expr[bool] | None = None
+    ) -> Merge[TargetT, SourceT]: ...
     def unfiltered(self, *, reason: str) -> Self: ...
     @overload
     def returning(self, target: type[T], /) -> Returning[T]: ...
@@ -1223,7 +1240,7 @@ def compile(
 ) -> CompiledQuery: ...
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 9 — The Endless Guest List](../story/09_keyset_pagination_plans.md) · +3 more
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md) · +2 more
 <!-- /dorm:sig -->
 
 Compiles any `Executable` query or DML builder in Rust without a database connection and returns its canonical `CompiledQuery`.

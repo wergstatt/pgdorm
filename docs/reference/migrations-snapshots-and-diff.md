@@ -417,7 +417,7 @@ class TableSnapshot(_ToDictMixin):
     comment: str | None = None
     rls_enabled: bool = False
     rls_forced: bool = False
-    policies: tuple[str, ...] = ()
+    policies: tuple[PolicySnapshot, ...] = ()
 ```
 
 Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
@@ -511,7 +511,11 @@ Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
 <!-- dorm:sig pgdorm.migrate:snapshot_from_tables -->
 ```python title="signature"
 def snapshot_from_tables(
-    *tables: AnyTable, schema: str, schema_comment: str | None = None
+    *tables: AnyTable | Registry | FrozenRegistry,
+    schema: str,
+    views: Sequence[type[View]] = (),
+    routines: Sequence[RoutineSpec] = (),
+    schema_comment: str | None = None,
 ) -> SchemaSnapshot: ...
 ```
 
@@ -621,6 +625,20 @@ Immutable snapshot of a PostgreSQL enum type and its ordered labels.
 ### `PartitionBounds` {#PartitionBounds}
 
 <!-- dorm:sig pgdorm.migrate:PartitionBounds -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PartitionBounds:
+    MINVALUE: ClassVar[_BoundLimit] = _MINVALUE
+    MAXVALUE: ClassVar[_BoundLimit] = _MAXVALUE
+    strategy: PartitionBoundStrategy
+    lower: tuple[PartitionScalar, ...] = ()
+    upper: tuple[PartitionScalar, ...] = ()
+    values: tuple[PartitionScalar, ...] = ()
+    modulus: int | None = None
+    remainder: int | None = None
+```
+
+Used in: [Ch. 15 — A Million Door Scans](../story/15_partitioning_door_events.md)
 <!-- /dorm:sig -->
 
 Typed partition bound specification (`PartitionBounds.range(...)`, `.list(...)`, `.hash(...)`, `.default()`) for `Pool.create_partition(...)` and `Pool.attach_partition(...)`.
@@ -628,6 +646,18 @@ Typed partition bound specification (`PartitionBounds.range(...)`, `.list(...)`,
 ### `PolicySnapshot` {#PolicySnapshot}
 
 <!-- dorm:sig pgdorm.migrate:PolicySnapshot -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PolicySnapshot(_ToDictMixin):
+    name: str
+    permissive: bool = True
+    cmd: str = "ALL"
+    roles: tuple[str, ...] = ("PUBLIC",)
+    using_sql: str | None = None
+    with_check_sql: str | None = None
+```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 Immutable snapshot of a PostgreSQL row-level security policy (`name`, `permissive`, `cmd`, `roles`, `using_sql`, `with_check_sql`) enabling reversible `DropPolicy` and RLS `DropTable` rollbacks.

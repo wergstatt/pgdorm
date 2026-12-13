@@ -229,7 +229,7 @@ def fk(  # noqa: PLR0913
 ) -> Any: ...
 ```
 
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +6 more
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · +5 more
 <!-- /dorm:sig -->
 
 Declares a single-column foreign key referencing `target`. Pass the target `Table` or `TypeTable` class directly (e.g. `pg.fk(StatusType, on_delete=pg.enums.OnDelete.RESTRICT)` — pass the class, not `.col`, especially for `TypeTable` enums; an explicit `Table.column` is only needed when targeting a non-PK unique column). Automatically generates a supporting B-tree index (`auto_index=True`, deduplicated against leftmost-prefix indexes) and supports `unique=True` and `DEFERRABLE` / `INITIALLY DEFERRED` constraints.
@@ -587,11 +587,23 @@ Specifies PostgreSQL `ON DELETE SET NULL (<col_refs>)` for partial-column nullif
 <!-- dorm:sig pgdorm:Registry -->
 ```python title="signature"
 class Registry:
-    def register(self, *tables: AnyTable) -> Self: ...
+    @property
+    def tables(self) -> tuple[AnyTable, ...]: ...
+    @property
+    def views(self) -> tuple[type[Table], ...]: ...
+    @property
+    def routines(self) -> tuple[RoutineSpec, ...]: ...
+    def schemas(self, *, default_schema: str = "public") -> tuple[str, ...]: ...
+    def register(
+        self,
+        *tables: AnyTable,
+        views: Sequence[type[Table]] = (),
+        routines: Sequence[RoutineSpec] = (),
+    ) -> Self: ...
     def freeze(self) -> FrozenRegistry: ...
 ```
 
-Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md) · [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Mutable collector for a set of `Table` classes. Calling `.freeze()` validates schema-set uniqueness (`SchemaLintError` on duplicate physical tables, index names, `TypeTable` enum mappings, constraint names, or CTI parent collisions) and returns an immutable `FrozenRegistry`.
@@ -603,6 +615,8 @@ Mutable collector for a set of `Table` classes. Calling `.freeze()` validates sc
 @dataclass(frozen=True, kw_only=True, slots=True)
 class FrozenRegistry:
     tables: tuple[AnyTable, ...]
+    views: tuple[type[Table], ...] = ()
+    routines: tuple[RoutineSpec, ...] = ()
     ir_specs: tuple[TableIrSpec, ...]
 ```
 <!-- /dorm:sig -->

@@ -264,7 +264,7 @@ async def table_locks_with_timeout(pool: pg.Pool, guest: Guest) -> None:
 ```sql
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;
-SELECT pg_advisory_xact_lock(hashtext($1));
+SELECT pg_advisory_xact_lock(hashtextextended($1, $2));
 -- → 1 row
 
 -- ── round trip 2 ──

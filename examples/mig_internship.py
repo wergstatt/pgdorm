@@ -44,13 +44,13 @@ async def grow_step_by_step(pool: pg.Pool) -> None:
     # => step 2 lookups: +3 tables {'create_table': 3, 'sync_type_table': 3}
     # => step 3 buildings: +2 tables {'create_schema': 1, 'create_table': 2}
     # => step 4 guests: +1 tables {'create_schema': 1, 'create_table': 1, 'set_comment': 2}
-    # =>   needs extensions: ['pg_trgm']
-    # => step 5 bookings: +8 tables {'create_index': 1, 'create_table': 8, 'drop_index': 1, 'sync_type_table': 2}
-    # =>   needs extensions: ['pg_trgm', 'btree_gist']
-    # => step 6 money: +4 tables {'create_index': 1, 'create_table': 4, 'drop_index': 1, 'sync_type_table': 2}
-    # =>   needs extensions: ['pg_trgm', 'btree_gist']
-    # => step 7 operations: +15 tables {'create_index': 1, 'create_schema': 1, 'create_table': 15, 'drop_index': 1, 'sync_type_table': 1}
-    # =>   needs extensions: ['pg_trgm', 'btree_gist']
+    # =>   needs extensions: ['pg_trgm', 'unaccent']
+    # => step 5 bookings: +8 tables {'create_or_replace_function': 2, 'create_or_replace_trigger': 2, 'create_table': 8, 'sync_type_table': 2}
+    # =>   needs extensions: ['btree_gist', 'pg_trgm', 'unaccent']
+    # => step 6 money: +4 tables {'create_table': 4, 'sync_type_table': 2}
+    # =>   needs extensions: ['btree_gist', 'pg_trgm', 'unaccent']
+    # => step 7 operations: +15 tables {'create_or_replace_function': 2, 'create_or_replace_trigger': 3, 'create_schema': 1, 'create_table': 15, 'sync_type_table': 1}
+    # =>   needs extensions: ['btree_gist', 'pg_trgm', 'unaccent']
 
 
 async def read_the_ledger(pool: pg.Pool) -> None:

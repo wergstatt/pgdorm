@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `mig_online_ddl_and_hazards`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 58
+-- round trips: 61
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -305,7 +305,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -427,7 +427,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -583,7 +583,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -681,13 +681,19 @@ CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_unprlqwt
 
 -- flush 23 · 1 RTT
 -- [1] → 1 affected
+UPDATE _pgdorm.migration
+SET lease_expires_at = $1
+WHERE migration_id = $2 AND migration_status_type_id = $3
+
+-- flush 24 · 1 RTT
+-- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 -- [2] → 1 affected
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 24 · 1 RTT
+-- flush 25 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -708,7 +714,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- [8]
 COMMIT
 
--- flush 25 · 1 RTT
+-- flush 26 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -729,7 +735,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- [8]
 COMMIT
 
--- flush 26 · 1 RTT
+-- flush 27 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -766,7 +772,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 27 · 1 RTT
+-- flush 28 · 1 RTT
 -- [1] → 27 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -809,7 +815,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -823,7 +829,7 @@ SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 28 · 1 RTT
+-- flush 29 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -840,13 +846,13 @@ RETURNING migration_id, target_schema, version, parent_version, title, migration
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 29 · 1 RTT
+-- flush 30 · 1 RTT
 -- [1] → 1 row
 SELECT room_id, dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service, heavy_duty
 FROM ops.room
 WHERE number = $1
 
--- flush 30 · 1 RTT
+-- flush 31 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -883,7 +889,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 31 · 1 RTT
+-- flush 32 · 1 RTT
 -- [1] → 27 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -926,7 +932,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -940,7 +946,7 @@ SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 32 · 1 RTT
+-- flush 33 · 1 RTT
 -- [1] → 1 row
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
@@ -948,21 +954,21 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3
 
--- flush 33 · 1 RTT
+-- flush 34 · 1 RTT
 -- [1] → 4 rows
 SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 
--- flush 34 · 1 RTT
+-- flush 35 · 1 RTT
 -- [1] → 4 rows
 SELECT conname, conrelid, confrelid
 FROM pg_catalog.pg_constraint
 WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
 ORDER BY conname ASC
 
--- flush 35 · 1 RTT
+-- flush 36 · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -1012,7 +1018,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 -- [8]
 COMMIT
 
--- flush 36 · 1 RTT
+-- flush 37 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -1049,7 +1055,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 37 · 1 RTT
+-- flush 38 · 1 RTT
 -- [1] → 27 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -1092,7 +1098,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -1106,7 +1112,7 @@ SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 38 · 1 RTT
+-- flush 39 · 1 RTT
 -- [1] → 1 row
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
@@ -1114,21 +1120,21 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3
 
--- flush 39 · 1 RTT
+-- flush 40 · 1 RTT
 -- [1] → 4 rows
 SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 
--- flush 40 · 1 RTT
+-- flush 41 · 1 RTT
 -- [1] → 4 rows
 SELECT conname, conrelid, confrelid
 FROM pg_catalog.pg_constraint
 WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
 ORDER BY conname ASC
 
--- flush 41 · 1 RTT
+-- flush 42 · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -1165,7 +1171,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 -- [6]
 COMMIT
 
--- flush 42 · 1 RTT
+-- flush 43 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -1202,7 +1208,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 43 · 1 RTT
+-- flush 44 · 1 RTT
 -- [1] → 27 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -1245,7 +1251,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -1259,7 +1265,7 @@ SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 44 · 1 RTT
+-- flush 45 · 1 RTT
 -- [1] → 1 row
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
@@ -1267,21 +1273,21 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3
 
--- flush 45 · 1 RTT
+-- flush 46 · 1 RTT
 -- [1] → 4 rows
 SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 
--- flush 46 · 1 RTT
+-- flush 47 · 1 RTT
 -- [1] → 4 rows
 SELECT conname, conrelid, confrelid
 FROM pg_catalog.pg_constraint
 WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
 ORDER BY conname ASC
 
--- flush 47 · 1 RTT
+-- flush 48 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration
 SET
@@ -1297,22 +1303,15 @@ RETURNING migration_id, target_schema, version, parent_version, title, migration
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4)
 
--- flush 48 · 1 RTT
+-- flush 49 · 1 RTT
 -- [1]
 DROP INDEX CONCURRENTLY IF EXISTS ops.ix_cgjpzwul
 
--- flush 49 · 1 RTT
--- [1] → 1 affected
-INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
--- [2] → 1 affected
-INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES ($1, $2, $3, $4, $5)
-
 -- flush 50 · 1 RTT
--- [1]
-CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_amhvzrcw
-  ON ops.room (dormitory_id, room_category_type_id)
+-- [1] → 1 affected
+UPDATE _pgdorm.migration
+SET lease_expires_at = $1
+WHERE migration_id = $2 AND migration_status_type_id = $3
 
 -- flush 51 · 1 RTT
 -- [1] → 1 affected
@@ -1323,6 +1322,25 @@ INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 52 · 1 RTT
+-- [1]
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_amhvzrcw
+  ON ops.room (dormitory_id, room_category_type_id)
+
+-- flush 53 · 1 RTT
+-- [1] → 1 affected
+UPDATE _pgdorm.migration
+SET lease_expires_at = $1
+WHERE migration_id = $2 AND migration_status_type_id = $3
+
+-- flush 54 · 1 RTT
+-- [1] → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+-- [2] → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+VALUES ($1, $2, $3, $4, $5)
+
+-- flush 55 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1343,7 +1361,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- [8]
 COMMIT
 
--- flush 53 · 1 RTT
+-- flush 56 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -1380,7 +1398,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 54 · 1 RTT
+-- flush 57 · 1 RTT
 -- [1] → 26 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -1423,7 +1441,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -1437,7 +1455,7 @@ SELECT room_category_type_id, code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 55 · 1 RTT
+-- flush 58 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -1454,7 +1472,7 @@ RETURNING migration_id, target_schema, version, parent_version, title, migration
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 56 · 1 RTT
+-- flush 59 · 1 RTT
 -- [1] → 1 row
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
@@ -1462,7 +1480,7 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
 LIMIT $3
 
--- flush 57 · 1 RTT
+-- flush 60 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -1499,7 +1517,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 58 · 1 RTT
+-- flush 61 · 1 RTT
 -- [1] → 26 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -1542,7 +1560,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [9]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC

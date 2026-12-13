@@ -108,6 +108,21 @@ Type alias.
 ### `ScaffoldOptions` {#ScaffoldOptions}
 
 <!-- dorm:sig pgdorm.migrate:ScaffoldOptions -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ScaffoldOptions:
+    type_tables: frozenset[str] = frozenset()
+    ignore_tables: frozenset[str] = frozenset()
+    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE
+    assimilate_enums: bool = False
+    modernize: bool = False
+    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT
+    emit_app: bool = True
+    migrations_dir: Path | str | None = None
+    strip_prefixes: Sequence[str] = ()
+```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Options carrier for `scaffold_from_db(...)` controlling brownfield mode, enum/type-table assimilation, surrogate PK type, prefix stripping, and app emission.
@@ -115,6 +130,21 @@ Options carrier for `scaffold_from_db(...)` controlling brownfield mode, enum/ty
 ### `SuggestOptions` {#SuggestOptions}
 
 <!-- dorm:sig pgdorm.migrate:SuggestOptions -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SuggestOptions:
+    candidates: Sequence[TypeTableCandidate] = ()
+    type_tables: frozenset[str] = frozenset()
+    promote_type_tables: bool = False
+    ignore_tables: frozenset[str] = frozenset()
+    enum_types: Mapping[str, Sequence[str]] = frozendict()
+    modernize: bool = False
+    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT
+    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE
+    strip_prefixes: Sequence[str] = ()
+```
+
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
 <!-- /dorm:sig -->
 
 Options carrier for `suggest_adoption_map(...)` controlling candidate promotion, enum mappings, and modernization mode.
@@ -394,20 +424,15 @@ Render a reviewable 4-phase SQL blueprint for DBAs and AI agents.
 
 <!-- dorm:sig pgdorm.migrate:scaffold_from_db -->
 ```python title="signature"
-async def scaffold_from_db(  # noqa: PLR0913
+async def scaffold_from_db(
     pool: Pool,
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
     adoption: AdoptionMap | None = None,
-    type_tables: frozenset[str] = frozenset(),
-    ignore_tables: frozenset[str] = frozenset(),
-    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
-    assimilate_enums: bool = False,
-    modernize: bool = False,
-    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT,
-    emit_app: bool = True,
-    migrations_dir: Path | str | None = None,
+    mode: ScaffoldMode | None = None,
+    assimilate_enums: bool | None = None,
+    options: ScaffoldOptions = _DEFAULT_SCAFFOLD_OPTIONS,
 ) -> ScaffoldResult: ...
 ```
 
@@ -451,17 +476,13 @@ Partition `plan.steps` into atomic TX DDL and autocommit/online post-commit step
 
 <!-- dorm:sig pgdorm.migrate:suggest_adoption_map -->
 ```python title="signature"
-def suggest_adoption_map(  # noqa: PLR0913
+def suggest_adoption_map(
     snapshot: SchemaSnapshot,
     *,
-    candidates: Sequence[TypeTableCandidate] = (),
-    type_tables: frozenset[str] = frozenset(),
-    promote_type_tables: bool = False,
-    ignore_tables: frozenset[str] = frozenset(),
-    enum_types: Mapping[str, Sequence[str]] = frozendict(),
-    modernize: bool = False,
-    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT,
-    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
+    options: SuggestOptions | None = None,
+    mode: ScaffoldMode | None = None,
+    type_tables: frozenset[str] | None = None,
+    candidates: Sequence[TypeTableCandidate] | None = None,
 ) -> AdoptionMap: ...
 ```
 

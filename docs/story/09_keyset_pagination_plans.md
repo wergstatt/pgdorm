@@ -1,9 +1,9 @@
 # Chapter 9 — The Endless Guest List
 
 <!-- dorm:hero -->
-**Path 4 · Chapter 9** · 🕛 Month 2 · 20:15 · ⏱ 7 min read · 🥜🥜🥜◌◌
+**Path 4 · Chapter 9** · 🕛 Month 2 · 20:15 · ⏱ 6 min read · 🥜🥜🥜◌◌
 
-`pg.tuple_()` · `keyset pagination` · `explain()` · `lateral_jsonb()`
+`seek_after()` · `keyset pagination` · `explain()` · `Select.include()`
 
 ▶ Run it yourself: [`examples/keyset_pagination_plans.py`](../../examples/keyset_pagination_plans.py)
 <!-- /dorm:hero -->
@@ -37,7 +37,7 @@ A growing guest directory exposes two silent performance killers: `OFFSET` pagin
 In [`examples/schema/__init__.py`](../../examples/schema/__init__.py), `Guest` declares a composite index matching the sort order: `pg.Index("last_name", "guest_id")` (named deterministically via `ix_<8-char-hash>`). Adding `guest_id` as a tie-breaker guarantees a strict total order even when two elephants share a last name (like Pip and Dumbo Kinabatangan).
 
 <!-- dorm:code keyset_pagination_plans#paginate_guest_directory -->
-```python title="examples/keyset_pagination_plans.py · paginate_guest_directory" hl_lines="7 21 31 41 49"
+```python title="examples/keyset_pagination_plans.py · paginate_guest_directory" hl_lines="7 20 29 39 47"
 async def paginate_guest_directory(pool: pg.Pool) -> None:
     # Page 1: deterministic tie-breaker on `(last_name, guest_id)` matches `idx_guest_directory`.
     page1 = await pool.all(
@@ -46,13 +46,12 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     print("page 1:", [g.full_name for g in page1])
     # => page 1: ['Ada Amboseli', 'Babar Celesteville']
 
-    # Page 2+: row-value tuple comparison `(last_name, guest_id) > ($1, $2)` stays O(log N)
-    # at page 10,000 and never skips/duplicates rows when new guests check in mid-scroll.
-    cursor = (page1[-1].last_name, page1[-1].guest_id)
+    # Page 2+: `.seek_after(...)` compiles to a sound B-tree keyset predicate matching `.order_by()`
+    # and stays O(log N) at page 10,000 with zero skipped/duplicated rows mid-scroll.
     page2_q = (
         pg.select(Guest)
-        .where(pg.tuple_(Guest.last_name, Guest.guest_id) > cursor)
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
+        .seek_after(page1[-1].last_name, page1[-1].guest_id)
         .limit(2)
         .tag("examples.guest_keyset_page")
     )
@@ -60,11 +59,10 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     print("page 2:", [g.full_name for g in page2])
     # => page 2: ['Jumbo Kalahari', 'Pip Kinabatangan']
 
-    cursor2 = (page2[-1].last_name, page2[-1].guest_id)
     page3 = await pool.all(
         pg.select(Guest)
-        .where(pg.tuple_(Guest.last_name, Guest.guest_id) > cursor2)
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
+        .seek_after(page2[-1].last_name, page2[-1].guest_id)
         .limit(2)
     )
     print("page 3:", [g.full_name for g in page3])
@@ -103,7 +101,20 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
 When an API endpoint wants a dormitory alongside an ordered typed list of its rooms in a single query without row duplication, `Select.include(...)` builds a correlated `LEFT JOIN LATERAL (...)` and hydrates directly into your dataclass or Pydantic DTO via `.into(...)`:
 
 <!-- dorm:code keyset_pagination_plans#nested_rooms_with_include -->
-```python title="examples/keyset_pagination_plans.py · nested_rooms_with_include"
+```python title="examples/keyset_pagination_plans.py · nested_rooms_with_include" hl_lines="13"
+async def nested_rooms_with_include(pool: pg.Pool) -> None:
+    # Select.include() hydrates nested 1:N child collections in 1 RTT without Cartesian row bloat.
+    q_inc = (
+        pg.select(Dormitory)
+        .include(Room, alias="rooms", order_by=Room.number.asc())
+        .where(Dormitory.code == "LIS")
+        .into(DormWithRooms)
+        .tag("examples.dorm_include_rooms")
+    )
+    dorm = await pool.one(q_inc)
+    first_three = [r.number for r in dorm.rooms[:3]]
+    print(f"include nested {len(dorm.rooms)} rooms (first 3: {first_three})")
+    # => include nested 12 rooms (first 3: ['101', '102', '103'])
 ```
 <!-- /dorm:code -->
 
@@ -157,19 +168,15 @@ OFFSET $2;
 -- → 2 rows
 
 -- ── round trip 5 ──
-WITH _p AS NOT MATERIALIZED (
-  SELECT dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
-  FROM core.dormitory
-  WHERE code = $1
-)
-SELECT _p.dormitory_id, _p.region_id, _p.code, _p.name, _p.city, _p.country, _p.timezone, _p.check_in, _p.check_out, _p.city_tax, _p.opened_on, _lat.rooms_json
-FROM _p
+SELECT dormitory.code, _inc_rooms.items
+FROM core.dormitory
 LEFT JOIN LATERAL (
-  SELECT coalesce(jsonb_agg(jsonb_build_object('number', _c.number, 'floor', _c.floor) ORDER BY _c.number ASC), '[]'::jsonb) AS rooms_json
-  FROM ops.room AS _c
-  WHERE _c.dormitory_id = _p.dormitory_id
-) AS _lat ON TRUE
-/* op:examples.dorm_lateral_rooms */;
+  SELECT coalesce(jsonb_agg(jsonb_build_array(room.number, room.floor) ORDER BY room.number ASC), jsonb_build_array()) AS items
+  FROM ops.room AS room
+  WHERE room.dormitory_id = dormitory.dormitory_id
+) AS _inc_rooms ON TRUE
+WHERE dormitory.code = $1
+/* op:examples.dorm_include_rooms */;
 -- → 1 row
 ```
 

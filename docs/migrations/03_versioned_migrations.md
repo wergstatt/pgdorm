@@ -54,24 +54,6 @@ Rename `phone` to `contact_phone` on `Guest` in `models.py`:
 +    contact_phone: Col[str | None] = pg.col(default=None)
      country: Col[Country | None] = pg.col(default=None)
      birth_date: Col[date | None] = pg.col(default=None)
--    loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
-+    loyalty_tier_type_id: Col[LoyaltyTier] = pg.fk(
-+        LoyaltyTierType, default=LoyaltyTier.CALF, on_delete=pg.enums.OnDelete.NO_ACTION
-+    )
-     peanut_points: Col[int] = pg.col(default=0)
-     preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
-     ...
-     @classmethod
-     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
--        return (
--            pg.Index(cls.last_name, cls.guest_id),
--            pg.Index(
--                immutable_unaccent(cls.last_name),
--                using=pg.enums.IndexMethod.GIN,
--                opclass="gin_trgm_ops",
--            ),
--        )
-+        return (pg.Index(cls.last_name, cls.guest_id),)
 ```
 <!-- /dorm:schema-diff -->
 
@@ -80,7 +62,7 @@ Rename `phone` to `contact_phone` on `Guest` in `models.py`:
 `pgm.render_python_migration(plan)` formats any `MigrationPlan` into a clean, self-contained Python `pgm.Migration(...)` value indexed automatically by UTC millisecond (`YYYYMMDD_<6-char a-z>`, paired with a bounded 40-char title slug `YYYYMMDD_<6-char>_<slug>`) that you can commit into Git and review in a pull request:
 
 <!-- dorm:code mig_versioned_migrations#render_and_apply_versioned -->
-```python title="examples/mig_versioned_migrations.py · render_and_apply_versioned" hl_lines="7 12"
+```python title="examples/mig_versioned_migrations.py · render_and_apply_versioned" hl_lines="7 14"
 async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
     # 1. Dry-run the initial schema and render a reviewable Python Migration constant for Git.
     plan1 = await pgm.plan_migration(pool, BASE_TABLES, title="init_guests")
@@ -90,7 +72,9 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
     # => rendered: M_INIT_GUESTS = pgm.Migration(
 
     m_init = pgm.Migration(version=plan1.version, title=plan1.title, ops=plan1.ops)
-    applied = await pgm.upgrade_schema(pool, (m_init,), schema="desk", schemas=("core", "desk"))
+    applied = await pgm.upgrade_schema(
+        pool, (m_init,), schema="desk", policy=pgm.MigrationPolicy(schemas=("core", "desk"))
+    )
     print(f"applied init: {[(r.slug, r.migration_mode_type_id.name) for r in applied]}")
     # => applied init: [('<UTC_VER>_init_guests', 'VERSIONED')]
 
@@ -145,7 +129,7 @@ async def detect_and_apply_explicit_rename(
         tables=app.tables,
         allow_breaking=True,
         schema="desk",
-        schemas=app.schemas,
+        policy=pgm.MigrationPolicy(schemas=app.schemas),
     )
     guest = await pool.one(
         pg.select(RenamedPhone.Guest).where(RenamedPhone.Guest.email == "pip@borneo.org")
@@ -161,7 +145,7 @@ async def detect_and_apply_explicit_rename(
 Every applied `Migration` stores a deterministic 128-bit MD5 `UUID` `checksum` of `(version, ops)` in `_pgdorm.migration` (so fixing a typo in `title` never breaks deploys, while tampering with `ops` halts immediately). `MigrationApp` and `upgrade_schema()` also enforce strictly increasing UTC version order with zero duplicate or retroactive insertions:
 
 <!-- dorm:code mig_versioned_migrations#checksum_and_divergence_guards -->
-```python title="examples/mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="20 27 32"
+```python title="examples/mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="20 29 36"
 async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Migration]) -> None:
     m_init, m_rename = migrations
 
@@ -177,7 +161,7 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
             (m_init, tampered),
             allow_breaking=True,
             schema="desk",
-            schemas=("core", "desk"),
+            policy=pgm.MigrationPolicy(schemas=("core", "desk")),
         )
     except pgm.ChecksumMismatchError as exc:
         print(f"checksum guard: {type(exc).__name__}")
@@ -185,13 +169,17 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 
     # Dropping an applied migration from the list trips HistoryDivergenceError.
     try:
-        await pgm.upgrade_schema(pool, (m_init,), schema="desk", schemas=("core", "desk"))
+        await pgm.upgrade_schema(
+            pool, (m_init,), schema="desk", policy=pgm.MigrationPolicy(schemas=("core", "desk"))
+        )
     except pgm.HistoryDivergenceError as exc:
         print(f"divergence guard: {type(exc).__name__}")
         # => divergence guard: HistoryDivergenceError
 
     # Re-running the authentic list is a clean 0-op no-op.
-    noop = await pgm.upgrade_schema(pool, migrations, schema="desk", schemas=("core", "desk"))
+    noop = await pgm.upgrade_schema(
+        pool, migrations, schema="desk", policy=pgm.MigrationPolicy(schemas=("core", "desk"))
+    )
     print(f"re-run applied={len(noop)}")
     # => re-run applied=0
 ```
@@ -279,7 +267,7 @@ Because `_pgdorm.migration` persists each applied revision's typed `ops_json` an
 - **`pgm.rollback_schema(pool, steps=1, options=RollbackOptions(...))`** (`pgdorm rollback --steps 1` / `pgdorm rollback --to <version>`) enforces pre-flight hazard gates (`allow_destructive`, `allow_breaking`), executes transactional rollbacks atomically in a single transaction, verifies the live `pg_catalog` canonical hash against the prior snapshot, marks the ledger row `ROLLED_BACK`, and allows clean re-application via `upgrade_schema()`:
 
 <!-- dorm:code mig_versioned_migrations#automatic_ledger_rollback -->
-```python title="examples/mig_versioned_migrations.py · automatic_ledger_rollback" hl_lines="18 42"
+```python title="examples/mig_versioned_migrations.py · automatic_ledger_rollback" hl_lines="18 49"
 async def automatic_ledger_rollback(pool: pg.Pool, migrations: list[pgm.Migration]) -> None:
     # Preview and execute an atomic ledger-backed rollback, guard irreversible ops, then re-apply.
     rb_plans: list[pgm.RollbackStepPlan] = await pgm.plan_rollback(
@@ -315,8 +303,15 @@ async def automatic_ledger_rollback(pool: pg.Pool, migrations: list[pgm.Migratio
         tables=RENAMED_TABLES,
         allow_breaking=True,
         schema="desk",
-        schemas=("core", "desk"),
+        policy=pgm.MigrationPolicy(schemas=("core", "desk")),
     )
+    roundtrip_app = pgm.MigrationApp(
+        schema="desk",
+        schemas=("core", "desk"),
+        tables=RENAMED_TABLES,
+        migrations=tuple(migrations),
+    )
+    await pgm.assert_migration_roundtrip(pool, roundtrip_app)
     print(
         f"rolled_back={rolled[0].migration_status_type_id.name} "
         f"restored_phone={guest_before.phone!r} reapplied={len(reapplied)}"
@@ -374,7 +369,7 @@ Configure lock timeouts and retries directly on `MigrationApp(lock_timeout="2s",
 
 <!-- dorm:wire mig_versioned_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 198 statements in 42 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 301 statements in 61 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 6 statements pipelined ──
@@ -410,19 +405,154 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 2 ──
+-- ── round trip 2 · 10 statements pipelined ──
+BEGIN;
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+CREATE SCHEMA IF NOT EXISTS core;
+CREATE SCHEMA IF NOT EXISTS desk;
+CREATE OR REPLACE FUNCTION desk.immutable_unaccent(value TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+STRICT
+RETURN public.unaccent('public.unaccent', value);
+CREATE TABLE IF NOT EXISTS core.species_type (
+  species_type_id INTEGER NOT NULL,
+  code TEXT NOT NULL,
+
+  CONSTRAINT pk_vjlybvfa PRIMARY KEY (species_type_id)
+);
+CREATE TABLE IF NOT EXISTS core.loyalty_tier_type (
+  loyalty_tier_type_id INTEGER NOT NULL,
+  code TEXT NOT NULL,
+
+  CONSTRAINT pk_moawehkq PRIMARY KEY (loyalty_tier_type_id)
+);
+CREATE TABLE IF NOT EXISTS desk.guest (
+  guest_id BIGINT NOT NULL,
+  public_id UUID NOT NULL,
+  email TEXT NOT NULL,
+  first_name TEXT NOT NULL,
+  last_name TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  species_type_id INTEGER NOT NULL,
+  phone TEXT,
+  country CHARACTER VARYING(2),
+  birth_date DATE,
+  loyalty_tier_type_id INTEGER NOT NULL,
+  peanut_points BIGINT NOT NULL,
+  preferences JSONB NOT NULL,
+  marketing_opt_in BOOLEAN NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+
+  CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id)
+);
+CREATE INDEX IF NOT EXISTS ix_otcfelss
+  ON desk.guest USING gin ((desk.immutable_unaccent(last_name)) gin_trgm_ops);
+
+-- ── round trip 3 · 6 statements pipelined ──
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
+-- → 3 rows
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
+-- → 3 rows
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
+-- → 2 rows
+SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
+FROM pg_catalog.pg_proc
+JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_depend AS ext_proc_dep
+  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
+)
+ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC;
+-- → 1 row
+SELECT objid, refobjid
+FROM pg_catalog.pg_depend
+WHERE deptype = $1;
+-- → 354 rows
+SELECT oid, extname
+FROM pg_catalog.pg_extension
+ORDER BY extname ASC;
+-- → 5 rows
+
+-- ── round trip 4 · 10 statements pipelined ──
+SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
+FROM pg_catalog.pg_attribute
+WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
+ORDER BY attrelid ASC, attnum ASC;
+-- → 19 rows
+SELECT oid, pg_catalog.obj_description(oid, $1)
+FROM pg_catalog.pg_class
+WHERE oid = ANY($2);
+-- → 3 rows
+SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
+FROM pg_catalog.pg_attrdef
+WHERE adrelid = ANY($1);
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
+FROM pg_catalog.pg_constraint
+WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
+ORDER BY conname ASC;
+-- → 19 rows
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
+ORDER BY idx_cls.relname ASC;
+-- → 1 row
+SELECT partrelid, partstrat, partattrs
+FROM pg_catalog.pg_partitioned_table
+WHERE partrelid = ANY($1);
+SELECT view_nsp.nspname, view_cls.relname, view_cls.relkind, pg_depend.refobjid, pg_depend.refobjsubid
+FROM pg_catalog.pg_depend
+JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
+JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
+JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
+WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3);
+SELECT pg_type.oid, pg_namespace.nspname
+FROM pg_catalog.pg_type
+JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname <> $1;
+-- → 190 rows
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC;
+SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
+FROM pg_catalog.pg_trigger
+WHERE tgrelid = ANY($1) AND tgisinternal = $2
+ORDER BY tgrelid ASC, tgname ASC;
+
+-- ── round trip 5 ──
+ROLLBACK;
+
+-- ── round trip 6 ──
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = ANY($2)
 ORDER BY migration_id ASC;
 
--- ── round trip 3 ──
+-- ── round trip 7 ──
 SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2);
 
--- ── round trip 4 · 3 statements pipelined ──
+-- ── round trip 8 · 3 statements pipelined ──
 UPDATE _pgdorm.migration
 SET
   migration_status_type_id = $1,
@@ -437,7 +567,7 @@ INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4);
 -- → 1 affected
 
--- ── round trip 5 · 56 statements pipelined ──
+-- ── round trip 9 · 59 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
@@ -448,6 +578,7 @@ SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisor
 CREATE SCHEMA IF NOT EXISTS core;
 CREATE SCHEMA IF NOT EXISTS desk;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
 CREATE TABLE IF NOT EXISTS core.loyalty_tier_type (
   loyalty_tier_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
@@ -616,9 +747,15 @@ SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timesta
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
 -- → 1 affected
+INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
 COMMIT;
 
--- … 131 more statements in examples/__wire__/mig_versioned_migrations.sql
+-- … 204 more statements in examples/__wire__/mig_versioned_migrations.sql
 ```
 
 </details>

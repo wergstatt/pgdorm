@@ -7,7 +7,7 @@
 -- [1]
 BEGIN
 -- [2] → 1 row
-SELECT pg_advisory_xact_lock(hashtext($1))
+SELECT pg_advisory_xact_lock(hashtextextended($1, $2))
 
 -- flush 2 · 1 RTT
 -- [1] → 1 affected

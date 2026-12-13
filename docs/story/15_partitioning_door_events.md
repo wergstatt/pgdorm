@@ -59,24 +59,30 @@ class DoorEvent(SecurityTable):
 Now create the monthly partitions, add a catch-all default partition, and insert events spanning May, June, and August:
 
 <!-- dorm:code partitioning_door_events#setup_partitions_and_events -->
-```python title="examples/partitioning_door_events.py · setup_partitions_and_events" hl_lines="60"
+```python title="examples/partitioning_door_events.py · setup_partitions_and_events" hl_lines="66"
 async def setup_partitions_and_events(
     pool: pg.Pool, dormitory_id: int, room_ids: list[int]
 ) -> None:
     await pool.create_partition(
         DoorEvent,
         name="door_event_2026_05",
-        for_values="FROM ('2026-05-01 00:00:00+00') TO ('2026-06-01 00:00:00+00')",
+        bounds=pgm.PartitionBounds.range(
+            datetime(2026, 5, 1, tzinfo=UTC),
+            datetime(2026, 6, 1, tzinfo=UTC),
+        ),
     )
     await pool.create_partition(
         DoorEvent,
         name="door_event_2026_06",
-        for_values="FROM ('2026-06-01 00:00:00+00') TO ('2026-07-01 00:00:00+00')",
+        bounds=pgm.PartitionBounds.range(
+            datetime(2026, 6, 1, tzinfo=UTC),
+            datetime(2026, 7, 1, tzinfo=UTC),
+        ),
     )
     await pool.create_partition(
         DoorEvent,
         name="door_event_default",
-        default=True,
+        bounds=pgm.PartitionBounds.default(),
     )
 
     # PostgreSQL routes each row transparently to May, June, or the default partition.
@@ -256,17 +262,21 @@ class KeycardIssue(SecurityDeskLog):
 <!-- /dorm:schema -->
 
 <!-- dorm:code partitioning_door_events#security_desk_partitions -->
-```python title="examples/partitioning_door_events.py · security_desk_partitions" hl_lines="39 58"
+```python title="examples/partitioning_door_events.py · security_desk_partitions" hl_lines="43 62"
 async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
     # Alerts are LIST-partitioned by wing; keycards are HASH-partitioned by guest to spread
     # busy guests. Both share the abstract `SecurityDeskLog` columns (logged_by, shift_code).
-    await pool.create_partition(SecurityAlert, name="security_alert_east", for_values="IN ('east')")
-    await pool.create_partition(SecurityAlert, name="security_alert_other", default=True)
+    await pool.create_partition(
+        SecurityAlert, name="security_alert_east", bounds=pgm.PartitionBounds.list("east")
+    )
+    await pool.create_partition(
+        SecurityAlert, name="security_alert_other", bounds=pgm.PartitionBounds.default()
+    )
     for remainder in (0, 1):
         await pool.create_partition(
             KeycardIssue,
             name=f"keycard_issue_{remainder}",
-            for_values=f"WITH (MODULUS 2, REMAINDER {remainder})",
+            bounds=pgm.PartitionBounds.hash(modulus=2, remainder=remainder),
         )
     await pool.execute(
         pg.insert_many(

@@ -5,11 +5,11 @@
 
 -- flush 1 · 1 RTT
 -- [1]
-CREATE TABLE IF NOT EXISTS security.door_event_2026_05 PARTITION OF security.door_event FOR VALUES FROM ('2026-05-01 00:00:00+00') TO ('2026-06-01 00:00:00+00')
+CREATE TABLE IF NOT EXISTS security.door_event_2026_05 PARTITION OF security.door_event FOR VALUES FROM ('2026-05-01T00:00:00+00:00') TO ('2026-06-01T00:00:00+00:00')
 
 -- flush 2 · 1 RTT
 -- [1]
-CREATE TABLE IF NOT EXISTS security.door_event_2026_06 PARTITION OF security.door_event FOR VALUES FROM ('2026-06-01 00:00:00+00') TO ('2026-07-01 00:00:00+00')
+CREATE TABLE IF NOT EXISTS security.door_event_2026_06 PARTITION OF security.door_event FOR VALUES FROM ('2026-06-01T00:00:00+00:00') TO ('2026-07-01T00:00:00+00:00')
 
 -- flush 3 · 1 RTT
 -- [1]

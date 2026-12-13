@@ -33,7 +33,7 @@ classifiers = [
     "Topic :: Software Development :: Testing",
     "Typing :: Typed",
 ]
-dependencies = ["pgdorm>=0.112.0"]
+dependencies = ["pgdorm>=0.113.0"]
 
 [project.optional-dependencies]
 cli = ["cyclopts>=5.0"]

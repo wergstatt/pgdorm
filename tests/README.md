@@ -18,13 +18,13 @@ Tests that need PostgreSQL start a throwaway container on their own (pass `--pg=
 
 | Folder | Marker | Needs PostgreSQL | Proves that… | Modules |
 | :--- | :--- | :---: | :--- | :---: |
-| [`tests/unit/`](./unit/) | `unit` | no | Pure logic: SQL compilation, schema rules, migration planning | 69 |
-| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against live PostgreSQL 18/19, directly and behind PgBouncer, with 1-RTT, `EXPLAIN`, and SQL AST branch coverage proofs | 122 |
+| [`tests/unit/`](./unit/) | `unit` | no | Pure logic: SQL compilation, schema rules, migration planning | 75 |
+| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against live PostgreSQL 18/19, directly and behind PgBouncer, with 1-RTT, `EXPLAIN`, and SQL AST branch coverage proofs | 124 |
 | [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, live `__wire__/` and `__probes__/` SQL included | 3 |
 | [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
 | [`tests/typing/`](./typing/) | `typing` | no | Correct code type-checks; wrong code is rejected | 2 |
 | [`tests/architecture/`](./architecture/) | `architecture` | no | Layering, size budgets and repository-wide rules hold | 9 |
-| [`tests/test_support/`](./test_support/) | `—` | — | Shared Dormitory schema (`dorm.py`), fixtures, seed data and database helpers (no tests) | 9 |
+| [`tests/test_support/`](./test_support/) | `—` | — | Shared Dormitory schema (`dorm.py`), fixtures, seed data and database helpers (no tests) | 10 |
 
 ## Where the code lives
 
@@ -52,25 +52,25 @@ These hold for every commit; the architecture tests fail otherwise.
 Every test module, grouped by folder. *Shared helpers* lists what a folder borrows from elsewhere in `tests/`.
 
 <details>
-<summary><strong><code>tests/unit/</code></strong> — 10 scopes · 69 modules</summary>
+<summary><strong><code>tests/unit/</code></strong> — 10 scopes · 75 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
-| [`tests/unit/`](./unit/) | `test_cte_hoist_unnest_ergonomics`, `test_public_submodules`, `test_py315_features`, `test_sql_coverage_plugin`, `test_sql_coverage_reporting_and_attribution`, `test_testing_helpers` | `test_support.dorm` |
+| [`tests/unit/`](./unit/) | `test_cte_hoist_unnest_ergonomics`, `test_public_submodules`, `test_py315_features`, `test_sql_coverage_plugin`, `test_sql_coverage_reporting_and_attribution`, `test_testing_helpers` | `test_support`, `test_support.dorm` |
 | [`docs/`](./unit/docs/) | `test_doc_guide_snippets` | `test_support.dorm` |
-| [`migrate/`](./unit/migrate/) | `test_adoption_and_external`, `test_audit_pure`, `test_brownfield_bind_and_adoption`, `test_closed_world_and_objects`, `test_codegen_pure`, `test_ddl_wire_features`, `test_defaults_and_serial_conversion`, `test_ergonomics`, `test_ident_and_type_canonicalization`, `test_index_canon_enum_backfill_and_composite_fk`, `test_migrate_pure`, `test_migrate_surface`, `test_migration_rollback_and_manifests`, `test_migration_versioning`, `test_multischema_and_enums`, `test_multischema_cli`, `test_not_enforced_constraints`, `test_onboarding_assimilate_rules`, `test_owned_sequences`, `test_prerequisites`, `test_programmable_objects_plan`, `test_replay_and_order`, `test_required_extensions`, `test_scaffold_and_constraints`, `test_scaffold_hardening`, `test_scaffold_predicate_precedence` | `test_support.dorm` |
+| [`migrate/`](./unit/migrate/) | `test_adoption_and_external`, `test_audit_pure`, `test_backfill_and_partitions`, `test_brownfield_bind_and_adoption`, `test_closed_world_and_objects`, `test_codegen_pure`, `test_ddl_wire_features`, `test_defaults_and_serial_conversion`, `test_ergonomics`, `test_ident_and_type_canonicalization`, `test_index_canon_enum_backfill_and_composite_fk`, `test_migrate_pure`, `test_migrate_surface`, `test_migration_rollback_and_manifests`, `test_migration_versioning`, `test_multischema_and_enums`, `test_multischema_cli`, `test_not_enforced_constraints`, `test_onboarding_assimilate_rules`, `test_owned_sequences`, `test_prerequisites`, `test_programmable_objects_plan`, `test_replay_and_order`, `test_required_extensions`, `test_scaffold_and_constraints`, `test_scaffold_hardening`, `test_scaffold_predicate_precedence`, `test_unified_registry_and_objects` | `test_support.dorm` |
 | [`migrations/`](./unit/migrations/) | `test_adoption_expression_rewrite`, `test_deferrable_fks`, `test_view_dependency_hazards` | `test_support.dorm` |
 | [`model/`](./unit/model/) | `test_column_and_temporal_ergonomics`, `test_ddl_expr`, `test_enums`, `test_fts_json_arith`, `test_index_ordering`, `test_json_targets`, `test_model_sugar`, `test_model_surface`, `test_schema_rules`, `test_secret_and_ergonomics` | `test_support.dorm` |
 | [`query/`](./unit/query/) | `test_asof_and_nearest_joins`, `test_casts_extract_and_custom_arrays`, `test_insert_by_name`, `test_insert_select_and_cte`, `test_into_nested`, `test_into_pydantic_tuple`, `test_joined_subtypes`, `test_merge_by_name`, `test_multi_table_dml_and_combinators`, `test_query_compile`, `test_query_surface`, `test_range_contains_and_bind_errors`, `test_select_clauses_and_correlation`, `test_semi_anti_joins`, `test_shape_hash_custom_types`, `test_typed_exprs` | `test_support.dorm` |
 | [`routine/`](./unit/routine/) | `test_routine` | `test_support.dorm` |
-| [`runtime/`](./unit/runtime/) | `test_database_ddl`, `test_sql_cov_proxy_unit`, `test_sql_coverage_unit`, `test_wire_decode_fastpaths` | `test_support.dorm` |
+| [`runtime/`](./unit/runtime/) | `test_advisory_locks`, `test_arrow_streaming`, `test_database_ddl`, `test_runtime_guardrails_and_listen`, `test_sql_cov_proxy_unit`, `test_sql_coverage_unit`, `test_wire_decode_fastpaths`, `test_wirecov_pytest_plugin` | `test_support.dorm` |
 | [`trigger/`](./unit/trigger/) | `test_trigger_unit` | `test_support.dorm` |
 | [`view/`](./unit/view/) | `test_view` | `test_support.dorm` |
 
 </details>
 
 <details>
-<summary><strong><code>tests/integration/</code></strong> — 34 scopes · 122 modules</summary>
+<summary><strong><code>tests/integration/</code></strong> — 34 scopes · 124 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
@@ -84,7 +84,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`features/pg19/`](./integration/features/pg19/) | `test_pg19` | `test_support.dorm` |
 | [`graph/`](./integration/graph/) | `test_lateral_and_split`, `test_recursive_cte`, `test_set_ops` | `test_support.dorm`, `test_support.factories` |
 | [`migrate/`](./integration/migrate/) | `test_constraint_convergence`, `test_multischema_and_extensions` | `test_support.dorm`, `test_support.onboarding` |
-| [`migrations/`](./integration/migrations/) | `schema`, `test_adoption_atomicity`, `test_adoption_expression_rewrite`, `test_brownfield_bind_roundtrip`, `test_cli`, `test_data_preservation`, `test_defaults_and_serial_conversion`, `test_deferrable_fks`, `test_ledger_layout`, `test_locks_and_recovery`, `test_migration_concurrency_and_assimilation`, `test_migration_drift_and_history_integrity`, `test_migration_rollback_and_manifests`, `test_migration_safety_and_isolation`, `test_migration_sql_coverage`, `test_online_ddl_and_hazards`, `test_owned_sequences`, `test_pool_mode_roundtrip`, `test_required_extensions`, `test_roundtrip_property`, `test_starter_e2e`, `test_sync_lifecycle`, `test_type_roundtrip`, `test_versioned_and_evolution`, `test_view_dependency_hazards`, `typecheck` | `test_support.dorm`, `test_support.fixtures`, `test_support.ladder`, `test_support.onboarding`, `test_support.sql` |
+| [`migrations/`](./integration/migrations/) | `schema`, `test_adoption_atomicity`, `test_adoption_expression_rewrite`, `test_backfill_and_partitions`, `test_brownfield_bind_roundtrip`, `test_cli`, `test_data_preservation`, `test_defaults_and_serial_conversion`, `test_deferrable_fks`, `test_ledger_layout`, `test_locks_and_recovery`, `test_migration_concurrency_and_assimilation`, `test_migration_drift_and_history_integrity`, `test_migration_rollback_and_manifests`, `test_migration_safety_and_isolation`, `test_migration_sql_coverage`, `test_online_ddl_and_hazards`, `test_owned_sequences`, `test_pool_mode_roundtrip`, `test_required_extensions`, `test_roundtrip_property`, `test_starter_e2e`, `test_sync_lifecycle`, `test_type_roundtrip`, `test_unified_registry_and_objects`, `test_versioned_and_evolution`, `test_view_dependency_hazards`, `typecheck` | `test_support.dorm`, `test_support.fixtures`, `test_support.ladder`, `test_support.onboarding`, `test_support.sql` |
 | [`migrations/onboarding/`](./integration/migrations/onboarding/) | `test_onboarding_cases`, `test_onboarding_cli`, `test_plan_canon_backfill_and_composite_fk` | `test_support.dorm`, `test_support.onboarding`, `test_support.sql` |
 | [`models/`](./integration/models/) | `test_index_names`, `test_inheritance_and_hydration_guardrails`, `test_schema_ddl_guardrails`, `test_timestamp_stamps` | `test_support`, `test_support.dorm`, `test_support.factories` |
 | [`models/grid/`](./integration/models/grid/) | `test_grid`, `typecheck` | `test_support.dorm`, `test_support.factories` |
@@ -143,18 +143,18 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
-| [`tests/architecture/`](./architecture/) | `_common`, `test_archmap`, `test_ci_parity`, `test_invariants`, `test_layers`, `test_packaging`, `test_readme`, `test_schema_consistency`, `test_typing_invariants` | — |
+| [`tests/architecture/`](./architecture/) | `_common`, `test_archmap`, `test_ci_parity`, `test_invariants`, `test_layers`, `test_packaging`, `test_readme`, `test_schema_consistency`, `test_typing_invariants` | `test_support` |
 
 </details>
 
 <details>
-<summary><strong><code>tests/test_support/</code></strong> — 2 scopes · 9 modules</summary>
+<summary><strong><code>tests/test_support/</code></strong> — 2 scopes · 10 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
 | [`tests/` (root)](./) | `conftest` | — |
-| [`tests/test_support/`](./test_support/) | `__init__`, `dorm`, `factories`, `fixtures`, `ladder`, `onboarding`, `pg_catalog`, `sql` | — |
+| [`tests/test_support/`](./test_support/) | `__init__`, `dorm`, `factories`, `fixtures`, `ladder`, `onboarding`, `pg_catalog`, `readme`, `sql` | — |
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (215 test modules across 50 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (224 test modules across 50 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

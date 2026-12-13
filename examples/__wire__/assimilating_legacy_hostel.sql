@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `assimilating_legacy_hostel`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 37
+-- round trips: 38
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -106,7 +106,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [10]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -306,7 +306,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [10]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -492,7 +492,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [10]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -632,7 +632,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [10]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -717,13 +717,19 @@ CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_vonmmhfx
 
 -- flush 29 · 1 RTT
 -- [1] → 1 affected
+UPDATE _pgdorm.migration
+SET lease_expires_at = $1
+WHERE migration_id = $2 AND migration_status_type_id = $3
+
+-- flush 30 · 1 RTT
+-- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 -- [2] → 1 affected
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 30 · 1 RTT
+-- flush 31 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -744,7 +750,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- [8]
 COMMIT
 
--- flush 31 · 1 RTT
+-- flush 32 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -765,7 +771,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- [8]
 COMMIT
 
--- flush 32 · 1 RTT
+-- flush 33 · 1 RTT
 -- [1] → 1 row
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -802,7 +808,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 33 · 1 RTT
+-- flush 34 · 1 RTT
 -- [1] → 6 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
 FROM pg_catalog.pg_attribute
@@ -849,7 +855,7 @@ FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1
 -- [10]
-SELECT polrelid, polname
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
@@ -859,7 +865,7 @@ FROM pg_catalog.pg_trigger
 WHERE tgrelid = ANY($1) AND tgisinternal = $2
 ORDER BY tgrelid ASC, tgname ASC
 
--- flush 34 · 1 RTT
+-- flush 35 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET
@@ -876,20 +882,20 @@ RETURNING migration_id, target_schema, version, parent_version, title, migration
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 35 · 1 RTT
+-- flush 36 · 1 RTT
 -- [1] → 3 affected
 INSERT INTO public.bunk_stay (guest_email, bunk_code, stay_duration, checked_in_at, folio_ref)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4
 FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)
 ORDER BY u.ord
 
--- flush 36 · 1 RTT
+-- flush 37 · 1 RTT
 -- [1] → 2 rows
 SELECT DISTINCT ON (guest_email) bunk_stay_id, guest_email, bunk_code, stay_duration, checked_in_at, folio_ref
 FROM public.bunk_stay
 ORDER BY guest_email ASC, checked_in_at DESC
 
--- flush 37 · 1 RTT · error 23514
+-- flush 38 · 1 RTT · error 23514
 -- [1]
 INSERT INTO public.bunk_stay (guest_email, bunk_code, stay_duration, checked_in_at, folio_ref)
 VALUES ($1, $2, $3, $4, $5)

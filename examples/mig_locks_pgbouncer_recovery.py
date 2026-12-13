@@ -180,7 +180,7 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     # Plan + sync: pgdorm drops the invalid index and validates NOT NULL automatically!
     plan = await pgm.plan_migration(pool, NOT_NULL_TABLES, title="recover")
     print(f"recovery ops: {[op.op_kind for op in plan.ops]}")
-    # => recovery ops: ['drop_index', 'validate_constraint', 'drop_index']
+    # => recovery ops: ['drop_index', 'validate_constraint']
 
     await pgm.sync_schema(pool, NOT_NULL_TABLES, title="recover", allow_drift=True)
     clean = await pgm.check_drift(pool, tables=NOT_NULL_TABLES)

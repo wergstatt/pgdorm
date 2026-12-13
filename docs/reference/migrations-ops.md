@@ -204,8 +204,11 @@ class CreatePolicy(_TableOp):
     op_kind: ClassVar[str] = "create_policy"
     table: str
     name: str
-    using_sql: str
+    using_sql: str | None = None
     with_check_sql: str | None = None
+    cmd: str = "ALL"
+    permissive: bool = True
+    roles: tuple[str, ...] = ()
 ```
 
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
@@ -484,10 +487,13 @@ Pure immutable migration value (no subclassing ceremony required). Exposes `.che
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationApp:
-    tables: tuple[AnyTable, ...]
-    schemas: Sequence[str]
+    registry: Registry | FrozenRegistry | None = field(
+        default=None, kw_only=False, repr=False, compare=False
+    )
+    tables: tuple[AnyTable, ...] = ()
+    schemas: Sequence[str] = ()
     views: tuple[type[View], ...] = ()
-    routines: tuple[SqlFunction[object] | LegacyRoutineLike, ...] = ()
+    routines: tuple[RoutineSpec, ...] = ()
     migrations: tuple[Migration, ...] = ()
     extensions: tuple[str, ...] = ()
     migrations_dir: str | Path = "migrations"
@@ -694,9 +700,10 @@ Deserialize a single structural JSON operation object (`{"op": "<op_kind>", ...}
 class RunPython(_BaseOp):
     op_kind: ClassVar[str] = "run_python"
     name: str
-    fn: Callable[[Transaction], Awaitable[None]]
+    fn: PythonMigrationFn
     target_table: str | None = None
-    reverse_fn: Callable[[Transaction], Awaitable[None]] | None = None
+    reverse_fn: PythonMigrationFn | None = None
+    atomic: bool = True
 ```
 
 Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)

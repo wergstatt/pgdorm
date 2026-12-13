@@ -26,6 +26,17 @@ Compile and execute typed `MigrationOp`s directly without writing to the ledger.
 ### `assert_migration_roundtrip` {#assert_migration_roundtrip}
 
 <!-- dorm:sig pgdorm.migrate:assert_migration_roundtrip -->
+```python title="signature"
+async def assert_migration_roundtrip(
+    pool: Pool,
+    app: MigrationApp,
+    *,
+    allow_destructive: bool = True,
+    allow_breaking: bool = True,
+) -> None: ...
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
 <!-- /dorm:sig -->
 
 Assert that a `MigrationApp` upgrades cleanly with zero drift, rolls back completely, and re-upgrades cleanly.
@@ -33,6 +44,20 @@ Assert that a `MigrationApp` upgrades cleanly with zero drift, rolls back comple
 ### `backfill_batches` {#backfill_batches}
 
 <!-- dorm:sig pgdorm.migrate:backfill_batches -->
+```python title="signature"
+async def backfill_batches[T: Table](
+    pool: Pool,
+    table: type[T],
+    *,
+    where: Expr[bool],
+    set: Mapping[ColBase | str, BackfillValue],  # noqa: A002
+    batch_size: int = 5_000,
+    lock_timeout: str = "500ms",
+    max_batches: int | None = None,
+) -> int: ...
+```
+
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
 <!-- /dorm:sig -->
 
 Keyset-paginated, lock-timeout-guarded batched backfill helper safe inside `RunPython(atomic=False)` (retries `55P03` without skipping rows and renews the active migration lease).
@@ -40,6 +65,24 @@ Keyset-paginated, lock-timeout-guarded batched backfill helper safe inside `RunP
 ### `MigrationPolicy` {#MigrationPolicy}
 
 <!-- dorm:sig pgdorm.migrate:MigrationPolicy -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class MigrationPolicy:
+    schemas: Sequence[str] | None = None
+    online: bool = True
+    lock_policy: LockPolicy = _DEFAULT_LOCK_POLICY
+    allow_destructive: bool = False
+    allow_breaking: bool = False
+    allow_drift: bool = False
+    verify_checksums: bool = True
+    allow_newer_migrations: bool = False
+    ignore_tables: frozenset[str] = frozenset()
+    manage_objects: bool | None = None
+    views: Sequence[type[View]] = ()
+    routines: Sequence[RoutineSpec] = ()
+```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +3 more
 <!-- /dorm:sig -->
 
 Shared execution policy (`schemas`, `online`, `lock_policy`, `ignore_tables`, `verify_checksums`, `allow_newer_migrations`, `manage_objects`, `views`, `routines`) for `plan_migration`, `sync_schema`, and `upgrade_schema`.
@@ -50,7 +93,7 @@ Shared execution policy (`schemas`, `online`, `lock_policy`, `ignore_tables`, `v
 ```python title="signature"
 async def baseline_schema(
     pool: Pool,
-    tables: Sequence[AnyTable] = (),
+    tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
@@ -74,7 +117,7 @@ async def check_drift(
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    tables: Sequence[AnyTable] = (),
+    tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
     ignore_tables: frozenset[str] = frozenset(),
 ) -> DriftReport: ...
 ```
@@ -156,13 +199,14 @@ Return `_pgdorm.migration_step` rows as hydrated `MigrationStepRecord`s.
 ```python title="signature"
 async def plan_migration(
     pool: Pool,
-    tables: Sequence[AnyTable],
+    tables: Sequence[AnyTable] | Registry | FrozenRegistry,
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
     title: str = "plan",
-    online: bool = True,
+    online: bool | None = None,
     ignore_tables: frozenset[str] = frozenset(),
+    policy: MigrationPolicy = _DEFAULT_POLICY,
 ) -> MigrationPlan: ...
 ```
 
@@ -217,19 +261,16 @@ Lock timeout, retry, and lease settings for online migration execution (`sync_sc
 
 <!-- dorm:sig pgdorm.migrate:sync_schema -->
 ```python title="signature"
-async def sync_schema(  # noqa: PLR0913
+async def sync_schema(
     pool: Pool,
-    tables: Sequence[AnyTable],
+    tables: Sequence[AnyTable] | Registry | FrozenRegistry,
     *,
     title: str,
     schema: str | None = None,
-    schemas: Sequence[str] | None = None,
-    online: bool = True,
-    lock_policy: LockPolicy = _DEFAULT_LOCK_POLICY,
     allow_destructive: bool = False,
     allow_breaking: bool = False,
     allow_drift: bool = False,
-    ignore_tables: frozenset[str] = frozenset(),
+    policy: MigrationPolicy = _DEFAULT_POLICY,
 ) -> MigrationRecord | None: ...
 ```
 
@@ -242,20 +283,16 @@ Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` r
 
 <!-- dorm:sig pgdorm.migrate:upgrade_schema -->
 ```python title="signature"
-async def upgrade_schema(  # noqa: PLR0913
+async def upgrade_schema(
     pool: Pool,
     migrations: Sequence[Migration],
     *,
     schema: str | None = None,
-    schemas: Sequence[str] | None = None,
-    tables: Sequence[AnyTable] = (),
-    online: bool = True,
-    lock_policy: LockPolicy = _DEFAULT_LOCK_POLICY,
+    tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
+    to: str | None = None,
     allow_destructive: bool = False,
     allow_breaking: bool = False,
-    verify_checksums: bool = True,
-    allow_newer_migrations: bool = False,
-    ignore_tables: frozenset[str] = frozenset(),
+    policy: MigrationPolicy = _DEFAULT_POLICY,
 ) -> list[MigrationRecord]: ...
 ```
 

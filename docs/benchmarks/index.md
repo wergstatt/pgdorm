@@ -132,7 +132,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 ![Nested Parent + Children JSON API benchmark chart](../assets/art/diagrams/bench-nested-json.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — `pg.lateral_jsonb()` + `pool.json()` in 1 RTT vs prefetch + Python encode.</p>
+<p class="dorm-tile__blurb" markdown="span">Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — `pool.nested_json()` in 1 RTT vs prefetch + Python encode.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
@@ -300,7 +300,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 <li><strong>No Identity Map:</strong> repeated PK reads in one tx hit PG; pass loaded rows or batch with <code>in_any()</code>.</li>
 <li><strong>Ad-hoc single-row AST cost:</strong> fresh single-row builders pay compilation overhead; use <code>pg.prepare()</code> on hot paths.</li>
 <li><strong>Native Rust / Arrow buffers:</strong> zero-copy buffers live outside Python <code>tracemalloc</code> heap metrics.</li>
-<li><strong>Server-side JSONB work:</strong> <code>lateral_jsonb()</code> moves serialization CPU from Python onto PostgreSQL.</li>
+<li><strong>Server-side JSONB work:</strong> <code>Select.include()</code> lateral aggregation moves nested JSON assembly onto PostgreSQL.</li>
 </ul>
 
 <div class="dorm-tile__cta" aria-hidden="true">Read all honest trade-offs &amp; remedies →</div>

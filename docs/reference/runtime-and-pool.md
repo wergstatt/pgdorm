@@ -22,8 +22,10 @@ class Pool(_WriteExecutor, ReadPool):
     async def drop_schema(
         self, name: str, *, if_exists: bool = True, cascade: bool = False
     ) -> None: ...
-    async def drop_all(self, *tables: AnyTable, cascade: bool = False) -> list[str]: ...
-    async def create_all(self, *tables: AnyTable) -> list[str]: ...
+    async def drop_all(
+        self, *tables: AnyTable | Registry | FrozenRegistry, cascade: bool = False
+    ) -> list[str]: ...
+    async def create_all(self, *tables: AnyTable | Registry | FrozenRegistry) -> list[str]: ...
     async def refresh(
         self,
         view: type[MaterializedView],
@@ -43,8 +45,26 @@ class Pool(_WriteExecutor, ReadPool):
         parent: type[Table],
         *,
         name: str,
+        bounds: PartitionBounds | None = None,
         for_values: str | None = None,
         default: bool = False,
+    ) -> str: ...
+    async def attach_partition(
+        self,
+        parent: type[Table],
+        partition: type[Table] | str,
+        *,
+        bounds: PartitionBounds | None = None,
+        for_values: str | None = None,
+        default: bool = False,
+    ) -> str: ...
+    async def detach_partition(
+        self,
+        parent: type[Table],
+        partition: type[Table] | str,
+        *,
+        concurrently: bool = True,
+        finalize: bool = False,
     ) -> str: ...
     @overload
     def listen(
@@ -160,6 +180,12 @@ class Pool(_WriteExecutor, ReadPool):
         *,
         batch_size: int = 65_536,
     ) -> ArrowStream: ...
+    def stream_copy_to_arrow(
+        self,
+        source: type[Table] | Select[QueryRow],
+        *,
+        batch_size: int = 65_536,
+    ) -> _ArrowCopyStream: ...
 ```
 
 Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +45 more
@@ -263,6 +289,12 @@ class ReadPool(_ReadExecutor):
         *,
         batch_size: int = 65_536,
     ) -> ArrowStream: ...
+    def stream_copy_to_arrow(
+        self,
+        source: type[Table] | Select[QueryRow],
+        *,
+        batch_size: int = 65_536,
+    ) -> _ArrowCopyStream: ...
 ```
 <!-- /dorm:sig -->
 
@@ -325,7 +357,8 @@ Dedicated session wrapper passed to `Pool.connect(..., after_connect=...)` for p
 ```python title="signature"
 class Transaction(_WriteExecutor, ReadTransaction):
     def on_commit(self, callback: Callable[[], object]) -> None: ...
-    async def advisory_xact_lock(self, key: str) -> None: ...
+    async def advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> None: ...
+    async def try_advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> bool: ...
     async def lock(
         self,
         *tables: type[Table],
@@ -355,6 +388,15 @@ class Transaction(_WriteExecutor, ReadTransaction):
         by_name: Literal[True],
         exclude: Sequence[ColBase | str] = (),
     ) -> None: ...
+    async def stage_arrow(
+        self,
+        table: type[Table],
+        source: ArrowStreamExportable,
+        *,
+        columns: Sequence[ColBase] | None = None,
+        index_on: Sequence[ColBase] = (),
+        analyze: bool = True,
+    ) -> int: ...
     def pipeline(self, *, commit: bool = False) -> AbstractAsyncContextManager[Pipeline]: ...
     async def savepoint(self) -> AsyncGenerator[str]: ...
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]: ...
@@ -396,6 +438,12 @@ class Transaction(_WriteExecutor, ReadTransaction):
         *,
         batch_size: int = 65_536,
     ) -> ArrowStream: ...
+    def stream_copy_to_arrow(
+        self,
+        source: type[Table] | Select[QueryRow],
+        *,
+        batch_size: int = 65_536,
+    ) -> _ArrowCopyStream: ...
 ```
 
 Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
@@ -432,6 +480,12 @@ class ReadTransaction(_ReadExecutor):
         *,
         batch_size: int = 65_536,
     ) -> ArrowStream: ...
+    def stream_copy_to_arrow(
+        self,
+        source: type[Table] | Select[QueryRow],
+        *,
+        batch_size: int = 65_536,
+    ) -> _ArrowCopyStream: ...
 ```
 <!-- /dorm:sig -->
 
