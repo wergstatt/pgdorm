@@ -206,3 +206,7 @@ def test_trigger_and_plpgsql_validation_guardrails() -> None:
         make_trigger(_noop_trig, events=[TriggerEvent.INSERT], when=bad_when).validate_for_table(
             Booking
         )
+
+    tg_ctx: TriggerContext[Booking] = TriggerContext(table=Booking)
+    ok_when = tg_ctx.is_update() & tg_ctx.new.reference_code.is_not_null()
+    make_trigger(_noop_trig, events=[TriggerEvent.UPDATE], when=ok_when).validate_for_table(Booking)

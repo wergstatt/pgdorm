@@ -18,6 +18,7 @@ pub mod emit;
 pub mod error;
 mod expr;
 mod layout;
+pub mod refs;
 pub mod writer;
 
 pub use ast::{
@@ -55,6 +56,7 @@ pub use emit::{
     TableLockMode,
 };
 pub use error::CompileError;
+pub use refs::{query_referenced_functions, referenced_columns, referenced_functions};
 pub use writer::CompiledQuery;
 
 #[cfg(test)]

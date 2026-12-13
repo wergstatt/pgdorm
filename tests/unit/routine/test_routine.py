@@ -174,6 +174,17 @@ def test_volatility_guardrails_and_lint_errors() -> None:
         def _imm_unaccent(value: pg.Arg[str]) -> str:
             return pg.func("public.unaccent", value, returns=str)  # ty: ignore[invalid-explicit-return]
 
+    with pytest.raises(pg.SchemaLintError, match="invokes volatile SQL function 'random'"):
+
+        @pg.function(schema="desk", volatility=pg.enums.Volatility.STABLE)
+        def _stable_select_volatile(dorm_id: pg.Arg[int]) -> Decimal | None:
+            return (
+                pg.select(Rate)  # ty: ignore[invalid-explicit-return]
+                .columns(Rate.nightly_price)
+                .where((Rate.dormitory_id == dorm_id) & (pg.func("random", returns=float) > 0.5))
+                .limit(1)
+            )
+
 
 @pytest.mark.unit
 def test_scalar_validation_and_type_inference() -> None:

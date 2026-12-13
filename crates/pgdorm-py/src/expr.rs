@@ -1,8 +1,9 @@
 //! PyO3 expression AST handle (`RustExpr`).
 
 use pgdorm_compiler::{
-    compile_ddl_expr, compile_plpgsql_expr, BinOp, CompileError, Expr, ExtractField, FrameBound,
-    FrameUnits, FuncExpr, FuncName, OrderBy, SelectStmt, WindowFrame, WindowSpec,
+    compile_ddl_expr, compile_plpgsql_expr, referenced_columns, referenced_functions, BinOp,
+    CompileError, Expr, ExtractField, FrameBound, FrameUnits, FuncExpr, FuncName, OrderBy,
+    SelectStmt, WindowFrame, WindowSpec,
 };
 use pgdorm_ir::{PgType, Value};
 use pyo3::exceptions::PyValueError;
@@ -317,6 +318,14 @@ impl PyExpr {
 
     fn referenced_tables(&self) -> Vec<String> {
         self.inner.referenced_tables()
+    }
+
+    fn referenced_functions(&self) -> Vec<String> {
+        referenced_functions(&self.inner)
+    }
+
+    fn referenced_columns(&self) -> Vec<String> {
+        referenced_columns(&self.inner)
     }
 }
 

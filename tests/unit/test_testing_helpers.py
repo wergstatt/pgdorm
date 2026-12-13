@@ -17,8 +17,8 @@ from pgdorm.testing import (
     make_syrupy_extension,
     postgres_container,
     sql_coverage,
-    write_or_check_readme,
 )
+from tests.test_support import write_or_check_readme
 from tests.test_support.dorm import (
     Booking,
     CardPayment,

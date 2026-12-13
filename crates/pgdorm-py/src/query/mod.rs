@@ -23,8 +23,8 @@ use joins::{
 use pgdorm_compiler::{
     compile_create_table, compile_ddl, compile_delete, compile_insert, compile_insert_from_select,
     compile_select, compile_type_table_prune, compile_type_table_seed, compile_update,
-    wrap_server_json, CompiledQuery, DdlStmt, DeleteStmt, InsertFromSelectStmt, InsertStmt,
-    QueryAst, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
+    query_referenced_functions, wrap_server_json, CompiledQuery, DdlStmt, DeleteStmt,
+    InsertFromSelectStmt, InsertStmt, QueryAst, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -95,6 +95,12 @@ impl PyCompiledQuery {
     #[getter]
     fn op_tag(&self) -> Option<&str> {
         self.inner.op_tag.as_deref()
+    }
+
+    fn referenced_functions(&self) -> Vec<String> {
+        self.ast
+            .as_deref()
+            .map_or_else(Vec::new, query_referenced_functions)
     }
 
     #[staticmethod]

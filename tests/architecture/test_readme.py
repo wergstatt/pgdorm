@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from pgdorm.testing import write_or_check_readme
 from tests.architecture._common import REPO_ROOT, TESTS_ROOT, collect_tests_graph, module_name
+from tests.test_support import write_or_check_readme
 
 
 def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:

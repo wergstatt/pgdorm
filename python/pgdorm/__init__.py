@@ -19,7 +19,6 @@ from pgdorm._pgdorm import (
     UniqueViolationError,
     engine_version,
     min_postgres_version,
-    new_uuidv7,
 )
 from pgdorm.model import (
     UNSET,
@@ -87,6 +86,7 @@ from pgdorm.model import (
     jsonb_path_match,
     jsonb_path_query_array,
     jsonb_path_query_first,
+    new_uuidv7,
     now,
     or_,
     param,

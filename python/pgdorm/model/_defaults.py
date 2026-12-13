@@ -10,9 +10,9 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from enum import Enum
 from typing import Literal
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid7
 
-from pgdorm._pgdorm import RustExpr, new_uuidv7
+from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import OnDelete, UniqueNulls, _require_opt_enum
 from pgdorm.model._expr import Expr
 from pgdorm.model._types import (
@@ -171,11 +171,16 @@ def uuidv4(*, client_generated: bool = False) -> ServerDefault:
     )
 
 
+def new_uuidv7() -> UUID:
+    """Generate a monotonic RFC 9562 UUIDv7 using stdlib `uuid.uuid7()`."""
+    return uuid7()
+
+
 def uuidv7(*, client_generated: bool = False) -> ServerDefault:
     return ServerDefault(
         sql="uuidv7()",
         is_pk_mode=True,
-        client_factory=new_uuidv7 if client_generated else None,
+        client_factory=uuid7 if client_generated else None,
     )
 
 

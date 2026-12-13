@@ -624,16 +624,6 @@ Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md) · [Cookb
 
 Context manager that activates structural SQL AST branch coverage for queries executed inside the block, optionally filtered by `sources` or including internal ORM queries (`include_internal=True`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
-### `write_or_check_readme` {#write_or_check_readme}
-
-<!-- dorm:sig pgdorm.testing:write_or_check_readme -->
-```python title="signature"
-def write_or_check_readme(readme_path: Path, content: str, *, update: bool, check: bool) -> None: ...
-```
-<!-- /dorm:sig -->
-
-Write a generated README when `update=True` (`--update-readmes`) or assert zero drift when `check=True` (`--check-readmes`).
-
 ---
 
 ## `pgdorm.enums` — Strict `StrEnum` Option Namespace

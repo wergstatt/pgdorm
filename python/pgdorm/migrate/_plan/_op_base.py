@@ -32,13 +32,70 @@ from pgdorm.migrate._catalog import (
 from pgdorm.migrate._plan._serde import decode_op_fields
 from pgdorm.migrate.enums import DependencyState
 from pgdorm.model import EXTENSION_SCHEMA, DdlFkSpec, JsonValue
-from pgdorm.routine import iter_sql_callee_names, registered_functions
+from pgdorm.routine import registered_functions
 
 type _SeqDataType = Literal["smallint", "integer", "bigint"]
 
 _NEXTVAL_RE = re.compile(r"^\s*nextval\(\s*'((?:[^']|'')+)'(?:::regclass)?\s*\)\s*$", re.IGNORECASE)
 _IDENT_PART_RE = re.compile(r'"((?:[^"]|"")+)"|([^".\s]+)')
 _IDENT_RE = re.compile(r'"([^"]+)"|\b([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
+_SINGLE_QUOTED_RE = re.compile(r"'(?:[^']|'')*'")
+_CALL_IDENT_RE = re.compile(r"\b([a-z_][a-z0-9_$]*(?:\.[a-z_][a-z0-9_$]*)?)\s*\(", re.IGNORECASE)
+_NON_FUNC_CALL_TOKENS = frozenset(
+    {
+        "all",
+        "and",
+        "any",
+        "array",
+        "as",
+        "bit",
+        "by",
+        "case",
+        "cast",
+        "char",
+        "character",
+        "decimal",
+        "distinct",
+        "double",
+        "else",
+        "except",
+        "exists",
+        "filter",
+        "float",
+        "from",
+        "having",
+        "in",
+        "intersect",
+        "interval",
+        "into",
+        "join",
+        "not",
+        "numeric",
+        "on",
+        "or",
+        "over",
+        "partition",
+        "qualify",
+        "returning",
+        "row",
+        "select",
+        "set",
+        "some",
+        "then",
+        "time",
+        "timestamp",
+        "timestamptz",
+        "union",
+        "using",
+        "values",
+        "varbit",
+        "varchar",
+        "varying",
+        "when",
+        "where",
+        "with",
+    }
+)
 
 _SEQ_DATA_TYPES: frozendict[str, _SeqDataType] = frozendict(
     {
@@ -190,10 +247,19 @@ def _is_non_volatile_callee(lower: str) -> bool:
     return False
 
 
+def _iter_default_callees(default_sql: str) -> tuple[str, ...]:
+    stripped_lower = _SINGLE_QUOTED_RE.sub("''", default_sql).lower()
+    return tuple(
+        name
+        for match in _CALL_IDENT_RE.finditer(stripped_lower)
+        if (name := match.group(1)) not in _NON_FUNC_CALL_TOKENS
+    )
+
+
 def is_volatile_default(default_sql: str | None) -> bool:
     if not default_sql:
         return False
-    return any(not _is_non_volatile_callee(name) for name in iter_sql_callee_names(default_sql))
+    return any(not _is_non_volatile_callee(name) for name in _iter_default_callees(default_sql))
 
 
 def _is_safe_varchar_widening(old_n: str, new_n: str) -> bool:
