@@ -105,4 +105,17 @@ COOKBOOK_PAGES: tuple[Page, ...] = (
             "1-RTT MERGE arms, and pgdorm.migrate's own catalog, lease-lock, and rollback SQL."
         ),
     ),
+    Page(
+        path="cookbook/fastapi_nested_endpoints.md",
+        title="FastAPI Nested Table Projections & Typed CRUD Endpoints",
+        nav="FastAPI Nested Endpoints",
+        kind="guide",
+        section="Cookbook",
+        example="cookbook_fastapi_nested_endpoints",
+        wire=True,
+        description=(
+            "Build 100% statically-typed FastAPI CRUD endpoints with nested pg.Table fields in "
+            ".into(BaseModel), pg.Create[T]/pg.Patch[T], Returning.into(...), and secret redaction."
+        ),
+    ),
 )

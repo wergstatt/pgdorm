@@ -1,7 +1,7 @@
 # Field Note 3 — One Trip Through Seven Tables
 
 <!-- dorm:hero -->
-**Field Notes · Design & Internals** · 🕛 Post-Launch · 15:40 · ⏱ 5 min read · 🥜🥜🥜🥜◌
+**Field Notes · Design & Internals** · 🕛 Post-Launch · 15:40 · ⏱ 6 min read · 🥜🥜🥜🥜◌
 
 `Select.into()` · `LEFT JOIN SubDto | None` · `split_load()` · `pool.json()` · `__slots__`
 
@@ -23,6 +23,7 @@ Many ORMs hide multi-table loading behind `selectinload()` / `joinedload()` meta
 
 - **Multi-hop `JOIN ... USING` & `via=`**: `Booking -> Guest`, `Booking -> Dormitory -> Region`, and `Booking -> RoomAssignment -> Room` are written right in the `Select` pipeline (`JoinLintError` catches ambiguous FKs at build time).
 - **NULL-safe `LEFT JOIN` sub-DTOs**: `room: RoomCard | None` and `region: RegionCard | None` automatically become `None` when the outer-joined side has no matching row.
+- **Embedded `pg.Table` & `pg.TypeTable` fields**: You can also embed full `pg.Table` (regular, STI polymorphic, CTI subtype, or repeated `Table.alias(...)`) and `pg.TypeTable` fields directly inside `@dataclass`, `NamedTuple`, or `pydantic.BaseModel` DTOs at any depth — Rust hydrates each table slice via `TableHydrationPlan` in the same 1 RTT while omitting unused bridge tables from `SELECT` (see [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md)).
 - **Rust-side `__slots__` hydration**: `ConciergeStayCard` and all nested cards are `frozen=True, slots=True` dataclasses with zero `__dict__` overhead, hydrated in **1 RTT**.
 
 ---

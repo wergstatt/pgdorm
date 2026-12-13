@@ -1,11 +1,22 @@
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import assert_type
+from typing import NamedTuple, assert_type
+
+from pydantic import BaseModel
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from tests.test_support.dorm import Guest, Payment, Room
+from tests.test_support.dorm import (
+    Booking,
+    BookingGuest,
+    BookingStatusType,
+    Dormitory,
+    Guest,
+    Payment,
+    Room,
+    RoomAssignment,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +110,76 @@ def check_positive_type_reveals(
 
     q_nested = pg.select(Payment).join(Guest).into(_NestedPaymentCard)
     assert_type(q_nested, pgt.Select[_NestedPaymentCard])
+
+    # Nested pg.Table / TypeTable / repeated Table.alias(...) inside BaseModel/dataclass/NamedTuple
+    class _ExtraCompanion(NamedTuple):
+        companion: Guest | None
+
+    @dataclass(frozen=True, slots=True)
+    class _PartyGroup:
+        lead: Guest
+        extra: _ExtraCompanion
+
+    class _BookingDetailModel(BaseModel):
+        booking: Booking
+        dormitory: Dormitory
+        party: _PartyGroup
+        room: Room | None
+        status: BookingStatusType
+
+    lead_tbl = Guest.alias("lead")
+    comp_tbl = Guest.alias("companion")
+    q_nested_tables = (
+        pg.select(Booking)
+        .join(Dormitory)
+        .join(BookingStatusType)
+        .join(lead_tbl, via=Booking.primary_guest_id)
+        .left_join(BookingGuest, via=BookingGuest.booking_id)
+        .left_join(comp_tbl, via=BookingGuest.guest_id)
+        .left_join(RoomAssignment)
+        .left_join(Room, via=RoomAssignment.room_id)
+        .into(_BookingDetailModel)
+    )
+    assert_type(q_nested_tables, pgt.Select[_BookingDetailModel])
+
+    # Returning.into(Model) preserves Returning[Model] across INSERT, UPDATE, DELETE, MERGE
+    ins_into_tbl = pg.insert(Guest).values(g_row).returning(Guest).into(GuestCard)
+    assert_type(ins_into_tbl, pgt.Returning[GuestCard])
+    ins_into_cols = (
+        pg.insert(Guest).values(g_row).returning(Guest.guest_id, Guest.first_name).into(GuestCard)
+    )
+    assert_type(ins_into_cols, pgt.Returning[GuestCard])
+    upd_into = (
+        pg.update(Guest)
+        .set(Guest.first_name.to("Kofi III"))
+        .where(Guest.guest_id == 1)
+        .returning(Guest)
+        .into(GuestCard)
+    )
+    assert_type(upd_into, pgt.Returning[GuestCard])
+    del_into = pg.delete(Guest).where(Guest.guest_id == 1).returning(Guest).into(GuestCard)
+    assert_type(del_into, pgt.Returning[GuestCard])
+    mrg_into = (
+        pg.merge(Guest)
+        .using_rows([g_row])
+        .on(Guest.email)
+        .when_matched_update(first_name=Guest.first_name)
+        .returning(Guest)
+        .into(GuestCard)
+    )
+    assert_type(mrg_into, pgt.Returning[GuestCard])
+
+    async def _check_async_into_exec() -> None:
+        assert_type(await pool.all(q_nested_tables), list[_BookingDetailModel])
+        assert_type(await pool.one(q_nested_tables), _BookingDetailModel)
+        assert_type(await pool.one_or_none(q_nested_tables), _BookingDetailModel | None)
+        assert_type(await pool.one(ins_into_tbl), GuestCard)
+        assert_type(await pool.all(ins_into_tbl), list[GuestCard])
+        assert_type(await pool.one_or_none(upd_into), GuestCard | None)
+        assert_type(await pool.one(del_into), GuestCard)
+        assert_type(await pool.all(mrg_into), list[GuestCard])
+
+    _ = _check_async_into_exec
 
     # 8-column typed Select.columns(...)
     q_five = pg.select(Guest).columns(

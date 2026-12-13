@@ -1866,5 +1866,5 @@ FROM _pgdorm.migration;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Operational Doctor & Types](operational_doctor_and_types.md) | [Assimilation →](../assimilation/index.md) |
+| [← Operational Doctor & Types](operational_doctor_and_types.md) | [FastAPI Nested Endpoints →](fastapi_nested_endpoints.md) |
 <!-- /dorm:nav -->

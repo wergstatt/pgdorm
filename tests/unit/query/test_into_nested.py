@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from typing import Annotated, NamedTuple, Optional
 
@@ -6,7 +7,23 @@ import pytest
 from pydantic import BaseModel
 
 import pgdorm as pg
-from tests.test_support.dorm import Booking, BookingGuest, Dormitory, Guest, Payment, Region
+from tests.test_support.dorm import (
+    BankTransfer,
+    Booking,
+    BookingGuest,
+    BookingStatusType,
+    CardPayment,
+    Charge,
+    CleaningTask,
+    Dormitory,
+    FrontDeskNote,
+    Guest,
+    Payment,
+    Region,
+    Room,
+    RoomAssignment,
+    Task,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,8 +200,18 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         guest: Guest
 
-    with pytest.raises(pg.QueryBuildError, match="does not exist on Booking"):
-        pg.select(Booking).join(Guest).into(_TableTypedField)
+    table_sql = pg.compile(pg.select(Booking).join(Guest).into(_TableTypedField)).sql
+    assert "booking.booking_id" in table_sql
+    assert "guest.guest_id" in table_sql
+    assert "guest.email" in table_sql
+
+    @dataclass(frozen=True, slots=True)
+    class _UnjoinedTableField:
+        booking_id: int
+        dormitory: Dormitory
+
+    with pytest.raises(pg.QueryBuildError, match="does not match any FROM/JOIN table"):
+        pg.select(Booking).join(Guest).into(_UnjoinedTableField)
 
     @dataclass(frozen=True, slots=True)
     class _BadChildDto:
@@ -338,3 +365,254 @@ def test_dataclass_init_false_fields_are_excluded_from_into_projection() -> None
     assert "first_name" in compiled.sql
     assert "last_name" in compiled.sql
     assert "full_name" not in compiled.sql
+
+
+def test_nested_table_and_type_table_projections_and_guardrails() -> None:
+    Lead = Guest.alias("lead")
+    Companion = Guest.alias("companion")
+
+    class _ExtraGuestSlot(NamedTuple):
+        companion: Guest | None
+
+    @dataclass(frozen=True, slots=True)
+    class _PartyContainer:
+        lead: Guest
+        extra: _ExtraGuestSlot
+
+    class _BookingDetail(BaseModel):
+        booking: Booking
+        dormitory: Dormitory
+        party: _PartyContainer
+        room: Room | None
+        status: BookingStatusType
+
+    q = (
+        pg.select(Booking)
+        .join(Dormitory)
+        .join(BookingStatusType)
+        .join(Lead, via=Booking.primary_guest_id)
+        .left_join(BookingGuest, via=BookingGuest.booking_id)
+        .left_join(Companion, via=BookingGuest.guest_id)
+        .left_join(RoomAssignment)
+        .left_join(Room, via=RoomAssignment.room_id)
+        .into(_BookingDetail)
+    )
+    sql = pg.compile(q).sql
+    assert "booking.booking_id" in sql
+    assert "dormitory.code" in sql
+    assert "lead.email" in sql
+    assert "companion.email" in sql
+    assert "room.number" in sql
+    assert "booking_status_type.booking_status_type_id" in sql
+    # Bridge tables joined only for traversal are omitted from SELECT.
+    assert "booking_guest.booking_guest_id" not in sql
+    assert "room_assignment.room_id" not in sql
+
+    # Zero-join root Table wrapper, flat TypeTable FK scalar, generic union, and STI/CTI bindings.
+    class _BookingWrapper(BaseModel):
+        booking: Booking
+
+    assert "reference_code" in pg.compile(pg.select(Booking).into(_BookingWrapper)).sql
+
+    class _FlatStatusScalar(BaseModel):
+        booking_id: int
+        booking_status_type_id: BookingStatusType
+        stay: pg.Range[date] | None
+
+    flat_status_sql = pg.compile(pg.select(Booking).into(_FlatStatusScalar)).sql
+    assert "booking_status_type_id" in flat_status_sql
+    assert "stay" in flat_status_sql
+
+    class _UnjoinedTypeTableField(BaseModel):
+        booking_id: int
+        status: BookingStatusType
+
+    with pytest.raises(pg.QueryBuildError, match="does not match any FROM/JOIN table"):
+        pg.select(Booking).into(_UnjoinedTypeTableField)
+
+    class _StiParentHolder(BaseModel):
+        booking: Booking
+        payment: Payment
+
+    sti_sql = pg.compile(pg.select(Booking).join(CardPayment).into(_StiParentHolder)).sql
+    assert "payment.card_last4" in sti_sql
+    assert "payment.iban" not in sti_sql
+
+    class _StiSubclassByType(BaseModel):
+        booking: Booking
+        settled: Payment
+
+    sti_sub_sql = pg.compile(pg.select(Booking).join(CardPayment).into(_StiSubclassByType)).sql
+    assert "payment.card_last4" in sti_sub_sql
+
+    class _StiNarrowHolder(BaseModel):
+        booking: Booking
+        card: CardPayment
+
+    with pytest.raises(pg.QueryBuildError, match="does not match any FROM/JOIN table"):
+        pg.select(Booking).join(Payment).into(_StiNarrowHolder)
+
+    # Ambiguous subclass match (two STI variants joined without matching field alias).
+    cp = CardPayment.alias("cp")
+    bt = BankTransfer.alias("bt")
+    with pytest.raises(pg.QueryBuildError, match="ambiguously matches multiple joined tables"):
+        (
+            pg.select(Booking)
+            .join(cp, via=cp.booking_id)
+            .join(bt, via=bt.booking_id)
+            .into(_StiParentHolder)
+        )
+
+    # Alias name points to wrong table type.
+    class _WrongAliasType(BaseModel):
+        lead: Dormitory
+
+    with pytest.raises(pg.QueryBuildError, match="which is not a Dormitory"):
+        pg.select(Booking).join(Lead, via=Booking.primary_guest_id).into(_WrongAliasType)
+
+    # CTI subtype expansion (including aliased subtype parent qualifier) & exact-class Task match.
+    CT = CleaningTask.alias("ct")
+
+    class _RoomCleaning(BaseModel):
+        room: Room
+        cleaning: CleaningTask | None
+
+    cti_sql = pg.compile(pg.select(Room).left_join(CT).into(_RoomCleaning)).sql
+    assert "ct.extra_towels" in cti_sql
+    assert "ct__task.summary" in cti_sql
+
+    class _RoomBaseTask(BaseModel):
+        room: Room
+        parent_task: Task | None
+
+    base_task_sql = pg.compile(pg.select(Room).left_join(CleaningTask).into(_RoomBaseTask)).sql
+    assert "task.summary" in base_task_sql
+    assert "cleaning_task.extra_towels" not in base_task_sql
+
+    # Chained INNER JOIN after LEFT JOIN propagates nullability (UsingJoin, OnJoin, & OnExprJoin),
+    # while independent INNER JOIN onto a non-null table stays non-optional even when an earlier
+    # outer-joined table happens to share the same USING key column (e.g. BookingGuest.booking_id).
+    class _ChainedRequiredRoom(BaseModel):
+        booking: Booking
+        room: Room
+
+    with pytest.raises(pg.QueryBuildError, match=r"must be typed as Room \| None"):
+        pg.select(Booking).left_join(RoomAssignment).join(Room).into(_ChainedRequiredRoom)
+
+    with pytest.raises(pg.QueryBuildError, match=r"must be typed as Room \| None"):
+        (
+            pg.select(Booking)
+            .left_join(RoomAssignment)
+            .join(Room, on=RoomAssignment.room_id == Room.room_id)
+            .into(_ChainedRequiredRoom)
+        )
+
+    with pytest.raises(pg.QueryBuildError, match=r"must be typed as Room \| None"):
+        (
+            pg.select(Booking)
+            .left_join(RoomAssignment)
+            .join(Room, on=Room.room_id == RoomAssignment.room_id)
+            .into(_ChainedRequiredRoom)
+        )
+
+    class _ChainedOptionalRoom(BaseModel):
+        booking: Booking
+        room: Room | None
+
+    assert (
+        "room.number"
+        in pg.compile(
+            pg.select(Booking)
+            .left_join(RoomAssignment)
+            .join(Room, on=RoomAssignment.room_id == Room.room_id)
+            .into(_ChainedOptionalRoom)
+        ).sql
+    )
+
+    class _BookingWithCharge(BaseModel):
+        booking: Booking
+        charge: Charge
+
+    charge_sql = pg.compile(
+        pg.select(Booking).left_join(BookingGuest).join(Charge).into(_BookingWithCharge)
+    ).sql
+    assert "charge.amount" in charge_sql
+
+    class _ChainedRequiredCompanion(BaseModel):
+        booking: Booking
+        companion: Guest
+
+    with pytest.raises(pg.QueryBuildError, match=r"must be typed as Guest \| None"):
+        (
+            pg.select(Booking)
+            .left_join(BookingGuest, via=BookingGuest.booking_id)
+            .join(Companion, via=BookingGuest.guest_id)
+            .into(_ChainedRequiredCompanion)
+        )
+
+    class _IndependentInnerDorm(BaseModel):
+        booking: Booking
+        dormitory: Dormitory
+
+    indep_sql = pg.compile(
+        pg.select(Booking)
+        .left_join(RoomAssignment)
+        .join(Dormitory)
+        .join(Region, on=Region.region_id == Dormitory.region_id)
+        .into(_IndependentInnerDorm)
+    ).sql
+    assert "dormitory.dormitory_id" in indep_sql
+
+    # Non-optional Table nested under a nullable bound DTO raises QueryBuildError.
+    class _DormWithRequiredRegion(BaseModel):
+        code: str
+        region: Region
+
+    class _BookingWithOptDorm(BaseModel):
+        reference_code: str
+        dormitory: _DormWithRequiredRegion | None
+
+    with pytest.raises(pg.QueryBuildError, match=r"must be typed as Region \| None"):
+        (
+            pg.select(Booking)
+            .left_join(Dormitory)
+            .join(Region, on=Region.region_id == Dormitory.region_id)
+            .into(_BookingWithOptDorm)
+        )
+
+    # Returning.into(Model) narrows RETURNING columns and supports nested Table wrappers.
+    class _NoteOut(BaseModel):
+        front_desk_note_id: int
+        message: str
+
+    ins_note = (
+        pg.insert(FrontDeskNote)
+        .values(FrontDeskNote(dormitory_id=1, message="Desk open"))
+        .returning(FrontDeskNote)
+        .into(_NoteOut)
+    )
+    ins_note_sql = pg.compile(ins_note).sql
+    assert "RETURNING front_desk_note_id, message" in ins_note_sql
+    assert "xmin" not in ins_note_sql
+
+    class _GuestWrap(BaseModel):
+        guest: Guest
+
+    ins_wrap = (
+        pg.insert(Guest)
+        .values(Guest(email="w@dorm.pt", first_name="W", last_name="Herd"))
+        .returning(Guest)
+        .into(_GuestWrap)
+    )
+    ins_wrap_sql = pg.compile(ins_wrap).sql
+    assert "RETURNING guest_id," in ins_wrap_sql
+    assert "email" in ins_wrap_sql
+
+    # Explicit column returning preserves columns unchanged.
+    ins_explicit = (
+        pg.insert(FrontDeskNote)
+        .values(FrontDeskNote(dormitory_id=1, message="Explicit"))
+        .returning(FrontDeskNote.front_desk_note_id, FrontDeskNote.message)
+        .into(_NoteOut)
+    )
+    assert "RETURNING front_desk_note_id, message" in pg.compile(ins_explicit).sql

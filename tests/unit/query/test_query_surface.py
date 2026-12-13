@@ -281,7 +281,15 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     )
     assert "currval" in compile_statement(ins_curr).sql
     assert hydration_target(ins_curr) is Charge
-    assert hydration_target(ins_curr.into(GuestSummaryDC)) is GuestSummaryDC
+
+    @dataclass(frozen=True, slots=True)
+    class ChargeSummaryDC:
+        charge_id: int
+        description: str
+
+    assert hydration_target(ins_curr.into(ChargeSummaryDC)) is ChargeSummaryDC
+    with pytest.raises(pg.QueryBuildError, match="do not exist on Charge"):
+        ins_curr.into(GuestSummaryDC)
 
     ins_note = (
         pg.insert(FrontDeskNote)

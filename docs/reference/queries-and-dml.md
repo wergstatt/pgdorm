@@ -40,7 +40,7 @@ def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
 def select(table: CteTarget | UnnestSource) -> Select[ResultRow]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +35 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +36 more
 <!-- /dorm:sig -->
 
 Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
@@ -280,6 +280,8 @@ Immutable `SELECT` query builder. Every fluent method returns a new `Select` ins
 
 Use `.select_except(*cols)` on a `Table` or `TypeTable` query to project every column except the excluded ones in declaration order (returns `Select[ResultRow]`; raises `QueryBuildError` on non-column arguments, columns not belonging to the target table, non-table sources, or excluding every column).
 
+Use `.into(Model)` to hydrate into any `@dataclass`, `NamedTuple`, or Pydantic `BaseModel` — including nested DTO containers and embedded `pg.Table` / `pg.TypeTable` fields (regular, STI polymorphic, CTI joined subtypes, and repeated `Table.alias(...)` roles) at any nesting depth. Outer-joined tables (`LEFT`/`RIGHT`/`FULL`, or inner joins chained after an outer join) must be annotated `T | None`; unreferenced bridge tables are omitted from `SELECT`. See [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md).
+
 ---
 
 ## INSERT, UPDATE, DELETE & MERGE
@@ -291,7 +293,7 @@ Use `.select_except(*cols)` on a `Table` or `TypeTable` query to project every c
 def insert[T: Table](table: type[T]) -> Insert[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +32 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +33 more
 <!-- /dorm:sig -->
 
 Starts a single-row `INSERT INTO <table>` builder.
@@ -556,7 +558,7 @@ Executable 1-RTT CTI subtype insert statement returned by `insert_subtype(...)`.
 def update[T: Table](table: type[T]) -> Update[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +14 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +15 more
 <!-- /dorm:sig -->
 
 Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
@@ -630,7 +632,7 @@ Column assignment pair constructed with `pg.Assign(column=..., value=...)` and p
 def delete[T: Table](table: type[T]) -> Delete[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · +4 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · +5 more
 <!-- /dorm:sig -->
 
 Starts a `DELETE FROM <table>` builder. Raises `UnsafeDmlError` if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
@@ -825,7 +827,7 @@ class Returning[RetT](_TimeoutMixin, Executable[RetT]):
 ```
 <!-- /dorm:sig -->
 
-Sentinel/type namespace representing `RETURNING` projections on DML statements.
+Sentinel/type namespace representing `RETURNING` projections on DML statements (`INSERT`, `UPDATE`, `DELETE`, `MERGE`). Call `.into(Model)` to hydrate returned rows into a `@dataclass`, `NamedTuple`, or Pydantic `BaseModel`: `.returning(Table).into(Model)` validates fields against `Table` and automatically narrows `RETURNING` to the DTO's declared columns (or expands embedded `Table` fields), while `.returning(col1, col2).into(Model)` hydrates explicit columns/expressions by name.
 
 ### `ReturningRef` {#ReturningRef}
 

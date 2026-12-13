@@ -462,6 +462,11 @@
 /cookbook/probing_complex_and_migration_sql/#spotlight-c-acknowledged-unprobeable-query-volatile_functioncurrval
 /cookbook/probing_complex_and_migration_sql/#scorecard-pgdorms-own-1000-sql-branch-coverage-ci-gate
 /cookbook/probing_complex_and_migration_sql/#4-full-live-wire-probe-transcripts
+/cookbook/fastapi_nested_endpoints/
+/cookbook/fastapi_nested_endpoints/#fastapi-nested-table-projections-typed-crud-endpoints
+/cookbook/fastapi_nested_endpoints/#1-define-statically-typed-nested-basemodel-dtos-and-fastapi-routes
+/cookbook/fastapi_nested_endpoints/#2-verify-live-crud-nested-table-hydration-redaction-and-openapi-31
+/cookbook/fastapi_nested_endpoints/#what-postgresql-actually-received
 /assimilation/
 /assimilation/#assimilation-switching-stacks-onboarding-existing-databases
 /assimilation/#the-legacy-elephant-dormitory-slice

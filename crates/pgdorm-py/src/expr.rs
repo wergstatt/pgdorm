@@ -314,6 +314,10 @@ impl PyExpr {
     fn to_plpgsql_sql(&self) -> PyResult<String> {
         compile_plpgsql_expr(&self.inner).map_err(|e| PyValueError::new_err(e.to_string()))
     }
+
+    fn referenced_tables(&self) -> Vec<String> {
+        self.inner.referenced_tables()
+    }
 }
 
 #[derive(FromPyObject)]
