@@ -3,7 +3,7 @@ use super::layout::build_layout;
 use super::routing::{polyline_hits_any_card, route_all_fks};
 use super::style::ROW_H;
 use super::{to_svg_erd, to_svg_erd_focus};
-use crate::{ColumnDef, ForeignKeyDef, PgType, ReferentialAction, TableDef};
+use pgdorm_ir::{ColumnDef, ForeignKeyDef, PgType, ReferentialAction, TableDef};
 
 fn col(name: &str, pg_type: PgType, pk: bool, nullable: bool) -> ColumnDef {
     ColumnDef {
@@ -223,7 +223,7 @@ fn generates_layered_theme_aware_svg_with_lookup_badges_and_orthogonal_routing()
     assert!(svg.contains("→ species_type"));
     assert!(svg.contains("Lookup Type Tables (*_type)"));
     assert!(svg.contains("NUMERIC(12, 2)"));
-    assert!(svg.contains(&crate::auto_ix_ident(
+    assert!(svg.contains(&pgdorm_ir::auto_ix_ident(
         "posts",
         &["author_id"],
         &[],

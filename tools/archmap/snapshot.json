@@ -12,6 +12,13 @@
       "name": "pgdorm-compiler"
     },
     {
+      "external": [],
+      "internal": [
+        "pgdorm-ir"
+      ],
+      "name": "pgdorm-erd"
+    },
+    {
       "external": [
         "sha2",
         "thiserror",
@@ -30,6 +37,7 @@
       ],
       "internal": [
         "pgdorm-compiler",
+        "pgdorm-erd",
         "pgdorm-ir",
         "pgdorm-wire"
       ],

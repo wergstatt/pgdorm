@@ -6,12 +6,6 @@ from pathlib import Path
 from typing import assert_never
 
 from pgdorm._pgdorm import PostgresError
-from pgdorm.migrate._assimilate import (
-    format_pg_error,
-    introspect_catalog_extras,
-    plan_adoption,
-    render_phased_sql,
-)
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
     FunctionSnapshot,
@@ -78,6 +72,12 @@ from pgdorm.migrate._plan import (
 )
 from pgdorm.migrate.enums import AdoptOutputFormat, MigrationFormat
 from pgdorm.model import JsonObject, JsonValue
+lazy from pgdorm.migrate._assimilate import (
+    format_pg_error,
+    introspect_catalog_extras,
+    plan_adoption,
+    render_phased_sql,
+)
 
 
 def _fmt_out(as_json: bool, payload: JsonValue, text: str) -> str:

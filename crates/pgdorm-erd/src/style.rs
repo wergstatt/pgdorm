@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::schema::{ColumnDef, TableDef};
+use pgdorm_ir::schema::{ColumnDef, TableDef};
 
 pub(super) const MIN_CARD_W: i32 = 264;
 pub(super) const MAX_CARD_W: i32 = 384;

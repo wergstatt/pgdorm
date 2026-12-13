@@ -82,6 +82,7 @@ _PROD_CATEGORIES = frozenset({"Rust", "Python"})
 _RUST_CRATE_LABELS: frozendict[str, str] = frozendict(
     {
         "pgdorm-compiler": "SQL & DDL compiler",
+        "pgdorm-erd": "Schema IR & ERD",
         "pgdorm-wire": "Wire protocol & Arrow",
         "pgdorm-ir": "Schema IR & ERD",
         "pgdorm-py": "PyO3 FFI bridge",

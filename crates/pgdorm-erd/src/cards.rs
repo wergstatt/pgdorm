@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use crate::schema::ColumnDef;
+use pgdorm_ir::schema::ColumnDef;
 
 use super::graph::CardRole;
 use super::layout::{CardLayout, ErdLayout};

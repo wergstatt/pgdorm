@@ -1,8 +1,9 @@
 //! Python `TableIrSpec` dataclass -> Rust `TableDef` parser and SVG ERD entrypoint.
 
+use pgdorm_erd::to_svg_erd_focus;
 use pgdorm_ir::{
-    to_svg_erd_focus, CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef,
-    ReferentialAction, TableDef, TempMode, TemporalConstraint, UniqueConstraint,
+    CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, ReferentialAction, TableDef,
+    TempMode, TemporalConstraint, UniqueConstraint,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
