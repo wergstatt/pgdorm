@@ -91,6 +91,16 @@ class ReadPool(_ReadExecutor):
         password: str | Callable[[], str | Awaitable[str]] | None = None,
     ) -> Self:
         _require_enum(pool_mode, PoolMode, param="pool_mode")
+        if max_size <= 0:
+            raise ValueError(f"max_size must be >= 1, got {max_size}")
+        if prepare_threshold <= 0:
+            raise ValueError(f"prepare_threshold must be >= 1, got {prepare_threshold}")
+        if pool_mode is PoolMode.TRANSACTION and after_connect is not None:
+            raise ValueError(
+                "after_connect is incompatible with pool_mode=PoolMode.TRANSACTION "
+                "(session state leaks across pooled transactions); "
+                "use transaction(local_settings=...) instead."
+            )
         if isinstance(search_path, str):
             default_schema: str | None = search_path
             wire_search_path: str | list[str] | None = search_path

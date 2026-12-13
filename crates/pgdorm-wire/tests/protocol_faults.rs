@@ -2933,3 +2933,272 @@ fn cancelled_query_followed_by_copy_drains_pending_reply() {
         srv.await.unwrap();
     });
 }
+
+async fn read_pg_msg(s: &mut TcpStream) -> Option<(u8, Vec<u8>)> {
+    let mut hdr = [0u8; 5];
+    if s.read_exact(&mut hdr).await.is_err() {
+        return None;
+    }
+    let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
+    let mut body = vec![0u8; len.saturating_sub(4)];
+    if !body.is_empty() && s.read_exact(&mut body).await.is_err() {
+        return None;
+    }
+    Some((hdr[0], body))
+}
+
+async fn accept_and_handshake(listener: &TcpListener) -> TcpStream {
+    let (mut s, _) = listener.accept().await.unwrap();
+    let _ = read_startup(&mut s).await;
+    let mut greet = Vec::new();
+    greet.extend_from_slice(&auth_ok_frame());
+    greet.extend_from_slice(&param_status_frame("server_version", "19.0"));
+    greet.extend_from_slice(&backend_key_frame(1234, 5678));
+    greet.extend_from_slice(&ready_frame(b'I'));
+    s.write_all(&greet).await.unwrap();
+    s
+}
+
+#[test]
+fn pool_and_tx_fail_closed_guardrails() {
+    block_on(async {
+        let cfg = PgConfig::from_dsn("postgresql://u:p@127.0.0.1:1/db", None).unwrap();
+
+        assert!(PgPool::connect(cfg.clone(), 0)
+            .await
+            .is_err_and(|e| e.to_string().contains("max_size must be >= 1")));
+        assert!(PgPool::connect(cfg.clone().with_prepare_threshold(0), 2)
+            .await
+            .is_err_and(|e| e.to_string().contains("prepare_threshold must be >= 1")));
+
+        let noop_hook: pgdorm_wire::AfterConnectHook = Arc::new(|c| Box::pin(async move { Ok(c) }));
+        assert!(PgPool::connect_with_hook(
+            cfg.with_pool_mode(PoolMode::Transaction),
+            2,
+            Some(noop_hook),
+        )
+        .await
+        .is_err_and(|e| e.to_string().contains("after_connect")));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            let mut s = accept_and_handshake(&listener).await;
+            // Answer BEGIN + COMMIT pipeline
+            while let Some((tag, _)) = read_pg_msg(&mut s).await {
+                if tag == b'S' {
+                    let mut resp = Vec::new();
+                    resp.extend_from_slice(&[b'1', 0, 0, 0, 4]);
+                    resp.extend_from_slice(&[b'2', 0, 0, 0, 4]);
+                    resp.extend_from_slice(&command_complete_frame("BEGIN"));
+                    resp.extend_from_slice(&[b'3', 0, 0, 0, 4]);
+                    resp.extend_from_slice(&[b'1', 0, 0, 0, 4]);
+                    resp.extend_from_slice(&[b'2', 0, 0, 0, 4]);
+                    resp.extend_from_slice(&command_complete_frame("COMMIT"));
+                    resp.extend_from_slice(&[b'3', 0, 0, 0, 4]);
+                    resp.extend_from_slice(&ready_frame(b'I'));
+                    s.write_all(&resp).await.unwrap();
+                    break;
+                }
+            }
+        });
+
+        let pool_cfg =
+            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
+        let pool = PgPool::connect(pool_cfg, 2).await.unwrap();
+
+        let bad_defer = TxOptions {
+            deferrable: true,
+            ..TxOptions::default()
+        };
+        assert!(pool
+            .begin(bad_defer)
+            .await
+            .is_err_and(|e| e.to_string().contains("deferrable=true")));
+
+        let mut tx = pool.begin(TxOptions::default()).await.unwrap();
+        tx.query_pipeline(&[], true).await.unwrap();
+        assert!(tx
+            .query_pipeline(&[], false)
+            .await
+            .is_err_and(|e| e.to_string().contains("already finished")));
+        assert!(tx
+            .query_pipeline_with_probes(&[], false)
+            .await
+            .is_err_and(|e| e.error.to_string().contains("already finished")));
+        assert!(tx
+            .savepoint()
+            .await
+            .is_err_and(|e| e.to_string().contains("already finished")));
+
+        pool.close();
+        srv.await.unwrap();
+    });
+}
+
+#[test]
+fn listener_shutdown_terminate_unlisten_all_and_auto_reconnect() {
+    block_on(async {
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = tcp.local_addr().unwrap().port();
+        let saw_terminate = Arc::new(AtomicBool::new(false));
+        let saw_unlisten_all = Arc::new(AtomicBool::new(false));
+        let saw_relisten = Arc::new(AtomicBool::new(false));
+        let term_flag = Arc::clone(&saw_terminate);
+        let unlisten_flag = Arc::clone(&saw_unlisten_all);
+        let relisten_flag = Arc::clone(&saw_relisten);
+
+        let srv = tokio::spawn(async move {
+            // Conn 0: initial pool startup connection (held open until dropped)
+            let _pool_conn = accept_and_handshake(&tcp).await;
+
+            // Conn 1: first listener (auto_reconnect=true), accepts LISTEN, sends one note, drops!
+            let mut s1 = accept_and_handshake(&tcp).await;
+            let (tag, body) = read_pg_msg(&mut s1).await.unwrap();
+            assert_eq!(tag, b'Q');
+            assert!(String::from_utf8_lossy(&body).contains("LISTEN"));
+            let mut ack = Vec::new();
+            ack.extend_from_slice(&command_complete_frame("LISTEN"));
+            ack.extend_from_slice(&ready_frame(b'I'));
+            ack.extend_from_slice(&notification_frame(10, "orders", "before-drop"));
+            s1.write_all(&ack).await.unwrap();
+            // Wait briefly for client to read, then abruptly drop connection 1
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            drop(s1);
+
+            // Conn 2: reconnected listener, verifies re-issued LISTEN, sends 2 notes, UNLISTEN *, Terminate
+            let mut s2 = accept_and_handshake(&tcp).await;
+            let (tag, body) = read_pg_msg(&mut s2).await.unwrap();
+            assert_eq!(tag, b'Q');
+            if String::from_utf8_lossy(&body).contains("LISTEN") {
+                relisten_flag.store(true, Ordering::SeqCst);
+            }
+            let mut ack2 = Vec::new();
+            ack2.extend_from_slice(&command_complete_frame("LISTEN"));
+            ack2.extend_from_slice(&ready_frame(b'I'));
+            ack2.extend_from_slice(&notification_frame(11, "orders", "after-reconnect-1"));
+            ack2.extend_from_slice(&notification_frame(11, "orders", "after-reconnect-2"));
+            s2.write_all(&ack2).await.unwrap();
+
+            // Handle UNLISTEN * and Terminate ('X')
+            while let Some((tag, body)) = read_pg_msg(&mut s2).await {
+                if tag == b'Q' {
+                    let sql = String::from_utf8_lossy(&body);
+                    if sql.contains("UNLISTEN *") {
+                        unlisten_flag.store(true, Ordering::SeqCst);
+                    }
+                    let mut r = Vec::new();
+                    r.extend_from_slice(&command_complete_frame("UNLISTEN"));
+                    r.extend_from_slice(&ready_frame(b'I'));
+                    s2.write_all(&r).await.unwrap();
+                } else if tag == b'X' {
+                    term_flag.store(true, Ordering::SeqCst);
+                    break;
+                }
+            }
+
+            // Conn 3: second listener testing pool.close() waking blocked recv()
+            let mut s3 = accept_and_handshake(&tcp).await;
+            let (tag, _) = read_pg_msg(&mut s3).await.unwrap();
+            assert_eq!(tag, b'Q');
+            let mut ack3 = Vec::new();
+            ack3.extend_from_slice(&command_complete_frame("LISTEN"));
+            ack3.extend_from_slice(&ready_frame(b'I'));
+            s3.write_all(&ack3).await.unwrap();
+            let _ = read_pg_msg(&mut s3).await;
+        });
+
+        let cfg =
+            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
+        let pool = PgPool::connect(cfg, 2).await.unwrap();
+
+        let mut listener = pool.listen(&["orders".to_owned()], true).await.unwrap();
+        let first = listener.recv(Some(2_000)).await.unwrap().unwrap();
+        assert_eq!(first.payload, "before-drop");
+        assert!(!first.reconnected);
+
+        let second = listener.recv(Some(2_000)).await.unwrap().unwrap();
+        assert_eq!(second.payload, "after-reconnect-1");
+        assert!(second.reconnected);
+
+        let third = listener.recv(Some(2_000)).await.unwrap().unwrap();
+        assert_eq!(third.payload, "after-reconnect-2");
+        assert!(!third.reconnected);
+
+        listener.unlisten_all().await.unwrap();
+        listener.close().await;
+
+        // Second listener wakes cleanly when pool.close() fires while recv() is blocked
+        let mut wake_listener = pool.listen(&["wake_ch".to_owned()], false).await.unwrap();
+        let pool_closer = pool.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            pool_closer.close();
+        });
+        assert_eq!(wake_listener.recv(Some(5_000)).await.unwrap(), None);
+        // Subsequent recv after shutdown returns None immediately
+        assert_eq!(wake_listener.recv(None).await.unwrap(), None);
+        wake_listener.close().await;
+
+        srv.await.unwrap();
+        assert!(saw_relisten.load(Ordering::SeqCst));
+        assert!(saw_unlisten_all.load(Ordering::SeqCst));
+        assert!(saw_terminate.load(Ordering::SeqCst));
+    });
+}
+
+#[test]
+fn listener_auto_reconnects_on_fatal_57p01_and_surfaces_non_fatal_pg_errors() {
+    block_on(async {
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = tcp.local_addr().unwrap().port();
+
+        let srv = tokio::spawn(async move {
+            let _pool_conn = accept_and_handshake(&tcp).await;
+
+            // Conn 1: accepts LISTEN, sends FATAL 57P01 (admin_shutdown) before closing TCP
+            let mut s1 = accept_and_handshake(&tcp).await;
+            let (tag, _) = read_pg_msg(&mut s1).await.unwrap();
+            assert_eq!(tag, b'Q');
+            let mut ack1 = Vec::new();
+            ack1.extend_from_slice(&command_complete_frame("LISTEN"));
+            ack1.extend_from_slice(&ready_frame(b'I'));
+            ack1.extend_from_slice(&error_frame(
+                "57P01",
+                "terminating connection due to administrator command",
+            ));
+            s1.write_all(&ack1).await.unwrap();
+            drop(s1);
+
+            // Conn 2: reconnected listener re-issues LISTEN, receives a note, then a non-fatal 42601 error
+            let mut s2 = accept_and_handshake(&tcp).await;
+            let (tag, body) = read_pg_msg(&mut s2).await.unwrap();
+            assert_eq!(tag, b'Q');
+            assert!(String::from_utf8_lossy(&body).contains("LISTEN"));
+            let mut ack2 = Vec::new();
+            ack2.extend_from_slice(&command_complete_frame("LISTEN"));
+            ack2.extend_from_slice(&ready_frame(b'I'));
+            ack2.extend_from_slice(&notification_frame(21, "failover", "recovered"));
+            ack2.extend_from_slice(&error_frame("42601", "syntax error"));
+            s2.write_all(&ack2).await.unwrap();
+            let _ = read_pg_msg(&mut s2).await;
+        });
+
+        let cfg =
+            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
+        let pool = PgPool::connect(cfg, 2).await.unwrap();
+
+        let mut listener = pool.listen(&["failover".to_owned()], true).await.unwrap();
+        let note = listener.recv(Some(3_000)).await.unwrap().unwrap();
+        assert_eq!(note.payload, "recovered");
+        assert!(note.reconnected);
+
+        // Non-connection PG errors (e.g. 42601) must surface immediately rather than reconnecting
+        let err = listener.recv(Some(2_000)).await.unwrap_err();
+        assert!(err.to_string().contains("42601"), "unexpected error: {err}");
+
+        listener.close().await;
+        pool.close();
+        srv.await.unwrap();
+    });
+}

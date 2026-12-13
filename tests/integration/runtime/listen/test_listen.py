@@ -1,4 +1,11 @@
+import asyncio
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from uuid import UUID
+
 import pytest
+from pydantic import BaseModel
 
 import pgdorm as pg
 from pgdorm.testing import (
@@ -6,6 +13,20 @@ from pgdorm.testing import (
     TestDB,
 )
 from tests.test_support.dorm import Region
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _OrderEventDc:
+    event_id: UUID
+    order_code: str
+    total: Decimal
+    created_at: datetime
+
+
+class _OrderEventModel(BaseModel):
+    event_id: UUID
+    order_code: str
+    total: Decimal
 
 
 async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
@@ -75,3 +96,141 @@ async def test_listen_async_iterator_and_dynamic_channel_subscribe(
             if len(received) == 2:
                 break
         assert received == [(ch1, "msg-a"), (ch2, "msg-b")]
+
+        await listener.unlisten_all()
+        await pg_db.notify(ch1, "ignored-a")
+        await pg_db.notify(ch2, "ignored-b")
+        assert await listener.recv(timeout=0.1) is None
+
+
+async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    if pg_info.pgbouncer:
+        return
+
+    # 1. Dataclass and Pydantic typed LISTEN/NOTIFY round-trips
+    dc_ch = f"typed_dc_{pg_db.schema}"
+    pyd_ch = f"typed_pyd_{pg_db.schema}"
+    uid = pg.new_uuidv7()
+    dc_payload = _OrderEventDc(
+        event_id=uid,
+        order_code="ORD-101",
+        total=Decimal("99.50"),
+        created_at=datetime(2026, 6, 1, 12, 0, tzinfo=UTC),
+    )
+    pyd_payload = _OrderEventModel(event_id=uid, order_code="ORD-202", total=Decimal("15.25"))
+
+    async with (
+        pg_db.listen(dc_ch, into=_OrderEventDc) as dc_listener,
+        pg_db.listen(pyd_ch, into=_OrderEventModel) as pyd_listener,
+    ):
+        async with pg_db.transaction() as tx:
+            await tx.notify(dc_ch, dc_payload)
+            await tx.notify(pyd_ch, pyd_payload)
+
+        got_dc = await dc_listener.recv(timeout=2.0)
+        assert got_dc is not None
+        assert got_dc.payload == dc_payload
+        assert got_dc.reconnected is False
+
+        got_pyd = await pyd_listener.recv(timeout=2.0)
+        assert got_pyd is not None
+        assert got_pyd.payload == pyd_payload
+        assert got_pyd.reconnected is False
+
+    # 2. pool.close() wakes an actively awaiting async-for listener cleanly
+    close_pool = await pg.Pool.connect(pg_db.dsn, max_size=2, pool_mode=pg.enums.PoolMode.DIRECT)
+    woke_cleanly = False
+    async with close_pool.listen(f"close_ch_{pg_db.schema}") as listener:
+
+        async def _consume() -> list[str]:
+            return [note.payload async for note in listener]
+
+        consumer = asyncio.create_task(_consume())
+        await asyncio.sleep(0.05)
+        await close_pool.close()
+        received = await asyncio.wait_for(consumer, timeout=3.0)
+        assert received == []
+        woke_cleanly = True
+    assert woke_cleanly
+
+    # 3. auto_reconnect=True recovers after TCP drop against live PostgreSQL and flags reconnected
+    reconn_ch = f"reconn_{pg_db.schema}"
+    active_writers: list[asyncio.StreamWriter] = []
+    relay_connected = asyncio.Event()
+
+    async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            while chunk := await reader.read(65536):
+                writer.write(chunk)
+                await writer.drain()
+        except OSError:
+            pass
+        finally:
+            writer.close()
+
+    async def _relay(c_reader: asyncio.StreamReader, c_writer: asyncio.StreamWriter) -> None:
+        u_reader, u_writer = await asyncio.open_connection(pg_info.host, pg_info.port)
+        active_writers.extend((c_writer, u_writer))
+        relay_connected.set()
+        await asyncio.gather(_pipe(c_reader, u_writer), _pipe(u_reader, c_writer))
+
+    from urllib.parse import urlsplit, urlunsplit
+
+    proxy = await asyncio.start_server(_relay, "127.0.0.1", 0)
+    proxy_port = proxy.sockets[0].getsockname()[1]
+    parts = urlsplit(pg_db.dsn)
+    proxy_dsn = urlunsplit(
+        (
+            parts.scheme,
+            f"{pg_info.user}:{pg_info.password}@127.0.0.1:{proxy_port}",
+            parts.path,
+            parts.query,
+            parts.fragment,
+        )
+    )
+    try:
+        async with (
+            await pg.Pool.connect(
+                proxy_dsn, max_size=2, pool_mode=pg.enums.PoolMode.DIRECT
+            ) as rpool,
+            rpool.listen(reconn_ch, auto_reconnect=True) as listener,
+        ):
+            await pg_db.notify(reconn_ch, "before-drop")
+            first = await listener.recv(timeout=2.0)
+            assert first is not None
+            assert first.payload == "before-drop"
+            assert first.reconnected is False
+
+            # Sever active relay sockets while recv() is waiting
+            recv_task = asyncio.create_task(listener.recv(timeout=8.0))
+            await asyncio.sleep(0.05)
+            relay_connected.clear()
+            for w in active_writers:
+                w.close()
+            active_writers.clear()
+
+            # Wait for the listener's new TCP session, then notify until LISTEN re-subscribes
+            await asyncio.wait_for(relay_connected.wait(), timeout=5.0)
+            while not recv_task.done():
+                await pg_db.notify(reconn_ch, "after-reconnect")
+                await asyncio.sleep(0.05)
+            second = await recv_task
+            assert second is not None
+            assert second.payload == "after-reconnect"
+            assert second.reconnected is True
+
+            # Drain any duplicate post-reconnect notify before asserting steady-state delivery
+            while (extra := await listener.recv(timeout=0.05)) is not None:
+                assert extra.payload == "after-reconnect"
+
+            await pg_db.notify(reconn_ch, "steady")
+            third = await listener.recv(timeout=2.0)
+            assert third is not None
+            assert third.payload == "steady"
+            assert third.reconnected is False
+    finally:
+        proxy.close()
+        await proxy.wait_closed()

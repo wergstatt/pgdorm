@@ -11,7 +11,7 @@ use arrow_schema::Schema;
 use parking_lot::Mutex;
 use pgdorm_compiler::CompiledQuery;
 use pgdorm_ir::{PgCapabilities, PgType};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
 
 use crate::codec::is_binary_supported_oid;
 use crate::config::{PgConfig, PoolMode};
@@ -54,6 +54,7 @@ struct PoolInner {
     telemetry: Mutex<Option<TelemetrySink>>,
     counters: Arc<PoolCounters>,
     after_connect: Option<AfterConnectHook>,
+    shutdown_tx: watch::Sender<bool>,
 }
 
 impl PoolInner {
@@ -178,7 +179,17 @@ impl PgPool {
         max_size: usize,
         after_connect: Option<AfterConnectHook>,
     ) -> Result<Self, WireError> {
-        let max_size = max_size.max(1);
+        if max_size == 0 {
+            return Err(WireError::Protocol("max_size must be >= 1".into()));
+        }
+        if config.prepare_threshold == 0 {
+            return Err(WireError::Protocol("prepare_threshold must be >= 1".into()));
+        }
+        if config.pool_mode == PoolMode::Transaction && after_connect.is_some() {
+            return Err(WireError::Protocol(
+                "after_connect is incompatible with pool_mode='transaction'".into(),
+            ));
+        }
         let mut first = PgConn::connect(&config).await?;
         if let Some(hook) = &after_connect {
             first = hook(first).await?;
@@ -190,6 +201,7 @@ impl PgPool {
         let channel_binding_used = first.channel_binding_used();
         let counters = Arc::new(PoolCounters::default());
         counters.connections_opened.fetch_add(1, Ordering::Relaxed);
+        let (shutdown_tx, _) = watch::channel(false);
         Ok(Self {
             inner: Arc::new(PoolInner {
                 config,
@@ -206,6 +218,7 @@ impl PgPool {
                 telemetry: Mutex::new(None),
                 counters,
                 after_connect,
+                shutdown_tx,
             }),
         })
     }
@@ -245,6 +258,7 @@ impl PgPool {
     }
 
     pub fn close(&self) {
+        let _ = self.inner.shutdown_tx.send(true);
         self.inner.permits.close();
         self.inner.clear_idle();
     }
@@ -735,11 +749,29 @@ impl PgPool {
     }
 
     /// Open a dedicated `LISTEN` connection subscribed to `channels` (direct mode only).
-    pub async fn listen(&self, channels: &[String]) -> Result<PgListener, WireError> {
-        PgListener::connect(self.config(), channels).await
+    pub async fn listen(
+        &self,
+        channels: &[String],
+        auto_reconnect: bool,
+    ) -> Result<PgListener, WireError> {
+        PgListener::connect_with_options(
+            self.config(),
+            channels,
+            auto_reconnect,
+            Some(self.inner.shutdown_tx.subscribe()),
+        )
+        .await
     }
 
     pub async fn begin(&self, mut options: TxOptions) -> Result<PgTx, WireError> {
+        if options.deferrable
+            && (options.isolation != Some(crate::tx::IsolationLevel::Serializable)
+                || !options.read_only)
+        {
+            return Err(WireError::Protocol(
+                "deferrable=true requires isolation=SERIALIZABLE and read_only=true".into(),
+            ));
+        }
         apply_pooler_search_path(self.config(), &mut options);
         let mut guard = self.acquire().await?;
         let hooks = self.flush_hooks(guard.take_wait_us());

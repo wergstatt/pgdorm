@@ -48,6 +48,7 @@ from pgdorm.query import insert as build_insert
 from pgdorm.query import insert_many as build_insert_many
 from pgdorm.query import select as build_select
 from pgdorm.runtime._sql_cov import _STATE, _PendingProbe, finish_probe, prepare_query_probe
+lazy from pgdorm.runtime._listen import NotifyPayload, encode_notify_payload
 
 
 def _probe_compiled(
@@ -205,7 +206,11 @@ class _ReadExecutor:
     _rust: RustPool | RustTx
     _search_path: str | None
 
+    def _ensure_open(self) -> None:
+        return None
+
     def _compile(self, stmt: Executable[object]) -> RustCompiledQuery:
+        self._ensure_open()
         return compile_statement(stmt, search_path=self._search_path)
 
     def compile(self, stmt: Executable[object]) -> CompiledQuery:
@@ -284,6 +289,7 @@ class _ReadExecutor:
         return await self._exec_one_or_none(stmt)
 
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None:
+        self._ensure_open()
         pk_col, stmt, tmpl = get_pk_template(table, self._search_path)
         compiled, pending = _probe_compiled(
             stmt, tmpl.bind_slots({"pk": pk_col._bind_value(pk_value)})
@@ -371,6 +377,7 @@ class _ReadExecutor:
         *,
         batch_size: int = 65_536,
     ) -> ArrowStream:
+        self._ensure_open()
         copy_sql, col_specs = compile_copy_to(source, search_path=self._search_path)
         return await self._run_copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
 
@@ -400,12 +407,14 @@ class _WriteExecutor(_ReadExecutor):
     async def arrow(self, stmt: Executable[object]) -> ArrowStream:
         return await self._exec_arrow(stmt)
 
-    async def notify(self, channel: str, payload: str = "") -> None:
+    async def notify(self, channel: str, payload: NotifyPayload = "") -> None:
+        encoded = encode_notify_payload(payload)
         await self._rust.execute_compiled(
-            self._compile(select_expr(func("pg_notify", channel, payload)))
+            self._compile(select_expr(func("pg_notify", channel, encoded)))
         )
 
     async def execute(self, stmt: Executable[object]) -> int:
+        self._ensure_open()
         return await exec_compiled_affected(self._rust, stmt, search_path=self._search_path)
 
     async def insert[T: Table](self, row: T | Create[T]) -> T:
@@ -413,6 +422,7 @@ class _WriteExecutor(_ReadExecutor):
         return await self.one(build_insert(tbl).values(row).returning(tbl))
 
     async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]:
+        self._ensure_open()
         if not rows:
             return []
         tbl = type(rows[0])
@@ -450,6 +460,7 @@ class _WriteExecutor(_ReadExecutor):
         columns: Sequence[ColBase] | None = None,
         on_error: CopyOnError = CopyOnError.STOP,
     ) -> int:
+        self._ensure_open()
         copy_sql, col_types, text_format, requires_pg19 = compile_copy_from(
             table, columns=columns, on_error=on_error, search_path=self._search_path
         )
@@ -458,7 +469,9 @@ class _WriteExecutor(_ReadExecutor):
         )
 
     async def _execute_ddl(self, ddl: RustCompiledDdl) -> None:
+        self._ensure_open()
         await self._rust.execute_ddl(ddl)
 
     async def _execute_compiled(self, query: RustCompiledQuery) -> None:
+        self._ensure_open()
         await self._rust.execute_compiled(query)

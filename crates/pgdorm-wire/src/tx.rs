@@ -223,6 +223,9 @@ impl PgTx {
         queries: &[CompiledQuery],
         commit: bool,
     ) -> Result<Vec<QueryResult>, WireError> {
+        if self.finished {
+            return Err(WireError::Protocol("transaction already finished".into()));
+        }
         self.drain_active_stream().await?;
         if queries.is_empty() && !commit {
             return Ok(Vec::new());
@@ -344,6 +347,9 @@ impl PgTx {
         items: &[ProbedQuery],
         commit: bool,
     ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
+        if self.finished {
+            return Err(WireError::Protocol("transaction already finished".into()).into());
+        }
         self.drain_active_stream().await?;
         if items.is_empty() && !commit {
             return Ok(Vec::new());
@@ -482,6 +488,9 @@ impl PgTx {
 
     /// Create a deterministic `SAVEPOINT sp_N`, enforcing the 64-SubXact guardrail.
     pub async fn savepoint(&mut self) -> Result<String, WireError> {
+        if self.finished {
+            return Err(WireError::Protocol("transaction already finished".into()));
+        }
         self.drain_active_stream().await?;
         if self.savepoint_counter >= self.options.max_savepoints {
             return Err(WireError::SubtransactionLimit {

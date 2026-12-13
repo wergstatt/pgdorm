@@ -36,6 +36,8 @@ class _PipelineContext(AbstractAsyncContextManager[Pipeline]):
         self._commit = pipe._commit
 
     async def __aenter__(self) -> Pipeline:
+        if self._owner_tx is not None:
+            self._owner_tx._ensure_open()
         return self._pipe
 
     async def __aexit__(
@@ -83,8 +85,13 @@ class Transaction(_WriteExecutor, ReadTransaction):
         self._committed = False
         self._on_commit_callbacks: list[Callable[[], object]] = []
 
+    def _ensure_open(self) -> None:
+        if self._committed:
+            raise RuntimeError("Transaction has already committed via pipeline(commit=True).")
+
     def on_commit(self, callback: Callable[[], object]) -> None:
         """Register a sync or async callback invoked after the outermost transaction commits."""
+        self._ensure_open()
         self._on_commit_callbacks.append(callback)
 
     async def _run_on_commit(self) -> None:
@@ -237,6 +244,10 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
         max_savepoints: int = 64,
     ) -> None:
         _require_opt_enum(isolation, IsolationLevel, param="isolation")
+        if deferrable and (isolation is not IsolationLevel.SERIALIZABLE or not read_only):
+            raise ValueError(
+                "deferrable=True requires isolation=IsolationLevel.SERIALIZABLE and read_only=True"
+            )
         self._rust_pool = rust_pool
         self._search_path = search_path
         self._pool_mode = pool_mode
