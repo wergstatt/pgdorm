@@ -60,10 +60,12 @@ pub(crate) fn write_on_conflict(w: &mut SqlWriter, oc: &OnConflict) {
 pub(crate) fn write_insert(w: &mut SqlWriter, stmt: &InsertStmt) {
     w.push_str("INSERT INTO ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
-    if stmt.columns.is_empty() {
+    if stmt.columns.is_empty() && stmt.values.is_empty() {
         w.push_str("\nDEFAULT VALUES");
     } else {
-        w.write_ident_parens(&stmt.columns);
+        if !stmt.columns.is_empty() {
+            w.write_ident_parens(&stmt.columns);
+        }
         w.push_str("\nVALUES (");
         w.write_sep(&stmt.values, ", ", write_insert_value);
         w.push_str(")");
@@ -73,7 +75,7 @@ pub(crate) fn write_insert(w: &mut SqlWriter, stmt: &InsertStmt) {
         write_on_conflict(w, oc);
     }
 
-    w.write_returning(&stmt.returning);
+    w.write_returning(&stmt.returning, false);
 }
 
 pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
@@ -116,8 +118,9 @@ fn write_insert_many_values(w: &mut SqlWriter, stmt: &InsertManyStmt) {
 }
 
 fn write_insert_many_unnest(w: &mut SqlWriter, stmt: &InsertManyStmt) {
+    let col_count = stmt.column_types.len();
     w.push_str("\nSELECT ");
-    for i in 0..stmt.columns.len() {
+    for i in 0..col_count {
         if i > 0 {
             w.push_str(", ");
         }
@@ -152,7 +155,7 @@ fn write_insert_many_unnest(w: &mut SqlWriter, stmt: &InsertManyStmt) {
         }
     }
     w.push_str(") WITH ORDINALITY AS u(");
-    for i in 0..stmt.columns.len() {
+    for i in 0..col_count {
         if i > 0 {
             w.push_str(", ");
         }
@@ -167,7 +170,9 @@ fn write_insert_many_unnest(w: &mut SqlWriter, stmt: &InsertManyStmt) {
 pub(crate) fn write_insert_many(w: &mut SqlWriter, stmt: &InsertManyStmt) {
     w.push_str("INSERT INTO ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
-    w.write_ident_parens(&stmt.columns);
+    if !stmt.columns.is_empty() {
+        w.write_ident_parens(&stmt.columns);
+    }
 
     // PostgreSQL `unnest()` flattens multidimensional arrays and forbids jagged lengths, and
     // server-managed defaults without a SQL expression require literal `DEFAULT` in `VALUES`.
@@ -187,7 +192,7 @@ pub(crate) fn write_insert_many(w: &mut SqlWriter, stmt: &InsertManyStmt) {
     if let Some(oc) = &stmt.on_conflict {
         write_on_conflict(w, oc);
     }
-    w.write_returning(&stmt.returning);
+    w.write_returning(&stmt.returning, false);
 }
 
 pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
@@ -207,7 +212,7 @@ pub(crate) fn write_insert_from_select(w: &mut SqlWriter, stmt: &InsertFromSelec
     if let Some(oc) = &stmt.on_conflict {
         write_on_conflict(w, oc);
     }
-    w.write_returning(&stmt.returning);
+    w.write_returning(&stmt.returning, false);
 }
 
 pub fn compile_insert_from_select(stmt: &InsertFromSelectStmt) -> CompiledQuery {

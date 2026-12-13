@@ -6,6 +6,12 @@ resolution-markers = [
     "platform_python_implementation == 'PyPy'",
 ]
 
+[manifest]
+members = [
+    "pgdorm",
+    "pgdorm-wirecov",
+]
+
 [[package]]
 name = "aiosqlite"
 version = "0.22.1"
@@ -930,6 +936,9 @@ testing = [
     { name = "syrupy" },
     { name = "testcontainers" },
 ]
+wirecov = [
+    { name = "pgdorm-wirecov" },
+]
 
 [package.dev-dependencies]
 bench = [
@@ -975,13 +984,14 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "cyclopts", marker = "extra == 'cli'", specifier = ">=5.0" },
-    { name = "pgdorm", extras = ["arrow", "cli", "pydantic"], marker = "extra == 'all'" },
+    { name = "pgdorm", extras = ["arrow", "cli", "pydantic"], marker = "extra == 'all'", editable = "." },
+    { name = "pgdorm-wirecov", marker = "extra == 'wirecov'", editable = "packages/pgdorm-wirecov" },
     { name = "pyarrow", marker = "extra == 'arrow'", specifier = ">=18.0" },
     { name = "pydantic", marker = "extra == 'pydantic'", specifier = ">=2.10" },
     { name = "syrupy", marker = "extra == 'testing'", specifier = ">=4.8" },
     { name = "testcontainers", extras = ["postgres"], marker = "extra == 'testing'", specifier = ">=4.9" },
 ]
-provides-extras = ["all", "arrow", "cli", "pydantic", "testing"]
+provides-extras = ["all", "arrow", "cli", "pydantic", "testing", "wirecov"]
 
 [package.metadata.requires-dev]
 bench = [
@@ -1021,6 +1031,25 @@ dev = [
     { name = "ty", specifier = ">=1.0.0" },
 ]
 docs = [{ name = "mkdocs-material", specifier = ">=9.6" }]
+
+[[package]]
+name = "pgdorm-wirecov"
+source = { editable = "packages/pgdorm-wirecov" }
+dependencies = [
+    { name = "pgdorm" },
+]
+
+[package.optional-dependencies]
+cli = [
+    { name = "cyclopts" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cyclopts", marker = "extra == 'cli'", specifier = ">=5.0" },
+    { name = "pgdorm", editable = "." },
+]
+provides-extras = ["cli"]
 
 [[package]]
 name = "piccolo"

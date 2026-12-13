@@ -79,6 +79,7 @@ fn golden_update_and_delete_returning() {
     let upd = UpdateStmt {
         schema: Some("dorm".into()),
         table: "guest".into(),
+        table_alias: None,
         sets: vec![
             (
                 "peanut_points".into(),
@@ -133,6 +134,7 @@ fn golden_update_and_delete_returning() {
     let del = DeleteStmt {
         schema: Some("dorm".into()),
         table: "guest".into(),
+        table_alias: None,
         using: vec![],
         filter: Some(Expr::Binary {
             left: Box::new(Expr::Column {

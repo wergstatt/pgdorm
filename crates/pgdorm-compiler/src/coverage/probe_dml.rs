@@ -51,8 +51,13 @@ pub(crate) fn collect_update_probe(
     plan: &mut ProbePlan,
 ) {
     push_dml_match_branches(catalog, &stmt.table, "UPDATE");
-    let qualify = !stmt.from.is_empty();
-    let mut env = NullabilityEnv::for_table(schema, stmt.schema.as_deref(), &stmt.table, None);
+    let qualify = !stmt.from.is_empty() || stmt.table_alias.is_some();
+    let mut env = NullabilityEnv::for_table(
+        schema,
+        stmt.schema.as_deref(),
+        &stmt.table,
+        stmt.table_alias.as_deref(),
+    );
     register_from_tables(&mut env, &stmt.from, &plan.active_ctes);
     let mut stage = StageProbes::default();
     let where_guard: Vec<ProbeBool> = stmt
@@ -94,8 +99,9 @@ pub(crate) fn collect_update_probe(
         };
         extract_returning_exprs(&stmt.returning, &[], &mut rctx);
     }
+    let target_ref = stmt.table_alias.as_deref().unwrap_or(stmt.table.as_str());
     append_transformed_stage(&mut stage, ret_stage, |pb| {
-        let rewritten = rewrite_probe_bool_post_image(&pb, &[stmt.table.as_str()], &post_map, None);
+        let rewritten = rewrite_probe_bool_post_image(&pb, &[target_ref], &post_map, None);
         ProbeBool::guarded(&where_guard, rewritten)
     });
     if !stage.is_empty() {
@@ -103,6 +109,7 @@ pub(crate) fn collect_update_probe(
             ProbeStage::DmlFilter {
                 schema: stmt.schema.clone(),
                 table: stmt.table.clone(),
+                table_alias: stmt.table_alias.clone(),
                 extra_tables: stmt.from.clone(),
                 probes: stage.probes,
                 qualify,
@@ -121,8 +128,13 @@ pub(crate) fn collect_delete_probe(
     plan: &mut ProbePlan,
 ) {
     push_dml_match_branches(catalog, &stmt.table, "DELETE");
-    let qualify = !stmt.using.is_empty();
-    let mut env = NullabilityEnv::for_table(schema, stmt.schema.as_deref(), &stmt.table, None);
+    let qualify = !stmt.using.is_empty() || stmt.table_alias.is_some();
+    let mut env = NullabilityEnv::for_table(
+        schema,
+        stmt.schema.as_deref(),
+        &stmt.table,
+        stmt.table_alias.as_deref(),
+    );
     register_from_tables(&mut env, &stmt.using, &plan.active_ctes);
     let mut stage = StageProbes::default();
     {
@@ -153,6 +165,7 @@ pub(crate) fn collect_delete_probe(
             ProbeStage::DmlFilter {
                 schema: stmt.schema.clone(),
                 table: stmt.table.clone(),
+                table_alias: stmt.table_alias.clone(),
                 extra_tables: stmt.using.clone(),
                 probes: stage.probes,
                 qualify,
@@ -272,6 +285,12 @@ fn expr_target_cols_available(
             expr_target_cols_available(expr, target_table, has_col)
                 && expr_target_cols_available(tz, target_table, has_col)
         }
+        Expr::InList { expr, list, .. } => {
+            expr_target_cols_available(expr, target_table, has_col)
+                && list
+                    .iter()
+                    .all(|e| expr_target_cols_available(e, target_table, has_col))
+        }
         Expr::EqAny { expr, .. }
         | Expr::EqAnySlot { expr, .. }
         | Expr::NeAll { expr, .. }
@@ -280,6 +299,7 @@ fn expr_target_cols_available(
         | Expr::IsNull(expr)
         | Expr::IsNotNull(expr)
         | Expr::Not(expr)
+        | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
         | Expr::Extract { source: expr, .. } => {
             expr_target_cols_available(expr, target_table, has_col)

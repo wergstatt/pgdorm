@@ -50,6 +50,7 @@ class LlvmTools:
 class CovManifest:
     so_path: Path
     test_bins: tuple[Path, ...]
+    extra_so_paths: tuple[Path, ...] = ()
 
 
 def _rust_env(
@@ -122,22 +123,27 @@ def parse_cargo_test_executables(json_lines: str) -> tuple[Path, ...]:
     return tuple(sorted(bins))
 
 
-def extract_so_from_wheel(wheel_path: Path, dest_dir: Path) -> Path:
+def extract_so_from_wheel(
+    wheel_path: Path,
+    dest_dir: Path,
+    *,
+    prefix: str = "pgdorm/_pgdorm",
+) -> Path:
     dest_dir.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(wheel_path) as zf:
         for name in zf.namelist():
-            if name.startswith("pgdorm/_pgdorm") and name.endswith(".so"):
+            if name.startswith(prefix) and name.endswith(".so"):
                 out = dest_dir / Path(name).name
                 out.write_bytes(zf.read(name))
                 return out
-    msg = f"No pgdorm/_pgdorm*.so found in wheel {wheel_path}"
+    msg = f"No {prefix}*.so found in wheel {wheel_path}"
     raise FileNotFoundError(msg)
 
 
-def _find_wheel(wheel_dir: Path) -> Path:
-    wheels = sorted(wheel_dir.glob("pgdorm-*.whl"))
+def _find_wheel(wheel_dir: Path, *, pattern: str = "pgdorm-*.whl") -> Path:
+    wheels = sorted(wheel_dir.glob(pattern))
     if not wheels:
-        msg = f"No pgdorm-*.whl found in {wheel_dir}"
+        msg = f"No {pattern} found in {wheel_dir}"
         raise FileNotFoundError(msg)
     return wheels[-1]
 
@@ -159,6 +165,8 @@ def run_instrumented_cargo_tests(prof_dir: Path) -> tuple[Path, ...]:
             "--workspace",
             "--exclude",
             "pgdorm-py",
+            "--exclude",
+            "pgdorm-wirecov-py",
             "--no-run",
             "--message-format=json",
         ],
@@ -170,7 +178,16 @@ def run_instrumented_cargo_tests(prof_dir: Path) -> tuple[Path, ...]:
         extra={"LLVM_PROFILE_FILE": cargo_profraw_pattern(abs_prof_dir)},
     )
     _run_checked(
-        ["cargo", "test", "--locked", "--workspace", "--exclude", "pgdorm-py"],
+        [
+            "cargo",
+            "test",
+            "--locked",
+            "--workspace",
+            "--exclude",
+            "pgdorm-py",
+            "--exclude",
+            "pgdorm-wirecov-py",
+        ],
         env=run_env,
     )
     if not any(abs_prof_dir.glob("cargo-*.profraw")):
@@ -183,6 +200,7 @@ def write_manifest(path: Path, manifest: CovManifest) -> None:
     payload = {
         "so_path": str(manifest.so_path),
         "test_bins": [str(p) for p in manifest.test_bins],
+        "extra_so_paths": [str(p) for p in manifest.extra_so_paths],
     }
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
@@ -192,6 +210,7 @@ def read_manifest(path: Path) -> CovManifest:
     return CovManifest(
         so_path=Path(data["so_path"]),
         test_bins=tuple(Path(p) for p in data["test_bins"]),
+        extra_so_paths=tuple(Path(p) for p in data.get("extra_so_paths", [])),
     )
 
 
@@ -252,8 +271,25 @@ def _cmd_prepare(work_dir: Path) -> int:
     work_dir.mkdir(parents=True, exist_ok=True)
     dist_dir = work_dir / "dist"
     dist_dir.mkdir(parents=True, exist_ok=True)
+    wirecov_dist_dir = work_dir / "dist-wirecov"
+    wirecov_dist_dir.mkdir(parents=True, exist_ok=True)
     _run_checked(
         ["uv", "run", "--no-sync", "maturin", "build", "--locked", "--out", str(dist_dir)],
+        env=_rust_env(instrumented=True),
+    )
+    _run_checked(
+        [
+            "uv",
+            "run",
+            "--no-sync",
+            "maturin",
+            "build",
+            "--locked",
+            "-m",
+            "packages/pgdorm-wirecov/Cargo.toml",
+            "--out",
+            str(wirecov_dist_dir),
+        ],
         env=_rust_env(instrumented=True),
     )
     overlay_pkg = work_dir / "site-packages" / "pgdorm"
@@ -261,11 +297,26 @@ def _cmd_prepare(work_dir: Path) -> int:
         shutil.rmtree(overlay_pkg)
     shutil.copytree(REPO_ROOT / "python" / "pgdorm", overlay_pkg)
     so_path = extract_so_from_wheel(_find_wheel(dist_dir), overlay_pkg)
+    overlay_wc = work_dir / "site-packages" / "pgdorm_wirecov"
+    if overlay_wc.exists():
+        shutil.rmtree(overlay_wc)
+    shutil.copytree(
+        REPO_ROOT / "packages" / "pgdorm-wirecov" / "python" / "pgdorm_wirecov",
+        overlay_wc,
+    )
+    wc_so_path = extract_so_from_wheel(
+        _find_wheel(wirecov_dist_dir, pattern="pgdorm_wirecov-*.whl"),
+        overlay_wc,
+        prefix="pgdorm_wirecov/_pgdorm_wirecov",
+    )
     test_bins = run_instrumented_cargo_tests(work_dir / "rust-prof")
-    write_manifest(work_dir / MANIFEST_NAME, CovManifest(so_path=so_path, test_bins=test_bins))
+    write_manifest(
+        work_dir / MANIFEST_NAME,
+        CovManifest(so_path=so_path, test_bins=test_bins, extra_so_paths=(wc_so_path,)),
+    )
     print(
         f"Prepared cross-FFI coverage overlay "
-        f"({len(test_bins)} Rust test binaries + {so_path.name})."
+        f"({len(test_bins)} Rust test binaries + {so_path.name} + {wc_so_path.name})."
     )
     return 0
 
@@ -300,7 +351,7 @@ def _cmd_combine(work_dir: Path, *, budget_path: Path, update_budget: bool) -> i
     tools = locate_llvm_tools()
     report = build_combined_report(
         prof_dir=work_dir / "rust-prof",
-        objects=(manifest.so_path, *manifest.test_bins),
+        objects=(manifest.so_path, *manifest.extra_so_paths, *manifest.test_bins),
         tools=tools,
     )
     return _evaluate_combined(report, budget_path=budget_path, update_budget=update_budget)
@@ -310,6 +361,7 @@ def _cmd_combine_ci(
     cov_wheel_dir: Path,
     profraw_dir: Path,
     *,
+    wirecov_wheel_dir: Path | None = None,
     budget_path: Path,
     update_budget: bool,
 ) -> int:
@@ -317,11 +369,20 @@ def _cmd_combine_ci(
     abs_profraw_dir = profraw_dir.resolve()
     tools = locate_llvm_tools()
     with tempfile.TemporaryDirectory(prefix="pgdorm-ci-ffi-") as tmp:
-        so_path = extract_so_from_wheel(_find_wheel(abs_wheel_dir), Path(tmp))
+        tmp_path = Path(tmp)
+        so_paths: list[Path] = [extract_so_from_wheel(_find_wheel(abs_wheel_dir), tmp_path)]
+        if wirecov_wheel_dir is not None:
+            so_paths.append(
+                extract_so_from_wheel(
+                    _find_wheel(wirecov_wheel_dir.resolve(), pattern="pgdorm_wirecov-*.whl"),
+                    tmp_path,
+                    prefix="pgdorm_wirecov/_pgdorm_wirecov",
+                )
+            )
         test_bins = run_instrumented_cargo_tests(abs_profraw_dir)
         report = build_combined_report(
             prof_dir=abs_profraw_dir,
-            objects=(so_path, *test_bins),
+            objects=(*so_paths, *test_bins),
             tools=tools,
         )
     return _evaluate_combined(report, budget_path=budget_path, update_budget=update_budget)
@@ -359,6 +420,10 @@ def _cli_combine_ci(
     *,
     cov_wheel_dir: Annotated[Path, Parameter(help="Directory containing instrumented wheel.")],
     profraw_dir: Annotated[Path, Parameter(help="Directory containing pytest .profraw files.")],
+    wirecov_wheel_dir: Annotated[
+        Path | None,
+        Parameter(help="Optional directory containing instrumented pgdorm-wirecov wheel."),
+    ] = None,
     budget: Annotated[Path, Parameter(help="Path to budget.toml.")] = DEFAULT_BUDGET,
     update_budget: Annotated[
         bool, Parameter(negative="", help="Ratchet budget floors to current coverage.")
@@ -368,6 +433,7 @@ def _cli_combine_ci(
     return _cmd_combine_ci(
         cov_wheel_dir,
         profraw_dir,
+        wirecov_wheel_dir=wirecov_wheel_dir,
         budget_path=budget,
         update_budget=ratchet,
     )

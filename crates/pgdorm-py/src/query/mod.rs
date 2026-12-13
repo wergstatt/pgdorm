@@ -167,6 +167,7 @@ impl PyCompiledQuery {
         let stmt = UpdateStmt {
             schema: spec.schema,
             table: spec.table,
+            table_alias: None,
             sets,
             from: parse_from_tables(spec.from_tables),
             filter: spec.filter.map(|e| e.inner),
@@ -192,6 +193,7 @@ impl PyCompiledQuery {
         let stmt = DeleteStmt {
             schema,
             table,
+            table_alias: None,
             using: parse_from_tables(using_tables),
             filter: filter.map(|e| e.inner),
             returning: parse_returning_items(returning.unwrap_or_default())?,

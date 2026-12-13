@@ -60,6 +60,7 @@ pub(crate) struct SqlWriter {
     cacheable: bool,
     pub(crate) requires_pg19: bool,
     pub(crate) default_schema: Option<String>,
+    pub(crate) preserve_unqualified: bool,
     pub(crate) table_aliases: Vec<(String, &'static str)>,
     pub(crate) cte_names: Vec<String>,
     pub(crate) group_by_cache: Vec<(Expr, Option<String>)>,
@@ -78,6 +79,7 @@ impl SqlWriter {
             cacheable: true,
             requires_pg19: false,
             default_schema: None,
+            preserve_unqualified: false,
             table_aliases: Vec::new(),
             cte_names: Vec::new(),
             group_by_cache: Vec::new(),
@@ -87,6 +89,15 @@ impl SqlWriter {
     /// Taint this query so the wire layer never stores it in the prepared-statement LRU cache.
     pub(crate) fn mark_uncacheable(&mut self) {
         self.cacheable = false;
+    }
+
+    /// Replace `default_schema` unless `preserve_unqualified` keeps unqualified tables on `search_path`.
+    pub(crate) fn replace_default_schema(&mut self, schema: Option<String>) -> Option<String> {
+        if self.preserve_unqualified {
+            self.default_schema.clone()
+        } else {
+            std::mem::replace(&mut self.default_schema, schema)
+        }
     }
 
     fn push_indent(&mut self) {
@@ -220,7 +231,10 @@ impl SqlWriter {
         elem_type: &PgType,
         slot: Option<String>,
     ) {
-        if elem_type.uses_text_param_format() {
+        if matches!(elem_type, PgType::Unknown) {
+            let arr_ty = PgType::Array(Box::new(PgType::Unknown));
+            self.push_bind(value, arr_ty, slot);
+        } else if elem_type.uses_text_param_format() {
             let bind_ty = PgType::Array(Box::new(PgType::Text));
             let bound_val = match value {
                 Value::Array(_, items) => Value::Array(PgType::Text, items),
@@ -296,7 +310,7 @@ impl SqlWriter {
         self.push_str(")");
     }
 
-    pub(crate) fn write_returning(&mut self, returning: &[ReturningItem]) {
+    pub(crate) fn write_returning(&mut self, returning: &[ReturningItem], qualify: bool) {
         if returning.is_empty() {
             return;
         }
@@ -317,7 +331,7 @@ impl SqlWriter {
                 w.sql.push_str(&quote_ident(c));
             }
             ReturningItem::Expr { expr, alias } => {
-                w.write_expr(expr, 0, false);
+                w.write_expr(expr, 0, qualify);
                 if let Some(a) = alias {
                     w.push_str(" AS ");
                     w.sql.push_str(&quote_ident(a));
@@ -369,6 +383,9 @@ fn hash_pg_type(hasher: &mut SipHasher24, ty: &PgType) {
             hasher.write_u8(0xC0);
             hasher.write(&(name.len() as u64).to_le_bytes());
             hasher.write(name.as_bytes());
+        }
+        PgType::Unknown => {
+            hasher.write_u8(0xD0);
         }
         PgType::Array(inner) => {
             hasher.write_u8(0xA0);

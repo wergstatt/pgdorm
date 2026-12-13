@@ -822,6 +822,19 @@ FROM desk.guest;
 </details>
 <!-- /dorm:probes -->
 
+---
+
+## External PostgreSQL clients (`pgdorm-wirecov` & `pgdorm sql-cov`)
+
+Install the optional companion package **`pgdorm[wirecov]`** (`pgdorm-wirecov`) to measure structural SQL AST branch coverage for any non-`pgdorm` PostgreSQL client (C++ `libpq`/DuckLake, Go `pgx`, Rust `sqlx`, Python `psycopg`, `psql`) through a loopback PostgreSQL v3 wire proxy:
+
+```bash
+uv add "pgdorm[cli,wirecov]"
+pgdorm sql-cov --dsn "$DATABASE_URL" --report term-missing --report probes:probes.sql -- ./run_tests.sh
+```
+
+Or run the standalone binary (`pgdorm-wirecov --dsn "$DATABASE_URL" -- ./run_tests.sh`). Programmatically, import `ProxyStats` and `SqlCoverageProxy` from `pgdorm_wirecov`, wrap your test run in `async with SqlCoverageProxy(dsn, capture_probe_sql=True) as proxy:`, inspect `proxy.stats()`, and export `proxy.report().to_probes_sql()`.
+
 > [!NOTE]
 > **Also in `pgdorm`:** See [Chapter 20 — Moby's Test Lab](../story/20_testing_your_app.md) for the full zero-mock testing pyramid (`compile`, `trace`, `explain`, `to_svg_erd`, and `sql_coverage`), the [Probing Complex & Migration SQL Cookbook](../cookbook/probing_complex_and_migration_sql.md) for live shadow probes on multi-clause CTEs, `MERGE`, and `pgdorm.migrate` internals, and the [Typing & Testing Reference](../reference/typing-and-testing.md#sql_coverage) for every API signature.
 

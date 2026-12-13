@@ -114,6 +114,35 @@ pub enum ProbeSkipReason {
     SetReturningExpr(String),
     SkipLocked,
     NoAst,
+    /// SQL parser failed to parse a query/DML statement.
+    ParseError(String),
+    /// Statement parsed cleanly but uses a PostgreSQL construct not faithfully representable in `QueryAst`.
+    UnsupportedSql(String),
+}
+
+fn sanitize_single_line(raw: &str, max_chars: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(max_chars));
+    let mut prev_ws = false;
+    for ch in raw.chars() {
+        let mapped = if ch.is_control() || ch.is_whitespace() {
+            ' '
+        } else {
+            ch
+        };
+        if mapped == ' ' {
+            if prev_ws || out.is_empty() {
+                continue;
+            }
+            prev_ws = true;
+        } else {
+            prev_ws = false;
+        }
+        if out.chars().count() >= max_chars {
+            break;
+        }
+        out.push(mapped);
+    }
+    out.trim_end().to_owned()
 }
 
 impl ProbeSkipReason {
@@ -124,6 +153,8 @@ impl ProbeSkipReason {
             Self::SetReturningExpr(name) => format!("set_returning_expr:{name}"),
             Self::SkipLocked => "skip_locked".to_owned(),
             Self::NoAst => "no_ast".to_owned(),
+            Self::ParseError(msg) => format!("parse_error:{}", sanitize_single_line(msg, 120)),
+            Self::UnsupportedSql(kind) => format!("unsupported_sql:{kind}"),
         }
     }
 }

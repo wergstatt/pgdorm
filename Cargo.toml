@@ -5,11 +5,13 @@ members = [
     "crates/pgdorm-erd",
     "crates/pgdorm-compiler",
     "crates/pgdorm-wire",
+    "crates/pgdorm-wirecov",
     "crates/pgdorm-py",
+    "packages/pgdorm-wirecov",
 ]
 
 [workspace.package]
-version = "0.111.0"
+version = "0.112.0"
 edition = "2021"
 rust-version = "1.95"
 license = "MIT"
@@ -27,6 +29,7 @@ pgdorm-ir = { path = "crates/pgdorm-ir" }
 pgdorm-erd = { path = "crates/pgdorm-erd" }
 pgdorm-compiler = { path = "crates/pgdorm-compiler" }
 pgdorm-wire = { path = "crates/pgdorm-wire" }
+pgdorm-wirecov = { path = "crates/pgdorm-wirecov" }
 
 arrow-array = { version = "60.2", default-features = false, features = ["ffi"] }
 arrow-schema = { version = "60.2", default-features = false, features = ["ffi"] }
@@ -46,6 +49,7 @@ rustls-pki-types = "1"
 ryu = "1.0"
 sha2 = "0.11"
 siphasher = "1.0"
+sqlparser = { version = "0.64", default-features = false, features = ["std"] }
 thiserror = "2.0"
 tokio = { version = "1.44", features = ["io-util", "net", "rt-multi-thread", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

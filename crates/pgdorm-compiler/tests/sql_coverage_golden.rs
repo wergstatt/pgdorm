@@ -692,6 +692,7 @@ fn golden_dml_update_delete_insert_on_conflict_and_merge() {
     let upd_plain = QueryAst::Update(Box::new(UpdateStmt {
         schema: Some("dorm".into()),
         table: "room".into(),
+        table_alias: None,
         sets: vec![(
             "name".into(),
             UpdateValue::Param(Value::Text("A".into()), PgType::Text),
@@ -718,6 +719,7 @@ fn golden_dml_update_delete_insert_on_conflict_and_merge() {
     let upd = QueryAst::Update(Box::new(UpdateStmt {
         schema: Some("dorm".into()),
         table: "room".into(),
+        table_alias: None,
         sets: vec![(
             "name".into(),
             UpdateValue::Expr(func(
@@ -764,6 +766,7 @@ fn golden_dml_update_delete_insert_on_conflict_and_merge() {
     let del = QueryAst::Delete(Box::new(DeleteStmt {
         schema: Some("dorm".into()),
         table: "room".into(),
+        table_alias: None,
         using: vec![FromTable {
             schema: Some("dorm".into()),
             table: "booking".into(),
@@ -1013,6 +1016,7 @@ fn volatility_allowlist_pg_catalog_and_unprobeable_guards() {
             base: QueryAst::Delete(Box::new(DeleteStmt {
                 schema: Some("dorm".into()),
                 table: "room".into(),
+                table_alias: None,
                 using: Vec::new(),
                 filter: None,
                 returning: vec![ReturningItem::Column("room_id".into())],
@@ -1560,6 +1564,7 @@ fn slot_substitution_excluded_rewriting_and_stage_edge_cases() {
     let upd_s = QueryAst::Update(Box::new(UpdateStmt {
         schema: Some("dorm".into()),
         table: "room".into(),
+        table_alias: None,
         sets: vec![("capacity".into(), UpdateValue::Expr(p_slot()))],
         from: Vec::new(),
         filter: Some(Expr::Binary {
@@ -1575,6 +1580,7 @@ fn slot_substitution_excluded_rewriting_and_stage_edge_cases() {
     let del_s = QueryAst::Delete(Box::new(DeleteStmt {
         schema: Some("dorm".into()),
         table: "room".into(),
+        table_alias: None,
         using: Vec::new(),
         filter: Some(Expr::Binary {
             left: Box::new(col(Some("room"), "capacity")),
@@ -2368,6 +2374,7 @@ fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
     let upd = QueryAst::Update(Box::new(UpdateStmt {
         schema: Some("dorm".into()),
         table: "room".into(),
+        table_alias: None,
         sets: vec![
             (
                 "capacity".into(),
@@ -3921,6 +3928,7 @@ fn coverage_cte_lateral_shadowing_dml_ctes_multiranges_and_xact_id_safety() {
         main: QueryAst::Update(Box::new(UpdateStmt {
             schema: Some("dorm".into()),
             table: "booking".into(),
+            table_alias: None,
             sets: vec![(
                 "room_id".into(),
                 UpdateValue::Param(Value::Int4(1), PgType::Int4),
@@ -3952,6 +3960,7 @@ fn coverage_cte_lateral_shadowing_dml_ctes_multiranges_and_xact_id_safety() {
         main: QueryAst::Delete(Box::new(DeleteStmt {
             schema: Some("dorm".into()),
             table: "booking".into(),
+            table_alias: None,
             using: vec![FromTable {
                 schema: None,
                 table: "room".into(),

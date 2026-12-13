@@ -1,0 +1,30 @@
+---
+source: crates/pgdorm-compiler/tests/wire_sql_golden.rs
+expression: "render_golden_bundle(lat_q, &schema)"
+---
+=== CANONICAL SQL ===
+SELECT f.data_file_id, previous_delete.delete_file_id
+FROM ducklake_data_file AS f
+LEFT JOIN LATERAL (
+  SELECT DISTINCT ON (data_file_id) data_file_id, delete_file_id
+  FROM ducklake_delete_file
+  WHERE begin_snapshot <= $1
+  ORDER BY data_file_id ASC, begin_snapshot DESC
+) AS previous_delete USING (data_file_id)
+=== PARAM TYPES ===
+[Int4]
+=== PROBE ===
+SELECT ARRAY[
+  count(*) FILTER (WHERE previous_delete._cov_j0 IS NOT NULL) > 0,
+  count(*) FILTER (WHERE previous_delete._cov_j0 IS NULL) > 0
+]
+FROM ducklake_data_file AS f
+LEFT JOIN LATERAL (SELECT true AS _cov_j0, * FROM (
+  SELECT DISTINCT ON (data_file_id) data_file_id, delete_file_id
+  FROM ducklake_delete_file
+  WHERE begin_snapshot <= $1
+  ORDER BY data_file_id ASC, begin_snapshot DESC
+) AS _cov_lat) AS previous_delete USING (data_file_id)
+=== BRANCHES ===
+[0] join_match:matched:0 | LEFT JOIN previous_delete
+[1] join_match:unmatched:0 | LEFT JOIN previous_delete

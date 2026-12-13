@@ -129,7 +129,7 @@ variables:
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl
     - uv sync --locked --no-install-project --no-build --group dev
-    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl dist-wirecov/pgdorm_wirecov-*.whl
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -193,8 +193,8 @@ python-lint:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
     - uv sync --locked --no-install-project --no-build --group dev
   script:
-    - uv run --no-sync ruff check python tests examples tools bench
-    - uv run --no-sync ruff format --check python tests examples tools bench
+    - uv run --no-sync ruff check python packages/pgdorm-wirecov/python tests examples tools bench
+    - uv run --no-sync ruff format --check python packages/pgdorm-wirecov/python tests examples tools bench
     - uv run --no-sync python examples/_tools.py check
     - uv run --no-sync python tools/repo_hygiene.py
     - uv run --no-sync python tools/repo_lint.py
@@ -217,7 +217,7 @@ python-typecheck:
   stage: lint
   # Reads python/pgdorm/_pgdorm.pyi directly — no Rust compilation required.
   script:
-    - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/check.py bench/footprint.py bench/footprint_contenders.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py bench/orm_benchmarks/pgdorm_bench.py
+    - uv run --no-sync ty check --error unused-ignore-comment python packages/pgdorm-wirecov/python tests examples tools bench/check.py bench/footprint.py bench/footprint_contenders.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py bench/orm_benchmarks/pgdorm_bench.py
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -324,8 +324,8 @@ run-verify-suite:
       fi
   script:
     - cargo fmt --all -- --check
-    - cargo clippy --locked --workspace --exclude pgdorm-py --all-targets -- -D warnings
-    - PYO3_CROSS_PYTHON_VERSION=3.15 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython cargo clippy --locked -p pgdorm-py --lib -- -D warnings
+    - cargo clippy --locked --workspace --exclude pgdorm-py --exclude pgdorm-wirecov-py --all-targets -- -D warnings
+    - PYO3_CROSS_PYTHON_VERSION=3.15 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython cargo clippy --locked -p pgdorm-py -p pgdorm-wirecov-py --lib -- -D warnings
     - |
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
         git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --depth=50 || true
@@ -349,6 +349,7 @@ rust-checks:
     - <<: *is-mr
       changes:
         - crates/**/*
+        - packages/**/*
         - Cargo.toml
         - Cargo.lock
         - rust-toolchain.toml
@@ -381,13 +382,19 @@ build-dev-wheel:
     - uvx --python 3.15 maturin sdist --out dist
     - uvx --python 3.15 maturin build --locked --out dist
     - CARGO_TARGET_DIR=target/llvm-cov-ffi RUSTFLAGS="-C instrument-coverage" uvx --python 3.15 maturin build --locked --out dist-cov
-    - ls -lh dist/ dist-cov/
+    - uvx --python 3.15 maturin sdist -m packages/pgdorm-wirecov/Cargo.toml --out dist-wirecov
+    - uvx --python 3.15 maturin build --locked -m packages/pgdorm-wirecov/Cargo.toml --out dist-wirecov
+    - CARGO_TARGET_DIR=target/llvm-cov-ffi RUSTFLAGS="-C instrument-coverage" uvx --python 3.15 maturin build --locked -m packages/pgdorm-wirecov/Cargo.toml --out dist-wirecov-cov
+    - ls -lh dist/ dist-cov/ dist-wirecov/ dist-wirecov-cov/
   artifacts:
     name: "pgdorm-dev-wheel-${CI_COMMIT_SHORT_SHA}"
     paths:
       - dist/*.tar.gz
       - dist/*.whl
       - dist-cov/*.whl
+      - dist-wirecov/*.tar.gz
+      - dist-wirecov/*.whl
+      - dist-wirecov-cov/*.whl
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -476,6 +483,61 @@ build-wheel-linux-aarch64:
   rules:
     - *is-default-or-release-branch
 
+build-wirecov-sdist:
+  extends: .release-package
+  image: "${RUST_IMAGE}"
+  before_script:
+    - !reference [.rust-toolchain, before_script]
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
+  script:
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uvx --python 3.15 maturin sdist -m packages/pgdorm-wirecov/Cargo.toml --out dist-wirecov
+    - ls -lh dist-wirecov/
+  artifacts:
+    name: "pgdorm-wirecov-sdist-${RELEASE_TAG}"
+    paths:
+      - dist-wirecov/*.tar.gz
+  rules:
+    - *is-default-or-release-branch
+
+build-wirecov-wheel-linux-x86_64:
+  extends: .maturin-release-base
+  script:
+    - PY315="/tmp/maturin-venv/bin/python"
+    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip -m packages/pgdorm-wirecov/Cargo.toml --target x86_64-unknown-linux-gnu --zig --manylinux 2_28 -i python3.15 --out dist-wirecov
+    - ls -lh dist-wirecov/
+  artifacts:
+    name: "pgdorm-wirecov-wheel-linux-x86_64-${RELEASE_TAG}"
+    paths:
+      - dist-wirecov/*.whl
+  rules:
+    - *is-default-or-release-branch
+
+build-wirecov-wheel-linux-aarch64:
+  extends: .maturin-release-base
+  before_script:
+    - !reference [.rust-toolchain, before_script]
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
+    - rustup target add aarch64-unknown-linux-gnu
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv python install 3.15
+    - uv venv /tmp/maturin-venv --python 3.15
+    - uv pip install --python /tmp/maturin-venv/bin/python maturin ziglang
+    - ln -sf "$(/tmp/maturin-venv/bin/python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent / "zig")')" /usr/local/bin/zig
+    - zig version
+  script:
+    - PY315="/tmp/maturin-venv/bin/python"
+    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip -m packages/pgdorm-wirecov/Cargo.toml --target aarch64-unknown-linux-gnu --zig --manylinux 2_28 -i python3.15 --out dist-wirecov
+    - ls -lh dist-wirecov/
+  artifacts:
+    name: "pgdorm-wirecov-wheel-linux-aarch64-${RELEASE_TAG}"
+    paths:
+      - dist-wirecov/*.whl
+  rules:
+    - *is-default-or-release-branch
+
 # Optional macOS arm64 wheel (uncomment when attaching a self-hosted Mac runner or using GitLab OSS Program):
 # build-wheel-macos-arm64:
 #   stage: build
@@ -508,7 +570,7 @@ unit-and-architecture:
       policy: pull
   script:
     - uv sync --locked --no-install-project --no-build --group dev
-    - uv pip install --python .venv/bin/python --no-deps dist-cov/pgdorm-*.whl
+    - uv pip install --python .venv/bin/python --no-deps dist-cov/pgdorm-*.whl dist-wirecov-cov/pgdorm_wirecov-*.whl
     - mkdir -p rust-prof
     - COVERAGE_FILE=unit.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/unit-%p-%m.profraw" uv run --no-sync pytest -m "unit or typing or architecture" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --junitxml=junit-unit.xml
   artifacts:
@@ -529,7 +591,7 @@ wheel-smoke-test:
     - job: build-dev-wheel
       artifacts: true
   script:
-    - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode dev
+    - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode dev --wirecov-dist-dir dist-wirecov
     - uv venv /tmp/smoke --python 3.15
     - uv pip install --python /tmp/smoke/bin/python dist/pgdorm-*.whl
     - /tmp/smoke/bin/python -c "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; print('pgdorm', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
@@ -537,9 +599,13 @@ wheel-smoke-test:
     - whl=$(echo dist/pgdorm-*.whl) && uv pip install --python /tmp/smoke/bin/python "${whl}[cli]"
     - /tmp/smoke/bin/pgdorm --help
     - /tmp/smoke/bin/python -c "import sys, pgdorm, cyclopts; assert 'pydantic' not in sys.modules"
+    - uv pip install --python /tmp/smoke/bin/python --no-deps dist-wirecov/pgdorm_wirecov-*.whl
+    - 'out=$(/tmp/smoke/bin/pgdorm --help) && printf "%s\n" "$out" | grep "sql-cov" >/dev/null'
+    - /tmp/smoke/bin/pgdorm-wirecov --help
+    - /tmp/smoke/bin/python -c "import pgdorm_wirecov; from pgdorm_wirecov import ProxyStats, SqlCoverageProxy; print('pgdorm-wirecov', pgdorm_wirecov.__version__)"
     - uv venv /tmp/smoke-ft --python 3.15t
-    - uv pip install --python /tmp/smoke-ft/bin/python dist/pgdorm-*.whl
-    - /tmp/smoke-ft/bin/python -c "import sys, pgdorm; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__)"
+    - uv pip install --python /tmp/smoke-ft/bin/python dist/pgdorm-*.whl dist-wirecov/pgdorm_wirecov-*.whl
+    - /tmp/smoke-ft/bin/python -c "import sys, pgdorm, pgdorm_wirecov; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__, pgdorm_wirecov.__version__)"
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -557,23 +623,33 @@ release-smoke-test:
       artifacts: true
     - job: build-wheel-linux-aarch64
       artifacts: true
+    - job: build-wirecov-sdist
+      artifacts: true
+    - job: build-wirecov-wheel-linux-x86_64
+      artifacts: true
+    - job: build-wirecov-wheel-linux-aarch64
+      artifacts: true
   script:
-    - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode release
+    - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode release --wirecov-dist-dir dist-wirecov
     - uv venv /tmp/rel-smoke --python 3.15
     - uv pip install --python /tmp/rel-smoke/bin/python dist/pgdorm-*x86_64.whl
     - /tmp/rel-smoke/bin/python -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules"
     - whl=$(echo dist/pgdorm-*x86_64.whl) && uv pip install --python /tmp/rel-smoke/bin/python "${whl}[cli]"
     - /tmp/rel-smoke/bin/pgdorm --help
+    - uv pip install --python /tmp/rel-smoke/bin/python --no-deps dist-wirecov/pgdorm_wirecov-*x86_64.whl
+    - 'out=$(/tmp/rel-smoke/bin/pgdorm --help) && printf "%s\n" "$out" | grep "sql-cov" >/dev/null'
+    - /tmp/rel-smoke/bin/pgdorm-wirecov --help
+    - /tmp/rel-smoke/bin/python -c "import os, pgdorm_wirecov; assert pgdorm_wirecov.__version__ == os.environ['RELEASE_VERSION']"
     - uv venv /tmp/rel-smoke-ft --python 3.15t
-    - uv pip install --python /tmp/rel-smoke-ft/bin/python dist/pgdorm-*x86_64.whl
-    - /tmp/rel-smoke-ft/bin/python -c "import sys, pgdorm; assert sys._is_gil_enabled() is False"
+    - uv pip install --python /tmp/rel-smoke-ft/bin/python dist/pgdorm-*x86_64.whl dist-wirecov/pgdorm_wirecov-*x86_64.whl
+    - /tmp/rel-smoke-ft/bin/python -c "import sys, pgdorm, pgdorm_wirecov; assert sys._is_gil_enabled() is False"
   rules:
     - *is-default-or-release-branch
 
 integration-pg19:
   extends: .integration-base
   script:
-    - uv pip install --python .venv/bin/python --reinstall --no-deps dist-cov/pgdorm-*.whl
+    - uv pip install --python .venv/bin/python --reinstall --no-deps dist-cov/pgdorm-*.whl dist-wirecov-cov/pgdorm_wirecov-*.whl
     - mkdir -p rust-prof
     - COVERAGE_FILE=integration.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/integration-%p-%m.profraw" uv run --no-sync pytest -n 4 --pg=19 -m integration --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=0 --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=term-missing --pgdorm-sql-cov-report=json:sql-integration.json --junitxml=junit-pg19.xml -v
   artifacts:
@@ -619,7 +695,7 @@ docs-examples:
       SQL
     - psql "postgresql://postgres:pgdorm_test_password@postgres:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"
     - uv sync --locked --no-install-project --no-build --group dev --group docs
-    - uv pip install --python .venv/bin/python --no-deps dist-cov/pgdorm-*.whl
+    - uv pip install --python .venv/bin/python --no-deps dist-cov/pgdorm-*.whl dist-wirecov-cov/pgdorm_wirecov-*.whl
   script:
     - mkdir -p rust-prof
     - COVERAGE_FILE=docs.cov LLVM_PROFILE_FILE="${CI_PROJECT_DIR}/rust-prof/docs-%p-%m.profraw" uv run --no-sync pytest -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=json:sql-docs.json --junitxml=junit-docs.xml -v
@@ -682,7 +758,7 @@ rust-coverage-combine:
         curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
       fi
   script:
-    - uv run --no-project --with cyclopts python3 tools/rust_cov_ffi.py combine-ci --cov-wheel-dir dist-cov --profraw-dir rust-prof
+    - uv run --no-project --with cyclopts python3 tools/rust_cov_ffi.py combine-ci --cov-wheel-dir dist-cov --wirecov-wheel-dir dist-wirecov-cov --profraw-dir rust-prof
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -712,7 +788,7 @@ sql-coverage-combine:
       artifacts: true
   before_script:
     - uv sync --locked --no-install-project --no-build --group dev
-    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl dist-wirecov/pgdorm_wirecov-*.whl
   script:
     - uv run --no-sync python tools/sql_cov_combine.py sql-docs.json sql-integration.json sql-pgbouncer.json --base-dir "${CI_PROJECT_DIR}" --json-out sql-combined.json --lcov-out sql-coverage.lcov --cobertura-out sql-coverage.xml --codequality-out gl-sql-cov-codequality.json --fail-on-unprobeable
   coverage: '/TOTAL: \d+\/\d+ branches \((\d+(?:\.\d+)?)%\)/'
@@ -736,7 +812,7 @@ bench-regression:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client
     - psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 -c "CREATE ROLE bench_rls_user NOLOGIN NOBYPASSRLS;"
     - uv sync --locked --no-install-project --no-build --group dev
-    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl dist-wirecov/pgdorm_wirecov-*.whl
   script:
     - uv run --no-sync python -m bench.check
   rules:
@@ -856,5 +932,47 @@ gitlab-release:
     ref: "$CI_COMMIT_SHA"
     name: "pgdorm $RELEASE_TAG"
     description: "./release_notes.md"
+  rules:
+    - *is-default-or-release-branch
+
+publish-pypi-wirecov:
+  image: "${UV_IMAGE}"
+  stage: publish
+  interruptible: false
+  needs:
+    - job: verify-release
+      artifacts: true
+    - job: run-verify-suite
+    - job: security-audit
+    - job: build-wirecov-sdist
+      artifacts: true
+    - job: build-wirecov-wheel-linux-x86_64
+      artifacts: true
+    - job: build-wirecov-wheel-linux-aarch64
+      artifacts: true
+    - job: release-smoke-test
+    - job: publish-pypi
+      artifacts: false
+  environment:
+    name: pypi-wirecov
+    url: https://pypi.org/project/pgdorm-wirecov/
+  id_tokens:
+    PYPI_ID_TOKEN:
+      aud: pypi
+    SIGSTORE_ID_TOKEN:
+      aud: sigstore
+  script:
+    - ls -lh dist-wirecov/
+    - (cd dist-wirecov && sha256sum *.whl *.tar.gz > ../SHA256SUMS-wirecov)
+    - cat SHA256SUMS-wirecov
+    - uvx twine check dist-wirecov/*.whl dist-wirecov/*.tar.gz
+    - uvx --python 3.14 --no-build pypi-attestations sign dist-wirecov/*.whl dist-wirecov/*.tar.gz
+    - ls -lh dist-wirecov/*.publish.attestation
+    - for f in dist-wirecov/*.whl dist-wirecov/*.tar.gz; do test -s "${f}.publish.attestation"; done
+    - uv publish --trusted-publishing always dist-wirecov/*
+  artifacts:
+    paths:
+      - SHA256SUMS-wirecov
+      - dist-wirecov/*.publish.attestation
   rules:
     - *is-default-or-release-branch

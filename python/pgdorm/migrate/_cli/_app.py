@@ -1,4 +1,5 @@
 import asyncio
+import importlib.metadata
 import json
 import os
 import sys
@@ -45,7 +46,16 @@ lazy from pgdorm.migrate._assimilate import (
     scaffold_from_db,
     suggest_adoption_with_options,
 )
-lazy from pgdorm.migrate._cli._parser import parse_cli_args
+lazy from pgdorm.migrate._cli._parser import ParsedCli, get_cli_app, parse_cli_args
+
+_LOADED_CLI_PLUGINS: set[str] = set()
+
+
+def _load_cli_plugins(app: object) -> None:
+    for ep in importlib.metadata.entry_points(group="pgdorm.cli"):
+        if ep.name not in _LOADED_CLI_PLUGINS:
+            ep.load()(app)
+            _LOADED_CLI_PLUGINS.add(ep.name)
 
 
 def _effective_ignore_tables(
@@ -310,6 +320,7 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
 
 async def run_cli(argv: Sequence[str]) -> int:
     try:
+        _load_cli_plugins(get_cli_app())
         parsed = parse_cli_args(list(argv))
     except ModuleNotFoundError as exc:  # pragma: no cover - verified without [cli] in wheel smoke
         if exc.name == "cyclopts":
@@ -320,7 +331,11 @@ async def run_cli(argv: Sequence[str]) -> int:
             )
             return 1
         raise
-    return 0 if parsed is None else await _dispatch(parsed.common, parsed.cmd)
+    if parsed is None:
+        return 0
+    if isinstance(parsed, ParsedCli):
+        return await _dispatch(parsed.common, parsed.cmd)
+    return await parsed
 
 
 def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - console entrypoint

@@ -79,12 +79,53 @@ fn collect_nd_array<'a>(
     }
 }
 
+fn push_text_array_item(item: &Value, out: &mut String) -> Result<(), WireError> {
+    match item {
+        Value::Null => out.push_str("NULL"),
+        Value::Text(s) => {
+            out.push('"');
+            for ch in s.chars() {
+                if ch == '"' || ch == '\\' {
+                    out.push('\\');
+                }
+                out.push(ch);
+            }
+            out.push('"');
+        }
+        Value::Array(_, sub) => write_text_array_literal(sub, out)?,
+        other => {
+            return Err(WireError::Codec(format!(
+                "unsupported element in unknown-typed text array: {other:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn write_text_array_literal(items: &[Value], out: &mut String) -> Result<(), WireError> {
+    out.push('{');
+    for (idx, item) in items.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        push_text_array_item(item, out)?;
+    }
+    out.push('}');
+    Ok(())
+}
+
 pub(super) fn encode_array(
     elem_ty: &PgType,
     items: &[Value],
     buf: &mut BytesMut,
 ) -> Result<(), WireError> {
     let leaf_ty = leaf_elem_type(elem_ty);
+    if matches!(leaf_ty, PgType::Unknown) {
+        let mut out = String::with_capacity(items.len() * 8 + 2);
+        write_text_array_literal(items, &mut out)?;
+        buf.put_slice(out.as_bytes());
+        return Ok(());
+    }
     let wire_elem_oid = match leaf_ty {
         PgType::Custom(_) => PgType::Text.pg_oid(),
         PgType::Varchar(_) => oid::VARCHAR,
@@ -278,5 +319,38 @@ mod tests {
         buf[8..12].copy_from_slice(&oid::BPCHAR.to_be_bytes());
         let decoded_bpchar = decode_value(&buf, oid::BPCHAR_ARRAY).unwrap();
         assert_eq!(decoded_bpchar, decoded_varchar);
+    }
+
+    #[test]
+    fn unknown_array_encodes_as_pg_text_array_literal() {
+        let arr = Value::Array(
+            PgType::Unknown,
+            vec![
+                Value::Text("r".into()),
+                Value::Text("a\"b\\c".into()),
+                Value::Null,
+                Value::Text("".into()),
+            ],
+        );
+        let mut buf = BytesMut::new();
+        encode_value(&arr, &mut buf).unwrap();
+        assert_eq!(
+            std::str::from_utf8(&buf).unwrap(),
+            r#"{"r","a\"b\\c",NULL,""}"#
+        );
+        let nested = Value::Array(
+            PgType::Array(Box::new(PgType::Unknown)),
+            vec![Value::Array(PgType::Unknown, vec![Value::Text("x".into())])],
+        );
+        buf.clear();
+        encode_value(&nested, &mut buf).unwrap();
+        assert_eq!(std::str::from_utf8(&buf).unwrap(), r#"{{"x"}}"#);
+        let bad = Value::Array(PgType::Unknown, vec![Value::Int4(1)]);
+        buf.clear();
+        assert!(encode_value(&bad, &mut buf).is_err());
+        let empty = Value::Array(PgType::Unknown, vec![]);
+        buf.clear();
+        encode_value(&empty, &mut buf).unwrap();
+        assert_eq!(std::str::from_utf8(&buf).unwrap(), "{}");
     }
 }

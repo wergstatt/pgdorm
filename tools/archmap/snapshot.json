@@ -64,6 +64,34 @@
         "pgdorm-ir"
       ],
       "name": "pgdorm-wire"
+    },
+    {
+      "external": [
+        "bytes",
+        "itoa",
+        "parking_lot",
+        "postgres-protocol",
+        "sqlparser",
+        "tokio"
+      ],
+      "internal": [
+        "pgdorm-compiler",
+        "pgdorm-ir",
+        "pgdorm-wire"
+      ],
+      "name": "pgdorm-wirecov"
+    },
+    {
+      "external": [
+        "pyo3"
+      ],
+      "internal": [
+        "pgdorm-compiler",
+        "pgdorm-ir",
+        "pgdorm-wire",
+        "pgdorm-wirecov"
+      ],
+      "name": "pgdorm-wirecov-py"
     }
   ],
   "python": {

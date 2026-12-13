@@ -39,7 +39,16 @@ pub fn compile_coverage_probe(
     ast: &QueryAst,
     schema: &SchemaNullability,
 ) -> Result<CoverageProbe, ProbeSkipReason> {
-    compile_coverage_probe_inner(ast, schema)
+    compile_coverage_probe_inner(ast, schema, false)
+}
+
+/// Compile a coverage probe for lowered external wire SQL, leaving unqualified relations
+/// unqualified so PostgreSQL resolves `pg_temp` and session `search_path` identically to the wire.
+pub fn compile_wire_coverage_probe(
+    ast: &QueryAst,
+    schema: &SchemaNullability,
+) -> Result<CoverageProbe, ProbeSkipReason> {
+    compile_coverage_probe_inner(ast, schema, true)
 }
 
 /// Compile a structural SQL AST coverage probe, substituting any bound prepared-query slots first.
@@ -49,15 +58,16 @@ pub fn compile_coverage_probe_with_slots(
     slots: &HashMap<String, Value>,
 ) -> Result<CoverageProbe, ProbeSkipReason> {
     if slots.is_empty() {
-        return compile_coverage_probe_inner(ast, schema);
+        return compile_coverage_probe_inner(ast, schema, false);
     }
     let resolved = substitute_slots_in_ast(ast, slots);
-    compile_coverage_probe_inner(&resolved, schema)
+    compile_coverage_probe_inner(&resolved, schema, false)
 }
 
 fn compile_coverage_probe_inner(
     ast: &QueryAst,
     schema: &SchemaNullability,
+    preserve_unqualified: bool,
 ) -> Result<CoverageProbe, ProbeSkipReason> {
     check_probe_safety(ast, schema)?;
 
@@ -68,7 +78,7 @@ fn compile_coverage_probe_inner(
     let static_attempted_rows = collect_ast_probe(ast, schema, &mut catalog, &mut plan);
     let needs_attempted_count = plan.attempted_count_source.is_some();
 
-    let (probe_query, sql_branch_indices) = match emit_probe_plan(&plan) {
+    let (probe_query, sql_branch_indices) = match emit_probe_plan(&plan, preserve_unqualified) {
         Some((q, idxs)) => (Some(q), idxs),
         None => (None, Vec::new()),
     };
@@ -233,6 +243,9 @@ fn expr_has_row_lock(expr: &Expr) -> bool {
                 })
         }
         Expr::AtTimeZone { expr, tz } => expr_has_row_lock(expr) || expr_has_row_lock(tz),
+        Expr::InList { expr, list, .. } => {
+            expr_has_row_lock(expr) || list.iter().any(expr_has_row_lock)
+        }
         Expr::EqAny { expr, .. }
         | Expr::EqAnySlot { expr, .. }
         | Expr::NeAll { expr, .. }
@@ -241,13 +254,16 @@ fn expr_has_row_lock(expr: &Expr) -> bool {
         | Expr::IsNull(expr)
         | Expr::IsNotNull(expr)
         | Expr::Not(expr)
+        | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
         | Expr::Extract { source: expr, .. } => expr_has_row_lock(expr),
         Expr::Tuple(items) => items.iter().any(expr_has_row_lock),
         Expr::Column { .. }
         | Expr::Param { .. }
         | Expr::ParamSlot { .. }
+        | Expr::Null
         | Expr::Star
+        | Expr::QualifiedStar(_)
         | Expr::Excluded(_)
         | Expr::TableRow(_) => false,
     }

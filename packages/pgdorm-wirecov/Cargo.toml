@@ -1,0 +1,24 @@
+[package]
+name = "pgdorm-wirecov-py"
+description = "PyO3 abi3t-py315 Python bindings for pgdorm-wirecov (PG v3 wire SQL coverage proxy)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lib]
+name = "_pgdorm_wirecov"
+crate-type = ["cdylib"]
+
+[dependencies]
+pgdorm-compiler.workspace = true
+pgdorm-ir.workspace = true
+pgdorm-wire.workspace = true
+pgdorm-wirecov.workspace = true
+pyo3.workspace = true
+pyo3-async-runtimes.workspace = true
+
+[lints]
+workspace = true

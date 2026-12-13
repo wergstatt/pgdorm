@@ -293,6 +293,8 @@ pub(crate) fn hoist_windows(expr: &Expr, hoisted: &mut Vec<(String, Expr)>) -> E
         | Expr::IsNull(_)
         | Expr::IsNotNull(_)
         | Expr::Not(_)
+        | Expr::UnaryMinus(_)
+        | Expr::InList { .. }
         | Expr::Tuple(_)
         | Expr::Cast { .. }
         | Expr::Extract { .. }
@@ -314,6 +316,16 @@ fn hoist_windows_misc(expr: &Expr, hoisted: &mut Vec<(String, Expr)>) -> Expr {
         Expr::IsNull(e) => Expr::IsNull(Box::new(hoist_windows(e, hoisted))),
         Expr::IsNotNull(e) => Expr::IsNotNull(Box::new(hoist_windows(e, hoisted))),
         Expr::Not(e) => Expr::Not(Box::new(hoist_windows(e, hoisted))),
+        Expr::UnaryMinus(e) => Expr::UnaryMinus(Box::new(hoist_windows(e, hoisted))),
+        Expr::InList {
+            expr: e,
+            list,
+            negated,
+        } => Expr::InList {
+            expr: Box::new(hoist_windows(e, hoisted)),
+            list: list.iter().map(|i| hoist_windows(i, hoisted)).collect(),
+            negated: *negated,
+        },
         Expr::Tuple(items) => {
             Expr::Tuple(items.iter().map(|i| hoist_windows(i, hoisted)).collect())
         }

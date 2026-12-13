@@ -424,7 +424,7 @@ pub(crate) fn parse_pg_error(err: &ErrorResponseBody) -> WireError {
     WireError::Postgres(Box::new(pg))
 }
 
-pub(crate) fn parse_command_tag_rows(tag: &str) -> u64 {
+pub fn parse_command_tag_rows(tag: &str) -> u64 {
     tag.rsplit(' ')
         .next()
         .and_then(|n| n.parse::<u64>().ok())

@@ -6,21 +6,21 @@ repos:
       # ── Fast inner-loop gates (0 Docker, ~5s; also run on pre-push) ──────────────
       - id: ruff-check
         name: ruff check
-        entry: uv run --no-sync ruff check python tests examples tools bench
+        entry: uv run --no-sync ruff check python packages/pgdorm-wirecov/python tests examples tools bench
         language: system
         pass_filenames: false
         types: [python]
 
       - id: ruff-format
         name: ruff format --check
-        entry: uv run --no-sync ruff format --check python tests examples tools bench
+        entry: uv run --no-sync ruff format --check python packages/pgdorm-wirecov/python tests examples tools bench
         language: system
         pass_filenames: false
         types: [python]
 
       - id: ty-check
         name: ty typecheck (strict unused-ignore-comment)
-        entry: uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/check.py bench/footprint.py bench/footprint_contenders.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py bench/orm_benchmarks/pgdorm_bench.py
+        entry: uv run --no-sync ty check --error unused-ignore-comment python packages/pgdorm-wirecov/python tests examples tools bench/check.py bench/footprint.py bench/footprint_contenders.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py bench/orm_benchmarks/pgdorm_bench.py
         language: system
         pass_filenames: false
         types: [python]
@@ -44,7 +44,7 @@ repos:
         entry: sh -c 'uv lock --check && uv sync --dry-run --locked --no-install-project --no-build --all-groups --python-platform x86_64-manylinux_2_40 && uv sync --dry-run --locked --no-install-project --no-build --all-groups && PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo metadata --locked --format-version 1 > /dev/null'
         language: system
         pass_filenames: false
-        files: ^(Cargo\.toml|Cargo\.lock|crates/.*/Cargo\.toml|pyproject\.toml|uv\.lock)$
+        files: ^(Cargo\.toml|Cargo\.lock|crates/.*/Cargo\.toml|packages/.*/(Cargo|pyproject)\.toml|pyproject\.toml|uv\.lock)$
 
       - id: release-tool-tests
         name: pytest tools/ (release, repo hygiene & docsgen tests)
@@ -83,7 +83,7 @@ repos:
 
       - id: cargo-test
         name: cargo test (Rust unit, golden & TCP fault tests)
-        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo test --locked --workspace --exclude pgdorm-py'
+        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo test --locked --workspace --exclude pgdorm-py --exclude pgdorm-wirecov-py'
         language: system
         pass_filenames: false
         types: [rust]
