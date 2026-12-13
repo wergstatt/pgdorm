@@ -1,0 +1,15 @@
+[package]
+name = "pgdorm-erd"
+description = "Pure-Rust SVG Entity-Relationship Diagram renderer for pgdorm-ir schemas."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+pgdorm-ir.workspace = true
+
+[lints]
+workspace = true

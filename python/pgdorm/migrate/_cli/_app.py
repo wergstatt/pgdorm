@@ -7,16 +7,6 @@ from pathlib import Path
 from typing import assert_never
 
 from pgdorm._pgdorm import PostgresError
-from pgdorm.migrate._assimilate import (
-    AdoptionMap,
-    SuggestOptions,
-    analyze_onboarding,
-    audit_schema,
-    format_pg_error,
-    introspect_catalog_extras,
-    scaffold_from_db,
-    suggest_adoption_with_options,
-)
 from pgdorm.migrate._catalog import MigrationError, introspect_schema, introspect_schemas
 from pgdorm.migrate._cli._commands import (
     render_migration_output,
@@ -45,6 +35,16 @@ from pgdorm.migrate._cli._types import (
 )
 from pgdorm.migrate._plan import MigrationApp
 from pgdorm.runtime import Pool, doctor
+lazy from pgdorm.migrate._assimilate import (
+    AdoptionMap,
+    SuggestOptions,
+    analyze_onboarding,
+    audit_schema,
+    format_pg_error,
+    introspect_catalog_extras,
+    scaffold_from_db,
+    suggest_adoption_with_options,
+)
 lazy from pgdorm.migrate._cli._parser import parse_cli_args
 
 

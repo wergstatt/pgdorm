@@ -1,4 +1,4 @@
-<!-- archmap source sha256=26e2e811334d3db7b3b053812c960203ad47bd947136f4513d8a84b06a6d79b2 -->
+<!-- archmap source sha256=8338b617ed49d2722b12971685874772dbd675d5d2e4e801b032b727fcfcd21b -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 950.00 1436.00" role="img" aria-label="Module dependencies inside the five pgdorm.migrate sub-layers" style="max-width:1267px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -915,7 +915,7 @@
 <path fill="none" stroke="black" stroke-width="0.9" d="M512.55,-1265.29C514.3,-1260.23 516.45,-1253.97 518.42,-1248.24"/>
 <polygon fill="black" stroke="black" stroke-width="0.9" points="520.2,-1248.97 520.17,-1243.15 516.56,-1247.72 520.2,-1248.97"/>
 </g>
-<g class="edge e&#45;dep">
+<g class="edge e&#45;lazy">
 <title>pgdorm.migrate._cli._config&#45;&gt;pgdorm.migrate._assimilate</title>
 <path fill="none" stroke="black" stroke-width="0.9" d="M393.81,-1223.31C349.62,-1214.15 268.2,-1197.25 213.34,-1185.87"/>
 <polygon fill="black" stroke="black" stroke-width="0.9" points="213.9,-1184.02 208.12,-1184.79 213.12,-1187.79 213.9,-1184.02"/>

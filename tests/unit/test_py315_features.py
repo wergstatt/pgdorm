@@ -65,3 +65,24 @@ def test_lazy_imports_defer_migrate_and_pydantic_on_pgdorm_typing_import() -> No
         check=False,
     )
     assert res.returncode == 0, res.stderr
+
+
+def test_lazy_imports_defer_migrate_assimilate_until_accessed() -> None:
+    code = (
+        "import sys, pgdorm, pgdorm.migrate\n"
+        "loaded = [\n"
+        "    m for m in sys.modules\n"
+        "    if m == 'pgdorm.migrate._assimilate' or m.startswith('pgdorm.migrate._assimilate.')\n"
+        "]\n"
+        "assert not loaded, f'migrate._assimilate imported eagerly: {loaded}'\n"
+        "assert pgdorm.migrate.AdoptionMap.__name__ == 'AdoptionMap'\n"
+        "assert callable(pgdorm.migrate.audit_schema)\n"
+        "assert 'pgdorm.migrate._assimilate' in sys.modules\n"
+    )
+    res = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr

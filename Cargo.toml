@@ -2,13 +2,14 @@
 resolver = "2"
 members = [
     "crates/pgdorm-ir",
+    "crates/pgdorm-erd",
     "crates/pgdorm-compiler",
     "crates/pgdorm-wire",
     "crates/pgdorm-py",
 ]
 
 [workspace.package]
-version = "0.110.1"
+version = "0.110.2"
 edition = "2021"
 rust-version = "1.95"
 license = "MIT"
@@ -23,6 +24,7 @@ strip = true
 
 [workspace.dependencies]
 pgdorm-ir = { path = "crates/pgdorm-ir" }
+pgdorm-erd = { path = "crates/pgdorm-erd" }
 pgdorm-compiler = { path = "crates/pgdorm-compiler" }
 pgdorm-wire = { path = "crates/pgdorm-wire" }
 

@@ -4,6 +4,7 @@
 //! orthogonal Manhattan column-to-column routing with zero card crossings, `*_type` lookup
 //! badges + dedicated Lookup Types strip, light/dark theming with hex fallbacks, and `<title>`
 //! accessibility tooltips.
+#![cfg_attr(test, allow(clippy::unwrap_used))]
 
 mod cards;
 mod connectors;
@@ -17,7 +18,7 @@ mod tests;
 use std::collections::HashSet;
 use std::fmt::Write;
 
-use crate::schema::TableDef;
+use pgdorm_ir::schema::TableDef;
 
 use cards::{render_card, render_defs, render_legend};
 use connectors::{render_fk_connectors, render_fk_labels};

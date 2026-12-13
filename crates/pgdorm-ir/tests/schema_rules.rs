@@ -1,5 +1,6 @@
 use pgdorm_ir::{
-    auto_ix_ident, ColumnDef, ForeignKeyDef, PgType, ReferentialAction, TableDef, UniqueConstraint,
+    auto_ix_ident, ColumnDef, ForeignKeyDef, IndexColumnOrder, IndexDef, IndexMethod, IrError,
+    PartitionStrategy, PgType, ReferentialAction, TableDef, UniqueConstraint,
 };
 
 fn test_col(name: &str, pg_type: PgType, primary_key: bool, identity: bool) -> ColumnDef {
@@ -266,4 +267,200 @@ fn validates_sql_ident_paths_and_custom_pg_types() {
     );
     assert_eq!(format_inet_addr(2, 32, &[1, 2, 3], false), None);
     assert_eq!(format_inet_addr(9, 24, &[1, 2, 3, 4], false), None);
+}
+
+#[test]
+fn parses_and_formats_referential_actions() {
+    assert_eq!(
+        ReferentialAction::parse("no_action", vec![]),
+        Ok(ReferentialAction::NoAction)
+    );
+    assert_eq!(
+        ReferentialAction::parse("RESTRICT", vec![]),
+        Ok(ReferentialAction::Restrict)
+    );
+    assert_eq!(
+        ReferentialAction::parse("cascade", vec![]),
+        Ok(ReferentialAction::Cascade)
+    );
+    assert_eq!(
+        ReferentialAction::parse("SET DEFAULT", vec![]),
+        Ok(ReferentialAction::SetDefault)
+    );
+    assert_eq!(
+        ReferentialAction::parse("set_null", vec![]),
+        Ok(ReferentialAction::SetNull(vec![]))
+    );
+    assert_eq!(
+        ReferentialAction::parse("SET NULL (\"a\"\"b\", col2)", vec![]),
+        Ok(ReferentialAction::SetNull(vec![
+            "a\"b".into(),
+            "col2".into()
+        ]))
+    );
+    assert!(matches!(
+        ReferentialAction::parse("INVALID", vec![]),
+        Err(IrError::InvalidReferentialAction { .. })
+    ));
+
+    let actions = [
+        (ReferentialAction::NoAction, "NO ACTION", "no action"),
+        (ReferentialAction::Restrict, "RESTRICT", "restrict"),
+        (ReferentialAction::Cascade, "CASCADE", "cascade"),
+        (ReferentialAction::SetDefault, "SET DEFAULT", "set default"),
+        (ReferentialAction::SetNull(vec![]), "SET NULL", "set null"),
+        (
+            ReferentialAction::SetNull(vec!["a".into(), "b".into()]),
+            "SET NULL (a, b)",
+            "set null(a,b)",
+        ),
+    ];
+    for (act, sql, label) in actions {
+        assert_eq!(act.to_sql(), sql);
+        assert_eq!(act.short_label(), label);
+    }
+}
+
+#[test]
+fn parses_and_formats_index_and_partition_enums() {
+    for (raw, expected) in [
+        ("btree", IndexMethod::Btree),
+        ("GIN", IndexMethod::Gin),
+        ("gist", IndexMethod::Gist),
+        ("brin", IndexMethod::Brin),
+        ("hash", IndexMethod::Hash),
+    ] {
+        assert_eq!(IndexMethod::parse(raw), Some(expected));
+        assert_eq!(expected.as_sql(), raw.to_ascii_lowercase());
+    }
+    assert_eq!(IndexMethod::parse("spgist"), None);
+
+    for (raw, expected, sql) in [
+        ("", IndexColumnOrder::Asc, ""),
+        ("asc", IndexColumnOrder::Asc, ""),
+        ("desc", IndexColumnOrder::Desc, "DESC"),
+        (
+            "asc_nulls_first",
+            IndexColumnOrder::AscNullsFirst,
+            "ASC NULLS FIRST",
+        ),
+        (
+            "ASC NULLS LAST",
+            IndexColumnOrder::AscNullsLast,
+            "ASC NULLS LAST",
+        ),
+        (
+            "desc_nulls_first",
+            IndexColumnOrder::DescNullsFirst,
+            "DESC NULLS FIRST",
+        ),
+        (
+            "DESC NULLS LAST",
+            IndexColumnOrder::DescNullsLast,
+            "DESC NULLS LAST",
+        ),
+    ] {
+        assert_eq!(raw.parse::<IndexColumnOrder>(), Ok(expected));
+        assert_eq!(expected.as_sql(), sql);
+    }
+    assert!(matches!(
+        "sideways".parse::<IndexColumnOrder>(),
+        Err(IrError::InvalidIndexColumnOrder { .. })
+    ));
+
+    for (raw, expected, sql) in [
+        ("range", PartitionStrategy::Range, "RANGE"),
+        ("LIST", PartitionStrategy::List, "LIST"),
+        ("hash", PartitionStrategy::Hash, "HASH"),
+    ] {
+        assert_eq!(raw.parse::<PartitionStrategy>(), Ok(expected));
+        assert_eq!(expected.as_sql(), sql);
+    }
+    assert!(matches!(
+        "custom".parse::<PartitionStrategy>(),
+        Err(IrError::InvalidPartitionStrategy { .. })
+    ));
+}
+
+#[test]
+fn resolved_indexes_handles_pk_order_nullable_fk_unique_col_and_explicit_indexes() {
+    let mut nullable_col = test_col("parent_id", PgType::Int8, false, false);
+    nullable_col.nullable = true;
+    let mut unique_col = test_col("code_id", PgType::Int8, false, false);
+    unique_col.unique = true;
+
+    let mut disabled_fk = test_fk(
+        &["other_id"],
+        "other",
+        &["other_id"],
+        ReferentialAction::NoAction,
+    );
+    disabled_fk.auto_index = false;
+
+    let table = TableDef {
+        schema: Some("core".into()),
+        name: "item".into(),
+        columns: vec![
+            test_col("item_id", PgType::Int8, true, true),
+            nullable_col,
+            unique_col,
+            test_col("explicit_id", PgType::Int8, false, false),
+            test_col("other_id", PgType::Int8, false, false),
+        ],
+        pk_order: vec!["item_id".into()],
+        foreign_keys: vec![
+            test_fk(
+                &["parent_id"],
+                "item",
+                &["item_id"],
+                ReferentialAction::SetNull(vec![]),
+            ),
+            test_fk(
+                &["parent_id"],
+                "item",
+                &["item_id"],
+                ReferentialAction::NoAction,
+            ),
+            test_fk(
+                &["code_id"],
+                "code",
+                &["code_id"],
+                ReferentialAction::Restrict,
+            ),
+            test_fk(
+                &["explicit_id"],
+                "exp",
+                &["exp_id"],
+                ReferentialAction::Cascade,
+            ),
+            disabled_fk,
+        ],
+        unique_constraints: vec![],
+        indexes: vec![IndexDef {
+            name: "ix_item_explicit".into(),
+            columns: vec!["explicit_id".into()],
+            column_orders: vec![],
+            unique: false,
+            nulls_not_distinct: false,
+            where_sql: None,
+            method: IndexMethod::Btree,
+            opclass: None,
+            exprs: vec![],
+        }],
+        temporal_constraints: vec![],
+        checks: vec![],
+        partition_by: None,
+        temp_mode: None,
+        unlogged: false,
+    };
+
+    assert_eq!(table.primary_key_columns(), vec!["item_id"]);
+    let indexes = table.resolved_indexes();
+    assert_eq!(indexes.len(), 2);
+    assert_eq!(indexes[0].name, "ix_item_explicit");
+    assert_eq!(indexes[1].columns, vec!["parent_id"]);
+    assert_eq!(
+        indexes[1].where_sql.as_deref(),
+        Some("parent_id IS NOT NULL")
+    );
 }

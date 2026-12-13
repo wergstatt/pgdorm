@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::schema::TableDef;
+use pgdorm_ir::schema::TableDef;
 
 use super::graph::{build_layered_graph, is_lookup_table, EntityEdge, LayerSlot, TableIndex};
 use super::style::{

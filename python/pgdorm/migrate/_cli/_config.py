@@ -4,9 +4,9 @@ import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
-from pgdorm.migrate._assimilate import AdoptionMap
 from pgdorm.migrate._cli._types import PyprojectConfig
 from pgdorm.migrate._plan import MigrationApp
+lazy from pgdorm.migrate._assimilate import AdoptionMap
 
 
 def normalize_schemas(raw: Sequence[str]) -> tuple[str, ...]:

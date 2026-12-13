@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use crate::schema::{ForeignKeyDef, ReferentialAction, TableDef};
+use pgdorm_ir::schema::{ForeignKeyDef, ReferentialAction, TableDef};
 
 use super::layout::{CardLayout, ErdLayout, GutterSpan};
 use super::style::{CORNER_R, HEADER_H};

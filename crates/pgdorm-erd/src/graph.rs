@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::schema::{ForeignKeyDef, TableDef};
+use pgdorm_ir::schema::{ForeignKeyDef, TableDef};
 
 type TableKey<'a> = (Option<&'a str>, &'a str);
 

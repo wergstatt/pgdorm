@@ -148,17 +148,25 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | Crate | Workspace crates used | External dependencies |
 | :--- | :--- | :--- |
 | `pgdorm-compiler` | `pgdorm-ir` | `itoa`, `siphasher`, `thiserror` |
+| `pgdorm-erd` | `pgdorm-ir` | — |
 | `pgdorm-ir` | — | `sha2`, `thiserror`, `uuid` |
-| `pgdorm-py` | `pgdorm-compiler`, `pgdorm-ir`, `pgdorm-wire` | `arrow`, `parking_lot`, `pyo3`, `tokio`, `uuid` |
+| `pgdorm-py` | `pgdorm-compiler`, `pgdorm-erd`, `pgdorm-ir`, `pgdorm-wire` | `arrow`, `parking_lot`, `pyo3`, `tokio`, `uuid` |
 | `pgdorm-wire` | `pgdorm-compiler`, `pgdorm-ir` | `arrow`, `bytes`, `fallible-iterator`, `itoa`, `lru`, `parking_lot`, `postgres-protocol`, `rustls`, `ryu`, `sha2`, `thiserror`, `tokio`, `uuid` |
 <!-- /dorm:arch -->
 
 `cargo machete` reports no unused dependencies in the workspace.
 
 <details markdown="1">
-<summary><code>pgdorm-ir</code>: schema IR, types, values and the ERD renderer</summary>
+<summary><code>pgdorm-ir</code>: schema IR, types, and values</summary>
 
 ![Module dependencies inside the pgdorm-ir crate](../assets/art/diagrams/arch-rust-ir.svg)
+
+</details>
+
+<details markdown="1">
+<summary><code>pgdorm-erd</code>: pure-Rust SVG Entity-Relationship Diagram renderer</summary>
+
+![Module dependencies inside the pgdorm-erd crate](../assets/art/diagrams/arch-rust-erd.svg)
 
 </details>
 
