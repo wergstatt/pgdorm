@@ -392,6 +392,11 @@ impl PgTx {
             }
             self.maybe_restore_stream_timeout(restore).await;
         }
+        if let Some(mut copy_state) = self.active_copy_out.take() {
+            if let Ok(conn) = self.conn_mut() {
+                conn.drain_copy_out(&mut copy_state).await?;
+            }
+        }
         Ok(())
     }
 

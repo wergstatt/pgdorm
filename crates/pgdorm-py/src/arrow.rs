@@ -6,9 +6,13 @@ use arrow_array::ffi_stream::{FFI_ArrowArrayStream, RecordBatchStreamReader};
 use arrow_array::{RecordBatch, RecordBatchIterator};
 use arrow_schema::Schema;
 use parking_lot::Mutex;
+use pgdorm_wire::{PgArrowCopyStream, PgTx};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyCapsule;
+use tokio::sync::Mutex as AsyncMutex;
+
+use crate::errors::wire_err_to_py;
 
 const ARROW_STREAM_CAPSULE_NAME: &std::ffi::CStr = c"arrow_array_stream";
 
@@ -83,8 +87,83 @@ impl PyArrowStream {
     }
 }
 
-/// Consume any Python object implementing `__arrow_c_stream__` (Polars, PyArrow, DuckDB, ArrowStream).
-pub fn extract_arrow_batches(source: &Bound<'_, PyAny>) -> PyResult<Vec<RecordBatch>> {
+pub(crate) enum CopyStreamBackend {
+    Pool(Arc<AsyncMutex<PgArrowCopyStream>>),
+    Tx(Arc<AsyncMutex<PgTx>>),
+}
+
+#[pyclass(name = "RustArrowCopyStream")]
+pub struct PyArrowCopyStream {
+    backend: CopyStreamBackend,
+}
+
+impl PyArrowCopyStream {
+    pub(crate) fn from_pool(stream: PgArrowCopyStream) -> Self {
+        Self {
+            backend: CopyStreamBackend::Pool(Arc::new(AsyncMutex::new(stream))),
+        }
+    }
+
+    pub(crate) fn from_tx(tx: Arc<AsyncMutex<PgTx>>) -> Self {
+        Self {
+            backend: CopyStreamBackend::Tx(tx),
+        }
+    }
+}
+
+#[pymethods]
+impl PyArrowCopyStream {
+    fn next_batch<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        match &self.backend {
+            CopyStreamBackend::Pool(stream) => {
+                let s = Arc::clone(stream);
+                crate::spawn_py_future(py, async move {
+                    let batch = s.lock().await.next_batch().await.map_err(wire_err_to_py)?;
+                    Ok(batch.map(PyArrowStream::from_single_batch))
+                })
+            }
+            CopyStreamBackend::Tx(tx) => {
+                let t = Arc::clone(tx);
+                crate::spawn_py_future(py, async move {
+                    let batch = t
+                        .lock()
+                        .await
+                        .next_copy_arrow_batch()
+                        .await
+                        .map_err(wire_err_to_py)?;
+                    Ok(batch.map(PyArrowStream::from_single_batch))
+                })
+            }
+        }
+    }
+
+    fn close<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        match &self.backend {
+            CopyStreamBackend::Pool(stream) => {
+                let s = Arc::clone(stream);
+                crate::spawn_py_future(py, async move {
+                    s.lock().await.close();
+                    Ok(())
+                })
+            }
+            CopyStreamBackend::Tx(tx) => {
+                let t = Arc::clone(tx);
+                crate::spawn_py_future(py, async move {
+                    t.lock()
+                        .await
+                        .drain_active_stream()
+                        .await
+                        .map_err(wire_err_to_py)
+                })
+            }
+        }
+    }
+}
+
+/// Extract a lazy, pull-based Arrow C stream reader from any Python object implementing
+/// `__arrow_c_stream__` (Polars, PyArrow RecordBatchReader/Table, DuckDB, ArrowStream)
+/// without buffering the entire dataset into a `Vec<RecordBatch>`.
+pub fn extract_arrow_reader(source: &Bound<'_, PyAny>) -> PyResult<RecordBatchStreamReader> {
     if !source.hasattr("__arrow_c_stream__")? {
         return Err(PyTypeError::new_err(
             "expected an Arrow-compatible object implementing `__arrow_c_stream__` (e.g. Polars DataFrame, PyArrow Table, or pgdorm.ArrowStream)",
@@ -106,16 +185,6 @@ pub fn extract_arrow_batches(source: &Bound<'_, PyAny>) -> PyResult<Vec<RecordBa
     // Arrow C Stream Interface spec points to an initialized `FFI_ArrowArrayStream`.
     let ffi_stream = unsafe { std::ptr::replace(ptr, FFI_ArrowArrayStream::empty()) };
 
-    let reader = RecordBatchStreamReader::try_new(ffi_stream)
-        .map_err(|e| PyValueError::new_err(format!("failed to open Arrow C stream: {e}")))?;
-
-    let mut batches = Vec::new();
-    for batch_res in reader {
-        let batch = batch_res
-            .map_err(|e| PyValueError::new_err(format!("failed reading Arrow batch: {e}")))?;
-        if batch.num_rows() > 0 {
-            batches.push(batch);
-        }
-    }
-    Ok(batches)
+    RecordBatchStreamReader::try_new(ffi_stream)
+        .map_err(|e| PyValueError::new_err(format!("failed to open Arrow C stream: {e}")))
 }

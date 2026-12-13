@@ -33,6 +33,7 @@ pub use conn::probe::{
     CompletedProbe, ProbeSpec, ProbedPipelineError, ProbedQuery, WireProbeOutcome,
 };
 pub use conn::PgConn;
+pub use copy::PgArrowCopyStream;
 pub use error::WireError;
 pub use json::{
     civil_from_pg_micros, nested_query_results_to_json_array, query_result_to_json_array,

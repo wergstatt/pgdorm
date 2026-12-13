@@ -707,6 +707,38 @@ impl PgPool {
         .await
     }
 
+    /// Open a pull-based `COPY (...) TO STDOUT (FORMAT BINARY)` Arrow stream (`O(batch_size)`).
+    pub async fn open_copy_to_arrow(
+        &self,
+        copy_sql: &str,
+        columns: Vec<(String, PgType)>,
+        batch_size: usize,
+    ) -> Result<crate::copy::PgArrowCopyStream, WireError> {
+        let sp = pooler_search_path_guc(self.config());
+        let mut guard = self.acquire().await?;
+        let in_tx = sp.is_some();
+        if let Err(err) = begin_pooler_sp_tx(guard.conn_or_err()?, sp.as_deref()).await {
+            guard.discard_if_transport_err(&err);
+            return Err(err);
+        }
+        match guard
+            .conn_or_err()?
+            .start_copy_to_arrow(copy_sql, columns, batch_size)
+            .await
+        {
+            Ok(state) => Ok(crate::copy::PgArrowCopyStream::new(guard, state, in_tx)),
+            Err(err) => {
+                if in_tx {
+                    if let Ok(conn) = guard.conn_or_err() {
+                        let _ = conn.execute_simple("ROLLBACK").await;
+                    }
+                }
+                guard.discard_if_transport_err(&err);
+                Err(err)
+            }
+        }
+    }
+
     /// Stream `COPY (...) TO STDOUT (FORMAT BINARY)` into chunked Arrow `RecordBatch`es.
     pub async fn copy_to_arrow(
         &self,
@@ -722,6 +754,44 @@ impl PgPool {
                         return (guard, Err(err));
                     }
                     let res = conn.copy_to_arrow(copy_sql, columns, batch_size).await;
+                    finish_pooler_sp_tx(conn, sp.is_some(), res).await
+                }
+                Err(e) => Err(e),
+            };
+            (guard, res)
+        })
+        .await
+    }
+
+    /// Stream Arrow `RecordBatch`es lazily batch-by-batch into PostgreSQL via `COPY ... FROM STDIN`.
+    pub async fn copy_from_arrow_iter<I, E>(
+        &self,
+        copy_sql: &str,
+        col_types: &[PgType],
+        batches: I,
+        text_format: bool,
+        requires_pg19: bool,
+    ) -> Result<u64, WireError>
+    where
+        I: IntoIterator<Item = Result<RecordBatch, E>>,
+        E: std::fmt::Display,
+    {
+        let sp = pooler_search_path_guc(self.config());
+        self.with_conn(|mut guard| async move {
+            let res = match guard.conn_or_err() {
+                Ok(conn) => {
+                    if let Err(err) = begin_pooler_sp_tx(conn, sp.as_deref()).await {
+                        return (guard, Err(err));
+                    }
+                    let res = conn
+                        .copy_from_arrow_iter(
+                            copy_sql,
+                            col_types,
+                            batches,
+                            text_format,
+                            requires_pg19,
+                        )
+                        .await;
                     finish_pooler_sp_tx(conn, sp.is_some(), res).await
                 }
                 Err(e) => Err(e),
@@ -799,7 +869,7 @@ async fn begin_pooler_sp_tx(conn: &mut PgConn, sp: Option<&str>) -> Result<(), W
     Ok(())
 }
 
-async fn finish_pooler_sp_tx<T>(
+pub(crate) async fn finish_pooler_sp_tx<T>(
     conn: &mut PgConn,
     in_tx: bool,
     res: Result<T, WireError>,
