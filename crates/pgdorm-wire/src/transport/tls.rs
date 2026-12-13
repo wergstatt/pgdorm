@@ -1,11 +1,10 @@
 //! Rustls `ClientConfig` builders, certificate verifiers (`require`/`verify-ca`/`verify-full`), and mTLS loading.
 
-use std::fs::File;
-use std::io::BufReader;
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256, Sha384, Sha512};
 
+use rustls_pki_types::pem::{Error as PemError, PemObject};
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use tokio_rustls::rustls::client::danger::{
     HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier,
@@ -118,20 +117,7 @@ fn build_root_store(root_cert: &SslRootCert) -> Result<RootCertStore, WireError>
     let mut store = RootCertStore::empty();
     match root_cert {
         SslRootCert::File(path) => {
-            let file = File::open(path).map_err(|e| {
-                WireError::Protocol(format!("failed to open sslrootcert {path:?}: {e}"))
-            })?;
-            let mut reader = BufReader::new(file);
-            let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut reader)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| {
-                    WireError::Protocol(format!("invalid PEM in sslrootcert {path:?}: {e}"))
-                })?;
-            if certs.is_empty() {
-                return Err(WireError::Protocol(format!(
-                    "sslrootcert {path:?} contains no PEM certificates"
-                )));
-            }
+            let certs = load_pem_certs(path, "sslrootcert")?;
             let (added, _ignored) = store.add_parsable_certificates(certs);
             if added == 0 {
                 return Err(WireError::Protocol(format!(
@@ -153,6 +139,20 @@ fn build_root_store(root_cert: &SslRootCert) -> Result<RootCertStore, WireError>
     Ok(store)
 }
 
+fn load_pem_certs(path: &str, label: &str) -> Result<Vec<CertificateDer<'static>>, WireError> {
+    let iter = CertificateDer::pem_file_iter(path)
+        .map_err(|e| WireError::Protocol(format!("failed to open {label} {path:?}: {e}")))?;
+    let certs: Vec<CertificateDer<'static>> = iter
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| WireError::Protocol(format!("invalid PEM in {label} {path:?}: {e}")))?;
+    if certs.is_empty() {
+        return Err(WireError::Protocol(format!(
+            "{label} {path:?} contains no PEM certificates"
+        )));
+    }
+    Ok(certs)
+}
+
 type ClientCertIdentity = (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>);
 
 fn load_client_identity(
@@ -162,26 +162,16 @@ fn load_client_identity(
     let (Some(cert_path), Some(key_path)) = (sslcert, sslkey) else {
         return Ok(None);
     };
-    let cert_file = File::open(cert_path)
-        .map_err(|e| WireError::Protocol(format!("failed to open sslcert {cert_path:?}: {e}")))?;
-    let mut cert_reader = BufReader::new(cert_file);
-    let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut cert_reader)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| WireError::Protocol(format!("invalid PEM in sslcert {cert_path:?}: {e}")))?;
-    if certs.is_empty() {
-        return Err(WireError::Protocol(format!(
-            "sslcert {cert_path:?} contains no PEM certificates"
-        )));
-    }
-
-    let key_file = File::open(key_path)
-        .map_err(|e| WireError::Protocol(format!("failed to open sslkey {key_path:?}: {e}")))?;
-    let mut key_reader = BufReader::new(key_file);
-    let key = rustls_pemfile::private_key(&mut key_reader)
-        .map_err(|e| WireError::Protocol(format!("invalid PEM in sslkey {key_path:?}: {e}")))?
-        .ok_or_else(|| {
+    let certs = load_pem_certs(cert_path, "sslcert")?;
+    let key = PrivateKeyDer::from_pem_file(key_path).map_err(|e| match e {
+        PemError::NoItemsFound => {
             WireError::Protocol(format!("sslkey {key_path:?} contains no PEM private key"))
-        })?;
+        }
+        PemError::Io(io_err) => {
+            WireError::Protocol(format!("failed to open sslkey {key_path:?}: {io_err}"))
+        }
+        other => WireError::Protocol(format!("invalid PEM in sslkey {key_path:?}: {other}")),
+    })?;
     Ok(Some((certs, key)))
 }
 
@@ -365,5 +355,89 @@ mod tests {
             tls_server_end_point_digest(&sha1_cert),
             Sha256::digest(&sha1_cert).to_vec()
         );
+    }
+
+    #[test]
+    fn pem_loaders_handle_missing_empty_invalid_and_valid_files() {
+        let dir = std::env::temp_dir().join(format!("pgdorm_tls_pem_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+
+        let missing = dir.join("missing.pem");
+        let missing_s = missing.to_string_lossy().to_string();
+        assert!(super::load_pem_certs(&missing_s, "sslrootcert")
+            .unwrap_err()
+            .to_string()
+            .contains("failed to open sslrootcert"));
+
+        let empty = dir.join("empty.pem");
+        std::fs::write(&empty, "not a pem block\n").expect("write empty");
+        let empty_s = empty.to_string_lossy().to_string();
+        assert!(super::load_pem_certs(&empty_s, "sslcert")
+            .unwrap_err()
+            .to_string()
+            .contains("contains no PEM certificates"));
+
+        let bad_cert = dir.join("bad_cert.pem");
+        std::fs::write(
+            &bad_cert,
+            "-----BEGIN CERTIFICATE-----\n@@@invalid-base64@@@\n-----END CERTIFICATE-----\n",
+        )
+        .expect("write bad cert");
+        let bad_cert_s = bad_cert.to_string_lossy().to_string();
+        assert!(super::load_pem_certs(&bad_cert_s, "sslcert")
+            .unwrap_err()
+            .to_string()
+            .contains("invalid PEM in sslcert"));
+
+        let valid_cert = dir.join("cert.pem");
+        std::fs::write(
+            &valid_cert,
+            "-----BEGIN CERTIFICATE-----\nAQIDBA==\n-----END CERTIFICATE-----\n",
+        )
+        .expect("write valid cert");
+        let valid_cert_s = valid_cert.to_string_lossy().to_string();
+        let certs = super::load_pem_certs(&valid_cert_s, "sslcert").expect("valid cert PEM");
+        assert_eq!(certs.len(), 1);
+
+        assert!(
+            super::load_client_identity(Some(&valid_cert_s), Some(&missing_s))
+                .unwrap_err()
+                .to_string()
+                .contains("failed to open sslkey")
+        );
+        assert!(
+            super::load_client_identity(Some(&valid_cert_s), Some(&empty_s))
+                .unwrap_err()
+                .to_string()
+                .contains("contains no PEM private key")
+        );
+
+        let bad_key = dir.join("bad_key.pem");
+        std::fs::write(
+            &bad_key,
+            "-----BEGIN PRIVATE KEY-----\n@@@\n-----END PRIVATE KEY-----\n",
+        )
+        .expect("write bad key");
+        let bad_key_s = bad_key.to_string_lossy().to_string();
+        assert!(
+            super::load_client_identity(Some(&valid_cert_s), Some(&bad_key_s))
+                .unwrap_err()
+                .to_string()
+                .contains("invalid PEM in sslkey")
+        );
+
+        let valid_key = dir.join("key.pem");
+        std::fs::write(
+            &valid_key,
+            "-----BEGIN PRIVATE KEY-----\nAQIDBA==\n-----END PRIVATE KEY-----\n",
+        )
+        .expect("write valid key");
+        let valid_key_s = valid_key.to_string_lossy().to_string();
+        let identity = super::load_client_identity(Some(&valid_cert_s), Some(&valid_key_s))
+            .expect("valid identity")
+            .expect("identity present");
+        assert_eq!(identity.0.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1207,7 +1207,6 @@
 /reference/typing-and-testing/#isolated_db-isolated_db
 /reference/typing-and-testing/#reset_tables-reset_tables
 /reference/typing-and-testing/#sql_coverage-sql_coverage
-/reference/typing-and-testing/#write_or_check_readme-write_or_check_readme
 /reference/typing-and-testing/#pgdormenums-strict-strenum-option-namespace
 /reference/typing-and-testing/#enums-enums
 /reference/typing-and-testing/#extractfield-extractfield

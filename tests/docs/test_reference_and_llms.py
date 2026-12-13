@@ -44,7 +44,6 @@ def test_testing_module_all_is_explicit_and_sorted() -> None:
         "postgres_container",
         "reset_tables",
         "sql_coverage",
-        "write_or_check_readme",
     ]
     assert pg_testing.__all__ == expected
     assert pg_testing.__all__ == sorted(pg_testing.__all__)

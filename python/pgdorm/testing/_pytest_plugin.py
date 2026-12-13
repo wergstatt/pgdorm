@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from _pgdorm_pytest import pytest_addoption as _register_options
 from pgdorm.typing import SqlCoverageRecorder, SqlCoverageReport, SqlReportTargets
 
 _XDIST_PAYLOAD_KEY = "pgdorm_sql_cov"
@@ -147,60 +148,7 @@ def _store_worker_payload(config: pytest.Config, report: SqlCoverageReport) -> N
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    group = parser.getgroup("pgdorm", "PostgreSQL structural SQL AST branch coverage")
-    group.addoption(
-        "--pgdorm-sql-cov",
-        action="store_true",
-        default=False,
-        help="Enable session-wide structural SQL AST branch coverage.",
-    )
-    group.addoption(
-        "--pgdorm-sql-cov-source",
-        action="append",
-        default=[],
-        metavar="PKG_OR_PATH",
-        help="Repeatable package or path filter for SQL coverage attribution (mirrors --cov).",
-    )
-    group.addoption(
-        "--pgdorm-sql-cov-fail-under",
-        action="store",
-        type=float,
-        default=None,
-        metavar="MIN",
-        help="Fail test run if SQL branch coverage is below MIN (0..100). Auto-enables collection.",
-    )
-    group.addoption(
-        "--pgdorm-sql-cov-fail-on-probe-error",
-        action="store_true",
-        default=False,
-        help="Fail test run if any SQL coverage probe raised an error. Auto-enables collection.",
-    )
-    group.addoption(
-        "--pgdorm-sql-cov-fail-on-unprobeable",
-        action="store_true",
-        default=False,
-        help=(
-            "Fail test run if any executed query is unprobeable without "
-            ".allow_unprobeable(reason=...). Auto-enables collection."
-        ),
-    )
-    group.addoption(
-        "--pgdorm-sql-cov-base-dir",
-        action="store",
-        default=None,
-        metavar="DIR",
-        help="Base directory for repo-relative POSIX paths in exported SQL coverage reports.",
-    )
-    group.addoption(
-        "--pgdorm-sql-cov-report",
-        action="append",
-        default=[],
-        metavar="SPEC",
-        help=(
-            "Repeatable report spec: 'term', 'term-missing' (default), 'json:<path>', "
-            "'lcov:<path>', 'cobertura:<path>', 'codequality:<path>', or 'probes:<path>'."
-        ),
-    )
+    _register_options(parser)
 
 
 def pytest_configure(config: pytest.Config) -> None:

@@ -75,7 +75,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         metavar="SPEC",
         help=(
             "Repeatable report spec: 'term', 'term-missing' (default), 'json:<path>', "
-            "'lcov:<path>', 'cobertura:<path>', or 'codequality:<path>'."
+            "'lcov:<path>', 'cobertura:<path>', 'codequality:<path>', or 'probes:<path>'."
         ),
     )
 

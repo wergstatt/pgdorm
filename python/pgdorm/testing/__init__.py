@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
 from functools import singledispatch
-from pathlib import Path
 from types import TracebackType
 from typing import Any, Protocol, Self
 from urllib.parse import urlsplit, urlunsplit
@@ -62,7 +61,6 @@ __all__ = [
     "postgres_container",
     "reset_tables",
     "sql_coverage",
-    "write_or_check_readme",
 ]
 
 PG18_IMAGE = "postgres:18-alpine"
@@ -841,18 +839,3 @@ def postgres_container(
         dbname=dbname,
         command=command,
     )
-
-
-def write_or_check_readme(readme_path: Path, content: str, *, update: bool, check: bool) -> None:
-    """Update a generated README on `--update-readmes` or assert zero drift on `--check-readmes`."""
-    if update:
-        readme_path.write_text(content, encoding="utf-8")
-    elif check:
-        if not readme_path.exists():
-            raise AssertionError(
-                f"Missing generated artifact: {readme_path} (run pytest --update-readmes)"
-            )
-        if readme_path.read_text(encoding="utf-8") != content:
-            raise AssertionError(
-                f"Artifact drift detected in {readme_path}. Run `uv run pytest --update-readmes`."
-            )

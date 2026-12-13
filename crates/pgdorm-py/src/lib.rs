@@ -25,7 +25,7 @@ use crate::builtins::{
     builtin_functions, deceptive_stable_builtins, is_session_mutating_builtin, lookup_builtin_func,
     session_mutating_builtins, PyBuiltinFunc,
 };
-use crate::convert::{new_uuidv7, PyPgType};
+use crate::convert::PyPgType;
 use crate::ddl::{create_extension_ddl, ddl_as_query, PyCompiledDdl};
 use crate::errors::register_exceptions;
 use crate::expr::PyExpr;
@@ -126,7 +126,6 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(auto_fk_indexes, m)?)?;
     m.add_function(wrap_pyfunction!(create_extension_ddl, m)?)?;
     m.add_function(wrap_pyfunction!(ddl_as_query, m)?)?;
-    m.add_function(wrap_pyfunction!(new_uuidv7, m)?)?;
     m.add_function(wrap_pyfunction!(builtin_functions, m)?)?;
     m.add_function(wrap_pyfunction!(lookup_builtin_func, m)?)?;
     m.add_function(wrap_pyfunction!(is_session_mutating_builtin, m)?)?;

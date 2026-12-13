@@ -1,5 +1,4 @@
 import inspect
-import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, get_args, get_origin
@@ -18,82 +17,8 @@ from pgdorm.model import (
     resolve_pg_type,
     validate_reserved_schema,
 )
-from pgdorm.query import ScalarExpr, Select
+from pgdorm.query import ScalarExpr, Select, compile_statement
 from pgdorm.query import compile as compile_query
-
-_SINGLE_QUOTED_RE = re.compile(r"'(?:[^']|'')*'")
-_CALL_IDENT_RE = re.compile(r"\b([a-z_][a-z0-9_$]*(?:\.[a-z_][a-z0-9_$]*)?)\s*\(", re.IGNORECASE)
-_NON_FUNC_CALL_TOKENS = frozenset(
-    {
-        "all",
-        "and",
-        "any",
-        "array",
-        "as",
-        "bit",
-        "by",
-        "case",
-        "cast",
-        "char",
-        "character",
-        "decimal",
-        "distinct",
-        "double",
-        "else",
-        "except",
-        "exists",
-        "filter",
-        "float",
-        "from",
-        "having",
-        "in",
-        "intersect",
-        "interval",
-        "into",
-        "join",
-        "not",
-        "numeric",
-        "on",
-        "or",
-        "over",
-        "partition",
-        "qualify",
-        "returning",
-        "row",
-        "select",
-        "set",
-        "some",
-        "then",
-        "time",
-        "timestamp",
-        "timestamptz",
-        "union",
-        "using",
-        "values",
-        "varbit",
-        "varchar",
-        "varying",
-        "when",
-        "where",
-        "with",
-    }
-)
-_BARE_STABLE_SQL_VALUE_FUNCS = (
-    "current_catalog",
-    "current_date",
-    "current_role",
-    "current_schema",
-    "current_time",
-    "current_timestamp",
-    "current_user",
-    "localtime",
-    "localtimestamp",
-    "session_user",
-)
-_BARE_SQL_VALUE_FUNC_RE = re.compile(
-    r"\b(" + "|".join(_BARE_STABLE_SQL_VALUE_FUNCS) + r")\b",
-    re.IGNORECASE,
-)
 
 
 def resolve_effective_comment(comment: str | None, volatility_override: str | None) -> str | None:
@@ -104,29 +29,11 @@ def resolve_effective_comment(comment: str | None, volatility_override: str | No
     return reason if comment is None else f"{comment} (volatility override: {reason})"
 
 
-def iter_sql_callee_names(sql: str) -> tuple[str, ...]:
-    stripped_lower = _SINGLE_QUOTED_RE.sub("''", sql).lower()
-    return tuple(
-        name
-        for match in _CALL_IDENT_RE.finditer(stripped_lower)
-        if (name := match.group(1)) not in _NON_FUNC_CALL_TOKENS
-    )
-
-
-def _iter_untracked_sql_calls(stripped_lower: str, tracked: frozenset[str]) -> tuple[str, ...]:
-    out: list[str] = []
-    for match in _CALL_IDENT_RE.finditer(stripped_lower):
-        name = match.group(1)
-        if name not in _NON_FUNC_CALL_TOKENS and name not in tracked:
-            out.append(name)
-    return tuple(out)
-
-
 def _check_immutable_guardrail(
     *,
     qualified_name: str,
     reads_table: bool,
-    stripped_lower: str,
+    untracked_fns: tuple[str, ...],
     called_fns: list[tuple[str, Volatility]],
 ) -> None:
     if reads_table:
@@ -140,25 +47,19 @@ def _check_immutable_guardrail(
                 f"IMMUTABLE function {qualified_name!r} calls non-immutable function "
                 f"{callee!r} ({callee_vol.value}); pass volatility_override='<reason>'"
             )
-    tracked = frozenset(c.lower() for c, _ in called_fns)
-    for fn_name in _iter_untracked_sql_calls(stripped_lower, tracked):
+    for fn_name in untracked_fns:
         meta = lookup_builtin_func(fn_name)
         if meta is None or meta.volatility == "stable":
             raise SchemaLintError(
                 f"IMMUTABLE function {qualified_name!r} invokes non-immutable SQL function "
                 f"{fn_name!r}; pass volatility_override='<reason>'"
             )
-    if (m := _BARE_SQL_VALUE_FUNC_RE.search(stripped_lower)) is not None:
-        raise SchemaLintError(
-            f"IMMUTABLE function {qualified_name!r} invokes non-immutable SQL function "
-            f"{m.group(1)!r}; pass volatility_override='<reason>'"
-        )
 
 
 def _check_stable_guardrail(
     *,
     qualified_name: str,
-    stripped_lower: str,
+    untracked_fns: tuple[str, ...],
     called_fns: list[tuple[str, Volatility]],
 ) -> None:
     for callee, callee_vol in called_fns:
@@ -167,8 +68,7 @@ def _check_stable_guardrail(
                 f"STABLE function {qualified_name!r} calls volatile function "
                 f"{callee!r}; pass volatility_override='<reason>'"
             )
-    tracked = frozenset(c.lower() for c, _ in called_fns)
-    for fn_name in _iter_untracked_sql_calls(stripped_lower, tracked):
+    for fn_name in untracked_fns:
         if lookup_builtin_func(fn_name) is None:
             raise SchemaLintError(
                 f"STABLE function {qualified_name!r} invokes volatile SQL function "
@@ -182,23 +82,24 @@ def check_volatility_guardrail(
     volatility: Volatility,
     volatility_override: str | None,
     reads_table: bool,
-    body_sql: str,
+    referenced_fns: Sequence[str],
     called_fns: list[tuple[str, Volatility]],
 ) -> None:
     if volatility is Volatility.VOLATILE or volatility_override is not None:
         return
-    stripped_lower = _SINGLE_QUOTED_RE.sub("''", body_sql).lower()
+    tracked = frozenset(c.lower() for c, _ in called_fns)
+    untracked = tuple(fn.lower() for fn in referenced_fns if fn.lower() not in tracked)
     if volatility is Volatility.IMMUTABLE:
         _check_immutable_guardrail(
             qualified_name=qualified_name,
             reads_table=reads_table,
-            stripped_lower=stripped_lower,
+            untracked_fns=untracked,
             called_fns=called_fns,
         )
     else:
         _check_stable_guardrail(
             qualified_name=qualified_name,
-            stripped_lower=stripped_lower,
+            untracked_fns=untracked,
             called_fns=called_fns,
         )
 
@@ -296,14 +197,26 @@ def _resolve_arg_annotation(param_name: str, ann: object) -> str:
 
 def _compile_body(
     body_result: object, *, qualified_name: str
-) -> tuple[Literal["return", "atomic"], str, bool]:
+) -> tuple[Literal["return", "atomic"], str, bool, tuple[str, ...]]:
     match body_result:
         case ScalarExpr(_select=sel):
-            return "atomic", compile_static_select_sql(sel, compile_query), True
+            sql = compile_static_select_sql(sel, compile_query)
+            return "atomic", sql, True, tuple(compile_statement(sel).referenced_functions())
         case Select():
-            return "atomic", compile_static_select_sql(body_result, compile_query), True
+            sql = compile_static_select_sql(body_result, compile_query)
+            return (
+                "atomic",
+                sql,
+                True,
+                tuple(compile_statement(body_result).referenced_functions()),
+            )
         case ExprBase():
-            return "return", body_result._rust.to_ddl_sql(), False
+            return (
+                "return",
+                body_result._rust.to_ddl_sql(),
+                False,
+                tuple(body_result._rust.referenced_functions()),
+            )
         case _:
             raise SchemaLintError(
                 f"@pg.function {qualified_name!r} body must return a pg.Expr, pg.scalar(...), "
@@ -355,13 +268,15 @@ def _build_variant(fn: Callable[..., object], spec: _VariantSpec) -> FunctionVar
         _ACTIVE_CALL_TRACKERS.pop()
 
     qualified_name = f"{spec.schema}.{spec.name}"
-    body_kind, body_sql, reads_table = _compile_body(body_result, qualified_name=qualified_name)
+    body_kind, body_sql, reads_table, referenced_fns = _compile_body(
+        body_result, qualified_name=qualified_name
+    )
     check_volatility_guardrail(
         qualified_name=qualified_name,
         volatility=spec.volatility,
         volatility_override=spec.volatility_override,
         reads_table=reads_table,
-        body_sql=body_sql,
+        referenced_fns=referenced_fns,
         called_fns=called,
     )
     return FunctionVariant(

@@ -52,6 +52,7 @@ from tests.test_support.factories import (
     seed_full_dorm,
     seed_lisbon,
 )
+from tests.test_support.readme import write_or_check_readme
 
 __all__ = [
     "ACT1_TABLES",
@@ -104,4 +105,5 @@ __all__ = [
     "reset_dorm_tables",
     "seed_full_dorm",
     "seed_lisbon",
+    "write_or_check_readme",
 ]

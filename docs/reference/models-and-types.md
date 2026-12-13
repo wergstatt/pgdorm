@@ -286,7 +286,7 @@ def new_uuidv7() -> UUID: ...
 ```
 <!-- /dorm:sig -->
 
-Generates a monotonic RFC 9562 UUIDv7 in Rust without a database round-trip.
+Generates a monotonic RFC 9562 UUIDv7 via stdlib `uuid.uuid7()` without a database round-trip.
 
 ### `generated` {#generated}
 

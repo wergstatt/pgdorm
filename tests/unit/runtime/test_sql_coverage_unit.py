@@ -1090,6 +1090,9 @@ def test_deterministic_xdist_merge_and_exporters_lcov_cobertura_codequality(
     # LCOV verification: primary callsite only, line 42 folded (3+1=4 execs, 5 blocks)
     lcov_text = ab.to_lcov(base_dir=root_dir)
     assert "SF:app/sub/orders.py" in lcov_text
+    assert f"SF:{(root_dir / 'app/sub/orders.py').as_posix()}" in ab.to_lcov(
+        base_dir=Path("/nonexistent-other-root")
+    )
     assert "SF:top.py" in lcov_text
     assert "SF:a_test.py" not in lcov_text
     assert "DA:42,4" in lcov_text
@@ -1129,11 +1132,12 @@ def test_deterministic_xdist_merge_and_exporters_lcov_cobertura_codequality(
     import importlib
 
     rep_mod = importlib.import_module("pgdorm.runtime._sql_cov_report")
-    assert rep_mod._cobertura_rate(0, 0) == "1"
-    assert rep_mod._cobertura_rate(2, 2) == "1"
-    assert rep_mod._cobertura_rate(0, 2) == "0"
-    assert rep_mod._cobertura_rate(19999, 20000) == "0.9999"
-    assert rep_mod._cobertura_rate(1, 100000) == "0.0001"
+    exp_mod = importlib.import_module("pgdorm.runtime._sql_cov_export")
+    assert exp_mod._cobertura_rate(0, 0) == "1"
+    assert exp_mod._cobertura_rate(2, 2) == "1"
+    assert exp_mod._cobertura_rate(0, 2) == "0"
+    assert exp_mod._cobertura_rate(19999, 20000) == "0.9999"
+    assert exp_mod._cobertura_rate(1, 100000) == "0.0001"
     assert rep_mod._resolve_base_dir(None, str(root_dir)) == root_dir.resolve()
     assert rep_mod._resolve_base_dir(None, "/nonexistent/stale/runner/root") == Path.cwd().resolve()
 
@@ -1581,7 +1585,7 @@ def test_user_func_spec_nullability_and_builtins_consolidation() -> None:
                 volatility=Volatility.IMMUTABLE,
                 volatility_override=None,
                 reads_table=False,
-                body_sql="CURRENT_DATE",
+                referenced_fns=("current_date",),
                 called_fns=[],
             )
 

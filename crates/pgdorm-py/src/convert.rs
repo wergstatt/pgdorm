@@ -69,13 +69,6 @@ pub(crate) fn py_types(py: Python<'_>) -> PyResult<&'static PyTypeCache> {
     })
 }
 
-/// Generate a monotonic RFC 9562 UUIDv7 in Rust matching PostgreSQL 18's `uuidv7()`.
-#[pyfunction]
-pub fn new_uuidv7(py: Python<'_>) -> PyResult<Py<PyAny>> {
-    let u = Uuid::now_v7();
-    crate::decode_py::uuid_bytes_to_py(py, u.as_bytes(), py_types(py)?)
-}
-
 fn delta_to_micros(delta: &Bound<'_, PyAny>) -> PyResult<i64> {
     let days: i64 = delta.getattr("days")?.extract()?;
     let secs: i64 = delta.getattr("seconds")?.extract()?;

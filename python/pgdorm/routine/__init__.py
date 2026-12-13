@@ -3,7 +3,6 @@ from pgdorm.routine._function import (
     FunctionVariant,
     SqlFunction,
     function,
-    iter_sql_callee_names,
     registered_functions,
 )
 
@@ -12,6 +11,5 @@ __all__ = [
     "FunctionVariant",
     "SqlFunction",
     "function",
-    "iter_sql_callee_names",
     "registered_functions",
 ]

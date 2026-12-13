@@ -20,7 +20,6 @@ pgdorm-compiler.workspace = true
 pgdorm-ir.workspace = true
 postgres-protocol.workspace = true
 rustls-native-certs.workspace = true
-rustls-pemfile.workspace = true
 rustls-pki-types.workspace = true
 ryu.workspace = true
 sha2.workspace = true

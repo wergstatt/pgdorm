@@ -1,4 +1,3 @@
-import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,48 +13,6 @@ from pgdorm.model import (
     validate_reserved_schema,
 )
 from pgdorm.plpgsql import Body, RecordRef, compile_trigger_function
-
-_WHEN_IDENT_RE = re.compile(r'(?:"([^"]+)"|\b([a-z_][a-z0-9_]*)\b)(?!\s*\()', re.IGNORECASE)
-_WHEN_KEYWORDS = frozenset(
-    {
-        "and",
-        "as",
-        "between",
-        "case",
-        "cast",
-        "distinct",
-        "else",
-        "end",
-        "false",
-        "from",
-        "ilike",
-        "in",
-        "is",
-        "like",
-        "new",
-        "not",
-        "null",
-        "old",
-        "or",
-        "tg_op",
-        "tg_table_name",
-        "tg_table_schema",
-        "then",
-        "true",
-        "when",
-    }
-)
-
-
-def _when_referenced_cols(when_sql: str | None) -> set[str]:
-    if when_sql is None:
-        return set()
-    no_str = re.sub(r"'(?:''|[^'])*'", "", when_sql)
-    return {
-        ident
-        for m in _WHEN_IDENT_RE.finditer(no_str)
-        if (ident := m.group(1) or m.group(2)).lower() not in _WHEN_KEYWORDS
-    }
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -245,9 +202,8 @@ class Trigger:
             return  # pragma: no cover - defensive guard for protocol compatibility
         _, accessed = self.fn.build_body(table_cls=table_cls)  # ty: ignore[invalid-argument-type]
         table_cols = set(getattr(table_cls, "__pg_columns__", ()))
-        missing = sorted(
-            (accessed | set(self.update_of) | _when_referenced_cols(self.when_sql)) - table_cols
-        )
+        when_cols = set(self.when._rust.referenced_columns()) if self.when is not None else set()
+        missing = sorted((accessed | set(self.update_of) | when_cols) - table_cols)
         if missing:
             raise SchemaLintError(
                 f"Table {table_cls.__name__!r}: trigger {self.name!r} references "
