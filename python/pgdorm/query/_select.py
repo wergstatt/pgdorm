@@ -18,11 +18,13 @@ from pgdorm.model import (
     unwrap_table_alias,
 )
 from pgdorm.query._funcs import GroupBySpec
-from pgdorm.query._into import resolve_into, resolve_select_except
+from pgdorm.query._include import IncludeOptions, IncludeOrderBy, build_include_spec
+from pgdorm.query._into import resolve_select_except, resolve_select_into
 from pgdorm.query._joins import (
     CrossJoin,
     CteSource,
     CteTarget,
+    IncludeSpec,
     JoinSpec,
     OnExprJoin,
     ScalarSource,
@@ -59,6 +61,7 @@ from pgdorm.query._temporal_joins import JoinSugarMixin
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SelectClausesMixin(JoinSugarMixin):
     _semi_joins: tuple[SemiJoinSpec, ...] = ()
+    _includes: tuple[IncludeSpec, ...] = ()
     _group_by: tuple[GroupBySpec, ...] = ()
     _having: Expr[bool] | None = None
     _qualify: Expr[bool] | None = None
@@ -144,6 +147,33 @@ class SelectClausesMixin(JoinSugarMixin):
     ) -> Self:
         spec = build_lateral_join(target, kind=kind, on=on)
         return replace(self, _joins=(*self._joins, spec))
+
+    def include(
+        self,
+        child_table: AnyTable,
+        *,
+        alias: str | None = None,
+        through: type[Table] | None = None,
+        on: Expr[bool] | None = None,
+        where: Expr[bool] | None = None,
+        order_by: IncludeOrderBy = None,
+        limit: int | None = None,
+    ) -> Self:
+        spec = build_include_spec(
+            self._source,
+            self._joins,
+            self._includes,
+            child_table,
+            IncludeOptions(
+                alias=alias,
+                through=through,
+                on=on,
+                where=where,
+                order_by=order_by,
+                limit=limit,
+            ),
+        )
+        return replace(self, _includes=(*self._includes, spec))
 
     @overload
     def join_cte(
@@ -241,6 +271,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
         *,
         projection: Projection | UnsetType = UNSET,
         into: type[object] | UnsetType | None = UNSET,
+        includes: tuple[IncludeSpec, ...] | UnsetType = UNSET,
     ) -> Select[NewRetT]:
         # typing-boundary: dataclasses.replace preserves RetT; retype phantom RetT -> NewRetT
         return cast(
@@ -249,6 +280,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
                 self,
                 _projection=self._projection if isinstance(projection, UnsetType) else projection,
                 _into=self._into if isinstance(into, UnsetType) else into,
+                _includes=self._includes if isinstance(includes, UnsetType) else includes,
             ),
         )
 
@@ -360,12 +392,13 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
     def into[M](self, model: type[M]) -> Select[M]:
         fields = row_model_fields(model)
         if isinstance(self._projection, AllTableCols) and isinstance(self._source, TableSource):
-            projected, pg_types, target = resolve_into(
-                model, fields, self._source, self._joins, row_model_fields
+            projected, pg_types, target, narrowed_includes = resolve_select_into(
+                model, fields, self._source, self._joins, self._includes, row_model_fields
             )
             return self._retype(
                 projection=SelectedCols(cols=projected, pg_types=pg_types),
                 into=target,
+                includes=narrowed_includes,
             )
         return self._retype(into=model)
 

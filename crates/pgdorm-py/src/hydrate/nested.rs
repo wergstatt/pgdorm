@@ -6,13 +6,15 @@ use pgdorm_wire::{ColumnMeta, PgRow, QueryResult};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDict, PyString, PyTuple};
+use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
 use crate::convert::py_types;
 use crate::decode_py::decode_row_col_to_py;
+use crate::hydrate::json_coerce::{coerce_json_cell, JsonColKind};
 use crate::hydrate::table::{
     get_or_build_plan, object_new_fn, oids_compatible, RowHydrateCtx, TableHydrationPlan,
 };
+use crate::hydrate::ColPostProcess;
 
 static TUPLE_VALIDATOR_HELPER: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
@@ -40,6 +42,22 @@ fn pydantic_tuple_validate_fn(
     Ok(Some(validator.getattr("validate_python")?.unbind()))
 }
 
+struct DtoCollectionField {
+    name: Py<PyString>,
+    kind: JsonColKind,
+    post: ColPostProcess,
+}
+
+struct DtoCollectionSpec {
+    cls: Py<PyAny>,
+    tuple_validate: Option<Py<PyAny>>,
+    model_validate: Option<Py<PyAny>>,
+    kw_only: bool,
+    fields: Vec<DtoCollectionField>,
+    as_tuple: bool,
+    col_idx: usize,
+}
+
 enum NestedFieldKind {
     Leaf(usize),
     Table {
@@ -56,6 +74,18 @@ enum NestedFieldKind {
         col_offset: usize,
         col_end: usize,
     },
+    TableCollection {
+        plan: Py<TableHydrationPlan>,
+        kinds: Vec<JsonColKind>,
+        as_tuple: bool,
+        col_idx: usize,
+    },
+    TypeTableCollection {
+        cls: Py<PyAny>,
+        as_tuple: bool,
+        col_idx: usize,
+    },
+    DtoCollection(DtoCollectionSpec),
     Child(NestedNode),
 }
 
@@ -115,6 +145,185 @@ fn parse_table_field(py: Python<'_>, tup: &Bound<'_, PyTuple>) -> PyResult<Neste
     }
 }
 
+fn parse_collection_field(py: Python<'_>, tup: &Bound<'_, PyTuple>) -> PyResult<NestedFieldKind> {
+    let tag: String = tup.get_item(0)?.extract()?;
+    let col_idx: usize = tup.get_item(1)?.extract()?;
+    let elem_cls = tup.get_item(2)?;
+    let as_tuple: bool = tup.get_item(3)?.extract()?;
+    let spec_item = tup.get_item(4)?;
+    if tag == "table" {
+        let is_type_table = elem_cls.hasattr("__pg_is_type_table__")?
+            && elem_cls.getattr("__pg_is_type_table__")?.is_truthy()?;
+        if is_type_table {
+            return Ok(NestedFieldKind::TypeTableCollection {
+                cls: elem_cls.unbind(),
+                as_tuple,
+                col_idx,
+            });
+        }
+        let pg_types: Vec<String> = spec_item.extract()?;
+        let kinds = pg_types
+            .iter()
+            .map(|t| JsonColKind::from_pg_type(t))
+            .collect();
+        let plan = get_or_build_plan(py, &elem_cls)?.unbind();
+        return Ok(NestedFieldKind::TableCollection {
+            plan,
+            kinds,
+            as_tuple,
+            col_idx,
+        });
+    }
+    let dto_spec = spec_item.cast::<PyTuple>()?;
+    let kw_only: bool = dto_spec.get_item(0)?.extract()?;
+    let raw_fields = dto_spec.get_item(1)?;
+    let fields_tup = raw_fields.cast::<PyTuple>()?;
+    let mut fields = Vec::with_capacity(fields_tup.len());
+    let mut field_names = Vec::with_capacity(fields_tup.len());
+    for item in fields_tup.iter() {
+        let f_tup = item.cast::<PyTuple>()?;
+        let fname_str: String = f_tup.get_item(0)?.extract()?;
+        let pg_ty: String = f_tup.get_item(1)?.extract()?;
+        let col_desc = f_tup.get_item(2)?;
+        let name = PyString::intern(py, &fname_str).unbind();
+        field_names.push(name.clone_ref(py));
+        fields.push(DtoCollectionField {
+            name,
+            kind: JsonColKind::from_pg_type(&pg_ty),
+            post: ColPostProcess::from_col_desc(&col_desc)?,
+        });
+    }
+    let tuple_validate = pydantic_tuple_validate_fn(py, &elem_cls, &field_names)?;
+    let model_validate = if tuple_validate.is_some() {
+        None
+    } else {
+        elem_cls.getattr("model_validate").ok().map(Bound::unbind)
+    };
+    Ok(NestedFieldKind::DtoCollection(DtoCollectionSpec {
+        cls: elem_cls.unbind(),
+        tuple_validate,
+        model_validate,
+        kw_only,
+        fields,
+        as_tuple,
+        col_idx,
+    }))
+}
+
+fn wrap_collection(py: Python<'_>, items: Vec<Py<PyAny>>, as_tuple: bool) -> PyResult<Py<PyAny>> {
+    if as_tuple {
+        Ok(PyTuple::new(py, items)?.into_any().unbind())
+    } else {
+        Ok(PyList::new(py, items)?.into_any().unbind())
+    }
+}
+
+fn hydrate_dto_collection_item(
+    py: Python<'_>,
+    spec: &DtoCollectionSpec,
+    arr: &Bound<'_, PyList>,
+    ctx: &RowHydrateCtx<'_>,
+) -> PyResult<Py<PyAny>> {
+    if arr.len() != spec.fields.len() {
+        return Err(PyValueError::new_err(format!(
+            "JSONB column count mismatch hydrating collection DTO: got {}, expected {}",
+            arr.len(),
+            spec.fields.len()
+        )));
+    }
+    if spec.tuple_validate.is_none() && (spec.model_validate.is_some() || spec.kw_only) {
+        let kwargs = PyDict::new(py);
+        for (i, f) in spec.fields.iter().enumerate() {
+            let coerced = coerce_json_cell(py, &arr.get_item(i)?, &f.kind, ctx.cache)?;
+            let val = f.post.apply(py, coerced)?;
+            kwargs.set_item(f.name.bind(py), val)?;
+        }
+        let inst = match &spec.model_validate {
+            Some(validate_fn) => validate_fn.bind(py).call1((&kwargs,))?,
+            None => spec.cls.bind(py).call((), Some(&kwargs))?,
+        };
+        return Ok(inst.unbind());
+    }
+    let mut vals = Vec::with_capacity(spec.fields.len());
+    for (i, f) in spec.fields.iter().enumerate() {
+        let coerced = coerce_json_cell(py, &arr.get_item(i)?, &f.kind, ctx.cache)?;
+        vals.push(f.post.apply(py, coerced)?);
+    }
+    let tup = PyTuple::new(py, vals)?;
+    let inst = match &spec.tuple_validate {
+        Some(validate_fn) => validate_fn.bind(py).call1((tup,))?,
+        None => spec.cls.bind(py).call1(tup)?,
+    };
+    Ok(inst.unbind())
+}
+
+fn hydrate_collection_field(
+    py: Python<'_>,
+    kind: &NestedFieldKind,
+    row: &PgRow,
+    ctx: &RowHydrateCtx<'_>,
+) -> PyResult<Py<PyAny>> {
+    match kind {
+        NestedFieldKind::TableCollection {
+            plan,
+            kinds,
+            as_tuple,
+            col_idx,
+        } => {
+            let raw_list = decode_row_col_to_py(py, row, *col_idx, ctx.cache)?;
+            if raw_list.is_none(py) {
+                return wrap_collection(py, Vec::new(), *as_tuple);
+            }
+            let seq = raw_list.bind(py).cast::<PyList>()?;
+            let plan_ref = plan.bind(py).borrow();
+            let mut out = Vec::with_capacity(seq.len());
+            for item in seq.iter() {
+                out.push(plan_ref.hydrate_from_json_row(py, item.cast::<PyList>()?, kinds, ctx)?);
+            }
+            wrap_collection(py, out, *as_tuple)
+        }
+        NestedFieldKind::TypeTableCollection {
+            cls,
+            as_tuple,
+            col_idx,
+        } => {
+            let raw_list = decode_row_col_to_py(py, row, *col_idx, ctx.cache)?;
+            if raw_list.is_none(py) {
+                return wrap_collection(py, Vec::new(), *as_tuple);
+            }
+            let seq = raw_list.bind(py).cast::<PyList>()?;
+            let cls_bound = cls.bind(py);
+            let mut out = Vec::with_capacity(seq.len());
+            for item in seq.iter() {
+                out.push(
+                    cls_bound
+                        .call1((item.cast::<PyList>()?.get_item(0)?,))?
+                        .unbind(),
+                );
+            }
+            wrap_collection(py, out, *as_tuple)
+        }
+        NestedFieldKind::DtoCollection(spec) => {
+            let raw_list = decode_row_col_to_py(py, row, spec.col_idx, ctx.cache)?;
+            if raw_list.is_none(py) {
+                return wrap_collection(py, Vec::new(), spec.as_tuple);
+            }
+            let seq = raw_list.bind(py).cast::<PyList>()?;
+            let mut out = Vec::with_capacity(seq.len());
+            for item in seq.iter() {
+                out.push(hydrate_dto_collection_item(
+                    py,
+                    spec,
+                    item.cast::<PyList>()?,
+                    ctx,
+                )?);
+            }
+            wrap_collection(py, out, spec.as_tuple)
+        }
+        _ => unreachable!("non-collection kind in hydrate_collection_field"),
+    }
+}
+
 impl NestedNode {
     fn from_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Self> {
         let tup = obj.cast::<PyTuple>()?;
@@ -140,6 +349,8 @@ impl NestedNode {
                 let sub_tup = target.cast::<PyTuple>()?;
                 if sub_tup.len() == 4 {
                     parse_table_field(py, sub_tup)?
+                } else if sub_tup.len() == 5 {
+                    parse_collection_field(py, sub_tup)?
                 } else {
                     NestedFieldKind::Child(Self::from_py(py, &target)?)
                 }
@@ -186,6 +397,17 @@ impl NestedNode {
                     if !oids_compatible(23, meta.pg_oid) {
                         return Err(PyValueError::new_err(format!(
                             "Schema drift hydrating TypeTable {cls_name} (wire column {:?}): expected PostgreSQL OID 23, server returned OID {}",
+                            meta.name, meta.pg_oid
+                        )));
+                    }
+                }
+                NestedFieldKind::TableCollection { col_idx, .. }
+                | NestedFieldKind::TypeTableCollection { col_idx, .. }
+                | NestedFieldKind::DtoCollection(DtoCollectionSpec { col_idx, .. }) => {
+                    let meta = &columns[*col_idx];
+                    if !oids_compatible(3802, meta.pg_oid) {
+                        return Err(PyValueError::new_err(format!(
+                            "Schema drift hydrating nested collection (wire column {:?}): expected JSONB OID 3802, server returned OID {}",
                             meta.name, meta.pg_oid
                         )));
                     }
@@ -240,6 +462,11 @@ impl NestedNode {
                 }
                 let pk_val = decode_row_col_to_py(py, row, *col_offset, ctx.cache)?;
                 Ok(cls.bind(py).call1((pk_val,))?.unbind())
+            }
+            NestedFieldKind::TableCollection { .. }
+            | NestedFieldKind::TypeTableCollection { .. }
+            | NestedFieldKind::DtoCollection(_) => {
+                hydrate_collection_field(py, &field.kind, row, ctx)
             }
             NestedFieldKind::Child(child) => child.hydrate(py, row, ctx),
         }

@@ -2,7 +2,7 @@ from dataclasses import replace
 from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr
-from pgdorm.enums import SetOpKind
+from pgdorm.enums import JoinKind, SetOpKind
 from pgdorm.model import (
     AnyTable,
     ColBase,
@@ -15,18 +15,22 @@ from pgdorm.model import (
     Table,
     _SubqueryCarrierExpr,
     and_,
+    make_func_expr,
 )
 from pgdorm.query._compile_specs import (
+    CteCompileSpec,
     JoinCompileSpec,
     JoinOnPairSpec,
     SelectCompileSpec,
     UnnestCompileSpec,
 )
-from pgdorm.query._cti_scope import column_qualifier, cti_parent_joins
+from pgdorm.query._cti_scope import column_qualifier, cti_parent_joins, expand_cti_join
+from pgdorm.query._include import build_include_row_expr
 from pgdorm.query._joins import (
     AsofLateralSpec,
     CrossJoin,
     CteSource,
+    IncludeSpec,
     JoinLintError,
     JoinSpec,
     LateralSource,
@@ -233,9 +237,70 @@ def _check_join_lint(stmt: Select[object]) -> None:
         for warn in (
             *(j.lint_warning for j in stmt._joins),
             *(sj.lint_warning for sj in stmt._semi_joins),
+            *(inc.lint_warning for inc in stmt._includes),
         ):
             if warn is not None:
                 raise JoinLintError(warn)
+
+
+def _compile_include_join(
+    inc: IncludeSpec,
+    *,
+    search_path: str | None,
+    unfiltered_reason: str | None = None,
+) -> JoinCompileSpec:
+    row_arr = build_include_row_expr(inc)
+    if inc.through is not None:
+        assert inc.through_join is not None
+        # Always alias inner FROM so SQL emission forces table qualification across lateral scopes.
+        inner_qual = inc.through.alias or inc.through.table.__pg_table__
+        inner_src = TableSource(table=inc.through.table, alias=inner_qual)
+        inner_joins = (
+            *cti_parent_joins(inc.through.table, inner_qual, using=True),
+            *expand_cti_join(inc.through_join, frozenset((inner_qual,))),
+        )
+    else:
+        inner_qual = inc.child.alias or inc.child.table.__pg_table__
+        inner_src = TableSource(table=inc.child.table, alias=inner_qual)
+        inner_joins = cti_parent_joins(inc.child.table, inner_qual, using=True)
+    inner_filter = and_filter(inc.correlation, inc.where)
+    empty_arr = RustExpr.func("jsonb_build_array", [])
+    if inc.limit is None:
+        agg = make_func_expr("jsonb_agg", (row_arr,), pg_type="jsonb", agg_order_by=inc.order_by)
+        items_expr = RustExpr.func("coalesce", [agg._rust, empty_arr])
+        sub: Select[object] = Select(
+            _source=inner_src,
+            _joins=inner_joins,
+            _projection=SelectedExprs(exprs=((items_expr, "items"),)),
+            _filter=inner_filter,
+            _unfiltered_reason=unfiltered_reason,
+        )
+        compiled_lat = compile_select(sub, search_path=search_path)
+    else:
+        lim_sub: Select[object] = Select(
+            _source=inner_src,
+            _joins=inner_joins,
+            _projection=SelectedExprs(exprs=((row_arr._rust, "_row"),)),
+            _filter=inner_filter,
+            _order_by=inc.order_by,
+            _limit=inc.limit,
+            _unfiltered_reason=unfiltered_reason,
+        )
+        agg_expr = RustExpr.func("jsonb_agg", [RustExpr.column("_row", "_lim")])
+        items_expr = RustExpr.func("coalesce", [agg_expr, empty_arr])
+        outer_agg: Select[object] = Select(
+            _source=CteSource(name="_lim"),
+            _projection=SelectedExprs(exprs=((items_expr, "items"),)),
+        )
+        compiled_lat = RustCompiledQuery.compile_with_ctes(
+            [
+                CteCompileSpec(
+                    name="_lim", columns=[], base=compile_select(lim_sub, search_path=search_path)
+                )
+            ],
+            compile_select(outer_agg, search_path=search_path),
+        )
+    return JoinCompileSpec(kind=JoinKind.LEFT, alias=inc.lat_alias, lateral_subquery=compiled_lat)
 
 
 def _outer_qualifiers(stmt: Select[object]) -> frozenset[str]:
@@ -348,7 +413,7 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
     eff_filter = _apply_semi_joins(stmt, eff_filter, search_path=search_path)
     cols, select_exprs = _resolve_projection(stmt, tbl, table_alias)
     joins_spec: list[JoinCompileSpec] | None = None
-    if stmt._joins:
+    if stmt._joins or stmt._includes:
         joins_spec = []
         for j in stmt._joins:
             jspec, cross_f = _compile_join_spec(
@@ -359,6 +424,14 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
             )
             joins_spec.append(jspec)
             eff_filter = and_filter(eff_filter, cross_f)
+        for inc in stmt._includes:
+            joins_spec.append(
+                _compile_include_join(
+                    inc,
+                    search_path=search_path,
+                    unfiltered_reason=stmt._unfiltered_reason,
+                )
+            )
     return RustCompiledQuery.compile_select(
         SelectCompileSpec(
             schema=schema,

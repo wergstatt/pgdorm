@@ -2,16 +2,24 @@ import dataclasses
 import types
 import typing
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 
 lazy from pydantic import BaseModel, RootModel, TypeAdapter
 
 from pgdorm.enums import JoinKind
 from pgdorm.model import AnyTable, ColBase, QueryBuildError, Table, TypeTable
 from pgdorm.query._cti_scope import column_qualifier
-from pgdorm.query._joins import CrossJoin, JoinSpec, OnExprJoin, OnJoin, TableSource, UsingJoin
+from pgdorm.query._joins import (
+    CrossJoin,
+    IncludeSpec,
+    JoinSpec,
+    OnExprJoin,
+    OnJoin,
+    TableSource,
+    UsingJoin,
+)
 
 
 class _PydanticTupleValidator:
@@ -47,7 +55,19 @@ def compile_pydantic_tuple_validator(
 
 type _PlanTable = tuple[AnyTable, bool, int, int]
 
-type _PlanField = tuple[str, int] | tuple[str, _PlanTable] | tuple[str, _PlanNode]
+type _PlanCollectionTable = tuple[Literal["table"], int, AnyTable, bool, tuple[str, ...]]
+
+type _PlanCollectionDtoField = tuple[str, str, ColBase]
+
+type _PlanCollectionDto = tuple[
+    Literal["dto"], int, type[object], bool, tuple[bool, tuple[_PlanCollectionDtoField, ...]]
+]
+
+type _PlanCollection = _PlanCollectionTable | _PlanCollectionDto
+
+type _PlanField = (
+    tuple[str, int] | tuple[str, _PlanTable] | tuple[str, _PlanCollection] | tuple[str, _PlanNode]
+)
 
 type _PlanNode = tuple[type[object], bool, bool, int, int, tuple[_PlanField, ...]]
 
@@ -109,6 +129,32 @@ def _unwrap_nested_table(ann: object) -> tuple[AnyTable, bool] | None:
     if issubclass(cls, (Table, TypeTable)) and cls not in (Table, TypeTable):
         return cls, is_opt
     return None
+
+
+def _unwrap_collection(ann: object) -> tuple[type[object], bool, bool] | None:
+    """Return `(elem_cls, is_tuple, is_table)` for `list[Elem]` / `tuple[Elem, ...]`."""
+    origin = typing.get_origin(ann)
+    args = typing.get_args(ann)
+    if origin is list and len(args) == 1 and isinstance(args[0], type):
+        elem, is_tuple = args[0], False
+    elif origin is tuple and len(args) == 2 and args[1] is Ellipsis and isinstance(args[0], type):
+        elem, is_tuple = args[0], True
+    else:
+        return None
+    if issubclass(elem, (Table, TypeTable)) and elem not in (Table, TypeTable):
+        return elem, is_tuple, True
+    if _is_row_model(elem):
+        return elem, is_tuple, False
+    return None
+
+
+def _is_scalar_collection_col(
+    fname: str, current: _BoundSource, includes: tuple[IncludeSpec, ...]
+) -> bool:
+    if any(fname in (inc.name, inc.child.table.__pg_table__) for inc in includes):
+        return False
+    col = current.table.__pg_columns__.get(fname)
+    return col is not None and (col.pg_type in ("json", "jsonb") or col.pg_type.endswith("[]"))
 
 
 def _is_scalar_type_table_col(
@@ -228,9 +274,129 @@ def _resolve_scalar(
 class _IntoWalkState:
     root: _BoundSource
     joined: tuple[_BoundSource, ...]
+    includes: tuple[IncludeSpec, ...]
+    narrowed_includes: dict[str, tuple[str, ...]]
     leaf_cols: list[tuple[str | None, str]]
     leaf_pg_types: list[str | None]
     field_getter: typing.Callable[[type[object]], tuple[str, ...]]
+
+
+def _pick_unique_include(
+    hits: list[IncludeSpec], parent_cls: type[object], rel_field: str, elem_cls: type[object]
+) -> IncludeSpec | None:
+    if len(hits) == 1:
+        return hits[0]
+    if len(hits) > 1:
+        names = [inc.name for inc in hits]
+        raise QueryBuildError(
+            f"Nested collection field {rel_field!r} ({elem_cls.__name__}) on {parent_cls.__name__} "
+            f"ambiguously matches multiple includes: {names}; pass alias={rel_field!r}"
+        )
+    return None
+
+
+def _match_table_include(
+    parent_cls: type[object],
+    rel_field: str,
+    elem_cls: AnyTable,
+    includes: tuple[IncludeSpec, ...],
+) -> IncludeSpec:
+    by_name = [inc for inc in includes if rel_field in (inc.name, inc.child.table.__pg_table__)]
+    if by_name:
+        compat = [inc for inc in by_name if issubclass(inc.child.table, elem_cls)]
+        if not compat:
+            actual = by_name[0].child.table.__name__
+            raise QueryBuildError(
+                f"Nested collection field {rel_field!r} ({elem_cls.__name__}) on "
+                f"{parent_cls.__name__} matches include {rel_field!r} ({actual}), "
+                f"which is not a {elem_cls.__name__}"
+            )
+        hit = _pick_unique_include(compat, parent_cls, rel_field, elem_cls)
+        assert hit is not None
+        return hit
+    for group in (
+        [inc for inc in includes if inc.child.table is elem_cls],
+        [inc for inc in includes if issubclass(inc.child.table, elem_cls)],
+    ):
+        if (hit := _pick_unique_include(group, parent_cls, rel_field, elem_cls)) is not None:
+            return hit
+    raise QueryBuildError(
+        f"Nested collection field {rel_field!r} ({elem_cls.__name__}) on {parent_cls.__name__} "
+        f"does not match any .include(...); add .include({elem_cls.__name__})"
+    )
+
+
+def _match_dto_include(
+    parent_cls: type[object],
+    rel_field: str,
+    dto_cls: type[object],
+    dto_fields: tuple[str, ...],
+    includes: tuple[IncludeSpec, ...],
+) -> IncludeSpec:
+    by_name = [inc for inc in includes if rel_field in (inc.name, inc.child.table.__pg_table__)]
+    if (hit := _pick_unique_include(by_name, parent_cls, rel_field, dto_cls)) is not None:
+        return hit
+    by_cols = (
+        [inc for inc in includes if all(f in inc.child.table.__pg_columns__ for f in dto_fields)]
+        if dto_fields
+        else []
+    )
+    if (hit := _pick_unique_include(by_cols, parent_cls, rel_field, dto_cls)) is not None:
+        return hit
+    raise QueryBuildError(
+        f"Nested collection field {rel_field!r} ({dto_cls.__name__}) on {parent_cls.__name__} "
+        "does not match any .include(...); add .include(ChildTable, ...) for it"
+    )
+
+
+def _record_include_projection(
+    inc: IncludeSpec, cols: tuple[str, ...], state: _IntoWalkState
+) -> int:
+    prev = state.narrowed_includes.get(inc.lat_alias)
+    if prev is not None and prev != cols:
+        raise QueryBuildError(
+            f"Include {inc.name!r} bound with conflicting projections; "
+            "add a second .include(..., alias=...) for distinct projections"
+        )
+    state.narrowed_includes[inc.lat_alias] = cols
+    idx = len(state.leaf_cols)
+    state.leaf_cols.append((inc.lat_alias, "items"))
+    state.leaf_pg_types.append("jsonb")
+    return idx
+
+
+def _bind_collection_field(
+    model: type[object],
+    fname: str,
+    elem_cls: type[object],
+    *,
+    is_tuple: bool,
+    is_table: bool,
+    state: _IntoWalkState,
+) -> _PlanField:
+    if is_table:
+        # typing-boundary: _unwrap_collection verified elem_cls is a concrete Table/TypeTable
+        tbl_cls: AnyTable = elem_cls  # ty: ignore[invalid-assignment]
+        inc = _match_table_include(model, fname, tbl_cls, state.includes)
+        cols = inc.child.table.__pg_column_order__
+        col_idx = _record_include_projection(inc, cols, state)
+        pg_types = tuple(inc.child.table.__pg_columns__[c].pg_type for c in cols)
+        return (fname, ("table", col_idx, inc.child.table, is_tuple, pg_types))
+
+    dto_fields = state.field_getter(elem_cls)
+    inc = _match_dto_include(model, fname, elem_cls, dto_fields, state.includes)
+    missing = [f for f in dto_fields if f not in inc.child.table.__pg_columns__]
+    if missing:
+        raise QueryBuildError(
+            f"Nested collection model {elem_cls.__name__} field(s) {missing} do not exist on "
+            f"{inc.child.table.__name__}"
+        )
+    col_idx = _record_include_projection(inc, dto_fields, state)
+    field_specs = tuple(
+        (f, inc.child.table.__pg_columns__[f].pg_type, inc.child.table.__pg_columns__[f])
+        for f in dto_fields
+    )
+    return (fname, ("dto", col_idx, elem_cls, is_tuple, (_is_kw_only(elem_cls), field_specs)))
 
 
 def _bind_table_field(
@@ -337,6 +503,14 @@ def _build_node(
                     model, fname, tbl[0], tbl[1], state, parent_nullable=parent_nullable
                 )
             )
+        elif (coll := _unwrap_collection(ann)) is not None and not _is_scalar_collection_col(
+            fname, current, state.includes
+        ):
+            plan_fields.append(
+                _bind_collection_field(
+                    model, fname, coll[0], is_tuple=coll[1], is_table=coll[2], state=state
+                )
+            )
         else:
             col_pair, pg_type, src = _resolve_scalar(
                 model, fname, current, state.joined, is_root=(current is state.root)
@@ -360,12 +534,27 @@ def _build_node(
     )
 
 
-def has_nested_fields(model: type[object], fields: tuple[str, ...], source_table: AnyTable) -> bool:
+def has_nested_fields(
+    model: type[object],
+    fields: tuple[str, ...],
+    source_table: AnyTable,
+    includes: tuple[IncludeSpec, ...] = (),
+) -> bool:
     hints = typing.get_type_hints(model)
     for f in fields:
-        if _unwrap_nested_model(hints.get(f)) is not None:
+        ann = hints.get(f)
+        if _unwrap_nested_model(ann) is not None:
             return True
-        tbl = _unwrap_nested_table(hints.get(f))
+        if _unwrap_collection(ann) is not None and not (
+            f in source_table.__pg_columns__
+            and not any(f in (inc.name, inc.child.table.__pg_table__) for inc in includes)
+            and (
+                source_table.__pg_columns__[f].pg_type in ("json", "jsonb")
+                or source_table.__pg_columns__[f].pg_type.endswith("[]")
+            )
+        ):
+            return True
+        tbl = _unwrap_nested_table(ann)
         if tbl is not None and not (
             issubclass(tbl[0], TypeTable)
             and f in source_table.__pg_columns__
@@ -382,7 +571,26 @@ def resolve_into(
     joins: tuple[JoinSpec, ...],
     field_getter: typing.Callable[[type[object]], tuple[str, ...]],
 ) -> tuple[tuple[tuple[str | None, str], ...], tuple[str | None, ...], type[object]]:
-    if not joins and not has_nested_fields(model, fields, source.table):
+    projected, pg_types, target, _ = resolve_select_into(
+        model, fields, source, joins, (), field_getter
+    )
+    return projected, pg_types, target
+
+
+def resolve_select_into(
+    model: type[object],
+    fields: tuple[str, ...],
+    source: TableSource,
+    joins: tuple[JoinSpec, ...],
+    includes: tuple[IncludeSpec, ...],
+    field_getter: typing.Callable[[type[object]], tuple[str, ...]],
+) -> tuple[
+    tuple[tuple[str | None, str], ...],
+    tuple[str | None, ...],
+    type[object],
+    tuple[IncludeSpec, ...],
+]:
+    if not joins and not includes and not has_nested_fields(model, fields, source.table, includes):
         tbl = source.table
         missing = [f for f in fields if f not in tbl.__pg_columns__]
         if missing:
@@ -393,8 +601,8 @@ def resolve_into(
         qual = source.alias
         projected = tuple((column_qualifier(tbl, qual, f), f) for f in fields)
         pg_types = tuple(tbl.__pg_columns__[f].pg_type for f in fields)
-        return projected, pg_types, model
-    return resolve_nested_into(model, fields, source, joins, field_getter)
+        return projected, pg_types, model, includes
+    return resolve_nested_into(model, fields, source, joins, includes, field_getter)
 
 
 def _join_parent_nullable(j: JoinSpec, seen: list[_BoundSource]) -> bool:
@@ -446,15 +654,32 @@ def resolve_nested_into(
     fields: tuple[str, ...],
     source: TableSource,
     joins: tuple[JoinSpec, ...],
+    includes: tuple[IncludeSpec, ...],
     field_getter: typing.Callable[[type[object]], tuple[str, ...]],
-) -> tuple[tuple[tuple[str | None, str], ...], tuple[str | None, ...], type[object]]:
+) -> tuple[
+    tuple[tuple[str | None, str], ...],
+    tuple[str | None, ...],
+    type[object],
+    tuple[IncludeSpec, ...],
+]:
     root, joined = _bind_join_sources(source, joins)
+    narrowed: dict[str, tuple[str, ...]] = {}
     state = _IntoWalkState(
-        root=root, joined=joined, leaf_cols=[], leaf_pg_types=[], field_getter=field_getter
+        root=root,
+        joined=joined,
+        includes=includes,
+        narrowed_includes=narrowed,
+        leaf_cols=[],
+        leaf_pg_types=[],
+        field_getter=field_getter,
     )
     plan = _build_node(model, fields, root, state, nullable=False, parent_nullable=False)
     carrier: type[object] = type(f"_NestedInto_{model.__name__}", (), {"__pg_nested_plan__": plan})
-    return tuple(state.leaf_cols), tuple(state.leaf_pg_types), carrier
+    updated_includes = tuple(
+        replace(inc, projected_cols=narrowed[inc.lat_alias]) if inc.lat_alias in narrowed else inc
+        for inc in includes
+    )
+    return tuple(state.leaf_cols), tuple(state.leaf_pg_types), carrier, updated_includes
 
 
 def resolve_select_except(

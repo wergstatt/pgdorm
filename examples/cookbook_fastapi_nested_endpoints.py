@@ -17,6 +17,7 @@ from schema import (
     BookingChannelType,
     BookingGuest,
     BookingStatusType,
+    CardPayment,
     Dormitory,
     Guest,
     Payment,
@@ -40,21 +41,19 @@ ENDPOINT_TABLES: tuple[pg.AnyTable, ...] = (
     Payment,
 )
 
-# Repeated-table aliases give each Guest role its own typed field name in BookingDetail.
+# Alias the lead guest so the M:N `companions` include can reference `Guest` cleanly.
 LeadGuest = Guest.alias("lead")
-CompanionGuest = Guest.alias("companion")
 
-# One constant multi-hop join graph; bridge tables (BookingGuest, RoomAssignment) are omitted
-# from SELECT automatically because BookingDetail does not declare fields for them.
+# One constant 1-RTT graph combining 1:1 joins with 1:N (`Payment`) and M:N (`Guest` via
+# `BookingGuest`) `.include(...)` lateral collections without parent row multiplication.
 BOOKING_QUERY = (
     pg.select(Booking)
     .join(Dormitory)
     .join(LeadGuest, via=Booking.primary_guest_id)
-    .left_join(BookingGuest, via=BookingGuest.booking_id)
-    .left_join(CompanionGuest, via=BookingGuest.guest_id)
     .left_join(RoomAssignment)
     .left_join(Room, via=RoomAssignment.room_id)
-    .left_join(Payment, via=Payment.booking_id)
+    .include(Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name.asc())
+    .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
     .order_by(Booking.reference_code.asc())
 )
 
@@ -86,9 +85,9 @@ class BookingDetail(BaseModel):
     booking: Booking
     dormitory: Dormitory
     lead: Guest
-    companion: Guest | None
     room: Room | None
-    payment: Payment | None
+    companions: list[Guest]
+    payments: list[Payment]
 
     @computed_field
     @property
@@ -232,38 +231,55 @@ async def verify_fastapi_lifecycle(
                 BookingGuest(booking_id=b1["booking_id"], guest_id=pip["guest_id"])
             )
         )
-        await pool.execute(
-            pg.insert(BankTransfer).values(
-                BankTransfer(
-                    booking_id=b1["booking_id"],
-                    amount=Decimal("420.00"),
-                    iban="PT50000201231234567890154",
+        async with pool.pipeline() as pipe:
+            pipe.add(
+                pg.insert(BankTransfer).values(
+                    BankTransfer(
+                        booking_id=b1["booking_id"],
+                        amount=Decimal("420.00"),
+                        iban="PT50000201231234567890154",
+                    )
                 )
             )
-        )
+            pipe.add(
+                pg.insert(CardPayment).values(
+                    CardPayment(
+                        booking_id=b1["booking_id"],
+                        amount=Decimal("80.00"),
+                        card_last4="4242",
+                    )
+                )
+            )
 
         # Direct Python hydration + model_dump_json() redacts secret=True BankTransfer.iban.
         details = await pool.all(BOOKING_QUERY.into(BookingDetail))
         raw_json = details[0].model_dump_json()
         assert "PT50000201231234567890154" not in raw_json
         assert "<redacted>" in raw_json
-        assert details[1].companion is None and details[1].room is None
+        assert len(details[0].payments) == 2
+        assert isinstance(details[0].payments[0], BankTransfer)
+        assert isinstance(details[0].payments[1], CardPayment)
+        assert details[0].payments[0].amount == Decimal("420.00")
+        assert details[1].companions == [] and details[1].payments == []
+        assert details[1].room is None
 
         listed = client.get("/bookings").json()
         first, second = listed[0], listed[1]
-        assert first["payment"]["iban"] == "<redacted>"
+        assert first["payments"][0]["iban"] == "<redacted>"
         print(
             f"b1={first['booking']['reference_code']} nights={first['nights']} "
             f"dorm={first['dormitory']['code']} room={first['room']['number']} "
-            f"lead={first['lead']['first_name']} companion={first['companion']['first_name']} "
-            f"iban={first['payment']['iban']}"
+            f"lead={first['lead']['first_name']} "
+            f"companions={[c['first_name'] for c in first['companions']]}"
         )
-        # => b1=LIS-API-01 nights=4 dorm=LIS room=304 lead=Jumbo companion=Pip iban=<redacted>
+        # => b1=LIS-API-01 nights=4 dorm=LIS room=304 lead=Jumbo companions=['Pip']
+        print(f"b1_payments={len(first['payments'])} iban={first['payments'][0]['iban']}")
+        # => b1_payments=2 iban=<redacted>
         print(
             f"b2={second['booking']['reference_code']} nights={second['nights']} "
-            f"room={second['room']}"
+            f"room={second['room']} companions={second['companions']} payments={second['payments']}"
         )
-        # => b2=LIS-API-02 nights=2 room=None
+        # => b2=LIS-API-02 nights=2 room=None companions=[] payments=[]
 
         deleted = client.delete(f"/bookings/{b2['booking_id']}").json()
         print(f"deleted={deleted['reference_code']}")

@@ -130,6 +130,9 @@ def _visit_select(
                 _visit_select(sub, bound, seen, order)
     for sub in getattr(node._filter, "_subqueries", ()):
         _visit_select(sub, bound, seen, order)
+    for inc in node._includes:
+        for sub in getattr(inc.where, "_subqueries", ()):
+            _visit_select(sub, bound, seen, order)
     if isinstance(node._projection, SelectedExprs):
         for sub in node._projection.subqueries:
             _visit_node(sub, bound, seen, order)
@@ -847,6 +850,11 @@ def _collect_select_not_null(node: Select[object], out: _SchemaColAcc, seen: set
     for sj in node._semi_joins:
         _record_table_not_null(out, sj.target.table, alias=sj.target.alias)
         _collect_expr_subqueries_not_null(sj.predicate, out, seen)
+    for inc in node._includes:
+        _record_table_not_null(out, inc.child.table, alias=inc.child.alias)
+        if inc.through is not None:
+            _record_table_not_null(out, inc.through.table, alias=inc.through.alias)
+        _collect_expr_subqueries_not_null(inc.where, out, seen)
     for expr in (node._filter, node._having, node._qualify):
         _collect_expr_subqueries_not_null(expr, out, seen)
     if isinstance(node._projection, SelectedExprs):

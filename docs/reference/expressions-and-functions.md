@@ -357,7 +357,12 @@ Emits `least(arg1, arg2, ...)`.
 
 <!-- dorm:sig pgdorm:count -->
 ```python title="signature"
-def count(col: ColBase | ExprBase | None = None, *, distinct: bool = False) -> Expr[int]: ...
+def count(
+    col: ColBase | ExprBase | None = None,
+    *,
+    distinct: bool = False,
+    filter: Expr[bool] | None = None,
+) -> Expr[int]: ...
 ```
 
 Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Ch. 15 — A Million Door Scans](../story/15_partitioning_door_events.md) · [Ch. 17 — ETL, Lakehouse & Reverse ETL](../story/17_arrow_duckdb_lakehouse.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +1 more
@@ -370,16 +375,36 @@ Emits `count(*)` (when `col is None`) or `count([DISTINCT] <col>) [FILTER (WHERE
 <!-- dorm:sig pgdorm:sum -->
 ```python title="signature"
 @overload
-def sum(col: Col[Decimal] | Expr[Decimal], *, distinct: bool = False) -> Expr[Decimal | None]: ...
+def sum(
+    col: Col[Decimal] | Expr[Decimal],
+    *,
+    distinct: bool = False,
+    filter: Expr[bool] | None = None,
+) -> Expr[Decimal | None]: ...
 
 @overload
-def sum(col: Col[int] | Expr[int], *, distinct: bool = False) -> Expr[int | Decimal | None]: ...
+def sum(
+    col: Col[int] | Expr[int],
+    *,
+    distinct: bool = False,
+    filter: Expr[bool] | None = None,
+) -> Expr[int | Decimal | None]: ...
 
 @overload
-def sum(col: Col[float] | Expr[float], *, distinct: bool = False) -> Expr[float | None]: ...
+def sum(
+    col: Col[float] | Expr[float],
+    *,
+    distinct: bool = False,
+    filter: Expr[bool] | None = None,
+) -> Expr[float | None]: ...
 
 @overload
-def sum(col: ColBase | ExprBase, *, distinct: bool = False) -> Expr[PgValue]: ...
+def sum(
+    col: ColBase | ExprBase,
+    *,
+    distinct: bool = False,
+    filter: Expr[bool] | None = None,
+) -> Expr[PgValue]: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
@@ -391,7 +416,12 @@ Emits `sum([DISTINCT] <col>)`.
 
 <!-- dorm:sig pgdorm:avg -->
 ```python title="signature"
-def avg(col: ColBase | ExprBase, *, distinct: bool = False) -> Expr[Decimal | None]: ...
+def avg(
+    col: ColBase | ExprBase,
+    *,
+    distinct: bool = False,
+    filter: Expr[bool] | None = None,
+) -> Expr[Decimal | None]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -403,7 +433,7 @@ Emits `avg([DISTINCT] <col>)`.
 
 <!-- dorm:sig pgdorm:min -->
 ```python title="signature"
-def min[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]: ...
+def min[T: PgValue](col: ValueExpr[T], *, filter: Expr[bool] | None = None) -> Expr[T | None]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -415,7 +445,7 @@ Emits `min(<col>)`.
 
 <!-- dorm:sig pgdorm:max -->
 ```python title="signature"
-def max[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]: ...
+def max[T: PgValue](col: ValueExpr[T], *, filter: Expr[bool] | None = None) -> Expr[T | None]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
