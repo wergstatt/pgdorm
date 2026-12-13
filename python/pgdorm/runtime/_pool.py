@@ -15,7 +15,7 @@ from pgdorm.runtime._pipeline import Pipeline
 from pgdorm.runtime._read_pool import ReadPool
 from pgdorm.runtime._tx import ReadTransaction, Transaction, _PipelineContext, _TxContext
 from pgdorm.view import MaterializedView, compile_refresh_materialized_view
-lazy from pgdorm.runtime._listen import Listener
+lazy from pgdorm.runtime._listen import Listener, build_payload_decoder
 
 
 class Pool(_WriteExecutor, ReadPool):
@@ -134,10 +134,37 @@ class Pool(_WriteExecutor, ReadPool):
         await self._rust.execute_ddl(ddl)
         return ddl.sql
 
+    @overload
+    def listen(
+        self,
+        channel: str,
+        *extra_channels: str,
+        into: None = None,
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[str]]: ...
+
+    @overload
+    def listen[T](
+        self,
+        channel: str,
+        *extra_channels: str,
+        into: type[T],
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[T]]: ...
+
     @asynccontextmanager
-    async def listen(self, channel: str, *extra_channels: str) -> AsyncGenerator[Listener]:
-        rust_listener = await self._rust.listen([channel, *extra_channels])
-        listener = Listener(rust_listener)
+    async def listen[T](
+        self,
+        channel: str,
+        *extra_channels: str,
+        into: type[T] | None = None,
+        auto_reconnect: bool = False,
+    ) -> AsyncGenerator[Listener[T | str]]:
+        decoder = build_payload_decoder(into)
+        rust_listener = await self._rust.listen(
+            [channel, *extra_channels], auto_reconnect=auto_reconnect
+        )
+        listener = Listener(rust_listener, decoder=decoder)
         try:
             yield listener
         finally:

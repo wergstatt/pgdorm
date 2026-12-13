@@ -177,7 +177,7 @@ impl PgConfig {
     }
 
     pub const fn with_prepare_threshold(mut self, threshold: u32) -> Self {
-        self.prepare_threshold = if threshold == 0 { 1 } else { threshold };
+        self.prepare_threshold = threshold;
         self
     }
 

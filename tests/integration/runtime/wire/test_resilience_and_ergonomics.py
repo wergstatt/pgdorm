@@ -106,7 +106,33 @@ async def test_tx_on_commit_callbacks_savepoints_and_rollback(dorm_db: TestDB) -
         tx.on_commit(lambda: events.append("fused_commit"))
         async with tx.pipeline(commit=True) as pipe:
             pipe.add(pg.insert(Region).values(Region(code="CB-3", name="Three")))
+        # 4. Fail-closed after pipeline(commit=True): on_commit, queries, pipelines, savepoints fail
+        with pytest.raises(RuntimeError, match="already committed"):
+            tx.on_commit(lambda: events.append("late_cb"))
+        with pytest.raises(RuntimeError, match="already committed"):
+            await tx.all(pg.select(Region))
+        with pytest.raises(RuntimeError, match="already committed"):
+            await tx.execute(pg.insert(Region).values(Region(code="CB-4", name="Four")))
+        with pytest.raises(RuntimeError, match="already committed"):
+            await tx.get(Region, 1)
+        with pytest.raises(RuntimeError, match="already committed"):
+            await tx.insert_many([])
+        with pytest.raises(RuntimeError, match="already committed"):
+            async with tx.pipeline():
+                pass  # pragma: no cover
+        with pytest.raises(RuntimeError, match="already finished"):
+            async with tx.savepoint():
+                pass  # pragma: no cover
     assert events == ["fused_commit"]
+
+    # 5. SERIALIZABLE READ ONLY DEFERRABLE succeeds end-to-end on PostgreSQL
+    async with dorm_db.transaction(
+        isolation=pg.enums.IsolationLevel.SERIALIZABLE,
+        read_only=True,
+        deferrable=True,
+    ) as ro_tx:
+        rows = await ro_tx.all(pg.select(Region))
+        assert len(rows) >= 2
 
 
 @pytest.mark.integration

@@ -465,10 +465,19 @@ impl PyPool {
         })
     }
 
-    fn listen<'py>(&self, py: Python<'py>, channels: Vec<String>) -> PyResult<Bound<'py, PyAny>> {
+    #[pyo3(signature = (channels, auto_reconnect=false))]
+    fn listen<'py>(
+        &self,
+        py: Python<'py>,
+        channels: Vec<String>,
+        auto_reconnect: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
         let pool = self.inner.clone();
         crate::spawn_py_future(py, async move {
-            let listener = pool.listen(&channels).await.map_err(wire_err_to_py)?;
+            let listener = pool
+                .listen(&channels, auto_reconnect)
+                .await
+                .map_err(wire_err_to_py)?;
             Ok(PyListener::new(listener))
         })
     }

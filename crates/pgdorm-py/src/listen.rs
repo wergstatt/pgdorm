@@ -29,10 +29,10 @@ impl PyListener {
         crate::spawn_py_future(py, async move {
             let mut guard = inner.lock().await;
             let Some(listener) = guard.as_mut() else {
-                return Ok(None::<(i32, String, String)>);
+                return Ok(None::<(i32, String, String, bool)>);
             };
             let note = listener.recv(timeout_ms).await.map_err(wire_err_to_py)?;
-            Ok(note.map(|n| (n.pid, n.channel, n.payload)))
+            Ok(note.map(|n| (n.pid, n.channel, n.payload, n.reconnected)))
         })
     }
 
@@ -58,11 +58,24 @@ impl PyListener {
         })
     }
 
+    fn unlisten_all<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let inner = Arc::clone(&self.inner);
+        crate::spawn_py_future(py, async move {
+            let mut guard = inner.lock().await;
+            if let Some(listener) = guard.as_mut() {
+                listener.unlisten_all().await.map_err(wire_err_to_py)?;
+            }
+            Ok(())
+        })
+    }
+
     fn close<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let inner = Arc::clone(&self.inner);
         crate::spawn_py_future(py, async move {
             let mut guard = inner.lock().await;
-            guard.take();
+            if let Some(listener) = guard.take() {
+                listener.close().await;
+            }
             Ok(())
         })
     }
