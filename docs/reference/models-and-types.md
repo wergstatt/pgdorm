@@ -201,6 +201,7 @@ Declares column metadata on a `Table` field: uniqueness (`unique`), server-popul
 def pk(
     *,
     default: ServerDefault | UnsetType = UNSET,
+    manual: bool = False,
     server_managed: bool = False,
 ) -> Any: ...
 ```

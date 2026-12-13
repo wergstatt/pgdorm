@@ -70,7 +70,7 @@ def build_fastapi_app(pool: pg.Pool) -> FastAPI:
 ## 2. Verify live CRUD, nested Table hydration, redaction, and OpenAPI 3.1
 
 <!-- dorm:code cookbook_fastapi_nested_endpoints#verify_fastapi_lifecycle -->
-```python title="examples/cookbook_fastapi_nested_endpoints.py · verify_fastapi_lifecycle" hl_lines="12 37 79 84 88 97"
+```python title="examples/cookbook_fastapi_nested_endpoints.py · verify_fastapi_lifecycle" hl_lines="12 37 94 96 101 105 114"
 async def verify_fastapi_lifecycle(
     pool: pg.Pool, lisbon: Dormitory, room: Room, jumbo: Guest
 ) -> None:
@@ -123,38 +123,55 @@ async def verify_fastapi_lifecycle(
                 BookingGuest(booking_id=b1["booking_id"], guest_id=pip["guest_id"])
             )
         )
-        await pool.execute(
-            pg.insert(BankTransfer).values(
-                BankTransfer(
-                    booking_id=b1["booking_id"],
-                    amount=Decimal("420.00"),
-                    iban="PT50000201231234567890154",
+        async with pool.pipeline() as pipe:
+            pipe.add(
+                pg.insert(BankTransfer).values(
+                    BankTransfer(
+                        booking_id=b1["booking_id"],
+                        amount=Decimal("420.00"),
+                        iban="PT50000201231234567890154",
+                    )
                 )
             )
-        )
+            pipe.add(
+                pg.insert(CardPayment).values(
+                    CardPayment(
+                        booking_id=b1["booking_id"],
+                        amount=Decimal("80.00"),
+                        card_last4="4242",
+                    )
+                )
+            )
 
         # Direct Python hydration + model_dump_json() redacts secret=True BankTransfer.iban.
         details = await pool.all(BOOKING_QUERY.into(BookingDetail))
         raw_json = details[0].model_dump_json()
         assert "PT50000201231234567890154" not in raw_json
         assert "<redacted>" in raw_json
-        assert details[1].companion is None and details[1].room is None
+        assert len(details[0].payments) == 2
+        assert isinstance(details[0].payments[0], BankTransfer)
+        assert isinstance(details[0].payments[1], CardPayment)
+        assert details[0].payments[0].amount == Decimal("420.00")
+        assert details[1].companions == [] and details[1].payments == []
+        assert details[1].room is None
 
         listed = client.get("/bookings").json()
         first, second = listed[0], listed[1]
-        assert first["payment"]["iban"] == "<redacted>"
+        assert first["payments"][0]["iban"] == "<redacted>"
         print(
             f"b1={first['booking']['reference_code']} nights={first['nights']} "
             f"dorm={first['dormitory']['code']} room={first['room']['number']} "
-            f"lead={first['lead']['first_name']} companion={first['companion']['first_name']} "
-            f"iban={first['payment']['iban']}"
+            f"lead={first['lead']['first_name']} "
+            f"companions={[c['first_name'] for c in first['companions']]}"
         )
-        # => b1=LIS-API-01 nights=4 dorm=LIS room=304 lead=Jumbo companion=Pip iban=<redacted>
+        # => b1=LIS-API-01 nights=4 dorm=LIS room=304 lead=Jumbo companions=['Pip']
+        print(f"b1_payments={len(first['payments'])} iban={first['payments'][0]['iban']}")
+        # => b1_payments=2 iban=<redacted>
         print(
             f"b2={second['booking']['reference_code']} nights={second['nights']} "
-            f"room={second['room']}"
+            f"room={second['room']} companions={second['companions']} payments={second['payments']}"
         )
-        # => b2=LIS-API-02 nights=2 room=None
+        # => b2=LIS-API-02 nights=2 room=None companions=[] payments=[]
 
         deleted = client.delete(f"/bookings/{b2['booking_id']}").json()
         print(f"deleted={deleted['reference_code']}")
@@ -177,7 +194,7 @@ async def verify_fastapi_lifecycle(
 
 <!-- dorm:wire cookbook_fastapi_nested_endpoints -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 10 statements in 10 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 11 statements in 10 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -217,34 +234,53 @@ INSERT INTO desk.booking_guest (booking_id, guest_id)
 VALUES ($1, $2);
 -- → 1 affected
 
--- ── round trip 7 ──
+-- ── round trip 7 · 2 statements pipelined ──
 INSERT INTO desk.payment (payment_method_type_id, booking_id, amount, iban)
+VALUES ($1, $2, $3, $4);
+-- → 1 affected
+INSERT INTO desk.payment (payment_method_type_id, booking_id, amount, card_last4)
 VALUES ($1, $2, $3, $4);
 -- → 1 affected
 
 -- ── round trip 8 ──
-SELECT booking.booking_id, booking.dormitory_id, booking.primary_guest_id, booking.booking_status_type_id, booking.booking_channel_type_id, booking.stay, booking.reference_code, booking.created_at, booking.updated_at, dormitory.dormitory_id, dormitory.region_id, dormitory.code, dormitory.name, dormitory.city, dormitory.country, dormitory.timezone, dormitory.check_in, dormitory.check_out, dormitory.city_tax, dormitory.opened_on, lead.guest_id, lead.public_id, lead.email, lead.first_name, lead.last_name, lead.full_name, lead.species_type_id, lead.phone, lead.country, lead.birth_date, lead.loyalty_tier_type_id, lead.peanut_points, lead.preferences, lead.marketing_opt_in, lead.created_at, companion.guest_id, companion.public_id, companion.email, companion.first_name, companion.last_name, companion.full_name, companion.species_type_id, companion.phone, companion.country, companion.birth_date, companion.loyalty_tier_type_id, companion.peanut_points, companion.preferences, companion.marketing_opt_in, companion.created_at, room.room_id, room.dormitory_id, room.number, room.floor, room.room_category_type_id, room.max_weight_kg, room.max_guests, room.amenities, room.out_of_service, payment.payment_id, payment.payment_method_type_id, payment.booking_id, payment.amount, payment.paid_at, payment.card_last4, payment.iban, payment.voucher_code
+SELECT booking.booking_id, booking.dormitory_id, booking.primary_guest_id, booking.booking_status_type_id, booking.booking_channel_type_id, booking.stay, booking.reference_code, booking.created_at, booking.updated_at, dormitory.dormitory_id, dormitory.region_id, dormitory.code, dormitory.name, dormitory.city, dormitory.country, dormitory.timezone, dormitory.check_in, dormitory.check_out, dormitory.city_tax, dormitory.opened_on, lead.guest_id, lead.public_id, lead.email, lead.first_name, lead.last_name, lead.full_name, lead.species_type_id, lead.phone, lead.country, lead.birth_date, lead.loyalty_tier_type_id, lead.peanut_points, lead.preferences, lead.marketing_opt_in, lead.created_at, room.room_id, room.dormitory_id, room.number, room.floor, room.room_category_type_id, room.max_weight_kg, room.max_guests, room.amenities, room.out_of_service, _inc_companions.items, _inc_payments.items
 FROM desk.booking
 JOIN core.dormitory USING (dormitory_id)
 JOIN desk.guest AS lead ON booking.primary_guest_id = lead.guest_id
-LEFT JOIN desk.booking_guest USING (booking_id)
-LEFT JOIN desk.guest AS companion ON booking_guest.guest_id = companion.guest_id
 LEFT JOIN desk.room_assignment USING (booking_id)
 LEFT JOIN ops.room USING (room_id)
-LEFT JOIN desk.payment USING (booking_id)
+LEFT JOIN LATERAL (
+  SELECT coalesce(jsonb_agg(jsonb_build_array(guest.guest_id, guest.public_id, guest.email, guest.first_name, guest.last_name, guest.full_name, guest.species_type_id, guest.phone, guest.country, guest.birth_date, guest.loyalty_tier_type_id, guest.peanut_points, guest.preferences, guest.marketing_opt_in, guest.created_at) ORDER BY guest.first_name ASC), jsonb_build_array()) AS items
+  FROM desk.booking_guest AS booking_guest
+  JOIN desk.guest USING (guest_id)
+  WHERE booking_guest.booking_id = booking.booking_id
+) AS _inc_companions ON TRUE
+LEFT JOIN LATERAL (
+  SELECT coalesce(jsonb_agg(jsonb_build_array(payment.payment_id, payment.payment_method_type_id, payment.booking_id, cast(payment.amount AS TEXT), payment.paid_at, payment.card_last4, payment.iban, payment.voucher_code) ORDER BY payment.payment_id ASC), jsonb_build_array()) AS items
+  FROM desk.payment AS payment
+  WHERE payment.booking_id = booking.booking_id
+) AS _inc_payments ON TRUE
 ORDER BY booking.reference_code ASC;
 -- → 2 rows
 
 -- ── round trip 9 ──
-SELECT booking.booking_id, booking.dormitory_id, booking.primary_guest_id, booking.booking_status_type_id, booking.booking_channel_type_id, booking.stay, booking.reference_code, booking.created_at, booking.updated_at, dormitory.dormitory_id, dormitory.region_id, dormitory.code, dormitory.name, dormitory.city, dormitory.country, dormitory.timezone, dormitory.check_in, dormitory.check_out, dormitory.city_tax, dormitory.opened_on, lead.guest_id, lead.public_id, lead.email, lead.first_name, lead.last_name, lead.full_name, lead.species_type_id, lead.phone, lead.country, lead.birth_date, lead.loyalty_tier_type_id, lead.peanut_points, lead.preferences, lead.marketing_opt_in, lead.created_at, companion.guest_id, companion.public_id, companion.email, companion.first_name, companion.last_name, companion.full_name, companion.species_type_id, companion.phone, companion.country, companion.birth_date, companion.loyalty_tier_type_id, companion.peanut_points, companion.preferences, companion.marketing_opt_in, companion.created_at, room.room_id, room.dormitory_id, room.number, room.floor, room.room_category_type_id, room.max_weight_kg, room.max_guests, room.amenities, room.out_of_service, payment.payment_id, payment.payment_method_type_id, payment.booking_id, payment.amount, payment.paid_at, payment.card_last4, payment.iban, payment.voucher_code
+SELECT booking.booking_id, booking.dormitory_id, booking.primary_guest_id, booking.booking_status_type_id, booking.booking_channel_type_id, booking.stay, booking.reference_code, booking.created_at, booking.updated_at, dormitory.dormitory_id, dormitory.region_id, dormitory.code, dormitory.name, dormitory.city, dormitory.country, dormitory.timezone, dormitory.check_in, dormitory.check_out, dormitory.city_tax, dormitory.opened_on, lead.guest_id, lead.public_id, lead.email, lead.first_name, lead.last_name, lead.full_name, lead.species_type_id, lead.phone, lead.country, lead.birth_date, lead.loyalty_tier_type_id, lead.peanut_points, lead.preferences, lead.marketing_opt_in, lead.created_at, room.room_id, room.dormitory_id, room.number, room.floor, room.room_category_type_id, room.max_weight_kg, room.max_guests, room.amenities, room.out_of_service, _inc_companions.items, _inc_payments.items
 FROM desk.booking
 JOIN core.dormitory USING (dormitory_id)
 JOIN desk.guest AS lead ON booking.primary_guest_id = lead.guest_id
-LEFT JOIN desk.booking_guest USING (booking_id)
-LEFT JOIN desk.guest AS companion ON booking_guest.guest_id = companion.guest_id
 LEFT JOIN desk.room_assignment USING (booking_id)
 LEFT JOIN ops.room USING (room_id)
-LEFT JOIN desk.payment USING (booking_id)
+LEFT JOIN LATERAL (
+  SELECT coalesce(jsonb_agg(jsonb_build_array(guest.guest_id, guest.public_id, guest.email, guest.first_name, guest.last_name, guest.full_name, guest.species_type_id, guest.phone, guest.country, guest.birth_date, guest.loyalty_tier_type_id, guest.peanut_points, guest.preferences, guest.marketing_opt_in, guest.created_at) ORDER BY guest.first_name ASC), jsonb_build_array()) AS items
+  FROM desk.booking_guest AS booking_guest
+  JOIN desk.guest USING (guest_id)
+  WHERE booking_guest.booking_id = booking.booking_id
+) AS _inc_companions ON TRUE
+LEFT JOIN LATERAL (
+  SELECT coalesce(jsonb_agg(jsonb_build_array(payment.payment_id, payment.payment_method_type_id, payment.booking_id, cast(payment.amount AS TEXT), payment.paid_at, payment.card_last4, payment.iban, payment.voucher_code) ORDER BY payment.payment_id ASC), jsonb_build_array()) AS items
+  FROM desk.payment AS payment
+  WHERE payment.booking_id = booking.booking_id
+) AS _inc_payments ON TRUE
 ORDER BY booking.reference_code ASC;
 -- → 2 rows
 

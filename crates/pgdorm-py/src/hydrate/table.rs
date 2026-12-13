@@ -5,10 +5,11 @@ use pyo3::exceptions::PyValueError;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDict, PyString};
+use pyo3::types::{PyDict, PyList, PyString};
 
 use crate::convert::{py_types, PyTypeCache};
 use crate::decode_py::decode_row_col_to_py;
+use crate::hydrate::json_coerce::{coerce_json_cell, JsonColKind};
 use crate::hydrate::{ClassSlotPlan, ColPostProcess, SlotTarget};
 
 static OBJECT_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
@@ -287,6 +288,87 @@ impl TableHydrationPlan {
                 let inst =
                     self.root_alloc
                         .alloc_initialized(py, ctx.obj_new, ctx.zero_ptr, xmin_ptr)?;
+                let inst_ptr = inst.as_ptr();
+                for (slot, py_val) in root_slots.iter().zip(decoded.iter()) {
+                    slot.set_ptr(py, inst_ptr, py_val.as_ptr())?;
+                }
+                Ok(inst)
+            }
+        }
+    }
+
+    pub(super) fn hydrate_from_json_row(
+        &self,
+        py: Python<'_>,
+        arr: &Bound<'_, PyList>,
+        kinds: &[JsonColKind],
+        ctx: &RowHydrateCtx<'_>,
+    ) -> PyResult<Py<PyAny>> {
+        if arr.len() != self.col_order_len {
+            return Err(PyValueError::new_err(format!(
+                "JSONB column count mismatch hydrating table: got {}, expected {}",
+                arr.len(),
+                self.col_order_len
+            )));
+        }
+        match &self.kind {
+            HydrateKind::Direct {
+                slots,
+                has_any_post_process,
+            } => {
+                let inst = self.root_alloc.alloc_initialized(
+                    py,
+                    ctx.obj_new,
+                    ctx.zero_ptr,
+                    ctx.none_ptr,
+                )?;
+                let inst_ptr = inst.as_ptr();
+                for (i, ((slot, post), kind)) in slots.iter().zip(kinds.iter()).enumerate() {
+                    let raw = arr.get_item(i)?;
+                    let coerced = coerce_json_cell(py, &raw, kind, ctx.cache)?;
+                    let py_val = if *has_any_post_process {
+                        post.apply(py, coerced)?
+                    } else {
+                        coerced
+                    };
+                    slot.set_ptr(py, inst_ptr, py_val.as_ptr())?;
+                }
+                Ok(inst)
+            }
+            HydrateKind::PolymorphicSti {
+                col_post,
+                disc_idx,
+                root_slots,
+                variants,
+            } => {
+                let mut decoded = Vec::with_capacity(col_post.len());
+                for (i, (post, kind)) in col_post.iter().zip(kinds.iter()).enumerate() {
+                    let raw = arr.get_item(i)?;
+                    let coerced = coerce_json_cell(py, &raw, kind, ctx.cache)?;
+                    decoded.push(post.apply(py, coerced)?);
+                }
+                let disc_val = decoded[*disc_idx].bind(py);
+                for v in variants {
+                    if disc_val.eq(v.key.bind(py))? {
+                        let inst = v.alloc.alloc_initialized(
+                            py,
+                            ctx.obj_new,
+                            ctx.zero_ptr,
+                            ctx.none_ptr,
+                        )?;
+                        let inst_ptr = inst.as_ptr();
+                        for (slot, root_idx) in &v.slots {
+                            slot.set_ptr(py, inst_ptr, decoded[*root_idx].as_ptr())?;
+                        }
+                        return Ok(inst);
+                    }
+                }
+                let inst = self.root_alloc.alloc_initialized(
+                    py,
+                    ctx.obj_new,
+                    ctx.zero_ptr,
+                    ctx.none_ptr,
+                )?;
                 let inst_ptr = inst.as_ptr();
                 for (slot, py_val) in root_slots.iter().zip(decoded.iter()) {
                     slot.set_ptr(py, inst_ptr, py_val.as_ptr())?;

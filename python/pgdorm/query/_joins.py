@@ -9,6 +9,7 @@ from pgdorm.model import (
     ColBase,
     CtiSubtypeInfo,
     Expr,
+    OrderSpec,
     PgValue,
     QueryBuildError,
     ResolvedForeignKey,
@@ -221,6 +222,23 @@ class SemiJoinSpec:
     negated: bool
     target: TableSource
     predicate: Expr[bool]
+    lint_warning: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class IncludeSpec:
+    """Typed 1:N or M:N nested collection lowered to `LEFT JOIN LATERAL (... jsonb_agg ...)`."""
+
+    name: str
+    lat_alias: str
+    child: TableSource
+    correlation: Expr[bool]
+    through: TableSource | None = None
+    through_join: JoinSpec | None = None
+    where: Expr[bool] | None = None
+    order_by: tuple[OrderSpec, ...] = ()
+    limit: int | None = None
+    projected_cols: tuple[str, ...] | None = None
     lint_warning: str | None = None
 
 

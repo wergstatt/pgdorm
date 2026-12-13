@@ -280,6 +280,25 @@ def check_positive_type_reveals(
         pg.select(Guest).order_by(Guest.guest_id.asc()).seek_before(10),
         pgt.Select[Guest],
     )
+
+    class _PaymentMini(BaseModel):
+        payment_id: int
+        amount: Decimal
+
+    class _BookingIncluded(BaseModel):
+        booking_id: int
+        payments: list[Payment]
+        payment_dtos: list[_PaymentMini]
+        companions: tuple[Guest, ...]
+
+    q_inc = (
+        pg.select(Booking)
+        .include(Payment, alias="payments", order_by=Payment.payment_id.asc(), limit=5)
+        .include(Payment, alias="payment_dtos")
+        .include(Guest, through=BookingGuest, alias="companions")
+    )
+    assert_type(q_inc, pgt.Select[Booking])
+    assert_type(q_inc.into(_BookingIncluded), pgt.Select[_BookingIncluded])
     assert_type(pg.count(filter=Guest.peanut_points > 0), pg.Expr[int])
     assert_type(
         pg.sum(Guest.peanut_points, filter=Guest.peanut_points > 0), pg.Expr[int | Decimal | None]
