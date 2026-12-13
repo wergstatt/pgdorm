@@ -717,6 +717,32 @@ def _maybe_auto_type_table_fk[TableClsT: TableRef](
     )
 
 
+_INT_PK_PG_TYPES: frozenset[str] = frozenset({"int2", "int4", "int8"})
+
+
+def _maybe_default_pk_identity[TableClsT: TableRef](
+    cls: InheritanceTableCls[TableClsT],
+    field_name: str,
+    pg_ty: str,
+    spec: _FieldSpec,
+) -> _FieldSpec:
+    if (
+        spec.primary_key
+        and not spec.identity
+        and not spec.manual
+        and not spec.server_managed
+        and spec.default_sql is None
+        and spec.default_factory is None
+        and cls.__pg_temp_mode__ is None
+        and not cls.__pg_read_only__
+        and not cls.__pg_is_type_table__
+        and pg_ty in _INT_PK_PG_TYPES
+        and field_name == f"{cls.__pg_table__}_id"
+    ):
+        return replace(spec, identity=True)
+    return spec
+
+
 def build_and_attach_col[TableClsT: TableRef](
     cls: InheritanceTableCls[TableClsT],
     field_name: str,
@@ -727,6 +753,7 @@ def build_and_attach_col[TableClsT: TableRef](
     resolved = resolve_pg_type(ann, col_origin=Col)
     spec = _maybe_auto_type_table_fk(cls, resolved, raw_spec)
     pg_ty, enum_ty, py_ty = resolved.pg_type, resolved.enum_type, resolved.py_type
+    spec = _maybe_default_pk_identity(cls, field_name, pg_ty, spec)
     if spec.discriminator is not None:
         if isinstance(cls.__pg_inheritance__, DiscriminatedRootInfo):
             raise SchemaLintError(

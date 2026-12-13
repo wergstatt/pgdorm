@@ -1,3 +1,5 @@
+import pytest
+
 import pgdorm as pg
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Guest
@@ -20,6 +22,110 @@ async def test_keyset_pagination_preserves_order_and_ties(dorm_seeded: DormSeede
     assert len(page2) == 3
     all_names = [g.first_name for g in (*page1, *page2)]
     assert all_names == ["Ada", "Babar", "Jumbo", "Dumbo", "Pip", "Bram"]
+
+
+async def test_seek_after_and_seek_before_uniform_mixed_and_nullable(
+    dorm_seeded: DormSeededEnv,
+) -> None:
+    pool = dorm_seeded.pool
+
+    # 1. Uniform ASC forward & backward seek matches full sorted order
+    full_asc = await pool.all(
+        pg.select(Guest).order_by(Guest.last_name.asc(), Guest.guest_id.asc())
+    )
+    p1 = await pool.all(
+        pg.select(Guest).order_by(Guest.last_name.asc(), Guest.guest_id.asc()).limit(3)
+    )
+    p2 = await pool.all(
+        pg.select(Guest)
+        .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
+        .seek_after(p1[-1].last_name, p1[-1].guest_id)
+        .limit(10)
+    )
+    assert [g.guest_id for g in (*p1, *p2)] == [g.guest_id for g in full_asc]
+    before_p2 = await pool.all(
+        pg.select(Guest)
+        .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
+        .seek_before(p2[0].last_name, p2[0].guest_id)
+    )
+    assert [g.guest_id for g in before_p2] == [g.guest_id for g in p1]
+
+    # 2. Mixed-direction DESC/ASC seek (trichotomy predicate) matches full sorted order
+    full_mixed = await pool.all(
+        pg.select(Guest).order_by(Guest.last_name.desc(), Guest.guest_id.asc())
+    )
+    m1 = await pool.all(
+        pg.select(Guest).order_by(Guest.last_name.desc(), Guest.guest_id.asc()).limit(2)
+    )
+    m2 = await pool.all(
+        pg.select(Guest)
+        .order_by(Guest.last_name.desc(), Guest.guest_id.asc())
+        .seek_after(m1[-1].last_name, m1[-1].guest_id)
+    )
+    assert [g.guest_id for g in (*m1, *m2)] == [g.guest_id for g in full_mixed]
+    m_before = await pool.all(
+        pg.select(Guest)
+        .order_by(Guest.last_name.desc(), Guest.guest_id.asc())
+        .seek_before(m2[0].last_name, m2[0].guest_id)
+    )
+    assert [g.guest_id for g in m_before] == [g.guest_id for g in m1]
+
+    # 3. Nullable leading sort column with explicit nulls_first=True / nulls_last=True
+    for nulls_first in (True, False):
+        ord_col = (
+            Guest.country.asc(nulls_first=True)
+            if nulls_first
+            else Guest.country.asc(nulls_last=True)
+        )
+        full_n = await pool.all(pg.select(Guest).order_by(ord_col, Guest.guest_id.asc()))
+        collected: list[int] = []
+        cursor: tuple[str | None, int] | None = None
+        while True:
+            q = pg.select(Guest).order_by(ord_col, Guest.guest_id.asc()).limit(2)
+            if cursor is not None:
+                q = q.seek_after(*cursor)
+            batch = await pool.all(q)
+            if not batch:
+                break
+            collected.extend(g.guest_id for g in batch)
+            cursor = (batch[-1].country, batch[-1].guest_id)
+        assert collected == [g.guest_id for g in full_n]
+
+
+async def test_fluent_where_agg_filters_and_pipe_one_or_none(
+    dorm_db: TestDB,
+) -> None:
+    await seed_lisbon(dorm_db)
+    opt_last: str | None = "Kalahari"
+    filtered = await dorm_db.all(
+        pg.select(Guest)
+        .where(None, Guest.peanut_points >= 0)
+        .apply_if(opt_last, lambda q, ln: q.where(Guest.last_name == ln))
+        .when(True, lambda q: q.order_by(Guest.guest_id.asc()))
+    )
+    assert filtered
+    assert all(g.last_name == "Kalahari" for g in filtered)
+
+    row = await dorm_db.one(
+        pg.select(Guest).columns(
+            pg.count(filter=Guest.last_name == "Kalahari"),
+            pg.sum(Guest.peanut_points, filter=Guest.last_name == "Kalahari"),
+            pg.avg(Guest.peanut_points, filter=Guest.last_name == "Kalahari"),
+            pg.min(Guest.peanut_points, filter=Guest.last_name == "Kalahari"),
+            pg.max(Guest.peanut_points, filter=Guest.last_name == "Kalahari"),
+        )
+    )
+    assert row[0] == len(filtered)
+    assert row[1] == sum(g.peanut_points for g in filtered)
+
+    async with dorm_db.pipeline() as pipe:
+        h_hit = pipe.add(pg.select(Guest).where(Guest.guest_id == filtered[0].guest_id))
+        h_miss = pipe.add(pg.select(Guest).where(Guest.guest_id == -999_999))
+        h_many = pipe.add(pg.select(Guest).limit(2))
+    assert h_hit.one_or_none() == filtered[0]
+    assert h_miss.one_or_none() is None
+    with pytest.raises(pg.MultipleResultsError):
+        h_many.one_or_none()
 
 
 async def test_row_locks_skip_locked_and_lock_modes(dorm_db: TestDB) -> None:

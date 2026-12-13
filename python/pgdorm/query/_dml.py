@@ -46,7 +46,7 @@ from pgdorm.query._select_cols import (
     Executable,
     SelectedExprs,
     UpdateValue,
-    _and_pred,
+    _and_preds,
     _FilterableReturningMixin,
     _ReturningMixin,
     ensure_writable,
@@ -525,10 +525,9 @@ class _FilteredDmlMixin[T: Table](_FilterableReturningMixin[T]):
             raise ValueError("allow_full_table requires a non-empty reason")
         return replace(self, _allow_full_table_reason=reason)
 
-    def where(self, predicate: Expr[bool] | None) -> Self:
-        return (
-            self if predicate is None else replace(self, _filter=_and_pred(self._filter, predicate))
-        )
+    def where(self, *predicates: Expr[bool] | None) -> Self:
+        nxt = _and_preds(self._filter, predicates)
+        return self if nxt is self._filter else replace(self, _filter=nxt)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

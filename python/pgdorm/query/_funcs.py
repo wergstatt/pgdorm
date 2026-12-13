@@ -56,10 +56,15 @@ def excluded(col: ColBase) -> ExprBase:
     return Expr(RustExpr.excluded(col.name), pg_type=col.pg_type)
 
 
-def count(col: ColBase | ExprBase | None = None, *, distinct: bool = False) -> Expr[int]:
+def count(
+    col: ColBase | ExprBase | None = None,
+    *,
+    distinct: bool = False,
+    filter: Expr[bool] | None = None,
+) -> Expr[int]:
     if col is None:
-        return make_func_expr("count", [Expr(RustExpr.star())], pg_type="int8")
-    return make_func_expr("count", [col], pg_type="int8", distinct=distinct)
+        return make_func_expr("count", [Expr(RustExpr.star())], pg_type="int8", filter_expr=filter)
+    return make_func_expr("count", [col], pg_type="int8", distinct=distinct, filter_expr=filter)
 
 
 _SUM_RESULT_TYPES: frozendict[str, str] = frozendict(
@@ -72,41 +77,71 @@ _SUM_RESULT_TYPES: frozendict[str, str] = frozendict(
 
 
 @overload
-def sum(col: Col[Decimal] | Expr[Decimal], *, distinct: bool = False) -> Expr[Decimal | None]: ...
+def sum(
+    col: Col[Decimal] | Expr[Decimal],
+    *,
+    distinct: bool = False,
+    filter: Expr[bool] | None = None,
+) -> Expr[Decimal | None]: ...
 
 
 @overload
-def sum(col: Col[int] | Expr[int], *, distinct: bool = False) -> Expr[int | Decimal | None]: ...
+def sum(
+    col: Col[int] | Expr[int],
+    *,
+    distinct: bool = False,
+    filter: Expr[bool] | None = None,
+) -> Expr[int | Decimal | None]: ...
 
 
 @overload
-def sum(col: Col[float] | Expr[float], *, distinct: bool = False) -> Expr[float | None]: ...
+def sum(
+    col: Col[float] | Expr[float],
+    *,
+    distinct: bool = False,
+    filter: Expr[bool] | None = None,
+) -> Expr[float | None]: ...
 
 
 @overload
-def sum(col: ColBase | ExprBase, *, distinct: bool = False) -> Expr[PgValue]: ...
+def sum(
+    col: ColBase | ExprBase,
+    *,
+    distinct: bool = False,
+    filter: Expr[bool] | None = None,
+) -> Expr[PgValue]: ...
 
 
-def sum(col: ColBase | ExprBase, *, distinct: bool = False) -> ExprBase:
+def sum(
+    col: ColBase | ExprBase,
+    *,
+    distinct: bool = False,
+    filter: Expr[bool] | None = None,
+) -> ExprBase:
     in_ty = col.pg_type if isinstance(col, ColBase) else col._pg_type
     pg_ty = _SUM_RESULT_TYPES.get(in_ty, in_ty) if in_ty is not None else None
-    return make_func_expr("sum", [col], pg_type=pg_ty, distinct=distinct)
+    return make_func_expr("sum", [col], pg_type=pg_ty, distinct=distinct, filter_expr=filter)
 
 
-def avg(col: ColBase | ExprBase, *, distinct: bool = False) -> Expr[Decimal | None]:
-    return make_func_expr("avg", [col], pg_type="numeric", distinct=distinct)
+def avg(
+    col: ColBase | ExprBase,
+    *,
+    distinct: bool = False,
+    filter: Expr[bool] | None = None,
+) -> Expr[Decimal | None]:
+    return make_func_expr("avg", [col], pg_type="numeric", distinct=distinct, filter_expr=filter)
 
 
 def _col_pg_type(expr: object) -> str | None:
     return expr.pg_type if isinstance(expr, ColBase) else None
 
 
-def min[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
-    return make_func_expr("min", [col], pg_type=_col_pg_type(col))
+def min[T: PgValue](col: ValueExpr[T], *, filter: Expr[bool] | None = None) -> Expr[T | None]:
+    return make_func_expr("min", [col], pg_type=_col_pg_type(col), filter_expr=filter)
 
 
-def max[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
-    return make_func_expr("max", [col], pg_type=_col_pg_type(col))
+def max[T: PgValue](col: ValueExpr[T], *, filter: Expr[bool] | None = None) -> Expr[T | None]:
+    return make_func_expr("max", [col], pg_type=_col_pg_type(col), filter_expr=filter)
 
 
 def grouping(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> Expr[int]:

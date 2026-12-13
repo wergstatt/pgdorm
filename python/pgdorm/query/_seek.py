@@ -1,0 +1,191 @@
+from collections.abc import Sequence
+from typing import Literal
+
+from pgdorm._pgdorm import RustExpr
+from pgdorm.model import (
+    ColBase,
+    Expr,
+    OrderSpec,
+    ParamRefBase,
+    PgValue,
+    QueryBuildError,
+    make_lit_expr,
+)
+from pgdorm.query._cti_scope import column_qualifier
+from pgdorm.query._joins import FromSource, JoinSpec, TableSource
+
+type SeekCursorVal = PgValue | ParamRefBase
+
+
+def _collect_seek_cols(
+    source: FromSource, joins: tuple[JoinSpec, ...]
+) -> dict[tuple[str | None, str], ColBase]:
+    by_qual_col: dict[tuple[str | None, str], ColBase] = {}
+    for src in (source, *(j.target for j in joins)):
+        if not isinstance(src, TableSource):
+            continue
+        tbl, alias = src.table, src.alias
+        for cname in tbl.__pg_column_order__:
+            col = tbl.__pg_columns__[cname]
+            qual = column_qualifier(tbl, alias, cname)
+            bound = col._with_alias(qual) if qual != col.qualifier else col
+            by_qual_col[(qual, cname)] = bound
+            if src is source:
+                by_qual_col.setdefault((None, cname), bound)
+    return by_qual_col
+
+
+def _resolve_order_keys(
+    source: FromSource,
+    joins: tuple[JoinSpec, ...],
+    order_by: tuple[OrderSpec, ...],
+    cursor_vals: tuple[SeekCursorVal, ...],
+    method: str,
+) -> list[tuple[ColBase, OrderSpec, SeekCursorVal]]:
+    col_map = _collect_seek_cols(source, joins)
+    keys: list[tuple[ColBase, OrderSpec, SeekCursorVal]] = []
+    for ob, val in zip(order_by, cursor_vals, strict=True):
+        if ob.expr is not None or not ob.column:
+            raise QueryBuildError(
+                f"Select.{method}(...) only supports column ORDER BY keys, not expressions"
+            )
+        col = col_map.get((ob.table, ob.column))
+        if col is None:
+            raise QueryBuildError(
+                f"Select.{method}(...) could not resolve ORDER BY column {ob.column!r}"
+            )
+        if col.nullable and not (ob.nulls_first or ob.nulls_last):
+            raise QueryBuildError(
+                f"Select.{method}(...) on nullable ORDER BY column {col.qualifier}.{col.name} "
+                "requires explicit nulls_first=True or nulls_last=True"
+            )
+        if not col.nullable and val is None:
+            raise QueryBuildError(
+                f"Select.{method}(...) cursor value for NOT NULL column "
+                f"{col.qualifier}.{col.name} cannot be None"
+            )
+        keys.append((col, ob, val))
+    return keys
+
+
+type _SeekOp = Literal["<", "<=", ">", ">="]
+
+
+def _bind_seek_rhs(col: ColBase, val: SeekCursorVal) -> RustExpr:
+    if isinstance(val, ParamRefBase):
+        return RustExpr.param_slot(val.name, val.pg_type or col.rust_pg_type)
+    return RustExpr.param(col._bind_value(val), col.rust_pg_type)
+
+
+def _cmp_col(col: ColBase, op: _SeekOp, val: SeekCursorVal) -> Expr[bool]:
+    return Expr[bool](RustExpr.binary(col._rust_col(), op, _bind_seek_rhs(col, val)))
+
+
+def _is_null_col(col: ColBase) -> Expr[bool]:
+    return Expr[bool](RustExpr.is_null(col._rust_col()))
+
+
+def _is_not_null_col(col: ColBase) -> Expr[bool]:
+    return Expr[bool](RustExpr.is_not_null(col._rust_col()))
+
+
+def _build_mixed_non_null(
+    keys: Sequence[tuple[ColBase, OrderSpec, SeekCursorVal]], *, forward: bool
+) -> Expr[bool]:
+    """Emit 100%-SQL-coverable trichotomy `a <= $1 AND (a < $1 OR b > $2)` recursively."""
+    col, ob, val = keys[-1]
+    want_lt = ob.descending if forward else not ob.descending
+    acc = _cmp_col(col, "<" if want_lt else ">", val)
+    for col, ob, val in reversed(keys[:-1]):
+        want_lt = ob.descending if forward else not ob.descending
+        bound = _cmp_col(col, "<=" if want_lt else ">=", val)
+        strict = _cmp_col(col, "<" if want_lt else ">", val)
+        acc = bound & (strict | acc)
+    return acc
+
+
+def _step_null_cursor(col: ColBase, rest: Expr[bool] | None, *, nulls_in_dir: bool) -> Expr[bool]:
+    if nulls_in_dir:
+        return make_lit_expr(False, pg_type="bool") if rest is None else (_is_null_col(col) & rest)
+    return _is_not_null_col(col) if rest is None else (_is_not_null_col(col) | rest)
+
+
+def _step_non_null_cursor(
+    col: ColBase,
+    val: SeekCursorVal,
+    rest: Expr[bool] | None,
+    *,
+    want_lt: bool,
+    include_nulls: bool,
+) -> Expr[bool]:
+    strict = _cmp_col(col, "<" if want_lt else ">", val)
+    if not include_nulls:
+        if rest is None:
+            return strict
+        return _cmp_col(col, "<=" if want_lt else ">=", val) & (strict | rest)
+    is_null = _is_null_col(col)
+    if rest is None:
+        return strict | is_null
+    bound = _cmp_col(col, "<=" if want_lt else ">=", val)
+    return (bound | is_null) & (strict | is_null | rest)
+
+
+def _step_nullable_key(
+    col: ColBase,
+    ob: OrderSpec,
+    val: SeekCursorVal,
+    rest: Expr[bool] | None,
+    *,
+    forward: bool,
+) -> Expr[bool]:
+    want_lt = ob.descending if forward else not ob.descending
+    if not col.nullable:
+        return _step_non_null_cursor(col, val, rest, want_lt=want_lt, include_nulls=False)
+    nulls_in_dir = ob.nulls_last if forward else ob.nulls_first
+    if val is None:
+        return _step_null_cursor(col, rest, nulls_in_dir=nulls_in_dir)
+    return _step_non_null_cursor(col, val, rest, want_lt=want_lt, include_nulls=nulls_in_dir)
+
+
+def _build_nullable_seek(
+    keys: Sequence[tuple[ColBase, OrderSpec, SeekCursorVal]], *, forward: bool
+) -> Expr[bool]:
+    acc: Expr[bool] | None = None
+    for col, ob, val in reversed(keys):
+        acc = _step_nullable_key(col, ob, val, acc, forward=forward)
+    assert acc is not None
+    return acc
+
+
+def build_seek_predicate(
+    source: FromSource,
+    joins: tuple[JoinSpec, ...],
+    order_by: tuple[OrderSpec, ...],
+    cursor_vals: tuple[SeekCursorVal, ...],
+    *,
+    forward: bool,
+) -> Expr[bool]:
+    """Build a sound, index-friendly keyset pagination predicate from `.order_by(...)`."""
+    method = "seek_after" if forward else "seek_before"
+    if not order_by:
+        raise QueryBuildError(f"Select.{method}(...) requires .order_by(...) first")
+    if len(cursor_vals) != len(order_by):
+        raise QueryBuildError(
+            f"Select.{method}(...) expects {len(order_by)} cursor value(s) matching "
+            f".order_by(...), got {len(cursor_vals)}"
+        )
+    keys = _resolve_order_keys(source, joins, order_by, cursor_vals, method)
+    if any(col.nullable for col, _, _ in keys):
+        return _build_nullable_seek(keys, forward=forward)
+    if len(keys) == 1:
+        col, ob, val = keys[0]
+        want_lt = ob.descending if forward else not ob.descending
+        return _cmp_col(col, "<" if want_lt else ">", val)
+    all_desc = all(ob.descending for _, ob, _ in keys)
+    all_asc = all(not ob.descending for _, ob, _ in keys)
+    if all_desc or all_asc:
+        want_lt = all_desc if forward else all_asc
+        lhs = RustExpr.tuple_([col._rust_col() for col, _, _ in keys])
+        rhs = RustExpr.tuple_([_bind_seek_rhs(col, val) for col, _, val in keys])
+        return Expr[bool](RustExpr.binary(lhs, "<" if want_lt else ">", rhs))
+    return _build_mixed_non_null(keys, forward=forward)

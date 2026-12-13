@@ -50,10 +50,10 @@ pub use ddl_ops::{
     GrantScope, IdentitySeqOptions, SequenceDataType,
 };
 pub use emit::{
-    compile_delete, compile_explain, compile_insert, compile_insert_from_select,
-    compile_insert_many, compile_lock_table, compile_merge, compile_raw, compile_select,
-    compile_type_table_prune, compile_type_table_seed, compile_update, wrap_server_json,
-    TableLockMode,
+    compile_delete, compile_explain, compile_explain_opts, compile_insert,
+    compile_insert_from_select, compile_insert_many, compile_lock_table, compile_merge,
+    compile_raw, compile_select, compile_type_table_prune, compile_type_table_seed, compile_update,
+    wrap_server_json, TableLockMode,
 };
 pub use error::CompileError;
 pub use refs::{query_referenced_functions, referenced_columns, referenced_functions};

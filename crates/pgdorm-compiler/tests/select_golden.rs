@@ -1,9 +1,9 @@
 use pgdorm_compiler::{
-    compile_explain, compile_lateral_jsonb, compile_select, compile_set_op, compile_with_ctes,
-    validate_func_name, BinOp, CteCycle, CteDef, CteMaterialized, CteSearch, Expr, FrameBound,
-    FrameUnits, GroupByItem, JoinClause, JoinCondition, JoinKind, LateralJsonbStmt, LockMode,
-    OrderBy, QueryAst, RowLock, RowLockWait, SearchOrder, SelectColumn, SelectItem, SelectStmt,
-    SetOpKind, SetOpStmt, WindowFrame, WindowSpec, WithStmt,
+    compile_explain, compile_explain_opts, compile_lateral_jsonb, compile_select, compile_set_op,
+    compile_with_ctes, validate_func_name, BinOp, CteCycle, CteDef, CteMaterialized, CteSearch,
+    Expr, FrameBound, FrameUnits, GroupByItem, JoinClause, JoinCondition, JoinKind,
+    LateralJsonbStmt, LockMode, OrderBy, QueryAst, RowLock, RowLockWait, SearchOrder, SelectColumn,
+    SelectItem, SelectStmt, SetOpKind, SetOpStmt, WindowFrame, WindowSpec, WithStmt,
 };
 use pgdorm_ir::{PgType, Value};
 
@@ -319,6 +319,13 @@ fn golden_set_op_recursive_cte_lateral_nested_and_explain() {
     let explained = compile_explain(&c_set, true, true);
     insta::assert_snapshot!("explain_analyze_buffers", explained.sql);
     assert!(!explained.is_safe_to_cache_prepared);
+
+    let explained_gp = compile_explain_opts(&c_set, false, false, true);
+    assert!(explained_gp
+        .sql
+        .starts_with("EXPLAIN (FORMAT JSON, GENERIC_PLAN)\n"));
+    assert!(explained_gp.params.is_empty());
+    assert!(explained_gp.param_types.is_empty());
 
     assert!(validate_func_name("pg_catalog.now").is_ok());
     assert!(validate_func_name("a.b.c").is_err());

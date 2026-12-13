@@ -460,7 +460,7 @@ impl PyPool {
             .execute_pipeline(py, queries, false, hydrate_classes)
     }
 
-    #[pyo3(signature = (query, disable_seqscan=true, analyze=false, buffers=false))]
+    #[pyo3(signature = (query, disable_seqscan=true, analyze=false, buffers=false, generic_plan=false))]
     fn explain_compiled<'py>(
         &self,
         py: Python<'py>,
@@ -468,12 +468,19 @@ impl PyPool {
         disable_seqscan: bool,
         analyze: bool,
         buffers: bool,
+        generic_plan: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         let pool = self.inner.clone();
         crate::spawn_py_future(py, async move {
-            pool.explain_compiled(&query.inner, disable_seqscan, analyze, buffers)
-                .await
-                .map_err(wire_err_to_py)
+            pool.explain_compiled(
+                &query.inner,
+                disable_seqscan,
+                analyze,
+                buffers,
+                generic_plan,
+            )
+            .await
+            .map_err(wire_err_to_py)
         })
     }
 

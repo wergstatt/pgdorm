@@ -268,6 +268,15 @@ pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
 }
 
 pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> CompiledQuery {
+    compile_explain_opts(query, analyze, buffers, false)
+}
+
+pub fn compile_explain_opts(
+    query: &CompiledQuery,
+    analyze: bool,
+    buffers: bool,
+    generic_plan: bool,
+) -> CompiledQuery {
     let mut opts = vec!["FORMAT JSON"];
     if analyze {
         opts.push("ANALYZE");
@@ -275,11 +284,19 @@ pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> C
     if buffers {
         opts.push("BUFFERS");
     }
+    if generic_plan {
+        opts.push("GENERIC_PLAN");
+    }
+    let (param_types, params) = if generic_plan {
+        (Vec::new(), Vec::new())
+    } else {
+        (query.param_types.clone(), query.params.clone())
+    };
     CompiledQuery {
         sql: format!("EXPLAIN ({})\n{}", opts.join(", "), query.sql),
         shape_hash: 0,
-        param_types: query.param_types.clone(),
-        params: query.params.clone(),
+        param_types,
+        params,
         param_slots: Vec::new(),
         is_safe_to_cache_prepared: false,
         requires_pg19: query.requires_pg19,

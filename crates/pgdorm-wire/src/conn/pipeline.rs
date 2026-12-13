@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bytes::BytesMut;
-use pgdorm_compiler::{compile_explain, CompiledQuery};
+use pgdorm_compiler::{compile_explain_opts, CompiledQuery};
 use pgdorm_ir::Value;
 use postgres_protocol::message::backend::Message;
 use postgres_protocol::message::frontend;
@@ -578,6 +578,7 @@ impl PgConn {
         disable_seqscan: bool,
         analyze: bool,
         buffers: bool,
+        generic_plan: bool,
         search_path: Option<&str>,
     ) -> Result<String, WireError> {
         let mut begin_sql = String::from("BEGIN;");
@@ -592,7 +593,12 @@ impl PgConn {
         }
         self.execute_simple(&begin_sql).await?;
 
-        let explain_q = compile_explain(query, analyze, buffers);
+        let explain_q = compile_explain_opts(query, analyze, buffers, generic_plan);
+        if generic_plan {
+            let res = self.query_simple_scalar(&explain_q.sql).await;
+            let _ = self.execute_simple("ROLLBACK;").await;
+            return res;
+        }
         let no_hooks = FlushHooks::default();
         let res = self.query_compiled(&explain_q, &no_hooks).await;
         // Always rollback so DML EXPLAIN ANALYZE never mutates state and SET LOCAL never leaks!

@@ -692,13 +692,21 @@ impl PgPool {
         disable_seqscan: bool,
         analyze: bool,
         buffers: bool,
+        generic_plan: bool,
     ) -> Result<String, WireError> {
         let sp = pooler_search_path_guc(self.config());
         self.with_conn(|mut guard| async move {
             let res = match guard.conn_or_err() {
                 Ok(conn) => {
-                    conn.explain_compiled(query, disable_seqscan, analyze, buffers, sp.as_deref())
-                        .await
+                    conn.explain_compiled(
+                        query,
+                        disable_seqscan,
+                        analyze,
+                        buffers,
+                        generic_plan,
+                        sp.as_deref(),
+                    )
+                    .await
                 }
                 Err(e) => Err(e),
             };
