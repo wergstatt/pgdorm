@@ -178,6 +178,16 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
+    fn attach_partition(spec: PyAttachPartitionSpec) -> PyResult<Self> {
+        build_attach_partition(spec).map(|s| Self::from_stmt(&s))
+    }
+
+    #[staticmethod]
+    fn detach_partition(spec: PyDetachPartitionSpec) -> PyResult<Self> {
+        build_detach_partition(spec).map(|s| Self::from_stmt(&s))
+    }
+
+    #[staticmethod]
     #[pyo3(signature = (schema, table, cascade=false))]
     fn drop_table(schema: Option<String>, table: String, cascade: bool) -> Self {
         Self::from_stmt(&DdlStmt::DropTable {

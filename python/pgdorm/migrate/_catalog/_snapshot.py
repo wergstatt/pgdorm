@@ -28,7 +28,7 @@ from pgdorm.migrate._catalog._models import (
 )
 from pgdorm.migrate._catalog._view_deps import ViewDependencySnapshot
 from pgdorm.model import JsonObject, JsonValue
-from pgdorm.runtime import Transaction
+from pgdorm.runtime import Pool, Transaction
 
 _OMIT_WHEN_EMPTY = (
     "extensions",
@@ -306,13 +306,33 @@ class QueryAction:
     query: RustCompiledQuery
 
 
+type PythonMigrationFn = (
+    Callable[[Transaction], Awaitable[None]] | Callable[[Pool], Awaitable[None]]
+)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PythonAction:
     name: str
-    fn: Callable[[Transaction], Awaitable[None]]
+    fn: PythonMigrationFn
+    atomic: bool = True
 
 
-type StepAction = DdlAction | QueryAction | PythonAction
+@dataclass(frozen=True, kw_only=True, slots=True)
+class EnumBackfillAction:
+    schema: str
+    table: str
+    pk_column: str
+    fk_col: str
+    old_col: str
+    type_schema: str
+    type_table: str
+    type_pk: str
+    batch_size: int
+    lock_timeout: str = "500ms"
+
+
+type StepAction = DdlAction | QueryAction | PythonAction | EnumBackfillAction
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -334,7 +354,7 @@ class MigrationStep:
                 return d.sql
             case QueryAction(query=q):
                 return q.sql
-            case PythonAction():
+            case PythonAction() | EnumBackfillAction():
                 return None
             case _:
                 assert_never(self.action)

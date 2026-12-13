@@ -122,6 +122,7 @@ from pgdorm.model._ir_specs import (
     TriggerSpec,
 )
 from pgdorm.model._meta import TableMeta, extract_class_annotations
+from pgdorm.model._partition import PartitionBounds
 from pgdorm.model._registry import FrozenRegistry, Registry, RoutineSpec
 from pgdorm.model._rules import (
     camel_to_snake,
@@ -217,6 +218,7 @@ __all__ = [
     "OrderSpec",
     "ParamRef",
     "ParamRefBase",
+    "PartitionBounds",
     "PartitionBy",
     "Patch",
     "PgInfinity",

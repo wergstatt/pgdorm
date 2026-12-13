@@ -360,12 +360,26 @@ def _with_before_hash(plan: MigrationPlan, eff_before_hash: str | None) -> Migra
     return plan
 
 
+def _filter_pending_to(
+    pending: list[Migration], migrations: Sequence[Migration], to: str | None
+) -> list[Migration]:
+    if to is None:
+        return pending
+    known_versions = {m.version for m in migrations}
+    if to not in known_versions:
+        raise MigrationError(
+            f"Unknown target migration version {to!r}; available: {sorted(known_versions)!r}"
+        )
+    return [m for m in pending if m.version <= to]
+
+
 async def upgrade_schema(
     pool: Pool,
     migrations: Sequence[Migration],
     *,
     schema: str | None = None,
     tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
+    to: str | None = None,
     allow_destructive: bool = False,
     allow_breaking: bool = False,
     policy: MigrationPolicy = _DEFAULT_POLICY,
@@ -380,11 +394,15 @@ async def upgrade_schema(
         pool, target_schema=target_schema, include_forward_partial=False
     )
     _raise_if_dirty_failed(dirty, target_schema=target_schema)
-    pending = resolve_pending_migrations(
+    pending = _filter_pending_to(
+        resolve_pending_migrations(
+            migrations,
+            applied,
+            verify_checksums=policy.verify_checksums,
+            allow_newer_migrations=policy.allow_newer_migrations,
+        ),
         migrations,
-        applied,
-        verify_checksums=policy.verify_checksums,
-        allow_newer_migrations=policy.allow_newer_migrations,
+        to,
     )
     managed = resolve_managed_schemas(
         target_schema,

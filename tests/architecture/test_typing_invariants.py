@@ -158,6 +158,8 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("IdentitySeqOptions", "_IdentitySeqOptionsProto"),
         ("CreateTableDdlSpec", "_CreateTableDdlSpecProto"),
         ("CreateIndexDdlSpec", "_CreateIndexDdlSpecProto"),
+        ("AttachPartitionDdlSpec", "_AttachPartitionDdlSpecProto"),
+        ("DetachPartitionDdlSpec", "_DetachPartitionDdlSpecProto"),
         ("CreatePolicyDdlSpec", "_CreatePolicyDdlSpecProto"),
         ("BackfillEnumFkSpec", "_BackfillEnumFkSpecProto"),
         ("_CreateFunctionDdlSpec", "_CreateFunctionDdlSpecProto"),

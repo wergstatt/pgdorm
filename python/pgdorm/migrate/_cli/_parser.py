@@ -411,6 +411,10 @@ def _cmd_migration_upgrade(
             help="Allow applying migrations when DB already contains newer versions.",
         ),
     ] = False,
+    to: Annotated[
+        str | None,
+        Parameter(help="Stop upgrading after applying this migration version."),
+    ] = None,
     opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
 ) -> ParsedCli:
     return ParsedCli(
@@ -419,6 +423,7 @@ def _cmd_migration_upgrade(
             allow_destructive=allow_destructive,
             allow_breaking=allow_breaking,
             allow_newer_migrations=allow_newer_migrations,
+            to=to,
         ),
     )
 

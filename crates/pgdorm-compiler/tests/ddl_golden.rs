@@ -102,6 +102,61 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
         "CREATE TABLE IF NOT EXISTS dorm.door_event_2026_05 PARTITION OF dorm.door_event FOR VALUES FROM ('2026-05-01') TO ('2026-06-01')"
     );
     assert_eq!(
+        compile_ddl(&DdlStmt::AttachPartition {
+            schema: Some("dorm".into()),
+            parent: "door_event".into(),
+            partition_schema: None,
+            partition: "door_event_2026_05".into(),
+            for_values: Some("FROM ('2026-05-01') TO ('2026-06-01')".into()),
+            is_default: false,
+        }),
+        "ALTER TABLE dorm.door_event ATTACH PARTITION dorm.door_event_2026_05 FOR VALUES FROM ('2026-05-01') TO ('2026-06-01')"
+    );
+    assert_eq!(
+        compile_ddl(&DdlStmt::AttachPartition {
+            schema: Some("dorm".into()),
+            parent: "door_event".into(),
+            partition_schema: Some("archive".into()),
+            partition: "door_event_default".into(),
+            for_values: None,
+            is_default: true,
+        }),
+        "ALTER TABLE dorm.door_event ATTACH PARTITION archive.door_event_default DEFAULT"
+    );
+    assert_eq!(
+        compile_ddl(&DdlStmt::DetachPartition {
+            schema: Some("dorm".into()),
+            parent: "door_event".into(),
+            partition_schema: None,
+            partition: "door_event_2026_05".into(),
+            concurrently: false,
+            finalize: false,
+        }),
+        "ALTER TABLE dorm.door_event DETACH PARTITION dorm.door_event_2026_05"
+    );
+    assert_eq!(
+        compile_ddl(&DdlStmt::DetachPartition {
+            schema: Some("dorm".into()),
+            parent: "door_event".into(),
+            partition_schema: None,
+            partition: "door_event_2026_05".into(),
+            concurrently: true,
+            finalize: false,
+        }),
+        "ALTER TABLE dorm.door_event DETACH PARTITION dorm.door_event_2026_05 CONCURRENTLY"
+    );
+    assert_eq!(
+        compile_ddl(&DdlStmt::DetachPartition {
+            schema: Some("dorm".into()),
+            parent: "door_event".into(),
+            partition_schema: Some("archive".into()),
+            partition: "door_event_2026_05".into(),
+            concurrently: false,
+            finalize: true,
+        }),
+        "ALTER TABLE dorm.door_event DETACH PARTITION archive.door_event_2026_05 FINALIZE"
+    );
+    assert_eq!(
         compile_ddl(&DdlStmt::DropTable {
             schema: Some("dorm".into()),
             table: "old_tbl".into(),

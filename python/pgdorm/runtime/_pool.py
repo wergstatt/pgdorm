@@ -9,15 +9,23 @@ from pgdorm.enums import IsolationLevel, OnCommit, PoolMode
 from pgdorm.model import (
     AnyTable,
     FrozenRegistry,
+    PartitionBounds,
     Registry,
     SchemaLintError,
     Table,
     validate_schema_set,
 )
 from pgdorm.query import cast as sql_cast
-from pgdorm.query import compile_create_partition, func, lit, select_expr
+from pgdorm.query import (
+    compile_attach_partition,
+    compile_create_partition,
+    func,
+    lit,
+    select_expr,
+)
 from pgdorm.runtime._executors import _WriteExecutor, validate_retry_args
 from pgdorm.runtime._extensions import create_all_tables, drop_all_tables, unpack_schema_targets
+from pgdorm.runtime._partitions import execute_detach_partition
 from pgdorm.runtime._pipeline import Pipeline
 from pgdorm.runtime._read_pool import ReadPool
 from pgdorm.runtime._tx import ReadTransaction, Transaction, _PipelineContext, _TxContext
@@ -141,18 +149,59 @@ class Pool(_WriteExecutor, ReadPool):
         parent: type[Table],
         *,
         name: str,
+        bounds: PartitionBounds | None = None,
         for_values: str | None = None,
         default: bool = False,
     ) -> str:
         ddl = compile_create_partition(
             parent,
             name=name,
+            bounds=bounds,
             for_values=for_values,
             default=default,
             search_path=self._search_path,
         )
         await self._rust.execute_ddl(ddl)
         return ddl.sql
+
+    async def attach_partition(
+        self,
+        parent: type[Table],
+        partition: type[Table] | str,
+        *,
+        bounds: PartitionBounds | None = None,
+        for_values: str | None = None,
+        default: bool = False,
+    ) -> str:
+        """Attach an existing table as a partition of `parent`."""
+        ddl = compile_attach_partition(
+            parent,
+            partition,
+            bounds=bounds,
+            for_values=for_values,
+            default=default,
+            search_path=self._search_path,
+        )
+        await self._rust.execute_ddl(ddl)
+        return ddl.sql
+
+    async def detach_partition(
+        self,
+        parent: type[Table],
+        partition: type[Table] | str,
+        *,
+        concurrently: bool = True,
+        finalize: bool = False,
+    ) -> str:
+        """Detach `partition` from `parent`, auto-resuming `FINALIZE` when `inhdetachpending`."""
+        return await execute_detach_partition(
+            self,
+            parent,
+            partition,
+            concurrently=concurrently,
+            finalize=finalize,
+            search_path=self._search_path,
+        )
 
     @overload
     def listen(

@@ -4,12 +4,15 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import assert_never
+from typing import cast as typing_cast
 
 from pgdorm._pgdorm import PostgresError, RustCompiledQuery, ddl_as_query
 from pgdorm.enums import ExtractField
 from pgdorm.migrate._catalog import (
     DdlAction,
+    EnumBackfillAction,
     LockPolicy,
+    MigrationError,
     MigrationEventTypeEnum,
     MigrationLockError,
     MigrationStatusEnum,
@@ -95,10 +98,16 @@ async def run_steps_committed(
                     batch.append(ddl_as_query(ddl))
                 case QueryAction(query=query):
                     batch.append(query)
-                case PythonAction(fn=fn):
+                case PythonAction(fn=fn, atomic=atomic):
+                    if not atomic:  # pragma: no cover - non-atomic steps never enter tx groups
+                        raise MigrationError("Non-atomic RunPython cannot run inside a tx batch")
                     await tx._rust.execute_pipeline(batch, commit=False)
                     batch = []
-                    await fn(tx)
+                    # typing-boundary: atomic=True dispatches Transaction to PythonMigrationFn
+                    tx_fn = typing_cast(Callable[[Transaction], Awaitable[None]], fn)
+                    await tx_fn(tx)
+                case EnumBackfillAction():  # pragma: no cover - batched backfill runs outside tx
+                    raise MigrationError("Batched enum backfill cannot run inside a tx batch")
                 case _:
                     assert_never(step.action)
         batch.extend(tx._compile(row) for row in ledger)

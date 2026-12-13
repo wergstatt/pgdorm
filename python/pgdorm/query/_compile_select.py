@@ -1,4 +1,4 @@
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr
@@ -9,6 +9,7 @@ from pgdorm.model import (
     Expr,
     ExprBase,
     OrderSpec,
+    PartitionBounds,
     PgValue,
     QueryBuildError,
     StiVariantInfo,
@@ -64,20 +65,122 @@ def compile_type_table_seed(
     return compiled.sql, compiled
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AttachPartitionDdlSpec:
+    schema: str | None
+    parent: str
+    partition_schema: str | None
+    partition: str
+    for_values: str | None
+    is_default: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DetachPartitionDdlSpec:
+    schema: str | None
+    parent: str
+    partition_schema: str | None
+    partition: str
+    concurrently: bool
+    finalize: bool
+
+
+def _resolve_partition_bounds(
+    parent: type[Table],
+    *,
+    bounds: PartitionBounds | None,
+    for_values: str | None,
+    default: bool,
+    op_name: str,
+) -> tuple[str | None, bool]:
+    if bounds is not None:
+        if for_values is not None or default:
+            raise ValueError(
+                f"{op_name}() accepts either `bounds=...` or `for_values=`/`default=True`, not both"
+            )
+        parent_part = parent.__pg_partition_by__
+        expected = parent_part.strategy if parent_part is not None else None
+        return bounds.to_sql(expected_strategy=expected)
+    return for_values, default
+
+
+def _resolve_partition_target(
+    partition: type[Table] | str, default_schema: str | None
+) -> tuple[str | None, str]:
+    if isinstance(partition, str):
+        if "." in partition:
+            p_schema, p_name = partition.split(".", 1)
+            return p_schema, p_name
+        return default_schema, partition
+    return partition.__pg_schema__ or default_schema, partition.__pg_table__
+
+
 def compile_create_partition(
     parent: type[Table],
     *,
     name: str,
+    bounds: PartitionBounds | None = None,
     for_values: str | None = None,
     default: bool = False,
     search_path: str | None = None,
 ) -> RustCompiledDdl:
+    eff_values, eff_default = _resolve_partition_bounds(
+        parent, bounds=bounds, for_values=for_values, default=default, op_name="create_partition"
+    )
     return RustCompiledDdl.create_partition(
         parent.__pg_schema__ or search_path,
         parent.__pg_table__,
         name,
-        for_values=for_values,
-        is_default=default,
+        for_values=eff_values,
+        is_default=eff_default,
+    )
+
+
+def compile_attach_partition(
+    parent: type[Table],
+    partition: type[Table] | str,
+    *,
+    bounds: PartitionBounds | None = None,
+    for_values: str | None = None,
+    default: bool = False,
+    search_path: str | None = None,
+) -> RustCompiledDdl:
+    eff_values, eff_default = _resolve_partition_bounds(
+        parent, bounds=bounds, for_values=for_values, default=default, op_name="attach_partition"
+    )
+    parent_schema = parent.__pg_schema__ or search_path
+    part_schema, part_name = _resolve_partition_target(partition, parent_schema)
+    return RustCompiledDdl.attach_partition(
+        AttachPartitionDdlSpec(
+            schema=parent_schema,
+            parent=parent.__pg_table__,
+            partition_schema=part_schema,
+            partition=part_name,
+            for_values=eff_values,
+            is_default=eff_default,
+        )
+    )
+
+
+def compile_detach_partition(
+    parent: type[Table],
+    partition: type[Table] | str,
+    *,
+    concurrently: bool = True,
+    finalize: bool = False,
+    search_path: str | None = None,
+) -> RustCompiledDdl:
+    parent_schema = parent.__pg_schema__ or search_path
+    part_schema, part_name = _resolve_partition_target(partition, parent_schema)
+    return RustCompiledDdl.detach_partition(
+        DetachPartitionDdlSpec(
+            schema=parent_schema,
+            parent=parent.__pg_table__,
+            partition_schema=part_schema,
+            partition=part_name,
+            concurrently=concurrently,
+            finalize=finalize,
+        )
     )
 
 

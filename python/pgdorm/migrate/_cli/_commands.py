@@ -523,6 +523,7 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
         _resolve_migrations(ctx),
         schema=ctx.schema,
         tables=ctx.app.tables,
+        to=cmd.to,
         allow_destructive=cmd.allow_destructive,
         allow_breaking=cmd.allow_breaking,
         policy=_app_policy(ctx, allow_newer_migrations=cmd.allow_newer_migrations),

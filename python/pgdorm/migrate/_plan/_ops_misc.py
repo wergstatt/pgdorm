@@ -1,10 +1,11 @@
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import ClassVar, Literal, NoReturn
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, create_extension_ddl
 from pgdorm.enums import _require_enum
 from pgdorm.migrate._catalog import (
+    EnumBackfillAction,
     HazardLevel,
     IrreversibleMigrationError,
     LockMode,
@@ -13,6 +14,7 @@ from pgdorm.migrate._catalog import (
     MigrationStep,
     PolicySnapshot,
     PythonAction,
+    PythonMigrationFn,
     QueryAction,
     SchemaSnapshot,
     normalize_sql_expr,
@@ -39,7 +41,6 @@ from pgdorm.migrate._plan._op_base import (
 from pgdorm.migrate._plan._serde import opt_str, req_str
 from pgdorm.migrate.enums import GrantScope
 from pgdorm.model import EXTENSION_SCHEMA, JsonValue, SchemaLintError
-from pgdorm.runtime import Transaction
 
 type _CommentKind = Literal["schema", "table", "column", "view", "materialized_view"]
 _COMMENT_KINDS: frozendict[str, _CommentKind] = frozendict(
@@ -184,6 +185,15 @@ class BackfillEnumFk(_TableOp):
     """Backfill a new TypeTable FK column from a legacy PG enum column before dropping it."""
 
     op_kind: ClassVar[str] = "backfill_enum_fk"
+    _DEFAULTS: ClassVar[frozendict[str, object]] = frozendict(
+        {
+            "schema": None,
+            "type_schema": None,
+            "batch_size": None,
+            "pk_column": None,
+            "lock_timeout": "500ms",
+        }
+    )
     table: str
     fk_col: str
     old_col: str
@@ -191,6 +201,9 @@ class BackfillEnumFk(_TableOp):
     type_pk: str
     schema: str | None = None
     type_schema: str | None = None
+    batch_size: int | None = None
+    pk_column: str | None = None
+    lock_timeout: str = "500ms"
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         require_table(snapshot, self.table, self.op_kind, schema=self.schema)
@@ -223,13 +236,43 @@ class BackfillEnumFk(_TableOp):
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff, bare = split_table(self.table, ctx.schema, self.schema)
+        t_eff = self.type_schema or eff
+        if self.batch_size is not None:
+            if self.batch_size < 1:
+                raise MigrationError(
+                    f"BackfillEnumFk.batch_size must be >= 1, got {self.batch_size}"
+                )
+            return (
+                MigrationStep(
+                    action=EnumBackfillAction(
+                        schema=eff,
+                        table=bare,
+                        pk_column=self.pk_column or f"{bare}_id",
+                        fk_col=self.fk_col,
+                        old_col=self.old_col,
+                        type_schema=t_eff,
+                        type_table=self.type_table,
+                        type_pk=self.type_pk,
+                        batch_size=self.batch_size,
+                        lock_timeout=self.lock_timeout,
+                    ),
+                    description=(
+                        f"Backfill {bare}.{self.fk_col} from {self.old_col} "
+                        f"via {self.type_table} (batches of {self.batch_size})"
+                    ),
+                    op_kind=self.op_kind,
+                    target_table=bare,
+                    transactional=False,
+                    lock_mode=LockMode.NONE,
+                ),
+            )
         ddl = RustCompiledDdl.backfill_enum_fk(
             BackfillEnumFkSpec(
                 schema=eff,
                 table=bare,
                 fk_col=self.fk_col,
                 old_col=self.old_col,
-                type_schema=self.type_schema or eff,
+                type_schema=t_eff,
                 type_table=self.type_table,
                 type_pk=self.type_pk,
             )
@@ -825,9 +868,10 @@ class SetComment(_BaseOp):
 class RunPython(_BaseOp):
     op_kind: ClassVar[str] = "run_python"
     name: str
-    fn: Callable[[Transaction], Awaitable[None]]
+    fn: PythonMigrationFn
     target_table: str | None = None
-    reverse_fn: Callable[[Transaction], Awaitable[None]] | None = None
+    reverse_fn: PythonMigrationFn | None = None
+    atomic: bool = True
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> NoReturn:
@@ -840,11 +884,12 @@ class RunPython(_BaseOp):
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         return (
             MigrationStep(
-                action=PythonAction(name=self.name, fn=self.fn),
+                action=PythonAction(name=self.name, fn=self.fn, atomic=self.atomic),
                 description=f"Run Python migration {self.name}",
                 op_kind=self.op_kind,
                 target_table=self.target_table,
-                separate_tx=True,
+                transactional=self.atomic,
+                separate_tx=self.atomic,
                 lock_mode=LockMode.NONE,
             ),
         )

@@ -212,6 +212,24 @@ def _append_trigger_ddls(
             batch.add(tr_ddl, tbl)
 
 
+def _append_post_table_ddls(
+    post_fns: Sequence[SqlFunction[object]],
+    legacy_routines: Sequence[RoutineSpec],
+    all_views: Sequence[type[View]],
+    batch: _DdlBatch,
+) -> None:
+    for fn in post_fns:
+        for ddl in fn.to_ddl():
+            batch.add(ddl)
+    for leg in legacy_routines:
+        ddl_obj = leg.to_ddl()
+        if isinstance(ddl_obj, RustCompiledDdl):
+            batch.add(ddl_obj)
+    for view_cls in all_views:
+        for ddl in compile_create_view(view_cls):
+            batch.add(ddl, view_cls)
+
+
 async def create_all_tables(
     tx: Transaction,
     tables: Sequence[AnyTable],
@@ -237,16 +255,7 @@ async def create_all_tables(
     _append_table_ddls(ordered, deferred_by_table, search_path, batch)
     for tbl, ddl in _build_deferred_fk_ddls(deferred_fks, search_path):  # pragma: no cover
         batch.add(ddl, tbl)
-    for fn in post_fns:
-        for ddl in fn.to_ddl():
-            batch.add(ddl)
-    for leg in legacy_routines:
-        ddl_obj = leg.to_ddl()
-        if isinstance(ddl_obj, RustCompiledDdl):
-            batch.add(ddl_obj)
-    for view_cls in all_views:
-        for ddl in compile_create_view(view_cls):
-            batch.add(ddl, view_cls)
+    _append_post_table_ddls(post_fns, legacy_routines, all_views, batch)
     _append_trigger_ddls(ordered, search_path, batch)
     try:
         await _commit_batch(tx, batch.queries)

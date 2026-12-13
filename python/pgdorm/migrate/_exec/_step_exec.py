@@ -4,12 +4,15 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from typing import assert_never
+from typing import cast as typing_cast
 
 from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._catalog import (
     DdlAction,
+    EnumBackfillAction,
     HazardLevel,
     LockPolicy,
+    MigrationError,
     MigrationEventTypeEnum,
     MigrationLockError,
     MigrationModeEnum,
@@ -21,6 +24,7 @@ from pgdorm.migrate._catalog import (
     UnsafeMigrationError,
     pooler_search_path,
 )
+from pgdorm.migrate._exec._backfill import backfill_enum_fk_batches
 from pgdorm.migrate._exec._batch import (
     HazardPolicy,
     ManagedScope,
@@ -29,10 +33,12 @@ from pgdorm.migrate._exec._batch import (
     run_steps_committed,
 )
 from pgdorm.migrate._exec._ledger import (
+    ACTIVE_LEASE,
     acquire_running,
     complete_migration,
     fail_migration,
     record_step,
+    renew_lease,
 )
 from pgdorm.migrate._exec._schema import MigrationRecord
 from pgdorm.migrate._plan import MigrationPlan
@@ -56,12 +62,29 @@ async def execute_step(conn: Pool | Transaction, step: MigrationStep) -> None:
             await conn._execute_ddl(d)
         case QueryAction(query=q):
             await conn._execute_compiled(q)
-        case PythonAction(fn=fn):
+        case PythonAction(fn=fn, atomic=atomic):
+            if not atomic:
+                if not isinstance(conn, Pool):
+                    raise MigrationError(
+                        "RunPython(atomic=False) requires a Pool and cannot run inside Transaction"
+                    )
+                # typing-boundary: atomic=False dispatches Pool to PythonMigrationFn
+                pool_fn = typing_cast(Callable[[Pool], Awaitable[None]], fn)
+                await pool_fn(conn)
+                return
+            # typing-boundary: atomic=True dispatches Transaction to PythonMigrationFn
+            tx_fn = typing_cast(Callable[[Transaction], Awaitable[None]], fn)
             if isinstance(conn, Transaction):
-                await fn(conn)
+                await tx_fn(conn)
             else:
                 async with conn.transaction() as tx:
-                    await fn(tx)
+                    await tx_fn(tx)
+        case EnumBackfillAction() as bf:
+            if not isinstance(conn, Pool):
+                raise MigrationError(
+                    "Batched BackfillEnumFk requires a Pool and cannot run inside a Transaction"
+                )
+            await backfill_enum_fk_batches(conn, bf)
         case _:
             assert_never(step.action)
 
@@ -109,7 +132,11 @@ def _group_steps(steps: tuple[MigrationStep, ...]) -> list[_StepGroup]:
         if isinstance(step.action, PythonAction):
             _flush_segment(groups, seg_tx, seg_post)
             post_kinds.clear()
-            groups.append((True, [(idx, step)]))
+            groups.append((step.action.atomic, [(idx, step)]))
+        elif isinstance(step.action, EnumBackfillAction):
+            _flush_segment(groups, seg_tx, seg_post)
+            post_kinds.clear()
+            groups.append((False, [(idx, step)]))
         elif not step.transactional or step.separate_tx:
             seg_post.append((step.transactional, [(idx, step)]))
             post_kinds.add(step.op_kind)
@@ -214,10 +241,19 @@ async def _run_tx_group(
             return
 
 
-async def _run_non_tx_step(pool: Pool, *, migration_id: int, idx: int, step: MigrationStep) -> None:
+async def _run_non_tx_step(
+    pool: Pool,
+    *,
+    migration_id: int,
+    idx: int,
+    step: MigrationStep,
+    lease_seconds: int = 300,
+) -> None:
     t0 = time.monotonic()
+    token = ACTIVE_LEASE.set((migration_id, lease_seconds))
     try:
         await execute_step(pool, step)
+        await renew_lease(pool, migration_id=migration_id, lease_seconds=lease_seconds)
         await record_step(
             pool,
             migration_id=migration_id,
@@ -232,6 +268,8 @@ async def _run_non_tx_step(pool: Pool, *, migration_id: int, idx: int, step: Mig
             pool, migration_id, idx, step, int((time.monotonic() - t0) * 1000), str(exc)
         )
         raise
+    finally:
+        ACTIVE_LEASE.reset(token)
 
 
 async def execute_plan(
@@ -290,7 +328,13 @@ async def execute_plan(
                 )
             else:
                 idx, step = group[0]
-                await _run_non_tx_step(pool, migration_id=migration_id, idx=idx, step=step)
+                await _run_non_tx_step(
+                    pool,
+                    migration_id=migration_id,
+                    idx=idx,
+                    step=step,
+                    lease_seconds=lock_policy.lease_seconds,
+                )
 
         if live_after is None:
             live_after = await introspect_for_tables(
