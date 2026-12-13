@@ -1181,3 +1181,113 @@ async def test_proxy_like_escape_system_cols_correlated_and_merge_by_source(
         assert merge_hits["clause[1]:not_matched_by_source"] is True
         assert merge_hits["matched_fallthrough"] is False
         assert merge_hits["not_matched_by_source_fallthrough"] is False
+
+
+async def test_pytest_wirecov_plugin_end_to_end_live(
+    dorm_db: TestDB,
+    tmp_path: Path,
+) -> None:
+    import json
+    import os
+    import subprocess
+    import sys
+
+    await dorm_db.all(
+        pg.insert_many(
+            Dormitory,
+            [
+                Dormitory(
+                    code="WC1",
+                    name="Wirecov One",
+                    city="Lisbon",
+                    country="PT",
+                    timezone="Europe/Lisbon",
+                    city_tax=Decimal("2.00"),
+                    opened_on=date(2024, 5, 1),
+                ),
+                Dormitory(
+                    code="WC2",
+                    name="Wirecov Two",
+                    city="Madrid",
+                    country="ES",
+                    timezone="Europe/Madrid",
+                    city_tax=Decimal("3.00"),
+                    opened_on=date(2024, 5, 1),
+                ),
+            ],
+        )
+    )
+
+    suite_dir = tmp_path / "wirecov_suite"
+    suite_dir.mkdir()
+    schema_name = Dormitory.__pg_schema__
+    (suite_dir / "test_app_queries.py").write_text(
+        "import os\n"
+        "from collections.abc import Callable\n"
+        "from contextlib import AbstractContextManager\n"
+        "import pgdorm as pg\n"
+        "from pgdorm_wirecov._annotate import annotate_sql\n\n"
+        "async def test_via_wirecov_dsn_and_proxy(\n"
+        "    wirecov_dsn: str,\n"
+        "    wirecov_proxy: Callable[[str], AbstractContextManager[str]],\n"
+        ") -> None:\n"
+        "    assert wirecov_dsn == os.environ['DATABASE_URL']\n"
+        "    # Execute annotated raw wire query through session wirecov_dsn.\n"
+        f"    async with await pg.Pool.connect(wirecov_dsn, search_path={schema_name!r}) as pool:\n"
+        "        from tests.test_support.dorm import Dormitory\n"
+        "        rows = await pool.all(pg.select(Dormitory).where(Dormitory.country == 'PT'))\n"
+        "        assert [r.code for r in rows] == ['WC1']\n"
+        "    annotated = annotate_sql('SELECT 1')\n"
+        "    assert '/* src:' in annotated\n"
+        "    # Also exercise wirecov_proxy(upstream_dsn) dynamic wrapper.\n"
+        "    with wirecov_proxy(os.environ['UPSTREAM_DSN']) as dyn_dsn:\n"
+        "        assert dyn_dsn != os.environ['UPSTREAM_DSN']\n"
+        f"        async with await pg.Pool.connect(dyn_dsn, search_path={schema_name!r}) as p2:\n"
+        "            from tests.test_support.dorm import Dormitory\n"
+        "            rows2 = await p2.all(pg.select(Dormitory).where(Dormitory.country == 'ES'))\n"
+        "            assert [r.code for r in rows2] == ['WC2']\n",
+        encoding="utf-8",
+    )
+
+    out_json = tmp_path / "wirecov_report.json"
+    env = {
+        **dict(os.environ),
+        "PYTHONPATH": f"{Path.cwd()}:{Path.cwd() / 'examples'}",
+        "UPSTREAM_DSN": dorm_db.dsn,
+    }
+
+    def _run_wirecov() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                str(suite_dir),
+                "-p",
+                "no:cacheprovider",
+                "-o",
+                "asyncio_mode=auto",
+                "-o",
+                "addopts=",
+                "--wirecov",
+                f"--wirecov-dsn={dorm_db.dsn}",
+                f"--wirecov-report=json:{out_json}",
+                "--wirecov-report=term-missing",
+                "--wirecov-fail-under=50",
+                "--wirecov-fail-on-probe-error",
+                "--wirecov-annotate=auto",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    res = await asyncio.to_thread(_run_wirecov)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "pgdorm-wirecov SQL branch coverage" in res.stdout
+    assert out_json.is_file()
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    assert payload["summary"]["total_branches"] > 0
+    assert payload["summary"]["covered_branches"] == payload["summary"]["total_branches"]
+    assert payload["summary"]["probe_error_queries"] == 0

@@ -16,7 +16,9 @@ lazy from pgdorm.runtime._listen import Listener, Notification
 lazy from pgdorm.runtime._sql_cov import SqlCoverageRecorder, inspect_coverage
 lazy from pgdorm.runtime._sql_cov_report import (
     SqlBranch,
+    SqlBranchDelta,
     SqlCallsite,
+    SqlCoverageDiff,
     SqlCoverageReport,
     SqlQueryCoverage,
     SqlReportTargets,
@@ -47,7 +49,9 @@ __all__ = [
     "SplitRelation",
     "SplitResult",
     "SqlBranch",
+    "SqlBranchDelta",
     "SqlCallsite",
+    "SqlCoverageDiff",
     "SqlCoverageRecorder",
     "SqlCoverageReport",
     "SqlQueryCoverage",
