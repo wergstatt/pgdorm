@@ -20,7 +20,7 @@ use std::pin::Pin;
 use pyo3::prelude::*;
 use pyo3::IntoPyObjectExt;
 
-use crate::arrow::PyArrowStream;
+use crate::arrow::{PyArrowCopyStream, PyArrowStream};
 use crate::builtins::{
     builtin_functions, deceptive_stable_builtins, is_session_mutating_builtin, lookup_builtin_func,
     session_mutating_builtins, PyBuiltinFunc,
@@ -132,6 +132,7 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(deceptive_stable_builtins, m)?)?;
     m.add_function(wrap_pyfunction!(session_mutating_builtins, m)?)?;
     m.add_class::<PyArrowStream>()?;
+    m.add_class::<PyArrowCopyStream>()?;
     m.add_class::<PyBuiltinFunc>()?;
     m.add_class::<PyListener>()?;
     m.add_class::<PyPool>()?;

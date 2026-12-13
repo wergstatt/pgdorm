@@ -78,6 +78,18 @@ impl PyTx {
             .copy_to_arrow(py, copy_sql, columns, batch_size)
     }
 
+    #[pyo3(signature = (copy_sql, columns, batch_size=65536))]
+    fn open_copy_to_arrow<'py>(
+        &self,
+        py: Python<'py>,
+        copy_sql: String,
+        columns: Vec<(String, PyPgTypeArg)>,
+        batch_size: usize,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.target()
+            .open_copy_to_arrow(py, copy_sql, columns, batch_size)
+    }
+
     #[pyo3(signature = (copy_sql, col_types, source, text_format=false, requires_pg19=false))]
     fn copy_from_arrow<'py>(
         &self,

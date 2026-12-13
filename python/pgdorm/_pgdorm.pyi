@@ -1723,6 +1723,10 @@ class RustRowStream:
     def next_batch(self) -> Awaitable[list[_HydrateRow] | None]: ...
     def close(self) -> Awaitable[None]: ...
 
+class RustArrowCopyStream:
+    def next_batch(self) -> Awaitable[ArrowStream | None]: ...
+    def close(self) -> Awaitable[None]: ...
+
 class RustSession:
     def execute_compiled(
         self, query: RustCompiledQuery, hydrate_cls: _HydrateTarget = None
@@ -1807,6 +1811,12 @@ class RustPool:
         columns: Sequence[tuple[_PgIdent, RustPgType | _PgTypeName]],
         batch_size: int = 65536,
     ) -> Awaitable[ArrowStream]: ...
+    def open_copy_to_arrow(
+        self,
+        copy_sql: _SqlFragment,
+        columns: Sequence[tuple[_PgIdent, RustPgType | _PgTypeName]],
+        batch_size: int = 65536,
+    ) -> Awaitable[RustArrowCopyStream]: ...
     def copy_from_arrow(
         self,
         copy_sql: _SqlFragment,
@@ -1867,6 +1877,12 @@ class RustTx:
         columns: Sequence[tuple[_PgIdent, RustPgType | _PgTypeName]],
         batch_size: int = 65536,
     ) -> Awaitable[ArrowStream]: ...
+    def open_copy_to_arrow(
+        self,
+        copy_sql: _SqlFragment,
+        columns: Sequence[tuple[_PgIdent, RustPgType | _PgTypeName]],
+        batch_size: int = 65536,
+    ) -> Awaitable[RustArrowCopyStream]: ...
     def copy_from_arrow(
         self,
         copy_sql: _SqlFragment,

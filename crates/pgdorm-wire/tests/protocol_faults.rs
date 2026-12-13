@@ -3637,3 +3637,378 @@ fn cloud_resilience_terminate_shrink_57p03_backoff_closed_pool_and_cold_result_f
         ro_h.abort();
     });
 }
+
+#[test]
+fn streaming_arrow_copy_out_yields_before_eof_and_lazy_copy_in_aborts_cleanly() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        use arrow_array::{Int64Array, RecordBatch};
+        use arrow_schema::{DataType, Field, Schema};
+        use pgdorm_wire::copy::PGCOPY_HEADER;
+        use std::sync::Arc;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let release_batch2 = Arc::new(tokio::sync::Notify::new());
+        let release_c = Arc::clone(&release_batch2);
+
+        let srv = tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = listener.accept().await else {
+                    break;
+                };
+                let gate = Arc::clone(&release_c);
+                tokio::spawn(async move {
+                    let mut len_buf = [0u8; 4];
+                    if s.read_exact(&mut len_buf).await.is_err() {
+                        return;
+                    }
+                    let len = u32::from_be_bytes(len_buf) as usize;
+                    let mut body = vec![0u8; len.saturating_sub(4)];
+                    if s.read_exact(&mut body).await.is_err() {
+                        return;
+                    }
+                    let mut hs = Vec::new();
+                    put_msg(&mut hs, b'R', &0i32.to_be_bytes());
+                    put_msg(&mut hs, b'S', b"server_version\x0019.0\0");
+                    put_msg(&mut hs, b'K', &[0, 0, 0, 9, 0, 0, 0, 9]);
+                    hs.extend_from_slice(&ready_frame(b'I'));
+                    if s.write_all(&hs).await.is_err() {
+                        return;
+                    }
+                    let mut in_tx = false;
+                    loop {
+                        let mut hdr = [0u8; 5];
+                        if s.read_exact(&mut hdr).await.is_err() {
+                            break;
+                        }
+                        let ml = u32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
+                        let mut pl = vec![0u8; ml.saturating_sub(4)];
+                        if !pl.is_empty() && s.read_exact(&mut pl).await.is_err() {
+                            break;
+                        }
+                        if hdr[0] == b'X' {
+                            break;
+                        }
+                        if hdr[0] == b'Q' {
+                            let q = String::from_utf8_lossy(&pl);
+                            if q.starts_with("BEGIN") {
+                                in_tx = true;
+                                let mut r = Vec::new();
+                                for _ in 0..q.matches(';').count().max(1) {
+                                    r.extend_from_slice(&command_complete_frame("OK"));
+                                }
+                                r.extend_from_slice(&ready_frame(b'T'));
+                                if s.write_all(&r).await.is_err() {
+                                    break;
+                                }
+                            } else if q.starts_with("COMMIT") || q.starts_with("ROLLBACK") {
+                                in_tx = false;
+                                let mut r = Vec::new();
+                                r.extend_from_slice(&command_complete_frame("OK"));
+                                r.extend_from_slice(&ready_frame(b'I'));
+                                if s.write_all(&r).await.is_err() {
+                                    break;
+                                }
+                            } else if q.contains("FAIL_START") {
+                                let mut r = Vec::new();
+                                r.extend_from_slice(&error_frame("42601", "copy start failed"));
+                                r.extend_from_slice(&ready_frame(if in_tx { b'E' } else { b'I' }));
+                                if s.write_all(&r).await.is_err() {
+                                    break;
+                                }
+                            } else if q.contains("NO_COPY_OUT") {
+                                let mut r = Vec::new();
+                                r.extend_from_slice(&command_complete_frame("SELECT 0"));
+                                r.extend_from_slice(&ready_frame(if in_tx { b'T' } else { b'I' }));
+                                if s.write_all(&r).await.is_err() {
+                                    break;
+                                }
+                            } else if q.contains("EMPTY_COPY") {
+                                let mut r = Vec::new();
+                                put_msg(&mut r, b'H', &[1, 0, 1, 0, 1]);
+                                let mut d = Vec::new();
+                                d.extend_from_slice(PGCOPY_HEADER);
+                                d.extend_from_slice(&(-1i16).to_be_bytes());
+                                put_msg(&mut r, b'd', &d);
+                                put_msg(&mut r, b'c', &[]);
+                                r.extend_from_slice(&command_complete_frame("COPY 0"));
+                                r.extend_from_slice(&ready_frame(if in_tx { b'T' } else { b'I' }));
+                                if s.write_all(&r).await.is_err() {
+                                    break;
+                                }
+                            } else if q.contains("MULTI_READY") {
+                                let mut r = Vec::new();
+                                put_msg(&mut r, b'H', &[1, 0, 1, 0, 1]);
+                                let mut d = Vec::new();
+                                d.extend_from_slice(PGCOPY_HEADER);
+                                for v in [1i64, 2, 3, 4] {
+                                    d.extend_from_slice(&1i16.to_be_bytes());
+                                    d.extend_from_slice(&8i32.to_be_bytes());
+                                    d.extend_from_slice(&v.to_be_bytes());
+                                }
+                                d.extend_from_slice(&(-1i16).to_be_bytes());
+                                put_msg(&mut r, b'd', &d);
+                                put_msg(&mut r, b'c', &[]);
+                                r.extend_from_slice(&command_complete_frame("COPY 4"));
+                                r.extend_from_slice(&ready_frame(if in_tx { b'T' } else { b'I' }));
+                                if s.write_all(&r).await.is_err() {
+                                    break;
+                                }
+                            } else if q.contains("SERVER_MID_ERR") {
+                                let mut r = Vec::new();
+                                put_msg(&mut r, b'H', &[1, 0, 1, 0, 1]);
+                                r.extend_from_slice(&error_frame("57014", "server aborted copy"));
+                                r.extend_from_slice(&ready_frame(if in_tx { b'E' } else { b'I' }));
+                                if s.write_all(&r).await.is_err() {
+                                    break;
+                                }
+                            } else if q.contains("MID_ERR") {
+                                let mut r = Vec::new();
+                                put_msg(&mut r, b'H', &[1, 0, 1, 0, 1]);
+                                put_msg(&mut r, b'd', b"NOT_PGCOPY_HEADER_AT_ALL!!");
+                                r.extend_from_slice(&command_complete_frame("COPY 0"));
+                                r.extend_from_slice(&ready_frame(if in_tx { b'T' } else { b'I' }));
+                                if s.write_all(&r).await.is_err() {
+                                    break;
+                                }
+                            } else if q.contains("TO STDOUT") {
+                                // Send CopyOutResponse + Batch 1 (2 rows) immediately
+                                let mut part1 = Vec::new();
+                                put_msg(&mut part1, b'H', &[1, 0, 1, 0, 1]);
+                                let mut d1 = Vec::new();
+                                d1.extend_from_slice(PGCOPY_HEADER);
+                                for v in [10i64, 20i64] {
+                                    d1.extend_from_slice(&1i16.to_be_bytes());
+                                    d1.extend_from_slice(&8i32.to_be_bytes());
+                                    d1.extend_from_slice(&v.to_be_bytes());
+                                }
+                                put_msg(&mut part1, b'd', &d1);
+                                if s.write_all(&part1).await.is_err() {
+                                    break;
+                                }
+                                // Wait until client has already received Batch 1!
+                                if q.contains("GATED") {
+                                    gate.notified().await;
+                                }
+                                let mut part2 = Vec::new();
+                                let mut d2 = Vec::new();
+                                d2.extend_from_slice(&1i16.to_be_bytes());
+                                d2.extend_from_slice(&8i32.to_be_bytes());
+                                d2.extend_from_slice(&30i64.to_be_bytes());
+                                d2.extend_from_slice(&(-1i16).to_be_bytes());
+                                put_msg(&mut part2, b'd', &d2);
+                                put_msg(&mut part2, b'c', &[]);
+                                part2.extend_from_slice(&command_complete_frame("COPY 3"));
+                                part2.extend_from_slice(&ready_frame(if in_tx {
+                                    b'T'
+                                } else {
+                                    b'I'
+                                }));
+                                if s.write_all(&part2).await.is_err() {
+                                    break;
+                                }
+                            } else if q.contains("FROM STDIN") {
+                                let mut cin = Vec::new();
+                                put_msg(&mut cin, b'G', &[1, 0, 1, 0, 1]);
+                                if s.write_all(&cin).await.is_err() {
+                                    break;
+                                }
+                                let mut saw_fail = false;
+                                loop {
+                                    let mut h3 = [0u8; 5];
+                                    if s.read_exact(&mut h3).await.is_err() {
+                                        return;
+                                    }
+                                    let l3 =
+                                        u32::from_be_bytes([h3[1], h3[2], h3[3], h3[4]]) as usize;
+                                    let mut b3 = vec![0u8; l3.saturating_sub(4)];
+                                    if !b3.is_empty() && s.read_exact(&mut b3).await.is_err() {
+                                        return;
+                                    }
+                                    if h3[0] == b'f' {
+                                        saw_fail = true;
+                                        break;
+                                    }
+                                    if h3[0] == b'c' {
+                                        break;
+                                    }
+                                }
+                                let mut done = Vec::new();
+                                if saw_fail {
+                                    done.extend_from_slice(&error_frame("57014", "copy aborted"));
+                                    done.extend_from_slice(&ready_frame(if in_tx {
+                                        b'E'
+                                    } else {
+                                        b'I'
+                                    }));
+                                } else {
+                                    done.extend_from_slice(&command_complete_frame("COPY 2"));
+                                    done.extend_from_slice(&ready_frame(if in_tx {
+                                        b'T'
+                                    } else {
+                                        b'I'
+                                    }));
+                                }
+                                if s.write_all(&done).await.is_err() {
+                                    break;
+                                }
+                            }
+                        } else if hdr[0] == b'S' {
+                            let mut r = Vec::new();
+                            put_msg(&mut r, b'1', &[]);
+                            put_msg(&mut r, b't', &0i16.to_be_bytes());
+                            put_msg(&mut r, b'n', &[]);
+                            put_msg(&mut r, b'2', &[]);
+                            r.extend_from_slice(&command_complete_frame("BEGIN"));
+                            put_msg(&mut r, b'3', &[]);
+                            r.extend_from_slice(&ready_frame(b'T'));
+                            in_tx = true;
+                            if s.write_all(&r).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+
+        let cols = vec![("id".to_owned(), pgdorm_ir::PgType::Int8)];
+        let cfg = PgConfig::from_dsn(
+            &format!("postgresql://u:p@127.0.0.1:{port}/db?sslmode=disable"),
+            Some("dorm".into()),
+        )
+        .unwrap()
+        .with_pool_mode(PoolMode::Transaction);
+        let pool = PgPool::connect(cfg, 2).await.unwrap();
+
+        // 1) Causal O(batch) proof: Batch 1 arrives BEFORE server sends Batch 2!
+        let mut stream = pool
+            .open_copy_to_arrow(
+                "COPY (SELECT 'GATED') TO STDOUT (FORMAT binary)",
+                cols.clone(),
+                2,
+            )
+            .await
+            .unwrap();
+        let b1 = stream.next_batch().await.unwrap().unwrap();
+        assert_eq!(b1.num_rows(), 2);
+        release_batch2.notify_one();
+        let b2 = stream.next_batch().await.unwrap().unwrap();
+        assert_eq!(b2.num_rows(), 1);
+        assert!(stream.next_batch().await.unwrap().is_none());
+        assert!(stream.next_batch().await.unwrap().is_none());
+
+        // 2) Early close(), start error, non-COPY-OUT response, and mid-stream decode error
+        let mut early = pool
+            .open_copy_to_arrow("COPY (SELECT 1) TO STDOUT (FORMAT binary)", cols.clone(), 2)
+            .await
+            .unwrap();
+        let _ = early.next_batch().await.unwrap().unwrap();
+        early.close();
+
+        assert!(pool
+            .open_copy_to_arrow("COPY FAIL_START TO STDOUT", cols.clone(), 2)
+            .await
+            .is_err());
+        assert!(pool
+            .open_copy_to_arrow("NO_COPY_OUT", cols.clone(), 2)
+            .await
+            .is_err());
+        let mut bad_stream = pool
+            .open_copy_to_arrow("COPY MID_ERR TO STDOUT", cols.clone(), 2)
+            .await
+            .unwrap();
+        assert!(bad_stream.next_batch().await.is_err());
+
+        let mut empty_stream = pool
+            .open_copy_to_arrow("COPY EMPTY_COPY TO STDOUT", cols.clone(), 2)
+            .await
+            .unwrap();
+        assert!(empty_stream.next_batch().await.unwrap().is_none());
+
+        let mut multi_stream = pool
+            .open_copy_to_arrow("COPY MULTI_READY TO STDOUT", cols.clone(), 2)
+            .await
+            .unwrap();
+        assert_eq!(
+            multi_stream.next_batch().await.unwrap().unwrap().num_rows(),
+            2
+        );
+        assert_eq!(
+            multi_stream.next_batch().await.unwrap().unwrap().num_rows(),
+            2
+        );
+        assert!(multi_stream.next_batch().await.unwrap().is_none());
+
+        let mut srv_err_stream = pool
+            .open_copy_to_arrow("COPY SERVER_MID_ERR TO STDOUT", cols.clone(), 2)
+            .await
+            .unwrap();
+        assert!(srv_err_stream.next_batch().await.is_err());
+
+        // 3) Tx streaming COPY OUT + early break auto-drain + lazy COPY IN (both Pool & Tx)
+        let mut tx = pool.begin(pgdorm_wire::TxOptions::default()).await.unwrap();
+        tx.start_copy_to_arrow("COPY (SELECT 1) TO STDOUT (FORMAT binary)", cols.clone(), 2)
+            .await
+            .unwrap();
+        assert_eq!(
+            tx.next_copy_arrow_batch()
+                .await
+                .unwrap()
+                .unwrap()
+                .num_rows(),
+            2
+        );
+        // Drain remaining batch cleanly when switching to next command
+        tx.drain_active_stream().await.unwrap();
+        assert!(tx.next_copy_arrow_batch().await.unwrap().is_none());
+
+        let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false)]));
+        let empty = RecordBatch::new_empty(Arc::clone(&schema));
+        let full = RecordBatch::try_new(
+            Arc::clone(&schema),
+            vec![Arc::new(Int64Array::from(vec![1, 2]))],
+        )
+        .unwrap();
+        let ok_n = pool
+            .copy_from_arrow_iter(
+                "COPY t (id) FROM STDIN (FORMAT binary)",
+                &[pgdorm_ir::PgType::Int8],
+                vec![Ok::<_, &str>(empty.clone()), Ok(full.clone())],
+                false,
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_n, 2);
+
+        let tx_n = tx
+            .copy_from_arrow_iter(
+                "COPY t (id) FROM STDIN (FORMAT binary)",
+                &[pgdorm_ir::PgType::Int8],
+                vec![Ok::<_, &str>(empty), Ok(full.clone())],
+                false,
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(tx_n, 2);
+
+        let iter_err = pool
+            .copy_from_arrow_iter(
+                "COPY t (id) FROM STDIN (FORMAT binary)",
+                &[pgdorm_ir::PgType::Int8],
+                vec![Ok(full), Err("upstream arrow iterator failed")],
+                false,
+                false,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(iter_err, WireError::Codec(ref m) if m.contains("upstream arrow")));
+
+        tx.rollback().await.unwrap();
+        pool.close();
+        srv.abort();
+    });
+}

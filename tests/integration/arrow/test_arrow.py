@@ -1,17 +1,27 @@
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from ipaddress import IPv4Address
 from typing import Any
 
 import polars as pl
+import pyarrow as pa
 import pytest
 
 import pgdorm as pg
+from pgdorm.runtime import ReadPool
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
 )
-from tests.test_support.dorm import DoorEvent, Guest, Species, StageGuestFeed, Task, TaskKind
+from tests.test_support.dorm import (
+    DoorEvent,
+    Guest,
+    Species,
+    StageGuestFeed,
+    Task,
+    TaskKind,
+)
 from tests.test_support.factories import seed_lisbon
 
 
@@ -275,3 +285,177 @@ async def test_copy_from_arrow_temporal_and_inet_columns(pg_db: TestDB) -> None:
         datetime(2000, 1, 1, 0, 0, 0),
     ]
     assert [str(r.client_ip) for r in rows] == ["10.0.0.1", "192.168.1.42"]
+
+
+async def test_stream_copy_to_arrow_and_lazy_copy_from_arrow(
+    dorm_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    dorm, rooms, _ = await seed_lisbon(dorm_db)
+    room_id = rooms[0].room_id
+    ts = datetime(2026, 6, 1, 8, 0, 0, tzinfo=UTC)
+
+    schema = pa.schema(
+        [
+            ("scanned_at", pa.timestamp("us", tz="UTC")),
+            ("dormitory_id", pa.int64()),
+            ("room_id", pa.int64()),
+            ("badge_code", pa.string()),
+            ("species_type_id", pa.int32()),
+            ("granted", pa.bool_()),
+            ("weight_kg", pa.float64()),
+            ("tariff_eur", pa.decimal128(10, 2)),
+            ("tags", pa.list_(pa.string())),
+        ]
+    )
+    yielded_batches = 0
+
+    def _lazy_gen() -> Iterator[pa.RecordBatch]:
+        nonlocal yielded_batches
+        # Include an empty 0-row batch plus 3 data batches of 2 rows each (= 6 rows)
+        yield pa.RecordBatch.from_arrays([pa.array([], type=f.type) for f in schema], schema=schema)
+        for chunk_idx in range(3):
+            yielded_batches += 1
+            base = chunk_idx * 2
+            yield pa.RecordBatch.from_arrays(
+                [
+                    pa.array([ts, ts], type=pa.timestamp("us", tz="UTC")),
+                    pa.array([dorm.dormitory_id, dorm.dormitory_id], type=pa.int64()),
+                    pa.array([room_id, room_id], type=pa.int64()),
+                    pa.array([f"b-{base}", f"b-{base + 1}"], type=pa.string()),
+                    pa.array([int(Species.SAVANNA), int(Species.PYGMY)], type=pa.int32()),
+                    pa.array([True, False], type=pa.bool_()),
+                    pa.array([1.25, 2.5], type=pa.float64()),
+                    pa.array([Decimal("10.00"), Decimal("20.00")], type=pa.decimal128(10, 2)),
+                    pa.array([["s1"], ["s2"]], type=pa.list_(pa.string())),
+                ],
+                schema=schema,
+            )
+
+    reader = pa.RecordBatchReader.from_batches(schema, _lazy_gen())
+    assert yielded_batches == 0
+    copied = await dorm_db.copy_from_arrow(DoorEvent, reader)
+    assert copied == 6
+    assert yielded_batches == 3
+
+    # Failing lazy producer aborts COPY IN cleanly and leaves the pool healthy
+    def _failing_gen() -> Iterator[pa.RecordBatch]:
+        yield pa.RecordBatch.from_arrays(
+            [
+                pa.array([ts], type=pa.timestamp("us", tz="UTC")),
+                pa.array([dorm.dormitory_id], type=pa.int64()),
+                pa.array([room_id], type=pa.int64()),
+                pa.array(["abort-row"], type=pa.string()),
+                pa.array([int(Species.SAVANNA)], type=pa.int32()),
+                pa.array([True], type=pa.bool_()),
+                pa.array([1.0], type=pa.float64()),
+                pa.array([Decimal("1.00")], type=pa.decimal128(10, 2)),
+                pa.array([[]], type=pa.list_(pa.string())),
+            ],
+            schema=schema,
+        )
+        raise RuntimeError("boom mid-stream")
+
+    with pytest.raises((RuntimeError, ValueError), match="boom mid-stream"):
+        await dorm_db.copy_from_arrow(
+            DoorEvent, pa.RecordBatchReader.from_batches(schema, _failing_gen())
+        )
+
+    # 1. Pool pull-based stream_copy_to_arrow with batch_size=2 -> 3 independent batches
+    seen_codes: list[str] = []
+    batch_sizes: list[int] = []
+    async for batch in dorm_db.stream_copy_to_arrow(
+        pg.select(DoorEvent).columns(DoorEvent.badge_code).order_by(DoorEvent.badge_code.asc()),
+        batch_size=2,
+    ):
+        assert batch.num_batches == 1
+        batch_sizes.append(batch.num_rows)
+        seen_codes.extend(pl.DataFrame(batch)["badge_code"].to_list())
+    assert batch_sizes == [2, 2, 2]
+    assert seen_codes == [f"b-{i}" for i in range(6)]
+
+    # 2. Early exit via `async with` closes cleanly and leaves pool usable
+    async with dorm_db.stream_copy_to_arrow(DoorEvent, batch_size=2) as stream:
+        first = await anext(stream)
+        assert first.num_rows == 2
+    assert await dorm_db.one(pg.select_expr(pg.lit(1))) == (1,)
+
+    # 3. Transaction stream_copy_to_arrow + early break auto-drains before next tx query
+    async with dorm_db.transaction() as tx:
+        tx_stream = tx.stream_copy_to_arrow(DoorEvent, batch_size=2)
+        first_tx = await anext(tx_stream)
+        assert first_tx.num_rows == 2
+        await tx_stream.aclose()
+        assert await tx.one(pg.select_expr(pg.lit(2))) == (2,)
+
+    # 4. ReadPool stream_copy_to_arrow wraps in BEGIN READ ONLY and cleans up on close
+    ro_pool = await ReadPool.connect(dorm_db.dsn, max_size=2, pool_mode=pg_info.pool_mode)
+    try:
+        ro_total = 0
+        async for ro_batch in ro_pool.stream_copy_to_arrow(DoorEvent, batch_size=3):
+            ro_total += ro_batch.num_rows
+        assert ro_total == 6
+        await ro_pool.stream_copy_to_arrow(DoorEvent).aclose()
+    finally:
+        await ro_pool.close()
+
+    # 5. batch_size=0 raises cleanly and closes stream
+    with pytest.raises(ValueError, match="batch_size must be >= 1"):
+        async for _ in dorm_db.stream_copy_to_arrow(DoorEvent, batch_size=0):
+            pass
+
+
+async def test_tx_stage_arrow_and_set_oriented_merge(
+    dorm_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    await seed_lisbon(dorm_db)
+
+    stage_df = pl.DataFrame(
+        {
+            "email": ["arrow1@herd.org", "arrow2@herd.org"],
+            "first_name": ["Arrow", "Stream"],
+            "last_name": ["One", "Two"],
+            "species_type_id": pl.Series(
+                [int(Species.SAVANNA), int(Species.FOREST)], dtype=pl.Int32
+            ),
+            "preferences": ["{}", "{}"],
+        }
+    )
+    stage_cols = (
+        StageGuestFeed.email,
+        StageGuestFeed.first_name,
+        StageGuestFeed.last_name,
+        StageGuestFeed.species_type_id,
+        StageGuestFeed.preferences,
+    )
+
+    # 1. ON COMMIT DROP temp table (works on both Direct & PgBouncer Transaction pooling!)
+    async with dorm_db.transaction() as tx:
+        staged = await tx.stage_arrow(
+            StageGuestFeed,
+            stage_df,
+            columns=stage_cols,
+            index_on=(StageGuestFeed.email,),
+            analyze=True,
+        )
+        assert staged == 2
+        merged = await tx.all(
+            pg.merge(Guest)
+            .using(StageGuestFeed)
+            .on(Guest.email)
+            .when_matched_update(first_name=StageGuestFeed.first_name)
+            .when_not_matched_insert(by_name=True)
+            .returning(pg.merge_action(), Guest.email)
+        )
+    assert sorted(merged) == [("INSERT", "arrow1@herd.org"), ("INSERT", "arrow2@herd.org")]
+
+    # 2. analyze=False with no index skips post-COPY pipeline cleanly
+    async with dorm_db.transaction() as tx:
+        staged2 = await tx.stage_arrow(StageGuestFeed, stage_df, columns=stage_cols, analyze=False)
+        assert staged2 == 2
+
+    # 3. Non-temp table is rejected clearly
+    async with dorm_db.transaction() as tx:
+        with pytest.raises(ValueError, match="temp=True"):
+            await tx.stage_arrow(Guest, stage_df)

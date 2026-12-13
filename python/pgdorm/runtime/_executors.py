@@ -1,9 +1,11 @@
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from types import TracebackType
 from typing import Protocol, Self, assert_never, cast
 from weakref import WeakKeyDictionary
 
 from pgdorm._pgdorm import (
     ArrowStream,
+    RustArrowCopyStream,
     RustCompiledDdl,
     RustCompiledQuery,
     RustExpr,
@@ -199,6 +201,59 @@ class RowStream[RetT](AsyncIterator[list[RetT]]):
                 await cb()
 
 
+class _ArrowCopyStream(AsyncIterator[ArrowStream]):
+    """Pull-based `O(batch_size)` async iterator over Arrow `COPY TO STDOUT` batches."""
+
+    __slots__ = ("_close_cb", "_open_fn", "_rust")
+
+    def __init__(
+        self,
+        open_fn: Callable[[], Awaitable[RustArrowCopyStream]],
+        *,
+        on_close: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
+        self._open_fn = open_fn
+        self._close_cb = on_close
+        self._rust: RustArrowCopyStream | None = None
+
+    def __aiter__(self) -> Self:
+        return self
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        await self.aclose()
+
+    async def __anext__(self) -> ArrowStream:
+        try:
+            if self._rust is None:
+                self._rust = await self._open_fn()
+            batch = await self._rust.next_batch()
+        except BaseException:
+            await self.aclose()
+            raise
+        if batch is None:
+            await self.aclose()
+            raise StopAsyncIteration
+        return batch
+
+    async def aclose(self) -> None:
+        rust, self._rust = self._rust, None
+        cb, self._close_cb = self._close_cb, None
+        try:
+            if rust is not None:
+                await rust.close()
+        finally:
+            if cb is not None:
+                await cb()
+
+
 class _ReadExecutor:
     """Read-only typed query surface shared by pools and transactions."""
 
@@ -236,6 +291,13 @@ class _ReadExecutor:
         self, copy_sql: str, col_specs: list[tuple[str, RustPgType]], *, batch_size: int
     ) -> ArrowStream:
         return await self._rust.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
+
+    def _open_copy_to_arrow(
+        self, copy_sql: str, col_specs: list[tuple[str, RustPgType]], *, batch_size: int
+    ) -> _ArrowCopyStream:
+        return _ArrowCopyStream(
+            lambda: self._rust.open_copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
+        )
 
     async def _fetch_compiled[RetT](
         self, compiled: RustCompiledQuery, *, hydrate_cls: HydrationTarget
@@ -380,6 +442,16 @@ class _ReadExecutor:
         self._ensure_open()
         copy_sql, col_specs = compile_copy_to(source, search_path=self._search_path)
         return await self._run_copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
+
+    def stream_copy_to_arrow(
+        self,
+        source: type[Table] | Select[QueryRow],
+        *,
+        batch_size: int = 65_536,
+    ) -> _ArrowCopyStream:
+        """Pull-based `O(batch_size)` Arrow stream over `COPY (...) TO STDOUT (FORMAT BINARY)`."""
+        copy_sql, col_specs = compile_copy_to(source, search_path=self._search_path)
+        return self._open_copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
 
 
 class _WriteExecutor(_ReadExecutor):

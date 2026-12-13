@@ -513,7 +513,7 @@ fn arrow_copy_in_variants_and_copy_decimal_scale_harmonization() {
     }
     copy_bytes.put_i16(-1);
 
-    let mut dec = IncrementalCopyDecoder::new(&cols, 2);
+    let mut dec = IncrementalCopyDecoder::new(cols.clone(), 2);
     dec.push(&copy_bytes).unwrap();
     let (schema, batches) = dec.finish().unwrap();
     assert_eq!(batches.len(), 2);
@@ -550,7 +550,7 @@ fn arrow_copy_in_variants_and_copy_decimal_scale_harmonization() {
         ovf_bytes.put_slice(&cell);
     }
     ovf_bytes.put_i16(-1);
-    let mut ovf_dec = IncrementalCopyDecoder::new(&cols, 1);
+    let mut ovf_dec = IncrementalCopyDecoder::new(cols, 1);
     ovf_dec.push(&ovf_bytes).unwrap();
     assert!(ovf_dec.finish().is_err());
 
