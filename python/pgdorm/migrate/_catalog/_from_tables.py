@@ -1,19 +1,28 @@
+import re
+from collections.abc import Sequence
+
 from pgdorm._pgdorm import auto_fk_indexes, clamp_pg_ident, quote_ident
 from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
     ColumnSnapshot,
     FkSnapshot,
+    FunctionSnapshot,
     IndexSnapshot,
     PartitionSnapshot,
     TableSnapshot,
     TemporalSnapshot,
+    TriggerSnapshot,
     UniqueSnapshot,
+    ViewSnapshot,
     normalize_pg_type,
     normalize_sql_expr,
 )
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.model import (
     AnyTable,
+    FrozenRegistry,
+    Registry,
+    RoutineSpec,
     StiVariantInfo,
     TableIrSpec,
     auto_ck_ident,
@@ -22,9 +31,14 @@ from pgdorm.model import (
     auto_pk_ident,
     auto_temporal_ident,
     auto_uq_ident,
+    compile_static_select_sql,
     required_extensions,
     validate_schema_set,
 )
+from pgdorm.query import compile as compile_query
+from pgdorm.routine import SqlFunction, registered_functions
+from pgdorm.trigger import Trigger
+from pgdorm.view import View
 
 _SIMPLE_ON_DELETE: frozendict[str, str] = frozendict(
     {"cascade": "CASCADE", "restrict": "RESTRICT", "set_default": "SET DEFAULT"}
@@ -196,25 +210,193 @@ def _snapshot_one_table(tbl: AnyTable, schema: str) -> TableSnapshot:
     )
 
 
+_LEGACY_FUNC_HEADER_RE = re.compile(
+    r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+"
+    r"(?:(?P<schema>\"[^\"]+\"|[A-Za-z_][A-Za-z0-9_$]*)\.)?"
+    r"(?P<name>\"[^\"]+\"|[A-Za-z_][A-Za-z0-9_$]*)\s*\((?P<args>[^)]*)\)",
+    re.IGNORECASE,
+)
+
+
+def _unpack_snapshot_inputs(
+    tables: tuple[AnyTable | Registry | FrozenRegistry, ...],
+    views: Sequence[type[View]],
+    routines: Sequence[RoutineSpec],
+) -> tuple[tuple[AnyTable, ...], tuple[type[View], ...], tuple[RoutineSpec, ...]]:
+    for item in tables:
+        if isinstance(item, (tuple, list, set, frozenset)):
+            raise TypeError(
+                f"snapshot_from_tables() does not accept a bare {type(item).__name__}; "
+                "pass `snapshot_from_tables(*TABLES, schema=...)` or a `pg.Registry`."
+            )
+    if len(tables) == 1 and isinstance(tables[0], (Registry, FrozenRegistry)):
+        reg = tables[0]
+        reg_views = tuple(v for v in reg.views if isinstance(v, type) and issubclass(v, View))
+        return (
+            reg.tables,
+            tuple(dict.fromkeys((*reg_views, *views))),
+            tuple(dict.fromkeys((*reg.routines, *routines))),
+        )
+    if any(isinstance(item, (Registry, FrozenRegistry)) for item in tables):
+        raise TypeError(
+            "snapshot_from_tables() accepts either a single pg.Registry/FrozenRegistry "
+            "or individual tables, not both."
+        )
+    raw = tuple(t for t in tables if not isinstance(t, (Registry, FrozenRegistry)))
+    phys = tuple(t for t in raw if not issubclass(t, View))
+    pos_views = tuple(t for t in raw if issubclass(t, View))
+    return phys, tuple(dict.fromkeys((*pos_views, *views))), tuple(routines)
+
+
+def _snapshot_legacy_routine(routine: RoutineSpec, default_schema: str) -> list[FunctionSnapshot]:
+    sql = getattr(routine, "sql", None)
+    if not isinstance(sql, str) or not sql.strip():
+        return []
+    m = _LEGACY_FUNC_HEADER_RE.search(sql)
+    if m is None:
+        return []
+    raw_schema = (m.group("schema") or default_schema).strip('"')
+    raw_name = m.group("name").strip('"')
+    raw_args = " ".join(m.group("args").strip().split())
+    return [
+        FunctionSnapshot(
+            schema=raw_schema,
+            name=raw_name,
+            identity_args=raw_args,
+            definition=sql.strip(),
+        )
+    ]
+
+
+def _snapshot_routines(
+    routines: Sequence[RoutineSpec], default_schema: str
+) -> tuple[dict[tuple[str, str, str], FunctionSnapshot], list[str]]:
+    fns_by_key: dict[tuple[str, str, str], FunctionSnapshot] = {}
+    extra_exts: list[str] = []
+    for routine in routines:
+        if isinstance(routine, SqlFunction):
+            extra_exts.extend(routine.extensions)
+            for var in routine.variants:
+                fn_snap = FunctionSnapshot(
+                    schema=var.schema,
+                    name=var.name,
+                    identity_args=", ".join(
+                        f"{aname} {normalize_pg_type(atype)}" if aname else normalize_pg_type(atype)
+                        for aname, atype in var.args
+                    ),
+                    definition=var.to_ddl(or_replace=True)[0].sql,
+                )
+                fns_by_key[fn_snap.key] = fn_snap
+        else:
+            for fn_snap in _snapshot_legacy_routine(routine, default_schema):
+                fns_by_key[fn_snap.key] = fn_snap
+    return fns_by_key, extra_exts
+
+
+def _snapshot_triggers(
+    active: Sequence[AnyTable],
+    fns_by_key: dict[tuple[str, str, str], FunctionSnapshot],
+    default_schema: str,
+) -> dict[tuple[str, str, str], TriggerSnapshot]:
+    trg_snaps: dict[tuple[str, str, str], TriggerSnapshot] = {}
+    for tbl in active:
+        t_schema = tbl.__pg_schema__ or default_schema
+        for tr in getattr(tbl, "__pg_triggers__", ()):
+            if not isinstance(tr, Trigger):  # pragma: no cover - defensive guard
+                continue
+            fn_ddl, tr_ddl = tr.compile_ddl(tbl, default_schema=default_schema, or_replace=True)
+            fn_snap = FunctionSnapshot(
+                schema=tr.fn.resolve_schema(table_cls=tbl, default_schema=default_schema),
+                name=tr.fn.resolve_name(table_cls=tbl),
+                identity_args="",
+                definition=fn_ddl.sql,
+            )
+            fns_by_key.setdefault(fn_snap.key, fn_snap)
+            t_snap = TriggerSnapshot(
+                schema=t_schema,
+                table=tbl.__pg_table__,
+                name=tr.name,
+                definition=tr_ddl.sql,
+            )
+            trg_snaps[t_snap.key] = t_snap
+    return trg_snaps
+
+
+def _collect_table_index_routines(active: Sequence[AnyTable]) -> tuple[SqlFunction[object], ...]:
+    exprs = [e for tbl in active for idx in tbl.__pg_resolved_indexes__ for e in idx.exprs if e]
+    return tuple(
+        fn for qname, fn in registered_functions().items() if any(f"{qname}(" in e for e in exprs)
+    )
+
+
+def _snapshot_programmable_objects(
+    active: Sequence[AnyTable],
+    views: Sequence[type[View]],
+    routines: Sequence[RoutineSpec],
+    *,
+    default_schema: str,
+) -> tuple[
+    tuple[FunctionSnapshot, ...],
+    tuple[ViewSnapshot, ...],
+    tuple[TriggerSnapshot, ...],
+    tuple[str, ...],
+]:
+    all_routines = tuple(dict.fromkeys((*_collect_table_index_routines(active), *routines)))
+    fns_by_key, extra_exts = _snapshot_routines(all_routines, default_schema)
+    view_snaps: dict[tuple[str, str], ViewSnapshot] = {}
+    for view_cls in views:
+        v_schema = view_cls.__pg_schema__ or default_schema
+        q_sql = compile_static_select_sql(view_cls.__query__(), compile_query, search_path=v_schema)
+        v_snap = ViewSnapshot(
+            schema=v_schema,
+            name=view_cls.__pg_table__,
+            definition=q_sql,
+            materialized=view_cls.__pg_is_materialized_view__,
+        )
+        view_snaps[v_snap.key] = v_snap
+    trg_snaps = _snapshot_triggers(active, fns_by_key, default_schema)
+    return (
+        tuple(sorted(fns_by_key.values(), key=lambda f: f.key)),
+        tuple(sorted(view_snaps.values(), key=lambda v: v.key)),
+        tuple(sorted(trg_snaps.values(), key=lambda t: t.key)),
+        tuple(extra_exts),
+    )
+
+
 def snapshot_from_tables(
-    *tables: AnyTable, schema: str, schema_comment: str | None = None
+    *tables: AnyTable | Registry | FrozenRegistry,
+    schema: str,
+    views: Sequence[type[View]] = (),
+    routines: Sequence[RoutineSpec] = (),
+    schema_comment: str | None = None,
 ) -> SchemaSnapshot:
-    """Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection."""
-    validate_schema_set(tables)
+    """Convert `pg.Table` classes or a `pg.Registry` into a canonical `SchemaSnapshot`."""
+    phys_tables, eff_views, eff_routines = _unpack_snapshot_inputs(tables, views, routines)
+    validate_schema_set(phys_tables)
     active = [
         tbl
-        for tbl in tables
+        for tbl in phys_tables
         if not tbl.__pg_abstract__
         and not tbl.__pg_read_only__
         and tbl.__pg_temp_mode__ is None
         and not isinstance(tbl.__pg_inheritance__, StiVariantInfo)
     ]
-    app_schemas = tuple(sorted({tbl.__pg_schema__ or schema for tbl in active}))
+    fn_snaps, view_snaps, trg_snaps, routine_exts = _snapshot_programmable_objects(
+        active, eff_views, eff_routines, default_schema=schema
+    )
+    app_schemas = tuple(
+        sorted(
+            {
+                *(tbl.__pg_schema__ or schema for tbl in active),
+                *(v.schema for v in view_snaps),
+                *(f.schema for f in fn_snaps),
+                *(t.schema for t in trg_snaps),
+            }
+        )
+    )
     multi = len(app_schemas) > 1
     emit_schemas = (
-        app_schemas
-        if multi or (bool(app_schemas) and app_schemas[0] not in ("public", schema))
-        else ()
+        app_schemas if multi or (bool(app_schemas) and app_schemas[0] != "public") else ()
     )
     table_snaps = {
         (f"{eff_schema}.{snap.name}" if multi else snap.name): snap
@@ -222,10 +404,14 @@ def snapshot_from_tables(
         for eff_schema in (tbl.__pg_schema__ or schema,)
         for snap in (_snapshot_one_table(tbl, eff_schema),)
     }
+    all_exts = tuple(sorted({*required_extensions(phys_tables), *routine_exts}))
     return SchemaSnapshot(
         schema=schema,
         schemas=emit_schemas,
         tables=table_snaps,
-        extensions=required_extensions(tables),
+        extensions=all_exts,
         schema_comment=schema_comment,
+        functions=fn_snaps,
+        views=view_snaps,
+        triggers=trg_snaps,
     )

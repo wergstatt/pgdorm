@@ -8,7 +8,9 @@ pub(crate) mod sequence;
 pub(crate) mod table;
 
 pub use alter::CommentTarget;
-pub use ast::{BackfillEnumFkSpec, DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions};
+pub use ast::{
+    BackfillEnumFkSpec, CreatePolicySpec, DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions,
+};
 pub use objects::{CreateTriggerSpec, TriggerEvent, TriggerLevel, TriggerTiming};
 pub use objects::{FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility};
 pub use plpgsql::PlpgsqlStmt;

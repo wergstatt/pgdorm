@@ -243,9 +243,14 @@ def _cmd_plan(
     *,
     title: Annotated[str, Parameter(help="Human title for the dry-run plan.")] = "plan",
     offline: _OfflineFlag = False,
+    check: Annotated[
+        bool, Parameter(negative="", help="Exit 2 when the plan contains pending operations.")
+    ] = False,
     opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
 ) -> ParsedCli:
-    return ParsedCli(common=opts.to_common(), cmd=PlanCmd(title=title, offline=offline))
+    return ParsedCli(
+        common=opts.to_common(), cmd=PlanCmd(title=title, offline=offline, check=check)
+    )
 
 
 @_APP.command(

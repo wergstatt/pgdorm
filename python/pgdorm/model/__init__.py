@@ -122,7 +122,7 @@ from pgdorm.model._ir_specs import (
     TriggerSpec,
 )
 from pgdorm.model._meta import TableMeta, extract_class_annotations
-from pgdorm.model._registry import FrozenRegistry, Registry
+from pgdorm.model._registry import FrozenRegistry, Registry, RoutineSpec
 from pgdorm.model._rules import (
     camel_to_snake,
     resolve_constraints,
@@ -230,6 +230,7 @@ __all__ = [
     "Registry",
     "RelationProtocol",
     "ResolvedForeignKey",
+    "RoutineSpec",
     "SchemaLintError",
     "ServerDefault",
     "SetNull",

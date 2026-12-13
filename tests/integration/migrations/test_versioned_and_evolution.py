@@ -95,7 +95,10 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
     # verify_checksums=False bypasses checksum mismatch cleanly (0 pending migrations)
     assert (
         await pgm.upgrade_schema(
-            pg_db, [m0001, m0002_tampered], verify_checksums=False, allow_breaking=True
+            pg_db,
+            [m0001, m0002_tampered],
+            allow_breaking=True,
+            policy=pgm.MigrationPolicy(verify_checksums=False),
         )
         == []
     )
@@ -369,9 +372,9 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
         pg_db,
         [m_helpers],
         schema="core",
-        online=False,
         allow_breaking=True,
         allow_destructive=True,
+        policy=pgm.MigrationPolicy(online=False),
     )
 
     # Offline DDL & 63-byte identifier hazard checks via pure compile_plan
@@ -542,7 +545,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
         (TaskKindType, V1.EvFig, V1.EvCountry),
         title="ev_v1",
         schema="core",
-        online=False,
+        policy=pgm.MigrationPolicy(online=False),
     )
 
     # Evolve V1 -> V2: widen STI variants + change CHECK + alter generated expr + add UNIQUE+FK
@@ -582,8 +585,8 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
         (TaskKindType, V2.EvFig, V2.EvCountry, EvCity),
         title="ev_v2",
         schema="core",
-        online=False,
         allow_breaking=True,
+        policy=pgm.MigrationPolicy(online=False),
     )
 
     # Verify newly widened STI variant inserts cleanly and generated column computes `net * 3`!

@@ -13,9 +13,21 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     format_fk_closure_error,
 )
-from pgdorm.migrate._plan import AddForeignKey, CreateTable, MigrationOp, detect_drift
-from pgdorm.model import AnyTable, SchemaLintError
+from pgdorm.migrate._plan import (
+    AddForeignKey,
+    CreateMaterializedView,
+    CreateOrReplaceFunction,
+    CreateOrReplaceTrigger,
+    CreateOrReplaceView,
+    CreateSchema,
+    CreateTable,
+    MigrationOp,
+    detect_drift,
+)
+from pgdorm.model import AnyTable, RoutineSpec, SchemaLintError
+from pgdorm.routine import SqlFunction
 from pgdorm.runtime import Pool
+from pgdorm.view import View
 
 
 def require_write_pool(pool: Pool) -> None:
@@ -50,14 +62,35 @@ def build_drift_report(
     return detect_drift(latest_snapshot, live)
 
 
+_SCHEMA_BEARING_OPS = (
+    CreateSchema,
+    CreateOrReplaceView,
+    CreateMaterializedView,
+    CreateOrReplaceFunction,
+    CreateOrReplaceTrigger,
+)
+
+
+def _schemas_from_pending_ops(pending_ops: Sequence[MigrationOp]) -> set[str]:
+    found: set[str] = set()
+    for op in pending_ops:
+        if isinstance(op, CreateTable) and op.table.schema:
+            found.add(op.table.schema)
+        elif isinstance(op, _SCHEMA_BEARING_OPS):
+            found.add(op.schema)
+    return found
+
+
 def resolve_managed_schemas(
     target_schema: str,
     tables: Sequence[AnyTable],
     schemas: Sequence[str] | None = None,
     *,
     pending_ops: Sequence[MigrationOp] = (),
+    views: Sequence[type[View]] = (),
+    routines: Sequence[RoutineSpec] = (),
 ) -> tuple[str, ...]:
-    """Resolve explicit managed schemas, or infer them from `tables` / `pending_ops`."""
+    """Resolve explicit managed schemas, or infer them from objects / `pending_ops`."""
     if schemas is not None:
         resolved = tuple(dict.fromkeys(schemas))
         forbid_reserved_schema(*resolved)
@@ -67,10 +100,12 @@ def resolve_managed_schemas(
         for t in tables
         if not t.__pg_abstract__ and not t.__pg_read_only__ and t.__pg_temp_mode__ is None
     }
+    found.update(v.__pg_schema__ or target_schema for v in views)
+    for routine in routines:
+        if isinstance(routine, SqlFunction):
+            found.update(var.schema for var in routine.variants)
     if not found:
-        found = {
-            op.table.schema for op in pending_ops if isinstance(op, CreateTable) and op.table.schema
-        }
+        found = _schemas_from_pending_ops(pending_ops)
     resolved = tuple(sorted(found)) if found else (target_schema,)
     forbid_reserved_schema(*resolved)
     return resolved

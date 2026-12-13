@@ -5,6 +5,7 @@ import pytest
 import pgdorm as pg
 from pgdorm.migrate import (
     Migration,
+    MigrationPolicy,
     SchemaSnapshot,
     check_drift,
     diff_snapshots,
@@ -77,7 +78,9 @@ async def test_deferrable_fk_introspect_scaffold_and_upgrade_roundtrip(pg_db: Te
     ops_up = diff_snapshots(live_v1, target_v2)
     assert len(ops_up) >= 2
     m_up = Migration(version="20261203_aaaaaa", title="defer_fk", ops=ops_up)
-    await upgrade_schema(pg_db, [m_up], schema=schema, online=True, allow_breaking=True)
+    await upgrade_schema(
+        pg_db, [m_up], schema=schema, allow_breaking=True, policy=MigrationPolicy(online=True)
+    )
 
     live_v2 = await introspect_schema(pg_db, schema=schema)
     fk_v2 = live_v2.tables["dormitory"].foreign_keys[0]
@@ -102,7 +105,13 @@ async def test_deferrable_fk_introspect_scaffold_and_upgrade_roundtrip(pg_db: Te
     # Downgrade back to NOT DEFERRABLE
     ops_down = diff_snapshots(live_v2, live_v1)
     m_down = Migration(version="20261203_aaaaab", title="undefer_fk", ops=ops_down)
-    await upgrade_schema(pg_db, [m_up, m_down], schema=schema, online=True, allow_breaking=True)
+    await upgrade_schema(
+        pg_db,
+        [m_up, m_down],
+        schema=schema,
+        allow_breaking=True,
+        policy=MigrationPolicy(online=True),
+    )
     live_v3 = await introspect_schema(pg_db, schema=schema)
     fk_v3 = live_v3.tables["dormitory"].foreign_keys[0]
     assert fk_v3.deferrable is False

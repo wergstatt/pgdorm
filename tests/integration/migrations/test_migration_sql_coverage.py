@@ -248,7 +248,11 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(pg_db: Tes
             # Enable RLS + policy in BOTH schemas so polrelid = ANY($1) hits TRUE and FALSE.
             for sch in (pg_db.schema, other_schema):
                 await tx._rust.execute_ddl(_RUST_DDL.enable_rls(sch, "region", False))
-                await tx._rust.execute_ddl(_RUST_DDL.create_policy(sch, "region", "p_all", "true"))
+                await pgm.apply_ddl(
+                    tx,
+                    pgm.CreatePolicy(table="region", name="p_all", using_sql="true"),
+                    schema=sch,
+                )
             # Drop a column on external target so _resolve_external_fk_targets hits attisdropped.
             await tx._rust.execute_ddl(
                 _RUST_DDL.drop_column(other_schema, "region", "parent_region_id")

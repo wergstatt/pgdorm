@@ -62,6 +62,7 @@ class StatusCmd:
 class PlanCmd:
     title: str
     offline: bool = False
+    check: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

@@ -47,6 +47,10 @@ from pgdorm.migrate._cli._types import (
 from pgdorm.migrate._exec import (
     HazardPolicy,
     ManagedScope,
+    MigrationMode,
+    MigrationPolicy,
+    MigrationRecord,
+    MigrationStatus,
     RollbackOptions,
     baseline_schema,
     check_drift,
@@ -64,6 +68,7 @@ from pgdorm.migrate._plan import (
     MigrationPlan,
     check_object_mirror,
     compile_plan,
+    compute_checksum,
     discover_migrations,
     new_migration_version,
     render_migration_json,
@@ -359,6 +364,53 @@ def run_init_command(cmd: InitCmd) -> CmdResult:
     return CmdResult(output=f"Initialized {cmd.package!r} in {root} ({len(created)} files).")
 
 
+def _app_policy(
+    ctx: AppContext,
+    *,
+    allow_newer_migrations: bool = False,
+) -> MigrationPolicy:
+    return MigrationPolicy(
+        schemas=ctx.schemas,
+        online=ctx.app.online,
+        lock_policy=ctx.app.lock_policy,
+        allow_newer_migrations=allow_newer_migrations,
+        ignore_tables=ctx.ignore_tables,
+        manage_objects=True if ctx.app.registry is not None else None,
+        views=ctx.app.views,
+        routines=ctx.app.routines,
+    )
+
+
+def _status_migration_checks(
+    hist: list[MigrationRecord], local_migrations: tuple[Migration, ...]
+) -> tuple[list[str], list[str]]:
+    if not local_migrations:
+        return [], []
+    applied = [r for r in hist if r.migration_status_type_id is MigrationStatus.APPLIED]
+    applied_versions = {r.version for r in applied}
+    local_by_ver = {m.version: m for m in local_migrations}
+    baseline = next(
+        (r for r in reversed(applied) if r.migration_mode_type_id is MigrationMode.BASELINE),
+        None,
+    )
+    pinned_base = (
+        baseline.version if baseline is not None and baseline.version in local_by_ver else None
+    )
+    pending = [
+        m.version
+        for m in local_migrations
+        if m.version not in applied_versions and (pinned_base is None or m.version > pinned_base)
+    ]
+    mismatches = [
+        r.version
+        for r in applied
+        if r.migration_mode_type_id is MigrationMode.VERSIONED
+        and (loc := local_by_ver.get(r.version)) is not None
+        and compute_checksum(loc.version, loc.ops) != r.checksum
+    ]
+    return pending, mismatches
+
+
 async def _cmd_status(ctx: AppContext) -> CmdResult:
     hist = await migration_history(ctx.pool, schema=ctx.schema)
     drift = await check_drift(
@@ -372,10 +424,9 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
-        schemas=ctx.schemas,
-        online=ctx.app.online,
-        ignore_tables=ctx.ignore_tables,
+        policy=_app_policy(ctx),
     )
+    pending_migs, checksum_mismatches = _status_migration_checks(hist, _resolve_migrations(ctx))
     drift_status = (
         "unknown" if not drift.has_baseline else ("clean" if drift.in_sync else "DRIFTED")
     )
@@ -389,12 +440,21 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
         "in_sync": drift.in_sync,
         "pending_ops": pending_ops,
         "pending_steps": len(plan.steps),
+        "pending_migrations": list(pending_migs),
+        "checksum_mismatches": list(checksum_mismatches),
     }
     text = (
         f"schema={ctx.schema} ledger={PGDORM_SCHEMA} "
         f"latest={latest_version or '<none>'} drift={drift_status} pending_ops={pending_ops}"
     )
-    return CmdResult(output=_fmt_out(ctx.as_json, summary, text))
+    if pending_migs:
+        text += f" pending_migrations={len(pending_migs)}"
+    if checksum_mismatches:
+        text += f" checksum_mismatches={len(checksum_mismatches)}"
+    return CmdResult(
+        output=_fmt_out(ctx.as_json, summary, text),
+        exit_code=2 if checksum_mismatches else 0,
+    )
 
 
 async def _cmd_plan(ctx: AppContext, cmd: PlanCmd) -> CmdResult:
@@ -402,13 +462,14 @@ async def _cmd_plan(ctx: AppContext, cmd: PlanCmd) -> CmdResult:
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
-        schemas=ctx.schemas,
         title=cmd.title,
-        online=ctx.app.online,
-        ignore_tables=ctx.ignore_tables,
+        policy=_app_policy(ctx),
     )
     out = format_plan(plan, as_json=ctx.as_json)
-    return CmdResult(output=out if ctx.as_json else out + format_rename_hints(plan.ops))
+    return CmdResult(
+        output=out if ctx.as_json else out + format_rename_hints(plan.ops),
+        exit_code=2 if (cmd.check and not plan.is_empty) else 0,
+    )
 
 
 async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
@@ -417,13 +478,10 @@ async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
         ctx.app.tables,
         title=cmd.title,
         schema=ctx.schema,
-        schemas=ctx.schemas,
-        online=ctx.app.online,
-        lock_policy=ctx.app.lock_policy,
         allow_destructive=cmd.allow_destructive,
         allow_breaking=cmd.allow_breaking,
         allow_drift=cmd.allow_drift,
-        ignore_tables=ctx.ignore_tables,
+        policy=_app_policy(ctx),
     )
     if rec is None:
         return CmdResult(output=_fmt_out(ctx.as_json, None, "Already up to date."))
@@ -464,14 +522,10 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
         ctx.pool,
         _resolve_migrations(ctx),
         schema=ctx.schema,
-        schemas=ctx.schemas,
         tables=ctx.app.tables,
-        online=ctx.app.online,
-        lock_policy=ctx.app.lock_policy,
         allow_destructive=cmd.allow_destructive,
         allow_breaking=cmd.allow_breaking,
-        allow_newer_migrations=cmd.allow_newer_migrations,
-        ignore_tables=ctx.ignore_tables,
+        policy=_app_policy(ctx, allow_newer_migrations=cmd.allow_newer_migrations),
     )
     rows_payload: list[JsonValue] = [
         {
@@ -529,10 +583,8 @@ async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
-        schemas=ctx.schemas,
         title=cmd.title,
-        online=ctx.app.online,
-        ignore_tables=ctx.ignore_tables,
+        policy=_app_policy(ctx),
     )
     if cmd.renames or cmd.rename_tables:
         ops = apply_rename_overrides(plan.ops, renames=cmd.renames, rename_tables=cmd.rename_tables)

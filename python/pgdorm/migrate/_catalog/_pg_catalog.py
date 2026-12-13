@@ -190,6 +190,18 @@ class PgPolicy(Table, schema="pg_catalog", read_only=True):
     oid: Col[int] = pk()
     polname: Col[str] = col()
     polrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
+    polcmd: Col[str] = col()
+    polpermissive: Col[bool] = col()
+    polroles: Col[list[int]] = col()
+    polqual: Col[str | None] = col(default=None)
+    polwithcheck: Col[str | None] = col(default=None)
+
+
+class PgRoles(Table, schema="pg_catalog", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_roles`."""
+
+    oid: Col[int] = pk()
+    rolname: Col[str] = col()
 
 
 class PgRewrite(Table, schema="pg_catalog", read_only=True):

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import assert_never
 
 from pgdorm._pgdorm import PostgresError
-from pgdorm.migrate._catalog import MigrationError, introspect_schema, introspect_schemas
+from pgdorm.migrate._catalog import MigrationError
 from pgdorm.migrate._cli._commands import (
     render_migration_output,
     run_app_command,
@@ -37,14 +37,10 @@ from pgdorm.migrate._cli._types import (
 from pgdorm.migrate._plan import MigrationApp
 from pgdorm.runtime import Pool, doctor
 lazy from pgdorm.migrate._assimilate import (
-    AdoptionMap,
-    SuggestOptions,
-    analyze_onboarding,
+    ScaffoldOptions,
     audit_schema,
     format_pg_error,
-    introspect_catalog_extras,
     scaffold_from_db,
-    suggest_adoption_with_options,
 )
 lazy from pgdorm.migrate._cli._parser import ParsedCli, get_cli_app, parse_cli_args
 
@@ -126,55 +122,27 @@ def module_hint_for_path(out_path: Path) -> str:
     return ".".join(rel.with_suffix("").parts) or out_path.stem
 
 
-async def _build_strip_prefix_adoption(
-    pool: Pool, target_schema: str, common: CommonOptions, cmd: ScaffoldCmd
-) -> AdoptionMap:
-    managed = tuple(dict.fromkeys(common.schemas)) if common.schemas else (target_schema,)
-    live = (
-        await introspect_schemas(pool, managed, default_schema=target_schema)
-        if len(managed) > 1
-        else await introspect_schema(pool, managed[0])
-    )
-    extras = await introspect_catalog_extras(pool, target_schema, include_definitions=True)
-    ignore = frozenset(common.ignore_tables)
-    report = analyze_onboarding(live, extras, ignore_tables=ignore)
-    return suggest_adoption_with_options(
-        live,
-        SuggestOptions(
-            candidates=report.type_table_candidates,
-            type_tables=frozenset(cmd.type_tables),
-            ignore_tables=ignore,
-            enum_types=extras.pg_enums if cmd.assimilate_enums else frozendict(),
-            mode=cmd.mode,
-            modernize=cmd.modernize,
-            surrogate_pk=cmd.surrogate_pk,
-            strip_prefixes=cmd.strip_prefixes,
-        ),
-    )
-
-
 async def _run_scaffold(common: CommonOptions, cmd: ScaffoldCmd, dsn: str) -> int:
     target_schema = common.schema or "public"
     async with await Pool.connect(
         dsn, max_size=2, search_path=target_schema, pool_mode=common.pool_mode
     ) as pool:
-        adoption = (
-            await _build_strip_prefix_adoption(pool, target_schema, common, cmd)
-            if cmd.strip_prefixes
-            else None
-        )
         scaf = await scaffold_from_db(
             pool,
             schema=target_schema,
             schemas=common.schemas or None,
-            adoption=adoption,
-            type_tables=frozenset(cmd.type_tables),
-            ignore_tables=frozenset(common.ignore_tables),
             mode=cmd.mode,
             assimilate_enums=cmd.assimilate_enums,
-            modernize=cmd.modernize,
-            surrogate_pk=cmd.surrogate_pk,
-            migrations_dir=common.migrations_dir,
+            options=ScaffoldOptions(
+                type_tables=frozenset(cmd.type_tables),
+                ignore_tables=frozenset(common.ignore_tables),
+                mode=cmd.mode,
+                assimilate_enums=cmd.assimilate_enums,
+                modernize=cmd.modernize,
+                surrogate_pk=cmd.surrogate_pk,
+                migrations_dir=common.migrations_dir,
+                strip_prefixes=cmd.strip_prefixes,
+            ),
         )
     if cmd.out is not None:
         if not cmd.out_is_dir and not cmd.out.is_dir() and cmd.out.suffix != ".py":
@@ -237,7 +205,10 @@ def _run_offline_app(
         plan = plan_offline(app, schema=target_schema, title=cmd.title, ignore_tables=ignore_tables)
         out = format_plan(plan, as_json=common.as_json)
         return _emit_result(
-            CmdResult(output=out if common.as_json else out + format_rename_hints(plan.ops))
+            CmdResult(
+                output=out if common.as_json else out + format_rename_hints(plan.ops),
+                exit_code=2 if (cmd.check and not plan.is_empty) else 0,
+            )
         )
     plan = plan_offline(
         app,

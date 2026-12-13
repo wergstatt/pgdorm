@@ -482,13 +482,33 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
     );
     assert_eq!(
         compile_ddl(&DdlStmt::CreatePolicy {
-            schema: "dorm".into(),
-            table: "booking".into(),
-            name: "tenant_iso".into(),
-            using_sql: "dormitory_id = 1".into(),
-            with_check_sql: Some("dormitory_id = 1".into()),
+            spec: pgdorm_compiler::CreatePolicySpec {
+                schema: "dorm".into(),
+                table: "booking".into(),
+                name: "tenant_iso".into(),
+                using_sql: Some("dormitory_id = 1".into()),
+                with_check_sql: Some("dormitory_id = 1".into()),
+                cmd: "ALL".into(),
+                permissive: true,
+                roles: vec!["PUBLIC".into()],
+            },
         }),
         "CREATE POLICY tenant_iso ON dorm.booking USING (dormitory_id = 1) WITH CHECK (dormitory_id = 1)"
+    );
+    assert_eq!(
+        compile_ddl(&DdlStmt::CreatePolicy {
+            spec: pgdorm_compiler::CreatePolicySpec {
+                schema: "dorm".into(),
+                table: "booking".into(),
+                name: "restrict_ins".into(),
+                using_sql: None,
+                with_check_sql: Some("dormitory_id > 0".into()),
+                cmd: "INSERT".into(),
+                permissive: false,
+                roles: vec!["app_writer".into(), "PUBLIC".into()],
+            },
+        }),
+        "CREATE POLICY restrict_ins ON dorm.booking AS RESTRICTIVE FOR INSERT TO app_writer, PUBLIC WITH CHECK (dormitory_id > 0)"
     );
     assert_eq!(
         compile_ddl(&DdlStmt::GrantSchema {

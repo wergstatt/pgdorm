@@ -56,20 +56,28 @@ async def test_closed_world_fk_closure_rejects_outward_and_inward_fks(
     # Even once `core.dormitory` exists in PostgreSQL, outward FK across managed boundary is
     # strictly rejected with zero waiver!
     await pgm.sync_schema(
-        pg_db, (Region, RoomCategoryType, Dormitory), schemas=("core",), title="setup_core"
+        pg_db,
+        (Region, RoomCategoryType, Dormitory),
+        title="setup_core",
+        policy=pgm.MigrationPolicy(schemas=("core",)),
     )
     with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
         await pgm.plan_migration(pg_db, (Room,), schemas=("ops",), title="outward_fk_still_blocked")
     with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
-        await pgm.sync_schema(pg_db, (Room,), schemas=("ops",), title="outward_sync_blocked")
+        await pgm.sync_schema(
+            pg_db,
+            (Room,),
+            title="outward_sync_blocked",
+            policy=pgm.MigrationPolicy(schemas=("ops",)),
+        )
 
     # Now create an inward FK from an unmanaged schema (`ops.room`) pointing into `core.dormitory`.
     await pgm.sync_schema(
         pg_db,
         (Region, RoomCategoryType, Dormitory, Room),
-        schemas=("core", "ops"),
         title="both",
         allow_drift=True,
+        policy=pgm.MigrationPolicy(schemas=("core", "ops")),
     )
     # Both desired and live DB report the same outward FK; deduplication keeps a single entry.
     with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
@@ -81,7 +89,9 @@ async def test_closed_world_fk_closure_rejects_outward_and_inward_fks(
             pg_db, (Region, RoomCategoryType, Dormitory), schemas=("core",), title="inward_blocked"
         )
     with pytest.raises(pgm.MigrationError, match=r"INWARD.*ops\.room.*core\.dormitory"):
-        await pgm.upgrade_schema(pg_db, (), schemas=("core",), schema="core")
+        await pgm.upgrade_schema(
+            pg_db, (), schema="core", policy=pgm.MigrationPolicy(schemas=("core",))
+        )
 
     # `audit_schema` also flags both inward and outward FKs as BLOCKER findings (migratable=False).
     audit_in = await pgm.audit_schema(pg_db, schema="core", schemas=("core",))
@@ -182,7 +192,9 @@ async def test_scaffold_object_recovery_overloaded_routines_and_pg_depend_extens
         f'CREATE TRIGGER trg_touch BEFORE INSERT ON "{schema}".note '
         f'FOR EACH ROW EXECUTE FUNCTION "{schema}".touch_note();',
     )
-    scaf = await pgm.scaffold_from_db(pg_db, schema=schema, migrations_dir=tmp_path)
+    scaf = await pgm.scaffold_from_db(
+        pg_db, schema=schema, options=pgm.ScaffoldOptions(migrations_dir=tmp_path)
+    )
     assert "pg_trgm" in scaf.extensions
     assert "extensions=('pg_trgm',)" in scaf.code
     # 3 user functions (2 overloaded fmt + touch_note), 2 views, 1 trigger = 6 files.
@@ -205,7 +217,9 @@ async def test_snapshot_hash_verification_and_blue_green_rolling_deploy(pg_db: T
         before_snapshot_hash=live0.canonical_hash(),
         after_snapshot_hash=live0.canonical_hash(),
     )
-    applied1 = await pgm.upgrade_schema(pg_db, [m1], schema=schema, schemas=(schema,))
+    applied1 = await pgm.upgrade_schema(
+        pg_db, [m1], schema=schema, policy=pgm.MigrationPolicy(schemas=(schema,))
+    )
     assert len(applied1) == 1
     assert applied1[0].before_snapshot_hash is None or isinstance(
         applied1[0].before_snapshot_hash, str
@@ -220,7 +234,9 @@ async def test_snapshot_hash_verification_and_blue_green_rolling_deploy(pg_db: T
         before_snapshot_hash="0" * 64,
     )
     with pytest.raises(pgm.DriftError, match="Snapshot hash mismatch"):
-        await pgm.upgrade_schema(pg_db, [m1, m_bad], schema=schema, schemas=(schema,))
+        await pgm.upgrade_schema(
+            pg_db, [m1, m_bad], schema=schema, policy=pgm.MigrationPolicy(schemas=(schema,))
+        )
 
     # Apply m2, then simulate an older container with only [m1] using allow_newer_migrations=True.
     m2 = pgm.Migration(
@@ -230,14 +246,21 @@ async def test_snapshot_hash_verification_and_blue_green_rolling_deploy(pg_db: T
         before_snapshot_hash=live0.canonical_hash(),
         after_snapshot_hash=live0.canonical_hash(),
     )
-    applied2 = await pgm.upgrade_schema(pg_db, [m1, m2], schema=schema, schemas=(schema,))
+    applied2 = await pgm.upgrade_schema(
+        pg_db, [m1, m2], schema=schema, policy=pgm.MigrationPolicy(schemas=(schema,))
+    )
     assert len(applied2) == 1
 
     with pytest.raises(pgm.HistoryDivergenceError):
-        await pgm.upgrade_schema(pg_db, [m1], schema=schema, schemas=(schema,))
+        await pgm.upgrade_schema(
+            pg_db, [m1], schema=schema, policy=pgm.MigrationPolicy(schemas=(schema,))
+        )
     assert (
         await pgm.upgrade_schema(
-            pg_db, [m1], schema=schema, schemas=(schema,), allow_newer_migrations=True
+            pg_db,
+            [m1],
+            schema=schema,
+            policy=pgm.MigrationPolicy(schemas=(schema,), allow_newer_migrations=True),
         )
         == []
     )
@@ -272,7 +295,10 @@ async def test_empty_schemas_external_fk_validation_and_op_fk_closure(pg_db: Tes
     await pg_db.drop_schema("core", cascade=True)
 
     await pgm.sync_schema(
-        pg_db, (Region, RoomCategoryType, Dormitory), schemas=("core",), title="setup_core_ext_fk"
+        pg_db,
+        (Region, RoomCategoryType, Dormitory),
+        title="setup_core_ext_fk",
+        policy=pgm.MigrationPolicy(schemas=("core",)),
     )
     # A dropped column on the external target table is ignored during validation and introspection.
     await pgm.apply_ddl(
@@ -294,7 +320,9 @@ async def test_empty_schemas_external_fk_validation_and_op_fk_closure(pg_db: Tes
         ops=(pgm.AddForeignKey(table="room", fk=fk_out),),
     )
     with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):
-        await pgm.upgrade_schema(pg_db, [m_outward_fk], schema="ops", schemas=("ops",))
+        await pgm.upgrade_schema(
+            pg_db, [m_outward_fk], schema="ops", policy=pgm.MigrationPolicy(schemas=("ops",))
+        )
 
     # Introspecting `ops` resolves external FK columns on `core.dormitory` past dropped columns.
     await pg_db.create_schema("ops", if_not_exists=True)

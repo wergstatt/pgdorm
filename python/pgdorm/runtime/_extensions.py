@@ -12,7 +12,10 @@ from pgdorm.model import (
     EXTENSION_SCHEMA,
     AnyTable,
     DdlFkSpec,
+    FrozenRegistry,
+    Registry,
     ResolvedForeignKey,
+    RoutineSpec,
     SchemaLintError,
     order_tables_for_ddl,
     required_extensions,
@@ -106,22 +109,69 @@ def _append_table_ddls(
             batch.executed.append(seed_sql)
 
 
+def unpack_schema_targets(
+    args: Sequence[AnyTable | Registry | FrozenRegistry],
+    *,
+    method_name: str,
+) -> tuple[tuple[AnyTable, ...], tuple[type[View], ...], tuple[RoutineSpec, ...]]:
+    """Unpack `*tables` or a single `Registry`/`FrozenRegistry`, rejecting bare collections."""
+    for item in args:
+        if isinstance(item, (tuple, list, set, frozenset)):
+            raise TypeError(
+                f"pool.{method_name}() does not accept a bare {type(item).__name__}; "
+                f"pass `pool.{method_name}(*TABLES)` or wrap them in "
+                f"`SCHEMA = pg.Registry(*TABLES)` and pass `pool.{method_name}(SCHEMA)`."
+            )
+    if len(args) == 1 and isinstance(args[0], (Registry, FrozenRegistry)):
+        reg = args[0]
+        reg_views = tuple(v for v in reg.views if isinstance(v, type) and issubclass(v, View))
+        return reg.tables, reg_views, reg.routines
+    if any(isinstance(item, (Registry, FrozenRegistry)) for item in args):
+        raise TypeError(
+            f"pool.{method_name}() accepts either a single pg.Registry/FrozenRegistry "
+            "or individual tables, not both."
+        )
+    raw_tables = tuple(t for t in args if not isinstance(t, (Registry, FrozenRegistry)))
+    phys = tuple(t for t in raw_tables if not issubclass(t, View))
+    views = tuple(t for t in raw_tables if issubclass(t, View))
+    return phys, views, ()
+
+
 def _collect_index_functions(ordered: Sequence[AnyTable]) -> list[SqlFunction[object]]:
     reg = registered_functions()
     exprs = [e for tbl in ordered for idx in tbl.__pg_resolved_indexes__ for e in idx.exprs if e]
     return [fn for qname, fn in reg.items() if any(f"{qname}(" in e for e in exprs)]
 
 
+def _split_routines(
+    idx_fns: Sequence[SqlFunction[object]],
+    explicit: Sequence[RoutineSpec],
+) -> tuple[list[SqlFunction[object]], list[SqlFunction[object]], list[RoutineSpec]]:
+    pre_fns: list[SqlFunction[object]] = list(idx_fns)
+    seen = {fn.qualified_name for fn in pre_fns}
+    post_fns: list[SqlFunction[object]] = []
+    legacy: list[RoutineSpec] = []
+    for item in explicit:
+        if isinstance(item, SqlFunction):
+            if item.qualified_name not in seen:
+                seen.add(item.qualified_name)
+                post_fns.append(item)
+        else:
+            legacy.append(item)
+    return pre_fns, post_fns, legacy
+
+
 def _append_preamble_ddls(
     ordered: Sequence[AnyTable],
     views: Sequence[type[View]],
-    idx_fns: Sequence[SqlFunction[object]],
+    pre_fns: Sequence[SqlFunction[object]],
+    all_fns: Sequence[SqlFunction[object]],
     search_path: str | None,
     batch: _DdlBatch,
 ) -> None:
     exts = list(
         dict.fromkeys(
-            [*required_extensions(ordered), *(e for fn in idx_fns for e in fn.extensions)]
+            [*required_extensions(ordered), *(e for fn in all_fns for e in fn.extensions)]
         )
     )
     for name in exts:
@@ -130,13 +180,13 @@ def _append_preamble_ddls(
         dict.fromkeys(
             [
                 *_collect_non_public_schemas([*ordered, *views], search_path),
-                *(fn.schema for fn in idx_fns if fn.schema and fn.schema != "public"),
+                *(fn.schema for fn in all_fns if fn.schema and fn.schema != "public"),
             ]
         )
     )
     for sch in schemas:
         batch.add(RustCompiledDdl.create_schema(sch, if_not_exists=True))
-    for fn in idx_fns:
+    for fn in pre_fns:
         for ddl in fn.to_ddl():
             batch.add(ddl)
 
@@ -166,22 +216,35 @@ async def create_all_tables(
     tx: Transaction,
     tables: Sequence[AnyTable],
     *,
+    views: Sequence[type[View]] = (),
+    routines: Sequence[RoutineSpec] = (),
     search_path: str | None,
 ) -> list[str]:
-    """Create extensions, schemas, tables (FK/CTI order), TypeTable seeds, and views in 1 RTT."""
+    """Create extensions, schemas, routines, tables, seeds, views, and triggers in 1 RTT."""
     phys_tables = [t for t in tables if not issubclass(t, View)]
-    views: list[type[View]] = [t for t in tables if issubclass(t, View)]
+    all_views: list[type[View]] = list(
+        dict.fromkeys([*(t for t in tables if issubclass(t, View)), *views])
+    )
     ordered, deferred_fks = order_tables_for_ddl(phys_tables, default_schema=search_path)
-    idx_fns = _collect_index_functions(ordered)
+    pre_fns, post_fns, legacy_routines = _split_routines(
+        _collect_index_functions(ordered), routines
+    )
     batch = _DdlBatch()
-    _append_preamble_ddls(ordered, views, idx_fns, search_path, batch)
+    _append_preamble_ddls(ordered, all_views, pre_fns, [*pre_fns, *post_fns], search_path, batch)
     deferred_by_table: dict[int, set[str | None]] = {}
     for tbl, fk in deferred_fks:  # pragma: no cover - cyclic FK deferral
         deferred_by_table.setdefault(id(tbl), set()).add(fk.name)
     _append_table_ddls(ordered, deferred_by_table, search_path, batch)
     for tbl, ddl in _build_deferred_fk_ddls(deferred_fks, search_path):  # pragma: no cover
         batch.add(ddl, tbl)
-    for view_cls in views:
+    for fn in post_fns:
+        for ddl in fn.to_ddl():
+            batch.add(ddl)
+    for leg in legacy_routines:
+        ddl_obj = leg.to_ddl()
+        if isinstance(ddl_obj, RustCompiledDdl):
+            batch.add(ddl_obj)
+    for view_cls in all_views:
         for ddl in compile_create_view(view_cls):
             batch.add(ddl, view_cls)
     _append_trigger_ddls(ordered, search_path, batch)
@@ -198,20 +261,51 @@ async def create_all_tables(
     return batch.executed
 
 
+def _append_drop_trigger_fn_ddls(
+    ordered: Sequence[AnyTable],
+    search_path: str | None,
+    cascade: bool,
+    ddls: list[RustCompiledDdl],
+) -> None:
+    seen: set[tuple[str, str]] = set()
+    for tbl in reversed(ordered):
+        for tr in getattr(tbl, "__pg_triggers__", ()):
+            if not isinstance(tr, Trigger):  # pragma: no cover - defensive guard
+                continue
+            key = (
+                tr.fn.resolve_schema(table_cls=tbl, default_schema=search_path),
+                tr.fn.resolve_name(table_cls=tbl),
+            )
+            if key not in seen:
+                seen.add(key)
+                ddls.append(
+                    tr.fn.drop_ddl(
+                        table_cls=tbl, default_schema=search_path, if_exists=True, cascade=cascade
+                    )
+                )
+
+
 async def drop_all_tables(
     tx: Transaction,
     tables: Sequence[AnyTable],
     *,
+    views: Sequence[type[View]] = (),
+    routines: Sequence[RoutineSpec] = (),
     search_path: str | None,
     cascade: bool = False,
 ) -> list[str]:
-    """Drop views then `tables` in reverse FK/CTI order as one committed pipeline."""
+    """Drop views, tables (reverse FK/CTI order), trigger functions, and routines in 1 RTT."""
     phys_tables = [t for t in tables if not issubclass(t, View)]
-    views: list[type[View]] = [t for t in tables if issubclass(t, View)]
+    all_views: list[type[View]] = list(
+        dict.fromkeys([*(t for t in tables if issubclass(t, View)), *views])
+    )
     ordered, _ = order_tables_for_ddl(phys_tables, default_schema=search_path)
+    pre_fns, post_fns, _ = _split_routines(_collect_index_functions(ordered), routines)
     ddls: list[RustCompiledDdl] = [
-        compile_drop_view(v, if_exists=True, cascade=cascade) for v in reversed(views)
+        compile_drop_view(v, if_exists=True, cascade=cascade) for v in reversed(all_views)
     ]
+    for fn in reversed(post_fns):
+        ddls.extend(fn.to_drop_ddl(if_exists=True, cascade=cascade))
     for tbl in reversed(ordered):
         # Mirror create_all: temp tables and tables without a known schema stay unqualified so
         # the session search_path resolves the drop to the very relation it created.
@@ -219,5 +313,8 @@ async def drop_all_tables(
             None if tbl.__pg_temp_mode__ is not None else tbl.__pg_schema__ or search_path
         )
         ddls.append(RustCompiledDdl.drop_table(target_schema, tbl.__pg_table__, cascade=cascade))
+    _append_drop_trigger_fn_ddls(ordered, search_path, cascade, ddls)
+    for fn in reversed(pre_fns):
+        ddls.extend(fn.to_drop_ddl(if_exists=True, cascade=cascade))
     await _commit_batch(tx, [ddl_as_query(ddl) for ddl in ddls])
     return [ddl.sql for ddl in ddls]

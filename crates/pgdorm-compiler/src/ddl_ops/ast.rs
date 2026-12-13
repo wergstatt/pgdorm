@@ -47,6 +47,18 @@ pub struct IdentitySeqOptions {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatePolicySpec {
+    pub schema: String,
+    pub table: String,
+    pub name: String,
+    pub using_sql: Option<String>,
+    pub with_check_sql: Option<String>,
+    pub cmd: String,
+    pub permissive: bool,
+    pub roles: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackfillEnumFkSpec {
     pub schema: String,
     pub table: String,
@@ -289,11 +301,7 @@ pub enum DdlStmt {
         no_force: bool,
     },
     CreatePolicy {
-        schema: String,
-        table: String,
-        name: String,
-        using_sql: String,
-        with_check_sql: Option<String>,
+        spec: CreatePolicySpec,
     },
     DropPolicy {
         schema: String,

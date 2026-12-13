@@ -45,12 +45,14 @@ async def test_non_transactional_steps_enforce_lock_and_statement_timeouts(
                         pg_db,
                         [mig],
                         schema="core",
-                        online=True,
-                        lock_policy=pgm.LockPolicy(
-                            lock_timeout="50ms",
-                            statement_timeout="100ms",
-                            lock_retries=1,
-                            lock_retry_delay=0.01,
+                        policy=pgm.MigrationPolicy(
+                            online=True,
+                            lock_policy=pgm.LockPolicy(
+                                lock_timeout="50ms",
+                                statement_timeout="100ms",
+                                lock_retries=1,
+                                lock_retry_delay=0.01,
+                            ),
                         ),
                     ),
                     timeout=0.5,
@@ -113,8 +115,9 @@ async def test_expired_lease_prevents_stale_runner_from_committing_concurrent_dd
                     pg_db,
                     [mig_a],
                     schema="core",
-                    online=True,
-                    lock_policy=pgm.LockPolicy(lease_seconds=0),
+                    policy=pgm.MigrationPolicy(
+                        online=True, lock_policy=pgm.LockPolicy(lease_seconds=0)
+                    ),
                 )
             )
             await asyncio.sleep(0.5)
@@ -167,11 +170,15 @@ async def test_multi_schema_migrations_mutually_exclude_overlapping_schemas(
         ops=(pgm.RunPython(name="work_b", fn=contending_work),),
     )
 
-    task1 = asyncio.create_task(pgm.upgrade_schema(pg_db, [mig1], schema=s1, schemas=(s1, s2)))
+    task1 = asyncio.create_task(
+        pgm.upgrade_schema(pg_db, [mig1], schema=s1, policy=pgm.MigrationPolicy(schemas=(s1, s2)))
+    )
     await entered.wait()
     try:
         with pytest.raises(pgm.MigrationLockError):
-            await pgm.upgrade_schema(pg_db, [mig2], schema=s2, schemas=(s2, s1))
+            await pgm.upgrade_schema(
+                pg_db, [mig2], schema=s2, policy=pgm.MigrationPolicy(schemas=(s2, s1))
+            )
     finally:
         proceed.set()
         await task1
@@ -255,7 +262,9 @@ async def test_transaction_pool_mode_preserves_search_path_for_concurrent_index_
                 ),
             ),
         )
-        applied = await pgm.upgrade_schema(tx_pool, [mig], schema=sch, online=True)
+        applied = await pgm.upgrade_schema(
+            tx_pool, [mig], schema=sch, policy=pgm.MigrationPolicy(online=True)
+        )
         assert [r.version for r in applied] == ["20990101_000207"]
     finally:
         await tx_pool.close()
@@ -336,7 +345,7 @@ async def test_multi_schema_scaffold_from_db_reads_type_table_rows_from_own_sche
         pg_db,
         schema=s1,
         schemas=(s1, s2),
-        type_tables=frozenset({f"{s2}.status_type"}),
+        options=pgm.ScaffoldOptions(type_tables=frozenset({f"{s2}.status_type"})),
     )
     assert "OPEN = 1" in result.code
     assert "CLOSED = 2" in result.code

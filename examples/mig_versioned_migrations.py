@@ -68,7 +68,9 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
     # => rendered: M_INIT_GUESTS = pgm.Migration(
 
     m_init = pgm.Migration(version=plan1.version, title=plan1.title, ops=plan1.ops)
-    applied = await pgm.upgrade_schema(pool, (m_init,), schema="desk", schemas=("core", "desk"))
+    applied = await pgm.upgrade_schema(
+        pool, (m_init,), schema="desk", policy=pgm.MigrationPolicy(schemas=("core", "desk"))
+    )
     print(f"applied init: {[(r.slug, r.migration_mode_type_id.name) for r in applied]}")
     # => applied init: [('<UTC_VER>_init_guests', 'VERSIONED')]
 
@@ -116,7 +118,7 @@ async def detect_and_apply_explicit_rename(
         tables=app.tables,
         allow_breaking=True,
         schema="desk",
-        schemas=app.schemas,
+        policy=pgm.MigrationPolicy(schemas=app.schemas),
     )
     guest = await pool.one(
         pg.select(RenamedPhone.Guest).where(RenamedPhone.Guest.email == "pip@borneo.org")
@@ -141,7 +143,7 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
             (m_init, tampered),
             allow_breaking=True,
             schema="desk",
-            schemas=("core", "desk"),
+            policy=pgm.MigrationPolicy(schemas=("core", "desk")),
         )
     except pgm.ChecksumMismatchError as exc:
         print(f"checksum guard: {type(exc).__name__}")
@@ -149,13 +151,17 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 
     # Dropping an applied migration from the list trips HistoryDivergenceError.
     try:
-        await pgm.upgrade_schema(pool, (m_init,), schema="desk", schemas=("core", "desk"))
+        await pgm.upgrade_schema(
+            pool, (m_init,), schema="desk", policy=pgm.MigrationPolicy(schemas=("core", "desk"))
+        )
     except pgm.HistoryDivergenceError as exc:
         print(f"divergence guard: {type(exc).__name__}")
         # => divergence guard: HistoryDivergenceError
 
     # Re-running the authentic list is a clean 0-op no-op.
-    noop = await pgm.upgrade_schema(pool, migrations, schema="desk", schemas=("core", "desk"))
+    noop = await pgm.upgrade_schema(
+        pool, migrations, schema="desk", policy=pgm.MigrationPolicy(schemas=("core", "desk"))
+    )
     print(f"re-run applied={len(noop)}")
     # => re-run applied=0
 
@@ -252,7 +258,7 @@ async def automatic_ledger_rollback(pool: pg.Pool, migrations: list[pgm.Migratio
         tables=RENAMED_TABLES,
         allow_breaking=True,
         schema="desk",
-        schemas=("core", "desk"),
+        policy=pgm.MigrationPolicy(schemas=("core", "desk")),
     )
     print(
         f"rolled_back={rolled[0].migration_status_type_id.name} "

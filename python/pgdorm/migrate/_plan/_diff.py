@@ -13,6 +13,7 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     TableSnapshot,
     clamp_pg_ident,
+    extract_default_func_names,
     normalize_sql_sig,
 )
 from pgdorm.migrate._plan._diff_objects import (
@@ -34,6 +35,7 @@ from pgdorm.migrate._plan._ops import (
     AlterColumnExpression,
     AlterColumnType,
     AlterConstraintEnforced,
+    CreateOrReplaceFunction,
     CreateSchema,
     CreateTable,
     DropColumn,
@@ -551,6 +553,36 @@ def _diff_existing_table(
     return ops
 
 
+def _table_index_func_names(desired: SchemaSnapshot) -> frozenset[str]:
+    names: set[str] = set()
+    for tbl in desired.tables.values():
+        for idx in tbl.indexes:
+            for expr in idx.exprs:
+                if expr:
+                    names.update(
+                        f"{sch}.{fn}" if sch else fn for sch, fn in extract_default_func_names(expr)
+                    )
+    return frozenset(names)
+
+
+def _split_pre_table_functions(
+    post_prog_ops: Sequence[MigrationOp], desired: SchemaSnapshot
+) -> tuple[list[MigrationOp], list[MigrationOp]]:
+    idx_fns = _table_index_func_names(desired)
+    if not idx_fns:
+        return [], list(post_prog_ops)
+    pre: list[MigrationOp] = []
+    rest: list[MigrationOp] = []
+    for op in post_prog_ops:
+        if isinstance(op, CreateOrReplaceFunction) and (
+            op.name.lower() in idx_fns or f"{op.schema.lower()}.{op.name.lower()}" in idx_fns
+        ):
+            pre.append(op)
+        else:
+            rest.append(op)
+    return pre, rest
+
+
 def diff_snapshots(
     current: SchemaSnapshot,
     desired: SchemaSnapshot,
@@ -559,10 +591,13 @@ def diff_snapshots(
     comment_policy: CommentPolicy = CommentPolicy.IGNORE_UNDECLARED,
 ) -> tuple[MigrationOp, ...]:
     """Compute ordered declarative `MigrationOp`s transforming `current` into `desired`."""
+    existing_schemas = set(current.schemas) | {
+        t.schema or current.schema for t in current.tables.values()
+    }
     ops: list[MigrationOp] = [
         CreateSchema(schema=sch, if_not_exists=True)
         for sch in sorted(desired.schemas)
-        if sch != "public" and sch not in current.schemas
+        if sch != "public" and sch not in existing_schemas
     ]
     ops.extend(extension_ops(current, desired))
     schema = desired.schema
@@ -575,6 +610,12 @@ def diff_snapshots(
         desired.schema_comment is not None or comment_policy is CommentPolicy.MANAGE
     ):
         ops.append(SetComment(kind="schema", comment=desired.schema_comment))
+
+    pre_prog_drops, post_prog_ops = diff_programmable_objects(
+        current, desired, canonical_desired=canonical_desired
+    )
+    pre_table_fns, post_prog_ops = _split_pre_table_functions(post_prog_ops, desired)
+    ops.extend(pre_table_fns)
 
     if new_table_names:
         ops.extend(diff_new_tables({n: desired.tables[n] for n in new_table_names}, schema=schema))
@@ -597,6 +638,7 @@ def diff_snapshots(
             )
         )
 
+    ops.extend(pre_prog_drops)
     if dropped_table_names:
         drop_order, _ = topo_sort_tables(
             {n: current.tables[n] for n in dropped_table_names}, schema=schema
@@ -605,7 +647,7 @@ def diff_snapshots(
             dtbl = current.tables[tname]
             ops.append(DropTable(table=dtbl.name, schema=dtbl.schema))
 
-    ops.extend(diff_programmable_objects(current, desired))
+    ops.extend(post_prog_ops)
     return tuple(order_ops_by_dependencies(ops, schema=schema, current=current))
 
 

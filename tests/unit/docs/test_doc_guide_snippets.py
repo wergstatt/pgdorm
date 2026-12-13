@@ -361,10 +361,9 @@ async def assimilate_sqlalchemy(
             (mig,),
             schema=schema,
             tables=app.tables,
-            online=True,
             allow_breaking=True,
             allow_destructive=True,
-            ignore_tables=app.ignore_tables,
+            policy=pgm.MigrationPolicy(online=True, ignore_tables=app.ignore_tables),
         )
         drift = await pgm.check_drift(
             pool,
@@ -754,7 +753,7 @@ async def apply_adoption(
             tables=app.tables,
             schema=schema,
             allow_breaking=True,
-            ignore_tables=app.ignore_tables,
+            policy=pgm.MigrationPolicy(ignore_tables=app.ignore_tables),
         )
         drift = await pgm.check_drift(
             pool, tables=app.tables, schema=schema, ignore_tables=app.ignore_tables

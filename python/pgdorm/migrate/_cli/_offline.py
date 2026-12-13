@@ -15,6 +15,7 @@ from pgdorm.migrate._plan import (
     apply_ops,
     compile_plan,
     diff_snapshots,
+    discover_migrations,
     verify_migration_chain,
 )
 
@@ -153,11 +154,16 @@ def plan_offline(
     rename_tables: Sequence[str] = (),
 ) -> MigrationPlan:
     """Replay ``app.migrations`` in memory from empty and diff against ``app.tables``."""
-    verify_migration_chain(app.migrations)
+    migs = app.migrations or (
+        discover_migrations(app.migrations_path) if app.migrations_path.is_dir() else ()
+    )
+    verify_migration_chain(migs)
     current = SchemaSnapshot(schema=schema, tables=frozendict())
-    for mig in app.migrations:
+    for mig in migs:
         current = apply_ops(current, mig.ops)
-    target = snapshot_from_tables(*app.tables, schema=schema)
+    target = snapshot_from_tables(
+        *app.tables, views=app.views, routines=app.routines, schema=schema
+    )
     if ignore_tables:
         current = replace(
             current,

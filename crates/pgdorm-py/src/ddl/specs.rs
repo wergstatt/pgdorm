@@ -2,7 +2,8 @@
 
 use pgdorm_compiler::{
     ddl::{format_create_index_sql, CreateIndexSqlSpec},
-    BackfillEnumFkSpec, DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions,
+    BackfillEnumFkSpec, CreatePolicySpec, DdlColumn, DdlFk, DdlStmt, GrantScope,
+    IdentitySeqOptions,
 };
 use pgdorm_ir::{
     validate_sql_ident_path, IndexColumnOrder, PartitionSpec, PartitionStrategy, ReferentialAction,
@@ -347,6 +348,47 @@ impl From<PyIdentitySeqOptions> for IdentitySeqOptions {
             cycle: o.cycle,
         }
     }
+}
+
+#[derive(FromPyObject)]
+pub(crate) struct PyCreatePolicySpec {
+    pub(crate) schema: String,
+    pub(crate) table: String,
+    pub(crate) name: String,
+    pub(crate) using_sql: Option<String>,
+    pub(crate) with_check_sql: Option<String>,
+    pub(crate) cmd: String,
+    pub(crate) permissive: bool,
+    pub(crate) roles: Vec<String>,
+}
+
+pub(crate) fn build_create_policy(spec: PyCreatePolicySpec) -> PyResult<DdlStmt> {
+    let cmd = spec.cmd.trim().to_ascii_uppercase();
+    if !matches!(
+        cmd.as_str(),
+        "ALL" | "SELECT" | "INSERT" | "UPDATE" | "DELETE"
+    ) {
+        return Err(PyValueError::new_err(format!(
+            "invalid RLS policy command: {cmd:?} (expected ALL, SELECT, INSERT, UPDATE, or DELETE)"
+        )));
+    }
+    if spec.using_sql.is_none() && spec.with_check_sql.is_none() {
+        return Err(PyValueError::new_err(
+            "create_policy requires at least one of `using_sql` or `with_check_sql`",
+        ));
+    }
+    Ok(DdlStmt::CreatePolicy {
+        spec: CreatePolicySpec {
+            schema: spec.schema,
+            table: spec.table,
+            name: spec.name,
+            using_sql: spec.using_sql,
+            with_check_sql: spec.with_check_sql,
+            cmd,
+            permissive: spec.permissive,
+            roles: spec.roles,
+        },
+    })
 }
 
 #[derive(FromPyObject)]

@@ -44,7 +44,7 @@ _OMIT_WHEN_EMPTY = (
 
 def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonObject:
     eff_schema = tbl.schema or default_schema
-    return {
+    out: JsonObject = {
         "schema": eff_schema,
         "name": tbl.name,
         "columns": [
@@ -119,7 +119,27 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonObject:
             else None
         ),
         "unlogged": tbl.unlogged,
+        **({"rls_enabled": True} if tbl.rls_enabled else {}),
+        **({"rls_forced": True} if tbl.rls_forced else {}),
+        **(
+            {
+                "policies": [
+                    {
+                        "name": p.name,
+                        "permissive": p.permissive,
+                        "cmd": p.cmd.upper(),
+                        "roles": list(p.roles),
+                        "using_sql": normalize_sql_expr(p.using_sql),
+                        "with_check_sql": normalize_sql_expr(p.with_check_sql),
+                    }
+                    for p in sorted(tbl.policies, key=lambda p: p.name)
+                ]
+            }
+            if tbl.policies
+            else {}
+        ),
     }
+    return out
 
 
 def _compute_canonical_hash(snap: SchemaSnapshot) -> str:

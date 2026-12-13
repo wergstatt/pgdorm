@@ -170,7 +170,10 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         ),
     )
     applied = await pgm.upgrade_schema(
-        pool, (m_expand, m_backfill, m_enforce), schema="desk", schemas=("core", "desk")
+        pool,
+        (m_expand, m_backfill, m_enforce),
+        schema="desk",
+        policy=pgm.MigrationPolicy(schemas=("core", "desk")),
     )
     print(f"stages 1-3 applied: {[r.title for r in applied]}")
     # => stages 1-3 applied: ['add_phone_e164_col', 'backfill_phone_e164', 'enforce_phone_e164']
@@ -187,7 +190,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         tables=FINAL_TABLES,
         allow_destructive=True,
         schema="desk",
-        schemas=("core", "desk"),
+        policy=pgm.MigrationPolicy(schemas=("core", "desk")),
     )
     rows = await pool.all(
         pg.select(AfterContract.Guest)

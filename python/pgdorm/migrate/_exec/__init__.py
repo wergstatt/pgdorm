@@ -1,4 +1,4 @@
-from pgdorm.migrate._exec._batch import HazardPolicy, ManagedScope
+from pgdorm.migrate._exec._batch import HazardPolicy, ManagedScope, MigrationPolicy
 from pgdorm.migrate._exec._ledger import (
     abort_rollback,
     acquire_running,
@@ -53,6 +53,7 @@ __all__ = [
     "MigrationEventRecord",
     "MigrationEventType",
     "MigrationMode",
+    "MigrationPolicy",
     "MigrationRecord",
     "MigrationStatus",
     "MigrationStepRecord",

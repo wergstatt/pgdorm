@@ -523,9 +523,9 @@ async def test_onboarding_modernize_and_uuidv7_surrogate_live(
         (mig,),
         schema=pg_db.schema,
         tables=app.tables,
-        online=True,
         allow_breaking=True,
         allow_destructive=True,
+        policy=pgm.MigrationPolicy(online=True),
     )
     next_id = await pgm.sync_identity_from_max(pg_db, Account, "account_id", schema=pg_db.schema)
     assert next_id == 3

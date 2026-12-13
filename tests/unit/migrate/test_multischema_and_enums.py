@@ -138,11 +138,13 @@ def test_scaffold_models_assimilates_qualified_enums() -> None:
     )
     adoption = pgm.suggest_adoption_map(
         snap,
-        enum_types={
-            "booking_status": ("pending", "confirmed"),
-            "desk.priority_level": ("low", "high"),
-            "desk.unused_enum": ("x",),
-        },
+        options=pgm.SuggestOptions(
+            enum_types={
+                "booking_status": ("pending", "confirmed"),
+                "desk.priority_level": ("low", "high"),
+                "desk.unused_enum": ("x",),
+            },
+        ),
     )
     scaf = pgm.scaffold_models(snap, adoption=adoption)
     assert "class PriorityLevelType(pg.TypeTable" in scaf.code

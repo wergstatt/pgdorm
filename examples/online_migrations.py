@@ -98,7 +98,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
         pool,
         V2_TABLES,
         title="add_badge_and_tusk",
-        lock_policy=pgm.LockPolicy(lock_timeout="2s", lock_retries=3),
+        policy=pgm.MigrationPolicy(lock_policy=pgm.LockPolicy(lock_timeout="2s", lock_retries=3)),
     )
     assert rec2 is not None
     drift2 = await pgm.check_drift(pool, tables=V2_TABLES)

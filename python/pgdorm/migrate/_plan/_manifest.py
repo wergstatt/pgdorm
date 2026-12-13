@@ -5,7 +5,7 @@ import json
 import pkgutil
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
@@ -23,16 +23,12 @@ from pgdorm.migrate._catalog import (
     MigrationError,
     MigrationHazard,
     MigrationStep,
+    PolicySnapshot,
     SchemaSnapshot,
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
     normalize_managed_schemas,
-)
-from pgdorm.migrate._plan._objects import (
-    LegacyRoutineLike,
-    ProgrammableDefs,
-    plan_programmable_objects,
 )
 from pgdorm.migrate._plan._ops import (
     MigrationOp,
@@ -49,7 +45,14 @@ from pgdorm.migrate._plan._version import (
     validate_migration_versions,
 )
 from pgdorm.migrate.enums import CommentPolicy
-from pgdorm.model import AnyTable, JsonObject, JsonValue
+from pgdorm.model import (
+    AnyTable,
+    FrozenRegistry,
+    JsonObject,
+    JsonValue,
+    Registry,
+    RoutineSpec,
+)
 from pgdorm.routine import SqlFunction
 from pgdorm.view import View
 
@@ -278,7 +281,7 @@ def _validate_app_schema_membership(
     default_schema: str,
     tables: Sequence[AnyTable],
     views: Sequence[type[View]],
-    routines: Sequence[SqlFunction[object] | LegacyRoutineLike],
+    routines: Sequence[RoutineSpec],
 ) -> None:
     for tbl in tables:
         if not (tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None):
@@ -295,14 +298,36 @@ def _validate_app_schema_membership(
                 _check_member_schema("Function", var.schema, var.name, managed)
 
 
+def _infer_app_schemas(
+    tables: Sequence[AnyTable],
+    views: Sequence[type[View]],
+    routines: Sequence[RoutineSpec],
+    *,
+    default_schema: str,
+) -> tuple[str, ...]:
+    found: set[str] = set()
+    for tbl in tables:
+        if not (tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None):
+            found.add(tbl.__pg_schema__ or default_schema)
+    for view in views:
+        found.add(view.__pg_schema__ or default_schema)
+    for routine in routines:
+        if isinstance(routine, SqlFunction):
+            found.update(var.schema for var in routine.variants)
+    return tuple(sorted(found)) if found else (default_schema,)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationApp:
     """Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`."""
 
-    tables: tuple[AnyTable, ...]
-    schemas: Sequence[str]
+    registry: Registry | FrozenRegistry | None = field(
+        default=None, kw_only=False, repr=False, compare=False
+    )
+    tables: tuple[AnyTable, ...] = ()
+    schemas: Sequence[str] = ()
     views: tuple[type[View], ...] = ()
-    routines: tuple[SqlFunction[object] | LegacyRoutineLike, ...] = ()
+    routines: tuple[RoutineSpec, ...] = ()
     migrations: tuple[Migration, ...] = ()
     extensions: tuple[str, ...] = ()
     migrations_dir: str | Path = "migrations"
@@ -317,7 +342,31 @@ class MigrationApp:
     comment_policy: CommentPolicy = CommentPolicy.IGNORE_UNDECLARED
 
     def __post_init__(self) -> None:
-        norm_schemas = normalize_managed_schemas(self.schemas)
+        tables = tuple(self.tables)
+        views = tuple(self.views)
+        routines = tuple(self.routines)
+        if self.registry is not None:
+            if not isinstance(self.registry, (Registry, FrozenRegistry)):
+                raise TypeError(
+                    "MigrationApp positional argument must be a pg.Registry or FrozenRegistry, "
+                    f"got {type(self.registry).__name__}."
+                )
+            reg_views = tuple(
+                v for v in self.registry.views if isinstance(v, type) and issubclass(v, View)
+            )
+            tables = tuple(dict.fromkeys((*self.registry.tables, *tables)))
+            views = tuple(dict.fromkeys((*reg_views, *views)))
+            routines = tuple(dict.fromkeys((*self.registry.routines, *routines)))
+        object.__setattr__(self, "tables", tables)
+        object.__setattr__(self, "views", views)
+        object.__setattr__(self, "routines", routines)
+
+        raw_schemas = self.schemas
+        if not raw_schemas and self.registry is not None:
+            raw_schemas = _infer_app_schemas(
+                tables, views, routines, default_schema=self.schema or "public"
+            )
+        norm_schemas = normalize_managed_schemas(raw_schemas)
         object.__setattr__(self, "schemas", norm_schemas)
         eff_schema = self.schema or norm_schemas[0]
         if eff_schema not in norm_schemas:
@@ -328,7 +377,7 @@ class MigrationApp:
         object.__setattr__(self, "schema", eff_schema)
         object.__setattr__(self, "extensions", tuple(sorted(set(self.extensions))))
         _validate_app_schema_membership(
-            frozenset(norm_schemas), eff_schema, self.tables, self.views, self.routines
+            frozenset(norm_schemas), eff_schema, tables, views, routines
         )
         validate_migration_versions([m.version for m in self.migrations])
 
@@ -343,30 +392,6 @@ class MigrationApp:
             statement_timeout=self.statement_timeout,
             lock_retries=self.lock_retries,
             lock_retry_delay=self.lock_retry_delay,
-        )
-
-    def plan_objects(
-        self,
-        *,
-        existing_views: Mapping[str, str] = frozendict(),
-        existing_functions: Mapping[str, str] = frozendict(),
-        existing_triggers: Mapping[str, str] = frozendict(),
-        canonical_views: Mapping[str, str] = frozendict(),
-        canonical_functions: Mapping[str, str] = frozendict(),
-        canonical_triggers: Mapping[str, str] = frozendict(),
-    ) -> tuple[tuple[MigrationStep, ...], tuple[MigrationHazard, ...]]:
-        """Plan programmable objects in unified order: routines -> views/matviews -> triggers."""
-        return plan_programmable_objects(
-            tables=self.tables,
-            views=self.views,
-            routines=self.routines,
-            default_schema=self.schema,
-            existing=ProgrammableDefs(
-                views=existing_views, functions=existing_functions, triggers=existing_triggers
-            ),
-            canonical=ProgrammableDefs(
-                views=canonical_views, functions=canonical_functions, triggers=canonical_triggers
-            ),
         )
 
 
@@ -460,6 +485,7 @@ _SNAPSHOT_TYPES = (
     CheckSnapshot,
     UniqueSnapshot,
     IndexSnapshot,
+    PolicySnapshot,
 )
 
 

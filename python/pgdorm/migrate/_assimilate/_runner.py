@@ -1,12 +1,17 @@
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.enums import _require_enum
-from pgdorm.migrate._assimilate._adoption import AdoptionMap, AdoptionPlan, suggest_adoption_map
+from pgdorm.migrate._assimilate._adoption import (
+    AdoptionMap,
+    AdoptionPlan,
+    SuggestOptions,
+    suggest_adoption_with_options,
+)
 from pgdorm.migrate._assimilate._adoption_ops import build_adoption_ops, detect_rename_impacts
 from pgdorm.migrate._assimilate._audit import TypeTableCandidate, analyze_onboarding
 from pgdorm.migrate._assimilate._audit_pg import (
@@ -289,42 +294,62 @@ async def sync_identity_from_max(
     return next_val
 
 
-async def scaffold_from_db(  # noqa: PLR0913
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ScaffoldOptions:
+    """Configuration bundle for `scaffold_from_db`."""
+
+    type_tables: frozenset[str] = frozenset()
+    ignore_tables: frozenset[str] = frozenset()
+    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE
+    assimilate_enums: bool = False
+    modernize: bool = False
+    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT
+    emit_app: bool = True
+    migrations_dir: Path | str | None = None
+    strip_prefixes: Sequence[str] = ()
+
+
+_DEFAULT_SCAFFOLD_OPTIONS = ScaffoldOptions()
+
+
+async def scaffold_from_db(
     pool: Pool,
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
     adoption: AdoptionMap | None = None,
-    type_tables: frozenset[str] = frozenset(),
-    ignore_tables: frozenset[str] = frozenset(),
-    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
-    assimilate_enums: bool = False,
-    modernize: bool = False,
-    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT,
-    emit_app: bool = True,
-    migrations_dir: Path | str | None = None,
+    mode: ScaffoldMode | None = None,
+    assimilate_enums: bool | None = None,
+    options: ScaffoldOptions = _DEFAULT_SCAFFOLD_OPTIONS,
 ) -> ScaffoldResult:
     """Introspect live PostgreSQL and scaffold assimilated `pgdorm` models plus an `AdoptionMap`."""
-    _require_enum(mode, ScaffoldMode, param="mode")
-    _require_enum(surrogate_pk, SurrogatePkType, param="surrogate_pk")
+    eff_mode = options.mode if mode is None else mode
+    eff_assimilate_enums = (
+        options.assimilate_enums if assimilate_enums is None else assimilate_enums
+    )
+    _require_enum(eff_mode, ScaffoldMode, param="mode")
+    _require_enum(options.surrogate_pk, SurrogatePkType, param="surrogate_pk")
     target_schema = schema or pool._search_path or "public"
     managed = tuple(dict.fromkeys(schemas)) if schemas else (target_schema,)
     live = await _introspect_managed(pool, target_schema, managed)
     extras = await introspect_catalog_extras(pool, target_schema, include_definitions=True)
     req_exts = await discover_required_extensions(pool, managed)
-    report = analyze_onboarding(live, extras, ignore_tables=ignore_tables)
+    report = analyze_onboarding(live, extras, ignore_tables=options.ignore_tables)
     eff_adoption = (
         adoption
         if adoption is not None
-        else suggest_adoption_map(
+        else suggest_adoption_with_options(
             live,
-            candidates=report.type_table_candidates,
-            type_tables=type_tables,
-            ignore_tables=ignore_tables,
-            enum_types=extras.pg_enums if assimilate_enums else frozendict(),
-            mode=mode,
-            modernize=modernize,
-            surrogate_pk=surrogate_pk,
+            SuggestOptions(
+                candidates=report.type_table_candidates,
+                type_tables=options.type_tables,
+                ignore_tables=options.ignore_tables,
+                enum_types=extras.pg_enums if eff_assimilate_enums else frozendict(),
+                mode=eff_mode,
+                modernize=options.modernize,
+                surrogate_pk=options.surrogate_pk,
+                strip_prefixes=options.strip_prefixes,
+            ),
         )
     )
     tt_rows = await collect_type_table_rows(
@@ -334,9 +359,9 @@ async def scaffold_from_db(  # noqa: PLR0913
         live,
         adoption=eff_adoption,
         type_table_rows=tt_rows,
-        mode=mode,
-        emit_app=emit_app,
+        mode=eff_mode,
+        emit_app=options.emit_app,
         required_extensions=req_exts,
     )
-    recovered = recover_catalog_objects(target_schema, extras, migrations_dir)
+    recovered = recover_catalog_objects(target_schema, extras, options.migrations_dir)
     return replace(res, recovered_objects=recovered) if recovered else res

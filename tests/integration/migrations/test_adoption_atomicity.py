@@ -153,8 +153,8 @@ async def test_upgrade_schema_transactional_atomicity_with_interleaved_cic(
             pg_db,
             (failing_mig,),
             schema=pg_db.schema,
-            online=True,
             allow_breaking=True,
+            policy=pgm.MigrationPolicy(online=True),
         )
 
     # Atomic rollback: `orders` MUST keep its original name and CIC must not have run.

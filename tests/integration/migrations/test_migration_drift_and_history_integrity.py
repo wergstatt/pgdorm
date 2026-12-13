@@ -62,7 +62,9 @@ async def test_online_migration_preserves_dependency_order_across_concurrent_uni
         ),
     )
 
-    applied = await pgm.upgrade_schema(pg_db, [mig], schema="core", online=True)
+    applied = await pgm.upgrade_schema(
+        pg_db, [mig], schema="core", policy=pgm.MigrationPolicy(online=True)
+    )
     assert [r.version for r in applied] == ["20990101_000102"]
 
     snap = await pgm.introspect_schema(pg_db, "core")

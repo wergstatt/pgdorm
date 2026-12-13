@@ -248,7 +248,9 @@ async def test_object_mirror_and_scaffold_reject_path_traversal_in_pg_identifier
     mig_dir = tmp_path / "nested" / "migrations"
     mig_dir.mkdir(parents=True)
 
-    await pgm.scaffold_from_db(pg_db, schema=sch, migrations_dir=mig_dir)
+    await pgm.scaffold_from_db(
+        pg_db, schema=sch, options=pgm.ScaffoldOptions(migrations_dir=mig_dir)
+    )
     assert _sql_files_outside(tmp_path, mig_dir) == []
 
 

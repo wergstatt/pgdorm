@@ -7,7 +7,9 @@ use crate::ddl::{
 
 use crate::layout::push_indented;
 
-use super::{alter_table, drop_obj_sql, format_column_ddl, DdlStmt, GrantScope};
+use std::fmt::Write as _;
+
+use super::{alter_table, drop_obj_sql, format_column_ddl, CreatePolicySpec, DdlStmt, GrantScope};
 
 /// Format multi-line `CREATE TABLE` body with 2-space indent and a blank line separating
 /// columns from constraints (ordered: PK -> UNIQUE -> TEMPORAL -> FK -> CHECK).
@@ -329,13 +331,7 @@ pub(super) fn compile_security_ddl(stmt: &DdlStmt) -> String {
             let verb = if *no_force { "NO FORCE" } else { "DISABLE" };
             alter_table(schema, table, format_args!("{verb} ROW LEVEL SECURITY"))
         }
-        DdlStmt::CreatePolicy {
-            schema,
-            table,
-            name,
-            using_sql,
-            with_check_sql,
-        } => format_create_policy_sql(schema, table, name, using_sql, with_check_sql.as_deref()),
+        DdlStmt::CreatePolicy { spec } => format_create_policy_sql(spec),
         DdlStmt::DropPolicy {
             schema,
             table,
@@ -384,19 +380,46 @@ fn format_repack_table_sql(
     )
 }
 
-fn format_create_policy_sql(
-    schema: &str,
-    table: &str,
-    name: &str,
-    using_sql: &str,
-    with_check_sql: Option<&str>,
-) -> String {
-    let wc = with_check_sql.map_or_else(String::new, |c| format!(" WITH CHECK ({c})"));
-    format!(
-        "CREATE POLICY {} ON {} USING ({using_sql}){wc}",
-        quote_ident(name),
-        qualify_table(Some(schema), table)
-    )
+fn format_create_policy_sql(spec: &CreatePolicySpec) -> String {
+    let mut sql = format!(
+        "CREATE POLICY {} ON {}",
+        quote_ident(&spec.name),
+        qualify_table(Some(&spec.schema), &spec.table)
+    );
+    if !spec.permissive {
+        sql.push_str(" AS RESTRICTIVE");
+    }
+    let cmd = spec.cmd.trim().to_ascii_uppercase();
+    if !cmd.is_empty() && cmd != "ALL" {
+        let _ = write!(sql, " FOR {cmd}");
+    }
+    let roles: Vec<&str> = spec
+        .roles
+        .iter()
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .collect();
+    if !roles.is_empty() && !(roles.len() == 1 && roles[0].eq_ignore_ascii_case("public")) {
+        sql.push_str(" TO ");
+        for (idx, role) in roles.iter().enumerate() {
+            if idx > 0 {
+                sql.push_str(", ");
+            }
+            if role.eq_ignore_ascii_case("public") {
+                sql.push_str("PUBLIC");
+            } else {
+                sql.push_str(&quote_ident(role));
+            }
+        }
+    }
+    if let Some(u) = spec.using_sql.as_deref() {
+        let _ = write!(sql, " USING ({u})");
+    }
+    if let Some(wc) = spec.with_check_sql.as_deref() {
+        let _ = write!(sql, " WITH CHECK ({wc})");
+    }
+    sql
 }
 
 fn format_drop_policy_sql(schema: &str, table: &str, name: &str, if_exists: bool) -> String {
