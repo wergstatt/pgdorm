@@ -1,12 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::too_many_lines)]
 
 use pgdorm_compiler::{
-    compile_ddl, compile_ddl_expr, compile_lateral_jsonb, compile_merge, compile_plpgsql_expr,
-    compile_raw, compile_select, compile_with_ctes, ddl_ops::PlpgsqlStmt, BinOp, CteDef, DdlStmt,
-    Expr, ExtractField, FrameUnits, FuncExpr, FuncName, JoinClause, JoinCondition, JoinKind,
-    LateralJsonbStmt, LockMode, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem,
-    MergeSource, MergeStmt, MergeValue, OrderBy, QueryAst, SelectColumn, SelectItem, SelectStmt,
-    WithStmt,
+    compile_ddl, compile_ddl_expr, compile_merge, compile_plpgsql_expr, compile_raw,
+    compile_select, compile_with_ctes, ddl_ops::PlpgsqlStmt, BinOp, CteDef, DdlStmt, Expr,
+    ExtractField, FrameUnits, FuncExpr, FuncName, JoinClause, JoinCondition, JoinKind, LockMode,
+    MergeAction, MergeClause, MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt,
+    MergeValue, OrderBy, QueryAst, SelectColumn, SelectItem, SelectStmt, WithStmt,
 };
 use pgdorm_ir::{PgRange, PgType, RangeSubType, Value};
 
@@ -624,43 +623,7 @@ fn join_extra_filter_qualify_dedup_merge_array_and_with_merge_and_lateral() {
     assert!(with_merge.sql.contains("WITH seed AS"));
     assert!(with_merge.sql.contains("MERGE INTO public.item"));
 
-    // 4. LATERAL JSONB with parent_filter + unprojected order_by column
-    let lat = compile_lateral_jsonb(&LateralJsonbStmt {
-        parent_schema: Some("public".into()),
-        parent_table: "dorm".into(),
-        parent_cols: vec!["dorm_id".into(), "name".into()],
-        parent_key: "dorm_id".into(),
-        child_schema: Some("public".into()),
-        child_table: "room".into(),
-        child_fk: "dorm_id".into(),
-        json_fields: vec![("room_id".into(), "room_id".into())],
-        alias: "rooms".into(),
-        child_order_by: vec![],
-        parent_filter: Some(Expr::Binary {
-            left: Box::new(col(Some("dorm"), "active")),
-            op: BinOp::Eq,
-            right: Box::new(Expr::Param {
-                value: Value::Bool(true),
-                pg_type: PgType::Bool,
-            }),
-        }),
-        child_filter: None,
-        order_by: vec![OrderBy {
-            table: Some("dorm".into()),
-            column: "opened_on".into(),
-            descending: true,
-            nulls_first: false,
-            nulls_last: false,
-            expr: None,
-        }],
-        limit: Some(5),
-        tag: None,
-        use_json: true,
-    });
-    assert!(lat.sql.contains("opened_on"));
-    assert!(lat.sql.contains("json_build_object"));
-
-    // 5. QUALIFY with SelectItem::Distinct + duplicate Expr alias + expr OrderBy
+    // 4. QUALIFY with SelectItem::Distinct + duplicate Expr alias + expr OrderBy
     let mut q_stmt = bare_select("room");
     q_stmt.items = vec![
         SelectItem::Distinct(vec![col(Some("room"), "room_id")]),

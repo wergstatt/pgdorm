@@ -245,24 +245,6 @@ async def test_select_qualify_handles_joined_duplicate_columns_and_unprojected_o
     assert len(ordered_rows) >= 1
 
 
-async def test_lateral_jsonb_filtered_order_by_unprojected_parent_column(
-    dorm_seeded: DormSeededEnv,
-) -> None:
-    rows = await dorm_seeded.pool.all(
-        pg.lateral_jsonb(
-            Dormitory,
-            Room,
-            on=(Dormitory.dormitory_id, Room.dormitory_id),
-            fields=[Room.room_id, Room.number],
-            alias="rooms",
-            parent_cols=[Dormitory.dormitory_id, Dormitory.code],
-        )
-        .where(Dormitory.country == "PT")
-        .order_by(Dormitory.name.asc())
-    )
-    assert len(rows) >= 1
-
-
 async def test_join_require_using_rejects_explicit_on_predicate(
     dorm_seeded: DormSeededEnv,
 ) -> None:

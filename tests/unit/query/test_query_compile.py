@@ -626,32 +626,11 @@ def test_sum_of_int4_is_typed_as_int8() -> None:
         .having(pg.sum(Room.max_weight_kg) > 5_000_000_000)
     )
     assert compiled.param_types[-1] == "BIGINT"
-    # sum(int8) -> numeric; sum(Expr) preserves/widens correctly; lateral_jsonb without search_path
+    # sum(int8) -> numeric; sum(Expr) preserves/widens correctly
     big_sum = pg.compile(
         pg.select(Region).columns(pg.sum(Region.region_id)).having(pg.sum(Region.region_id) > 1)
     )
     assert big_sum.param_types[-1] == "NUMERIC"
-    lat_no_schema = pg.compile(
-        pg.lateral_jsonb(
-            Region,
-            Dormitory,
-            on=(Dormitory.region_id, Region.region_id),
-            fields=(Dormitory.dormitory_id,),
-            alias="dorms",
-        )
-    )
-    assert "FROM core.region" in lat_no_schema.sql
-    lat_json = pg.compile(
-        pg.lateral_json(
-            Region,
-            Dormitory,
-            on=(Dormitory.region_id, Region.region_id),
-            fields=(Dormitory.dormitory_id,),
-            alias="dorms",
-        )
-    )
-    assert "json_agg(json_build_object(" in lat_json.sql
-    assert "'[]'::json" in lat_json.sql
 
 
 def test_numeric_binds_values_beyond_28_significant_digits() -> None:

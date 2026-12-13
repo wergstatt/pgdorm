@@ -1052,66 +1052,6 @@ class LateralJoinKind(StrEnum):
 
 Join kind for `Select.join_lateral(...)` (`JOIN LATERAL` or `LEFT JOIN LATERAL ... ON TRUE`).
 
-### `lateral_json` {#lateral_json}
-
-<!-- dorm:sig pgdorm:lateral_json -->
-```python title="signature"
-def lateral_json(
-    parent: type[Table],
-    child: type[Table],
-    *,
-    on: tuple[ColBase, ColBase],
-    fields: Sequence[ColBase | tuple[str, str]],
-    alias: str,
-    parent_cols: Sequence[ColBase] | None = None,
-    child_order_by: Sequence[OrderSpec] = (),
-) -> LateralJsonb: ...
-```
-
-Used in: [Ch. 9 — The Endless Guest List](../story/09_keyset_pagination_plans.md)
-<!-- /dorm:sig -->
-
-Builds a 1-query `LEFT JOIN LATERAL` plain JSON array load (`coalesce(json_agg(json_build_object(...)), '[]'::json)`), avoiding PostgreSQL binary `JSONB` tree construction and key sorting when streaming API responses.
-
-### `lateral_jsonb` {#lateral_jsonb}
-
-<!-- dorm:sig pgdorm:lateral_jsonb -->
-```python title="signature"
-def lateral_jsonb(
-    parent: type[Table],
-    child: type[Table],
-    *,
-    on: tuple[ColBase, ColBase],
-    fields: Sequence[ColBase | tuple[str, str]],
-    alias: str,
-    parent_cols: Sequence[ColBase] | None = None,
-    child_order_by: Sequence[OrderSpec] = (),
-) -> LateralJsonb: ...
-```
-
-Used in: [Ch. 9 — The Endless Guest List](../story/09_keyset_pagination_plans.md)
-<!-- /dorm:sig -->
-
-Builds a `LATERAL jsonb_to_recordset(...) AS <alias>(...)` set-returning join source.
-
-### `LateralJsonb` {#LateralJsonb}
-
-<!-- dorm:sig pgdorm.typing:LateralJsonb -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class LateralJsonb(_WhereOrderLimitMixin, ReadQuery[ResultRow]):
-    def where(self, *predicates: Expr[bool] | None) -> Self: ...
-    def unfiltered(self, *, reason: str) -> Self: ...
-    def order_by(self, *specs: OrderSpec | ColBase) -> Self: ...
-    def limit(self, n: int) -> Self: ...
-    def tag(self, op_name: str) -> Self: ...
-    def allow_unprobeable(self, *, reason: str) -> Self: ...
-    def timeout(self, duration: float | timedelta) -> Self: ...
-```
-<!-- /dorm:sig -->
-
-Descriptor for a `jsonb_to_recordset` lateral join.
-
 ### `JoinKind` {#JoinKind}
 
 <!-- dorm:sig pgdorm.typing:JoinKind -->

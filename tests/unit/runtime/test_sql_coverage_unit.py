@@ -8,7 +8,6 @@ from pgdorm.query import (
     extract_coverage_cols,
     extract_not_null_cols,
     lateral,
-    lateral_jsonb,
     prepare,
     table_not_null_cols,
     table_range_cols,
@@ -668,17 +667,6 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
     )
     assert {"booking", "door_event"} <= set(dict(extract_not_null_cols(knn_q)))
 
-    # LateralJsonb
-    lj = lateral_jsonb(
-        Dormitory,
-        Room,
-        on=(Dormitory.dormitory_id, Room.dormitory_id),
-        fields=(Room.room_id,),
-        alias="rooms",
-    )
-    lj_map = dict(extract_not_null_cols(lj))
-    assert {"_p", "_c", "dormitory", "room"} <= set(lj_map)
-
     # DML statements: Insert, InsertMany, InsertSubtype, InsertFromSelect, Update, Delete, Merge
     ins = pg.insert(Region).values(Region(code="eu", name="Europe")).returning(Region)
     assert "region" in dict(extract_not_null_cols(ins))
@@ -1205,7 +1193,7 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
     assert cov_branchless.probe_sql is None
     assert cov_branchless.probe_timing is None
 
-    # Verifiable UPDATE, MERGE, SetOp, WithQuery, LateralJsonb, Returning
+    # Verifiable UPDATE, MERGE, SetOp, WithQuery, Returning
     upd = pg.update(Guest).set(peanut_points=10).where(Guest.guest_id == 1)
     cov_upd = pg.inspect_coverage(upd)
     assert cov_upd.is_probeable is True
@@ -1235,15 +1223,6 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
         pg.with_(read_cte, query=pg.select(read_cte).columns(read_cte.col("region_id")))
     )
     assert cov_with.is_probeable is True
-
-    lat = lateral_jsonb(
-        Dormitory,
-        Room,
-        on=(Dormitory.dormitory_id, Room.dormitory_id),
-        fields=[Room.number],
-        alias="rooms",
-    ).where(Dormitory.code == "LIS")
-    assert pg.inspect_coverage(lat).is_probeable is True
 
     # Un-bound PreparedQuery and BoundQuery preserve branches and allow_unprobeable
     prep = prepare(
@@ -1348,13 +1327,6 @@ def test_allow_unprobeable_all_builders_wrappers_and_validation() -> None:
         pg.union_all(pg.select(Region), pg.select(Region)).allow_unprobeable(reason="setop"),
         pg.with_(rcte, query=pg.select(rcte)).allow_unprobeable(reason="with"),
         pg.with_(wcte, query=pg.select(wcte)).allow_unprobeable(reason="wwith").into(_IdRow),
-        lateral_jsonb(
-            Dormitory,
-            Room,
-            on=(Dormitory.dormitory_id, Room.dormitory_id),
-            fields=[Room.number],
-            alias="rooms",
-        ).allow_unprobeable(reason="lat"),
         pg.insert(Region).values(sample_region).allow_unprobeable(reason="ins"),
         pg.insert_many(Region, [sample_region]).allow_unprobeable(reason="insm"),
         pg.insert(Region)

@@ -540,7 +540,20 @@ async def test_cross_output_path_equivalence_matrix(dorm_db: TestDB) -> None:
         assert _parse_json_guests(await tx_pool.json(q, mode=pg.enums.JsonMode.SERVER)) == expected
 
 
-async def test_nested_json_matches_lateral_json(dorm_seeded: DormSeededEnv) -> None:
+async def test_nested_json_matches_select_include(dorm_seeded: DormSeededEnv) -> None:
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _RoomBrief:
+        room_id: int
+        number: str
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormWithRooms:
+        dormitory_id: int
+        code: str
+        rooms: list[_RoomBrief]
+
     pool = dorm_seeded.pool
     parents = (
         pg.select(Dormitory)
@@ -555,20 +568,23 @@ async def test_nested_json_matches_lateral_json(dorm_seeded: DormSeededEnv) -> N
     rust_bytes = await pool.nested_json(
         parents, children, on=(Dormitory.dormitory_id, Room.dormitory_id), alias="rooms"
     )
-    pg_bytes = await pool.json(
-        pg.lateral_json(
-            Dormitory,
-            Room,
-            on=(Dormitory.dormitory_id, Room.dormitory_id),
-            fields=[Room.room_id, Room.number],
-            alias="rooms",
-            parent_cols=(Dormitory.dormitory_id, Dormitory.code),
-            child_order_by=(Room.room_id.asc(),),
-        ).order_by(Dormitory.dormitory_id.asc())
+    included = await pool.all(
+        pg.select(Dormitory)
+        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .order_by(Dormitory.dormitory_id.asc())
+        .into(_DormWithRooms)
     )
-    assert json.loads(rust_bytes) == json.loads(pg_bytes)
+    expected = [
+        {
+            "dormitory_id": d.dormitory_id,
+            "code": d.code,
+            "rooms": [{"room_id": r.room_id, "number": r.number} for r in d.rooms],
+        }
+        for d in included
+    ]
+    assert json.loads(rust_bytes) == expected
     async with pool.read_transaction() as tx:
         tx_bytes = await tx.nested_json(
             parents, children, on=(Dormitory.dormitory_id, Room.dormitory_id), alias="rooms"
         )
-    assert json.loads(tx_bytes) == json.loads(pg_bytes)
+    assert json.loads(tx_bytes) == expected

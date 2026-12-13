@@ -6,7 +6,7 @@ use crate::ast::{
     OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLockWait, SelectItem, SelectStmt,
     UpdateStmt, UpdateValue,
 };
-use crate::compose::{LateralJsonbStmt, QueryAst, SetOpStmt, WithStmt};
+use crate::compose::{QueryAst, SetOpStmt, WithStmt};
 use crate::coverage::builtins::{lookup_builtin, BuiltinKind};
 use crate::coverage::types::{ProbeSkipReason, SchemaNullability};
 
@@ -38,7 +38,6 @@ pub fn check_probe_safety(
         QueryAst::Update(s) => check_update(s, schema),
         QueryAst::Delete(s) => check_delete(s, schema),
         QueryAst::Merge(s) => check_merge(s, schema),
-        QueryAst::LateralJsonb(s) => check_lateral_jsonb(s, schema),
     }
 }
 
@@ -199,16 +198,6 @@ fn check_merge_vals(
         }
     }
     Ok(())
-}
-
-fn check_lateral_jsonb(
-    stmt: &LateralJsonbStmt,
-    schema: &SchemaNullability,
-) -> Result<(), ProbeSkipReason> {
-    check_opt_expr(stmt.parent_filter.as_ref(), schema)?;
-    check_opt_expr(stmt.child_filter.as_ref(), schema)?;
-    check_order_bys(&stmt.child_order_by, schema)?;
-    check_order_bys(&stmt.order_by, schema)
 }
 
 fn check_on_conflict(

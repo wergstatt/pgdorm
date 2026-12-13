@@ -42,6 +42,8 @@ class _BatchSpec[T: Table]:
     set_vals: dict[str, BackfillValue]
     batch_size: int
     lock_timeout: str
+    from_source: type[Table] | None = None
+    update_where: Expr[bool] | None = None
 
 
 def _resolve_pk_column[T: Table](table: type[T]) -> ColBase:
@@ -88,7 +90,7 @@ async def _run_one_batch[T: Table](
     cursor: PgValue | None,
 ) -> tuple[PgValue | None, int]:
     pred: Expr[bool] = (
-        spec.where if cursor is None else (spec.where & _pk_gt_expr(spec.pk_col, cursor))
+        spec.where if cursor is None else (_pk_gt_expr(spec.pk_col, cursor) & spec.where)
     )
     pk_stmt = (
         select(spec.table)
@@ -96,6 +98,7 @@ async def _run_one_batch[T: Table](
         .where(pred)
         .order_by(spec.pk_col.asc())
         .limit(spec.batch_size)
+        .for_update()
     )
     for attempt in range(1, _MAX_LOCK_RETRIES + 1):  # pragma: no branch
         try:
@@ -105,19 +108,43 @@ async def _run_one_batch[T: Table](
                 pks = [row[0] for row in await tx.all(pk_stmt)]
                 if not pks:
                     return None, 0
-                upd_stmt = (
-                    update(spec.table)
-                    .set(**spec.set_vals)
-                    .where(spec.pk_col._in_any_raw(pks) & spec.where)
-                    .returning(spec.pk_col)
+                upd_pred: Expr[bool] = (
+                    spec.pk_col._in_any_raw(pks)
+                    if spec.update_where is None
+                    else (spec.pk_col._in_any_raw(pks) & spec.update_where)
                 )
-                updated_rows = await tx.all(upd_stmt)
+                upd_stmt = update(spec.table).set(**spec.set_vals).where(upd_pred)
+                if spec.from_source is not None:
+                    upd_stmt = upd_stmt.from_(spec.from_source)
+                updated_rows = await tx.all(upd_stmt.returning(spec.pk_col))
                 return pks[-1], len(updated_rows)
         except LockNotAvailableError:
             if attempt >= _MAX_LOCK_RETRIES:
                 raise
             await asyncio.sleep(_LOCK_RETRY_BASE_DELAY * attempt)
     raise AssertionError("unreachable")  # pragma: no cover
+
+
+async def _run_batches[T: Table](
+    pool: Pool,
+    spec: _BatchSpec[T],
+    *,
+    max_batches: int | None,
+) -> int:
+    cursor: PgValue | None = None
+    total_updated = 0
+    batches_run = 0
+    while True:
+        next_cursor, updated = await _run_one_batch(pool, spec, cursor)
+        if next_cursor is None:
+            return total_updated
+        cursor = next_cursor
+        total_updated += updated
+        batches_run += 1
+        if (lease := ACTIVE_LEASE.get()) is not None:
+            await renew_lease(pool, migration_id=lease[0], lease_seconds=lease[1])
+        if max_batches is not None and batches_run >= max_batches:
+            return total_updated
 
 
 async def backfill_batches[T: Table](
@@ -143,24 +170,11 @@ async def backfill_batches[T: Table](
         batch_size=batch_size,
         lock_timeout=lock_timeout,
     )
-    cursor: PgValue | None = None
-    total_updated = 0
-    batches_run = 0
-    while True:
-        next_cursor, updated = await _run_one_batch(pool, spec, cursor)
-        if next_cursor is None:
-            return total_updated
-        cursor = next_cursor
-        total_updated += updated
-        batches_run += 1
-        if (lease := ACTIVE_LEASE.get()) is not None:
-            await renew_lease(pool, migration_id=lease[0], lease_seconds=lease[1])
-        if max_batches is not None and batches_run >= max_batches:
-            return total_updated
+    return await _run_batches(pool, spec, max_batches=max_batches)
 
 
 async def backfill_enum_fk_batches(pool: Pool, action: EnumBackfillAction) -> int:
-    """Execute a batched `BackfillEnumFk` step by reusing `backfill_batches` per lookup seed."""
+    """Execute a batched `BackfillEnumFk` step in one PK-ordered pass via `_run_batches`."""
     lookup_ns: dict[str, object] = {
         "__annotations__": {action.type_pk: Col[Int4], "code": Col[str]},
         action.type_pk: col(),
@@ -170,12 +184,10 @@ async def backfill_enum_fk_batches(pool: Pool, action: EnumBackfillAction) -> in
         "_EnumBackfillLookup", (Table,), lookup_ns, read_only=True, schema=action.type_schema
     )
     lookup_cls.__pg_table__ = action.type_table
+    tt_alias = lookup_cls.alias("_tt")
     code_col_name = "code"
-    tpk_col = lookup_cls.__pg_columns__[action.type_pk]
-    code_col = lookup_cls.__pg_columns__[code_col_name]
-    seed_rows = await pool.all(
-        select(lookup_cls).columns(tpk_col, code_col).order_by(tpk_col.asc())
-    )
+    tt_pk = tt_alias.__pg_columns__[action.type_pk]
+    tt_code = tt_alias.__pg_columns__[code_col_name]
 
     target_ns: dict[str, object] = {
         "__annotations__": {
@@ -195,15 +207,14 @@ async def backfill_enum_fk_batches(pool: Pool, action: EnumBackfillAction) -> in
     target_cls.__pg_pk_order__ = (action.pk_column,)
     fk_col_desc = target_cls.__pg_columns__[action.fk_col]
     old_col_desc = target_cls.__pg_columns__[action.old_col]
-
-    total = 0
-    for type_id, code in seed_rows:
-        total += await backfill_batches(
-            pool,
-            target_cls,
-            where=fk_col_desc.is_null() & (cast(old_col_desc, "text", returns=str) == str(code)),
-            set={fk_col_desc: type_id},
-            batch_size=action.batch_size,
-            lock_timeout=action.lock_timeout,
-        )
-    return total
+    spec = _BatchSpec(
+        table=target_cls,
+        pk_col=target_cls.__pg_columns__[action.pk_column],
+        where=fk_col_desc.is_null(),
+        set_vals={action.fk_col: tt_pk},
+        batch_size=action.batch_size,
+        lock_timeout=action.lock_timeout,
+        from_source=tt_alias,
+        update_where=cast(old_col_desc, "text", returns=str) == tt_code,
+    )
+    return await _run_batches(pool, spec, max_batches=None)

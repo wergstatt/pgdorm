@@ -366,16 +366,6 @@ fn collect_ast_tables(
             collect_returning_tables(&del.returning, active_ctes, out);
         }
         QueryAst::Merge(m) => collect_merge_tables(m, active_ctes, out),
-        QueryAst::LateralJsonb(lat) => {
-            push_phys_table(
-                &lat.parent_schema,
-                &lat.parent_table,
-                false,
-                active_ctes,
-                out,
-            );
-            push_phys_table(&lat.child_schema, &lat.child_table, false, active_ctes, out);
-        }
     }
 }
 

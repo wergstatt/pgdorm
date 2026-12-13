@@ -101,6 +101,9 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
         .where((pgm.PgNamespace.nspname == "ops") & (pgm.PgClass.relname == "front_desk_note"))
     )
     live = await pgm.introspect_schema(pool, "security")
+    ops_live = await pgm.introspect_schema(pool, "ops")
+    note_policies = ops_live.tables["front_desk_note"].policies
+    assert note_policies and isinstance(note_policies[0], pgm.PolicySnapshot)
     door_snap = live.tables["door_event"]
     print(f"rls applied={[r.slug for r in applied]} relrowsecurity={note_rel.relrowsecurity}")
     # => rls applied=['<UTC_VER>_enable_front_desk_note_rls'] relrowsecurity=True

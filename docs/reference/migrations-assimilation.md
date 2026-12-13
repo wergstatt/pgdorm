@@ -84,7 +84,7 @@ Read-only inventory of PG objects outside `SchemaSnapshot` tables.
 
 ### `ExternalPlanPhases` {#ExternalPlanPhases}
 
-<!-- dorm:sig pgdorm.migrate:ExternalPlanPhases -->
+<!-- dorm:sig pgdorm.typing:ExternalPlanPhases -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ExternalPlanPhases:
@@ -97,13 +97,27 @@ Split a `MigrationPlan` into atomic transactional steps and post-commit online s
 
 ### `ExternalSqlExecutor` {#ExternalSqlExecutor}
 
-<!-- dorm:sig pgdorm.migrate:ExternalSqlExecutor -->
+<!-- dorm:sig pgdorm.typing:ExternalSqlExecutor -->
 ```python title="signature"
 type ExternalSqlExecutor = Callable[[str], Awaitable[object]]
 ```
 <!-- /dorm:sig -->
 
 Type alias.
+
+### `ScaffoldOptions` {#ScaffoldOptions}
+
+<!-- dorm:sig pgdorm.migrate:ScaffoldOptions -->
+<!-- /dorm:sig -->
+
+Options carrier for `scaffold_from_db(...)` controlling brownfield mode, enum/type-table assimilation, surrogate PK type, prefix stripping, and app emission.
+
+### `SuggestOptions` {#SuggestOptions}
+
+<!-- dorm:sig pgdorm.migrate:SuggestOptions -->
+<!-- /dorm:sig -->
+
+Options carrier for `suggest_adoption_map(...)` controlling candidate promotion, enum mappings, and modernization mode.
 
 ### `OnboardingReport` {#OnboardingReport}
 

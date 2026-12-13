@@ -23,6 +23,27 @@ Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) ·
 
 Compile and execute typed `MigrationOp`s directly without writing to the ledger.
 
+### `assert_migration_roundtrip` {#assert_migration_roundtrip}
+
+<!-- dorm:sig pgdorm.migrate:assert_migration_roundtrip -->
+<!-- /dorm:sig -->
+
+Assert that a `MigrationApp` upgrades cleanly with zero drift, rolls back completely, and re-upgrades cleanly.
+
+### `backfill_batches` {#backfill_batches}
+
+<!-- dorm:sig pgdorm.migrate:backfill_batches -->
+<!-- /dorm:sig -->
+
+Keyset-paginated, lock-timeout-guarded batched backfill helper safe inside `RunPython(atomic=False)` (retries `55P03` without skipping rows and renews the active migration lease).
+
+### `MigrationPolicy` {#MigrationPolicy}
+
+<!-- dorm:sig pgdorm.migrate:MigrationPolicy -->
+<!-- /dorm:sig -->
+
+Shared execution policy (`schemas`, `online`, `lock_policy`, `ignore_tables`, `verify_checksums`, `allow_newer_migrations`, `manage_objects`, `views`, `routines`) for `plan_migration`, `sync_schema`, and `upgrade_schema`.
+
 ### `baseline_schema` {#baseline_schema}
 
 <!-- dorm:sig pgdorm.migrate:baseline_schema -->

@@ -7,7 +7,7 @@ use pgdorm_ir::{PgType, Value};
 use crate::ast::{
     DeleteStmt, Expr, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, MergeAction,
     MergeClause, MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt, MergeValue,
-    OnConflict, OnConflictAction, OrderBy, ReturningItem, UpdateStmt, UpdateValue,
+    OnConflict, OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
 };
 use crate::compose::write_query_ast;
 use crate::coverage::extract::{
@@ -22,7 +22,7 @@ use crate::coverage::probe_select::{
 use crate::coverage::types::{ResultDerivedRule, SchemaNullability, SqlBranchKind};
 use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::{write_insert_value, write_merge_source};
-use crate::writer::{OrderQualify, SqlWriter};
+use crate::writer::SqlWriter;
 
 fn register_from_tables(
     env: &mut NullabilityEnv<'_>,
@@ -1768,63 +1768,6 @@ pub(crate) fn write_custom_from(w: &mut SqlWriter, from: &CustomFrom) {
             target_filter.as_ref(),
             *full_outer,
         ),
-        CustomFrom::LateralParent {
-            parent_schema,
-            parent_table,
-            parent_filter,
-            order_by,
-            limit,
-        } => {
-            write_lateral_parent_from(
-                w,
-                parent_schema.as_deref(),
-                parent_table,
-                parent_filter.as_ref(),
-                order_by,
-                *limit,
-            );
-        }
-        CustomFrom::LateralChildFilter {
-            parent_schema,
-            parent_table,
-            parent_key,
-            parent_filter,
-            child_schema,
-            child_table,
-            child_fk,
-            order_by,
-            limit,
-        } => {
-            if limit.is_some() {
-                write_lateral_parent_from(
-                    w,
-                    parent_schema.as_deref(),
-                    parent_table,
-                    parent_filter.as_ref(),
-                    order_by,
-                    *limit,
-                );
-                w.push_str("\nJOIN ");
-                w.push_str(&qualify_table(child_schema.as_deref(), child_table));
-                w.push_str(" AS _c ON _c.");
-                w.push_str(&quote_ident(child_fk));
-                w.push_str(" = _p.");
-                w.push_str(&quote_ident(parent_key));
-            } else {
-                w.push_str("\nFROM ");
-                w.push_str(&qualify_table(parent_schema.as_deref(), parent_table));
-                w.push_str(" AS _p\nJOIN ");
-                w.push_str(&qualify_table(child_schema.as_deref(), child_table));
-                w.push_str(" AS _c ON _c.");
-                w.push_str(&quote_ident(child_fk));
-                w.push_str(" = _p.");
-                w.push_str(&quote_ident(parent_key));
-                if let Some(pf) = parent_filter {
-                    w.push_str("\nWHERE ");
-                    w.write_expr(pf, 0, true);
-                }
-            }
-        }
         CustomFrom::Subquery { ast, alias } => {
             w.push_str("\nFROM ");
             w.with_indented_parens(|w| write_query_ast(w, ast));
@@ -1886,41 +1829,4 @@ fn write_on_pairs(w: &mut SqlWriter, target_alias: &str, pairs: &[(String, Strin
         w.push_str("s.");
         w.push_str(&quote_ident(scol));
     });
-}
-
-fn write_lateral_parent_from(
-    w: &mut SqlWriter,
-    parent_schema: Option<&str>,
-    parent_table: &str,
-    parent_filter: Option<&Expr>,
-    order_by: &[OrderBy],
-    limit: Option<i64>,
-) {
-    if let Some(lim) = limit {
-        w.push_str("\nFROM ");
-        w.with_indented_parens(|w| {
-            w.push_str("SELECT *\nFROM ");
-            w.push_str(&qualify_table(parent_schema, parent_table));
-            w.push_str(" AS _p");
-            if let Some(pf) = parent_filter {
-                w.push_str("\nWHERE ");
-                w.write_expr(pf, 0, true);
-            }
-            if !order_by.is_empty() {
-                w.push_str("\nORDER BY ");
-                w.write_order_by(order_by, OrderQualify::Fixed("_p"));
-            }
-            w.push_str("\nLIMIT ");
-            w.push_param(Value::Int8(lim), PgType::Int8);
-        });
-        w.push_str(" AS _p");
-    } else {
-        w.push_str("\nFROM ");
-        w.push_str(&qualify_table(parent_schema, parent_table));
-        w.push_str(" AS _p");
-        if let Some(pf) = parent_filter {
-            w.push_str("\nWHERE ");
-            w.write_expr(pf, 0, true);
-        }
-    }
 }

@@ -74,10 +74,10 @@ async def is_detach_pending(
         .join(c_ns, on=c_cls.relnamespace == c_ns.oid)
         .columns(_PgInherits.inhdetachpending)
         .where(
-            (p_cls.relname == parent.__pg_table__)
-            & parent_ns_cond
-            & (c_cls.relname == part_name)
+            parent_ns_cond
             & part_ns_cond
+            & (p_cls.relname == parent.__pg_table__)
+            & (c_cls.relname == part_name)
         )
     )
     row = await pool.one_or_none(stmt)

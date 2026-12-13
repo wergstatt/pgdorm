@@ -7,11 +7,11 @@ use pgdorm_compiler::{
     compile_coverage_probe, compile_coverage_probe_with_slots, finalize_probe_hits, BinOp,
     CteCycle, CteDef, CteMaterialized, CteSearch, DeleteStmt, Expr, ExtractField, FromTable,
     FuncExpr, FuncName, GroupByItem, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue,
-    JoinClause, JoinCondition, JoinKind, LateralJsonbStmt, LockMode, MergeAction, MergeClause,
-    MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt, MergeValue, OnConflict,
-    OnConflictAction, OrderBy, ProbeSkipReason, ProbeTiming, QueryAst, ReturningItem, RowLock,
-    RowLockWait, SchemaNullability, SearchOrder, SelectColumn, SelectItem, SelectStmt, SetOpKind,
-    SetOpStmt, SqlBranchKind, UnnestTable, UpdateStmt, UpdateValue, WindowSpec, WithStmt,
+    JoinClause, JoinCondition, JoinKind, LockMode, MergeAction, MergeClause, MergeMatchKind,
+    MergeReturningItem, MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy,
+    ProbeSkipReason, ProbeTiming, QueryAst, ReturningItem, RowLock, RowLockWait, SchemaNullability,
+    SearchOrder, SelectColumn, SelectItem, SelectStmt, SetOpKind, SetOpStmt, SqlBranchKind,
+    UnnestTable, UpdateStmt, UpdateValue, WindowSpec, WithStmt,
 };
 use pgdorm_ir::{PgType, Value};
 
@@ -549,7 +549,7 @@ fn golden_outer_joins_with_pk_and_fallback_wrapping_and_subqueries() {
 }
 
 #[test]
-fn golden_set_ops_recursive_cte_and_lateral_jsonb() {
+fn golden_set_ops_and_recursive_cte() {
     let schema = dorm_schema();
     // SetOp: UNION, INTERSECT, EXCEPT
     for (op, expected_outcomes) in [
@@ -643,45 +643,6 @@ fn golden_set_ops_recursive_cte_and_lateral_jsonb() {
     insta::assert_snapshot!(
         "with_recursive_cycle",
         with_probe.probe_query.as_ref().unwrap().sql
-    );
-
-    // LateralJsonb
-    let lat_ast = QueryAst::LateralJsonb(Box::new(LateralJsonbStmt {
-        parent_schema: Some("dorm".into()),
-        parent_table: "room".into(),
-        parent_cols: vec!["room_id".into(), "name".into()],
-        parent_key: "room_id".into(),
-        child_schema: Some("dorm".into()),
-        child_table: "booking".into(),
-        child_fk: "room_id".into(),
-        json_fields: vec![("id".into(), "booking_id".into())],
-        alias: "bookings".into(),
-        child_order_by: Vec::new(),
-        parent_filter: Some(Expr::Binary {
-            left: Box::new(col(Some("room"), "capacity")),
-            op: BinOp::Gt,
-            right: Box::new(Expr::Param {
-                value: Value::Int4(1),
-                pg_type: PgType::Int4,
-            }),
-        }),
-        child_filter: Some(Expr::Binary {
-            left: Box::new(col(Some("booking"), "booking_id")),
-            op: BinOp::Gt,
-            right: Box::new(Expr::Param {
-                value: Value::Int8(0),
-                pg_type: PgType::Int8,
-            }),
-        }),
-        order_by: Vec::new(),
-        limit: Some(10),
-        tag: None,
-        use_json: false,
-    }));
-    let lat_probe = compile_coverage_probe(&lat_ast, &schema).unwrap();
-    insta::assert_snapshot!(
-        "lateral_jsonb_probe",
-        lat_probe.probe_query.as_ref().unwrap().sql
     );
 }
 
@@ -1620,30 +1581,6 @@ fn slot_substitution_excluded_rewriting_and_stage_edge_cases() {
     }));
     assert!(compile_coverage_probe_with_slots(&merge_sel, &schema, &slots).is_ok());
 
-    let lat_s = QueryAst::LateralJsonb(Box::new(LateralJsonbStmt {
-        parent_schema: Some("dorm".into()),
-        parent_table: "room".into(),
-        parent_cols: vec!["room_id".into()],
-        parent_key: "room_id".into(),
-        child_schema: Some("dorm".into()),
-        child_table: "booking".into(),
-        child_fk: "room_id".into(),
-        json_fields: vec![("id".into(), "booking_id".into())],
-        alias: "bs".into(),
-        child_order_by: Vec::new(),
-        parent_filter: Some(Expr::Binary {
-            left: Box::new(col(Some("room"), "capacity")),
-            op: BinOp::Gt,
-            right: Box::new(p_slot()),
-        }),
-        child_filter: None,
-        order_by: Vec::new(),
-        limit: None,
-        tag: None,
-        use_json: true,
-    }));
-    assert!(compile_coverage_probe_with_slots(&lat_s, &schema, &slots).is_ok());
-
     assert_eq!(ProbeSkipReason::NoAst.to_string(), "no_ast");
     assert_eq!(SqlBranchKind::HavingClause.as_str(), "having_clause");
     assert_eq!(SqlBranchKind::QualifyClause.as_str(), "qualify_clause");
@@ -2316,45 +2253,6 @@ fn soundness_set_ops_recursive_cycle_and_bounded_lateral() {
     let rec_sql = &p_rec.probe_query.as_ref().unwrap().sql;
     assert!(!rec_sql.contains("dorm.tree"));
     assert!(rec_sql.contains("_cov_nc_tree"));
-
-    // 3) LateralJsonb with LIMIT + ORDER BY + parent_filter + child_filter.
-    let lat = QueryAst::LateralJsonb(Box::new(LateralJsonbStmt {
-        parent_schema: Some("dorm".into()),
-        parent_table: "room".into(),
-        parent_cols: vec!["room_id".into()],
-        parent_key: "room_id".into(),
-        child_schema: Some("dorm".into()),
-        child_table: "booking".into(),
-        child_fk: "room_id".into(),
-        json_fields: vec![("id".into(), "booking_id".into())],
-        alias: "bs".into(),
-        child_order_by: Vec::new(),
-        parent_filter: Some(Expr::Binary {
-            left: Box::new(col(Some("room"), "capacity")),
-            op: BinOp::Gt,
-            right: Box::new(i32_p(0)),
-        }),
-        child_filter: Some(Expr::Binary {
-            left: Box::new(col(Some("booking"), "booking_id")),
-            op: BinOp::Gt,
-            right: Box::new(i32_p(0)),
-        }),
-        order_by: vec![OrderBy {
-            table: None,
-            column: "room_id".into(),
-            descending: false,
-            nulls_first: false,
-            nulls_last: false,
-            expr: None,
-        }],
-        limit: Some(1),
-        tag: None,
-        use_json: false,
-    }));
-    let p_lat = compile_coverage_probe(&lat, &schema).unwrap();
-    let lat_sql = &p_lat.probe_query.as_ref().unwrap().sql;
-    assert!(lat_sql.contains("ORDER BY _p.room_id ASC"));
-    assert!(lat_sql.contains("LIMIT $"));
 }
 
 #[test]
@@ -3170,7 +3068,7 @@ fn soundness_row_lock_recursion_targetless_returning_and_conflict_dedup() {
         pg_type: PgType::Text,
     };
 
-    // 7) ast_has_row_lock recursion into EXISTS, IN subquery, ScalarSubquery, LATERAL, SetOp, LateralJsonb.
+    // 7) ast_has_row_lock recursion into EXISTS, IN subquery, ScalarSubquery, LATERAL, SetOp.
     let mut set_ob = SetOpStmt {
         op: SetOpKind::Union,
         left: QueryAst::Select(Box::new(base_select("room"))),
@@ -3229,35 +3127,9 @@ fn soundness_row_lock_recursion_targetless_returning_and_conflict_dedup() {
             .unwrap()
             .has_row_lock
     );
-    set_ob.order_by[0].expr = Some(Expr::ScalarSubquery(Box::new(locked_inner.clone())));
+    set_ob.order_by[0].expr = Some(Expr::ScalarSubquery(Box::new(locked_inner)));
     assert!(
         compile_coverage_probe(&QueryAst::SetOp(Box::new(set_ob)), &schema)
-            .unwrap()
-            .has_row_lock
-    );
-    let lat_jsonb_locked = QueryAst::LateralJsonb(Box::new(LateralJsonbStmt {
-        parent_schema: Some("dorm".into()),
-        parent_table: "room".into(),
-        parent_cols: vec!["room_id".into()],
-        parent_key: "room_id".into(),
-        parent_filter: Some(Expr::Exists {
-            subquery: Box::new(locked_inner),
-            negated: false,
-        }),
-        child_schema: Some("dorm".into()),
-        child_table: "booking".into(),
-        child_fk: "room_id".into(),
-        json_fields: vec![("id".into(), "booking_id".into())],
-        child_filter: None,
-        child_order_by: Vec::new(),
-        alias: "bookings".into(),
-        order_by: Vec::new(),
-        limit: None,
-        use_json: false,
-        tag: None,
-    }));
-    assert!(
-        compile_coverage_probe(&lat_jsonb_locked, &schema)
             .unwrap()
             .has_row_lock
     );

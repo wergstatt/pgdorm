@@ -1,12 +1,11 @@
-//! Composition query builders (MERGE, SetOp, CTEs, LATERAL JSONB, CTI) and trace recorder.
+//! Composition query builders (MERGE, SetOp, CTEs, CTI) and trace recorder.
 
 use pgdorm_compiler::{
-    compile_cti_insert, compile_insert_subtype, compile_lateral_jsonb, compile_merge,
-    compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep,
-    CtiInsertStmt, Expr, FuncExpr, FuncName, InsertSubtypeStmt, InsertValue, LateralJsonbStmt,
-    LockMode, MergeAction, MergeClause, MergeMatchKind, MergeSource, MergeStmt, MergeValue,
-    OnConflict, OnConflictAction, OrderBy, QueryAst, ReturningItem, SearchOrder, SetOpKind,
-    SetOpStmt, UpdateValue, WithStmt,
+    compile_cti_insert, compile_insert_subtype, compile_merge, compile_set_op, compile_with_ctes,
+    CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep, CtiInsertStmt, Expr, FuncExpr,
+    FuncName, InsertSubtypeStmt, InsertValue, LockMode, MergeAction, MergeClause, MergeMatchKind,
+    MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy, QueryAst,
+    ReturningItem, SearchOrder, SetOpKind, SetOpStmt, UpdateValue, WithStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -15,8 +14,8 @@ use crate::convert::extract_pg_type;
 use crate::convert::py_to_value_ctx;
 use crate::query::insert_select::parse_insert_values;
 use crate::query::specs::{
-    parse_merge_returning, PyCtiInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec,
-    PyMergeAssignSpec, PyMergeSpec, PyOrderBySpec, PyReturningSpec,
+    parse_merge_returning, PyCtiInsertSpec, PyInsertSubtypeSpec, PyMergeAssignSpec, PyMergeSpec,
+    PyOrderBySpec, PyReturningSpec,
 };
 use crate::query::specs::{PyCteDefSpec, PyOnConflictSpec, PyUpdateSetSpec};
 use crate::query::PyCompiledQuery;
@@ -373,29 +372,6 @@ pub(super) fn build_with_ctes(
         inner,
         QueryAst::With(Box::new(stmt)),
     ))
-}
-
-pub(super) fn build_lateral_jsonb(spec: PyLateralJsonbSpec) -> PyCompiledQuery {
-    let stmt = LateralJsonbStmt {
-        parent_schema: spec.parent_schema,
-        parent_table: spec.parent_table,
-        parent_cols: spec.parent_cols,
-        parent_key: spec.parent_key,
-        child_schema: spec.child_schema,
-        child_table: spec.child_table,
-        child_fk: spec.child_fk,
-        json_fields: spec.json_fields,
-        alias: spec.alias,
-        child_order_by: map_order_by(spec.child_order_by),
-        parent_filter: spec.parent_filter.map(|e| e.inner),
-        child_filter: spec.child_filter.map(|e| e.inner),
-        order_by: map_order_by(spec.order_by),
-        limit: spec.limit,
-        tag: spec.tag,
-        use_json: spec.use_json,
-    };
-    let inner = compile_lateral_jsonb(&stmt);
-    PyCompiledQuery::from_ast(inner, QueryAst::LateralJsonb(Box::new(stmt)))
 }
 
 pub(super) fn build_cti_insert(spec: PyCtiInsertSpec<'_>) -> PyResult<PyCompiledQuery> {

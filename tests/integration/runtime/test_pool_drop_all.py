@@ -66,7 +66,7 @@ async def test_pool_create_and_drop_all_deduplicates_sti_variants(pg_db: TestDB)
     assert sum("CREATE TABLE" in sql for sql in created) == len(sti_graph) - 1
 
     dropped = await pg_db.drop_all(*reversed(sti_graph))
-    assert len(dropped) == len(sti_graph) - 1
+    assert sum("DROP TABLE" in sql for sql in dropped) == len(sti_graph) - 1
     assert any("payment" in sql for sql in dropped)
     assert any("payment_method_type" in sql for sql in dropped)
 

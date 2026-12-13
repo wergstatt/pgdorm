@@ -69,15 +69,20 @@ _SCOPED_RECORDERS: ContextVar[tuple[SqlCoverageRecorder, ...]] = ContextVar(
 _RUNTIME_DIR = Path(__file__).resolve().parent
 _PGDORM_ROOT = os.path.realpath(str(_RUNTIME_DIR.parent))
 _PLUMBING_FILES = frozenset(
-    os.path.realpath(str(_RUNTIME_DIR / name))
-    for name in (
-        "_sql_cov.py",
-        "_sql_cov_report.py",
-        "_executors.py",
-        "_pool.py",
-        "_read_pool.py",
-        "_tx.py",
-        "_pipeline.py",
+    (
+        *(
+            os.path.realpath(str(_RUNTIME_DIR / name))
+            for name in (
+                "_sql_cov.py",
+                "_sql_cov_report.py",
+                "_executors.py",
+                "_pool.py",
+                "_read_pool.py",
+                "_tx.py",
+                "_pipeline.py",
+            )
+        ),
+        os.path.realpath(str(Path(_PGDORM_ROOT) / "migrate" / "_exec" / "_backfill.py")),
     )
 )
 _NORM_PATH_CACHE: dict[str, str] = {}

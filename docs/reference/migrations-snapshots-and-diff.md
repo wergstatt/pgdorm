@@ -618,9 +618,23 @@ class EnumSnapshot(_ToDictMixin):
 
 Immutable snapshot of a PostgreSQL enum type and its ordered labels.
 
+### `PartitionBounds` {#PartitionBounds}
+
+<!-- dorm:sig pgdorm.migrate:PartitionBounds -->
+<!-- /dorm:sig -->
+
+Typed partition bound specification (`PartitionBounds.range(...)`, `.list(...)`, `.hash(...)`, `.default()`) for `Pool.create_partition(...)` and `Pool.attach_partition(...)`.
+
+### `PolicySnapshot` {#PolicySnapshot}
+
+<!-- dorm:sig pgdorm.migrate:PolicySnapshot -->
+<!-- /dorm:sig -->
+
+Immutable snapshot of a PostgreSQL row-level security policy (`name`, `permissive`, `cmd`, `roles`, `using_sql`, `with_check_sql`) enabling reversible `DropPolicy` and RLS `DropTable` rollbacks.
+
 ### `ObjectMirrorSyncResult` {#ObjectMirrorSyncResult}
 
-<!-- dorm:sig pgdorm.migrate:ObjectMirrorSyncResult -->
+<!-- dorm:sig pgdorm.typing:ObjectMirrorSyncResult -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ObjectMirrorSyncResult:
@@ -634,7 +648,7 @@ Result of syncing the canonical on-disk SQL object mirror.
 
 ### `ObjectMirrorDrift` {#ObjectMirrorDrift}
 
-<!-- dorm:sig pgdorm.migrate:ObjectMirrorDrift -->
+<!-- dorm:sig pgdorm.typing:ObjectMirrorDrift -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ObjectMirrorDrift:
@@ -647,7 +661,7 @@ A single drift entry (`missing`, `modified`, or `extra`) found in the on-disk SQ
 
 ### `ObjectMirrorCheckResult` {#ObjectMirrorCheckResult}
 
-<!-- dorm:sig pgdorm.migrate:ObjectMirrorCheckResult -->
+<!-- dorm:sig pgdorm.typing:ObjectMirrorCheckResult -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ObjectMirrorCheckResult:

@@ -193,8 +193,8 @@ def chart_nested_json(adapters: AdapterList, scale: dict[str, Any]) -> str:
                 f"9. Nested JSON API ({n_parents} + {n_children:,} rows) "
                 "— Total CPU: Client + PG Server"
             ),
-            subtitle="pgdorm lateral_jsonb() + pool.json() (1 RTT) vs ORM prefetch + JSON",
-            footer="pgdorm builds nested JSONB in PostgreSQL and emits UTF-8 bytes in Rust.",
+            subtitle="pgdorm pool.nested_json() (1 RTT) vs ORM prefetch + JSON",
+            footer="pgdorm pipelines parents + children in 1 RTT and emits UTF-8 JSON in Rust.",
             id_prefix="bench-nested-json",
         ),
         rows,

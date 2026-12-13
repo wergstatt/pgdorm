@@ -153,26 +153,6 @@ pub(super) struct PyMergeSpec<'py> {
 }
 
 #[derive(FromPyObject)]
-pub(super) struct PyLateralJsonbSpec {
-    pub(super) parent_schema: Option<String>,
-    pub(super) parent_table: String,
-    pub(super) parent_cols: Vec<String>,
-    pub(super) parent_key: String,
-    pub(super) child_schema: Option<String>,
-    pub(super) child_table: String,
-    pub(super) child_fk: String,
-    pub(super) json_fields: Vec<(String, String)>,
-    pub(super) alias: String,
-    pub(super) child_order_by: Option<Vec<PyOrderBySpec>>,
-    pub(super) parent_filter: Option<PyExpr>,
-    pub(super) child_filter: Option<PyExpr>,
-    pub(super) order_by: Option<Vec<PyOrderBySpec>>,
-    pub(super) limit: Option<i64>,
-    pub(super) tag: Option<String>,
-    pub(super) use_json: bool,
-}
-
-#[derive(FromPyObject)]
 pub(super) struct PyCtiInsertSpec<'py> {
     pub(super) root_schema: Option<String>,
     pub(super) root_table: String,

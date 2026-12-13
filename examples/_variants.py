@@ -21,6 +21,7 @@ from schema import (
     RoomCategory,
     Species,
     StayPreferences,
+    immutable_unaccent,
 )
 
 
@@ -127,7 +128,14 @@ class Step3:
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Index(cls.last_name, cls.guest_id),)
+            return (
+                pg.Index(cls.last_name, cls.guest_id),
+                pg.Index(
+                    immutable_unaccent(cls.last_name),
+                    using=pg.enums.IndexMethod.GIN,
+                    opclass="gin_trgm_ops",
+                ),
+            )
 
 
 class Step4:
@@ -154,7 +162,14 @@ class Step4:
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Index(cls.last_name, cls.guest_id),)
+            return (
+                pg.Index(cls.last_name, cls.guest_id),
+                pg.Index(
+                    immutable_unaccent(cls.last_name),
+                    using=pg.enums.IndexMethod.GIN,
+                    opclass="gin_trgm_ops",
+                ),
+            )
 
 
 class Step5:
@@ -183,6 +198,11 @@ class Step5:
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (
                 pg.Index(cls.last_name, cls.guest_id),
+                pg.Index(
+                    immutable_unaccent(cls.last_name),
+                    using=pg.enums.IndexMethod.GIN,
+                    opclass="gin_trgm_ops",
+                ),
                 pg.Check(pg.func("length", cls.phone_e164, returns=int) > 0),
             )
 
@@ -235,7 +255,7 @@ RENOVATION_STEPS: tuple[RenovationStep, ...] = (
         chapter=3,
         slug="mig_versioned_migrations",
         replacements=(Step3.Guest,),
-        expected_op_kinds=("AddColumn", "DropColumn", "DropIndex"),
+        expected_op_kinds=("AddColumn", "DropColumn"),
     ),
     RenovationStep(
         chapter=4,

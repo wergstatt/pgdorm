@@ -77,7 +77,9 @@ async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
     # => findings: ['EXTENSION_PRESENT', 'PK_NAME_MISMATCH', 'TABLE_NAME_PLURAL', 'TYPE_TABLE_CANDIDATE', 'UNINDEXED_FK']
 
     # 3. Scaffold idiomatic pgdorm models + AdoptionMap for full assimilation.
-    assim_scaf = await pgm.scaffold_from_db(pool, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
+    assim_scaf = await pgm.scaffold_from_db(
+        pool, options=pgm.ScaffoldOptions(mode=pgm.enums.ScaffoldMode.ASSIMILATE)
+    )
     print(f"assimilate suggests Bunk: {'class Bunk(pg.Table):' in assim_scaf.code}")
     # => assimilate suggests Bunk: False
 
@@ -90,7 +92,9 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
     desired = pgm.snapshot_from_tables(
         Assimilated.RoomKind, AssimilatedBunk.Bunk, schema=schema_name
     )
-    adoption = pgm.suggest_adoption_map(live, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
+    adoption = pgm.suggest_adoption_map(
+        live, options=pgm.SuggestOptions(mode=pgm.enums.ScaffoldMode.ASSIMILATE)
+    )
     pgm.validate_adoption_map(live, desired, adoption)
 
     ap = await pgm.plan_adoption(

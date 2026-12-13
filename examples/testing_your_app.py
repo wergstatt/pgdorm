@@ -12,6 +12,7 @@ from pgdorm.testing import (
     assert_compiles,
     compile_query,
     isolated_db,
+    make_db_fixtures,
     make_syrupy_extension,
     normalize_sql_for_docs,
     postgres_container,
@@ -99,8 +100,10 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
     print(f"offline compile verified: {compiled.param_types} ({normalized})")
     # => offline compile verified: ('VARCHAR(2)',) (SELECT code FROM dormitory)
 
-    # 6. Typed Syrupy snapshot extension & single-source PostgreSQL 18 container helper.
+    # 6. Typed Syrupy snapshot extension, 3-line pytest fixtures & PostgreSQL 18 container helper.
     snapshot_ext = make_syrupy_extension()
+    db_fixtures = make_db_fixtures(pg.Registry(*ACT1_TABLES))
+    assert set(db_fixtures) == {"pg_dsn", "pg_template", "db"}
     container = postgres_container(image=PG18_IMAGE)
     assert container.image == PG18_IMAGE
     print(f"testing helpers ready: {snapshot_ext.__name__} / {container.image}")

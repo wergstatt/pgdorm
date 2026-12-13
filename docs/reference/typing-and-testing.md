@@ -415,6 +415,27 @@ Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 
 Immutable merged SQL branch coverage report supporting `format_term()`, `to_json()`, `from_json()`, `to_lcov()`, `to_cobertura()`, `to_codequality()`, `merge()`, `merge_json_files()`, and `assert_min_coverage()`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
+### `make_db_fixtures` {#make_db_fixtures}
+
+<!-- dorm:sig pgdorm.testing:make_db_fixtures -->
+<!-- /dorm:sig -->
+
+3-line `conftest.py` helper returning xdist-safe `pg_dsn`, `pg_template`, and per-test `db` pytest fixtures for a `pg.Registry` or table sequence.
+
+### `SqlBranchDelta` {#SqlBranchDelta}
+
+<!-- dorm:sig pgdorm.typing:SqlBranchDelta -->
+<!-- /dorm:sig -->
+
+Single branch coverage transition (`regressed`, `improved`, `added`, or `removed`) returned by `SqlCoverageReport.diff(...)`.
+
+### `SqlCoverageDiff` {#SqlCoverageDiff}
+
+<!-- dorm:sig pgdorm.typing:SqlCoverageDiff -->
+<!-- /dorm:sig -->
+
+Structured diff between a baseline and current `SqlCoverageReport`, backing `--pgdorm-sql-cov-baseline` and `--pgdorm-sql-cov-fail-on-regression`.
+
 ### `SqlQueryCoverage` {#SqlQueryCoverage}
 
 <!-- dorm:sig pgdorm.testing:SqlQueryCoverage -->

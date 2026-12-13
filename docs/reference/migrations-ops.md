@@ -877,7 +877,7 @@ Preserve a legacy SQL default expression during schema assimilation.
 
 ### `LegacyRoutines` {#LegacyRoutines}
 
-<!-- dorm:sig pgdorm.migrate:LegacyRoutines -->
+<!-- dorm:sig pgdorm.typing:LegacyRoutines -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LegacyRoutines:

@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, NamedTuple, Self, assert_type
 
@@ -1351,4 +1351,72 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
     )
     assert len(dorm_rows[0].bookings) == 2
     assert dorm_rows[0].bookings[0].stay == pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4))
-    _ = DoorEvent
+
+    # 3. Exercise scalar/temporal/array/float/Decimal/UUID/range JSONB coercions via .include()
+    await dorm_db.execute(
+        pg.insert(DoorEvent).values(
+            DoorEvent(
+                scanned_at=datetime(2026, 7, 2, 12, 30, tzinfo=UTC),
+                dormitory_id=dorm.dormitory_id,
+                room_id=r1.room_id,
+                badge_code="INC-SCAN-1",
+                species_type_id=Species.SAVANNA,
+                granted=True,
+                weight_kg=4250.5,
+                tariff_eur=Decimal("88.50"),
+            )
+        )
+    )
+    await dorm_db.insert(
+        Booking(
+            dormitory_id=dorm.dormitory_id,
+            primary_guest_id=lead.guest_id,
+            stay=pg.Range(empty=True),
+            reference_code="INC-EMPTY-RANGE",
+        )
+    )
+    await dorm_db.insert(
+        Booking(
+            dormitory_id=dorm.dormitory_id,
+            primary_guest_id=lead.guest_id,
+            stay=pg.Range(lower=date(2026, 8, 1), upper=None),
+            reference_code="INC-OPEN-RANGE",
+        )
+    )
+
+    class _RegionWithDorms(BaseModel):
+        region_id: int
+        dorms: list[Dormitory]
+
+    class _DormFullGraph(BaseModel):
+        dormitory_id: int
+        rooms: list[Room]
+        events: list[DoorEvent]
+        bookings: list[Booking]
+
+    reg_rows = await dorm_db.all(
+        pg.select(Region)
+        .include(Dormitory, alias="dorms", order_by=Dormitory.code.asc())
+        .where(Region.region_id == reg.region_id)
+        .into(_RegionWithDorms)
+    )
+    assert len(reg_rows) == 1
+    assert reg_rows[0].dorms[0].check_in == dorm.check_in
+    assert reg_rows[0].dorms[0].opened_on == dorm.opened_on
+    assert reg_rows[0].dorms[0].city_tax == dorm.city_tax
+
+    full_dorm = await dorm_db.one(
+        pg.select(Dormitory)
+        .include(Room, alias="rooms", order_by=Room.number.asc())
+        .include(DoorEvent, alias="events", order_by=DoorEvent.scanned_at.asc())
+        .include(Booking, alias="bookings", order_by=Booking.reference_code.asc())
+        .where(Dormitory.dormitory_id == dorm.dormitory_id)
+        .into(_DormFullGraph)
+    )
+    assert full_dorm.rooms[0].amenities == []
+    assert full_dorm.events[0].weight_kg == 4250.5
+    assert full_dorm.events[0].tariff_eur == Decimal("88.50")
+    by_ref = {b.reference_code: b for b in full_dorm.bookings}
+    assert by_ref["INC-EMPTY-RANGE"].stay.empty is True
+    assert by_ref["INC-OPEN-RANGE"].stay.lower == date(2026, 8, 1)
+    assert by_ref["INC-OPEN-RANGE"].stay.upper is None

@@ -1,13 +1,25 @@
-# Row-value keyset pagination, index-verified EXPLAIN plans, and LATERAL JSONB nesting.
+# Keyset pagination (seek_after/seek_before), EXPLAIN proofs, and 1:N Select.include() nesting.
 
 import asyncio
-import json
+from dataclasses import dataclass
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
 from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room, Species
 
 SCHEMA = "ex_keyset_pagination_plans"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RoomSummary:
+    number: str
+    floor: int
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DormWithRooms:
+    code: str
+    rooms: list[RoomSummary]
 
 
 async def paginate_guest_directory(pool: pg.Pool) -> None:
@@ -18,13 +30,12 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     print("page 1:", [g.full_name for g in page1])
     # => page 1: ['Ada Amboseli', 'Babar Celesteville']
 
-    # Page 2+: row-value tuple comparison `(last_name, guest_id) > ($1, $2)` stays O(log N)
-    # at page 10,000 and never skips/duplicates rows when new guests check in mid-scroll.
-    cursor = (page1[-1].last_name, page1[-1].guest_id)
+    # Page 2+: `.seek_after(...)` compiles to a sound B-tree keyset predicate matching `.order_by()`
+    # and stays O(log N) at page 10,000 with zero skipped/duplicated rows mid-scroll.
     page2_q = (
         pg.select(Guest)
-        .where(pg.tuple_(Guest.last_name, Guest.guest_id) > cursor)
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
+        .seek_after(page1[-1].last_name, page1[-1].guest_id)
         .limit(2)
         .tag("examples.guest_keyset_page")
     )
@@ -32,11 +43,10 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     print("page 2:", [g.full_name for g in page2])
     # => page 2: ['Jumbo Kalahari', 'Pip Kinabatangan']
 
-    cursor2 = (page2[-1].last_name, page2[-1].guest_id)
     page3 = await pool.all(
         pg.select(Guest)
-        .where(pg.tuple_(Guest.last_name, Guest.guest_id) > cursor2)
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
+        .seek_after(page2[-1].last_name, page2[-1].guest_id)
         .limit(2)
     )
     print("page 3:", [g.full_name for g in page3])
@@ -61,40 +71,19 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     # => keyset query hit composite index: True
 
 
-async def nested_rooms_with_lateral_jsonb(pool: pg.Pool) -> None:
-    # LATERAL JSONB aggregates child rooms directly in PostgreSQL without Cartesian bloat.
-    q_lat = (
-        pg.lateral_jsonb(
-            Dormitory,
-            Room,
-            on=(Dormitory.dormitory_id, Room.dormitory_id),
-            fields=[("number", "number"), ("floor", "floor")],
-            alias="rooms_json",
-            child_order_by=(Room.number.asc(),),
-        )
+async def nested_rooms_with_include(pool: pg.Pool) -> None:
+    # Select.include() hydrates nested 1:N child collections in 1 RTT without Cartesian row bloat.
+    q_inc = (
+        pg.select(Dormitory)
+        .include(Room, alias="rooms", order_by=Room.number.asc())
         .where(Dormitory.code == "LIS")
-        .tag("examples.dorm_lateral_rooms")
+        .into(DormWithRooms)
+        .tag("examples.dorm_include_rooms")
     )
-    rows = await pool.all(q_lat)
-    raw_rooms = rows[0][-1]
-    rooms_list = json.loads(raw_rooms) if isinstance(raw_rooms, str) else raw_rooms
-    assert isinstance(rooms_list, list)
-    first_three = [r["number"] for r in rooms_list[:3] if isinstance(r, dict)]
-    print(f"lateral_jsonb nested {len(rooms_list)} rooms (first 3: {first_three})")
-    # => lateral_jsonb nested 12 rooms (first 3: ['101', '102', '103'])
-    # Use pg.lateral_json() for streaming plain JSON (json_agg) when JSONB indexing is unneeded.
-    assert (
-        "json_agg("
-        in pg.compile(
-            pg.lateral_json(
-                Dormitory,
-                Room,
-                on=(Dormitory.dormitory_id, Room.dormitory_id),
-                fields=[("number", "number")],
-                alias="rooms_json",
-            )
-        ).sql
-    )
+    dorm = await pool.one(q_inc)
+    first_three = [r.number for r in dorm.rooms[:3]]
+    print(f"include nested {len(dorm.rooms)} rooms (first 3: {first_three})")
+    # => include nested 12 rooms (first 3: ['101', '102', '103'])
 
 
 async def setup(pool: pg.Pool) -> None:
@@ -129,7 +118,7 @@ async def setup(pool: pg.Pool) -> None:
 
 async def run(pool: pg.Pool) -> None:
     await paginate_guest_directory(pool)
-    await nested_rooms_with_lateral_jsonb(pool)
+    await nested_rooms_with_include(pool)
 
 
 async def main() -> None:

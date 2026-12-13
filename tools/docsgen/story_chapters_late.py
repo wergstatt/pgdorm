@@ -12,7 +12,7 @@ STORY_LATE_PAGES: tuple[Page, ...] = (
             clock="Month 2 · 20:15",
             example="keyset_pagination_plans",
             difficulty=3,
-            features=("pg.tuple_()", "keyset pagination", "explain()", "lateral_jsonb()"),
+            features=("seek_after()", "keyset pagination", "explain()", "Select.include()"),
             pitch=(
                 "Page 10,000 is as fast as page 1, and the planner's index choice is "
                 "asserted in tests."

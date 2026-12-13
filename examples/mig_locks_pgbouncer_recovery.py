@@ -24,6 +24,7 @@ from schema import (
     Species,
     SpeciesType,
     StayPreferences,
+    immutable_unaccent,
 )
 
 SCHEMA = "ex_mig_locks_pgbouncer_recovery"
@@ -64,7 +65,14 @@ class AfterNotNull:
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Index(cls.last_name, cls.guest_id),)
+            return (
+                pg.Index(cls.last_name, cls.guest_id),
+                pg.Index(
+                    immutable_unaccent(cls.last_name),
+                    using=pg.enums.IndexMethod.GIN,
+                    opclass="gin_trgm_ops",
+                ),
+            )
 
 
 class AfterNote:

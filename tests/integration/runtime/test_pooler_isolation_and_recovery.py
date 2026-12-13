@@ -107,7 +107,7 @@ async def test_transaction_pool_mode_concurrent_ddl_preserves_search_path(
             pool_mode=pg.enums.PoolMode.TRANSACTION,
         )
         try:
-            idx = IndexSnapshot(name=idx_name, columns=(), exprs=("norm_code(code)",))
+            idx = IndexSnapshot(name=idx_name, columns=(), exprs=(f"{fn_schema}.norm_code(code)",))
             await apply_ddl(
                 pool,
                 CreateIndex(table="region", index=idx),

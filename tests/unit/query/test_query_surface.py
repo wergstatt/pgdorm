@@ -243,25 +243,8 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     assert not isinstance(wwq, pgt.ReadQuery)
     assert "DELETE FROM" in compile_statement(wwq).sql
 
-    lat = (
-        pg.lateral_jsonb(
-            Booking,
-            Charge,
-            on=(Booking.booking_id, Charge.booking_id),
-            fields=(Charge.charge_id, ("amt", "unit_price")),
-            alias="entries",
-            child_order_by=(Charge.charge_id.asc(),),
-        )
-        .where(Booking.booking_id > 0)
-        .order_by(Booking.booking_id.asc())
-        .limit(5)
-        .unfiltered(reason="admin")
-        .tag("ops.lat")
-    )
-    assert hydration_target(lat) is None
-    assert "LATERAL" in compile_statement(lat).sql
     with pytest.raises(ValueError, match="non-empty reason"):
-        lat.unfiltered(reason=" ")
+        pg.select(Booking).unfiltered(reason=" ")
 
 
 def test_dml_merge_cti_staging_copy_and_prepare() -> None:

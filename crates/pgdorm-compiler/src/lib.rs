@@ -30,10 +30,9 @@ pub use ast::{
     UpdateStmt, UpdateValue, WindowFrame, WindowSpec,
 };
 pub use compose::{
-    compile_cti_insert, compile_insert_subtype, compile_lateral_jsonb, compile_set_op,
-    compile_wire_query_ast, compile_with_ctes, format_chunked_jsonb_object, CteCycle, CteDef,
-    CteMaterialized, CteSearch, CtiInsertStep, CtiInsertStmt, InsertSubtypeStmt, LateralJsonbStmt,
-    QueryAst, SearchOrder, SetOpKind, SetOpStmt, WithStmt, MAX_JSONB_OBJECT_FIELDS,
+    compile_cti_insert, compile_insert_subtype, compile_set_op, compile_wire_query_ast,
+    compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep, CtiInsertStmt,
+    InsertSubtypeStmt, QueryAst, SearchOrder, SetOpKind, SetOpStmt, WithStmt,
 };
 pub use coverage::{
     check_probe_safety, compile_coverage_probe, compile_coverage_probe_with_slots,

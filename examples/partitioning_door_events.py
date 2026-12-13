@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from _seed import seed_lisbon_dorm
 from schema import (
     ACT4_TABLES,
@@ -25,17 +26,23 @@ async def setup_partitions_and_events(
     await pool.create_partition(
         DoorEvent,
         name="door_event_2026_05",
-        for_values="FROM ('2026-05-01 00:00:00+00') TO ('2026-06-01 00:00:00+00')",
+        bounds=pgm.PartitionBounds.range(
+            datetime(2026, 5, 1, tzinfo=UTC),
+            datetime(2026, 6, 1, tzinfo=UTC),
+        ),
     )
     await pool.create_partition(
         DoorEvent,
         name="door_event_2026_06",
-        for_values="FROM ('2026-06-01 00:00:00+00') TO ('2026-07-01 00:00:00+00')",
+        bounds=pgm.PartitionBounds.range(
+            datetime(2026, 6, 1, tzinfo=UTC),
+            datetime(2026, 7, 1, tzinfo=UTC),
+        ),
     )
     await pool.create_partition(
         DoorEvent,
         name="door_event_default",
-        default=True,
+        bounds=pgm.PartitionBounds.default(),
     )
 
     # PostgreSQL routes each row transparently to May, June, or the default partition.
@@ -120,13 +127,17 @@ async def night_auditor_reads_the_catch_all(pool: pg.Pool) -> None:
 async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
     # Alerts are LIST-partitioned by wing; keycards are HASH-partitioned by guest to spread
     # busy guests. Both share the abstract `SecurityDeskLog` columns (logged_by, shift_code).
-    await pool.create_partition(SecurityAlert, name="security_alert_east", for_values="IN ('east')")
-    await pool.create_partition(SecurityAlert, name="security_alert_other", default=True)
+    await pool.create_partition(
+        SecurityAlert, name="security_alert_east", bounds=pgm.PartitionBounds.list("east")
+    )
+    await pool.create_partition(
+        SecurityAlert, name="security_alert_other", bounds=pgm.PartitionBounds.default()
+    )
     for remainder in (0, 1):
         await pool.create_partition(
             KeycardIssue,
             name=f"keycard_issue_{remainder}",
-            for_values=f"WITH (MODULUS 2, REMAINDER {remainder})",
+            bounds=pgm.PartitionBounds.hash(modulus=2, remainder=remainder),
         )
     await pool.execute(
         pg.insert_many(

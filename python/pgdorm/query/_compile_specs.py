@@ -238,26 +238,6 @@ class MergeCompileSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class LateralJsonbCompileSpec:
-    parent_schema: str | None = None
-    parent_table: str
-    parent_cols: list[str]
-    parent_key: str
-    child_schema: str | None = None
-    child_table: str
-    child_fk: str
-    json_fields: list[tuple[str, str]]
-    alias: str
-    child_order_by: Sequence[OrderSpec] | None = None
-    parent_filter: RustExpr | None = None
-    child_filter: RustExpr | None = None
-    order_by: Sequence[OrderSpec] | None = None
-    limit: int | None = None
-    tag: str | None = None
-    use_json: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class CtiInsertCompileSpec:
     root_schema: str | None = None
     root_table: str
