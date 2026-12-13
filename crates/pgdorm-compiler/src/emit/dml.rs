@@ -157,11 +157,13 @@ fn write_merge_value(w: &mut SqlWriter, val: &MergeValue) {
 }
 
 fn write_merge_clause(w: &mut SqlWriter, clause: &MergeClause) {
-    w.push_str(if clause.matched {
-        "\nWHEN MATCHED THEN\n"
-    } else {
-        "\nWHEN NOT MATCHED THEN\n"
-    });
+    w.push_str("\n");
+    w.push_str(clause.kind.as_sql());
+    if let Some(cond) = &clause.condition {
+        w.push_str(" AND ");
+        w.write_expr(cond, 2, true);
+    }
+    w.push_str(" THEN\n");
     match &clause.action {
         MergeAction::Update { sets } => {
             w.write_assignments_with("  UPDATE SET", "    ", sets, |w, (tc, val)| {

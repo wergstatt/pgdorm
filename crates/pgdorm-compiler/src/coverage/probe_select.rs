@@ -11,8 +11,9 @@ use crate::compose::{
 };
 use crate::coverage::extract::{
     expr_contains_aggregate, expr_contains_window, extract_agg_inner_branches,
-    extract_clause_branches, extract_expr_branches, extract_pred_tree, is_subquery_correlated,
-    map_expr_leaves, write_probe_bool, BranchCatalog, ExtractCtx, ProbeBool, StageProbes,
+    extract_clause_branches, extract_expr_branches, extract_pred_tree, is_ast_correlated,
+    map_expr_leaves, write_probe_bool, BranchCatalog, CorrelatedSubquery, ExtractCtx, ProbeBool,
+    StageProbes,
 };
 use crate::coverage::nullability::{is_cte_relation, NullabilityEnv};
 use crate::coverage::types::{SchemaNullability, SqlBranchKind};
@@ -20,27 +21,39 @@ use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::{write_group_by_clause, write_join_clause, write_unnest_table};
 use crate::writer::SqlWriter;
 
+/// Compiled correlated subquery probe executed via `LEFT JOIN LATERAL (...) AS _cov_latN ON (...)`.
+pub(crate) struct CorrelatedLateral {
+    pub(crate) guards: Vec<ProbeBool>,
+    pub(crate) plan: ProbePlan,
+    pub(crate) branch_indices: Vec<usize>,
+}
+
 /// One executable SQL probe unit emitting a 1-row `bool[]` array.
 pub(crate) enum ProbeStage {
     FlatSelect {
         stmt: SelectStmt,
         probes: Vec<(usize, ProbeBool)>,
+        laterals: Vec<CorrelatedLateral>,
+        qualify: bool,
         wrap_base: bool,
         wrapped_joins: Vec<bool>,
     },
     GroupedSelect {
         stmt: SelectStmt,
         probes: Vec<(usize, ProbeBool)>,
+        laterals: Vec<CorrelatedLateral>,
         qualify: bool,
     },
     WindowQualify {
         stmt: SelectStmt,
         probes: Vec<(usize, ProbeBool)>,
+        laterals: Vec<CorrelatedLateral>,
         qualify: bool,
     },
     BoundedProj {
         stmt: SelectStmt,
         probes: Vec<(usize, ProbeBool)>,
+        laterals: Vec<CorrelatedLateral>,
         qualify: bool,
         apply_limit: bool,
     },
@@ -53,12 +66,14 @@ pub(crate) enum ProbeStage {
         table_alias: Option<String>,
         extra_tables: Vec<crate::ast::FromTable>,
         probes: Vec<(usize, ProbeBool)>,
+        laterals: Vec<CorrelatedLateral>,
         qualify: bool,
     },
     DmlCustomCtes {
         ctes: Vec<CustomCte>,
         from_sql: CustomFrom,
         probes: Vec<(usize, ProbeBool)>,
+        laterals: Vec<CorrelatedLateral>,
         qualify: bool,
         table_aliases: Vec<(String, &'static str)>,
         default_schema: Option<String>,
@@ -95,6 +110,7 @@ pub(crate) enum CustomCte {
     MergeSourceCte {
         name: String,
         source: crate::ast::MergeSource,
+        include_marker: bool,
     },
 }
 
@@ -111,6 +127,7 @@ pub(crate) enum CustomFrom {
         on_pairs: Vec<(String, String)>,
         target_filter: Option<Expr>,
         nnd_cte: Option<String>,
+        full_outer: bool,
     },
     LateralChildFilter {
         parent_schema: Option<String>,
@@ -193,17 +210,74 @@ impl ProbeStage {
         }
     }
 
+    pub(crate) fn laterals_slice(&self) -> &[CorrelatedLateral] {
+        match self {
+            Self::FlatSelect { laterals, .. }
+            | Self::GroupedSelect { laterals, .. }
+            | Self::WindowQualify { laterals, .. }
+            | Self::BoundedProj { laterals, .. }
+            | Self::DmlFilter { laterals, .. }
+            | Self::DmlCustomCtes { laterals, .. } => laterals,
+            Self::DirectBools { .. } => &[],
+        }
+    }
+
     pub(crate) fn probe_indices(&self) -> Vec<usize> {
-        self.probe_slice().iter().map(|(idx, _)| *idx).collect()
+        let mut out: Vec<usize> = self.probe_slice().iter().map(|(idx, _)| *idx).collect();
+        for lat in self.laterals_slice() {
+            out.extend_from_slice(&lat.branch_indices);
+        }
+        out
     }
 
     pub(crate) fn probe_count(&self) -> usize {
         self.probe_slice().len()
+            + self
+                .laterals_slice()
+                .iter()
+                .map(|l| l.branch_indices.len())
+                .sum::<usize>()
     }
 
     pub(crate) fn has_custom_ctes(&self) -> bool {
         matches!(self, Self::DmlCustomCtes { ctes, .. } if !ctes.is_empty())
     }
+}
+
+/// Compile correlated subqueries discovered in a stage into `LEFT JOIN LATERAL` probe plans.
+pub(crate) fn compile_correlated_laterals(
+    correlated: Vec<CorrelatedSubquery>,
+    outer_env: &NullabilityEnv<'_>,
+    schema: &SchemaNullability,
+    catalog: &mut BranchCatalog,
+    plan: &mut ProbePlan,
+) -> Vec<CorrelatedLateral> {
+    let mut out = Vec::new();
+    for corr in correlated {
+        let mut sub_plan = ProbePlan {
+            active_ctes: plan.active_ctes.clone(),
+            ..ProbePlan::default()
+        };
+        crate::coverage::collect_ast_probe_with_outer(
+            &corr.ast,
+            Some(outer_env),
+            schema,
+            catalog,
+            &mut sub_plan,
+        );
+        let mut branch_indices = Vec::new();
+        for ps in &sub_plan.stages {
+            branch_indices.extend(ps.stage.probe_indices());
+        }
+        if !branch_indices.is_empty() {
+            out.push(CorrelatedLateral {
+                guards: corr.guards,
+                plan: sub_plan,
+                branch_indices,
+            });
+        }
+    }
+    out
 }
 
 /// Collect probe stages for a `SelectStmt` following PostgreSQL's 6-stage evaluation pipeline.
@@ -213,15 +287,39 @@ pub(crate) fn collect_select_probe(
     catalog: &mut BranchCatalog,
     plan: &mut ProbePlan,
 ) {
-    let qualify =
-        !stmt.joins.is_empty() || stmt.table_alias.is_some() || stmt.unnest_from.is_some();
-    let env = NullabilityEnv::from_select_with_ctes(stmt, schema, &plan.active_ctes);
+    collect_select_probe_with_outer(stmt, None, schema, catalog, plan);
+}
+
+/// Collect probe stages for a `SelectStmt`, optionally inheriting an enclosing correlated `outer_env`.
+pub(crate) fn collect_select_probe_with_outer(
+    stmt: &SelectStmt,
+    outer_env: Option<&NullabilityEnv<'_>>,
+    schema: &SchemaNullability,
+    catalog: &mut BranchCatalog,
+    plan: &mut ProbePlan,
+) {
+    let qualify = outer_env.is_some()
+        || !stmt.joins.is_empty()
+        || stmt.table_alias.is_some()
+        || stmt.unnest_from.is_some();
+    let base_env = NullabilityEnv::from_select_with_ctes(stmt, schema, &plan.active_ctes);
+    let env = match outer_env {
+        Some(outer) => base_env.with_outer_scope(outer),
+        None => base_env,
+    };
     let mut flat = StageProbes::default();
 
     // Stage 1-2: outer JoinMatch (pre-WHERE), pre-join JOIN ON expressions, and WHERE.
     let (wrap_base, wrapped_joins) =
-        extract_outer_join_branches(stmt, schema, catalog, &mut flat.probes, plan);
-    collect_join_and_where_probes(stmt, (&env, schema), qualify, catalog, &mut flat, plan);
+        extract_outer_join_branches(stmt, qualify, schema, catalog, &mut flat.probes, plan);
+    collect_join_and_where_probes(
+        stmt,
+        (&env, outer_env, schema),
+        qualify,
+        catalog,
+        &mut flat,
+        plan,
+    );
 
     let where_guard: Vec<ProbeBool> = stmt
         .filter
@@ -279,6 +377,7 @@ pub(crate) fn collect_select_probe(
         stmt,
         qualify,
         (wrap_base, wrapped_joins),
+        (&env, &post_env),
         [flat, s4, s5, s6_pre_limit, s6],
         (schema, catalog, plan),
     );
@@ -430,21 +529,21 @@ fn extract_pre_limit_expr(
 
 fn collect_join_and_where_probes(
     stmt: &SelectStmt,
-    env_schema: (&NullabilityEnv<'_>, &SchemaNullability),
+    env_schema: (
+        &NullabilityEnv<'_>,
+        Option<&NullabilityEnv<'_>>,
+        &SchemaNullability,
+    ),
     qualify: bool,
     catalog: &mut BranchCatalog,
     flat: &mut StageProbes,
     plan: &mut ProbePlan,
 ) {
-    let (env, schema) = env_schema;
+    let (env, outer_env, schema) = env_schema;
     for (idx, j) in stmt.joins.iter().enumerate() {
-        collect_single_join_on_probes(stmt, idx, j, schema, catalog, plan);
+        collect_single_join_on_probes(stmt, idx, j, outer_env, schema, catalog, plan);
         if let Some(lat) = &j.lateral_subquery {
-            if let QueryAst::Select(sub) = lat.as_ref() {
-                if !is_subquery_correlated(sub, env) {
-                    flat.subqueries.push(((**sub).clone(), None));
-                }
-            }
+            collect_lateral_join_subquery_probes(stmt, idx, lat, outer_env, schema, catalog, plan);
         }
     }
     if let Some(filter) = &stmt.filter {
@@ -464,10 +563,61 @@ fn collect_join_and_where_probes(
     }
 }
 
+fn collect_lateral_join_subquery_probes(
+    stmt: &SelectStmt,
+    idx: usize,
+    lat: &QueryAst,
+    outer_env: Option<&NullabilityEnv<'_>>,
+    schema: &SchemaNullability,
+    catalog: &mut BranchCatalog,
+    plan: &mut ProbePlan,
+) {
+    let base_pre =
+        NullabilityEnv::from_select_joins_with_ctes(stmt, idx, schema, &plan.active_ctes);
+    let pre_env = match outer_env {
+        Some(outer) => base_pre.with_outer_scope(outer),
+        None => base_pre,
+    };
+    if is_ast_correlated(lat, &pre_env) {
+        let laterals = compile_correlated_laterals(
+            vec![CorrelatedSubquery {
+                ast: lat.clone(),
+                guards: Vec::new(),
+            }],
+            &pre_env,
+            schema,
+            catalog,
+            plan,
+        );
+        if !laterals.is_empty() {
+            let mut pre_stmt = stmt.clone();
+            pre_stmt.joins = stmt.joins[..idx].to_vec();
+            let pre_qualify = outer_env.is_some()
+                || !pre_stmt.joins.is_empty()
+                || pre_stmt.table_alias.is_some()
+                || pre_stmt.unnest_from.is_some();
+            plan.push_stage(
+                ProbeStage::FlatSelect {
+                    stmt: pre_stmt,
+                    probes: Vec::new(),
+                    laterals,
+                    qualify: pre_qualify,
+                    wrap_base: false,
+                    wrapped_joins: Vec::new(),
+                },
+                Vec::new(),
+            );
+        }
+    } else {
+        crate::coverage::collect_ast_probe(lat, schema, catalog, plan);
+    }
+}
+
 fn collect_single_join_on_probes(
     stmt: &SelectStmt,
     idx: usize,
     j: &JoinClause,
+    outer_env: Option<&NullabilityEnv<'_>>,
     schema: &SchemaNullability,
     catalog: &mut BranchCatalog,
     plan: &mut ProbePlan,
@@ -476,8 +626,12 @@ fn collect_single_join_on_probes(
     if !has_on_expr && j.extra_filter.is_none() {
         return;
     }
-    let mut join_env =
+    let base_join_env =
         NullabilityEnv::from_select_joins_with_ctes(stmt, idx, schema, &plan.active_ctes);
+    let mut join_env = match outer_env {
+        Some(outer) => base_join_env.with_outer_scope(outer),
+        None => base_join_env,
+    };
     join_env.register_join_target(j, &plan.active_ctes);
     let mut join_stage = StageProbes::default();
     {
@@ -496,7 +650,13 @@ fn collect_single_join_on_probes(
             extract_pred_tree(extra, SqlBranchKind::JoinPredicate, &extra_guards, &mut ctx);
         }
     }
-    if join_stage.is_empty() && join_stage.subqueries.is_empty() {
+    let laterals =
+        compile_correlated_laterals(join_stage.correlated, &join_env, schema, catalog, plan);
+    if join_stage.probes.is_empty()
+        && join_stage.gates.is_empty()
+        && laterals.is_empty()
+        && join_stage.subqueries.is_empty()
+    {
         return;
     }
     let mut pre_stmt = stmt.clone();
@@ -515,6 +675,8 @@ fn collect_single_join_on_probes(
         ProbeStage::FlatSelect {
             stmt: pre_stmt,
             probes: join_stage.probes,
+            laterals,
+            qualify: true,
             wrap_base: false,
             wrapped_joins: Vec::new(),
         },
@@ -643,100 +805,83 @@ fn push_select_stages(
     stmt: &SelectStmt,
     qualify: bool,
     wraps: (bool, Vec<bool>),
+    envs: (&NullabilityEnv<'_>, &NullabilityEnv<'_>),
     stages: [StageProbes; 5],
     ctx: (&SchemaNullability, &mut BranchCatalog, &mut ProbePlan),
 ) {
     let (wrap_base, wrapped_joins) = wraps;
+    let (env, post_env) = envs;
     let [flat, s4, s5, s6_pre_limit, s6] = stages;
     let (schema, catalog, plan) = ctx;
     let mut deferred: DeferredSubqueries = Vec::new();
-    let mut push = |stage: ProbeStage, sp: StageProbes, plan: &mut ProbePlan| {
-        let idx = plan.push_stage(stage, sp.gates);
-        if !sp.subqueries.is_empty() {
-            deferred.push((idx, sp.subqueries));
+    let mut push = |stage: ProbeStage,
+                    gates: Vec<ProbeBool>,
+                    subs: Vec<(SelectStmt, Option<usize>)>,
+                    plan: &mut ProbePlan| {
+        let idx = plan.push_stage(stage, gates);
+        if !subs.is_empty() {
+            deferred.push((idx, subs));
         }
     };
-    if !flat.is_empty() {
+    let flat_lats = compile_correlated_laterals(flat.correlated, env, schema, catalog, plan);
+    if !flat.probes.is_empty() || !flat.gates.is_empty() || !flat_lats.is_empty() {
         let stage = ProbeStage::FlatSelect {
             stmt: stmt.clone(),
             probes: flat.probes,
+            laterals: flat_lats,
+            qualify,
             wrap_base,
             wrapped_joins,
         };
-        push(
-            stage,
-            StageProbes {
-                probes: Vec::new(),
-                ..flat
-            },
-            plan,
-        );
+        push(stage, flat.gates, flat.subqueries, plan);
     } else if !flat.subqueries.is_empty() {
         for (sub, _) in flat.subqueries {
             collect_select_probe(&sub, schema, catalog, plan);
         }
     }
-    if !s4.is_empty() {
+    let s4_lats = compile_correlated_laterals(s4.correlated, post_env, schema, catalog, plan);
+    if !s4.probes.is_empty() || !s4.gates.is_empty() || !s4_lats.is_empty() {
         let stage = ProbeStage::GroupedSelect {
             stmt: stmt.clone(),
             probes: s4.probes,
+            laterals: s4_lats,
             qualify,
         };
-        push(
-            stage,
-            StageProbes {
-                probes: Vec::new(),
-                ..s4
-            },
-            plan,
-        );
+        push(stage, s4.gates, s4.subqueries, plan);
     }
-    if !s5.is_empty() {
+    let s5_lats = compile_correlated_laterals(s5.correlated, post_env, schema, catalog, plan);
+    if !s5.probes.is_empty() || !s5.gates.is_empty() || !s5_lats.is_empty() {
         let stage = ProbeStage::WindowQualify {
             stmt: stmt.clone(),
             probes: s5.probes,
+            laterals: s5_lats,
             qualify,
         };
-        push(
-            stage,
-            StageProbes {
-                probes: Vec::new(),
-                ..s5
-            },
-            plan,
-        );
+        push(stage, s5.gates, s5.subqueries, plan);
     }
-    if !s6_pre_limit.is_empty() {
+    let s6_pre_lats =
+        compile_correlated_laterals(s6_pre_limit.correlated, post_env, schema, catalog, plan);
+    if !s6_pre_limit.probes.is_empty() || !s6_pre_limit.gates.is_empty() || !s6_pre_lats.is_empty()
+    {
         let stage = ProbeStage::BoundedProj {
             stmt: stmt.clone(),
             probes: s6_pre_limit.probes,
+            laterals: s6_pre_lats,
             qualify,
             apply_limit: false,
         };
-        push(
-            stage,
-            StageProbes {
-                probes: Vec::new(),
-                ..s6_pre_limit
-            },
-            plan,
-        );
+        push(stage, s6_pre_limit.gates, s6_pre_limit.subqueries, plan);
     }
-    if !s6.is_empty() {
+    let s6_lats = compile_correlated_laterals(s6.correlated, post_env, schema, catalog, plan);
+    if !s6.probes.is_empty() || !s6.gates.is_empty() || !s6_lats.is_empty() {
         let stage = ProbeStage::BoundedProj {
             stmt: stmt.clone(),
             probes: s6.probes,
+            laterals: s6_lats,
             qualify,
             apply_limit: true,
         };
-        push(
-            stage,
-            StageProbes {
-                probes: Vec::new(),
-                ..s6
-            },
-            plan,
-        );
+        push(stage, s6.gates, s6.subqueries, plan);
     }
     for (stage_idx, subs) in deferred {
         plan.collect_deferred_subqueries(subs, stage_idx, schema, catalog);
@@ -763,6 +908,7 @@ fn extract_group_by_exprs(gb: &GroupByItem, guards: &[ProbeBool], ctx: &mut Extr
 
 fn extract_outer_join_branches(
     stmt: &SelectStmt,
+    qualify: bool,
     schema: &SchemaNullability,
     catalog: &mut BranchCatalog,
     probes: &mut Vec<(usize, ProbeBool)>,
@@ -807,6 +953,8 @@ fn extract_outer_join_branches(
                 ProbeStage::FlatSelect {
                     stmt: prefix,
                     probes: prefix_probes,
+                    laterals: Vec::new(),
+                    qualify,
                     wrap_base: p_wrap_base,
                     wrapped_joins: p_wrapped,
                 },
@@ -1011,8 +1159,9 @@ fn push_join_match_specs(
 }
 
 /// Collect probe stages for `UNION` / `INTERSECT` / `EXCEPT` and both operand ASTs.
-pub(crate) fn collect_set_op_probe(
+pub(crate) fn collect_set_op_probe_with_outer(
     stmt: &SetOpStmt,
+    outer_env: Option<&NullabilityEnv<'_>>,
     schema: &SchemaNullability,
     catalog: &mut BranchCatalog,
     plan: &mut ProbePlan,
@@ -1097,12 +1246,12 @@ pub(crate) fn collect_set_op_probe(
         }
     }
     let stage_idx = plan.push_stage(ProbeStage::DirectBools { probes: set_probes }, gates);
-    crate::coverage::collect_ast_probe(&stmt.left, schema, catalog, plan);
+    crate::coverage::collect_ast_probe_with_outer(&stmt.left, outer_env, schema, catalog, plan);
     let prev_gate = plan.active_gate;
     if let Some(slot) = right_gate_slot {
         plan.active_gate = Some((stage_idx, slot));
     }
-    crate::coverage::collect_ast_probe(&stmt.right, schema, catalog, plan);
+    crate::coverage::collect_ast_probe_with_outer(&stmt.right, outer_env, schema, catalog, plan);
     plan.active_gate = prev_gate;
     collect_set_op_order_by_probes(stmt, (&left_clean, &right_clean), schema, catalog, plan);
 }
@@ -1142,7 +1291,12 @@ fn collect_set_op_order_by_probes(
             }
         }
     }
-    if ob_stage.is_empty() && ob_stage.subqueries.is_empty() {
+    let laterals = compile_correlated_laterals(ob_stage.correlated, &ob_env, schema, catalog, plan);
+    if ob_stage.probes.is_empty()
+        && ob_stage.gates.is_empty()
+        && laterals.is_empty()
+        && ob_stage.subqueries.is_empty()
+    {
         return;
     }
     let (left_clean, right_clean) = arms;
@@ -1155,6 +1309,7 @@ fn collect_set_op_order_by_probes(
                 alias: "_cov_so",
             },
             probes: ob_stage.probes,
+            laterals,
             qualify: false,
             table_aliases: Vec::new(),
             default_schema: None,
@@ -1233,8 +1388,9 @@ fn make_set_op_ast(op: SetOpKind, left: &QueryAst, right: &QueryAst) -> QueryAst
 }
 
 /// Collect probe stages for `WITH [RECURSIVE] ... <main>`.
-pub(crate) fn collect_with_probe(
+pub(crate) fn collect_with_probe_with_outer(
     stmt: &WithStmt,
+    outer_env: Option<&NullabilityEnv<'_>>,
     schema: &SchemaNullability,
     catalog: &mut BranchCatalog,
     plan: &mut ProbePlan,
@@ -1306,7 +1462,7 @@ pub(crate) fn collect_with_probe(
     if !rec_probes.is_empty() {
         plan.push_stage(ProbeStage::DirectBools { probes: rec_probes }, Vec::new());
     }
-    crate::coverage::collect_ast_probe(&stmt.main, schema, catalog, plan);
+    crate::coverage::collect_ast_probe_with_outer(&stmt.main, outer_env, schema, catalog, plan);
     plan.active_ctes.truncate(prev_active_len);
 }
 
@@ -1491,6 +1647,13 @@ pub(crate) fn collect_lateral_jsonb_probe(
                 ProbeBool::NotExistsAst(Box::new(child_exists)),
             ),
         );
+        let laterals = compile_correlated_laterals(
+            filter_stage.correlated,
+            &parent_env,
+            schema,
+            catalog,
+            plan,
+        );
         let stage_idx = plan.push_stage(
             ProbeStage::DmlCustomCtes {
                 ctes: Vec::new(),
@@ -1502,6 +1665,7 @@ pub(crate) fn collect_lateral_jsonb_probe(
                     limit: None,
                 },
                 probes: filter_stage.probes,
+                laterals,
                 qualify: true,
                 table_aliases: p_aliases,
                 default_schema: stmt.parent_schema.clone(),
@@ -1526,6 +1690,19 @@ fn push_bounded_lateral_parent_stages(
     let (schema, catalog, plan) = ctx;
     let frag = format!("LEFT JOIN LATERAL {}", stmt.child_table);
     if !filter_stage.is_empty() {
+        let parent_env = NullabilityEnv::for_table(
+            schema,
+            stmt.parent_schema.as_deref(),
+            &stmt.parent_table,
+            Some("_p"),
+        );
+        let laterals = compile_correlated_laterals(
+            filter_stage.correlated,
+            &parent_env,
+            schema,
+            catalog,
+            plan,
+        );
         let f_idx = plan.push_stage(
             ProbeStage::DmlCustomCtes {
                 ctes: Vec::new(),
@@ -1537,6 +1714,7 @@ fn push_bounded_lateral_parent_stages(
                     limit: None,
                 },
                 probes: filter_stage.probes,
+                laterals,
                 qualify: true,
                 table_aliases: p_aliases.clone(),
                 default_schema: stmt.parent_schema.clone(),
@@ -1574,6 +1752,7 @@ fn push_bounded_lateral_parent_stages(
                 limit: stmt.limit,
             },
             probes: join_probes,
+            laterals: Vec::new(),
             qualify: true,
             table_aliases: p_aliases,
             default_schema: stmt.parent_schema.clone(),
@@ -1612,6 +1791,8 @@ fn collect_lateral_child_filter(
         );
     }
     if !child_stage.is_empty() {
+        let laterals =
+            compile_correlated_laterals(child_stage.correlated, &child_env, schema, catalog, plan);
         let stage_idx = plan.push_stage(
             ProbeStage::DmlCustomCtes {
                 ctes: Vec::new(),
@@ -1627,6 +1808,7 @@ fn collect_lateral_child_filter(
                     limit: stmt.limit,
                 },
                 probes: child_stage.probes,
+                laterals,
                 qualify: true,
                 table_aliases: vec![
                     (stmt.parent_table.clone(), "_p"),
@@ -1727,6 +1909,36 @@ pub(crate) fn strip_locks_in_ast(ast: &QueryAst) -> QueryAst {
     }
 }
 
+#[derive(Clone, Copy)]
+struct StageEmitMode {
+    col_alias: Option<&'static str>,
+    gate_alias: &'static str,
+    in_lateral: bool,
+}
+
+impl StageEmitMode {
+    const TOP_SINGLE: Self = Self {
+        col_alias: None,
+        gate_alias: "g",
+        in_lateral: false,
+    };
+    const TOP_CTE: Self = Self {
+        col_alias: Some("b"),
+        gate_alias: "g",
+        in_lateral: false,
+    };
+    const LATERAL_TABLE: Self = Self {
+        col_alias: Some("_cov_b"),
+        gate_alias: "_cov_g",
+        in_lateral: true,
+    };
+    const LATERAL_SCALAR: Self = Self {
+        col_alias: None,
+        gate_alias: "_cov_g",
+        in_lateral: true,
+    };
+}
+
 /// Emit a complete `ProbePlan` into a single 1-RTT `CompiledQuery` (`op_tag = None`, uncacheable).
 pub(crate) fn emit_probe_plan(
     plan: &ProbePlan,
@@ -1752,7 +1964,12 @@ pub(crate) fn emit_probe_plan(
         && plan.stages[0].guard.is_none();
 
     if single_flat {
-        write_stage_body(&mut w, &plan.stages[0].stage, &[], false);
+        write_stage_body(
+            &mut w,
+            &plan.stages[0].stage,
+            &[],
+            StageEmitMode::TOP_SINGLE,
+        );
         return Some((w.finish(), indices));
     }
 
@@ -1812,7 +2029,7 @@ fn emit_multi_stage_cte(w: &mut SqlWriter, plan: &ProbePlan) {
             Some((src_idx, slot)) => {
                 write_guarded_stage_body(w, &ps.stage, &ps.gates, src_idx, slot);
             }
-            None => write_stage_body(w, &ps.stage, &ps.gates, true),
+            None => write_stage_body(w, &ps.stage, &ps.gates, StageEmitMode::TOP_CTE),
         });
         stage_names.push(name);
     }
@@ -1866,7 +2083,9 @@ fn write_guarded_stage_body(
         w.push_str(".g[");
         w.sql.push_str(w.itoa_buf.format(slot));
         w.push_str("] THEN ");
-        w.with_indented_parens(|w| write_stage_body(w, stage, &[], false));
+        w.with_indented_parens(|w| {
+            write_stage_body(w, stage, &[], StageEmitMode::TOP_SINGLE);
+        });
         w.push_str(" ELSE ");
         write_false_bool_array(w, n_probes);
         w.push_str(" END AS b\nFROM _cov_p");
@@ -1877,7 +2096,9 @@ fn write_guarded_stage_body(
         w.push_str(".g[");
         w.sql.push_str(w.itoa_buf.format(slot));
         w.push_str("] THEN ");
-        w.with_indented_parens(|w| write_stage_body(w, stage, &[], false));
+        w.with_indented_parens(|w| {
+            write_stage_body(w, stage, &[], StageEmitMode::TOP_SINGLE);
+        });
         w.push_str(" ELSE ");
         write_false_bool_array(w, n_probes);
         w.push_str(" END AS b,\n  CASE WHEN _cov_p");
@@ -1885,7 +2106,7 @@ fn write_guarded_stage_body(
         w.push_str(".g[");
         w.sql.push_str(w.itoa_buf.format(slot));
         w.push_str("] THEN ");
-        w.with_indented_parens(|w| write_stage_gates_only(w, stage, gates));
+        w.with_indented_parens(|w| write_stage_gates_only(w, stage, gates, false));
         w.push_str(" ELSE ");
         write_false_bool_array(w, n_gates);
         w.push_str(" END AS g\nFROM _cov_p");
@@ -1903,62 +2124,19 @@ fn write_false_bool_array(w: &mut SqlWriter, len: usize) {
     }
 }
 
-fn write_stage_gates_only(w: &mut SqlWriter, stage: &ProbeStage, gates: &[ProbeBool]) {
+fn write_stage_gates_only(
+    w: &mut SqlWriter,
+    stage: &ProbeStage,
+    gates: &[ProbeBool],
+    in_lateral: bool,
+) {
+    let mode = StageEmitMode {
+        col_alias: None,
+        gate_alias: "g",
+        in_lateral,
+    };
     let as_probes: Vec<(usize, ProbeBool)> = gates.iter().cloned().enumerate().collect();
-    match stage {
-        ProbeStage::FlatSelect {
-            stmt,
-            wrap_base,
-            wrapped_joins,
-            ..
-        } => write_flat_select_stage(w, stmt, &as_probes, &[], (*wrap_base, wrapped_joins), false),
-        ProbeStage::GroupedSelect { stmt, qualify, .. } => {
-            write_grouped_stage(w, stmt, &as_probes, &[], (*qualify, false));
-        }
-        ProbeStage::WindowQualify { stmt, qualify, .. } => {
-            write_window_stage(w, stmt, &as_probes, &[], (*qualify, false));
-        }
-        ProbeStage::BoundedProj {
-            stmt,
-            qualify,
-            apply_limit,
-            ..
-        } => write_bounded_stage(w, stmt, &as_probes, &[], (*qualify, *apply_limit, false)),
-        ProbeStage::DirectBools { .. } => write_direct_bools(w, &as_probes, &[], false),
-        ProbeStage::DmlFilter {
-            schema,
-            table,
-            table_alias,
-            extra_tables,
-            qualify,
-            ..
-        } => {
-            let prev_schema = w.replace_default_schema(schema.clone());
-            write_filter_array_header(w, &as_probes, &[], *qualify, false);
-            w.push_str("\nFROM ");
-            w.push_str(&qualify_table(schema.as_deref(), table));
-            if let Some(alias) = table_alias {
-                w.push_str(" AS ");
-                w.push_str(&quote_ident(alias));
-            }
-            crate::emit::write_from_tables(w, ", ", extra_tables);
-            w.default_schema = prev_schema;
-        }
-        ProbeStage::DmlCustomCtes {
-            from_sql,
-            qualify,
-            table_aliases,
-            default_schema,
-            ..
-        } => {
-            let prev_schema = w.replace_default_schema(default_schema.clone());
-            let prev_aliases = std::mem::replace(&mut w.table_aliases, table_aliases.clone());
-            write_filter_array_header(w, &as_probes, &[], *qualify, false);
-            crate::coverage::probe_dml::write_custom_from(w, from_sql);
-            w.table_aliases = prev_aliases;
-            w.default_schema = prev_schema;
-        }
-    }
+    write_stage_body_impl(w, stage, Some(&as_probes), &[], mode);
 }
 
 fn write_user_cte(w: &mut SqlWriter, cte: &CteDef) {
@@ -2004,48 +2182,108 @@ fn write_user_cte(w: &mut SqlWriter, cte: &CteDef) {
     }
 }
 
-fn write_stage_body(w: &mut SqlWriter, stage: &ProbeStage, gates: &[ProbeBool], alias_col: bool) {
+fn write_stage_body(
+    w: &mut SqlWriter,
+    stage: &ProbeStage,
+    gates: &[ProbeBool],
+    mode: StageEmitMode,
+) {
+    write_stage_body_impl(w, stage, None, gates, mode);
+}
+
+type StageProbeTuple<'a> = (
+    &'a [(usize, ProbeBool)],
+    &'a [CorrelatedLateral],
+    &'a [ProbeBool],
+);
+
+fn pick_stage_probes<'a>(
+    probes_override: Option<&'a [(usize, ProbeBool)]>,
+    stage_probes: &'a [(usize, ProbeBool)],
+    stage_lats: &'a [CorrelatedLateral],
+    gates: &'a [ProbeBool],
+) -> StageProbeTuple<'a> {
+    match probes_override {
+        Some(ov) => (ov, &[], &[]),
+        None => (stage_probes, stage_lats, gates),
+    }
+}
+
+fn write_stage_body_impl(
+    w: &mut SqlWriter,
+    stage: &ProbeStage,
+    probes_override: Option<&[(usize, ProbeBool)]>,
+    gates: &[ProbeBool],
+    mode: StageEmitMode,
+) {
     match stage {
         ProbeStage::FlatSelect {
             stmt,
             probes,
+            laterals,
+            qualify,
             wrap_base,
             wrapped_joins,
         } => write_flat_select_stage(
             w,
             stmt,
-            probes,
-            gates,
-            (*wrap_base, wrapped_joins),
-            alias_col,
+            pick_stage_probes(probes_override, probes, laterals, gates),
+            (*qualify, *wrap_base, wrapped_joins),
+            mode,
         ),
         ProbeStage::GroupedSelect {
             stmt,
             probes,
+            laterals,
             qualify,
-        } => write_grouped_stage(w, stmt, probes, gates, (*qualify, alias_col)),
+        } => write_grouped_stage(
+            w,
+            stmt,
+            pick_stage_probes(probes_override, probes, laterals, gates),
+            *qualify,
+            mode,
+        ),
         ProbeStage::WindowQualify {
             stmt,
             probes,
+            laterals,
             qualify,
-        } => write_window_stage(w, stmt, probes, gates, (*qualify, alias_col)),
+        } => write_window_stage(
+            w,
+            stmt,
+            pick_stage_probes(probes_override, probes, laterals, gates),
+            *qualify,
+            mode,
+        ),
         ProbeStage::BoundedProj {
             stmt,
             probes,
+            laterals,
             qualify,
             apply_limit,
-        } => write_bounded_stage(w, stmt, probes, gates, (*qualify, *apply_limit, alias_col)),
-        ProbeStage::DirectBools { probes } => write_direct_bools(w, probes, gates, alias_col),
+        } => write_bounded_stage(
+            w,
+            stmt,
+            pick_stage_probes(probes_override, probes, laterals, gates),
+            (*qualify, *apply_limit),
+            mode,
+        ),
+        ProbeStage::DirectBools { probes } => {
+            let (p, _, g) = pick_stage_probes(probes_override, probes, &[], gates);
+            write_direct_bools(w, p, g, mode);
+        }
         ProbeStage::DmlFilter {
             schema,
             table,
             table_alias,
             extra_tables,
             probes,
+            laterals,
             qualify,
         } => {
             let prev_schema = w.replace_default_schema(schema.clone());
-            write_filter_array_header(w, probes, gates, *qualify, alias_col);
+            let picked = pick_stage_probes(probes_override, probes, laterals, gates);
+            write_filter_array_header(w, picked, *qualify, mode);
             w.push_str("\nFROM ");
             w.push_str(&qualify_table(schema.as_deref(), table));
             if let Some(alias) = table_alias {
@@ -2053,11 +2291,13 @@ fn write_stage_body(w: &mut SqlWriter, stage: &ProbeStage, gates: &[ProbeBool], 
                 w.push_str(&quote_ident(alias));
             }
             crate::emit::write_from_tables(w, ", ", extra_tables);
+            write_correlated_laterals(w, picked.1, *qualify);
             w.default_schema = prev_schema;
         }
         ProbeStage::DmlCustomCtes {
             from_sql,
             probes,
+            laterals,
             qualify,
             table_aliases,
             default_schema,
@@ -2065,8 +2305,10 @@ fn write_stage_body(w: &mut SqlWriter, stage: &ProbeStage, gates: &[ProbeBool], 
         } => {
             let prev_schema = w.replace_default_schema(default_schema.clone());
             let prev_aliases = std::mem::replace(&mut w.table_aliases, table_aliases.clone());
-            write_filter_array_header(w, probes, gates, *qualify, alias_col);
+            let picked = pick_stage_probes(probes_override, probes, laterals, gates);
+            write_filter_array_header(w, picked, *qualify, mode);
             crate::coverage::probe_dml::write_custom_from(w, from_sql);
+            write_correlated_laterals(w, picked.1, *qualify);
             w.table_aliases = prev_aliases;
             w.default_schema = prev_schema;
         }
@@ -2077,7 +2319,7 @@ fn write_direct_bools(
     w: &mut SqlWriter,
     probes: &[(usize, ProbeBool)],
     gates: &[ProbeBool],
-    alias_col: bool,
+    mode: StageEmitMode,
 ) {
     w.push_str("SELECT ");
     if probes.is_empty() {
@@ -2087,37 +2329,59 @@ fn write_direct_bools(
         w.write_sep(probes, ", ", |w, (_, pb)| write_probe_bool(w, pb, false));
         w.push_str("]");
     }
-    if alias_col {
-        w.push_str(" AS b");
+    if let Some(alias) = mode.col_alias {
+        w.push_str(" AS ");
+        w.push_str(alias);
     }
     if !gates.is_empty() {
         w.push_str(", ARRAY[");
         w.write_sep(gates, ", ", |w, pb| write_probe_bool(w, pb, false));
-        w.push_str("] AS g");
+        w.push_str("] AS ");
+        w.push_str(mode.gate_alias);
     }
 }
 
 fn write_filter_array_header(
     w: &mut SqlWriter,
-    probes: &[(usize, ProbeBool)],
-    gates: &[ProbeBool],
+    items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
     qualify: bool,
-    alias_col: bool,
+    mode: StageEmitMode,
 ) {
+    let (probes, laterals, gates) = items;
     w.push_str("SELECT ");
-    if probes.is_empty() {
+    let has_laterals = laterals.iter().any(|l| !l.branch_indices.is_empty());
+    if probes.is_empty() && !has_laterals {
         w.push_str("ARRAY[]::boolean[]");
     } else {
         w.push_str("ARRAY[\n  ");
-        w.write_sep(probes, ",\n  ", |w, (_, pb)| {
+        let mut first = true;
+        for (_, pb) in probes {
+            if !first {
+                w.push_str(",\n  ");
+            }
+            first = false;
             w.push_str("count(*) FILTER (WHERE ");
             write_probe_bool(w, pb, qualify);
             w.push_str(") > 0");
-        });
+        }
+        for (li, lat) in laterals.iter().enumerate() {
+            for slot in 1..=lat.branch_indices.len() {
+                if !first {
+                    w.push_str(",\n  ");
+                }
+                first = false;
+                w.push_str("coalesce(bool_or(_cov_lat");
+                w.sql.push_str(w.itoa_buf.format(li));
+                w.push_str("._cov_b[");
+                w.sql.push_str(w.itoa_buf.format(slot));
+                w.push_str("]), false)");
+            }
+        }
         w.push_str("\n]");
     }
-    if alias_col {
-        w.push_str(" AS b");
+    if let Some(alias) = mode.col_alias {
+        w.push_str(" AS ");
+        w.push_str(alias);
     }
     if !gates.is_empty() {
         w.push_str(", ARRAY[\n  ");
@@ -2126,24 +2390,149 @@ fn write_filter_array_header(
             write_probe_bool(w, pb, qualify);
             w.push_str(") > 0");
         });
-        w.push_str("\n] AS g");
+        w.push_str("\n] AS ");
+        w.push_str(mode.gate_alias);
+    }
+}
+
+fn write_correlated_laterals(w: &mut SqlWriter, laterals: &[CorrelatedLateral], qualify: bool) {
+    for (idx, lat) in laterals.iter().enumerate() {
+        w.push_str("\nLEFT JOIN LATERAL ");
+        if lat.guards.is_empty() {
+            w.with_indented_parens(|w| {
+                write_correlated_lateral_plan(w, &lat.plan, StageEmitMode::LATERAL_TABLE);
+            });
+        } else {
+            // Gate correlated evaluation inside a short-circuiting CASE SubPlan so PostgreSQL
+            // never scans the inner relation for outer rows filtered out by earlier predicates
+            // (`LEFT JOIN LATERAL (...) ON <guard>` runs the lateral before the join filter).
+            w.with_indented_parens(|w| {
+                w.push_str("SELECT CASE WHEN ");
+                write_lateral_guards(w, &lat.guards, qualify);
+                w.push_str(" THEN ");
+                w.with_indented_parens(|w| {
+                    write_correlated_lateral_plan(w, &lat.plan, StageEmitMode::LATERAL_SCALAR);
+                });
+                w.push_str(" END AS _cov_b");
+            });
+        }
+        w.push_str(" AS _cov_lat");
+        w.sql.push_str(w.itoa_buf.format(idx));
+        w.push_str(" ON TRUE");
+    }
+}
+
+fn write_lateral_guards(w: &mut SqlWriter, guards: &[ProbeBool], qualify: bool) {
+    w.push_str("(");
+    match guards {
+        [single] => write_probe_bool(w, single, qualify),
+        many => write_probe_bool(w, &ProbeBool::guarded(many, ProbeBool::True), qualify),
+    }
+    w.push_str(")");
+}
+
+fn write_correlated_lateral_plan(w: &mut SqlWriter, plan: &ProbePlan, mode: StageEmitMode) {
+    let prev_cte_len = w.cte_names.len();
+    if !plan.user_ctes.is_empty() {
+        let any_recursive = plan.user_ctes.iter().any(|c| c.recursive);
+        w.push_str(if any_recursive {
+            "WITH RECURSIVE "
+        } else {
+            "WITH "
+        });
+        for cte in &plan.user_ctes {
+            w.cte_names.push(cte.name.clone());
+        }
+        for (idx, cte) in plan.user_ctes.iter().enumerate() {
+            if idx > 0 {
+                w.push_str(",\n");
+            }
+            write_user_cte(w, cte);
+        }
+        w.push_str("\n");
+    }
+    if plan.stages.len() == 1 && plan.stages[0].gates.is_empty() && plan.stages[0].guard.is_none() {
+        write_stage_body(w, &plan.stages[0].stage, &[], mode);
+        w.cte_names.truncate(prev_cte_len);
+        return;
+    }
+    w.push_str("SELECT ");
+    for idx in 0..plan.stages.len() {
+        if idx > 0 {
+            w.push_str(" || ");
+        }
+        w.push_str("_cov_lp");
+        w.sql.push_str(w.itoa_buf.format(idx));
+        w.push_str("._cov_b");
+    }
+    if let Some(alias) = mode.col_alias {
+        w.push_str(" AS ");
+        w.push_str(alias);
+    }
+    for (idx, ps) in plan.stages.iter().enumerate() {
+        w.push_str(if idx == 0 {
+            "\nFROM LATERAL "
+        } else {
+            "\nCROSS JOIN LATERAL "
+        });
+        w.with_indented_parens(|w| match ps.guard {
+            Some((src_idx, slot)) => {
+                write_guarded_lateral_stage(w, &ps.stage, &ps.gates, src_idx, slot);
+            }
+            None => write_stage_body(w, &ps.stage, &ps.gates, StageEmitMode::LATERAL_TABLE),
+        });
+        w.push_str(" AS _cov_lp");
+        w.sql.push_str(w.itoa_buf.format(idx));
+    }
+    w.cte_names.truncate(prev_cte_len);
+}
+
+fn write_guarded_lateral_stage(
+    w: &mut SqlWriter,
+    stage: &ProbeStage,
+    gates: &[ProbeBool],
+    src_idx: usize,
+    slot: usize,
+) {
+    let n_probes = stage.probe_count();
+    let n_gates = gates.len();
+    w.push_str("SELECT CASE WHEN _cov_lp");
+    w.sql.push_str(w.itoa_buf.format(src_idx));
+    w.push_str("._cov_g[");
+    w.sql.push_str(w.itoa_buf.format(slot));
+    w.push_str("] THEN ");
+    w.with_indented_parens(|w| {
+        write_stage_body(w, stage, &[], StageEmitMode::LATERAL_SCALAR);
+    });
+    w.push_str(" ELSE ");
+    write_false_bool_array(w, n_probes);
+    w.push_str(" END AS _cov_b");
+    if n_gates > 0 {
+        w.push_str(",\n  CASE WHEN _cov_lp");
+        w.sql.push_str(w.itoa_buf.format(src_idx));
+        w.push_str("._cov_g[");
+        w.sql.push_str(w.itoa_buf.format(slot));
+        w.push_str("] THEN ");
+        w.with_indented_parens(|w| write_stage_gates_only(w, stage, gates, true));
+        w.push_str(" ELSE ");
+        write_false_bool_array(w, n_gates);
+        w.push_str(" END AS _cov_g");
     }
 }
 
 fn write_flat_select_stage(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
-    probes: &[(usize, ProbeBool)],
-    gates: &[ProbeBool],
-    wraps: (bool, &[bool]),
-    alias_col: bool,
+    items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
+    layout: (bool, bool, &[bool]),
+    mode: StageEmitMode,
 ) {
-    let (wrap_base, wrapped_joins) = wraps;
+    let (_, laterals, _) = items;
+    let (qualify, wrap_base, wrapped_joins) = layout;
     let prev_schema = w.replace_default_schema(stmt.schema.clone());
-    let qualify =
-        !stmt.joins.is_empty() || stmt.table_alias.is_some() || stmt.unnest_from.is_some();
-    write_filter_array_header(w, probes, gates, qualify, alias_col);
+    write_filter_array_header(w, items, qualify, mode);
     write_from_and_joins(w, stmt, wrap_base, wrapped_joins);
+    write_correlated_laterals(w, laterals, qualify);
     w.default_schema = prev_schema;
 }
 
@@ -2278,24 +2667,47 @@ fn write_join_condition_only(w: &mut SqlWriter, j: &JoinClause) {
     }
 }
 
-fn write_outer_col_agg(w: &mut SqlWriter, count: usize, gate_count: usize, alias_col: bool) {
+fn write_outer_col_agg(
+    w: &mut SqlWriter,
+    count: usize,
+    laterals: &[CorrelatedLateral],
+    gate_count: usize,
+    mode: StageEmitMode,
+) {
     w.push_str("SELECT ");
-    if count == 0 {
+    let has_laterals = laterals.iter().any(|l| !l.branch_indices.is_empty());
+    if count == 0 && !has_laterals {
         w.push_str("ARRAY[]::boolean[]");
     } else {
         w.push_str("ARRAY[");
+        let mut first = true;
         for i in 0..count {
-            if i > 0 {
+            if !first {
                 w.push_str(", ");
             }
+            first = false;
             w.push_str("count(*) FILTER (WHERE _c");
             w.sql.push_str(w.itoa_buf.format(i));
             w.push_str(") > 0");
         }
+        for (li, lat) in laterals.iter().enumerate() {
+            for slot in 1..=lat.branch_indices.len() {
+                if !first {
+                    w.push_str(", ");
+                }
+                first = false;
+                w.push_str("coalesce(bool_or(_l");
+                w.sql.push_str(w.itoa_buf.format(li));
+                w.push_str("[");
+                w.sql.push_str(w.itoa_buf.format(slot));
+                w.push_str("]), false)");
+            }
+        }
         w.push_str("]");
     }
-    if alias_col {
-        w.push_str(" AS b");
+    if let Some(alias) = mode.col_alias {
+        w.push_str(" AS ");
+        w.push_str(alias);
     }
     if gate_count > 0 {
         w.push_str(", ARRAY[");
@@ -2307,17 +2719,22 @@ fn write_outer_col_agg(w: &mut SqlWriter, count: usize, gate_count: usize, alias
             w.sql.push_str(w.itoa_buf.format(i));
             w.push_str(") > 0");
         }
-        w.push_str("] AS g");
+        w.push_str("] AS ");
+        w.push_str(mode.gate_alias);
     }
-    w.push_str("\nFROM ");
+    w.push_str(if mode.in_lateral {
+        "\nFROM LATERAL "
+    } else {
+        "\nFROM "
+    });
 }
 
 fn write_inner_probe_cols_aliased(
     w: &mut SqlWriter,
-    probes: &[(usize, ProbeBool)],
-    gates: &[ProbeBool],
+    items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
     qualify: bool,
 ) {
+    let (probes, laterals, gates) = items;
     let mut first = true;
     for (idx, (_, pb)) in probes.iter().enumerate() {
         if !first {
@@ -2339,6 +2756,27 @@ fn write_inner_probe_cols_aliased(
         w.push_str(") AS _g");
         w.sql.push_str(w.itoa_buf.format(idx));
     }
+    for (idx, lat) in laterals.iter().enumerate() {
+        if !first {
+            w.push_str(", ");
+        }
+        first = false;
+        if lat.guards.is_empty() {
+            w.with_indented_parens(|w| {
+                write_correlated_lateral_plan(w, &lat.plan, StageEmitMode::LATERAL_SCALAR);
+            });
+        } else {
+            w.push_str("CASE WHEN ");
+            write_lateral_guards(w, &lat.guards, qualify);
+            w.push_str(" THEN ");
+            w.with_indented_parens(|w| {
+                write_correlated_lateral_plan(w, &lat.plan, StageEmitMode::LATERAL_SCALAR);
+            });
+            w.push_str(" ELSE NULL END");
+        }
+        w.push_str(" AS _l");
+        w.sql.push_str(w.itoa_buf.format(idx));
+    }
 }
 
 fn needs_ungrouped_agg_anchor(stmt: &SelectStmt) -> bool {
@@ -2348,17 +2786,17 @@ fn needs_ungrouped_agg_anchor(stmt: &SelectStmt) -> bool {
 fn write_grouped_stage(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
-    probes: &[(usize, ProbeBool)],
-    gates: &[ProbeBool],
-    flags: (bool, bool),
+    items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
+    qualify: bool,
+    mode: StageEmitMode,
 ) {
-    let (qualify, alias_col) = flags;
+    let (probes, laterals, gates) = items;
     let prev_schema = w.replace_default_schema(stmt.schema.clone());
-    write_outer_col_agg(w, probes.len(), gates.len(), alias_col);
+    write_outer_col_agg(w, probes.len(), laterals, gates.len(), mode);
     w.with_indented_parens(|w| {
         w.with_group_by_expr_cache(&stmt.group_by, |w| {
             w.push_str("SELECT ");
-            write_inner_probe_cols_aliased(w, probes, gates, qualify);
+            write_inner_probe_cols_aliased(w, items, qualify);
             if needs_ungrouped_agg_anchor(stmt) {
                 w.push_str(", count(*) AS _cov_agg_anchor");
             }
@@ -2377,17 +2815,17 @@ fn write_grouped_stage(
 fn write_window_stage(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
-    probes: &[(usize, ProbeBool)],
-    gates: &[ProbeBool],
-    flags: (bool, bool),
+    items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
+    qualify: bool,
+    mode: StageEmitMode,
 ) {
-    let (qualify, alias_col) = flags;
+    let (probes, laterals, gates) = items;
     let prev_schema = w.replace_default_schema(stmt.schema.clone());
-    write_outer_col_agg(w, probes.len(), gates.len(), alias_col);
+    write_outer_col_agg(w, probes.len(), laterals, gates.len(), mode);
     w.with_indented_parens(|w| {
         w.with_group_by_expr_cache(&stmt.group_by, |w| {
             w.push_str("SELECT ");
-            write_inner_probe_cols_aliased(w, probes, gates, qualify);
+            write_inner_probe_cols_aliased(w, items, qualify);
             if needs_ungrouped_agg_anchor(stmt) {
                 w.push_str(", count(*) AS _cov_agg_anchor");
             }
@@ -2410,25 +2848,25 @@ fn write_window_stage(
 fn write_bounded_stage(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
-    probes: &[(usize, ProbeBool)],
-    gates: &[ProbeBool],
-    flags: (bool, bool, bool),
+    items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
+    flags: (bool, bool),
+    mode: StageEmitMode,
 ) {
-    let (qualify, apply_limit, alias_col) = flags;
+    let (probes, laterals, gates) = items;
+    let (qualify, apply_limit) = flags;
     let prev_schema = w.replace_default_schema(stmt.schema.clone());
-    write_outer_col_agg(w, probes.len(), gates.len(), alias_col);
+    write_outer_col_agg(w, probes.len(), laterals, gates.len(), mode);
     w.with_indented_parens(|w| {
         if let Some(qualify_expr) = &stmt.qualify {
             write_bounded_with_qualify(
                 w,
                 stmt,
                 qualify_expr,
-                probes,
-                gates,
-                (qualify, apply_limit),
+                items,
+                (qualify, apply_limit, mode.in_lateral),
             );
         } else {
-            write_bounded_select_inner(w, stmt, probes, gates, (qualify, apply_limit));
+            write_bounded_select_inner(w, stmt, items, (qualify, apply_limit));
         }
     });
     w.push_str(" AS _cov_b");
@@ -2459,11 +2897,11 @@ fn write_bounded_with_qualify(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
     qualify_expr: &Expr,
-    probes: &[(usize, ProbeBool)],
-    gates: &[ProbeBool],
-    flags: (bool, bool),
+    items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
+    flags: (bool, bool, bool),
 ) {
-    let (qualify, apply_limit) = flags;
+    let (probes, laterals, gates) = items;
+    let (qualify, apply_limit, in_lateral) = flags;
     let inlined_q = inline_select_aliases(qualify_expr, &stmt.items);
     let distinct_on = match stmt.items.first() {
         Some(SelectItem::Distinct(on)) if !on.is_empty() => Some(on.as_slice()),
@@ -2500,14 +2938,19 @@ fn write_bounded_with_qualify(
     write_qualify_outer_head(
         w,
         probes.len(),
+        laterals.len(),
         gates.len(),
         distinct_on.filter(|_| apply_limit),
     );
-    w.push_str("\nFROM ");
+    w.push_str(if in_lateral {
+        "\nFROM LATERAL "
+    } else {
+        "\nFROM "
+    });
     w.with_indented_parens(|w| {
         w.with_group_by_expr_cache(&stmt.group_by, |w| {
             w.push_str("SELECT ");
-            write_inner_probe_cols_aliased(w, probes, gates, qualify);
+            write_inner_probe_cols_aliased(w, items, qualify);
             for (alias, expr) in &extra {
                 w.push_str(", ");
                 w.write_expr(expr, 0, qualify);
@@ -2554,6 +2997,7 @@ fn write_bounded_with_qualify(
 fn write_qualify_outer_head(
     w: &mut SqlWriter,
     probe_len: usize,
+    lateral_len: usize,
     gate_len: usize,
     distinct_on: Option<&[Expr]>,
 ) {
@@ -2587,13 +3031,20 @@ fn write_qualify_outer_head(
         w.push_str("_g");
         w.sql.push_str(w.itoa_buf.format(idx));
     }
+    for idx in 0..lateral_len {
+        if !first {
+            w.push_str(", ");
+        }
+        first = false;
+        w.push_str("_l");
+        w.sql.push_str(w.itoa_buf.format(idx));
+    }
 }
 
 fn write_bounded_select_inner(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
-    probes: &[(usize, ProbeBool)],
-    gates: &[ProbeBool],
+    items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
     flags: (bool, bool),
 ) {
     let (qualify, apply_limit) = flags;
@@ -2617,7 +3068,7 @@ fn write_bounded_select_inner(
             }
         }
         w.push_str(" ");
-        write_inner_probe_cols_aliased(w, probes, gates, qualify);
+        write_inner_probe_cols_aliased(w, items, qualify);
         if is_plain_distinct && has_bounds {
             write_distinct_order_items(w, &stmt.items, qualify);
         }

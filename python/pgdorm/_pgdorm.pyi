@@ -103,6 +103,7 @@ type _ReturningKind = Literal["col", "old", "new", "merge_action", "expr"]
 type _InsertValueKind = Literal["param", "currval", "param_slot", "expr"]
 type _OnConflictAction = Literal["do_nothing", "do_update", "do_select"]
 type _MergeSourceKind = Literal["table", "select", "unnest"]
+type _MergeClauseKind = Literal["matched", "not_matched", "not_matched_by_source"]
 type _MergeClauseAction = Literal["update", "insert", "delete", "do_nothing"]
 type _SqlBranchKind = Literal[
     "where_clause",
@@ -1257,9 +1258,11 @@ class _MergeAssignSpecProto(Protocol):
 
 class _MergeClauseCompileSpecProto(Protocol):
     @property
-    def matched(self) -> bool: ...
+    def kind(self) -> _MergeClauseKind: ...
     @property
     def action(self) -> _MergeClauseAction: ...
+    @property
+    def condition(self) -> RustExpr | None: ...
     @property
     def assignments(self) -> Sequence[_MergeAssignSpecProto]: ...
     @property

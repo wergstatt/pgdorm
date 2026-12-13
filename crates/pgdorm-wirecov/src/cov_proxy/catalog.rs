@@ -19,6 +19,8 @@ use pgdorm_wire::observer::FlushHooks;
 use pgdorm_wire::row::{ColumnMeta, PgRow, QueryResult};
 use pgdorm_wire::tx::control_query;
 
+pub(crate) const PG_SYSTEM_NOT_NULL_COLS: [&str; 4] = ["ctid", "xmin", "xmax", "tableoid"];
+
 pub(crate) const CATALOG_COLS_SQL: &str = "\
 SELECT n.nspname::text, c.relname::text, pg_table_is_visible(c.oid), \
 a.attname::text, a.attnotnull, \
@@ -31,9 +33,10 @@ JOIN pg_catalog.pg_type t ON t.oid = a.atttypid \
 LEFT JOIN pg_catalog.pg_index i ON i.indrelid = c.oid AND i.indisprimary \
 WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') \
 AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
-AND a.attnum > 0 AND NOT a.attisdropped \
-AND (a.attnotnull OR t.typtype IN ('r', 'm')) \
-ORDER BY n.nspname, c.relname, is_pk DESC, a.attnum ASC";
+AND NOT a.attisdropped \
+AND ((a.attnum > 0 AND (a.attnotnull OR t.typtype IN ('r', 'm'))) \
+  OR a.attname IN ('ctid', 'xmin', 'xmax', 'tableoid')) \
+ORDER BY n.nspname, c.relname, is_pk DESC, (a.attnum > 0) DESC, a.attnum ASC";
 
 pub(crate) const CATALOG_COLS_WITH_SYS_SQL: &str = "\
 SELECT n.nspname::text, c.relname::text, pg_table_is_visible(c.oid), \
@@ -46,9 +49,10 @@ JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid \
 JOIN pg_catalog.pg_type t ON t.oid = a.atttypid \
 LEFT JOIN pg_catalog.pg_index i ON i.indrelid = c.oid AND i.indisprimary \
 WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') \
-AND a.attnum > 0 AND NOT a.attisdropped \
-AND (a.attnotnull OR t.typtype IN ('r', 'm')) \
-ORDER BY n.nspname, c.relname, is_pk DESC, a.attnum ASC";
+AND NOT a.attisdropped \
+AND ((a.attnum > 0 AND (a.attnotnull OR t.typtype IN ('r', 'm'))) \
+  OR a.attname IN ('ctid', 'xmin', 'xmax', 'tableoid')) \
+ORDER BY n.nspname, c.relname, is_pk DESC, (a.attnum > 0) DESC, a.attnum ASC";
 
 pub(crate) const fn catalog_cols_sql(include_pg_catalog: bool) -> &'static str {
     if include_pg_catalog {
@@ -99,8 +103,15 @@ pub(crate) fn build_schema_nullability(
     let mut not_null_cols: HashMap<String, Vec<String>> = HashMap::new();
     let mut range_cols: HashMap<String, Vec<String>> = HashMap::new();
 
+    let mut seen_tables: Vec<(String, String, bool)> = Vec::new();
     for row in col_rows {
         let qualified = format!("{}.{}", row.schema, row.table);
+        if !seen_tables
+            .iter()
+            .any(|(q, _, v)| q == &qualified && *v == row.is_visible)
+        {
+            seen_tables.push((qualified.clone(), row.table.clone(), row.is_visible));
+        }
         if row.not_null {
             push_unique(
                 not_null_cols.entry(qualified.clone()).or_default(),
@@ -120,6 +131,18 @@ pub(crate) fn build_schema_nullability(
                     range_cols.entry(row.table.clone()).or_default(),
                     &row.column,
                 );
+            }
+        }
+    }
+    for (qualified, bare, is_visible) in seen_tables {
+        let q_entry = not_null_cols.entry(qualified).or_default();
+        for sys_col in PG_SYSTEM_NOT_NULL_COLS {
+            push_unique(q_entry, sys_col);
+        }
+        if is_visible {
+            let b_entry = not_null_cols.entry(bare).or_default();
+            for sys_col in PG_SYSTEM_NOT_NULL_COLS {
+                push_unique(b_entry, sys_col);
             }
         }
     }
@@ -501,6 +524,12 @@ mod tests {
         );
         let nn = build_schema_nullability(&col_rows, &func_rows, Some(&ov));
         assert_eq!(nn.first_not_null_col(None, "booking"), Some("booking_id"));
+        for sys_col in PG_SYSTEM_NOT_NULL_COLS {
+            assert!(nn.is_col_not_null(None, "booking", sys_col));
+            assert!(nn.is_col_not_null(Some("public"), "booking", sys_col));
+            assert!(nn.is_col_not_null(Some("hidden"), "secret", sys_col));
+            assert!(!nn.is_col_not_null(None, "secret", sys_col));
+        }
         assert!(nn.is_col_range(None, "booking", "stay_period"));
         assert!(nn.is_col_not_null(Some("hidden"), "secret", "secret_id"));
         assert!(!nn.is_col_not_null(None, "secret", "secret_id"));

@@ -1062,3 +1062,122 @@ async def test_sql_coverage_proxy_concurrency_ddl_cancel_and_shutdown_live(
     assert proxy.stats().connections_active == 0
     await c1.close()
     await c2.close()
+
+
+async def test_proxy_like_escape_system_cols_correlated_and_merge_by_source(
+    dorm_db: TestDB,
+) -> None:
+    d1, _d2 = await dorm_db.all(
+        pg.insert_many(
+            Dormitory,
+            [
+                Dormitory(
+                    code="LX1",
+                    name="100% Sunny",
+                    city="Lisbon",
+                    country="PT",
+                    timezone="Europe/Lisbon",
+                    city_tax=Decimal("2.00"),
+                    opened_on=date(2024, 5, 1),
+                ),
+                Dormitory(
+                    code="LX2",
+                    name="Plain Camp",
+                    city="Porto",
+                    country="PT",
+                    timezone="Europe/Lisbon",
+                    city_tax=Decimal("2.00"),
+                    opened_on=date(2024, 5, 1),
+                ),
+            ],
+        ).returning(Dormitory)
+    )
+    await dorm_db.one(
+        pg.insert(Room)
+        .values(
+            Room(
+                dormitory_id=d1.dormitory_id,
+                number="101",
+                floor=2,
+                room_category_type_id=RoomCategory.BUNK,
+                max_guests=4,
+            )
+        )
+        .returning(Room)
+    )
+
+    async with SqlCoverageProxy(dorm_db.dsn) as proxy:
+        # Verify raw wire queries: LIKE ESCAPE, ctid/xmin, correlated EXISTS, and MERGE BY SOURCE.
+        client = await _RawWireClient.connect(proxy.listen_host, proxy.listen_port, dorm_db.dsn)
+        try:
+            await client.simple(
+                f'SET search_path TO "{Dormitory.__pg_schema__}", "{Room.__pg_schema__}"'
+            )
+            # 1. LIKE ... ESCAPE + system column xmin (NOT NULL -> no unknown branch).
+            frames1 = await client.simple(
+                "SELECT code FROM dormitory "
+                "WHERE name LIKE '100!%%' ESCAPE '!' AND xmin::text <> '0'"
+            )
+            assert not any(t == b"E" for t, _ in frames1), frames1
+            # 2. Correlated EXISTS inner predicate covered live through wire proxy.
+            frames2 = await client.simple(
+                "SELECT d.code FROM dormitory d WHERE EXISTS "
+                "(SELECT 1 FROM room r WHERE r.dormitory_id = d.dormitory_id AND r.floor > 1)"
+            )
+            assert not any(t == b"E" for t, _ in frames2), frames2
+            # 3. MERGE ... WHEN NOT MATCHED BY SOURCE + conditional WHEN MATCHED AND ...
+            frames3 = await client.simple(
+                "MERGE INTO dormitory AS t "
+                "USING (SELECT 'LX1'::text AS code, 'Updated'::text AS name) AS s "
+                "ON t.code = s.code "
+                "WHEN MATCHED AND s.name <> '' THEN UPDATE SET name = s.name "
+                "WHEN NOT MATCHED BY SOURCE AND t.code = 'LX2' THEN UPDATE SET name = 'Archived'"
+            )
+            assert not any(t == b"E" for t, _ in frames3), frames3
+            # 4. Two correlated LEFT JOIN LATERAL (WITH _lim AS (... LIMIT 1) ...) in one query.
+            frames4 = await client.simple(
+                "SELECT d.code, _inc_a.cnt, _inc_b.cnt "
+                "FROM dormitory AS d "
+                "LEFT JOIN LATERAL ("
+                "  WITH _lim AS ("
+                "    SELECT r.room_id FROM room AS r "
+                "    WHERE r.dormitory_id = d.dormitory_id AND r.floor > 1 LIMIT 1"
+                "  ) SELECT count(*) AS cnt FROM _lim"
+                ") AS _inc_a ON TRUE "
+                "LEFT JOIN LATERAL ("
+                "  WITH _lim AS ("
+                "    SELECT r.room_id FROM room AS r "
+                "    WHERE r.dormitory_id = d.dormitory_id AND r.max_guests >= 4 LIMIT 1"
+                "  ) SELECT count(*) AS cnt FROM _lim"
+                ") AS _inc_b ON TRUE"
+            )
+            assert not any(t == b"E" for t, _ in frames4), frames4
+        finally:
+            await client.close()
+
+        report = proxy.report()
+        assert proxy.stats().probe_errors == 0
+        assert report.unprobeable_queries == ()
+        # Correlated LATERAL (WITH _lim ...) queries probed both inner predicates with 0 errors.
+        lat_with_q = next(q for q in report.queries if "WITH _lim AS" in q.sql)
+        assert any("floor" in b.sql_fragment for b in lat_with_q.branches)
+        assert any("max_guests" in b.sql_fragment for b in lat_with_q.branches)
+        assert lat_with_q.coverage_pct > 0.0
+        # LIKE ... ESCAPE query had zero unknown branches on NOT NULL `name` & `xmin`.
+        like_q = next(q for q in report.queries if "ESCAPE" in q.sql)
+        assert all(b.outcome != "unknown" for b in like_q.branches)
+        # Correlated EXISTS covered inner `r.floor > $1`.
+        corr_q = next(q for q in report.queries if "EXISTS" in q.sql)
+        assert any("floor" in b.sql_fragment for b in corr_q.branches)
+        assert corr_q.coverage_pct > 0.0
+        # MERGE BY SOURCE covered both clause[0]:matched and clause[1]:not_matched_by_source.
+        merge_q = next(q for q in report.queries if "NOT MATCHED BY SOURCE" in q.sql)
+        merge_hits = {
+            b.outcome: bool((merge_q.hit_mask >> i) & 1)
+            for i, b in enumerate(merge_q.branches)
+            if b.kind == SqlBranchKind.MERGE_ARM
+        }
+        assert merge_hits["clause[0]:matched"] is True
+        assert merge_hits["clause[1]:not_matched_by_source"] is True
+        assert merge_hits["matched_fallthrough"] is False
+        assert merge_hits["not_matched_by_source_fallthrough"] is False

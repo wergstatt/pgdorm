@@ -196,17 +196,25 @@ pub(crate) fn render_expr_fragment(expr: &Expr, qualify: bool) -> String {
     w.sql
 }
 
-/// Per-stage accumulated probe booleans, reachability gates, and deferred uncorrelated subqueries.
+/// Correlated subquery discovered inside a stage expression, paired with its outer short-circuit guards.
+#[derive(Debug, Clone)]
+pub(crate) struct CorrelatedSubquery {
+    pub(crate) ast: QueryAst,
+    pub(crate) guards: Vec<ProbeBool>,
+}
+
+/// Per-stage accumulated probe booleans, reachability gates, and deferred subqueries.
 #[derive(Default)]
 pub(crate) struct StageProbes {
     pub(crate) probes: Vec<(usize, ProbeBool)>,
     pub(crate) gates: Vec<ProbeBool>,
     pub(crate) subqueries: Vec<(SelectStmt, Option<usize>)>,
+    pub(crate) correlated: Vec<CorrelatedSubquery>,
 }
 
 impl StageProbes {
     pub(crate) fn is_empty(&self) -> bool {
-        self.probes.is_empty() && self.gates.is_empty()
+        self.probes.is_empty() && self.gates.is_empty() && self.correlated.is_empty()
     }
 }
 
@@ -524,14 +532,34 @@ pub(crate) fn extract_expr_branches(
             extract_expr_branches(low, guards, ctx);
             extract_expr_branches(high, guards, ctx);
         }
+        Expr::LikeEscape {
+            expr,
+            pattern,
+            escape,
+            ..
+        } => {
+            extract_expr_branches(expr, guards, ctx);
+            extract_expr_branches(pattern, guards, ctx);
+            extract_expr_branches(escape, guards, ctx);
+        }
         Expr::Exists { subquery, .. } | Expr::ScalarSubquery(subquery) => {
-            if !is_subquery_correlated(subquery, ctx.env) {
+            if is_subquery_correlated(subquery, ctx.env) {
+                ctx.stage.correlated.push(CorrelatedSubquery {
+                    ast: QueryAst::Select(subquery.clone()),
+                    guards: guards.to_vec(),
+                });
+            } else {
                 record_uncorrelated_subquery(subquery, guards, ctx.stage);
             }
         }
         Expr::InSubquery { expr, subquery, .. } => {
             extract_expr_branches(expr, guards, ctx);
-            if !is_subquery_correlated(subquery, ctx.env) {
+            if is_subquery_correlated(subquery, ctx.env) {
+                ctx.stage.correlated.push(CorrelatedSubquery {
+                    ast: QueryAst::Select(subquery.clone()),
+                    guards: guards.to_vec(),
+                });
+            } else {
                 record_uncorrelated_subquery(subquery, guards, ctx.stage);
             }
         }
@@ -625,6 +653,16 @@ pub(crate) fn extract_agg_inner_branches(
             extract_agg_inner_branches(expr, where_guard, ctx);
             extract_agg_inner_branches(low, where_guard, ctx);
             extract_agg_inner_branches(high, where_guard, ctx);
+        }
+        Expr::LikeEscape {
+            expr,
+            pattern,
+            escape,
+            ..
+        } => {
+            extract_agg_inner_branches(expr, where_guard, ctx);
+            extract_agg_inner_branches(pattern, where_guard, ctx);
+            extract_agg_inner_branches(escape, where_guard, ctx);
         }
         Expr::Case { whens, else_expr } => {
             for (c, r) in whens {
@@ -828,6 +866,16 @@ pub(crate) fn expr_contains_aggregate(expr: &Expr) -> bool {
                 || expr_contains_aggregate(low)
                 || expr_contains_aggregate(high)
         }
+        Expr::LikeEscape {
+            expr,
+            pattern,
+            escape,
+            ..
+        } => {
+            expr_contains_aggregate(expr)
+                || expr_contains_aggregate(pattern)
+                || expr_contains_aggregate(escape)
+        }
         Expr::Case { whens, else_expr } => {
             whens
                 .iter()
@@ -870,6 +918,16 @@ pub(crate) fn expr_contains_window(expr: &Expr) -> bool {
         Expr::Between {
             expr, low, high, ..
         } => expr_contains_window(expr) || expr_contains_window(low) || expr_contains_window(high),
+        Expr::LikeEscape {
+            expr,
+            pattern,
+            escape,
+            ..
+        } => {
+            expr_contains_window(expr)
+                || expr_contains_window(pattern)
+                || expr_contains_window(escape)
+        }
         Expr::Case { whens, else_expr } => {
             whens
                 .iter()
@@ -981,6 +1039,25 @@ pub(crate) fn is_subquery_correlated(subquery: &SelectStmt, outer: &NullabilityE
     select_refs_outer(subquery, &scope)
 }
 
+/// Conservatively check whether any `QueryAst` (e.g. `JOIN LATERAL`) references the outer `env`.
+pub(crate) fn is_ast_correlated(ast: &QueryAst, outer: &NullabilityEnv<'_>) -> bool {
+    match ast {
+        QueryAst::Select(s) => is_subquery_correlated(s, outer),
+        QueryAst::SetOp(s) => {
+            is_ast_correlated(&s.left, outer) || is_ast_correlated(&s.right, outer)
+        }
+        QueryAst::With(w) => {
+            w.ctes.iter().any(|c| {
+                is_ast_correlated(&c.base, outer)
+                    || c.recursive_step
+                        .as_ref()
+                        .is_some_and(|(_, st)| is_ast_correlated(st, outer))
+            }) || is_ast_correlated(&w.main, outer)
+        }
+        _ => false,
+    }
+}
+
 fn ast_refs_outer(ast: &QueryAst, scope: &OuterRefScope<'_>) -> bool {
     match ast {
         QueryAst::Select(s) => select_refs_outer(s, scope),
@@ -1082,6 +1159,16 @@ fn expr_refs_outer(expr: &Expr, scope: &OuterRefScope<'_>, allow_alias: bool) ->
                 || expr_refs_outer(low, scope, allow_alias)
                 || expr_refs_outer(high, scope, allow_alias)
         }
+        Expr::LikeEscape {
+            expr,
+            pattern,
+            escape,
+            ..
+        } => {
+            expr_refs_outer(expr, scope, allow_alias)
+                || expr_refs_outer(pattern, scope, allow_alias)
+                || expr_refs_outer(escape, scope, allow_alias)
+        }
         Expr::Case { whens, else_expr } => {
             whens.iter().any(|(c, r)| {
                 expr_refs_outer(c, scope, allow_alias) || expr_refs_outer(r, scope, allow_alias)
@@ -1142,8 +1229,58 @@ pub(crate) fn rewrite_excluded_in_expr(expr: &Expr, src_alias: &str) -> Expr {
             table: Some(src_alias.to_owned()),
             name: col.clone(),
         }),
+        Expr::Exists { subquery, negated } => Some(Expr::Exists {
+            subquery: Box::new(rewrite_excluded_in_select(subquery, src_alias)),
+            negated: *negated,
+        }),
+        Expr::ScalarSubquery(subquery) => Some(Expr::ScalarSubquery(Box::new(
+            rewrite_excluded_in_select(subquery, src_alias),
+        ))),
+        Expr::InSubquery {
+            expr,
+            subquery,
+            negated,
+        } => Some(Expr::InSubquery {
+            expr: Box::new(rewrite_excluded_in_expr(expr, src_alias)),
+            subquery: Box::new(rewrite_excluded_in_select(subquery, src_alias)),
+            negated: *negated,
+        }),
         _ => None,
     })
+}
+
+fn rewrite_excluded_in_select(s: &SelectStmt, src_alias: &str) -> SelectStmt {
+    SelectStmt {
+        items: s
+            .items
+            .iter()
+            .map(|item| match item {
+                SelectItem::Column(c) => SelectItem::Column(c.clone()),
+                SelectItem::Expr { expr, alias } => SelectItem::Expr {
+                    expr: rewrite_excluded_in_expr(expr, src_alias),
+                    alias: alias.clone(),
+                },
+                SelectItem::Distinct(es) => SelectItem::Distinct(
+                    es.iter()
+                        .map(|e| rewrite_excluded_in_expr(e, src_alias))
+                        .collect(),
+                ),
+            })
+            .collect(),
+        filter: s
+            .filter
+            .as_ref()
+            .map(|e| rewrite_excluded_in_expr(e, src_alias)),
+        having: s
+            .having
+            .as_ref()
+            .map(|e| rewrite_excluded_in_expr(e, src_alias)),
+        qualify: s
+            .qualify
+            .as_ref()
+            .map(|e| rewrite_excluded_in_expr(e, src_alias)),
+        ..s.clone()
+    }
 }
 
 /// Rewrite column references and optional `merge_action()` inside a `ProbeBool` for post-image `RETURNING` probes.
@@ -1221,6 +1358,19 @@ pub fn map_expr_leaves(expr: &Expr, f: &impl Fn(&Expr) -> Option<Expr>) -> Expr 
             low: Box::new(map_expr_leaves(low, f)),
             high: Box::new(map_expr_leaves(high, f)),
             negated: *negated,
+        },
+        Expr::LikeEscape {
+            expr,
+            pattern,
+            escape,
+            negated,
+            case_insensitive,
+        } => Expr::LikeEscape {
+            expr: Box::new(map_expr_leaves(expr, f)),
+            pattern: Box::new(map_expr_leaves(pattern, f)),
+            escape: Box::new(map_expr_leaves(escape, f)),
+            negated: *negated,
+            case_insensitive: *case_insensitive,
         },
         Expr::Case { whens, else_expr } => Expr::Case {
             whens: whens
@@ -1488,7 +1638,8 @@ fn subst_merge(s: &MergeStmt, slots: &HashMap<String, Value>) -> MergeStmt {
             .clauses
             .iter()
             .map(|c| MergeClause {
-                matched: c.matched,
+                kind: c.kind,
+                condition: c.condition.as_ref().map(|e| subst_expr(e, slots)),
                 action: match &c.action {
                     MergeAction::Update { sets } => MergeAction::Update {
                         sets: subst_merge_vals(sets, slots),
@@ -1643,6 +1794,19 @@ fn subst_expr(expr: &Expr, slots: &HashMap<String, Value>) -> Expr {
             low: Box::new(subst_expr(low, slots)),
             high: Box::new(subst_expr(high, slots)),
             negated: *negated,
+        },
+        Expr::LikeEscape {
+            expr,
+            pattern,
+            escape,
+            negated,
+            case_insensitive,
+        } => Expr::LikeEscape {
+            expr: Box::new(subst_expr(expr, slots)),
+            pattern: Box::new(subst_expr(pattern, slots)),
+            escape: Box::new(subst_expr(escape, slots)),
+            negated: *negated,
+            case_insensitive: *case_insensitive,
         },
         Expr::Case { whens, else_expr } => Expr::Case {
             whens: whens

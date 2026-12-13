@@ -91,6 +91,12 @@ impl Collector {
             Expr::InList { expr, list, .. } => self.all(std::iter::once(expr.as_ref()).chain(list)),
             Expr::Between {
                 expr, low, high, ..
+            }
+            | Expr::LikeEscape {
+                expr,
+                pattern: low,
+                escape: high,
+                ..
             } => self.all([expr.as_ref(), low, high]),
             Expr::Case { whens, else_expr } => {
                 self.all(

@@ -198,8 +198,9 @@ def _compile_merge_clause(tbl: type[Table], clause: MergeClause) -> MergeClauseC
         else []
     )
     return MergeClauseCompileSpec(
-        matched=clause.matched,
+        kind=clause.kind,
         action=clause.action,
+        condition=clause.condition,
         assignments=assigns,
         stamp_now_columns=touched,
     )

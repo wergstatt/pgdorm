@@ -396,6 +396,9 @@ fn collect_merge_tables(
         collect_expr_tables(tf, active_ctes, out);
     }
     for clause in &m.clauses {
+        if let Some(cond) = &clause.condition {
+            collect_expr_tables(cond, active_ctes, out);
+        }
         let vals = match &clause.action {
             MergeAction::Update { sets } => sets.as_slice(),
             MergeAction::Insert { columns } => columns.as_slice(),
@@ -535,6 +538,16 @@ fn collect_expr_tables(
             collect_expr_tables(expr, active_ctes, out);
             collect_expr_tables(low, active_ctes, out);
             collect_expr_tables(high, active_ctes, out);
+        }
+        Expr::LikeEscape {
+            expr,
+            pattern,
+            escape,
+            ..
+        } => {
+            collect_expr_tables(expr, active_ctes, out);
+            collect_expr_tables(pattern, active_ctes, out);
+            collect_expr_tables(escape, active_ctes, out);
         }
         Expr::Case { whens, else_expr } => {
             for (c, r) in whens {

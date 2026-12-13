@@ -271,4 +271,17 @@ fn referenced_functions_walks_window_filter_and_subqueries() {
         query_referenced_functions(&cte_ast),
         vec!["fn_left", "fn_right", "fn_set_ord", "fn_rec", "fn_main"]
     );
+
+    let like_esc = Expr::LikeEscape {
+        expr: Box::new(call("fn_like_lhs", vec![col(None, "name")])),
+        pattern: Box::new(call("fn_like_pat", vec![col(None, "pat")])),
+        escape: Box::new(call("fn_like_esc", vec![col(None, "esc")])),
+        negated: false,
+        case_insensitive: true,
+    };
+    assert_eq!(
+        referenced_functions(&like_esc),
+        vec!["fn_like_lhs", "fn_like_pat", "fn_like_esc"]
+    );
+    assert_eq!(referenced_columns(&like_esc), vec!["name", "pat", "esc"]);
 }

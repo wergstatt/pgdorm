@@ -80,8 +80,9 @@ class MergeAssignSpec:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MergeClauseCompileSpec:
-    matched: bool
+    kind: Literal["matched", "not_matched", "not_matched_by_source"]
     action: Literal["update", "insert", "delete", "do_nothing"]
+    condition: RustExpr | None = None
     assignments: Sequence[MergeAssignSpec] = ()
     stamp_now_columns: list[str] = field(default_factory=list)
 

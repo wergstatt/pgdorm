@@ -8,10 +8,10 @@ use pgdorm_compiler::{
     CteCycle, CteDef, CteMaterialized, CteSearch, DeleteStmt, Expr, ExtractField, FromTable,
     FuncExpr, FuncName, GroupByItem, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue,
     JoinClause, JoinCondition, JoinKind, LateralJsonbStmt, LockMode, MergeAction, MergeClause,
-    MergeReturningItem, MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy,
-    ProbeSkipReason, ProbeTiming, QueryAst, ReturningItem, RowLock, RowLockWait, SchemaNullability,
-    SearchOrder, SelectColumn, SelectItem, SelectStmt, SetOpKind, SetOpStmt, SqlBranchKind,
-    UnnestTable, UpdateStmt, UpdateValue, WindowSpec, WithStmt,
+    MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt, MergeValue, OnConflict,
+    OnConflictAction, OrderBy, ProbeSkipReason, ProbeTiming, QueryAst, ReturningItem, RowLock,
+    RowLockWait, SchemaNullability, SearchOrder, SelectColumn, SelectItem, SelectStmt, SetOpKind,
+    SetOpStmt, SqlBranchKind, UnnestTable, UpdateStmt, UpdateValue, WindowSpec, WithStmt,
 };
 use pgdorm_ir::{PgType, Value};
 
@@ -899,7 +899,8 @@ fn golden_dml_update_delete_insert_on_conflict_and_merge() {
         }),
         clauses: vec![
             MergeClause {
-                matched: true,
+                kind: MergeMatchKind::Matched,
+                condition: None,
                 action: MergeAction::Update {
                     sets: vec![(
                         "name".into(),
@@ -917,7 +918,8 @@ fn golden_dml_update_delete_insert_on_conflict_and_merge() {
                 },
             },
             MergeClause {
-                matched: false,
+                kind: MergeMatchKind::NotMatchedByTarget,
+                condition: None,
                 action: MergeAction::Insert {
                     columns: vec![
                         ("room_id".into(), MergeValue::SourceCol("room_id".into())),
@@ -1600,11 +1602,13 @@ fn slot_substitution_excluded_rewriting_and_stage_edge_cases() {
         target_filter: None,
         clauses: vec![
             MergeClause {
-                matched: true,
+                kind: MergeMatchKind::Matched,
+                condition: None,
                 action: MergeAction::Delete,
             },
             MergeClause {
-                matched: false,
+                kind: MergeMatchKind::NotMatchedByTarget,
+                condition: None,
                 action: MergeAction::DoNothing,
             },
         ],
@@ -1945,7 +1949,16 @@ fn soundness_3vl_nullability_and_short_circuit_gating() {
         },
     ];
     let p_corr = compile_coverage_probe(&QueryAst::Select(Box::new(corr_outer)), &schema).unwrap();
-    assert!(p_corr.branches.is_empty());
+    let pq_corr = &p_corr.probe_query.as_ref().unwrap().sql;
+    assert!(
+        pq_corr.contains("LEFT JOIN LATERAL") && pq_corr.contains("coalesce(bool_or("),
+        "correlated subqueries must be probed via LEFT JOIN LATERAL:\n{pq_corr}"
+    );
+    assert!(
+        !pq_corr.contains("_cov_p1"),
+        "correlated subqueries must not hoist standalone CTEs:\n{pq_corr}"
+    );
+    assert!(!p_corr.branches.is_empty());
 }
 
 #[test]
@@ -2532,7 +2545,8 @@ fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
     for clauses in [
         vec![
             MergeClause {
-                matched: true,
+                kind: MergeMatchKind::Matched,
+                condition: None,
                 action: MergeAction::Update {
                     sets: vec![
                         ("notes".into(), MergeValue::Expr(txt_p("VIP"))),
@@ -2541,17 +2555,20 @@ fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
                 },
             },
             MergeClause {
-                matched: false,
+                kind: MergeMatchKind::NotMatchedByTarget,
+                condition: None,
                 action: MergeAction::DoNothing,
             },
         ],
         vec![
             MergeClause {
-                matched: true,
+                kind: MergeMatchKind::Matched,
+                condition: None,
                 action: MergeAction::Delete,
             },
             MergeClause {
-                matched: false,
+                kind: MergeMatchKind::NotMatchedByTarget,
+                condition: None,
                 action: MergeAction::Insert {
                     columns: vec![("notes".into(), MergeValue::SourceCol("notes".into()))],
                 },
@@ -2559,11 +2576,13 @@ fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
         ],
         vec![
             MergeClause {
-                matched: true,
+                kind: MergeMatchKind::Matched,
+                condition: None,
                 action: MergeAction::DoNothing,
             },
             MergeClause {
-                matched: false,
+                kind: MergeMatchKind::NotMatchedByTarget,
+                condition: None,
                 action: MergeAction::DoNothing,
             },
         ],
@@ -4003,12 +4022,21 @@ fn coverage_cte_lateral_shadowing_dml_ctes_multiranges_and_xact_id_safety() {
         tag: None,
     }));
     let corr_probe = compile_coverage_probe(&with_corr, &schema).unwrap();
-    // Only outer WHERE_PREDICATE(EXISTS) (2) — correlated subquery must NOT be extracted standalone.
-    assert_eq!(corr_probe.branches.len(), 2);
+    // Outer WHERE_PREDICATE(EXISTS) (2) + inner correlated `booking.room_id = room.room_id` (3; CTE `room` is nullable).
+    assert_eq!(corr_probe.branches.len(), 5);
     assert!(corr_probe
         .branches
         .iter()
-        .all(|b| b.sql_fragment != "booking.room_id = room.room_id"));
+        .any(|b| b.sql_fragment == "booking.room_id = room.room_id"));
+    let corr_sql = &corr_probe.probe_query.as_ref().unwrap().sql;
+    assert!(
+        corr_sql.contains("LEFT JOIN LATERAL") && corr_sql.contains("_cov_lat0"),
+        "correlated CTE EXISTS must probe via LEFT JOIN LATERAL:\n{corr_sql}"
+    );
+    assert!(
+        !corr_sql.contains("_cov_p1"),
+        "correlated CTE EXISTS must not hoist standalone CTE:\n{corr_sql}"
+    );
 
     // Inner UNNEST FROM / JOIN inside uncorrelated subquery does not falsely mark it correlated.
     let mut inner_unnest_sub = base_select("booking");
@@ -4655,4 +4683,679 @@ fn unqualified_correlated_outer_columns_stay_inline_in_subquery_probes() {
     let p_rich =
         compile_coverage_probe(&QueryAst::Select(Box::new(tableless_outer)), &schema).unwrap();
     assert!(p_rich.probe_query.is_some());
+}
+
+#[test]
+fn correlated_subqueries_and_lateral_joins_emit_lateral_probes_across_stages() {
+    let schema = dorm_schema();
+    let i32_p = |v: i32| Expr::Param {
+        value: Value::Int4(v),
+        pg_type: PgType::Int4,
+    };
+    let txt_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+
+    // 1) Correlated EXISTS + IN subquery + multi-stage correlated scalar (GROUP BY + HAVING + QUALIFY).
+    let mut sub_grouped = base_select("booking");
+    sub_grouped.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("booking"), "room_id")),
+        op: BinOp::Eq,
+        right: Box::new(col(Some("r"), "room_id")),
+    });
+    sub_grouped.group_by = vec![GroupByItem::Expr(col(Some("booking"), "room_id"))];
+    sub_grouped.having = Some(Expr::Binary {
+        left: Box::new(func("count", vec![Expr::Star])),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(1)),
+    });
+    sub_grouped.items = vec![SelectItem::Expr {
+        expr: Expr::Case {
+            whens: vec![(
+                Expr::Binary {
+                    left: Box::new(func("count", vec![Expr::Star])),
+                    op: BinOp::Gt,
+                    right: Box::new(i32_p(2)),
+                },
+                i32_p(10),
+            )],
+            else_expr: Some(Box::new(i32_p(0))),
+        },
+        alias: None,
+    }];
+    sub_grouped.limit = Some(1);
+
+    let mut sub_in = base_select("booking");
+    sub_in.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("booking"), "room_id")),
+        op: BinOp::Eq,
+        right: Box::new(col(Some("r"), "room_id")),
+    });
+
+    let mut outer = base_select("room");
+    outer.table_alias = Some("r".into());
+    outer.items = vec![
+        SelectItem::Column(SelectColumn {
+            table: Some("r".into()),
+            name: "room_id".into(),
+        }),
+        SelectItem::Expr {
+            expr: Expr::ScalarSubquery(Box::new(sub_grouped)),
+            alias: Some("score".into()),
+        },
+    ];
+    outer.filter = Some(Expr::Binary {
+        left: Box::new(Expr::Binary {
+            left: Box::new(col(Some("r"), "capacity")),
+            op: BinOp::Gt,
+            right: Box::new(i32_p(0)),
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::InSubquery {
+            expr: Box::new(col(Some("r"), "room_id")),
+            subquery: Box::new(sub_in),
+            negated: false,
+        }),
+    });
+    let p_outer = compile_coverage_probe(&QueryAst::Select(Box::new(outer)), &schema).unwrap();
+    let sql_outer = &p_outer.probe_query.as_ref().unwrap().sql;
+    assert!(sql_outer.contains("LEFT JOIN LATERAL"));
+    assert!(sql_outer.contains("coalesce(bool_or(_cov_lat0._cov_b["));
+    assert!(sql_outer.contains("CROSS JOIN LATERAL"));
+    assert!(sql_outer.contains("FROM LATERAL"));
+    // Both `booking.room_id` and `r.room_id` are NOT NULL via inherited outer scope -> no unknown!
+    assert!(p_outer
+        .branches
+        .iter()
+        .all(|b| !(b.sql_fragment == "booking.room_id = r.room_id" && b.outcome == "unknown")));
+
+    // 2) Correlated subquery inside GROUP BY + HAVING + QUALIFY + BoundedProj (scalar _l0 columns).
+    let mut corr_in_having = base_select("booking");
+    corr_in_having.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("booking"), "room_id")),
+        op: BinOp::Eq,
+        right: Box::new(col(Some("r"), "room_id")),
+    });
+    let mut outer_grp = base_select("room");
+    outer_grp.table_alias = Some("r".into());
+    outer_grp.group_by = vec![GroupByItem::Expr(col(Some("r"), "room_id"))];
+    outer_grp.having = Some(Expr::Binary {
+        left: Box::new(Expr::Binary {
+            left: Box::new(func("count", vec![Expr::Star])),
+            op: BinOp::Gt,
+            right: Box::new(i32_p(0)),
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::Exists {
+            subquery: Box::new(corr_in_having.clone()),
+            negated: false,
+        }),
+    });
+    outer_grp.qualify = Some(Expr::Exists {
+        subquery: Box::new(corr_in_having.clone()),
+        negated: false,
+    });
+    outer_grp.items = vec![SelectItem::Expr {
+        expr: Expr::Exists {
+            subquery: Box::new(corr_in_having),
+            negated: false,
+        },
+        alias: Some("has_b".into()),
+    }];
+    outer_grp.limit = Some(5);
+    let p_grp = compile_coverage_probe(&QueryAst::Select(Box::new(outer_grp)), &schema).unwrap();
+    let sql_grp = &p_grp.probe_query.as_ref().unwrap().sql;
+    assert!(sql_grp.contains("AS _l0"), "{sql_grp}");
+    assert!(
+        sql_grp.contains("coalesce(bool_or(_l0[1]), false)"),
+        "{sql_grp}"
+    );
+
+    // 3) Correlated JOIN LATERAL (including SetOp and With inside LATERAL).
+    let mut lat_corr_sel = base_select("booking");
+    lat_corr_sel.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("booking"), "room_id")),
+        op: BinOp::Eq,
+        right: Box::new(col(Some("r"), "room_id")),
+    });
+    let mut outer_lat = base_select("room");
+    outer_lat.table_alias = Some("r".into());
+    outer_lat.joins.push(JoinClause {
+        kind: JoinKind::Left,
+        schema: None,
+        table: String::new(),
+        alias: Some("lb".into()),
+        condition: JoinCondition::None,
+        extra_filter: None,
+        lateral_subquery: Some(Box::new(QueryAst::SetOp(Box::new(SetOpStmt {
+            op: SetOpKind::UnionAll,
+            left: QueryAst::Select(Box::new(lat_corr_sel.clone())),
+            right: QueryAst::Select(Box::new(lat_corr_sel)),
+            order_by: Vec::new(),
+            limit: None,
+            tag: None,
+        })))),
+        unnest: None,
+    });
+    let p_lat = compile_coverage_probe(&QueryAst::Select(Box::new(outer_lat)), &schema).unwrap();
+    let sql_lat = &p_lat.probe_query.as_ref().unwrap().sql;
+    assert!(sql_lat.contains("_cov_lat0"), "{sql_lat}");
+
+    // 4) LikeEscape emission, nullability, volatility, and slot substitution + PG system cols NOT NULL.
+    let mut like_sel = base_select("room");
+    like_sel.filter = Some(Expr::Binary {
+        left: Box::new(Expr::LikeEscape {
+            expr: Box::new(col(Some("room"), "name")),
+            pattern: Box::new(Expr::ParamSlot {
+                name: "pat".into(),
+                pg_type: PgType::Text,
+            }),
+            escape: Box::new(txt_p("!")),
+            negated: false,
+            case_insensitive: true,
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::Binary {
+            left: Box::new(col(Some("room"), "xmin")),
+            op: BinOp::Eq,
+            right: Box::new(i32_p(42)),
+        }),
+    });
+    let mut slots = HashMap::new();
+    slots.insert("pat".into(), Value::Text("%a".into()));
+    let p_like =
+        compile_coverage_probe_with_slots(&QueryAst::Select(Box::new(like_sel)), &schema, &slots)
+            .unwrap();
+    let sql_like = &p_like.probe_query.as_ref().unwrap().sql;
+    assert!(sql_like.contains("ILIKE $1 ESCAPE $2"), "{sql_like}");
+    // `xmin` is always NOT NULL on physical `room` -> no `unknown` outcome!
+    assert!(p_like
+        .branches
+        .iter()
+        .all(|b| !(b.sql_fragment.contains("xmin") && b.outcome == "unknown")));
+}
+
+#[test]
+fn merge_conditional_fallthrough_and_not_matched_by_source_full_outer_probes() {
+    let schema = dorm_schema();
+    let i32_p = |v: i32| Expr::Param {
+        value: Value::Int4(v),
+        pg_type: PgType::Int4,
+    };
+    let txt_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+
+    // Conditional WHEN MATCHED + WHEN NOT MATCHED + WHEN NOT MATCHED BY SOURCE (with fallthroughs & RETURNING).
+    let merge = MergeStmt {
+        target_schema: Some("dorm".into()),
+        target_table: "room".into(),
+        source: MergeSource::Table {
+            schema: Some("dorm".into()),
+            table: "room_stage".into(),
+            is_temp: false,
+        },
+        on: vec![("room_id".into(), "room_id".into())],
+        target_filter: None,
+        clauses: vec![
+            MergeClause {
+                kind: MergeMatchKind::Matched,
+                condition: Some(Expr::Binary {
+                    left: Box::new(col(Some("room_stage"), "capacity")),
+                    op: BinOp::Gt,
+                    right: Box::new(i32_p(0)),
+                }),
+                action: MergeAction::Update {
+                    sets: vec![("capacity".into(), MergeValue::SourceCol("capacity".into()))],
+                },
+            },
+            MergeClause {
+                kind: MergeMatchKind::NotMatchedByTarget,
+                condition: Some(Expr::Binary {
+                    left: Box::new(Expr::Binary {
+                        left: Box::new(col(Some("room_stage"), "capacity")),
+                        op: BinOp::Gt,
+                        right: Box::new(i32_p(0)),
+                    }),
+                    op: BinOp::And,
+                    right: Box::new(Expr::IsNotNull(Box::new(col(Some("room_stage"), "name")))),
+                }),
+                action: MergeAction::Insert {
+                    columns: vec![
+                        ("room_id".into(), MergeValue::SourceCol("room_id".into())),
+                        ("capacity".into(), MergeValue::SourceCol("capacity".into())),
+                    ],
+                },
+            },
+            MergeClause {
+                kind: MergeMatchKind::NotMatchedBySource,
+                condition: Some(Expr::Binary {
+                    left: Box::new(col(Some("room"), "capacity")),
+                    op: BinOp::Eq,
+                    right: Box::new(i32_p(0)),
+                }),
+                action: MergeAction::Delete,
+            },
+        ],
+        returning: vec![MergeReturningItem::Expr {
+            expr: Expr::Case {
+                whens: vec![(
+                    Expr::Binary {
+                        left: Box::new(func("merge_action", vec![])),
+                        op: BinOp::Eq,
+                        right: Box::new(txt_p("DELETE")),
+                    },
+                    txt_p("gone"),
+                )],
+                else_expr: Some(Box::new(txt_p("kept"))),
+            },
+            alias: Some("act".into()),
+        }],
+        tag: None,
+    };
+    let probe = compile_coverage_probe(&QueryAst::Merge(Box::new(merge)), &schema).unwrap();
+    let sql = &probe.probe_query.as_ref().unwrap().sql;
+    assert!(sql.contains("SELECT true AS _cov_sp, _ms.* FROM"), "{sql}");
+    assert!(sql.contains("FULL OUTER JOIN"), "{sql}");
+    let outcomes: Vec<&str> = probe
+        .branches
+        .iter()
+        .filter(|b| b.kind == SqlBranchKind::MergeArm)
+        .map(|b| b.outcome.as_str())
+        .collect();
+    assert_eq!(
+        outcomes,
+        vec![
+            "clause[0]:matched",
+            "clause[1]:unmatched",
+            "clause[2]:not_matched_by_source",
+            "matched_fallthrough",
+            "unmatched_fallthrough",
+            "not_matched_by_source_fallthrough",
+        ]
+    );
+    // Unconditional catch-all suppresses fallthrough.
+    let merge_catchall = MergeStmt {
+        target_schema: Some("dorm".into()),
+        target_table: "room".into(),
+        source: MergeSource::Table {
+            schema: Some("dorm".into()),
+            table: "room_stage".into(),
+            is_temp: false,
+        },
+        on: vec![("room_id".into(), "room_id".into())],
+        target_filter: None,
+        clauses: vec![
+            MergeClause {
+                kind: MergeMatchKind::NotMatchedBySource,
+                condition: Some(Expr::Binary {
+                    left: Box::new(col(Some("room"), "capacity")),
+                    op: BinOp::Eq,
+                    right: Box::new(i32_p(0)),
+                }),
+                action: MergeAction::Delete,
+            },
+            MergeClause {
+                kind: MergeMatchKind::NotMatchedBySource,
+                condition: None,
+                action: MergeAction::DoNothing,
+            },
+        ],
+        returning: Vec::new(),
+        tag: None,
+    };
+    let p_ca = compile_coverage_probe(&QueryAst::Merge(Box::new(merge_catchall)), &schema).unwrap();
+    assert!(p_ca
+        .branches
+        .iter()
+        .all(|b| b.outcome != "not_matched_by_source_fallthrough"));
+}
+
+#[test]
+fn correlated_subquery_and_like_escape_probe_edge_cases() {
+    let schema = dorm_schema();
+    let i32_p = |v: i32| Expr::Param {
+        value: Value::Int4(v),
+        pg_type: PgType::Int4,
+    };
+    let txt_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+    let sel_col = |name: &str| {
+        SelectItem::Column(SelectColumn {
+            table: None,
+            name: name.into(),
+        })
+    };
+    let like_esc = Expr::LikeEscape {
+        expr: Box::new(col(Some("room"), "name")),
+        pattern: Box::new(txt_p("100!%%")),
+        escape: Box::new(txt_p("!")),
+        negated: true,
+        case_insensitive: true,
+    };
+
+    // 1. Correlated EXISTS inside GROUP BY / HAVING + LikeEscape in projection & window.
+    let mut inner_grouped = base_select("booking");
+    inner_grouped.table_alias = Some("b".into());
+    inner_grouped.filter = Some(Expr::Binary {
+        left: Box::new(Expr::Binary {
+            left: Box::new(col(Some("b"), "room_id")),
+            op: BinOp::Eq,
+            right: Box::new(col(Some("room"), "room_id")),
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::LikeEscape {
+            expr: Box::new(col(Some("b"), "status")),
+            pattern: Box::new(txt_p("ok!%")),
+            escape: Box::new(txt_p("!")),
+            negated: false,
+            case_insensitive: false,
+        }),
+    });
+    inner_grouped.group_by = vec![GroupByItem::Expr(col(Some("b"), "room_id"))];
+    inner_grouped.having = Some(Expr::Binary {
+        left: Box::new(func("count", vec![col(Some("b"), "booking_id")])),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    });
+
+    let mut outer_grouped = base_select("room");
+    outer_grouped.items = vec![
+        sel_col("room_id"),
+        SelectItem::Expr {
+            expr: Expr::Case {
+                whens: vec![(like_esc.clone(), txt_p("a"))],
+                else_expr: Some(Box::new(txt_p("b"))),
+            },
+            alias: Some("lbl".into()),
+        },
+        SelectItem::Expr {
+            expr: Expr::Exists {
+                subquery: Box::new(inner_grouped.clone()),
+                negated: false,
+            },
+            alias: Some("has_b".into()),
+        },
+    ];
+    outer_grouped.group_by = vec![
+        GroupByItem::Expr(col(Some("room"), "room_id")),
+        GroupByItem::Expr(col(Some("room"), "name")),
+    ];
+    let p_grp =
+        compile_coverage_probe(&QueryAst::Select(Box::new(outer_grouped)), &schema).unwrap();
+    assert!(p_grp
+        .probe_query
+        .as_ref()
+        .unwrap()
+        .sql
+        .contains("NOT ILIKE"));
+
+    // 2. Correlated subquery inside UPDATE, DELETE, and INSERT ON CONFLICT (with EXCLUDED).
+    let mut corr_sub = base_select("booking");
+    corr_sub.items = vec![sel_col("room_id")];
+    corr_sub.filter = Some(Expr::Binary {
+        left: Box::new(Expr::Binary {
+            left: Box::new(col(Some("booking"), "room_id")),
+            op: BinOp::Eq,
+            right: Box::new(col(Some("room"), "room_id")),
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::Binary {
+            left: Box::new(col(Some("booking"), "total_cents")),
+            op: BinOp::Gt,
+            right: Box::new(i32_p(0)),
+        }),
+    });
+    let upd = UpdateStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        table_alias: None,
+        sets: vec![(
+            "capacity".into(),
+            UpdateValue::Param(Value::Int4(2), PgType::Int4),
+        )],
+        from: Vec::new(),
+        filter: Some(Expr::Exists {
+            subquery: Box::new(corr_sub.clone()),
+            negated: false,
+        }),
+        returning: vec![ReturningItem::Expr {
+            expr: like_esc.clone(),
+            alias: Some("le".into()),
+        }],
+        tag: None,
+    };
+    let p_upd = compile_coverage_probe(&QueryAst::Update(Box::new(upd)), &schema).unwrap();
+    assert!(p_upd.probe_query.as_ref().unwrap().sql.contains("LATERAL"));
+
+    let del = DeleteStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        table_alias: None,
+        using: Vec::new(),
+        filter: Some(Expr::InSubquery {
+            expr: Box::new(col(Some("room"), "room_id")),
+            subquery: Box::new(corr_sub.clone()),
+            negated: false,
+        }),
+        returning: Vec::new(),
+        tag: None,
+    };
+    let p_del = compile_coverage_probe(&QueryAst::Delete(Box::new(del)), &schema).unwrap();
+    assert!(p_del.probe_query.as_ref().unwrap().sql.contains("LATERAL"));
+
+    let mut excl_sub = base_select("booking");
+    excl_sub.items = vec![sel_col("room_id")];
+    excl_sub.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("booking"), "room_id")),
+        op: BinOp::Eq,
+        right: Box::new(Expr::Excluded("room_id".into())),
+    });
+    let ins_oc = InsertStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["room_id".into(), "name".into()],
+        values: vec![
+            InsertValue::Param(Value::Int8(1), PgType::Int8),
+            InsertValue::Param(Value::Text("a".into()), PgType::Text),
+        ],
+        on_conflict: Some(OnConflict {
+            target_columns: vec!["room_id".into()],
+            action: OnConflictAction::DoUpdate {
+                sets: vec![(
+                    "name".into(),
+                    UpdateValue::Expr(Expr::Excluded("name".into())),
+                )],
+                where_clause: Some(Box::new(Expr::Binary {
+                    left: Box::new(Expr::InSubquery {
+                        expr: Box::new(Expr::Excluded("room_id".into())),
+                        subquery: Box::new(excl_sub.clone()),
+                        negated: false,
+                    }),
+                    op: BinOp::And,
+                    right: Box::new(Expr::Binary {
+                        left: Box::new(Expr::ScalarSubquery(Box::new(excl_sub))),
+                        op: BinOp::Gt,
+                        right: Box::new(i32_p(0)),
+                    }),
+                })),
+            },
+        }),
+        returning: vec![ReturningItem::Expr {
+            expr: like_esc.clone(),
+            alias: Some("m".into()),
+        }],
+        tag: None,
+    };
+    let p_ins = compile_coverage_probe(&QueryAst::Insert(Box::new(ins_oc)), &schema).unwrap();
+    assert!(p_ins.probe_query.is_some());
+
+    // 3. System column `ctid` on LEFT JOIN (nullable) vs base table (non-nullable).
+    let mut left_sys = base_select("room");
+    left_sys.joins.push(JoinClause {
+        kind: JoinKind::Left,
+        schema: Some("dorm".into()),
+        table: "booking".into(),
+        alias: Some("b".into()),
+        condition: JoinCondition::On(vec![(
+            "room".into(),
+            "room_id".into(),
+            "b".into(),
+            "room_id".into(),
+        )]),
+        extra_filter: None,
+        lateral_subquery: None,
+        unnest: None,
+    });
+    left_sys.filter = Some(Expr::Binary {
+        left: Box::new(Expr::Binary {
+            left: Box::new(col(Some("room"), "ctid")),
+            op: BinOp::Ne,
+            right: Box::new(txt_p("(0,1)")),
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::Binary {
+            left: Box::new(col(Some("b"), "ctid")),
+            op: BinOp::Ne,
+            right: Box::new(txt_p("(0,1)")),
+        }),
+    });
+    let p_sys = compile_coverage_probe(&QueryAst::Select(Box::new(left_sys)), &schema).unwrap();
+    let ctid_unk: Vec<_> = p_sys
+        .branches
+        .iter()
+        .filter(|b| b.outcome == "unknown" && b.sql_fragment.contains("ctid"))
+        .collect();
+    // Base table `room.ctid` is NOT NULL (no unknown), LEFT JOIN `b.ctid` IS nullable (has unknown).
+    assert_eq!(ctid_unk.len(), 1);
+    assert!(ctid_unk[0].sql_fragment.contains("b.ctid"));
+
+    // 4. Correlated subquery inside WITH / UNION and MERGE with shadowed unconditional arm.
+    let mut union_inner = base_select("booking");
+    union_inner.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("booking"), "room_id")),
+        op: BinOp::Eq,
+        right: Box::new(col(Some("room"), "room_id")),
+    });
+    let mut outer_lat_union = base_select("room");
+    outer_lat_union.joins.push(JoinClause {
+        kind: JoinKind::Left,
+        schema: None,
+        table: String::new(),
+        alias: Some("lu".into()),
+        condition: JoinCondition::None,
+        extra_filter: None,
+        lateral_subquery: Some(Box::new(QueryAst::SetOp(Box::new(SetOpStmt {
+            left: QueryAst::Select(Box::new(union_inner.clone())),
+            op: SetOpKind::UnionAll,
+            right: QueryAst::Select(Box::new(union_inner)),
+            order_by: Vec::new(),
+            limit: None,
+            tag: None,
+        })))),
+        unnest: None,
+    });
+    assert!(compile_coverage_probe(&QueryAst::Select(Box::new(outer_lat_union)), &schema).is_ok());
+
+    let merge_shadow = MergeStmt {
+        target_schema: Some("dorm".into()),
+        target_table: "room".into(),
+        source: MergeSource::Table {
+            schema: Some("dorm".into()),
+            table: "room_stage".into(),
+            is_temp: false,
+        },
+        on: vec![("room_id".into(), "room_id".into())],
+        target_filter: None,
+        clauses: vec![
+            MergeClause {
+                kind: MergeMatchKind::Matched,
+                condition: None,
+                action: MergeAction::DoNothing,
+            },
+            MergeClause {
+                kind: MergeMatchKind::Matched,
+                condition: Some(like_esc),
+                action: MergeAction::Delete,
+            },
+        ],
+        returning: Vec::new(),
+        tag: None,
+    };
+    let p_ms = compile_coverage_probe(&QueryAst::Merge(Box::new(merge_shadow)), &schema).unwrap();
+    assert!(p_ms.probe_query.is_some());
+
+    // 5. Two correlated LEFT JOIN LATERAL (WITH _lim AS (... WHERE b.room_id = room.room_id LIMIT 1) ...)
+    //    must keep each `_lim` CTE scoped INSIDE its own LATERAL (never hoisted to top-level WITH).
+    let make_lat_with = |alias: &str, min_cents: i32| {
+        let mut cte_sel = base_select("booking");
+        cte_sel.table_alias = Some("b".into());
+        cte_sel.items = vec![sel_col("booking_id")];
+        cte_sel.filter = Some(Expr::Binary {
+            left: Box::new(Expr::Binary {
+                left: Box::new(col(Some("b"), "room_id")),
+                op: BinOp::Eq,
+                right: Box::new(col(Some("room"), "room_id")),
+            }),
+            op: BinOp::And,
+            right: Box::new(Expr::Binary {
+                left: Box::new(col(Some("b"), "total_cents")),
+                op: BinOp::Gt,
+                right: Box::new(i32_p(min_cents)),
+            }),
+        });
+        cte_sel.limit = Some(1);
+
+        let mut main_sel = base_select("_lim");
+        main_sel.schema = None;
+        main_sel.is_cte_ref = true;
+        main_sel.items = vec![SelectItem::Expr {
+            expr: func("coalesce", vec![col(None, "booking_id"), i32_p(0)]),
+            alias: Some("bid".into()),
+        }];
+
+        JoinClause {
+            kind: JoinKind::Left,
+            schema: None,
+            table: String::new(),
+            alias: Some(alias.into()),
+            condition: JoinCondition::None,
+            extra_filter: None,
+            lateral_subquery: Some(Box::new(QueryAst::With(Box::new(WithStmt {
+                ctes: vec![CteDef {
+                    name: "_lim".into(),
+                    columns: Vec::new(),
+                    recursive: false,
+                    materialized: None,
+                    base: QueryAst::Select(Box::new(cte_sel)),
+                    recursive_step: None,
+                    search: None,
+                    cycle: None,
+                }],
+                main: QueryAst::Select(Box::new(main_sel)),
+                tag: None,
+            })))),
+            unnest: None,
+        }
+    };
+    let mut outer_two_lims = base_select("room");
+    outer_two_lims.joins.push(make_lat_with("_inc_a", 100));
+    outer_two_lims.joins.push(make_lat_with("_inc_b", 500));
+    let p_lims =
+        compile_coverage_probe(&QueryAst::Select(Box::new(outer_two_lims)), &schema).unwrap();
+    let lim_sql = &p_lims.probe_query.as_ref().unwrap().sql;
+    // `_lim` must NEVER be hoisted to the top-level WITH clause before `_cov_p0`.
+    assert!(
+        !lim_sql.starts_with("WITH _lim AS"),
+        "correlated _lim CTE was wrongly hoisted to top-level WITH:\n{lim_sql}"
+    );
+    // Both correlated laterals keep their own lateral-scoped `WITH _lim AS`.
+    assert!(
+        lim_sql.matches("WITH _lim AS").count() >= 2,
+        "expected lateral-scoped WITH _lim in both laterals:\n{lim_sql}"
+    );
 }

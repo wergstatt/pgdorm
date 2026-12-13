@@ -20,13 +20,14 @@ pub use crate::coverage::builtins::{
     SESSION_MUTATING_BUILTINS,
 };
 use crate::coverage::extract::{substitute_slots_in_ast, BranchCatalog};
+use crate::coverage::nullability::NullabilityEnv;
 use crate::coverage::probe_dml::{
     collect_delete_probe, collect_insert_from_select_probe, collect_insert_many_probe,
     collect_insert_probe, collect_merge_probe, collect_update_probe,
 };
 use crate::coverage::probe_select::{
-    collect_lateral_jsonb_probe, collect_select_probe, collect_set_op_probe, collect_with_probe,
-    emit_probe_plan, ProbePlan,
+    collect_lateral_jsonb_probe, collect_select_probe_with_outer, collect_set_op_probe_with_outer,
+    collect_with_probe_with_outer, emit_probe_plan, ProbePlan,
 };
 pub use crate::coverage::types::{
     CoverageProbe, ProbeSkipReason, ProbeTiming, ResultDerivedRule, SchemaNullability,
@@ -101,17 +102,27 @@ pub(crate) fn collect_ast_probe(
     catalog: &mut BranchCatalog,
     plan: &mut ProbePlan,
 ) -> Option<u64> {
+    collect_ast_probe_with_outer(ast, None, schema, catalog, plan)
+}
+
+pub(crate) fn collect_ast_probe_with_outer(
+    ast: &QueryAst,
+    outer_env: Option<&NullabilityEnv<'_>>,
+    schema: &SchemaNullability,
+    catalog: &mut BranchCatalog,
+    plan: &mut ProbePlan,
+) -> Option<u64> {
     match ast {
         QueryAst::Select(s) => {
-            collect_select_probe(s, schema, catalog, plan);
+            collect_select_probe_with_outer(s, outer_env, schema, catalog, plan);
             None
         }
         QueryAst::SetOp(s) => {
-            collect_set_op_probe(s, schema, catalog, plan);
+            collect_set_op_probe_with_outer(s, outer_env, schema, catalog, plan);
             None
         }
         QueryAst::With(s) => {
-            collect_with_probe(s, schema, catalog, plan);
+            collect_with_probe_with_outer(s, outer_env, schema, catalog, plan);
             None
         }
         QueryAst::LateralJsonb(s) => {
@@ -226,6 +237,12 @@ fn expr_has_row_lock(expr: &Expr) -> bool {
         Expr::Between {
             expr, low, high, ..
         } => expr_has_row_lock(expr) || expr_has_row_lock(low) || expr_has_row_lock(high),
+        Expr::LikeEscape {
+            expr,
+            pattern,
+            escape,
+            ..
+        } => expr_has_row_lock(expr) || expr_has_row_lock(pattern) || expr_has_row_lock(escape),
         Expr::Case { whens, else_expr } => {
             whens
                 .iter()

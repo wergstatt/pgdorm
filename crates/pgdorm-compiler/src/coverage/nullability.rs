@@ -198,6 +198,32 @@ impl<'a> NullabilityEnv<'a> {
         next
     }
 
+    pub fn with_outer_scope(mut self, outer: &NullabilityEnv<'_>) -> Self {
+        let mut inner_own: HashSet<String> = self.alias_to_table.keys().cloned().collect();
+        inner_own.extend(self.shadowed_relations.iter().cloned());
+        for (alias, entry) in &outer.alias_to_table {
+            if !inner_own.contains(alias) {
+                self.alias_to_table.insert(alias.clone(), entry.clone());
+            }
+        }
+        for rel in &outer.shadowed_relations {
+            if !inner_own.contains(rel) {
+                self.shadowed_relations.insert(rel.clone());
+            }
+        }
+        for rel in &outer.nullable_relations {
+            if !inner_own.contains(rel) {
+                self.nullable_relations.insert(rel.clone());
+            }
+        }
+        for (rel, col) in &outer.nullable_group_cols {
+            if rel.as_deref().is_some_and(|r| !inner_own.contains(r)) {
+                self.nullable_group_cols.insert((rel.clone(), col.clone()));
+            }
+        }
+        self
+    }
+
     pub fn is_group_by_expr(&self, expr: &Expr) -> bool {
         self.group_by_exprs.contains(expr)
     }
@@ -212,10 +238,14 @@ impl<'a> NullabilityEnv<'a> {
         if self.nullable_group_cols.contains(&group_key) {
             return true;
         }
+        let is_pg_sys_col = matches!(name, "ctid" | "xmin" | "xmax" | "tableoid");
         match table {
             Some(t) => {
                 if self.shadowed_relations.contains(t) || self.nullable_relations.contains(t) {
                     return true;
+                }
+                if is_pg_sys_col {
+                    return false;
                 }
                 match self.alias_to_table.get(t) {
                     Some((sch, phys)) => !self.schema.is_col_not_null(sch.as_deref(), phys, name),
@@ -227,6 +257,9 @@ impl<'a> NullabilityEnv<'a> {
                     let rel = self.default_rel.as_deref().unwrap_or(phys.as_str());
                     if self.nullable_relations.contains(rel) {
                         return true;
+                    }
+                    if is_pg_sys_col {
+                        return false;
                     }
                     !self.schema.is_col_not_null(sch.as_deref(), phys, name)
                 }
@@ -336,6 +369,17 @@ pub fn expr_can_be_null(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
             expr, low, high, ..
         } => {
             expr_can_be_null(expr, env) || expr_can_be_null(low, env) || expr_can_be_null(high, env)
+        }
+
+        Expr::LikeEscape {
+            expr,
+            pattern,
+            escape,
+            ..
+        } => {
+            expr_can_be_null(expr, env)
+                || expr_can_be_null(pattern, env)
+                || expr_can_be_null(escape, env)
         }
 
         Expr::Case { whens, else_expr } => {
