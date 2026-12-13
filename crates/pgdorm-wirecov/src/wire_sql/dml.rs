@@ -16,8 +16,8 @@ use crate::wire_sql::types::{object_name_single, object_name_to_pair, pg_ident};
 use crate::wire_sql::LowerCtx;
 use pgdorm_compiler::ast::{
     BinOp, DeleteStmt, Expr, FromTable, InsertFromSelectStmt, InsertManyStmt, InsertStmt,
-    InsertValue, MergeAction, MergeClause, MergeSource, MergeStmt, MergeValue, OnConflict,
-    OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
+    InsertValue, MergeAction, MergeClause, MergeMatchKind, MergeSource, MergeStmt, MergeValue,
+    OnConflict, OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
 };
 use pgdorm_compiler::compose::{QueryAst, WithStmt};
 use pgdorm_compiler::coverage::ProbeSkipReason;
@@ -666,20 +666,21 @@ fn lower_merge_clause(
     source_ref: &str,
     ctx: &mut LowerCtx<'_>,
 ) -> Result<MergeClause, ProbeSkipReason> {
-    if clause.predicate.is_some() {
-        return Err(ProbeSkipReason::UnsupportedSql(
-            "merge_clause_predicate".into(),
-        ));
-    }
-    let matched = match clause.clause_kind {
-        MergeClauseKind::Matched => true,
-        MergeClauseKind::NotMatched | MergeClauseKind::NotMatchedByTarget => false,
-        MergeClauseKind::NotMatchedBySource => {
-            return Err(ProbeSkipReason::UnsupportedSql(
-                "merge_not_matched_by_source".into(),
-            ));
+    let kind = match clause.clause_kind {
+        MergeClauseKind::Matched => MergeMatchKind::Matched,
+        MergeClauseKind::NotMatched | MergeClauseKind::NotMatchedByTarget => {
+            MergeMatchKind::NotMatchedByTarget
         }
+        MergeClauseKind::NotMatchedBySource => MergeMatchKind::NotMatchedBySource,
     };
+    let condition = clause
+        .predicate
+        .as_ref()
+        .map(|p| {
+            lower_expr(p, StrLiteralTypeCtx::Unconstrained, ctx)
+                .map(|e| rewrite_merge_aliases(&e, target_ref, source_ref))
+        })
+        .transpose()?;
     let action = match &clause.action {
         SqlMergeAction::Delete { .. } => MergeAction::Delete,
         SqlMergeAction::DoNothing { .. } => MergeAction::DoNothing,
@@ -730,5 +731,9 @@ fn lower_merge_clause(
             MergeAction::Insert { columns: cols }
         }
     };
-    Ok(MergeClause { matched, action })
+    Ok(MergeClause {
+        kind,
+        condition,
+        action,
+    })
 }

@@ -4,9 +4,9 @@ use pgdorm_compiler::{
     compile_cti_insert, compile_insert_subtype, compile_lateral_jsonb, compile_merge,
     compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep,
     CtiInsertStmt, Expr, FuncExpr, FuncName, InsertSubtypeStmt, InsertValue, LateralJsonbStmt,
-    LockMode, MergeAction, MergeClause, MergeSource, MergeStmt, MergeValue, OnConflict,
-    OnConflictAction, OrderBy, QueryAst, ReturningItem, SearchOrder, SetOpKind, SetOpStmt,
-    UpdateValue, WithStmt,
+    LockMode, MergeAction, MergeClause, MergeMatchKind, MergeSource, MergeStmt, MergeValue,
+    OnConflict, OnConflictAction, OrderBy, QueryAst, ReturningItem, SearchOrder, SetOpKind,
+    SetOpStmt, UpdateValue, WithStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -196,6 +196,16 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
     let parsed_source = parse_merge_source(&spec.target_table, spec.source)?;
     let mut parsed_clauses = Vec::with_capacity(spec.clauses.len());
     for clause in spec.clauses {
+        let kind = match clause.kind.as_str() {
+            "matched" => MergeMatchKind::Matched,
+            "not_matched" => MergeMatchKind::NotMatchedByTarget,
+            "not_matched_by_source" => MergeMatchKind::NotMatchedBySource,
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown merge clause kind: {other}"
+                )))
+            }
+        };
         let action = match clause.action.as_str() {
             "update" => {
                 let mut sets = parse_merge_assignments(clause.assignments)?;
@@ -219,7 +229,8 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
             }
         };
         parsed_clauses.push(MergeClause {
-            matched: clause.matched,
+            kind,
+            condition: clause.condition.map(|e| e.inner),
             action,
         });
     }

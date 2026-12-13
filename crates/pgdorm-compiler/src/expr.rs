@@ -90,6 +90,7 @@ impl SqlWriter {
             Expr::TableRow(table) => self.sql.push_str(&quote_ident(table)),
             Expr::Func(func) => self.write_func_expr(func, qualify_tables),
             Expr::Between { .. }
+            | Expr::LikeEscape { .. }
             | Expr::IsBool { .. }
             | Expr::Exists { .. }
             | Expr::InSubquery { .. }
@@ -113,49 +114,34 @@ impl SqlWriter {
                 low,
                 high,
                 negated,
-            } => self.with_parens(5 < parent_prec, |w| {
-                w.write_expr(expr, 6, qualify_tables);
-                w.sql.push_str(if *negated {
-                    " NOT BETWEEN "
-                } else {
-                    " BETWEEN "
-                });
-                w.write_expr(low, 6, qualify_tables);
-                w.sql.push_str(" AND ");
-                w.write_expr(high, 6, qualify_tables);
-            }),
+            } => self.write_between_expr((expr, low, high), *negated, parent_prec, qualify_tables),
+            Expr::LikeEscape {
+                expr,
+                pattern,
+                escape,
+                negated,
+                case_insensitive,
+            } => self.write_like_escape_expr(
+                (expr, pattern, escape),
+                (*negated, *case_insensitive),
+                parent_prec,
+                qualify_tables,
+            ),
             Expr::IsBool {
                 expr,
                 expected,
                 negated,
             } => self.with_parens(3 < parent_prec, |w| {
                 w.write_expr(expr, 4, qualify_tables);
-                w.sql.push_str(match (expected, negated) {
+                w.sql.push_str(match (*expected, *negated) {
                     (true, false) => " IS TRUE",
                     (false, false) => " IS FALSE",
                     (true, true) => " IS NOT TRUE",
                     (false, true) => " IS NOT FALSE",
                 });
             }),
-            Expr::Exists { subquery, negated } => {
-                self.push_str(if *negated { "NOT EXISTS " } else { "EXISTS " });
-                self.with_indented_parens(|w| {
-                    crate::emit::write_select_subquery(w, subquery, true)
-                });
-            }
-            Expr::InSubquery {
-                expr,
-                subquery,
-                negated,
-            } => self.with_parens(4 < parent_prec, |w| {
-                w.write_expr(expr, 5, qualify_tables);
-                w.push_str(if *negated { " NOT IN " } else { " IN " });
-                w.with_indented_parens(|w| crate::emit::write_select_subquery(w, subquery, false));
-            }),
-            Expr::ScalarSubquery(subquery) => {
-                self.with_indented_parens(|w| {
-                    crate::emit::write_select_subquery(w, subquery, false)
-                });
+            Expr::Exists { .. } | Expr::InSubquery { .. } | Expr::ScalarSubquery(_) => {
+                self.write_subquery_expr(expr, parent_prec, qualify_tables);
             }
             Expr::Collate { expr, collation } => self.with_parens(5 < parent_prec, |w| {
                 w.write_expr(expr, 9, qualify_tables);
@@ -206,6 +192,76 @@ impl SqlWriter {
             }
             _ => unreachable!("non-predicate Expr routed to write_predicate_expr"),
         }
+    }
+
+    fn write_subquery_expr(&mut self, expr: &Expr, parent_prec: u8, qualify_tables: bool) {
+        match expr {
+            Expr::Exists { subquery, negated } => {
+                self.push_str(if *negated { "NOT EXISTS " } else { "EXISTS " });
+                self.with_indented_parens(|w| {
+                    crate::emit::write_select_subquery(w, subquery, true)
+                });
+            }
+            Expr::InSubquery {
+                expr,
+                subquery,
+                negated,
+            } => self.with_parens(4 < parent_prec, |w| {
+                w.write_expr(expr, 5, qualify_tables);
+                w.push_str(if *negated { " NOT IN " } else { " IN " });
+                w.with_indented_parens(|w| crate::emit::write_select_subquery(w, subquery, false));
+            }),
+            Expr::ScalarSubquery(subquery) => {
+                self.with_indented_parens(|w| {
+                    crate::emit::write_select_subquery(w, subquery, false)
+                });
+            }
+            _ => unreachable!("non-subquery Expr routed to write_subquery_expr"),
+        }
+    }
+
+    fn write_between_expr(
+        &mut self,
+        parts: (&Expr, &Expr, &Expr),
+        negated: bool,
+        parent_prec: u8,
+        qualify_tables: bool,
+    ) {
+        let (expr, low, high) = parts;
+        self.with_parens(5 < parent_prec, |w| {
+            w.write_expr(expr, 6, qualify_tables);
+            w.sql.push_str(if negated {
+                " NOT BETWEEN "
+            } else {
+                " BETWEEN "
+            });
+            w.write_expr(low, 6, qualify_tables);
+            w.sql.push_str(" AND ");
+            w.write_expr(high, 6, qualify_tables);
+        });
+    }
+
+    fn write_like_escape_expr(
+        &mut self,
+        parts: (&Expr, &Expr, &Expr),
+        flags: (bool, bool),
+        parent_prec: u8,
+        qualify_tables: bool,
+    ) {
+        let (expr, pattern, escape) = parts;
+        let (negated, case_insensitive) = flags;
+        self.with_parens(5 < parent_prec, |w| {
+            w.write_expr(expr, 6, qualify_tables);
+            w.sql.push_str(match (case_insensitive, negated) {
+                (false, false) => " LIKE ",
+                (false, true) => " NOT LIKE ",
+                (true, false) => " ILIKE ",
+                (true, true) => " NOT ILIKE ",
+            });
+            w.write_expr(pattern, 6, qualify_tables);
+            w.sql.push_str(" ESCAPE ");
+            w.write_expr(escape, 6, qualify_tables);
+        });
     }
 
     fn write_eq_any_expr(

@@ -413,3 +413,60 @@ def test_merge_expr_values_and_on_validation() -> None:
     bad_on_str: object = "email"
     with pytest.raises(pg.QueryBuildError, match=r"Merge\.on"):
         pg.merge(Guest).using(StageGuestFeed).on(bad_on_str)  # ty: ignore[invalid-argument-type]
+
+
+def test_merge_not_matched_by_source_and_conditional_clauses() -> None:
+    sql_all = pg.compile(
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(
+            Guest.peanut_points.to(StageGuestFeed.peanut_points),
+            where=StageGuestFeed.peanut_points > 0,
+        )
+        .when_matched_delete(where=StageGuestFeed.peanut_points < 0)
+        .when_matched_do_nothing()
+        .when_matched_do_nothing(where=StageGuestFeed.peanut_points == 0)
+        .when_not_matched_insert(
+            by_name=True,
+            where=StageGuestFeed.peanut_points >= 0,
+        )
+        .when_not_matched_do_nothing(where=StageGuestFeed.peanut_points < 0)
+        .when_not_matched_by_source_delete(where=Guest.peanut_points == 0)
+        .when_not_matched_by_source_update(
+            Guest.peanut_points.to(pg.lit(0)),
+            first_name=Guest.last_name,
+            where=Guest.peanut_points > 0,
+        )
+        .when_not_matched_by_source_do_nothing()
+        .when_not_matched_by_source_do_nothing(where=Guest.peanut_points < 0)
+        .returning(pg.merge_action(), Guest.email)
+    ).sql
+    assert "WHEN MATCHED AND s.peanut_points > $1 THEN" in sql_all
+    assert "WHEN MATCHED AND s.peanut_points < $2 THEN\n  DELETE" in sql_all
+    assert "WHEN MATCHED THEN\n  DO NOTHING" in sql_all
+    assert "WHEN MATCHED AND s.peanut_points = $3 THEN\n  DO NOTHING" in sql_all
+    assert "WHEN NOT MATCHED AND s.peanut_points >= $4 THEN\n  INSERT" in sql_all
+    assert "WHEN NOT MATCHED AND s.peanut_points < $5 THEN\n  DO NOTHING" in sql_all
+    assert "WHEN NOT MATCHED BY SOURCE AND t.peanut_points = $6 THEN\n  DELETE" in sql_all
+    assert (
+        "WHEN NOT MATCHED BY SOURCE AND t.peanut_points > $7 THEN\n"
+        "  UPDATE SET\n"
+        "    peanut_points = $8,\n"
+        "    first_name = t.last_name" in sql_all
+    )
+    assert "WHEN NOT MATCHED BY SOURCE THEN\n  DO NOTHING" in sql_all
+    assert "WHEN NOT MATCHED BY SOURCE AND t.peanut_points < $9 THEN\n  DO NOTHING" in sql_all
+
+    sql_uncond = pg.compile(
+        pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_not_matched_by_source_delete()
+    ).sql
+    assert "WHEN NOT MATCHED BY SOURCE THEN\n  DELETE" in sql_uncond
+
+    with pytest.raises(
+        pg.QueryBuildError,
+        match=r"when_not_matched_by_source_update cannot reference source column",
+    ):
+        pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_not_matched_by_source_update(
+            first_name=StageGuestFeed.first_name
+        )

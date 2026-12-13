@@ -40,6 +40,13 @@ _cov_p3 AS (
 ),
 _cov_p4 AS (
   SELECT ARRAY[
+    count(*) FILTER (WHERE (resident_id > $2) IS TRUE) > 0,
+    count(*) FILTER (WHERE (resident_id > $3) IS FALSE) > 0
+  ] AS b
+  FROM dorm.resident
+),
+_cov_p5 AS (
+  SELECT ARRAY[
     count(*) FILTER (WHERE ((ub._cov_base IS NOT NULL OR b.booking_id IS NOT NULL OR cte_r._cov_j1 IS NOT NULL) AND u._cov_j2 IS NOT NULL)) > 0,
     count(*) FILTER (WHERE ((ub._cov_base IS NOT NULL OR b.booking_id IS NOT NULL OR cte_r._cov_j1 IS NOT NULL) AND u._cov_j2 IS NULL)) > 0,
     count(*) FILTER (WHERE ((ub._cov_base IS NULL AND b.booking_id IS NULL AND cte_r._cov_j1 IS NULL) AND u._cov_j2 IS NOT NULL)) > 0,
@@ -48,7 +55,7 @@ _cov_p4 AS (
     count(*) FILTER (WHERE (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $2
+    WHERE room.capacity > $4
   ) AND EXISTS (
     SELECT 1
     FROM dorm.booking
@@ -57,7 +64,7 @@ _cov_p4 AS (
     count(*) FILTER (WHERE (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $3
+    WHERE room.capacity > $5
   ) AND EXISTS (
     SELECT 1
     FROM dorm.booking
@@ -66,22 +73,22 @@ _cov_p4 AS (
     count(*) FILTER (WHERE (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $4
+    WHERE room.capacity > $6
   )) IS TRUE) > 0,
     count(*) FILTER (WHERE (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $5
+    WHERE room.capacity > $7
   )) IS FALSE) > 0,
     count(*) FILTER (WHERE (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $6
+    WHERE room.capacity > $8
   )) IS NULL) > 0,
     count(*) FILTER (WHERE CASE WHEN (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $7
+    WHERE room.capacity > $9
   )) IS NOT FALSE THEN (EXISTS (
     SELECT 1
     FROM dorm.booking
@@ -90,34 +97,44 @@ _cov_p4 AS (
     count(*) FILTER (WHERE CASE WHEN (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $8
+    WHERE room.capacity > $10
   )) IS NOT FALSE THEN (EXISTS (
     SELECT 1
     FROM dorm.booking
     WHERE booking.room_id = ub.room_id
-  )) IS FALSE ELSE false END) > 0
+  )) IS FALSE ELSE false END) > 0,
+    coalesce(bool_or(_cov_lat0._cov_b[1]), false),
+    coalesce(bool_or(_cov_lat0._cov_b[2]), false),
+    coalesce(bool_or(_cov_lat0._cov_b[3]), false)
   ] AS b
   FROM (SELECT true AS _cov_base, * FROM unknown_base) AS ub
   LEFT JOIN dorm.booking AS b ON ub.room_id = b.room_id AND b.notes IS NOT NULL
   RIGHT JOIN (SELECT true AS _cov_j1, * FROM cte_r) AS cte_r USING (room_id)
-  FULL JOIN (SELECT true AS _cov_j2, * FROM unnest($9) WITH ORDINALITY AS u(id, ord)) AS u ON ub.id = u.id
+  FULL JOIN (SELECT true AS _cov_j2, * FROM unnest($11) WITH ORDINALITY AS u(id, ord)) AS u ON ub.id = u.id
   LEFT JOIN LATERAL (SELECT true AS _cov_j3, * FROM (
     SELECT resident_id, name
     FROM dorm.resident
-    WHERE resident_id > $10
+    WHERE resident_id > $12
   ) AS _cov_lat) AS lat ON TRUE
-),
-_cov_p5 AS (
-  SELECT ARRAY[
-    count(*) FILTER (WHERE (resident_id > $11) IS TRUE) > 0,
-    count(*) FILTER (WHERE (resident_id > $12) IS FALSE) > 0
-  ] AS b
-  FROM dorm.resident
+  LEFT JOIN LATERAL (
+    SELECT CASE WHEN ((ub.room_id IN (
+      SELECT room.room_id, room.name
+      FROM dorm.room
+      WHERE room.capacity > $13
+    )) IS NOT FALSE) THEN (
+      SELECT ARRAY[
+        count(*) FILTER (WHERE (booking.room_id = ub.room_id) IS TRUE) > 0,
+        count(*) FILTER (WHERE (booking.room_id = ub.room_id) IS FALSE) > 0,
+        count(*) FILTER (WHERE (booking.room_id = ub.room_id) IS NULL) > 0
+      ]
+      FROM dorm.booking
+    ) END AS _cov_b
+  ) AS _cov_lat0 ON TRUE
 ),
 _cov_p6 AS (
   SELECT ARRAY[
-    count(*) FILTER (WHERE (capacity > $13) IS TRUE) > 0,
-    count(*) FILTER (WHERE (capacity > $14) IS FALSE) > 0
+    count(*) FILTER (WHERE (capacity > $14) IS TRUE) > 0,
+    count(*) FILTER (WHERE (capacity > $15) IS FALSE) > 0
   ] AS b
   FROM dorm.room
 )

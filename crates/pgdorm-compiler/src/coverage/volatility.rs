@@ -174,6 +174,7 @@ fn check_merge(stmt: &MergeStmt, schema: &SchemaNullability) -> Result<(), Probe
     }
     check_opt_expr(stmt.target_filter.as_ref(), schema)?;
     for clause in &stmt.clauses {
+        check_opt_expr(clause.condition.as_ref(), schema)?;
         match &clause.action {
             MergeAction::Update { sets } => check_merge_vals(sets, schema)?,
             MergeAction::Insert { columns } => check_merge_vals(columns, schema)?,
@@ -285,6 +286,16 @@ fn check_expr(expr: &Expr, schema: &SchemaNullability) -> Result<(), ProbeSkipRe
             check_expr(expr, schema)?;
             check_expr(low, schema)?;
             check_expr(high, schema)
+        }
+        Expr::LikeEscape {
+            expr,
+            pattern,
+            escape,
+            ..
+        } => {
+            check_expr(expr, schema)?;
+            check_expr(pattern, schema)?;
+            check_expr(escape, schema)
         }
         Expr::Case { whens, else_expr } => {
             for (c, r) in whens {

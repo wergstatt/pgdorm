@@ -4,8 +4,9 @@ use pgdorm_compiler::{
     compile_ddl, compile_ddl_expr, compile_lateral_jsonb, compile_merge, compile_plpgsql_expr,
     compile_raw, compile_select, compile_with_ctes, ddl_ops::PlpgsqlStmt, BinOp, CteDef, DdlStmt,
     Expr, ExtractField, FrameUnits, FuncExpr, FuncName, JoinClause, JoinCondition, JoinKind,
-    LateralJsonbStmt, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeSource,
-    MergeStmt, MergeValue, OrderBy, QueryAst, SelectColumn, SelectItem, SelectStmt, WithStmt,
+    LateralJsonbStmt, LockMode, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem,
+    MergeSource, MergeStmt, MergeValue, OrderBy, QueryAst, SelectColumn, SelectItem, SelectStmt,
+    WithStmt,
 };
 use pgdorm_ir::{PgRange, PgType, RangeSubType, Value};
 
@@ -581,7 +582,8 @@ fn join_extra_filter_qualify_dedup_merge_array_and_with_merge_and_lateral() {
             }),
         }),
         clauses: vec![MergeClause {
-            matched: true,
+            kind: MergeMatchKind::Matched,
+            condition: None,
             action: MergeAction::Update {
                 sets: vec![("tags".into(), MergeValue::SourceCol("tags".into()))],
             },

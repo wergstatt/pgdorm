@@ -159,6 +159,13 @@ pub enum Expr {
         high: Box<Expr>,
         negated: bool,
     },
+    LikeEscape {
+        expr: Box<Expr>,
+        pattern: Box<Expr>,
+        escape: Box<Expr>,
+        negated: bool,
+        case_insensitive: bool,
+    },
     IsBool {
         expr: Box<Expr>,
         expected: bool,
@@ -671,9 +678,28 @@ pub enum MergeAction {
     DoNothing,
 }
 
+/// Match bucket for a PostgreSQL `MERGE ... WHEN ...` clause.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MergeMatchKind {
+    Matched,
+    NotMatchedByTarget,
+    NotMatchedBySource,
+}
+
+impl MergeMatchKind {
+    pub const fn as_sql(self) -> &'static str {
+        match self {
+            Self::Matched => "WHEN MATCHED",
+            Self::NotMatchedByTarget => "WHEN NOT MATCHED",
+            Self::NotMatchedBySource => "WHEN NOT MATCHED BY SOURCE",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MergeClause {
-    pub matched: bool,
+    pub kind: MergeMatchKind,
+    pub condition: Option<Expr>,
     pub action: MergeAction,
 }
 
@@ -763,6 +789,16 @@ impl Expr {
                 expr.collect_tables(out);
                 low.collect_tables(out);
                 high.collect_tables(out);
+            }
+            Self::LikeEscape {
+                expr,
+                pattern,
+                escape,
+                ..
+            } => {
+                expr.collect_tables(out);
+                pattern.collect_tables(out);
+                escape.collect_tables(out);
             }
             Self::Case { whens, else_expr } => {
                 for (c, r) in whens {

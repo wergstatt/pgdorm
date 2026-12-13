@@ -2,8 +2,8 @@ use pgdorm_compiler::{
     compile_cti_insert, compile_delete, compile_insert, compile_insert_many,
     compile_insert_subtype, compile_merge, compile_update, BinOp, CtiInsertStep, CtiInsertStmt,
     DeleteStmt, Expr, FuncExpr, FuncName, InsertManyStmt, InsertStmt, InsertSubtypeStmt,
-    InsertValue, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt, MergeValue,
-    OnConflict, OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
+    InsertValue, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem, MergeSource,
+    MergeStmt, MergeValue, OnConflict, OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
 };
 use pgdorm_ir::{PgType, Value};
 
@@ -168,7 +168,8 @@ fn golden_merge_all_actions_and_returning() {
         target_filter: None,
         clauses: vec![
             MergeClause {
-                matched: true,
+                kind: MergeMatchKind::Matched,
+                condition: None,
                 action: MergeAction::Update {
                     sets: vec![
                         (
@@ -191,11 +192,13 @@ fn golden_merge_all_actions_and_returning() {
                 },
             },
             MergeClause {
-                matched: true,
+                kind: MergeMatchKind::Matched,
+                condition: None,
                 action: MergeAction::Delete,
             },
             MergeClause {
-                matched: false,
+                kind: MergeMatchKind::NotMatchedByTarget,
+                condition: None,
                 action: MergeAction::Insert {
                     columns: vec![
                         ("email".into(), MergeValue::SourceCol("email".into())),
@@ -207,7 +210,8 @@ fn golden_merge_all_actions_and_returning() {
                 },
             },
             MergeClause {
-                matched: false,
+                kind: MergeMatchKind::NotMatchedByTarget,
+                condition: None,
                 action: MergeAction::DoNothing,
             },
         ],
@@ -361,7 +365,8 @@ fn golden_merge_expr_values() -> Result<(), Box<dyn std::error::Error>> {
         target_filter: None,
         clauses: vec![
             MergeClause {
-                matched: true,
+                kind: MergeMatchKind::Matched,
+                condition: None,
                 action: MergeAction::Update {
                     sets: vec![
                         ("location".into(), MergeValue::Expr(stage_geom.clone())),
@@ -370,7 +375,8 @@ fn golden_merge_expr_values() -> Result<(), Box<dyn std::error::Error>> {
                 },
             },
             MergeClause {
-                matched: false,
+                kind: MergeMatchKind::NotMatchedByTarget,
+                condition: None,
                 action: MergeAction::Insert {
                     columns: vec![
                         ("code".into(), MergeValue::SourceCol("code".into())),
@@ -386,4 +392,93 @@ fn golden_merge_expr_values() -> Result<(), Box<dyn std::error::Error>> {
     insta::assert_snapshot!("merge_expr_values", c_merge.sql);
     assert_eq!(c_merge.params.len(), 2);
     Ok(())
+}
+
+#[test]
+fn emits_merge_not_matched_by_source_and_conditional_clauses() {
+    let i32_p = |v: i32| Expr::Param {
+        value: Value::Int4(v),
+        pg_type: PgType::Int4,
+    };
+    let merge = MergeStmt {
+        target_schema: Some("dorm".into()),
+        target_table: "room".into(),
+        source: MergeSource::Table {
+            schema: None,
+            table: "room_stage".into(),
+            is_temp: true,
+        },
+        on: vec![("room_id".into(), "room_id".into())],
+        target_filter: None,
+        clauses: vec![
+            MergeClause {
+                kind: MergeMatchKind::Matched,
+                condition: Some(Expr::Binary {
+                    left: Box::new(Expr::Column {
+                        table: Some("room_stage".into()),
+                        name: "capacity".into(),
+                    }),
+                    op: BinOp::Gt,
+                    right: Box::new(i32_p(0)),
+                }),
+                action: MergeAction::Update {
+                    sets: vec![("capacity".into(), MergeValue::SourceCol("capacity".into()))],
+                },
+            },
+            MergeClause {
+                kind: MergeMatchKind::NotMatchedByTarget,
+                condition: Some(Expr::Binary {
+                    left: Box::new(Expr::Column {
+                        table: Some("room_stage".into()),
+                        name: "capacity".into(),
+                    }),
+                    op: BinOp::Ge,
+                    right: Box::new(i32_p(1)),
+                }),
+                action: MergeAction::Insert {
+                    columns: vec![
+                        ("room_id".into(), MergeValue::SourceCol("room_id".into())),
+                        ("capacity".into(), MergeValue::SourceCol("capacity".into())),
+                    ],
+                },
+            },
+            MergeClause {
+                kind: MergeMatchKind::NotMatchedBySource,
+                condition: Some(Expr::Binary {
+                    left: Box::new(Expr::Column {
+                        table: Some("room".into()),
+                        name: "capacity".into(),
+                    }),
+                    op: BinOp::Eq,
+                    right: Box::new(i32_p(0)),
+                }),
+                action: MergeAction::Delete,
+            },
+            MergeClause {
+                kind: MergeMatchKind::NotMatchedBySource,
+                condition: None,
+                action: MergeAction::Update {
+                    sets: vec![("capacity".into(), MergeValue::Expr(i32_p(0)))],
+                },
+            },
+        ],
+        returning: vec![
+            MergeReturningItem::MergeAction,
+            MergeReturningItem::TargetCol("room_id".into()),
+        ],
+        tag: None,
+    };
+    let compiled = compile_merge(&merge);
+    assert!(compiled
+        .sql
+        .contains("WHEN MATCHED AND s.capacity > $1 THEN"));
+    assert!(compiled
+        .sql
+        .contains("WHEN NOT MATCHED AND s.capacity >= $2 THEN"));
+    assert!(compiled
+        .sql
+        .contains("WHEN NOT MATCHED BY SOURCE AND t.capacity = $3 THEN\n  DELETE"));
+    assert!(compiled
+        .sql
+        .contains("WHEN NOT MATCHED BY SOURCE THEN\n  UPDATE SET capacity = $4"));
 }

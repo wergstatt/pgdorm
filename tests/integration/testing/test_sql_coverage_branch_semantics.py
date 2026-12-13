@@ -2085,3 +2085,181 @@ async def test_group_by_case_expression_probes_without_grouping_error(dorm_db: T
         "true": True,
         "false": True,
     }
+
+
+async def test_correlated_subquery_and_lateral_inner_branches_live(dorm_db: TestDB) -> None:
+    d1, _d2 = await dorm_db.all(
+        pg.insert_many(Dormitory, [_dorm("CS1"), _dorm("CS2")]).returning(Dormitory)
+    )
+    await dorm_db.all(
+        pg.insert_many(
+            Room,
+            [
+                Room(
+                    dormitory_id=d1.dormitory_id,
+                    number="101",
+                    floor=1,
+                    room_category_type_id=RoomCategory.BUNK,
+                    max_guests=4,
+                ),
+                Room(
+                    dormitory_id=d1.dormitory_id,
+                    number="201",
+                    floor=2,
+                    room_category_type_id=RoomCategory.PRIVATE,
+                    max_guests=1,
+                ),
+            ],
+        )
+    )
+
+    # 1. Correlated EXISTS with outer guard & inner predicate -> outer and inner covered.
+    d = Dormitory.alias("d")
+    corr_exists = pg.exists(
+        pg.select(Room).where((Room.dormitory_id == d.dormitory_id) & (Room.floor > 1))
+    )
+    with sql_coverage() as cov_ex:
+        rows = await dorm_db.all(
+            pg.select(d)
+            .columns(d.code)
+            .where((d.code != "NONE") & corr_exists)
+            .order_by(d.code.asc())
+        )
+    assert rows == [("CS1",)]
+    q_ex = _single_query(cov_ex)
+    assert q_ex.probe_errors == ()
+    assert _hits_by_outcome(
+        q_ex, SqlBranchKind.WHERE_PREDICATE, fragment_exact="room.floor > $1"
+    ) == {
+        "true": True,
+        "false": True,
+    }
+
+    # 2. Correlated IN subquery & scalar subquery with CASE inside SELECT.
+    corr_in = pg.in_subquery(
+        d.dormitory_id,
+        pg.select(Room)
+        .columns(Room.dormitory_id)
+        .where((Room.dormitory_id == d.dormitory_id) & (Room.max_guests >= 4)),
+    )
+    corr_scalar = pg.scalar(
+        pg.select(Room)
+        .columns(pg.case((Room.floor > 1, pg.lit("upper")), else_=pg.lit("lower")))
+        .where(Room.dormitory_id == d.dormitory_id)
+        .order_by(Room.floor.desc())
+        .limit(1)
+    )
+    with sql_coverage() as cov_in:
+        in_rows = await dorm_db.all(
+            pg.select(d).columns(d.code, corr_scalar).where(corr_in).order_by(d.code.asc())
+        )
+    assert in_rows == [("CS1", "upper")]
+    q_in = _single_query(cov_in)
+    assert q_in.probe_errors == ()
+    assert _hits_by_outcome(
+        q_in, SqlBranchKind.WHERE_PREDICATE, fragment_exact="room.max_guests >= $1"
+    ) == {
+        "true": True,
+        "false": True,
+    }
+    assert _hits_by_outcome(q_in, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": False}
+
+    # 3. Correlated JOIN LATERAL probes inner WHERE + CASE on every outer row (even unmatched).
+    r = Room.alias("r")
+    lat = pg.lateral(
+        pg.select(r)
+        .columns(
+            r.room_id,
+            pg.case((r.floor > 1, pg.lit("hi")), else_=pg.lit("lo")).alias("tier"),
+        )
+        .where((r.dormitory_id == d.dormitory_id) & (r.max_guests > 0)),
+        alias="lr",
+    )
+    with sql_coverage() as cov_lat:
+        lat_rows = await dorm_db.all(
+            pg.select(d)
+            .join_lateral(lat, kind=pg.enums.LateralJoinKind.LEFT)
+            .columns(d.code, lat.col("tier", str))
+            .order_by(d.code.asc(), lat.col("room_id", int).asc())
+        )
+    assert lat_rows == [("CS1", "lo"), ("CS1", "hi"), ("CS2", None)]
+    q_lat = _single_query(cov_lat)
+    assert q_lat.probe_errors == ()
+    assert _hits_by_outcome(q_lat, SqlBranchKind.JOIN_MATCH) == {"matched": True, "unmatched": True}
+    assert _hits_by_outcome(q_lat, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": True}
+    assert _hits_by_outcome(
+        q_lat, SqlBranchKind.WHERE_PREDICATE, fragment_exact="r.dormitory_id = d.dormitory_id"
+    ) == {"true": True, "false": True}
+
+
+async def test_merge_not_matched_by_source_and_conditional_fallthrough_live(
+    dorm_db: TestDB,
+) -> None:
+    await dorm_db.all(
+        pg.insert_many(
+            Guest,
+            [
+                _guest("keep@savanna.org", peanut_points=10),
+                _guest("upd@savanna.org", peanut_points=20),
+                _guest("stale-del@savanna.org", peanut_points=0),
+                _guest("stale-upd@savanna.org", peanut_points=5),
+            ],
+        )
+    )
+    feed = [
+        StageGuestFeed(
+            email="keep@savanna.org",
+            first_name="Keep",
+            last_name="Zero",
+            species_type_id=Species.SAVANNA,
+            peanut_points=0,  # matched, fails `s.peanut_points > 0` -> matched_fallthrough!
+        ),
+        StageGuestFeed(
+            email="upd@savanna.org",
+            first_name="Upd",
+            last_name="Pos",
+            species_type_id=Species.SAVANNA,
+            peanut_points=99,  # matched, passes `s.peanut_points > 0` -> clause[0]:matched!
+        ),
+        StageGuestFeed(
+            email="new@savanna.org",
+            first_name="New",
+            last_name="Guest",
+            species_type_id=Species.SAVANNA,
+            peanut_points=7,  # unmatched by target -> clause[1]:unmatched!
+        ),
+    ]
+    stmt = (
+        pg.merge(Guest)
+        .using_rows(feed)
+        .on(Guest.email)
+        .when_matched_update(
+            Guest.peanut_points.to(StageGuestFeed.peanut_points),
+            where=StageGuestFeed.peanut_points > 0,
+        )
+        .when_not_matched_insert(by_name=True)
+        .when_not_matched_by_source_delete(where=Guest.peanut_points == 0)
+        .when_not_matched_by_source_update(
+            Guest.peanut_points.to(pg.lit(1)),
+            where=Guest.peanut_points > 10,
+        )
+        .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
+    )
+    with sql_coverage() as cov:
+        results = await dorm_db.all(stmt)
+    by_email = {email: (act, pts) for act, email, pts in results}
+    assert by_email == {
+        "upd@savanna.org": ("UPDATE", 99),
+        "new@savanna.org": ("INSERT", 7),
+        "stale-del@savanna.org": ("DELETE", 0),
+    }
+    q = _single_query(cov)
+    assert q.probe_errors == ()
+    assert _hits_by_outcome(q, SqlBranchKind.MERGE_ARM) == {
+        "clause[0]:matched": True,
+        "clause[1]:unmatched": True,
+        "clause[2]:not_matched_by_source": True,
+        "clause[3]:not_matched_by_source": False,
+        "matched_fallthrough": True,
+        "not_matched_by_source_fallthrough": True,
+    }

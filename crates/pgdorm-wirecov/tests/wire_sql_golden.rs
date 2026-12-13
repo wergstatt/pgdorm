@@ -749,14 +749,6 @@ fn covers_honest_parse_error_and_unsupported_sql_skips() {
             "on_conflict_target_expr",
         ),
         ("SELECT id FROM t LIMIT id + 1", "expr_limit_offset"),
-        (
-            "SELECT id FROM t WHERE name LIKE '%x' ESCAPE '!'",
-            "like_escape",
-        ),
-        (
-            "MERGE INTO target t USING src s ON t.id = s.id WHEN MATCHED AND s.val > 0 THEN DELETE",
-            "merge_clause_predicate",
-        ),
         ("VALUES (1, now()), (2, now())", "multi_row_values_expr"),
         (
             "WITH v(a) AS (VALUES (1), ('text')) SELECT * FROM v",
@@ -1261,10 +1253,6 @@ fn covers_edge_queries_fallbacks_and_table_collection_paths() {
         (
             "MERGE INTO target t USING src s ON t.id > s.id WHEN MATCHED THEN DELETE",
             "merge_on_condition",
-        ),
-        (
-            "MERGE INTO target t USING src s ON t.id = s.id WHEN NOT MATCHED BY SOURCE THEN DELETE",
-            "merge_not_matched_by_source",
         ),
         (
             "SELECT id FROM t WHERE id IN (SELECT 1 FROM src) AND (1 + +id) > 0",
@@ -1936,4 +1924,99 @@ fn wire_coverage_probe_preserves_unqualified_pg_temp_tables() {
     let p_merge = pgdorm_compiler::compile_wire_coverage_probe(&q_merge.ast, &schema).unwrap();
     let merge_sql = &p_merge.probe_query.as_ref().unwrap().sql;
     assert!(!merge_sql.contains("public.temp_stage"), "{merge_sql}");
+}
+
+#[test]
+fn like_escape_conditional_merge_not_matched_by_source_and_system_cols() {
+    let schema = pgdorm_compiler::SchemaNullability::from_pairs(
+        [
+            (
+                "t".into(),
+                vec![
+                    "id".into(),
+                    "name".into(),
+                    "ctid".into(),
+                    "xmin".into(),
+                    "xmax".into(),
+                    "tableoid".into(),
+                ],
+            ),
+            ("src".into(), vec!["id".into(), "val".into()]),
+        ],
+        Vec::<String>::new(),
+    );
+
+    // 1) LIKE / NOT LIKE / ILIKE / NOT ILIKE ... ESCAPE lowers cleanly & probes without skip.
+    for (sql, expected_frag) in [
+        (
+            "SELECT id FROM t WHERE name LIKE '%x' ESCAPE '!'",
+            "LIKE $1 ESCAPE $2",
+        ),
+        (
+            "SELECT id FROM t WHERE name NOT LIKE '%x' ESCAPE '!'",
+            "NOT LIKE $1 ESCAPE $2",
+        ),
+        (
+            "SELECT id FROM t WHERE name ILIKE '%x' ESCAPE '!'",
+            "ILIKE $1 ESCAPE $2",
+        ),
+        (
+            "SELECT id FROM t WHERE name NOT ILIKE '%x' ESCAPE '!'",
+            "NOT ILIKE $1 ESCAPE $2",
+        ),
+    ] {
+        let q = parse_one_query(sql, &[]);
+        assert!(
+            q.canonical_sql.contains(expected_frag),
+            "got:\n{}",
+            q.canonical_sql
+        );
+        let p = compile_coverage_probe(&q.ast, &schema).unwrap();
+        assert_eq!(
+            p.branches.len(),
+            2,
+            "NOT NULL name -> 2 branches (true/false)"
+        );
+    }
+
+    // 2) Conditional MERGE AND <cond> + WHEN NOT MATCHED BY SOURCE lowers & probes via FULL OUTER JOIN.
+    let q_merge = parse_one_query(
+        "MERGE INTO t USING src s ON t.id = s.id \
+         WHEN MATCHED AND s.val > 0 THEN UPDATE SET name = 'ok' \
+         WHEN NOT MATCHED BY SOURCE AND t.name = 'old' THEN DELETE",
+        &[],
+    );
+    assert!(q_merge
+        .canonical_sql
+        .contains("WHEN MATCHED AND s.val > $1 THEN"));
+    assert!(q_merge
+        .canonical_sql
+        .contains("WHEN NOT MATCHED BY SOURCE AND t.name = $3 THEN\n  DELETE"));
+    let p_merge = compile_coverage_probe(&q_merge.ast, &schema).unwrap();
+    let pm_sql = &p_merge.probe_query.as_ref().unwrap().sql;
+    assert!(pm_sql.contains("FULL OUTER JOIN"), "{pm_sql}");
+    assert!(
+        pm_sql.contains("SELECT true AS _cov_sp, _ms.* FROM"),
+        "{pm_sql}"
+    );
+    assert!(p_merge
+        .branches
+        .iter()
+        .any(|b| b.outcome == "matched_fallthrough"));
+    assert!(p_merge
+        .branches
+        .iter()
+        .any(|b| b.outcome == "not_matched_by_source_fallthrough"));
+
+    // 3) PG system columns (ctid, xmin, xmax, tableoid) are NOT NULL -> no unknown outcome.
+    let q_sys = parse_one_query(
+        "SELECT id FROM t WHERE ctid = '(0,1)'::tid AND xmin = 1 AND xmax = 0 AND tableoid = 1234",
+        &[],
+    );
+    let p_sys = compile_coverage_probe(&q_sys.ast, &schema).unwrap();
+    assert!(
+        p_sys.branches.iter().all(|b| b.outcome != "unknown"),
+        "system columns must not emit unknown: {:?}",
+        p_sys.branches
+    );
 }

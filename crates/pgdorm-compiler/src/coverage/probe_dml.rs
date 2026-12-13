@@ -6,18 +6,18 @@ use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
     DeleteStmt, Expr, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, MergeAction,
-    MergeClause, MergeReturningItem, MergeSource, MergeStmt, MergeValue, OnConflict,
-    OnConflictAction, OrderBy, ReturningItem, UpdateStmt, UpdateValue,
+    MergeClause, MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt, MergeValue,
+    OnConflict, OnConflictAction, OrderBy, ReturningItem, UpdateStmt, UpdateValue,
 };
 use crate::compose::write_query_ast;
 use crate::coverage::extract::{
     extract_clause_branches, extract_expr_branches, extract_pred_tree, is_compound_logic,
     render_expr_fragment, rewrite_excluded_in_expr, rewrite_probe_bool_post_image, BranchCatalog,
-    ExtractCtx, ProbeBool, StageProbes,
+    CorrelatedSubquery, ExtractCtx, ProbeBool, StageProbes,
 };
 use crate::coverage::nullability::{expr_can_be_null, is_cte_relation, NullabilityEnv};
 use crate::coverage::probe_select::{
-    strip_locks_in_ast, CustomCte, CustomFrom, ProbePlan, ProbeStage,
+    compile_correlated_laterals, strip_locks_in_ast, CustomCte, CustomFrom, ProbePlan, ProbeStage,
 };
 use crate::coverage::types::{ResultDerivedRule, SchemaNullability, SqlBranchKind};
 use crate::ddl::{qualify_table, quote_ident};
@@ -104,7 +104,8 @@ pub(crate) fn collect_update_probe(
         let rewritten = rewrite_probe_bool_post_image(&pb, &[target_ref], &post_map, None);
         ProbeBool::guarded(&where_guard, rewritten)
     });
-    if !stage.is_empty() {
+    let laterals = compile_correlated_laterals(stage.correlated, &env, schema, catalog, plan);
+    if !stage.probes.is_empty() || !stage.gates.is_empty() || !laterals.is_empty() {
         let stage_idx = plan.push_stage(
             ProbeStage::DmlFilter {
                 schema: stmt.schema.clone(),
@@ -112,11 +113,16 @@ pub(crate) fn collect_update_probe(
                 table_alias: stmt.table_alias.clone(),
                 extra_tables: stmt.from.clone(),
                 probes: stage.probes,
+                laterals,
                 qualify,
             },
             stage.gates,
         );
         plan.collect_deferred_subqueries(stage.subqueries, stage_idx, schema, catalog);
+    } else if !stage.subqueries.is_empty() {
+        for (sub, _) in stage.subqueries {
+            crate::coverage::probe_select::collect_select_probe(&sub, schema, catalog, plan);
+        }
     }
 }
 
@@ -160,7 +166,8 @@ pub(crate) fn collect_delete_probe(
             .unwrap_or_default();
         extract_returning_exprs(&stmt.returning, &where_guard, &mut ctx);
     }
-    if !stage.is_empty() {
+    let laterals = compile_correlated_laterals(stage.correlated, &env, schema, catalog, plan);
+    if !stage.probes.is_empty() || !stage.gates.is_empty() || !laterals.is_empty() {
         let stage_idx = plan.push_stage(
             ProbeStage::DmlFilter {
                 schema: stmt.schema.clone(),
@@ -168,11 +175,16 @@ pub(crate) fn collect_delete_probe(
                 table_alias: stmt.table_alias.clone(),
                 extra_tables: stmt.using.clone(),
                 probes: stage.probes,
+                laterals,
                 qualify,
             },
             stage.gates,
         );
         plan.collect_deferred_subqueries(stage.subqueries, stage_idx, schema, catalog);
+    } else if !stage.subqueries.is_empty() {
+        for (sub, _) in stage.subqueries {
+            crate::coverage::probe_select::collect_select_probe(&sub, schema, catalog, plan);
+        }
     }
 }
 
@@ -243,6 +255,12 @@ fn append_transformed_stage(
     for (sub, slot) in src.subqueries {
         dst.subqueries.push((sub, slot.map(|s| s + gate_offset)));
     }
+    for corr in src.correlated {
+        dst.correlated.push(CorrelatedSubquery {
+            ast: corr.ast,
+            guards: corr.guards.into_iter().map(&transform).collect(),
+        });
+    }
 }
 
 fn expr_target_cols_available(
@@ -268,6 +286,16 @@ fn expr_target_cols_available(
             expr_target_cols_available(expr, target_table, has_col)
                 && expr_target_cols_available(low, target_table, has_col)
                 && expr_target_cols_available(high, target_table, has_col)
+        }
+        Expr::LikeEscape {
+            expr,
+            pattern,
+            escape,
+            ..
+        } => {
+            expr_target_cols_available(expr, target_table, has_col)
+                && expr_target_cols_available(pattern, target_table, has_col)
+                && expr_target_cols_available(escape, target_table, has_col)
         }
         Expr::Case { whens, else_expr } => {
             whens.iter().all(|(c, r)| {
@@ -734,6 +762,7 @@ fn collect_plain_insert_cte_returning(
     append_transformed_stage(&mut stage, ret_stage, |pb| {
         rewrite_probe_bool_post_image(&pb, &[spec.table], &src_map, None)
     });
+    let laterals = compile_correlated_laterals(stage.correlated, env, schema, catalog, plan);
     let stage_idx = plan.push_stage(
         ProbeStage::DmlCustomCtes {
             ctes: vec![spec.src_cte_def],
@@ -742,6 +771,7 @@ fn collect_plain_insert_cte_returning(
                 alias: "s".to_owned(),
             },
             probes: stage.probes,
+            laterals,
             qualify: true,
             table_aliases: Vec::new(),
             default_schema: spec.schema_name,
@@ -861,6 +891,7 @@ fn push_targeted_on_conflict_stage(
         .iter()
         .map(|c| (c.clone(), c.clone()))
         .collect();
+    let laterals = compile_correlated_laterals(stage.correlated, env, schema, catalog, plan);
     let stage_idx = plan.push_stage(
         ProbeStage::DmlCustomCtes {
             ctes: spec.ctes,
@@ -872,8 +903,10 @@ fn push_targeted_on_conflict_stage(
                 on_pairs,
                 target_filter: None,
                 nnd_cte: spec.nnd_cte,
+                full_outer: false,
             },
             probes: stage.probes,
+            laterals,
             qualify: true,
             table_aliases: Vec::new(),
             default_schema: spec.schema_name,
@@ -1064,6 +1097,69 @@ fn extract_conflict_set_exprs(
     }
 }
 
+struct MergeMatchPreds {
+    is_matched: ProbeBool,
+    not_matched_by_target: ProbeBool,
+    not_matched_by_source: ProbeBool,
+    has_not_matched_by_source: bool,
+}
+
+struct MergeBucketState {
+    guards: Vec<ProbeBool>,
+    had_clause: bool,
+    has_unconditional: bool,
+}
+
+impl MergeBucketState {
+    fn new(initial: ProbeBool) -> Self {
+        Self {
+            guards: vec![initial],
+            had_clause: false,
+            has_unconditional: false,
+        }
+    }
+}
+
+type MergeReturningArm = (Vec<ProbeBool>, &'static str, HashMap<String, Expr>);
+
+fn build_merge_match_preds(stmt: &MergeStmt, schema: &SchemaNullability) -> MergeMatchPreds {
+    let has_not_matched_by_source = stmt
+        .clauses
+        .iter()
+        .any(|c| c.kind == MergeMatchKind::NotMatchedBySource);
+    let target_nn = schema
+        .first_not_null_col(stmt.target_schema.as_deref(), &stmt.target_table)
+        .map(str::to_owned);
+    if has_not_matched_by_source {
+        let t_col = target_nn.unwrap_or_else(|| "ctid".to_owned());
+        let s_present = ProbeBool::ColNotNull(Some("s".to_owned()), "_cov_sp".to_owned());
+        let s_absent = ProbeBool::ColNull(Some("s".to_owned()), "_cov_sp".to_owned());
+        let t_present = ProbeBool::ColNotNull(Some("t".to_owned()), t_col.clone());
+        let t_absent = ProbeBool::ColNull(Some("t".to_owned()), t_col);
+        MergeMatchPreds {
+            is_matched: ProbeBool::And(vec![s_present.clone(), t_present.clone()]),
+            not_matched_by_target: ProbeBool::And(vec![s_present, t_absent]),
+            not_matched_by_source: ProbeBool::And(vec![s_absent, t_present]),
+            has_not_matched_by_source: true,
+        }
+    } else {
+        let match_col = stmt
+            .on
+            .first()
+            .map(|(tc, _)| tc.clone())
+            .or(target_nn)
+            .unwrap_or_else(|| "ctid".to_owned());
+        let is_matched = ProbeBool::ColNotNull(Some("t".to_owned()), match_col);
+        let not_matched = ProbeBool::Not(Box::new(is_matched.clone()));
+        MergeMatchPreds {
+            is_matched,
+            not_matched_by_target: not_matched,
+            not_matched_by_source: ProbeBool::Not(Box::new(ProbeBool::True)),
+            has_not_matched_by_source: false,
+        }
+    }
+}
+
 /// Collect `MERGE` arm (`MergeArm`) and expression probes on the pre-mutation snapshot.
 pub(crate) fn collect_merge_probe(
     stmt: &MergeStmt,
@@ -1090,8 +1186,11 @@ pub(crate) fn collect_merge_probe(
         table_aliases.push((src_tbl.to_owned(), "s"));
         env.alias_to_table
             .insert(src_tbl.to_owned(), (None, src_tbl.to_owned()));
+        env.alias_to_table
+            .insert("s".to_owned(), (None, src_tbl.to_owned()));
     }
-    let match_col = stmt
+    let preds = build_merge_match_preds(stmt, schema);
+    let tf_match_col = stmt
         .on
         .first()
         .map(|(tc, _)| tc.clone())
@@ -1101,21 +1200,21 @@ pub(crate) fn collect_merge_probe(
                 .map(str::to_owned)
         })
         .unwrap_or_else(|| "ctid".to_owned());
-    let is_matched = ProbeBool::ColNotNull(Some("t".to_owned()), match_col);
-    let not_matched = ProbeBool::Not(Box::new(is_matched.clone()));
+    let tf_matched = ProbeBool::ColNotNull(Some("t".to_owned()), tf_match_col);
 
     let src_cte = format!("_cov_mgsrc_{}", plan.stages.len());
     let emitted_src_cte = push_merge_target_filter_stage(
         stmt,
-        (&src_cte, &is_matched),
+        (&src_cte, &tf_matched, preds.has_not_matched_by_source),
         (&env, schema, &table_aliases),
         catalog,
         plan,
     );
 
     let mut stage = StageProbes::default();
-    collect_merge_clause_probes(stmt, &is_matched, &not_matched, &env, catalog, &mut stage);
-    if stage.is_empty() {
+    collect_merge_clause_probes(stmt, &preds, &env, catalog, &mut stage);
+    let laterals = compile_correlated_laterals(stage.correlated, &env, schema, catalog, plan);
+    if stage.probes.is_empty() && stage.gates.is_empty() && laterals.is_empty() {
         return;
     }
     let ctes = if emitted_src_cte {
@@ -1124,6 +1223,7 @@ pub(crate) fn collect_merge_probe(
         vec![CustomCte::MergeSourceCte {
             name: src_cte.clone(),
             source: stmt.source.clone(),
+            include_marker: preds.has_not_matched_by_source,
         }]
     };
     let stage_idx = plan.push_stage(
@@ -1137,8 +1237,10 @@ pub(crate) fn collect_merge_probe(
                 on_pairs: stmt.on.clone(),
                 target_filter: stmt.target_filter.clone(),
                 nnd_cte: None,
+                full_outer: preds.has_not_matched_by_source,
             },
             probes: stage.probes,
+            laterals,
             qualify: true,
             table_aliases,
             default_schema: stmt.target_schema.clone(),
@@ -1150,7 +1252,7 @@ pub(crate) fn collect_merge_probe(
 
 fn push_merge_target_filter_stage(
     stmt: &MergeStmt,
-    src_and_match: (&str, &ProbeBool),
+    src_and_match: (&str, &ProbeBool, bool),
     ctx_env: (
         &NullabilityEnv<'_>,
         &SchemaNullability,
@@ -1162,7 +1264,7 @@ fn push_merge_target_filter_stage(
     let Some(tf) = &stmt.target_filter else {
         return false;
     };
-    let (src_cte, is_matched) = src_and_match;
+    let (src_cte, is_matched, include_marker) = src_and_match;
     let (env, schema, table_aliases) = ctx_env;
     let mut tf_stage = StageProbes::default();
     {
@@ -1180,7 +1282,12 @@ fn push_merge_target_filter_stage(
             &mut ctx,
         );
     }
-    if tf_stage.is_empty() && tf_stage.subqueries.is_empty() {
+    let laterals = compile_correlated_laterals(tf_stage.correlated, env, schema, catalog, plan);
+    if tf_stage.probes.is_empty()
+        && tf_stage.gates.is_empty()
+        && laterals.is_empty()
+        && tf_stage.subqueries.is_empty()
+    {
         return false;
     }
     let tf_idx = plan.push_stage(
@@ -1188,6 +1295,7 @@ fn push_merge_target_filter_stage(
             ctes: vec![CustomCte::MergeSourceCte {
                 name: src_cte.to_owned(),
                 source: stmt.source.clone(),
+                include_marker,
             }],
             from_sql: CustomFrom::SrcLeftJoinTarget {
                 src_cte: src_cte.to_owned(),
@@ -1197,8 +1305,10 @@ fn push_merge_target_filter_stage(
                 on_pairs: stmt.on.clone(),
                 target_filter: None,
                 nnd_cte: None,
+                full_outer: false,
             },
             probes: tf_stage.probes,
+            laterals,
             qualify: true,
             table_aliases: table_aliases.to_vec(),
             default_schema: stmt.target_schema.clone(),
@@ -1209,14 +1319,52 @@ fn push_merge_target_filter_stage(
     true
 }
 
+fn collapse_guards(guards: &[ProbeBool]) -> ProbeBool {
+    match guards {
+        [] => ProbeBool::True,
+        [single] => single.clone(),
+        many => ProbeBool::guarded(many, ProbeBool::True),
+    }
+}
+
+fn extract_merge_cond_branches(cond: &Expr, guards: &[ProbeBool], ctx: &mut ExtractCtx<'_, '_>) {
+    if is_compound_logic(cond) || matches!(cond, Expr::Between { .. }) {
+        extract_pred_tree(cond, SqlBranchKind::WherePredicate, guards, ctx);
+    } else {
+        if expr_can_be_null(cond, ctx.env) {
+            let unk_id = ctx.catalog.next_decision_id();
+            let frag = render_expr_fragment(cond, ctx.qualify);
+            ctx.catalog.push_sql(
+                &mut ctx.stage.probes,
+                (unk_id, SqlBranchKind::WherePredicate),
+                "unknown",
+                frag.clone(),
+                format!("predicate `{frag}` is UNKNOWN (NULL)"),
+                ProbeBool::guarded(guards, ProbeBool::IsNull(cond.clone())),
+            );
+        }
+        extract_expr_branches(cond, guards, ctx);
+    }
+}
+
 fn collect_merge_clause_probes(
     stmt: &MergeStmt,
-    is_matched: &ProbeBool,
-    not_matched: &ProbeBool,
+    preds: &MergeMatchPreds,
     env: &NullabilityEnv<'_>,
     catalog: &mut BranchCatalog,
     stage: &mut StageProbes,
 ) {
+    let mut matched = MergeBucketState::new(preds.is_matched.clone());
+    let mut by_target = MergeBucketState::new(preds.not_matched_by_target.clone());
+    let mut by_source = MergeBucketState::new(preds.not_matched_by_source.clone());
+    let mut ret_arms: Vec<MergeReturningArm> = Vec::new();
+
+    let decision_id = if stmt.clauses.is_empty() {
+        0
+    } else {
+        catalog.next_decision_id()
+    };
+
     {
         let mut ctx = ExtractCtx {
             env,
@@ -1225,56 +1373,120 @@ fn collect_merge_clause_probes(
             catalog,
             stage,
         };
-        let decision_id = if stmt.clauses.is_empty() {
-            0
-        } else {
-            ctx.catalog.next_decision_id()
-        };
         for (i, clause) in stmt.clauses.iter().enumerate() {
-            let (outcome, cond_bool, desc) = if clause.matched {
-                (
-                    format!("clause[{i}]:matched"),
-                    is_matched.clone(),
-                    format!("MERGE clause[{i}] WHEN MATCHED taken"),
-                )
-            } else {
-                (
-                    format!("clause[{i}]:unmatched"),
-                    not_matched.clone(),
-                    format!("MERGE clause[{i}] WHEN NOT MATCHED taken"),
-                )
+            let (bucket, label) = match clause.kind {
+                MergeMatchKind::Matched => (&mut matched, "matched"),
+                MergeMatchKind::NotMatchedByTarget => (&mut by_target, "unmatched"),
+                MergeMatchKind::NotMatchedBySource => (&mut by_source, "not_matched_by_source"),
             };
-            let frag = if clause.matched {
-                "WHEN MATCHED"
-            } else {
-                "WHEN NOT MATCHED"
-            };
+            collect_single_merge_clause(
+                i,
+                clause,
+                (decision_id, label),
+                bucket,
+                &mut ctx,
+                &mut ret_arms,
+            );
+        }
+        push_merge_fallthroughs(decision_id, [&matched, &by_target, &by_source], &mut ctx);
+    }
+
+    append_merge_returning_probes(stmt, &ret_arms, env, catalog, stage);
+}
+
+fn collect_single_merge_clause(
+    idx: usize,
+    clause: &MergeClause,
+    meta: (u32, &str),
+    bucket: &mut MergeBucketState,
+    ctx: &mut ExtractCtx<'_, '_>,
+    ret_arms: &mut Vec<MergeReturningArm>,
+) {
+    let (decision_id, label) = meta;
+    bucket.had_clause = true;
+    let base_guards: Vec<ProbeBool> = if bucket.has_unconditional {
+        vec![ProbeBool::Not(Box::new(ProbeBool::True))]
+    } else {
+        bucket.guards.clone()
+    };
+    let (frag, arm_probe, action_guards) = if let Some(cond) = &clause.condition {
+        let cond_frag = render_expr_fragment(cond, ctx.qualify);
+        let mut ag = base_guards.clone();
+        ag.push(ProbeBool::IsTrue(cond.clone()));
+        (
+            format!("{} AND {cond_frag}", clause.kind.as_sql()),
+            ProbeBool::guarded(&base_guards, ProbeBool::IsTrue(cond.clone())),
+            ag,
+        )
+    } else {
+        (
+            clause.kind.as_sql().to_owned(),
+            collapse_guards(&base_guards),
+            base_guards.clone(),
+        )
+    };
+    ctx.catalog.push_sql(
+        &mut ctx.stage.probes,
+        (decision_id, SqlBranchKind::MergeArm),
+        format!("clause[{idx}]:{label}"),
+        frag,
+        format!("MERGE clause[{idx}] {} taken", clause.kind.as_sql()),
+        arm_probe,
+    );
+    if let Some(cond) = &clause.condition {
+        extract_merge_cond_branches(cond, &base_guards, ctx);
+        if !bucket.has_unconditional {
+            bucket.guards.push(ProbeBool::IsNotTrue(cond.clone()));
+        }
+    } else {
+        bucket.has_unconditional = true;
+    }
+    match &clause.action {
+        MergeAction::Update { sets } => {
+            extract_merge_val_exprs(sets, &action_guards, ctx);
+            ret_arms.push((action_guards, "UPDATE", build_merge_val_map(sets)));
+        }
+        MergeAction::Insert { columns } => {
+            extract_merge_val_exprs(columns, &action_guards, ctx);
+            ret_arms.push((action_guards, "INSERT", build_merge_val_map(columns)));
+        }
+        MergeAction::Delete => {
+            ret_arms.push((action_guards, "DELETE", HashMap::new()));
+        }
+        MergeAction::DoNothing => {}
+    }
+}
+
+fn push_merge_fallthroughs(
+    decision_id: u32,
+    buckets: [&MergeBucketState; 3],
+    ctx: &mut ExtractCtx<'_, '_>,
+) {
+    let specs = [
+        ("matched_fallthrough", "WHEN MATCHED"),
+        ("unmatched_fallthrough", "WHEN NOT MATCHED"),
+        (
+            "not_matched_by_source_fallthrough",
+            "WHEN NOT MATCHED BY SOURCE",
+        ),
+    ];
+    for (bucket, (outcome, kind_sql)) in buckets.into_iter().zip(specs) {
+        if bucket.had_clause && !bucket.has_unconditional {
             ctx.catalog.push_sql(
                 &mut ctx.stage.probes,
                 (decision_id, SqlBranchKind::MergeArm),
                 outcome,
-                frag,
-                desc,
-                cond_bool.clone(),
+                format!("{kind_sql} (no arm matched)"),
+                format!("MERGE {kind_sql} fell through with no action taken"),
+                collapse_guards(&bucket.guards),
             );
-            match &clause.action {
-                MergeAction::Update { sets } => {
-                    extract_merge_val_exprs(sets, std::slice::from_ref(&cond_bool), &mut ctx);
-                }
-                MergeAction::Insert { columns } => {
-                    extract_merge_val_exprs(columns, std::slice::from_ref(&cond_bool), &mut ctx);
-                }
-                MergeAction::Delete | MergeAction::DoNothing => {}
-            }
         }
     }
-    append_merge_returning_probes(stmt, is_matched, not_matched, env, catalog, stage);
 }
 
 fn append_merge_returning_probes(
     stmt: &MergeStmt,
-    is_matched: &ProbeBool,
-    not_matched: &ProbeBool,
+    ret_arms: &[MergeReturningArm],
     env: &NullabilityEnv<'_>,
     catalog: &mut BranchCatalog,
     stage: &mut StageProbes,
@@ -1297,27 +1509,13 @@ fn append_merge_returning_probes(
     if ret_stage.is_empty() {
         return;
     }
-    let matched_arm = merge_clause_returning_arm(stmt.clauses.iter().find(|c| c.matched));
-    let unmatched_arm = merge_clause_returning_arm(stmt.clauses.iter().find(|c| !c.matched));
     let target_rels = [stmt.target_table.as_str(), "t"];
-
     append_transformed_stage(stage, ret_stage, |pb| {
-        let mut arms: Vec<ProbeBool> = Vec::with_capacity(2);
-        if let Some((act_name, col_map)) = &matched_arm {
+        let mut arms: Vec<ProbeBool> = Vec::with_capacity(ret_arms.len());
+        for (guards, act_name, col_map) in ret_arms {
             let rewritten =
                 rewrite_probe_bool_post_image(&pb, &target_rels, col_map, Some(act_name));
-            arms.push(ProbeBool::guarded(
-                std::slice::from_ref(is_matched),
-                rewritten,
-            ));
-        }
-        if let Some((act_name, col_map)) = &unmatched_arm {
-            let rewritten =
-                rewrite_probe_bool_post_image(&pb, &target_rels, col_map, Some(act_name));
-            arms.push(ProbeBool::guarded(
-                std::slice::from_ref(not_matched),
-                rewritten,
-            ));
+            arms.push(ProbeBool::guarded(guards, rewritten));
         }
         match arms.len() {
             0 => ProbeBool::Not(Box::new(ProbeBool::True)),
@@ -1325,17 +1523,6 @@ fn append_merge_returning_probes(
             _ => ProbeBool::Or(arms),
         }
     });
-}
-
-fn merge_clause_returning_arm(
-    clause: Option<&MergeClause>,
-) -> Option<(&'static str, HashMap<String, Expr>)> {
-    match &clause?.action {
-        MergeAction::Update { sets } => Some(("UPDATE", build_merge_val_map(sets))),
-        MergeAction::Insert { columns } => Some(("INSERT", build_merge_val_map(columns))),
-        MergeAction::Delete => Some(("DELETE", HashMap::new())),
-        MergeAction::DoNothing => None,
-    }
 }
 
 fn build_merge_val_map(items: &[(String, MergeValue)]) -> HashMap<String, Expr> {
@@ -1410,9 +1597,17 @@ pub(crate) fn write_custom_cte(w: &mut SqlWriter, cte: &CustomCte) {
             target_columns,
             nnd_cte,
         } => write_dup_detect_cte(w, name, src_name, target_columns, nnd_cte.as_deref()),
-        CustomCte::MergeSourceCte { name, source } => {
+        CustomCte::MergeSourceCte {
+            name,
+            source,
+            include_marker,
+        } => {
             w.push_str(name);
-            w.push_str(" AS (\n  SELECT * FROM ");
+            w.push_str(if *include_marker {
+                " AS (\n  SELECT true AS _cov_sp, _ms.* FROM "
+            } else {
+                " AS (\n  SELECT * FROM "
+            });
             let _ = write_merge_source(w, source);
             w.push_str(" AS _ms\n)");
         }
@@ -1564,12 +1759,14 @@ pub(crate) fn write_custom_from(w: &mut SqlWriter, from: &CustomFrom) {
             on_pairs,
             target_filter,
             nnd_cte,
+            full_outer,
         } => write_src_left_join_target(
             w,
             (src_cte, nnd_cte.as_deref()),
             (target_schema.as_deref(), target_table, target_alias),
             on_pairs,
             target_filter.as_ref(),
+            *full_outer,
         ),
         CustomFrom::LateralParent {
             parent_schema,
@@ -1643,6 +1840,7 @@ fn write_src_left_join_target(
     target: (Option<&str>, &str, &str),
     on_pairs: &[(String, String)],
     target_filter: Option<&Expr>,
+    full_outer: bool,
 ) {
     let (src_cte, nnd_cte) = src;
     let (target_schema, target_table, target_alias) = target;
@@ -1654,7 +1852,11 @@ fn write_src_left_join_target(
         w.push_str(nnd);
         w.push_str(" AS _nnd");
     }
-    w.push_str("\nLEFT JOIN ");
+    w.push_str(if full_outer {
+        "\nFULL OUTER JOIN "
+    } else {
+        "\nLEFT JOIN "
+    });
     w.push_str(&qualify_table(target_schema, target_table));
     w.push_str(" AS ");
     w.push_str(&quote_ident(target_alias));

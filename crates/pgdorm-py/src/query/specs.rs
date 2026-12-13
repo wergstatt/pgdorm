@@ -307,8 +307,9 @@ pub(super) struct PyMergeAssignSpec {
 
 #[derive(FromPyObject)]
 pub(super) struct PyMergeClauseSpec {
-    pub(super) matched: bool,
+    pub(super) kind: String,
     pub(super) action: String,
+    pub(super) condition: Option<PyExpr>,
     pub(super) assignments: Vec<PyMergeAssignSpec>,
     pub(super) stamp_now_columns: Vec<String>,
 }

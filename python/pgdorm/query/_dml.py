@@ -57,15 +57,24 @@ type MergeAssignValue = ColBase | ExprBase
 type MergeCompiledValue = str | RustExpr
 
 
+type MergeClauseKind = Literal["matched", "not_matched", "not_matched_by_source"]
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MergeClause:
-    matched: bool
+    kind: MergeClauseKind
     action: Literal["update", "insert", "delete", "do_nothing"]
+    condition: RustExpr | None = None
     pairs: tuple[tuple[str, MergeCompiledValue], ...] = ()
 
 
-_MERGE_MATCHED_DELETE = MergeClause(matched=True, action="delete")
-_MERGE_NOT_MATCHED_DO_NOTHING = MergeClause(matched=False, action="do_nothing")
+_MERGE_MATCHED_DELETE = MergeClause(kind="matched", action="delete")
+_MERGE_MATCHED_DO_NOTHING = MergeClause(kind="matched", action="do_nothing")
+_MERGE_NOT_MATCHED_DO_NOTHING = MergeClause(kind="not_matched", action="do_nothing")
+_MERGE_NOT_MATCHED_BY_SOURCE_DELETE = MergeClause(kind="not_matched_by_source", action="delete")
+_MERGE_NOT_MATCHED_BY_SOURCE_DO_NOTHING = MergeClause(
+    kind="not_matched_by_source", action="do_nothing"
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -297,31 +306,118 @@ class Merge[TargetT: Table, SourceT: Table](
         *assignments: Assign,
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
+        where: Expr[bool] | None = None,
         **sets: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]:
         pairs = self._resolve_pairs(assignments, sets, by_name, exclude, "when_matched_update")
+        cond = where._rust if where is not None else None
         return replace(
-            self, _clauses=(*self._clauses, MergeClause(matched=True, action="update", pairs=pairs))
+            self,
+            _clauses=(
+                *self._clauses,
+                MergeClause(kind="matched", action="update", condition=cond, pairs=pairs),
+            ),
         )
 
-    def when_matched_delete(self) -> Merge[TargetT, SourceT]:
-        return replace(self, _clauses=(*self._clauses, _MERGE_MATCHED_DELETE))
+    def when_matched_delete(self, where: Expr[bool] | None = None) -> Merge[TargetT, SourceT]:
+        clause = (
+            _MERGE_MATCHED_DELETE
+            if where is None
+            else MergeClause(kind="matched", action="delete", condition=where._rust)
+        )
+        return replace(self, _clauses=(*self._clauses, clause))
+
+    def when_matched_do_nothing(self, where: Expr[bool] | None = None) -> Merge[TargetT, SourceT]:
+        clause = (
+            _MERGE_MATCHED_DO_NOTHING
+            if where is None
+            else MergeClause(kind="matched", action="do_nothing", condition=where._rust)
+        )
+        return replace(self, _clauses=(*self._clauses, clause))
 
     def when_not_matched_insert(
         self,
         *assignments: Assign,
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
+        where: Expr[bool] | None = None,
         **cols: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]:
         pairs = self._resolve_pairs(assignments, cols, by_name, exclude, "when_not_matched_insert")
+        cond = where._rust if where is not None else None
         return replace(
             self,
-            _clauses=(*self._clauses, MergeClause(matched=False, action="insert", pairs=pairs)),
+            _clauses=(
+                *self._clauses,
+                MergeClause(kind="not_matched", action="insert", condition=cond, pairs=pairs),
+            ),
         )
 
-    def when_not_matched_do_nothing(self) -> Merge[TargetT, SourceT]:
-        return replace(self, _clauses=(*self._clauses, _MERGE_NOT_MATCHED_DO_NOTHING))
+    def when_not_matched_do_nothing(
+        self, where: Expr[bool] | None = None
+    ) -> Merge[TargetT, SourceT]:
+        clause = (
+            _MERGE_NOT_MATCHED_DO_NOTHING
+            if where is None
+            else MergeClause(kind="not_matched", action="do_nothing", condition=where._rust)
+        )
+        return replace(self, _clauses=(*self._clauses, clause))
+
+    def when_not_matched_by_source_delete(
+        self, where: Expr[bool] | None = None
+    ) -> Merge[TargetT, SourceT]:
+        clause = (
+            _MERGE_NOT_MATCHED_BY_SOURCE_DELETE
+            if where is None
+            else MergeClause(kind="not_matched_by_source", action="delete", condition=where._rust)
+        )
+        return replace(self, _clauses=(*self._clauses, clause))
+
+    def when_not_matched_by_source_update(
+        self,
+        *assignments: Assign,
+        where: Expr[bool] | None = None,
+        **sets: MergeAssignValue,
+    ) -> Merge[TargetT, SourceT]:
+        explicit = _collect_merge_col_map(
+            self._table, assignments, sets, "when_not_matched_by_source_update"
+        )
+        pairs: list[tuple[str, MergeCompiledValue]] = []
+        for tc, val in explicit.items():
+            if isinstance(val, ColBase):
+                if self._table.__pg_columns__.get(val.name) is not val:
+                    raise QueryBuildError(
+                        "Merge.when_not_matched_by_source_update cannot reference source column "
+                        f"{val.owner.__name__}.{val.name}"
+                    )
+                pairs.append((tc, val._rust_col()))
+            else:
+                pairs.append((tc, val._rust))
+        cond = where._rust if where is not None else None
+        return replace(
+            self,
+            _clauses=(
+                *self._clauses,
+                MergeClause(
+                    kind="not_matched_by_source",
+                    action="update",
+                    condition=cond,
+                    pairs=tuple(pairs),
+                ),
+            ),
+        )
+
+    def when_not_matched_by_source_do_nothing(
+        self, where: Expr[bool] | None = None
+    ) -> Merge[TargetT, SourceT]:
+        clause = (
+            _MERGE_NOT_MATCHED_BY_SOURCE_DO_NOTHING
+            if where is None
+            else MergeClause(
+                kind="not_matched_by_source", action="do_nothing", condition=where._rust
+            )
+        )
+        return replace(self, _clauses=(*self._clauses, clause))
 
 
 def merge[T: Table](target: type[T]) -> Merge[T, Table]:

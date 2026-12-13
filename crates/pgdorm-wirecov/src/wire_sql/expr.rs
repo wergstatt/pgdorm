@@ -548,14 +548,23 @@ fn lower_like(
     case_insensitive: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> Result<Expr, ProbeSkipReason> {
-    if escape.is_some() {
-        return Err(ProbeSkipReason::UnsupportedSql("like_escape".into()));
-    }
     let pat_ctx = if is_untyped_literal_expr(lhs) {
         StrLiteralTypeCtx::Unconstrained
     } else {
         StrLiteralTypeCtx::Constrained
     };
+    let lowered_lhs = Box::new(lower_expr(lhs, StrLiteralTypeCtx::Unconstrained, ctx)?);
+    let lowered_pat = Box::new(lower_expr(pattern, pat_ctx, ctx)?);
+    if let Some(esc) = escape {
+        let lowered_esc = Box::new(lower_expr(esc, StrLiteralTypeCtx::Constrained, ctx)?);
+        return Ok(Expr::LikeEscape {
+            expr: lowered_lhs,
+            pattern: lowered_pat,
+            escape: lowered_esc,
+            negated,
+            case_insensitive,
+        });
+    }
     let op = match (case_insensitive, negated) {
         (false, false) => BinOp::Like,
         (false, true) => BinOp::NotLike,
@@ -563,9 +572,9 @@ fn lower_like(
         (true, true) => BinOp::NotILike,
     };
     Ok(Expr::Binary {
-        left: Box::new(lower_expr(lhs, StrLiteralTypeCtx::Unconstrained, ctx)?),
+        left: lowered_lhs,
         op,
-        right: Box::new(lower_expr(pattern, pat_ctx, ctx)?),
+        right: lowered_pat,
     })
 }
 
