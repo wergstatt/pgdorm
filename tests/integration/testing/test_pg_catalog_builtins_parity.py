@@ -148,13 +148,16 @@ def _oid(col: pg.Col[int]) -> pg.Expr[pg.PgValue]:
 async def _fetch_pg_catalog_proc_snapshot(
     pool: TestDB,
 ) -> tuple[dict[str, list[tuple[int, str, str, bool, bool, int, str, str]]], set[int]]:
-    PgProc = pgm_catalog.PgProc
+    from tests.test_support.pg_catalog import (
+        PgAggregate,
+        PgAmproc,
+        PgCast,
+        PgOperator,
+        PgProc,
+        PgType,
+    )
+
     PgNamespace = pgm_catalog.PgNamespace
-    PgType = pgm_catalog.PgType
-    PgOperator = pgm_catalog.PgOperator
-    PgCast = pgm_catalog.PgCast
-    PgAmproc = pgm_catalog.PgAmproc
-    PgAggregate = pgm_catalog.PgAggregate
 
     async with pool.pipeline() as pipe:
         h_procs = pipe.add(

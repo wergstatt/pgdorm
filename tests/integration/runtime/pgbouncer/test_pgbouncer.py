@@ -2,8 +2,6 @@ import asyncio
 import uuid
 
 import pytest
-from examples.mig_adopting_legacy_schemas import Assimilated
-from examples.mig_cli_and_ci_gates import UnmanagedNote
 
 import pgdorm as pg
 from pgdorm import typing as pgt
@@ -53,7 +51,6 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
                 last_name=StageGuestFeed.last_name,
                 species_type_id=StageGuestFeed.species_type_id,
                 peanut_points=StageGuestFeed.peanut_points,
-                preferences=StageGuestFeed.preferences,
             )
             .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
             .tag("pgbouncer.merge_drop_stage")
@@ -279,33 +276,31 @@ async def test_multi_schema_search_path_direct_and_transaction(
     s2 = f"t_{uuid.uuid4().hex[:10]}_s2"
     await apply_ddl(pg_db, CreateSchema(schema=s1), CreateSchema(schema=s2), schema=s1)
     try:
-        p1 = await pg.Pool.connect(pg_dsn, search_path=s1)
-        p2 = await pg.Pool.connect(pg_dsn, search_path=s2)
-        try:
-            await p1.create_all(UnmanagedNote)
-            await p2.create_all(Assimilated.RoomKind)
-            await p1.one(
-                pg.insert(UnmanagedNote)
-                .values(UnmanagedNote(body="a1"))
-                .returning(UnmanagedNote.unmanaged_note_id)
-            )
-            await p2.one(
-                pg.insert(Assimilated.RoomKind)
-                .values(Assimilated.RoomKind(code="b1"))
-                .returning(Assimilated.RoomKind.room_kind_id)
-            )
-        finally:
-            await p1.close()
-            await p2.close()
+        load_sql_schema(
+            pg_db,
+            pg_info,
+            (
+                f"CREATE TABLE {s1}.sp_note_a (id bigint PRIMARY KEY);"
+                f"CREATE TABLE {s2}.sp_note_b (id bigint PRIMARY KEY);"
+            ),
+        )
 
         direct_pool = await pg.Pool.connect(
             pg_dsn, search_path=[s1, s2], pool_mode=pg.enums.PoolMode.DIRECT
         )
         try:
-            a_rows = await direct_pool.all(pg.select(UnmanagedNote))
-            b_rows = await direct_pool.all(pg.select(Assimilated.RoomKind))
-            assert [r.body for r in a_rows] == ["a1"]
-            assert [r.code for r in b_rows] == ["b1"]
+            (schemas,) = await direct_pool.one(
+                pg.select_expr(pg.func("current_schemas", pg.lit(False)))
+            )
+            assert schemas == [s1, s2]
+            (reg_a, reg_b) = await direct_pool.one(
+                pg.select_expr(
+                    pg.cast(pg.func("to_regclass", pg.lit("sp_note_a")), "TEXT"),
+                    pg.cast(pg.func("to_regclass", pg.lit("sp_note_b")), "TEXT"),
+                )
+            )
+            assert reg_a == "sp_note_a"
+            assert reg_b == "sp_note_b"
         finally:
             await direct_pool.close()
 
@@ -314,10 +309,16 @@ async def test_multi_schema_search_path_direct_and_transaction(
         )
         try:
             async with tx_pool.transaction() as tx:
-                a_rows = await tx.all(pg.select(UnmanagedNote))
-                b_rows = await tx.all(pg.select(Assimilated.RoomKind))
-                assert [r.body for r in a_rows] == ["a1"]
-                assert [r.code for r in b_rows] == ["b1"]
+                (schemas,) = await tx.one(pg.select_expr(pg.func("current_schemas", pg.lit(False))))
+                assert schemas == [s1, s2]
+                (reg_a, reg_b) = await tx.one(
+                    pg.select_expr(
+                        pg.cast(pg.func("to_regclass", pg.lit("sp_note_a")), "TEXT"),
+                        pg.cast(pg.func("to_regclass", pg.lit("sp_note_b")), "TEXT"),
+                    )
+                )
+                assert reg_a == "sp_note_a"
+                assert reg_b == "sp_note_b"
         finally:
             await tx_pool.close()
     finally:

@@ -1,71 +1,97 @@
-from datetime import UTC, datetime
+from dataclasses import dataclass
 from decimal import Decimal
 
 import pytest
 
 import pgdorm as pg
 from pgdorm.testing import TestDB
-from tests.test_support.dorm import Booking, DoorEvent, DoorEventDefault, Dormitory, Room, Species
+from tests.test_support.dorm import (
+    Booking,
+    Dormitory,
+    GuestReview,
+    GuestReviewTag,
+    Room,
+)
 from tests.test_support.factories import DormSeededEnv, seed_lisbon
 
 
-async def test_split_load_two_rtts_dedup_empty_and_explain_helpers(
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RoomBrief:
+    room_id: int
+    number: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class BookingBrief:
+    booking_id: int
+    reference_code: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DormWithChildren:
+    dormitory_id: int
+    code: str
+    rooms: list[RoomBrief]
+    bookings: list[BookingBrief]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DormWithFloor1:
+    dormitory_id: int
+    code: str
+    floor1: list[RoomBrief]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TagBrief:
+    tag: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ReviewWithTags:
+    guest_review_id: int
+    title: str
+    tags: list[TagBrief]
+
+
+async def test_include_single_rtt_empty_and_explain_helpers(
     dorm_seeded: DormSeededEnv,
     dorm_db: TestDB,
 ) -> None:
-    lis, opo, _mad = dorm_seeded.seed.dormitories
-    rooms_rel = pg.SplitRelation(
-        name="rooms",
-        child_table=Room,
-        child_fk=Room.dormitory_id,
-        parent_key=Dormitory.dormitory_id,
-        order_by=(Room.number.asc(),),
-    )
-    bookings_rel = pg.SplitRelation(
-        name="bookings",
-        child_table=Booking,
-        child_fk=Booking.dormitory_id,
-        parent_key=Dormitory.dormitory_id,
-        order_by=(Booking.booking_id.asc(),),
-    )
+    lis, _opo, _mad = dorm_seeded.seed.dormitories
 
-    async with dorm_seeded.pool.trace() as tr_split:
-        split = await dorm_seeded.pool.split_load(
+    async with dorm_seeded.pool.trace() as tr_inc:
+        loaded = await dorm_seeded.pool.all(
             pg.select(Dormitory)
+            .include(Room, alias="rooms", order_by=(Room.number.asc(),))
+            .include(Booking, alias="bookings", order_by=(Booking.booking_id.asc(),))
             .where(Dormitory.code.in_any(["LIS", "OPO"]))
             .order_by(Dormitory.dormitory_id.asc())
-            .tag("graph.split_dorms"),
-            relations=(rooms_rel, bookings_rel),
-            dedup=True,
+            .into(DormWithChildren)
+            .tag("graph.include_dorms")
         )
-    assert tr_split.rtts == 2
-    assert [d.code for d in split.parents] == ["LIS", "OPO"]
-    assert len(split.for_parent(rooms_rel, lis.dormitory_id)) == 8
-    assert [b.reference_code for b in split.for_parent(bookings_rel, opo.dormitory_id)] == [
-        "DORM-OPO-001"
-    ]
+    assert tr_inc.rtts == 1
+    assert [d.code for d in loaded] == ["LIS", "OPO"]
+    assert len(loaded[0].rooms) == 8
+    assert [b.reference_code for b in loaded[1].bookings] == ["DORM-OPO-001"]
 
-    # Filtered child relation + dedup=False + empty-parent short-circuit
-    filtered_rel = pg.SplitRelation(
-        name="floor1",
-        child_table=Room,
-        child_fk=Room.dormitory_id,
-        parent_key=Dormitory.dormitory_id,
-        where=Room.floor == 1,
+    # Filtered child include + empty-parent result
+    f_loaded = await dorm_seeded.pool.all(
+        pg.select(Dormitory)
+        .include(Room, alias="floor1", where=Room.floor == 1)
+        .where(Dormitory.dormitory_id == lis.dormitory_id)
+        .into(DormWithFloor1)
     )
-    f_split = await dorm_seeded.pool.split_load(
-        pg.select(Dormitory).where(Dormitory.dormitory_id == lis.dormitory_id),
-        relations=(filtered_rel,),
-        dedup=False,
-    )
-    assert len(f_split.for_parent(filtered_rel, lis.dormitory_id)) == 4
+    assert len(f_loaded[0].floor1) == 4
 
-    empty_split = await dorm_seeded.pool.split_load(
-        pg.select(Dormitory).where(Dormitory.code == "NONE"),
-        relations=(rooms_rel,),
+    empty = await dorm_seeded.pool.all(
+        pg.select(Dormitory)
+        .include(Room, alias="rooms")
+        .include(Booking, alias="bookings")
+        .where(Dormitory.code == "NONE")
+        .into(DormWithChildren)
     )
-    assert empty_split.parents == ()
-    assert empty_split.for_parent(rooms_rel, lis.dormitory_id) == []
+    assert empty == []
 
     # QueryTrace.format_report() + ExplainPlan error / backward-scan / Delete structure checks
     async with dorm_seeded.pool.trace() as tr_rep:
@@ -87,52 +113,38 @@ async def test_split_load_two_rtts_dedup_empty_and_explain_helpers(
     with pytest.raises(AssertionError, match="Unexpected Seq Scan"):
         plan_seq.assert_no_seq_scan()
 
-    # No-PK read-only child table dedup (`DoorEventDefault`) + Delete plan structure
-    seeded_dorm, seeded_rooms, _ = await seed_lisbon(dorm_db)
-    target_room = seeded_rooms[0]
+    # Relational 1:N GuestReview + GuestReviewTag loaded in 1 RTT + Delete plan structure
+    _seeded_dorm, _seeded_rooms, guests = await seed_lisbon(dorm_db)
+    review = await dorm_db.one(
+        pg.insert(GuestReview)
+        .values(
+            GuestReview(
+                guest_id=guests[0].guest_id,
+                title="Mud Spa Review",
+                body="Warm mud bath",
+                score=Decimal("95.00"),
+            )
+        )
+        .returning(GuestReview)
+    )
     await dorm_db.execute(
         pg.insert_many(
-            DoorEvent,
+            GuestReviewTag,
             [
-                DoorEvent(
-                    scanned_at=datetime(2026, 5, 1, 10, 0, tzinfo=UTC),
-                    dormitory_id=seeded_dorm.dormitory_id,
-                    room_id=target_room.room_id,
-                    badge_code="BADGE-A",
-                    species_type_id=Species.SAVANNA,
-                    granted=True,
-                    weight_kg=5200.0,
-                    tariff_eur=Decimal("90.00"),
-                ),
-                DoorEvent(
-                    scanned_at=datetime(2026, 5, 1, 10, 5, tzinfo=UTC),
-                    dormitory_id=seeded_dorm.dormitory_id,
-                    room_id=target_room.room_id,
-                    badge_code="BADGE-B",
-                    species_type_id=Species.PYGMY,
-                    granted=True,
-                    weight_kg=1800.0,
-                    tariff_eur=Decimal("45.00"),
-                ),
+                GuestReviewTag(guest_review_id=review.guest_review_id, tag="spa"),
+                GuestReviewTag(guest_review_id=review.guest_review_id, tag="mud"),
             ],
         )
     )
-    no_pk_rel = pg.SplitRelation(
-        name="door_events_no_pk",
-        child_table=DoorEventDefault,
-        child_fk=DoorEventDefault.room_id,
-        parent_key=Room.room_id,
-        order_by=(DoorEventDefault.badge_code.asc(),),
-    )
-    no_pk_split = await dorm_db.split_load(
-        pg.select(Room).where(Room.room_id == target_room.room_id),
-        relations=(no_pk_rel,),
-        dedup=True,
-    )
-    assert [e.badge_code for e in no_pk_split.for_parent(no_pk_rel, target_room.room_id)] == [
-        "BADGE-A",
-        "BADGE-B",
-    ]
+    async with dorm_db.trace() as tr_tags:
+        tagged = await dorm_db.all(
+            pg.select(GuestReview)
+            .include(GuestReviewTag, alias="tags", order_by=(GuestReviewTag.tag.asc(),))
+            .where(GuestReview.guest_review_id == review.guest_review_id)
+            .into(ReviewWithTags)
+        )
+    assert tr_tags.rtts == 1
+    assert [t.tag for t in tagged[0].tags] == ["mud", "spa"]
 
     plan_del = await dorm_db.explain(
         pg.delete(Dormitory).where(Dormitory.dormitory_id == -999), disable_seqscan=True

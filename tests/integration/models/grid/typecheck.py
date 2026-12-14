@@ -14,19 +14,22 @@ from tests.test_support.dorm import (
 )
 
 
-def verify_cti_grid_types() -> None:
+def verify_composition_and_sti_types() -> None:
+    assert_type(RoomFixture.installed_on, pg.Col[date])
+    assert_type(Bath.bath_id, pg.Col[int])
     assert_type(Bath.room_fixture_id, pg.Col[int])
-    assert_type(Bath.installed_on, pg.Col[date])
     assert_type(Bath.capacity_liters, pg.Col[int])
     assert_type(TaskKindType.pk, pg.Col[TaskKind])
     assert_type(TaskKindType.code, pg.Col[str])
     assert_type(Task.task_kind_type_id, pg.Col[TaskKind])
 
-    bath = Bath(room_id=1, installed_on=date(2026, 4, 1), capacity_liters=900)
-    parent_ref: RoomFixture = bath
-    assert_type(parent_ref.room_fixture_id, int)
+    fixture = RoomFixture(room_id=1, installed_on=date(2026, 4, 1))
+    assert_type(fixture.room_fixture_id, int)
+    assert_type(fixture.installed_on, date)
+
+    bath = Bath(room_fixture_id=1, capacity_liters=900)
+    assert_type(bath.bath_id, int)
     assert_type(bath.room_fixture_id, int)
-    assert_type(bath.installed_on, date)
     assert_type(bath.capacity_liters, int)
 
     cleaning = CleaningTask(
@@ -44,7 +47,9 @@ def verify_cti_grid_types() -> None:
     q_bath = pg.select(Bath).where(Bath.capacity_liters >= 500)
     assert_type(q_bath, pgt.Select[Bath])
 
-    q_promote_raw = pg.insert_subtype(TrunkShower, room_fixture_id=1, nozzle_count=6)
-    assert_type(q_promote_raw, pgt.InsertSubtype[TrunkShower])
-    q_promote = q_promote_raw.returning(TrunkShower)
-    assert_type(q_promote, pgt.Returning[TrunkShower])
+    q_shower = (
+        pg.insert(TrunkShower)
+        .values(TrunkShower(room_fixture_id=1, nozzle_count=6))
+        .returning(TrunkShower)
+    )
+    assert_type(q_shower, pgt.Returning[TrunkShower])

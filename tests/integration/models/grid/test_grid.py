@@ -26,33 +26,27 @@ from tests.test_support.dorm import (
 from tests.test_support.factories import create_dorm_schema, seed_lisbon
 
 
-def test_cti_schema_lint_rules() -> None:
-    # Subclassing a concrete Table without `joined=True` or `variant=...` fails loudly
-    with pytest.raises(pg.SchemaLintError, match="joined=True"):
+def test_sti_schema_lint_rules() -> None:
+    # Subclassing a concrete Table without `variant=...` fails loudly
+    with pytest.raises(pg.SchemaLintError, match="variant="):
 
         class AmbiguousChild(RoomFixture):
             extra: Col[str] = pg.col()
 
-    # Re-declaring an inherited parent column on a CTI subtype fails loudly
-    with pytest.raises(pg.SchemaLintError, match="cannot re-declare inherited column"):
-
-        class ShadowingChild(RoomFixture, joined=True):
-            installed_on: Col[date] = pg.col()
-
-    # Passing `variant=...` with `joined=True` requires parent to declare `pg.discriminator(...)`
+    # Passing `variant=...` requires parent to declare `pg.discriminator(...)`
     with pytest.raises(pg.SchemaLintError, match="discriminator"):
 
-        class UndiscriminatedVariant(RoomFixture, joined=True, variant=TaskKind.CLEANING):
+        class UndiscriminatedVariant(RoomFixture, variant=TaskKind.CLEANING):
             extra: Col[str] = pg.col()
 
-    # Discriminated parent requires typed `variant=<EnumMember>` on `joined=True` subtypes
+    # Discriminated parent requires typed `variant=<EnumMember>` on subtypes
     with pytest.raises(pg.SchemaLintError, match="variant="):
 
-        class MissingVariant(Task, joined=True):
+        class MissingVariant(Task):
             extra: Col[str] = pg.col()
 
 
-async def test_cti_electrical_grid_open_and_disjoint_subtypes(
+async def test_fixture_composition_and_sti_tasks(
     pg_db: TestDB,
     pg_snapshot: Any,
 ) -> None:
@@ -60,7 +54,7 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     dorm, rooms, guests = await seed_lisbon(pg_db)
 
     # Verify physical DDL normalization via read-only pg_catalog ORM:
-    # `ops.bath` stores ONLY (room_fixture_id, capacity_liters)
+    # `ops.bath` stores ONLY (bath_id, room_fixture_id, capacity_liters)
     bath_cols = await pg_db.all(
         pg.select(pgm_catalog.PgAttribute)
         .columns(pgm_catalog.PgAttribute.attname)
@@ -74,58 +68,67 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
         )
         .order_by(pgm_catalog.PgAttribute.attnum.asc())
     )
-    assert [r[0] for r in bath_cols] == ["room_fixture_id", "capacity_liters"]
+    assert [r[0] for r in bath_cols] == ["bath_id", "room_fixture_id", "capacity_liters"]
 
-    # 1-RTT atomic multi-table CTI inserts (parent + subtype via writable CTE!)
-    async with pg_db.trace() as tr_ins:
-        bath = await pg_db.one(
+    # 1-RTT pipelined parent + 1:1 unique-FK role inserts via pg.currval!
+    async with pg_db.trace() as tr_ins, pg_db.pipeline() as pipe:
+        h_fix1 = pipe.add(
+            pg.insert(RoomFixture)
+            .values(RoomFixture(room_id=rooms[0].room_id, installed_on=date(2026, 4, 1)))
+            .returning(RoomFixture)
+            .tag("grid.insert_fixture_bath")
+        )
+        h_bath = pipe.add(
             pg.insert(Bath)
             .values(
                 Bath(
-                    room_id=rooms[0].room_id,
-                    installed_on=date(2026, 4, 1),
+                    room_fixture_id=pg.currval(RoomFixture.room_fixture_id),
                     capacity_liters=900,
                 )
             )
             .returning(Bath)
             .tag("grid.insert_bath")
         )
-        shower = await pg_db.one(
+        h_fix2 = pipe.add(
+            pg.insert(RoomFixture)
+            .values(RoomFixture(room_id=rooms[1].room_id, installed_on=date(2026, 4, 2)))
+            .returning(RoomFixture)
+            .tag("grid.insert_fixture_shower")
+        )
+        h_shower = pipe.add(
             pg.insert(TrunkShower)
             .values(
                 TrunkShower(
-                    room_id=rooms[1].room_id,
-                    installed_on=date(2026, 4, 2),
+                    room_fixture_id=pg.currval(RoomFixture.room_fixture_id),
                     nozzle_count=6,
                 )
             )
             .returning(TrunkShower)
             .tag("grid.insert_shower")
         )
-    assert tr_ins.rtts == 2
+    assert tr_ins.rtts == 1
+    fix1 = h_fix1.one()
+    bath = h_bath.one()
+    _fix2 = h_fix2.one()
+    shower = h_shower.one()
     assert isinstance(bath, Bath)
-    assert isinstance(bath, RoomFixture)
     assert not hasattr(bath, "__dict__")
+    assert bath.room_fixture_id == fix1.room_fixture_id
     assert bath.capacity_liters == 900
     assert shower.nozzle_count == 6
 
-    # Open CTI: promote an existing RoomFixture (`bath`) to ALSO carry a TrunkShower role in 1 RTT!
+    # Composable 1:1 roles: promote an existing RoomFixture (`fix1`) to ALSO carry a TrunkShower!
     async with pg_db.trace() as tr_promote:
         co_located = await pg_db.one(
-            pg.insert_subtype(
-                TrunkShower,
-                room_fixture_id=bath.room_fixture_id,
-                nozzle_count=4,
-            )
+            pg.insert(TrunkShower)
+            .values(TrunkShower(room_fixture_id=fix1.room_fixture_id, nozzle_count=4))
             .returning(TrunkShower)
             .tag("grid.promote_fixture_to_shower")
         )
     assert tr_promote.rtts == 1
-    assert co_located.room_fixture_id == bath.room_fixture_id
-    assert co_located.room_id == rooms[0].room_id
-    assert co_located.installed_on == date(2026, 4, 1)
+    assert co_located.room_fixture_id == fix1.room_fixture_id
 
-    # Discriminated CTI: strictly disjoint Task subtypes backed by `TaskKindType` (`INT4` PK)
+    # STI Task subtypes backed by `TaskKindType` (`INT4` PK)
     async with (
         pg_db.trace() as tr_tasks,
         pg_db.transaction() as tx,
@@ -173,30 +176,13 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     )
     assert task_catalog == [("Deep scrub", "cleaning"), ("Weld rail", "maintenance")]
 
-    # DB-enforced strict disjointness on discriminated CTI (ZERO triggers):
-    # 1. Cannot attach a `cleaning_task` row to a `maintenance` task (composite FK rejects mismatch)
-    with pytest.raises(pg.ForeignKeyViolationError) as fk_mismatch:
+    # DB-enforced 1:1 unique FK prevents duplicate Bath role on the same RoomFixture
+    with pytest.raises(pg.UniqueViolationError):
         await pg_db.execute(
-            pg.insert_subtype(
-                CleaningTask,
-                task_id=maint.task_id,
-                extra_towels=1,
-                peanut_refill_kg=1,
-            )
+            pg.insert(Bath).values(Bath(room_fixture_id=fix1.room_fixture_id, capacity_liters=500))
         )
-    assert fk_mismatch.value.sqlstate == "23503"
 
-    # 2. Cannot spoof `task_kind_type_id=2` (MAINTENANCE) inside `cleaning_task` (CHECK rejects)
-    with pytest.raises(pg.CheckViolationError) as chk_kind:
-        await pg_db.execute(
-            pg.update(CleaningTask)
-            .set(task_kind_type_id=2)
-            .where(CleaningTask.task_id == clean.task_id)
-        )
-    assert chk_kind.value.sqlstate == "23514"
-    assert chk_kind.value.constraint == CleaningTask.__pg_resolved_checks__[0].name
-
-    # 3. Cannot insert unknown `task_kind_type_id=99` into `Task`
+    # Cannot insert unknown `task_kind_type_id=99` into `Task`
     with pytest.raises((pg.CheckViolationError, pg.ForeignKeyViolationError)):
         await pg_db.execute(
             pg.insert(Task).values(
@@ -208,18 +194,19 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
             )
         )
 
-    # Auto-joined CTI SELECT filtering on BOTH inherited parent cols and child cols!
+    # Explicit JOIN on 1:1 composition filtering on BOTH RoomFixture and Bath cols
     q_big_baths = (
         pg.select(Bath)
-        .where((Bath.room_id == rooms[0].room_id) & (Bath.capacity_liters >= 500))
-        .order_by(Bath.installed_on.asc())
+        .join(RoomFixture, require_using=True)
+        .where((RoomFixture.room_id == rooms[0].room_id) & (Bath.capacity_liters >= 500))
+        .order_by(RoomFixture.installed_on.asc())
         .tag("grid.large_baths")
     )
     big_baths = await pg_db.all(q_big_baths)
     assert big_baths == [bath]
 
     # Graph traversal: multiple FKs to same target are ambiguous without `via=`;
-    # CTI subtype joins cleanly via its inherited FK!
+    # STI subtype joins cleanly via its inherited FK!
     with pytest.raises(pg.JoinLintError, match="ambiguous join"):
         pg.select(Keycard).join(AccessZoneType)
 
@@ -232,19 +219,13 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     )
     assert await pg_db.all(q_clean_room) == [("Deep scrub", 4, rooms[0].number, rooms[0].floor)]
 
-    # Updating subtype column works; attempting to update parent column via subtype fails clearly
+    # Updating Bath column works directly
     await pg_db.execute(
         pg.update(Bath)
         .set(capacity_liters=1000)
         .where(Bath.room_fixture_id == bath.room_fixture_id)
     )
     assert (await pg_db.one(q_big_baths)).capacity_liters == 1000
-    with pytest.raises(ValueError, match="owned by parent table"):
-        pg_db._compile(
-            pg.update(Bath)
-            .set(installed_on=date(2026, 5, 1))
-            .where(Bath.room_fixture_id == bath.room_fixture_id)
-        )
 
     # RESTRICT (23001) blocks deleting a referenced Guest; deleting Task / RoomFixture cascades!
     booking = await pg_db.one(
@@ -269,7 +250,7 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     assert await pg_db.all(pg.select(MaintenanceTask)) == []
 
     await pg_db.execute(
-        pg.delete(RoomFixture).where(RoomFixture.room_fixture_id == bath.room_fixture_id)
+        pg.delete(RoomFixture).where(RoomFixture.room_fixture_id == fix1.room_fixture_id)
     )
     assert await pg_db.all(pg.select(Bath)) == []
 
@@ -280,25 +261,12 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     assert any(name.startswith("pk_") for name in plan_clean.index_names)
 
 
-async def test_cti_insert_without_returning_currval_and_insert_subtype_variants(
+async def test_sti_and_composition_currval_pipeline(
     dorm_db: TestDB,
 ) -> None:
     dorm, rooms, _guests = await seed_lisbon(dorm_db)
 
-    # CTI insert without .returning(...)
-    await dorm_db.execute(
-        pg.insert(Bath).values(
-            Bath(
-                room_id=rooms[0].room_id,
-                installed_on=date(2026, 4, 10),
-                capacity_liters=650,
-            )
-        )
-    )
-    baths = await dorm_db.all(pg.select(Bath).where(Bath.capacity_liters == 650))
-    assert len(baths) == 1
-
-    # 1-RTT pipelined CTI insert using pg.currval(Room.room_id) for FK column!
+    # 1-RTT pipelined STI insert using pg.currval(Room.room_id) for FK column!
     async with dorm_db.pipeline() as pipe:
         h_room = pipe.add(
             pg.insert(Room)
@@ -325,18 +293,16 @@ async def test_cti_insert_without_returning_currval_and_insert_subtype_variants(
         )
     new_room = h_room.one()
 
-    # insert_subtype with column .returning(...) and without .returning(...)
+    # 1:1 role inserts with column .returning(...) and without .returning(...)
     f1 = await dorm_db.one(
         pg.insert(RoomFixture)
         .values(RoomFixture(room_id=new_room.room_id, installed_on=date(2026, 4, 11)))
         .returning(RoomFixture)
     )
     (cap_out,) = await dorm_db.one(
-        pg.insert_subtype(
-            Bath,
-            room_fixture_id=f1.room_fixture_id,
-            capacity_liters=800,
-        ).returning(Bath.capacity_liters)
+        pg.insert(Bath)
+        .values(Bath(room_fixture_id=f1.room_fixture_id, capacity_liters=800))
+        .returning(Bath.capacity_liters)
     )
     assert cap_out == 800
 
@@ -346,10 +312,8 @@ async def test_cti_insert_without_returning_currval_and_insert_subtype_variants(
         .returning(RoomFixture)
     )
     await dorm_db.execute(
-        pg.insert_subtype(
-            TrunkShower,
-            room_fixture_id=f2.room_fixture_id,
-            nozzle_count=8,
+        pg.insert(TrunkShower).values(
+            TrunkShower(room_fixture_id=f2.room_fixture_id, nozzle_count=8)
         )
     )
     showers = await dorm_db.all(

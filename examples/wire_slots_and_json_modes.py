@@ -1,10 +1,9 @@
-# Direct Slot Hydration, Client vs. Server JSON Modes, Concierge FTS/JSONPath & INSERT ... SELECT.
+# Direct Slot Hydration, Client vs. Server JSON Modes, Concierge FTS & INSERT ... SELECT.
 
 import asyncio
 import json
+from dataclasses import dataclass
 from decimal import Decimal
-
-import pyarrow as pa
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
@@ -15,13 +14,19 @@ from schema import (
     GuestReview,
     GuestReviewArchive,
     LoyaltyTier,
-    StayPreferences,
 )
 
 SCHEMA = "ex_wire_slots_and_json_modes"
 
 
-async def slot_hydration_vs_columnar_arrow(pool: pg.Pool) -> None:
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GuestBadgeRow:
+    guest_id: int
+    first_name: str
+    peanut_points: int
+
+
+async def slot_hydration_and_compact_models(pool: pg.Pool) -> None:
     # 1. Direct Slot Hydration: Rust decodes PG v3 binary DataRow frames directly into
     #    __slots__ descriptors (zero __dict__, ~380 B/row, 1 RTT).
     async with pool.trace() as tr_slots:
@@ -30,14 +35,11 @@ async def slot_hydration_vs_columnar_arrow(pool: pg.Pool) -> None:
     print(f"slots ({tr_slots.rtts} RTT, __dict__={has_dict}): {len(guests)} guests")
     # => slots (1 RTT, __dict__=False): 5 guests
 
-    # 2. Zero-copy Columnar Arrow: COPY (...) TO STDOUT stays columnar for Polars/DuckDB.
-    table = pa.table(
-        await pool.copy_to_arrow(
-            pg.select(Guest).columns(Guest.guest_id, Guest.first_name, Guest.peanut_points)
-        )
-    )
-    print(f"arrow (COPY): {table.num_rows} rows x {table.num_columns} cols")
-    # => arrow (COPY): 5 rows x 3 cols
+    # 2. Narrow __slots__ dataclass projection hydrates only the columns needed in 1 RTT.
+    async with pool.trace() as tr_dto:
+        badges = await pool.all(pg.select(Guest).order_by(Guest.guest_id.asc()).into(GuestBadgeRow))
+    print(f"dto ({tr_dto.rtts} RTT): {len(badges)} rows x 3 cols")
+    # => dto (1 RTT): 5 rows x 3 cols
 
 
 async def client_vs_server_json_modes(pool: pg.Pool) -> None:
@@ -65,17 +67,14 @@ async def client_vs_server_json_modes(pool: pg.Pool) -> None:
 
 
 async def concierge_search_and_archival(pool: pg.Pool) -> None:
-    # 1. Full-text search + jsonpath metadata filter in 1 RTT.
+    # 1. Full-text search + relational featured filter in 1 RTT.
     query_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
     body_vec = pg.to_tsvector(GuestReview.body, config="english")
     async with pool.trace() as tr_search:
         matches = await pool.all(
             pg.select(GuestReview)
             .columns(GuestReview.title, pg.ts_rank(body_vec, query_ts).alias("rank"))
-            .where(
-                body_vec.ts_match(query_ts)
-                & pg.jsonb_path_exists(GuestReview.meta, "$.vip ? (@ == true)")
-            )
+            .where(body_vec.ts_match(query_ts) & GuestReview.featured.is_true())
             .order_by(pg.ts_rank(body_vec, query_ts).desc())
         )
     print(f"search ({tr_search.rtts} RTT): {[title for title, _rank in matches]}")
@@ -117,7 +116,8 @@ async def setup(pool: pg.Pool) -> None:
                     last_name="Kalahari",
                     loyalty_tier_type_id=LoyaltyTier.MATRIARCH,
                     peanut_points=1200,
-                    preferences=StayPreferences(mud_bath_access=True, extra_peanuts=True),
+                    mud_bath_access=True,
+                    extra_peanuts=True,
                 ),
                 Guest(
                     email="pip@herd.example",
@@ -137,14 +137,14 @@ async def setup(pool: pg.Pool) -> None:
                     title="VIP Mud Spa Request",
                     body="Prefers warm mud spa session and roasted peanuts after check-in.",
                     score=Decimal("95.00"),
-                    meta={"vip": True, "wing": "penthouse"},
+                    featured=True,
                 ),
                 GuestReview(
                     guest_id=pip.guest_id,
                     title="Late Arrival",
                     body="Arriving on the midnight ferry from Lisbon.",
                     score=Decimal("60.00"),
-                    meta={"vip": False, "wing": "pod"},
+                    featured=False,
                 ),
             ],
         )
@@ -152,7 +152,7 @@ async def setup(pool: pg.Pool) -> None:
 
 
 async def run(pool: pg.Pool) -> None:
-    await slot_hydration_vs_columnar_arrow(pool)
+    await slot_hydration_and_compact_models(pool)
     await client_vs_server_json_modes(pool)
     await concierge_search_and_archival(pool)
 

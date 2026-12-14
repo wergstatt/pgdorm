@@ -102,7 +102,7 @@ async def guard_room_assignments(
     print(f"amended {moved.reference_code}: created_at kept={kept}, updated_at moved={restamped}")
     # => amended TMP-003: created_at kept=True, updated_at moved=True
 
-    # Overlap search (`&&`) hits the GiST temporal PK index directly.
+    # Overlap search (`&&`) hits the GiST temporal unique index directly.
     conflicts_q = (
         pg.select(RoomAssignment)
         .join(Booking, require_using=True)
@@ -117,12 +117,12 @@ async def guard_room_assignments(
     print("conflicting bookings:", [ref for ref, _ in conflicts])
     # => conflicting bookings: ['TMP-001', 'TMP-002']
 
-    tpk_name = RoomAssignment.__pg_resolved_temporal__[0].name
-    assert tpk_name is not None
+    tuq_name = RoomAssignment.__pg_resolved_temporal__[0].name
+    assert tuq_name is not None
     plan = await pool.explain(conflicts_q, disable_seqscan=True)
-    plan.assert_uses_index(tpk_name)
-    print(f"overlap query used temporal PK index: {tpk_name in plan.summary()}")
-    # => overlap query used temporal PK index: True
+    plan.assert_uses_index(tuq_name)
+    print(f"overlap query used temporal unique index: {tuq_name in plan.summary()}")
+    # => overlap query used temporal unique index: True
 
 
 async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:

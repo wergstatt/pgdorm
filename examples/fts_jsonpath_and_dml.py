@@ -1,14 +1,35 @@
-# Field Note 6 — Search, JSONPath, Lateral, Multi-Table DML & Deferrable FKs.
+# Field Note 6 — Full-Text Search, 1:N Include Tags, Lateral, Multi-Table DML & Deferrable FKs.
 
 import asyncio
+from dataclasses import dataclass
 from decimal import Decimal
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
 from pgdorm import typing as pgt
-from schema import ACT1_TABLES, DATABASE_URL, Guest, GuestReview, GuestReviewArchive, Region
+from schema import (
+    ACT1_TABLES,
+    DATABASE_URL,
+    Guest,
+    GuestReview,
+    GuestReviewArchive,
+    GuestReviewTag,
+    Region,
+)
 
 SCHEMA = "ex_fts_jsonpath_and_dml"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TagChip:
+    tag: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TaggedReview:
+    title: str
+    score: Decimal
+    tags: list[TagChip]
 
 
 async def full_text_search(pool: pg.Pool) -> None:
@@ -34,35 +55,23 @@ async def full_text_search(pool: pg.Pool) -> None:
     # => fts (1 RTT): ['Warm Mud Spa Guide', 'Mud Bath Checklist']
 
 
-async def jsonpath_and_jsonb_ops(pool: pg.Pool) -> None:
-    # Filter and project JSONB metadata with SQL/JSON path predicates and key-existence operators.
+async def relational_review_tags(pool: pg.Pool) -> None:
+    # Load 1:N GuestReviewTag rows nested under GuestReview in 1 RTT via Select.include().
     async with pool.trace() as tr:
-        rows = await pool.all(
+        reviews = await pool.all(
             pg.select(GuestReview)
-            .columns(
-                GuestReview.title,
-                GuestReview.meta.json_path_text("wing", "floor").alias("floor"),
-                pg.jsonb_path_query_first(GuestReview.meta, "$.tags[0]").alias("first_tag"),
-                pg.jsonb_path_query_array(GuestReview.meta, "$.tags[*]").alias("all_tags"),
-                GuestReview.meta.json_delete_path(["internal", "draft"]).alias("cleaned"),
-            )
-            .where(
-                pg.and_(
-                    pg.jsonb_path_exists(GuestReview.meta, "$.vip ? (@ == true)"),
-                    pg.jsonb_path_match(GuestReview.meta, "$.priority >= 2"),
-                    GuestReview.meta.json_has_all_keys(["vip", "wing"]),
-                    GuestReview.meta.json_has_any_key(["tags", "legacy"]),
-                )
-            )
+            .include(GuestReviewTag, alias="tags", order_by=(GuestReviewTag.tag.asc(),))
+            .where(GuestReview.score >= Decimal("80.00"))
             .order_by(GuestReview.guest_review_id.asc())
+            .into(TaggedReview)
         )
     assert tr.rtts == 1
-    summary = [(fl, ft, len(tags)) for _t, fl, ft, tags, _c in rows]
-    print(f"jsonpath ({tr.rtts} RTT): {summary}")
-    # => jsonpath (1 RTT): [('penthouse', 'spa', 2), ('east', 'bath', 1)]
+    summary = [(r.title.split()[0], [t.tag for t in r.tags]) for r in reviews]
+    print(f"tagged reviews ({tr.rtts} RTT): {summary}")
+    # => tagged reviews (1 RTT): [('Warm', ['peanuts', 'spa']), ('Mud', ['bath'])]
 
 
-async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
+async def lateral_cte_and_pipe(pool: pg.Pool) -> None:
     # Correlate each guest's top review via LEFT JOIN LATERAL and reusable .pipe() filter.
     top_note = pg.lateral(
         pg.select(GuestReview)
@@ -92,23 +101,33 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
     print(f"lateral ({tr_lat.rtts} RTT): {[(n, t) for n, t, _s in lat_rows]}")
     # => lateral (1 RTT): []
 
-    # Pick the single highest-scoring review per guest with QUALIFY over row_number().
-    async with pool.trace() as tr_qual:
-        best_per_guest = await pool.all(
-            pg.select(GuestReview)
-            .columns(GuestReview.title, GuestReview.score)
-            .qualify(
-                pg.row_number().over(
-                    partition_by=[GuestReview.guest_id],
-                    order_by=[GuestReview.score.desc()],
-                )
-                == 1
+    # Pick the single highest-scoring review per guest with a CTE over row_number().
+    ranked = pg.cte(
+        "ranked_reviews",
+        pg.select(GuestReview).columns(
+            GuestReview.title,
+            GuestReview.score,
+            pg.row_number()
+            .over(
+                partition_by=[GuestReview.guest_id],
+                order_by=[GuestReview.score.desc()],
             )
-            .order_by(GuestReview.score.desc())
+            .alias("rn"),
+        ),
+    )
+    async with pool.trace() as tr_rank:
+        best_per_guest = await pool.all(
+            pg.with_(
+                ranked,
+                query=pg.select(ranked)
+                .columns(ranked.col("title", str), ranked.col("score", Decimal))
+                .where(ranked.col("rn", int) == 1)
+                .order_by(ranked.col("score", Decimal).desc()),
+            )
         )
-    assert tr_qual.rtts == 1
-    print(f"qualify ({tr_qual.rtts} RTT): {[t for t, _s in best_per_guest]}")
-    # => qualify (1 RTT): ['Warm Mud Spa Guide', 'Mud Bath Checklist']
+    assert tr_rank.rtts == 1
+    print(f"top per guest ({tr_rank.rtts} RTT): {[t for t, _s in best_per_guest]}")
+    # => top per guest (1 RTT): ['Warm Mud Spa Guide', 'Mud Bath Checklist']
 
 
 async def ordered_and_percentile_aggregates(pool: pg.Pool) -> None:
@@ -234,11 +253,11 @@ async def deferrable_foreign_keys(pool: pg.Pool) -> None:
 
 
 async def setup(pool: pg.Pool) -> None:
-    await pool.create_all(*ACT1_TABLES, GuestReview, GuestReviewArchive)
+    await pool.create_all(*ACT1_TABLES, GuestReview, GuestReviewTag, GuestReviewArchive)
     await seed_lisbon_dorm(pool)
     guests = await pool.all(pg.select(Guest).order_by(Guest.guest_id.asc()))
     first, second = guests[0], guests[1]
-    await pool.execute(
+    r1, _, r3 = await pool.all(
         pg.insert_many(
             GuestReview,
             [
@@ -247,33 +266,29 @@ async def setup(pool: pg.Pool) -> None:
                     title="Warm Mud Spa Guide",
                     body="A warm mud spa session followed by roasted peanuts.",
                     score=Decimal("92.00"),
-                    meta={
-                        "vip": True,
-                        "priority": 3,
-                        "wing": {"floor": "penthouse"},
-                        "tags": ["spa", "peanuts"],
-                        "internal": {"draft": True},
-                    },
                 ),
                 GuestReview(
                     guest_id=first.guest_id,
                     title="Sunset Terrace",
                     body="Quiet evening breeze over the Lisbon river.",
                     score=Decimal("68.00"),
-                    meta={"vip": False, "priority": 1, "wing": {"floor": "garden"}},
                 ),
                 GuestReview(
                     guest_id=second.guest_id,
                     title="Mud Bath Checklist",
                     body="Bring extra towels for the morning mud bath.",
                     score=Decimal("84.00"),
-                    meta={
-                        "vip": True,
-                        "priority": 2,
-                        "wing": {"floor": "east"},
-                        "tags": ["bath"],
-                    },
                 ),
+            ],
+        ).returning(GuestReview)
+    )
+    await pool.execute(
+        pg.insert_many(
+            GuestReviewTag,
+            [
+                GuestReviewTag(guest_review_id=r1.guest_review_id, tag="spa"),
+                GuestReviewTag(guest_review_id=r1.guest_review_id, tag="peanuts"),
+                GuestReviewTag(guest_review_id=r3.guest_review_id, tag="bath"),
             ],
         )
     )
@@ -281,8 +296,8 @@ async def setup(pool: pg.Pool) -> None:
 
 async def run(pool: pg.Pool) -> None:
     await full_text_search(pool)
-    await jsonpath_and_jsonb_ops(pool)
-    await lateral_qualify_and_pipe(pool)
+    await relational_review_tags(pool)
+    await lateral_cte_and_pipe(pool)
     await ordered_and_percentile_aggregates(pool)
     await multi_table_dml_and_write_cte(pool)
     await deferrable_foreign_keys(pool)

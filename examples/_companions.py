@@ -32,12 +32,6 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         reason="Counter-example missing (dormitory_id, effective_at) index for JoinLintError.",
     ),
     CompanionEntry(
-        example_slug="assimilating_legacy_hostel",
-        class_name="BunkStay",
-        category=CompanionCategory.LEGACY,
-        reason="Legacy hostel stay table snapshots (V1/V2) during assimilation.",
-    ),
-    CompanionEntry(
         example_slug="cookbook_bulk_reconciliation_staging",
         class_name="ReconciliationBatch",
         category=CompanionCategory.TYPE_DEMO,
@@ -63,24 +57,6 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
             "Network subnet table showcasing pg.Inet, pg.Cidr, inet_contained_by, "
             "and pg.PgInfinity range bounds."
         ),
-    ),
-    CompanionEntry(
-        example_slug="mig_adopting_legacy_schemas",
-        class_name="Bunk",
-        category=CompanionCategory.LEGACY,
-        reason="Normalized singular target table during legacy schema adoption.",
-    ),
-    CompanionEntry(
-        example_slug="mig_adopting_legacy_schemas",
-        class_name="LegacyTariff",
-        category=CompanionCategory.LEGACY,
-        reason="Legacy tariff table adopted during brownfield migration.",
-    ),
-    CompanionEntry(
-        example_slug="mig_adopting_legacy_schemas",
-        class_name="RoomKind",
-        category=CompanionCategory.LEGACY,
-        reason="Normalized singular lookup table during legacy schema adoption.",
     ),
     CompanionEntry(
         example_slug="mig_advanced_pg_evolution",

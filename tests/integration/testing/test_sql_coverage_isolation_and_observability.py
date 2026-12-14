@@ -5,7 +5,6 @@ import json
 from datetime import date
 from typing import Any
 
-import pyarrow as pa
 import pytest
 
 import pgdorm as pg
@@ -351,23 +350,17 @@ async def test_rls_local_settings_and_set_config_visible_inside_before_main_prob
     await pg_db.insert(_dorm("DE-1", "Berlin Dorm", country="DE"))
     await pg_db.insert(_dorm("FR-1", "Paris Dorm", country="FR"))
 
+    tenant_pred = Dormitory.country == pg.func(
+        "current_setting", "app.tenant_id", True, returns=str
+    )
     await pgm.apply_ddl(
         pg_db,
-        pgm.GrantSchema(
-            schema="core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.SCHEMA_USAGE
-        ),
-        pgm.GrantSchema(
-            schema="core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_TABLES
-        ),
-        pgm.GrantSchema(
-            schema="core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_SEQUENCES
-        ),
-        pgm.EnableRls(table=Dormitory.__pg_table__, force=True),
+        pgm.EnableRls(table=Dormitory, force=True),
         pgm.CreatePolicy(
-            table=Dormitory.__pg_table__,
+            table=Dormitory,
             name="tenant_country_iso",
-            using_sql="country = current_setting('app.tenant_id', true)",
-            with_check_sql="country = current_setting('app.tenant_id', true)",
+            using=tenant_pred,
+            with_check=tenant_pred,
         ),
         schema="core",
     )
@@ -454,15 +447,6 @@ async def test_read_pool_read_only_safety_and_dml_rejection(
             assert json.loads(await ro.json(q_reg, mode=pg.enums.JsonMode.SERVER))
             assert json.loads(await ro.json_one(q_reg, mode=pg.enums.JsonMode.CLIENT))
             assert json.loads(await ro.json_one(q_reg, mode=pg.enums.JsonMode.SERVER))
-            nested = await ro.nested_json(
-                pg.select(Dormitory).where(Dormitory.code == "RO-DORM").tag("safety.ro_nested_p"),
-                pg.select(Room).where(Room.floor >= 1).tag("safety.ro_nested_c"),
-                on=(Dormitory.dormitory_id, Room.dormitory_id),
-                alias="rooms",
-            )
-            assert len(json.loads(nested)[0]["rooms"]) == 1
-            arrow_stream = await ro.arrow(q_reg)
-            assert pa.table(arrow_stream).num_rows == 1
             streamed = [batch async for batch in ro.stream(q_reg, batch_size=1)]
             assert len(streamed) == 1
             async with ro.read_transaction() as rtx:
@@ -502,9 +486,9 @@ async def test_stream_early_break_and_exception_mid_stream_hygiene(
     pool = await pg.Pool.connect(
         dorm_db.dsn,
         max_size=1,
-        acquire_timeout=1.0,
         pool_mode=pool_mode,
         prepared_statements=prepared_statements,
+        config=pg.PoolConfig(acquire_timeout=1.0),
     )
     try:
         q = (
@@ -648,7 +632,7 @@ async def test_after_connect_probed_query_hygiene(dorm_db: TestDB) -> None:
             dorm_db.dsn,
             max_size=1,
             pool_mode=pg.enums.PoolMode.DIRECT,
-            after_connect=_on_connect,
+            config=pg.PoolConfig(after_connect=_on_connect),
         )
         try:
             assert seen == ["AC-1"]
@@ -671,24 +655,28 @@ async def test_after_connect_probed_query_hygiene(dorm_db: TestDB) -> None:
 @pytest.mark.pool_mode("direct")
 async def test_side_effect_queries_are_unprobeable_and_never_double_execute(
     pg_db: TestDB,
+    pg_info: PgContainerInfo,
 ) -> None:
+    from tests.test_support.onboarding import load_sql_schema
+
     await create_dorm_schema(pg_db)
     g1 = await pg_db.insert(_guest("se-1@savanna.org", points=10))
     g2 = await pg_db.insert(_guest("se-2@savanna.org", points=20))
 
-    # Install a VOLATILE @pg.function UDF that advances a sequence on every call.
-    @pg.function(schema="desk", volatility=pg.enums.Volatility.VOLATILE)
-    def next_guest_ticket(seq_name: pg.Arg[str]) -> int:
-        return pg.func("nextval", pg.cast(seq_name, "regclass"), returns=int)  # ty: ignore[invalid-explicit-return]
-
-    async with pg_db.transaction() as tx:
-        for ddl in next_guest_ticket.to_ddl():
-            await tx._rust.execute_ddl(ddl)
+    # Install a VOLATILE SQL UDF that advances a sequence on every call.
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        (
+            "CREATE OR REPLACE FUNCTION desk.next_guest_ticket(seq_name text) "
+            "RETURNS bigint LANGUAGE sql VOLATILE AS $$ SELECT nextval(seq_name::regclass) $$;"
+        ),
+    )
 
     with sql_coverage() as cov:
         await _exercise_sequence_and_currval_side_effects(pg_db)
         await _exercise_config_notify_and_lock_side_effects(pg_db, g1)
-        await _exercise_wcte_skip_locked_and_volatile_udf(pg_db, g1, g2, next_guest_ticket)
+        await _exercise_wcte_skip_locked_and_volatile_udf(pg_db, g1, g2)
 
     report = cov.report()
     assert report.probe_error_queries == ()
@@ -805,7 +793,6 @@ async def _exercise_wcte_skip_locked_and_volatile_udf(
     pg_db: TestDB,
     g1: Guest,
     g2: Guest,
-    next_guest_ticket: Any,
 ) -> None:
     # 6. Writable CTE: UPDATE +10 must apply ONCE (+10, never +20).
     bumped = pg.cte(
@@ -853,7 +840,10 @@ async def _exercise_wcte_skip_locked_and_volatile_udf(
     assert isinstance(seq_name_str, str)
     udf_rows = await pg_db.all(
         pg.select(Guest)
-        .columns(Guest.guest_id, next_guest_ticket(pg.lit(seq_name_str)).alias("ticket"))
+        .columns(
+            Guest.guest_id,
+            pg.func("desk.next_guest_ticket", pg.lit(seq_name_str), returns=int).alias("ticket"),
+        )
         .where(Guest.guest_id == g2.guest_id)
         .tag("safety.se_volatile_udf")
     )
@@ -1142,7 +1132,6 @@ async def test_transaction_pool_mode_staging_merge_under_sql_coverage(
                 last_name=StageGuestFeed.last_name,
                 species_type_id=StageGuestFeed.species_type_id,
                 peanut_points=StageGuestFeed.peanut_points,
-                preferences=StageGuestFeed.preferences,
             )
             .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
             .tag("safety.tx_mode_merge")

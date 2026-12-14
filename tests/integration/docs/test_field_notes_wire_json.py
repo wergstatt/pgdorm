@@ -3,7 +3,6 @@
 import json
 from decimal import Decimal
 
-import pyarrow as pa
 import pytest
 
 import pgdorm as pg
@@ -48,33 +47,25 @@ async def test_field_note_wire_slots_json_modes_and_concierge_search(pg_db: Test
                     title="VIP Mud Spa Request",
                     body="Prefers warm mud spa session and roasted peanuts after check-in.",
                     score=Decimal("250.00"),
-                    meta={"vip": True, "wing": "penthouse"},
+                    featured=True,
                 ),
                 GuestReview(
                     guest_id=pip.guest_id,
                     title="Late Arrival",
                     body="Arriving on the midnight ferry from Lisbon.",
                     score=Decimal("50.00"),
-                    meta={"vip": False, "wing": "pod"},
+                    featured=False,
                 ),
             ],
         )
     )
 
-    # 1. Direct Slot Hydration vs. Columnar Arrow COPY in 1 RTT each.
+    # 1. Direct Slot Hydration in 1 RTT (zero __dict__).
     async with pg_db.trace() as tr_slots:
         guests = await pg_db.all(pg.select(Guest).order_by(Guest.guest_id.asc()))
     assert tr_slots.rtts == 1
     assert len(guests) == 2
     assert not any(hasattr(g, "__dict__") for g in guests)
-
-    arrow_tbl = pa.table(
-        await pg_db.copy_to_arrow(
-            pg.select(Guest).columns(Guest.guest_id, Guest.first_name, Guest.peanut_points)
-        )
-    )
-    assert arrow_tbl.num_rows == 2
-    assert arrow_tbl.num_columns == 3
 
     # 2. Wire JSON Transcoding (JsonMode.CLIENT) vs. Server JSON Aggregation (JsonMode.SERVER).
     q_notes = (
@@ -91,17 +82,14 @@ async def test_field_note_wire_slots_json_modes_and_concierge_search(pg_db: Test
     assert json.loads(client_bytes)[0]["score"] == "250.00"
     assert Decimal(str(json.loads(server_bytes)[0]["score"])) == Decimal("250.00")
 
-    # 3. Full-text search + jsonpath filter + 1-RTT INSERT ... SELECT archival.
+    # 3. Full-text search + relational featured filter + 1-RTT INSERT ... SELECT archival.
     query_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
     body_vec = pg.to_tsvector(GuestReview.body, config="english")
     async with pg_db.trace() as tr_fts:
         matches = await pg_db.all(
             pg.select(GuestReview)
             .columns(GuestReview.title, pg.ts_rank(body_vec, query_ts).alias("rank"))
-            .where(
-                body_vec.ts_match(query_ts)
-                & pg.jsonb_path_exists(GuestReview.meta, "$.vip ? (@ == true)")
-            )
+            .where(body_vec.ts_match(query_ts) & GuestReview.featured.is_true())
             .order_by(pg.ts_rank(body_vec, query_ts).desc())
         )
     assert tr_fts.rtts == 1

@@ -239,7 +239,7 @@ async def probe_pipelined_merge_arms(pool: pg.Pool) -> None:
 
 
 async def probe_migration_framework_internals(pool: pg.Pool) -> None:
-    # Point sql_coverage directly at pgdorm.migrate across baseline, upgrade, and atomic rollback.
+    # Point sql_coverage at pgdorm.migrate across baseline, forward upgrade, and drift check.
     m1 = pgm.Migration(version="20260901_000001", title="baseline_desk", ops=())
     m2 = pgm.Migration(
         version="20260902_000002",
@@ -261,30 +261,23 @@ async def probe_migration_framework_internals(pool: pg.Pool) -> None:
             title="baseline_desk",
             as_of=m1,
         )
-        await pgm.upgrade_schema(
+        applied = await pgm.upgrade_schema(
             pool,
             (m1, m2),
             schema="desk",
             policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops")),
         )
-        rolled = await pgm.rollback_schema(
-            pool,
-            steps=1,
-            schema="desk",
-            allow_destructive=True,
-            options=pgm.RollbackOptions(schemas=("core", "desk", "ops"), tables=RECIPE_TABLES),
-        )
+        drift = await pgm.check_drift(pool, tables=RECIPE_TABLES, schema="desk")
 
     report = mig_cov.report()
     assert report.probe_error_queries == ()
     assert report.unacknowledged_unprobeable_queries == ()
-    assert len(report.acknowledged_unprobeable_queries) == 1
     print(
         f"pgdorm.migrate: queries={len(report.queries)} "
         f"branches={report.covered_branches}/{report.total_branches} ({report.coverage_pct:.1f}%) "
-        f"ack={len(report.acknowledged_unprobeable_queries)} rolled={len(rolled)}"
+        f"applied={len(applied)} drift_in_sync={drift.in_sync}"
     )
-    # => pgdorm.migrate: queries=32 branches=103/143 (72.0%) ack=1 rolled=1
+    # => pgdorm.migrate: queries=24 branches=92/120 (76.7%) applied=1 drift_in_sync=False
 
 
 async def setup(pool: pg.Pool) -> None:

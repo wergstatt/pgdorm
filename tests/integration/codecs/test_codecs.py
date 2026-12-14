@@ -114,7 +114,7 @@ async def test_scalar_and_composite_codec_boundaries(
     assert r0.tags == []
     assert [r0, r1, r2] == pg_snapshot(name="codec_boundary_rows")
 
-    # 2. Unbounded NUMERIC extreme weights & nested JSONB round-trip on Dormitory GuestReview.
+    # 2. Unbounded NUMERIC extreme weights & Unicode/SQLi round-trip on Dormitory GuestReview.
     reviews = await pg_db.all(
         pg.insert_many(
             GuestReview,
@@ -124,35 +124,31 @@ async def test_scalar_and_composite_codec_boundaries(
                     title="zero",
                     body="",
                     score=Decimal("-0.00"),
-                    meta={},
                 ),
                 GuestReview(
                     guest_id=guest_id,
                     title="tiny",
                     body="Ümlaut 🚀 日本語",
                     score=Decimal("0.00000001"),
-                    meta={"nested": [1, None, True, "🚀"], "empty": []},
                 ),
                 GuestReview(
                     guest_id=guest_id,
                     title="huge-frac",
                     body=SQLI_PAYLOAD,
                     score=Decimal("1000000000000.00000001"),
-                    meta={"k": "v"},
                 ),
                 GuestReview(
                     guest_id=guest_id,
                     title="huge-int",
                     body="ok",
                     score=Decimal(100000000000000000000),
-                    meta={},
                 ),
             ],
         ).returning(GuestReview)
     )
     assert reviews[0].score == Decimal("0.00")
     assert reviews[1].score == Decimal("0.00000001")
-    assert reviews[1].meta == {"nested": [1, None, True, "🚀"], "empty": []}
+    assert reviews[1].body == "Ümlaut 🚀 日本語"
     assert reviews[2].score == Decimal("1000000000000.00000001")
     assert reviews[3].score == Decimal(100000000000000000000)
 
@@ -406,14 +402,12 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert dates == [date(2025, 1, 1), date(2026, 6, 15)]
     assert ips == [IPv4Address("127.0.0.1"), IPv4Address("10.1.2.3")]
 
-    # Table-column hydration for Jsonb[BaseModel], Json[dataclass], TypeDecorator & CustomType
+    # Table-column hydration for TypeDecorator, CustomType, Inet/Cidr, ranges & arrays
     class ExtendedCodecRow(pg.Table, schema="public"):
-        extended_codec_row_id: pg.Col[int] = pg.pk(default=pg.identity())
+        extended_codec_row_id: pg.Col[int] = pg.pk()
         region_id: pg.Col[int | None] = pg.fk(
             Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None
         )
-        doc_model: pg.Col[pg.Jsonb[_PayloadModel]] = pg.col()
-        doc_dc: pg.Col[pg.Json[_PayloadDc] | None] = pg.col()
         decorated: pg.Col[Annotated[str, _UpperText()] | None] = pg.col()
         mac: pg.Col[Annotated[str, pg.CustomType(pg_type="macaddr")]] = pg.col()
         raw_bytes: pg.Col[bytes | None] = pg.col(default=None)
@@ -433,14 +427,10 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     await pg_db.create_all(Region, ExtendedCodecRow)
 
     row = ExtendedCodecRow(
-        doc_model=_PayloadModel(label="alpha", count=7),
-        doc_dc=_PayloadDc(key="k1", active=True),
         decorated="MiXeD",
         mac="08:00:2b:01:02:03",
     )
     inserted = await pg_db.one(pg.insert(ExtendedCodecRow).values(row).returning(ExtendedCodecRow))
-    assert inserted.doc_model == _PayloadModel(label="alpha", count=7)
-    assert inserted.doc_dc == _PayloadDc(key="k1", active=True)
     # TypeDecorator bound "MIXED" into PG and hydrated "mixed" back
     assert inserted.decorated == "mixed"
     assert inserted.mac == "08:00:2b:01:02:03"
@@ -472,12 +462,11 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert updated.decorated == "new"
     updated_null = await pg_db.one(
         pg.update(ExtendedCodecRow)
-        .set(decorated=None, doc_dc=None)
+        .set(decorated=None)
         .where(ExtendedCodecRow.extended_codec_row_id == inserted.extended_codec_row_id)
         .returning(ExtendedCodecRow)
     )
     assert updated_null.decorated is None
-    assert updated_null.doc_dc is None
 
     # Cold + warm SELECT of unknown/extension OID (`point`, `macaddr`) uses per-column text fallback
     q_point = pg.select_expr(pg.cast(pg.lit("(1,2)"), "custom:point"))
@@ -509,8 +498,6 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
         pg.insert(ExtendedCodecRow).values(
             ExtendedCodecRow(
                 region_id=reg.region_id,
-                doc_model=_PayloadModel(label="nested", count=9),
-                doc_dc=_PayloadDc(key="k2", active=False),
                 decorated="AbC",
                 mac="08:00:2b:01:02:04",
                 raw_bytes=b"\x00\x01\xfe\xff",
@@ -567,17 +554,3 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert got.uid == uid_val
     assert got.ratio == 2.0
     assert got.tags == ["alpha", "beta"]
-
-    # Strict RFC 8259 JSON rejects NaN/Infinity (O8)
-    with pytest.raises(ValueError, match="Out of range float"):
-        await pg_db.execute(
-            pg.insert(GuestReview).values(
-                GuestReview(
-                    guest_id=1,
-                    title="nan-json",
-                    body="bad",
-                    score=Decimal(0),
-                    meta={"bad": float("nan")},
-                )
-            )
-        )

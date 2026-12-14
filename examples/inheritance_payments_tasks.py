@@ -1,4 +1,4 @@
-# Single-table inheritance (Payment STI) and class-table inheritance (Task CTI) with TypeTables.
+# Single-table inheritance (Payment & Task STI) and 1:1 unique-FK composition (RoomFixture).
 
 import asyncio
 from datetime import date
@@ -10,6 +10,7 @@ from schema import (
     ACT2_TABLES,
     DATABASE_URL,
     BankTransfer,
+    Bath,
     Booking,
     CardPayment,
     CleaningTask,
@@ -93,11 +94,11 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
     # => payment ledger: [('card', '180.00'), ('transfer', '240.00'), ('voucher', '50.00')]
 
 
-async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
-    # Class-table inheritance (`joined=True`) inserts into both `task` and the subtype table
-    # atomically in 1 RTT via a writable CTE (`WITH _pgdorm_cti_0 AS (...) INSERT INTO ...`).
-    async with pool.trace() as tr:
-        clean = await pool.one(
+async def polymorphic_tasks_sti(pool: pg.Pool, rooms: list[Room]) -> None:
+    # Single-table inheritance (`variant=...`) stores CleaningTask & MaintenanceTask in one `task`
+    # table with a TypeTable discriminator, so both insert in 1 pipelined RTT and hydrate typed.
+    async with pool.trace() as tr, pool.pipeline() as pipe:
+        h_clean = pipe.add(
             pg.insert(CleaningTask)
             .values(
                 CleaningTask(
@@ -109,7 +110,7 @@ async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
             )
             .returning(CleaningTask)
         )
-        maint = await pool.one(
+        h_maint = pipe.add(
             pg.insert(MaintenanceTask)
             .values(
                 MaintenanceTask(
@@ -121,15 +122,15 @@ async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
             )
             .returning(MaintenanceTask)
         )
-    print(f"inserted 2 CTI tasks across 3 tables in {tr.rtts} RTTs")
-    # => inserted 2 CTI tasks across 3 tables in 2 RTTs
+    clean, maint = h_clean.one(), h_maint.one()
+    print(f"inserted 2 STI tasks in {tr.rtts} RTT")
+    # => inserted 2 STI tasks in 1 RTT
     print(f"cleaning #{clean.task_id}: {clean.peanut_refill_kg}kg peanuts")
     # => cleaning #1: 6kg peanuts
     print(f"maintenance #{maint.task_id}: welder={maint.requires_welder} cost={maint.parts_cost}")
     # => maintenance #2: welder=True cost=145.50
 
-    # Querying `MaintenanceTask` auto-joins `task` + `maintenance_task` and returns full models;
-    # querying base `Task` lists the unified work queue without touching subtype tables.
+    # Querying `MaintenanceTask` auto-filters by discriminator; querying `Task` hydrates subclasses.
     async with pool.pipeline() as pipe:
         h_welding = pipe.add(
             pg.select(MaintenanceTask).where(MaintenanceTask.requires_welder.is_true())
@@ -144,47 +145,50 @@ async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
         # => queue [MAINTENANCE]: Weld mammoth bunk ladder in 104
 
 
-async def fixtures_open_cti(pool: pg.Pool, rooms: list[Room]) -> None:
-    # Open CTI without a discriminator, three levels deep: room_fixture -> bath -> mud_bath.
-    # One writable-CTE INSERT fills all three tables in 1 RTT.
-    async with pool.trace() as tr:
-        spa = await pool.one(
-            pg.insert(MudBath)
-            .values(
-                MudBath(
-                    room_id=rooms[0].room_id,
-                    installed_on=date(2026, 4, 1),
-                    capacity_liters=900,
-                    mud_temp_c=41,
+async def fixtures_one_to_one_composition(pool: pg.Pool, rooms: list[Room]) -> None:
+    # Overlapping optional roles use explicit 1:1 unique FKs: RoomFixture -> Bath -> MudBath
+    # plus TrunkShower on the same RoomFixture (no discriminator needed, standard CASCADE deletes).
+    async with pool.transaction() as tx:
+        fixture = await tx.one(
+            pg.insert(RoomFixture)
+            .values(RoomFixture(room_id=rooms[0].room_id, installed_on=date(2026, 4, 1)))
+            .returning(RoomFixture)
+        )
+        bath = await tx.one(
+            pg.insert(Bath)
+            .values(Bath(room_fixture_id=fixture.room_fixture_id, capacity_liters=900))
+            .returning(Bath)
+        )
+        async with tx.pipeline(commit=True) as pipe:
+            pipe.add(pg.insert(MudBath).values(MudBath(bath_id=bath.bath_id, mud_temp_c=41)))
+            pipe.add(
+                pg.insert(TrunkShower).values(
+                    TrunkShower(room_fixture_id=fixture.room_fixture_id, nozzle_count=6)
                 )
             )
-            .returning(MudBath)
-        )
-    print(f"mud bath #{spa.room_fixture_id} across 3 tables in {tr.rtts} RTT")
-    # => mud bath #1 across 3 tables in 1 RTT
+    print(f"composed mud bath + trunk shower on fixture #{fixture.room_fixture_id}")
+    # => composed mud bath + trunk shower on fixture #1
 
-    # Roles overlap: the same fixture is also a trunk shower (no discriminator to forbid it).
-    await pool.execute(
-        pg.insert_subtype(TrunkShower, room_fixture_id=spa.room_fixture_id, nozzle_count=6)
-    )
-
-    # An aliased subtype joins each ancestor as `<alias>__<ancestor>`; filters may use any level.
-    hot = MudBath.alias("hot")
+    # Explicit JOINs traverse the 1:1 composition graph cleanly with zero hidden magic.
     async with pool.pipeline() as pipe:
         h_warm_spas = pipe.add(
             pg.select(Room)
-            .join(hot)
-            .columns(Room.number, hot.capacity_liters, hot.mud_temp_c)
-            .where(hot.mud_temp_c >= 40)
+            .join(RoomFixture)
+            .join(Bath)
+            .join(MudBath)
+            .columns(Room.number, Bath.capacity_liters, MudBath.mud_temp_c)
+            .where(MudBath.mud_temp_c >= 40)
         )
-        h_showers = pipe.add(pg.select(TrunkShower).columns(TrunkShower.room_id))
+        h_showers = pipe.add(pg.select(TrunkShower).join(RoomFixture).columns(RoomFixture.room_id))
     print("warm spas:", h_warm_spas.all())
     # => warm spas: [('101', 900, 41)]
     print("trunk showers in rooms:", [room_id for (room_id,) in h_showers.all()])
     # => trunk showers in rooms: [1]
 
-    # Deleting a subtype deletes its root row, so every role of that fixture goes with it.
-    gone = await pool.execute(pg.delete(MudBath).where(MudBath.installed_on < date(2026, 5, 1)))
+    # Deleting the root RoomFixture cascades cleanly to Bath, MudBath, and TrunkShower.
+    gone = await pool.execute(
+        pg.delete(RoomFixture).where(RoomFixture.installed_on < date(2026, 5, 1))
+    )
     left = await pool.all(pg.select(RoomFixture))
     print(f"retired {gone} fixture(s); fixtures left: {len(left)}")
     # => retired 1 fixture(s); fixtures left: 0
@@ -198,8 +202,8 @@ async def setup(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[Guest]]:
 async def run(pool: pg.Pool, ctx: tuple[Dormitory, list[Room], list[Guest]]) -> None:
     dorm, rooms, guests = ctx
     await polymorphic_payments_sti(pool, dorm, guests[0])
-    await joined_tasks_cti(pool, rooms)
-    await fixtures_open_cti(pool, rooms)
+    await polymorphic_tasks_sti(pool, rooms)
+    await fixtures_one_to_one_composition(pool, rooms)
 
 
 async def main() -> None:

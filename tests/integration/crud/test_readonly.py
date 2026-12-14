@@ -29,16 +29,12 @@ async def test_readonly_pool_and_transaction_capabilities(
     assert [r.first_name for r in rows] == ["Jumbo", "Pip", "Bram", "Koko"]
     assert tr.rtts == 1
 
-    # ReadPool supports json(), json_one(), arrow(), one_or_none(), explain(), and non-closing exit.
+    # ReadPool supports json(), json_one(), one_or_none(), explain(), and non-closing exit.
     raw_json = await ro.json(stmt)
     assert len(json.loads(raw_json)) == 4
     one_stmt = pg.select(Guest).where(Guest.email == first_guest.email).tag("ro.one_guest")
     raw_one = await ro.json_one(one_stmt)
     assert json.loads(raw_one)["first_name"] == "Jumbo"
-    arrow_stream = await ro.arrow(stmt)
-    assert hasattr(arrow_stream, "__arrow_c_stream__")
-    ro_copy = await ro.copy_to_arrow(stmt)
-    assert ro_copy.num_rows == 4
     assert await ro.one_or_none(pg.select(Guest).where(Guest.email == "nobody@dorm.io")) is None
     assert (await ro.one_or_none(one_stmt)) is not None
     with pytest.raises(LookupError, match="at most 1"):
@@ -68,7 +64,6 @@ async def test_readonly_pool_and_transaction_capabilities(
         assert not isinstance(rtx, pg.Transaction)
         assert len(await rtx.all(stmt)) == 4
         assert json.loads(await rtx.json_one(one_stmt))["peanut_points"] == 120
-        assert hasattr(await rtx.arrow(stmt), "__arrow_c_stream__")
         assert (await rtx.one_or_none(one_stmt)) is not None
         with pytest.raises(LookupError, match="at most 1"):
             await rtx.one_or_none(stmt)

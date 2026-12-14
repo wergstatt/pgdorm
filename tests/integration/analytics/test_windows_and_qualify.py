@@ -5,7 +5,7 @@ from tests.test_support.dorm import Charge
 from tests.test_support.factories import DormSeededEnv
 
 
-async def test_window_frames_and_qualify_top_n_per_booking(dorm_seeded: DormSeededEnv) -> None:
+async def test_window_frames_and_cte_top_n_per_booking(dorm_seeded: DormSeededEnv) -> None:
     rn = (
         pg.row_number()
         .over(
@@ -25,12 +25,22 @@ async def test_window_frames_and_qualify_top_n_per_booking(dorm_seeded: DormSeed
         )
         .alias("running_total")
     )
-    q = (
-        pg.select(Charge)
-        .columns(Charge.booking_id, Charge.amount, rn, running)
-        .qualify(rn == 1)
-        .order_by(Charge.booking_id.asc())
-        .tag("analytics.top_charge_per_booking")
+    ranked = pg.cte(
+        "ranked_charges",
+        pg.select(Charge).columns(Charge.booking_id, Charge.amount, rn, running),
+    )
+    q = pg.with_(
+        ranked,
+        query=pg.select(ranked)
+        .columns(
+            ranked.col("booking_id", int),
+            ranked.col("amount", Decimal),
+            ranked.col("rn", int),
+            ranked.col("running_total", Decimal),
+        )
+        .where(ranked.col("rn", int) == 1)
+        .order_by(ranked.col("booking_id", int).asc())
+        .tag("analytics.top_charge_per_booking"),
     )
     b1, b2, b3 = (b.booking_id for b in dorm_seeded.seed.bookings)
     assert await dorm_seeded.pool.all(q) == [

@@ -21,7 +21,6 @@ from tests.test_support.dorm import (
     Species,
     SpeciesType,
     StageGuestFeed,
-    StayPreferences,
 )
 
 # The guest corner of the Elephant Dormitory, created fresh per test so ids stay deterministic.
@@ -228,13 +227,15 @@ async def test_auto_fk_index_created_and_container_ready(
     assert pg_info.major_version >= 18
 
     await pg_db.create_all(*GUEST_TABLES)
+    idx_cls = pgm_catalog.PgClass.alias("i")
+    tbl_cls = pgm_catalog.PgClass.alias("t")
     idx_rows = await pg_db.all(
-        pg.select(pgm_catalog.PgIndexes)
-        .columns(pgm_catalog.PgIndexes.indexname)
-        .where(
-            (pgm_catalog.PgIndexes.schemaname == "desk")
-            & (pgm_catalog.PgIndexes.tablename == "guest_review")
-        )
+        pg.select(pgm_catalog.PgIndex)
+        .join(idx_cls, on=pgm_catalog.PgIndex.indexrelid == idx_cls.oid)
+        .join(tbl_cls, on=pgm_catalog.PgIndex.indrelid == tbl_cls.oid)
+        .join(pgm_catalog.PgNamespace, on=tbl_cls.relnamespace == pgm_catalog.PgNamespace.oid)
+        .columns(idx_cls.relname)
+        .where((pgm_catalog.PgNamespace.nspname == "desk") & (tbl_cls.relname == "guest_review"))
     )
     review_snap = pgm.snapshot_from_tables(*GUEST_TABLES, schema=pg_db.schema).tables[
         "desk.guest_review"
@@ -247,14 +248,6 @@ async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_co
     pg_db: TestDB,
 ) -> None:
     await pg_db.create_all(*GUEST_TABLES)
-    explicit_uid = pg.new_uuidv7()
-    unset_kw: dict[str, Any] = {
-        "email": "c@herd.org",
-        "first_name": "C",
-        "last_name": "Herd",
-        "public_id": pg.UNSET,
-        "phone": "+1-555-0100",
-    }
     rows = await pg_db.all(
         pg.insert_many(
             Guest,
@@ -264,20 +257,20 @@ async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_co
                     email="b@herd.org",
                     first_name="B",
                     last_name="Herd",
-                    public_id=explicit_uid,
                     phone=None,
                 ),
-                Guest(**unset_kw),
+                Guest(
+                    email="c@herd.org",
+                    first_name="C",
+                    last_name="Herd",
+                    phone="+1-555-0100",
+                ),
             ],
         ).returning(Guest)
     )
-    assert isinstance(rows[0].public_id, UUID)
-    assert rows[0].public_id.version == 7
+    assert all(isinstance(r.public_id, UUID) and r.public_id.version == 7 for r in rows)
     assert rows[0].phone is None
-    assert rows[1].public_id == explicit_uid
     assert rows[1].phone is None
-    assert isinstance(rows[2].public_id, UUID)
-    assert rows[2].public_id.version == 7
     assert rows[2].phone == "+1-555-0100"
 
     # Mixed explicit vs omitted identity falls back cleanly to VALUES with literal DEFAULT
@@ -471,7 +464,7 @@ async def test_insert_stage_and_upsert_by_name_live_single_rtt(pg_db: TestDB) ->
     assert excl_row.first_name == "Gold Kept"
 
 
-async def test_open_expression_algebra_atomic_counter_case_jsonb_and_subqueries(
+async def test_open_expression_algebra_atomic_counter_case_and_subqueries(
     pg_db: TestDB,
 ) -> None:
     await pg_db.create_all(*GUEST_TABLES)
@@ -485,7 +478,8 @@ async def test_open_expression_algebra_atomic_counter_case_jsonb_and_subqueries(
                     last_name="Herd",
                     peanut_points=10,
                     marketing_opt_in=True,
-                    preferences=StayPreferences(pillow="hay", dietary=("nuts",)),
+                    reinforced_floor=True,
+                    pillow="hay",
                 ),
                 Guest(email="b@herd.org", first_name="B", last_name="Herd", peanut_points=3),
             ],
@@ -508,7 +502,7 @@ async def test_open_expression_algebra_atomic_counter_case_jsonb_and_subqueries(
     assert tr_dec.rtts == 1
     assert updated.peanut_points == 8
 
-    # CASE + arithmetic + JSONB operators + EXISTS + scalar subquery + BETWEEN + <> ALL + IS TRUE
+    # CASE + arithmetic + relational predicates + EXISTS + scalar subquery + BETWEEN + <> ALL
     has_review = pg.exists(
         pg.select(GuestReview)
         .columns(GuestReview.guest_review_id)
@@ -520,14 +514,13 @@ async def test_open_expression_algebra_atomic_counter_case_jsonb_and_subqueries(
         .columns(
             Guest.first_name.concat("-ok").alias("name_tag"),
             pg.case((Guest.peanut_points >= 5, "plenty"), else_="low").alias("level"),
-            Guest.preferences.json_text("pillow").alias("pillow"),
+            Guest.pillow,
         )
         .where(
             Guest.peanut_points.between(1, 20)
             & Guest.marketing_opt_in.is_true()
+            & Guest.reinforced_floor.is_true()
             & Guest.email.ne_all(["z@herd.org"])
-            & Guest.preferences.json_has_key("dietary")
-            & Guest.preferences.json_path_exists('$.dietary[*] ? (@ == "nuts")')
             & has_review
             & (Guest.peanut_points == most_points)
         )

@@ -12,10 +12,15 @@ pytestmark = pytest.mark.integration
 async def test_migrate_snapshot_names_every_index_postgres_creates(
     dorm_seeded: DormSeededEnv,
 ) -> None:
+    idx_cls = pgm_catalog.PgClass.alias("i")
+    tbl_cls = pgm_catalog.PgClass.alias("t")
     rows = await dorm_seeded.pool.all(
-        pg.select(pgm_catalog.PgIndexes)
-        .columns(pgm_catalog.PgIndexes.tablename, pgm_catalog.PgIndexes.indexname)
-        .where(pgm_catalog.PgIndexes.schemaname.in_any(["core", "desk", "ops", "security"]))
+        pg.select(pgm_catalog.PgIndex)
+        .join(idx_cls, on=pgm_catalog.PgIndex.indexrelid == idx_cls.oid)
+        .join(tbl_cls, on=pgm_catalog.PgIndex.indrelid == tbl_cls.oid)
+        .join(pgm_catalog.PgNamespace, on=tbl_cls.relnamespace == pgm_catalog.PgNamespace.oid)
+        .columns(tbl_cls.relname, idx_cls.relname)
+        .where(pgm_catalog.PgNamespace.nspname.in_any(["core", "desk", "ops", "security"]))
     )
     live = {(table, index) for table, index in rows}
     snap = pgm.snapshot_from_tables(*DORM_CORE_TABLES, schema=dorm_seeded.schema)

@@ -76,30 +76,12 @@ def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
 
 @pytest.mark.unit
 def test_runtime_rejects_bare_strings_for_migrate_enums() -> None:
-    bad_scope: Any = "all_tables"
-    with pytest.raises(TypeError, match="GrantScope"):
-        pgm.GrantSchema(schema="public", role="app", scope=bad_scope)
-
     bad_ck: Any = "fk"
     with pytest.raises(TypeError, match="ConstraintKind"):
         pgm.DropConstraint(table="t", name="c", constraint_kind=bad_ck)
 
-    bad_pk: Any = "rename"
-    with pytest.raises(TypeError, match="PkStrategy"):
-        pgm.TableMapping(target="t", pk_strategy=bad_pk)
-
-    bad_surr: Any = "uuidv7"
-    with pytest.raises(TypeError, match="SurrogatePkType"):
-        pgm.TableMapping(target="t", surrogate_pk=bad_surr)
-
     snap = pgm.snapshot_from_tables(Region, schema="core")
     assert isinstance(snap.tables["region"].column_map(), frozendict)
-
-    bad_mode: Any = "bind"
-    with pytest.raises(TypeError, match="ScaffoldMode"):
-        pgm.suggest_adoption_map(snap, mode=bad_mode)
-    with pytest.raises(TypeError, match="ScaffoldMode"):
-        pgm.scaffold_models(snap, mode=bad_mode)
 
 
 @pytest.mark.unit

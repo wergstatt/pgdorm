@@ -19,7 +19,6 @@ from tests.test_support.dorm import (
     RoomCategoryType,
     SpeciesType,
 )
-from tests.test_support.factories import ensure_desk_unaccent
 
 
 @pytest.mark.integration
@@ -47,7 +46,6 @@ async def test_pool_drop_all_reverses_create_all(pg_db: TestDB) -> None:
 
 @pytest.mark.integration
 async def test_pool_create_and_drop_all_deduplicates_sti_variants(pg_db: TestDB) -> None:
-    await ensure_desk_unaccent(pg_db)
     # Passing STI variant alongside its root (and before its TypeTable) succeeds cleanly.
     sti_graph = (
         CardPayment,
@@ -93,7 +91,6 @@ async def test_drop_all_follows_the_search_path_create_all_used(
 async def test_whole_dormitory_schema_is_created_and_dropped_in_one_round_trip(
     pg_db: TestDB,
 ) -> None:
-    await ensure_desk_unaccent(pg_db)
     # Extensions, every CREATE TABLE/INDEX, TypeTable seeds, BEGIN, and COMMIT share one Sync.
     async with pg_db.trace() as created:
         executed = await pg_db.create_all(*ALL_TABLES)

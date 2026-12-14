@@ -26,7 +26,7 @@ async def test_sti_variant_enforces_unique_index_in_postgres(pg_db: TestDB) -> N
             BETA = 2
 
         class StiUniqueRoot(pg.Table, schema=pg_db.schema):
-            sti_unique_root_id: Col[int] = pg.pk(default=pg.identity())
+            sti_unique_root_id: Col[int] = pg.pk()
             sti_unique_kind_type_id: Col[StiUniqueKindType] = pg.discriminator(StiUniqueKindType)
 
         class StiUniqueAlpha(StiUniqueRoot, variant=StiUniqueKindType.ALPHA):
@@ -50,7 +50,7 @@ async def test_sti_variant_enforces_max_len_and_numeric_precision_in_postgres(
             ALPHA = 1
 
         class StiModRoot(pg.Table, schema=pg_db.schema):
-            sti_mod_root_id: Col[int] = pg.pk(default=pg.identity())
+            sti_mod_root_id: Col[int] = pg.pk()
             sti_mod_kind_type_id: Col[StiModKindType] = pg.discriminator(StiModKindType)
 
         class StiModAlpha(StiModRoot, variant=StiModKindType.ALPHA):
@@ -65,78 +65,6 @@ async def test_sti_variant_enforces_max_len_and_numeric_precision_in_postgres(
         )
 
 
-async def test_cti_subtype_creates_declared_triggers_in_postgres(pg_db: TestDB) -> None:
-    with pytest.raises(pg.PostgresError, match="blocked by subtype trigger"):  # noqa: PT012
-
-        class TriggeredBase(pg.Table, schema=pg_db.schema):
-            triggered_base_id: Col[int] = pg.pk(default=pg.identity())
-            title: Col[str]
-
-        @pg.trigger_function(schema=pg_db.schema)
-        def block_subtype_insert(tg: pg.TriggerContext[TriggeredBase]) -> pg.plpgsql.Body:
-            _ = tg
-            return pg.plpgsql.block(pg.plpgsql.raise_exception("blocked by subtype trigger"))
-
-        class TriggeredSub(TriggeredBase, joined=True):
-            detail: Col[str]
-
-            @classmethod
-            def __triggers__(cls) -> tuple[pg.Trigger, ...]:
-                return (
-                    pg.Trigger(
-                        fn=block_subtype_insert,
-                        timing=pg.enums.TriggerTiming.BEFORE,
-                        events=(pg.enums.TriggerEvent.INSERT,),
-                        for_each=pg.enums.TriggerLevel.ROW,
-                    ),
-                )
-
-        await pg_db.create_all(TriggeredBase, TriggeredSub)
-        await pg_db.execute(
-            pg.insert(TriggeredSub).values(
-                TriggeredSub(title="t", detail="allowed_without_trigger")
-            )
-        )
-
-
-async def test_cti_subtype_enforces_auto_type_table_fk_in_postgres(pg_db: TestDB) -> None:
-    with pytest.raises(pg.PostgresError):  # noqa: PT012
-
-        class CtiLookupType(pg.TypeTable, schema=pg_db.schema):
-            FIRST = 1
-
-        class CtiFkBase(pg.Table, schema=pg_db.schema):
-            cti_fk_base_id: Col[int] = pg.pk(default=pg.identity())
-            title: Col[str]
-
-        class CtiFkSub(CtiFkBase, joined=True):
-            cti_lookup_type_id: Col[CtiLookupType]
-
-        await pg_db.create_all(CtiLookupType, CtiFkBase, CtiFkSub)
-        await pg_db.drop_all(CtiLookupType, cascade=False)
-        await pg_db.execute(
-            pg.insert(CtiFkSub).values(
-                CtiFkSub(title="dangling", cti_lookup_type_id=CtiLookupType.FIRST)
-            )
-        )
-
-
-async def test_cti_subtype_enforces_column_lints_and_temp_rejection(pg_db: TestDB) -> None:
-    with pytest.raises(pg.SchemaLintError):  # noqa: PT012
-
-        class CtiLintBase(pg.Table, schema=pg_db.schema):
-            cti_lint_base_id: Col[int] = pg.pk(default=pg.identity())
-
-        class CtiLintSub(CtiLintBase, joined=True, temp=True):
-            order: Col[str]
-            maybe_uniq: Col[str | None] = pg.col(unique=True, default=None)
-            wrong_fk_name: Col[int | None] = pg.fk(
-                CtiLintBase, on_delete=pg.enums.OnDelete.SET_NULL, default=None
-            )
-
-        await pg_db.create_all(CtiLintBase, CtiLintSub)
-
-
 async def test_abstract_mixin_enforces_auto_type_table_fk_and_column_lints(pg_db: TestDB) -> None:
     with pytest.raises(pg.PostgresError):  # noqa: PT012
 
@@ -147,7 +75,7 @@ async def test_abstract_mixin_enforces_auto_type_table_fk_and_column_lints(pg_db
             mixin_lookup_type_id: Col[MixinLookupType]
 
         class MixinConsumer(SharedLookupMixin):
-            mixin_consumer_id: Col[int] = pg.pk(default=pg.identity())
+            mixin_consumer_id: Col[int] = pg.pk()
 
         await pg_db.create_all(MixinLookupType, MixinConsumer)
         await pg_db.drop_all(MixinLookupType, cascade=False)
@@ -165,15 +93,14 @@ async def test_abstract_mixin_enforces_auto_type_table_fk_and_column_lints(pg_db
             maybe_uniq: Col[str | None] = pg.col(unique=True, default=None)
 
         class BadKeywordConsumer(BadKeywordMixin):
-            bad_keyword_consumer_id: Col[int] = pg.pk(default=pg.identity())
+            bad_keyword_consumer_id: Col[int] = pg.pk()
 
         await pg_db.create_all(BadKeywordConsumer)
 
 
-async def test_sti_and_cti_variants_reject_mismatched_discriminator_values(
+async def test_sti_variants_reject_mismatched_discriminator_values(
     pg_db: TestDB,
 ) -> None:
-    # Dormitory STI and CTI variants accept mismatched discriminator kwargs
     with pytest.raises((ValueError, pg.SchemaLintError)):
         CardPayment(
             booking_id=1,
@@ -189,7 +116,6 @@ async def test_sti_and_cti_variants_reject_mismatched_discriminator_values(
             task_kind_type_id=TaskKind.MAINTENANCE,  # ty: ignore[unknown-argument]
         )
 
-    # Live PG proof: inserting LooseFirst with SECOND discriminator persists a LooseSecond row
     with pytest.raises((ValueError, pg.SchemaLintError, pg.CheckViolationError)):  # noqa: PT012
 
         class LooseKindType(pg.TypeTable, schema=pg_db.schema):
@@ -197,7 +123,7 @@ async def test_sti_and_cti_variants_reject_mismatched_discriminator_values(
             SECOND = 2
 
         class LooseRoot(pg.Table, schema=pg_db.schema):
-            loose_root_id: Col[int] = pg.pk(default=pg.identity())
+            loose_root_id: Col[int] = pg.pk()
             loose_kind_type_id: Col[LooseKindType] = pg.discriminator(LooseKindType)
             note: Col[str]
 
@@ -229,23 +155,28 @@ async def test_sti_root_create_dto_to_model_and_insert(dorm_db: TestDB) -> None:
     assert inserted.amount == Decimal("25.00")
 
 
-async def test_registry_freeze_blocks_cti_grandchild_and_table_rejects_duplicate_discriminator(
+async def test_registry_freeze_blocks_late_sti_variant_and_table_rejects_duplicate_discriminator(
     pg_db: TestDB,
 ) -> None:
     with pytest.raises(pg.SchemaLintError):  # noqa: PT012
 
+        class FreezeKindType(pg.TypeTable, schema=pg_db.schema):
+            ALPHA = 1
+            BETA = 2
+
         class FreezeRoot(pg.Table, schema=pg_db.schema):
-            freeze_root_id: Col[int] = pg.pk(default=pg.identity())
+            freeze_root_id: Col[int] = pg.pk()
+            freeze_kind_type_id: Col[FreezeKindType] = pg.discriminator(FreezeKindType)
 
-        class FreezeMid(FreezeRoot, joined=True):
-            mid_col: Col[str]
+        class FreezeAlpha(FreezeRoot, variant=FreezeKindType.ALPHA):
+            alpha_col: Col[str]
 
-        pg.Registry(FreezeRoot).freeze()
+        pg.Registry(FreezeKindType, FreezeRoot).freeze()
 
-        class FreezeLeaf(FreezeMid, joined=True):
-            leaf_col: Col[str]
+        class FreezeBeta(FreezeRoot, variant=FreezeKindType.BETA):
+            beta_col: Col[str]
 
-        await pg_db.create_all(FreezeRoot, FreezeMid, FreezeLeaf)
+        await pg_db.create_all(FreezeKindType, FreezeRoot)
 
     with pytest.raises(pg.SchemaLintError):  # noqa: PT012
 
@@ -256,7 +187,7 @@ async def test_registry_freeze_blocks_cti_grandchild_and_table_rejects_duplicate
             B = 1
 
         class DualDiscriminatorTable(pg.Table, schema=pg_db.schema):
-            dual_discriminator_table_id: Col[int] = pg.pk(default=pg.identity())
+            dual_discriminator_table_id: Col[int] = pg.pk()
             disc_one_type_id: Col[DiscOneType] = pg.discriminator(DiscOneType)
             disc_two_type_id: Col[DiscTwoType] = pg.discriminator(DiscTwoType)
 

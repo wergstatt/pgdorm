@@ -1,4 +1,4 @@
-# TypeTables, TypeDecorator, UUIDv7, virtual columns, typed Jsonb[T], arrays & partial indexes.
+# TypeTables, TypeDecorator, UUIDv7 public_id, virtual columns, arrays, partial indexes & UNLOGGED.
 
 import asyncio
 from datetime import date
@@ -11,10 +11,10 @@ from schema import (
     Dormitory,
     Guest,
     Room,
+    RoomAvailability,
     RoomCategory,
     Species,
     SpeciesType,
-    StayPreferences,
 )
 
 SCHEMA = "ex_column_types_and_ddl"
@@ -27,7 +27,7 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     # => seeded species: ['savanna', 'forest', 'pygmy', 'mammoth']
 
     # LowerEmail TypeDecorator normalizes mixed-case addresses on bind & read; PostgreSQL fills
-    # in UUIDv7 public_id, virtual full_name, and stores typed StayPreferences in JSONB.
+    # in UUIDv7 public_id, virtual full_name, and stores typed relational preference columns.
     bram = await pool.one(
         pg.insert(Guest)
         .values(
@@ -37,12 +37,9 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
                 last_name="Pleistocene",
                 species_type_id=Species.MAMMOTH,
                 birth_date=date(1998, 12, 1),
-                preferences=StayPreferences(
-                    reinforced_floor=True,
-                    mud_bath_access=True,
-                    pillow="glacier-foam",
-                    dietary=("hay", "apples"),
-                ),
+                reinforced_floor=True,
+                mud_bath_access=True,
+                pillow="glacier-foam",
             )
         )
         .returning(Guest)
@@ -50,10 +47,10 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     print(f"guest {bram.full_name}: email={bram.email} badge={bram.public_id}")
     # => guest Bram Pleistocene: email=bram.tundra@pleistocene.org badge=<UUIDv7>
     print(
-        f"prefs: reinforced={bram.preferences.reinforced_floor}, "
-        f"pillow={bram.preferences.pillow}, dietary={bram.preferences.dietary}"
+        f"prefs: reinforced={bram.reinforced_floor}, "
+        f"mud_bath={bram.mud_bath_access}, pillow={bram.pillow}"
     )
-    # => prefs: reinforced=True, pillow=glacier-foam, dietary=('hay', 'apples')
+    # => prefs: reinforced=True, mud_bath=True, pillow=glacier-foam
 
     # Lookup works with any casing because LowerEmail transforms filter parameters too.
     looked_up = await pool.one(pg.select(Guest).where(Guest.email == "BRAM.TUNDRA@PLEISTOCENE.ORG"))
@@ -77,7 +74,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
         )
         .returning(Dormitory)
     )
-    await pool.execute(
+    rooms = await pool.all(
         pg.insert_many(
             Room,
             [
@@ -110,7 +107,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
                     amenities=["peanut_bin"],
                 ),
             ],
-        )
+        ).returning(Room)
     )
 
     # Filter matches the partial index (`out_of_service IS FALSE`) + array containment (@>).
@@ -134,9 +131,25 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     print(f"planner used partial index: {partial_idx in plan.summary()}")
     # => planner used partial index: True
 
+    # Ephemeral UNLOGGED cache table skips WAL overhead for rebuildable availability lookups.
+    await pool.execute(
+        pg.insert(RoomAvailability).values(
+            RoomAvailability(
+                room_id=rooms[0].room_id,
+                available_on=date(2026, 7, 1),
+                is_available=True,
+            )
+        )
+    )
+    cached = await pool.one(
+        pg.select(RoomAvailability).where(RoomAvailability.room_id == rooms[0].room_id)
+    )
+    print(f"unlogged cache hit: available={cached.is_available}")
+    # => unlogged cache hit: available=True
+
 
 async def run(pool: pg.Pool) -> None:
-    await pool.create_all(*ACT1_TABLES)
+    await pool.create_all(*ACT1_TABLES, RoomAvailability)
     await inspect_type_table_and_codecs(pool)
     await query_arrays_and_partial_index(pool)
 

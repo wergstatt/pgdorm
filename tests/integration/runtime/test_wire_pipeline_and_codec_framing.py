@@ -60,7 +60,7 @@ async def test_non_binary_oid_in_transaction_first_query_and_pipeline_decodes_ac
         await pool.close()
 
 
-async def test_active_tx_stream_drains_before_savepoint_and_copy_to_arrow(
+async def test_active_tx_stream_drains_before_savepoint_and_followup_query(
     dorm_db: TestDB,
 ) -> None:
     await dorm_db.insert_many([Region(code=f"ST-{i}", name=f"Stream {i}") for i in range(6)])
@@ -78,8 +78,8 @@ async def test_active_tx_stream_drains_before_savepoint_and_copy_to_arrow(
         first_batch2 = await anext(stream2)
         assert len(first_batch2) == 2
 
-        arrow_stream = await tx.copy_to_arrow(Region)
-        assert arrow_stream is not None
+        all_regions = await tx.all(pg.select(Region).order_by(Region.region_id.asc()))
+        assert len(all_regions) == 6
 
 
 async def test_tx_pipeline_lru_eviction_does_not_close_in_batch_statement(

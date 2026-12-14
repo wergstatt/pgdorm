@@ -29,10 +29,9 @@ def verify_mixin_types() -> None:
         title="Hi",
         body="Great stay",
         score=Decimal("9.0"),
-        meta={"k": "v"},
     )
     assert_type(review.created_at, datetime)
-    assert_type(review.meta, dict[str, object])
+    assert_type(review.score, Decimal)
 
     guest = Guest(email="ada@dorm.test", first_name="Ada", last_name="Tusk")
     assert_type(guest.full_name, str)

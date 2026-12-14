@@ -30,7 +30,6 @@ from tests.test_support.dorm import (
     RoomCategory,
     Species,
     StageGuestFeed,
-    nightly_price,
 )
 from tests.test_support.factories import create_dorm_schema
 
@@ -848,7 +847,7 @@ async def test_select_distinct_with_order_by_must_not_probe_error(dorm_db: TestD
     assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": True}
 
 
-async def test_select_qualify_with_non_window_predicate_and_stage6_case(dorm_db: TestDB) -> None:
+async def test_select_window_cte_and_case_branch_probe(dorm_db: TestDB) -> None:
     await dorm_db.all(
         pg.insert_many(
             Guest,
@@ -859,23 +858,28 @@ async def test_select_qualify_with_non_window_predicate_and_stage6_case(dorm_db:
         ).returning(Guest.guest_id)
     )
 
+    ranked = pg.cte(
+        "ranked",
+        pg.select(Guest).columns(
+            Guest.guest_id,
+            Guest.peanut_points,
+            pg.case((Guest.peanut_points > 50, pg.lit("vip")), else_=pg.lit("reg")).alias("tier"),
+            pg.row_number().over(order_by=[Guest.peanut_points.desc()]).alias("rn"),
+        ),
+    )
     with sql_coverage() as cov:
         rows = await dorm_db.all(
-            pg.select(Guest)
-            .columns(
-                Guest.guest_id,
-                Guest.peanut_points,
-                pg.case((Guest.peanut_points > 50, pg.lit("vip")), else_=pg.lit("reg")),
-            )
-            .qualify(
-                (pg.row_number().over(order_by=[Guest.peanut_points.desc()]) == 1)
-                & (Guest.peanut_points >= 0)
+            pg.with_(
+                ranked,
+                query=pg.select(ranked)
+                .columns(ranked.col("guest_id", int), ranked.col("tier", str))
+                .where((ranked.col("rn", int) == 1) & (ranked.col("peanut_points", int) >= 0)),
             )
         )
-    assert [r[2] for r in rows] == ["vip"]
+    assert [r[1] for r in rows] == ["vip"]
     q = _single_query(cov)
     assert q.probe_errors == ()
-    assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": False}
+    assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": True}
 
 
 async def test_select_order_by_case_under_limit_must_capture_all_sorted_rows(
@@ -1458,7 +1462,6 @@ async def test_dml_insert_from_select_targetless_on_conflict_do_nothing(dorm_db:
         StageGuestFeed.country,
         StageGuestFeed.loyalty_tier_type_id,
         StageGuestFeed.peanut_points,
-        StageGuestFeed.preferences,
         StageGuestFeed.marketing_opt_in,
     )
     ins_from_sel = (
@@ -1473,7 +1476,6 @@ async def test_dml_insert_from_select_targetless_on_conflict_do_nothing(dorm_db:
                 Guest.country,
                 Guest.loyalty_tier_type_id,
                 Guest.peanut_points,
-                Guest.preferences,
                 Guest.marketing_opt_in,
             ),
         )
@@ -1978,20 +1980,6 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
         )
     assert len(lat_rows) == 2
     assert _single_query(cov_corr_lat).probe_errors == ()
-
-    # BEGIN ATOMIC @pg.function (`nightly_price`) emits and hits `unknown` when returning NULL.
-    with sql_coverage() as cov_atomic:
-        atomic_rows = await dorm_db.all(
-            pg.select(Dormitory).where(nightly_price(Dormitory.dormitory_id, date(2025, 1, 1)) > 50)
-        )
-    assert atomic_rows == []
-    q_atomic = _single_query(cov_atomic)
-    assert q_atomic.probe_errors == ()
-    assert _hits_by_outcome(q_atomic, SqlBranchKind.WHERE_PREDICATE) == {
-        "true": False,
-        "false": False,
-        "unknown": True,
-    }
 
 
 async def test_group_by_case_expression_probes_without_grouping_error(dorm_db: TestDB) -> None:

@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 import pgdorm as pg
-from schema import Dormitory, Guest, Room, RoomCategory, Species, StayPreferences
+from schema import Dormitory, Guest, Room, RoomCategory, Species
 
 FLOOR_LAYOUT: tuple[tuple[str, RoomCategory, int, int, tuple[str, ...]], ...] = (
     ("01", RoomCategory.BUNK, 2_000, 2, ("peanut_bin",)),
@@ -58,7 +58,8 @@ async def seed_lisbon_dorm(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[G
                         last_name="Kalahari",
                         species_type_id=Species.SAVANNA,
                         country="BW",
-                        preferences=StayPreferences(reinforced_floor=True, extra_peanuts=True),
+                        reinforced_floor=True,
+                        extra_peanuts=True,
                     ),
                     Guest(
                         email="pip@borneo.org",
@@ -66,7 +67,7 @@ async def seed_lisbon_dorm(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[G
                         last_name="Kinabatangan",
                         species_type_id=Species.PYGMY,
                         country="MY",
-                        preferences=StayPreferences(pillow="bamboo"),
+                        pillow="bamboo",
                     ),
                     Guest(
                         email="bram@tundra.org",
@@ -74,7 +75,8 @@ async def seed_lisbon_dorm(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[G
                         last_name="Pleistocene",
                         species_type_id=Species.MAMMOTH,
                         country="IS",
-                        preferences=StayPreferences(reinforced_floor=True, mud_bath_access=True),
+                        reinforced_floor=True,
+                        mud_bath_access=True,
                     ),
                 ],
             ).returning(Guest)

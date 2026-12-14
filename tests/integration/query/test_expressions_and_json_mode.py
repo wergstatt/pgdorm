@@ -40,14 +40,12 @@ async def _seed_docs(dorm_db: pg.Pool) -> tuple[Guest, Guest]:
                 title="rust-pg",
                 body="Rust and PostgreSQL 18 Wire Protocol",
                 score=Decimal("25.50"),
-                meta={"tags": ["rust", "pg18"], "score": 95, "active": True},
             ),
             GuestReview(
                 guest_id=g2.guest_id,
                 title="python-typing",
                 body="Typed Python ORM Queries",
                 score=Decimal("10.00"),
-                meta={"tags": ["python", "typing"], "score": 80, "active": True},
             ),
         ]
     )
@@ -162,7 +160,6 @@ async def test_insert_from_select_and_pipeline_live(dorm_db: pg.Pool) -> None:
                 Guest.first_name,
                 Guest.last_name,
                 Guest.peanut_points + 10,
-                Guest.preferences,
             )
             .where(Guest.first_name == "rust-pg"),
             columns=[
@@ -170,7 +167,6 @@ async def test_insert_from_select_and_pipeline_live(dorm_db: pg.Pool) -> None:
                 Guest.first_name,
                 Guest.last_name,
                 Guest.peanut_points,
-                Guest.preferences,
             ],
         )
         .on_conflict_do_update(
@@ -192,14 +188,12 @@ async def test_insert_from_select_and_pipeline_live(dorm_db: pg.Pool) -> None:
                     Guest.first_name,
                     Guest.last_name,
                     Guest.peanut_points,
-                    Guest.preferences,
                 ),
                 columns=[
                     Guest.email,
                     Guest.first_name,
                     Guest.last_name,
                     Guest.peanut_points,
-                    Guest.preferences,
                 ],
             )
             .on_conflict_do_nothing(Guest.email)
@@ -242,21 +236,6 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
     )
     assert agg_row[0] == 16
     assert agg_row[1] == Decimal("17.75")
-
-    # SQL/JSON path functions + pg.cast(..., "jsonpath")
-    jp_rows = await dorm_db.all(
-        pg.select(GuestReview)
-        .columns(
-            GuestReview.title,
-            pg.jsonb_path_query_array(GuestReview.meta, "$.tags[*]"),
-            pg.jsonb_path_query_first(GuestReview.meta, pg.cast(pg.lit("$.score"), "jsonpath")),
-        )
-        .where(
-            pg.jsonb_path_exists(GuestReview.meta, "$.active")
-            & pg.jsonb_path_match(GuestReview.meta, "$.score >= $min", vars={"min": 90})
-        )
-    )
-    assert jp_rows == [("rust-pg", ["rust", "pg18"], 95)]
 
     # Full-text search: tsvector @@ tsquery, to_tsvector, websearch_to_tsquery, ts_rank
     q_ts = pg.websearch_to_tsquery("rust postgresql", config="english")
@@ -313,22 +292,22 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
 
     # 8-column typed Select.columns(...)
     row8 = await dorm_db.one(
-        pg.select(GuestReview)
+        pg.select(Guest)
         .columns(
-            GuestReview.guest_review_id,
-            GuestReview.guest_id,
-            GuestReview.title,
-            GuestReview.body,
-            GuestReview.score,
-            GuestReview.featured,
-            GuestReview.meta,
-            GuestReview.created_at,
+            Guest.guest_id,
+            Guest.public_id,
+            Guest.email,
+            Guest.first_name,
+            Guest.last_name,
+            Guest.peanut_points,
+            Guest.marketing_opt_in,
+            Guest.created_at,
         )
-        .where(GuestReview.title == "rust-pg")
+        .where(Guest.first_name == "rust-pg")
     )
-    assert row8[2] == "rust-pg"
-    assert row8[4] == Decimal("25.50")
-    assert row8[5] is False
+    assert row8[3] == "rust-pg"
+    assert row8[5] == 4
+    assert row8[6] is False
 
 
 async def test_guest_reviews_full_text_search_and_archive(pg_db: TestDB) -> None:

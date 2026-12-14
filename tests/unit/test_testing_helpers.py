@@ -21,17 +21,18 @@ from pgdorm.testing import (
 )
 from tests.test_support import write_or_check_readme
 from tests.test_support.dorm import (
+    Bath,
     Booking,
     CardPayment,
     CleaningTask,
     DoorEventDefault,
     Dormitory,
-    DormitoryHeadcount,
     Guest,
     Payment,
     Region,
     Room,
     RoomCategory,
+    RoomFixture,
     SecurityDeskLog,
     SecurityShift,
     Species,
@@ -278,7 +279,7 @@ def test_order_tables_for_reset_dedup_exclude_cti_and_cycles(
     testing_mod = importlib.import_module("pgdorm.testing")
     order_for_reset = testing_mod._order_tables_for_reset
 
-    # Deduplicates STI variants/repeats, skips TypeTable/abstract/read_only/View, honors exclude.
+    # Deduplicates STI variants/repeats, skips TypeTable/abstract/read_only, honors exclude.
     deduped = order_for_reset(
         (
             CardPayment,
@@ -287,7 +288,6 @@ def test_order_tables_for_reset_dedup_exclude_cti_and_cycles(
             Guest,
             SpeciesType,
             DoorEventDefault,
-            DormitoryHeadcount,
             SecurityDeskLog,
         ),
         (Guest,),
@@ -295,9 +295,9 @@ def test_order_tables_for_reset_dedup_exclude_cti_and_cycles(
     )
     assert deduped == (Payment,)
 
-    # CTI subtype orders before parent when parent is included, and stands alone when excluded.
-    assert order_for_reset((Task, CleaningTask), (), default_schema="core") == (CleaningTask, Task)
-    assert order_for_reset((CleaningTask,), (), default_schema="core") == (CleaningTask,)
+    # STI variants deduplicate onto their root physical table; 1:1 FK child orders before parent.
+    assert order_for_reset((Task, CleaningTask), (), default_schema="core") == (Task,)
+    assert order_for_reset((RoomFixture, Bath), (), default_schema="core") == (Bath, RoomFixture)
 
     # Multi-dependency child waits for all parents (Booking depends on Dormitory + Guest).
     multi = order_for_reset((Region, Dormitory, Guest, Booking), (), default_schema="core")

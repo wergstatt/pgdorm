@@ -47,8 +47,28 @@ class _StayBoardDto:
     dormitory: _DormDto
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _ChargeDto:
+    charge_id: int
+    amount: Decimal
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _PaymentDto:
+    payment_id: int
+    amount: Decimal
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _BookingWithFolioDto:
+    booking_id: int
+    reference_code: str
+    charges: list[_ChargeDto]
+    payments: list[_PaymentDto]
+
+
 @pytest.mark.pg(">=18")
-async def test_field_note_nested_hydration_and_split_load(dorm_db: TestDB) -> None:
+async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
     iberia = await dorm_db.one(
         pg.insert(Region).values(Region(code="IBE", name="Iberia")).returning(Region)
     )
@@ -180,28 +200,19 @@ async def test_field_note_nested_hydration_and_split_load(dorm_db: TestDB) -> No
     )
     assert len(cartesian) == 6
 
-    # 3. split_load() avoids Cartesian multiplication in 2 RTTs.
-    charges_rel = pg.SplitRelation(
-        name="charges",
-        child_table=Charge,
-        child_fk=Charge.booking_id,
-        parent_key=Booking.booking_id,
-    )
-    payments_rel = pg.SplitRelation(
-        name="payments",
-        child_table=Payment,
-        child_fk=Payment.booking_id,
-        parent_key=Booking.booking_id,
-    )
-    async with dorm_db.trace() as tr_split:
-        bundle = await dorm_db.split_load(
-            pg.select(Booking).order_by(Booking.reference_code.asc()),
-            relations=(charges_rel, payments_rel),
+    # 3. Select.include() avoids Cartesian multiplication in 1 RTT.
+    async with dorm_db.trace() as tr_inc:
+        folios = await dorm_db.all(
+            pg.select(Booking)
+            .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
+            .include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),))
+            .order_by(Booking.reference_code.asc())
+            .into(_BookingWithFolioDto)
         )
-    assert tr_split.rtts == 2
-    assert len(bundle.for_parent(charges_rel, s1.booking_id)) == 3
-    assert len(bundle.for_parent(payments_rel, s1.booking_id)) == 2
-    assert len(bundle.for_parent(payments_rel, s2.booking_id)) == 0
+    assert tr_inc.rtts == 1
+    assert len(folios[0].charges) == 3
+    assert len(folios[0].payments) == 2
+    assert len(folios[1].payments) == 0
 
     # 4. pool.json() serializes directly in PostgreSQL in 1 RTT.
     async with dorm_db.trace() as tr_json:

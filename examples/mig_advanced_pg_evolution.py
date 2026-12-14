@@ -46,11 +46,14 @@ M_RLS = pgm.Migration(
     version="20260601_aaaaaa",
     title="enable_front_desk_note_rls",
     ops=(
-        pgm.EnableRls(table=FrontDeskNote.__pg_table__, force=True),
+        pgm.EnableRls(table=FrontDeskNote, force=True),
         pgm.CreatePolicy(
-            table=FrontDeskNote.__pg_table__,
+            table=FrontDeskNote,
             name="front_desk_note_dorm_iso",
-            using_sql="cast(dormitory_id AS text) = current_setting('app.dormitory_id', true)",
+            using=(
+                pg.cast(FrontDeskNote.dormitory_id, "TEXT")
+                == pg.func("current_setting", "app.dormitory_id", True)
+            ),
         ),
     ),
 )
@@ -143,13 +146,13 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
 
 
 def verify_not_enforced_constraint_plan() -> None:
-    # Compile PG 18 ALTER CONSTRAINT NOT ENFORCED / ENFORCED DDL offline for Room's FK.
+    # Compile PG 18 ALTER CONSTRAINT NOT ENFORCED / ENFORCED DDL statically for Room's FK.
     dorm_fk = Room.__pg_resolved_fks__[0].name
     assert dorm_fk is not None
     plan = pgm.compile_plan(
         (
-            pgm.AlterConstraintEnforced(table=Room.__pg_table__, name=dorm_fk, enforced=False),
-            pgm.AlterConstraintEnforced(table=Room.__pg_table__, name=dorm_fk, enforced=True),
+            pgm.AlterConstraintEnforced(table=Room, name=dorm_fk, enforced=False),
+            pgm.AlterConstraintEnforced(table=Room, name=dorm_fk, enforced=True),
         ),
         schema="ops",
     )
