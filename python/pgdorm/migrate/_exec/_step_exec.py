@@ -97,10 +97,23 @@ def _flush_segment(
         seg_post.clear()
 
 
-_POST_UNIQUE_BARRIERS = frozenset({"add_foreign_key", "rename_constraint", "drop_constraint"})
-_POST_CREATE_INDEX_BARRIERS = frozenset({"rename_index", "drop_table", "drop_column"})
-_POST_VALIDATE_BARRIERS = frozenset(
-    {"drop_constraint", "rename_constraint", "alter_constraint_enforced"}
+_STRUCTURAL_BARRIERS = frozenset(
+    {
+        "drop_table",
+        "drop_column",
+        "rename_table",
+        "rename_column",
+        "alter_column_type",
+        "drop_schema",
+    }
+)
+_POST_UNIQUE_BARRIERS = (
+    frozenset({"add_foreign_key", "rename_constraint", "drop_constraint"}) | _STRUCTURAL_BARRIERS
+)
+_POST_CREATE_INDEX_BARRIERS = frozenset({"rename_index"}) | _STRUCTURAL_BARRIERS
+_POST_VALIDATE_BARRIERS = (
+    frozenset({"drop_constraint", "rename_constraint", "alter_constraint_enforced"})
+    | _STRUCTURAL_BARRIERS
 )
 
 
