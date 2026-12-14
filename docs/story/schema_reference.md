@@ -16,8 +16,8 @@ Need every schema on one canvas? Open the stitched [full Dormitory ERD](../asset
 
 `Annotated` aliases pick exact PostgreSQL types (`NUMERIC(10, 2)`, `VARCHAR(2)`, `VARCHAR(8)`), while `LowerEmail` normalizes emails on both bind and hydration, and `StayPreferences` maps a frozen dataclass to typed `JSONB`:
 
-<!-- dorm:schema LowerEmail, StayPreferences -->
-```python title="examples/schema/ · LowerEmail, StayPreferences"
+<!-- dorm:schema LowerEmail -->
+```python title="examples/schema/ · LowerEmail"
 class LowerEmail(pg.TypeDecorator[str, str]):
     """Normalize guest email addresses to lowercase before binding and on hydration."""
 
@@ -28,15 +28,6 @@ class LowerEmail(pg.TypeDecorator[str, str]):
 
     def process_result_value(self, value: str) -> str:
         return value.lower()
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class StayPreferences:
-    reinforced_floor: bool = False
-    extra_peanuts: bool = False
-    mud_bath_access: bool = False
-    pillow: str | None = None
-    dietary: tuple[str, ...] = ()
 ```
 <!-- /dorm:schema -->
 
@@ -145,7 +136,7 @@ class Dormitory(CoreTable):
 ```python title="examples/schema/ · Guest, Booking, BookingGuest, Charge, RoomAssignment, Rate, RatePlan, StayQuote"
 class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
     guest_id: Col[int] = pg.pk()
-    public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+    public_id: Col[UUID] = pg.public_id()
     email: Col[Email] = pg.col(
         unique=True, comment="Primary contact email for booking confirmations."
     )
@@ -158,7 +149,10 @@ class Guest(DeskTable, comment="Registered elephant guests across all dormitorie
     birth_date: Col[date | None] = pg.col(default=None)
     loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
     peanut_points: Col[int] = pg.col(default=0)
-    preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+    reinforced_floor: Col[bool] = pg.col(default=False)
+    extra_peanuts: Col[bool] = pg.col(default=False)
+    mud_bath_access: Col[bool] = pg.col(default=False)
+    pillow: Col[str | None] = pg.col(default=None)
     marketing_opt_in: Col[bool] = pg.col(default=False)
     created_at: Col[datetime] = pg.created_at()
 
@@ -171,7 +165,7 @@ class Guest(DeskTable, comment="Registered elephant guests across all dormitorie
         return (
             pg.Index(cls.last_name, cls.guest_id),
             pg.Index(
-                immutable_unaccent(cls.last_name),
+                pg.func("lower", cls.last_name),
                 using=pg.enums.IndexMethod.GIN,
                 opclass="gin_trgm_ops",
             ),
@@ -188,16 +182,6 @@ class Booking(DeskTable):
     reference_code: Col[str] = pg.col(unique=True)
     created_at: Col[datetime] = pg.created_at()
     updated_at: Col[datetime] = pg.updated_at()
-
-    @classmethod
-    def __triggers__(cls) -> tuple[pg.Trigger, ...]:
-        return (
-            pg.triggers.immutable_columns(cls.reference_code, cls.created_at),
-            pg.triggers.stamp(
-                cls.updated_at,
-                on=(pg.enums.TriggerEvent.INSERT, pg.enums.TriggerEvent.UPDATE),
-            ),
-        )
 
 
 class BookingGuest(DeskTable):
@@ -225,13 +209,14 @@ class Charge(DeskTable):
 
 
 class RoomAssignment(DeskTable):
+    room_assignment_id: Col[int] = pg.pk()
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.TemporalPrimaryKey(cls.room_id, cls.stay),)
+        return (pg.TemporalUnique(cls.room_id, cls.stay),)
 
 
 class Rate(DeskTable):
@@ -283,8 +268,8 @@ class StayQuote(DeskTable):
 ```
 <!-- /dorm:schema -->
 
-<!-- dorm:schema Payment, CardPayment, BankTransfer, VoucherPayment, GuestReview, GuestReviewArchive -->
-```python title="examples/schema/ · Payment, CardPayment, BankTransfer, VoucherPayment, GuestReview, GuestReviewArchive"
+<!-- dorm:schema Payment, CardPayment, BankTransfer, VoucherPayment, GuestReview, GuestReviewTag, GuestReviewArchive -->
+```python title="examples/schema/ · Payment, CardPayment, BankTransfer, VoucherPayment, GuestReview, GuestReviewTag, GuestReviewArchive"
 class Payment(DeskTable):
     payment_id: Col[int] = pg.pk()
     payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
@@ -312,110 +297,31 @@ class GuestReview(DeskTable):
     body: Col[str]
     score: Col[Decimal]
     featured: Col[bool] = pg.col(default=False)
-    meta: Col[pg.Jsonb[dict[str, object]]] = pg.col(default_factory=dict)
     created_at: Col[datetime] = pg.created_at()
+
+
+class GuestReviewTag(DeskTable):
+    guest_review_tag_id: Col[int] = pg.pk()
+    guest_review_id: Col[int] = pg.fk(GuestReview, on_delete=pg.enums.OnDelete.CASCADE)
+    tag: Col[str]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.guest_review_id, cls.tag),)
 
 
 class GuestReviewArchive(DeskTable):
     guest_review_archive_id: Col[int] = pg.pk()
-    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
+    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE, auto_index=False)
     title: Col[str]
     score: Col[Decimal]
     archived_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-
-    @classmethod
-    def __triggers__(cls) -> tuple[pg.Trigger, ...]:
-        return (
-            pg.triggers.forbid(
-                pg.enums.TriggerEvent.UPDATE,
-                pg.enums.TriggerEvent.DELETE,
-                message="GuestReviewArchive is append-only",
-            ),
-        )
-```
-<!-- /dorm:schema -->
-
-### `desk` views & SQL functions
-
-<!-- dorm:schema DormitoryHeadcount, DormitoryRevenue, immutable_unaccent, nightly_price -->
-```python title="examples/schema/ · DormitoryHeadcount, DormitoryRevenue, immutable_unaccent, nightly_price"
-class DormitoryHeadcount(
-    pg.View,
-    schema="desk",
-    comment="Active booking headcount per dormitory.",
-):
-    dormitory_id: Col[int]
-    booking_count: Col[int]
-
-    @classmethod
-    def __query__(cls) -> pgt.Select[object]:
-        return (
-            pg.select(Booking)
-            .columns(
-                Booking.dormitory_id,
-                pg.count(Booking.booking_id).alias("booking_count"),
-            )
-            .group_by(Booking.dormitory_id)
-        )
-
-
-class DormitoryRevenue(
-    pg.MaterializedView,
-    schema="desk",
-    comment="Materialized payment revenue rollup per dormitory.",
-):
-    dormitory_id: Col[int]
-    payment_count: Col[int]
-    total_revenue: Col[Money]
-
-    @classmethod
-    def __query__(cls) -> pgt.Select[object]:
-        return (
-            pg.select(Booking)
-            .join(Payment, via=Payment.booking_id)
-            .columns(
-                Booking.dormitory_id,
-                pg.count(Payment.payment_id).alias("payment_count"),
-                pg.sum(Payment.amount).alias("total_revenue"),
-            )
-            .group_by(Booking.dormitory_id)
-        )
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Index(cls.dormitory_id, unique=True),)
-
-
-@pg.function(
-    schema="desk",
-    volatility=pg.enums.Volatility.IMMUTABLE,
-    parallel=pg.enums.Parallel.SAFE,
-    strict=True,
-    volatility_override="unaccent dictionary is pinned to public.unaccent",
-    extensions=("unaccent",),
-)
-def immutable_unaccent(value: pg.Arg[str]) -> str:
-    return pg.func("public.unaccent", pg.lit("public.unaccent"), value, returns=str)  # ty: ignore[invalid-explicit-return]
-
-
-@pg.function(
-    schema="desk",
-    volatility=pg.enums.Volatility.STABLE,
-    parallel=pg.enums.Parallel.SAFE,
-)
-def nightly_price(dorm_id: pg.Arg[int], stay_date: pg.Arg[date]) -> Decimal | None:
-    return pg.scalar(  # ty: ignore[invalid-explicit-return]
-        pg.select(Rate)
-        .columns(Rate.nightly_price)
-        .where(pg.and_(Rate.dormitory_id == dorm_id, Rate.valid_during.contains(stay_date)))
-        .limit(1)
-    )
 ```
 <!-- /dorm:schema -->
 
 ## `ops` schema — Rooms, tasks, notes & fixtures
 
-`OPS_TABLES` models physical rooms, class-table inheritance tasks (`Task` → `CleaningTask`, `MaintenanceTask`), optimistically locked `FrontDeskNote`s, and open class-table inheritance room fixtures (`RoomFixture` → `Bath` → `MudBath`, `TrunkShower`).
+`OPS_TABLES` models physical rooms, single-table inheritance tasks (`Task` → `CleaningTask`, `MaintenanceTask`), optimistically locked `FrontDeskNote`s, and 1:1 unique-FK composable room fixtures (`RoomFixture` → `Bath` → `MudBath`, `TrunkShower`).
 
 <!-- dorm:erd ops -->
 [![Entity-relationship diagram of the ops schema (rooms, tasks, notes & fixtures), generated by pg.to_svg_erd()](../assets/erd/schema_ops.svg)](../assets/erd/schema_ops.svg)
@@ -455,12 +361,12 @@ class Task(OpsTable):
     done: Col[bool] = pg.col(default=False)
 
 
-class CleaningTask(Task, joined=True, variant=TaskKindType.CLEANING):
+class CleaningTask(Task, variant=TaskKindType.CLEANING):
     extra_towels: Col[pg.Int2] = pg.col(default=2)
     peanut_refill_kg: Col[pg.Int2] = pg.col(default=5)
 
 
-class MaintenanceTask(Task, joined=True, variant=TaskKindType.MAINTENANCE):
+class MaintenanceTask(Task, variant=TaskKindType.MAINTENANCE):
     requires_welder: Col[bool] = pg.col(default=False)
     parts_cost: Col[Money] = pg.col(default=Decimal("0.00"))
 
@@ -477,22 +383,28 @@ class FrontDeskNote(OpsTable, optimistic_lock=True):
 
 
 class RoomFixture(OpsTable):
-    """Open class-table inheritance: one fixture may play several roles (bath and shower)."""
+    """Composable fixture anchor: one fixture may play several roles via 1:1 unique FKs."""
 
     room_fixture_id: Col[int] = pg.pk()
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     installed_on: Col[date]
 
 
-class Bath(RoomFixture, joined=True):
+class Bath(OpsTable):
+    bath_id: Col[int] = pg.pk()
+    room_fixture_id: Col[int] = pg.fk(RoomFixture, on_delete=pg.enums.OnDelete.CASCADE, unique=True)
     capacity_liters: Col[pg.Int4]
 
 
-class MudBath(Bath, joined=True):
+class MudBath(OpsTable):
+    mud_bath_id: Col[int] = pg.pk()
+    bath_id: Col[int] = pg.fk(Bath, on_delete=pg.enums.OnDelete.CASCADE, unique=True)
     mud_temp_c: Col[pg.Int2]
 
 
-class TrunkShower(RoomFixture, joined=True):
+class TrunkShower(OpsTable):
+    trunk_shower_id: Col[int] = pg.pk()
+    room_fixture_id: Col[int] = pg.fk(RoomFixture, on_delete=pg.enums.OnDelete.CASCADE, unique=True)
     nozzle_count: Col[pg.Int2]
 ```
 <!-- /dorm:schema -->
@@ -505,11 +417,11 @@ class TrunkShower(RoomFixture, joined=True):
 [![Entity-relationship diagram of the security schema (door events, shifts & alerts), generated by pg.to_svg_erd()](../assets/erd/schema_security.svg)](../assets/erd/schema_security.svg)
 <!-- /dorm:erd -->
 
-<!-- dorm:schema DoorEvent, SecurityShift, closed_shift_guard, SecurityDeskLog, SecurityAlert, KeycardIssue -->
-```python title="examples/schema/ · DoorEvent, SecurityShift, closed_shift_guard, SecurityDeskLog, SecurityAlert, KeycardIssue"
+<!-- dorm:schema DoorEvent, SecurityShift, SecurityDeskLog, SecurityAlert, KeycardIssue -->
+```python title="examples/schema/ · DoorEvent, SecurityShift, SecurityDeskLog, SecurityAlert, KeycardIssue"
 class DoorEvent(SecurityTable):
     door_event_id: Col[int] = pg.pk()
-    scanned_at: Col[datetime] = pg.pk()
+    scanned_at: Col[datetime] = pg.partition_key()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.RESTRICT)
     badge_code: Col[str]
@@ -525,28 +437,11 @@ class DoorEvent(SecurityTable):
 
 
 class SecurityShift(SecurityTable):
-    """A security-desk shift; once `closed_at` is set, desk logs cannot cite its `shift_code`."""
+    """A security-desk shift; once `closed_at` is set, desk logs should not cite its code."""
 
     security_shift_id: Col[int] = pg.pk()
     shift_code: Col[Code] = pg.col(unique=True)
     closed_at: Col[datetime | None] = pg.col(default=None)
-
-
-@pg.trigger_function(schema="security")
-def closed_shift_guard(tg: pg.TriggerContext[SecurityDeskLog]) -> pg.plpgsql.Body:
-    closed_shift = pg.select(SecurityShift).where(
-        (SecurityShift.shift_code == tg.new.shift_code) & SecurityShift.closed_at.is_not_null()
-    )
-    return pg.plpgsql.block(
-        pg.plpgsql.if_(
-            pg.exists(closed_shift),
-            pg.plpgsql.raise_exception(
-                "cannot log against a closed security shift",
-                errcode="restrict_violation",
-            ),
-        ),
-        pg.plpgsql.return_(tg.new),
-    )
 
 
 class SecurityDeskLog(SecurityTable, abstract=True):
@@ -555,21 +450,10 @@ class SecurityDeskLog(SecurityTable, abstract=True):
     logged_by: Col[str]
     shift_code: Col[Code]
 
-    @classmethod
-    def __triggers__(cls) -> tuple[pg.Trigger, ...]:
-        return (
-            pg.Trigger(
-                fn=closed_shift_guard,
-                timing=pg.enums.TriggerTiming.BEFORE,
-                events=(pg.enums.TriggerEvent.INSERT, pg.enums.TriggerEvent.UPDATE),
-                for_each=pg.enums.TriggerLevel.ROW,
-            ),
-        )
-
 
 class SecurityAlert(SecurityDeskLog):
     security_alert_id: Col[int] = pg.pk()
-    wing: Col[Code] = pg.pk()
+    wing: Col[Code] = pg.partition_key()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     message: Col[str]
 
@@ -580,19 +464,12 @@ class SecurityAlert(SecurityDeskLog):
 
 class KeycardIssue(SecurityDeskLog):
     keycard_issue_id: Col[int] = pg.pk()
-    guest_id: Col[int] = pg.pk()
+    guest_id: Col[int] = pg.partition_key(Guest, on_delete=pg.enums.OnDelete.CASCADE)
     badge_code: Col[str]
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.PartitionBy.hash(cls.guest_id),
-            pg.ForeignKey(
-                local_refs=(cls.guest_id,),
-                ref_cols=(Guest.guest_id,),
-                on_delete=pg.enums.OnDelete.CASCADE,
-            ),
-        )
+        return (pg.PartitionBy.hash(cls.guest_id),)
 ```
 <!-- /dorm:schema -->
 
@@ -614,7 +491,10 @@ class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     country: Col[str | None] = pg.col(default=None)
     loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
     peanut_points: Col[int] = pg.col(default=0)
-    preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+    reinforced_floor: Col[bool] = pg.col(default=False)
+    extra_peanuts: Col[bool] = pg.col(default=False)
+    mud_bath_access: Col[bool] = pg.col(default=False)
+    pillow: Col[str | None] = pg.col(default=None)
     marketing_opt_in: Col[bool] = pg.col(default=False)
 
 

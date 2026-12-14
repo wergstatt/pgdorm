@@ -4,14 +4,8 @@ Every PostgreSQL and `pgdorm` term used across **The Elephant Dormitory**, group
 
 ## Schema & Modeling
 
-<span id="cti"></span>CTI (Class-Table Inheritance)
-: Polymorphic modeling where a shared base table (`task`) holds common columns and each subtype (`cleaning_task`, `maintenance_task`) lives in its own joined table sharing the same primary key. Enabled via `joined=True`. See [Chapter 7](../story/07_inheritance_payments_tasks.md).
-
-Discriminator
-: A column identifying which subtype a polymorphic row belongs to. `pgdorm` forbids string discriminators: `pg.discriminator(...)` must reference a `TypeTable` primary key, and variants must be `IntEnum` members. See [Chapter 7](../story/07_inheritance_payments_tasks.md).
-
 <span id="gist"></span>Exclusion constraint / `WITHOUT OVERLAPS` (GiST)
-: A native PostgreSQL temporal constraint (`PRIMARY KEY (room_id, stay WITHOUT OVERLAPS)` or `UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (scalar key columns use the `btree_gist` extension, which pgdorm installs for you) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
+: A native PostgreSQL temporal constraint (`UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (scalar key columns use the `btree_gist` extension, which pgdorm installs for you) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
 
 Partial index
 : An index with a `WHERE` predicate (for example `WHERE out_of_service IS FALSE`) that indexes only the active subset of rows, staying smaller and faster. See [Chapter 4](../story/04_column_types_and_ddl.md).
@@ -40,7 +34,7 @@ Virtual generated column
 ## Queries, Joins & Analytics
 
 <span id="cte"></span>CTE (Common Table Expression)
-: A named temporary result set inside a single SQL statement (`WITH ... AS (...)`). `pgdorm` supports both standard CTEs, writable CTEs (used automatically for 1-RTT CTI inserts), and typed `WITH RECURSIVE` CTEs with `SEARCH` and `CYCLE`. See [Chapter 12](../story/12_hierarchy_regions_cte.md).
+: A named temporary result set inside a single SQL statement (`WITH ... AS (...)`). `pgdorm` supports both standard CTEs, writable CTEs, and typed `WITH RECURSIVE` CTEs with `SEARCH` and `CYCLE`. See [Chapter 12](../story/12_hierarchy_regions_cte.md).
 
 Data-Modifying CTE (`WriteCte`)
 : A PostgreSQL writable `WITH` clause (`WITH claimed AS (UPDATE ... RETURNING ...)`) built via `pg.cte("claimed", dml_stmt)` that executes a mutation and feeds its `RETURNING` rows directly into a downstream `SELECT`, `INSERT`, `UPDATE`, or `DELETE` in a single statement. See [Field Note 6](../story/field_notes_search_json_and_dml.md).
@@ -63,28 +57,22 @@ Prepared-statement shape stability (`= ANY($1)` / `UNNEST`)
 `SKIP LOCKED`
 : Row-locking modifier (`FOR UPDATE SKIP LOCKED`) that skips rows currently locked by another transaction instead of blocking, turning an ordinary PostgreSQL table into a concurrent work queue. See [Chapter 8](../story/08_transactions_locks_queue.md).
 
-`split_load()`
-: `pgdorm`'s eager-loading helper that loads parent rows in RTT 1 and pipelines all child relation queries (`= ANY($1)`) in RTT 2 under a single `REPEATABLE READ` snapshot — zero N+1 and zero Cartesian bloat. See [Chapter 5](../story/05_joins_and_folios.md).
+`Select.include()`
+: `pgdorm`'s 1-RTT eager-loading primitive that aggregates 1:N and M:N `through=` child collections via lateral positional `jsonb_agg(jsonb_build_array(...))` directly into typed `.into(Dto)` targets — zero N+1 and zero Cartesian bloat. See [Chapter 5](../story/05_joins_and_folios.md).
 
 ## Wire Protocol, Hydration & Pooling
-
-Arrow C Stream (`__arrow_c_stream__`)
-: A standard zero-copy C interface for streaming columnar Apache Arrow `RecordBatch`es between Python libraries (`pgdorm`, Polars, DuckDB, PyArrow) without converting rows into Python objects or CSVs. See [Chapter 16](../story/16_arrow_polars_analytics.md) and [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
 
 Direct Slot Hydration
 : Decoding PostgreSQL v3 binary wire cells straight into CPython `tp_alloc` + `Py_tp_descr_set` slot descriptors in a single pass without intermediate Rust `Value` trees, Python attribute dictionaries, or tuple call frames. See [Field Note 5](../story/field_notes_wire_and_json.md).
 
-ETL / ELT / EtLT
-: Three patterns for moving data into a database or warehouse: **ETL** transforms data before loading (e.g., Polars → `copy_from_arrow()`), **ELT** loads raw data first and transforms inside PostgreSQL SQL (`pipe.stage()` + `pg.merge()`), and **EtLT** runs lightweight pre-load cleanup/typing (`on_error="ignore"` or Polars) before heavy SQL transforms. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
+ELT / `pg_temp` Staging
+: Loading raw feeds into a transaction-scoped `pg_temp` staging table (`pipe.stage()`) and running set-oriented SQL transforms (`pg.merge()`, `UPDATE ... FROM`) inside PostgreSQL in 1 RTT. See [Chapter 13](../story/13_staging_and_merge_import.md).
 
 PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`)
 : A lightweight PostgreSQL connection pooler that assigns a server connection only for the duration of one transaction. Requires transaction-scoped settings (`set_config(..., true)`) and `ON COMMIT DROP` temp tables. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 14](../story/14_multitenancy_rls.md).
 
 Pipeline (`pool.pipeline()` / `tx.pipeline()`)
 : Sending multiple PostgreSQL extended-query messages (`Parse`/`Bind`/`Execute`) in one TCP write before a single `Sync`, completing all statements — including lazy `BEGIN` and `COMMIT` — in **1 RTT**. See [Chapter 10](../story/10_pipelining_prepared_stream.md).
-
-Reverse ETL
-: Moving curated analytical outputs (audit records, scores, customer segments, pricing tiers) from an analytical engine or lakehouse (DuckDB, Parquet, Polars) *back* into an operational PostgreSQL OLTP database — done zero-CSV in `pgdorm` via `copy_from_arrow()` (append) or `pg_temp` staging + `pg.merge()` (upsert). See [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
 
 <span id="rtt"></span>RTT (Round Trip Time)
 : One full network exchange between your application and PostgreSQL. Counted explicitly in tests with `pool.trace()` (`assert tr.rtts == 1`). See [Prologue](../story/00_prologue.md) and [Chapter 10](../story/10_pipelining_prepared_stream.md).

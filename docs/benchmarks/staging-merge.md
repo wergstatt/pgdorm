@@ -14,10 +14,6 @@ Synchronize a **2,000-row partner feed** (1,000 rate updates + 1,000 new SKUs) a
 | **pgdorm** | **1** | **217.2M** (49.9M + 167.3M) | 1.29 MiB | 13.67 ms | 127.9 KiB / 107.8 KiB | 21.77 ms |
 | SQLAlchemy 2 | **5** | **532.6M** (303.3M + 229.4M) | 3.94 MiB | 16.13 ms | 259.7 KiB / 112.3 KiB | 54.85 ms |
 | SQLModel | **5** | **544.5M** (317.0M + 227.5M) | 4.15 MiB | 16.23 ms | 259.7 KiB / 112.3 KiB | 55.14 ms |
-| Peewee | **7** | **851.5M** (647.7M + 203.9M) | 3.33 MiB | 16.01 ms | 304.7 KiB / 82.0 KiB | 71.10 ms |
-| Piccolo ORM | **6** | **1.08B** (757.5M + 317.9M) | 2.64 MiB | 26.85 ms | 240.6 KiB / 141.8 KiB | 90.51 ms |
-| Tortoise ORM | **7** | **1.13B** (795.4M + 333.8M) | 3.86 MiB | 15.94 ms | 459.2 KiB / 147.6 KiB | 95.94 ms |
-| SQLDataclass | **4** | **1.50B** (1.24B + 268.4M) | 8.04 MiB | 12.90 ms | 325.8 KiB / 30.2 KiB | 112.4 ms |
 | Django ORM | **6** | **2.90B** (2.60B + 297.7M) | 7.92 MiB | 20.72 ms | 262.0 KiB / 82.0 KiB | 222.9 ms |
 <!-- /dorm:bench -->
 
@@ -168,37 +164,6 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 
 </details>
 
-<details class="contender" data-label="SQLDataclass" markdown="1">
-<summary>SQLDataclass</summary>
-
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **4 RTTs** · **1.24B** instr · 112.4 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
-
-```python title="bench/adapters/sqldataclass_adapter.py"
-async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
-    assert self._engine is not None
-    tbl = SdFeedItem.__table__
-    skus = [r.sku for r in feed]
-    with self._engine.begin() as conn:
-        existing = {
-            row.sku: row.rate
-            for row in conn.execute(
-                select(tbl.c.sku, tbl.c.rate).where(tbl.c.sku.in_(skus))
-            ).all()
-        }
-        stmt = pg_insert(tbl).values(feed_item_dicts(feed))
-        stmt = stmt.on_conflict_do_update(
-            index_elements=[tbl.c.sku],
-            set_={"label": stmt.excluded.label, "rate": stmt.excluded.rate},
-        )
-        conn.execute(stmt)
-    return [
-        ("UPDATE" if r.sku in existing else "INSERT", r.sku, existing.get(r.sku), r.rate)
-        for r in feed
-    ]
-```
-
-</details>
-
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
@@ -239,144 +204,6 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
             )
         if to_insert:
             self._FeedItem.objects.bulk_create(to_insert, batch_size=1000)
-
-    return deltas
-```
-
-</details>
-
-<details class="contender" data-label="Tortoise ORM" markdown="1">
-<summary>Tortoise ORM</summary>
-
-**Tortoise ORM** `1.1.9` (asyncpg) · **7 RTTs** · **795.4M** instr · 95.94 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
-
-```python title="bench/adapters/tortoise_adapter.py"
-async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
-    skus = [r.sku for r in feed]
-    deltas: list[MergeDelta] = []
-    to_update: list[_TFeedItem] = []
-    to_insert: list[_TFeedItem] = []
-
-    async with in_transaction():
-        existing = {item.sku: item for item in await _TFeedItem.filter(sku__in=skus)}
-        for row in feed:
-            if (prev := existing.get(row.sku)) is not None:
-                deltas.append(("UPDATE", row.sku, Decimal(prev.rate), row.rate))
-                prev.label = row.label
-                prev.rate = row.rate
-                prev.active = row.active
-                to_update.append(prev)
-            else:
-                deltas.append(("INSERT", row.sku, None, row.rate))
-                to_insert.append(
-                    _TFeedItem(
-                        sku=row.sku,
-                        label=row.label,
-                        rate=row.rate,
-                        active=row.active,
-                    )
-                )
-        if to_update:
-            await _TFeedItem.bulk_update(
-                to_update, fields=["label", "rate", "active"], batch_size=500
-            )
-        if to_insert:
-            await _TFeedItem.bulk_create(to_insert, batch_size=1000)
-
-    return deltas
-```
-
-</details>
-
-<details class="contender" data-label="Piccolo ORM" markdown="1">
-<summary>Piccolo ORM</summary>
-
-**Piccolo ORM** `1.39.0` (asyncpg) · **6 RTTs** · **757.5M** instr · 90.51 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
-
-```python title="bench/adapters/piccolo_adapter.py"
-async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
-    assert self._engine is not None
-    skus = [r.sku for r in feed]
-    deltas: list[MergeDelta] = []
-    upsert_objs: list[Any] = []
-
-    async with self._engine.transaction():
-        existing = {
-            item.sku: item
-            for item in await self._FeedItem.objects().where(self._FeedItem.sku.is_in(skus))
-        }
-        for row in feed:
-            if (prev := existing.get(row.sku)) is not None:
-                deltas.append(("UPDATE", row.sku, Decimal(prev.rate), row.rate))
-            else:
-                deltas.append(("INSERT", row.sku, None, row.rate))
-            upsert_objs.append(
-                self._FeedItem(
-                    sku=row.sku,
-                    label=row.label,
-                    rate=row.rate,
-                    active=row.active,
-                )
-            )
-        for i in range(0, len(upsert_objs), 1000):
-            await self._FeedItem.insert(*upsert_objs[i : i + 1000]).on_conflict(
-                target=self._FeedItem.sku,
-                action="DO UPDATE",
-                values=[
-                    self._FeedItem.label,
-                    self._FeedItem.rate,
-                    self._FeedItem.active,
-                ],
-            )
-
-    return deltas
-```
-
-</details>
-
-<details class="contender" data-label="Peewee" markdown="1">
-<summary>Peewee</summary>
-
-**Peewee** `4.5.3` (psycopg3) · **7 RTTs** · **647.7M** instr · 71.10 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
-
-```python title="bench/adapters/peewee_adapter.py"
-async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
-    assert self._db is not None
-    skus = [r.sku for r in feed]
-    deltas: list[MergeDelta] = []
-    to_update: list[_PWFeedItem] = []
-    to_insert: list[dict[str, Any]] = []
-
-    with self._db.atomic():
-        existing = {
-            item.sku: item for item in _PWFeedItem.select().where(_PWFeedItem.sku.in_(skus))
-        }
-        for row in feed:
-            if (prev := existing.get(row.sku)) is not None:
-                deltas.append(("UPDATE", row.sku, Decimal(prev.rate), row.rate))
-                prev.label = row.label
-                prev.rate = row.rate
-                prev.active = row.active
-                to_update.append(prev)
-            else:
-                deltas.append(("INSERT", row.sku, None, row.rate))
-                to_insert.append(
-                    {
-                        "sku": row.sku,
-                        "label": row.label,
-                        "rate": row.rate,
-                        "active": row.active,
-                    }
-                )
-        if to_update:
-            _PWFeedItem.bulk_update(
-                to_update,
-                fields=[_PWFeedItem.label, _PWFeedItem.rate, _PWFeedItem.active],
-                batch_size=500,
-            )
-        if to_insert:
-            for batch in pw.chunked(to_insert, 1000):
-                _PWFeedItem.insert_many(batch).execute()
 
     return deltas
 ```

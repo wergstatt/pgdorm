@@ -84,22 +84,19 @@ async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
             ],
         ).returning(Dormitory)
     )
-    # Typed DDL ops: grant schema privileges, FORCE RLS, and bind policy to `app.dormitory_id`.
+    # Typed DDL ops: FORCE RLS and bind a typed Expr[bool] policy to `app.dormitory_id`.
     note_schema = FrontDeskNote.__pg_schema__ or "public"
-    tenant_pred = "dormitory_id = cast(current_setting('app.dormitory_id', true) AS bigint)"
+    tenant_pred = FrontDeskNote.dormitory_id == pg.cast(
+        pg.func("current_setting", "app.dormitory_id", True), "BIGINT", returns=int
+    )
     await pgm.apply_ddl(
         pool,
-        pgm.GrantSchema(schema=note_schema, role=RLS_ROLE, scope=pgm.enums.GrantScope.SCHEMA_USAGE),
-        pgm.GrantSchema(schema=note_schema, role=RLS_ROLE, scope=pgm.enums.GrantScope.ALL_TABLES),
-        pgm.GrantSchema(
-            schema=note_schema, role=RLS_ROLE, scope=pgm.enums.GrantScope.ALL_SEQUENCES
-        ),
-        pgm.EnableRls(table=FrontDeskNote.__pg_table__, force=True),
+        pgm.EnableRls(table=FrontDeskNote, force=True),
         pgm.CreatePolicy(
-            table=FrontDeskNote.__pg_table__,
+            table=FrontDeskNote,
             name="dorm_isolation",
-            using_sql=tenant_pred,
-            with_check_sql=tenant_pred,
+            using=tenant_pred,
+            with_check=tenant_pred,
         ),
         schema=note_schema,
     )

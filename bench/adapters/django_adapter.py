@@ -10,20 +10,18 @@ from urllib.parse import urlparse
 os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
 
 import django
-import polars as pl
 from django.conf import settings
 from django.db import connection, models, transaction
 from django.db.models import F
 
-from bench.adapters._common import duckdb_aggregate_dicts, json_default, rls_setup_ddl
+from bench.adapters._common import json_default, rls_setup_ddl
 from bench.adapters.stay_django import DjangoStayMixin, build_django_stay_models
-from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
+from bench.base import RLS_ROLE, MergeDelta, OrmAdapter
 from bench.dataset import (
     BookingInput,
     ChargeInput,
     EventInput,
     FeedItemInput,
-    SummaryInput,
     TenantItemInput,
 )
 
@@ -43,7 +41,6 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
         self._Charge: type[models.Model] | None = None
         self._FeedItem: type[models.Model] | None = None
         self._TenantItem: type[models.Model] | None = None
-        self._SkuSummary: type[models.Model] | None = None
 
     def version(self) -> str:
         return django.get_version()
@@ -94,7 +91,6 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
                 self._Charge,
                 self._FeedItem,
                 self._TenantItem,
-                self._SkuSummary,
             ) = DjangoAdapter._cached_models
         connection.ensure_connection()
 
@@ -163,30 +159,17 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
                     models.Index(fields=["tenant_id", "code"], name="idx_front_desk_note_tc")
                 ]
 
-        class _DJSkuSummary(models.Model):
-            revenue_summary_id = models.BigAutoField(primary_key=True)
-            bucket_key = models.TextField(unique=True)
-            event_count = models.IntegerField()
-            total_amount = models.DecimalField(max_digits=14, decimal_places=2)
-            avg_amount = models.DecimalField(max_digits=12, decimal_places=2)
-
-            class Meta:
-                app_label = "bench"
-                db_table = "revenue_summary"
-
         self._Event = _DJEvent
         self._Booking = _DJBooking
         self._Charge = _DJCharge
         self._FeedItem = _DJFeedItem
         self._TenantItem = _DJTenantItem
-        self._SkuSummary = _DJSkuSummary
         DjangoAdapter._cached_models = (
             _DJEvent,
             _DJBooking,
             _DJCharge,
             _DJFeedItem,
             _DJTenantItem,
-            _DJSkuSummary,
         )
 
     async def setup_schema(self) -> None:
@@ -196,7 +179,6 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
             self._Charge,
             self._FeedItem,
             self._TenantItem,
-            self._SkuSummary,
             *build_django_stay_models(),
         )
         with connection.cursor() as cur:
@@ -321,22 +303,6 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
         )
         return [(b.reference_code, len(list(b.charges.all()))) for b in bookings]
 
-    async def export_events_to_polars(self) -> pl.DataFrame:
-        assert self._Event is not None
-        rows = list(
-            self._Event.objects.order_by("door_event_id").values(
-                "door_event_id", "category", "code", "amount", "active", "recorded_at"
-            )
-        )
-        return pl.DataFrame(rows)
-
-    async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
-        assert self._Event is not None
-        objs = [self._Event(**row) for row in df.iter_rows(named=True)]
-        with transaction.atomic():
-            self._Event.objects.bulk_create(objs)
-        return df.height
-
     async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:
         assert self._FeedItem is not None
         objs = [
@@ -434,40 +400,3 @@ class DjangoAdapter(DjangoStayMixin, OrmAdapter):
             for b in bookings
         ]
         return json.dumps(payload, default=json_default).encode("utf-8")
-
-    async def clear_summaries(self) -> None:
-        assert self._SkuSummary is not None
-        self._SkuSummary.objects.all().delete()
-
-    async def seed_summaries(self, rows: list[SummaryInput]) -> None:
-        assert self._SkuSummary is not None
-        objs = [
-            self._SkuSummary(
-                bucket_key=r.bucket_key,
-                event_count=r.event_count,
-                total_amount=r.total_amount,
-                avg_amount=r.avg_amount,
-            )
-            for r in rows
-        ]
-        with transaction.atomic():
-            self._SkuSummary.objects.bulk_create(objs)
-
-    async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
-        assert self._SkuSummary is not None
-        events_df = await self.export_events_to_polars()
-        dicts = duckdb_aggregate_dicts(events_df, buckets_per_cat)
-        objs = [self._SkuSummary(**d) for d in dicts]
-        with transaction.atomic():
-            self._SkuSummary.objects.bulk_create(
-                objs,
-                update_conflicts=True,
-                unique_fields=["bucket_key"],
-                update_fields=["event_count", "total_amount", "avg_amount"],
-            )
-            rows = list(
-                self._SkuSummary.objects.order_by("bucket_key").values_list(
-                    "bucket_key", "event_count", "total_amount"
-                )
-            )
-        return [(str(k), int(cnt), Decimal(tot)) for k, cnt, tot in rows]

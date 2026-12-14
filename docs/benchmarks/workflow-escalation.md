@@ -20,14 +20,10 @@ Because hops 1–5 are strictly serial, **no ORM can pipeline them away**. `pgdo
 <!-- dorm:bench workflow_escalation -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| SQLDataclass | **10.2M** (4.3M + 5.9M) | 9 | 0.21 ms | 4.83 ms |
 | SQLAlchemy 2 | **12.3M** (6.5M + 5.8M) | 8 | 0.17 ms | 5.51 ms |
 | SQLModel | **12.6M** (6.8M + 5.7M) | 8 | 0.17 ms | 5.66 ms |
-| Tortoise ORM | **12.8M** (5.9M + 6.9M) | 10 | 0.21 ms | 5.15 ms |
-| Peewee | **12.8M** (5.9M + 7.0M) | 9 | 0.19 ms | 5.31 ms |
 | Django ORM | **13.1M** (6.1M + 7.0M) | 9 | 0.18 ms | 5.45 ms |
 | **pgdorm** | **14.6M** (9.8M + 4.9M) | 6 | 0.20 ms | 5.23 ms |
-| Piccolo ORM | **21.0M** (6.6M + 14.4M) | 10 | 0.19 ms | 5.24 ms |
 <!-- /dorm:bench -->
 
 > [!NOTE]
@@ -160,60 +156,6 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 
 </details>
 
-<details class="contender" data-label="SQLDataclass" markdown="1">
-<summary>SQLDataclass</summary>
-
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **9 RTTs** · **4.3M** instr · 4.83 ms · [`sqldataclass_adapter.py`](../../bench/adapters/workflow_sqldataclass.py)
-
-```python title="bench/adapters/workflow_sqldataclass.py"
-async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
-    assert self._engine is not None
-    b_t = SdStayBooking.__table__
-    a_t = SdRoomAssignment.__table__
-    r_t = SdRoom.__table__
-    d_t = SdDormitory.__table__
-    reg_t = SdRegion.__table__
-    c_t = SdStayCharge.__table__
-    with self._engine.begin() as conn:
-        nights = int(
-            conn.execute(
-                select(b_t.c.nights).where(b_t.c.booking_id == booking_id)
-            ).scalar_one()
-        )
-        room_id = conn.execute(
-            select(a_t.c.room_id).where(a_t.c.booking_id == booking_id)
-        ).scalar_one()
-        room = conn.execute(
-            select(r_t.c.dormitory_id, r_t.c.floor).where(r_t.c.room_id == room_id)
-        ).one()
-        reg_id = conn.execute(
-            select(d_t.c.region_id).where(d_t.c.dormitory_id == room[0])
-        ).scalar_one()
-        region_code = str(
-            conn.execute(select(reg_t.c.code).where(reg_t.c.region_id == reg_id)).scalar_one()
-        )
-        surcharge, new_status = compute_escalation_decision(
-            region_code=region_code, floor=int(room[1]), nights=nights
-        )
-        ch_id = int(
-            conn.execute(
-                insert(c_t)
-                .values(
-                    booking_id=booking_id,
-                    description=f"escalation:{region_code}",
-                    amount=surcharge,
-                )
-                .returning(c_t.c.charge_id)
-            ).scalar_one()
-        )
-        conn.execute(
-            update(b_t).where(b_t.c.booking_id == booking_id).values(status_id=new_status)
-        )
-        return ch_id, surcharge, new_status
-```
-
-</details>
-
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
@@ -237,97 +179,6 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
             amount=surcharge,
         )
         bk_m.objects.filter(pk=booking_id).update(status_id=new_status)
-        return int(ch.charge_id), surcharge, new_status
-```
-
-</details>
-
-<details class="contender" data-label="Tortoise ORM" markdown="1">
-<summary>Tortoise ORM</summary>
-
-**Tortoise ORM** `1.1.9` (asyncpg) · **10 RTTs** · **5.9M** instr · 5.15 ms · [`tortoise_adapter.py`](../../bench/adapters/workflow_tortoise.py)
-
-```python title="bench/adapters/workflow_tortoise.py"
-async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
-    async with in_transaction():
-        bk = await TBooking.get(booking_id=booking_id)
-        asn = await TRoomAssignment.get(booking_id=bk.booking_id)
-        room = await TRoom.get(room_id=asn.room_id)
-        dorm = await TDormitory.get(dormitory_id=room.dormitory_id)
-        region = await TRegion.get(region_id=dorm.region_id)
-        surcharge, new_status = compute_escalation_decision(
-            region_code=region.code, floor=room.floor, nights=bk.nights
-        )
-        ch = await TCharge.create(
-            booking_id=booking_id,
-            description=f"escalation:{region.code}",
-            amount=surcharge,
-        )
-        await TBooking.filter(booking_id=booking_id).update(status_id=new_status)
-        return int(ch.charge_id), surcharge, new_status
-```
-
-</details>
-
-<details class="contender" data-label="Piccolo ORM" markdown="1">
-<summary>Piccolo ORM</summary>
-
-**Piccolo ORM** `1.39.0` (asyncpg) · **10 RTTs** · **6.6M** instr · 5.24 ms · [`piccolo_adapter.py`](../../bench/adapters/workflow_piccolo.py)
-
-```python title="bench/adapters/workflow_piccolo.py"
-async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
-    reg_t, dorm_t, room_t, _, bk_t, asn_t, ch_t, _ = self._stay_tables
-    async with bk_t._meta.db.transaction():
-        bk = await bk_t.objects().where(bk_t.booking_id == booking_id).first()
-        assert bk is not None
-        asn = await asn_t.objects().where(asn_t.booking == bk.booking_id).first()
-        assert asn is not None
-        room = await room_t.objects().where(room_t.room_id == asn.room).first()
-        assert room is not None
-        dorm = await dorm_t.objects().where(dorm_t.dormitory_id == room.dormitory).first()
-        assert dorm is not None
-        region = await reg_t.objects().where(reg_t.region_id == dorm.region).first()
-        assert region is not None
-        surcharge, new_status = compute_escalation_decision(
-            region_code=str(region.code), floor=int(room.floor), nights=int(bk.nights)
-        )
-        ch_rows = await ch_t.insert(
-            ch_t(
-                booking=booking_id,
-                description=f"escalation:{region.code}",
-                amount=surcharge,
-            )
-        ).returning(ch_t.charge_id)
-        await bk_t.update({bk_t.status_id: new_status}).where(bk_t.booking_id == booking_id)
-        return int(ch_rows[0]["charge_id"]), surcharge, new_status
-```
-
-</details>
-
-<details class="contender" data-label="Peewee" markdown="1">
-<summary>Peewee</summary>
-
-**Peewee** `4.5.3` (psycopg3) · **9 RTTs** · **5.9M** instr · 5.31 ms · [`peewee_adapter.py`](../../bench/adapters/workflow_peewee.py)
-
-```python title="bench/adapters/workflow_peewee.py"
-async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
-    assert self._db is not None
-    reg_m, dorm_m, room_m, _, bk_m, asn_m, ch_m, _ = self._stay_models
-    with self._db.atomic():
-        bk = bk_m.get_by_id(booking_id)
-        asn = asn_m.get(asn_m.booking == bk.booking_id)
-        room = room_m.get_by_id(asn.room_id)
-        dorm = dorm_m.get_by_id(room.dormitory_id)
-        region = reg_m.get_by_id(dorm.region_id)
-        surcharge, new_status = compute_escalation_decision(
-            region_code=str(region.code), floor=int(room.floor), nights=int(bk.nights)
-        )
-        ch = ch_m.create(
-            booking=booking_id,
-            description=f"escalation:{region.code}",
-            amount=surcharge,
-        )
-        bk_m.update(status_id=new_status).where(bk_m.booking_id == booking_id).execute()
         return int(ch.charge_id), surcharge, new_status
 ```
 

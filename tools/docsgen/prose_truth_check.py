@@ -37,9 +37,7 @@ _STATUS_CLAIM_RE = re.compile(
 
 _SUBPACKAGES: frozendict[str, frozenset[str]] = frozendict(
     {
-        "pgdorm": frozenset(
-            {"enums", "migrate", "plpgsql", "routine", "testing", "trigger", "typing", "view"}
-        ),
+        "pgdorm": frozenset({"enums", "migrate", "testing", "typing"}),
         "pgdorm.migrate": frozenset({"enums"}),
         "pgdorm.typing": frozenset(),
         "pgdorm.testing": frozenset(),
@@ -84,6 +82,8 @@ def load_onboarding_rules(
     rules_path: Path = _RULES_PATH,
 ) -> frozendict[str, tuple[str, str]]:
     """Parse `ONBOARDING_RULES` from `_rules.py` as `code -> (SEVERITY, SUPPORT_STATUS)`."""
+    if not rules_path.is_file():
+        return frozendict()
     tree = ast.parse(rules_path.read_text(encoding="utf-8"), filename=str(rules_path))
     rules: dict[str, tuple[str, str]] = {}
     for node in ast.walk(tree):

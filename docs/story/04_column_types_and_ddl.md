@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Act I · Chapter 4** · 🕛 Night 1 · 02:30 · ⏱ 10 min read · 🥜🥜◌◌◌
 
-`TypeTable` · `TypeDecorator` · `uuidv7()` · `VIRTUAL columns` · `Jsonb[T]` · `partial indexes`
+`TypeTable` · `TypeDecorator` · `public_id()` · `VIRTUAL columns` · `partial indexes`
 
 ▶ Run it yourself: [`examples/column_types_and_ddl.py`](../../examples/column_types_and_ddl.py)
 <!-- /dorm:hero -->
@@ -38,8 +38,8 @@ Make the **schema** do the boring work, so no service, script or intern can stor
 
 A **TypeTable** is a small lookup table generated from a Python `IntEnum`. `create_all()` seeds it with the enum's values, and every column that uses the enum becomes a foreign key to it:
 
-<!-- dorm:schema LowerEmail, StayPreferences -->
-```python title="examples/schema/ · LowerEmail, StayPreferences"
+<!-- dorm:schema LowerEmail -->
+```python title="examples/schema/ · LowerEmail"
 class LowerEmail(pg.TypeDecorator[str, str]):
     """Normalize guest email addresses to lowercase before binding and on hydration."""
 
@@ -50,15 +50,6 @@ class LowerEmail(pg.TypeDecorator[str, str]):
 
     def process_result_value(self, value: str) -> str:
         return value.lower()
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class StayPreferences:
-    reinforced_floor: bool = False
-    extra_peanuts: bool = False
-    mud_bath_access: bool = False
-    pillow: str | None = None
-    dietary: tuple[str, ...] = ()
 ```
 <!-- /dorm:schema -->
 
@@ -67,7 +58,7 @@ class StayPreferences:
 ## 2. Check Bram in, messy input and all
 
 <!-- dorm:code column_types_and_ddl#inspect_type_table_and_codecs -->
-```python title="examples/column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="5 29 34 39"
+```python title="examples/column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="5 26 31 36"
 async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     # create_all seeds every TypeTable idempotently so SQL users see codes, not bare ints.
     species_rows = await pool.all(pg.select(SpeciesType).order_by(SpeciesType.pk.asc()))
@@ -75,7 +66,7 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     # => seeded species: ['savanna', 'forest', 'pygmy', 'mammoth']
 
     # LowerEmail TypeDecorator normalizes mixed-case addresses on bind & read; PostgreSQL fills
-    # in UUIDv7 public_id, virtual full_name, and stores typed StayPreferences in JSONB.
+    # in UUIDv7 public_id, virtual full_name, and stores typed relational preference columns.
     bram = await pool.one(
         pg.insert(Guest)
         .values(
@@ -85,12 +76,9 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
                 last_name="Pleistocene",
                 species_type_id=Species.MAMMOTH,
                 birth_date=date(1998, 12, 1),
-                preferences=StayPreferences(
-                    reinforced_floor=True,
-                    mud_bath_access=True,
-                    pillow="glacier-foam",
-                    dietary=("hay", "apples"),
-                ),
+                reinforced_floor=True,
+                mud_bath_access=True,
+                pillow="glacier-foam",
             )
         )
         .returning(Guest)
@@ -98,10 +86,10 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     print(f"guest {bram.full_name}: email={bram.email} badge={bram.public_id}")
     # => guest Bram Pleistocene: email=bram.tundra@pleistocene.org badge=<UUIDv7>
     print(
-        f"prefs: reinforced={bram.preferences.reinforced_floor}, "
-        f"pillow={bram.preferences.pillow}, dietary={bram.preferences.dietary}"
+        f"prefs: reinforced={bram.reinforced_floor}, "
+        f"mud_bath={bram.mud_bath_access}, pillow={bram.pillow}"
     )
-    # => prefs: reinforced=True, pillow=glacier-foam, dietary=('hay', 'apples')
+    # => prefs: reinforced=True, mud_bath=True, pillow=glacier-foam
 
     # Lookup works with any casing because LowerEmail transforms filter parameters too.
     looked_up = await pool.one(pg.select(Guest).where(Guest.email == "BRAM.TUNDRA@PLEISTOCENE.ORG"))
@@ -150,7 +138,7 @@ class Room(OpsTable):
 <!-- /dorm:schema -->
 
 <!-- dorm:code column_types_and_ddl#query_arrays_and_partial_index -->
-```python title="examples/column_types_and_ddl.py · query_arrays_and_partial_index" hl_lines="66 72"
+```python title="examples/column_types_and_ddl.py · query_arrays_and_partial_index" hl_lines="66 72 88"
 async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     dorm = await pool.one(
         pg.insert(Dormitory)
@@ -167,7 +155,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
         )
         .returning(Dormitory)
     )
-    await pool.execute(
+    rooms = await pool.all(
         pg.insert_many(
             Room,
             [
@@ -200,7 +188,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
                     amenities=["peanut_bin"],
                 ),
             ],
-        )
+        ).returning(Room)
     )
 
     # Filter matches the partial index (`out_of_service IS FALSE`) + array containment (@>).
@@ -223,6 +211,22 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     plan.assert_uses_index(partial_idx)
     print(f"planner used partial index: {partial_idx in plan.summary()}")
     # => planner used partial index: True
+
+    # Ephemeral UNLOGGED cache table skips WAL overhead for rebuildable availability lookups.
+    await pool.execute(
+        pg.insert(RoomAvailability).values(
+            RoomAvailability(
+                room_id=rooms[0].room_id,
+                available_on=date(2026, 7, 1),
+                is_available=True,
+            )
+        )
+    )
+    cached = await pool.one(
+        pg.select(RoomAvailability).where(RoomAvailability.room_id == rooms[0].room_id)
+    )
+    print(f"unlogged cache hit: available={cached.is_available}")
+    # => unlogged cache hit: available=True
 ```
 <!-- /dorm:code -->
 
@@ -248,7 +252,7 @@ type WingPath = Annotated[str, pg.CustomType(pg_type="ltree")]
 
 
 class DirectoryEntry(pg.Table, schema="public"):
-    directory_entry_id: pg.Col[int] = pg.pk(default=pg.identity())
+    directory_entry_id: pg.Col[int] = pg.pk()
     email: pg.Col[CaseInsensitiveEmail] = pg.col(unique=True)
     wing_path: pg.Col[WingPath] = pg.col()
 ```

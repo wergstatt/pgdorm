@@ -16,8 +16,6 @@ from bench.base import (
     verify_json_payload,
     verify_merge_deltas,
     verify_nested_json_payload,
-    verify_polars_df,
-    verify_reverse_etl_rows,
 )
 from bench.dataset import (
     SCALES,
@@ -25,9 +23,7 @@ from bench.dataset import (
     make_bookings_and_charges,
     make_checkout_payload,
     make_events,
-    make_events_df,
     make_feed_dataset,
-    make_reverse_etl_expected,
     make_tenant_items,
 )
 from bench.metrics import WorkStats, ensure_release_pgdorm, measure_memory, measure_work
@@ -46,11 +42,9 @@ ALL_SCENARIOS: tuple[str, ...] = (
     "bulk_read_oltp",
     "api_json",
     "split_load",
-    "arrow_polars",
     "staging_merge",
     "rls_tenant_query",
     "nested_json_api",
-    "reverse_etl_duckdb",
     "deep_join_graph",
     *TRADEOFF_SCENARIO_NAMES,
 )
@@ -394,66 +388,6 @@ async def _run_split_load(
     return {"work": work.to_dict(), "memory": mem.to_dict(), "wire": wire.to_dict()}
 
 
-async def _run_arrow_polars(
-    adapter: OrmAdapter,
-    dsn: str,
-    schema: str,
-    cfg: ScaleConfig,
-    probes: ServerProbes,
-) -> dict[str, Any]:
-    df_in = make_events_df(cfg.arrow_rows)
-
-    async def op_ingest() -> int:
-        return await adapter.ingest_events_from_polars(df_in)
-
-    def verify_ingest(n: int) -> None:
-        assert n == cfg.arrow_rows, f"ingested {n}, expected {cfg.arrow_rows}"
-
-    ingest_work = await _measure(
-        op_ingest, probes, cfg, before_each=adapter.clear_events, verify=verify_ingest
-    )
-    ingest_mem = await measure_memory(
-        op_ingest, before_each=adapter.clear_events, verify=verify_ingest, rows=cfg.arrow_rows
-    )
-
-    async def wire_setup_in(a: OrmAdapter) -> None:
-        await a.clear_events()
-
-    async def wire_run_in(a: OrmAdapter) -> None:
-        verify_ingest(await a.ingest_events_from_polars(df_in))
-
-    ingest_wire = await _wire_audit(adapter, dsn, schema, wire_setup_in, wire_run_in)
-
-    # Ensure exactly arrow_rows exist for export benchmark.
-    await adapter.clear_events()
-    verify_ingest(await adapter.ingest_events_from_polars(df_in))
-
-    def verify_export(df: Any) -> None:
-        verify_polars_df(df, cfg.arrow_rows)
-
-    export_work = await _measure(adapter.export_events_to_polars, probes, cfg, verify=verify_export)
-    export_mem = await measure_memory(
-        adapter.export_events_to_polars, verify=verify_export, rows=cfg.arrow_rows
-    )
-
-    async def wire_run_out(a: OrmAdapter) -> None:
-        verify_export(await a.export_events_to_polars())
-
-    export_wire = await _wire_audit(adapter, dsn, schema, None, wire_run_out)
-    return {
-        "export": {
-            "work": export_work.to_dict(),
-            "memory": export_mem.to_dict(),
-            "wire": export_wire.to_dict(),
-        },
-        "ingest": {
-            "work": ingest_work.to_dict(),
-            "memory": ingest_mem.to_dict(),
-            "wire": ingest_wire.to_dict(),
-        },
-    }
-
-
 async def _run_staging_merge(
     adapter: OrmAdapter,
     dsn: str,
@@ -558,56 +492,15 @@ async def _run_nested_json_api(
     return {"work": work.to_dict(), "memory": mem.to_dict(), "wire": wire.to_dict()}
 
 
-async def _run_reverse_etl_duckdb(
-    adapter: OrmAdapter,
-    dsn: str,
-    schema: str,
-    cfg: ScaleConfig,
-    probes: ServerProbes,
-) -> dict[str, Any]:
-    await adapter.clear_events()
-    await adapter.bulk_insert_events(make_events(cfg.reverse_etl_events))
-    seed_rows, expected = make_reverse_etl_expected(
-        cfg.reverse_etl_events, cfg.reverse_etl_buckets_per_cat
-    )
-
-    async def reset_summaries() -> None:
-        await adapter.clear_summaries()
-        await adapter.seed_summaries(seed_rows)
-
-    async def op() -> Any:
-        return await adapter.reverse_etl_duckdb(cfg.reverse_etl_buckets_per_cat)
-
-    def verify(rows: Any) -> None:
-        verify_reverse_etl_rows(rows, expected)
-
-    work = await _measure(op, probes, cfg, before_each=reset_summaries, verify=verify)
-    mem = await measure_memory(
-        op, before_each=reset_summaries, verify=verify, rows=cfg.reverse_etl_events
-    )
-
-    async def wire_setup(a: OrmAdapter) -> None:
-        await a.clear_summaries()
-        await a.seed_summaries(seed_rows)
-
-    async def wire_run(a: OrmAdapter) -> None:
-        verify(await a.reverse_etl_duckdb(cfg.reverse_etl_buckets_per_cat))
-
-    wire = await _wire_audit(adapter, dsn, schema, wire_setup, wire_run)
-    return {"work": work.to_dict(), "memory": mem.to_dict(), "wire": wire.to_dict()}
-
-
 SCENARIO_RUNNERS = {
     "pipeline_tx": _run_pipeline_tx,
     "bulk_insert": _run_bulk_insert,
     "bulk_read_oltp": _run_bulk_read_oltp,
     "api_json": _run_api_json,
     "split_load": _run_split_load,
-    "arrow_polars": _run_arrow_polars,
     "staging_merge": _run_staging_merge,
     "rls_tenant_query": _run_rls_tenant_query,
     "nested_json_api": _run_nested_json_api,
-    "reverse_etl_duckdb": _run_reverse_etl_duckdb,
     "deep_join_graph": run_deep_join_graph,
     **TRADEOFF_RUNNERS,
 }

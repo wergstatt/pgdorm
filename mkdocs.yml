@@ -132,11 +132,10 @@ nav:
       - "Models, Types & Guardrails":
           - "TypeTable vs. ENUM Evolution": story/field_notes_type_tables_and_enums.md
           - "Schema Guardrails & UniqueNulls": story/field_notes_schema_guardrails.md
-          - "Views, Functions & Triggers": story/21_programmable_postgres.md
       - "Queries, Joins & Hydration":
           - "Nested Hydration & Graphs": story/field_notes_nested_hydration.md
           - "Wire Hydration & JSON Modes": story/field_notes_wire_and_json.md
-          - "Search, JSONPath & DML": story/field_notes_search_json_and_dml.md
+          - "Search, LATERAL & DML": story/field_notes_search_json_and_dml.md
           - "Semi-Joins & Anti-Joins": story/field_notes_semi_and_anti_joins.md
           - "ASOF & k-NN Joins": story/field_notes_asof_and_knn_joins.md
       - "Zero-Downtime Migrations":
@@ -151,7 +150,6 @@ nav:
           - "5 · Hard Hats, Locks & Power Cuts": migrations/05_locks_pgbouncer_recovery.md
           - "6 · Wings, Policies & Living Lookups": migrations/06_advanced_pg_evolution.md
           - "7 · The Foreman's Toolkit": migrations/07_cli_and_ci_gates.md
-          - "8 · Buying the Building Next Door": migrations/08_adopting_legacy_schemas.md
       - "SQL Branch Coverage & Testing":
           - "SQL Branch Coverage": guide/sql-branch-coverage.md
           - "Moby's Test Lab": story/20_testing_your_app.md
@@ -180,10 +178,8 @@ nav:
           - "13 · The Nightly Feed": story/13_staging_and_merge_import.md
           - "14 · Lisbon Can't See Porto": story/14_multitenancy_rls.md
           - "15 · A Million Door Scans": story/15_partitioning_door_events.md
-      - "Act IV · Zero-Copy Arrow, Lakehouse, APIs & Online Evolution":
+      - "Act IV · Web APIs, Telemetry & Online Evolution":
           - story/act4/index.md
-          - "16 · The Polar Bears Arrive": story/16_arrow_polars_analytics.md
-          - "17 · ETL, Lakehouse & Reverse ETL": story/17_arrow_duckdb_lakehouse.md
           - "18 · The Booking Desk API": story/18_web_api_and_telemetry.md
           - "19 · Renovating While Open": story/19_online_migrations.md
       - "Epilogue": story/epilogue.md
@@ -212,8 +208,6 @@ nav:
       - "PG Native & Data Pipelines":
           - "7 · Nightly Merge": benchmarks/staging-merge.md
           - "8 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
-          - "6 · PG ↔ Polars": benchmarks/arrow-polars.md
-          - "10 · Reverse ETL DuckDB": benchmarks/reverse-etl-duckdb.md
       - "The Multi-Step Workflow":
           - "14 · Check-In Workflow": benchmarks/workflow-checkin.md
           - "15 · Escalation Chain": benchmarks/workflow-escalation.md
@@ -226,14 +220,10 @@ nav:
           - "Package & Wheel Footprint": benchmarks/package-footprint.md
   - "Assimilation":
       - assimilation/index.md
-      - "Framework Differences": assimilation/differences.md
-      - "Field-Tested Patterns": assimilation/field-patterns.md
       - "Porting Existing Apps": guide/porting-existing-apps.md
-      - "Deal Breakers & Matrix": assimilation/deal-breakers.md
       - "Coming From Another ORM?": guide/coming-from-other-orms.md
       - "Field Notes · Assimilation & Design":
           - "Unit of Work & Identity Map": story/field_notes_uow_and_identity_map.md
-          - "Legacy Assimilation": story/field_notes_legacy_assimilation.md
   - "Reference":
       - reference/index.md
       - "Models, Columns & Types": reference/models-and-types.md
@@ -244,7 +234,6 @@ nav:
       - "Migrations: Runner & Ledger": reference/migrations-runner.md
       - "Migrations: Snapshots & Diff": reference/migrations-snapshots-and-diff.md
       - "Migrations: Operations": reference/migrations-ops.md
-      - "Migrations: Assimilation": reference/migrations-assimilation.md
       - "CLI Reference": reference/cli.md
       - "Typing & Testing": reference/typing-and-testing.md
       - "Glossary": guide/glossary.md

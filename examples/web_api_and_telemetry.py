@@ -39,7 +39,7 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
             yield
             return
         assert dsn is not None
-        managed = await pg.Pool.connect(dsn)
+        managed = await pg.Pool.connect(dsn, config=pg.PoolConfig(application_name="dorm-desk-api"))
         app.state.pool = managed
         try:
             yield
@@ -197,7 +197,11 @@ async def run(pool: pg.Pool) -> None:
 
 
 async def main() -> None:
-    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    pool = await pg.Pool.connect(
+        DATABASE_URL,
+        search_path=SCHEMA,
+        config=pg.PoolConfig(application_name="dorm-desk-api"),
+    )
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)

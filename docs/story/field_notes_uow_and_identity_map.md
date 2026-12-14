@@ -260,7 +260,7 @@ async with session_factory() as s, s.begin():
 > [!TIP]
 > **🦀 Ferris' basement: Why `asyncio` and Unit of Work clash (`MissingGreenlet`)**
 >
-> Object-graph ORMs expect synchronous attribute access (`booking.charges` or `booking.guest.email`) to trigger lazy `SELECT`s when a relation wasn't preloaded. Because Python's `__getattr__` cannot `await`, async UoW ORMs need greenlet bridges and throw `MissingGreenlet` whenever code touches an unloaded relationship. `pgdorm` models never perform I/O on attribute access — related rows are always fetched explicitly via `.join(...)`, `.include(...)`, or `pool.split_load(...)`.
+> Object-graph ORMs expect synchronous attribute access (`booking.charges` or `booking.guest.email`) to trigger lazy `SELECT`s when a relation wasn't preloaded. Because Python's `__getattr__` cannot `await`, async UoW ORMs need greenlet bridges and throw `MissingGreenlet` whenever code touches an unloaded relationship. `pgdorm` models never perform I/O on attribute access — related rows are always fetched explicitly via `.join(...)` or `.include(...)`.
 
 ---
 
@@ -434,5 +434,5 @@ RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_
 
 | Previous | Next |
 | :--- | ---: |
-| [← Coming From Another ORM?](../guide/coming-from-other-orms.md) | [Legacy Assimilation →](field_notes_legacy_assimilation.md) |
+| [← Coming From Another ORM?](../guide/coming-from-other-orms.md) | [API Overview →](../reference/index.md) |
 <!-- /dorm:nav -->

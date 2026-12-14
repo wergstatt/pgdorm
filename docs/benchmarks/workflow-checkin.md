@@ -18,13 +18,9 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
 | **pgdorm** | **7.9M** (4.1M + 3.8M) | 2 | 0.34 ms | 3.21 ms |
-| SQLDataclass | **12.7M** (5.1M + 7.5M) | 9 | 0.32 ms | 5.29 ms |
-| Peewee | **13.3M** (6.0M + 7.3M) | 9 | 0.30 ms | 5.61 ms |
-| Tortoise ORM | **13.5M** (6.2M + 7.3M) | 10 | 0.32 ms | 5.13 ms |
 | Django ORM | **15.3M** (7.2M + 8.1M) | 9 | 0.25 ms | 5.84 ms |
 | SQLAlchemy 2 | **15.7M** (8.6M + 7.1M) | 9 | 0.31 ms | 6.71 ms |
 | SQLModel | **17.1M** (9.4M + 7.7M) | 9 | 0.30 ms | 6.58 ms |
-| Piccolo ORM | **17.9M** (10.1M + 7.8M) | 10 | 0.31 ms | 5.75 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -329,75 +325,6 @@ async def workflow_checkin(
 
 </details>
 
-<details class="contender" data-label="SQLDataclass" markdown="1">
-<summary>SQLDataclass</summary>
-
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **9 RTTs** · **5.1M** instr · 5.29 ms · [`sqldataclass_adapter.py`](../../bench/adapters/workflow_sqldataclass.py)
-
-```python title="bench/adapters/workflow_sqldataclass.py"
-async def workflow_checkin(
-    self, guest_id: int, assignment_id: int, ref_code: str, nights: int
-) -> tuple[int, Decimal]:
-    assert self._engine is not None
-    g_t = SdGuest.__table__
-    a_t = SdRoomAssignment.__table__
-    r_t = SdRoom.__table__
-    b_t = SdStayBooking.__table__
-    c_t = SdStayCharge.__table__
-    p_t = SdStayPayment.__table__
-    with self._engine.begin() as conn:
-        guest = SdGuest.load_all(conn, where=g_t.c.guest_id == guest_id)[0]
-        room_row = conn.execute(
-            select(r_t.c.floor, r_t.c.number)
-            .select_from(a_t.join(r_t, a_t.c.room_id == r_t.c.room_id))
-            .where(a_t.c.room_assignment_id == assignment_id)
-        ).one()
-        prior_ids = (
-            conn.execute(select(b_t.c.booking_id).where(b_t.c.guest_id == guest_id).limit(10))
-            .scalars()
-            .all()
-        )
-        charges, total_eur, new_tier = compute_checkin_billing(
-            floor=int(room_row[0]),
-            room_number=str(room_row[1]),
-            loyalty_tier_id=guest.loyalty_tier_id,
-            prior_count=len(prior_ids),
-            nights=nights,
-        )
-        bk_id = int(
-            conn.execute(
-                insert(b_t)
-                .values(
-                    guest_id=guest_id,
-                    reference_code=ref_code,
-                    status_id=int(BookingStatus.CHECKED_IN),
-                    nights=nights,
-                )
-                .returning(b_t.c.booking_id)
-            ).scalar_one()
-        )
-        conn.execute(
-            insert(c_t),
-            [
-                {"booking_id": bk_id, "description": desc, "amount": amt}
-                for desc, amt in charges
-            ],
-        )
-        conn.execute(
-            insert(p_t).values(
-                booking_id=bk_id,
-                payment_method_id=int(PaymentMethod.CARD),
-                amount=total_eur,
-            )
-        )
-        conn.execute(
-            update(g_t).where(g_t.c.guest_id == guest_id).values(loyalty_tier_id=new_tier)
-        )
-        return bk_id, total_eur
-```
-
-</details>
-
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
@@ -438,153 +365,6 @@ async def workflow_checkin(
 ```
 
 </details>
-
-<details class="contender" data-label="Tortoise ORM" markdown="1">
-<summary>Tortoise ORM</summary>
-
-**Tortoise ORM** `1.1.9` (asyncpg) · **10 RTTs** · **6.2M** instr · 5.13 ms · [`tortoise_adapter.py`](../../bench/adapters/workflow_tortoise.py)
-
-```python title="bench/adapters/workflow_tortoise.py"
-async def workflow_checkin(
-    self, guest_id: int, assignment_id: int, ref_code: str, nights: int
-) -> tuple[int, Decimal]:
-    async with in_transaction():
-        guest = await TGuest.get(guest_id=guest_id)
-        asn = await TRoomAssignment.get(room_assignment_id=assignment_id).select_related("room")
-        prior_ids = (
-            await TBooking.filter(guest_id=guest_id)
-            .limit(10)
-            .values_list("booking_id", flat=True)
-        )
-        charges, total_eur, new_tier = compute_checkin_billing(
-            floor=asn.room.floor,
-            room_number=asn.room.number,
-            loyalty_tier_id=guest.loyalty_tier_id,
-            prior_count=len(prior_ids),
-            nights=nights,
-        )
-        bk = await TBooking.create(
-            guest_id=guest_id,
-            reference_code=ref_code,
-            status_id=int(BookingStatus.CHECKED_IN),
-            nights=nights,
-        )
-        await TCharge.bulk_create(
-            [
-                TCharge(booking_id=bk.booking_id, description=desc, amount=amt)
-                for desc, amt in charges
-            ]
-        )
-        await TPayment.create(
-            booking_id=bk.booking_id,
-            payment_method_id=int(PaymentMethod.CARD),
-            amount=total_eur,
-        )
-        await TGuest.filter(guest_id=guest_id).update(loyalty_tier_id=new_tier)
-        return int(bk.booking_id), total_eur
-```
-
-</details>
-
-<details class="contender" data-label="Piccolo ORM" markdown="1">
-<summary>Piccolo ORM</summary>
-
-**Piccolo ORM** `1.39.0` (asyncpg) · **10 RTTs** · **10.1M** instr · 5.75 ms · [`piccolo_adapter.py`](../../bench/adapters/workflow_piccolo.py)
-
-```python title="bench/adapters/workflow_piccolo.py"
-async def workflow_checkin(
-    self, guest_id: int, assignment_id: int, ref_code: str, nights: int
-) -> tuple[int, Decimal]:
-    _, _, _, guest_t, bk_t, asn_t, ch_t, pm_t = self._stay_tables
-    async with guest_t._meta.db.transaction():
-        guest = await guest_t.objects().where(guest_t.guest_id == guest_id).first()
-        assert guest is not None
-        asn = (
-            await asn_t.objects(asn_t.room)
-            .where(asn_t.room_assignment_id == assignment_id)
-            .first()
-        )
-        assert asn is not None
-        prior_rows = await bk_t.select(bk_t.booking_id).where(bk_t.guest == guest_id).limit(10)
-        charges, total_eur, new_tier = compute_checkin_billing(
-            floor=int(asn.room.floor),
-            room_number=str(asn.room.number),
-            loyalty_tier_id=int(guest.loyalty_tier_id),
-            prior_count=len(prior_rows),
-            nights=nights,
-        )
-        bk_rows = await bk_t.insert(
-            bk_t(
-                guest=guest_id,
-                reference_code=ref_code,
-                status_id=int(BookingStatus.CHECKED_IN),
-                nights=nights,
-            )
-        ).returning(bk_t.booking_id)
-        bk_id = int(bk_rows[0]["booking_id"])
-        await ch_t.insert(
-            *[ch_t(booking=bk_id, description=desc, amount=amt) for desc, amt in charges]
-        )
-        await pm_t.insert(
-            pm_t(booking=bk_id, payment_method_id=int(PaymentMethod.CARD), amount=total_eur)
-        )
-        await guest_t.update({guest_t.loyalty_tier_id: new_tier}).where(
-            guest_t.guest_id == guest_id
-        )
-        return bk_id, total_eur
-```
-
-</details>
-
-<details class="contender" data-label="Peewee" markdown="1">
-<summary>Peewee</summary>
-
-**Peewee** `4.5.3` (psycopg3) · **9 RTTs** · **6.0M** instr · 5.61 ms · [`peewee_adapter.py`](../../bench/adapters/workflow_peewee.py)
-
-```python title="bench/adapters/workflow_peewee.py"
-async def workflow_checkin(
-    self, guest_id: int, assignment_id: int, ref_code: str, nights: int
-) -> tuple[int, Decimal]:
-    assert self._db is not None
-    _, _, room_m, guest_m, bk_m, asn_m, ch_m, pm_m = self._stay_models
-    with self._db.atomic():
-        guest = guest_m.get_by_id(guest_id)
-        asn = (
-            asn_m.select(asn_m, room_m)
-            .join(room_m)
-            .where(asn_m.room_assignment_id == assignment_id)
-            .get()
-        )
-        prior_ids = list(
-            bk_m.select(bk_m.booking_id).where(bk_m.guest == guest_id).limit(10).tuples()
-        )
-        charges, total_eur, new_tier = compute_checkin_billing(
-            floor=int(asn.room.floor),
-            room_number=str(asn.room.number),
-            loyalty_tier_id=int(guest.loyalty_tier_id),
-            prior_count=len(prior_ids),
-            nights=nights,
-        )
-        bk = bk_m.create(
-            guest=guest_id,
-            reference_code=ref_code,
-            status_id=int(BookingStatus.CHECKED_IN),
-            nights=nights,
-        )
-        ch_m.insert_many(
-            [
-                {"booking": bk.booking_id, "description": desc, "amount": amt}
-                for desc, amt in charges
-            ]
-        ).execute()
-        pm_m.create(
-            booking=bk.booking_id, payment_method_id=int(PaymentMethod.CARD), amount=total_eur
-        )
-        guest_m.update(loyalty_tier_id=new_tier).where(guest_m.guest_id == guest_id).execute()
-        return int(bk.booking_id), total_eur
-```
-
-</details>
 <!-- /dorm:bench-code -->
 
 <!-- dorm:nav -->
@@ -592,5 +372,5 @@ async def workflow_checkin(
 
 | Previous | Next |
 | :--- | ---: |
-| [← 10 · Reverse ETL DuckDB](reverse-etl-duckdb.md) | [15 · Escalation Chain →](workflow-escalation.md) |
+| [← 8 · Multi-Tenant RLS](rls-tenant-query.md) | [15 · Escalation Chain →](workflow-escalation.md) |
 <!-- /dorm:nav -->

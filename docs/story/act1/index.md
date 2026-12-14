@@ -17,7 +17,7 @@
 | 1 | [First Check-In](../01_hello_dorm.md) | Insert a row and get the ID, UUIDv7, defaults and computed columns back in the same round trip. | `create_all()` `insert().returning()` `one_or_none()` |
 | 2 | [Partial Updates & Guardrails](../02_patch_and_returning.md) | PATCH semantics that never wipe a column by accident, and a DELETE that refuses to delete everything. | `pg.UNSET` `RETURNING OLD/NEW` `UnsafeDmlError` |
 | 3 | [The 01:00 Herd](../03_bulk_insert_and_upsert.md) | Insert 3 or 3,000 rows with one SQL text, one prepared statement and one round trip. | `insert_many()` `UNNEST WITH ORDINALITY` `in_any() → = ANY($1)` |
-| 4 | [A Mammoth at the Kiosk](../04_column_types_and_ddl.md) | Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL virtual columns. | `TypeTable` `TypeDecorator` `uuidv7()` |
+| 4 | [A Mammoth at the Kiosk](../04_column_types_and_ddl.md) | Enums the database can enforce, typed codecs, UUIDv7 public IDs and PostgreSQL virtual columns. | `TypeTable` `TypeDecorator` `public_id()` |
 <!-- /dorm:chapters -->
 
 ## The Act I schema
@@ -78,7 +78,7 @@ class Room(OpsTable):
 
 class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
     guest_id: Col[int] = pg.pk()
-    public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+    public_id: Col[UUID] = pg.public_id()
     email: Col[Email] = pg.col(
         unique=True, comment="Primary contact email for booking confirmations."
     )
@@ -91,7 +91,10 @@ class Guest(DeskTable, comment="Registered elephant guests across all dormitorie
     birth_date: Col[date | None] = pg.col(default=None)
     loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
     peanut_points: Col[int] = pg.col(default=0)
-    preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+    reinforced_floor: Col[bool] = pg.col(default=False)
+    extra_peanuts: Col[bool] = pg.col(default=False)
+    mud_bath_access: Col[bool] = pg.col(default=False)
+    pillow: Col[str | None] = pg.col(default=None)
     marketing_opt_in: Col[bool] = pg.col(default=False)
     created_at: Col[datetime] = pg.created_at()
 
@@ -104,7 +107,7 @@ class Guest(DeskTable, comment="Registered elephant guests across all dormitorie
         return (
             pg.Index(cls.last_name, cls.guest_id),
             pg.Index(
-                immutable_unaccent(cls.last_name),
+                pg.func("lower", cls.last_name),
                 using=pg.enums.IndexMethod.GIN,
                 opclass="gin_trgm_ops",
             ),

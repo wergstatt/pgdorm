@@ -18,7 +18,7 @@ from docsgen.story import PAGES, Page, chapter_for_example
 
 MAX_USED_IN_LINKS = 4
 
-_SUBNS = frozenset({"view", "routine", "plpgsql", "trigger", "enums"})
+_SUBNS = frozenset({"enums"})
 # fmt: off
 _BUILTIN_METHOD_NAMES = frozenset({
     "add", "clear", "close", "copy", "count", "delete", "format", "get", "index", "insert",
@@ -127,6 +127,20 @@ def _scan_example_ast(path: Path) -> tuple[set[tuple[str, str]], set[str]]:
     return refs, methods
 
 
+def _record_refs_for_page(
+    path: Path,
+    page: Page,
+    exports: dict[str, set[str]],
+    by_symbol: dict[tuple[str, str], list[Page]],
+) -> None:
+    refs, methods = _scan_example_ast(path)
+    orm_methods = methods - _BUILTIN_METHOD_NAMES
+    for pkg, syms in exports.items():
+        for sym in syms:
+            if (pkg, sym) in refs or (pkg == "pgdorm" and sym in orm_methods):
+                by_symbol.setdefault((pkg, sym), []).append(page)
+
+
 @cache
 def build_symbol_usage_index() -> frozendict[tuple[str, str], tuple[Page, ...]]:
     """Map `(pkg, symbol)` to sorted tutorial `Page`s whose example uses that symbol."""
@@ -134,14 +148,13 @@ def build_symbol_usage_index() -> frozendict[tuple[str, str], tuple[Page, ...]]:
     by_symbol: dict[tuple[str, str], list[Page]] = {}
     for ex in discover_examples():
         page = chapter_for_example(ex.slug)
-        if page is None:
-            continue
-        refs, methods = _scan_example_ast(ex.path)
-        orm_methods = methods - _BUILTIN_METHOD_NAMES
-        for pkg, syms in exports.items():
-            for sym in syms:
-                if (pkg, sym) in refs or (pkg == "pgdorm" and sym in orm_methods):
-                    by_symbol.setdefault((pkg, sym), []).append(page)
+        if page is not None:
+            _record_refs_for_page(ex.path, page, exports, by_symbol)
+    schema_page = next((p for p in PAGES if p.path == "story/schema_reference.md"), None)
+    if schema_page is not None:
+        schema_dir = DOCS_DIR.parent / "examples" / "schema"
+        for schema_file in sorted(schema_dir.glob("*.py")):
+            _record_refs_for_page(schema_file, schema_page, exports, by_symbol)
     return _sort_pages(by_symbol)
 
 

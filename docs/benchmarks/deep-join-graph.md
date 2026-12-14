@@ -19,11 +19,7 @@ Hydrate **200 active Elephant Dormitory stays** across **7 linked tables** witho
 | **pgdorm** | **50.7M** (31.1M + 19.6M) | 2.9 KiB | 2 | 0 | 1.58 ms | 5.88 ms |
 | Django ORM | **146.1M** (121.2M + 24.9M) | 6.8 KiB | 3 | 6 | 1.12 ms | 12.88 ms |
 | SQLAlchemy 2 | **151.6M** (119.7M + 31.9M) | 17.1 KiB | 5 | 0 | 2.09 ms | 16.89 ms |
-| Peewee | **156.9M** (118.9M + 38.1M) | 9.6 KiB | 3 | 6 | 2.35 ms | 14.12 ms |
-| SQLDataclass | **160.1M** (110.2M + 49.9M) | 2.5 KiB | 8 | 8 | 2.00 ms | 17.56 ms |
-| Tortoise ORM | **166.6M** (139.0M + 27.6M) | 5.8 KiB | 6 | 3 | 1.62 ms | 13.75 ms |
 | SQLModel | **170.3M** (137.9M + 32.4M) | 19.2 KiB | 5 | 0 | 1.87 ms | 18.37 ms |
-| Piccolo ORM | **251.3M** (222.3M + 29.1M) | 4.0 KiB | 8 | 0 | 1.49 ms | 20.75 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -167,56 +163,6 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 
 </details>
 
-<details class="contender" data-label="SQLDataclass" markdown="1">
-<summary>SQLDataclass</summary>
-
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **8 RTTs** · **110.2M** instr · 17.56 ms · [`sqldataclass_adapter.py`](../../bench/adapters/stay_sqldataclass.py)
-
-```python title="bench/adapters/stay_sqldataclass.py"
-async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
-    assert self._engine is not None
-    bk = SdStayBooking.__table__
-    asn = SdRoomAssignment.__table__
-    rm = SdRoom.__table__
-    dm = SdDormitory.__table__
-    rg = SdRegion.__table__
-    subq = (
-        select(bk.c.booking_id)
-        .join(asn, asn.c.booking_id == bk.c.booking_id)
-        .join(rm, asn.c.room_id == rm.c.room_id)
-        .join(dm, rm.c.dormitory_id == dm.c.dormitory_id)
-        .join(rg, dm.c.region_id == rg.c.region_id)
-        .where(
-            bk.c.status_id == int(BookingStatus.CONFIRMED),
-            rg.c.code.in_(region_codes),
-        )
-    )
-    with self._engine.connect() as conn:
-        bookings = SdStayBooking.load_all(
-            conn,
-            where=bk.c.booking_id.in_(subq),
-            order_by=bk.c.booking_id,
-        )
-        asns = SdRoomAssignment.load_all(
-            conn,
-            where=asn.c.booking_id.in_(subq),
-            order_by=asn.c.booking_id,
-        )
-    asn_by_bk = {a.booking_id: a for a in asns}
-    return [
-        _SdStayCard(
-            reference_code=b.reference_code,
-            guest=b.guest,
-            room_assignment=asn_by_bk[b.booking_id],
-            charges=b.charges,
-            payments=b.payments,
-        )
-        for b in bookings
-    ]
-```
-
-</details>
-
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
@@ -256,101 +202,6 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
         bk.payments = pm_map.get(bk.booking_id, [])
         out.append(bk)
     return out
-```
-
-</details>
-
-<details class="contender" data-label="Tortoise ORM" markdown="1">
-<summary>Tortoise ORM</summary>
-
-**Tortoise ORM** `1.1.9` (asyncpg) · **6 RTTs** · **139.0M** instr · 13.75 ms · [`tortoise_adapter.py`](../../bench/adapters/stay_tortoise.py)
-
-```python title="bench/adapters/stay_tortoise.py"
-async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
-    return await (
-        TBooking.filter(
-            status_id=int(BookingStatus.CONFIRMED),
-            room_assignment__room__dormitory__region__code__in=list(region_codes),
-        )
-        .select_related(
-            "guest",
-            "room_assignment__room__dormitory__region",
-        )
-        .prefetch_related("charges", "payments")
-        .order_by("booking_id")
-    )
-```
-
-</details>
-
-<details class="contender" data-label="Piccolo ORM" markdown="1">
-<summary>Piccolo ORM</summary>
-
-**Piccolo ORM** `1.39.0` (asyncpg) · **8 RTTs** · **222.3M** instr · 20.75 ms · [`piccolo_adapter.py`](../../bench/adapters/stay_piccolo.py)
-
-```python title="bench/adapters/stay_piccolo.py"
-async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
-    _, _, room_t, _, _, asn_t, ch_t, pm_t = self._stay_tables
-    rooms = await room_t.objects(room_t.dormitory, room_t.dormitory.region).where(
-        room_t.dormitory.region.code.is_in(list(region_codes))
-    )
-    room_map = {r.room_id: r for r in rooms}
-    if not room_map:
-        return []
-    asns = (
-        await asn_t.objects(asn_t.booking, asn_t.booking.guest)
-        .where(
-            (asn_t.booking.status_id == int(BookingStatus.CONFIRMED))
-            & (asn_t.room.is_in(list(room_map)))
-        )
-        .order_by(asn_t.booking.booking_id)
-    )
-    if not asns:
-        return []
-    bookings = [a.booking for a in asns]
-    bk_ids = [b.booking_id for b in bookings]
-    charges = await ch_t.objects().where(ch_t.booking.is_in(bk_ids)).order_by(ch_t.charge_id)
-    payments = await pm_t.objects().where(pm_t.booking.is_in(bk_ids)).order_by(pm_t.payment_id)
-    ch_map: dict[int, list[Any]] = {}
-    for ch in charges:
-        ch_map.setdefault(ch.booking, []).append(ch)
-    pm_map: dict[int, list[Any]] = {}
-    for pm in payments:
-        pm_map.setdefault(pm.booking, []).append(pm)
-    for asn in asns:
-        asn.room = room_map[asn.room]
-        bk = asn.booking
-        bk.room_assignment = asn
-        bk.charges = ch_map.get(bk.booking_id, [])
-        bk.payments = pm_map.get(bk.booking_id, [])
-    return bookings
-```
-
-</details>
-
-<details class="contender" data-label="Peewee" markdown="1">
-<summary>Peewee</summary>
-
-**Peewee** `4.5.3` (psycopg3) · **3 RTTs** · **118.9M** instr · 14.12 ms · [`peewee_adapter.py`](../../bench/adapters/stay_peewee.py)
-
-```python title="bench/adapters/stay_peewee.py"
-async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
-    reg_m, dorm_m, room_m, guest_m, bk_m, asn_m, ch_m, pm_m = self._stay_models
-    query = (
-        bk_m.select(bk_m, guest_m, asn_m, room_m, dorm_m, reg_m)
-        .join(guest_m)
-        .switch(bk_m)
-        .join(asn_m, attr="room_assignment")
-        .join(room_m)
-        .join(dorm_m)
-        .join(reg_m)
-        .where(
-            (bk_m.status_id == int(BookingStatus.CONFIRMED))
-            & (reg_m.code.in_(list(region_codes)))
-        )
-        .order_by(bk_m.booking_id)
-    )
-    return list(pw.prefetch(query, ch_m, pm_m))
 ```
 
 </details>

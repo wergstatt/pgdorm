@@ -38,14 +38,14 @@ ACTS: tuple[Act, ...] = (
     ),
     Act(
         number=4,
-        title="Zero-Copy Arrow, Lakehouse, APIs & Online Evolution",
+        title="Web APIs, Telemetry & Online Evolution",
         period="Launch Day",
         tagline=(
-            "Zero-copy Arrow/Polars, DuckDB/Parquet Reverse ETL, FastAPI Create/Patch & wire JSON, "
+            "FastAPI Create/Patch & zero-hydration wire JSON, pool telemetry, "
             "and lock-safe online migrations."
         ),
         scene="launch",
         erd="full",
-        tech_nav="Arrow, DuckDB, FastAPI & Online DDL",
+        tech_nav="FastAPI, Wire JSON & Online DDL",
     ),
 )

@@ -29,7 +29,7 @@ Non-blank, non-comment SLOC across the repository (excluding vendored `upstream/
 <!-- dorm:arch contracts -->
 | Contract | import-linter type |
 | :--- | :--- |
-| Subpackages flow strictly downward (testing > typing > migrate > runtime > view | trigger > plpgsql | routine > query > model > enums) | `layers` |
+| Subpackages flow strictly downward (testing > typing > migrate > runtime > query > model > enums) | `layers` |
 | pgdorm.migrate sub-layers flow strictly downward (_cli > _assimilate > _exec > _plan > _catalog > enums) | `layers` |
 | Private `_modules` are imported only inside their own package (cross-package imports use facades) | `private modules` |
 | No import cycles between sibling modules at any depth | `acyclic siblings` |

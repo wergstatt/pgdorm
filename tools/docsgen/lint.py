@@ -17,7 +17,6 @@ from docsgen.prose_api_check import (
 from docsgen.prose_positioning_check import check_competitor_positioning
 from docsgen.prose_truth_check import (
     check_fenced_pgdorm_imports,
-    check_onboarding_rule_claims,
     check_stale_count_phrases,
     check_unreferenced_public_api,
 )
@@ -310,12 +309,28 @@ def check_no_rasters(docs_dir: Path = DOCS_DIR, site_dir: Path | None = None) ->
     return errors
 
 
+def check_act_chapter_markers(texts: dict[Path, str]) -> list[str]:
+    """Verify every `docs/story/act<N>/index.md` chapter marker matches `story_acts.ACTS`."""
+    errors: list[str] = []
+    for act in ACTS:
+        act_path = DOCS_DIR / "story" / f"act{act.number}" / "index.md"
+        text = texts.get(act_path)
+        if text is None:
+            continue
+        chapter_args = [r.arg for r in find_regions(text) if r.kind == "chapters"]
+        expected = str(act.number)
+        if chapter_args != [expected]:
+            errors.append(
+                f"{_rel(act_path)}: expected `<!-- dorm:chapters {expected} -->`, "
+                f"found {chapter_args!r}"
+            )
+    return errors
+
+
 def _check_prose_truth(src: Path, text: str) -> list[str]:
     rel = _rel(src)
     errors = check_stale_count_phrases(src, text)
-    if rel.startswith("docs/assimilation/"):
-        errors += check_onboarding_rule_claims(src, text)
-    if rel.startswith(("docs/guide/", "docs/story/", "docs/migrations/")):
+    if rel.startswith(("docs/guide/", "docs/story/", "docs/migrations/", "docs/assimilation/")):
         errors += check_fenced_pgdorm_imports(src, text)
     return errors
 
@@ -329,6 +344,7 @@ def check_all() -> list[str]:
         errors += check_no_unlinked_python(src, text)
         errors += check_prose_api_names(src, text)
         errors += _check_prose_truth(src, text)
+    errors += check_act_chapter_markers(texts)
     errors += check_assets(texts)
     errors += check_no_rasters()
     errors += check_token_contrast()

@@ -169,44 +169,6 @@ STORY_LATE_PAGES: tuple[Page, ...] = (
     act_page(4),
     chapter_page(
         ChapterSpec(
-            number=16,
-            path="16_arrow_polars_analytics.md",
-            nav="The Polar Bears Arrive",
-            act=4,
-            clock="Month 6 · 07:00",
-            example="arrow_polars_analytics",
-            difficulty=3,
-            features=("copy_from_arrow()", 'on_error="ignore"', "pool.arrow()", "copy_to_arrow()"),
-            pitch=(
-                "PostgreSQL to Polars and back over Arrow and binary COPY, "
-                "with zero Python row objects."
-            ),
-            scene="arctic",
-            tech_nav="Zero-Copy Arrow & Polars",
-            deep_dives=("tests/integration/arrow/test_arrow.py",),
-        )
-    ),
-    chapter_page(
-        ChapterSpec(
-            number=17,
-            path="17_arrow_duckdb_lakehouse.md",
-            nav="ETL, Lakehouse & Reverse ETL",
-            act=4,
-            clock="Month 6 · Tuesday 10:00",
-            example="arrow_duckdb_lakehouse",
-            difficulty=3,
-            features=("__arrow_c_stream__", "ETL / EtLT", "Reverse ETL", "DuckDB & Parquet"),
-            pitch=(
-                "Zero-CSV ETL, Parquet archival, and Reverse ETL across PostgreSQL, "
-                "Polars, and DuckDB."
-            ),
-            scene="arctic",
-            tech_nav="Arrow C Stream & DuckDB",
-            deep_dives=("tests/integration/arrow/test_arrow.py",),
-        )
-    ),
-    chapter_page(
-        ChapterSpec(
             number=18,
             path="18_web_api_and_telemetry.md",
             nav="The Booking Desk API",

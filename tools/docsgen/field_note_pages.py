@@ -16,7 +16,6 @@ FEATURE_MODEL_PAGES: tuple[Page, ...] = (
             "SyncTypeTable",
             "LockMode.NONE",
             "RESTRICT 23001",
-            "assimilate_enums",
         ),
         pitch=(
             "Lock-free enum evolution on PostgreSQL: adding, renaming, and retiring categories "
@@ -49,40 +48,12 @@ FEATURE_MODEL_PAGES: tuple[Page, ...] = (
         scene="basement",
         deep_dives=("tests/integration/features/pg18/test_pg18.py",),
     ),
-    Page(
-        path="story/21_programmable_postgres.md",
-        title="Programmable Postgres — Views, Functions & Triggers",
-        nav="Views, Functions & Triggers",
-        kind="guide",
-        section="Feature Guides",
-        group="Models, Types & Guardrails",
-        clock="Year 2 · Ops · 10:00",
-        example="programmable_postgres",
-        difficulty=3,
-        features=(
-            "pg.View / MaterializedView",
-            "@pg.function BEGIN ATOMIC",
-            "pg.plpgsql & pg.triggers.*",
-            "pool.refresh(concurrently=True)",
-        ),
-        pitch=(
-            "Views, CONCURRENTLY-refreshed materialized views, typed SQL functions with GIN "
-            "trigram expression indexes, and PL/pgSQL triggers."
-        ),
-        scene="office",
-        tech_nav="Views, Functions & Triggers",
-        deep_dives=(
-            "tests/integration/view/test_view_live.py",
-            "tests/integration/routine/test_routine_pg.py",
-            "tests/integration/trigger/test_trigger_pg.py",
-        ),
-    ),
 )
 
 FEATURE_QUERY_PAGES: tuple[Page, ...] = (
     Page(
         path="story/field_notes_nested_hydration.md",
-        title="Nested Hydration & Graphs (Select.include, .into & split_load)",
+        title="Nested Hydration & Graphs (Select.include & .into)",
         nav="Nested Hydration & Graphs",
         kind="guide",
         section="Feature Guides",
@@ -91,15 +62,15 @@ FEATURE_QUERY_PAGES: tuple[Page, ...] = (
         example="nested_hydration_and_graphs",
         difficulty=4,
         features=(
+            "Select.include()",
             "Select.into()",
             "LEFT JOIN SubDto | None",
-            "split_load()",
             "pool.json()",
             "__slots__",
         ),
         pitch=(
             "Explicit multi-hop nested dataclass hydration in 1 RTT, avoiding M\u00d7N Cartesian "
-            "traps with 2-RTT split_load() and 1-RTT pool.json()."
+            "traps with 1-RTT Select.include() and pool.json()."
         ),
         scene="basement",
         deep_dives=("tests/integration/docs/test_field_notes_hydration.py",),
@@ -117,21 +88,20 @@ FEATURE_QUERY_PAGES: tuple[Page, ...] = (
         features=(
             "Direct Slot Hydration",
             'pool.json(mode="client"|"server")',
-            "copy_to_arrow()",
-            "ts_match() & jsonb_path_exists()",
+            "ts_match() & ts_rank()",
             "INSERT ... SELECT",
         ),
         pitch=(
             "Matching output paths to consumers: Direct Slot Hydration, Wire JSON Transcoding "
-            "vs. Server JSON Aggregation, Arrow COPY, FTS/jsonpath, and INSERT ... SELECT."
+            "vs. Server JSON Aggregation, full-text search, and INSERT ... SELECT."
         ),
         scene="basement",
         deep_dives=("tests/integration/docs/test_field_notes_wire_json.py",),
     ),
     Page(
         path="story/field_notes_search_json_and_dml.md",
-        title="Search, JSONPath, LATERAL & Multi-Table DML",
-        nav="Search, JSONPath & DML",
+        title="Search, LATERAL & Multi-Table DML",
+        nav="Search, LATERAL & DML",
         kind="guide",
         section="Feature Guides",
         group="Queries, Joins & Hydration",
@@ -140,14 +110,14 @@ FEATURE_QUERY_PAGES: tuple[Page, ...] = (
         difficulty=4,
         features=(
             "ts_match() & ts_rank()",
-            "jsonb_path_exists()",
-            "LATERAL & QUALIFY",
+            "Select.include() 1:N tags",
+            "LATERAL & ranked CTEs",
             "WITHIN GROUP percentiles",
             "Data-modifying CTEs",
             "DEFERRABLE FKs",
         ),
         pitch=(
-            "Full-text search, SQL/JSON path queries, LATERAL subqueries, QUALIFY, "
+            "Full-text search, relational tag hydration, LATERAL subqueries, ranked CTEs, "
             "ordered-set percentiles, multi-table DML, and DEFERRABLE constraints."
         ),
         scene="basement",
@@ -220,30 +190,6 @@ ASSIMILATION_FIELD_NOTE_PAGES: tuple[Page, ...] = (
         ),
         scene="basement",
         deep_dives=("tests/integration/docs/test_field_notes_uow.py",),
-    ),
-    Page(
-        path="story/field_notes_legacy_assimilation.md",
-        title="Field Note 4 — Buying the Neighbouring Hostel (Legacy Assimilation)",
-        nav="Legacy Assimilation",
-        kind="guide",
-        section="Assimilation",
-        group="Field Notes · Assimilation & Design",
-        clock="Post-Launch · 16:15",
-        example="assimilating_legacy_hostel",
-        difficulty=4,
-        features=(
-            "audit_schema()",
-            "scaffold_from_db()",
-            "CONCURRENTLY",
-            "DISTINCT ON",
-            "PostgresError",
-        ),
-        pitch=(
-            "Opinionated legacy adoption: auditing, scaffolding, lock-safe online hardening, "
-            "SELECT DISTINCT ON deduplication, and structured PostgresError fields."
-        ),
-        scene="basement",
-        deep_dives=("tests/integration/docs/test_field_notes_assimilation.py",),
     ),
 )
 

@@ -146,19 +146,51 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
 
 
 def verify_not_enforced_constraint_plan() -> None:
-    # Compile PG 18 ALTER CONSTRAINT NOT ENFORCED / ENFORCED DDL statically for Room's FK.
-    dorm_fk = Room.__pg_resolved_fks__[0].name
-    assert dorm_fk is not None
+    # Compile constraint, RLS toggle, and typed snapshot DDL statically without a DB round trip.
+    dorm_fk = pg.constraint_name(Room, Room.dormitory_id, kind="fk")
+    audit_table = pgm.TableSnapshot(
+        name="audit_log",
+        schema="ops",
+        columns=(
+            pgm.ColumnSnapshot(name="audit_log_id", pg_type="bigint", nullable=False),
+            pgm.ColumnSnapshot(name="dormitory_id", pg_type="bigint", nullable=False),
+            pgm.ColumnSnapshot(name="code", pg_type="text", nullable=False),
+        ),
+        primary_key_columns=("audit_log_id",),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="fk_audit_dorm",
+                columns=("dormitory_id",),
+                ref_schema="core",
+                ref_table="dormitory",
+                ref_columns=("dormitory_id",),
+                on_delete="CASCADE",
+            ),
+        ),
+        unique_constraints=(pgm.UniqueSnapshot(name="uq_audit_code", columns=("code",)),),
+    )
     plan = pgm.compile_plan(
         (
             pgm.AlterConstraintEnforced(table=Room, name=dorm_fk, enforced=False),
             pgm.AlterConstraintEnforced(table=Room, name=dorm_fk, enforced=True),
+            pgm.ForceRls(table=FrontDeskNote),
+            pgm.DropPolicy(table=FrontDeskNote, name="front_desk_note_dorm_iso"),
+            pgm.DisableRls(table=FrontDeskNote),
+            pgm.CreateTable(table=audit_table),
+            pgm.DropConstraint(
+                table="room", name=dorm_fk, constraint_kind=pgm.enums.ConstraintKind.FK
+            ),
         ),
         schema="ops",
     )
-    assert [s.sql for s in plan.steps] == [
-        f"ALTER TABLE ops.room\n  ALTER CONSTRAINT {dorm_fk} NOT ENFORCED",
-        f"ALTER TABLE ops.room\n  ALTER CONSTRAINT {dorm_fk} ENFORCED",
+    assert plan.steps[0].sql == f"ALTER TABLE ops.room\n  ALTER CONSTRAINT {dorm_fk} NOT ENFORCED"
+    assert plan.steps[1].sql == f"ALTER TABLE ops.room\n  ALTER CONSTRAINT {dorm_fk} ENFORCED"
+    assert [s.op_kind for s in plan.steps[2:]] == [
+        "force_rls",
+        "drop_policy",
+        "disable_rls",
+        "create_table",
+        "drop_constraint",
     ]
 
 

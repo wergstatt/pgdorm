@@ -44,7 +44,10 @@ class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     country: Col[str | None] = pg.col(default=None)
     loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
     peanut_points: Col[int] = pg.col(default=0)
-    preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+    reinforced_floor: Col[bool] = pg.col(default=False)
+    extra_peanuts: Col[bool] = pg.col(default=False)
+    mud_bath_access: Col[bool] = pg.col(default=False)
+    pillow: Col[str | None] = pg.col(default=None)
     marketing_opt_in: Col[bool] = pg.col(default=False)
 ```
 <!-- /dorm:schema -->

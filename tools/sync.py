@@ -9,8 +9,7 @@ Default `--fast` (~3s, 0 Docker) runs in strict topological order:
 `--live` (PG 18) refreshes live PostgreSQL snapshots first, then runs `--fast`:
   1. `pytest -m docs --update-examples`
   2. `pytest tests/integration/plans/test_plans.py --snapshot-update`
-  3. `pytest tests/integration/migrations/onboarding/ --update-onboarding`
-  4. All `--fast` steps in topological order.
+  3. All `--fast` steps in topological order.
 """
 
 import subprocess
@@ -63,16 +62,6 @@ def build_plan(*, live: bool = False, python: str = sys.executable) -> tuple[Syn
                 "pytest",
                 "tests/integration/plans/test_plans.py",
                 "--snapshot-update",
-            ),
-        ),
-        SyncStep(
-            name="update-onboarding",
-            cmd=(
-                python,
-                "-m",
-                "pytest",
-                "tests/integration/migrations/onboarding/",
-                "--update-onboarding",
             ),
         ),
     )

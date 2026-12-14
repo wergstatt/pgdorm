@@ -13,13 +13,13 @@ This guide covers the exact contracts for embedding `pgdorm` inside a downstream
 <!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_registry -->
 ```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_registry"
 class Job(pg.Table, schema="public"):
-    job_id: pg.Col[int] = pg.pk(default=pg.identity())
+    job_id: pg.Col[int] = pg.pk()
     queue: pg.Col[str] = pg.col(index=True)
-    payload: pg.Col[pg.Jsonb[dict[str, object]]] = pg.col()
+    payload: pg.Col[str] = pg.col()
 
 
 class JobAttempt(pg.Table, schema="public"):
-    job_attempt_id: pg.Col[int] = pg.pk(default=pg.identity())
+    job_attempt_id: pg.Col[int] = pg.pk()
     job_id: pg.Col[int] = pg.fk(Job.job_id, on_delete=pg.enums.OnDelete.NO_ACTION)
 
 
@@ -56,7 +56,7 @@ async def get_job(conn: ReadPool | Transaction, job_id: int) -> Job | None:
     return await conn.one_or_none(pg.select(Job).where(Job.job_id == job_id))
 
 
-async def enqueue_job(tx: Transaction, queue: str, payload: dict[str, object]) -> Job:
+async def enqueue_job(tx: Transaction, queue: str, payload: str) -> Job:
     return await tx.one(pg.insert(Job).values(Job(queue=queue, payload=payload)).returning(Job))
 ```
 <!-- /dorm:test-code -->
@@ -107,7 +107,7 @@ Catch specific `pgdorm` exceptions rather than parsing error strings (see [Error
 async def claim_idempotent(pool: pg.Pool, job_id: int) -> bool:
     try:
         await pool.execute(
-            pg.insert(Job).values(Job(job_id=job_id, queue="default", payload={"id": job_id}))
+            pg.insert(Job).values(Job(job_id=job_id, queue="default", payload=f"job:{job_id}"))
         )
     except pg.UniqueViolationError:
         return False

@@ -135,10 +135,7 @@ RENOVATION_PAGES: tuple[Page, ...] = (
             ),
             scene="lobby",
             tech_nav="Online DDL, Locks & Hazards",
-            deep_dives=(
-                "tests/integration/migrations/test_online_ddl_and_hazards.py",
-                "tests/integration/migrations/test_view_dependency_hazards.py",
-            ),
+            deep_dives=("tests/integration/migrations/test_online_ddl_and_hazards.py",),
         )
     ),
     _mch(
@@ -275,34 +272,6 @@ RENOVATION_PAGES: tuple[Page, ...] = (
             deep_dives=(
                 "tests/integration/migrations/test_cli.py",
                 "tests/integration/migrations/test_versioned_and_evolution.py",
-            ),
-        )
-    ),
-    _mch(
-        ChapterSpec(
-            number=8,
-            path="08_adopting_legacy_schemas.md",
-            nav="Buying the Building Next Door",
-            act=3,
-            clock="Year 2 · Autumn · 17:30",
-            example="mig_adopting_legacy_schemas",
-            difficulty=4,
-            features=(
-                "audit_schema()",
-                "scaffold_from_db()",
-                "AdoptionMap",
-                "plan_adoption()",
-                "split_plan_phases()",
-            ),
-            pitch=(
-                "Audit legacy schemas, plan a full assimilation with an AdoptionMap, "
-                "and migrate in place with zero data loss."
-            ),
-            scene="launch",
-            tech_nav="Audit, Scaffold & AdoptionMap",
-            deep_dives=(
-                "tests/integration/migrations/test_adoption_atomicity.py",
-                "tests/integration/migrations/test_brownfield_bind_roundtrip.py",
             ),
         )
     ),

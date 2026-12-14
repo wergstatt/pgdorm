@@ -109,7 +109,11 @@ def _ensure_rls_role(dsn: str) -> None:
             "DO $$ BEGIN "
             f"IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{RLS_ROLE}') THEN "
             f"CREATE ROLE {RLS_ROLE} NOLOGIN NOBYPASSRLS; "
-            "END IF; END $$;"
+            "END IF; "
+            f"GRANT pg_read_all_data, pg_write_all_data TO {RLS_ROLE}; "
+            f"ALTER DEFAULT PRIVILEGES FOR ROLE postgres "
+            f"GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {RLS_ROLE}; "
+            "END $$;"
         )
 
 
@@ -217,14 +221,11 @@ def _run_suite(
             "json_rows": cfg.json_rows,
             "split_parents": cfg.split_parents,
             "split_children_per_parent": cfg.split_children_per_parent,
-            "arrow_rows": cfg.arrow_rows,
             "merge_initial": cfg.merge_initial,
             "merge_updates": cfg.merge_updates,
             "merge_inserts": cfg.merge_inserts,
             "rls_tenants": cfg.rls_tenants,
             "rls_rows_per_tenant": cfg.rls_rows_per_tenant,
-            "reverse_etl_events": cfg.reverse_etl_events,
-            "reverse_etl_buckets_per_cat": cfg.reverse_etl_buckets_per_cat,
             "stay_regions": cfg.stay_regions,
             "stay_dorms": cfg.stay_dorms,
             "stay_rooms": cfg.stay_rooms,
@@ -254,16 +255,6 @@ def _fmt_m(n: int | None) -> str:
 def _print_adapter_summary(data: dict[str, Any]) -> None:
     print(f"  {data['label']} {data['version']} ({data['driver']})")
     for sc, info in data["scenarios"].items():
-        if sc == "arrow_polars":
-            ew = info["export"]["work"]
-            iw = info["ingest"]["work"]
-            print(
-                f"    {sc:15s}: export {_fmt_m(ew['instructions_median']):>8s} instr "
-                f"({ew['wall_ms_median']:6.2f} ms) | "
-                f"ingest {_fmt_m(iw['instructions_median']):>8s} instr "
-                f"({iw['wall_ms_median']:6.2f} ms)"
-            )
-            continue
         w = info["work"]
         wire = info["wire"]
         mem = info["memory"]

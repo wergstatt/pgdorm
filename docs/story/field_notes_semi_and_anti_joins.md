@@ -107,5 +107,5 @@ ORDER BY code ASC;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Search, JSONPath & DML](field_notes_search_json_and_dml.md) | [ASOF & k-NN Joins →](field_notes_asof_and_knn_joins.md) |
+| [← Search, LATERAL & DML](field_notes_search_json_and_dml.md) | [ASOF & k-NN Joins →](field_notes_asof_and_knn_joins.md) |
 <!-- /dorm:nav -->

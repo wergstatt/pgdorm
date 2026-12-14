@@ -64,17 +64,12 @@ def test_sig_sync_collapses_multiline_constants_and_suppresses_builtin_docs() ->
     sys.path.insert(0, str(REPO_ROOT / "tools"))
     from docsgen import sig_sync
 
-    rules_sig = sig_sync.render_symbol_code("pgdorm.migrate", "ONBOARDING_RULES")
-    assert rules_sig.startswith("ONBOARDING_RULES: tuple[OnboardingRule, ...] = ...  # ")
-    assert rules_sig.endswith(" entries")
-    assert "\n" not in rules_sig
+    img_sig = sig_sync.render_symbol_code("pgdorm.testing", "PG18_IMAGE")
+    assert img_sig == 'PG18_IMAGE = "postgres:18-alpine"'
+    assert "\n" not in img_sig
 
-    legacy_sig = sig_sync.render_symbol_code("pgdorm.migrate", "LEGACY_MIGRATION_TABLES")
-    assert legacy_sig == "LEGACY_MIGRATION_TABLES: frozenset[str] = ...  # 8 entries"
-
-    assert sig_sync.extract_symbol_doc("pgdorm.migrate", "ONBOARDING_RULES") is None
-    assert sig_sync.extract_symbol_doc("pgdorm.migrate", "LEGACY_MIGRATION_TABLES") is None
-    assert sig_sync.extract_symbol_doc("pgdorm.migrate", "AuditSeverity") is None
+    assert sig_sync.extract_symbol_doc("pgdorm.testing", "PG18_IMAGE") is None
+    assert sig_sync.extract_symbol_doc("pgdorm.migrate", "LockMode") is None
 
     select_sig = sig_sync.render_symbol_code("pgdorm.typing", "Select")
     assert "def where(" in select_sig
@@ -107,7 +102,7 @@ def test_usage_index_and_coverage_report() -> None:
 
     cli_idx = usage_index.build_cli_usage_index()
     assert "sync" in cli_idx
-    assert "adopt audit" in cli_idx
+    assert "drift" in cli_idx
 
     proc = subprocess.run(
         [sys.executable, "tools/docsgen", "coverage-report"],
@@ -142,7 +137,6 @@ def test_unified_sync_plan_order_and_dry_run() -> None:
     assert [step.name for step in live] == [
         "update-examples",
         "update-plans",
-        "update-onboarding",
         "gen-erds",
         "docsgen-sync",
         "tests-readme",
@@ -150,7 +144,6 @@ def test_unified_sync_plan_order_and_dry_run() -> None:
     ]
     assert "--update-examples" in live[0].cmd
     assert "--snapshot-update" in live[1].cmd
-    assert "--update-onboarding" in live[2].cmd
 
     proc = subprocess.run(
         [sys.executable, "tools/sync.py", "--dry-run"],
@@ -171,5 +164,5 @@ def test_unified_sync_plan_order_and_dry_run() -> None:
         check=False,
     )
     assert proc_live.returncode == 0, proc_live.stderr
-    assert "[1/7] update-examples:" in proc_live.stdout
-    assert "[7/7] archmap-update:" in proc_live.stdout
+    assert "[1/6] update-examples:" in proc_live.stdout
+    assert "[6/6] archmap-update:" in proc_live.stdout

@@ -10,7 +10,7 @@ For concepts, tutorials, and end-to-end walkthroughs, start with [First Shift](.
 | :--- | :--- | :--- |
 | `pgdorm` | Core ORM surface: models, types, query/DML builders, expressions, runtime pool, and typed exceptions | [Models & Types](models-and-types.md), [Queries & DML](queries-and-dml.md), [Expressions & Functions](expressions-and-functions.md), [Runtime & Pool](runtime-and-pool.md), [Errors & Linters](errors-and-linters.md) |
 | `pgdorm.typing` | Strictly typed protocols, type aliases, and helper types (zero runtime helper functions) | [Typing](typing-and-testing.md) |
-| `pgdorm.migrate` | Online schema migrations, AST diffing, lock-timeout guards, and rollback planning | [Runner](migrations-runner.md), [Snapshots & Diff](migrations-snapshots-and-diff.md), [Ops](migrations-ops.md), [Assimilation](migrations-assimilation.md) |
+| `pgdorm.migrate` | Online schema migrations, AST diffing, lock-timeout guards, and drift verification | [Runner](migrations-runner.md), [Snapshots & Diff](migrations-snapshots-and-diff.md), [Ops](migrations-ops.md) |
 | `pgdorm.testing` | Zero-mock test helpers, PostgreSQL container factories, and schema isolation fixtures | [Testing](typing-and-testing.md) |
 | `pgdorm` CLI | Command-line migration runner, schema inspection, and `doctor` diagnostics | [CLI](cli.md) |
 
@@ -26,12 +26,12 @@ Every page on this site also serves a raw Markdown twin by appending `.md` to it
 
 ## Reference Pages
 
-1. **[Models & Types](models-and-types.md)** — `Table`, `TypeTable`, `Col`, column/constraint descriptors, `Registry`, `Create`/`Patch` DTOs, PostgreSQL type markers, `Range`, JSON/FTS types, ERD export, and version helpers.
-2. **[Queries & DML](queries-and-dml.md)** — `select`, `insert`, `insert_many`, `insert_subtype`, `update`, `delete`, `merge`, `RETURNING`, CTEs, `LATERAL` joins, set operations, subqueries, `compile`, `prepare`, and `ResultRow`.
-3. **[Expressions & Functions](expressions-and-functions.md)** — `Expr`, `OrderSpec`, `param`, `lit`, `func`, `cast`, `case`, aggregates, grouping sets, window functions & frames, full-text search, and JSONB/SQL-JSON helpers.
-4. **[Runtime & Pool](runtime-and-pool.md)** — `Pool`, `ReadPool`, `Connection`, `Transaction`, `Pipeline`, `RowStream`, `ArrowStream`, `SplitResult`, `Listener`, `ExplainPlan`, `Trace`, `TelemetryHook`, and `doctor`.
+1. **[Models & Types](models-and-types.md)** — `Table`, `TypeTable`, `Col`, column/constraint descriptors (`pk`, `public_id`, `partition_key`, `constraint_name`, `index_name`), `Registry`, `Create`/`Patch` DTOs, PostgreSQL type markers, `Range`, FTS types, ERD export, and version helpers.
+2. **[Queries & DML](queries-and-dml.md)** — `select`, `Select.include`, `insert`, `insert_many`, `update`, `delete`, `merge`, `RETURNING`, CTEs, `LATERAL` joins, set operations, subqueries, `compile`, `prepare`, and `ResultRow`.
+3. **[Expressions & Functions](expressions-and-functions.md)** — `Expr`, `OrderSpec`, `param`, `lit`, `func`, `cast`, `case`, aggregates, grouping sets, window functions & frames, full-text search, and JSON aggregation helpers.
+4. **[Runtime & Pool](runtime-and-pool.md)** — `Pool`, `PoolConfig`, `ReadPool`, `Connection`, `Transaction`, `Pipeline`, `RowStream`, `Listener`, `ExplainPlan`, `Trace`, `TelemetryHook`, and `doctor`.
 5. **[Errors & Linters](errors-and-linters.md)** — `PgdormError` hierarchy, schema/join/DML linters, and typed PostgreSQL SQLSTATE exceptions with retryability rules.
 6. **[Typing](typing-and-testing.md)** — Public protocols, type aliases, and generic bounds in `pgdorm.typing`.
-7. **[Migrations: Runner & Ledger](migrations-runner.md)** · **[Snapshots & Diff](migrations-snapshots-and-diff.md)** · **[Operations](migrations-ops.md)** · **[Assimilation](migrations-assimilation.md)** — `pgdorm.migrate` execution lifecycle, `pg_catalog` snapshots, typed `MigrationOp`s, and brownfield assimilation.
+7. **[Migrations: Runner & Ledger](migrations-runner.md)** · **[Snapshots & Diff](migrations-snapshots-and-diff.md)** · **[Operations](migrations-ops.md)** — `pgdorm.migrate` execution lifecycle, `pg_catalog` snapshots, and typed `MigrationOp`s.
 8. **[Testing](typing-and-testing.md)** — `pgdorm.testing` container helpers and database fixtures.
 9. **[CLI](cli.md)** — `pgdorm` command-line subcommands and flags.

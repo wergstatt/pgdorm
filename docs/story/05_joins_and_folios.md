@@ -1,9 +1,9 @@
 # Chapter 5 — Group Bookings & Folios
 
 <!-- dorm:hero -->
-**Act II · Chapter 5** · 🕛 Week 2 · Monday 21:00 · ⏱ 10 min read · 🥜🥜🥜◌◌
+**Act II · Chapter 5** · 🕛 Week 2 · Monday 21:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
-`JOIN … USING` · `JoinLintError` · `link tables` · `split_load()`
+`JOIN … USING` · `JoinLintError` · `link tables` · `Select.include()`
 
 ▶ Run it yourself: [`examples/joins_and_folios.py`](../../examples/joins_and_folios.py)
 <!-- /dorm:hero -->
@@ -24,7 +24,7 @@ A single guest checking into a single room was Act I. Now Maya has to model real
 1. link multiple guests to one booking via a clean junction table (`BookingGuest`),
 2. record line-item charges whose totals PostgreSQL computes automatically,
 3. join tables cleanly without ambiguous columns or silent bugs,
-4. load bookings together with all their charges **and** co-travellers in **2 round trips**, with zero Cartesian row multiplication.
+4. load bookings together with all their charges **and** co-travellers in **1 round trip**, with zero Cartesian row multiplication.
 
 > [!WARNING]
 > **🐼 The Panda's plan**
@@ -130,15 +130,15 @@ async def create_group_bookings(
 - `BookingGuest` links each booking to every elephant in the party — Jumbo and Nala on `HERD-101`, Bram and Pip on `HERD-102`.
 - `Charge` rows never pass `amount`: PostgreSQL calculates `quantity * unit_price` on insert (`3 × 120.00 = 360.00`, `4 × 7.50 = 30.00`, `1 × 85.00 = 85.00`).
 
-## 2. Joins that write themselves, and `split_load()`
+## 2. Joins that write themselves, and `Select.include()`
 
-![Cartesian join multiplication versus 2-RTT split_load under one REPEATABLE READ snapshot](../assets/art/diagrams/split-load.svg)
+![Cartesian join multiplication versus 1-RTT lateral include](../assets/art/diagrams/split-load.svg)
 
 Because every table uses `<table_name>_id`, `BookingGuest.booking_id` and `Booking.booking_id` share the exact same name. pgdorm sees that symmetry and emits `JOIN … USING (booking_id)` automatically — and refuses to guess when a join is ambiguous or violates `require_using=True`:
 
-<!-- dorm:code joins_and_folios#demonstrate_joins_and_split_load -->
-```python title="examples/joins_and_folios.py · demonstrate_joins_and_split_load" hl_lines="21 24 25 26 27 35 38 60 71 72 81"
-async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
+<!-- dorm:code joins_and_folios#demonstrate_joins_and_include -->
+```python title="examples/joins_and_folios.py · demonstrate_joins_and_include" hl_lines="21 24 25 26 27 35 38 50 59 60 69"
+async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
     # Symmetric FKs auto-emit `JOIN ... USING`; `via=` disambiguates multiple FKs to Guest.
     using_q = (
         pg.select(BookingGuest)
@@ -177,36 +177,24 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
     print("primary guests:", h_primary.all())
     # => primary guests: [('HERD-101', 'Jumbo Kalahari'), ('HERD-102', 'Bram Pleistocene')]
 
-    # Load bookings + charges + co-travellers under REPEATABLE READ in 2 RTTs, zero Cartesian bloat.
-    charges_rel = pg.SplitRelation(
-        name="charges",
-        child_table=Charge,
-        child_fk=Charge.booking_id,
-        parent_key=Booking.booking_id,
-        order_by=(Charge.charge_id.asc(),),
-    )
-    members_rel = pg.SplitRelation(
-        name="members",
-        child_table=BookingGuest,
-        child_fk=BookingGuest.booking_id,
-        parent_key=Booking.booking_id,
-    )
+    # Load bookings + charges + co-travellers in 1 RTT via Select.include(), zero Cartesian bloat.
     async with pool.trace() as tr:
-        result = await pool.split_load(
-            pg.select(Booking).order_by(Booking.reference_code.asc()),
-            relations=(charges_rel, members_rel),
+        folios = await pool.all(
+            pg.select(Booking)
+            .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
+            .include(BookingGuest, alias="members")
+            .order_by(Booking.reference_code.asc())
+            .into(BookingFolio)
         )
-    print(f"split_load fetched {len(result.parents)} bookings in {tr.rtts} RTTs")
-    # => split_load fetched 2 bookings in 2 RTTs
+    print(f"include fetched {len(folios)} bookings in {tr.rtts} RTT")
+    # => include fetched 2 bookings in 1 RTT
 
     # Join Charge -> ChargeKindType to inspect human-readable lookup codes alongside totals.
-    for booking in result.parents:
-        charges = result.for_parent(charges_rel, booking.booking_id)
-        members = result.for_parent(members_rel, booking.booking_id)
-        total = sum((c.amount for c in charges), Decimal("0.00"))
+    for folio in folios:
+        total = sum((c.amount for c in folio.charges), Decimal("0.00"))
         print(
-            f"  {booking.reference_code}: {len(members)} guest(s), "
-            f"{len(charges)} charge(s), folio EUR {total}"
+            f"  {folio.reference_code}: {len(folio.members)} guest(s), "
+            f"{len(folio.charges)} charge(s), folio EUR {total}"
         )
         # =>   HERD-101: 2 guest(s), 2 charge(s), folio EUR 390.00
         # =>   HERD-102: 2 guest(s), 1 charge(s), folio EUR 85.00
@@ -227,7 +215,7 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
 - `.join(Booking, require_using=True)` emits `JOIN booking USING (booking_id)` with zero manual `ON` condition.
 - Joining `Guest` after `Booking` and `BookingGuest` has two paths (`Booking.primary_guest_id` and `BookingGuest.guest_id`), so `via=BookingGuest.guest_id` picks the exact foreign key unambiguously.
 - `Booking.primary_guest_id` does **not** share a column name with `Guest.guest_id`, so `.join(Guest, require_using=True)` fails immediately with `pg.JoinLintError`. Without `require_using=True`, pgdorm falls back cleanly to `ON "booking"."primary_guest_id" = "guest"."guest_id"`.
-- `pool.split_load(...)` fetches all parent bookings in **round trip 1**, then pipelines **all** child queries (`Charge` and `BookingGuest`) in **round trip 2** using `= ANY($1)` — all inside a single `REPEATABLE READ` snapshot so parent and child views are always consistent, with zero Cartesian explosion.
+- `Select.include(...)` + `.into(BookingFolio)` compiles each 1:N child collection (`Charge` and `BookingGuest`) into an isolated `LEFT JOIN LATERAL` `jsonb_agg(jsonb_build_array(...))` subquery — fetching bookings, charges, and co-travellers in **1 round trip** with zero Cartesian explosion.
 
 > [!TIP]
 > **💡 Why `auto_index_fk` matters for joins**
@@ -235,9 +223,9 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
 > Every foreign key in `examples/schema/__init__.py` automatically gets a B-tree index unless it's already covered by the leftmost prefix of a primary key or `UNIQUE` constraint. If you ever join over an unindexed foreign key, pgdorm raises `JoinLintError` at compile time unless you explicitly opt in with `.allow_seq_scan(reason="...")`.
 
 > [!TIP]
-> **🦀 Ferris' basement: how `split_load()` fits N relations into 2 round trips**
+> **🦀 Ferris' basement: how `Select.include()` fits N relations into 1 round trip**
 >
-> Round trip 1 opens a `REPEATABLE READ` read-only transaction and runs the parent query. As soon as the parent IDs arrive, pgdorm packs **every** `SplitRelation` query (`WHERE booking_id = ANY($1)`) plus `COMMIT` into a single pipelined flush — round trip 2. Whether you load two child tables or six, the network cost stays flat at **2 RTTs**, and `pg_stat_statements` stays O(1) because every child query uses `= ANY($1)`.
+> Each `.include(...)` call adds a correlated `LEFT JOIN LATERAL` subquery that aggregates child columns into a positional JSONB array (`jsonb_agg(jsonb_build_array(...))`). Because sibling includes never join against each other, row counts never multiply, Rust hydrates every child list directly into typed slots or Pydantic models in **1 RTT**, and `pg_stat_statements` stays O(1).
 
 ## What PostgreSQL actually received
 
@@ -295,12 +283,12 @@ ORDER BY charge.charge_id ASC;
 > - [x] Modeled many-to-many co-travellers with a strict-PK link table (`BookingGuest`)
 > - [x] Let PostgreSQL compute `Charge.amount` as a stored generated column
 > - [x] Used automatic `JOIN … USING`, `via=` disambiguation, and `JoinLintError` guardrails
-> - [x] Loaded bookings, charges and members together in 2 round trips with `split_load()`
+> - [x] Loaded bookings, charges and members together in 1 round trip with `Select.include()`
 
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> In `demonstrate_joins_and_split_load`, remove `via=BookingGuest.guest_id` from `using_q` and run the script. Notice how `pgdorm` stops you with `JoinLintError` before a single byte touches PostgreSQL.
+> In `demonstrate_joins_and_include`, remove `via=BookingGuest.guest_id` from `using_q` and run the script. Notice how `pgdorm` stops you with `JoinLintError` before a single byte touches PostgreSQL.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/relations/links/test_links.py`](../../tests/integration/relations/links/test_links.py) (live PostgreSQL test suites & snapshots)

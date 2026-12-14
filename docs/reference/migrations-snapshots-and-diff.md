@@ -6,48 +6,6 @@ Schema snapshots, `pg_catalog` introspection models, structural diffing, drift d
 
 ## Planning, Drift & Snapshots
 
-### `LEGACY_MIGRATION_TABLES` {#LEGACY_MIGRATION_TABLES}
-
-<!-- dorm:sig pgdorm.migrate:LEGACY_MIGRATION_TABLES -->
-```python title="signature"
-LEGACY_MIGRATION_TABLES: frozenset[str] = ...  # 8 entries
-```
-<!-- /dorm:sig -->
-
-Known legacy migration-tracking table names from external migration tools and ORMs.
-
-### `ONBOARDING_RULES` {#ONBOARDING_RULES}
-
-<!-- dorm:sig pgdorm.migrate:ONBOARDING_RULES -->
-```python title="signature"
-ONBOARDING_RULES: tuple[OnboardingRule, ...] = ...  # 31 entries
-```
-<!-- /dorm:sig -->
-
-Catalog of schema-assimilation compatibility rules evaluated by `audit_schema()`.
-
-### `apply_op` {#apply_op}
-
-<!-- dorm:sig pgdorm.migrate:apply_op -->
-```python title="signature"
-def apply_op(snapshot: SchemaSnapshot, op: MigrationOp) -> SchemaSnapshot: ...
-```
-<!-- /dorm:sig -->
-
-Pure in-memory schema replay applying one `MigrationOp` with strict preconditions (`JQ2`).
-
-### `apply_ops` {#apply_ops}
-
-<!-- dorm:sig pgdorm.migrate:apply_ops -->
-```python title="signature"
-def apply_ops(snapshot: SchemaSnapshot, ops: Sequence[MigrationOp]) -> SchemaSnapshot: ...
-```
-
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
-<!-- /dorm:sig -->
-
-Apply an ordered sequence of `MigrationOp`s to `snapshot` in memory.
-
 ### `compile_plan` {#compile_plan}
 
 <!-- dorm:sig pgdorm.migrate:compile_plan -->
@@ -64,7 +22,7 @@ def compile_plan(
 ) -> MigrationPlan: ...
 ```
 
-Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 Compile typed `MigrationOp`s into online lock-safe `MigrationStep`s + hazards.
@@ -102,7 +60,6 @@ def diff_snapshots(
     desired: SchemaSnapshot,
     *,
     canonical_desired: SchemaSnapshot | None = None,
-    comment_policy: CommentPolicy = CommentPolicy.IGNORE_UNDECLARED,
 ) -> tuple[MigrationOp, ...]: ...
 ```
 
@@ -176,7 +133,7 @@ class ColumnSnapshot(_ToDictMixin):
     comment: str | None = None
 ```
 
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
+Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
 <!-- /dorm:sig -->
 
 ColumnSnapshot(*, name: str, pg_type: str, nullable: bool = False, not_null_constraint: str | None = None, not_null_validated: bool = True, primary_key: bool = False, identity: bool = False, default_sql: str | None = None, generated_expr: str | None = None, generated_stored: bool = False)
@@ -229,7 +186,7 @@ class FkSnapshot(_ToDictMixin):
     enforced: bool = True
 ```
 
-Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 FkSnapshot(*, name: str, columns: tuple[str, ...], ref_schema: str | None = None, ref_table: str, ref_columns: tuple[str, ...], on_delete: str | None = None, validated: bool = True, deferrable: bool = False, initially_deferred: bool = False)
@@ -380,14 +337,7 @@ class SchemaSnapshot:
     schema: str
     tables: Mapping[str, TableSnapshot]
     schemas: tuple[str, ...] = ()
-    view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
     extensions: tuple[str, ...] = ()
-    schema_comment: str | None = None
-    functions: tuple[FunctionSnapshot, ...] = ()
-    views: tuple[ViewSnapshot, ...] = ()
-    triggers: tuple[TriggerSnapshot, ...] = ()
-    sequences: tuple[SequenceSnapshot, ...] = ()
-    enums: tuple[EnumSnapshot, ...] = ()
 ```
 <!-- /dorm:sig -->
 
@@ -420,7 +370,7 @@ class TableSnapshot(_ToDictMixin):
     policies: tuple[PolicySnapshot, ...] = ()
 ```
 
-Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 TableSnapshot(*, name: str, schema: str | None = None, columns: tuple[pgdorm.migrate._catalog._models.ColumnSnapshot, ...], primary_key_columns: tuple[str, ...] = (), primary_key_name: str | None = None, foreign_keys: tuple[pgdorm.migrate._catalog._models.FkSnapshot, ...] = (), unique_constraints: tuple[pgdorm.migrate._catalog._models.UniqueSnapshot, ...] = (), checks: tuple[pgdorm.migrate._catalog._models.CheckSnapshot, ...] = (), temporal_constraints: tuple[pgdorm.migrate._catalog._models.TemporalSnapshot, ...] = (), indexes: tuple[pgdorm.migrate._catalog._models.IndexSnapshot, ...] = (), unmanaged_indexes: tuple[pgdorm.migrate._catalog._models.UnmanagedIndexSnapshot, ...] = (), preserved_constraints: tuple[str, ...] = (), partition_by: pgdorm.migrate._catalog._models.PartitionSnapshot | None = None, type_seeds: tuple[tuple[str, str], ...] = ())
@@ -451,7 +401,7 @@ class UniqueSnapshot(_ToDictMixin):
     nulls_not_distinct: bool = False
 ```
 
-Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md)
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 UniqueSnapshot(*, name: str, columns: tuple[str, ...])
@@ -501,7 +451,7 @@ async def introspect_schema(
 ) -> SchemaSnapshot: ...
 ```
 
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · +1 more
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
@@ -513,13 +463,10 @@ Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
 def snapshot_from_tables(
     *tables: AnyTable | Registry | FrozenRegistry,
     schema: str,
-    views: Sequence[type[View]] = (),
-    routines: Sequence[RoutineSpec] = (),
-    schema_comment: str | None = None,
 ) -> SchemaSnapshot: ...
 ```
 
-Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +2 more
+Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
 <!-- /dorm:sig -->
 
 Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection.
@@ -542,85 +489,6 @@ class CrossBoundaryFk:
 <!-- /dorm:sig -->
 
 Foreign key crossing the closed-world managed-schema boundary (`outward` or `inward`).
-
-### `FunctionSnapshot` {#FunctionSnapshot}
-
-<!-- dorm:sig pgdorm.migrate:FunctionSnapshot -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class FunctionSnapshot(_SqlBodyMixin):
-    schema: str
-    name: str
-    identity_args: str = ""
-    definition: str = ""
-    body_sha256: str = ""
-```
-<!-- /dorm:sig -->
-
-Immutable snapshot of a PostgreSQL function, including `identity_args` and `body_sha256`.
-
-### `ViewSnapshot` {#ViewSnapshot}
-
-<!-- dorm:sig pgdorm.migrate:ViewSnapshot -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ViewSnapshot(_SqlBodyMixin):
-    schema: str
-    name: str
-    definition: str = ""
-    materialized: bool = False
-    body_sha256: str = ""
-```
-<!-- /dorm:sig -->
-
-Immutable snapshot of a PostgreSQL view or materialized view.
-
-### `TriggerSnapshot` {#TriggerSnapshot}
-
-<!-- dorm:sig pgdorm.migrate:TriggerSnapshot -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TriggerSnapshot(_SqlBodyMixin):
-    schema: str
-    table: str
-    name: str
-    definition: str = ""
-    body_sha256: str = ""
-```
-<!-- /dorm:sig -->
-
-Immutable snapshot of a PostgreSQL trigger definition.
-
-### `SequenceSnapshot` {#SequenceSnapshot}
-
-<!-- dorm:sig pgdorm.migrate:SequenceSnapshot -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SequenceSnapshot(_ToDictMixin):
-    schema: str
-    name: str
-    data_type: str = "bigint"
-    start_value: int = 1
-    increment_by: int = 1
-    cycle: bool = False
-```
-<!-- /dorm:sig -->
-
-Immutable snapshot of a PostgreSQL sequence.
-
-### `EnumSnapshot` {#EnumSnapshot}
-
-<!-- dorm:sig pgdorm.migrate:EnumSnapshot -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class EnumSnapshot(_ToDictMixin):
-    schema: str
-    name: str
-    labels: tuple[str, ...] = ()
-```
-<!-- /dorm:sig -->
-
-Immutable snapshot of a PostgreSQL enum type and its ordered labels.
 
 ### `PartitionBounds` {#PartitionBounds}
 
@@ -661,97 +529,6 @@ Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/
 <!-- /dorm:sig -->
 
 Immutable snapshot of a PostgreSQL row-level security policy (`name`, `permissive`, `cmd`, `roles`, `using_sql`, `with_check_sql`) enabling reversible `DropPolicy` and RLS `DropTable` rollbacks.
-
-### `ObjectMirrorSyncResult` {#ObjectMirrorSyncResult}
-
-<!-- dorm:sig pgdorm.typing:ObjectMirrorSyncResult -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ObjectMirrorSyncResult:
-    written: tuple[Path, ...]
-    removed: tuple[Path, ...]
-    unchanged: tuple[Path, ...]
-```
-<!-- /dorm:sig -->
-
-Result of syncing the canonical on-disk SQL object mirror.
-
-### `ObjectMirrorDrift` {#ObjectMirrorDrift}
-
-<!-- dorm:sig pgdorm.typing:ObjectMirrorDrift -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ObjectMirrorDrift:
-    path: Path
-    kind: Literal["missing", "modified", "extra"]
-```
-<!-- /dorm:sig -->
-
-A single drift entry (`missing`, `modified`, or `extra`) found in the on-disk SQL object mirror.
-
-### `ObjectMirrorCheckResult` {#ObjectMirrorCheckResult}
-
-<!-- dorm:sig pgdorm.typing:ObjectMirrorCheckResult -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ObjectMirrorCheckResult:
-    drifts: tuple[ObjectMirrorDrift, ...]
-```
-<!-- /dorm:sig -->
-
-Result of checking the canonical on-disk SQL object mirror against a snapshot.
-
-### `object_mirror_path` {#object_mirror_path}
-
-<!-- dorm:sig pgdorm.migrate:object_mirror_path -->
-```python title="signature"
-def object_mirror_path(
-    migrations_dir: Path | str,
-    *,
-    schema: str,
-    kind: ObjectMirrorKind,
-    name: str,
-    identity: str = "",
-) -> Path: ...
-```
-<!-- /dorm:sig -->
-
-Compute `<migrations_dir>/objects/<schema>/{functions,triggers,views}/<name>__<sig8>.sql`.
-
-### `sync_object_mirror` {#sync_object_mirror}
-
-<!-- dorm:sig pgdorm.migrate:sync_object_mirror -->
-```python title="signature"
-def sync_object_mirror(
-    snapshot: SchemaSnapshot,
-    migrations_dir: Path | str,
-    *,
-    prune: bool = True,
-) -> ObjectMirrorSyncResult: ...
-```
-
-Used in: [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
-<!-- /dorm:sig -->
-
-Write canonical SQL object mirror files to disk and optionally prune stale files.
-
-### `check_object_mirror` {#check_object_mirror}
-
-<!-- dorm:sig pgdorm.migrate:check_object_mirror -->
-```python title="signature"
-def check_object_mirror(
-    snapshot: SchemaSnapshot,
-    migrations_dir: Path | str,
-) -> ObjectMirrorCheckResult: ...
-```
-
-Used in: [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
-<!-- /dorm:sig -->
-
-Verify that the on-disk SQL object mirror matches a `SchemaSnapshot`.
-
----
-
 
 <!-- dorm:nav -->
 ---

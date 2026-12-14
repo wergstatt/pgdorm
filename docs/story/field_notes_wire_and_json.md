@@ -3,27 +3,25 @@
 <!-- dorm:hero -->
 **Queries, Joins & Hydration** · 🕛 Post-Launch · 17:00 · ⏱ 5 min read · 🥜🥜🥜🥜◌
 
-`Direct Slot Hydration` · `pool.json(mode="client"|"server")` · `copy_to_arrow()` · `ts_match() & jsonb_path_exists()` · `INSERT ... SELECT`
+`Direct Slot Hydration` · `pool.json(mode="client"|"server")` · `ts_match() & ts_rank()` · `INSERT ... SELECT`
 
 ▶ Run it yourself: [`examples/wire_slots_and_json_modes.py`](../../examples/wire_slots_and_json_modes.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
-> *Post-Launch, 17:00. The lobby dashboard needs three different shapes from the same PostgreSQL database: typed Python objects for business rules, raw JSON for the HTTP edge, and columnar tables for nightly analytics — plus full-text concierge search.*
+> *Post-Launch, 17:00. The lobby dashboard needs two different shapes from the same PostgreSQL database: typed Python objects for business rules and raw JSON bytes for the HTTP edge — plus full-text concierge search.*
 >
-> **👩‍💻 Maya (neutral):** We keep serializing rows into Python objects only to dump them right back to JSON, or loading 50,000 rows into objects just to hand them to DuckDB. And the concierge desk wants full-text note search plus 1-RTT archival.
+> **👩‍💻 Maya (neutral):** We keep serializing rows into Python objects only to dump them right back to JSON. And the concierge desk wants full-text note search plus 1-RTT archival.
 >
-> **🦀 Ferris (smug):** Pick the output path that matches the consumer. **Direct Slot Hydration** writes PG v3 binary frames straight into CPython `__slots__`, **Wire JSON Transcoding** (`mode="client"`) and **Server JSON Aggregation** (`mode="server"`) skip Python objects altogether, and **Arrow COPY** stays zero-copy columnar.
+> **🦀 Ferris (smug):** Pick the output path that matches the consumer. **Direct Slot Hydration** writes PG v3 binary frames straight into CPython `__slots__`, while **Wire JSON Transcoding** (`mode="client"`) and **Server JSON Aggregation** (`mode="server"`) skip Python objects altogether.
 
-## 1. Direct Slot Hydration vs. Columnar Arrow
+## 1. Direct Slot Hydration & Narrow DTOs
 
-When your Python code needs domain objects, `pool.all(Guest)` uses **Direct Slot Hydration**: Rust decodes PostgreSQL v3 binary `DataRow` frames directly into CPython `__slots__` descriptors (`tp_alloc` + `Py_tp_descr_set`), with zero `__dict__` allocation (~380 B/row, 1 RTT).
+When your Python code needs domain objects, `pool.all(Guest)` uses **Direct Slot Hydration**: Rust decodes PostgreSQL v3 binary `DataRow` frames directly into CPython `__slots__` descriptors (`tp_alloc` + `Py_tp_descr_set`), with zero `__dict__` allocation (~380 B/row, 1 RTT). When a caller only needs a few fields, `.into(GuestBadgeRow)` projects and hydrates just those columns directly into a compact `@dataclass(frozen=True, slots=True)`:
 
-When the consumer is Polars, DuckDB, or PyArrow, `pool.copy_to_arrow()` streams PostgreSQL `COPY (...) TO STDOUT` directly into Arrow buffers with zero per-row Python object allocation:
-
-<!-- dorm:code wire_slots_and_json_modes#slot_hydration_vs_columnar_arrow -->
-```python title="examples/wire_slots_and_json_modes.py · slot_hydration_vs_columnar_arrow" hl_lines="8 17"
-async def slot_hydration_vs_columnar_arrow(pool: pg.Pool) -> None:
+<!-- dorm:code wire_slots_and_json_modes#slot_hydration_and_compact_models -->
+```python title="examples/wire_slots_and_json_modes.py · slot_hydration_and_compact_models" hl_lines="8 14"
+async def slot_hydration_and_compact_models(pool: pg.Pool) -> None:
     # 1. Direct Slot Hydration: Rust decodes PG v3 binary DataRow frames directly into
     #    __slots__ descriptors (zero __dict__, ~380 B/row, 1 RTT).
     async with pool.trace() as tr_slots:
@@ -32,14 +30,11 @@ async def slot_hydration_vs_columnar_arrow(pool: pg.Pool) -> None:
     print(f"slots ({tr_slots.rtts} RTT, __dict__={has_dict}): {len(guests)} guests")
     # => slots (1 RTT, __dict__=False): 5 guests
 
-    # 2. Zero-copy Columnar Arrow: COPY (...) TO STDOUT stays columnar for Polars/DuckDB.
-    table = pa.table(
-        await pool.copy_to_arrow(
-            pg.select(Guest).columns(Guest.guest_id, Guest.first_name, Guest.peanut_points)
-        )
-    )
-    print(f"arrow (COPY): {table.num_rows} rows x {table.num_columns} cols")
-    # => arrow (COPY): 5 rows x 3 cols
+    # 2. Narrow __slots__ dataclass projection hydrates only the columns needed in 1 RTT.
+    async with pool.trace() as tr_dto:
+        badges = await pool.all(pg.select(Guest).order_by(Guest.guest_id.asc()).into(GuestBadgeRow))
+    print(f"dto ({tr_dto.rtts} RTT): {len(badges)} rows x 3 cols")
+    # => dto (1 RTT): 5 rows x 3 cols
 ```
 <!-- /dorm:code -->
 
@@ -90,26 +85,23 @@ async def client_vs_server_json_modes(pool: pg.Pool) -> None:
 
 ## 3. PostgreSQL Concierge Search & 1-RTT Archival
 
-The concierge desk needs full-text search across guest reviews (`GuestReview`), `jsonpath` filtering on structured metadata, and 1-RTT archival of high-scoring reviews into `GuestReviewArchive` — all without a single line of raw SQL:
+The concierge desk needs full-text search across guest reviews (`GuestReview`), relational `featured` filtering, and 1-RTT archival of high-scoring reviews into `GuestReviewArchive` — all without a single line of raw SQL:
 
 - **Full-text search**: `pg.to_tsvector(...)`, `.ts_match(pg.websearch_to_tsquery(...))`, and `pg.ts_rank(...)`.
-- **SQL/JSON path filtering**: `pg.jsonb_path_exists(GuestReview.meta, "$.vip ? (@ == true)")`.
+- **Relational filtering**: `GuestReview.featured.is_true()`.
 - **1-RTT archival**: `pg.insert(GuestReviewArchive).from_select(src).returning(...)`.
 
 <!-- dorm:code wire_slots_and_json_modes#concierge_search_and_archival -->
-```python title="examples/wire_slots_and_json_modes.py · concierge_search_and_archival" hl_lines="16 38"
+```python title="examples/wire_slots_and_json_modes.py · concierge_search_and_archival" hl_lines="13 35"
 async def concierge_search_and_archival(pool: pg.Pool) -> None:
-    # 1. Full-text search + jsonpath metadata filter in 1 RTT.
+    # 1. Full-text search + relational featured filter in 1 RTT.
     query_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
     body_vec = pg.to_tsvector(GuestReview.body, config="english")
     async with pool.trace() as tr_search:
         matches = await pool.all(
             pg.select(GuestReview)
             .columns(GuestReview.title, pg.ts_rank(body_vec, query_ts).alias("rank"))
-            .where(
-                body_vec.ts_match(query_ts)
-                & pg.jsonb_path_exists(GuestReview.meta, "$.vip ? (@ == true)")
-            )
+            .where(body_vec.ts_match(query_ts) & GuestReview.featured.is_true())
             .order_by(pg.ts_rank(body_vec, query_ts).desc())
         )
     print(f"search ({tr_search.rtts} RTT): {[title for title, _rank in matches]}")

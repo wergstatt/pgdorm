@@ -1,8 +1,8 @@
-"""Orchestrator executing upstream `tortoise/orm-benchmarks` verbatim alongside `pgdorm` on PG 18.
+"""Orchestrator executing upstream `tortoise/orm-benchmarks` verbatim alongside `pgdorm` on PG 18+.
 
-Upstream peer ORM benchmarks (`tortoise`, `sqlalchemy_async`, `sqlmodel`, `piccolo`, `django`,
-`peewee`) are cloned directly from https://github.com/tortoise/orm-benchmarks.git so upstream
-improvements to peer ORMs flow in automatically without duplicating peer code in this repo.
+Upstream peer ORM benchmarks (`sqlalchemy_async`, `sqlmodel`, `django`) are cloned directly from
+https://github.com/tortoise/orm-benchmarks.git so upstream improvements to peer ORMs flow in
+automatically without duplicating peer code in this repo.
 
 Usage:
     uv run --no-sync python -m bench.orm_benchmarks.run
@@ -38,10 +38,7 @@ OP_ORDER: tuple[str, ...] = ("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "
 
 CONTENDER_ORDER: tuple[str, ...] = (
     "pgdorm",
-    "tortoise",
-    "piccolo",
     "django",
-    "peewee",
     "sqlalchemy_async",
     "sqlmodel",
 )
@@ -49,28 +46,12 @@ CONTENDER_ORDER: tuple[str, ...] = (
 CONTENDER_META: dict[str, tuple[str, str, bool]] = {
     # key -> (display_label, driver, is_async)
     "pgdorm": ("pgdorm", "pgdorm-wire (Rust)", True),
-    "tortoise": ("Tortoise ORM", "asyncpg", True),
-    "piccolo": ("Piccolo ORM", "asyncpg", True),
     "django": ("Django ORM", "psycopg3", False),
-    "peewee": ("Peewee", "psycopg3", False),
     "sqlalchemy_async": ("SQLAlchemy 2 (async)", "asyncpg", True),
     "sqlmodel": ("SQLModel", "asyncpg", True),
 }
 
 _LINE_RE = re.compile(r"^[^,]+,\s*([A-K]):\s*[^:]+:\s*([0-9]+(?:\.[0-9]+)?)\s*$")
-
-_PEEWEE4_SHIM = (
-    "import playhouse.sqlite_ext, playhouse.postgres_ext, peewee, runpy, sys\n"
-    "playhouse.sqlite_ext.SqliteExtDatabase = getattr("
-    "playhouse.sqlite_ext, 'SqliteExtDatabase', peewee.SqliteDatabase)\n"
-    "_orig = playhouse.postgres_ext.PostgresqlExtDatabase.__init__\n"
-    "def _patched(self, *a, **kw):\n"
-    "    kw.setdefault('prefer_psycopg3', True)\n"
-    "    return _orig(self, *a, **kw)\n"
-    "playhouse.postgres_ext.PostgresqlExtDatabase.__init__ = _patched\n"
-    "for mod in sys.argv[1:]:\n"
-    "    runpy.run_module(mod, run_name='__main__')\n"
-)
 
 
 def _geomean(values: list[float]) -> float:
@@ -81,9 +62,6 @@ def _geomean(values: list[float]) -> float:
 _LIB_VERSION_SPECS: frozendict[str, tuple[str, str]] = frozendict(
     {
         "pgdorm": ("pgdorm", "__version__"),
-        "tortoise": ("tortoise", "__version__"),
-        "piccolo": ("piccolo", "__VERSION__"),
-        "peewee": ("peewee", "__version__"),
         "sqlalchemy_async": ("sqlalchemy", "__version__"),
         "sqlmodel": ("sqlmodel", "__version__"),
     }
@@ -155,7 +133,7 @@ def _run_contender_test(
         )
         return _parse_output(r.stdout)
 
-    if key in ("tortoise", "piccolo", "sqlalchemy_async", "sqlmodel"):
+    if key in ("sqlalchemy_async", "sqlmodel"):
         cwd = upstream_bench_dir / key
         r = subprocess.run(
             [sys.executable, "-m", "bench"],
@@ -190,19 +168,6 @@ def _run_contender_test(
             )
             out_parts.append(r.stdout)
         return _parse_output("\n".join(out_parts))
-
-    if key == "peewee":
-        cwd = upstream_bench_dir / "peewee"
-        mods = ["set_up", *(f"test_{c}" for c in "abcdefghijk")]
-        r = subprocess.run(
-            [sys.executable, "-c", _PEEWEE4_SHIM, *mods],
-            cwd=cwd,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return _parse_output(r.stdout)
 
     raise KeyError(f"Unknown contender: {key!r}")
 

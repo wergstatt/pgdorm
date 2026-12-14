@@ -81,22 +81,6 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
         group="PG Native & Data Pipelines",
     ),
     Page(
-        path="benchmarks/arrow-polars.md",
-        title="6 · PostgreSQL ↔ Polars Bridge",
-        nav="6 · PG ↔ Polars",
-        kind="ref",
-        section="Benchmarks",
-        group="PG Native & Data Pipelines",
-    ),
-    Page(
-        path="benchmarks/reverse-etl-duckdb.md",
-        title="10 · Reverse ETL via DuckDB",
-        nav="10 · Reverse ETL DuckDB",
-        kind="ref",
-        section="Benchmarks",
-        group="PG Native & Data Pipelines",
-    ),
-    Page(
         path="benchmarks/workflow-checkin.md",
         title="14 · Check-In & Billing Workflow",
         nav="14 · Check-In Workflow",
@@ -146,7 +130,7 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
     ),
     Page(
         path="benchmarks/package-footprint.md",
-        title="Package & Wheel Footprint (8 ORMs)",
+        title="Package & Wheel Footprint (4 ORMs)",
         nav="Package & Wheel Footprint",
         kind="ref",
         section="Benchmarks",

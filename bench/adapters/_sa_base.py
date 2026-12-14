@@ -15,7 +15,6 @@ from bench.adapters._common import (
     charge_dicts,
     feed_item_dicts,
     rls_setup_ddl,
-    summary_dicts,
     tenant_item_dicts,
 )
 from bench.base import OrmAdapter
@@ -23,7 +22,6 @@ from bench.dataset import (
     BookingInput,
     ChargeInput,
     FeedItemInput,
-    SummaryInput,
     TenantItemInput,
 )
 
@@ -48,7 +46,6 @@ class SqlAlchemyFamilyBase(OrmAdapter):
     _charge_cls: Any
     _feed_item_cls: Any
     _tenant_item_cls: Any
-    _sku_summary_cls: Any
 
     def __init__(self) -> None:
         self._engine: AsyncEngine | None = None
@@ -106,11 +103,6 @@ class SqlAlchemyFamilyBase(OrmAdapter):
         async with self._session_factory() as s, s.begin():
             await s.execute(delete(self._tenant_item_cls))
 
-    async def clear_summaries(self) -> None:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            await s.execute(delete(self._sku_summary_cls))
-
     async def seed_bookings_with_charges(
         self, items: list[tuple[BookingInput, list[ChargeInput]]]
     ) -> None:
@@ -135,8 +127,3 @@ class SqlAlchemyFamilyBase(OrmAdapter):
         assert self._session_factory is not None
         async with self._session_factory() as s, s.begin():
             await s.execute(insert(self._tenant_item_cls), tenant_item_dicts(rows))
-
-    async def seed_summaries(self, rows: list[SummaryInput]) -> None:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            await s.execute(insert(self._sku_summary_cls), summary_dicts(rows))

@@ -92,7 +92,7 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
 ## 2. Upsert the batch watermark and promote the NOT ENFORCED FK
 
 <!-- dorm:code cookbook_bulk_reconciliation_staging#record_batch_and_enforce_fk -->
-```python title="examples/cookbook_bulk_reconciliation_staging.py · record_batch_and_enforce_fk" hl_lines="24 56"
+```python title="examples/cookbook_bulk_reconciliation_staging.py · record_batch_and_enforce_fk" hl_lines="24 54"
 async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_rows: int) -> None:
     # Upsert the batch audit row with typed Assign, excluded, and greatest for a high-water mark.
     keep_high_water: pg.Assign = ReconciliationBatch.row_count.to(
@@ -124,9 +124,7 @@ async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_
     enforce_mig = pgm.Migration(
         version="20260901_aaaaaa",
         title="enforce_reconciliation_batch_fk",
-        ops=(
-            pgm.AlterConstraintEnforced(table="reconciliation_batch", name=fk_name, enforced=True),
-        ),
+        ops=(pgm.AlterConstraintEnforced(table=ReconciliationBatch, name=fk_name, enforced=True),),
     )
     await pgm.upgrade_schema(
         pool,

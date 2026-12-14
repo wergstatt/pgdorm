@@ -20,18 +20,13 @@ When multiple layered service helpers inside one request transaction call `get_b
 When building fresh ad-hoc queries for tiny 1–4 row operations on a 0 ms localhost link, compiling a fresh Python AST across PyO3 into Rust IR + SQL + ShapeHash costs more client CPU than ultra-lightweight single-table ORMs:
 
 - On [Workload 12 · Point Lookups](point-lookup.md), lightweight peers match or beat un-prepared `pgdorm` on client CPU; pre-compiling once with `pg.prepare()` cuts `pgdorm`'s CPU roughly in half.
-- On [Workload 1 · Multi-Stmt Tx](pipeline-tx.md), ad-hoc `pgdorm` retires slightly more client instructions (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->4.3M<!-- /dorm:benchval -->`) than Tortoise (`<!-- dorm:benchval pipeline_tx.tortoise.instr -->1.7M<!-- /dorm:benchval -->`) and Peewee (`<!-- dorm:benchval pipeline_tx.peewee.instr -->1.9M<!-- /dorm:benchval -->`), while `pg.prepare()` drops `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->2.7M<!-- /dorm:benchval -->`** in **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT** vs `<!-- dorm:benchval pipeline_tx.peers.rtts_range -->4–5<!-- /dorm:benchval -->` RTTs.
+- On [Workload 1 · Multi-Stmt Tx](pipeline-tx.md), ad-hoc `pgdorm` retires more client instructions (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->4.3M<!-- /dorm:benchval -->`) than Django (`<!-- dorm:benchval pipeline_tx.django.instr -->2.4M<!-- /dorm:benchval -->`), while `pg.prepare()` drops `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->2.7M<!-- /dorm:benchval -->`** in **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT** vs `<!-- dorm:benchval pipeline_tx.peers.rtts_range -->4<!-- /dorm:benchval -->` RTTs.
 
 ## 3. Server-side JSONB offloading ([Workload 9 · Nested JSON API](nested-json-api.md))
 
-Using `Select.include()` or `pool.nested_json()` cuts Python client CPU dramatically and drops nested payloads to **1 RTT**, while shifting nested aggregation work into PostgreSQL or Rust wire assembly (`Server ms` can rise on heavy JSONB lateral loads). On CPU-bound PostgreSQL primaries with abundant stateless web workers, a 2-RTT `split_load()` + client serialization can leave more headroom on the database server.
+Using `Select.include()` or `LATERAL jsonb_agg` + `pool.json()` cuts Python client CPU dramatically and drops nested payloads to **1 RTT**, while shifting nested aggregation work into PostgreSQL (`Server ms` can rise on heavy JSONB lateral loads). On CPU-bound PostgreSQL primaries with abundant stateless web workers, a 2-query pipelined fetch + client serialization can leave more headroom on the database server.
 
-## 4. Native Rust memory outside Python `tracemalloc` ([Workload 6 · PG ↔ Polars](arrow-polars.md), [Workload 10 · Reverse ETL](reverse-etl-duckdb.md))
-
-- `pgdorm`'s tiny Python peak heap (`<!-- dorm:benchval arrow_polars.export.pgdorm.peak_py -->538.0 KiB<!-- /dorm:benchval -->` export / `<!-- dorm:benchval arrow_polars.ingest.pgdorm.peak_py -->535.8 KiB<!-- /dorm:benchval -->` ingest) proves zero Python row allocation, while Arrow column arrays and the temporary `COPY` decode buffer live in native Rust memory (compact and GC-free, but outside Python's `tracemalloc` counter).
-- On [Workload 10 · Reverse ETL](reverse-etl-duckdb.md), `COPY FROM STDIN` takes 2 true network turnarounds (`5` RTTs total vs `4` RTTs for sync peers) in exchange for much lower client CPU and peak Python heap (`<!-- dorm:benchval reverse_etl_duckdb.pgdorm.peak_py -->606.2 KiB<!-- /dorm:benchval -->`).
-
-## 5. SQL shape parity when peers opt into `ANY` ([Workload 2 · Bulk Insert](bulk-insert.md))
+## 4. SQL shape parity when peers opt into `ANY` ([Workload 2 · Bulk Insert](bulk-insert.md))
 
 Several peers already achieve `1` insert SQL shape across varied batch sizes via driver-level pipelined `executemany`. On `IN` lookups, peers default to variable-length `IN ($1, ..., $N)` (`5` shapes in the default audit), though PostgreSQL squashes `IN` lists inside `pg_stat_statements` and SQLAlchemy users can explicitly opt into `any_()`. `pgdorm` enforces `UNNEST` and `= ANY($1)` unconditionally at compile time.
 

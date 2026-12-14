@@ -12,8 +12,8 @@
         <h1>pgdorm — The <span class="dorm-gradient-text">100%-PostgreSQL Typed ORM</span> for Python 3.15+</h1>
         <p class="dorm-home__lead">
           One database, zero compromises: typed <code>__slots__</code> models, 1-RTT Rust binary wire
-          pipelines, lock-safe online migrations, <code>O(batch)</code> Arrow streaming, and
-          structural SQL AST branch coverage proven directly inside live PostgreSQL.
+          pipelines, lock-safe online migrations, and structural SQL AST branch coverage proven
+          directly inside live PostgreSQL.
         </p>
         <div class="dorm-home__ctas">
           <a class="dorm-btn dorm-btn--primary" href="{{ 'guide/first-shift/' | url }}">60-Second Quickstart →</a>
@@ -44,8 +44,8 @@
         <a class="dorm-edge__card dorm-edge__card--cov" href="{{ 'guide/sql-branch-coverage/' | url }}">
           <span class="dorm-edge__kicker">SQL AST Verification</span>
           <strong>Tested Inside PostgreSQL</strong>
-          <span class="dorm-edge__desc">Prove every <code>WHERE</code>, <code>CASE WHEN</code>, <code>COALESCE</code>, <code>LEFT JOIN</code>, <code>ON CONFLICT</code>, and <code>MERGE</code> branch actually ran in PostgreSQL — with <code>NOT NULL</code> pruning, built-in wire proxy, and zero production overhead.</span>
-          <span class="dorm-edge__chips"><code>pytest --pgdorm-sql-cov</code><code>--pgdorm-wirecov</code></span>
+          <span class="dorm-edge__desc">Prove every <code>WHERE</code>, <code>CASE WHEN</code>, <code>COALESCE</code>, <code>LEFT JOIN</code>, <code>ON CONFLICT</code>, and <code>MERGE</code> branch actually ran in PostgreSQL — with <code>NOT NULL</code> pruning and zero production overhead.</span>
+          <span class="dorm-edge__chips"><code>pytest --pgdorm-sql-cov</code><code>sql_coverage()</code></span>
         </a>
         <a class="dorm-edge__card dorm-edge__card--wire" href="{{ 'story/10_pipelining_prepared_stream/' | url }}">
           <span class="dorm-edge__kicker">Compiled Wire Engine</span>
@@ -60,10 +60,10 @@
           <span class="dorm-edge__chips"><code>JoinLintError</code><code>pool.explain()</code></span>
         </a>
         <a class="dorm-edge__card dorm-edge__card--ops" href="{{ 'migrations/' | url }}">
-          <span class="dorm-edge__kicker">Production Operations &amp; Analytics</span>
-          <strong>Online Migrations &amp; Zero-Copy Arrow</strong>
-          <span class="dorm-edge__desc">Plan lock-safe <code>CONCURRENTLY</code> + <code>NOT VALID</code> DDL and chunked backfills with drift detection, and stream <code>COPY BINARY</code> directly into Polars or DuckDB at <code>O(batch)</code> Python heap.</span>
-          <span class="dorm-edge__chips"><code>pgdorm plan</code><code>copy_to_arrow()</code></span>
+          <span class="dorm-edge__kicker">Production Operations</span>
+          <strong>Lock-Safe Online Migrations</strong>
+          <span class="dorm-edge__desc">Plan lock-safe <code>CONCURRENTLY</code> + <code>NOT VALID</code> DDL and chunked backfills with live <code>pg_catalog</code> drift detection and deterministic MD5-UUID checksums.</span>
+          <span class="dorm-edge__chips"><code>pgdorm plan</code><code>pgdorm drift</code></span>
         </a>
       </div>
     </section>
@@ -78,8 +78,8 @@
         </a>
         <a class="dorm-door" href="{{ 'assimilation/' | url }}">
           <span class="dorm-door__icon" aria-hidden="true">🧳</span>
-          <strong>Switching stacks?</strong>
-          <span>Assimilate an existing PostgreSQL database with side-by-side schema diffs, lock-safe DDL plans, and an agent playbook.</span>
+          <strong>Adopting an existing DB?</strong>
+          <span>Adopt existing PostgreSQL schemas incrementally with <code>schemas=</code>, <code>read_only=True</code> FK stubs, and <code>baseline_schema()</code>.</span>
         </a>
         <a class="dorm-door" href="{{ 'backstage/' | url }}">
           <span class="dorm-door__icon" aria-hidden="true">🦀</span>
@@ -90,8 +90,8 @@
     </section>
 
     <section id="superpowers" class="dorm-bento" aria-label="Superpowers">
-      <h2 class="dorm-section-title">The Elephant Dormitory: 20 PostgreSQL superpowers</h2>
-      <p class="dorm-section-lead">One night shift in five acts. Each chapter is one runnable script solving a problem the naive way can't.</p>
+      <h2 class="dorm-section-title">The Elephant Dormitory: PostgreSQL superpowers</h2>
+      <p class="dorm-section-lead">One night shift in four acts. Each chapter is one runnable script solving a problem the naive way can't.</p>
       <div class="dorm-act-groups">
         {% for act in dorm.acts %}
           <div class="dorm-act-group dorm-act-group--act{{ act.number }}">

@@ -6,21 +6,17 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 
-import polars as pl
-
 from bench.dataset import (
     BookingInput,
     ChargeInput,
     EventInput,
     FeedItemInput,
-    SummaryInput,
     TenantItemInput,
 )
 from bench.stay_graph import StayGraphDataset
 
 RLS_ROLE = "bench_rls_user"
 type MergeDelta = tuple[str, str, Decimal | None, Decimal]
-type SummaryRow = tuple[str, int, Decimal]
 
 
 class OrmAdapter(ABC):
@@ -95,21 +91,14 @@ class OrmAdapter(ABC):
     @abstractmethod
     async def load_bookings_with_charges(self) -> list[tuple[str, int]]: ...
 
-    # Scenario 6: PostgreSQL <-> Polars export & ingest
-    @abstractmethod
-    async def export_events_to_polars(self) -> pl.DataFrame: ...
-
-    @abstractmethod
-    async def ingest_events_from_polars(self, df: pl.DataFrame) -> int: ...
-
-    # Scenario 7: Nightly feed merge returning (action, sku, old_rate, new_rate) deltas
+    # Scenario 6: Nightly feed merge returning (action, sku, old_rate, new_rate) deltas
     @abstractmethod
     async def seed_feed_items(self, rows: list[FeedItemInput]) -> None: ...
 
     @abstractmethod
     async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]: ...
 
-    # Scenario 8: Multi-tenant RLS request (set role + tenant context, read tenant rows + update)
+    # Scenario 7: Multi-tenant RLS request (set role + tenant context, read tenant rows + update)
     @abstractmethod
     async def clear_tenant_items(self) -> None: ...
 
@@ -121,21 +110,11 @@ class OrmAdapter(ABC):
         self, tenant_id: str, target_code: str, delta: Decimal
     ) -> tuple[int, Decimal]: ...
 
-    # Scenario 9: Nested parent + children JSON API payload (200 bookings + 2,000 nested charges)
+    # Scenario 8: Nested parent + children JSON API payload (200 bookings + 2,000 nested charges)
     @abstractmethod
     async def nested_json_bookings(self) -> bytes: ...
 
-    # Scenario 10: Extract -> DuckDB analytical aggregation -> Reverse ETL upsert back to PG
-    @abstractmethod
-    async def clear_summaries(self) -> None: ...
-
-    @abstractmethod
-    async def seed_summaries(self, rows: list[SummaryInput]) -> None: ...
-
-    @abstractmethod
-    async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]: ...
-
-    # Scenario 11: 7-table Elephant Dormitory Stay Graph (deep N:1 chain + 2 parallel 1:N branches)
+    # Scenario 9: 8-table Elephant Dormitory Stay Graph (deep N:1 chain + 2 parallel 1:N branches)
     @abstractmethod
     async def clear_stay_graph(self) -> None: ...
 
@@ -145,7 +124,7 @@ class OrmAdapter(ABC):
     @abstractmethod
     async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]: ...
 
-    # Scenarios 12 & 13 (honest trade-offs): ad-hoc point lookups & repeated-PK service reads
+    # Honest trade-offs: ad-hoc point lookups & repeated-PK service reads
     @abstractmethod
     async def list_stay_guest_ids(self, limit: int) -> list[int]: ...
 
@@ -158,7 +137,7 @@ class OrmAdapter(ABC):
     @abstractmethod
     async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]: ...
 
-    # Scenarios 14 & 15 ("The Multi-Step Workflow"): pipelineable 2-wave vs strictly serial chain
+    # Multi-step workflows: pipelineable 2-wave vs strictly serial chain
     @abstractmethod
     async def list_stay_workflow_seeds(self) -> tuple[int, int, int]: ...
 
@@ -198,18 +177,6 @@ def verify_nested_json_payload(
             raise AssertionError(f"missing nested charge key {ckey!r} in {charges[0]!r}")
 
 
-def verify_reverse_etl_rows(actual: list[SummaryRow], expected: list[SummaryRow]) -> None:
-    normalized = sorted(
-        ((str(k), int(cnt), Decimal(tot).quantize(Decimal("0.01"))) for k, cnt, tot in actual),
-        key=lambda r: r[0],
-    )
-    if normalized != expected:
-        raise AssertionError(
-            f"reverse ETL mismatch: got {len(normalized)} rows (first={normalized[:2]}), "
-            f"expected {len(expected)} rows (first={expected[:2]})"
-        )
-
-
 def verify_json_payload(payload: bytes, expected_rows: int) -> None:
     parsed = json.loads(payload)
     if not isinstance(parsed, list) or len(parsed) != expected_rows:
@@ -221,14 +188,6 @@ def verify_json_payload(payload: bytes, expected_rows: int) -> None:
             raise AssertionError(f"missing JSON key {key!r} in {first!r}")
     # Accept both exact string ("12.34", mode="client") and JSON number (12.34, mode="server").
     Decimal(str(first["amount"]))
-
-
-def verify_polars_df(df: pl.DataFrame, expected_rows: int) -> None:
-    if df.height != expected_rows:
-        raise AssertionError(f"expected Polars height {expected_rows}, got {df.height}")
-    for col_name in ("category", "code", "amount", "active", "recorded_at"):
-        if col_name not in df.columns:
-            raise AssertionError(f"missing Polars column {col_name!r}, got {df.columns}")
 
 
 def verify_merge_deltas(actual: list[MergeDelta], expected: list[MergeDelta]) -> None:

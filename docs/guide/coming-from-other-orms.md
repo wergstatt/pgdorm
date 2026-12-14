@@ -6,9 +6,9 @@ Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? R
 
 ## The three biggest shifts
 
-1. **No Session, no identity map, no hidden lazy loads.** Models are lightweight `__slots__` objects. A `Guest` never quietly fires a SQL query when you access an attribute. If you want related rows, ask explicitly with `.join(...)` or `pool.split_load(...)` (see [Chapter 5](../story/05_joins_and_folios.md)), or read the full side-by-side comparison against SQLAlchemy 2 `AsyncSession` in [Field Note 1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md).
-2. **PostgreSQL only — by design.** Instead of lowest-common-denominator abstractions across five SQL dialects, pgdorm builds directly on modern PostgreSQL primitives (`RETURNING OLD/NEW`, `WITHOUT OVERLAPS`, `uuidv7()`, virtual generated columns, `MERGE … RETURNING`, `COPY BINARY`, `LISTEN/NOTIFY`, `UNNEST WITH ORDINALITY`, and `= ANY($1)`).
-3. **Zero raw SQL execution.** There is no `text()`, `raw()`, or `execute_raw()`. Every feature — from recursive CTEs with `SEARCH`/`CYCLE` to `LATERAL` top-K, `ROLLUP`/`QUALIFY`, RLS policies, and online migrations — is expressed in typed Python so your editor and type checker catches type errors before runtime.
+1. **No Session, no identity map, no hidden lazy loads.** Models are lightweight `__slots__` objects. A `Guest` never quietly fires a SQL query when you access an attribute. If you want related rows, ask explicitly with `.join(...)` or `Select.include(...)` (see [Chapter 5](../story/05_joins_and_folios.md)), or read the full side-by-side comparison against SQLAlchemy 2 `AsyncSession` in [Field Note 1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md).
+2. **PostgreSQL only — by design.** Instead of lowest-common-denominator abstractions across five SQL dialects, pgdorm builds directly on modern PostgreSQL primitives (`RETURNING OLD/NEW`, `WITHOUT OVERLAPS`, `uuidv7()`, virtual generated columns, `MERGE … RETURNING`, `LISTEN/NOTIFY`, `UNNEST WITH ORDINALITY`, and `= ANY($1)`).
+3. **Zero raw SQL execution.** There is no `text()`, `raw()`, or `execute_raw()`. Every feature — from recursive CTEs with `SEARCH`/`CYCLE` to `LATERAL` top-K, `ROLLUP`, RLS policies, and online migrations — is expressed in typed Python so your editor and type checker catches type errors before runtime.
 
 ## Quick stack comparison (SQLModel, Prisma, Supabase SDK & classic ORMs)
 
@@ -28,7 +28,7 @@ Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? R
 | `bulk_insert_mappings` / `bulk_create` | `pg.insert_many(T, rows)` (`UNNEST WITH ORDINALITY`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
 | `.where(User.id.in_(values))` | `Col.in_any(values)` (always `= ANY($1)`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
 | `and_(a, b)` / `or_(a, b)` / query composition | `pg.and_(a, b)`, `pg.or_(a, b)`, and `query.pipe(fn)` | [Queries & DML Reference](../reference/queries-and-dml.md) |
-| `selectinload()` / `prefetch_related()` | `pool.split_load(parent_q, relations=(...))` (2 RTTs) | [Ch. 5](../story/05_joins_and_folios.md) |
+| `selectinload()` / `prefetch_related()` | `Select.include(Child, alias="...").into(Dto)` (1 RTT) | [Ch. 5](../story/05_joins_and_folios.md) |
 | Correlated `LATERAL` subquery / Top-K per group | `Select.join_lateral(subq, ...)` | [Field Note 6](../story/field_notes_search_json_and_dml.md) |
 | `UPDATE ... FROM` / `DELETE ... USING` | `pg.update(T).from_(S)` / `pg.delete(T).using(S)` | [Field Note 6](../story/field_notes_search_json_and_dml.md), [Ch. 13](../story/13_staging_and_merge_import.md) |
 | Data-modifying CTE (`WITH x AS (UPDATE ... RETURNING ...)`) | `pg.cte("x", dml_stmt)` (`WriteCte`) | [Field Note 6](../story/field_notes_search_json_and_dml.md), [Ch. 8](../story/08_transactions_locks_queue.md) |
@@ -39,9 +39,8 @@ Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? R
 | Multiple sequential `await`s | `pool.pipeline()` (reads) or `tx.pipeline(commit=True)` + `pg.currval()` (1 RTT) | [Ch. 10](../story/10_pipelining_prepared_stream.md) |
 | Server-side `json_agg` / fast JSON APIs | `await pool.json(q, mode="server")` (or `mode="wire"`) | [Ch. 18](../story/18_web_api_and_telemetry.md), [Runtime Reference](../reference/runtime-and-pool.md) |
 | Alembic autogenerate | `pgdorm.migrate` (`plan_migration`, `sync_schema`, `check_drift`) | [Ch. 19](../story/19_online_migrations.md) |
-| `inspectdb` / `sqlacodegen` | `pgdorm adopt audit` + `pgdorm adopt scaffold` + `pgdorm adopt plan` | [Assimilation](../assimilation/index.md) |
+| Existing DB adoption | `schemas=` + `read_only=True` FK stubs + `baseline_schema` | [Adopting Existing Databases](../assimilation/index.md) |
 | `BaseModel` Create/Patch DTOs | `pg.Create[T]` and `pg.Patch[T]` | [Ch. 18](../story/18_web_api_and_telemetry.md) |
-| Pandas `read_sql` / CSV ETL | `pool.arrow()`, `copy_to_arrow()`, `copy_from_arrow()` | [Ch. 16](../story/16_arrow_polars_analytics.md), [Ch. 17](../story/17_arrow_duckdb_lakehouse.md) |
 
 ## Application-Code Translation: Django & SQLAlchemy 2
 
@@ -58,7 +57,7 @@ Moving an existing codebase? Read **[Porting Existing Apps](porting-existing-app
 | `.annotate(n=Count("booking")).values(...)` | `pg.select(Guest).join(Booking).columns(Guest.guest_id, pg.count()).group_by(Guest.guest_id)` |
 | `.aggregate(total=Sum("amount"))` | `await pool.one(pg.select(Charge).columns(pg.sum(Charge.amount)))` |
 | `.select_related("dormitory")` | `pg.select(Room).join(Dormitory).into(RoomWithDorm)` (1 RTT) |
-| `.prefetch_related("charges")` | `await pool.split_load(parent_q, relations=(charges_rel,))` (2 RTTs) |
+| `.prefetch_related("charges")` | `pg.select(Booking).include(Charge, alias="charges").into(BookingCard)` (1 RTT) |
 | `get_or_create(...)` / `update_or_create(...)` | `pg.insert(T).values(row).on_conflict_do_nothing().returning(T)` / `.on_conflict_do_update(...)` |
 | `bulk_create(rows)` | `await pool.execute(pg.insert_many(T, rows))` (`UNNEST WITH ORDINALITY`) |
 | `with transaction.atomic():` | `async with pool.transaction() as tx:` (or `tx.savepoint()` for nested) |
@@ -66,7 +65,7 @@ Moving an existing codebase? Read **[Porting Existing Apps](porting-existing-app
 | Signals (`post_save`) / `save()` overrides | Explicit service functions inside `pool.transaction()` (zero hidden side effects) |
 | `TestCase` transaction rollback | Per-test `t_<hex>` schema isolation ([Ch. 20](../story/20_testing_your_app.md)) |
 
-### SQLAlchemy 2, Tortoise, Piccolo & Peewee → `pgdorm`
+### SQLAlchemy 2 & SQLModel → `pgdorm`
 
 !!! tip "Quick API translations from SQLAlchemy & Django"
     - **Membership**: `.in_(ids)` / `id__in=ids` → `.in_any(ids)` (always compiles to constant-shape `= ANY($1)`).
@@ -76,12 +75,9 @@ Moving an existing codebase? Read **[Porting Existing Apps](porting-existing-app
 | Peer Pattern | `pgdorm` Equivalent |
 | :--- | :--- |
 | `select(User).options(joinedload(User.org))` | `pg.select(User).join(Org).into(UserWithOrg)` (1 RTT) |
-| `select(User).options(selectinload(User.orders))` | `await pool.split_load(pg.select(User), relations=(orders_rel,))` (2 RTTs) |
+| `select(User).options(selectinload(User.orders))` | `pg.select(User).include(Order, alias="orders").into(UserWithOrders)` (1 RTT) |
 | `session.merge(obj)` | `pg.insert(T).values(obj).on_conflict_do_update(T.key, by_name=True).returning(T)` |
 | `async with session.begin():` | `async with pool.transaction() as tx:` (or `tx.pipeline(commit=True)` for 1 RTT) |
-| Tortoise `await User.filter(active=True).prefetch_related(...)` | `await pool.split_load(pg.select(User).where(User.active.is_true()), relations=(...))` |
-| Piccolo `await User.select().where(...)` | `await pool.all(pg.select(User).where(...))` |
-| Peewee `User.select().join(Org)` (sync) | `await pool.all(pg.select(User).join(Org))` (async-only) |
 
 ## Relational Join Sugar You Don't Have to Hand-Roll
 
@@ -94,13 +90,13 @@ Most ORMs stop at `INNER` / `LEFT` joins and force you into `DISTINCT` band-aids
 | **Point-in-time ASOF lookup** | Hand-rolled `LATERAL (SELECT ... ORDER BY ... LIMIT 1)` or `$queryRaw` | `pg.select(Booking).asof_join(TariffQuote, by=..., on_at=..., tolerance=...)` | **1 B-tree seek** (`Index Scan Backward` + `LIMIT 1`, zero `Sort`), composite-index `JoinLintError` ([Field Note 9](../story/field_notes_asof_and_knn_joins.md)) |
 | **Bidirectional closest-K (k-NN)** | `ORDER BY ABS(a - b)` (full scan + breaks on `interval`) or raw SQL | `pg.select(Booking).knn_join(TariffQuote, by=..., on_at=..., k=2, max_distance=...)` | **2 B-tree seeks** (`UNION ALL` lateral, $O(k \log N)$, zero extensions), composite-index `JoinLintError` ([Field Note 9](../story/field_notes_asof_and_knn_joins.md)) |
 
-### Schema Assimilation Guides
+### Adopting Existing Databases
 
-- [Assimilation Hub](../assimilation/index.md) · [Framework Differences (All 7 Stacks)](../assimilation/differences.md) · [Field-Tested Patterns](../assimilation/field-patterns.md) · [Deal Breakers](../assimilation/deal-breakers.md)
+- [Adopting Existing Databases](../assimilation/index.md) — incremental adoption with `schemas=`, `read_only=True` FK stubs, and `pgm.baseline_schema(...)`.
 
 ## House rules that will surprise you (in a good way)
 
-- **Explicit `schema="..."` & multi-schema migrations:** Every `pg.Table` and `pg.TypeTable` declares its PostgreSQL schema explicitly (directly or via an abstract base class), and `pgdorm.migrate` plans multi-schema DDL, views, functions, and triggers cleanly without leaking objects into `public`.
+- **Explicit `schema="..."` & multi-schema migrations:** Every `pg.Table` and `pg.TypeTable` declares its PostgreSQL schema explicitly (directly or via an abstract base class), and `pgdorm.migrate` plans multi-schema DDL cleanly without leaking objects into `public`.
 - **Strict `<table_name>_id` PKs:** Permanent tables declare `<table_name>_id` (for instance `guest_id`, `booking_id`). That lets `.join(Booking)` emit `JOIN booking USING (booking_id)` automatically — and fail loudly with `JoinLintError` on ambiguous or unindexed joins.
 - **No accidental full-table wipes:** `pg.delete(Room)` or `pg.update(Room).set(...)` without a `.where(...)` raises `UnsafeDmlError` at query-build time (before anything hits the wire) unless you explicitly pass `.allow_full_table(reason="...")`.
 - **Constant SQL shapes (one prepared statement forever):** `in_any(...)` always compiles to `= ANY($1)` and `insert_many(...)` always compiles to `UNNEST(...)`. Whether you send 3 items or 3,000, PostgreSQL sees **one** SQL text, **one** prepared statement, and **one** cached plan. (Modern PostgreSQL also squashes variable `IN` lists inside `pg_stat_statements`; pgdorm gives you the same stability at the wire protocol level and for bulk inserts too.)
@@ -113,5 +109,5 @@ Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/
 
 | Previous | Next |
 | :--- | ---: |
-| [← Deal Breakers & Matrix](../assimilation/deal-breakers.md) | [Unit of Work & Identity Map →](../story/field_notes_uow_and_identity_map.md) |
+| [← Porting Existing Apps](porting-existing-apps.md) | [Unit of Work & Identity Map →](../story/field_notes_uow_and_identity_map.md) |
 <!-- /dorm:nav -->

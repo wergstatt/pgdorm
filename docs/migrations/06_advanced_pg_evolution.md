@@ -23,7 +23,7 @@ Real PostgreSQL schemas go far beyond plain columns and single-table indexes. In
 
 1. **Lock-free `TypeTable` evolution (`SyncTypeTable`)**: rename `POD → CAPSULE` and add `LOFT` on the `RoomCategory` `IntEnum` `TypeTable` at `LockMode.NONE` — zero DDL table locks,
 2. **Self-referential & `DEFERRABLE INITIALLY DEFERRED` foreign keys**: order dependencies cleanly (`order_ops_by_dependencies`) and commit nested `Region` rows in a single transaction,
-3. **Security in migrations (`EnableRls`, `CreatePolicy`, `GrantSchema`, `CreateSchema`)**: enable forced Row-Level Security and tenant policies on `FrontDeskNote` as checksummed, versioned `Migration` ops,
+3. **Security in migrations (`EnableRls`, `CreatePolicy`, `CreateSchema`)**: enable Row-Level Security and tenant policies on `FrontDeskNote` as checksummed, versioned `Migration` ops,
 4. **Partitioned tables**: sync and introspect `PartitionBy.range(...)` parent tables (`DoorEvent`) idempotently.
 
 > [!WARNING]
@@ -78,7 +78,7 @@ class FrontDeskNote(OpsTable, optimistic_lock=True):
 ```python title="examples/schema/ · DoorEvent"
 class DoorEvent(SecurityTable):
     door_event_id: Col[int] = pg.pk()
-    scanned_at: Col[datetime] = pg.pk()
+    scanned_at: Col[datetime] = pg.partition_key()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.RESTRICT)
     badge_code: Col[str]
@@ -165,7 +165,7 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 
 ## 4. Extensions: explicit `pgm.CreateExtension` and inferred `btree_gist`
 
-Extensions are tracked as first-class `MigrationOp`s (`pgm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** whenever a table requires one — for example, adding a `TemporalPrimaryKey` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table:
+Extensions are tracked as first-class `MigrationOp`s (`pgm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** whenever a table requires one — for example, adding a `TemporalUnique` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table:
 
 <!-- dorm:code mig_advanced_pg_evolution#extensions_explicit_and_inferred -->
 ```python title="examples/mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="15 21"
@@ -620,7 +620,7 @@ COMMIT;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Add `pgm.GrantSchema(schema=schema_name, role="pgdorm_rls_user", scope=pgm.enums.GrantScope.SCHEMA_USAGE)` to `m_rls` alongside `EnableRls` and `CreatePolicy` to provision least-privilege tenant roles in the same migration!
+> Add `pgm.ForceRls(table=FrontDeskNote)` alongside `EnableRls` and `CreatePolicy` so even table owners obey the tenant policy in the same versioned migration!
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_deferrable_fks.py`](../../tests/integration/migrations/test_deferrable_fks.py) · [`tests/integration/migrations/test_versioned_and_evolution.py`](../../tests/integration/migrations/test_versioned_and_evolution.py) (live PostgreSQL test suites & snapshots)

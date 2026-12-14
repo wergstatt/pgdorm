@@ -176,9 +176,9 @@ By default `auto_index_fk = True` indexes foreign keys automatically. If no inde
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_allow_seq_scan -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_allow_seq_scan"
 q = (
-    pg.select(Task)
-    .join(CleaningTask)
-    .allow_seq_scan(reason="cleaning_task rows match their task by primary key")
+    pg.select(Guest)
+    .join(GuestReviewArchive)
+    .allow_seq_scan(reason="cold archive audit scans small archive batches intentionally")
 )
 ```
 <!-- /dorm:test-code -->

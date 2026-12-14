@@ -258,17 +258,17 @@ def render_tile(src: Path) -> str:
             '<article class="dorm-tile" markdown="1">',
             '<div class="dorm-tile__kicker">External Suite · Dependency Hygiene</div>',
             "",
-            f"### [Package & Wheel Footprint (8 ORMs)]({detail_href}){{ .dorm-tile__link }}",
+            f"### [Package & Wheel Footprint (4 ORMs)]({detail_href}){{ .dorm-tile__link }}",
             "",
             f'<div class="dorm-tile__pills">{pill_html}</div>',
             "",
             '<div class="dorm-tile__chart" markdown="1">',
-            f"![Package and wheel download footprint across 8 Python ORMs]({chart_href})",
+            f"![Package and wheel download footprint across 4 Python ORMs]({chart_href})",
             "</div>",
             "",
             '<p class="dorm-tile__blurb" markdown="span">'
             "Compares compressed `.whl` downloads, unpacked site-packages bytes, and transitive "
-            "package counts for the required PostgreSQL install across all 8 ORMs + drivers."
+            "package counts for the required PostgreSQL install across all 4 ORMs + drivers."
             "</p>",
             "",
             '<div class="dorm-tile__cta" aria-hidden="true">'

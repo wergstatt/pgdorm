@@ -54,7 +54,7 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
             yield
             return
         assert dsn is not None
-        managed = await pg.Pool.connect(dsn)
+        managed = await pg.Pool.connect(dsn, config=pg.PoolConfig(application_name="dorm-desk-api"))
         app.state.pool = managed
         try:
             yield
@@ -422,5 +422,5 @@ WHERE email = $1;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 17 · ETL, Lakehouse & Reverse ETL](17_arrow_duckdb_lakehouse.md) | [Chapter 19 · Renovating While Open →](19_online_migrations.md) |
+| [← Act IV · Web APIs, Telemetry & Online Evolution](act4/index.md) | [Chapter 19 · Renovating While Open →](19_online_migrations.md) |
 <!-- /dorm:nav -->

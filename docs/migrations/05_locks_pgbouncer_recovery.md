@@ -1,7 +1,7 @@
 # Chapter 5 — Hard Hats, Locks & Power Cuts
 
 <!-- dorm:hero -->
-**Renovations · Act II · Chapter 5** · 🕛 Year 2 · Summer · 02:15 · ⏱ 12 min read · 🥜🥜🥜🥜◌
+**Renovations · Act II · Chapter 5** · 🕛 Year 2 · Summer · 02:15 · ⏱ 10 min read · 🥜🥜🥜🥜◌
 
 `lock_timeout / lock_retries` · `MigrationLockError` · `PgBouncer leases` · `invalid_indexes` · `unvalidated_constraints`
 
@@ -38,55 +38,8 @@ When `CREATE UNIQUE INDEX CONCURRENTLY` fails on duplicate data, PostgreSQL leav
 `pgm.check_drift()` surfaces both, and `pgm.plan_migration()` automatically schedules `drop_index` + `validate_constraint`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#recover_invalid_index_and_constraint -->
-```python title="examples/mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="66 79 81 86 91"
+```python title="examples/mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="19 32 34 39 44"
 async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
-    await pgm.sync_schema(pool, BASE_TABLES, title="init_bookings")
-    (dorm_id,) = await pool.one(
-        pg.insert(Dormitory)
-        .values(
-            Dormitory(
-                code="LIS-01",
-                name="Tagus House",
-                city="Lisbon",
-                country="PT",
-                timezone="Europe/Lisbon",
-                opened_on=date(2024, 5, 1),
-            )
-        )
-        .returning(Dormitory.dormitory_id)
-    )
-    (guest_id,) = await pool.one(
-        pg.insert(Guest)
-        .values(
-            Guest(
-                email="jumbo@savanna.org",
-                first_name="Jumbo",
-                last_name="Kalahari",
-                phone="+26771555010",
-            )
-        )
-        .returning(Guest.guest_id)
-    )
-    await pool.execute(
-        pg.insert_many(
-            Booking,
-            [
-                Booking(
-                    dormitory_id=dorm_id,
-                    primary_guest_id=guest_id,
-                    stay=pg.Range(lower=date(2026, 6, 1), upper=date(2026, 6, 4)),
-                    reference_code="BK-1001",
-                ),
-                Booking(
-                    dormitory_id=dorm_id,
-                    primary_guest_id=guest_id,
-                    stay=pg.Range(lower=date(2026, 6, 5), upper=date(2026, 6, 8)),
-                    reference_code="BK-1002",
-                ),
-            ],
-        )
-    )
-
     # Simulate an interrupted CREATE UNIQUE INDEX CONCURRENTLY (leaves indisvalid = false).
     try:
         await pgm.apply_ddl(
@@ -138,7 +91,7 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
 Behind Rocco's PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`), session-scoped advisory locks (`pg_advisory_lock`) are forbidden because backend connections rotate after every transaction. `pgdorm.migrate` combines short transaction-scoped `pg_advisory_xact_lock` checks with a durable **lease row** (`status=RUNNING`, `locked_by`, `lease_expires_at`) inside `_pgdorm.migration`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#pgbouncer_lease_lock_and_reclaim -->
-```python title="examples/mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="28 42"
+```python title="examples/mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="26 40"
 async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
@@ -154,8 +107,6 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
                 migration_mode_type_id=pgm.MigrationMode.SYNC,
                 migration_status_type_id=pgm.MigrationStatus.RUNNING,
                 checksum=UUID(int=1),
-                ops_json=[],
-                schema_snapshot={},
                 locked_by="porto-pod-2:412",
                 lease_expires_at=datetime.now(UTC) + timedelta(minutes=5),
             )
