@@ -192,7 +192,7 @@ def rust_label(rel_parts: tuple[str, ...]) -> str:
     if (
         (crate == "pgdorm-compiler" and "coverage" in sub)
         or (crate == "pgdorm-wire" and sub == ("conn", "probe.rs"))
-        or (crate == "pgdorm-py" and sub == ("query", "coverage.rs"))
+        or (crate == "pgdorm-py" and sub in {("query", "coverage.rs"), ("wirecov.rs",)})
     ):
         return "SQL branch coverage"
     return _RUST_CRATE_LABELS.get(crate, "SQL & DDL compiler")
@@ -227,7 +227,7 @@ def python_label(rel_parts: tuple[str, ...]) -> str:
         return "SQL coverage & testing"
     sub = rel_parts[2] if len(rel_parts) >= 3 and rel_parts[1] == "pgdorm" else ""
     if sub == "runtime":
-        if rel_parts[-1].startswith("_sql_cov"):
+        if rel_parts[-1].startswith(("_sql_cov", "_wire_proxy")):
             return "SQL coverage & testing"
         return "Pools, pipelines & runtime"
     return _PYTHON_SUB_LABELS.get(sub, "Models, types & routines")
@@ -253,16 +253,9 @@ def _classify_path(
     if top == "crates" and path.suffix == ".rs":
         _classify_rust(path, rel_parts, buckets)
         return
-    if top == "packages" and path.suffix == ".rs":
-        prod, tst = split_rust_sloc(path.read_text(encoding="utf-8", errors="ignore"))
-        _add(buckets, "Rust", "PyO3 FFI bridge", prod)
-        _add(buckets, "Tests", "Rust crate tests", tst)
-        return
     sloc = _count_sloc(path)
     if top == "python":
         _add(buckets, "Python", python_label(rel_parts), sloc)
-    elif top == "packages" and path.suffix in {".py", ".pyi"}:
-        _add(buckets, "Python", "SQL coverage & testing", sloc)
     elif top == "tests":
         _add(buckets, "Tests", tests_label(rel_parts), sloc)
     elif top in _SIMPLE_TOP_BUCKETS:

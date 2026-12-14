@@ -2,7 +2,7 @@
 
 Attaches lightweight, reversible hooks to installed PostgreSQL drivers so wire-level
 SQL branch coverage attributes statements back to user Python source lines without
-requiring any core `pgdorm` dependency or driver hard-dependency.
+requiring any third-party driver hard-dependency.
 """
 
 import functools
@@ -25,7 +25,6 @@ SUPPORTED_ANNOTATE_DRIVERS: tuple[str, ...] = (
 
 _INTERNAL_MODULES: frozenset[str] = frozenset(
     {
-        "pgdorm_wirecov",
         "pgdorm",
         "_pgdorm_pytest",
         "pytest",
@@ -232,50 +231,52 @@ def _install_sqlalchemy(base_dir: Path) -> list[Callable[[], None]]:
     return [lambda: remove(engine_cls, "before_cursor_execute", _before_cursor_execute)]
 
 
-def _install_psycopg(base_dir: Path) -> list[Callable[[], None]]:
-    mod = _load_optional_module("psycopg")
+def _install_driver_methods(
+    mod_name: str,
+    class_names: tuple[str, ...],
+    methods: tuple[str, ...],
+    base_dir: Path,
+) -> list[Callable[[], None]]:
+    mod = _load_optional_module(mod_name)
     if mod is None:
         return []
     restorers: list[Callable[[], None]] = []
-    for cls_name in ("Cursor", "AsyncCursor", "ClientCursor", "AsyncClientCursor"):
+    for cls_name in class_names:
         cls = getattr(mod, cls_name, None)
         if cls is None:
             continue
-        for method in ("execute", "executemany"):
+        for method in methods:
             undo = _wrap_method_arg0(cls, method, base_dir)
             if undo is not None:
                 restorers.append(undo)
     return restorers
 
 
+def _install_psycopg(base_dir: Path) -> list[Callable[[], None]]:
+    return _install_driver_methods(
+        "psycopg",
+        ("Cursor", "AsyncCursor", "ClientCursor", "AsyncClientCursor"),
+        ("execute", "executemany"),
+        base_dir,
+    )
+
+
 def _install_asyncpg(base_dir: Path) -> list[Callable[[], None]]:
-    mod = _load_optional_module("asyncpg")
-    if mod is None:
-        return []
-    conn_cls = getattr(mod, "Connection", None)
-    if conn_cls is None:
-        return []
-    restorers: list[Callable[[], None]] = []
-    for method in ("execute", "executemany", "fetch", "fetchrow", "fetchval", "prepare"):
-        undo = _wrap_method_arg0(conn_cls, method, base_dir)
-        if undo is not None:
-            restorers.append(undo)
-    return restorers
+    return _install_driver_methods(
+        "asyncpg",
+        ("Connection",),
+        ("execute", "executemany", "fetch", "fetchrow", "fetchval", "prepare"),
+        base_dir,
+    )
 
 
 def _install_django(base_dir: Path) -> list[Callable[[], None]]:
-    mod = _load_optional_module("django.db.backends.utils")
-    if mod is None:
-        return []
-    cursor_cls = getattr(mod, "CursorWrapper", None)
-    if cursor_cls is None:
-        return []
-    restorers: list[Callable[[], None]] = []
-    for method in ("execute", "executemany"):
-        undo = _wrap_method_arg0(cursor_cls, method, base_dir)
-        if undo is not None:
-            restorers.append(undo)
-    return restorers
+    return _install_driver_methods(
+        "django.db.backends.utils",
+        ("CursorWrapper",),
+        ("execute", "executemany"),
+        base_dir,
+    )
 
 
 _DRIVER_INSTALLERS: dict[str, Callable[[Path], list[Callable[[], None]]]] = {

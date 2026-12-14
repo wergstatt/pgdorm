@@ -267,7 +267,7 @@ def check_imports(node: ast.Import | ast.ImportFrom, rel: str, out: list[LintIss
 
 
 def check_type_checking_guard(node: ast.If, rel: str, out: list[LintIssue]) -> None:
-    if not rel.startswith(("python/pgdorm/", "packages/pgdorm-wirecov/python/")):
+    if not rel.startswith("python/pgdorm/"):
         return
     test = node.test
     is_tc = (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
@@ -476,11 +476,9 @@ def _check_dataclass_replace(cls_node: ast.ClassDef, rel: str, out: list[LintIss
 
 
 def check_dataclass_rules(tree: ast.AST, rel: str, out: list[LintIssue]) -> None:
-    if not rel.startswith(
-        ("python/pgdorm/", "packages/pgdorm-wirecov/python/", "tools/", "bench/")
-    ):
+    if not rel.startswith(("python/pgdorm/", "tools/", "bench/")):
         return
-    check_replace = rel.startswith(("python/pgdorm/", "packages/pgdorm-wirecov/python/"))
+    check_replace = rel.startswith("python/pgdorm/")
     for node in ast.walk(tree):
         if not isinstance(node, ast.ClassDef):
             continue
@@ -592,7 +590,7 @@ def _is_ffi_func_src(func_src: str, ffi_names: set[str]) -> bool:
 
 
 def check_ffi_arity(tree: ast.AST, rel: str, max_arity: int, out: list[LintIssue]) -> None:
-    if not rel.startswith(("python/pgdorm/", "packages/pgdorm-wirecov/python/")):
+    if not rel.startswith("python/pgdorm/"):
         return
     ffi_names = _collect_ffi_names(tree)
     for node in ast.walk(tree):
@@ -683,7 +681,7 @@ def _is_typing_any_ref(
 
 
 def check_typing_boundaries(tree: ast.AST, lines: list[str], rel: str, out: list[LintIssue]) -> int:
-    if not rel.startswith(("python/pgdorm/", "packages/pgdorm-wirecov/python/")):
+    if not rel.startswith("python/pgdorm/"):
         return 0
     cast_aliases, any_aliases, typing_aliases = _collect_typing_aliases(tree)
     if not (cast_aliases or any_aliases or typing_aliases):

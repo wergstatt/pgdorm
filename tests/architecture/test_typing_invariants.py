@@ -197,6 +197,7 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("ConnectSpec", "_ConnectSpecProto"),
         ("UserFuncSpec", "_UserFuncSpecProto"),
         ("CoverageSchemaSpec", "_CoverageSchemaSpecProto"),
+        ("ProxyConfigSpec", "_ProxyConfigSpecProto"),
     )
     registered_protos = {proto_name for _, proto_name in pairs}
     unregistered_protos = sorted(

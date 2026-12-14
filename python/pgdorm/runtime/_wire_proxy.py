@@ -1,23 +1,25 @@
 import os
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import TracebackType
 from typing import Self
+from urllib.parse import unquote, urlsplit
 
-from pgdorm.testing import (
-    SqlBranch,
-    SqlBranchKind,
+from pgdorm._pgdorm import (
+    RustProxyQuery,
+    RustProxyStats,
+    RustWireCoverageProxy,
+)
+from pgdorm.runtime._sql_cov import _convert_branches
+from pgdorm.runtime._sql_cov_report import (
     SqlCallsite,
     SqlCoverageReport,
     SqlQueryCoverage,
-)
-from pgdorm_wirecov._pgdorm_wirecov import (
-    RustBranchSpec,
-    RustCoverageProxy,
-    RustProxyQuery,
-    RustProxyStats,
+    _canonicalize_callsites,
+    _query_sort_key,
+    _rel_posix_path,
 )
 
 _SRC_COMMENT_RE = re.compile(
@@ -29,7 +31,7 @@ type CallsiteResolver = Callable[[SqlQueryCoverage], Sequence[SqlCallsite]]
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ProxyConfigSpec:
-    """FFI configuration passed to `RustCoverageProxy.start(spec)`."""
+    """FFI configuration passed to `RustWireCoverageProxy.start(spec)`."""
 
     upstream_dsn: str
     listen_host: str = "127.0.0.1"
@@ -70,51 +72,6 @@ def _convert_stats(raw: RustProxyStats) -> ProxyStats:
         excluded_catalog_queries=raw.excluded_catalog_queries,
         probe_errors=raw.probe_errors,
     )
-
-
-def _convert_branches(raw_branches: Sequence[RustBranchSpec]) -> tuple[SqlBranch, ...]:
-    ordered = sorted(raw_branches, key=lambda b: b.index)
-    return tuple(
-        SqlBranch(
-            branch_id=b.branch_id,
-            kind=SqlBranchKind(b.kind),
-            outcome=b.outcome,
-            sql_fragment=b.sql_fragment,
-            description=b.description,
-            decision_id=b.decision_id,
-        )
-        for b in ordered
-    )
-
-
-def _canonicalize_callsites(callsites: Iterable[SqlCallsite]) -> tuple[SqlCallsite, ...]:
-    by_loc: dict[tuple[str, int, str], SqlCallsite] = {}
-    for cs in callsites:
-        key = (cs.file, cs.line, cs.function)
-        existing = by_loc.get(key)
-        if existing is None or (cs.is_definition and not existing.is_definition):
-            by_loc[key] = cs
-    return tuple(
-        sorted(by_loc.values(), key=lambda c: (not c.is_definition, c.file, c.line, c.function))
-    )
-
-
-def _rel_posix_path(file_path: str, base_dir: Path) -> str:
-    raw = file_path.replace("\\", "/")
-    p = Path(raw)
-    if not p.is_absolute():
-        return p.as_posix()
-    try:
-        return p.resolve().relative_to(base_dir).as_posix()
-    except ValueError:
-        return p.as_posix()
-
-
-def _query_sort_key(q: SqlQueryCoverage) -> tuple[str, int, str]:
-    if q.callsites:
-        first = q.callsites[0]
-        return (first.file, first.line, q.shape_hash)
-    return ("~", 0, q.shape_hash)
 
 
 def extract_comment_callsites(
@@ -177,6 +134,42 @@ def _convert_proxy_query(
     return replace(query, callsites=merged)
 
 
+def build_child_env(
+    upstream_dsn: str,
+    proxy_host: str,
+    proxy_port: int,
+    proxy_dsn: str,
+    dsn_envs: Sequence[str],
+) -> dict[str, str]:
+    """Build child process environment pointing libpq and DSN variables at the coverage proxy."""
+    env = dict(os.environ)
+    for stale_key in (
+        "PGHOSTADDR",
+        "PGCHANNELBINDING",
+        "PGSSLNEGOTIATION",
+        "PGSSLROOTCERT",
+        "PGSSLCERT",
+        "PGSSLKEY",
+    ):
+        env.pop(stale_key, None)
+    pairs: list[tuple[str, str]] = [
+        ("PGHOST", proxy_host),
+        ("PGPORT", str(proxy_port)),
+        ("PGSSLMODE", "disable"),
+        *((var_name, proxy_dsn) for var_name in dsn_envs if var_name),
+    ]
+    parsed = urlsplit(upstream_dsn)
+    for env_key, raw_val in (
+        ("PGUSER", parsed.username),
+        ("PGPASSWORD", parsed.password),
+        ("PGDATABASE", parsed.path.lstrip("/")),
+    ):
+        if raw_val:
+            pairs.append((env_key, unquote(raw_val)))
+    env.update(pairs)
+    return env
+
+
 class SqlCoverageProxy:
     """Loopback PostgreSQL v3 wire proxy that collects structural SQL branch coverage."""
 
@@ -207,10 +200,10 @@ class SqlCoverageProxy:
         self._include_pg_catalog = include_pg_catalog
         self._capture_probe_sql = capture_probe_sql
         self._root = os.path.realpath(str(root) if root is not None else str(Path.cwd()))
-        self._rust: RustCoverageProxy | None = None
+        self._rust: RustWireCoverageProxy | None = None
         self._closed = False
 
-    def _require_rust(self) -> RustCoverageProxy:
+    def _require_rust(self) -> RustWireCoverageProxy:
         if self._rust is None:
             raise RuntimeError("SqlCoverageProxy has not been started; call await proxy.start().")
         return self._rust
@@ -225,7 +218,7 @@ class SqlCoverageProxy:
             include_pg_catalog=self._include_pg_catalog,
             capture_probe_sql=self._capture_probe_sql,
         )
-        self._rust = await RustCoverageProxy.start(spec)
+        self._rust = await RustWireCoverageProxy.start(spec)
         self._closed = False
         return self
 
@@ -288,3 +281,22 @@ class SqlCoverageProxy:
             )
         )
         return SqlCoverageReport(queries=queries, root=self._root)
+
+    @staticmethod
+    def build_child_env(
+        upstream_dsn: str,
+        proxy_host: str,
+        proxy_port: int,
+        proxy_dsn: str,
+        dsn_envs: Sequence[str],
+    ) -> dict[str, str]:
+        """Build child process environment pointing libpq and DSN variables at this proxy."""
+        return build_child_env(upstream_dsn, proxy_host, proxy_port, proxy_dsn, dsn_envs)
+
+    @staticmethod
+    def extract_comment_callsites(
+        raw_sql: str | None,
+        canonical_sql: str,
+    ) -> tuple[SqlCallsite, ...]:
+        """Extract `/* src:<path>:<line> [(<func>)] */` callsite comments from wire SQL."""
+        return extract_comment_callsites(raw_sql, canonical_sql)

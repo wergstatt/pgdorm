@@ -35,7 +35,7 @@ pub struct PyCoverageSchemaSpec {
 }
 
 impl PyCoverageSchemaSpec {
-    fn into_schema_nullability(self) -> SchemaNullability {
+    pub(crate) fn into_schema_nullability(self) -> SchemaNullability {
         let user_funcs = self.safe_funcs.into_iter().filter_map(|entry| match entry {
             PySafeFuncEntry::Name(name) => Some((
                 name,

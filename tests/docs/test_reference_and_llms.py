@@ -26,10 +26,12 @@ def test_testing_module_all_is_explicit_and_sorted() -> None:
     expected = [
         "PG18_IMAGE",
         "PgContainerInfo",
+        "ProxyStats",
         "SnapshotValue",
         "SqlBranch",
         "SqlBranchKind",
         "SqlCallsite",
+        "SqlCoverageProxy",
         "SqlCoverageRecorder",
         "SqlCoverageReport",
         "SqlQueryCoverage",

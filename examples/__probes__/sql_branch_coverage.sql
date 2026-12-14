@@ -1,9 +1,9 @@
 -- pgdorm coverage probes · example `sql_branch_coverage`
 -- Captured live from PostgreSQL by tests/docs/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/docs/test_examples.py --update-examples
--- summary: 15/23 branches (65.2%) · 5 queries · 0 branchless · 0 unprobeable · 0 probe errors
+-- summary: 17/25 branches (68.0%) · 6 queries · 0 branchless · 0 unprobeable · 0 probe errors
 
--- ══ query 1 · examples/sql_branch_coverage.py:50 (prove_where_and_case_branches) [desk.guest_branch_summary] ══
+-- ══ query 1 · examples/sql_branch_coverage.py:53 (prove_where_and_case_branches) [desk.guest_branch_summary] ══
 -- coverage: 6/13 branches (46.2%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -46,7 +46,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 2 · examples/sql_branch_coverage.py:53 (prove_where_and_case_branches) ══
+-- ══ query 2 · examples/sql_branch_coverage.py:56 (prove_where_and_case_branches) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -67,7 +67,7 @@ SELECT ARRAY[
 FROM core.dormitory
 LEFT JOIN ops.room USING (dormitory_id);
 
--- ══ query 3 · examples/sql_branch_coverage.py:77 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 3 · examples/sql_branch_coverage.py:80 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 4/4 branches (100.0%) · 2 execs · timing: before_main
 --
 -- application SQL:
@@ -89,7 +89,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 4 · examples/sql_branch_coverage.py:111 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 4 · examples/sql_branch_coverage.py:114 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: before_main
 --
 -- application SQL:
@@ -134,7 +134,7 @@ _cov_p0 AS (
 SELECT _cov_p0.b
 FROM _cov_p0;
 
--- ══ query 5 · examples/sql_branch_coverage.py:116 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 5 · examples/sql_branch_coverage.py:119 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -150,5 +150,24 @@ FROM _cov_p0;
 SELECT ARRAY[
   count(*) FILTER (WHERE (email = $1) IS TRUE) > 0, -- [ 1] HIT
   count(*) FILTER (WHERE (email = $2) IS FALSE) > 0 -- [ 2] HIT
+]
+FROM desk.guest;
+
+-- ══ query 6 · examples/sql_branch_coverage.py:181 (probe_via_wire_proxy) ══
+-- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
+--
+-- application SQL:
+--   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+--   FROM desk.guest
+--   WHERE peanut_points >= $1
+--
+-- branches (2 total):
+--   [ 1] [HIT  1x] where_predicate:true  — peanut_points >= $1
+--   [ 2] [HIT  1x] where_predicate:false — peanut_points >= $1
+--
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+SELECT ARRAY[
+  count(*) FILTER (WHERE (peanut_points >= $1) IS TRUE) > 0, -- [ 1] HIT
+  count(*) FILTER (WHERE (peanut_points >= $2) IS FALSE) > 0 -- [ 2] HIT
 ]
 FROM desk.guest;

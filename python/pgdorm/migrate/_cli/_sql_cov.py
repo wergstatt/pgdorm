@@ -1,23 +1,22 @@
 import asyncio
-import inspect
 import json
 import math
-import os
 import re
 import signal
 import sys
-import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
 
-lazy from cyclopts import App
-
-from pgdorm.testing import SqlCallsite, SqlCoverageReport, SqlQueryCoverage
-from pgdorm.typing import SqlReportTargets
-from pgdorm_wirecov._proxy import CallsiteResolver, SqlCoverageProxy
-lazy from pgdorm_wirecov._cli_parser import build_standalone_app, register_sql_cov_command
+from pgdorm.migrate._cli._types import CmdResult, SqlCovCmd
+from pgdorm.runtime import (
+    CallsiteResolver,
+    SqlCallsite,
+    SqlCoverageProxy,
+    SqlCoverageReport,
+    SqlQueryCoverage,
+    SqlReportTargets,
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -25,31 +24,6 @@ class _SourceMapPattern:
     regex: re.Pattern[str] | None
     contains: str | None
     callsites: tuple[SqlCallsite, ...]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SqlCovCmd:
-    dsn: str | None = None
-    config: Path | None = None
-    as_json: bool = False
-    listen: str = "127.0.0.1:0"
-    reports: tuple[str, ...] = ()
-    fail_under: float | None = None
-    fail_on_probe_error: bool = False
-    fail_on_unprobeable: bool = False
-    include_pg_catalog: bool = False
-    capture_probe_sql: bool = False
-    base_dir: Path | None = None
-    source_map: Path | None = None
-    dsn_envs: tuple[str, ...] = ("DATABASE_URL",)
-    command: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SqlCovResult:
-    output: str = ""
-    stderr: str = ""
-    exit_code: int = 0
 
 
 def parse_listen_addr(raw: str) -> tuple[str, int]:
@@ -74,42 +48,6 @@ def parse_listen_addr(raw: str) -> tuple[str, int]:
     if not (0 <= port <= 65535):
         raise ValueError(f"--listen port must be between 0 and 65535 (got {port}).")
     return host, port
-
-
-def build_child_env(
-    upstream_dsn: str,
-    proxy_host: str,
-    proxy_port: int,
-    proxy_dsn: str,
-    dsn_envs: Sequence[str],
-) -> dict[str, str]:
-    """Build child process environment pointing libpq and DSN variables at the coverage proxy."""
-    env = dict(os.environ)
-    for stale_key in (
-        "PGHOSTADDR",
-        "PGCHANNELBINDING",
-        "PGSSLNEGOTIATION",
-        "PGSSLROOTCERT",
-        "PGSSLCERT",
-        "PGSSLKEY",
-    ):
-        env.pop(stale_key, None)
-    pairs: list[tuple[str, str]] = [
-        ("PGHOST", proxy_host),
-        ("PGPORT", str(proxy_port)),
-        ("PGSSLMODE", "disable"),
-        *((var_name, proxy_dsn) for var_name in dsn_envs if var_name),
-    ]
-    parsed = urlsplit(upstream_dsn)
-    for env_key, raw_val in (
-        ("PGUSER", parsed.username),
-        ("PGPASSWORD", parsed.password),
-        ("PGDATABASE", parsed.path.lstrip("/")),
-    ):
-        if raw_val:
-            pairs.append((env_key, unquote(raw_val)))
-    env.update(pairs)
-    return env
 
 
 def _parse_callsite_obj(raw: object) -> SqlCallsite:
@@ -234,28 +172,6 @@ def _validate_fail_under(value: float | None) -> None:
         raise ValueError(f"--fail-under must be between 0 and 100 (got {value!r}).")
 
 
-def _read_pyproject_dsn(config_path: Path | None) -> str | None:
-    target = config_path or (Path.cwd() / "pyproject.toml")
-    if not target.is_file():
-        return None
-    data = tomllib.loads(target.read_text(encoding="utf-8"))
-    tool = data.get("tool")
-    if not isinstance(tool, Mapping):
-        return None
-    pgdorm_cfg = tool.get("pgdorm")
-    if not isinstance(pgdorm_cfg, Mapping):
-        return None
-    raw = pgdorm_cfg.get("dsn")
-    return raw if isinstance(raw, str) and raw else None
-
-
-def _resolve_dsn(cmd: SqlCovCmd) -> str | None:
-    if raw := (cmd.dsn or os.environ.get("DATABASE_URL") or _read_pyproject_dsn(cmd.config)):
-        return raw
-    sys.stderr.write("Error: no DSN configured. Pass --dsn or set DATABASE_URL.\n")
-    return None
-
-
 async def _wait_for_shutdown_signal() -> None:
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -264,7 +180,7 @@ async def _wait_for_shutdown_signal() -> None:
         try:
             loop.add_signal_handler(sig, stop_event.set)
             installed.append(sig)
-        except NotImplementedError:
+        except NotImplementedError:  # pragma: no cover - Windows event loop fallback
             pass
     try:
         await stop_event.wait()
@@ -273,15 +189,15 @@ async def _wait_for_shutdown_signal() -> None:
             loop.remove_signal_handler(sig)
 
 
-async def run_sql_cov(cmd: SqlCovCmd, dsn: str) -> SqlCovResult:
+async def run_sql_cov(cmd: SqlCovCmd, dsn: str, *, as_json: bool = False) -> CmdResult:
     """Start `SqlCoverageProxy`, run wrapped command or daemon mode, and emit coverage reports."""
     try:
         _validate_fail_under(cmd.fail_under)
         listen_host, listen_port = parse_listen_addr(cmd.listen)
-        targets = SqlReportTargets.parse(cmd.reports, default_term_missing=not cmd.as_json)
+        targets = SqlReportTargets.parse(cmd.reports, default_term_missing=not as_json)
         resolver = load_source_map(cmd.source_map) if cmd.source_map is not None else None
     except (ValueError, TypeError) as exc:
-        return SqlCovResult(output="", stderr=f"Error: {exc}", exit_code=2)
+        return CmdResult(output="", stderr=f"Error: {exc}", exit_code=2)
 
     proxy = SqlCoverageProxy(
         dsn,
@@ -294,7 +210,7 @@ async def run_sql_cov(cmd: SqlCovCmd, dsn: str) -> SqlCovResult:
     child_rc = 0
     async with proxy:
         if cmd.command:
-            child_env = build_child_env(
+            child_env = SqlCoverageProxy.build_child_env(
                 dsn,
                 proxy.listen_host,
                 proxy.listen_port,
@@ -315,7 +231,7 @@ async def run_sql_cov(cmd: SqlCovCmd, dsn: str) -> SqlCovResult:
     targets.write_files(report, base_dir=cmd.base_dir)
     gate_failure = evaluate_sql_cov_gates(report, cmd)
 
-    if cmd.as_json:
+    if as_json:
         output = report.to_json()
     elif targets.show_term:
         output = report.format_term(show_missing=targets.show_missing, base_dir=cmd.base_dir)
@@ -323,48 +239,4 @@ async def run_sql_cov(cmd: SqlCovCmd, dsn: str) -> SqlCovResult:
         output = ""
     stderr = f"FAIL: {gate_failure}" if gate_failure is not None else ""
     exit_code = child_rc if child_rc != 0 else (1 if gate_failure is not None else 0)
-    return SqlCovResult(output=output, stderr=stderr, exit_code=exit_code)
-
-
-async def execute_sql_cov_cmd(cmd: SqlCovCmd) -> int:
-    dsn = _resolve_dsn(cmd)
-    if dsn is None:
-        return 1
-    res = await run_sql_cov(cmd, dsn)
-    if res.stderr:
-        sys.stderr.write(f"{res.stderr}\n")
-    if res.output:
-        sys.stdout.write(f"{res.output}\n")
-    return res.exit_code
-
-
-def register_cli(app: App) -> None:
-    """Register `pgdorm sql-cov` on the core `pgdorm` Cyclopts app via `pgdorm.cli`."""
-    register_sql_cov_command(app)
-
-
-async def run_wirecov_cli(argv: Sequence[str]) -> int:
-    try:
-        app = build_standalone_app()
-    except ModuleNotFoundError as exc:
-        if exc.name == "cyclopts":
-            sys.stderr.write(
-                "Error: the `pgdorm-wirecov` CLI requires the optional 'cli' extra.\n"
-                'Install it with: uv add "pgdorm-wirecov[cli]" '
-                '(or pip install "pgdorm-wirecov[cli]").\n'
-            )
-            return 1
-        raise
-    res: object = app(list(argv), result_action="return_value")
-    if res is None:
-        return 0
-    if inspect.isawaitable(res):
-        awaited: object = await res
-        assert isinstance(awaited, int)
-        return awaited
-    assert isinstance(res, int)
-    return res
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    return asyncio.run(run_wirecov_cli(list(argv) if argv is not None else sys.argv[1:]))
+    return CmdResult(output=output, stderr=stderr, exit_code=exit_code)

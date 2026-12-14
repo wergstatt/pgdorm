@@ -273,17 +273,13 @@ def _check_semver_bump(ver: Version, prev: Version, level: BumpLevel, *, context
 
 
 def _check_cargo_lock_packages(mr_ver: Version, *, root: Path) -> None:
-    packages = ("pgdorm-py",)
-    if (root / "packages" / "pgdorm-wirecov" / "Cargo.toml").is_file():
-        packages = ("pgdorm-py", "pgdorm-wirecov-py")
-    for pkg_name in packages:
-        lock_ver = read_cargo_lock_version(root, package_name=pkg_name)
-        if lock_ver != mr_ver:
-            raise ValueError(
-                f"Version mismatch: Cargo.toml is '{mr_ver}', "
-                f"but Cargo.lock {pkg_name} is '{lock_ver}'. "
-                "Run `cargo check --workspace` to sync Cargo.lock."
-            )
+    lock_ver = read_cargo_lock_version(root, package_name="pgdorm-py")
+    if lock_ver != mr_ver:
+        raise ValueError(
+            f"Version mismatch: Cargo.toml is '{mr_ver}', "
+            f"but Cargo.lock pgdorm-py is '{lock_ver}'. "
+            "Run `cargo check --workspace` to sync Cargo.lock."
+        )
 
 
 def check_mr(*, base_ref: str, root: Path = REPO_ROOT) -> tuple[Version, BumpLevel]:
@@ -372,13 +368,6 @@ def verify_release(
             f"Version mismatch: Cargo.lock pgdorm-py is '{lock_version}', "
             f"expected '{cargo_version}'. Run `cargo check --workspace` to sync Cargo.lock."
         )
-    if (root / "packages" / "pgdorm-wirecov" / "Cargo.toml").is_file():
-        wc_lock_ver = read_cargo_lock_version(root, package_name="pgdorm-wirecov-py")
-        if wc_lock_ver != tag_version:
-            raise ValueError(
-                f"Version mismatch: Cargo.lock pgdorm-wirecov-py is '{wc_lock_ver}', "
-                f"expected '{cargo_version}'. Run `cargo check --workspace` to sync Cargo.lock."
-            )
     if check_unique and tag_exists(tag, root=root):
         raise ValueError(
             f"Duplicate release blocked: Git tag '{tag}' already exists. "
@@ -386,8 +375,6 @@ def verify_release(
         )
     if check_pypi:
         check_pypi_version_free(tag_version, package="pgdorm")
-        if (root / "packages" / "pgdorm-wirecov" / "pyproject.toml").is_file():
-            check_pypi_version_free(tag_version, package="pgdorm-wirecov")
 
     prev_tag = find_previous_tag(exclude_tag=tag, root=root)
     need_commit_check = check_commits and prev_tag is not None
@@ -429,30 +416,6 @@ def bump_version_files(target: Version, *, root: Path = REPO_ROOT) -> None:
     if count != 1:
         raise ValueError("Could not update [workspace.package].version in Cargo.toml.")
     cargo_path.write_text(updated_cargo, encoding="utf-8")
-
-    root_pyproject = root / "pyproject.toml"
-    if root_pyproject.is_file():
-        py_text = root_pyproject.read_text(encoding="utf-8")
-        updated_py, py_count = re.subn(
-            r'(?m)^(wirecov\s*=\s*\["pgdorm-wirecov>=)[^"]+("\])',
-            rf"\g<1>{target}\g<2>",
-            py_text,
-            count=1,
-        )
-        if py_count == 1:
-            root_pyproject.write_text(updated_py, encoding="utf-8")
-
-    wc_pyproject = root / "packages" / "pgdorm-wirecov" / "pyproject.toml"
-    if wc_pyproject.is_file():
-        wc_text = wc_pyproject.read_text(encoding="utf-8")
-        updated_wc, wc_count = re.subn(
-            r'(?m)^(dependencies\s*=\s*\["pgdorm>=)[^"]+("\])',
-            rf"\g<1>{target}\g<2>",
-            wc_text,
-            count=1,
-        )
-        if wc_count == 1:
-            wc_pyproject.write_text(updated_wc, encoding="utf-8")
 
 
 _APP = App(

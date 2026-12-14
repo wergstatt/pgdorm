@@ -1,8 +1,9 @@
-"""Cross-FFI 4-crate LLVM coverage: merges `cargo test` and `pytest` `.profraw` profiles.
+"""Cross-FFI 6-crate LLVM coverage: merges `cargo test` and `pytest` `.profraw` profiles.
 
-Covers `pgdorm-ir`, `pgdorm-compiler`, `pgdorm-wire`, and `pgdorm-py` (PyO3 cdylib)
-against real PostgreSQL 18 without mocks, using a dedicated `target/llvm-cov-ffi`
-target directory so normal dev/release/benchmark builds remain uninstrumented.
+Covers `pgdorm-ir`, `pgdorm-erd`, `pgdorm-compiler`, `pgdorm-wire`, `pgdorm-wirecov`,
+and `pgdorm-py` (PyO3 cdylib) against real PostgreSQL without mocks, using a dedicated
+`target/llvm-cov-ffi` target directory so normal dev/release/benchmark builds remain
+uninstrumented.
 
 Stdlib-only and Python 3.11+ compatible so local `tools/verify.py` and GitLab CI
 (`rust:1-slim-bookworm`) execute the exact same code path.
@@ -50,7 +51,6 @@ class LlvmTools:
 class CovManifest:
     so_path: Path
     test_bins: tuple[Path, ...]
-    extra_so_paths: tuple[Path, ...] = ()
 
 
 def _rust_env(
@@ -165,8 +165,6 @@ def run_instrumented_cargo_tests(prof_dir: Path) -> tuple[Path, ...]:
             "--workspace",
             "--exclude",
             "pgdorm-py",
-            "--exclude",
-            "pgdorm-wirecov-py",
             "--no-run",
             "--message-format=json",
         ],
@@ -185,8 +183,6 @@ def run_instrumented_cargo_tests(prof_dir: Path) -> tuple[Path, ...]:
             "--workspace",
             "--exclude",
             "pgdorm-py",
-            "--exclude",
-            "pgdorm-wirecov-py",
         ],
         env=run_env,
     )
@@ -200,7 +196,6 @@ def write_manifest(path: Path, manifest: CovManifest) -> None:
     payload = {
         "so_path": str(manifest.so_path),
         "test_bins": [str(p) for p in manifest.test_bins],
-        "extra_so_paths": [str(p) for p in manifest.extra_so_paths],
     }
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
@@ -210,7 +205,6 @@ def read_manifest(path: Path) -> CovManifest:
     return CovManifest(
         so_path=Path(data["so_path"]),
         test_bins=tuple(Path(p) for p in data["test_bins"]),
-        extra_so_paths=tuple(Path(p) for p in data.get("extra_so_paths", [])),
     )
 
 
@@ -254,7 +248,7 @@ def build_combined_report(
 
 
 def _print_combined_summary(report: CoverageReport, budget: RustCovBudget) -> None:
-    print("Rust combined 4-crate coverage (cargo test + pytest cross-FFI):")
+    print("Rust combined 6-crate coverage (cargo test + pytest cross-FFI):")
     for crate, cov in sorted(report.crates.items()):
         lf = budget.lines.get(crate)
         rf = budget.regions.get(crate)
@@ -271,25 +265,8 @@ def _cmd_prepare(work_dir: Path) -> int:
     work_dir.mkdir(parents=True, exist_ok=True)
     dist_dir = work_dir / "dist"
     dist_dir.mkdir(parents=True, exist_ok=True)
-    wirecov_dist_dir = work_dir / "dist-wirecov"
-    wirecov_dist_dir.mkdir(parents=True, exist_ok=True)
     _run_checked(
         ["uv", "run", "--no-sync", "maturin", "build", "--locked", "--out", str(dist_dir)],
-        env=_rust_env(instrumented=True),
-    )
-    _run_checked(
-        [
-            "uv",
-            "run",
-            "--no-sync",
-            "maturin",
-            "build",
-            "--locked",
-            "-m",
-            "packages/pgdorm-wirecov/Cargo.toml",
-            "--out",
-            str(wirecov_dist_dir),
-        ],
         env=_rust_env(instrumented=True),
     )
     overlay_pkg = work_dir / "site-packages" / "pgdorm"
@@ -297,26 +274,14 @@ def _cmd_prepare(work_dir: Path) -> int:
         shutil.rmtree(overlay_pkg)
     shutil.copytree(REPO_ROOT / "python" / "pgdorm", overlay_pkg)
     so_path = extract_so_from_wheel(_find_wheel(dist_dir), overlay_pkg)
-    overlay_wc = work_dir / "site-packages" / "pgdorm_wirecov"
-    if overlay_wc.exists():
-        shutil.rmtree(overlay_wc)
-    shutil.copytree(
-        REPO_ROOT / "packages" / "pgdorm-wirecov" / "python" / "pgdorm_wirecov",
-        overlay_wc,
-    )
-    wc_so_path = extract_so_from_wheel(
-        _find_wheel(wirecov_dist_dir, pattern="pgdorm_wirecov-*.whl"),
-        overlay_wc,
-        prefix="pgdorm_wirecov/_pgdorm_wirecov",
-    )
     test_bins = run_instrumented_cargo_tests(work_dir / "rust-prof")
     write_manifest(
         work_dir / MANIFEST_NAME,
-        CovManifest(so_path=so_path, test_bins=test_bins, extra_so_paths=(wc_so_path,)),
+        CovManifest(so_path=so_path, test_bins=test_bins),
     )
     print(
-        f"Prepared cross-FFI coverage overlay "
-        f"({len(test_bins)} Rust test binaries + {so_path.name} + {wc_so_path.name})."
+        "Prepared cross-FFI coverage overlay "
+        f"({len(test_bins)} Rust test binaries + {so_path.name})."
     )
     return 0
 
@@ -351,7 +316,7 @@ def _cmd_combine(work_dir: Path, *, budget_path: Path, update_budget: bool) -> i
     tools = locate_llvm_tools()
     report = build_combined_report(
         prof_dir=work_dir / "rust-prof",
-        objects=(manifest.so_path, *manifest.extra_so_paths, *manifest.test_bins),
+        objects=(manifest.so_path, *manifest.test_bins),
         tools=tools,
     )
     return _evaluate_combined(report, budget_path=budget_path, update_budget=update_budget)
@@ -361,7 +326,6 @@ def _cmd_combine_ci(
     cov_wheel_dir: Path,
     profraw_dir: Path,
     *,
-    wirecov_wheel_dir: Path | None = None,
     budget_path: Path,
     update_budget: bool,
 ) -> int:
@@ -369,20 +333,11 @@ def _cmd_combine_ci(
     abs_profraw_dir = profraw_dir.resolve()
     tools = locate_llvm_tools()
     with tempfile.TemporaryDirectory(prefix="pgdorm-ci-ffi-") as tmp:
-        tmp_path = Path(tmp)
-        so_paths: list[Path] = [extract_so_from_wheel(_find_wheel(abs_wheel_dir), tmp_path)]
-        if wirecov_wheel_dir is not None:
-            so_paths.append(
-                extract_so_from_wheel(
-                    _find_wheel(wirecov_wheel_dir.resolve(), pattern="pgdorm_wirecov-*.whl"),
-                    tmp_path,
-                    prefix="pgdorm_wirecov/_pgdorm_wirecov",
-                )
-            )
+        so_path = extract_so_from_wheel(_find_wheel(abs_wheel_dir), Path(tmp))
         test_bins = run_instrumented_cargo_tests(abs_profraw_dir)
         report = build_combined_report(
             prof_dir=abs_profraw_dir,
-            objects=(*so_paths, *test_bins),
+            objects=(so_path, *test_bins),
             tools=tools,
         )
     return _evaluate_combined(report, budget_path=budget_path, update_budget=update_budget)
@@ -390,7 +345,7 @@ def _cmd_combine_ci(
 
 _APP = App(
     name="rust_cov_ffi.py",
-    help="Cross-FFI 4-crate Rust LLVM coverage harness.",
+    help="Cross-FFI 6-crate Rust LLVM coverage harness.",
 )
 
 
@@ -420,10 +375,6 @@ def _cli_combine_ci(
     *,
     cov_wheel_dir: Annotated[Path, Parameter(help="Directory containing instrumented wheel.")],
     profraw_dir: Annotated[Path, Parameter(help="Directory containing pytest .profraw files.")],
-    wirecov_wheel_dir: Annotated[
-        Path | None,
-        Parameter(help="Optional directory containing instrumented pgdorm-wirecov wheel."),
-    ] = None,
     budget: Annotated[Path, Parameter(help="Path to budget.toml.")] = DEFAULT_BUDGET,
     update_budget: Annotated[
         bool, Parameter(negative="", help="Ratchet budget floors to current coverage.")
@@ -433,7 +384,6 @@ def _cli_combine_ci(
     return _cmd_combine_ci(
         cov_wheel_dir,
         profraw_dir,
-        wirecov_wheel_dir=wirecov_wheel_dir,
         budget_path=budget,
         update_budget=ratchet,
     )

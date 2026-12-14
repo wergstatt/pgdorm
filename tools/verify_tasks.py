@@ -7,7 +7,6 @@ from typing import Literal
 
 TY_TARGETS: tuple[str, ...] = (
     "python",
-    "packages/pgdorm-wirecov/python",
     "tests",
     "examples",
     "tools",
@@ -77,7 +76,7 @@ def xdist_workers(cpus: int) -> int:
 
 def _fast_tasks() -> list[TaskSpec]:
     uv = ("uv", "run", "--no-sync")
-    ruff_dirs = ("python", "packages/pgdorm-wirecov/python", "tests", "examples", "tools", "bench")
+    ruff_dirs = ("python", "tests", "examples", "tools", "bench")
     lock_cmd = (
         "uv lock --check"
         " && uv sync --dry-run --locked --no-install-project --no-build --all-groups"
@@ -113,8 +112,6 @@ def _cargo_tasks(deps: tuple[str, ...], *, include_cov: bool = False) -> list[Ta
         "--workspace",
         "--exclude",
         "pgdorm-py",
-        "--exclude",
-        "pgdorm-wirecov-py",
     )
     tasks = [
         TaskSpec(
@@ -186,16 +183,12 @@ def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
         'tmp=$(mktemp -d) && trap "rm -rf \\"$tmp\\"" EXIT'
         ' && uv run --no-sync maturin sdist --out "$tmp/dist"'
         ' && uv run --no-sync maturin build --locked --out "$tmp/dist"'
-        " && uv run --no-sync maturin sdist -m packages/pgdorm-wirecov/Cargo.toml"
-        ' --out "$tmp/dist-wirecov"'
-        " && uv run --no-sync maturin build --locked -m packages/pgdorm-wirecov/Cargo.toml"
-        ' --out "$tmp/dist-wirecov"'
-        ' && uv run --no-sync python tools/dist_smoke_check.py --dist-dir "$tmp/dist"'
-        ' --wirecov-dist-dir "$tmp/dist-wirecov" --mode dev'
+        ' && uv run --no-sync python tools/dist_smoke_check.py --dist-dir "$tmp/dist" --mode dev'
         ' && uv venv "$tmp/venv" --python 3.15'
         ' && uv pip install --python "$tmp/venv/bin/python" "$tmp"/dist/pgdorm-*.whl'
         ' && "$tmp/venv/bin/python" -c "'
         "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; "
+        "from pgdorm.testing import ProxyStats, SqlCoverageProxy; "
         "assert 'pydantic' not in sys.modules; "
         "assert 'cyclopts' not in sys.modules; "
         "assert 'pytest' not in sys.modules; "
@@ -204,19 +197,15 @@ def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
         'test "$rc" -eq 1 && echo "$out" | grep -q "pgdorm\\[cli\\]")'
         ' && whl=$(echo "$tmp"/dist/pgdorm-*.whl)'
         ' && uv pip install --python "$tmp/venv/bin/python" "${whl}[cli]"'
-        ' && "$tmp/venv/bin/pgdorm" --help > /dev/null'
-        ' && uv pip install --python "$tmp/venv/bin/python" --no-deps'
-        ' "$tmp"/dist-wirecov/pgdorm_wirecov-*.whl'
         ' && help_out=$("$tmp/venv/bin/pgdorm" --help)'
         ' && printf "%s\\n" "$help_out" | grep "sql-cov" >/dev/null'
-        ' && "$tmp/venv/bin/pgdorm-wirecov" --help > /dev/null'
-        ' && "$tmp/venv/bin/python" -c "'
-        'import pgdorm_wirecov; from pgdorm_wirecov import ProxyStats, SqlCoverageProxy"'
+        ' && sqlcov_help=$("$tmp/venv/bin/pgdorm" sql-cov --help)'
+        ' && printf "%s\\n" "$sqlcov_help" | grep "Loopback address" >/dev/null'
         ' && if uv python find 3.15t >/dev/null 2>&1; then uv venv "$tmp/ft" --python 3.15t'
         ' && uv pip install --python "$tmp/ft/bin/python" "$tmp"/dist/pgdorm-*.whl'
-        ' "$tmp"/dist-wirecov/pgdorm_wirecov-*.whl'
         ' && "$tmp/ft/bin/python" -c "'
-        'import sys, pgdorm, pgdorm_wirecov; assert not sys._is_gil_enabled()"; fi'
+        "import sys, pgdorm; from pgdorm.testing import ProxyStats, SqlCoverageProxy; "
+        'assert not sys._is_gil_enabled()"; fi'
     )
     return TaskSpec(
         name="wheel-smoke",
@@ -282,12 +271,7 @@ def build_tasks(
             ),
             TaskSpec(
                 name="maturin-develop",
-                cmd=(
-                    "sh",
-                    "-c",
-                    "uv run --no-sync maturin develop"
-                    " && uv run --no-sync maturin develop -m packages/pgdorm-wirecov/Cargo.toml",
-                ),
+                cmd=(*uv, "maturin", "develop"),
                 weight=2,
                 lock_group="cargo",
                 rust_path=True,

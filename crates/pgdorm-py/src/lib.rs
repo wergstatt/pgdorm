@@ -13,6 +13,7 @@ mod pool;
 mod query;
 mod schema;
 mod telemetry;
+mod wirecov;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -34,6 +35,7 @@ use crate::pool::{PyPool, PyRowStream, PySession, PyTx};
 use crate::query::{PyBranchSpec, PyCompiledQuery, PyCoverageProbe};
 use crate::schema::{auto_fk_indexes, render_svg_erd};
 use crate::telemetry::{PyExecutedStmt, PyPoolStats, PyTraceRecorder, PyWireFlush};
+use crate::wirecov::{PyProxyQuery, PyProxyStats, PyWireCoverageProxy};
 
 /// Single non-generic Tokio→Python future bridge.
 ///
@@ -149,6 +151,9 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyExecutedStmt>()?;
     m.add_class::<PyWireFlush>()?;
     m.add_class::<PyTraceRecorder>()?;
+    m.add_class::<PyProxyStats>()?;
+    m.add_class::<PyProxyQuery>()?;
+    m.add_class::<PyWireCoverageProxy>()?;
     register_exceptions(m)?;
     Ok(())
 }

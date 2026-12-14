@@ -1,13 +1,16 @@
 # Structural SQL AST branch coverage: WHERE/CASE/JOIN/DML probes, trace safety, and report merge.
 
 import asyncio
+import os
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
 from pgdorm.testing import (
+    ProxyStats,
     SqlBranch,
     SqlBranchKind,
     SqlCallsite,
+    SqlCoverageProxy,
     SqlCoverageRecorder,
     SqlCoverageReport,
     SqlQueryCoverage,
@@ -170,6 +173,26 @@ def inspect_static_coverage() -> None:
     # => inspect branches=2 reason=volatile_function:uuidv7 ack='volatile uuidv7 generation'
 
 
+async def probe_via_wire_proxy() -> None:
+    # Measure SQL AST branch coverage across the PG v3 wire via SqlCoverageProxy.
+    upstream_dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
+    async with SqlCoverageProxy(upstream_dsn) as proxy:
+        async with await pg.Pool.connect(proxy.dsn, max_size=2) as proxied:
+            rows = await proxied.all(pg.select(Guest).where(Guest.peanut_points >= 50))
+        stats: ProxyStats = proxy.stats()
+        report = proxy.report()
+    assert len(rows) == 1
+    assert stats.queries_probed >= 1
+    assert stats.probe_errors == 0
+    assert report.covered_branches == report.total_branches
+    print(
+        f"wire proxy probed={stats.queries_probed}, "
+        f"covered={report.covered_branches}/{report.total_branches}, "
+        f"errors={stats.probe_errors}"
+    )
+    # => wire proxy probed=1, covered=2/2, errors=0
+
+
 async def setup(pool: pg.Pool) -> None:
     await pool.create_all(*ACT2_TABLES)
     await seed_lisbon_dorm(pool)
@@ -180,6 +203,7 @@ async def run(pool: pg.Pool, _: None) -> None:
     write_report = await prove_dml_upsert_and_read_pool(pool)
     await merge_and_enforce_reports(read_report, write_report)
     inspect_static_coverage()
+    await probe_via_wire_proxy()
 
 
 async def main() -> None:

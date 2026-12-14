@@ -665,10 +665,10 @@ Expand the live probe transcript captured directly from PostgreSQL during `tests
 
 <!-- dorm:probes sql_branch_coverage -->
 <details class="wire" markdown="1">
-<summary>🔬 Compiled SQL coverage probes: 15/23 branches (65.2%) across 5 queries (captured live on PostgreSQL)</summary>
+<summary>🔬 Compiled SQL coverage probes: 17/25 branches (68.0%) across 6 queries (captured live on PostgreSQL)</summary>
 
 ```sql
--- ══ query 1 · examples/sql_branch_coverage.py:50 (prove_where_and_case_branches) [desk.guest_branch_summary] ══
+-- ══ query 1 · examples/sql_branch_coverage.py:53 (prove_where_and_case_branches) [desk.guest_branch_summary] ══
 -- coverage: 6/13 branches (46.2%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -711,7 +711,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 2 · examples/sql_branch_coverage.py:53 (prove_where_and_case_branches) ══
+-- ══ query 2 · examples/sql_branch_coverage.py:56 (prove_where_and_case_branches) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -732,7 +732,7 @@ SELECT ARRAY[
 FROM core.dormitory
 LEFT JOIN ops.room USING (dormitory_id);
 
--- ══ query 3 · examples/sql_branch_coverage.py:77 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 3 · examples/sql_branch_coverage.py:80 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 4/4 branches (100.0%) · 2 execs · timing: before_main
 --
 -- application SQL:
@@ -754,7 +754,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 4 · examples/sql_branch_coverage.py:111 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 4 · examples/sql_branch_coverage.py:114 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: before_main
 --
 -- application SQL:
@@ -799,7 +799,7 @@ _cov_p0 AS (
 SELECT _cov_p0.b
 FROM _cov_p0;
 
--- ══ query 5 · examples/sql_branch_coverage.py:116 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 5 · examples/sql_branch_coverage.py:119 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -817,6 +817,25 @@ SELECT ARRAY[
   count(*) FILTER (WHERE (email = $2) IS FALSE) > 0 -- [ 2] HIT
 ]
 FROM desk.guest;
+
+-- ══ query 6 · examples/sql_branch_coverage.py:181 (probe_via_wire_proxy) ══
+-- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
+--
+-- application SQL:
+--   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+--   FROM desk.guest
+--   WHERE peanut_points >= $1
+--
+-- branches (2 total):
+--   [ 1] [HIT  1x] where_predicate:true  — peanut_points >= $1
+--   [ 2] [HIT  1x] where_predicate:false — peanut_points >= $1
+--
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+SELECT ARRAY[
+  count(*) FILTER (WHERE (peanut_points >= $1) IS TRUE) > 0, -- [ 1] HIT
+  count(*) FILTER (WHERE (peanut_points >= $2) IS FALSE) > 0 -- [ 2] HIT
+]
+FROM desk.guest;
 ```
 
 </details>
@@ -824,16 +843,42 @@ FROM desk.guest;
 
 ---
 
-## External PostgreSQL clients (`pgdorm-wirecov` & `pgdorm sql-cov`)
+## External PostgreSQL clients (`SqlCoverageProxy`, `pgdorm sql-cov`, and `pytest --wirecov`)
 
-Install the optional companion package **`pgdorm[wirecov]`** (`pgdorm-wirecov`) to measure structural SQL AST branch coverage for any non-`pgdorm` PostgreSQL client (C++ `libpq`/DuckLake, Go `pgx`, Rust `sqlx`, Python `psycopg`, `psql`) through a loopback PostgreSQL v3 wire proxy:
+`pgdorm` ships a built-in loopback PostgreSQL v3 wire proxy (`SqlCoverageProxy`) so you can measure structural SQL AST branch coverage for **any** PostgreSQL client (C++ `libpq`, Go `pgx`, Rust `sqlx`, Python drivers, `psql`) with zero extra packages:
 
 ```bash
-uv add "pgdorm[cli,wirecov]"
+# Wrap any test command with the built-in CLI (`pgdorm[cli]`):
 pgdorm sql-cov --dsn "$DATABASE_URL" --report term-missing --report probes:probes.sql -- ./run_tests.sh
+
+# Or enable zero-config wire coverage directly in pytest (with auto callsite annotation):
+pytest --wirecov --wirecov-dsn="$DATABASE_URL" --wirecov-fail-under=90
 ```
 
-Or run the standalone binary (`pgdorm-wirecov --dsn "$DATABASE_URL" -- ./run_tests.sh`). Programmatically, import `ProxyStats` and `SqlCoverageProxy` from `pgdorm_wirecov`, wrap your test run in `async with SqlCoverageProxy(dsn, capture_probe_sql=True) as proxy:`, inspect `proxy.stats()`, and export `proxy.report().to_probes_sql()`.
+Programmatically, import `ProxyStats` and `SqlCoverageProxy` from `pgdorm.testing`, wrap your test run in `async with SqlCoverageProxy(dsn, capture_probe_sql=True) as proxy:`, inspect `proxy.stats()`, and export `proxy.report().to_probes_sql()`:
+
+<!-- dorm:code sql_branch_coverage#probe_via_wire_proxy -->
+```python title="examples/sql_branch_coverage.py · probe_via_wire_proxy" hl_lines="18"
+async def probe_via_wire_proxy() -> None:
+    # Measure SQL AST branch coverage across the PG v3 wire via SqlCoverageProxy.
+    upstream_dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
+    async with SqlCoverageProxy(upstream_dsn) as proxy:
+        async with await pg.Pool.connect(proxy.dsn, max_size=2) as proxied:
+            rows = await proxied.all(pg.select(Guest).where(Guest.peanut_points >= 50))
+        stats: ProxyStats = proxy.stats()
+        report = proxy.report()
+    assert len(rows) == 1
+    assert stats.queries_probed >= 1
+    assert stats.probe_errors == 0
+    assert report.covered_branches == report.total_branches
+    print(
+        f"wire proxy probed={stats.queries_probed}, "
+        f"covered={report.covered_branches}/{report.total_branches}, "
+        f"errors={stats.probe_errors}"
+    )
+    # => wire proxy probed=1, covered=2/2, errors=0
+```
+<!-- /dorm:code -->
 
 > [!NOTE]
 > **Also in `pgdorm`:** See [Chapter 20 — Moby's Test Lab](../story/20_testing_your_app.md) for the full zero-mock testing pyramid (`compile`, `trace`, `explain`, `to_svg_erd`, and `sql_coverage`), the [Probing Complex & Migration SQL Cookbook](../cookbook/probing_complex_and_migration_sql.md) for live shadow probes on multi-clause CTEs, `MERGE`, and `pgdorm.migrate` internals, and the [Typing & Testing Reference](../reference/typing-and-testing.md#sql_coverage) for every API signature.
