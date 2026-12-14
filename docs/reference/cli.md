@@ -106,7 +106,7 @@ Compare live `pg_catalog` against the last recorded `_pgdorm` snapshot. Exits wi
 ### `plan`
 
 <!-- dorm:cli-usage plan -->
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md)
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Welcome](../index.md) · [Migration Cookbook](../migrations/cookbook.md)
 <!-- /dorm:cli-usage -->
 
 Dry-run the schema diff between live `pg_catalog` (or in-memory replayed `app.migrations` with `--offline`) and the `MigrationApp` target tables, printing the compiled PostgreSQL DDL steps, lock levels, and potential rename hints.

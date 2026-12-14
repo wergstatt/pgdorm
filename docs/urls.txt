@@ -1,7 +1,7 @@
 /
-/#the-elephant-dormitory
-/#a-30-second-taste
-/#structural-sql-ast-branch-coverage-a-first-for-orms
+/#pgdorm-the-100-postgresql-typed-orm-for-python
+/#live-verified-postgresql-showcase
+/#why-teams-pick-a-100-postgresql-orm
 /#a-tutorial-that-cant-lie-to-you
 /#twenty-chapters-twenty-superpowers
 /#meet-the-night-shift

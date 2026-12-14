@@ -1,21 +1,104 @@
 <!-- site:skip -->
-# The Elephant Dormitory
+# pgdorm — The 100%-PostgreSQL Typed ORM for Python
 
 ![The Elephant Dormitory, a hostel for elephants in Lisbon, at night](assets/art/brand/cover.svg)
 
-**pgdorm is the PostgreSQL ORM that never takes a night off.** It's a typed Python ORM built for exactly one database: one-round-trip pipelines, modern PostgreSQL features on day one, a Rust wire client, and not a single string of raw SQL.
+**pgdorm is the 100%-PostgreSQL typed ORM for Python.** One database, zero compromises: typed `__slots__` models, 1-RTT Rust binary wire pipelines, lock-safe online migrations, `O(batch)` streaming Arrow, and structural SQL AST branch coverage proven directly inside live PostgreSQL.
 
-This book teaches it over one very long night shift at a hostel for elephants.
-
-**[Start your first shift →](story/00_prologue.md)** · [Why pgdorm? (10-minute evaluation)](guide/why-pgdorm.md) · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [60-Second Quickstart](guide/first-shift.md) · [Renovations (Migrations)](migrations/index.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
+**[60-Second Quickstart →](guide/first-shift.md)** · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [Why pgdorm?](guide/why-pgdorm.md) · [Read The Story](story/00_prologue.md) · [Renovations (Migrations)](migrations/index.md) · [Coming From Another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md)
 
 !!! tip "Evaluating `pgdorm` for production?"
     Jump straight to **[House Rules & Error Fixes](guide/house-rules-and-errors.md)**, **[Field Notes](story/field_notes_uow_and_identity_map.md)**, and the **[API Reference](reference/index.md)** — or append `.md` to any page URL for clean Markdown.
 <!-- /site:skip -->
 
-## A 30-second taste
+## Live-verified PostgreSQL showcase
 
-[Chapter 13](story/13_staging_and_merge_import.md), verbatim: stage a nightly partner feed in `pg_temp`, reconcile inserts and updates with `MERGE … RETURNING OLD/NEW`, and commit — **7 statements in 1 single round trip** ([Benchmark #7](benchmarks/staging-merge.md): `1 RTT` vs. `5–7 RTTs`). Highlighted lines are outputs verified live against PostgreSQL.
+Every snippet below runs verbatim against live PostgreSQL — switch tabs to inspect nested joins, SQL branch coverage, 1-RTT pipelining, online migrations, and zero-copy Arrow.
+
+<details class="contender" data-label="1:N .include() &amp; FastAPI" markdown="1">
+<summary>1:N .include() &amp; FastAPI</summary>
+
+1:1 joins plus 1:N &amp; M:N lateral `Select.include(...)` hydrated straight into typed Pydantic / FastAPI responses in **1 RTT** — [FastAPI Nested Endpoints](cookbook/fastapi_nested_endpoints.md).
+
+<!-- dorm:code cookbook_fastapi_nested_endpoints#BOOKING_QUERY -->
+```python title="examples/cookbook_fastapi_nested_endpoints.py · BOOKING_QUERY"
+# One constant 1-RTT graph combining 1:1 joins with 1:N (`Payment`) and M:N (`Guest` via
+# `BookingGuest`) `.include(...)` lateral collections without parent row multiplication.
+BOOKING_QUERY = (
+    pg.select(Booking)
+    .join(Dormitory)
+    .join(LeadGuest, via=Booking.primary_guest_id)
+    .left_join(RoomAssignment)
+    .left_join(Room, via=RoomAssignment.room_id)
+    .include(Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name.asc())
+    .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
+    .order_by(Booking.reference_code.asc())
+)
+```
+<!-- /dorm:code -->
+
+<!-- dorm:code cookbook_fastapi_nested_endpoints#BookingDetail -->
+```python title="examples/cookbook_fastapi_nested_endpoints.py · BookingDetail"
+class BookingDetail(BaseModel):
+    booking: Booking
+    dormitory: Dormitory
+    lead: Guest
+    room: Room | None
+    companions: list[Guest]
+    payments: list[Payment]
+
+    @computed_field
+    @property
+    def nights(self) -> int:
+        assert self.booking.stay.lower is not None and self.booking.stay.upper is not None
+        return (self.booking.stay.upper - self.booking.stay.lower).days
+```
+<!-- /dorm:code -->
+
+</details>
+
+<details class="contender" data-label="100% SQL Branch Coverage" markdown="1">
+<summary>100% SQL Branch Coverage</summary>
+
+Prove every `WHERE`, `CASE`, `COALESCE`, `NULLIF`, `LEFT JOIN`, and DML branch ran inside live PostgreSQL with `pytest --pgdorm-sql-cov` or built-in `--pgdorm-wirecov` — [SQL Branch Coverage](guide/sql-branch-coverage.md).
+
+<!-- dorm:code sql_branch_coverage#merge_and_enforce_reports -->
+```python title="examples/sql_branch_coverage.py · merge_and_enforce_reports" hl_lines="17 18 19 20 21 22 23 24 25 26"
+async def merge_and_enforce_reports(
+    read_report: SqlCoverageReport,
+    write_report: SqlCoverageReport,
+) -> None:
+    # Merge reports across suites, round-trip JSON, and enforce a minimum SQL branch floor.
+    combined = read_report.merge(write_report)
+    roundtripped = SqlCoverageReport.from_json(combined.to_json())
+    assert roundtripped.covered_branches == combined.covered_branches
+    assert roundtripped.total_branches == combined.total_branches
+    summary = combined.format_term(show_missing=True)
+    assert "TOTAL:" in summary
+    combined.assert_min_coverage(50.0)
+    lines = summary.splitlines()
+    misses = [ln.strip().split(" (", 1)[0] for ln in lines if "MISS " in ln]
+    for line in (lines[0], *misses, lines[-1].rsplit(" (", 1)[0]):
+        print(line)
+    # => pgdorm SQL Branch Coverage
+    # => MISS where_clause:filtered_out — country = $1 OR peanut_points >= $2
+    # => MISS where_predicate:true — country = $1
+    # => MISS where_predicate:unknown — country = $1
+    # => MISS where_predicate:false — peanut_points >= $1
+    # => MISS case_arm:when[0] — peanut_points >= $1
+    # => MISS coalesce_arg:arg[0] — phone
+    # => MISS nullif_outcome:equal — nullif(country, $1)
+    # => MISS join_match:unmatched — LEFT JOIN room
+    # => TOTAL: 15/23 branches (65.2%) across 5 queries
+```
+<!-- /dorm:code -->
+
+</details>
+
+<details class="contender" data-label="1-RTT Pipelined MERGE" markdown="1">
+<summary>1-RTT Pipelined MERGE</summary>
+
+Stage a partner feed in `pg_temp`, reconcile inserts and updates with `MERGE … RETURNING OLD/NEW`, and commit — **7 statements fused into 1 RTT** ([Ch. 13](story/13_staging_and_merge_import.md) · [Benchmark #7](benchmarks/staging-merge.md)).
 
 <!-- dorm:code staging_and_merge_import#sync_ota_feed -->
 ```python title="examples/staging_and_merge_import.py · sync_ota_feed" hl_lines="19 22 23"
@@ -45,15 +128,111 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 ```
 <!-- /dorm:code -->
 
+</details>
+
+<details class="contender" data-label="Zero-Downtime Migrations" markdown="1">
+<summary>Zero-Downtime Migrations</summary>
+
+Fail closed on table rewrites and destructive drops, expand safe changes via `CONCURRENTLY` + `NOT VALID`, and verify live drift — [Renovations Ch. 2](migrations/02_online_ddl_and_hazards.md).
+
+<!-- dorm:code mig_online_ddl_and_hazards#hazard_guardrails_and_opt_ins -->
+```python title="examples/mig_online_ddl_and_hazards.py · hazard_guardrails_and_opt_ins" hl_lines="8 16 29"
+async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
+    # Volatile defaults (uuidv7) and STORED generated columns force a full table rewrite.
+    try:
+        await pgm.sync_schema(pool, REWRITE_TABLES, title="rewrite_blocked")
+    except pgm.UnsafeMigrationError as exc:
+        codes = ", ".join(sorted(h.code for h in exc.hazards))
+        print(f"rewrite hazards: {codes}")
+        # => rewrite hazards: stored_generated_column_rewrite, volatile_column_default_rewrite
+
+    # Dropping out_of_service + INT4->INT8 rewrite on max_weight_kg both fail closed.
+    try:
+        await pgm.sync_schema(pool, DROP_TABLES, title="cleanup_blocked")
+    except pgm.UnsafeMigrationError as exc:
+        pairs = ", ".join(sorted({f"{h.level.name}:{h.code}" for h in exc.hazards}))
+        print(f"drop+rewrite: {pairs}")
+        # => drop+rewrite: DESTRUCTIVE:drop_column
+
+    # Once reviewed for a maintenance window, explicit opt-in flags allow execution.
+    rec = await pgm.sync_schema(
+        pool,
+        DROP_TABLES,
+        title="drop_legacy_and_widen_int8",
+        allow_breaking=True,
+        allow_destructive=True,
+    )
+    assert rec is not None
+    drift = await pgm.check_drift(pool, tables=DROP_TABLES)
+    print(f"opted-in migration={rec.slug} in_sync={drift.in_sync}")
+    # => opted-in migration=<UTC_VER>_drop_legacy_and_widen_int8 in_sync=True
+```
+<!-- /dorm:code -->
+
+</details>
+
+<details class="contender" data-label="O(batch) Streaming Arrow" markdown="1">
+<summary>O(batch) Streaming Arrow</summary>
+
+Stream parameterized queries and `COPY BINARY` directly into Polars or DuckDB via `__arrow_c_stream__` with zero Python row objects ([Ch. 16](story/16_arrow_polars_analytics.md) · [Benchmark #6](benchmarks/arrow-polars.md)).
+
+<!-- dorm:code arrow_polars_analytics#analyze_with_polars -->
+```python title="examples/arrow_polars_analytics.py · analyze_with_polars" hl_lines="22 26 27 28 39 43"
+async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
+    # Parameterized Extended Query -> zero-copy Arrow C Stream (__arrow_c_stream__) -> Polars.
+    june_granted = (
+        pg.select(DoorEvent)
+        .where(
+            (DoorEvent.dormitory_id == dormitory_id)
+            & (DoorEvent.scanned_at >= datetime(2026, 6, 1, tzinfo=UTC))
+            & DoorEvent.granted.is_true()
+        )
+        .order_by(DoorEvent.scanned_at.asc())
+        .tag("examples.arrow_june_scans")
+    )
+    async with pool.trace() as tr:
+        stream = await pool.arrow(june_granted)
+    june_df = pl.DataFrame(stream)
+    by_species = (
+        june_df.group_by("species_type_id")
+        .agg(pl.len().alias("scans"), pl.col("weight_kg").mean().alias("avg_kg"))
+        .sort("species_type_id")
+    )
+    print(f"June granted scans: {june_df.height} rows in {tr.rtts} RTT")
+    # => June granted scans: 3 rows in 1 RTT
+    for row in by_species.iter_rows(named=True):
+        name = Species(row["species_type_id"]).name.lower()
+        print(f"  {name}: {row['scans']} scan(s), avg {row['avg_kg']:.1f} kg")
+        # =>   savanna: 1 scan(s), avg 5410.0 kg
+        # =>   forest: 1 scan(s), avg 3200.0 kg
+        # =>   pygmy: 1 scan(s), avg 1860.5 kg
+
+    # Bulk export over COPY TO STDOUT (FORMAT binary) in fixed-size RecordBatches.
+    export_stream = await pool.copy_to_arrow(
+        pg.select(DoorEvent).order_by(DoorEvent.scanned_at.asc()),
+        batch_size=3,
+    )
+    print(
+        f"COPY BINARY export: {export_stream.num_rows} rows across "
+        f"{export_stream.num_batches} Arrow batches"
+    )
+    # => COPY BINARY export: 6 rows across 2 Arrow batches
+    full_df = pl.DataFrame(export_stream)
+    denied = full_df.filter(~pl.col("granted"))["badge_code"].to_list()
+    print(f"denied badges: {denied}")
+    # => denied badges: ['TRUNK-03']
+```
+<!-- /dorm:code -->
+
+</details>
+
 <!-- site:skip -->
-## Structural SQL AST branch coverage — a first for ORMs
+## Why teams pick a 100%-PostgreSQL ORM
 
-**Tested inside PostgreSQL — our core differentiator.** 100% Python branch coverage still leaves your SQL blind. Because `pgdorm` forbids raw SQL and compiles every statement from a typed Rust AST, your test suite proves branches, wire round trips, and query plans directly inside live PostgreSQL:
-
-- **Structural SQL AST Branch Coverage (`pytest --pgdorm-sql-cov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, zero production overhead, and zero impact on `pool.trace()` RTT budgets. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
-- **1-RTT Wire Budgets (`pool.trace()`)**: assert exact network round trips (`tr.rtts == 1`) and constant `= ANY($1)` / `UNNEST` SQL shapes in CI so N+1 regressions fail immediately. **[See Ch. 20 · Moby's Test Lab →](story/20_testing_your_app.md)**
-- **Compile-Time & Live Index Proofs (`JoinLintError` + `pool.explain()`)**: reject unindexed joins before they reach the wire and verify PostgreSQL picks your index under `disable_seqscan=True`. **[Read House Rules →](guide/house-rules-and-errors.md)**
-- **Zero-Mock Live Wire & Probe Transcripts (`__wire__/` & `__probes__/`)**: every chapter, output, wire statement, and SQL coverage probe executes against live PostgreSQL and diffs against snapshotted transcripts. **[Go Backstage →](backstage/index.md)**
+- **Tested Inside PostgreSQL (`pytest --pgdorm-sql-cov` &amp; `--pgdorm-wirecov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, and zero production overhead. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
+- **1-RTT Rust Binary Wire (`tx.pipeline(commit=True)` &amp; `pool.trace()`)**: fuse multi-statement transactions into single-`Sync` pipelines with constant `= ANY($1)` / `UNNEST` shapes and assert `tr.rtts == 1` in CI. **[See Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
+- **Guardrails Before the Wire (`JoinLintError` &amp; `pool.explain()`)**: reject ambiguous or unindexed joins at compile time and verify PostgreSQL picks your index under `disable_seqscan=True`. **[Read House Rules →](guide/house-rules-and-errors.md)**
+- **Online Migrations &amp; Zero-Copy Arrow (`pgdorm plan` &amp; `pool.copy_to_arrow()`)**: run lock-safe `CONCURRENTLY` + `NOT VALID` schema plans with `pgm.backfill_batches(...)`, and stream `COPY BINARY` straight into Polars or DuckDB. **[Explore Migrations →](migrations/index.md)**
 
 ## A tutorial that can't lie to you
 
