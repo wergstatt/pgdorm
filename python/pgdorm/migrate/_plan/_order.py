@@ -15,6 +15,8 @@ from pgdorm.migrate._plan._ops import (
     AddUnique,
     CreateTable,
     MigrationOp,
+    RenameColumn,
+    RenameTable,
 )
 from pgdorm.migrate.enums import DependencyState
 
@@ -114,6 +116,10 @@ def _known_columns_by_table(
             cols[op.table.name].update(c.name for c in op.table.columns)
         elif isinstance(op, AddColumn):
             cols[op.table].add(op.column.name)
+        elif isinstance(op, RenameColumn):
+            cols[op.table].add(op.new_name)
+        elif isinstance(op, RenameTable) and op.old_name in cols:
+            cols[op.new_name].update(cols[op.old_name])
     return cols
 
 

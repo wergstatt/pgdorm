@@ -12,6 +12,7 @@ from pgdorm.testing import (
     TestDB,
     normalize_sql_for_docs,
 )
+from tests.integration.migrations.schema import Account
 from tests.test_support.dorm import (
     DoorEvent,
     Dormitory,
@@ -314,6 +315,78 @@ async def test_chained_ops_new_table_index_and_rename_chain(pg_db: TestDB) -> No
     snap = await pgm.introspect_schema(pg_db, pg_db.schema)
     assert "gadget" in snap.tables
     assert "title" in snap.tables["gadget"].column_map()
+
+
+async def test_online_ddl_barriers_preserve_index_and_validate_before_renames(
+    pg_db: TestDB,
+) -> None:
+    await pgm.sync_schema(pg_db, (Account,), title="init_account_barriers")
+    mig = pgm.Migration(
+        version="20261208_000001",
+        title="index_and_check_then_rename",
+        ops=(
+            pgm.CreateIndex(
+                table="account",
+                index=pgm.IndexSnapshot(name="idx_account_full_name", columns=("full_name",)),
+            ),
+            pgm.AddCheck(
+                table="account",
+                check=pgm.CheckSnapshot(
+                    name="ck_account_full_name_nonempty", expr_sql="length(full_name) > 0"
+                ),
+            ),
+            pgm.RenameColumn(table="account", old_name="full_name", new_name="display_name"),
+            pgm.RenameTable(old_name="account", new_name="member_account"),
+        ),
+    )
+    applied = await pgm.upgrade_schema(
+        pg_db,
+        [mig],
+        allow_breaking=True,
+        policy=pgm.MigrationPolicy(online=True),
+    )
+    assert len(applied) == 1
+    snap = await pgm.introspect_schema(pg_db, pg_db.schema)
+    assert "member_account" in snap.tables
+    tbl = snap.tables["member_account"]
+    assert "display_name" in tbl.column_map()
+    assert any(i.name == "idx_account_full_name" and i.valid for i in tbl.indexes)
+    assert any(c.name == "ck_account_full_name_nonempty" and c.validated for c in tbl.checks)
+
+
+async def test_rename_override_with_dependent_index_executes_in_order(pg_db: TestDB) -> None:
+    from pgdorm.migrate._plan import apply_rename_overrides
+
+    await pgm.sync_schema(pg_db, (Account,), title="init_account_rename_override")
+    cur = await pgm.introspect_schema(pg_db, pg_db.schema)
+    ops = apply_rename_overrides(
+        (
+            pgm.DropColumn(table="account", column="full_name"),
+            pgm.AddColumn(
+                table="account",
+                column=pgm.ColumnSnapshot(name="display_name", pg_type="text", nullable=False),
+            ),
+            pgm.CreateIndex(
+                table="account",
+                index=pgm.IndexSnapshot(name="idx_account_display_name", columns=("display_name",)),
+            ),
+        ),
+        schema=pg_db.schema,
+        current=cur,
+        renames=("account.full_name=display_name",),
+    )
+    mig = pgm.Migration(version="20261208_000002", title="rename_and_index", ops=ops)
+    await pgm.upgrade_schema(
+        pg_db,
+        [mig],
+        allow_breaking=True,
+        policy=pgm.MigrationPolicy(online=True),
+    )
+    snap = await pgm.introspect_schema(pg_db, pg_db.schema)
+    assert "display_name" in snap.tables["account"].column_map()
+    assert any(
+        i.name == "idx_account_display_name" and i.valid for i in snap.tables["account"].indexes
+    )
 
 
 # ---------------------------------------------------------------------------

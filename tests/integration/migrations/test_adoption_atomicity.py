@@ -131,8 +131,8 @@ async def test_upgrade_schema_transactional_atomicity_with_interleaved_cic(
                 table="customer",
                 index=pgm.IndexSnapshot(name="idx_customer_email", columns=("email",)),
             ),
-            # Deliberately invalid column target so Phase 2 fails after the rename!
-            pgm.RenameColumn(table="customer", old_name="does_not_exist", new_name="boom"),
+            # Deliberately invalid column target (non-barrier transactional op) so atomic tx fails!
+            pgm.SetColumnDefault(table="customer", column="does_not_exist", default_sql="'boom'"),
         ),
     )
     with pytest.raises(pg.PostgresError):

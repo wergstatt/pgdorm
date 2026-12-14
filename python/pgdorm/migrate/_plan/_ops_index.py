@@ -16,6 +16,7 @@ from pgdorm.migrate._plan._op_base import (
     _TableOp,
     dep,
     dep_absent,
+    expr_referenced_columns,
     ident_len_hazards,
     index_ddl_spec,
     resolve_table_key,
@@ -37,17 +38,25 @@ class CreateIndex(_TableOp):
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         eff, bare = split_table(self.table, schema)
-        return frozenset(
-            {
-                dep("table", eff, bare),
-                dep_absent("index", eff, bare, self.index.name),
-                *(
-                    dep("col", eff, bare, c)
-                    for i, c in enumerate(self.index.columns)
-                    if i >= len(self.index.exprs) or self.index.exprs[i] is None
-                ),
-            }
-        )
+        req: set[OperationDependency] = {
+            dep("table", eff, bare),
+            dep_absent("index", eff, bare, self.index.name),
+            *(
+                dep("col", eff, bare, c)
+                for i, c in enumerate(self.index.columns)
+                if i >= len(self.index.exprs) or self.index.exprs[i] is None
+            ),
+        }
+        known = known_cols_by_table.get(self.table) or known_cols_by_table.get(bare, set())
+        if self.index.where_sql is not None:
+            req.update(
+                dep("col", eff, bare, c)
+                for c in expr_referenced_columns(self.index.where_sql, known)
+            )
+        for expr in self.index.exprs:
+            if expr is not None:
+                req.update(dep("col", eff, bare, c) for c in expr_referenced_columns(expr, known))
+        return frozenset(req)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff, bare = split_table(self.table, ctx.schema)

@@ -56,6 +56,10 @@ from pgdorm.migrate._plan._order import (
     expr_referenced_columns,
     order_ops_by_dependencies,
 )
+from pgdorm.migrate._plan._renames import (
+    apply_rename_overrides,
+    format_rename_hints,
+)
 from pgdorm.migrate._plan._version import (
     format_migration_slug,
     format_migration_version,
@@ -106,6 +110,7 @@ __all__ = [
     "SetNotNull",
     "SyncTypeTable",
     "ValidateConstraint",
+    "apply_rename_overrides",
     "compile_plan",
     "compute_checksum",
     "detect_drift",
@@ -115,6 +120,7 @@ __all__ = [
     "expr_referenced_columns",
     "format_migration_slug",
     "format_migration_version",
+    "format_rename_hints",
     "new_migration_version",
     "op_to_dict",
     "order_ops_by_dependencies",
