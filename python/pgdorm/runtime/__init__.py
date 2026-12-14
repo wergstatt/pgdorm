@@ -1,6 +1,7 @@
 from pgdorm.runtime._executors import RowStream
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline
 from pgdorm.runtime._pool import Pool, ReadPool
+from pgdorm.runtime._read_pool import PoolConfig
 from pgdorm.runtime._trace import (
     ExecutedStmtInfo,
     ExplainPlan,
@@ -40,6 +41,7 @@ __all__ = [
     "Pipeline",
     "PlanNode",
     "Pool",
+    "PoolConfig",
     "PoolStats",
     "ReadPool",
     "ReadTransaction",

@@ -10,7 +10,6 @@ from typing import (
 )
 
 import pgdorm.model._fields as _spec
-from pgdorm._pgdorm import render_svg_erd
 from pgdorm.enums import OnCommit, _require_enum
 from pgdorm.model._columns import ColBase, alias_table
 from pgdorm.model._constraints import (
@@ -41,7 +40,6 @@ from pgdorm.model._rules import (
     resolve_constraints,
     resolve_generated,
     validate_primary_key,
-    validate_schema_set,
 )
 from pgdorm.model._rules_constraints import validate_unlogged_table
 from pgdorm.model._table_builder import (
@@ -308,11 +306,6 @@ class Table(metaclass=TableMeta):
 
 
 type AnyTable = type[Table | TypeTable]
-
-
-def to_svg_erd(*tables: AnyTable, focus: Sequence[AnyTable] = ()) -> str:
-    validate_schema_set(tables)
-    return render_svg_erd([t._to_ir_spec() for t in tables], [t.__pg_table__ for t in focus])
 
 
 # Extensions live once per database; pgdorm installs them here so dropping an app schema

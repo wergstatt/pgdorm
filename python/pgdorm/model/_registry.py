@@ -2,10 +2,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Self
 
+from pgdorm._pgdorm import render_svg_erd
 from pgdorm.model._constraints import StiVariantInfo
 from pgdorm.model._ir_specs import TableIrSpec
 from pgdorm.model._rules import validate_schema_set
-from pgdorm.model._table import AnyTable, Table, to_svg_erd
+from pgdorm.model._table import AnyTable, Table
 from pgdorm.model._type_table import TypeTable
 from pgdorm.model._types import SchemaLintError
 
@@ -113,8 +114,8 @@ class FrozenRegistry:
     def __add__(self, other: RegistryItem) -> Registry:
         return _combine_registry(self, other)
 
-    def to_svg_erd(self) -> str:
-        return to_svg_erd(*(t for t in self.tables if not t.__pg_read_only__))
+    def to_svg_erd(self, *, focus: Sequence[AnyTable] = ()) -> str:
+        return to_svg_erd(self, focus=focus)
 
 
 def _freeze_table_hierarchy(root: type[Table]) -> None:
@@ -164,6 +165,9 @@ class Registry:
     def __add__(self, other: RegistryItem) -> Registry:
         return _combine_registry(self, other)
 
+    def to_svg_erd(self, *, focus: Sequence[AnyTable] = ()) -> str:
+        return to_svg_erd(self, focus=focus)
+
     def freeze(self) -> FrozenRegistry:
         """Freeze all registered tables into an immutable schema IR."""
         validate_schema_set(self._tables)
@@ -181,3 +185,22 @@ class Registry:
             ir_specs=tuple(ir_specs),
             _by_key=frozendict(by_key),
         )
+
+
+def _iter_erd_tables(targets: Sequence[RegistryItem]) -> tuple[AnyTable, ...]:
+    out: list[AnyTable] = []
+    for item in targets:
+        if isinstance(item, (Registry, FrozenRegistry)):
+            for tbl in item.tables:
+                if not tbl.__pg_read_only__ and tbl not in out:
+                    out.append(tbl)
+        elif item not in out:
+            out.append(item)
+    return tuple(out)
+
+
+def to_svg_erd(*targets: RegistryItem, focus: Sequence[AnyTable] = ()) -> str:
+    """Render an SVG entity-relationship diagram for tables and/or registries."""
+    tables = _iter_erd_tables(targets)
+    validate_schema_set(tables)
+    return render_svg_erd([t._to_ir_spec() for t in tables], [t.__pg_table__ for t in focus])
