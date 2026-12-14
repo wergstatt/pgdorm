@@ -8,11 +8,9 @@ from pgdorm.model import (
     Assign,
     ColBase,
     Create,
-    CtiSubtypeInfo,
     Expr,
     ExprBase,
     Patch,
-    PgValue,
     QueryBuildError,
     Table,
     UnsetType,
@@ -48,7 +46,6 @@ from pgdorm.query._select_cols import (
     UpdateValue,
     _and_preds,
     _FilterableReturningMixin,
-    _ReturningMixin,
     ensure_writable,
 )
 
@@ -511,11 +508,6 @@ class InsertMany[T: Table](_OnConflictMixin[T], Executable[T]):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class InsertSubtype[T: Table](_ReturningMixin[T], Executable[T]):
-    _values: tuple[tuple[str, PgValue | UnsetType], ...]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class _FilteredDmlMixin[T: Table](_FilterableReturningMixin[T]):
     _filter: Expr[bool] | None = None
     _allow_full_table_reason: str | None = None
@@ -581,17 +573,6 @@ def insert[T: Table](table: type[T]) -> Insert[T]:
     return Insert(_table=table)
 
 
-def insert_subtype[T: Table](table: type[T], **values: PgValue | UnsetType) -> InsertSubtype[T]:
-    ensure_writable(table, "INSERT into")
-    if not isinstance(table.__pg_inheritance__, CtiSubtypeInfo):
-        raise QueryBuildError(f"{table.__name__} is not a joined=True CTI subtype")
-    if unknown := sorted(set(values) - set(table.__pg_own_columns__)):
-        raise QueryBuildError(
-            f"Unknown or parent-owned columns for insert_subtype({table.__name__}): {unknown}"
-        )
-    return InsertSubtype(_table=table, _values=tuple(values.items()))
-
-
 def _build_insert_many[T: Table](
     table: type[T], instances: Sequence[object], *, by_name: bool, exclude: Sequence[ColBase | str]
 ) -> InsertMany[T]:
@@ -644,17 +625,9 @@ def delete[T: Table](table: type[T]) -> Delete[T]:
 
 
 def touched_stamp_columns(tbl: type[Table], *, skip: Container[str] = ()) -> tuple[str, ...]:
-    """`pg.updated_at()` columns an UPDATE of `tbl` re-stamps with `now()`.
-
-    Joined subtypes only touch their own columns; `skip` holds columns a MERGE arm maps itself.
-    """
-    own = (
-        set(tbl.__pg_own_columns__)
-        if isinstance(tbl.__pg_inheritance__, CtiSubtypeInfo)
-        else set(tbl.__pg_column_order__)
-    )
+    """`pg.updated_at()` columns an UPDATE of `tbl` re-stamps with `now()`."""
     return tuple(
         n
         for n in tbl.__pg_column_order__
-        if n in own and n not in skip and tbl.__pg_columns__[n].stamp == "updated"
+        if n not in skip and tbl.__pg_columns__[n].stamp == "updated"
     )

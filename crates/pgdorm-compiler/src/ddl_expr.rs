@@ -7,22 +7,13 @@ use pgdorm_ir::{
     RangeSubType, Value,
 };
 
-use crate::ast::{BinOp, Expr, JoinCondition, JoinKind, SelectStmt};
-use crate::ddl::qualify_table;
+use crate::ast::{BinOp, Expr};
 
 /// Compile a pure scalar/predicate `Expr` into canonical unqualified SQL for DDL contexts
 /// (`CHECK`, `CREATE INDEX ... WHERE`, `GENERATED ALWAYS AS`, `CREATE POLICY`).
 pub fn compile_ddl_expr(expr: &Expr) -> Result<String, IrError> {
     let mut out = String::with_capacity(64);
-    write_expr_inner(expr, 0, false, &mut out)?;
-    Ok(out)
-}
-
-/// Compile a typed `Expr` into canonical PL/pgSQL expression SQL (`NEW.<col>`, `OLD.<col>`,
-/// `TG_OP`, and correlated `EXISTS (SELECT ...)` subqueries).
-pub fn compile_plpgsql_expr(expr: &Expr) -> Result<String, IrError> {
-    let mut out = String::with_capacity(64);
-    write_expr_inner(expr, 0, true, &mut out)?;
+    write_expr_inner(expr, 0, &mut out)?;
     Ok(out)
 }
 
@@ -41,40 +32,10 @@ fn with_parens(
     Ok(())
 }
 
-fn write_column_ref(table: Option<&str>, name: &str, plpgsql: bool, out: &mut String) {
-    if plpgsql {
-        match table {
-            Some(t @ ("NEW" | "OLD")) => {
-                out.push_str(t);
-                out.push('.');
-                push_quoted_ident(out, name);
-                return;
-            }
-            Some("__plpgsql_var__") => {
-                out.push_str(name);
-                return;
-            }
-            Some(t) => {
-                push_quoted_ident(out, t);
-                out.push('.');
-                push_quoted_ident(out, name);
-                return;
-            }
-            None => {}
-        }
-    }
-    push_quoted_ident(out, name);
-}
-
-fn write_expr_inner(
-    expr: &Expr,
-    parent_prec: u8,
-    plpgsql: bool,
-    out: &mut String,
-) -> Result<(), IrError> {
+fn write_expr_inner(expr: &Expr, parent_prec: u8, out: &mut String) -> Result<(), IrError> {
     match expr {
-        Expr::Column { table, name } => {
-            write_column_ref(table.as_deref(), name, plpgsql, out);
+        Expr::Column { name, .. } => {
+            push_quoted_ident(out, name);
             Ok(())
         }
         Expr::Param { value, pg_type } => write_ddl_value(value, Some(pg_type), out),
@@ -84,21 +45,21 @@ fn write_expr_inner(
         }
         Expr::UnaryMinus(inner) => with_parens(9 < parent_prec, out, |out| {
             out.push('-');
-            write_expr_inner(inner, 10, plpgsql, out)
+            write_expr_inner(inner, 10, out)
         }),
         Expr::InList {
             expr: inner,
             list,
             negated,
         } => with_parens(4 < parent_prec, out, |out| {
-            write_expr_inner(inner, 5, plpgsql, out)?;
+            write_expr_inner(inner, 5, out)?;
             out.push_str(if *negated { " NOT IN (" } else { " IN (" });
-            write_sep(list, plpgsql, out)?;
+            write_sep(list, out)?;
             out.push(')');
             Ok(())
         }),
         Expr::Binary { left, op, right } => {
-            write_ddl_binary_inner(left, *op, right, parent_prec, plpgsql, out)
+            write_ddl_binary_inner(left, *op, right, parent_prec, out)
         }
         Expr::EqAny {
             expr: inner,
@@ -116,17 +77,15 @@ fn write_expr_inner(
                 " = ANY ("
             };
             with_parens(4 < parent_prec, out, |out| {
-                write_expr_inner(inner, 5, plpgsql, out)?;
+                write_expr_inner(inner, 5, out)?;
                 out.push_str(op);
                 write_ddl_array(elem_type, values, out)?;
                 out.push(')');
                 Ok(())
             })
         }
-        Expr::Case { whens, else_expr } => {
-            write_ddl_case(whens, else_expr.as_deref(), plpgsql, out)
-        }
-        Expr::Tuple(items) => with_parens(true, out, |out| write_sep(items, plpgsql, out)),
+        Expr::Case { whens, else_expr } => write_ddl_case(whens, else_expr.as_deref(), out),
+        Expr::Tuple(items) => with_parens(true, out, |out| write_sep(items, out)),
         Expr::Func(func) => {
             if func.distinct
                 || !func.order_by.is_empty()
@@ -139,7 +98,7 @@ fn write_expr_inner(
                 ));
             }
             out.push_str(func.name.as_str());
-            with_parens(true, out, |out| write_sep(&func.args, plpgsql, out))
+            with_parens(true, out, |out| write_sep(&func.args, out))
         }
         Expr::ParamSlot { .. } | Expr::EqAnySlot { .. } => Err(ddl_err(
             "parameter slots ($N) are not valid in DDL expressions",
@@ -150,28 +109,14 @@ fn write_expr_inner(
         Expr::TableRow(_) | Expr::Star | Expr::QualifiedStar(_) => Err(ddl_err(
             "whole-row or * references are not valid in DDL expressions",
         )),
-        Expr::Exists { subquery, negated } if plpgsql => {
-            if *negated {
-                out.push_str("NOT ");
-            }
-            out.push_str("EXISTS (");
-            write_plpgsql_subquery(subquery, out)?;
-            out.push(')');
-            Ok(())
-        }
         Expr::Exists { .. } | Expr::InSubquery { .. } | Expr::ScalarSubquery(_) => {
             Err(ddl_err("subqueries are not valid in DDL expressions"))
         }
-        _ => write_ddl_predicate(expr, parent_prec, plpgsql, out),
+        _ => write_ddl_predicate(expr, parent_prec, out),
     }
 }
 
-fn write_ddl_predicate(
-    expr: &Expr,
-    parent_prec: u8,
-    plpgsql: bool,
-    out: &mut String,
-) -> Result<(), IrError> {
+fn write_ddl_predicate(expr: &Expr, parent_prec: u8, out: &mut String) -> Result<(), IrError> {
     match expr {
         Expr::Between {
             expr,
@@ -179,22 +124,22 @@ fn write_ddl_predicate(
             high,
             negated,
         } => with_parens(5 < parent_prec, out, |out| {
-            write_expr_inner(expr, 6, plpgsql, out)?;
+            write_expr_inner(expr, 6, out)?;
             out.push_str(if *negated {
                 " NOT BETWEEN "
             } else {
                 " BETWEEN "
             });
-            write_expr_inner(low, 6, plpgsql, out)?;
+            write_expr_inner(low, 6, out)?;
             out.push_str(" AND ");
-            write_expr_inner(high, 6, plpgsql, out)
+            write_expr_inner(high, 6, out)
         }),
         Expr::IsBool {
             expr,
             expected,
             negated,
         } => with_parens(3 < parent_prec, out, |out| {
-            write_expr_inner(expr, 4, plpgsql, out)?;
+            write_expr_inner(expr, 4, out)?;
             out.push_str(match (expected, negated) {
                 (true, false) => " IS TRUE",
                 (false, false) => " IS FALSE",
@@ -204,18 +149,18 @@ fn write_ddl_predicate(
             Ok(())
         }),
         Expr::Collate { expr, collation } => with_parens(9 < parent_prec, out, |out| {
-            write_expr_inner(expr, 9, plpgsql, out)?;
+            write_expr_inner(expr, 9, out)?;
             out.push_str(" COLLATE ");
             push_quoted_ident(out, collation);
             Ok(())
         }),
         Expr::AtTimeZone { expr, tz } => with_parens(9 < parent_prec, out, |out| {
-            write_expr_inner(expr, 9, plpgsql, out)?;
+            write_expr_inner(expr, 9, out)?;
             out.push_str(" AT TIME ZONE ");
-            write_expr_inner(tz, 9, plpgsql, out)
+            write_expr_inner(tz, 9, out)
         }),
         Expr::IsNull(inner) | Expr::IsNotNull(inner) => {
-            write_expr_inner(inner, 4, plpgsql, out)?;
+            write_expr_inner(inner, 4, out)?;
             out.push_str(if matches!(expr, Expr::IsNull(_)) {
                 " IS NULL"
             } else {
@@ -225,11 +170,11 @@ fn write_ddl_predicate(
         }
         Expr::Not(inner) => {
             out.push_str("NOT ");
-            with_parens(true, out, |out| write_expr_inner(inner, 0, plpgsql, out))
+            with_parens(true, out, |out| write_expr_inner(inner, 0, out))
         }
         Expr::Cast { expr, pg_type } => {
             out.push_str("cast(");
-            write_expr_inner(expr, 0, plpgsql, out)?;
+            write_expr_inner(expr, 0, out)?;
             out.push_str(" AS ");
             out.push_str(&pg_type.sql_name());
             out.push(')');
@@ -239,7 +184,7 @@ fn write_ddl_predicate(
             out.push_str("extract(");
             out.push_str(field.as_sql());
             out.push_str(" FROM ");
-            write_expr_inner(source, 0, plpgsql, out)?;
+            write_expr_inner(source, 0, out)?;
             out.push(')');
             Ok(())
         }
@@ -259,7 +204,6 @@ fn write_ddl_binary_inner(
     op: BinOp,
     right: &Expr,
     parent_prec: u8,
-    plpgsql: bool,
     out: &mut String,
 ) -> Result<(), IrError> {
     let prec = op.precedence();
@@ -272,135 +216,50 @@ fn write_ddl_binary_inner(
     with_parens(prec < parent_prec, out, |out| {
         if bool_op {
             with_parens(needs_bool_operand_parens(left), out, |out| {
-                write_expr_inner(left, 0, plpgsql, out)
+                write_expr_inner(left, 0, out)
             })?;
         } else {
-            write_expr_inner(left, left_prec, plpgsql, out)?;
+            write_expr_inner(left, left_prec, out)?;
         }
         out.push(' ');
         out.push_str(op.as_sql());
         out.push(' ');
-        if matches!(op, BinOp::JsonPathExists) {
-            out.push_str("cast(");
-            write_expr_inner(right, 0, plpgsql, out)?;
-            out.push_str(" AS JSONPATH)");
-            Ok(())
-        } else if bool_op {
+        if bool_op {
             with_parens(needs_bool_operand_parens(right), out, |out| {
-                write_expr_inner(right, 0, plpgsql, out)
+                write_expr_inner(right, 0, out)
             })
         } else {
-            write_expr_inner(right, prec + 1, plpgsql, out)
+            write_expr_inner(right, prec + 1, out)
         }
     })
-}
-
-fn write_plpgsql_subquery(subquery: &SelectStmt, out: &mut String) -> Result<(), IrError> {
-    out.push_str("SELECT 1 FROM ");
-    out.push_str(&qualify_table(subquery.schema.as_deref(), &subquery.table));
-    if let Some(alias) = &subquery.table_alias {
-        out.push_str(" AS ");
-        push_quoted_ident(out, alias);
-    }
-    for j in &subquery.joins {
-        out.push(' ');
-        out.push_str(
-            if matches!(j.kind, JoinKind::Cross) && j.extra_filter.is_some() {
-                "JOIN"
-            } else {
-                j.kind.as_sql()
-            },
-        );
-        out.push(' ');
-        out.push_str(&qualify_table(
-            j.schema.as_deref().or(subquery.schema.as_deref()),
-            &j.table,
-        ));
-        if let Some(alias) = &j.alias {
-            out.push_str(" AS ");
-            push_quoted_ident(out, alias);
-        }
-        match &j.condition {
-            JoinCondition::Using(cols) => {
-                out.push_str(" USING (");
-                for (i, c) in cols.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(", ");
-                    }
-                    push_quoted_ident(out, c);
-                }
-                out.push(')');
-            }
-            JoinCondition::On(pairs) => {
-                out.push_str(" ON ");
-                for (i, (lt, lc, rt, rc)) in pairs.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(" AND ");
-                    }
-                    push_quoted_ident(out, lt);
-                    out.push('.');
-                    push_quoted_ident(out, lc);
-                    out.push_str(" = ");
-                    push_quoted_ident(out, rt);
-                    out.push('.');
-                    push_quoted_ident(out, rc);
-                }
-                if let Some(extra) = &j.extra_filter {
-                    out.push_str(" AND ");
-                    write_expr_inner(extra, 2, true, out)?;
-                }
-            }
-            JoinCondition::OnExpr(expr) => {
-                out.push_str(" ON ");
-                let prec = if j.extra_filter.is_some() { 2 } else { 0 };
-                write_expr_inner(expr, prec, true, out)?;
-                if let Some(extra) = &j.extra_filter {
-                    out.push_str(" AND ");
-                    write_expr_inner(extra, 2, true, out)?;
-                }
-            }
-            JoinCondition::None => {
-                if let Some(extra) = &j.extra_filter {
-                    out.push_str(" ON ");
-                    write_expr_inner(extra, 0, true, out)?;
-                }
-            }
-        }
-    }
-    if let Some(pred) = &subquery.filter {
-        out.push_str(" WHERE ");
-        write_expr_inner(pred, 0, true, out)?;
-    }
-    Ok(())
 }
 
 fn write_ddl_case(
     whens: &[(Expr, Expr)],
     else_expr: Option<&Expr>,
-    plpgsql: bool,
     out: &mut String,
 ) -> Result<(), IrError> {
     out.push_str("CASE");
     for (cond, res) in whens {
         out.push_str(" WHEN ");
-        write_expr_inner(cond, 0, plpgsql, out)?;
+        write_expr_inner(cond, 0, out)?;
         out.push_str(" THEN ");
-        write_expr_inner(res, 0, plpgsql, out)?;
+        write_expr_inner(res, 0, out)?;
     }
     if let Some(el) = else_expr {
         out.push_str(" ELSE ");
-        write_expr_inner(el, 0, plpgsql, out)?;
+        write_expr_inner(el, 0, out)?;
     }
     out.push_str(" END");
     Ok(())
 }
 
-fn write_sep(items: &[Expr], plpgsql: bool, out: &mut String) -> Result<(), IrError> {
+fn write_sep(items: &[Expr], out: &mut String) -> Result<(), IrError> {
     for (idx, item) in items.iter().enumerate() {
         if idx > 0 {
             out.push_str(", ");
         }
-        write_expr_inner(item, 0, plpgsql, out)?;
+        write_expr_inner(item, 0, out)?;
     }
     Ok(())
 }

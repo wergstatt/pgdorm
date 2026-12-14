@@ -47,13 +47,11 @@ from pgdorm.query._dml import (
     Insert,
     InsertFromSelect,
     InsertMany,
-    InsertSubtype,
     Merge,
     Update,
     delete,
     insert,
     insert_many,
-    insert_subtype,
     merge,
     update,
 )
@@ -119,13 +117,7 @@ from pgdorm.query._select_cols import (
 )
 
 type DmlStatement[T: Table = Table, S: Table = Table] = (
-    Insert[T]
-    | InsertFromSelect[T]
-    | InsertMany[T]
-    | InsertSubtype[T]
-    | Update[T]
-    | Delete[T]
-    | Merge[T, S]
+    Insert[T] | InsertFromSelect[T] | InsertMany[T] | Update[T] | Delete[T] | Merge[T, S]
 )
 type Statement[T: Table = Table, S: Table = Table, RetT = T] = Select[RetT] | DmlStatement[T, S]
 
@@ -145,7 +137,6 @@ __all__ = [
     "Insert",
     "InsertFromSelect",
     "InsertMany",
-    "InsertSubtype",
     "JoinLintError",
     "LateralSubquery",
     "Merge",
@@ -207,7 +198,6 @@ __all__ = [
     "in_subquery",
     "insert",
     "insert_many",
-    "insert_subtype",
     "intersect",
     "jsonb_agg",
     "lag",

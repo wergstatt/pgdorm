@@ -3,11 +3,13 @@ import pytest
 import pgdorm as pg
 from tests.test_support.dorm import (
     Booking,
-    CleaningTask,
     Dormitory,
     Guest,
+    GuestReviewArchive,
+    RatePlan,
     Region,
     Room,
+    StayQuote,
     Task,
 )
 
@@ -74,13 +76,11 @@ def test_semi_join_reverse_direction_via_on_multihop_composite_and_alias() -> No
     )
     assert "task.room_id = room.room_id" in q_hop.sql
 
-    # Composite FK correlation: a cleaning task matches its task on (task_id, task_kind_type_id)
-    q_comp = pg.compile(
-        pg.select(Task).semi_join(CleaningTask).allow_seq_scan(reason="tiny chore table")
-    )
+    # Composite FK correlation: a stay quote matches its rate plan on (dormitory_id, rate_plan_id)
+    q_comp = pg.compile(pg.select(RatePlan).semi_join(StayQuote))
     assert (
-        "cleaning_task.task_id = task.task_id "
-        "AND cleaning_task.task_kind_type_id = task.task_kind_type_id"
+        "stay_quote.dormitory_id = rate_plan.dormitory_id "
+        "AND stay_quote.rate_plan_id = rate_plan.rate_plan_id"
     ) in q_comp.sql
 
     # CTE target is rejected with TypeError
@@ -100,15 +100,15 @@ def test_semi_join_reverse_direction_via_on_multihop_composite_and_alias() -> No
 
 @pytest.mark.unit
 def test_semi_join_enforces_fk_index_lint_and_chaining() -> None:
-    # cleaning_task's composite FK to task is only covered by its single-column primary key.
+    # GuestReviewArchive intentionally omits the FK index on guest_id.
     with pytest.raises(pg.JoinLintError, match="unindexed FK"):
-        pg.compile(pg.select(Task).semi_join(CleaningTask))
+        pg.compile(pg.select(Guest).semi_join(GuestReviewArchive))
 
     q_ok = pg.compile(
-        pg.select(Task)
-        .semi_join(CleaningTask)
-        .anti_join(Room, where=Room.out_of_service.is_true())
-        .allow_seq_scan(reason="tiny chore table")
+        pg.select(Guest)
+        .semi_join(GuestReviewArchive)
+        .anti_join(Booking)
+        .allow_seq_scan(reason="cold archive audit")
     )
-    assert "EXISTS (\n  SELECT 1\n  FROM ops.cleaning_task" in q_ok.sql
-    assert "NOT EXISTS (\n  SELECT 1\n  FROM ops.room" in q_ok.sql
+    assert "EXISTS (\n  SELECT 1\n  FROM desk.guest_review_archive" in q_ok.sql
+    assert "NOT EXISTS (\n  SELECT 1\n  FROM desk.booking" in q_ok.sql

@@ -1,19 +1,12 @@
 //! Sealed PyO3 DDL handle (`RustCompiledDdl`) — Python cannot pass raw SQL strings to `execute_ddl`.
 
-mod objects;
 pub(crate) mod specs;
 
-use pgdorm_compiler::{
-    compile_create_extension, compile_ddl,
-    ddl_ops::{CommentTarget, SequenceDataType},
-    CompileError, DdlStmt,
-};
-use pyo3::exceptions::PyValueError;
+use pgdorm_compiler::{compile_create_extension, compile_ddl, DdlStmt};
 use pyo3::prelude::*;
 
 use crate::query::PyCompiledQuery;
 use crate::schema::PyTableIrSpec;
-use objects::*;
 use specs::*;
 
 #[pyclass(name = "RustCompiledDdl", frozen, from_py_object)]
@@ -27,7 +20,7 @@ impl PyCompiledDdl {
     pub(crate) fn from_stmt(stmt: &DdlStmt) -> Self {
         Self {
             sql: compile_ddl(stmt),
-            requires_pg19: matches!(stmt, DdlStmt::RepackTable { .. }),
+            requires_pg19: false,
         }
     }
 }
@@ -77,31 +70,6 @@ impl PyCompiledDdl {
             table: t,
             column: c,
             expr_sql,
-        })
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (schema, table, column, seq_options=None))]
-    fn add_column_identity(
-        schema: String,
-        table: String,
-        column: String,
-        seq_options: Option<PyIdentitySeqOptions>,
-    ) -> Self {
-        Self::from_stmt(&DdlStmt::AddColumnIdentity {
-            schema,
-            table,
-            column,
-            options: seq_options.map(Into::into),
-        })
-    }
-
-    #[staticmethod]
-    fn drop_column_identity(schema: String, table: String, column: String) -> Self {
-        Self::from_stmt(&DdlStmt::DropColumnIdentity {
-            schema,
-            table,
-            column,
         })
     }
 
@@ -391,16 +359,6 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn restart_identity(schema: String, table: String, column: String, start_with: i64) -> Self {
-        Self::from_stmt(&DdlStmt::RestartIdentity {
-            schema,
-            table,
-            column,
-            start_with,
-        })
-    }
-
-    #[staticmethod]
     fn drop_constraint(schema: String, table: String, name: String) -> Self {
         Self::from_stmt(&DdlStmt::DropConstraint {
             schema,
@@ -461,17 +419,6 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn repack_table(spec: PyRepackTableSpec) -> Self {
-        Self::from_stmt(&DdlStmt::RepackTable {
-            schema: spec.schema,
-            table: spec.table,
-            using_index: spec.using_index,
-            concurrently: spec.concurrently,
-            analyze: spec.analyze,
-        })
-    }
-
-    #[staticmethod]
     #[pyo3(signature = (schema, table, force=false))]
     fn enable_rls(schema: String, table: String, force: bool) -> Self {
         Self::from_stmt(&DdlStmt::EnableRls {
@@ -508,249 +455,8 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn grant_schema(schema: String, role: String, scope: &str) -> PyResult<Self> {
-        Ok(Self::from_stmt(&DdlStmt::GrantSchema {
-            schema,
-            role,
-            scope: parse_grant_scope(scope)?,
-        }))
-    }
-
-    #[staticmethod]
-    fn revoke_schema(schema: String, role: String, scope: &str) -> PyResult<Self> {
-        Ok(Self::from_stmt(&DdlStmt::RevokeSchema {
-            schema,
-            role,
-            scope: parse_grant_scope(scope)?,
-        }))
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (schema, name, data_type="bigint", if_not_exists=true))]
-    fn create_sequence(
-        schema: String,
-        name: String,
-        data_type: &str,
-        if_not_exists: bool,
-    ) -> PyResult<Self> {
-        let data_type: SequenceDataType = data_type
-            .parse()
-            .map_err(|e: CompileError| PyValueError::new_err(e.to_string()))?;
-        Ok(Self::from_stmt(&DdlStmt::CreateSequence {
-            schema,
-            name,
-            data_type,
-            if_not_exists,
-        }))
-    }
-
-    #[staticmethod]
-    fn alter_sequence_owned_by(s: String, n: String, ts: String, t: String, c: String) -> Self {
-        Self::from_stmt(&DdlStmt::AlterSequenceOwnedBy {
-            schema: s,
-            name: n,
-            table_schema: ts,
-            table: t,
-            column: c,
-        })
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (schema, name, if_exists=true))]
-    fn drop_sequence(schema: String, name: String, if_exists: bool) -> Self {
-        Self::from_stmt(&DdlStmt::DropSequence {
-            schema,
-            name,
-            if_exists,
-        })
-    }
-
-    #[staticmethod]
-    fn set_table_persistence(s: String, t: String, unlogged: bool) -> Self {
-        Self::from_stmt(&DdlStmt::SetTablePersistence {
-            schema: s,
-            table: t,
-            unlogged,
-        })
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (kind, s, t=None, col=None, comment=None))]
-    fn set_comment(
-        kind: &str,
-        s: String,
-        t: Option<String>,
-        col: Option<String>,
-        comment: Option<String>,
-    ) -> PyResult<Self> {
-        ddl_set_comment(kind, s, t, col, comment)
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (schema, name, query_sql, or_replace=true))]
-    fn create_view(schema: String, name: String, query_sql: String, or_replace: bool) -> Self {
-        Self::from_stmt(&DdlStmt::CreateView {
-            schema,
-            name,
-            query_sql,
-            or_replace,
-        })
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (schema, name, if_exists=true, cascade=false))]
-    fn drop_view(schema: String, name: String, if_exists: bool, cascade: bool) -> Self {
-        Self::from_stmt(&DdlStmt::DropView {
-            schema,
-            name,
-            if_exists,
-            cascade,
-        })
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (schema, name, query_sql, with_data=true, if_not_exists=false))]
-    fn create_materialized_view(
-        schema: String,
-        name: String,
-        query_sql: String,
-        with_data: bool,
-        if_not_exists: bool,
-    ) -> Self {
-        Self::from_stmt(&DdlStmt::CreateMaterializedView {
-            schema,
-            name,
-            query_sql,
-            with_data,
-            if_not_exists,
-        })
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (schema, name, concurrently=false, with_data=true))]
-    fn refresh_materialized_view(
-        schema: String,
-        name: String,
-        concurrently: bool,
-        with_data: bool,
-    ) -> Self {
-        Self::from_stmt(&DdlStmt::RefreshMaterializedView {
-            schema,
-            name,
-            concurrently,
-            with_data,
-        })
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (schema, name, if_exists=true, cascade=false))]
-    fn drop_materialized_view(
-        schema: String,
-        name: String,
-        if_exists: bool,
-        cascade: bool,
-    ) -> Self {
-        Self::from_stmt(&DdlStmt::DropMaterializedView {
-            schema,
-            name,
-            if_exists,
-            cascade,
-        })
-    }
-
-    #[staticmethod]
-    fn create_function(spec: PyCreateFunctionSpec) -> PyResult<Self> {
-        ddl_create_function(spec)
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (schema, name, arg_types, if_exists=true, cascade=false))]
-    fn drop_function(
-        schema: String,
-        name: String,
-        arg_types: Vec<String>,
-        if_exists: bool,
-        cascade: bool,
-    ) -> Self {
-        Self::from_stmt(&DdlStmt::DropFunction {
-            schema,
-            name,
-            arg_types,
-            if_exists,
-            cascade,
-        })
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (schema, name, arg_types, comment=None))]
-    fn set_function_comment(
-        schema: String,
-        name: String,
-        arg_types: Vec<String>,
-        comment: Option<String>,
-    ) -> Self {
-        Self::from_stmt(&DdlStmt::SetComment {
-            target: CommentTarget::Function {
-                schema,
-                name,
-                arg_types,
-            },
-            comment,
-        })
-    }
-
-    #[staticmethod]
-    fn legacy_routine(sql: String) -> PyResult<Self> {
-        ddl_legacy_routine(sql)
-    }
-
-    #[staticmethod]
-    fn backfill_enum_fk(spec: PyBackfillEnumFkSpec) -> Self {
-        Self::from_stmt(&DdlStmt::BackfillEnumFk { spec: spec.into() })
-    }
-
-    #[staticmethod]
     fn deallocate_all() -> Self {
         Self::from_stmt(&DdlStmt::DeallocateAll)
-    }
-
-    #[staticmethod]
-    fn create_trigger_function(spec: PyCreateTriggerFunctionSpec) -> PyResult<Self> {
-        ddl_create_trigger_function(spec)
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (schema, name, if_exists=true, cascade=false))]
-    fn drop_trigger_function(schema: String, name: String, if_exists: bool, cascade: bool) -> Self {
-        Self::from_stmt(&DdlStmt::DropTriggerFunction {
-            schema,
-            name,
-            if_exists,
-            cascade,
-        })
-    }
-
-    #[staticmethod]
-    fn create_trigger(spec: PyCreateTriggerSpec) -> PyResult<Self> {
-        ddl_create_trigger(spec)
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (schema, table, name, if_exists=true, cascade=false))]
-    fn drop_trigger(
-        schema: String,
-        table: String,
-        name: String,
-        if_exists: bool,
-        cascade: bool,
-    ) -> Self {
-        Self::from_stmt(&DdlStmt::DropTrigger {
-            schema,
-            table,
-            name,
-            if_exists,
-            cascade,
-        })
     }
 }
 

@@ -29,6 +29,7 @@ from repo_lint_rules import (
     check_imports,
     check_indented_sql,
     check_no_internal_typed_dict,
+    check_no_json_table_columns,
     check_raw_sql_ast,
     check_redundant_asyncio_mark,
     check_str_subscript,
@@ -104,6 +105,7 @@ def lint_file_issues(
     check_ffi_arity(tree, rel, cfg.ffi_call_arity, issues)
     check_redundant_asyncio_mark(tree, rel, issues)
     check_no_internal_typed_dict(tree, rel, issues)
+    check_no_json_table_columns(tree, rel, issues)
     casts = check_typing_boundaries(tree, text.splitlines(), rel, issues)
     return issues, casts
 

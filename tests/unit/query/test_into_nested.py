@@ -472,16 +472,17 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
     with pytest.raises(pg.QueryBuildError, match="which is not a Dormitory"):
         pg.select(Booking).join(Lead, via=Booking.primary_guest_id).into(_WrongAliasType)
 
-    # CTI subtype expansion (including aliased subtype parent qualifier) & exact-class Task match.
+    # STI subtype expansion (including aliased subtype) & exact-class Task match.
     CT = CleaningTask.alias("ct")
 
     class _RoomCleaning(BaseModel):
         room: Room
         cleaning: CleaningTask | None
 
-    cti_sql = pg.compile(pg.select(Room).left_join(CT).into(_RoomCleaning)).sql
-    assert "ct.extra_towels" in cti_sql
-    assert "ct__task.summary" in cti_sql
+    sti_sql = pg.compile(pg.select(Room).left_join(CT).into(_RoomCleaning)).sql
+    assert "ct.extra_towels" in sti_sql
+    assert "ct.summary" in sti_sql
+    assert "ct.task_kind_type_id = $1" in sti_sql
 
     class _RoomBaseTask(BaseModel):
         room: Room
@@ -489,7 +490,8 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
 
     base_task_sql = pg.compile(pg.select(Room).left_join(CleaningTask).into(_RoomBaseTask)).sql
     assert "task.summary" in base_task_sql
-    assert "cleaning_task.extra_towels" not in base_task_sql
+    assert "task.extra_towels" in base_task_sql
+    assert "task.requires_welder" not in base_task_sql
 
     # Chained INNER JOIN after LEFT JOIN propagates nullability (UsingJoin, OnJoin, & OnExprJoin),
     # while independent INNER JOIN onto a non-null table stays non-optional even when an earlier
@@ -755,22 +757,12 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         ).sql
     )
 
-    # Scalar array/jsonb column on DoorEvent (`tags: list[str]`) is NOT treated as nested include
+    # Scalar array column on DoorEvent (`tags: list[str]`) is NOT treated as nested include
     class _DoorFlat(BaseModel):
         door_event_id: int
         tags: list[str]
 
     assert "door_event_id, tags" in pg.compile(pg.select(DoorEvent).into(_DoorFlat)).sql
-
-    # Scalar JSONB column whose annotation is list[Dto] without matching include stays scalar
-    class _PrefItem(BaseModel):
-        k: str
-
-    class _GuestWithJsonList(BaseModel):
-        guest_id: int
-        preferences: list[_PrefItem]
-
-    assert "preferences" in pg.compile(pg.select(Guest).into(_GuestWithJsonList)).sql
 
     # Missing include errors
     with pytest.raises(pg.QueryBuildError, match=r"does not match any \.include"):

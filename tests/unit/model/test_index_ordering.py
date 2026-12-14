@@ -13,7 +13,7 @@ from tests.test_support.dorm import Dormitory
 
 def test_index_sort_orders_from_static_helpers_and_cols() -> None:
     class AuditEvent(pg.Table, schema="public"):
-        audit_event_id: pg.Col[int] = pg.pk(default=pg.identity())
+        audit_event_id: pg.Col[int] = pg.pk()
         tenant_id: pg.Col[int] = pg.col()
         created_at: pg.Col[str] = pg.col()
         recorded_at: pg.Col[str] = pg.col()
@@ -45,7 +45,7 @@ def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:
     with pytest.raises(pg.SchemaLintError, match="only accepts column references"):
 
         class BadExprIndex(pg.Table, schema="public"):
-            bad_expr_index_id: pg.Col[int] = pg.pk(default=pg.identity())
+            bad_expr_index_id: pg.Col[int] = pg.pk()
             recorded_at: pg.Col[str] = pg.col()
 
             @classmethod
@@ -55,7 +55,7 @@ def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:
     with pytest.raises(pg.SchemaLintError, match="unknown column"):
 
         class ForeignOrderSpecIndex(pg.Table, schema="public"):
-            foreign_order_spec_index_id: pg.Col[int] = pg.pk(default=pg.identity())
+            foreign_order_spec_index_id: pg.Col[int] = pg.pk()
             other_col: pg.Col[str] = pg.col()
 
             @classmethod
@@ -65,7 +65,7 @@ def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:
     with pytest.raises(ValueError, match="nulls_first=True and nulls_last=True"):
 
         class BadMetric(pg.Table, schema="public"):
-            bad_metric_id: pg.Col[int] = pg.pk(default=pg.identity())
+            bad_metric_id: pg.Col[int] = pg.pk()
             recorded_at: pg.Col[str] = pg.col()
 
             @classmethod
@@ -99,7 +99,7 @@ def test_auto_ix_ident_opclass_and_method_non_collision() -> None:
     ):
 
         class DupIdxTable(pg.Table, schema="public"):
-            dup_idx_table_id: pg.Col[int] = pg.pk(default=pg.identity())
+            dup_idx_table_id: pg.Col[int] = pg.pk()
             code: pg.Col[str] = pg.col()
 
             @classmethod

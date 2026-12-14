@@ -244,7 +244,7 @@ def test_pipe_combinators_funcs_grouping_and_operators() -> None:
                 filter=GuestReview.guest_id > 0,
             ),
             pg.string_agg(GuestReview.title, ",", order_by=[GuestReview.guest_review_id.asc()]),
-            pg.jsonb_agg(GuestReview.meta, order_by=[GuestReview.guest_review_id.asc()]),
+            pg.jsonb_agg(pg.to_jsonb(GuestReview), order_by=[GuestReview.guest_review_id.asc()]),
             pg.bool_and(GuestReview.guest_id > 0),
             pg.bool_or(GuestReview.guest_id > 10),
             pg.percentile_cont(0.5, order_by=GuestReview.guest_id),
@@ -287,16 +287,10 @@ def test_pipe_combinators_funcs_grouping_and_operators() -> None:
             GuestReview.title.iregex("^RUN"),
             GuestReview.title.not_regex("^bad"),
             GuestReview.title.not_iregex("^BAD"),
-            GuestReview.meta.json_path_text("meta", "env") == "prod",
-            GuestReview.meta.json_has_any_key(["a", "b"]),
-            GuestReview.meta.json_has_all_keys(["a", "b"]),
-            GuestReview.meta.json_delete("tmp") == GuestReview.meta.json_delete(0),
-            GuestReview.meta.json_delete_path(["a", "b"]).is_not_null(),
-            GuestReview.meta.contained_by({"a": 1}),
         )
     )
     osql = pg.compile(ops_q).sql
-    for op in ("NOT ILIKE", " ~ ", " ~* ", " !~ ", " !~* ", "#>>", "?|", "?&", " - ", "#-", "<@"):
+    for op in ("NOT ILIKE", " ~ ", " ~* ", " !~ ", " !~* "):
         assert op in osql
 
     with pytest.raises(pg.QueryBuildError, match="at least two"):

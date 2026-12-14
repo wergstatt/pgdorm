@@ -192,7 +192,7 @@ class Trace:
             details = "; ".join(f"{p.count}x {p.op_tag or p.sql.splitlines()[0]}" for p in patterns)
             msg = (
                 f"Detected N+1 query pattern ({details}). "
-                "Use pool.pipeline(), pool.split_load(), or col.in_any(...) (= ANY($1))."
+                "Use pool.pipeline(), Select.include(...), or col.in_any(...) (= ANY($1))."
             )
             raise AssertionError(msg)
 

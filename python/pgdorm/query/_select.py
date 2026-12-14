@@ -35,7 +35,6 @@ from pgdorm.query._joins import (
 from pgdorm.query._lateral import (
     LateralSubquery,
     build_cte_join,
-    build_cti_joins,
     build_lateral_join,
     build_selected_exprs,
     build_semi_join,
@@ -440,7 +439,6 @@ def select(table: AnyTable | CteTarget | UnnestSource, *extra: object) -> Select
         return Select(
             _source=TableSource(table=base_table, alias=table_alias),
             _projection=_ALL_TABLE_COLS,
-            _joins=build_cti_joins(base_table, table_alias),
         )
     match table:
         case CteTarget():

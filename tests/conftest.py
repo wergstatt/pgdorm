@@ -15,8 +15,6 @@ from testcontainers.core.network import Network
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 import pgdorm as pg
-import pgdorm.migrate as pgm
-import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.testing import (
     PG18_IMAGE,
     PgContainerInfo,
@@ -24,6 +22,8 @@ from pgdorm.testing import (
     make_syrupy_extension,
     postgres_container,
 )
+lazy import pgdorm.migrate as pgm
+lazy import pgdorm.migrate._catalog as pgm_catalog
 
 pytest_plugins = ["tests.test_support.fixtures"]
 

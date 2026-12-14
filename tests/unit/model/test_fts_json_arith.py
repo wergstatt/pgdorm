@@ -7,7 +7,7 @@ import pgdorm as pg
 
 
 class Article(pg.Table, schema="public"):
-    article_id: pg.Col[int] = pg.pk(default=pg.identity())
+    article_id: pg.Col[int] = pg.pk()
     title: pg.Col[str] = pg.col()
     price: pg.Col[Decimal] = pg.col()
     rating: pg.Col[float] = pg.col()
@@ -15,10 +15,8 @@ class Article(pg.Table, schema="public"):
     published_on: pg.Col[date] = pg.col()
     created_at: pg.Col[datetime] = pg.col()
     duration: pg.Col[timedelta] = pg.col()
-    meta: pg.Col[pg.Jsonb[pg.JsonObject]] = pg.col()
     search_vec: pg.Col[pg.TsVector] = pg.col()
     saved_query: pg.Col[pg.TsQuery | None] = pg.col(default=None)
-    saved_path: pg.Col[pg.JsonPath | None] = pg.col(default=None)
 
 
 def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
@@ -103,7 +101,7 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
     assert "views <= $3" in q_cmp.sql
 
 
-def test_json_object_and_sql_json_path_helpers() -> None:
+def test_json_object_helper() -> None:
     empty_q = pg.compile(pg.select_expr(pg.json_object()))
     assert empty_q.sql == "SELECT json_build_object()"
 
@@ -118,28 +116,6 @@ def test_json_object_and_sql_json_path_helpers() -> None:
     assert "cast(jsonb_build_object(" in chunked_q.sql
     assert " || jsonb_build_object(" in chunked_q.sql
     assert " AS JSON)" in chunked_q.sql
-
-    # jsonpath cast + jsonb_path_* helpers
-    cast_path = pg.cast(pg.lit("$.items[*]"), "jsonpath")
-    q_path = pg.compile(
-        pg.select(Article)
-        .columns(
-            pg.jsonb_path_query_array(Article.meta, "$.tags[*]"),
-            pg.jsonb_path_query_first(Article.meta, cast_path, vars={"min": 1}, silent=True),
-            pg.jsonb_path_query_first(Article.meta, "$.x", silent=False),
-            pg.jsonb_path_query_array(Article.meta, "$.y", vars=pg.lit({"k": 2})),
-        )
-        .where(
-            pg.jsonb_path_exists(Article.meta, "$.active")
-            & pg.jsonb_path_match(Article.meta, "$.score > $min", vars={"min": 5})
-        )
-    )
-    assert "jsonb_path_query_array(" in q_path.sql
-    assert "jsonb_path_query_first(" in q_path.sql
-    assert "jsonb_path_exists(" in q_path.sql
-    assert "jsonb_path_match(" in q_path.sql
-    assert "cast($2 AS JSONPATH)" in q_path.sql
-    assert "JSONPATH" in q_path.param_types
 
 
 def test_full_text_search_and_whole_row_helpers() -> None:
@@ -185,10 +161,9 @@ def test_full_text_search_and_whole_row_helpers() -> None:
     assert "to_jsonb(a.title)" in q_row.sql
 
 
-def test_tsvector_and_jsonpath_type_annotations_compile_in_ddl() -> None:
+def test_tsvector_type_annotations_compile_in_ddl() -> None:
     assert Article.__pg_columns__["search_vec"].pg_type == "tsvector"
     assert Article.__pg_columns__["saved_query"].pg_type == "tsquery"
-    assert Article.__pg_columns__["saved_path"].pg_type == "jsonpath"
     with pytest.raises(TypeError, match=r"Cannot compare|Comparing Expr"):
         _ = pg.lit(1) == None  # noqa: E711
 

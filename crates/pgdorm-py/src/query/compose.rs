@@ -1,21 +1,18 @@
-//! Composition query builders (MERGE, SetOp, CTEs, CTI) and trace recorder.
+//! Composition query builders (MERGE, SetOp, CTEs) and trace recorder.
 
 use pgdorm_compiler::{
-    compile_cti_insert, compile_insert_subtype, compile_merge, compile_set_op, compile_with_ctes,
-    CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep, CtiInsertStmt, Expr, FuncExpr,
-    FuncName, InsertSubtypeStmt, InsertValue, LockMode, MergeAction, MergeClause, MergeMatchKind,
-    MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy, QueryAst,
-    ReturningItem, SearchOrder, SetOpKind, SetOpStmt, UpdateValue, WithStmt,
+    compile_merge, compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch,
+    Expr, FuncExpr, FuncName, LockMode, MergeAction, MergeClause, MergeMatchKind, MergeSource,
+    MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy, QueryAst, ReturningItem,
+    SearchOrder, SetOpKind, SetOpStmt, UpdateValue, WithStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::convert::extract_pg_type;
 use crate::convert::py_to_value_ctx;
-use crate::query::insert_select::parse_insert_values;
 use crate::query::specs::{
-    parse_merge_returning, PyCtiInsertSpec, PyInsertSubtypeSpec, PyMergeAssignSpec, PyMergeSpec,
-    PyOrderBySpec, PyReturningSpec,
+    parse_merge_returning, PyMergeAssignSpec, PyMergeSpec, PyOrderBySpec, PyReturningSpec,
 };
 use crate::query::specs::{PyCteDefSpec, PyOnConflictSpec, PyUpdateSetSpec};
 use crate::query::PyCompiledQuery;
@@ -372,66 +369,4 @@ pub(super) fn build_with_ctes(
         inner,
         QueryAst::With(Box::new(stmt)),
     ))
-}
-
-pub(super) fn build_cti_insert(spec: PyCtiInsertSpec<'_>) -> PyResult<PyCompiledQuery> {
-    let typed_root = parse_insert_values(&spec.root_table, &spec.root_cols, spec.root_values)?;
-    let mut parsed_steps = Vec::with_capacity(spec.steps.len());
-    for step in spec.steps {
-        let mut parsed_extra = Vec::with_capacity(step.extra_cols.len());
-        for ec in step.extra_cols {
-            let ty = extract_pg_type(&ec.pg_type)?;
-            let v = py_to_value_ctx(&ec.value, &ty, &step.table, &ec.name, None)?;
-            parsed_extra.push((ec.name, v, ty));
-        }
-        parsed_steps.push(CtiInsertStep {
-            schema: step.schema,
-            table: step.table,
-            pk_name: step.pk_name,
-            disc_name: step.disc_name,
-            extra_cols: parsed_extra,
-            returning_cols: step.returning_cols,
-        });
-    }
-    Ok(PyCompiledQuery::from_compiled(compile_cti_insert(
-        &CtiInsertStmt {
-            root_schema: spec.root_schema,
-            root_table: spec.root_table,
-            root_cols: spec.root_cols,
-            root_values: typed_root,
-            root_returning_cols: spec.root_returning_cols,
-            steps: parsed_steps,
-            returning: spec.returning,
-            tag: spec.tag,
-        },
-    )))
-}
-
-pub(super) fn build_insert_subtype(spec: PyInsertSubtypeSpec<'_>) -> PyResult<PyCompiledQuery> {
-    if spec.values.len() != spec.value_types.len() {
-        return Err(PyValueError::new_err(
-            "values and value_types length mismatch",
-        ));
-    }
-    let mut typed_vals = Vec::with_capacity(spec.values.len());
-    for (idx, (py_val, ty_obj)) in spec.values.iter().zip(spec.value_types.iter()).enumerate() {
-        let ty = extract_pg_type(&ty_obj)?;
-        let col = spec.columns.get(idx).map(String::as_str).unwrap_or("?");
-        let v = py_to_value_ctx(&py_val, &ty, &spec.table, col, None)?;
-        typed_vals.push(InsertValue::Param(v, ty));
-    }
-    Ok(PyCompiledQuery::from_compiled(compile_insert_subtype(
-        &InsertSubtypeStmt {
-            schema: spec.schema,
-            table: spec.table,
-            pk_name: spec.pk_name,
-            columns: spec.columns,
-            values: typed_vals,
-            sub_returning_cols: spec.sub_returning_cols,
-            ancestors: spec.ancestors,
-            hydrate_table: spec.hydrate_table,
-            returning: spec.returning,
-            tag: spec.tag,
-        },
-    )))
 }

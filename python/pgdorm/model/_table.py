@@ -30,7 +30,6 @@ from pgdorm.model._ir_specs import (
     ResolvedTemporal,
     ResolvedUnique,
     TableIrSpec,
-    TriggerSpec,
 )
 from pgdorm.model._meta import TableMeta, extract_class_annotations
 from pgdorm.model._pydantic import (
@@ -47,11 +46,9 @@ from pgdorm.model._rules import (
 from pgdorm.model._rules_constraints import validate_unlogged_table
 from pgdorm.model._table_builder import (
     TableFilter,
-    build_joined_subtype_info,
     build_table_ir_spec_checked,
     collect_default_filters,
     collect_table_own_columns,
-    collect_table_triggers,
     configure_sti_or_physical_identity,
     equal_table_instances,
     find_abstract_schema,
@@ -101,7 +98,6 @@ class Table(metaclass=TableMeta):
     __pg_variant_own_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
     __pg_filters__: ClassVar[tuple[TableFilter, ...]] = ()
     __pg_variant_required_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
-    __pg_cti_variants__: ClassVar[dict[Enum, type[Table]]] = {}
     __pg_columns__: ClassVar[dict[str, ColBase]] = {}
     __pg_column_order__: ClassVar[tuple[str, ...]] = ()
     __pg_own_columns__: ClassVar[tuple[str, ...]] = ()
@@ -115,7 +111,6 @@ class Table(metaclass=TableMeta):
     __pg_partition_by__: ClassVar[PartitionBy | None] = None
     __pg_unlogged__: ClassVar[bool] = False
     __pg_comment__: ClassVar[str | None] = None
-    __pg_triggers__: ClassVar[tuple[TriggerSpec, ...]] = ()
 
     @classmethod
     def __constraints__(cls) -> tuple[TableConstraint, ...]:
@@ -123,10 +118,6 @@ class Table(metaclass=TableMeta):
 
     @classmethod
     def __generated__(cls) -> tuple[Generated, ...]:
-        return ()
-
-    @classmethod
-    def __triggers__(cls) -> tuple[TriggerSpec, ...]:
         return ()
 
     @classmethod
@@ -150,10 +141,9 @@ class Table(metaclass=TableMeta):
         cls.__pg_partition_by__, cls.__pg_pk_order__ = None, ()
         cls.__pg_preserved_constraints__ = tuple(preserved_constraints)
         cls.__pg_inheritance__ = PLAIN_INHERITANCE
-        cls.__pg_variants__, cls.__pg_cti_variants__ = {}, {}
+        cls.__pg_variants__ = {}
         cls.__pg_variant_own_cols__, cls.__pg_variant_required_cols__ = {}, {}
         cls.__pg_resolved_checks__ = []
-        cls.__pg_triggers__ = ()
         cls.__pg_filters__ = collect_default_filters(cls.__name__, cls.__mro__, Table)
 
     def __init_subclass__(  # noqa: PLR0913
@@ -165,7 +155,6 @@ class Table(metaclass=TableMeta):
         abstract: bool = False,
         read_only: bool = False,
         variant: Enum | PgValue | None = None,
-        joined: bool = False,
         preserved_constraints: Sequence[str] = (),
         optimistic_lock: bool = False,
         unlogged: bool = False,
@@ -195,33 +184,12 @@ class Table(metaclass=TableMeta):
             )
             return
 
-        if joined:
-            if temp:
-                raise SchemaLintError(
-                    f"{cls.__name__}: `joined=True` cannot be combined with `temp=True`."
-                )
-            info, cti_parent, cti_variant = build_joined_subtype_info(
-                cls,
-                cls.__mro__,
-                Table,
-                all_hints,
-                own_anns,
-                schema=resolved_schema,
-                variant=variant,
-            )
-            cls.__pg_inheritance__ = info
-            if cti_variant is not None:
-                cti_parent.__pg_cti_variants__[cti_variant] = cls
-            validate_default_filters(cls, cls.__pg_filters__)
-            cls.__pg_triggers__ = collect_table_triggers(cls, Table)
-            return
-
         concrete_parent = find_concrete_parent(cls.__mro__, Table)
         if concrete_parent is not None and variant is None:
             raise SchemaLintError(
                 f"{cls.__name__} subclasses concrete table {concrete_parent.__name__!r}; "
-                "specify `joined=True` for Class-Table Inheritance (separate table) or "
-                "`variant=<EnumMember>` for Single-Table Inheritance."
+                "specify `variant=<EnumMember>` for Single-Table Inheritance or compose "
+                "separate tables via a 1:1 unique `pg.fk(...)`."
             )
 
         sti_found = (
@@ -295,7 +263,6 @@ class Table(metaclass=TableMeta):
         elif not read_only and cls.__pg_temp_mode__ is None:
             validate_primary_key(cls, columns, order)
         validate_default_filters(cls, cls.__pg_filters__)
-        cls.__pg_triggers__ = collect_table_triggers(cls, Table)
 
     def __init__(self, **kwargs: PgValue | UnsetType) -> None:
         cls = type(self)

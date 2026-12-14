@@ -295,14 +295,7 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
             format!("CREATE TEMP TABLE IF NOT EXISTS {qualified_table} ({body}) ON COMMIT DROP")
         }
     };
-    let (seq_before, seq_after) = if is_temp {
-        (Vec::new(), Vec::new())
-    } else {
-        crate::ddl_ops::sequence::owned_sequence_ddls(table, schema)
-    };
-    let mut stmts = seq_before;
-    stmts.push(create_sql);
-    stmts.extend(seq_after);
+    let mut stmts = vec![create_sql];
     for idx in table.resolved_indexes() {
         stmts.push(format_create_index_sql(&CreateIndexSqlSpec {
             unique: idx.unique,

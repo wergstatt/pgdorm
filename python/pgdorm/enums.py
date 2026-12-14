@@ -15,7 +15,6 @@ __all__ = [
     "FrameOffsetDir",
     "FrameUnits",
     "GeneratedMode",
-    "GrantScope",
     "GroupByKind",
     "IndexMethod",
     "IndexOrder",
@@ -25,20 +24,15 @@ __all__ = [
     "LateralJoinKind",
     "OnCommit",
     "OnDelete",
-    "Parallel",
     "PartitionStrategy",
     "PgInfinity",
     "PoolMode",
-    "RoutineCheck",
     "RowLockMode",
     "RowLockWait",
     "SearchOrder",
     "SetOpKind",
     "SqlBranchKind",
     "TableLockMode",
-    "TriggerEvent",
-    "TriggerLevel",
-    "TriggerTiming",
     "UniqueNulls",
     "Volatility",
 ]
@@ -245,41 +239,6 @@ class Volatility(StrEnum):
     IMMUTABLE = "immutable"
     STABLE = "stable"
     VOLATILE = "volatile"
-
-
-class Parallel(StrEnum):
-    SAFE = "safe"
-    RESTRICTED = "restricted"
-    UNSAFE = "unsafe"
-
-
-class RoutineCheck(StrEnum):
-    NONE = "none"
-    PLPGSQL_CHECK = "plpgsql_check"
-
-
-class TriggerTiming(StrEnum):
-    BEFORE = "before"
-    AFTER = "after"
-    INSTEAD_OF = "instead_of"
-
-
-class TriggerEvent(StrEnum):
-    INSERT = "insert"
-    UPDATE = "update"
-    DELETE = "delete"
-    TRUNCATE = "truncate"
-
-
-class TriggerLevel(StrEnum):
-    ROW = "row"
-    STATEMENT = "statement"
-
-
-class GrantScope(StrEnum):
-    SCHEMA_USAGE = "schema_usage"
-    ALL_TABLES = "all_tables"
-    ALL_SEQUENCES = "all_sequences"
 
 
 class PgInfinity(StrEnum):

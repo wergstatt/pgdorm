@@ -11,7 +11,6 @@ from pgdorm.model import (
     QueryBuildError,
     make_lit_expr,
 )
-from pgdorm.query._cti_scope import column_qualifier
 from pgdorm.query._joins import FromSource, JoinSpec, TableSource
 
 type SeekCursorVal = PgValue | ParamRefBase
@@ -25,9 +24,9 @@ def _collect_seek_cols(
         if not isinstance(src, TableSource):
             continue
         tbl, alias = src.table, src.alias
+        qual = alias or tbl.__pg_table__
         for cname in tbl.__pg_column_order__:
             col = tbl.__pg_columns__[cname]
-            qual = column_qualifier(tbl, alias, cname)
             bound = col._with_alias(qual) if qual != col.qualifier else col
             by_qual_col[(qual, cname)] = bound
             if src is source:

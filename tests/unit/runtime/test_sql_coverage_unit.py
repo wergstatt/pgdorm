@@ -38,9 +38,7 @@ from pgdorm.typing import (
     SqlQueryCoverage as TypingSqlQueryCoverage,
 )
 from tests.test_support.dorm import (
-    Bath,
     Booking,
-    CleaningTask,
     DoorEvent,
     Dormitory,
     Guest,
@@ -665,15 +663,12 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
     )
     assert {"booking", "door_event"} <= set(dict(extract_not_null_cols(knn_q)))
 
-    # DML statements: Insert, InsertMany, InsertSubtype, InsertFromSelect, Update, Delete, Merge
+    # DML statements: Insert, InsertMany, InsertFromSelect, Update, Delete, Merge
     ins = pg.insert(Region).values(Region(code="eu", name="Europe")).returning(Region)
     assert "region" in dict(extract_not_null_cols(ins))
 
     ins_many = pg.insert_many(Region, [Region(code="eu", name="Europe")])
     assert "region" in dict(extract_not_null_cols(ins_many))
-
-    ins_sub = pg.insert_subtype(CleaningTask, task_id=1, extra_towels=3)
-    assert "cleaning_task" in dict(extract_not_null_cols(ins_sub))
 
     ins_sel = pg.insert(StageGuestFeed).from_select(
         pg.select(Guest).columns(
@@ -775,37 +770,10 @@ def test_sql_cov_internal_edge_branches() -> None:
     assert frozen.op_tag == "late.tag"
     assert frozen.probe_errors == ("probe boom",)
 
-    # capture_probe_sql=True + explicit root + strict schema-qualified _collect_safe_funcs()
-    from pgdorm.routine import registered_functions
-
-    @pg.function(schema="desk", volatility=pg.enums.Volatility.IMMUTABLE)
-    def _cov_safe_probe_udf(x: pg.Arg[int]) -> int:
-        return x + 1  # ty: ignore[invalid-explicit-return]
-
-    @_cov_safe_probe_udf.overload()
-    def _cov_safe_probe_udf_str(x: pg.Arg[str]) -> str:
-        return x  # ty: ignore[invalid-explicit-return]
-
-    @pg.function(schema="desk", volatility=pg.enums.Volatility.VOLATILE)
-    def _cov_vol_probe_udf(x: pg.Arg[int]) -> int:
-        return x + 1  # ty: ignore[invalid-explicit-return]
-
-    try:
-        assert _cov_safe_probe_udf(Guest.guest_id)._pg_type == "int8"
-        rec_probe = SqlCoverageRecorder(capture_probe_sql=True, root=Path.cwd())
-        assert rec_probe._capture_probe_sql is True
-        safe_funcs = sql_cov_mod._collect_safe_funcs()
-        safe_by_name = {sf.name: sf for sf in safe_funcs}
-        assert "desk._cov_safe_probe_udf" in safe_by_name
-        assert "_cov_safe_probe_udf" not in safe_by_name
-        assert "desk._cov_vol_probe_udf" not in safe_by_name
-        assert all("." in sf.name for sf in safe_funcs)
-        assert safe_by_name["desk._cov_safe_probe_udf"].volatility is pg.enums.Volatility.IMMUTABLE
-        assert safe_by_name["desk._cov_safe_probe_udf"].strict is False
-        assert safe_by_name["desk._cov_safe_probe_udf"].returns_nullable is False
-    finally:
-        registered_functions().pop("desk._cov_safe_probe_udf", None)
-        registered_functions().pop("desk._cov_vol_probe_udf", None)
+    # capture_probe_sql=True + explicit root + empty _collect_safe_funcs()
+    rec_probe = SqlCoverageRecorder(capture_probe_sql=True, root=Path.cwd())
+    assert rec_probe._capture_probe_sql is True
+    assert sql_cov_mod._collect_safe_funcs() == ()
 
     # prepare_query_probe returns (compiled, None) when no recorder is active
     from pgdorm.query import compile_statement
@@ -823,71 +791,6 @@ def test_sql_cov_internal_edge_branches() -> None:
         rep_cap = rec_probe.report()
         assert rep_cap.root is not None
         assert len(rep_cap.queries) == 1
-
-
-def test_volatility_stable_and_immutable_guardrails() -> None:
-    from pgdorm.enums import Volatility
-    from pgdorm.routine import registered_functions
-
-    @pg.function(schema="desk", volatility=Volatility.VOLATILE)
-    def _cov_bump_seq(x: pg.Arg[int]) -> int:
-        return x + 1  # ty: ignore[invalid-explicit-return]
-
-    @pg.function(schema="desk", volatility=Volatility.IMMUTABLE)
-    def _cov_pure_helper(x: pg.Arg[int]) -> int:
-        return x + 1  # ty: ignore[invalid-explicit-return]
-
-    try:
-        # STABLE rejects VOLATILE callees and volatile SQL markers unless override is set
-        with pytest.raises(pg.SchemaLintError, match=r"STABLE function .* calls volatile function"):
-
-            @pg.function(schema="desk", volatility=Volatility.STABLE)
-            def _bad_stable_callee(x: pg.Arg[int]) -> int:
-                return _cov_bump_seq(x)  # ty: ignore[invalid-explicit-return]
-
-        with pytest.raises(pg.SchemaLintError, match=r"STABLE function .* invokes volatile SQL"):
-
-            @pg.function(schema="desk", volatility=Volatility.STABLE)
-            def _bad_stable_rand(x: pg.Arg[int]) -> float:
-                return pg.func("random", returns=float)  # ty: ignore[invalid-explicit-return]
-
-        # STABLE allows IMMUTABLE callees, table reads, now(), and explicit volatility_override
-        @pg.function(schema="desk", volatility=Volatility.STABLE)
-        def _ok_stable(x: pg.Arg[int]) -> int:
-            return _cov_pure_helper(x)  # ty: ignore[invalid-explicit-return]
-
-        @pg.function(
-            schema="desk",
-            volatility=Volatility.STABLE,
-            volatility_override="seeded deterministic rng",
-        )
-        def _override_stable(x: pg.Arg[int]) -> int:
-            return _cov_bump_seq(x)  # ty: ignore[invalid-explicit-return]
-
-        # IMMUTABLE rejects bare SQLValueFunction tokens (current_date, current_user)
-        from datetime import date
-
-        with pytest.raises(
-            pg.SchemaLintError, match="invokes non-immutable SQL function 'current_date'"
-        ):
-
-            @pg.function(schema="desk", volatility=Volatility.IMMUTABLE)
-            def _bad_imm_date(x: pg.Arg[int]) -> date:
-                return pg.func("current_date", returns=date)  # ty: ignore[invalid-explicit-return]
-
-        # Column/identifier containing current_date_str does not false-positive
-        @pg.function(schema="desk", volatility=Volatility.IMMUTABLE)
-        def _ok_imm_col(current_date_str: pg.Arg[str]) -> str:
-            return current_date_str  # ty: ignore[invalid-explicit-return]
-    finally:
-        for fn_name in (
-            "desk._cov_bump_seq",
-            "desk._cov_pure_helper",
-            "desk._ok_stable",
-            "desk._override_stable",
-            "desk._ok_imm_col",
-        ):
-            registered_functions().pop(fn_name, None)
 
 
 def test_deterministic_xdist_merge_and_exporters_lcov_cobertura_codequality(
@@ -1165,7 +1068,6 @@ def test_deterministic_xdist_merge_and_exporters_lcov_cobertura_codequality(
 
 
 def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
-    from datetime import date
 
     from pgdorm.testing import inspect_coverage as testing_inspect_coverage
 
@@ -1269,26 +1171,19 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
     assert cov_skip.is_probeable is False
     assert cov_skip.unprobeable_reason == "skip_locked"
 
-    cov_cti = pg.inspect_coverage(
-        pg.insert(MudBath)
-        .values(
-            MudBath(
-                room_id=1,
-                installed_on=date(2026, 1, 1),
-                capacity_liters=500,
-                mud_temp_c=38,
-            )
-        )
-        .allow_unprobeable(reason="multi-table CTI insert")
+    cov_ack = pg.inspect_coverage(
+        pg.select(Task)
+        .where(Task.done.is_false())
+        .for_update(skip_locked=True)
+        .allow_unprobeable(reason="worker queue claim")
     )
-    assert cov_cti.is_probeable is False
-    assert cov_cti.unprobeable_reason == "no_ast"
-    assert cov_cti.unprobeable_ack_reason == "multi-table CTI insert"
+    assert cov_ack.is_probeable is False
+    assert cov_ack.unprobeable_reason == "skip_locked"
+    assert cov_ack.unprobeable_ack_reason == "worker queue claim"
 
 
 def test_allow_unprobeable_all_builders_wrappers_and_validation() -> None:
     from dataclasses import dataclass
-    from datetime import date
 
     from pgdorm.query import extract_unprobeable_ack_reason
 
@@ -1332,9 +1227,6 @@ def test_allow_unprobeable_all_builders_wrappers_and_validation() -> None:
         .from_select(
             pg.select(Region).columns(Region.code, Region.name), [Region.code, Region.name]
         ),
-        pg.insert_subtype(Bath, room_fixture_id=1, capacity_liters=300).allow_unprobeable(
-            reason="sub"
-        ),
         pg.update(Region).set(name="X").where(Region.code == "EU").allow_unprobeable(reason="upd"),
         pg.delete(Region).where(Region.code == "EU").allow_unprobeable(reason="del"),
         pg.merge(Guest)
@@ -1354,16 +1246,9 @@ def test_allow_unprobeable_all_builders_wrappers_and_validation() -> None:
         .returning(Region.code)
         .allow_unprobeable(reason="after_ret"),
         pg.insert(MudBath)
-        .values(
-            MudBath(
-                room_id=1,
-                installed_on=date(2026, 1, 1),
-                capacity_liters=500,
-                mud_temp_c=38,
-            )
-        )
-        .returning(MudBath.room_fixture_id)
-        .allow_unprobeable(reason="cti_ret"),
+        .values(MudBath(bath_id=1, mud_temp_c=38))
+        .returning(MudBath.mud_bath_id)
+        .allow_unprobeable(reason="ins_ret"),
     ]
     for b in builders:
         assert extract_unprobeable_ack_reason(b) is not None
@@ -1479,20 +1364,7 @@ def test_fail_closed_ack_merge_stale_acks_and_json_compat() -> None:
     assert len(loaded_legacy.unacknowledged_unprobeable_queries) == 1
 
 
-def test_user_func_spec_nullability_and_builtins_consolidation() -> None:
-    import importlib
-
-    from pgdorm.enums import Volatility
-    from pgdorm.routine import registered_functions
-
-    is_volatile_default = importlib.import_module(
-        "pgdorm.migrate._plan._op_base"
-    ).is_volatile_default
-    check_volatility_guardrail = importlib.import_module(
-        "pgdorm.routine._function"
-    ).check_volatility_guardrail
-
-    # 1. Session-mutating built-ins delegated to Rust FFI
+def test_builtins_session_mutators_rejection() -> None:
     for banned in (
         "loread",
         "lowrite",
@@ -1504,86 +1376,6 @@ def test_user_func_spec_nullability_and_builtins_consolidation() -> None:
     ):
         with pytest.raises(pg.QueryBuildError, match="mutates session state"):
             pg.func(banned)
-
-    # 2. Volatile default detection delegated to Rust FFI
-    assert is_volatile_default(None) is False
-    assert is_volatile_default("uuidv4()") is True
-    assert is_volatile_default("random_normal()") is True
-    assert is_volatile_default("array_shuffle(ARRAY[1,2])") is True
-    assert is_volatile_default("public.uuid_generate_v4()") is True
-    assert is_volatile_default("'random()'") is False
-    assert is_volatile_default("0::numeric(10,2)") is False
-    assert is_volatile_default("now()") is False
-    assert is_volatile_default("coalesce(NULL, 'x')") is False
-
-    # 3. @pg.function volatility guardrail + UserFuncSpec strict vs nullable nullability pruning
-    @pg.function(schema="desk", volatility=Volatility.IMMUTABLE, strict=True)
-    def _cov_len_norm(v: pg.Arg[str]) -> int:
-        # MixedImmutableStable built-in `length` is permitted in IMMUTABLE functions
-        return pg.func("length", v, returns=int)  # ty: ignore[invalid-explicit-return]
-
-    @pg.function(schema="desk", volatility=Volatility.IMMUTABLE, strict=True)
-    def _cov_nullable_ret(v: pg.Arg[str]) -> str | None:
-        return pg.func("nullif", v, pg.lit(""), returns=str)  # ty: ignore[invalid-explicit-return]
-
-    @pg.function(schema="desk", volatility=Volatility.STABLE)
-    def _cov_stable_setting(key: pg.Arg[str]) -> str | None:
-        return pg.func("current_setting", key, True, returns=str)  # ty: ignore[invalid-explicit-return]
-
-    @pg.function(schema="desk", volatility=Volatility.VOLATILE)
-    def _cov_volatile_udf(v: pg.Arg[str]) -> str:
-        return v  # ty: ignore[invalid-explicit-return]
-
-    try:
-        assert is_volatile_default("desk._cov_len_norm('a')") is False
-        assert is_volatile_default("desk._cov_stable_setting('app.tenant')") is False
-        assert is_volatile_default("desk._cov_volatile_udf('a')") is True
-
-        # Pure STABLE built-ins (`now`, `current_setting`) and bare `CURRENT_DATE` rejected
-        with pytest.raises(pg.SchemaLintError, match="invokes non-immutable SQL function 'now'"):
-
-            @pg.function(schema="desk", volatility=Volatility.IMMUTABLE)
-            def _bad_imm_now(v: pg.Arg[str]) -> str:
-                _ = v
-                return pg.func("now", returns=str)  # ty: ignore[invalid-explicit-return]
-
-        with pytest.raises(
-            pg.SchemaLintError, match="invokes non-immutable SQL function 'current_date'"
-        ):
-            check_volatility_guardrail(
-                qualified_name="desk._bad_imm_bare_date",
-                volatility=Volatility.IMMUTABLE,
-                volatility_override=None,
-                reads_table=False,
-                referenced_fns=("current_date",),
-                called_fns=[],
-            )
-
-        # Strict non-nullable UDF on NOT NULL column prunes `unknown` branch
-        cov_strict = pg.inspect_coverage(pg.select(Guest).where(_cov_len_norm(Guest.email) > 3))
-        assert cov_strict.is_probeable is True
-        strict_outcomes = {
-            b.outcome for b in cov_strict.branches if b.kind is SqlBranchKind.WHERE_PREDICATE
-        }
-        assert "unknown" not in strict_outcomes
-
-        # Nullable-return UDF on NOT NULL column preserves `unknown` branch
-        cov_nullable = pg.inspect_coverage(
-            pg.select(Guest).where(_cov_nullable_ret(Guest.email) == "a@b.com")
-        )
-        assert cov_nullable.is_probeable is True
-        nullable_outcomes = {
-            b.outcome for b in cov_nullable.branches if b.kind is SqlBranchKind.WHERE_PREDICATE
-        }
-        assert "unknown" in nullable_outcomes
-    finally:
-        for key in (
-            "desk._cov_len_norm",
-            "desk._cov_nullable_ret",
-            "desk._cov_stable_setting",
-            "desk._cov_volatile_udf",
-        ):
-            registered_functions().pop(key, None)
 
 
 def test_unprobeable_reason_and_payload_blank_validation() -> None:
@@ -1644,24 +1436,12 @@ def test_unprobeable_reason_and_payload_blank_validation() -> None:
     assert len(rec.report().queries) == 1
 
 
-def test_not_null_extraction_for_cti_dml_aliased_sources_and_projection_subqueries() -> None:
+def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None:
     import importlib
-
-    from tests.test_support.dorm import RoomFixture
 
     get_pk_template = importlib.import_module("pgdorm.runtime._executors").get_pk_template
 
-    # 1. CTI UPDATE and DELETE include ancestor NOT NULL columns (no spurious unknown on PK joins).
-    upd_cti = pg.update(MudBath).set(mud_temp_c=40).where(RoomFixture.room_id == 1)
-    del_cti = pg.delete(MudBath).where(RoomFixture.room_id == 1)
-    for stmt in (upd_cti, del_cti):
-        nn_tables = {tbl for tbl, _ in extract_not_null_cols(stmt)}
-        assert {"mud_bath", "bath", "room_fixture"}.issubset(nn_tables)
-        cov = pg.inspect_coverage(stmt)
-        assert cov.is_probeable is True
-        assert all(b.outcome != "unknown" for b in cov.branches)
-
-    # 2. Update.from_(Table.alias) and Delete.using(Table.alias) include aliased NOT NULL columns.
+    # 1. Update.from_(Table.alias) and Delete.using(Table.alias) include aliased NOT NULL columns.
     g_alias = Guest.alias("g2")
     upd_alias = (
         pg.update(Booking)
@@ -1698,12 +1478,10 @@ def test_not_null_extraction_for_cti_dml_aliased_sources_and_projection_subqueri
     hoisted_sel = pg.select(Dormitory).columns(Dormitory.code, pg.scalar(sub_from_cte).alias("c"))
     assert "WITH active_rooms AS" in pg.compile(hoisted_sel).sql
 
-    # 4. get_pk_template returns the compiled Select statement with CTI ancestor NOT NULL info.
+    # 3. get_pk_template returns the compiled Select statement with NOT NULL info.
     pk_col, pk_stmt, _ = get_pk_template(MudBath, None)
-    assert pk_col.name == "room_fixture_id"
-    assert {"mud_bath", "bath", "room_fixture"}.issubset(
-        {tbl for tbl, _ in extract_not_null_cols(pk_stmt)}
-    )
+    assert pk_col.name == "mud_bath_id"
+    assert "mud_bath" in {tbl for tbl, _ in extract_not_null_cols(pk_stmt)}
 
 
 def test_inspect_coverage_flags_nested_unprobeable_constructs() -> None:
@@ -1783,11 +1561,8 @@ def test_inspect_coverage_flags_nested_unprobeable_constructs() -> None:
         assert cov.unprobeable_ack_reason is None
 
 
-def test_range_cols_srf_session_mutators_and_schema_shadowed_udf_inspection() -> None:
+def test_range_cols_srf_and_session_mutators_inspection() -> None:
     from datetime import date
-
-    from pgdorm.enums import Volatility
-    from pgdorm.routine import registered_functions
 
     assert table_range_cols(Booking) == ("stay",)
     assert table_range_cols(Guest) == ()
@@ -1817,8 +1592,6 @@ def test_range_cols_srf_session_mutators_and_schema_shadowed_udf_inspection() ->
     for expr in (
         pg.func("substring", Guest.first_name, "xyz", returns=str) == "a",
         pg.func("to_char", Booking.created_at, "YYYY", returns=str) == "2025",
-        pg.func("jsonb_path_exists", Guest.preferences, "strict $.missing", returns=bool),
-        pg.func("jsonb_path_query_first", Guest.preferences, "$.missing").is_not_null(),
     ):
         tbl = Booking if expr is not None and "created_at" in str(expr) else Guest
         cov = pg.inspect_coverage(pg.select(tbl).where(expr))
@@ -1848,7 +1621,7 @@ def test_range_cols_srf_session_mutators_and_schema_shadowed_udf_inspection() ->
             "generate_series",
         ),
         (
-            pg.select(Guest).where(pg.func("jsonb_object_keys", Guest.preferences) == "x"),
+            pg.select(Guest).where(pg.func("jsonb_object_keys", pg.to_jsonb(Guest)) == "x"),
             "jsonb_object_keys",
         ),
     ):
@@ -1859,19 +1632,7 @@ def test_range_cols_srf_session_mutators_and_schema_shadowed_udf_inspection() ->
         with pytest.raises(pg.QueryBuildError, match="mutates session state"):
             pg.func(bad_fn, 1)
 
-    # Schema-shadowed UDF `desk.lower` (VOLATILE) is NOT mistaken for `pg_catalog.lower`.
-    @pg.function(schema="desk", volatility=Volatility.VOLATILE, strict=True)
-    def lower(v: pg.Arg[str]) -> str:
-        return pg.func("pg_catalog.lower", v, returns=str)  # ty: ignore[invalid-explicit-return]
-
-    try:
-        cov_shadow = pg.inspect_coverage(pg.select(Guest).where(lower(Guest.first_name) == "a"))
-        assert cov_shadow.unprobeable_reason == "volatile_function:desk.lower"
-        cov_pg = pg.inspect_coverage(
-            pg.select(Guest).where(
-                pg.func("pg_catalog.lower", Guest.first_name, returns=str) == "a"
-            )
-        )
-        assert cov_pg.is_probeable is True
-    finally:
-        registered_functions().pop("desk.lower", None)
+    cov_pg = pg.inspect_coverage(
+        pg.select(Guest).where(pg.func("pg_catalog.lower", Guest.first_name, returns=str) == "a")
+    )
+    assert cov_pg.is_probeable is True

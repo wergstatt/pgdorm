@@ -13,7 +13,6 @@ from pgdorm.model import (
     Table,
     unwrap_table_alias,
 )
-from pgdorm.query._cti_scope import column_qualifier, pairs_expr
 from pgdorm.query._joins import (
     FromSource,
     IncludeSpec,
@@ -21,6 +20,7 @@ from pgdorm.query._joins import (
     OnJoin,
     TableSource,
     has_fk_relation,
+    pairs_expr,
     resolve_join,
 )
 from pgdorm.query._lateral import _existing_table_qualifiers, existing_tables
@@ -186,9 +186,9 @@ def build_include_row_expr(inc: IncludeSpec) -> ExprBase:
     alias = inc.child.alias
     cols = inc.projected_cols if inc.projected_cols is not None else tbl.__pg_column_order__
     args: list[RustExpr] = []
+    qual = alias or tbl.__pg_table__
     for cname in cols:
         col = tbl.__pg_columns__[cname]
-        qual = column_qualifier(tbl, alias, cname)
         col_expr = RustExpr.column(cname, qual)
         if col.pg_type.endswith("[]") and _is_numeric_pg_type(col.pg_type[:-2]):
             col_expr = RustExpr.cast(col_expr, "text[]")

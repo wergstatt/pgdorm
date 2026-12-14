@@ -10,7 +10,6 @@ import pytest
 from pydantic import TypeAdapter
 
 import pgdorm as pg
-import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
 from tests.test_support.dorm import (
     BankTransfer,
@@ -28,7 +27,6 @@ from tests.test_support.dorm import (
     PaymentMethodType,
     Region,
     Room,
-    RoomAssignment,
     RoomCategoryType,
     RoomFixture,
     SecurityDeskLog,
@@ -199,7 +197,7 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
     assert Guest.__pg_columns__["species_type_id"].fk.ref_table == "species_type"
 
     class TicketAuto(pg.Table, schema="public"):
-        ticket_auto_id: pg.Col[int] = pg.pk(default=pg.identity())
+        ticket_auto_id: pg.Col[int] = pg.pk()
         species_type_id: pg.Col[SpeciesType | None] = pg.col(default=None)
         primary_species_type_id: pg.Col[SpeciesType] = pg.col(default=SpeciesType.SAVANNA)
         unbound: pg.Col[UnboundCode] = pg.col(default=UnboundCode.X)
@@ -286,20 +284,7 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
         pg.delete(tt_any)
 
 
-def test_cti_and_constraint_lint_errors() -> None:
-    with pytest.raises(pg.SchemaLintError, match="must subclass a concrete Table"):
-        type("BadCtiRoot", (pg.Table,), {}, joined=True)
-    with pytest.raises(pg.SchemaLintError, match="cannot inherit from STI variant"):
-        type("BadCtiFromSti", (CardPayment,), {}, joined=True)
-    with pytest.raises(pg.SchemaLintError, match="single-column primary key"):
-        type("BadCtiComp", (DoorEvent,), {}, joined=True)
-    with pytest.raises(pg.SchemaLintError, match="cannot declare another PK"):
-        type(
-            "BadCtiPk",
-            (Region,),
-            {"__annotations__": {"extra_id": pg.Col[int]}, "extra_id": pg.pk()},
-            joined=True,
-        )
+def test_constraint_lint_errors() -> None:
     with pytest.raises(ValueError, match="referenced columns"):
 
         class BadFkEmpty(pg.Table, schema="public"):
@@ -332,7 +317,7 @@ def test_cti_and_constraint_lint_errors() -> None:
                 )
 
 
-def test_sti_multi_empty_variant_cti_defaults_and_table_pk_refs() -> None:
+def test_sti_multi_empty_variant_and_table_pk_refs() -> None:
     assert (
         CardPayment(booking_id=1, amount=Decimal("10.00"), card_last4="4242").payment_method_type_id
         is PaymentMethodType.CARD
@@ -341,13 +326,10 @@ def test_sti_multi_empty_variant_cti_defaults_and_table_pk_refs() -> None:
         BankTransfer(booking_id=1, amount=Decimal("10.00"), iban="DE00").payment_method_type_id
         is PaymentMethodType.TRANSFER
     )
-    multi_sti_snap = pgm.snapshot_from_tables(
-        PaymentMethodType, Payment, CardPayment, schema="desk"
-    )
-    assert multi_sti_snap.tables["desk.payment"].checks
+    assert Payment._to_ir_spec().checks
 
     class EmptySti(pg.Table, schema="public"):
-        empty_sti_id: pg.Col[int] = pg.pk(default=pg.identity())
+        empty_sti_id: pg.Col[int] = pg.pk()
         booking_channel_type_id: pg.Col[BookingChannelType] = pg.discriminator(BookingChannelType)
         note: pg.Col[Annotated[str, "arbitrary_meta"]] = pg.col(default="x")
 
@@ -360,31 +342,11 @@ def test_sti_multi_empty_variant_cti_defaults_and_table_pk_refs() -> None:
 
     assert EmptyVar().booking_channel_type_id is BookingChannelType.DIRECT
     assert SharedVarB(note="b").booking_channel_type_id is BookingChannelType.HERD_OTA
-    assert pgm.snapshot_from_tables(EmptySti, schema="public").tables["empty_sti"].checks
+    assert EmptySti._to_ir_spec().checks
 
-    class TypedRefPk(pg.Table, temp=True):
-        k_id: pg.Col[int] = pg.col()
-        a_id: pg.Col[int] = pg.col()
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.PrimaryKey(cls.k_id),
-                pg.Unique(cls.a_id),
-            )
-
-    assert TypedRefPk.k_id.primary_key
     assert DoorEvent.door_event_id.primary_key
     assert DoorEvent.scanned_at.primary_key
-
-    plain_five: Any = 5
-
-    class GoodCti(TypedRefPk, joined=True):
-        _helper_tag: ClassVar[str] = "ok"
-        score: pg.Col[int] = plain_five
-        created_at: pg.Col[datetime] = pg.col(default=pg.now())
-
-    assert GoodCti.score.default == 5
+    assert DoorEvent.scanned_at.partition_key
 
 
 def test_abstract_mixin_diamond_and_private_fields() -> None:
@@ -513,13 +475,15 @@ def test_pydantic_sti_client_uuid_and_generated_models() -> None:
     class UuidColEnum(Enum):
         U1 = UUID("00000000-0000-0000-0000-000000000001")
 
-    class UuidPkModel(pg.Table, schema="public"):
-        uuid_pk_model_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7(client_generated=True))
+    class UuidColModel(pg.Table, schema="public"):
+        uuid_col_model_id: pg.Col[int] = pg.pk()
+        ext_id: pg.Col[UUID] = pg.public_id()
         title: pg.Col[str] = pg.col()
         tag: pg.Col[UuidColEnum] = pg.col(default=UuidColEnum.U1)
 
-    assert "uuid_pk_model_id" not in pg.Create(UuidPkModel, title="ok").to_dict()
-    assert UuidPkModel.__pg_columns__["tag"].pg_type == "uuid"
+    assert "uuid_col_model_id" not in pg.Create(UuidColModel, title="ok").to_dict()
+    assert "ext_id" not in pg.Create(UuidColModel, title="ok").to_dict()
+    assert UuidColModel.__pg_columns__["tag"].pg_type == "uuid"
     assert pg.Patch(Region, name=pg.UNSET).dirty_mask == 0
     assert pg.Patch(Payment, amount=Decimal("10.00")).to_values() == {"amount": Decimal("10.00")}
     assert (
@@ -566,7 +530,7 @@ def test_table_init_rejects_unknown_keyword_arguments() -> None:
 
 def test_sti_variants_with_conflicting_column_types_are_rejected() -> None:
     class UnitFee(pg.Table, schema="public"):
-        unit_fee_id: pg.Col[int] = pg.pk(default=pg.identity())
+        unit_fee_id: pg.Col[int] = pg.pk()
         task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
 
     class FlatFee(UnitFee, variant=TaskKindType.CLEANING):
@@ -598,7 +562,7 @@ def test_unsupported_constraint_object_is_named_in_the_error() -> None:
     with pytest.raises(TypeError, match="not-a-constraint"):
 
         class UnitBrokenConstraint(pg.Table, schema="public"):
-            unit_broken_constraint_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_broken_constraint_id: pg.Col[int] = pg.pk()
             label: pg.Col[str] = pg.col()
 
             @classmethod
@@ -614,7 +578,7 @@ def test_unsupported_constraint_object_is_named_in_the_error() -> None:
                     "class_attr_constraint_id": pg.Col[int],
                     "label": pg.Col[str],
                 },
-                "class_attr_constraint_id": pg.pk(default=pg.identity()),
+                "class_attr_constraint_id": pg.pk(),
                 "label": pg.col(),
                 "__constraints__": (),
             },
@@ -628,7 +592,7 @@ def test_table_rejects_indexes_hook_and_bare_constraint_class_attributes() -> No
     ):
 
         class TableWithIndexesHook(pg.Table, schema="public"):
-            table_with_indexes_hook_id: pg.Col[int] = pg.pk(default=pg.identity())
+            table_with_indexes_hook_id: pg.Col[int] = pg.pk()
             code: pg.Col[str] = pg.col()
 
             @classmethod
@@ -644,8 +608,6 @@ def test_table_rejects_indexes_hook_and_bare_constraint_class_attributes() -> No
             (DoorEvent.door_event_id,),
             on_delete=pg.enums.OnDelete.CASCADE,
         ),
-        pg.PrimaryKey(DoorEvent.door_event_id),
-        pg.TemporalPrimaryKey(DoorEvent.door_event_id, DoorEvent.door_event_id),
         pg.TemporalUnique(DoorEvent.door_event_id, DoorEvent.door_event_id),
         pg.PartitionBy(strategy=pg.enums.PartitionStrategy.RANGE, columns=("created_at",)),
     )
@@ -656,7 +618,7 @@ def test_table_rejects_indexes_hook_and_bare_constraint_class_attributes() -> No
                 (pg.Table,),
                 {
                     "__annotations__": {f"bare_{type(bad).__name__.lower()}_table_id": pg.Col[int]},
-                    f"bare_{type(bad).__name__.lower()}_table_id": pg.pk(default=pg.identity()),
+                    f"bare_{type(bad).__name__.lower()}_table_id": pg.pk(),
                     "stray_constraint": bad,
                 },
                 schema="public",
@@ -665,7 +627,7 @@ def test_table_rejects_indexes_hook_and_bare_constraint_class_attributes() -> No
     with pytest.raises(pg.SchemaLintError, match=r"Unique cannot be assigned.*__constraints__"):
 
         class TableWithConstraintTupleAttr(pg.Table, schema="public"):
-            table_with_constraint_tuple_attr_id: pg.Col[int] = pg.pk(default=pg.identity())
+            table_with_constraint_tuple_attr_id: pg.Col[int] = pg.pk()
             code: pg.Col[str] = pg.col()
             constraints = (pg.Unique(DoorEvent.door_event_id),)
 
@@ -674,7 +636,7 @@ def test_constraint_referencing_foreign_or_string_column_fails() -> None:
     with pytest.raises(pg.SchemaLintError, match="does not belong"):
 
         class UnitBadConstraintCol(pg.Table, schema="public"):
-            unit_bad_constraint_col_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_bad_constraint_col_id: pg.Col[int] = pg.pk()
             email: pg.Col[str] = pg.col()
 
             @classmethod
@@ -685,7 +647,7 @@ def test_constraint_referencing_foreign_or_string_column_fails() -> None:
     with pytest.raises(TypeError, match="expects Col descriptors"):
 
         class UnitStrConstraintCol(pg.Table, schema="public"):
-            unit_str_constraint_col_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_str_constraint_col_id: pg.Col[int] = pg.pk()
             email: pg.Col[str] = pg.col()
 
             @classmethod
@@ -695,7 +657,7 @@ def test_constraint_referencing_foreign_or_string_column_fails() -> None:
     with pytest.raises(TypeError, match="referenced columns must be Col"):
 
         class UnitStrFkRef(pg.Table, schema="public"):
-            unit_str_fk_ref_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_str_fk_ref_id: pg.Col[int] = pg.pk()
             email: pg.Col[str] = pg.col()
 
             @classmethod
@@ -764,7 +726,7 @@ def test_constraint_referencing_foreign_or_string_column_fails() -> None:
 
 def test_dump_json_custom_type_and_literal_type_inference() -> None:
     from dataclasses import dataclass
-    from datetime import date, time, timedelta
+    from datetime import time, timedelta
     from decimal import Decimal
     from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
     from uuid import UUID
@@ -806,7 +768,7 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
     with pytest.raises(pg.SchemaLintError, match="non-empty"):
 
         class UnitBadCustom(pg.Table, schema="public"):
-            unit_bad_custom_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_bad_custom_id: pg.Col[int] = pg.pk()
             c: pg.Col[Annotated[str, pg.CustomType(pg_type="  ")]] = pg.col()
 
     # O7: pg.lit infers date, time, timedelta, IPv4/IPv6, dict/list -> jsonb
@@ -865,16 +827,11 @@ def test_registry_freeze_locks_sti_and_cti_against_late_registration(
     with pytest.raises(KeyError, match="missing_tbl"):
         frozen.get("missing_tbl")
 
-    # Late STI variant & CTI subtype registration MUST fail loudly after freeze()
+    # Late STI variant registration MUST fail loudly after freeze()
     with pytest.raises(pg.SchemaLintError, match="frozen table"):
 
         class RegVarB(Payment, variant=PaymentMethodType.CARD):
             val_b: pg.Col[int] = pg.col()
-
-    with pytest.raises(pg.SchemaLintError, match="frozen table"):
-
-        class RegCtiSub2(RoomFixture, joined=True):
-            other: pg.Col[str] = pg.col()
 
     # Registering after freeze, abstract mixin, or duplicate physical table name rejected
     with pytest.raises(pg.SchemaLintError, match="already-frozen"):
@@ -894,16 +851,11 @@ def test_strict_naming_and_anti_duplication_guardrails(monkeypatch: pytest.Monke
         class Overridden(pg.Table, name="custom_name", schema="public"):
             custom_name_id: pg.Col[int] = pg.pk()
 
-    # G1b: Non-TypeTable ending in Type forbidden (plain & CTI)
+    # G1b: Non-TypeTable ending in Type forbidden
     with pytest.raises(pg.SchemaLintError, match="TypeTable"):
 
         class WidgetType(pg.Table, schema="public"):
             widget_type_id: pg.Col[int] = pg.pk()
-
-    with pytest.raises(pg.SchemaLintError, match="TypeTable"):
-
-        class ChildType(Region, joined=True):
-            extra: pg.Col[str] = pg.col()
 
     # G1c: TypeTable NOT ending in Type forbidden
     with pytest.raises(pg.SchemaLintError, match="must end with `Type`"):
@@ -916,15 +868,6 @@ def test_strict_naming_and_anti_duplication_guardrails(monkeypatch: pytest.Monke
 
         class UserLedger(pg.Table, schema="_pgdorm"):
             user_ledger_id: pg.Col[int] = pg.pk()
-
-    # G5: CTI subtype colliding with parent's table name
-    with pytest.raises(pg.SchemaLintError, match="cannot share physical table"):
-        type(
-            "Region",
-            (Region,),
-            {"__annotations__": {"extra": pg.Col[str]}, "extra": pg.col()},
-            joined=True,
-        )
 
     # Duplicate index and constraint definitions on a single table
     with pytest.raises(pg.SchemaLintError, match="Duplicate index name"):
@@ -965,7 +908,7 @@ def test_strict_naming_and_anti_duplication_guardrails(monkeypatch: pytest.Monke
     # G6b: Duplicate TypeTable in the same schema (same physical table name)
     monkeypatch.setattr(RoomCategoryType, "__pg_table__", SpeciesType.__pg_table__)
     with pytest.raises(pg.SchemaLintError, match="Duplicate physical table"):
-        pgm.snapshot_from_tables(SpeciesType, RoomCategoryType, schema="core")
+        pg.model.validate_schema_set([SpeciesType, RoomCategoryType])
 
 
 def test_to_svg_erd_focus_draws_excerpt_with_faded_neighbours() -> None:
@@ -986,9 +929,9 @@ def test_order_tables_for_ddl_topo_sorts_deduplicates_sti_and_rejects_cycles(
         (CleaningTask, Task, Room, Dormitory, TaskKindType, Region),
         default_schema="core",
     )
-    assert set(ordered) == {TaskKindType, Region, Dormitory, Room, Task, CleaningTask}
+    assert set(ordered) == {TaskKindType, Region, Dormitory, Room, Task}
     assert ordered.index(Region) < ordered.index(Dormitory) < ordered.index(Room)
-    assert ordered.index(Room) < ordered.index(Task) < ordered.index(CleaningTask)
+    assert ordered.index(Room) < ordered.index(Task)
     assert ordered.index(TaskKindType) < ordered.index(Task)
     assert deferred == ()
     sti_ordered, _ = order_tables_for_ddl(
@@ -999,9 +942,9 @@ def test_order_tables_for_ddl_topo_sorts_deduplicates_sti_and_rejects_cycles(
     with pytest.raises(TypeError, match="abstract mixin"):
         order_tables_for_ddl((SecurityDeskLog,))
 
-    # External FK / CTI parent not in the passed set is ignored cleanly:
+    # External FK parent not in the passed set is ignored cleanly:
     assert order_tables_for_ddl((Dormitory,)) == ((Dormitory,), ())
-    assert order_tables_for_ddl((CleaningTask,)) == ((CleaningTask,), ())
+    assert order_tables_for_ddl((CleaningTask,)) == ((Task,), ())
 
     # Synthetic mutual FK cycle is broken deterministically via deferred_fks:
     cycle_fk = ResolvedForeignKey(
@@ -1157,8 +1100,6 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
 
 
 def test_nullable_unique_requires_unique_nulls_and_emits_nulls_not_distinct() -> None:
-    import pgdorm.migrate as pgm
-
     class GoodUniqueNulls(pg.Table, schema="public"):
         good_unique_nulls_id: pg.Col[int] = pg.pk()
         code: pg.Col[str] = pg.col(unique=True)
@@ -1189,14 +1130,17 @@ def test_nullable_unique_requires_unique_nulls_and_emits_nulls_not_distinct() ->
                 ),
             )
 
-    snap = pgm.snapshot_from_tables(GoodUniqueNulls, schema="public")
-    ops = pgm.diff_snapshots(pgm.SchemaSnapshot(schema="public", tables={}), snap)
-    plan = pgm.compile_plan(ops, schema="public")
-    ddls = [s.sql for s in plan.steps if s.sql is not None]
-    assert any("UNIQUE NULLS NOT DISTINCT (ext_nnd)" in s for s in ddls)
-    assert any("UNIQUE (ext_distinct)" in s for s in ddls)
-    assert any("UNIQUE NULLS NOT DISTINCT (tenant_code, deleted_at)" in s for s in ddls)
-    assert any("CREATE UNIQUE INDEX" in s and "NULLS NOT DISTINCT" in s for s in ddls)
+    ir = GoodUniqueNulls._to_ir_spec()
+    by_name = {c.name: c for c in ir.columns}
+    assert by_name["ext_nnd"].unique is True
+    assert by_name["ext_nnd"].nulls_not_distinct is True
+    assert by_name["ext_distinct"].unique is True
+    assert by_name["ext_distinct"].nulls_not_distinct is False
+    assert any(
+        u.columns == ("tenant_code", "deleted_at") and u.nulls_not_distinct
+        for u in ir.unique_constraints
+    )
+    assert any(ix.unique and ix.nulls_not_distinct for ix in ir.indexes)
 
     with pytest.raises(pg.SchemaLintError, match="UNIQUE on nullable column"):
 
@@ -1272,8 +1216,7 @@ def test_pg18_keywords_and_non_snake_identifiers_rejected() -> None:
 def test_schema_set_collision_check_sees_partial_auto_fk_index_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    region_snap = pgm.snapshot_from_tables(Region, schema="public").tables["region"]
-    partial_name = next(i.name for i in region_snap.indexes if i.where_sql is not None)
+    partial_name = pg.index_name(Region, Region.parent_region_id, partial=True)
 
     monkeypatch.setattr(
         Dormitory,
@@ -1305,13 +1248,6 @@ def test_explicit_schema_required_on_concrete_tables_and_type_tables() -> None:
 
 
 def test_schema_validation_guardrails_and_sti_dispatch() -> None:
-    @dataclasses.dataclass
-    class _MutBox:
-        items: list[int]
-
-    with pytest.raises(pg.SchemaLintError, match="TemporalPrimaryKey"):
-        pg.TemporalPrimaryKey(RoomAssignment.stay)
-
     with pytest.raises(pg.SchemaLintError, match="opclass"):
         pg.Index(Region.code, opclass="text_pattern_ops) WHERE (1=1")
 
@@ -1326,12 +1262,6 @@ def test_schema_validation_guardrails_and_sti_dispatch() -> None:
         class MutDef(pg.Table, schema="public"):
             mut_def_id: pg.Col[int] = pg.pk()
             buf: pg.Col[bytes] = pg.col(default=bytearray(b"x"))
-
-    with pytest.raises(pg.SchemaLintError, match="Mutable default"):
-
-        class MutDcDef(pg.Table, schema="public"):
-            mut_dc_def_id: pg.Col[int] = pg.pk()
-            box: pg.Col[pg.Jsonb[_MutBox]] = pg.col(default=_MutBox(items=[]))
 
     with pytest.raises(pg.SchemaLintError, match="at least one column"):
 
@@ -1378,28 +1308,12 @@ def test_schema_validation_guardrails_and_sti_dispatch() -> None:
         class NullPk(pg.Table, schema="public"):
             null_pk_id: pg.Col[int | None] = pg.pk()
 
-    with pytest.raises(pg.SchemaLintError, match="TemporalPrimaryKey"):
-
-        class DualPk(pg.Table, schema="public"):
-            dual_pk_id: pg.Col[int] = pg.pk()
-            room_id: pg.Col[int]
-            stay: pg.Col[pg.Range[date]]
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.TemporalPrimaryKey(cls.room_id, cls.stay),)
-
     with pytest.raises(pg.SchemaLintError, match=r"more than one pg\.discriminator"):
 
         class DualDisc(pg.Table, schema="public"):
             dual_disc_id: pg.Col[int] = pg.pk()
             species_type_id: pg.Col[SpeciesType] = pg.discriminator(SpeciesType)
             payment_method_type_id: pg.Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
-
-    with pytest.raises(pg.SchemaLintError, match="joined=True"):
-
-        class TempCti(Task, joined=True, temp=True):
-            extra: pg.Col[str]
 
     with pytest.raises(ValueError, match="requires payment_method_type_id"):
         CardPayment(
@@ -1439,25 +1353,3 @@ def test_schema_validation_guardrails_and_sti_dispatch() -> None:
 
         assert any(ix.unique and ix.where_sql for ix in StiUniqRoot.__pg_resolved_indexes__)
         raise pg.SchemaLintError("Duplicate")
-
-    # Static SELECT SQL compilation with WHERE, HAVING, GROUP BY, ORDER BY, LIMIT, OFFSET
-    q_full = (
-        pg.select(Region)
-        .columns(Region.code, pg.count(Region.region_id).alias("n"))
-        .where(Region.code != "EU")
-        .group_by(Region.code)
-        .having(pg.count(Region.region_id) > 0)
-        .order_by(Region.code.asc())
-        .limit(5)
-        .offset(1, reason="unit")
-    )
-    sql_full = pg.model.compile_static_select_sql(q_full, pg.compile)
-    assert "WHERE region.code <> 'EU'" in sql_full
-    assert "HAVING count(" in sql_full
-    assert "region_id) > 0" in sql_full
-    assert "\nLIMIT 5\nOFFSET 1" in sql_full
-    sql_sti = pg.model.compile_static_select_sql(
-        pg.select(CardPayment).where(CardPayment.amount > Decimal("1.00")), pg.compile
-    )
-    assert "AND (payment.amount > 1.00)" in sql_sti
-    assert "\nLIMIT 1" in pg.model.compile_static_select_sql(pg.select(Region).limit(1), pg.compile)

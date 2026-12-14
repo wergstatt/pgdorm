@@ -7,17 +7,26 @@ from pgdorm.enums import JoinKind
 from pgdorm.model import (
     AnyTable,
     ColBase,
-    CtiSubtypeInfo,
     Expr,
     OrderSpec,
     PgValue,
     QueryBuildError,
     ResolvedForeignKey,
     StiVariantInfo,
-    cti_qualifier,
     lit,
     unwrap_table_alias,
 )
+
+
+def pairs_expr(pairs: tuple[tuple[str, str, str, str], ...]) -> Expr[bool]:
+    exprs = [
+        Expr[bool](RustExpr.binary(RustExpr.column(rc, rt), "=", RustExpr.column(lc, lt)))
+        for lt, lc, rt, rc in pairs
+    ]
+    acc = exprs[0]
+    for e in exprs[1:]:
+        acc = acc & e
+    return acc
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -320,20 +329,10 @@ def _fk_candidates(existing_tables: tuple[AnyTable, ...], target: AnyTable) -> l
     target_base, target_alias = unwrap_table_alias(target)
     target_qual = target_alias or target_base.__pg_table__
     target_key = (target_base.__pg_schema__, target_base.__pg_table__)
-    ancestors: list[tuple[AnyTable, str]] = []
-    cur = target_base
-    while isinstance(cur.__pg_inheritance__, CtiSubtypeInfo):
-        anc = cur = cur.__pg_inheritance__.parent
-        ancestors.append(
-            (anc, cti_qualifier(target_alias, anc.__pg_table__, target_base.__pg_table__))
-        )
     candidates: list[_FkCandidate] = []
     for left in existing_tables:
         left_base = _base_table(left)
         left_qual = _qualifier_of(left)
-        for anc, anc_qual in ancestors:
-            if anc is not left_base:
-                candidates.extend(_child_fk_candidates(left_base, left_qual, anc, anc_qual))
         candidates.extend(_child_fk_candidates(left_base, left_qual, target_base, target_qual))
         candidates.extend(
             _FkCandidate(
@@ -399,11 +398,7 @@ def _filter_via_candidates(
 
 
 def _physical_columns(table: AnyTable) -> Collection[str]:
-    return (
-        table.__pg_own_columns__
-        if isinstance(table.__pg_inheritance__, CtiSubtypeInfo)
-        else table.__pg_columns__
-    )
+    return table.__pg_columns__
 
 
 def _using_cols_unambiguous(

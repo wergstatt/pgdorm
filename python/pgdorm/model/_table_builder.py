@@ -6,27 +6,23 @@ from pgdorm.model._auto_ident import auto_ck_ident, auto_ix_ident
 from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
     Check,
-    CtiSubtypeInfo,
     DiscriminatedRootInfo,
     ForeignKey,
     Index,
     InheritanceInfo,
-    PrimaryKey,
     StiVariantInfo,
-    TemporalPrimaryKey,
     TemporalUnique,
     Unique,
     fixed_variant,
 )
 from pgdorm.model._defaults import _FieldSpec
 from pgdorm.model._expr import Expr
-from pgdorm.model._inheritance import build_inheritance_checks, init_cti_subclass
+from pgdorm.model._inheritance import build_inheritance_checks
 from pgdorm.model._ir_specs import (
     PartitionBy,
     ResolvedCheck,
     ResolvedIndex,
     TableIrSpec,
-    TriggerSpec,
     build_table_ir_spec,
 )
 from pgdorm.model._meta import iter_own_field_specs
@@ -376,31 +372,6 @@ def register_mixin_specs(
     return mixin_specs, tuple(mixin_order)
 
 
-def build_joined_subtype_info[T](
-    cls: InheritanceTableCls,
-    mro: tuple[type[object], ...],
-    table_base: type[T],
-    all_hints: dict[str, TypeFormLike],
-    own_anns: dict[str, TypeFormLike],
-    *,
-    schema: str | None,
-    variant: Enum | PgValue | None,
-) -> tuple[CtiSubtypeInfo[type[T]], type[T], Enum | None]:
-    cti_parent = find_concrete_parent(mro, table_base)
-    if cti_parent is None:
-        raise SchemaLintError(f"{cls.__name__}(joined=True) must subclass a concrete Table")
-    pk_name, disjoint_spec, cti_variant = init_cti_subclass(
-        cls,
-        parent=cti_parent,  # ty: ignore[invalid-argument-type]
-        all_hints=all_hints,
-        own_anns=own_anns,
-        schema=schema,
-        variant=variant,
-    )
-    info = CtiSubtypeInfo(parent=cti_parent, pk_name=pk_name, disjoint=disjoint_spec)
-    return info, cti_parent, cti_variant
-
-
 def seed_inherited_columns[TableClsT: TableRef](
     cls: InheritanceTableCls[TableClsT],
     mro: tuple[type[object], ...],
@@ -460,18 +431,6 @@ def find_sti_root_in_mro[T](
     )
 
 
-def collect_table_triggers(cls: type[object], table_base: type[object]) -> tuple[TriggerSpec, ...]:
-    collected: list[TriggerSpec] = []
-    for base in reversed(cls.__mro__):
-        if base is table_base or base is object:
-            continue
-        if "__triggers__" in base.__dict__:
-            collected.extend(base.__triggers__())  # ty: ignore[missing-attribute]
-    for tr in collected:
-        tr.validate_for_table(cls)
-    return tuple(collected)
-
-
 def _apply_fixed_variant[T](
     cls_name: str, inheritance: InheritanceInfo[T], kwargs: dict[str, PgValue | UnsetType]
 ) -> None:
@@ -529,24 +488,16 @@ def build_table_ir_spec_checked[T](
         msg = f"Cannot emit DDL for read_only=True table {cls.__name__!r} ({cls.__pg_table__!r})"
         raise SchemaLintError(msg)
     disc_col = (
-        inheritance.discriminator_col
-        if isinstance(inheritance, DiscriminatedRootInfo)
-        else (
-            inheritance.disjoint.discriminator_col
-            if isinstance(inheritance, CtiSubtypeInfo) and inheritance.disjoint
-            else None
-        )
+        inheritance.discriminator_col if isinstance(inheritance, DiscriminatedRootInfo) else None
     )
     return build_table_ir_spec(cls, disc_col, build_inheritance_checks(cls))
 
 
 _TABLE_CONSTRAINT_TYPES = (
-    PrimaryKey,
     Unique,
     Index,
     Check,
     ForeignKey,
-    TemporalPrimaryKey,
     TemporalUnique,
     PartitionBy,
 )

@@ -7,10 +7,8 @@ from typing import ClassVar, Literal, cast, overload
 from pgdorm._pgdorm import RetryablePgError, RustCompiledDdl
 from pgdorm.enums import IsolationLevel, OnCommit, PoolMode
 from pgdorm.model import (
-    AnyTable,
-    FrozenRegistry,
     PartitionBounds,
-    Registry,
+    RegistryItem,
     SchemaLintError,
     Table,
     validate_schema_set,
@@ -29,7 +27,6 @@ from pgdorm.runtime._partitions import execute_detach_partition
 from pgdorm.runtime._pipeline import Pipeline
 from pgdorm.runtime._read_pool import ReadPool
 from pgdorm.runtime._tx import ReadTransaction, Transaction, _PipelineContext, _TxContext
-from pgdorm.view import MaterializedView, compile_refresh_materialized_view
 lazy from pgdorm.runtime._listen import Listener, build_payload_decoder
 
 
@@ -67,17 +64,13 @@ class Pool(_WriteExecutor, ReadPool):
             RustCompiledDdl.drop_schema(name, if_exists=if_exists, cascade=cascade)
         )
 
-    async def drop_all(
-        self, *tables: AnyTable | Registry | FrozenRegistry, cascade: bool = False
-    ) -> list[str]:
-        phys, views, routines = unpack_schema_targets(tables, method_name="drop_all")
+    async def drop_all(self, *tables: RegistryItem, cascade: bool = False) -> list[str]:
+        phys = unpack_schema_targets(tables, method_name="drop_all")
         validate_schema_set(phys)
         async with self.transaction() as tx:
             return await drop_all_tables(
                 tx,
                 phys,
-                views=views,
-                routines=routines,
                 search_path=self._search_path,
                 cascade=cascade,
             )
@@ -88,8 +81,8 @@ class Pool(_WriteExecutor, ReadPool):
     async def _debug_leave_conn_in_tx(self) -> None:
         await self._rust._debug_leave_conn_in_tx()
 
-    async def create_all(self, *tables: AnyTable | Registry | FrozenRegistry) -> list[str]:
-        phys, views, routines = unpack_schema_targets(tables, method_name="create_all")
+    async def create_all(self, *tables: RegistryItem) -> list[str]:
+        phys = unpack_schema_targets(tables, method_name="create_all")
         validate_schema_set(phys)
         if self._pool_mode is PoolMode.TRANSACTION and (
             bad := next((t for t in phys if t.__pg_temp_mode__ is OnCommit.DELETE_ROWS), None)
@@ -100,22 +93,7 @@ class Pool(_WriteExecutor, ReadPool):
                 "on_commit=OnCommit.DROP instead."
             )
         async with self.transaction() as tx:
-            return await create_all_tables(
-                tx, phys, views=views, routines=routines, search_path=self._search_path
-            )
-
-    async def refresh(
-        self,
-        view: type[MaterializedView],
-        *,
-        concurrently: bool = False,
-        with_data: bool = True,
-    ) -> None:
-        """Execute `REFRESH MATERIALIZED VIEW [CONCURRENTLY] ...` in 1 RTT."""
-        ddl = compile_refresh_materialized_view(
-            view, concurrently=concurrently, with_data=with_data
-        )
-        await self._rust.execute_ddl(ddl)
+            return await create_all_tables(tx, phys, search_path=self._search_path)
 
     async def simulate_scale(
         self,
@@ -361,14 +339,3 @@ class Pool(_WriteExecutor, ReadPool):
         raise AssertionError(
             "unreachable"
         )  # pragma: no cover - max_attempts >= 1 always exits loop
-
-
-async def refresh(
-    pool: Pool,
-    view: type[MaterializedView],
-    *,
-    concurrently: bool = False,
-    with_data: bool = True,
-) -> None:
-    """Refresh a `MaterializedView` on `pool` (`REFRESH MATERIALIZED VIEW [CONCURRENTLY]`)."""
-    await pool.refresh(view, concurrently=concurrently, with_data=with_data)

@@ -235,12 +235,11 @@ def check_positive_type_reveals(
     )
     assert_type(q_cte_multi, pgt.Select[Guest])
 
-    # FTS, SQL/JSON path, whole-row, json_object
+    # FTS, whole-row, json_object
     vec = pg.to_tsvector(Guest.first_name, config="english")
     q_ts = pg.websearch_to_tsquery("kofi", config="english")
     assert_type(vec.ts_match(q_ts), pg.Expr[bool])
     assert_type(pg.ts_rank(vec, q_ts), pg.Expr[float])
-    assert_type(pg.jsonb_path_exists(pg.to_jsonb(Guest), "$.email"), pg.Expr[bool])
     assert_type(pg.row_to_json(Guest), pg.Expr[pg.JsonObject])
     assert_type(pg.json_object(id=Guest.guest_id, name=Guest.first_name), pg.Expr[pg.JsonObject])
 
@@ -322,8 +321,13 @@ def check_positive_type_reveals(
     assert_type(pg.percentile_cont(0.5, order_by=Guest.peanut_points), pg.Expr[float | None])
     assert_type(Guest.first_name.not_ilike("%a%"), pg.Expr[bool])
     assert_type(Guest.first_name.regex("^a"), pg.Expr[bool])
-    assert_type(pg.to_jsonb(Guest).json_path_text("email"), pg.Expr[str | None])
-    assert_type(pg.to_jsonb(Guest).json_has_all_keys(["email"]), pg.Expr[bool])
+    assert_type(pg.constraint_name(Guest, Guest.email), str)
+    assert_type(pg.index_name(Guest, Guest.last_name, Guest.guest_id), str)
+    reg_a = pg.Registry(Guest)
+    reg_b = pg.Registry(Booking)
+    assert_type(reg_a | reg_b, pg.Registry)
+    assert_type(reg_a + Booking, pg.Registry)
+    assert_type(reg_a.replace(Guest), pg.Registry)
 
 
 def check_model_sugar_typing() -> None:
@@ -340,7 +344,7 @@ def check_model_sugar_typing() -> None:
             return (pg.Check(cls.handle != ""),)
 
     class SugarLedger(pg.Table, schema="public"):
-        sugar_ledger_id: pg.Col[int] = pg.pk(manual=True)
+        sugar_ledger_id: pg.Col[int] = pg.pk()
         sugar_owner_id: pg.Col[int] = pg.fk(
             SugarOwner, on_delete=pg.enums.OnDelete.CASCADE, unique=True
         )
@@ -353,7 +357,7 @@ def check_model_sugar_typing() -> None:
     assert_type(owner.parent_id, int | None)
     assert_type(owner.bio, str)
 
-    ledger = SugarLedger(sugar_ledger_id=1, sugar_owner_id=1)
+    ledger = SugarLedger(sugar_owner_id=1)
     assert_type(ledger.sugar_owner_id, int)
     assert_type(ledger.amount, Decimal)
 

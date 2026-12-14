@@ -13,18 +13,10 @@ from pgdorm._pgdorm import (
     RustTx,
 )
 from pgdorm.enums import IsolationLevel, PoolMode, _require_enum
-from pgdorm.model import Table
-from pgdorm.query import Executable, HydrationTarget, ReadQuery, Select
+from pgdorm.query import Executable, HydrationTarget, ReadQuery
 from pgdorm.runtime._executors import RowStream, _ReadExecutor
-from pgdorm.runtime._pipeline import PipeHandle, Pipeline
-from pgdorm.runtime._split import (
-    SplitRelationProto,
-    SplitResult,
-    build_child_queries,
-    group_split_children,
-)
 from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
-from pgdorm.runtime._tx import Connection, ReadTransaction, _PipelineContext, _TxContext
+from pgdorm.runtime._tx import Connection, ReadTransaction, _TxContext
 lazy from pgdorm.runtime._trace import PoolStats, TelemetryHook
 
 
@@ -164,18 +156,6 @@ class ReadPool(_ReadExecutor):
     ) -> bytes:
         return await self._run_in_ro(lambda r: r.execute_json(compiled, single_object, server_mode))
 
-    async def _run_nested_json(
-        self,
-        parent: RustCompiledQuery,
-        child: RustCompiledQuery,
-        on: tuple[str, str],
-        alias: str,
-        omit_child_fk: bool,
-    ) -> bytes:
-        return await self._run_in_ro(
-            lambda r: r.execute_nested_json(parent, child, on, alias, omit_child_fk)
-        )
-
     def _stream_compiled[RetT](
         self,
         compiled: RustCompiledQuery,
@@ -304,36 +284,6 @@ class ReadPool(_ReadExecutor):
             deferrable=deferrable,
             local_settings=local_settings,
         )
-
-    async def split_load[ParentT: Table](
-        self,
-        parent_stmt: Select[ParentT],
-        *,
-        relations: Sequence[SplitRelationProto],
-        dedup: bool = True,
-    ) -> SplitResult[ParentT]:
-        """Load parents + N child collections under REPEATABLE READ in 2 total RTTs."""
-        rust_tx = await self._rust.begin(isolation=IsolationLevel.REPEATABLE_READ, read_only=True)
-        try:
-            tx = ReadTransaction(rust_tx, search_path=self._search_path, pool_mode=self._pool_mode)
-            parents = await tx.all(parent_stmt)
-            if not parents or not relations:
-                await rust_tx.commit()
-                return SplitResult(parents=tuple(parents), children={r.name: {} for r in relations})
-            handles: list[tuple[SplitRelationProto, PipeHandle[Table]]] = []
-            async with _PipelineContext(
-                Pipeline(
-                    rust_tx, search_path=self._search_path, pool_mode=self._pool_mode, commit=True
-                )
-            ) as pipe:
-                handles = [(rel, pipe.add(q)) for rel, q in build_child_queries(parents, relations)]
-            grouped = group_split_children(
-                parents, [(rel, h.all()) for rel, h in handles], dedup=dedup
-            )
-            return SplitResult(parents=tuple(parents), children=grouped)
-        except BaseException:
-            await rust_tx.rollback()
-            raise
 
     @asynccontextmanager
     async def trace(self) -> AsyncGenerator[Trace]:

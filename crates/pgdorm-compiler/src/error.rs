@@ -14,9 +14,6 @@ pub enum CompileError {
     #[error("invalid EXTRACT field: {raw:?}")]
     InvalidExtractField { raw: String },
 
-    #[error("invalid sequence data type: {raw:?} (expected smallint, integer, or bigint)")]
-    InvalidSequenceDataType { raw: String },
-
     #[error("json(mode='server') requires a SELECT query or DML statement with .returning(...)")]
     ServerJsonRequiresReturning,
 

@@ -246,10 +246,10 @@ include_external_packages = false
 
 [[tool.importlinter.contracts]]
 id = "spine"
-name = "Subpackages flow strictly downward (testing > typing > migrate > runtime > view | trigger > plpgsql | routine > query > model > enums)"
+name = "Subpackages flow strictly downward (testing > typing > migrate > runtime > query > model > enums)"
 type = "layers"
 containers = ["pgdorm"]
-layers = ["testing", "typing", "migrate", "runtime", "view | trigger", "plpgsql | routine", "query", "model", "enums"]
+layers = ["testing", "typing", "migrate", "runtime", "query", "model", "enums"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -276,7 +276,7 @@ id = "testing-root-only"
 name = "pgdorm.testing builds only on the root `pgdorm` and `pgdorm.typing` facades"
 type = "forbidden"
 source_modules = ["pgdorm.testing"]
-forbidden_modules = ["pgdorm.enums", "pgdorm.model", "pgdorm.query", "pgdorm.plpgsql", "pgdorm.routine", "pgdorm.view", "pgdorm.trigger", "pgdorm.runtime", "pgdorm.migrate"]
+forbidden_modules = ["pgdorm.enums", "pgdorm.model", "pgdorm.query", "pgdorm.runtime", "pgdorm.migrate"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

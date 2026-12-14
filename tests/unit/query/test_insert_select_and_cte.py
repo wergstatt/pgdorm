@@ -79,7 +79,7 @@ def test_insert_from_select_variants_and_validations() -> None:
     with pytest.raises(pg.QueryBuildError, match="no writable columns"):  # noqa: PT012
 
         class IdentityOnly(pg.Table, schema="public"):
-            identity_only_id: pg.Col[int] = pg.pk(default=pg.identity())
+            identity_only_id: pg.Col[int] = pg.pk()
 
         pg.insert(IdentityOnly).from_select(pg.select(DoorEvent).columns(DoorEvent.door_event_id))
 

@@ -5,7 +5,6 @@ from datetime import date
 from decimal import Decimal
 
 import pgdorm as pg
-import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
 from tests.test_support.dorm import (
     DORM_CORE_TABLES,
@@ -33,10 +32,7 @@ from tests.test_support.dorm import (
     RoomCategory,
     SecurityAlert,
     Species,
-    StayPreferences,
     VoucherPayment,
-    immutable_unaccent,
-    nightly_price,
 )
 
 FLOOR_LAYOUT: tuple[tuple[str, RoomCategory, int, int, tuple[str, ...]], ...] = (
@@ -69,31 +65,9 @@ class DormSeededEnv:
     seed: DormSeed
 
 
-async def ensure_desk_unaccent(pool: pg.Pool) -> None:
-    """Install `unaccent`, `pg_trgm`, `desk` schema, and `immutable_unaccent`."""
-    prep = pgm.compile_plan(
-        (
-            pgm.CreateExtension(name="unaccent", schema="public"),
-            pgm.CreateExtension(name="pg_trgm", schema="public"),
-            pgm.CreateSchema(schema="desk", if_not_exists=True),
-        ),
-        schema="public",
-        title="dorm_prep",
-    )
-    async with pool.transaction() as tx:
-        for step in prep.steps:
-            await pgm.execute_step(tx, step)
-        for ddl in immutable_unaccent.to_ddl():
-            await tx._rust.execute_ddl(ddl)
-
-
 async def create_dorm_schema(pool: pg.Pool) -> None:
     """Create every Dormitory table in 1 RTT, then the partitions inserts route into."""
-    await ensure_desk_unaccent(pool)
     await pool.create_all(*DORM_CORE_TABLES)
-    async with pool.transaction() as tx:
-        for ddl in nightly_price.to_ddl():
-            await tx._rust.execute_ddl(ddl)
     await pool.create_partition(DoorEvent, name="door_event_default", default=True)
     await pool.create_partition(SecurityAlert, name="security_alert_default", default=True)
     for remainder in (0, 1):
@@ -158,7 +132,8 @@ async def seed_lisbon(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[Guest]
                     country="BW",
                     loyalty_tier_type_id=LoyaltyTier.GOLD,
                     peanut_points=120,
-                    preferences=StayPreferences(reinforced_floor=True, extra_peanuts=True),
+                    reinforced_floor=True,
+                    extra_peanuts=True,
                 ),
                 Guest(
                     email="pip@borneo.org",
@@ -168,7 +143,7 @@ async def seed_lisbon(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[Guest]
                     country="MY",
                     loyalty_tier_type_id=LoyaltyTier.SILVER,
                     peanut_points=45,
-                    preferences=StayPreferences(pillow="bamboo"),
+                    pillow="bamboo",
                 ),
                 Guest(
                     email="bram@tundra.org",
@@ -178,7 +153,8 @@ async def seed_lisbon(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[Guest]
                     country="IS",
                     loyalty_tier_type_id=LoyaltyTier.MATRIARCH,
                     peanut_points=300,
-                    preferences=StayPreferences(reinforced_floor=True, mud_bath_access=True),
+                    reinforced_floor=True,
+                    mud_bath_access=True,
                 ),
                 Guest(
                     email="koko@congo.org",
@@ -298,7 +274,8 @@ async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
                     country="BW",
                     loyalty_tier_type_id=LoyaltyTier.GOLD,
                     peanut_points=120,
-                    preferences=StayPreferences(reinforced_floor=True, extra_peanuts=True),
+                    reinforced_floor=True,
+                    extra_peanuts=True,
                 ),
                 Guest(
                     email="dumbo@borneo.org",
@@ -317,7 +294,7 @@ async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
                     country="MY",
                     loyalty_tier_type_id=LoyaltyTier.SILVER,
                     peanut_points=45,
-                    preferences=StayPreferences(pillow="bamboo"),
+                    pillow="bamboo",
                 ),
                 Guest(
                     email="bram@tundra.org",
@@ -327,7 +304,8 @@ async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
                     country="IS",
                     loyalty_tier_type_id=LoyaltyTier.MATRIARCH,
                     peanut_points=300,
-                    preferences=StayPreferences(reinforced_floor=True, mud_bath_access=True),
+                    reinforced_floor=True,
+                    mud_bath_access=True,
                 ),
             ]
         )

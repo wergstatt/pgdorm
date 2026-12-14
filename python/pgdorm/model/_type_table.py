@@ -146,7 +146,7 @@ def _init_type_table_class(
     cls.__pg_columns__ = {pk_name: pk_col, "code": code_col}
     cls.__pg_column_order__ = cls.__pg_own_columns__ = (pk_name, "code")
     cls.__pg_pk_order__ = (pk_name,)
-    cls.__pg_variants__, cls.__pg_cti_variants__ = {}, {}
+    cls.__pg_variants__ = {}
     cls.__pg_variant_own_cols__, cls.__pg_variant_required_cols__ = {}, {}
     cls.__pg_resolved_checks__ = []
 
@@ -235,7 +235,6 @@ class _TypeTableBase:
     __pg_pk_order__: ClassVar[tuple[str, ...]] = ()
     __pg_inheritance__: ClassVar[PlainInheritance] = PLAIN_INHERITANCE
     __pg_variants__: ClassVar[dict[Enum, TableRef]] = {}
-    __pg_cti_variants__: ClassVar[dict[Enum, TableRef]] = {}
     __pg_variant_own_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
     __pg_variant_required_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
     __pg_preserved_constraints__: ClassVar[tuple[str, ...]] = ()

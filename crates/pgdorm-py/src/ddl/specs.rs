@@ -2,23 +2,13 @@
 
 use pgdorm_compiler::{
     ddl::{format_create_index_sql, CreateIndexSqlSpec},
-    BackfillEnumFkSpec, CreatePolicySpec, DdlColumn, DdlFk, DdlStmt, GrantScope,
-    IdentitySeqOptions,
+    CreatePolicySpec, DdlColumn, DdlFk, DdlStmt,
 };
 use pgdorm_ir::{
     validate_sql_ident_path, IndexColumnOrder, PartitionSpec, PartitionStrategy, ReferentialAction,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-
-#[derive(FromPyObject)]
-pub(crate) struct PyRepackTableSpec {
-    pub(crate) schema: String,
-    pub(crate) table: String,
-    pub(crate) using_index: Option<String>,
-    pub(crate) concurrently: bool,
-    pub(crate) analyze: bool,
-}
 
 #[derive(FromPyObject)]
 pub(crate) struct PyDdlColSpec {
@@ -72,16 +62,6 @@ pub(crate) struct PyDdlCheckSpec {
 pub(crate) struct PyDdlPartitionSpec {
     pub(crate) strategy: String,
     pub(crate) columns: Vec<String>,
-}
-
-#[derive(FromPyObject)]
-pub(crate) struct PyIdentitySeqOptions {
-    pub(crate) start_with: Option<i64>,
-    pub(crate) increment_by: Option<i64>,
-    pub(crate) min_value: Option<i64>,
-    pub(crate) max_value: Option<i64>,
-    pub(crate) cache: Option<i64>,
-    pub(crate) cycle: Option<bool>,
 }
 
 #[derive(FromPyObject)]
@@ -339,17 +319,6 @@ pub(crate) fn build_detach_partition(spec: PyDetachPartitionSpec) -> PyResult<Dd
     })
 }
 
-pub(crate) fn parse_grant_scope(scope: &str) -> PyResult<GrantScope> {
-    match scope {
-        "schema_usage" => Ok(GrantScope::SchemaUsage),
-        "all_tables" => Ok(GrantScope::AllTables),
-        "all_sequences" => Ok(GrantScope::AllSequences),
-        other => Err(PyValueError::new_err(format!(
-            "unknown grant scope: {other}"
-        ))),
-    }
-}
-
 pub(crate) fn validate_opclass(opclass: Option<&str>) -> PyResult<()> {
     if let Some(oc) = opclass.map(str::trim).filter(|s| !s.is_empty()) {
         if !validate_sql_ident_path(oc) {
@@ -404,19 +373,6 @@ pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<Stri
     }))
 }
 
-impl From<PyIdentitySeqOptions> for IdentitySeqOptions {
-    fn from(o: PyIdentitySeqOptions) -> Self {
-        Self {
-            start_with: o.start_with,
-            increment_by: o.increment_by,
-            min_value: o.min_value,
-            max_value: o.max_value,
-            cache: o.cache,
-            cycle: o.cycle,
-        }
-    }
-}
-
 #[derive(FromPyObject)]
 pub(crate) struct PyCreatePolicySpec {
     pub(crate) schema: String,
@@ -456,29 +412,4 @@ pub(crate) fn build_create_policy(spec: PyCreatePolicySpec) -> PyResult<DdlStmt>
             roles: spec.roles,
         },
     })
-}
-
-#[derive(FromPyObject)]
-pub(crate) struct PyBackfillEnumFkSpec {
-    pub(crate) schema: String,
-    pub(crate) table: String,
-    pub(crate) fk_col: String,
-    pub(crate) old_col: String,
-    pub(crate) type_schema: String,
-    pub(crate) type_table: String,
-    pub(crate) type_pk: String,
-}
-
-impl From<PyBackfillEnumFkSpec> for BackfillEnumFkSpec {
-    fn from(s: PyBackfillEnumFkSpec) -> Self {
-        Self {
-            schema: s.schema,
-            table: s.table,
-            fk_col: s.fk_col,
-            old_col: s.old_col,
-            type_schema: s.type_schema,
-            type_table: s.type_table,
-            type_pk: s.type_pk,
-        }
-    }
 }

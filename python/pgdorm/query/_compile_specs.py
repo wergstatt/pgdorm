@@ -114,23 +114,6 @@ class CteCompileSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CtiColBindSpec:
-    name: str
-    value: PgValue
-    pg_type: RustPgType
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CtiStepCompileSpec:
-    schema: str | None = None
-    table: str
-    pk_name: str
-    disc_name: str | None = None
-    extra_cols: list[CtiColBindSpec]
-    returning_cols: list[str]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class _EmptyWindowSpec:
     partition_by: list[RustExpr] = field(default_factory=list)
     order_by: Sequence[OrderSpec] | None = None
@@ -233,31 +216,4 @@ class MergeCompileSpec:
     clauses: list[MergeClauseCompileSpec]
     returning: Sequence[ReturningRefBase] = ()
     target_filter: RustExpr | None = None
-    tag: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CtiInsertCompileSpec:
-    root_schema: str | None = None
-    root_table: str
-    root_cols: list[str]
-    root_values: Sequence[InsertValueSpec]
-    root_returning_cols: list[str]
-    steps: list[CtiStepCompileSpec]
-    returning: Sequence[tuple[str, str]] = ()
-    tag: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class InsertSubtypeCompileSpec:
-    schema: str | None = None
-    table: str
-    pk_name: str
-    columns: list[str]
-    values: Sequence[PgValue]
-    value_types: Sequence[RustPgType]
-    sub_returning_cols: list[str]
-    ancestors: list[tuple[str | None, str]]
-    hydrate_table: bool
-    returning: Sequence[tuple[str, str]] = ()
     tag: str | None = None

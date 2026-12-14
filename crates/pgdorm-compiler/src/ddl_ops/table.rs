@@ -1,4 +1,4 @@
-//! Schema, table, index, RLS, and grant DDL emitters.
+//! Schema, table, index, and RLS DDL emitters.
 
 use crate::ddl::{
     format_check_clause, format_fk_clause, format_ident_list, format_temporal_clause,
@@ -9,7 +9,7 @@ use crate::layout::push_indented;
 
 use std::fmt::Write as _;
 
-use super::{alter_table, drop_obj_sql, format_column_ddl, CreatePolicySpec, DdlStmt, GrantScope};
+use super::{alter_table, drop_obj_sql, format_column_ddl, CreatePolicySpec, DdlStmt};
 
 /// Format multi-line `CREATE TABLE` body with 2-space indent and a blank line separating
 /// columns from constraints (ordered: PK -> UNIQUE -> TEMPORAL -> FK -> CHECK).
@@ -238,22 +238,6 @@ pub(super) fn compile_schema_and_table_ddl(stmt: &DdlStmt) -> String {
             old_name,
             format_args!("RENAME TO {}", quote_ident(new_name)),
         ),
-        DdlStmt::SetTablePersistence {
-            schema,
-            table,
-            unlogged,
-        } => alter_table(
-            schema,
-            table,
-            format_args!(
-                "{}",
-                if *unlogged {
-                    "SET UNLOGGED"
-                } else {
-                    "SET LOGGED"
-                }
-            ),
-        ),
         _ => unreachable!("non-table variant routed to compile_schema_and_table_ddl"),
     }
 }
@@ -344,19 +328,6 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
         DdlStmt::AnalyzeTable { schema, table } => {
             format!("ANALYZE {}", qualify_table(Some(schema), table))
         }
-        DdlStmt::RepackTable {
-            schema,
-            table,
-            using_index,
-            concurrently,
-            analyze,
-        } => format_repack_table_sql(
-            schema,
-            table,
-            using_index.as_deref(),
-            *concurrently,
-            *analyze,
-        ),
         DdlStmt::DeallocateAll => "DEALLOCATE ALL".to_string(),
         _ => unreachable!("non-admin variant routed to compile_index_and_admin_ddl"),
     }
@@ -387,46 +358,8 @@ pub(super) fn compile_security_ddl(stmt: &DdlStmt) -> String {
             name,
             if_exists,
         } => format_drop_policy_sql(schema, table, name, *if_exists),
-        DdlStmt::GrantSchema {
-            schema,
-            role,
-            scope,
-        } => format_grant_schema_sql(schema, role, *scope),
-        DdlStmt::RevokeSchema {
-            schema,
-            role,
-            scope,
-        } => format_revoke_schema_sql(schema, role, *scope),
         _ => unreachable!("non-security variant routed to compile_security_ddl"),
     }
-}
-
-fn format_repack_table_sql(
-    schema: &str,
-    table: &str,
-    using_index: Option<&str>,
-    concurrently: bool,
-    analyze: bool,
-) -> String {
-    let mut opts = Vec::with_capacity(2);
-    if concurrently {
-        opts.push("CONCURRENTLY");
-    }
-    if analyze {
-        opts.push("ANALYZE");
-    }
-    let opt_clause = if opts.is_empty() {
-        String::new()
-    } else {
-        format!(" ({})", opts.join(", "))
-    };
-    let idx_clause = using_index.map_or_else(String::new, |idx| {
-        format!(" USING INDEX {}", quote_ident(idx))
-    });
-    format!(
-        "REPACK{opt_clause} {}{idx_clause}",
-        qualify_table(Some(schema), table)
-    )
 }
 
 fn format_create_policy_sql(spec: &CreatePolicySpec) -> String {
@@ -478,30 +411,6 @@ fn format_drop_policy_sql(schema: &str, table: &str, name: &str, if_exists: bool
         quote_ident(name),
         qualify_table(Some(schema), table)
     )
-}
-
-fn format_grant_schema_sql(schema: &str, role: &str, scope: GrantScope) -> String {
-    let (qschema, qrole) = (quote_ident(schema), quote_ident(role));
-    match scope {
-        GrantScope::SchemaUsage => format!("GRANT USAGE ON SCHEMA {qschema} TO {qrole}"),
-        GrantScope::AllTables => format!("GRANT ALL ON ALL TABLES IN SCHEMA {qschema} TO {qrole}"),
-        GrantScope::AllSequences => {
-            format!("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {qschema} TO {qrole}")
-        }
-    }
-}
-
-fn format_revoke_schema_sql(schema: &str, role: &str, scope: GrantScope) -> String {
-    let (qschema, qrole) = (quote_ident(schema), quote_ident(role));
-    match scope {
-        GrantScope::SchemaUsage => format!("REVOKE USAGE ON SCHEMA {qschema} FROM {qrole}"),
-        GrantScope::AllTables => {
-            format!("REVOKE ALL ON ALL TABLES IN SCHEMA {qschema} FROM {qrole}")
-        }
-        GrantScope::AllSequences => {
-            format!("REVOKE USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {qschema} FROM {qrole}")
-        }
-    }
 }
 
 pub(crate) fn format_index_col_list(

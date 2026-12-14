@@ -1,7 +1,7 @@
 """Stateless scalar expression helpers shared by `model/` DDL hooks and `query/`."""
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
@@ -162,67 +162,6 @@ def json_object(**fields: ExprArg) -> Expr[JsonObject]:
     for nxt in chunks[1:]:
         acc = RustExpr.binary(acc, "||", nxt)
     return Expr(RustExpr.cast(acc, "json"), pg_type="json")
-
-
-def _jsonb_path_expr[R](
-    fn: str,
-    pg_type: str,
-    target: ExprArg,
-    path: str | ExprArg,
-    vars: Mapping[str, JsonValue] | ExprBase | None,
-    silent: bool | Expr[bool] | None,
-) -> Expr[R]:
-    path_arg = RustExpr.param(path, "jsonpath") if isinstance(path, str) else _to_rust_arg(path)
-    args: list[RustExpr] = [_to_rust_arg(target), path_arg]
-    if vars is not None or silent is not None:
-        args.append(
-            vars._rust
-            if isinstance(vars, ExprBase)
-            else RustExpr.param(dict(vars) if vars is not None else {}, "jsonb")
-        )
-        if silent is not None:
-            args.append(_to_rust_arg(silent))
-    return Expr(RustExpr.func(fn, args), pg_type=pg_type)
-
-
-def jsonb_path_exists(
-    target: ExprArg,
-    path: str | ExprArg,
-    *,
-    vars: Mapping[str, JsonValue] | ExprBase | None = None,
-    silent: bool | Expr[bool] | None = None,
-) -> Expr[bool]:
-    return _jsonb_path_expr("jsonb_path_exists", "bool", target, path, vars, silent)
-
-
-def jsonb_path_match(
-    target: ExprArg,
-    path: str | ExprArg,
-    *,
-    vars: Mapping[str, JsonValue] | ExprBase | None = None,
-    silent: bool | Expr[bool] | None = None,
-) -> Expr[bool]:
-    return _jsonb_path_expr("jsonb_path_match", "bool", target, path, vars, silent)
-
-
-def jsonb_path_query_array(
-    target: ExprArg,
-    path: str | ExprArg,
-    *,
-    vars: Mapping[str, JsonValue] | ExprBase | None = None,
-    silent: bool | Expr[bool] | None = None,
-) -> Expr[list[JsonValue]]:
-    return _jsonb_path_expr("jsonb_path_query_array", "jsonb", target, path, vars, silent)
-
-
-def jsonb_path_query_first(
-    target: ExprArg,
-    path: str | ExprArg,
-    *,
-    vars: Mapping[str, JsonValue] | ExprBase | None = None,
-    silent: bool | Expr[bool] | None = None,
-) -> Expr[JsonValue | None]:
-    return _jsonb_path_expr("jsonb_path_query_first", "jsonb", target, path, vars, silent)
 
 
 def _fts_expr(fn: str, arg: ExprArg, config: str | None, pg_type: str = "tsquery") -> Expr[str]:

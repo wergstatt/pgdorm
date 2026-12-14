@@ -19,7 +19,7 @@ from pgdorm.model._expr_ops import OrderSpec, ValueExpr
 from pgdorm.model._ir_specs import (
     PartitionBy,
 )
-from pgdorm.model._types import PgValue, SchemaLintError, validate_qual_ident
+from pgdorm.model._types import PgValue, validate_qual_ident
 
 type ColRefArg = ColBase
 
@@ -30,31 +30,6 @@ def _set_attrs(obj: object, **attrs: object) -> None:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class LegacyWhere:
-    """Migrate-only wrapper for legacy PostgreSQL partial-index predicates (`pgm.legacy_where`)."""
-
-    expr_sql: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class LegacyIndexExpr:
-    """Migrate-only wrapper for legacy PostgreSQL functional index expressions."""
-
-    expr_sql: str
-    order: IndexOrder = IndexOrder.ASC
-
-    def _ordered(self, *, desc: bool, nulls_first: bool, nulls_last: bool) -> LegacyIndexExpr:
-        order = canonical_index_order(desc=desc, nulls_first=nulls_first, nulls_last=nulls_last)
-        return LegacyIndexExpr(expr_sql=self.expr_sql, order=order)
-
-    def asc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> LegacyIndexExpr:
-        return self._ordered(desc=False, nulls_first=nulls_first, nulls_last=nulls_last)
-
-    def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> LegacyIndexExpr:
-        return self._ordered(desc=True, nulls_first=nulls_first, nulls_last=nulls_last)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class _IndexOrder:
     col_ref: ColRefArg
     desc: bool = False
@@ -62,7 +37,7 @@ class _IndexOrder:
     nulls_last: bool = False
 
 
-type IndexColArg = ColRefArg | _IndexOrder | OrderSpec | ExprBase | LegacyIndexExpr
+type IndexColArg = ColRefArg | _IndexOrder | OrderSpec | ExprBase
 
 
 def canonical_index_order(*, desc: bool, nulls_first: bool, nulls_last: bool) -> IndexOrder:
@@ -90,7 +65,7 @@ class Index:
         *rest: IndexColArg,
         unique: bool = False,
         nulls: UniqueNulls | None = None,
-        where: Expr[bool] | LegacyWhere | None = None,
+        where: Expr[bool] | None = None,
         using: IndexMethod = IndexMethod.BTREE,
         opclass: str | None = None,
     ) -> None:
@@ -99,8 +74,6 @@ class Index:
         match where:
             case None:
                 where_sql: str | None = None
-            case LegacyWhere(expr_sql=sql):
-                where_sql = sql
             case ExprBase():
                 where_sql = where._rust.to_ddl_sql()
             case _:
@@ -143,17 +116,6 @@ class Check:
         object.__setattr__(self, "enforced", enforced)
 
 
-def make_legacy_check(expr_sql: str, *, enforced: bool = True) -> Check:
-    """Internal helper for `pgdorm.migrate.legacy_check` (never exposed on root `pg`)."""
-    stripped = expr_sql.strip()
-    if not stripped:
-        raise ValueError("pgm.legacy_check(...) requires a non-empty SQL predicate")
-    inst = object.__new__(Check)
-    object.__setattr__(inst, "expr_sql", stripped)
-    object.__setattr__(inst, "enforced", enforced)
-    return inst
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Generated:
     """Typed expression binding for a `pg.generated()` column inside `__generated__(cls)`."""
@@ -178,22 +140,6 @@ class Generated:
                 )
         object.__setattr__(self, "col", col)
         object.__setattr__(self, "expr_sql", sql)
-
-
-def make_legacy_generated(col: ColBase, expr_sql: str) -> Generated:
-    """Internal helper for `pgdorm.migrate.legacy_generated` (never exposed on root `pg`)."""
-    if not isinstance(col, ColBase):
-        raise TypeError(
-            "pgm.legacy_generated(col, expr_sql) expects a Col descriptor, "
-            f"got {type(col).__name__}"
-        )
-    stripped = expr_sql.strip()
-    if not stripped:
-        raise ValueError("pgm.legacy_generated(...) requires a non-empty SQL expression")
-    inst = object.__new__(Generated)
-    object.__setattr__(inst, "col", col)
-    object.__setattr__(inst, "expr_sql", stripped)
-    return inst
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -248,11 +194,6 @@ class _ColRefsConstraint:
         object.__setattr__(self, "col_refs", (first, *rest))
 
 
-@dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class PrimaryKey(_ColRefsConstraint):
-    pass
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Unique(_ColRefsConstraint):
     nulls: UniqueNulls | None = None
@@ -265,31 +206,12 @@ class Unique(_ColRefsConstraint):
         object.__setattr__(self, "nulls", nulls)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalPrimaryKey(_ColRefsConstraint):
-    def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None:
-        if not rest:
-            raise SchemaLintError(
-                "TemporalPrimaryKey requires at least one key column plus a range column."
-            )
-        super().__init__(first, *rest)
-
-
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class TemporalUnique(_ColRefsConstraint):
     pass
 
 
-type TableConstraint = (
-    PrimaryKey
-    | Unique
-    | Index
-    | Check
-    | ForeignKey
-    | TemporalPrimaryKey
-    | TemporalUnique
-    | PartitionBy
-)
+type TableConstraint = Unique | Index | Check | ForeignKey | TemporalUnique | PartitionBy
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -310,22 +232,8 @@ class StiVariantInfo[TableClsT]:
     discriminator_col: str
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CtiDisjointSpec:
-    variant: Enum
-    discriminator_col: str
-    discriminator_spec: DiscriminatorSpec
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CtiSubtypeInfo[TableClsT]:
-    parent: TableClsT
-    pk_name: str
-    disjoint: CtiDisjointSpec | None = None
-
-
 type InheritanceInfo[TableClsT] = (
-    PlainInheritance | DiscriminatedRootInfo | StiVariantInfo[TableClsT] | CtiSubtypeInfo[TableClsT]
+    PlainInheritance | DiscriminatedRootInfo | StiVariantInfo[TableClsT]
 )
 
 
@@ -334,10 +242,6 @@ PLAIN_INHERITANCE = PlainInheritance()
 
 def fixed_variant[TableT](info: InheritanceInfo[TableT]) -> tuple[str, Enum] | None:
     """Return `(discriminator_col, variant)` if this table fixes a single variant."""
-    match info:
-        case StiVariantInfo(discriminator_col=d, variant=v):
-            return (d, v)
-        case CtiSubtypeInfo(disjoint=CtiDisjointSpec(discriminator_col=d, variant=v)):
-            return (d, v)
-        case _:
-            return None
+    if isinstance(info, StiVariantInfo):
+        return (info.discriminator_col, info.variant)
+    return None

@@ -75,7 +75,7 @@ def test_typed_expr_rejects_mismatches_in_ty(tmp_path: Path) -> None:
         "import pgdorm as pg\n"
         "\n"
         "class BadItem(pg.Table):\n"
-        "    bad_item_id: pg.Col[int] = pg.pk(default=pg.identity())\n"
+        "    bad_item_id: pg.Col[int] = pg.pk()\n"
         "    name: pg.Col[str] = pg.col()\n"
         "    price: pg.Col[Decimal] = pg.col()\n"
         "\n"

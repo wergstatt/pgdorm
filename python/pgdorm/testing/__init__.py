@@ -490,19 +490,13 @@ def _reset_table_deps(
     index_by_key: dict[tuple[str | None, str], int],
     default_schema: str | None,
 ) -> set[int]:
-    deps = {
+    return {
         ref_idx
         for fk in tbl.__pg_resolved_fks__
         if (ref_idx := index_by_key.get((fk.ref_schema or default_schema, fk.ref_table)))
         is not None
         and ref_idx != idx
     }
-    parent = getattr(tbl.__pg_inheritance__, "parent", None)
-    if parent is not None:
-        parent_idx = index_by_key.get(_table_schema_key(parent, default_schema))
-        if parent_idx is not None and parent_idx != idx:
-            deps.add(parent_idx)
-    return deps
 
 
 def _build_reset_dep_graph(
@@ -566,9 +560,9 @@ async def reset_tables(
     *tables: AnyTable,
     exclude: Sequence[AnyTable] = (),
 ) -> list[str]:
-    """Delete all rows from `tables` in reverse FK/CTI order inside a single 1-RTT pipeline.
+    """Delete all rows from `tables` in reverse FK order inside a single 1-RTT pipeline.
 
-    Skips `View`s, `TypeTable`s, and `read_only=True` tables, and nulls nullable self-FKs first.
+    Skips `TypeTable`s and `read_only=True` tables, and nulls nullable self-FKs first.
     """
     default_schema = pool._search_path
     reset_order = _order_tables_for_reset(tables, exclude, default_schema=default_schema)

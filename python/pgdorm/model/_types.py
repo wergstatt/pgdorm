@@ -1,6 +1,6 @@
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, is_dataclass, replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum, IntEnum
@@ -153,11 +153,24 @@ type Float4 = Annotated[float, _PgTypeHint(pg_type="float4")]
 type Timestamp = Annotated[datetime, _PgTypeHint(pg_type="timestamp")]
 type TsVector = Annotated[str, _PgTypeHint(pg_type="tsvector")]
 type TsQuery = Annotated[str, _PgTypeHint(pg_type="tsquery")]
-type JsonPath = Annotated[str, _PgTypeHint(pg_type="jsonpath")]
 type Cidr = IPv4Network | IPv6Network
 type Inet = IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
-type Json[T] = Annotated[T, _PgTypeHint(pg_type="json")]
-type Jsonb[T] = Annotated[T, _PgTypeHint(pg_type="jsonb")]
+
+_FORBIDDEN_JSON_PG_TYPES = frozenset({"json", "jsonb", "jsonpath"})
+_JSON_FORBIDDEN_MSG = (
+    "JSON/JSONB table columns are forbidden in pgdorm; model structured data as typed "
+    "relational columns or normalized child tables."
+)
+
+
+def _reject_json_pg_type(raw_pg_type: str) -> None:
+    cleaned = raw_pg_type.strip().removeprefix("custom:").strip()
+    while cleaned.endswith("[]"):
+        cleaned = cleaned[:-2].strip()
+    parts = [p.strip().strip('"').strip().lower() for p in cleaned.split(".")]
+    base = parts[-1] if parts else ""
+    if base in _FORBIDDEN_JSON_PG_TYPES and (len(parts) == 1 or parts[0] == "pg_catalog"):
+        raise SchemaLintError(_JSON_FORBIDDEN_MSG)
 
 
 _IDENT_PART = r'(?:[A-Za-z_][A-Za-z0-9_$]*|"(?:""|[^"])+")'
@@ -195,18 +208,17 @@ class CustomType:
 
     pg_type: str
 
+    def __post_init__(self) -> None:
+        _reject_json_pg_type(self.pg_type)
+
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
-        return replace(inner, pg_type=f"custom:{validate_pg_type_name(self.pg_type)}")
+        validated = validate_pg_type_name(self.pg_type)
+        return replace(inner, pg_type=f"custom:{validated}")
 
 
 class BindParamProto(Protocol):
     # typing-boundary: TypeDecorator adapts arbitrary user Python types to PG wire values
     def process_bind_param(self, value: Any) -> PgValue: ...
-
-
-class JsonAdapterProto(Protocol):
-    # typing-boundary: Pydantic TypeAdapter validates arbitrary JSONB target types
-    def validate_python(self, value: object, /) -> object: ...
 
 
 class TypeDecorator[PyT, WireT: PgValue]:
@@ -222,6 +234,7 @@ class TypeDecorator[PyT, WireT: PgValue]:
 
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
         pg_ty = validate_pg_type_name(self.impl, allow_custom_prefix=True)
+        _reject_json_pg_type(pg_ty)
         return replace(inner, pg_type=pg_ty, type_decorator=self)
 
 
@@ -276,19 +289,7 @@ class ResolvedColType:
     numeric_precision: int | None = None
     numeric_scale: int | None = None
     type_decorator: BindParamProto | None = None
-    json_adapter: JsonAdapterProto | None = None
     array_dims: int = 0
-
-
-def _build_json_adapter(elem: TypeFormLike) -> JsonAdapterProto | None:
-    if not (isinstance(elem, type) and (is_dataclass(elem) or hasattr(elem, "model_validate"))):
-        return None
-    try:  # pydantic is the optional `pgdorm[pydantic]` extra; only typed JSON targets need it
-        from pydantic import TypeAdapter  # noqa: PLC0415
-    except ImportError as exc:
-        msg = f"Json/Jsonb[{elem.__name__}] validates through pydantic: uv add 'pgdorm[pydantic]'"
-        raise SchemaLintError(msg) from exc
-    return TypeAdapter(elem)
 
 
 SCALAR_PG_TYPES: frozendict[object, str] = frozendict(
@@ -400,14 +401,8 @@ def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> Re
         out = resolve_pg_type(get_args(annotation)[0], col_origin=col_origin)
     elif origin in (Union, UnionType):
         out = _resolve_union(annotation, col_origin=col_origin)
-    elif origin in (Jsonb, Json):
-        elem = get_args(annotation)[0]
-        out = ResolvedColType(
-            pg_type="jsonb" if origin is Jsonb else "json",
-            nullable=False,
-            py_type=elem,
-            json_adapter=_build_json_adapter(elem),
-        )
+    elif origin in (dict, Mapping, frozendict) or annotation in (dict, Mapping, frozendict):
+        raise SchemaLintError(_JSON_FORBIDDEN_MSG)
     elif origin is Annotated:
         out = _resolve_annotated(annotation, col_origin=col_origin)
     elif origin is Range:

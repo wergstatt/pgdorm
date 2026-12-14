@@ -1,5 +1,0 @@
----
-source: crates/pgdorm-compiler/tests/ddl_golden.rs
-expression: "compile_ddl(&DdlStmt::RevokeSchema\n{ schema: \"dorm\".into(), role: \"app\".into(), scope: GrantScope::AllTables, })"
----
-REVOKE ALL ON ALL TABLES IN SCHEMA dorm FROM app

@@ -9,7 +9,7 @@ from tests.test_support.dorm import BankTransfer, CardPayment, Guest, Payment
 
 
 class Credential(pg.Table, schema="public"):
-    credential_id: pg.Col[int] = pg.pk(default=pg.identity())
+    credential_id: pg.Col[int] = pg.pk()
     email: pg.Col[str] = pg.col(unique=True)
     api_token: pg.Col[str] = pg.col(secret=True)
     note: pg.Col[str | None] = pg.col(default=None)

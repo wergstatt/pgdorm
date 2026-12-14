@@ -15,7 +15,6 @@ from pgdorm.model import (
     unwrap_table_alias,
 )
 from pgdorm.query._compile_specs import FromTableCompileSpec
-from pgdorm.query._cti_scope import cti_parent_joins, expand_cti_join, pairs_expr
 from pgdorm.query._joins import (
     CrossJoin,
     CteSource,
@@ -32,6 +31,7 @@ from pgdorm.query._joins import (
     SemiJoinSpec,
     TableSource,
     UsingJoin,
+    pairs_expr,
     resolve_join,
 )
 from pgdorm.query._select_cols import (
@@ -206,11 +206,11 @@ def build_table_joins(
     on: Expr[bool] | None,
     require_using: bool,
 ) -> tuple[JoinSpec, ...]:
-    """`build_table_join` plus the ancestor joins a joined-table subtype target needs."""
-    spec = build_table_join(
-        source, joins, target, kind=kind, via=via, on=on, require_using=require_using
+    return (
+        build_table_join(
+            source, joins, target, kind=kind, via=via, on=on, require_using=require_using
+        ),
     )
-    return expand_cti_join(spec, frozenset(_existing_table_qualifiers(source, joins)))
 
 
 def _existing_table_qualifiers(source: FromSource, joins: tuple[JoinSpec, ...]) -> set[str]:
@@ -297,10 +297,6 @@ def build_selected_exprs(items: Sequence[ColBase | ExprBase]) -> SelectedExprs:
             meta.append((col_name, it._pg_type))
             subqueries.extend(getattr(it, "_subqueries", ()))
     return SelectedExprs(exprs=tuple(exprs), meta=tuple(meta), subqueries=tuple(subqueries))
-
-
-def build_cti_joins(base_table: AnyTable, alias: str | None = None) -> tuple[JoinSpec, ...]:
-    return cti_parent_joins(base_table, alias, using=True)
 
 
 def build_lateral_join(

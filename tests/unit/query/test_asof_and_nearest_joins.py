@@ -17,7 +17,7 @@ from tests.test_support.dorm import (
 
 
 class AsofTariff(pg.Table, schema="public"):
-    asof_tariff_id: pg.Col[int] = pg.pk(default=pg.identity())
+    asof_tariff_id: pg.Col[int] = pg.pk()
     task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
     dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     effective_at: pg.Col[datetime] = pg.col(unique=True)

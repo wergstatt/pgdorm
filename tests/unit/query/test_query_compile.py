@@ -11,17 +11,16 @@ import pgdorm as pg
 from pgdorm import typing as pgt
 from pgdorm.testing import assert_compiles
 from tests.test_support.dorm import (
-    Bath,
     Booking,
     BookingStatusType,
     CardPayment,
     Charge,
     ChargeKindType,
-    CleaningTask,
     DoorEvent,
     Dormitory,
     Guest,
     GuestReview,
+    GuestReviewArchive,
     Region,
     Room,
     RoomAssignment,
@@ -29,26 +28,6 @@ from tests.test_support.dorm import (
     Task,
     TaskKindType,
 )
-
-
-class GenCtiParent(pg.Table, schema="public"):
-    gen_cti_parent_id: pg.Col[int] = pg.pk(default=pg.identity())
-    x: pg.Col[int] = pg.col()
-    x2: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-
-    @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.x2, cls.x * 2),)
-
-
-class GenCtiChild(GenCtiParent, joined=True):
-    y: pg.Col[int] = pg.col()
-    y2: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-    created_at: pg.Col[datetime] = pg.col(default=pg.now())
-
-    @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.y2, cls.y * 2),)
 
 
 class JoinCovSample(pg.Table, temp=True):
@@ -66,7 +45,7 @@ class JoinCovSample(pg.Table, temp=True):
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
-            pg.PrimaryKey(cls.region_id),
+            pg.Unique(cls.region_id),
             pg.Unique(cls.extra_id),
             pg.Unique(cls.dormitory_id, cls.extra_id),
             pg.Index(cls.extra_id),
@@ -124,54 +103,6 @@ _REG_ALIAS = Region.alias("rg")
             "FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)\n"
             "ORDER BY u.ord",
             id="insert-many-skips-generated",
-        ),
-        pytest.param(
-            pg.insert(GenCtiChild).values(GenCtiChild(x=1, y=2)),
-            "WITH _pgdorm_cti_0 AS (\n"
-            "  INSERT INTO public.gen_cti_parent (x)\n"
-            "  VALUES ($1)\n"
-            "  RETURNING gen_cti_parent_id, x, x2\n"
-            ")\n"
-            "INSERT INTO public.gen_cti_child (gen_cti_parent_id, y)\n"
-            "SELECT gen_cti_parent_id, $2\n"
-            "FROM _pgdorm_cti_0",
-            id="cti-insert-skips-generated",
-        ),
-        pytest.param(
-            pg.insert(Bath)
-            .values(Bath(room_id=1, installed_on=date(2026, 1, 1), capacity_liters=500))
-            .returning(Bath.installed_on),
-            "WITH _pgdorm_cti_0 AS (\n"
-            "  INSERT INTO ops.room_fixture (room_id, installed_on)\n"
-            "  VALUES ($1, $2)\n"
-            "  RETURNING room_fixture_id, room_id, installed_on\n"
-            "), _pgdorm_cti_1 AS (\n"
-            "  INSERT INTO ops.bath (room_fixture_id, capacity_liters)\n"
-            "  SELECT room_fixture_id, $3\n"
-            "  FROM _pgdorm_cti_0\n"
-            "  RETURNING room_fixture_id, capacity_liters\n"
-            ")\n"
-            "SELECT _pgdorm_cti_0.installed_on\n"
-            "FROM _pgdorm_cti_0\n"
-            "JOIN _pgdorm_cti_1 USING (room_fixture_id)",
-            id="cti-insert-returning-parent-col",
-        ),
-        pytest.param(
-            pg.insert_subtype(Bath, room_fixture_id=1, capacity_liters=500),
-            "INSERT INTO ops.bath (room_fixture_id, capacity_liters)\nVALUES ($1, $2)",
-            id="cti-insert-subtype",
-        ),
-        pytest.param(
-            pg.insert_subtype(GenCtiChild, gen_cti_parent_id=1, y=2),
-            "INSERT INTO public.gen_cti_child (gen_cti_parent_id, y)\nVALUES ($1, $2)",
-            id="cti-insert-subtype-skips-generated",
-        ),
-        pytest.param(
-            pg.insert_subtype(CleaningTask, task_id=1, extra_towels=3, peanut_refill_kg=5),
-            "INSERT INTO ops.cleaning_task "
-            "(task_id, task_kind_type_id, extra_towels, peanut_refill_kg)\n"
-            "VALUES ($1, $2, $3, $4)",
-            id="cti-insert-subtype-injects-discriminator",
         ),
         pytest.param(
             pg.select(Region).join(JoinCovSample),
@@ -329,61 +260,6 @@ _WRONG_PATCH: Any = pg.Patch(Dormitory, name="x")
             r"requires \.on",
             id="merge-no-on",
         ),
-        pytest.param(
-            lambda: pg.insert_subtype(Region, name="x"),
-            ValueError,
-            "not a joined=True CTI subtype",
-            id="insert-subtype-non-cti",
-        ),
-        pytest.param(
-            lambda: pg.compile(pg.insert(Bath)),
-            ValueError,
-            r"no \.values",
-            id="cti-insert-no-values",
-        ),
-        pytest.param(
-            lambda: pg.compile(
-                pg.insert(Bath)
-                .values(Bath(room_id=1, installed_on=date(2026, 1, 1), capacity_liters=500))
-                .on_conflict_do_nothing()
-            ),
-            ValueError,
-            "ON CONFLICT",
-            id="cti-insert-on-conflict",
-        ),
-        pytest.param(
-            lambda: pg.compile(
-                pg.insert(Bath)
-                .values(Bath(room_id=1, installed_on=date(2026, 1, 1), capacity_liters=500))
-                .returning(pg.old(Bath.installed_on))
-            ),
-            ValueError,
-            "OLD",
-            id="cti-insert-returning-old",
-        ),
-        pytest.param(
-            lambda: pg.insert_subtype(Bath, installed_on=date(2026, 1, 1)),
-            pg.QueryBuildError,
-            "Unknown or parent-owned",
-            id="cti-insert-subtype-parent-col",
-        ),
-        pytest.param(
-            lambda: pg.compile(pg.insert_subtype(Bath, room_fixture_id=1)),
-            TypeError,
-            "missing required",
-            id="cti-insert-subtype-missing-col",
-        ),
-        pytest.param(
-            lambda: pg.compile(
-                pg.update(Bath)
-                .set(capacity_liters=10)
-                .where(Bath.room_fixture_id == 1)
-                .returning(pg.new(Bath.installed_on))
-            ),
-            pg.QueryBuildError,
-            r"RETURNING NEW\.installed_on must name a column of 'bath'",
-            id="cti-update-returning-new-parent",
-        ),
     ],
 )
 def test_expr_and_statement_guardrails(
@@ -433,7 +309,7 @@ _BAD_TBL_AS_CTE: Any = Region
             id="aliased-require-using",
         ),
         pytest.param(
-            lambda: pg.compile(pg.select(Task).join(CleaningTask)),
+            lambda: pg.compile(pg.select(Guest).join(GuestReviewArchive)),
             pg.JoinLintError,
             "unindexed FK",
             id="unindexed-fk-lint",
@@ -541,24 +417,10 @@ def test_join_lint_accepts_fk_covered_by_explicit_index() -> None:
 def test_join_resolution_respects_referenced_schema() -> None:
     class _OtherSchema:
         class Dormitory(pg.Table, schema="unit_other"):
-            dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
+            dormitory_id: pg.Col[int] = pg.pk()
 
     with pytest.raises(pg.JoinLintError):
         pg.compile(pg.select(Room).join(_OtherSchema.Dormitory))
-
-
-class UnitCtiDog(GenCtiParent, joined=True):
-    nickname: pg.Col[str | None] = pg.col()
-    good_boy: pg.Col[bool] = pg.col(default=True)
-    tags: pg.Col[list[str]] = pg.col(default_factory=list)
-
-
-def test_insert_subtype_allows_omitting_nullable_and_defaulted_columns() -> None:
-    compiled = pg.compile(pg.insert_subtype(UnitCtiDog, gen_cti_parent_id=1))
-    assert compiled.sql.startswith("INSERT INTO public.unit_cti_dog")
-    assert "good_boy" in compiled.sql
-    assert "tags" in compiled.sql
-    assert "nickname" not in compiled.sql
 
 
 def test_func_name_cannot_smuggle_raw_sql() -> None:
@@ -690,7 +552,7 @@ def test_on_conflict_do_update_compile_and_guardrails() -> None:
         .values(Guest(email="a@herd.org", first_name="Alpha", last_name="Herd", peanut_points=5))
         .on_conflict_do_update(Guest.email, first_name="Fixed", peanut_points=pg.UNSET)
     )
-    assert "ON CONFLICT (email) DO UPDATE SET first_name = $12" in q_single.sql
+    assert "ON CONFLICT (email) DO UPDATE SET first_name = $" in q_single.sql
 
     q_many_dn = pg.compile(
         pg.insert_many(
@@ -747,7 +609,7 @@ def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
     assert "CASE WHEN" in q_math.sql
     assert "ELSE" in q_math.sql
 
-    # Predicates: between, is_true/false, ne_all, JSONB ops, and subqueries
+    # Predicates: between, is_true/false, ne_all, and subqueries
     sub = pg.select(Room).columns(Room.room_id).where(Room.room_id == Guest.peanut_points)
     q_pred = pg.compile(
         pg.select(Guest).where(
@@ -758,10 +620,6 @@ def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
             & Guest.marketing_opt_in.is_not_true()
             & Guest.marketing_opt_in.is_not_false()
             & Guest.peanut_points.ne_all([1, 2])
-            & Guest.preferences.json_has_key("k")
-            & Guest.preferences.json_path_exists("$.a")
-            & (Guest.preferences.json_get("a").json_text(0) == "x")
-            & (Guest.preferences.json_path(["a", "b"]).json_text("c") == "y")
             & pg.exists(sub)
             & pg.not_exists(sub)
             & pg.in_subquery(Guest.peanut_points, sub)
@@ -777,11 +635,6 @@ def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
         "IS NOT TRUE",
         "IS NOT FALSE",
         "<> ALL(",
-        " ? ",
-        " @? cast(",
-        " -> ",
-        " ->> ",
-        " #> ",
         "EXISTS (",
         "NOT EXISTS (",
         " IN (",
@@ -832,10 +685,10 @@ def test_merge_target_validation_and_unnest_select_sources() -> None:
 
 def test_insert_default_values_without_values_call() -> None:
     class IdentityNode(pg.Table, schema="public"):
-        identity_node_id: pg.Col[int] = pg.pk(default=pg.identity())
+        identity_node_id: pg.Col[int] = pg.pk()
 
     class OptionalNode(pg.Table, schema="public"):
-        optional_node_id: pg.Col[int] = pg.pk(default=pg.identity())
+        optional_node_id: pg.Col[int] = pg.pk()
         label: pg.Col[str | None] = pg.col(default=None)
 
     c1 = pg.compile(pg.insert(IdentityNode).returning(IdentityNode))
@@ -850,7 +703,7 @@ def test_insert_default_values_without_values_call() -> None:
         pg.compile(pg.insert(Region).returning(Region))
 
     class GuestbookEntry(pg.Table, schema="public"):
-        guestbook_entry_id: pg.Col[int] = pg.pk(default=pg.identity())
+        guestbook_entry_id: pg.Col[int] = pg.pk()
         doodle: pg.Col[str | None]
 
     # A nullable column without a default is a required constructor field yet still optional SQL.
@@ -999,21 +852,7 @@ def test_multi_arg_select_raises_guided_query_build_error() -> None:
         multi_select(Guest, Booking)
 
 
-def test_query_guardrails_cti_insert_many_and_subquery_ctes() -> None:
-    # CTI insert_many with disjoint discriminator (CleaningTask) and without (GenCtiChild).
-    task = CleaningTask(room_id=1, summary="sweep", extra_towels=2, peanut_refill_kg=3)
-    cti_ret = pg.compile(pg.insert_many(CleaningTask, [task]).returning(CleaningTask))
-    assert "WITH _pgdorm_cti_0 AS" in cti_ret.sql
-    assert "row_number() OVER () AS _ord" in cti_ret.sql
-    assert "JOIN _pgdorm_cti_1 USING (task_id)" in cti_ret.sql
-
-    cti_plain = pg.compile(pg.insert_many(GenCtiChild, [GenCtiChild(x=1, y=2)]))
-    assert "INSERT INTO public.gen_cti_child" in cti_plain.sql
-    with pytest.raises(ValueError, match="ON CONFLICT is not supported on multi-table CTI"):
-        pg.compile(
-            pg.insert_many(CleaningTask, [task]).on_conflict_do_nothing(CleaningTask.task_id)
-        )
-
+def test_query_guardrails_sti_merge_and_subquery_ctes() -> None:
     # Merge with STI variant source filters the source relation cleanly.
     merge_sti = pg.compile(
         pg.merge(Booking)
