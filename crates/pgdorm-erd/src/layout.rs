@@ -2,10 +2,11 @@ use std::collections::{HashMap, HashSet};
 
 use pgdorm_ir::schema::TableDef;
 
+use super::cards::{legend_height, wrap_legend_lines};
 use super::graph::{build_layered_graph, is_lookup_table, EntityEdge, LayerSlot, TableIndex};
 use super::style::{
     collect_footers, estimate_card_width, pk_split_index, FooterEntry, BASE_GAP_X, BASE_GAP_Y,
-    FOOTER_LINE_H, HEADER_H, H_LANE_STEP, LEGEND_H, LOOKUP_COLS, LOOKUP_STRIP_GAP, MIN_CARD_W, PAD,
+    FOOTER_LINE_H, HEADER_H, H_LANE_STEP, LOOKUP_COLS, LOOKUP_STRIP_GAP, MIN_CARD_W, PAD,
     PK_DIVIDER_H, ROW_H, TRACK_STEP,
 };
 
@@ -44,6 +45,8 @@ pub(super) struct ErdLayout<'a> {
     pub(super) content_w: i32,
     pub(super) total_w: i32,
     pub(super) legend_y: i32,
+    pub(super) legend_h: i32,
+    pub(super) legend_lines: Vec<String>,
     pub(super) total_h: i32,
     pub(super) n_entities: usize,
     pub(super) n_lookups: usize,
@@ -323,7 +326,9 @@ pub(super) fn build_layout(tables: &[TableDef]) -> ErdLayout<'_> {
         .lookup_strip_top
         .map_or(PAD + p.entity_area_h, |sy| sy + p.lookup_area_h);
     let legend_y = body_bottom + 24;
-    let total_h = legend_y + LEGEND_H + PAD / 2;
+    let legend_lines = wrap_legend_lines(content_w);
+    let legend_h = legend_height(legend_lines.len());
+    let total_h = legend_y + legend_h + PAD / 2;
 
     ErdLayout {
         index,
@@ -339,6 +344,8 @@ pub(super) fn build_layout(tables: &[TableDef]) -> ErdLayout<'_> {
         content_w,
         total_w,
         legend_y,
+        legend_h,
+        legend_lines,
         total_h,
         n_entities: entity_indices.len(),
         n_lookups: lookup_indices.len(),

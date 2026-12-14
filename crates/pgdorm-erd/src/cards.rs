@@ -264,17 +264,91 @@ fn render_card_footers(svg: &mut String, card: &CardLayout<'_>) {
     }
 }
 
-pub(super) fn render_legend(svg: &mut String, content_w: i32, legend_y: i32) {
+const LEGEND_LINE_H: i32 = 18;
+const LEGEND_ITEMS: [&str; 10] = [
+    "Legend: PK primary key",
+    "FK foreign key",
+    "DSC discriminator",
+    "GEN generated",
+    "TMP temporal",
+    "→ *_type lookup",
+    "solid = NOT NULL",
+    "dashed + ○ = nullable",
+    "crow's foot = 1:N",
+    "|| = 1:1",
+];
+
+fn estimate_legend_px(text: &str) -> i32 {
+    ((text.chars().count() as i32) * 13 + 1) / 2
+}
+
+pub(super) fn wrap_legend_lines(content_w: i32) -> Vec<String> {
+    let max_w = (content_w - 28).max(160);
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for item in LEGEND_ITEMS {
+        if current.is_empty() {
+            current.push_str(item);
+            continue;
+        }
+        let candidate_w =
+            estimate_legend_px(&current) + estimate_legend_px(" · ") + estimate_legend_px(item);
+        if candidate_w <= max_w {
+            current.push_str(" · ");
+            current.push_str(item);
+        } else {
+            lines.push(current);
+            current = item.to_string();
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
+pub(super) fn legend_height(n_lines: usize) -> i32 {
+    if n_lines <= 1 {
+        LEGEND_H
+    } else {
+        20 + (n_lines as i32) * LEGEND_LINE_H
+    }
+}
+
+pub(super) fn render_legend(
+    svg: &mut String,
+    content_w: i32,
+    legend_y: i32,
+    legend_h: i32,
+    lines: &[String],
+) {
     let _ = writeln!(
         svg,
-        "  <rect class=\"legend-bg\" x=\"{PAD}\" y=\"{legend_y}\" width=\"{content_w}\" height=\"{LEGEND_H}\" rx=\"8\"/>"
+        "  <rect class=\"legend-bg\" x=\"{PAD}\" y=\"{legend_y}\" width=\"{content_w}\" height=\"{legend_h}\" rx=\"8\"/>"
     );
-    let ly = legend_y + LEGEND_H / 2;
-    let _ = writeln!(
+    let x = PAD + 14;
+    if lines.len() <= 1 {
+        let ly = legend_y + legend_h / 2;
+        let text = lines.first().map_or("", String::as_str);
+        let _ = writeln!(
+            svg,
+            "  <text class=\"legend-text\" x=\"{x}\" y=\"{ly}\" dominant-baseline=\"central\">{}</text>",
+            xml_escape(text)
+        );
+        return;
+    }
+    let first_y = legend_y + 10 + LEGEND_LINE_H / 2;
+    let _ = write!(
         svg,
-        "  <text class=\"legend-text\" x=\"{}\" y=\"{ly}\" dominant-baseline=\"central\">\
-Legend: PK primary key · FK foreign key · DSC discriminator · GEN generated · TMP temporal · \
-→ *_type lookup · solid = NOT NULL · dashed + ○ = nullable · crow's foot = 1:N · || = 1:1</text>",
-        PAD + 14
+        "  <text class=\"legend-text\" x=\"{x}\" y=\"{first_y}\" dominant-baseline=\"central\">"
     );
+    for (i, line) in lines.iter().enumerate() {
+        let dy = if i == 0 { 0 } else { LEGEND_LINE_H };
+        let _ = write!(
+            svg,
+            "<tspan x=\"{x}\" dy=\"{dy}\">{}</tspan>",
+            xml_escape(line)
+        );
+    }
+    svg.push_str("</text>\n");
 }

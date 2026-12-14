@@ -350,3 +350,34 @@ fn empty_erd_has_accessible_role_and_title() {
     assert!(svg.contains("role=\"img\""));
     assert!(svg.contains("<title>Empty PostgreSQL Schema ERD</title>"));
 }
+
+#[test]
+fn legend_wraps_on_narrow_diagrams_and_stays_single_line_on_wide_diagrams() {
+    let narrow = vec![tbl(
+        "audit_log",
+        vec![col("audit_log_id", PgType::Int8, true, false)],
+        vec![],
+    )];
+    let narrow_layout = build_layout(&narrow);
+    assert_eq!(narrow_layout.content_w, 620);
+    assert!(
+        narrow_layout.legend_lines.len() >= 2,
+        "expected wrapped legend on 620px diagram, got {:?}",
+        narrow_layout.legend_lines
+    );
+    assert!(narrow_layout.legend_h > super::style::LEGEND_H);
+    let narrow_svg = to_svg_erd(&narrow);
+    assert!(narrow_svg.contains("<tspan x=\"42\" dy=\"0\">"));
+    assert!(narrow_svg.contains("<tspan x=\"42\" dy=\"18\">"));
+    assert!(narrow_svg.contains(&format!("height=\"{}\" rx=\"8\"/>", narrow_layout.legend_h)));
+
+    let wide = complex_dormitory_tables();
+    let wide_layout = build_layout(&wide);
+    assert!(wide_layout.content_w >= 1232);
+    assert_eq!(wide_layout.legend_lines.len(), 1);
+    assert_eq!(wide_layout.legend_h, super::style::LEGEND_H);
+    let wide_svg = to_svg_erd(&wide);
+    assert!(!wide_svg.contains("<tspan"));
+    assert!(wide_svg.contains("Legend: PK primary key"));
+    assert!(wide_svg.contains("|| = 1:1</text>"));
+}
