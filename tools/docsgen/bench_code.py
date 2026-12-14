@@ -80,27 +80,12 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         chart="bench-split-load.svg",
         blurb=(
             "Load 200 bookings + 2,000 charges with zero N+1 queries and zero Cartesian blowup: "
-            "`split_load()` vs `selectinload()` / `prefetch_related()`."
+            "`Select.include().into()` (1 RTT) vs `selectinload()` / `prefetch_related()`."
         ),
         methods=("load_bookings_with_charges",),
-        pgdorm_helpers=("_CHARGES_REL",),
+        pgdorm_helpers=("_BOOKINGS_WITH_CHARGES_STMT",),
         story_path="story/05_joins_and_folios.md",
         story_label="Chapter 5 · Group Bookings & Folios",
-    ),
-    BenchScenarioMeta(
-        key="arrow_polars",
-        slug="arrow-polars",
-        number=6,
-        title="PostgreSQL ↔ Polars Bridge",
-        short_title="PG ↔ Polars",
-        chart="bench-arrow-polars.svg",
-        blurb=(
-            "Export 20,000 rows into Polars and ingest 20,000 rows back into PostgreSQL — "
-            "Rust `COPY BINARY` + Arrow C Stream vs row/dict loops."
-        ),
-        methods=("export_events_to_polars", "ingest_events_from_polars"),
-        story_path="story/16_arrow_polars_analytics.md",
-        story_label="Chapter 16 · The Polar Bears Arrive",
     ),
     BenchScenarioMeta(
         key="staging_merge",
@@ -142,28 +127,12 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         chart="bench-nested-json.svg",
         blurb=(
             "Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — "
-            "`pool.nested_json()` in 1 RTT vs prefetch + Python encode."
+            "1-RTT `LATERAL jsonb_agg` + `pool.json()` vs prefetch + Python encode."
         ),
         methods=("nested_json_bookings",),
-        pgdorm_helpers=("_NESTED_PARENTS_STMT", "_NESTED_CHILDREN_STMT"),
+        pgdorm_helpers=("_CHARGES_JSON_LATERAL", "_NESTED_JSON_BOOKINGS_STMT"),
         story_path="story/09_keyset_pagination_plans.md",
         story_label="Chapter 9 · The Endless Guest List",
-    ),
-    BenchScenarioMeta(
-        key="reverse_etl_duckdb",
-        slug="reverse-etl-duckdb",
-        number=10,
-        title="Reverse ETL via DuckDB",
-        short_title="Reverse ETL DuckDB",
-        chart="bench-reverse-etl.svg",
-        blurb=(
-            "Extract 10,000 events into in-process DuckDB, aggregate 200 summary buckets, "
-            "and merge curated results back into PostgreSQL via Arrow + `COPY BINARY`."
-        ),
-        methods=("reverse_etl_duckdb",),
-        pgdorm_helpers=("_MERGE_SUMMARY_STMT",),
-        story_path="story/17_arrow_duckdb_lakehouse.md",
-        story_label="Chapter 17 · ETL, Lakehouse & Reverse ETL",
     ),
     *EXTRA_SCENARIOS,
 )
@@ -251,7 +220,7 @@ def _render_scenario_tile(src: Path, meta: BenchScenarioMeta, spec: dict[str, An
         f"![{meta.title} benchmark chart]({chart_href})\n</div>\n",
         f'<p class="dorm-tile__blurb" markdown="span">{meta.blurb}</p>\n',
         '<div class="dorm-tile__cta" aria-hidden="true">'
-        "Open breakdown &amp; 7 contender implementations →</div>",
+        "Open breakdown &amp; 4 contender implementations →</div>",
         "</article>\n",
     ]
 
@@ -288,13 +257,7 @@ def _contender_stats_line(
 ) -> str:
     sc = info["scenarios"][key]
     head = f"**{info['label']}** `{info['version']}` ({info['driver']})"
-    if key == "arrow_polars":
-        ex_i = bench.fmt_instr(sc["export"]["work"]["instructions_median"])
-        in_i = bench.fmt_instr(sc["ingest"]["work"]["instructions_median"])
-        ex_r = sc["export"]["wire"]["rtts"]
-        in_r = sc["ingest"]["wire"]["rtts"]
-        stats = f"Export **{ex_i}** ({ex_r} RTT) · Ingest **{in_i}** ({in_r} RTTs)"
-    elif key == "pipeline_tx" and name == "pgdorm" and "prepared_variant" in sc:
+    if key == "pipeline_tx" and name == "pgdorm" and "prepared_variant" in sc:
         pv = sc["prepared_variant"]
         stats = (
             f"**{pv['wire']['rtts']} RTT** · "
@@ -322,7 +285,7 @@ def render_contender_code(
     scenario_key: str,
     data: dict[str, Any] | None = None,
 ) -> str:
-    """Render all 7 contenders' AST-extracted code as `<details class="contender">` blocks."""
+    """Render all 4 contenders' AST-extracted code as `<details class="contender">` blocks."""
     meta = SCENARIO_BY_KEY[scenario_key]
     loaded = bench.load_results() if data is None else data
     if loaded is None:

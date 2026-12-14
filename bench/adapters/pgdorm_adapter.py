@@ -1,34 +1,30 @@
-"""pgdorm (Rust PG v3 binary wire + PyO3 __slots__ + Arrow C Stream) benchmark adapter."""
+"""pgdorm (Rust PG v3 binary wire + PyO3 __slots__) benchmark adapter."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-import duckdb
-import polars as pl
-import pyarrow as pa
 from pydantic import TypeAdapter
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from bench.adapters.stay_pgdorm import STAY_TABLES, PgdormStayMixin
 from bench.adapters.workflow_pgdorm import PgdormWorkflowMixin
-from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
+from bench.base import RLS_ROLE, MergeDelta, OrmAdapter
 from bench.dataset import (
     BookingInput,
     ChargeInput,
     EventInput,
     FeedItemInput,
-    SummaryInput,
     TenantItemInput,
-    reverse_etl_duckdb_sql,
 )
 from pgdorm import Col
 
 
 class DoorEvent(pg.Table, schema="bench_pgdorm"):
-    door_event_id: Col[int] = pg.pk(default=pg.identity())
+    door_event_id: Col[int] = pg.pk()
     category: Col[str]
     code: Col[pg.Int4]
     amount: Col[Decimal] = pg.col(precision=12, scale=2)
@@ -37,7 +33,7 @@ class DoorEvent(pg.Table, schema="bench_pgdorm"):
 
 
 class CheckoutBooking(pg.Table, schema="bench_pgdorm"):
-    checkout_booking_id: Col[int] = pg.pk(default=pg.identity())
+    checkout_booking_id: Col[int] = pg.pk()
     reference_code: Col[str]
     guest_name: Col[str]
     nights: Col[pg.Int4]
@@ -45,7 +41,7 @@ class CheckoutBooking(pg.Table, schema="bench_pgdorm"):
 
 
 class CheckoutCharge(pg.Table, schema="bench_pgdorm"):
-    checkout_charge_id: Col[int] = pg.pk(default=pg.identity())
+    checkout_charge_id: Col[int] = pg.pk()
     checkout_booking_id: Col[int] = pg.fk(CheckoutBooking, on_delete=pg.enums.OnDelete.CASCADE)
     description: Col[str]
     quantity: Col[pg.Int4]
@@ -53,7 +49,7 @@ class CheckoutCharge(pg.Table, schema="bench_pgdorm"):
 
 
 class RateFeed(pg.Table, schema="bench_pgdorm"):
-    rate_feed_id: Col[int] = pg.pk(default=pg.identity())
+    rate_feed_id: Col[int] = pg.pk()
     sku: Col[str] = pg.col(unique=True)
     label: Col[str]
     rate: Col[Decimal] = pg.col(precision=10, scale=2)
@@ -68,7 +64,7 @@ class StageRateFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
 
 
 class FrontDeskNote(pg.Table, schema="bench_pgdorm"):
-    front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
+    front_desk_note_id: Col[int] = pg.pk()
     tenant_id: Col[str]
     code: Col[str] = pg.col(unique=True)
     balance: Col[Decimal] = pg.col(precision=12, scale=2)
@@ -78,19 +74,14 @@ class FrontDeskNote(pg.Table, schema="bench_pgdorm"):
         return (pg.Index(cls.tenant_id, cls.code),)
 
 
-class RevenueSummary(pg.Table, schema="bench_pgdorm"):
-    revenue_summary_id: Col[int] = pg.pk(default=pg.identity())
-    bucket_key: Col[str] = pg.col(unique=True)
-    event_count: Col[pg.Int4]
-    total_amount: Col[Decimal] = pg.col(precision=14, scale=2)
-    avg_amount: Col[Decimal] = pg.col(precision=12, scale=2)
-
-
-class StageRevenueSummary(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
-    bucket_key: Col[str]
-    event_count: Col[pg.Int4]
-    total_amount: Col[Decimal] = pg.col(precision=14, scale=2)
-    avg_amount: Col[Decimal] = pg.col(precision=12, scale=2)
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _BookingWithCharges:
+    checkout_booking_id: int
+    reference_code: str
+    guest_name: str
+    nights: int
+    total_eur: Decimal
+    charges: list[CheckoutCharge]
 
 
 BENCH_ERD_TABLES: tuple[type[pg.Table], ...] = (
@@ -100,7 +91,6 @@ BENCH_ERD_TABLES: tuple[type[pg.Table], ...] = (
     CheckoutCharge,
     RateFeed,
     FrontDeskNote,
-    RevenueSummary,
 )
 
 
@@ -127,49 +117,48 @@ _PREP_CHARGE = pg.prepare(
         .returning(CheckoutCharge)
     )
 )
-_NESTED_PARENTS_STMT = (
+_BOOKINGS_WITH_CHARGES_STMT = (
     pg.select(CheckoutBooking)
+    .include(
+        CheckoutCharge,
+        alias="charges",
+        order_by=(CheckoutCharge.checkout_charge_id.asc(),),
+    )
+    .order_by(CheckoutBooking.checkout_booking_id.asc())
+)
+_CHARGES_JSON_LATERAL = pg.lateral(
+    pg.select(CheckoutCharge)
+    .columns(
+        pg.coalesce(
+            pg.jsonb_agg(
+                pg.json_object(
+                    checkout_charge_id=CheckoutCharge.checkout_charge_id,
+                    description=CheckoutCharge.description,
+                    quantity=CheckoutCharge.quantity,
+                    unit_price=CheckoutCharge.unit_price,
+                ),
+                order_by=[CheckoutCharge.checkout_charge_id.asc()],
+            ),
+            pg.lit("[]", pg_type="jsonb"),
+        ).alias("charges")
+    )
+    .where(CheckoutCharge.checkout_booking_id == CheckoutBooking.checkout_booking_id),
+    alias="c_agg",
+)
+_NESTED_JSON_BOOKINGS_STMT = (
+    pg.select(CheckoutBooking)
+    .join_lateral(_CHARGES_JSON_LATERAL, kind=pg.enums.LateralJoinKind.LEFT)
     .columns(
         CheckoutBooking.checkout_booking_id,
         CheckoutBooking.reference_code,
         CheckoutBooking.guest_name,
         CheckoutBooking.nights,
         CheckoutBooking.total_eur,
+        _CHARGES_JSON_LATERAL.col("charges"),
     )
     .order_by(CheckoutBooking.checkout_booking_id.asc())
 )
-_NESTED_CHILDREN_STMT = (
-    pg.select(CheckoutCharge)
-    .columns(
-        CheckoutCharge.checkout_charge_id,
-        CheckoutCharge.checkout_booking_id,
-        CheckoutCharge.description,
-        CheckoutCharge.quantity,
-        CheckoutCharge.unit_price,
-    )
-    .order_by(CheckoutCharge.checkout_charge_id.asc())
-)
-_MERGE_SUMMARY_STMT = (
-    pg.merge(RevenueSummary)
-    .using(StageRevenueSummary)
-    .on(RevenueSummary.bucket_key)
-    .when_matched_update(by_name=True)
-    .when_not_matched_insert(by_name=True)
-    .returning(
-        RevenueSummary.bucket_key,
-        RevenueSummary.event_count,
-        RevenueSummary.total_amount,
-    )
-)
-
 _TA_EVENTS = TypeAdapter(list[DoorEvent])
-_CHARGES_REL = pg.SplitRelation(
-    name="charges",
-    child_table=CheckoutCharge,
-    child_fk=CheckoutCharge.checkout_booking_id,
-    parent_key=CheckoutBooking.checkout_booking_id,
-    order_by=(CheckoutCharge.checkout_charge_id.asc(),),
-)
 _MERGE_FEED_STMT = (
     pg.merge(RateFeed)
     .using(StageRateFeed)
@@ -206,17 +195,22 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
         await self._pool.drop_schema(self._schema, cascade=True)
         await self._pool.create_schema(self._schema)
         await self._pool.create_all(DoorEvent, CheckoutBooking, CheckoutCharge, RateFeed)
-        await self._pool.create_all(FrontDeskNote, RevenueSummary, *STAY_TABLES)
-        gs, tbl = pgm.enums.GrantScope, FrontDeskNote.__pg_table__
-        pred = "tenant_id = current_setting('app.tenant_id', true)"
-        grants = [
-            pgm.GrantSchema(schema=self._schema, role=RLS_ROLE, scope=s)
-            for s in (gs.SCHEMA_USAGE, gs.ALL_TABLES, gs.ALL_SEQUENCES)
-        ]
-        pol = pgm.CreatePolicy(
-            table=tbl, name="tenant_isolation", using_sql=pred, with_check_sql=pred
+        await self._pool.create_all(FrontDeskNote, *STAY_TABLES)
+        pred = FrontDeskNote.tenant_id == pg.func(
+            "current_setting", "app.tenant_id", True, returns=str
         )
-        await pgm.apply_ddl(self._pool, *grants, pgm.EnableRls(table=tbl, force=True), pol)
+        pol = pgm.CreatePolicy(
+            table=FrontDeskNote,
+            name="tenant_isolation",
+            using=pred,
+            with_check=pred,
+        )
+        await pgm.apply_ddl(
+            self._pool,
+            pgm.EnableRls(table=FrontDeskNote, force=True),
+            pol,
+            schema=self._schema,
+        )
 
     async def close(self) -> None:
         if self._pool is not None:
@@ -333,25 +327,8 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
 
     async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
         assert self._pool is not None
-        res = await self._pool.split_load(
-            pg.select(CheckoutBooking).order_by(CheckoutBooking.checkout_booking_id.asc()),
-            relations=(_CHARGES_REL,),
-        )
-        return [
-            (b.reference_code, len(res.for_parent(_CHARGES_REL, b.checkout_booking_id)))
-            for b in res.parents
-        ]
-
-    async def export_events_to_polars(self) -> pl.DataFrame:
-        assert self._pool is not None
-        stream = await self._pool.copy_to_arrow(
-            pg.select(DoorEvent).order_by(DoorEvent.door_event_id.asc())
-        )
-        return pl.DataFrame(stream)
-
-    async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
-        assert self._pool is not None
-        return await self._pool.copy_from_arrow(DoorEvent, df)
+        rows = await self._pool.all(_BOOKINGS_WITH_CHARGES_STMT.into(_BookingWithCharges))
+        return [(b.reference_code, len(b.charges)) for b in rows]
 
     async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:
         assert self._pool is not None
@@ -401,32 +378,4 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
 
     async def nested_json_bookings(self) -> bytes:
         assert self._pool is not None
-        return await self._pool.nested_json(
-            _NESTED_PARENTS_STMT,
-            _NESTED_CHILDREN_STMT,
-            on=(CheckoutBooking.checkout_booking_id, CheckoutCharge.checkout_booking_id),
-            alias="charges",
-        )
-
-    async def clear_summaries(self) -> None:
-        assert self._pool is not None
-        await self._pool.execute(pg.delete(RevenueSummary).allow_full_table(reason="bench reset"))
-
-    async def seed_summaries(self, rows: list[SummaryInput]) -> None:
-        assert self._pool is not None
-        await self._pool.execute(pg.insert_many(RevenueSummary, rows, by_name=True))
-
-    async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
-        assert self._pool is not None
-        stmt = pg.select(DoorEvent).order_by(DoorEvent.door_event_id.asc())
-        events_arrow = pa.table(await self._pool.copy_to_arrow(stmt))
-        with duckdb.connect() as con:
-            events_rel = con.from_arrow(events_arrow)
-            curated = con.sql(reverse_etl_duckdb_sql(buckets_per_cat))
-            assert events_rel is not None
-            async with self._pool.transaction() as tx:
-                await tx.stage(StageRevenueSummary, [], analyze=False)
-                await tx.copy_from_arrow(StageRevenueSummary, curated)
-                async with tx.pipeline(commit=True) as pipe:
-                    h_merged = pipe.add(_MERGE_SUMMARY_STMT)
-            return [(str(k), int(cnt), Decimal(tot)) for k, cnt, tot in h_merged.all()]
+        return await self._pool.json(_NESTED_JSON_BOOKINGS_STMT)

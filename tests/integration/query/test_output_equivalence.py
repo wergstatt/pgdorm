@@ -470,7 +470,7 @@ async def test_cross_output_path_equivalence_matrix(dorm_db: TestDB) -> None:
         assert _parse_json_guests(await tx_pool.json(q, mode=pg.enums.JsonMode.SERVER)) == expected
 
 
-async def test_select_include_json_modes_match_dto_hydration(dorm_seeded: DormSeededEnv) -> None:
+async def test_nested_json_lateral_matches_select_include(dorm_seeded: DormSeededEnv) -> None:
     @dataclass(frozen=True, kw_only=True, slots=True)
     class _RoomBrief:
         room_id: int
@@ -483,17 +483,37 @@ async def test_select_include_json_modes_match_dto_hydration(dorm_seeded: DormSe
         rooms: list[_RoomBrief]
 
     pool = dorm_seeded.pool
-    q = (
+    included = await pool.all(
         pg.select(Dormitory)
         .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
         .order_by(Dormitory.dormitory_id.asc())
+        .into(_DormWithRooms)
     )
-    included = await pool.all(q.into(_DormWithRooms))
     expected = [
         (d.dormitory_id, d.code, [(r.room_id, r.number) for r in d.rooms]) for d in included
     ]
+    rooms_lat = pg.lateral(
+        pg.select(Room)
+        .columns(
+            pg.coalesce(
+                pg.jsonb_agg(
+                    pg.json_object(room_id=Room.room_id, number=Room.number),
+                    order_by=[Room.room_id.asc()],
+                ),
+                pg.lit("[]", pg_type="jsonb"),
+            ).alias("rooms")
+        )
+        .where(Room.dormitory_id == Dormitory.dormitory_id),
+        alias="r_agg",
+    )
+    nested_q = (
+        pg.select(Dormitory)
+        .join_lateral(rooms_lat, kind=pg.enums.LateralJoinKind.LEFT)
+        .columns(Dormitory.dormitory_id, Dormitory.code, rooms_lat.col("rooms"))
+        .order_by(Dormitory.dormitory_id.asc())
+    )
     for mode in (pg.enums.JsonMode.CLIENT, pg.enums.JsonMode.SERVER):
-        raw = json.loads(await pool.json(q, mode=mode))
+        raw = json.loads(await pool.json(nested_q, mode=mode))
         actual = [
             (
                 item["dormitory_id"],

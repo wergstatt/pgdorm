@@ -227,7 +227,7 @@ def render_tradeoffs_tile(src: Path) -> str:
             "pass loaded rows or batch with <code>in_any()</code>.</li>",
             "<li><strong>Ad-hoc single-row AST cost:</strong> fresh single-row builders pay "
             "compilation overhead; use <code>pg.prepare()</code> on hot paths.</li>",
-            "<li><strong>Native Rust / Arrow buffers:</strong> zero-copy buffers live outside "
+            "<li><strong>Native Rust wire buffers:</strong> zero-copy buffers live outside "
             "Python <code>tracemalloc</code> heap metrics.</li>",
             "<li><strong>Server-side JSONB work:</strong> <code>Select.include()</code> lateral "
             "aggregation moves nested JSON assembly onto PostgreSQL.</li>",

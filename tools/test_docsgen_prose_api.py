@@ -4,14 +4,12 @@ from docsgen.paths import REPO_ROOT
 from docsgen.prose_api_check import check_prose_api_names, check_readme_prose
 from docsgen.prose_truth_check import (
     check_fenced_pgdorm_imports,
-    check_onboarding_rule_claims,
     check_stale_count_phrases,
     check_unreferenced_public_api,
 )
 from docsgen.sig_sync import render_symbol_code
 
 _FAKE_DOC = REPO_ROOT / "docs" / "guide" / "_sample.md"
-_FAKE_ASSIM_DOC = REPO_ROOT / "docs" / "assimilation" / "_sample.md"
 
 
 def test_accepts_real_public_apis_and_documented_forbidden_examples() -> None:
@@ -45,7 +43,7 @@ def test_checks_orm_class_methods_and_kwargs() -> None:
     good = (
         "Use `Col.in_any(values)`, `Select.for_update(nowait=True, skip_locked=False)`, "
         "`Update.set(name='Koko')`, `Insert.on_conflict_do_update(by_name=True)`, "
-        "`Pool.copy_from_arrow(stream)`, and `Transaction.pipeline(commit=True)`."
+        "`Pool.json(stmt, mode=JsonMode.CLIENT)`, and `Transaction.pipeline(commit=True)`."
     )
     assert check_prose_api_names(_FAKE_DOC, good) == []
 
@@ -71,7 +69,6 @@ def test_sig_sync_renders_inherited_executor_methods_on_pool_and_tx() -> None:
         "async def all[RetT](",
         "async def get[T: Table](",
         "async def update_versioned[T: Table](",
-        "async def copy_from_arrow(",
         "async def json_one(",
         "async def notify(",
     ):
@@ -88,29 +85,9 @@ def test_sig_sync_renders_custom_init_on_dataclass_constraints() -> None:
         in check_sig
     )
     index_sig = render_symbol_code("pgdorm", "Index")
-    assert "where: Expr[bool] | LegacyWhere | None = None" in index_sig
-    pk_sig = render_symbol_code("pgdorm", "PrimaryKey")
-    assert "def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None: ..." in pk_sig
-
-
-def test_onboarding_rule_claims_catches_stale_blocker_and_allows_accurate_prose() -> None:
-    stale = (
-        "- Multi-dim arrays are flagged as a `BLOCKER` (`MULTIDIM_ARRAY_TYPE`).\n"
-        "- Exclusion constraints (`EXCLUSION_CONSTRAINT`) are `unsupported`.\n"
-    )
-    errors = check_onboarding_rule_claims(_FAKE_ASSIM_DOC, stale)
-    joined = "\n".join(errors)
-    assert "MULTIDIM_ARRAY_TYPE" in joined
-    assert "BLOCKER" in joined
-    assert "EXCLUSION_CONSTRAINT" in joined
-    assert "UNSUPPORTED" in joined
-
-    accurate = (
-        "- Multi-dim arrays (`MULTIDIM_ARRAY_TYPE`) are `info` (`supported`).\n"
-        "- Exclusion (`EXCLUSION_CONSTRAINT` — preserved, not a blocker) stays `unmanaged`.\n"
-        "- Classical `INHERITS` (`PG_TABLE_INHERITANCE`) is a `BLOCKER`.\n"
-    )
-    assert check_onboarding_rule_claims(_FAKE_ASSIM_DOC, accurate) == []
+    assert "where: Expr[bool] | None = None" in index_sig
+    uq_sig = render_symbol_code("pgdorm", "Unique")
+    assert "first: ColRefArg, *rest: ColRefArg, nulls: UniqueNulls | None = None" in uq_sig
 
 
 def test_fenced_pgdorm_imports_checks_deduplicated_exports() -> None:

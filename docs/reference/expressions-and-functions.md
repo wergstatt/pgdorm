@@ -35,11 +35,6 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
     def is_false(self) -> Expr[bool]: ...
     def is_not_true(self) -> Expr[bool]: ...
     def is_not_false(self) -> Expr[bool]: ...
-    def json_get(self, k: str | int) -> Expr[_JV]: ...
-    def json_text(self, k: str | int) -> Expr[str | None]: ...
-    def json_path(self, p: _Strs) -> Expr[_JV]: ...
-    def json_has_key(self, key: str) -> Expr[bool]: ...
-    def json_path_exists(self, jp: str) -> Expr[bool]: ...
     def not_ilike(self, p: str | ValueExpr[str]) -> Expr[bool]: ...
     def regex(self, p: str | ValueExpr[str]) -> Expr[bool]: ...
     def iregex(self, p: str | ValueExpr[str]) -> Expr[bool]: ...
@@ -54,11 +49,6 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
     def ltree_descendant_of(self, other: ExprArg) -> Expr[bool]: ...
     def ltree_match(self, pattern: ExprArg) -> Expr[bool]: ...
     def ltree_concat(self, other: ExprArg) -> Expr[str]: ...
-    def json_path_text(self, *p: str) -> Expr[str | None]: ...
-    def json_has_any_key(self, ks: _Strs) -> Expr[bool]: ...
-    def json_has_all_keys(self, ks: _Strs) -> Expr[bool]: ...
-    def json_delete(self, k: str | int) -> Expr[_JV]: ...
-    def json_delete_path(self, p: _Strs) -> Expr[_JV]: ...
     def ts_match(self, q: str | ValueExpr[str] | ValueExpr[str | None]) -> Expr[bool]: ...
     def collate(self, collation: str) -> Expr[T]: ...
     def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]: ...
@@ -122,7 +112,7 @@ Declares a named bind parameter placeholder for `prepare(...)`.
 def lit[T: PgValue](value: T, pg_type: str | None = None) -> Expr[T]: ...
 ```
 
-Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · +2 more
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md) · +3 more
 <!-- /dorm:sig -->
 
 Wraps a Python value as a bound SQL expression parameter.
@@ -166,7 +156,7 @@ def func(
 ) -> Expr[PgValue]: ...
 ```
 
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +4 more
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +5 more
 <!-- /dorm:sig -->
 
 Helper for calling arbitrary PostgreSQL SQL functions (e.g., `pg.func("lower", Guest.email)`, `pg.func("date_trunc", "day", Booking.created_at)`).
@@ -186,7 +176,7 @@ def cast(
 ) -> Expr[PgValue]: ...
 ```
 
-Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
 Emits `cast(<expr> AS <pg_type>)`, where `pg_type` is a SQL type name string (e.g., `"INTEGER"`, `"NUMERIC(10, 2)"`).
@@ -228,7 +218,7 @@ Emits `extract(<field> FROM <source>)`.
 def now() -> ServerDefaultExpr[datetime]: ...
 ```
 
-Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
+Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Dormitory Schema](../story/schema_reference.md)
 <!-- /dorm:sig -->
 
 Emits PostgreSQL `now()` returning `TIMESTAMPTZ`.
@@ -278,7 +268,7 @@ def and_(first: Expr[bool], /, *rest: Expr[bool] | None) -> Expr[bool]: ...
 def and_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
 ```
 
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Combines boolean expressions with SQL `AND`.
@@ -294,7 +284,7 @@ def or_(first: Expr[bool], /, *rest: Expr[bool] | None) -> Expr[bool]: ...
 def or_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
 ```
 
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Combines boolean expressions with SQL `OR`.
@@ -365,7 +355,7 @@ def count(
 ) -> Expr[int]: ...
 ```
 
-Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Ch. 15 — A Million Door Scans](../story/15_partitioning_door_events.md) · [Ch. 17 — ETL, Lakehouse & Reverse ETL](../story/17_arrow_duckdb_lakehouse.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +1 more
+Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Ch. 15 — A Million Door Scans](../story/15_partitioning_door_events.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Disputed Folio Archival](../cookbook/disputed_folio_archival.md) · +1 more
 <!-- /dorm:sig -->
 
 Emits `count(*)` (when `col is None`) or `count([DISTINCT] <col>) [FILTER (WHERE <filter>)]`.
@@ -407,7 +397,7 @@ def sum(
 ) -> Expr[PgValue]: ...
 ```
 
-Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Disputed Folio Archival](../cookbook/disputed_folio_archival.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
 Emits `sum([DISTINCT] <col>)`.
@@ -483,7 +473,7 @@ def string_agg(
 ) -> Expr[str | None]: ...
 ```
 
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `string_agg([DISTINCT] <expr>, <sep> [ORDER BY ...]) [FILTER (WHERE ...)]`.
@@ -543,7 +533,7 @@ def percentile_cont(
 ) -> Expr[float | None]: ...
 ```
 
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits the ordered-set aggregate `percentile_cont(<fraction>) WITHIN GROUP (ORDER BY ...)`.
@@ -634,7 +624,7 @@ Structured grouping-set specification returned by `rollup(...)`, `cube(...)`, an
 def row_number() -> Expr[int]: ...
 ```
 
-Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `row_number()`. Chain with `.over(...)`.
@@ -801,7 +791,7 @@ Constructs a `GROUPS BETWEEN <start> AND <end>` window frame.
 def to_tsvector(document: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
 
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
 <!-- /dorm:sig -->
 
 Emits `to_tsvector([<config>, ]<document>)`.
@@ -823,7 +813,7 @@ Emits `to_tsquery([<config>, ]<query>)`.
 def plainto_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
 
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `plainto_tsquery([<config>, ]<query>)`.
@@ -835,7 +825,7 @@ Emits `plainto_tsquery([<config>, ]<query>)`.
 def phraseto_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
 
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `phraseto_tsquery([<config>, ]<query>)`.
@@ -847,7 +837,7 @@ Emits `phraseto_tsquery([<config>, ]<query>)`.
 def websearch_to_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
 
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
 <!-- /dorm:sig -->
 
 Emits `websearch_to_tsquery([<config>, ]<query>)`.
@@ -859,7 +849,7 @@ Emits `websearch_to_tsquery([<config>, ]<query>)`.
 def ts_rank(vector: ExprArg, query: ExprArg) -> Expr[float]: ...
 ```
 
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
 <!-- /dorm:sig -->
 
 Emits `ts_rank(<vector>, <query>)`.
@@ -871,7 +861,7 @@ Emits `ts_rank(<vector>, <query>)`.
 def ts_rank_cd(vector: ExprArg, query: ExprArg) -> Expr[float]: ...
 ```
 
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `ts_rank_cd(<vector>, <query>)` (cover-density ranking).
@@ -879,78 +869,6 @@ Emits `ts_rank_cd(<vector>, <query>)` (cover-density ranking).
 ---
 
 ## JSONB & SQL/JSON Helpers
-
-### `jsonb_path_exists` {#jsonb_path_exists}
-
-<!-- dorm:sig pgdorm:jsonb_path_exists -->
-```python title="signature"
-def jsonb_path_exists(
-    target: ExprArg,
-    path: str | ExprArg,
-    *,
-    vars: Mapping[str, JsonValue] | ExprBase | None = None,
-    silent: bool | Expr[bool] | None = None,
-) -> Expr[bool]: ...
-```
-
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
-<!-- /dorm:sig -->
-
-Emits `jsonb_path_exists(<target>, <path>[, <vars>[, <silent>]])`.
-
-### `jsonb_path_match` {#jsonb_path_match}
-
-<!-- dorm:sig pgdorm:jsonb_path_match -->
-```python title="signature"
-def jsonb_path_match(
-    target: ExprArg,
-    path: str | ExprArg,
-    *,
-    vars: Mapping[str, JsonValue] | ExprBase | None = None,
-    silent: bool | Expr[bool] | None = None,
-) -> Expr[bool]: ...
-```
-
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
-<!-- /dorm:sig -->
-
-Emits `jsonb_path_match(<target>, <path>[, <vars>[, <silent>]])`.
-
-### `jsonb_path_query_array` {#jsonb_path_query_array}
-
-<!-- dorm:sig pgdorm:jsonb_path_query_array -->
-```python title="signature"
-def jsonb_path_query_array(
-    target: ExprArg,
-    path: str | ExprArg,
-    *,
-    vars: Mapping[str, JsonValue] | ExprBase | None = None,
-    silent: bool | Expr[bool] | None = None,
-) -> Expr[list[JsonValue]]: ...
-```
-
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
-<!-- /dorm:sig -->
-
-Emits `jsonb_path_query_array(<target>, <path>[, <vars>[, <silent>]])`.
-
-### `jsonb_path_query_first` {#jsonb_path_query_first}
-
-<!-- dorm:sig pgdorm:jsonb_path_query_first -->
-```python title="signature"
-def jsonb_path_query_first(
-    target: ExprArg,
-    path: str | ExprArg,
-    *,
-    vars: Mapping[str, JsonValue] | ExprBase | None = None,
-    silent: bool | Expr[bool] | None = None,
-) -> Expr[JsonValue | None]: ...
-```
-
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
-<!-- /dorm:sig -->
-
-Emits `jsonb_path_query_first(<target>, <path>[, <vars>[, <silent>]])`.
 
 ### `table_row` {#table_row}
 

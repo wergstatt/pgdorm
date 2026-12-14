@@ -52,14 +52,6 @@ def _bulk_insert_best_peer(adapters: dict[str, Any], peers: list[str]) -> str:
     return fmt_instr(int(best))
 
 
-def _arrow_ingest_peak_py_range(adapters: dict[str, Any], peers: list[str]) -> str:
-    peaks = [
-        float(adapters[k]["scenarios"]["arrow_polars"]["ingest"]["memory"]["peak_py_bytes"])
-        for k in peers
-    ]
-    return f"{fmt_bytes(min(peaks))}\u2013{fmt_bytes(max(peaks))}"
-
-
 _SPECIAL_VALUES: frozendict[str, _SpecialFn] = frozendict(
     {
         "meta.pipeline_iqr_max_pct": _pipeline_iqr_max_pct,
@@ -67,8 +59,6 @@ _SPECIAL_VALUES: frozendict[str, _SpecialFn] = frozendict(
         "rls_tenant_query.peers.rtts_range": _rtts_range("rls_tenant_query"),
         "nested_json_api.ratio_range": _ratio_range("nested_json_api"),
         "bulk_insert.best_peer.instr": _bulk_insert_best_peer,
-        "arrow_polars.ingest.peers.peak_py_range": _arrow_ingest_peak_py_range,
-        "arrow_polars.ingest.ratio_range": _ratio_range("arrow_polars", "ingest"),
     }
 )
 

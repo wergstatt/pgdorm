@@ -126,17 +126,16 @@ STORY_EARLY_PAGES: tuple[Page, ...] = (
             features=(
                 "TypeTable",
                 "TypeDecorator",
-                "uuidv7()",
+                "public_id()",
                 "VIRTUAL columns",
-                "Jsonb[T]",
                 "partial indexes",
             ),
             pitch=(
-                "Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL "
+                "Enums the database can enforce, typed codecs, UUIDv7 public IDs and PostgreSQL "
                 "virtual columns."
             ),
             scene="lobby",
-            tech_nav="TypeTable, JSONB & UUIDv7",
+            tech_nav="TypeTable, Codecs & UUIDv7",
             deep_dives=(
                 "tests/integration/codecs/test_codecs.py",
                 "tests/integration/features/pg18/test_pg18.py",
@@ -153,13 +152,13 @@ STORY_EARLY_PAGES: tuple[Page, ...] = (
             clock="Week 2 · Monday 21:00",
             example="joins_and_folios",
             difficulty=3,
-            features=("JOIN … USING", "JoinLintError", "link tables", "split_load()"),
+            features=("JOIN … USING", "JoinLintError", "link tables", "Select.include()"),
             pitch=(
                 "Joins that write themselves, refuse to be ambiguous, "
-                "and load parents plus children in 2 round trips."
+                "and load parents plus children in 1 round trip."
             ),
             scene="desk",
-            tech_nav="FK Joins, USING & split_load",
+            tech_nav="FK Joins, USING & Select.include",
             deep_dives=("tests/integration/relations/links/test_links.py",),
         )
     ),
@@ -173,12 +172,12 @@ STORY_EARLY_PAGES: tuple[Page, ...] = (
             example="temporal_bookings",
             difficulty=3,
             features=(
-                "TemporalPrimaryKey",
+                "TemporalUnique",
                 "WITHOUT OVERLAPS",
                 "Range[date]",
                 "ExclusionViolationError",
             ),
-            pitch="PostgreSQL makes double bookings impossible inside the primary key itself.",
+            pitch="PostgreSQL forbids double bookings inside a temporal unique constraint.",
             scene="desk",
             tech_nav="WITHOUT OVERLAPS Ranges",
             deep_dives=("tests/integration/features/pg18/test_pg18.py",),
@@ -196,12 +195,12 @@ STORY_EARLY_PAGES: tuple[Page, ...] = (
             features=(
                 "discriminator()",
                 "single-table inheritance",
-                "class-table inheritance",
+                "1:1 FK composition",
                 "polymorphic loads",
             ),
             pitch="Polymorphic models backed by real foreign keys instead of magic strings.",
             scene="closet",
-            tech_nav="STI & CTI Polymorphism",
+            tech_nav="STI Polymorphism & 1:1 Roles",
             deep_dives=(
                 "tests/integration/models/inheritance/test_inheritance.py",
                 "tests/integration/models/grid/test_grid.py",

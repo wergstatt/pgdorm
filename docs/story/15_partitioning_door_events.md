@@ -40,7 +40,7 @@ Look at `DoorEvent` in [`examples/schema/__init__.py`](../../examples/schema/__i
 ```python title="examples/schema/ · DoorEvent"
 class DoorEvent(SecurityTable):
     door_event_id: Col[int] = pg.pk()
-    scanned_at: Col[datetime] = pg.pk()
+    scanned_at: Col[datetime] = pg.partition_key()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.RESTRICT)
     badge_code: Col[str]
@@ -220,21 +220,10 @@ class SecurityDeskLog(SecurityTable, abstract=True):
     logged_by: Col[str]
     shift_code: Col[Code]
 
-    @classmethod
-    def __triggers__(cls) -> tuple[pg.Trigger, ...]:
-        return (
-            pg.Trigger(
-                fn=closed_shift_guard,
-                timing=pg.enums.TriggerTiming.BEFORE,
-                events=(pg.enums.TriggerEvent.INSERT, pg.enums.TriggerEvent.UPDATE),
-                for_each=pg.enums.TriggerLevel.ROW,
-            ),
-        )
-
 
 class SecurityAlert(SecurityDeskLog):
     security_alert_id: Col[int] = pg.pk()
-    wing: Col[Code] = pg.pk()
+    wing: Col[Code] = pg.partition_key()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     message: Col[str]
 
@@ -245,24 +234,17 @@ class SecurityAlert(SecurityDeskLog):
 
 class KeycardIssue(SecurityDeskLog):
     keycard_issue_id: Col[int] = pg.pk()
-    guest_id: Col[int] = pg.pk()
+    guest_id: Col[int] = pg.partition_key(Guest, on_delete=pg.enums.OnDelete.CASCADE)
     badge_code: Col[str]
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.PartitionBy.hash(cls.guest_id),
-            pg.ForeignKey(
-                local_refs=(cls.guest_id,),
-                ref_cols=(Guest.guest_id,),
-                on_delete=pg.enums.OnDelete.CASCADE,
-            ),
-        )
+        return (pg.PartitionBy.hash(cls.guest_id),)
 ```
 <!-- /dorm:schema -->
 
 <!-- dorm:code partitioning_door_events#security_desk_partitions -->
-```python title="examples/partitioning_door_events.py · security_desk_partitions" hl_lines="43 62"
+```python title="examples/partitioning_door_events.py · security_desk_partitions" hl_lines="49 68"
 async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
     # Alerts are LIST-partitioned by wing; keycards are HASH-partitioned by guest to spread
     # busy guests. Both share the abstract `SecurityDeskLog` columns (logged_by, shift_code).
@@ -278,6 +260,12 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
             name=f"keycard_issue_{remainder}",
             bounds=pgm.PartitionBounds.hash(modulus=2, remainder=remainder),
         )
+    await pool.execute(
+        pg.insert_many(
+            SecurityShift,
+            [SecurityShift(shift_code="NIGHT"), SecurityShift(shift_code="DAY")],
+        )
+    )
     await pool.execute(
         pg.insert_many(
             SecurityAlert,
@@ -430,5 +418,5 @@ ORDER BY u.ord;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 14 · Lisbon Can't See Porto](14_multitenancy_rls.md) | [Act IV · Zero-Copy Arrow, Lakehouse, APIs & Online Evolution →](act4/index.md) |
+| [← Chapter 14 · Lisbon Can't See Porto](14_multitenancy_rls.md) | [Act IV · Web APIs, Telemetry & Online Evolution →](act4/index.md) |
 <!-- /dorm:nav -->

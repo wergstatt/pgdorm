@@ -145,7 +145,7 @@ def render_examples_readme() -> str:
         "with a stable slug filename (`<slug>.py`, matching `__wire__/<slug>.sql` 1-to-1, plus "
         "`__probes__/<slug>.sql` for chapters that run Structural SQL AST Branch Coverage). "
         "The index below sorts them by live line count from trivial CRUD up to partitioned "
-        "Arrow/Polars pipelines and live SQL branch coverage labs.",
+        "staging MERGE pipelines and live SQL branch coverage labs.",
         "",
         "Examples share the canonical Dormitory schema in [schema/](./schema/) — with "
         "explicitly registered companion tables (migration states, legacy schemas, "

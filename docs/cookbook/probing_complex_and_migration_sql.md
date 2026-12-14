@@ -1,6 +1,6 @@
 # Deep-Dive SQL Branch Coverage: CTEs, MERGE & Migration Internals
 
-**Problem:** The [SQL Branch Coverage guide](../guide/sql-branch-coverage.md) introduces `sql_coverage()` on compact `WHERE`, `CASE`, `LEFT JOIN`, and `ON CONFLICT` examples. What do compiled shadow probes look like when you throw genuinely elaborate multi-clause SQL at them — `WITH` CTEs, aggregate `FILTER (WHERE ...)`, `GROUP BY` / `HAVING`, pipelined `MERGE` with guarded arms, or `pgdorm.migrate`'s own `pg_catalog` introspection and rollback ledger queries?
+**Problem:** The [SQL Branch Coverage guide](../guide/sql-branch-coverage.md) introduces `sql_coverage()` on compact `WHERE`, `CASE`, `LEFT JOIN`, and `ON CONFLICT` examples. What do compiled shadow probes look like when you throw genuinely elaborate multi-clause SQL at them — `WITH` CTEs, aggregate `FILTER (WHERE ...)`, `GROUP BY` / `HAVING`, pipelined `MERGE` with guarded arms, or `pgdorm.migrate`'s own `pg_catalog` introspection and migration ledger queries?
 
 > [!NOTE]
 > **Why `examples/__probes__/` is source-scoped by default:** Normal tutorial examples scope `SqlCoverageRecorder` to `sources=(example_path,)` — just like `pytest --cov=myapp` excludes standard-library and ORM internals — so application readers see *their* SQL branches rather than dozens of internal `pg_catalog` lookups. This recipe explicitly passes `sources=("pgdorm.migrate",)` as well, spotlighting the most instructive probes inline and keeping the complete live transcript in one collapsible block at the bottom.
@@ -324,12 +324,12 @@ FROM _cov_p0;
 
 ## 3. Turning `sql_coverage` onto `pgdorm.migrate` itself
 
-Because `pgdorm.migrate` expresses every catalog lookup, lease claim, and rollback transition through `pgdorm`'s own typed ORM (zero raw SQL), pointing `sql_coverage(sources=("pgdorm.migrate",))` at `pgm.baseline_schema`, `pgm.upgrade_schema`, and `pgm.rollback_schema` probes the migration engine itself:
+Because `pgdorm.migrate` expresses every catalog lookup, lease claim, and ledger transition through `pgdorm`'s own typed ORM (zero raw SQL), pointing `sql_coverage(sources=("pgdorm.migrate",))` at `pgm.baseline_schema`, `pgm.upgrade_schema`, and `pgm.check_drift` probes the migration engine itself:
 
 <!-- dorm:code cookbook_probing_complex_and_migration_sql#probe_migration_framework_internals -->
-```python title="examples/cookbook_probing_complex_and_migration_sql.py · probe_migration_framework_internals" hl_lines="47"
+```python title="examples/cookbook_probing_complex_and_migration_sql.py · probe_migration_framework_internals" hl_lines="40"
 async def probe_migration_framework_internals(pool: pg.Pool) -> None:
-    # Point sql_coverage directly at pgdorm.migrate across baseline, upgrade, and atomic rollback.
+    # Point sql_coverage at pgdorm.migrate across baseline, forward upgrade, and drift check.
     m1 = pgm.Migration(version="20260901_000001", title="baseline_desk", ops=())
     m2 = pgm.Migration(
         version="20260902_000002",
@@ -351,30 +351,23 @@ async def probe_migration_framework_internals(pool: pg.Pool) -> None:
             title="baseline_desk",
             as_of=m1,
         )
-        await pgm.upgrade_schema(
+        applied = await pgm.upgrade_schema(
             pool,
             (m1, m2),
             schema="desk",
             policy=pgm.MigrationPolicy(schemas=("core", "desk", "ops")),
         )
-        rolled = await pgm.rollback_schema(
-            pool,
-            steps=1,
-            schema="desk",
-            allow_destructive=True,
-            options=pgm.RollbackOptions(schemas=("core", "desk", "ops"), tables=RECIPE_TABLES),
-        )
+        drift = await pgm.check_drift(pool, tables=RECIPE_TABLES, schema="desk")
 
     report = mig_cov.report()
     assert report.probe_error_queries == ()
     assert report.unacknowledged_unprobeable_queries == ()
-    assert len(report.acknowledged_unprobeable_queries) == 1
     print(
         f"pgdorm.migrate: queries={len(report.queries)} "
         f"branches={report.covered_branches}/{report.total_branches} ({report.coverage_pct:.1f}%) "
-        f"ack={len(report.acknowledged_unprobeable_queries)} rolled={len(rolled)}"
+        f"applied={len(applied)} drift_in_sync={drift.in_sync}"
     )
-    # => pgdorm.migrate: queries=32 branches=103/143 (72.0%) ack=1 rolled=1
+    # => pgdorm.migrate: queries=24 branches=92/120 (76.7%) applied=1 drift_in_sync=False
 ```
 <!-- /dorm:code -->
 

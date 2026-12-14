@@ -1,7 +1,7 @@
 # Chapter 7 — The Foreman's Toolkit (CLI & CI)
 
 <!-- dorm:hero -->
-**Renovations · Act III · Chapter 7** · 🕛 Year 2 · Autumn · 15:00 · ⏱ 8 min read · 🥜🥜◌◌◌
+**Renovations · Act III · Chapter 7** · 🕛 Year 2 · Autumn · 15:00 · ⏱ 7 min read · 🥜🥜◌◌◌
 
 `pgdorm doctor` · `plan / render / sync` · `pgdorm drift (exit 2)` · `--json & --pool-mode` · `ReadPool static guard`
 
@@ -53,8 +53,8 @@ ACT1_TABLES: tuple[pg.AnyTable, ...] = (
 <!-- dorm:code mig_cli_and_ci_gates#build_app -->
 ```python title="examples/mig_cli_and_ci_gates.py · build_app"
 def build_app() -> pgm.MigrationApp:
-    # Bind the core/desk/ops migration app used by CLI subcommands and CI drift gates.
-    return pgm.MigrationApp(schemas=("core", "desk", "ops"), tables=ACT1_TABLES)
+    # Bind the single-source pg.Registry migration app used by CLI subcommands and CI drift gates.
+    return pgm.MigrationApp(pg.Registry(*ACT1_TABLES))
 ```
 <!-- /dorm:code -->
 
@@ -71,7 +71,7 @@ ignore_tables = ["unmanaged_note"]
 Every `pgdorm` CLI command is also callable in-process via `await pgm.run_cli(argv)` (powering `python -m pgdorm` and the `pgdorm` console entry point when `pgdorm[cli]` is installed). All options — including shared connection and project flags (`--dsn`, `--schema`, `--app`, `--config`, `--ignore-table`, `--pool-mode`, `--json`) — follow the leaf subcommand:
 
 <!-- dorm:code mig_cli_and_ci_gates#run_cli_lifecycle -->
-```python title="examples/mig_cli_and_ci_gates.py · run_cli_lifecycle" hl_lines="9 35 50 56 70 78"
+```python title="examples/mig_cli_and_ci_gates.py · run_cli_lifecycle" hl_lines="9 25 40 48"
 async def run_cli_lifecycle(pool: pg.Pool) -> None:
     dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
     common = ("--dsn", dsn, "--app", f"{__name__}:APP")
@@ -82,31 +82,21 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     print(f"doctor rc={rc_doc} ok={doc['ok']} major>={doc['server_version_num'] // 10000}")
     # => doctor rc=0 ok=True major>=19
 
-    # 2. Dry-run JSON plan + render both tamper-sealed JSON (default) and Python manifests.
+    # 2. Dry-run JSON plan + render a reviewable Python Migration file.
     rc_plan, out_plan = await _cli("plan", "--title", "init_act1", *common, "--json")
     plan_json = json.loads(out_plan)
-    rc_ren_json, out_ren_json = await _cli(
-        "migration", "render", "--title", "init_act1", "--format", "json", *common
-    )
-    ren_manifest = json.loads(out_ren_json)
-    assert rc_ren_json == 0 and ren_manifest["schema_version"] == pgm.MIGRATION_JSON_SCHEMA_VERSION
     rc_ren, out_ren = await _cli(
         "migration",
         "render",
         "--title",
         "init_act1",
-        "--format",
-        "python",
         "--var-name",
         "M_INIT_ACT1",
         *common,
     )
     ren_head = next(ln for ln in out_ren.splitlines() if ln.startswith("M_INIT_ACT1"))
-    print(
-        f"plan rc={rc_plan} steps={len(plan_json['steps'])} | "
-        f"render json_ops={len(ren_manifest['ops'])} py_rc={rc_ren} ({ren_head})"
-    )
-    # => plan rc=0 steps=28 | render json_ops=17 py_rc=0 (M_INIT_ACT1 = pgm.Migration()
+    print(f"plan rc={rc_plan} steps={len(plan_json['steps'])} | py_rc={rc_ren} ({ren_head})")
+    # => plan rc=0 steps=28 | py_rc=0 (M_INIT_ACT1 = pgm.Migration()
 
     # 3. Sync via CLI, then inspect status + history in --json mode.
     rc_sync, out_sync = await _cli("sync", "--title", "init_act1", *common, "--json")
@@ -123,27 +113,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     )
     # => sync rc=0 status=APPLIED | in_sync=True pending=0 | history=1
 
-    # 4. Dry-run `rollback` previews automatic ledger reversal without mutating live tables.
-    rc_rb, out_rb = await _cli("rollback", "--steps", "1", "--dry-run", *common, "--json")
-    rb_json = json.loads(out_rb)
-    print(f"rollback dry-run rc={rc_rb} targets={len(rb_json)} steps={len(rb_json[0]['steps'])}")
-    # => rollback dry-run rc=0 targets=1 steps=9
-
-    # 5. Dry-run `adopt apply` validates an AdoptionMap against live schema state.
-    rc_adopt, out_adopt = await _cli(
-        "adopt",
-        "apply",
-        "--adoption",
-        f"{__name__}:ADOPTION",
-        "--dry-run",
-        *common,
-        "--json",
-    )
-    adopt_json = json.loads(out_adopt)
-    print(f"adopt apply dry-run rc={rc_adopt} steps={len(adopt_json['steps'])}")
-    # => adopt apply dry-run rc=0 steps=6
-
-    # 6. CI drift gate: exit 0 when clean, exit 2 the instant out-of-band DDL appears!
+    # 4. CI drift gate: exit 0 when clean, exit 2 the instant out-of-band DDL appears!
     rc_clean, _ = await _cli("drift", *common)
     await pool.create_all(UnmanagedNote)
     rc_drifted, _ = await _cli("drift", *common)
@@ -242,5 +212,5 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 6 · Wings, Policies & Living Lookups](06_advanced_pg_evolution.md) | [Chapter 8 · Buying the Building Next Door →](08_adopting_legacy_schemas.md) |
+| [← Chapter 6 · Wings, Policies & Living Lookups](06_advanced_pg_evolution.md) | [SQL Branch Coverage →](../guide/sql-branch-coverage.md) |
 <!-- /dorm:nav -->

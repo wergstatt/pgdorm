@@ -26,8 +26,8 @@ BENCH_GROUPS: tuple[BenchGroup, ...] = (
     ),
     BenchGroup(
         title="PG Native & Data Pipelines",
-        blurb="Temp-staged MERGE, multi-tenant RLS, and Arrow COPY bridges to Polars & DuckDB.",
-        keys=("staging_merge", "rls_tenant_query", "arrow_polars", "reverse_etl_duckdb"),
+        blurb="Temp-staged MERGE and multi-tenant RLS behind PgBouncer.",
+        keys=("staging_merge", "rls_tenant_query"),
     ),
     BenchGroup(
         title="The Multi-Step Workflow",

@@ -10,17 +10,6 @@ For usage guides, see [Testing Your App](../story/20_testing_your_app.md) and [L
 
 These symbols are exported exclusively from `pgdorm.typing` for static type checking and generic library code.
 
-### `ArrowStreamExportable` {#ArrowStreamExportable}
-
-<!-- dorm:sig pgdorm.typing:ArrowStreamExportable -->
-```python title="signature"
-class ArrowStreamExportable(Protocol):
-    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
-```
-<!-- /dorm:sig -->
-
-PyCapsule Arrow C Stream Interface protocol implemented by `ArrowStream` and accepted by `Pool.copy_from_arrow()` / `Transaction.copy_from_arrow()`.
-
 ### `ColBase` {#ColBase}
 
 <!-- dorm:sig pgdorm.typing:ColBase -->
@@ -34,16 +23,6 @@ class ColBase:
 <!-- /dorm:sig -->
 
 Non-generic runtime base class of `Col[T]`, used in generic helper signatures that accept any column descriptor regardless of its Python value type.
-
-### `CopyOnError` {#CopyOnError}
-
-<!-- dorm:sig pgdorm.typing:CopyOnError -->
-```python title="signature"
-class CopyOnError(StrEnum): ...
-```
-<!-- /dorm:sig -->
-
-`COPY ... (ON_ERROR ...)` error-handling mode.
 
 ### `DdlLockMode` {#DdlLockMode}
 
@@ -81,13 +60,7 @@ Lock timeout, retry, and lease policy passed to `sync_schema` and `upgrade_schem
 <!-- dorm:sig pgdorm.typing:DmlStatement -->
 ```python title="signature"
 type DmlStatement[T: Table = Table, S: Table = Table] = (
-    Insert[T]
-    | InsertFromSelect[T]
-    | InsertMany[T]
-    | InsertSubtype[T]
-    | Update[T]
-    | Delete[T]
-    | Merge[T, S]
+    Insert[T] | InsertFromSelect[T] | InsertMany[T] | Update[T] | Delete[T] | Merge[T, S]
 )
 ```
 <!-- /dorm:sig -->
@@ -110,16 +83,7 @@ Typed binding returned from `@classmethod def __generated__(cls) -> tuple[Genera
 
 <!-- dorm:sig pgdorm.typing:TableConstraint -->
 ```python title="signature"
-type TableConstraint = (
-    PrimaryKey
-    | Unique
-    | Index
-    | Check
-    | ForeignKey
-    | TemporalPrimaryKey
-    | TemporalUnique
-    | PartitionBy
-)
+type TableConstraint = Unique | Index | Check | ForeignKey | TemporalUnique | PartitionBy
 ```
 <!-- /dorm:sig -->
 
@@ -296,7 +260,7 @@ Typed value expression protocol/base shared by `Col[T]` and `Expr[T]`.
 
 ### Re-exported Symbols in `pgdorm.typing`
 
-All remaining symbols in `pgdorm.typing.__all__` are direct re-exports of public types from `pgdorm` (documented in [Models & Types](models-and-types.md), [Queries & DML](queries-and-dml.md), [Expressions & Functions](expressions-and-functions.md), and [Runtime & Pool](runtime-and-pool.md)) and `pgdorm.migrate` (documented in [Migrations: Runner](migrations-runner.md), [Snapshots & Diff](migrations-snapshots-and-diff.md), [Operations](migrations-ops.md), and [Assimilation](migrations-assimilation.md)).
+All remaining symbols in `pgdorm.typing.__all__` are direct re-exports of public types from `pgdorm` (documented in [Models & Types](models-and-types.md), [Queries & DML](queries-and-dml.md), [Expressions & Functions](expressions-and-functions.md), and [Runtime & Pool](runtime-and-pool.md)) and `pgdorm.migrate` (documented in [Migrations: Runner](migrations-runner.md), [Snapshots & Diff](migrations-snapshots-and-diff.md), and [Operations](migrations-ops.md)).
 
 ---
 
@@ -337,30 +301,6 @@ class PgContainerInfo:
 <!-- /dorm:sig -->
 
 Immutable connection metadata for a running PostgreSQL test container or external `--dsn` override.
-
-### `ProxyStats` {#ProxyStats}
-
-<!-- dorm:sig pgdorm.testing:ProxyStats -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ProxyStats:
-    connections_accepted: int = 0
-    connections_active: int = 0
-    queries_observed: int = 0
-    queries_probed: int = 0
-    queries_skipped: int = 0
-    ddl_statements_seen: int = 0
-    ddl_refreshes: int = 0
-    copy_out_unwrapped: int = 0
-    copy_in_passthrough: int = 0
-    excluded_catalog_queries: int = 0
-    probe_errors: int = 0
-```
-
-Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
-<!-- /dorm:sig -->
-
-Live connection and query coverage counters returned by `SqlCoverageProxy.stats()`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ### `SnapshotValue` {#SnapshotValue}
 
@@ -407,47 +347,6 @@ Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
 Python source location (`file`, `line`, `function`, `is_definition`) where a profiled SQL statement was built or executed. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
-
-### `SqlCoverageProxy` {#SqlCoverageProxy}
-
-<!-- dorm:sig pgdorm.testing:SqlCoverageProxy -->
-```python title="signature"
-class SqlCoverageProxy:
-    async def start(self) -> Self: ...
-    async def close(self) -> None: ...
-    @property
-    def listen_host(self) -> str: ...
-    @property
-    def listen_port(self) -> int: ...
-    @property
-    def dsn(self) -> str: ...
-    async def refresh_catalog(self) -> None: ...
-    def reset(self) -> None: ...
-    def stats(self) -> ProxyStats: ...
-    def report(
-        self,
-        *,
-        callsite_resolver: CallsiteResolver | None = None,
-    ) -> SqlCoverageReport: ...
-    @staticmethod
-    def build_child_env(
-        upstream_dsn: str,
-        proxy_host: str,
-        proxy_port: int,
-        proxy_dsn: str,
-        dsn_envs: Sequence[str],
-    ) -> dict[str, str]: ...
-    @staticmethod
-    def extract_comment_callsites(
-        raw_sql: str | None,
-        canonical_sql: str,
-    ) -> tuple[SqlCallsite, ...]: ...
-```
-
-Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
-<!-- /dorm:sig -->
-
-Loopback PostgreSQL v3 wire proxy that collects structural SQL AST branch coverage across any PostgreSQL client, exposing `start()`, `close()`, `dsn`, `stats()`, `report()`, `reset()`, and `refresh_catalog()`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ### `SqlCoverageRecorder` {#SqlCoverageRecorder}
 
@@ -765,7 +664,7 @@ All discrete ORM choices live under `pg.enums` (`pgdorm.enums`) and are re-expor
 import pgdorm.enums as enums  # noqa: PLR0402
 ```
 
-Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 16 — The Polar Bears Arrive](../story/16_arrow_polars_analytics.md) · +19 more
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · +17 more
 <!-- /dorm:sig -->
 
 Submodule namespace exposing all strict ORM `StrEnum` option types (`pg.enums.OnDelete.CASCADE`, `pg.enums.PoolMode.TRANSACTION`, `pg.enums.IsolationLevel.SERIALIZABLE`, etc.).
@@ -944,8 +843,6 @@ class SqlBranchKind(StrEnum):
     WHERE_PREDICATE = "where_predicate"
     HAVING_CLAUSE = "having_clause"
     HAVING_PREDICATE = "having_predicate"
-    QUALIFY_CLAUSE = "qualify_clause"
-    QUALIFY_PREDICATE = "qualify_predicate"
     AGG_FILTER_CLAUSE = "agg_filter_clause"
     AGG_FILTER_PREDICATE = "agg_filter_predicate"
     CASE_ARM = "case_arm"
@@ -966,140 +863,6 @@ Structural SQL AST branch taxonomy (19 variants across `WHERE`, `HAVING`, `QUALI
 
 ## Programmable Object Types
 
-### `AssignStmt` {#AssignStmt}
-
-<!-- dorm:sig pgdorm.typing:AssignStmt -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AssignStmt:
-    target: ExprBase
-    expr: ExprBase
-```
-<!-- /dorm:sig -->
-
-PL/pgSQL assignment statement node (`target := expr;`).
-
-### `Body` {#Body}
-
-<!-- dorm:sig pgdorm.typing:Body -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Body:
-    stmts: tuple[Stmt, ...]
-```
-<!-- /dorm:sig -->
-
-PL/pgSQL trigger function body container.
-
-### `FunctionVariant` {#FunctionVariant}
-
-<!-- dorm:sig pgdorm.typing:FunctionVariant -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class FunctionVariant:
-    schema: str
-    name: str
-    args: tuple[tuple[str, str], ...]
-    returns_pg_type: str
-    volatility: Volatility
-    parallel: Parallel
-    strict: bool
-    body_kind: Literal["return", "atomic"]
-    body_sql: str
-    returns_nullable: bool = False
-    comment: str | None = None
-    extensions: tuple[str, ...] = ()
-```
-<!-- /dorm:sig -->
-
-Compiled metadata for a single `@pg.function` overload signature.
-
-### `IfStmt` {#IfStmt}
-
-<!-- dorm:sig pgdorm.typing:IfStmt -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class IfStmt:
-    cond: Expr[bool]
-    then_stmts: tuple[Stmt, ...]
-    else_stmts: tuple[Stmt, ...] = ()
-```
-<!-- /dorm:sig -->
-
-PL/pgSQL conditional branch statement node.
-
-### `RaiseExceptionStmt` {#RaiseExceptionStmt}
-
-<!-- dorm:sig pgdorm.typing:RaiseExceptionStmt -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class RaiseExceptionStmt:
-    message: str
-    args: tuple[Expr[object], ...] = ()
-    errcode: str | None = None
-```
-<!-- /dorm:sig -->
-
-PL/pgSQL `RAISE EXCEPTION` statement node.
-
-### `RecordRef` {#RecordRef}
-
-<!-- dorm:sig pgdorm.typing:RecordRef -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class RecordRef[M]:
-    qualifier: str
-    accessed_cols: set[str] | None = None
-```
-<!-- /dorm:sig -->
-
-Typed proxy for `NEW` or `OLD` trigger record columns.
-
-### `ReturnStmt` {#ReturnStmt}
-
-<!-- dorm:sig pgdorm.typing:ReturnStmt -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ReturnStmt:
-    expr: RecordRef[Any] | ExprBase | None = None  # typing-boundary: generic record ref
-```
-<!-- /dorm:sig -->
-
-PL/pgSQL `RETURN` statement node.
-
-### `SqlFunction` {#SqlFunction}
-
-<!-- dorm:sig pgdorm.typing:SqlFunction -->
-```python title="signature"
-class SqlFunction[R]:
-    schema: str
-    name: str
-    @property
-    def qualified_name(self) -> str: ...
-    @property
-    def variants(self) -> tuple[FunctionVariant, ...]: ...
-    @property
-    def volatility(self) -> Volatility: ...
-    @property
-    def extensions(self) -> tuple[str, ...]: ...
-    def overload(
-        self,
-        *,
-        volatility: Volatility | None = None,
-        parallel: Parallel | None = None,
-        strict: bool | None = None,
-        comment: str | None = None,
-        volatility_override: str | None = None,
-    ) -> Callable[[Callable[..., object]], SqlFunction[R]]: ...
-    def to_ddl(self, *, or_replace: bool = True) -> tuple[RustCompiledDdl, ...]: ...
-    def to_drop_ddl(
-        self, *, if_exists: bool = True, cascade: bool = False
-    ) -> tuple[RustCompiledDdl, ...]: ...
-```
-<!-- /dorm:sig -->
-
-Typed SQL-standard function descriptor supporting `.overload(...)` and DDL compilation.
-
 ### `SqlReportTargets` {#SqlReportTargets}
 
 <!-- dorm:sig pgdorm.typing:SqlReportTargets -->
@@ -1118,12 +881,3 @@ class SqlReportTargets:
 
 Parsed SQL coverage output destinations (`term`, `term-missing`, `json:`, `lcov:`, `cobertura:`, `codequality:`, `probes:`) shared by the pytest plugin and `pgdorm sql-cov` (`pgdorm-wirecov`).
 
-### `Stmt` {#Stmt}
-
-<!-- dorm:sig pgdorm.typing:Stmt -->
-```python title="signature"
-type Stmt = IfStmt | RaiseExceptionStmt | AssignStmt | ReturnStmt
-```
-<!-- /dorm:sig -->
-
-Union of all PL/pgSQL statement AST nodes.

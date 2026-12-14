@@ -14,15 +14,15 @@
 <!-- dorm:chapters 2 -->
 | Ch. | Shift | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
-| 5 | [Group Bookings & Folios](../05_joins_and_folios.md) | Joins that write themselves, refuse to be ambiguous, and load parents plus children in 2 round trips. | `JOIN … USING` `JoinLintError` `link tables` |
-| 6 | [No Double Bookings](../06_temporal_bookings.md) | PostgreSQL makes double bookings impossible inside the primary key itself. | `TemporalPrimaryKey` `WITHOUT OVERLAPS` `Range[date]` |
-| 7 | [Payments & Chores](../07_inheritance_payments_tasks.md) | Polymorphic models backed by real foreign keys instead of magic strings. | `discriminator()` `single-table inheritance` `class-table inheritance` |
+| 5 | [Group Bookings & Folios](../05_joins_and_folios.md) | Joins that write themselves, refuse to be ambiguous, and load parents plus children in 1 round trip. | `JOIN … USING` `JoinLintError` `link tables` |
+| 6 | [No Double Bookings](../06_temporal_bookings.md) | PostgreSQL forbids double bookings inside a temporal unique constraint. | `TemporalUnique` `WITHOUT OVERLAPS` `Range[date]` |
+| 7 | [Payments & Chores](../07_inheritance_payments_tasks.md) | Polymorphic models backed by real foreign keys instead of magic strings. | `discriminator()` `single-table inheritance` `1:1 FK composition` |
 | 8 | [The 3 AM Task Board](../08_transactions_locks_queue.md) | A transactional work queue with no broker: PostgreSQL does the locking and the messaging. | `savepoint()` `advisory_xact_lock()` `retry_transaction()` |
 <!-- /dorm:chapters -->
 
 ## The Act II schema
 
-Six core tables join the building from [`examples/schema/__init__.py`](../../../examples/schema/__init__.py): `Booking` and `BookingGuest` for group stays, `Charge` for line-item bills, `RoomAssignment` and `Rate` with temporal constraints, `Payment` (single-table inheritance), and `Task` (class-table inheritance).
+Six core tables join the building from [`examples/schema/__init__.py`](../../../examples/schema/__init__.py): `Booking` and `BookingGuest` for group stays, `Charge` for line-item bills, `RoomAssignment` and `Rate` with temporal constraints, `Payment` and `Task` (single-table inheritance), and `RoomFixture` / `Bath` / `TrunkShower` (1:1 unique-FK composition).
 
 <!-- dorm:schema Booking, BookingGuest, Charge, RoomAssignment -->
 ```python title="examples/schema/ · Booking, BookingGuest, Charge, RoomAssignment"
@@ -36,16 +36,6 @@ class Booking(DeskTable):
     reference_code: Col[str] = pg.col(unique=True)
     created_at: Col[datetime] = pg.created_at()
     updated_at: Col[datetime] = pg.updated_at()
-
-    @classmethod
-    def __triggers__(cls) -> tuple[pg.Trigger, ...]:
-        return (
-            pg.triggers.immutable_columns(cls.reference_code, cls.created_at),
-            pg.triggers.stamp(
-                cls.updated_at,
-                on=(pg.enums.TriggerEvent.INSERT, pg.enums.TriggerEvent.UPDATE),
-            ),
-        )
 
 
 class BookingGuest(DeskTable):
@@ -73,13 +63,14 @@ class Charge(DeskTable):
 
 
 class RoomAssignment(DeskTable):
+    room_assignment_id: Col[int] = pg.pk()
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.TemporalPrimaryKey(cls.room_id, cls.stay),)
+        return (pg.TemporalUnique(cls.room_id, cls.stay),)
 ```
 <!-- /dorm:schema -->
 

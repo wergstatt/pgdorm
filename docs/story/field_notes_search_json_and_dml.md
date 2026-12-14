@@ -1,15 +1,15 @@
-# Field Note 6 — Search, JSONPath, Lateral & Multi-Table DML
+# Field Note 6 — Search, LATERAL, Window CTEs & Multi-Table DML
 
 <!-- dorm:hero -->
 **Queries, Joins & Hydration** · 🕛 Post-Launch · 17:45 · ⏱ 9 min read · 🥜🥜🥜🥜◌
 
-`ts_match() & ts_rank()` · `jsonb_path_exists()` · `LATERAL & QUALIFY` · `WITHIN GROUP percentiles` · `Data-modifying CTEs` · `DEFERRABLE FKs`
+`ts_match() & ts_rank()` · `Select.include() 1:N tags` · `LATERAL & ranked CTEs` · `WITHIN GROUP percentiles` · `Data-modifying CTEs` · `DEFERRABLE FKs`
 
 ▶ Run it yourself: [`examples/fts_jsonpath_and_dml.py`](../../examples/fts_jsonpath_and_dml.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
-> *Post-Launch, 18:00. The concierge desk wants ranked full-text search, deep JSONPath filtering, correlated top-1 lateral lookups, atomic multi-table archival, and circular herd-pair links — all without dropping into raw SQL.*
+> *Post-Launch, 18:00. The concierge desk wants ranked full-text search, relational review tags in 1 RTT, correlated top-1 lateral lookups, atomic multi-table archival, and circular herd-pair links — all without dropping into raw SQL.*
 >
 > **👩‍💻 Maya (neutral):** Every time a feature asks for `websearch_to_tsquery`, `LATERAL`, `UPDATE ... FROM`, or a writable CTE, other ORMs tell us to fall back to `text("...")`.
 >
@@ -47,52 +47,40 @@ async def full_text_search(pool: pg.Pool) -> None:
 
 ---
 
-## 2. SQL/JSON Path & JSONB Operators (`#>>`, `?&`, `?|`, `#-`)
+## 2. Relational 1:N Tags via `Select.include()`
 
-Combine PostgreSQL's SQL/JSON path functions (`pg.jsonb_path_exists`, `pg.jsonb_path_match`, `pg.jsonb_path_query_first`, `pg.jsonb_path_query_array`) with typed JSONB operators (`.json_path_text(...)` for `#>>`, `.json_has_all_keys(...)` for `?&`, `.json_has_any_key(...)` for `?|`, and `.json_delete_path(...)` for `#-`):
+Model structured attributes as normalized relational child tables (`GuestReview` → `GuestReviewTag`) instead of untyped JSONB bags, then hydrate each review with its sorted tag list in **1 RTT** via `Select.include(...).into(...)`:
 
-<!-- dorm:code fts_jsonpath_and_dml#jsonpath_and_jsonb_ops -->
-```python title="examples/fts_jsonpath_and_dml.py · jsonpath_and_jsonb_ops" hl_lines="26"
-async def jsonpath_and_jsonb_ops(pool: pg.Pool) -> None:
-    # Filter and project JSONB metadata with SQL/JSON path predicates and key-existence operators.
+<!-- dorm:code fts_jsonpath_and_dml#relational_review_tags -->
+```python title="examples/fts_jsonpath_and_dml.py · relational_review_tags" hl_lines="14"
+async def relational_review_tags(pool: pg.Pool) -> None:
+    # Load 1:N GuestReviewTag rows nested under GuestReview in 1 RTT via Select.include().
     async with pool.trace() as tr:
-        rows = await pool.all(
+        reviews = await pool.all(
             pg.select(GuestReview)
-            .columns(
-                GuestReview.title,
-                GuestReview.meta.json_path_text("wing", "floor").alias("floor"),
-                pg.jsonb_path_query_first(GuestReview.meta, "$.tags[0]").alias("first_tag"),
-                pg.jsonb_path_query_array(GuestReview.meta, "$.tags[*]").alias("all_tags"),
-                GuestReview.meta.json_delete_path(["internal", "draft"]).alias("cleaned"),
-            )
-            .where(
-                pg.and_(
-                    pg.jsonb_path_exists(GuestReview.meta, "$.vip ? (@ == true)"),
-                    pg.jsonb_path_match(GuestReview.meta, "$.priority >= 2"),
-                    GuestReview.meta.json_has_all_keys(["vip", "wing"]),
-                    GuestReview.meta.json_has_any_key(["tags", "legacy"]),
-                )
-            )
+            .include(GuestReviewTag, alias="tags", order_by=(GuestReviewTag.tag.asc(),))
+            .where(GuestReview.score >= Decimal("80.00"))
             .order_by(GuestReview.guest_review_id.asc())
+            .into(TaggedReview)
         )
     assert tr.rtts == 1
-    summary = [(fl, ft, len(tags)) for _t, fl, ft, tags, _c in rows]
-    print(f"jsonpath ({tr.rtts} RTT): {summary}")
-    # => jsonpath (1 RTT): [('penthouse', 'spa', 2), ('east', 'bath', 1)]
+    summary = [(r.title.split()[0], [t.tag for t in r.tags]) for r in reviews]
+    print(f"tagged reviews ({tr.rtts} RTT): {summary}")
+    # => tagged reviews (1 RTT): [('Warm', ['peanuts', 'spa']), ('Mud', ['bath'])]
 ```
 <!-- /dorm:code -->
 
 ---
 
-## 3. Correlated `LATERAL`, Hoisted `QUALIFY`, and `.pipe()`
+## 3. Correlated `LATERAL`, Window CTEs, and `.pipe()`
 
-- `pg.lateral(..., alias=...)` + `Select.join_lateral(..., kind="left")` expresses correlated top-K subqueries with typed `.col(name, py_type)` references.
-- `Select.qualify(predicate)` hoists window-function filters (`row_number() OVER (...) = 1`) into a clean wrapping subquery automatically.
+- `pg.lateral(..., alias=...)` + `Select.join_lateral(..., kind=pg.enums.LateralJoinKind.LEFT)` expresses correlated top-K subqueries with typed `.col(name, py_type)` references.
+- Wrapping `pg.row_number().over(...)` in `pg.cte(...)` and filtering `ranked.col("rn", int) == 1` picks the top review per guest cleanly in 1 RTT.
 - `Select.pipe(fn)` composes reusable query filters without subclassing.
 
-<!-- dorm:code fts_jsonpath_and_dml#lateral_qualify_and_pipe -->
-```python title="examples/fts_jsonpath_and_dml.py · lateral_qualify_and_pipe" hl_lines="29 47"
-async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
+<!-- dorm:code fts_jsonpath_and_dml#lateral_cte_and_pipe -->
+```python title="examples/fts_jsonpath_and_dml.py · lateral_cte_and_pipe" hl_lines="29 57"
+async def lateral_cte_and_pipe(pool: pg.Pool) -> None:
     # Correlate each guest's top review via LEFT JOIN LATERAL and reusable .pipe() filter.
     top_note = pg.lateral(
         pg.select(GuestReview)
@@ -122,23 +110,33 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
     print(f"lateral ({tr_lat.rtts} RTT): {[(n, t) for n, t, _s in lat_rows]}")
     # => lateral (1 RTT): []
 
-    # Pick the single highest-scoring review per guest with QUALIFY over row_number().
-    async with pool.trace() as tr_qual:
-        best_per_guest = await pool.all(
-            pg.select(GuestReview)
-            .columns(GuestReview.title, GuestReview.score)
-            .qualify(
-                pg.row_number().over(
-                    partition_by=[GuestReview.guest_id],
-                    order_by=[GuestReview.score.desc()],
-                )
-                == 1
+    # Pick the single highest-scoring review per guest with a CTE over row_number().
+    ranked = pg.cte(
+        "ranked_reviews",
+        pg.select(GuestReview).columns(
+            GuestReview.title,
+            GuestReview.score,
+            pg.row_number()
+            .over(
+                partition_by=[GuestReview.guest_id],
+                order_by=[GuestReview.score.desc()],
             )
-            .order_by(GuestReview.score.desc())
+            .alias("rn"),
+        ),
+    )
+    async with pool.trace() as tr_rank:
+        best_per_guest = await pool.all(
+            pg.with_(
+                ranked,
+                query=pg.select(ranked)
+                .columns(ranked.col("title", str), ranked.col("score", Decimal))
+                .where(ranked.col("rn", int) == 1)
+                .order_by(ranked.col("score", Decimal).desc()),
+            )
         )
-    assert tr_qual.rtts == 1
-    print(f"qualify ({tr_qual.rtts} RTT): {[t for t, _s in best_per_guest]}")
-    # => qualify (1 RTT): ['Warm Mud Spa Guide', 'Mud Bath Checklist']
+    assert tr_rank.rtts == 1
+    print(f"top per guest ({tr_rank.rtts} RTT): {[t for t, _s in best_per_guest]}")
+    # => top per guest (1 RTT): ['Warm Mud Spa Guide', 'Mud Bath Checklist']
 ```
 <!-- /dorm:code -->
 

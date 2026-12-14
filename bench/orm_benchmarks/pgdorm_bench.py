@@ -18,7 +18,7 @@ from bench.metrics import ensure_release_pgdorm
 
 LEVEL_CHOICE = [10, 20, 30, 40, 50]
 _DEFAULT_TEXT = "Moo,Foo,Baa,Waa,Moo,Foo,Baa,Waa,Moo,Foo,Baa,Waa"
-_DEFAULT_JSON: dict[str, Any] = {"a": 1, "b": "b", "c": [2], "d": {"e": 3}, "f": True}
+_DEFAULT_JSON = '{"a": 1, "b": "b", "c": [2], "d": {"e": 3}, "f": true}'
 
 
 def _now() -> datetime:
@@ -36,7 +36,7 @@ def _make_tables(
     if test_num == 1:
 
         class Journal(pg.Table, schema="public"):
-            journal_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+            journal_id: pg.Col[pg.Int4] = pg.pk()
             recorded_at: pg.Col[datetime] = pg.col(default_factory=_now)
             level: pg.Col[pg.Int2] = pg.col(index=True)
             text: pg.Col[str] = pg.col(index=True)
@@ -46,14 +46,14 @@ def _make_tables(
     if test_num == 2:
 
         class Journal(pg.Table, schema="public"):
-            journal_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+            journal_id: pg.Col[pg.Int4] = pg.pk()
             recorded_at: pg.Col[datetime] = pg.col(default_factory=_now)
             level: pg.Col[pg.Int2] = pg.col(index=True)
             text: pg.Col[str] = pg.col(index=True)
             parent_id: pg.Col[pg.Int4 | None] = pg.col(default=None, index=True)
 
         class JournalRelated(pg.Table, schema="public"):
-            journal_related_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+            journal_related_id: pg.Col[pg.Int4] = pg.pk()
             journal_id: pg.Col[pg.Int4] = pg.fk(Journal, on_delete=pg.enums.OnDelete.CASCADE)
             from_journal_id: pg.Col[pg.Int4] = pg.fk(Journal, on_delete=pg.enums.OnDelete.CASCADE)
 
@@ -65,7 +65,7 @@ def _make_tables(
 
     # Test 3: Wide (35 columns matching upstream tortoise/orm-benchmarks TEST=3)
     class Journal(pg.Table, schema="public"):
-        journal_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+        journal_id: pg.Col[pg.Int4] = pg.pk()
         recorded_at: pg.Col[datetime] = pg.col(default_factory=_now)
         level: pg.Col[pg.Int2] = pg.col(index=True)
         text: pg.Col[str] = pg.col(index=True)
@@ -77,9 +77,7 @@ def _make_tables(
         col_char1: pg.Col[str] = pg.col(default="value1")
         col_text1: pg.Col[str] = pg.col(default=_DEFAULT_TEXT)
         col_decimal1: pg.Col[Decimal] = pg.col(default=Decimal("2.2"))
-        col_json1: pg.Col[pg.Jsonb[dict[str, Any]]] = pg.col(
-            default_factory=lambda: dict(_DEFAULT_JSON)
-        )
+        col_json1: pg.Col[str] = pg.col(default=_DEFAULT_JSON)
 
         col_float2: pg.Col[float | None] = pg.col(default=None)
         col_smallint2: pg.Col[pg.Int2 | None] = pg.col(default=None)
@@ -88,7 +86,7 @@ def _make_tables(
         col_char2: pg.Col[str | None] = pg.col(default=None)
         col_text2: pg.Col[str | None] = pg.col(default=None)
         col_decimal2: pg.Col[Decimal | None] = pg.col(default=None)
-        col_json2: pg.Col[pg.Jsonb[dict[str, Any]] | None] = pg.col(default=None)
+        col_json2: pg.Col[str | None] = pg.col(default=None)
 
         col_float3: pg.Col[float] = pg.col(default=2.2)
         col_smallint3: pg.Col[pg.Int2] = pg.col(default=2)
@@ -97,9 +95,7 @@ def _make_tables(
         col_char3: pg.Col[str] = pg.col(default="value1")
         col_text3: pg.Col[str] = pg.col(default=_DEFAULT_TEXT)
         col_decimal3: pg.Col[Decimal] = pg.col(default=Decimal("2.2"))
-        col_json3: pg.Col[pg.Jsonb[dict[str, Any]]] = pg.col(
-            default_factory=lambda: dict(_DEFAULT_JSON)
-        )
+        col_json3: pg.Col[str] = pg.col(default=_DEFAULT_JSON)
 
         col_float4: pg.Col[float | None] = pg.col(default=None)
         col_smallint4: pg.Col[pg.Int2 | None] = pg.col(default=None)
@@ -108,7 +104,7 @@ def _make_tables(
         col_char4: pg.Col[str | None] = pg.col(default=None)
         col_text4: pg.Col[str | None] = pg.col(default=None)
         col_decimal4: pg.Col[Decimal | None] = pg.col(default=None)
-        col_json4: pg.Col[pg.Jsonb[dict[str, Any]] | None] = pg.col(default=None)
+        col_json4: pg.Col[str | None] = pg.col(default=None)
 
     col_names = tuple(Journal.__pg_columns__.keys())
     return Journal, (Journal,), col_names

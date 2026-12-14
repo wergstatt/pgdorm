@@ -35,38 +35,10 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         roots=(("sqlmodel", ()), ("sqlalchemy", ("asyncio",)), ("asyncpg", ())),
     ),
     ContenderSpec(
-        key="sqldataclass",
-        label="SQLDataclass",
-        orm_pkg="sqldataclass",
-        driver_label="psycopg[binary]",
-        roots=(("sqldataclass", ()), ("psycopg", ("binary",))),
-    ),
-    ContenderSpec(
         key="django",
         label="Django ORM",
         orm_pkg="django",
         driver_label="psycopg[binary]",
         roots=(("django", ()), ("psycopg", ("binary",))),
-    ),
-    ContenderSpec(
-        key="tortoise",
-        label="Tortoise ORM",
-        orm_pkg="tortoise-orm",
-        driver_label="asyncpg",
-        roots=(("tortoise-orm", ()), ("asyncpg", ())),
-    ),
-    ContenderSpec(
-        key="piccolo",
-        label="Piccolo ORM",
-        orm_pkg="piccolo",
-        driver_label="asyncpg",
-        roots=(("piccolo", ()), ("asyncpg", ())),
-    ),
-    ContenderSpec(
-        key="peewee",
-        label="Peewee",
-        orm_pkg="peewee",
-        driver_label="psycopg[binary]",
-        roots=(("peewee", ()), ("psycopg", ("binary",))),
     ),
 )

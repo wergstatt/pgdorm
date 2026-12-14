@@ -1,8 +1,8 @@
 """Fast, deterministic pgdorm benchmark regression guard (no third-party ORMs required).
 
-Verifies zero-flakiness architectural invariants across all 7 benchmark scenarios against live
-PostgreSQL 18: exact wire RTT budgets, O(1) SQL plan shapes, __slots__ retained heap density,
-zero-hydration pool.json() peak heap, and zero-copy Arrow Python heap.
+Verifies zero-flakiness architectural invariants across the benchmark scenarios against live
+PostgreSQL 18+: exact wire RTT budgets, O(1) SQL plan shapes, __slots__ retained heap density,
+and zero-hydration pool.json() peak heap.
 
 Usage:
     uv run --no-sync python -m bench.check
@@ -10,18 +10,14 @@ Usage:
 """
 
 import asyncio
-import gc
 import json
 import os
-import tracemalloc
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any
 
-import pyarrow as pa
 from cyclopts import App, Parameter
 
-import pgdorm as pg
 from bench.base import RLS_ROLE
 from bench.metrics import ensure_release_pgdorm
 from bench.worker import ALL_SCENARIOS, run_worker
@@ -35,7 +31,7 @@ EXPECTED_RTTS: dict[str, int] = {
     "bulk_insert": 1,
     "bulk_read_oltp": 1,
     "api_json": 1,
-    "split_load": 2,
+    "split_load": 1,
     "staging_merge": 1,
     "rls_tenant_query": 1,
     "nested_json_api": 1,
@@ -44,7 +40,6 @@ EXPECTED_RTTS: dict[str, int] = {
     "workflow_escalation": 6,
 }
 MAX_RETAINED_BYTES_PER_ROW = 450.0
-MAX_ARROW_PEAK_PY_BYTES = 65_536
 MAX_CPU_REGRESSION_RATIO = 1.35
 # Fixed per-query compile/wire dispatch overhead amortized over smaller quick-scale row counts.
 FIXED_CALL_OVERHEAD_INSTR = 800_000
@@ -90,19 +85,6 @@ def check_invariants(
             f"of OLTP+Pydantic peak heap ({pyd_peak:,} B)"
         )
 
-    for direction, expected_rtts in (("export", 1), ("ingest", 2)):
-        actual_rtts = int(scenarios["arrow_polars"][direction]["wire"]["rtts"])
-        if actual_rtts != expected_rtts:
-            errors.append(
-                f"arrow_polars.{direction}: expected {expected_rtts} wire RTT(s), got {actual_rtts}"
-            )
-        peak = int(scenarios["arrow_polars"][direction]["memory"]["peak_py_bytes"])
-        if peak > MAX_ARROW_PEAK_PY_BYTES:
-            errors.append(
-                f"arrow_polars.{direction}: peak Python heap {peak:,} B exceeds zero-copy "
-                f"budget ({MAX_ARROW_PEAK_PY_BYTES:,} B)"
-            )
-
     errors.extend(_check_optional_scenarios(scenarios))
 
     if check_cpu and baseline is not None:
@@ -129,11 +111,6 @@ def _check_optional_scenarios(scenarios: dict[str, Any]) -> list[str]:
         *_check_variant_rtts(scenarios, "workflow_checkin", "prepared_variant", 2),
         *_check_variant_rtts(scenarios, "api_json", "server_json_variant", 1),
     ]
-    if "reverse_etl_duckdb" in scenarios:
-        retl_rtts = int(scenarios["reverse_etl_duckdb"]["wire"]["rtts"])
-        if retl_rtts > 5:
-            errors.append(f"reverse_etl_duckdb: expected <=5 wire RTTs, got {retl_rtts}")
-
     if "deep_join_graph" in scenarios:
         stay_shapes = int(scenarios["deep_join_graph"]["plan_hygiene"]["select_sql_shapes"])
         if stay_shapes > 3:
@@ -158,20 +135,6 @@ def _check_cpu_against_baseline(scenarios: dict[str, Any], baseline: dict[str, A
             base_scale["oltp_rows"],
         ),
         ("api_json", scenarios["api_json"], base_sc["api_json"], 200, base_scale["json_rows"]),
-        (
-            "arrow_polars.export",
-            scenarios["arrow_polars"]["export"],
-            base_sc["arrow_polars"]["export"],
-            2_000,
-            base_scale["arrow_rows"],
-        ),
-        (
-            "arrow_polars.ingest",
-            scenarios["arrow_polars"]["ingest"],
-            base_sc["arrow_polars"]["ingest"],
-            2_000,
-            base_scale["arrow_rows"],
-        ),
     )
     for label, cur, base, cur_rows, base_rows in checks:
         cur_instr = cur["work"].get("instructions_median")
@@ -191,104 +154,6 @@ def _check_cpu_against_baseline(scenarios: dict[str, Any], baseline: dict[str, A
     return errors
 
 
-class ArrowScaleStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
-    id: pg.Col[int]
-    label: pg.Col[str]
-
-
-_ARROW_SCALE_BATCH_SIZE = 500
-_ARROW_SCALE_SMALL_ROWS = 2_000
-_ARROW_SCALE_LARGE_ROWS = 20_000
-
-
-def _lazy_arrow_batches(
-    template: pa.RecordBatch, total_rows: int, batch_size: int
-) -> Iterator[pa.RecordBatch]:
-    emitted = 0
-    while emitted < total_rows:
-        n = min(batch_size, total_rows - emitted)
-        yield template if n == batch_size else template.slice(0, n)
-        emitted += n
-
-
-async def _measure_arrow_scale_once(
-    pool: pg.Pool, total_rows: int, batch_size: int
-) -> tuple[int, int, int, int, int]:
-    schema = pa.schema([("id", pa.int64()), ("label", pa.string())])
-    template = pa.RecordBatch.from_arrays(
-        [
-            pa.array(list(range(batch_size)), type=pa.int64()),
-            pa.array([f"row-{i:04d}" for i in range(batch_size)], type=pa.string()),
-        ],
-        names=["id", "label"],
-    )
-    async with pool.transaction() as tx:
-        gc.collect()
-        tracemalloc.start()
-        reader = pa.RecordBatchReader.from_batches(
-            schema, _lazy_arrow_batches(template, total_rows, batch_size)
-        )
-        copied = await tx.stage_arrow(ArrowScaleStage, reader, analyze=False)
-        _, in_peak = tracemalloc.get_traced_memory()
-        tracemalloc.stop()
-
-        gc.collect()
-        tracemalloc.start()
-        streamed_rows = 0
-        batches_seen = 0
-        max_batch_rows = 0
-        async for batch in tx.stream_copy_to_arrow(ArrowScaleStage, batch_size=batch_size):
-            streamed_rows += batch.num_rows
-            batches_seen += 1
-            max_batch_rows = max(max_batch_rows, batch.num_rows)
-            del batch
-        _, out_peak = tracemalloc.get_traced_memory()
-        tracemalloc.stop()
-    if copied != total_rows or streamed_rows != total_rows or max_batch_rows > batch_size:
-        raise AssertionError(
-            f"arrow scaling mismatch: copied={copied}, streamed={streamed_rows}, "
-            f"max_batch={max_batch_rows}, expected={total_rows}/{batch_size}"
-        )
-    return batches_seen, in_peak, out_peak, copied, streamed_rows
-
-
-async def check_arrow_streaming_scaling(dsn: str) -> tuple[list[str], tuple[int, int, int, int]]:
-    """Verify O(batch_size) Python peak heap invariance across 10x row scaling for Arrow COPY."""
-    pool = await pg.Pool.connect(dsn, max_size=2)
-    try:
-        # Warm up pool & lazy module imports before tracing Python allocations.
-        await _measure_arrow_scale_once(pool, _ARROW_SCALE_BATCH_SIZE, _ARROW_SCALE_BATCH_SIZE)
-        small_b, in_small, out_small, _, _ = await _measure_arrow_scale_once(
-            pool, _ARROW_SCALE_SMALL_ROWS, _ARROW_SCALE_BATCH_SIZE
-        )
-        large_b, in_large, out_large, _, _ = await _measure_arrow_scale_once(
-            pool, _ARROW_SCALE_LARGE_ROWS, _ARROW_SCALE_BATCH_SIZE
-        )
-    finally:
-        await pool.close()
-
-    errors: list[str] = []
-    expected_small = _ARROW_SCALE_SMALL_ROWS // _ARROW_SCALE_BATCH_SIZE
-    expected_large = _ARROW_SCALE_LARGE_ROWS // _ARROW_SCALE_BATCH_SIZE
-    if small_b != expected_small or large_b != expected_large:
-        errors.append(
-            f"arrow_stream_scaling: expected {expected_small}/{expected_large} batches, "
-            f"got {small_b}/{large_b}"
-        )
-    for label, peak in (
-        ("stage_arrow.small", in_small),
-        ("stage_arrow.large", in_large),
-        ("stream_copy_to_arrow.small", out_small),
-        ("stream_copy_to_arrow.large", out_large),
-    ):
-        if peak > MAX_ARROW_PEAK_PY_BYTES:
-            errors.append(
-                f"arrow_stream_scaling.{label}: peak Python heap {peak:,} B exceeds "
-                f"O(batch_size) budget ({MAX_ARROW_PEAK_PY_BYTES:,} B)"
-            )
-    return errors, (in_small, in_large, out_small, out_large)
-
-
 def _run_check(dsn: str, *, check_cpu: bool) -> int:
     if check_cpu:
         ensure_release_pgdorm()
@@ -301,18 +166,10 @@ def _run_check(dsn: str, *, check_cpu: bool) -> int:
         json.loads(BASELINE_PATH.read_text(encoding="utf-8")) if BASELINE_PATH.is_file() else None
     )
     errors = check_invariants(result, baseline=baseline, check_cpu=check_cpu)
-    scale_errors, (in_s, in_l, out_s, out_l) = asyncio.run(check_arrow_streaming_scaling(dsn))
-    errors.extend(scale_errors)
     sc = result["scenarios"]
     rtts = ", ".join(f"{k}={sc[k]['wire']['rtts']}" for k in EXPECTED_RTTS)
     bpr = sc["bulk_read_oltp"]["memory"]["retained_bytes_per_row"]
-    ex_pk = sc["arrow_polars"]["export"]["memory"]["peak_py_bytes"]
-    in_pk = sc["arrow_polars"]["ingest"]["memory"]["peak_py_bytes"]
-    print(
-        f"bench.check: RTTs[{rtts}] | OLTP {bpr:.0f} B/row | "
-        f"Arrow peak py {ex_pk}/{in_pk} B | "
-        f"Arrow stream 1x/10x in={in_s}/{in_l} B out={out_s}/{out_l} B"
-    )
+    print(f"bench.check: RTTs[{rtts}] | OLTP {bpr:.0f} B/row")
     if errors:
         for err in errors:
             print(f"FAIL: {err}")
@@ -358,7 +215,12 @@ def _run_cli(
                 "-d",
                 "pgdorm",
                 "-c",
-                f"CREATE ROLE {RLS_ROLE} NOLOGIN NOBYPASSRLS;",
+                (
+                    f"CREATE ROLE {RLS_ROLE} NOLOGIN NOBYPASSRLS; "
+                    f"GRANT pg_read_all_data, pg_write_all_data TO {RLS_ROLE}; "
+                    f"ALTER DEFAULT PRIVILEGES FOR ROLE postgres "
+                    f"GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {RLS_ROLE};"
+                ),
             ]
         )
         container_dsn = (

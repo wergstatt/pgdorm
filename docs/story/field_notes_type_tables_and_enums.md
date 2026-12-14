@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Models, Types & Guardrails** · 🕛 Post-Launch · 15:10 · ⏱ 7 min read · 🥜🥜🥜◌◌
 
-`TypeTable` · `SyncTypeTable` · `LockMode.NONE` · `RESTRICT 23001` · `assimilate_enums`
+`TypeTable` · `SyncTypeTable` · `LockMode.NONE` · `RESTRICT 23001`
 
 ▶ Run it yourself: [`examples/type_table_evolution.py`](../../examples/type_table_evolution.py)
 <!-- /dorm:hero -->
@@ -184,9 +184,9 @@ async def retire_category_safely(pool: pg.Pool) -> None:
 <!-- /dorm:code -->
 
 > [!TIP]
-> **🦀 Ferris' basement: Migrating off existing PostgreSQL `ENUM`s**
+> **🦀 Ferris' basement: Adopting existing PostgreSQL `ENUM`s**
 >
-> Inheriting a legacy database that already uses `CREATE TYPE ... AS ENUM`? Pass `assimilate_enums=True` to `pgm.scaffold_from_db(pool, mode=pgm.enums.ScaffoldMode.ASSIMILATE, assimilate_enums=True)` (see [Field Note 4](field_notes_legacy_assimilation.md)) to generate `IntEnum` + `pg.TypeTable` definitions automatically.
+> Inheriting a database that already uses `CREATE TYPE ... AS ENUM`? See [Adopting Existing Databases](../assimilation/index.md) and [Porting Existing Apps](../guide/porting-existing-apps.md) for how to keep legacy enum columns via `pg.CustomType(pg_type=...)` or migrate them cleanly to `pg.TypeTable` via expand-contract.
 
 ---
 

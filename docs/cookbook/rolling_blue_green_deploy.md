@@ -15,27 +15,24 @@
 ## 1. Define the `MigrationApp` and run the blue/green rollout
 
 <!-- dorm:code cookbook_rolling_blue_green_deploy#run_blue_green_deploy -->
-```python title="examples/cookbook_rolling_blue_green_deploy.py · run_blue_green_deploy" hl_lines="15 24 33 41 68"
+```python title="examples/cookbook_rolling_blue_green_deploy.py · run_blue_green_deploy" hl_lines="12 21 30 35 53"
 async def run_blue_green_deploy(pool: pg.Pool) -> None:
     dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
-    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
-    assert isinstance(schema_name, str)
 
-    # 1. Green pod applies baseline (m1) and expand-phase (m2) versioned migrations.
-    await pool.create_all(*DEPLOY_TABLES, *DEPLOY_VIEWS)
-    desk_snap = await pgm.introspect_schema(pool, "desk")
+    # 1. Green pod provisions the schema and records baseline (m1) + expand-phase (m2) migrations.
+    await pool.create_all(DEPLOY_REGISTRY)
     m1 = pgm.Migration(version="20260801_000001", title="baseline_dormitory_v1", ops=())
-    m2 = pgm.Migration(version="20260802_000002", title="expand_folio_views_v2", ops=())
+    m2 = pgm.Migration(version="20260802_000002", title="expand_folio_v2", ops=())
     applied = await pgm.upgrade_schema(
-        pool, [m1, m2], schema=schema_name, policy=pgm.MigrationPolicy(schemas=APP.schemas)
+        pool, [m1, m2], schema="desk", policy=pgm.MigrationPolicy(schemas=APP.schemas)
     )
     print(f"green pod applied={[m.title for m in applied]}")
-    # => green pod applied=['baseline_dormitory_v1', 'expand_folio_views_v2']
+    # => green pod applied=['baseline_dormitory_v1', 'expand_folio_v2']
 
     # 2. Blue pod booting with [m1] fails strictly, then succeeds with allow_newer_migrations=True.
     try:
         await pgm.upgrade_schema(
-            pool, [m1], schema=schema_name, policy=pgm.MigrationPolicy(schemas=APP.schemas)
+            pool, [m1], schema="desk", policy=pgm.MigrationPolicy(schemas=APP.schemas)
         )
     except pgm.HistoryDivergenceError:
         print("blue pod strict check: blocked by HistoryDivergenceError")
@@ -44,46 +41,34 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
     rolled = await pgm.upgrade_schema(
         pool,
         [m1],
-        schema=schema_name,
+        schema="desk",
         policy=pgm.MigrationPolicy(schemas=APP.schemas, allow_newer_migrations=True),
     )
     print(f"blue pod allow_newer_migrations=True: applied={len(rolled)} (safe rolling boot)")
     # => blue pod allow_newer_migrations=True: applied=0 (safe rolling boot)
 
-    # 3. Sync & verify the canonical SQL object mirror via both Python API and pgdorm CLI.
-    with tempfile.TemporaryDirectory() as tmp:
-        mirror_dir = Path(tmp)
-        api_sync = pgm.sync_object_mirror(desk_snap, mirror_dir)
-        api_chk = pgm.check_object_mirror(desk_snap, mirror_dir)
-        print(f"python mirror: written={len(api_sync.written)} in_sync={api_chk.in_sync}")
-        # => python mirror: written=7 in_sync=True
+    # 3. Verify live database parity via both Python API and `pgdorm check-drift --json`.
+    api_drift = await pgm.check_drift(pool, tables=DEPLOY_REGISTRY, schema="desk")
+    print(f"python drift check: in_sync={api_drift.in_sync}")
+    # => python drift check: in_sync=True
 
-        cli_dir = Path(tmp) / "cli_mirror"
-        common = (
-            "--dsn",
-            dsn,
-            "--schema",
-            schema_name,
-            "--dir",
-            str(cli_dir),
-            "--app",
-            f"{__name__}:APP",
-            "--json",
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = await pgm.run_cli(
+            [
+                "check-drift",
+                "--dsn",
+                dsn,
+                "--schema",
+                "desk",
+                "--app",
+                f"{__name__}:APP",
+                "--json",
+            ]
         )
-        buf_sync = io.StringIO()
-        with contextlib.redirect_stdout(buf_sync):
-            rc_sync = await pgm.run_cli(["objects", "sync", *common])
-        sync_payload = json.loads(buf_sync.getvalue())
-
-        buf_chk = io.StringIO()
-        with contextlib.redirect_stdout(buf_chk):
-            rc_chk = await pgm.run_cli(["objects", "check", *common])
-        chk_payload = json.loads(buf_chk.getvalue())
-        print(
-            f"cli objects sync rc={rc_sync} written={len(sync_payload['written'])} | "
-            f"objects check rc={rc_chk} in_sync={chk_payload['in_sync']}"
-        )
-        # => cli objects sync rc=0 written=7 | objects check rc=0 in_sync=True
+    payload = json.loads(buf.getvalue())
+    print(f"cli check-drift rc={rc} in_sync={payload['in_sync']}")
+    # => cli check-drift rc=0 in_sync=True
 ```
 <!-- /dorm:code -->
 
@@ -91,17 +76,17 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
 
 ## 2. CLI workflow for CI / CD gates
 
-In CI and deployment pipelines, run the mirror commands directly via the `pgdorm` CLI:
+In CI and deployment pipelines, run the migration and drift checks directly via the `pgdorm` CLI:
 
 ```bash
-# Refresh the canonical SQL object mirror after applying migrations
-pgdorm objects sync --dsn "$DATABASE_URL" --app my_app.migrations:APP --dir migrations
+# Apply pending versioned migrations during a rolling deploy
+pgdorm migration upgrade --dsn "$DATABASE_URL" --app my_app.migrations:APP
 
-# Fail the build (exit code 2) if live views, functions, or triggers drift from Git
-pgdorm objects check --dsn "$DATABASE_URL" --app my_app.migrations:APP --dir migrations
+# Fail the build if live PostgreSQL catalog state drifted from the ledger
+pgdorm drift --dsn "$DATABASE_URL" --app my_app.migrations:APP
 ```
 
-See the [CLI Reference](../reference/cli.md#objects-sync) for `--json` and `--no-prune` flags.
+See the [CLI Reference](../reference/cli.md) for `--json` and safety flags.
 
 ---
 

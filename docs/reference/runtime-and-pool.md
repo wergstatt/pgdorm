@@ -1,12 +1,35 @@
 # Runtime & Pool
 
-The `pgdorm` runtime executes compiled queries over a Tokio PostgreSQL v3 binary wire pool with 1-RTT pipelining, prepared statement caching, zero-copy Arrow streaming, and structured diagnostics.
+The `pgdorm` runtime executes compiled queries over a Tokio PostgreSQL v3 binary wire pool with 1-RTT pipelining, prepared statement caching, direct wire JSON transcoding, and structured diagnostics.
 
-See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md), [Pipelining, Prepared & Streaming](../story/10_pipelining_prepared_stream.md), [Arrow & Polars Analytics](../story/16_arrow_polars_analytics.md), and [Web API & Telemetry](../story/18_web_api_and_telemetry.md).
+See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md), [Pipelining, Prepared & Streaming](../story/10_pipelining_prepared_stream.md), and [Web API & Telemetry](../story/18_web_api_and_telemetry.md).
 
 ---
 
 ## Pools & Connections
+
+### `PoolConfig` {#PoolConfig}
+
+<!-- dorm:sig pgdorm:PoolConfig -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PoolConfig:
+    acquire_timeout: float | None = 30.0
+    max_waiting: int | None = None
+    max_queries: int | None = None
+    max_lifetime: float | None = None
+    idle_timeout: float | None = None
+    test_before_acquire: bool = False
+    prepare_threshold: int = 1
+    application_name: str | None = None
+    after_connect: Callable[[Connection], Awaitable[None]] | None = None
+    password: str | Callable[[], str | Awaitable[str]] | None = None
+```
+
+Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md)
+<!-- /dorm:sig -->
+
+Immutable connection-pool tuning and authentication configuration (`min_size`, `acquire_timeout`, `idle_timeout`, `max_lifetime`, `max_queries`, `max_waiting`, `prepare_threshold`, `application_name`, `password`, `after_connect`, `test_before_acquire`) passed via `config=` to `Pool.connect()` and `ReadPool.connect()`. See [Cloud & Managed Postgres](../guide/cloud-postgres.md).
 
 ### `Pool` {#Pool}
 
@@ -22,17 +45,8 @@ class Pool(_WriteExecutor, ReadPool):
     async def drop_schema(
         self, name: str, *, if_exists: bool = True, cascade: bool = False
     ) -> None: ...
-    async def drop_all(
-        self, *tables: AnyTable | Registry | FrozenRegistry, cascade: bool = False
-    ) -> list[str]: ...
-    async def create_all(self, *tables: AnyTable | Registry | FrozenRegistry) -> list[str]: ...
-    async def refresh(
-        self,
-        view: type[MaterializedView],
-        *,
-        concurrently: bool = False,
-        with_data: bool = True,
-    ) -> None: ...
+    async def drop_all(self, *tables: RegistryItem, cascade: bool = False) -> list[str]: ...
+    async def create_all(self, *tables: RegistryItem) -> list[str]: ...
     async def simulate_scale(
         self,
         table: type[Table],
@@ -148,47 +162,17 @@ class Pool(_WriteExecutor, ReadPool):
     async def json_one(
         self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes: ...
-    async def arrow(self, stmt: Executable[object]) -> ArrowStream: ...
     async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
     async def execute(self, stmt: Executable[object]) -> int: ...
     async def insert[T: Table](self, row: T | Create[T]) -> T: ...
     async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]: ...
     async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T: ...
-    async def copy_from_arrow(
-        self,
-        table: type[Table],
-        source: ArrowStreamExportable,
-        *,
-        columns: Sequence[ColBase] | None = None,
-        on_error: CopyOnError = CopyOnError.STOP,
-    ) -> int: ...
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
-    async def nested_json(
-        self,
-        parent: ReadQuery[object],
-        child: ReadQuery[object],
-        *,
-        on: tuple[ColBase, ColBase],
-        alias: str,
-        omit_child_fk: bool = True,
-    ) -> bytes: ...
-    async def copy_to_arrow(
-        self,
-        source: type[Table] | Select[QueryRow],
-        *,
-        batch_size: int = 65_536,
-    ) -> ArrowStream: ...
-    def stream_copy_to_arrow(
-        self,
-        source: type[Table] | Select[QueryRow],
-        *,
-        batch_size: int = 65_536,
-    ) -> _ArrowCopyStream: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +45 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +40 more
 <!-- /dorm:sig -->
 
 Async PostgreSQL connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
@@ -203,7 +187,7 @@ Async PostgreSQL connection pool backed by Tokio. Supports `async with await Poo
 ```python title="signature"
 class ReadPool(_ReadExecutor):
     @classmethod
-    async def connect(  # noqa: PLR0913
+    async def connect(
         cls,
         dsn: str,
         *,
@@ -211,17 +195,8 @@ class ReadPool(_ReadExecutor):
         search_path: str | Sequence[str] | None = None,
         pool_mode: PoolMode = PoolMode.DIRECT,
         prepared_statements: bool = True,
-        prepare_threshold: int = 1,
-        acquire_timeout: float | None = 30.0,
-        max_waiting: int | None = None,
-        max_queries: int | None = None,
-        max_lifetime: float | None = None,
-        idle_timeout: float | None = None,
-        test_before_acquire: bool = False,
-        application_name: str | None = None,
-        after_connect: Callable[[Connection], Awaitable[None]] | None = None,
         telemetry: TelemetryHook | None = None,
-        password: str | Callable[[], str | Awaitable[str]] | None = None,
+        config: PoolConfig | None = None,
     ) -> Self: ...
     def set_telemetry(self, hook: TelemetryHook | None) -> None: ...
     def stats(self) -> PoolStats: ...
@@ -257,13 +232,6 @@ class ReadPool(_ReadExecutor):
         deferrable: bool = False,
         local_settings: Mapping[str, str] | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]: ...
-    async def split_load[ParentT: Table](
-        self,
-        parent_stmt: Select[ParentT],
-        *,
-        relations: Sequence[SplitRelationProto],
-        dedup: bool = True,
-    ) -> SplitResult[ParentT]: ...
     async def trace(self) -> AsyncGenerator[Trace]: ...
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
     async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]: ...
@@ -273,28 +241,6 @@ class ReadPool(_ReadExecutor):
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
     async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
     async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
-    async def nested_json(
-        self,
-        parent: ReadQuery[object],
-        child: ReadQuery[object],
-        *,
-        on: tuple[ColBase, ColBase],
-        alias: str,
-        omit_child_fk: bool = True,
-    ) -> bytes: ...
-    async def arrow(self, stmt: ReadQuery[object]) -> ArrowStream: ...
-    async def copy_to_arrow(
-        self,
-        source: type[Table] | Select[QueryRow],
-        *,
-        batch_size: int = 65_536,
-    ) -> ArrowStream: ...
-    def stream_copy_to_arrow(
-        self,
-        source: type[Table] | Select[QueryRow],
-        *,
-        batch_size: int = 65_536,
-    ) -> _ArrowCopyStream: ...
 ```
 <!-- /dorm:sig -->
 
@@ -345,7 +291,7 @@ class Connection:
 ```
 <!-- /dorm:sig -->
 
-Dedicated session wrapper passed to `Pool.connect(..., after_connect=...)` for per-connection initialization.
+Dedicated session wrapper passed to `Pool.connect(..., config=pg.PoolConfig(after_connect=...))` for per-connection initialization.
 
 ---
 
@@ -388,15 +334,6 @@ class Transaction(_WriteExecutor, ReadTransaction):
         by_name: Literal[True],
         exclude: Sequence[ColBase | str] = (),
     ) -> None: ...
-    async def stage_arrow(
-        self,
-        table: type[Table],
-        source: ArrowStreamExportable,
-        *,
-        columns: Sequence[ColBase] | None = None,
-        index_on: Sequence[ColBase] = (),
-        analyze: bool = True,
-    ) -> int: ...
     def pipeline(self, *, commit: bool = False) -> AbstractAsyncContextManager[Pipeline]: ...
     async def savepoint(self) -> AsyncGenerator[str]: ...
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]: ...
@@ -406,44 +343,14 @@ class Transaction(_WriteExecutor, ReadTransaction):
     async def json_one(
         self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes: ...
-    async def arrow(self, stmt: Executable[object]) -> ArrowStream: ...
     async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
     async def execute(self, stmt: Executable[object]) -> int: ...
     async def insert[T: Table](self, row: T | Create[T]) -> T: ...
     async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]: ...
     async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T: ...
-    async def copy_from_arrow(
-        self,
-        table: type[Table],
-        source: ArrowStreamExportable,
-        *,
-        columns: Sequence[ColBase] | None = None,
-        on_error: CopyOnError = CopyOnError.STOP,
-    ) -> int: ...
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
-    async def nested_json(
-        self,
-        parent: ReadQuery[object],
-        child: ReadQuery[object],
-        *,
-        on: tuple[ColBase, ColBase],
-        alias: str,
-        omit_child_fk: bool = True,
-    ) -> bytes: ...
-    async def copy_to_arrow(
-        self,
-        source: type[Table] | Select[QueryRow],
-        *,
-        batch_size: int = 65_536,
-    ) -> ArrowStream: ...
-    def stream_copy_to_arrow(
-        self,
-        source: type[Table] | Select[QueryRow],
-        *,
-        batch_size: int = 65_536,
-    ) -> _ArrowCopyStream: ...
 ```
 
 Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
@@ -464,28 +371,6 @@ class ReadTransaction(_ReadExecutor):
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
     async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
     async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
-    async def nested_json(
-        self,
-        parent: ReadQuery[object],
-        child: ReadQuery[object],
-        *,
-        on: tuple[ColBase, ColBase],
-        alias: str,
-        omit_child_fk: bool = True,
-    ) -> bytes: ...
-    async def arrow(self, stmt: ReadQuery[object]) -> ArrowStream: ...
-    async def copy_to_arrow(
-        self,
-        source: type[Table] | Select[QueryRow],
-        *,
-        batch_size: int = 65_536,
-    ) -> ArrowStream: ...
-    def stream_copy_to_arrow(
-        self,
-        source: type[Table] | Select[QueryRow],
-        *,
-        batch_size: int = 65_536,
-    ) -> _ArrowCopyStream: ...
 ```
 <!-- /dorm:sig -->
 
@@ -581,7 +466,7 @@ Future-like result handle returned by `Pipeline.add(...)`. Read its hydrated row
 
 ---
 
-## Streaming, Arrow & Split Loading
+## Streaming
 
 ### `RowStream` {#RowStream}
 
@@ -593,58 +478,6 @@ class RowStream[RetT](AsyncIterator[list[RetT]]):
 <!-- /dorm:sig -->
 
 Async iterator returned by `Pool.stream(...)`, fetching rows in server-side portal batches (`batch_size`) without buffering the entire result set in memory.
-
-### `ArrowStream` {#ArrowStream}
-
-<!-- dorm:sig pgdorm.typing:ArrowStream -->
-```python title="signature"
-class ArrowStream:
-    @property
-    @property
-    def num_rows(self) -> int: ...
-    @property
-    def num_batches(self) -> int: ...
-    @property
-    def column_names(self) -> list[_PgIdent]: ...
-```
-<!-- /dorm:sig -->
-
-Zero-copy Arrow PyCapsule stream (`__arrow_c_stream__`) returned by `Pool.arrow(...)` and `Pool.copy_to_arrow(...)`. Consumed directly by Polars (`pl.from_arrow`), DuckDB, and PyArrow with minimal Python heap allocation. See [Arrow & Polars Analytics](../story/16_arrow_polars_analytics.md).
-
-### `SplitResult` {#SplitResult}
-
-<!-- dorm:sig pgdorm.typing:SplitResult -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SplitResult[ParentT: Table]:
-    parents: tuple[ParentT, ...]
-    children: Mapping[str, dict[PgValue, list[Table]]]
-```
-<!-- /dorm:sig -->
-
-Structured result returned by `Pool.split_load(...)`, avoiding N+1 queries and Cartesian row explosion by executing parent and child queries in a single pipelined round-trip. See [Nested Hydration](../story/field_notes_nested_hydration.md).
-
-### `SplitRelation` {#SplitRelation}
-
-<!-- dorm:sig pgdorm:SplitRelation -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SplitRelation[ChildT: Table = Table]:
-    name: str
-    child_table: type[ChildT]
-    child_fk: ColBase
-    parent_key: ColBase
-    where: Expr[bool] | None = None
-    order_by: tuple[OrderSpec, ...] = ()
-    unfiltered_reason: str | None = None
-```
-
-Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Nested Hydration & Graphs](../story/field_notes_nested_hydration.md)
-<!-- /dorm:sig -->
-
-Descriptor defining a child relation for `Pool.split_load(...)`.
-
----
 
 ## LISTEN / NOTIFY
 
@@ -878,20 +711,3 @@ class CheckStatus(StrEnum):
 
 Outcome status of a `DoctorCheck`.
 
-### `refresh` {#refresh}
-
-<!-- dorm:sig pgdorm:refresh -->
-```python title="signature"
-async def refresh(
-    pool: Pool,
-    view: type[MaterializedView],
-    *,
-    concurrently: bool = False,
-    with_data: bool = True,
-) -> None: ...
-```
-
-Used in: [Cookbook · Disputed Folio Archival](../cookbook/disputed_folio_archival.md) · [Views, Functions & Triggers](../story/21_programmable_postgres.md)
-<!-- /dorm:sig -->
-
-Refresh a `MaterializedView` (`REFRESH MATERIALIZED VIEW [CONCURRENTLY] ...`).

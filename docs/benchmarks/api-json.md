@@ -12,11 +12,7 @@ Query **2,000 rows** and return a verified UTF-8 JSON byte payload ready for an 
 | ORM / Path | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | **pgdorm** | **20.3M** (7.4M + 13.0M) | 787.5 KiB | 1 | 1.05 ms | 2.49 ms |
-| SQLDataclass | **90.9M** (73.8M + 17.1M) | 939.8 KiB | 3 | 1.23 ms | 7.50 ms |
 | Django ORM | **97.3M** (81.7M + 15.7M) | 1.77 MiB | 1 | 1.80 ms | 7.48 ms |
-| Peewee | **104.9M** (89.8M + 15.0M) | 1.55 MiB | 1 | 1.22 ms | 7.30 ms |
-| Piccolo ORM | **108.4M** (94.1M + 14.3M) | 1.71 MiB | 2 | 1.52 ms | 7.77 ms |
-| Tortoise ORM | **124.6M** (110.3M + 14.2M) | 1.69 MiB | 2 | 1.04 ms | 8.82 ms |
 | SQLAlchemy 2 | **135.6M** (121.3M + 14.3M) | 3.96 MiB | 3 | 2.37 ms | 12.66 ms |
 | SQLModel | **160.3M** (146.0M + 14.3M) | 4.42 MiB | 3 | 0.99 ms | 13.85 ms |
 <!-- /dorm:bench -->
@@ -101,25 +97,6 @@ async def api_json_events(self, limit: int) -> bytes:
 
 </details>
 
-<details class="contender" data-label="SQLDataclass" markdown="1">
-<summary>SQLDataclass</summary>
-
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **3 RTTs** · **73.8M** instr · 7.50 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
-
-```python title="bench/adapters/sqldataclass_adapter.py"
-async def api_json_events(self, limit: int) -> bytes:
-    assert self._engine is not None
-    with self._engine.connect() as conn:
-        rows = load_all(
-            conn,
-            select(SdEvent.__table__).order_by(SdEvent.__table__.c.door_event_id).limit(limit),
-            SdEvent,
-        )
-    return _EVENT_LIST_ADAPTER.dump_json(rows)
-```
-
-</details>
-
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
@@ -133,61 +110,6 @@ async def api_json_events(self, limit: int) -> bytes:
             "door_event_id", "category", "code", "amount", "active", "recorded_at"
         )[:limit]
     )
-    return json.dumps(rows, default=json_default).encode("utf-8")
-```
-
-</details>
-
-<details class="contender" data-label="Tortoise ORM" markdown="1">
-<summary>Tortoise ORM</summary>
-
-**Tortoise ORM** `1.1.9` (asyncpg) · **2 RTTs** · **110.3M** instr · 8.82 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
-
-```python title="bench/adapters/tortoise_adapter.py"
-async def api_json_events(self, limit: int) -> bytes:
-    rows = (
-        await _TEvent.all()
-        .order_by("door_event_id")
-        .limit(limit)
-        .values("door_event_id", "category", "code", "amount", "active", "recorded_at")
-    )
-    return json.dumps(rows, default=json_default).encode("utf-8")
-```
-
-</details>
-
-<details class="contender" data-label="Piccolo ORM" markdown="1">
-<summary>Piccolo ORM</summary>
-
-**Piccolo ORM** `1.39.0` (asyncpg) · **2 RTTs** · **94.1M** instr · 7.77 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
-
-```python title="bench/adapters/piccolo_adapter.py"
-async def api_json_events(self, limit: int) -> bytes:
-    rows = (
-        await self._Event.select(
-            self._Event.door_event_id,
-            self._Event.category,
-            self._Event.code,
-            self._Event.amount,
-            self._Event.active,
-            self._Event.recorded_at,
-        )
-        .order_by(self._Event.door_event_id)
-        .limit(limit)
-    )
-    return json.dumps(rows, default=json_default).encode("utf-8")
-```
-
-</details>
-
-<details class="contender" data-label="Peewee" markdown="1">
-<summary>Peewee</summary>
-
-**Peewee** `4.5.3` (psycopg3) · **1 RTT** · **89.8M** instr · 7.30 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
-
-```python title="bench/adapters/peewee_adapter.py"
-async def api_json_events(self, limit: int) -> bytes:
-    rows = list(_PWEvent.select().order_by(_PWEvent.door_event_id).limit(limit).dicts())
     return json.dumps(rows, default=json_default).encode("utf-8")
 ```
 

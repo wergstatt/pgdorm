@@ -1,9 +1,9 @@
 # Field Note 3 — One Trip Through Seven Tables
 
 <!-- dorm:hero -->
-**Queries, Joins & Hydration** · 🕛 Post-Launch · 15:40 · ⏱ 8 min read · 🥜🥜🥜🥜◌
+**Queries, Joins & Hydration** · 🕛 Post-Launch · 15:40 · ⏱ 7 min read · 🥜🥜🥜🥜◌
 
-`Select.into()` · `LEFT JOIN SubDto | None` · `split_load()` · `pool.json()` · `__slots__`
+`Select.include()` · `Select.into()` · `LEFT JOIN SubDto | None` · `pool.json()` · `__slots__`
 
 ▶ Run it yourself: [`examples/nested_hydration_and_graphs.py`](../../examples/nested_hydration_and_graphs.py)
 <!-- /dorm:hero -->
@@ -13,7 +13,7 @@
 >
 > **👩‍💻 Maya (neutral):** I can write a five-table `JOIN` for the scalar chain — `Booking -> Guest`, `Dormitory -> Region`, `RoomAssignment -> Room` — but I don't want to hand-slice a 12-column flat tuple in Python, and I definitely don't want a Cartesian blowup when I add `Charge[]` and `Payment[]`.
 >
-> **🦀 Ferris (smug):** Three tools, zero magic. Use explicit nested `Select.into(ConciergeStayCard)` for 1:1 / N:1 chains in **1 RTT**, add 1:N & M:N lateral `Select.include(...)` to hydrate nested child collections straight into a `BaseModel` or `@dataclass` in **1 RTT**, or pair with `pool.split_load()` for huge independent child lists in **2 RTTs** — and `pool.json()` when the client just wants JSON.
+> **🦀 Ferris (smug):** Two tools, zero magic. Use explicit nested `Select.into(ConciergeStayCard)` for 1:1 / N:1 chains in **1 RTT**, add 1:N & M:N lateral `Select.include(...)` to hydrate nested child collections straight into a `BaseModel` or `@dataclass` in **1 RTT** — and `pool.json()` when the client just wants JSON.
 
 ## Explicit nested graphs vs. hidden auto-joins
 
@@ -66,18 +66,18 @@ async def nested_into_multi_hop_board(pool: pg.Pool) -> None:
 
 ---
 
-## 2. Avoiding the `M × N` Cartesian trap with `split_load()` and `pool.json()`
+## 2. Avoiding the `M × N` Cartesian trap with `Select.include()` and `pool.json()`
 
 > [!WARNING]
 > **🐼 The Panda's plan: Joining two 1:N child tables in one `SELECT`**
 >
 > Joining `Booking -> Charge` (3 rows) **and** `Booking -> Payment` (2 rows) in the same `SELECT` multiplies them into `3 × 2 = 6` rows for a single booking! At 50 charges and 20 payments, one booking explodes into 1,000 duplicate wire rows.
 
-Instead, `pool.split_load()` fetches the parent bookings in RTT 1 and pipelines independent `= ANY($1)` child queries for `Charge` and `Payment` in RTT 2 (**2 RTTs total**, constant SQL shape, zero Cartesian duplication). And when an API endpoint only needs JSON, `pool.json()` serializes directly inside PostgreSQL in **1 RTT**:
+Instead, `Select.include()` aggregates each independent child collection (`Charge` and `Payment`) inside its own correlated `LEFT JOIN LATERAL` subquery in **1 RTT** — constant SQL shape, zero Cartesian duplication. And when an API endpoint only needs JSON, `pool.json()` serializes directly inside PostgreSQL in **1 RTT**:
 
-<!-- dorm:code nested_hydration_and_graphs#split_load_vs_cartesian_trap -->
-```python title="examples/nested_hydration_and_graphs.py · split_load_vs_cartesian_trap" hl_lines="11 39 49"
-async def split_load_vs_cartesian_trap(pool: pg.Pool) -> None:
+<!-- dorm:code nested_hydration_and_graphs#include_vs_cartesian_trap -->
+```python title="examples/nested_hydration_and_graphs.py · include_vs_cartesian_trap" hl_lines="11 26 36"
+async def include_vs_cartesian_trap(pool: pg.Pool) -> None:
     # 1. Naive multi-1:N JOIN multiplies M charges x N payments (3 x 2 = 6 rows for 1 booking!).
     naive_rows = await pool.all(
         pg.select(Booking)
@@ -89,33 +89,20 @@ async def split_load_vs_cartesian_trap(pool: pg.Pool) -> None:
     print(f"naive multi-1:N JOIN rows={len(naive_rows)} (3 charges x 2 payments Cartesian trap)")
     # => naive multi-1:N JOIN rows=6 (3 charges x 2 payments Cartesian trap)
 
-    # 2. pool.split_load() fetches parents, then pipelines child = ANY($1) queries in 2 RTTs.
-    charges_rel = pg.SplitRelation(
-        name="charges",
-        child_table=Charge,
-        child_fk=Charge.booking_id,
-        parent_key=Booking.booking_id,
-        order_by=(Charge.charge_id.asc(),),
-    )
-    payments_rel = pg.SplitRelation(
-        name="payments",
-        child_table=Payment,
-        child_fk=Payment.booking_id,
-        parent_key=Booking.booking_id,
-        order_by=(Payment.payment_id.asc(),),
-    )
+    # 2. Select.include() aggregates sibling 1:N children in correlated LATERAL subqueries in 1 RTT.
     async with pool.trace() as tr:
-        bundle = await pool.split_load(
-            pg.select(Booking).order_by(Booking.reference_code.asc()),
-            relations=(charges_rel, payments_rel),
+        folios = await pool.all(
+            pg.select(Booking)
+            .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
+            .include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),))
+            .order_by(Booking.reference_code.asc())
+            .into(BookingWithFolio)
         )
     counts = ", ".join(
-        f"{b.reference_code}(c={len(bundle.for_parent(charges_rel, b.booking_id))},"
-        f"p={len(bundle.for_parent(payments_rel, b.booking_id))})"
-        for b in bundle.parents
+        f"{b.reference_code}(c={len(b.charges)},p={len(b.payments)})" for b in folios
     )
-    print(f"split_load ({tr.rtts} RTTs, {tr.statement_count} stmts): {counts}")
-    # => split_load (2 RTTs, 5 stmts): FN-NH-001(c=3,p=2), FN-NH-002(c=1,p=0)
+    print(f"include ({tr.rtts} RTT, {tr.statement_count} stmt): {counts}")
+    # => include (1 RTT, 1 stmt): FN-NH-001(c=3,p=2), FN-NH-002(c=1,p=0)
 
     # 3. For API endpoints returning JSON directly, pool.json() serializes in PostgreSQL (1 RTT).
     async with pool.trace() as tr_json:
@@ -172,8 +159,8 @@ class BookingDetail(BaseModel):
 
 Pass `BOOKING_QUERY.into(BookingDetail)` to `pool.all(...)` for **1-RTT** nested Pydantic hydration (or swap `BookingDetail` for a `@dataclass(frozen=True, slots=True)` when you don't need Pydantic validation — see [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md) and [Chapter 9 · The Endless Guest List](09_keyset_pagination_plans.md)).
 
-- **Use `Select.include(...)` + `.into(BaseModel | dataclass)`** when you want a complete nested graph in **1 RTT** with bounded per-parent child lists (typical API endpoints and detail cards).
-- **Use `pool.split_load()`** when a parent owns very wide or high-cardinality child tables and you want separate flat `= ANY($1)` binary-wire streams in **2 RTTs** without JSONB aggregation.
+- **Use `Select.include(...)` + `.into(BaseModel | dataclass)`** when you want a complete nested graph in **1 RTT** with zero Cartesian blowup.
+- **Use `pool.pipeline()`** with `= ANY($1)` when a parent owns very wide or high-cardinality child tables and you want separate flat binary-wire streams without JSONB aggregation.
 
 ---
 
@@ -238,7 +225,7 @@ ORDER BY reference_code ASC;
 >
 > - [x] Hydrated a 6-table `JOIN` + `LEFT JOIN` chain into nested `__slots__` dataclasses via `Select.into(ConciergeStayCard)` in **1 RTT**
 > - [x] Handled missing `LEFT JOIN` rows cleanly as `RoomCard | None`
-> - [x] Demonstrated the `3 × 2 = 6` multi-1:N Cartesian trap and eliminated it with 2-RTT `= ANY($1)` `pool.split_load()` and 1-RTT lateral `Select.include(...)` into nested `BaseModel` / `@dataclass` DTOs
+> - [x] Demonstrated the `3 × 2 = 6` multi-1:N Cartesian trap and eliminated it with 1-RTT lateral `Select.include(...)` into nested `BaseModel` / `@dataclass` DTOs
 > - [x] Streamed a pre-serialized JSON array directly from PostgreSQL with `pool.json()` in **1 RTT**
 
 <!-- dorm:dives -->
@@ -250,5 +237,5 @@ ORDER BY reference_code ASC;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Views, Functions & Triggers](21_programmable_postgres.md) | [Wire Hydration & JSON Modes →](field_notes_wire_and_json.md) |
+| [← Schema Guardrails & UniqueNulls](field_notes_schema_guardrails.md) | [Wire Hydration & JSON Modes →](field_notes_wire_and_json.md) |
 <!-- /dorm:nav -->

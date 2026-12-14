@@ -1,12 +1,10 @@
-"""Shared serialization, RLS DDL, row-dict, and DuckDB helpers for benchmark ORM adapters."""
+"""Shared serialization, RLS DDL, and row-dict helpers for benchmark ORM adapters."""
 
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-import duckdb
-import polars as pl
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from bench.base import RLS_ROLE
@@ -15,9 +13,7 @@ from bench.dataset import (
     ChargeInput,
     EventInput,
     FeedItemInput,
-    SummaryInput,
     TenantItemInput,
-    reverse_etl_duckdb_sql,
 )
 
 
@@ -43,17 +39,6 @@ def rls_setup_ddl(schema: str) -> tuple[str, ...]:
             "WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"
         ),
     )
-
-
-def duckdb_aggregate_dicts(events_df: pl.DataFrame, buckets_per_cat: int) -> list[dict[str, Any]]:
-    """Run the benchmark Reverse ETL DuckDB aggregation over a Polars DataFrame."""
-    con = duckdb.connect()
-    try:
-        events_rel = con.from_arrow(events_df.to_arrow())
-        _ = events_rel
-        return con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
-    finally:
-        con.close()
 
 
 def event_dicts(rows: list[EventInput]) -> list[dict[str, Any]]:
@@ -105,18 +90,6 @@ def feed_item_dicts(rows: list[FeedItemInput]) -> list[dict[str, Any]]:
 
 def tenant_item_dicts(rows: list[TenantItemInput]) -> list[dict[str, Any]]:
     return [{"tenant_id": r.tenant_id, "code": r.code, "balance": r.balance} for r in rows]
-
-
-def summary_dicts(rows: list[SummaryInput]) -> list[dict[str, Any]]:
-    return [
-        {
-            "bucket_key": r.bucket_key,
-            "event_count": r.event_count,
-            "total_amount": r.total_amount,
-            "avg_amount": r.avg_amount,
-        }
-        for r in rows
-    ]
 
 
 class ChargeOut(BaseModel):

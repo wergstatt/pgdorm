@@ -1,14 +1,9 @@
-import importlib.util
-import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import cache
 from pathlib import Path
-from typing import Protocol
 
 from archmap import page as archmap_page
 from docsgen import (
-    assimilation,
     bench,
     bench_code,
     bench_footprint,
@@ -260,102 +255,6 @@ def render_run(_ctx: Ctx, region: Region) -> str:
     return _fence("bash", f"uv run --no-sync python examples/{path.name}")
 
 
-class _Severity(Protocol):
-    @property
-    def label(self) -> str: ...
-
-
-class _OnboardingRule(Protocol):
-    code: str
-    severity: _Severity
-    support_status: str
-    title: str
-    summary: str
-    action: str
-
-
-@cache
-def _load_onboarding_rules() -> tuple[_OnboardingRule, ...]:
-    """Load `ONBOARDING_RULES` directly from `_rules.py` so docsgen needs no compiled wheel."""
-    base = "python/pgdorm/migrate"
-    for mod_name, rel_path in (
-        ("pgdorm.enums", "python/pgdorm/enums.py"),
-        ("pgdorm.migrate.enums", f"{base}/enums.py"),
-    ):
-        if mod_name not in sys.modules:
-            spec = importlib.util.spec_from_file_location(mod_name, REPO_ROOT / rel_path)
-            assert spec is not None and spec.loader is not None
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules[mod_name] = mod
-            spec.loader.exec_module(mod)
-    path = REPO_ROOT / f"{base}/_assimilate/_rules.py"
-    spec = importlib.util.spec_from_file_location("_pgdorm_docsgen_rules", path)
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
-    rules: tuple[_OnboardingRule, ...] = mod.ONBOARDING_RULES
-    return rules
-
-
-def render_onboarding_matrix(ctx: Ctx, region: Region) -> str:
-    _ = (ctx, region)
-    onboarding_rules = _load_onboarding_rules()
-
-    groups: tuple[tuple[str, str, str], ...] = (
-        (
-            "supported",
-            "Supported out of the box",
-            "Handled natively by `pgdorm` models and `pgdorm adopt scaffold` "
-            "without schema rewrites.",
-        ),
-        (
-            "migratable",
-            "Auto-migratable during assimilation",
-            "Flagged by `pgdorm adopt audit` and automatically planned by `AdoptionMap` + "
-            "`plan_adoption()`.",
-        ),
-        (
-            "unmanaged",
-            "Preserved untouched (unmanaged)",
-            "Never altered, dropped, or versioned in `_pgdorm`; live SQL definitions are exported "
-            "for review and impact warnings are raised whenever referenced tables/columns rename.",
-        ),
-        (
-            "unsupported",
-            "Unsupported blockers",
-            "Detected as `BLOCKER` findings (`migratable=false`, CLI exit code `3`). Resolve or "
-            "isolate with `--ignore-table` before assimilating.",
-        ),
-    )
-
-    out: list[str] = []
-    for status, heading, blurb in groups:
-        rules = [r for r in onboarding_rules if r.support_status == status]
-        out += [
-            f"### {heading}",
-            "",
-            blurb,
-            "",
-            "| Rule code | Severity | Feature / pattern | Recommended action |",
-            "| :--- | :---: | :--- | :--- |",
-            *(
-                f"| `{r.code}` | `{r.severity.label}` | **{r.title}** — {r.summary} | {r.action} |"
-                for r in rules
-            ),
-            "",
-        ]
-    return "\n".join(out).rstrip()
-
-
-def render_assimilation_mosaic(ctx: Ctx, region: Region) -> str:
-    return assimilation.render_mosaic(ctx.src, region.positional[0])
-
-
-def render_assimilation_case(ctx: Ctx, region: Region) -> str:
-    return assimilation.render_case_part(ctx.src, region.positional[0], region.positional[1])
-
-
 def render_arch(ctx: Ctx, region: Region) -> str:
     _ = ctx
     return archmap_page.render_section(region.positional[0])
@@ -387,7 +286,4 @@ RENDERERS: dict[str, Callable[[Ctx, Region], str]] = {
     "bench-footprint-tile": render_bench_footprint_tile,
     "benchval": render_benchval,
     "run": render_run,
-    "onboarding-matrix": render_onboarding_matrix,
-    "assimilation-mosaic": render_assimilation_mosaic,
-    "assimilation-case": render_assimilation_case,
 }

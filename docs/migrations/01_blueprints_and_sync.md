@@ -72,10 +72,9 @@ Edit `Dormitory` in place to add `quiet_hours`, and add a new `MaintenanceNote` 
 <!-- dorm:schema-diff mig_blueprints_and_sync#AfterAdd.Dormitory -->
 ```diff title="models.py · Dormitory"
 -class Dormitory(CoreTable):
--    dormitory_id: Col[int] = pg.pk()
--    region_id: Col[int | None] = pg.fk(Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
 +class Dormitory(pg.Table, schema="core"):
-+    dormitory_id: Col[int] = pg.pk(default=pg.identity())
+     dormitory_id: Col[int] = pg.pk()
+-    region_id: Col[int | None] = pg.fk(Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
 +    region_id: Col[int | None] = pg.fk(
 +        Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
 +    )
@@ -91,7 +90,7 @@ Edit `Dormitory` in place to add `quiet_hours`, and add a new `MaintenanceNote` 
 <!-- dorm:code mig_blueprints_and_sync#MaintenanceNote -->
 ```python title="examples/mig_blueprints_and_sync.py · MaintenanceNote"
 class MaintenanceNote(pg.Table, schema="ops"):
-    maintenance_note_id: pg.Col[int] = pg.pk(default=pg.identity())
+    maintenance_note_id: pg.Col[int] = pg.pk()
     room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: pg.Col[str] = pg.col()
 ```
@@ -234,7 +233,7 @@ pgdorm migration history
 Programmatic / test API (baseline adoption + typed `pg_catalog` & `_pgdorm` inspection):
 
 <!-- dorm:code mig_blueprints_and_sync#adopt_existing_schema -->
-```python title="examples/mig_blueprints_and_sync.py · adopt_existing_schema" hl_lines="26"
+```python title="examples/mig_blueprints_and_sync.py · adopt_existing_schema" hl_lines="25"
 async def adopt_existing_schema(pool: pg.Pool) -> None:
     # Existing app created its tables with pool.create_all() before turning on migrations.
     await pool.create_all(*BASE_TABLES)
@@ -252,33 +251,31 @@ async def adopt_existing_schema(pool: pg.Pool) -> None:
     )
     # Adopt existing tables into _pgdorm without re-running DDL (`pgdorm baseline`).
     base = await pgm.baseline_schema(pool, BASE_TABLES, title="adopt_existing")
-    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
-    assert isinstance(schema_name, str)
-    live = await pgm.introspect_schema(pool, schema_name)
+    live = await pgm.introspect_schema(pool, "core")
     canon = await pgm.canonicalize_snapshot_with_pg(
-        pool, pgm.snapshot_from_tables(*BASE_TABLES, schema=schema_name)
+        pool, pgm.snapshot_from_tables(*BASE_TABLES, schema="core")
     )
     diff_ops = pgm.diff_snapshots(live, canon)
+    assert diff_ops == ()
     print(f"baseline={base.slug} mode={base.migration_mode_type_id.name} diff_ops={len(diff_ops)}")
-    # => baseline=<UTC_VER>_adopt_existing mode=BASELINE diff_ops=7
+    # => baseline=<UTC_VER>_adopt_existing mode=BASELINE diff_ops=0
 ```
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_blueprints_and_sync#inspect_catalog_and_ledger -->
-```python title="examples/mig_blueprints_and_sync.py · inspect_catalog_and_ledger" hl_lines="13 20 22"
+```python title="examples/mig_blueprints_and_sync.py · inspect_catalog_and_ledger" hl_lines="12 19 21"
 async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
     # Read PostgreSQL's own pg_catalog with typed ORM models on a ReadPool (zero raw SQL!).
-    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
-    assert isinstance(schema_name, str)
     ro = pool.read_only()
     rel_rows = await ro.all(
         pg.select(pgm.PgClass)
         .join(pgm.PgNamespace)
-        .where((pgm.PgNamespace.nspname == schema_name) & (pgm.PgClass.relkind == "r"))
+        .where((pgm.PgNamespace.nspname == "core") & (pgm.PgClass.relkind == "r"))
         .order_by(pgm.PgClass.relname.asc())
     )
+    assert len(rel_rows) == 3
     print(f"catalog tables: {[r.relname for r in rel_rows]}")
-    # => catalog tables: []
+    # => catalog tables: ['dormitory', 'region', 'room_category_type']
 
     # Inspect the self-hosted _pgdorm ledger (`pgdorm migration history`).
     history = await pgm.migration_history(pool)

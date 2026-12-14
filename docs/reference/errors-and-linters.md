@@ -133,7 +133,7 @@ Raised by `Pool.update_versioned(...)` (or `Transaction.update_versioned(...)`) 
 class PostgresError(RuntimeError): ...
 ```
 
-Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Cookbook · Disputed Folio Archival](../cookbook/disputed_folio_archival.md) · [Views, Functions & Triggers](../story/21_programmable_postgres.md)
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
 <!-- /dorm:sig -->
 
 Base exception for all errors returned by PostgreSQL over the v3 wire protocol. Exposes structured diagnostic fields (`sqlstate`, `message`, `detail`, `hint`, `constraint`, `table`, `column`) parsed from the `ErrorResponse` message.
@@ -193,7 +193,7 @@ PostgreSQL SQLSTATE `23502` (`not_null_violation`). Raised when a `NOT NULL` col
 class CheckViolationError(IntegrityError): ...
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md)
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `23514` (`check_violation`). Raised when a row fails a `CHECK` constraint.

@@ -83,13 +83,9 @@ docs = [
 bench = [
     "asyncpg>=0.30",
     "django>=5.2",
-    "peewee>=3.17",
-    "piccolo>=1.24",
     "psycopg[binary,pool]>=3.2",
     "sqlalchemy[asyncio]>=2.0",
-    "sqldataclass>=0.4.3",
     "sqlmodel>=0.0.24",
-    "tortoise-orm>=0.25",
 ]
 
 [tool.maturin]

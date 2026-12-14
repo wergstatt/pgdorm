@@ -1,7 +1,7 @@
 # Chapter 3 — Signed Work Orders
 
 <!-- dorm:hero -->
-**Renovations · Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 15 min read · 🥜🥜🥜◌◌
+**Renovations · Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 11 min read · 🥜🥜🥜◌◌
 
 `Migration` · `MigrationApp` · `upgrade_schema()` · `render_python_migration()` · `ChecksumMismatchError`
 
@@ -19,13 +19,12 @@
 
 ## The mission
 
-Declarative `sync_schema()` (Mode A) is unbeatable for local development and simple services, but multi-environment production teams want **immutable, code-reviewed releases** committed to version control. Mode B gives you tamper-sealed structural `<slug>.json` manifests (default) or typed Python `pgm.Migration` values bundled in a `pgm.MigrationApp` — zero template files, zero raw SQL:
+Declarative `sync_schema()` (Mode A) is unbeatable for local development and simple services, but multi-environment production teams want **immutable, code-reviewed releases** committed to version control. Mode B gives you typed Python `pgm.Migration` modules bundled in a `pgm.MigrationApp` — zero template files, zero raw SQL:
 
-1. render tamper-sealed JSON manifests with `pgm.render_migration_json()` (`pgdorm migration render --format json`, the default) or Python modules with `pgm.render_python_migration()` (`--format python`), and load directories or packages via `pgm.discover_migrations(Path | str)`,
+1. render Python migration modules with `pgm.render_python_migration()` (`pgdorm migration render`) and load directories or packages via `pgm.discover_migrations(Path | str)`,
 2. apply versioned releases with `pgm.upgrade_schema()` (`pgdorm migration upgrade`, `mode=VERSIONED`),
 3. catch an accidental drop+recreate rename with `pgm.detect_potential_renames()` and author an explicit `pgm.RenameColumn(...)` inside `MigrationApp` so live data survives untouched,
-4. verify tamper-proof history via `pgm.ChecksumMismatchError`, `pgm.HistoryDivergenceError`, and `pgm.verify_migration_chain()`,
-5. roll back applied revisions automatically from persisted ledger snapshots with `pgm.plan_rollback()` and `pgm.rollback_schema()` (`pgdorm rollback --steps 1` / `--to <version>`).
+4. verify tamper-proof history via `pgm.ChecksumMismatchError`, `pgm.HistoryDivergenceError`, and `pgm.verify_migration_chain()`.
 
 > [!WARNING]
 > **🐼 The Panda's plan**
@@ -39,10 +38,9 @@ Rename `phone` to `contact_phone` on `Guest` in `models.py`:
 <!-- dorm:schema-diff mig_versioned_migrations#RenamedPhone.Guest -->
 ```diff title="models.py · Guest"
 -class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
--    guest_id: Col[int] = pg.pk()
 +class Guest(pg.Table, schema="desk"):
-+    guest_id: Col[int] = pg.pk(default=pg.identity())
-     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+     guest_id: Col[int] = pg.pk()
+     public_id: Col[UUID] = pg.public_id()
 -    email: Col[Email] = pg.col(
 -        unique=True, comment="Primary contact email for booking confirmations."
 -    )
@@ -100,18 +98,17 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
 A pure structural diff cannot know whether removing `phone` and adding `contact_phone` is a drop+add or a rename. `pgm.detect_potential_renames()` flags same-table drop/add pairs of compatible types so you can write an explicit `pgm.RenameColumn(...)` (or `pgm.RenameTable(...)`) inside `Migration` and bundle it into your `pgm.MigrationApp`:
 
 <!-- dorm:code mig_versioned_migrations#detect_and_apply_explicit_rename -->
-```python title="examples/mig_versioned_migrations.py · detect_and_apply_explicit_rename" hl_lines="11 36"
+```python title="examples/mig_versioned_migrations.py · detect_and_apply_explicit_rename" hl_lines="10 34"
 async def detect_and_apply_explicit_rename(
     pool: pg.Pool, migrations: list[pgm.Migration]
 ) -> list[pgm.Migration]:
     # Pure diff sees DropColumn + AddColumn; detect_potential_renames spots the rename!
-    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
-    assert isinstance(schema_name, str)
-    live = await pgm.introspect_schema(pool, schema_name)
-    desired = pgm.snapshot_from_tables(*RENAMED_TABLES, schema=schema_name)
+    live = await pgm.introspect_schema(pool, "desk")
+    desired = pgm.snapshot_from_tables(*RENAMED_TABLES, schema="desk")
     candidates = pgm.detect_potential_renames(live, desired)
+    assert len(candidates) > 0
     print(f"rename hints: {candidates}")
-    # => rename hints: ()
+    # => rename hints: (('guest', 'phone', 'contact_phone'),)
 
     # Author an explicit RenameColumn migration so zero rows are lost!
     m_rename = pgm.Migration(
@@ -120,8 +117,7 @@ async def detect_and_apply_explicit_rename(
         ops=(pgm.RenameColumn(table="guest", old_name="phone", new_name="contact_phone"),),
     )
     app = pgm.MigrationApp(
-        schemas=("core", "desk"),
-        tables=RENAMED_TABLES,
+        pg.Registry(*RENAMED_TABLES),
         migrations=(*migrations, m_rename),
     )
     applied = await pgm.upgrade_schema(
@@ -193,135 +189,44 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 >
 > By design, `pgdorm` exposes **no** `timezone`, `file_template`, `truncate_slug_length`, or `down_revision` DAG knobs: every version is UTC (`YYYYMMDD_<6-char base-26 ms>`, lossless bijection to UTC ms), titles slugify cleanly to `<= 40` chars, and `MigrationApp.migrations` keeps history strictly linear.
 
-## 5. Tamper-sealed structural JSON manifests
+## 5. Discovering & verifying Python migration chains
 
-For pure DDL releases (no `RunPython` callbacks), `pgdorm migration render` defaults to `--format json` (`pgm.enums.MigrationFormat.JSON`) and writes a tamper-sealed `<slug>.json` manifest via `pgm.render_migration_json(plan)`. Every manifest stamps `schema_version` (`MIGRATION_JSON_SCHEMA_VERSION = 1`), `checksum` (`Migration.checksum`), `before_snapshot_hash`, `after_snapshot_hash`, and typed `ops` deserialized strictly via `pgm.op_from_dict(...)`.
+`pgdorm migration render` writes a pure Python `pgm.Migration` module (never dual JSON manifests) with deterministic MD5-UUID checksums. `pgm.discover_migrations(path_or_package)` loads every `.py` revision in UTC version order, and `pgm.verify_migration_chain()` verifies monotonic versions and adjacent snapshot-hash continuity:
 
-`Migration.to_dict()` / `Migration.from_dict()` and `Migration.to_json()` / `Migration.from_json()` enforce checksum verification on load by default (`verify_checksum=True`), `pgm.discover_migrations(path_or_package)` loads both `.json` and `.py` revisions in UTC version order, and `pgm.verify_migration_chain()` verifies monotonic versions and adjacent snapshot-hash continuity:
-
-<!-- dorm:code mig_versioned_migrations#tamper_sealed_json_manifests -->
-```python title="examples/mig_versioned_migrations.py · tamper_sealed_json_manifests" hl_lines="17 55"
-async def tamper_sealed_json_manifests(migrations: list[pgm.Migration]) -> None:
-    # Serialize tamper-sealed <slug>.json manifests, verify chain continuity, and reverse RLS ops.
+<!-- dorm:code mig_versioned_migrations#python_migration_files_and_chain_verification -->
+```python title="examples/mig_versioned_migrations.py · python_migration_files_and_chain_verification" hl_lines="28"
+def python_migration_files_and_chain_verification(migrations: list[pgm.Migration]) -> None:
+    # Render versioned Python migration files, discover them from disk, and verify chain order.
     m_init, m_rename = migrations
-    payload = m_rename.to_dict()
-    assert payload["schema_version"] == pgm.MIGRATION_JSON_SCHEMA_VERSION
-    assert pgm.Migration.from_dict(payload) == m_rename
-    raw_json = m_rename.to_json()
-    assert pgm.Migration.from_json(raw_json).checksum == m_rename.checksum
-
-    tampered_payload = json.loads(raw_json)
-    tampered_payload["title"] = "tampered_but_check_ops"
-    tampered_payload["ops"][0]["new_name"] = "hijacked_phone"
-    try:
-        pgm.Migration.from_json(json.dumps(tampered_payload))
-    except pgm.ChecksumMismatchError as exc:
-        print(f"json tamper guard: {type(exc).__name__}")
-        # => json tamper guard: ChecksumMismatchError
-
     p_init = pgm.compile_plan(m_init.ops, schema="desk", version=m_init.version, title=m_init.title)
     p_rename = pgm.compile_plan(
         m_rename.ops, schema="desk", version=m_rename.version, title=m_rename.title
     )
     with tempfile.TemporaryDirectory() as tmp_dir:
         migs_dir = Path(tmp_dir)
-        (migs_dir / f"{p_init.slug}.json").write_text(
-            pgm.render_migration_json(p_init), encoding="utf-8"
+        (migs_dir / f"{p_init.slug}.py").write_text(
+            pgm.render_python_migration(p_init, var_name="MIGRATION"), encoding="utf-8"
         )
-        (migs_dir / f"{p_rename.slug}.json").write_text(
-            pgm.render_migration_json(p_rename), encoding="utf-8"
+        (migs_dir / f"{p_rename.slug}.py").write_text(
+            pgm.render_python_migration(p_rename, var_name="MIGRATION"), encoding="utf-8"
         )
         discovered = pgm.discover_migrations(migs_dir)
         pgm.verify_migration_chain(discovered)
 
-    sec_mig = pgm.Migration(
-        version=pgm.new_migration_version(),
-        title="lock_down_guest",
-        ops=(
-            pgm.EnableRls(table="guest", force=True),
-            pgm.CreatePolicy(table="guest", name="p_tenant", using_sql="true"),
-            pgm.GrantSchema(schema="desk", role="app_reader"),
+    # Typed RLS ops compile directly from Python Table + Expr[bool] with zero raw SQL.
+    rls_plan = pgm.compile_plan(
+        (
+            pgm.EnableRls(table=RenamedPhone.Guest, force=True),
+            pgm.CreatePolicy(table=RenamedPhone.Guest, name="p_tenant", using=pg.lit(True)),
         ),
+        schema="desk",
     )
-    sec_rev = pgm.reverse_migration(
-        sec_mig, pgm.snapshot_from_tables(*RENAMED_TABLES, schema="desk")
-    )
-    assert isinstance(sec_rev.ops[0], pgm.RevokeSchema)
-    assert isinstance(sec_rev.ops[1], pgm.DropPolicy)
-    assert isinstance(sec_rev.ops[2], pgm.DisableRls)
-    rehydrated = pgm.op_from_dict({"op": "revoke_schema", "schema": "desk", "role": "app_reader"})
-    assert rehydrated == pgm.RevokeSchema(schema="desk", role="app_reader")
-    print(
-        f"json manifests={len(discovered)} v={pgm.MIGRATION_JSON_SCHEMA_VERSION} "
-        f"rev={[op.op_kind for op in sec_rev.ops]}"
-    )
-    # => json manifests=2 v=1 rev=['revoke_schema', 'drop_policy', 'disable_rls']
+    print(f"python files={len(discovered)} rls_steps={[s.op_kind for s in rls_plan.steps]}")
+    # => python files=2 rls_steps=['enable_rls', 'create_policy']
 ```
 <!-- /dorm:code -->
 
-## 6. Automatic ledger-backed rollbacks
-
-Because `_pgdorm.migration` persists each applied revision's typed `ops_json` and full `schema_snapshot`, `pgdorm` derives exact reverse DDL automatically — zero hand-written `downgrade()` scripts to drift out of date:
-
-- **`pgm.reverse_migration(migration, before_snapshot)`** replays forward ops in memory to capture exact intermediate snapshots, then inverts every op LIFO (including symmetric RLS and grant reversals via `DisableRls`, `DropPolicy`, and `RevokeSchema`) and fails fast with `IrreversibleMigrationError` on one-way ops (`RunPython` without `reverse_fn`, `DropPolicy`, `DropSequence`, `BackfillEnumFk`, or `BASELINE` records).
-- **`pgm.plan_rollback(pool, steps=1)`** (or `to=<version>`) dry-runs the reverse `RollbackStepPlan` list from `_pgdorm.migration` without acquiring locks.
-- **`pgm.rollback_schema(pool, steps=1, options=RollbackOptions(...))`** (`pgdorm rollback --steps 1` / `pgdorm rollback --to <version>`) enforces pre-flight hazard gates (`allow_destructive`, `allow_breaking`), executes transactional rollbacks atomically in a single transaction, verifies the live `pg_catalog` canonical hash against the prior snapshot, marks the ledger row `ROLLED_BACK`, and allows clean re-application via `upgrade_schema()`:
-
-<!-- dorm:code mig_versioned_migrations#automatic_ledger_rollback -->
-```python title="examples/mig_versioned_migrations.py · automatic_ledger_rollback" hl_lines="18 49"
-async def automatic_ledger_rollback(pool: pg.Pool, migrations: list[pgm.Migration]) -> None:
-    # Preview and execute an atomic ledger-backed rollback, guard irreversible ops, then re-apply.
-    rb_plans: list[pgm.RollbackStepPlan] = await pgm.plan_rollback(
-        pool, steps=1, schema="desk", migrations=migrations
-    )
-    assert len(rb_plans) == 1
-    assert rb_plans[0].plan.ops[0].op_kind == "rename_column"
-
-    one_way = pgm.Migration(
-        version=pgm.new_migration_version(),
-        title="drop_old_policy",
-        ops=(pgm.DropPolicy(table="guest", name="p_legacy"),),
-    )
-    try:
-        pgm.reverse_migration(one_way, pgm.snapshot_from_tables(*RENAMED_TABLES, schema="desk"))
-    except pgm.IrreversibleMigrationError as exc:
-        print(f"irreversible guard: {type(exc).__name__}")
-        # => irreversible guard: IrreversibleMigrationError
-
-    rolled = await pgm.rollback_schema(
-        pool,
-        steps=1,
-        schema="desk",
-        migrations=migrations,
-        allow_breaking=True,
-        options=pgm.RollbackOptions(schemas=("core", "desk")),
-    )
-    guest_before = await pool.one(pg.select(Guest).where(Guest.email == "pip@borneo.org"))
-    assert rolled[0].migration_status_type_id is pgm.MigrationStatus.ROLLED_BACK
-    reapplied = await pgm.upgrade_schema(
-        pool,
-        migrations,
-        tables=RENAMED_TABLES,
-        allow_breaking=True,
-        schema="desk",
-        policy=pgm.MigrationPolicy(schemas=("core", "desk")),
-    )
-    roundtrip_app = pgm.MigrationApp(
-        schema="desk",
-        schemas=("core", "desk"),
-        tables=RENAMED_TABLES,
-        migrations=tuple(migrations),
-    )
-    await pgm.assert_migration_roundtrip(pool, roundtrip_app)
-    print(
-        f"rolled_back={rolled[0].migration_status_type_id.name} "
-        f"restored_phone={guest_before.phone!r} reapplied={len(reapplied)}"
-    )
-    # => rolled_back=ROLLED_BACK restored_phone='+60-89-555-010' reapplied=1
-```
-<!-- /dorm:code -->
-
-## 7. Production project layout, Mode A vs Mode B & deploys
+## 6. Production project layout, Mode A vs Mode B & deploys
 
 ### Choosing Mode A (`sync_schema`) vs Mode B (`upgrade_schema`)
 
@@ -336,9 +241,9 @@ async def automatic_ledger_rollback(pool: pg.Pool, migrations: list[pgm.Migratio
 app/
 ├── models.py                              # Single live source of truth (current pg.Table classes)
 └── migrations/
-    ├── __init__.py                        # Exports `APP = pgm.MigrationApp(schemas=(...), tables=..., migrations=pgm.discover_migrations(Path(__file__).parent))`
-    ├── 20261203_fxkrmq_initial.json       # Default tamper-sealed manifest via `pgdorm migration render --title initial --out-dir app/migrations`
-    └── 20261204_bkmqpt_backfill.py        # Python module via `--format python` or `pgdorm migration new` when RunPython is needed
+    ├── __init__.py                        # Exports `APP = pgm.MigrationApp(SCHEMA, migrations=pgm.discover_migrations(Path(__file__).parent))`
+    ├── 20261203_fxkrmq_initial.py         # Rendered via `pgdorm migration render --title initial --out-dir app/migrations`
+    └── 20261204_bkmqpt_backfill.py        # Created via `pgdorm migration new` when RunPython is needed
 ```
 
 Point `[tool.pgdorm]` in `pyproject.toml` at your app once:
@@ -765,11 +670,10 @@ COMMIT;
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Generated tamper-sealed structural `<slug>.json` manifests (`pgm.render_migration_json()`, `Migration.to_json()` / `from_json()`, `pgm.discover_migrations(Path)`, `pgm.verify_migration_chain()`) and Python modules (`pgm.render_python_migration()`)
+> - [x] Generated Python migration modules (`pgm.render_python_migration()`, `pgm.discover_migrations(Path)`, `pgm.verify_migration_chain()`)
 > - [x] Applied versioned releases with `pgm.Migration`, `pgm.MigrationApp`, and `pgm.upgrade_schema()`
 > - [x] Preserved live guest data through a rename using `pgm.detect_potential_renames()` and `pgm.RenameColumn(...)`
-> - [x] Verified tamper and missing-revision guards (`ChecksumMismatchError`, `HistoryDivergenceError`, `IrreversibleMigrationError`)
-> - [x] Previewed and executed atomic ledger-backed rollbacks (`pgm.reverse_migration()`, `pgm.plan_rollback()`, `pgm.rollback_schema()`, `RollbackOptions`, `DisableRls`, `DropPolicy`, `RevokeSchema`) and re-applied cleanly
+> - [x] Verified tamper and missing-revision guards (`ChecksumMismatchError`, `HistoryDivergenceError`) and typed RLS ops (`EnableRls`, `CreatePolicy`)
 
 > [!TIP]
 > **🧪 Try it yourself**

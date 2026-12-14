@@ -146,7 +146,7 @@ For a copy-paste per-test `t_<hex>` schema isolation `conftest.py` (zero mocks, 
 | Extension functions (`pg_trgm` `similarity()`, `postgis` `ST_DWithin()`, `pgcrypto`, etc.) | **Yes** | `pg.func("similarity", Guest.full_name, term, returns=float)` |
 | Extension column types (`citext`, `ltree`, `vector(384)`, `geometry`, custom `DOMAIN`s) | **Yes** | `Annotated[str, pg.CustomType(pg_type="...")]` + `pgm.CreateExtension(name="...")` |
 | Custom infix extension operators not built into `Col` (e.g. `<->` vector distance, `%` trigram) | **Function form** | Call the underlying PostgreSQL function via `pg.func(...)` (e.g., `cosine_distance(...)`, `word_similarity(...)`) |
-| Multi-dimensional PostgreSQL arrays (`int[][]`) | **No** | 1-D `list[T]` only; model 2-D grids as `pg.Jsonb[...]` or a child table |
+| Multi-dimensional PostgreSQL arrays (`int[][]`) | **No** | 1-D `list[T]` only; model 2-D grids as a child table or a JSONB `Col[dict[str, object]]` column |
 | Legacy `INHERITS` / Foreign Tables (`FDW`) / Stored-procedure `CALL` | **No** | Keep unmanaged in PostgreSQL or use a dedicated driver for those specific routines |
 
 <!-- dorm:nav -->

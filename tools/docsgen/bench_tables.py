@@ -40,10 +40,8 @@ def _render_meta(loaded: dict[str, Any], adapters: _AdapterList) -> str:
     scale_desc = (
         f"{scale['oltp_rows']:,} OLTP/bulk · {scale['json_rows']:,} JSON · "
         f"{scale['split_parents']}{MULT}{scale['split_children_per_parent']} split/nested · "
-        f"{scale['arrow_rows']:,} Polars · "
         f"{scale['merge_updates']:,}u+{scale['merge_inserts']:,}i merge · "
         f"{scale.get('rls_tenants', 20)}{MULT}{scale.get('rls_rows_per_tenant', 25)} RLS · "
-        f"{scale.get('reverse_etl_events', 20_000):,} DuckDB Reverse ETL · "
         f"warmup={scale['warmup']}, repeats={scale['repeats']} (medians)"
     )
     return "\n".join(
@@ -108,17 +106,9 @@ _SUMMARY_SPECS: tuple[tuple[str, str, str, Callable[[dict[str, Any]], dict[str, 
     ("bulk_read_oltp", "3. OLTP Read (10k)", "bulk-read-oltp", _sc("bulk_read_oltp")),
     ("api_json", "4. API JSON (2k)", "api-json", _sc("api_json")),
     ("split_load", "5. Split Load (200+2k)", "split-load", _sc("split_load")),
-    ("arrow_polars", "6a. PG \u2192 Polars (50k)", "arrow-polars", _sc("arrow_polars", "export")),
-    ("arrow_polars", "6b. Polars \u2192 PG (50k)", "arrow-polars", _sc("arrow_polars", "ingest")),
     ("staging_merge", "7. Nightly Merge (2k)", "staging-merge", _sc("staging_merge")),
     ("rls_tenant_query", "8. Multi-Tenant RLS", "rls-tenant-query", _sc("rls_tenant_query")),
     ("nested_json_api", "9. Nested JSON API (200+2k)", "nested-json-api", _sc("nested_json_api")),
-    (
-        "reverse_etl_duckdb",
-        "10. Reverse ETL DuckDB (20k)",
-        "reverse-etl-duckdb",
-        _sc("reverse_etl_duckdb"),
-    ),
     ("deep_join_graph", "11. Deep 7-Table Stay Graph", "deep-join-graph", _sc("deep_join_graph")),
 )
 
@@ -234,27 +224,6 @@ def _table_std_peak_rtt(
     return _render
 
 
-def _table_arrow_polars(adapters: _AdapterList) -> str:
-    lines = [
-        "| ORM | Exp Instr (C + PG) | Exp Peak Py | Exp RTTs "
-        "| Ing Instr (C + PG) | Ing Peak Py | Ing RTTs |",
-        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
-    ]
-    ordered = sorted(
-        adapters, key=lambda kv: instr_key(kv[1]["scenarios"]["arrow_polars"]["export"])
-    )
-    for name, info in ordered:
-        sc = info["scenarios"]["arrow_polars"]
-        ex, ing = sc["export"], sc["ingest"]
-        lines.append(
-            f"| {_lbl(name, info)} | {fmt_instr_cell(ex['work'])} | "
-            f"{fmt_bytes(ex['memory']['peak_py_bytes'])} | {ex['wire']['rtts']} | "
-            f"{fmt_instr_cell(ing['work'])} | "
-            f"{fmt_bytes(ing['memory']['peak_py_bytes'])} | {ing['wire']['rtts']} |"
-        )
-    return "\n".join(lines)
-
-
 def _table_staging_merge(adapters: _AdapterList) -> str:
     lines = [
         "| ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |",
@@ -304,11 +273,9 @@ _SCENARIO_TABLES: frozendict[str, _TableFn] = frozendict(
         "bulk_read_oltp": _table_bulk_read_oltp,
         "api_json": _table_std_peak_rtt("api_json", header_orm="ORM / Path"),
         "split_load": _table_std_peak_rtt("split_load", rtt_first=True),
-        "arrow_polars": _table_arrow_polars,
         "staging_merge": _table_staging_merge,
         "rls_tenant_query": _table_rls_tenant,
         "nested_json_api": _table_std_peak_rtt("nested_json_api", bold_rtt=True),
-        "reverse_etl_duckdb": _table_std_peak_rtt("reverse_etl_duckdb"),
     }
 )
 

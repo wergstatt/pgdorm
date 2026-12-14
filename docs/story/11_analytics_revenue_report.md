@@ -15,14 +15,14 @@
 >
 > **🐼 Panda (smug):** Fetch every `Charge` row into Python, loop over them with a `defaultdict`, sort each city list in memory, slice `[:1]`, and sum everything again for the grand total!
 >
-> **👩‍💻 Maya (smug):** Or ask PostgreSQL. It has `ROLLUP`, `FILTER`, window functions, and `QUALIFY` — and ships back five finished summary rows instead of five million charges.
+> **👩‍💻 Maya (smug):** Or ask PostgreSQL. It has `ROLLUP`, `FILTER`, window functions, and CTEs — and ships back five finished summary rows instead of five million charges.
 
 ## The mission
 
 Pulling raw financial ledgers across the wire just to group, sum, and rank them in Python wastes bandwidth, RAM, and CPU. Maya builds Management's entire morning digest inside PostgreSQL using typed ORM analytics primitives:
 
 1. **Multi-city subtotals + grand total + conditional sum** in one query via `pg.rollup()`, `pg.grouping()`, and `.filter(...)` (`FILTER (WHERE ...)`),
-2. **Top-1 charge per city + running total + ticket bucket** via `pg.row_number().over(...)`, `pg.rows_between(...)`, `pg.case(...)`, and `.qualify(...)`.
+2. **Top-1 charge per city + running total + ticket bucket** via `pg.row_number().over(...)`, `pg.rows_between(...)`, `pg.case(...)`, and a `pg.cte(...)` filter (`rn == 1`).
 
 > [!WARNING]
 > **🐼 The Panda's plan**
@@ -108,12 +108,12 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
 ```
 <!-- /dorm:code -->
 
-## 2. `ROLLUP`, `FILTER`, window frames, and `QUALIFY`
+## 2. `ROLLUP`, `FILTER`, window frames, and CTE ranking
 
 Now both reports run directly on PostgreSQL in two crisp typed queries — zero raw SQL strings:
 
 <!-- dorm:code analytics_revenue_report#run_revenue_reports -->
-```python title="examples/analytics_revenue_report.py · run_revenue_reports" hl_lines="59 63 64 65 68 71 72"
+```python title="examples/analytics_revenue_report.py · run_revenue_reports" hl_lines="72 76 77 78 81 84 85"
 async def run_revenue_reports(pool: pg.Pool) -> None:
     # 1. ROLLUP + GROUPING + FILTER (WHERE ...) computes city subtotals and grand total in 1 query.
     peanut_rev = (
@@ -134,7 +134,7 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         .group_by(pg.rollup(Dormitory.city))
         .order_by(pg.col_ref("is_total").asc(), Dormitory.city.asc(nulls_last=True))
     )
-    # 2. Window functions + running frame + CASE + .qualify(rn == 1) for top charge per city.
+    # 2. Window functions + running frame + CASE + CTE filter (`rn = 1`) for top charge per city.
     rn = (
         pg.row_number()
         .over(
@@ -159,13 +159,26 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         else_="regular_ticket",
     ).alias("bucket")
 
-    top_q = (
+    ranked_charges = pg.cte(
+        "ranked_charges",
         pg.select(Charge)
         .join(Booking, require_using=True)
         .join(Dormitory, require_using=True)
-        .columns(Dormitory.city, Charge.description, Charge.amount, bucket, rn, running_city)
-        .qualify(rn == 1)
-        .order_by(Dormitory.city.asc())
+        .columns(Dormitory.city, Charge.description, Charge.amount, bucket, rn, running_city),
+    )
+    top_q = pg.with_(
+        ranked_charges,
+        query=pg.select(ranked_charges)
+        .columns(
+            ranked_charges.col("city", str),
+            ranked_charges.col("description", str),
+            ranked_charges.col("amount", Decimal),
+            ranked_charges.col("bucket", str),
+            ranked_charges.col("rn", int),
+            ranked_charges.col("running", Decimal),
+        )
+        .where(ranked_charges.col("rn", int) == 1)
+        .order_by(ranked_charges.col("city", str).asc()),
     )
     async with pool.pipeline() as pipe:
         h_rollup = pipe.add(rollup_q)
@@ -180,8 +193,8 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         # =>   Porto: gross=EUR 530.00, peanuts=EUR 0.00
         # =>   ALL CITIES: gross=EUR 930.00, peanuts=EUR 40.00
 
-    print("Top charge per city (QUALIFY rn = 1):")
-    # => Top charge per city (QUALIFY rn = 1):
+    print("Top charge per city (CTE rn = 1):")
+    # => Top charge per city (CTE rn = 1):
     for top_city, desc, amount, tier, _, run_tot in h_top.all():
         print(f"  {top_city}: {desc} = EUR {amount} [{tier}] (running={run_tot})")
         # =>   Lisbon: Savanna suite = EUR 360.00 [mammoth_ticket] (running=360.00)
@@ -194,7 +207,7 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
 - `pg.sum(Charge.amount).filter(Charge.kind == ChargeKind.PEANUT_BAR)` compiles to PostgreSQL's crisp SQL-standard `sum(charge.amount) FILTER (WHERE charge.kind = $1)` — no ugly `sum(CASE WHEN ...)` boilerplate.
 - `.group_by(pg.rollup(Dormitory.city))` computes per-city rows **plus** the `ALL CITIES` grand total in a single scan. `pg.grouping(Dormitory.city)` returns `1` on the rollup subtotal row and `0` on real cities, so you never confuse a grand total with a `NULL` city!
 - In the second query, `pg.row_number().over(partition_by=[Dormitory.city], ...)` ranks charges within each city, while `pg.sum(Charge.amount).over(..., frame=pg.rows_between(pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW))` maintains a running city total.
-- `.qualify(rn == 1)` keeps only the top charge per city! Because PostgreSQL does not have native `QUALIFY` syntax yet, pgdorm's Rust compiler automatically wraps the window query in a clean subquery (`SELECT * FROM (...) AS _q WHERE "rn" = $1`) so your Python stays flat and readable.
+- Wrapping the window query in `pg.cte("ranked_charges", ...)` + `.where(ranked_charges.col("rn", int) == 1)` keeps only the top charge per city using standard PostgreSQL CTE syntax with full static typing.
 
 Look at the actual `ROLLUP` SQL PostgreSQL received:
 
@@ -211,9 +224,9 @@ ORDER BY is_total ASC, dormitory.city ASC NULLS LAST;
 <!-- /dorm:sql -->
 
 > [!TIP]
-> **🦀 Ferris' basement: how `.qualify()` compiles cleanly on PostgreSQL**
+> **🦀 Ferris' basement: Filtering window functions cleanly on PostgreSQL**
 >
-> SQL evaluates `WHERE` *before* window functions (`row_number()`, `rank()`, `lag()`), so you can't write `WHERE row_number() OVER (...) = 1` directly in PostgreSQL. `.qualify(rn == 1)` gives you the ergonomic single-level API while the Rust compiler lowers it into a derived table with the exact outer `WHERE` predicate and preserved `ORDER BY`.
+> SQL evaluates `WHERE` *before* window functions (`row_number()`, `rank()`, `lag()`), so you can't write `WHERE row_number() OVER (...) = 1` directly in PostgreSQL. Wrapping the window query in `pg.cte(...)` and filtering the outer `SELECT` with `.where(ranked_charges.col("rn", int) == 1)` matches PostgreSQL's native execution model cleanly with typed column references.
 
 ## What PostgreSQL actually received
 
@@ -252,19 +265,19 @@ ORDER BY city ASC;
 > - [x] Produced per-city subtotals and a grand total in one scan with `pg.rollup()` + `pg.grouping()`
 > - [x] Ranked and accumulated per-partition running totals with `.over()` and `pg.rows_between()`
 > - [x] Classified amounts with typed `pg.case(...)`
-> - [x] Filtered window results cleanly with `.qualify(rn == 1)`
+> - [x] Filtered window results cleanly with a typed `pg.cte(...)` (`rn == 1`)
 
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Change `.qualify(rn == 1)` in `run_revenue_reports` to `.qualify(rn <= 2)` and watch how the running total column (`running`) accumulates across both charges in each city.
+> Change `.where(ranked_charges.col("rn", int) == 1)` in `run_revenue_reports` to `<= 2` and watch how the running total column (`running`) accumulates across both charges in each city.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/analytics/test_rollup_and_grouping.py`](../../tests/integration/analytics/test_rollup_and_grouping.py) · [`tests/integration/analytics/test_windows_and_qualify.py`](../../tests/integration/analytics/test_windows_and_qualify.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]
-> **Also in `pgdorm`:** Combine inline `Select.qualify(...)` with `pg.cube(...)`, `pg.grouping_sets(...)`, and ordered-set aggregates like `percentile_cont` (`WITHIN GROUP`) — see the [Queries & DML Reference](../reference/queries-and-dml.md).
+> **Also in `pgdorm`:** Combine window CTEs with `pg.cube(...)`, `pg.grouping_sets(...)`, and ordered-set aggregates like `percentile_cont` (`WITHIN GROUP`) — see the [Queries & DML Reference](../reference/queries-and-dml.md).
 
 > [!NOTE]
 > **📝 Sticky note from Management**

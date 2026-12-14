@@ -171,73 +171,18 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 
 </details>
 
-<details class="contender" data-label="O(batch) Streaming Arrow" markdown="1">
-<summary>O(batch) Streaming Arrow</summary>
-
-Stream parameterized queries and `COPY BINARY` directly into Polars or DuckDB via `__arrow_c_stream__` with zero Python row objects ([Ch. 16](story/16_arrow_polars_analytics.md) · [Benchmark #6](benchmarks/arrow-polars.md)).
-
-<!-- dorm:code arrow_polars_analytics#analyze_with_polars -->
-```python title="examples/arrow_polars_analytics.py · analyze_with_polars" hl_lines="22 26 27 28 39 43"
-async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
-    # Parameterized Extended Query -> zero-copy Arrow C Stream (__arrow_c_stream__) -> Polars.
-    june_granted = (
-        pg.select(DoorEvent)
-        .where(
-            (DoorEvent.dormitory_id == dormitory_id)
-            & (DoorEvent.scanned_at >= datetime(2026, 6, 1, tzinfo=UTC))
-            & DoorEvent.granted.is_true()
-        )
-        .order_by(DoorEvent.scanned_at.asc())
-        .tag("examples.arrow_june_scans")
-    )
-    async with pool.trace() as tr:
-        stream = await pool.arrow(june_granted)
-    june_df = pl.DataFrame(stream)
-    by_species = (
-        june_df.group_by("species_type_id")
-        .agg(pl.len().alias("scans"), pl.col("weight_kg").mean().alias("avg_kg"))
-        .sort("species_type_id")
-    )
-    print(f"June granted scans: {june_df.height} rows in {tr.rtts} RTT")
-    # => June granted scans: 3 rows in 1 RTT
-    for row in by_species.iter_rows(named=True):
-        name = Species(row["species_type_id"]).name.lower()
-        print(f"  {name}: {row['scans']} scan(s), avg {row['avg_kg']:.1f} kg")
-        # =>   savanna: 1 scan(s), avg 5410.0 kg
-        # =>   forest: 1 scan(s), avg 3200.0 kg
-        # =>   pygmy: 1 scan(s), avg 1860.5 kg
-
-    # Bulk export over COPY TO STDOUT (FORMAT binary) in fixed-size RecordBatches.
-    export_stream = await pool.copy_to_arrow(
-        pg.select(DoorEvent).order_by(DoorEvent.scanned_at.asc()),
-        batch_size=3,
-    )
-    print(
-        f"COPY BINARY export: {export_stream.num_rows} rows across "
-        f"{export_stream.num_batches} Arrow batches"
-    )
-    # => COPY BINARY export: 6 rows across 2 Arrow batches
-    full_df = pl.DataFrame(export_stream)
-    denied = full_df.filter(~pl.col("granted"))["badge_code"].to_list()
-    print(f"denied badges: {denied}")
-    # => denied badges: ['TRUNK-03']
-```
-<!-- /dorm:code -->
-
-</details>
-
 <!-- site:skip -->
 ## Why teams pick a 100%-PostgreSQL ORM
 
-- **Tested Inside PostgreSQL (`pytest --pgdorm-sql-cov` &amp; `--pgdorm-wirecov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, and zero production overhead. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
+- **Tested Inside PostgreSQL (`pytest --pgdorm-sql-cov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, and zero production overhead. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
 - **1-RTT Rust Binary Wire (`tx.pipeline(commit=True)` &amp; `pool.trace()`)**: fuse multi-statement transactions into single-`Sync` pipelines with constant `= ANY($1)` / `UNNEST` shapes and assert `tr.rtts == 1` in CI. **[See Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
 - **Guardrails Before the Wire (`JoinLintError` &amp; `pool.explain()`)**: reject ambiguous or unindexed joins at compile time and verify PostgreSQL picks your index under `disable_seqscan=True`. **[Read House Rules →](guide/house-rules-and-errors.md)**
-- **Online Migrations &amp; Zero-Copy Arrow (`pgdorm plan` &amp; `pool.copy_to_arrow()`)**: run lock-safe `CONCURRENTLY` + `NOT VALID` schema plans with `pgm.backfill_batches(...)`, and stream `COPY BINARY` straight into Polars or DuckDB. **[Explore Migrations →](migrations/index.md)**
+- **Online Migrations &amp; Direct Wire JSON (`pgdorm plan` &amp; `pool.json()`)**: run lock-safe `CONCURRENTLY` + `NOT VALID` schema plans with `pgm.backfill_batches(...)`, and transcode PostgreSQL binary rows directly into UTF-8 JSON bytes in Rust. **[Explore Migrations →](migrations/index.md)**
 
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**49** runnable programs · **343** outputs verified on every test run · **5,238** SQL statements captured live from PostgreSQL
+**44** runnable programs · **301** outputs verified on every test run · **4,728** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.
@@ -248,9 +193,9 @@ Every code block is pulled verbatim from a runnable script in [`examples/`](../e
 - **[First Check-In](story/01_hello_dorm.md)**: Insert a row and get the ID, UUIDv7, defaults and computed columns back in the same round trip.
 - **[Partial Updates & Guardrails](story/02_patch_and_returning.md)**: PATCH semantics that never wipe a column by accident, and a DELETE that refuses to delete everything.
 - **[The 01:00 Herd](story/03_bulk_insert_and_upsert.md)**: Insert 3 or 3,000 rows with one SQL text, one prepared statement and one round trip.
-- **[A Mammoth at the Kiosk](story/04_column_types_and_ddl.md)**: Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL virtual columns.
-- **[Group Bookings & Folios](story/05_joins_and_folios.md)**: Joins that write themselves, refuse to be ambiguous, and load parents plus children in 2 round trips.
-- **[No Double Bookings](story/06_temporal_bookings.md)**: PostgreSQL makes double bookings impossible inside the primary key itself.
+- **[A Mammoth at the Kiosk](story/04_column_types_and_ddl.md)**: Enums the database can enforce, typed codecs, UUIDv7 public IDs and PostgreSQL virtual columns.
+- **[Group Bookings & Folios](story/05_joins_and_folios.md)**: Joins that write themselves, refuse to be ambiguous, and load parents plus children in 1 round trip.
+- **[No Double Bookings](story/06_temporal_bookings.md)**: PostgreSQL forbids double bookings inside a temporal unique constraint.
 - **[Payments & Chores](story/07_inheritance_payments_tasks.md)**: Polymorphic models backed by real foreign keys instead of magic strings.
 - **[The 3 AM Task Board](story/08_transactions_locks_queue.md)**: A transactional work queue with no broker: PostgreSQL does the locking and the messaging.
 - **[The Endless Guest List](story/09_keyset_pagination_plans.md)**: Page 10,000 is as fast as page 1, and the planner's index choice is asserted in tests.
@@ -260,8 +205,6 @@ Every code block is pulled verbatim from a runnable script in [`examples/`](../e
 - **[The Nightly Feed](story/13_staging_and_merge_import.md)**: Stage a whole partner feed and MERGE it with full OLD/NEW reporting in one round trip.
 - **[Lisbon Can't See Porto](story/14_multitenancy_rls.md)**: Tenant isolation enforced by PostgreSQL itself, and still one round trip behind PgBouncer.
 - **[A Million Door Scans](story/15_partitioning_door_events.md)**: Monthly partitions with a safety-net default, and EXPLAIN proof that old months are skipped.
-- **[The Polar Bears Arrive](story/16_arrow_polars_analytics.md)**: PostgreSQL to Polars and back over Arrow and binary COPY, with zero Python row objects.
-- **[ETL, Lakehouse & Reverse ETL](story/17_arrow_duckdb_lakehouse.md)**: Zero-CSV ETL, Parquet archival, and Reverse ETL across PostgreSQL, Polars, and DuckDB.
 - **[The Booking Desk API](story/18_web_api_and_telemetry.md)**: FastAPI request models derived from your tables, and JSON encoded directly from wire bytes in Rust.
 - **[Renovating While Open](story/19_online_migrations.md)**: Schema changes planned into lock-friendly steps, applied while the lobby stays open.
 <!-- /dorm:features -->

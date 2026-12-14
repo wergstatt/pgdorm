@@ -133,7 +133,7 @@ Every `pgdorm init` project includes `tests/test_migrations.py`, and `pgdorm`'s 
 async def test_starter_project_cli_end_to_end(
     pg_db: TestDB, pg_info: PgContainerInfo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Copy `starter/`, render initial migration offline, upgrade live PG, verify 0 drift."""
+    """Copy `starter/`, render initial migration against live PG, upgrade, verify 0 drift."""
     work = tmp_path / "starter_copy"
     shutil.copytree(STARTER_DIR, work)
     monkeypatch.syspath_prepend(str(work))
@@ -147,13 +147,14 @@ async def test_starter_project_cli_end_to_end(
             [
                 "migration",
                 "render",
-                "--offline",
                 "--title",
                 "initial_schema",
                 "--out-dir",
                 str(migs_dir),
                 "--app",
                 "dorm.db:APP",
+                "--dsn",
+                pg_db.dsn,
                 "--schema",
                 pg_db.schema,
             ]

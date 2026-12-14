@@ -31,7 +31,7 @@ REFERENCE_PAGES: tuple[Page, ...] = (
         nav="Expressions & Functions",
         kind="ref",
         section="Reference",
-        tech_nav="pg.func, Windows, Aggregates, JSONB, FTS & Ranges",
+        tech_nav="pg.func, Windows, Aggregates, FTS & Ranges",
     ),
     Page(
         path="reference/runtime-and-pool.md",
@@ -39,7 +39,7 @@ REFERENCE_PAGES: tuple[Page, ...] = (
         nav="Runtime, Pool & Wire",
         kind="ref",
         section="Reference",
-        tech_nav="Pool, Transactions, Pipelines, COPY, Arrow & Telemetry",
+        tech_nav="Pool, PoolConfig, Transactions, Pipelines & Telemetry",
     ),
     Page(
         path="reference/errors-and-linters.md",
@@ -71,15 +71,7 @@ REFERENCE_PAGES: tuple[Page, ...] = (
         nav="Migrations: Operations",
         kind="ref",
         section="Reference",
-        tech_nav="MigrationOp Dataclasses, Constructors & legacy_* Hatches",
-    ),
-    Page(
-        path="reference/migrations-assimilation.md",
-        title="Migrations: Assimilation",
-        nav="Migrations: Assimilation",
-        kind="ref",
-        section="Reference",
-        tech_nav="audit_schema, scaffold_from_db, AdoptionMap & Rename Impacts",
+        tech_nav="MigrationOp Dataclasses & Typed RLS/Constraint Ops",
     ),
     Page(
         path="reference/cli.md",
@@ -87,7 +79,7 @@ REFERENCE_PAGES: tuple[Page, ...] = (
         nav="CLI Reference",
         kind="ref",
         section="Reference",
-        tech_nav="All 12 pgdorm CLI Subcommands, Flags & Exit Codes",
+        tech_nav="pgdorm CLI Subcommands, Flags & Exit Codes",
     ),
     Page(
         path="reference/typing-and-testing.md",

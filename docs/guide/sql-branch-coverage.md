@@ -278,9 +278,9 @@ Every PostgreSQL operation in `pgdorm` falls into one of three explicit, non-ove
 
 | Tier | Category | Examples | Coverage Behavior & CI Gate |
 | :--- | :--- | :--- | :--- |
-| **Tier 1** | **Coverage-Verifiable Arm** | Standard `SELECT` / `INSERT` / `UPDATE` / `DELETE` / `MERGE`, `WHERE` / `CASE` / `COALESCE` / `NULLIF` / outer `JOIN` / set ops / recursive CTEs, any of the **562 `pg_proc`-verified built-in functions**, and declared `IMMUTABLE`/`STABLE` `@pg.function` routines | Every AST branch is statically enumerated and proven live in PostgreSQL via unnamed `SAVEPOINT _pgdorm_cov` shadow probes. Enforced by `--pgdorm-sql-cov-fail-under` and `--pgdorm-sql-cov-fail-on-probe-error`. |
-| **Tier 2** | **AST-Skipped / `.allow_unprobeable(reason=...)` Arm** | Writable CTEs (`writable_cte`), volatile or deceptive-stable built-ins (`volatile_function:<name>` such as `uuidv7()`, `random()`, `nextval()`, `set_config()`, `pg_notify()`), undeclared PL/pgSQL, and `FOR UPDATE SKIP LOCKED` (`skip_locked`) | Never double-executed and never counted as covered; reported under `report.unprobeable_queries`. Under `--pgdorm-sql-cov-fail-on-unprobeable` (or `tools/sql_cov_combine.py --fail-on-unprobeable`), every unprobeable query must either be refactored into Tier 1 or explicitly acknowledged with `.allow_unprobeable(reason="...")`. |
-| **Tier 3** | **Out-of-Band DDL, `COPY`, and Locks** | `CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX CONCURRENTLY`, `COPY ... FROM/TO` (`copy_from_arrow`), `LOCK TABLE`, `LISTEN/NOTIFY`, `CREATE/DROP DATABASE` | Not query-AST statements; verified directly by PostgreSQL execution, planner/schema tests, `pgdorm drift`, and ledger snapshot hashes rather than branch probes. |
+| **Tier 1** | **Coverage-Verifiable Arm** | Standard `SELECT` / `INSERT` / `UPDATE` / `DELETE` / `MERGE`, `WHERE` / `CASE` / `COALESCE` / `NULLIF` / outer `JOIN` / set ops / recursive CTEs, and any of the **562 `pg_proc`-verified built-in functions** | Every AST branch is statically enumerated and proven live in PostgreSQL via unnamed `SAVEPOINT _pgdorm_cov` shadow probes. Enforced by `--pgdorm-sql-cov-fail-under` and `--pgdorm-sql-cov-fail-on-probe-error`. |
+| **Tier 2** | **AST-Skipped / `.allow_unprobeable(reason=...)` Arm** | Writable CTEs (`writable_cte`), volatile or deceptive-stable built-ins (`volatile_function:<name>` such as `uuidv7()`, `random()`, `nextval()`, `set_config()`, `pg_notify()`), and `FOR UPDATE SKIP LOCKED` (`skip_locked`) | Never double-executed and never counted as covered; reported under `report.unprobeable_queries`. Under `--pgdorm-sql-cov-fail-on-unprobeable` (or `tools/sql_cov_combine.py --fail-on-unprobeable`), every unprobeable query must either be refactored into Tier 1 or explicitly acknowledged with `.allow_unprobeable(reason="...")`. |
+| **Tier 3** | **Out-of-Band DDL & Locks** | `CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX CONCURRENTLY`, `LOCK TABLE`, `LISTEN/NOTIFY`, `CREATE/DROP DATABASE` | Not query-AST statements; verified directly by PostgreSQL execution, planner/schema tests, `pgdorm drift`, and ledger snapshot hashes rather than branch probes. |
 
 ### Zero-Docker static inspection with `pg.inspect_coverage(stmt)`
 
@@ -309,7 +309,7 @@ def inspect_static_coverage() -> None:
 
 ### 562 `pg_proc`-verified PostgreSQL built-in catalog
 
-`pgdorm-compiler` maintains a single Rust catalog of **562 `pg_proc`-verified PostgreSQL built-in functions** verified continuously against live `pg_catalog.pg_proc` metadata (`provolatile`, `prokind`, `proretset`, and 3-valued nullability rules). Every entry is guaranteed to have zero `VOLATILE` overloads, while volatile functions (`uuidv7`, `gen_random_uuid`, `random`, `nextval`, `set_config`, `pg_notify`, advisory locks) and deceptive-`STABLE` state mutators are deliberately excluded so shadow probes can never mutate database or session state. Declared `IMMUTABLE` / `STABLE` `@pg.function` routines and PostgreSQL's read-only `pg_catalog` introspection functions (`format_type`, `pg_get_expr`, `pg_get_indexdef`, etc.) are automatically probe-safe as well.
+`pgdorm-compiler` maintains a single Rust catalog of **562 `pg_proc`-verified PostgreSQL built-in functions** verified continuously against live `pg_catalog.pg_proc` metadata (`provolatile`, `prokind`, `proretset`, and 3-valued nullability rules). Every entry is guaranteed to have zero `VOLATILE` overloads, while volatile functions (`uuidv7`, `gen_random_uuid`, `random`, `nextval`, `set_config`, `pg_notify`, advisory locks) and deceptive-`STABLE` state mutators are deliberately excluded so shadow probes can never mutate database or session state. PostgreSQL's read-only `pg_catalog` introspection functions (`format_type`, `pg_get_expr`, `pg_get_indexdef`, etc.) are automatically probe-safe as well.
 
 ---
 
@@ -841,45 +841,6 @@ FROM desk.guest;
 </details>
 <!-- /dorm:probes -->
 
----
-
-## External PostgreSQL clients (`SqlCoverageProxy`, `pgdorm sql-cov`, and `pytest --pgdorm-wirecov`)
-
-`pgdorm` ships its loopback PostgreSQL v3 wire proxy (`SqlCoverageProxy`) built directly into the single `pgdorm` wheel (`uv add pgdorm` — zero separate packages or extras), so you can measure structural SQL AST branch coverage for **any** PostgreSQL client (C++ `libpq`, Go `pgx`, Rust `sqlx`, Python drivers, `psql`):
-
-```bash
-# Wrap any test command with the built-in CLI (`pgdorm[cli]`):
-pgdorm sql-cov --dsn "$DATABASE_URL" --report term-missing --report probes:probes.sql -- ./run_tests.sh
-
-# Or enable zero-config wire coverage directly in pytest (`--wirecov` is a shorthand alias):
-pytest --pgdorm-wirecov --wirecov-dsn="$DATABASE_URL" --wirecov-fail-under=90
-```
-
-Programmatically, import `ProxyStats` and `SqlCoverageProxy` from `pgdorm.testing`, wrap your test run in `async with SqlCoverageProxy(dsn, capture_probe_sql=True) as proxy:`, inspect `proxy.stats()`, and export `proxy.report().to_probes_sql()`:
-
-<!-- dorm:code sql_branch_coverage#probe_via_wire_proxy -->
-```python title="examples/sql_branch_coverage.py · probe_via_wire_proxy" hl_lines="18"
-async def probe_via_wire_proxy() -> None:
-    # Measure SQL AST branch coverage across the PG v3 wire via SqlCoverageProxy.
-    upstream_dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
-    async with SqlCoverageProxy(upstream_dsn) as proxy:
-        async with await pg.Pool.connect(proxy.dsn, max_size=2) as proxied:
-            rows = await proxied.all(pg.select(Guest).where(Guest.peanut_points >= 50))
-        stats: ProxyStats = proxy.stats()
-        report = proxy.report()
-    assert len(rows) == 1
-    assert stats.queries_probed >= 1
-    assert stats.probe_errors == 0
-    assert report.covered_branches == report.total_branches
-    print(
-        f"wire proxy probed={stats.queries_probed}, "
-        f"covered={report.covered_branches}/{report.total_branches}, "
-        f"errors={stats.probe_errors}"
-    )
-    # => wire proxy probed=1, covered=2/2, errors=0
-```
-<!-- /dorm:code -->
-
 > [!NOTE]
 > **Also in `pgdorm`:** See [Chapter 20 — Moby's Test Lab](../story/20_testing_your_app.md) for the full zero-mock testing pyramid (`compile`, `trace`, `explain`, `to_svg_erd`, and `sql_coverage`), the [Probing Complex & Migration SQL Cookbook](../cookbook/probing_complex_and_migration_sql.md) for live shadow probes on multi-clause CTEs, `MERGE`, and `pgdorm.migrate` internals, and the [Typing & Testing Reference](../reference/typing-and-testing.md#sql_coverage) for every API signature.
 
@@ -888,5 +849,5 @@ async def probe_via_wire_proxy() -> None:
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 8 · Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) | [Moby's Test Lab →](../story/20_testing_your_app.md) |
+| [← Chapter 7 · The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) | [Moby's Test Lab →](../story/20_testing_your_app.md) |
 <!-- /dorm:nav -->

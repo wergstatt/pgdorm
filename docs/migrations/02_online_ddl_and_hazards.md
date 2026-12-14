@@ -1,7 +1,7 @@
 # Chapter 2 — Knocking Down Walls Safely
 
 <!-- dorm:hero -->
-**Renovations · Act I · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 13 min read · 🥜🥜🥜◌◌
+**Renovations · Act I · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
 `LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID` · `view_dependency`
 
@@ -57,9 +57,8 @@ Edit `Room` in place to widen `number` from `Code` (`VARCHAR(8)`) to `str` (`TEX
 <!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room -->
 ```diff title="models.py · Room"
 -class Room(OpsTable):
--    room_id: Col[int] = pg.pk()
 +class Room(pg.Table, schema="ops"):
-+    room_id: Col[int] = pg.pk(default=pg.identity())
+     room_id: Col[int] = pg.pk()
      dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
 -    number: Col[Code]
 +    number: Col[str]
@@ -237,104 +236,6 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     drift = await pgm.check_drift(pool, tables=DROP_TABLES)
     print(f"opted-in migration={rec.slug} in_sync={drift.in_sync}")
     # => opted-in migration=<UTC_VER>_drop_legacy_and_widen_int8 in_sync=True
-```
-<!-- /dorm:code -->
-
-## 4. Preflight view & materialized-view dependency guards
-
-Even if you pass `allow_destructive=True`, PostgreSQL refuses to drop or retype a column referenced by an unmanaged `VIEW` or `MATERIALIZED VIEW`. `introspect_schema()` queries `pg_depend` + `pg_rewrite` upfront and emits a `BREAKING` `view_dependency` hazard naming the exact dependent views before any migration step runs:
-
-<!-- dorm:test-code tests/integration/migrations/test_view_dependency_hazards.py#test_view_and_matview_dependencies_block_drop_and_retype_preflight -->
-```python title="tests/integration/migrations/test_view_dependency_hazards.py · test_view_and_matview_dependencies_block_drop_and_retype_preflight"
-@pytest.mark.integration
-async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
-    pg_db: TestDB,
-    pg_info: PgContainerInfo,
-) -> None:
-    """Introspection captures view/matview deps and blocks column drop/retype and table drop."""
-    load_sql_schema(
-        pg_db,
-        pg_info,
-        clean_sql(
-            """
-            CREATE TABLE invoice (
-                invoice_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                amount integer NOT NULL,
-                memo text
-            );
-            CREATE VIEW active_invoices_v AS
-                SELECT invoice_id, amount FROM invoice WHERE amount > 0;
-            CREATE MATERIALIZED VIEW invoice_totals_mv AS
-                SELECT sum(amount) AS total_amount FROM invoice;
-            """
-        ),
-    )
-
-    live = await pgm.introspect_schema(pg_db, pg_db.schema)
-    dep_triples = {
-        (d.view_name, d.is_materialized, d.table_name, d.column_name)
-        for d in live.view_dependencies
-    }
-    assert ("active_invoices_v", False, "invoice", "amount") in dep_triples
-    assert ("invoice_totals_mv", True, "invoice", "amount") in dep_triples
-
-    # 1. Dropping a column referenced by view & matview emits a blocking view_dependency hazard.
-    class Invoice(pg.Table, schema="public"):
-        invoice_id: pg.Col[int] = pg.pk()
-        memo: pg.Col[str | None] = pg.col(default=None)
-
-    drop_plan = await pgm.plan_migration(pg_db, (Invoice,), schema=pg_db.schema)
-    drop_vh = [h for h in drop_plan.hazards if h.code == "view_dependency"]
-    assert len(drop_vh) == 1
-    assert "view 'active_invoices_v'" in drop_vh[0].message
-    assert "materialized view 'invoice_totals_mv'" in drop_vh[0].message
-
-    # 2. Retyping a dependent column also emits a blocking view_dependency hazard.
-    class _Retype:
-        class Invoice(pg.Table, schema="public"):
-            invoice_id: pg.Col[int] = pg.pk()
-            amount: pg.Col[pg.BigInt] = pg.col()
-            memo: pg.Col[str | None] = pg.col(default=None)
-
-    retype_plan = await pgm.plan_migration(pg_db, (_Retype.Invoice,), schema=pg_db.schema)
-    retype_vh = [h for h in retype_plan.hazards if h.code == "view_dependency"]
-    assert len(retype_vh) == 1
-    assert "Retyping" in retype_vh[0].message
-
-    # 3. Dropping an unrelated column (`memo`) is NOT blocked by view_dependency.
-    class _DropMemo:
-        class Invoice(pg.Table, schema="public"):
-            invoice_id: pg.Col[int] = pg.pk()
-            amount: pg.Col[pg.Int4] = pg.col()
-
-    memo_plan = await pgm.plan_migration(pg_db, (_DropMemo.Invoice,), schema=pg_db.schema)
-    assert not any(h.code == "view_dependency" for h in memo_plan.hazards)
-
-    # 4. Dropping the table itself is blocked by both views.
-    drop_tbl_plan = await pgm.plan_migration(pg_db, (), schema=pg_db.schema)
-    tbl_vh = [h for h in drop_tbl_plan.hazards if h.code == "view_dependency"]
-    assert len(tbl_vh) == 1
-    assert "view 'active_invoices_v'" in tbl_vh[0].message
-    assert "materialized view 'invoice_totals_mv'" in tbl_vh[0].message
-```
-<!-- /dorm:test-code -->
-
-## 4. Online Table Repacking (`RepackTable`)
-
-`pgm.RepackTable(..., concurrently=True, analyze=True)` compiles non-transactional `REPACK (CONCURRENTLY, ANALYZE)` maintenance steps (running outside a transaction block, with `pg.doctor()` reporting `REPACK (CONCURRENTLY)` readiness in `server_version`):
-
-<!-- dorm:code mig_online_ddl_and_hazards#plan_pg19_online_repack -->
-```python title="examples/mig_online_ddl_and_hazards.py · plan_pg19_online_repack" hl_lines="10"
-def plan_pg19_online_repack() -> None:
-    # Plan a PostgreSQL 19+ online REPACK (CONCURRENTLY, ANALYZE) maintenance step.
-    repack_plan = pgm.compile_plan(
-        (pgm.RepackTable(table="room", concurrently=True, analyze=True),),
-        schema="ops",
-        title="repack_rooms_online",
-    )
-    step = repack_plan.steps[0]
-    print(f"repack sql={step.sql} transactional={step.transactional}")
-    # => repack sql=REPACK (CONCURRENTLY, ANALYZE) ops.room transactional=False
 ```
 <!-- /dorm:code -->
 
@@ -561,7 +462,7 @@ COMMIT;
 > - [x] Expanded unique constraints, `CHECK` constraints, and `NOT NULL` into `CONCURRENTLY` + `NOT VALID` / `VALIDATE` steps
 > - [x] Applied metadata-only widenings (`VARCHAR→TEXT`, `NUMERIC`, `VIRTUAL` generated) with zero breaking hazards
 > - [x] Caught table-rewrite and column-drop hazards with `UnsafeMigrationError`, then opted in explicitly
-> - [x] Verified preflight `view_dependency` blocking for unmanaged views and materialized views
+> - [x] Verified preflight `DESTRUCTIVE` and `BREAKING` hazard gating before executing online DDL
 
 > [!TIP]
 > **🧪 Try it yourself**
@@ -569,7 +470,7 @@ COMMIT;
 > Call `pgm.plan_migration(pool, ONLINE_TABLES, online=False)` and compare `len(plan.steps)` and `step.transactional` — notice how `online=False` collapses `CONCURRENTLY` and `NOT VALID` back into single-transaction DDL (useful for empty greenfield databases or fast unit fixtures).
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/migrations/test_online_ddl_and_hazards.py`](../../tests/integration/migrations/test_online_ddl_and_hazards.py) · [`tests/integration/migrations/test_view_dependency_hazards.py`](../../tests/integration/migrations/test_view_dependency_hazards.py) (live PostgreSQL test suites & snapshots)
+**Go deeper:** [`tests/integration/migrations/test_online_ddl_and_hazards.py`](../../tests/integration/migrations/test_online_ddl_and_hazards.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

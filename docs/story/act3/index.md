@@ -31,7 +31,7 @@ Act III introduces the monthly range-partitioned `DoorEvent` telemetry table (al
 ```python title="examples/schema/ · DoorEvent"
 class DoorEvent(SecurityTable):
     door_event_id: Col[int] = pg.pk()
-    scanned_at: Col[datetime] = pg.pk()
+    scanned_at: Col[datetime] = pg.partition_key()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.RESTRICT)
     badge_code: Col[str]

@@ -5,9 +5,7 @@ from typing import Any
 
 from docsgen.bench_chart_extended import (
     AdapterList,
-    chart_arrow_polars,
     chart_nested_json,
-    chart_reverse_etl,
     chart_rls_tenant,
     chart_staging_merge,
     first_by_tone,
@@ -211,7 +209,7 @@ def _chart_split_load(adapters: AdapterList, scale: dict[str, Any]) -> str:
                 f"5. Parent + Children ({n_parents} + {n_children:,} rows) "
                 "— Total CPU: Client + PG Server"
             ),
-            subtitle="pgdorm split_load() (= ANY($1)) vs selectinload / prefetch_related",
+            subtitle="pgdorm Select.include() (1 RTT) vs selectinload / prefetch_related",
             footer="RTT differences come from session BEGIN/ROLLBACK and asyncpg pool RESET ALL.",
             id_prefix="bench-split-load",
         ),
@@ -232,15 +230,12 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
         DIAGRAMS_DIR / "bench-oltp-read.svg": _chart_oltp_read(adapters, scale),
         DIAGRAMS_DIR / "bench-api-json.svg": _chart_api_json(adapters, scale),
         DIAGRAMS_DIR / "bench-split-load.svg": _chart_split_load(adapters, scale),
-        DIAGRAMS_DIR / "bench-arrow-polars.svg": chart_arrow_polars(adapters, scale),
         DIAGRAMS_DIR / "bench-staging-merge.svg": chart_staging_merge(adapters, scale),
     }
     if any("rls_tenant_query" in info["scenarios"] for _, info in adapters):
         out[DIAGRAMS_DIR / "bench-rls-tenant.svg"] = chart_rls_tenant(loaded, adapters)
     if any("nested_json_api" in info["scenarios"] for _, info in adapters):
         out[DIAGRAMS_DIR / "bench-nested-json.svg"] = chart_nested_json(adapters, scale)
-    if any("reverse_etl_duckdb" in info["scenarios"] for _, info in adapters):
-        out[DIAGRAMS_DIR / "bench-reverse-etl.svg"] = chart_reverse_etl(adapters, scale)
 
     maybe_add_deep_join_chart(out, adapters, scale)
     return out

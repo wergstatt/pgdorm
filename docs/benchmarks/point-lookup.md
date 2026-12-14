@@ -13,12 +13,8 @@ This is the simplest everyday ORM query — and an **honest trade-off** where li
 <!-- dorm:bench point_lookup -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| Peewee | **1.6M** (923k + 703k) | 1 | 0.02 ms | 0.84 ms |
 | Django ORM | **1.8M** (933k + 827k) | 1 | 0.03 ms | 0.88 ms |
-| Piccolo ORM | **2.4M** (1.1M + 1.3M) | 2 | 0.04 ms | 1.27 ms |
-| Tortoise ORM | **2.6M** (1.2M + 1.4M) | 2 | 0.03 ms | 1.34 ms |
 | **pgdorm** | **2.9M** (2.0M + 811k) | 1 | 0.07 ms | 1.29 ms |
-| SQLDataclass | **2.9M** (891k + 2.0M) | 3 | 0.04 ms | 1.45 ms |
 | SQLAlchemy 2 | **3.2M** (1.5M + 1.7M) | 3 | 0.05 ms | 1.90 ms |
 | SQLModel | **3.5M** (1.6M + 1.9M) | 3 | 0.04 ms | 1.92 ms |
 <!-- /dorm:bench -->
@@ -98,25 +94,6 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 
 </details>
 
-<details class="contender" data-label="SQLDataclass" markdown="1">
-<summary>SQLDataclass</summary>
-
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **3 RTTs** · **891k** instr · 1.45 ms · [`sqldataclass_adapter.py`](../../bench/adapters/stay_sqldataclass.py)
-
-```python title="bench/adapters/stay_sqldataclass.py"
-async def point_lookup_guests(self, ids: list[int]) -> list[str]:
-    assert self._engine is not None
-    tbl = SdGuest.__table__
-    out: list[str] = []
-    with self._engine.connect() as conn:
-        for gid in ids:
-            rows = SdGuest.load_all(conn, where=tbl.c.guest_id == gid)
-            out.append(f"{rows[0].first_name} {rows[0].last_name}")
-    return out
-```
-
-</details>
-
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
@@ -128,57 +105,6 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
     out: list[str] = []
     for gid in ids:
         g = guest_m.objects.get(pk=gid)
-        out.append(f"{g.first_name} {g.last_name}")
-    return out
-```
-
-</details>
-
-<details class="contender" data-label="Tortoise ORM" markdown="1">
-<summary>Tortoise ORM</summary>
-
-**Tortoise ORM** `1.1.9` (asyncpg) · **2 RTTs** · **1.2M** instr · 1.34 ms · [`tortoise_adapter.py`](../../bench/adapters/stay_tortoise.py)
-
-```python title="bench/adapters/stay_tortoise.py"
-async def point_lookup_guests(self, ids: list[int]) -> list[str]:
-    out: list[str] = []
-    for gid in ids:
-        row = await TGuest.get(guest_id=gid)
-        out.append(f"{row.first_name} {row.last_name}")
-    return out
-```
-
-</details>
-
-<details class="contender" data-label="Piccolo ORM" markdown="1">
-<summary>Piccolo ORM</summary>
-
-**Piccolo ORM** `1.39.0` (asyncpg) · **2 RTTs** · **1.1M** instr · 1.27 ms · [`piccolo_adapter.py`](../../bench/adapters/stay_piccolo.py)
-
-```python title="bench/adapters/stay_piccolo.py"
-async def point_lookup_guests(self, ids: list[int]) -> list[str]:
-    _, _, _, guest_t, _, _, _, _ = self._stay_tables
-    out: list[str] = []
-    for gid in ids:
-        row = await guest_t.objects().where(guest_t.guest_id == gid).first()
-        assert row is not None
-        out.append(f"{row.first_name} {row.last_name}")
-    return out
-```
-
-</details>
-
-<details class="contender" data-label="Peewee" markdown="1">
-<summary>Peewee</summary>
-
-**Peewee** `4.5.3` (psycopg3) · **1 RTT** · **923k** instr · 0.84 ms · [`peewee_adapter.py`](../../bench/adapters/stay_peewee.py)
-
-```python title="bench/adapters/stay_peewee.py"
-async def point_lookup_guests(self, ids: list[int]) -> list[str]:
-    _, _, _, guest_m, _, _, _, _ = self._stay_models
-    out: list[str] = []
-    for gid in ids:
-        g = guest_m.get_by_id(gid)
         out.append(f"{g.first_name} {g.last_name}")
     return out
 ```

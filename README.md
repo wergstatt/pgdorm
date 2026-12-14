@@ -33,8 +33,7 @@ If you care about strict static typing and 100% test coverage, every raw SQL str
 double blind spot: your type checker can't see inside it, and `coverage.py` stops at the
 driver boundary. `pgdorm` closes both gaps. Every query compiles from a typed Rust AST,
 and **[Structural SQL AST Branch Coverage](https://pgdorm.wergstatt.eu/guide/sql-branch-coverage/)**
-(`pytest --pgdorm-sql-cov`, plus built-in single-wheel wire coverage via `pytest --pgdorm-wirecov`
-and `pgdorm sql-cov` for any PostgreSQL client) proves directly inside PostgreSQL that every
+(`pytest --pgdorm-sql-cov`) proves directly inside PostgreSQL that every
 `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran.
 
 ### The Benefit of Being Late
@@ -59,10 +58,7 @@ bake these right into the core so new Python projects can actually enjoy them.
 Being late also lets us stand on modern foundations:
 [PyO3](https://github.com/PyO3/pyo3) + [maturin](https://github.com/PyO3/maturin) +
 [Tokio](https://tokio.rs/) give us compiled Rust performance in a
-[tiny Python wheel](https://pgdorm.wergstatt.eu/benchmarks/package-footprint/), while
-zero-copy [Apache Arrow](https://github.com/apache/arrow) streams over `COPY BINARY` open
-the floodgates into [Polars](https://github.com/pola-rs/polars) and
-[DuckDB](https://github.com/duckdb/duckdb) for analytics and ETL.
+[tiny Python wheel](https://pgdorm.wergstatt.eu/benchmarks/package-footprint/).
 
 That is why we are all-in on **Python 3.15+** with free-threaded `abi3t` wheels
 ([PEP 803](https://peps.python.org/pep-0803/)) and **PostgreSQL 18+**. The package comes in
@@ -90,7 +86,7 @@ keep the codebase layered and legible (see the
 [architecture docs](https://pgdorm.wergstatt.eu/backstage/architecture/)), and a thorough
 [pre-commit and pre-push](https://gitlab.com/wergstatt/pgdorm/-/blob/main/.pre-commit-config.yaml?ref_type=heads)
 suite covering **100% Python branch coverage**, **100% dogfooded SQL AST branch coverage**,
-**6-crate cross-FFI Rust LLVM coverage**, **1-RTT wire & `EXPLAIN` index assertions**
+**5-crate cross-FFI Rust LLVM coverage**, **1-RTT wire & `EXPLAIN` index assertions**
 against live PostgreSQL 18/19 & PgBouncer, and **live-diffed `__wire__/` + `__probes__/`
 SQL transcripts**. Agents and contributors pay the verification cost while context is
 fresh rather than pushing surprises into CI — and you get the exact same testing toolkit
@@ -112,7 +108,7 @@ moving forward together.
 ### Minimal Examples of What to Expect
 
 The [Story](https://pgdorm.wergstatt.eu/story/) walks through the full feature set against
-live PostgreSQL. Here are six quick teasers.
+live PostgreSQL. Here are five quick teasers.
 
 #### Classic Python Classes with Schema Guardrails
 
@@ -238,48 +234,18 @@ async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
 dorm, room = h_dorm.one(), h_room.one()
 ```
 
-#### `O(batch)` Streaming Arrow into Polars, DuckDB & `pg_temp`
-
-- Stream PostgreSQL `COPY BINARY` straight into Rust Arrow batches (`pool.copy_to_arrow(...)`)
-  and stage Arrow streams back into `pg_temp` via `tx.stage_arrow(...)` for set-oriented
-  `MERGE` / `UPDATE ... FROM` — keeping Python heap allocation `O(batch)` with zero row
-  objects (see the [Arrow / Polars Benchmark](https://pgdorm.wergstatt.eu/benchmarks/arrow-polars/)).
-
-```python
-import polars as pl
-
-# PostgreSQL COPY BINARY -> Rust Arrow RecordBatches -> Polars (zero Python row objects)
-df = pl.DataFrame(await pool.copy_to_arrow(Booking))
-
-# Reverse ETL: O(batch) streaming Arrow COPY into pg_temp + set-oriented MERGE
-async with pool.transaction() as tx:
-    await tx.stage_arrow(StageGuestFeed, df, index_on=(StageGuestFeed.email,))
-    await tx.execute(
-        pg.merge(Guest)
-        .using(StageGuestFeed)
-        .on(Guest.email)
-        .when_matched_update(last_name=StageGuestFeed.last_name)
-        .when_not_matched_insert(by_name=True)
-    )
-```
-
-#### Structural SQL AST Branch Coverage, Built-In Wire Proxy & Planner Proofs
+#### Structural SQL AST Branch Coverage & Planner Proofs
 
 - Shipped inside the single `pgdorm` wheel — zero separate packages, zero mocks, zero
   production overhead, and zero interference with `pool.trace()` RTT budgets or
   prepared-statement caches. Measure native `pgdorm` queries with `pytest --pgdorm-sql-cov`
-  or **any** PostgreSQL client over the wire with `pytest --pgdorm-wirecov` /
-  `pgdorm sql-cov` (see the
+  (see the
   [SQL Branch Coverage Guide](https://pgdorm.wergstatt.eu/guide/sql-branch-coverage/) and
   [Ch. 20 · Moby's Test Lab](https://pgdorm.wergstatt.eu/story/20_testing_your_app/)).
 
 ```sh
 # Native pgdorm SQL AST branch coverage (zero-overhead pytest plugin)
 pytest --pgdorm-sql-cov --pgdorm-sql-cov-fail-under=100
-
-# Language-agnostic PostgreSQL wire proxy (built into the single pgdorm wheel)
-pytest --pgdorm-wirecov --wirecov-dsn="$DATABASE_URL" --wirecov-fail-under=90
-pgdorm sql-cov --dsn "$DATABASE_URL" --report term-missing -- ./run_tests.sh
 ```
 
 ```python
@@ -303,5 +269,5 @@ plan.assert_uses_index(dir_idx)
 
 - **New to `pgdorm`?** Start with [First Shift](https://pgdorm.wergstatt.eu/guide/first-shift/) or follow [The Elephant Dormitory](https://pgdorm.wergstatt.eu/story/).
 - **Coming from another ORM or raw SQL?** Check [Coming From Other ORMs](https://pgdorm.wergstatt.eu/guide/coming-from-other-orms/) and [Schema Assimilation](https://pgdorm.wergstatt.eu/assimilation/).
-- **Curious about numbers?** Browse the [8-ORM Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/).
+- **Curious about numbers?** Browse the [4-ORM Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/).
 - **License:** MIT.

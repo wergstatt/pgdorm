@@ -138,5 +138,5 @@ async def enforce_null_safe_uniqueness_and_drop(pool: pg.Pool) -> None:
 
 | Previous | Next |
 | :--- | ---: |
-| [← TypeTable vs. ENUM Evolution](field_notes_type_tables_and_enums.md) | [Views, Functions & Triggers →](21_programmable_postgres.md) |
+| [← TypeTable vs. ENUM Evolution](field_notes_type_tables_and_enums.md) | [Nested Hydration & Graphs →](field_notes_nested_hydration.md) |
 <!-- /dorm:nav -->

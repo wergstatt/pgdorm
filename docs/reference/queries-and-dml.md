@@ -6,24 +6,6 @@ See [Patch & Returning](../story/02_patch_and_returning.md), [Bulk Insert & Upse
 
 ---
 
-## Agent Quick-Reference Cheat Sheet
-
-| Need | Exact `pgdorm` API |
-| :--- | :--- |
-| **Select columns** | `pg.select(Table).columns(Table.a, Table.b)` returns typed `tuple[A, B]` (1–8 cols) or `ResultRow` (9+); add `.into(MyDataclass)` for named hydration. |
-| **Filtering (`.where`)** | Single-argument boolean expression — combine predicates with `&` / `\|` (`.where((Table.a == 1) & (Table.b > 0))`, never `.where(a, b)`). |
-| **Inserts** | `pg.insert(Table).values(Table(...))` — pass a model instance or `pg.Create[Table]` (not bare keyword arguments). |
-| **Aggregates & SQL funcs** | Use built-ins `pg.count()`, `pg.sum(x)`, `pg.avg(x)`, `pg.min(x)`, `pg.max(x)` or `pg.func("date_trunc", "day", T.ts)`. |
-| **Type casts** | `pg.cast(expr, "numeric")` or `expr.cast("text", returns=str)`. |
-| **CTEs & joins** | `c = pg.cte("c", q)`, reference columns with `c.col("id")` (never `c.c.id` / `c["id"]`), run via `pg.with_(c, query=pg.select(c).columns(...))` or `.join_cte(c, on=...)`. |
-| **Pagination** | Prefer keyset pagination; bounded offsets work directly via `.offset(n)` (optional `reason="..."`). |
-| **`ltree` paths** | `col.ltree_ancestor_of(p)` (`@>`), `col.ltree_descendant_of(p)` (`<@`), `col.ltree_match(pat)` (`~`), `col.ltree_concat(p)` (`||`). |
-| **Transactions & locks** | `async with pool.transaction() as tx:` auto-commits or rolls back on error; `await tx.execute(...) -> int`; `await tx.lock(T, mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout="2s")`. |
-| **1-RTT pipelines** | `async with pool.pipeline() as pipe: h = pipe.add(stmt)` then read `h.all()` / `h.one()` *after* the block exits. |
-| **Arrow export** | `import pyarrow as pa; tbl = pa.table(await pool.arrow(query))`. |
-
----
-
 ## SELECT Builders
 
 ### `select` {#select}
@@ -40,7 +22,7 @@ def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
 def select(table: CteTarget | UnnestSource) -> Select[ResultRow]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +36 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +31 more
 <!-- /dorm:sig -->
 
 Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
@@ -58,7 +40,7 @@ def select_expr[T1: PgValue](first: ProjectableExpr[T1], /) -> Select[tuple[T1]]
 def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]: ...
 ```
 
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · +3 more
+Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
 Starts a table-less `SELECT <expr>, ...` query (e.g., `select_expr(now())` or scalar function calls), returning `ResultRow` instances.
@@ -238,7 +220,6 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
     def distinct(self, *on: ColBase | ExprBase) -> Self: ...
     def group_by(self, *items: ColBase | ExprBase | GroupBySpec) -> Self: ...
     def having(self, predicate: Expr[bool]) -> Self: ...
-    def qualify(self, predicate: Expr[bool]) -> Self: ...
     def allow_seq_scan(self, *, reason: str) -> Self: ...
     def offset(self, n: int, *, reason: str | None = None) -> Self: ...
     def seek_after(self, *cursor_vals: SeekCursorVal) -> Self: ...
@@ -306,7 +287,7 @@ Use `.into(Model)` to hydrate into any `@dataclass`, `NamedTuple`, or Pydantic `
 def insert[T: Table](table: type[T]) -> Insert[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +33 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +30 more
 <!-- /dorm:sig -->
 
 Starts a single-row `INSERT INTO <table>` builder.
@@ -456,7 +437,7 @@ def insert_many[T: Table](
 ) -> InsertMany[T]: ...
 ```
 
-Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +19 more
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +18 more
 <!-- /dorm:sig -->
 
 Starts a constant-shape bulk `INSERT` using PostgreSQL `UNNEST(...) WITH ORDINALITY ORDER BY u.ord` so any batch size shares one prepared statement. See [Bulk Insert & Upsert](../story/03_bulk_insert_and_upsert.md).
@@ -513,57 +494,6 @@ class InsertMany[T: Table](_OnConflictMixin[T], Executable[T]):
 
 Bulk `UNNEST`-backed `INSERT` builder.
 
-### `insert_subtype` {#insert_subtype}
-
-<!-- dorm:sig pgdorm:insert_subtype -->
-```python title="signature"
-def insert_subtype[T: Table](table: type[T], **values: PgValue | UnsetType) -> InsertSubtype[T]: ...
-```
-
-Used in: [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md)
-<!-- /dorm:sig -->
-
-Atomically inserts a Class-Table Inheritance (CTI) base row and subtype row in a single 1-RTT writable CTE. See [Inheritance, Payments & Tasks](../story/07_inheritance_payments_tasks.md).
-
-### `InsertSubtype` {#InsertSubtype}
-
-<!-- dorm:sig pgdorm.typing:InsertSubtype -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class InsertSubtype[T: Table](_ReturningMixin[T], Executable[T]):
-    @overload
-    def returning(self, target: type[T], /) -> Returning[T]: ...
-    @overload
-    def returning[T1: PgValue](self, c1: ReturningExpr[T1], /) -> Returning[tuple[T1]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], /
-    ) -> Returning[tuple[T1, T2]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue](
-        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], c3: ReturningExpr[T3], /
-    ) -> Returning[tuple[T1, T2, T3]]: ...
-    @overload
-    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-        self,
-        c1: ReturningExpr[T1],
-        c2: ReturningExpr[T2],
-        c3: ReturningExpr[T3],
-        c4: ReturningExpr[T4],
-        /,
-    ) -> Returning[tuple[T1, T2, T3, T4]]: ...
-    @overload
-    def returning(
-        self, *targets: ColBase | ReturningRefBase | ExprBase
-    ) -> Returning[ResultRow]: ...
-    def tag(self, op_name: str) -> Self: ...
-    def allow_unprobeable(self, *, reason: str) -> Self: ...
-    def timeout(self, duration: float | timedelta) -> Self: ...
-```
-<!-- /dorm:sig -->
-
-Executable 1-RTT CTI subtype insert statement returned by `insert_subtype(...)`.
-
 ### `update` {#update}
 
 <!-- dorm:sig pgdorm:update -->
@@ -571,7 +501,7 @@ Executable 1-RTT CTI subtype insert statement returned by `insert_subtype(...)`.
 def update[T: Table](table: type[T]) -> Update[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +15 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +14 more
 <!-- /dorm:sig -->
 
 Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
@@ -645,7 +575,7 @@ Column assignment pair constructed with `pg.Assign(column=..., value=...)` and p
 def delete[T: Table](table: type[T]) -> Delete[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · +5 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · +4 more
 <!-- /dorm:sig -->
 
 Starts a `DELETE FROM <table>` builder. Raises `UnsafeDmlError` if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
@@ -896,7 +826,7 @@ def cte(
 ) -> WriteCte: ...
 ```
 
-Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Defines a named Common Table Expression (`WITH <name> AS [NOT] MATERIALIZED (...)`). Returns `WriteCte` when wrapping a DML statement (`Insert`/`Update`/`Delete`/`Merge`), or `Cte` for read queries.
@@ -996,7 +926,7 @@ def with_[RetT](
 ) -> WriteWithQuery[RetT]: ...
 ```
 
-Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Attaches one or more CTEs to a main query. Returns `WithQuery[RetT]` (a `ReadQuery`) when all CTEs and `query` are read-only, or `WriteWithQuery[RetT]` (an `Executable`) when any CTE or `query` writes.
@@ -1038,7 +968,7 @@ Data-modifying `WITH ...` query accepted by `Pool` and `Transaction` (statically
 def lateral(subquery: SelectSubquery, *, alias: str) -> LateralSubquery: ...
 ```
 
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Wraps a correlated `Select` as a `LATERAL (...) AS <alias>` join source.
@@ -1259,9 +1189,9 @@ def inspect_coverage(
 Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
-Statically inspects an `Executable` or `PreparedQuery` without touching PostgreSQL, returning its `SqlQueryCoverage` branch plan, shadow `probe_sql`, `probe_timing`, `unprobeable_reason`, and any `.allow_unprobeable(reason=...)` acknowledgement (`unprobeable_ack_reason`). Uses the 562 `pg_proc`-verified PostgreSQL built-in catalog plus registered `@pg.function` metadata to distinguish probeable queries from volatile/side-effecting statements before tests even connect to PostgreSQL.
+Statically inspects an `Executable` or `PreparedQuery` without touching PostgreSQL, returning its `SqlQueryCoverage` branch plan, shadow `probe_sql`, `probe_timing`, `unprobeable_reason`, and any `.allow_unprobeable(reason=...)` acknowledgement (`unprobeable_ack_reason`). Uses the 562 `pg_proc`-verified PostgreSQL built-in catalog to distinguish probeable queries from volatile/side-effecting statements before tests even connect to PostgreSQL.
 
-Every query and DML builder (`Select`, `Insert`, `InsertMany`, `InsertFromSelect`, `InsertSubtype`, `Update`, `Delete`, `Merge`, `Returning`, `SetOp`, `WithQuery`) also exposes `.allow_unprobeable(reason="...")` to explicitly acknowledge statements that cannot be shadow-probed (such as `SKIP LOCKED`, writable CTEs, or volatile functions) when enforcing `--pgdorm-sql-cov-fail-on-unprobeable` / `--fail-on-unprobeable`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+Every query and DML builder (`Select`, `Insert`, `InsertMany`, `InsertFromSelect`, `Update`, `Delete`, `Merge`, `Returning`, `SetOp`, `WithQuery`) also exposes `.allow_unprobeable(reason="...")` to explicitly acknowledge statements that cannot be shadow-probed (such as `SKIP LOCKED`, writable CTEs, or volatile functions) when enforcing `--pgdorm-sql-cov-fail-on-unprobeable` / `--fail-on-unprobeable`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ### `CompiledQuery` {#CompiledQuery}
 
@@ -1378,7 +1308,7 @@ Base type for read-only queries (`Select`, `SetOp`, `WithQuery`, `ReadBoundQuery
 type ResultRow = tuple[PgValue, ...]
 ```
 
-Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Lightweight projected row returned by `.columns(...)`, `select_expr(...)`, and custom `RETURNING` projections. Supports both positional indexing and attribute/key access.

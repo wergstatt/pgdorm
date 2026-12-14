@@ -1,6 +1,6 @@
 # Cloud & Managed Postgres
 
-`pgdorm` is **all-in on modern PostgreSQL**. Every managed, serverless, and lakehouse-attached PostgreSQL service that runs genuine upstream PostgreSQL works natively — including 1-RTT pipelining, `UNNEST WITH ORDINALITY`, `RETURNING OLD/NEW`, `MERGE`, `uuidv7()`, `WITHOUT OVERLAPS`, Row-Level Security, Arrow `COPY BINARY`, and online migrations.
+`pgdorm` is **all-in on modern PostgreSQL**. Every managed, serverless, and lakehouse-attached PostgreSQL service that runs genuine upstream PostgreSQL works natively — including 1-RTT pipelining, `UNNEST WITH ORDINALITY`, `RETURNING OLD/NEW`, `MERGE`, `uuidv7()`, `WITHOUT OVERLAPS`, Row-Level Security, and online migrations.
 
 Because `pgdorm-wire` speaks the PostgreSQL v3 binary protocol directly in Rust, cloud compatibility comes down to two things:
 
@@ -63,7 +63,7 @@ All of these run genuine upstream PostgreSQL backends (some with decoupled stora
 > [!WARNING]
 > **All-in on genuine PostgreSQL**
 >
-> `pgdorm` intentionally does **not** support PostgreSQL wire-protocol emulators such as **CockroachDB**, **Amazon Aurora DSQL**, or **Google Cloud Spanner (PGAdapter)**. Supporting them would require giving up core `pgdorm` guarantees: FK-enforced joins (`JOIN USING`), range types and `TemporalPrimaryKey` (`WITHOUT OVERLAPS` / `btree_gist`, which also requires `btree_gist` to be installable/allow-listed on managed services), `pg_temp` staging + `MERGE`, binary `COPY` Arrow transfers, `pg_catalog` online migrations, and `RETURNING OLD/NEW`.
+> `pgdorm` intentionally does **not** support PostgreSQL wire-protocol emulators such as **CockroachDB**, **Amazon Aurora DSQL**, or **Google Cloud Spanner (PGAdapter)**. Supporting them would require giving up core `pgdorm` guarantees: FK-enforced joins (`JOIN USING`), range types and `TemporalUnique` (`WITHOUT OVERLAPS` / `btree_gist`, which also requires `btree_gist` to be installable/allow-listed on managed services), `pg_temp` staging + `MERGE`, `pg_catalog` online migrations, and `RETURNING OLD/NEW`.
 
 ---
 
@@ -95,15 +95,17 @@ async def lakebase_oauth_token() -> str:
 pool = await pg.Pool.connect(
     "postgresql://service_principal@instance.database.azuredatabricks.net/app"
     "?sslmode=verify-full&sslrootcert=system",
-    password=lakebase_oauth_token,
-    max_lifetime=2700.0,  # recycle connections before 60-minute OAuth expiry
+    config=pg.PoolConfig(
+        password=lakebase_oauth_token,
+        max_lifetime=2700.0,  # recycle connections before 60-minute OAuth expiry
+    ),
 )
 ```
 <!-- /dorm:test-code -->
 
 ### AWS RDS, Aurora & RDS Proxy (with IAM Auth)
 
-`Pool.connect(..., password=callable)` invokes your sync or async token generator every time a new physical connection is opened — no AWS SDK dependency is required inside `pgdorm`:
+`Pool.connect(..., config=pg.PoolConfig(password=callable))` invokes your sync or async token generator every time a new physical connection is opened — no AWS SDK dependency is required inside `pgdorm`:
 
 <!-- dorm:foreign reason="AWS boto3 IAM token generator (third-party AWS SDK)" -->
 ```python
@@ -127,18 +129,19 @@ pool = await pg.Pool.connect(
     "postgresql://app_iam@writer.rds.amazonaws.com,reader.rds.amazonaws.com/dorm"
     "?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem"
     "&target_session_attrs=read-write&connect_timeout=5",
-    password=rds_iam_token,
-    max_lifetime=600.0,  # rotate before 15-minute IAM token TTL
+    config=pg.PoolConfig(
+        password=rds_iam_token,
+        max_lifetime=600.0,  # rotate before 15-minute IAM token TTL
+    ),
 )
 
 # Behind AWS RDS Proxy: avoid backend pinning by disabling named prepared statements
 proxy_pool = await pg.Pool.connect(
     "postgresql://app_iam@dorm-proxy.proxy-abc.eu-central-1.rds.amazonaws.com/dorm"
     "?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem",
-    password=rds_iam_token,
     pool_mode=pg.enums.PoolMode.TRANSACTION,
     prepared_statements=False,
-    max_lifetime=600.0,
+    config=pg.PoolConfig(password=rds_iam_token, max_lifetime=600.0),
 )
 ```
 <!-- /dorm:test-code -->
@@ -163,8 +166,7 @@ pool = await pg.Pool.connect(
     "postgresql://app@10.20.0.5:5432/dorm"
     "?sslmode=verify-ca&sslrootcert=/certs/server-ca.pem"
     "&sslcert=/certs/client-cert.pem&sslkey=/certs/client-key.pem",
-    password=fetch_gcp_iam_token,
-    max_lifetime=2700.0,
+    config=pg.PoolConfig(password=fetch_gcp_iam_token, max_lifetime=2700.0),
 )
 ```
 <!-- /dorm:test-code -->
@@ -176,9 +178,8 @@ pool = await pg.Pool.connect(
 pool = await pg.Pool.connect(
     "postgresql://app_aad@dorm.postgres.database.azure.com:5432/dorm"
     "?sslmode=verify-full&sslrootcert=system",
-    password=fetch_entra_id_token,
     pool_mode=pg.enums.PoolMode.TRANSACTION,  # when using built-in PgBouncer on port 6432
-    max_lifetime=2700.0,
+    config=pg.PoolConfig(password=fetch_entra_id_token, max_lifetime=2700.0),
 )
 ```
 <!-- /dorm:test-code -->
@@ -190,7 +191,7 @@ pool = await pg.Pool.connect(
 pool = await pg.Pool.connect(
     "postgresql://app_user:secret@host.snowflake.postgres.example:5432/app"
     "?sslmode=verify-full&sslrootcert=system&connect_timeout=10",
-    pool_mode=pg.enums.PoolMode.DIRECT,  # switch to "transaction" on pooled endpoints
+    pool_mode=pg.enums.PoolMode.DIRECT,  # switch to TRANSACTION on pooled endpoints
 )
 ```
 <!-- /dorm:test-code -->

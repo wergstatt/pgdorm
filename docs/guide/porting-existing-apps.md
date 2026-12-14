@@ -32,7 +32,7 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
 | Path | When to choose it | Schema change? |
 | :--- | :--- | :--- |
 | **A. `TypeTable` + `IntEnum`** *(recommended long-term)* | You want FK-enforced lookup values, compact `int4` storage, and lock-free code renames | Expand-contract backfill from `varchar` → `int4` FK |
-| **B. `Col[str]` + `pg.Check` / `pgm.legacy_check`** | Fast zero-downtime transitional bridge while porting application code | None (keeps existing `varchar` column intact) |
+| **B. `Col[str]` + `pg.Check`** | Fast zero-downtime transitional bridge while porting application code | None (keeps existing `varchar` column intact) |
 | **C. `Annotated[str, pg.CustomType(pg_type="...")]`** | Existing native PostgreSQL `CREATE TYPE ... AS ENUM` kept as-is during assimilation | None (keeps existing enum type intact) |
 
 ---
@@ -41,7 +41,7 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
 
 `pg.Table` models use `__slots__` and have **no `__dict__`**, no lazy relationship descriptors (`user.orders`), and no hidden session state:
 
-- **1:N navigation (`user.orders`)**: replace with `pool.split_load(...)` (2 RTTs, zero N+1) and wrap `(parent, children)` in a frozen `@dataclass(frozen=True, kw_only=True, slots=True)` or return a typed tuple.
+- **1:N navigation (`user.orders`)**: replace with `Select.include(Order, alias="orders").into(UserWithOrders)` (1 RTT, zero N+1) and hydrate straight into a frozen `@dataclass(frozen=True, kw_only=True, slots=True)` or Pydantic DTO.
 - **N:1 / 1:1 navigation (`order.user`)**: project straight into a nested dataclass DTO via `Select.into(OrderCard)` in **1 RTT** (see [Field Note 3](../story/field_notes_nested_hydration.md)).
 - **Computed `@property` & pure methods**: work identically on `pg.Table` subclasses as long as they only read declared columns (no ad-hoc `self._cache = ...` attributes).
 - **Custom constructors (`__init__`)**: prefer `@classmethod def new(...) -> Self:` factory methods so `pgdorm`'s slot hydration constructor stays untouched.
@@ -49,50 +49,47 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#port_slotted_models -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · port_slotted_models"
 @dataclass(frozen=True, kw_only=True, slots=True)
+class ReviewBrief:
+    guest_review_id: int
+    title: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class GuestWithReviews:
-    guest: Guest
-    reviews: list[GuestReview]
+    guest_id: int
+    email: str
+    reviews: list[ReviewBrief]
 
 
 async def load_guests_with_reviews(pool: pg.Pool) -> list[GuestWithReviews]:
-    # Replaces `guest.reviews` lazy attributes: 2 RTTs total, zero N+1, zero __dict__.
-    reviews_rel = pg.SplitRelation(
-        name="reviews",
-        child_table=GuestReview,
-        child_fk=GuestReview.guest_id,
-        parent_key=Guest.guest_id,
-        order_by=(GuestReview.guest_review_id.asc(),),
+    # Replaces `guest.reviews` lazy attributes: 1 RTT total, zero N+1, zero __dict__.
+    return await pool.all(
+        pg.select(Guest)
+        .include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
+        .order_by(Guest.guest_id.asc())
+        .into(GuestWithReviews)
     )
-    bundle = await pool.split_load(
-        pg.select(Guest).order_by(Guest.guest_id.asc()),
-        relations=(reviews_rel,),
-    )
-    return [
-        GuestWithReviews(guest=g, reviews=bundle.for_parent(reviews_rel, g.guest_id))
-        for g in bundle.parents
-    ]
 ```
 <!-- /dorm:test-code -->
 
 ---
 
-## 4. Zero-Downtime Cutover, Retiring Legacy Migrations & Rollback
+## 4. Zero-Downtime Cutover & Retiring Legacy Migrations
 
-Phase 2 assimilation renames (`accounts` → `account`, `id` → `account_id`) immediately break any legacy app still querying the old names. Follow this safe sequence:
+Adopt an existing database schema-by-schema so legacy services keep running untouched while new services build cleanly on `pgdorm`:
 
-1. **Audit & scaffold**: run `pgdorm adopt audit --json` followed by `pgdorm adopt scaffold --out app/models.py` to generate opinionated `pgdorm` models and an `ADOPTION_MAP`.
-2. **Port application code incrementally**: switch endpoints/workers over to `pgdorm` (see [Coming From Another ORM?](coming-from-other-orms.md) for QuerySet/Session translations).
+1. **Isolate owned schemas**: place new `pgdorm` tables in a dedicated schema (for example `schema="billing"`), pass `schemas=("billing",)` to `pgm.MigrationApp`, and declare any legacy tables referenced by foreign keys as `read_only=True` stubs (see [Adopting Existing Databases](../assimilation/index.md)).
+2. **Port application code incrementally**: switch endpoints and workers over to `pgdorm` (see [Coming From Another ORM?](coming-from-other-orms.md) for QuerySet/Session translations).
 3. **Retire legacy migration ownership**:
-   - Keep `--ignore-table alembic_version` / `--ignore-table django_migrations` in `MigrationApp(ignore_tables=...)`.
+   - Keep `ignore_tables=("alembic_version",)` or `("django_migrations",)` in `pgm.MigrationPolicy(ignore_tables=...)`.
    - Record a `pgm.baseline_schema(pool, TABLES, title="baseline")` snapshot in `_pgdorm.migration`.
    - Remove `alembic upgrade` / `manage.py migrate` from your deploy pipeline so two migration tools can never race on the same schema.
-4. **Assimilate in a cutover window (or via compatibility views)**: once no legacy writers remain, run `apply_adoption.py` (see [Assimilation Playbook Step 5](../assimilation/index.md)) and verify `pgdorm drift` + `pgdorm status`.
-5. **Rollback plan**: take a logical/snapshot backup before Phase 2 renames; because Phase 2 runs in a single atomic transaction, any error rolls back cleanly with zero partial renames, and Phase 4 online `CONCURRENTLY` indexes are purely additive (never breaking old code).
+4. **Verify drift, status, and lock safety**: run `pgdorm status`, `pgdorm drift`, and `pgdorm plan` in CI on every PR before promoting changes to production.
 
 <!-- dorm:nav -->
 ---
 
 | Previous | Next |
 | :--- | ---: |
-| [← Field-Tested Patterns](../assimilation/field-patterns.md) | [Deal Breakers & Matrix →](../assimilation/deal-breakers.md) |
+| [← Adopting Existing Databases](../assimilation/index.md) | [Coming From Another ORM? →](coming-from-other-orms.md) |
 <!-- /dorm:nav -->
