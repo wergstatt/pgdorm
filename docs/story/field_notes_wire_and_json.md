@@ -20,20 +20,18 @@
 When your Python code needs domain objects, `pool.all(Guest)` uses **Direct Slot Hydration**: Rust decodes PostgreSQL v3 binary `DataRow` frames directly into CPython `__slots__` descriptors (`tp_alloc` + `Py_tp_descr_set`), with zero `__dict__` allocation (~380 B/row, 1 RTT). When a caller only needs a few fields, `.into(GuestBadgeRow)` projects and hydrates just those columns directly into a compact `@dataclass(frozen=True, slots=True)`:
 
 <!-- dorm:code wire_slots_and_json_modes#slot_hydration_and_compact_models -->
-```python title="examples/wire_slots_and_json_modes.py · slot_hydration_and_compact_models" hl_lines="8 14"
+```python title="examples/wire_slots_and_json_modes.py · slot_hydration_and_compact_models" hl_lines="10 12"
 async def slot_hydration_and_compact_models(pool: pg.Pool) -> None:
-    # 1. Direct Slot Hydration: Rust decodes PG v3 binary DataRow frames directly into
-    #    __slots__ descriptors (zero __dict__, ~380 B/row, 1 RTT).
-    async with pool.trace() as tr_slots:
-        guests = await pool.all(pg.select(Guest).order_by(Guest.guest_id.asc()))
+    # Direct Slot Hydration + narrow __slots__ DTO projection pipelined together in 1 RTT.
+    async with pool.trace() as tr_slots, pool.pipeline() as pipe:
+        h_guests = pipe.add(pg.select(Guest).order_by(Guest.guest_id.asc()))
+        h_badges = pipe.add(pg.select(Guest).order_by(Guest.guest_id.asc()).into(GuestBadgeRow))
+    guests = h_guests.all()
+    badges = h_badges.all()
     has_dict = any(hasattr(g, "__dict__") for g in guests)
     print(f"slots ({tr_slots.rtts} RTT, __dict__={has_dict}): {len(guests)} guests")
     # => slots (1 RTT, __dict__=False): 5 guests
-
-    # 2. Narrow __slots__ dataclass projection hydrates only the columns needed in 1 RTT.
-    async with pool.trace() as tr_dto:
-        badges = await pool.all(pg.select(Guest).order_by(Guest.guest_id.asc()).into(GuestBadgeRow))
-    print(f"dto ({tr_dto.rtts} RTT): {len(badges)} rows x 3 cols")
+    print(f"dto ({tr_slots.rtts} RTT): {len(badges)} rows x 3 cols")
     # => dto (1 RTT): 5 rows x 3 cols
 ```
 <!-- /dorm:code -->

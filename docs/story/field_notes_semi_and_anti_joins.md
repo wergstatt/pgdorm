@@ -66,7 +66,7 @@ Look at the exact SQL `pgdorm` emits for a filtered `semi_join` and a self-refer
 <!-- dorm:sql semi_and_anti_joins match="WHERE EXISTS (" -->
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/semi_and_anti_joins.sql
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE EXISTS (
   SELECT 1

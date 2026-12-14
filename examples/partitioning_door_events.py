@@ -142,12 +142,6 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
         )
     await pool.execute(
         pg.insert_many(
-            SecurityShift,
-            [SecurityShift(shift_code="NIGHT"), SecurityShift(shift_code="DAY")],
-        )
-    )
-    await pool.execute(
-        pg.insert_many(
             SecurityAlert,
             [
                 SecurityAlert(
@@ -197,6 +191,12 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
 
 async def setup(pool: pg.Pool) -> tuple[int, list[int], list[int]]:
     await pool.create_all(*ACT4_TABLES)
+    await pool.execute(
+        pg.insert_many(
+            SecurityShift,
+            [SecurityShift(shift_code="NIGHT"), SecurityShift(shift_code="DAY")],
+        )
+    )
     dorm, rooms, guests = await seed_lisbon_dorm(pool)
     return dorm.dormitory_id, [r.room_id for r in rooms], [g.guest_id for g in guests]
 

@@ -37,7 +37,7 @@ COMMIT
 
 -- flush 7 · 1 RTT
 -- [1] → 1 row
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE guest_id = $1
 
@@ -58,35 +58,15 @@ COMMIT
 -- [1]
 BEGIN
 -- [2] → 1 row
-WITH _pgdorm_cti_0 AS (
-  INSERT INTO ops.task (task_kind_type_id, room_id, summary, claimed_by, done)
-  VALUES ($1, $2, $3, $4, $5)
-  RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done
-), _pgdorm_cti_1 AS (
-  INSERT INTO ops.cleaning_task (task_id, task_kind_type_id, extra_towels, peanut_refill_kg)
-  SELECT task_id, task_kind_type_id, $6, $7
-  FROM _pgdorm_cti_0
-  RETURNING task_id, task_kind_type_id, extra_towels, peanut_refill_kg
-)
-SELECT _pgdorm_cti_1.task_id, _pgdorm_cti_1.task_kind_type_id, _pgdorm_cti_0.room_id, _pgdorm_cti_0.summary, _pgdorm_cti_0.claimed_by, _pgdorm_cti_0.done, _pgdorm_cti_1.extra_towels, _pgdorm_cti_1.peanut_refill_kg
-FROM _pgdorm_cti_0
-JOIN _pgdorm_cti_1 USING (task_id)
+INSERT INTO ops.task (task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg
 
 -- flush 11 · 1 RTT
 -- [1] → 1 row
-WITH _pgdorm_cti_0 AS (
-  INSERT INTO ops.task (task_kind_type_id, room_id, summary, claimed_by, done)
-  VALUES ($1, $2, $3, $4, $5)
-  RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done
-), _pgdorm_cti_1 AS (
-  INSERT INTO ops.cleaning_task (task_id, task_kind_type_id, extra_towels, peanut_refill_kg)
-  SELECT task_id, task_kind_type_id, $6, $7
-  FROM _pgdorm_cti_0
-  RETURNING task_id, task_kind_type_id, extra_towels, peanut_refill_kg
-)
-SELECT _pgdorm_cti_1.task_id, _pgdorm_cti_1.task_kind_type_id, _pgdorm_cti_0.room_id, _pgdorm_cti_0.summary, _pgdorm_cti_0.claimed_by, _pgdorm_cti_0.done, _pgdorm_cti_1.extra_towels, _pgdorm_cti_1.peanut_refill_kg
-FROM _pgdorm_cti_0
-JOIN _pgdorm_cti_1 USING (task_id)
+INSERT INTO ops.task (task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg
 
 -- flush 12 · 1 RTT
 -- [1] → 1 row
@@ -110,7 +90,7 @@ ROLLBACK
 -- [1]
 BEGIN
 -- [2] → 1 row
-SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
+SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg, requires_welder, parts_cost
 FROM ops.task
 WHERE claimed_by IS NULL AND done IS FALSE
 ORDER BY task_id ASC
@@ -122,13 +102,13 @@ FOR UPDATE SKIP LOCKED
 UPDATE ops.task
 SET claimed_by = $1
 WHERE task_id = $2
-RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done
+RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg, requires_welder, parts_cost
 
 -- flush 18 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
-SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
+SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg, requires_welder, parts_cost
 FROM ops.task
 WHERE claimed_by IS NULL AND done IS FALSE
 ORDER BY task_id ASC
@@ -140,11 +120,11 @@ FOR UPDATE SKIP LOCKED
 UPDATE ops.task
 SET claimed_by = $1
 WHERE task_id = $2
-RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done
+RETURNING task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg, requires_welder, parts_cost
 
 -- flush 20 · 1 RTT
 -- [1]
-SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done
+SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg, requires_welder, parts_cost
 FROM ops.task
 WHERE claimed_by IS NULL AND done IS FALSE
 ORDER BY task_id ASC

@@ -168,7 +168,7 @@ Pass `BOOKING_QUERY.into(BookingDetail)` to `pool.all(...)` for **1-RTT** nested
 
 <!-- dorm:wire nested_hydration_and_graphs -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 8 statements in 5 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 4 statements in 4 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -190,27 +190,23 @@ JOIN desk.payment USING (booking_id)
 WHERE booking.reference_code = $1;
 -- → 6 rows
 
--- ── round trip 3 · 2 statements pipelined ──
-BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
-SELECT booking_id, dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code, created_at, updated_at
+-- ── round trip 3 ──
+SELECT booking.booking_id, booking.reference_code, _inc_charges.items, _inc_payments.items
 FROM desk.booking
-ORDER BY reference_code ASC;
+LEFT JOIN LATERAL (
+  SELECT coalesce(jsonb_agg(jsonb_build_array(charge.charge_id, cast(charge.amount AS TEXT)) ORDER BY charge.charge_id ASC), jsonb_build_array()) AS items
+  FROM desk.charge AS charge
+  WHERE charge.booking_id = booking.booking_id
+) AS _inc_charges ON TRUE
+LEFT JOIN LATERAL (
+  SELECT coalesce(jsonb_agg(jsonb_build_array(payment.payment_id, cast(payment.amount AS TEXT)) ORDER BY payment.payment_id ASC), jsonb_build_array()) AS items
+  FROM desk.payment AS payment
+  WHERE payment.booking_id = booking.booking_id
+) AS _inc_payments ON TRUE
+ORDER BY booking.reference_code ASC;
 -- → 2 rows
 
--- ── round trip 4 · 3 statements pipelined ──
-SELECT charge_id, booking_id, charge_kind_type_id, description, quantity, unit_price, amount
-FROM desk.charge
-WHERE booking_id = ANY($1)
-ORDER BY charge_id ASC;
--- → 4 rows
-SELECT payment_id, payment_method_type_id, booking_id, amount, paid_at, card_last4, iban, voucher_code
-FROM desk.payment
-WHERE booking_id = ANY($1)
-ORDER BY payment_id ASC;
--- → 2 rows
-COMMIT;
-
--- ── round trip 5 ──
+-- ── round trip 4 ──
 SELECT reference_code
 FROM desk.booking
 ORDER BY reference_code ASC;

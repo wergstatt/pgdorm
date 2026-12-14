@@ -198,8 +198,8 @@ async def verify_fastapi_lifecycle(
 
 ```sql
 -- ── round trip 1 ──
-INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING guest_id, email, full_name;
 -- → 1 row
 
@@ -243,14 +243,14 @@ VALUES ($1, $2, $3, $4);
 -- → 1 affected
 
 -- ── round trip 8 ──
-SELECT booking.booking_id, booking.dormitory_id, booking.primary_guest_id, booking.booking_status_type_id, booking.booking_channel_type_id, booking.stay, booking.reference_code, booking.created_at, booking.updated_at, dormitory.dormitory_id, dormitory.region_id, dormitory.code, dormitory.name, dormitory.city, dormitory.country, dormitory.timezone, dormitory.check_in, dormitory.check_out, dormitory.city_tax, dormitory.opened_on, lead.guest_id, lead.public_id, lead.email, lead.first_name, lead.last_name, lead.full_name, lead.species_type_id, lead.phone, lead.country, lead.birth_date, lead.loyalty_tier_type_id, lead.peanut_points, lead.preferences, lead.marketing_opt_in, lead.created_at, room.room_id, room.dormitory_id, room.number, room.floor, room.room_category_type_id, room.max_weight_kg, room.max_guests, room.amenities, room.out_of_service, _inc_companions.items, _inc_payments.items
+SELECT booking.booking_id, booking.dormitory_id, booking.primary_guest_id, booking.booking_status_type_id, booking.booking_channel_type_id, booking.stay, booking.reference_code, booking.created_at, booking.updated_at, dormitory.dormitory_id, dormitory.region_id, dormitory.code, dormitory.name, dormitory.city, dormitory.country, dormitory.timezone, dormitory.check_in, dormitory.check_out, dormitory.city_tax, dormitory.opened_on, lead.guest_id, lead.public_id, lead.email, lead.first_name, lead.last_name, lead.full_name, lead.species_type_id, lead.phone, lead.country, lead.birth_date, lead.loyalty_tier_type_id, lead.peanut_points, lead.reinforced_floor, lead.extra_peanuts, lead.mud_bath_access, lead.pillow, lead.marketing_opt_in, lead.created_at, room.room_id, room.dormitory_id, room.number, room.floor, room.room_category_type_id, room.max_weight_kg, room.max_guests, room.amenities, room.out_of_service, _inc_companions.items, _inc_payments.items
 FROM desk.booking
 JOIN core.dormitory USING (dormitory_id)
 JOIN desk.guest AS lead ON booking.primary_guest_id = lead.guest_id
 LEFT JOIN desk.room_assignment USING (booking_id)
 LEFT JOIN ops.room USING (room_id)
 LEFT JOIN LATERAL (
-  SELECT coalesce(jsonb_agg(jsonb_build_array(guest.guest_id, guest.public_id, guest.email, guest.first_name, guest.last_name, guest.full_name, guest.species_type_id, guest.phone, guest.country, guest.birth_date, guest.loyalty_tier_type_id, guest.peanut_points, guest.preferences, guest.marketing_opt_in, guest.created_at) ORDER BY guest.first_name ASC), jsonb_build_array()) AS items
+  SELECT coalesce(jsonb_agg(jsonb_build_array(guest.guest_id, guest.public_id, guest.email, guest.first_name, guest.last_name, guest.full_name, guest.species_type_id, guest.phone, guest.country, guest.birth_date, guest.loyalty_tier_type_id, guest.peanut_points, guest.reinforced_floor, guest.extra_peanuts, guest.mud_bath_access, guest.pillow, guest.marketing_opt_in, guest.created_at) ORDER BY guest.first_name ASC), jsonb_build_array()) AS items
   FROM desk.booking_guest AS booking_guest
   JOIN desk.guest USING (guest_id)
   WHERE booking_guest.booking_id = booking.booking_id
@@ -264,14 +264,14 @@ ORDER BY booking.reference_code ASC;
 -- → 2 rows
 
 -- ── round trip 9 ──
-SELECT booking.booking_id, booking.dormitory_id, booking.primary_guest_id, booking.booking_status_type_id, booking.booking_channel_type_id, booking.stay, booking.reference_code, booking.created_at, booking.updated_at, dormitory.dormitory_id, dormitory.region_id, dormitory.code, dormitory.name, dormitory.city, dormitory.country, dormitory.timezone, dormitory.check_in, dormitory.check_out, dormitory.city_tax, dormitory.opened_on, lead.guest_id, lead.public_id, lead.email, lead.first_name, lead.last_name, lead.full_name, lead.species_type_id, lead.phone, lead.country, lead.birth_date, lead.loyalty_tier_type_id, lead.peanut_points, lead.preferences, lead.marketing_opt_in, lead.created_at, room.room_id, room.dormitory_id, room.number, room.floor, room.room_category_type_id, room.max_weight_kg, room.max_guests, room.amenities, room.out_of_service, _inc_companions.items, _inc_payments.items
+SELECT booking.booking_id, booking.dormitory_id, booking.primary_guest_id, booking.booking_status_type_id, booking.booking_channel_type_id, booking.stay, booking.reference_code, booking.created_at, booking.updated_at, dormitory.dormitory_id, dormitory.region_id, dormitory.code, dormitory.name, dormitory.city, dormitory.country, dormitory.timezone, dormitory.check_in, dormitory.check_out, dormitory.city_tax, dormitory.opened_on, lead.guest_id, lead.public_id, lead.email, lead.first_name, lead.last_name, lead.full_name, lead.species_type_id, lead.phone, lead.country, lead.birth_date, lead.loyalty_tier_type_id, lead.peanut_points, lead.reinforced_floor, lead.extra_peanuts, lead.mud_bath_access, lead.pillow, lead.marketing_opt_in, lead.created_at, room.room_id, room.dormitory_id, room.number, room.floor, room.room_category_type_id, room.max_weight_kg, room.max_guests, room.amenities, room.out_of_service, _inc_companions.items, _inc_payments.items
 FROM desk.booking
 JOIN core.dormitory USING (dormitory_id)
 JOIN desk.guest AS lead ON booking.primary_guest_id = lead.guest_id
 LEFT JOIN desk.room_assignment USING (booking_id)
 LEFT JOIN ops.room USING (room_id)
 LEFT JOIN LATERAL (
-  SELECT coalesce(jsonb_agg(jsonb_build_array(guest.guest_id, guest.public_id, guest.email, guest.first_name, guest.last_name, guest.full_name, guest.species_type_id, guest.phone, guest.country, guest.birth_date, guest.loyalty_tier_type_id, guest.peanut_points, guest.preferences, guest.marketing_opt_in, guest.created_at) ORDER BY guest.first_name ASC), jsonb_build_array()) AS items
+  SELECT coalesce(jsonb_agg(jsonb_build_array(guest.guest_id, guest.public_id, guest.email, guest.first_name, guest.last_name, guest.full_name, guest.species_type_id, guest.phone, guest.country, guest.birth_date, guest.loyalty_tier_type_id, guest.peanut_points, guest.reinforced_floor, guest.extra_peanuts, guest.mud_bath_access, guest.pillow, guest.marketing_opt_in, guest.created_at) ORDER BY guest.first_name ASC), jsonb_build_array()) AS items
   FROM desk.booking_guest AS booking_guest
   JOIN desk.guest USING (guest_id)
   WHERE booking_guest.booking_id = booking.booking_id

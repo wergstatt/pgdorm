@@ -60,7 +60,7 @@ class BookingDetail(BaseModel):
 <details class="contender" data-label="100% SQL Branch Coverage" markdown="1">
 <summary>100% SQL Branch Coverage</summary>
 
-Prove every `WHERE`, `CASE`, `COALESCE`, `NULLIF`, `LEFT JOIN`, and DML branch ran inside live PostgreSQL with `pytest --pgdorm-sql-cov` or built-in `--pgdorm-wirecov` — [SQL Branch Coverage](guide/sql-branch-coverage.md).
+Prove every `WHERE`, `CASE`, `COALESCE`, `NULLIF`, `LEFT JOIN`, and DML branch ran inside live PostgreSQL with `pytest --pgdorm-sql-cov` — [SQL Branch Coverage](guide/sql-branch-coverage.md).
 
 <!-- dorm:code sql_branch_coverage#merge_and_enforce_reports -->
 ```python title="examples/sql_branch_coverage.py · merge_and_enforce_reports" hl_lines="17 18 19 20 21 22 23 24 25 26"
@@ -182,7 +182,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**44** runnable programs · **301** outputs verified on every test run · **4,728** SQL statements captured live from PostgreSQL
+**44** runnable programs · **301** outputs verified on every test run · **3,112** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.

@@ -3,11 +3,10 @@
   GuestReview(
     guest_review_id: int = 1,
     guest_id: int = 1,
-    title: str = 'PG 18 JSONB & Virtual Columns',
+    title: str = 'PG 18 Virtual Columns & Mixins',
     body: str = 'Spacious reinforced floor',
     score: Decimal = Decimal('9.5'),
     featured: bool = False,
-    meta: dict = {'tags': ['pg18', 'rust'], 'views': 100, 'region': 'eu-central'},
     created_at: datetime = <datetime(UTC)>,
   )
 # ---

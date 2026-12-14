@@ -27,18 +27,16 @@ class GuestBadgeRow:
 
 
 async def slot_hydration_and_compact_models(pool: pg.Pool) -> None:
-    # 1. Direct Slot Hydration: Rust decodes PG v3 binary DataRow frames directly into
-    #    __slots__ descriptors (zero __dict__, ~380 B/row, 1 RTT).
-    async with pool.trace() as tr_slots:
-        guests = await pool.all(pg.select(Guest).order_by(Guest.guest_id.asc()))
+    # Direct Slot Hydration + narrow __slots__ DTO projection pipelined together in 1 RTT.
+    async with pool.trace() as tr_slots, pool.pipeline() as pipe:
+        h_guests = pipe.add(pg.select(Guest).order_by(Guest.guest_id.asc()))
+        h_badges = pipe.add(pg.select(Guest).order_by(Guest.guest_id.asc()).into(GuestBadgeRow))
+    guests = h_guests.all()
+    badges = h_badges.all()
     has_dict = any(hasattr(g, "__dict__") for g in guests)
     print(f"slots ({tr_slots.rtts} RTT, __dict__={has_dict}): {len(guests)} guests")
     # => slots (1 RTT, __dict__=False): 5 guests
-
-    # 2. Narrow __slots__ dataclass projection hydrates only the columns needed in 1 RTT.
-    async with pool.trace() as tr_dto:
-        badges = await pool.all(pg.select(Guest).order_by(Guest.guest_id.asc()).into(GuestBadgeRow))
-    print(f"dto ({tr_dto.rtts} RTT): {len(badges)} rows x 3 cols")
+    print(f"dto ({tr_slots.rtts} RTT): {len(badges)} rows x 3 cols")
     # => dto (1 RTT): 5 rows x 3 cols
 
 

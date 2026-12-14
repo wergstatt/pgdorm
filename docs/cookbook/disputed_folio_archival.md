@@ -173,7 +173,7 @@ async def archive_disputed_reviews(pool: pg.Pool, dorm: Dormitory, booking: Book
 
 <!-- dorm:wire cookbook_disputed_folio_archival -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 9 statements in 7 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 8 statements in 5 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -200,22 +200,18 @@ WHERE score < $1;
 -- ── round trip 4 ──
 COMMIT;
 
--- ── round trip 5 ──
-DELETE FROM desk.guest_review_archive
-WHERE guest_review_archive_id = $1;
--- ✗ PostgreSQL rejected this round trip: SQLSTATE 23001
-
--- ── round trip 6 ──
-REFRESH MATERIALIZED VIEW CONCURRENTLY desk.dormitory_revenue;
-
--- ── round trip 7 · 2 statements pipelined ──
-SELECT dormitory_id, booking_count
-FROM desk.dormitory_headcount
+-- ── round trip 5 · 3 statements pipelined ──
+SELECT count(*)
+FROM desk.booking
 WHERE dormitory_id = $1;
 -- → 1 row
-SELECT dormitory_id, payment_count, total_revenue
-FROM desk.dormitory_revenue
-WHERE dormitory_id = $1;
+SELECT sum(payment.amount)
+FROM desk.payment
+JOIN desk.booking USING (booking_id)
+WHERE booking.dormitory_id = $1;
+-- → 1 row
+SELECT count(*)
+FROM desk.guest_review;
 -- → 1 row
 ```
 

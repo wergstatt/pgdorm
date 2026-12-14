@@ -21,29 +21,29 @@ SCHEMA = "ex_column_types_and_ddl"
 
 
 async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
-    # create_all seeds every TypeTable idempotently so SQL users see codes, not bare ints.
-    species_rows = await pool.all(pg.select(SpeciesType).order_by(SpeciesType.pk.asc()))
+    # create_all seeds every TypeTable idempotently; LowerEmail normalizes addresses on bind & read.
+    async with pool.pipeline() as pipe:
+        h_species = pipe.add(pg.select(SpeciesType).order_by(SpeciesType.pk.asc()))
+        h_bram = pipe.add(
+            pg.insert(Guest)
+            .values(
+                Guest(
+                    email="  Bram.Tundra@Pleistocene.ORG ",
+                    first_name="Bram",
+                    last_name="Pleistocene",
+                    species_type_id=Species.MAMMOTH,
+                    birth_date=date(1998, 12, 1),
+                    reinforced_floor=True,
+                    mud_bath_access=True,
+                    pillow="glacier-foam",
+                )
+            )
+            .returning(Guest)
+        )
+    species_rows = h_species.all()
+    bram = h_bram.one()
     print("seeded species:", [row.code for row in species_rows])
     # => seeded species: ['savanna', 'forest', 'pygmy', 'mammoth']
-
-    # LowerEmail TypeDecorator normalizes mixed-case addresses on bind & read; PostgreSQL fills
-    # in UUIDv7 public_id, virtual full_name, and stores typed relational preference columns.
-    bram = await pool.one(
-        pg.insert(Guest)
-        .values(
-            Guest(
-                email="  Bram.Tundra@Pleistocene.ORG ",
-                first_name="Bram",
-                last_name="Pleistocene",
-                species_type_id=Species.MAMMOTH,
-                birth_date=date(1998, 12, 1),
-                reinforced_floor=True,
-                mud_bath_access=True,
-                pillow="glacier-foam",
-            )
-        )
-        .returning(Guest)
-    )
     print(f"guest {bram.full_name}: email={bram.email} badge={bram.public_id}")
     # => guest Bram Pleistocene: email=bram.tundra@pleistocene.org badge=<UUIDv7>
     print(
@@ -132,18 +132,20 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     # => planner used partial index: True
 
     # Ephemeral UNLOGGED cache table skips WAL overhead for rebuildable availability lookups.
-    await pool.execute(
-        pg.insert(RoomAvailability).values(
-            RoomAvailability(
-                room_id=rooms[0].room_id,
-                available_on=date(2026, 7, 1),
-                is_available=True,
+    async with pool.pipeline() as pipe:
+        pipe.add(
+            pg.insert(RoomAvailability).values(
+                RoomAvailability(
+                    room_id=rooms[0].room_id,
+                    available_on=date(2026, 7, 1),
+                    is_available=True,
+                )
             )
         )
-    )
-    cached = await pool.one(
-        pg.select(RoomAvailability).where(RoomAvailability.room_id == rooms[0].room_id)
-    )
+        h_cached = pipe.add(
+            pg.select(RoomAvailability).where(RoomAvailability.room_id == rooms[0].room_id)
+        )
+    cached = h_cached.one()
     print(f"unlogged cache hit: available={cached.is_available}")
     # => unlogged cache hit: available=True
 

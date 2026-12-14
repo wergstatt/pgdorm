@@ -25,7 +25,7 @@ Mocking your database hides every bug that matters: missing indexes, N+1 round t
 2. **Hard RTT budgets:** assert `tr.rtts == 1` across a 3-query pipeline with `pool.trace()`,
 3. **Planner index proofs:** assert `plan.assert_no_seq_scan()` and `plan.assert_uses_index("idx_guest_directory")` via `pool.explain(..., disable_seqscan=True)`,
 4. **Always-fresh ERDs:** generate deterministic pure-Rust SVG diagrams straight from your Python tables with `pg.to_svg_erd(...)`,
-5. **Structural SQL AST branch coverage:** prove every SQL `WHERE`, `CASE`, `JOIN`, `ON CONFLICT`, and `MERGE` branch actually executed in PostgreSQL via `pytest --pgdorm-sql-cov`, `sql_coverage()`, or the single-wheel built-in wire proxy `pytest --pgdorm-wirecov` / `pgdorm sql-cov` (see the [SQL Branch Coverage Guide](../guide/sql-branch-coverage.md)).
+5. **Structural SQL AST branch coverage:** prove every SQL `WHERE`, `CASE`, `JOIN`, `ON CONFLICT`, and `MERGE` branch actually executed in PostgreSQL via `pytest --pgdorm-sql-cov` and `sql_coverage()` (see the [SQL Branch Coverage Guide](../guide/sql-branch-coverage.md)).
 
 > [!WARNING]
 > **🐼 The Panda's plan**
@@ -230,7 +230,7 @@ SELECT room_id, dormitory_id, number, floor, room_category_type_id, max_weight_k
 FROM ops.room
 WHERE dormitory_id = $1;
 -- → 12 rows
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE email = ANY($1)
 ORDER BY last_name ASC, guest_id ASC
@@ -288,7 +288,7 @@ FROM ops.room;
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
---   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+--   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 --   FROM desk.guest
 --   WHERE email = ANY($1)
 --   ORDER BY last_name ASC, guest_id ASC
@@ -309,7 +309,7 @@ FROM desk.guest;
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
---   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+--   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 --   FROM desk.guest
 --
 -- branches: none (branchless query)
@@ -350,7 +350,7 @@ FROM desk.guest;
 > - [x] Enforced a 1-RTT pipeline budget with `pool.trace()`
 > - [x] Proved index usage and ruled out sequential scans with `pool.explain()`
 > - [x] Generated a deterministic SVG schema diagram in pure Rust with `pg.to_svg_erd()`
-> - [x] Measured structural SQL AST branch coverage directly in PostgreSQL with `pytest --pgdorm-sql-cov`, built-in `pytest --pgdorm-wirecov`, and `sql_coverage()` ([SQL Branch Coverage Guide](../guide/sql-branch-coverage.md))
+> - [x] Measured structural SQL AST branch coverage directly in PostgreSQL with `pytest --pgdorm-sql-cov` and `sql_coverage()` ([SQL Branch Coverage Guide](../guide/sql-branch-coverage.md))
 
 > [!TIP]
 > **🧪 Try it yourself**

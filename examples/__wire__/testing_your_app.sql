@@ -13,7 +13,7 @@ SELECT room_id, dormitory_id, number, floor, room_category_type_id, max_weight_k
 FROM ops.room
 WHERE dormitory_id = $1
 -- [3] → 2 rows
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE email = ANY($1)
 ORDER BY last_name ASC, guest_id ASC

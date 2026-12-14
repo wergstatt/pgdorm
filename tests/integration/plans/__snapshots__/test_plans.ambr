@@ -32,7 +32,7 @@
 # name: test_keyset_pagination_uses_guest_directory_index
   ExplainPlan(
     sql:
-      SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+      SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
       FROM desk.guest
       WHERE (last_name, guest_id) > ($1, $2)
       ORDER BY last_name ASC, guest_id ASC
@@ -46,7 +46,7 @@
 # name: test_mixed_direction_keyset_seek_warm_generic_plan_uses_index_scan
   ExplainPlan(
     sql:
-      SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+      SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
       FROM desk.guest
       WHERE last_name <= $1 AND (last_name < $2 OR guest_id > $3)
       ORDER BY last_name DESC, guest_id ASC
@@ -74,18 +74,15 @@
 # name: test_sti_and_cti_subtype_plans[cti_cleaning_task]
   ExplainPlan(
     sql:
-      SELECT cleaning_task.task_id, cleaning_task.task_kind_type_id, task.room_id, task.summary, task.claimed_by, task.done, cleaning_task.extra_towels, cleaning_task.peanut_refill_kg
-      FROM ops.cleaning_task
-      JOIN ops.task USING (task_id)
-      WHERE task.room_id = $1
+      SELECT task_id, task_kind_type_id, room_id, summary, claimed_by, done, extra_towels, peanut_refill_kg
+      FROM ops.task
+      WHERE task_kind_type_id = $1 AND room_id = $2
     plan:
-      Nested Loop (Inner)
-        -> [Outer] Bitmap Heap Scan on task
-             recheck_cond: (room_id = '3'::bigint)
-          -> [Outer] Bitmap Index Scan using ix_aedcgeqy
-               index_cond: (room_id = '3'::bigint)
-        -> [Inner] Index Scan using pk_hbyqsjbo on cleaning_task
-             index_cond: (task_id = task.task_id)
+      Bitmap Heap Scan on task
+        recheck_cond: (room_id = '3'::bigint)
+        filter: (task_kind_type_id = 1)
+        -> [Outer] Bitmap Index Scan using ix_aedcgeqy
+             index_cond: (room_id = '3'::bigint)
   )
 # ---
 # name: test_sti_and_cti_subtype_plans[sti_card_payment]
@@ -105,13 +102,13 @@
 # name: test_temporal_primary_key_index_lookup
   ExplainPlan(
     sql:
-      SELECT room_id, stay, booking_id
+      SELECT room_assignment_id, room_id, stay, booking_id
       FROM desk.room_assignment
       WHERE room_id = $1
     plan:
       Bitmap Heap Scan on room_assignment
         recheck_cond: (room_id = '3'::bigint)
-        -> [Outer] Bitmap Index Scan using tp_wzmntgpa
+        -> [Outer] Bitmap Index Scan using tu_mdbeydbx
              index_cond: (room_id = '3'::bigint)
   )
 # ---

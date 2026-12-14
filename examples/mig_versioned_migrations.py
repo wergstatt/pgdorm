@@ -100,7 +100,7 @@ async def detect_and_apply_explicit_rename(
 ) -> list[pgm.Migration]:
     # Pure diff sees DropColumn + AddColumn; detect_potential_renames spots the rename!
     live = await pgm.introspect_schema(pool, "desk")
-    desired = pgm.snapshot_from_tables(*RENAMED_TABLES, schema="desk")
+    desired = pgm.snapshot_from_tables(RenamedPhone.Guest, schema="desk")
     candidates = pgm.detect_potential_renames(live, desired)
     assert len(candidates) > 0
     print(f"rename hints: {candidates}")
@@ -197,7 +197,7 @@ def python_migration_files_and_chain_verification(migrations: list[pgm.Migration
         schema="desk",
     )
     print(f"python files={len(discovered)} rls_steps={[s.op_kind for s in rls_plan.steps]}")
-    # => python files=2 rls_steps=['enable_rls', 'create_policy']
+    # => python files=2 rls_steps=['enable_rls', 'enable_rls', 'create_policy']
 
 
 async def run(pool: pg.Pool) -> None:

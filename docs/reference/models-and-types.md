@@ -518,7 +518,7 @@ Declares a B-tree, unique, expression, GIN/GiST/BRIN/Hash, or partial (`where=..
 
 <!-- dorm:sig pgdorm:TemporalUnique -->
 ```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalUnique(_ColRefsConstraint):
     def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None: ...
 ```

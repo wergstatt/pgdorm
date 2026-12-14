@@ -18,15 +18,13 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 "python/pgdorm/model/_fields.py::col" = 11
 "python/pgdorm/model/_fields.py::fk" = 9
 "python/pgdorm/model/_fields.py::self_fk" = 9
-"python/pgdorm/model/_table.py::Table::__init_subclass__" = 11
+"python/pgdorm/model/_table.py::Table::__init_subclass__" = 10
 "python/pgdorm/runtime/_pool.py::Pool::retry_transaction" = 9
-"python/pgdorm/runtime/_read_pool.py::ReadPool::connect" = 16
 
 # Legacy test files declaring their own tables instead of using the Elephant Dormitory
 # (tests/test_support/dorm.py): path = count. Only shrinks; tables inside
 # `with pytest.raises(...)` (negative schema-rule tests) are not counted.
 [test_local_tables]
-"tests/integration/arrow/test_arrow.py" = 1
 "tests/integration/codecs/test_codecs.py" = 1
 "tests/integration/docs/test_doc_quickstart_and_library.py" = 3
 "tests/integration/migrations/schema.py" = 7
@@ -38,7 +36,6 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 "tests/integration/migrations/test_sync_lifecycle.py" = 1
 "tests/integration/migrations/test_type_roundtrip.py" = 4
 "tests/integration/migrations/test_versioned_and_evolution.py" = 11
-"tests/integration/migrations/test_view_dependency_hazards.py" = 3
 "tests/integration/models/inheritance/test_inheritance.py" = 12
 "tests/integration/models/mixins/test_mixins.py" = 4
 "tests/integration/query/test_expressions_casts_and_enums.py" = 1
@@ -48,28 +45,23 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 "tests/integration/runtime/wire/test_wire.py" = 1
 "tests/integration/staging/schema.py" = 1
 "tests/unit/docs/test_doc_guide_snippets.py" = 1
-"tests/unit/migrate/test_brownfield_bind_and_adoption.py" = 2
-"tests/unit/migrate/test_ident_and_type_canonicalization.py" = 1
 "tests/unit/migrate/test_migrate_pure.py" = 14
-"tests/unit/migrate/test_migrate_surface.py" = 1
 "tests/unit/migrate/test_prerequisites.py" = 2
 "tests/unit/migrate/test_required_extensions.py" = 1
 "tests/unit/migrations/test_deferrable_fks.py" = 4
 "tests/unit/model/test_column_and_temporal_ergonomics.py" = 1
 "tests/unit/model/test_fts_json_arith.py" = 1
 "tests/unit/model/test_index_ordering.py" = 1
-"tests/unit/model/test_json_targets.py" = 1
 "tests/unit/model/test_model_sugar.py" = 2
 "tests/unit/model/test_model_surface.py" = 10
-"tests/unit/model/test_schema_rules.py" = 22
+"tests/unit/model/test_schema_rules.py" = 20
 "tests/unit/model/test_secret_and_ergonomics.py" = 1
 "tests/unit/query/test_asof_and_nearest_joins.py" = 2
 "tests/unit/query/test_casts_extract_and_custom_arrays.py" = 1
 "tests/unit/query/test_insert_by_name.py" = 4
-"tests/unit/query/test_joined_subtypes.py" = 2
 "tests/unit/query/test_merge_by_name.py" = 3
-"tests/unit/query/test_query_compile.py" = 8
-"tests/unit/query/test_query_surface.py" = 3
+"tests/unit/query/test_query_compile.py" = 5
+"tests/unit/query/test_query_surface.py" = 2
 
 # Grandfathered public API symbols and CLI subcommands not yet used in live examples/
 # (excludes pgdorm.typing pure annotation aliases). Enforced by `docsgen check` and
@@ -77,134 +69,78 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 [unreferenced_public_api]
 "pgdorm" = [
   "AdminShutdownError",
-  "Arg",
   "BigInt",
   "Executable",
   "Expr",
   "Float4",
-  "ForeignKey",
   "InsufficientPrivilegeError",
-  "Json",
   "JsonObject",
-  "JsonPath",
   "JsonValue",
   "LockNotAvailableError",
-  "MaxLen",
-  "PartitionBy",
   "PgValue",
   "PgdormError",
-  "PrimaryKey",
   "QueryCanceledError",
   "ReadOnlyTransactionError",
   "RetryablePgError",
   "ServerDefault",
-  "SetNull",
   "SubtransactionLimitError",
-  "TemporalPrimaryKey",
-  "TemporalUnique",
   "Timestamp",
   "TooManyRequestsError",
-  "TriggerContext",
-  "TriggerFunction",
   "TsQuery",
   "TsVector",
   "array_agg",
   "cube",
   "current_date",
-  "discriminator",
   "engine_version",
   "extract",
-  "function",
   "groups_between",
   "json_object",
   "jsonb_agg",
   "min_postgres_version",
   "new_uuidv7",
-  "plpgsql",
   "row_to_json",
   "scalar",
-  "self_fk",
-  "server_default",
   "subquery",
   "table_row",
-  "time_ordered_bigint",
   "to_jsonb",
   "to_tsquery",
-  "trigger_function",
-  "triggers",
   "uuidv4",
 ]
 "pgdorm.migrate" = [
-  "AddColumnIdentity",
   "AddForeignKey",
   "AddPrimaryKey",
   "AddTemporalConstraint",
   "AddUnique",
-  "AdoptionPlan",
-  "AdoptionTargetError",
   "AlterColumnExpression",
   "AlterColumnType",
-  "AuditSeverity",
-  "CatalogExtras",
-  "CreateMaterializedView",
-  "CreateOrReplaceFunction",
-  "CreateOrReplaceTrigger",
-  "CreateOrReplaceView",
   "CreateSchema",
   "CrossBoundaryFk",
   "DriftItem",
   "DriftReport",
   "DropColumnDefault",
-  "DropColumnIdentity",
-  "DropConstraint",
-  "DropFunction",
   "DropIndex",
-  "DropMaterializedView",
   "DropNotNull",
   "DropSchema",
-  "DropSequence",
   "DropTable",
-  "DropTrigger",
-  "DropView",
-  "EnumSnapshot",
-  "FunctionSnapshot",
   "HazardLevel",
-  "LEGACY_MIGRATION_TABLES",
   "LockMode",
   "MigrationError",
   "MigrationHazard",
   "MigrationOp",
   "MigrationPlan",
   "MigrationStep",
-  "ONBOARDING_RULES",
-  "OnboardingReport",
   "PartitionSnapshot",
   "RenameConstraint",
   "RenameIndex",
   "RenameTable",
-  "RestartIdentity",
-  "ScaffoldResult",
   "SchemaSnapshot",
-  "SequenceSnapshot",
   "SetColumnDefault",
   "SyncTypeTable",
   "TemporalSnapshot",
-  "TriggerSnapshot",
   "UnmanagedIndexSnapshot",
   "ValidateConstraint",
-  "ViewSnapshot",
-  "analyze_onboarding",
-  "apply_op",
-  "build_adoption_ops",
   "detect_drift",
-  "execute_plan_tx",
-  "finalize_external",
-  "legacy_default",
-  "legacy_routines",
-  "object_mirror_path",
   "order_ops_by_dependencies",
-  "scaffold_models",
-  "sync_identity_from_max",
 ]
 "pgdorm.testing" = [
   "PgContainerInfo",
@@ -219,14 +155,12 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 "pgdorm-erd" = 88.5
 "pgdorm-ir" = 85.0
 "pgdorm-wire" = 52.0
-"pgdorm-wirecov" = 90.0
 
 [rust_coverage.regions]
 "pgdorm-compiler" = 81.0
 "pgdorm-erd" = 87.5
 "pgdorm-ir" = 85.0
 "pgdorm-wire" = 51.5
-"pgdorm-wirecov" = 86.0
 
 # Per-crate cross-FFI combined (`cargo test` + `pytest` PG 18) coverage floors (%).
 # Enforced by `tools/rust_cov_ffi.py` in `pre-push` and CI (`rust-coverage-combine`).
@@ -236,7 +170,6 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 "pgdorm-ir" = 92.0
 "pgdorm-py" = 90.5
 "pgdorm-wire" = 83.0
-"pgdorm-wirecov" = 91.0
 
 [rust_coverage_combined.regions]
 "pgdorm-compiler" = 91.5
@@ -244,4 +177,3 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 "pgdorm-ir" = 92.0
 "pgdorm-py" = 81.5
 "pgdorm-wire" = 79.5
-"pgdorm-wirecov" = 87.0
