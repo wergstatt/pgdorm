@@ -1,6 +1,7 @@
-# Auto JOIN USING, role-named ON joins, JoinLintError, M2M links, and 2-RTT split_load folios.
+# Auto JOIN USING, role-named ON joins, JoinLintError, M2M links, and 1-RTT Select.include() folios.
 
 import asyncio
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
@@ -20,6 +21,25 @@ from schema import (
 )
 
 SCHEMA = "ex_joins_and_folios"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ChargeLine:
+    charge_id: int
+    amount: Decimal
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class MemberRef:
+    guest_id: int
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class BookingFolio:
+    booking_id: int
+    reference_code: str
+    charges: list[ChargeLine]
+    members: list[MemberRef]
 
 
 async def create_group_bookings(
@@ -106,7 +126,7 @@ async def create_group_bookings(
     return bookings
 
 
-async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
+async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
     # Symmetric FKs auto-emit `JOIN ... USING`; `via=` disambiguates multiple FKs to Guest.
     using_q = (
         pg.select(BookingGuest)
@@ -145,36 +165,24 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
     print("primary guests:", h_primary.all())
     # => primary guests: [('HERD-101', 'Jumbo Kalahari'), ('HERD-102', 'Bram Pleistocene')]
 
-    # Load bookings + charges + co-travellers under REPEATABLE READ in 2 RTTs, zero Cartesian bloat.
-    charges_rel = pg.SplitRelation(
-        name="charges",
-        child_table=Charge,
-        child_fk=Charge.booking_id,
-        parent_key=Booking.booking_id,
-        order_by=(Charge.charge_id.asc(),),
-    )
-    members_rel = pg.SplitRelation(
-        name="members",
-        child_table=BookingGuest,
-        child_fk=BookingGuest.booking_id,
-        parent_key=Booking.booking_id,
-    )
+    # Load bookings + charges + co-travellers in 1 RTT via Select.include(), zero Cartesian bloat.
     async with pool.trace() as tr:
-        result = await pool.split_load(
-            pg.select(Booking).order_by(Booking.reference_code.asc()),
-            relations=(charges_rel, members_rel),
+        folios = await pool.all(
+            pg.select(Booking)
+            .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
+            .include(BookingGuest, alias="members")
+            .order_by(Booking.reference_code.asc())
+            .into(BookingFolio)
         )
-    print(f"split_load fetched {len(result.parents)} bookings in {tr.rtts} RTTs")
-    # => split_load fetched 2 bookings in 2 RTTs
+    print(f"include fetched {len(folios)} bookings in {tr.rtts} RTT")
+    # => include fetched 2 bookings in 1 RTT
 
     # Join Charge -> ChargeKindType to inspect human-readable lookup codes alongside totals.
-    for booking in result.parents:
-        charges = result.for_parent(charges_rel, booking.booking_id)
-        members = result.for_parent(members_rel, booking.booking_id)
-        total = sum((c.amount for c in charges), Decimal("0.00"))
+    for folio in folios:
+        total = sum((c.amount for c in folio.charges), Decimal("0.00"))
         print(
-            f"  {booking.reference_code}: {len(members)} guest(s), "
-            f"{len(charges)} charge(s), folio EUR {total}"
+            f"  {folio.reference_code}: {len(folio.members)} guest(s), "
+            f"{len(folio.charges)} charge(s), folio EUR {total}"
         )
         # =>   HERD-101: 2 guest(s), 2 charge(s), folio EUR 390.00
         # =>   HERD-102: 2 guest(s), 1 charge(s), folio EUR 85.00
@@ -196,7 +204,7 @@ async def setup(pool: pg.Pool) -> None:
 
 
 async def run(pool: pg.Pool) -> None:
-    await demonstrate_joins_and_split_load(pool)
+    await demonstrate_joins_and_include(pool)
 
 
 async def main() -> None:

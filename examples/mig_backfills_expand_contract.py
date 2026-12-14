@@ -16,7 +16,6 @@ from schema import (
     LoyaltyTierType,
     Species,
     SpeciesType,
-    StayPreferences,
 )
 
 SCHEMA = "ex_mig_backfills_expand_contract"
@@ -26,8 +25,8 @@ BASE_TABLES: tuple[pg.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 class AfterExpand:
     class Guest(pg.Table, schema="desk"):
-        guest_id: pg.Col[int] = pg.pk(default=pg.identity())
-        public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+        guest_id: pg.Col[int] = pg.pk()
+        public_id: pg.Col[UUID] = pg.public_id()
         email: pg.Col[Email] = pg.col(unique=True)
         first_name: pg.Col[str]
         last_name: pg.Col[str]
@@ -39,34 +38,10 @@ class AfterExpand:
         birth_date: pg.Col[date | None] = pg.col(default=None)
         loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
         peanut_points: pg.Col[int] = pg.col(default=0)
-        preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
-        marketing_opt_in: pg.Col[bool] = pg.col(default=False)
-        created_at: pg.Col[datetime] = pg.created_at()
-
-        @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Index(cls.last_name, cls.guest_id),)
-
-
-class AfterContract:
-    class Guest(pg.Table, schema="desk"):
-        guest_id: pg.Col[int] = pg.pk(default=pg.identity())
-        public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
-        email: pg.Col[Email] = pg.col(unique=True)
-        first_name: pg.Col[str]
-        last_name: pg.Col[str]
-        full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species_type_id: pg.Col[Species] = pg.col(default=Species.SAVANNA)
-        phone_e164: pg.Col[str] = pg.col(index=True)
-        country: pg.Col[Country | None] = pg.col(default=None)
-        birth_date: pg.Col[date | None] = pg.col(default=None)
-        loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
-        peanut_points: pg.Col[int] = pg.col(default=0)
-        preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+        reinforced_floor: pg.Col[bool] = pg.col(default=False)
+        extra_peanuts: pg.Col[bool] = pg.col(default=False)
+        mud_bath_access: pg.Col[bool] = pg.col(default=False)
+        pillow: pg.Col[str | None] = pg.col(default=None)
         marketing_opt_in: pg.Col[bool] = pg.col(default=False)
         created_at: pg.Col[datetime] = pg.created_at()
 
@@ -78,6 +53,48 @@ class AfterContract:
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (
                 pg.Index(cls.last_name, cls.guest_id),
+                pg.Index(
+                    pg.func("lower", cls.last_name),
+                    using=pg.enums.IndexMethod.GIN,
+                    opclass="gin_trgm_ops",
+                ),
+            )
+
+
+class AfterContract:
+    class Guest(pg.Table, schema="desk"):
+        guest_id: pg.Col[int] = pg.pk()
+        public_id: pg.Col[UUID] = pg.public_id()
+        email: pg.Col[Email] = pg.col(unique=True)
+        first_name: pg.Col[str]
+        last_name: pg.Col[str]
+        full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+        species_type_id: pg.Col[Species] = pg.col(default=Species.SAVANNA)
+        phone_e164: pg.Col[str] = pg.col(index=True)
+        country: pg.Col[Country | None] = pg.col(default=None)
+        birth_date: pg.Col[date | None] = pg.col(default=None)
+        loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
+        peanut_points: pg.Col[int] = pg.col(default=0)
+        reinforced_floor: pg.Col[bool] = pg.col(default=False)
+        extra_peanuts: pg.Col[bool] = pg.col(default=False)
+        mud_bath_access: pg.Col[bool] = pg.col(default=False)
+        pillow: pg.Col[str | None] = pg.col(default=None)
+        marketing_opt_in: pg.Col[bool] = pg.col(default=False)
+        created_at: pg.Col[datetime] = pg.created_at()
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Index(cls.last_name, cls.guest_id),
+                pg.Index(
+                    pg.func("lower", cls.last_name),
+                    using=pg.enums.IndexMethod.GIN,
+                    opclass="gin_trgm_ops",
+                ),
                 pg.Check(pg.func("length", cls.phone_e164, returns=int) > 0),
             )
 
@@ -103,35 +120,13 @@ async def backfill_phone_e164(tx: pg.Transaction) -> None:
 
 
 async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
-    # Seed canonical Guest rows before starting the 4-stage rollout.
-    await pgm.sync_schema(pool, BASE_TABLES, title="init_guests")
-    await pool.execute(
-        pg.insert_many(
-            Guest,
-            [
-                Guest(
-                    email="jumbo@savanna.org",
-                    first_name="Jumbo",
-                    last_name="Kalahari",
-                    phone="+267 71-555-010",
-                ),
-                Guest(
-                    email="bram@mammoth.org",
-                    first_name="Bram",
-                    last_name="Pleistocene",
-                    phone="351 91-555-020",
-                ),
-                Guest(
-                    email="pip@borneo.org",
-                    first_name="Pip",
-                    last_name="Kinabatangan",
-                    phone="+60 89-555-030",
-                ),
-            ],
-        )
-    )
-
     # Stage 1 (Expand) + Stage 2 (Backfill) + Stage 3 (Enforce) — zero breaking/destructive ops!
+    phone_idx_name = pg.index_name(AfterContract.Guest, AfterContract.Guest.phone_e164)
+    phone_chk_name = pg.constraint_name(
+        AfterContract.Guest,
+        kind="check",
+        check=pg.func("length", AfterContract.Guest.phone_e164, returns=int) > 0,
+    )
     m_expand = pgm.Migration(
         version=pgm.new_migration_version(),
         title="add_phone_e164_col",
@@ -155,14 +150,14 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
             pgm.AddCheck(
                 table="guest",
                 check=pgm.CheckSnapshot(
-                    name="guest_phone_e164_nonempty",
+                    name=phone_chk_name,
                     expr_sql="length(phone_e164) > 0",
                 ),
             ),
             pgm.CreateIndex(
                 table="guest",
                 index=pgm.IndexSnapshot(
-                    name="idx_guest_phone_e164",
+                    name=phone_idx_name,
                     columns=("phone_e164",),
                 ),
             ),
@@ -202,7 +197,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     print(f"rows={rows}")
     # => rows=[('Jumbo', '+26771555010'), ('Bram', '+35191555020'), ('Pip', '+6089555030')]
 
-    # Untracked targeted DDL helper + batched lock-safe backfill helper + 0-ms snapshot replay!
+    # Untracked targeted DDL helper + batched lock-safe backfill helper + live drift verification.
     await pgm.apply_ddl(pool, pgm.AnalyzeTable(table="guest"), schema="desk")
     batched = await pgm.backfill_batches(
         pool,
@@ -212,14 +207,40 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         batch_size=2,
     )
     assert batched == 3
-    replayed = pgm.apply_ops(
-        pgm.snapshot_from_tables(Guest, schema="desk"),
-        (*m_expand.ops, *m_enforce.ops, *m_contract.ops),
+    drift = await pgm.check_drift(pool, tables=FINAL_TABLES, schema="desk")
+    assert drift.in_sync
+    print(f"batched={batched} live in_sync={drift.in_sync}")
+    # => batched=3 live in_sync=True
+
+
+async def setup(pool: pg.Pool) -> None:
+    await pgm.ensure_pgdorm_schema(pool)
+    await pgm.sync_schema(pool, BASE_TABLES, title="init_guests")
+    await pool.execute(
+        pg.insert_many(
+            Guest,
+            [
+                Guest(
+                    email="jumbo@savanna.org",
+                    first_name="Jumbo",
+                    last_name="Kalahari",
+                    phone="+267 71-555-010",
+                ),
+                Guest(
+                    email="bram@mammoth.org",
+                    first_name="Bram",
+                    last_name="Pleistocene",
+                    phone="351 91-555-020",
+                ),
+                Guest(
+                    email="pip@borneo.org",
+                    first_name="Pip",
+                    last_name="Kinabatangan",
+                    phone="+60 89-555-030",
+                ),
+            ],
+        )
     )
-    phone_cols = [c.name for c in replayed.tables["guest"].columns if "phone" in c.name]
-    drift = await pgm.check_drift(pool, tables=FINAL_TABLES)
-    print(f"replay phone cols={phone_cols} live in_sync={drift.in_sync}")
-    # => replay phone cols=['phone_e164'] live in_sync=False
 
 
 async def run(pool: pg.Pool) -> None:
@@ -231,7 +252,7 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await pgm.ensure_pgdorm_schema(pool)
+        await setup(pool)
         await run(pool)
     finally:
         await pool.close()

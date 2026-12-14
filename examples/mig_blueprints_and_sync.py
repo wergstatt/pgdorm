@@ -17,14 +17,14 @@ BASE_TABLES: tuple[pg.AnyTable, ...] = (Region, RoomCategoryType, Dormitory, Roo
 
 
 class MaintenanceNote(pg.Table, schema="ops"):
-    maintenance_note_id: pg.Col[int] = pg.pk(default=pg.identity())
+    maintenance_note_id: pg.Col[int] = pg.pk()
     room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: pg.Col[str] = pg.col()
 
 
 class AfterAdd:
     class Dormitory(pg.Table, schema="core"):
-        dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: pg.Col[int] = pg.pk()
         region_id: pg.Col[int | None] = pg.fk(
             Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
         )
@@ -42,7 +42,7 @@ class AfterAdd:
 
 class AfterUpdate:
     class Dormitory(pg.Table, schema="core"):
-        dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: pg.Col[int] = pg.pk()
         region_id: pg.Col[int | None] = pg.fk(
             Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
         )
@@ -60,7 +60,7 @@ class AfterUpdate:
 
 class AfterDrop:
     class Dormitory(pg.Table, schema="core"):
-        dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: pg.Col[int] = pg.pk()
         region_id: pg.Col[int | None] = pg.fk(
             Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
         )
@@ -76,7 +76,7 @@ class AfterDrop:
 
 
 class ScratchTempLog(pg.Table, schema="ops"):
-    scratch_temp_log_id: pg.Col[int] = pg.pk(default=pg.identity())
+    scratch_temp_log_id: pg.Col[int] = pg.pk()
     note: pg.Col[str] = pg.col()
 
 
@@ -102,15 +102,14 @@ async def adopt_existing_schema(pool: pg.Pool) -> None:
     )
     # Adopt existing tables into _pgdorm without re-running DDL (`pgdorm baseline`).
     base = await pgm.baseline_schema(pool, BASE_TABLES, title="adopt_existing")
-    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
-    assert isinstance(schema_name, str)
-    live = await pgm.introspect_schema(pool, schema_name)
+    live = await pgm.introspect_schema(pool, "core")
     canon = await pgm.canonicalize_snapshot_with_pg(
-        pool, pgm.snapshot_from_tables(*BASE_TABLES, schema=schema_name)
+        pool, pgm.snapshot_from_tables(*BASE_TABLES, schema="core")
     )
     diff_ops = pgm.diff_snapshots(live, canon)
+    assert diff_ops == ()
     print(f"baseline={base.slug} mode={base.migration_mode_type_id.name} diff_ops={len(diff_ops)}")
-    # => baseline=<UTC_VER>_adopt_existing mode=BASELINE diff_ops=7
+    # => baseline=<UTC_VER>_adopt_existing mode=BASELINE diff_ops=0
 
 
 async def add_column_and_table(pool: pg.Pool) -> None:
@@ -162,17 +161,16 @@ async def delete_column(pool: pg.Pool) -> None:
 
 async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
     # Read PostgreSQL's own pg_catalog with typed ORM models on a ReadPool (zero raw SQL!).
-    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
-    assert isinstance(schema_name, str)
     ro = pool.read_only()
     rel_rows = await ro.all(
         pg.select(pgm.PgClass)
         .join(pgm.PgNamespace)
-        .where((pgm.PgNamespace.nspname == schema_name) & (pgm.PgClass.relkind == "r"))
+        .where((pgm.PgNamespace.nspname == "core") & (pgm.PgClass.relkind == "r"))
         .order_by(pgm.PgClass.relname.asc())
     )
+    assert len(rel_rows) == 3
     print(f"catalog tables: {[r.relname for r in rel_rows]}")
-    # => catalog tables: []
+    # => catalog tables: ['dormitory', 'region', 'room_category_type']
 
     # Inspect the self-hosted _pgdorm ledger (`pgdorm migration history`).
     history = await pgm.migration_history(pool)

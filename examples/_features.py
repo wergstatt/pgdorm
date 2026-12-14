@@ -19,15 +19,27 @@ FEATURES: frozendict[str, FeatureOwner] = frozendict(
     {
         "identity_pk": FeatureOwner(table="Region", column="region_id"),
         "deferrable_self_fk": FeatureOwner(table="Region", column="parent_region_id"),
-        "uuidv7": FeatureOwner(table="Guest", column="public_id"),
+        "public_id_uuidv7": FeatureOwner(table="Guest", column="public_id"),
         "type_decorator": FeatureOwner(table="Guest", column="email"),
-        "jsonb_dataclass": FeatureOwner(table="Guest", column="preferences"),
+        "relational_preferences": FeatureOwner(
+            table="Guest",
+            column="reinforced_floor",
+            note="Typed relational boolean/text columns instead of opaque JSONB blobs",
+        ),
         "virtual_generated": FeatureOwner(table="Guest", column="full_name"),
+        "expression_index_trgm": FeatureOwner(
+            table="Guest",
+            column="last_name",
+            note="GIN gin_trgm_ops expression index on lower(last_name)",
+        ),
         "array_column": FeatureOwner(table="Room", column="amenities"),
         "type_table_fk": FeatureOwner(table="Room", column="room_category_type_id"),
         "composite_unique_partial_index_check": FeatureOwner(table="Room"),
         "stored_generated": FeatureOwner(table="Charge", column="amount"),
-        "temporal_pk": FeatureOwner(table="RoomAssignment"),
+        "temporal_unique_room": FeatureOwner(
+            table="RoomAssignment",
+            note="BIGINT identity PK with PG 18 TemporalUnique (room_id, stay WITHOUT OVERLAPS)",
+        ),
         "temporal_unique": FeatureOwner(table="Rate"),
         "range_date": FeatureOwner(table="Booking", column="stay"),
         "created_at_stamp": FeatureOwner(
@@ -38,14 +50,23 @@ FEATURES: frozendict[str, FeatureOwner] = frozendict(
         ),
         "many_to_many": FeatureOwner(table="BookingGuest"),
         "sti_hierarchy": FeatureOwner(table="Payment"),
-        "cti_hierarchy": FeatureOwner(table="Task"),
+        "sti_task_queue": FeatureOwner(
+            table="Task", note="STI Task -> CleaningTask / MaintenanceTask"
+        ),
         "optimistic_lock_and_rls": FeatureOwner(table="FrontDeskNote"),
         "range_partitioning": FeatureOwner(table="DoorEvent", column="scanned_at"),
         "temp_staging": FeatureOwner(table="StageGuestFeed"),
-        "fts_jsonpath_and_archive": FeatureOwner(table="GuestReview", column="body"),
+        "fts_and_archive": FeatureOwner(table="GuestReview", column="body"),
+        "review_tags_include": FeatureOwner(
+            table="GuestReviewTag", note="1:N relational tags loaded via 1-RTT Select.include()"
+        ),
         "dml_archive": FeatureOwner(table="GuestReviewArchive"),
-        "open_cti_multi_level": FeatureOwner(
-            table="RoomFixture", note="Bath -> MudBath chain; TrunkShower overlaps as a second role"
+        "one_to_one_composition": FeatureOwner(
+            table="RoomFixture",
+            note=(
+                "1:1 unique FK composition: Bath -> MudBath chain; "
+                "TrunkShower overlaps as a second role"
+            ),
         ),
         "list_partitioning": FeatureOwner(table="SecurityAlert", column="wing"),
         "hash_partitioning": FeatureOwner(table="KeycardIssue", column="guest_id"),
@@ -56,36 +77,6 @@ FEATURES: frozendict[str, FeatureOwner] = frozendict(
             table="DoorEventDefault", note="DoorEvent's catch-all partition"
         ),
         "composite_fk_set_null_columns": FeatureOwner(table="StayQuote", column="rate_plan_id"),
-        "sql_view": FeatureOwner(
-            table="DormitoryHeadcount", note="pg.View rollup over desk.booking"
-        ),
-        "materialized_view": FeatureOwner(
-            table="DormitoryRevenue",
-            note="pg.MaterializedView with unique index for CONCURRENTLY refresh",
-        ),
-        "sql_function_expression_index": FeatureOwner(
-            table="Guest",
-            column="last_name",
-            note="@pg.function immutable_unaccent + GIN gin_trgm_ops expression index",
-        ),
-        "sql_function_begin_atomic": FeatureOwner(
-            table="Rate",
-            column="nightly_price",
-            note="@pg.function nightly_price BEGIN ATOMIC scalar lookup",
-        ),
-        "trigger_presets_immutable_stamp": FeatureOwner(
-            table="Booking",
-            column="reference_code",
-            note="pg.triggers.immutable_columns + pg.triggers.stamp",
-        ),
-        "trigger_preset_forbid": FeatureOwner(
-            table="GuestReviewArchive", note="pg.triggers.forbid append-only archive"
-        ),
-        "trigger_plpgsql_custom": FeatureOwner(
-            table="SecurityShift",
-            column="closed_at",
-            note="closed_shift_guard @pg.trigger_function on SecurityDeskLog",
-        ),
         "unlogged_table": FeatureOwner(
             table="RoomAvailability",
             note="OpsTable with unlogged=True ephemeral availability cache",

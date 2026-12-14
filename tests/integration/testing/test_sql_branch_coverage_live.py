@@ -321,7 +321,7 @@ async def test_sql_coverage_inactive_fast_path_and_connection_execute(
             dsn,
             max_size=1,
             pool_mode=pg_info.pool_mode,
-            after_connect=_after_connect_exec,
+            config=pg.PoolConfig(after_connect=_after_connect_exec),
         )
         try:
             await p_active.all(pg.select(Guest).where(Guest.guest_id == -1))
@@ -338,13 +338,6 @@ async def test_sql_coverage_inactive_fast_path_and_connection_execute(
         await dorm_db.all(q)
         await dorm_db.get(Guest, -1)
         await dorm_db.json(q)
-        await dorm_db.arrow(q)
-        await dorm_db.nested_json(
-            pg.select(Dormitory),
-            pg.select(Room),
-            on=(Dormitory.dormitory_id, Room.dormitory_id),
-            alias="rooms",
-        )
         async for _ in dorm_db.stream(q):
             pass
         await dorm_db.execute(
@@ -356,7 +349,7 @@ async def test_sql_coverage_inactive_fast_path_and_connection_execute(
             dsn,
             max_size=1,
             pool_mode=pg_info.pool_mode,
-            after_connect=_after_connect_exec,
+            config=pg.PoolConfig(after_connect=_after_connect_exec),
         )
         try:
             await p_inactive.all(q)
@@ -419,9 +412,9 @@ async def test_sql_coverage_live_allow_unprobeable_and_stale_ack(
 async def test_sql_coverage_static_vs_live_parity_across_executors(
     dorm_db: TestDB,
 ) -> None:
-    from tests.test_support.dorm import Booking, MudBath, RoomFixture
+    from tests.test_support.dorm import Booking, MudBath
 
-    # Seed a Dormitory Guest for SELECT, PreparedQuery, CTI UPDATE, and aliased UPDATE parity.
+    # Seed a Dormitory Guest for SELECT, PreparedQuery, UPDATE, and aliased UPDATE parity.
     guest = await dorm_db.one(
         pg.insert(Guest)
         .values(
@@ -448,7 +441,7 @@ async def test_sql_coverage_static_vs_live_parity_across_executors(
         .set(reference_code="PARITY")
         .where((Booking.primary_guest_id == g_alias.guest_id) & (g_alias.email == guest.email))
     )
-    upd_cti_q = pg.update(MudBath).set(mud_temp_c=40).where(RoomFixture.room_id == -1)
+    upd_mud_q = pg.update(MudBath).set(mud_temp_c=40).where(MudBath.bath_id == -1)
     unp_q = pg.select_expr(pg.func("uuidv7")).allow_unprobeable(reason="parity ack")
 
     static_sel = pg.inspect_coverage(sel_q)
@@ -457,7 +450,7 @@ async def test_sql_coverage_static_vs_live_parity_across_executors(
     static_in_unbound = pg.inspect_coverage(prep_in)
     static_in_bound = pg.inspect_coverage(prep_in.bind(ids=[guest.guest_id]))
     static_upd_alias = pg.inspect_coverage(upd_alias_q)
-    static_upd_cti = pg.inspect_coverage(upd_cti_q)
+    static_upd_mud = pg.inspect_coverage(upd_mud_q)
     static_unp = pg.inspect_coverage(unp_q)
 
     assert static_prep_unbound.shape_hash == static_prep_bound.shape_hash == static_sel.shape_hash
@@ -471,20 +464,19 @@ async def test_sql_coverage_static_vs_live_parity_across_executors(
         await dorm_db.all(prep_in.bind(ids=[guest.guest_id]))
         await dorm_db.json(sel_q, mode=pg.enums.JsonMode.CLIENT)
         await dorm_db.json(sel_q, mode=pg.enums.JsonMode.SERVER)
-        await dorm_db.arrow(sel_q)
         async for _ in dorm_db.stream(sel_q):
             pass
         await dorm_db.get(Guest, guest.guest_id)
         await dorm_db.get(MudBath, -1)
         await dorm_db.execute(upd_alias_q)
-        await dorm_db.execute(upd_cti_q)
+        await dorm_db.execute(upd_mud_q)
         await dorm_db.one(unp_q)
 
     live_report = cov.report()
     assert live_report.probe_error_queries == ()
     by_hash = {q.shape_hash: q for q in live_report.queries}
 
-    for static in (static_sel, static_in_bound, static_upd_alias, static_upd_cti, static_unp):
+    for static in (static_sel, static_in_bound, static_upd_alias, static_upd_mud, static_unp):
         live = by_hash[static.shape_hash]
         assert live.branches == static.branches
         assert live.is_probeable == static.is_probeable

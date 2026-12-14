@@ -30,7 +30,7 @@ class V3:
 
 class V2Tables:
     class Room(pg.Table, schema="ops"):
-        room_id: Col[int] = pg.pk(default=pg.identity())
+        room_id: Col[int] = pg.pk()
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: Col[Code]
         floor: Col[pg.Int2]
@@ -54,7 +54,7 @@ class V2Tables:
 
 class V3Tables:
     class Room(pg.Table, schema="ops"):
-        room_id: Col[int] = pg.pk(default=pg.identity())
+        room_id: Col[int] = pg.pk()
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: Col[Code]
         floor: Col[pg.Int2]

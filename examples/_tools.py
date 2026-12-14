@@ -2,8 +2,6 @@ import ast
 import importlib
 import sys
 from collections.abc import Sequence
-from datetime import datetime
-from decimal import Decimal
 from pathlib import Path
 
 lazy import _variants
@@ -51,37 +49,6 @@ _TABLE_BASE_NAMES = frozenset(
 )
 
 
-def _shop_erd_tables() -> tuple[pg.AnyTable, ...]:
-    class RoomCategoryType(pg.TypeTable, schema="shop"):
-        BUNK = 1
-        POD = 2
-        PRIVATE = 3
-
-    class Dormitory(pg.Table, schema="shop"):
-        dormitory_id: pg.Col[int] = pg.pk()
-        email: pg.Col[str] = pg.col(unique=True)
-        is_active: pg.Col[bool] = pg.col(default=True)
-        created_at: pg.Col[datetime]
-
-    class Room(pg.Table, schema="shop"):
-        room_id: pg.Col[int] = pg.pk()
-        dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-        room_category_type_id: pg.Col[RoomCategoryType]
-        nightly_eur: pg.Col[Decimal] = pg.col(default=Decimal("0.00"))
-        meta: pg.Col[pg.Jsonb[dict[str, str]]]
-
-    class Amenity(pg.Table, schema="shop"):
-        amenity_id: pg.Col[int] = pg.pk()
-        name: pg.Col[str] = pg.col(unique=True)
-
-    class RoomAmenity(pg.Table, schema="shop"):
-        room_amenity_id: pg.Col[int] = pg.pk()
-        room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
-        amenity_id: pg.Col[int] = pg.fk(Amenity, on_delete=pg.enums.OnDelete.CASCADE)
-
-    return (RoomCategoryType, Dormitory, Room, Amenity, RoomAmenity)
-
-
 def _load_bench_erd_tables() -> tuple[pg.AnyTable, ...] | None:
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
@@ -111,7 +78,6 @@ def gen_erds() -> None:
         "schema_desk.svg": ((*dorm_schema.DESK_TABLES, *dorm_schema.TEMP_TABLES), ()),
         "schema_ops.svg": ((*dorm_schema.OPS_TABLES, *dorm_schema.UNLOGGED_TABLES), ()),
         "schema_security.svg": (dorm_schema.SECURITY_TABLES, ()),
-        "schema_shop.svg": (_shop_erd_tables(), ()),
     }
     if (bench_tables := _load_bench_erd_tables()) is not None:
         targets["schema_bench.svg"] = (bench_tables, ())
@@ -181,7 +147,6 @@ def check_schema_dead_tables() -> list[str]:
         for name, obj in vars(dorm_schema).items()
         if isinstance(obj, type)
         and issubclass(obj, pg.Table)
-        and not issubclass(obj, (pg.View, pg.MaterializedView))
         and obj not in {pg.Table, pg.TypeTable}
         and (
             obj.__module__ == dorm_schema.__name__

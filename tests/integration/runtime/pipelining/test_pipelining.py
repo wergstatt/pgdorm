@@ -33,32 +33,17 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
     await pg_db.create_all(Region, Dormitory, RatePlan)
 
     # `pgdorm_rls_user` (NOLOGIN NOBYPASSRLS) is provisioned once at container bootstrap.
+    tenant_pred = Dormitory.country == pg.func(
+        "current_setting", "app.tenant_id", True, returns=str
+    )
     await pgm.apply_ddl(
         pg_db,
-        pgm.GrantSchema(
-            schema="core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.SCHEMA_USAGE
-        ),
-        pgm.GrantSchema(
-            schema="core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_TABLES
-        ),
-        pgm.GrantSchema(
-            schema="core", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_SEQUENCES
-        ),
-        pgm.GrantSchema(
-            schema="desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.SCHEMA_USAGE
-        ),
-        pgm.GrantSchema(
-            schema="desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_TABLES
-        ),
-        pgm.GrantSchema(
-            schema="desk", role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_SEQUENCES
-        ),
-        pgm.EnableRls(table=Dormitory.__pg_table__, force=True),
+        pgm.EnableRls(table=Dormitory, force=True),
         pgm.CreatePolicy(
-            table=Dormitory.__pg_table__,
+            table=Dormitory,
             name="tenant_isolation",
-            using_sql="country = current_setting('app.tenant_id', true)",
-            with_check_sql="country = current_setting('app.tenant_id', true)",
+            using=tenant_pred,
+            with_check=tenant_pred,
         ),
         schema="core",
     )

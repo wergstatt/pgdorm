@@ -14,6 +14,7 @@ from schema import (
     DoorEventDefault,
     KeycardIssue,
     SecurityAlert,
+    SecurityShift,
     Species,
 )
 
@@ -139,6 +140,12 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
             name=f"keycard_issue_{remainder}",
             bounds=pgm.PartitionBounds.hash(modulus=2, remainder=remainder),
         )
+    await pool.execute(
+        pg.insert_many(
+            SecurityShift,
+            [SecurityShift(shift_code="NIGHT"), SecurityShift(shift_code="DAY")],
+        )
+    )
     await pool.execute(
         pg.insert_many(
             SecurityAlert,

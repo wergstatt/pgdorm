@@ -20,7 +20,6 @@ from tests.test_support.dorm import (
     SpeciesType,
     StageGuestFeed,
 )
-from tests.test_support.factories import ensure_desk_unaccent
 
 
 def _openssl(args: list[str], cwd: Path) -> None:
@@ -345,9 +344,11 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
         no_pw_dsn = f"postgresql://token_user@{host}:{port}/pgdorm_tls?sslmode=require"
 
         with pytest.raises(TypeError, match="password must be"):
-            await pg.Pool.connect(no_pw_dsn, password=cast(Any, 123))
+            await pg.Pool.connect(no_pw_dsn, config=pg.PoolConfig(password=cast(Any, 123)))
 
-        async with await pg.Pool.connect(no_pw_dsn, max_size=1, password="token_v1") as p_str:
+        async with await pg.Pool.connect(
+            no_pw_dsn, max_size=1, config=pg.PoolConfig(password="token_v1")
+        ) as p_str:
             assert await p_str.all(pg.select_expr(pg.lit(1))) == [(1,)]
 
         sync_calls = 0
@@ -357,7 +358,9 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
             sync_calls += 1
             return "token_v1"
 
-        async with await pg.Pool.connect(no_pw_dsn, max_size=1, password=sync_token) as p_sync:
+        async with await pg.Pool.connect(
+            no_pw_dsn, max_size=1, config=pg.PoolConfig(password=sync_token)
+        ) as p_sync:
             assert sync_calls == 1
             assert await p_sync.all(pg.select_expr(pg.lit(2))) == [(2,)]
 
@@ -373,8 +376,7 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
         async with await pg.Pool.connect(
             no_pw_dsn,
             max_size=1,
-            max_lifetime=0.05,
-            password=async_iam_token,
+            config=pg.PoolConfig(max_lifetime=0.05, password=async_iam_token),
         ) as p_rot:
             assert async_calls == 1
             assert await p_rot.all(pg.select_expr(pg.lit(10))) == [(10,)]
@@ -489,7 +491,6 @@ async def test_pgbouncer_zero_prepared_statements_proxy(pg_info: PgContainerInfo
                         in report.recommended_connect_snippet
                     )
 
-                    await ensure_desk_unaccent(pool)
                     await pool.create_all(SpeciesType, LoyaltyTierType, Guest)
                     async with (
                         pool.trace() as tr,
@@ -520,7 +521,6 @@ async def test_pgbouncer_zero_prepared_statements_proxy(pg_info: PgContainerInfo
                                 last_name=StageGuestFeed.last_name,
                                 species_type_id=StageGuestFeed.species_type_id,
                                 peanut_points=StageGuestFeed.peanut_points,
-                                preferences=StageGuestFeed.preferences,
                             )
                             .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
                         )
@@ -538,7 +538,6 @@ async def test_cloud_conformance_smoke(
     pg_info: PgContainerInfo,
 ) -> None:
     """Portable PG 18+ conformance smoke suite — runs locally AND against any `--dsn`."""
-    await ensure_desk_unaccent(pg_db)
     await pg_db.create_all(SpeciesType, LoyaltyTierType, Guest)
 
     inserted = await pg_db.all(
@@ -593,7 +592,6 @@ async def test_cloud_conformance_smoke(
             last_name=StageGuestFeed.last_name,
             species_type_id=StageGuestFeed.species_type_id,
             peanut_points=StageGuestFeed.peanut_points,
-            preferences=StageGuestFeed.preferences,
         )
         .returning(pg.merge_action(), Guest.email, Guest.peanut_points)
         .tag("cloud.merge_credits")

@@ -540,13 +540,9 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
 
 
 class ScalarExpr[T](_SubqueryCarrierExpr[T, Select[object]]):
-    """Typed scalar subquery expression usable in queries and `@pg.function` bodies."""
+    """Typed scalar subquery expression usable in queries."""
 
     __slots__ = ()
-
-    @property
-    def _select(self) -> Select[object]:
-        return self._subqueries[0]
 
 
 def exists[RetT](sub: Select[RetT]) -> Expr[bool]:

@@ -1,8 +1,7 @@
-from datetime import date, time
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
-import polars as pl
 import pytest
 
 import pgdorm as pg
@@ -174,11 +173,15 @@ async def test_pg_temp_on_commit_drop_and_readme(
 
     # After COMMIT, `ON COMMIT DROP` temp table is completely gone from pg_temp!
     exists = await dorm_db.all(
-        pg.select(pgm_catalog.PgTables)
-        .columns(pgm_catalog.PgTables.tablename)
+        pg.select(pgm_catalog.PgClass)
+        .join(
+            pgm_catalog.PgNamespace,
+            on=pgm_catalog.PgClass.relnamespace == pgm_catalog.PgNamespace.oid,
+        )
+        .columns(pgm_catalog.PgClass.relname)
         .where(
-            pgm_catalog.PgTables.schemaname.like("pg_temp_%")
-            & (pgm_catalog.PgTables.tablename == "stage_guest_feed")
+            pgm_catalog.PgNamespace.nspname.like("pg_temp_%")
+            & (pgm_catalog.PgClass.relname == "stage_guest_feed")
         )
     )
     assert exists == []
@@ -421,43 +424,3 @@ async def test_nightly_guest_feed_merges_through_a_dropped_temp_stage(dorm_db: T
         ("INSERT", "zuri@serengeti.org"),
         ("UPDATE", "jumbo@savanna.org"),
     ]
-
-
-async def test_tx_stage_arrow_delete_rows_zero_churn_and_pgbouncer_guard(
-    dorm_db: TestDB,
-    pg_info: PgContainerInfo,
-) -> None:
-    dorm_df = pl.DataFrame(
-        {
-            "code": ["ARW1", "ARW2"],
-            "name": ["Arrow Dorm 1", "Arrow Dorm 2"],
-            "city": ["Berlin", "Hamburg"],
-            "country": ["DE", "DE"],
-            "timezone": ["Europe/Berlin", "Europe/Berlin"],
-            "check_in": pl.Series([time(14, 0), time(15, 0)], dtype=pl.Time),
-            "check_out": pl.Series([time(11, 0), time(11, 0)], dtype=pl.Time),
-            "city_tax": pl.Series([Decimal("5.00"), Decimal("7.50")], dtype=pl.Decimal(10, 2)),
-            "opened_on": pl.Series([date(2025, 1, 1), date(2025, 6, 1)], dtype=pl.Date),
-        }
-    )
-    if pg_info.pgbouncer:
-        async with dorm_db.transaction() as tx:
-            with pytest.raises(ValueError, match="DELETE_ROWS"):
-                await tx.stage_arrow(StageDormitoryDeleteRows, dorm_df)
-    else:
-        for _wave in range(2):
-            async with dorm_db.transaction() as tx:
-                n = await tx.stage_arrow(
-                    StageDormitoryDeleteRows,
-                    dorm_df,
-                    index_on=(StageDormitoryDeleteRows.code,),
-                    analyze=True,
-                )
-                assert n == 2
-                rows = await tx.all(
-                    pg.select(StageDormitoryDeleteRows).order_by(
-                        StageDormitoryDeleteRows.code.asc()
-                    )
-                )
-                assert [r.code for r in rows] == ["ARW1", "ARW2"]
-        assert await dorm_db.all(pg.select(Dormitory).where(Dormitory.code == "ARW1")) == []

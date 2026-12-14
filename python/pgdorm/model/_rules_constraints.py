@@ -252,9 +252,6 @@ def _seed_column_and_inline_constraints(
     seen_index_names: dict[str, str],
 ) -> tuple[list[ResolvedForeignKey], list[ResolvedIndex]]:
     table_name, cls_name = cls.__pg_table__, cls.__name__
-    for chk in cls.__pg_resolved_checks__:
-        if chk.name is not None:  # pragma: no branch
-            register_constraint_name(cls_name, table_name, chk.name, seen_constraint_names)
     seen_cols: set[bytes] = set()
     fks: list[ResolvedForeignKey] = []
     indexes: list[ResolvedIndex] = []

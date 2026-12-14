@@ -61,7 +61,7 @@ async def test_query_timeout_in_transaction_preserves_session_and_local_statemen
         dorm_db.dsn,
         max_size=1,
         pool_mode=pg.enums.PoolMode.DIRECT,
-        after_connect=_configure_session_timeout,
+        config=pg.PoolConfig(after_connect=_configure_session_timeout),
     )
     try:
         before = await pool.one(

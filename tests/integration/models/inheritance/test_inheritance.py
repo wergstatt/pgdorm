@@ -34,14 +34,14 @@ def test_strict_type_table_and_non_string_discriminator_lint() -> None:
     with pytest.raises(pg.SchemaLintError, match=r"pg\.TypeTable"):
 
         class BadDiscTarget(pg.Table, schema="public"):
-            bad_disc_target_id: Col[int] = pg.pk(default=pg.identity())
+            bad_disc_target_id: Col[int] = pg.pk()
             ref_id: Col[int] = pg.discriminator(Region.region_id)
 
     # 3. String-annotated discriminator column is forbidden even when referencing a TypeTable
     with pytest.raises(pg.SchemaLintError, match="string"):
 
         class BadStrCol(pg.Table, schema="public"):
-            bad_str_col_id: Col[int] = pg.pk(default=pg.identity())
+            bad_str_col_id: Col[int] = pg.pk()
             payment_method_type_id: Col[str] = pg.discriminator(PaymentMethodType)
 
     # 4. Raw string / raw int / wrong enum `variant=` are all forbidden
@@ -282,7 +282,7 @@ async def test_sti_variant_type_table_fks_enforced_in_postgres(pg_db: TestDB) ->
         MV = 2
 
     class GridAsset(pg.Table, schema="public"):
-        grid_asset_id: pg.Col[int] = pg.pk(default=pg.identity())
+        grid_asset_id: pg.Col[int] = pg.pk()
         elem_kind_type_id: pg.Col[ElemKindType] = pg.discriminator(ElemKindType)
         name: pg.Col[str]
 
@@ -324,7 +324,7 @@ async def test_sti_variant_uniques_and_checks_bind_only_their_own_rows(pg_db: Te
         PEANUT_VOUCHER = 2
 
     class StayToken(pg.Table, schema="public"):
-        stay_token_id: pg.Col[int] = pg.pk(default=pg.identity())
+        stay_token_id: pg.Col[int] = pg.pk()
         stay_token_kind_type_id: pg.Col[StayTokenKindType] = pg.discriminator(StayTokenKindType)
         serial: pg.Col[str]
 

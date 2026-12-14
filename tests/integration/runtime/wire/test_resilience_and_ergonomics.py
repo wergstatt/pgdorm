@@ -148,8 +148,8 @@ async def test_pool_max_waiting_max_queries_drain_and_prepare_threshold(
     shed_pool = await pg.Pool.connect(
         dorm_db.dsn,
         max_size=1,
-        max_waiting=0,
         pool_mode=pg.enums.PoolMode.DIRECT,
+        config=pg.PoolConfig(max_waiting=0),
     )
     try:
         async with shed_pool.transaction() as tx:
@@ -163,9 +163,8 @@ async def test_pool_max_waiting_max_queries_drain_and_prepare_threshold(
     cap_pool = await pg.Pool.connect(
         dorm_db.dsn,
         max_size=1,
-        max_queries=2,
-        prepare_threshold=2,
         pool_mode=pg.enums.PoolMode.DIRECT,
+        config=pg.PoolConfig(max_queries=2, prepare_threshold=2),
     )
     try:
         async with cap_pool.trace() as tr1:

@@ -180,6 +180,12 @@ ALL_TABLES: tuple[pg.AnyTable, ...] = (
     GuestReviewArchive,
 )
 
+CORE_REGISTRY = pg.Registry(*CORE_TABLES)
+DESK_REGISTRY = pg.Registry(*DESK_TABLES)
+OPS_REGISTRY = pg.Registry(*OPS_TABLES)
+SECURITY_REGISTRY = pg.Registry(*SECURITY_TABLES)
+SCHEMA = pg.Registry(CORE_REGISTRY, DESK_REGISTRY, OPS_REGISTRY, SECURITY_REGISTRY)
+
 TEMP_TABLES: tuple[type[pg.Table], ...] = (StageGuestFeed,)
 
 # Ephemeral unlogged cache tables (created on demand, never in `ALL_TABLES`).
@@ -235,12 +241,17 @@ __all__ = [
     "ACT2_TABLES",
     "ACT4_TABLES",
     "ALL_TABLES",
+    "CORE_REGISTRY",
     "CORE_TABLES",
     "DATABASE_URL",
+    "DESK_REGISTRY",
     "DESK_TABLES",
     "INTERNSHIP_STEPS",
+    "OPS_REGISTRY",
     "OPS_TABLES",
     "READ_ONLY_TABLES",
+    "SCHEMA",
+    "SECURITY_REGISTRY",
     "SECURITY_TABLES",
     "TEMP_TABLES",
     "UNLOGGED_TABLES",

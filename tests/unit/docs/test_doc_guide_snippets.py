@@ -1,13 +1,12 @@
-"""Unit-tested Python snippets embedded in guide, story, and assimilation docs."""
+"""Unit-tested Python snippets embedded in guide, story, and adoption docs."""
 
 import asyncio
 import logging
-import subprocess
-from collections.abc import AsyncGenerator, Callable, Coroutine
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import AsyncGenerator, Coroutine
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Protocol
+from typing import Annotated
 
 import pytest
 
@@ -17,7 +16,6 @@ from pgdorm import typing as pgt
 from tests.test_support.dorm import (
     Booking,
     BookingGuest,
-    CleaningTask,
     Guest,
     GuestReview,
     GuestReviewArchive,
@@ -100,15 +98,15 @@ def test_house_rules_ambiguous_join() -> None:
 
 def test_house_rules_unindexed_fk_join() -> None:
     with pytest.raises(pg.JoinLintError):
-        pg.compile(pg.select(Task).join(CleaningTask))
+        pg.compile(pg.select(Guest).join(GuestReviewArchive))
     # --- doc:good_allow_seq_scan ---
     q = (
-        pg.select(Task)
-        .join(CleaningTask)
-        .allow_seq_scan(reason="cleaning_task rows match their task by primary key")
+        pg.select(Guest)
+        .join(GuestReviewArchive)
+        .allow_seq_scan(reason="cold archive audit scans small archive batches intentionally")
     )
     # --- /doc:good_allow_seq_scan ---
-    assert "JOIN ops.cleaning_task" in pg.compile(q).sql
+    assert "JOIN desk.guest_review_archive" in pg.compile(q).sql
 
 
 def test_house_rules_unsafe_dml() -> None:
@@ -215,8 +213,10 @@ async def _cloud_connection_recipes() -> None:
     pool = await pg.Pool.connect(
         "postgresql://service_principal@instance.database.azuredatabricks.net/app"
         "?sslmode=verify-full&sslrootcert=system",
-        password=lakebase_oauth_token,
-        max_lifetime=2700.0,  # recycle connections before 60-minute OAuth expiry
+        config=pg.PoolConfig(
+            password=lakebase_oauth_token,
+            max_lifetime=2700.0,  # recycle connections before 60-minute OAuth expiry
+        ),
     )
     # --- /doc:cloud_lakebase ---
 
@@ -226,18 +226,19 @@ async def _cloud_connection_recipes() -> None:
         "postgresql://app_iam@writer.rds.amazonaws.com,reader.rds.amazonaws.com/dorm"
         "?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem"
         "&target_session_attrs=read-write&connect_timeout=5",
-        password=rds_iam_token,
-        max_lifetime=600.0,  # rotate before 15-minute IAM token TTL
+        config=pg.PoolConfig(
+            password=rds_iam_token,
+            max_lifetime=600.0,  # rotate before 15-minute IAM token TTL
+        ),
     )
 
     # Behind AWS RDS Proxy: avoid backend pinning by disabling named prepared statements
     proxy_pool = await pg.Pool.connect(
         "postgresql://app_iam@dorm-proxy.proxy-abc.eu-central-1.rds.amazonaws.com/dorm"
         "?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem",
-        password=rds_iam_token,
         pool_mode=pg.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
-        max_lifetime=600.0,
+        config=pg.PoolConfig(password=rds_iam_token, max_lifetime=600.0),
     )
     # --- /doc:cloud_aws_rds ---
 
@@ -252,8 +253,7 @@ async def _cloud_connection_recipes() -> None:
         "postgresql://app@10.20.0.5:5432/dorm"
         "?sslmode=verify-ca&sslrootcert=/certs/server-ca.pem"
         "&sslcert=/certs/client-cert.pem&sslkey=/certs/client-key.pem",
-        password=fetch_gcp_iam_token,
-        max_lifetime=2700.0,
+        config=pg.PoolConfig(password=fetch_gcp_iam_token, max_lifetime=2700.0),
     )
     # --- /doc:cloud_gcp_mtls ---
 
@@ -261,9 +261,8 @@ async def _cloud_connection_recipes() -> None:
     pool = await pg.Pool.connect(
         "postgresql://app_aad@dorm.postgres.database.azure.com:5432/dorm"
         "?sslmode=verify-full&sslrootcert=system",
-        password=fetch_entra_id_token,
         pool_mode=pg.enums.PoolMode.TRANSACTION,  # when using built-in PgBouncer on port 6432
-        max_lifetime=2700.0,
+        config=pg.PoolConfig(password=fetch_entra_id_token, max_lifetime=2700.0),
     )
     # --- /doc:cloud_azure ---
 
@@ -271,7 +270,7 @@ async def _cloud_connection_recipes() -> None:
     pool = await pg.Pool.connect(
         "postgresql://app_user:secret@host.snowflake.postgres.example:5432/app"
         "?sslmode=verify-full&sslrootcert=system&connect_timeout=10",
-        pool_mode=pg.enums.PoolMode.DIRECT,  # switch to "transaction" on pooled endpoints
+        pool_mode=pg.enums.PoolMode.DIRECT,  # switch to TRANSACTION on pooled endpoints
     )
     # --- /doc:cloud_snowflake ---
 
@@ -329,170 +328,6 @@ def test_story_10_prepare_snippet() -> None:
     # --- /doc:story10_prepare ---
     bound = FIND_GUEST_BY_EMAIL.bind("jumbo@savanna.org")
     assert bound is not None
-
-
-# ---------------------------------------------------------------------------
-# docs/assimilation/frameworks/sqlalchemy.md
-# ---------------------------------------------------------------------------
-
-
-# --- doc:assimilate_sqlalchemy ---
-async def assimilate_sqlalchemy(
-    dsn: str,
-    app: pgm.MigrationApp,
-    adoption_map: pgm.AdoptionMap,
-    schema: str = "public",
-) -> None:
-    async with await pg.Pool.connect(dsn, search_path=schema) as pool:
-        ap = await pgm.plan_adoption(
-            pool,
-            app.tables,
-            adoption=adoption_map,
-            schema=schema,
-            title="sqlalchemy_billing",
-        )
-        mig = pgm.Migration(
-            version=ap.plan.version,
-            title=ap.plan.title,
-            ops=ap.plan.ops,
-        )
-        await pgm.upgrade_schema(
-            pool,
-            (mig,),
-            schema=schema,
-            tables=app.tables,
-            allow_breaking=True,
-            allow_destructive=True,
-            policy=pgm.MigrationPolicy(online=True, ignore_tables=app.ignore_tables),
-        )
-        drift = await pgm.check_drift(
-            pool,
-            schema=schema,
-            tables=app.tables,
-            ignore_tables=app.ignore_tables,
-        )
-        assert drift.in_sync
-
-
-# --- /doc:assimilate_sqlalchemy ---
-
-
-def test_assimilate_sqlalchemy_defined() -> None:
-    assert callable(assimilate_sqlalchemy)
-
-
-class _AsyncExtConn(Protocol):
-    def transaction(self) -> AbstractAsyncContextManager[object]: ...
-
-    async def execute(self, sql: str) -> object: ...
-
-
-# --- doc:assimilate_pure_sql_psycopg ---
-async def assimilate_pure_sql(
-    dsn: str,
-    app: pgm.MigrationApp,
-    adoption_map: pgm.AdoptionMap,
-    connect_ext: Callable[[str], AbstractAsyncContextManager[_AsyncExtConn]],
-    schema: str = "public",
-) -> None:
-    async with await pg.Pool.connect(dsn, search_path=schema) as pool:
-        ap = await pgm.plan_adoption(
-            pool,
-            app.tables,
-            adoption=adoption_map,
-            schema=schema,
-            title="pure_sql_billing",
-        )
-
-    # Phases 1-3: DROP VIEW + pgdorm transactional DDL + recreated VIEW in ONE atomic TX.
-    async with connect_ext(dsn) as ext_conn, ext_conn.transaction():
-        await ext_conn.execute(f'SET LOCAL search_path TO "{schema}", public')
-        await ext_conn.execute("DROP VIEW v_open_orders")
-        await pgm.execute_plan_tx(ap.plan, ext_conn.execute)
-        await ext_conn.execute(
-            """
-            CREATE VIEW v_open_orders AS
-            SELECT o.order_id, a.email, o.total_eur
-            FROM "order" o
-            JOIN account a USING (account_id)
-            JOIN order_status_type s ON s.order_status_type_id = o.status_id
-            WHERE s.code = 'pending'
-            """
-        )
-
-    # Phase 4: run SyncTypeTable + CONCURRENTLY indexes + UNIQUE attach and record ledger.
-    async with await pg.Pool.connect(dsn, search_path=schema) as pool:
-        await pgm.finalize_external(
-            pool, ap.plan, tables=app.tables, schema=schema, ignore_tables=app.ignore_tables
-        )
-        drift = await pgm.check_drift(
-            pool, schema=schema, tables=app.tables, ignore_tables=app.ignore_tables
-        )
-        assert drift.in_sync
-
-
-# --- /doc:assimilate_pure_sql_psycopg ---
-
-
-# --- doc:assimilate_pure_sql_psql ---
-async def assimilate_via_psql(
-    dsn: str,
-    app: pgm.MigrationApp,
-    adoption_map: pgm.AdoptionMap,
-    schema: str = "public",
-) -> None:
-    async with await pg.Pool.connect(dsn, search_path=schema) as pool:
-        ap = await pgm.plan_adoption(
-            pool,
-            app.tables,
-            adoption=adoption_map,
-            schema=schema,
-            title="pure_sql_billing",
-        )
-
-        tx_sql: list[str] = []
-
-        async def _collect(stmt: str) -> None:
-            tx_sql.append(stmt)
-
-        await pgm.execute_plan_tx(ap.plan, _collect)
-        script = (
-            ";\n".join(
-                [
-                    f'SET search_path TO "{schema}", public',
-                    "DROP VIEW v_open_orders",
-                    *tx_sql,
-                    """CREATE VIEW v_open_orders AS
-                    SELECT o.order_id, a.email, o.total_eur
-                    FROM "order" o
-                    JOIN account a USING (account_id)
-                    JOIN order_status_type s ON s.order_status_type_id = o.status_id
-                    WHERE s.code = 'pending'""",
-                ]
-            )
-            + ";\n"
-        )
-
-        await asyncio.to_thread(
-            subprocess.run,
-            ["psql", dsn, "-v", "ON_ERROR_STOP=1", "--single-transaction"],
-            input=script,
-            text=True,
-            check=True,
-        )
-
-        # Pass the SAME ap.plan into finalize_external() for Phase 4 online steps + ledger.
-        await pgm.finalize_external(
-            pool, ap.plan, tables=app.tables, schema=schema, ignore_tables=app.ignore_tables
-        )
-
-
-# --- /doc:assimilate_pure_sql_psql ---
-
-
-def test_assimilate_pure_sql_defined() -> None:
-    assert callable(assimilate_pure_sql)
-    assert callable(assimilate_via_psql)
 
 
 # ---------------------------------------------------------------------------
@@ -563,7 +398,7 @@ type WingPath = Annotated[str, pg.CustomType(pg_type="ltree")]
 
 
 class DirectoryEntry(pg.Table, schema="public"):
-    directory_entry_id: pg.Col[int] = pg.pk(default=pg.identity())
+    directory_entry_id: pg.Col[int] = pg.pk()
     email: pg.Col[CaseInsensitiveEmail] = pg.col(unique=True)
     wing_path: pg.Col[WingPath] = pg.col()
 
@@ -700,68 +535,44 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
 
 # --- doc:port_slotted_models ---
 @dataclass(frozen=True, kw_only=True, slots=True)
+class ReviewBrief:
+    guest_review_id: int
+    title: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class GuestWithReviews:
-    guest: Guest
-    reviews: list[GuestReview]
+    guest_id: int
+    email: str
+    reviews: list[ReviewBrief]
 
 
 async def load_guests_with_reviews(pool: pg.Pool) -> list[GuestWithReviews]:
-    # Replaces `guest.reviews` lazy attributes: 2 RTTs total, zero N+1, zero __dict__.
-    reviews_rel = pg.SplitRelation(
-        name="reviews",
-        child_table=GuestReview,
-        child_fk=GuestReview.guest_id,
-        parent_key=Guest.guest_id,
-        order_by=(GuestReview.guest_review_id.asc(),),
+    # Replaces `guest.reviews` lazy attributes: 1 RTT total, zero N+1, zero __dict__.
+    return await pool.all(
+        pg.select(Guest)
+        .include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
+        .order_by(Guest.guest_id.asc())
+        .into(GuestWithReviews)
     )
-    bundle = await pool.split_load(
-        pg.select(Guest).order_by(Guest.guest_id.asc()),
-        relations=(reviews_rel,),
-    )
-    return [
-        GuestWithReviews(guest=g, reviews=bundle.for_parent(reviews_rel, g.guest_id))
-        for g in bundle.parents
-    ]
 
 
 # --- /doc:port_slotted_models ---
 
 
-# --- doc:port_apply_adoption ---
-async def apply_adoption(
-    dsn: str,
-    app: pgm.MigrationApp,
-    adoption: pgm.AdoptionMap,
-    *,
-    schema: str = "public",
-    title: str = "assimilate_schema",
-) -> None:
-    """Copy-paste template for Assimilation Playbook Step 5 (zero view-rename impacts)."""
-    async with await pg.Pool.connect(dsn, search_path=schema) as pool:
-        ap = await pgm.plan_adoption(
-            pool, app.tables, adoption=adoption, schema=schema, title=title
-        )
-        if ap.impact_warnings:
-            raise RuntimeError(
-                f"Found {len(ap.impact_warnings)} view/trigger impact(s); "
-                "use the external-transaction bridge (execute_plan_tx + finalize_external)."
-            )
-        mig = pgm.Migration(version=ap.plan.version, title=ap.plan.title, ops=ap.plan.ops)
-        await pgm.upgrade_schema(
-            pool,
-            (mig,),
-            tables=app.tables,
-            schema=schema,
-            allow_breaking=True,
-            policy=pgm.MigrationPolicy(ignore_tables=app.ignore_tables),
-        )
-        drift = await pgm.check_drift(
-            pool, tables=app.tables, schema=schema, ignore_tables=app.ignore_tables
-        )
-        assert drift.in_sync, f"Residual drift after assimilation: {drift}"
+# --- doc:adopt_existing_database ---
+DESK_SCHEMA = pg.Registry(Guest, GuestReview)
 
 
-# --- /doc:port_apply_adoption ---
+async def adopt_existing_database(dsn: str) -> None:
+    """Baseline a dedicated pgdorm schema alongside untouched existing schemas."""
+    async with await pg.Pool.connect(dsn) as pool:
+        await pgm.baseline_schema(pool, DESK_SCHEMA, schema="desk", title="baseline_desk")
+        drift = await pgm.check_drift(pool, tables=DESK_SCHEMA, schema="desk")
+        assert drift.in_sync
+
+
+# --- /doc:adopt_existing_database ---
 
 
 def test_porting_guide_snippets() -> None:
@@ -770,4 +581,4 @@ def test_porting_guide_snippets() -> None:
 
     assert run_in_sync_job(_one()) == 1
     assert callable(load_guests_with_reviews)
-    assert callable(apply_adoption)
+    assert callable(adopt_existing_database)

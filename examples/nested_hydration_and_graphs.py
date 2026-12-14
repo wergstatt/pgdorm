@@ -1,4 +1,4 @@
-# Explicit Nested Select.into(), split_load() anti-Cartesian loading, and 1-RTT pool.json().
+# Explicit Nested Select.into(), 1-RTT Select.include() anti-Cartesian loading, and pool.json().
 
 import asyncio
 from dataclasses import dataclass
@@ -60,6 +60,26 @@ class ConciergeStayCard:
     room: RoomCard | None
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ChargeRef:
+    charge_id: int
+    amount: Decimal
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PaymentRef:
+    payment_id: int
+    amount: Decimal
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class BookingWithFolio:
+    booking_id: int
+    reference_code: str
+    charges: list[ChargeRef]
+    payments: list[PaymentRef]
+
+
 async def nested_into_multi_hop_board(pool: pg.Pool) -> None:
     # Explicit multi-hop JOIN + LEFT JOIN hydrated into nested __slots__ dataclasses in 1 RTT.
     # Zero implicit auto-joins, zero global state, and NULL-safe SubDto | None handling.
@@ -84,7 +104,7 @@ async def nested_into_multi_hop_board(pool: pg.Pool) -> None:
     # => board (1 RTT, __dict__=False): FN-NH-001(Jumbo@LIS/rm=304), FN-NH-002(Pip@LIS/rm=none)
 
 
-async def split_load_vs_cartesian_trap(pool: pg.Pool) -> None:
+async def include_vs_cartesian_trap(pool: pg.Pool) -> None:
     # 1. Naive multi-1:N JOIN multiplies M charges x N payments (3 x 2 = 6 rows for 1 booking!).
     naive_rows = await pool.all(
         pg.select(Booking)
@@ -96,33 +116,20 @@ async def split_load_vs_cartesian_trap(pool: pg.Pool) -> None:
     print(f"naive multi-1:N JOIN rows={len(naive_rows)} (3 charges x 2 payments Cartesian trap)")
     # => naive multi-1:N JOIN rows=6 (3 charges x 2 payments Cartesian trap)
 
-    # 2. pool.split_load() fetches parents, then pipelines child = ANY($1) queries in 2 RTTs.
-    charges_rel = pg.SplitRelation(
-        name="charges",
-        child_table=Charge,
-        child_fk=Charge.booking_id,
-        parent_key=Booking.booking_id,
-        order_by=(Charge.charge_id.asc(),),
-    )
-    payments_rel = pg.SplitRelation(
-        name="payments",
-        child_table=Payment,
-        child_fk=Payment.booking_id,
-        parent_key=Booking.booking_id,
-        order_by=(Payment.payment_id.asc(),),
-    )
+    # 2. Select.include() aggregates sibling 1:N children in correlated LATERAL subqueries in 1 RTT.
     async with pool.trace() as tr:
-        bundle = await pool.split_load(
-            pg.select(Booking).order_by(Booking.reference_code.asc()),
-            relations=(charges_rel, payments_rel),
+        folios = await pool.all(
+            pg.select(Booking)
+            .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
+            .include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),))
+            .order_by(Booking.reference_code.asc())
+            .into(BookingWithFolio)
         )
     counts = ", ".join(
-        f"{b.reference_code}(c={len(bundle.for_parent(charges_rel, b.booking_id))},"
-        f"p={len(bundle.for_parent(payments_rel, b.booking_id))})"
-        for b in bundle.parents
+        f"{b.reference_code}(c={len(b.charges)},p={len(b.payments)})" for b in folios
     )
-    print(f"split_load ({tr.rtts} RTTs, {tr.statement_count} stmts): {counts}")
-    # => split_load (2 RTTs, 5 stmts): FN-NH-001(c=3,p=2), FN-NH-002(c=1,p=0)
+    print(f"include ({tr.rtts} RTT, {tr.statement_count} stmt): {counts}")
+    # => include (1 RTT, 1 stmt): FN-NH-001(c=3,p=2), FN-NH-002(c=1,p=0)
 
     # 3. For API endpoints returning JSON directly, pool.json() serializes in PostgreSQL (1 RTT).
     async with pool.trace() as tr_json:
@@ -220,7 +227,7 @@ async def setup(pool: pg.Pool) -> None:
 
 async def run(pool: pg.Pool) -> None:
     await nested_into_multi_hop_board(pool)
-    await split_load_vs_cartesian_trap(pool)
+    await include_vs_cartesian_trap(pool)
 
 
 async def main() -> None:

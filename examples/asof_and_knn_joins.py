@@ -24,7 +24,7 @@ SCHEMA = "ex_asof_and_knn_joins"
 
 
 class TariffQuote(pg.Table, schema="desk"):
-    tariff_quote_id: Col[int] = pg.pk(default=pg.identity())
+    tariff_quote_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     effective_at: Col[datetime]
     nightly_rate: Col[Money]
@@ -36,7 +36,7 @@ class TariffQuote(pg.Table, schema="desk"):
 
 
 class UnindexedQuote(pg.Table, schema="desk"):
-    unindexed_quote_id: Col[int] = pg.pk(default=pg.identity())
+    unindexed_quote_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     effective_at: Col[datetime]
     nightly_rate: Col[Money]

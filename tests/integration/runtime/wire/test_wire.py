@@ -38,7 +38,7 @@ async def _connect_pool(
         max_size=max_size,
         search_path=pg_db.schema,
         pool_mode=pg_info.pool_mode,
-        acquire_timeout=acquire_timeout,
+        config=pg.PoolConfig(acquire_timeout=acquire_timeout),
     )
 
 
@@ -362,9 +362,9 @@ async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
         async with ro.read_transaction() as _rtx:
             raise RuntimeError("boom-ro")
 
-    # `RatePlan` is not created in `pg_db`, so split_load hits a real PG 42P01 error.
+    # `RatePlan` is not created in `pg_db`, so json() hits a real PG 42P01 error.
     with pytest.raises(pg.PostgresError):
-        await ro.split_load(pg.select(RatePlan), relations=())
+        await ro.json(pg.select(RatePlan))
 
 
 async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeouts(
@@ -417,7 +417,7 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
                 max_size=2,
                 search_path=pg_db.schema,
                 pool_mode=pg_info.pool_mode,
-                after_connect=on_connect,
+                config=pg.PoolConfig(after_connect=on_connect),
             )
     else:
         async with await pg.Pool.connect(
@@ -425,11 +425,13 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
             max_size=2,
             search_path=pg_db.schema,
             pool_mode=pg_info.pool_mode,
-            application_name="pgdorm-test-app",
-            after_connect=on_connect,
-            test_before_acquire=True,
-            idle_timeout=0.05,
-            max_lifetime=0.15,
+            config=pg.PoolConfig(
+                application_name="pgdorm-test-app",
+                after_connect=on_connect,
+                test_before_acquire=True,
+                idle_timeout=0.05,
+                max_lifetime=0.15,
+            ),
         ) as pool:
             assert hook_calls == 1
             [(app_name,)] = await pool.all(

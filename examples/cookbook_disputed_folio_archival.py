@@ -15,8 +15,6 @@ from schema import (
     BookingStatusType,
     CardPayment,
     Dormitory,
-    DormitoryHeadcount,
-    DormitoryRevenue,
     Guest,
     GuestReview,
     GuestReviewArchive,
@@ -36,17 +34,12 @@ ARCHIVAL_TABLES: tuple[pg.AnyTable, ...] = (
     Payment,
     GuestReview,
     GuestReviewArchive,
-    DormitoryHeadcount,
-    DormitoryRevenue,
 )
 
 
 async def seed_disputed_folio(pool: pg.Pool) -> tuple[Dormitory, Guest, Booking]:
-    # Provision archival tables, views, triggers, and seed a guest with one disputed review.
+    # Provision archival tables and seed a guest with one disputed review.
     await pool.create_all(*ARCHIVAL_TABLES)
-    assert issubclass(DormitoryHeadcount, pg.View)
-    assert issubclass(DormitoryRevenue, pg.MaterializedView)
-    assert all(isinstance(t, pg.Trigger) for t in GuestReviewArchive.__triggers__())
 
     dorm = await pool.one(
         pg.insert(Dormitory)
@@ -122,19 +115,17 @@ async def seed_disputed_folio(pool: pg.Pool) -> tuple[Dormitory, Guest, Booking]
 
 
 async def archive_disputed_reviews(pool: pg.Pool, dorm: Dormitory, booking: Booking) -> None:
-    # 1. Inspect reviews with select_except() to drop heavy JSONB/body columns from triage.
+    # 1. Inspect reviews with select_except() to drop heavy body/timestamp columns from triage.
     triage_rows = await pool.all(
         pg.select(GuestReview)
-        .select_except(
-            GuestReview.body, GuestReview.meta, GuestReview.featured, GuestReview.created_at
-        )
+        .select_except(GuestReview.body, GuestReview.featured, GuestReview.created_at)
         .where(GuestReview.score < Decimal("3.0"))
         .order_by(GuestReview.guest_review_id.asc())
     )
     print(f"triage disputed count={len(triage_rows)} title={triage_rows[0][2]!r}")
     # => triage disputed count=1 title='Disputed minibar peanut charge'
 
-    # 2. Copy disputed reviews into the append-only archive with INSERT ... SELECT RETURNING.
+    # 2. Move disputed reviews into GuestReviewArchive atomically via INSERT ... SELECT + DELETE.
     async with pool.transaction() as tx:
         disputed_src = (
             pg.select(GuestReview)
@@ -161,35 +152,27 @@ async def archive_disputed_reviews(pool: pg.Pool, dorm: Dormitory, booking: Book
     print(f"archived={len(archived)} title={archived[0][1]!r} score={archived[0][2]}")
     # => archived=1 title='Disputed minibar peanut charge' score=1.5
 
-    # 3. Append-only Trigger blocks tampering with archived audit records (SQLSTATE 23001).
-    try:
-        await pool.execute(
-            pg.delete(GuestReviewArchive).where(
-                GuestReviewArchive.guest_review_archive_id == archived[0][0]
-            )
-        )
-    except pg.PostgresError as exc:
-        print(f"archive trigger blocked delete: {exc.sqlstate}")
-        # => archive trigger blocked delete: 23001
-
-    # 4. Live View + CONCURRENTLY-refreshed MaterializedView confirm folio & FK integrity.
-    await pool.refresh(DormitoryRevenue, concurrently=True)
-    async with pool.pipeline() as pipe:
-        h_headcount = pipe.add(
-            pg.select(DormitoryHeadcount).where(
-                DormitoryHeadcount.dormitory_id == dorm.dormitory_id
-            )
+    # 3. Pipelined aggregate check confirms booking count, revenue, and remaining live reviews.
+    async with pool.trace() as tr, pool.pipeline() as pipe:
+        h_bookings = pipe.add(
+            pg.select(Booking).columns(pg.count()).where(Booking.dormitory_id == dorm.dormitory_id)
         )
         h_rev = pipe.add(
-            pg.select(DormitoryRevenue).where(DormitoryRevenue.dormitory_id == dorm.dormitory_id)
+            pg.select(Payment)
+            .join(Booking, require_using=True)
+            .columns(pg.sum(Payment.amount))
+            .where(Booking.dormitory_id == dorm.dormitory_id)
         )
-    headcount = h_headcount.one()
-    rev = h_rev.one()
+        h_live = pipe.add(pg.select(GuestReview).columns(pg.count()))
+    (booking_count,) = h_bookings.one()
+    (total_revenue,) = h_rev.one()
+    (live_reviews,) = h_live.one()
+    assert tr.rtts == 1
     print(
-        f"folio intact ref={booking.reference_code} "
-        f"bookings={headcount.booking_count} revenue={rev.total_revenue}"
+        f"folio intact ({tr.rtts} RTT) ref={booking.reference_code} "
+        f"bookings={booking_count} revenue={total_revenue} live_reviews={live_reviews}"
     )
-    # => folio intact ref=LIS-DISP-001 bookings=1 revenue=240.00
+    # => folio intact (1 RTT) ref=LIS-DISP-001 bookings=1 revenue=240.00 live_reviews=1
 
 
 async def setup(pool: pg.Pool) -> tuple[Dormitory, Booking]:

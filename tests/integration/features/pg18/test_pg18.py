@@ -135,12 +135,13 @@ async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestD
     with pytest.raises(pg.SchemaLintError, match="btree_gist") as exc_info:  # noqa: PT012
 
         class ArrayTemporalSlot(pg.Table, schema="public"):
+            array_temporal_slot_id: pg.Col[int] = pg.pk()
             tags: pg.Col[list[str]] = pg.col()
             during: pg.Col[Range[datetime]] = pg.col()
 
             @classmethod
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.TemporalPrimaryKey(cls.tags, cls.during),)
+                return (pg.TemporalUnique(cls.tags, cls.during),)
 
         await pg_db.create_all(ArrayTemporalSlot)
     assert isinstance(exc_info.value.__cause__, pg.PostgresError)
@@ -150,7 +151,7 @@ async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestD
     with pytest.raises(pg.PostgresError):  # noqa: PT012
 
         class BadGeneratedExpr(pg.Table, schema="public"):
-            bad_generated_expr_id: pg.Col[int] = pg.pk(default=pg.identity())
+            bad_generated_expr_id: pg.Col[int] = pg.pk()
             broken: pg.Col[int] = pg.generated()
 
             @classmethod

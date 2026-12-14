@@ -16,7 +16,6 @@ from schema import (
     LoyaltyTierType,
     Species,
     SpeciesType,
-    StayPreferences,
 )
 
 SCHEMA = "ex_online_migrations"
@@ -26,8 +25,8 @@ V1_TABLES: tuple[pg.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 class V2:
     class Guest(pg.Table, schema="desk"):
-        guest_id: Col[int] = pg.pk(default=pg.identity())
-        public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+        guest_id: Col[int] = pg.pk()
+        public_id: Col[UUID] = pg.public_id()
         email: Col[Email] = pg.col(unique=True)
         first_name: Col[str]
         last_name: Col[str]
@@ -38,7 +37,10 @@ class V2:
         birth_date: Col[date | None] = pg.col(default=None)
         loyalty_tier_type_id: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
         peanut_points: Col[int] = pg.col(default=0)
-        preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+        reinforced_floor: Col[bool] = pg.col(default=False)
+        extra_peanuts: Col[bool] = pg.col(default=False)
+        mud_bath_access: Col[bool] = pg.col(default=False)
+        pillow: Col[str | None] = pg.col(default=None)
         marketing_opt_in: Col[bool] = pg.col(default=False)
         created_at: Col[datetime] = pg.created_at()
         badge_code: Col[str | None] = pg.col(
@@ -54,6 +56,11 @@ class V2:
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (
                 pg.Index(cls.last_name, cls.guest_id),
+                pg.Index(
+                    pg.func("lower", cls.last_name),
+                    using=pg.enums.IndexMethod.GIN,
+                    opclass="gin_trgm_ops",
+                ),
                 pg.Check(cls.tusk_span_cm.is_null() | (cls.tusk_span_cm > 0)),
             )
 
@@ -70,7 +77,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
     # Golden rule of schema diffing: immediate re-plan produces zero ops and zero drift.
     replan = await pgm.plan_migration(pool, V1_TABLES)
-    drift1 = await pgm.check_drift(pool, tables=V1_TABLES)
+    drift1 = await pgm.check_drift(pool, tables=V1_TABLES, schema="desk")
     print(f"v1 idempotent={replan.is_empty} in_sync={drift1.in_sync}")
     # => v1 idempotent=True in_sync=True
 
@@ -101,7 +108,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
         policy=pgm.MigrationPolicy(lock_policy=pgm.LockPolicy(lock_timeout="2s", lock_retries=3)),
     )
     assert rec2 is not None
-    drift2 = await pgm.check_drift(pool, tables=V2_TABLES)
+    drift2 = await pgm.check_drift(pool, tables=V2_TABLES, schema="desk")
     print(f"applied {rec2.slug}: in_sync={drift2.in_sync}")
     # => applied <UTC_VER>_add_badge_and_tusk: in_sync=True
 

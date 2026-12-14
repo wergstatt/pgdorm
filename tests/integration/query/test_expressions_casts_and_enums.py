@@ -113,7 +113,7 @@ async def test_custom_pg_enum_in_any_array_cast(pg_db: TestDB, pg_info: PgContai
     )
 
     class JobRun(Table, schema="public"):
-        job_run_id: Col[int] = pg.pk(default=pg.identity())
+        job_run_id: Col[int] = pg.pk()
         state: Col[Annotated[str, CustomType(pg_type="job_state")]]
 
     await pg_db.create_all(JobRun)

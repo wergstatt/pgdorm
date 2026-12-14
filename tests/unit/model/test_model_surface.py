@@ -60,9 +60,7 @@ def test_column_descriptors_and_operators() -> None:
     assert g.first_name == "Babar"
     assert g.xmin is None
     assert "Guest(" in repr(g)
-    assert g == Guest(
-        public_id=g.public_id, email="Jumbo@Herd.Org", first_name="Babar", last_name="Savanna"
-    )
+    assert g == Guest(email="Jumbo@Herd.Org", first_name="Babar", last_name="Savanna")
     assert (g == object()) is False
 
     r = Room(dormitory_id=1, number="101", floor=1, room_category_type_id=1, max_guests=2)  # ty: ignore[invalid-argument-type]
@@ -466,3 +464,94 @@ def test_func_session_state_guardrails() -> None:
     assert pg.Table.__constraints__() == ()
     assert pg.Table.__generated__() == ()
     assert pg.Table.__default_filter__() is None
+
+
+def test_inspect_registry_expr_and_query_boundary_branches() -> None:
+    from dataclasses import dataclass
+
+    from pgdorm.migrate._catalog import PgClass
+    from tests.test_support.dorm import (
+        Bath,
+        GuestReview,
+        GuestReviewArchive,
+        Room,
+        RoomCategory,
+        StageGuestFeed,
+    )
+
+    # Expr.contained_by
+    assert "<@" in pg.compile(pg.select(Room).where(Room.amenities.contained_by(["spa"]))).sql
+
+    # constraint_name & index_name edge branches
+    with pytest.raises(TypeError, match="Expected Col descriptors"):
+        pg.constraint_name(Guest, "email")  # ty: ignore[invalid-argument-type]
+    assert pg.constraint_name(Guest, Guest.email, kind="unique").startswith("uq_")
+    with pytest.raises(ValueError, match="cannot combine"):
+        pg.constraint_name(Guest, Guest.email, check=Room.max_weight_kg >= 500)
+    with pytest.raises(LookupError, match="no primary key"):
+        pg.constraint_name(StageGuestFeed, kind="pk")
+    with pytest.raises(ValueError, match="requires column"):
+        pg.constraint_name(Guest)
+    with pytest.raises(ValueError, match="Multiple constraints"):
+        pg.constraint_name(Bath, Bath.room_fixture_id)
+
+    with pytest.raises(LookupError):
+        pg.index_name(Room, pg.Index.desc(Room.number))
+    with pytest.raises(LookupError):
+        pg.index_name(Room, Room.number.desc())
+    with pytest.raises(LookupError):
+        pg.index_name(Guest, pg.func("lower", Guest.email))
+    with pytest.raises(LookupError):
+        pg.index_name(PgClass, PgClass.relname)
+
+    # Registry deduplication & NotImplemented fallback
+    reg = pg.Registry(pg.Registry(Region), pg.Registry(Region))
+    assert reg.tables == (Region,)
+    reg.register(Region)
+    assert reg.tables == (Region,)
+    with pytest.raises(TypeError):
+        _ = reg | 123  # ty: ignore[unsupported-operator]
+    assert "<svg" in to_svg_erd(Region, Region)
+
+    # by_name insert_many omitted Table column + default_factory column
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _RoomIn:
+        dormitory_id: int
+        number: str
+        floor: int
+        room_category_type_id: RoomCategory
+        max_guests: int
+
+    ins_tbl = pg.insert_many(
+        GuestReviewArchive,
+        [GuestReview(guest_id=1, title="t", body="b", score=Decimal("9.0"))],
+        by_name=True,
+        exclude=("body", "featured"),
+    )
+    assert "guest_review_id" not in pg.compile(ins_tbl).sql
+    ins_dto = pg.insert_many(
+        Room,
+        [
+            _RoomIn(
+                dormitory_id=1,
+                number="101",
+                floor=1,
+                room_category_type_id=RoomCategory.PRIVATE,
+                max_guests=2,
+            )
+        ],
+        by_name=True,
+    )
+    assert "amenities" in pg.compile(ins_dto).sql
+
+    # DML returning non-target column in UPDATE ... FROM + scalar() type check
+    upd_ret = (
+        pg.update(Guest)
+        .set(peanut_points=1)
+        .from_(Region)
+        .where(Guest.guest_id == 1)
+        .returning(Region.code)
+    )
+    assert "RETURNING" in pg.compile(upd_ret).sql
+    with pytest.raises(TypeError, match="requires a Select"):
+        pg.scalar("not-a-select")  # ty: ignore[invalid-argument-type]

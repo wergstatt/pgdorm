@@ -1,4 +1,4 @@
-# Revenue analytics with FILTER, ROLLUP/GROUPING, CASE, window frames, and QUALIFY.
+# Revenue analytics with FILTER, ROLLUP/GROUPING, CASE, window frames, and CTE ranking.
 
 import asyncio
 from datetime import date
@@ -103,7 +103,7 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         .group_by(pg.rollup(Dormitory.city))
         .order_by(pg.col_ref("is_total").asc(), Dormitory.city.asc(nulls_last=True))
     )
-    # 2. Window functions + running frame + CASE + .qualify(rn == 1) for top charge per city.
+    # 2. Window functions + running frame + CASE + CTE filter (`rn = 1`) for top charge per city.
     rn = (
         pg.row_number()
         .over(
@@ -128,13 +128,26 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         else_="regular_ticket",
     ).alias("bucket")
 
-    top_q = (
+    ranked_charges = pg.cte(
+        "ranked_charges",
         pg.select(Charge)
         .join(Booking, require_using=True)
         .join(Dormitory, require_using=True)
-        .columns(Dormitory.city, Charge.description, Charge.amount, bucket, rn, running_city)
-        .qualify(rn == 1)
-        .order_by(Dormitory.city.asc())
+        .columns(Dormitory.city, Charge.description, Charge.amount, bucket, rn, running_city),
+    )
+    top_q = pg.with_(
+        ranked_charges,
+        query=pg.select(ranked_charges)
+        .columns(
+            ranked_charges.col("city", str),
+            ranked_charges.col("description", str),
+            ranked_charges.col("amount", Decimal),
+            ranked_charges.col("bucket", str),
+            ranked_charges.col("rn", int),
+            ranked_charges.col("running", Decimal),
+        )
+        .where(ranked_charges.col("rn", int) == 1)
+        .order_by(ranked_charges.col("city", str).asc()),
     )
     async with pool.pipeline() as pipe:
         h_rollup = pipe.add(rollup_q)
@@ -149,8 +162,8 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         # =>   Porto: gross=EUR 530.00, peanuts=EUR 0.00
         # =>   ALL CITIES: gross=EUR 930.00, peanuts=EUR 40.00
 
-    print("Top charge per city (QUALIFY rn = 1):")
-    # => Top charge per city (QUALIFY rn = 1):
+    print("Top charge per city (CTE rn = 1):")
+    # => Top charge per city (CTE rn = 1):
     for top_city, desc, amount, tier, _, run_tot in h_top.all():
         print(f"  {top_city}: {desc} = EUR {amount} [{tier}] (running={run_tot})")
         # =>   Lisbon: Savanna suite = EUR 360.00 [mammoth_ticket] (running=360.00)

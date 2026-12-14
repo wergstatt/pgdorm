@@ -23,8 +23,6 @@ from schema import (
     Region,
     Species,
     SpeciesType,
-    StayPreferences,
-    immutable_unaccent,
 )
 
 SCHEMA = "ex_mig_locks_pgbouncer_recovery"
@@ -43,8 +41,8 @@ BASE_TABLES: tuple[pg.AnyTable, ...] = (
 
 class AfterNotNull:
     class Guest(pg.Table, schema="desk"):
-        guest_id: pg.Col[int] = pg.pk(default=pg.identity())
-        public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+        guest_id: pg.Col[int] = pg.pk()
+        public_id: pg.Col[UUID] = pg.public_id()
         email: pg.Col[Email] = pg.col(unique=True)
         first_name: pg.Col[str]
         last_name: pg.Col[str]
@@ -55,7 +53,10 @@ class AfterNotNull:
         birth_date: pg.Col[date | None] = pg.col(default=None)
         loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
         peanut_points: pg.Col[int] = pg.col(default=0)
-        preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+        reinforced_floor: pg.Col[bool] = pg.col(default=False)
+        extra_peanuts: pg.Col[bool] = pg.col(default=False)
+        mud_bath_access: pg.Col[bool] = pg.col(default=False)
+        pillow: pg.Col[str | None] = pg.col(default=None)
         marketing_opt_in: pg.Col[bool] = pg.col(default=False)
         created_at: pg.Col[datetime] = pg.created_at()
 
@@ -68,7 +69,7 @@ class AfterNotNull:
             return (
                 pg.Index(cls.last_name, cls.guest_id),
                 pg.Index(
-                    immutable_unaccent(cls.last_name),
+                    pg.func("lower", cls.last_name),
                     using=pg.enums.IndexMethod.GIN,
                     opclass="gin_trgm_ops",
                 ),
@@ -77,7 +78,7 @@ class AfterNotNull:
 
 class AfterNote:
     class Booking(pg.Table, schema="desk"):
-        booking_id: pg.Col[int] = pg.pk(default=pg.identity())
+        booking_id: pg.Col[int] = pg.pk()
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         primary_guest_id: pg.Col[int] = pg.fk(
             AfterNotNull.Guest, on_delete=pg.enums.OnDelete.RESTRICT
@@ -96,53 +97,6 @@ WITH_NOTE_TABLES = replace_tables(NOT_NULL_TABLES, AfterNote.Booking)
 
 
 async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
-    await pgm.sync_schema(pool, BASE_TABLES, title="init_bookings")
-    (dorm_id,) = await pool.one(
-        pg.insert(Dormitory)
-        .values(
-            Dormitory(
-                code="LIS-01",
-                name="Tagus House",
-                city="Lisbon",
-                country="PT",
-                timezone="Europe/Lisbon",
-                opened_on=date(2024, 5, 1),
-            )
-        )
-        .returning(Dormitory.dormitory_id)
-    )
-    (guest_id,) = await pool.one(
-        pg.insert(Guest)
-        .values(
-            Guest(
-                email="jumbo@savanna.org",
-                first_name="Jumbo",
-                last_name="Kalahari",
-                phone="+26771555010",
-            )
-        )
-        .returning(Guest.guest_id)
-    )
-    await pool.execute(
-        pg.insert_many(
-            Booking,
-            [
-                Booking(
-                    dormitory_id=dorm_id,
-                    primary_guest_id=guest_id,
-                    stay=pg.Range(lower=date(2026, 6, 1), upper=date(2026, 6, 4)),
-                    reference_code="BK-1001",
-                ),
-                Booking(
-                    dormitory_id=dorm_id,
-                    primary_guest_id=guest_id,
-                    stay=pg.Range(lower=date(2026, 6, 5), upper=date(2026, 6, 8)),
-                    reference_code="BK-1002",
-                ),
-            ],
-        )
-    )
-
     # Simulate an interrupted CREATE UNIQUE INDEX CONCURRENTLY (leaves indisvalid = false).
     try:
         await pgm.apply_ddl(
@@ -203,8 +157,6 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
                 migration_mode_type_id=pgm.MigrationMode.SYNC,
                 migration_status_type_id=pgm.MigrationStatus.RUNNING,
                 checksum=UUID(int=1),
-                ops_json=[],
-                schema_snapshot={},
                 locked_by="porto-pod-2:412",
                 lease_expires_at=datetime.now(UTC) + timedelta(minutes=5),
             )
@@ -232,6 +184,56 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     # => lease reclaimed -> <UTC_VER>_add_confirmation_note status=APPLIED
 
 
+async def setup(pool: pg.Pool) -> None:
+    await pgm.ensure_pgdorm_schema(pool)
+    await pgm.sync_schema(pool, BASE_TABLES, title="init_bookings")
+    (dorm_id,) = await pool.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS-01",
+                name="Tagus House",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2024, 5, 1),
+            )
+        )
+        .returning(Dormitory.dormitory_id)
+    )
+    (guest_id,) = await pool.one(
+        pg.insert(Guest)
+        .values(
+            Guest(
+                email="jumbo@savanna.org",
+                first_name="Jumbo",
+                last_name="Kalahari",
+                phone="+26771555010",
+            )
+        )
+        .returning(Guest.guest_id)
+    )
+    await pool.execute(
+        pg.insert_many(
+            Booking,
+            [
+                Booking(
+                    dormitory_id=dorm_id,
+                    primary_guest_id=guest_id,
+                    stay=pg.Range(lower=date(2026, 6, 1), upper=date(2026, 6, 4)),
+                    reference_code="BK-1001",
+                ),
+                Booking(
+                    dormitory_id=dorm_id,
+                    primary_guest_id=guest_id,
+                    stay=pg.Range(lower=date(2026, 6, 5), upper=date(2026, 6, 8)),
+                    reference_code="BK-1002",
+                ),
+            ],
+        )
+    )
+
+
 async def run(pool: pg.Pool) -> None:
     await recover_invalid_index_and_constraint(pool)
     await pgbouncer_lease_lock_and_reclaim(pool)
@@ -242,7 +244,7 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await pgm.ensure_pgdorm_schema(pool)
+        await setup(pool)
         await run(pool)
     finally:
         await pool.close()

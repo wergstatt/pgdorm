@@ -21,7 +21,7 @@ SCHEMA = "ex_cookbook_bulk_reconciliation_staging"
 
 
 class ReconciliationBatch(pg.Table, schema="desk"):
-    reconciliation_batch_id: pg.Col[int] = pg.pk(default=pg.identity())
+    reconciliation_batch_id: pg.Col[int] = pg.pk()
     dormitory_id: pg.Col[int] = pg.fk(
         Dormitory, on_delete=pg.enums.OnDelete.CASCADE, enforced=False
     )
@@ -140,9 +140,7 @@ async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_
     enforce_mig = pgm.Migration(
         version="20260901_aaaaaa",
         title="enforce_reconciliation_batch_fk",
-        ops=(
-            pgm.AlterConstraintEnforced(table="reconciliation_batch", name=fk_name, enforced=True),
-        ),
+        ops=(pgm.AlterConstraintEnforced(table=ReconciliationBatch, name=fk_name, enforced=True),),
     )
     await pgm.upgrade_schema(
         pool,

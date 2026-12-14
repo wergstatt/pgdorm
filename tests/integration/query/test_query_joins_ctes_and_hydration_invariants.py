@@ -224,27 +224,6 @@ async def test_update_from_returning_target_column_qualifies_ambiguous_name(
     assert len(rows) >= 1
 
 
-async def test_select_qualify_handles_joined_duplicate_columns_and_unprojected_order_by(
-    dorm_seeded: DormSeededEnv,
-) -> None:
-    rn = pg.row_number().over(partition_by=[Room.floor], order_by=[Room.room_id.asc()])
-    joined_rows = await dorm_seeded.pool.all(
-        pg.select(Room)
-        .join(Dormitory)
-        .columns(Room.room_id, Room.dormitory_id, Dormitory.dormitory_id, Room.number)
-        .qualify(rn == 1)
-    )
-    assert len(joined_rows) >= 1
-
-    ordered_rows = await dorm_seeded.pool.all(
-        pg.select(Room)
-        .columns(Room.room_id, Room.number)
-        .qualify(rn == 1)
-        .order_by(Room.max_weight_kg.desc())
-    )
-    assert len(ordered_rows) >= 1
-
-
 async def test_join_require_using_rejects_explicit_on_predicate(
     dorm_seeded: DormSeededEnv,
 ) -> None:

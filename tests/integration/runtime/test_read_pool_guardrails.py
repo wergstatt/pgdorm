@@ -7,7 +7,7 @@ from tests.test_support.dorm import Region
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-async def test_read_pool_nested_json_enforces_read_only_transaction(
+async def test_read_pool_json_enforces_read_only_transaction(
     dorm_db: TestDB,
 ) -> None:
     ro = dorm_db.read_only()
@@ -16,15 +16,9 @@ async def test_read_pool_nested_json_enforces_read_only_transaction(
         .values(Region(code="RO-WR", name="ReadPoolWrite"))
         .returning(Region.region_id, Region.code)
     )
-    child_stmt = pg.select(Region).columns(Region.region_id, Region.code)
 
     with pytest.raises(pg.ReadOnlyTransactionError) as exc_info:
-        await ro.nested_json(
-            write_stmt,  # ty: ignore[invalid-argument-type]
-            child_stmt,
-            on=(Region.region_id, Region.region_id),
-            alias="items",
-        )
+        await ro.json(write_stmt)  # ty: ignore[invalid-argument-type]
     assert exc_info.value.sqlstate == "25006"
 
     persisted = await dorm_db.one_or_none(pg.select(Region).where(Region.code == "RO-WR"))
@@ -51,7 +45,7 @@ async def test_read_pool_explain_analyze_rejects_dml_mutations(
 async def test_read_pool_stream_releases_connection_on_sql_error(
     dorm_db: TestDB,
 ) -> None:
-    pool = await pg.Pool.connect(dorm_db.dsn, max_size=1, acquire_timeout=0.3)
+    pool = await pg.Pool.connect(dorm_db.dsn, max_size=1, config=pg.PoolConfig(acquire_timeout=0.3))
     try:
         ro = pool.read_only()
         stream = ro.stream(pg.select_expr(pg.lit(1) / pg.lit(0)))

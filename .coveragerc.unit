@@ -3,11 +3,7 @@ branch = true
 source =
     pgdorm.enums
     pgdorm.model
-    pgdorm.plpgsql
     pgdorm.query
-    pgdorm.routine
-    pgdorm.trigger
-    pgdorm.view
     pgdorm.migrate
     pgdorm.typing
 omit =
@@ -16,19 +12,13 @@ omit =
     */pgdorm/migrate/_catalog/_ext_filter.py
     */pgdorm/migrate/_catalog/_from_pg.py
     */pgdorm/migrate/_catalog/_pooler.py
-    */pgdorm/migrate/_catalog/_view_deps.py
     */pgdorm/migrate/_exec/_backfill.py
     */pgdorm/migrate/_exec/_batch.py
     */pgdorm/migrate/_exec/_ledger.py
-    */pgdorm/migrate/_exec/_rollback.py
     */pgdorm/migrate/_exec/_roundtrip.py
     */pgdorm/migrate/_exec/_runner.py
     */pgdorm/migrate/_exec/_step_exec.py
     */pgdorm/migrate/_exec/_verify.py
-    */pgdorm/migrate/_assimilate/_audit_pg.py
-    */pgdorm/migrate/_assimilate/_legacy_routines.py
-    */pgdorm/migrate/_assimilate/_runner.py
-    */pgdorm/migrate/_assimilate/_sequences.py
     */pgdorm/migrate/_cli/*
     */pgdorm/migrate/__main__.py
 

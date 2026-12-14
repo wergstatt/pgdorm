@@ -135,20 +135,19 @@ def test_full_policy_snapshot_ddl_serialization_and_hash() -> None:
     assert f"ALTER TABLE ops.room\n  ALTER CONSTRAINT {fk_room_dorm} NOT ENFORCED" in rls_sqls
     assert f"ALTER TABLE ops.room\n  ALTER CONSTRAINT {fk_room_dorm} ENFORCED" in rls_sqls
 
-    # Public-schema Table resolves to bare table name so schema override applies
-    class PublicNote(pg.Table, schema="public"):
-        public_note_id: pg.Col[int] = pg.pk()
-        tenant_id: pg.Col[int]
-
-    pub_op = pgm.EnableRls(table=PublicNote, force=False)
-    assert pub_op.table == "public_note"
+    # Schema-less Table resolves to bare table name so schema override applies
+    pub_op = pgm.EnableRls(table=StageGuestFeed, force=False)
+    assert pub_op.table == "stage_guest_feed"
     pub_pol = pgm.CreatePolicy(
-        table=PublicNote,
+        table=StageGuestFeed,
         name="pub_iso",
-        using=PublicNote.tenant_id
+        using=StageGuestFeed.peanut_points
         == pg.cast(pg.func("current_setting", "app.tenant_id", True, returns=str), "bigint"),
     )
-    assert pub_pol.using_sql == "tenant_id = cast(current_setting('app.tenant_id', TRUE) AS BIGINT)"
+    assert (
+        pub_pol.using_sql
+        == "peanut_points = cast(current_setting('app.tenant_id', TRUE) AS BIGINT)"
+    )
 
     # TypeTable subclasses are accepted by TableRef; bare base classes and abstract tables rejected
     assert pgm.EnableRls(table=RoomCategoryType).table == "core.room_category_type"

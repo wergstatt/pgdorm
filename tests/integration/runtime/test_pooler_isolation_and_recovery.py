@@ -7,13 +7,13 @@ import pgdorm as pg
 from pgdorm.migrate import (
     AlterColumnType,
     CreateIndex,
-    CreateOrReplaceFunction,
     DropIndex,
     IndexSnapshot,
     apply_ddl,
 )
-from pgdorm.testing import TestDB
+from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Region
+from tests.test_support.onboarding import load_sql_schema
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
@@ -81,23 +81,20 @@ async def test_transaction_pool_mode_pipeline_recovers_from_stale_plan_0a000(
 
 async def test_transaction_pool_mode_concurrent_ddl_preserves_search_path(
     pg_db: TestDB,
+    pg_info: PgContainerInfo,
 ) -> None:
     await pg_db.create_all(Region)
     fn_schema = f"tenant_fn_{uuid.uuid4().hex[:8]}"
     idx_name = f"idx_region_norm_{uuid.uuid4().hex[:8]}"
     await pg_db.create_schema(fn_schema, if_not_exists=True)
     try:
-        await apply_ddl(
+        load_sql_schema(
             pg_db,
-            CreateOrReplaceFunction(
-                schema=fn_schema,
-                name="norm_code",
-                definition=(
-                    f"CREATE OR REPLACE FUNCTION {fn_schema}.norm_code(val text) "
-                    "RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower(val) $$"
-                ),
+            pg_info,
+            (
+                f"CREATE OR REPLACE FUNCTION {fn_schema}.norm_code(val text) "
+                "RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower(val) $$;"
             ),
-            schema=fn_schema,
         )
 
         pool = await pg.Pool.connect(

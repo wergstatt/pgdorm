@@ -28,14 +28,16 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
     # Own PK `stay_quote_id` + composite FK `(dormitory_id, rate_plan_id)` covers
     # `dormitory_id` so NO redundant single-column `dormitory_id` index is created,
     # while `guest_id` and `(dormitory_id, rate_plan_id)` ARE auto-indexed!
+    idx_cls = pgm_catalog.PgClass.alias("i")
+    tbl_cls = pgm_catalog.PgClass.alias("t")
     idx_rows = await dorm_db.all(
-        pg.select(pgm_catalog.PgIndexes)
-        .columns(pgm_catalog.PgIndexes.indexname)
-        .where(
-            (pgm_catalog.PgIndexes.schemaname == "desk")
-            & (pgm_catalog.PgIndexes.tablename == "stay_quote")
-        )
-        .order_by(pgm_catalog.PgIndexes.indexname.asc())
+        pg.select(pgm_catalog.PgIndex)
+        .join(idx_cls, on=pgm_catalog.PgIndex.indexrelid == idx_cls.oid)
+        .join(tbl_cls, on=pgm_catalog.PgIndex.indrelid == tbl_cls.oid)
+        .join(pgm_catalog.PgNamespace, on=tbl_cls.relnamespace == pgm_catalog.PgNamespace.oid)
+        .columns(idx_cls.relname)
+        .where((pgm_catalog.PgNamespace.nspname == "desk") & (tbl_cls.relname == "stay_quote"))
+        .order_by(idx_cls.relname.asc())
     )
     idx_names = [r[0] for r in idx_rows]
     sq_snap = pgm.snapshot_from_tables(Dormitory, Guest, RatePlan, StayQuote, schema="desk").tables[

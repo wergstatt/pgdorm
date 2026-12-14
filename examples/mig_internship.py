@@ -34,23 +34,26 @@ async def grow_step_by_step(pool: pg.Pool) -> None:
     so_far: tuple[pg.AnyTable, ...] = INTERNSHIP_STEPS[0][1]
     for n, (title, new_tables) in enumerate(INTERNSHIP_STEPS[1:], start=2):
         so_far = (*so_far, *new_tables)
-        plan = await pgm.plan_migration(pool, so_far, title=title)
-        kinds = Counter(op.op_kind for op in plan.ops if op.op_kind != "create_extension")
+        rec = await pgm.sync_schema(pool, so_far, title=title, allow_drift=True)
+        assert rec is not None
+        steps = await pgm.migration_steps(pool, migration_id=rec.migration_id)
+        kinds = Counter(
+            s.op_kind for s in steps if s.op_kind not in {"create_extension", "create_index"}
+        )
         print(f"step {n} {title}: +{len(new_tables)} tables {dict(sorted(kinds.items()))}")
         # Extensions the schema needs from here on; pgdorm installs any that are missing.
         if needs := pgm.snapshot_from_tables(*so_far, schema=SCHEMA).extensions:
             print(f"  needs extensions: {list(needs)}")
-        await pgm.sync_schema(pool, so_far, title=title, allow_drift=True)
     # => step 2 lookups: +3 tables {'create_table': 3, 'sync_type_table': 3}
     # => step 3 buildings: +2 tables {'create_schema': 1, 'create_table': 2}
-    # => step 4 guests: +1 tables {'create_schema': 1, 'create_table': 1, 'set_comment': 2}
-    # =>   needs extensions: ['pg_trgm', 'unaccent']
-    # => step 5 bookings: +8 tables {'create_or_replace_function': 2, 'create_or_replace_trigger': 2, 'create_table': 8, 'sync_type_table': 2}
-    # =>   needs extensions: ['btree_gist', 'pg_trgm', 'unaccent']
+    # => step 4 guests: +1 tables {'create_schema': 1, 'create_table': 1}
+    # =>   needs extensions: ['pg_trgm']
+    # => step 5 bookings: +8 tables {'create_table': 8, 'sync_type_table': 2}
+    # =>   needs extensions: ['btree_gist', 'pg_trgm']
     # => step 6 money: +4 tables {'create_table': 4, 'sync_type_table': 2}
-    # =>   needs extensions: ['btree_gist', 'pg_trgm', 'unaccent']
-    # => step 7 operations: +15 tables {'create_or_replace_function': 2, 'create_or_replace_trigger': 3, 'create_schema': 1, 'create_table': 15, 'sync_type_table': 1}
-    # =>   needs extensions: ['btree_gist', 'pg_trgm', 'unaccent']
+    # =>   needs extensions: ['btree_gist', 'pg_trgm']
+    # => step 7 operations: +14 tables {'create_schema': 1, 'create_table': 14, 'sync_type_table': 1}
+    # =>   needs extensions: ['btree_gist', 'pg_trgm']
 
 
 async def read_the_ledger(pool: pg.Pool) -> None:

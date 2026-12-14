@@ -57,16 +57,15 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
     )
     assert by_shift == [alert]
 
-    # PG 18 VIRTUAL generated column (`Guest.full_name`) + JSONB `@>` contains (`GuestReview.meta`)
+    # PG 18 VIRTUAL generated column (`Guest.full_name`) + `GuestReview` mixin columns
     review = await pg_db.one(
         pg.insert(GuestReview)
         .values(
             GuestReview(
                 guest_id=guests[0].guest_id,
-                title="PG 18 JSONB & Virtual Columns",
+                title="PG 18 Virtual Columns & Mixins",
                 body="Spacious reinforced floor",
                 score=Decimal("9.5"),
-                meta={"region": "eu-central", "tags": ["pg18", "rust"], "views": 100},
             )
         )
         .returning(GuestReview)
@@ -76,19 +75,15 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
     assert_type(review.created_at, datetime)
     assert isinstance(review.created_at, datetime)
     assert guests[0].full_name == "Jumbo Kalahari"
-    assert review.meta == {"region": "eu-central", "tags": ["pg18", "rust"], "views": 100}
     assert review == pg_snapshot(name="article_with_jsonb_and_mixins")
 
-    by_meta = await pg_db.all(
+    by_score = await pg_db.all(
         pg.select(GuestReview)
-        .where(
-            (GuestReview.guest_id == guests[0].guest_id)
-            & GuestReview.meta.contains({"region": "eu-central"})
-        )
+        .where((GuestReview.guest_id == guests[0].guest_id) & (GuestReview.score >= Decimal("9.0")))
         .order_by(GuestReview.created_at.desc())
-        .tag("mixins.reviews_by_meta")
+        .tag("mixins.reviews_by_score")
     )
-    assert by_meta == [review]
+    assert by_score == [review]
     assert not hasattr(review, "__dict__")
 
     q_by_id = (
@@ -134,11 +129,11 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
             return cls.deleted_at.is_null()
 
     class RfWorkspace(SoftDeletable, schema="public"):
-        rf_workspace_id: pg.Col[int] = pg.pk(default=pg.identity())
+        rf_workspace_id: pg.Col[int] = pg.pk()
         name: pg.Col[str] = pg.col(unique=True)
 
     class RfDoc(SoftDeletable, schema="public"):
-        rf_doc_id: pg.Col[int] = pg.pk(default=pg.identity())
+        rf_doc_id: pg.Col[int] = pg.pk()
         rf_workspace_id: pg.Col[int] = pg.fk(
             RfWorkspace.rf_workspace_id, on_delete=pg.enums.OnDelete.NO_ACTION
         )
@@ -206,30 +201,30 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     )
     assert upd_unfiltered == 1
 
-    # split_load respects child default_filter and SplitRelation.unfiltered_reason
-    docs_rel = pg.SplitRelation(
-        name="docs",
-        child_table=Doc,
-        child_fk=Doc.rf_workspace_id,
-        parent_key=Workspace.rf_workspace_id,
-    )
-    split_filtered = await pg_db.split_load(pg.select(Workspace), relations=[docs_rel])
-    assert [d.title for d in split_filtered.for_parent(docs_rel, w_live.rf_workspace_id)] == [
-        "visible"
-    ]
+    # Select.include respects child default_filter and .unfiltered(reason=...)
+    from pydantic import BaseModel
 
-    docs_unfiltered_rel = pg.SplitRelation(
-        name="docs",
-        child_table=Doc,
-        child_fk=Doc.rf_workspace_id,
-        parent_key=Workspace.rf_workspace_id,
-        unfiltered_reason="audit split",
-        order_by=(Doc.title.asc(),),
+    class WorkspaceWithDocs(BaseModel):
+        rf_workspace_id: int
+        name: str
+        docs: list[Doc]
+
+    nested_filtered = await pg_db.all(
+        pg.select(Workspace)
+        .include(Doc, alias="docs", order_by=Doc.title.asc())
+        .into(WorkspaceWithDocs)
     )
-    split_unfiltered = await pg_db.split_load(pg.select(Workspace), relations=[docs_unfiltered_rel])
-    assert [
-        d.title for d in split_unfiltered.for_parent(docs_unfiltered_rel, w_live.rf_workspace_id)
-    ] == [
+    assert [w.name for w in nested_filtered] == ["live"]
+    assert [d.title for d in nested_filtered[0].docs] == ["visible"]
+
+    nested_unfiltered = await pg_db.all(
+        pg.select(Workspace)
+        .include(Doc, alias="docs", order_by=Doc.title.asc())
+        .where(Workspace.rf_workspace_id == w_live.rf_workspace_id)
+        .unfiltered(reason="audit include")
+        .into(WorkspaceWithDocs)
+    )
+    assert [d.title for d in nested_unfiltered[0].docs] == [
         "restored-title",
         "visible",
     ]
@@ -267,7 +262,7 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
             (pg.Table,),
             {
                 "__annotations__": {"bad_filter_not_callable_id": pg.Col[int]},
-                "bad_filter_not_callable_id": pg.pk(default=pg.identity()),
+                "bad_filter_not_callable_id": pg.pk(),
                 "__default_filter__": ["nope"],
             },
         )
@@ -275,7 +270,7 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     with pytest.raises(pg.SchemaLintError, match=r"pg\.Expr"):
 
         class BadFilterReturn(pg.Table, schema="public"):
-            bad_filter_return_id: pg.Col[int] = pg.pk(default=pg.identity())
+            bad_filter_return_id: pg.Col[int] = pg.pk()
 
             @classmethod
             def __default_filter__(cls) -> Any:
