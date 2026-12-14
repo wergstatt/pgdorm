@@ -189,6 +189,7 @@ def verify_not_enforced_constraint_plan() -> None:
         "force_rls",
         "drop_policy",
         "disable_rls",
+        "disable_rls",
         "create_table",
         "drop_constraint",
     ]

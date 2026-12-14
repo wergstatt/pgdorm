@@ -45,7 +45,7 @@ FROM ops.room;
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
---   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+--   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 --   FROM desk.guest
 --   WHERE email = ANY($1)
 --   ORDER BY last_name ASC, guest_id ASC
@@ -66,7 +66,7 @@ FROM desk.guest;
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
---   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+--   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 --   FROM desk.guest
 --
 -- branches: none (branchless query)

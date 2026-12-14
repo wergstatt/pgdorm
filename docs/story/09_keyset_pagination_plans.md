@@ -136,14 +136,14 @@ async def nested_rooms_with_include(pool: pg.Pool) -> None:
 
 ```sql
 -- ── round trip 1 ──
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 ORDER BY last_name ASC, guest_id ASC
 LIMIT $1;
 -- → 2 rows
 
 -- ── round trip 2 ──
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE (last_name, guest_id) > ($1, $2)
 ORDER BY last_name ASC, guest_id ASC
@@ -152,7 +152,7 @@ LIMIT $3
 -- → 2 rows
 
 -- ── round trip 3 ──
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE (last_name, guest_id) > ($1, $2)
 ORDER BY last_name ASC, guest_id ASC
@@ -160,7 +160,7 @@ LIMIT $3;
 -- → 2 rows
 
 -- ── round trip 4 ──
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 ORDER BY last_name ASC, guest_id ASC
 LIMIT $1

@@ -88,9 +88,9 @@
     <clipPath id="erd-e06910d4-clip-10"><rect x="474" y="605" width="284" height="151" rx="8"/></clipPath>
     <clipPath id="erd-e06910d4-clip-2"><rect x="474" y="790" width="264" height="62" rx="8"/></clipPath>
     <clipPath id="erd-e06910d4-clip-9"><rect x="474" y="886" width="459" height="239" rx="8"/></clipPath>
-    <clipPath id="erd-e06910d4-clip-7"><rect x="1129" y="255" width="264" height="169" rx="8"/></clipPath>
-    <clipPath id="erd-e06910d4-clip-11"><rect x="1129" y="458" width="290" height="239" rx="8"/></clipPath>
-    <clipPath id="erd-e06910d4-clip-8"><rect x="1129" y="731" width="264" height="187" rx="8"/></clipPath>
+    <clipPath id="erd-e06910d4-clip-7"><rect x="1129" y="242" width="264" height="169" rx="8"/></clipPath>
+    <clipPath id="erd-e06910d4-clip-11"><rect x="1129" y="445" width="290" height="239" rx="8"/></clipPath>
+    <clipPath id="erd-e06910d4-clip-8"><rect x="1129" y="718" width="272" height="213" rx="8"/></clipPath>
     <clipPath id="erd-e06910d4-clip-0"><rect x="28" y="1213" width="303" height="95" rx="8"/></clipPath>
     <clipPath id="erd-e06910d4-clip-4"><rect x="359" y="1213" width="311" height="95" rx="8"/></clipPath>
     <clipPath id="erd-e06910d4-clip-5"><rect x="698" y="1213" width="319" height="95" rx="8"/></clipPath>
@@ -290,113 +290,116 @@
   </g>
   <g filter="url(#erd-e06910d4-shadow)">
     <title>booking_guest</title>
-    <rect class="card-fill" x="1129" y="255" width="264" height="169" rx="8"/>
+    <rect class="card-fill" x="1129" y="242" width="264" height="169" rx="8"/>
     <g clip-path="url(#erd-e06910d4-clip-7)">
-      <rect class="header-focus" x="1129" y="255" width="264" height="36"/>
-      <rect class="accent-focus" x="1129" y="255" width="264" height="3"/>
-      <line class="footer-line" x1="1129" y1="291" x2="1393" y2="291"/>
-      <rect class="tbl-icon" x="1141" y="268" width="12" height="12" rx="2"/>
-      <path class="tbl-icon" d="M 1141 272 L 1153 272 M 1146 272 L 1146 280"/>
-      <text class="title" x="1159" y="274" dominant-baseline="central">booking_guest</text>
-      <rect class="tag-pill" x="1353" y="266" width="30" height="16" rx="4"/>
-      <text class="schema-tag" x="1368" y="274" text-anchor="middle" dominant-baseline="central">NEW</text>
-      <rect class="b-pk-bg" x="1139" y="297" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-pk-fg" x="1151" y="304" text-anchor="middle" dominant-baseline="central">PK</text>
-      <text class="col-name" x="1175" y="304" dominant-baseline="central">booking_guest_id</text>
-      <text class="col-type" x="1381" y="304" text-anchor="end" dominant-baseline="central">BIGINT</text>
-      <rect class="row-alt" x="1129" y="324" width="264" height="26"/>
-      <rect class="b-fk-bg" x="1139" y="330" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-fk-fg" x="1151" y="337" text-anchor="middle" dominant-baseline="central">FK</text>
-      <text class="col-name" x="1175" y="337" dominant-baseline="central">booking_id</text>
-      <text class="col-type" x="1381" y="337" text-anchor="end" dominant-baseline="central">BIGINT</text>
-      <rect class="b-fk-bg" x="1139" y="356" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-fk-fg" x="1151" y="363" text-anchor="middle" dominant-baseline="central">FK</text>
-      <text class="col-name" x="1175" y="363" dominant-baseline="central">guest_id</text>
-      <text class="col-type" x="1381" y="363" text-anchor="end" dominant-baseline="central">BIGINT</text>
-      <line class="footer-line" x1="1129" y1="320" x2="1393" y2="320"/>
-      <rect class="footer-bg" x="1129" y="376" width="264" height="48"/>
-      <line class="footer-line" x1="1129" y1="376" x2="1393" y2="376"/>
-      <text class="footer-text" x="1141" y="391" dominant-baseline="central"><title>UQ uq_shpxujmv (booking_id, guest_id)</title>UQ uq_shpxujmv (booking_id, guest_id)</text>
-      <text class="footer-text" x="1141" y="409" dominant-baseline="central"><title>IDX ix_tkafqkqu (guest_id)</title>IDX ix_tkafqkqu (guest_id)</text>
+      <rect class="header-focus" x="1129" y="242" width="264" height="36"/>
+      <rect class="accent-focus" x="1129" y="242" width="264" height="3"/>
+      <line class="footer-line" x1="1129" y1="278" x2="1393" y2="278"/>
+      <rect class="tbl-icon" x="1141" y="255" width="12" height="12" rx="2"/>
+      <path class="tbl-icon" d="M 1141 259 L 1153 259 M 1146 259 L 1146 267"/>
+      <text class="title" x="1159" y="261" dominant-baseline="central">booking_guest</text>
+      <rect class="tag-pill" x="1353" y="253" width="30" height="16" rx="4"/>
+      <text class="schema-tag" x="1368" y="261" text-anchor="middle" dominant-baseline="central">NEW</text>
+      <rect class="b-pk-bg" x="1139" y="284" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-pk-fg" x="1151" y="291" text-anchor="middle" dominant-baseline="central">PK</text>
+      <text class="col-name" x="1175" y="291" dominant-baseline="central">booking_guest_id</text>
+      <text class="col-type" x="1381" y="291" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="1129" y="311" width="264" height="26"/>
+      <rect class="b-fk-bg" x="1139" y="317" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-fk-fg" x="1151" y="324" text-anchor="middle" dominant-baseline="central">FK</text>
+      <text class="col-name" x="1175" y="324" dominant-baseline="central">booking_id</text>
+      <text class="col-type" x="1381" y="324" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="b-fk-bg" x="1139" y="343" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-fk-fg" x="1151" y="350" text-anchor="middle" dominant-baseline="central">FK</text>
+      <text class="col-name" x="1175" y="350" dominant-baseline="central">guest_id</text>
+      <text class="col-type" x="1381" y="350" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <line class="footer-line" x1="1129" y1="307" x2="1393" y2="307"/>
+      <rect class="footer-bg" x="1129" y="363" width="264" height="48"/>
+      <line class="footer-line" x1="1129" y1="363" x2="1393" y2="363"/>
+      <text class="footer-text" x="1141" y="378" dominant-baseline="central"><title>UQ uq_shpxujmv (booking_id, guest_id)</title>UQ uq_shpxujmv (booking_id, guest_id)</text>
+      <text class="footer-text" x="1141" y="396" dominant-baseline="central"><title>IDX ix_tkafqkqu (guest_id)</title>IDX ix_tkafqkqu (guest_id)</text>
     </g>
-    <rect class="card-focus" x="1129" y="255" width="264" height="169" rx="8"/>
+    <rect class="card-focus" x="1129" y="242" width="264" height="169" rx="8"/>
   </g>
   <g filter="url(#erd-e06910d4-shadow)">
     <title>stay_quote</title>
-    <rect class="card-fill" x="1129" y="458" width="290" height="239" rx="8"/>
+    <rect class="card-fill" x="1129" y="445" width="290" height="239" rx="8"/>
     <g clip-path="url(#erd-e06910d4-clip-11)">
-      <rect class="header-focus" x="1129" y="458" width="290" height="36"/>
-      <rect class="accent-focus" x="1129" y="458" width="290" height="3"/>
-      <line class="footer-line" x1="1129" y1="494" x2="1419" y2="494"/>
-      <rect class="tbl-icon" x="1141" y="471" width="12" height="12" rx="2"/>
-      <path class="tbl-icon" d="M 1141 475 L 1153 475 M 1146 475 L 1146 483"/>
-      <text class="title" x="1159" y="477" dominant-baseline="central">stay_quote</text>
-      <rect class="tag-pill" x="1379" y="469" width="30" height="16" rx="4"/>
-      <text class="schema-tag" x="1394" y="477" text-anchor="middle" dominant-baseline="central">NEW</text>
-      <rect class="b-pk-bg" x="1139" y="500" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-pk-fg" x="1151" y="507" text-anchor="middle" dominant-baseline="central">PK</text>
-      <text class="col-name" x="1175" y="507" dominant-baseline="central">stay_quote_id</text>
-      <text class="col-type" x="1407" y="507" text-anchor="end" dominant-baseline="central">BIGINT</text>
-      <rect class="row-alt" x="1129" y="527" width="290" height="26"/>
-      <rect class="b-fk-bg" x="1139" y="533" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-fk-fg" x="1151" y="540" text-anchor="middle" dominant-baseline="central">FK</text>
-      <text class="col-name" x="1175" y="540" dominant-baseline="central">dormitory_id</text>
-      <text class="col-type" x="1407" y="540" text-anchor="end" dominant-baseline="central">BIGINT</text>
-      <rect class="b-fk-bg" x="1139" y="559" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-fk-fg" x="1151" y="566" text-anchor="middle" dominant-baseline="central">FK</text>
-      <text class="col-name" x="1175" y="566" dominant-baseline="central">guest_id</text>
-      <text class="col-type" x="1407" y="566" text-anchor="end" dominant-baseline="central">BIGINT</text>
-      <rect class="row-alt" x="1129" y="579" width="290" height="26"/>
-      <rect class="b-fk-bg" x="1139" y="585" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-fk-fg" x="1151" y="592" text-anchor="middle" dominant-baseline="central">FK</text>
-      <text class="col-name-null" x="1175" y="592" dominant-baseline="central">rate_plan_id</text>
-      <text class="col-type" x="1407" y="592" text-anchor="end" dominant-baseline="central">BIGINT?</text>
-      <text class="col-name" x="1175" y="618" dominant-baseline="central">nightly_price</text>
-      <text class="col-type" x="1407" y="618" text-anchor="end" dominant-baseline="central">NUMERIC(10, 2)</text>
-      <line class="footer-line" x1="1129" y1="523" x2="1419" y2="523"/>
-      <rect class="footer-bg" x="1129" y="631" width="290" height="66"/>
-      <line class="footer-line" x1="1129" y1="631" x2="1419" y2="631"/>
-      <text class="footer-text" x="1141" y="646" dominant-baseline="central"><title>IDX ix_ydtaiehl (dormitory_id)</title>IDX ix_ydtaiehl (dormitory_id)</text>
-      <text class="footer-text" x="1141" y="664" dominant-baseline="central"><title>IDX ix_tfcotxaw (guest_id)</title>IDX ix_tfcotxaw (guest_id)</text>
-      <text class="footer-text" x="1141" y="682" dominant-baseline="central"><title>IDX ix_lokjjkid (dormitory_id, rate_plan_id)</title>IDX ix_lokjjkid (dormitory_id, rate_plan_id)</text>
+      <rect class="header-focus" x="1129" y="445" width="290" height="36"/>
+      <rect class="accent-focus" x="1129" y="445" width="290" height="3"/>
+      <line class="footer-line" x1="1129" y1="481" x2="1419" y2="481"/>
+      <rect class="tbl-icon" x="1141" y="458" width="12" height="12" rx="2"/>
+      <path class="tbl-icon" d="M 1141 462 L 1153 462 M 1146 462 L 1146 470"/>
+      <text class="title" x="1159" y="464" dominant-baseline="central">stay_quote</text>
+      <rect class="tag-pill" x="1379" y="456" width="30" height="16" rx="4"/>
+      <text class="schema-tag" x="1394" y="464" text-anchor="middle" dominant-baseline="central">NEW</text>
+      <rect class="b-pk-bg" x="1139" y="487" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-pk-fg" x="1151" y="494" text-anchor="middle" dominant-baseline="central">PK</text>
+      <text class="col-name" x="1175" y="494" dominant-baseline="central">stay_quote_id</text>
+      <text class="col-type" x="1407" y="494" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="1129" y="514" width="290" height="26"/>
+      <rect class="b-fk-bg" x="1139" y="520" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-fk-fg" x="1151" y="527" text-anchor="middle" dominant-baseline="central">FK</text>
+      <text class="col-name" x="1175" y="527" dominant-baseline="central">dormitory_id</text>
+      <text class="col-type" x="1407" y="527" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="b-fk-bg" x="1139" y="546" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-fk-fg" x="1151" y="553" text-anchor="middle" dominant-baseline="central">FK</text>
+      <text class="col-name" x="1175" y="553" dominant-baseline="central">guest_id</text>
+      <text class="col-type" x="1407" y="553" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="1129" y="566" width="290" height="26"/>
+      <rect class="b-fk-bg" x="1139" y="572" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-fk-fg" x="1151" y="579" text-anchor="middle" dominant-baseline="central">FK</text>
+      <text class="col-name-null" x="1175" y="579" dominant-baseline="central">rate_plan_id</text>
+      <text class="col-type" x="1407" y="579" text-anchor="end" dominant-baseline="central">BIGINT?</text>
+      <text class="col-name" x="1175" y="605" dominant-baseline="central">nightly_price</text>
+      <text class="col-type" x="1407" y="605" text-anchor="end" dominant-baseline="central">NUMERIC(10, 2)</text>
+      <line class="footer-line" x1="1129" y1="510" x2="1419" y2="510"/>
+      <rect class="footer-bg" x="1129" y="618" width="290" height="66"/>
+      <line class="footer-line" x1="1129" y1="618" x2="1419" y2="618"/>
+      <text class="footer-text" x="1141" y="633" dominant-baseline="central"><title>IDX ix_ydtaiehl (dormitory_id)</title>IDX ix_ydtaiehl (dormitory_id)</text>
+      <text class="footer-text" x="1141" y="651" dominant-baseline="central"><title>IDX ix_tfcotxaw (guest_id)</title>IDX ix_tfcotxaw (guest_id)</text>
+      <text class="footer-text" x="1141" y="669" dominant-baseline="central"><title>IDX ix_lokjjkid (dormitory_id, rate_plan_id)</title>IDX ix_lokjjkid (dormitory_id, rate_plan_id)</text>
     </g>
-    <rect class="card-focus" x="1129" y="458" width="290" height="239" rx="8"/>
+    <rect class="card-focus" x="1129" y="445" width="290" height="239" rx="8"/>
   </g>
   <g filter="url(#erd-e06910d4-shadow)">
     <title>room_assignment</title>
-    <rect class="card-fill" x="1129" y="731" width="264" height="187" rx="8"/>
+    <rect class="card-fill" x="1129" y="718" width="272" height="213" rx="8"/>
     <g clip-path="url(#erd-e06910d4-clip-8)">
-      <rect class="header-focus" x="1129" y="731" width="264" height="36"/>
-      <rect class="accent-focus" x="1129" y="731" width="264" height="3"/>
-      <line class="footer-line" x1="1129" y1="767" x2="1393" y2="767"/>
-      <rect class="tbl-icon" x="1141" y="744" width="12" height="12" rx="2"/>
-      <path class="tbl-icon" d="M 1141 748 L 1153 748 M 1146 748 L 1146 756"/>
-      <text class="title" x="1159" y="750" dominant-baseline="central">room_assignment</text>
-      <rect class="tag-pill" x="1353" y="742" width="30" height="16" rx="4"/>
-      <text class="schema-tag" x="1368" y="750" text-anchor="middle" dominant-baseline="central">NEW</text>
-      <rect class="b-pk-bg" x="1139" y="773" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-pk-fg" x="1151" y="780" text-anchor="middle" dominant-baseline="central">PK</text>
-      <rect class="b-fk-bg" x="1166" y="773" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-fk-fg" x="1178" y="780" text-anchor="middle" dominant-baseline="central">FK</text>
-      <text class="col-name" x="1199" y="780" dominant-baseline="central">room_id</text>
-      <text class="col-type" x="1381" y="780" text-anchor="end" dominant-baseline="central">BIGINT</text>
-      <rect class="row-alt" x="1129" y="800" width="264" height="26"/>
-      <rect class="b-tmp-bg" x="1139" y="806" width="28" height="15" rx="3.5"/>
-      <text class="badge-text b-tmp-fg" x="1153" y="813" text-anchor="middle" dominant-baseline="central">TMP</text>
-      <text class="col-name" x="1199" y="813" dominant-baseline="central">stay</text>
-      <text class="col-type" x="1381" y="813" text-anchor="end" dominant-baseline="central">DATERANGE</text>
-      <rect class="b-fk-bg" x="1139" y="832" width="24" height="15" rx="3.5"/>
-      <text class="badge-text b-fk-fg" x="1151" y="839" text-anchor="middle" dominant-baseline="central">FK</text>
-      <text class="col-name" x="1199" y="839" dominant-baseline="central">booking_id</text>
-      <text class="col-type" x="1381" y="839" text-anchor="end" dominant-baseline="central">BIGINT</text>
-      <line class="footer-line" x1="1129" y1="796" x2="1393" y2="796"/>
-      <rect class="footer-bg" x="1129" y="852" width="264" height="66"/>
-      <line class="footer-line" x1="1129" y1="852" x2="1393" y2="852"/>
-      <text class="footer-text" x="1141" y="867" dominant-baseline="central"><title>PK (room_id, stay WITHOUT OVERLAPS)</title>PK (room_id, stay WITHOUT OVERLAPS)</text>
-      <text class="footer-text" x="1141" y="885" dominant-baseline="central"><title>IDX ix_xenndxug (room_id)</title>IDX ix_xenndxug (room_id)</text>
-      <text class="footer-text" x="1141" y="903" dominant-baseline="central"><title>IDX ix_jlmokwcq (booking_id)</title>IDX ix_jlmokwcq (booking_id)</text>
+      <rect class="header-focus" x="1129" y="718" width="272" height="36"/>
+      <rect class="accent-focus" x="1129" y="718" width="272" height="3"/>
+      <line class="footer-line" x1="1129" y1="754" x2="1401" y2="754"/>
+      <rect class="tbl-icon" x="1141" y="731" width="12" height="12" rx="2"/>
+      <path class="tbl-icon" d="M 1141 735 L 1153 735 M 1146 735 L 1146 743"/>
+      <text class="title" x="1159" y="737" dominant-baseline="central">room_assignment</text>
+      <rect class="tag-pill" x="1361" y="729" width="30" height="16" rx="4"/>
+      <text class="schema-tag" x="1376" y="737" text-anchor="middle" dominant-baseline="central">NEW</text>
+      <rect class="b-pk-bg" x="1139" y="760" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-pk-fg" x="1151" y="767" text-anchor="middle" dominant-baseline="central">PK</text>
+      <text class="col-name" x="1175" y="767" dominant-baseline="central">room_assignment_id</text>
+      <text class="col-type" x="1389" y="767" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="1129" y="787" width="272" height="26"/>
+      <rect class="b-fk-bg" x="1139" y="793" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-fk-fg" x="1151" y="800" text-anchor="middle" dominant-baseline="central">FK</text>
+      <text class="col-name" x="1175" y="800" dominant-baseline="central">room_id</text>
+      <text class="col-type" x="1389" y="800" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="b-tmp-bg" x="1139" y="819" width="28" height="15" rx="3.5"/>
+      <text class="badge-text b-tmp-fg" x="1153" y="826" text-anchor="middle" dominant-baseline="central">TMP</text>
+      <text class="col-name" x="1175" y="826" dominant-baseline="central">stay</text>
+      <text class="col-type" x="1389" y="826" text-anchor="end" dominant-baseline="central">DATERANGE</text>
+      <rect class="row-alt" x="1129" y="839" width="272" height="26"/>
+      <rect class="b-fk-bg" x="1139" y="845" width="24" height="15" rx="3.5"/>
+      <text class="badge-text b-fk-fg" x="1151" y="852" text-anchor="middle" dominant-baseline="central">FK</text>
+      <text class="col-name" x="1175" y="852" dominant-baseline="central">booking_id</text>
+      <text class="col-type" x="1389" y="852" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <line class="footer-line" x1="1129" y1="783" x2="1401" y2="783"/>
+      <rect class="footer-bg" x="1129" y="865" width="272" height="66"/>
+      <line class="footer-line" x1="1129" y1="865" x2="1401" y2="865"/>
+      <text class="footer-text" x="1141" y="880" dominant-baseline="central"><title>UQ (room_id, stay WITHOUT OVERLAPS)</title>UQ (room_id, stay WITHOUT OVERLAPS)</text>
+      <text class="footer-text" x="1141" y="898" dominant-baseline="central"><title>IDX ix_xenndxug (room_id)</title>IDX ix_xenndxug (room_id)</text>
+      <text class="footer-text" x="1141" y="916" dominant-baseline="central"><title>IDX ix_jlmokwcq (booking_id)</title>IDX ix_jlmokwcq (booking_id)</text>
     </g>
-    <rect class="card-focus" x="1129" y="731" width="264" height="187" rx="8"/>
+    <rect class="card-focus" x="1129" y="718" width="272" height="213" rx="8"/>
   </g>
   <g filter="url(#erd-e06910d4-shadow)" class="ghost">
     <title>room_category_type</title>
@@ -491,100 +494,100 @@
   </g>
   <g class="fk-edge">
     <title>booking_guest.guest_id → guest.guest_id (1:N, ON DELETE RESTRICT)</title>
-    <path class="fk-halo" d="M 308 556 L 368 556 Q 374 556 374 550 L 374 64 Q 374 58 380 58 L 989 58 Q 995 58 995 64 L 995 357 Q 995 363 1001 363 L 1129 363"/>
-    <path class="fk-line" d="M 308 556 L 368 556 Q 374 556 374 550 L 374 64 Q 374 58 380 58 L 989 58 Q 995 58 995 64 L 995 357 Q 995 363 1001 363 L 1129 363"/>
-    <path class="fk-line" d="M 1129 358 L 1119 363 L 1129 368"/>
-    <path class="fk-line" d="M 1117 359 L 1117 367"/>
+    <path class="fk-halo" d="M 308 556 L 368 556 Q 374 556 374 550 L 374 64 Q 374 58 380 58 L 989 58 Q 995 58 995 64 L 995 344 Q 995 350 1001 350 L 1129 350"/>
+    <path class="fk-line" d="M 308 556 L 368 556 Q 374 556 374 550 L 374 64 Q 374 58 380 58 L 989 58 Q 995 58 995 64 L 995 344 Q 995 350 1001 350 L 1129 350"/>
+    <path class="fk-line" d="M 1129 345 L 1119 350 L 1129 355"/>
+    <path class="fk-line" d="M 1117 346 L 1117 354"/>
     <path class="fk-line" d="M 315 552 L 315 560"/>
   </g>
   <g class="fk-edge">
     <title>stay_quote.dormitory_id → dormitory.dormitory_id (1:N, ON DELETE CASCADE)</title>
-    <path class="fk-halo" d="M 308 650 L 385 650 Q 391 650 391 644 L 391 513 Q 391 507 397 507 L 1006 507 Q 1012 507 1012 513 L 1012 532 Q 1012 538 1018 538 L 1129 538"/>
-    <path class="fk-line" d="M 308 650 L 385 650 Q 391 650 391 644 L 391 513 Q 391 507 397 507 L 1006 507 Q 1012 507 1012 513 L 1012 532 Q 1012 538 1018 538 L 1129 538"/>
-    <path class="fk-line" d="M 1129 533 L 1119 538 L 1129 543"/>
-    <path class="fk-line" d="M 1117 534 L 1117 542"/>
+    <path class="fk-halo" d="M 308 650 L 385 650 Q 391 650 391 644 L 391 513 Q 391 507 397 507 L 1006 507 Q 1012 507 1012 513 L 1012 519 Q 1012 525 1018 525 L 1129 525"/>
+    <path class="fk-line" d="M 308 650 L 385 650 Q 391 650 391 644 L 391 513 Q 391 507 397 507 L 1006 507 Q 1012 507 1012 513 L 1012 519 Q 1012 525 1018 525 L 1129 525"/>
+    <path class="fk-line" d="M 1129 520 L 1119 525 L 1129 530"/>
+    <path class="fk-line" d="M 1117 521 L 1117 529"/>
     <path class="fk-line" d="M 315 646 L 315 654"/>
   </g>
   <g class="fk-edge">
+    <title>stay_quote.guest_id → guest.guest_id (1:N, ON DELETE CASCADE)</title>
+    <path class="fk-halo" d="M 308 560 L 408 560 L 408 561 L 1025 561 Q 1029 561 1029 557 L 1029 557 Q 1029 553 1033 553 L 1129 553"/>
+    <path class="fk-line" d="M 308 560 L 408 560 L 408 561 L 1025 561 Q 1029 561 1029 557 L 1029 557 Q 1029 553 1033 553 L 1129 553"/>
+    <path class="fk-line" d="M 1129 548 L 1119 553 L 1129 558"/>
+    <path class="fk-line" d="M 1117 549 L 1117 557"/>
+    <path class="fk-line" d="M 315 556 L 315 564"/>
+  </g>
+  <g class="fk-edge">
     <title>rate.dormitory_id → dormitory.dormitory_id (1:N, ON DELETE CASCADE)</title>
-    <path class="fk-halo" d="M 308 658 L 402 658 Q 408 658 408 664 L 408 962 Q 408 968 414 968 L 474 968"/>
-    <path class="fk-line" d="M 308 658 L 402 658 Q 408 658 408 664 L 408 962 Q 408 968 414 968 L 474 968"/>
+    <path class="fk-halo" d="M 308 658 L 419 658 Q 425 658 425 664 L 425 962 Q 425 968 431 968 L 474 968"/>
+    <path class="fk-line" d="M 308 658 L 419 658 Q 425 658 425 664 L 425 962 Q 425 968 431 968 L 474 968"/>
     <path class="fk-line" d="M 474 963 L 464 968 L 474 973"/>
     <path class="fk-line" d="M 462 964 L 462 972"/>
     <path class="fk-line" d="M 315 654 L 315 662"/>
   </g>
   <g class="fk-edge">
     <title>rate_plan.dormitory_id → dormitory.dormitory_id (1:N, ON DELETE CASCADE)</title>
-    <path class="fk-halo" d="M 308 654 L 419 654 Q 425 654 425 660 L 425 681 Q 425 687 431 687 L 474 687"/>
-    <path class="fk-line" d="M 308 654 L 419 654 Q 425 654 425 660 L 425 681 Q 425 687 431 687 L 474 687"/>
+    <path class="fk-halo" d="M 308 654 L 436 654 Q 442 654 442 660 L 442 681 Q 442 687 448 687 L 474 687"/>
+    <path class="fk-line" d="M 308 654 L 436 654 Q 442 654 442 660 L 442 681 Q 442 687 448 687 L 474 687"/>
     <path class="fk-line" d="M 474 682 L 464 687 L 474 692"/>
     <path class="fk-line" d="M 462 683 L 462 691"/>
     <path class="fk-line" d="M 315 650 L 315 658"/>
   </g>
   <g class="fk-edge">
-    <title>stay_quote.guest_id → guest.guest_id (1:N, ON DELETE CASCADE)</title>
-    <path class="fk-halo" d="M 308 560 L 442 560 L 442 561 L 1027 561 Q 1029 561 1029 563 L 1029 564 Q 1029 566 1031 566 L 1129 566"/>
-    <path class="fk-line" d="M 308 560 L 442 560 L 442 561 L 1027 561 Q 1029 561 1029 563 L 1029 564 Q 1029 566 1031 566 L 1129 566"/>
-    <path class="fk-line" d="M 1129 561 L 1119 566 L 1129 571"/>
-    <path class="fk-line" d="M 1117 562 L 1117 570"/>
-    <path class="fk-line" d="M 315 556 L 315 564"/>
-  </g>
-  <g class="fk-edge">
     <title>stay_quote.dormitory_id, rate_plan_id → rate_plan.dormitory_id, rate_plan_id (1:N, nullable, ON DELETE SET NULL (rate_plan_id))</title>
     <path class="fk-line fk-line--nullable" d="M 758 654 L 773 654 L 773 687"/>
-    <path class="fk-line fk-line--nullable" d="M 1129 592 L 1111 592 L 1111 542"/>
-    <path class="fk-halo" d="M 758 687 L 1040 687 Q 1046 687 1046 681 L 1046 548 Q 1046 542 1052 542 L 1129 542"/>
-    <path class="fk-line fk-line--nullable" d="M 758 687 L 1040 687 Q 1046 687 1046 681 L 1046 548 Q 1046 542 1052 542 L 1129 542"/>
-    <path class="fk-line" d="M 1129 537 L 1119 542 L 1129 547"/>
-    <circle class="fk-opt" cx="1115" cy="542" r="3"/>
+    <path class="fk-line fk-line--nullable" d="M 1129 579 L 1111 579 L 1111 529"/>
+    <path class="fk-halo" d="M 758 687 L 1040 687 Q 1046 687 1046 681 L 1046 535 Q 1046 529 1052 529 L 1129 529"/>
+    <path class="fk-line fk-line--nullable" d="M 758 687 L 1040 687 Q 1046 687 1046 681 L 1046 535 Q 1046 529 1052 529 L 1129 529"/>
+    <path class="fk-line" d="M 1129 524 L 1119 529 L 1129 534"/>
+    <circle class="fk-opt" cx="1115" cy="529" r="3"/>
     <path class="fk-line" d="M 765 683 L 765 691"/>
   </g>
   <g class="fk-edge">
     <title>room_assignment.room_id → room.room_id (1:N, ON DELETE CASCADE)</title>
-    <path class="fk-halo" d="M 738 839 L 1057 839 Q 1063 839 1063 833 L 1063 786 Q 1063 780 1069 780 L 1129 780"/>
-    <path class="fk-line" d="M 738 839 L 1057 839 Q 1063 839 1063 833 L 1063 786 Q 1063 780 1069 780 L 1129 780"/>
-    <path class="fk-line" d="M 1129 775 L 1119 780 L 1129 785"/>
-    <path class="fk-line" d="M 1117 776 L 1117 784"/>
+    <path class="fk-halo" d="M 738 839 L 1057 839 Q 1063 839 1063 833 L 1063 806 Q 1063 800 1069 800 L 1129 800"/>
+    <path class="fk-line" d="M 738 839 L 1057 839 Q 1063 839 1063 833 L 1063 806 Q 1063 800 1069 800 L 1129 800"/>
+    <path class="fk-line" d="M 1129 795 L 1119 800 L 1129 805"/>
+    <path class="fk-line" d="M 1117 796 L 1117 804"/>
     <path class="fk-line" d="M 745 835 L 745 843"/>
   </g>
   <g class="fk-edge">
     <title>room_assignment.booking_id → booking.booking_id (1:N, ON DELETE CASCADE)</title>
-    <path class="fk-halo" d="M 963 153 L 1074 153 Q 1080 153 1080 159 L 1080 833 Q 1080 839 1086 839 L 1129 839"/>
-    <path class="fk-line" d="M 963 153 L 1074 153 Q 1080 153 1080 159 L 1080 833 Q 1080 839 1086 839 L 1129 839"/>
-    <path class="fk-line" d="M 1129 834 L 1119 839 L 1129 844"/>
-    <path class="fk-line" d="M 1117 835 L 1117 843"/>
+    <path class="fk-halo" d="M 963 153 L 1074 153 Q 1080 153 1080 159 L 1080 846 Q 1080 852 1086 852 L 1129 852"/>
+    <path class="fk-line" d="M 963 153 L 1074 153 Q 1080 153 1080 159 L 1080 846 Q 1080 852 1086 852 L 1129 852"/>
+    <path class="fk-line" d="M 1129 847 L 1119 852 L 1129 857"/>
+    <path class="fk-line" d="M 1117 848 L 1117 856"/>
     <path class="fk-line" d="M 970 149 L 970 157"/>
   </g>
   <g class="fk-edge">
     <title>booking_guest.booking_id → booking.booking_id (1:N, ON DELETE CASCADE)</title>
-    <path class="fk-halo" d="M 963 149 L 1091 149 Q 1097 149 1097 155 L 1097 331 Q 1097 337 1103 337 L 1129 337"/>
-    <path class="fk-line" d="M 963 149 L 1091 149 Q 1097 149 1097 155 L 1097 331 Q 1097 337 1103 337 L 1129 337"/>
-    <path class="fk-line" d="M 1129 332 L 1119 337 L 1129 342"/>
-    <path class="fk-line" d="M 1117 333 L 1117 341"/>
+    <path class="fk-halo" d="M 963 149 L 1091 149 Q 1097 149 1097 155 L 1097 318 Q 1097 324 1103 324 L 1129 324"/>
+    <path class="fk-line" d="M 963 149 L 1091 149 Q 1097 149 1097 155 L 1097 318 Q 1097 324 1103 324 L 1129 324"/>
+    <path class="fk-line" d="M 1129 319 L 1119 324 L 1129 329"/>
+    <path class="fk-line" d="M 1117 320 L 1117 328"/>
     <path class="fk-line" d="M 970 145 L 970 153"/>
   </g>
   <rect class="fk-pill" x="393" y="176" width="54" height="16" rx="8"/>
   <text class="fk-label" x="420" y="184" text-anchor="middle" dominant-baseline="central">CASCADE</text>
   <rect class="fk-pill" x="385" y="202" width="60" height="16" rx="8"/>
   <text class="fk-label" x="415" y="210" text-anchor="middle" dominant-baseline="central">RESTRICT</text>
-  <rect class="fk-pill" x="1009" y="355" width="60" height="16" rx="8"/>
-  <text class="fk-label" x="1039" y="363" text-anchor="middle" dominant-baseline="central">RESTRICT</text>
-  <rect class="fk-pill" x="985" y="517" width="54" height="16" rx="8"/>
-  <text class="fk-label" x="1012" y="525" text-anchor="middle" dominant-baseline="central">CASCADE</text>
-  <rect class="fk-pill" x="397" y="960" width="54" height="16" rx="8"/>
-  <text class="fk-label" x="424" y="968" text-anchor="middle" dominant-baseline="central">CASCADE</text>
-  <rect class="fk-pill" x="398" y="665" width="54" height="16" rx="8"/>
-  <text class="fk-label" x="425" y="673" text-anchor="middle" dominant-baseline="central">CASCADE</text>
-  <rect class="fk-pill" x="767" y="553" width="54" height="16" rx="8"/>
-  <text class="fk-label" x="794" y="561" text-anchor="middle" dominant-baseline="central">CASCADE</text>
-  <rect class="fk-pill" x="1016" y="592" width="60" height="16" rx="8"/>
-  <text class="fk-label" x="1046" y="600" text-anchor="middle" dominant-baseline="central">SET NULL</text>
+  <rect class="fk-pill" x="1009" y="342" width="60" height="16" rx="8"/>
+  <text class="fk-label" x="1039" y="350" text-anchor="middle" dominant-baseline="central">RESTRICT</text>
+  <rect class="fk-pill" x="736" y="499" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="763" y="507" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="753" y="553" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="780" y="561" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="398" y="836" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="425" y="844" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="415" y="662" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="442" y="670" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="1016" y="585" width="60" height="16" rx="8"/>
+  <text class="fk-label" x="1046" y="593" text-anchor="middle" dominant-baseline="central">SET NULL</text>
   <rect class="fk-pill" x="906" y="831" width="54" height="16" rx="8"/>
   <text class="fk-label" x="933" y="839" text-anchor="middle" dominant-baseline="central">CASCADE</text>
-  <rect class="fk-pill" x="1053" y="488" width="54" height="16" rx="8"/>
-  <text class="fk-label" x="1080" y="496" text-anchor="middle" dominant-baseline="central">CASCADE</text>
-  <rect class="fk-pill" x="1070" y="253" width="54" height="16" rx="8"/>
-  <text class="fk-label" x="1097" y="261" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="1053" y="564" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="1080" y="572" text-anchor="middle" dominant-baseline="central">CASCADE</text>
+  <rect class="fk-pill" x="1070" y="246" width="54" height="16" rx="8"/>
+  <text class="fk-label" x="1097" y="254" text-anchor="middle" dominant-baseline="central">CASCADE</text>
   <rect class="legend-bg" x="28" y="1332" width="1407" height="42" rx="8"/>
   <text class="legend-text" x="42" y="1353" dominant-baseline="central">Legend: PK primary key · FK foreign key · DSC discriminator · GEN generated · TMP temporal · → *_type lookup · solid = NOT NULL · dashed + ○ = nullable · crow's foot = 1:N · || = 1:1</text>
 </svg>

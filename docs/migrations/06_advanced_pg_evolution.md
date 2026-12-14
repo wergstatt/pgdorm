@@ -205,10 +205,10 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_advanced_pg_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 376 statements in 62 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 322 statements in 62 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 · 6 statements pipelined ──
+-- ── round trip 1 · 4 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -218,20 +218,6 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
-ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
-SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
-FROM pg_catalog.pg_proc
-JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
-  SELECT 1
-  FROM pg_catalog.pg_depend AS ext_proc_dep
-  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
-)
-ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC;
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -242,7 +228,7 @@ ORDER BY extname ASC;
 -- → 4 rows
 
 -- ── round trip 2 ──
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id DESC
@@ -331,9 +317,9 @@ SET
   finished_at = $2,
   error_detail = $3
 WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6;
-INSERT INTO _pgdorm.migration (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
+INSERT INTO _pgdorm.migration (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+RETURNING migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
 -- → 1 row
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4);
@@ -345,7 +331,7 @@ SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT set_config($1, $2, true);
 -- → 1 row
-SELECT pg_advisory_xact_lock(hashtext($1));
+SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) AND pg_try_advisory_xact_lock(hashtext($3)) THEN $4 ELSE $5 END AS INTEGER);
 -- → 1 row
 CREATE SCHEMA IF NOT EXISTS core;
 CREATE SCHEMA IF NOT EXISTS ops;
@@ -603,7 +589,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 284 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
+-- … 232 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
 ```
 
 </details>

@@ -13,7 +13,10 @@
     birth_date: NoneType = None,
     loyalty_tier_type_id: LoyaltyTierType = LoyaltyTierType.CALF,
     peanut_points: int = 100,
-    preferences: StayPreferences = StayPreferences(reinforced_floor=False, extra_peanuts=False, mud_bath_access=False, pillow=None, dietary=()),
+    reinforced_floor: bool = False,
+    extra_peanuts: bool = False,
+    mud_bath_access: bool = False,
+    pillow: NoneType = None,
     marketing_opt_in: bool = False,
     created_at: datetime = <datetime(UTC)>,
   )

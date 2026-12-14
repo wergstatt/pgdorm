@@ -231,7 +231,7 @@ async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
 
 <!-- dorm:wire joins_and_folios -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 8 statements in 4 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 4 statements in 3 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 2 statements pipelined ──
@@ -247,26 +247,23 @@ JOIN desk.guest ON booking.primary_guest_id = guest.guest_id
 ORDER BY booking.reference_code ASC;
 -- → 2 rows
 
--- ── round trip 2 · 2 statements pipelined ──
-BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
-SELECT booking_id, dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code, created_at, updated_at
+-- ── round trip 2 ──
+SELECT booking.booking_id, booking.reference_code, _inc_charges.items, _inc_members.items
 FROM desk.booking
-ORDER BY reference_code ASC;
+LEFT JOIN LATERAL (
+  SELECT coalesce(jsonb_agg(jsonb_build_array(charge.charge_id, cast(charge.amount AS TEXT)) ORDER BY charge.charge_id ASC), jsonb_build_array()) AS items
+  FROM desk.charge AS charge
+  WHERE charge.booking_id = booking.booking_id
+) AS _inc_charges ON TRUE
+LEFT JOIN LATERAL (
+  SELECT coalesce(jsonb_agg(jsonb_build_array(booking_guest.guest_id)), jsonb_build_array()) AS items
+  FROM desk.booking_guest AS booking_guest
+  WHERE booking_guest.booking_id = booking.booking_id
+) AS _inc_members ON TRUE
+ORDER BY booking.reference_code ASC;
 -- → 2 rows
 
--- ── round trip 3 · 3 statements pipelined ──
-SELECT charge_id, booking_id, charge_kind_type_id, description, quantity, unit_price, amount
-FROM desk.charge
-WHERE booking_id = ANY($1)
-ORDER BY charge_id ASC;
--- → 3 rows
-SELECT booking_guest_id, booking_id, guest_id
-FROM desk.booking_guest
-WHERE booking_id = ANY($1);
--- → 4 rows
-COMMIT;
-
--- ── round trip 4 ──
+-- ── round trip 3 ──
 SELECT charge_kind_type.code, charge.amount
 FROM desk.charge
 JOIN core.charge_kind_type USING (charge_kind_type_id)

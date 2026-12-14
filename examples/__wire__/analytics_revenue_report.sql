@@ -12,12 +12,13 @@ JOIN core.dormitory USING (dormitory_id)
 GROUP BY ROLLUP (dormitory.city)
 ORDER BY is_total ASC, dormitory.city ASC NULLS LAST
 -- [2] → 2 rows
-SELECT *
-FROM (
+WITH ranked_charges AS (
   SELECT dormitory.city, charge.description, charge.amount, CASE WHEN charge.amount >= $1 THEN $2 ELSE $3 END AS bucket, row_number() OVER (PARTITION BY dormitory.city ORDER BY charge.amount DESC, charge.charge_id ASC) AS rn, sum(charge.amount) OVER (PARTITION BY dormitory.city ORDER BY charge.amount DESC, charge.charge_id ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running
   FROM desk.charge
   JOIN desk.booking USING (booking_id)
   JOIN core.dormitory USING (dormitory_id)
-) AS _q
+)
+SELECT city, description, amount, bucket, rn, running
+FROM ranked_charges
 WHERE rn = $4
 ORDER BY city ASC

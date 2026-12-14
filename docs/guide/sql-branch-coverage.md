@@ -629,9 +629,9 @@ RETURNING guest_id;
 COMMIT;
 
 -- ── round trip 4 ──
-INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
-SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
-FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
+INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in)
+SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10, u.c11, u.c12, u.c13
+FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, ord)
 ORDER BY u.ord
 ON CONFLICT (email) DO UPDATE SET
   first_name = EXCLUDED.first_name,
@@ -642,14 +642,17 @@ ON CONFLICT (email) DO UPDATE SET
   birth_date = EXCLUDED.birth_date,
   loyalty_tier_type_id = EXCLUDED.loyalty_tier_type_id,
   peanut_points = EXCLUDED.peanut_points,
-  preferences = EXCLUDED.preferences,
+  reinforced_floor = EXCLUDED.reinforced_floor,
+  extra_peanuts = EXCLUDED.extra_peanuts,
+  mud_bath_access = EXCLUDED.mud_bath_access,
+  pillow = EXCLUDED.pillow,
   marketing_opt_in = EXCLUDED.marketing_opt_in
 RETURNING email;
 -- → 2 rows
 
 -- ── round trip 5 · 3 statements pipelined ──
 BEGIN READ ONLY;
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE email = $1;
 -- → 1 row
@@ -665,10 +668,10 @@ Expand the live probe transcript captured directly from PostgreSQL during `tests
 
 <!-- dorm:probes sql_branch_coverage -->
 <details class="wire" markdown="1">
-<summary>🔬 Compiled SQL coverage probes: 17/25 branches (68.0%) across 6 queries (captured live on PostgreSQL)</summary>
+<summary>🔬 Compiled SQL coverage probes: 15/23 branches (65.2%) across 5 queries (captured live on PostgreSQL)</summary>
 
 ```sql
--- ══ query 1 · examples/sql_branch_coverage.py:53 (prove_where_and_case_branches) [desk.guest_branch_summary] ══
+-- ══ query 1 · examples/sql_branch_coverage.py:50 (prove_where_and_case_branches) [desk.guest_branch_summary] ══
 -- coverage: 6/13 branches (46.2%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -711,7 +714,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 2 · examples/sql_branch_coverage.py:56 (prove_where_and_case_branches) ══
+-- ══ query 2 · examples/sql_branch_coverage.py:53 (prove_where_and_case_branches) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -732,7 +735,7 @@ SELECT ARRAY[
 FROM core.dormitory
 LEFT JOIN ops.room USING (dormitory_id);
 
--- ══ query 3 · examples/sql_branch_coverage.py:80 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 3 · examples/sql_branch_coverage.py:77 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 4/4 branches (100.0%) · 2 execs · timing: before_main
 --
 -- application SQL:
@@ -754,13 +757,13 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 4 · examples/sql_branch_coverage.py:114 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 4 · examples/sql_branch_coverage.py:111 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: before_main
 --
 -- application SQL:
---   INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
---   SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
---   FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
+--   INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in)
+--   SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10, u.c11, u.c12, u.c13
+--   FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, ord)
 --   ORDER BY u.ord
 --   ON CONFLICT (email) DO UPDATE SET
 --     first_name = EXCLUDED.first_name,
@@ -771,7 +774,10 @@ FROM desk.guest;
 --     birth_date = EXCLUDED.birth_date,
 --     loyalty_tier_type_id = EXCLUDED.loyalty_tier_type_id,
 --     peanut_points = EXCLUDED.peanut_points,
---     preferences = EXCLUDED.preferences,
+--     reinforced_floor = EXCLUDED.reinforced_floor,
+--     extra_peanuts = EXCLUDED.extra_peanuts,
+--     mud_bath_access = EXCLUDED.mud_bath_access,
+--     pillow = EXCLUDED.pillow,
 --     marketing_opt_in = EXCLUDED.marketing_opt_in
 --   RETURNING email
 --
@@ -781,8 +787,8 @@ FROM desk.guest;
 --
 -- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
 WITH _cov_msrc_0 AS (
-  SELECT u.email, u.first_name, u.last_name, u.species_type_id, u.phone, u.country, u.birth_date, u.loyalty_tier_type_id, u.peanut_points, u.preferences, u.marketing_opt_in, u._cov_ord
-  FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, _cov_ord)
+  SELECT u.email, u.first_name, u.last_name, u.species_type_id, u.phone, u.country, u.birth_date, u.loyalty_tier_type_id, u.peanut_points, u.reinforced_floor, u.extra_peanuts, u.mud_bath_access, u.pillow, u.marketing_opt_in, u._cov_ord
+  FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) WITH ORDINALITY AS u(email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, _cov_ord)
 ),
 _cov_mdup_0 AS (
   SELECT s.*, (s.email IS NOT NULL AND row_number() OVER (PARTITION BY s.email ORDER BY s._cov_ord) > 1) AS _cov_dup
@@ -799,11 +805,11 @@ _cov_p0 AS (
 SELECT _cov_p0.b
 FROM _cov_p0;
 
--- ══ query 5 · examples/sql_branch_coverage.py:119 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 5 · examples/sql_branch_coverage.py:116 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
---   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
+--   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 --   FROM desk.guest
 --   WHERE email = $1
 --
@@ -815,25 +821,6 @@ FROM _cov_p0;
 SELECT ARRAY[
   count(*) FILTER (WHERE (email = $1) IS TRUE) > 0, -- [ 1] HIT
   count(*) FILTER (WHERE (email = $2) IS FALSE) > 0 -- [ 2] HIT
-]
-FROM desk.guest;
-
--- ══ query 6 · examples/sql_branch_coverage.py:181 (probe_via_wire_proxy) ══
--- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
---
--- application SQL:
---   SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
---   FROM desk.guest
---   WHERE peanut_points >= $1
---
--- branches (2 total):
---   [ 1] [HIT  1x] where_predicate:true  — peanut_points >= $1
---   [ 2] [HIT  1x] where_predicate:false — peanut_points >= $1
---
--- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
-SELECT ARRAY[
-  count(*) FILTER (WHERE (peanut_points >= $1) IS TRUE) > 0, -- [ 1] HIT
-  count(*) FILTER (WHERE (peanut_points >= $2) IS FALSE) > 0 -- [ 2] HIT
 ]
 FROM desk.guest;
 ```

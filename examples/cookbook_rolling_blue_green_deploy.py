@@ -67,7 +67,7 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
     print(f"blue pod allow_newer_migrations=True: applied={len(rolled)} (safe rolling boot)")
     # => blue pod allow_newer_migrations=True: applied=0 (safe rolling boot)
 
-    # 3. Verify live database parity via both Python API and `pgdorm check-drift --json`.
+    # 3. Verify live database parity via both Python API and `pgdorm drift --json`.
     api_drift = await pgm.check_drift(pool, tables=DEPLOY_REGISTRY, schema="desk")
     print(f"python drift check: in_sync={api_drift.in_sync}")
     # => python drift check: in_sync=True
@@ -76,7 +76,7 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
     with contextlib.redirect_stdout(buf):
         rc = await pgm.run_cli(
             [
-                "check-drift",
+                "drift",
                 "--dsn",
                 dsn,
                 "--schema",
@@ -87,8 +87,8 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
             ]
         )
     payload = json.loads(buf.getvalue())
-    print(f"cli check-drift rc={rc} in_sync={payload['in_sync']}")
-    # => cli check-drift rc=0 in_sync=True
+    print(f"cli drift rc={rc} in_sync={payload['in_sync']}")
+    # => cli drift rc=0 in_sync=True
 
 
 async def run(pool: pg.Pool) -> None:

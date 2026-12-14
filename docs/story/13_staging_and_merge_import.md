@@ -104,8 +104,8 @@ WHEN MATCHED THEN
     last_name = s.last_name,
     country = s.country
 WHEN NOT MATCHED THEN
-  INSERT (email, first_name, last_name, species_type_id, country, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
-  VALUES (s.email, s.first_name, s.last_name, s.species_type_id, s.country, s.loyalty_tier_type_id, s.peanut_points, s.preferences, s.marketing_opt_in)
+  INSERT (email, first_name, last_name, species_type_id, country, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in)
+  VALUES (s.email, s.first_name, s.last_name, s.species_type_id, s.country, s.loyalty_tier_type_id, s.peanut_points, s.reinforced_floor, s.extra_peanuts, s.mud_bath_access, s.pillow, s.marketing_opt_in)
 RETURNING
   merge_action(),
   t.email,
@@ -137,12 +137,15 @@ CREATE TEMP TABLE IF NOT EXISTS stage_guest_feed (
   country TEXT,
   loyalty_tier_type_id INTEGER NOT NULL DEFAULT 1,
   peanut_points BIGINT NOT NULL DEFAULT 0,
-  preferences JSONB NOT NULL,
+  reinforced_floor BOOLEAN NOT NULL DEFAULT false,
+  extra_peanuts BOOLEAN NOT NULL DEFAULT false,
+  mud_bath_access BOOLEAN NOT NULL DEFAULT false,
+  pillow TEXT,
   marketing_opt_in BOOLEAN NOT NULL DEFAULT false
 ) ON COMMIT DROP;
-INSERT INTO pg_temp.stage_guest_feed (email, first_name, last_name, species_type_id, country, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
-SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8
-FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, ord)
+INSERT INTO pg_temp.stage_guest_feed (email, first_name, last_name, species_type_id, country, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in)
+SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10, u.c11
+FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, ord)
 ORDER BY u.ord;
 -- → 2 affected
 CREATE INDEX IF NOT EXISTS idx_stage_guest_feed_email
@@ -156,8 +159,8 @@ WHEN MATCHED THEN
     last_name = s.last_name,
     country = s.country
 WHEN NOT MATCHED THEN
-  INSERT (email, first_name, last_name, species_type_id, country, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
-  VALUES (s.email, s.first_name, s.last_name, s.species_type_id, s.country, s.loyalty_tier_type_id, s.peanut_points, s.preferences, s.marketing_opt_in)
+  INSERT (email, first_name, last_name, species_type_id, country, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in)
+  VALUES (s.email, s.first_name, s.last_name, s.species_type_id, s.country, s.loyalty_tier_type_id, s.peanut_points, s.reinforced_floor, s.extra_peanuts, s.mud_bath_access, s.pillow, s.marketing_opt_in)
 RETURNING
   merge_action(),
   t.email,

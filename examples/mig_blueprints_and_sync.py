@@ -102,9 +102,10 @@ async def adopt_existing_schema(pool: pg.Pool) -> None:
     )
     # Adopt existing tables into _pgdorm without re-running DDL (`pgdorm baseline`).
     base = await pgm.baseline_schema(pool, BASE_TABLES, title="adopt_existing")
-    live = await pgm.introspect_schema(pool, "core")
+    core_tables = (Region, RoomCategoryType, Dormitory)
+    live = await pgm.introspect_schema(pool, "core", type_tables=core_tables)
     canon = await pgm.canonicalize_snapshot_with_pg(
-        pool, pgm.snapshot_from_tables(*BASE_TABLES, schema="core")
+        pool, pgm.snapshot_from_tables(*core_tables, schema="core")
     )
     diff_ops = pgm.diff_snapshots(live, canon)
     assert diff_ops == ()

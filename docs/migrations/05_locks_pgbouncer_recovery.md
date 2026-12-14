@@ -265,33 +265,31 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
 
 <!-- dorm:wire mig_locks_pgbouncer_recovery -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 541 statements in 77 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 196 statements in 45 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 · 6 statements pipelined ──
+-- ⚙ schema setup (create_all): 2 statements omitted · full transcript in examples/__wire__/mig_locks_pgbouncer_recovery.sql
+
+-- ── round trip 1 ──
+SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_id DESC
+LIMIT $3;
+-- → 1 row
+
+-- ── round trip 2 · 4 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC;
+-- → 2 rows
 SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
-ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
-SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
-FROM pg_catalog.pg_proc
-JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
-  SELECT 1
-  FROM pg_catalog.pg_depend AS ext_proc_dep
-  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
-)
-ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC;
+-- → 8 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -301,16 +299,99 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 2 ──
-SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, ops_json, schema_snapshot, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_id DESC
-LIMIT $3;
+-- ── round trip 3 · 11 statements pipelined ──
+SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
+FROM pg_catalog.pg_attribute
+WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
+ORDER BY attrelid ASC, attnum ASC;
+-- → 50 rows
+SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
+FROM pg_catalog.pg_attrdef
+WHERE adrelid = ANY($1);
+-- → 15 rows
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
+FROM pg_catalog.pg_constraint
+WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
+ORDER BY conname ASC;
+-- → 70 rows
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
+ORDER BY idx_cls.relname ASC;
+-- → 20 rows
+SELECT partrelid, partstrat, partattrs
+FROM pg_catalog.pg_partitioned_table
+WHERE partrelid = ANY($1);
+SELECT pg_type.oid, pg_namespace.nspname
+FROM pg_catalog.pg_type
+JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname <> $1;
+-- → 200 rows
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC;
+SELECT species_type_id, code
+FROM core.species_type
+ORDER BY species_type_id ASC;
+-- → 4 rows
+SELECT loyalty_tier_type_id, code
+FROM core.loyalty_tier_type
+ORDER BY loyalty_tier_type_id ASC;
+-- → 4 rows
+SELECT booking_status_type_id, code
+FROM core.booking_status_type
+ORDER BY booking_status_type_id ASC;
+-- → 5 rows
+SELECT booking_channel_type_id, code
+FROM core.booking_channel_type
+ORDER BY booking_channel_type_id ASC;
+-- → 3 rows
 
--- ── round trip 3 · 6 statements pipelined ──
+-- ── round trip 4 · 13 statements pipelined ──
 BEGIN;
 CREATE TEMP TABLE _pgdorm_canon_0 (
+  region_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  code CHARACTER VARYING(8) NOT NULL,
+  name TEXT NOT NULL,
+  parent_region_id BIGINT
+) ON COMMIT DROP;
+CREATE TEMP TABLE _pgdorm_canon_1 (
+  dormitory_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  region_id BIGINT,
+  code CHARACTER VARYING(8) NOT NULL,
+  name TEXT NOT NULL,
+  city TEXT NOT NULL,
+  country CHARACTER VARYING(2) NOT NULL,
+  timezone TEXT NOT NULL,
+  check_in TIME WITHOUT TIME ZONE NOT NULL,
+  check_out TIME WITHOUT TIME ZONE NOT NULL,
+  city_tax NUMERIC(10,2) NOT NULL DEFAULT 2.50,
+  opened_on DATE NOT NULL
+) ON COMMIT DROP;
+CREATE TEMP TABLE _pgdorm_canon_2 (
+  guest_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  public_id UUID NOT NULL DEFAULT uuidv7(),
+  email TEXT NOT NULL,
+  first_name TEXT NOT NULL,
+  last_name TEXT NOT NULL,
+  full_name TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL,
+  species_type_id INTEGER NOT NULL DEFAULT 1,
+  phone TEXT,
+  country CHARACTER VARYING(2),
+  birth_date DATE,
+  loyalty_tier_type_id INTEGER NOT NULL DEFAULT 1,
+  peanut_points BIGINT NOT NULL DEFAULT 0,
+  reinforced_floor BOOLEAN NOT NULL DEFAULT false,
+  extra_peanuts BOOLEAN NOT NULL DEFAULT false,
+  mud_bath_access BOOLEAN NOT NULL DEFAULT false,
+  pillow TEXT,
+  marketing_opt_in BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+) ON COMMIT DROP;
+CREATE TEMP TABLE _pgdorm_canon_3 (
   booking_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   dormitory_id BIGINT NOT NULL,
   primary_guest_id BIGINT NOT NULL,
@@ -321,219 +402,82 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
   updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 ) ON COMMIT DROP;
+CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_0
+  ON pg_temp._pgdorm_canon_0 (parent_region_id)
+  WHERE parent_region_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS _pgdorm_cix_1_0
+  ON pg_temp._pgdorm_canon_1 (region_id)
+  WHERE region_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS _pgdorm_cix_2_2
+  ON pg_temp._pgdorm_canon_2 USING gin ((lower(last_name)) gin_trgm_ops);
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2;
--- → 9 rows
+-- → 42 rows
 SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
 FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1);
--- → 4 rows
+-- → 15 rows
 SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
 WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2;
+SELECT pg_class.relname, idx_cls.relname, pg_index.indkey, pg_index.indnkeyatts, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_catalog.pg_get_indexdef(pg_index.indexrelid)
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class ON pg_index.indrelid = pg_class.oid
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1);
+-- → 3 rows
 COMMIT;
 
--- ── round trip 4 · 19 statements pipelined ──
-BEGIN;
-CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
-CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
-CREATE SCHEMA IF NOT EXISTS core;
-CREATE SCHEMA IF NOT EXISTS desk;
-CREATE OR REPLACE FUNCTION desk.immutable_unaccent(value TEXT)
-RETURNS TEXT
-LANGUAGE sql
-IMMUTABLE
-PARALLEL SAFE
-STRICT
-RETURN public.unaccent('public.unaccent', value);
-CREATE TABLE IF NOT EXISTS core.region (
-  region_id BIGINT NOT NULL,
-  code CHARACTER VARYING(8) NOT NULL,
-  name TEXT NOT NULL,
-  parent_region_id BIGINT,
-
-  CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id)
-);
-CREATE TABLE IF NOT EXISTS core.species_type (
-  species_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
-
-  CONSTRAINT pk_vjlybvfa PRIMARY KEY (species_type_id)
-);
-CREATE TABLE IF NOT EXISTS core.loyalty_tier_type (
-  loyalty_tier_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
-
-  CONSTRAINT pk_moawehkq PRIMARY KEY (loyalty_tier_type_id)
-);
-CREATE TABLE IF NOT EXISTS core.booking_status_type (
-  booking_status_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
-
-  CONSTRAINT pk_tvoondlt PRIMARY KEY (booking_status_type_id)
-);
-CREATE TABLE IF NOT EXISTS core.booking_channel_type (
-  booking_channel_type_id INTEGER NOT NULL,
-  code TEXT NOT NULL,
-
-  CONSTRAINT pk_syomxykx PRIMARY KEY (booking_channel_type_id)
-);
-CREATE TABLE IF NOT EXISTS core.dormitory (
-  dormitory_id BIGINT NOT NULL,
-  region_id BIGINT,
-  code CHARACTER VARYING(8) NOT NULL,
-  name TEXT NOT NULL,
-  city TEXT NOT NULL,
-  country CHARACTER VARYING(2) NOT NULL,
-  timezone TEXT NOT NULL,
-  check_in TIME WITHOUT TIME ZONE NOT NULL,
-  check_out TIME WITHOUT TIME ZONE NOT NULL,
-  city_tax NUMERIC(10,2) NOT NULL,
-  opened_on DATE NOT NULL,
-
-  CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id)
-);
-CREATE TABLE IF NOT EXISTS desk.guest (
-  guest_id BIGINT NOT NULL,
-  public_id UUID NOT NULL,
-  email TEXT NOT NULL,
-  first_name TEXT NOT NULL,
-  last_name TEXT NOT NULL,
-  full_name TEXT NOT NULL,
-  species_type_id INTEGER NOT NULL,
-  phone TEXT,
-  country CHARACTER VARYING(2),
-  birth_date DATE,
-  loyalty_tier_type_id INTEGER NOT NULL,
-  peanut_points BIGINT NOT NULL,
-  preferences JSONB NOT NULL,
-  marketing_opt_in BOOLEAN NOT NULL,
-  created_at TIMESTAMP WITH TIME ZONE NOT NULL,
-
-  CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id)
-);
-CREATE TABLE IF NOT EXISTS desk.booking (
-  booking_id BIGINT NOT NULL,
-  dormitory_id BIGINT NOT NULL,
-  primary_guest_id BIGINT NOT NULL,
-  booking_status_type_id INTEGER NOT NULL,
-  booking_channel_type_id INTEGER NOT NULL,
-  stay DATERANGE NOT NULL,
-  reference_code TEXT NOT NULL,
-  created_at TIMESTAMP WITH TIME ZONE NOT NULL,
-  updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
-
-  CONSTRAINT pk_pqoixbdn PRIMARY KEY (booking_id)
-);
-CREATE INDEX IF NOT EXISTS ix_otcfelss
-  ON desk.guest USING gin ((desk.immutable_unaccent(last_name)) gin_trgm_ops);
-CREATE OR REPLACE FUNCTION desk.immutable_reference_code_created_at_booking()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $$
-BEGIN
-  IF NEW.reference_code IS DISTINCT FROM OLD.reference_code THEN
-    RAISE EXCEPTION 'column ''reference_code'' is immutable' USING ERRCODE = 'restrict_violation';
-  END IF;
-  IF NEW.created_at IS DISTINCT FROM OLD.created_at THEN
-    RAISE EXCEPTION 'column ''created_at'' is immutable' USING ERRCODE = 'restrict_violation';
-  END IF;
-  RETURN NEW;
-END;
-$$;
-CREATE OR REPLACE FUNCTION desk.stamp_updated_at_booking()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $$
-BEGIN
-  NEW.updated_at := now();
-  RETURN NEW;
-END;
-$$;
-CREATE OR REPLACE TRIGGER tr_immutable_reference_code_created_at
-  BEFORE UPDATE ON desk.booking
-  FOR EACH ROW
-  EXECUTE FUNCTION desk.immutable_reference_code_created_at_booking();
-CREATE OR REPLACE TRIGGER tr_stamp_updated_at
-  BEFORE INSERT OR UPDATE ON desk.booking
-  FOR EACH ROW
-  EXECUTE FUNCTION desk.stamp_updated_at_booking();
-
--- ── round trip 5 · 6 statements pipelined ──
+-- ── round trip 5 · 4 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 ORDER BY nspname ASC;
--- → 3 rows
+-- → 2 rows
 SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 8 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_catalog.pg_get_viewdef(pg_class.oid)
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
-ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
--- → 2 rows
-SELECT pg_namespace.nspname, pg_proc.proname, pg_catalog.pg_get_function_identity_arguments(pg_proc.oid), pg_catalog.pg_get_functiondef(pg_proc.oid)
-FROM pg_catalog.pg_proc
-JOIN pg_catalog.pg_namespace ON pg_proc.pronamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_proc.prokind = ANY($2) AND NOT EXISTS (
-  SELECT 1
-  FROM pg_catalog.pg_depend AS ext_proc_dep
-  WHERE ext_proc_dep.objid = pg_proc.oid AND ext_proc_dep.deptype = $3
-)
-ORDER BY pg_namespace.nspname ASC, pg_proc.proname ASC, pg_proc.oid ASC;
--- → 3 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
--- → 354 rows
+-- → 348 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
--- → 5 rows
+-- → 4 rows
 
--- ── round trip 6 · 10 statements pipelined ──
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims, pg_catalog.col_description(attrelid, attnum)
+-- ── round trip 6 · 11 statements pipelined ──
+SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC;
--- → 47 rows
-SELECT oid, pg_catalog.obj_description(oid, $1)
-FROM pg_catalog.pg_class
-WHERE oid = ANY($2);
--- → 8 rows
+-- → 50 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1);
+-- → 15 rows
 SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC;
--- → 50 rows
+-- → 70 rows
 SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
 JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
 WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
 ORDER BY idx_cls.relname ASC;
--- → 1 row
+-- → 20 rows
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1);
-SELECT view_nsp.nspname, view_cls.relname, view_cls.relkind, pg_depend.refobjid, pg_depend.refobjsubid
-FROM pg_catalog.pg_depend
-JOIN pg_catalog.pg_rewrite ON pg_depend.objid = pg_rewrite.oid
-JOIN pg_catalog.pg_class AS view_cls ON pg_rewrite.ev_class = view_cls.oid
-JOIN pg_catalog.pg_namespace AS view_nsp ON view_cls.relnamespace = view_nsp.oid
-WHERE pg_depend.refobjid = ANY($1) AND pg_depend.deptype = $2 AND view_cls.relkind = ANY($3);
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -543,13 +487,24 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
-SELECT tgrelid, tgname, pg_catalog.pg_get_triggerdef(oid)
-FROM pg_catalog.pg_trigger
-WHERE tgrelid = ANY($1) AND tgisinternal = $2
-ORDER BY tgrelid ASC, tgname ASC;
--- → 2 rows
+SELECT species_type_id, code
+FROM core.species_type
+ORDER BY species_type_id ASC;
+-- → 4 rows
+SELECT loyalty_tier_type_id, code
+FROM core.loyalty_tier_type
+ORDER BY loyalty_tier_type_id ASC;
+-- → 4 rows
+SELECT booking_status_type_id, code
+FROM core.booking_status_type
+ORDER BY booking_status_type_id ASC;
+-- → 5 rows
+SELECT booking_channel_type_id, code
+FROM core.booking_channel_type
+ORDER BY booking_channel_type_id ASC;
+-- → 3 rows
 
--- … 493 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
+-- … 152 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
 ```
 
 </details>

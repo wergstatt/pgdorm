@@ -1,5 +1,5 @@
-<!-- archmap source sha256=e7c36986d7fd22e0951e60273f2f58b59f656e0e05c53901d7e92f16327c53c1 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 188.00 363.00" role="img" aria-label="Cargo workspace crates and how they depend on each other" style="max-width:251px;margin-inline:auto">
+<!-- archmap source sha256=ef2eb9cbfd07ae0990ac4720658afa39a45a396d05c5469ba2b3fd10cff7a0d7 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 188.00 317.00" role="img" aria-label="Cargo workspace crates and how they depend on each other" style="max-width:251px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
 .archmap text{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
@@ -22,13 +22,13 @@
 .archmap .e-ext polygon{fill:var(--dorm-d-line,#c9c4b8);stroke:var(--dorm-d-line,#c9c4b8)}
 @media (prefers-color-scheme: dark){:root{--dorm-d-bg:#121726;--dorm-d-panel:#171d2f;--dorm-d-ink:#f3f4f8;--dorm-d-muted:#8e96ab;--dorm-d-line:#252c41;--dorm-d-primary:#8c98ff;--dorm-d-ok:#3dd6b5;--dorm-d-rust:#ff9a62;--dorm-d-bad:#ff8ba0}}
 </style>
-<g class="graph archmap" transform="scale(1 1) rotate(0) translate(10.8 352.66)">
+<g class="graph archmap" transform="scale(1 1) rotate(0) translate(10.8 306.06)">
 <title>crates</title>
-<polygon fill="white" stroke="none" points="-10.8,10.8 -10.8,-352.66 176.8,-352.66 176.8,10.8 -10.8,10.8"/>
+<polygon fill="white" stroke="none" points="-10.8,10.8 -10.8,-306.06 176.8,-306.06 176.8,10.8 -10.8,10.8"/>
 <g class="cluster">
 <title>cluster_ws</title>
-<path fill="white" stroke="black" d="M20,-8C20,-8 146,-8 146,-8 152,-8 158,-14 158,-20 158,-20 158,-260.6 158,-260.6 158,-266.6 152,-272.6 146,-272.6 146,-272.6 20,-272.6 20,-272.6 14,-272.6 8,-266.6 8,-260.6 8,-260.6 8,-20 8,-20 8,-14 14,-8 20,-8"/>
-<text xml:space="preserve" text-anchor="middle" x="79.75" y="-258.15" font-family="Helvetica,sans-Serif" font-size="11.00">Cargo workspace (crates/)</text>
+<path fill="white" stroke="black" d="M20,-8C20,-8 146,-8 146,-8 152,-8 158,-14 158,-20 158,-20 158,-214 158,-214 158,-220 152,-226 146,-226 146,-226 20,-226 20,-226 14,-226 8,-220 8,-214 8,-214 8,-20 8,-20 8,-14 14,-8 20,-8"/>
+<text xml:space="preserve" text-anchor="middle" x="79.75" y="-211.55" font-family="Helvetica,sans-Serif" font-size="11.00">Cargo workspace (crates/)</text>
 </g>
 <g class="node k&#45;rust">
 <title>pgdorm&#45;compiler</title>
@@ -47,60 +47,50 @@
 </g>
 <g class="node k&#45;rust">
 <title>pgdorm&#45;erd</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M90.75,-164.4C90.75,-164.4 23.25,-164.4 23.25,-164.4 19.65,-164.4 16.05,-160.8 16.05,-157.2 16.05,-157.2 16.05,-150 16.05,-150 16.05,-146.4 19.65,-142.8 23.25,-142.8 23.25,-142.8 90.75,-142.8 90.75,-142.8 94.35,-142.8 97.95,-146.4 97.95,-150 97.95,-150 97.95,-157.2 97.95,-157.2 97.95,-160.8 94.35,-164.4 90.75,-164.4"/>
-<text xml:space="preserve" text-anchor="middle" x="57" y="-149.9" font-family="Courier,monospace" font-size="11.00">pgdorm&#45;erd</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M90.75,-117.8C90.75,-117.8 23.25,-117.8 23.25,-117.8 19.65,-117.8 16.05,-114.2 16.05,-110.6 16.05,-110.6 16.05,-103.4 16.05,-103.4 16.05,-99.8 19.65,-96.2 23.25,-96.2 23.25,-96.2 90.75,-96.2 90.75,-96.2 94.35,-96.2 97.95,-99.8 97.95,-103.4 97.95,-103.4 97.95,-110.6 97.95,-110.6 97.95,-114.2 94.35,-117.8 90.75,-117.8"/>
+<text xml:space="preserve" text-anchor="middle" x="57" y="-103.3" font-family="Courier,monospace" font-size="11.00">pgdorm&#45;erd</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm&#45;erd&#45;&gt;pgdorm&#45;ir</title>
-<path fill="none" stroke="black" stroke-width="1.6" d="M48.43,-142.52C35.05,-125.5 12.09,-90.2 26,-62.6 30.21,-54.24 37.48,-47.39 45.07,-42.04"/>
+<path fill="none" stroke="black" stroke-width="1.6" d="M36.63,-95.88C32.36,-92.75 28.43,-88.87 26,-84.2 21.58,-75.68 21.68,-71.17 26,-62.6 30.21,-54.24 37.48,-47.39 45.07,-42.04"/>
 <polygon fill="black" stroke="black" stroke-width="1.6" points="45.85,-43.83 49.42,-39.22 43.76,-40.6 45.85,-43.83"/>
 </g>
 <g class="node k&#45;rust">
 <title>pgdorm&#45;py</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M105.38,-244.6C105.38,-244.6 44.63,-244.6 44.63,-244.6 41.02,-244.6 37.42,-241 37.42,-237.4 37.42,-237.4 37.42,-230.2 37.42,-230.2 37.42,-226.6 41.02,-223 44.63,-223 44.63,-223 105.38,-223 105.38,-223 108.97,-223 112.58,-226.6 112.58,-230.2 112.58,-230.2 112.58,-237.4 112.58,-237.4 112.58,-241 108.97,-244.6 105.38,-244.6"/>
-<text xml:space="preserve" text-anchor="middle" x="75" y="-230.1" font-family="Courier,monospace" font-size="11.00">pgdorm&#45;py</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M109.38,-198C109.38,-198 48.63,-198 48.63,-198 45.02,-198 41.42,-194.4 41.42,-190.8 41.42,-190.8 41.42,-183.6 41.42,-183.6 41.42,-180 45.02,-176.4 48.63,-176.4 48.63,-176.4 109.38,-176.4 109.38,-176.4 112.97,-176.4 116.58,-180 116.58,-183.6 116.58,-183.6 116.58,-190.8 116.58,-190.8 116.58,-194.4 112.97,-198 109.38,-198"/>
+<text xml:space="preserve" text-anchor="middle" x="79" y="-183.5" font-family="Courier,monospace" font-size="11.00">pgdorm&#45;py</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm&#45;py&#45;&gt;pgdorm&#45;erd</title>
-<path fill="none" stroke="black" stroke-width="1.6" d="M56.99,-222.67C48.32,-216.72 38.78,-208.34 34,-198 29.97,-189.29 30.21,-185.22 34,-176.4 34.9,-174.32 36.1,-172.34 37.49,-170.48"/>
-<polygon fill="black" stroke="black" stroke-width="1.6" points="38.85,-171.85 41.13,-166.49 36,-169.26 38.85,-171.85"/>
-</g>
-<g class="node k&#45;rust">
-<title>pgdorm&#45;wirecov</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M143.25,-198C143.25,-198 48.75,-198 48.75,-198 45.15,-198 41.55,-194.4 41.55,-190.8 41.55,-190.8 41.55,-183.6 41.55,-183.6 41.55,-180 45.15,-176.4 48.75,-176.4 48.75,-176.4 143.25,-176.4 143.25,-176.4 146.85,-176.4 150.45,-180 150.45,-183.6 150.45,-183.6 150.45,-190.8 150.45,-190.8 150.45,-194.4 146.85,-198 143.25,-198"/>
-<text xml:space="preserve" text-anchor="middle" x="96" y="-183.5" font-family="Courier,monospace" font-size="11.00">pgdorm&#45;wirecov</text>
-</g>
-<g class="edge e&#45;dep">
-<title>pgdorm&#45;py&#45;&gt;pgdorm&#45;wirecov</title>
-<path fill="none" stroke="black" stroke-width="1.6" d="M79.87,-222.46C82.26,-217.39 85.19,-211.15 87.9,-205.4"/>
-<polygon fill="black" stroke="black" stroke-width="1.6" points="89.52,-206.48 90.12,-200.68 86.04,-204.84 89.52,-206.48"/>
+<path fill="none" stroke="black" stroke-width="1.6" d="M68.55,-175.97C62.75,-169.53 56.09,-160.7 53,-151.4 50.31,-143.3 50.77,-133.91 52.12,-125.94"/>
+<polygon fill="black" stroke="black" stroke-width="1.6" points="53.99,-126.41 53.25,-120.63 50.22,-125.61 53.99,-126.41"/>
 </g>
 <g class="node k&#45;rust">
 <title>pgdorm&#45;wire</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M138.12,-130.8C138.12,-130.8 63.88,-130.8 63.88,-130.8 60.27,-130.8 56.67,-127.2 56.67,-123.6 56.67,-123.6 56.67,-116.4 56.67,-116.4 56.67,-112.8 60.27,-109.2 63.87,-109.2 63.87,-109.2 138.12,-109.2 138.12,-109.2 141.72,-109.2 145.32,-112.8 145.32,-116.4 145.32,-116.4 145.32,-123.6 145.32,-123.6 145.32,-127.2 141.72,-130.8 138.12,-130.8"/>
-<text xml:space="preserve" text-anchor="middle" x="101" y="-116.3" font-family="Courier,monospace" font-size="11.00">pgdorm&#45;wire</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M142.12,-151.4C142.12,-151.4 67.88,-151.4 67.88,-151.4 64.27,-151.4 60.67,-147.8 60.67,-144.2 60.67,-144.2 60.67,-137 60.67,-137 60.67,-133.4 64.28,-129.8 67.88,-129.8 67.88,-129.8 142.12,-129.8 142.12,-129.8 145.72,-129.8 149.32,-133.4 149.32,-137 149.32,-137 149.32,-144.2 149.32,-144.2 149.32,-147.8 145.72,-151.4 142.12,-151.4"/>
+<text xml:space="preserve" text-anchor="middle" x="105" y="-136.9" font-family="Courier,monospace" font-size="11.00">pgdorm&#45;wire</text>
+</g>
+<g class="edge e&#45;dep">
+<title>pgdorm&#45;py&#45;&gt;pgdorm&#45;wire</title>
+<path fill="none" stroke="black" stroke-width="1.6" d="M85.03,-175.86C88.05,-170.68 91.78,-164.28 95.2,-158.42"/>
+<polygon fill="black" stroke="black" stroke-width="1.6" points="96.68,-159.7 97.78,-153.98 93.35,-157.76 96.68,-159.7"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm&#45;wire&#45;&gt;pgdorm&#45;compiler</title>
-<path fill="none" stroke="black" stroke-width="1.6" d="M98.91,-108.66C97.94,-103.81 96.74,-97.91 95.63,-92.37"/>
-<polygon fill="black" stroke="black" stroke-width="1.6" points="97.53,-92.07 94.56,-87.06 93.76,-92.83 97.53,-92.07"/>
-</g>
-<g class="edge e&#45;dep">
-<title>pgdorm&#45;wirecov&#45;&gt;pgdorm&#45;wire</title>
-<path fill="none" stroke="black" stroke-width="1.6" d="M97.6,-176.02C98.12,-172.36 98.65,-168.2 99,-164.4 99.77,-156.02 100.25,-146.69 100.54,-138.84"/>
-<polygon fill="black" stroke="black" stroke-width="1.6" points="102.46,-139 100.72,-133.44 98.62,-138.87 102.46,-139"/>
+<path fill="none" stroke="black" stroke-width="1.6" d="M104.51,-129.49C103.93,-120.61 102.66,-107.42 100,-96.2 99.65,-94.73 99.23,-93.22 98.77,-91.72"/>
+<polygon fill="black" stroke="black" stroke-width="1.6" points="100.67,-91.31 97.05,-86.74 97.03,-92.57 100.67,-91.31"/>
 </g>
 <g class="node k&#45;surface">
 <title>py</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M128.66,-341.86C128.66,-341.86 21.34,-341.86 21.34,-341.86 15.89,-341.86 10.42,-336.4 10.42,-330.94 10.42,-330.94 10.42,-320.02 10.42,-320.02 10.42,-314.56 15.88,-309.1 21.34,-309.1 21.34,-309.1 128.65,-309.1 128.65,-309.1 134.11,-309.1 139.57,-314.56 139.57,-320.02 139.57,-320.02 139.57,-330.94 139.57,-330.94 139.57,-336.4 134.11,-341.86 128.66,-341.86"/>
-<text xml:space="preserve" text-anchor="middle" x="75" y="-328.53" font-family="Courier,monospace" font-size="11.00">python/pgdorm</text>
-<text xml:space="preserve" text-anchor="middle" x="75" y="-315.03" font-family="Courier,monospace" font-size="11.00">(imports _pgdorm)</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M132.66,-295.26C132.66,-295.26 25.34,-295.26 25.34,-295.26 19.89,-295.26 14.42,-289.8 14.42,-284.34 14.42,-284.34 14.42,-273.42 14.42,-273.42 14.42,-267.96 19.88,-262.5 25.34,-262.5 25.34,-262.5 132.65,-262.5 132.65,-262.5 138.11,-262.5 143.57,-267.96 143.57,-273.42 143.57,-273.42 143.57,-284.34 143.57,-284.34 143.57,-289.8 138.11,-295.26 132.66,-295.26"/>
+<text xml:space="preserve" text-anchor="middle" x="79" y="-281.93" font-family="Courier,monospace" font-size="11.00">python/pgdorm</text>
+<text xml:space="preserve" text-anchor="middle" x="79" y="-268.43" font-family="Courier,monospace" font-size="11.00">(imports _pgdorm)</text>
 </g>
 <g class="edge e&#45;dep">
 <title>py&#45;&gt;pgdorm&#45;py</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M75,-308.86C75,-292.79 75,-267.85 75,-251.42"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="76.93,-251.81 75,-246.31 73.08,-251.81 76.93,-251.81"/>
-<text xml:space="preserve" text-anchor="middle" x="92.25" y="-283.8" font-family="Times,serif" font-size="14.00"> PyO3</text>
+<path fill="none" stroke="black" stroke-width="0.9" d="M79,-262.26C79,-246.19 79,-221.25 79,-204.82"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="80.93,-205.21 79,-199.71 77.08,-205.21 80.93,-205.21"/>
+<text xml:space="preserve" text-anchor="middle" x="96.25" y="-237.2" font-family="Times,serif" font-size="14.00"> PyO3</text>
 </g>
 </g>
 </svg>

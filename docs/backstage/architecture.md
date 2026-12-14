@@ -30,7 +30,7 @@ Non-blank, non-comment SLOC across the repository (excluding vendored `upstream/
 | Contract | import-linter type |
 | :--- | :--- |
 | Subpackages flow strictly downward (testing > typing > migrate > runtime > query > model > enums) | `layers` |
-| pgdorm.migrate sub-layers flow strictly downward (_cli > _assimilate > _exec > _plan > _catalog > enums) | `layers` |
+| pgdorm.migrate sub-layers flow strictly downward (_cli > _exec > _plan > _catalog > enums) | `layers` |
 | Private `_modules` are imported only inside their own package (cross-package imports use facades) | `private modules` |
 | No import cycles between sibling modules at any depth | `acyclic siblings` |
 | pgdorm.testing builds only on the root `pgdorm` and `pgdorm.typing` facades | `forbidden` |
@@ -61,34 +61,6 @@ A few rules have no import-linter contract type and stay as AST checks in `tests
 </details>
 
 <details markdown="1">
-<summary><code>pgdorm.view</code>: typed SQL views and materialized views</summary>
-
-![Module dependencies inside pgdorm.view](../assets/art/diagrams/arch-view.svg)
-
-</details>
-
-<details markdown="1">
-<summary><code>pgdorm.routine</code>: SQL-standard functions and stored procedures</summary>
-
-![Module dependencies inside pgdorm.routine](../assets/art/diagrams/arch-routine.svg)
-
-</details>
-
-<details markdown="1">
-<summary><code>pgdorm.plpgsql</code>: typed PL/pgSQL AST and trigger function compiler</summary>
-
-![Module dependencies inside pgdorm.plpgsql](../assets/art/diagrams/arch-plpgsql.svg)
-
-</details>
-
-<details markdown="1">
-<summary><code>pgdorm.trigger</code>: table triggers, presets, and mixin hooks</summary>
-
-![Module dependencies inside pgdorm.trigger](../assets/art/diagrams/arch-trigger.svg)
-
-</details>
-
-<details markdown="1">
 <summary><code>pgdorm.runtime</code>: pools, transactions, telemetry, SQL branch coverage, and the doctor</summary>
 
 ![Module dependencies inside pgdorm.runtime](../assets/art/diagrams/arch-runtime.svg)
@@ -96,9 +68,9 @@ A few rules have no import-linter contract type and stay as AST checks in `tests
 </details>
 
 <details markdown="1">
-<summary><code>pgdorm.migrate</code>: five sub-layers, from catalog snapshots up to the CLI</summary>
+<summary><code>pgdorm.migrate</code>: four sub-layers, from catalog snapshots up to the CLI</summary>
 
-![Module dependencies inside the five pgdorm.migrate sub-layers](../assets/art/diagrams/arch-migrate.svg)
+![Module dependencies inside the four pgdorm.migrate sub-layers](../assets/art/diagrams/arch-migrate.svg)
 
 </details>
 
@@ -116,28 +88,23 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 <!-- dorm:arch coupling -->
 | Package | Modules | Imports (efferent, Ce) | Imported by (afferent, Ca) | Instability |
 | :--- | ---: | :--- | ---: | ---: |
-| `testing` | 4 | `pgdorm`, `typing` | 0 | 1.00 |
-| `pgdorm` | 1 | `runtime`, `trigger`, `view`, `routine`, `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.90 |
-| `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `trigger`, `view`, `routine`, `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.92 |
-| `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `model` | 1 | 0.88 |
-| `migrate._cli` | 9 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 1 | 0.90 |
-| `migrate._assimilate` | 16 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.82 |
-| `migrate._exec` | 10 | `migrate._plan`, `migrate._catalog`, `runtime`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.75 |
-| `migrate._plan` | 19 | `migrate._catalog`, `migrate.enums`, `view`, `routine`, `model`, `enums`, `_pgdorm` | 4 | 0.64 |
-| `migrate._catalog` | 13 | `runtime`, `trigger`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.62 |
-| `migrate.enums` | 1 | `enums` | 5 | 0.17 |
-| `runtime` | 18 | `trigger`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 6 | 0.54 |
-| `trigger` | 3 | `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.56 |
-| `view` | 2 | `query`, `model`, `enums`, `_pgdorm` | 6 | 0.40 |
-| `routine` | 2 | `query`, `model`, `enums`, `_pgdorm` | 6 | 0.40 |
-| `plpgsql` | 3 | `query`, `model`, `_pgdorm` | 3 | 0.50 |
-| `query` | 21 | `model`, `enums`, `_pgdorm` | 10 | 0.23 |
-| `model` | 24 | `enums`, `_pgdorm` | 14 | 0.12 |
-| `enums` | 1 | — | 14 | 0.00 |
+| `testing` | 2 | `pgdorm`, `typing` | 0 | 1.00 |
+| `pgdorm` | 1 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.83 |
+| `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `query`, `model`, `enums` | 1 | 0.86 |
+| `migrate` | 2 | `migrate._cli`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `model` | 1 | 0.86 |
+| `migrate._cli` | 7 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `enums`, `_pgdorm` | 1 | 0.86 |
+| `migrate._exec` | 8 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
+| `migrate._plan` | 14 | `migrate._catalog`, `migrate.enums`, `model`, `enums`, `_pgdorm` | 3 | 0.62 |
+| `migrate._catalog` | 12 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.56 |
+| `migrate.enums` | 1 | — | 3 | 0.00 |
+| `runtime` | 15 | `query`, `model`, `enums`, `_pgdorm` | 5 | 0.44 |
+| `query` | 19 | `model`, `enums`, `_pgdorm` | 5 | 0.38 |
+| `model` | 25 | `enums`, `_pgdorm` | 8 | 0.20 |
+| `enums` | 1 | — | 9 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (72), `pgdorm._pgdorm` (69), `pgdorm.enums` (60), `pgdorm.migrate._catalog` (43), `pgdorm.query` (32).
+**Most imported from other packages:** `pgdorm._pgdorm` (54), `pgdorm.model` (49), `pgdorm.enums` (48), `pgdorm.migrate._catalog` (24), `pgdorm.query` (20).
 
-**Widest importers:** `pgdorm.model` (20), `pgdorm.migrate._assimilate._runner` (16), `pgdorm.model._table` (15), `pgdorm.query` (13), `pgdorm.query._compile` (13).
+**Widest importers:** `pgdorm.model` (21), `pgdorm.model._table` (14), `pgdorm.query` (13), `pgdorm.query._compile` (12), `pgdorm.migrate._catalog` (11).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -150,9 +117,8 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm-compiler` | `pgdorm-ir` | `itoa`, `siphasher`, `thiserror` |
 | `pgdorm-erd` | `pgdorm-ir` | — |
 | `pgdorm-ir` | — | `sha2`, `thiserror`, `uuid` |
-| `pgdorm-py` | `pgdorm-compiler`, `pgdorm-erd`, `pgdorm-ir`, `pgdorm-wire`, `pgdorm-wirecov` | `arrow`, `parking_lot`, `pyo3`, `tokio`, `uuid` |
-| `pgdorm-wire` | `pgdorm-compiler`, `pgdorm-ir` | `arrow`, `bytes`, `fallible-iterator`, `itoa`, `lru`, `parking_lot`, `postgres-protocol`, `rustls`, `ryu`, `sha2`, `socket2`, `thiserror`, `tokio`, `uuid` |
-| `pgdorm-wirecov` | `pgdorm-compiler`, `pgdorm-ir`, `pgdorm-wire` | `bytes`, `itoa`, `parking_lot`, `postgres-protocol`, `sqlparser`, `tokio` |
+| `pgdorm-py` | `pgdorm-compiler`, `pgdorm-erd`, `pgdorm-ir`, `pgdorm-wire` | `parking_lot`, `pyo3`, `tokio`, `uuid` |
+| `pgdorm-wire` | `pgdorm-compiler`, `pgdorm-ir` | `bytes`, `fallible-iterator`, `itoa`, `lru`, `parking_lot`, `postgres-protocol`, `rustls`, `ryu`, `sha2`, `socket2`, `thiserror`, `tokio`, `uuid` |
 <!-- /dorm:arch -->
 
 `cargo machete` reports no unused dependencies in the workspace.
@@ -182,13 +148,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 <summary><code>pgdorm-wire</code>: the Tokio PostgreSQL v3 binary wire client &amp; interleaved SQL coverage probe slots</summary>
 
 ![Module dependencies inside the pgdorm-wire crate](../assets/art/diagrams/arch-rust-wire.svg)
-
-</details>
-
-<details markdown="1">
-<summary><code>pgdorm-wirecov</code>: modular PostgreSQL v3 wire SQL parser &amp; loopback coverage proxy (linked into <code>pgdorm-py</code>)</summary>
-
-![Module dependencies inside the pgdorm-wirecov crate](../assets/art/diagrams/arch-rust-wirecov.svg)
 
 </details>
 
@@ -245,7 +204,7 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new parameter or table debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **Parameter count:** 6 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
+- **Parameter count:** 5 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
 - **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 16, `_pgdorm.pyi` `object` annotations ≤ 4, `pgdorm.__all__` ≤ 194, `pgdorm.migrate.__all__` ≤ 164.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
@@ -255,9 +214,8 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 
 | Function | Cap |
 | :--- | ---: |
-| `pgdorm/runtime/_read_pool.py::ReadPool::connect` | 16 |
 | `pgdorm/model/_fields.py::col` | 11 |
-| `pgdorm/model/_table.py::Table::__init_subclass__` | 11 |
+| `pgdorm/model/_table.py::Table::__init_subclass__` | 10 |
 | `pgdorm/model/_fields.py::fk` | 9 |
 | `pgdorm/model/_fields.py::self_fk` | 9 |
 | `pgdorm/runtime/_pool.py::Pool::retry_transaction` | 9 |

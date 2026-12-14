@@ -12,20 +12,25 @@ ORDER BY ts_rank(to_tsvector(cast($13 AS REGCONFIG), body), websearch_to_tsquery
 
 -- flush 2 · 1 RTT
 -- [1] → 2 rows
-SELECT title, meta #>> $1 AS floor, jsonb_path_query_first(meta, $2) AS first_tag, jsonb_path_query_array(meta, $3) AS all_tags, meta #- $4 AS cleaned
+SELECT guest_review.title, guest_review.score, _inc_tags.items
 FROM desk.guest_review
-WHERE jsonb_path_exists(meta, $5) AND jsonb_path_match(meta, $6) AND meta ?& $7 AND meta ?| $8
-ORDER BY guest_review_id ASC
+LEFT JOIN LATERAL (
+  SELECT coalesce(jsonb_agg(jsonb_build_array(guest_review_tag.tag) ORDER BY guest_review_tag.tag ASC), jsonb_build_array()) AS items
+  FROM desk.guest_review_tag AS guest_review_tag
+  WHERE guest_review_tag.guest_review_id = guest_review.guest_review_id
+) AS _inc_tags ON TRUE
+WHERE guest_review.score >= $1
+ORDER BY guest_review.guest_review_id ASC
 
 -- flush 3 · 1 RTT
 -- [1]
 SELECT guest.first_name, top_note.title, top_note.score
 FROM desk.guest
 LEFT JOIN LATERAL (
-  SELECT title, score
+  SELECT guest_review.title, guest_review.score
   FROM desk.guest_review
-  WHERE guest_id = guest_id
-  ORDER BY score DESC
+  WHERE guest_review.guest_id = guest.guest_id
+  ORDER BY guest_review.score DESC
   LIMIT $1
 ) AS top_note ON TRUE
 WHERE guest.peanut_points >= $2
@@ -33,12 +38,13 @@ ORDER BY guest.guest_id ASC
 
 -- flush 4 · 1 RTT
 -- [1] → 2 rows
-SELECT title, score
-FROM (
-  SELECT title, score, row_number() OVER (PARTITION BY guest_id ORDER BY score DESC) AS _q_w0
+WITH ranked_reviews AS (
+  SELECT title, score, row_number() OVER (PARTITION BY guest_id ORDER BY score DESC) AS rn
   FROM desk.guest_review
-) AS _q
-WHERE _q_w0 = $1
+)
+SELECT title, score
+FROM ranked_reviews
+WHERE rn = $1
 ORDER BY score DESC
 
 -- flush 5 · 1 RTT

@@ -244,7 +244,7 @@ class KeycardIssue(SecurityDeskLog):
 <!-- /dorm:schema -->
 
 <!-- dorm:code partitioning_door_events#security_desk_partitions -->
-```python title="examples/partitioning_door_events.py · security_desk_partitions" hl_lines="49 68"
+```python title="examples/partitioning_door_events.py · security_desk_partitions" hl_lines="43 62"
 async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
     # Alerts are LIST-partitioned by wing; keycards are HASH-partitioned by guest to spread
     # busy guests. Both share the abstract `SecurityDeskLog` columns (logged_by, shift_code).
@@ -260,12 +260,6 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
             name=f"keycard_issue_{remainder}",
             bounds=pgm.PartitionBounds.hash(modulus=2, remainder=remainder),
         )
-    await pool.execute(
-        pg.insert_many(
-            SecurityShift,
-            [SecurityShift(shift_code="NIGHT"), SecurityShift(shift_code="DAY")],
-        )
-    )
     await pool.execute(
         pg.insert_many(
             SecurityAlert,

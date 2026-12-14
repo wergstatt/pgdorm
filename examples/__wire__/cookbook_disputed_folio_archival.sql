@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `cookbook_disputed_folio_archival`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 7
+-- round trips: 5
 
 -- flush 1 · 1 RTT
 -- [1] → 1 row
@@ -29,21 +29,16 @@ WHERE score < $1
 -- [1]
 COMMIT
 
--- flush 5 · 1 RTT · error 23001
--- [1]
-DELETE FROM desk.guest_review_archive
-WHERE guest_review_archive_id = $1
-
--- flush 6 · 1 RTT
--- [1]
-REFRESH MATERIALIZED VIEW CONCURRENTLY desk.dormitory_revenue
-
--- flush 7 · 1 RTT
+-- flush 5 · 1 RTT
 -- [1] → 1 row
-SELECT dormitory_id, booking_count
-FROM desk.dormitory_headcount
+SELECT count(*)
+FROM desk.booking
 WHERE dormitory_id = $1
 -- [2] → 1 row
-SELECT dormitory_id, payment_count, total_revenue
-FROM desk.dormitory_revenue
-WHERE dormitory_id = $1
+SELECT sum(payment.amount)
+FROM desk.payment
+JOIN desk.booking USING (booking_id)
+WHERE booking.dormitory_id = $1
+-- [3] → 1 row
+SELECT count(*)
+FROM desk.guest_review
