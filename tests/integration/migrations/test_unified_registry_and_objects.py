@@ -1,4 +1,4 @@
-"""Live PG 19 integration tests for unified pg.Registry, programmable objects, RLS, and CLI."""
+"""Live PG 19 integration tests for unified pg.Registry, RLS introspection, and CLI status."""
 
 import json
 import sys
@@ -10,15 +10,10 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
-    Booking,
     BookingChannelType,
     BookingStatusType,
     Dormitory,
-    DormitoryHeadcount,
-    DormitoryRevenue,
-    Guest,
     LoyaltyTierType,
-    Payment,
     PaymentMethodType,
     Rate,
     RatePlan,
@@ -26,8 +21,6 @@ from tests.test_support.dorm import (
     Room,
     RoomCategoryType,
     SpeciesType,
-    immutable_unaccent,
-    nightly_price,
 )
 
 pytestmark = pytest.mark.integration
@@ -44,13 +37,8 @@ def _dorm_registry() -> pg.Registry:
         BookingStatusType,
         BookingChannelType,
         PaymentMethodType,
-        Guest,
-        Booking,
         RatePlan,
         Rate,
-        Payment,
-        views=(DormitoryHeadcount, DormitoryRevenue),
-        routines=(immutable_unaccent, nightly_price),
     )
 
 
@@ -67,20 +55,11 @@ async def test_pool_create_all_and_drop_all_with_unified_registry(pg_db: TestDB)
 
     created = await pool.create_all(reg)
     assert any("core.dormitory" in stmt for stmt in created)
-    assert any("desk.booking" in stmt for stmt in created)
-
-    # Verify views, materialized views, and routines exist and execute in live PG
-    headcounts = await pool.all(pg.select(DormitoryHeadcount))
-    assert headcounts == []
-    revenues = await pool.all(pg.select(DormitoryRevenue))
-    assert revenues == []
-    fn_res = await pool.one(pg.select_expr(immutable_unaccent("Éléphant")))
-    assert fn_res[0] == "Elephant"
-
+    assert any("desk.rate_plan" in stmt for stmt in created)
     await pool.drop_all(reg)
 
 
-async def test_unified_programmable_objects_sync_plan_drift_and_rollback(pg_db: TestDB) -> None:
+async def test_unified_registry_sync_plan_and_drift(pg_db: TestDB) -> None:
     pool = pg_db
     for sch in ("desk", "ops", "core"):
         await pool.drop_schema(sch, cascade=True)
@@ -89,32 +68,13 @@ async def test_unified_programmable_objects_sync_plan_drift_and_rollback(pg_db: 
     rec = await pgm.sync_schema(pool, reg, title="init_unified_manifest")
     assert rec is not None
 
-    # Second plan and drift check MUST be clean (canonicalized views/functions/triggers match live)
     plan_empty = await pgm.plan_migration(pool, reg, title="noop_check")
     assert plan_empty.is_empty, f"Expected 0 ops, got {[op.op_kind for op in plan_empty.ops]}"
     drift = await pgm.check_drift(pool, tables=reg)
     assert drift.in_sync, f"Unexpected drift: {drift.items}"
 
-    # Remove a view + routine -> sync drops them -> rollback restores them
-    reduced = pg.Registry(
-        *reg.tables,
-        views=(DormitoryHeadcount,),
-        routines=(immutable_unaccent,),
-    )
-    drop_rec = await pgm.sync_schema(
-        pool, reduced, title="drop_matview_and_fn", allow_destructive=True
-    )
-    assert drop_rec is not None
-    assert (await pgm.check_drift(pool, tables=reduced)).in_sync
 
-    rolled = await pgm.rollback_schema(
-        pool, steps=1, options=pgm.RollbackOptions(tables=reg.tables)
-    )
-    assert len(rolled) == 1
-    assert (await pgm.check_drift(pool, tables=reg)).in_sync
-
-
-async def test_full_policy_snapshot_introspection_and_reversible_drops(pg_db: TestDB) -> None:
+async def test_full_policy_snapshot_introspection_and_drop(pg_db: TestDB) -> None:
     pool = pg_db
     reg = pg.Registry(Region, Dormitory)
     await pgm.sync_schema(pool, reg, schema="core", title="init_core")
@@ -154,7 +114,6 @@ async def test_full_policy_snapshot_introspection_and_reversible_drops(pg_db: Te
     assert pols["dorm_insert_check"].cmd == "INSERT"
     assert pols["dorm_insert_check"].with_check_sql is not None
 
-    # DropPolicy is now reversible!
     m_drop_pol = pgm.Migration(
         version="20260501_000002",
         title="drop_select_policy",
@@ -165,39 +124,6 @@ async def test_full_policy_snapshot_introspection_and_reversible_drops(pg_db: Te
     )
     after_drop = await pgm.introspect_schema(pool, "core")
     assert {p.name for p in after_drop.tables["dormitory"].policies} == {"dorm_insert_check"}
-
-    await pgm.rollback_schema(
-        pool, schema="core", steps=1, options=pgm.RollbackOptions(tables=reg.tables)
-    )
-    restored = await pgm.introspect_schema(pool, "core")
-    assert {p.name for p in restored.tables["dormitory"].policies} == {
-        "dorm_select_restrictive",
-        "dorm_insert_check",
-    }
-
-    # DropTable on an RLS table is also reversible!
-    m_drop_tbl = pgm.Migration(
-        version="20260501_000003",
-        title="drop_rls_table",
-        ops=(pgm.DropTable(table="core.dormitory"),),
-    )
-    await pgm.upgrade_schema(
-        pool,
-        (m_rls, m_drop_pol, m_drop_tbl),
-        schema="core",
-        tables=reg,
-        allow_breaking=True,
-        allow_destructive=True,
-    )
-    assert "dormitory" not in (await pgm.introspect_schema(pool, "core")).tables
-
-    await pgm.rollback_schema(
-        pool, schema="core", steps=1, options=pgm.RollbackOptions(tables=reg.tables)
-    )
-    recreated = (await pgm.introspect_schema(pool, "core")).tables["dormitory"]
-    assert recreated.rls_enabled is True
-    assert recreated.rls_forced is True
-    assert {p.name for p in recreated.policies} == {"dorm_insert_check"}
 
 
 async def test_single_non_public_schema_sync_creates_missing_schema(pg_db: TestDB) -> None:
@@ -212,7 +138,7 @@ async def test_single_non_public_schema_sync_creates_missing_schema(pg_db: TestD
 async def test_unpinned_baseline_rejects_pre_baseline_migrations_live(pg_db: TestDB) -> None:
     pool = pg_db
     await pool.create_all(Region)
-    await pgm.baseline_schema(pool, (Region,), schema="core", title="adopted")
+    await pgm.baseline_schema(pool, (Region,), schema="core", title="baseline_core")
 
     m_pre = pgm.Migration(version="20200101_000001", title="ancient", ops=())
     with pytest.raises(pgm.HistoryDivergenceError, match="sorts <= baseline version"):
@@ -273,10 +199,7 @@ async def test_cli_status_reports_pending_and_checksum_mismatch(
         sys.path.remove(str(tmp_path))
 
 
-async def test_registry_legacy_routines_mixed_args_and_named_policy_roles(
-    pg_db: TestDB,
-    tmp_path: Path,
-) -> None:
+async def test_registry_mixed_args_and_named_policy_roles(pg_db: TestDB) -> None:
     pool = pg_db
     await pool.drop_schema("core", cascade=True)
 
@@ -284,26 +207,9 @@ async def test_registry_legacy_routines_mixed_args_and_named_policy_roles(
     with pytest.raises(TypeError, match="not both"):
         await pool.create_all(pg.Registry(Region), Dormitory)
 
-    # 2. Registry with LegacyRoutines (and a custom no-op RoutineSpec) runs through create_all
-    sql_path = tmp_path / "legacy_helper.sql"
-    sql_path.write_text(
-        "CREATE OR REPLACE FUNCTION core.legacy_one() RETURNS integer "
-        "LANGUAGE sql IMMUTABLE AS $$ SELECT 1 $$;",
-        encoding="utf-8",
-    )
+    await pool.create_all(pg.Registry(Region))
 
-    class _NoopRoutine:
-        name = "noop"
-
-        def to_ddl(self) -> object:
-            return None
-
-    reg = pg.Registry(Region, routines=(pgm.legacy_routines(sql_path), _NoopRoutine()))
-    await pool.create_all(reg)
-    (val,) = await pool.one(pg.select_expr(pg.func("core.legacy_one", returns=int)))
-    assert val == 1
-
-    # 3. Introspecting an RLS policy targeting a named PG role resolves role OIDs via PgRoles
+    # 2. Introspecting an RLS policy targeting a named PG role resolves role OIDs via PgRoles
     m_pol = pgm.Migration(
         version="20260502_000001",
         title="named_role_policy",

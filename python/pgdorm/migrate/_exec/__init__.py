@@ -1,11 +1,8 @@
 from pgdorm.migrate._exec._backfill import backfill_batches
 from pgdorm.migrate._exec._batch import HazardPolicy, ManagedScope, MigrationPolicy
 from pgdorm.migrate._exec._ledger import (
-    abort_rollback,
     acquire_running,
-    begin_rollback,
     complete_migration,
-    complete_rollback,
     ensure_pgdorm_schema,
     fail_migration,
     latest_applied,
@@ -14,15 +11,6 @@ from pgdorm.migrate._exec._ledger import (
     migration_steps,
     record_step,
 )
-from pgdorm.migrate._exec._rollback import (
-    RollbackOptions,
-    RollbackStepPlan,
-    _decode_ledger_op,
-    _expected_rollback_hash,
-    plan_rollback,
-    rollback_schema,
-)
-from pgdorm.migrate._exec._roundtrip import assert_migration_roundtrip
 from pgdorm.migrate._exec._runner import (
     apply_ddl,
     baseline_schema,
@@ -59,21 +47,13 @@ __all__ = [
     "MigrationRecord",
     "MigrationStatus",
     "MigrationStepRecord",
-    "RollbackOptions",
-    "RollbackStepPlan",
-    "_decode_ledger_op",
-    "_expected_rollback_hash",
     "_group_steps",
-    "abort_rollback",
     "acquire_running",
     "apply_ddl",
-    "assert_migration_roundtrip",
     "backfill_batches",
     "baseline_schema",
-    "begin_rollback",
     "check_drift",
     "complete_migration",
-    "complete_rollback",
     "ensure_pgdorm_schema",
     "execute_plan",
     "execute_step",
@@ -83,9 +63,7 @@ __all__ = [
     "migration_history",
     "migration_steps",
     "plan_migration",
-    "plan_rollback",
     "record_step",
-    "rollback_schema",
     "sync_schema",
     "type_tables",
     "upgrade_schema",

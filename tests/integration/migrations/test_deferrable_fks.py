@@ -7,10 +7,8 @@ from pgdorm.migrate import (
     Migration,
     MigrationPolicy,
     SchemaSnapshot,
-    check_drift,
     diff_snapshots,
     introspect_schema,
-    scaffold_models,
     snapshot_from_tables,
     upgrade_schema,
 )
@@ -55,7 +53,7 @@ async def test_deferrable_initially_immediate_checks_immediately(pg_db: TestDB) 
             await tx.insert(ImmediateChild(immediate_child_id=1, region_id=404))
 
 
-async def test_deferrable_fk_introspect_scaffold_and_upgrade_roundtrip(pg_db: TestDB) -> None:
+async def test_deferrable_fk_introspect_and_upgrade_roundtrip(pg_db: TestDB) -> None:
     schema = "core"
     await pg_db.create_all(Region, Dormitory)
 
@@ -88,19 +86,6 @@ async def test_deferrable_fk_introspect_scaffold_and_upgrade_roundtrip(pg_db: Te
     assert fk_v2.initially_deferred is True
     assert fk_v2.validated is True
     assert diff_snapshots(live_v2, target_v2) == ()
-
-    # Scaffold -> exec -> check_drift has zero residual drift
-    code = scaffold_models(live_v2).code
-    assert "deferrable=True, initially_deferred=True" in code
-    ns: dict[str, object] = {}
-    exec(compile(code, "<scaffold>", "exec"), ns)
-    scaffolded_tables = [
-        v
-        for v in ns.values()
-        if isinstance(v, type) and issubclass(v, pg.Table) and v is not pg.Table
-    ]
-    drift = await check_drift(pg_db, tables=scaffolded_tables, schema=schema)
-    assert drift.in_sync
 
     # Downgrade back to NOT DEFERRABLE
     ops_down = diff_snapshots(live_v2, live_v1)

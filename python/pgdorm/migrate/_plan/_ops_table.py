@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl
@@ -7,11 +7,8 @@ from pgdorm.enums import PartitionStrategy
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
     DdlColSpec,
-    FkSnapshot,
     HazardLevel,
-    IrreversibleMigrationError,
     LockMode,
-    MigrationError,
     MigrationHazard,
     MigrationStep,
     SchemaSnapshot,
@@ -20,7 +17,6 @@ from pgdorm.migrate._catalog import (
     UniqueSnapshot,
     validate_sql_fragment,
 )
-from pgdorm.migrate._plan._expr_rewrite import rewrite_table_column_refs
 from pgdorm.migrate._plan._op_base import (
     CompileContext,
     OperationDependency,
@@ -33,22 +29,8 @@ from pgdorm.migrate._plan._op_base import (
     hazard,
     ident_len_hazards,
     index_ddl_spec,
-    index_function_ddls,
-    rename_in_tuple,
-    require_before_table,
-    require_table,
-    resolve_table_key,
-    sequence_ddls_for_columns,
     split_table,
     uq_cols_key,
-    with_table,
-)
-from pgdorm.migrate._plan._ops_misc import (
-    CreatePolicy,
-    EnableRls,
-    SetComment,
-    SetTablePersistence,
-    SyncTypeTable,
 )
 from pgdorm.migrate.enums import DependencyState
 from pgdorm.model import DdlFkSpec, PartitionBy
@@ -73,11 +55,6 @@ class CreateSchema(_BaseOp):
     schema: str
     if_not_exists: bool = True
 
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        if self.schema == "public" or self.schema in snapshot.schemas:
-            return snapshot
-        return replace(snapshot, schemas=tuple(sorted({*snapshot.schemas, self.schema})))
-
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
@@ -87,24 +64,6 @@ class CreateSchema(_BaseOp):
         ddl = RustCompiledDdl.create_schema(self.schema, if_not_exists=self.if_not_exists)
         return (self._step(ddl, f"Create schema {self.schema}", lock=LockMode.NONE),)
 
-    def reverse(self, before: SchemaSnapshot) -> tuple[DropSchema, ...]:
-        if (
-            self.schema in ("public", before.schema)
-            or self.schema in before.schemas
-            or any((t.schema or before.schema) == self.schema for t in before.tables.values())
-        ):
-            return ()
-        return (DropSchema(schema=self.schema, if_exists=True, cascade=False),)
-
-
-def _schema_has_objects(before: SchemaSnapshot, schema: str) -> bool:
-    return (
-        any((t.schema or before.schema) == schema for t in before.tables.values())
-        or any(v.schema == schema for v in before.views)
-        or any(f.schema == schema for f in before.functions)
-        or any(tr.schema == schema for tr in before.triggers)
-    )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropSchema(_BaseOp):
@@ -112,13 +71,6 @@ class DropSchema(_BaseOp):
     schema: str
     if_exists: bool = True
     cascade: bool = False
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        kept_schemas = tuple(s for s in snapshot.schemas if s != self.schema)
-        kept_tables = {
-            k: t for k, t in snapshot.tables.items() if (t.schema or snapshot.schema) != self.schema
-        }
-        return replace(snapshot, schemas=kept_schemas, tables=kept_tables)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return (
@@ -141,14 +93,6 @@ class DropSchema(_BaseOp):
             ),
         )
 
-    def reverse(self, before: SchemaSnapshot) -> tuple[CreateSchema]:
-        if self.cascade and _schema_has_objects(before, self.schema):
-            raise IrreversibleMigrationError(
-                f"Cannot reverse 'drop_schema' CASCADE on {self.schema!r}: "
-                "schema contained objects whose cascaded dependents cannot be restored safely."
-            )
-        return (CreateSchema(schema=self.schema, if_not_exists=True),)
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreateTable(_BaseOp):
@@ -159,20 +103,6 @@ class CreateTable(_BaseOp):
     @property
     def target_table(self) -> str | None:
         return self.table.name
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = self.table
-        if resolve_table_key(snapshot, tbl.name, tbl.schema) in snapshot.tables:
-            raise MigrationError(f"Cannot apply create_table: {tbl.name!r} already exists")
-        defer_set = set(self.defer_fks)
-        created = (
-            replace(
-                tbl, foreign_keys=tuple(fk for fk in tbl.foreign_keys if fk.name not in defer_set)
-            )
-            if defer_set
-            else tbl
-        )
-        return with_table(snapshot, created)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.table.name, self.table.name)
@@ -219,12 +149,7 @@ class CreateTable(_BaseOp):
             if tbl.partition_by is not None
             else None
         )
-        seq_before, seq_after = sequence_ddls_for_columns(
-            tbl.columns, table_schema=eff_schema, table_name=tbl.name
-        )
         ddls = [
-            *index_function_ddls(tbl),
-            *seq_before,
             RustCompiledDdl.create_table(
                 CreateTableDdlSpec(
                     schema=eff_schema,
@@ -238,76 +163,12 @@ class CreateTable(_BaseOp):
                     partition_by=part,
                 )
             ),
-            *seq_after,
             *(
                 RustCompiledDdl.create_index(index_ddl_spec(eff_schema, tbl.name, i))
                 for i in tbl.indexes
             ),
         ]
         return tuple(self._step(d, f"Create table {tbl.name}") for d in ddls)
-
-    def reverse(self, before: SchemaSnapshot) -> tuple[DropTable]:
-        del before
-        return (DropTable(table=self.table.name, schema=self.table.schema, cascade=False),)
-
-
-def _has_cascade_dependents(before: SchemaSnapshot, tbl: TableSnapshot) -> bool:
-    eff_schema = tbl.schema or before.schema
-    for other in before.tables.values():
-        if other.name == tbl.name and (other.schema or before.schema) == eff_schema:
-            continue
-        other_schema = other.schema or before.schema
-        if any(
-            (fk.ref_schema or other_schema) == eff_schema and fk.ref_table == tbl.name
-            for fk in other.foreign_keys
-        ):
-            return True
-    return any(dep.table_name == tbl.name for dep in before.view_dependencies)
-
-
-def _restore_table_extras(
-    table: str, tbl: TableSnapshot
-) -> list[SetTablePersistence | SetComment | SyncTypeTable | EnableRls | CreatePolicy]:
-    extras: list[SetTablePersistence | SetComment | SyncTypeTable | EnableRls | CreatePolicy] = []
-    if tbl.unlogged:
-        extras.append(SetTablePersistence(table=table, unlogged=True))
-    if tbl.comment is not None:
-        extras.append(SetComment(kind="table", table=table, comment=tbl.comment))
-    for col in tbl.columns:
-        if col.comment is not None:
-            extras.append(
-                SetComment(kind="column", table=table, column=col.name, comment=col.comment)
-            )
-    if (
-        tbl.type_seeds
-        and len(pk_cols := tbl.pk_columns()) == 1
-        and (pk_col := tbl.column_map().get(pk_cols[0])) is not None
-    ):
-        extras.append(
-            SyncTypeTable(
-                table=tbl.name,
-                schema=tbl.schema,
-                pk_column=pk_col.name,
-                pk_pg_type=pk_col.pg_type,
-                seeds=tbl.type_seeds,
-                prune=False,
-            )
-        )
-    if tbl.rls_enabled:
-        extras.append(EnableRls(table=table, force=tbl.rls_forced))
-    extras.extend(
-        CreatePolicy(
-            table=table,
-            name=pol.name,
-            using_sql=pol.using_sql,
-            with_check_sql=pol.with_check_sql,
-            cmd=pol.cmd,
-            permissive=pol.permissive,
-            roles=() if pol.roles == ("PUBLIC",) else pol.roles,
-        )
-        for pol in tbl.policies
-    )
-    return extras
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -316,11 +177,6 @@ class DropTable(_TableOp):
     table: str
     schema: str | None = None
     cascade: bool = False
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        require_table(snapshot, self.table, self.op_kind, schema=self.schema)
-        key = resolve_table_key(snapshot, self.table, self.schema)
-        return replace(snapshot, tables={k: v for k, v in snapshot.tables.items() if k != key})
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return (
@@ -350,62 +206,6 @@ class DropTable(_TableOp):
         ddl = RustCompiledDdl.drop_table(eff, bare, cascade=self.cascade)
         return (self._step(ddl, f"Drop table {bare}", hazard=HazardLevel.DESTRUCTIVE, retry=True),)
 
-    def reverse(
-        self, before: SchemaSnapshot
-    ) -> tuple[
-        CreateTable | SetTablePersistence | SetComment | SyncTypeTable | EnableRls | CreatePolicy,
-        ...,
-    ]:
-        tbl = require_before_table(before, self.table, self.op_kind, schema=self.schema)
-        if missing_pol := [
-            p.name for p in tbl.policies if p.using_sql is None and p.with_check_sql is None
-        ]:
-            raise IrreversibleMigrationError(
-                f"Cannot reverse 'drop_table' on {self.table!r}: RLS policy expressions "
-                f"{missing_pol!r} are not stored in TableSnapshot."
-            )
-        if self.cascade and _has_cascade_dependents(before, tbl):
-            raise IrreversibleMigrationError(
-                f"Cannot reverse 'drop_table' CASCADE on {self.table!r}: "
-                "incoming foreign keys or views were cascaded."
-            )
-        target_ref = (
-            f"{tbl.schema}.{tbl.name}" if tbl.schema and "." not in self.table else self.table
-        )
-        return (CreateTable(table=tbl), *_restore_table_extras(target_ref, tbl))
-
-
-def _rewrite_renamed_table_snapshot(
-    tbl: TableSnapshot, old_name: str, new_name: str, new_fks: tuple[FkSnapshot, ...]
-) -> TableSnapshot:
-    t_rename = (old_name, new_name)
-    return replace(
-        tbl,
-        name=new_name,
-        columns=tuple(
-            replace(
-                c,
-                generated_expr=rewrite_table_column_refs(
-                    c.generated_expr, {}, table_rename=t_rename
-                ),
-            )
-            if c.generated_expr is not None
-            else c
-            for c in tbl.columns
-        ),
-        checks=tuple(
-            replace(ck, expr_sql=rewrite_table_column_refs(ck.expr_sql, {}, table_rename=t_rename))
-            for ck in tbl.checks
-        ),
-        indexes=tuple(
-            replace(i, where_sql=rewrite_table_column_refs(i.where_sql, {}, table_rename=t_rename))
-            if i.where_sql is not None
-            else i
-            for i in tbl.indexes
-        ),
-        foreign_keys=new_fks,
-    )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameTable(_BaseOp):
@@ -417,32 +217,6 @@ class RenameTable(_BaseOp):
     @property
     def target_table(self) -> str | None:
         return self.old_name
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        eff_schema = self.schema or snapshot.schema
-        old_key = resolve_table_key(snapshot, self.old_name, self.schema)
-        new_key = f"{eff_schema}.{self.new_name}" if "." in old_key else self.new_name
-        tbl = require_table(snapshot, self.old_name, self.op_kind, schema=self.schema)
-        if new_key in snapshot.tables:
-            raise MigrationError(
-                f"Cannot apply rename_table: target {self.new_name!r} already exists"
-            )
-        tables: dict[str, TableSnapshot] = {}
-        for tname, cur in snapshot.tables.items():
-            cur_schema = cur.schema or snapshot.schema
-            new_fks = tuple(
-                replace(fk, ref_table=self.new_name)
-                if (fk.ref_schema or cur_schema) == eff_schema and fk.ref_table == self.old_name
-                else fk
-                for fk in cur.foreign_keys
-            )
-            if tname == old_key:
-                tables[new_key] = _rewrite_renamed_table_snapshot(
-                    tbl, self.old_name, self.new_name, new_fks
-                )
-            else:
-                tables[tname] = replace(cur, foreign_keys=new_fks)
-        return replace(snapshot, tables=tables)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return (
@@ -476,10 +250,6 @@ class RenameTable(_BaseOp):
             ),
         )
 
-    def reverse(self, before: SchemaSnapshot) -> tuple[RenameTable]:
-        del before
-        return (RenameTable(old_name=self.new_name, new_name=self.old_name, schema=self.schema),)
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameConstraint(_TableOp):
@@ -487,41 +257,6 @@ class RenameConstraint(_TableOp):
     table: str
     old_name: str
     new_name: str
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
-        pk_name = self.new_name if tbl.primary_key_name == self.old_name else tbl.primary_key_name
-        updated = replace(
-            tbl,
-            primary_key_name=pk_name,
-            foreign_keys=tuple(
-                replace(f, name=self.new_name) if f.name == self.old_name else f
-                for f in tbl.foreign_keys
-            ),
-            unique_constraints=tuple(
-                replace(u, name=self.new_name) if u.name == self.old_name else u
-                for u in tbl.unique_constraints
-            ),
-            checks=tuple(
-                replace(c, name=self.new_name) if c.name == self.old_name else c for c in tbl.checks
-            ),
-            temporal_constraints=tuple(
-                replace(t, name=self.new_name) if t.name == self.old_name else t
-                for t in tbl.temporal_constraints
-            ),
-            columns=tuple(
-                replace(c, not_null_constraint=self.new_name)
-                if c.not_null_constraint == self.old_name
-                else c
-                for c in tbl.columns
-            ),
-        )
-        if updated == tbl and self.old_name != self.new_name:
-            raise MigrationError(
-                f"Cannot apply rename_constraint: constraint {self.old_name!r} not found on "
-                f"{self.table!r}"
-            )
-        return with_table(snapshot, updated)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.new_name, self.table)
@@ -555,10 +290,6 @@ class RenameConstraint(_TableOp):
             ),
         )
 
-    def reverse(self, before: SchemaSnapshot) -> tuple[RenameConstraint]:
-        del before
-        return (RenameConstraint(table=self.table, old_name=self.new_name, new_name=self.old_name),)
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameIndex(_TableOp):
@@ -566,17 +297,6 @@ class RenameIndex(_TableOp):
     table: str
     old_name: str
     new_name: str
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
-        new_idxs = tuple(
-            replace(i, name=self.new_name) if i.name == self.old_name else i for i in tbl.indexes
-        )
-        if new_idxs == tbl.indexes:
-            raise MigrationError(
-                f"Cannot apply rename_index: index {self.old_name!r} not found on {self.table!r}"
-            )
-        return with_table(snapshot, replace(tbl, indexes=new_idxs))
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.new_name, self.table)
@@ -607,64 +327,6 @@ class RenameIndex(_TableOp):
             ),
         )
 
-    def reverse(self, before: SchemaSnapshot) -> tuple[RenameIndex]:
-        del before
-        return (RenameIndex(table=self.table, old_name=self.new_name, new_name=self.old_name),)
-
-
-def _rename_table_column_refs(tbl: TableSnapshot, old: str, new: str) -> TableSnapshot:
-    col_map, t_names = {old: new}, (tbl.name,)
-    return replace(
-        tbl,
-        columns=tuple(
-            replace(
-                c,
-                name=new if c.name == old else c.name,
-                generated_expr=(
-                    rewrite_table_column_refs(c.generated_expr, col_map, table_names=t_names)
-                    if c.generated_expr is not None
-                    else None
-                ),
-            )
-            for c in tbl.columns
-        ),
-        primary_key_columns=rename_in_tuple(tbl.primary_key_columns, old, new),
-        unique_constraints=tuple(
-            replace(u, columns=rename_in_tuple(u.columns, old, new)) for u in tbl.unique_constraints
-        ),
-        checks=tuple(
-            replace(
-                ck, expr_sql=rewrite_table_column_refs(ck.expr_sql, col_map, table_names=t_names)
-            )
-            for ck in tbl.checks
-        ),
-        temporal_constraints=tuple(
-            replace(
-                tc,
-                columns=rename_in_tuple(tc.columns, old, new),
-                range_column=new if tc.range_column == old else tc.range_column,
-            )
-            for tc in tbl.temporal_constraints
-        ),
-        indexes=tuple(
-            replace(
-                i,
-                columns=rename_in_tuple(i.columns, old, new),
-                where_sql=(
-                    rewrite_table_column_refs(i.where_sql, col_map, table_names=t_names)
-                    if i.where_sql is not None
-                    else None
-                ),
-            )
-            for i in tbl.indexes
-        ),
-        partition_by=(
-            replace(tbl.partition_by, columns=rename_in_tuple(tbl.partition_by.columns, old, new))
-            if tbl.partition_by is not None
-            else None
-        ),
-    )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameColumn(_TableOp):
@@ -673,43 +335,6 @@ class RenameColumn(_TableOp):
     old_name: str
     new_name: str
     schema: str | None = None
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        eff_schema, bare = split_table(self.table, snapshot.schema, self.schema)
-        target_key = resolve_table_key(snapshot, self.table, self.schema)
-        tbl = require_table(snapshot, self.table, self.op_kind, schema=self.schema)
-        col_map = tbl.column_map()
-        if self.old_name not in col_map:
-            raise MigrationError(
-                f"Cannot apply rename_column: {self.table}.{self.old_name} does not exist"
-            )
-        if self.new_name in col_map:
-            raise MigrationError(
-                f"Cannot apply rename_column: {self.table}.{self.new_name} already exists"
-            )
-        renamed = _rename_table_column_refs(tbl, self.old_name, self.new_name)
-        tables: dict[str, TableSnapshot] = {}
-        for tname, cur in snapshot.tables.items():
-            base = renamed if tname == target_key else cur
-            cur_schema = cur.schema or snapshot.schema
-            updated_fks = tuple(
-                replace(
-                    fk,
-                    columns=(
-                        rename_in_tuple(fk.columns, self.old_name, self.new_name)
-                        if tname == target_key
-                        else fk.columns
-                    ),
-                    ref_columns=(
-                        rename_in_tuple(fk.ref_columns, self.old_name, self.new_name)
-                        if (fk.ref_schema or cur_schema) == eff_schema and fk.ref_table == bare
-                        else fk.ref_columns
-                    ),
-                )
-                for fk in base.foreign_keys
-            )
-            tables[tname] = replace(base, foreign_keys=updated_fks)
-        return replace(snapshot, tables=tables)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return (
@@ -743,7 +368,3 @@ class RenameColumn(_TableOp):
                 retry=True,
             ),
         )
-
-    def reverse(self, before: SchemaSnapshot) -> tuple[RenameColumn]:
-        del before
-        return (replace(self, old_name=self.new_name, new_name=self.old_name),)

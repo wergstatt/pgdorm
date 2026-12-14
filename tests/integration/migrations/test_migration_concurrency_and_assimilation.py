@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-from dataclasses import replace
 
 import pytest
 
@@ -8,6 +7,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Region
+from tests.test_support.onboarding import load_sql_schema
 
 
 @pytest.mark.xfail(
@@ -212,6 +212,7 @@ async def test_baseline_schema_respects_active_running_migration_lock(pg_db: Tes
 
 async def test_transaction_pool_mode_preserves_search_path_for_concurrent_index_expressions(
     pg_db: TestDB,
+    pg_info: PgContainerInfo,
 ) -> None:
     sch = "txpool_expr"
     await pgm.apply_ddl(
@@ -229,16 +230,13 @@ async def test_transaction_pool_mode_preserves_search_path_for_concurrent_index_
                 ),
             )
         ),
-        pgm.CreateOrReplaceFunction(
-            schema=sch,
-            name="norm_body",
-            identity_args="text",
-            definition=(
-                f'CREATE OR REPLACE FUNCTION "{sch}".norm_body(t text) '
-                "RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower(t) $$"
-            ),
-        ),
         schema=sch,
+    )
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        f'CREATE OR REPLACE FUNCTION "{sch}".norm_body(t text) '
+        "RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower(t) $$;",
     )
 
     tx_pool = await pg.Pool.connect(
@@ -268,84 +266,3 @@ async def test_transaction_pool_mode_preserves_search_path_for_concurrent_index_
         assert [r.version for r in applied] == ["20990101_000207"]
     finally:
         await tx_pool.close()
-
-
-async def test_live_scaffold_from_db_preserves_fk_set_null_cols_not_enforced_and_unlogged(
-    pg_db: TestDB,
-) -> None:
-    sch = "legacy_scaf"
-    tbl = pgm.TableSnapshot(
-        name="orders",
-        schema=sch,
-        columns=(
-            pgm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True, identity=True),
-            pgm.ColumnSnapshot(name="parent_id", pg_type="bigint", nullable=True),
-            pgm.ColumnSnapshot(name="amount", pg_type="integer"),
-        ),
-        foreign_keys=(
-            pgm.FkSnapshot(
-                name="fk_orders_parent",
-                columns=("parent_id",),
-                ref_schema=sch,
-                ref_table="orders",
-                ref_columns=("id",),
-                on_delete='SET NULL ("parent_id")',
-                enforced=False,
-            ),
-        ),
-        checks=(pgm.CheckSnapshot(name="ck_orders_amount", expr_sql="amount > 0", enforced=False),),
-    )
-    await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema=sch), pgm.CreateTable(table=tbl), schema=sch)
-    cur_snap = await pgm.introspect_schema(pg_db, sch)
-    unlogged_ops = pgm.diff_snapshots(
-        cur_snap,
-        replace(
-            cur_snap,
-            tables={**cur_snap.tables, "orders": replace(cur_snap.tables["orders"], unlogged=True)},
-        ),
-    )
-    await pgm.apply_ddl(pg_db, *unlogged_ops, schema=sch)
-
-    result = await pgm.scaffold_from_db(pg_db, schema=sch)
-    assert "OnDelete.SET_NULL" in result.code
-    assert "OnDelete.NO_ACTION" not in result.code
-    assert "enforced=False" in result.code
-    assert "unlogged=True" in result.code
-
-
-async def test_multi_schema_scaffold_from_db_reads_type_table_rows_from_own_schema(
-    pg_db: TestDB,
-) -> None:
-    s1, s2 = "scaf_primary", "scaf_lookup"
-    lookup_tbl = pgm.TableSnapshot(
-        name="status_type",
-        schema=s2,
-        columns=(
-            pgm.ColumnSnapshot(name="status_type_id", pg_type="integer", primary_key=True),
-            pgm.ColumnSnapshot(name="code", pg_type="text"),
-        ),
-        unique_constraints=(pgm.UniqueSnapshot(name="uq_status_type_code", columns=("code",)),),
-    )
-    await pgm.apply_ddl(
-        pg_db,
-        pgm.CreateSchema(schema=s1),
-        pgm.CreateSchema(schema=s2),
-        pgm.CreateTable(table=lookup_tbl),
-        pgm.SyncTypeTable(
-            table="status_type",
-            schema=s2,
-            pk_column="status_type_id",
-            pk_pg_type="integer",
-            seeds=(("1", "open"), ("2", "closed")),
-        ),
-        schema=s1,
-    )
-
-    result = await pgm.scaffold_from_db(
-        pg_db,
-        schema=s1,
-        schemas=(s1, s2),
-        options=pgm.ScaffoldOptions(type_tables=frozenset({f"{s2}.status_type"})),
-    )
-    assert "OPEN = 1" in result.code
-    assert "CLOSED = 2" in result.code

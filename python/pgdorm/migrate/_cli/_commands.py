@@ -1,32 +1,25 @@
-"""CLI commands for migrations, adoption, and canonical SQL object mirrors."""
+"""CLI commands for forward-only `_pgdorm` migrations."""
 
 import json
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import assert_never
 
-from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
-    FunctionSnapshot,
     HistoryDivergenceError,
+    JsonData,
+    JsonDict,
     MigrationError,
-    MigrationModeEnum,
     SchemaSnapshot,
-    TriggerSnapshot,
-    ViewSnapshot,
 )
-from pgdorm.migrate._cli._config import import_adoption_map
 from pgdorm.migrate._cli._format import (
     format_drift,
     format_history,
     format_plan,
-    format_rollback_plan,
 )
-from pgdorm.migrate._cli._offline import apply_rename_overrides, format_rename_hints
 from pgdorm.migrate._cli._types import (
-    AdoptApplyCmd,
-    AdoptPlanCmd,
     AppCmd,
     AppContext,
     BaselineCmd,
@@ -35,68 +28,166 @@ from pgdorm.migrate._cli._types import (
     HistoryCmd,
     InitCmd,
     NewCmd,
-    ObjectsCheckCmd,
-    ObjectsSyncCmd,
     PlanCmd,
     RenderCmd,
-    RollbackCmd,
     StatusCmd,
     SyncCmd,
     UpgradeCmd,
 )
 from pgdorm.migrate._exec import (
-    HazardPolicy,
-    ManagedScope,
     MigrationMode,
     MigrationPolicy,
     MigrationRecord,
     MigrationStatus,
-    RollbackOptions,
     baseline_schema,
     check_drift,
-    execute_plan,
-    latest_applied,
     migration_history,
     plan_migration,
-    plan_rollback,
-    rollback_schema,
     sync_schema,
     upgrade_schema,
 )
 from pgdorm.migrate._plan import (
+    AddColumn,
+    CreateTable,
+    DropColumn,
+    DropTable,
     Migration,
+    MigrationOp,
     MigrationPlan,
-    check_object_mirror,
+    RenameColumn,
+    RenameTable,
     compile_plan,
     compute_checksum,
     discover_migrations,
     new_migration_version,
-    render_migration_json,
     render_python_migration,
-    sync_object_mirror,
-)
-from pgdorm.migrate.enums import AdoptOutputFormat, MigrationFormat
-from pgdorm.model import JsonObject, JsonValue
-lazy from pgdorm.migrate._assimilate import (
-    format_pg_error,
-    introspect_catalog_extras,
-    plan_adoption,
-    render_phased_sql,
 )
 
 
-def _fmt_out(as_json: bool, payload: JsonValue, text: str) -> str:
+def _fmt_out(as_json: bool, payload: JsonData, text: str) -> str:
     return json.dumps(payload, indent=2) if as_json else text
 
 
-def resolve_render_format(
-    output_format: MigrationFormat | None, var_name: str | None
-) -> MigrationFormat:
-    if output_format is MigrationFormat.JSON and var_name is not None:
-        raise ValueError("--var-name is only valid with --format python.")
-    if output_format is not None:
-        return output_format
-    return MigrationFormat.PYTHON if var_name is not None else MigrationFormat.JSON
+def _split_rename(spec: str, *, flag: str, expected: str) -> tuple[str, str]:
+    lhs, sep, rhs = spec.partition("=")
+    if not sep or not lhs or not rhs:
+        raise ValueError(f"Invalid {flag} {spec!r}: expected {expected!r}")
+    return lhs, rhs
+
+
+def _parse_col_rename(spec: str) -> tuple[str, str, str]:
+    lhs, new_col = _split_rename(spec, flag="--rename", expected="table.old_col=new_col")
+    table, dot, old_col = lhs.partition(".")
+    if not dot or not table or not old_col:
+        raise ValueError(f"Invalid --rename {spec!r}: expected 'table.old_col=new_col'")
+    return table, old_col, new_col
+
+
+def _replace_pair(
+    ops: list[MigrationOp],
+    is_drop: Callable[[MigrationOp], bool],
+    is_add: Callable[[MigrationOp], bool],
+    replacement: MigrationOp,
+) -> list[MigrationOp]:
+    drop_idx = next((i for i, op in enumerate(ops) if is_drop(op)), None)
+    add_idx = next((i for i, op in enumerate(ops) if is_add(op)), None)
+    if drop_idx is None or add_idx is None:
+        return ops
+    return [op for i, op in enumerate(ops) if i not in {drop_idx, add_idx}] + [replacement]
+
+
+def apply_rename_overrides(
+    ops: Sequence[MigrationOp],
+    *,
+    renames: Sequence[str] = (),
+    rename_tables: Sequence[str] = (),
+) -> tuple[MigrationOp, ...]:
+    """Replace matching Drop+Add pairs with explicit RenameColumn / RenameTable ops."""
+    if not renames and not rename_tables:
+        return tuple(ops)
+
+    col_specs = [_parse_col_rename(r) for r in renames]
+    tbl_specs = [
+        _split_rename(r, flag="--rename-table", expected="old_table=new_table")
+        for r in rename_tables
+    ]
+    result = list(ops)
+    for table, old_col, new_col in col_specs:
+        result = _replace_pair(
+            result,
+            lambda op, t=table, c=old_col: (
+                isinstance(op, DropColumn) and op.table == t and op.column == c
+            ),
+            lambda op, t=table, c=new_col: (
+                isinstance(op, AddColumn) and op.table == t and op.column.name == c
+            ),
+            RenameColumn(table=table, old_name=old_col, new_name=new_col),
+        )
+    for old_t, new_t in tbl_specs:
+        result = _replace_pair(
+            result,
+            lambda op, t=old_t: isinstance(op, DropTable) and op.table == t,
+            lambda op, t=new_t: isinstance(op, CreateTable) and op.table.name == t,
+            RenameTable(old_name=old_t, new_name=new_t),
+        )
+    return tuple(result)
+
+
+_TYPE_FAMILY_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset({"smallint", "integer", "bigint", "numeric", "real", "double precision"}),
+    frozenset({"text", "character varying", "character"}),
+    frozenset({"timestamp without time zone", "timestamp with time zone", "date"}),
+)
+
+
+def _type_compat_rank(old_type: str | None, new_type: str) -> int | None:
+    if old_type is None:
+        return 0
+    old_base = old_type.strip().lower().split("(", 1)[0].strip()  # pragma: no cover
+    new_base = new_type.strip().lower().split("(", 1)[0].strip()  # pragma: no cover
+    if old_base == new_base:  # pragma: no cover
+        return 0
+    if any(old_base in fam and new_base in fam for fam in _TYPE_FAMILY_GROUPS):  # pragma: no cover
+        return 1
+    return None  # pragma: no cover
+
+
+def _collect_table_rename_hints(
+    table: str,
+    old_cols: Sequence[str],
+    new_cols: Sequence[tuple[str, str]],
+    current: SchemaSnapshot | None,
+) -> list[tuple[int, str, str, str]]:
+    cur_tbl = current.tables.get(table) if current is not None else None
+    cur_cols = cur_tbl.column_map() if cur_tbl is not None else {}
+    out: list[tuple[int, str, str, str]] = []
+    for old_col in old_cols:
+        old_ty = cur_cols[old_col].pg_type if old_col in cur_cols else None
+        for new_col, new_ty in new_cols:
+            if (rank := _type_compat_rank(old_ty, new_ty)) is not None:  # pragma: no branch
+                out.append((rank, table, old_col, new_col))
+    return out
+
+
+def format_rename_hints(
+    ops: Sequence[MigrationOp], *, current: SchemaSnapshot | None = None
+) -> str:
+    dropped: dict[str, list[str]] = {}
+    added: dict[str, list[tuple[str, str]]] = {}
+    for op in ops:
+        if isinstance(op, DropColumn):
+            dropped.setdefault(op.table, []).append(op.column)
+        elif isinstance(op, AddColumn):
+            added.setdefault(op.table, []).append((op.column.name, op.column.pg_type))
+    ranked: list[tuple[int, str, str, str]] = []
+    for table, old_cols in sorted(dropped.items()):
+        ranked.extend(_collect_table_rename_hints(table, old_cols, added.get(table, ()), current))
+    if not ranked:
+        return ""
+    ranked.sort()
+    lines = ["", "Potential renames detected (pass --rename to preserve data):"]
+    lines.extend(f"  - {t}.{o} -> {t}.{n} (try: --rename {t}.{o}={n})" for _, t, o, n in ranked)
+    return "\n".join(lines)
 
 
 def write_migration_file(
@@ -111,182 +202,10 @@ def write_migration_file(
 
 
 def render_migration_output(plan: MigrationPlan, cmd: RenderCmd) -> CmdResult:
-    try:
-        fmt = resolve_render_format(cmd.output_format, cmd.var_name)
-    except ValueError as exc:
-        return CmdResult(output="", stderr=f"Error: {exc}", exit_code=1)
-    if fmt is MigrationFormat.JSON:
-        rendered, ext = render_migration_json(plan), ".json"
-    else:
-        rendered, ext = render_python_migration(plan, var_name=cmd.var_name), ".py"
+    rendered = render_python_migration(plan, var_name=cmd.var_name)
     return write_migration_file(
-        cmd.out_dir, plan.slug, rendered, ext=ext, suffix=format_rename_hints(plan.ops)
+        cmd.out_dir, plan.slug, rendered, ext=".py", suffix=format_rename_hints(plan.ops)
     )
-
-
-def _resolve_adoption_target(adoption: str | None, app_target: str) -> str:
-    """Resolve `--adoption`, defaulting to `<app_module>:ADOPTION_MAP` when omitted."""
-    return adoption if adoption is not None else f"{app_target.split(':', 1)[0]}:ADOPTION_MAP"
-
-
-async def cmd_adopt_plan(ctx: AppContext, cmd: AdoptPlanCmd) -> CmdResult:
-    adoption = import_adoption_map(_resolve_adoption_target(cmd.adoption, ctx.app_target))
-    ap = await plan_adoption(
-        ctx.pool,
-        ctx.app.tables,
-        adoption=adoption,
-        schema=ctx.schema,
-        schemas=ctx.schemas,
-        title=cmd.title,
-        online=ctx.app.online,
-    )
-    fmt = AdoptOutputFormat.JSON if ctx.as_json else cmd.output_format
-    if fmt is AdoptOutputFormat.JSON:
-        out = json.dumps(ap.to_dict(), indent=2)
-    elif fmt is AdoptOutputFormat.SQL:
-        out = render_phased_sql(ap)
-    else:
-        parts = [format_plan(ap.plan, as_json=False)]
-        if renamed := [
-            f"{src} -> {tm.target}"
-            for src, tm in sorted(ap.adoption.tables.items())
-            if tm.target != src
-        ]:
-            parts.append(
-                "\nLEGACY NAME IMPACTS (direct renames; zero compatibility views created):"
-            )
-            parts.extend(f"  - table {entry}" for entry in renamed)
-        if ap.impact_warnings:
-            parts.append("\nIMPACT WARNINGS (unmanaged objects):")
-            parts.extend(
-                f"  - [{w.object_kind.upper()}] {w.object_name}: {w.detail}"
-                for w in ap.impact_warnings
-            )
-        out = "\n".join(parts)
-    return CmdResult(output=out)
-
-
-async def cmd_adopt_apply(ctx: AppContext, cmd: AdoptApplyCmd) -> CmdResult:
-    adoption = import_adoption_map(_resolve_adoption_target(cmd.adoption, ctx.app_target))
-    ap = await plan_adoption(
-        ctx.pool,
-        ctx.app.tables,
-        adoption=adoption,
-        schema=ctx.schema,
-        schemas=ctx.schemas,
-        title=cmd.title,
-        online=ctx.app.online,
-        allow_unmapped_drops=cmd.allow_unmapped_drops,
-    )
-    if cmd.dry_run:
-        return CmdResult(
-            output=_fmt_out(ctx.as_json, ap.to_dict(), format_plan(ap.plan, as_json=False))
-        )
-    if ap.plan.is_empty:  # pragma: no cover - already adopted no-op
-        return CmdResult(output=_fmt_out(ctx.as_json, None, "Already adopted."))
-    latest = await latest_applied(ctx.pool, target_schema=ctx.schema)
-    try:
-        rec, _ = await execute_plan(
-            ctx.pool,
-            ap.plan,
-            scope=ManagedScope(
-                target_schema=ctx.schema,
-                tables=ctx.app.tables,
-                schemas=ctx.schemas,
-                ignore_tables=ctx.ignore_tables | adoption.ignore_tables,
-            ),
-            mode=MigrationModeEnum.SYNC,
-            parent_version=latest[0].version if latest is not None else None,
-            hazards=HazardPolicy(
-                allow_destructive=cmd.allow_destructive, allow_breaking=cmd.allow_breaking
-            ),
-            lock_policy=ctx.app.lock_policy,
-        )
-    except PostgresError as exc:
-        return CmdResult(
-            output="",
-            stderr=format_pg_error(exc, plan=ap.plan, impact_warnings=ap.impact_warnings),
-            exit_code=1,
-        )
-    summary: JsonObject = {
-        "version": rec.version,
-        "title": rec.title,
-        "slug": rec.slug,
-        "status": rec.migration_status_type_id.name,
-        "duration_ms": rec.duration_ms,
-        "steps": len(ap.plan.steps),
-    }
-    return CmdResult(
-        output=_fmt_out(
-            ctx.as_json, summary, f"Adopted {rec.slug} ({rec.title}) in {rec.duration_ms}ms."
-        )
-    )
-
-
-async def _live_object_snapshot(ctx: AppContext) -> SchemaSnapshot:
-    funcs: list[FunctionSnapshot] = []
-    views: list[ViewSnapshot] = []
-    trgs: list[TriggerSnapshot] = []
-    for sch in ctx.app.schemas:
-        ext = await introspect_catalog_extras(ctx.pool, sch, include_definitions=True)
-        funcs.extend(
-            FunctionSnapshot(
-                schema=sch,
-                name=r.name,
-                identity_args=r.identity_args,
-                definition=r.definition or "",
-            )
-            for r in ext.routines
-            if r.definition
-        )
-        views.extend(
-            ViewSnapshot(
-                schema=sch, name=v.name, materialized=v.materialized, definition=v.definition or ""
-            )
-            for v in ext.views
-            if v.definition
-        )
-        trgs.extend(
-            TriggerSnapshot(schema=sch, table=t.table, name=t.name, definition=t.definition or "")
-            for t in ext.triggers
-            if t.definition
-        )
-    return SchemaSnapshot(
-        schema=ctx.schema,
-        schemas=tuple(ctx.app.schemas),
-        tables={},
-        functions=tuple(funcs),
-        views=tuple(views),
-        triggers=tuple(trgs),
-    )
-
-
-async def cmd_objects_sync(ctx: AppContext, cmd: ObjectsSyncCmd) -> CmdResult:
-    res = sync_object_mirror(await _live_object_snapshot(ctx), ctx.migrations_dir, prune=cmd.prune)
-    payload: JsonObject = {
-        "written": [str(p) for p in res.written],
-        "removed": [str(p) for p in res.removed],
-        "unchanged": [str(p) for p in res.unchanged],
-    }
-    text = (
-        f"Synced object mirror in {ctx.migrations_dir}: "
-        f"{len(res.written)} written, {len(res.removed)} removed, {len(res.unchanged)} unchanged."
-    )
-    return CmdResult(output=_fmt_out(ctx.as_json, payload, text))
-
-
-async def cmd_objects_check(ctx: AppContext) -> CmdResult:
-    res = check_object_mirror(await _live_object_snapshot(ctx), ctx.migrations_dir)
-    payload: JsonObject = {
-        "in_sync": res.in_sync,
-        "drifts": [{"kind": d.kind, "path": str(d.path)} for d in res.drifts],
-    }
-    text = (
-        "Object mirror is in sync."
-        if res.in_sync
-        else "\n".join(f"[{d.kind.upper()}] {d.path}" for d in res.drifts)
-    )
-    return CmdResult(output=_fmt_out(ctx.as_json, payload, text), exit_code=0 if res.in_sync else 2)
 
 
 def run_new_command(cmd: NewCmd) -> CmdResult:
@@ -375,9 +294,6 @@ def _app_policy(
         lock_policy=ctx.app.lock_policy,
         allow_newer_migrations=allow_newer_migrations,
         ignore_tables=ctx.ignore_tables,
-        manage_objects=True if ctx.app.registry is not None else None,
-        views=ctx.app.views,
-        routines=ctx.app.routines,
     )
 
 
@@ -431,7 +347,7 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
         "unknown" if not drift.has_baseline else ("clean" if drift.in_sync else "DRIFTED")
     )
     latest_version, pending_ops = (hist[-1].version if hist else None), len(plan.ops)
-    summary: JsonObject = {
+    summary: JsonDict = {
         "schema": ctx.schema,
         "ledger_schema": PGDORM_SCHEMA,
         "applied_count": len(hist),
@@ -485,7 +401,7 @@ async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
     )
     if rec is None:
         return CmdResult(output=_fmt_out(ctx.as_json, None, "Already up to date."))
-    summary: JsonObject = {
+    summary: JsonDict = {
         "version": rec.version,
         "title": rec.title,
         "slug": rec.slug,
@@ -500,9 +416,7 @@ async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
 
 
 def _has_migration_files(directory: Path) -> bool:
-    return directory.is_dir() and any(
-        not p.name.startswith("_") for pat in ("*.json", "*.py") for p in directory.glob(pat)
-    )
+    return directory.is_dir() and any(not p.name.startswith("_") for p in directory.glob("*.py"))
 
 
 def _resolve_migrations(ctx: AppContext) -> tuple[Migration, ...]:
@@ -528,7 +442,7 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
         allow_breaking=cmd.allow_breaking,
         policy=_app_policy(ctx, allow_newer_migrations=cmd.allow_newer_migrations),
     )
-    rows_payload: list[JsonValue] = [
+    rows_payload: list[JsonData] = [
         {
             "version": r.version,
             "title": r.title,
@@ -573,7 +487,7 @@ async def _cmd_baseline(ctx: AppContext, cmd: BaselineCmd) -> CmdResult:
         as_of=target_mig,
         ignore_tables=ctx.ignore_tables,
     )
-    summary: JsonObject = {"version": rec.version, "title": rec.title, "slug": rec.slug}
+    summary: JsonDict = {"version": rec.version, "title": rec.title, "slug": rec.slug}
     return CmdResult(
         output=_fmt_out(ctx.as_json, summary, f"Baselined {ctx.schema!r} at {rec.slug}.")
     )
@@ -597,78 +511,6 @@ async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
     return render_migration_output(plan, cmd)
 
 
-async def _cmd_rollback(ctx: AppContext, cmd: RollbackCmd) -> CmdResult:
-    migrations = _resolve_migrations(ctx)
-    try:
-        if cmd.dry_run:
-            items = await plan_rollback(
-                ctx.pool,
-                steps=cmd.steps,
-                to=cmd.to,
-                schema=ctx.schema,
-                migrations=migrations,
-                online=ctx.app.online,
-            )
-            return CmdResult(output=format_rollback_plan(items, as_json=ctx.as_json))
-        rolled = await rollback_schema(
-            ctx.pool,
-            steps=cmd.steps,
-            to=cmd.to,
-            schema=ctx.schema,
-            migrations=migrations,
-            allow_destructive=cmd.allow_destructive,
-            allow_breaking=cmd.allow_breaking,
-            options=RollbackOptions(
-                schemas=ctx.schemas,
-                tables=ctx.app.tables,
-                online=ctx.app.online,
-                lock_policy=ctx.app.lock_policy,
-                verify_snapshot=cmd.verify_snapshot,
-                ignore_tables=ctx.ignore_tables,
-            ),
-        )
-    except ValueError as exc:
-        return CmdResult(output="", stderr=f"Error: {exc}", exit_code=1)
-    payload: list[JsonValue] = [
-        {
-            "version": r.version,
-            "title": r.title,
-            "slug": r.slug,
-            "status": r.migration_status_type_id.name,
-            "duration_ms": r.duration_ms,
-        }
-        for r in rolled
-    ]
-    text = (
-        "Nothing to roll back."
-        if not rolled
-        else f"Rolled back {len(rolled)} migration(s): {', '.join(r.slug for r in rolled)}"
-    )
-    return CmdResult(output=_fmt_out(ctx.as_json, payload, text))
-
-
-async def _run_aux_app_command(
-    ctx: AppContext,
-    cmd: RollbackCmd | RenderCmd | AdoptPlanCmd | AdoptApplyCmd | ObjectsSyncCmd | ObjectsCheckCmd,
-) -> CmdResult:
-    match cmd:
-        case RollbackCmd():
-            res = await _cmd_rollback(ctx, cmd)
-        case RenderCmd():
-            res = await _cmd_render(ctx, cmd)
-        case AdoptPlanCmd():
-            res = await cmd_adopt_plan(ctx, cmd)
-        case AdoptApplyCmd():
-            res = await cmd_adopt_apply(ctx, cmd)
-        case ObjectsSyncCmd():
-            res = await cmd_objects_sync(ctx, cmd)
-        case ObjectsCheckCmd():
-            res = await cmd_objects_check(ctx)
-        case _:
-            assert_never(cmd)
-    return res
-
-
 async def run_app_command(ctx: AppContext, cmd: AppCmd) -> CmdResult:
     match cmd:
         case StatusCmd():
@@ -689,15 +531,8 @@ async def run_app_command(ctx: AppContext, cmd: AppCmd) -> CmdResult:
                     await migration_history(ctx.pool, schema=ctx.schema), as_json=ctx.as_json
                 )
             )
-        case (
-            RollbackCmd()
-            | RenderCmd()
-            | AdoptPlanCmd()
-            | AdoptApplyCmd()
-            | ObjectsSyncCmd()
-            | ObjectsCheckCmd()
-        ):
-            res = await _run_aux_app_command(ctx, cmd)
+        case RenderCmd():
+            res = await _cmd_render(ctx, cmd)
         case _:
             assert_never(cmd)
     return res

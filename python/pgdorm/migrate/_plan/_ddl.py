@@ -2,19 +2,14 @@ from collections import defaultdict
 from collections.abc import Sequence
 
 from pgdorm.migrate._catalog import (
-    HazardLevel,
     MigrationHazard,
     MigrationStep,
     SchemaSnapshot,
-    ViewDependencySnapshot,
 )
 from pgdorm.migrate._plan._manifest import MigrationPlan
-from pgdorm.migrate._plan._op_base import CompileContext, hazard
+from pgdorm.migrate._plan._op_base import CompileContext
 from pgdorm.migrate._plan._ops import (
-    AlterColumnType,
     CreateTable,
-    DropColumn,
-    DropTable,
     MigrationOp,
     RenameTable,
     compute_checksum,
@@ -25,56 +20,6 @@ from pgdorm.migrate._plan._version import new_migration_version, validate_migrat
 def analyze_op_hazards(op: MigrationOp, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
     """Classify breaking, destructive, and rewrite hazards for one `MigrationOp`."""
     return op.hazards(is_new_table=is_new_table)
-
-
-def _format_view_label(dep: ViewDependencySnapshot, schema: str) -> str:
-    kind = "materialized view" if dep.is_materialized else "view"
-    qname = f"{dep.view_schema}.{dep.view_name}" if dep.view_schema != schema else dep.view_name
-    return f"{kind} '{qname}'"
-
-
-def view_dependency_hazards(
-    op: MigrationOp,
-    current: SchemaSnapshot | None,
-) -> tuple[MigrationHazard, ...]:
-    """Emit a blocking hazard when an unmanaged view or matview depends on the target."""
-    if current is None or not current.view_dependencies:
-        return ()
-
-    if isinstance(op, DropTable):
-        bare = op.table.rsplit(".", 1)[-1]
-        target_desc, action = f"table '{bare}'", "Dropping"
-        matched = [d for d in current.view_dependencies if d.table_name == bare]
-    elif isinstance(op, (DropColumn, AlterColumnType)):
-        bare = op.table.rsplit(".", 1)[-1]
-        target_desc = f"column '{bare}.{op.column}'"
-        action = "Dropping" if isinstance(op, DropColumn) else "Retyping"
-        matched = [
-            d
-            for d in current.view_dependencies
-            if d.table_name == bare and d.column_name == op.column
-        ]
-    else:
-        return ()
-
-    if not matched:
-        return ()
-
-    unique_views = sorted(
-        {(d.view_schema, d.view_name, d.is_materialized): d for d in matched}.values(),
-        key=lambda d: (d.view_schema, d.view_name),
-    )
-    labels = ", ".join(_format_view_label(d, current.schema) for d in unique_views)
-    return (
-        hazard(
-            HazardLevel.BREAKING,
-            "view_dependency",
-            op.table,
-            f"{action} {target_desc} is blocked by dependent unmanaged {labels}; "
-            "PostgreSQL rejects DDL while dependent views exist.",
-            "Drop the dependent view(s) before this migration and recreate them afterward.",
-        ),
-    )
 
 
 def compile_op_steps(
@@ -153,10 +98,7 @@ def compile_plan(
         eff_schema, is_new = _resolve_op_target(
             op, schema=schema, new_tables=new_tables, table_schemas=table_schemas
         )
-        op_hazards = (
-            *analyze_op_hazards(op, is_new_table=is_new),
-            *view_dependency_hazards(op, current_snapshot),
-        )
+        op_hazards = analyze_op_hazards(op, is_new_table=is_new)
         hazards.extend(op_hazards)
         steps.extend(
             compile_op_steps(
@@ -179,6 +121,7 @@ def compile_plan(
         hazards=tuple(hazards),
         checksum=compute_checksum(ver, ops),
         target_snapshot=target_snapshot,
+        current_snapshot=current_snapshot,
         before_snapshot_hash=(
             current_snapshot.canonical_hash() if current_snapshot is not None else None
         ),

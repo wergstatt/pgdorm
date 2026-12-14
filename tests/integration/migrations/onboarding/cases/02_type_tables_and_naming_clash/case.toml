@@ -1,4 +1,0 @@
-expect_migratable = true
-type_tables = ["room_categories"]
-expect_findings = ["TYPE_TABLE_CANDIDATE", "NON_TYPE_TABLE_ENDS_WITH_TYPE", "TABLE_NAME_PLURAL", "PK_NAME_MISMATCH"]
-expect_tables = ["room_category_type", "room_kind", "dormitory", "room"]

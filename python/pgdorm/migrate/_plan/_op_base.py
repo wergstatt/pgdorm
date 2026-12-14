@@ -1,11 +1,10 @@
 import re
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
-from typing import ClassVar, Literal, Self
+from dataclasses import dataclass
+from typing import ClassVar
 from uuid import UUID
 
-from pgdorm._pgdorm import RustCompiledDdl, create_extension_ddl, lookup_builtin_func
-from pgdorm.enums import IndexMethod, IndexOrder, OnDelete, Volatility
+from pgdorm._pgdorm import RustCompiledDdl, lookup_builtin_func
+from pgdorm.enums import IndexMethod, IndexOrder, OnDelete
 from pgdorm.migrate._catalog import (
     NUMERIC_PREC_RE,
     PG_MAX_IDENT_BYTES,
@@ -17,27 +16,18 @@ from pgdorm.migrate._catalog import (
     FkSnapshot,
     HazardLevel,
     IndexSnapshot,
-    IrreversibleMigrationError,
     LockMode,
-    MigrationError,
     MigrationHazard,
     MigrationStep,
     SchemaSnapshot,
-    TableSnapshot,
     clamp_pg_ident,
     normalize_pg_type,
     validate_opclass,
     validate_sql_fragment,
 )
-from pgdorm.migrate._plan._serde import decode_op_fields
 from pgdorm.migrate.enums import DependencyState
-from pgdorm.model import EXTENSION_SCHEMA, DdlFkSpec, JsonValue
-from pgdorm.routine import registered_functions
+from pgdorm.model import DdlFkSpec
 
-type _SeqDataType = Literal["smallint", "integer", "bigint"]
-
-_NEXTVAL_RE = re.compile(r"^\s*nextval\(\s*'((?:[^']|'')+)'(?:::regclass)?\s*\)\s*$", re.IGNORECASE)
-_IDENT_PART_RE = re.compile(r'"((?:[^"]|"")+)"|([^".\s]+)')
 _IDENT_RE = re.compile(r'"([^"]+)"|\b([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
 _SINGLE_QUOTED_RE = re.compile(r"'(?:[^']|'')*'")
 _CALL_IDENT_RE = re.compile(r"\b([a-z_][a-z0-9_$]*(?:\.[a-z_][a-z0-9_$]*)?)\s*\(", re.IGNORECASE)
@@ -75,7 +65,6 @@ _NON_FUNC_CALL_TOKENS = frozenset(
         "or",
         "over",
         "partition",
-        "qualify",
         "returning",
         "row",
         "select",
@@ -97,15 +86,6 @@ _NON_FUNC_CALL_TOKENS = frozenset(
     }
 )
 
-_SEQ_DATA_TYPES: frozendict[str, _SeqDataType] = frozendict(
-    {
-        "smallint": "smallint",
-        "int2": "smallint",
-        "integer": "integer",
-        "int4": "integer",
-        "int": "integer",
-    }
-)
 NORM_TO_WIRE_TYPE: frozendict[str, str] = frozendict(
     {"smallint": "int2", "integer": "int4", "bigint": "int8", "uuid": "uuid", "text": "text"}
 )
@@ -132,59 +112,6 @@ def hazard(
     return MigrationHazard(
         level=level, code=code, table=table, message=message, suggestion=suggestion
     )
-
-
-def _split_regclass_ident(raw: str) -> tuple[str | None, str] | None:
-    parts: list[str] = []
-    pos = 0
-    while pos < len(raw):
-        if (match := _IDENT_PART_RE.match(raw, pos)) is None:
-            return None
-        quoted, unquoted = match.groups()
-        parts.append(quoted.replace('""', '"') if quoted is not None else unquoted)
-        pos = match.end()
-        if pos < len(raw):
-            if raw[pos] != ".":
-                return None
-            pos += 1
-    if len(parts) == 1:
-        return (None, parts[0])
-    return (parts[0], parts[1]) if len(parts) == 2 else None
-
-
-def parse_nextval_sequence(default_sql: str | None) -> tuple[str | None, str] | None:
-    if default_sql is None or (match := _NEXTVAL_RE.match(default_sql)) is None:
-        return None
-    return _split_regclass_ident(match.group(1).replace("''", "'").strip())
-
-
-def sequence_data_type(pg_type: str) -> _SeqDataType:
-    return _SEQ_DATA_TYPES.get(pg_type.strip().lower(), "bigint")
-
-
-def sequence_ddls_for_columns(
-    columns: Sequence[ColumnSnapshot], *, table_schema: str, table_name: str
-) -> tuple[list[RustCompiledDdl], list[RustCompiledDdl]]:
-    before: list[RustCompiledDdl] = []
-    after: list[RustCompiledDdl] = []
-    for col in columns:
-        if (parsed := parse_nextval_sequence(col.default_sql)) is None:
-            continue
-        seq_schema = parsed[0] or table_schema
-        before.append(
-            RustCompiledDdl.create_sequence(
-                seq_schema,
-                parsed[1],
-                data_type=sequence_data_type(col.pg_type),
-                if_not_exists=True,
-            )
-        )
-        after.append(
-            RustCompiledDdl.alter_sequence_owned_by(
-                seq_schema, parsed[1], table_schema, table_name, col.name
-            )
-        )
-    return before, after
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -235,18 +162,6 @@ def expr_referenced_columns(expr_sql: str, known_columns: set[str]) -> frozenset
     )
 
 
-def _is_non_volatile_callee(lower: str) -> bool:
-    if lookup_builtin_func(lower) is not None:
-        return True
-    reg = registered_functions()
-    key = lower if "." in lower else f"public.{lower}"
-    if (udf := reg.get(key)) is not None:
-        return bool(udf.variants) and all(
-            v.volatility in (Volatility.IMMUTABLE, Volatility.STABLE) for v in udf.variants
-        )
-    return False
-
-
 def _iter_default_callees(default_sql: str) -> tuple[str, ...]:
     stripped_lower = _SINGLE_QUOTED_RE.sub("''", default_sql).lower()
     return tuple(
@@ -259,7 +174,7 @@ def _iter_default_callees(default_sql: str) -> tuple[str, ...]:
 def is_volatile_default(default_sql: str | None) -> bool:
     if not default_sql:
         return False
-    return any(not _is_non_volatile_callee(name) for name in _iter_default_callees(default_sql))
+    return any(lookup_builtin_func(name) is None for name in _iter_default_callees(default_sql))
 
 
 def _is_safe_varchar_widening(old_n: str, new_n: str) -> bool:
@@ -325,71 +240,6 @@ def resolve_table_key(snap: SchemaSnapshot, table: str, schema: str | None = Non
             return bare
     qualified = f"{eff_schema}.{table}"
     return qualified if qualified in snap.tables else table
-
-
-def require_table(
-    snap: SchemaSnapshot, table: str, op_kind: str, *, schema: str | None = None
-) -> TableSnapshot:
-    tbl = snap.tables.get(resolve_table_key(snap, table, schema))
-    if tbl is None:
-        raise MigrationError(f"Cannot apply {op_kind}: table {table!r} does not exist")
-    return tbl
-
-
-def lookup_before_table(
-    before: SchemaSnapshot, table: str, *, schema: str | None = None
-) -> TableSnapshot | None:
-    return before.tables.get(resolve_table_key(before, table, schema))
-
-
-def require_before_table(
-    before: SchemaSnapshot, table: str, op_kind: str, *, schema: str | None = None
-) -> TableSnapshot:
-    tbl = lookup_before_table(before, table, schema=schema)
-    if tbl is None:
-        raise IrreversibleMigrationError(
-            f"Cannot reverse {op_kind!r}: table {table!r} is missing from before snapshot."
-        )
-    return tbl
-
-
-def require_before_column(
-    before: SchemaSnapshot, table: str, column: str, op_kind: str
-) -> tuple[TableSnapshot, ColumnSnapshot]:
-    tbl = require_before_table(before, table, op_kind)
-    col = tbl.column_map().get(column)
-    if col is None:
-        raise IrreversibleMigrationError(
-            f"Cannot reverse {op_kind!r}: column {table}.{column} is missing from before snapshot."
-        )
-    return tbl, col
-
-
-def with_table(snap: SchemaSnapshot, tbl: TableSnapshot) -> SchemaSnapshot:
-    key = (
-        f"{tbl.schema}.{tbl.name}"
-        if tbl.schema and (len(snap.schemas) > 1 or f"{tbl.schema}.{tbl.name}" in snap.tables)
-        else tbl.name
-    )
-    return replace(snap, tables={**snap.tables, key: tbl})
-
-
-def rename_in_tuple(items: tuple[str, ...], old: str, new: str) -> tuple[str, ...]:
-    return tuple(new if x == old else x for x in items)
-
-
-def update_column(
-    snap: SchemaSnapshot,
-    table: str,
-    column: str,
-    op_kind: str,
-    fn: Callable[[ColumnSnapshot], ColumnSnapshot],
-) -> SchemaSnapshot:
-    tbl = require_table(snap, table, op_kind)
-    if column not in tbl.column_map():
-        raise MigrationError(f"Cannot apply {op_kind}: {table}.{column} does not exist")
-    new_cols = tuple(fn(col) if col.name == column else col for col in tbl.columns)
-    return with_table(snap, replace(tbl, columns=new_cols))
 
 
 def col_spec(col: ColumnSnapshot) -> DdlColSpec:
@@ -474,16 +324,9 @@ class _BaseOp:
     __slots__ = ()
     op_kind: ClassVar[str]
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> Self:
-        return cls(**decode_op_fields(cls, data))
-
     @property
     def target_table(self) -> str | None:
         return None
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        return snapshot
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ()
@@ -500,11 +343,6 @@ class _BaseOp:
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         raise NotImplementedError  # pragma: no cover
-
-    def reverse(self, before: SchemaSnapshot) -> Sequence[_BaseOp]:
-        raise IrreversibleMigrationError(
-            f"Operation {self.op_kind!r} is irreversible and cannot be rolled back automatically."
-        )
 
     def _step(
         self,
@@ -567,24 +405,3 @@ class _TableOp(_BaseOp):
 class _ColumnOp(_TableOp):
     __slots__ = ()
     column: str
-
-    def _update_col(
-        self, snapshot: SchemaSnapshot, fn: Callable[[ColumnSnapshot], ColumnSnapshot]
-    ) -> SchemaSnapshot:
-        return update_column(snapshot, self.table, self.column, self.op_kind, fn)
-
-
-def index_function_ddls(tbl: TableSnapshot) -> list[RustCompiledDdl]:
-    exprs = [e for idx in tbl.indexes for e in idx.exprs if e]
-    if not exprs:
-        return []
-    fn_ddls: list[RustCompiledDdl] = []
-    seen_fns: set[str] = set()
-    reg = registered_functions()
-    for expr in exprs:
-        for qname, fn in reg.items():
-            if qname not in seen_fns and f"{qname}(" in expr:
-                seen_fns.add(qname)
-                fn_ddls.extend(create_extension_ddl(ext, EXTENSION_SCHEMA) for ext in fn.extensions)
-                fn_ddls.extend(fn.to_ddl())
-    return fn_ddls

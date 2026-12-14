@@ -12,22 +12,18 @@ from pgdorm.migrate._catalog import (
     MigrationError,
     SchemaSnapshot,
     format_fk_closure_error,
+    snapshot_from_tables,
 )
+from pgdorm.migrate._exec._schema import MigrationRecord
 from pgdorm.migrate._plan import (
     AddForeignKey,
-    CreateMaterializedView,
-    CreateOrReplaceFunction,
-    CreateOrReplaceTrigger,
-    CreateOrReplaceView,
     CreateSchema,
     CreateTable,
     MigrationOp,
     detect_drift,
 )
-from pgdorm.model import AnyTable, RoutineSpec, SchemaLintError
-from pgdorm.routine import SqlFunction
+from pgdorm.model import AnyTable, SchemaLintError
 from pgdorm.runtime import Pool
-from pgdorm.view import View
 
 
 def require_write_pool(pool: Pool) -> None:
@@ -48,10 +44,35 @@ def resolve_schema(pool: Pool, schema: str | None) -> str:
     return target
 
 
+def _wiped_type_table_items(
+    live: SchemaSnapshot, tts: Sequence[AnyTable], default_schema: str
+) -> list[DriftItem]:
+    items: list[DriftItem] = []
+    for tbl in tts:
+        t_schema = tbl.__pg_schema__ or default_schema
+        live_tbl = live.tables.get(tbl.__pg_table__) or live.tables.get(
+            f"{t_schema}.{tbl.__pg_table__}"
+        )
+        if live_tbl is not None and not live_tbl.type_seeds:
+            items.append(
+                DriftItem(
+                    kind="sync_type_table",
+                    table=tbl.__pg_table__,
+                    detail="TypeTable rows differ from last recorded snapshot (all rows missing)",
+                )
+            )
+    return items
+
+
 def build_drift_report(
-    target_schema: str, live: SchemaSnapshot, latest_snapshot: SchemaSnapshot | None
+    target_schema: str,
+    live: SchemaSnapshot,
+    latest: MigrationRecord | None,
+    *,
+    tables: Sequence[AnyTable] = (),
+    tts: Sequence[AnyTable] = (),
 ) -> DriftReport:
-    if latest_snapshot is None:
+    if latest is None:
         return DriftReport(
             schema=target_schema,
             items=(),
@@ -59,16 +80,43 @@ def build_drift_report(
             unvalidated_constraints=live.unvalidated_constraints,
             has_baseline=False,
         )
-    return detect_drift(latest_snapshot, live)
-
-
-_SCHEMA_BEARING_OPS = (
-    CreateSchema,
-    CreateOrReplaceView,
-    CreateMaterializedView,
-    CreateOrReplaceFunction,
-    CreateOrReplaceTrigger,
-)
+    items: list[DriftItem] = []
+    live_hash = live.canonical_hash()
+    if latest.after_snapshot_hash is not None and live_hash != latest.after_snapshot_hash:
+        detailed = (
+            detect_drift(
+                snapshot_from_tables(*tables, schema=live.schema),
+                live,
+            ).items
+            if tables
+            else ()
+        )
+        if detailed:
+            items.extend(detailed)
+        else:
+            items.append(
+                DriftItem(
+                    kind="snapshot_hash_mismatch",
+                    table="",
+                    detail=(
+                        f"Live DB canonical hash {live_hash[:12]}... differs from last recorded "
+                        f"migration {latest.slug!r} ({latest.after_snapshot_hash[:12]}...)"
+                    ),
+                )
+            )
+    seen_sync = {(it.kind, it.table) for it in items}
+    items.extend(
+        it
+        for it in _wiped_type_table_items(live, tts, target_schema)
+        if (it.kind, it.table) not in seen_sync
+    )
+    return DriftReport(
+        schema=live.schema,
+        items=tuple(items),
+        invalid_indexes=live.invalid_indexes,
+        unvalidated_constraints=live.unvalidated_constraints,
+        has_baseline=True,
+    )
 
 
 def _schemas_from_pending_ops(pending_ops: Sequence[MigrationOp]) -> set[str]:
@@ -76,7 +124,7 @@ def _schemas_from_pending_ops(pending_ops: Sequence[MigrationOp]) -> set[str]:
     for op in pending_ops:
         if isinstance(op, CreateTable) and op.table.schema:
             found.add(op.table.schema)
-        elif isinstance(op, _SCHEMA_BEARING_OPS):
+        elif isinstance(op, CreateSchema):
             found.add(op.schema)
     return found
 
@@ -87,10 +135,8 @@ def resolve_managed_schemas(
     schemas: Sequence[str] | None = None,
     *,
     pending_ops: Sequence[MigrationOp] = (),
-    views: Sequence[type[View]] = (),
-    routines: Sequence[RoutineSpec] = (),
 ) -> tuple[str, ...]:
-    """Resolve explicit managed schemas, or infer them from objects / `pending_ops`."""
+    """Resolve explicit managed schemas, or infer them from tables / `pending_ops`."""
     if schemas is not None:
         resolved = tuple(dict.fromkeys(schemas))
         forbid_reserved_schema(*resolved)
@@ -100,10 +146,6 @@ def resolve_managed_schemas(
         for t in tables
         if not t.__pg_abstract__ and not t.__pg_read_only__ and t.__pg_temp_mode__ is None
     }
-    found.update(v.__pg_schema__ or target_schema for v in views)
-    for routine in routines:
-        if isinstance(routine, SqlFunction):
-            found.update(var.schema for var in routine.variants)
     if not found:
         found = _schemas_from_pending_ops(pending_ops)
     resolved = tuple(sorted(found)) if found else (target_schema,)

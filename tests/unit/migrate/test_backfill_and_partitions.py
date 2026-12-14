@@ -153,7 +153,7 @@ def test_partition_ddl_compilation_create_attach_detach() -> None:
         compile_detach_partition(DoorEvent, "bad", concurrently=True, finalize=True)
 
 
-def test_run_python_non_atomic_and_batched_enum_backfill_compile() -> None:
+def test_run_python_non_atomic_compile() -> None:
     async def _non_tx(pool: pg.Pool) -> None:
         del pool
 
@@ -164,33 +164,3 @@ def test_run_python_non_atomic_and_batched_enum_backfill_compile() -> None:
     assert plan.steps[0].sql is None
     rendered = pgm.render_python_migration(plan)
     assert "atomic=False" in rendered
-
-    bf_op = pgm.op_from_dict(
-        {
-            "op": "backfill_enum_fk",
-            "table": "guest",
-            "fk_col": "species_type_id",
-            "old_col": "species_legacy",
-            "type_table": "species_type",
-            "type_pk": "species_type_id",
-            "batch_size": 500,
-        }
-    )
-    bf_plan = pgm.compile_plan((bf_op,), schema="desk", title="batched_enum")
-    assert len(bf_plan.steps) == 1
-    assert bf_plan.steps[0].transactional is False
-    assert bf_plan.steps[0].sql is None
-
-    bad_bf = pgm.op_from_dict(
-        {
-            "op": "backfill_enum_fk",
-            "table": "guest",
-            "fk_col": "species_type_id",
-            "old_col": "species_legacy",
-            "type_table": "species_type",
-            "type_pk": "species_type_id",
-            "batch_size": 0,
-        }
-    )
-    with pytest.raises(pgm.MigrationError, match="batch_size must be >= 1"):
-        pgm.compile_plan((bad_bf,), schema="desk", title="bad_batch")

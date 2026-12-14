@@ -1,2 +1,0 @@
-expect_migratable = false
-expect_blockers = ["PG_TABLE_INHERITANCE"]

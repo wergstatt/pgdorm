@@ -8,7 +8,6 @@ from pgdorm.migrate import (
     SchemaSnapshot,
     compile_plan,
     diff_snapshots,
-    scaffold_models,
     snapshot_from_tables,
 )
 from tests.test_support.dorm import Dormitory, RatePlan, Region
@@ -167,14 +166,3 @@ def test_diff_and_compile_plan_deferrable_transitions() -> None:
     assert any("ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE" in s for s in imm_sqls)
 
     assert diff_snapshots(snap_def, snap_def) == ()
-
-
-def test_scaffold_models_emits_deferrable_kwargs() -> None:
-    snap = snapshot_from_tables(RatePlan, DeferrableChild, schema="desk")
-    code = scaffold_models(snap).code
-    assert "deferrable=True, initially_deferred=True" in code
-    assert "pg.fk(RatePlan, on_delete=pg.enums.OnDelete.NO_ACTION, deferrable=True)" in code
-    assert "pg.ForeignKey(" in code
-    assert "deferrable=True, initially_deferred=True)" in code
-    assert "deferrable=True)" in code
-    assert "name=" not in code

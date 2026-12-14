@@ -485,9 +485,6 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
         pgm.AnalyzeTable(table="item"),
         pgm.EnableRls(table="item", force=True),
         pgm.CreatePolicy(table="item", name="p_tenant", using_sql="true", with_check_sql="true"),
-        pgm.GrantSchema(
-            schema="aux_schema", role="app_role", scope=pgm.enums.GrantScope.SCHEMA_USAGE
-        ),
         pgm.RunPython(name="backfill_fn", fn=backfill_fn),
         pgm.DropColumn(table="item", column="title"),
         pgm.RenameTable(old_name="item", new_name="archived_item"),

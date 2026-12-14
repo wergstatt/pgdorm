@@ -33,13 +33,12 @@ def test_diff_creates_missing_extensions_first_and_never_drops_them() -> None:
     assert ops[0] == pgm.CreateExtension(name="btree_gist")
     assert [op.op_kind for op in ops].count("create_extension") == 1
 
-    live = pgm.apply_ops(empty, ops)
-    assert live.extensions == ("btree_gist",)
-    assert pgm.diff_snapshots(live, desired) == ()
+    assert pgm.diff_snapshots(desired, desired) == ()
     # Extra live extensions are shared database state: neither dropped nor reported.
     extra = pgm.SchemaSnapshot(
         schema="desk",
-        tables=live.tables,
+        schemas=("desk",),
+        tables=desired.tables,
         extensions=("btree_gist", "plpgsql"),
     )
     assert pgm.diff_snapshots(extra, desired) == ()
@@ -54,12 +53,10 @@ def test_missing_extension_is_reported_as_drift() -> None:
     assert pgm.detect_drift(recorded, extra).in_sync
 
 
-def test_extensions_round_trip_and_survive_table_ops() -> None:
+def test_extensions_round_trip() -> None:
     snap = pgm.snapshot_from_tables(Room, RoomAssignment, schema="s")
     assert pgm.SchemaSnapshot.from_dict(snap.to_dict()).extensions == ("btree_gist",)
     assert pgm.SchemaSnapshot.from_dict({"schema": "s", "tables": {}}).extensions == ()
-    dropped = pgm.apply_ops(snap, (pgm.DropTable(table="desk.room_assignment"),))
-    assert dropped.extensions == ("btree_gist",)
 
 
 def test_create_extension_compiles_and_renders() -> None:

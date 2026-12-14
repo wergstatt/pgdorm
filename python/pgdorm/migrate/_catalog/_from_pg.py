@@ -18,7 +18,6 @@ from pgdorm.migrate._catalog._models import (
     PolicySnapshot,
     TableSnapshot,
     TemporalSnapshot,
-    TriggerSnapshot,
     UniqueSnapshot,
     normalize_sql_expr,
 )
@@ -33,7 +32,6 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgPartitionedTable,
     PgPolicy,
     PgRoles,
-    PgTrigger,
     PgType,
 )
 from pgdorm.migrate._catalog._pooler import (
@@ -42,13 +40,11 @@ from pgdorm.migrate._catalog._pooler import (
     build_table_columns,
     catalog_pipeline,
     decode_confdeltype,
-    extract_comments,
     index_constraints,
 )
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
-from pgdorm.migrate._catalog._view_deps import build_view_deps_query, parse_view_deps
 from pgdorm.model import AnyTable
-from pgdorm.query import ResultRow, cast, func, lit, select
+from pgdorm.query import ResultRow, cast, func, select
 from pgdorm.runtime import PipeHandle, Pool, Transaction
 
 __all__ = ["introspect_schema", "introspect_schemas", "strip_check_wrapper"]
@@ -118,7 +114,6 @@ class _CatalogLookup:
     part_by_rel: Mapping[int, tuple[str, list[int]]]
     user_type_nsp: Mapping[int, str]
     live_seeds: Mapping[tuple[str, str], tuple[tuple[str, str], ...]]
-    tbl_comments: Mapping[int, str | None]
     policies_by_rel: Mapping[int, tuple[PolicySnapshot, ...]]
 
 
@@ -230,7 +225,6 @@ def _build_table_snapshot(
         partition_by=part_spec,
         type_seeds=lookup.live_seeds.get((rel.schema, rel.relname), ()),
         unlogged=(rel.relpersistence == "u"),
-        comment=lookup.tbl_comments.get(rel.oid),
         rls_enabled=rel.rls_enabled,
         rls_forced=rel.rls_forced,
         policies=lookup.policies_by_rel.get(rel.oid, ()),
@@ -292,23 +286,6 @@ def _match_type_tables(
     ]
 
 
-def _build_triggers(
-    trg_rows: Sequence[ResultRow], rel_name_by_oid: Mapping[int, tuple[str, str]]
-) -> tuple[TriggerSnapshot, ...]:
-    out: list[TriggerSnapshot] = []
-    for row in trg_rows:
-        schema, tbl_name = rel_name_by_oid[as_int(row[0])]
-        out.append(
-            TriggerSnapshot(
-                schema=schema,
-                table=tbl_name,
-                name=str(row[1]),
-                definition=str(row[2] or ""),
-            )
-        )
-    return tuple(sorted(out, key=lambda tr: tr.key))
-
-
 async def _resolve_policy_roles(
     conn: Pool | Transaction, rows: Sequence[ResultRow]
 ) -> dict[int, str]:
@@ -355,7 +332,7 @@ async def _introspect_target_schemas(
     if not schemas:  # pragma: no cover
         return SchemaSnapshot(schema=default_schema, schemas=(), tables={})
 
-    # Pass 1 (1 RTT): namespaces, tables, views, routines, and extension owners across all schemas.
+    # Pass 1 (1 RTT): namespaces, tables, and extension owners across all schemas.
     disc = await fetch_schemas_rels_and_exts(conn, schemas)
     if multi_schema and not disc.existing:
         return SchemaSnapshot(schema=default_schema, schemas=(), tables={}, extensions=())
@@ -368,8 +345,6 @@ async def _introspect_target_schemas(
             schemas=existing_schemas,
             tables={},
             extensions=disc.extensions,
-            functions=disc.functions,
-            views=disc.views,
         )
 
     table_oids = [r.oid for r in target_rels]
@@ -397,7 +372,6 @@ async def _introspect_target_schemas(
                 PgAttribute.attgenerated,
                 PgAttribute.atttypid,
                 PgAttribute.attndims,
-                func("pg_catalog.col_description", PgAttribute.attrelid, PgAttribute.attnum),
             )
             .where(
                 PgAttribute.attrelid.in_any(table_oids)
@@ -405,20 +379,6 @@ async def _introspect_target_schemas(
                 & (PgAttribute.attisdropped == _FALSE)
             )
             .order_by(PgAttribute.attrelid.asc(), PgAttribute.attnum.asc())
-        )
-        h_tbl_comments = pipe.add(
-            select(PgClass)
-            .columns(PgClass.oid, func("pg_catalog.obj_description", PgClass.oid, lit("pg_class")))
-            .where(PgClass.oid.in_any(table_oids))
-        )
-        h_schema_comment = (
-            pipe.add(
-                select(PgNamespace)
-                .columns(func("pg_catalog.obj_description", PgNamespace.oid, lit("pg_namespace")))
-                .where(PgNamespace.nspname == default_schema)
-            )
-            if not multi_schema
-            else None
         )
         h_defs = pipe.add(
             select(PgAttrdef)
@@ -486,7 +446,6 @@ async def _introspect_target_schemas(
             )
             .where(PgPartitionedTable.partrelid.in_any(table_oids))
         )
-        h_vdeps = pipe.add(build_view_deps_query(table_oids))
         h_user_types = pipe.add(
             select(PgType)
             .columns(PgType.oid, PgNamespace.nspname)
@@ -507,16 +466,6 @@ async def _introspect_target_schemas(
             .where(PgPolicy.polrelid.in_any(table_oids))
             .order_by(PgPolicy.polname.asc())
         )
-        h_triggers = pipe.add(
-            select(PgTrigger)
-            .columns(
-                PgTrigger.tgrelid,
-                PgTrigger.tgname,
-                func("pg_catalog.pg_get_triggerdef", PgTrigger.oid),
-            )
-            .where(PgTrigger.tgrelid.in_any(table_oids) & (PgTrigger.tgisinternal == _FALSE))
-            .order_by(PgTrigger.tgrelid.asc(), PgTrigger.tgname.asc())
-        )
         for key, tbl in matched_tts:
             pk_c = tbl.__pg_columns__[f"{tbl.__pg_table__}_id"]
             cd_c = tbl.__pg_columns__["code"]
@@ -532,9 +481,6 @@ async def _introspect_target_schemas(
 
     pk_order, pk_names, nn_by_col, cons_by_rel, con_idx_oids = index_constraints(con_rows)
     idxs_by_rel, nnd_by_idx_oid = index_rows_by_rel(h_idxs.all(), con_idx_oids, disc.ext_owners)
-    tbl_comments, schema_comment = extract_comments(
-        h_tbl_comments.all(), h_schema_comment.all() if h_schema_comment is not None else ()
-    )
     lookup = _CatalogLookup(
         attrs_by_rel=attrs_by_rel,
         attname_by_rel=attname_by_rel,
@@ -551,7 +497,6 @@ async def _introspect_target_schemas(
         live_seeds={
             key: tuple(sorted((str(r[0]), str(r[1])) for r in h.all())) for key, h in seed_handles
         },
-        tbl_comments=tbl_comments,
         policies_by_rel=_collect_policies(pol_rows, role_names),
     )
     tables = {
@@ -564,12 +509,7 @@ async def _introspect_target_schemas(
         schema=default_schema,
         schemas=existing_schemas,
         tables=tables,
-        view_dependencies=parse_view_deps(h_vdeps.all(), rel_name_by_oid, attname_by_rel),
         extensions=disc.extensions,
-        schema_comment=schema_comment,
-        functions=disc.functions,
-        views=disc.views,
-        triggers=_build_triggers(h_triggers.all(), rel_name_by_oid),
     )
 
 

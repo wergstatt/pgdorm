@@ -1,6 +1,7 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from graphlib import CycleError, TopologicalSorter
 from typing import Protocol
 
 from pgdorm.migrate._catalog import (
@@ -13,21 +14,11 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     TableSnapshot,
     clamp_pg_ident,
-    extract_default_func_names,
     normalize_sql_sig,
-)
-from pgdorm.migrate._plan._diff_objects import (
-    diff_new_tables,
-    diff_programmable_objects,
-    diff_table_comments,
-    diff_table_indexes,
-    diff_table_seeds,
-    topo_sort_tables,
 )
 from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
-    AddColumnIdentity,
     AddForeignKey,
     AddPrimaryKey,
     AddTemporalConstraint,
@@ -35,28 +26,27 @@ from pgdorm.migrate._plan._ops import (
     AlterColumnExpression,
     AlterColumnType,
     AlterConstraintEnforced,
-    CreateOrReplaceFunction,
+    CreateIndex,
     CreateSchema,
     CreateTable,
     DropColumn,
     DropColumnDefault,
-    DropColumnIdentity,
     DropConstraint,
     DropIndex,
     DropNotNull,
     DropTable,
     MigrationOp,
     RenameConstraint,
+    RenameIndex,
     SetColumnDefault,
-    SetComment,
     SetNotNull,
-    SetTablePersistence,
+    SyncTypeTable,
     ValidateConstraint,
     op_target_table,
 )
-from pgdorm.migrate._plan._ops_misc import extension_ops
+from pgdorm.migrate._plan._ops_misc import build_sync_type_table_diff, extension_ops
 from pgdorm.migrate._plan._order import expr_referenced_columns, order_ops_by_dependencies
-from pgdorm.migrate.enums import CommentPolicy, ConstraintKind
+from pgdorm.migrate.enums import ConstraintKind
 from pgdorm.model import auto_pk_ident
 
 
@@ -84,25 +74,18 @@ def detect_potential_renames(
     return tuple(hints)
 
 
-def _diff_column_identity_and_default(
+def _diff_column_default(
     tname: str, old: ColumnSnapshot, col: ColumnSnapshot, cmp_col: ColumnSnapshot
 ) -> list[MigrationOp]:
     if col.server_managed and not col.identity and col.default_sql is None:
         return []
-    ops: list[MigrationOp] = []
-    if not old.identity and col.identity:
-        if old.default_sql is not None:
-            ops.append(DropColumnDefault(table=tname, column=col.name))
-        ops.append(AddColumnIdentity(table=tname, column=col.name))
-    elif old.identity and not col.identity:
-        ops.append(DropColumnIdentity(table=tname, column=col.name))
     if old.default_sql != cmp_col.default_sql and not col.identity and col.generated_expr is None:
-        ops.append(
+        return [
             DropColumnDefault(table=tname, column=col.name)
             if col.default_sql is None
             else SetColumnDefault(table=tname, column=col.name, default_sql=col.default_sql)
-        )
-    return ops
+        ]
+    return []
 
 
 def _diff_generated_column(
@@ -217,7 +200,7 @@ def _diff_existing_column(
                 table=tname, column=col.name, old_type=old.pg_type, new_type=col.pg_type
             )
         )
-    ops.extend(_diff_column_identity_and_default(tname, old, col, cmp_col))
+    ops.extend(_diff_column_default(tname, old, col, cmp_col))
     ops.extend(_diff_column_nullability(tname, old, col))
     return ops
 
@@ -269,6 +252,16 @@ def diff_table_columns(
 
 
 type _FkSig = tuple[tuple[str, ...], str, str, tuple[str, ...], str | None, bool, bool]
+type _IdxSig = tuple[
+    tuple[str, ...],
+    tuple[str, ...],
+    bool,
+    bool,
+    str | None,
+    str,
+    str | None,
+    tuple[str | None, ...],
+]
 
 
 def _fk_sig(fk: FkSnapshot, default_schema: str) -> _FkSig:
@@ -285,6 +278,130 @@ def _fk_sig(fk: FkSnapshot, default_schema: str) -> _FkSig:
 
 def _check_sig(chk: CheckSnapshot) -> str:
     return normalize_sql_sig(chk.expr_sql) or chk.expr_sql
+
+
+def _index_sig(idx: IndexSnapshot) -> _IdxSig:
+    exprs = tuple(normalize_sql_sig(e) for e in idx.exprs)
+    cols = tuple(
+        "" if (i < len(exprs) and exprs[i] is not None) else c for i, c in enumerate(idx.columns)
+    )
+    return (
+        cols,
+        idx.column_orders,
+        idx.unique,
+        idx.nulls_not_distinct,
+        normalize_sql_sig(idx.where_sql),
+        idx.using.lower(),
+        idx.opclass,
+        exprs,
+    )
+
+
+def _pk_col_for_type_table(tbl: TableSnapshot) -> tuple[str, str] | None:
+    pks = [c for c in tbl.columns if c.primary_key]
+    return (pks[0].name, pks[0].pg_type) if len(pks) == 1 else None  # pragma: no branch
+
+
+def _build_fk_dep_graph(
+    names: list[str], tables: dict[str, TableSnapshot], schema: str
+) -> tuple[dict[str, set[str]], dict[tuple[str, str], list[str]]]:
+    key_by_pair = {(tables[n].schema or schema, tables[n].name): n for n in names}
+    deps: dict[str, set[str]] = {n: set() for n in names}
+    fk_by_dep: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for name in names:
+        tbl = tables[name]
+        t_schema = tbl.schema or schema
+        for fk in tbl.foreign_keys:
+            ref_key = key_by_pair.get((fk.ref_schema or t_schema, fk.ref_table))
+            if ref_key is not None and ref_key != name:
+                deps[name].add(ref_key)
+                fk_by_dep[(name, ref_key)].append(fk.name)
+    return deps, fk_by_dep
+
+
+def topo_sort_tables(
+    tables: dict[str, TableSnapshot], *, schema: str
+) -> tuple[list[str], dict[str, tuple[str, ...]]]:
+    names = sorted(tables)
+    deps, fk_by_dep = _build_fk_dep_graph(names, tables, schema)
+    deferred_fks: dict[str, list[str]] = defaultdict(list)
+    while True:
+        sorter: TopologicalSorter[str] = TopologicalSorter({n: sorted(deps[n]) for n in names})
+        try:
+            sorter.prepare()
+            break
+        except CycleError as exc:
+            path: list[str] = list(exc.args[1])
+            cycle = set(path[path.index(path[-1]) : -1])
+            pick = min(cycle)
+            for dep in sorted(deps[pick] & cycle):
+                deferred_fks[pick].extend(fk_by_dep[(pick, dep)])
+                deps[pick].remove(dep)
+    ordered: list[str] = []
+    while sorter.is_active():
+        ready = sorted(sorter.get_ready())
+        ordered.extend(ready)
+        sorter.done(*ready)
+    return ordered, {k: tuple(sorted(set(v))) for k, v in deferred_fks.items()}
+
+
+def diff_new_tables(new_map: dict[str, TableSnapshot], *, schema: str) -> list[MigrationOp]:
+    ops: list[MigrationOp] = []
+    create_order, deferred_map = topo_sort_tables(new_map, schema=schema)
+    deferred_ops: list[AddForeignKey] = []
+    for tname in create_order:
+        tbl = new_map[tname]
+        defer_names = deferred_map.get(tname, ())
+        ops.append(CreateTable(table=tbl, defer_fks=defer_names))
+        if defer_names:
+            defer_set = set(defer_names)
+            deferred_ops.extend(
+                AddForeignKey(table=tbl.name, schema=tbl.schema, fk=fk)
+                for fk in tbl.foreign_keys
+                if fk.name in defer_set
+            )
+        if (
+            tbl.type_seeds and (pk_info := _pk_col_for_type_table(tbl)) is not None
+        ):  # pragma: no branch
+            ops.append(
+                SyncTypeTable(
+                    table=tbl.name,
+                    schema=tbl.schema,
+                    pk_column=pk_info[0],
+                    pk_pg_type=pk_info[1],
+                    seeds=tbl.type_seeds,
+                )
+            )
+    ops.extend(deferred_ops)
+    return ops
+
+
+def diff_table_indexes(
+    tname: str,
+    cur_valid_indexes: list[IndexSnapshot],
+    des: TableSnapshot,
+    *,
+    dropped_col_names: set[str],
+    is_part: bool,
+    canon_des: TableSnapshot | None = None,
+) -> list[MigrationOp]:
+    ops: list[MigrationOp] = []
+    des_by_name = {i.name: i for i in des.indexes}
+    cmp_indexes = canon_des.indexes if canon_des is not None else des.indexes
+    cur_idx_by_sig = {_index_sig(i): i for i in cur_valid_indexes}
+    des_idx_by_sig = {_index_sig(i): des_by_name.get(i.name, i) for i in cmp_indexes}
+    for sig, idx in cur_idx_by_sig.items():
+        if sig not in des_idx_by_sig:
+            if not (set(idx.columns) & dropped_col_names):
+                ops.append(DropIndex(table=tname, name=idx.name, partitioned=is_part))
+        elif idx.name != (des_name := des_idx_by_sig[sig].name):
+            ops.append(RenameIndex(table=tname, old_name=idx.name, new_name=des_name))
+    ops.extend(
+        CreateIndex(table=tname, index=idx, partitioned=is_part)
+        for sig, idx in des_idx_by_sig.items()
+        if sig not in cur_idx_by_sig
+    )
+    return ops
 
 
 def _rename_and_validate(
@@ -512,13 +629,10 @@ def _diff_existing_table(
     *,
     schema: str,
     canon_des: TableSnapshot | None = None,
-    comment_policy: CommentPolicy = CommentPolicy.IGNORE_UNDECLARED,
 ) -> list[MigrationOp]:
     if cur.partition_by != des.partition_by:
         return [DropTable(table=tname), CreateTable(table=des)]
     ops: list[MigrationOp] = []
-    if cur.unlogged != des.unlogged:
-        ops.append(SetTablePersistence(table=tname, unlogged=des.unlogged))
     is_part = des.partition_by is not None
     des_cols = des.column_map()
 
@@ -548,39 +662,12 @@ def _diff_existing_table(
     ops.extend(
         DropColumn(table=tname, column=c.name) for c in cur.columns if c.name not in des_cols
     )
-    ops.extend(diff_table_seeds(tname, cur, des))
-    ops.extend(diff_table_comments(tname, cur, des, comment_policy=comment_policy))
+    ops.extend(
+        build_sync_type_table_diff(
+            tname, cur.type_seeds, des.type_seeds, _pk_col_for_type_table(des)
+        )
+    )
     return ops
-
-
-def _table_index_func_names(desired: SchemaSnapshot) -> frozenset[str]:
-    names: set[str] = set()
-    for tbl in desired.tables.values():
-        for idx in tbl.indexes:
-            for expr in idx.exprs:
-                if expr:
-                    names.update(
-                        f"{sch}.{fn}" if sch else fn for sch, fn in extract_default_func_names(expr)
-                    )
-    return frozenset(names)
-
-
-def _split_pre_table_functions(
-    post_prog_ops: Sequence[MigrationOp], desired: SchemaSnapshot
-) -> tuple[list[MigrationOp], list[MigrationOp]]:
-    idx_fns = _table_index_func_names(desired)
-    if not idx_fns:
-        return [], list(post_prog_ops)
-    pre: list[MigrationOp] = []
-    rest: list[MigrationOp] = []
-    for op in post_prog_ops:
-        if isinstance(op, CreateOrReplaceFunction) and (
-            op.name.lower() in idx_fns or f"{op.schema.lower()}.{op.name.lower()}" in idx_fns
-        ):
-            pre.append(op)
-        else:
-            rest.append(op)
-    return pre, rest
 
 
 def diff_snapshots(
@@ -588,7 +675,6 @@ def diff_snapshots(
     desired: SchemaSnapshot,
     *,
     canonical_desired: SchemaSnapshot | None = None,
-    comment_policy: CommentPolicy = CommentPolicy.IGNORE_UNDECLARED,
 ) -> tuple[MigrationOp, ...]:
     """Compute ordered declarative `MigrationOp`s transforming `current` into `desired`."""
     existing_schemas = set(current.schemas) | {
@@ -606,23 +692,8 @@ def diff_snapshots(
     dropped_table_names = sorted(set(current.tables) - set(desired.tables))
     shared_table_names = sorted(set(desired.tables) & set(current.tables))
 
-    if desired.schema_comment != current.schema_comment and (
-        desired.schema_comment is not None or comment_policy is CommentPolicy.MANAGE
-    ):
-        ops.append(SetComment(kind="schema", comment=desired.schema_comment))
-
-    pre_prog_drops, post_prog_ops = diff_programmable_objects(
-        current, desired, canonical_desired=canonical_desired
-    )
-    pre_table_fns, post_prog_ops = _split_pre_table_functions(post_prog_ops, desired)
-    ops.extend(pre_table_fns)
-
     if new_table_names:
         ops.extend(diff_new_tables({n: desired.tables[n] for n in new_table_names}, schema=schema))
-        for n in new_table_names:
-            ops.extend(
-                diff_table_comments(n, None, desired.tables[n], comment_policy=comment_policy)
-            )
 
     for tname in shared_table_names:
         canon_tbl = canonical_desired.tables[tname] if canonical_desired is not None else None
@@ -634,11 +705,9 @@ def diff_snapshots(
                 des,
                 schema=des.schema or schema,
                 canon_des=canon_tbl,
-                comment_policy=comment_policy,
             )
         )
 
-    ops.extend(pre_prog_drops)
     if dropped_table_names:
         drop_order, _ = topo_sort_tables(
             {n: current.tables[n] for n in dropped_table_names}, schema=schema
@@ -647,7 +716,6 @@ def diff_snapshots(
             dtbl = current.tables[tname]
             ops.append(DropTable(table=dtbl.name, schema=dtbl.schema))
 
-    ops.extend(post_prog_ops)
     return tuple(order_ops_by_dependencies(ops, schema=schema, current=current))
 
 

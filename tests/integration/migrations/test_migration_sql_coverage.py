@@ -89,7 +89,7 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
     await pgm.sync_schema(pg_db, (Region, SpeciesType), title="cov_seed")
     seed_latest = await pgm_exec.latest_applied(pg_db, target_schema=pg_db.schema)
     assert seed_latest is not None
-    seed_parent = seed_latest[0].version
+    seed_parent = seed_latest.version
 
     snap = pgm_catalog.snapshot_from_tables(Region, SpeciesType, schema=pg_db.schema)
     empty_plan = pgm.MigrationPlan(
@@ -113,8 +113,6 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
                 target_schema=f"{pg_db.schema}_other",
                 migration_status_type_id=pgm_exec.MigrationStatus.APPLIED,
                 migration_mode_type_id=pgm_exec.MigrationMode.SYNC,
-                ops_json=[],
-                schema_snapshot={},
                 finished_at=now_utc,
                 duration_ms=1,
             )
@@ -133,8 +131,6 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
                     target_schema=pg_db.schema,
                     migration_status_type_id=pgm_exec.MigrationStatus.RUNNING,
                     migration_mode_type_id=pgm_exec.MigrationMode.SYNC,
-                    ops_json=[],
-                    schema_snapshot={},
                     lease_expires_at=None,
                 )
             )
@@ -293,10 +289,10 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(pg_db: Tes
                 await tx._rust.execute_ddl(step.action.ddl)
 
         with SqlCoverageRecorder(sources=("pgdorm.migrate",)) as cov:
-            audit_report = await pgm.audit_schema(pg_db, schema=pg_db.schema)
+            cross_fks = await pgm_catalog.find_live_cross_boundary_fks(pg_db, (pg_db.schema,))
 
-        blocker_codes = {b.code for b in audit_report.blockers}
-        assert {"CROSS_SCHEMA_FK_OUTWARD", "CROSS_SCHEMA_FK_INWARD"}.issubset(blocker_codes)
+        directions = {fk.direction for fk in cross_fks}
+        assert {"outward", "inward"}.issubset(directions)
         report = cov.report()
         assert report.probe_error_queries == ()
         assert report.unacknowledged_unprobeable_queries == ()

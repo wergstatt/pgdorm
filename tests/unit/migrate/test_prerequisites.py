@@ -113,58 +113,20 @@ def test_pk_and_scalar_default_validation() -> None:
     with pytest.raises(pg.SchemaLintError, match=r"pg\.pk"):
         pg.pk(default=bad)
 
-    # Legacy SERIAL PK migrates to identity by default; kept server defaults use server_managed=True
-    legacy = pgm.SchemaSnapshot(
-        schema="public",
-        tables={
-            "widget": pgm.TableSnapshot(
-                name="widget",
-                columns=(
-                    pgm.ColumnSnapshot(
-                        name="widget_id",
-                        pg_type="bigint",
-                        primary_key=True,
-                        default_sql="nextval('widget_id_seq'::regclass)",
-                    ),
-                    pgm.ColumnSnapshot(name="meta", pg_type="jsonb", default_sql="'{}'::jsonb"),
-                    pgm.ColumnSnapshot(name="arr", pg_type="jsonb", default_sql="'[]'::jsonb"),
-                    pgm.ColumnSnapshot(name="tags", pg_type="text[]", default_sql="'{}'::text[]"),
-                ),
-                primary_key_columns=("widget_id",),
-            )
-        },
-    )
-    code = pgm.scaffold_models(legacy).code
-    assert "pg.pk(default=pg.identity())" in code
-    assert "default={}" in code
-    assert "default=[]" in code
-    kept = pgm.scaffold_models(
-        legacy,
-        adoption=pgm.AdoptionMap(
-            tables={"widget": pgm.TableMapping(target="widget", migrate_serial_to_identity=False)}
-        ),
-    ).code
-    assert "pg.pk(server_managed=True)" in kept
 
-
-def test_add_primary_key_restart_identity_unmanaged_index_and_serial_to_identity() -> None:
+def test_add_primary_key_and_unmanaged_index() -> None:
     expected_pk = auto_pk_ident("demo_item", ("demo_item_id",))
     pk_op = pgm.AddPrimaryKey(table="demo_item", name=expected_pk, columns=("demo_item_id",))
     pk_op_str = pgm.AddPrimaryKey(table="demo_item", name="pk_custom", columns=("demo_item_id",))
-    rst_op = pgm.RestartIdentity(table="demo_item", column="demo_item_id", start_with=42)
-    rst_op_str = pgm.RestartIdentity(table="demo_item", column="demo_item_id", start_with=7)
 
-    plan = pgm.compile_plan((pk_op, pk_op_str, rst_op, rst_op_str), schema="app")
+    plan = pgm.compile_plan((pk_op, pk_op_str), schema="app")
     sqls = [s.sql for s in plan.steps]
     assert sqls == [
         f"ALTER TABLE app.demo_item\n  ADD CONSTRAINT {expected_pk} PRIMARY KEY (demo_item_id)",
         "ALTER TABLE app.demo_item\n  ADD CONSTRAINT pk_custom PRIMARY KEY (demo_item_id)",
-        "ALTER TABLE app.demo_item\n  ALTER COLUMN demo_item_id RESTART WITH 42",
-        "ALTER TABLE app.demo_item\n  ALTER COLUMN demo_item_id RESTART WITH 7",
     ]
     rendered = pgm.render_python_migration(plan, var_name="M_TEST")
     assert "pgm.AddPrimaryKey(" in rendered
-    assert "pgm.RestartIdentity(" in rendered
 
     # Unmanaged indexes serialize cleanly and are never dropped by diff_snapshots.
     unmanaged = pgm.UnmanagedIndexSnapshot(
@@ -180,8 +142,7 @@ def test_add_primary_key_restart_identity_unmanaged_index_and_serial_to_identity
                 name="demo_item_id",
                 pg_type="bigint",
                 primary_key=True,
-                identity=False,
-                default_sql="nextval('demo_item_id_seq'::regclass)",
+                identity=True,
             ),
         ),
         unmanaged_indexes=(unmanaged,),
@@ -205,5 +166,4 @@ def test_add_primary_key_restart_identity_unmanaged_index_and_serial_to_identity
         pgm.SchemaSnapshot(schema="app", tables={"demo_item": cur_tbl}),
         pgm.SchemaSnapshot(schema="app", tables={"demo_item": des_tbl}),
     )
-    # DropColumnDefault MUST precede AddColumnIdentity, and unmanaged GIN index is NOT dropped.
-    assert [op.op_kind for op in ops] == ["drop_column_default", "add_column_identity"]
+    assert ops == ()
