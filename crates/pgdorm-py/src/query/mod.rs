@@ -12,8 +12,8 @@ use crate::convert::{extract_pg_type, py_to_value};
 use crate::expr::PyExpr;
 use crate::schema::{parse_table_def, PyTableIrSpec};
 use compose::{
-    build_cti_insert, build_insert_subtype, build_merge, build_set_op, build_with_ctes,
-    map_order_by, parse_on_conflict, parse_returning_items, parse_update_sets,
+    build_merge, build_set_op, build_with_ctes, map_order_by, parse_on_conflict,
+    parse_returning_items, parse_update_sets,
 };
 pub use coverage::{AttachedProbe, PyBranchSpec, PyCoverageProbe, PyCoverageSchemaSpec};
 use insert_select::{build_insert_many, parse_insert_values};
@@ -30,9 +30,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use specs::{
-    parse_row_lock, PyCteDefSpec, PyCtiInsertSpec, PyInsertFromSelectSpec, PyInsertManySpec,
-    PyInsertSpec, PyInsertSubtypeSpec, PyMergeSpec, PyOrderBySpec, PyReturningSpec, PySelectSpec,
-    PyUpdateSpec,
+    parse_row_lock, PyCteDefSpec, PyInsertFromSelectSpec, PyInsertManySpec, PyInsertSpec,
+    PyMergeSpec, PyOrderBySpec, PyReturningSpec, PySelectSpec, PyUpdateSpec,
 };
 
 #[pyclass(name = "RustCompiledQuery", frozen, from_py_object)]
@@ -372,16 +371,6 @@ impl PyCompiledQuery {
         tag: Option<String>,
     ) -> PyResult<Self> {
         build_with_ctes(ctes, main, tag)
-    }
-
-    #[staticmethod]
-    fn compile_cti_insert<'py>(spec: PyCtiInsertSpec<'py>) -> PyResult<Self> {
-        build_cti_insert(spec)
-    }
-
-    #[staticmethod]
-    fn compile_insert_subtype<'py>(spec: PyInsertSubtypeSpec<'py>) -> PyResult<Self> {
-        build_insert_subtype(spec)
     }
 
     fn with_result_formats(&self, formats: Vec<i16>) -> Self {

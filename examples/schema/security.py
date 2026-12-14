@@ -10,7 +10,7 @@ from schema.ops import Room
 
 class DoorEvent(SecurityTable):
     door_event_id: Col[int] = pg.pk()
-    scanned_at: Col[datetime] = pg.pk()
+    scanned_at: Col[datetime] = pg.partition_key()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.RESTRICT)
     badge_code: Col[str]
@@ -26,28 +26,11 @@ class DoorEvent(SecurityTable):
 
 
 class SecurityShift(SecurityTable):
-    """A security-desk shift; once `closed_at` is set, desk logs cannot cite its `shift_code`."""
+    """A security-desk shift; once `closed_at` is set, desk logs should not cite its code."""
 
     security_shift_id: Col[int] = pg.pk()
     shift_code: Col[Code] = pg.col(unique=True)
     closed_at: Col[datetime | None] = pg.col(default=None)
-
-
-@pg.trigger_function(schema="security")
-def closed_shift_guard(tg: pg.TriggerContext[SecurityDeskLog]) -> pg.plpgsql.Body:
-    closed_shift = pg.select(SecurityShift).where(
-        (SecurityShift.shift_code == tg.new.shift_code) & SecurityShift.closed_at.is_not_null()
-    )
-    return pg.plpgsql.block(
-        pg.plpgsql.if_(
-            pg.exists(closed_shift),
-            pg.plpgsql.raise_exception(
-                "cannot log against a closed security shift",
-                errcode="restrict_violation",
-            ),
-        ),
-        pg.plpgsql.return_(tg.new),
-    )
 
 
 class SecurityDeskLog(SecurityTable, abstract=True):
@@ -56,21 +39,10 @@ class SecurityDeskLog(SecurityTable, abstract=True):
     logged_by: Col[str]
     shift_code: Col[Code]
 
-    @classmethod
-    def __triggers__(cls) -> tuple[pg.Trigger, ...]:
-        return (
-            pg.Trigger(
-                fn=closed_shift_guard,
-                timing=pg.enums.TriggerTiming.BEFORE,
-                events=(pg.enums.TriggerEvent.INSERT, pg.enums.TriggerEvent.UPDATE),
-                for_each=pg.enums.TriggerLevel.ROW,
-            ),
-        )
-
 
 class SecurityAlert(SecurityDeskLog):
     security_alert_id: Col[int] = pg.pk()
-    wing: Col[Code] = pg.pk()
+    wing: Col[Code] = pg.partition_key()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     message: Col[str]
 
@@ -81,19 +53,12 @@ class SecurityAlert(SecurityDeskLog):
 
 class KeycardIssue(SecurityDeskLog):
     keycard_issue_id: Col[int] = pg.pk()
-    guest_id: Col[int] = pg.pk()
+    guest_id: Col[int] = pg.partition_key(Guest, on_delete=pg.enums.OnDelete.CASCADE)
     badge_code: Col[str]
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.PartitionBy.hash(cls.guest_id),
-            pg.ForeignKey(
-                local_refs=(cls.guest_id,),
-                ref_cols=(Guest.guest_id,),
-                on_delete=pg.enums.OnDelete.CASCADE,
-            ),
-        )
+        return (pg.PartitionBy.hash(cls.guest_id),)
 
 
 class DoorEventDefault(SecurityTable, read_only=True):

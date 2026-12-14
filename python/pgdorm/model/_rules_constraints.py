@@ -24,12 +24,9 @@ from pgdorm.model._constraints import (
     Index,
     IndexColArg,
     InheritanceInfo,
-    LegacyIndexExpr,
     PartitionBy,
-    PrimaryKey,
     SetNull,
     TableConstraint,
-    TemporalPrimaryKey,
     TemporalUnique,
     Unique,
     _IndexOrder,
@@ -399,7 +396,6 @@ class InheritanceTableCls[TableClsT: TableRef](SchemaTableCls, Protocol):
     __pg_variants__: dict[Enum, TableClsT]
     __pg_variant_own_cols__: dict[Enum, tuple[str, ...]]
     __pg_variant_required_cols__: dict[Enum, tuple[str, ...]]
-    __pg_cti_variants__: dict[Enum, TableClsT]
 
 
 def _resolve_foreign_key_constraint(
@@ -476,8 +472,6 @@ def _resolve_index_col(
                 canonical_index_order(desc=d, nulls_first=nf, nulls_last=nl),
                 None,
             )
-        case LegacyIndexExpr(expr_sql=sql, order=order):
-            return (_expr_slug(sql), order, sql)
         case ExprBase():
             sql = item._rust.to_ddl_sql()
             return (_expr_slug(sql), IndexOrder.ASC, sql)
@@ -540,19 +534,6 @@ def _resolve_index_constraint(
     )
 
 
-def _apply_primary_key(
-    refs: tuple[ColRefArg, ...],
-    columns: dict[str, ColBase],
-    resolve_ref: Callable[[ColRefArg], str],
-    explicit_pk_order: list[str],
-) -> None:
-    for ref in refs:
-        cname = resolve_ref(ref)
-        columns[cname].primary_key = True
-        if cname not in explicit_pk_order:
-            explicit_pk_order.append(cname)
-
-
 def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order: list[str]) -> None:
     def _resolve_ref(ref: ColRefArg) -> str:
         return resolve_col_ref(cls.__name__, ref, columns)
@@ -567,11 +548,8 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
     )
     resolved_uniques: list[ResolvedUnique] = []
     resolved_temporal: list[ResolvedTemporal] = []
-    explicit_pk_order: list[str] = []
     for constraint in invoke_table_hook(cls, "__constraints__", cls.__constraints__):
         match constraint:
-            case PrimaryKey(col_refs=refs):
-                _apply_primary_key(refs, columns, _resolve_ref, explicit_pk_order)
             case Unique(col_refs=refs, nulls=u_nulls):
                 ucols = tuple(_resolve_ref(r) for r in refs)
                 nnd = validate_unique_nulls(
@@ -603,17 +581,16 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
                 assert rfk.name is not None
                 _reg(rfk.name)
                 resolved_fks.append(rfk)
-            case TemporalPrimaryKey(col_refs=refs) | TemporalUnique(col_refs=refs):
+            case TemporalUnique(col_refs=refs):
                 names = tuple(_resolve_ref(ref) for ref in refs)
-                is_pk = isinstance(constraint, TemporalPrimaryKey)
-                t_name = auto_temporal_ident(cls.__pg_table__, names[:-1], names[-1], is_pk=is_pk)
+                t_name = auto_temporal_ident(cls.__pg_table__, names[:-1], names[-1], is_pk=False)
                 _reg(t_name)
                 resolved_temporal.append(
                     ResolvedTemporal(
                         name=t_name,
                         columns=names[:-1],
                         range_column=names[-1],
-                        is_primary_key=is_pk,
+                        is_primary_key=False,
                     )
                 )
             case PartitionBy():
@@ -623,11 +600,7 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
             case _:
                 raise TypeError(f"Unsupported constraint: {constraint!r}")
 
-    pk_order = (
-        tuple(explicit_pk_order)
-        if explicit_pk_order
-        else tuple(n for n in order if columns[n].primary_key)
-    )
+    pk_order = tuple(n for n in order if columns[n].primary_key)
     resolved_fks.extend(
         resolve_self_fks(
             cls,
@@ -717,9 +690,6 @@ def _maybe_auto_type_table_fk[TableClsT: TableRef](
     )
 
 
-_INT_PK_PG_TYPES: frozenset[str] = frozenset({"int2", "int4", "int8"})
-
-
 def _maybe_default_pk_identity[TableClsT: TableRef](
     cls: InheritanceTableCls[TableClsT],
     field_name: str,
@@ -728,19 +698,31 @@ def _maybe_default_pk_identity[TableClsT: TableRef](
 ) -> _FieldSpec:
     if (
         spec.primary_key
+        and not spec.partition_key
         and not spec.identity
-        and not spec.manual
-        and not spec.server_managed
-        and spec.default_sql is None
-        and spec.default_factory is None
         and cls.__pg_temp_mode__ is None
         and not cls.__pg_read_only__
         and not cls.__pg_is_type_table__
-        and pg_ty in _INT_PK_PG_TYPES
+        and pg_ty == "int8"
         and field_name == f"{cls.__pg_table__}_id"
     ):
         return replace(spec, identity=True)
     return spec
+
+
+def _validate_col_special_roles(
+    cls_name: str, field_name: str, pg_ty: str, *, nullable: bool, spec: _FieldSpec
+) -> None:
+    if spec.stamp is not None and (pg_ty != "timestamptz" or nullable):
+        raise SchemaLintError(
+            f"{cls_name}.{field_name}: pg.{spec.stamp}_at() requires `Col[datetime]` "
+            f"(timestamptz NOT NULL), got {pg_ty!r}{' NULL' if nullable else ''}."
+        )
+    if spec.is_public_id and (pg_ty != "uuid" or nullable):
+        raise SchemaLintError(
+            f"{cls_name}.{field_name}: pg.public_id() requires `Col[UUID]` "
+            f"(uuid NOT NULL), got {pg_ty!r}{' NULL' if nullable else ''}."
+        )
 
 
 def build_and_attach_col[TableClsT: TableRef](
@@ -772,11 +754,9 @@ def build_and_attach_col[TableClsT: TableRef](
         )
     elif spec.fk is not None and not cls.__pg_read_only__ and cls.__pg_temp_mode__ is None:
         validate_fk_column_name(cls.__name__, field_name, spec.fk.ref_table, spec.fk.ref_column)
-    if spec.stamp is not None and (pg_ty != "timestamptz" or resolved.nullable):
-        raise SchemaLintError(
-            f"{cls.__name__}.{field_name}: pg.{spec.stamp}_at() requires `Col[datetime]` "
-            f"(timestamptz NOT NULL), got {pg_ty!r}{' NULL' if resolved.nullable else ''}."
-        )
+    _validate_col_special_roles(
+        cls.__name__, field_name, pg_ty, nullable=resolved.nullable, spec=spec
+    )
     if not cls.__pg_read_only__:
         validate_identifier("Column", f"{cls.__name__}.{field_name}", field_name)
         validate_unique_nulls(

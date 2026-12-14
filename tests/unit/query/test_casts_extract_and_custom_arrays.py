@@ -14,7 +14,7 @@ pytestmark = pytest.mark.unit
 
 
 class TaskRun(Table, schema="public"):
-    task_run_id: Col[int] = pg.pk(default=pg.identity())
+    task_run_id: Col[int] = pg.pk()
     dag_id: Col[str]
     state: Col[Annotated[str, CustomType(pg_type="task_state")]]
 

@@ -39,12 +39,12 @@ class Task(OpsTable):
     done: Col[bool] = pg.col(default=False)
 
 
-class CleaningTask(Task, joined=True, variant=TaskKindType.CLEANING):
+class CleaningTask(Task, variant=TaskKindType.CLEANING):
     extra_towels: Col[pg.Int2] = pg.col(default=2)
     peanut_refill_kg: Col[pg.Int2] = pg.col(default=5)
 
 
-class MaintenanceTask(Task, joined=True, variant=TaskKindType.MAINTENANCE):
+class MaintenanceTask(Task, variant=TaskKindType.MAINTENANCE):
     requires_welder: Col[bool] = pg.col(default=False)
     parts_cost: Col[Money] = pg.col(default=Decimal("0.00"))
 
@@ -61,22 +61,28 @@ class FrontDeskNote(OpsTable, optimistic_lock=True):
 
 
 class RoomFixture(OpsTable):
-    """Open class-table inheritance: one fixture may play several roles (bath and shower)."""
+    """Composable fixture anchor: one fixture may play several roles via 1:1 unique FKs."""
 
     room_fixture_id: Col[int] = pg.pk()
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     installed_on: Col[date]
 
 
-class Bath(RoomFixture, joined=True):
+class Bath(OpsTable):
+    bath_id: Col[int] = pg.pk()
+    room_fixture_id: Col[int] = pg.fk(RoomFixture, on_delete=pg.enums.OnDelete.CASCADE, unique=True)
     capacity_liters: Col[pg.Int4]
 
 
-class MudBath(Bath, joined=True):
+class MudBath(OpsTable):
+    mud_bath_id: Col[int] = pg.pk()
+    bath_id: Col[int] = pg.fk(Bath, on_delete=pg.enums.OnDelete.CASCADE, unique=True)
     mud_temp_c: Col[pg.Int2]
 
 
-class TrunkShower(RoomFixture, joined=True):
+class TrunkShower(OpsTable):
+    trunk_shower_id: Col[int] = pg.pk()
+    room_fixture_id: Col[int] = pg.fk(RoomFixture, on_delete=pg.enums.OnDelete.CASCADE, unique=True)
     nozzle_count: Col[pg.Int2]
 
 

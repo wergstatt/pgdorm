@@ -1,7 +1,7 @@
 import heapq
 from collections.abc import Sequence
 
-from pgdorm.model._constraints import CtiSubtypeInfo, StiVariantInfo
+from pgdorm.model._constraints import StiVariantInfo
 from pgdorm.model._ir_specs import ResolvedForeignKey
 from pgdorm.model._table import AnyTable
 from pgdorm.model._types import TableRef
@@ -38,18 +38,13 @@ def _table_dep_indices(
     index_by_key: dict[tuple[str | None, str], int],
     default_schema: str | None,
 ) -> set[int]:
-    deps = {
+    return {
         ref_idx
         for fk in tbl.__pg_resolved_fks__
         if (ref_idx := index_by_key.get((fk.ref_schema or default_schema, fk.ref_table)))
         is not None
         and ref_idx != idx
     }
-    if isinstance(inh := tbl.__pg_inheritance__, CtiSubtypeInfo):
-        parent_idx = index_by_key.get(_table_key(inh.parent, default_schema))
-        if parent_idx is not None and parent_idx != idx:  # pragma: no branch
-            deps.add(parent_idx)
-    return deps
 
 
 def _collect_dependency_graph(

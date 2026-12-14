@@ -1,9 +1,8 @@
 use pgdorm_compiler::{
-    compile_cti_insert, compile_delete, compile_insert, compile_insert_many,
-    compile_insert_subtype, compile_merge, compile_update, BinOp, CtiInsertStep, CtiInsertStmt,
-    DeleteStmt, Expr, FuncExpr, FuncName, InsertManyStmt, InsertStmt, InsertSubtypeStmt,
-    InsertValue, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem, MergeSource,
-    MergeStmt, MergeValue, OnConflict, OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
+    compile_delete, compile_insert, compile_insert_many, compile_merge, compile_update, BinOp,
+    DeleteStmt, Expr, FuncExpr, FuncName, InsertManyStmt, InsertStmt, InsertValue, MergeAction,
+    MergeClause, MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt, MergeValue,
+    OnConflict, OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
 };
 use pgdorm_ir::{PgType, Value};
 
@@ -225,56 +224,6 @@ fn golden_merge_all_actions_and_returning() {
     };
     let c_merge = compile_merge(&merge);
     insta::assert_snapshot!("merge_all_actions_and_returning", c_merge.sql);
-}
-
-#[test]
-fn golden_cti_insert_and_subtype_insert() {
-    let cti = CtiInsertStmt {
-        root_schema: Some("dorm".into()),
-        root_table: "task".into(),
-        root_cols: vec!["summary".into()],
-        root_values: vec![InsertValue::Param(
-            Value::Text("Clean".into()),
-            PgType::Text,
-        )],
-        root_returning_cols: vec!["task_id".into(), "summary".into()],
-        steps: vec![CtiInsertStep {
-            schema: Some("dorm".into()),
-            table: "cleaning_task".into(),
-            pk_name: "task_id".into(),
-            disc_name: Some("task_kind_id".into()),
-            extra_cols: vec![("extra_towels".into(), Value::Int4(4), PgType::Int4)],
-            returning_cols: vec!["task_id".into(), "extra_towels".into()],
-        }],
-        returning: vec![
-            ("_pgdorm_cti_0".into(), "task_id".into()),
-            ("_pgdorm_cti_1".into(), "extra_towels".into()),
-        ],
-        tag: None,
-    };
-    let c_cti = compile_cti_insert(&cti);
-    insta::assert_snapshot!("cti_insert", c_cti.sql);
-
-    let sub_ins = InsertSubtypeStmt {
-        schema: Some("dorm".into()),
-        table: "cleaning_task".into(),
-        pk_name: "task_id".into(),
-        columns: vec!["task_id".into(), "extra_towels".into()],
-        values: vec![
-            InsertValue::Param(Value::Int8(1), PgType::Int8),
-            InsertValue::Param(Value::Int4(4), PgType::Int4),
-        ],
-        sub_returning_cols: vec!["task_id".into(), "extra_towels".into()],
-        ancestors: vec![(Some("dorm".into()), "task".into())],
-        hydrate_table: true,
-        returning: vec![
-            ("_pgdorm_sub".into(), "task_id".into()),
-            ("task".into(), "summary".into()),
-        ],
-        tag: None,
-    };
-    let c_sub = compile_insert_subtype(&sub_ins);
-    insta::assert_snapshot!("cti_subtype_insert", c_sub.sql);
 }
 
 #[test]

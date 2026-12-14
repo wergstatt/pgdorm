@@ -4,10 +4,12 @@ Every `# ty: ignore[...]` below is checked as *required* (`ty check --error unus
 If a type constraint ever regresses to accept an invalid expression, `ty` fails.
 """
 
+from decimal import Decimal
+from uuid import uuid4
+
 import pgdorm as pg
-import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
-from tests.test_support.dorm import Guest
+from tests.test_support.dorm import DoorEvent, Guest, KeycardIssue, Species
 
 
 async def check_compile_fail_guardrails(
@@ -63,13 +65,32 @@ async def check_compile_fail_guardrails(
     _bad_part = pg.PartitionBy.range("guest_id")  # ty: ignore[invalid-argument-type]
     _bad_fk_action = pg.fk(Guest, on_delete="cascade")  # ty: ignore[invalid-argument-type]
     _bad_gen_type = pg.Generated(Guest.peanut_points, Guest.first_name)  # ty: ignore[invalid-argument-type]
-    _bad_pgm_grant = pgm.GrantSchema(schema="public", role="app", scope="schema_usage")  # ty: ignore[invalid-argument-type]
-    _empty_snap = pgm.SchemaSnapshot(schema="public", tables={})
-    _bad_scaf_mode = pgm.scaffold_models(_empty_snap, mode="bind")  # ty: ignore[invalid-argument-type]
 
-    # 14. Typo in cls.<col> inside @classmethod __constraints__ caught statically
+    # 14. Partition-key columns are required in __init__ and public_id is server-managed
+    _bad_door = DoorEvent(  # ty: ignore[missing-argument]
+        dormitory_id=1,
+        room_id=1,
+        badge_code="X",
+        species_type_id=Species.SAVANNA,
+        granted=True,
+        weight_kg=100.0,
+        tariff_eur=Decimal("10.00"),
+    )
+    _bad_keycard = KeycardIssue(  # ty: ignore[missing-argument]
+        logged_by="ada",
+        shift_code="S1",
+        badge_code="B1",
+    )
+    _bad_pub_id = Guest(
+        email="k@dorm.io",
+        first_name="Kofi",
+        last_name="Mensah",
+        public_id=uuid4(),  # ty: ignore[unknown-argument]
+    )
+
+    # 15. Typo in cls.<col> inside @classmethod __constraints__ caught statically
     class _TypoTable(pg.Table, schema="public"):
-        _typo_table_id: pg.Col[int] = pg.pk(default=pg.identity())
+        _typo_table_id: pg.Col[int] = pg.pk()
         label: pg.Col[str] = pg.col()
 
         @classmethod

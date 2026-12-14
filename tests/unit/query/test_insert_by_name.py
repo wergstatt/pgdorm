@@ -19,7 +19,7 @@ from tests.test_support.dorm import (
 
 
 class BnOptionalOnly(pg.Table, schema="public"):
-    bn_optional_only_id: Col[int] = pg.pk(default=pg.identity())
+    bn_optional_only_id: Col[int] = pg.pk()
     label: Col[str | None] = pg.col()
 
 
@@ -86,7 +86,7 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
             by_name=True,
             peanut_points=pg.currval(Guest.guest_id),
             phone=pg.param("phone_p", str),
-            preferences=pg.UNSET,
+            pillow=pg.UNSET,
         )
     )
     assert "currval(pg_get_serial_sequence('desk.guest', 'guest_id'))" in c_bm.sql
@@ -343,7 +343,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     assert "guest_id" not in tbl_q.sql
 
     class BnDated(pg.Table, schema="public"):
-        bn_dated_id: Col[int] = pg.pk(default=pg.identity())
+        bn_dated_id: Col[int] = pg.pk()
         sku: Col[str] = pg.col()
         ts: Col[datetime] = pg.col(default=pg.now())
 
@@ -457,7 +457,7 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
         ).on_conflict_do_update(
             Guest.email,
             by_name=True,
-            exclude=(Guest.preferences,),
+            exclude=(Guest.pillow,),
             peanut_points=Guest.peanut_points + 1,
             phone=pg.UNSET,
             assignments=[Guest.first_name.to(pg.excluded(Guest.first_name))],
@@ -467,7 +467,7 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
     )
     upd_many = q_many_tbl.sql.split("DO UPDATE SET")[1]
     assert "public_id" not in upd_many
-    assert "preferences" not in upd_many
+    assert "pillow" not in upd_many
     assert "peanut_points = guest.peanut_points + $" in upd_many
 
     q_many_dto = pg.compile(

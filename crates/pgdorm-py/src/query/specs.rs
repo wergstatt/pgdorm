@@ -151,33 +151,6 @@ pub(super) struct PyMergeSpec<'py> {
     pub(super) tag: Option<String>,
 }
 
-#[derive(FromPyObject)]
-pub(super) struct PyCtiInsertSpec<'py> {
-    pub(super) root_schema: Option<String>,
-    pub(super) root_table: String,
-    pub(super) root_cols: Vec<String>,
-    pub(super) root_values: Vec<PyInsertValueSpec<'py>>,
-    pub(super) root_returning_cols: Vec<String>,
-    pub(super) steps: Vec<PyCtiStepSpec<'py>>,
-    pub(super) returning: Vec<(String, String)>,
-    pub(super) tag: Option<String>,
-}
-
-#[derive(FromPyObject)]
-pub(super) struct PyInsertSubtypeSpec<'py> {
-    pub(super) schema: Option<String>,
-    pub(super) table: String,
-    pub(super) pk_name: String,
-    pub(super) columns: Vec<String>,
-    pub(super) values: Bound<'py, PyList>,
-    pub(super) value_types: Bound<'py, PyList>,
-    pub(super) sub_returning_cols: Vec<String>,
-    pub(super) ancestors: Vec<(Option<String>, String)>,
-    pub(super) hydrate_table: bool,
-    pub(super) returning: Vec<(String, String)>,
-    pub(super) tag: Option<String>,
-}
-
 pub(super) fn parse_merge_returning(
     items: Vec<PyReturningSpec>,
 ) -> PyResult<Vec<MergeReturningItem>> {
@@ -317,21 +290,4 @@ pub(super) struct PyCteDefSpec {
     pub(super) recursive_step: Option<(bool, PyCompiledQuery)>,
     pub(super) search: Option<PyCteSearchSpec>,
     pub(super) cycle: Option<PyCteCycleSpec>,
-}
-
-#[derive(FromPyObject)]
-pub(super) struct PyCtiColBindSpec<'py> {
-    pub(super) name: String,
-    pub(super) value: Bound<'py, PyAny>,
-    pub(super) pg_type: Bound<'py, PyAny>,
-}
-
-#[derive(FromPyObject)]
-pub(super) struct PyCtiStepSpec<'py> {
-    pub(super) schema: Option<String>,
-    pub(super) table: String,
-    pub(super) pk_name: String,
-    pub(super) disc_name: Option<String>,
-    pub(super) extra_cols: Vec<PyCtiColBindSpec<'py>>,
-    pub(super) returning_cols: Vec<String>,
 }

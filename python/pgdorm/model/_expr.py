@@ -27,7 +27,7 @@ from pgdorm.model._expr_ops import (
     resolve_arith_pg_types,
     resolve_cmp_param_pg_type,
 )
-from pgdorm.model._types import JsonValue, PgValue, WindowFrame
+from pgdorm.model._types import PgValue, WindowFrame
 
 type ExprArg = ExprBase | _ToRustValue | ParamRefBase | PgValue
 
@@ -162,9 +162,7 @@ type CmpOp = Literal[
     ">>=",
 ]
 
-type JsonOp = Literal[
-    "->", "->>", "#>", "#>>", "?", "?|", "?&", "json_minus", "#-", "@?", "LIKE", "NOT LIKE", "ILIKE"
-]
+type _LikeOp = Literal["LIKE", "NOT LIKE", "ILIKE"]
 
 
 def _build_arith_rust(
@@ -254,10 +252,6 @@ type _NumMixin = _MOpt[_Dc] | _MOpt[float] | _MOpt[int]
 
 type _TOp[X] = TypedOperand[X]
 
-type _Strs = Sequence[str]
-
-type _JV = JsonValue
-
 
 class _ExprOpsMixin[T]:
     __slots__ = ()
@@ -324,9 +318,9 @@ class _ExprOpsMixin[T]:
     def is_distinct_from(self, o: _TOp[T]) -> Expr[bool]: return self._cmp("IS DISTINCT FROM", o)
     def is_not_distinct_from(self, o: _TOp[T]) -> Expr[bool]:
         return self._cmp("IS NOT DISTINCT FROM", o)
-    def like(self, p: str) -> Expr[bool]: return self._jbin("LIKE", p, "text")
-    def not_like(self, p: str) -> Expr[bool]: return self._jbin("NOT LIKE", p, "text")
-    def ilike(self, p: str) -> Expr[bool]: return self._jbin("ILIKE", p, "text")
+    def like(self, p: str) -> Expr[bool]: return self._like_bin("LIKE", p)
+    def not_like(self, p: str) -> Expr[bool]: return self._like_bin("NOT LIKE", p)
+    def ilike(self, p: str) -> Expr[bool]: return self._like_bin("ILIKE", p)
     # fmt: on
 
     def _arith_expr(self, op: _ArithOp, other: object, *, rev: bool = False) -> ExprBase:
@@ -508,25 +502,14 @@ class _ExprOpsMixin[T]:
         return self._between(lo, hi, False)
     def not_between(self, lo: TypedOperand[T], hi: TypedOperand[T]) -> Expr[bool]:
         return self._between(lo, hi, True)
-    def _jbin[R](self, op: JsonOp, val: object, ty: str, out: str | None = None) -> Expr[R]:
-        # typing-boundary: JSON/text[] operator rhs is a PgValue scalar or list[str]
-        rhs = RustExpr.param(val, ty)  # ty: ignore[invalid-argument-type]
-        return Expr(RustExpr.binary(self._lhs_rust(), op, rhs), pg_type=out)
+    def _like_bin(self, op: _LikeOp, val: str) -> Expr[bool]:
+        return Expr(RustExpr.binary(self._lhs_rust(), op, RustExpr.param(val, "text")))
     def _isb(self, v: bool, neg: bool) -> Expr[bool]:
         return _make_expr(RustExpr.is_bool(self._lhs_rust(), v, neg), self)
     def is_true(self) -> Expr[bool]: return self._isb(True, False)
     def is_false(self) -> Expr[bool]: return self._isb(False, False)
     def is_not_true(self) -> Expr[bool]: return self._isb(True, True)
     def is_not_false(self) -> Expr[bool]: return self._isb(False, True)
-    def _jkey[R](self, op: JsonOp, k: str | int, out: str) -> Expr[R]:
-        return self._jbin(op, k, "int4" if isinstance(k, int) else "text", out)
-    def _jarr[R](self, op: JsonOp, xs: _Strs, out: str | None = None) -> Expr[R]:
-        return self._jbin(op, list(xs), "text[]", out)
-    def json_get(self, k: str | int) -> Expr[_JV]: return self._jkey("->", k, "jsonb")
-    def json_text(self, k: str | int) -> Expr[str | None]: return self._jkey("->>", k, "text")
-    def json_path(self, p: _Strs) -> Expr[_JV]: return self._jarr("#>", p, "jsonb")
-    def json_has_key(self, key: str) -> Expr[bool]: return self._jbin("?", key, "text")
-    def json_path_exists(self, jp: str) -> Expr[bool]: return self._jbin("@?", jp, "text")
     def not_ilike(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("NOT ILIKE", p)
     def regex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("~", p)
     def iregex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("~*", p)
@@ -551,11 +534,6 @@ class _ExprOpsMixin[T]:
         return self._ltree("~", pattern, "lquery", "bool")
     def ltree_concat(self, other: ExprArg) -> Expr[str]:
         return self._ltree("||", other, "ltree", "ltree")
-    def json_path_text(self, *p: str) -> Expr[str | None]: return self._jarr("#>>", p, "text")
-    def json_has_any_key(self, ks: _Strs) -> Expr[bool]: return self._jarr("?|", ks)
-    def json_has_all_keys(self, ks: _Strs) -> Expr[bool]: return self._jarr("?&", ks)
-    def json_delete(self, k: str | int) -> Expr[_JV]: return self._jkey("json_minus", k, "jsonb")
-    def json_delete_path(self, p: _Strs) -> Expr[_JV]: return self._jarr("#-", p, "jsonb")
     def ts_match(self, q: str | ValueExpr[str] | ValueExpr[str | None]) -> Expr[bool]:
         return Expr(
             RustExpr.binary(self._lhs_rust(), "@@", _to_rust_or_param(q, "tsquery")),

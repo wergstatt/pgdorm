@@ -18,7 +18,6 @@ from pgdorm.enums import (
     FrameBoundKind,
     FrameOffsetDir,
     FrameUnits,
-    GrantScope,
     GroupByKind,
     IndexMethod,
     IndexOrder,
@@ -27,7 +26,6 @@ from pgdorm.enums import (
     LateralJoinKind,
     OnCommit,
     OnDelete,
-    Parallel,
     PartitionStrategy,
     PgInfinity,
     PoolMode,
@@ -36,9 +34,6 @@ from pgdorm.enums import (
     SearchOrder,
     SetOpKind,
     TableLockMode,
-    TriggerEvent,
-    TriggerLevel,
-    TriggerTiming,
     Volatility,
 )
 
@@ -77,16 +72,6 @@ type _BinOp = Literal[
     ">>",
     ">>=",
     "||",
-    "->",
-    "->>",
-    "#>",
-    "#>>",
-    "?",
-    "?|",
-    "?&",
-    "json_minus",
-    "#-",
-    "@?",
     "@@",
     "+",
     "-",
@@ -95,10 +80,6 @@ type _BinOp = Literal[
     "%",
 ]
 type _AutoIdentKind = Literal["pk", "fk", "uq", "ck", "ix", "nn", "tp", "tu"]
-type _CommentTargetKind = Literal["schema", "table", "column", "view", "materialized_view"]
-type _SeqDataType = Literal["smallint", "integer", "bigint"]
-type _FunctionBodyKind = Literal["return", "atomic"]
-type _PlpgsqlStmtKind = Literal["if", "raise_exception", "assign", "return"]
 type _ReturningKind = Literal["col", "old", "new", "merge_action", "expr"]
 type _InsertValueKind = Literal["param", "currval", "param_slot", "expr"]
 type _OnConflictAction = Literal["do_nothing", "do_update", "do_select"]
@@ -110,8 +91,6 @@ type _SqlBranchKind = Literal[
     "where_predicate",
     "having_clause",
     "having_predicate",
-    "qualify_clause",
-    "qualify_predicate",
     "agg_filter_clause",
     "agg_filter_predicate",
     "case_arm",
@@ -581,7 +560,6 @@ class RustExpr:
         window: _WindowCompileSpecProto | None = None,
     ) -> RustExpr: ...
     def to_ddl_sql(self) -> _SqlFragment: ...
-    def to_plpgsql_sql(self) -> _SqlFragment: ...
     def referenced_tables(self) -> list[_PgIdent]: ...
     def referenced_functions(self) -> list[_PgIdent]: ...
     def referenced_columns(self) -> list[_PgIdent]: ...
@@ -649,20 +627,6 @@ class _DdlCheckSpecProto(Protocol):
     def expr_sql(self) -> _SqlFragment: ...
     @property
     def enforced(self) -> bool: ...
-
-class _IdentitySeqOptionsProto(Protocol):
-    @property
-    def start_with(self) -> int | None: ...
-    @property
-    def increment_by(self) -> int | None: ...
-    @property
-    def min_value(self) -> int | None: ...
-    @property
-    def max_value(self) -> int | None: ...
-    @property
-    def cache(self) -> int | None: ...
-    @property
-    def cycle(self) -> bool | None: ...
 
 class _CreateTableDdlSpecProto(Protocol):
     @property
@@ -756,112 +720,6 @@ class _CreatePolicyDdlSpecProto(Protocol):
     @property
     def roles(self) -> Sequence[_PgIdent]: ...
 
-class _BackfillEnumFkSpecProto(Protocol):
-    @property
-    def schema(self) -> _PgIdent: ...
-    @property
-    def table(self) -> _PgIdent: ...
-    @property
-    def fk_col(self) -> _PgIdent: ...
-    @property
-    def old_col(self) -> _PgIdent: ...
-    @property
-    def type_schema(self) -> _PgIdent: ...
-    @property
-    def type_table(self) -> _PgIdent: ...
-    @property
-    def type_pk(self) -> _PgIdent: ...
-
-class _CreateFunctionDdlSpecProto(Protocol):
-    @property
-    def schema(self) -> _PgIdent: ...
-    @property
-    def name(self) -> _PgIdent: ...
-    @property
-    def args(self) -> Sequence[tuple[_PgIdent, _PgTypeName]]: ...
-    @property
-    def returns(self) -> _PgTypeName: ...
-    @property
-    def volatility(self) -> Volatility: ...
-    @property
-    def parallel(self) -> Parallel: ...
-    @property
-    def strict(self) -> bool: ...
-    @property
-    def body_kind(self) -> _FunctionBodyKind: ...
-    @property
-    def body_sql(self) -> _SqlFragment: ...
-    @property
-    def or_replace(self) -> bool: ...
-
-class _PlpgsqlStmtSpecProto(Protocol):
-    @property
-    def kind(self) -> _PlpgsqlStmtKind: ...
-    @property
-    def cond_sql(self) -> _SqlFragment | None: ...
-    @property
-    def then_stmts(self) -> Sequence[_PlpgsqlStmtSpecProto]: ...
-    @property
-    def else_stmts(self) -> Sequence[_PlpgsqlStmtSpecProto]: ...
-    @property
-    def message(self) -> _FreeText | None: ...
-    @property
-    def args_sql(self) -> Sequence[_SqlFragment]: ...
-    @property
-    def errcode(self) -> _SqlState | None: ...
-    @property
-    def target(self) -> _SqlFragment | None: ...
-    @property
-    def expr_sql(self) -> _SqlFragment | None: ...
-
-class _CreateTriggerFunctionSpecProto(Protocol):
-    @property
-    def schema(self) -> _PgIdent: ...
-    @property
-    def name(self) -> _PgIdent: ...
-    @property
-    def stmts(self) -> Sequence[_PlpgsqlStmtSpecProto]: ...
-    @property
-    def or_replace(self) -> bool: ...
-    @property
-    def security_definer(self) -> bool: ...
-
-class _CreateTriggerSpecProto(Protocol):
-    @property
-    def schema(self) -> _PgIdent: ...
-    @property
-    def table(self) -> _PgIdent: ...
-    @property
-    def name(self) -> _PgIdent: ...
-    @property
-    def timing(self) -> TriggerTiming: ...
-    @property
-    def events(self) -> Sequence[TriggerEvent]: ...
-    @property
-    def update_of(self) -> Sequence[_PgIdent]: ...
-    @property
-    def for_each(self) -> TriggerLevel: ...
-    @property
-    def when_sql(self) -> _SqlFragment | None: ...
-    @property
-    def function_schema(self) -> _PgIdent: ...
-    @property
-    def function_name(self) -> _PgIdent: ...
-    @property
-    def or_replace(self) -> bool: ...
-
-class _RepackTableDdlSpecProto(Protocol):
-    @property
-    def schema(self) -> _PgIdent: ...
-    @property
-    def table(self) -> _PgIdent: ...
-    @property
-    def using_index(self) -> _PgIdent | None: ...
-    @property
-    def concurrently(self) -> bool: ...
-    @property
-    def analyze(self) -> bool: ...
-
 class RustCompiledDdl:
     @property
     def sql(self) -> _SqlFragment: ...
@@ -934,17 +792,6 @@ class RustCompiledDdl:
         schema: _PgIdent, table: _PgIdent, column: _PgIdent, expr_sql: _SqlFragment
     ) -> RustCompiledDdl: ...
     @staticmethod
-    def add_column_identity(
-        schema: _PgIdent,
-        table: _PgIdent,
-        column: _PgIdent,
-        seq_options: _IdentitySeqOptionsProto | None = None,
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def drop_column_identity(
-        schema: _PgIdent, table: _PgIdent, column: _PgIdent
-    ) -> RustCompiledDdl: ...
-    @staticmethod
     def add_temporal_constraint(
         schema: _PgIdent,
         table: _PgIdent,
@@ -964,18 +811,6 @@ class RustCompiledDdl:
     @staticmethod
     def add_not_null_not_valid(
         schema: _PgIdent, table: _PgIdent, column: _PgIdent, constraint_name: _PgIdent
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def set_table_persistence(
-        schema: _PgIdent, table: _PgIdent, unlogged: bool
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def set_comment(
-        kind: _CommentTargetKind,
-        schema: _PgIdent,
-        table: _PgIdent | None = None,
-        column: _PgIdent | None = None,
-        comment: _FreeText | None = None,
     ) -> RustCompiledDdl: ...
     @staticmethod
     def set_not_null(schema: _PgIdent, table: _PgIdent, column: _PgIdent) -> RustCompiledDdl: ...
@@ -1019,10 +854,6 @@ class RustCompiledDdl:
         schema: _PgIdent, table: _PgIdent, name: _PgIdent, columns: list[_PgIdent]
     ) -> RustCompiledDdl: ...
     @staticmethod
-    def restart_identity(
-        schema: _PgIdent, table: _PgIdent, column: _PgIdent, start_with: int
-    ) -> RustCompiledDdl: ...
-    @staticmethod
     def drop_constraint(schema: _PgIdent, table: _PgIdent, name: _PgIdent) -> RustCompiledDdl: ...
     @staticmethod
     def rename_constraint(
@@ -1043,11 +874,7 @@ class RustCompiledDdl:
         schema: _PgIdent, name: _PgIdent, concurrently: bool = False
     ) -> RustCompiledDdl: ...
     @staticmethod
-    def backfill_enum_fk(spec: _BackfillEnumFkSpecProto) -> RustCompiledDdl: ...
-    @staticmethod
     def analyze_table(schema: _PgIdent, table: _PgIdent) -> RustCompiledDdl: ...
-    @staticmethod
-    def repack_table(spec: _RepackTableDdlSpecProto) -> RustCompiledDdl: ...
     @staticmethod
     def enable_rls(schema: _PgIdent, table: _PgIdent, force: bool = False) -> RustCompiledDdl: ...
     @staticmethod
@@ -1061,101 +888,7 @@ class RustCompiledDdl:
         schema: _PgIdent, table: _PgIdent, name: _PgIdent, if_exists: bool = True
     ) -> RustCompiledDdl: ...
     @staticmethod
-    def grant_schema(schema: _PgIdent, role: _PgIdent, scope: GrantScope) -> RustCompiledDdl: ...
-    @staticmethod
-    def revoke_schema(schema: _PgIdent, role: _PgIdent, scope: GrantScope) -> RustCompiledDdl: ...
-    @staticmethod
-    def create_sequence(
-        schema: _PgIdent,
-        name: _PgIdent,
-        data_type: _SeqDataType = "bigint",
-        if_not_exists: bool = True,
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def alter_sequence_owned_by(
-        schema: _PgIdent,
-        name: _PgIdent,
-        table_schema: _PgIdent,
-        table: _PgIdent,
-        column: _PgIdent,
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def drop_sequence(
-        schema: _PgIdent, name: _PgIdent, if_exists: bool = True
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def create_view(
-        schema: _PgIdent,
-        name: _PgIdent,
-        query_sql: _SqlFragment,
-        or_replace: bool = True,
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def drop_view(
-        schema: _PgIdent,
-        name: _PgIdent,
-        if_exists: bool = True,
-        cascade: bool = False,
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def create_materialized_view(
-        schema: _PgIdent,
-        name: _PgIdent,
-        query_sql: _SqlFragment,
-        with_data: bool = True,
-        if_not_exists: bool = False,
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def refresh_materialized_view(
-        schema: _PgIdent,
-        name: _PgIdent,
-        concurrently: bool = False,
-        with_data: bool = True,
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def drop_materialized_view(
-        schema: _PgIdent,
-        name: _PgIdent,
-        if_exists: bool = True,
-        cascade: bool = False,
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def create_function(spec: _CreateFunctionDdlSpecProto) -> RustCompiledDdl: ...
-    @staticmethod
-    def drop_function(
-        schema: _PgIdent,
-        name: _PgIdent,
-        arg_types: Sequence[_PgTypeName],
-        if_exists: bool = True,
-        cascade: bool = False,
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def set_function_comment(
-        schema: _PgIdent,
-        name: _PgIdent,
-        arg_types: Sequence[_PgTypeName],
-        comment: _FreeText | None = None,
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def legacy_routine(sql: _SqlFragment) -> RustCompiledDdl: ...
-    @staticmethod
     def deallocate_all() -> RustCompiledDdl: ...
-    @staticmethod
-    def create_trigger_function(spec: _CreateTriggerFunctionSpecProto) -> RustCompiledDdl: ...
-    @staticmethod
-    def drop_trigger_function(
-        schema: _PgIdent, name: _PgIdent, if_exists: bool = True, cascade: bool = False
-    ) -> RustCompiledDdl: ...
-    @staticmethod
-    def create_trigger(spec: _CreateTriggerSpecProto) -> RustCompiledDdl: ...
-    @staticmethod
-    def drop_trigger(
-        schema: _PgIdent,
-        table: _PgIdent,
-        name: _PgIdent,
-        if_exists: bool = True,
-        cascade: bool = False,
-    ) -> RustCompiledDdl: ...
 
 class _OrderBySpecProto(Protocol):
     @property
@@ -1341,28 +1074,6 @@ class _CteCompileSpecProto(Protocol):
     @property
     def cycle(self) -> _CteCycleSpecProto | None: ...
 
-class _CtiColBindSpecProto(Protocol):
-    @property
-    def name(self) -> _PgIdent: ...
-    @property
-    def value(self) -> _PgValue: ...
-    @property
-    def pg_type(self) -> RustPgType: ...
-
-class _CtiStepCompileSpecProto(Protocol):
-    @property
-    def schema(self) -> _PgIdent | None: ...
-    @property
-    def table(self) -> _PgIdent: ...
-    @property
-    def pk_name(self) -> _PgIdent: ...
-    @property
-    def disc_name(self) -> _PgIdent | None: ...
-    @property
-    def extra_cols(self) -> Sequence[_CtiColBindSpecProto]: ...
-    @property
-    def returning_cols(self) -> list[_PgIdent]: ...
-
 class _JoinCompileSpecProto(Protocol):
     @property
     def kind(self) -> JoinKind | LateralJoinKind: ...
@@ -1504,48 +1215,6 @@ class _MergeCompileSpecProto(Protocol):
     def returning(self) -> Sequence[_ReturningSpecProto]: ...
     @property
     def target_filter(self) -> RustExpr | None: ...
-    @property
-    def tag(self) -> _OpTag | None: ...
-
-class _CtiInsertCompileSpecProto(Protocol):
-    @property
-    def root_schema(self) -> _PgIdent | None: ...
-    @property
-    def root_table(self) -> _PgIdent: ...
-    @property
-    def root_cols(self) -> list[_PgIdent]: ...
-    @property
-    def root_values(self) -> Sequence[_InsertValueSpecProto]: ...
-    @property
-    def root_returning_cols(self) -> list[_PgIdent]: ...
-    @property
-    def steps(self) -> Sequence[_CtiStepCompileSpecProto]: ...
-    @property
-    def returning(self) -> Sequence[tuple[_PgIdent, _PgIdent]]: ...
-    @property
-    def tag(self) -> _OpTag | None: ...
-
-class _InsertSubtypeCompileSpecProto(Protocol):
-    @property
-    def schema(self) -> _PgIdent | None: ...
-    @property
-    def table(self) -> _PgIdent: ...
-    @property
-    def pk_name(self) -> _PgIdent: ...
-    @property
-    def columns(self) -> list[_PgIdent]: ...
-    @property
-    def values(self) -> Sequence[_PgValue]: ...
-    @property
-    def value_types(self) -> Sequence[RustPgType]: ...
-    @property
-    def sub_returning_cols(self) -> list[_PgIdent]: ...
-    @property
-    def ancestors(self) -> list[tuple[_PgIdent | None, _PgIdent]]: ...
-    @property
-    def hydrate_table(self) -> bool: ...
-    @property
-    def returning(self) -> Sequence[tuple[_PgIdent, _PgIdent]]: ...
     @property
     def tag(self) -> _OpTag | None: ...
 
@@ -1694,10 +1363,6 @@ class RustCompiledQuery:
         main: RustCompiledQuery,
         tag: _OpTag | None = None,
     ) -> RustCompiledQuery: ...
-    @staticmethod
-    def compile_cti_insert(spec: _CtiInsertCompileSpecProto) -> RustCompiledQuery: ...
-    @staticmethod
-    def compile_insert_subtype(spec: _InsertSubtypeCompileSpecProto) -> RustCompiledQuery: ...
 
 class RustListener:
     def recv(
@@ -1794,14 +1459,6 @@ class RustPool:
     def execute_json(
         self, query: RustCompiledQuery, single_object: bool = False, server_mode: bool = False
     ) -> Awaitable[bytes]: ...
-    def execute_nested_json(
-        self,
-        parent: RustCompiledQuery,
-        child: RustCompiledQuery,
-        on: tuple[_PgIdent, _PgIdent],
-        alias: _PgIdent,
-        omit_child_fk: bool = True,
-    ) -> Awaitable[bytes]: ...
     def execute_pipeline(
         self,
         queries: list[RustCompiledQuery],
@@ -1839,14 +1496,6 @@ class RustTx:
     ) -> Awaitable[RustRowStream]: ...
     def execute_json(
         self, query: RustCompiledQuery, single_object: bool = False, server_mode: bool = False
-    ) -> Awaitable[bytes]: ...
-    def execute_nested_json(
-        self,
-        parent: RustCompiledQuery,
-        child: RustCompiledQuery,
-        on: tuple[_PgIdent, _PgIdent],
-        alias: _PgIdent,
-        omit_child_fk: bool = True,
     ) -> Awaitable[bytes]: ...
     def execute_pipeline(
         self,

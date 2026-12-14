@@ -20,7 +20,10 @@ def test_by_name_matches_explicit_sql_and_shape_hash() -> None:
             country=StageGuestFeed.country,
             loyalty_tier_type_id=StageGuestFeed.loyalty_tier_type_id,
             peanut_points=StageGuestFeed.peanut_points,
-            preferences=StageGuestFeed.preferences,
+            reinforced_floor=StageGuestFeed.reinforced_floor,
+            extra_peanuts=StageGuestFeed.extra_peanuts,
+            mud_bath_access=StageGuestFeed.mud_bath_access,
+            pillow=StageGuestFeed.pillow,
             marketing_opt_in=StageGuestFeed.marketing_opt_in,
         )
         .when_not_matched_insert(
@@ -31,7 +34,10 @@ def test_by_name_matches_explicit_sql_and_shape_hash() -> None:
             country=StageGuestFeed.country,
             loyalty_tier_type_id=StageGuestFeed.loyalty_tier_type_id,
             peanut_points=StageGuestFeed.peanut_points,
-            preferences=StageGuestFeed.preferences,
+            reinforced_floor=StageGuestFeed.reinforced_floor,
+            extra_peanuts=StageGuestFeed.extra_peanuts,
+            mud_bath_access=StageGuestFeed.mud_bath_access,
+            pillow=StageGuestFeed.pillow,
             marketing_opt_in=StageGuestFeed.marketing_opt_in,
         )
     )
@@ -204,7 +210,7 @@ def test_by_name_select_sources_all_projections() -> None:
 
 def test_by_name_custom_types_and_type_compatibility_guards() -> None:
     class CustomTarget(pg.Table, schema="public"):
-        custom_target_id: Col[int] = pg.pk(default=pg.identity())
+        custom_target_id: Col[int] = pg.pk()
         code: Col[str] = pg.col(unique=True)
         mood: Col[Annotated[str, pg.CustomType(pg_type="mood_enum")]] = pg.col()
         flag: Col[bool] = pg.col()
@@ -238,12 +244,12 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
     with pytest.raises(pg.QueryBuildError, match="Incompatible column type"):
         pg.merge(Guest).using(bad_text_to_int).on(Guest.email).when_not_matched_insert(by_name=True)
 
-    bad_bool_to_uuid = pg.select(StageGuestFeed).columns(
+    bad_bool_to_int = pg.select(StageGuestFeed).columns(
         StageGuestFeed.email,
-        StageGuestFeed.marketing_opt_in.alias("public_id"),
+        StageGuestFeed.marketing_opt_in.alias("peanut_points"),
     )
     with pytest.raises(pg.QueryBuildError, match="Incompatible column type"):
-        pg.merge(Guest).using(bad_bool_to_uuid).on(Guest.email).when_matched_update(by_name=True)
+        pg.merge(Guest).using(bad_bool_to_int).on(Guest.email).when_matched_update(by_name=True)
 
     class BadCustomStage(pg.Table, temp=True):
         code: Col[str] = pg.col()

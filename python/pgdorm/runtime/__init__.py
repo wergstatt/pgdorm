@@ -1,7 +1,6 @@
 from pgdorm.runtime._executors import RowStream
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline
-from pgdorm.runtime._pool import Pool, ReadPool, refresh
-from pgdorm.runtime._split import SplitRelation, SplitResult
+from pgdorm.runtime._pool import Pool, ReadPool
 from pgdorm.runtime._trace import (
     ExecutedStmtInfo,
     ExplainPlan,
@@ -45,8 +44,6 @@ __all__ = [
     "ReadPool",
     "ReadTransaction",
     "RowStream",
-    "SplitRelation",
-    "SplitResult",
     "SqlBranch",
     "SqlBranchDelta",
     "SqlCallsite",
@@ -61,5 +58,4 @@ __all__ = [
     "WireFlushInfo",
     "doctor",
     "inspect_coverage",
-    "refresh",
 ]

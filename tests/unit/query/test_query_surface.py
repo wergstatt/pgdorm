@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, NamedTuple
 
@@ -22,21 +22,21 @@ from tests.test_support.dorm import (
     BookingGuest,
     Charge,
     ChargeKindType,
-    CleaningTask,
     DoorEvent,
     DoorEventDefault,
     FrontDeskNote,
     Guest,
+    GuestReviewArchive,
     Region,
     Room,
+    RoomFixture,
     SpeciesType,
     StageGuestFeed,
-    Task,
 )
 
 
 class FilteredAccount(pg.Table, schema="public"):
-    filtered_account_id: pg.Col[int] = pg.pk(default=pg.identity())
+    filtered_account_id: pg.Col[int] = pg.pk()
     name: pg.Col[str] = pg.col()
     active: pg.Col[bool] = pg.col(default=True)
     badge: pg.Col[Annotated[str, CustomType(pg_type="citext")]] = pg.col(default="std")
@@ -129,14 +129,14 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
     with pytest.raises(ValueError, match="non-empty reason"):
         pg.select(Guest).allow_seq_scan(reason="  ")
 
-    q_seq = pg.select(Task).join(CleaningTask).allow_seq_scan(reason="batch")
+    q_seq = pg.select(Guest).join(GuestReviewArchive).allow_seq_scan(reason="batch")
     assert "JOIN" in compile_statement(q_seq).sql
 
     with pytest.raises(pg.JoinLintError, match="booking\\(primary_guest_id\\) -> guest"):
         pg.select(Booking).join(BookingGuest).join(Guest)
 
-    cti_q = pg.select(Bath)
-    assert "JOIN" in compile_statement(cti_q).sql
+    fixture_q = pg.select(Bath).join(RoomFixture)
+    assert "JOIN" in compile_statement(fixture_q).sql
     assert "xmin" in compile_statement(pg.select(FrontDeskNote)).sql
     assert (
         compile_statement(
@@ -321,14 +321,6 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     with pytest.raises(pg.UnsafeDmlError):
         pg.merge(DoorEventDefault)
 
-    cti_ins = pg.insert(Bath).values(
-        Bath(room_id=pg.currval(Room.room_id), installed_on=date(2026, 1, 1), capacity_liters=500)
-    )
-    assert "currval" in compile_statement(cti_ins).sql
-    with pytest.raises(ValueError, match="owned by parent table"):
-        compile_statement(
-            pg.update(Bath).set(installed_on=date(2026, 1, 2)).where(Bath.room_fixture_id == 1)
-        )
     assert (
         compile_statement(
             pg.update(Bath)
@@ -338,12 +330,6 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
         ).sql
         is not None
     )
-    sub_hyd = pg.insert_subtype(Bath, room_fixture_id=1, capacity_liters=500).returning(Bath)
-    sub_col = pg.insert_subtype(Bath, room_fixture_id=1, capacity_liters=500).returning(
-        Bath.capacity_liters
-    )
-    assert "JOIN" in compile_statement(sub_hyd).sql
-    assert "RETURNING" in compile_statement(sub_col).sql
 
     m_stmt = (
         pg.merge(Guest)
@@ -420,7 +406,7 @@ def test_compile_lock_table_batch_rules_and_ordering() -> None:
     from datetime import timedelta
 
     from pgdorm.query import compile_lock_table_batch
-    from tests.test_support.dorm import Booking, CardPayment, Room, SecurityDeskLog
+    from tests.test_support.dorm import Booking, CardPayment, SecurityDeskLog
 
     qs = compile_lock_table_batch(
         (Room, Booking, CardPayment),

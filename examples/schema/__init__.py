@@ -32,7 +32,6 @@ from schema._types import (
     SecurityTable,
     Species,
     SpeciesType,
-    StayPreferences,
     TaskKind,
     TaskKindType,
 )
@@ -43,11 +42,10 @@ from schema.desk import (
     BookingGuest,
     CardPayment,
     Charge,
-    DormitoryHeadcount,
-    DormitoryRevenue,
     Guest,
     GuestReview,
     GuestReviewArchive,
+    GuestReviewTag,
     Payment,
     Rate,
     RatePlan,
@@ -55,8 +53,6 @@ from schema.desk import (
     StageGuestFeed,
     StayQuote,
     VoucherPayment,
-    immutable_unaccent,
-    nightly_price,
 )
 from schema.ops import (
     Bath,
@@ -77,7 +73,6 @@ from schema.security import (
     SecurityAlert,
     SecurityDeskLog,
     SecurityShift,
-    closed_shift_guard,
 )
 
 # ── Per-Schema Table Slices ────────────────────────────────────────────────────────────────
@@ -106,14 +101,13 @@ DESK_TABLES: tuple[pg.AnyTable, ...] = (
     StayQuote,
     Payment,
     GuestReview,
+    GuestReviewTag,
     GuestReviewArchive,
 )
 
 OPS_TABLES: tuple[pg.AnyTable, ...] = (
     Room,
     Task,
-    CleaningTask,
-    MaintenanceTask,
     FrontDeskNote,
     RoomFixture,
     Bath,
@@ -154,8 +148,6 @@ ACT2_TABLES: tuple[pg.AnyTable, ...] = (
     Rate,
     Payment,
     Task,
-    CleaningTask,
-    MaintenanceTask,
     FrontDeskNote,
     RatePlan,
     StayQuote,
@@ -173,6 +165,7 @@ ACT4_TABLES: tuple[pg.AnyTable, ...] = (
     SecurityAlert,
     KeycardIssue,
     GuestReview,
+    GuestReviewTag,
     GuestReviewArchive,
 )
 
@@ -183,6 +176,7 @@ ALL_TABLES: tuple[pg.AnyTable, ...] = (
     SecurityAlert,
     KeycardIssue,
     GuestReview,
+    GuestReviewTag,
     GuestReviewArchive,
 )
 
@@ -195,8 +189,6 @@ UNLOGGED_TABLES: tuple[type[pg.Table], ...] = (RoomAvailability,)
 READ_ONLY_TABLES: tuple[type[pg.Table], ...] = (DoorEventDefault,)
 
 # ── The Internship: the Dormitory schema grown one migration at a time ─────────────────────
-# Each step adds tables on top of everything before it (dependencies first), so the
-# Renovations tutorial can sync, inspect and draw the schema exactly as it grows.
 
 INTERNSHIP_STEPS: tuple[tuple[str, tuple[pg.AnyTable, ...]], ...] = (
     ("first_table", (Region,)),
@@ -222,8 +214,6 @@ INTERNSHIP_STEPS: tuple[tuple[str, tuple[pg.AnyTable, ...]], ...] = (
         (
             TaskKindType,
             Task,
-            CleaningTask,
-            MaintenanceTask,
             FrontDeskNote,
             RoomFixture,
             Bath,
@@ -234,6 +224,7 @@ INTERNSHIP_STEPS: tuple[tuple[str, tuple[pg.AnyTable, ...]], ...] = (
             SecurityShift,
             KeycardIssue,
             GuestReview,
+            GuestReviewTag,
             GuestReviewArchive,
         ),
     ),
@@ -273,13 +264,12 @@ __all__ = [
     "DoorEvent",
     "DoorEventDefault",
     "Dormitory",
-    "DormitoryHeadcount",
-    "DormitoryRevenue",
     "Email",
     "FrontDeskNote",
     "Guest",
     "GuestReview",
     "GuestReviewArchive",
+    "GuestReviewTag",
     "KeycardIssue",
     "LowerEmail",
     "LoyaltyTier",
@@ -307,14 +297,10 @@ __all__ = [
     "Species",
     "SpeciesType",
     "StageGuestFeed",
-    "StayPreferences",
     "StayQuote",
     "Task",
     "TaskKind",
     "TaskKindType",
     "TrunkShower",
     "VoucherPayment",
-    "closed_shift_guard",
-    "immutable_unaccent",
-    "nightly_price",
 ]

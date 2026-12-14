@@ -25,7 +25,6 @@ from pgdorm.query._compile_specs import (
     SelectCompileSpec,
     UnnestCompileSpec,
 )
-from pgdorm.query._cti_scope import column_qualifier, cti_parent_joins, expand_cti_join
 from pgdorm.query._include import build_include_row_expr
 from pgdorm.query._joins import (
     AsofLateralSpec,
@@ -214,20 +213,16 @@ def _compile_nearest_arm(
     unfiltered_reason: str | None = None,
 ) -> RustCompiledQuery:
     tbl, alias = sub.target.table, sub.target.alias
+    qual = alias or tbl.__pg_table__
     exprs = (
-        *(
-            (RustExpr.column(c, column_qualifier(tbl, alias, c)), None)
-            for c in tbl.__pg_column_order__
-        ),
+        *((RustExpr.column(c, qual), None) for c in tbl.__pg_column_order__),
         (dist, "_pgdorm_dist"),
     )
-    order_qual = column_qualifier(tbl, alias, sub.order_col)
     arm: Select[object] = Select(
         _source=sub.target,
-        _joins=cti_parent_joins(tbl, alias, using=True),
         _projection=SelectedExprs(exprs=exprs),
         _filter=pred,
-        _order_by=(OrderSpec(table=order_qual, column=sub.order_col, descending=descending),),
+        _order_by=(OrderSpec(table=qual, column=sub.order_col, descending=descending),),
         _limit=sub.k,
         _unfiltered_reason=unfiltered_reason,
     )
@@ -240,13 +235,12 @@ def _compile_lateral_subquery(
     match sub:
         case AsofLateralSpec():
             ob = OrderSpec(
-                table=column_qualifier(sub.target.table, sub.target.alias, sub.order_col),
+                table=sub.target.alias or sub.target.table.__pg_table__,
                 column=sub.order_col,
                 descending=sub.descending,
             )
             asof_sel: Select[object] = Select(
                 _source=sub.target,
-                _joins=cti_parent_joins(sub.target.table, sub.target.alias, using=True),
                 _filter=sub.predicate,
                 _order_by=(ob,),
                 _limit=1,
@@ -358,14 +352,11 @@ def _compile_include_join(
         # Always alias inner FROM so SQL emission forces table qualification across lateral scopes.
         inner_qual = inc.through.alias or inc.through.table.__pg_table__
         inner_src = TableSource(table=inc.through.table, alias=inner_qual)
-        inner_joins = (
-            *cti_parent_joins(inc.through.table, inner_qual, using=True),
-            *expand_cti_join(inc.through_join, frozenset((inner_qual,))),
-        )
+        inner_joins: tuple[JoinSpec, ...] = (inc.through_join,)
     else:
         inner_qual = inc.child.alias or inc.child.table.__pg_table__
         inner_src = TableSource(table=inc.child.table, alias=inner_qual)
-        inner_joins = cti_parent_joins(inc.child.table, inner_qual, using=True)
+        inner_joins = ()
     inner_filter = and_filter(inc.correlation, inc.where)
     empty_arr = RustExpr.func("jsonb_build_array", [])
     if inc.limit is None:
@@ -406,21 +397,12 @@ def _compile_include_join(
     return JoinCompileSpec(kind=JoinKind.LEFT, alias=inc.lat_alias, lateral_subquery=compiled_lat)
 
 
-def _outer_qualifiers(stmt: Select[object]) -> frozenset[str]:
-    """Outer names a correlated subquery must not shadow with its own ancestor joins."""
-    sources = (stmt._source, *(j.target for j in stmt._joins))
-    return frozenset(s.alias or s.table.__pg_table__ for s in sources if isinstance(s, TableSource))
-
-
 def _apply_semi_joins(
     stmt: Select[object], eff_filter: Expr[bool] | None, *, search_path: str | None
 ) -> Expr[bool] | None:
     for sj in stmt._semi_joins:
         sub: Select[object] = Select(
             _source=sj.target,
-            _joins=cti_parent_joins(
-                sj.target.table, sj.target.alias, using=True, present=_outer_qualifiers(stmt)
-            ),
             _filter=sj.predicate,
             _unfiltered_reason=stmt._unfiltered_reason,
         )
@@ -481,10 +463,9 @@ def _resolve_projection(
                 )
             if isinstance(stmt._source, UnnestSource):
                 return [(stmt._source.alias, c) for c in stmt._source.columns], None
+            qual = table_alias or tbl.__pg_table__ if tbl is not None else None
             cols: list[tuple[str | None, str]] = (
-                [(column_qualifier(tbl, table_alias, c), c) for c in tbl.__pg_column_order__]
-                if tbl is not None
-                else []
+                [(qual, c) for c in tbl.__pg_column_order__] if tbl is not None else []
             )
             if tbl is not None and tbl.__pg_optimistic_lock__:
                 cols.append((table_alias or tbl.__pg_table__, "xmin"))

@@ -414,16 +414,6 @@ sql_enum! {
         InetContains => (">>", ">>"),
         InetContainsOrEq => (">>=", ">>="),
         Concat => ("||", "||"),
-        JsonGet => ("->", "->"),
-        JsonText => ("->>", "->>"),
-        JsonPath => ("#>", "#>"),
-        JsonPathText => ("#>>", "#>>"),
-        JsonHasKey => ("?", "?"),
-        JsonHasAny => ("?|", "?|"),
-        JsonHasAll => ("?&", "?&"),
-        JsonMinus => ("json_minus", "-"),
-        JsonMinusPath => ("#-", "#-"),
-        JsonPathExists => ("@?", "@?"),
         TsMatch => ("@@", "@@"),
         Add => ("+", "+"),
         Sub => ("-", "-"),
@@ -453,16 +443,6 @@ impl BinOp {
             | BinOp::IRegex
             | BinOp::NotRegex
             | BinOp::NotIRegex
-            | BinOp::JsonGet
-            | BinOp::JsonText
-            | BinOp::JsonPath
-            | BinOp::JsonPathText
-            | BinOp::JsonHasKey
-            | BinOp::JsonHasAny
-            | BinOp::JsonHasAll
-            | BinOp::JsonMinus
-            | BinOp::JsonMinusPath
-            | BinOp::JsonPathExists
             | BinOp::TsMatch => 6,
             BinOp::Add | BinOp::Sub => 7,
             BinOp::Mul | BinOp::Div | BinOp::Mod => 8,

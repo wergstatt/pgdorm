@@ -10,7 +10,6 @@ lazy from pydantic import BaseModel, RootModel, TypeAdapter
 
 from pgdorm.enums import JoinKind
 from pgdorm.model import AnyTable, ColBase, QueryBuildError, Table, TypeTable
-from pgdorm.query._cti_scope import column_qualifier
 from pgdorm.query._joins import (
     CrossJoin,
     IncludeSpec,
@@ -251,7 +250,7 @@ def _resolve_scalar(
 ) -> tuple[tuple[str, str], str, _BoundSource]:
     if field_name in current.table.__pg_columns__:
         col = current.table.__pg_columns__[field_name]
-        qual = column_qualifier(current.table, current.alias, field_name)
+        qual = current.alias or current.table.__pg_table__
         return (qual, field_name), col.pg_type, current
     if is_root and joined:
         hits = [s for s in joined if field_name in s.table.__pg_columns__]
@@ -416,9 +415,9 @@ def _bind_table_field(
             f"({matched.qualifier!r}) and must be typed as {tbl_cls.__name__} | None"
         )
     col_offset = len(state.leaf_cols)
+    qual = matched.alias or matched.table.__pg_table__
     for col_name in matched.table.__pg_column_order__:
         col = matched.table.__pg_columns__[col_name]
-        qual = column_qualifier(matched.table, matched.alias, col_name)
         state.leaf_cols.append((qual, col_name))
         state.leaf_pg_types.append(col.pg_type)
     return (fname, (matched.table, field_nullable, col_offset, len(state.leaf_cols)))
@@ -598,8 +597,8 @@ def resolve_select_into(
                 f"Row model {model.__name__} field(s) {missing} do not exist on "
                 f"{tbl.__name__}; call .columns(...) with explicit aliases before .into(...)"
             )
-        qual = source.alias
-        projected = tuple((column_qualifier(tbl, qual, f), f) for f in fields)
+        qual = source.alias or tbl.__pg_table__
+        projected = tuple((qual, f) for f in fields)
         pg_types = tuple(tbl.__pg_columns__[f].pg_type for f in fields)
         return projected, pg_types, model, includes
     return resolve_nested_into(model, fields, source, joins, includes, field_getter)
@@ -701,6 +700,7 @@ def resolve_select_except(
     remaining = [name for name in tbl.__pg_column_order__ if name not in excluded]
     if not remaining:
         raise QueryBuildError(f"select_except(...) excluded all columns of {tbl.__name__}")
-    projected = tuple((column_qualifier(tbl, source.alias, name), name) for name in remaining)
+    qual = source.alias or tbl.__pg_table__
+    projected = tuple((qual, name) for name in remaining)
     pg_types = tuple(tbl.__pg_columns__[name].pg_type for name in remaining)
     return projected, pg_types

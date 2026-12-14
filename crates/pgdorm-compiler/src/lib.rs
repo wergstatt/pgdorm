@@ -30,8 +30,7 @@ pub use ast::{
     UpdateStmt, UpdateValue, WindowFrame, WindowSpec,
 };
 pub use compose::{
-    compile_cti_insert, compile_insert_subtype, compile_set_op, compile_with_ctes, CteCycle,
-    CteDef, CteMaterialized, CteSearch, CtiInsertStep, CtiInsertStmt, InsertSubtypeStmt, QueryAst,
+    compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, QueryAst,
     SearchOrder, SetOpKind, SetOpStmt, WithStmt,
 };
 pub use coverage::{
@@ -43,10 +42,9 @@ pub use coverage::{
     SESSION_MUTATING_BUILTINS,
 };
 pub use ddl::compile_create_table;
-pub use ddl_expr::{compile_ddl_expr, compile_plpgsql_expr};
+pub use ddl_expr::compile_ddl_expr;
 pub use ddl_ops::{
-    compile_create_extension, compile_ddl, BackfillEnumFkSpec, CreatePolicySpec, DdlColumn, DdlFk,
-    DdlStmt, GrantScope, IdentitySeqOptions, SequenceDataType,
+    compile_create_extension, compile_ddl, CreatePolicySpec, DdlColumn, DdlFk, DdlStmt,
 };
 pub use emit::{
     compile_delete, compile_explain, compile_explain_opts, compile_insert,

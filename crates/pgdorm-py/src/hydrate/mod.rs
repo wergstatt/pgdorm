@@ -272,7 +272,6 @@ impl ClassSlotPlan {
 pub(super) struct ColPostProcess {
     enum_cls: Option<Py<PyAny>>,
     type_decorator: Option<Py<PyAny>>,
-    json_adapter: Option<Py<PyAny>>,
 }
 
 impl ColPostProcess {
@@ -284,13 +283,12 @@ impl ColPostProcess {
         Ok(Self {
             enum_cls: opt("enum_type")?,
             type_decorator: opt("type_decorator")?,
-            json_adapter: opt("json_adapter")?,
         })
     }
 
     #[inline]
     pub(super) const fn is_active(&self) -> bool {
-        self.enum_cls.is_some() || self.type_decorator.is_some() || self.json_adapter.is_some()
+        self.enum_cls.is_some() || self.type_decorator.is_some()
     }
 
     #[inline]
@@ -309,12 +307,6 @@ impl ColPostProcess {
         }
         if let Some(et) = &self.enum_cls {
             py_val = et.bind(py).call1((py_val,))?.unbind();
-        }
-        if let Some(adapter) = &self.json_adapter {
-            py_val = adapter
-                .bind(py)
-                .call_method1("validate_python", (py_val,))?
-                .unbind();
         }
         Ok(py_val)
     }

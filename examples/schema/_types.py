@@ -1,5 +1,4 @@
 import os
-from dataclasses import dataclass
 from decimal import Decimal
 from typing import Annotated
 
@@ -30,15 +29,6 @@ class LowerEmail(pg.TypeDecorator[str, str]):
 
 
 Email = Annotated[str, LowerEmail()]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class StayPreferences:
-    reinforced_floor: bool = False
-    extra_peanuts: bool = False
-    mud_bath_access: bool = False
-    pillow: str | None = None
-    dietary: tuple[str, ...] = ()
 
 
 # ── Abstract Schema Bases ──────────────────────────────────────────────────────────────────

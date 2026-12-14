@@ -321,13 +321,7 @@ impl SqlWriter {
             w.sql.push(' ');
             w.sql.push_str(op.as_sql());
             w.sql.push(' ');
-            if matches!(op, BinOp::JsonPathExists) {
-                w.sql.push_str("cast(");
-                w.write_expr(right, 0, qualify_tables);
-                w.sql.push_str(" AS JSONPATH)");
-            } else {
-                w.write_expr(right, prec + 1, qualify_tables);
-            }
+            w.write_expr(right, prec + 1, qualify_tables);
         });
     }
 

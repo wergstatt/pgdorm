@@ -105,8 +105,6 @@ def test_ffi_ddl_partition_index_table_and_grant_validation() -> None:
         ddl_cls.create_table(
             _CreateTableSpec(fks=[_FkSpec(on_delete="EXPLODE")])  # ty: ignore[invalid-argument-type]
         )
-    with pytest.raises(ValueError, match="grant scope"):
-        ddl_cls.grant_schema("public", "app_role", "bad_scope")  # ty: ignore[invalid-argument-type]
 
 
 def test_ffi_pg_type_and_expr_param_validation() -> None:

@@ -31,7 +31,6 @@ from pgdorm.runtime._sql_cov_report import (
     _query_sort_key,
     _rel_posix_path,
 )
-lazy from pgdorm.routine import registered_functions
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -174,25 +173,7 @@ def _extract_def_callsite(stmt: Executable[object] | None) -> SqlCallsite | None
 
 
 def _collect_safe_funcs() -> tuple[UserFuncSpec, ...]:
-    specs: list[UserFuncSpec] = []
-    for fn in registered_functions().values():
-        if fn.variants and all(
-            v.volatility in (Volatility.IMMUTABLE, Volatility.STABLE) for v in fn.variants
-        ):
-            eff_vol = (
-                Volatility.STABLE
-                if any(v.volatility is Volatility.STABLE for v in fn.variants)
-                else Volatility.IMMUTABLE
-            )
-            specs.append(
-                UserFuncSpec(
-                    name=fn.qualified_name,
-                    volatility=eff_vol,
-                    strict=all(v.strict for v in fn.variants),
-                    returns_nullable=any(v.returns_nullable for v in fn.variants),
-                )
-            )
-    return tuple(specs)
+    return ()
 
 
 def _not_null_for_tables(

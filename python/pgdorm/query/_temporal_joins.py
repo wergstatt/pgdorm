@@ -14,7 +14,6 @@ from pgdorm.model import (
     StiVariantInfo,
     unwrap_table_alias,
 )
-from pgdorm.query._cti_scope import cti_scope, lateral_cti_joins, pairs_expr, physical_table
 from pgdorm.query._joins import (
     AsofLateralSpec,
     CrossJoin,
@@ -26,6 +25,7 @@ from pgdorm.query._joins import (
     ScalarSource,
     TableSource,
     has_fk_relation,
+    pairs_expr,
     resolve_join,
 )
 from pgdorm.query._lateral import RowLockMixin, _existing_table_qualifiers, existing_tables
@@ -130,7 +130,7 @@ def resolve_temporal_join(
 
     base, alias = unwrap_table_alias(target)
     target_qual = alias or base.__pg_table__
-    scope = cti_scope(base, target_qual)
+    scope = frozenset((target_qual,))
     if target_qual in _existing_table_qualifiers(source, joins):
         raise QueryBuildError(
             f"Self asof_join/knn_join on {target_qual!r} requires Table.alias(...)"
@@ -154,9 +154,9 @@ def resolve_temporal_join(
     physical = (
         base.__pg_inheritance__.root
         if isinstance(base.__pg_inheritance__, StiVariantInfo)
-        else physical_table(base, (*eq_cols, right_col.name))
+        else base
     )
-    if physical is None or not is_composite_order_indexed(physical, eq_cols, right_col.name):
+    if not is_composite_order_indexed(physical, eq_cols, right_col.name):
         idx_cols = ", ".join(f"cls.{c}" for c in (*eq_cols, right_col.name))
         lint_msg = (
             f"JoinLint: asof_join/knn_join on {target_qual!r} lacks a composite B-tree index "
@@ -279,10 +279,6 @@ class JoinSugarMixin(RowLockMixin):
     _source: FromSource
     _joins: tuple[JoinSpec, ...] = ()
 
-    def _cti_rejoin(self, spec: JoinSpec, target: AnyTable) -> tuple[JoinSpec, ...]:
-        present = frozenset(_existing_table_qualifiers(self._source, self._joins))
-        return lateral_cti_joins(spec, target, present)
-
     def asof_join(
         self,
         target: AnyTable,
@@ -304,7 +300,7 @@ class JoinSugarMixin(RowLockMixin):
             direction=direction,
             tolerance=tolerance,
         )
-        return replace(self, _joins=(*self._joins, spec, *self._cti_rejoin(spec, target)))
+        return replace(self, _joins=(*self._joins, spec))
 
     def knn_join(
         self,
@@ -327,4 +323,4 @@ class JoinSugarMixin(RowLockMixin):
             k=k,
             max_distance=max_distance,
         )
-        return replace(self, _joins=(*self._joins, spec, *self._cti_rejoin(spec, target)))
+        return replace(self, _joins=(*self._joins, spec))

@@ -2,52 +2,10 @@
 
 mod alter;
 mod ast;
-pub(crate) mod objects;
-pub mod plpgsql;
-pub(crate) mod sequence;
 pub(crate) mod table;
 
-pub use alter::CommentTarget;
-pub use ast::{
-    BackfillEnumFkSpec, CreatePolicySpec, DdlColumn, DdlFk, DdlStmt, GrantScope, IdentitySeqOptions,
-};
-pub use objects::{CreateTriggerSpec, TriggerEvent, TriggerLevel, TriggerTiming};
-pub use objects::{FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility};
-pub use plpgsql::PlpgsqlStmt;
+pub use ast::{CreatePolicySpec, DdlColumn, DdlFk, DdlStmt};
 pub use table::compile_create_extension;
-
-/// Closed set of PostgreSQL `CREATE SEQUENCE ... AS <data_type>` integer types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SequenceDataType {
-    Smallint,
-    Integer,
-    Bigint,
-}
-
-impl SequenceDataType {
-    pub const fn as_sql(self) -> &'static str {
-        match self {
-            Self::Smallint => "SMALLINT",
-            Self::Integer => "INTEGER",
-            Self::Bigint => "BIGINT",
-        }
-    }
-}
-
-impl std::str::FromStr for SequenceDataType {
-    type Err = crate::error::CompileError;
-
-    fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "smallint" | "int2" => Ok(Self::Smallint),
-            "integer" | "int4" | "int" => Ok(Self::Integer),
-            "bigint" | "int8" => Ok(Self::Bigint),
-            _ => Err(crate::error::CompileError::InvalidSequenceDataType {
-                raw: raw.to_owned(),
-            }),
-        }
-    }
-}
 
 use std::fmt::Arguments;
 
@@ -147,27 +105,17 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::AttachPartition { .. }
         | DdlStmt::DetachPartition { .. }
         | DdlStmt::DropTable { .. }
-        | DdlStmt::RenameTable { .. }
-        | DdlStmt::SetTablePersistence { .. } => table::compile_schema_and_table_ddl(stmt),
-        DdlStmt::SetComment { .. } => alter::compile_comment_ddl(stmt),
-        DdlStmt::CreateView { .. }
-        | DdlStmt::DropView { .. }
-        | DdlStmt::CreateMaterializedView { .. }
-        | DdlStmt::RefreshMaterializedView { .. }
-        | DdlStmt::DropMaterializedView { .. } => objects::compile_view_ddl(stmt),
+        | DdlStmt::RenameTable { .. } => table::compile_schema_and_table_ddl(stmt),
         DdlStmt::AddColumn { .. }
         | DdlStmt::DropColumn { .. }
         | DdlStmt::RenameColumn { .. }
         | DdlStmt::AlterColumnType { .. }
         | DdlStmt::AlterColumnExpression { .. } => alter::compile_column_structure_ddl(stmt),
-        DdlStmt::AddColumnIdentity { .. }
-        | DdlStmt::DropColumnIdentity { .. }
-        | DdlStmt::SetColumnDefault { .. }
+        DdlStmt::SetColumnDefault { .. }
         | DdlStmt::DropColumnDefault { .. }
         | DdlStmt::AddNotNullNotValid { .. }
         | DdlStmt::SetNotNull { .. }
-        | DdlStmt::DropNotNull { .. }
-        | DdlStmt::RestartIdentity { .. } => alter::compile_column_attr_ddl(stmt),
+        | DdlStmt::DropNotNull { .. } => alter::compile_column_attr_ddl(stmt),
         DdlStmt::AddTemporalConstraint { .. }
         | DdlStmt::AddForeignKey { .. }
         | DdlStmt::AddCheck { .. }
@@ -175,12 +123,6 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::AddUniqueUsingIndex { .. }
         | DdlStmt::AddPrimaryKey { .. }
         | DdlStmt::AlterConstraintEnforced { .. } => alter::compile_constraint_ddl(stmt),
-        DdlStmt::CreateSequence { .. }
-        | DdlStmt::AlterSequenceOwnedBy { .. }
-        | DdlStmt::DropSequence { .. } => sequence::compile_sequence_ddl(stmt),
-        DdlStmt::CreateFunction { .. } | DdlStmt::DropFunction { .. } => {
-            objects::compile_routine_ddl(stmt)
-        }
         DdlStmt::RenameConstraint { .. } | DdlStmt::RenameIndex { .. } => {
             table::compile_rename_ddl(stmt)
         }
@@ -189,42 +131,11 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::CreateIndex { .. }
         | DdlStmt::DropIndex { .. }
         | DdlStmt::AnalyzeTable { .. }
-        | DdlStmt::RepackTable { .. }
         | DdlStmt::DeallocateAll => table::compile_index_and_admin_ddl(stmt),
         DdlStmt::EnableRls { .. }
         | DdlStmt::DisableRls { .. }
         | DdlStmt::CreatePolicy { .. }
-        | DdlStmt::DropPolicy { .. }
-        | DdlStmt::GrantSchema { .. }
-        | DdlStmt::RevokeSchema { .. } => table::compile_security_ddl(stmt),
-        DdlStmt::CreateTriggerFunction {
-            schema,
-            name,
-            stmts,
-            or_replace,
-            security_definer,
-        } => plpgsql::compile_create_trigger_function(
-            schema,
-            name,
-            stmts,
-            *or_replace,
-            *security_definer,
-        ),
-        DdlStmt::DropTriggerFunction {
-            schema,
-            name,
-            if_exists,
-            cascade,
-        } => plpgsql::compile_drop_trigger_function(schema, name, *if_exists, *cascade),
-        DdlStmt::CreateTrigger { spec } => objects::compile_create_trigger(spec),
-        DdlStmt::DropTrigger {
-            schema,
-            table,
-            name,
-            if_exists,
-            cascade,
-        } => objects::compile_drop_trigger(schema, table, name, *if_exists, *cascade),
-        DdlStmt::BackfillEnumFk { spec } => alter::compile_backfill_enum_fk(spec),
+        | DdlStmt::DropPolicy { .. } => table::compile_security_ddl(stmt),
     }
 }
 

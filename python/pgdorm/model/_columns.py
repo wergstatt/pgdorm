@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any, Protocol, TypeForm, cast, disjoint_base, overload
 
-from pgdorm._pgdorm import RustExpr, RustPgType, clamp_pg_ident
+from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.enums import UniqueNulls
 from pgdorm.model._defaults import _FieldSpec, apply_spec_type_modifiers, finalize_field_defaults
 from pgdorm.model._expr import Expr, ExprArg, ExprBase, _ExprOpsMixin
@@ -44,7 +44,6 @@ class ColBase:
         "generated",
         "identity",
         "indexed",
-        "json_adapter",
         "max_length",
         "name",
         "nullable",
@@ -52,6 +51,7 @@ class ColBase:
         "numeric_precision",
         "numeric_scale",
         "owner",
+        "partition_key",
         "pg_type",
         "primary_key",
         "py_type",
@@ -84,8 +84,12 @@ class ColBase:
             resolved.numeric_precision,
             resolved.numeric_scale,
         )
-        self.type_decorator, self.json_adapter = resolved.type_decorator, resolved.json_adapter
-        self.primary_key, self.identity = spec.primary_key, spec.identity
+        self.type_decorator = resolved.type_decorator
+        self.primary_key, self.partition_key, self.identity = (
+            spec.primary_key,
+            spec.partition_key,
+            spec.identity,
+        )
         self.unique, self.indexed = spec.unique, spec.index
         self.nulls_not_distinct = spec.nulls is UniqueNulls.NOT_DISTINCT
         self.server_managed, self.secret, self.stamp = spec.server_managed, spec.secret, spec.stamp
@@ -118,7 +122,6 @@ class ColBase:
                 numeric_precision=self.numeric_precision,
                 numeric_scale=self.numeric_scale,
                 type_decorator=self.type_decorator,
-                json_adapter=self.json_adapter,
             ),
             owner=owner,
             spec=spec,
@@ -355,19 +358,6 @@ class _AliasableTable(Protocol):
     __pg_columns__: dict[str, ColBase]
 
 
-def cti_qualifier(alias: str | None, owner_table: str, own_table: str) -> str:
-    """Qualifier of a column owned by `owner_table` when `own_table` is referenced as `alias`.
-
-    A joined-table (CTI) subtype keeps its inherited columns on its ancestors' tables, which an
-    aliased subtype joins as `<alias>__<ancestor>` so two aliases of one subtype never collide.
-    """
-    if alias is None or alias == own_table:
-        return owner_table
-    if owner_table == own_table:
-        return alias
-    return clamp_pg_ident(f"{alias}__{owner_table}")
-
-
 class TableAlias:
     """Lightweight typed alias proxy returned by `Table.alias('name')`."""
 
@@ -376,10 +366,8 @@ class TableAlias:
     def __init__(self, target: _AliasableTable, alias_name: str) -> None:
         self.__pg_alias__ = alias_name
         self.__pg_alias_target__ = target
-        own = target.__pg_table__
         self._aliased_cols: dict[str, ColBase] = {
-            col_name: col._with_alias(cti_qualifier(alias_name, col.owner.__pg_table__, own))
-            for col_name, col in target.__pg_columns__.items()
+            col_name: col._with_alias(alias_name) for col_name, col in target.__pg_columns__.items()
         }
 
     @property

@@ -12,7 +12,7 @@ pytestmark = pytest.mark.unit
 
 
 class AccessTuple(Table, schema="public"):
-    access_tuple_id: Col[int] = pg.pk(default=pg.identity())
+    access_tuple_id: Col[int] = pg.pk()
     subject_user: Col[str]
     target_object: Annotated[Col[str], "meta"]
     _private_helper: int = 42

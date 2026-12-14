@@ -1,5 +1,0 @@
----
-source: crates/pgdorm-compiler/tests/ddl_golden.rs
-expression: "compile_ddl(&DdlStmt::RevokeSchema\n{\n    schema: \"dorm\".into(), role: \"app\".into(), scope: GrantScope::SchemaUsage,\n})"
----
-REVOKE USAGE ON SCHEMA dorm FROM app

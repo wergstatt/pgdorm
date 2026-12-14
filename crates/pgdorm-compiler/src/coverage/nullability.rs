@@ -357,7 +357,6 @@ pub fn expr_can_be_null(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
 
         Expr::Binary { left, op, right } => match op {
             BinOp::IsDistinctFrom | BinOp::IsNotDistinctFrom => false,
-            BinOp::JsonGet | BinOp::JsonText | BinOp::JsonPath | BinOp::JsonPathText => true,
             _ => expr_can_be_null(left, env) || expr_can_be_null(right, env),
         },
 

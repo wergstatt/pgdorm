@@ -1,22 +1,15 @@
-"""Joined-table (CTI) subtype writes: ancestors join by primary key, and DELETE removes the root.
-
-`UPDATE cleaning_task ... FROM task WHERE task.task_id = cleaning_task.task_id` lets filters and
-RETURNING reach inherited columns. Deleting a subtype deletes its root row (`USING` the subtype),
-so `ON DELETE CASCADE` removes every level and no orphaned ancestor row keeps a stale variant.
-"""
+"""DML query compilation: INSERT, INSERT MANY, UPDATE, DELETE, and MERGE."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
 from pgdorm.model import (
     ColBase,
-    CtiSubtypeInfo,
     Expr,
     ExprBase,
     ParamRefBase,
     PgValue,
-    QueryBuildError,
     Table,
     unwrap_table_alias,
 )
@@ -37,6 +30,7 @@ from pgdorm.query._compile_select import (
 from pgdorm.query._compile_specs import (
     InsertCompileSpec,
     InsertManyCompileSpec,
+    InsertValueSpec,
     MergeAssignSpec,
     MergeClauseCompileSpec,
     MergeCompileSpec,
@@ -45,8 +39,6 @@ from pgdorm.query._compile_specs import (
     UpdateCompileSpec,
     UpdateSetSpec,
 )
-from pgdorm.query._cti import compile_cti_insert, compile_cti_insert_many, encode_insert_value
-from pgdorm.query._cti_scope import column_qualifier, cti_ancestors, pairs_expr
 from pgdorm.query._dml import (
     Delete,
     Insert,
@@ -63,83 +55,42 @@ from pgdorm.query._lateral import encode_from_tables
 from pgdorm.query._select_cols import CurrvalRef, ReturningRefBase, UnsafeDmlError, UpdateValue
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CtiDmlScope:
-    target: type[Table]
-    joined: tuple[type[Table], ...]
-    links: Expr[bool]
-    returning: tuple[ReturningRefBase, ...]
+def encode_insert_value(
+    c: ColBase,
+    val: PgValue | ExprBase | CurrvalRef | ParamRefBase,
+    search_path: str | None,
+) -> InsertValueSpec:
+    match val:
+        case CurrvalRef():
+            return InsertValueSpec(
+                kind="currval",
+                currval_schema=val.table.__pg_schema__ or search_path,
+                currval_table=val.table.__pg_table__,
+                currval_column=val.column,
+            )
+        case ParamRefBase():
+            return InsertValueSpec(kind="param_slot", slot_name=val.name, pg_type=c.rust_pg_type)
+        case ExprBase():
+            return InsertValueSpec(kind="expr", expr=val._rust)
+        case _:
+            return InsertValueSpec(kind="param", value=c._bind_value(val), pg_type=c.rust_pg_type)
 
 
 def _qualify_returning(
-    tbl: type[Table], target: type[Table], refs: tuple[ReturningRefBase, ...]
+    tbl: type[Table], refs: tuple[ReturningRefBase, ...]
 ) -> tuple[ReturningRefBase, ...]:
     out: list[ReturningRefBase] = []
+    tname = tbl.__pg_table__
     for ref in refs:
-        if ref.table is not None:
-            out.append(ref)
-            continue
-        in_tbl = ref.column in tbl.__pg_columns__
-        owner = column_qualifier(tbl, None, ref.column) if in_tbl else tbl.__pg_table__
-        if ref.kind == "col":
-            out.append(replace(ref, table=owner) if in_tbl or ref.column == "xmin" else ref)
-        elif owner != target.__pg_table__:
-            raise QueryBuildError(
-                f"RETURNING {ref.kind.upper()}.{ref.column} must name a column of "
-                f"{target.__pg_table__!r}, the table this statement writes"
-            )
+        if (
+            ref.table is None
+            and ref.kind == "col"
+            and (ref.column in tbl.__pg_columns__ or ref.column == "xmin")
+        ):
+            out.append(replace(ref, table=tname))
         else:
             out.append(ref)
     return tuple(out)
-
-
-def cti_dml_scope(
-    tbl: type[Table], returning: tuple[ReturningRefBase, ...], *, delete: bool
-) -> CtiDmlScope | None:
-    """FROM/USING tables, primary-key links and qualified RETURNING for a subtype write."""
-    levels = cti_ancestors(tbl)
-    if not levels:
-        return None
-    sub_table = tbl.__pg_table__
-    links = pairs_expr(tuple((sub_table, pk, anc.__pg_table__, pk) for anc, pk in levels))
-    ancestors = tuple(anc for anc, _ in levels)
-    target = ancestors[-1] if delete else tbl
-    return CtiDmlScope(
-        target=target,
-        joined=(tbl, *ancestors[:-1]) if delete else ancestors,
-        links=links,
-        returning=_qualify_returning(tbl, target, returning),
-    )
-
-
-def cti_update[T: Table](
-    stmt: Update[T], where: Expr[bool] | None
-) -> tuple[Update[T], Expr[bool] | None]:
-    tbl = stmt._table
-    if isinstance(tbl.__pg_inheritance__, CtiSubtypeInfo):
-        parent_name = tbl.__pg_inheritance__.parent.__name__
-        own = set(tbl.__pg_own_columns__)
-        parent_cols = [k for k, _ in stmt._sets if k not in own]
-        if parent_cols:
-            raise ValueError(
-                f"Columns {parent_cols!r} are owned by parent table "
-                f"{parent_name!r}; update them via pg.update({parent_name}) instead."
-            )
-    cti = cti_dml_scope(tbl, stmt._returning, delete=False)
-    if cti is None:
-        return stmt, where
-    stmt = replace(stmt, _from_tables=(*cti.joined, *stmt._from_tables), _returning=cti.returning)
-    return stmt, and_filter(cti.links, where)
-
-
-def cti_delete[T: Table](
-    stmt: Delete[T], where: Expr[bool] | None
-) -> tuple[Delete[T], Expr[bool] | None, type[Table]]:
-    cti = cti_dml_scope(stmt._table, stmt._returning, delete=True)
-    if cti is None:
-        return stmt, where, stmt._table
-    stmt = replace(stmt, _using_tables=(*cti.joined, *stmt._using_tables), _returning=cti.returning)
-    return stmt, and_filter(cti.links, where), cti.target
 
 
 def _encode_set_pairs(
@@ -208,8 +159,6 @@ def _compile_merge_clause(tbl: type[Table], clause: MergeClause) -> MergeClauseC
 
 def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> RustCompiledQuery:
     tbl = stmt._table
-    if isinstance(tbl.__pg_inheritance__, CtiSubtypeInfo):
-        return compile_cti_insert(stmt, search_path=search_path)
     inst = stmt._instance
     if inst is None:
         if not can_default_insert(tbl):
@@ -252,10 +201,6 @@ def compile_insert_many[T: Table](
     else:
         raise ValueError("insert_many requires at least 1 row")
     col_types: list[RustPgType] = [tbl.__pg_columns__[n].rust_pg_type for n in im_cols]
-    if isinstance(tbl.__pg_inheritance__, CtiSubtypeInfo):
-        return compile_cti_insert_many(
-            stmt, im_cols, col_types, col_arrays, search_path=search_path
-        )
     return RustCompiledQuery.compile_insert_many(
         InsertManyCompileSpec(
             schema=resolve_schema(tbl, search_path),
@@ -312,9 +257,8 @@ def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> Rus
     eff_filter = _apply_source_filters(
         stmt._from_tables, eff_filter, include_user_filters=use_user_filters
     )
-    stmt, eff_filter = cti_update(stmt, eff_filter)
     returning = (
-        _qualify_returning(tbl, tbl, stmt._returning)
+        _qualify_returning(tbl, stmt._returning)
         if stmt._from_tables and stmt._returning
         else stmt._returning
     )
@@ -343,9 +287,8 @@ def compile_delete[T: Table](stmt: Delete[T], *, search_path: str | None) -> Rus
     eff_filter = _apply_source_filters(
         stmt._using_tables, eff_filter, include_user_filters=use_user_filters
     )
-    stmt, eff_filter, tbl = cti_delete(stmt, eff_filter)
     returning = (
-        _qualify_returning(tbl, tbl, stmt._returning)
+        _qualify_returning(tbl, stmt._returning)
         if stmt._using_tables and stmt._returning
         else stmt._returning
     )

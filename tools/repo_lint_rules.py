@@ -775,3 +775,46 @@ def check_no_internal_typed_dict(tree: ast.Module, rel: str, out: list[LintIssue
         return
     for node in tree.body:
         _check_typed_dict_stmt(node, rel, out)
+
+
+_FORBIDDEN_JSON_COL_NAMES: frozenset[str] = frozenset(
+    {"Json", "Jsonb", "JsonPath", "dict", "frozendict"}
+)
+
+
+def _is_col_annotation(ann: ast.expr) -> ast.expr | None:
+    if not isinstance(ann, ast.Subscript):
+        return None
+    val = ann.value
+    is_col = (isinstance(val, ast.Name) and val.id == "Col") or (
+        isinstance(val, ast.Attribute) and val.attr == "Col"
+    )
+    return ann.slice if is_col else None
+
+
+def _contains_forbidden_json_type(expr: ast.expr) -> str | None:
+    for node in ast.walk(expr):
+        if isinstance(node, ast.Name) and node.id in _FORBIDDEN_JSON_COL_NAMES:
+            return node.id
+        if isinstance(node, ast.Attribute) and node.attr in _FORBIDDEN_JSON_COL_NAMES:
+            return node.attr
+    return None
+
+
+def check_no_json_table_columns(tree: ast.Module, rel: str, out: list[LintIssue]) -> None:
+    if not (rel.startswith(("python/pgdorm/", "examples/schema/"))):
+        return
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.AnnAssign)
+            and (inner := _is_col_annotation(node.annotation))
+            and (bad := _contains_forbidden_json_type(inner)) is not None
+        ):
+            out.append(
+                LintIssue(
+                    rule="no-json-table-columns",
+                    path=rel,
+                    line=node.lineno,
+                    message=f"JSON/JSONB table column type {bad!r} is forbidden",
+                )
+            )

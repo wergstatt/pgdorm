@@ -1,10 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::too_many_lines)]
 
 use pgdorm_compiler::{
-    compile_ddl, compile_ddl_expr, compile_merge, compile_plpgsql_expr, compile_raw,
-    compile_select, compile_with_ctes, ddl_ops::PlpgsqlStmt, BinOp, CteDef, DdlStmt, Expr,
-    ExtractField, FrameUnits, FuncExpr, FuncName, JoinClause, JoinCondition, JoinKind, LockMode,
-    MergeAction, MergeClause, MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt,
+    compile_ddl_expr, compile_merge, compile_raw, compile_select, compile_with_ctes, BinOp, CteDef,
+    Expr, ExtractField, FrameUnits, FuncExpr, FuncName, JoinClause, JoinCondition, JoinKind,
+    LockMode, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt,
     MergeValue, QueryAst, SelectColumn, SelectItem, SelectStmt, WithStmt,
 };
 use pgdorm_ir::{PgRange, PgType, RangeSubType, Value};
@@ -101,16 +100,6 @@ fn all_sql_enum_variants_roundtrip() {
         ">>",
         ">>=",
         "||",
-        "->",
-        "->>",
-        "#>",
-        "#>>",
-        "?",
-        "?|",
-        "?&",
-        "json_minus",
-        "#-",
-        "@?",
         "@@",
         "+",
         "-",
@@ -133,7 +122,6 @@ fn enum_from_key_and_shape_hash_and_tag_sanitization() {
     assert_eq!(JoinKind::from_key("cross"), Some(JoinKind::Cross));
     assert_eq!(JoinKind::from_key("bad"), None);
     assert_eq!(BinOp::from_key("="), Some(BinOp::Eq));
-    assert_eq!(BinOp::from_key("json_minus"), Some(BinOp::JsonMinus));
     assert_eq!(BinOp::from_key("bad"), None);
     assert_eq!(LockMode::from_key("update"), Some(LockMode::ForUpdate));
     assert_eq!(LockMode::from_key("bad"), None);
@@ -163,101 +151,21 @@ fn enum_from_key_and_shape_hash_and_tag_sanitization() {
 }
 
 #[test]
-fn plpgsql_expr_preserves_record_refs_and_subquery_joins_and_inf_ranges() {
-    let sub = SelectStmt {
-        joins: vec![
-            JoinClause {
-                kind: JoinKind::Inner,
-                schema: Some("public".into()),
-                table: "room".into(),
-                alias: Some("r".into()),
-                condition: JoinCondition::Using(vec!["room_id".into(), "floor".into()]),
-                extra_filter: None,
-                lateral_subquery: None,
-                unnest: None,
-            },
-            JoinClause {
-                kind: JoinKind::Left,
-                schema: Some("public".into()),
-                table: "dorm".into(),
-                alias: Some("d".into()),
-                condition: JoinCondition::On(vec![
-                    ("r".into(), "dorm_id".into(), "d".into(), "dorm_id".into()),
-                    ("r".into(), "tenant".into(), "d".into(), "tenant".into()),
-                ]),
-                extra_filter: Some(Expr::Binary {
-                    left: Box::new(col(Some("d"), "open")),
-                    op: BinOp::Eq,
-                    right: Box::new(Expr::Param {
-                        value: Value::Bool(true),
-                        pg_type: PgType::Bool,
-                    }),
-                }),
-                lateral_subquery: None,
-                unnest: None,
-            },
-            JoinClause {
-                kind: JoinKind::Inner,
-                schema: Some("public".into()),
-                table: "tier".into(),
-                alias: None,
-                condition: JoinCondition::OnExpr(Expr::Binary {
-                    left: Box::new(col(Some("d"), "tier_id")),
-                    op: BinOp::Eq,
-                    right: Box::new(col(Some("tier"), "id")),
-                }),
-                extra_filter: Some(Expr::Binary {
-                    left: Box::new(col(Some("tier"), "active")),
-                    op: BinOp::Eq,
-                    right: Box::new(Expr::Param {
-                        value: Value::Bool(true),
-                        pg_type: PgType::Bool,
-                    }),
-                }),
-                lateral_subquery: None,
-                unnest: None,
-            },
-            JoinClause {
-                kind: JoinKind::Cross,
-                schema: Some("public".into()),
-                table: "cfg".into(),
-                alias: None,
-                condition: JoinCondition::None,
-                extra_filter: Some(Expr::Binary {
-                    left: Box::new(col(Some("cfg"), "ok")),
-                    op: BinOp::Eq,
-                    right: Box::new(Expr::Param {
-                        value: Value::Bool(true),
-                        pg_type: PgType::Bool,
-                    }),
-                }),
-                lateral_subquery: None,
-                unnest: None,
-            },
-        ],
-        filter: Some(Expr::Binary {
-            left: Box::new(col(Some("r"), "dorm_id")),
-            op: BinOp::Eq,
-            right: Box::new(col(Some("NEW"), "dorm_id")),
-        }),
-        ..bare_select("booking")
-    };
-
+fn ddl_expr_handles_complex_expressions_and_inf_ranges() {
     let complex_expr = Expr::Binary {
         left: Box::new(Expr::Not(Box::new(Expr::IsNull(Box::new(col(
-            Some("NEW"),
-            "email",
+            None, "email",
         )))))),
         op: BinOp::And,
         right: Box::new(Expr::Binary {
-            left: Box::new(Expr::IsNotNull(Box::new(col(Some("OLD"), "email")))),
+            left: Box::new(Expr::IsNotNull(Box::new(col(None, "backup_email")))),
             op: BinOp::And,
             right: Box::new(Expr::Binary {
                 left: Box::new(Expr::Between {
                     expr: Box::new(Expr::Extract {
                         field: ExtractField::Year,
                         source: Box::new(Expr::Cast {
-                            expr: Box::new(col(Some("NEW"), "created_at")),
+                            expr: Box::new(col(None, "created_at")),
                             pg_type: PgType::Date,
                         }),
                     }),
@@ -276,13 +184,13 @@ fn plpgsql_expr_preserves_record_refs_and_subquery_joins_and_inf_ranges() {
                     left: Box::new(Expr::Case {
                         whens: vec![(
                             Expr::IsBool {
-                                expr: Box::new(col(Some("NEW"), "active")),
+                                expr: Box::new(col(None, "active")),
                                 expected: true,
                                 negated: false,
                             },
                             Expr::Func(Box::new(FuncExpr {
                                 name: FuncName::parse("lower").unwrap(),
-                                args: vec![col(Some("NEW"), "code")],
+                                args: vec![col(None, "code")],
                                 distinct: false,
                                 order_by: vec![],
                                 within_group: vec![],
@@ -290,12 +198,12 @@ fn plpgsql_expr_preserves_record_refs_and_subquery_joins_and_inf_ranges() {
                                 over: None,
                             })),
                         )],
-                        else_expr: Some(Box::new(col(Some("OLD"), "code"))),
+                        else_expr: Some(Box::new(col(None, "fallback_code"))),
                     }),
                     op: BinOp::Eq,
                     right: Box::new(Expr::Collate {
                         expr: Box::new(Expr::AtTimeZone {
-                            expr: Box::new(col(Some("NEW"), "ts")),
+                            expr: Box::new(col(None, "ts")),
                             tz: Box::new(Expr::Param {
                                 value: Value::Text("UTC".into()),
                                 pg_type: PgType::Text,
@@ -307,50 +215,29 @@ fn plpgsql_expr_preserves_record_refs_and_subquery_joins_and_inf_ranges() {
             }),
         }),
     };
-    let sql = compile_plpgsql_expr(&complex_expr).unwrap();
-    assert!(sql.contains("NEW.email IS NULL"));
-    assert!(sql.contains("OLD.email IS NOT NULL"));
-    assert!(sql.contains("lower(NEW.code)"));
+    let sql = compile_ddl_expr(&complex_expr).unwrap();
+    assert!(sql.contains("email IS NULL"));
+    assert!(sql.contains("backup_email IS NOT NULL"));
+    assert!(sql.contains("lower(code)"));
 
-    let exists_sql = compile_plpgsql_expr(&Expr::Exists {
-        subquery: Box::new(sub.clone()),
-        negated: true,
-    })
-    .unwrap();
-    assert!(exists_sql.starts_with("NOT EXISTS ("));
-    assert!(exists_sql.contains("JOIN public.room AS r"));
-
-    assert!(compile_plpgsql_expr(&Expr::ScalarSubquery(Box::new(sub.clone()))).is_err());
-
-    let in_sub_sql = compile_plpgsql_expr(&Expr::InSubquery {
-        expr: Box::new(col(Some("NEW"), "id")),
-        subquery: Box::new(sub),
-        negated: false,
-    });
-    assert!(in_sub_sql.is_err());
-
-    let any_sql = compile_plpgsql_expr(&Expr::EqAny {
-        expr: Box::new(col(Some("NEW"), "id")),
+    let any_sql = compile_ddl_expr(&Expr::EqAny {
+        expr: Box::new(col(None, "id")),
         elem_type: PgType::Int4,
         values: vec![Value::Int4(1), Value::Int4(2)],
     })
     .unwrap();
-    assert!(any_sql.contains("NEW.id") && any_sql.contains("ANY"));
+    assert!(any_sql.contains("id") && any_sql.contains("ANY"));
 
-    let ne_all_sql = compile_plpgsql_expr(&Expr::NeAll {
-        expr: Box::new(col(Some("NEW"), "id")),
+    let ne_all_sql = compile_ddl_expr(&Expr::NeAll {
+        expr: Box::new(col(None, "id")),
         elem_type: PgType::Int4,
         values: vec![Value::Int4(3)],
     })
     .unwrap();
-    assert!(ne_all_sql.contains("NEW.id") && ne_all_sql.contains("ALL"));
+    assert!(ne_all_sql.contains("id") && ne_all_sql.contains("ALL"));
 
-    let tup_sql = compile_plpgsql_expr(&Expr::Tuple(vec![
-        col(Some("NEW"), "a"),
-        col(Some("OLD"), "b"),
-    ]))
-    .unwrap();
-    assert_eq!(tup_sql, "(NEW.a, OLD.b)");
+    let tup_sql = compile_ddl_expr(&Expr::Tuple(vec![col(None, "a"), col(None, "b")])).unwrap();
+    assert_eq!(tup_sql, "(a, b)");
 
     // PgInfinity in daterange and tstzrange DDL literals
     let d_rng = compile_ddl_expr(&Expr::Param {
@@ -407,20 +294,6 @@ fn plpgsql_expr_preserves_record_refs_and_subquery_joins_and_inf_ranges() {
     })
     .unwrap();
     assert_eq!(neg_iv, "'-infinity'::interval");
-
-    // Dollar delimiter collision avoidance across $$, $pgdorm$, $pgdorm_1$
-    let fn_sql = compile_ddl(&DdlStmt::CreateTriggerFunction {
-        schema: "public".into(),
-        name: "tr_fn".into(),
-        stmts: vec![PlpgsqlStmt::RaiseException {
-            message: "contains $$ and $pgdorm$ and $pgdorm_1$".into(),
-            args_sql: vec![],
-            errcode: None,
-        }],
-        or_replace: true,
-        security_definer: false,
-    });
-    assert!(fn_sql.contains("$pgdorm_2$"));
 }
 
 #[test]

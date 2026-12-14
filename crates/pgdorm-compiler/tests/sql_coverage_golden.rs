@@ -1559,24 +1559,6 @@ fn slot_substitution_excluded_rewriting_and_stage_edge_cases() {
     assert_eq!(ProbeSkipReason::NoAst.to_string(), "no_ast");
     assert_eq!(SqlBranchKind::HavingClause.as_str(), "having_clause");
     assert_eq!(SqlBranchKind::AggFilterClause.as_str(), "agg_filter_clause");
-    let mut json_sel = base_select("room");
-    json_sel.filter = Some(Expr::Binary {
-        left: Box::new(Expr::Binary {
-            left: Box::new(col(Some("room"), "meta")),
-            op: BinOp::JsonText,
-            right: Box::new(Expr::Param {
-                value: Value::Text("k".into()),
-                pg_type: PgType::Text,
-            }),
-        }),
-        op: BinOp::Eq,
-        right: Box::new(Expr::Param {
-            value: Value::Text("v".into()),
-            pg_type: PgType::Text,
-        }),
-    });
-    let jp = compile_coverage_probe(&QueryAst::Select(Box::new(json_sel)), &schema).unwrap();
-    assert!(jp.branches.iter().any(|b| b.outcome == "unknown"));
 }
 
 #[test]

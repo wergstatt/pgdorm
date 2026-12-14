@@ -21,7 +21,6 @@ from pgdorm.query._compile_dml import (
     compile_insert_many,
     compile_merge,
     compile_update,
-    cti_ancestors,
 )
 from pgdorm.query._compile_select import (
     compile_select,
@@ -40,12 +39,10 @@ from pgdorm.query._compose import (
     WriteCte,
     WriteWithQuery,
 )
-from pgdorm.query._cti import compile_insert_subtype
 from pgdorm.query._dml import (
     Delete,
     Insert,
     InsertMany,
-    InsertSubtype,
     Merge,
     MergeSelectSource,
     MergeUnnestSource,
@@ -434,7 +431,7 @@ def compile_stage_batch[T: Table](
     return batch
 
 
-_DML_CLASSES = (Insert, InsertFromSelect, InsertMany, InsertSubtype, Update, Delete, Merge)
+_DML_CLASSES = (Insert, InsertFromSelect, InsertMany, Update, Delete, Merge)
 
 
 def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
@@ -515,15 +512,7 @@ def _result_pg_types_for_stmt(
             out = list(pg_types)
         case Select(_projection=SelectedExprs(meta=meta)) if meta:
             out = [pg_ty for _, pg_ty in meta]
-        case (
-            Insert()
-            | InsertFromSelect()
-            | InsertMany()
-            | InsertSubtype()
-            | Update()
-            | Delete()
-            | Merge()
-        ):
+        case Insert() | InsertFromSelect() | InsertMany() | Update() | Delete() | Merge():
             out = _dml_result_pg_types(stmt)
         case _:
             out = None
@@ -583,8 +572,6 @@ def _compile_raw(
                 ),
                 compile_on_conflict=_compile_on_conflict,
             )
-        case InsertSubtype():
-            out = compile_insert_subtype(inner, search_path=sp)
         case InsertMany():
             out = compile_insert_many(inner, search_path=sp)
         case Update():
@@ -777,7 +764,7 @@ def _collect_stmt_not_null(node: object, out: _SchemaColAcc, seen: set[int]) -> 
             for c in ctes:
                 _collect_cte_not_null(c, out, seen)
             _collect_stmt_not_null(main, out, seen)
-        case Insert(_table=tbl) | InsertMany(_table=tbl) | InsertSubtype(_table=tbl):
+        case Insert(_table=tbl) | InsertMany(_table=tbl):
             _record_table_not_null(out, tbl)
         case InsertFromSelect(_table=tbl, _source=src):
             _record_table_not_null(out, tbl)
@@ -787,8 +774,6 @@ def _collect_stmt_not_null(node: object, out: _SchemaColAcc, seen: set[int]) -> 
             | Delete(_table=tbl, _using_tables=srcs, _filter=flt)
         ):
             _record_table_not_null(out, tbl)
-            for anc, _ in cti_ancestors(tbl):
-                _record_table_not_null(out, anc)
             _collect_dml_sources_not_null(srcs, out, seen)
             _collect_expr_subqueries_not_null(flt, out, seen)
         case Merge():

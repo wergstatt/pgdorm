@@ -36,11 +36,11 @@ class KindCodeType(pg.TypeTable, codes={"ALPHA": "a_code"}, schema="public"):
 
 
 class SingleCol(pg.Table, schema="public"):
-    single_col_id: pg.Col[int] = pg.pk(default=pg.identity())
+    single_col_id: pg.Col[int] = pg.pk()
 
 
 class StiEvent(pg.Table, schema="public"):
-    sti_event_id: pg.Col[int] = pg.pk(default=pg.identity())
+    sti_event_id: pg.Col[int] = pg.pk()
     task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
 
 
@@ -272,16 +272,15 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     with pytest.raises(pg.SchemaLintError, match="non-empty"):
 
         class EmptyCustom(pg.Table, schema="public"):
-            empty_custom_id: pg.Col[int] = pg.pk(default=pg.identity())
+            empty_custom_id: pg.Col[int] = pg.pk()
             bad_col: pg.Col[Annotated[str, CustomType(pg_type="  ")]] = pg.col()
 
     NestedInt = Annotated[Annotated[int, pg.Int4], pg.BigInt]
 
     class NestedIntTable(pg.Table, schema="public"):
-        nested_int_table_id: pg.Col[int] = pg.pk(default=pg.identity())
+        nested_int_table_id: pg.Col[int] = pg.pk()
         val: pg.Col[NestedInt] = pg.col()
         rng: pg.Col[pg.Range[int]] = pg.col()
-        payload: pg.Col[pg.Json[dict[str, str]]] = pg.col(default_factory=dict)
 
     assert NestedIntTable.val.pg_type == "int8"
     assert NestedIntTable.rng.pg_type == "int8range"
@@ -301,7 +300,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
             (pg.Table,),
             {
                 "__annotations__": {"bad_filter1_id": pg.Col[int]},
-                "bad_filter1_id": pg.pk(default=pg.identity()),
+                "bad_filter1_id": pg.pk(),
                 "__default_filter__": 123,
             },
         )
@@ -309,7 +308,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     with pytest.raises(pg.SchemaLintError, match=r"must return pg\.Expr"):
 
         class BadFilter2(pg.Table, schema="public"):
-            bad_filter2_id: pg.Col[int] = pg.pk(default=pg.identity())
+            bad_filter2_id: pg.Col[int] = pg.pk()
 
             @classmethod
             def __default_filter__(cls) -> Any:
@@ -323,12 +322,12 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
             return cls.active == True  # noqa: E712
 
     class InheritedFilterTable(FilterMix, schema="public"):
-        inherited_filter_table_id: pg.Col[int] = pg.pk(default=pg.identity())
+        inherited_filter_table_id: pg.Col[int] = pg.pk()
 
     assert len(InheritedFilterTable.__pg_filters__) == 1
 
     class NoneFilterTable(pg.Table, schema="public"):
-        none_filter_table_id: pg.Col[int] = pg.pk(default=pg.identity())
+        none_filter_table_id: pg.Col[int] = pg.pk()
 
         @classmethod
         def __default_filter__(cls) -> pg.Expr[bool] | None:
@@ -338,34 +337,18 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     assert NoneFilterTable.__pg_filters__[0](NoneFilterTable) is None
     assert "WHERE" not in pg.compile(pg.select(NoneFilterTable)).sql
 
-    # Subclass concrete table without joined/variant
-    with pytest.raises(pg.SchemaLintError, match="specify `joined=True`"):
+    # Subclass concrete table without variant
+    with pytest.raises(pg.SchemaLintError, match="Single-Table Inheritance"):
 
         class BadSub(Region):
             extra: pg.Col[str] = pg.col()
 
-    # CTI errors: missing variant, extra variant on plain parent, redeclared col
-    with pytest.raises(pg.SchemaLintError, match="pass `variant=<EnumMember>`"):
-
-        class MissingVar(Task, joined=True):
-            x: pg.Col[str] = pg.col()
-
-    with pytest.raises(pg.SchemaLintError, match=r"requires parent .* to declare"):
-
-        class ExtraVar(Region, joined=True, variant=TaskKindType.CLEANING):
-            x: pg.Col[str] = pg.col()
-
-    # Discriminated root with zero STI/CTI variants exercises build_inheritance_checks empty path
+    # Discriminated root with zero STI variants exercises build_inheritance_checks empty path
     class LonelyRoot(pg.Table, schema="public"):
-        lonely_root_id: pg.Col[int] = pg.pk(default=pg.identity())
+        lonely_root_id: pg.Col[int] = pg.pk()
         task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
 
     assert LonelyRoot._to_ir_spec().checks == ()
-
-    with pytest.raises(pg.SchemaLintError, match="cannot re-declare inherited column"):
-
-        class RedeclCti(Region, joined=True):
-            name: pg.Col[str] = pg.col()
 
     # TypeTable enum= rejection, unknown codes key, duplicate variant
     with pytest.raises(pg.SchemaLintError, match="subclasses IntEnum directly"):

@@ -1,10 +1,5 @@
 //! Pure algebraic PostgreSQL 18+ DDL statement AST types.
 
-use crate::ddl_ops::alter::CommentTarget;
-use crate::ddl_ops::objects::CreateTriggerSpec;
-use crate::ddl_ops::objects::{FunctionArg, FunctionBody, FunctionParallel, FunctionVolatility};
-use crate::ddl_ops::plpgsql::PlpgsqlStmt;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DdlColumn {
     pub name: String,
@@ -29,23 +24,6 @@ pub struct DdlFk {
     pub enforced: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GrantScope {
-    SchemaUsage,
-    AllTables,
-    AllSequences,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct IdentitySeqOptions {
-    pub start_with: Option<i64>,
-    pub increment_by: Option<i64>,
-    pub min_value: Option<i64>,
-    pub max_value: Option<i64>,
-    pub cache: Option<i64>,
-    pub cycle: Option<bool>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreatePolicySpec {
     pub schema: String,
@@ -56,17 +34,6 @@ pub struct CreatePolicySpec {
     pub cmd: String,
     pub permissive: bool,
     pub roles: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BackfillEnumFkSpec {
-    pub schema: String,
-    pub table: String,
-    pub fk_col: String,
-    pub old_col: String,
-    pub type_schema: String,
-    pub type_table: String,
-    pub type_pk: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,17 +134,6 @@ pub enum DdlStmt {
         column: String,
         expr_sql: String,
     },
-    AddColumnIdentity {
-        schema: String,
-        table: String,
-        column: String,
-        options: Option<IdentitySeqOptions>,
-    },
-    DropColumnIdentity {
-        schema: String,
-        table: String,
-        column: String,
-    },
     AddTemporalConstraint {
         schema: String,
         table: String,
@@ -247,12 +203,6 @@ pub enum DdlStmt {
         name: String,
         columns: Vec<String>,
     },
-    RestartIdentity {
-        schema: String,
-        table: String,
-        column: String,
-        start_with: i64,
-    },
     DropConstraint {
         schema: String,
         table: String,
@@ -299,13 +249,6 @@ pub enum DdlStmt {
         schema: String,
         table: String,
     },
-    RepackTable {
-        schema: String,
-        table: String,
-        using_index: Option<String>,
-        concurrently: bool,
-        analyze: bool,
-    },
     EnableRls {
         schema: String,
         table: String,
@@ -324,118 +267,6 @@ pub enum DdlStmt {
         table: String,
         name: String,
         if_exists: bool,
-    },
-    GrantSchema {
-        schema: String,
-        role: String,
-        scope: GrantScope,
-    },
-    RevokeSchema {
-        schema: String,
-        role: String,
-        scope: GrantScope,
-    },
-    CreateSequence {
-        schema: String,
-        name: String,
-        data_type: super::SequenceDataType,
-        if_not_exists: bool,
-    },
-    AlterSequenceOwnedBy {
-        schema: String,
-        name: String,
-        table_schema: String,
-        table: String,
-        column: String,
-    },
-    DropSequence {
-        schema: String,
-        name: String,
-        if_exists: bool,
-    },
-    SetTablePersistence {
-        schema: String,
-        table: String,
-        unlogged: bool,
-    },
-    SetComment {
-        target: CommentTarget,
-        comment: Option<String>,
-    },
-    CreateView {
-        schema: String,
-        name: String,
-        query_sql: String,
-        or_replace: bool,
-    },
-    DropView {
-        schema: String,
-        name: String,
-        if_exists: bool,
-        cascade: bool,
-    },
-    CreateMaterializedView {
-        schema: String,
-        name: String,
-        query_sql: String,
-        with_data: bool,
-        if_not_exists: bool,
-    },
-    RefreshMaterializedView {
-        schema: String,
-        name: String,
-        concurrently: bool,
-        with_data: bool,
-    },
-    DropMaterializedView {
-        schema: String,
-        name: String,
-        if_exists: bool,
-        cascade: bool,
-    },
-    CreateFunction {
-        schema: String,
-        name: String,
-        args: Vec<FunctionArg>,
-        returns: String,
-        volatility: FunctionVolatility,
-        parallel: FunctionParallel,
-        strict: bool,
-        body: FunctionBody,
-        or_replace: bool,
-    },
-    DropFunction {
-        schema: String,
-        name: String,
-        arg_types: Vec<String>,
-        if_exists: bool,
-        cascade: bool,
-    },
-    CreateTriggerFunction {
-        schema: String,
-        name: String,
-        stmts: Vec<PlpgsqlStmt>,
-        or_replace: bool,
-        security_definer: bool,
-    },
-    DropTriggerFunction {
-        schema: String,
-        name: String,
-        if_exists: bool,
-        cascade: bool,
-    },
-    CreateTrigger {
-        spec: CreateTriggerSpec,
-    },
-    DropTrigger {
-        schema: String,
-        table: String,
-        name: String,
-        if_exists: bool,
-        cascade: bool,
-    },
-    BackfillEnumFk {
-        spec: BackfillEnumFkSpec,
     },
     DeallocateAll,
 }

@@ -308,41 +308,6 @@ class _ReadExecutor:
     async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
         return await self._exec_json(stmt, single_object=True, mode=mode)
 
-    async def _run_nested_json(
-        self,
-        parent: RustCompiledQuery,
-        child: RustCompiledQuery,
-        on: tuple[str, str],
-        alias: str,
-        omit_child_fk: bool,
-    ) -> bytes:
-        return await self._rust.execute_nested_json(parent, child, on, alias, omit_child_fk)
-
-    async def nested_json(
-        self,
-        parent: ReadQuery[object],
-        child: ReadQuery[object],
-        *,
-        on: tuple[ColBase, ColBase],
-        alias: str,
-        omit_child_fk: bool = True,
-    ) -> bytes:
-        parent_key, child_fk = on
-        p_comp, p_pend = _probe_compiled(parent, self._compile(parent))
-        c_comp, c_pend = _probe_compiled(child, self._compile(child))
-        out = await self._run_nested_json(
-            p_comp,
-            c_comp,
-            (parent_key.name, child_fk.name),
-            alias,
-            omit_child_fk,
-        )
-        if p_pend is not None:
-            finish_probe(p_pend)
-        if c_pend is not None:
-            finish_probe(c_pend)
-        return out
-
 
 class _WriteExecutor(_ReadExecutor):
     """Read-write typed query execution mixin for `Pool` and `Transaction`."""
