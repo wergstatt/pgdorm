@@ -999,19 +999,7 @@ def test_multi_arg_select_raises_guided_query_build_error() -> None:
         multi_select(Guest, Booking)
 
 
-def test_query_guardrails_cti_insert_many_copy_to_and_subquery_ctes() -> None:
-    from pgdorm.query import compile_copy_to
-
-    # Table and joined-Select compile_copy_to resolve joined columns cleanly.
-    copy_tbl_sql, tbl_specs = compile_copy_to(Room)
-    assert copy_tbl_sql.startswith("COPY ops.room (")
-    assert any(n == "room_id" for n, _ in tbl_specs)
-    copy_join_sql, join_specs = compile_copy_to(
-        pg.select(Room).join(Dormitory).columns(Room.room_id, Dormitory.code)
-    )
-    assert "COPY (SELECT" in copy_join_sql
-    assert [n for n, _ in join_specs] == ["room_id", "code"]
-
+def test_query_guardrails_cti_insert_many_and_subquery_ctes() -> None:
     # CTI insert_many with disjoint discriminator (CleaningTask) and without (GenCtiChild).
     task = CleaningTask(room_id=1, summary="sweep", extra_towels=2, peanut_refill_kg=3)
     cti_ret = pg.compile(pg.insert_many(CleaningTask, [task]).returning(CleaningTask))

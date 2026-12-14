@@ -1,4 +1,4 @@
-//! Pure-Rust PostgreSQL v3 binary wire client with pipelining, LRU cache, Arrow, COPY, and LISTEN.
+//! Pure-Rust PostgreSQL v3 binary wire client with pipelining, LRU cache, and LISTEN.
 #![cfg_attr(
     test,
     allow(
@@ -9,11 +9,9 @@
     )
 )]
 
-pub mod arrow;
 pub mod codec;
 pub mod config;
 pub mod conn;
-pub mod copy;
 pub mod error;
 pub mod json;
 pub mod listen;
@@ -24,7 +22,6 @@ pub mod stream;
 pub mod transport;
 pub mod tx;
 
-pub use arrow::query_result_to_record_batch;
 pub use config::{
     ChannelBindingMode, LoadBalanceHosts, PasswordProvider, PgConfig, PgHost, PoolMode, SslMode,
     SslNegotiation, SslRootCert, TargetSessionAttrs,
@@ -33,7 +30,6 @@ pub use conn::probe::{
     CompletedProbe, ProbeSpec, ProbedPipelineError, ProbedQuery, WireProbeOutcome,
 };
 pub use conn::PgConn;
-pub use copy::PgArrowCopyStream;
 pub use error::WireError;
 pub use json::{
     civil_from_pg_micros, nested_query_results_to_json_array, query_result_to_json_array,

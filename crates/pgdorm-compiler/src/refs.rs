@@ -35,7 +35,7 @@ impl Collector {
                 self.query(sub);
             }
         }
-        self.all(sel.filter.iter().chain(&sel.having).chain(&sel.qualify));
+        self.all(sel.filter.iter().chain(&sel.having));
         sel.group_by.iter().for_each(|g| match g {
             GroupByItem::Expr(e) => self.expr(e),
             GroupByItem::Rollup(es) | GroupByItem::Cube(es) => self.all(es),

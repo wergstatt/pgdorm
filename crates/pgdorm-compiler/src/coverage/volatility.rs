@@ -106,7 +106,6 @@ fn check_select(stmt: &SelectStmt, schema: &SchemaNullability) -> Result<(), Pro
         }
     }
     check_opt_expr(stmt.having.as_ref(), schema)?;
-    check_opt_expr(stmt.qualify.as_ref(), schema)?;
     check_order_bys(&stmt.order_by, schema)
 }
 

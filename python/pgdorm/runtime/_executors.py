@@ -1,21 +1,17 @@
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from types import TracebackType
-from typing import Protocol, Self, assert_never, cast
+from typing import Self, assert_never, cast
 from weakref import WeakKeyDictionary
 
 from pgdorm._pgdorm import (
-    ArrowStream,
-    RustArrowCopyStream,
     RustCompiledDdl,
     RustCompiledQuery,
     RustExpr,
-    RustPgType,
     RustPool,
     RustRowStream,
     RustSession,
     RustTx,
 )
-from pgdorm.enums import CopyOnError, JsonMode, _require_enum
+from pgdorm.enums import JsonMode, _require_enum
 from pgdorm.model import (
     ColBase,
     Create,
@@ -34,11 +30,8 @@ from pgdorm.query import (
     CompiledQuery,
     Executable,
     HydrationTarget,
-    QueryRow,
     ReadQuery,
     Select,
-    compile_copy_from,
-    compile_copy_to,
     compile_statement,
     func,
     hydration_target,
@@ -153,11 +146,6 @@ def validate_retry_args(max_attempts: int, base_delay: float, max_delay: float) 
         raise ValueError("base_delay and max_delay must be >= 0")
 
 
-class ArrowStreamExportable(Protocol):
-    # typing-boundary: Arrow C Stream PyCapsule protocol uses untyped PyCapsule objects
-    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
-
-
 class RowStream[RetT](AsyncIterator[list[RetT]]):
     """Incremental async batch stream avoiding PEP 525 lazy generator retention on `break`."""
 
@@ -201,59 +189,6 @@ class RowStream[RetT](AsyncIterator[list[RetT]]):
                 await cb()
 
 
-class _ArrowCopyStream(AsyncIterator[ArrowStream]):
-    """Pull-based `O(batch_size)` async iterator over Arrow `COPY TO STDOUT` batches."""
-
-    __slots__ = ("_close_cb", "_open_fn", "_rust")
-
-    def __init__(
-        self,
-        open_fn: Callable[[], Awaitable[RustArrowCopyStream]],
-        *,
-        on_close: Callable[[], Awaitable[None]] | None = None,
-    ) -> None:
-        self._open_fn = open_fn
-        self._close_cb = on_close
-        self._rust: RustArrowCopyStream | None = None
-
-    def __aiter__(self) -> Self:
-        return self
-
-    async def __aenter__(self) -> Self:
-        return self
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        await self.aclose()
-
-    async def __anext__(self) -> ArrowStream:
-        try:
-            if self._rust is None:
-                self._rust = await self._open_fn()
-            batch = await self._rust.next_batch()
-        except BaseException:
-            await self.aclose()
-            raise
-        if batch is None:
-            await self.aclose()
-            raise StopAsyncIteration
-        return batch
-
-    async def aclose(self) -> None:
-        rust, self._rust = self._rust, None
-        cb, self._close_cb = self._close_cb, None
-        try:
-            if rust is not None:
-                await rust.close()
-        finally:
-            if cb is not None:
-                await cb()
-
-
 class _ReadExecutor:
     """Read-only typed query surface shared by pools and transactions."""
 
@@ -282,21 +217,6 @@ class _ReadExecutor:
     ) -> bytes:
         return await self._rust.execute_json(
             compiled, single_object=single_object, server_mode=server_mode
-        )
-
-    async def _run_read_arrow(self, compiled: RustCompiledQuery) -> ArrowStream:
-        return await self._rust.execute_arrow(compiled)
-
-    async def _run_copy_to_arrow(
-        self, copy_sql: str, col_specs: list[tuple[str, RustPgType]], *, batch_size: int
-    ) -> ArrowStream:
-        return await self._rust.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
-
-    def _open_copy_to_arrow(
-        self, copy_sql: str, col_specs: list[tuple[str, RustPgType]], *, batch_size: int
-    ) -> _ArrowCopyStream:
-        return _ArrowCopyStream(
-            lambda: self._rust.open_copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
         )
 
     async def _fetch_compiled[RetT](
@@ -330,13 +250,6 @@ class _ReadExecutor:
             if pending is not None:
                 finish_probe(pending)
             raise translate_json_lookup_error(exc) from exc
-        if pending is not None:
-            finish_probe(pending)
-        return out
-
-    async def _exec_arrow(self, stmt: Executable[object]) -> ArrowStream:
-        compiled, pending = _probe_compiled(stmt, self._compile(stmt))
-        out = await self._run_read_arrow(compiled)
         if pending is not None:
             finish_probe(pending)
         return out
@@ -430,29 +343,6 @@ class _ReadExecutor:
             finish_probe(c_pend)
         return out
 
-    async def arrow(self, stmt: ReadQuery[object]) -> ArrowStream:
-        return await self._exec_arrow(stmt)
-
-    async def copy_to_arrow(
-        self,
-        source: type[Table] | Select[QueryRow],
-        *,
-        batch_size: int = 65_536,
-    ) -> ArrowStream:
-        self._ensure_open()
-        copy_sql, col_specs = compile_copy_to(source, search_path=self._search_path)
-        return await self._run_copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
-
-    def stream_copy_to_arrow(
-        self,
-        source: type[Table] | Select[QueryRow],
-        *,
-        batch_size: int = 65_536,
-    ) -> _ArrowCopyStream:
-        """Pull-based `O(batch_size)` Arrow stream over `COPY (...) TO STDOUT (FORMAT BINARY)`."""
-        copy_sql, col_specs = compile_copy_to(source, search_path=self._search_path)
-        return self._open_copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
-
 
 class _WriteExecutor(_ReadExecutor):
     """Read-write typed query execution mixin for `Pool` and `Transaction`."""
@@ -475,9 +365,6 @@ class _WriteExecutor(_ReadExecutor):
         self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes:
         return await self._exec_json(stmt, single_object=True, mode=mode)
-
-    async def arrow(self, stmt: Executable[object]) -> ArrowStream:
-        return await self._exec_arrow(stmt)
 
     async def notify(self, channel: str, payload: NotifyPayload = "") -> None:
         encoded = encode_notify_payload(payload)
@@ -523,22 +410,6 @@ class _WriteExecutor(_ReadExecutor):
                 f"Concurrent modification detected on {cls.__name__} (stale xmin={expected_xmin})"
             )
         return rows[0]
-
-    async def copy_from_arrow(
-        self,
-        table: type[Table],
-        source: ArrowStreamExportable,
-        *,
-        columns: Sequence[ColBase] | None = None,
-        on_error: CopyOnError = CopyOnError.STOP,
-    ) -> int:
-        self._ensure_open()
-        copy_sql, col_types, text_format, requires_pg19 = compile_copy_from(
-            table, columns=columns, on_error=on_error, search_path=self._search_path
-        )
-        return await self._rust.copy_from_arrow(
-            copy_sql, col_types, source, text_format=text_format, requires_pg19=requires_pg19
-        )
 
     async def _execute_ddl(self, ddl: RustCompiledDdl) -> None:
         self._ensure_open()

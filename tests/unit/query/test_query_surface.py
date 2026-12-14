@@ -10,8 +10,6 @@ import pgdorm as pg
 from pgdorm import typing as pgt
 from pgdorm.model import CustomType
 from pgdorm.query import (
-    compile_copy_from,
-    compile_copy_to,
     compile_create_partition,
     compile_stage_batch,
     compile_statement,
@@ -103,8 +101,6 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
             expr_amt,
             pg.rollup(Charge.booking_id, expr_amt),
         )
-        .qualify(pg.col_ref("rn", returns=int) <= 3)
-        .qualify(pg.col_ref("rk", returns=int) >= 1)
         .order_by(Charge.booking_id.asc())
         .limit(10)
         .tag("analytics.summary")
@@ -112,7 +108,6 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
     )
     compiled = compile_statement(q)
     assert "ROLLUP" in compiled.sql
-    assert "QUALIFY" not in compiled.sql
     assert "/* op:analytics.summary */" in compiled.sql
 
     for locked in (
@@ -398,38 +393,6 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     assert "ON CONFLICT" in seed_sql
     part_ddl = compile_create_partition(DoorEvent, name="door_event_p1", default=True)
     assert "PARTITION OF" in part_ddl.sql
-
-    copy_sel_all, _ = compile_copy_to(pg.select(FilteredAccount).unfiltered(reason="export"))
-    copy_sel_cols, _ = compile_copy_to(
-        pg.select(FilteredAccount)
-        .unfiltered(reason="export")
-        .columns(FilteredAccount.filtered_account_id, FilteredAccount.name)
-    )
-    assert "COPY (" in copy_sel_all
-    assert "COPY (" in copy_sel_cols
-    with pytest.raises(ValueError, match="parameter-free Select"):
-        compile_copy_to(pg.select(Guest).where(Guest.guest_id == 1))
-    c_copy = pg.cte("c1", pg.select(Guest))
-    with pytest.raises(ValueError, match="Table-backed Select"):
-        compile_copy_to(pg.select(c_copy).columns(c_copy.col("guest_id")))
-    with pytest.raises(ValueError, match="column projections"):
-        compile_copy_to(pg.select(Guest).columns(pg.count()))
-
-    for mode in (
-        pg.enums.CopyOnError.STOP,
-        pg.enums.CopyOnError.IGNORE,
-        pg.enums.CopyOnError.SET_NULL,
-    ):
-        sql_cf, _, _, _ = compile_copy_from(Guest, on_error=mode)
-        assert "FROM STDIN" in sql_cf
-    sql_cf_cols, _, _, _ = compile_copy_from(Guest, columns=(Guest.first_name,))
-    assert "first_name" in sql_cf_cols
-
-    class OnlyIdentity(pg.Table, schema="public"):
-        only_identity_id: pg.Col[int] = pg.pk(default=pg.identity())
-
-    with pytest.raises(ValueError, match="No writable columns"):
-        compile_copy_from(OnlyIdentity)
 
     pq_stmt = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))
     assert pq_stmt.param_names == ("gid",)

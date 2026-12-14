@@ -40,16 +40,7 @@ pub fn compile_coverage_probe(
     ast: &QueryAst,
     schema: &SchemaNullability,
 ) -> Result<CoverageProbe, ProbeSkipReason> {
-    compile_coverage_probe_inner(ast, schema, false)
-}
-
-/// Compile a coverage probe for lowered external wire SQL, leaving unqualified relations
-/// unqualified so PostgreSQL resolves `pg_temp` and session `search_path` identically to the wire.
-pub fn compile_wire_coverage_probe(
-    ast: &QueryAst,
-    schema: &SchemaNullability,
-) -> Result<CoverageProbe, ProbeSkipReason> {
-    compile_coverage_probe_inner(ast, schema, true)
+    compile_coverage_probe_inner(ast, schema)
 }
 
 /// Compile a structural SQL AST coverage probe, substituting any bound prepared-query slots first.
@@ -59,16 +50,15 @@ pub fn compile_coverage_probe_with_slots(
     slots: &HashMap<String, Value>,
 ) -> Result<CoverageProbe, ProbeSkipReason> {
     if slots.is_empty() {
-        return compile_coverage_probe_inner(ast, schema, false);
+        return compile_coverage_probe_inner(ast, schema);
     }
     let resolved = substitute_slots_in_ast(ast, slots);
-    compile_coverage_probe_inner(&resolved, schema, false)
+    compile_coverage_probe_inner(&resolved, schema)
 }
 
 fn compile_coverage_probe_inner(
     ast: &QueryAst,
     schema: &SchemaNullability,
-    preserve_unqualified: bool,
 ) -> Result<CoverageProbe, ProbeSkipReason> {
     check_probe_safety(ast, schema)?;
 
@@ -79,7 +69,7 @@ fn compile_coverage_probe_inner(
     let static_attempted_rows = collect_ast_probe(ast, schema, &mut catalog, &mut plan);
     let needs_attempted_count = plan.attempted_count_source.is_some();
 
-    let (probe_query, sql_branch_indices) = match emit_probe_plan(&plan, preserve_unqualified) {
+    let (probe_query, sql_branch_indices) = match emit_probe_plan(&plan) {
         Some((q, idxs)) => (Some(q), idxs),
         None => (None, Vec::new()),
     };
@@ -199,7 +189,6 @@ fn select_has_row_lock(s: &SelectStmt) -> bool {
             GroupByItem::GroupingSets(sets) => sets.iter().any(|g| g.iter().any(expr_has_row_lock)),
         })
         || opt_expr_has_row_lock(s.having.as_ref())
-        || opt_expr_has_row_lock(s.qualify.as_ref())
         || order_bys_have_row_lock(&s.order_by)
 }
 

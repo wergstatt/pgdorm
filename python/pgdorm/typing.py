@@ -1,7 +1,5 @@
-from pgdorm._pgdorm import ArrowStream
 from pgdorm.enums import (
     CheckStatus,
-    CopyOnError,
     ExtractField,
     FrameBoundKind,
     FrameOffsetDir,
@@ -160,7 +158,6 @@ lazy from pgdorm.routine import (
     SqlFunction,
 )
 lazy from pgdorm.runtime import (
-    ArrowStreamExportable,
     Connection,
     ExecutedStmtInfo,
     ExplainPlan,
@@ -172,7 +169,6 @@ lazy from pgdorm.runtime import (
     PlanNode,
     Pool,
     PoolStats,
-    ProxyStats,
     ReadPool,
     ReadTransaction,
     RowStream,
@@ -182,7 +178,6 @@ lazy from pgdorm.runtime import (
     SqlBranchDelta,
     SqlCallsite,
     SqlCoverageDiff,
-    SqlCoverageProxy,
     SqlCoverageRecorder,
     SqlCoverageReport,
     SqlQueryCoverage,
@@ -205,8 +200,6 @@ lazy from pgdorm.view import (
 __all__ = [
     "AdoptOutputFormat",
     "Arg",
-    "ArrowStream",
-    "ArrowStreamExportable",
     "Assign",
     "AssignStmt",
     "BigInt",
@@ -220,7 +213,6 @@ __all__ = [
     "Confidence",
     "Connection",
     "ConstraintKind",
-    "CopyOnError",
     "Create",
     "Cte",
     "CteRef",
@@ -315,7 +307,6 @@ __all__ = [
     "PoolMode",
     "PoolStats",
     "PreparedQuery",
-    "ProxyStats",
     "QueryRow",
     "RaiseExceptionStmt",
     "Range",
@@ -349,7 +340,6 @@ __all__ = [
     "SqlBranchKind",
     "SqlCallsite",
     "SqlCoverageDiff",
-    "SqlCoverageProxy",
     "SqlCoverageRecorder",
     "SqlCoverageReport",
     "SqlFunction",

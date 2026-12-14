@@ -18,7 +18,6 @@ use pyo3::prelude::*;
 use pyo3::types::PyString;
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::convert::PyPgTypeArg;
 use crate::ddl::PyCompiledDdl;
 use crate::errors::wire_err_to_py;
 use crate::hydrate::hydrate_query_result;
@@ -387,52 +386,6 @@ impl PyPool {
     ) -> PyResult<Bound<'py, PyAny>> {
         self.target()
             .execute_json(py, query, single_object, server_mode)
-    }
-
-    fn execute_arrow<'py>(
-        &self,
-        py: Python<'py>,
-        query: PyCompiledQuery,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        self.target().execute_arrow(py, query)
-    }
-
-    #[pyo3(signature = (copy_sql, columns, batch_size=65536))]
-    fn copy_to_arrow<'py>(
-        &self,
-        py: Python<'py>,
-        copy_sql: String,
-        columns: Vec<(String, PyPgTypeArg)>,
-        batch_size: usize,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        self.target()
-            .copy_to_arrow(py, copy_sql, columns, batch_size)
-    }
-
-    #[pyo3(signature = (copy_sql, columns, batch_size=65536))]
-    fn open_copy_to_arrow<'py>(
-        &self,
-        py: Python<'py>,
-        copy_sql: String,
-        columns: Vec<(String, PyPgTypeArg)>,
-        batch_size: usize,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        self.target()
-            .open_copy_to_arrow(py, copy_sql, columns, batch_size)
-    }
-
-    #[pyo3(signature = (copy_sql, col_types, source, text_format=false, requires_pg19=false))]
-    fn copy_from_arrow<'py>(
-        &self,
-        py: Python<'py>,
-        copy_sql: String,
-        col_types: Vec<PyPgTypeArg>,
-        source: &Bound<'py, PyAny>,
-        text_format: bool,
-        requires_pg19: bool,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        self.target()
-            .copy_from_arrow(py, copy_sql, col_types, source, text_format, requires_pg19)
     }
 
     #[pyo3(signature = (parent, child, on, alias, omit_child_fk=true))]

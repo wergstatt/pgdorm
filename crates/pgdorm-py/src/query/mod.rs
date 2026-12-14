@@ -132,7 +132,6 @@ impl PyCompiledQuery {
             filter: spec.filter.map(|e| e.inner),
             group_by: parse_group_by(spec.group_by)?,
             having: spec.having.map(|e| e.inner),
-            qualify: spec.qualify.map(|e| e.inner),
             order_by: map_order_by(spec.order_by),
             limit: spec.limit,
             offset: spec.offset,

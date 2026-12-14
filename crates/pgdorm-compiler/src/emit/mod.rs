@@ -23,8 +23,8 @@ pub use insert::{compile_insert, compile_insert_many};
 pub use insert::{compile_type_table_prune, compile_type_table_seed};
 pub(crate) use insert::{write_insert, write_insert_many, write_insert_value};
 pub use json_server::wrap_server_json;
+use select::write_select_projection;
 pub(crate) use select::{write_group_by_clause, write_join_clause, write_unnest_table};
-use select::{write_select_projection, write_select_with_qualify};
 
 pub(crate) fn write_select_body(
     w: &mut SqlWriter,
@@ -130,11 +130,7 @@ pub(crate) fn write_select_subquery(w: &mut SqlWriter, stmt: &SelectStmt, exists
 }
 
 fn write_select_inner(w: &mut SqlWriter, stmt: &SelectStmt, force_qualify: bool, exists_one: bool) {
-    if let Some(qualify_expr) = &stmt.qualify {
-        write_select_with_qualify(w, stmt, qualify_expr, force_qualify, exists_one);
-    } else {
-        write_select_body(w, stmt, true, force_qualify, exists_one);
-    }
+    write_select_body(w, stmt, true, force_qualify, exists_one);
 }
 
 pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
@@ -213,7 +209,6 @@ mod tests {
                 }),
                 group_by: vec![],
                 having: None,
-                qualify: None,
                 order_by: vec![OrderBy {
                     table: None,
                     column: "id".into(),
@@ -289,7 +284,6 @@ mod tests {
                 }),
                 group_by: vec![],
                 having: None,
-                qualify: None,
                 order_by: vec![],
                 limit: None,
                 offset: None,

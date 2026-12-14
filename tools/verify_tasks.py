@@ -189,7 +189,6 @@ def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
         ' && uv pip install --python "$tmp/venv/bin/python" "$tmp"/dist/pgdorm-*.whl'
         ' && "$tmp/venv/bin/python" -c "'
         "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; "
-        "from pgdorm.testing import ProxyStats, SqlCoverageProxy; "
         "assert 'pydantic' not in sys.modules; "
         "assert 'cyclopts' not in sys.modules; "
         "assert 'pytest' not in sys.modules; "
@@ -198,15 +197,11 @@ def _wheel_smoke_task(deps: tuple[str, ...]) -> TaskSpec:
         'test "$rc" -eq 1 && echo "$out" | grep -q "pgdorm\\[cli\\]")'
         ' && whl=$(echo "$tmp"/dist/pgdorm-*.whl)'
         ' && uv pip install --python "$tmp/venv/bin/python" "${whl}[cli]"'
-        ' && help_out=$("$tmp/venv/bin/pgdorm" --help)'
-        ' && printf "%s\\n" "$help_out" | grep "sql-cov" >/dev/null'
-        ' && sqlcov_help=$("$tmp/venv/bin/pgdorm" sql-cov --help)'
-        ' && printf "%s\\n" "$sqlcov_help" | grep "Loopback address" >/dev/null'
+        ' && "$tmp/venv/bin/pgdorm" --help >/dev/null'
         ' && if uv python find 3.15t >/dev/null 2>&1; then uv venv "$tmp/ft" --python 3.15t'
         ' && uv pip install --python "$tmp/ft/bin/python" "$tmp"/dist/pgdorm-*.whl'
         ' && "$tmp/ft/bin/python" -c "'
-        "import sys, pgdorm; from pgdorm.testing import ProxyStats, SqlCoverageProxy; "
-        'assert not sys._is_gil_enabled()"; fi'
+        'import sys, pgdorm; assert not sys._is_gil_enabled()"; fi'
     )
     return TaskSpec(
         name="wheel-smoke",

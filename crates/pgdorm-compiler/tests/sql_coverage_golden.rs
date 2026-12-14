@@ -55,7 +55,6 @@ fn base_select(table: &str) -> SelectStmt {
         filter: None,
         group_by: Vec::new(),
         having: None,
-        qualify: None,
         order_by: Vec::new(),
         limit: None,
         offset: None,
@@ -367,26 +366,6 @@ fn golden_case_coalesce_nullif_and_agg_filter() {
             pg_type: PgType::Int8,
         }),
     });
-    staged.qualify = Some(Expr::Binary {
-        left: Box::new(Expr::Func(Box::new(FuncExpr {
-            name: FuncName::parse("row_number").unwrap(),
-            args: Vec::new(),
-            distinct: false,
-            order_by: Vec::new(),
-            within_group: Vec::new(),
-            filter: None,
-            over: Some(WindowSpec {
-                partition_by: vec![col(Some("room"), "room_id")],
-                order_by: Vec::new(),
-                frame: None,
-            }),
-        }))),
-        op: BinOp::Eq,
-        right: Box::new(Expr::Param {
-            value: Value::Int8(1),
-            pg_type: PgType::Int8,
-        }),
-    });
     staged.order_by = vec![OrderBy {
         table: None,
         column: String::new(),
@@ -426,10 +405,6 @@ fn golden_case_coalesce_nullif_and_agg_filter() {
         .branches
         .iter()
         .any(|b| b.kind == SqlBranchKind::HavingPredicate));
-    assert!(staged_probe
-        .branches
-        .iter()
-        .any(|b| b.kind == SqlBranchKind::QualifyPredicate));
     insta::assert_snapshot!("select_multi_stage_pipeline", staged_sql);
 }
 
@@ -1583,7 +1558,6 @@ fn slot_substitution_excluded_rewriting_and_stage_edge_cases() {
 
     assert_eq!(ProbeSkipReason::NoAst.to_string(), "no_ast");
     assert_eq!(SqlBranchKind::HavingClause.as_str(), "having_clause");
-    assert_eq!(SqlBranchKind::QualifyClause.as_str(), "qualify_clause");
     assert_eq!(SqlBranchKind::AggFilterClause.as_str(), "agg_filter_clause");
     let mut json_sel = base_select("room");
     json_sel.filter = Some(Expr::Binary {
@@ -1810,24 +1784,6 @@ fn soundness_3vl_nullability_and_short_circuit_gating() {
         GroupByItem::Rollup(vec![col(Some("booking"), "booking_id")]),
         GroupByItem::GroupingSets(vec![vec![col(Some("r_out"), "room_id")]]),
     ];
-    let mut sub_q = base_select("booking");
-    sub_q.qualify = Some(Expr::Binary {
-        left: Box::new(Expr::Func(Box::new(FuncExpr {
-            name: FuncName::parse("row_number").unwrap(),
-            args: Vec::new(),
-            distinct: false,
-            order_by: Vec::new(),
-            within_group: Vec::new(),
-            filter: None,
-            over: Some(WindowSpec {
-                partition_by: vec![col(Some("r_out"), "room_id")],
-                order_by: Vec::new(),
-                frame: None,
-            }),
-        }))),
-        op: BinOp::Eq,
-        right: Box::new(i32_p(1)),
-    });
     let mut nested_corr = base_select("resident");
     nested_corr.filter = Some(Expr::Binary {
         left: Box::new(col(Some("resident"), "resident_id")),
@@ -1859,13 +1815,6 @@ fn soundness_3vl_nullability_and_short_circuit_gating() {
         SelectItem::Expr {
             expr: Expr::Exists {
                 subquery: Box::new(sub_gb),
-                negated: false,
-            },
-            alias: None,
-        },
-        SelectItem::Expr {
-            expr: Expr::Exists {
-                subquery: Box::new(sub_q),
                 negated: false,
             },
             alias: None,
@@ -1989,11 +1938,6 @@ fn soundness_six_stage_select_distinct_qualify_and_join_on() {
         op: BinOp::Gt,
         right: Box::new(i32_p(0)),
     });
-    agg_sel.qualify = Some(Expr::Binary {
-        left: Box::new(col(None, "sc")),
-        op: BinOp::Gt,
-        right: Box::new(filtered_cnt),
-    });
     agg_sel.order_by = vec![OrderBy {
         table: Some("room".into()),
         column: "name".into(),
@@ -2005,7 +1949,6 @@ fn soundness_six_stage_select_distinct_qualify_and_join_on() {
     agg_sel.limit = Some(2);
     let p_agg = compile_coverage_probe(&QueryAst::Select(Box::new(agg_sel)), &schema).unwrap();
     let agg_sql = &p_agg.probe_query.as_ref().unwrap().sql;
-    assert!(agg_sql.contains("_cov_q_pass"));
     assert!(agg_sql.contains("NULLS FIRST"));
 
     // 2) SELECT DISTINCT with ORDER BY (both unbounded and LIMIT 1 -> projects user items).
@@ -2835,7 +2778,7 @@ fn golden_sqlfpc_upgrades_and_soundness_fixes() {
         p_ungrp.probe_query.as_ref().unwrap().sql
     );
 
-    // Also cover ungrouped WindowQualify + BoundedProj with QUALIFY.
+    // Also cover ungrouped WindowQualify via window ORDER BY expression.
     let mut ungrp_q = base_select("room");
     ungrp_q.items = vec![
         SelectItem::Expr {
@@ -2857,23 +2800,36 @@ fn golden_sqlfpc_upgrades_and_soundness_fixes() {
             alias: Some("lbl".into()),
         },
     ];
-    ungrp_q.qualify = Some(Expr::Binary {
-        left: Box::new(Expr::Func(Box::new(FuncExpr {
-            name: FuncName::parse("row_number").unwrap(),
-            args: Vec::new(),
-            distinct: false,
-            order_by: Vec::new(),
-            within_group: Vec::new(),
-            filter: None,
-            over: Some(WindowSpec {
-                partition_by: Vec::new(),
-                order_by: Vec::new(),
-                frame: None,
-            }),
-        }))),
-        op: BinOp::Eq,
-        right: Box::new(i32_p(1)),
-    });
+    ungrp_q.order_by = vec![OrderBy {
+        table: None,
+        column: String::new(),
+        descending: false,
+        nulls_first: false,
+        nulls_last: false,
+        expr: Some(Expr::Case {
+            whens: vec![(
+                Expr::Binary {
+                    left: Box::new(Expr::Func(Box::new(FuncExpr {
+                        name: FuncName::parse("row_number").unwrap(),
+                        args: Vec::new(),
+                        distinct: false,
+                        order_by: Vec::new(),
+                        within_group: Vec::new(),
+                        filter: None,
+                        over: Some(WindowSpec {
+                            partition_by: Vec::new(),
+                            order_by: Vec::new(),
+                            frame: None,
+                        }),
+                    }))),
+                    op: BinOp::Eq,
+                    right: Box::new(i32_p(1)),
+                },
+                i32_p(1),
+            )],
+            else_expr: Some(Box::new(i32_p(2))),
+        }),
+    }];
     let p_uq = compile_coverage_probe(&QueryAst::Select(Box::new(ungrp_q)), &schema).unwrap();
     let uq_sql = &p_uq.probe_query.as_ref().unwrap().sql;
     assert_eq!(uq_sql.matches("_cov_agg_anchor").count(), 2);
@@ -3330,32 +3286,63 @@ fn builtins_catalog_ntile_srf_and_user_func_nullability() {
     assert!(p_priv.branches.is_empty());
 
     // 2) `ntile` is Strict: `ntile(4)` prunes `unknown`; `ntile(nullable_col)` retains `unknown`.
+    let nonnull_guard = Expr::Binary {
+        left: Box::new(col(Some("room"), "room_id")),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(0)),
+    };
     let mut ntile_nonnull = base_select("room");
-    ntile_nonnull.qualify = Some(Expr::Binary {
-        left: Box::new(func("ntile", vec![i32_p(4)])),
-        op: BinOp::Eq,
-        right: Box::new(i32_p(1)),
-    });
+    ntile_nonnull.items = vec![SelectItem::Expr {
+        expr: Expr::Case {
+            whens: vec![(
+                Expr::Binary {
+                    left: Box::new(Expr::Binary {
+                        left: Box::new(func("ntile", vec![i32_p(4)])),
+                        op: BinOp::Eq,
+                        right: Box::new(i32_p(1)),
+                    }),
+                    op: BinOp::And,
+                    right: Box::new(nonnull_guard.clone()),
+                },
+                i32_p(1),
+            )],
+            else_expr: Some(Box::new(i32_p(0))),
+        },
+        alias: Some("q".into()),
+    }];
     let p_ntile_nn =
         compile_coverage_probe(&QueryAst::Select(Box::new(ntile_nonnull)), &dorm_schema()).unwrap();
     assert!(!p_ntile_nn
         .branches
         .iter()
-        .any(|b| b.kind == SqlBranchKind::QualifyPredicate && b.outcome == "unknown"));
+        .any(|b| b.kind == SqlBranchKind::CasePredicate && b.outcome == "unknown"));
 
     let mut ntile_nullable = base_select("room");
-    ntile_nullable.qualify = Some(Expr::Binary {
-        left: Box::new(func("ntile", vec![col(Some("room"), "notes")])),
-        op: BinOp::Eq,
-        right: Box::new(i32_p(1)),
-    });
+    ntile_nullable.items = vec![SelectItem::Expr {
+        expr: Expr::Case {
+            whens: vec![(
+                Expr::Binary {
+                    left: Box::new(Expr::Binary {
+                        left: Box::new(func("ntile", vec![col(Some("room"), "notes")])),
+                        op: BinOp::Eq,
+                        right: Box::new(i32_p(1)),
+                    }),
+                    op: BinOp::And,
+                    right: Box::new(nonnull_guard),
+                },
+                i32_p(1),
+            )],
+            else_expr: Some(Box::new(i32_p(0))),
+        },
+        alias: Some("q".into()),
+    }];
     let p_ntile_null =
         compile_coverage_probe(&QueryAst::Select(Box::new(ntile_nullable)), &dorm_schema())
             .unwrap();
     assert!(p_ntile_null
         .branches
         .iter()
-        .any(|b| b.kind == SqlBranchKind::QualifyPredicate && b.outcome == "unknown"));
+        .any(|b| b.kind == SqlBranchKind::CasePredicate && b.outcome == "unknown"));
 
     // 3) Deceptive STABLE built-ins are rejected as VolatileFunction.
     for trap in [
@@ -4663,10 +4650,6 @@ fn correlated_subqueries_and_lateral_joins_emit_lateral_probes_across_stages() {
             subquery: Box::new(corr_in_having.clone()),
             negated: false,
         }),
-    });
-    outer_grp.qualify = Some(Expr::Exists {
-        subquery: Box::new(corr_in_having.clone()),
-        negated: false,
     });
     outer_grp.items = vec![SelectItem::Expr {
         expr: Expr::Exists {

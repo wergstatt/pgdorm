@@ -173,7 +173,6 @@ class SelectCompileSpec:
     select_exprs: list[tuple[RustExpr, str | None]] | None = None
     group_by: Sequence[GroupBySpec] | None = None
     having: RustExpr | None = None
-    qualify: RustExpr | None = None
     for_lock: RowLockSpec | None = None
     is_cte_ref: bool = False
     unnest_from: UnnestCompileSpec | None = None

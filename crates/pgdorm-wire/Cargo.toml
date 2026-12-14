@@ -1,6 +1,6 @@
 [package]
 name = "pgdorm-wire"
-description = "Tokio PostgreSQL v3 binary wire protocol client with pipelining and Arrow support."
+description = "Tokio PostgreSQL v3 binary wire protocol client with pipelining and JSON serialization."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,8 +9,6 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
-arrow-array.workspace = true
-arrow-schema.workspace = true
 bytes.workspace = true
 fallible-iterator.workspace = true
 itoa.workspace = true

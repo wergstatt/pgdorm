@@ -550,7 +550,6 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
             select_exprs=select_exprs,
             group_by=stmt._group_by or None,
             having=stmt._having._rust if stmt._having is not None else None,
-            qualify=stmt._qualify._rust if stmt._qualify is not None else None,
             for_lock=stmt._for_lock,
             is_cte_ref=isinstance(stmt._source, CteSource),
             unnest_from=unnest_from,

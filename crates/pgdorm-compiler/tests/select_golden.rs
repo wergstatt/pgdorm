@@ -35,7 +35,6 @@ fn base_select(table: &str) -> SelectStmt {
         filter: None,
         group_by: vec![],
         having: None,
-        qualify: None,
         order_by: vec![],
         limit: None,
         offset: None,
@@ -139,7 +138,7 @@ fn fn_name(s: &str) -> pgdorm_compiler::FuncName {
 }
 
 #[test]
-fn golden_select_rollup_windows_and_qualify() {
+fn golden_select_rollup_windows() {
     let win = Expr::Func(Box::new(pgdorm_compiler::FuncExpr {
         name: fn_name("LAG"),
         args: vec![col(Some("charge"), "amount")],
@@ -217,14 +216,6 @@ fn golden_select_rollup_windows_and_qualify() {
                 pg_type: PgType::Int8,
             }),
         }),
-        qualify: Some(Expr::Binary {
-            left: Box::new(col(None, "prev_amt")),
-            op: BinOp::Gt,
-            right: Box::new(Expr::Param {
-                value: Value::Int8(0),
-                pg_type: PgType::Int8,
-            }),
-        }),
         order_by: vec![],
         limit: None,
         offset: None,
@@ -234,7 +225,7 @@ fn golden_select_rollup_windows_and_qualify() {
 
     let compiled = compile_select(&stmt);
     assert!(!compiled.requires_pg19);
-    insta::assert_snapshot!("select_rollup_windows_and_qualify", compiled.sql);
+    insta::assert_snapshot!("select_rollup_windows", compiled.sql);
 }
 
 #[test]

@@ -8,7 +8,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
-from pgdorm.query import compile_copy_from, compile_stage_batch
+from pgdorm.query import compile_stage_batch
 from tests.test_support.dorm import Region, StageGuestFeed
 
 
@@ -41,10 +41,6 @@ def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
         pg.select(Region).join(Region, kind=bad_join)
     with pytest.raises(TypeError, match="LateralJoinKind"):
         pg.select(Region).join_lateral(pg.lateral(pg.select(Region), alias="lat"), kind=bad_join)
-
-    bad_copy: Any = "ignore"
-    with pytest.raises(TypeError, match="CopyOnError"):
-        compile_copy_from(Region, on_error=bad_copy)
 
     bad_pool: Any = "direct"
     with pytest.raises(TypeError, match="PoolMode"):

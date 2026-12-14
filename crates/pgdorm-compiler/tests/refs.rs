@@ -39,7 +39,6 @@ fn minimal_select(table: &str) -> SelectStmt {
         filter: None,
         group_by: Vec::new(),
         having: None,
-        qualify: None,
         order_by: Vec::new(),
         limit: None,
         offset: None,
@@ -137,7 +136,6 @@ fn referenced_functions_walks_window_filter_and_subqueries() {
     });
     sub.filter = Some(call("fn_where", vec![]));
     sub.having = Some(call("fn_having", vec![]));
-    sub.qualify = Some(call("fn_qualify", vec![]));
     sub.group_by = vec![
         GroupByItem::Expr(call("fn_grp", vec![])),
         GroupByItem::Rollup(vec![call("fn_rollup", vec![])]),
@@ -209,7 +207,6 @@ fn referenced_functions_walks_window_filter_and_subqueries() {
         "fn_lat",
         "fn_where",
         "fn_having",
-        "fn_qualify",
         "fn_grp",
         "fn_rollup",
         "fn_cube",

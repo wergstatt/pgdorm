@@ -1,6 +1,5 @@
 //! PyO3 native extension module (`pgdorm._pgdorm`).
 
-mod arrow;
 mod builtins;
 mod convert;
 mod ddl;
@@ -13,7 +12,6 @@ mod pool;
 mod query;
 mod schema;
 mod telemetry;
-mod wirecov;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -21,7 +19,6 @@ use std::pin::Pin;
 use pyo3::prelude::*;
 use pyo3::IntoPyObjectExt;
 
-use crate::arrow::{PyArrowCopyStream, PyArrowStream};
 use crate::builtins::{
     builtin_functions, deceptive_stable_builtins, is_session_mutating_builtin, lookup_builtin_func,
     session_mutating_builtins, PyBuiltinFunc,
@@ -35,7 +32,6 @@ use crate::pool::{PyPool, PyRowStream, PySession, PyTx};
 use crate::query::{PyBranchSpec, PyCompiledQuery, PyCoverageProbe};
 use crate::schema::{auto_fk_indexes, render_svg_erd};
 use crate::telemetry::{PyExecutedStmt, PyPoolStats, PyTraceRecorder, PyWireFlush};
-use crate::wirecov::{PyProxyQuery, PyProxyStats, PyWireCoverageProxy};
 
 /// Single non-generic Tokio→Python future bridge.
 ///
@@ -93,12 +89,6 @@ fn auto_pg_ident(kind: &str, table: &str, parts: Vec<String>) -> PyResult<String
 }
 
 #[pyfunction]
-#[pyo3(signature = (schema, table))]
-fn qualify_table(schema: Option<&str>, table: &str) -> String {
-    pgdorm_compiler::ddl::qualify_table(schema, table)
-}
-
-#[pyfunction]
 fn quote_ident(name: &str) -> String {
     pgdorm_ir::quote_ident(name)
 }
@@ -120,7 +110,6 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(min_postgres_version, m)?)?;
     m.add_function(wrap_pyfunction!(clamp_pg_ident, m)?)?;
     m.add_function(wrap_pyfunction!(auto_pg_ident, m)?)?;
-    m.add_function(wrap_pyfunction!(qualify_table, m)?)?;
     m.add_function(wrap_pyfunction!(quote_ident, m)?)?;
     m.add_function(wrap_pyfunction!(is_pg_keyword, m)?)?;
     m.add_function(wrap_pyfunction!(is_valid_pgdorm_ident, m)?)?;
@@ -133,8 +122,6 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(is_session_mutating_builtin, m)?)?;
     m.add_function(wrap_pyfunction!(deceptive_stable_builtins, m)?)?;
     m.add_function(wrap_pyfunction!(session_mutating_builtins, m)?)?;
-    m.add_class::<PyArrowStream>()?;
-    m.add_class::<PyArrowCopyStream>()?;
     m.add_class::<PyBuiltinFunc>()?;
     m.add_class::<PyListener>()?;
     m.add_class::<PyPool>()?;
@@ -151,9 +138,6 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyExecutedStmt>()?;
     m.add_class::<PyWireFlush>()?;
     m.add_class::<PyTraceRecorder>()?;
-    m.add_class::<PyProxyStats>()?;
-    m.add_class::<PyProxyQuery>()?;
-    m.add_class::<PyWireCoverageProxy>()?;
     register_exceptions(m)?;
     Ok(())
 }

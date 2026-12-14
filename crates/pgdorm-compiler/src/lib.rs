@@ -30,17 +30,17 @@ pub use ast::{
     UpdateStmt, UpdateValue, WindowFrame, WindowSpec,
 };
 pub use compose::{
-    compile_cti_insert, compile_insert_subtype, compile_set_op, compile_wire_query_ast,
-    compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep, CtiInsertStmt,
-    InsertSubtypeStmt, QueryAst, SearchOrder, SetOpKind, SetOpStmt, WithStmt,
+    compile_cti_insert, compile_insert_subtype, compile_set_op, compile_with_ctes, CteCycle,
+    CteDef, CteMaterialized, CteSearch, CtiInsertStep, CtiInsertStmt, InsertSubtypeStmt, QueryAst,
+    SearchOrder, SetOpKind, SetOpStmt, WithStmt,
 };
 pub use coverage::{
     check_probe_safety, compile_coverage_probe, compile_coverage_probe_with_slots,
-    compile_wire_coverage_probe, finalize_probe_hits, is_deceptive_stable_builtin,
-    is_session_mutating_builtin, lookup_builtin, BuiltinFuncMeta, BuiltinKind, BuiltinVolatility,
-    CoverageProbe, NullabilityRule, ProbeSkipReason, ProbeTiming, ResultDerivedRule,
-    SchemaNullability, SqlBranchKind, SqlBranchSpec, UserFuncMeta, BUILTIN_FUNC_TABLE,
-    DECEPTIVE_STABLE_BUILTINS, SESSION_MUTATING_BUILTINS,
+    finalize_probe_hits, is_deceptive_stable_builtin, is_session_mutating_builtin, lookup_builtin,
+    BuiltinFuncMeta, BuiltinKind, BuiltinVolatility, CoverageProbe, NullabilityRule,
+    ProbeSkipReason, ProbeTiming, ResultDerivedRule, SchemaNullability, SqlBranchKind,
+    SqlBranchSpec, UserFuncMeta, BUILTIN_FUNC_TABLE, DECEPTIVE_STABLE_BUILTINS,
+    SESSION_MUTATING_BUILTINS,
 };
 pub use ddl::compile_create_table;
 pub use ddl_expr::{compile_ddl_expr, compile_plpgsql_expr};

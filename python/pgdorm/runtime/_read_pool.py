@@ -5,10 +5,7 @@ from types import TracebackType
 from typing import ClassVar, Self
 
 from pgdorm._pgdorm import (
-    ArrowStream,
-    RustArrowCopyStream,
     RustCompiledQuery,
-    RustPgType,
     RustPool,
     RustRowStream,
     RustSession,
@@ -18,7 +15,7 @@ from pgdorm._pgdorm import (
 from pgdorm.enums import IsolationLevel, PoolMode, _require_enum
 from pgdorm.model import Table
 from pgdorm.query import Executable, HydrationTarget, ReadQuery, Select
-from pgdorm.runtime._executors import RowStream, _ArrowCopyStream, _ReadExecutor
+from pgdorm.runtime._executors import RowStream, _ReadExecutor
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline
 from pgdorm.runtime._split import (
     SplitRelationProto,
@@ -166,36 +163,6 @@ class ReadPool(_ReadExecutor):
         self, compiled: RustCompiledQuery, *, single_object: bool, server_mode: bool = False
     ) -> bytes:
         return await self._run_in_ro(lambda r: r.execute_json(compiled, single_object, server_mode))
-
-    async def _run_read_arrow(self, compiled: RustCompiledQuery) -> ArrowStream:
-        return await self._run_in_ro(lambda r: r.execute_arrow(compiled))
-
-    async def _run_copy_to_arrow(
-        self, copy_sql: str, col_specs: list[tuple[str, RustPgType]], *, batch_size: int
-    ) -> ArrowStream:
-        return await self._run_in_ro(
-            lambda r: r.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
-        )
-
-    def _open_copy_to_arrow(
-        self, copy_sql: str, col_specs: list[tuple[str, RustPgType]], *, batch_size: int
-    ) -> _ArrowCopyStream:
-        if not self._read_only_wrap:
-            return _ReadExecutor._open_copy_to_arrow(
-                self, copy_sql, col_specs, batch_size=batch_size
-            )
-        tx_box: list[RustTx] = []
-
-        async def _open() -> RustArrowCopyStream:
-            rust_tx = await self._rust.begin(read_only=True)
-            tx_box.append(rust_tx)
-            return await rust_tx.open_copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
-
-        async def _close() -> None:
-            if tx_box:
-                await tx_box.pop().rollback()
-
-        return _ArrowCopyStream(_open, on_close=_close)
 
     async def _run_nested_json(
         self,

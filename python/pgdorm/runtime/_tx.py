@@ -21,14 +21,12 @@ from pgdorm.runtime._advisory import (
     build_try_advisory_xact_lock_query,
 )
 from pgdorm.runtime._executors import (
-    ArrowStreamExportable,
     _ReadExecutor,
     _WriteExecutor,
     exec_compiled_affected,
     exec_compiled_all,
 )
 from pgdorm.runtime._pipeline import Pipeline
-from pgdorm.runtime._stage_arrow import run_stage_arrow
 
 
 class _PipelineContext(AbstractAsyncContextManager[Pipeline]):
@@ -182,28 +180,6 @@ class Transaction(_WriteExecutor, ReadTransaction):
             exclude=exclude,
         )
         await self._rust.execute_pipeline(queries, commit=False)
-
-    async def stage_arrow(
-        self,
-        table: type[Table],
-        source: ArrowStreamExportable,
-        *,
-        columns: Sequence[ColBase] | None = None,
-        index_on: Sequence[ColBase] = (),
-        analyze: bool = True,
-    ) -> int:
-        """Stage an Arrow stream into `pg_temp` via `COPY BINARY` + optional index/`ANALYZE`."""
-        self._ensure_open()
-        return await run_stage_arrow(
-            self._rust,
-            table,
-            source,
-            search_path=self._search_path,
-            pool_mode=self._pool_mode,
-            columns=columns,
-            index_on=index_on,
-            analyze=analyze,
-        )
 
     def pipeline(self, *, commit: bool = False) -> AbstractAsyncContextManager[Pipeline]:
         pipe = Pipeline(
