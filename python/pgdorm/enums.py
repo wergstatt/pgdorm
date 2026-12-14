@@ -10,7 +10,6 @@ from enum import StrEnum
 __all__ = [
     "AsofDirection",
     "CheckStatus",
-    "CopyOnError",
     "ExtractField",
     "FrameBoundKind",
     "FrameOffsetDir",
@@ -126,12 +125,6 @@ class TableLockMode(StrEnum):
     ACCESS_EXCLUSIVE = "access_exclusive"
 
 
-class CopyOnError(StrEnum):
-    STOP = "stop"
-    IGNORE = "ignore"
-    SET_NULL = "set_null"
-
-
 class ExtractField(StrEnum):
     CENTURY = "CENTURY"
     DAY = "DAY"
@@ -202,8 +195,6 @@ class SqlBranchKind(StrEnum):
     WHERE_PREDICATE = "where_predicate"
     HAVING_CLAUSE = "having_clause"
     HAVING_PREDICATE = "having_predicate"
-    QUALIFY_CLAUSE = "qualify_clause"
-    QUALIFY_PREDICATE = "qualify_predicate"
     AGG_FILTER_CLAUSE = "agg_filter_clause"
     AGG_FILTER_PREDICATE = "agg_filter_predicate"
     CASE_ARM = "case_arm"

@@ -5,7 +5,7 @@ use pgdorm_compiler::{
     compile_delete, compile_select, compile_update, compile_with_ctes, BinOp, CteDef, DeleteStmt,
     Expr, FromTable, GroupByItem, InsertStmt, InsertValue, JoinClause, JoinCondition, JoinKind,
     OrderBy, QueryAst, ReturningItem, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
-    UpdateValue, WindowSpec, WithStmt,
+    UpdateValue, WithStmt,
 };
 use pgdorm_ir::{PgType, Value};
 
@@ -50,7 +50,6 @@ fn base_select(table: &str, cols: &[&str]) -> SelectStmt {
         filter: None,
         group_by: vec![],
         having: None,
-        qualify: None,
         order_by: vec![],
         limit: None,
         offset: None,
@@ -177,49 +176,6 @@ fn fn_name(s: &str) -> pgdorm_compiler::FuncName {
         Ok(n) => n,
         Err(e) => panic!("invalid test func name {s:?}: {e}"),
     }
-}
-
-#[test]
-fn golden_qualify_hoists_inline_window_without_leaking_synthetic_columns() {
-    let rn = Expr::Func(Box::new(pgdorm_compiler::FuncExpr {
-        name: fn_name("ROW_NUMBER"),
-        args: vec![],
-        distinct: false,
-        order_by: vec![],
-        within_group: vec![],
-        filter: None,
-        over: Some(WindowSpec {
-            partition_by: vec![col(None, "dept_id")],
-            order_by: vec![OrderBy {
-                table: None,
-                column: "salary".into(),
-                descending: true,
-                nulls_first: false,
-                nulls_last: false,
-                expr: None,
-            }],
-            frame: None,
-        }),
-    }));
-    let mut stmt = base_select("employee", &["employee_id", "salary"]);
-    stmt.qualify = Some(Expr::Binary {
-        left: Box::new(rn),
-        op: BinOp::Le,
-        right: Box::new(p_int(3)),
-    });
-    let q = compile_select(&stmt);
-    assert_eq!(
-        q.sql,
-        concat!(
-            "SELECT employee_id, salary\n",
-            "FROM (\n",
-            "  SELECT employee_id, salary, ROW_NUMBER() OVER (PARTITION BY dept_id ORDER BY salary DESC) AS _q_w0\n",
-            "  FROM employee\n",
-            ") AS _q\n",
-            "WHERE _q_w0 <= $1"
-        )
-    );
-    assert_eq!(q.params.len(), 1);
 }
 
 #[test]

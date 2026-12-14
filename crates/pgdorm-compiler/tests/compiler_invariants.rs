@@ -5,7 +5,7 @@ use pgdorm_compiler::{
     compile_select, compile_with_ctes, ddl_ops::PlpgsqlStmt, BinOp, CteDef, DdlStmt, Expr,
     ExtractField, FrameUnits, FuncExpr, FuncName, JoinClause, JoinCondition, JoinKind, LockMode,
     MergeAction, MergeClause, MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt,
-    MergeValue, OrderBy, QueryAst, SelectColumn, SelectItem, SelectStmt, WithStmt,
+    MergeValue, QueryAst, SelectColumn, SelectItem, SelectStmt, WithStmt,
 };
 use pgdorm_ir::{PgRange, PgType, RangeSubType, Value};
 
@@ -31,7 +31,6 @@ fn bare_select(table: &str) -> SelectStmt {
         filter: None,
         group_by: vec![],
         having: None,
-        qualify: None,
         order_by: vec![],
         limit: None,
         offset: None,
@@ -477,85 +476,7 @@ fn join_extra_filter_qualify_dedup_merge_array_and_with_merge_and_lateral() {
     assert!(sql.contains("JOIN public.b ON a.x = b.x"));
     assert!(sql.contains("LEFT JOIN public.c ON (a.id = c.a_id OR a.id = c.b_id) AND c.ok = $1"));
 
-    // 2. QUALIFY with duplicate joined column names + unprojected ORDER BY
-    let q_stmt = SelectStmt {
-        items: vec![
-            SelectItem::Column(SelectColumn {
-                table: Some("a".into()),
-                name: "id".into(),
-            }),
-            SelectItem::Column(SelectColumn {
-                table: Some("b".into()),
-                name: "id".into(),
-            }),
-            SelectItem::Expr {
-                expr: col(Some("a"), "name"),
-                alias: Some("nm".into()),
-            },
-            SelectItem::Expr {
-                expr: col(Some("b"), "name"),
-                alias: None,
-            },
-        ],
-        qualify: Some(Expr::Binary {
-            left: Box::new(Expr::Func(Box::new(FuncExpr {
-                name: FuncName::parse("row_number").unwrap(),
-                args: vec![],
-                distinct: false,
-                order_by: vec![],
-                within_group: vec![],
-                filter: None,
-                over: Some(pgdorm_compiler::WindowSpec {
-                    partition_by: vec![col(Some("a"), "id")],
-                    order_by: vec![],
-                    frame: None,
-                }),
-            }))),
-            op: BinOp::Eq,
-            right: Box::new(Expr::Param {
-                value: Value::Int4(1),
-                pg_type: PgType::Int4,
-            }),
-        }),
-        order_by: vec![
-            OrderBy {
-                table: Some("a".into()),
-                column: "score".into(),
-                descending: true,
-                nulls_first: false,
-                nulls_last: false,
-                expr: None,
-            },
-            OrderBy {
-                table: None,
-                column: String::new(),
-                descending: false,
-                nulls_first: true,
-                nulls_last: false,
-                expr: Some(col(Some("a"), "id")),
-            },
-        ],
-        ..bare_select("a")
-    };
-    let q_sql = compile_select(&q_stmt).sql;
-    assert!(q_sql.contains("_q_c1"));
-    assert!(q_sql.contains("_q_o0"));
-    assert!(q_sql.contains("ORDER BY _q_o0 DESC"));
-
-    // Also test QUALIFY with an unaliased non-column expression (outer_proj = None)
-    let q_unaliased = SelectStmt {
-        items: vec![SelectItem::Expr {
-            expr: Expr::Param {
-                value: Value::Int4(1),
-                pg_type: PgType::Int4,
-            },
-            alias: None,
-        }],
-        ..q_stmt
-    };
-    assert!(compile_select(&q_unaliased).sql.contains("SELECT *"));
-
-    // 3. MERGE UNNEST with array column (VALUES fallback) + self-merge + WITH CTE wrapping Merge
+    // 2. MERGE UNNEST with array column (VALUES fallback) + self-merge + WITH CTE wrapping Merge
     let merge_arr = MergeStmt {
         target_schema: Some("public".into()),
         target_table: "item".into(),
@@ -622,40 +543,4 @@ fn join_extra_filter_qualify_dedup_merge_array_and_with_merge_and_lateral() {
     });
     assert!(with_merge.sql.contains("WITH seed AS"));
     assert!(with_merge.sql.contains("MERGE INTO public.item"));
-
-    // 4. QUALIFY with SelectItem::Distinct + duplicate Expr alias + expr OrderBy
-    let mut q_stmt = bare_select("room");
-    q_stmt.items = vec![
-        SelectItem::Distinct(vec![col(Some("room"), "room_id")]),
-        SelectItem::Column(SelectColumn {
-            table: Some("room".into()),
-            name: "id".into(),
-        }),
-        SelectItem::Expr {
-            expr: col(Some("room"), "floor"),
-            alias: Some("id".into()),
-        },
-        SelectItem::Expr {
-            expr: col(Some("room"), "number"),
-            alias: None,
-        },
-    ];
-    q_stmt.qualify = Some(Expr::Binary {
-        left: Box::new(col(Some("room"), "floor")),
-        op: BinOp::Gt,
-        right: Box::new(Expr::Param {
-            value: Value::Int4(0),
-            pg_type: PgType::Int4,
-        }),
-    });
-    q_stmt.order_by = vec![OrderBy {
-        table: None,
-        column: String::new(),
-        descending: false,
-        nulls_first: false,
-        nulls_last: false,
-        expr: Some(col(Some("room"), "max_weight_kg")),
-    }];
-    let q_sql = compile_select(&q_stmt).sql;
-    assert!(q_sql.contains("_q_c2") && q_sql.contains("_q_o0"));
 }

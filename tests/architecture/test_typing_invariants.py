@@ -197,7 +197,6 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("ConnectSpec", "_ConnectSpecProto"),
         ("UserFuncSpec", "_UserFuncSpecProto"),
         ("CoverageSchemaSpec", "_CoverageSchemaSpecProto"),
-        ("ProxyConfigSpec", "_ProxyConfigSpecProto"),
     )
     registered_protos = {proto_name for _, proto_name in pairs}
     unregistered_protos = sorted(
@@ -262,7 +261,7 @@ def test_pgdorm_stub_has_no_dead_public_symbols() -> None:
 
 
 def test_pgdorm_runtime_and_stub_symbol_and_method_parity() -> None:
-    """Runtime `pgdorm._pgdorm` symbols and `Rust*`/`ArrowStream` members match `_pgdorm.pyi`."""
+    """Runtime `pgdorm._pgdorm` symbols and `Rust*` members match `_pgdorm.pyi`."""
     ext = importlib.import_module("pgdorm._pgdorm")
     stub_tree = ast.parse((PKG_ROOT / "_pgdorm.pyi").read_text(encoding="utf-8"))
 
@@ -283,7 +282,7 @@ def test_pgdorm_runtime_and_stub_symbol_and_method_parity() -> None:
     for node in stub_tree.body:
         if not isinstance(node, ast.ClassDef):
             continue
-        if not (node.name.startswith("Rust") or node.name == "ArrowStream"):
+        if not node.name.startswith("Rust"):
             continue
         stub_members = {
             stmt.name

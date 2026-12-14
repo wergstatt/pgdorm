@@ -78,8 +78,6 @@ def test_sql_branch_kind_and_typing_exports() -> None:
         "where_predicate",
         "having_clause",
         "having_predicate",
-        "qualify_clause",
-        "qualify_predicate",
         "agg_filter_clause",
         "agg_filter_predicate",
         "case_arm",
@@ -95,7 +93,7 @@ def test_sql_branch_kind_and_typing_exports() -> None:
         "merge_arm",
     }
     assert {m.value for m in SqlBranchKind} == expected
-    assert len(SqlBranchKind) == 19
+    assert len(SqlBranchKind) == 17
     assert TypingSqlBranchKind is SqlBranchKind
     assert TypingSqlCallsite is SqlCallsite
     assert TypingSqlBranch is SqlBranch
@@ -1759,10 +1757,6 @@ def test_inspect_coverage_flags_nested_unprobeable_constructs() -> None:
             .columns(Guest.country)
             .group_by(Guest.country)
             .having(pg.func("random") > 0.5),
-            "volatile_function:random",
-        ),
-        (
-            pg.select(Guest).columns(Guest.guest_id).qualify(pg.func("random") > 0.5),
             "volatile_function:random",
         ),
         (pg.select(Guest).distinct(pg.func("random")), "volatile_function:random"),

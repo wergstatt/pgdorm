@@ -5,15 +5,13 @@ use std::fmt;
 
 use crate::writer::CompiledQuery;
 
-/// 19 structural SQL branch kinds (1-to-1 with `pgdorm.enums.SqlBranchKind`).
+/// 17 structural SQL branch kinds (1-to-1 with `pgdorm.enums.SqlBranchKind`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SqlBranchKind {
     WhereClause,
     WherePredicate,
     HavingClause,
     HavingPredicate,
-    QualifyClause,
-    QualifyPredicate,
     AggFilterClause,
     AggFilterPredicate,
     CaseArm,
@@ -36,8 +34,6 @@ impl SqlBranchKind {
             Self::WherePredicate => "where_predicate",
             Self::HavingClause => "having_clause",
             Self::HavingPredicate => "having_predicate",
-            Self::QualifyClause => "qualify_clause",
-            Self::QualifyPredicate => "qualify_predicate",
             Self::AggFilterClause => "agg_filter_clause",
             Self::AggFilterPredicate => "agg_filter_predicate",
             Self::CaseArm => "case_arm",

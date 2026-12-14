@@ -263,7 +263,6 @@ mod insert_tests {
             }),
             group_by: vec![],
             having: None,
-            qualify: None,
             order_by: vec![],
             limit: None,
             offset: None,

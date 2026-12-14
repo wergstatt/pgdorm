@@ -2,10 +2,7 @@
 //! per-connection `pg_temp` zero-churn tracking, and guarded `SAVEPOINT` support.
 
 use std::collections::HashSet;
-use std::sync::Arc;
 
-use arrow_array::RecordBatch;
-use arrow_schema::Schema;
 use pgdorm_compiler::CompiledQuery;
 use pgdorm_ir::{PgType, Value};
 
@@ -137,8 +134,6 @@ pub struct PgTx {
     savepoint_temp_stack: Vec<(String, HashSet<String>)>,
     /// Active incremental stream (`E6`) on this tx; auto-drained before any subsequent command.
     pub(crate) active_stream: Option<(Box<crate::stream::PgStreamState>, FlushHooks)>,
-    /// Active pull-based `COPY TO STDOUT` Arrow stream on this tx; auto-drained before next command.
-    pub(crate) active_copy_out: Option<Box<crate::copy::PgCopyOutState>>,
 }
 
 impl PgTx {
@@ -153,7 +148,6 @@ impl PgTx {
             pending_temp_inits: HashSet::new(),
             savepoint_temp_stack: Vec::new(),
             active_stream: None,
-            active_copy_out: None,
         }
     }
 
@@ -451,85 +445,6 @@ impl PgTx {
             }
         }
         Ok(out)
-    }
-
-    /// Start a pull-based `COPY (...) TO STDOUT (FORMAT BINARY)` Arrow stream inside this tx.
-    pub async fn start_copy_to_arrow(
-        &mut self,
-        copy_sql: &str,
-        columns: Vec<(String, PgType)>,
-        batch_size: usize,
-    ) -> Result<(), WireError> {
-        self.drain_active_stream().await?;
-        self.ensure_started().await?;
-        let conn = self.conn_mut()?;
-        let state = conn
-            .start_copy_to_arrow(copy_sql, columns, batch_size)
-            .await?;
-        self.active_copy_out = Some(Box::new(state));
-        Ok(())
-    }
-
-    /// Pull the next Arrow `RecordBatch` from the active transaction `COPY TO STDOUT` stream.
-    pub async fn next_copy_arrow_batch(&mut self) -> Result<Option<RecordBatch>, WireError> {
-        let Some(mut state) = self.active_copy_out.take() else {
-            return Ok(None);
-        };
-        let conn = self.conn_mut()?;
-        let res = conn.next_copy_arrow_batch(&mut state).await;
-        if !state.is_finished() && res.is_ok() {
-            self.active_copy_out = Some(state);
-        }
-        res
-    }
-
-    /// Stream `COPY (...) TO STDOUT (FORMAT BINARY)` inside this transaction.
-    pub async fn copy_to_arrow(
-        &mut self,
-        copy_sql: &str,
-        columns: &[(String, PgType)],
-        batch_size: usize,
-    ) -> Result<(Arc<Schema>, Vec<RecordBatch>), WireError> {
-        self.drain_active_stream().await?;
-        self.ensure_started().await?;
-        let conn = self.conn_mut()?;
-        conn.copy_to_arrow(copy_sql, columns, batch_size).await
-    }
-
-    /// Stream Arrow `RecordBatch`es lazily batch-by-batch into PostgreSQL via `COPY ... FROM STDIN`.
-    pub async fn copy_from_arrow_iter<I, E>(
-        &mut self,
-        copy_sql: &str,
-        col_types: &[PgType],
-        batches: I,
-        text_format: bool,
-        requires_pg19: bool,
-    ) -> Result<u64, WireError>
-    where
-        I: IntoIterator<Item = Result<RecordBatch, E>>,
-        E: std::fmt::Display,
-    {
-        self.drain_active_stream().await?;
-        self.ensure_started().await?;
-        let conn = self.conn_mut()?;
-        conn.copy_from_arrow_iter(copy_sql, col_types, batches, text_format, requires_pg19)
-            .await
-    }
-
-    /// Stream Arrow `RecordBatch`es into PostgreSQL via `COPY ... FROM STDIN` inside this transaction.
-    pub async fn copy_from_arrow(
-        &mut self,
-        copy_sql: &str,
-        col_types: &[PgType],
-        batches: &[RecordBatch],
-        text_format: bool,
-        requires_pg19: bool,
-    ) -> Result<u64, WireError> {
-        self.drain_active_stream().await?;
-        self.ensure_started().await?;
-        let conn = self.conn_mut()?;
-        conn.copy_from_arrow(copy_sql, col_types, batches, text_format, requires_pg19)
-            .await
     }
 
     /// Execute compiler-emitted DDL inside this transaction (never returns rows).

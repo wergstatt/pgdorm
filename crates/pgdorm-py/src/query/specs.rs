@@ -98,7 +98,6 @@ pub(super) struct PySelectSpec<'py> {
     pub(super) select_exprs: Option<Vec<(PyExpr, Option<String>)>>,
     pub(super) group_by: Option<Vec<PyGroupBySpec>>,
     pub(super) having: Option<PyExpr>,
-    pub(super) qualify: Option<PyExpr>,
     pub(super) for_lock: Option<PyRowLockSpec>,
     pub(super) is_cte_ref: bool,
     #[pyo3(default)]

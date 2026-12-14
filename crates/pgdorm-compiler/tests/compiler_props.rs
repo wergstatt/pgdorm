@@ -166,7 +166,6 @@ fn gen_select(seed: u64, value_salt: i64) -> SelectStmt {
         filter,
         group_by,
         having,
-        qualify: None,
         order_by: vec![OrderBy {
             table: Some("items".into()),
             column: "id".into(),

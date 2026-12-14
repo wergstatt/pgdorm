@@ -58,7 +58,6 @@ fn emits_unnest_from_offset_and_returning_expr() {
         filter: None,
         group_by: vec![],
         having: None,
-        qualify: None,
         order_by: vec![],
         limit: Some(5),
         offset: Some(10),

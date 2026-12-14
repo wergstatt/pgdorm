@@ -64,7 +64,6 @@ class SelectClausesMixin(JoinSugarMixin):
     _includes: tuple[IncludeSpec, ...] = ()
     _group_by: tuple[GroupBySpec, ...] = ()
     _having: Expr[bool] | None = None
-    _qualify: Expr[bool] | None = None
     _allow_seq_scan_reason: str | None = None
     _distinct: tuple[RustExpr, ...] | None = None
     _offset: int | None = None
@@ -227,9 +226,6 @@ class SelectClausesMixin(JoinSugarMixin):
 
     def having(self, predicate: Expr[bool]) -> Self:
         return replace(self, _having=_and_pred(self._having, predicate))
-
-    def qualify(self, predicate: Expr[bool]) -> Self:
-        return replace(self, _qualify=_and_pred(self._qualify, predicate))
 
     def allow_seq_scan(self, *, reason: str) -> Self:
         if not reason.strip():

@@ -5,15 +5,13 @@ use std::sync::Arc;
 use pgdorm_compiler::CompiledQuery;
 use pgdorm_wire::{
     nested_query_results_to_json_array, query_result_to_json_array, query_result_to_json_object,
-    query_result_to_record_batch, PgPool, PgTx, ProbedQuery, QueryResult, WireProbeOutcome,
+    PgPool, PgTx, ProbedQuery, QueryResult, WireProbeOutcome,
 };
 use pyo3::exceptions::{PyLookupError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::arrow::{extract_arrow_reader, PyArrowCopyStream, PyArrowStream};
-use crate::convert::PyPgTypeArg;
 use crate::ddl::PyCompiledDdl;
 use crate::errors::wire_err_to_py;
 use crate::hydrate::{hydrate_pipeline_results, hydrate_query_result};
@@ -193,118 +191,6 @@ impl ExecTarget {
             )
             .map_err(wire_err_to_py)?;
             Python::attach(|py| Ok(PyBytes::new(py, &bytes).into_any().unbind()))
-        })
-    }
-
-    pub(super) fn execute_arrow<'py>(
-        self,
-        py: Python<'py>,
-        query: PyCompiledQuery,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        crate::spawn_py_future(py, async move {
-            let res = self.run_query(&query).await?;
-            let batch = query_result_to_record_batch(&res).map_err(wire_err_to_py)?;
-            Ok(PyArrowStream::from_single_batch(batch))
-        })
-    }
-
-    pub(super) fn copy_to_arrow<'py>(
-        self,
-        py: Python<'py>,
-        copy_sql: String,
-        columns: Vec<(String, PyPgTypeArg)>,
-        batch_size: usize,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let parsed_cols: Vec<(String, pgdorm_ir::PgType)> =
-            columns.into_iter().map(|(n, ty)| (n, ty.0)).collect();
-        crate::spawn_py_future(py, async move {
-            let (schema, batches) = match self {
-                Self::Pool(pool) => {
-                    pool.copy_to_arrow(&copy_sql, &parsed_cols, batch_size)
-                        .await
-                }
-                Self::Tx(tx) => {
-                    tx.lock()
-                        .await
-                        .copy_to_arrow(&copy_sql, &parsed_cols, batch_size)
-                        .await
-                }
-            }
-            .map_err(wire_err_to_py)?;
-            Ok(PyArrowStream::from_batches(schema, batches))
-        })
-    }
-
-    pub(super) fn open_copy_to_arrow<'py>(
-        self,
-        py: Python<'py>,
-        copy_sql: String,
-        columns: Vec<(String, PyPgTypeArg)>,
-        batch_size: usize,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        if batch_size == 0 {
-            return Err(PyValueError::new_err("batch_size must be >= 1"));
-        }
-        let parsed_cols: Vec<(String, pgdorm_ir::PgType)> =
-            columns.into_iter().map(|(n, ty)| (n, ty.0)).collect();
-        crate::spawn_py_future(py, async move {
-            match self {
-                Self::Pool(pool) => {
-                    let stream = pool
-                        .open_copy_to_arrow(&copy_sql, parsed_cols, batch_size)
-                        .await
-                        .map_err(wire_err_to_py)?;
-                    Ok(PyArrowCopyStream::from_pool(stream))
-                }
-                Self::Tx(tx) => {
-                    tx.lock()
-                        .await
-                        .start_copy_to_arrow(&copy_sql, parsed_cols, batch_size)
-                        .await
-                        .map_err(wire_err_to_py)?;
-                    Ok(PyArrowCopyStream::from_tx(tx))
-                }
-            }
-        })
-    }
-
-    pub(super) fn copy_from_arrow<'py>(
-        self,
-        py: Python<'py>,
-        copy_sql: String,
-        col_types: Vec<PyPgTypeArg>,
-        source: &Bound<'py, PyAny>,
-        text_format: bool,
-        requires_pg19: bool,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let parsed_types: Vec<pgdorm_ir::PgType> = col_types.into_iter().map(|ty| ty.0).collect();
-        let reader = extract_arrow_reader(source)?;
-        crate::spawn_py_future(py, async move {
-            match self {
-                Self::Pool(pool) => {
-                    pool.copy_from_arrow_iter(
-                        &copy_sql,
-                        &parsed_types,
-                        reader,
-                        text_format,
-                        requires_pg19,
-                    )
-                    .await
-                }
-                Self::Tx(tx) => {
-                    tx.lock()
-                        .await
-                        .copy_from_arrow_iter(
-                            &copy_sql,
-                            &parsed_types,
-                            reader,
-                            text_format,
-                            requires_pg19,
-                        )
-                        .await
-                }
-            }
-            .map_err(wire_err_to_py)
         })
     }
 

@@ -1078,10 +1078,6 @@ fn select_refs_outer(subquery: &SelectStmt, scope: &OuterRefScope<'_>) -> bool {
             .having
             .as_ref()
             .is_some_and(|e| expr_refs_outer(e, scope, false))
-        || subquery
-            .qualify
-            .as_ref()
-            .is_some_and(|e| expr_refs_outer(e, scope, false))
         || order_bys_ref_outer(&subquery.order_by, scope, true)
         || group_bys_ref_outer(&subquery.group_by, scope)
         || subquery.items.iter().any(|item| match item {
@@ -1268,10 +1264,6 @@ fn rewrite_excluded_in_select(s: &SelectStmt, src_alias: &str) -> SelectStmt {
             .map(|e| rewrite_excluded_in_expr(e, src_alias)),
         having: s
             .having
-            .as_ref()
-            .map(|e| rewrite_excluded_in_expr(e, src_alias)),
-        qualify: s
-            .qualify
             .as_ref()
             .map(|e| rewrite_excluded_in_expr(e, src_alias)),
         ..s.clone()
@@ -1584,7 +1576,6 @@ fn subst_select(s: &SelectStmt, slots: &HashMap<String, Value>) -> SelectStmt {
             })
             .collect(),
         having: s.having.as_ref().map(|e| subst_expr(e, slots)),
-        qualify: s.qualify.as_ref().map(|e| subst_expr(e, slots)),
         order_by: subst_order_bys(&s.order_by, slots),
         limit: s.limit,
         offset: s.offset,

@@ -59,7 +59,6 @@ pub(crate) struct SqlWriter {
     cacheable: bool,
     pub(crate) requires_pg19: bool,
     pub(crate) default_schema: Option<String>,
-    pub(crate) preserve_unqualified: bool,
     pub(crate) table_aliases: Vec<(String, &'static str)>,
     pub(crate) cte_names: Vec<String>,
     pub(crate) group_by_cache: Vec<(Expr, Option<String>)>,
@@ -78,7 +77,6 @@ impl SqlWriter {
             cacheable: true,
             requires_pg19: false,
             default_schema: None,
-            preserve_unqualified: false,
             table_aliases: Vec::new(),
             cte_names: Vec::new(),
             group_by_cache: Vec::new(),
@@ -90,13 +88,9 @@ impl SqlWriter {
         self.cacheable = false;
     }
 
-    /// Replace `default_schema` unless `preserve_unqualified` keeps unqualified tables on `search_path`.
+    /// Replace `default_schema` and return the previous value.
     pub(crate) fn replace_default_schema(&mut self, schema: Option<String>) -> Option<String> {
-        if self.preserve_unqualified {
-            self.default_schema.clone()
-        } else {
-            std::mem::replace(&mut self.default_schema, schema)
-        }
+        std::mem::replace(&mut self.default_schema, schema)
     }
 
     fn push_indent(&mut self) {

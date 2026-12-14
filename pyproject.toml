@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "pgdorm"
 dynamic = ["version"]
-description = "A 100%-PostgreSQL (18+) typed Python 3.15+ ORM powered by Rust, PyO3 (abi3t), wire pipelining, and Arrow."
+description = "A 100%-PostgreSQL (18+) typed Python 3.15+ ORM powered by Rust, PyO3 (abi3t), and wire pipelining."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -20,8 +20,6 @@ keywords = [
     "async",
     "rust",
     "pyo3",
-    "arrow",
-    "polars",
     "sql",
 ]
 classifiers = [
@@ -38,8 +36,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-all = ["pgdorm[arrow,cli,pydantic]"]
-arrow = ["pyarrow>=18.0"]
+all = ["pgdorm[cli,pydantic]"]
 cli = ["cyclopts>=5.0"]
 pydantic = ["pydantic>=2.10"]
 testing = ["syrupy>=4.8", "testcontainers[postgres]>=4.9"]
@@ -61,7 +58,6 @@ pgdorm = "_pgdorm_pytest"
 dev = [
     "complexipy>=9.0",
     "cyclopts>=5.0",
-    "duckdb>=1.2",
     "fastapi>=0.115",
     "filelock>=3.16",
     "griffe>=2.0",
@@ -70,10 +66,8 @@ dev = [
     "import-linter>=2.17",
     "maturin>=1.14,<2.0",
     "packaging>=24.0",
-    "polars>=1.25",
     "pre-commit>=4.0",
     "pydantic>=2.10",
-    "pyarrow>=18.0",
     "pytest>=8.3",
     "pytest-asyncio>=0.25",
     "pytest-cov>=6.0",

@@ -11,8 +11,7 @@ use crate::compose::{
 use crate::coverage::extract::{
     expr_contains_aggregate, expr_contains_window, extract_agg_inner_branches,
     extract_clause_branches, extract_expr_branches, extract_pred_tree, is_ast_correlated,
-    map_expr_leaves, write_probe_bool, BranchCatalog, CorrelatedSubquery, ExtractCtx, ProbeBool,
-    StageProbes,
+    write_probe_bool, BranchCatalog, CorrelatedSubquery, ExtractCtx, ProbeBool, StageProbes,
 };
 use crate::coverage::nullability::{is_cte_relation, NullabilityEnv};
 use crate::coverage::types::{SchemaNullability, SqlBranchKind};
@@ -54,7 +53,6 @@ pub(crate) enum ProbeStage {
         probes: Vec<(usize, ProbeBool)>,
         laterals: Vec<CorrelatedLateral>,
         qualify: bool,
-        apply_limit: bool,
     },
     DirectBools {
         probes: Vec<(usize, ProbeBool)>,
@@ -308,10 +306,9 @@ pub(crate) fn collect_select_probe_with_outer(
         .map(|f| vec![ProbeBool::IsTrue(f.clone())])
         .unwrap_or_default();
 
-    // Stage 3-6: GROUP BY, aggregate internals, HAVING, QUALIFY, ORDER BY, and bounded projections.
+    // Stage 3-6: GROUP BY, aggregate internals, HAVING, ORDER BY, and bounded projections.
     let mut s4 = StageProbes::default();
     let mut s5 = StageProbes::default();
-    let mut s6_pre_limit = StageProbes::default();
     let mut s6 = StageProbes::default();
     let post_env = env.with_grouping_nulls(&stmt.group_by);
     let has_grouping = select_has_grouping(stmt);
@@ -336,7 +333,6 @@ pub(crate) fn collect_select_probe_with_outer(
         SelectStageBuckets {
             flat: &mut flat,
             s5: &mut s5,
-            s6_pre_limit: &mut s6_pre_limit,
             s6: &mut s6,
         },
     );
@@ -350,7 +346,6 @@ pub(crate) fn collect_select_probe_with_outer(
             flat: &mut flat,
             s4: &mut s4,
             s5: &mut s5,
-            s6_pre_limit: &mut s6_pre_limit,
         },
     );
 
@@ -359,7 +354,7 @@ pub(crate) fn collect_select_probe_with_outer(
         qualify,
         (wrap_base, wrapped_joins),
         (&env, &post_env),
-        [flat, s4, s5, s6_pre_limit, s6],
+        [flat, s4, s5, s6],
         (schema, catalog, plan),
     );
 }
@@ -367,7 +362,6 @@ pub(crate) fn collect_select_probe_with_outer(
 struct SelectStageBuckets<'a> {
     flat: &'a mut StageProbes,
     s5: &'a mut StageProbes,
-    s6_pre_limit: &'a mut StageProbes,
     s6: &'a mut StageProbes,
 }
 
@@ -375,7 +369,6 @@ struct PostGroupBuckets<'a> {
     flat: &'a mut StageProbes,
     s4: &'a mut StageProbes,
     s5: &'a mut StageProbes,
-    s6_pre_limit: &'a mut StageProbes,
 }
 
 fn collect_post_group_clauses(
@@ -413,61 +406,31 @@ fn collect_post_group_clauses(
             &mut ctx,
         );
     }
-    if let Some(qualify_expr) = &stmt.qualify {
-        if expr_contains_aggregate(qualify_expr) {
-            let mut fctx = ExtractCtx {
-                env,
-                qualify,
-                skip_agg_internals: false,
-                catalog,
-                stage: buckets.flat,
-            };
-            extract_agg_inner_branches(qualify_expr, where_guard, &mut fctx);
-        }
-        let mut ctx = ExtractCtx {
-            env: post_env,
-            qualify,
-            skip_agg_internals: true,
-            catalog,
-            stage: buckets.s5,
-        };
-        extract_clause_branches(
-            qualify_expr,
-            (
-                SqlBranchKind::QualifyClause,
-                SqlBranchKind::QualifyPredicate,
-            ),
-            &[],
-            &mut ctx,
-        );
-    }
     for ob in &stmt.order_by {
         if let Some(e) = &ob.expr {
             extract_pre_limit_expr(
-                stmt,
                 e,
                 (env, post_env),
                 where_guard,
                 (qualify, has_grouping),
                 catalog,
-                (buckets.flat, buckets.s5, buckets.s6_pre_limit),
+                (buckets.flat, buckets.s5),
             );
         }
     }
 }
 
 fn extract_pre_limit_expr(
-    stmt: &SelectStmt,
     expr: &Expr,
     envs: (&NullabilityEnv<'_>, &NullabilityEnv<'_>),
     where_guard: &[ProbeBool],
     flags: (bool, bool),
     catalog: &mut BranchCatalog,
-    slots: (&mut StageProbes, &mut StageProbes, &mut StageProbes),
+    slots: (&mut StageProbes, &mut StageProbes),
 ) {
     let (env, post_env) = envs;
     let (qualify, has_grouping) = flags;
-    let (flat, s5, s6_pre_limit) = slots;
+    let (flat, s5) = slots;
     if expr_contains_aggregate(expr) {
         let mut fctx = ExtractCtx {
             env,
@@ -478,16 +441,7 @@ fn extract_pre_limit_expr(
         };
         extract_agg_inner_branches(expr, where_guard, &mut fctx);
     }
-    if stmt.qualify.is_some() {
-        let mut ctx = ExtractCtx {
-            env: post_env,
-            qualify,
-            skip_agg_internals: true,
-            catalog,
-            stage: s6_pre_limit,
-        };
-        extract_expr_branches(expr, &[], &mut ctx);
-    } else if has_grouping || expr_contains_aggregate(expr) || expr_contains_window(expr) {
+    if has_grouping || expr_contains_aggregate(expr) || expr_contains_window(expr) {
         let mut ctx = ExtractCtx {
             env: post_env,
             qualify,
@@ -714,7 +668,6 @@ fn select_needs_bounded_stage6(stmt: &SelectStmt, has_grouping: bool) -> bool {
         || stmt.limit.is_some()
         || stmt.offset.is_some()
         || stmt.having.is_some()
-        || stmt.qualify.is_some()
         || has_grouping
 }
 
@@ -734,13 +687,12 @@ fn collect_select_items_probes(
             SelectItem::Distinct(es) => {
                 for e in es {
                     extract_pre_limit_expr(
-                        stmt,
                         e,
                         (env, post_env),
                         where_guard,
                         (qualify, has_grouping),
                         catalog,
-                        (buckets.flat, buckets.s5, buckets.s6_pre_limit),
+                        (buckets.flat, buckets.s5),
                     );
                 }
             }
@@ -787,12 +739,12 @@ fn push_select_stages(
     qualify: bool,
     wraps: (bool, Vec<bool>),
     envs: (&NullabilityEnv<'_>, &NullabilityEnv<'_>),
-    stages: [StageProbes; 5],
+    stages: [StageProbes; 4],
     ctx: (&SchemaNullability, &mut BranchCatalog, &mut ProbePlan),
 ) {
     let (wrap_base, wrapped_joins) = wraps;
     let (env, post_env) = envs;
-    let [flat, s4, s5, s6_pre_limit, s6] = stages;
+    let [flat, s4, s5, s6] = stages;
     let (schema, catalog, plan) = ctx;
     let mut deferred: DeferredSubqueries = Vec::new();
     let mut push = |stage: ProbeStage,
@@ -840,19 +792,6 @@ fn push_select_stages(
         };
         push(stage, s5.gates, s5.subqueries, plan);
     }
-    let s6_pre_lats =
-        compile_correlated_laterals(s6_pre_limit.correlated, post_env, schema, catalog, plan);
-    if !s6_pre_limit.probes.is_empty() || !s6_pre_limit.gates.is_empty() || !s6_pre_lats.is_empty()
-    {
-        let stage = ProbeStage::BoundedProj {
-            stmt: stmt.clone(),
-            probes: s6_pre_limit.probes,
-            laterals: s6_pre_lats,
-            qualify,
-            apply_limit: false,
-        };
-        push(stage, s6_pre_limit.gates, s6_pre_limit.subqueries, plan);
-    }
     let s6_lats = compile_correlated_laterals(s6.correlated, post_env, schema, catalog, plan);
     if !s6.probes.is_empty() || !s6.gates.is_empty() || !s6_lats.is_empty() {
         let stage = ProbeStage::BoundedProj {
@@ -860,7 +799,6 @@ fn push_select_stages(
             probes: s6.probes,
             laterals: s6_lats,
             qualify,
-            apply_limit: true,
         };
         push(stage, s6.gates, s6.subqueries, plan);
     }
@@ -1474,7 +1412,6 @@ fn build_non_cycle_cte(nc_name: &str, cte_name: &str, set_column: &str) -> CteDe
             }),
             group_by: Vec::new(),
             having: None,
-            qualify: None,
             order_by: Vec::new(),
             limit: None,
             offset: None,
@@ -1512,7 +1449,6 @@ fn build_cycle_detect_ast(cte_name: &str, set_column: &str) -> QueryAst {
         }),
         group_by: Vec::new(),
         having: None,
-        qualify: None,
         order_by: Vec::new(),
         limit: None,
         offset: None,
@@ -1627,7 +1563,6 @@ impl StageEmitMode {
 /// Emit a complete `ProbePlan` into a single 1-RTT `CompiledQuery` (`op_tag = None`, uncacheable).
 pub(crate) fn emit_probe_plan(
     plan: &ProbePlan,
-    preserve_unqualified: bool,
 ) -> Option<(crate::writer::CompiledQuery, Vec<usize>)> {
     let mut indices = Vec::new();
     for ps in &plan.stages {
@@ -1639,7 +1574,6 @@ pub(crate) fn emit_probe_plan(
 
     let mut w = SqlWriter::new(None);
     w.mark_uncacheable();
-    w.preserve_unqualified = preserve_unqualified;
 
     let single_flat = plan.user_ctes.is_empty()
         && plan.stages.len() == 1
@@ -1945,12 +1879,11 @@ fn write_stage_body_impl(
             probes,
             laterals,
             qualify,
-            apply_limit,
         } => write_bounded_stage(
             w,
             stmt,
             pick_stage_probes(probes_override, probes, laterals, gates),
-            (*qualify, *apply_limit),
+            *qualify,
             mode,
         ),
         ProbeStage::DirectBools { probes } => {
@@ -2534,212 +2467,32 @@ fn write_bounded_stage(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
     items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
-    flags: (bool, bool),
+    qualify: bool,
     mode: StageEmitMode,
 ) {
     let (probes, laterals, gates) = items;
-    let (qualify, apply_limit) = flags;
     let prev_schema = w.replace_default_schema(stmt.schema.clone());
     write_outer_col_agg(w, probes.len(), laterals, gates.len(), mode);
     w.with_indented_parens(|w| {
-        if let Some(qualify_expr) = &stmt.qualify {
-            write_bounded_with_qualify(
-                w,
-                stmt,
-                qualify_expr,
-                items,
-                (qualify, apply_limit, mode.in_lateral),
-            );
-        } else {
-            write_bounded_select_inner(w, stmt, items, (qualify, apply_limit));
-        }
+        write_bounded_select_inner(w, stmt, items, qualify);
     });
     w.push_str(" AS _cov_b");
     w.default_schema = prev_schema;
-}
-
-fn inline_select_aliases(expr: &Expr, items: &[SelectItem]) -> Expr {
-    let mut alias_map: HashMap<&str, &Expr> = HashMap::new();
-    for item in items {
-        if let SelectItem::Expr {
-            expr: item_expr,
-            alias: Some(a),
-        } = item
-        {
-            alias_map.insert(a.as_str(), item_expr);
-        }
-    }
-    if alias_map.is_empty() {
-        return expr.clone();
-    }
-    map_expr_leaves(expr, &|leaf| match leaf {
-        Expr::Column { table: None, name } => alias_map.get(name.as_str()).map(|e| (*e).clone()),
-        _ => None,
-    })
-}
-
-fn write_bounded_with_qualify(
-    w: &mut SqlWriter,
-    stmt: &SelectStmt,
-    qualify_expr: &Expr,
-    items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
-    flags: (bool, bool, bool),
-) {
-    let (probes, laterals, gates) = items;
-    let (qualify, apply_limit, in_lateral) = flags;
-    let inlined_q = inline_select_aliases(qualify_expr, &stmt.items);
-    let distinct_on = match stmt.items.first() {
-        Some(SelectItem::Distinct(on)) if !on.is_empty() => Some(on.as_slice()),
-        _ => None,
-    };
-    let need_order =
-        apply_limit && (distinct_on.is_some() || stmt.limit.is_some() || stmt.offset.is_some());
-
-    let mut extra: Vec<(String, Expr)> = vec![(
-        "_cov_q_pass".to_owned(),
-        Expr::IsBool {
-            expr: Box::new(inlined_q),
-            expected: true,
-            negated: false,
-        },
-    )];
-    if apply_limit {
-        if let Some(on) = distinct_on {
-            for (i, e) in on.iter().enumerate() {
-                extra.push((format!("_cov_d{i}"), e.clone()));
-            }
-        }
-    }
-    if need_order {
-        for (i, ob) in stmt.order_by.iter().enumerate() {
-            let e = ob.expr.clone().unwrap_or_else(|| Expr::Column {
-                table: ob.table.clone(),
-                name: ob.column.clone(),
-            });
-            extra.push((format!("_cov_o{i}"), e));
-        }
-    }
-
-    write_qualify_outer_head(
-        w,
-        probes.len(),
-        laterals.len(),
-        gates.len(),
-        distinct_on.filter(|_| apply_limit),
-    );
-    w.push_str(if in_lateral {
-        "\nFROM LATERAL "
-    } else {
-        "\nFROM "
-    });
-    w.with_indented_parens(|w| {
-        w.with_group_by_expr_cache(&stmt.group_by, |w| {
-            w.push_str("SELECT ");
-            write_inner_probe_cols_aliased(w, items, qualify);
-            for (alias, expr) in &extra {
-                w.push_str(", ");
-                w.write_expr(expr, 0, qualify);
-                w.push_str(" AS ");
-                w.push_str(&quote_ident(alias));
-            }
-            if needs_ungrouped_agg_anchor(stmt) {
-                w.push_str(", count(*) AS _cov_agg_anchor");
-            }
-            write_from_and_joins(w, stmt, false, &[]);
-            if let Some(filter) = &stmt.filter {
-                w.push_str("\nWHERE ");
-                w.write_expr(filter, 0, qualify);
-            }
-            write_group_by_clause(w, &stmt.group_by, qualify, &[]);
-            if let Some(having) = &stmt.having {
-                w.push_str("\nHAVING ");
-                w.write_expr(having, 0, qualify);
-            }
-        });
-    });
-    w.push_str(" AS _cov_q\nWHERE _cov_q_pass");
-    if need_order && !stmt.order_by.is_empty() {
-        w.push_str("\nORDER BY ");
-        for (i, ob) in stmt.order_by.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
-            }
-            w.push_str("_cov_o");
-            w.sql.push_str(w.itoa_buf.format(i));
-            w.push_str(if ob.descending { " DESC" } else { " ASC" });
-            if ob.nulls_first {
-                w.push_str(" NULLS FIRST");
-            } else if ob.nulls_last {
-                w.push_str(" NULLS LAST");
-            }
-        }
-    }
-    if apply_limit {
-        write_limit_offset(w, stmt);
-    }
-}
-
-fn write_qualify_outer_head(
-    w: &mut SqlWriter,
-    probe_len: usize,
-    lateral_len: usize,
-    gate_len: usize,
-    distinct_on: Option<&[Expr]>,
-) {
-    w.push_str("SELECT");
-    if let Some(on) = distinct_on {
-        w.push_str(" DISTINCT ON (");
-        for i in 0..on.len() {
-            if i > 0 {
-                w.push_str(", ");
-            }
-            w.push_str("_cov_d");
-            w.sql.push_str(w.itoa_buf.format(i));
-        }
-        w.push_str(")");
-    }
-    w.push_str(" ");
-    let mut first = true;
-    for idx in 0..probe_len {
-        if !first {
-            w.push_str(", ");
-        }
-        first = false;
-        w.push_str("_c");
-        w.sql.push_str(w.itoa_buf.format(idx));
-    }
-    for idx in 0..gate_len {
-        if !first {
-            w.push_str(", ");
-        }
-        first = false;
-        w.push_str("_g");
-        w.sql.push_str(w.itoa_buf.format(idx));
-    }
-    for idx in 0..lateral_len {
-        if !first {
-            w.push_str(", ");
-        }
-        first = false;
-        w.push_str("_l");
-        w.sql.push_str(w.itoa_buf.format(idx));
-    }
 }
 
 fn write_bounded_select_inner(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
     items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
-    flags: (bool, bool),
+    qualify: bool,
 ) {
-    let (qualify, apply_limit) = flags;
     let distinct_on = match stmt.items.first() {
         Some(SelectItem::Distinct(on)) => Some(on.as_slice()),
         _ => None,
     };
     let has_distinct_on = distinct_on.is_some_and(|on| !on.is_empty());
     let is_plain_distinct = distinct_on.is_some_and(<[Expr]>::is_empty);
-    let has_bounds = apply_limit && (stmt.limit.is_some() || stmt.offset.is_some());
+    let has_bounds = stmt.limit.is_some() || stmt.offset.is_some();
 
     w.with_group_by_expr_cache(&stmt.group_by, |w| {
         w.push_str("SELECT");
@@ -2779,9 +2532,7 @@ fn write_bounded_select_inner(
             };
             w.write_order_by(&stmt.order_by, q);
         }
-        if apply_limit {
-            write_limit_offset(w, stmt);
-        }
+        write_limit_offset(w, stmt);
     });
 }
 

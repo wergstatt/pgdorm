@@ -310,7 +310,6 @@ fn rejects_non_ddl_expressions() {
             filter: None,
             group_by: vec![],
             having: None,
-            qualify: None,
             order_by: vec![],
             limit: None,
             offset: None,

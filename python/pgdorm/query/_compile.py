@@ -3,8 +3,8 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Literal, assert_never, overload
 
-from pgdorm._pgdorm import RustCompiledQuery, RustPgType, qualify_table, quote_ident
-from pgdorm.enums import CopyOnError, OnCommit, PoolMode, TableLockMode, _require_enum
+from pgdorm._pgdorm import RustCompiledQuery
+from pgdorm.enums import OnCommit, PoolMode, TableLockMode, _require_enum
 from pgdorm.model import (
     AnyTable,
     ColBase,
@@ -64,21 +64,13 @@ from pgdorm.query._joins import (
     NearestLateralSpec,
     TableSource,
 )
-from pgdorm.query._select import AllTableCols, QueryRow, Select, SelectedCols, select_expr
+from pgdorm.query._select import AllTableCols, Select, SelectedCols, select_expr
 from pgdorm.query._select_cols import (
     Executable,
     Returning,
     SelectedExprs,
     _ReturningMixin,
     _TaggableMixin,
-)
-
-_COPY_ON_ERROR_OPTS: frozendict[CopyOnError, tuple[str, bool, bool]] = frozendict(
-    {
-        CopyOnError.STOP: ("FORMAT binary", False, False),
-        CopyOnError.IGNORE: ("FORMAT text, ON_ERROR ignore", True, False),
-        CopyOnError.SET_NULL: ("FORMAT text, ON_ERROR set_null", True, True),
-    }
 )
 
 _TEXT_RESULT_PG_TYPES: frozenset[str] = frozenset({"tsvector", "tsquery", "jsonpath", "regconfig"})
@@ -165,81 +157,6 @@ def collect_unbound_ctes(node: object, *, bound: frozenset[str] = frozenset()) -
     order: list[Cte] = []
     _visit_node(node, bound, seen, order)
     return tuple(order)
-
-
-def _table_col_specs(tbl: AnyTable) -> list[tuple[str, RustPgType]]:
-    return [(n, tbl.__pg_columns__[n].rust_pg_type) for n in tbl.__pg_column_order__]
-
-
-def compile_copy_to(
-    source: type[Table] | Select[QueryRow],
-    *,
-    search_path: str | None = None,
-) -> tuple[str, list[tuple[str, RustPgType]]]:
-    if not isinstance(source, Select):
-        q_table = qualify_table(resolve_schema(source, search_path), source.__pg_table__)
-        col_specs = _table_col_specs(source)
-        cols_sql = ", ".join(quote_ident(n) for n, _ in col_specs)
-        return f"COPY {q_table} ({cols_sql}) TO STDOUT (FORMAT binary)", col_specs
-    compiled = compile_select(source, search_path=search_path)
-    if compiled.param_types:
-        raise ValueError(
-            "copy_to_arrow requires a Table or parameter-free Select; "
-            "use db.arrow(stmt) for parameterized queries."
-        )
-    if not isinstance(source._source, TableSource):
-        raise ValueError("copy_to_arrow requires a Table-backed Select")  # noqa: TRY004
-    tbl = source._source.table
-    match source._projection:
-        case SelectedCols(cols=cols):
-            col_specs = [
-                (cname, col.rust_pg_type)
-                for (_, cname), col in zip(
-                    cols, _selected_result_cols(source, tbl, cols), strict=True
-                )
-                if col is not None
-            ]
-        case AllTableCols():
-            col_specs = _table_col_specs(tbl)
-        case SelectedExprs():
-            raise ValueError(
-                "copy_to_arrow requires column projections; use db.arrow(stmt) for expressions."
-            )
-        case _:
-            assert_never(source._projection)
-    return f"COPY ({compiled.sql}) TO STDOUT (FORMAT binary)", col_specs
-
-
-def compile_copy_from(
-    table: type[Table],
-    *,
-    columns: Sequence[ColBase] | None = None,
-    on_error: CopyOnError = CopyOnError.STOP,
-    search_path: str | None = None,
-) -> tuple[str, list[RustPgType], bool, bool]:
-    _require_enum(on_error, CopyOnError, param="on_error")
-    q_table = qualify_table(resolve_schema(table, search_path), table.__pg_table__)
-    col_objs = (
-        list(columns)
-        if columns is not None
-        else [
-            c
-            for name in table.__pg_column_order__
-            if (c := table.__pg_columns__[name]).generated is None
-            and not c.identity
-            and not c.server_managed
-        ]
-    )
-    if not col_objs:
-        raise ValueError(f"No writable columns selected for COPY INTO {table.__name__}")
-    cols_sql = ", ".join(quote_ident(c.name) for c in col_objs)
-    opts, is_text, is_sn = _COPY_ON_ERROR_OPTS[on_error]
-    return (
-        f"COPY {q_table} ({cols_sql}) FROM STDIN ({opts})",
-        [c.rust_pg_type for c in col_objs],
-        is_text,
-        is_sn,
-    )
 
 
 def compile_set_op(stmt: SetOpBase, *, search_path: str | None) -> RustCompiledQuery:
@@ -818,7 +735,7 @@ def _collect_select_not_null(node: Select[object], out: _SchemaColAcc, seen: set
         if inc.through is not None:
             _record_table_not_null(out, inc.through.table, alias=inc.through.alias)
         _collect_expr_subqueries_not_null(inc.where, out, seen)
-    for expr in (node._filter, node._having, node._qualify):
+    for expr in (node._filter, node._having):
         _collect_expr_subqueries_not_null(expr, out, seen)
     if isinstance(node._projection, SelectedExprs):
         for sub in node._projection.subqueries:

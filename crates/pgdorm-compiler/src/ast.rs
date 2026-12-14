@@ -305,7 +305,6 @@ pub struct SelectStmt {
     pub filter: Option<Expr>,
     pub group_by: Vec<GroupByItem>,
     pub having: Option<Expr>,
-    pub qualify: Option<Expr>,
     pub order_by: Vec<OrderBy>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
