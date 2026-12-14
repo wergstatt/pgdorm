@@ -235,7 +235,7 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
 > [!NOTE]
 > **📝 Sticky note from Management**
 >
-> *"CI is airtight! One last renovation for Year 2: we just bought the legacy hostel next door — plural tables, `BIGSERIAL` PKs, an `alembic_version` table, and a live SQL view. Bring it cleanly under `pgdorm`!"*
+> *"CI is airtight! One last renovation for Year 2: we just bought the legacy hostel next door — plural tables, `BIGSERIAL` PKs, a legacy migration-tracking table, and a live SQL view. Bring it cleanly under `pgdorm`!"*
 
 <!-- dorm:nav -->
 ---

@@ -14,7 +14,7 @@ LEGACY_MIGRATION_TABLES: frozenset[str] = ...  # 8 entries
 ```
 <!-- /dorm:sig -->
 
-Known legacy migration-tracking table names (Alembic, Django, Flyway, Prisma, etc.).
+Known legacy migration-tracking table names from external migration tools and ORMs.
 
 ### `ONBOARDING_RULES` {#ONBOARDING_RULES}
 
