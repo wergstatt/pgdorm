@@ -336,3 +336,15 @@ def test_ci_and_pre_push_sql_cov_and_zero_dep_testing_parity(tmp_path: Path) -> 
         job_body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]
         assert "--pgdorm-sql-cov" in job_body
         assert "--pgdorm-sql-cov-source=pgdorm" in job_body
+
+
+def test_ci_rls_bootstrap_grants_parity() -> None:
+    """CI PG service jobs grant the same RLS role data + default sequence privileges as conftest."""
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    for job_name, role in (
+        ("docs-examples", "pgdorm_rls_user"),
+        ("bench-regression", "bench_rls_user"),
+    ):
+        job_body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]
+        assert f"GRANT pg_read_all_data, pg_write_all_data TO {role};" in job_body
+        assert f"GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {role};" in job_body
