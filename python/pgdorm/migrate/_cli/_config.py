@@ -6,7 +6,6 @@ from pathlib import Path
 
 from pgdorm.migrate._cli._types import PyprojectConfig
 from pgdorm.migrate._plan import MigrationApp
-lazy from pgdorm.migrate._assimilate import AdoptionMap
 
 
 def normalize_schemas(raw: Sequence[str]) -> tuple[str, ...]:
@@ -42,22 +41,14 @@ def load_pyproject_config(config_path: Path | None = None) -> PyprojectConfig:
     )
 
 
-def _import_attr[T](target: str, expected: type[T], *, kind: str, label: str) -> T:
+def import_migration_app(target: str) -> MigrationApp:
     if ":" not in target:
-        raise ValueError(f"Invalid {kind} target {target!r}: expected 'module.path:attr'")
+        raise ValueError(f"Invalid app target {target!r}: expected 'module.path:attr'")
     cwd = str(Path.cwd())
     if cwd not in sys.path:
         sys.path.insert(0, cwd)
     mod_name, attr_name = target.split(":", 1)
     obj = getattr(importlib.import_module(mod_name), attr_name)
-    if not isinstance(obj, expected):
-        raise TypeError(f"{target!r} resolved to {type(obj).__name__}, expected {label}")
+    if not isinstance(obj, MigrationApp):
+        raise TypeError(f"{target!r} resolved to {type(obj).__name__}, expected pgm.MigrationApp")
     return obj
-
-
-def import_migration_app(target: str) -> MigrationApp:
-    return _import_attr(target, MigrationApp, kind="app", label="pgm.MigrationApp")
-
-
-def import_adoption_map(target: str) -> AdoptionMap:
-    return _import_attr(target, AdoptionMap, kind="adoption", label="pgm.AdoptionMap")

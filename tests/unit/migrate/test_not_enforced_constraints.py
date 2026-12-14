@@ -12,15 +12,11 @@ from pgdorm.migrate import (
     CreateTable,
     DropConstraint,
     FkSnapshot,
-    MigrationError,
     SchemaSnapshot,
     TableSnapshot,
     ValidateConstraint,
-    apply_op,
     compile_plan,
     diff_snapshots,
-    legacy_check,
-    scaffold_models,
     snapshot_from_tables,
 )
 from pgdorm.migrate import (
@@ -36,45 +32,6 @@ def test_model_constraint_builders_accept_enforced_flag() -> None:
     chk_un = pg.Check(Room.max_weight_kg >= 500, enforced=False)
     assert chk_default.enforced is True
     assert chk_un.enforced is False
-
-    leg = legacy_check("max_weight_kg >= 500")
-    assert leg.enforced is True
-    assert legacy_check("max_weight_kg >= 500", enforced=False).enforced is False
-
-    scaf = scaffold_models(
-        SchemaSnapshot(
-            schema="public",
-            tables={
-                "item": TableSnapshot(
-                    name="item",
-                    schema="public",
-                    unlogged=True,
-                    columns=(
-                        ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True),
-                        ColumnSnapshot(name="parent_id", pg_type="bigint", nullable=True),
-                        ColumnSnapshot(name="amount", pg_type="integer"),
-                    ),
-                    foreign_keys=(
-                        FkSnapshot(
-                            name="fk_item_parent",
-                            columns=("parent_id",),
-                            ref_schema="public",
-                            ref_table="item",
-                            ref_columns=("item_id",),
-                            on_delete='SET NULL ("parent_id")',
-                            enforced=False,
-                        ),
-                    ),
-                    checks=(
-                        CheckSnapshot(name="ck_item_amt", expr_sql="amount > 0", enforced=False),
-                    ),
-                )
-            },
-        )
-    )
-    assert "unlogged=True" in scaf.code
-    assert "OnDelete.SET_NULL" in scaf.code
-    assert "enforced=False" in scaf.code
 
     fk_default = pg.ForeignKey(
         (Room.dormitory_id,),
@@ -173,7 +130,7 @@ def _sample_snapshots(
     return SchemaSnapshot(schema="core", tables={"dormitory": dorm, "room": room})
 
 
-def test_create_add_and_alter_enforced_ddl_and_replay() -> None:
+def test_create_add_and_alter_enforced_ddl() -> None:
     snap_un = _sample_snapshots(
         fk_enforced=False, fk_validated=False, chk_enforced=False, chk_validated=False
     )
@@ -183,13 +140,6 @@ def test_create_add_and_alter_enforced_ddl_and_replay() -> None:
     assert "ON DELETE CASCADE NOT ENFORCED" in create_sql
     assert "CHECK (max_weight_kg >= 500) NOT ENFORCED" in create_sql
 
-    bare = SchemaSnapshot(
-        schema="core",
-        tables={
-            "dormitory": snap_un.tables["dormitory"],
-            "room": replace(snap_un.tables["room"], foreign_keys=(), checks=()),
-        },
-    )
     add_fk = AddForeignKey(table="room", fk=snap_un.tables["room"].foreign_keys[0])
     add_ck = AddCheck(table="room", check=snap_un.tables["room"].checks[0])
 
@@ -202,13 +152,6 @@ def test_create_add_and_alter_enforced_ddl_and_replay() -> None:
         "ALTER TABLE core.room\n  ADD CONSTRAINT ck_wt CHECK (max_weight_kg >= 500) NOT ENFORCED"
     )
 
-    replayed = apply_op(apply_op(bare, add_fk), add_ck)
-    assert replayed.tables["room"].foreign_keys[0].enforced is False
-    assert replayed.tables["room"].foreign_keys[0].validated is False
-    assert replayed.tables["room"].checks[0].enforced is False
-    assert replayed.tables["room"].checks[0].validated is False
-
-    # AlterConstraintEnforced: compile, checksum distinctness, requires, apply, and error path.
     op_on_fk = AlterConstraintEnforced(table="room", name="fk_dorm", enforced=True)
     op_on_ck = AlterConstraintEnforced(table="room", name="ck_wt", enforced=True)
     op_off_ck = AlterConstraintEnforced(table="room", name="ck_wt", enforced=False)
@@ -222,17 +165,6 @@ def test_create_add_and_alter_enforced_ddl_and_replay() -> None:
         "ALTER TABLE core.room\n  ALTER CONSTRAINT fk_dorm ENFORCED",
         "ALTER TABLE core.room\n  ALTER CONSTRAINT ck_wt NOT ENFORCED",
     ]
-
-    enforced_snap = apply_op(apply_op(replayed, op_on_fk), op_on_ck)
-    assert enforced_snap.tables["room"].foreign_keys[0].enforced is True
-    assert enforced_snap.tables["room"].foreign_keys[0].validated is True
-    assert enforced_snap.tables["room"].checks[0].enforced is True
-    assert enforced_snap.tables["room"].checks[0].validated is True
-
-    with pytest.raises(MigrationError, match="not found"):
-        apply_op(
-            enforced_snap, AlterConstraintEnforced(table="room", name="missing", enforced=True)
-        )
 
 
 def test_diff_snapshots_emits_alter_constraint_enforced_and_skips_unvalidated_not_enforced() -> (

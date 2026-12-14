@@ -9,7 +9,6 @@ from typing import cast as typing_cast
 from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._catalog import (
     DdlAction,
-    EnumBackfillAction,
     HazardLevel,
     LockPolicy,
     MigrationError,
@@ -24,7 +23,6 @@ from pgdorm.migrate._catalog import (
     UnsafeMigrationError,
     pooler_search_path,
 )
-from pgdorm.migrate._exec._backfill import backfill_enum_fk_batches
 from pgdorm.migrate._exec._batch import (
     HazardPolicy,
     ManagedScope,
@@ -79,12 +77,6 @@ async def execute_step(conn: Pool | Transaction, step: MigrationStep) -> None:
             else:
                 async with conn.transaction() as tx:
                     await tx_fn(tx)
-        case EnumBackfillAction() as bf:
-            if not isinstance(conn, Pool):
-                raise MigrationError(
-                    "Batched BackfillEnumFk requires a Pool and cannot run inside a Transaction"
-                )
-            await backfill_enum_fk_batches(conn, bf)
         case _:
             assert_never(step.action)
 
@@ -133,10 +125,6 @@ def _group_steps(steps: tuple[MigrationStep, ...]) -> list[_StepGroup]:
             _flush_segment(groups, seg_tx, seg_post)
             post_kinds.clear()
             groups.append((step.action.atomic, [(idx, step)]))
-        elif isinstance(step.action, EnumBackfillAction):
-            _flush_segment(groups, seg_tx, seg_post)
-            post_kinds.clear()
-            groups.append((False, [(idx, step)]))
         elif not step.transactional or step.separate_tx:
             seg_post.append((step.transactional, [(idx, step)]))
             post_kinds.add(step.op_kind)

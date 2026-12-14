@@ -1,45 +1,24 @@
 import pytest
 
-import pgdorm as pg
 import pgdorm.migrate as pgm
-import pgdorm.migrate._assimilate as pgm_assimilate
+import pgdorm.migrate._catalog as pgm_catalog
 
 pytestmark = pytest.mark.unit
 
 
 def test_unquote_simple_idents_preserves_sql_types_keywords_and_multiline_literals() -> None:
     expr = "setweight(to_tsvector('english'::regconfig, COALESCE(title, ''::text)), 'A'::\"char\")"
-    expected = (
-        "setweight(to_tsvector('english'::regconfig, COALESCE(title, ''::text)), 'A'::\"char\")"
+    assert pgm_catalog.normalize_sql_expr(expr) == expr
+    assert (
+        pgm_catalog.normalize_sql_expr('"user" = current_user AND "order" > 0')
+        == '"user" = current_user AND "order" > 0'
     )
-
-    class SearchDoc(pg.Table, schema="public"):
-        search_doc_id: pg.Col[int] = pg.pk()
-        title: pg.Col[str]
-        search_vec: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
-
-        @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pgm.legacy_generated(cls.search_vec, expr),)
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pgm.legacy_check('"user" = current_user AND "order" > 0'),
-                pgm.legacy_check(
-                    "title   <>\n  'No peanuts\nafter  midnight' AND \"odd\n col\" > 0"
-                ),
-            )
-
-    snap = pgm.snapshot_from_tables(SearchDoc, schema="public")
-    tbl = snap.tables["search_doc"]
-    vec_col = next(c for c in tbl.columns if c.name == "search_vec")
-    assert vec_col.generated_expr == expected
-    check_exprs = {c.expr_sql for c in tbl.checks}
-    assert check_exprs == {
-        '"user" = current_user AND "order" > 0',
-        "title <> 'No peanuts\nafter  midnight' AND \"odd\n col\" > 0",
-    }
+    assert (
+        pgm_catalog.normalize_sql_expr(
+            "title   <>\n  'No peanuts\nafter  midnight' AND \"odd\n col\" > 0"
+        )
+        == "title <> 'No peanuts\nafter  midnight' AND \"odd\n col\" > 0"
+    )
 
 
 def test_normalize_pg_type_quotes_char_time_and_numeric() -> None:
@@ -74,12 +53,13 @@ def test_normalize_pg_type_quotes_char_time_and_numeric() -> None:
     }
 
 
-def test_singularize_edge_cases() -> None:
-    assert pgm_assimilate.singularize_ident("movies") == "movie"
-    assert pgm_assimilate.singularize_ident("analyses") == "analysis"
-    assert pgm_assimilate.singularize_ident("aliases") == "alias"
-    assert pgm_assimilate.singularize_ident("atlas") == "atlas"
-    assert pgm_assimilate.singularize_ident("physics") == "physics"
+def test_unbounded_varchar_to_text_is_safe_widening() -> None:
+    op = pgm.AlterColumnType(
+        table="item", column="label", old_type="character varying", new_type="text"
+    )
+    plan = pgm.compile_plan((op,), schema="public", version="20261203_aaaaaa", title="widen")
+    assert plan.hazards == ()
+    assert plan.steps[0].hazard_level is pgm.HazardLevel.LOCK_SENSITIVE
 
 
 def test_diff_check_matches_raw_desired_when_reparse_diverges() -> None:
@@ -207,31 +187,3 @@ def test_drop_constraint_and_identity_add_hazards() -> None:
     codes = {h.code for h in plan.hazards}
     assert "drop_constraint" in codes
     assert "add_identity_column_rewrite" in codes
-
-
-def test_replay_add_foreign_key_is_deterministic() -> None:
-    snap = pgm.SchemaSnapshot(
-        schema="public",
-        tables={
-            "parent": pgm.TableSnapshot(
-                name="parent",
-                columns=(pgm.ColumnSnapshot(name="parent_id", pg_type="bigint", primary_key=True),),
-            ),
-            "child": pgm.TableSnapshot(
-                name="child",
-                columns=(
-                    pgm.ColumnSnapshot(name="child_id", pg_type="bigint", primary_key=True),
-                    pgm.ColumnSnapshot(name="parent_id", pg_type="bigint"),
-                ),
-            ),
-        },
-    )
-    fk = pgm.FkSnapshot(
-        name="child_parent_id_fkey",
-        columns=("parent_id",),
-        ref_table="parent",
-        ref_columns=("parent_id",),
-    )
-    after = pgm.apply_ops(snap, (pgm.AddForeignKey(table="child", fk=fk),))
-    assert [f.name for f in after.tables["child"].foreign_keys] == ["child_parent_id_fkey"]
-    assert after.tables["child"].foreign_keys[0].validated is True

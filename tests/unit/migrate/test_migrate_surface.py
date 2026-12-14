@@ -4,6 +4,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm.migrate._catalog import normalize_sql_expr
 from tests.test_support.dorm import (
     Booking,
     CardPayment,
@@ -87,21 +88,10 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     assert pgm.HazardLevel.DESTRUCTIVE.label == "destructive"
     assert pgm.LockMode.SHARE_UPDATE_EXCLUSIVE.label == "SHARE UPDATE EXCLUSIVE"
 
-    # Exercise normalize_sql_expr via legacy_where / snapshot_from_tables and typed create_index
-    class NormWhere(pg.Table, schema="public"):
-        norm_where_id: pg.Col[int] = pg.pk(default=pg.identity())
-        label: pg.Col[str] = pg.col()
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.Index(cls.label, where=pgm.legacy_where("((CURRENT_TIMESTAMP))")),
-                pg.Index(cls.label, unique=True, where=pgm.legacy_where("(a = 1) AND (b = 2)")),
-            )
-
-    nw_snap = pgm.snapshot_from_tables(NormWhere, schema="app").tables["norm_where"]
-    assert nw_snap.indexes[0].where_sql == "now()"
-    assert nw_snap.indexes[1].where_sql == "(a = 1) AND (b = 2)"
+    # Exercise normalize_sql_expr directly
+    assert normalize_sql_expr("((CURRENT_TIMESTAMP))") == "now()"
+    assert normalize_sql_expr("(a = 1) AND (b = 2)") == "(a = 1) AND (b = 2)"
+    assert normalize_sql_expr("ARRAY[]::text[]") == "ARRAY[]::text[]"
 
     sn = pgm.snapshot_from_tables(Dormitory, Guest, RatePlan, StayQuote, schema="desk")
     assert "desk.stay_quote" in sn.tables
@@ -148,7 +138,6 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
         ).name
         == "p1"
     )
-    assert pgm.GrantSchema(schema="s1", role="app_role").role == "app_role"
     assert pgm.AnalyzeTable(table="sample_entity").table == "sample_entity"
     assert pgm.SyncTypeTable(
         table="tag_enum_type",
@@ -176,13 +165,6 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
             pgm.SchemaSnapshot(schema="public", tables={"tag_enum_type": tt_old}),
             pgm.SchemaSnapshot(schema="public", tables={"tag_enum_type": tt_bad}),
         )
-    with pytest.raises(pg.SchemaLintError, match="immutable"):
-        pgm.SyncTypeTable(
-            table="tag_enum_type",
-            pk_column="tag_enum_type_id",
-            pk_pg_type="integer",
-            seeds=(("1", "renamed"), ("2", "two")),
-        ).apply(pgm.SchemaSnapshot(schema="public", tables={"tag_enum_type": tt_old}))
 
     all_ops: tuple[pgm.MigrationOp, ...] = (
         pgm.CreateSchema(schema="app"),
@@ -220,8 +202,6 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
         pgm.AlterColumnExpression(
             table="existing", column="g", old_expr="a", new_expr="b", stored=True
         ),
-        pgm.AddColumnIdentity(table="existing", column="id"),
-        pgm.DropColumnIdentity(table="existing", column="id"),
         pgm.AddTemporalConstraint(table="existing", temporal=tc_snap),
         pgm.SetColumnDefault(table="existing", column="c1", default_sql="'x'"),
         pgm.DropColumnDefault(table="existing", column="c1"),
@@ -253,18 +233,24 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
             seeds=(),
         ),
         pgm.AnalyzeTable(table="existing"),
-        pgm.RepackTable(table="existing"),
-        pgm.RepackTable(
-            table="existing",
-            concurrently=False,
-            using_index="ix_existing_name",
-            analyze=False,
+        pgm.RenameTable(old_name="existing", new_name="existing_v2"),
+        pgm.EnableRls(table="existing_v2", force=True),
+        pgm.DisableRls(table="existing_v2", no_force=True, disable=True),
+        pgm.DisableRls(table="existing_v2", no_force=False, disable=False),
+        pgm.CreatePolicy(table="existing_v2", name="pol_" + "x" * 70, using_sql="true"),
+        pgm.DropPolicy(table="existing_v2", name="pol_old"),
+        pgm.AddForeignKey(
+            table="existing_v2",
+            fk=pgm.FkSnapshot(
+                name="fk_partial_null",
+                columns=("a", "b"),
+                ref_table="parent",
+                ref_columns=("a", "b"),
+                on_delete='SET NULL ("b")',
+            ),
         ),
-        pgm.EnableRls(table="existing", force=True),
-        pgm.CreatePolicy(table="existing", name="pol_" + "x" * 70, using_sql="true"),
-        pgm.GrantSchema(schema="app", role="app_role", scope=pgm.enums.GrantScope.SCHEMA_USAGE),
-        pgm.RunPython(name="backfill", fn=_noop_python_op, target_table="existing"),
-        pgm.DropTable(table="existing", cascade=True),
+        pgm.RunPython(name="backfill", fn=_noop_python_op, target_table="existing_v2"),
+        pgm.DropTable(table="existing_v2", cascade=True),
         pgm.DropSchema(schema="app", cascade=True),
     )
 
@@ -477,32 +463,32 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
     )
 
 
-def test_repack_table_op_replay_hazards_and_sql() -> None:
-    snap = pgm.SchemaSnapshot(
+def test_diff_add_pk_preserved_check_and_qualified_table_key() -> None:
+    cur_t = pgm.TableSnapshot(
+        name="item",
+        columns=(pgm.ColumnSnapshot(name="item_id", pg_type="bigint"),),
+        checks=(pgm.CheckSnapshot(name="chk_keep", expr_sql="item_id > 0"),),
+    )
+    des_t = pgm.TableSnapshot(
+        name="item",
+        columns=(pgm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True),),
+        preserved_constraints=("chk_keep",),
+    )
+    ops = pgm.diff_snapshots(
+        pgm.SchemaSnapshot(schema="app", tables={"item": cur_t}),
+        pgm.SchemaSnapshot(schema="app", tables={"item": des_t}),
+    )
+    assert any(isinstance(op, pgm.AddPrimaryKey) for op in ops)
+    assert not any(isinstance(op, pgm.DropConstraint) and op.name == "chk_keep" for op in ops)
+
+    # Qualified table name resolves against bare-keyed single-schema current snapshot
+    ordered = pgm.order_ops_by_dependencies(
+        (
+            pgm.DropConstraint(table="app.item", name="chk_keep"),
+            pgm.DropColumn(table="app.item", column="item_id"),
+            pgm.DropConstraint(table="other.item", name="chk_other"),
+        ),
         schema="app",
-        tables={
-            "guest": pgm.TableSnapshot(
-                name="guest",
-                columns=(pgm.ColumnSnapshot(name="guest_id", pg_type="bigint", primary_key=True),),
-            )
-        },
+        current=pgm.SchemaSnapshot(schema="app", tables={"item": cur_t}),
     )
-    op_online = pgm.RepackTable(table="guest")
-    assert pgm.apply_op(snap, op_online) == snap
-    plan_online = pgm.compile_plan((op_online,), schema="app")
-    assert len(plan_online.steps) == 1
-    step = plan_online.steps[0]
-    assert step.sql == "REPACK (CONCURRENTLY, ANALYZE) app.guest"
-    assert step.transactional is False
-    assert any(h.code == "repack_table_concurrently" for h in plan_online.hazards)
-
-    op_plain = pgm.RepackTable(
-        table="guest", concurrently=False, using_index="ix_guest_email", analyze=False
-    )
-    plan_plain = pgm.compile_plan((op_plain,), schema="app")
-    assert plan_plain.steps[0].sql == "REPACK app.guest USING INDEX ix_guest_email"
-    assert plan_plain.steps[0].transactional is True
-    assert any(h.code == "repack_table_exclusive" for h in plan_plain.hazards)
-
-    rendered = pgm.render_python_migration(plan_online)
-    assert "pgm.RepackTable(" in rendered
+    assert len(ordered) == 3

@@ -57,19 +57,6 @@ async def test_legacy_fks_never_silently_dropped_under_default_flags(
     # Partition-clone FKs (conparentid != 0) must not pollute event_note's FK list (V10).
     assert len(live_before.tables["event_note"].foreign_keys) == 1
 
-    # Assimilate scaffold preserves cycle FK, SET DEFAULT FK, and partitioned-target FK cleanly.
-    scaf = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema)
-    ns: dict[str, object] = {}
-    exec(compile(scaf.code, "<legacy-fk-assimilate>", "exec"), ns)
-    app = ns["APP"]
-    assert isinstance(app, pgm.MigrationApp)
-    pg.Registry(*app.tables).freeze()
-
-    plan = await pgm.plan_migration(pg_db, app.tables, schema=pg_db.schema)
-    assert not any(isinstance(op, pgm.DropConstraint) for op in plan.ops), (
-        f"Expected 0 dropped FKs, got: {plan.ops}"
-    )
-
     # Explicitly dropping an FK under default flags MUST be blocked by UnsafeMigrationError (V2).
     drop_fk_mig = pgm.Migration(
         version=pgm.new_migration_version(),

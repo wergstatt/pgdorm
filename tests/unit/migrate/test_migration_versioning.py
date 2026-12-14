@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -124,7 +125,46 @@ def test_migration_manifest_order_slug_and_md5_uuid_checksum_ignores_title() -> 
         migration_mode_type_id=pgm.MigrationMode.VERSIONED,
         migration_status_type_id=pgm.MigrationStatus.APPLIED,
         checksum=plan1.checksum,
-        ops_json=[],
-        schema_snapshot={},
     )
     assert rec.slug == "20261203_aaaaaa_init_schema"
+    assert m1.checksum == plan1.checksum
+
+
+def test_discover_migrations_directory_chain_and_snapshot_hashes(tmp_path: Path) -> None:
+    snap0 = pgm.SchemaSnapshot(schema="app", tables={})
+    snap1 = pgm.snapshot_from_tables(Region, schema="app")
+    plan1 = pgm.compile_plan(
+        (pgm.CreateSchema(schema="app"),),
+        schema="app",
+        version="20261203_aaaaaa",
+        title="init",
+        current_snapshot=snap0,
+        target_snapshot=snap1,
+    )
+    rendered = pgm.render_python_migration(plan1)
+    assert "before_snapshot_hash=" in rendered
+    assert "after_snapshot_hash=" in rendered
+
+    mig_dir = tmp_path / "migs"
+    mig_dir.mkdir()
+    (mig_dir / "_helper.py").write_text("X = 1\n", encoding="utf-8")
+    (mig_dir / f"{plan1.slug}.py").write_text(rendered, encoding="utf-8")
+    (mig_dir / "20261203_aaaaab_broken.py").write_text(
+        "import pgdorm.migrate as pgm\n"
+        "M2 = pgm.Migration(\n"
+        "    version='20261203_aaaaab',\n"
+        "    title='broken',\n"
+        "    ops=(),\n"
+        "    before_snapshot_hash='deadbeef' * 8,\n"
+        ")\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(pgm.HistoryDivergenceError, match="snapshot chain broken"):
+        pgm.discover_migrations(mig_dir)
+
+    unchecked = pgm.discover_migrations(mig_dir, verify_chain=False)
+    assert [m.version for m in unchecked] == ["20261203_aaaaaa", "20261203_aaaaab"]
+
+    with pytest.raises(ValueError, match="does not exist"):
+        pgm.discover_migrations(tmp_path / "missing_dir")

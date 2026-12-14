@@ -1,38 +1,24 @@
-"""Unit tests for scaffold usability, drift baseline, constraint renames, and Error.matches."""
+"""Unit tests for drift baseline, constraint/index renames, and Error.matches."""
 
 import pytest
 
 import pgdorm as pg
-import pgdorm.migrate as pgm
 from pgdorm.migrate import (
-    AdoptionMap,
-    AlterColumnType,
-    AuditSeverity,
-    CatalogExtras,
     CheckSnapshot,
     ColumnSnapshot,
     DriftReport,
     FkSnapshot,
     IndexSnapshot,
-    MigrationError,
     RenameConstraint,
     RenameIndex,
     SchemaSnapshot,
-    TableMapping,
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
     ValidateConstraint,
-    analyze_onboarding,
-    apply_ops,
-    build_adoption_ops,
     compile_plan,
-    detect_rename_impacts,
     diff_snapshots,
-    scaffold_models,
-    suggest_adoption_map,
 )
-from pgdorm.migrate._assimilate import assimilate_table_name
 from tests.test_support.dorm import Dormitory, Guest, Region
 
 pytestmark = pytest.mark.unit
@@ -59,167 +45,13 @@ def _col(
     )
 
 
-def test_legacy_default_helper_and_codegen() -> None:
-    sd = pgm.legacy_default("lower(gen_random_uuid()::text)")
-    assert sd.sql == "lower(gen_random_uuid()::text)"
-    with pytest.raises(ValueError, match="non-empty"):
-        pgm.legacy_default("   ")
-
-    tbl = TableSnapshot(
-        name="token_box",
-        columns=(
-            _col("token_box_id", "bigint", primary_key=True),
-            _col("token", default_sql="lower(gen_random_uuid()::text)"),
-        ),
-        primary_key_columns=("token_box_id",),
-    )
-    res = scaffold_models(SchemaSnapshot(schema="public", tables={"token_box": tbl}))
-    assert "pgm.legacy_default('lower(gen_random_uuid()::text)')" in res.code
-    assert "import pgdorm.migrate as pgm" in res.code
-
-
-def test_assimilate_table_name_singularizes_before_type_suffix() -> None:
-    assert assimilate_table_name("room_types") == "room_kind"
-    assert assimilate_table_name("room_types", as_type_table=True) == "room_type"
-    assert assimilate_table_name("types") == "kind_record"
-    assert assimilate_table_name("room_type") == "room_kind"
-
-
-def test_type_table_promotion_heuristic_for_plural_types() -> None:
-    tier_types = TableSnapshot(
-        name="tier_types",
-        columns=(
-            _col("id", "integer", primary_key=True),
-            _col("code", "text"),
-        ),
-        primary_key_columns=("id",),
-        unique_constraints=(UniqueSnapshot(name="tier_types_code_key", columns=("code",)),),
-    )
-    snap = SchemaSnapshot(schema="public", tables={"tier_types": tier_types})
-    report = analyze_onboarding(snap)
-    assert [c.table for c in report.type_table_candidates] == ["tier_types"]
-
-    default_map = suggest_adoption_map(snap, candidates=report.type_table_candidates)
-    assert default_map.tables["tier_types"].target == "tier_kind"
-    assert not default_map.tables["tier_types"].as_type_table
-
-    promoted_map = suggest_adoption_map(
-        snap,
-        options=pgm.SuggestOptions(
-            candidates=report.type_table_candidates, promote_type_tables=True
-        ),
-    )
-    assert promoted_map.tables["tier_types"].target == "tier_type"
-    assert promoted_map.tables["tier_types"].as_type_table
-
-
-def test_skip_cosmetic_varchar_to_text_when_view_depends_on_column() -> None:
-    live_tbl = TableSnapshot(
-        name="rooms",
-        columns=(
-            _col("id", "bigint", primary_key=True),
-            _col("label", "character varying(80)"),
-            _col("keep_vc", "character varying(40)"),
-            _col("notes", "character varying(200)"),
-            _col("score", "integer"),
-        ),
-        primary_key_columns=("id",),
-    )
-    ignored_tbl = TableSnapshot(
-        name="legacy_log",
-        columns=(_col("id", "bigint", primary_key=True),),
-        primary_key_columns=("id",),
-    )
-    des_tbl = TableSnapshot(
-        name="room",
-        columns=(
-            _col("room_id", "bigint", primary_key=True),
-            _col("label", "text"),
-            _col("keep_vc", "character varying(40)"),
-            _col("notes", "text"),
-            _col("score", "bigint"),
-        ),
-        primary_key_columns=("room_id",),
-    )
-    base_live = SchemaSnapshot(
-        schema="public", tables={"rooms": live_tbl, "legacy_log": ignored_tbl}
-    )
-    live_dict = base_live.to_dict()
-    live_dict["view_dependencies"] = [
-        {
-            "view_schema": "public",
-            "view_name": "v_rooms",
-            "is_materialized": False,
-            "table_name": "rooms",
-            "column_name": "label",
-        },
-        {
-            "view_schema": "public",
-            "view_name": "v_rooms_all",
-            "is_materialized": False,
-            "table_name": "legacy_log",
-            "column_name": None,
-        },
-    ]
-    live = SchemaSnapshot.from_dict(live_dict)
-    desired = SchemaSnapshot(schema="public", tables={"room": des_tbl})
-    adoption = AdoptionMap(
-        tables={"rooms": TableMapping(target="room", columns={"id": "room_id"})},
-        ignore_tables=frozenset({"legacy_log"}),
-    )
-
-    ops = build_adoption_ops(live, desired, adoption)
-    altered_cols = [op.column for op in ops if isinstance(op, AlterColumnType)]
-    assert "label" not in altered_cols
-    assert "notes" in altered_cols
-    assert "score" in altered_cols
-
-    impacts = detect_rename_impacts(adoption, live, CatalogExtras(), desired=desired)
-    assert any(w.object_kind == "view" and "v_rooms" in w.object_name for w in impacts)
-    # Table absent from desired is skipped cleanly.
-    detect_rename_impacts(
-        AdoptionMap(), live, CatalogExtras(), desired=SchemaSnapshot(schema="public", tables={})
-    )
-
-
-def test_unindexed_fk_downgraded_to_info_and_grouped_per_table() -> None:
-    child = TableSnapshot(
-        name="stay",
-        columns=(
-            _col("stay_id", "bigint", primary_key=True),
-            _col("room_id", "bigint"),
-            _col("elephant_id", "bigint"),
-        ),
-        primary_key_columns=("stay_id",),
-        foreign_keys=(
-            FkSnapshot(
-                name="fk_room",
-                columns=("room_id",),
-                ref_table="room",
-                ref_columns=("room_id",),
-            ),
-            FkSnapshot(
-                name="fk_elephant",
-                columns=("elephant_id",),
-                ref_table="elephant",
-                ref_columns=("elephant_id",),
-            ),
-        ),
-    )
-    report = analyze_onboarding(SchemaSnapshot(schema="public", tables={"stay": child}))
-    fk_findings = [f for f in report.findings if f.code == "UNINDEXED_FK"]
-    assert len(fk_findings) == 1
-    assert fk_findings[0].severity is AuditSeverity.INFO
-    assert "2 FK(s)" in fk_findings[0].message
-
-
 def test_drift_report_no_baseline_flag() -> None:
     report = DriftReport(schema="public", items=(), has_baseline=False)
     assert report.has_baseline is False
     assert report.in_sync is True
 
 
-def test_rename_constraint_and_index_diff_apply_compile() -> None:
+def test_rename_constraint_and_index_diff_and_compile() -> None:
     cur_tbl = TableSnapshot(
         name="room",
         columns=(
@@ -326,18 +158,10 @@ def test_rename_constraint_and_index_diff_apply_compile() -> None:
     assert [(op.old_name, op.new_name) for op in ren_idx] == [("rooms_wing_idx", "ix_room_wing_id")]
     assert [op.name for op in val_ops] == ["fk_room_wing_id"]
 
-    replayed = apply_ops(cur, ops)
-    assert diff_snapshots(replayed, des) == ()
-
     plan = compile_plan(ops, schema="public", title="rename_convergence")
     sqls = [s.sql or "" for s in plan.steps]
     assert any("RENAME CONSTRAINT rooms_pkey TO pk_room_room_id" in s for s in sqls)
     assert any("ALTER INDEX public.rooms_wing_idx\n  RENAME TO ix_room_wing_id" in s for s in sqls)
-
-    with pytest.raises(MigrationError, match="not found"):
-        RenameConstraint(table="room", old_name="missing", new_name="x").apply(cur)
-    with pytest.raises(MigrationError, match="not found"):
-        RenameIndex(table="room", old_name="missing", new_name="x").apply(cur)
 
 
 def test_error_matches_on_violation_errors() -> None:
@@ -361,7 +185,6 @@ def test_error_matches_on_violation_errors() -> None:
     assert not ck_err.matches("ck_x")
     ck_err.table_name = "dormitory"
     ck_err.constraint_name = pg.model.auto_ck_ident("dormitory", "length(code) > 0")
-    assert ck_err.matches(pgm.legacy_check("length(code) > 0"))
     assert ck_err.matches(ck_err.constraint_name)
     assert not ck_err.matches(pg.Check(Dormitory.code != ""))
     assert not ck_err.matches(123)  # ty: ignore[invalid-argument-type]

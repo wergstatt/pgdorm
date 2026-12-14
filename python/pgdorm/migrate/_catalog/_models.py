@@ -1,6 +1,5 @@
 """Catalog snapshot models, migration enums/errors, JSON serde, and type/SQL normalizers."""
 
-import hashlib
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import MISSING, Field, dataclass, fields, is_dataclass
@@ -13,16 +12,20 @@ from pgdorm.migrate._catalog._ident_norm import (
     lowercase_outside_quotes,
     unquote_simple_idents,
 )
-from pgdorm.model import JsonObject, JsonValue, PgdormError
+from pgdorm.model import PgdormError
+
+type JsonScalar = bool | int | float | str | None
+type JsonData = JsonScalar | Sequence[JsonData] | Mapping[str, JsonData]
+type JsonDict = dict[str, JsonData]
 
 PGDORM_SCHEMA = "_pgdorm"
 PG_MAX_IDENT_BYTES = 63
 
 # fmt: off
 _SPARSE_DEFAULTS = frozenset({
-    "column_orders", "view_dependencies", "deferrable", "initially_deferred",
+    "column_orders", "deferrable", "initially_deferred",
     "server_managed", "nulls_not_distinct", "comment", "unlogged", "opclass",
-    "exprs", "schema_comment", "rls_enabled", "rls_forced", "policies",
+    "exprs", "rls_enabled", "rls_forced", "policies",
 })
 # fmt: on
 
@@ -33,11 +36,11 @@ class _DataclassProto(Protocol):
 
 class _FromDictProto[T](Protocol):
     @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> T: ...
+    def from_dict(cls, data: Mapping[str, JsonData]) -> T: ...
 
 
 # typing-boundary: stdlib dataclasses.is_dataclass/fields accepts arbitrary dataclass instances
-def to_json_data(obj: object) -> JsonValue:
+def to_json_data(obj: object) -> JsonData:
     if is_dataclass(obj) and not isinstance(obj, type):
         return dataclass_to_json_dict(obj)
     if isinstance(obj, Mapping):
@@ -49,7 +52,7 @@ def to_json_data(obj: object) -> JsonValue:
     raise TypeError(f"Unsupported value in migration JSON data: {type(obj).__name__}")
 
 
-def dataclass_to_json_dict(obj: _DataclassProto) -> JsonObject:
+def dataclass_to_json_dict(obj: _DataclassProto) -> JsonDict:
     return {
         f.name: to_json_data(getattr(obj, f.name))
         for f in fields(obj)
@@ -59,39 +62,39 @@ def dataclass_to_json_dict(obj: _DataclassProto) -> JsonObject:
     }
 
 
-def _opt_str(val: JsonValue) -> str | None:
+def _opt_str(val: JsonData) -> str | None:
     return None if val is None else str(val)
 
 
-def _as_seq(val: JsonValue, field_name: str) -> Sequence[JsonValue]:
+def _as_seq(val: JsonData, field_name: str) -> Sequence[JsonData]:
     if isinstance(val, Sequence) and not isinstance(val, (str, bytes)):
         return val
     raise TypeError(f"Expected sequence for {field_name!r}, got {type(val).__name__}")
 
 
-def _str_tuple(val: JsonValue) -> tuple[str, ...]:
+def _str_tuple(val: JsonData) -> tuple[str, ...]:
     if isinstance(val, Sequence) and not isinstance(val, (str, bytes)):
         return tuple(str(x) for x in val)
     raise TypeError(f"Expected sequence of strings, got {type(val).__name__}")
 
 
-def _as_mapping(val: JsonValue, field_name: str) -> Mapping[str, JsonValue]:
+def _as_mapping(val: JsonData, field_name: str) -> Mapping[str, JsonData]:
     if isinstance(val, Mapping):
         return val
     raise TypeError(f"Expected mapping for {field_name!r}, got {type(val).__name__}")
 
 
-def _as_mapping_seq(val: JsonValue, field_name: str) -> tuple[Mapping[str, JsonValue], ...]:
+def _as_mapping_seq(val: JsonData, field_name: str) -> tuple[Mapping[str, JsonData], ...]:
     return tuple(_as_mapping(item, field_name) for item in _as_seq(val, field_name))
 
 
 def _from_seq[T](
-    data: Mapping[str, JsonValue], key: str, cls: type[_FromDictProto[T]]
+    data: Mapping[str, JsonData], key: str, cls: type[_FromDictProto[T]]
 ) -> tuple[T, ...]:
     return tuple(cls.from_dict(d) for d in _as_mapping_seq(data.get(key, ()), key))
 
 
-def _as_str_pairs(val: JsonValue, field_name: str) -> tuple[tuple[str, str], ...]:
+def _as_str_pairs(val: JsonData, field_name: str) -> tuple[tuple[str, str], ...]:
     pairs: list[tuple[str, str]] = []
     for item in _as_seq(val, field_name):
         seq = _as_seq(item, field_name)
@@ -111,7 +114,6 @@ class MigrationStatusEnum(IntEnum):
     RUNNING = 1
     APPLIED = 2
     FAILED = 3
-    ROLLED_BACK = 4
 
 
 class MigrationEventTypeEnum(IntEnum):
@@ -119,9 +121,8 @@ class MigrationEventTypeEnum(IntEnum):
     STEP_OK = 2
     STEP_FAIL = 3
     COMPLETE = 4
-    ROLLBACK = 5
-    BASELINE = 6
-    DRIFT = 7
+    BASELINE = 5
+    DRIFT = 6
 
 
 class HazardLevel(IntEnum):
@@ -171,14 +172,6 @@ class ChecksumMismatchError(MigrationError):
 
 
 class HistoryDivergenceError(MigrationError):
-    pass
-
-
-class AdoptionTargetError(MigrationError):
-    pass
-
-
-class IrreversibleMigrationError(MigrationError):
     pass
 
 
@@ -333,28 +326,10 @@ def normalize_sql_sig(expr: str | None) -> str | None:
     return lowercase_outside_quotes(s) if s else None
 
 
-def normalize_sql_body(sql: str) -> str:
-    """Collapse whitespace and strip trailing semicolons for deterministic SQL comparison."""
-    return " ".join(sql.strip().split()).rstrip(";")
-
-
-def sql_body_sha256(sql: str) -> str:
-    """Return the SHA-256 hex digest of a normalized SQL definition."""
-    return hashlib.sha256(normalize_sql_body(sql).encode("utf-8")).hexdigest()
-
-
-def identity_args_sig8(identity_args: str) -> str:
-    """Return the 8-hex-char SHA-256 of normalized PostgreSQL identity arguments."""
-    norm = " ".join(identity_args.strip().lower().split())
-    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:8]
-
-
-type _SnapDecoder = Callable[[Mapping[str, JsonValue]], object]
+type _SnapDecoder = Callable[[Mapping[str, JsonData]], object]
 
 
 def _snap_str_decoder(name: str, default: object) -> _SnapDecoder:
-    if name == "schema":
-        return lambda d: str(d.get("schema", "public"))
     if default is not MISSING:
         return lambda d: str(d.get(name, default))
     return lambda d: str(d[name])
@@ -371,8 +346,6 @@ def _snap_field_decoder(name: str, ann: object, default: object) -> _SnapDecoder
             if default is not MISSING
             else (lambda d: bool(d[name]))
         )
-    if ann is int:
-        return lambda d: int(str(d.get(name, default)))
     if ann == tuple[str, ...]:
         return (
             (lambda d: _str_tuple(d.get(name, ())))
@@ -394,22 +367,12 @@ def _snap_decoders(cls: type[object]) -> tuple[tuple[str, _SnapDecoder], ...]:
 class _ToDictMixin:
     __slots__ = ()
 
-    def to_dict(self: _DataclassProto) -> JsonObject:
+    def to_dict(self: _DataclassProto) -> JsonDict:
         return dataclass_to_json_dict(self)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> Self:
+    def from_dict(cls, data: Mapping[str, JsonData]) -> Self:
         return cls(**{name: dec(data) for name, dec in _snap_decoders(cls)})
-
-
-class _SqlBodyMixin(_ToDictMixin):
-    __slots__ = ()
-    definition: str
-    body_sha256: str
-
-    def __post_init__(self) -> None:
-        if not self.body_sha256 and self.definition:
-            object.__setattr__(self, "body_sha256", sql_body_sha256(self.definition))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -446,7 +409,7 @@ class ColumnSnapshot(_ToDictMixin):
     comment: str | None = None
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> ColumnSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonData]) -> ColumnSnapshot:
         return cls(
             name=str(data["name"]),
             pg_type=normalize_pg_type(str(data["pg_type"])),
@@ -514,7 +477,7 @@ class IndexSnapshot(_ToDictMixin):
     exprs: tuple[str | None, ...] = ()
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> IndexSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonData]) -> IndexSnapshot:
         raw_exprs = data.get("exprs", ())
         exprs = tuple(_opt_str(e) for e in _as_seq(raw_exprs, "exprs")) if raw_exprs else ()
         return cls(
@@ -547,13 +510,13 @@ class PartitionSnapshot(_ToDictMixin):
     columns: tuple[str, ...]
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> PartitionSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonData]) -> PartitionSnapshot:
         return cls(strategy=str(data["strategy"]).upper(), columns=_str_tuple(data["columns"]))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PolicySnapshot(_ToDictMixin):
-    """Full PostgreSQL row-level security policy snapshot enabling reversible drops."""
+    """PostgreSQL row-level security policy snapshot."""
 
     name: str
     permissive: bool = True
@@ -563,7 +526,7 @@ class PolicySnapshot(_ToDictMixin):
     with_check_sql: str | None = None
 
 
-def _parse_policies(raw: JsonValue) -> tuple[PolicySnapshot, ...]:
+def _parse_policies(raw: JsonData) -> tuple[PolicySnapshot, ...]:
     out: list[PolicySnapshot] = []
     for item in _as_seq(raw, "policies"):
         if isinstance(item, str):
@@ -602,7 +565,7 @@ class TableSnapshot(_ToDictMixin):
         return frozendict({c.name: c for c in self.columns})
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> TableSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonData]) -> TableSnapshot:
         part_val = data.get("partition_by")
         cols = _from_seq(data, "columns", ColumnSnapshot)
         raw_pk_cols = data.get("primary_key_columns")
@@ -634,59 +597,3 @@ class TableSnapshot(_ToDictMixin):
             rls_forced=bool(data.get("rls_forced", False)),
             policies=_parse_policies(data.get("policies", ())),
         )
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class FunctionSnapshot(_SqlBodyMixin):
-    schema: str
-    name: str
-    identity_args: str = ""
-    definition: str = ""
-    body_sha256: str = ""
-
-    @property
-    def key(self) -> tuple[str, str, str]:
-        return (self.schema, self.name, " ".join(self.identity_args.strip().lower().split()))
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ViewSnapshot(_SqlBodyMixin):
-    schema: str
-    name: str
-    definition: str = ""
-    materialized: bool = False
-    body_sha256: str = ""
-
-    @property
-    def key(self) -> tuple[str, str]:
-        return (self.schema, self.name)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TriggerSnapshot(_SqlBodyMixin):
-    schema: str
-    table: str
-    name: str
-    definition: str = ""
-    body_sha256: str = ""
-
-    @property
-    def key(self) -> tuple[str, str, str]:
-        return (self.schema, self.table, self.name)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SequenceSnapshot(_ToDictMixin):
-    schema: str
-    name: str
-    data_type: str = "bigint"
-    start_value: int = 1
-    increment_by: int = 1
-    cycle: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class EnumSnapshot(_ToDictMixin):
-    schema: str
-    name: str
-    labels: tuple[str, ...] = ()

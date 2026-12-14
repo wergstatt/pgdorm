@@ -158,8 +158,6 @@ async def test_pgbouncer_safe_lease_lock_and_expired_lease_reclaim(pg_db: TestDB
                 migration_mode_type_id=pgm.MigrationMode.SYNC,
                 migration_status_type_id=pgm.MigrationStatus.RUNNING,
                 checksum=UUID(int=1),
-                ops_json=[],
-                schema_snapshot={},
                 locked_by="other:999",
                 lease_expires_at=datetime.now(UTC) + timedelta(minutes=5),
             )

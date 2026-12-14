@@ -1,4 +1,4 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl
@@ -8,9 +8,7 @@ from pgdorm.migrate._catalog import (
     CreateIndexDdlSpec,
     FkSnapshot,
     HazardLevel,
-    IrreversibleMigrationError,
     LockMode,
-    MigrationError,
     MigrationHazard,
     MigrationStep,
     SchemaSnapshot,
@@ -28,15 +26,10 @@ from pgdorm.migrate._plan._op_base import (
     fk_spec,
     hazard,
     ident_len_hazards,
-    lookup_before_table,
-    require_before_table,
-    require_table,
     resolve_table_key,
     split_table,
     uq_cols_key,
-    with_table,
 )
-from pgdorm.migrate._plan._ops_column import DropNotNull, SetNotNull
 from pgdorm.migrate.enums import ConstraintKind
 
 
@@ -46,16 +39,6 @@ class AddForeignKey(_TableOp):
     table: str
     fk: FkSnapshot
     schema: str | None = None
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind, schema=self.schema)
-        fks = tuple(
-            sorted(
-                (*tbl.foreign_keys, replace(self.fk, validated=self.fk.enforced)),
-                key=lambda f: f.name,
-            )
-        )
-        return with_table(snapshot, replace(tbl, foreign_keys=fks))
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.fk.name, self.table)
@@ -97,33 +80,12 @@ class AddForeignKey(_TableOp):
             self._step(ddl, f"Add FK {self.fk.name} on {bare}", lock=LockMode.SHARE_ROW_EXCLUSIVE),
         )
 
-    def reverse(self, before: SchemaSnapshot) -> tuple[DropConstraint]:
-        del before
-        return (
-            DropConstraint(
-                table=self.table,
-                name=self.fk.name,
-                constraint_kind=ConstraintKind.FK,
-                schema=self.schema,
-            ),
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddCheck(_TableOp):
     op_kind: ClassVar[str] = "add_check"
     table: str
     check: CheckSnapshot
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
-        chks = tuple(
-            sorted(
-                (*tbl.checks, replace(self.check, validated=self.check.enforced)),
-                key=lambda c: c.name,
-            )
-        )
-        return with_table(snapshot, replace(tbl, checks=chks))
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.check.name, self.table)
@@ -172,14 +134,6 @@ class AddCheck(_TableOp):
             ),
         )
 
-    def reverse(self, before: SchemaSnapshot) -> tuple[DropConstraint]:
-        del before
-        return (
-            DropConstraint(
-                table=self.table, name=self.check.name, constraint_kind=ConstraintKind.CHECK
-            ),
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddUnique(_TableOp):
@@ -187,11 +141,6 @@ class AddUnique(_TableOp):
     table: str
     unique: UniqueSnapshot
     transactional_only: bool = False
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
-        uqs = tuple(sorted((*tbl.unique_constraints, self.unique), key=lambda u: u.name))
-        return with_table(snapshot, replace(tbl, unique_constraints=uqs))
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.unique.name, self.table)
@@ -249,14 +198,6 @@ class AddUnique(_TableOp):
         )
         return (self._step(ddl, f"Add UNIQUE constraint {uq.name}"),)
 
-    def reverse(self, before: SchemaSnapshot) -> tuple[DropConstraint]:
-        del before
-        return (
-            DropConstraint(
-                table=self.table, name=self.unique.name, constraint_kind=ConstraintKind.UNIQUE
-            ),
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddPrimaryKey(_TableOp):
@@ -264,19 +205,6 @@ class AddPrimaryKey(_TableOp):
     table: str
     name: str
     columns: tuple[str, ...]
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
-        col_set = set(self.columns)
-        if missing := col_set - set(tbl.column_map()):
-            raise MigrationError(
-                f"Cannot apply add_primary_key on {self.table}: missing columns {sorted(missing)}"
-            )
-        new_cols = tuple(
-            replace(c, primary_key=True, nullable=False) if c.name in col_set else c
-            for c in tbl.columns
-        )
-        return with_table(snapshot, replace(tbl, columns=new_cols))
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.name, self.table)
@@ -314,28 +242,12 @@ class AddPrimaryKey(_TableOp):
             ),
         )
 
-    def reverse(self, before: SchemaSnapshot) -> tuple[DropConstraint | DropNotNull, ...]:
-        ops: list[DropConstraint | DropNotNull] = [
-            DropConstraint(table=self.table, name=self.name, constraint_kind=ConstraintKind.PK)
-        ]
-        if (tbl := lookup_before_table(before, self.table)) is not None:
-            col_map = tbl.column_map()
-            for col_name in self.columns:
-                if (col := col_map.get(col_name)) is not None and col.nullable:
-                    ops.append(DropNotNull(table=self.table, column=col_name))
-        return tuple(ops)
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddTemporalConstraint(_TableOp):
     op_kind: ClassVar[str] = "add_temporal_constraint"
     table: str
     temporal: TemporalSnapshot
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
-        tcs = tuple(sorted((*tbl.temporal_constraints, self.temporal), key=lambda x: x.name))
-        return with_table(snapshot, replace(tbl, temporal_constraints=tcs))
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.temporal.name, self.table)
@@ -361,16 +273,6 @@ class AddTemporalConstraint(_TableOp):
         )
         return (self._step(ddl, f"Add temporal constraint {tc.name} on {bare}", retry=True),)
 
-    def reverse(self, before: SchemaSnapshot) -> tuple[DropConstraint]:
-        del before
-        return (
-            DropConstraint(
-                table=self.table,
-                name=self.temporal.name,
-                constraint_kind=ConstraintKind.TEMPORAL,
-            ),
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropConstraint(_TableOp):
@@ -389,30 +291,6 @@ class DropConstraint(_TableOp):
             or pk_name == self.name
             or self.name.endswith("_pkey")
         )
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind, schema=self.schema)
-        updated = replace(
-            tbl,
-            foreign_keys=tuple(f for f in tbl.foreign_keys if f.name != self.name),
-            unique_constraints=tuple(u for u in tbl.unique_constraints if u.name != self.name),
-            checks=tuple(c for c in tbl.checks if c.name != self.name),
-            temporal_constraints=tuple(t for t in tbl.temporal_constraints if t.name != self.name),
-        )
-        if updated == tbl:
-            if self._is_pk_name(tbl.primary_key_name) and any(c.primary_key for c in tbl.columns):
-                updated = replace(
-                    tbl,
-                    columns=tuple(replace(c, primary_key=False) for c in tbl.columns),
-                    primary_key_columns=(),
-                    primary_key_name=None,
-                )
-            else:
-                raise MigrationError(
-                    f"Cannot apply drop_constraint: constraint {self.name!r} not found on "
-                    f"{self.table!r}"
-                )
-        return with_table(snapshot, updated)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return (
@@ -467,61 +345,12 @@ class DropConstraint(_TableOp):
             ),
         )
 
-    def reverse(
-        self, before: SchemaSnapshot
-    ) -> tuple[
-        AddForeignKey | AddUnique | AddCheck | AddTemporalConstraint | AddPrimaryKey | SetNotNull
-    ]:
-        tbl = require_before_table(before, self.table, self.op_kind, schema=self.schema)
-        if (fk := next((f for f in tbl.foreign_keys if f.name == self.name), None)) is not None:
-            return (AddForeignKey(table=self.table, fk=fk, schema=self.schema),)
-        if (
-            uq := next((u for u in tbl.unique_constraints if u.name == self.name), None)
-        ) is not None:
-            return (AddUnique(table=self.table, unique=uq),)
-        if (ck := next((c for c in tbl.checks if c.name == self.name), None)) is not None:
-            return (AddCheck(table=self.table, check=ck),)
-        if (
-            tc := next((t for t in tbl.temporal_constraints if t.name == self.name), None)
-        ) is not None:
-            return (AddTemporalConstraint(table=self.table, temporal=tc),)
-        if self._is_pk_name(tbl.primary_key_name) and (pk_cols := tbl.pk_columns()):
-            return (AddPrimaryKey(table=self.table, name=self.name, columns=pk_cols),)
-        if (
-            nn_col := next((c for c in tbl.columns if c.not_null_constraint == self.name), None)
-        ) is not None:
-            return (SetNotNull(table=self.table, column=nn_col.name, constraint_name=self.name),)
-        raise IrreversibleMigrationError(
-            f"Cannot reverse 'drop_constraint': constraint {self.name!r} not found on "
-            f"{self.table!r} in before snapshot."
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ValidateConstraint(_TableOp):
     op_kind: ClassVar[str] = "validate_constraint"
     table: str
     name: str
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
-        return with_table(
-            snapshot,
-            replace(
-                tbl,
-                columns=tuple(
-                    replace(c, not_null_validated=True) if c.not_null_constraint == self.name else c
-                    for c in tbl.columns
-                ),
-                foreign_keys=tuple(
-                    replace(f, validated=True) if f.name == self.name else f
-                    for f in tbl.foreign_keys
-                ),
-                checks=tuple(
-                    replace(c, validated=True) if c.name == self.name else c for c in tbl.checks
-                ),
-            ),
-        )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff, bare = split_table(self.table, ctx.schema)
@@ -535,10 +364,6 @@ class ValidateConstraint(_TableOp):
             ),
         )
 
-    def reverse(self, before: SchemaSnapshot) -> tuple[()]:
-        del before
-        return ()
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AlterConstraintEnforced(_TableOp):
@@ -546,32 +371,6 @@ class AlterConstraintEnforced(_TableOp):
     table: str
     name: str
     enforced: bool
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
-        if not any(c.name == self.name for c in (*tbl.foreign_keys, *tbl.checks)):
-            raise MigrationError(
-                f"Cannot apply alter_constraint_enforced: constraint {self.name!r} "
-                f"not found on {self.table!r}"
-            )
-        return with_table(
-            snapshot,
-            replace(
-                tbl,
-                foreign_keys=tuple(
-                    replace(f, enforced=self.enforced, validated=self.enforced)
-                    if f.name == self.name
-                    else f
-                    for f in tbl.foreign_keys
-                ),
-                checks=tuple(
-                    replace(c, enforced=self.enforced, validated=self.enforced)
-                    if c.name == self.name
-                    else c
-                    for c in tbl.checks
-                ),
-            ),
-        )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         if self.enforced:
@@ -605,15 +404,3 @@ class AlterConstraintEnforced(_TableOp):
                 retry=True,
             ),
         )
-
-    def reverse(self, before: SchemaSnapshot) -> tuple[AlterConstraintEnforced, ...]:
-        tbl = lookup_before_table(before, self.table)
-        matched = (
-            next((c for c in (*tbl.foreign_keys, *tbl.checks) if c.name == self.name), None)
-            if tbl is not None
-            else None
-        )
-        prev = matched.enforced if matched is not None else (not self.enforced)
-        if prev == self.enforced:
-            return ()
-        return (AlterConstraintEnforced(table=self.table, name=self.name, enforced=prev),)

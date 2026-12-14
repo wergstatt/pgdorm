@@ -7,9 +7,9 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm.migrate._catalog import normalize_sql_expr
 from tests.test_support.dorm import (
     DoorEventDefault,
-    Guest,
     Region,
     SecurityDeskLog,
     StageGuestFeed,
@@ -257,9 +257,8 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (
-                pg.Index(cls.tags, where=pgm.legacy_where("TRUE")),
-                pg.Index(cls.score, where=pgm.legacy_where("(('a)b'))::text")),
-                pgm.legacy_check("(('a)b'))::text = 'a)b'"),
+                pg.Index(cls.tags, where=cls.score > Decimal(0)),
+                pg.Check(cls.score >= Decimal(0)),
             )
 
     snap = pgm.snapshot_from_tables(
@@ -270,8 +269,11 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
     assert snap.tables["rich_norm"].column_map()["tags"].pg_type == "text[]"
     assert snap.tables["rich_norm"].column_map()["score"].pg_type == "numeric(12,0)"
     by_cols = {ix.columns: ix.where_sql for ix in snap.tables["rich_norm"].indexes}
-    assert by_cols[("tags",)] == "true"
-    assert by_cols[("score",)] == "'a)b'"
+    tags_where = by_cols[("tags",)]
+    assert tags_where is not None
+    assert "score" in tags_where
+    assert normalize_sql_expr("TRUE") == "true"
+    assert normalize_sql_expr("(('a)b'))::text") == "'a)b'"
     assert (
         pgm.CreateIndex(
             table="rich_norm",
@@ -514,8 +516,6 @@ def test_identity_temporal_check_sig_and_rename_hints() -> None:
     ops = pgm.diff_snapshots(s1, s2)
     kinds = {op.op_kind for op in ops}
     assert {
-        "add_column_identity",
-        "drop_column_identity",
         "add_temporal_constraint",
         "drop_constraint",
         "validate_constraint",
@@ -523,12 +523,10 @@ def test_identity_temporal_check_sig_and_rename_hints() -> None:
     } <= kinds
     assert pgm.detect_potential_renames(s1, s2) == (("t", "old_title", "new_title"),)
 
-    # Compile & render coverage for all 4 new ops (including virtual vs stored expression hazards)
+    # Compile & render coverage for expression & temporal ops (including virtual vs stored hazards)
     extra_ops: tuple[pgm.MigrationOp, ...] = (
         pgm.AlterColumnExpression(table="t", column="g", new_expr="a * 2", stored=False),
         pgm.AlterColumnExpression(table="t", column="gs", new_expr="a * 3", stored=True),
-        pgm.AddColumnIdentity(table="t", column="seq"),
-        pgm.DropColumnIdentity(table="t", column="t_id"),
         pgm.AddTemporalConstraint(
             table="t",
             temporal=pgm.TemporalSnapshot(
@@ -634,17 +632,6 @@ def test_identity_temporal_check_sig_and_rename_hints() -> None:
     )
     assert drop_ev < create_ev
     assert pgm.detect_potential_renames(s_cur, s_des) == ()
-
-
-def test_create_table_with_registered_expression_index_emits_function_ddl() -> None:
-    snap = pgm.snapshot_from_tables(Guest, schema="desk")
-    guest_tbl = snap.tables["guest"]
-    plan = pgm.compile_plan([pgm.CreateTable(table=guest_tbl)], schema="desk")
-    sql = "\n".join(s.sql for s in plan.steps if s.sql)
-    assert "CREATE EXTENSION IF NOT EXISTS" in sql
-    assert "unaccent" in sql
-    assert "CREATE OR REPLACE FUNCTION" in sql
-    assert "immutable_unaccent" in sql
 
 
 def test_compile_plan_collects_explicit_and_default_table_schemas() -> None:

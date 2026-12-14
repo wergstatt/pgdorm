@@ -6,24 +6,17 @@ from dataclasses import dataclass
 
 from pgdorm._pgdorm import LockNotAvailableError, RustExpr
 from pgdorm.migrate._catalog import (
-    EnumBackfillAction,
     MigrationError,
     pooler_search_path,
 )
 from pgdorm.migrate._exec._ledger import ACTIVE_LEASE, renew_lease
 from pgdorm.model import (
-    BigInt,
-    Col,
     ColBase,
     Expr,
     ExprBase,
-    Int4,
     ParamRefBase,
     PgValue,
     Table,
-    cast,
-    col,
-    pk,
 )
 from pgdorm.query import select, update
 from pgdorm.runtime import Pool
@@ -42,8 +35,6 @@ class _BatchSpec[T: Table]:
     set_vals: dict[str, BackfillValue]
     batch_size: int
     lock_timeout: str
-    from_source: type[Table] | None = None
-    update_where: Expr[bool] | None = None
 
 
 def _resolve_pk_column[T: Table](table: type[T]) -> ColBase:
@@ -108,14 +99,9 @@ async def _run_one_batch[T: Table](
                 pks = [row[0] for row in await tx.all(pk_stmt)]
                 if not pks:
                     return None, 0
-                upd_pred: Expr[bool] = (
-                    spec.pk_col._in_any_raw(pks)
-                    if spec.update_where is None
-                    else (spec.pk_col._in_any_raw(pks) & spec.update_where)
+                upd_stmt = (
+                    update(spec.table).set(**spec.set_vals).where(spec.pk_col._in_any_raw(pks))
                 )
-                upd_stmt = update(spec.table).set(**spec.set_vals).where(upd_pred)
-                if spec.from_source is not None:
-                    upd_stmt = upd_stmt.from_(spec.from_source)
                 updated_rows = await tx.all(upd_stmt.returning(spec.pk_col))
                 return pks[-1], len(updated_rows)
         except LockNotAvailableError:
@@ -171,50 +157,3 @@ async def backfill_batches[T: Table](
         lock_timeout=lock_timeout,
     )
     return await _run_batches(pool, spec, max_batches=max_batches)
-
-
-async def backfill_enum_fk_batches(pool: Pool, action: EnumBackfillAction) -> int:
-    """Execute a batched `BackfillEnumFk` step in one PK-ordered pass via `_run_batches`."""
-    lookup_ns: dict[str, object] = {
-        "__annotations__": {action.type_pk: Col[Int4], "code": Col[str]},
-        action.type_pk: col(),
-        "code": col(),
-    }
-    lookup_cls: type[Table] = type(
-        "_EnumBackfillLookup", (Table,), lookup_ns, read_only=True, schema=action.type_schema
-    )
-    lookup_cls.__pg_table__ = action.type_table
-    tt_alias = lookup_cls.alias("_tt")
-    code_col_name = "code"
-    tt_pk = tt_alias.__pg_columns__[action.type_pk]
-    tt_code = tt_alias.__pg_columns__[code_col_name]
-
-    target_ns: dict[str, object] = {
-        "__annotations__": {
-            action.pk_column: Col[BigInt],
-            action.fk_col: Col[Int4 | None],
-            action.old_col: Col[str | None],
-        },
-        action.pk_column: pk(),
-        action.fk_col: col(default=None),
-        action.old_col: col(default=None),
-    }
-    target_cls: type[Table] = type(
-        "_EnumBackfillTarget", (Table,), target_ns, read_only=True, schema=action.schema
-    )
-    target_cls.__pg_table__ = action.table
-    target_cls.__pg_read_only__ = False
-    target_cls.__pg_pk_order__ = (action.pk_column,)
-    fk_col_desc = target_cls.__pg_columns__[action.fk_col]
-    old_col_desc = target_cls.__pg_columns__[action.old_col]
-    spec = _BatchSpec(
-        table=target_cls,
-        pk_col=target_cls.__pg_columns__[action.pk_column],
-        where=fk_col_desc.is_null(),
-        set_vals={action.fk_col: tt_pk},
-        batch_size=action.batch_size,
-        lock_timeout=action.lock_timeout,
-        from_source=tt_alias,
-        update_where=cast(old_col_desc, "text", returns=str) == tt_code,
-    )
-    return await _run_batches(pool, spec, max_batches=None)

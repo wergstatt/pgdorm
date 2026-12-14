@@ -124,7 +124,7 @@ async def test_drift_detection_catches_case_sensitive_string_literal_changes(
 
     report = await pgm.check_drift(pg_db, schema="core")
     assert not report.in_sync
-    assert len(report.items) >= 2
+    assert report.items
 
 
 async def test_canonical_snapshot_hash_reflects_constraint_enforced_state(pg_db: TestDB) -> None:
@@ -173,7 +173,7 @@ async def test_drift_detection_catches_wiped_type_table_rows(
     assert report.items
 
 
-async def test_drift_detection_catches_disabled_rls_dropped_policy_and_dropped_view(
+async def test_drift_detection_catches_disabled_rls_and_dropped_policy(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
@@ -181,18 +181,13 @@ async def test_drift_detection_catches_disabled_rls_dropped_policy_and_dropped_v
     await pgm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
     mig = pgm.Migration(
         version="20990101_000105",
-        title="enable_rls_policy_and_view",
+        title="enable_rls_and_policy",
         ops=(
             pgm.EnableRls(table="region", force=True),
             pgm.CreatePolicy(
                 table="region",
                 name="tenant_region_iso",
                 using_sql="code = current_setting('app.code', true)",
-            ),
-            pgm.CreateOrReplaceView(
-                schema="core",
-                name="active_region",
-                definition='SELECT region_id, code FROM "core"."region"',
             ),
         ),
     )
@@ -202,8 +197,7 @@ async def test_drift_detection_catches_disabled_rls_dropped_policy_and_dropped_v
         pg_db,
         pg_info,
         'ALTER TABLE "core"."region" DISABLE ROW LEVEL SECURITY;\n'
-        'DROP POLICY tenant_region_iso ON "core"."region";\n'
-        'DROP VIEW "core"."active_region";\n',
+        'DROP POLICY tenant_region_iso ON "core"."region";\n',
     )
 
     report = await pgm.check_drift(pg_db, schema="core")

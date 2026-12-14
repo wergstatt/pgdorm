@@ -1,13 +1,11 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.migrate._catalog import (
     HazardLevel,
     IndexSnapshot,
-    IrreversibleMigrationError,
     LockMode,
-    MigrationError,
     MigrationHazard,
     MigrationStep,
     SchemaSnapshot,
@@ -20,11 +18,8 @@ from pgdorm.migrate._plan._op_base import (
     dep_absent,
     ident_len_hazards,
     index_ddl_spec,
-    require_before_table,
-    require_table,
     resolve_table_key,
     split_table,
-    with_table,
 )
 
 
@@ -34,11 +29,6 @@ class CreateIndex(_TableOp):
     table: str
     index: IndexSnapshot
     partitioned: bool = False
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
-        idxs = tuple(sorted((*tbl.indexes, replace(self.index, valid=True)), key=lambda i: i.name))
-        return with_table(snapshot, replace(tbl, indexes=idxs))
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.index.name, self.table)
@@ -74,10 +64,6 @@ class CreateIndex(_TableOp):
             ),
         )
 
-    def reverse(self, before: SchemaSnapshot) -> tuple[DropIndex]:
-        del before
-        return (DropIndex(table=self.table, name=self.index.name, partitioned=self.partitioned),)
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropIndex(_TableOp):
@@ -85,15 +71,6 @@ class DropIndex(_TableOp):
     table: str
     name: str
     partitioned: bool = False
-
-    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
-        tbl = require_table(snapshot, self.table, self.op_kind)
-        new_idxs = tuple(i for i in tbl.indexes if i.name != self.name)
-        if len(new_idxs) == len(tbl.indexes):
-            raise MigrationError(
-                f"Cannot apply drop_index: index {self.name!r} not found on {self.table!r}"
-            )
-        return with_table(snapshot, replace(tbl, indexes=new_idxs))
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
@@ -122,20 +99,5 @@ class DropIndex(_TableOp):
                 ),
                 hazard=HazardLevel.LOCK_SENSITIVE,
                 retry=not use_concurrent,
-            ),
-        )
-
-    def reverse(self, before: SchemaSnapshot) -> tuple[CreateIndex]:
-        tbl = require_before_table(before, self.table, self.op_kind)
-        idx = next((i for i in tbl.indexes if i.name == self.name), None)
-        if idx is None:
-            raise IrreversibleMigrationError(
-                f"Cannot reverse 'drop_index': index {self.name!r} not found on {self.table!r}."
-            )
-        return (
-            CreateIndex(
-                table=self.table,
-                index=idx,
-                partitioned=self.partitioned or (tbl.partition_by is not None),
             ),
         )

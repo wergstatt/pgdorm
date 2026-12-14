@@ -21,7 +21,6 @@ from pgdorm.migrate._exec._batch import (
     MigrationPolicy,
     introspect_for_tables,
     plan_with_snapshot,
-    should_manage_objects,
     type_tables,
     unpack_table_source,
 )
@@ -30,7 +29,6 @@ from pgdorm.migrate._exec._ledger import (
     complete_migration,
     latest_applied,
     list_applied,
-    list_applied_and_dirty_failed,
 )
 from pgdorm.migrate._exec._schema import MigrationModeType, MigrationRecord
 from pgdorm.migrate._exec._step_exec import enforce_hazards, execute_plan, execute_step
@@ -184,11 +182,6 @@ async def apply_ddl(
     return plan
 
 
-def _snapshot_schemas(snap: SchemaSnapshot) -> tuple[str, ...]:
-    found = {snap.schema, *snap.schemas, *(t.schema or snap.schema for t in snap.tables.values())}
-    return tuple(sorted(found))
-
-
 async def check_drift(
     pool: Pool,
     *,
@@ -197,23 +190,24 @@ async def check_drift(
     tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
     ignore_tables: frozenset[str] = frozenset(),
 ) -> DriftReport:
-    """Compare last `_pgdorm.migration` snapshot against live `pg_catalog` state."""
+    """Compare last `_pgdorm.migration` canonical snapshot hash against live `pg_catalog` state."""
     require_write_pool(pool)
-    phys_tables, _, _ = unpack_table_source(tables)
+    phys_tables = unpack_table_source(tables)
     target_schema = resolve_schema(pool, schema)
     latest = await latest_applied(pool, target_schema=target_schema)
     eff_schemas: Sequence[str] | None = schemas
-    if eff_schemas is None and not phys_tables and latest is not None:
-        eff_schemas = _snapshot_schemas(latest[1])
+    if eff_schemas is None and not phys_tables and latest is not None and latest.managed_schemas:
+        eff_schemas = tuple(latest.managed_schemas)
+    tts = type_tables(phys_tables)
     live = await introspect_for_tables(
         pool,
         target_schema,
         phys_tables,
         ignore_tables,
-        type_tables(phys_tables),
+        tts,
         schemas=eff_schemas,
     )
-    return build_drift_report(target_schema, live, latest[1] if latest is not None else None)
+    return build_drift_report(target_schema, live, latest, tables=phys_tables, tts=tts)
 
 
 async def plan_migration(
@@ -229,24 +223,15 @@ async def plan_migration(
 ) -> MigrationPlan:
     """Dry-run diff of `tables` (or `Registry`) against live `pg_catalog`."""
     require_write_pool(pool)
-    phys_tables, views, routines = unpack_table_source(
-        tables, views=policy.views, routines=policy.routines
-    )
+    phys_tables = unpack_table_source(tables)
     target_schema = resolve_schema(pool, schema)
     eff_schemas = schemas if schemas is not None else policy.schemas
-    managed = resolve_managed_schemas(
-        target_schema, phys_tables, eff_schemas, views=views, routines=routines
-    )
+    managed = resolve_managed_schemas(target_schema, phys_tables, eff_schemas)
     scope = ManagedScope(
         target_schema=target_schema,
         tables=phys_tables,
         schemas=managed,
         ignore_tables=ignore_tables | policy.ignore_tables,
-        views=views,
-        routines=routines,
-        manage_objects=should_manage_objects(
-            tables, phys_tables, views, routines, explicit=policy.manage_objects
-        ),
     )
     eff_online = policy.online if online is None else online
     return await plan_with_snapshot(pool, scope, title=title, online=eff_online)
@@ -266,34 +251,29 @@ async def sync_schema(
     """Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` record."""
     require_write_pool(pool)
     clean_title = validate_migration_title(title)
-    phys_tables, views, routines = unpack_table_source(
-        tables, views=policy.views, routines=policy.routines
-    )
+    phys_tables = unpack_table_source(tables)
     target_schema = resolve_schema(pool, schema)
-    managed = resolve_managed_schemas(
-        target_schema, phys_tables, policy.schemas, views=views, routines=routines
-    )
+    managed = resolve_managed_schemas(target_schema, phys_tables, policy.schemas)
     eff_ignore = policy.ignore_tables
     if phys_tables:
-        raw_check = snapshot_from_tables(
-            *phys_tables, views=views, routines=routines, schema=target_schema
-        )
+        raw_check = snapshot_from_tables(*phys_tables, schema=target_schema)
         if outward := check_desired_fk_closure(raw_check, frozenset(managed)):
             raise MigrationError(format_fk_closure_error(outward, managed))
+    tts = type_tables(phys_tables)
     live = await introspect_for_tables(
         pool,
         target_schema,
         phys_tables,
         eff_ignore,
-        type_tables(phys_tables),
+        tts,
         schemas=managed,
     )
-    latest: tuple[MigrationRecord, SchemaSnapshot] | None = None
+    latest: MigrationRecord | None = None
     latest_loaded = False
     if not (allow_drift or policy.allow_drift):
         latest = await latest_applied(pool, target_schema=target_schema)
         latest_loaded = True
-        report = build_drift_report(target_schema, live, latest[1] if latest is not None else None)
+        report = build_drift_report(target_schema, live, latest, tts=tts)
         if not report.in_sync:
             total = (
                 len(report.items)
@@ -310,11 +290,6 @@ async def sync_schema(
         tables=phys_tables,
         schemas=managed,
         ignore_tables=eff_ignore,
-        views=views,
-        routines=routines,
-        manage_objects=should_manage_objects(
-            tables, phys_tables, views, routines, explicit=policy.manage_objects
-        ),
     )
     plan = await plan_with_snapshot(
         pool, plan_scope, title=clean_title, online=policy.online, before_snapshot=live
@@ -329,13 +304,11 @@ async def sync_schema(
         scope=ManagedScope(
             target_schema=target_schema,
             tables=phys_tables,
-            schemas=policy.schemas,
+            schemas=managed,
             ignore_tables=eff_ignore,
-            views=views,
-            routines=routines,
         ),
         mode=MigrationModeEnum.SYNC,
-        parent_version=latest[0].version if latest is not None else None,
+        parent_version=latest.version if latest is not None else None,
         hazards=HazardPolicy(
             allow_destructive=allow_destructive or policy.allow_destructive,
             allow_breaking=allow_breaking or policy.allow_breaking,
@@ -343,15 +316,6 @@ async def sync_schema(
         lock_policy=policy.lock_policy,
     )
     return rec
-
-
-def _raise_if_dirty_failed(dirty: MigrationRecord | None, *, target_schema: str) -> None:
-    if dirty is not None:
-        raise HistoryDivergenceError(
-            f"Dirty failed migration {dirty.slug!r} (id={dirty.migration_id}) exists in schema "
-            f"{target_schema!r}; inspect `pgdorm migration history` and `pgdorm drift` before "
-            "upgrading."
-        )
 
 
 def _with_before_hash(plan: MigrationPlan, eff_before_hash: str | None) -> MigrationPlan:
@@ -386,14 +350,9 @@ async def upgrade_schema(
 ) -> list[MigrationRecord]:
     """Mode B: apply ordered `pgm.Migration` values with checksum & snapshot hash verification."""
     require_write_pool(pool)
-    phys_tables, views, routines = unpack_table_source(
-        tables, views=policy.views, routines=policy.routines
-    )
+    phys_tables = unpack_table_source(tables)
     target_schema = resolve_schema(pool, schema)
-    applied, dirty = await list_applied_and_dirty_failed(
-        pool, target_schema=target_schema, include_forward_partial=False
-    )
-    _raise_if_dirty_failed(dirty, target_schema=target_schema)
+    applied = await list_applied(pool, target_schema=target_schema)
     pending = _filter_pending_to(
         resolve_pending_migrations(
             migrations,
@@ -409,8 +368,6 @@ async def upgrade_schema(
         phys_tables,
         policy.schemas,
         pending_ops=[op for m in pending for op in m.ops],
-        views=views,
-        routines=routines,
     )
     await enforce_closed_world_fks(pool, managed)
     results: list[MigrationRecord] = []
@@ -444,8 +401,6 @@ async def upgrade_schema(
         tables=phys_tables,
         schemas=managed,
         ignore_tables=policy.ignore_tables,
-        views=views,
-        routines=routines,
     )
     hazards = HazardPolicy(allow_destructive=eff_destructive, allow_breaking=eff_breaking)
     for mig, plan in compiled:
@@ -504,7 +459,7 @@ async def baseline_schema(
 ) -> MigrationRecord:
     """Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration`."""
     require_write_pool(pool)
-    phys_tables, views, routines = unpack_table_source(tables)
+    phys_tables = unpack_table_source(tables)
     clean_title = validate_migration_title(title)
     target_schema = resolve_schema(pool, schema)
     if existing := await list_applied(pool, target_schema=target_schema):
@@ -516,9 +471,7 @@ async def baseline_schema(
         schemas
         if schemas is not None
         else (
-            resolve_managed_schemas(
-                target_schema, phys_tables, None, views=views, routines=routines
-            )
+            resolve_managed_schemas(target_schema, phys_tables, None)
             if isinstance(tables, (Registry, FrozenRegistry))
             else None
         )

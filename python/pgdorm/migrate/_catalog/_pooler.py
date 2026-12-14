@@ -140,14 +140,6 @@ def parse_indexdef_keys(
     return tuple(cols), (tuple(exprs) if any(e is not None for e in exprs) else ()), opclass
 
 
-def extract_comments(
-    tbl_rows: Sequence[ResultRow], sc_rows: Sequence[ResultRow]
-) -> tuple[dict[int, str | None], str | None]:
-    tbl_comments = {as_int(r[0]): (str(r[1]) if r[1] is not None else None) for r in tbl_rows}
-    sc = str(sc_rows[0][0]) if sc_rows and sc_rows[0][0] is not None else None
-    return tbl_comments, sc
-
-
 def format_col_type(raw_fmt: str, atttypid: int, user_type_nsp: Mapping[int, str]) -> str:
     fmt = normalize_pg_type(raw_fmt)
     nsp = user_type_nsp.get(atttypid)

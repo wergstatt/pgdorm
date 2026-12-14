@@ -197,84 +197,7 @@ async def test_backfill_batches_retries_55p03_without_skipping_rows(pg_db: TestD
         await blocker2
 
 
-async def test_backfill_enum_fk_reuses_batched_engine(pg_db: TestDB) -> None:
-    from tests.test_support.dorm import Species
-
-    await pg_db.drop_schema("desk", cascade=True)
-    await pg_db.drop_schema("core", cascade=True)
-    await pg_db.create_all(SpeciesType, LoyaltyTierType, RoomCategoryType, Guest)
-
-    # Add a nullable FK column on desk.guest pointing to core.room_category_type and backfill
-    m_prep = pgm.Migration(
-        version="20260602_000001",
-        title="add_legacy_fk_col",
-        ops=(
-            pgm.AddColumn(
-                table="desk.guest",
-                column=pgm.ColumnSnapshot(
-                    name="room_category_type_id", pg_type="integer", nullable=True
-                ),
-            ),
-        ),
-    )
-    policy = pgm.MigrationPolicy(schemas=("core", "desk"))
-    await pgm.upgrade_schema(pg_db, (m_prep,), schema="desk", policy=policy)
-    inserted = await pg_db.all(
-        pg.insert_many(
-            Guest,
-            [
-                Guest(
-                    email=f"bf-{i}@savanna.org",
-                    first_name="Guest",
-                    last_name=f"N{i}",
-                    species_type_id=Species.SAVANNA,
-                    country="KE",
-                    phone=phone,
-                )
-                for i, phone in enumerate(
-                    (None, None, None, None, None, "penthouse"),
-                    start=1,
-                )
-            ],
-        ).returning(Guest.guest_id)
-    )
-    guest_ids = [row[0] for row in inserted]
-    bf_op = pgm.op_from_dict(
-        {
-            "op": "backfill_enum_fk",
-            "table": "desk.guest",
-            "fk_col": "room_category_type_id",
-            "old_col": "phone",
-            "type_schema": "core",
-            "type_table": "room_category_type",
-            "type_pk": "room_category_type_id",
-            "batch_size": 2,
-        }
-    )
-    bf_step = pgm.compile_plan((bf_op,), schema="desk").steps[0]
-    async with pg_db.transaction() as tx:
-        with pytest.raises(pgm.MigrationError, match="requires a Pool"):
-            await pgm.execute_step(tx, bf_step)
-
-    # First pass populates row 6 ("penthouse"), leaving rows 1..5 NULL for the multi-batch pass.
-    m_bf1 = pgm.Migration(
-        version="20260602_000002", title="batched_enum_backfill_seed", ops=(bf_op,)
-    )
-    await pgm.upgrade_schema(pg_db, (m_prep, m_bf1), schema="desk", policy=policy)
-
-    # Populate rows 1..4 with matching + unmapped codes; row 5 stays NULL, row 6 is already filled.
-    for gid, code in zip(guest_ids[:4], ("bunk", "bunk", "pod", "unmapped"), strict=True):
-        await pg_db.execute(pg.update(Guest).set(phone=code).where(Guest.guest_id == gid))
-
-    m_bf2 = pgm.Migration(version="20260602_000003", title="batched_enum_backfill", ops=(bf_op,))
-    await pgm.upgrade_schema(pg_db, (m_prep, m_bf1, m_bf2), schema="desk", policy=policy)
-    await pg_db.drop_schema("desk", cascade=True)
-    await pg_db.drop_schema("core", cascade=True)
-
-
-async def test_upgrade_to_version_cli_and_assert_migration_roundtrip(
-    pg_db: TestDB, tmp_path: Path
-) -> None:
+async def test_upgrade_to_version_cli(pg_db: TestDB, tmp_path: Path) -> None:
     await pg_db.drop_schema("core", cascade=True)
     reg = pg.Registry(Region, Dormitory)
     s_empty = pgm.SchemaSnapshot(schema="core", tables={})
@@ -342,26 +265,6 @@ async def test_upgrade_to_version_cli_and_assert_migration_roundtrip(
         assert [r.version for r in hist] == [m1.version, m2.version]
     finally:
         sys.path.remove(str(tmp_path))
-
-    # Full assert_migration_roundtrip on a fresh schema + fresh ledger, then idempotent re-run
-    await pg_db.drop_schema("_pgdorm", cascade=True)
-    await pg_db.drop_schema("core", cascade=True)
-    app = pgm.MigrationApp(reg, migrations=(m1, m2, m3))
-    await pgm.assert_migration_roundtrip(pg_db, app)
-    await pgm.assert_migration_roundtrip(pg_db, app)
-
-    # Also test assert_migration_roundtrip detects unmigrated tables (non-empty plan)
-    incomplete_app = pgm.MigrationApp(
-        pg.Registry(Region, Dormitory, RoomCategoryType),
-        migrations=(m1, m2, m3),
-    )
-    with pytest.raises(AssertionError, match="Expected empty plan"):
-        await pgm.assert_migration_roundtrip(pg_db, incomplete_app)
-
-    # And detects out-of-band drift at head
-    await pg_db.create_all(RoomCategoryType)
-    with pytest.raises(AssertionError, match="Expected clean drift"):
-        await pgm.assert_migration_roundtrip(pg_db, app)
 
 
 async def test_partition_bounds_attach_detach_and_finalize_auto_resume(

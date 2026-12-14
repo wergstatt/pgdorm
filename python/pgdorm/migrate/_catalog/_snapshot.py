@@ -8,43 +8,26 @@ from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 from pgdorm.migrate._catalog._models import (
-    EnumSnapshot,
-    FunctionSnapshot,
     HazardLevel,
+    JsonData,
+    JsonDict,
     LockMode,
     MigrationError,
-    SequenceSnapshot,
     TableSnapshot,
-    TriggerSnapshot,
-    ViewSnapshot,
     _as_mapping,
-    _from_seq,
-    _opt_str,
     _str_tuple,
     dataclass_to_json_dict,
     normalize_pg_type,
     normalize_sql_expr,
-    sql_body_sha256,
 )
-from pgdorm.migrate._catalog._view_deps import ViewDependencySnapshot
-from pgdorm.model import JsonObject, JsonValue
 from pgdorm.runtime import Pool, Transaction
 
-_OMIT_WHEN_EMPTY = (
-    "extensions",
-    "schemas",
-    "schema_comment",
-    "functions",
-    "views",
-    "triggers",
-    "sequences",
-    "enums",
-)
+_OMIT_WHEN_EMPTY = ("extensions", "schemas")
 
 
-def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonObject:
+def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
     eff_schema = tbl.schema or default_schema
-    out: JsonObject = {
+    return {
         "schema": eff_schema,
         "name": tbl.name,
         "columns": [
@@ -139,73 +122,23 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonObject:
             else {}
         ),
     }
-    return out
 
 
 def _compute_canonical_hash(snap: SchemaSnapshot) -> str:
     schema = snap.schema
-    obj_schemas = (
-        {tbl.schema or schema for tbl in snap.tables.values()}
-        | {v.schema for v in snap.views}
-        | {f.schema for f in snap.functions}
-        | {t.schema for t in snap.triggers}
-        | {s.schema for s in snap.sequences}
-        | {e.schema for e in snap.enums}
-    )
+    obj_schemas = {tbl.schema or schema for tbl in snap.tables.values()}
     eff_schemas = (
         sorted(obj_schemas)
         if obj_schemas
         else sorted(set(snap.schemas) if snap.schemas else {schema})
     )
-    payload: JsonObject = {
+    payload: JsonDict = {
         "schemas": eff_schemas,
         "tables": [
             _norm_table(tbl, schema)
             for tbl in sorted(snap.tables.values(), key=lambda t: (t.schema or schema, t.name))
         ],
-        "sequences": [
-            {
-                "schema": s.schema,
-                "name": s.name,
-                "data_type": normalize_pg_type(s.data_type),
-                "start_value": s.start_value,
-                "increment_by": s.increment_by,
-                "cycle": s.cycle,
-            }
-            for s in sorted(snap.sequences, key=lambda s: (s.schema, s.name))
-        ],
-        "enums": [
-            {"schema": e.schema, "name": e.name, "labels": list(e.labels)}
-            for e in sorted(snap.enums, key=lambda e: (e.schema, e.name))
-        ],
         "extensions": sorted(e for e in set(snap.extensions) if e != "plpgsql"),
-        "views": [
-            {
-                "schema": v.schema,
-                "name": v.name,
-                "materialized": v.materialized,
-                "body_sha256": v.body_sha256 or sql_body_sha256(v.definition),
-            }
-            for v in sorted(snap.views, key=lambda v: (v.schema, v.name))
-        ],
-        "functions": [
-            {
-                "schema": f.schema,
-                "name": f.name,
-                "identity_args": " ".join(f.identity_args.strip().lower().split()),
-                "body_sha256": f.body_sha256 or sql_body_sha256(f.definition),
-            }
-            for f in sorted(snap.functions, key=lambda f: f.key)
-        ],
-        "triggers": [
-            {
-                "schema": tr.schema,
-                "table": tr.table,
-                "name": tr.name,
-                "body_sha256": tr.body_sha256 or sql_body_sha256(tr.definition),
-            }
-            for tr in sorted(snap.triggers, key=lambda tr: tr.key)
-        ],
     }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
@@ -216,14 +149,7 @@ class SchemaSnapshot:
     schema: str
     tables: Mapping[str, TableSnapshot]
     schemas: tuple[str, ...] = ()
-    view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
     extensions: tuple[str, ...] = ()
-    schema_comment: str | None = None
-    functions: tuple[FunctionSnapshot, ...] = ()
-    views: tuple[ViewSnapshot, ...] = ()
-    triggers: tuple[TriggerSnapshot, ...] = ()
-    sequences: tuple[SequenceSnapshot, ...] = ()
-    enums: tuple[EnumSnapshot, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.tables, frozendict):
@@ -253,14 +179,14 @@ class SchemaSnapshot:
             found.extend((tname, ck.name) for ck in tbl.checks if not ck.validated)
         return tuple(found)
 
-    def to_dict(self) -> JsonObject:
+    def to_dict(self) -> JsonDict:
         # Omit empty `extensions` / `schemas` so single-schema snapshots keep their old format.
         out = dataclass_to_json_dict(self)
         omit = {k for k in _OMIT_WHEN_EMPTY if not getattr(self, k)}
         return {k: v for k, v in out.items() if k not in omit} if omit else out
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> SchemaSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonData]) -> SchemaSnapshot:
         raw_tables = _as_mapping(data.get("tables", {}), "tables")
         tables = {
             k: TableSnapshot.from_dict(_as_mapping(v, f"tables[{k!r}]"))
@@ -270,14 +196,7 @@ class SchemaSnapshot:
             schema=str(data.get("schema", "public")),
             schemas=_str_tuple(data.get("schemas", ())),
             tables=tables,
-            view_dependencies=_from_seq(data, "view_dependencies", ViewDependencySnapshot),
             extensions=_str_tuple(data.get("extensions", ())),
-            schema_comment=_opt_str(data.get("schema_comment")),
-            functions=_from_seq(data, "functions", FunctionSnapshot),
-            views=_from_seq(data, "views", ViewSnapshot),
-            triggers=_from_seq(data, "triggers", TriggerSnapshot),
-            sequences=_from_seq(data, "sequences", SequenceSnapshot),
-            enums=_from_seq(data, "enums", EnumSnapshot),
         )
 
 
@@ -318,21 +237,7 @@ class PythonAction:
     atomic: bool = True
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class EnumBackfillAction:
-    schema: str
-    table: str
-    pk_column: str
-    fk_col: str
-    old_col: str
-    type_schema: str
-    type_table: str
-    type_pk: str
-    batch_size: int
-    lock_timeout: str = "500ms"
-
-
-type StepAction = DdlAction | QueryAction | PythonAction | EnumBackfillAction
+type StepAction = DdlAction | QueryAction | PythonAction
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -354,7 +259,7 @@ class MigrationStep:
                 return d.sql
             case QueryAction(query=q):
                 return q.sql
-            case PythonAction() | EnumBackfillAction():
+            case PythonAction():
                 return None
             case _:
                 assert_never(self.action)

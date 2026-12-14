@@ -3,11 +3,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from pgdorm.migrate._catalog._models import (
-    FunctionSnapshot,
     IndexSnapshot,
     MigrationError,
     UnmanagedIndexSnapshot,
-    ViewSnapshot,
     normalize_sql_expr,
 )
 from pgdorm.migrate._catalog._pg_catalog import (
@@ -16,7 +14,6 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgDepend,
     PgExtension,
     PgNamespace,
-    PgProc,
 )
 from pgdorm.migrate._catalog._pooler import (
     as_int,
@@ -27,7 +24,7 @@ from pgdorm.migrate._catalog._pooler import (
     unmanaged_index_reason,
 )
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
-from pgdorm.query import ResultRow, func, not_exists, select
+from pgdorm.query import ResultRow, select
 from pgdorm.runtime import Pool, Transaction
 
 _FALSE = False
@@ -42,21 +39,6 @@ def build_ext_owner_map(
         for r in dep_rows
         if as_int(r[1]) in ext_name_by_oid
     }
-
-
-def filter_extension_rels(
-    raw_rels: Sequence[ResultRow], ext_owner_by_oid: Mapping[int, str]
-) -> tuple[list[ResultRow], tuple[tuple[str, str], ...]]:
-    ext_owned_tables = tuple(
-        sorted(
-            (str(name_raw), ext_owner_by_oid[as_int(oid_raw)])
-            for oid_raw, name_raw, kind_raw, is_part_raw, *_ in raw_rels
-            if as_int(oid_raw) in ext_owner_by_oid
-            and str(kind_raw) in ("r", "p")
-            and not bool(is_part_raw)
-        )
-    )
-    return [r for r in raw_rels if as_int(r[0]) not in ext_owner_by_oid], ext_owned_tables
 
 
 async def fetch_existing_schemas(
@@ -164,16 +146,13 @@ class CatalogDiscovery:
     rels: list[IntrospectedRel]
     ext_owners: dict[int, str]
     extensions: tuple[str, ...]
-    views: tuple[ViewSnapshot, ...]
-    functions: tuple[FunctionSnapshot, ...]
 
 
 async def fetch_schemas_rels_and_exts(
     conn: Pool | Transaction, schemas: Sequence[str]
 ) -> CatalogDiscovery:
-    """Pass 1: fetch namespaces, tables, views, routines, and extension owners in 1 RTT."""
+    """Pass 1: fetch namespaces, tables, and extension owners in 1 RTT."""
     schema_list = list(dict.fromkeys(schemas))
-    ext_proc_dep = PgDepend.alias("ext_proc_dep")
     async with catalog_pipeline(conn) as pipe:
         h_ns = pipe.add(
             select(PgNamespace)
@@ -199,40 +178,6 @@ async def fetch_schemas_rels_and_exts(
             )
             .order_by(PgNamespace.nspname.asc(), PgClass.relname.asc())
         )
-        h_views = pipe.add(
-            select(PgClass)
-            .columns(
-                PgClass.oid,
-                PgNamespace.nspname,
-                PgClass.relname,
-                PgClass.relkind,
-                func("pg_catalog.pg_get_viewdef", PgClass.oid),
-            )
-            .join(PgNamespace)
-            .where(PgNamespace.nspname.in_any(schema_list) & PgClass.relkind.in_any(["v", "m"]))
-            .order_by(PgNamespace.nspname.asc(), PgClass.relname.asc())
-        )
-        # Filter aggregates (`prokind = 'a'`) and extension routines before `pg_get_functiondef`.
-        h_procs = pipe.add(
-            select(PgProc)
-            .columns(
-                PgNamespace.nspname,
-                PgProc.proname,
-                func("pg_catalog.pg_get_function_identity_arguments", PgProc.oid),
-                func("pg_catalog.pg_get_functiondef", PgProc.oid),
-            )
-            .join(PgNamespace)
-            .where(
-                PgNamespace.nspname.in_any(schema_list)
-                & PgProc.prokind.in_any(["f", "p"])
-                & not_exists(
-                    select(ext_proc_dep).where(
-                        (ext_proc_dep.objid == PgProc.oid) & (ext_proc_dep.deptype == "e")
-                    )
-                )
-            )
-            .order_by(PgNamespace.nspname.asc(), PgProc.proname.asc(), PgProc.oid.asc())
-        )
         h_ext_deps = pipe.add(
             select(PgDepend)
             .columns(PgDepend.objid, PgDepend.refobjid)
@@ -257,37 +202,11 @@ async def fetch_schemas_rels_and_exts(
         )
         for r in h_rels.all()
     ]
-    views = tuple(
-        ViewSnapshot(
-            schema=str(r[1]),
-            name=str(r[2]),
-            materialized=(str(r[3]) == "m"),
-            definition=str(r[4] or ""),
-        )
-        for r in h_views.all()
-        if as_int(r[0]) not in ext_owners
-    )
-    functions = tuple(
-        sorted(
-            (
-                FunctionSnapshot(
-                    schema=str(r[0]),
-                    name=str(r[1]),
-                    identity_args=str(r[2] or ""),
-                    definition=str(r[3] or ""),
-                )
-                for r in h_procs.all()
-            ),
-            key=lambda fn: fn.key,
-        )
-    )
     return CatalogDiscovery(
         existing=existing,
         rels=rels,
         ext_owners=ext_owners,
         extensions=tuple(str(r[1]) for r in ext_rows),
-        views=views,
-        functions=functions,
     )
 
 
@@ -345,22 +264,3 @@ def index_rows_by_rel(
         if idx_oid not in con_idx_oids:
             idxs_by_rel[as_int(idx_row[0])].append(idx_row)
     return idxs_by_rel, nnd_by_idx_oid
-
-
-def classify_pg_types(
-    type_rows: Sequence[ResultRow], table_names: set[str], *, schema: str
-) -> tuple[list[int], dict[int, str], frozenset[str], frozenset[str]]:
-    enum_oids: list[int] = []
-    enum_names: dict[int, str] = {}
-    domains: set[str] = set()
-    composites: set[str] = set()
-    for toid_raw, tname_raw, tty_raw in type_rows:
-        toid_i, tname_s, tty_s = as_int(toid_raw), str(tname_raw), str(tty_raw)
-        if tty_s == "e":
-            enum_oids.append(toid_i)
-            enum_names[toid_i] = f"{schema}.{tname_s}"
-        elif tty_s == "d":
-            domains.add(tname_s)
-        elif tty_s == "c" and tname_s not in table_names and not tname_s.startswith("_"):
-            composites.add(tname_s)
-    return enum_oids, enum_names, frozenset(domains), frozenset(composites)

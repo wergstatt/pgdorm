@@ -8,14 +8,11 @@ from pgdorm.model import (
     AnyTable,
     Col,
     Index,
-    Jsonb,
-    JsonObject,
     Table,
     TableConstraint,
     TypeTable,
     col,
     fk,
-    identity,
     now,
     pk,
 )
@@ -31,7 +28,6 @@ class MigrationStatusType(TypeTable, schema=PGDORM_SCHEMA):
     RUNNING = 1
     APPLIED = 2
     FAILED = 3
-    ROLLED_BACK = 4
 
 
 class MigrationEventType(TypeTable, schema=PGDORM_SCHEMA):
@@ -39,9 +35,8 @@ class MigrationEventType(TypeTable, schema=PGDORM_SCHEMA):
     STEP_OK = 2
     STEP_FAIL = 3
     COMPLETE = 4
-    ROLLBACK = 5
-    BASELINE = 6
-    DRIFT = 7
+    BASELINE = 5
+    DRIFT = 6
 
 
 class HazardLevelType(TypeTable, schema=PGDORM_SCHEMA):
@@ -62,7 +57,7 @@ class LockModeType(TypeTable, schema=PGDORM_SCHEMA):
 class Migration(Table, schema=PGDORM_SCHEMA):
     """Persisted migration execution record in `_pgdorm.migration`."""
 
-    migration_id: Col[int] = pk(default=identity())
+    migration_id: Col[int] = pk()
     target_schema: Col[str] = col()
     version: Col[str] = col()
     parent_version: Col[str | None] = col(default=None)
@@ -70,8 +65,7 @@ class Migration(Table, schema=PGDORM_SCHEMA):
     migration_mode_type_id: Col[MigrationModeType]
     migration_status_type_id: Col[MigrationStatusType]
     checksum: Col[UUID] = col()
-    ops_json: Col[Jsonb[list[JsonObject]]] = col()
-    schema_snapshot: Col[Jsonb[JsonObject]] = col()
+    managed_schemas: Col[list[str] | None] = col(default=None)
     before_snapshot_hash: Col[str | None] = col(default=None)
     after_snapshot_hash: Col[str | None] = col(default=None)
     locked_by: Col[str | None] = col(default=None)
@@ -123,7 +117,7 @@ class Migration(Table, schema=PGDORM_SCHEMA):
 class MigrationStep(Table, schema=PGDORM_SCHEMA):
     """Persisted per-step DDL/Python execution row in `_pgdorm.migration_step`."""
 
-    migration_step_id: Col[int] = pk(default=identity())
+    migration_step_id: Col[int] = pk()
     migration_id: Col[int] = fk(Migration.migration_id, on_delete=OnDelete.CASCADE)
     step_index: Col[int] = col()
     op_kind: Col[str] = col()
@@ -141,7 +135,7 @@ class MigrationStep(Table, schema=PGDORM_SCHEMA):
 class MigrationEvent(Table, schema=PGDORM_SCHEMA):
     """Immutable append-only migration audit event in `_pgdorm.migration_event`."""
 
-    migration_event_id: Col[int] = pk(default=identity())
+    migration_event_id: Col[int] = pk()
     migration_id: Col[int] = fk(Migration.migration_id, on_delete=OnDelete.CASCADE)
     migration_event_type_id: Col[MigrationEventType]
     step_index: Col[int | None] = col(default=None)

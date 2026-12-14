@@ -10,7 +10,6 @@ from pgdorm._pgdorm import PostgresError, RustCompiledQuery, ddl_as_query
 from pgdorm.enums import ExtractField
 from pgdorm.migrate._catalog import (
     DdlAction,
-    EnumBackfillAction,
     LockPolicy,
     MigrationError,
     MigrationEventTypeEnum,
@@ -36,7 +35,7 @@ from pgdorm.migrate._exec._schema import (
     MigrationStepRecord,
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots
-from pgdorm.model import AnyTable, Expr, FrozenRegistry, Registry, RoutineSpec, case
+from pgdorm.model import AnyTable, Expr, FrozenRegistry, Registry, case
 from pgdorm.query import (
     Executable,
     InsertFromSelect,
@@ -50,7 +49,6 @@ from pgdorm.query import (
     select_expr,
 )
 from pgdorm.runtime import Pool, Transaction
-from pgdorm.view import View
 
 
 def type_tables(tables: Sequence[AnyTable]) -> tuple[AnyTable, ...]:
@@ -106,8 +104,6 @@ async def run_steps_committed(
                     # typing-boundary: atomic=True dispatches Transaction to PythonMigrationFn
                     tx_fn = typing_cast(Callable[[Transaction], Awaitable[None]], fn)
                     await tx_fn(tx)
-                case EnumBackfillAction():  # pragma: no cover - batched backfill runs outside tx
-                    raise MigrationError("Batched enum backfill cannot run inside a tx batch")
                 case _:
                     assert_never(step.action)
         batch.extend(tx._compile(row) for row in ledger)
@@ -229,7 +225,7 @@ _DEFAULT_LOCK_POLICY = LockPolicy()
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationPolicy:
-    """Shared execution, lock, hazard, and programmable-object policy for migration runners."""
+    """Shared execution, lock, and hazard policy for migration runners."""
 
     schemas: Sequence[str] | None = None
     online: bool = True
@@ -240,46 +236,14 @@ class MigrationPolicy:
     verify_checksums: bool = True
     allow_newer_migrations: bool = False
     ignore_tables: frozenset[str] = frozenset()
-    manage_objects: bool | None = None
-    views: Sequence[type[View]] = ()
-    routines: Sequence[RoutineSpec] = ()
-
-
-def should_manage_objects(
-    source: Sequence[AnyTable] | Registry | FrozenRegistry,
-    tables: Sequence[AnyTable],
-    views: Sequence[type[View]],
-    routines: Sequence[RoutineSpec],
-    *,
-    explicit: bool | None = None,
-) -> bool:
-    """Return True when programmable objects (views/routines/triggers) are managed closed-world."""
-    if explicit is not None:
-        return explicit
-    return (
-        isinstance(source, (Registry, FrozenRegistry))
-        or bool(views)
-        or bool(routines)
-        or any(getattr(t, "__pg_triggers__", ()) for t in tables)
-    )
 
 
 def unpack_table_source(
     tables: Sequence[AnyTable] | Registry | FrozenRegistry,
-    *,
-    views: Sequence[type[View]] = (),
-    routines: Sequence[RoutineSpec] = (),
-) -> tuple[tuple[AnyTable, ...], tuple[type[View], ...], tuple[RoutineSpec, ...]]:
+) -> tuple[AnyTable, ...]:
     if isinstance(tables, (Registry, FrozenRegistry)):
-        reg_views = tuple(v for v in tables.views if isinstance(v, type) and issubclass(v, View))
-        return (
-            tables.tables,
-            tuple(dict.fromkeys((*reg_views, *views))),
-            tuple(dict.fromkeys((*tables.routines, *routines))),
-        )
-    phys = tuple(t for t in tables if not issubclass(t, View))
-    inline_views = tuple(t for t in tables if issubclass(t, View))
-    return phys, tuple(dict.fromkeys((*inline_views, *views))), tuple(routines)
+        return tables.tables
+    return tuple(tables)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -294,9 +258,6 @@ class ManagedScope:
     tables: Sequence[AnyTable]
     schemas: Sequence[str] | None = None
     ignore_tables: frozenset[str] = frozenset()
-    views: Sequence[type[View]] = ()
-    routines: Sequence[RoutineSpec] = ()
-    manage_objects: bool = False
 
     @property
     def type_tables(self) -> tuple[AnyTable, ...]:
@@ -324,12 +285,7 @@ async def plan_with_snapshot(
             schemas=managed,
         )
     )
-    raw_desired = snapshot_from_tables(
-        *scope.tables,
-        views=scope.views,
-        routines=scope.routines,
-        schema=scope.target_schema,
-    )
+    raw_desired = snapshot_from_tables(*scope.tables, schema=scope.target_schema)
     await enforce_closed_world_fks(
         pool,
         managed,
@@ -340,23 +296,8 @@ async def plan_with_snapshot(
         pool, raw_desired, installed_extensions=frozenset(live.extensions)
     )
     exts = tuple(sorted(set(live.extensions) | set(canon_desired.extensions)))
-    if scope.manage_objects:
-        ops = diff_snapshots(live, raw_desired, canonical_desired=canon_desired)
-        after_snap = replace(canon_desired, extensions=exts)
-    else:
-        ops = diff_snapshots(
-            replace(live, functions=(), views=(), triggers=()),
-            replace(raw_desired, functions=(), views=(), triggers=()),
-            canonical_desired=replace(canon_desired, functions=(), views=(), triggers=()),
-        )
-        merged_fns = {f.key: f for f in (*live.functions, *canon_desired.functions)}
-        after_snap = replace(
-            canon_desired,
-            extensions=exts,
-            functions=tuple(sorted(merged_fns.values(), key=lambda f: f.key)),
-            views=live.views,
-            triggers=live.triggers,
-        )
+    ops = diff_snapshots(live, raw_desired, canonical_desired=canon_desired)
+    after_snap = replace(canon_desired, extensions=exts)
     return compile_plan(
         ops,
         schema=scope.target_schema,

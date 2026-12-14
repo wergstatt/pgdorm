@@ -100,23 +100,6 @@ class PgPartitionedTable(Table, schema="pg_catalog", read_only=True):
     partattrs: Col[list[Int2]] = col()
 
 
-class PgIndexes(Table, schema="pg_catalog", read_only=True):
-    """Read-only ORM model for `pg_catalog.pg_indexes`."""
-
-    schemaname: Col[str] = col()
-    tablename: Col[str] = col()
-    indexname: Col[str] = col()
-    indexdef: Col[str] = col()
-
-
-class PgTables(Table, schema="pg_catalog", read_only=True):
-    """Read-only ORM model for `pg_catalog.pg_tables`."""
-
-    schemaname: Col[str] = col()
-    tablename: Col[str] = col()
-    tableowner: Col[str] = col()
-
-
 class PgType(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_type`."""
 
@@ -124,56 +107,6 @@ class PgType(Table, schema="pg_catalog", read_only=True):
     typname: Col[str] = col()
     typnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
     typtype: Col[str] = col()
-    typbasetype: Col[int] = col()
-    typinput: Col[int] = col()
-    typoutput: Col[int] = col()
-    typreceive: Col[int] = col()
-    typsend: Col[int] = col()
-    typmodin: Col[int] = col()
-    typmodout: Col[int] = col()
-    typanalyze: Col[int] = col()
-    typsubscript: Col[int] = col()
-
-
-class PgEnum(Table, schema="pg_catalog", read_only=True):
-    """Read-only ORM model for `pg_catalog.pg_enum`."""
-
-    oid: Col[int] = pk()
-    enumtypid: Col[int] = fk(PgType.oid, on_delete=OnDelete.RESTRICT)
-    enumsortorder: Col[float] = col()
-    enumlabel: Col[str] = col()
-
-
-class PgProc(Table, schema="pg_catalog", read_only=True):
-    """Read-only ORM model for `pg_catalog.pg_proc`."""
-
-    oid: Col[int] = pk()
-    proname: Col[str] = col()
-    pronamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
-    prokind: Col[str] = col()
-    provolatile: Col[str] = col()
-    proisstrict: Col[bool] = col()
-    proretset: Col[bool] = col()
-    pronargs: Col[Int2] = col()
-    prorettype: Col[int] = col()
-    prosrc: Col[str] = col()
-
-
-class PgTrigger(Table, schema="pg_catalog", read_only=True):
-    """Read-only ORM model for `pg_catalog.pg_trigger`."""
-
-    oid: Col[int] = pk()
-    tgrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
-    tgname: Col[str] = col()
-    tgisinternal: Col[bool] = col()
-    tgfoid: Col[int] = fk(PgProc.oid, on_delete=OnDelete.RESTRICT)
-
-
-class PgInherits(Table, schema="pg_catalog", read_only=True):
-    """Read-only ORM model for `pg_catalog.pg_inherits`."""
-
-    inhrelid: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
-    inhparent: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
 
 
 class PgExtension(Table, schema="pg_catalog", read_only=True):
@@ -204,70 +137,12 @@ class PgRoles(Table, schema="pg_catalog", read_only=True):
     rolname: Col[str] = col()
 
 
-class PgRewrite(Table, schema="pg_catalog", read_only=True):
-    """Read-only ORM model for `pg_catalog.pg_rewrite`."""
-
-    oid: Col[int] = pk()
-    ev_class: Col[int] = fk(PgClass.oid, on_delete=OnDelete.RESTRICT)
-    rulename: Col[str] = col()
-
-
 class PgDepend(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_depend`."""
 
     classid: Col[int] = col()
-    objid: Col[int] = fk(PgRewrite.oid, on_delete=OnDelete.RESTRICT)
+    objid: Col[int] = col()
     refclassid: Col[int] = col()
     refobjid: Col[int] = col()
     refobjsubid: Col[Int4] = col()
     deptype: Col[str] = col()
-
-
-class PgSequences(Table, schema="pg_catalog", read_only=True):
-    """Read-only ORM model for `pg_catalog.pg_sequences`."""
-
-    schemaname: Col[str] = col()
-    sequencename: Col[str] = col()
-    data_type: Col[str] = col()
-    start_value: Col[int] = col()
-    min_value: Col[int] = col()
-    max_value: Col[int] = col()
-    increment_by: Col[int] = col()
-    cycle: Col[bool] = col()
-    cache_size: Col[int] = col()
-    last_value: Col[int | None] = col()
-
-
-class PgOperator(Table, schema="pg_catalog", read_only=True):
-    """Read-only ORM model for `pg_catalog.pg_operator`."""
-
-    oid: Col[int] = pk()
-    oprcode: Col[int] = col()
-
-
-class PgCast(Table, schema="pg_catalog", read_only=True):
-    """Read-only ORM model for `pg_catalog.pg_cast`."""
-
-    oid: Col[int] = pk()
-    castfunc: Col[int] = col()
-
-
-class PgAmproc(Table, schema="pg_catalog", read_only=True):
-    """Read-only ORM model for `pg_catalog.pg_amproc`."""
-
-    oid: Col[int] = pk()
-    amproc: Col[int] = col()
-
-
-class PgAggregate(Table, schema="pg_catalog", read_only=True):
-    """Read-only ORM model for `pg_catalog.pg_aggregate`."""
-
-    aggfnoid: Col[int] = pk()
-    aggtransfn: Col[int] = col()
-    aggfinalfn: Col[int] = col()
-    aggcombinefn: Col[int] = col()
-    aggserialfn: Col[int] = col()
-    aggdeserialfn: Col[int] = col()
-    aggmtransfn: Col[int] = col()
-    aggminvtransfn: Col[int] = col()
-    aggmfinalfn: Col[int] = col()
