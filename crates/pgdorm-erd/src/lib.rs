@@ -120,7 +120,13 @@ width=\"{total_w}\" height=\"{total_h}\" role=\"img\" aria-label=\"PostgreSQL Sc
 
     let fk_chips = render_fk_connectors(&mut svg, layout);
     render_fk_labels(&mut svg, &fk_chips);
-    render_legend(&mut svg, layout.content_w, layout.legend_y);
+    render_legend(
+        &mut svg,
+        layout.content_w,
+        layout.legend_y,
+        layout.legend_h,
+        &layout.legend_lines,
+    );
 
     svg.push_str("</svg>\n");
     svg
