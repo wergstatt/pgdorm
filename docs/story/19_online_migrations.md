@@ -1,7 +1,7 @@
 # Chapter 19 — Renovating While Open
 
 <!-- dorm:hero -->
-**Path 1 · Chapter 19** · 🕛 Launch Day · 12:00 · ⏱ 8 min read · 🥜🥜🥜🥜◌
+**Act IV · Chapter 19** · 🕛 Launch Day · 12:00 · ⏱ 8 min read · 🥜🥜🥜🥜◌
 
 `plan_migration()` · `sync_schema()` · `check_drift()` · `CONCURRENTLY` · `NOT VALID`
 
@@ -39,7 +39,7 @@ Here is canonical `Guest` from `examples/schema/__init__.py` alongside `V2.Guest
 <!-- dorm:schema Guest -->
 ```python title="examples/schema/ · Guest"
 class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
-    guest_id: Col[int] = pg.pk(default=pg.identity())
+    guest_id: Col[int] = pg.pk()
     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
     email: Col[Email] = pg.col(
         unique=True, comment="Primary contact email for booking confirmations."
@@ -616,5 +616,5 @@ COMMIT;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 8 · Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) | [Chapter 21 · Views, Functions & Triggers →](21_programmable_postgres.md) |
+| [← Chapter 18 · The Booking Desk API](18_web_api_and_telemetry.md) | [Epilogue →](epilogue.md) |
 <!-- /dorm:nav -->

@@ -1,6 +1,6 @@
 # `pgdorm` Test Suite
 
-Every claim `pgdorm` makes is a test: the SQL it emits, the round trips it needs, the query plans it chooses, the migrations it plans, and the examples in the docs. Nothing is mocked — the 4-tier verification pyramid (`unit`, `integration`, `docs`, and `typing` + `architecture`) runs against live PostgreSQL 18/19 and PgBouncer, shares one canonical Dormitory schema (`examples/schema/` via `tests/test_support/dorm.py`), and dogfoods Structural SQL AST Branch Coverage (`--pgdorm-sql-cov`, enforced at `>= 95%` by `sql-coverage-combine`) alongside 100% Python branch coverage and 4-crate cross-FFI Rust LLVM coverage.
+Every claim `pgdorm` makes is a test: the SQL it emits, the round trips it needs, the query plans it chooses, the migrations it plans, and the examples in the docs. Nothing is mocked — the 4-tier verification pyramid (`unit`, `integration`, `docs`, and `typing` + `architecture`) runs against live PostgreSQL 18/19 and PgBouncer, shares one canonical Dormitory schema (`examples/schema/` via `tests/test_support/dorm.py`), and dogfoods Structural SQL AST Branch Coverage (`--pgdorm-sql-cov`, enforced at `100%` by `sql-coverage-combine`) alongside 100% Python branch coverage and 6-crate cross-FFI Rust LLVM coverage.
 
 ## Running the tests
 
@@ -9,7 +9,7 @@ Every claim `pgdorm` makes is a test: the SQL it emits, the round trips it needs
 | Quick check, no database | `uv run --no-sync pytest -m "unit or typing or architecture" --snapshot-warn-unused` |
 | Live PostgreSQL integration + SQL AST branch coverage | `uv run --no-sync pytest -n 4 --pg=19 -m integration --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm` |
 | Tutorials & docs (`__wire__/` + `__probes__/` SQL) | `uv run --no-sync pytest -m docs` |
-| Full pre-push DAG (100% Py, `>= 95%` `sql-coverage-combine`, Rust LLVM) | `uv run --no-sync python tools/verify.py --stage pre-push` |
+| Full pre-push DAG (100% Py, `100%` `sql-coverage-combine`, Rust LLVM) | `uv run --no-sync python tools/verify.py --stage pre-push` |
 | Refresh this page | `uv run --no-sync pytest --update-readmes` |
 
 Tests that need PostgreSQL start a throwaway container on their own (pass `--pg=18,19` and `--pgbouncer` for the full server/pooler matrix).

@@ -79,7 +79,7 @@ Scaffold a starter `pgdorm` project layout (`pyproject.toml`, `<pkg>/models.py`,
 ### `doctor`
 
 <!-- dorm:cli-usage doctor -->
-Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Cloud & Managed Postgres](../guide/cloud-postgres.md) · [Quickstart](../guide/first-shift.md) · [Path 1 · Schema Evolution & Migrations](../migrations/index.md) · +2 more
+Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Cloud & Managed Postgres](../guide/cloud-postgres.md) · [Quickstart](../guide/first-shift.md) · [The Renovations Overview](../migrations/index.md)
 <!-- /dorm:cli-usage -->
 
 Probe live PostgreSQL compatibility without requiring `--app`. Checks server version (`>= 180000`), wire protocol capabilities, and optional write-path features.
@@ -98,7 +98,7 @@ Show the latest applied migration in `_pgdorm`, whether live `pg_catalog` has dr
 ### `drift`
 
 <!-- dorm:cli-usage drift -->
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · +5 more
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · [Assimilation](../assimilation/index.md) · +3 more
 <!-- /dorm:cli-usage -->
 
 Compare live `pg_catalog` against the last recorded `_pgdorm` snapshot. Exits with code `0` when clean or `2` when drift is detected.
@@ -157,7 +157,7 @@ Roll back applied migrations automatically (newest to oldest) using persisted `_
 ### `sql-cov`
 
 <!-- dorm:cli-usage sql-cov -->
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md) · [Quickstart](../guide/first-shift.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+Used in: [Quickstart](../guide/first-shift.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md) · [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:cli-usage -->
 
 Run a local PostgreSQL v3 loopback coverage proxy (`SqlCoverageProxy`) to measure structural SQL AST branch coverage for any PostgreSQL client (`libpq`, Go `pgx`, Rust `sqlx`, Python drivers, `psql`). Pass `-- <COMMAND> [ARGS...]` to wrap a command with `DATABASE_URL`, `PGHOST`, `PGPORT`, and `PGSSLMODE=disable` set, or omit `-- <COMMAND>` to run as a foreground daemon until `SIGINT`/`SIGTERM`.
@@ -191,7 +191,7 @@ Create an empty or data-backfill `pgm.Migration` skeleton (no DB connection requ
 ### `migration render`
 
 <!-- dorm:cli-usage migration render -->
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md) · [Path 1 · Schema Evolution & Migrations](../migrations/index.md)
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md) · [The Renovations Overview](../migrations/index.md)
 <!-- /dorm:cli-usage -->
 
 Render a tamper-sealed structural JSON manifest (default) or a code-defined Python `pgm.Migration` value from the current schema diff with an automatically generated UTC version (`YYYYMMDD_<6-char base-26 ms>`).
@@ -253,7 +253,7 @@ Verify that the on-disk canonical SQL object mirror matches live programmable ob
 ### `adopt audit`
 
 <!-- dorm:cli-usage adopt audit -->
-Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [House Rules & Error Fixes](../guide/house-rules-and-errors.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · +4 more
+Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [House Rules & Error Fixes](../guide/house-rules-and-errors.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · [Framework Differences](../assimilation/differences.md) · +4 more
 <!-- /dorm:cli-usage -->
 
 Audit a live PostgreSQL schema for assimilation readiness (works without `--app`). Reports unmanaged views, triggers, routines, enum types, and `TypeTable` candidates. Exits `0` if migratable or `3` if blockers exist.
@@ -263,7 +263,7 @@ Audit a live PostgreSQL schema for assimilation readiness (works without `--app`
 ### `adopt scaffold`
 
 <!-- dorm:cli-usage adopt scaffold -->
-Used in: [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [House Rules & Error Fixes](../guide/house-rules-and-errors.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · [Framework Differences](../assimilation/differences.md) · +3 more
+Used in: [House Rules & Error Fixes](../guide/house-rules-and-errors.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · [Framework Differences](../assimilation/differences.md) · [Field-Tested Patterns](../assimilation/field-patterns.md) · +3 more
 <!-- /dorm:cli-usage -->
 
 Introspect a live PostgreSQL schema and generate `pgdorm` `Table` models plus an `AdoptionMap` (works without `--app`).
@@ -279,7 +279,7 @@ Introspect a live PostgreSQL schema and generate `pgdorm` `Table` models plus an
 ### `adopt plan`
 
 <!-- dorm:cli-usage adopt plan -->
-Used in: [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [House Rules & Error Fixes](../guide/house-rules-and-errors.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · [Framework Differences](../assimilation/differences.md) · +2 more
+Used in: [House Rules & Error Fixes](../guide/house-rules-and-errors.md) · [Deal Breakers & Matrix](../assimilation/deal-breakers.md) · [Framework Differences](../assimilation/differences.md) · [Field-Tested Patterns](../assimilation/field-patterns.md) · +2 more
 <!-- /dorm:cli-usage -->
 
 Validate an `AdoptionMap` against live `pg_catalog` and dry-run the phased assimilation plan with downstream object impact warnings.

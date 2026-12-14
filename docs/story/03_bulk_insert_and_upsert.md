@@ -1,7 +1,7 @@
 # Chapter 3 — The 01:00 Herd
 
 <!-- dorm:hero -->
-**Foundation · Chapter 3** · 🕛 Night 1 · 01:00 · ⏱ 9 min read · 🥜🥜◌◌◌
+**Act I · Chapter 3** · 🕛 Night 1 · 01:00 · ⏱ 9 min read · 🥜🥜◌◌◌
 
 `insert_many()` · `UNNEST WITH ORDINALITY` · `in_any() → = ANY($1)` · `on_conflict_do_update()`
 

@@ -1,7 +1,7 @@
 # Field Note 5 — Straight From the Wire (Slot Hydration, JSON Modes & Concierge Search)
 
 <!-- dorm:hero -->
-**Field Notes · Design & Internals** · 🕛 Post-Launch · 17:00 · ⏱ 5 min read · 🥜🥜🥜🥜◌
+**Queries, Joins & Hydration** · 🕛 Post-Launch · 17:00 · ⏱ 5 min read · 🥜🥜🥜🥜◌
 
 `Direct Slot Hydration` · `pool.json(mode="client"|"server")` · `copy_to_arrow()` · `ts_match() & jsonb_path_exists()` · `INSERT ... SELECT`
 

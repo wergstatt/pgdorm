@@ -1,7 +1,7 @@
 # Chapter 9 — The Endless Guest List
 
 <!-- dorm:hero -->
-**Path 4 · Chapter 9** · 🕛 Month 2 · 20:15 · ⏱ 6 min read · 🥜🥜🥜◌◌
+**Act III · Chapter 9** · 🕛 Month 2 · 20:15 · ⏱ 6 min read · 🥜🥜🥜◌◌
 
 `seek_after()` · `keyset pagination` · `explain()` · `Select.include()`
 
@@ -213,5 +213,5 @@ WHERE dormitory.code = $1
 
 | Previous | Next |
 | :--- | ---: |
-| [← Path 4 · High-Throughput Wire, Queries & Analytics](act3/index.md) | [Chapter 10 · Harbour Wi-Fi →](10_pipelining_prepared_stream.md) |
+| [← Act III · High-Throughput Wire, Queries & Analytics](act3/index.md) | [Chapter 10 · Harbour Wi-Fi →](10_pipelining_prepared_stream.md) |
 <!-- /dorm:nav -->

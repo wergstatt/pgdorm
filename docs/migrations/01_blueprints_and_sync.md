@@ -1,7 +1,7 @@
 # Chapter 1 — Opening the Blueprints
 
 <!-- dorm:hero -->
-**Path 1 · Chapter 1** · 🕛 Year 2 · Spring · 08:30 · ⏱ 12 min read · 🥜🥜◌◌◌
+**Renovations · Act I · Chapter 1** · 🕛 Year 2 · Spring · 08:30 · ⏱ 12 min read · 🥜🥜◌◌◌
 
 `baseline_schema()` · `plan_migration()` · `sync_schema()` · `check_drift()` · `PgClass / _pgdorm`
 
@@ -46,7 +46,7 @@ From that point on, your normal loop is simply: edit a model in `models.py`, run
 <!-- dorm:schema Dormitory -->
 ```python title="examples/schema/ · Dormitory"
 class Dormitory(CoreTable):
-    dormitory_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.pk()
     region_id: Col[int | None] = pg.fk(Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
@@ -72,9 +72,10 @@ Edit `Dormitory` in place to add `quiet_hours`, and add a new `MaintenanceNote` 
 <!-- dorm:schema-diff mig_blueprints_and_sync#AfterAdd.Dormitory -->
 ```diff title="models.py · Dormitory"
 -class Dormitory(CoreTable):
-+class Dormitory(pg.Table, schema="core"):
-     dormitory_id: Col[int] = pg.pk(default=pg.identity())
+-    dormitory_id: Col[int] = pg.pk()
 -    region_id: Col[int | None] = pg.fk(Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
++class Dormitory(pg.Table, schema="core"):
++    dormitory_id: Col[int] = pg.pk(default=pg.identity())
 +    region_id: Col[int | None] = pg.fk(
 +        Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL
 +    )

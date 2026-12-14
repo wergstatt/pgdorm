@@ -1,7 +1,7 @@
 # Chapter 2 — Knocking Down Walls Safely
 
 <!-- dorm:hero -->
-**Path 1 · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 13 min read · 🥜🥜🥜◌◌
+**Renovations · Act I · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 13 min read · 🥜🥜🥜◌◌
 
 `LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID` · `view_dependency`
 
@@ -57,8 +57,9 @@ Edit `Room` in place to widen `number` from `Code` (`VARCHAR(8)`) to `str` (`TEX
 <!-- dorm:schema-diff mig_online_ddl_and_hazards#OnlineHardened.Room -->
 ```diff title="models.py · Room"
 -class Room(OpsTable):
+-    room_id: Col[int] = pg.pk()
 +class Room(pg.Table, schema="ops"):
-     room_id: Col[int] = pg.pk(default=pg.identity())
++    room_id: Col[int] = pg.pk(default=pg.identity())
      dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
 -    number: Col[Code]
 +    number: Col[str]

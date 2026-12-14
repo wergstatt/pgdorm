@@ -1,7 +1,7 @@
 # Field Note 3 — One Trip Through Seven Tables
 
 <!-- dorm:hero -->
-**Field Notes · Design & Internals** · 🕛 Post-Launch · 15:40 · ⏱ 8 min read · 🥜🥜🥜🥜◌
+**Queries, Joins & Hydration** · 🕛 Post-Launch · 15:40 · ⏱ 8 min read · 🥜🥜🥜🥜◌
 
 `Select.into()` · `LEFT JOIN SubDto | None` · `split_load()` · `pool.json()` · `__slots__`
 
@@ -250,5 +250,5 @@ ORDER BY reference_code ASC;
 
 | Previous | Next |
 | :--- | ---: |
-| [← 2 · TypeTable vs. ENUM Evolution](field_notes_type_tables_and_enums.md) | [4 · Legacy Assimilation →](field_notes_legacy_assimilation.md) |
+| [← Views, Functions & Triggers](21_programmable_postgres.md) | [Wire Hydration & JSON Modes →](field_notes_wire_and_json.md) |
 <!-- /dorm:nav -->

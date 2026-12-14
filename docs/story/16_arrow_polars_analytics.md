@@ -1,7 +1,7 @@
 # Chapter 16 — The Polar Bears Arrive
 
 <!-- dorm:hero -->
-**Path 5 · Chapter 16** · 🕛 Month 6 · 07:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
+**Act IV · Chapter 16** · 🕛 Month 6 · 07:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
 `copy_from_arrow()` · `on_error="ignore"` · `pool.arrow()` · `copy_to_arrow()`
 
@@ -245,5 +245,5 @@ ORDER BY scanned_at ASC
 
 | Previous | Next |
 | :--- | ---: |
-| [← Path 5 · Zero-Copy Arrow, Lakehouse & Web APIs](act4/index.md) | [Chapter 17 · ETL, Lakehouse & Reverse ETL →](17_arrow_duckdb_lakehouse.md) |
+| [← Act IV · Zero-Copy Arrow, Lakehouse, APIs & Online Evolution](act4/index.md) | [Chapter 17 · ETL, Lakehouse & Reverse ETL →](17_arrow_duckdb_lakehouse.md) |
 <!-- /dorm:nav -->

@@ -1,7 +1,7 @@
 # Chapter 1 — First Check-In
 
 <!-- dorm:hero -->
-**Foundation · Chapter 1** · 🕛 Night 1 · 00:05 · ⏱ 7 min read · 🥜◌◌◌◌
+**Act I · Chapter 1** · 🕛 Night 1 · 00:05 · ⏱ 7 min read · 🥜◌◌◌◌
 
 `create_all()` · `insert().returning()` · `one_or_none()` · `update().set()` · `delete()`
 
@@ -236,5 +236,5 @@ WHERE guest_id = $1;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Foundation · The First Night](act1/index.md) | [Chapter 2 · Partial Updates & Guardrails →](02_patch_and_returning.md) |
+| [← Act I · The First Night](act1/index.md) | [Chapter 2 · Partial Updates & Guardrails →](02_patch_and_returning.md) |
 <!-- /dorm:nav -->

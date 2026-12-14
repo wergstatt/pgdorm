@@ -1,7 +1,7 @@
 # Chapter 7 — Payments & Chores
 
 <!-- dorm:hero -->
-**Path 3 · Chapter 7** · 🕛 Week 2 · Saturday 09:30 · ⏱ 13 min read · 🥜🥜🥜◌◌
+**Act II · Chapter 7** · 🕛 Week 2 · Saturday 09:30 · ⏱ 13 min read · 🥜🥜🥜◌◌
 
 `discriminator()` · `single-table inheritance` · `class-table inheritance` · `polymorphic loads`
 
@@ -41,7 +41,7 @@ Look at how both hierarchies are declared in [`examples/schema/__init__.py`](../
 <!-- dorm:schema Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask -->
 ```python title="examples/schema/ · Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
 class Payment(DeskTable):
-    payment_id: Col[int] = pg.pk(default=pg.identity())
+    payment_id: Col[int] = pg.pk()
     payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Money]
@@ -61,7 +61,7 @@ class VoucherPayment(Payment, variant=PaymentMethodType.VOUCHER):
 
 
 class Task(OpsTable):
-    task_id: Col[int] = pg.pk(default=pg.identity())
+    task_id: Col[int] = pg.pk()
     task_kind_type_id: Col[TaskKindType] = pg.discriminator(TaskKindType)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: Col[str]
@@ -258,7 +258,7 @@ Not every hierarchy is a set of mutually exclusive kinds. A mammoth-sized mud ba
 class RoomFixture(OpsTable):
     """Open class-table inheritance: one fixture may play several roles (bath and shower)."""
 
-    room_fixture_id: Col[int] = pg.pk(default=pg.identity())
+    room_fixture_id: Col[int] = pg.pk()
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     installed_on: Col[date]
 

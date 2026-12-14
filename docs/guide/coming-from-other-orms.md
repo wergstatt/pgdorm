@@ -113,5 +113,5 @@ Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/
 
 | Previous | Next |
 | :--- | ---: |
-| [← SQL Branch Coverage](sql-branch-coverage.md) | [House Rules & Error Fixes →](house-rules-and-errors.md) |
+| [← Deal Breakers & Matrix](../assimilation/deal-breakers.md) | [Unit of Work & Identity Map →](../story/field_notes_uow_and_identity_map.md) |
 <!-- /dorm:nav -->

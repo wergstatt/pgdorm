@@ -1,7 +1,7 @@
 # Chapter 10 — Harbour Wi-Fi
 
 <!-- dorm:hero -->
-**Path 4 · Chapter 10** · 🕛 Month 2 · 07:45 · ⏱ 7 min read · 🥜🥜🥜🥜◌
+**Act III · Chapter 10** · 🕛 Month 2 · 07:45 · ⏱ 7 min read · 🥜🥜🥜🥜◌
 
 `pipeline()` · `currval()` · `pg.prepare()` · `read_only()` · `stream()`
 

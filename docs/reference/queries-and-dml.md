@@ -58,7 +58,7 @@ def select_expr[T1: PgValue](first: ProjectableExpr[T1], /) -> Select[tuple[T1]]
 def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]: ...
 ```
 
-Used in: [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +3 more
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · +3 more
 <!-- /dorm:sig -->
 
 Starts a table-less `SELECT <expr>, ...` query (e.g., `select_expr(now())` or scalar function calls), returning `ResultRow` instances.
@@ -827,7 +827,7 @@ References `EXCLUDED.<column>` inside `Insert.on_conflict_do_update(...)` and `I
 def old[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
 <!-- /dorm:sig -->
 
 References `OLD.<column>` inside `Update.returning(...)`, `Delete.returning(...)`, or `Merge.returning(...)`. See [Patch & Returning](../story/02_patch_and_returning.md).
@@ -839,7 +839,7 @@ References `OLD.<column>` inside `Update.returning(...)`, `Delete.returning(...)
 def new[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
 <!-- /dorm:sig -->
 
 References `NEW.<column>` inside `Insert.returning(...)`, `Update.returning(...)`, or `Merge.returning(...)`.
@@ -896,7 +896,7 @@ def cte(
 ) -> WriteCte: ...
 ```
 
-Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Defines a named Common Table Expression (`WITH <name> AS [NOT] MATERIALIZED (...)`). Returns `WriteCte` when wrapping a DML statement (`Insert`/`Update`/`Delete`/`Merge`), or `Cte` for read queries.
@@ -996,7 +996,7 @@ def with_[RetT](
 ) -> WriteWithQuery[RetT]: ...
 ```
 
-Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Attaches one or more CTEs to a main query. Returns `WithQuery[RetT]` (a `ReadQuery`) when all CTEs and `query` are read-only, or `WriteWithQuery[RetT]` (an `Executable`) when any CTE or `query` writes.
@@ -1038,7 +1038,7 @@ Data-modifying `WITH ...` query accepted by `Pool` and `Transaction` (statically
 def lateral(subquery: SelectSubquery, *, alias: str) -> LateralSubquery: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Wraps a correlated `Select` as a `LATERAL (...) AS <alias>` join source.
@@ -1240,7 +1240,7 @@ def compile(
 ) -> CompiledQuery: ...
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md) · +2 more
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md) · +2 more
 <!-- /dorm:sig -->
 
 Compiles any `Executable` query or DML builder in Rust without a database connection and returns its canonical `CompiledQuery`.
@@ -1378,7 +1378,7 @@ Base type for read-only queries (`Select`, `SetOp`, `WithQuery`, `ReadBoundQuery
 type ResultRow = tuple[PgValue, ...]
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Lightweight projected row returned by `.columns(...)`, `select_expr(...)`, and custom `RETURNING` projections. Supports both positional indexing and attribute/key access.
@@ -1390,7 +1390,7 @@ Lightweight projected row returned by `.columns(...)`, `select_expr(...)`, and c
 def currval(col: Col[int]) -> int: ...
 ```
 
-Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Prepared Queries](../guide/prepared-queries.md) · [1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
+Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Prepared Queries](../guide/prepared-queries.md) · [Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
 <!-- /dorm:sig -->
 
 References PostgreSQL `currval(pg_get_serial_sequence(...))` for an identity/serial column within a pipelined transaction.

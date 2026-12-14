@@ -1,7 +1,7 @@
 # Chapter 18 — The Booking Desk API
 
 <!-- dorm:hero -->
-**Path 5 · Chapter 18** · 🕛 Launch Day · 08:00 · ⏱ 11 min read · 🥜🥜◌◌◌
+**Act IV · Chapter 18** · 🕛 Launch Day · 08:00 · ⏱ 11 min read · 🥜🥜◌◌◌
 
 `pg.Create[T]` · `pg.Patch[T]` · `pool.json()` · `pool.stats()` · `.tag()`
 
@@ -422,5 +422,5 @@ WHERE email = $1;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 17 · ETL, Lakehouse & Reverse ETL](17_arrow_duckdb_lakehouse.md) | [Chapter 20 · Moby's Test Lab →](20_testing_your_app.md) |
+| [← Chapter 17 · ETL, Lakehouse & Reverse ETL](17_arrow_duckdb_lakehouse.md) | [Chapter 19 · Renovating While Open →](19_online_migrations.md) |
 <!-- /dorm:nav -->

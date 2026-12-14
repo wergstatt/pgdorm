@@ -125,7 +125,7 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
 
 <!-- dorm:wire cookbook_operational_doctor_and_types -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 24 statements in 16 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 26 statements in 18 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -211,11 +211,23 @@ RETURNING door_gateway_id, dormitory_id, badge_code, mac_address;
 -- → 1 row
 
 -- ── round trip 15 ──
+INSERT INTO ops.room_availability (room_id, available_on, is_available)
+VALUES ($1, $2, $3)
+RETURNING room_availability_id, room_id, available_on, is_available;
+-- → 1 row
+
+-- ── round trip 16 ──
+SELECT room_availability_id, room_id, available_on, is_available
+FROM ops.room_availability
+WHERE room_availability_id = $1;
+-- → 1 row
+
+-- ── round trip 17 ──
 INSERT INTO ops.door_gateway (dormitory_id, badge_code, mac_address)
 VALUES ($1, $2, $3);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23502
 
--- ── round trip 16 ──
+-- ── round trip 18 ──
 SELECT room_id, dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service
 FROM ops.room
 ORDER BY room_id ASC;

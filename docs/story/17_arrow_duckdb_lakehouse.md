@@ -1,7 +1,7 @@
 # Chapter 17 — ETL, Lakehouse & Reverse ETL
 
 <!-- dorm:hero -->
-**Path 5 · Chapter 17** · 🕛 Month 6 · Tuesday 10:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
+**Act IV · Chapter 17** · 🕛 Month 6 · Tuesday 10:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
 `__arrow_c_stream__` · `ETL / EtLT` · `Reverse ETL` · `DuckDB & Parquet`
 

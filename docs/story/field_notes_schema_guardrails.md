@@ -1,7 +1,7 @@
 # Field Note 7 — Seatbelts On (Schema Guardrails & Null-Safe Uniqueness)
 
 <!-- dorm:hero -->
-**Field Notes · Design & Internals** · 🕛 Post-Launch · 18:15 · ⏱ 5 min read · 🥜🥜🥜◌◌
+**Models, Types & Guardrails** · 🕛 Post-Launch · 18:15 · ⏱ 5 min read · 🥜🥜🥜◌◌
 
 `UniqueNulls` · `on_delete` · `Multi-role TypeTable FKs` · `Topological create_all/drop_all` · `Default-only INSERT`
 
@@ -138,5 +138,5 @@ async def enforce_null_safe_uniqueness_and_drop(pool: pg.Pool) -> None:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 6 · Search, JSONPath & DML](field_notes_search_json_and_dml.md) | [8 · Semi-Joins & Anti-Joins →](field_notes_semi_and_anti_joins.md) |
+| [← TypeTable vs. ENUM Evolution](field_notes_type_tables_and_enums.md) | [Views, Functions & Triggers →](21_programmable_postgres.md) |
 <!-- /dorm:nav -->

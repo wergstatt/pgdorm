@@ -471,5 +471,5 @@ Every case automatically seeds an isolated PostgreSQL schema via `psql`, runs `a
 
 | Previous | Next |
 | :--- | ---: |
-| [← Porting Existing Apps](../guide/porting-existing-apps.md) | [Benchmarks →](../benchmarks/index.md) |
+| [← Porting Existing Apps](../guide/porting-existing-apps.md) | [Coming From Another ORM? →](../guide/coming-from-other-orms.md) |
 <!-- /dorm:nav -->

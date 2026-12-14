@@ -639,7 +639,7 @@ class SplitRelation[ChildT: Table = Table]:
     unfiltered_reason: str | None = None
 ```
 
-Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [3 · Nested Hydration & Graphs](../story/field_notes_nested_hydration.md)
+Used in: [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Nested Hydration & Graphs](../story/field_notes_nested_hydration.md)
 <!-- /dorm:sig -->
 
 Descriptor defining a child relation for `Pool.split_load(...)`.
@@ -891,7 +891,7 @@ async def refresh(
 ) -> None: ...
 ```
 
-Used in: [Ch. 21 — Views, Functions & Triggers](../story/21_programmable_postgres.md) · [Cookbook · Disputed Folio Archival](../cookbook/disputed_folio_archival.md)
+Used in: [Cookbook · Disputed Folio Archival](../cookbook/disputed_folio_archival.md) · [Views, Functions & Triggers](../story/21_programmable_postgres.md)
 <!-- /dorm:sig -->
 
 Refresh a `MaterializedView` (`REFRESH MATERIALIZED VIEW [CONCURRENTLY] ...`).

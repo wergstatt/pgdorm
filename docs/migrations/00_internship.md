@@ -1,7 +1,7 @@
 # Chapter 0 — The Internship
 
 <!-- dorm:hero -->
-**Path 1 · Chapter 0** · 🕛 Year 2 · Spring · 07:45 · ⏱ 3 min read · 🥜◌◌◌◌
+**Renovations · Act I · Chapter 0** · 🕛 Year 2 · Spring · 07:45 · ⏱ 3 min read · 🥜◌◌◌◌
 
 `plan_migration()` · `sync_schema()` · `migration_history()` · `to_svg_erd(focus=…)`
 
@@ -34,22 +34,15 @@ Every schema starts somewhere. The Dormitory starts with `Region`, which points 
 <!-- dorm:schema Region -->
 ```python title="examples/schema/ · Region"
 class Region(CoreTable):
-    region_id: Col[int] = pg.pk(default=pg.identity())
+    region_id: Col[int] = pg.pk()
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
-    parent_region_id: Col[int | None] = pg.col(default=None)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.ForeignKey(
-                local_refs=(cls.parent_region_id,),
-                ref_cols=(cls.region_id,),
-                on_delete=pg.enums.OnDelete.SET_NULL,
-                deferrable=True,
-                initially_deferred=True,
-            ),
-        )
+    parent_region_id: Col[int | None] = pg.self_fk(
+        on_delete=pg.enums.OnDelete.SET_NULL,
+        deferrable=True,
+        initially_deferred=True,
+        default=None,
+    )
 ```
 <!-- /dorm:schema -->
 
@@ -344,5 +337,5 @@ ORDER BY tgrelid ASC, tgname ASC;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Path 1 · Schema Evolution & Migrations](index.md) | [Chapter 1 · Opening the Blueprints →](01_blueprints_and_sync.md) |
+| [← The Renovations Overview](index.md) | [Chapter 1 · Opening the Blueprints →](01_blueprints_and_sync.md) |
 <!-- /dorm:nav -->

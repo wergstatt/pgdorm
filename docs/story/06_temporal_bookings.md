@@ -1,7 +1,7 @@
 # Chapter 6 — No Double Bookings
 
 <!-- dorm:hero -->
-**Path 3 · Chapter 6** · 🕛 Week 2 · Friday 22:10 · ⏱ 10 min read · 🥜🥜🥜◌◌
+**Act II · Chapter 6** · 🕛 Week 2 · Friday 22:10 · ⏱ 10 min read · 🥜🥜🥜◌◌
 
 `TemporalPrimaryKey` · `WITHOUT OVERLAPS` · `Range[date]` · `ExclusionViolationError`
 
@@ -53,7 +53,7 @@ class RoomAssignment(DeskTable):
 
 
 class Rate(DeskTable):
-    rate_id: Col[int] = pg.pk(default=pg.identity())
+    rate_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_category_type_id: Col[RoomCategory]
     valid_during: Col[Range[date]]

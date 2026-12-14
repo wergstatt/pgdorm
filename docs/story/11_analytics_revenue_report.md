@@ -1,7 +1,7 @@
 # Chapter 11 — The Morning Revenue Digest
 
 <!-- dorm:hero -->
-**Path 4 · Chapter 11** · 🕛 Month 2 · 06:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
+**Act III · Chapter 11** · 🕛 Month 2 · 06:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
 `FILTER (WHERE …)` · `ROLLUP` · `grouping()` · `window frames` · `qualify()`
 

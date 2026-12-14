@@ -41,7 +41,7 @@ class _Users(
 <!-- dorm:schema BookingGuest -->
 ```python title="examples/schema/ · BookingGuest"
 class BookingGuest(DeskTable):
-    booking_guest_id: Col[int] = pg.pk(default=pg.identity())
+    booking_guest_id: Col[int] = pg.pk()
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
 
@@ -67,22 +67,15 @@ class _Guest(pg.Table, schema="public"):
 <!-- dorm:schema Region -->
 ```python title="examples/schema/ · Region"
 class Region(CoreTable):
-    region_id: Col[int] = pg.pk(default=pg.identity())
+    region_id: Col[int] = pg.pk()
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
-    parent_region_id: Col[int | None] = pg.col(default=None)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.ForeignKey(
-                local_refs=(cls.parent_region_id,),
-                ref_cols=(cls.region_id,),
-                on_delete=pg.enums.OnDelete.SET_NULL,
-                deferrable=True,
-                initially_deferred=True,
-            ),
-        )
+    parent_region_id: Col[int | None] = pg.self_fk(
+        on_delete=pg.enums.OnDelete.SET_NULL,
+        deferrable=True,
+        initially_deferred=True,
+        default=None,
+    )
 ```
 <!-- /dorm:schema -->
 
@@ -128,7 +121,7 @@ class _Payment(pg.Table, schema="public"):
 <!-- dorm:schema Payment -->
 ```python title="examples/schema/ · Payment"
 class Payment(DeskTable):
-    payment_id: Col[int] = pg.pk(default=pg.identity())
+    payment_id: Col[int] = pg.pk()
     payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Money]

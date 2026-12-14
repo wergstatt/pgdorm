@@ -262,7 +262,7 @@ def tuple_(
 ) -> Expr[tuple[PgValue, ...]]: ...
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Builds a SQL row-value tuple `(a, b, ...)` for keyset pagination comparisons (`tuple_(Booking.created_at, Booking.booking_id) > (last_ts, last_id)`). See [Keyset Pagination & Plans](../story/09_keyset_pagination_plans.md).
@@ -278,7 +278,7 @@ def and_(first: Expr[bool], /, *rest: Expr[bool] | None) -> Expr[bool]: ...
 def and_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Combines boolean expressions with SQL `AND`.
@@ -294,7 +294,7 @@ def or_(first: Expr[bool], /, *rest: Expr[bool] | None) -> Expr[bool]: ...
 def or_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Combines boolean expressions with SQL `OR`.
@@ -483,7 +483,7 @@ def string_agg(
 ) -> Expr[str | None]: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `string_agg([DISTINCT] <expr>, <sep> [ORDER BY ...]) [FILTER (WHERE ...)]`.
@@ -543,7 +543,7 @@ def percentile_cont(
 ) -> Expr[float | None]: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits the ordered-set aggregate `percentile_cont(<fraction>) WITHIN GROUP (ORDER BY ...)`.
@@ -634,7 +634,7 @@ Structured grouping-set specification returned by `rollup(...)`, `cube(...)`, an
 def row_number() -> Expr[int]: ...
 ```
 
-Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `row_number()`. Chain with `.over(...)`.
@@ -801,7 +801,7 @@ Constructs a `GROUPS BETWEEN <start> AND <end>` window frame.
 def to_tsvector(document: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [5 · Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
 <!-- /dorm:sig -->
 
 Emits `to_tsvector([<config>, ]<document>)`.
@@ -823,7 +823,7 @@ Emits `to_tsquery([<config>, ]<query>)`.
 def plainto_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `plainto_tsquery([<config>, ]<query>)`.
@@ -835,7 +835,7 @@ Emits `plainto_tsquery([<config>, ]<query>)`.
 def phraseto_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `phraseto_tsquery([<config>, ]<query>)`.
@@ -847,7 +847,7 @@ Emits `phraseto_tsquery([<config>, ]<query>)`.
 def websearch_to_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [5 · Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
 <!-- /dorm:sig -->
 
 Emits `websearch_to_tsquery([<config>, ]<query>)`.
@@ -859,7 +859,7 @@ Emits `websearch_to_tsquery([<config>, ]<query>)`.
 def ts_rank(vector: ExprArg, query: ExprArg) -> Expr[float]: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [5 · Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
 <!-- /dorm:sig -->
 
 Emits `ts_rank(<vector>, <query>)`.
@@ -871,7 +871,7 @@ Emits `ts_rank(<vector>, <query>)`.
 def ts_rank_cd(vector: ExprArg, query: ExprArg) -> Expr[float]: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `ts_rank_cd(<vector>, <query>)` (cover-density ranking).
@@ -893,7 +893,7 @@ def jsonb_path_exists(
 ) -> Expr[bool]: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [5 · Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md) · [Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md)
 <!-- /dorm:sig -->
 
 Emits `jsonb_path_exists(<target>, <path>[, <vars>[, <silent>]])`.
@@ -911,7 +911,7 @@ def jsonb_path_match(
 ) -> Expr[bool]: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `jsonb_path_match(<target>, <path>[, <vars>[, <silent>]])`.
@@ -929,7 +929,7 @@ def jsonb_path_query_array(
 ) -> Expr[list[JsonValue]]: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `jsonb_path_query_array(<target>, <path>[, <vars>[, <silent>]])`.
@@ -947,7 +947,7 @@ def jsonb_path_query_first(
 ) -> Expr[JsonValue | None]: ...
 ```
 
-Used in: [6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `jsonb_path_query_first(<target>, <path>[, <vars>[, <silent>]])`.

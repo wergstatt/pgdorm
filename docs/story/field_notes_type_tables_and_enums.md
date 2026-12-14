@@ -1,7 +1,7 @@
 # Field Note 2 — The Retired Room Category
 
 <!-- dorm:hero -->
-**Field Notes · Design & Internals** · 🕛 Post-Launch · 15:10 · ⏱ 7 min read · 🥜🥜🥜◌◌
+**Models, Types & Guardrails** · 🕛 Post-Launch · 15:10 · ⏱ 7 min read · 🥜🥜🥜◌◌
 
 `TypeTable` · `SyncTypeTable` · `LockMode.NONE` · `RESTRICT 23001` · `assimilate_enums`
 
@@ -434,5 +434,5 @@ WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2;
 
 | Previous | Next |
 | :--- | ---: |
-| [← 1 · Unit of Work & Identity Map](field_notes_uow_and_identity_map.md) | [3 · Nested Hydration & Graphs →](field_notes_nested_hydration.md) |
+| [← Building Libraries on pgdorm](../guide/library-authors.md) | [Schema Guardrails & UniqueNulls →](field_notes_schema_guardrails.md) |
 <!-- /dorm:nav -->

@@ -1,7 +1,7 @@
 # Chapter 5 — Group Bookings & Folios
 
 <!-- dorm:hero -->
-**Path 3 · Chapter 5** · 🕛 Week 2 · Monday 21:00 · ⏱ 10 min read · 🥜🥜🥜◌◌
+**Act II · Chapter 5** · 🕛 Week 2 · Monday 21:00 · ⏱ 10 min read · 🥜🥜🥜◌◌
 
 `JOIN … USING` · `JoinLintError` · `link tables` · `split_load()`
 
@@ -316,5 +316,5 @@ ORDER BY charge.charge_id ASC;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Path 3 · Relational Modeling, Concurrency & Queues](act2/index.md) | [Chapter 6 · No Double Bookings →](06_temporal_bookings.md) |
+| [← Act II · Relational Modeling, Concurrency & Queues](act2/index.md) | [Chapter 6 · No Double Bookings →](06_temporal_bookings.md) |
 <!-- /dorm:nav -->
