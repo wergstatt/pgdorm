@@ -214,13 +214,31 @@ def test_components_helpers() -> None:
 def test_story_registry_and_cast_invariants() -> None:
     paths = [p.path for p in story.PAGES]
     assert len(paths) == len(set(paths)), "Duplicate page paths in story.PAGES"
+    assert story.SECTIONS == (
+        "Home",
+        "Get Started",
+        "Feature Guides",
+        "The Story",
+        "Cookbook",
+        "Benchmarks",
+        "Assimilation",
+        "Reference",
+    )
     chs = story.chapters()
-    assert len(chs) == 30
-    assert {c.chapter for c in chs} >= set(range(22))
+    assert len(chs) == 19
+    assert [c.chapter for c in chs] == list(range(1, 20))
+    mig_chs = story.chapters(section="Feature Guides")
+    assert len(mig_chs) == 9
+    assert [c.chapter for c in mig_chs] == list(range(9))
     assert story.chapter_for_example("hello_dorm") == chs[0]
     fn_page = story.chapter_for_example("uow_and_identity_map")
     assert fn_page is not None
-    assert fn_page.group == "Field Notes · Design & Internals"
+    assert fn_page.section == "Assimilation"
+    assert fn_page.group == "Field Notes · Assimilation & Design"
+    prog_page = story.chapter_for_example("programmable_postgres")
+    assert prog_page is not None
+    assert prog_page.section == "Feature Guides"
+    assert prog_page.group == "Models, Types & Guardrails"
     prev_p, next_p = story.neighbours(chs[0])
     assert prev_p is not None
     assert prev_p.kind == "act"

@@ -56,19 +56,16 @@ def test_swap_nav_links_wraps_story_chapters_and_sets_wcag_aria_label() -> None:
     sample = (
         '<a href="../08_transactions_locks_queue/" class="md-nav__link">'
         '\n  <span class="md-ellipsis">\n    8 · The 3 AM Task Board\n  </span>\n</a>'
-        '<a href="../migrations/" class="md-nav__link">'
+        '<a href="../act2/" class="md-nav__link">'
         '\n  <span class="md-ellipsis">\n'
-        "    Path 1 · Schema Evolution &amp; Migrations\n  </span>\n</a>"
+        "    Act II · Relational Modeling, Concurrency &amp; Queues\n  </span>\n</a>"
     )
     out = components.swap_nav_links(sample)
     assert '<span class="dorm-swap">' in out
     assert '<span class="dorm-swap__story">8 · The 3 AM Task Board</span>' in out
     assert '<span class="dorm-swap__tech">8 · Locks, SKIP LOCKED &amp; NOTIFY</span>' in out
     assert 'aria-label="8 · The 3 AM Task Board — Locks, SKIP LOCKED &amp; NOTIFY"' in out
-    assert (
-        '<span class="dorm-swap__tech">Path 1 · Online DDL, Versioned Apps &amp; Drift</span>'
-        in out
-    )
+    assert '<span class="dorm-swap__tech">Act II · Joins, Temporal Keys &amp; Locks</span>' in out
 
 
 def test_pager_md_emits_dorm_swap_for_story_chapters() -> None:

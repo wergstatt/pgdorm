@@ -10,12 +10,12 @@ type Kind = Literal["home", "guide", "story-map", "prologue", "act", "chapter", 
 type Section = Literal[
     "Home",
     "Get Started",
+    "Feature Guides",
     "The Story",
     "Cookbook",
-    "Assimilation",
     "Benchmarks",
+    "Assimilation",
     "Reference",
-    "Backstage",
 ]
 
 ROMAN = ("", "I", "II", "III", "IV", "V", "VI")
@@ -83,13 +83,21 @@ class ChapterSpec:
     deep_dives: tuple[str, ...] = ()
     wire: bool = True
 
-    def to_page(self, *, dir_prefix: str, act_override: int | None = None) -> Page:
+    def to_page(
+        self,
+        *,
+        dir_prefix: str,
+        section: Section = "The Story",
+        group: str | None = None,
+        act_override: int | None = None,
+    ) -> Page:
         return Page(
             path=f"{dir_prefix}/{self.path}",
             title=f"Chapter {self.number} — {self.nav}",
             nav=self.nav,
             kind="chapter",
-            section="The Story",
+            section=section,
+            group=group,
             act=self.act if act_override is None else act_override,
             chapter=self.number,
             clock=self.clock,

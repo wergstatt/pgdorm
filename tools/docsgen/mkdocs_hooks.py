@@ -100,7 +100,7 @@ def on_page_context(context: dict[str, Any], *, page: Any, config: Any, nav: Any
     if story_page is None or story_page.kind != "home":
         return context
     n_examples, n_outputs, n_sql = stats()
-    act_pages = {p.act: p for p in PAGES if p.kind == "act"}
+    act_pages = {p.act: p for p in PAGES if p.kind == "act" and p.section == "The Story"}
     context["dorm"] = {
         "acts": [
             {

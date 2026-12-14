@@ -85,29 +85,32 @@ def _yaml_str(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _nav_item_label(page: Page) -> str:
+    if page.kind == "chapter" and page.chapter is not None:
+        return f"{page.chapter} · {page.nav}"
+    return page.nav
+
+
 def _render_section_nav(section: Section, pages: list[Page]) -> list[str]:
     if section == "Home":
         return [f"  - {_yaml_str(section)}: {pages[0].path}"]
     lines = [f"  - {_yaml_str(section)}:"]
-    act_nums = {p.act for p in pages if p.kind == "act"}
     active_group: str | None = None
     for page in pages:
-        if page.kind == "chapter":
-            if page.act not in act_nums:
-                lines.append(f"      - {_yaml_str(f'Path 2 · {page.nav}')}: {page.path}")
+        if page.kind == "chapter" and page.group is None:
             continue
         if page.kind == "act":
             active_group = None
             lines += [f"      - {_yaml_str(page.nav)}:", f"          - {page.path}"]
             lines += [
-                f"          - {_yaml_str(f'{ch.chapter} · {ch.nav}')}: {ch.path}"
+                f"          - {_yaml_str(_nav_item_label(ch))}: {ch.path}"
                 for ch in chapters(page.act, section=section)
             ]
         elif page.group is not None:
             if page.group != active_group:
                 lines.append(f"      - {_yaml_str(page.group)}:")
                 active_group = page.group
-            lines.append(f"          - {_yaml_str(page.nav)}: {page.path}")
+            lines.append(f"          - {_yaml_str(_nav_item_label(page))}: {page.path}")
         elif page.path.endswith("index.md"):
             active_group = None
             lines.append(f"      - {page.path}")
@@ -183,7 +186,7 @@ def render_examples_readme() -> str:
         if page is not None:
             href = rel_link(EXAMPLES_README, DOCS_DIR / page.path)
             if page.chapter is not None:
-                prefix = "Path 1 Ch." if page.act == 2 else "Ch."
+                prefix = "Renovations Ch." if page.path.startswith("migrations/") else "Ch."
                 label = f"{prefix} {page.chapter} — {page.nav}"
             elif page.group is not None:
                 label = f"{page.group} · {page.nav}"
