@@ -141,9 +141,9 @@ def _check_benchmarks_interactive(page: Any) -> list[str]:
     errors: list[str] = []
     if page.locator(".dorm-bbar").count() != 1:
         return ["[light-1440] /benchmarks/: expected 1 .dorm-bbar control bar"]
-    if page.locator(".dorm-bchart").count() != 15:
+    if page.locator(".dorm-bchart").count() != 13:
         errors.append(
-            f"[light-1440] /benchmarks/: expected 15 .dorm-bchart widgets, "
+            f"[light-1440] /benchmarks/: expected 13 .dorm-bchart widgets, "
             f"got {page.locator('.dorm-bchart').count()}"
         )
     row = page.locator('.dorm-bchart[data-bench-scenario="point_lookup"] .b-row').first

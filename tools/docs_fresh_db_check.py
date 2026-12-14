@@ -121,7 +121,10 @@ def _run_cli(
                     "-v",
                     "ON_ERROR_STOP=1",
                     "-c",
-                    "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;",
+                    "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS; "
+                    "GRANT pg_read_all_data, pg_write_all_data TO pgdorm_rls_user; "
+                    "ALTER DEFAULT PRIVILEGES FOR ROLE postgres "
+                    "GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO pgdorm_rls_user;",
                 ]
             )
             if code != 0:

@@ -500,7 +500,7 @@ async def test_nested_json_lateral_matches_select_include(dorm_seeded: DormSeede
                     pg.json_object(room_id=Room.room_id, number=Room.number),
                     order_by=[Room.room_id.asc()],
                 ),
-                pg.lit("[]", pg_type="jsonb"),
+                pg.cast(pg.lit("[]"), "JSONB"),
             ).alias("rooms")
         )
         .where(Room.dormitory_id == Dormitory.dormitory_id),

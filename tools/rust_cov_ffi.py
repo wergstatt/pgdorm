@@ -1,6 +1,6 @@
-"""Cross-FFI 6-crate LLVM coverage: merges `cargo test` and `pytest` `.profraw` profiles.
+"""Cross-FFI 5-crate LLVM coverage: merges `cargo test` and `pytest` `.profraw` profiles.
 
-Covers `pgdorm-ir`, `pgdorm-erd`, `pgdorm-compiler`, `pgdorm-wire`, `pgdorm-wirecov`,
+Covers `pgdorm-ir`, `pgdorm-erd`, `pgdorm-compiler`, `pgdorm-wire`,
 and `pgdorm-py` (PyO3 cdylib) against real PostgreSQL without mocks, using a dedicated
 `target/llvm-cov-ffi` target directory so normal dev/release/benchmark builds remain
 uninstrumented.
@@ -248,7 +248,7 @@ def build_combined_report(
 
 
 def _print_combined_summary(report: CoverageReport, budget: RustCovBudget) -> None:
-    print("Rust combined 6-crate coverage (cargo test + pytest cross-FFI):")
+    print("Rust combined 5-crate coverage (cargo test + pytest cross-FFI):")
     for crate, cov in sorted(report.crates.items()):
         lf = budget.lines.get(crate)
         rf = budget.regions.get(crate)

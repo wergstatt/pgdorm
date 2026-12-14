@@ -611,6 +611,11 @@ def test_table_rejects_indexes_hook_and_bare_constraint_class_attributes() -> No
         pg.TemporalUnique(DoorEvent.door_event_id, DoorEvent.door_event_id),
         pg.PartitionBy(strategy=pg.enums.PartitionStrategy.RANGE, columns=("created_at",)),
     )
+    with pytest.raises(pg.SchemaLintError, match="at least two columns"):
+        pg.TemporalUnique(DoorEvent.door_event_id)
+    with pytest.raises(pg.SchemaLintError, match="valid non-empty SQL expression"):
+        pg.ServerDefault(sql="'ok', smuggled_col text DEFAULT 'x'")
+    assert pg.ServerDefault(is_identity=True).sql is None
     for bad in bad_constraints:
         with pytest.raises(pg.SchemaLintError, match=r"cannot be assigned.*__constraints__"):
             type(

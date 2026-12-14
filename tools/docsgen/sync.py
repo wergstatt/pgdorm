@@ -166,7 +166,10 @@ def render_examples_readme() -> str:
         "temporal-keys chapters (Act II) and Row-Level Security chapter (Ch. 14) too, enable "
         "`btree_gist` and create the demo role once: "
         '`docker exec -i dorm-pg psql -U postgres -c "CREATE EXTENSION IF NOT EXISTS btree_gist;" '
-        '-c "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;"`.',
+        '-c "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;" '
+        '-c "GRANT pg_read_all_data, pg_write_all_data TO pgdorm_rls_user;" '
+        '-c "ALTER DEFAULT PRIVILEGES FOR ROLE postgres '
+        'GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO pgdorm_rls_user;"`.',
         "",
         "Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` comments "
         "are checked against live PostgreSQL output by "

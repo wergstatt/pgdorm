@@ -13,50 +13,23 @@ use pgdorm_wire::{ProbeSpec, WireProbeOutcome};
 use pyo3::prelude::*;
 
 #[derive(FromPyObject)]
-pub struct PyUserFuncSpec {
-    pub name: String,
-    pub volatility: String,
-    pub strict: bool,
-    pub returns_nullable: bool,
-}
-
-#[derive(FromPyObject)]
-pub enum PySafeFuncEntry {
-    Name(String),
-    Spec(PyUserFuncSpec),
-}
-
-#[derive(FromPyObject)]
 pub struct PyCoverageSchemaSpec {
     pub not_null_cols: Vec<(String, Vec<String>)>,
-    pub safe_funcs: Vec<PySafeFuncEntry>,
+    pub safe_funcs: Vec<String>,
     #[pyo3(default)]
     pub range_cols: Vec<(String, Vec<String>)>,
 }
 
 impl PyCoverageSchemaSpec {
     pub(crate) fn into_schema_nullability(self) -> SchemaNullability {
-        let user_funcs = self.safe_funcs.into_iter().filter_map(|entry| match entry {
-            PySafeFuncEntry::Name(name) => Some((
+        let user_funcs = self.safe_funcs.into_iter().map(|name| {
+            (
                 name,
                 UserFuncMeta {
                     strict: true,
                     returns_nullable: false,
                 },
-            )),
-            PySafeFuncEntry::Spec(spec) => {
-                // Defense-in-depth: only accept declared IMMUTABLE / STABLE user functions.
-                match spec.volatility.to_ascii_lowercase().as_str() {
-                    "immutable" | "stable" => Some((
-                        spec.name,
-                        UserFuncMeta {
-                            strict: spec.strict,
-                            returns_nullable: spec.returns_nullable,
-                        },
-                    )),
-                    _ => None,
-                }
-            }
+            )
         });
         SchemaNullability::from_specs(self.not_null_cols, user_funcs)
             .with_range_cols(self.range_cols)

@@ -8,11 +8,12 @@ from tests.test_support.dorm import Room, RoomAssignment
 
 class ReqWindow(pg.Table, schema="public"):
     req_window_id: pg.Col[int] = pg.pk()
+    span: pg.Col[pg.Range[date]] = pg.col()
     during: pg.Col[pg.Range[date]] = pg.col()
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.TemporalUnique(cls.during),)
+        return (pg.TemporalUnique(cls.span, cls.during),)
 
 
 def test_scalar_without_overlaps_key_needs_btree_gist_range_only_does_not() -> None:

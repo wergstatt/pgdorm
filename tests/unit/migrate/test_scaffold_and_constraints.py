@@ -17,8 +17,10 @@ from pgdorm.migrate import (
     UniqueSnapshot,
     ValidateConstraint,
     compile_plan,
+    detect_drift,
     diff_snapshots,
 )
+from pgdorm.model import auto_nn_ident
 from tests.test_support.dorm import Dormitory, Guest, Region
 
 pytestmark = pytest.mark.unit
@@ -49,6 +51,43 @@ def test_drift_report_no_baseline_flag() -> None:
     report = DriftReport(schema="public", items=(), has_baseline=False)
     assert report.has_baseline is False
     assert report.in_sync is True
+
+    # Auto-named pgdorm NOT NULL constraint matches PG's default `<table>_<col>_not_null` in drift
+    rec = SchemaSnapshot(
+        schema="public",
+        tables={
+            "room": TableSnapshot(
+                name="room",
+                columns=(
+                    _col(
+                        "room_id",
+                        "bigint",
+                        primary_key=True,
+                        not_null_constraint=auto_nn_ident("room", "room_id"),
+                    ),
+                ),
+                primary_key_columns=("room_id",),
+            )
+        },
+    )
+    live = SchemaSnapshot(
+        schema="public",
+        tables={
+            "room": TableSnapshot(
+                name="room",
+                columns=(
+                    _col(
+                        "room_id",
+                        "bigint",
+                        primary_key=True,
+                        not_null_constraint="room_room_id_not_null",
+                    ),
+                ),
+                primary_key_columns=("room_id",),
+            )
+        },
+    )
+    assert detect_drift(rec, live).items == ()
 
 
 def test_rename_constraint_and_index_diff_and_compile() -> None:

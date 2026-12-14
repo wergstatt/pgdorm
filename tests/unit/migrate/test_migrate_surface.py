@@ -302,6 +302,18 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     assert "pgm.DropSchema(" in rendered
     assert "pgm.RunPython(" in rendered
 
+    # StrEnum values (e.g. IndexMethod.GIN) must serialize as plain strings, never enum reprs
+    gin_idx = pgm.IndexSnapshot(
+        name="ix_guest_trgm",
+        columns=("last_name",),
+        using=pg.enums.IndexMethod.GIN,
+        opclass="gin_trgm_ops",
+    )
+    gin_plan = pgm.compile_plan((pgm.CreateIndex(table="guest", index=gin_idx),), schema="desk")
+    gin_src = pgm.render_python_migration(gin_plan)
+    assert "<IndexMethod." not in gin_src
+    compile(gin_src, "<gin_migration>", "exec")
+
 
 def test_diff_snapshots_edge_cases() -> None:
     # TypeTable new + seed diff + dropped table + col mutations + invalid index + not-null

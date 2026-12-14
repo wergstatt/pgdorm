@@ -253,8 +253,13 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     c_alpha = CleaningTask(room_id=1, summary="d")
     assert c_alpha.task_kind_type_id == TaskKindType.CLEANING
     assert MudBath.__pg_table__ == "mud_bath"
-    assert Task._to_ir_spec().checks  # CTI variant IN (...) check
+    assert Task._to_ir_spec().checks  # STI variant IN (...) check
     assert CleaningTask._to_ir_spec().columns
+    task_cls: Any = Task
+    root_task = task_cls(task_kind_type_id=TaskKindType.CLEANING, room_id=1, summary="root")
+    assert root_task.summary == "root"
+    with pytest.raises(TypeError, match="Cannot set variant-only column"):
+        task_cls(task_kind_type_id=TaskKindType.CLEANING, room_id=1, summary="root", extra_towels=3)
 
     # TableAlias __name__ and __pg_columns__
     w_alias: Any = Guest.alias("g2")

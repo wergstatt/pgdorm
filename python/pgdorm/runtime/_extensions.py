@@ -112,7 +112,7 @@ def unpack_schema_targets(
     method_name: str,
 ) -> tuple[AnyTable, ...]:
     """Flatten `*tables`, `Registry`, and `FrozenRegistry` args, rejecting bare sequences."""
-    out: list[AnyTable] = []
+    out: dict[AnyTable, None] = {}
     for item in args:
         if isinstance(item, (tuple, list, set, frozenset)):
             raise TypeError(
@@ -121,11 +121,9 @@ def unpack_schema_targets(
                 f"`SCHEMA = pg.Registry(*TABLES)` and pass `pool.{method_name}(SCHEMA)`."
             )
         if isinstance(item, (Registry, FrozenRegistry)):
-            for tbl in item.tables:
-                if tbl not in out:
-                    out.append(tbl)
-        elif item not in out:
-            out.append(item)
+            out.update(dict.fromkeys(item.tables))
+        else:
+            out[item] = None
     return tuple(out)
 
 

@@ -7,7 +7,7 @@ import pgdorm as pg
 from pgdorm import typing as pgt
 from pgdorm.testing import TestDB
 from schema_guardrails import KeycardBatch
-from tests.test_support.dorm import Region, RoomAssignment
+from tests.test_support.dorm import Region, StageGuestFeed
 
 
 async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
@@ -88,9 +88,9 @@ async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
     assert_type(updated, Region)
     assert updated.name == "Europe Updated"
 
-    # 6. Composite PK raises QueryBuildError on get()
+    # 6. Key-less table raises QueryBuildError on get()
     with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
-        await pg_db.get(RoomAssignment, 1)
+        await pg_db.get(StageGuestFeed, 1)
 
 
 async def test_default_only_insert_live(pg_db: TestDB) -> None:
