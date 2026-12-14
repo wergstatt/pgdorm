@@ -46,7 +46,7 @@
 /guide/sql-branch-coverage/#gitlab-ci
 /guide/sql-branch-coverage/#live-wire-transcript
 /guide/sql-branch-coverage/#live-compiled-sql-coverage-probes
-/guide/sql-branch-coverage/#external-postgresql-clients-sqlcoverageproxy-pgdorm-sql-cov-and-pytest-wirecov
+/guide/sql-branch-coverage/#external-postgresql-clients-sqlcoverageproxy-pgdorm-sql-cov-and-pytest-pgdorm-wirecov
 /guide/coming-from-other-orms/
 /guide/coming-from-other-orms/#coming-from-another-orm
 /guide/coming-from-other-orms/#the-three-biggest-shifts
@@ -1286,6 +1286,7 @@
 /story/field_notes_nested_hydration/#explicit-nested-graphs-vs-hidden-auto-joins
 /story/field_notes_nested_hydration/#1-multi-hop-selectintonesteddto-in-1-rtt
 /story/field_notes_nested_hydration/#2-avoiding-the-m-n-cartesian-trap-with-split_load-and-pooljson
+/story/field_notes_nested_hydration/#3-single-rtt-1n-mn-collections-with-selectinclude
 /story/field_notes_nested_hydration/#what-postgresql-actually-received
 /story/field_notes_legacy_assimilation/
 /story/field_notes_legacy_assimilation/#field-note-4-buying-the-neighbouring-hostel

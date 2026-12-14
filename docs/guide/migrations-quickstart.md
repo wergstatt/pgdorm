@@ -20,12 +20,14 @@ This creates:
 ```text
 pyproject.toml              # [tool.pgdorm] app = "dorm.db:APP"
 dorm/
-├── models.py               # Canonical Region, Dormitory, Guest tables
-├── db.py                   # APP = pgm.MigrationApp(schemas=("public",), tables=TABLES, migrations=pgm.discover_migrations("dorm.migrations"))
+├── models.py               # Canonical Region, Dormitory, Guest tables + SCHEMA = pg.Registry(...)
+├── db.py                   # APP = pgm.MigrationApp(SCHEMA, migrations=pgm.discover_migrations("dorm.migrations"))
 └── migrations/__init__.py  # Auto-discovered by pgm.discover_migrations(...)
 tests/
 └── test_migrations.py      # Upgrades from empty + asserts check_drift(...).in_sync
 ```
+
+Passing your `SCHEMA = pg.Registry(...)` manifest directly to `pgm.MigrationApp(SCHEMA, ...)` automatically infers `tables`, `views`, `routines`, and `schemas` from one source of truth (so you don't repeat schema lists across runtime, migrations, ERDs, and test fixtures).
 
 ---
 
@@ -63,6 +65,6 @@ pgdorm migration render --offline --title "next_change" --out-dir dorm/migration
 - **Offline vs. live render:** `pgdorm migration render --offline` diffs against your committed `app.migrations` history (no database required). Live `pgdorm migration render` diffs against `pg_catalog`, which requires the database to be at head.
 - **Renames:** `plan` prints rename hints (`table.old -> table.new`). Pass `--rename table.old=new` (or `--rename-table old=new`) to `pgdorm migration render` so data is preserved instead of emitting `DROP` + `ADD`.
 - **Destructive changes:** `DROP COLUMN` / `DROP TABLE` require `--allow-destructive` and an app-first deploy ordering (stop reading the column before dropping it).
-- **Data backfills:** Use `pgdorm migration new --title "backfill_phones" --out-dir dorm/migrations` to scaffold an empty `RunPython` migration.
+- **Data backfills:** Use `pgdorm migration new --title "backfill_phones" --out-dir dorm/migrations` to scaffold a `pgm.RunPython` migration. For large live tables, set `pgm.RunPython(..., atomic=False)` and drive chunked, PK-ordered updates via `pgm.backfill_batches(...)` — each batch commits its own short transaction with `55P03` lock-timeout retries and automatic migration-lease renewal instead of holding row locks for the entire backfill. See **[Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)**.
 
 For copy-paste recipes covering every common schema change, see the **[Migration Cookbook](../migrations/cookbook.md)**.

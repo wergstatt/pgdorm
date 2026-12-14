@@ -157,7 +157,7 @@ Roll back applied migrations automatically (newest to oldest) using persisted `_
 ### `sql-cov`
 
 <!-- dorm:cli-usage sql-cov -->
-Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md) · [Quickstart](../guide/first-shift.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:cli-usage -->
 
 Run a local PostgreSQL v3 loopback coverage proxy (`SqlCoverageProxy`) to measure structural SQL AST branch coverage for any PostgreSQL client (`libpq`, Go `pgx`, Rust `sqlx`, Python drivers, `psql`). Pass `-- <COMMAND> [ARGS...]` to wrap a command with `DATABASE_URL`, `PGHOST`, `PGPORT`, and `PGSSLMODE=disable` set, or omit `-- <COMMAND>` to run as a foreground daemon until `SIGINT`/`SIGTERM`.

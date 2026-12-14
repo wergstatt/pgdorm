@@ -843,16 +843,16 @@ FROM desk.guest;
 
 ---
 
-## External PostgreSQL clients (`SqlCoverageProxy`, `pgdorm sql-cov`, and `pytest --wirecov`)
+## External PostgreSQL clients (`SqlCoverageProxy`, `pgdorm sql-cov`, and `pytest --pgdorm-wirecov`)
 
-`pgdorm` ships a built-in loopback PostgreSQL v3 wire proxy (`SqlCoverageProxy`) so you can measure structural SQL AST branch coverage for **any** PostgreSQL client (C++ `libpq`, Go `pgx`, Rust `sqlx`, Python drivers, `psql`) with zero extra packages:
+`pgdorm` ships its loopback PostgreSQL v3 wire proxy (`SqlCoverageProxy`) built directly into the single `pgdorm` wheel (`uv add pgdorm` — zero separate packages or extras), so you can measure structural SQL AST branch coverage for **any** PostgreSQL client (C++ `libpq`, Go `pgx`, Rust `sqlx`, Python drivers, `psql`):
 
 ```bash
 # Wrap any test command with the built-in CLI (`pgdorm[cli]`):
 pgdorm sql-cov --dsn "$DATABASE_URL" --report term-missing --report probes:probes.sql -- ./run_tests.sh
 
-# Or enable zero-config wire coverage directly in pytest (with auto callsite annotation):
-pytest --wirecov --wirecov-dsn="$DATABASE_URL" --wirecov-fail-under=90
+# Or enable zero-config wire coverage directly in pytest (`--wirecov` is a shorthand alias):
+pytest --pgdorm-wirecov --wirecov-dsn="$DATABASE_URL" --wirecov-fail-under=90
 ```
 
 Programmatically, import `ProxyStats` and `SqlCoverageProxy` from `pgdorm.testing`, wrap your test run in `async with SqlCoverageProxy(dsn, capture_probe_sql=True) as proxy:`, inspect `proxy.stats()`, and export `proxy.report().to_probes_sql()`:

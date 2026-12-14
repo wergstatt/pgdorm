@@ -1,7 +1,7 @@
 # Chapter 20 — Moby's Test Lab
 
 <!-- dorm:hero -->
-**Path 5 · Chapter 20** · 🕛 Launch Day · 18:00 · ⏱ 12 min read · 🥜🥜◌◌◌
+**Path 5 · Chapter 20** · 🕛 Launch Day · 18:00 · ⏱ 13 min read · 🥜🥜◌◌◌
 
 `pool.trace()` · `tr.rtts` · `assert_uses_index()` · `compile()` · `to_svg_erd()`
 
@@ -25,7 +25,7 @@ Mocking your database hides every bug that matters: missing indexes, N+1 round t
 2. **Hard RTT budgets:** assert `tr.rtts == 1` across a 3-query pipeline with `pool.trace()`,
 3. **Planner index proofs:** assert `plan.assert_no_seq_scan()` and `plan.assert_uses_index("idx_guest_directory")` via `pool.explain(..., disable_seqscan=True)`,
 4. **Always-fresh ERDs:** generate deterministic pure-Rust SVG diagrams straight from your Python tables with `pg.to_svg_erd(...)`,
-5. **Structural SQL AST branch coverage:** prove every SQL `WHERE`, `CASE`, `JOIN`, `ON CONFLICT`, and `MERGE` branch actually executed in PostgreSQL via `pytest --pgdorm-sql-cov` or `sql_coverage()` (see the [SQL Branch Coverage Guide](../guide/sql-branch-coverage.md)).
+5. **Structural SQL AST branch coverage:** prove every SQL `WHERE`, `CASE`, `JOIN`, `ON CONFLICT`, and `MERGE` branch actually executed in PostgreSQL via `pytest --pgdorm-sql-cov`, `sql_coverage()`, or the single-wheel built-in wire proxy `pytest --pgdorm-wirecov` / `pgdorm sql-cov` (see the [SQL Branch Coverage Guide](../guide/sql-branch-coverage.md)).
 
 > [!WARNING]
 > **🐼 The Panda's plan**
@@ -38,10 +38,19 @@ Mocking your database hides every bug that matters: missing indexes, N+1 round t
 
 Instead of mocking PostgreSQL or rolling back giant outer transactions (which breaks `COMMIT` visibility, `LISTEN/NOTIFY`, and multi-connection pools), every test runs in its own isolated `t_<hex>` schema inside a single shared PostgreSQL container.
 
-Drop this into `tests/conftest.py` (with `uv add --dev 'pgdorm[testing]'`):
+With `uv add --dev 'pgdorm[testing]'`, the fastest setup is the **3-line `make_db_fixtures(SCHEMA)` shortcut** in `tests/conftest.py` (`from pgdorm.testing import make_db_fixtures` + `globals().update(make_db_fixtures(SCHEMA))`), which wires xdist-safe `pg_dsn`, session-scoped `pg_template`, and isolated per-test `db` fixtures straight from your `SCHEMA = pg.Registry(...)` manifest:
 
-<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_conftest title="tests/conftest.py" -->
-```python title="tests/conftest.py"
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#conftest_three_liner title="tests/conftest.py (3-line shortcut)" -->
+```python title="tests/conftest.py (3-line shortcut)"
+# tests/conftest.py — xdist-safe pg_dsn, pg_template, and per-test db fixtures in 3 lines
+namespace.update(make_db_fixtures(SCHEMA))
+```
+<!-- /dorm:test-code -->
+
+Need full manual control over the container lifecycle or per-test schema hooks? Write the fixtures explicitly:
+
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_conftest title="tests/conftest.py (manual)" -->
+```python title="tests/conftest.py (manual)"
 @pytest.fixture(scope="session")
 def example_pg_dsn() -> Iterator[str]:
     with postgres_container(image=PG18_IMAGE) as pg_container:
@@ -341,7 +350,7 @@ FROM desk.guest;
 > - [x] Enforced a 1-RTT pipeline budget with `pool.trace()`
 > - [x] Proved index usage and ruled out sequential scans with `pool.explain()`
 > - [x] Generated a deterministic SVG schema diagram in pure Rust with `pg.to_svg_erd()`
-> - [x] Measured structural SQL AST branch coverage directly in PostgreSQL with `pytest --pgdorm-sql-cov` & `sql_coverage()` ([SQL Branch Coverage Guide](../guide/sql-branch-coverage.md))
+> - [x] Measured structural SQL AST branch coverage directly in PostgreSQL with `pytest --pgdorm-sql-cov`, built-in `pytest --pgdorm-wirecov`, and `sql_coverage()` ([SQL Branch Coverage Guide](../guide/sql-branch-coverage.md))
 
 > [!TIP]
 > **🧪 Try it yourself**
