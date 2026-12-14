@@ -28,6 +28,7 @@ from pgdorm.migrate._catalog import (
     normalize_managed_schemas,
 )
 from pgdorm.migrate._plan._ops import (
+    CreatePolicy,
     MigrationOp,
     RunPython,
     compute_checksum,
@@ -306,6 +307,11 @@ def _render_value(val: object) -> str:
 
 
 def _render_op_expr(op: MigrationOp) -> str:
+    if isinstance(op, CreatePolicy):
+        raise MigrationError(
+            f"CreatePolicy {op.name!r} on {op.table!r} uses typed pg.Expr predicates "
+            "and cannot be auto-rendered; author CreatePolicy directly in Python."
+        )
     if isinstance(op, RunPython):
         atom = ", atomic=False" if not op.atomic else ""
         return f"pgm.RunPython(name={op.name!r}, fn={getattr(op.fn, '__name__', op.name)}{atom})"

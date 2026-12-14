@@ -302,7 +302,7 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
 
     # Transactional create_all rolls back earlier tables if a later table fails DDL
     class MigAtomicBad(pg.Table, schema="public"):
-        mig_atomic_bad_id: pg.Col[int] = pg.pk(default=pg.identity())
+        mig_atomic_bad_id: pg.Col[int] = pg.pk()
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:

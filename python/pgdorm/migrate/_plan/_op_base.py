@@ -26,7 +26,9 @@ from pgdorm.migrate._catalog import (
     validate_sql_fragment,
 )
 from pgdorm.migrate.enums import DependencyState
-from pgdorm.model import DdlFkSpec
+from pgdorm.model import AnyTable, DdlFkSpec, Expr, SchemaLintError, Table, TypeTable
+
+type TableRef = AnyTable | str
 
 _IDENT_RE = re.compile(r'"([^"]+)"|\b([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
 _SINGLE_QUOTED_RE = re.compile(r"'(?:[^']|'')*'")
@@ -89,6 +91,36 @@ _NON_FUNC_CALL_TOKENS = frozenset(
 NORM_TO_WIRE_TYPE: frozendict[str, str] = frozendict(
     {"smallint": "int2", "integer": "int4", "bigint": "int8", "uuid": "uuid", "text": "text"}
 )
+
+
+def resolve_table_ref(table: TableRef) -> str:
+    """Resolve a `pg.Table` / `pg.TypeTable` subclass or string into a canonical table key."""
+    if isinstance(table, str):
+        return table
+    if (
+        isinstance(table, type)
+        and issubclass(table, (Table, TypeTable))
+        and table not in (Table, TypeTable)
+    ):
+        if table.__pg_abstract__:
+            raise SchemaLintError(
+                f"Cannot target abstract Table {table.__name__!r} in a migration op."
+            )
+        if table.__pg_schema__ and table.__pg_schema__ != "public":
+            return f"{table.__pg_schema__}.{table.__pg_table__}"
+        return table.__pg_table__
+    raise TypeError(f"Expected a pg.Table or pg.TypeTable subclass or str, got {table!r}")
+
+
+def compile_policy_expr(expr: Expr[bool] | None, *, label: str) -> str | None:
+    """Compile a typed `pg.Expr[bool]` RLS policy predicate via the Rust DDL expression AST."""
+    if expr is None:
+        return None
+    if not isinstance(expr, Expr):
+        raise TypeError(
+            f"CreatePolicy({label}=...) requires a typed pg.Expr[bool], got {type(expr).__name__}."
+        )
+    return expr._rust.to_ddl_sql()
 
 
 def split_table(
@@ -400,6 +432,21 @@ class _TableOp(_BaseOp):
                 lock=LockMode.SHARE_UPDATE_EXCLUSIVE,
             ),
         )
+
+
+class _TypedTableOp(_BaseOp):
+    __slots__ = ()
+    table: TableRef
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "table", resolve_table_ref(self.table))
+
+    def _table_str(self) -> str:
+        return resolve_table_ref(self.table)
+
+    @property
+    def target_table(self) -> str | None:
+        return self._table_str()
 
 
 class _ColumnOp(_TableOp):

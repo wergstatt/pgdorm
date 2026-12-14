@@ -148,7 +148,7 @@ async def test_hazard_gates_block_integrity_and_durability_downgrades(pg_db: Tes
             "disable_check_enforced",
             (
                 pgm.AlterConstraintEnforced(
-                    table="region",
+                    table=Region,
                     name="ck_region_code_len",
                     enforced=False,
                 ),

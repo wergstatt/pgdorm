@@ -26,7 +26,7 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
     pg_db: TestDB,
 ) -> None:
     class Tag(pg.Table, schema="public"):
-        tag_id: pg.Col[int] = pg.pk(default=pg.identity())
+        tag_id: pg.Col[int] = pg.pk()
         slug: pg.Col[str]
         label: pg.Col[str | None] = pg.col(default=None)
 
@@ -60,7 +60,7 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
 
     class V2:
         class Tag(pg.Table, schema="public"):
-            tag_id: pg.Col[int] = pg.pk(default=pg.identity())
+            tag_id: pg.Col[int] = pg.pk()
             slug: pg.Col[str]
             label: pg.Col[str]
 

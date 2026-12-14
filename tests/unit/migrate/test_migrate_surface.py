@@ -133,8 +133,8 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
         pgm.CreatePolicy(
             table="sample_entity",
             name="p1",
-            using_sql="true",
-            with_check_sql="label <> ''",
+            using=pg.lit(True),
+            with_check=Guest.guest_id > 0,
         ).name
         == "p1"
     )
@@ -235,9 +235,10 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
         pgm.AnalyzeTable(table="existing"),
         pgm.RenameTable(old_name="existing", new_name="existing_v2"),
         pgm.EnableRls(table="existing_v2", force=True),
+        pgm.ForceRls(table="existing_v2", force=True),
+        pgm.ForceRls(table="existing_v2", force=False),
         pgm.DisableRls(table="existing_v2", no_force=True, disable=True),
         pgm.DisableRls(table="existing_v2", no_force=False, disable=False),
-        pgm.CreatePolicy(table="existing_v2", name="pol_" + "x" * 70, using_sql="true"),
         pgm.DropPolicy(table="existing_v2", name="pol_old"),
         pgm.AddForeignKey(
             table="existing_v2",
@@ -264,7 +265,13 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     assert any(
         s.sql is not None and "ON CONFLICT" in s.sql for s in plan_online.steps
     )  # QueryAction
-    assert any(h.code == "identifier_too_long" for h in plan_online.hazards)
+    pol_plan = pgm.compile_plan(
+        (pgm.CreatePolicy(table="existing_v2", name="pol_" + "x" * 70, using=pg.lit(True)),),
+        schema="app",
+    )
+    assert any(h.code == "identifier_too_long" for h in pol_plan.hazards)
+    with pytest.raises(pgm.MigrationError, match="cannot be auto-rendered"):
+        pgm.render_python_migration(pol_plan)
 
     # Offline compilation covers non-concurrent / single-phase branches of _ddl_ops.py
     plan_offline = pgm.compile_plan(

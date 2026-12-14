@@ -302,7 +302,7 @@ def _diff_tables(
 def test_changed_check_expression_with_stable_name_is_migrated() -> None:
     class V1:
         class UnitWidget(pg.Table, schema="public"):
-            unit_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_widget_id: pg.Col[int] = pg.pk()
             qty: pg.Col[int] = pg.col()
 
             @classmethod
@@ -311,7 +311,7 @@ def test_changed_check_expression_with_stable_name_is_migrated() -> None:
 
     class V2:
         class UnitWidget(pg.Table, schema="public"):
-            unit_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_widget_id: pg.Col[int] = pg.pk()
             qty: pg.Col[int] = pg.col()
 
             @classmethod
@@ -345,7 +345,7 @@ def test_changed_check_expression_with_stable_name_is_migrated() -> None:
 def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
     class V1:
         class UnitFigure(pg.Table, schema="core"):
-            unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_figure_id: pg.Col[int] = pg.pk()
             task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
 
         class Circle(UnitFigure, variant=TaskKind.CLEANING):
@@ -353,7 +353,7 @@ def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
 
     class V2:
         class UnitFigure(pg.Table, schema="core"):
-            unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_figure_id: pg.Col[int] = pg.pk()
             task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
 
         class Circle(UnitFigure, variant=TaskKind.CLEANING):
@@ -377,7 +377,7 @@ def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
 def test_changed_generated_column_expression_is_detected() -> None:
     class V1:
         class UnitTotals(pg.Table, schema="public"):
-            unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_totals_id: pg.Col[int] = pg.pk()
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
 
@@ -387,7 +387,7 @@ def test_changed_generated_column_expression_is_detected() -> None:
 
     class V2:
         class UnitTotals(pg.Table, schema="public"):
-            unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_totals_id: pg.Col[int] = pg.pk()
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
 
@@ -404,7 +404,7 @@ def test_changed_generated_column_expression_is_detected() -> None:
     # Virtual <-> Stored flip falls back to DropColumn + AddColumn in dependency order
     class V3:
         class UnitTotals(pg.Table, schema="public"):
-            unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_totals_id: pg.Col[int] = pg.pk()
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
 
@@ -421,17 +421,17 @@ def test_changed_generated_column_expression_is_detected() -> None:
 def test_new_table_fk_is_created_after_the_referenced_column_and_unique_exist() -> None:
     class V1:
         class UnitCountry(pg.Table, schema="public"):
-            unit_country_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_country_id: pg.Col[int] = pg.pk()
             label: pg.Col[str] = pg.col()
 
     class V2:
         class UnitCountry(pg.Table, schema="public"):
-            unit_country_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_country_id: pg.Col[int] = pg.pk()
             label: pg.Col[str] = pg.col()
             iso: pg.Col[str] = pg.col(unique=True)
 
     class UnitCity(pg.Table, schema="public"):
-        unit_city_id: pg.Col[int] = pg.pk(default=pg.identity())
+        unit_city_id: pg.Col[int] = pg.pk()
         country_iso: pg.Col[str] = pg.fk(V2.UnitCountry.iso, on_delete=pg.enums.OnDelete.NO_ACTION)
 
     ops = _diff_tables((V1.UnitCountry,), (V2.UnitCountry, UnitCity))

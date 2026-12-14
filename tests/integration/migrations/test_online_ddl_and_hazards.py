@@ -30,12 +30,12 @@ async def test_pg18_online_not_null_and_separate_tx_boundary(
 ) -> None:
     class V1:
         class Profile(pg.Table, schema="public"):
-            profile_id: pg.Col[int] = pg.pk(default=pg.identity())
+            profile_id: pg.Col[int] = pg.pk()
             bio: pg.Col[str | None] = pg.col(default=None)
 
     class V2:
         class Profile(pg.Table, schema="public"):
-            profile_id: pg.Col[int] = pg.pk(default=pg.identity())
+            profile_id: pg.Col[int] = pg.pk()
             bio: pg.Col[str]
 
     ProfileV1 = V1.Profile
@@ -85,7 +85,7 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
 ) -> None:
     class V1:
         class Item(pg.Table, schema="public"):
-            item_id: pg.Col[int] = pg.pk(default=pg.identity())
+            item_id: pg.Col[int] = pg.pk()
             code: pg.Col[Annotated[str, pg.MaxLen(length=16)]]
             price: pg.Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]]
             qty: pg.Col[pg.Int4]
@@ -97,7 +97,7 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
 
     class VVol:
         class Item(pg.Table, schema="public"):
-            item_id: pg.Col[int] = pg.pk(default=pg.identity())
+            item_id: pg.Col[int] = pg.pk()
             code: pg.Col[Annotated[str, pg.MaxLen(length=16)]]
             price: pg.Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]]
             qty: pg.Col[pg.Int4]
@@ -128,7 +128,7 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
 
     class VWide:
         class Item(pg.Table, schema="public"):
-            item_id: pg.Col[int] = pg.pk(default=pg.identity())
+            item_id: pg.Col[int] = pg.pk()
             code: pg.Col[str]
             price: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]]
             qty: pg.Col[pg.Int4]
@@ -151,7 +151,7 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
 
     class VDest:
         class Item(pg.Table, schema="public"):
-            item_id: pg.Col[int] = pg.pk(default=pg.identity())
+            item_id: pg.Col[int] = pg.pk()
             code: pg.Col[str]
             price: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]]
             qty: pg.Col[pg.Int4]
@@ -188,9 +188,7 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
 
 async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: TestDB) -> None:
     class VeryLongEnterpriseOrderFulfillmentAuditRecord(pg.Table, schema="security"):
-        very_long_enterprise_order_fulfillment_audit_record_id: pg.Col[int] = pg.pk(
-            default=pg.identity()
-        )
+        very_long_enterprise_order_fulfillment_audit_record_id: pg.Col[int] = pg.pk()
         region_id: pg.Col[int] = pg.fk(Region.region_id, on_delete=pg.enums.OnDelete.CASCADE)
         parent_id: pg.Col[int | None] = pg.col(default=None)
 
