@@ -2212,7 +2212,9 @@ fn write_wrapped_join_clause(w: &mut SqlWriter, j: &JoinClause, idx: usize) {
         w.push_str(" LATERAL (SELECT true AS ");
         w.push_str(&marker);
         w.push_str(", * FROM ");
-        w.with_indented_parens(|w| write_query_ast(w, &strip_locks_in_ast(sub)));
+        w.with_indented_parens(|w| {
+            w.with_force_qualify(|w| write_query_ast(w, &strip_locks_in_ast(sub)));
+        });
         w.push_str(" AS _cov_lat) AS ");
         w.push_str(&quote_ident(alias));
     } else if let Some(unnest) = &j.unnest {

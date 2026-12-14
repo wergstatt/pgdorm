@@ -150,7 +150,7 @@ pub(crate) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
     });
     if let Some(sub) = &j.lateral_subquery {
         w.push_str(" LATERAL ");
-        w.with_indented_parens(|w| write_query_ast(w, sub));
+        w.with_indented_parens(|w| w.with_force_qualify(|w| write_query_ast(w, sub)));
         w.push_str(" AS ");
         w.push_str(&quote_ident(j.alias.as_deref().unwrap_or(&j.table)));
     } else if let Some(unnest) = &j.unnest {

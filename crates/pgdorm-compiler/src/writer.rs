@@ -59,6 +59,7 @@ pub(crate) struct SqlWriter {
     cacheable: bool,
     pub(crate) requires_pg19: bool,
     pub(crate) default_schema: Option<String>,
+    pub(crate) force_qualify: bool,
     pub(crate) table_aliases: Vec<(String, &'static str)>,
     pub(crate) cte_names: Vec<String>,
     pub(crate) group_by_cache: Vec<(Expr, Option<String>)>,
@@ -77,6 +78,7 @@ impl SqlWriter {
             cacheable: true,
             requires_pg19: false,
             default_schema: None,
+            force_qualify: false,
             table_aliases: Vec::new(),
             cte_names: Vec::new(),
             group_by_cache: Vec::new(),
@@ -91,6 +93,13 @@ impl SqlWriter {
     /// Replace `default_schema` and return the previous value.
     pub(crate) fn replace_default_schema(&mut self, schema: Option<String>) -> Option<String> {
         std::mem::replace(&mut self.default_schema, schema)
+    }
+
+    /// Run `f` with `force_qualify = true` so outer correlated table qualifiers stay intact.
+    pub(crate) fn with_force_qualify(&mut self, f: impl FnOnce(&mut Self)) {
+        let prev = std::mem::replace(&mut self.force_qualify, true);
+        f(self);
+        self.force_qualify = prev;
     }
 
     fn push_indent(&mut self) {
