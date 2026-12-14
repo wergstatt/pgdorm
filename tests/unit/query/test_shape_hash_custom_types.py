@@ -3,10 +3,13 @@
 from dataclasses import dataclass, field
 from datetime import UTC, time
 from ipaddress import ip_network
+from typing import Any
 
 import pytest
 
 import pgdorm as pg
+from pgdorm.query import compile_statement
+from tests.test_support.dorm import Guest
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -140,3 +143,62 @@ def test_ffi_pg_type_and_expr_param_validation() -> None:
         expr_cls.binary(c1, "INVALID_OP", c2)  # ty: ignore[invalid-argument-type]
     non_select = ddl_cls.drop_index("public", "ix_room")
     assert "DROP INDEX" in non_select.sql
+
+
+def test_ffi_expr_ddl_and_set_op_error_paths() -> None:
+    expr_any: Any = pg._pgdorm.RustExpr
+    query_any: Any = pg._pgdorm.RustCompiledQuery
+    ddl_cls = pg._pgdorm.RustCompiledDdl
+
+    c1 = expr_any.column("a", "t")
+    fn_expr = expr_any.func("lower", [c1])
+    assert fn_expr.referenced_functions() == ["lower"]
+    assert fn_expr.referenced_columns() == ["a"]
+    assert fn_expr.referenced_tables() == ["t"]
+
+    assert ddl_cls.deallocate_all().sql == "DEALLOCATE ALL"
+    non_sel_q = pg._pgdorm.ddl_as_query(ddl_cls.deallocate_all())
+    sel_q = compile_statement(pg.select(Guest).columns(Guest.guest_id))
+
+    with pytest.raises(ValueError, match="collation"):
+        expr_any.collate(c1, "")
+    with pytest.raises(ValueError, match="EXTRACT"):
+        expr_any.extract("NOT_A_FIELD", c1)
+    with pytest.raises(ValueError, match="SELECT"):
+        expr_any.exists(non_sel_q, False)
+    with pytest.raises(ValueError, match="SELECT"):
+        expr_any.in_subquery(c1, non_sel_q, False)
+    with pytest.raises(ValueError, match="SELECT"):
+        expr_any.scalar_subquery(non_sel_q)
+
+    with pytest.raises(ValueError, match="unknown set op"):
+        query_any.compile_set_op("bogus", sel_q, sel_q)
+    with pytest.raises(ValueError, match="left operand"):
+        query_any.compile_set_op("union", non_sel_q, sel_q)
+    with pytest.raises(ValueError, match="right operand"):
+        query_any.compile_set_op("union", sel_q, non_sel_q)
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _BadFrame:
+        units: str
+        start: object
+        end: object = None
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _BadWin:
+        partition_by: list[object]
+        order_by: list[object]
+        frame: _BadFrame
+        agg_order_by: list[object]
+        within_group: list[object]
+
+    for bad_frame, pat in (
+        (_BadFrame(units="bogus", start="current_row"), "unknown window frame units"),
+        (_BadFrame(units="rows", start="bogus_bound"), "invalid window frame bound"),
+        (_BadFrame(units="rows", start=(1, "sideways")), "invalid window frame offset"),
+    ):
+        win = _BadWin(
+            partition_by=[], order_by=[], frame=bad_frame, agg_order_by=[], within_group=[]
+        )
+        with pytest.raises(ValueError, match=pat):
+            expr_any.func("sum", [c1], window=win)

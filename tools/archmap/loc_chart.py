@@ -84,7 +84,6 @@ _RUST_CRATE_LABELS: frozendict[str, str] = frozendict(
         "pgdorm-compiler": "SQL & DDL compiler",
         "pgdorm-erd": "Schema IR & ERD",
         "pgdorm-wire": "Wire protocol & Arrow",
-        "pgdorm-wirecov": "SQL branch coverage",
         "pgdorm-ir": "Schema IR & ERD",
         "pgdorm-py": "PyO3 FFI bridge",
     }
@@ -192,7 +191,7 @@ def rust_label(rel_parts: tuple[str, ...]) -> str:
     if (
         (crate == "pgdorm-compiler" and "coverage" in sub)
         or (crate == "pgdorm-wire" and sub == ("conn", "probe.rs"))
-        or (crate == "pgdorm-py" and sub in {("query", "coverage.rs"), ("wirecov.rs",)})
+        or (crate == "pgdorm-py" and sub == ("query", "coverage.rs"))
     ):
         return "SQL branch coverage"
     return _RUST_CRATE_LABELS.get(crate, "SQL & DDL compiler")

@@ -10,6 +10,7 @@ from pgdorm.migrate._catalog import (
     MigrationEventTypeEnum,
     MigrationModeEnum,
     SchemaSnapshot,
+    canonicalize_snapshot_with_pg,
     check_desired_fk_closure,
     enforce_closed_world_fks,
     format_fk_closure_error,
@@ -207,7 +208,19 @@ async def check_drift(
         tts,
         schemas=eff_schemas,
     )
-    return build_drift_report(target_schema, live, latest, tables=phys_tables, tts=tts)
+    expected: SchemaSnapshot | None = None
+    if (
+        phys_tables
+        and latest is not None
+        and latest.after_snapshot_hash is not None
+        and live.canonical_hash() != latest.after_snapshot_hash
+    ):
+        expected = await canonicalize_snapshot_with_pg(
+            pool,
+            snapshot_from_tables(*phys_tables, schema=live.schema),
+            installed_extensions=frozenset(live.extensions),
+        )
+    return build_drift_report(target_schema, live, latest, expected=expected, tts=tts)
 
 
 async def plan_migration(

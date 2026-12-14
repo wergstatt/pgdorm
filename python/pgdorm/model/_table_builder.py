@@ -442,6 +442,38 @@ def _apply_fixed_variant[T](
     kwargs[disc_col] = expected
 
 
+def _assign_col_value(
+    inst: object,
+    cls_name: str,
+    c: ColBase,
+    kwargs: dict[str, PgValue | UnsetType],
+) -> bool:
+    """Assign one column slot on `inst`; return True if omitted (server-populated)."""
+    name = c.name
+    if getattr(type(inst), c.slot_name) is None:
+        if name in kwargs and kwargs[name] is not UNSET:
+            raise TypeError(
+                f"Cannot set variant-only column {name!r} on STI root {cls_name}(); "
+                "instantiate the concrete variant subclass instead."
+            )
+        return False
+    if name in kwargs and kwargs[name] is not UNSET:
+        if c.generated is not None:
+            raise ValueError(f"Cannot manually assign generated column {name!r}")
+        object.__setattr__(inst, c.slot_name, kwargs[name])
+        return False
+    if c.default_factory is not None:
+        object.__setattr__(inst, c.slot_name, c.default_factory())
+        return False
+    if c.default is not UNSET:
+        object.__setattr__(inst, c.slot_name, c.default)
+        return False
+    if c.identity or c.default_sql is not None or c.generated is not None or c.server_managed:
+        object.__setattr__(inst, c.slot_name, None)
+        return True
+    raise TypeError(f"{cls_name}() missing required argument: {name!r}")
+
+
 def init_table_instance[T](
     inst: object,
     cls_name: str,
@@ -457,20 +489,8 @@ def init_table_instance[T](
     _apply_fixed_variant(cls_name, inheritance, kwargs)
     omitted_mask = 0
     for idx, name in enumerate(column_order):
-        c = columns[name]
-        if name in kwargs and kwargs[name] is not UNSET:
-            if c.generated is not None:
-                raise ValueError(f"Cannot manually assign generated column {name!r}")
-            object.__setattr__(inst, c.slot_name, kwargs[name])
-        elif c.default_factory is not None:
-            object.__setattr__(inst, c.slot_name, c.default_factory())
-        elif c.default is not UNSET:
-            object.__setattr__(inst, c.slot_name, c.default)
-        elif c.identity or c.default_sql is not None or c.generated is not None or c.server_managed:
-            object.__setattr__(inst, c.slot_name, None)
+        if _assign_col_value(inst, cls_name, columns[name], kwargs):
             omitted_mask |= 1 << idx
-        else:
-            raise TypeError(f"{cls_name}() missing required argument: {name!r}")
     object.__setattr__(inst, "_pg_omitted_mask", omitted_mask)
     object.__setattr__(inst, "_pg_xmin", None)
 

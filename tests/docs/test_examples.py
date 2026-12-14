@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 import pgdorm.migrate as pgm
+import pgdorm.migrate._catalog as pgm_catalog
 from docsgen import probes, wire
 from pgdorm import typing as pgt
 from pgdorm.testing import (
@@ -308,11 +309,11 @@ async def test_example_sqllogictest(
     slug_match = _EXAMPLE_FILE_RE.match(example_path.name)
     assert slug_match is not None
     slug_name = slug_match.group(1)
-    # Pre-initialize the shared `_pgdorm` ledger outside the wire trace so migration wire
-    # transcripts are deterministic regardless of whether `tests/migrations/` ran earlier.
+    # Pre-initialize the shared `_pgdorm` ledger and clear the canonicalization cache outside the
+    # wire trace so transcripts are 100% deterministic regardless of pytest-xdist worker order.
+    pgm_catalog.clear_canon_cache()
     if slug_name in {
         "online_migrations",
-        "assimilating_legacy_hostel",
         "cookbook_rolling_blue_green_deploy",
         "cookbook_probing_complex_and_migration_sql",
     } or slug_name.startswith("mig_"):

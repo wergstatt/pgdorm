@@ -13,14 +13,9 @@ ALLOWED_TEST_PGDORM_IMPORTS = frozenset(
         "pgdorm.enums",
         "pgdorm.model",
         "pgdorm.query",
-        "pgdorm.view",
-        "pgdorm.routine",
-        "pgdorm.plpgsql",
-        "pgdorm.trigger",
         "pgdorm.runtime",
         "pgdorm.migrate",
         "pgdorm.migrate.enums",
-        "pgdorm.migrate._assimilate",
         "pgdorm.migrate._catalog",
         "pgdorm.migrate._exec",
         "pgdorm.migrate._plan",
@@ -32,15 +27,11 @@ ALLOWED_TEST_PGDORM_IMPORTS = frozenset(
 SUBPACKAGES = (
     "model",
     "query",
-    "view",
-    "routine",
-    "plpgsql",
-    "trigger",
     "runtime",
     "migrate",
     "testing",
 )
-MIGRATE_LAYERS = ("_catalog", "_plan", "_exec", "_assimilate", "_cli")
+MIGRATE_LAYERS = ("_catalog", "_plan", "_exec", "_cli")
 NESTED_SUBPACKAGES: dict[str, tuple[str, ...]] = {"migrate": MIGRATE_LAYERS}
 
 TYPING_BOUNDARY_RE = re.compile(r"#\s*typing-boundary:\s*\S+")

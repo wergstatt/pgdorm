@@ -34,7 +34,6 @@ from pgdorm.enums import (
     SearchOrder,
     SetOpKind,
     TableLockMode,
-    Volatility,
 )
 
 type _PgIdent = str
@@ -1218,21 +1217,11 @@ class _MergeCompileSpecProto(Protocol):
     @property
     def tag(self) -> _OpTag | None: ...
 
-class _UserFuncSpecProto(Protocol):
-    @property
-    def name(self) -> _PgIdent: ...
-    @property
-    def volatility(self) -> Volatility: ...
-    @property
-    def strict(self) -> bool: ...
-    @property
-    def returns_nullable(self) -> bool: ...
-
 class _CoverageSchemaSpecProto(Protocol):
     @property
     def not_null_cols(self) -> Sequence[tuple[_PgIdent, Sequence[_PgIdent]]]: ...
     @property
-    def safe_funcs(self) -> Sequence[_UserFuncSpecProto | _PgIdent]: ...
+    def safe_funcs(self) -> Sequence[_PgIdent]: ...
     @property
     def range_cols(self) -> Sequence[tuple[_PgIdent, Sequence[_PgIdent]]]: ...
 

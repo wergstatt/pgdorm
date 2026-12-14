@@ -184,7 +184,6 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("UpdateCompileSpec", "_UpdateCompileSpecProto"),
         ("MergeCompileSpec", "_MergeCompileSpecProto"),
         ("ConnectSpec", "_ConnectSpecProto"),
-        ("UserFuncSpec", "_UserFuncSpecProto"),
         ("CoverageSchemaSpec", "_CoverageSchemaSpecProto"),
     )
     registered_protos = {proto_name for _, proto_name in pairs}

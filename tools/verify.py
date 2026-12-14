@@ -245,6 +245,12 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bench_rls_user') THEN
         CREATE ROLE bench_rls_user NOLOGIN NOBYPASSRLS;
     END IF;
+    GRANT pg_read_all_data, pg_write_all_data TO pgdorm_rls_user;
+    GRANT pg_read_all_data, pg_write_all_data TO bench_rls_user;
+    ALTER DEFAULT PRIVILEGES FOR ROLE postgres
+        GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO pgdorm_rls_user;
+    ALTER DEFAULT PRIVILEGES FOR ROLE postgres
+        GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO bench_rls_user;
     IF NOT EXISTS (SELECT 1 FROM pg_foreign_data_wrapper WHERE fdwname = 'pgdorm_noop_fdw') THEN
         CREATE FOREIGN DATA WRAPPER pgdorm_noop_fdw;
     END IF;

@@ -6,11 +6,10 @@ import pgdorm as pg
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
     Booking,
-    CleaningTask,
     Guest,
+    GuestReviewArchive,
     RatePlan,
     StayQuote,
-    Task,
 )
 from tests.test_support.factories import seed_full_dorm
 
@@ -104,11 +103,21 @@ async def test_using_joins_and_join_lint(dorm_db: TestDB) -> None:
     plan_on = await dorm_db.explain(q_on, disable_seqscan=True)
     plan_on.assert_no_seq_scan()
 
-    # Unindexed composite FK (cleaning_task -> task): blocked by JoinLint until acknowledged!
+    # Unindexed FK (guest_review_archive -> guest): blocked by JoinLint until acknowledged!
+    lead_guest = await dorm_db.one(pg.select(Guest).where(Guest.first_name == "Jumbo"))
+    await dorm_db.insert(
+        GuestReviewArchive(
+            guest_id=lead_guest.guest_id,
+            title="Spacious reinforced floor",
+            score=Decimal("4.9"),
+        )
+    )
     q_unindexed = (
-        pg.select(Task).join(CleaningTask).columns(Task.summary, CleaningTask.extra_towels)
+        pg.select(Guest)
+        .join(GuestReviewArchive)
+        .columns(Guest.first_name, GuestReviewArchive.title)
     )
     with pytest.raises(pg.JoinLintError, match="unindexed FK"):
         await dorm_db.all(q_unindexed)
-    chores = await dorm_db.all(q_unindexed.allow_seq_scan(reason="tiny chore table"))
-    assert chores == [("Restock bamboo pillows", 4)]
+    archived = await dorm_db.all(q_unindexed.allow_seq_scan(reason="tiny archive table"))
+    assert archived == [("Jumbo", "Spacious reinforced floor")]

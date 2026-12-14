@@ -9,7 +9,7 @@ from types import FrameType
 from typing import Self
 
 from pgdorm._pgdorm import RustBranchSpec, RustCompiledQuery, RustCoverageProbe
-from pgdorm.enums import SqlBranchKind, Volatility
+from pgdorm.enums import SqlBranchKind
 from pgdorm.model import Table
 from pgdorm.query import (
     Executable,
@@ -34,21 +34,11 @@ from pgdorm.runtime._sql_cov_report import (
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class UserFuncSpec:
-    """Declared `@pg.function` volatility and nullability metadata for coverage probes."""
-
-    name: str
-    volatility: Volatility
-    strict: bool
-    returns_nullable: bool
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class CoverageSchemaSpec:
-    """Schema nullability and user `@pg.function` metadata passed to Rust coverage compilation."""
+    """Schema nullability and safe function metadata passed to Rust coverage compilation."""
 
     not_null_cols: Sequence[tuple[str, Sequence[str]]]
-    safe_funcs: Sequence[UserFuncSpec | str] = ()
+    safe_funcs: Sequence[str] = ()
     range_cols: Sequence[tuple[str, Sequence[str]]] = ()
 
 
@@ -172,7 +162,7 @@ def _extract_def_callsite(stmt: Executable[object] | None) -> SqlCallsite | None
     return SqlCallsite(file=_norm_path(raw[0]), line=raw[1], function=raw[2], is_definition=True)
 
 
-def _collect_safe_funcs() -> tuple[UserFuncSpec, ...]:
+def _collect_safe_funcs() -> tuple[str, ...]:
     return ()
 
 

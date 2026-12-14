@@ -12,7 +12,6 @@ from pgdorm.migrate._catalog import (
     MigrationError,
     SchemaSnapshot,
     format_fk_closure_error,
-    snapshot_from_tables,
 )
 from pgdorm.migrate._exec._schema import MigrationRecord
 from pgdorm.migrate._plan import (
@@ -69,7 +68,7 @@ def build_drift_report(
     live: SchemaSnapshot,
     latest: MigrationRecord | None,
     *,
-    tables: Sequence[AnyTable] = (),
+    expected: SchemaSnapshot | None = None,
     tts: Sequence[AnyTable] = (),
 ) -> DriftReport:
     if latest is None:
@@ -83,14 +82,7 @@ def build_drift_report(
     items: list[DriftItem] = []
     live_hash = live.canonical_hash()
     if latest.after_snapshot_hash is not None and live_hash != latest.after_snapshot_hash:
-        detailed = (
-            detect_drift(
-                snapshot_from_tables(*tables, schema=live.schema),
-                live,
-            ).items
-            if tables
-            else ()
-        )
+        detailed = detect_drift(expected, live).items if expected is not None else ()
         if detailed:
             items.extend(detailed)
         else:

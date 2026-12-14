@@ -3,7 +3,7 @@
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import MISSING, Field, dataclass, fields, is_dataclass
-from enum import IntEnum
+from enum import IntEnum, StrEnum
 from functools import cache
 from typing import ClassVar, Protocol, Self, get_type_hints
 
@@ -47,6 +47,8 @@ def to_json_data(obj: object) -> JsonData:
         return {str(k): to_json_data(v) for k, v in sorted(obj.items())}
     if isinstance(obj, (tuple, list)):
         return [to_json_data(item) for item in obj]
+    if isinstance(obj, StrEnum):
+        return obj.value
     if obj is None or isinstance(obj, (bool, int, float, str)):
         return obj
     raise TypeError(f"Unsupported value in migration JSON data: {type(obj).__name__}")

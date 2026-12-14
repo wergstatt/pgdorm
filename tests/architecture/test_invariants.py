@@ -171,12 +171,10 @@ _PROCESS_COMMENT_RE = re.compile(
     r"|\bwave\s+\d+\s+(?:user\s+flows|cross-schema))"
 )
 # Legitimate domain terms whose identifiers happen to match the process-token pattern:
-# - catalog introspection RTT wave (`_enqueue_wave2`)
 # - wire-pipelining `@pipe.wave` callback (`wave2`)
 # - docsgen case-study GitLab link formatter (`issue_links`)
 _TIMELESS_DEF_ALLOWLIST = frozenset(
     {
-        ("python/pgdorm/migrate/_assimilate/_audit_pg.py", "_enqueue_wave2"),
         ("tests/integration/runtime/pipelining/test_pipelining.py", "wave2"),
         ("tools/docsgen/cases.py", "issue_links"),
     }

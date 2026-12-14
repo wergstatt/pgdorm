@@ -225,20 +225,16 @@ def test_story_registry_and_cast_invariants() -> None:
         "Reference",
     )
     chs = story.chapters()
-    assert len(chs) == 19
-    assert [c.chapter for c in chs] == list(range(1, 20))
+    assert len(chs) == 17
+    assert [c.chapter for c in chs] == [*range(1, 16), 18, 19]
     mig_chs = story.chapters(section="Feature Guides")
-    assert len(mig_chs) == 9
-    assert [c.chapter for c in mig_chs] == list(range(9))
+    assert len(mig_chs) == 8
+    assert [c.chapter for c in mig_chs] == list(range(8))
     assert story.chapter_for_example("hello_dorm") == chs[0]
     fn_page = story.chapter_for_example("uow_and_identity_map")
     assert fn_page is not None
     assert fn_page.section == "Assimilation"
     assert fn_page.group == "Field Notes · Assimilation & Design"
-    prog_page = story.chapter_for_example("programmable_postgres")
-    assert prog_page is not None
-    assert prog_page.section == "Feature Guides"
-    assert prog_page.group == "Models, Types & Guardrails"
     prev_p, next_p = story.neighbours(chs[0])
     assert prev_p is not None
     assert prev_p.kind == "act"
@@ -343,10 +339,6 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
                 "pydantic_variant": {"work": work, "memory": mem, "wire": w},
             },
             "split_load": {"work": work, "memory": mem, "wire": w},
-            "arrow_polars": {
-                "export": {"work": work, "memory": mem, "wire": w},
-                "ingest": {"work": work, "memory": mem, "wire": w},
-            },
             "staging_merge": {"work": work, "memory": mem, "wire": w},
         }
 
@@ -370,7 +362,6 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
             "json_rows": 2_000,
             "split_parents": 200,
             "split_children_per_parent": 10,
-            "arrow_rows": 50_000,
             "merge_initial": 2_000,
             "merge_updates": 1_000,
             "merge_inserts": 1_000,
@@ -386,7 +377,6 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
             "bulk_read_oltp",
             "api_json",
             "split_load",
-            "arrow_polars",
             "staging_merge",
         ],
         "adapters": {
@@ -417,14 +407,13 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
         "bulk_read_oltp",
         "api_json",
         "split_load",
-        "arrow_polars",
         "staging_merge",
     ):
         md = bench.render_section(section, sample)
         assert "pgdorm" in md
 
     charts = bench.chart_files(sample)
-    assert len(charts) == 7
+    assert len(charts) == 6
     for dest, svg in charts.items():
         tmp_svg = tmp_path / dest.name
         tmp_svg.write_text(svg, encoding="utf-8")
@@ -434,7 +423,6 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
     assert bench.render_value("pipeline_tx.pgdorm.rtts", sample) == "1"
     assert bench.render_value("pipeline_tx.peers.rtts_range", sample) == "4"
     assert bench.render_value("meta.pipeline_iqr_max_pct", sample) == "5.0%"
-    assert bench.render_value("arrow_polars.ingest.ratio_range", sample) == "6\u00d7\u20136\u00d7"
 
 
 def test_bench_stacked_server_instructions_hatch_svg(tmp_path: Path) -> None:

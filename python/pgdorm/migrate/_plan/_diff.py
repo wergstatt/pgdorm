@@ -47,7 +47,7 @@ from pgdorm.migrate._plan._ops import (
 from pgdorm.migrate._plan._ops_misc import build_sync_type_table_diff, extension_ops
 from pgdorm.migrate._plan._order import expr_referenced_columns, order_ops_by_dependencies
 from pgdorm.migrate.enums import ConstraintKind
-from pgdorm.model import auto_pk_ident
+from pgdorm.model import auto_nn_ident, auto_pk_ident
 
 
 def detect_potential_renames(
@@ -125,6 +125,16 @@ def _diff_generated_column(
     return [DropColumn(table=tname, column=col.name), AddColumn(table=tname, column=col)], True
 
 
+def _is_default_not_null_name(bare: str, col_name: str, eff_name: str, des_nn: str) -> bool:
+    raw_nn = f"{bare}_{col_name}_not_null"
+    pg_default_nn = clamp_pg_ident(raw_nn)
+    return (
+        eff_name == pg_default_nn
+        or (len(raw_nn) > 63 and eff_name.endswith("_not_null"))
+        or (eff_name == auto_nn_ident(bare, col_name) and des_nn == pg_default_nn)
+    )
+
+
 def _diff_column_nullability(
     tname: str, old: ColumnSnapshot, col: ColumnSnapshot
 ) -> list[MigrationOp]:
@@ -134,14 +144,11 @@ def _diff_column_nullability(
         return [DropNotNull(table=tname, column=col.name)]
     ops: list[MigrationOp] = []
     if not old.nullable and not col.nullable and old.not_null_constraint is not None:
-        raw_nn = f"{tname.rsplit('.', 1)[-1]}_{col.name}_not_null"
-        pg_default_nn = clamp_pg_ident(raw_nn)
+        bare = tname.rsplit(".", 1)[-1]
+        pg_default_nn = clamp_pg_ident(f"{bare}_{col.name}_not_null")
         des_nn = col.not_null_constraint or pg_default_nn
         eff_name = old.not_null_constraint
-        is_pg_default = eff_name == pg_default_nn or (
-            len(raw_nn) > 63 and eff_name.endswith("_not_null")
-        )
-        if eff_name != des_nn and not is_pg_default:
+        if eff_name != des_nn and not _is_default_not_null_name(bare, col.name, eff_name, des_nn):
             ops.append(
                 RenameConstraint(table=tname, old_name=old.not_null_constraint, new_name=des_nn)
             )

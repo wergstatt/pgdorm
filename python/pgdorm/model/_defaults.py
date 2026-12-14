@@ -1,5 +1,6 @@
 import copy
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, is_dataclass, replace
 from datetime import datetime
@@ -103,12 +104,33 @@ class _FieldSpec:
     comment: str | None = None
 
 
+def _validate_server_default(expr: str) -> str:
+    cleaned = expr.strip()
+    no_str = re.sub(r"'(?:''|[^'])*'", "", cleaned)
+    flat = no_str
+    while (nxt := re.sub(r"\([^()]*\)", "", flat)) != flat:
+        flat = nxt
+    if (
+        not cleaned
+        or any(tok in no_str for tok in ("'", ";", "--", "/*", "$"))
+        or any(ch in flat for ch in "(),")
+    ):
+        raise SchemaLintError(
+            f"ServerDefault requires a single valid non-empty SQL expression: {expr!r}"
+        )
+    return cleaned
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ServerDefault:
     sql: str | None = None
     is_identity: bool = False
     is_pk_mode: bool = False
     client_factory: Callable[[], PgValue] | None = None
+
+    def __post_init__(self) -> None:
+        if self.sql is not None:
+            object.__setattr__(self, "sql", _validate_server_default(self.sql))
 
 
 class ServerDefaultExprBase:

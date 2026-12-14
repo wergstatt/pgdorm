@@ -19,7 +19,7 @@ from pgdorm.model._expr_ops import OrderSpec, ValueExpr
 from pgdorm.model._ir_specs import (
     PartitionBy,
 )
-from pgdorm.model._types import PgValue, validate_qual_ident
+from pgdorm.model._types import PgValue, SchemaLintError, validate_qual_ident
 
 type ColRefArg = ColBase
 
@@ -206,9 +206,15 @@ class Unique(_ColRefsConstraint):
         object.__setattr__(self, "nulls", nulls)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalUnique(_ColRefsConstraint):
-    pass
+    def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None:
+        if not rest:
+            raise SchemaLintError(
+                "TemporalUnique requires at least two columns "
+                "(one or more key columns plus a trailing range column for WITHOUT OVERLAPS)."
+            )
+        super().__init__(first, *rest)
 
 
 type TableConstraint = Unique | Index | Check | ForeignKey | TemporalUnique | PartitionBy

@@ -9,15 +9,12 @@ from archmap.pygraph import python_graph
 from archmap.rustgraph import crates, rust_modules
 
 type Source = Literal["python", "cargo", "cargo-modules"]
-MIGRATE = tuple(
-    f"pgdorm.migrate.{n}" for n in ("_catalog", "_plan", "_exec", "_assimilate", "_cli")
-)
+MIGRATE = tuple(f"pgdorm.migrate.{n}" for n in ("_catalog", "_plan", "_exec", "_cli"))
 RUST_CRATES = (
     "pgdorm-ir",
     "pgdorm-erd",
     "pgdorm-compiler",
     "pgdorm-wire",
-    "pgdorm-wirecov",
     "pgdorm-py",
 )
 
@@ -63,30 +60,6 @@ DIAGRAMS: tuple[Diagram, ...] = (
         build=lambda: modules_dot(python_graph(), ("pgdorm.query",), "query"),
     ),
     Diagram(
-        stem="arch-view",
-        title="Module dependencies inside pgdorm.view",
-        source="python",
-        build=lambda: modules_dot(python_graph(), ("pgdorm.view",), "view"),
-    ),
-    Diagram(
-        stem="arch-routine",
-        title="Module dependencies inside pgdorm.routine",
-        source="python",
-        build=lambda: modules_dot(python_graph(), ("pgdorm.routine",), "routine"),
-    ),
-    Diagram(
-        stem="arch-plpgsql",
-        title="Module dependencies inside pgdorm.plpgsql",
-        source="python",
-        build=lambda: modules_dot(python_graph(), ("pgdorm.plpgsql",), "plpgsql"),
-    ),
-    Diagram(
-        stem="arch-trigger",
-        title="Module dependencies inside pgdorm.trigger",
-        source="python",
-        build=lambda: modules_dot(python_graph(), ("pgdorm.trigger",), "trigger"),
-    ),
-    Diagram(
         stem="arch-runtime",
         title="Module dependencies inside pgdorm.runtime",
         source="python",
@@ -94,7 +67,7 @@ DIAGRAMS: tuple[Diagram, ...] = (
     ),
     Diagram(
         stem="arch-migrate",
-        title="Module dependencies inside the five pgdorm.migrate sub-layers",
+        title="Module dependencies inside the four pgdorm.migrate sub-layers",
         source="python",
         build=lambda: modules_dot(python_graph(), MIGRATE, "migrate"),
     ),
