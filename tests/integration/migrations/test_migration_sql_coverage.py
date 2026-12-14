@@ -10,7 +10,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
 import pgdorm.migrate._exec as pgm_exec
-from pgdorm.testing import SqlCoverageRecorder, TestDB
+from pgdorm.testing import PgContainerInfo, SqlCoverageRecorder, TestDB
 from tests.test_support.dorm import (
     Dormitory,
     Region,
@@ -19,6 +19,7 @@ from tests.test_support.dorm import (
     SpeciesType,
     StageGuestFeed,
 )
+from tests.test_support.onboarding import load_sql_schema
 
 _RUST_DDL = importlib.import_module("pgdorm._pgdorm").RustCompiledDdl
 
@@ -219,6 +220,8 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
             duration_ms=1,
             error_detail="boom",
         )
+        assert await pgm_exec.latest_applied(pg_db, target_schema=pg_db.schema) is not None
+        assert await pgm.migration_history(pg_db, schema=pg_db.schema)
 
     report = cov.report()
     assert report.probe_error_queries == ()
@@ -227,7 +230,9 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
     report.assert_min_coverage(100.0)
 
 
-async def test_audit_boundary_and_external_fk_dropped_column_coverage(pg_db: TestDB) -> None:
+async def test_audit_boundary_and_external_fk_dropped_column_coverage(
+    pg_db: TestDB, pg_info: PgContainerInfo
+) -> None:
     other_schema = f"{pg_db.schema}_ext"
     await pg_db.create_schema(other_schema, if_not_exists=True)
     try:
@@ -246,13 +251,29 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(pg_db: Tes
                 await tx._rust.execute_ddl(_RUST_DDL.enable_rls(sch, "region", False))
                 await pgm.apply_ddl(
                     tx,
-                    pgm.CreatePolicy(table="region", name="p_all", using_sql="true"),
+                    pgm.CreatePolicy(table="region", name="p_all", using=pg.lit(True)),
                     schema=sch,
                 )
             # Drop a column on external target so _resolve_external_fk_targets hits attisdropped.
             await tx._rust.execute_ddl(
                 _RUST_DDL.drop_column(other_schema, "region", "parent_region_id")
             )
+
+        # Add unmanaged GIN index, expression+DESC index, opclass index, constraint trigger,
+        # and an unmanaged-schema partitioned table so every catalog SQL & Python branch executes.
+        load_sql_schema(
+            pg_db,
+            pg_info,
+            f'CREATE TABLE "{other_schema}".ext_part (k int NOT NULL) PARTITION BY RANGE (k);\n'
+            f'CREATE INDEX ix_reg_inc ON "{pg_db.schema}".region (name) INCLUDE (code);\n'
+            f'CREATE INDEX ix_reg_expr_desc ON "{pg_db.schema}".region '
+            "USING btree (lower(name) DESC NULLS LAST, (code || name));\n"
+            f'CREATE INDEX ix_reg_pat ON "{pg_db.schema}".region (name text_pattern_ops);\n'
+            f'CREATE OR REPLACE FUNCTION "{pg_db.schema}".noop_ctrg() RETURNS trigger '
+            "LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;\n"
+            f'CREATE CONSTRAINT TRIGGER ctrg_reg AFTER INSERT ON "{pg_db.schema}".region '
+            f'FOR EACH ROW EXECUTE FUNCTION "{pg_db.schema}".noop_ctrg();\n',
+        )
 
         # Add one outward FK (managed -> ext) and one inward FK (ext -> managed).
         fk_plan = pgm.compile_plan(
@@ -290,11 +311,80 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(pg_db: Tes
 
         with SqlCoverageRecorder(sources=("pgdorm.migrate",)) as cov:
             cross_fks = await pgm_catalog.find_live_cross_boundary_fks(pg_db, (pg_db.schema,))
+            live_snap = await pgm.introspect_schema(pg_db, pg_db.schema)
 
         directions = {fk.direction for fk in cross_fks}
         assert {"outward", "inward"}.issubset(directions)
+        assert live_snap.tables["region"].unmanaged_indexes
         report = cov.report()
         assert report.probe_error_queries == ()
         assert report.unacknowledged_unprobeable_queries == ()
+
+        # Cover expression + opclass canonicalization, QueryAction execute_step, CLI doctor,
+        # and pending-ops schema resolution.
+        canon_in = pgm.SchemaSnapshot(
+            schema=pg_db.schema,
+            tables={
+                "region": pgm.TableSnapshot(
+                    name="region",
+                    schema=pg_db.schema,
+                    columns=(
+                        pgm.ColumnSnapshot(name="region_id", pg_type="bigint", primary_key=True),
+                        pgm.ColumnSnapshot(name="name", pg_type="text"),
+                    ),
+                    indexes=(
+                        pgm.IndexSnapshot(
+                            name="ix_expr", columns=("expr_0",), exprs=("lower(name)",)
+                        ),
+                        pgm.IndexSnapshot(
+                            name="ix_pat", columns=("name",), opclass="text_pattern_ops"
+                        ),
+                        pgm.IndexSnapshot(
+                            name="ix_trgm",
+                            columns=("name",),
+                            using="gin",
+                            opclass="gin_trgm_ops",
+                        ),
+                    ),
+                )
+            },
+        )
+        canon_out = await pgm_catalog.canonicalize_snapshot_with_pg(pg_db, canon_in)
+        assert canon_out.tables["region"].indexes
+        sync_plan = pgm.compile_plan(
+            (
+                pgm.CreateTable(
+                    table=pgm.TableSnapshot(
+                        name="cov_type",
+                        schema=pg_db.schema,
+                        columns=(
+                            pgm.ColumnSnapshot(
+                                name="cov_type_id", pg_type="integer", primary_key=True
+                            ),
+                            pgm.ColumnSnapshot(name="code", pg_type="text"),
+                        ),
+                    )
+                ),
+                pgm.SyncTypeTable(
+                    table="cov_type",
+                    schema=pg_db.schema,
+                    pk_column="cov_type_id",
+                    pk_pg_type="integer",
+                    seeds=(("1", "ok"),),
+                ),
+            ),
+            schema=pg_db.schema,
+        )
+        for step in sync_plan.steps:
+            await pgm.execute_step(pg_db, step)
+        m_create_sch = pgm.Migration(
+            version="20990101_000099",
+            title="create_aux_schema",
+            ops=(pgm.CreateSchema(schema=f"{pg_db.schema}_aux"),),
+        )
+        await pgm.upgrade_schema(pg_db, [m_create_sch], schema=pg_db.schema)
+        await pg_db.drop_schema(f"{pg_db.schema}_aux", if_exists=True, cascade=True)
+        assert await pgm.run_cli(["doctor", "--dsn", pg_db.dsn]) == 0
+        assert await pgm.run_cli(["doctor", "--dsn", pg_db.dsn, "--json"]) == 0
     finally:
         await pg_db.drop_schema(other_schema, if_exists=True, cascade=True)

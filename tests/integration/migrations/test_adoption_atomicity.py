@@ -165,29 +165,25 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
     # Adding pg.Unique to an existing partitioned table succeeds (no CONCURRENTLY 0A000).
     def _reading_v1() -> type[pg.Table]:
         class Reading(pg.Table, schema="public"):
-            reading_id: pg.Col[int] = pg.col(default=pg.identity())
-            day: pg.Col[str] = pg.col()
+            reading_id: pg.Col[int] = pg.pk()
+            day: pg.Col[str] = pg.partition_key()
             sensor: pg.Col[str] = pg.col()
 
             @classmethod
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (
-                    pg.PrimaryKey(cls.reading_id, cls.day),
-                    pg.PartitionBy.range(cls.day),
-                )
+                return (pg.PartitionBy.range(cls.day),)
 
         return Reading
 
     def _reading_v2() -> type[pg.Table]:
         class Reading(pg.Table, schema="public"):
-            reading_id: pg.Col[int] = pg.col(default=pg.identity())
-            day: pg.Col[str] = pg.col()
+            reading_id: pg.Col[int] = pg.pk()
+            day: pg.Col[str] = pg.partition_key()
             sensor: pg.Col[str] = pg.col()
 
             @classmethod
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
                 return (
-                    pg.PrimaryKey(cls.reading_id, cls.day),
                     pg.Unique(cls.sensor, cls.day),
                     pg.PartitionBy.range(cls.day),
                 )

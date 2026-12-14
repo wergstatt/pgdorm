@@ -44,7 +44,7 @@ async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgm.Migration, list[_SeedExp
         ACTIVE = 2
 
     class LedgerEntry(Table, schema="public"):
-        ledger_entry_id: Col[int] = pg.pk(default=pg.identity())
+        ledger_entry_id: Col[int] = pg.pk()
         entry_status_type_id: Col[EntryStatusType]
         external_id: Col[UUID]
         amount: Col[Annotated[Decimal, pg.Numeric(precision=18, scale=4)]]
@@ -130,7 +130,7 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
         ARCHIVED = 3
 
     class LedgerEntry(Table, schema="public"):
-        ledger_entry_id: Col[int] = pg.pk(default=pg.identity())
+        ledger_entry_id: Col[int] = pg.pk()
         entry_status_type_id: Col[EntryStatusType]
         external_id: Col[UUID]
         amount: Col[Annotated[Decimal, pg.Numeric(precision=18, scale=4)]]
@@ -149,7 +149,7 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
             )
 
     class LedgerTag(Table, schema="public"):
-        ledger_tag_id: Col[int] = pg.pk(default=pg.identity())
+        ledger_tag_id: Col[int] = pg.pk()
         ledger_entry_id: Col[int] = pg.fk(
             LedgerEntry.ledger_entry_id, on_delete=pg.enums.OnDelete.NO_ACTION
         )

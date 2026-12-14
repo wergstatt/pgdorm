@@ -44,7 +44,7 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
 
     class _VRenamed:
         class Account(pg.Table, schema="public"):
-            account_id: pg.Col[int] = pg.pk(default=pg.identity())
+            account_id: pg.Col[int] = pg.pk()
             email: pg.Col[str] = pg.col(unique=True)
             display_name: pg.Col[str] = pg.col()
 
@@ -277,7 +277,7 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
 async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -> None:
     class V1:
         class Product(pg.Table, schema="core"):
-            product_id: pg.Col[int] = pg.pk(default=pg.identity())
+            product_id: pg.Col[int] = pg.pk()
             sku: pg.Col[Annotated[str, pg.MaxLen(length=32)]] = pg.col()
             price: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(
                 default=Decimal("0.00")
@@ -310,7 +310,7 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
     # V2: safe varchar widening, drop default/NOT NULL/unique/check/idx/FK
     class V2:
         class Product(pg.Table, schema="core"):
-            product_id: pg.Col[int] = pg.pk(default=pg.identity())
+            product_id: pg.Col[int] = pg.pk()
             sku: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
             price: pg.Col[Decimal] = pg.col()
             task_kind_type_id: pg.Col[TaskKindType] = pg.col()
@@ -484,7 +484,7 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
         ),
         pgm.AnalyzeTable(table="item"),
         pgm.EnableRls(table="item", force=True),
-        pgm.CreatePolicy(table="item", name="p_tenant", using_sql="true", with_check_sql="true"),
+        pgm.ForceRls(table="item", force=True),
         pgm.RunPython(name="backfill_fn", fn=backfill_fn),
         pgm.DropColumn(table="item", column="title"),
         pgm.RenameTable(old_name="item", new_name="archived_item"),
@@ -515,7 +515,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
 ) -> None:
     class V1:
         class EvFig(pg.Table, schema="core"):
-            ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
+            ev_fig_id: pg.Col[int] = pg.pk()
             task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
@@ -532,7 +532,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
             radius: pg.Col[int] = pg.col()
 
         class EvCountry(pg.Table, schema="core"):
-            ev_country_id: pg.Col[int] = pg.pk(default=pg.identity())
+            ev_country_id: pg.Col[int] = pg.pk()
             label: pg.Col[str] = pg.col()
 
     assert V1.Circle is not None
@@ -548,7 +548,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
     # Evolve V1 -> V2: widen STI variants + change CHECK + alter generated expr + add UNIQUE+FK
     class V2:
         class EvFig(pg.Table, schema="core"):
-            ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
+            ev_fig_id: pg.Col[int] = pg.pk()
             task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
             net: pg.Col[int] = pg.col()
             gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
@@ -568,12 +568,12 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
             side: pg.Col[int] = pg.col()
 
         class EvCountry(pg.Table, schema="core"):
-            ev_country_id: pg.Col[int] = pg.pk(default=pg.identity())
+            ev_country_id: pg.Col[int] = pg.pk()
             label: pg.Col[str] = pg.col()
             iso: pg.Col[str] = pg.col(unique=True)
 
     class EvCity(pg.Table, schema="core"):
-        ev_city_id: pg.Col[int] = pg.pk(default=pg.identity())
+        ev_city_id: pg.Col[int] = pg.pk()
         country_iso: pg.Col[str] = pg.fk(V2.EvCountry.iso, on_delete=pg.enums.OnDelete.NO_ACTION)
 
     assert V2.Circle is not None

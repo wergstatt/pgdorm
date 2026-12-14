@@ -32,6 +32,7 @@ from pgdorm.migrate._plan._ops_misc import (
     DisableRls,
     DropPolicy,
     EnableRls,
+    ForceRls,
     RunPython,
     SyncTypeTable,
 )
@@ -77,6 +78,7 @@ type MigrationOp = (
     | SyncTypeTable
     | AnalyzeTable
     | EnableRls
+    | ForceRls
     | DisableRls
     | CreatePolicy
     | DropPolicy

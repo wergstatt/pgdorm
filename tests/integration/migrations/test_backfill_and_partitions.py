@@ -335,7 +335,7 @@ async def test_partition_bounds_attach_detach_and_finalize_auto_resume(
 
         snap_pool = await pg.Pool.connect(pg_db.dsn, max_size=2)
         timeout_pool = await pg.Pool.connect(
-            pg_db.dsn, max_size=2, after_connect=_set_short_timeout
+            pg_db.dsn, max_size=2, config=pg.PoolConfig(after_connect=_set_short_timeout)
         )
         try:
             async with snap_pool.transaction(

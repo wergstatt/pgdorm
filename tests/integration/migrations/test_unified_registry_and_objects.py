@@ -83,18 +83,19 @@ async def test_full_policy_snapshot_introspection_and_drop(pg_db: TestDB) -> Non
         version="20260501_000001",
         title="enable_rls_and_policies",
         ops=(
-            pgm.EnableRls(table="core.dormitory", force=True),
+            pgm.EnableRls(table=Dormitory, force=False),
+            pgm.ForceRls(table=Dormitory, force=True),
             pgm.CreatePolicy(
-                table="core.dormitory",
+                table=Dormitory,
                 name="dorm_select_restrictive",
-                using_sql="dormitory_id > 0",
+                using=Dormitory.dormitory_id > 0,
                 cmd="SELECT",
                 permissive=False,
             ),
             pgm.CreatePolicy(
-                table="core.dormitory",
+                table=Dormitory,
                 name="dorm_insert_check",
-                with_check_sql="dormitory_id > 0",
+                with_check=Dormitory.dormitory_id > 0,
                 cmd="INSERT",
                 permissive=True,
             ),
@@ -117,7 +118,7 @@ async def test_full_policy_snapshot_introspection_and_drop(pg_db: TestDB) -> Non
     m_drop_pol = pgm.Migration(
         version="20260501_000002",
         title="drop_select_policy",
-        ops=(pgm.DropPolicy(table="core.dormitory", name="dorm_select_restrictive"),),
+        ops=(pgm.DropPolicy(table=Dormitory, name="dorm_select_restrictive"),),
     )
     await pgm.upgrade_schema(
         pool, (m_rls, m_drop_pol), schema="core", tables=reg, allow_breaking=True
@@ -203,24 +204,23 @@ async def test_registry_mixed_args_and_named_policy_roles(pg_db: TestDB) -> None
     pool = pg_db
     await pool.drop_schema("core", cascade=True)
 
-    # 1. Mixing Registry and individual Table arguments raises TypeError
-    with pytest.raises(TypeError, match="not both"):
-        await pool.create_all(pg.Registry(Region), Dormitory)
-
-    await pool.create_all(pg.Registry(Region))
+    # 1. Mixing Registry and individual Table arguments composes cleanly in create_all
+    created = await pool.create_all(pg.Registry(Region), Dormitory)
+    assert any("core.region" in s for s in created)
+    assert any("core.dormitory" in s for s in created)
 
     # 2. Introspecting an RLS policy targeting a named PG role resolves role OIDs via PgRoles
     m_pol = pgm.Migration(
         version="20260502_000001",
         title="named_role_policy",
         ops=(
-            pgm.EnableRls(table="core.region"),
+            pgm.EnableRls(table=Region),
             pgm.CreatePolicy(
-                table="core.region",
+                table=Region,
                 name="region_named_role",
                 cmd="SELECT",
                 roles=("postgres",),
-                using_sql="true",
+                using=pg.lit(True),
             ),
         ),
     )

@@ -15,7 +15,7 @@ OrderStatus = OrderStatusType
 
 
 class Account(pg.Table, schema="public"):
-    account_id: pg.Col[int] = pg.pk(default=pg.identity())
+    account_id: pg.Col[int] = pg.pk()
     email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
     full_name: pg.Col[str] = pg.col()
     active: pg.Col[bool] = pg.col(default=True)
@@ -23,7 +23,7 @@ class Account(pg.Table, schema="public"):
 
 
 class CustomerOrder(pg.Table, schema="public"):
-    customer_order_id: pg.Col[int] = pg.pk(default=pg.identity())
+    customer_order_id: pg.Col[int] = pg.pk()
     account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.CASCADE)
     order_status_type_id: pg.Col[OrderStatusType] = pg.fk(
         OrderStatusType, on_delete=pg.enums.OnDelete.RESTRICT
@@ -48,7 +48,7 @@ class V2:
         SHIPPED = 3
 
     class Account(pg.Table, schema="public"):
-        account_id: pg.Col[int] = pg.pk(default=pg.identity())
+        account_id: pg.Col[int] = pg.pk()
         email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
         full_name: pg.Col[str] = pg.col()
         active: pg.Col[bool] = pg.col(default=True)
@@ -66,7 +66,7 @@ OrderStatusV2 = V2.OrderStatusType
 
 class _V2OrderScope:
     class CustomerOrder(pg.Table, schema="public"):
-        customer_order_id: pg.Col[int] = pg.pk(default=pg.identity())
+        customer_order_id: pg.Col[int] = pg.pk()
         account_id: pg.Col[int] = pg.fk(V2.Account.account_id, on_delete=pg.enums.OnDelete.CASCADE)
         order_status_type_id: pg.Col[OrderStatusV2] = pg.fk(
             V2.OrderStatusType, on_delete=pg.enums.OnDelete.RESTRICT
@@ -92,7 +92,7 @@ OrderV2 = _V2OrderScope.CustomerOrder
 
 
 class AuditLog(pg.Table, schema="public"):
-    audit_log_id: pg.Col[int] = pg.pk(default=pg.identity())
+    audit_log_id: pg.Col[int] = pg.pk()
     account_id: pg.Col[int | None] = pg.fk(
         AccountV2.account_id, on_delete=pg.enums.OnDelete.SET_NULL
     )

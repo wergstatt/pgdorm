@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, field
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, create_extension_ddl
@@ -11,21 +11,23 @@ from pgdorm.migrate._catalog import (
     PythonMigrationFn,
     QueryAction,
     SchemaSnapshot,
-    validate_sql_fragment,
 )
 from pgdorm.migrate._plan._op_base import (
     NORM_TO_WIRE_TYPE,
     CompileContext,
     OperationDependency,
+    TableRef,
     _BaseOp,
     _TableOp,
+    _TypedTableOp,
+    compile_policy_expr,
     dep,
     hazard,
     ident_len_hazards,
     parse_seed_pk,
     split_table,
 )
-from pgdorm.model import EXTENSION_SCHEMA, SchemaLintError
+from pgdorm.model import EXTENSION_SCHEMA, Expr, SchemaLintError
 
 
 def check_type_table_immutability(
@@ -146,13 +148,13 @@ class AnalyzeTable(_TableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class EnableRls(_TableOp):
+class EnableRls(_TypedTableOp):
     op_kind: ClassVar[str] = "enable_rls"
-    table: str
+    table: TableRef
     force: bool = True
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
         steps = [
             self._step(
                 RustCompiledDdl.enable_rls(eff, bare, force=False),
@@ -174,26 +176,69 @@ class EnableRls(_TableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DisableRls(_TableOp):
-    op_kind: ClassVar[str] = "disable_rls"
-    table: str
-    disable: bool = True
-    no_force: bool = True
+class ForceRls(_TypedTableOp):
+    op_kind: ClassVar[str] = "force_rls"
+    table: TableRef
+    force: bool = True
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
+        if self.force:
+            return ()
+        tname = self._table_str()
         return (
             hazard(
                 HazardLevel.BREAKING,
-                "disable_rls",
-                self.table,
-                f"Disabling row-level security on {self.table!r} exposes previously filtered rows.",
+                "no_force_rls",
+                tname,
+                f"Removing FORCE ROW LEVEL SECURITY on {tname!r} lets table owners bypass RLS.",
                 "Verify tenant isolation or pass allow_breaking=True.",
             ),
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
+        if self.force:
+            return (
+                self._step(
+                    RustCompiledDdl.enable_rls(eff, bare, force=True),
+                    f"Force RLS on {bare}",
+                    hazard=HazardLevel.LOCK_SENSITIVE,
+                    retry=True,
+                ),
+            )
+        return (
+            self._step(
+                RustCompiledDdl.disable_rls(eff, bare, no_force=True),
+                f"Remove FORCE RLS on {bare}",
+                hazard=HazardLevel.BREAKING,
+                retry=True,
+            ),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DisableRls(_TypedTableOp):
+    op_kind: ClassVar[str] = "disable_rls"
+    table: TableRef
+    disable: bool = True
+    no_force: bool = True
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        del is_new_table
+        tname = self._table_str()
+        return (
+            hazard(
+                HazardLevel.BREAKING,
+                "disable_rls",
+                tname,
+                f"Disabling row-level security on {tname!r} exposes previously filtered rows.",
+                "Verify tenant isolation or pass allow_breaking=True.",
+            ),
+        )
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff, bare = split_table(self._table_str(), ctx.schema)
         steps: list[MigrationStep] = []
         if self.no_force:
             steps.append(
@@ -229,23 +274,30 @@ class CreatePolicyDdlSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CreatePolicy(_TableOp):
+class CreatePolicy(_TypedTableOp):
     op_kind: ClassVar[str] = "create_policy"
-    table: str
+    table: TableRef
     name: str
-    using_sql: str | None = None
-    with_check_sql: str | None = None
+    using: InitVar[Expr[bool] | None] = None
+    with_check: InitVar[Expr[bool] | None] = None
     cmd: str = "ALL"
     permissive: bool = True
     roles: tuple[str, ...] = ()
+    using_sql: str | None = field(init=False)
+    with_check_sql: str | None = field(init=False)
+
+    def __post_init__(self, using: Expr[bool] | None, with_check: Expr[bool] | None) -> None:
+        super().__post_init__()
+        object.__setattr__(self, "using_sql", compile_policy_expr(using, label="using"))
+        object.__setattr__(
+            self, "with_check_sql", compile_policy_expr(with_check, label="with_check")
+        )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        return ident_len_hazards(self.name, self.table)
+        return ident_len_hazards(self.name, self._table_str())
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        validate_sql_fragment(self.using_sql, label=f"policy USING on {self.name!r}")
-        validate_sql_fragment(self.with_check_sql, label=f"policy WITH CHECK on {self.name!r}")
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
         ddl = RustCompiledDdl.create_policy(
             CreatePolicyDdlSpec(
                 schema=eff,
@@ -269,26 +321,27 @@ class CreatePolicy(_TableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropPolicy(_TableOp):
+class DropPolicy(_TypedTableOp):
     op_kind: ClassVar[str] = "drop_policy"
-    table: str
+    table: TableRef
     name: str
     if_exists: bool = True
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
+        tname = self._table_str()
         return (
             hazard(
                 HazardLevel.BREAKING,
                 "drop_policy",
-                self.table,
-                f"Dropping RLS policy {self.name!r} on {self.table!r} changes row visibility.",
+                tname,
+                f"Dropping RLS policy {self.name!r} on {tname!r} changes row visibility.",
                 "Verify tenant isolation or pass allow_breaking=True.",
             ),
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
         ddl = RustCompiledDdl.drop_policy(eff, bare, self.name, if_exists=self.if_exists)
         return (
             self._step(

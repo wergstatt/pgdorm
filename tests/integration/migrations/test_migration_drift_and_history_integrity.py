@@ -149,7 +149,7 @@ async def test_canonical_snapshot_hash_reflects_constraint_enforced_state(pg_db:
 
     await pgm.apply_ddl(
         pg_db,
-        pgm.AlterConstraintEnforced(table="region", name="ck_code_nonempty", enforced=False),
+        pgm.AlterConstraintEnforced(table=Region, name="ck_code_nonempty", enforced=False),
         schema="core",
     )
     snap_not_enforced = await pgm.introspect_schema(pg_db, "core")
@@ -183,11 +183,11 @@ async def test_drift_detection_catches_disabled_rls_and_dropped_policy(
         version="20990101_000105",
         title="enable_rls_and_policy",
         ops=(
-            pgm.EnableRls(table="region", force=True),
+            pgm.EnableRls(table=Region, force=True),
             pgm.CreatePolicy(
-                table="region",
+                table=Region,
                 name="tenant_region_iso",
-                using_sql="code = current_setting('app.code', true)",
+                using=Region.code == pg.func("current_setting", "app.code", True, returns=str),
             ),
         ),
     )

@@ -7,13 +7,13 @@ from pgdorm import Col
 
 
 class Region(pg.Table, schema="public"):
-    region_id: Col[int] = pg.pk(default=pg.identity())
+    region_id: Col[int] = pg.pk()
     code: Col[str] = pg.col(unique=True)
     name: Col[str]
 
 
 class Dormitory(pg.Table, schema="public"):
-    dormitory_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.pk()
     region_id: Col[int | None] = pg.fk(Region, default=None, on_delete=pg.enums.OnDelete.SET_NULL)
     code: Col[str] = pg.col(unique=True)
     name: Col[str]
@@ -26,8 +26,8 @@ class Dormitory(pg.Table, schema="public"):
 
 
 class Guest(pg.Table, schema="public"):
-    guest_id: Col[int] = pg.pk(default=pg.identity())
-    public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+    guest_id: Col[int] = pg.pk()
+    public_id: Col[UUID] = pg.public_id()
     email: Col[str] = pg.col(unique=True)
     first_name: Col[str]
     last_name: Col[str]

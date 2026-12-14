@@ -19,7 +19,9 @@ from pgdorm.migrate._catalog import (
 from pgdorm.migrate._plan._op_base import (
     CompileContext,
     OperationDependency,
+    TableRef,
     _TableOp,
+    _TypedTableOp,
     dep,
     dep_absent,
     expr_referenced_columns,
@@ -366,21 +368,22 @@ class ValidateConstraint(_TableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class AlterConstraintEnforced(_TableOp):
+class AlterConstraintEnforced(_TypedTableOp):
     op_kind: ClassVar[str] = "alter_constraint_enforced"
-    table: str
+    table: TableRef
     name: str
     enforced: bool
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         if self.enforced:
             return ()
+        tname = self._table_str()
         return (
             hazard(
                 HazardLevel.BREAKING,
                 "disable_constraint_enforcement",
-                self.table,
-                f"Altering constraint {self.name!r} on {self.table!r} to NOT ENFORCED "
+                tname,
+                f"Altering constraint {self.name!r} on {tname!r} to NOT ENFORCED "
                 "disables database-enforced integrity.",
                 "Pass allow_breaking=True if unenforced metadata-only constraints are intended.",
             ),
@@ -389,11 +392,11 @@ class AlterConstraintEnforced(_TableOp):
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        eff, bare = split_table(self._table_str(), schema)
         return frozenset({dep("table", eff, bare)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
         ddl = RustCompiledDdl.alter_constraint_enforced(eff, bare, self.name, self.enforced)
         mode = "ENFORCED" if self.enforced else "NOT ENFORCED"
         return (
