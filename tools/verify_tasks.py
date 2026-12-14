@@ -36,6 +36,7 @@ TOOL_TESTS: tuple[str, ...] = (
     "tools/test_compat.py",
     "tools/test_docsgen_no_wheel.py",
     "tools/test_docsgen_bench_footprint.py",
+    "tools/test_docsgen_positioning.py",
     "tools/test_docsgen_prose_api.py",
     "tools/test_docsgen_schema_diff.py",
     "tools/test_docsgen_timeless.py",

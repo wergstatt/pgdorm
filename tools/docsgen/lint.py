@@ -14,6 +14,7 @@ from docsgen.prose_api_check import (
     check_prose_api_names,
     check_readme_prose,
 )
+from docsgen.prose_positioning_check import check_competitor_positioning
 from docsgen.prose_truth_check import (
     check_fenced_pgdorm_imports,
     check_onboarding_rule_claims,
@@ -333,6 +334,7 @@ def check_all() -> list[str]:
     errors += check_token_contrast()
     errors += check_hazard_suggestions()
     errors += check_readme_prose()
+    errors += check_competitor_positioning()
     errors += check_reference()
     errors += check_example_intent_comments()
     errors += check_unreferenced_public_api()

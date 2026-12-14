@@ -44,7 +44,7 @@ Schema and query rules are enforced before anything hits the wire:
 
 ## 6. Online migrations and brownfield assimilation
 
-Versioned migrations are planned from your models, checked for lock hazards, and executed online (`CREATE INDEX CONCURRENTLY`, `NOT VALID` + `VALIDATE`). Existing databases written for Django, SQLAlchemy, SQLModel, Tortoise, Piccolo, Peewee, or Pure SQL can be audited and assimilated onto the same models.
+Versioned migrations are planned from your models, checked for lock hazards, and executed online (`CREATE INDEX CONCURRENTLY`, `NOT VALID` + `VALIDATE`). Existing PostgreSQL databases — whether hand-rolled in SQL or managed by another ORM — can be audited and assimilated onto the same typed models.
 
 - See it: [Migrations Quickstart](migrations-quickstart.md), [Migration Cookbook](../migrations/cookbook.md), [Assimilation](../assimilation/index.md).
 
@@ -56,7 +56,7 @@ Seven ORMs run seven workloads through a wire proxy that counts every round trip
 
 ## Where to go next
 
-- Already know SQLAlchemy, Django, or Tortoise? [Coming From Another ORM?](coming-from-other-orms.md) maps the vocabulary.
+- Switching from another Python or SQL ORM? [Coming From Another ORM?](coming-from-other-orms.md) maps the vocabulary.
 - Ready to run code? [Quickstart](first-shift.md) or [The Elephant Dormitory Prologue](../story/00_prologue.md).
 
 <!-- dorm:nav -->
