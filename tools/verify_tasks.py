@@ -131,6 +131,8 @@ def _cargo_tasks(deps: tuple[str, ...], *, include_cov: bool = False) -> list[Ta
             "tools/rust_cov_check.py",
             "--diff-base",
             "auto",
+            "--check-base-ratchet",
+            "auto",
         )
         tasks.append(
             TaskSpec(

@@ -158,6 +158,46 @@ def test_budget_ratchet_tightens_upward_and_blocks_downgrade(tmp_path: Path) -> 
     assert "lowered from 45.0% to 40.0%" in downgrade_errors[0]
 
 
+def test_budget_ratchet_allows_deleted_workspace_crate_and_blocks_live_removal() -> None:
+    base = (
+        "[rust_coverage.lines]\n"
+        '"pgdorm-ir" = 85.0\n'
+        '"pgdorm-wire" = 45.0\n'
+        '"pgdorm-retired" = 90.0\n'
+        "\n"
+        "[rust_coverage.regions]\n"
+        '"pgdorm-ir" = 84.0\n'
+        '"pgdorm-wire" = 43.5\n'
+        '"pgdorm-retired" = 86.0\n'
+    )
+    dropped_retired = (
+        "[rust_coverage.lines]\n"
+        '"pgdorm-ir" = 85.0\n'
+        '"pgdorm-wire" = 45.0\n'
+        "\n"
+        "[rust_coverage.regions]\n"
+        '"pgdorm-ir" = 84.0\n'
+        '"pgdorm-wire" = 43.5\n'
+    )
+    live_workspace = frozenset({"pgdorm-ir", "pgdorm-wire"})
+    # Deleted workspace crate is permitted to drop its obsolete floor.
+    assert check_budget_not_lowered(dropped_retired, base, workspace_crates=live_workspace) == []
+    # Without workspace_crates context, any removal is still rejected.
+    default_errors = check_budget_not_lowered(dropped_retired, base)
+    assert len(default_errors) == 2
+    assert all("pgdorm-retired" in err for err in default_errors)
+
+    # Removing a floor for a crate still present in Cargo.toml workspace members fails.
+    dropped_live = (
+        '[rust_coverage.lines]\n"pgdorm-ir" = 85.0\n\n[rust_coverage.regions]\n"pgdorm-ir" = 84.0\n'
+    )
+    live_errors = check_budget_not_lowered(dropped_live, base, workspace_crates=live_workspace)
+    assert len(live_errors) == 2
+    assert any("[rust_coverage.lines] removed crate `pgdorm-wire`" in err for err in live_errors)
+    assert any("[rust_coverage.regions] removed crate `pgdorm-wire`" in err for err in live_errors)
+    assert not any("pgdorm-retired" in err for err in live_errors)
+
+
 def _git(repo: Path, *args: str) -> str:
     proc = subprocess.run(
         ["git", *args],
