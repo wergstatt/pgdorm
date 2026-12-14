@@ -27,10 +27,19 @@ pub(super) fn decode_record(bytes: &[u8]) -> Result<Value, WireError> {
         )));
     }
     let count = count as usize;
+    let remaining = bytes.len() - 4;
+    if count
+        .checked_mul(8)
+        .is_none_or(|min_bytes| min_bytes > remaining)
+    {
+        return Err(WireError::Codec(format!(
+            "record field count {count} exceeds remaining {remaining} bytes"
+        )));
+    }
     let mut fields = Vec::with_capacity(count);
     let mut pos = 4usize;
     for _ in 0..count {
-        if pos + 8 > bytes.len() {
+        if pos.checked_add(8).is_none_or(|end| end > bytes.len()) {
             return Err(WireError::Codec("record field header truncated".into()));
         }
         let field_oid =
@@ -46,7 +55,7 @@ pub(super) fn decode_record(bytes: &[u8]) -> Result<Value, WireError> {
             fields.push(Value::Null);
         } else {
             let len = field_len as usize;
-            if pos + len > bytes.len() {
+            if pos.checked_add(len).is_none_or(|end| end > bytes.len()) {
                 return Err(WireError::Codec("record field payload truncated".into()));
             }
             let val = decode_value(&bytes[pos..pos + len], field_oid)?;
