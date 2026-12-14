@@ -1,10 +1,13 @@
-"""Act & chapter registry for the `Renovations` (online migrations) story track."""
+"""Act & chapter registry for the `Renovations` (online migrations) track."""
 
 from docsgen.story_types import Act, ChapterSpec, Page
+
+_MIGRATIONS_GROUP = "Zero-Downtime Migrations"
 
 RENOVATION_ACTS: tuple[Act, ...] = (
     Act(
         number=1,
+        label_override="Renovations · Act I",
         title="Blueprints & Guardrails",
         period="Year 2 · Spring",
         tagline=(
@@ -16,6 +19,7 @@ RENOVATION_ACTS: tuple[Act, ...] = (
     ),
     Act(
         number=2,
+        label_override="Renovations · Act II",
         title="Planned Renovations",
         period="Year 2 · Summer",
         tagline=(
@@ -27,6 +31,7 @@ RENOVATION_ACTS: tuple[Act, ...] = (
     ),
     Act(
         number=3,
+        label_override="Renovations · Act III",
         title="The Whole Estate",
         period="Year 2 · Autumn",
         tagline=(
@@ -39,33 +44,22 @@ RENOVATION_ACTS: tuple[Act, ...] = (
 )
 
 
-def _mact(n: int) -> Page:
-    a = RENOVATION_ACTS[n - 1]
-    return Page(
-        path=f"migrations/act{n}/index.md",
-        title=f"{a.label} — {a.title}",
-        nav=f"{a.label} · {a.title}",
-        kind="act",
-        section="The Story",
-        act=n,
-        clock=a.period,
-        scene=a.scene,
-        tech_nav=a.tech_nav,
-    )
-
-
 def _mch(spec: ChapterSpec) -> Page:
-    return spec.to_page(dir_prefix="migrations", act_override=2)
+    return spec.to_page(
+        dir_prefix="migrations",
+        section="Feature Guides",
+        group=_MIGRATIONS_GROUP,
+    )
 
 
 RENOVATION_PAGES: tuple[Page, ...] = (
     Page(
         path="migrations/index.md",
-        title="Path 1 — Schema Evolution & Zero-Downtime Migrations",
-        nav="Path 1 · Schema Evolution & Migrations",
-        kind="act",
-        section="The Story",
-        act=2,
+        title="The Renovations — Zero-Downtime Migrations",
+        nav="The Renovations Overview",
+        kind="guide",
+        section="Feature Guides",
+        group=_MIGRATIONS_GROUP,
         clock="Year 2",
         scene="office",
         tech_nav="Online DDL, Versioned Apps & Drift",

@@ -74,8 +74,8 @@ def render_nav(ctx: RenderCtx, region: Region) -> str:
     return "\n".join(("---", "", "| Previous | Next |", "| :--- | ---: |", f"| {left} | {right} |"))
 
 
-def _chapter_table(ctx: RenderCtx, act: int, *, section: Section) -> list[str]:
-    col = "Renovation" if act == 2 else "Shift"
+def _chapter_table(ctx: RenderCtx, act: int | None, *, section: Section) -> list[str]:
+    col = "Renovation" if section == "Feature Guides" else "Shift"
     rows = [f"| Ch. | {col} | What you'll get | Superpowers |", "| :---: | :--- | :--- | :--- |"]
     for ch in chapters(act, section=section):
         chips = " ".join(f"`{f}`" for f in ch.features[:3])
@@ -88,7 +88,7 @@ def render_chapters(ctx: RenderCtx, region: Region) -> str:
     section: Section = "The Story"
     target = args[0] if args else "all"
     if target in {"migrations", "renovations"}:
-        return "\n".join(_chapter_table(ctx, 2, section=section))
+        return "\n".join(_chapter_table(ctx, None, section="Feature Guides"))
     if target != "all":
         return "\n".join(_chapter_table(ctx, int(target), section=section))
     out: list[str] = []
@@ -113,8 +113,7 @@ def render_chapters(ctx: RenderCtx, region: Region) -> str:
 
 
 def render_features(ctx: RenderCtx, region: Region) -> str:
-    act = 2 if region.positional[:1] == ["migrations"] else None
+    section: Section = "Feature Guides" if region.positional[:1] == ["migrations"] else "The Story"
     return "\n".join(
-        f"- **[{ch.nav}]({ctx.link_page(ch)})**: {ch.pitch}"
-        for ch in chapters(act, section="The Story")
+        f"- **[{ch.nav}]({ctx.link_page(ch)})**: {ch.pitch}" for ch in chapters(section=section)
     )

@@ -1,4 +1,3 @@
-from docsgen.renovation_pages import RENOVATION_PAGES
 from docsgen.story_acts import ACTS
 from docsgen.story_types import ChapterSpec, Page
 
@@ -144,70 +143,13 @@ STORY_EARLY_PAGES: tuple[Page, ...] = (
             ),
         )
     ),
-    *RENOVATION_PAGES,
-    chapter_page(
-        ChapterSpec(
-            number=19,
-            path="19_online_migrations.md",
-            nav="Renovating While Open",
-            act=2,
-            clock="Launch Day · 12:00",
-            example="online_migrations",
-            difficulty=4,
-            features=(
-                "plan_migration()",
-                "sync_schema()",
-                "check_drift()",
-                "CONCURRENTLY",
-                "NOT VALID",
-            ),
-            pitch=(
-                "Schema changes planned into lock-friendly steps, applied while the lobby "
-                "stays open."
-            ),
-            scene="launch",
-            tech_nav="Lock-Safe Online Migrations",
-            deep_dives=(
-                "tests/integration/migrations/test_sync_lifecycle.py",
-                "tests/integration/migrations/test_online_ddl_and_hazards.py",
-            ),
-        )
-    ),
-    chapter_page(
-        ChapterSpec(
-            number=21,
-            path="21_programmable_postgres.md",
-            nav="Views, Functions & Triggers",
-            act=3,
-            clock="Year 2 · Ops · 10:00",
-            example="programmable_postgres",
-            difficulty=3,
-            features=(
-                "pg.View / MaterializedView",
-                "@pg.function BEGIN ATOMIC",
-                "pg.plpgsql & pg.triggers.*",
-                "pool.refresh(concurrently=True)",
-            ),
-            pitch=(
-                "Views, CONCURRENTLY-refreshed materialized views, typed SQL functions with GIN "
-                "trigram expression indexes, and PL/pgSQL triggers."
-            ),
-            scene="office",
-            tech_nav="Views, Functions & Triggers",
-            deep_dives=(
-                "tests/integration/view/test_view_live.py",
-                "tests/integration/routine/test_routine_pg.py",
-                "tests/integration/trigger/test_trigger_pg.py",
-            ),
-        )
-    ),
-    act_page(4, path="story/act2/index.md"),
+    act_page(2),
     chapter_page(
         ChapterSpec(
             number=5,
             path="05_joins_and_folios.md",
             nav="Group Bookings & Folios",
-            act=4,
+            act=2,
             clock="Week 2 · Monday 21:00",
             example="joins_and_folios",
             difficulty=3,
@@ -226,7 +168,7 @@ STORY_EARLY_PAGES: tuple[Page, ...] = (
             number=6,
             path="06_temporal_bookings.md",
             nav="No Double Bookings",
-            act=4,
+            act=2,
             clock="Week 2 · Friday 22:10",
             example="temporal_bookings",
             difficulty=3,
@@ -247,7 +189,7 @@ STORY_EARLY_PAGES: tuple[Page, ...] = (
             number=7,
             path="07_inheritance_payments_tasks.md",
             nav="Payments & Chores",
-            act=4,
+            act=2,
             clock="Week 2 · Saturday 09:30",
             example="inheritance_payments_tasks",
             difficulty=3,
@@ -271,7 +213,7 @@ STORY_EARLY_PAGES: tuple[Page, ...] = (
             number=8,
             path="08_transactions_locks_queue.md",
             nav="The 3 AM Task Board",
-            act=4,
+            act=2,
             clock="Week 2 · Sunday 03:00",
             example="transactions_locks_queue",
             difficulty=4,

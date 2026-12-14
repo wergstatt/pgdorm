@@ -1,9 +1,21 @@
 from docsgen.assimilation_pages import ASSIMILATION_PAGES
 from docsgen.benchmark_pages import BENCHMARK_PAGES
 from docsgen.cookbook_pages import COOKBOOK_PAGES
-from docsgen.field_note_pages import BACKSTAGE_PAGES, FIELD_NOTE_PAGES, STORY_CLOSER_PAGES
-from docsgen.guide_pages import GUIDE_PAGES
+from docsgen.field_note_pages import (
+    ASSIMILATION_FIELD_NOTE_PAGES,
+    BACKSTAGE_PAGES,
+    FEATURE_MODEL_PAGES,
+    FEATURE_QUERY_PAGES,
+    STORY_CLOSER_PAGES,
+)
+from docsgen.guide_pages import (
+    ASSIMILATION_GUIDE_PAGES,
+    GUIDE_PAGES,
+    MIGRATION_GUIDE_PAGES,
+    TESTING_GUIDE_PAGES,
+)
 from docsgen.reference_pages import REFERENCE_PAGES
+from docsgen.renovation_pages import RENOVATION_ACTS, RENOVATION_PAGES
 from docsgen.story_acts import ACTS
 from docsgen.story_chapters_early import STORY_EARLY_PAGES
 from docsgen.story_chapters_late import STORY_LATE_PAGES
@@ -20,29 +32,37 @@ PAGES: tuple[Page, ...] = (
         section="Home",
     ),
     *GUIDE_PAGES,
+    *FEATURE_MODEL_PAGES,
+    *FEATURE_QUERY_PAGES,
+    *MIGRATION_GUIDE_PAGES,
+    *RENOVATION_PAGES,
+    *TESTING_GUIDE_PAGES,
     *STORY_EARLY_PAGES,
     *STORY_LATE_PAGES,
     *STORY_CLOSER_PAGES,
     *COOKBOOK_PAGES,
-    *ASSIMILATION_PAGES,
     *BENCHMARK_PAGES,
+    *ASSIMILATION_PAGES,
+    *ASSIMILATION_GUIDE_PAGES,
+    *ASSIMILATION_FIELD_NOTE_PAGES,
     *REFERENCE_PAGES,
     *BACKSTAGE_PAGES,
-    *FIELD_NOTE_PAGES,
 )
 
 SECTIONS: tuple[Section, ...] = (
     "Home",
     "Get Started",
+    "Feature Guides",
     "The Story",
     "Cookbook",
-    "Assimilation",
     "Benchmarks",
+    "Assimilation",
     "Reference",
-    "Backstage",
 )
 
-_ACTS_BY_SECTION: frozendict[Section, tuple[Act, ...]] = frozendict({"The Story": ACTS})
+_ACTS_BY_SECTION: frozendict[Section, tuple[Act, ...]] = frozendict(
+    {"The Story": ACTS, "Feature Guides": RENOVATION_ACTS}
+)
 
 
 def acts_for_section(section: Section) -> tuple[Act, ...]:
