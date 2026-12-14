@@ -15,7 +15,7 @@
 >
 > **👩‍💻 Maya (happy):** Wait — what exit code does `pgdorm drift` return when someone edits production behind our back?
 >
-> **🦀 Ferris (smug):** Exit code `2` — distinct from `0` (clean), `1` (error), and `3` (`adopt audit` blockers), and every single subcommand speaks `--json`!
+> **🦀 Ferris (smug):** Exit code `2` — distinct from `0` (clean) and `1` (error), and every single subcommand speaks `--json`!
 
 ## The mission
 
@@ -23,7 +23,7 @@ Interactive Python helpers are great inside scripts and tests, while production 
 
 1. configure `[tool.pgdorm]` in `pyproject.toml` once (`app`, `dsn`, `ignore_tables`),
 2. run `pgdorm doctor --write-probe --json` to verify PostgreSQL wire & write capabilities before deploying,
-3. preview diffs (`plan --json`), generate tamper-sealed JSON (default) or Python migrations (`migration render --format json|python`), apply (`sync` / `migration upgrade`), preview or execute automatic rollbacks (`pgdorm rollback --steps 1 --dry-run` / `--to <version>`), and inspect `_pgdorm` (`status`, `migration history`),
+3. preview diffs (`plan --json`), generate checksummed Python migrations (`migration render`), apply (`sync` / `migration upgrade`), and inspect `_pgdorm` (`status`, `migration history`),
 4. enforce CI drift gates with `pgdorm drift` (exit `0` clean, exit `2` drifted, exit `0` when isolated with `--ignore-table`),
 5. lock out accidental `ReadPool` migrations at type-check time.
 
@@ -66,7 +66,7 @@ app = "myapp.db:APP"
 ignore_tables = ["unmanaged_note"]
 ```
 
-## 2. Live CLI lifecycle (`doctor` → `plan` → `migration render` → `sync` → `rollback` → `drift`)
+## 2. Live CLI lifecycle (`doctor` → `plan` → `migration render` → `sync` → `drift`)
 
 Every `pgdorm` CLI command is also callable in-process via `await pgm.run_cli(argv)` (powering `python -m pgdorm` and the `pgdorm` console entry point when `pgdorm[cli]` is installed). All options — including shared connection and project flags (`--dsn`, `--schema`, `--app`, `--config`, `--ignore-table`, `--pool-mode`, `--json`) — follow the leaf subcommand:
 
@@ -127,10 +127,9 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
 
 | Exit code | Meaning |
 | :---: | :--- |
-| `0` | Clean / succeeded (no drift, or `adopt audit` found zero blockers) |
+| `0` | Clean / succeeded (no drift) |
 | `1` | Configuration error, missing `[cli]` extra or DSN/`--app`, failed `doctor` probe, or `MigrationError` |
-| `2` | `pgdorm drift` detected live `pg_catalog` divergence from `_pgdorm` |
-| `3` | `pgdorm adopt audit` found blocking legacy patterns (`migratable == false`) |
+| `2` | `pgdorm drift` detected live `pg_catalog` divergence from `_pgdorm`, or `plan --check` found pending changes |
 
 ## 3. Static safety in CI: `ReadPool` rejected before tests even run
 
@@ -189,7 +188,7 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
 > **📋 Shift report**
 >
 > - [x] Probed live PostgreSQL wire & write capabilities with `pgdorm doctor --write-probe --json`
-> - [x] Executed `plan`, `migration render --format json|python`, `sync`, `rollback --steps 1 --dry-run`, `status`, and `migration history` in machine-readable `--json` mode
+> - [x] Executed `plan`, `migration render`, `sync`, `status`, and `migration history` in machine-readable `--json` mode
 > - [x] Enforced CI drift gates (`exit 0` clean, `exit 2` drifted, `--ignore-table` isolation)
 > - [x] Verified the type checker rejects `ReadPool` in migration APIs
 
@@ -205,7 +204,7 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
 > [!NOTE]
 > **📝 Sticky note from Management**
 >
-> *"CI is airtight! One last renovation for Year 2: we just bought the legacy hostel next door — plural tables, `BIGSERIAL` PKs, a legacy migration-tracking table, and a live SQL view. Bring it cleanly under `pgdorm`!"*
+> *"CI is airtight! Now make sure every SQL predicate, `CASE` arm, `LEFT JOIN`, and `MERGE` branch across the Dormitory is proven directly inside PostgreSQL with `pytest --pgdorm-sql-cov`."*
 
 <!-- dorm:nav -->
 ---

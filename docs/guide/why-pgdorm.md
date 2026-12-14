@@ -4,7 +4,7 @@
 
 ## 1. One database, on purpose
 
-`pgdorm` targets modern PostgreSQL only ([requirements](first-shift.md#requirements)). That buys modern features on day one with zero dialect translation overhead: `WITHOUT OVERLAPS` temporal keys, `MERGE … RETURNING OLD/NEW`, `uuidv7()`, virtual generated columns, `NULLS NOT DISTINCT`, `COPY BINARY`, and Arrow IPC. It also costs portability: if you need SQLite or MySQL, stop here.
+`pgdorm` targets modern PostgreSQL only ([requirements](first-shift.md#requirements)). That buys modern features on day one with zero dialect translation overhead: `WITHOUT OVERLAPS` temporal constraints, `MERGE … RETURNING OLD/NEW`, `uuidv7()`, virtual generated columns, `NULLS NOT DISTINCT`, and `UNNEST WITH ORDINALITY`. It also costs portability: if you need SQLite or MySQL, stop here.
 
 - See it: [Ch. 6 · No Double Bookings](../story/06_temporal_bookings.md), [Ch. 13 · The Nightly Feed](../story/13_staging_and_merge_import.md).
 
@@ -18,7 +18,7 @@ Membership filters always emit `= ANY($1)` and bulk inserts always emit `UNNEST(
 
 There is no `execute_raw` or `pg.raw(...)`. Queries, DDL, catalog introspection, and migrations are typed Python, compiled by Rust into deterministic, clause-per-line SQL.
 
-- See it: [Field Note 6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md).
+- See it: [Field Note 6 · Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md).
 
 ## 4. Structural SQL AST branch coverage — "tested iff proven in PostgreSQL"
 

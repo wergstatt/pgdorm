@@ -21,7 +21,7 @@ TRADEOFF_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="point_lookup",
         slug="point-lookup",
-        number=12,
+        number=10,
         title="Single-Row Ad-Hoc Point Lookup",
         short_title="Point Lookup",
         chart="bench-point-lookup.svg",
@@ -38,7 +38,7 @@ TRADEOFF_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="identity_map_read",
         slug="identity-map-read",
-        number=13,
+        number=11,
         title="Repeated-PK Service Lookups",
         short_title="Identity Map Reads",
         chart="bench-identity-map.svg",
@@ -122,7 +122,7 @@ def render_point_lookup_chart(
     return render_single_chart(
         ChartSpec(
             aria_label="Single-row ad-hoc point lookups total CPU instructions across ORMs.",
-            title=f"12. Single-Row Ad-Hoc Point Lookups ({n} PKs) — Total CPU: Client + PG",
+            title=f"10. Single-Row Ad-Hoc Point Lookups ({n} PKs) — Total CPU: Client + PG",
             subtitle=(
                 "Fresh un-prepared query per row: per-call AST compilation vs lightweight peers"
             ),
@@ -162,7 +162,7 @@ def render_identity_map_chart(
     return render_single_chart(
         ChartSpec(
             aria_label="Repeated-PK service lookups total CPU instructions across ORMs.",
-            title=f"13. Repeated-PK Service Lookups (3x {n} PKs) — Total CPU: Client + PG",
+            title=f"11. Repeated-PK Service Lookups (3x {n} PKs) — Total CPU: Client + PG",
             subtitle=(
                 "Identity Map ORMs cache passes 2-3 in RAM; stateless ORMs re-query PostgreSQL"
             ),

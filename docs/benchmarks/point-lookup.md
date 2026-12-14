@@ -1,4 +1,4 @@
-# 12 · Single-Row Ad-Hoc Point Lookups (`point_lookup`)
+# 10 · Single-Row Ad-Hoc Point Lookups (`point_lookup`)
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 10 · Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md)
 
@@ -117,5 +117,5 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 15 · Escalation Chain](workflow-escalation.md) | [13 · Identity Map Reads →](identity-map-read.md) |
+| [← 13 · Escalation Chain](workflow-escalation.md) | [11 · Identity Map Reads →](identity-map-read.md) |
 <!-- /dorm:nav -->

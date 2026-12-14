@@ -660,7 +660,7 @@ ValidateConstraint(*, table: str, name: str)
 | [← Migrations: Snapshots & Diff](migrations-snapshots-and-diff.md) | [CLI Reference →](cli.md) |
 <!-- /dorm:nav -->
 
-## Rename & Legacy Routine Operations
+## Rename Operations
 
 ### `RenameConstraint` {#RenameConstraint}
 

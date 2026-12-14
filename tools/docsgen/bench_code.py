@@ -90,7 +90,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="staging_merge",
         slug="staging-merge",
-        number=7,
+        number=6,
         title="Nightly Feed Merge",
         short_title="Nightly Merge",
         chart="bench-staging-merge.svg",
@@ -106,7 +106,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="rls_tenant_query",
         slug="rls-tenant-query",
-        number=8,
+        number=7,
         title="Multi-Tenant RLS Request",
         short_title="Multi-Tenant RLS",
         chart="bench-rls-tenant.svg",
@@ -121,7 +121,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="nested_json_api",
         slug="nested-json-api",
-        number=9,
+        number=8,
         title="Nested Parent + Children JSON API",
         short_title="Nested JSON API",
         chart="bench-nested-json.svg",

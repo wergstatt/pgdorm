@@ -1,7 +1,11 @@
 from pathlib import Path
 
 from docsgen.paths import REPO_ROOT
-from docsgen.prose_api_check import check_prose_api_names, check_readme_prose
+from docsgen.prose_api_check import (
+    check_prose_api_names,
+    check_readme_prose,
+    check_removed_feature_prose,
+)
 from docsgen.prose_truth_check import (
     check_fenced_pgdorm_imports,
     check_stale_count_phrases,
@@ -164,3 +168,53 @@ def test_unreferenced_public_api_ratchet_catches_new_symbols(tmp_path: Path) -> 
 
 def test_check_readme_prose_passes_on_repo_readme() -> None:
     assert check_readme_prose() == []
+
+
+def test_removed_feature_prose_guard_flags_all_cut_tokens() -> None:
+    sample = (
+        "Install `[arrow]` or run `pgdorm adopt`, `pgdorm rollback`, `pgdorm objects`, "
+        "`pgdorm plan --offline`, `sync_object_mirror`, `check_object_mirror`.\n"
+        "Use `joined=True`, `QualifyClause`, 19 variants, `TemporalPrimaryKey`, "
+        "`split_load()`, `nested_json()`, `stage_arrow`, `copy_to_arrow`, "
+        "`StayPreferences`, typed PL/pgSQL trigger, and shifts & triggers.\n"
+    )
+    errors = check_removed_feature_prose(_FAKE_DOC, sample)
+    joined = "\n".join(errors)
+    for token in (
+        "[arrow]",
+        "joined=True",
+        "pgdorm adopt",
+        "pgdorm rollback",
+        "pgdorm objects",
+        "sync_object_mirror",
+        "check_object_mirror",
+        "QualifyClause",
+        "19 variants",
+        "TemporalPrimaryKey",
+        "split_load",
+        "nested_json",
+        "stage_arrow",
+        "copy_to_arrow",
+        "StayPreferences",
+        "typed PL/pgSQL trigger",
+        "shifts & triggers",
+        "--offline",
+    ):
+        assert f"`{token}`" in joined
+
+    # Also enforced through `check_prose_api_names` including fenced bash snippets.
+    fenced_bash = "```bash\nuv add pgdorm[arrow]\n```\n"
+    assert any("`[arrow]`" in err for err in check_prose_api_names(_FAKE_DOC, fenced_bash))
+
+
+def test_removed_feature_prose_guard_allows_benchmark_slugs_and_comments() -> None:
+    bench_doc = REPO_ROOT / "docs" / "benchmarks" / "split-load.md"
+    ok_bench = (
+        "# 5 · Parent + Children Graph Load (`split_load`)\n"
+        "<!-- dorm:bench split_load -->\n"
+        "<!-- dorm:benchval nested_json_api.pgdorm.rtts -->1<!-- /dorm:benchval -->\n"
+        "async def nested_json_bookings(self) -> bytes: ...\n"
+    )
+    assert check_removed_feature_prose(bench_doc, ok_bench) == []
+    assert check_removed_feature_prose(_FAKE_DOC, "<!-- split_load -->\n") == []
+    assert check_removed_feature_prose(REPO_ROOT / "README.md", "[arrow]\n") == []

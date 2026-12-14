@@ -1,6 +1,6 @@
 # Disputed Folio Archival & Audit Trail
 
-**Problem:** A guest disputes a folio charge or review. You need to triage low-scoring records without hauling heavy JSONB or text blobs over the wire, move disputed entries into an immutable audit archive atomically, prove that nobody can tamper with the archive afterwards, and keep live booking and revenue rollups intact without breaking foreign keys.
+**Problem:** A guest disputes a folio charge or review. You need to triage low-scoring records without hauling heavy text blobs or metadata columns over the wire, move disputed entries into an append-only audit archive atomically, and keep live booking and revenue rollups intact without breaking foreign keys.
 
 ---
 

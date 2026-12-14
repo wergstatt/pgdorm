@@ -9,7 +9,7 @@ Copy-paste recipes for every common PostgreSQL schema change on canonical `Dormi
 PostgreSQL adds nullable columns and columns with non-volatile `DEFAULT` values as metadata-only operations (brief `ACCESS EXCLUSIVE` lock, zero table rewrite).
 
 ```bash
-pgdorm migration render --offline --title "add_quiet_hours" --out-dir dorm/migrations
+pgdorm migration render --title "add_quiet_hours" --out-dir dorm/migrations --dsn "$DATABASE_URL"
 pgdorm migration upgrade --dsn "$DATABASE_URL"
 ```
 
@@ -33,8 +33,8 @@ Adding `NOT NULL` without a `DEFAULT` raises `add_not_null_without_default` (`BR
 Widening `varchar(16)` → `text` or changing a column `DEFAULT` is metadata-only in PostgreSQL.
 
 ```bash
-pgdorm plan --offline
-pgdorm migration render --offline --title "widen_dormitory_code" --out-dir dorm/migrations
+pgdorm plan --dsn "$DATABASE_URL"
+pgdorm migration render --title "widen_dormitory_code" --out-dir dorm/migrations --dsn "$DATABASE_URL"
 ```
 
 ---
@@ -52,7 +52,7 @@ Narrowing a type triggers a table rewrite under `ACCESS EXCLUSIVE` (`BREAKING`).
 1. **Deploy 1 (app):** Remove all reads/writes to the column and deploy.
 2. **Deploy 2 (migration):** Delete the field from `models.py`, render, and run:
    ```bash
-   pgdorm migration render --offline --title "drop_legacy_column" --out-dir dorm/migrations
+   pgdorm migration render --title "drop_legacy_column" --out-dir dorm/migrations --dsn "$DATABASE_URL"
    pgdorm migration upgrade --allow-destructive --dsn "$DATABASE_URL"
    ```
 
@@ -60,12 +60,12 @@ Narrowing a type triggers a table rewrite under `ACCESS EXCLUSIVE` (`BREAKING`).
 
 ## 6. Rename a column without data loss
 
-`pgdorm plan --offline` detects potential renames and prints a hint. Pass `--rename` to `migration render` so `pgdorm` emits `pgm.RenameColumn(...)` instead of `DropColumn` + `AddColumn`:
+`pgdorm plan` detects potential renames and prints a hint. Pass `--rename` to `migration render` so `pgdorm` emits `pgm.RenameColumn(...)` instead of `DropColumn` + `AddColumn`:
 
 ```bash
-pgdorm migration render --offline --title "rename_guest_phone" \
+pgdorm migration render --title "rename_guest_phone" \
   --rename guest.phone=contact_phone \
-  --out-dir dorm/migrations
+  --out-dir dorm/migrations --dsn "$DATABASE_URL"
 ```
 
 ---
@@ -75,9 +75,9 @@ pgdorm migration render --offline --title "rename_guest_phone" \
 Pass `--rename-table old=new` to `pgdorm migration render` to emit `pgm.RenameTable(...)`:
 
 ```bash
-pgdorm migration render --offline --title "rename_dorm_note" \
+pgdorm migration render --title "rename_dorm_note" \
   --rename-table front_desk_note=desk_note \
-  --out-dir dorm/migrations
+  --out-dir dorm/migrations --dsn "$DATABASE_URL"
 ```
 
 ---
@@ -87,7 +87,7 @@ pgdorm migration render --offline --title "rename_dorm_note" \
 Remove the table from `TABLES` in `models.py`, verify no app code or foreign keys reference it, render, and apply with `--allow-destructive`:
 
 ```bash
-pgdorm migration render --offline --title "drop_old_table" --out-dir dorm/migrations
+pgdorm migration render --title "drop_old_table" --out-dir dorm/migrations --dsn "$DATABASE_URL"
 pgdorm migration upgrade --allow-destructive --dsn "$DATABASE_URL"
 ```
 

@@ -208,7 +208,7 @@ class ExclusionViolationError(IntegrityError): ...
 Used in: [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md)
 <!-- /dorm:sig -->
 
-PostgreSQL SQLSTATE `23P01` (`exclusion_violation`). Raised when a row conflicts with an `EXCLUDE` constraint (such as `TemporalPrimaryKey` or `TemporalUnique` overlapping ranges). See [Temporal Bookings](../story/06_temporal_bookings.md).
+PostgreSQL SQLSTATE `23P01` (`exclusion_violation`). Raised when a row conflicts with an `EXCLUDE` constraint (such as `TemporalUnique` overlapping ranges). See [Temporal Bookings](../story/06_temporal_bookings.md).
 
 ### `RestrictViolationError` {#RestrictViolationError}
 

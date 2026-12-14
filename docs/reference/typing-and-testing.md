@@ -633,7 +633,7 @@ async def reset_tables(
 Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
-Delete all rows from `tables` in reverse foreign-key and CTI dependency order inside a single 1-RTT transaction pipeline (skipping `View`, `TypeTable`, `read_only=True`, and `exclude=` tables, and nulling nullable self-FKs first). Returns the list of cleared table names.
+Delete all rows from `tables` in reverse foreign-key dependency order inside a single 1-RTT transaction pipeline (skipping `TypeTable`, `read_only=True`, and `exclude=` tables, and nulling nullable self-FKs first). Returns the list of cleared table names.
 
 ### `sql_coverage` {#sql_coverage}
 
@@ -859,9 +859,9 @@ class SqlBranchKind(StrEnum):
 ```
 <!-- /dorm:sig -->
 
-Structural SQL AST branch taxonomy (19 variants across `WHERE`, `HAVING`, `QUALIFY`, `FILTER`, `CASE`, `COALESCE`, `NULLIF`, outer joins, set ops, recursive CTEs, DML, `ON CONFLICT`, and `MERGE`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+Structural SQL AST branch taxonomy (17 variants across `WHERE`, `HAVING`, `FILTER`, `CASE`, `COALESCE`, `NULLIF`, outer joins, set ops, recursive CTEs, DML, `ON CONFLICT`, and `MERGE`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
-## Programmable Object Types
+## SQL Coverage Reporting
 
 ### `SqlReportTargets` {#SqlReportTargets}
 

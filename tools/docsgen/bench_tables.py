@@ -106,10 +106,10 @@ _SUMMARY_SPECS: tuple[tuple[str, str, str, Callable[[dict[str, Any]], dict[str, 
     ("bulk_read_oltp", "3. OLTP Read (10k)", "bulk-read-oltp", _sc("bulk_read_oltp")),
     ("api_json", "4. API JSON (2k)", "api-json", _sc("api_json")),
     ("split_load", "5. Split Load (200+2k)", "split-load", _sc("split_load")),
-    ("staging_merge", "7. Nightly Merge (2k)", "staging-merge", _sc("staging_merge")),
-    ("rls_tenant_query", "8. Multi-Tenant RLS", "rls-tenant-query", _sc("rls_tenant_query")),
-    ("nested_json_api", "9. Nested JSON API (200+2k)", "nested-json-api", _sc("nested_json_api")),
-    ("deep_join_graph", "11. Deep 7-Table Stay Graph", "deep-join-graph", _sc("deep_join_graph")),
+    ("staging_merge", "6. Nightly Merge (2k)", "staging-merge", _sc("staging_merge")),
+    ("rls_tenant_query", "7. Multi-Tenant RLS", "rls-tenant-query", _sc("rls_tenant_query")),
+    ("nested_json_api", "8. Nested JSON API (200+2k)", "nested-json-api", _sc("nested_json_api")),
+    ("deep_join_graph", "9. Deep 7-Table Stay Graph", "deep-join-graph", _sc("deep_join_graph")),
 )
 
 

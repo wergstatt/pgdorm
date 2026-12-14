@@ -177,11 +177,11 @@ RENOVATION_PAGES: tuple[Page, ...] = (
                 "add_column() / set_not_null()",
                 "Expand-Contract",
                 "apply_ddl()",
-                "apply_ops()",
+                "backfill_batches()",
             ),
             pitch=(
                 "Split columns zero-downtime via Expand -> RunPython Backfill -> Enforce "
-                "-> Contract and replay ops in memory."
+                "-> Contract without locking live traffic."
             ),
             scene="closet",
             tech_nav="RunPython & Expand-Contract",

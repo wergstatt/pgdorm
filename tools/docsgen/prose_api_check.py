@@ -10,6 +10,7 @@ from docsgen.paths import REPO_ROOT
 
 _PGDORM_DIR = REPO_ROOT / "python" / "pgdorm"
 _FENCED_RE = re.compile(r"^```.*?^```", re.DOTALL | re.MULTILINE)
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 
 _PG_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_.])pg\.([A-Za-z_][A-Za-z0-9_]*)")
@@ -55,6 +56,29 @@ class _ClassInfo:
 
 # Retired / nonexistent table or error names that must never reappear in prose.
 _RETIRED_PROSE_NAMES = frozenset({"DeskNote", "DormBadge", "TuskStay", "MigrationLeaseError"})
+
+# Unsupported / removed feature tokens that must never appear in `docs/**/*.md`.
+_REMOVED_FEATURE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("[arrow]", re.compile(re.escape("[arrow]"))),
+    ("joined=True", re.compile(r"\bjoined=True\b")),
+    ("pgdorm adopt", re.compile(r"\bpgdorm adopt\b")),
+    ("pgdorm rollback", re.compile(r"\bpgdorm rollback\b")),
+    ("pgdorm objects", re.compile(r"\bpgdorm objects\b")),
+    ("sync_object_mirror", re.compile(r"\bsync_object_mirror\b")),
+    ("check_object_mirror", re.compile(r"\bcheck_object_mirror\b")),
+    ("QualifyClause", re.compile(r"\bQualifyClause\b")),
+    ("19 variants", re.compile(r"\b19 variants\b")),
+    ("TemporalPrimaryKey", re.compile(r"\bTemporalPrimaryKey\b")),
+    ("split_load", re.compile(r"\bsplit_load\b")),
+    ("nested_json", re.compile(r"\bnested_json\b")),
+    ("stage_arrow", re.compile(r"\bstage_arrow\b")),
+    ("copy_to_arrow", re.compile(r"\bcopy_to_arrow\b")),
+    ("StayPreferences", re.compile(r"\bStayPreferences\b")),
+    ("typed PL/pgSQL trigger", re.compile(re.escape("typed PL/pgSQL trigger"))),
+    ("shifts & triggers", re.compile(re.escape("shifts & triggers"))),
+    ("--offline", re.compile(r"(?<![A-Za-z0-9-])--offline\b")),
+)
+_BENCHMARK_SLUG_EXEMPT = frozenset({"split_load"})
 
 # Documented intentionally non-existent APIs (e.g. "pg.raw does not exist") or generic placeholders.
 _FORBIDDEN_EXAMPLES_PG = frozenset({"raw", "sql", "RunSql", "text", "fn", "foo", "bar", "name"})
@@ -278,6 +302,22 @@ def _check_orm_methods(rel: str, snippet: str) -> list[str]:
     return errors
 
 
+def check_removed_feature_prose(src: Path, text: str) -> list[str]:
+    """Flag dead removed-feature tokens across `docs/**/*.md` (excluding HTML comments)."""
+    rel = src.relative_to(REPO_ROOT).as_posix()
+    if not rel.startswith("docs/"):
+        return []
+    body = _HTML_COMMENT_RE.sub("", text)
+    is_bench_doc = rel.startswith("docs/benchmarks/")
+    errors: list[str] = []
+    for label, pattern in _REMOVED_FEATURE_PATTERNS:
+        if is_bench_doc and label in _BENCHMARK_SLUG_EXEMPT:
+            continue
+        if pattern.search(body):
+            errors.append(f"{rel}: docs reference removed feature `{label}`")
+    return errors
+
+
 def check_prose_api_names(src: Path, text: str) -> list[str]:
     """Verify inline-code `pg.*`, `pgm.*`, `pool.*(`, `tx.*(`, `.allow_*(`, and ORM methods."""
     rel = src.relative_to(REPO_ROOT).as_posix()
@@ -298,6 +338,7 @@ def check_prose_api_names(src: Path, text: str) -> list[str]:
                 if err not in seen:
                     seen.add(err)
                     errors.append(err)
+    errors.extend(check_removed_feature_prose(src, text))
     return errors
 
 

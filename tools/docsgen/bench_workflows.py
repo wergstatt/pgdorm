@@ -45,7 +45,7 @@ WORKFLOW_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="workflow_checkin",
         slug="workflow-checkin",
-        number=14,
+        number=12,
         title="Check-In & Billing Workflow",
         short_title="Check-In Workflow",
         chart="bench-workflow-checkin.svg",
@@ -70,7 +70,7 @@ WORKFLOW_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="workflow_escalation",
         slug="workflow-escalation",
-        number=15,
+        number=13,
         title="Sequential Chain Escalation",
         short_title="Escalation Chain",
         chart="bench-workflow-escalation.svg",

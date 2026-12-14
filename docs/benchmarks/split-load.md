@@ -116,5 +116,5 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 3 · OLTP Read](bulk-read-oltp.md) | [11 · Deep Stay Graph →](deep-join-graph.md) |
+| [← 3 · OLTP Read](bulk-read-oltp.md) | [9 · Deep Stay Graph →](deep-join-graph.md) |
 <!-- /dorm:nav -->

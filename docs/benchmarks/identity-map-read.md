@@ -1,4 +1,4 @@
-# 13 · Repeated-PK Service Lookups (`identity_map_read`)
+# 11 · Repeated-PK Service Lookups (`identity_map_read`)
 
 [← All benchmarks](index.md) · **Related field note:** [Field Note 1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
 
@@ -120,5 +120,5 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 12 · Single-Row Lookup](point-lookup.md) | [Where pgdorm Does Not Win →](trade-offs.md) |
+| [← 10 · Single-Row Lookup](point-lookup.md) | [Where pgdorm Does Not Win →](trade-offs.md) |
 <!-- /dorm:nav -->

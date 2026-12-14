@@ -118,7 +118,7 @@ def chart_staging_merge(adapters: AdapterList, scale: dict[str, Any]) -> str:
     return render_single_chart(
         ChartSpec(
             aria_label=aria,
-            title=f"7. Nightly Feed Merge ({n_feed:,} rows) — Total CPU: Client + PG Server",
+            title=f"6. Nightly Feed Merge ({n_feed:,} rows) — Total CPU: Client + PG Server",
             subtitle="Sync updates + inserts and return (action, sku, old, new) audit deltas",
             footer=(
                 "pgdorm fuses temp staging + UNNEST + INDEX + MERGE ... RETURNING OLD/NEW in 1 RTT."
@@ -151,7 +151,7 @@ def chart_rls_tenant(loaded: dict[str, Any], adapters: AdapterList) -> str:
             aria_label=rtt_aria(
                 "Multi-tenant RLS request wire RTTs", loaded, adapters, "rls_tenant_query"
             ),
-            title="8. Multi-Tenant RLS Request — Wire Round Trips (lower is better)",
+            title="7. Multi-Tenant RLS Request — Wire Round Trips (lower is better)",
             subtitle="BEGIN + set_config(role, tenant) + RLS SELECT + UPDATE RETURNING + COMMIT",
             footer="pgdorm fuses transaction-scoped local_settings + pipeline + COMMIT into 1 RTT.",
             id_prefix="bench-rls-tenant",
@@ -190,7 +190,7 @@ def chart_nested_json(adapters: AdapterList, scale: dict[str, Any]) -> str:
         ChartSpec(
             aria_label=aria,
             title=(
-                f"9. Nested JSON API ({n_parents} + {n_children:,} rows) "
+                f"8. Nested JSON API ({n_parents} + {n_children:,} rows) "
                 "— Total CPU: Client + PG Server"
             ),
             subtitle="pgdorm LATERAL jsonb_agg + pool.json() (1 RTT) vs ORM prefetch + JSON",

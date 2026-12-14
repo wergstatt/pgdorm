@@ -1,4 +1,4 @@
-# 11 · Deep Multi-Join Stay Graph (`deep_join_graph`)
+# 9 · Deep Multi-Join Stay Graph (`deep_join_graph`)
 
 [← All benchmarks](index.md) · **Related field note:** [Field Note 3 · Nested Hydration & Graphs](../story/field_notes_nested_hydration.md)
 

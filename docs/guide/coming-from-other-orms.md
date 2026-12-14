@@ -2,7 +2,7 @@
 
 Already comfortable with SQLAlchemy 2, SQLModel, Django ORM, Prisma, Supabase SDK, or Psycopg 3? Welcome — this page translates your mental model onto **pgdorm** in five minutes so you can jump straight to the chapters you care about.
 
-Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? Read **[Field Note 6 · Search, JSONPath & DML](../story/field_notes_search_json_and_dml.md)** for side-by-side Python and compiled SQL, or browse exact signatures in the **[API Reference](../reference/index.md)**.
+Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? Read **[Field Note 6 · Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)** for side-by-side Python and compiled SQL, or browse exact signatures in the **[API Reference](../reference/index.md)**.
 
 ## The three biggest shifts
 

@@ -35,10 +35,10 @@ For the full illustrated write-up (including day/night interactive charts and **
 | [3. OLTP Read (10k)](../docs/benchmarks/bulk-read-oltp.md) | **1** vs 1 | **69.9M** (41.5M + 28.4M) | 249.8M (Django ORM) | 3.6× |
 | [4. API JSON (2k)](../docs/benchmarks/api-json.md) | **1** vs 1 | **20.3M** (7.4M + 13.0M) | 97.3M (Django ORM) | 4.8× |
 | [5. Split Load (200+2k)](../docs/benchmarks/split-load.md) | **2** vs 2 | **37.5M** (24.6M + 13.0M) | 136.2M (SQLAlchemy 2) | 3.6× |
-| [7. Nightly Merge (2k)](../docs/benchmarks/staging-merge.md) | **1** vs 5 | **217.2M** (49.9M + 167.3M) | 532.6M (SQLAlchemy 2) | 2.5× |
-| [8. Multi-Tenant RLS](../docs/benchmarks/rls-tenant-query.md) | **1** vs 5 | **5.7M** (3.8M + 1.9M) | 9.1M (Django ORM) | 1.6× |
-| [9. Nested JSON API (200+2k)](../docs/benchmarks/nested-json-api.md) | **1** vs 2 | **19.9M** (8.2M + 11.6M) | 150.1M (SQLAlchemy 2) | 7.6× |
-| [11. Deep 7-Table Stay Graph](../docs/benchmarks/deep-join-graph.md) | **2** vs 3 | **50.7M** (31.1M + 19.6M) | 146.1M (Django ORM) | 2.9× |
+| [6. Nightly Merge (2k)](../docs/benchmarks/staging-merge.md) | **1** vs 5 | **217.2M** (49.9M + 167.3M) | 532.6M (SQLAlchemy 2) | 2.5× |
+| [7. Multi-Tenant RLS](../docs/benchmarks/rls-tenant-query.md) | **1** vs 5 | **5.7M** (3.8M + 1.9M) | 9.1M (Django ORM) | 1.6× |
+| [8. Nested JSON API (200+2k)](../docs/benchmarks/nested-json-api.md) | **1** vs 2 | **19.9M** (8.2M + 11.6M) | 150.1M (SQLAlchemy 2) | 7.6× |
+| [9. Deep 7-Table Stay Graph](../docs/benchmarks/deep-join-graph.md) | **2** vs 3 | **50.7M** (31.1M + 19.6M) | 146.1M (Django ORM) | 2.9× |
 <!-- /dorm:bench -->
 
 ## Detailed Results

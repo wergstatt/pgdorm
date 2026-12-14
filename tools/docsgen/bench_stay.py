@@ -1,4 +1,4 @@
-"""Workload 11 (deep_join_graph) chart, table, and code-tab helpers for docsgen."""
+"""Workload 9 (deep_join_graph) chart, table, and code-tab helpers for docsgen."""
 
 from pathlib import Path
 from typing import Any
@@ -35,7 +35,7 @@ EXTRA_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="deep_join_graph",
         slug="deep-join-graph",
-        number=11,
+        number=9,
         title="Deep Multi-Join Stay Graph",
         short_title="Deep Stay Graph",
         chart="bench-deep-join-graph.svg",
@@ -122,7 +122,7 @@ def render_deep_join_chart(
     return render_single_chart(
         ChartSpec(
             aria_label=aria,
-            title=f"11. Deep 7-Table Stay Graph ({n_bk:,} stays) — Total CPU: Client + PG",
+            title=f"9. Deep 7-Table Stay Graph ({n_bk:,} stays) — Total CPU: Client + PG",
             subtitle="pgdorm nested .into() + = ANY($1) (2 RTT) vs ORM eager-load graphs",
             footer="Zero Cartesian blowup; constant = ANY($1) shapes vs variable-length IN (...).",
             id_prefix="bench-deep-join-graph",

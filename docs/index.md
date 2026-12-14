@@ -3,7 +3,7 @@
 
 ![The Elephant Dormitory, a hostel for elephants in Lisbon, at night](assets/art/brand/cover.svg)
 
-**pgdorm is the 100%-PostgreSQL typed ORM for Python.** One database, zero compromises: typed `__slots__` models, 1-RTT Rust binary wire pipelines, lock-safe online migrations, `O(batch)` streaming Arrow, and structural SQL AST branch coverage proven directly inside live PostgreSQL.
+**pgdorm is the 100%-PostgreSQL typed ORM for Python.** One database, zero compromises: typed `__slots__` models, 1-RTT Rust binary wire pipelines, lock-safe online migrations, and structural SQL AST branch coverage proven directly inside live PostgreSQL.
 
 **[60-Second Quickstart →](guide/first-shift.md)** · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [Why pgdorm?](guide/why-pgdorm.md) · [Read The Story](story/00_prologue.md) · [Renovations (Migrations)](migrations/index.md) · [Coming From Another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md)
 
@@ -13,7 +13,7 @@
 
 ## Live-verified PostgreSQL showcase
 
-Every snippet below runs verbatim against live PostgreSQL — switch tabs to inspect nested joins, SQL branch coverage, 1-RTT pipelining, online migrations, and zero-copy Arrow.
+Every snippet below runs verbatim against live PostgreSQL — switch tabs to inspect nested joins, SQL branch coverage, 1-RTT pipelined `MERGE`, and zero-downtime migrations.
 
 <details class="contender" data-label="1:N .include() &amp; FastAPI" markdown="1">
 <summary>1:N .include() &amp; FastAPI</summary>

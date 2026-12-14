@@ -405,7 +405,7 @@ ORDER BY u.ord;
 > [!NOTE]
 > **📝 Sticky note from Management**
 >
-> *"The Polar Bears from the Arctic analytics office just landed. They have a Polars DataFrame of door scans to load AND they want to analyze June's scans in Polars. Do NOT convert rows into Python dicts!"*
+> *"Door telemetry is humming! Launch Day is tomorrow morning: wrap the Dormitory in a FastAPI Booking Desk API with `pg.Create[T]` / `pg.Patch[T]`, stream JSON straight from Rust via `pool.json()`, and wire up per-query telemetry."*
 
 <!-- dorm:nav -->
 ---
