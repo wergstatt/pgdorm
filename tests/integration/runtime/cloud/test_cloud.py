@@ -2,6 +2,7 @@ import asyncio
 import base64
 import subprocess
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -47,6 +48,14 @@ def _generate_ephemeral_pki(cert_dir: Path) -> dict[str, Path]:
         encoding="utf-8",
     )
 
+    now = datetime.now(UTC)
+    validity = [
+        "-not_before",
+        (now - timedelta(minutes=5)).strftime("%Y%m%d%H%M%SZ"),
+        "-not_after",
+        (now + timedelta(days=1)).strftime("%Y%m%d%H%M%SZ"),
+    ]
+
     # 1. Primary CA
     _openssl(
         [
@@ -59,8 +68,7 @@ def _generate_ephemeral_pki(cert_dir: Path) -> dict[str, Path]:
             "ca.key",
             "-out",
             "ca.crt",
-            "-days",
-            "1",
+            *validity,
             "-subj",
             "/CN=pgdorm-test-ca",
         ],
@@ -95,8 +103,7 @@ def _generate_ephemeral_pki(cert_dir: Path) -> dict[str, Path]:
             "-CAcreateserial",
             "-out",
             "server.crt",
-            "-days",
-            "1",
+            *validity,
             "-extfile",
             str(ext_cfg),
             "-extensions",
@@ -133,8 +140,7 @@ def _generate_ephemeral_pki(cert_dir: Path) -> dict[str, Path]:
             "-CAcreateserial",
             "-out",
             "client.crt",
-            "-days",
-            "1",
+            *validity,
             "-extfile",
             str(ext_cfg),
             "-extensions",
@@ -154,8 +160,7 @@ def _generate_ephemeral_pki(cert_dir: Path) -> dict[str, Path]:
             "wrong_ca.key",
             "-out",
             "wrong_ca.crt",
-            "-days",
-            "1",
+            *validity,
             "-subj",
             "/CN=pgdorm-wrong-ca",
         ],
