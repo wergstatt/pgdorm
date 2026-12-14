@@ -106,14 +106,14 @@ from pgdorm.model._ir_specs import (
 )
 from pgdorm.model._meta import TableMeta, extract_class_annotations
 from pgdorm.model._partition import PartitionBounds
-from pgdorm.model._registry import FrozenRegistry, Registry, RegistryItem
+from pgdorm.model._registry import FrozenRegistry, Registry, RegistryItem, to_svg_erd
 from pgdorm.model._rules import (
     camel_to_snake,
     resolve_constraints,
     validate_reserved_schema,
     validate_schema_set,
 )
-from pgdorm.model._table import EXTENSION_SCHEMA, AnyTable, Table, required_extensions, to_svg_erd
+from pgdorm.model._table import EXTENSION_SCHEMA, AnyTable, Table, required_extensions
 from pgdorm.model._topo import order_tables_for_ddl
 from pgdorm.model._type_table import TypeTable
 from pgdorm.model._types import (

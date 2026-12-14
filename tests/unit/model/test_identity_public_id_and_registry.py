@@ -18,6 +18,7 @@ from tests.test_support.dorm import (
     Region,
     Room,
     RoomAssignment,
+    SecurityShift,
 )
 
 pytestmark = pytest.mark.unit
@@ -233,3 +234,26 @@ def test_public_constraint_name_and_index_name_lookup() -> None:
         pg.index_name(Guest)
     with pytest.raises(ValueError, match="does not belong"):
         pg.constraint_name(Room, Guest.email)
+
+
+def test_registry_to_svg_erd_and_focus(monkeypatch: pytest.MonkeyPatch) -> None:
+    for tbl in (Region, Dormitory, SecurityShift):
+        monkeypatch.setattr(tbl, "__pg_frozen__", tbl.__pg_frozen__)
+    reg = pg.Registry(Region, Dormitory, SecurityShift)
+    svg_method = reg.to_svg_erd()
+    svg_func = pg.to_svg_erd(reg)
+    svg_tables = pg.to_svg_erd(Region, Dormitory, SecurityShift)
+    assert svg_method == svg_func == svg_tables
+    assert svg_method.startswith("<svg")
+
+    focused_method = reg.to_svg_erd(focus=(Dormitory,))
+    focused_func = pg.to_svg_erd(reg, focus=(Dormitory,))
+    focused_mixed = pg.to_svg_erd(pg.Registry(Region, Dormitory), SecurityShift, focus=(Dormitory,))
+    assert focused_method == focused_func == focused_mixed
+    assert "ERD excerpt: dormitory" in focused_method
+    assert 'class="ghost"' in focused_method
+    assert "security_shift" not in focused_method
+
+    frozen = pg.Registry(Region, Dormitory, SecurityShift).freeze()
+    assert frozen.to_svg_erd(focus=(Dormitory,)) == focused_method
+    assert pg.to_svg_erd(frozen, focus=(Dormitory,)) == focused_method

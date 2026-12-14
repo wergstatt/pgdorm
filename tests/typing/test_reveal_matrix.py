@@ -328,6 +328,10 @@ def check_positive_type_reveals(
     assert_type(reg_a | reg_b, pg.Registry)
     assert_type(reg_a + Booking, pg.Registry)
     assert_type(reg_a.replace(Guest), pg.Registry)
+    assert_type(reg_a.to_svg_erd(focus=(Guest,)), str)
+    assert_type(pg.to_svg_erd(reg_a, Booking, focus=(Guest,)), str)
+    cfg = pg.PoolConfig(acquire_timeout=15.0, prepare_threshold=2, application_name="dorm")
+    assert_type(cfg, pg.PoolConfig)
 
 
 def check_model_sugar_typing() -> None:

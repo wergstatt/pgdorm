@@ -1,9 +1,10 @@
 """Unit tests for fail-closed pool/transaction guardrails and typed LISTEN/NOTIFY codecs."""
 
 import importlib
+import inspect
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import FrozenInstanceError, dataclass
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from enum import StrEnum
@@ -57,19 +58,30 @@ async def test_pool_connect_fail_closed_guardrails() -> None:
     async def _hook(conn: object) -> None:
         _ = conn
 
+    cfg_default = pg.PoolConfig()
+    assert cfg_default.acquire_timeout == 30.0
+    assert cfg_default.prepare_threshold == 1
+    assert cfg_default.test_before_acquire is False
+    with pytest.raises(FrozenInstanceError):
+        cfg_default.prepare_threshold = 2  # ty: ignore[invalid-assignment]
+
+    connect_params = list(inspect.signature(pg.Pool.connect).parameters.values())
+    assert len(connect_params) == 7
+    assert "config" in {p.name for p in connect_params}
+
     for bad_max in (0, -1):
         with pytest.raises(ValueError, match="max_size must be >= 1"):
             await pg.Pool.connect(dsn, max_size=bad_max)
 
     for bad_thresh in (0, -3):
         with pytest.raises(ValueError, match="prepare_threshold must be >= 1"):
-            await pg.Pool.connect(dsn, prepare_threshold=bad_thresh)
+            pg.PoolConfig(prepare_threshold=bad_thresh)
 
     with pytest.raises(ValueError, match="after_connect is incompatible with pool_mode"):
         await pg.Pool.connect(
             dsn,
             pool_mode=PoolMode.TRANSACTION,
-            after_connect=_hook,
+            config=pg.PoolConfig(after_connect=_hook),
         )
 
 

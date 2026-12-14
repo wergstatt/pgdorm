@@ -173,6 +173,7 @@ from pgdorm.query import (
 )
 from pgdorm.runtime import (
     Pool,
+    PoolConfig,
     Transaction,
 )
 lazy from pgdorm.runtime import (
@@ -196,7 +197,7 @@ __all__ = [
     "MaxLen", "MultipleResultsError",
     "NoResultError", "NotNullViolationError", "Numeric",
     "OptimisticLockError", "PartitionBy", "Patch", "PgInfinity", "PgValue",
-    "PgdormError", "Pool",
+    "PgdormError", "Pool", "PoolConfig",
     "PostgresError", "QueryBuildError", "QueryCanceledError",
     "Range", "ReadOnlyTransactionError",
     "Registry", "RestrictViolationError", "ResultRow",

@@ -21,6 +21,26 @@ lazy from pgdorm.runtime._trace import PoolStats, TelemetryHook
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class PoolConfig:
+    """Connection-lifecycle and tuning options passed via `Pool.connect(..., config=...)`."""
+
+    acquire_timeout: float | None = 30.0
+    max_waiting: int | None = None
+    max_queries: int | None = None
+    max_lifetime: float | None = None
+    idle_timeout: float | None = None
+    test_before_acquire: bool = False
+    prepare_threshold: int = 1
+    application_name: str | None = None
+    after_connect: Callable[[Connection], Awaitable[None]] | None = None
+    password: str | Callable[[], str | Awaitable[str]] | None = None
+
+    def __post_init__(self) -> None:
+        if self.prepare_threshold <= 0:
+            raise ValueError(f"prepare_threshold must be >= 1, got {self.prepare_threshold}")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ConnectSpec:
     dsn: str
     max_size: int = 8
@@ -60,7 +80,7 @@ class ReadPool(_ReadExecutor):
         self._owns_pool = owns_pool
 
     @classmethod
-    async def connect(  # noqa: PLR0913
+    async def connect(
         cls,
         dsn: str,
         *,
@@ -68,24 +88,14 @@ class ReadPool(_ReadExecutor):
         search_path: str | Sequence[str] | None = None,
         pool_mode: PoolMode = PoolMode.DIRECT,
         prepared_statements: bool = True,
-        prepare_threshold: int = 1,
-        acquire_timeout: float | None = 30.0,
-        max_waiting: int | None = None,
-        max_queries: int | None = None,
-        max_lifetime: float | None = None,
-        idle_timeout: float | None = None,
-        test_before_acquire: bool = False,
-        application_name: str | None = None,
-        after_connect: Callable[[Connection], Awaitable[None]] | None = None,
         telemetry: TelemetryHook | None = None,
-        password: str | Callable[[], str | Awaitable[str]] | None = None,
+        config: PoolConfig | None = None,
     ) -> Self:
         _require_enum(pool_mode, PoolMode, param="pool_mode")
         if max_size <= 0:
             raise ValueError(f"max_size must be >= 1, got {max_size}")
-        if prepare_threshold <= 0:
-            raise ValueError(f"prepare_threshold must be >= 1, got {prepare_threshold}")
-        if pool_mode is PoolMode.TRANSACTION and after_connect is not None:
+        cfg = PoolConfig() if config is None else config
+        if pool_mode is PoolMode.TRANSACTION and cfg.after_connect is not None:
             raise ValueError(
                 "after_connect is incompatible with pool_mode=PoolMode.TRANSACTION "
                 "(session state leaks across pooled transactions); "
@@ -99,8 +109,8 @@ class ReadPool(_ReadExecutor):
             default_schema = schemas[0] if len(schemas) == 1 else None
             wire_search_path = schemas or None
         wrapped_hook: Callable[[RustSession], Awaitable[None]] | None = None
-        if after_connect is not None:
-            user_cb = after_connect
+        if cfg.after_connect is not None:
+            user_cb = cfg.after_connect
 
             async def _run_after_connect(rust_sess: RustSession) -> None:
                 await user_cb(Connection(rust_sess, search_path=default_schema))
@@ -112,16 +122,16 @@ class ReadPool(_ReadExecutor):
             search_path=wire_search_path,
             pool_mode=pool_mode,
             prepared_statements=prepared_statements,
-            prepare_threshold=prepare_threshold,
-            acquire_timeout=acquire_timeout,
-            max_waiting=max_waiting,
-            max_queries=max_queries,
-            max_lifetime=max_lifetime,
-            idle_timeout=idle_timeout,
-            test_before_acquire=test_before_acquire,
-            application_name=application_name,
+            prepare_threshold=cfg.prepare_threshold,
+            acquire_timeout=cfg.acquire_timeout,
+            max_waiting=cfg.max_waiting,
+            max_queries=cfg.max_queries,
+            max_lifetime=cfg.max_lifetime,
+            idle_timeout=cfg.idle_timeout,
+            test_before_acquire=cfg.test_before_acquire,
+            application_name=cfg.application_name,
             after_connect=wrapped_hook,
-            password=password,
+            password=cfg.password,
         )
         rust_pool = await RustPool.connect(spec)
         pool = cls(rust_pool, search_path=default_schema, pool_mode=pool_mode, owns_pool=True)
