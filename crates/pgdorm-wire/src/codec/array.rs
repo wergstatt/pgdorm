@@ -20,8 +20,9 @@ pub(super) fn read_be_i32(
     offset: usize,
     err: &'static str,
 ) -> Result<i32, WireError> {
-    let arr: [u8; 4] = bytes
-        .get(offset..offset + 4)
+    let arr: [u8; 4] = offset
+        .checked_add(4)
+        .and_then(|end| bytes.get(offset..end))
         .ok_or_else(|| WireError::Codec(err.into()))?
         .try_into()
         .map_err(|_| WireError::Codec(err.into()))?;
@@ -179,6 +180,9 @@ fn nest_array(dims: &[usize], elem_ty: &PgType, iter: &mut std::vec::IntoIter<Va
     Value::Array(inner_ty, items)
 }
 
+/// PostgreSQL's hard upper bound on array dimensionality (`MAXDIM` in `c.h`).
+const PG_MAXDIM: i32 = 6;
+
 pub(super) fn decode_array(bytes: &[u8]) -> Result<Value, WireError> {
     if bytes.len() < 12 {
         return Err(WireError::Codec("array header truncated".into()));
@@ -193,6 +197,11 @@ pub(super) fn decode_array(bytes: &[u8]) -> Result<Value, WireError> {
     }
     if ndim < 0 {
         return Err(WireError::Codec(format!("negative array ndim: {ndim}")));
+    }
+    if ndim > PG_MAXDIM {
+        return Err(WireError::Codec(format!(
+            "array ndim {ndim} exceeds PostgreSQL MAXDIM ({PG_MAXDIM})"
+        )));
     }
     let ndim = ndim as usize;
     let header_len = 12usize
@@ -219,6 +228,18 @@ pub(super) fn decode_array(bytes: &[u8]) -> Result<Value, WireError> {
             .checked_mul(d)
             .ok_or_else(|| WireError::Codec("array element count overflow".into()))?;
     }
+    if total == 0 {
+        return Ok(Value::Array(elem_ty, Vec::new()));
+    }
+    let remaining = bytes.len() - header_len;
+    if total
+        .checked_mul(4)
+        .is_none_or(|min_bytes| min_bytes > remaining)
+    {
+        return Err(WireError::Codec(format!(
+            "array element count {total} exceeds remaining {remaining} bytes"
+        )));
+    }
     let mut pos = header_len;
     let mut flat = Vec::with_capacity(total);
     for _ in 0..total {
@@ -228,7 +249,7 @@ pub(super) fn decode_array(bytes: &[u8]) -> Result<Value, WireError> {
             flat.push(Value::Null);
         } else {
             let elen = elen as usize;
-            if pos + elen > bytes.len() {
+            if pos.checked_add(elen).is_none_or(|end| end > bytes.len()) {
                 return Err(WireError::Codec("array element data truncated".into()));
             }
             flat.push(decode_value(&bytes[pos..pos + elen], elem_oid)?);

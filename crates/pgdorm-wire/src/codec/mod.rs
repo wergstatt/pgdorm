@@ -207,11 +207,34 @@ fn decode_macaddr<const N: usize>(bytes: &[u8], label: &str) -> Result<Value, Wi
     Ok(Value::Text(out))
 }
 
+fn push_tsvector_lexeme(out: &mut String, lex: &str) {
+    out.push('\'');
+    for ch in lex.chars() {
+        if ch == '\'' {
+            out.push_str("''");
+        } else if ch == '\\' {
+            out.push_str("\\\\");
+        } else {
+            out.push(ch);
+        }
+    }
+    out.push('\'');
+}
+
 fn decode_tsvector(bytes: &[u8]) -> Result<Value, WireError> {
     if bytes.len() < 4 {
         return Err(WireError::Codec("tsvector header truncated".into()));
     }
     let n_lexemes = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+    let remaining = bytes.len() - 4;
+    if n_lexemes
+        .checked_mul(3)
+        .is_none_or(|min_bytes| min_bytes > remaining)
+    {
+        return Err(WireError::Codec(format!(
+            "tsvector lexeme count {n_lexemes} exceeds remaining {remaining} bytes"
+        )));
+    }
     let mut pos = 4usize;
     let mut out = String::new();
     for i in 0..n_lexemes {
@@ -222,28 +245,22 @@ fn decode_tsvector(bytes: &[u8]) -> Result<Value, WireError> {
         let lex = std::str::from_utf8(&bytes[pos..pos + nul])
             .map_err(|e| WireError::Codec(format!("invalid UTF-8 tsvector: {e}")))?;
         pos += nul + 1;
-        if pos + 2 > bytes.len() {
+        if pos.checked_add(2).is_none_or(|end| end > bytes.len()) {
             return Err(WireError::Codec("tsvector pos count truncated".into()));
         }
         let n_pos = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]) as usize;
         pos += 2;
-        if pos + n_pos * 2 > bytes.len() {
+        if n_pos
+            .checked_mul(2)
+            .and_then(|n| pos.checked_add(n))
+            .is_none_or(|end| end > bytes.len())
+        {
             return Err(WireError::Codec("tsvector positions truncated".into()));
         }
         if i > 0 {
             out.push(' ');
         }
-        out.push('\'');
-        for ch in lex.chars() {
-            if ch == '\'' {
-                out.push_str("''");
-            } else if ch == '\\' {
-                out.push_str("\\\\");
-            } else {
-                out.push(ch);
-            }
-        }
-        out.push('\'');
+        push_tsvector_lexeme(&mut out, lex);
         for p_idx in 0..n_pos {
             let raw = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]);
             pos += 2;
