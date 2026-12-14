@@ -1,4 +1,4 @@
-"""Implementation backing `pgdorm_wirecov._pytest_plugin` (loaded lazily for `--wirecov`)."""
+"""Implementation backing wire-level SQL coverage hooks in `_pgdorm_pytest` (lazy-loaded)."""
 
 import asyncio
 import math
@@ -8,17 +8,13 @@ from collections.abc import Coroutine, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeVar
 
 import pytest
 
-from pgdorm.typing import SqlCoverageDiff, SqlCoverageReport, SqlReportTargets
-from pgdorm_wirecov._annotate import CallsiteAnnotator, parse_annotate_mode
-from pgdorm_wirecov._cli import build_child_env
-from pgdorm_wirecov._proxy import SqlCoverageProxy
+from pgdorm.testing._wirecov_annotate import CallsiteAnnotator, parse_annotate_mode
+from pgdorm.typing import SqlCoverageDiff, SqlCoverageProxy, SqlCoverageReport, SqlReportTargets
 
 _XDIST_PAYLOAD_KEY = "pgdorm_wirecov"
-_T = TypeVar("_T")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -59,9 +55,9 @@ class _BackgroundLoop:
         finally:
             loop.close()
 
-    def submit(self, coro: Coroutine[object, object, _T], *, timeout: float = 30.0) -> _T:
-        if self._loop is None:
-            raise RuntimeError("pgdorm-wirecov background event loop failed to start.")
+    def submit[T](self, coro: Coroutine[object, object, T], *, timeout: float = 30.0) -> T:
+        if self._loop is None:  # pragma: no cover - thread startup failure
+            raise RuntimeError("pgdorm wirecov background event loop failed to start.")
         return asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout=timeout)
 
     def close(self) -> None:
@@ -132,7 +128,7 @@ class _WirecovState:
         return report
 
     def apply_env(self, upstream_dsn: str, proxy: SqlCoverageProxy) -> None:
-        new_env = build_child_env(
+        new_env = SqlCoverageProxy.build_child_env(
             upstream_dsn,
             proxy.listen_host,
             proxy.listen_port,
@@ -397,7 +393,7 @@ def terminal_summary(
     if state is None or state.is_worker or state.final_report is None:
         return
     if state.options.targets.show_term:
-        terminalreporter.section("pgdorm-wirecov SQL branch coverage", sep="-")
+        terminalreporter.section("pgdorm wirecov SQL branch coverage", sep="-")
         terminalreporter.write_line(
             state.final_report.format_term(
                 show_missing=state.options.targets.show_missing,
@@ -405,7 +401,7 @@ def terminal_summary(
             )
         )
     if state.diff_report is not None:
-        terminalreporter.section("pgdorm-wirecov SQL coverage diff", sep="-")
+        terminalreporter.section("pgdorm wirecov SQL coverage diff", sep="-")
         terminalreporter.write_line(state.diff_report.format_term(base_dir=state.options.base_dir))
     for warning in state.incomplete_workers:
         terminalreporter.write_line(

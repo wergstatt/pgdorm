@@ -60,7 +60,6 @@ __all__ = [
 
 SCAN_DIRS: tuple[str, ...] = (
     "python",
-    "packages/pgdorm-wirecov/python",
     "tests",
     "examples",
     "tools",
@@ -123,11 +122,6 @@ def _collect_scan_files(root: Path, dirs: Sequence[str]) -> list[Path]:
     stub = root / "python" / "pgdorm" / "_pgdorm.pyi"
     if "python" in dirs and stub.is_file():
         files.append(stub)
-    wc_stub = (
-        root / "packages" / "pgdorm-wirecov" / "python" / "pgdorm_wirecov" / "_pgdorm_wirecov.pyi"
-    )
-    if "packages/pgdorm-wirecov/python" in dirs and wc_stub.is_file():
-        files.append(wc_stub)
     return files
 
 

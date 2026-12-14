@@ -1,94 +1,14 @@
-//! PyO3 native extension module (`pgdorm_wirecov._pgdorm_wirecov`).
+//! PyO3 bindings for the loopback PostgreSQL v3 SQL coverage proxy (`pgdorm-wirecov`).
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
-use pgdorm_compiler::{SchemaNullability, SqlBranchSpec, UserFuncMeta};
-use pgdorm_wire::{PgConfig, WireError};
+use pgdorm_wire::PgConfig;
 use pgdorm_wirecov::{ProxyConfig, ProxyQuerySnapshot, ProxyStats, WireCoverageProxy};
-use pyo3::exceptions::{PyRuntimeError, PyTimeoutError};
 use pyo3::prelude::*;
-use pyo3::IntoPyObjectExt;
 
-/// Single non-generic Tokio→Python future bridge.
-fn spawn_py_future<'py, F, T>(py: Python<'py>, fut: F) -> PyResult<Bound<'py, PyAny>>
-where
-    F: Future<Output = PyResult<T>> + Send + 'static,
-    T: for<'a> IntoPyObject<'a> + Send + 'static,
-{
-    let boxed: Pin<Box<dyn Future<Output = PyResult<Py<PyAny>>> + Send + 'static>> =
-        Box::pin(async move {
-            let val = fut.await?;
-            Python::attach(|py| val.into_py_any(py))
-        });
-    spawn_boxed_py_future(py, boxed)
-}
-
-#[inline(never)]
-fn spawn_boxed_py_future<'py>(
-    py: Python<'py>,
-    fut: Pin<Box<dyn Future<Output = PyResult<Py<PyAny>>> + Send + 'static>>,
-) -> PyResult<Bound<'py, PyAny>> {
-    pyo3_async_runtimes::tokio::future_into_py(py, fut)
-}
-
-fn wire_err_to_py(err: WireError) -> PyErr {
-    match &err {
-        WireError::AcquireTimeout(_) | WireError::ConnectTimeout(_) => {
-            PyTimeoutError::new_err(err.to_string())
-        }
-        _ => PyRuntimeError::new_err(err.to_string()),
-    }
-}
-
-#[derive(FromPyObject)]
-pub struct PyUserFuncSpec {
-    pub name: String,
-    pub volatility: String,
-    pub strict: bool,
-    pub returns_nullable: bool,
-}
-
-#[derive(FromPyObject)]
-pub enum PySafeFuncEntry {
-    Name(String),
-    Spec(PyUserFuncSpec),
-}
-
-#[derive(FromPyObject)]
-pub struct PyCoverageSchemaSpec {
-    pub not_null_cols: Vec<(String, Vec<String>)>,
-    pub safe_funcs: Vec<PySafeFuncEntry>,
-    #[pyo3(default)]
-    pub range_cols: Vec<(String, Vec<String>)>,
-}
-
-impl PyCoverageSchemaSpec {
-    fn into_schema_nullability(self) -> SchemaNullability {
-        let user_funcs = self.safe_funcs.into_iter().filter_map(|entry| match entry {
-            PySafeFuncEntry::Name(name) => Some((
-                name,
-                UserFuncMeta {
-                    strict: true,
-                    returns_nullable: false,
-                },
-            )),
-            PySafeFuncEntry::Spec(spec) => match spec.volatility.to_ascii_lowercase().as_str() {
-                "immutable" | "stable" => Some((
-                    spec.name,
-                    UserFuncMeta {
-                        strict: spec.strict,
-                        returns_nullable: spec.returns_nullable,
-                    },
-                )),
-                _ => None,
-            },
-        });
-        SchemaNullability::from_specs(self.not_null_cols, user_funcs)
-            .with_range_cols(self.range_cols)
-    }
-}
+use crate::errors::wire_err_to_py;
+use crate::query::coverage::{PyBranchSpec, PyCoverageSchemaSpec};
+use crate::spawn_py_future;
 
 #[derive(FromPyObject)]
 pub struct PyProxyConfigSpec {
@@ -103,32 +23,6 @@ pub struct PyProxyConfigSpec {
     pub capture_probe_sql: bool,
     #[pyo3(default)]
     pub schema_override: Option<PyCoverageSchemaSpec>,
-}
-
-#[pyclass(name = "RustBranchSpec", frozen, get_all)]
-#[derive(Clone)]
-pub struct PyBranchSpec {
-    pub index: usize,
-    pub decision_id: u32,
-    pub branch_id: String,
-    pub kind: String,
-    pub outcome: String,
-    pub sql_fragment: String,
-    pub description: String,
-}
-
-impl From<&SqlBranchSpec> for PyBranchSpec {
-    fn from(spec: &SqlBranchSpec) -> Self {
-        Self {
-            index: spec.index,
-            decision_id: spec.decision_id,
-            branch_id: spec.branch_id.clone(),
-            kind: spec.kind.as_str().to_owned(),
-            outcome: spec.outcome.clone(),
-            sql_fragment: spec.sql_fragment.clone(),
-            description: spec.description.clone(),
-        }
-    }
 }
 
 #[pyclass(name = "RustProxyStats", frozen, get_all)]
@@ -197,8 +91,8 @@ impl From<ProxyQuerySnapshot> for PyProxyQuery {
     }
 }
 
-#[pyclass(name = "RustCoverageProxy")]
-pub struct PyCoverageProxy {
+#[pyclass(name = "RustWireCoverageProxy")]
+pub struct PyWireCoverageProxy {
     listen_host: String,
     listen_port: u16,
     dsn: String,
@@ -206,7 +100,7 @@ pub struct PyCoverageProxy {
 }
 
 #[pymethods]
-impl PyCoverageProxy {
+impl PyWireCoverageProxy {
     #[staticmethod]
     fn start<'py>(py: Python<'py>, spec: PyProxyConfigSpec) -> PyResult<Bound<'py, PyAny>> {
         let upstream = PgConfig::from_dsn(&spec.upstream_dsn, None).map_err(wire_err_to_py)?;
@@ -227,7 +121,7 @@ impl PyCoverageProxy {
                 .map_err(wire_err_to_py)?;
             let addr = proxy.listen_addr();
             let dsn = proxy.proxy_dsn().to_owned();
-            Ok(PyCoverageProxy {
+            Ok(PyWireCoverageProxy {
                 listen_host: addr.ip().to_string(),
                 listen_port: addr.port(),
                 dsn,
@@ -281,19 +175,4 @@ impl PyCoverageProxy {
             async move { inner.stop().await.map_err(wire_err_to_py) },
         )
     }
-}
-
-#[pyfunction]
-fn engine_version() -> String {
-    pgdorm_ir::cargo_to_pep440(env!("CARGO_PKG_VERSION"))
-}
-
-#[pymodule(gil_used = false)]
-fn _pgdorm_wirecov(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(engine_version, m)?)?;
-    m.add_class::<PyBranchSpec>()?;
-    m.add_class::<PyProxyStats>()?;
-    m.add_class::<PyProxyQuery>()?;
-    m.add_class::<PyCoverageProxy>()?;
-    Ok(())
 }

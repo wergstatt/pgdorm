@@ -22,13 +22,14 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import (
+    ProxyStats,
     SqlBranchKind,
     SqlCallsite,
+    SqlCoverageProxy,
     SqlCoverageReport,
     SqlQueryCoverage,
     TestDB,
 )
-from pgdorm_wirecov import ProxyStats, SqlCoverageProxy
 from tests.test_support.dorm import Dormitory, Guest, Room, RoomCategory, Species
 
 pytestmark = [pytest.mark.integration, pytest.mark.pool_mode("direct")]
@@ -1226,7 +1227,7 @@ async def test_pytest_wirecov_plugin_end_to_end_live(
         "from collections.abc import Callable\n"
         "from contextlib import AbstractContextManager\n"
         "import pgdorm as pg\n"
-        "from pgdorm_wirecov._annotate import annotate_sql\n\n"
+        "from pgdorm.testing._wirecov_annotate import annotate_sql\n\n"
         "async def test_via_wirecov_dsn_and_proxy(\n"
         "    wirecov_dsn: str,\n"
         "    wirecov_proxy: Callable[[str], AbstractContextManager[str]],\n"
@@ -1285,7 +1286,7 @@ async def test_pytest_wirecov_plugin_end_to_end_live(
 
     res = await asyncio.to_thread(_run_wirecov)
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "pgdorm-wirecov SQL branch coverage" in res.stdout
+    assert "pgdorm wirecov SQL branch coverage" in res.stdout
     assert out_json.is_file()
     payload = json.loads(out_json.read_text(encoding="utf-8"))
     assert payload["summary"]["total_branches"] > 0

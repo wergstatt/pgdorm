@@ -338,6 +338,30 @@ class PgContainerInfo:
 
 Immutable connection metadata for a running PostgreSQL test container or external `--dsn` override.
 
+### `ProxyStats` {#ProxyStats}
+
+<!-- dorm:sig pgdorm.testing:ProxyStats -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ProxyStats:
+    connections_accepted: int = 0
+    connections_active: int = 0
+    queries_observed: int = 0
+    queries_probed: int = 0
+    queries_skipped: int = 0
+    ddl_statements_seen: int = 0
+    ddl_refreshes: int = 0
+    copy_out_unwrapped: int = 0
+    copy_in_passthrough: int = 0
+    excluded_catalog_queries: int = 0
+    probe_errors: int = 0
+```
+
+Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+<!-- /dorm:sig -->
+
+Live connection and query coverage counters returned by `SqlCoverageProxy.stats()`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+
 ### `SnapshotValue` {#SnapshotValue}
 
 <!-- dorm:sig pgdorm.testing:SnapshotValue -->
@@ -383,6 +407,47 @@ Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
 Python source location (`file`, `line`, `function`, `is_definition`) where a profiled SQL statement was built or executed. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+
+### `SqlCoverageProxy` {#SqlCoverageProxy}
+
+<!-- dorm:sig pgdorm.testing:SqlCoverageProxy -->
+```python title="signature"
+class SqlCoverageProxy:
+    async def start(self) -> Self: ...
+    async def close(self) -> None: ...
+    @property
+    def listen_host(self) -> str: ...
+    @property
+    def listen_port(self) -> int: ...
+    @property
+    def dsn(self) -> str: ...
+    async def refresh_catalog(self) -> None: ...
+    def reset(self) -> None: ...
+    def stats(self) -> ProxyStats: ...
+    def report(
+        self,
+        *,
+        callsite_resolver: CallsiteResolver | None = None,
+    ) -> SqlCoverageReport: ...
+    @staticmethod
+    def build_child_env(
+        upstream_dsn: str,
+        proxy_host: str,
+        proxy_port: int,
+        proxy_dsn: str,
+        dsn_envs: Sequence[str],
+    ) -> dict[str, str]: ...
+    @staticmethod
+    def extract_comment_callsites(
+        raw_sql: str | None,
+        canonical_sql: str,
+    ) -> tuple[SqlCallsite, ...]: ...
+```
+
+Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+<!-- /dorm:sig -->
+
+Loopback PostgreSQL v3 wire proxy that collects structural SQL AST branch coverage across any PostgreSQL client, exposing `start()`, `close()`, `dsn`, `stats()`, `report()`, `reset()`, and `refresh_catalog()`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ### `SqlCoverageRecorder` {#SqlCoverageRecorder}
 

@@ -116,17 +116,17 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 <!-- dorm:arch coupling -->
 | Package | Modules | Imports (efferent, Ce) | Imported by (afferent, Ca) | Instability |
 | :--- | ---: | :--- | ---: | ---: |
-| `testing` | 2 | `pgdorm`, `typing` | 0 | 1.00 |
+| `testing` | 4 | `pgdorm`, `typing` | 0 | 1.00 |
 | `pgdorm` | 1 | `runtime`, `trigger`, `view`, `routine`, `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.90 |
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `trigger`, `view`, `routine`, `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.92 |
 | `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `model` | 1 | 0.88 |
-| `migrate._cli` | 8 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 1 | 0.90 |
+| `migrate._cli` | 9 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 1 | 0.90 |
 | `migrate._assimilate` | 16 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.82 |
 | `migrate._exec` | 10 | `migrate._plan`, `migrate._catalog`, `runtime`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.75 |
 | `migrate._plan` | 19 | `migrate._catalog`, `migrate.enums`, `view`, `routine`, `model`, `enums`, `_pgdorm` | 4 | 0.64 |
 | `migrate._catalog` | 13 | `runtime`, `trigger`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.62 |
 | `migrate.enums` | 1 | `enums` | 5 | 0.17 |
-| `runtime` | 17 | `trigger`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 6 | 0.54 |
+| `runtime` | 18 | `trigger`, `view`, `routine`, `query`, `model`, `enums`, `_pgdorm` | 6 | 0.54 |
 | `trigger` | 3 | `plpgsql`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.56 |
 | `view` | 2 | `query`, `model`, `enums`, `_pgdorm` | 6 | 0.40 |
 | `routine` | 2 | `query`, `model`, `enums`, `_pgdorm` | 6 | 0.40 |
@@ -135,7 +135,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model` | 24 | `enums`, `_pgdorm` | 14 | 0.12 |
 | `enums` | 1 | — | 14 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (72), `pgdorm._pgdorm` (68), `pgdorm.enums` (60), `pgdorm.migrate._catalog` (43), `pgdorm.query` (32).
+**Most imported from other packages:** `pgdorm.model` (72), `pgdorm._pgdorm` (69), `pgdorm.enums` (60), `pgdorm.migrate._catalog` (43), `pgdorm.query` (32).
 
 **Widest importers:** `pgdorm.model` (20), `pgdorm.migrate._assimilate._runner` (16), `pgdorm.model._table` (15), `pgdorm.query` (13), `pgdorm.query._compile` (13).
 <!-- /dorm:arch -->
@@ -150,10 +150,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm-compiler` | `pgdorm-ir` | `itoa`, `siphasher`, `thiserror` |
 | `pgdorm-erd` | `pgdorm-ir` | — |
 | `pgdorm-ir` | — | `sha2`, `thiserror`, `uuid` |
-| `pgdorm-py` | `pgdorm-compiler`, `pgdorm-erd`, `pgdorm-ir`, `pgdorm-wire` | `arrow`, `parking_lot`, `pyo3`, `tokio`, `uuid` |
+| `pgdorm-py` | `pgdorm-compiler`, `pgdorm-erd`, `pgdorm-ir`, `pgdorm-wire`, `pgdorm-wirecov` | `arrow`, `parking_lot`, `pyo3`, `tokio`, `uuid` |
 | `pgdorm-wire` | `pgdorm-compiler`, `pgdorm-ir` | `arrow`, `bytes`, `fallible-iterator`, `itoa`, `lru`, `parking_lot`, `postgres-protocol`, `rustls`, `ryu`, `sha2`, `socket2`, `thiserror`, `tokio`, `uuid` |
 | `pgdorm-wirecov` | `pgdorm-compiler`, `pgdorm-ir`, `pgdorm-wire` | `bytes`, `itoa`, `parking_lot`, `postgres-protocol`, `sqlparser`, `tokio` |
-| `pgdorm-wirecov-py` | `pgdorm-compiler`, `pgdorm-ir`, `pgdorm-wire`, `pgdorm-wirecov` | `pyo3` |
 <!-- /dorm:arch -->
 
 `cargo machete` reports no unused dependencies in the workspace.
@@ -187,7 +186,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 </details>
 
 <details markdown="1">
-<summary><code>pgdorm-wirecov</code>: optional PostgreSQL v3 wire SQL parser &amp; loopback coverage proxy (shipped via <code>pgdorm-wirecov</code>)</summary>
+<summary><code>pgdorm-wirecov</code>: modular PostgreSQL v3 wire SQL parser &amp; loopback coverage proxy (linked into <code>pgdorm-py</code>)</summary>
 
 ![Module dependencies inside the pgdorm-wirecov crate](../assets/art/diagrams/arch-rust-wirecov.svg)
 

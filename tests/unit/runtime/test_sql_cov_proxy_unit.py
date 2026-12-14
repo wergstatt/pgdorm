@@ -1,5 +1,7 @@
 import asyncio
 import json
+import os
+import signal
 import struct
 import sys
 from pathlib import Path
@@ -10,17 +12,16 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.testing as pg_testing
 import pgdorm.typing as pg_typing
-import pgdorm_wirecov
 from pgdorm.enums import SqlBranchKind
 from pgdorm.testing import (
+    ProxyStats,
     SqlBranch,
     SqlCallsite,
+    SqlCoverageProxy,
     SqlCoverageReport,
     SqlQueryCoverage,
 )
 from pgdorm.typing import SqlReportTargets
-from pgdorm_wirecov import ProxyStats, SqlCoverageProxy
-from pgdorm_wirecov._cli import run_wirecov_cli
 
 pytestmark = pytest.mark.unit
 
@@ -218,6 +219,15 @@ async def test_proxy_src_comment_callsites_and_cli_probe_error_gate(
         )
         assert rc == 1
         assert "--fail-on-probe-error" in capsys.readouterr().err
+
+        # Exercise in-process daemon mode shutdown via SIGTERM.
+        daemon_task = asyncio.create_task(pgm.run_cli(["sql-cov", "--dsn", trust_dsn]))
+        for _ in range(100):
+            if "Listening on postgresql://" in capsys.readouterr().err:
+                break
+            await asyncio.sleep(0.02)
+        os.kill(os.getpid(), signal.SIGTERM)
+        assert await asyncio.wait_for(daemon_task, timeout=10.0) == 0
     finally:
         server.close()
         await server.wait_closed()
@@ -333,11 +343,10 @@ def test_sql_report_targets_parse_and_write(tmp_path: Path) -> None:
 
 
 async def test_proxy_lifecycle_errors_before_start() -> None:
-    assert pgdorm_wirecov.__all__ == ["ProxyStats", "SqlCoverageProxy"]
     for sym in ("ProxyStats", "SqlCoverageProxy"):
         assert sym not in pg.__all__
-        assert sym not in pg_testing.__all__
-        assert sym not in pg_typing.__all__
+        assert sym in pg_testing.__all__
+        assert sym in pg_typing.__all__
     proxy = SqlCoverageProxy(_FAKE_DSN)
     assert ProxyStats().queries_observed == 0
     with pytest.raises(RuntimeError, match="not been started"):
@@ -357,17 +366,20 @@ async def test_proxy_lifecycle_errors_before_start() -> None:
     await proxy.close()
 
 
-async def test_cli_plugin_loader_and_standalone_wirecov_cli(
+async def test_sql_cov_cli_help_and_missing_dsn(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # Calling `run_cli` twice exercises initial plugin loading and idempotent reload.
     assert await pgm.run_cli(["--help"]) == 0
     assert "sql-cov" in capsys.readouterr().out
     assert await pgm.run_cli(["sql-cov", "--help"]) == 0
     assert "Loopback address" in capsys.readouterr().out
 
-    assert await run_wirecov_cli(["--help"]) == 0
-    assert await run_wirecov_cli(["--version"]) == 0
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.chdir(tmp_path)
+    assert await pgm.run_cli(["sql-cov"]) == 1
+    assert "no DSN configured" in capsys.readouterr().err
 
 
 async def test_sql_cov_cli_validation_errors(

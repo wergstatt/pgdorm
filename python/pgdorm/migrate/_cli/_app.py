@@ -1,5 +1,4 @@
 import asyncio
-import importlib.metadata
 import json
 import os
 import sys
@@ -32,6 +31,7 @@ from pgdorm.migrate._cli._types import (
     PyprojectConfig,
     RenderCmd,
     ScaffoldCmd,
+    SqlCovCmd,
     StandaloneCmd,
 )
 from pgdorm.migrate._plan import MigrationApp
@@ -42,16 +42,8 @@ lazy from pgdorm.migrate._assimilate import (
     format_pg_error,
     scaffold_from_db,
 )
-lazy from pgdorm.migrate._cli._parser import ParsedCli, get_cli_app, parse_cli_args
-
-_LOADED_CLI_PLUGINS: set[str] = set()
-
-
-def _load_cli_plugins(app: object) -> None:
-    for ep in importlib.metadata.entry_points(group="pgdorm.cli"):
-        if ep.name not in _LOADED_CLI_PLUGINS:
-            ep.load()(app)
-            _LOADED_CLI_PLUGINS.add(ep.name)
+lazy from pgdorm.migrate._cli._parser import parse_cli_args
+lazy from pgdorm.migrate._cli._sql_cov import run_sql_cov
 
 
 def _effective_ignore_tables(
@@ -181,6 +173,8 @@ async def _run_standalone(common: CommonOptions, cmd: StandaloneCmd, dsn: str) -
             return await _run_audit_schema(common, cmd, dsn)
         case ScaffoldCmd():
             return await _run_scaffold(common, cmd, dsn)
+        case SqlCovCmd():
+            return _emit_result(await run_sql_cov(cmd, dsn, as_json=common.as_json))
         case _:
             assert_never(cmd)
 
@@ -261,7 +255,7 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
     if isinstance(cmd, InitCmd):
         return _emit_result(run_init_command(cmd))
     cfg = load_pyproject_config(common.config)
-    if isinstance(cmd, (DoctorCmd, AuditSchemaCmd, ScaffoldCmd)):
+    if isinstance(cmd, (DoctorCmd, AuditSchemaCmd, ScaffoldCmd, SqlCovCmd)):
         dsn = _resolve_dsn(common, cfg)
         return 1 if dsn is None else await _run_standalone(common, cmd, dsn)
 
@@ -291,7 +285,6 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
 
 async def run_cli(argv: Sequence[str]) -> int:
     try:
-        _load_cli_plugins(get_cli_app())
         parsed = parse_cli_args(list(argv))
     except ModuleNotFoundError as exc:  # pragma: no cover - verified without [cli] in wheel smoke
         if exc.name == "cyclopts":
@@ -304,9 +297,7 @@ async def run_cli(argv: Sequence[str]) -> int:
         raise
     if parsed is None:
         return 0
-    if isinstance(parsed, ParsedCli):
-        return await _dispatch(parsed.common, parsed.cmd)
-    return await parsed
+    return await _dispatch(parsed.common, parsed.cmd)
 
 
 def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - console entrypoint

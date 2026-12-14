@@ -39,7 +39,8 @@
         "pgdorm-compiler",
         "pgdorm-erd",
         "pgdorm-ir",
-        "pgdorm-wire"
+        "pgdorm-wire",
+        "pgdorm-wirecov"
       ],
       "name": "pgdorm-py"
     },
@@ -81,18 +82,6 @@
         "pgdorm-wire"
       ],
       "name": "pgdorm-wirecov"
-    },
-    {
-      "external": [
-        "pyo3"
-      ],
-      "internal": [
-        "pgdorm-compiler",
-        "pgdorm-ir",
-        "pgdorm-wire",
-        "pgdorm-wirecov"
-      ],
-      "name": "pgdorm-wirecov-py"
     }
   ],
   "python": {
@@ -103,7 +92,7 @@
       ],
       [
         "pgdorm._pgdorm",
-        68
+        69
       ],
       [
         "pgdorm.enums",
@@ -349,7 +338,7 @@
       [
         "pgdorm.migrate._cli",
         "pgdorm.runtime",
-        2
+        3
       ],
       [
         "pgdorm.migrate._exec",
@@ -499,7 +488,7 @@
       [
         "pgdorm.runtime",
         "pgdorm._pgdorm",
-        10
+        11
       ],
       [
         "pgdorm.runtime",
@@ -539,7 +528,7 @@
       [
         "pgdorm.testing",
         "pgdorm.typing",
-        2
+        3
       ],
       [
         "pgdorm.trigger",
@@ -649,7 +638,7 @@
       "pgdorm.migrate": 2,
       "pgdorm.migrate._assimilate": 16,
       "pgdorm.migrate._catalog": 13,
-      "pgdorm.migrate._cli": 8,
+      "pgdorm.migrate._cli": 9,
       "pgdorm.migrate._exec": 10,
       "pgdorm.migrate._plan": 19,
       "pgdorm.migrate.enums": 1,
@@ -657,8 +646,8 @@
       "pgdorm.plpgsql": 3,
       "pgdorm.query": 21,
       "pgdorm.routine": 2,
-      "pgdorm.runtime": 17,
-      "pgdorm.testing": 2,
+      "pgdorm.runtime": 18,
+      "pgdorm.testing": 4,
       "pgdorm.trigger": 3,
       "pgdorm.typing": 1,
       "pgdorm.view": 2

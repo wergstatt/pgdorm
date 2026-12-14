@@ -6,14 +6,3 @@
 [api]
 
 [examples]
-"cookbook_bulk_reconciliation_staging.py" = "upgrade_schema() consolidated schemas/online/lock_policy kwargs into policy=MigrationPolicy(...)."
-"cookbook_probing_complex_and_migration_sql.py" = "upgrade_schema() consolidated schemas/online/lock_policy kwargs into policy=MigrationPolicy(...)."
-"cookbook_rolling_blue_green_deploy.py" = "upgrade_schema() consolidated schemas/online/lock_policy kwargs into policy=MigrationPolicy(...)."
-"keyset_pagination_plans.py" = "pg.lateral_jsonb() and pg.lateral_json() were retired in favor of Select.include() and pool.nested_json()."
-"mig_advanced_pg_evolution.py" = "upgrade_schema() consolidated schemas/online/lock_policy kwargs into policy=MigrationPolicy(...)."
-"mig_backfills_expand_contract.py" = "upgrade_schema() consolidated schemas/online/lock_policy kwargs into policy=MigrationPolicy(...)."
-"mig_cli_and_ci_gates.py" = "Unified programmable-object canonicalization reduced redundant adoption DDL steps (9 -> 6)."
-"mig_internship.py" = "Unified programmable-object diffing now manages table triggers and eliminates redundant GIN index rebuilds."
-"mig_locks_pgbouncer_recovery.py" = "Unified programmable-object diffing flags dropping unreferenced desk.immutable_unaccent when AfterNotNull.Guest omits its GIN index."
-"mig_versioned_migrations.py" = "upgrade_schema() consolidated schemas/online/lock_policy kwargs into policy=MigrationPolicy(...)."
-"online_migrations.py" = "sync_schema() consolidated schemas/online/lock_policy kwargs into policy=MigrationPolicy(...)."

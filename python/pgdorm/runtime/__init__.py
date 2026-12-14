@@ -27,9 +27,15 @@ lazy from pgdorm.runtime._trace import (
     PoolStats,
     TelemetryHook,
 )
+lazy from pgdorm.runtime._wire_proxy import (
+    CallsiteResolver,
+    ProxyStats,
+    SqlCoverageProxy,
+)
 
 __all__ = [
     "ArrowStreamExportable",
+    "CallsiteResolver",
     "Connection",
     "DoctorCheck",
     "DoctorReport",
@@ -43,6 +49,7 @@ __all__ = [
     "PlanNode",
     "Pool",
     "PoolStats",
+    "ProxyStats",
     "ReadPool",
     "ReadTransaction",
     "RowStream",
@@ -52,6 +59,7 @@ __all__ = [
     "SqlBranchDelta",
     "SqlCallsite",
     "SqlCoverageDiff",
+    "SqlCoverageProxy",
     "SqlCoverageRecorder",
     "SqlCoverageReport",
     "SqlQueryCoverage",

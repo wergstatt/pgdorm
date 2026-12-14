@@ -176,7 +176,7 @@ def test_uv_lock_has_prebuilt_cp315_wheels_for_ci_linux() -> None:
     missing: list[str] = []
     for pkg in lock.get("package", []):
         name: str = pkg["name"]
-        if name in {"pgdorm", "pgdorm-wirecov", "pywin32"} or name in excluded:
+        if name in {"pgdorm", "pywin32"} or name in excluded:
             continue
         wheels = [w["url"] for w in pkg.get("wheels", [])]
         if not any(_is_ci_linux_cp315_wheel(url) for url in wheels):

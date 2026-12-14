@@ -46,7 +46,7 @@
 /guide/sql-branch-coverage/#gitlab-ci
 /guide/sql-branch-coverage/#live-wire-transcript
 /guide/sql-branch-coverage/#live-compiled-sql-coverage-probes
-/guide/sql-branch-coverage/#external-postgresql-clients-pgdorm-wirecov-pgdorm-sql-cov
+/guide/sql-branch-coverage/#external-postgresql-clients-sqlcoverageproxy-pgdorm-sql-cov-and-pytest-wirecov
 /guide/coming-from-other-orms/
 /guide/coming-from-other-orms/#coming-from-another-orm
 /guide/coming-from-other-orms/#the-three-biggest-shifts
@@ -1150,6 +1150,7 @@
 /reference/cli/#sync
 /reference/cli/#baseline
 /reference/cli/#rollback
+/reference/cli/#sql-cov
 /reference/cli/#migration-command-group
 /reference/cli/#migration-new
 /reference/cli/#migration-render
@@ -1163,8 +1164,6 @@
 /reference/cli/#adopt-scaffold
 /reference/cli/#adopt-plan
 /reference/cli/#adopt-apply
-/reference/cli/#optional-plugins-pgdormcli-entry-points
-/reference/cli/#sql-cov-pgdormwirecov-pgdorm-wirecov
 /reference/typing-and-testing/
 /reference/typing-and-testing/#typing-testing-reference
 /reference/typing-and-testing/#pgdormtyping-typing-only-protocols-aliases
@@ -1194,9 +1193,11 @@
 /reference/typing-and-testing/#pgdormtesting-zero-mock-test-helpers
 /reference/typing-and-testing/#pg18_image-pg18_image
 /reference/typing-and-testing/#pgcontainerinfo-pgcontainerinfo
+/reference/typing-and-testing/#proxystats-proxystats
 /reference/typing-and-testing/#snapshotvalue-snapshotvalue
 /reference/typing-and-testing/#sqlbranch-sqlbranch
 /reference/typing-and-testing/#sqlcallsite-sqlcallsite
+/reference/typing-and-testing/#sqlcoverageproxy-sqlcoverageproxy
 /reference/typing-and-testing/#sqlcoveragerecorder-sqlcoveragerecorder
 /reference/typing-and-testing/#sqlcoveragereport-sqlcoveragereport
 /reference/typing-and-testing/#make_db_fixtures-make_db_fixtures

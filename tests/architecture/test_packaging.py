@@ -4,7 +4,7 @@ import tomllib
 from tests.architecture._common import REPO_ROOT
 
 # Dev tooling, not a runtime capability: `[all]` deliberately leaves it out.
-_DEV_ONLY_EXTRAS = frozenset({"testing", "wirecov"})
+_DEV_ONLY_EXTRAS = frozenset({"testing"})
 
 
 def _project() -> dict[str, object]:

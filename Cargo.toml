@@ -7,7 +7,6 @@ members = [
     "crates/pgdorm-wire",
     "crates/pgdorm-wirecov",
     "crates/pgdorm-py",
-    "packages/pgdorm-wirecov",
 ]
 
 [workspace.package]

@@ -185,7 +185,7 @@ _TIMELESS_DEF_ALLOWLIST = frozenset(
 
 def _scan_process_file_stems() -> list[str]:
     hits: list[str] = []
-    for root_name in ("python", "packages", "tests", "tools", "bench", "examples", "crates"):
+    for root_name in ("python", "tests", "tools", "bench", "examples", "crates"):
         root = REPO_ROOT / root_name
         if not root.exists():
             continue
@@ -201,7 +201,7 @@ def _scan_process_file_stems() -> list[str]:
 
 def _scan_process_defs() -> list[str]:
     hits: list[str] = []
-    for root_name in ("python", "packages", "tests", "tools", "bench"):
+    for root_name in ("python", "tests", "tools", "bench"):
         root = REPO_ROOT / root_name
         if not root.exists():
             continue
@@ -269,13 +269,12 @@ _RUST_TEST_ATTR_RE = re.compile(r"#\[(?:test|cfg\s*\(\s*test\s*\))\]")
 
 
 def test_no_dead_rust_tests_in_excluded_pgdorm_py() -> None:
-    """Forbid `#[test]` / `#[cfg(test)]` in excluded PyO3 cdylib crates."""
+    """Forbid `#[test]` / `#[cfg(test)]` in excluded PyO3 cdylib crate."""
     hits: list[str] = []
-    for py_crate in (REPO_ROOT / "crates" / "pgdorm-py", REPO_ROOT / "packages" / "pgdorm-wirecov"):
-        for p in sorted(py_crate.rglob("*.rs")):
-            for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
-                if _RUST_TEST_ATTR_RE.search(line):
-                    hits.append(f"{p.relative_to(REPO_ROOT)}:{lineno}: {line.strip()}")
+    for p in sorted((REPO_ROOT / "crates" / "pgdorm-py").rglob("*.rs")):
+        for lineno, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            if _RUST_TEST_ATTR_RE.search(line):
+                hits.append(f"{p.relative_to(REPO_ROOT)}:{lineno}: {line.strip()}")
     assert not hits, (
         "Move pure Rust helpers and their `#[test]` blocks out of excluded PyO3 crates into "
         "pure-Rust workspace crates so `cargo test` actually runs them:\n  " + "\n  ".join(hits)

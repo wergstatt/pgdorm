@@ -180,8 +180,23 @@ class ScaffoldCmd:
     out_is_dir: bool = False
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlCovCmd:
+    listen: str = "127.0.0.1:0"
+    reports: tuple[str, ...] = ()
+    fail_under: float | None = None
+    fail_on_probe_error: bool = False
+    fail_on_unprobeable: bool = False
+    include_pg_catalog: bool = False
+    capture_probe_sql: bool = False
+    base_dir: Path | None = None
+    source_map: Path | None = None
+    dsn_envs: tuple[str, ...] = ("DATABASE_URL",)
+    command: tuple[str, ...] = ()
+
+
 type LocalCmd = NewCmd | InitCmd
-type StandaloneCmd = DoctorCmd | AuditSchemaCmd | ScaffoldCmd
+type StandaloneCmd = DoctorCmd | AuditSchemaCmd | ScaffoldCmd | SqlCovCmd
 type AppCmd = (
     StatusCmd
     | PlanCmd

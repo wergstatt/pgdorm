@@ -307,39 +307,3 @@ def test_prerelease_cargo_semver_and_pep440_end_to_end(tmp_path: Path) -> None:
     _git(tmp_path, "commit", "-m", "fix(query): final polish for 0.4.0")
     assert check_mr(base_ref="main", root=tmp_path)[0] == v_final
     assert verify_release(tag="v0.4.0", check_commits=True, root=tmp_path) == v_final
-
-
-def test_bump_and_lock_parity_for_companion_wirecov_package(tmp_path: Path) -> None:
-    (tmp_path / "Cargo.toml").write_text(
-        '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.111.0"\nedition = "2021"\n',
-        encoding="utf-8",
-    )
-    (tmp_path / "pyproject.toml").write_text(
-        '[project.optional-dependencies]\nwirecov = ["pgdorm-wirecov>=0.111.0"]\n',
-        encoding="utf-8",
-    )
-    wc_dir = tmp_path / "packages" / "pgdorm-wirecov"
-    wc_dir.mkdir(parents=True)
-    (wc_dir / "Cargo.toml").write_text('[package]\nname = "pgdorm-wirecov-py"\n', encoding="utf-8")
-    (wc_dir / "pyproject.toml").write_text(
-        '[project]\nname = "pgdorm-wirecov"\ndependencies = ["pgdorm>=0.111.0"]\n',
-        encoding="utf-8",
-    )
-
-    bump_version_files(Version.parse("0.112.0"), root=tmp_path)
-
-    assert 'version = "0.112.0"' in (tmp_path / "Cargo.toml").read_text(encoding="utf-8")
-    assert 'wirecov = ["pgdorm-wirecov>=0.112.0"]' in (tmp_path / "pyproject.toml").read_text(
-        encoding="utf-8"
-    )
-    assert 'dependencies = ["pgdorm>=0.112.0"]' in (wc_dir / "pyproject.toml").read_text(
-        encoding="utf-8"
-    )
-
-    (tmp_path / "Cargo.lock").write_text(
-        '[[package]]\nname = "pgdorm-py"\nversion = "0.112.0"\n'
-        '[[package]]\nname = "pgdorm-wirecov-py"\nversion = "0.111.0"\n',
-        encoding="utf-8",
-    )
-    with pytest.raises(ValueError, match="pgdorm-wirecov-py"):
-        verify_release(tag="v0.112.0", check_commits=False, root=tmp_path)

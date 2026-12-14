@@ -151,7 +151,7 @@ def _collect_version_flags(stmt: ast.Assign, flags: set[str]) -> None:
 
 
 def _collect_option_class_flags(cls_def: ast.ClassDef, flags: set[str]) -> None:
-    if cls_def.name not in {"DbOptions", "AppOptions"}:
+    if cls_def.name not in {"DbOptions", "AppOptions", "SqlCovOptions"}:
         return
     for body_stmt in cls_def.body:
         if isinstance(body_stmt, ast.AnnAssign) and isinstance(body_stmt.target, ast.Name):
