@@ -5,11 +5,10 @@ import asyncio
 import os
 
 import pgdorm as pg
-from pgdorm import typing as pgt
 
 
 class Guest(pg.Table, schema="public"):
-    guest_id: pg.Col[int] = pg.pk(default=pg.identity())
+    guest_id: pg.Col[int] = pg.pk()
     email: pg.Col[str] = pg.col(unique=True)
     first_name: pg.Col[str]
     last_name: pg.Col[str]
@@ -20,9 +19,12 @@ class Guest(pg.Table, schema="public"):
         return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
 
 
+SCHEMA = pg.Registry(Guest)
+
+
 async def main() -> None:
     async with await pg.Pool.connect(os.environ["DATABASE_URL"]) as pool:
-        await pool.create_all(Guest)
+        await pool.create_all(SCHEMA)
         jumbo = await pool.one(
             pg.insert(Guest)
             .values(Guest(email="jumbo@dorm.example", first_name="Jumbo", last_name="Kalahari"))
@@ -41,16 +43,27 @@ from uuid import uuid4  # noqa: E402
 
 import pytest  # noqa: E402
 
+from pgdorm import typing as pgt  # noqa: E402
 from pgdorm.migrate import MigrationApp, check_drift, sync_schema  # noqa: E402
-from pgdorm.testing import PG18_IMAGE, TestDB, postgres_container  # noqa: E402
+from pgdorm.testing import PG18_IMAGE, TestDB, make_db_fixtures, postgres_container  # noqa: E402
 from pgdorm.typing import ReadPool, Transaction  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
 
+def _register_quickstart_conftest(namespace: dict[str, object]) -> None:
+    # --- doc:conftest_three_liner ---
+    # tests/conftest.py — xdist-safe pg_dsn, pg_template, and per-test db fixtures in 3 lines
+    namespace.update(make_db_fixtures(SCHEMA))
+    # --- /doc:conftest_three_liner ---
+
+
 async def test_first_shift_quickstart(pg_db: TestDB) -> None:
     pool: pg.Pool = pg_db
-    await pool.create_all(Guest)
+    await pool.create_all(SCHEMA)
+    fixtures: dict[str, object] = {}
+    _register_quickstart_conftest(fixtures)
+    assert set(fixtures) == {"pg_dsn", "pg_template", "db"}
     jumbo = await pool.one(
         pg.insert(Guest)
         .values(Guest(email="jumbo@dorm.example", first_name="Jumbo", last_name="Kalahari"))
