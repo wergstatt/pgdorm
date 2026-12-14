@@ -1,5 +1,6 @@
 """Interactive benchmark payload, static Duration@1ms SVG fallback, and MkDocs HTML enhancer."""
 
+import html
 import json
 import re
 from pathlib import Path
@@ -308,9 +309,9 @@ def inject_bench_ui(page_html: str, page_url: str) -> str:
         upgraded = upgraded.replace(
             '<div class="dorm-bchart"', f'{_TOOLBAR_HTML}\n<div class="dorm-bchart"', 1
         )
+    payload_json = html.escape(json.dumps(page_data, separators=(",", ":")), quote=False)
     data_tag = (
-        f'<script type="application/json" id="dorm-bench-data">'
-        f"{json.dumps(page_data, separators=(',', ':'))}</script>"
+        f'<template id="dorm-bench-data">{payload_json}</template>'
         '<div id="dorm-btip" class="dorm-btip" role="tooltip" hidden></div>'
     )
     return upgraded + "\n" + data_tag
