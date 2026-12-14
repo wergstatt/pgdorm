@@ -1,6 +1,9 @@
 """Unit tests for `.dorm-swap`, SVG a11y, zero-raster, `.md` twins, `urls`, and reference checks."""
 
+import html
 import importlib
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -310,8 +313,15 @@ def test_fmt_duration_ms_and_three_part_interactive_bench_ui() -> None:
     enhanced = bench_interactive.inject_bench_ui(sample_html, "benchmarks/point-lookup/")
     assert 'class="dorm-bbar"' in enhanced
     assert 'data-bench-scenario="point_lookup"' in enhanced
-    assert 'id="dorm-bench-data"' in enhanced
+    assert '<template id="dorm-bench-data">' in enhanced
+    assert '<script type="application/json"' not in enhanced
     assert 'id="dorm-btip"' in enhanced
+    tpl_match = re.search(
+        r'<template id="dorm-bench-data">(.*?)</template>', enhanced, flags=re.DOTALL
+    )
+    assert tpl_match is not None
+    parsed_payload = json.loads(html.unescape(tpl_match.group(1)))
+    assert "point_lookup" in parsed_payload
     assert (
         bench_interactive.inject_bench_ui(sample_html, "benchmarks/orm-benchmarks/") == sample_html
     )

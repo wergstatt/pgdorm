@@ -598,7 +598,8 @@
     const dataEl = document.getElementById("dorm-bench-data");
     const tip = document.getElementById("dorm-btip");
     if (!dataEl || !tip) return;
-    const data = JSON.parse(dataEl.textContent || "{}");
+    const rawData = dataEl.content ? dataEl.content.textContent : dataEl.textContent;
+    const data = JSON.parse(rawData || "{}");
     const state = loadState();
     const prevFrames = new Map();
     let rafId = 0;
