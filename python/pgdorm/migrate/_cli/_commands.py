@@ -320,22 +320,22 @@ def _starter_files(pkg: str) -> dict[str, str]:
         f"{pkg}/models.py": (
             "from datetime import date\nimport pgdorm as pg\nfrom pgdorm import Col\n\n\n"
             'class Region(pg.Table, schema="public"):\n'
-            "    region_id: Col[int] = pg.pk(default=pg.identity())\n"
+            "    region_id: Col[int] = pg.pk()\n"
             "    code: Col[str] = pg.col(unique=True)\n"
             "    name: Col[str]\n\n\n"
             'class Dormitory(pg.Table, schema="public"):\n'
-            "    dormitory_id: Col[int] = pg.pk(default=pg.identity())\n"
+            "    dormitory_id: Col[int] = pg.pk()\n"
             "    region_id: Col[int | None] = pg.fk(\n"
             "        Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None\n"
             "    )\n"
             "    code: Col[str] = pg.col(unique=True)\n"
             "    name: Col[str]\n"
             "    opened_on: Col[date]\n\n\n"
-            "TABLES: tuple[type[pg.Table], ...] = (Region, Dormitory)\n"
+            "SCHEMA = pg.Registry(Region, Dormitory)\n"
         ),
         f"{pkg}/db.py": (
-            f"import pgdorm.migrate as pgm\nfrom {pkg}.models import TABLES\n\n"
-            'APP = pgm.MigrationApp(\n    schemas=("public",),\n    tables=TABLES,\n'
+            f"import pgdorm.migrate as pgm\nfrom {pkg}.models import SCHEMA\n\n"
+            "APP = pgm.MigrationApp(\n    SCHEMA,\n"
             f'    migrations=pgm.discover_migrations("{pkg}.migrations"),\n)\n'
         ),
         f"{pkg}/migrations/__init__.py": (

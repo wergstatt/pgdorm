@@ -8,7 +8,7 @@ from schema.core import Dormitory
 
 
 class Room(OpsTable):
-    room_id: Col[int] = pg.pk(default=pg.identity())
+    room_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
     floor: Col[pg.Int2]
@@ -31,7 +31,7 @@ class Room(OpsTable):
 
 
 class Task(OpsTable):
-    task_id: Col[int] = pg.pk(default=pg.identity())
+    task_id: Col[int] = pg.pk()
     task_kind_type_id: Col[TaskKindType] = pg.discriminator(TaskKindType)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: Col[str]
@@ -50,7 +50,7 @@ class MaintenanceTask(Task, joined=True, variant=TaskKindType.MAINTENANCE):
 
 
 class FrontDeskNote(OpsTable, optimistic_lock=True):
-    front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
+    front_desk_note_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     message: Col[str]
@@ -63,7 +63,7 @@ class FrontDeskNote(OpsTable, optimistic_lock=True):
 class RoomFixture(OpsTable):
     """Open class-table inheritance: one fixture may play several roles (bath and shower)."""
 
-    room_fixture_id: Col[int] = pg.pk(default=pg.identity())
+    room_fixture_id: Col[int] = pg.pk()
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     installed_on: Col[date]
 
@@ -83,7 +83,7 @@ class TrunkShower(RoomFixture, joined=True):
 class RoomAvailability(OpsTable, unlogged=True):
     """Ephemeral unlogged cache of room availability for fast desk lookups."""
 
-    room_availability_id: Col[int] = pg.pk(default=pg.identity())
+    room_availability_id: Col[int] = pg.pk()
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     available_on: Col[date]
     is_available: Col[bool] = pg.col(default=True)

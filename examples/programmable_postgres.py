@@ -32,7 +32,7 @@ from schema import (
 
 SCHEMA = "ex_programmable_postgres"
 
-PROG_TABLES: tuple[pg.AnyTable, ...] = (
+PROG_REGISTRY = pg.Registry(
     *ACT1_TABLES,
     BookingStatusType,
     BookingChannelType,
@@ -43,17 +43,14 @@ PROG_TABLES: tuple[pg.AnyTable, ...] = (
     GuestReviewArchive,
     SecurityShift,
     SecurityAlert,
-    DormitoryHeadcount,
-    DormitoryRevenue,
+    views=(DormitoryHeadcount, DormitoryRevenue),
+    routines=(nightly_price,),
 )
 
 
-async def seed_estate(pool: pg.Pool) -> tuple[Dormitory, Guest, Booking]:
-    # Create tables, SQL functions, default alert partition, and seed a Lisbon booking.
-    await pool.create_all(*PROG_TABLES)
-    async with pool.transaction() as tx:
-        for ddl in nightly_price.to_ddl():
-            await tx._rust.execute_ddl(ddl)
+async def setup(pool: pg.Pool) -> tuple[Dormitory, Guest, Booking]:
+    # Create tables, views, SQL functions, default alert partition, and seed a Lisbon booking.
+    await pool.create_all(PROG_REGISTRY)
     await pool.create_partition(SecurityAlert, name="security_alert_default", default=True)
 
     dorm = await pool.one(
@@ -224,8 +221,8 @@ async def exercise_triggers(pool: pg.Pool, dorm: Dormitory, guest: Guest, bookin
         # => closed_shift_guard blocked: 23001
 
 
-async def run(pool: pg.Pool) -> None:
-    dorm, guest, booking = await seed_estate(pool)
+async def run(pool: pg.Pool, seed: tuple[Dormitory, Guest, Booking]) -> None:
+    dorm, guest, booking = seed
     await query_views(pool, dorm)
     await call_sql_functions(pool, dorm)
     await exercise_triggers(pool, dorm, guest, booking)
@@ -236,7 +233,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        await run(pool)
+        seed = await setup(pool)
+        await run(pool, seed)
     finally:
         await pool.close()
 

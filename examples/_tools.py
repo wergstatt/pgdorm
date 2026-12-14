@@ -69,7 +69,6 @@ def _shop_erd_tables() -> tuple[pg.AnyTable, ...]:
         room_category_type_id: pg.Col[RoomCategoryType]
         nightly_eur: pg.Col[Decimal] = pg.col(default=Decimal("0.00"))
         meta: pg.Col[pg.Jsonb[dict[str, str]]]
-        placed_at: pg.Col[datetime]
 
     class Amenity(pg.Table, schema="shop"):
         amenity_id: pg.Col[int] = pg.pk()
@@ -95,19 +94,30 @@ def _load_bench_erd_tables() -> tuple[pg.AnyTable, ...] | None:
 
 def gen_erds() -> None:
     ERD_DIR.mkdir(parents=True, exist_ok=True)
-    targets: dict[str, Sequence[pg.AnyTable]] = {
-        "schema_act1.svg": dorm_schema.ACT1_TABLES,
-        "schema_act2.svg": dorm_schema.ACT2_TABLES,
-        "schema_act4.svg": (*dorm_schema.ACT4_TABLES, *dorm_schema.TEMP_TABLES),
-        "schema_full.svg": dorm_schema.ALL_TABLES,
-        "schema_renovated.svg": _variants.RENOVATED_TABLES,
-        "schema_shop.svg": _shop_erd_tables(),
+    act1_set = set(dorm_schema.ACT1_TABLES)
+    act2_focus = tuple(t for t in dorm_schema.ACT2_TABLES if t not in act1_set)
+    act4_tables = (*dorm_schema.ACT4_TABLES, *dorm_schema.TEMP_TABLES)
+    act4_focus = tuple(t for t in act4_tables if t not in act1_set)
+    renovated_names = {r.__name__ for step in _variants.RENOVATION_STEPS for r in step.replacements}
+    renovated_focus = tuple(t for t in _variants.RENOVATED_TABLES if t.__name__ in renovated_names)
+    full_focus = tuple(t for t in dorm_schema.ALL_TABLES if not issubclass(t, pg.TypeTable))
+    targets: dict[str, tuple[Sequence[pg.AnyTable], Sequence[pg.AnyTable]]] = {
+        "schema_act1.svg": (dorm_schema.ACT1_TABLES, ()),
+        "schema_act2.svg": (dorm_schema.ACT2_TABLES, act2_focus),
+        "schema_act4.svg": (act4_tables, act4_focus),
+        "schema_full.svg": (dorm_schema.ALL_TABLES, full_focus),
+        "schema_renovated.svg": (_variants.RENOVATED_TABLES, renovated_focus),
+        "schema_core.svg": (dorm_schema.CORE_TABLES, ()),
+        "schema_desk.svg": ((*dorm_schema.DESK_TABLES, *dorm_schema.TEMP_TABLES), ()),
+        "schema_ops.svg": ((*dorm_schema.OPS_TABLES, *dorm_schema.UNLOGGED_TABLES), ()),
+        "schema_security.svg": (dorm_schema.SECURITY_TABLES, ()),
+        "schema_shop.svg": (_shop_erd_tables(), ()),
     }
     if (bench_tables := _load_bench_erd_tables()) is not None:
-        targets["schema_bench.svg"] = bench_tables
-    for filename, tables in targets.items():
+        targets["schema_bench.svg"] = (bench_tables, ())
+    for filename, (tables, focus) in targets.items():
         out = ERD_DIR / filename
-        out.write_text(pg.to_svg_erd(*tables), encoding="utf-8")
+        out.write_text(pg.to_svg_erd(*tables, focus=focus), encoding="utf-8")
         print(f"wrote {out.relative_to(REPO_ROOT)} ({len(tables)} tables)")
     # Internship excerpts: each step's new tables in focus, their neighbours faded.
     so_far: tuple[pg.AnyTable, ...] = ()
@@ -166,8 +176,8 @@ def check_schema_dead_tables() -> list[str]:
         )
     }
     return [
-        f"examples/schema.py: {name} ({obj.__pg_table__!r}) is not in ALL_TABLES, TEMP_TABLES "
-        "or READ_ONLY_TABLES"
+        f"examples/schema.py: {name} ({obj.__pg_table__!r}) is not in ALL_TABLES, TEMP_TABLES, "
+        "UNLOGGED_TABLES or READ_ONLY_TABLES"
         for name, obj in vars(dorm_schema).items()
         if isinstance(obj, type)
         and issubclass(obj, pg.Table)
@@ -283,25 +293,40 @@ def _check_snippet_class(
     return errors
 
 
-def _check_public_api_imports() -> list[str]:
+def _file_public_api_errors(path: Path) -> list[str]:
     errors: list[str] = []
-    for path in sorted(EXAMPLES_DIR.glob("*.py")):
+    rel = path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path.name
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "_rust":
+            errors.append(
+                f"{rel}:{getattr(node, 'lineno', '?')}: "
+                "examples must not access private `._rust` internals"
+            )
+            continue
+        modules = (
+            [node.module]
+            if isinstance(node, ast.ImportFrom) and node.module
+            else [alias.name for alias in node.names]
+            if isinstance(node, ast.Import)
+            else []
+        )
+        for mod in modules:
+            internal = mod in {"pgdorm", "tests"} or mod.startswith(("pgdorm.", "tests."))
+            if internal and mod not in ALLOWED_PGDORM_IMPORTS:
+                errors.append(
+                    f"{rel}:{getattr(node, 'lineno', '?')}: "
+                    f"examples must import only public `pgdorm` (found `{mod}`)"
+                )
+    return errors
+
+
+def check_public_api_imports(examples_dir: Path = EXAMPLES_DIR) -> list[str]:
+    errors: list[str] = []
+    for path in sorted(examples_dir.glob("*.py")):
         if path.name == "_tools.py":
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            modules: list[str] = []
-            if isinstance(node, ast.ImportFrom) and node.module:
-                modules.append(node.module)
-            elif isinstance(node, ast.Import):
-                modules.extend(alias.name for alias in node.names)
-            for mod in modules:
-                internal = mod in {"pgdorm", "tests"} or mod.startswith(("pgdorm.", "tests."))
-                if internal and mod not in ALLOWED_PGDORM_IMPORTS:
-                    errors.append(
-                        f"{path.relative_to(REPO_ROOT)}:{getattr(node, 'lineno', '?')}: "
-                        f"examples must import only public `pgdorm` (found `{mod}`)"
-                    )
+        errors.extend(_file_public_api_errors(path))
     return errors
 
 
@@ -325,7 +350,7 @@ def check_all() -> list[str]:
         [
             *check_example_companions(),
             *check_guide_snippet_collisions(),
-            *_check_public_api_imports(),
+            *check_public_api_imports(),
             *docs_lint.check_all(),
         ]
     )

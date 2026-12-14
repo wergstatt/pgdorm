@@ -36,7 +36,7 @@ def immutable_unaccent(value: pg.Arg[str]) -> str:
 
 
 class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
-    guest_id: Col[int] = pg.pk(default=pg.identity())
+    guest_id: Col[int] = pg.pk()
     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
     email: Col[Email] = pg.col(
         unique=True, comment="Primary contact email for booking confirmations."
@@ -71,7 +71,7 @@ class Guest(DeskTable, comment="Registered elephant guests across all dormitorie
 
 
 class Booking(DeskTable):
-    booking_id: Col[int] = pg.pk(default=pg.identity())
+    booking_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     primary_guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
     booking_status_type_id: Col[BookingStatus] = pg.col(default=BookingStatus.CONFIRMED)
@@ -93,7 +93,7 @@ class Booking(DeskTable):
 
 
 class BookingGuest(DeskTable):
-    booking_guest_id: Col[int] = pg.pk(default=pg.identity())
+    booking_guest_id: Col[int] = pg.pk()
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
 
@@ -103,7 +103,7 @@ class BookingGuest(DeskTable):
 
 
 class Charge(DeskTable):
-    charge_id: Col[int] = pg.pk(default=pg.identity())
+    charge_id: Col[int] = pg.pk()
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     charge_kind_type_id: Col[ChargeKind]
     description: Col[str]
@@ -127,7 +127,7 @@ class RoomAssignment(DeskTable):
 
 
 class Rate(DeskTable):
-    rate_id: Col[int] = pg.pk(default=pg.identity())
+    rate_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_category_type_id: Col[RoomCategory]
     valid_during: Col[Range[date]]
@@ -155,7 +155,7 @@ def nightly_price(dorm_id: pg.Arg[int], stay_date: pg.Arg[date]) -> Decimal | No
 class RatePlan(DeskTable):
     """A dormitory's own named price plan; `(dormitory_id, rate_plan_id)` keys tenant-safe refs."""
 
-    rate_plan_id: Col[int] = pg.pk(default=pg.identity())
+    rate_plan_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     name: Col[str]
 
@@ -171,7 +171,7 @@ class StayQuote(DeskTable):
     keeps its NOT NULL `dormitory_id` and never leaks across tenants.
     """
 
-    stay_quote_id: Col[int] = pg.pk(default=pg.identity())
+    stay_quote_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
     rate_plan_id: Col[int | None] = pg.col(default=None)
@@ -189,7 +189,7 @@ class StayQuote(DeskTable):
 
 
 class Payment(DeskTable):
-    payment_id: Col[int] = pg.pk(default=pg.identity())
+    payment_id: Col[int] = pg.pk()
     payment_method_type_id: Col[PaymentMethodType] = pg.discriminator(PaymentMethodType)
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Money]
@@ -209,7 +209,7 @@ class VoucherPayment(Payment, variant=PaymentMethodType.VOUCHER):
 
 
 class GuestReview(DeskTable):
-    guest_review_id: Col[int] = pg.pk(default=pg.identity())
+    guest_review_id: Col[int] = pg.pk()
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str]
     body: Col[str]
@@ -220,7 +220,7 @@ class GuestReview(DeskTable):
 
 
 class GuestReviewArchive(DeskTable):
-    guest_review_archive_id: Col[int] = pg.pk(default=pg.identity())
+    guest_review_archive_id: Col[int] = pg.pk()
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str]
     score: Col[Decimal]

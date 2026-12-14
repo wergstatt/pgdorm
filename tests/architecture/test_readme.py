@@ -82,8 +82,8 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         "and `typing` + `architecture`) runs against live PostgreSQL 18/19 and PgBouncer, "
         "shares one canonical Dormitory schema (`examples/schema/` via "
         "`tests/test_support/dorm.py`), and dogfoods Structural SQL AST Branch Coverage "
-        "(`--pgdorm-sql-cov`, enforced at `>= 95%` by `sql-coverage-combine`) alongside "
-        "100% Python branch coverage and 4-crate cross-FFI Rust LLVM coverage.",
+        "(`--pgdorm-sql-cov`, enforced at `100%` by `sql-coverage-combine`) alongside "
+        "100% Python branch coverage and 6-crate cross-FFI Rust LLVM coverage.",
         "",
         "## Running the tests",
         "",
@@ -96,7 +96,7 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         "--pgdorm-sql-cov-source=pgdorm` |",
         "| Tutorials & docs (`__wire__/` + `__probes__/` SQL) | "
         "`uv run --no-sync pytest -m docs` |",
-        "| Full pre-push DAG (100% Py, `>= 95%` `sql-coverage-combine`, Rust LLVM) | "
+        "| Full pre-push DAG (100% Py, `100%` `sql-coverage-combine`, Rust LLVM) | "
         "`uv run --no-sync python tools/verify.py --stage pre-push` |",
         "| Refresh this page | `uv run --no-sync pytest --update-readmes` |",
         "",

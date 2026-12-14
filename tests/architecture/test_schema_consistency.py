@@ -21,7 +21,7 @@ def _load_example_module(name: str, filename: str) -> ModuleType:
 
 
 def test_schema_has_no_dead_tables() -> None:
-    """Rule A: every concrete table in examples/schema.py is in ALL/TEMP/READ_ONLY_TABLES."""
+    """Rule A: every concrete table in examples/schema.py is in ALL/TEMP/UNLOGGED/READ_ONLY."""
     tools = _load_example_module("_pgdorm_examples_tools", "_tools.py")
     errors: list[str] = tools.check_schema_dead_tables()
     assert not errors, "Dead tables in examples/schema.py:\n  " + "\n  ".join(errors)
@@ -184,7 +184,13 @@ def test_feature_ledger_owners_exist_and_are_exercised() -> None:
     )
     canonical = {
         t.__name__: t
-        for t in (*schema.ALL_TABLES, *schema.TEMP_TABLES, *schema.READ_ONLY_TABLES, *views)
+        for t in (
+            *schema.ALL_TABLES,
+            *schema.TEMP_TABLES,
+            *schema.UNLOGGED_TABLES,
+            *schema.READ_ONLY_TABLES,
+            *views,
+        )
     }
     example_sources = {
         p.name: p.read_text(encoding="utf-8")
@@ -209,3 +215,55 @@ def test_feature_ledger_owners_exist_and_are_exercised() -> None:
         assert any(re.search(rf"\b{owner.table}\b", src) for src in integration_sources), (
             f"Feature {feat!r} owner {owner.table} is not used by any tests/integration test"
         )
+
+
+def test_all_concrete_dormitory_tables_are_exercised_by_examples() -> None:
+    """Inverse check: every concrete Dormitory table is referenced by at least one example."""
+    from examples import schema
+
+    import pgdorm as pg
+
+    examples_dir = REPO_ROOT / "examples"
+    example_sources = {
+        p.name: p.read_text(encoding="utf-8")
+        for p in sorted(examples_dir.glob("*.py"))
+        if not p.name.startswith("_")
+    }
+    all_concrete = (
+        *schema.ALL_TABLES,
+        *schema.TEMP_TABLES,
+        *schema.UNLOGGED_TABLES,
+        *schema.READ_ONLY_TABLES,
+    )
+    direct_tables = {
+        t
+        for t in all_concrete
+        if any(re.search(rf"\b{t.__name__}\b", src) for src in example_sources.values())
+    }
+    fk_referenced_type_tables = {
+        (fk.ref_schema, fk.ref_table)
+        for t in direct_tables
+        if issubclass(t, pg.Table)
+        for fk in t.__pg_resolved_fks__
+    }
+    for tbl in all_concrete:
+        if tbl in direct_tables:
+            continue
+        is_used_type_table = (
+            issubclass(tbl, pg.TypeTable)
+            and (tbl.__pg_schema__, tbl.__pg_table__) in fk_referenced_type_tables
+        )
+        assert is_used_type_table, (
+            f"Concrete Dormitory table {tbl.__name__} is not referenced by any examples/*.py script"
+        )
+
+
+def test_public_api_guard_flags_private_rust_access(tmp_path: Path) -> None:
+    """Examples must never reach into private `._rust` internals."""
+    tools = _load_example_module("_pgdorm_examples_tools", "_tools.py")
+    (tmp_path / "bad_example.py").write_text(
+        "async def run(tx) -> None:\n    await tx._rust.execute_ddl('SELECT 1')\n",
+        encoding="utf-8",
+    )
+    errors: list[str] = tools.check_public_api_imports(examples_dir=tmp_path)
+    assert any("._rust" in err for err in errors), errors
