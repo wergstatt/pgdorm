@@ -104,6 +104,7 @@ def test_dag_rejects_cycles_and_filter_pulls_deps() -> None:
     }
     assert "origin-main-ancestry" in by_name
     assert "cargo-llvm-cov" in by_name
+    assert "--check-base-ratchet" in by_name["cargo-llvm-cov"].cmd
     assert "rust-cov-prepare" in by_name
     assert "rust-coverage-combine" in by_name
     assert "wheel-smoke" in by_name

@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
@@ -261,11 +261,28 @@ def check_diff_coverage(
     return summary, errors
 
 
+def _workspace_crate_names(cargo_toml: Path = REPO_ROOT / "Cargo.toml") -> frozenset[str]:
+    data = tomllib.loads(cargo_toml.read_text(encoding="utf-8"))
+    members = data.get("workspace", {}).get("members", [])
+    root = cargo_toml.parent
+    names: set[str] = set()
+    for member in members:
+        manifest = root / str(member) / "Cargo.toml"
+        if not manifest.is_file():
+            continue
+        pkg = tomllib.loads(manifest.read_text(encoding="utf-8")).get("package", {})
+        name = pkg.get("name")
+        if isinstance(name, str) and name:
+            names.add(name)
+    return frozenset(names)
+
+
 def check_budget_not_lowered(
     current_toml: str,
     base_toml: str,
     *,
     section: str = "rust_coverage",
+    workspace_crates: Collection[str] | None = None,
 ) -> list[str]:
     cur_sec = tomllib.loads(current_toml).get(section, {})
     base_sec = tomllib.loads(base_toml).get(section, {})
@@ -275,9 +292,9 @@ def check_budget_not_lowered(
         base_map = {str(k): float(v) for k, v in base_sec.get(metric, {}).items()}
         for crate, base_val in sorted(base_map.items()):
             cur_val = cur_map.get(crate)
-            if cur_val is None:
+            if cur_val is None and (workspace_crates is None or crate in workspace_crates):
                 errors.append(f"[{section}.{metric}] removed crate `{crate}` (was {base_val:.1f}%)")
-            elif cur_val + 1e-9 < base_val:
+            elif cur_val is not None and cur_val + 1e-9 < base_val:
                 errors.append(
                     f"[{section}.{metric}].{crate} lowered from {base_val:.1f}% to {cur_val:.1f}%"
                 )
@@ -503,10 +520,16 @@ def _run_diff_and_ratchet_checks(
 
     if opts.check_base_ratchet:
         rel_budget = opts.budget.resolve().relative_to(REPO_ROOT).as_posix()
-        base_toml = _run_checked(["git", "show", f"{opts.check_base_ratchet}:{rel_budget}"])
+        base_ref = resolve_diff_base(opts.check_base_ratchet)
+        base_toml = _run_checked(["git", "show", f"{base_ref}:{rel_budget}"])
         cur_toml = opts.budget.read_text(encoding="utf-8")
+        workspace_crates = _workspace_crate_names()
         for sec in (opts.section, "rust_coverage_combined"):
-            errors.extend(check_budget_not_lowered(cur_toml, base_toml, section=sec))
+            errors.extend(
+                check_budget_not_lowered(
+                    cur_toml, base_toml, section=sec, workspace_crates=workspace_crates
+                )
+            )
 
 
 @_APP.default
