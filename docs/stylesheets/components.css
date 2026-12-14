@@ -111,7 +111,9 @@
 /* Generated ERDs: inlined theme-synced SVG figures with hover tooltips & full-SVG link */
 .md-typeset figure.dorm-erd {
   display: block;
+  width: 100%;
   margin: 1.4rem 0;
+  text-align: left;
   border-radius: var(--dorm-radius);
   border: 1px solid var(--dorm-line);
   background: var(--dorm-surface);

@@ -4,8 +4,15 @@
   border-radius: var(--dorm-radius-sm);
   overflow: hidden;
   border: 1px solid #1d2438;
+  background: var(--md-code-bg-color);
   box-shadow: var(--dorm-shadow);
   margin: 1.1em 0 1.4em;
+}
+.md-typeset div.highlight > pre {
+  margin: 0;
+}
+.md-typeset div.highlight > pre > code {
+  border-radius: 0;
 }
 .md-typeset div.highlight pre,
 .md-typeset pre > code {
