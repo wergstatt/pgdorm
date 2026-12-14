@@ -471,7 +471,7 @@ Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) 
 
 Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection.
 
-## Programmable Object Snapshots, Boundary & SQL Mirror
+## Schema Boundary, Partition & Policy Snapshots
 
 ### `CrossBoundaryFk` {#CrossBoundaryFk}
 
@@ -528,7 +528,7 @@ class PolicySnapshot(_ToDictMixin):
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
-Immutable snapshot of a PostgreSQL row-level security policy (`name`, `permissive`, `cmd`, `roles`, `using_sql`, `with_check_sql`) enabling reversible `DropPolicy` and RLS `DropTable` rollbacks.
+Immutable snapshot of a PostgreSQL row-level security policy (`name`, `permissive`, `cmd`, `roles`, `using_sql`, `with_check_sql`) captured during catalog introspection and diffed against model policies.
 
 <!-- dorm:nav -->
 ---

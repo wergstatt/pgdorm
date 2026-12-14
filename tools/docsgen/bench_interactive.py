@@ -45,14 +45,14 @@ _SCENARIO_TITLES: frozendict[str, tuple[str, str]] = frozendict(
         "bulk_read_oltp": ("3. Bulk OLTP Read", "Hydrate typed ORM instances in order"),
         "api_json": ("4. API JSON Endpoint", "Query 2,000 rows -> UTF-8 JSON bytes"),
         "split_load": ("5. Parent + Children Graph Load", "200 bookings + 2,000 charges"),
-        "staging_merge": ("7. Nightly Feed Merge", "1,000 updates + 1,000 inserts + deltas"),
-        "rls_tenant_query": ("8. Multi-Tenant RLS Request", "Tenant context + SELECT + UPDATE"),
-        "nested_json_api": ("9. Nested Parent + Children JSON", "200 bookings + 2,000 charges"),
-        "deep_join_graph": ("11. Deep 7-Table Stay Graph", "200 stays across 7 linked tables"),
-        "point_lookup": ("12. Single-Row Ad-Hoc Point Lookup", "1 PK lookup (no batching)"),
-        "identity_map_read": ("13. Repeated-PK Service Lookups", "3 layers x 30 PKs in 1 tx"),
-        "workflow_checkin": ("14. Check-In & Billing Workflow", "3 reads -> billing -> 6 writes"),
-        "workflow_escalation": ("15. Sequential Chain Escalation", "5 dependent hops -> write"),
+        "staging_merge": ("6. Nightly Feed Merge", "1,000 updates + 1,000 inserts + deltas"),
+        "rls_tenant_query": ("7. Multi-Tenant RLS Request", "Tenant context + SELECT + UPDATE"),
+        "nested_json_api": ("8. Nested Parent + Children JSON", "200 bookings + 2,000 charges"),
+        "deep_join_graph": ("9. Deep 7-Table Stay Graph", "200 stays across 7 linked tables"),
+        "point_lookup": ("10. Single-Row Ad-Hoc Point Lookup", "1 PK lookup (no batching)"),
+        "identity_map_read": ("11. Repeated-PK Service Lookups", "3 layers x 30 PKs in 1 tx"),
+        "workflow_checkin": ("12. Check-In & Billing Workflow", "3 reads -> billing -> 6 writes"),
+        "workflow_escalation": ("13. Sequential Chain Escalation", "5 dependent hops -> write"),
     }
 )
 
@@ -207,7 +207,7 @@ def _duration_base(entries: list[dict[str, Any]], latency_ms: float = 1.0) -> fl
 
 
 def render_duration_svg_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
-    """Render Normalized Duration @ 1 ms SVG fallbacks (pgdorm = 100) for all 15 charts."""
+    """Render Normalized Duration @ 1 ms SVG fallbacks (pgdorm = 100) for all 13 charts."""
     payload = build_bench_payload(data)
     out: dict[Path, str] = {}
     footer = (

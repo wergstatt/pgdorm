@@ -18,7 +18,7 @@ Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL
 | Act | Timeline | What you build | Entry point |
 | :--- | :--- | :--- | :--- |
 | **Prologue** | Friday · 23:45 | The spreadsheet crashes under a mammoth; meet the cast | [Prologue](00_prologue.md) |
-| **Act I · The First Night** | Night 1 | Explicit `core`/`desk` schemas, 1-RTT CRUD, `pg.UNSET` PATCH, `UNNEST` bulk/upsert, `TypeTable`, JSONB, UUIDv7 | [Act I Overview](act1/index.md) |
+| **Act I · The First Night** | Night 1 | Explicit `core`/`desk` schemas, 1-RTT CRUD, `pg.UNSET` PATCH, `UNNEST` bulk/upsert, `TypeTable`, `TypeDecorator`, UUIDv7 | [Act I Overview](act1/index.md) |
 | **Act II · Relational Modeling, Concurrency & Queues** | Week 2 | `JOIN … USING`, `JoinLintError`, `Select.include()`, `WITHOUT OVERLAPS` temporal constraints, STI inheritance, `SKIP LOCKED` & `LISTEN/NOTIFY` | [Act II Overview](act2/index.md) |
 | **Act III · High-Throughput Wire, Queries & Analytics** | Month 2–6 | Keyset pagination, 1-RTT pipelining, `ROLLUP` & window CTEs, recursive CTEs, `pg_temp` `MERGE`, RLS behind PgBouncer, monthly partitioning | [Act III Overview](act3/index.md) |
 | **Act IV · Web APIs, Telemetry & Online Evolution** | Launch Day | FastAPI `Create`/`Patch` & wire JSON, pool telemetry, lock-safe online migrations | [Act IV Overview](act4/index.md) |

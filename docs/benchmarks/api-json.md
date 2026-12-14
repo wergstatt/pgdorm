@@ -121,5 +121,5 @@ async def api_json_events(self, limit: int) -> bytes:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 11 · Deep Stay Graph](deep-join-graph.md) | [9 · Nested JSON API →](nested-json-api.md) |
+| [← 9 · Deep Stay Graph](deep-join-graph.md) | [8 · Nested JSON API →](nested-json-api.md) |
 <!-- /dorm:nav -->

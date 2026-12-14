@@ -27,8 +27,6 @@ Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The
 
 Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
 
-A joined-table subtype (`joined=True`) brings its ancestors along: `select(CleaningTask)` joins `task USING (task_id)`. An aliased subtype joins each ancestor as `<alias>__<ancestor>`, so `ct = CleaningTask.alias("ct")` reads `ct.summary` from `ct__task` and two aliases of one subtype never collide. `.join(...)`, `semi_join`/`anti_join` and `asof_join`/`knn_join` accept subtypes too. When the foreign key lives on an ancestor (`Room → CleaningTask` via `task.room_id`), that ancestor is joined first. An outer join then also matches the subtype's discriminator, so rows of other variants don't match.
-
 ### `select_expr` {#select_expr}
 
 <!-- dorm:sig pgdorm:select_expr -->
@@ -274,7 +272,7 @@ Immutable `SELECT` query builder. Every fluent method returns a new `Select` ins
 
 Use `.select_except(*cols)` on a `Table` or `TypeTable` query to project every column except the excluded ones in declaration order (returns `Select[ResultRow]`; raises `QueryBuildError` on non-column arguments, columns not belonging to the target table, non-table sources, or excluding every column).
 
-Use `.into(Model)` to hydrate into any `@dataclass`, `NamedTuple`, or Pydantic `BaseModel` — including nested DTO containers and embedded `pg.Table` / `pg.TypeTable` fields (regular, STI polymorphic, CTI joined subtypes, and repeated `Table.alias(...)` roles) at any nesting depth. Outer-joined tables (`LEFT`/`RIGHT`/`FULL`, or inner joins chained after an outer join) must be annotated `T | None`; unreferenced bridge tables are omitted from `SELECT`. See [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md).
+Use `.into(Model)` to hydrate into any `@dataclass`, `NamedTuple`, or Pydantic `BaseModel` — including nested DTO containers and embedded `pg.Table` / `pg.TypeTable` fields (regular, STI polymorphic, and repeated `Table.alias(...)` roles) at any nesting depth. Outer-joined tables (`LEFT`/`RIGHT`/`FULL`, or inner joins chained after an outer join) must be annotated `T | None`; unreferenced bridge tables are omitted from `SELECT`. See [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md).
 
 ---
 
@@ -506,8 +504,6 @@ Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Par
 
 Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
 
-On a joined-table subtype, the ancestors join in as `FROM task WHERE task.task_id = cleaning_task.task_id`, so filters and `RETURNING` can use inherited columns. `SET` must still name the subtype's own columns; update inherited columns through `pg.update(Task)`.
-
 ### `Update` {#Update}
 
 <!-- dorm:sig pgdorm.typing:Update -->
@@ -579,8 +575,6 @@ Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Par
 <!-- /dorm:sig -->
 
 Starts a `DELETE FROM <table>` builder. Raises `UnsafeDmlError` if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
-
-Deleting a joined-table subtype deletes its root row (`DELETE FROM task USING cleaning_task ...`). `ON DELETE CASCADE` then removes every subtype level, so no `task` row is left claiming to be a cleaning task.
 
 ### `Delete` {#Delete}
 

@@ -212,7 +212,7 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
 - `normalize_sql_for_docs()` strips ephemeral `t_<hex>` schema prefixes so snapshots and docs stay deterministic across parallel workers, while `make_syrupy_extension()` teaches Syrupy to format typed `Table` rows, `Trace` waves, and `ExplainPlan` trees cleanly.
 - `postgres_container(image=PG18_IMAGE)` constructs a consistent PostgreSQL test container without duplicating image strings or driver flags across test suites.
 - `TemplateDatabase(dsn, tables=..., setup=...)` runs your schema setup once on a dedicated template database and clones fresh isolated `TestDB` databases per test via `async with tpl.clone() as db:` (with automatic schema fallback on `42501` insufficient privilege and teardown connection-leak checks).
-- `isolated_db(dsn, tables=..., setup=...)` provisions a standalone per-test database (or fallback schema) in one context manager, and `reset_tables(pool, *tables, exclude=...)` clears mutable rows in reverse FK/CTI dependency order inside a single 1-RTT pipeline while leaving `TypeTable` lookup rows untouched.
+- `isolated_db(dsn, tables=..., setup=...)` provisions a standalone per-test database (or fallback schema) in one context manager, and `reset_tables(pool, *tables, exclude=...)` clears mutable rows in reverse FK dependency order inside a single 1-RTT pipeline while leaving `TypeTable` lookup rows untouched.
 
 ## What PostgreSQL actually received
 

@@ -292,7 +292,7 @@ def verify_migration_chain(migrations: Sequence[Migration]) -> None: ...
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
 <!-- /dorm:sig -->
 
-Verify strictly monotonic UTC migration versions, adjacent `after_snapshot_hash == before_snapshot_hash` continuity, and (when `initial_snapshot` is provided) full deterministic in-memory replay.
+Verify strictly monotonic UTC migration versions and adjacent `after_snapshot_hash == before_snapshot_hash` continuity.
 
 ### `discover_migrations` {#discover_migrations}
 
@@ -380,7 +380,7 @@ class HistoryDivergenceError(MigrationError): ...
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
 <!-- /dorm:sig -->
 
-Raised when local migration history diverges from `_pgdorm.migration` (missing applied revisions, broken snapshot hash chains, dirty failed migrations, or invalid rollback targets).
+Raised when local migration history diverges from `_pgdorm.migration` (missing applied revisions, broken snapshot hash chains, or dirty failed migrations).
 
 ### `MigrationError` {#MigrationError}
 

@@ -23,7 +23,7 @@ Raised when a `pg.Table` or `pg.TypeTable` violates `pgdorm`'s schema hygiene ru
 
 ### 1. Explicit `name="..."` override (and plural-name convention)
 
-Explicit `name="..."` overrides raise `SchemaLintError` at class definition; singular `snake_case` naming is also audited on legacy databases by `pgdorm adopt audit` (`TABLE_NAME_PLURAL`).
+Explicit `name="..."` overrides raise `SchemaLintError` at class definition; table names always derive strictly 1-to-1 from the singular `PascalCase` class name.
 
 **What your AI agent wrote:**
 
@@ -62,7 +62,7 @@ class _Guest(pg.Table, schema="public"):
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** Declare `<table_name>_id` (the Dormitory's `Region` owns `region_id`) so joins emit `JOIN ... USING (region_id)` cleanly. For legacy tables with bare `id` primary keys, normalize them atomically with `pgdorm adopt scaffold` + `pgdorm adopt plan` (see the [Assimilation Handbook](../assimilation/index.md)):
+**Idiomatic `pgdorm` fix:** Declare `<table_name>_id` (the Dormitory's `Region` owns `region_id`) so joins emit `JOIN ... USING (region_id)` cleanly. For existing brownfield databases with non-conforming legacy schemas, keep legacy tables in their own schema and build new `pgdorm`-owned schemas alongside them (see [Adopting Existing Databases](../assimilation/index.md)):
 
 <!-- dorm:schema Region -->
 ```python title="examples/schema/ · Region"
@@ -169,7 +169,7 @@ party = pg.select(Booking).join(BookingGuest).join(Guest, via=BookingGuest.guest
 
 ### 2. Joining on an unindexed foreign key
 
-By default `auto_index_fk = True` indexes foreign keys automatically. If no index covers the foreign key you join on (you disabled `auto_index_fk`, bound a legacy table, or, as in the Dormitory, `CleaningTask`'s composite `(task_id, task_kind_type_id)` foreign key to `Task` is only covered by its single-column primary key), `pgdorm` refuses to silently trigger a sequential scan.
+By default `auto_index_fk = True` indexes foreign keys automatically. If no index covers the foreign key you join on (for example, when you disabled `auto_index_fk=False` on an append-only archive table such as `GuestReviewArchive`), `pgdorm` refuses to silently trigger a sequential scan.
 
 **Idiomatic `pgdorm` fix:** Either add an index on the FK column, or explicitly acknowledge the sequential scan with a reason:
 

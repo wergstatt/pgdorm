@@ -1,14 +1,14 @@
-# Rolling Blue/Green Deploy & Object Mirror
+# Rolling Blue/Green Deploy
 
-**Problem:** During a zero-downtime Kubernetes or blue/green rollout, **green** pods boot first and apply the latest expand-phase migration (`m2`). While traffic drains, an older **blue** pod restarts with only `[m1]` in its image. By default, strict history verification rejects the older pod to prevent accidental schema divergence — and meanwhile, your CI pipeline must guarantee that live programmable SQL objects (functions, views, materialized views, triggers) match the canonical on-disk SQL mirror checked into Git.
+**Problem:** During a zero-downtime Kubernetes or blue/green rollout, **green** pods boot first and apply the latest expand-phase migration (`m2`). While traffic drains, an older **blue** pod restarts with only `[m1]` in its image. By default, strict history verification rejects the older pod to prevent accidental schema divergence — and meanwhile, your CI pipeline must verify that the live PostgreSQL catalog still matches the applied ledger.
 
 ---
 
 ## Architecture at a glance
 
-- **`MigrationApp(schemas=(...), tables=..., views=..., migrations_dir=...)`** binds your managed schemas, tables, views, and migration directory into one deployable unit.
+- **`MigrationApp(registry, migrations_dir=...)`** binds your managed schemas, tables, and migration directory into one deployable unit.
 - **`upgrade_schema(..., allow_newer_migrations=True)`** permits older blue pods to boot cleanly when PostgreSQL already has newer applied migrations (`m2`), while still rejecting divergent or tampered histories.
-- **`sync_object_mirror` & `check_object_mirror`** (and the matching `pgdorm objects sync` / `pgdorm objects check` CLI subcommands) keep `<migrations_dir>/objects/<schema>/{functions,views,triggers}/` in deterministic sync with live PostgreSQL.
+- **`check_drift(...)` & `pgdorm drift --json`** verify live PostgreSQL catalog parity against your typed schema registry in both Python and CI gates.
 
 ---
 

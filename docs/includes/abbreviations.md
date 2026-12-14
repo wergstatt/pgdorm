@@ -13,7 +13,6 @@
 *[PKs]: Primary keys uniquely identifying each row in a table
 *[RLS]: Row-Level Security: PostgreSQL policies restricting which rows a role can see or write
 *[STI]: Single-Table Inheritance: polymorphic subtypes stored together in one table
-*[CTI]: Class-Table Inheritance: polymorphic subtypes split across joined child tables
 *[JSONB]: Binary JSON column type in PostgreSQL supporting indexing and typed codecs
 *[UUIDv7]: Time-ordered version 7 UUID built natively into PostgreSQL
 *[WAL]: Write-Ahead Log: PostgreSQL's crash-safe durability log

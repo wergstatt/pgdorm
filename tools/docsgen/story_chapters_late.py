@@ -54,13 +54,13 @@ STORY_LATE_PAGES: tuple[Page, ...] = (
             clock="Month 2 · 06:00",
             example="analytics_revenue_report",
             difficulty=3,
-            features=("FILTER (WHERE …)", "ROLLUP", "grouping()", "window frames", "qualify()"),
+            features=("FILTER (WHERE …)", "ROLLUP", "grouping()", "window frames", "window CTEs"),
             pitch=(
                 "Subtotals, grand totals and top-N per group without pulling a single row "
                 "into Python."
             ),
             scene="office",
-            tech_nav="ROLLUP, Windows & QUALIFY",
+            tech_nav="ROLLUP, Windows & CTEs",
             deep_dives=(
                 "tests/integration/analytics/test_rollup_and_grouping.py",
                 "tests/integration/analytics/test_windows_and_qualify.py",

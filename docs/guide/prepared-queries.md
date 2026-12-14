@@ -220,7 +220,7 @@ def build_optional_guest_search(*, email: str | None = None, limit: int = 50) ->
 | Multi-step transactional workflows (`tx.pipeline(commit=True)`) | **`pg.prepare()`** | Cuts client CPU >3× alongside 1-RTT pipelining |
 | Fixed batch lookups (`in_any(pg.param("ids", list[int]))`) | **`pg.prepare()`** | Constant `= ANY($1)` shape for any batch size |
 | Dynamic search screens with optional `WHERE` / `ORDER BY` clauses | **Ad-hoc `pg.select()`** | SQL shape varies per request; `pgdorm` still caches server `Parse` per shape |
-| Bulk reads/writes (5,000+ rows) or Arrow `COPY BINARY` | **Ad-hoc** | Wire decode / I/O dominates; per-call AST cost is negligible |
+| Bulk reads/writes (5,000+ rows) | **Ad-hoc** | Wire decode / I/O dominates; per-call AST cost is negligible |
 
 ---
 

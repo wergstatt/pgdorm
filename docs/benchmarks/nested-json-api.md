@@ -1,4 +1,4 @@
-# 9 · Nested Parent + Children JSON API (`nested_json_api`)
+# 8 · Nested Parent + Children JSON API (`nested_json_api`)
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 9 · The Endless Guest List](../story/09_keyset_pagination_plans.md)
 
@@ -159,5 +159,5 @@ async def nested_json_bookings(self) -> bytes:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 4 · API JSON](api-json.md) | [7 · Nightly Merge →](staging-merge.md) |
+| [← 4 · API JSON](api-json.md) | [6 · Nightly Merge →](staging-merge.md) |
 <!-- /dorm:nav -->

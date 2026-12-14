@@ -1,4 +1,4 @@
-# 7 · Nightly Feed Merge (`staging_merge`)
+# 6 · Nightly Feed Merge (`staging_merge`)
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 13 · The Nightly Feed](../story/13_staging_and_merge_import.md)
 
@@ -216,5 +216,5 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 9 · Nested JSON API](nested-json-api.md) | [8 · Multi-Tenant RLS →](rls-tenant-query.md) |
+| [← 8 · Nested JSON API](nested-json-api.md) | [7 · Multi-Tenant RLS →](rls-tenant-query.md) |
 <!-- /dorm:nav -->

@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Renovations · Act II · Chapter 4** · 🕛 Year 2 · Summer · 11:30 · ⏱ 8 min read · 🥜🥜🥜◌◌
 
-`RunPython` · `add_column() / set_not_null()` · `Expand-Contract` · `apply_ddl()` · `apply_ops()`
+`RunPython` · `add_column() / set_not_null()` · `Expand-Contract` · `apply_ddl()` · `backfill_batches()`
 
 ▶ Run it yourself: [`examples/mig_backfills_expand_contract.py`](../../examples/mig_backfills_expand_contract.py)
 <!-- /dorm:hero -->

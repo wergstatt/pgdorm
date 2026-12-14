@@ -4,7 +4,7 @@
 
 Single-database specialization and zero-state purity are real engineering choices — not magic free lunches. Every trade-off below is measured directly in this benchmark suite on live PostgreSQL 18+.
 
-## 1. Repeated-PK lookups inside one transaction ([Workload 13 · Identity Map Reads](identity-map-read.md))
+## 1. Repeated-PK lookups inside one transaction ([Workload 11 · Identity Map Reads](identity-map-read.md))
 
 ![Repeated-PK service lookups total CPU instructions chart](../assets/art/diagrams/bench-identity-map.svg)
 
@@ -13,16 +13,16 @@ When multiple layered service helpers inside one request transaction call `get_b
 - **Why `pgdorm` makes this trade-off:** No hidden session cache means zero stale-object bugs, zero implicit flushes, and predictable `__slots__` memory in long-running workers.
 - **Idiomatic `pgdorm` remedy:** Load the needed rows once at the handler boundary (`in_any(ids)` in **1 RTT**) and pass the slotted objects explicitly.
 
-## 2. Un-prepared ad-hoc single-row queries on 0 ms localhost ([Workload 12 · Point Lookups](point-lookup.md), [Workload 1 · Multi-Stmt Tx](pipeline-tx.md))
+## 2. Un-prepared ad-hoc single-row queries on 0 ms localhost ([Workload 10 · Point Lookups](point-lookup.md), [Workload 1 · Multi-Stmt Tx](pipeline-tx.md))
 
 ![Single-row ad-hoc point lookups total CPU instructions chart](../assets/art/diagrams/bench-point-lookup.svg)
 
 When building fresh ad-hoc queries for tiny 1–4 row operations on a 0 ms localhost link, compiling a fresh Python AST across PyO3 into Rust IR + SQL + ShapeHash costs more client CPU than ultra-lightweight single-table ORMs:
 
-- On [Workload 12 · Point Lookups](point-lookup.md), lightweight peers match or beat un-prepared `pgdorm` on client CPU; pre-compiling once with `pg.prepare()` cuts `pgdorm`'s CPU roughly in half.
+- On [Workload 10 · Point Lookups](point-lookup.md), lightweight peers match or beat un-prepared `pgdorm` on client CPU; pre-compiling once with `pg.prepare()` cuts `pgdorm`'s CPU roughly in half.
 - On [Workload 1 · Multi-Stmt Tx](pipeline-tx.md), ad-hoc `pgdorm` retires more client instructions (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->4.3M<!-- /dorm:benchval -->`) than Django (`<!-- dorm:benchval pipeline_tx.django.instr -->2.4M<!-- /dorm:benchval -->`), while `pg.prepare()` drops `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->2.7M<!-- /dorm:benchval -->`** in **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT** vs `<!-- dorm:benchval pipeline_tx.peers.rtts_range -->4<!-- /dorm:benchval -->` RTTs.
 
-## 3. Server-side JSONB offloading ([Workload 9 · Nested JSON API](nested-json-api.md))
+## 3. Server-side JSONB offloading ([Workload 8 · Nested JSON API](nested-json-api.md))
 
 Using `Select.include()` or `LATERAL jsonb_agg` + `pool.json()` cuts Python client CPU dramatically and drops nested payloads to **1 RTT**, while shifting nested aggregation work into PostgreSQL (`Server ms` can rise on heavy JSONB lateral loads). On CPU-bound PostgreSQL primaries with abundant stateless web workers, a 2-query pipelined fetch + client serialization can leave more headroom on the database server.
 
@@ -35,5 +35,5 @@ Several peers already achieve `1` insert SQL shape across varied batch sizes via
 
 | Previous | Next |
 | :--- | ---: |
-| [← 13 · Identity Map Reads](identity-map-read.md) | [External ORM Suite (A–K) →](orm-benchmarks.md) |
+| [← 11 · Identity Map Reads](identity-map-read.md) | [External ORM Suite (A–K) →](orm-benchmarks.md) |
 <!-- /dorm:nav -->

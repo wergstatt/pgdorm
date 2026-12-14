@@ -1,4 +1,4 @@
-# 8 · Multi-Tenant RLS Request (`rls_tenant_query`)
+# 7 · Multi-Tenant RLS Request (`rls_tenant_query`)
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 14 · Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
 
@@ -153,5 +153,5 @@ async def rls_tenant_request(
 
 | Previous | Next |
 | :--- | ---: |
-| [← 7 · Nightly Merge](staging-merge.md) | [14 · Check-In Workflow →](workflow-checkin.md) |
+| [← 6 · Nightly Merge](staging-merge.md) | [12 · Check-In Workflow →](workflow-checkin.md) |
 <!-- /dorm:nav -->

@@ -218,35 +218,6 @@ TEMPLATES: dict[str, tuple[str, str, Face]] = {
             eye_fill="#ffffff",
         ),
     ),
-    "polar": (
-        "#d7eeff",
-        f"""
-<path d="M24 132 C26 104 44 96 64 96 C84 96 102 104 104 132 Z" fill="#3b82f6" {LINE}/>
-<path d="M30 98 C50 108 78 108 98 98 L96 110 C76 118 52 118 32 110 Z" fill="#e5484d" {LINE}/>
-<circle cx="38" cy="34" r="11" fill="#f4f6fa" {LINE}/>
-<circle cx="90" cy="34" r="11" fill="#f4f6fa" {LINE}/>
-<ellipse cx="64" cy="62" rx="32" ry="31" fill="#f4f6fa" {LINE}/>
-<ellipse cx="64" cy="76" rx="15" ry="11" fill="#ffffff" {LINE}/>
-<ellipse cx="64" cy="71" rx="6" ry="4" fill="{INK}"/>
-""",
-        Face(eyes=((51, 56), (77, 56)), mouth=(64, 82), mouth_w=10, eye_r=3.2, brow_dy=9),
-    ),
-    "duck": (
-        "#dff6f0",
-        f"""
-<path d="M26 132 C28 106 44 96 64 96 C84 96 100 106 102 132 Z" fill="#ffd447" {LINE}/>
-<circle cx="64" cy="58" r="32" fill="#ffd447" {LINE}/>
-<path d="M56 30 C58 18 70 18 72 28" fill="#ffd447" {LINE}/>
-<path d="M40 74 C52 66 76 66 88 74 C80 88 48 88 40 74 Z" fill="#ff9f1c" {LINE}/>
-<path d="M44 76 C56 80 72 80 84 76" {THIN}/>
-<circle cx="52" cy="56" r="10" fill="rgba(255,255,255,0.4)" {LINE}/>
-<circle cx="76" cy="56" r="10" fill="rgba(255,255,255,0.4)" {LINE}/>
-<path d="M62 56 L66 56" {THIN}/>
-<rect x="84" y="104" width="22" height="16" rx="3" fill="#ffffff" {LINE}/>
-<path d="M89 110 L101 110 M89 115 L97 115" stroke="{INK}" stroke-width="2" stroke-linecap="round"/>
-""",
-        Face(eyes=((52, 56), (76, 56)), mouth=None, eye_r=3.2, brow_dy=14),
-    ),
     "moby": (
         "#d9e8ff",
         f"""

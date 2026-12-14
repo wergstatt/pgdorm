@@ -90,7 +90,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 </article>
 
 <article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Workload 11</div>
+<div class="dorm-tile__kicker">Workload 09</div>
 
 ### [Deep Multi-Join Stay Graph](deep-join-graph.md){ .dorm-tile__link }
 
@@ -122,7 +122,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 </article>
 
 <article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Workload 09</div>
+<div class="dorm-tile__kicker">Workload 08</div>
 
 ### [Nested Parent + Children JSON API](nested-json-api.md){ .dorm-tile__link }
 
@@ -146,7 +146,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 <div class="dorm-mosaic" markdown="1">
 
 <article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Workload 07</div>
+<div class="dorm-tile__kicker">Workload 06</div>
 
 ### [Nightly Feed Merge](staging-merge.md){ .dorm-tile__link }
 
@@ -162,7 +162,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 </article>
 
 <article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Workload 08</div>
+<div class="dorm-tile__kicker">Workload 07</div>
 
 ### [Multi-Tenant RLS Request](rls-tenant-query.md){ .dorm-tile__link }
 
@@ -186,7 +186,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 <div class="dorm-mosaic" markdown="1">
 
 <article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Workload 14</div>
+<div class="dorm-tile__kicker">Workload 12</div>
 
 ### [Check-In & Billing Workflow](workflow-checkin.md){ .dorm-tile__link }
 
@@ -202,7 +202,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 </article>
 
 <article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Workload 15</div>
+<div class="dorm-tile__kicker">Workload 13</div>
 
 ### [Sequential Chain Escalation](workflow-escalation.md){ .dorm-tile__link }
 
@@ -226,7 +226,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 <div class="dorm-mosaic" markdown="1">
 
 <article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Workload 12</div>
+<div class="dorm-tile__kicker">Workload 10</div>
 
 ### [Single-Row Ad-Hoc Point Lookup](point-lookup.md){ .dorm-tile__link }
 
@@ -242,7 +242,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 </article>
 
 <article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Workload 13</div>
+<div class="dorm-tile__kicker">Workload 11</div>
 
 ### [Repeated-PK Service Lookups](identity-map-read.md){ .dorm-tile__link }
 

@@ -1,4 +1,4 @@
-# 14 · Check-In & Billing Workflow (`workflow_checkin`)
+# 12 · Check-In & Billing Workflow (`workflow_checkin`)
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 10 · Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md)
 
@@ -372,5 +372,5 @@ async def workflow_checkin(
 
 | Previous | Next |
 | :--- | ---: |
-| [← 8 · Multi-Tenant RLS](rls-tenant-query.md) | [15 · Escalation Chain →](workflow-escalation.md) |
+| [← 7 · Multi-Tenant RLS](rls-tenant-query.md) | [13 · Escalation Chain →](workflow-escalation.md) |
 <!-- /dorm:nav -->

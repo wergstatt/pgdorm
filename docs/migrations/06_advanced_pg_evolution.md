@@ -11,7 +11,7 @@
 <!-- dorm:comic scene=arctic -->
 > *Year 2 · Autumn, 10:00. The estate expands across Lisbon and Porto: new suite tiers, multi-tenant Row-Level Security policies, deferrable foreign-key graphs, and partitioned door-scan tables.*
 >
-> **🐻‍❄️ Polar Bear (neutral):** We need to rename `POD` to `CAPSULE` and add `LOFT` to our room categories without taking an `ACCESS EXCLUSIVE` lock on a native PostgreSQL `ENUM`!
+> **👩‍💻 Maya (neutral):** We need to rename `POD` to `CAPSULE` and add `LOFT` to our room categories without taking an `ACCESS EXCLUSIVE` lock on a native PostgreSQL `ENUM`!
 >
 > **🦏 Rocco (smug):** And every `front_desk_note` row needs Row-Level Security enabled in a tracked migration — not pasted manually in `psql`.
 >

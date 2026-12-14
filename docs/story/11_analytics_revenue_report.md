@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Act III · Chapter 11** · 🕛 Month 2 · 06:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
-`FILTER (WHERE …)` · `ROLLUP` · `grouping()` · `window frames` · `qualify()`
+`FILTER (WHERE …)` · `ROLLUP` · `grouping()` · `window frames` · `window CTEs`
 
 ▶ Run it yourself: [`examples/analytics_revenue_report.py`](../../examples/analytics_revenue_report.py)
 <!-- /dorm:hero -->

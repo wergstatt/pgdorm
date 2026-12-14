@@ -53,7 +53,7 @@ class LowerEmail(pg.TypeDecorator[str, str]):
 ```
 <!-- /dorm:schema -->
 
-`LowerEmail` is a **TypeDecorator**: a tiny class that transforms values on their way into and out of PostgreSQL. `StayPreferences` is a frozen dataclass that pgdorm stores as typed `JSONB`.
+`LowerEmail` is a **TypeDecorator**: a tiny class that transforms values on their way into and out of PostgreSQL. Guest stay preferences (`reinforced_floor`, `extra_peanuts`, `mud_bath_access`, `pillow`) are modeled directly as typed columns on `Guest`.
 
 ## 2. Check Bram in, messy input and all
 
@@ -105,7 +105,7 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
 - The same decorator runs on **query parameters** too: searching for `"BRAM.TUNDRA@PLEISTOCENE.ORG"` finds him.
 - `public_id` came from PostgreSQL's built-in `uuidv7()`: time-ordered, so it's index-friendly, and safe to show publicly (the test suite masks it as `<UUIDv7>` because it changes on every run).
 - `full_name` is a **virtual generated column** (native in PostgreSQL): computed on read, zero bytes on disk.
-- `bram.preferences` is a real `StayPreferences` object, so `bram.preferences.dietary` is a tuple, not a JSON string.
+- `bram.reinforced_floor`, `bram.mud_bath_access`, and `bram.pillow` are real typed columns on `Guest` — queryable, constrainable, and indexable without unpacking JSON blobs.
 
 ## 3. Arrays and a partial index for the mud-spa search
 
@@ -325,20 +325,20 @@ WHERE room_id = $1;
 > - [x] Generated and seeded lookup tables from Python enums
 > - [x] Normalised values on the way in and out with a `TypeDecorator`
 > - [x] Let PostgreSQL generate UUIDv7 badges and virtual columns
-> - [x] Stored typed preferences in `JSONB` and read them back as dataclasses
+> - [x] Modeled guest preferences as typed, directly queryable columns on `Guest`
 > - [x] Queried arrays and proved a partial index is used
 
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Add `pillow="cloud"` to Bram's `StayPreferences` and a new boolean field `snores: bool = False` to the dataclass in `examples/schema/__init__.py`. Does the stored JSON change for guests created before the field existed?
+> Change `Guest.email` lookup in `inspect_type_table_and_codecs` to `"  bram.tundra@pleistocene.org  "` with extra spaces and check how `LowerEmail.process_bind_param` trims and lowercases the bind parameter before PostgreSQL ever sees it.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/codecs/test_codecs.py`](../../tests/integration/codecs/test_codecs.py) · [`tests/integration/features/pg18/test_pg18.py`](../../tests/integration/features/pg18/test_pg18.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]
-> **Also in `pgdorm`:** Declare `ForeignKey(deferrable=True, initially_deferred=True)` for cyclic/deferred constraints and typed `TsVector` / `JsonPath` columns for full-text and JSONB search — see the [Models & Types Reference](../reference/models-and-types.md).
+> **Also in `pgdorm`:** Declare `ForeignKey(deferrable=True, initially_deferred=True)` for cyclic/deferred constraints and typed `TsVector` columns for full-text search — see the [Models & Types Reference](../reference/models-and-types.md).
 
 > [!NOTE]
 > **📝 Sticky note from Management**

@@ -202,18 +202,18 @@ nav:
           - "3 · OLTP Read": benchmarks/bulk-read-oltp.md
       - "Graphs & APIs":
           - "5 · Split Load": benchmarks/split-load.md
-          - "11 · Deep Stay Graph": benchmarks/deep-join-graph.md
+          - "9 · Deep Stay Graph": benchmarks/deep-join-graph.md
           - "4 · API JSON": benchmarks/api-json.md
-          - "9 · Nested JSON API": benchmarks/nested-json-api.md
+          - "8 · Nested JSON API": benchmarks/nested-json-api.md
       - "PG Native & Data Pipelines":
-          - "7 · Nightly Merge": benchmarks/staging-merge.md
-          - "8 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
+          - "6 · Nightly Merge": benchmarks/staging-merge.md
+          - "7 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
       - "The Multi-Step Workflow":
-          - "14 · Check-In Workflow": benchmarks/workflow-checkin.md
-          - "15 · Escalation Chain": benchmarks/workflow-escalation.md
+          - "12 · Check-In Workflow": benchmarks/workflow-checkin.md
+          - "13 · Escalation Chain": benchmarks/workflow-escalation.md
       - "Honest Trade-Offs":
-          - "12 · Single-Row Lookup": benchmarks/point-lookup.md
-          - "13 · Identity Map Reads": benchmarks/identity-map-read.md
+          - "10 · Single-Row Lookup": benchmarks/point-lookup.md
+          - "11 · Identity Map Reads": benchmarks/identity-map-read.md
           - "Where pgdorm Does Not Win": benchmarks/trade-offs.md
       - "External Suite":
           - "External ORM Suite (A–K)": benchmarks/orm-benchmarks.md
