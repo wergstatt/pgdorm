@@ -34,6 +34,7 @@ pub(crate) fn write_select_body(
     exists_one: bool,
 ) {
     let qualify = force_qualify
+        || w.force_qualify
         || !stmt.joins.is_empty()
         || stmt.table_alias.is_some()
         || stmt.unnest_from.is_some();

@@ -676,7 +676,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     sql_lim = pg.compile(q_lim).sql
     assert "WITH _lim AS (" in sql_lim
     assert "LIMIT $" in sql_lim
-    assert "jsonb_agg(_row)" in sql_lim
+    assert "jsonb_agg(_lim._row)" in sql_lim
 
     # 4. M:N through= include + aliased root + fallback to joined table + explicit on=
     b_alias = Booking.alias("b")

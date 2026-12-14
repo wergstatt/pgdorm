@@ -112,9 +112,9 @@ _cov_p5 AS (
   RIGHT JOIN (SELECT true AS _cov_j1, * FROM cte_r) AS cte_r USING (room_id)
   FULL JOIN (SELECT true AS _cov_j2, * FROM unnest($11) WITH ORDINALITY AS u(id, ord)) AS u ON ub.id = u.id
   LEFT JOIN LATERAL (SELECT true AS _cov_j3, * FROM (
-    SELECT resident_id, name
+    SELECT resident.resident_id, resident.name
     FROM dorm.resident
-    WHERE resident_id > $12
+    WHERE resident.resident_id > $12
   ) AS _cov_lat) AS lat ON TRUE
   LEFT JOIN LATERAL (
     SELECT CASE WHEN ((ub.room_id IN (

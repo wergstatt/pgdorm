@@ -230,13 +230,65 @@ fn golden_lateral_and_general_joins() {
     });
 
     let q = compile_select(&stmt);
-    assert!(q.sql.contains("LEFT JOIN LATERAL (\n  SELECT order_id\n  FROM \"order\"\n  WHERE total > $1\n  LIMIT $2\n) AS top_orders ON TRUE"));
+    assert!(q.sql.contains(
+        "LEFT JOIN LATERAL (\n  SELECT \"order\".order_id\n  FROM \"order\"\n  WHERE \"order\".total > $1\n  LIMIT $2\n) AS top_orders ON TRUE"
+    ));
     assert!(q.sql.contains("\nCROSS JOIN region"));
     assert!(q
         .sql
         .contains("\nFULL JOIN tier ON customer.tier_id = tier.tier_id"));
     assert!(q.sql.contains("\nWHERE customer.active = $3"));
     assert_eq!(q.params.len(), 3);
+}
+
+#[test]
+fn golden_lateral_preserves_outer_table_qualification_in_single_table_subquery() {
+    let mut lat = base_select("guest_review", &["title", "score"]);
+    lat.schema = Some("desk".into());
+    lat.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("guest_review"), "guest_id")),
+        op: BinOp::Eq,
+        right: Box::new(col(Some("guest"), "guest_id")),
+    });
+    lat.order_by = vec![OrderBy {
+        table: Some("guest_review".into()),
+        column: "score".into(),
+        descending: true,
+        nulls_first: false,
+        nulls_last: false,
+        expr: None,
+    }];
+    lat.limit = Some(1);
+
+    let mut stmt = base_select("guest", &["first_name"]);
+    stmt.schema = Some("desk".into());
+    stmt.joins.push(JoinClause {
+        kind: JoinKind::Left,
+        schema: None,
+        table: String::new(),
+        alias: Some("top_note".into()),
+        condition: JoinCondition::None,
+        extra_filter: None,
+        lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(lat)))),
+        unnest: None,
+    });
+
+    let q = compile_select(&stmt);
+    assert_eq!(
+        q.sql,
+        concat!(
+            "SELECT guest.first_name\n",
+            "FROM desk.guest\n",
+            "LEFT JOIN LATERAL (\n",
+            "  SELECT guest_review.title, guest_review.score\n",
+            "  FROM desk.guest_review\n",
+            "  WHERE guest_review.guest_id = guest.guest_id\n",
+            "  ORDER BY guest_review.score DESC\n",
+            "  LIMIT $1\n",
+            ") AS top_note ON TRUE"
+        )
+    );
+    assert!(!q.sql.contains("WHERE guest_id = guest_id"));
 }
 
 #[test]

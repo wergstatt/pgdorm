@@ -5,7 +5,7 @@ import pytest
 import pgdorm as pg
 from pgdorm import typing as pgt
 from pgdorm.query import compile_statement, hydration_target
-from tests.test_support.dorm import DoorEvent, GuestReview, GuestReviewArchive
+from tests.test_support.dorm import DoorEvent, Guest, GuestReview, GuestReviewArchive
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -132,6 +132,22 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
     lat_sql = pg.compile(q_lat).sql
     assert "LEFT JOIN LATERAL" in lat_sql
     assert "AS top_j" in lat_sql
+
+    corr_lat = pg.lateral(
+        pg.select(GuestReview)
+        .columns(GuestReview.title, GuestReview.score)
+        .where(GuestReview.guest_id == Guest.guest_id)
+        .order_by(GuestReview.score.desc())
+        .limit(1),
+        alias="top_note",
+    )
+    corr_sql = pg.compile(
+        pg.select(Guest)
+        .join_lateral(corr_lat)
+        .columns(Guest.first_name, corr_lat.col("title", str))
+    ).sql
+    assert "WHERE guest_review.guest_id = guest.guest_id" in corr_sql
+    assert "WHERE guest_id = guest_id" not in corr_sql
 
     q_cross_lat = (
         pg.select(DoorEvent)
