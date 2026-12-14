@@ -7,21 +7,18 @@
     <div class="md-grid dorm-home__hero">
       <div class="dorm-home__copy">
         <p class="dorm-home__eyebrow">
-          <span>100% PostgreSQL</span><span>Typed Python</span><span>Rust wire client</span><span>SQL AST branch coverage</span>
+          <span>100% PostgreSQL 18+</span><span>Zero Raw SQL</span><span>1-RTT Rust Wire</span><span>100% SQL AST Branch Coverage</span>
         </p>
-        <h1>The PostgreSQL ORM <span class="dorm-gradient-text">that never takes a night off.</span></h1>
+        <h1>pgdorm — The <span class="dorm-gradient-text">100%-PostgreSQL Typed ORM</span> for Python 3.15+</h1>
         <p class="dorm-home__lead">
-          <strong>pgdorm</strong> is a typed Python ORM built for exactly one database, and it shows:
-          one-round-trip pipelines, modern PostgreSQL features on day one, and not a single string of raw SQL.
-          Learn it the fun way, over one very long night shift at a hostel for elephants.
+          One database, zero compromises: typed <code>__slots__</code> models, 1-RTT Rust binary wire
+          pipelines, lock-safe online migrations, <code>O(batch)</code> Arrow streaming, and
+          structural SQL AST branch coverage proven directly inside live PostgreSQL.
         </p>
         <div class="dorm-home__ctas">
-          <a class="dorm-btn dorm-btn--primary" href="{{ 'story/00_prologue/' | url }}">Start your first shift →</a>
-          <a class="dorm-btn" href="{{ 'guide/sql-branch-coverage/' | url }}">SQL Branch Coverage</a>
-          <a class="dorm-btn" href="#superpowers">See the 20 superpowers</a>
-          <a class="dorm-btn" href="{{ 'migrations/' | url }}">Renovations (Migrations)</a>
-          <a class="dorm-btn" href="{{ 'benchmarks/' | url }}">Benchmarks</a>
-          <a class="dorm-btn" href="{{ 'assimilation/' | url }}">Assimilate an existing DB</a>
+          <a class="dorm-btn dorm-btn--primary" href="{{ 'guide/first-shift/' | url }}">60-Second Quickstart →</a>
+          <a class="dorm-btn" href="{{ 'guide/sql-branch-coverage/' | url }}">Explore Feature Guides</a>
+          <a class="dorm-btn" href="{{ 'story/00_prologue/' | url }}">Read The Story</a>
         </div>
         <p class="dorm-home__proof">
           <strong>{{ dorm.stats.examples }}</strong> runnable chapters ·
@@ -30,20 +27,6 @@
         </p>
       </div>
       <div class="dorm-home__demo">
-        <div class="dorm-home__strip" aria-label="Comic teaser">
-          <div class="dorm-mini">
-            <img src="{{ 'assets/art/cast/jumbo-happy.svg' | url }}" alt="">
-            <p><b>Jumbo:</b> Tonight's partner feed has updates, newcomers, and needs an old → new audit log!</p>
-          </div>
-          <div class="dorm-mini dorm-mini--panda">
-            <img src="{{ 'assets/art/cast/panda-smug.svg' | url }}" alt="">
-            <p><b>Panda:</b> Easy! SELECT every row, diff in Python, then loop UPDATE and INSERT.</p>
-          </div>
-          <div class="dorm-mini dorm-mini--ferris">
-            <img src="{{ 'assets/art/cast/ferris-smug.svg' | url }}" alt="">
-            <p><b>Ferris:</b> Or stage in <code>pg_temp</code>, <code>MERGE … RETURNING OLD/NEW</code>, and commit in <em>1 RTT</em>.</p>
-          </div>
-        </div>
         <div class="dorm-home__code md-typeset">
           {{ page.content }}
         </div>
@@ -54,60 +37,60 @@
 
 {% block content %}
   <div class="md-typeset dorm-home-body">
-    <section class="dorm-doors" aria-label="Pick your door">
-      <h2 class="dorm-section-title">Pick your door</h2>
-      <div class="dorm-doors__grid">
-        <a class="dorm-door" href="{{ 'guide/first-shift/' | url }}">
-          <span class="dorm-door__icon">🐣</span>
-          <strong>First project ever?</strong>
-          <span>Install Python, Docker and PostgreSQL in ten minutes, then check in your first elephant.</span>
+    <section id="edge" class="dorm-edge" aria-label="The pgdorm Edge">
+      <h2 class="dorm-section-title">Why teams pick a 100%-PostgreSQL ORM</h2>
+      <p class="dorm-section-lead">Built from the ground up in Rust and Python 3.15+ around PostgreSQL 18+ — so every query, migration, and test stays typed, fast, and verifiable end to end.</p>
+      <div class="dorm-edge__grid">
+        <a class="dorm-edge__card dorm-edge__card--cov" href="{{ 'guide/sql-branch-coverage/' | url }}">
+          <span class="dorm-edge__kicker">SQL AST Verification</span>
+          <strong>Tested Inside PostgreSQL</strong>
+          <span class="dorm-edge__desc">Prove every <code>WHERE</code>, <code>CASE WHEN</code>, <code>COALESCE</code>, <code>LEFT JOIN</code>, <code>ON CONFLICT</code>, and <code>MERGE</code> branch actually ran in PostgreSQL — with <code>NOT NULL</code> pruning, built-in wire proxy, and zero production overhead.</span>
+          <span class="dorm-edge__chips"><code>pytest --pgdorm-sql-cov</code><code>--pgdorm-wirecov</code></span>
         </a>
-        <a class="dorm-door" href="{{ 'assimilation/' | url }}">
-          <span class="dorm-door__icon">🧳</span>
-          <strong>Switching stacks?</strong>
-          <span>Assimilate an existing SQLAlchemy, SQLModel, Django, or Pure SQL PostgreSQL database with side-by-side schema diffs, live DDL plans, and an agent playbook.</span>
+        <a class="dorm-edge__card dorm-edge__card--wire" href="{{ 'story/10_pipelining_prepared_stream/' | url }}">
+          <span class="dorm-edge__kicker">Compiled Wire Engine</span>
+          <strong>1-RTT Rust Binary Wire</strong>
+          <span class="dorm-edge__desc">Fuse <code>BEGIN</code>, <code>pg_temp</code> staging, queries, and <code>COMMIT</code> into single-<code>Sync</code> pipelines with constant <code>= ANY($1)</code> / <code>UNNEST</code> shapes, PgBouncer transaction-pooling hygiene, and CI RTT budgets.</span>
+          <span class="dorm-edge__chips"><code>tx.pipeline(commit=True)</code><code>tr.rtts == 1</code></span>
         </a>
-        <a class="dorm-door" href="{{ 'backstage/' | url }}">
-          <span class="dorm-door__icon">🦀</span>
-          <strong>Want to contribute?</strong>
-          <span>See how every chapter is executed, diffed and snapshotted, and how to add your own.</span>
+        <a class="dorm-edge__card dorm-edge__card--guard" href="{{ 'guide/house-rules-and-errors/' | url }}">
+          <span class="dorm-edge__kicker">Compile-Time &amp; Planner Proofs</span>
+          <strong>Guardrails Before the Wire</strong>
+          <span class="dorm-edge__desc">Zero raw SQL strings. Catch ambiguous FKs and unindexed joins at compile time via <code>JoinLintError</code>, enforce explicit nullable <code>UNIQUE</code> semantics, and assert live <code>EXPLAIN</code> index usage under <code>disable_seqscan=True</code>.</span>
+          <span class="dorm-edge__chips"><code>JoinLintError</code><code>pool.explain()</code></span>
+        </a>
+        <a class="dorm-edge__card dorm-edge__card--ops" href="{{ 'migrations/' | url }}">
+          <span class="dorm-edge__kicker">Production Operations &amp; Analytics</span>
+          <strong>Online Migrations &amp; Zero-Copy Arrow</strong>
+          <span class="dorm-edge__desc">Plan lock-safe <code>CONCURRENTLY</code> + <code>NOT VALID</code> DDL and chunked backfills with drift detection, and stream <code>COPY BINARY</code> directly into Polars or DuckDB at <code>O(batch)</code> Python heap.</span>
+          <span class="dorm-edge__chips"><code>pgdorm plan</code><code>copy_to_arrow()</code></span>
         </a>
       </div>
     </section>
 
-    <section id="testing" class="dorm-testing" aria-label="Tested inside PostgreSQL">
-      <h2 class="dorm-section-title">Tested inside PostgreSQL — our core differentiator</h2>
-      <p class="dorm-section-lead">100% Python coverage still leaves your SQL blind. Because <code>pgdorm</code> compiles every statement from a typed Rust AST with zero raw SQL, your tests prove branches, round trips, and query plans directly inside live PostgreSQL.</p>
-      <div class="dorm-testing__grid">
-        <a class="dorm-testing__card dorm-testing__card--cov" href="{{ 'guide/sql-branch-coverage/' | url }}">
-          <span class="dorm-testing__kicker">AST Branch Coverage</span>
-          <strong>Structural SQL AST Branch Coverage</strong>
-          <span class="dorm-testing__desc">Prove every <code>WHERE</code>, <code>CASE WHEN</code>, <code>COALESCE</code>, <code>LEFT JOIN</code>, <code>ON CONFLICT</code>, and <code>MERGE</code> branch actually ran inside PostgreSQL — with <code>NOT NULL</code> pruning and zero production overhead.</span>
-          <span class="dorm-testing__chips"><code>pytest --pgdorm-sql-cov</code></span>
+    <section class="dorm-doors" aria-label="Pick your door">
+      <h2 class="dorm-section-title">Pick your door</h2>
+      <div class="dorm-doors__grid">
+        <a class="dorm-door" href="{{ 'guide/first-shift/' | url }}">
+          <span class="dorm-door__icon" aria-hidden="true">🐣</span>
+          <strong>First project ever?</strong>
+          <span>Install Python 3.15, start PostgreSQL 18, and run your first typed query and migration plan in 60 seconds.</span>
         </a>
-        <a class="dorm-testing__card dorm-testing__card--wire" href="{{ 'story/20_testing_your_app/' | url }}">
-          <span class="dorm-testing__kicker">Wire Verification</span>
-          <strong>1-RTT Wire Budgets</strong>
-          <span class="dorm-testing__desc">Assert exact network round trips and constant <code>= ANY($1)</code> / <code>UNNEST</code> SQL shapes in CI so an accidental N+1 loop fails tests before it reaches production.</span>
-          <span class="dorm-testing__chips"><code>pool.trace()</code><code>tr.rtts == 1</code></span>
+        <a class="dorm-door" href="{{ 'assimilation/' | url }}">
+          <span class="dorm-door__icon" aria-hidden="true">🧳</span>
+          <strong>Switching stacks?</strong>
+          <span>Assimilate an existing PostgreSQL database with side-by-side schema diffs, lock-safe DDL plans, and an agent playbook.</span>
         </a>
-        <a class="dorm-testing__card dorm-testing__card--plan" href="{{ 'story/20_testing_your_app/' | url }}">
-          <span class="dorm-testing__kicker">Planner Guardrails</span>
-          <strong>Compile-Time &amp; Live Index Proofs</strong>
-          <span class="dorm-testing__desc">Catch unindexed joins at compile time with <code>JoinLintError</code> and prove PostgreSQL picks your index under <code>disable_seqscan=True</code> via live <code>EXPLAIN</code> assertions.</span>
-          <span class="dorm-testing__chips"><code>JoinLintError</code><code>pool.explain()</code></span>
-        </a>
-        <a class="dorm-testing__card dorm-testing__card--transcripts" href="{{ 'backstage/' | url }}">
-          <span class="dorm-testing__kicker">Zero-Mock Truth</span>
-          <strong>Zero-Mock Live Wire &amp; Probe Transcripts</strong>
-          <span class="dorm-testing__desc">Every chapter, output, wire statement, and SQL coverage probe executes against live PostgreSQL and diffs against snapshotted transcripts — no mocks, no hand-copied SQL.</span>
-          <span class="dorm-testing__chips"><code>__wire__/</code><code>__probes__/</code></span>
+        <a class="dorm-door" href="{{ 'backstage/' | url }}">
+          <span class="dorm-door__icon" aria-hidden="true">🦀</span>
+          <strong>Want to contribute?</strong>
+          <span>See how every chapter is executed, diffed and snapshotted against live PostgreSQL, and how to add your own.</span>
         </a>
       </div>
     </section>
 
     <section id="superpowers" class="dorm-bento" aria-label="Superpowers">
-      <h2 class="dorm-section-title">20 chapters, 20 PostgreSQL superpowers</h2>
+      <h2 class="dorm-section-title">The Elephant Dormitory: 20 PostgreSQL superpowers</h2>
       <p class="dorm-section-lead">One night shift in five acts. Each chapter is one runnable script solving a problem the naive way can't.</p>
       <div class="dorm-act-groups">
         {% for act in dorm.acts %}
