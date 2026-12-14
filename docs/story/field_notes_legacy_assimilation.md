@@ -1,7 +1,7 @@
 # Field Note 4 — Buying the Neighbouring Hostel
 
 <!-- dorm:hero -->
-**Field Notes · Design & Internals** · 🕛 Post-Launch · 16:15 · ⏱ 6 min read · 🥜🥜🥜🥜◌
+**Field Notes · Assimilation & Design** · 🕛 Post-Launch · 16:15 · ⏱ 6 min read · 🥜🥜🥜🥜◌
 
 `audit_schema()` · `scaffold_from_db()` · `CONCURRENTLY` · `DISTINCT ON` · `PostgresError`
 
@@ -398,5 +398,5 @@ ORDER BY extname ASC;
 
 | Previous | Next |
 | :--- | ---: |
-| [← 3 · Nested Hydration & Graphs](field_notes_nested_hydration.md) | [5 · Wire Hydration & JSON Modes →](field_notes_wire_and_json.md) |
+| [← Unit of Work & Identity Map](field_notes_uow_and_identity_map.md) | [API Overview →](../reference/index.md) |
 <!-- /dorm:nav -->

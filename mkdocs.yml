@@ -122,29 +122,27 @@ nav:
   - "Get Started":
       - "Quickstart": guide/first-shift.md
       - "Why pgdorm?": guide/why-pgdorm.md
-      - "SQL Branch Coverage": guide/sql-branch-coverage.md
-      - "Coming From Another ORM?": guide/coming-from-other-orms.md
       - "House Rules & Error Fixes": guide/house-rules-and-errors.md
       - "Production Guides":
           - "Production Apps & Wiring": guide/production-apps.md
           - "Cloud & Managed Postgres": guide/cloud-postgres.md
           - "Prepared Queries": guide/prepared-queries.md
           - "Building Libraries on pgdorm": guide/library-authors.md
-  - "The Story":
-      - "Path 1 · Quickstarts & Cookbook":
+  - "Feature Guides":
+      - "Models, Types & Guardrails":
+          - "TypeTable vs. ENUM Evolution": story/field_notes_type_tables_and_enums.md
+          - "Schema Guardrails & UniqueNulls": story/field_notes_schema_guardrails.md
+          - "Views, Functions & Triggers": story/21_programmable_postgres.md
+      - "Queries, Joins & Hydration":
+          - "Nested Hydration & Graphs": story/field_notes_nested_hydration.md
+          - "Wire Hydration & JSON Modes": story/field_notes_wire_and_json.md
+          - "Search, JSONPath & DML": story/field_notes_search_json_and_dml.md
+          - "Semi-Joins & Anti-Joins": story/field_notes_semi_and_anti_joins.md
+          - "ASOF & k-NN Joins": story/field_notes_asof_and_knn_joins.md
+      - "Zero-Downtime Migrations":
           - "Migrations Quickstart": guide/migrations-quickstart.md
           - "Migration Cookbook": migrations/cookbook.md
-      - story/index.md
-      - "Cast": story/cast.md
-      - "Prologue": story/00_prologue.md
-      - "Foundation · The First Night":
-          - story/act1/index.md
-          - "1 · First Check-In": story/01_hello_dorm.md
-          - "2 · Partial Updates & Guardrails": story/02_patch_and_returning.md
-          - "3 · The 01:00 Herd": story/03_bulk_insert_and_upsert.md
-          - "4 · A Mammoth at the Kiosk": story/04_column_types_and_ddl.md
-      - "Path 1 · Schema Evolution & Migrations":
-          - migrations/index.md
+          - "The Renovations Overview": migrations/index.md
           - "0 · The Internship": migrations/00_internship.md
           - "1 · Opening the Blueprints": migrations/01_blueprints_and_sync.md
           - "2 · Knocking Down Walls Safely": migrations/02_online_ddl_and_hazards.md
@@ -154,15 +152,26 @@ nav:
           - "6 · Wings, Policies & Living Lookups": migrations/06_advanced_pg_evolution.md
           - "7 · The Foreman's Toolkit": migrations/07_cli_and_ci_gates.md
           - "8 · Buying the Building Next Door": migrations/08_adopting_legacy_schemas.md
-          - "19 · Renovating While Open": story/19_online_migrations.md
-      - "Path 2 · Views, Functions & Triggers": story/21_programmable_postgres.md
-      - "Path 3 · Relational Modeling, Concurrency & Queues":
+      - "SQL Branch Coverage & Testing":
+          - "SQL Branch Coverage": guide/sql-branch-coverage.md
+          - "Moby's Test Lab": story/20_testing_your_app.md
+  - "The Story":
+      - story/index.md
+      - "Cast": story/cast.md
+      - "Prologue": story/00_prologue.md
+      - "Act I · The First Night":
+          - story/act1/index.md
+          - "1 · First Check-In": story/01_hello_dorm.md
+          - "2 · Partial Updates & Guardrails": story/02_patch_and_returning.md
+          - "3 · The 01:00 Herd": story/03_bulk_insert_and_upsert.md
+          - "4 · A Mammoth at the Kiosk": story/04_column_types_and_ddl.md
+      - "Act II · Relational Modeling, Concurrency & Queues":
           - story/act2/index.md
           - "5 · Group Bookings & Folios": story/05_joins_and_folios.md
           - "6 · No Double Bookings": story/06_temporal_bookings.md
           - "7 · Payments & Chores": story/07_inheritance_payments_tasks.md
           - "8 · The 3 AM Task Board": story/08_transactions_locks_queue.md
-      - "Path 4 · High-Throughput Wire, Queries & Analytics":
+      - "Act III · High-Throughput Wire, Queries & Analytics":
           - story/act3/index.md
           - "9 · The Endless Guest List": story/09_keyset_pagination_plans.md
           - "10 · Harbour Wi-Fi": story/10_pipelining_prepared_stream.md
@@ -171,12 +180,12 @@ nav:
           - "13 · The Nightly Feed": story/13_staging_and_merge_import.md
           - "14 · Lisbon Can't See Porto": story/14_multitenancy_rls.md
           - "15 · A Million Door Scans": story/15_partitioning_door_events.md
-      - "Path 5 · Zero-Copy Arrow, Lakehouse & Web APIs":
+      - "Act IV · Zero-Copy Arrow, Lakehouse, APIs & Online Evolution":
           - story/act4/index.md
           - "16 · The Polar Bears Arrive": story/16_arrow_polars_analytics.md
           - "17 · ETL, Lakehouse & Reverse ETL": story/17_arrow_duckdb_lakehouse.md
           - "18 · The Booking Desk API": story/18_web_api_and_telemetry.md
-          - "20 · Moby's Test Lab": story/20_testing_your_app.md
+          - "19 · Renovating While Open": story/19_online_migrations.md
       - "Epilogue": story/epilogue.md
       - "Dormitory Schema": story/schema_reference.md
   - "Cookbook":
@@ -189,12 +198,6 @@ nav:
       - "Operational Doctor & Types": cookbook/operational_doctor_and_types.md
       - "Probing Complex & Migration SQL": cookbook/probing_complex_and_migration_sql.md
       - "FastAPI Nested Endpoints": cookbook/fastapi_nested_endpoints.md
-  - "Assimilation":
-      - assimilation/index.md
-      - "Framework Differences": assimilation/differences.md
-      - "Field-Tested Patterns": assimilation/field-patterns.md
-      - "Porting Existing Apps": guide/porting-existing-apps.md
-      - "Deal Breakers & Matrix": assimilation/deal-breakers.md
   - "Benchmarks":
       - benchmarks/index.md
       - "Everyday OLTP & CRUD":
@@ -221,6 +224,16 @@ nav:
       - "External Suite":
           - "External ORM Suite (A–K)": benchmarks/orm-benchmarks.md
           - "Package & Wheel Footprint": benchmarks/package-footprint.md
+  - "Assimilation":
+      - assimilation/index.md
+      - "Framework Differences": assimilation/differences.md
+      - "Field-Tested Patterns": assimilation/field-patterns.md
+      - "Porting Existing Apps": guide/porting-existing-apps.md
+      - "Deal Breakers & Matrix": assimilation/deal-breakers.md
+      - "Coming From Another ORM?": guide/coming-from-other-orms.md
+      - "Field Notes · Assimilation & Design":
+          - "Unit of Work & Identity Map": story/field_notes_uow_and_identity_map.md
+          - "Legacy Assimilation": story/field_notes_legacy_assimilation.md
   - "Reference":
       - reference/index.md
       - "Models, Columns & Types": reference/models-and-types.md
@@ -235,17 +248,7 @@ nav:
       - "CLI Reference": reference/cli.md
       - "Typing & Testing": reference/typing-and-testing.md
       - "Glossary": guide/glossary.md
-  - "Backstage":
-      - backstage/index.md
-      - "Architecture & Code Health": backstage/architecture.md
-      - "Field Notes · Design & Internals":
-          - "1 · Unit of Work & Identity Map": story/field_notes_uow_and_identity_map.md
-          - "2 · TypeTable vs. ENUM Evolution": story/field_notes_type_tables_and_enums.md
-          - "3 · Nested Hydration & Graphs": story/field_notes_nested_hydration.md
-          - "4 · Legacy Assimilation": story/field_notes_legacy_assimilation.md
-          - "5 · Wire Hydration & JSON Modes": story/field_notes_wire_and_json.md
-          - "6 · Search, JSONPath & DML": story/field_notes_search_json_and_dml.md
-          - "7 · Schema Guardrails & UniqueNulls": story/field_notes_schema_guardrails.md
-          - "8 · Semi-Joins & Anti-Joins": story/field_notes_semi_and_anti_joins.md
-          - "9 · ASOF & k-NN Joins": story/field_notes_asof_and_knn_joins.md
+      - "Backstage · Architecture & Verification":
+          - "How This Book Is Built": backstage/index.md
+          - "Architecture & Code Health": backstage/architecture.md
   # <<< dorm:nav

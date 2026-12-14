@@ -3,7 +3,7 @@
 Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL program in [`examples/`](../../examples/README.md) built on one shared 4-schema Dormitory (`core`, `desk`, `ops`, `security`). Read the four acts straight through from Friday 23:45 to Launch Day — or jump into any topic directly from **Feature Guides** or the **Cookbook**.
 
 <!-- dorm:stats -->
-**49** runnable programs · **342** outputs verified on every test run · **5,309** SQL statements captured live from PostgreSQL
+**49** runnable programs · **343** outputs verified on every test run · **5,238** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 <div class="dorm-progress" data-track="story" data-chapters="19"></div>
@@ -49,7 +49,7 @@ Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL
 
 ## [Act III — High-Throughput Wire, Queries & Analytics](act3/index.md)
 
-*Month 2–6.* Keyset pagination, 1-RTT pipelining, ROLLUP & recursive CTEs, pg_temp MERGE, RLS behind PgBouncer, and monthly partitioning.
+*Month 2-6.* Keyset pagination, 1-RTT pipelining, ROLLUP & recursive CTEs, pg_temp MERGE, RLS behind PgBouncer, and monthly partitioning.
 
 | Ch. | Shift | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |

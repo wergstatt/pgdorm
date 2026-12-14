@@ -1,7 +1,7 @@
 # Field Note 9 — Point-in-Time & Closest-K (`asof_join` & `knn_join`)
 
 <!-- dorm:hero -->
-**Field Notes · Design & Internals** · 🕛 Post-Launch · 19:15 · ⏱ 5 min read · 🥜🥜🥜🥜◌
+**Queries, Joins & Hydration** · 🕛 Post-Launch · 19:15 · ⏱ 5 min read · 🥜🥜🥜🥜◌
 
 `Select.asof_join()` · `Select.knn_join(k=...)` · `Composite B-tree JoinLintError` · `2-way UNION ALL lateral` · `EXPLAIN zero-Sort proof`
 
@@ -146,5 +146,5 @@ LEFT JOIN LATERAL (
 
 | Previous | Next |
 | :--- | ---: |
-| [← 8 · Semi-Joins & Anti-Joins](field_notes_semi_and_anti_joins.md) |  |
+| [← Semi-Joins & Anti-Joins](field_notes_semi_and_anti_joins.md) | [Migrations Quickstart →](../guide/migrations-quickstart.md) |
 <!-- /dorm:nav -->

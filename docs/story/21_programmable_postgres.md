@@ -1,7 +1,7 @@
 # Chapter 21 — Programmable Postgres: Views, Functions & Triggers
 
 <!-- dorm:hero -->
-**Path 2 · Chapter 21** · 🕛 Year 2 · Ops · 10:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
+**Models, Types & Guardrails** · 🕛 Year 2 · Ops · 10:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
 `pg.View / MaterializedView` · `@pg.function BEGIN ATOMIC` · `pg.plpgsql & pg.triggers.*` · `pool.refresh(concurrently=True)`
 
@@ -161,7 +161,7 @@ async def call_sql_functions(pool: pg.Pool, dorm: Dormitory) -> None:
 class SecurityShift(SecurityTable):
     """A security-desk shift; once `closed_at` is set, desk logs cannot cite its `shift_code`."""
 
-    security_shift_id: Col[int] = pg.pk(default=pg.identity())
+    security_shift_id: Col[int] = pg.pk()
     shift_code: Col[Code] = pg.col(unique=True)
     closed_at: Col[datetime | None] = pg.col(default=None)
 
@@ -264,65 +264,35 @@ async def exercise_triggers(pool: pg.Pool, dorm: Dormitory, guest: Guest, bookin
 
 <!-- dorm:wire programmable_postgres -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 17 statements in 17 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 12 statements in 12 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 68 statements omitted · full transcript in examples/__wire__/programmable_postgres.sql
-
 -- ── round trip 1 ──
-INSERT INTO core.dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on;
--- → 1 row
-
--- ── round trip 2 ──
-INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at;
--- → 1 row
-
--- ── round trip 3 ──
-INSERT INTO desk.rate (dormitory_id, room_category_type_id, valid_during, nightly_price)
-VALUES ($1, $2, $3, $4);
--- → 1 affected
-
--- ── round trip 4 ──
-INSERT INTO desk.booking (dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING booking_id, dormitory_id, primary_guest_id, booking_status_type_id, booking_channel_type_id, stay, reference_code, created_at, updated_at;
--- → 1 row
-
--- ── round trip 5 ──
-INSERT INTO desk.payment (payment_method_type_id, booking_id, amount, paid_at, card_last4)
-VALUES ($1, $2, $3, $4, $5);
--- → 1 affected
-
--- ── round trip 6 ──
 SELECT dormitory_id, booking_count
 FROM desk.dormitory_headcount
 WHERE dormitory_id = $1;
 -- → 1 row
 
--- ── round trip 7 ──
+-- ── round trip 2 ──
 REFRESH MATERIALIZED VIEW CONCURRENTLY desk.dormitory_revenue;
 
--- ── round trip 8 ──
+-- ── round trip 3 ──
 SELECT dormitory_id, payment_count, total_revenue
 FROM desk.dormitory_revenue
 WHERE dormitory_id = $1;
 -- → 1 row
 
--- ── round trip 9 ──
+-- ── round trip 4 ──
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, preferences, marketing_opt_in, created_at
 FROM desk.guest
 WHERE desk.immutable_unaccent(last_name) = desk.immutable_unaccent($1);
 -- → 1 row
 
--- ── round trip 10 ──
+-- ── round trip 5 ──
 SELECT desk.nightly_price($1, $2);
 -- → 1 row
 
--- ── round trip 11 ──
+-- ── round trip 6 ──
 UPDATE desk.booking
 SET
   reference_code = $1,
@@ -330,35 +300,35 @@ SET
 WHERE booking_id = $2;
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23001
 
--- ── round trip 12 ──
+-- ── round trip 7 ──
 INSERT INTO desk.guest_review_archive (guest_id, title, score)
 VALUES ($1, $2, $3)
 RETURNING guest_review_archive_id, guest_id, title, score, archived_at;
 -- → 1 row
 
--- ── round trip 13 ──
+-- ── round trip 8 ──
 DELETE FROM desk.guest_review_archive
 WHERE guest_review_archive_id = $1;
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23001
 
--- ── round trip 14 ──
+-- ── round trip 9 ──
 INSERT INTO security.security_shift (shift_code, closed_at)
 VALUES ($1, $2)
 RETURNING security_shift_id, shift_code, closed_at;
 -- → 1 row
 
--- ── round trip 15 ──
+-- ── round trip 10 ──
 INSERT INTO security.security_alert (logged_by, shift_code, wing, dormitory_id, message)
 VALUES ($1, $2, $3, $4, $5);
 -- → 1 affected
 
--- ── round trip 16 ──
+-- ── round trip 11 ──
 UPDATE security.security_shift
 SET closed_at = $1
 WHERE security_shift_id = $2;
 -- → 1 affected
 
--- ── round trip 17 ──
+-- ── round trip 12 ──
 INSERT INTO security.security_alert (logged_by, shift_code, wing, dormitory_id, message)
 VALUES ($1, $2, $3, $4, $5);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23001
@@ -376,5 +346,5 @@ VALUES ($1, $2, $3, $4, $5);
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 19 · Renovating While Open](19_online_migrations.md) | [Path 3 · Relational Modeling, Concurrency & Queues →](act2/index.md) |
+| [← Schema Guardrails & UniqueNulls](field_notes_schema_guardrails.md) | [Nested Hydration & Graphs →](field_notes_nested_hydration.md) |
 <!-- /dorm:nav -->

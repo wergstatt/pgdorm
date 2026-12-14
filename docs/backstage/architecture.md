@@ -298,5 +298,5 @@ uv run --no-sync python tools/archmap hotspots
 
 | Previous | Next |
 | :--- | ---: |
-| [← How This Book Is Built](index.md) | [1 · Unit of Work & Identity Map →](../story/field_notes_uow_and_identity_map.md) |
+| [← How This Book Is Built](index.md) |  |
 <!-- /dorm:nav -->

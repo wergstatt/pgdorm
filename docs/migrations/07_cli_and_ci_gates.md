@@ -1,7 +1,7 @@
 # Chapter 7 — The Foreman's Toolkit (CLI & CI)
 
 <!-- dorm:hero -->
-**Path 1 · Chapter 7** · 🕛 Year 2 · Autumn · 15:00 · ⏱ 8 min read · 🥜🥜◌◌◌
+**Renovations · Act III · Chapter 7** · 🕛 Year 2 · Autumn · 15:00 · ⏱ 8 min read · 🥜🥜◌◌◌
 
 `pgdorm doctor` · `plan / render / sync` · `pgdorm drift (exit 2)` · `--json & --pool-mode` · `ReadPool static guard`
 

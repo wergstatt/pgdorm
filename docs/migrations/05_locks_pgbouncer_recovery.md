@@ -1,7 +1,7 @@
 # Chapter 5 — Hard Hats, Locks & Power Cuts
 
 <!-- dorm:hero -->
-**Path 1 · Chapter 5** · 🕛 Year 2 · Summer · 02:15 · ⏱ 12 min read · 🥜🥜🥜🥜◌
+**Renovations · Act II · Chapter 5** · 🕛 Year 2 · Summer · 02:15 · ⏱ 12 min read · 🥜🥜🥜🥜◌
 
 `lock_timeout / lock_retries` · `MigrationLockError` · `PgBouncer leases` · `invalid_indexes` · `unvalidated_constraints`
 

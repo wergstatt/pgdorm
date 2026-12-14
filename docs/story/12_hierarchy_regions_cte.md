@@ -1,7 +1,7 @@
 # Chapter 12 — Mapping the Empire
 
 <!-- dorm:hero -->
-**Path 4 · Chapter 12** · 🕛 Month 3 · 14:00 · ⏱ 9 min read · 🥜🥜🥜🥜◌
+**Act III · Chapter 12** · 🕛 Month 3 · 14:00 · ⏱ 9 min read · 🥜🥜🥜🥜◌
 
 `Table.alias()` · `recursive_cte()` · `SEARCH DEPTH FIRST` · `CYCLE` · `except_() / union_all()`
 
@@ -39,22 +39,15 @@ Look at the self-referencing foreign key on `Region` in [`examples/schema/__init
 <!-- dorm:schema Region -->
 ```python title="examples/schema/ · Region"
 class Region(CoreTable):
-    region_id: Col[int] = pg.pk(default=pg.identity())
+    region_id: Col[int] = pg.pk()
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
-    parent_region_id: Col[int | None] = pg.col(default=None)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.ForeignKey(
-                local_refs=(cls.parent_region_id,),
-                ref_cols=(cls.region_id,),
-                on_delete=pg.enums.OnDelete.SET_NULL,
-                deferrable=True,
-                initially_deferred=True,
-            ),
-        )
+    parent_region_id: Col[int | None] = pg.self_fk(
+        on_delete=pg.enums.OnDelete.SET_NULL,
+        deferrable=True,
+        initially_deferred=True,
+        default=None,
+    )
 ```
 <!-- /dorm:schema -->
 

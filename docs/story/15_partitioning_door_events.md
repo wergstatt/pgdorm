@@ -1,7 +1,7 @@
 # Chapter 15 — A Million Door Scans
 
 <!-- dorm:hero -->
-**Path 4 · Chapter 15** · 🕛 Month 6 · 00:00 on the 1st · ⏱ 12 min read · 🥜🥜🥜◌◌
+**Act III · Chapter 15** · 🕛 Month 6 · 00:00 on the 1st · ⏱ 12 min read · 🥜🥜🥜◌◌
 
 `PartitionBy.range()` · `create_partition()` · `default partition` · `partition pruning`
 
@@ -39,7 +39,7 @@ Look at `DoorEvent` in [`examples/schema/__init__.py`](../../examples/schema/__i
 <!-- dorm:schema DoorEvent -->
 ```python title="examples/schema/ · DoorEvent"
 class DoorEvent(SecurityTable):
-    door_event_id: Col[int] = pg.pk(default=pg.identity())
+    door_event_id: Col[int] = pg.pk()
     scanned_at: Col[datetime] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -233,7 +233,7 @@ class SecurityDeskLog(SecurityTable, abstract=True):
 
 
 class SecurityAlert(SecurityDeskLog):
-    security_alert_id: Col[int] = pg.pk(default=pg.identity())
+    security_alert_id: Col[int] = pg.pk()
     wing: Col[Code] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     message: Col[str]
@@ -244,7 +244,7 @@ class SecurityAlert(SecurityDeskLog):
 
 
 class KeycardIssue(SecurityDeskLog):
-    keycard_issue_id: Col[int] = pg.pk(default=pg.identity())
+    keycard_issue_id: Col[int] = pg.pk()
     guest_id: Col[int] = pg.pk()
     badge_code: Col[str]
 
@@ -430,5 +430,5 @@ ORDER BY u.ord;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 14 · Lisbon Can't See Porto](14_multitenancy_rls.md) | [Path 5 · Zero-Copy Arrow, Lakehouse & Web APIs →](act4/index.md) |
+| [← Chapter 14 · Lisbon Can't See Porto](14_multitenancy_rls.md) | [Act IV · Zero-Copy Arrow, Lakehouse, APIs & Online Evolution →](act4/index.md) |
 <!-- /dorm:nav -->

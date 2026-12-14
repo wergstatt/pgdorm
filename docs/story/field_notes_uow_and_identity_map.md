@@ -1,7 +1,7 @@
 # Field Note 1 — The Phantom Guestbook
 
 <!-- dorm:hero -->
-**Field Notes · Design & Internals** · 🕛 Post-Launch · 14:30 · ⏱ 13 min read · 🥜🥜🥜🥜◌
+**Field Notes · Assimilation & Design** · 🕛 Post-Launch · 14:30 · ⏱ 13 min read · 🥜🥜🥜🥜◌
 
 `Patch[T]` · `RETURNING OLD/NEW` · `currval() 1-RTT` · `by_name=True` · `__slots__`
 
@@ -434,5 +434,5 @@ RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_
 
 | Previous | Next |
 | :--- | ---: |
-| [← Architecture & Code Health](../backstage/architecture.md) | [2 · TypeTable vs. ENUM Evolution →](field_notes_type_tables_and_enums.md) |
+| [← Coming From Another ORM?](../guide/coming-from-other-orms.md) | [Legacy Assimilation →](field_notes_legacy_assimilation.md) |
 <!-- /dorm:nav -->

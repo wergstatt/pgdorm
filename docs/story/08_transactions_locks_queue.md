@@ -1,7 +1,7 @@
 # Chapter 8 — The 3 AM Task Board
 
 <!-- dorm:hero -->
-**Path 3 · Chapter 8** · 🕛 Week 2 · Sunday 03:00 · ⏱ 10 min read · 🥜🥜🥜🥜◌
+**Act II · Chapter 8** · 🕛 Week 2 · Sunday 03:00 · ⏱ 10 min read · 🥜🥜🥜🥜◌
 
 `savepoint()` · `advisory_xact_lock()` · `retry_transaction()` · `SKIP LOCKED` · `LISTEN/NOTIFY`
 
@@ -490,5 +490,5 @@ COMMIT;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 7 · Payments & Chores](07_inheritance_payments_tasks.md) | [Path 4 · High-Throughput Wire, Queries & Analytics →](act3/index.md) |
+| [← Chapter 7 · Payments & Chores](07_inheritance_payments_tasks.md) | [Act III · High-Throughput Wire, Queries & Analytics →](act3/index.md) |
 <!-- /dorm:nav -->

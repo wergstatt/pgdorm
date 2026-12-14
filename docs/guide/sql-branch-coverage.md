@@ -888,5 +888,5 @@ async def probe_via_wire_proxy() -> None:
 
 | Previous | Next |
 | :--- | ---: |
-| [← Why pgdorm?](why-pgdorm.md) | [Coming From Another ORM? →](coming-from-other-orms.md) |
+| [← Chapter 8 · Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) | [Moby's Test Lab →](../story/20_testing_your_app.md) |
 <!-- /dorm:nav -->

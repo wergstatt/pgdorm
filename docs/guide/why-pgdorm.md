@@ -64,5 +64,5 @@ Seven ORMs run seven workloads through a wire proxy that counts every round trip
 
 | Previous | Next |
 | :--- | ---: |
-| [← Quickstart](first-shift.md) | [SQL Branch Coverage →](sql-branch-coverage.md) |
+| [← Quickstart](first-shift.md) | [House Rules & Error Fixes →](house-rules-and-errors.md) |
 <!-- /dorm:nav -->

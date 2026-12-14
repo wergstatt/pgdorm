@@ -40,7 +40,7 @@ class SpeciesType(pg.TypeTable, schema="core"):
 
 
 class Dormitory(CoreTable):
-    dormitory_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.pk()
     region_id: Col[int | None] = pg.fk(Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
@@ -54,7 +54,7 @@ class Dormitory(CoreTable):
 
 
 class Room(OpsTable):
-    room_id: Col[int] = pg.pk(default=pg.identity())
+    room_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
     floor: Col[pg.Int2]
@@ -77,7 +77,7 @@ class Room(OpsTable):
 
 
 class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
-    guest_id: Col[int] = pg.pk(default=pg.identity())
+    guest_id: Col[int] = pg.pk()
     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
     email: Col[Email] = pg.col(
         unique=True, comment="Primary contact email for booking confirmations."

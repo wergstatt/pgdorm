@@ -1,7 +1,7 @@
 # Chapter 2 — Partial Updates & Guardrails
 
 <!-- dorm:hero -->
-**Foundation · Chapter 2** · 🕛 Night 1 · 00:40 · ⏱ 8 min read · 🥜🥜◌◌◌
+**Act I · Chapter 2** · 🕛 Night 1 · 00:40 · ⏱ 8 min read · 🥜🥜◌◌◌
 
 `pg.UNSET` · `RETURNING OLD/NEW` · `UnsafeDmlError` · `UniqueViolationError`
 

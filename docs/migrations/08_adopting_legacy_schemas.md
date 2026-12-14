@@ -1,7 +1,7 @@
 # Chapter 8 — Buying the Building Next Door
 
 <!-- dorm:hero -->
-**Path 1 · Chapter 8** · 🕛 Year 2 · Autumn · 17:30 · ⏱ 10 min read · 🥜🥜🥜🥜◌
+**Renovations · Act III · Chapter 8** · 🕛 Year 2 · Autumn · 17:30 · ⏱ 10 min read · 🥜🥜🥜🥜◌
 
 `audit_schema()` · `scaffold_from_db()` · `AdoptionMap` · `plan_adoption()` · `split_plan_phases()`
 
@@ -545,5 +545,5 @@ Continue straight into the **[Assimilation Handbook](../assimilation/index.md)**
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 7 · The Foreman's Toolkit](07_cli_and_ci_gates.md) | [Chapter 19 · Renovating While Open →](../story/19_online_migrations.md) |
+| [← Chapter 7 · The Foreman's Toolkit](07_cli_and_ci_gates.md) | [SQL Branch Coverage →](../guide/sql-branch-coverage.md) |
 <!-- /dorm:nav -->

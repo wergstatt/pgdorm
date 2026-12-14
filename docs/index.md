@@ -237,7 +237,7 @@ async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**49** runnable programs · **342** outputs verified on every test run · **5,309** SQL statements captured live from PostgreSQL
+**49** runnable programs · **343** outputs verified on every test run · **5,238** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.
@@ -249,17 +249,6 @@ Every code block is pulled verbatim from a runnable script in [`examples/`](../e
 - **[Partial Updates & Guardrails](story/02_patch_and_returning.md)**: PATCH semantics that never wipe a column by accident, and a DELETE that refuses to delete everything.
 - **[The 01:00 Herd](story/03_bulk_insert_and_upsert.md)**: Insert 3 or 3,000 rows with one SQL text, one prepared statement and one round trip.
 - **[A Mammoth at the Kiosk](story/04_column_types_and_ddl.md)**: Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL virtual columns.
-- **[The Internship](migrations/00_internship.md)**: Build the Dormitory schema from its first table, one reviewed migration per step, with a diagram of where you are after each one.
-- **[Opening the Blueprints](migrations/01_blueprints_and_sync.md)**: Query pg_catalog with typed models, baseline an existing schema, sync declaratively, and catch out-of-band drift.
-- **[Knocking Down Walls Safely](migrations/02_online_ddl_and_hazards.md)**: Expand DDL into CONCURRENTLY and NOT VALID steps, block table rewrites and drops, and guard dependent views.
-- **[Signed Work Orders](migrations/03_versioned_migrations.md)**: Ship code-reviewed Python migrations with explicit renames, MD5 UUID checksums, and history-divergence guards.
-- **[Moving Elephants Mid-Renovation](migrations/04_backfills_expand_contract.md)**: Split columns zero-downtime via Expand -> RunPython Backfill -> Enforce -> Contract and replay ops in memory.
-- **[Hard Hats, Locks & Power Cuts](migrations/05_locks_pgbouncer_recovery.md)**: Survive lock queues, PgBouncer transaction pooling, and interrupted CONCURRENTLY indexes with self-healing recovery.
-- **[Wings, Policies & Living Lookups](migrations/06_advanced_pg_evolution.md)**: Evolve TypeTables lock-free, manage RLS policies and deferrable FK graphs, and introspect partitioned tables.
-- **[The Foreman's Toolkit](migrations/07_cli_and_ci_gates.md)**: Drive migrations from the pgdorm CLI in CI/CD with --json plans, exit-code-2 drift alarms, and static ReadPool checks.
-- **[Buying the Building Next Door](migrations/08_adopting_legacy_schemas.md)**: Audit legacy schemas, plan a full assimilation with an AdoptionMap, and migrate in place with zero data loss.
-- **[Renovating While Open](story/19_online_migrations.md)**: Schema changes planned into lock-friendly steps, applied while the lobby stays open.
-- **[Views, Functions & Triggers](story/21_programmable_postgres.md)**: Views, CONCURRENTLY-refreshed materialized views, typed SQL functions with GIN trigram expression indexes, and PL/pgSQL triggers.
 - **[Group Bookings & Folios](story/05_joins_and_folios.md)**: Joins that write themselves, refuse to be ambiguous, and load parents plus children in 2 round trips.
 - **[No Double Bookings](story/06_temporal_bookings.md)**: PostgreSQL makes double bookings impossible inside the primary key itself.
 - **[Payments & Chores](story/07_inheritance_payments_tasks.md)**: Polymorphic models backed by real foreign keys instead of magic strings.
@@ -274,7 +263,7 @@ Every code block is pulled verbatim from a runnable script in [`examples/`](../e
 - **[The Polar Bears Arrive](story/16_arrow_polars_analytics.md)**: PostgreSQL to Polars and back over Arrow and binary COPY, with zero Python row objects.
 - **[ETL, Lakehouse & Reverse ETL](story/17_arrow_duckdb_lakehouse.md)**: Zero-CSV ETL, Parquet archival, and Reverse ETL across PostgreSQL, Polars, and DuckDB.
 - **[The Booking Desk API](story/18_web_api_and_telemetry.md)**: FastAPI request models derived from your tables, and JSON encoded directly from wire bytes in Rust.
-- **[Moby's Test Lab](story/20_testing_your_app.md)**: Round-trip budgets, index assertions and SQL shape checks that run in CI.
+- **[Renovating While Open](story/19_online_migrations.md)**: Schema changes planned into lock-friendly steps, applied while the lobby stays open.
 <!-- /dorm:features -->
 
 ## Meet the night shift

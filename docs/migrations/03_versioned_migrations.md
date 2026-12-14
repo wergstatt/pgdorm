@@ -1,7 +1,7 @@
 # Chapter 3 — Signed Work Orders
 
 <!-- dorm:hero -->
-**Path 1 · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 15 min read · 🥜🥜🥜◌◌
+**Renovations · Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 15 min read · 🥜🥜🥜◌◌
 
 `Migration` · `MigrationApp` · `upgrade_schema()` · `render_python_migration()` · `ChecksumMismatchError`
 
@@ -39,8 +39,9 @@ Rename `phone` to `contact_phone` on `Guest` in `models.py`:
 <!-- dorm:schema-diff mig_versioned_migrations#RenamedPhone.Guest -->
 ```diff title="models.py · Guest"
 -class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
+-    guest_id: Col[int] = pg.pk()
 +class Guest(pg.Table, schema="desk"):
-     guest_id: Col[int] = pg.pk(default=pg.identity())
++    guest_id: Col[int] = pg.pk(default=pg.identity())
      public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
 -    email: Col[Email] = pg.col(
 -        unique=True, comment="Primary contact email for booking confirmations."

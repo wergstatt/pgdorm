@@ -1,7 +1,7 @@
 # Chapter 13 — The Nightly Feed
 
 <!-- dorm:hero -->
-**Path 4 · Chapter 13** · 🕛 Month 6 · 00:00 · ⏱ 6 min read · 🥜🥜🥜🥜◌
+**Act III · Chapter 13** · 🕛 Month 6 · 00:00 · ⏱ 6 min read · 🥜🥜🥜🥜◌
 
 `temp=True tables` · `pipe.stage()` · `pg.merge()` · `merge_action()` · `MERGE … RETURNING`
 

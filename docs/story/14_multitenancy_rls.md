@@ -1,7 +1,7 @@
 # Chapter 14 — Lisbon Can't See Porto
 
 <!-- dorm:hero -->
-**Path 4 · Chapter 14** · 🕛 Month 6 · 09:00 · ⏱ 11 min read · 🥜🥜🥜🥜◌
+**Act III · Chapter 14** · 🕛 Month 6 · 09:00 · ⏱ 11 min read · 🥜🥜🥜🥜◌
 
 `enable_rls()` · `create_policy()` · `local_settings=` · `PgBouncer-safe`
 
@@ -46,7 +46,7 @@ Notice we use `pgdorm.migrate` (`pgm`) for DDL operations — zero raw SQL strin
 <!-- dorm:schema FrontDeskNote -->
 ```python title="examples/schema/ · FrontDeskNote"
 class FrontDeskNote(OpsTable, optimistic_lock=True):
-    front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
+    front_desk_note_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     message: Col[str]
@@ -198,7 +198,7 @@ Row-level security hides rows, but a foreign key could still point across tenant
 class RatePlan(DeskTable):
     """A dormitory's own named price plan; `(dormitory_id, rate_plan_id)` keys tenant-safe refs."""
 
-    rate_plan_id: Col[int] = pg.pk(default=pg.identity())
+    rate_plan_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     name: Col[str]
 
@@ -214,7 +214,7 @@ class StayQuote(DeskTable):
     keeps its NOT NULL `dormitory_id` and never leaks across tenants.
     """
 
-    stay_quote_id: Col[int] = pg.pk(default=pg.identity())
+    stay_quote_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
     rate_plan_id: Col[int | None] = pg.col(default=None)

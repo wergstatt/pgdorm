@@ -1,7 +1,7 @@
 # Chapter 4 — Moving Elephants Mid-Renovation
 
 <!-- dorm:hero -->
-**Path 1 · Chapter 4** · 🕛 Year 2 · Summer · 11:30 · ⏱ 9 min read · 🥜🥜🥜◌◌
+**Renovations · Act II · Chapter 4** · 🕛 Year 2 · Summer · 11:30 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
 `RunPython` · `add_column() / set_not_null()` · `Expand-Contract` · `apply_ddl()` · `apply_ops()`
 
@@ -39,8 +39,9 @@ First, expand `Guest` with a nullable `phone_e164` column while keeping `phone` 
 <!-- dorm:schema-diff mig_backfills_expand_contract#AfterExpand.Guest title="models.py · Guest (Stage 1: Expand)" -->
 ```diff title="models.py · Guest (Stage 1: Expand)"
 -class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
+-    guest_id: Col[int] = pg.pk()
 +class Guest(pg.Table, schema="desk"):
-     guest_id: Col[int] = pg.pk(default=pg.identity())
++    guest_id: Col[int] = pg.pk(default=pg.identity())
      public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
 -    email: Col[Email] = pg.col(
 -        unique=True, comment="Primary contact email for booking confirmations."

@@ -1,7 +1,7 @@
 # Field Note 8 — Who's Actually Checked In? (Semi-Joins & Anti-Joins)
 
 <!-- dorm:hero -->
-**Field Notes · Design & Internals** · 🕛 Post-Launch · 18:45 · ⏱ 4 min read · 🥜🥜🥜◌◌
+**Queries, Joins & Hydration** · 🕛 Post-Launch · 18:45 · ⏱ 4 min read · 🥜🥜🥜◌◌
 
 `Select.semi_join()` · `Select.anti_join()` · `NULL-safe NOT EXISTS` · `Self-join Table.alias()` · `EXPLAIN Anti Join`
 
@@ -107,5 +107,5 @@ ORDER BY code ASC;
 
 | Previous | Next |
 | :--- | ---: |
-| [← 7 · Schema Guardrails & UniqueNulls](field_notes_schema_guardrails.md) | [9 · ASOF & k-NN Joins →](field_notes_asof_and_knn_joins.md) |
+| [← Search, JSONPath & DML](field_notes_search_json_and_dml.md) | [ASOF & k-NN Joins →](field_notes_asof_and_knn_joins.md) |
 <!-- /dorm:nav -->

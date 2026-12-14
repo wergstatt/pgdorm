@@ -311,7 +311,7 @@ All remaining symbols in `pgdorm.typing.__all__` are direct re-exports of public
 PG18_IMAGE = "postgres:18-alpine"
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Default Docker image tag used by `postgres_container(...)`.
@@ -497,7 +497,7 @@ def make_db_fixtures(
 ) -> dict[str, object]: ...
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 3-line `conftest.py` helper returning xdist-safe `pg_dsn`, `pg_template`, and per-test `db` pytest fixtures for a `pg.Registry` or table sequence.
@@ -586,7 +586,7 @@ class TemplateDatabase:
     ) -> AsyncGenerator[TestDB]: ...
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Session-scoped async context manager that creates a dedicated template database, runs `tables` (`create_all`) and `setup(pool)` once, and exposes `async with tpl.clone() as db:` to provision fast per-test isolated `TestDB` clones over native wire DDL (`CREATE DATABASE ... TEMPLATE ...`) with automatic per-test schema fallback on `InsufficientPrivilegeError` (`42501`) and teardown connection-leak checks (`check_leaks`, `strict_leaks`, `keep_on_failure`).
@@ -598,7 +598,7 @@ Session-scoped async context manager that creates a dedicated template database,
 class TestDB(Pool): ...
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Test-scoped `Pool` subclass pinned to an isolated PostgreSQL schema (`search_path=schema`).
@@ -618,7 +618,7 @@ def assert_compiles(
 ) -> CompiledQuery: ...
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Compile `stmt` without a database connection and assert exact canonical SQL plus optional `param_types`, `cacheable`, and `requires_pg19` metadata.
@@ -634,7 +634,7 @@ def compile(
 ) -> CompiledQuery: ...
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Re-export of `pgdorm.compile` for pure-unit compilation tests.
@@ -646,7 +646,7 @@ Re-export of `pgdorm.compile` for pure-unit compilation tests.
 def make_syrupy_extension() -> type[_SnapshotExtensionProto]: ...
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Build a `syrupy` `AmberSnapshotExtension` subclass that deterministically serializes `Table`, `Range`, `Enum`, `UUID`, `datetime`, `ExplainPlan`, and `Trace` values and strips ephemeral schema prefixes.
@@ -658,7 +658,7 @@ Build a `syrupy` `AmberSnapshotExtension` subclass that deterministically serial
 def normalize_sql_for_docs(sql: str) -> str: ...
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Strip ephemeral per-test schema prefixes (`"t_<hex>".` and `"dorm_ro_...".`) from compiled SQL for stable snapshots and documentation.
@@ -677,7 +677,7 @@ def postgres_container(
 ) -> PostgresContainer: ...
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Construct a configured `testcontainers` PostgreSQL container (`driver=None`, defaulting to `PG18_IMAGE`).
@@ -715,7 +715,7 @@ async def isolated_db(
 ) -> AsyncGenerator[TestDB]: ...
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Per-test async context manager that provisions an isolated `TestDB` database (optionally from `template=`, with automatic schema fallback when `CREATE DATABASE` is restricted), runs `tables`/`setup`, checks for leaked connections on exit (`check_leaks=True`), and tears down the database unless `keep_on_failure=True`.
@@ -731,7 +731,7 @@ async def reset_tables(
 ) -> list[str]: ...
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Delete all rows from `tables` in reverse foreign-key and CTI dependency order inside a single 1-RTT transaction pipeline (skipping `View`, `TypeTable`, `read_only=True`, and `exclude=` tables, and nulling nullable self-FKs first). Returns the list of cleared table names.
@@ -747,7 +747,7 @@ def sql_coverage(
 ) -> Generator[SqlCoverageRecorder]: ...
 ```
 
-Used in: [Ch. 20 — Moby's Test Lab](../story/20_testing_your_app.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+Used in: [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md) · [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Context manager that activates structural SQL AST branch coverage for queries executed inside the block, optionally filtered by `sources` or including internal ORM queries (`include_internal=True`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).

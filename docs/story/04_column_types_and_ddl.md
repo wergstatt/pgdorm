@@ -1,7 +1,7 @@
 # Chapter 4 — A Mammoth at the Kiosk
 
 <!-- dorm:hero -->
-**Foundation · Chapter 4** · 🕛 Night 1 · 02:30 · ⏱ 10 min read · 🥜🥜◌◌◌
+**Act I · Chapter 4** · 🕛 Night 1 · 02:30 · ⏱ 10 min read · 🥜🥜◌◌◌
 
 `TypeTable` · `TypeDecorator` · `uuidv7()` · `VIRTUAL columns` · `Jsonb[T]` · `partial indexes`
 
@@ -126,7 +126,7 @@ Room 302 is closed for floor reinforcement. The `Room` table declares a **partia
 <!-- dorm:schema Room -->
 ```python title="examples/schema/ · Room"
 class Room(OpsTable):
-    room_id: Col[int] = pg.pk(default=pg.identity())
+    room_id: Col[int] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
     floor: Col[pg.Int2]
@@ -336,5 +336,5 @@ ORDER BY number ASC;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 3 · The 01:00 Herd](03_bulk_insert_and_upsert.md) | [Path 1 · Schema Evolution & Migrations →](../migrations/index.md) |
+| [← Chapter 3 · The 01:00 Herd](03_bulk_insert_and_upsert.md) | [Act II · Relational Modeling, Concurrency & Queues →](act2/index.md) |
 <!-- /dorm:nav -->

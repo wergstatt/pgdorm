@@ -602,7 +602,7 @@ Strict `StrEnum` option namespaces exposed as `pgm.enums.*` and re-exported as t
 import pgdorm.migrate.enums as enums  # noqa: PLR0402
 ```
 
-Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
 <!-- /dorm:sig -->
 
 Submodule namespace holding all migration `StrEnum` option types (`pgm.enums.*`), including `MigrationFormat` (`JSON` / `PYTHON`) for `pgdorm migration render --format`.

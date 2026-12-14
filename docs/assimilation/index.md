@@ -169,5 +169,5 @@ async def apply_adoption(
 
 | Previous | Next |
 | :--- | ---: |
-| [← FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md) | [Framework Differences →](differences.md) |
+| [← Package & Wheel Footprint](../benchmarks/package-footprint.md) | [Framework Differences →](differences.md) |
 <!-- /dorm:nav -->

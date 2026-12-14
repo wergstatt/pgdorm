@@ -1,7 +1,7 @@
 # Chapter 20 — Moby's Test Lab
 
 <!-- dorm:hero -->
-**Path 5 · Chapter 20** · 🕛 Launch Day · 18:00 · ⏱ 13 min read · 🥜🥜◌◌◌
+**SQL Branch Coverage & Testing** · 🕛 Launch Day · 18:00 · ⏱ 13 min read · 🥜🥜◌◌◌
 
 `pool.trace()` · `tr.rtts` · `assert_uses_index()` · `compile()` · `to_svg_erd()`
 
@@ -376,5 +376,5 @@ FROM desk.guest;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 18 · The Booking Desk API](18_web_api_and_telemetry.md) | [Epilogue →](epilogue.md) |
+| [← SQL Branch Coverage](../guide/sql-branch-coverage.md) | [Story Map →](index.md) |
 <!-- /dorm:nav -->

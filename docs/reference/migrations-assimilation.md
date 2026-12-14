@@ -206,7 +206,7 @@ class ScaffoldMode(StrEnum):
     ASSIMILATE = "assimilate"
 ```
 
-Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
 <!-- /dorm:sig -->
 
 Model scaffolding mode (`pgm.enums.ScaffoldMode`).
@@ -304,7 +304,7 @@ async def audit_schema(
 ) -> OnboardingReport: ...
 ```
 
-Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
 <!-- /dorm:sig -->
 
 Inspect a live PostgreSQL schema and return a full assimilation readiness report.
@@ -436,7 +436,7 @@ async def scaffold_from_db(
 ) -> ScaffoldResult: ...
 ```
 
-Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
+Used in: [Renovations Ch. 8 — Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) · [Legacy Assimilation](../story/field_notes_legacy_assimilation.md)
 <!-- /dorm:sig -->
 
 Introspect live PostgreSQL and scaffold assimilated `pgdorm` models plus an `AdoptionMap`.
