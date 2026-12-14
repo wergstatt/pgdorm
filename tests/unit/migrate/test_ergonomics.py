@@ -56,6 +56,12 @@ async def test_cli_init_new_offline_plan_render_and_renames(
     assert await pgm.run_cli(["init", "--package", "mydorm", "--dir", str(tmp_path)]) == 0
     assert (tmp_path / "pyproject.toml").is_file()
     assert (tmp_path / "mydorm" / "db.py").is_file()
+    models_src = (tmp_path / "mydorm" / "models.py").read_text(encoding="utf-8")
+    db_src = (tmp_path / "mydorm" / "db.py").read_text(encoding="utf-8")
+    assert "pg.pk()" in models_src
+    assert "default=pg.identity()" not in models_src
+    assert "SCHEMA = pg.Registry(Region, Dormitory)" in models_src
+    assert "pgm.MigrationApp(\n    SCHEMA," in db_src
     assert await pgm.run_cli(["init", "--package", "mydorm", "--dir", str(tmp_path)]) == 0
     assert "Nothing to create" in capsys.readouterr().out
 
@@ -184,13 +190,13 @@ async def test_cli_init_new_offline_plan_render_and_renames(
         "import pgdorm as pg\n"
         "from pgdorm import Col\n\n\n"
         'class Region(pg.Table, schema="public"):\n'
-        "    region_id: Col[int] = pg.pk(default=pg.identity())\n"
+        "    region_id: Col[int] = pg.pk()\n"
         "    code: Col[str] = pg.col(unique=True)\n"
         "    label: Col[str]\n\n\n"
         'class Hostel(pg.Table, schema="public"):\n'
-        "    hostel_id: Col[int] = pg.pk(default=pg.identity())\n"
+        "    hostel_id: Col[int] = pg.pk()\n"
         "    name: Col[str]\n\n\n"
-        "TABLES: tuple[type[pg.Table], ...] = (Region, Hostel)\n",
+        "SCHEMA = pg.Registry(Region, Hostel)\n",
         encoding="utf-8",
     )
     for name in list(sys.modules):

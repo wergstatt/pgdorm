@@ -9,7 +9,7 @@ from schema.ops import Room
 
 
 class DoorEvent(SecurityTable):
-    door_event_id: Col[int] = pg.pk(default=pg.identity())
+    door_event_id: Col[int] = pg.pk()
     scanned_at: Col[datetime] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.RESTRICT)
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.RESTRICT)
@@ -28,7 +28,7 @@ class DoorEvent(SecurityTable):
 class SecurityShift(SecurityTable):
     """A security-desk shift; once `closed_at` is set, desk logs cannot cite its `shift_code`."""
 
-    security_shift_id: Col[int] = pg.pk(default=pg.identity())
+    security_shift_id: Col[int] = pg.pk()
     shift_code: Col[Code] = pg.col(unique=True)
     closed_at: Col[datetime | None] = pg.col(default=None)
 
@@ -69,7 +69,7 @@ class SecurityDeskLog(SecurityTable, abstract=True):
 
 
 class SecurityAlert(SecurityDeskLog):
-    security_alert_id: Col[int] = pg.pk(default=pg.identity())
+    security_alert_id: Col[int] = pg.pk()
     wing: Col[Code] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     message: Col[str]
@@ -80,7 +80,7 @@ class SecurityAlert(SecurityDeskLog):
 
 
 class KeycardIssue(SecurityDeskLog):
-    keycard_issue_id: Col[int] = pg.pk(default=pg.identity())
+    keycard_issue_id: Col[int] = pg.pk()
     guest_id: Col[int] = pg.pk()
     badge_code: Col[str]
 

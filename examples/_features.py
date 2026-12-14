@@ -86,5 +86,9 @@ FEATURES: frozendict[str, FeatureOwner] = frozendict(
             column="closed_at",
             note="closed_shift_guard @pg.trigger_function on SecurityDeskLog",
         ),
+        "unlogged_table": FeatureOwner(
+            table="RoomAvailability",
+            note="OpsTable with unlogged=True ephemeral availability cache",
+        ),
     }
 )

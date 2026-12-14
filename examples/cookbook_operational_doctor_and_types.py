@@ -7,7 +7,7 @@ from typing import Annotated
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
-from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room
+from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room, RoomAvailability
 
 SCHEMA = "ex_cookbook_operational_doctor_and_types"
 
@@ -29,14 +29,14 @@ type MacAddr = Annotated[str, pg.CustomType(pg_type="macaddr")]
 
 
 class DoorGateway(pg.Table, schema="ops"):
-    door_gateway_id: pg.Col[int] = pg.pk(default=pg.identity())
+    door_gateway_id: pg.Col[int] = pg.pk()
     dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     badge_code: pg.Col[BadgeCode] = pg.col(unique=True)
     mac_address: pg.Col[MacAddr]
 
 
 class GatewaySubnet(pg.Table, schema="ops"):
-    gateway_subnet_id: pg.Col[int] = pg.pk(default=pg.identity())
+    gateway_subnet_id: pg.Col[int] = pg.pk()
     host_ip: pg.Col[pg.Inet]
     subnet: pg.Col[pg.Cidr]
     active_window: pg.Col[pg.Range[date]]
@@ -74,6 +74,26 @@ async def verify_custom_types_and_registry(pool: pg.Pool, dorm: Dormitory) -> No
     )
     print(f"gateway hydrated: code={gw.badge_code!r} mac={gw.mac_address!r}")
     # => gateway hydrated: code='LIS-GATE-01' mac='08:00:2b:01:02:03'
+
+
+async def cache_room_availability(pool: pg.Pool, rooms: list[Room]) -> None:
+    # Store and query an unlogged RoomAvailability cache entry without WAL overhead.
+    assert RoomAvailability.__pg_unlogged__ is True
+    slot = await pool.one(
+        pg.insert(RoomAvailability)
+        .values(RoomAvailability(room_id=rooms[0].room_id, available_on=date(2026, 7, 1)))
+        .returning(RoomAvailability)
+    )
+    cached = await pool.one(
+        pg.select(RoomAvailability).where(
+            RoomAvailability.room_availability_id == slot.room_availability_id
+        )
+    )
+    print(
+        f"unlogged cache: room={rooms[0].number} on={cached.available_on} "
+        f"available={cached.is_available}"
+    )
+    # => unlogged cache: room=101 on=2026-07-01 available=True
 
 
 async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> None:
@@ -124,15 +144,17 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
     assert "<<" in pg.compile(subnet_q).sql
 
 
-async def setup(pool: pg.Pool) -> Dormitory:
-    await pool.create_all(*ACT1_TABLES, DoorGateway)
-    lisbon, _, _ = await seed_lisbon_dorm(pool)
-    return lisbon
+async def setup(pool: pg.Pool) -> tuple[Dormitory, list[Room]]:
+    await pool.create_all(*ACT1_TABLES, DoorGateway, RoomAvailability)
+    lisbon, rooms, _ = await seed_lisbon_dorm(pool)
+    return lisbon, rooms
 
 
-async def run(pool: pg.Pool, dorm: Dormitory) -> None:
+async def run(pool: pg.Pool, seed: tuple[Dormitory, list[Room]]) -> None:
+    dorm, rooms = seed
     await run_production_doctor(pool)
     await verify_custom_types_and_registry(pool, dorm)
+    await cache_room_availability(pool, rooms)
     await demonstrate_typed_error_contracts(pool, dorm)
 
 
@@ -141,8 +163,8 @@ async def main() -> None:
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
         await pool.create_schema(SCHEMA)
-        dorm = await setup(pool)
-        await run(pool, dorm)
+        seed = await setup(pool)
+        await run(pool, seed)
     finally:
         await pool.close()
 

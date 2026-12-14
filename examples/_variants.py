@@ -57,7 +57,7 @@ class RenovationStep:
 
 class Step1:
     class Dormitory(pg.Table, schema="core"):
-        dormitory_id: Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: Col[int] = pg.pk()
         region_id: Col[int | None] = pg.fk(
             Region, on_delete=pg.enums.OnDelete.SET_NULL, default=None
         )
@@ -75,7 +75,7 @@ class Step1:
 
 class Step2:
     class Room(pg.Table, schema="ops"):
-        room_id: Col[int] = pg.pk(default=pg.identity())
+        room_id: Col[int] = pg.pk()
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         number: Col[Code]
         floor: Col[pg.Int2]
@@ -106,7 +106,7 @@ class Step2:
 
 class Step3:
     class Guest(pg.Table, schema="desk"):
-        guest_id: Col[int] = pg.pk(default=pg.identity())
+        guest_id: Col[int] = pg.pk()
         public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: Col[Email] = pg.col(unique=True)
         first_name: Col[str]
@@ -140,7 +140,7 @@ class Step3:
 
 class Step4:
     class Guest(pg.Table, schema="desk"):
-        guest_id: Col[int] = pg.pk(default=pg.identity())
+        guest_id: Col[int] = pg.pk()
         public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: Col[Email] = pg.col(unique=True)
         first_name: Col[str]
@@ -174,7 +174,7 @@ class Step4:
 
 class Step5:
     class Guest(pg.Table, schema="desk"):
-        guest_id: Col[int] = pg.pk(default=pg.identity())
+        guest_id: Col[int] = pg.pk()
         public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
         email: Col[Email] = pg.col(unique=True)
         first_name: Col[str]
@@ -207,7 +207,7 @@ class Step5:
             )
 
     class Booking(pg.Table, schema="desk"):
-        booking_id: Col[int] = pg.pk(default=pg.identity())
+        booking_id: Col[int] = pg.pk()
         dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
         primary_guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.RESTRICT)
         booking_status_type_id: Col[BookingStatus] = pg.col(default=BookingStatus.CONFIRMED)
