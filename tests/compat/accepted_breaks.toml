@@ -6,8 +6,3 @@
 [api]
 
 [examples]
-"analytics_revenue_report.py" = "v0.115.0 example uses retired pg.col_ref() and Cte.col() replaced by AliasedExpr ordering and typed cte[key] indexing"
-"bulk_insert_and_upsert.py" = "v0.115.0 example uses retired Cte.col() replaced by typed cte[key] indexing"
-"cookbook_probing_complex_and_migration_sql.py" = "v0.115.0 example uses retired Cte.col() replaced by typed cte[key] indexing"
-"fts_jsonpath_and_dml.py" = "v0.115.0 example uses retired LateralSubquery.col(), Cte.col(), and WriteCte.col() replaced by typed subscript indexing"
-"hierarchy_regions_cte.py" = "v0.115.0 example uses retired pg.col_ref(), CteRef.col(), and Cte.col() replaced by typed cte[key], .search_col/.cycle_flag, and direct Col ordering"
