@@ -812,6 +812,7 @@ fn extract_func_branches(func: &FuncExpr, guards: &[ProbeBool], ctx: &mut Extrac
 fn extract_coalesce_branches(args: &[Expr], guards: &[ProbeBool], ctx: &mut ExtractCtx<'_, '_>) {
     let decision_id = ctx.catalog.next_decision_id();
     let mut prior_nulls = guards.to_vec();
+    let mut all_nullable = true;
     for (i, arg) in args.iter().enumerate() {
         let frag = render_expr_fragment(arg, ctx.qualify);
         ctx.catalog.push_sql(
@@ -823,10 +824,14 @@ fn extract_coalesce_branches(args: &[Expr], guards: &[ProbeBool], ctx: &mut Extr
             ProbeBool::guarded(&prior_nulls, ProbeBool::IsNotNull(arg.clone())),
         );
         extract_expr_branches(arg, &prior_nulls, ctx);
+        if !expr_can_be_null(arg, ctx.env) {
+            all_nullable = false;
+            break;
+        }
         prior_nulls.push(ProbeBool::IsNull(arg.clone()));
     }
-    if let Some(last) = args.last() {
-        if args.iter().all(|a| expr_can_be_null(a, ctx.env)) {
+    if all_nullable {
+        if let Some(last) = args.last() {
             let frag = render_expr_fragment(last, ctx.qualify);
             ctx.catalog.push_sql(
                 &mut ctx.stage.probes,

@@ -2816,7 +2816,7 @@ fn golden_sqlfpc_upgrades_and_soundness_fixes() {
     let uq_sql = &p_uq.probe_query.as_ref().unwrap().sql;
     assert_eq!(uq_sql.matches("_cov_agg_anchor").count(), 2);
 
-    // 2) COALESCE with middle NOT NULL column omits impossible `all_null`, and shares one decision_id.
+    // 2) COALESCE with middle NOT NULL column stops after `arg[1]`, omits unreachable `arg[2]` and `all_null`, and shares one decision_id.
     let mut co_mid = base_select("room");
     co_mid.items = vec![SelectItem::Expr {
         expr: func(
@@ -2831,7 +2831,7 @@ fn golden_sqlfpc_upgrades_and_soundness_fixes() {
     }];
     let p_co = compile_coverage_probe(&QueryAst::Select(Box::new(co_mid)), &schema).unwrap();
     assert!(!p_co.branches.iter().any(|b| b.outcome == "all_null"));
-    assert_eq!(p_co.branches.len(), 3);
+    assert_eq!(p_co.branches.len(), 2);
     assert!(p_co.branches.iter().all(|b| b.decision_id == 0));
 
     // 3) WHERE NOT (a > 0 AND b = 'vip') unwraps Expr::Not -> emits WhereClause + guarded predicates.
@@ -5194,5 +5194,110 @@ fn correlated_subquery_and_like_escape_probe_edge_cases() {
     assert!(
         lim_sql.matches("WITH _lim AS").count() >= 2,
         "expected lateral-scoped WITH _lim in both laterals:\n{lim_sql}"
+    );
+}
+
+#[test]
+fn coalesce_stops_after_non_null_argument() {
+    let schema = dorm_schema();
+    let txt_p = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+
+    // 1) Leading NOT NULL column (`dorm.room.name`) stops immediately: emits only `arg[0]`
+    //    and skips both unreachable `arg[1]` and any nested branches inside the fallback.
+    let unreachable_case = Expr::Case {
+        whens: vec![(col(Some("room"), "notes"), txt_p("flagged"))],
+        else_expr: Some(Box::new(txt_p("fallback"))),
+    };
+    let mut non_null_first = base_select("room");
+    non_null_first.items = vec![SelectItem::Expr {
+        expr: func(
+            "coalesce",
+            vec![col(Some("room"), "name"), unreachable_case],
+        ),
+        alias: Some("label".into()),
+    }];
+    let p_nn =
+        compile_coverage_probe(&QueryAst::Select(Box::new(non_null_first)), &schema).unwrap();
+    let outcomes_nn: Vec<(SqlBranchKind, &str)> = p_nn
+        .branches
+        .iter()
+        .map(|b| (b.kind, b.outcome.as_str()))
+        .collect();
+    assert_eq!(outcomes_nn, vec![(SqlBranchKind::CoalesceArg, "arg[0]")]);
+
+    // 2) Nullable first arg + NOT NULL fallback parameter probes `arg[0]` and `arg[1]` (no `all_null`).
+    let mut nullable_first = base_select("room");
+    nullable_first.items = vec![SelectItem::Expr {
+        expr: func("coalesce", vec![col(Some("room"), "notes"), txt_p("none")]),
+        alias: Some("note".into()),
+    }];
+    let p_null =
+        compile_coverage_probe(&QueryAst::Select(Box::new(nullable_first)), &schema).unwrap();
+    let outcomes_null: Vec<(SqlBranchKind, &str)> = p_null
+        .branches
+        .iter()
+        .map(|b| (b.kind, b.outcome.as_str()))
+        .collect();
+    assert_eq!(
+        outcomes_null,
+        vec![
+            (SqlBranchKind::CoalesceArg, "arg[0]"),
+            (SqlBranchKind::CoalesceArg, "arg[1]"),
+        ]
+    );
+
+    // 3) Nullable arg[0] + NOT NULL arg[1] (`room.name`) + trailing fallback stops at `arg[1]`.
+    let mut middle_non_null = base_select("room");
+    middle_non_null.items = vec![SelectItem::Expr {
+        expr: func(
+            "coalesce",
+            vec![
+                col(Some("room"), "notes"),
+                col(Some("room"), "name"),
+                txt_p("unreachable"),
+            ],
+        ),
+        alias: Some("display".into()),
+    }];
+    let p_mid =
+        compile_coverage_probe(&QueryAst::Select(Box::new(middle_non_null)), &schema).unwrap();
+    let outcomes_mid: Vec<(SqlBranchKind, &str)> = p_mid
+        .branches
+        .iter()
+        .map(|b| (b.kind, b.outcome.as_str()))
+        .collect();
+    assert_eq!(
+        outcomes_mid,
+        vec![
+            (SqlBranchKind::CoalesceArg, "arg[0]"),
+            (SqlBranchKind::CoalesceArg, "arg[1]"),
+        ]
+    );
+
+    // 4) All-nullable arguments still emit `arg[0]`, `arg[1]`, and `all_null`.
+    let mut all_nullable = base_select("room");
+    all_nullable.items = vec![SelectItem::Expr {
+        expr: func(
+            "coalesce",
+            vec![col(Some("room"), "nickname"), col(Some("room"), "notes")],
+        ),
+        alias: Some("opt_label".into()),
+    }];
+    let p_all = compile_coverage_probe(&QueryAst::Select(Box::new(all_nullable)), &schema).unwrap();
+    let outcomes_all: Vec<(SqlBranchKind, &str)> = p_all
+        .branches
+        .iter()
+        .map(|b| (b.kind, b.outcome.as_str()))
+        .collect();
+    assert_eq!(
+        outcomes_all,
+        vec![
+            (SqlBranchKind::CoalesceArg, "arg[0]"),
+            (SqlBranchKind::CoalesceArg, "arg[1]"),
+            (SqlBranchKind::CoalesceArg, "all_null"),
+        ]
     );
 }
