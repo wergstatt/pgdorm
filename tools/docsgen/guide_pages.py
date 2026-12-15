@@ -100,8 +100,8 @@ TESTING_GUIDE_PAGES: tuple[Page, ...] = (
     ),
     Page(
         path="story/20_testing_your_app.md",
-        title="Moby's Test Lab — Testing Your App",
-        nav="Moby's Test Lab",
+        title="Testing Your App",
+        nav="Testing Your App",
         kind="guide",
         section="Feature Guides",
         group="SQL Branch Coverage & Testing",

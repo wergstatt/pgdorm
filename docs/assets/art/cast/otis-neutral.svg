@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Otis (neutral)">
+<defs><clipPath id="otis-neutral-clip"><circle cx="64" cy="64" r="60"/></clipPath></defs>
+<circle cx="64" cy="64" r="60" fill="#ffe3d3"/>
+<g clip-path="url(#otis-neutral-clip)">
+<path d="M18 132 C22 102 42 94 64 94 C86 94 106 102 110 132 Z" fill="#394156" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M50 95 L64 110 L78 95" fill="none" stroke="#d97736"
+      stroke-width="4" stroke-linecap="round"/>
+<circle cx="38" cy="34" r="9" fill="#8b829e" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="90" cy="34" r="9" fill="#8b829e" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="38" cy="34" r="4.5" fill="#e8a8b8"/>
+<circle cx="90" cy="34" r="4.5" fill="#e8a8b8"/>
+<ellipse cx="64" cy="54" rx="28" ry="24" fill="#8b829e" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M38 30 L90 30" stroke="#474157" stroke-width="4" stroke-linecap="round"/>
+<circle cx="53" cy="28" r="6.5" fill="#ffe49e" stroke="#c86d28" stroke-width="3"/>
+<circle cx="75" cy="28" r="6.5" fill="#ffe49e" stroke="#c86d28" stroke-width="3"/>
+<path d="M59.5 28 L68.5 28" stroke="#c86d28" stroke-width="3"/>
+<ellipse cx="64" cy="77" rx="34" ry="21" fill="#a79eba" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="52" cy="69" rx="4.2" ry="2.8" fill="#4b435c" transform="rotate(-15 52 69)"/>
+<ellipse cx="76" cy="69" rx="4.2" ry="2.8" fill="#4b435c" transform="rotate(15 76 69)"/>
+<circle cx="49" cy="49" r="3.5" fill="#141827"/><circle cx="50.225" cy="47.6" r="1.2249999999999999" fill="#ffffff"/><circle cx="79" cy="49" r="3.5" fill="#141827"/><circle cx="80.225" cy="47.6" r="1.2249999999999999" fill="#ffffff"/><path d="M58.05 83 Q64 87 69.95 83" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/></g>
+<circle cx="64" cy="64" r="60" fill="none" stroke="#141827" stroke-width="3"/>
+</svg>

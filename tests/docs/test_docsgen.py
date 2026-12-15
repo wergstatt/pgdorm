@@ -94,28 +94,28 @@ def test_comics_parse_validate_inline_md_and_html() -> None:
 
 
 def test_callouts_classify_and_convert() -> None:
-    assert callouts.classify("TIP", "🦀 Ferris' basement: wire") == (
-        "ferris",
+    assert callouts.classify("TIP", "🦛 Otis's basement: wire") == (
+        "otis",
         True,
-        "Ferris' basement: wire",
+        "Otis's basement: wire",
     )
-    assert callouts.classify("WARNING", "🐼 The Panda's plan") == (
-        "panda",
+    assert callouts.classify("WARNING", "🦒 Gerald's plan") == (
+        "gerald",
         False,
-        "The Panda's plan",
+        "Gerald's plan",
     )
     assert callouts.classify("IMPORTANT", "Plain title") == ("info", False, "Plain title")
 
     md = (
         "> [!TIP]\n"
-        "> **🦀 Ferris' basement: RTT**\n"
+        "> **🦛 Otis's basement: RTT**\n"
         ">\n"
         "> One `Sync` per flush.\n\n"
         "> [!NOTE]\n"
         "> Plain note body.\n"
     )
     converted = callouts.to_admonitions(md)
-    assert '??? ferris "Ferris\' basement: RTT"' in converted
+    assert '??? otis "Otis\'s basement: RTT"' in converted
     assert "    One `Sync` per flush." in converted
     assert "!!! note\n\n    Plain note body." in converted
 
@@ -241,6 +241,13 @@ def test_story_registry_and_cast_invariants() -> None:
     assert next_p == chs[1]
 
     assert character("Jumbo Kalahari") is not None
+    assert character("Otis") is not None
+    assert character("Otis the Hippo") is not None
+    assert character("Gerald") is not None
+    assert character("Legacy Gerald") is not None
+    assert character("Ferris") is None
+    assert character("Panda") is None
+    assert character("Moby") is None
     assert character("unknown_person") is None
     avatars = art.avatar_files()
     assert len(avatars) == sum(len(c.expressions) for c in CAST)
@@ -286,6 +293,14 @@ def test_lint_catches_markdown_and_svg_defects(tmp_path: Path) -> None:
 
     # Token contrast lint catches low-contrast custom pairs and passes on repo tokens.css
     assert lint.check_token_contrast() == []
+
+    # OpenGraph social-card.png is explicitly allowlisted; other rasters remain forbidden.
+    brand_dir = docs_root / "assets" / "art" / "brand"
+    brand_dir.mkdir(parents=True)
+    (brand_dir / "social-card.png").write_bytes(b"\x89PNG")
+    assert lint.check_no_rasters(docs_root) == []
+    (brand_dir / "stray.png").write_bytes(b"\x89PNG")
+    assert any("stray.png" in e for e in lint.check_no_rasters(docs_root))
     bad_css = tmp_path / "tokens.css"
     bad_css.write_text(
         '[data-md-color-scheme="default"] { --dorm-ink: #cccccc; --dorm-paper: #ffffff; }\n'

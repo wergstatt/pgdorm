@@ -203,7 +203,7 @@
   --dorm-d-line: var(--dorm-line);
   --dorm-d-primary: var(--dorm-primary);
   --dorm-d-ok: var(--dorm-ok);
-  --dorm-d-bad: var(--dorm-panda);
+  --dorm-d-bad: var(--dorm-gerald);
   --dorm-d-rust: var(--dorm-rust);
   --dorm-d-on-accent: #ffffff;
 }
@@ -305,7 +305,7 @@
   background: var(--dorm-rust);
 }
 .md-typeset .dorm-tile--danger::before {
-  background: var(--dorm-panda);
+  background: var(--dorm-gerald);
 }
 .md-typeset .dorm-tile:hover,
 .md-typeset .dorm-tile:focus-within {
@@ -374,8 +374,8 @@
   color: var(--dorm-rust);
 }
 .md-typeset .dorm-pill--danger {
-  background: var(--dorm-panda-soft);
-  color: var(--dorm-panda);
+  background: var(--dorm-gerald-soft);
+  color: var(--dorm-gerald);
 }
 .md-typeset .dorm-pill--muted {
   background: var(--dorm-code-chip);

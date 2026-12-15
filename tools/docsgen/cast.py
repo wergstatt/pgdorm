@@ -68,31 +68,34 @@ CAST: tuple[Character, ...] = (
         expressions=("neutral",),
     ),
     Character(
-        key="ferris",
-        name="Ferris",
-        emoji="🦀",
-        role="Ferris the Rust Crab, who lives in the humming basement server room",
-        represents="pgdorm's Rust core and PostgreSQL wire protocol",
-        voice="Precise, nerdy, speaks in round trips and protocol messages. Secretly proud.",
-        aliases=("Ferris the Crab",),
+        key="otis",
+        name="Otis",
+        emoji="🦛",
+        role=(
+            "Otis the Hippo, who runs the humming basement boiler, "
+            "wire pipes, and isolated test tanks"
+        ),
+        represents="pgdorm's Rust binary wire core, pipelining, and isolated test databases",
+        voice=(
+            "Calm, precise, speaks in round trips and protocol frames. "
+            "Brings disposable PostgreSQL test tanks like others bring snacks."
+        ),
+        aliases=("Otis the Hippo",),
     ),
     Character(
-        key="panda",
-        name="Panda",
-        emoji="🐼",
-        role="A cheerful Giant Panda from Legacy Finance who loves CSV exports",
-        represents="Naive patterns we all wrote once (never a real product)",
-        voice="Well-meaning, always has a plan, the plan always involves a for-loop.",
-        aliases=("The Panda", "Legacy Panda"),
-    ),
-    Character(
-        key="moby",
-        name="Moby",
-        emoji="🐳",
-        role="Moby the Whale, who ships a fresh PostgreSQL in a container on request",
-        represents="Docker and testcontainers",
-        voice="Calm, enormous, unbothered. Brings disposable databases like others bring snacks.",
-        aliases=("Moby the Whale",),
+        key="gerald",
+        name="Gerald",
+        emoji="🦒",
+        role=(
+            "Gerald the Giraffe from Head-Office Legacy Finance, "
+            "who loves CSV exports and spreadsheet macros"
+        ),
+        represents="Well-meaning naive patterns we all wrote once",
+        voice=(
+            "Enthusiastic, head in the clouds, always has a plan, "
+            "and the plan always involves a for-loop."
+        ),
+        aliases=("Gerald the Giraffe", "Legacy Gerald"),
     ),
     Character(
         key="rocco",
