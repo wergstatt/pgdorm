@@ -11,9 +11,9 @@
 <!-- dorm:comic scene=basement -->
 > *Post-Launch, 15:10. A neon sticky note from Management is slapped onto the lobby monitor: "Peak check-in! Launch `SUITE` and retire `POD` before the 16:00 herd arrives."*
 >
-> **👩‍💻 Maya (worried):** Ferris, if `room_category` were a PostgreSQL `CREATE TYPE ... AS ENUM`, retiring `POD` at peak check-in would lock the entire table for a rewrite!
+> **👩‍💻 Maya (worried):** Otis, if `room_category` were a PostgreSQL `CREATE TYPE ... AS ENUM`, retiring `POD` at peak check-in would lock the entire table for a rewrite!
 >
-> **🦀 Ferris (smug):** Good thing it isn't. In `pgdorm`, every `pg.TypeTable` subclasses `IntEnum` directly and lives inside PostgreSQL as a strict 2-column `(room_category_type_id, code)` lookup table with `UNIQUE (code)` and an `ON DELETE RESTRICT` Foreign Key. Adding, renaming, and retiring are plain transactional DML — zero DDL locks, zero rewrites.
+> **🦛 Otis (smug):** Good thing it isn't. In `pgdorm`, every `pg.TypeTable` subclasses `IntEnum` directly and lives inside PostgreSQL as a strict 2-column `(room_category_type_id, code)` lookup table with `UNIQUE (code)` and an `ON DELETE RESTRICT` Foreign Key. Adding, renaming, and retiring are plain transactional DML — zero DDL locks, zero rewrites.
 >
 > **👩‍💻 Maya (happy):** Let's run the whole evolution live and compare it side-by-side against native `pg_enum`.
 
@@ -184,7 +184,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
 <!-- /dorm:code -->
 
 > [!TIP]
-> **🦀 Ferris' basement: Adopting existing PostgreSQL `ENUM`s**
+> **🦛 Otis's basement: Adopting existing PostgreSQL `ENUM`s**
 >
 > Inheriting a database that already uses `CREATE TYPE ... AS ENUM`? See [Adopting Existing Databases](../assimilation/index.md) and [Porting Existing Apps](../guide/porting-existing-apps.md) for how to keep legacy enum columns via `pg.CustomType(pg_type=...)` or migrate them cleanly to `pg.TypeTable` via expand-contract.
 

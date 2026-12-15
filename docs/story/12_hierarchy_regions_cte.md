@@ -13,9 +13,9 @@
 >
 > **📝 Management:** "Europe contains Iberia, Iberia contains Portugal and Spain, Portugal contains Lisbon Coast, Spain contains Madrid. Print the whole tree in depth-first order — and tell me which regions still need a dormitory!"
 >
-> **🐼 Panda (smug):** Easy! Query `Europe`, then in a recursive Python function query each child's children one level at a time. Hope nobody accidentally points a parent at its own child!
+> **🦒 Gerald (smug):** Easy! Query `Europe`, then in a recursive Python function query each child's children one level at a time. Hope nobody accidentally points a parent at its own child!
 >
-> **🦀 Ferris (smug):** One `WITH RECURSIVE` query walks the whole tree in **1 RTT**, sorts it depth-first, and catches cycles before they become infinite loops.
+> **🦛 Otis (smug):** One `WITH RECURSIVE` query walks the whole tree in **1 RTT**, sorts it depth-first, and catches cycles before they become infinite loops.
 
 ## The mission
 
@@ -26,7 +26,7 @@ Trees and hierarchies (`Region.parent_region_id → Region.region_id`) show up e
 3. **Set algebra:** find unhosted regions with `pg.except_(...)` and combine flagship hubs with `pg.union_all(...)`.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Recursive `async def fetch_children(region_id)` in Python: 1 round trip per node (or per level). Six regions = 7 round trips; a 500-region tree = 501 round trips — and one bad `parent_region_id` creates an infinite recursion that crashes the server with `RecursionError`.
 
@@ -224,7 +224,7 @@ ORDER BY order_col ASC;
 <!-- /dorm:sql -->
 
 > [!TIP]
-> **🦀 Ferris' basement: automatic parameter renumbering across CTEs and set operations**
+> **🦛 Otis's basement: automatic parameter renumbering across CTEs and set operations**
 >
 > When you compose subqueries with `pg.with_()`, `pg.union_all()`, `pg.intersect()`, or `pg.except_()`, each branch might carry its own `$1, $2` parameters. pgdorm's Rust compiler merges every branch into one unified bind list and renumbers placeholders deterministically (`$1`, `$2`, `$3`, …) before the query ever reaches PostgreSQL.
 

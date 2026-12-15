@@ -1,7 +1,7 @@
 # Chapter 7 — The Foreman's Toolkit (CLI & CI)
 
 <!-- dorm:hero -->
-**Renovations · Act III · Chapter 7** · 🕛 Year 2 · Autumn · 15:00 · ⏱ 7 min read · 🥜🥜◌◌◌
+**Renovations · Act III · Chapter 7** · 🕛 Year 2 · Autumn · 15:00 · ⏱ 6 min read · 🥜🥜◌◌◌
 
 `pgdorm doctor` · `plan / render / sync` · `pgdorm drift (exit 2)` · `--json & --pool-mode` · `ReadPool static guard`
 
@@ -9,13 +9,13 @@
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lab -->
-> *Year 2 · Autumn, 15:00. Moby's test lab is humming with fresh containers. Maya wants every deploy pipeline — and every AI coding agent — to drive migrations from a single deterministic CLI.*
+> *Year 2 · Autumn, 15:00. Otis's test lab is humming with fresh tanks. Maya wants every deploy pipeline — and every AI coding agent — to drive migrations from a single deterministic CLI.*
 >
-> **🐳 Moby (happy):** Give me a `[tool.pgdorm]` section in `pyproject.toml`, and CI will run `doctor`, `plan --json`, `migration upgrade`, and a `drift` alarm automatically on every commit!
+> **🦛 Otis (happy):** Give me a `[tool.pgdorm]` section in `pyproject.toml`, and CI will run `doctor`, `plan --json`, `migration upgrade`, and a `drift` alarm automatically on every commit!
 >
 > **👩‍💻 Maya (happy):** Wait — what exit code does `pgdorm drift` return when someone edits production behind our back?
 >
-> **🦀 Ferris (smug):** Exit code `2` — distinct from `0` (clean) and `1` (error), and every single subcommand speaks `--json`!
+> **🦛 Otis (smug):** Exit code `2` — distinct from `0` (clean) and `1` (error), and every single subcommand speaks `--json`!
 
 ## The mission
 
@@ -28,7 +28,7 @@ Interactive Python helpers are great inside scripts and tests, while production 
 5. lock out accidental `ReadPool` migrations at type-check time.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Parse human-formatted CLI output with brittle regexes in bash scripts, ignore exit codes, and discover three weeks after deploy that someone ran a manual `CREATE TABLE` in production.
 

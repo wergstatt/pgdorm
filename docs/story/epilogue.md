@@ -5,11 +5,11 @@
 >
 > **🐘 Jumbo (happy):** Splendid night's rest! Not a single double booking, my loyalty points updated immediately, and my suitcase arrived intact.
 >
-> **🦀 Ferris (happy):** Nineteen shifts, zero raw SQL strings, and look at `pg_stat_statements` — spotless.
+> **🦛 Otis (happy):** Nineteen shifts, zero raw SQL strings, and look at `pg_stat_statements` — spotless.
 >
 > **👩‍💻 Maya (happy):** Remember when the spreadsheet crashed under Bram? We've come a long way since 23:45.
 >
-> **🐼 Panda (happy):** Okay, okay — I deleted my `for`-loop script. Mostly.
+> **🦒 Gerald (happy):** Okay, okay — I deleted my `for`-loop script. Mostly.
 
 Nineteen chapters ago, Maya was handed a crashed spreadsheet and ninety seconds before Jumbo checked in. Look at everything you and Maya built across four acts on **PostgreSQL** and **pgdorm**:
 
@@ -20,7 +20,7 @@ Nineteen chapters ago, Maya was handed a crashed spreadsheet and ninety seconds 
 
 ## Where to go next
 
-- **Dive deeper with Feature Guides:** test every SQL branch with [SQL Branch Coverage](../guide/sql-branch-coverage.md) and [Moby's Test Lab](20_testing_your_app.md), or master [Zero-Downtime Migrations](../migrations/index.md).
+- **Dive deeper with Feature Guides:** test every SQL branch with [SQL Branch Coverage](../guide/sql-branch-coverage.md) and [Testing Your App](20_testing_your_app.md), or master [Zero-Downtime Migrations](../migrations/index.md).
 - **Jump back to any shift** using the [Story Map](index.md) or inspect the full data model in the [Schema Reference](schema_reference.md).
 - **Assimilating an existing database or comparing architectures?** Head to **Assimilation** for [Coming From Another ORM?](../guide/coming-from-other-orms.md) and [Unit of Work & Identity Map](field_notes_uow_and_identity_map.md).
 - **Look up any API or term** in the [Reference](../reference/index.md), [Glossary](../guide/glossary.md), or [Backstage](../backstage/index.md) (where every code block, `# =>` output, and SQL transcript is wired to live PostgreSQL tests).

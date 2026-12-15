@@ -13,9 +13,9 @@
 >
 > **👩‍💻 Maya (neutral):** Card payments need `card_last4`, bank transfers need an `iban`, vouchers need a `voucher_code`. Meanwhile cleaning tasks track towels and peanuts, while maintenance tracks welders and parts.
 >
-> **🐼 Panda (smug):** Easy! Add a `kind TEXT` column with `"card"`, `"Card"`, or `"CARD"`, make every subtype column nullable, and hope nobody inserts a `card` row with an `iban`!
+> **🦒 Gerald (smug):** Easy! Add a `kind TEXT` column with `"card"`, `"Card"`, or `"CARD"`, make every subtype column nullable, and hope nobody inserts a `card` row with an `iban`!
 >
-> **🦀 Ferris (smug):** Or forbid string discriminators completely and let PostgreSQL enforce which columns belong to which variant.
+> **🦛 Otis (smug):** Or forbid string discriminators completely and let PostgreSQL enforce which columns belong to which variant.
 
 ## The mission
 
@@ -27,7 +27,7 @@ Real domains are full of "one of several kinds" entities. PostgreSQL has two cla
 Both polymorphic tables use a **TypeTable integer discriminator** (`pg.discriminator(...)`) — never free-text strings.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > A `payment_type VARCHAR` discriminator plus twelve nullable columns with no constraints. Six months later, a bug writes `payment_type = 'credit_card'` with `voucher_code = 'FREE'` and `card_last4 = NULL`, and the nightly accounting job crashes at 02:00.
 
@@ -222,7 +222,7 @@ async def polymorphic_tasks_sti(pool: pg.Pool, rooms: list[Room]) -> None:
 - `pg.select(Task)` hydrates polymorphic `CleaningTask` / `MaintenanceTask` instances in a single query.
 
 > [!TIP]
-> **🦀 Ferris' basement: why string discriminators are forbidden**
+> **🦛 Otis's basement: why string discriminators are forbidden**
 >
 > In pgdorm, `pg.discriminator(...)` **must** point to a `TypeTable` primary key, and every `variant=` must be a member of its `IntEnum`. That gives you three wins at once: 4-byte integer storage instead of repeated strings, a real foreign key to a self-documenting lookup table, and compile-time safety against typos like `variant="crad"`.
 

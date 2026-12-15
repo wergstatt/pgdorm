@@ -5,7 +5,7 @@
 >
 > **👩‍💻 Maya (worried):** Every extra round trip feels like waiting for a ferry. Management wants city revenue digests, a region map, isolated Lisbon and Porto tenants, AND a million door scans by breakfast!
 >
-> **🦀 Ferris (smug):** Good. Scale makes bad queries honest. Time for keyset cursors, 1-RTT pipelines, SQL analytics, recursive trees, `pg_temp` `MERGE`, PgBouncer-safe RLS, and monthly partitioning.
+> **🦛 Otis (smug):** Good. Scale makes bad queries honest. Time for keyset cursors, 1-RTT pipelines, SQL analytics, recursive trees, `pg_temp` `MERGE`, PgBouncer-safe RLS, and monthly partitioning.
 
 **Month 2 to Month 6.** Everything worked on ten rows on localhost. Now real scale, real network latency, and multi-city operations arrive. In Act III you'll replace slow `OFFSET` pagination with index-backed keyset cursors, collapse whole transactions into a single network round trip, compute subtotals and top-N rankings inside PostgreSQL, traverse hierarchical region trees with typed recursive CTEs, ingest nightly feeds via `pg_temp` staging + `MERGE … RETURNING` in 1 RTT, isolate tenants behind PgBouncer with Row-Level Security, and partition door scans by month with proven pruning.
 

@@ -13,9 +13,9 @@
 >
 > **👩‍💻 Maya (worried):** One giant `door_event` table grows by a million rows every month. `DELETE FROM door_event WHERE scanned_at < ...` causes massive bloat, and June queries keep dragging through May's data.
 >
-> **🐼 Panda (smug):** Just keep everything in one table and run a big `DELETE` cron job on Sunday night! Wait… why did autovacuum freeze the lobby?
+> **🦒 Gerald (smug):** Just keep everything in one table and run a big `DELETE` cron job on Sunday night! Wait… why did autovacuum freeze the lobby?
 >
-> **🦀 Ferris (happy):** Declarative monthly range partitions. PostgreSQL routes every insert automatically, skips untouched months at query time, and retires old months by dropping one partition in milliseconds.
+> **🦛 Otis (happy):** Declarative monthly range partitions. PostgreSQL routes every insert automatically, skips untouched months at query time, and retires old months by dropping one partition in milliseconds.
 
 ## The mission
 
@@ -26,7 +26,7 @@ Time-series telemetry like `DoorEvent` begs for PostgreSQL's built-in declarativ
 3. prove with `pool.explain()` that querying June **prunes** May completely and scans only `door_event_2026_06`.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Dump every IoT event into one monolithic table forever, then run `DELETE FROM door_event WHERE scanned_at < now() - interval '90 days'`. That dirties gigabytes of heap and index pages, triggers endless `VACUUM` I/O, and still leaves bloated indexes behind.
 
@@ -173,7 +173,7 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
 - When May ages out next year, retiring a million rows is a single metadata-only `DROP TABLE door_event_2026_05` (or `DETACH PARTITION CONCURRENTLY`) — zero bloat, zero vacuum storm.
 
 > [!TIP]
-> **🦀 Ferris' basement: always use half-open `[start, end)` time bounds**
+> **🦛 Otis's basement: always use half-open `[start, end)` time bounds**
 >
 > Just like hotel stay dates in [Chapter 6](06_temporal_bookings.md), PostgreSQL range partitions are half-open: `FROM ('2026-06-01') TO ('2026-07-01')` includes `2026-06-01 00:00:00+00` and excludes `2026-07-01 00:00:00+00`. Writing `(scanned_at >= start) & (scanned_at < next_month)` matches the partition boundaries identically and never misses a microsecond at `23:59:59.999999`.
 

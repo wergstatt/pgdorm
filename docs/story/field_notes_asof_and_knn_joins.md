@@ -13,7 +13,7 @@
 >
 > **👩‍💻 Maya (neutral):** `ORDER BY ABS(quote.effective_at - booking.created_at)` breaks plain B-tree indexes, and `ABS()` doesn't even accept PostgreSQL `interval`s!
 >
-> **🦀 Ferris (smug):** `Select.asof_join()` emits a 1-seek `LATERAL ... ORDER BY ... DESC LIMIT 1`, and `Select.knn_join(k=2)` emits a 2-way B-tree `UNION ALL` lateral — **two** $O(k \log N)$ B-tree seeks, zero extensions, and `JoinLintError` refuses to compile if you forget the composite `(dormitory_id, effective_at)` index.
+> **🦛 Otis (smug):** `Select.asof_join()` emits a 1-seek `LATERAL ... ORDER BY ... DESC LIMIT 1`, and `Select.knn_join(k=2)` emits a 2-way B-tree `UNION ALL` lateral — **two** $O(k \log N)$ B-tree seeks, zero extensions, and `JoinLintError` refuses to compile if you forget the composite `(dormitory_id, effective_at)` index.
 
 ## 1. Index-Enforced `asof_join()` and `knn_join(k=...)`
 

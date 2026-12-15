@@ -15,7 +15,7 @@
 >
 > **🦏 Rocco (smug):** And every `front_desk_note` row needs Row-Level Security enabled in a tracked migration — not pasted manually in `psql`.
 >
-> **🦀 Ferris (happy):** `SyncTypeTable` runs at `LockMode.NONE`, self-FKs and `DEFERRABLE INITIALLY DEFERRED` FKs round-trip cleanly through `pg_constraint`, and `enable_rls` + `create_policy` are first-class `MigrationOp`s!
+> **🦛 Otis (happy):** `SyncTypeTable` runs at `LockMode.NONE`, self-FKs and `DEFERRABLE INITIALLY DEFERRED` FKs round-trip cleanly through `pg_constraint`, and `enable_rls` + `create_policy` are first-class `MigrationOp`s!
 
 ## The mission
 
@@ -27,7 +27,7 @@ Real PostgreSQL schemas go far beyond plain columns and single-table indexes. In
 4. **Partitioned tables**: sync and introspect `PartitionBy.range(...)` parent tables (`DoorEvent`) idempotently.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Use PostgreSQL `CREATE TYPE room_category AS ENUM (...)`, discover you can never remove an enum value without rewriting the table, and configure Row-Level Security by hand in production so staging and Lisbon silently disagree.
 
@@ -615,7 +615,7 @@ COMMIT;
 > [!NOTE]
 > **📝 Sticky note from Management**
 >
-> *"The estate is growing fast — now wire up `pyproject.toml`, the `pgdorm` CLI, `--json` plans for our coding agents, and CI drift alarms with Moby!"*
+> *"The estate is growing fast — now wire up `pyproject.toml`, the `pgdorm` CLI, `--json` plans for our coding agents, and CI drift alarms with Otis!"*
 
 <!-- dorm:nav -->
 ---

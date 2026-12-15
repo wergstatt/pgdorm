@@ -71,12 +71,12 @@ Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL
 | 19 | [Renovating While Open](19_online_migrations.md) | Schema changes planned into lock-friendly steps, applied while the lobby stays open. | `plan_migration()` `sync_schema()` `check_drift()` |
 <!-- /dorm:chapters -->
 
-And when the last shift ends, read the **[Epilogue — Sunrise Over the Tagus](epilogue.md)** — or dive straight into **Feature Guides** for [Zero-Downtime Migrations](../migrations/index.md), [SQL Branch Coverage](../guide/sql-branch-coverage.md), and [Moby's Test Lab](20_testing_your_app.md).
+And when the last shift ends, read the **[Epilogue — Sunrise Over the Tagus](epilogue.md)** — or dive straight into **Feature Guides** for [Zero-Downtime Migrations](../migrations/index.md), [SQL Branch Coverage](../guide/sql-branch-coverage.md), and [Testing Your App](20_testing_your_app.md).
 
 <!-- dorm:nav -->
 ---
 
 | Previous | Next |
 | :--- | ---: |
-| [← Moby's Test Lab](20_testing_your_app.md) | [Cast →](cast.md) |
+| [← Testing Your App](20_testing_your_app.md) | [Cast →](cast.md) |
 <!-- /dorm:nav -->

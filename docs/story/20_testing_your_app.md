@@ -1,4 +1,4 @@
-# Chapter 20 — Moby's Test Lab
+# Chapter 20 — Testing Your App
 
 <!-- dorm:hero -->
 **SQL Branch Coverage & Testing** · 🕛 Launch Day · 18:00 · ⏱ 13 min read · 🥜🥜◌◌◌
@@ -9,13 +9,13 @@
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lab -->
-> *Launch Day, 18:00. Down in the test lab, Moby the Whale floats happily beside a single PostgreSQL container serving four parallel pytest workers.*
+> *Launch Day, 18:00. Down in the test lab, Otis the Hippo leans happily beside a single PostgreSQL tank serving four parallel pytest workers.*
 >
-> **🐳 Moby (happy):** One container, one fresh `t_<hex>` schema per test! Real `COMMIT`s, real `SAVEPOINT`s, real connection pools — and zero tests stepping on each other.
+> **🦛 Otis (happy):** One container, one fresh `t_<hex>` schema per test! Real `COMMIT`s, real `SAVEPOINT`s, real connection pools — and zero tests stepping on each other.
 >
-> **🐼 Panda (smug):** Why test against real PostgreSQL? Just mock the database driver — or swap in SQLite for tests!
+> **🦒 Gerald (smug):** Why test against real PostgreSQL? Just mock the database driver — or swap in SQLite for tests!
 >
-> **👩‍💻 Maya (happy):** SQLite doesn't have `WITHOUT OVERLAPS`, `MERGE … RETURNING`, `SKIP LOCKED`, or `EXPLAIN` index plans. Moby gives us the real Elephant in under a second.
+> **👩‍💻 Maya (happy):** SQLite doesn't have `WITHOUT OVERLAPS`, `MERGE … RETURNING`, `SKIP LOCKED`, or `EXPLAIN` index plans. Otis gives us the real Elephant in under a second.
 
 ## The mission
 
@@ -28,7 +28,7 @@ Mocking your database hides every bug that matters: missing indexes, N+1 round t
 5. **Structural SQL AST branch coverage:** prove every SQL `WHERE`, `CASE`, `JOIN`, `ON CONFLICT`, and `MERGE` branch actually executed in PostgreSQL via `pytest --pgdorm-sql-cov` and `sql_coverage()` (see the [SQL Branch Coverage Guide](../guide/sql-branch-coverage.md)).
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Mock `pool.all()` to return fake dicts, or run tests against an in-memory toy database. Every test stays green while someone deletes `idx_guest_directory`, introduces a 40-RTT loop, or breaks a PostgreSQL `CHECK` constraint — and you find out from users at 03:00.
 
@@ -142,7 +142,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 - `pg.to_svg_erd(*ACT1_TABLES)` generates a deterministic SVG entity-relationship diagram directly from your models in Rust — zero Graphviz installation needed, and zero stale hand-drawn diagrams.
 
 > [!TIP]
-> **🦀 Ferris' basement: explicit assertions over hidden snapshots**
+> **🦛 Otis's basement: explicit assertions over hidden snapshots**
 >
 > Snapshotting SQL strings is great for catching unexpected query changes, but never hide your performance invariants *only* inside a snapshot file! Always keep explicit `assert tr.rtts == 1` and `plan.assert_uses_index(...)` assertions right in your test bodies so a reviewer sees immediately what cannot regress.
 

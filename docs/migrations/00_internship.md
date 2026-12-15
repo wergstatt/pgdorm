@@ -11,9 +11,9 @@
 <!-- dorm:comic scene=office -->
 > *Year 2 · Spring, 07:45. Maya's first morning as the Dormitory's database intern. The production schema already has 24 tables, and nobody remembers the order they were built in.*
 >
-> **🐼 Panda (smug):** Easy! Read the whole `schema.py` top to bottom and memorise it before lunch!
+> **🦒 Gerald (smug):** Easy! Read the whole `schema.py` top to bottom and memorise it before lunch!
 >
-> **🦀 Ferris (happy):** Nobody learns a building from its full blueprint. Start with one room, add a floor at a time, and look at the plan after every step.
+> **🦛 Otis (happy):** Nobody learns a building from its full blueprint. Start with one room, add a floor at a time, and look at the plan after every step.
 >
 > **👩‍💻 Maya (happy):** So each step is a migration, and the diagram shows me where I am?
 

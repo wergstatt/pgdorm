@@ -13,7 +13,7 @@
 >
 > **👩‍💻 Maya (neutral):** We keep serializing rows into Python objects only to dump them right back to JSON. And the concierge desk wants full-text note search plus 1-RTT archival.
 >
-> **🦀 Ferris (smug):** Pick the output path that matches the consumer. **Direct Slot Hydration** writes PG v3 binary frames straight into CPython `__slots__`, while **Wire JSON Transcoding** (`mode="client"`) and **Server JSON Aggregation** (`mode="server"`) skip Python objects altogether.
+> **🦛 Otis (smug):** Pick the output path that matches the consumer. **Direct Slot Hydration** writes PG v3 binary frames straight into CPython `__slots__`, while **Wire JSON Transcoding** (`mode="client"`) and **Server JSON Aggregation** (`mode="server"`) skip Python objects altogether.
 
 ## 1. Direct Slot Hydration & Narrow DTOs
 

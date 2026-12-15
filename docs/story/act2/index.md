@@ -5,7 +5,7 @@
 >
 > **👩‍💻 Maya (worried):** Last week we had one guest and a brass suitcase. Tonight we have group bookings, three payment methods, and a housekeeping riot.
 >
-> **🦀 Ferris (happy):** Good news: PostgreSQL was built for full houses. Let's make the schema carry the weight.
+> **🦛 Otis (happy):** Good news: PostgreSQL was built for full houses. Let's make the schema carry the weight.
 
 **Week 2, Monday to Sunday.** Act I put guests and rooms on disk. Act II connects them: group bookings and line-item folios, PostgreSQL temporal keys that make double bookings impossible, polymorphic payments and maintenance tasks backed by real foreign keys, and a transactional work queue with zero external brokers.
 

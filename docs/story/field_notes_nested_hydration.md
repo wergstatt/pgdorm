@@ -13,7 +13,7 @@
 >
 > **👩‍💻 Maya (neutral):** I can write a five-table `JOIN` for the scalar chain — `Booking -> Guest`, `Dormitory -> Region`, `RoomAssignment -> Room` — but I don't want to hand-slice a 12-column flat tuple in Python, and I definitely don't want a Cartesian blowup when I add `Charge[]` and `Payment[]`.
 >
-> **🦀 Ferris (smug):** Two tools, zero magic. Use explicit nested `Select.into(ConciergeStayCard)` for 1:1 / N:1 chains in **1 RTT**, add 1:N & M:N lateral `Select.include(...)` to hydrate nested child collections straight into a `BaseModel` or `@dataclass` in **1 RTT** — and `pool.json()` when the client just wants JSON.
+> **🦛 Otis (smug):** Two tools, zero magic. Use explicit nested `Select.into(ConciergeStayCard)` for 1:1 / N:1 chains in **1 RTT**, add 1:N & M:N lateral `Select.include(...)` to hydrate nested child collections straight into a `BaseModel` or `@dataclass` in **1 RTT** — and `pool.json()` when the client just wants JSON.
 
 ## Explicit nested graphs vs. hidden auto-joins
 
@@ -69,7 +69,7 @@ async def nested_into_multi_hop_board(pool: pg.Pool) -> None:
 ## 2. Avoiding the `M × N` Cartesian trap with `Select.include()` and `pool.json()`
 
 > [!WARNING]
-> **🐼 The Panda's plan: Joining two 1:N child tables in one `SELECT`**
+> **🦒 Gerald's plan: Joining two 1:N child tables in one `SELECT`**
 >
 > Joining `Booking -> Charge` (3 rows) **and** `Booking -> Payment` (2 rows) in the same `SELECT` multiplies them into `3 × 2 = 6` rows for a single booking! At 50 charges and 20 payments, one booking explodes into 1,000 duplicate wire rows.
 

@@ -13,9 +13,9 @@
 >
 > **📝 Management:** "Add a unique `badge_code` and a positive `tusk_span_cm` check to `guest` right now — WITHOUT blocking live check-ins!"
 >
-> **🐼 Panda (smug):** Easy! Run `ALTER TABLE guest ADD COLUMN ... UNIQUE CHECK (...)` right in production! Wait… why did every checkout request just hang?
+> **🦒 Gerald (smug):** Easy! Run `ALTER TABLE guest ADD COLUMN ... UNIQUE CHECK (...)` right in production! Wait… why did every checkout request just hang?
 >
-> **🦀 Ferris (worried):** Because a plain `CREATE UNIQUE INDEX` or `ADD CONSTRAINT CHECK` takes an `ACCESS EXCLUSIVE` or `SHARE` lock across the entire table scan! Plan it into online-safe steps instead.
+> **🦛 Otis (worried):** Because a plain `CREATE UNIQUE INDEX` or `ADD CONSTRAINT CHECK` takes an `ACCESS EXCLUSIVE` or `SHARE` lock across the entire table scan! Plan it into online-safe steps instead.
 
 ## The mission
 
@@ -26,7 +26,7 @@ Schema changes under live traffic are where careless DDL causes outages. `pgdorm
 3. evolve canonical `Guest` → `V2.Guest` using `CREATE UNIQUE INDEX CONCURRENTLY`, `ADD CONSTRAINT … NOT VALID`, and `VALIDATE CONSTRAINT` — keeping every live row and every lobby request moving.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Run naive blocking `ALTER TABLE` statements at noon: `ADD CONSTRAINT ... CHECK (...)` holds an `ACCESS EXCLUSIVE` lock while scanning every row on disk, queuing every incoming `SELECT`, `INSERT`, and `UPDATE` behind it until connection pools time out.
 
@@ -200,7 +200,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 - Jumbo's live row survives intact and immediately accepts `badge_code="BADGE-JUMBO"` and `tusk_span_cm=185`.
 
 > [!TIP]
-> **🦀 Ferris' basement: why `CONCURRENTLY` steps run outside transactions**
+> **🦛 Otis's basement: why `CONCURRENTLY` steps run outside transactions**
 >
 > PostgreSQL forbids `CREATE INDEX CONCURRENTLY` inside a `BEGIN … COMMIT` block. `pgm.sync_schema()` understands which migration steps are transactional and which must execute autocommit, orchestrating each step in order while keeping the `_pgdorm` migration ledger accurate.
 
@@ -472,7 +472,7 @@ COMMIT;
 > [!NOTE]
 > **📝 Sticky note from Management**
 >
-> *"18:00. Launch survived! Before you clock off, hand Moby a test suite that locks in our 1-RTT budgets, our index choices, our SQL tags, and our schema diagram so nothing ever regresses!"*
+> *"18:00. Launch survived! Before you clock off, hand Otis a test suite that locks in our 1-RTT budgets, our index choices, our SQL tags, and our schema diagram so nothing ever regresses!"*
 
 <!-- dorm:nav -->
 ---

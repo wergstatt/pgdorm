@@ -13,7 +13,7 @@
 >
 > **🐘 Pip (happy):** I'd like the newsletter, please! Just the newsletter. Don't touch anything else, I like my phone number.
 >
-> **🐼 Panda (smug):** Easy. Take the whole form, `UPDATE` every column. Empty fields become `NULL`. Clean!
+> **🦒 Gerald (smug):** Easy. Take the whole form, `UPDATE` every column. Empty fields become `NULL`. Clean!
 >
 > **🐘 Pip (worried):** …why did I stop getting text messages?
 
@@ -27,7 +27,7 @@ The front desk receives **partial** changes all night: one guest opts into marke
 4. never let a tired intern delete every room in the building.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > "Read the guest, change the fields in Python, write the whole row back. For points: read the balance, add 1,250, write it back."
 >
@@ -195,7 +195,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
 > Say so, with a reason: `pg.delete(Room).allow_full_table(reason="nightly reset of the demo database")`. The reason string ends up in code review, where it belongs.
 
 > [!TIP]
-> **🦀 Ferris' basement: why RETURNING OLD/NEW matters**
+> **🦛 Otis's basement: why RETURNING OLD/NEW matters**
 >
 > In older PostgreSQL releases, getting the previous value of an updated row meant either a second `SELECT … FOR UPDATE` round trip before the update, or a self-joining CTE trick. `RETURNING old.col, new.col` does it natively. pgdorm assumes modern PostgreSQL as its baseline so it can use syntax like this everywhere, while capability-gating newer server features before anything hits the wire.
 

@@ -13,9 +13,9 @@
 >
 > **📝 Management:** "ENFORCE `floor >= 0`, ADD A UNIQUE `(dormitory_id, floor, number)` CONSTRAINT, WIDEN `number` AND `max_weight_kg`, AND DROP `out_of_service` — RIGHT NOW!"
 >
-> **🐼 Panda (smug):** Easy! One `ALTER TABLE room ADD CHECK (floor >= 0), ADD UNIQUE (dormitory_id, floor, number), ALTER COLUMN max_weight_kg TYPE bigint, DROP COLUMN out_of_service;` and we're done by 14:11!
+> **🦒 Gerald (smug):** Easy! One `ALTER TABLE room ADD CHECK (floor >= 0), ADD UNIQUE (dormitory_id, floor, number), ALTER COLUMN max_weight_kg TYPE bigint, DROP COLUMN out_of_service;` and we're done by 14:11!
 >
-> **🦀 Ferris (worried):** That single statement takes an `ACCESS EXCLUSIVE` lock for the entire table scan AND silently wipes `out_of_service`! Let the planner expand safe changes into online steps and block every rewrite or drop until reviewed.
+> **🦛 Otis (worried):** That single statement takes an `ACCESS EXCLUSIVE` lock for the entire table scan AND silently wipes `out_of_service`! Let the planner expand safe changes into online steps and block every rewrite or drop until reviewed.
 
 ## The mission
 
@@ -27,7 +27,7 @@ Every DDL statement in PostgreSQL acquires a lock — some (`SHARE UPDATE EXCLUS
 4. see how `pgdorm.migrate` inspects `pg_depend` to block column/table drops or retypes that would shatter an unmanaged view or materialized view (`view_dependency`).
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Run `ALTER TABLE room ADD CHECK (floor >= 0)` and `ADD COLUMN trace_id UUID DEFAULT uuidv7()` directly during rush hour: PostgreSQL scans or rewrites every page under `ACCESS EXCLUSIVE`, queuing every live request behind it.
 

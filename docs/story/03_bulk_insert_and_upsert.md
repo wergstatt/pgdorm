@@ -13,9 +13,9 @@
 >
 > **🐘 Jumbo (worried):** Maya, there are forty of them. They booked through a travel agency. The agency sent a list.
 >
-> **🐼 Panda (smug):** Simple! A `for` loop. Forty elephants, forty `INSERT`s. Then forty `SELECT`s to check who's already here.
+> **🦒 Gerald (smug):** Simple! A `for` loop. Forty elephants, forty `INSERT`s. Then forty `SELECT`s to check who's already here.
 >
-> **🦀 Ferris (smug):** Or one statement that carries the whole list. Three elephants or three thousand: same SQL, same single trip.
+> **🦛 Otis (smug):** Or one statement that carries the whole list. Three elephants or three thousand: same SQL, same single trip.
 
 ## The mission
 
@@ -25,10 +25,10 @@ Two jobs before the herd reaches the door:
 2. **Import the herd.** Insert new guests, look up who's already registered, and refresh the agency's updated profiles without wiping loyalty tiers.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story03_panda_loop quote=true -->
-> ```python title="tests/unit/docs/test_doc_guide_snippets.py · story03_panda_loop"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story03_gerald_loop quote=true -->
+> ```python title="tests/unit/docs/test_doc_guide_snippets.py · story03_gerald_loop"
 > for guest in herd:
 >     await pool.execute(pg.insert(Guest).values(guest))
 > ```
@@ -37,7 +37,7 @@ Two jobs before the herd reaches the door:
 > Forty elephants means forty statements and forty round trips. The lookup is worse: building `WHERE email IN ($1, $2, …, $40)` creates a different SQL text for every list length, so client prepared statements can't be reused across sizes, query logs split across variants, and multi-row `VALUES` inserts still create distinct entries in `pg_stat_statements`.
 
 <!-- dorm:comic scene=lobby -->
-> **🦀 Ferris (happy):** Here's the trick. Instead of forty rows, send PostgreSQL a few *arrays*: every email, every name, every species. One per column.
+> **🦛 Otis (happy):** Here's the trick. Instead of forty rows, send PostgreSQL a few *arrays*: every email, every name, every species. One per column.
 
 ![Forty single INSERTs versus one insert_many that ships one array per column through UNNEST](../assets/art/diagrams/bulk-unnest.svg)
 
@@ -227,7 +227,7 @@ RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_
 <!-- /dorm:sql -->
 
 > [!TIP]
-> **🦀 Ferris' basement: one SQL text, forever**
+> **🦛 Otis's basement: one SQL text, forever**
 >
 > One SQL text means **one client-side prepared statement** and **one cached plan** per query, so PostgreSQL runs `Parse` once regardless of list or batch length. (modern PostgreSQL also squashes variable `IN` lists inside `pg_stat_statements`; `pgdorm` gives you the same shape stability at the wire protocol level, in query logs, and for bulk `UNNEST` inserts too — which `IN`-list squashing doesn't cover.) This is a house rule of pgdorm: no variable-length `IN (…)` lists, ever.
 

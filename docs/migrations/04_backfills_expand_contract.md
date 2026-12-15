@@ -13,7 +13,7 @@
 >
 > **📝 Management:** "NORMALIZE `phone` INTO A `NOT NULL`, INDEXED `phone_e164` COLUMN — AND KEEP OLD APP SERVERS WORKING DURING THE ROLLOUT!"
 >
-> **🐼 Panda (smug):** Easy! Drop `phone`, add `phone_e164 NOT NULL`, and apologize to everyone who tries to check in during the deploy!
+> **🦒 Gerald (smug):** Easy! Drop `phone`, add `phone_e164 NOT NULL`, and apologize to everyone who tries to check in during the deploy!
 >
 > **👩‍💻 Maya (happy):** No way — we run **Expand → Backfill → Enforce → Contract** with `RunPython` using 100% typed `pgdorm` queries!
 
@@ -28,7 +28,7 @@ Zero-downtime data restructures cannot happen in one giant `ALTER TABLE`. Instea
 5. **Targeted DDL & batched backfills**: run untracked maintenance ops like `ANALYZE` with `pgm.apply_ddl()` and lock-safe batched updates with `pgm.backfill_batches()`.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Add a `NOT NULL` column with a dummy default, drop the old `phone` column in the same deploy, and crash every running app pod still reading `phone` during rolling restarts.
 
@@ -204,7 +204,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
 <!-- /dorm:code -->
 
 > [!TIP]
-> **🦀 Ferris' basement: Lock-safe batched backfills with `backfill_batches()`**
+> **🦛 Otis's basement: Lock-safe batched backfills with `backfill_batches()`**
 >
 > For large tables, `pgm.backfill_batches(...)` walks rows by primary-key cursor in bounded transactions with a short `lock_timeout` — retrying lock contention without skipping rows and keeping production traffic unblocked.
 

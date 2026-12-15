@@ -11,9 +11,9 @@
 <!-- dorm:comic scene=launch -->
 > *Launch Day, 08:00. The lobby doors open in one hour, and the web frontend needs `POST /guests`, `PATCH /guests/{id}`, and `GET /guests-raw`.*
 >
-> **🐼 Panda (smug):** Easy! Copy-paste every `Guest` column into `GuestCreate`, `GuestPatch`, and `GuestResponse` Pydantic classes! Then fetch every row as a Python object, convert it to a dict, and serialize it to JSON!
+> **🦒 Gerald (smug):** Easy! Copy-paste every `Guest` column into `GuestCreate`, `GuestPatch`, and `GuestResponse` Pydantic classes! Then fetch every row as a Python object, convert it to a dict, and serialize it to JSON!
 >
-> **👩‍💻 Maya (smug):** Why write three copies of the same table when `pg.Create[Guest]` and `pg.Patch[Guest]` derive themselves — and Ferris can encode `/guests-raw` from wire bytes straight to JSON in Rust?
+> **👩‍💻 Maya (smug):** Why write three copies of the same table when `pg.Create[Guest]` and `pg.Patch[Guest]` derive themselves — and Otis can encode `/guests-raw` from wire bytes straight to JSON in Rust?
 
 ## The mission
 
@@ -25,7 +25,7 @@ Glue code between an ORM and a web framework is where subtle drift hides: add a 
 4. encode read-heavy JSON endpoints directly from PG binary wire tuples in Rust via `pool.json()` with zero Python object hydration, and observe live query counts via `pool.stats()` and `.tag(...)`.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Maintain parallel `GuestCreate`, `GuestUpdate`, and `GuestOut` models by hand, manually call `.model_dump(exclude_unset=True)`, and hydrate 5,000 `Guest` Python objects on `GET /guests` just to call `json.dumps(...)` on them one millisecond later.
 
@@ -223,7 +223,7 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
 - `pool.stats()` confirmed `+6 queries executed, open_conns=1` — and every query carried its `/* op:api.* */` comment tag for `pg_stat_statements` and APM dashboards.
 
 > [!TIP]
-> **🦀 Ferris' basement: zero-hydration JSON vs typed models**
+> **🦛 Otis's basement: zero-hydration JSON vs typed models**
 >
 > Use `pool.all(...)` / `pool.one(...)` whenever your Python code needs to inspect fields, run business logic, or branch on types. Use `pool.json(...)` on read-only passthrough endpoints (like search listings or dashboards) where Python was only going to serialize the rows straight back to JSON anyway — skipping object allocation and Pydantic serialization slashes CPU time and memory pressure.
 

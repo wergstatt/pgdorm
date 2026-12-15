@@ -5,9 +5,9 @@
 >
 > **📝 Management:** "RENOVATE EVERYTHING! ZERO DOWNTIME! NO BLOCKED CHECK-INS!"
 >
-> **🐼 Panda (smug):** Easy! I'll just open `psql`, paste some `ALTER TABLE` scripts in production, and hope nobody notices!
+> **🦒 Gerald (smug):** Easy! I'll just open `psql`, paste some `ALTER TABLE` scripts in production, and hope nobody notices!
 >
-> **🦀 Ferris (worried):** Put the crowbar down, Panda. `pgdorm.migrate` reads PostgreSQL's own `pg_catalog`, plans lock-safe online steps, guards against hazards, and records every single change in `_pgdorm`.
+> **🦛 Otis (worried):** Put the crowbar down, Gerald. `pgdorm.migrate` reads PostgreSQL's own `pg_catalog`, plans lock-safe online steps, guards against hazards, and records every single change in `_pgdorm`.
 
 **The Renovations** is the companion narrative to [The Story](../story/index.md), guiding you through every corner of `pgdorm.migrate` and the `pgdorm` CLI in learning-graph order. Every chapter is backed by a standalone runnable script in [`examples/`](../../examples/README.md) executed against live PostgreSQL with verified `# =>` outputs and captured wire SQL.
 

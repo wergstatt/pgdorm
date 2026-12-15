@@ -13,7 +13,7 @@
 >
 > **🦣 Bram (happy):** Email: `  Bram.Tundra@Pleistocene.ORG `. Species: mammoth. Pillow: glacier foam. Diet: hay, and apples on Sundays!
 >
-> **🐼 Panda (smug):** Store it all as text. Species `"mamoth"`, a JSON string for the pillow, and we'll `.lower()` the email… somewhere.
+> **🦒 Gerald (smug):** Store it all as text. Species `"mamoth"`, a JSON string for the pillow, and we'll `.lower()` the email… somewhere.
 >
 > **👩‍💻 Maya (worried):** "Somewhere" is how we got three spellings of "savanna" last week.
 
@@ -28,7 +28,7 @@ Make the **schema** do the boring work, so no service, script or intern can stor
 - "available penthouses with a mud spa" is a fast query, even with a broken room on the floor.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Free-text `species`, `email.strip().lower()` sprinkled across twelve files, and `json.loads(guest["preferences"])` wherever someone remembers. The first missed `.lower()` creates a duplicate account. The first `"Savannah"` breaks every report grouped by species.
 
@@ -239,7 +239,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
 - `pool.explain(..., disable_seqscan=True)` asks PostgreSQL for its plan, and `plan.assert_uses_index(...)` turns "is my index used?" into an assertion your tests can run.
 
 > [!TIP]
-> **🦀 Ferris' basement: why integer lookup keys instead of PostgreSQL enums?**
+> **🦛 Otis's basement: why integer lookup keys instead of PostgreSQL enums?**
 >
 > PostgreSQL has native `ENUM` types, but adding or renaming a value is a schema migration, and other tables can't hold extra columns about each value. A TypeTable is a plain table: it can carry descriptions or sort orders, it's joined like any other table, and pgdorm keeps it in sync with your `IntEnum` every time `create_all()` runs. TypeTable keys default to `INTEGER`; regular entity keys default to `BIGINT` identities.
 
