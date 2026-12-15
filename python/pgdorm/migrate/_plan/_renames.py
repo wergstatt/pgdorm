@@ -136,9 +136,9 @@ def format_rename_hints(
     added: dict[str, list[tuple[str, str]]] = {}
     for op in ops:
         if isinstance(op, DropColumn):
-            dropped.setdefault(op.table, []).append(op.column)
+            dropped.setdefault(op._table_str(), []).append(op._col_str())
         elif isinstance(op, AddColumn):
-            added.setdefault(op.table, []).append((op.column.name, op.column.pg_type))
+            added.setdefault(op._table_str(), []).append((op.column.name, op.column.pg_type))
     ranked: list[tuple[int, str, str, str]] = []
     for table, old_cols in sorted(dropped.items()):
         ranked.extend(_collect_table_rename_hints(table, old_cols, added.get(table, ()), current))

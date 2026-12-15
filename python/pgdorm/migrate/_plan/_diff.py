@@ -744,7 +744,7 @@ def detect_drift(recorded: SchemaSnapshot, live: SchemaSnapshot) -> DriftReport:
         )
         for op in ops
         if not isinstance(op, ValidateConstraint)
-        and not (isinstance(op, DropIndex) and (op.table, op.name) in live.invalid_indexes)
+        and not (isinstance(op, DropIndex) and (op._table_str(), op.name) in live.invalid_indexes)
     ]
     for tname in sorted(set(recorded.tables) & set(live.tables)):
         rec_t, live_t = recorded.tables[tname], live.tables[tname]

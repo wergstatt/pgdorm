@@ -196,7 +196,7 @@ def _op_fk_violations(
                 CrossBoundaryFk(
                     constraint_name=op.fk.name,
                     source_schema=src_schema,
-                    source_table=op.table,
+                    source_table=op._table_str(),
                     target_schema=ref_schema,
                     target_table=op.fk.ref_table,
                     direction="outward",

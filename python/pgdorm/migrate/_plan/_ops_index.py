@@ -13,6 +13,7 @@ from pgdorm.migrate._catalog import (
 from pgdorm.migrate._plan._op_base import (
     CompileContext,
     OperationDependency,
+    TableRef,
     _TableOp,
     dep,
     dep_absent,
@@ -27,17 +28,18 @@ from pgdorm.migrate._plan._op_base import (
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreateIndex(_TableOp):
     op_kind: ClassVar[str] = "create_index"
-    table: str
+    table: TableRef
     index: IndexSnapshot
     partitioned: bool = False
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        return ident_len_hazards(self.index.name, self.table)
+        return ident_len_hazards(self.index.name, self._table_str())
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        tname = self._table_str()
+        eff, bare = split_table(tname, schema)
         req: set[OperationDependency] = {
             dep("table", eff, bare),
             dep_absent("index", eff, bare, self.index.name),
@@ -47,7 +49,7 @@ class CreateIndex(_TableOp):
                 if i >= len(self.index.exprs) or self.index.exprs[i] is None
             ),
         }
-        known = known_cols_by_table.get(self.table) or known_cols_by_table.get(bare, set())
+        known = known_cols_by_table.get(tname) or known_cols_by_table.get(bare, set())
         if self.index.where_sql is not None:
             req.update(
                 dep("col", eff, bare, c)
@@ -59,7 +61,7 @@ class CreateIndex(_TableOp):
         return frozenset(req)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
         use_concurrent = ctx.online and not ctx.is_new_table and not self.partitioned
         ddl = RustCompiledDdl.create_index(
             index_ddl_spec(eff, bare, self.index, concurrently=use_concurrent)
@@ -77,25 +79,24 @@ class CreateIndex(_TableOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropIndex(_TableOp):
     op_kind: ClassVar[str] = "drop_index"
-    table: str
+    table: TableRef
     name: str
     partitioned: bool = False
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        tname = self._table_str()
+        eff, bare = split_table(tname, schema)
         out = {dep_absent("index", eff, bare, self.name)}
-        if current is not None and (
-            tbl := current.tables.get(resolve_table_key(current, self.table))
-        ):
+        if current is not None and (tbl := current.tables.get(resolve_table_key(current, tname))):
             for idx in tbl.indexes:
                 if idx.name == self.name:
                     out.update(dep_absent("col_dep", eff, bare, c) for c in idx.columns)
         return frozenset(out)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, _ = split_table(self.table, ctx.schema)
+        eff, _ = split_table(self._table_str(), ctx.schema)
         use_concurrent = ctx.online and not self.partitioned
         ddl = RustCompiledDdl.drop_index(eff, self.name, concurrently=use_concurrent)
         return (

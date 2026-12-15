@@ -13,8 +13,10 @@ from pgdorm.migrate._catalog import (
     validate_sql_fragment,
 )
 from pgdorm.migrate._plan._op_base import (
+    ColumnRef,
     CompileContext,
     OperationDependency,
+    TableRef,
     _ColumnOp,
     _TableOp,
     col_spec,
@@ -35,11 +37,11 @@ from pgdorm.model import auto_nn_ident
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddColumn(_TableOp):
     op_kind: ClassVar[str] = "add_column"
-    table: str
+    table: TableRef
     column: ColumnSnapshot
 
     def _existing_table_hazard(self) -> MigrationHazard | None:
-        col, t = self.column, self.table
+        col, t = self.column, self._table_str()
         if (
             not col.nullable
             and col.default_sql is None
@@ -86,7 +88,7 @@ class AddColumn(_TableOp):
         return None
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        found = list(ident_len_hazards(self.column.name, self.table))
+        found = list(ident_len_hazards(self.column.name, self._table_str()))
         if not is_new_table and (h := self._existing_table_hazard()) is not None:
             found.append(h)
         return tuple(found)
@@ -94,25 +96,26 @@ class AddColumn(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        eff, bare = split_table(self._table_str(), schema)
         return frozenset({dep("col", eff, bare, self.column.name)})
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        tname = self._table_str()
+        eff, bare = split_table(tname, schema)
         col = self.column
         req = {dep("table", eff, bare), dep_absent("col", eff, bare, col.name)}
         if col.generated_expr is not None:
-            known = (
-                known_cols_by_table.get(self.table) or known_cols_by_table.get(bare, set())
-            ) - {col.name}
+            known = (known_cols_by_table.get(tname) or known_cols_by_table.get(bare, set())) - {
+                col.name
+            }
             for ref_c in expr_referenced_columns(col.generated_expr, known):
                 req.update((dep("col", eff, bare, ref_c), dep("col_type", eff, bare, ref_c)))
         return frozenset(req)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
         level = (
             HazardLevel.SAFE
             if ctx.is_new_table
@@ -134,16 +137,17 @@ class AddColumn(_TableOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropColumn(_ColumnOp):
     op_kind: ClassVar[str] = "drop_column"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        tname, col = self._table_str(), self._col_str()
         return (
             hazard(
                 HazardLevel.DESTRUCTIVE,
                 "drop_column",
-                self.table,
-                f"Dropping column {self.table}.{self.column} permanently removes data "
+                tname,
+                f"Dropping column {tname}.{col} permanently removes data "
                 "and breaks queries referencing it.",
                 "Pass allow_destructive=True once all readers stop selecting it.",
             ),
@@ -152,14 +156,13 @@ class DropColumn(_ColumnOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
-        out = {dep_absent("col", eff, bare, self.column)}
-        if current is not None and (
-            tbl := current.tables.get(resolve_table_key(current, self.table))
-        ):
-            cur_col = tbl.column_map().get(self.column)
+        tname, col = self._table_str(), self._col_str()
+        eff, bare = split_table(tname, schema)
+        out = {dep_absent("col", eff, bare, col)}
+        if current is not None and (tbl := current.tables.get(resolve_table_key(current, tname))):
+            cur_col = tbl.column_map().get(col)
             if cur_col is not None and cur_col.generated_expr is not None:
-                known = set(tbl.column_map()) - {self.column}
+                known = set(tbl.column_map()) - {col}
                 out.update(
                     dep_absent("gen_dep", eff, bare, rc)
                     for rc in expr_referenced_columns(cur_col.generated_expr, known)
@@ -169,21 +172,23 @@ class DropColumn(_ColumnOp):
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        eff, bare = split_table(self._table_str(), schema)
+        col = self._col_str()
         return frozenset(
             {
                 dep("table", eff, bare),
-                dep_absent("col_dep", eff, bare, self.column),
-                dep_absent("gen_dep", eff, bare, self.column),
+                dep_absent("col_dep", eff, bare, col),
+                dep_absent("gen_dep", eff, bare, col),
             }
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
-        ddl = RustCompiledDdl.drop_column(eff, bare, self.column)
+        eff, bare = split_table(self._table_str(), ctx.schema)
+        col = self._col_str()
+        ddl = RustCompiledDdl.drop_column(eff, bare, col)
         return (
             self._step(
-                ddl, f"Drop column {bare}.{self.column}", hazard=HazardLevel.DESTRUCTIVE, retry=True
+                ddl, f"Drop column {bare}.{col}", hazard=HazardLevel.DESTRUCTIVE, retry=True
             ),
         )
 
@@ -191,8 +196,8 @@ class DropColumn(_ColumnOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AlterColumnType(_ColumnOp):
     op_kind: ClassVar[str] = "alter_column_type"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
     old_type: str | None = None
     new_type: str
     using_sql: str | None = None
@@ -201,12 +206,13 @@ class AlterColumnType(_ColumnOp):
         new_ty = normalize_pg_type(self.new_type)
         if is_safe_type_widening(self.old_type, new_ty):
             return ()
+        tname, col = self._table_str(), self._col_str()
         return (
             hazard(
                 HazardLevel.DESTRUCTIVE,
                 "alter_column_type_rewrite",
-                self.table,
-                f"Changing {self.table}.{self.column} from {self.old_type or '?'} to {new_ty} "
+                tname,
+                f"Changing {tname}.{col} from {self.old_type or '?'} to {new_ty} "
                 "requires a full table rewrite under ACCESS EXCLUSIVE.",
                 "Use expand/contract (add new column + backfill + swap) or "
                 "pass allow_destructive=True.",
@@ -216,30 +222,31 @@ class AlterColumnType(_ColumnOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
-        return frozenset({dep("col_type", eff, bare, self.column)})
+        eff, bare = split_table(self._table_str(), schema)
+        return frozenset({dep("col_type", eff, bare, self._col_str())})
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
-        return frozenset({dep("table", eff, bare), dep_absent("gen_dep", eff, bare, self.column)})
+        eff, bare = split_table(self._table_str(), schema)
+        return frozenset(
+            {dep("table", eff, bare), dep_absent("gen_dep", eff, bare, self._col_str())}
+        )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        validate_sql_fragment(self.using_sql, label=f"USING on {self.column!r}")
-        eff, bare = split_table(self.table, ctx.schema)
+        col = self._col_str()
+        validate_sql_fragment(self.using_sql, label=f"USING on {col!r}")
+        eff, bare = split_table(self._table_str(), ctx.schema)
         new_ty = normalize_pg_type(self.new_type)
         level = (
             HazardLevel.LOCK_SENSITIVE
             if is_safe_type_widening(self.old_type, new_ty)
             else HazardLevel.DESTRUCTIVE
         )
-        ddl = RustCompiledDdl.alter_column_type(
-            eff, bare, self.column, new_ty, using_sql=self.using_sql
-        )
+        ddl = RustCompiledDdl.alter_column_type(eff, bare, col, new_ty, using_sql=self.using_sql)
         return (
             self._step(
-                ddl, f"Alter column type {bare}.{self.column} -> {new_ty}", hazard=level, retry=True
+                ddl, f"Alter column type {bare}.{col} -> {new_ty}", hazard=level, retry=True
             ),
         )
 
@@ -247,8 +254,8 @@ class AlterColumnType(_ColumnOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AlterColumnExpression(_ColumnOp):
     op_kind: ClassVar[str] = "alter_column_expression"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
     old_expr: str | None = None
     new_expr: str
     stored: bool = False
@@ -256,12 +263,13 @@ class AlterColumnExpression(_ColumnOp):
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         if not self.stored:
             return ()
+        tname, col = self._table_str(), self._col_str()
         return (
             hazard(
                 HazardLevel.BREAKING,
                 "stored_generated_column_rewrite",
-                self.table,
-                f"Changing STORED generated expression on {self.table}.{self.column} "
+                tname,
+                f"Changing STORED generated expression on {tname}.{col} "
                 "rewrites the table under ACCESS EXCLUSIVE lock.",
                 "Use VIRTUAL generated columns or pass allow_breaking=True.",
             ),
@@ -270,23 +278,23 @@ class AlterColumnExpression(_ColumnOp):
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
-        known = (known_cols_by_table.get(self.table) or known_cols_by_table.get(bare, set())) - {
-            self.column
-        }
+        tname, col = self._table_str(), self._col_str()
+        eff, bare = split_table(tname, schema)
+        known = (known_cols_by_table.get(tname) or known_cols_by_table.get(bare, set())) - {col}
         req = {dep("table", eff, bare)}
         for ref_c in expr_referenced_columns(self.new_expr, known):
             req.update((dep("col", eff, bare, ref_c), dep("col_type", eff, bare, ref_c)))
         return frozenset(req)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        validate_sql_fragment(self.new_expr, label=f"generated expression on {self.column!r}")
-        eff, bare = split_table(self.table, ctx.schema)
-        ddl = RustCompiledDdl.alter_column_expression(eff, bare, self.column, self.new_expr)
+        col = self._col_str()
+        validate_sql_fragment(self.new_expr, label=f"generated expression on {col!r}")
+        eff, bare = split_table(self._table_str(), ctx.schema)
+        ddl = RustCompiledDdl.alter_column_expression(eff, bare, col, self.new_expr)
         level = HazardLevel.BREAKING if self.stored else HazardLevel.SAFE
         return (
             self._step(
-                ddl, f"Alter generated expression on {bare}.{self.column}", hazard=level, retry=True
+                ddl, f"Alter generated expression on {bare}.{col}", hazard=level, retry=True
             ),
         )
 
@@ -294,87 +302,86 @@ class AlterColumnExpression(_ColumnOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetColumnDefault(_ColumnOp):
     op_kind: ClassVar[str] = "set_column_default"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
     default_sql: str
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        validate_sql_fragment(self.default_sql, label=f"default on {self.column!r}")
-        eff, bare = split_table(self.table, ctx.schema)
-        ddl = RustCompiledDdl.set_column_default(eff, bare, self.column, self.default_sql)
-        return (
-            self._step(ddl, f"Set default on {bare}.{self.column}", retry=not ctx.is_new_table),
-        )
+        col = self._col_str()
+        validate_sql_fragment(self.default_sql, label=f"default on {col!r}")
+        eff, bare = split_table(self._table_str(), ctx.schema)
+        ddl = RustCompiledDdl.set_column_default(eff, bare, col, self.default_sql)
+        return (self._step(ddl, f"Set default on {bare}.{col}", retry=not ctx.is_new_table),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropColumnDefault(_ColumnOp):
     op_kind: ClassVar[str] = "drop_column_default"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
-        return frozenset({dep_absent("default", eff, bare, self.column)})
+        eff, bare = split_table(self._table_str(), schema)
+        return frozenset({dep_absent("default", eff, bare, self._col_str())})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
-        ddl = RustCompiledDdl.drop_column_default(eff, bare, self.column)
-        return (
-            self._step(ddl, f"Drop default on {bare}.{self.column}", retry=not ctx.is_new_table),
-        )
+        eff, bare = split_table(self._table_str(), ctx.schema)
+        col = self._col_str()
+        ddl = RustCompiledDdl.drop_column_default(eff, bare, col)
+        return (self._step(ddl, f"Drop default on {bare}.{col}", retry=not ctx.is_new_table),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetNotNull(_ColumnOp):
     op_kind: ClassVar[str] = "set_not_null"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
     constraint_name: str | None = None
 
     def _effective_name(self) -> str:
-        return self.constraint_name or auto_nn_ident(self._bare_table(), self.column)
+        return self.constraint_name or auto_nn_ident(self._bare_table(), self._col_str())
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        return ident_len_hazards(self._effective_name(), self.table)
+        return ident_len_hazards(self._effective_name(), self._table_str())
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
-        return frozenset({dep("table", eff, bare), dep("col", eff, bare, self.column)})
+        eff, bare = split_table(self._table_str(), schema)
+        return frozenset({dep("table", eff, bare), dep("col", eff, bare, self._col_str())})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
-        cname = self._effective_name()
+        eff, bare = split_table(self._table_str(), ctx.schema)
+        col, cname = self._col_str(), self._effective_name()
         if ctx.online and not ctx.is_new_table:
             return self._two_phase(
                 eff,
                 cname,
-                RustCompiledDdl.add_not_null_not_valid(eff, bare, self.column, cname),
-                f"Add NOT NULL NOT VALID on {bare}.{self.column}",
+                RustCompiledDdl.add_not_null_not_valid(eff, bare, col, cname),
+                f"Add NOT NULL NOT VALID on {bare}.{col}",
                 f"Validate NOT NULL constraint {cname} on {bare}",
                 lock=LockMode.ACCESS_EXCLUSIVE,
             )
-        ddl = RustCompiledDdl.set_not_null(eff, bare, self.column)
-        return (self._step(ddl, f"Set NOT NULL on {bare}.{self.column}"),)
+        ddl = RustCompiledDdl.set_not_null(eff, bare, col)
+        return (self._step(ddl, f"Set NOT NULL on {bare}.{col}"),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropNotNull(_ColumnOp):
     op_kind: ClassVar[str] = "drop_not_null"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
-        ddl = RustCompiledDdl.drop_not_null(eff, bare, self.column)
+        eff, bare = split_table(self._table_str(), ctx.schema)
+        col = self._col_str()
+        ddl = RustCompiledDdl.drop_not_null(eff, bare, col)
         return (
             self._step(
                 ddl,
-                f"Drop NOT NULL on {bare}.{self.column}",
+                f"Drop NOT NULL on {bare}.{col}",
                 hazard=HazardLevel.LOCK_SENSITIVE,
                 retry=True,
             ),

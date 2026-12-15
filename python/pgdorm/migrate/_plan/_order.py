@@ -63,10 +63,12 @@ def _defer_table_fks(
 def _defer_cross_op_fks(ops: list[MigrationOp], *, schema: str) -> list[MigrationOp]:
     """Defer inline FKs on new tables that target columns/UNIQUEs added to existing tables."""
     added_cols = {
-        (*split_table(op.table, schema), op.column.name) for op in ops if isinstance(op, AddColumn)
+        (*split_table(op._table_str(), schema), op.column.name)
+        for op in ops
+        if isinstance(op, AddColumn)
     }
     added_uniques = {
-        (*split_table(op.table, schema), frozenset(op.unique.columns))
+        (*split_table(op._table_str(), schema), frozenset(op.unique.columns))
         for op in ops
         if isinstance(op, AddUnique)
     }
@@ -115,9 +117,9 @@ def _known_columns_by_table(
         if isinstance(op, CreateTable):
             cols[op.table.name].update(c.name for c in op.table.columns)
         elif isinstance(op, AddColumn):
-            cols[op.table].add(op.column.name)
+            cols[op._table_str()].add(op.column.name)
         elif isinstance(op, RenameColumn):
-            cols[op.table].add(op.new_name)
+            cols[op._table_str()].add(op.new_name)
         elif isinstance(op, RenameTable) and op.old_name in cols:
             cols[op.new_name].update(cols[op.old_name])
     return cols

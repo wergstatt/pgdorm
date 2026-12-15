@@ -264,6 +264,24 @@ class ManagedScope:
         return type_tables(self.tables)
 
 
+def preserve_live_rls(target: SchemaSnapshot, live: SchemaSnapshot) -> SchemaSnapshot:
+    """Carry live RLS/policy state onto shared non-repartitioned tables in a model snapshot."""
+    updated = {
+        k: replace(
+            tbl,
+            rls_enabled=live_t.rls_enabled,
+            rls_forced=live_t.rls_forced,
+            policies=live_t.policies,
+        )
+        if (live_t := live.tables.get(k)) is not None
+        and live_t.partition_by == tbl.partition_by
+        and (live_t.rls_enabled or live_t.rls_forced or live_t.policies)
+        else tbl
+        for k, tbl in target.tables.items()
+    }
+    return replace(target, tables=updated)
+
+
 async def plan_with_snapshot(
     pool: Pool,
     scope: ManagedScope,
@@ -297,7 +315,7 @@ async def plan_with_snapshot(
     )
     exts = tuple(sorted(set(live.extensions) | set(canon_desired.extensions)))
     ops = diff_snapshots(live, raw_desired, canonical_desired=canon_desired)
-    after_snap = replace(canon_desired, extensions=exts)
+    after_snap = preserve_live_rls(replace(canon_desired, extensions=exts), live)
     return compile_plan(
         ops,
         schema=scope.target_schema,

@@ -22,6 +22,7 @@ from pgdorm.migrate._exec._batch import (
     MigrationPolicy,
     introspect_for_tables,
     plan_with_snapshot,
+    preserve_live_rls,
     type_tables,
     unpack_table_source,
 )
@@ -215,10 +216,13 @@ async def check_drift(
         and latest.after_snapshot_hash is not None
         and live.canonical_hash() != latest.after_snapshot_hash
     ):
-        expected = await canonicalize_snapshot_with_pg(
-            pool,
-            snapshot_from_tables(*phys_tables, schema=live.schema),
-            installed_extensions=frozenset(live.extensions),
+        expected = preserve_live_rls(
+            await canonicalize_snapshot_with_pg(
+                pool,
+                snapshot_from_tables(*phys_tables, schema=live.schema),
+                installed_extensions=frozenset(live.extensions),
+            ),
+            live,
         )
     return build_drift_report(target_schema, live, latest, expected=expected, tts=tts)
 

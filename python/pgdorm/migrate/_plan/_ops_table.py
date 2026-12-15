@@ -18,8 +18,10 @@ from pgdorm.migrate._catalog import (
     validate_sql_fragment,
 )
 from pgdorm.migrate._plan._op_base import (
+    ColumnRef,
     CompileContext,
     OperationDependency,
+    TableRef,
     _BaseOp,
     _TableOp,
     col_spec,
@@ -29,6 +31,7 @@ from pgdorm.migrate._plan._op_base import (
     hazard,
     ident_len_hazards,
     index_ddl_spec,
+    resolve_column_ref,
     split_table,
     uq_cols_key,
 )
@@ -174,17 +177,18 @@ class CreateTable(_BaseOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropTable(_TableOp):
     op_kind: ClassVar[str] = "drop_table"
-    table: str
+    table: TableRef
     schema: str | None = None
     cascade: bool = False
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        tname = self._table_str()
         return (
             hazard(
                 HazardLevel.DESTRUCTIVE,
                 "drop_table",
-                self.table,
-                f"Dropping table {self.table!r} permanently deletes all rows.",
+                tname,
+                f"Dropping table {tname!r} permanently deletes all rows.",
                 "Pass allow_destructive=True after verifying no active readers.",
             ),
         )
@@ -192,17 +196,17 @@ class DropTable(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema, self.schema)
+        eff, bare = split_table(self._table_str(), schema, self.schema)
         return frozenset({dep_absent("table", eff, bare)})
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema, self.schema)
+        eff, bare = split_table(self._table_str(), schema, self.schema)
         return frozenset({dep_absent("incoming_fk", eff, bare)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema, self.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema, self.schema)
         ddl = RustCompiledDdl.drop_table(eff, bare, cascade=self.cascade)
         return (self._step(ddl, f"Drop table {bare}", hazard=HazardLevel.DESTRUCTIVE, retry=True),)
 
@@ -254,17 +258,17 @@ class RenameTable(_BaseOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameConstraint(_TableOp):
     op_kind: ClassVar[str] = "rename_constraint"
-    table: str
+    table: TableRef
     old_name: str
     new_name: str
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        return ident_len_hazards(self.new_name, self.table)
+        return ident_len_hazards(self.new_name, self._table_str())
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        eff, bare = split_table(self._table_str(), schema)
         return frozenset(
             {
                 dep("constraint", eff, bare, self.old_name, state=DependencyState.ABSENT),
@@ -275,11 +279,11 @@ class RenameConstraint(_TableOp):
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        eff, bare = split_table(self._table_str(), schema)
         return frozenset({dep("table", eff, bare)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
         ddl = RustCompiledDdl.rename_constraint(eff, bare, self.old_name, self.new_name)
         return (
             self._step(
@@ -294,17 +298,17 @@ class RenameConstraint(_TableOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameIndex(_TableOp):
     op_kind: ClassVar[str] = "rename_index"
-    table: str
+    table: TableRef
     old_name: str
     new_name: str
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        return ident_len_hazards(self.new_name, self.table)
+        return ident_len_hazards(self.new_name, self._table_str())
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        eff, bare = split_table(self._table_str(), schema)
         return frozenset(
             {dep_absent("index", eff, bare, self.old_name), dep("index", eff, bare, self.new_name)}
         )
@@ -312,11 +316,11 @@ class RenameIndex(_TableOp):
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        eff, bare = split_table(self._table_str(), schema)
         return frozenset({dep("table", eff, bare)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
         ddl = RustCompiledDdl.rename_index(eff, self.old_name, self.new_name)
         return (
             self._step(
@@ -331,19 +335,27 @@ class RenameIndex(_TableOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameColumn(_TableOp):
     op_kind: ClassVar[str] = "rename_column"
-    table: str
-    old_name: str
+    table: TableRef
+    old_name: ColumnRef
     new_name: str
     schema: str | None = None
 
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        object.__setattr__(self, "old_name", resolve_column_ref(self.old_name, self._table_str()))
+
+    def _old_col_str(self) -> str:
+        return resolve_column_ref(self.old_name, self._table_str())
+
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        tname, old_col = self._table_str(), self._old_col_str()
         return (
-            *ident_len_hazards(self.new_name, self.table),
+            *ident_len_hazards(self.new_name, tname),
             hazard(
                 HazardLevel.BREAKING,
                 "rename_column",
-                self.table,
-                f"Renaming {self.table}.{self.old_name} -> {self.new_name} breaks older "
+                tname,
+                f"Renaming {tname}.{old_col} -> {self.new_name} breaks older "
                 "replicas still selecting the old column name.",
                 "Coordinate deploy or pass allow_breaking=True.",
             ),
@@ -352,18 +364,22 @@ class RenameColumn(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema, self.schema)
+        eff, bare = split_table(self._table_str(), schema, self.schema)
         return frozenset(
-            {dep_absent("col", eff, bare, self.old_name), dep("col", eff, bare, self.new_name)}
+            {
+                dep_absent("col", eff, bare, self._old_col_str()),
+                dep("col", eff, bare, self.new_name),
+            }
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema, self.schema)
-        ddl = RustCompiledDdl.rename_column(eff, bare, self.old_name, self.new_name)
+        eff, bare = split_table(self._table_str(), ctx.schema, self.schema)
+        old_col = self._old_col_str()
+        ddl = RustCompiledDdl.rename_column(eff, bare, old_col, self.new_name)
         return (
             self._step(
                 ddl,
-                f"Rename column {bare}.{self.old_name} -> {self.new_name}",
+                f"Rename column {bare}.{old_col} -> {self.new_name}",
                 hazard=HazardLevel.BREAKING,
                 retry=True,
             ),

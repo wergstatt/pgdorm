@@ -17,17 +17,18 @@ from pgdorm.migrate._catalog import (
     validate_sql_fragment,
 )
 from pgdorm.migrate._plan._op_base import (
+    ColumnRef,
     CompileContext,
     OperationDependency,
     TableRef,
     _TableOp,
-    _TypedTableOp,
     dep,
     dep_absent,
     expr_referenced_columns,
     fk_spec,
     hazard,
     ident_len_hazards,
+    resolve_column_ref,
     resolve_table_key,
     split_table,
     uq_cols_key,
@@ -38,17 +39,17 @@ from pgdorm.migrate.enums import ConstraintKind
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddForeignKey(_TableOp):
     op_kind: ClassVar[str] = "add_foreign_key"
-    table: str
+    table: TableRef
     fk: FkSnapshot
     schema: str | None = None
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        return ident_len_hazards(self.fk.name, self.table)
+        return ident_len_hazards(self.fk.name, self._table_str())
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema, self.schema)
+        eff, bare = split_table(self._table_str(), schema, self.schema)
         fk, rs = self.fk, self.fk.ref_schema or eff
         return frozenset(
             {
@@ -63,7 +64,7 @@ class AddForeignKey(_TableOp):
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema, self.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema, self.schema)
         if ctx.online and not ctx.is_new_table and self.fk.enforced:
             return self._two_phase(
                 eff,
@@ -86,17 +87,18 @@ class AddForeignKey(_TableOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddCheck(_TableOp):
     op_kind: ClassVar[str] = "add_check"
-    table: str
+    table: TableRef
     check: CheckSnapshot
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        return ident_len_hazards(self.check.name, self.table)
+        return ident_len_hazards(self.check.name, self._table_str())
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
-        known = known_cols_by_table.get(self.table) or known_cols_by_table.get(bare, set())
+        tname = self._table_str()
+        eff, bare = split_table(tname, schema)
+        known = known_cols_by_table.get(tname) or known_cols_by_table.get(bare, set())
         return frozenset(
             {
                 dep("table", eff, bare),
@@ -110,7 +112,7 @@ class AddCheck(_TableOp):
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         validate_sql_fragment(self.check.expr_sql, label=f"CHECK {self.check.name!r}")
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
         if ctx.online and not ctx.is_new_table and self.check.enforced:
             return self._two_phase(
                 eff,
@@ -140,23 +142,23 @@ class AddCheck(_TableOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddUnique(_TableOp):
     op_kind: ClassVar[str] = "add_unique"
-    table: str
+    table: TableRef
     unique: UniqueSnapshot
     transactional_only: bool = False
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        return ident_len_hazards(self.unique.name, self.table)
+        return ident_len_hazards(self.unique.name, self._table_str())
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        eff, bare = split_table(self._table_str(), schema)
         return frozenset({dep("unique", eff, bare, uq_cols_key(self.unique.columns))})
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        eff, bare = split_table(self._table_str(), schema)
         return frozenset(
             {
                 dep("table", eff, bare),
@@ -166,7 +168,7 @@ class AddUnique(_TableOp):
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
         uq = self.unique
         if ctx.online and not ctx.is_new_table and not self.transactional_only:
             return (
@@ -204,37 +206,48 @@ class AddUnique(_TableOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddPrimaryKey(_TableOp):
     op_kind: ClassVar[str] = "add_primary_key"
-    table: str
+    table: TableRef
     name: str
-    columns: tuple[str, ...]
+    columns: tuple[ColumnRef, ...]
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        tname = self._table_str()
+        object.__setattr__(
+            self, "columns", tuple(resolve_column_ref(c, tname) for c in self.columns)
+        )
+
+    def _col_strs(self) -> tuple[str, ...]:
+        tname = self._table_str()
+        return tuple(resolve_column_ref(c, tname) for c in self.columns)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        return ident_len_hazards(self.name, self.table)
+        return ident_len_hazards(self.name, self._table_str())
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        eff, bare = split_table(self._table_str(), schema)
         return frozenset(
-            {dep("unique", eff, bare, uq_cols_key(self.columns)), dep("pk", eff, bare)}
+            {dep("unique", eff, bare, uq_cols_key(self._col_strs())), dep("pk", eff, bare)}
         )
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        eff, bare = split_table(self._table_str(), schema)
         return frozenset(
             {
                 dep("table", eff, bare),
                 dep_absent("pk", eff, bare),
                 dep_absent("constraint", eff, bare, self.name),
-                *(dep("col", eff, bare, c) for c in self.columns),
+                *(dep("col", eff, bare, c) for c in self._col_strs()),
             }
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
-        ddl = RustCompiledDdl.add_primary_key(eff, bare, self.name, list(self.columns))
+        eff, bare = split_table(self._table_str(), ctx.schema)
+        ddl = RustCompiledDdl.add_primary_key(eff, bare, self.name, list(self._col_strs()))
         return (
             self._step(
                 ddl,
@@ -248,16 +261,16 @@ class AddPrimaryKey(_TableOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddTemporalConstraint(_TableOp):
     op_kind: ClassVar[str] = "add_temporal_constraint"
-    table: str
+    table: TableRef
     temporal: TemporalSnapshot
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        return ident_len_hazards(self.temporal.name, self.table)
+        return ident_len_hazards(self.temporal.name, self._table_str())
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema)
+        eff, bare = split_table(self._table_str(), schema)
         tc = self.temporal
         return frozenset(
             {
@@ -268,7 +281,7 @@ class AddTemporalConstraint(_TableOp):
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
         tc = self.temporal
         ddl = RustCompiledDdl.add_temporal_constraint(
             eff, bare, tc.name, list(tc.columns), tc.range_column, tc.is_primary_key
@@ -279,12 +292,13 @@ class AddTemporalConstraint(_TableOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropConstraint(_TableOp):
     op_kind: ClassVar[str] = "drop_constraint"
-    table: str
+    table: TableRef
     name: str
     constraint_kind: ConstraintKind = ConstraintKind.UNKNOWN
     schema: str | None = None
 
     def __post_init__(self) -> None:
+        super().__post_init__()
         _require_enum(self.constraint_kind, ConstraintKind, param="constraint_kind")
 
     def _is_pk_name(self, pk_name: str | None) -> bool:
@@ -295,13 +309,14 @@ class DropConstraint(_TableOp):
         )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        tname = self._table_str()
         return (
             hazard(
                 HazardLevel.BREAKING,
                 "drop_constraint",
-                self.table,
+                tname,
                 f"Dropping {self.constraint_kind.upper()} constraint {self.name!r} on "
-                f"{self.table!r} removes database-enforced integrity.",
+                f"{tname!r} removes database-enforced integrity.",
                 "Verify no consumers rely on this constraint or pass allow_breaking=True.",
             ),
         )
@@ -309,11 +324,12 @@ class DropConstraint(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema, self.schema)
+        tname = self._table_str()
+        eff, bare = split_table(tname, schema, self.schema)
         out = {dep_absent("constraint", eff, bare, self.name)}
         if current is None:
             return frozenset(out)
-        tbl = current.tables.get(resolve_table_key(current, self.table, self.schema))
+        tbl = current.tables.get(resolve_table_key(current, tname, self.schema))
         if tbl is None:
             return frozenset(out)
         for fk in tbl.foreign_keys:
@@ -331,12 +347,12 @@ class DropConstraint(_TableOp):
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         if self._is_pk_name(None):
-            eff, bare = split_table(self.table, schema, self.schema)
+            eff, bare = split_table(self._table_str(), schema, self.schema)
             return frozenset({dep_absent("incoming_fk", eff, bare)})
         return frozenset()
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema, self.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema, self.schema)
         ddl = RustCompiledDdl.drop_constraint(eff, bare, self.name)
         return (
             self._step(
@@ -351,11 +367,11 @@ class DropConstraint(_TableOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ValidateConstraint(_TableOp):
     op_kind: ClassVar[str] = "validate_constraint"
-    table: str
+    table: TableRef
     name: str
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
         ddl = RustCompiledDdl.validate_constraint(eff, bare, self.name)
         return (
             self._step(
@@ -368,7 +384,7 @@ class ValidateConstraint(_TableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class AlterConstraintEnforced(_TypedTableOp):
+class AlterConstraintEnforced(_TableOp):
     op_kind: ClassVar[str] = "alter_constraint_enforced"
     table: TableRef
     name: str
