@@ -120,12 +120,12 @@ Notice how `pgdorm` hoists the user's CTE (`dorm_stays`), wraps the outer query'
 
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="dorm_stays" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · dorm_stays"
--- ══ query 1 · examples/cookbook_probing_complex_and_migration_sql.py:88 (probe_cte_aggregates_and_having) ══
+-- ══ query 1 · examples/cookbook_probing_complex_and_migration_sql.py:91 (probe_cte_aggregates_and_having) ══
 -- coverage: 17/17 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
 --   WITH dorm_stays AS (
---     SELECT dormitory_id AS dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
+--     SELECT dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
 --     FROM desk.booking
 --     WHERE reference_code <> $2
 --     GROUP BY dormitory_id
@@ -160,7 +160,7 @@ Notice how `pgdorm` hoists the user's CTE (`dorm_stays`), wraps the outer query'
 --
 -- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
 WITH dorm_stays AS (
-  SELECT dormitory_id AS dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays -- [ 1] HIT
+  SELECT dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays -- [ 1] HIT
   FROM desk.booking
   WHERE reference_code <> $2
   GROUP BY dormitory_id
@@ -284,7 +284,7 @@ async def probe_pipelined_merge_arms(pool: pg.Pool) -> None:
 
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="cookbook.merge_loyalty_feed" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · cookbook.merge_loyalty_feed"
--- ══ query 6 · examples/cookbook_probing_complex_and_migration_sql.py:228 (probe_pipelined_merge_arms) [cookbook.merge_loyalty_feed] ══
+-- ══ query 6 · examples/cookbook_probing_complex_and_migration_sql.py:231 (probe_pipelined_merge_arms) [cookbook.merge_loyalty_feed] ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: before_main
 --
 -- application SQL:
@@ -493,7 +493,7 @@ Expand either block below to inspect every statement sent to PostgreSQL and ever
 ```sql
 -- ── round trip 1 ──
 WITH dorm_stays AS (
-  SELECT dormitory_id AS dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
+  SELECT dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
   FROM desk.booking
   WHERE reference_code <> $2
   GROUP BY dormitory_id
@@ -540,7 +540,7 @@ COMMIT;
 
 -- ── round trip 7 ──
 WITH dorm_stays AS (
-  SELECT dormitory_id AS dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
+  SELECT dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
   FROM desk.booking
   WHERE reference_code <> $2
   GROUP BY dormitory_id
@@ -557,7 +557,7 @@ ORDER BY dormitory.code ASC;
 
 -- ── round trip 8 ──
 WITH dorm_stays AS (
-  SELECT dormitory_id AS dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
+  SELECT dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
   FROM desk.booking
   WHERE reference_code <> $2
   GROUP BY dormitory_id
@@ -753,12 +753,12 @@ ORDER BY conname ASC;
 <summary>🔬 Compiled SQL coverage probes: 87/106 branches (82.1%) across 31 queries (captured live on PostgreSQL)</summary>
 
 ```sql
--- ══ query 1 · examples/cookbook_probing_complex_and_migration_sql.py:88 (probe_cte_aggregates_and_having) ══
+-- ══ query 1 · examples/cookbook_probing_complex_and_migration_sql.py:91 (probe_cte_aggregates_and_having) ══
 -- coverage: 17/17 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
 --   WITH dorm_stays AS (
---     SELECT dormitory_id AS dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
+--     SELECT dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
 --     FROM desk.booking
 --     WHERE reference_code <> $2
 --     GROUP BY dormitory_id
@@ -793,7 +793,7 @@ ORDER BY conname ASC;
 --
 -- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
 WITH dorm_stays AS (
-  SELECT dormitory_id AS dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays -- [ 1] HIT
+  SELECT dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays -- [ 1] HIT
   FROM desk.booking
   WHERE reference_code <> $2
   GROUP BY dormitory_id
@@ -846,7 +846,7 @@ _cov_p3 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 
--- ══ query 2 · examples/cookbook_probing_complex_and_migration_sql.py:97 (probe_cte_aggregates_and_having) ══
+-- ══ query 2 · examples/cookbook_probing_complex_and_migration_sql.py:100 (probe_cte_aggregates_and_having) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -865,7 +865,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 3 · examples/cookbook_probing_complex_and_migration_sql.py:101 (probe_cte_aggregates_and_having) ══
+-- ══ query 3 · examples/cookbook_probing_complex_and_migration_sql.py:104 (probe_cte_aggregates_and_having) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -879,7 +879,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 4 · examples/cookbook_probing_complex_and_migration_sql.py:136 (probe_cte_aggregates_and_having) ══
+-- ══ query 4 · examples/cookbook_probing_complex_and_migration_sql.py:139 (probe_cte_aggregates_and_having) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -890,7 +890,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 5 · examples/cookbook_probing_complex_and_migration_sql.py:148 (probe_cte_aggregates_and_having) ══
+-- ══ query 5 · examples/cookbook_probing_complex_and_migration_sql.py:151 (probe_cte_aggregates_and_having) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -903,7 +903,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 6 · examples/cookbook_probing_complex_and_migration_sql.py:228 (probe_pipelined_merge_arms) [cookbook.merge_loyalty_feed] ══
+-- ══ query 6 · examples/cookbook_probing_complex_and_migration_sql.py:231 (probe_pipelined_merge_arms) [cookbook.merge_loyalty_feed] ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: before_main
 --
 -- application SQL:

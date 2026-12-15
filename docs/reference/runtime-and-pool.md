@@ -97,6 +97,15 @@ class Pool(_WriteExecutor, ReadPool):
         auto_reconnect: bool = False,
     ) -> AbstractAsyncContextManager[Listener[T]]: ...
     def pipeline(self) -> AbstractAsyncContextManager[Pipeline]: ...
+    async def explain(
+        self,
+        stmt: Executable[object],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+        generic_plan: bool = False,
+    ) -> ExplainPlan: ...
     @overload
     def transaction(
         self,
@@ -104,7 +113,7 @@ class Pool(_WriteExecutor, ReadPool):
         isolation: IsolationLevel | None = None,
         read_only: Literal[True],
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
     ) -> AbstractAsyncContextManager[ReadTransaction]: ...
     @overload
@@ -114,7 +123,7 @@ class Pool(_WriteExecutor, ReadPool):
         isolation: IsolationLevel | None = None,
         read_only: Literal[False] = False,
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
     ) -> AbstractAsyncContextManager[Transaction]: ...
     @overload
@@ -124,7 +133,7 @@ class Pool(_WriteExecutor, ReadPool):
         isolation: IsolationLevel | None = None,
         read_only: bool,
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
     ) -> AbstractAsyncContextManager[ReadTransaction]: ...
     @overload
@@ -138,7 +147,7 @@ class Pool(_WriteExecutor, ReadPool):
         isolation: IsolationLevel | None = None,
         read_only: Literal[True],
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
     ) -> R: ...
     @overload
@@ -152,23 +161,99 @@ class Pool(_WriteExecutor, ReadPool):
         isolation: IsolationLevel | None = None,
         read_only: Literal[False] = False,
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
     ) -> R: ...
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]: ...
     async def one[RetT](self, stmt: Executable[RetT]) -> RetT: ...
     async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None: ...
+    async def scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> T: ...
+    async def scalar_or_none[T](self, target: Expr[T] | Executable[tuple[T]]) -> T | None: ...
     async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
     async def json_one(
         self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes: ...
     async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
     async def execute(self, stmt: Executable[object]) -> int: ...
-    async def insert[T: Table](self, row: T | Create[T]) -> T: ...
+    @overload
+    async def insert[T: Table](
+        self, row: T | Create[T], *, into: None = None, tag: str | None = None
+    ) -> T: ...
+    @overload
+    async def insert[T: Table, OutT](
+        self, row: T | Create[T], *, into: type[OutT], tag: str | None = None
+    ) -> OutT: ...
+    @overload
+    async def update[T: Table](
+        self,
+        patch: Patch[T],
+        key: PgValue,
+        *,
+        by: None = None,
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+    @overload
+    async def update[T: Table, OutT](
+        self,
+        patch: Patch[T],
+        key: PgValue,
+        *,
+        by: None = None,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+    @overload
+    async def update[T: Table, V](
+        self,
+        patch: Patch[T],
+        key: V,
+        *,
+        by: BoundCol[T, V],
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+    @overload
+    async def update[T: Table, V, OutT](
+        self,
+        patch: Patch[T],
+        key: V,
+        *,
+        by: BoundCol[T, V],
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+    @overload
+    async def update[T: Table](
+        self,
+        instance: T,
+        patch: Patch[T],
+        *,
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+    @overload
+    async def update[T: Table, OutT](
+        self,
+        instance: T,
+        patch: Patch[T],
+        *,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
     async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]: ...
     async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T: ...
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
+    @overload
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
+    @overload
+    async def get[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> T | None: ...
+    @overload
+    async def exists(self, stmt: Select[object], /) -> bool: ...
+    @overload
+    async def exists[T: Table](self, table: type[T], pk_value: PgValue, /) -> bool: ...
+    @overload
+    async def exists[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> bool: ...
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
 ```
 
@@ -216,9 +301,10 @@ class ReadPool(_ReadExecutor):
     def prepared_statements(self) -> bool: ...
     def drain(self) -> None: ...
     async def close(self) -> None: ...
+    def pipeline(self) -> AbstractAsyncContextManager[ReadPipeline]: ...
     async def explain(
         self,
-        stmt: Executable[object],
+        stmt: ReadQuery[object],
         *,
         disable_seqscan: bool = True,
         analyze: bool = False,
@@ -230,14 +316,25 @@ class ReadPool(_ReadExecutor):
         *,
         isolation: IsolationLevel | None = None,
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]: ...
     async def trace(self) -> AsyncGenerator[Trace]: ...
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
     async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]: ...
     async def one[RetT](self, stmt: ReadQuery[RetT]) -> RetT: ...
     async def one_or_none[RetT](self, stmt: ReadQuery[RetT]) -> RetT | None: ...
+    async def scalar[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> T: ...
+    async def scalar_or_none[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> T | None: ...
+    @overload
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
+    @overload
+    async def get[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> T | None: ...
+    @overload
+    async def exists(self, stmt: Select[object], /) -> bool: ...
+    @overload
+    async def exists[T: Table](self, table: type[T], pk_value: PgValue, /) -> bool: ...
+    @overload
+    async def exists[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> bool: ...
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
     async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
     async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
@@ -339,17 +436,93 @@ class Transaction(_WriteExecutor, ReadTransaction):
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]: ...
     async def one[RetT](self, stmt: Executable[RetT]) -> RetT: ...
     async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None: ...
+    async def scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> T: ...
+    async def scalar_or_none[T](self, target: Expr[T] | Executable[tuple[T]]) -> T | None: ...
     async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
     async def json_one(
         self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes: ...
     async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
     async def execute(self, stmt: Executable[object]) -> int: ...
-    async def insert[T: Table](self, row: T | Create[T]) -> T: ...
+    @overload
+    async def insert[T: Table](
+        self, row: T | Create[T], *, into: None = None, tag: str | None = None
+    ) -> T: ...
+    @overload
+    async def insert[T: Table, OutT](
+        self, row: T | Create[T], *, into: type[OutT], tag: str | None = None
+    ) -> OutT: ...
+    @overload
+    async def update[T: Table](
+        self,
+        patch: Patch[T],
+        key: PgValue,
+        *,
+        by: None = None,
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+    @overload
+    async def update[T: Table, OutT](
+        self,
+        patch: Patch[T],
+        key: PgValue,
+        *,
+        by: None = None,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+    @overload
+    async def update[T: Table, V](
+        self,
+        patch: Patch[T],
+        key: V,
+        *,
+        by: BoundCol[T, V],
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+    @overload
+    async def update[T: Table, V, OutT](
+        self,
+        patch: Patch[T],
+        key: V,
+        *,
+        by: BoundCol[T, V],
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+    @overload
+    async def update[T: Table](
+        self,
+        instance: T,
+        patch: Patch[T],
+        *,
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+    @overload
+    async def update[T: Table, OutT](
+        self,
+        instance: T,
+        patch: Patch[T],
+        *,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
     async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]: ...
     async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T: ...
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
+    @overload
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
+    @overload
+    async def get[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> T | None: ...
+    @overload
+    async def exists(self, stmt: Select[object], /) -> bool: ...
+    @overload
+    async def exists[T: Table](self, table: type[T], pk_value: PgValue, /) -> bool: ...
+    @overload
+    async def exists[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> bool: ...
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
 ```
 
@@ -363,11 +536,23 @@ Active read-write transaction context returned by `async with pool.transaction()
 <!-- dorm:sig pgdorm.typing:ReadTransaction -->
 ```python title="signature"
 class ReadTransaction(_ReadExecutor):
+    def pipeline(self) -> AbstractAsyncContextManager[ReadPipeline]: ...
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
     async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]: ...
     async def one[RetT](self, stmt: ReadQuery[RetT]) -> RetT: ...
     async def one_or_none[RetT](self, stmt: ReadQuery[RetT]) -> RetT | None: ...
+    async def scalar[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> T: ...
+    async def scalar_or_none[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> T | None: ...
+    @overload
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
+    @overload
+    async def get[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> T | None: ...
+    @overload
+    async def exists(self, stmt: Select[object], /) -> bool: ...
+    @overload
+    async def exists[T: Table](self, table: type[T], pk_value: PgValue, /) -> bool: ...
+    @overload
+    async def exists[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> bool: ...
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
     async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
     async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes: ...
@@ -411,8 +596,76 @@ PostgreSQL table lock mode passed to `Transaction.lock(...)` and `Pipeline.lock(
 
 <!-- dorm:sig pgdorm.typing:Pipeline -->
 ```python title="signature"
-class Pipeline:
+class Pipeline(ReadPipeline):
     def add[RetT](self, stmt: Executable[RetT]) -> PipeHandle[RetT]: ...
+    def scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> PipeHandle[T]: ...
+    def scalar_or_none[T](self, target: Expr[T] | Executable[tuple[T]]) -> PipeHandle[T]: ...
+    @overload
+    def insert[T: Table](
+        self, row: T | Create[T], *, into: None = None, tag: str | None = None
+    ) -> PipeHandle[T]: ...
+    @overload
+    def insert[T: Table, OutT](
+        self, row: T | Create[T], *, into: type[OutT], tag: str | None = None
+    ) -> PipeHandle[OutT]: ...
+    @overload
+    def update[T: Table](
+        self,
+        patch: Patch[T],
+        key: PgValue,
+        *,
+        by: None = None,
+        into: None = None,
+        tag: str | None = None,
+    ) -> PipeHandle[T]: ...
+    @overload
+    def update[T: Table, OutT](
+        self,
+        patch: Patch[T],
+        key: PgValue,
+        *,
+        by: None = None,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> PipeHandle[OutT]: ...
+    @overload
+    def update[T: Table, V](
+        self,
+        patch: Patch[T],
+        key: V,
+        *,
+        by: BoundCol[T, V],
+        into: None = None,
+        tag: str | None = None,
+    ) -> PipeHandle[T]: ...
+    @overload
+    def update[T: Table, V, OutT](
+        self,
+        patch: Patch[T],
+        key: V,
+        *,
+        by: BoundCol[T, V],
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> PipeHandle[OutT]: ...
+    @overload
+    def update[T: Table](
+        self,
+        instance: T,
+        patch: Patch[T],
+        *,
+        into: None = None,
+        tag: str | None = None,
+    ) -> PipeHandle[T]: ...
+    @overload
+    def update[T: Table, OutT](
+        self,
+        instance: T,
+        patch: Patch[T],
+        *,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> PipeHandle[OutT]: ...
     def lock(
         self,
         *tables: type[Table],
@@ -442,8 +695,6 @@ class Pipeline:
         by_name: Literal[True],
         exclude: Sequence[ColBase | str] = (),
     ) -> None: ...
-    def wave(self, builder: Callable[[Pipeline], None]) -> Callable[[Pipeline], None]: ...
-    async def flush(self) -> None: ...
 ```
 <!-- /dorm:sig -->
 
@@ -457,6 +708,14 @@ class PipeHandle[RetT]:
     def all(self) -> list[RetT]: ...
     def one(self) -> RetT: ...
     def one_or_none(self) -> RetT | None: ...
+    @overload
+    def scalar[S](self: PipeHandle[tuple[S]]) -> S: ...
+    @overload
+    def scalar(self) -> RetT: ...
+    @overload
+    def scalar_or_none[S](self: PipeHandle[tuple[S]]) -> S | None: ...
+    @overload
+    def scalar_or_none(self) -> RetT | None: ...
     @property
     def rows_affected(self) -> int: ...
 ```

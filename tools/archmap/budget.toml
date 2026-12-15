@@ -5,10 +5,11 @@
 function_args = 8  # Max non-self/cls parameters per function
 function_cognitive = 15  # SonarSource hard ceiling (0 grandfathered exceptions)
 ffi_call_arity = 8  # Max args+kwargs on `_pgdorm` / `Rust*` / `._rust.*` FFI calls
-typing_casts = 16  # Max `typing.cast(...)` calls in `python/pgdorm/` (ratcheted)
-stub_objects = 4  # Max `object` annotations in `python/pgdorm/_pgdorm.pyi`
-public_api_root = 194  # Max symbols in `pgdorm.__all__`
-public_api_migrate = 164  # Max symbols in `pgdorm.migrate.__all__`
+typing_casts = 15  # Max `typing.cast(...)` calls in `python/pgdorm/` (ratcheted)
+typing_any = 30  # Max `typing.Any` references in `python/pgdorm/` (ratcheted)
+stub_objects = 0  # Max `object` annotations in `python/pgdorm/_pgdorm.pyi`
+public_api_root = 173  # Max symbols in `pgdorm.__all__`
+public_api_migrate = 98  # Max symbols in `pgdorm.migrate.__all__`
 docs_branch_cov = 70.0  # Docs example branch coverage floor (%)
 rust_diff_cov = 90.0  # Added/modified Rust executable line coverage floor (%)
 sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
@@ -32,12 +33,11 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 "tests/integration/migrations/test_data_preservation.py" = 5
 "tests/integration/migrations/test_deferrable_fks.py" = 1
 "tests/integration/migrations/test_locks_and_recovery.py" = 2
-"tests/integration/migrations/test_online_ddl_and_hazards.py" = 7
 "tests/integration/migrations/test_sync_lifecycle.py" = 1
 "tests/integration/migrations/test_type_roundtrip.py" = 4
-"tests/integration/migrations/test_versioned_and_evolution.py" = 11
-"tests/integration/models/inheritance/test_inheritance.py" = 12
-"tests/integration/models/mixins/test_mixins.py" = 4
+"tests/integration/migrations/test_versioned_and_evolution.py" = 1
+"tests/integration/models/inheritance/test_inheritance.py" = 3
+"tests/integration/models/mixins/test_mixins.py" = 3
 "tests/integration/query/test_expressions_casts_and_enums.py" = 1
 "tests/integration/runtime/pgbouncer/schema.py" = 1
 "tests/integration/runtime/pipelining/test_pipelining.py" = 1
@@ -45,17 +45,10 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 "tests/integration/runtime/wire/test_wire.py" = 1
 "tests/integration/staging/schema.py" = 1
 "tests/unit/docs/test_doc_guide_snippets.py" = 1
-"tests/unit/migrate/test_migrate_pure.py" = 14
-"tests/unit/migrate/test_prerequisites.py" = 2
+"tests/unit/migrate/test_prerequisites.py" = 1
 "tests/unit/migrate/test_required_extensions.py" = 1
-"tests/unit/migrations/test_deferrable_fks.py" = 4
-"tests/unit/model/test_column_and_temporal_ergonomics.py" = 1
-"tests/unit/model/test_fts_json_arith.py" = 1
-"tests/unit/model/test_index_ordering.py" = 1
-"tests/unit/model/test_model_sugar.py" = 2
-"tests/unit/model/test_model_surface.py" = 10
-"tests/unit/model/test_schema_rules.py" = 20
-"tests/unit/model/test_secret_and_ergonomics.py" = 1
+"tests/unit/model/test_model_surface.py" = 1
+"tests/unit/model/test_schema_rules.py" = 6
 "tests/unit/query/test_asof_and_nearest_joins.py" = 2
 "tests/unit/query/test_casts_extract_and_custom_arrays.py" = 1
 "tests/unit/query/test_insert_by_name.py" = 4
@@ -99,8 +92,6 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
   "min_postgres_version",
   "new_uuidv7",
   "row_to_json",
-  "scalar",
-  "subquery",
   "table_row",
   "to_jsonb",
   "to_tsquery",
@@ -119,7 +110,6 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
   "DriftReport",
   "DropColumnDefault",
   "DropIndex",
-  "DropNotNull",
   "DropSchema",
   "DropTable",
   "HazardLevel",
@@ -142,10 +132,7 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
   "detect_drift",
   "order_ops_by_dependencies",
 ]
-"pgdorm.testing" = [
-  "PgContainerInfo",
-  "SnapshotValue",
-]
+"pgdorm.testing" = []
 "cli" = []
 
 # Per-crate pure-Rust (`cargo test`) coverage floors (%). Only ratchets upward;

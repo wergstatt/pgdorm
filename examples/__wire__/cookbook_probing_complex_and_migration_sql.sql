@@ -6,7 +6,7 @@
 -- flush 1 · 1 RTT
 -- [1] → 1 row
 WITH dorm_stays AS (
-  SELECT dormitory_id AS dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
+  SELECT dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
   FROM desk.booking
   WHERE reference_code <> $2
   GROUP BY dormitory_id
@@ -55,7 +55,7 @@ COMMIT
 -- flush 7 · 1 RTT
 -- [1] → 3 rows
 WITH dorm_stays AS (
-  SELECT dormitory_id AS dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
+  SELECT dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
   FROM desk.booking
   WHERE reference_code <> $2
   GROUP BY dormitory_id
@@ -72,7 +72,7 @@ ORDER BY dormitory.code ASC
 -- flush 8 · 1 RTT
 -- [1] → 1 row
 WITH dorm_stays AS (
-  SELECT dormitory_id AS dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
+  SELECT dormitory_id, count(*) AS total_stays, count(*) FILTER (WHERE booking_status_type_id = $1) AS confirmed_stays
   FROM desk.booking
   WHERE reference_code <> $2
   GROUP BY dormitory_id

@@ -74,24 +74,22 @@ async def seed_occupancy_schedule(
 ## 2. Run the 1-RTT window & percentile analytics
 
 <!-- dorm:code cookbook_occupancy_gaps_and_windows#run_occupancy_analytics -->
-```python title="examples/cookbook_occupancy_gaps_and_windows.py · run_occupancy_analytics" hl_lines="49 54 55 56 57 68"
+```python title="examples/cookbook_occupancy_gaps_and_windows.py · run_occupancy_analytics" hl_lines="46 51 52 53 54 65"
 async def run_occupancy_analytics(pool: pg.Pool) -> None:
     # 1. Single 1-RTT query: lag/lead gap detection, dense_rank, RANGE BETWEEN & coalesce/nullif.
     stay_start = pg.func("lower", RoomAssignment.stay, returns=date)
     stay_end = pg.func("upper", RoomAssignment.stay, returns=date)
-    prev_end = pg.lag(stay_end).over(
-        partition_by=[RoomAssignment.room_id], order_by=[stay_start.asc()]
-    )
+    prev_end = pg.lag(stay_end).over(partition_by=RoomAssignment.room_id, order_by=stay_start.asc())
     next_start = pg.lead(stay_start).over(
-        partition_by=[RoomAssignment.room_id], order_by=[stay_start.asc()]
+        partition_by=RoomAssignment.room_id, order_by=stay_start.asc()
     )
     gap_days = pg.coalesce(stay_start - prev_end, pg.lit(0)).alias("gap_days")
-    rev_rank = pg.dense_rank().over(order_by=[Charge.amount.desc()]).alias("rev_rank")
+    rev_rank = pg.dense_rank().over(order_by=Charge.amount.desc()).alias("rev_rank")
     cum_rev = (
         pg.sum(Charge.amount)
         .over(
-            partition_by=[RoomAssignment.room_id],
-            order_by=[stay_start.asc()],
+            partition_by=RoomAssignment.room_id,
+            order_by=stay_start.asc(),
             frame=pg.range_between(
                 pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING,
                 pg.enums.FrameBoundKind.CURRENT_ROW,
@@ -100,8 +98,7 @@ async def run_occupancy_analytics(pool: pg.Pool) -> None:
         .alias("cum_rev")
     )
     safe_ratio = pg.coalesce(
-        Charge.amount
-        / pg.nullif(pg.cast(stay_end - stay_start, "NUMERIC", returns=Decimal), Decimal(0)),
+        Charge.amount / pg.nullif((stay_end - stay_start).cast(Decimal), Decimal(0)),
         Decimal("0.00"),
     ).alias("per_night")
 

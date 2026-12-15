@@ -681,6 +681,8 @@
 /reference/models-and-types/#min_postgres_version-min_postgres_version
 /reference/models-and-types/#server-defaults
 /reference/models-and-types/#serverdefault-serverdefault
+/reference/models-and-types/#session-settings
+/reference/models-and-types/#setting-setting
 /reference/queries-and-dml/
 /reference/queries-and-dml/#queries-dml
 /reference/queries-and-dml/#select-builders
@@ -755,7 +757,6 @@
 /reference/expressions-and-functions/#paramref-paramref
 /reference/expressions-and-functions/#param-param
 /reference/expressions-and-functions/#lit-lit
-/reference/expressions-and-functions/#col_ref-col_ref
 /reference/expressions-and-functions/#func-func
 /reference/expressions-and-functions/#cast-cast
 /reference/expressions-and-functions/#case-case
@@ -813,7 +814,6 @@
 /reference/expressions-and-functions/#row_to_json-row_to_json
 /reference/expressions-and-functions/#to_jsonb-to_jsonb
 /reference/expressions-and-functions/#json_object-json_object
-/reference/expressions-and-functions/#scalar-scalar
 /reference/runtime-and-pool/
 /reference/runtime-and-pool/#runtime-pool
 /reference/runtime-and-pool/#pools-connections
@@ -1012,6 +1012,8 @@
 /reference/typing-and-testing/
 /reference/typing-and-testing/#typing-testing-reference
 /reference/typing-and-testing/#pgdormtyping-typing-only-protocols-aliases
+/reference/typing-and-testing/#aliasedexpr-aliasedexpr
+/reference/typing-and-testing/#boundcol-boundcol
 /reference/typing-and-testing/#colbase-colbase
 /reference/typing-and-testing/#ddllockmode-ddllockmode
 /reference/typing-and-testing/#lockpolicy-lockpolicy
@@ -1023,10 +1025,14 @@
 /reference/typing-and-testing/#exprbase-exprbase
 /reference/typing-and-testing/#hydrationtarget-hydrationtarget
 /reference/typing-and-testing/#jsonscalar-jsonscalar
+/reference/typing-and-testing/#namedexpr-namedexpr
 /reference/typing-and-testing/#paramrefbase-paramrefbase
 /reference/typing-and-testing/#pgscalar-pgscalar
+/reference/typing-and-testing/#policycmd-policycmd
 /reference/typing-and-testing/#queryrow-queryrow
+/reference/typing-and-testing/#readpipeline-readpipeline
 /reference/typing-and-testing/#rowlockmode-rowlockmode
+/reference/typing-and-testing/#setting-setting
 /reference/typing-and-testing/#statement-statement
 /reference/typing-and-testing/#tablemeta-tablemeta
 /reference/typing-and-testing/#tableref-tableref
@@ -1035,6 +1041,7 @@
 /reference/typing-and-testing/#re-exported-symbols-in-pgdormtyping
 /reference/typing-and-testing/#pgdormtesting-zero-mock-test-helpers
 /reference/typing-and-testing/#pg18_image-pg18_image
+/reference/typing-and-testing/#pg19_image-pg19_image
 /reference/typing-and-testing/#pgcontainerinfo-pgcontainerinfo
 /reference/typing-and-testing/#snapshotvalue-snapshotvalue
 /reference/typing-and-testing/#sqlbranch-sqlbranch
@@ -1048,6 +1055,7 @@
 /reference/typing-and-testing/#templatedatabase-templatedatabase
 /reference/typing-and-testing/#testdb-testdb
 /reference/typing-and-testing/#assert_compiles-assert_compiles
+/reference/typing-and-testing/#assert_sql_cov-assert_sql_cov
 /reference/typing-and-testing/#compile_query-compile_query
 /reference/typing-and-testing/#make_syrupy_extension-make_syrupy_extension
 /reference/typing-and-testing/#normalize_sql_for_docs-normalize_sql_for_docs

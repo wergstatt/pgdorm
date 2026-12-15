@@ -182,7 +182,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**44** runnable programs · **301** outputs verified on every test run · **3,112** SQL statements captured live from PostgreSQL
+**44** runnable programs · **305** outputs verified on every test run · **3,116** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.

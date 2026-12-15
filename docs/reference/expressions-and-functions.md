@@ -13,10 +13,10 @@ See [Analytics Revenue Report](../story/11_analytics_revenue_report.md), [Keyset
 <!-- dorm:sig pgdorm:Expr -->
 ```python title="signature"
 class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
-    def alias(self, name: str) -> Self: ...
+    def alias(self, name: str) -> AliasedExpr[T]: ...
     def filter(self, predicate: Expr[bool]) -> Self: ...
     def within_group(self, *order_by: OrderSpec | _eo.Orderable) -> Self: ...
-    def over(self, *, partition_by: Sequence[ExprArg] = (), order_by: Sequence[OrderSpec] = (),
+    def over(self, *, partition_by: PartitionByArg = (), order_by: OrderByArg = (),
         frame: WindowFrame | None = None) -> Self: ...
     def in_any(
         self, values: Sequence[T] | ParamRef[Sequence[T]] | ParamRef[list[T]] | UntypedParamRef
@@ -56,6 +56,8 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
     def cast[R: PgValue](self, pg_type: str, *, returns: type[R]) -> Expr[R]: ...
     @overload
     def cast(self, pg_type: str, *, returns: None = None) -> Expr[PgValue]: ...
+    @overload
+    def cast[R: PgValue](self, pg_type: TypeForm[R]) -> Expr[R]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -126,7 +128,7 @@ def func[R: PgValue](
     name: str,
     *args: ExprArg,
     pg_type: str | None = None,
-    order_by: Sequence[OrderSpec] = (),
+    order_by: OrderByArg = (),
     returns: type[R],
 ) -> Expr[R]: ...
 
@@ -135,12 +137,12 @@ def func(
     name: str,
     *args: ExprArg,
     pg_type: str | None = None,
-    order_by: Sequence[OrderSpec] = (),
+    order_by: OrderByArg = (),
     returns: None = None,
 ) -> Expr[PgValue]: ...
 ```
 
-Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +5 more
+Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +5 more
 <!-- /dorm:sig -->
 
 Helper for calling arbitrary PostgreSQL SQL functions (e.g., `pg.func("lower", Guest.email)`, `pg.func("date_trunc", "day", Booking.created_at)`).
@@ -158,9 +160,12 @@ def cast[R: PgValue](
 def cast(
     value: ColBase | ExprBase | PgValue, pg_type: str, *, returns: None = None
 ) -> Expr[PgValue]: ...
+
+@overload
+def cast[R: PgValue](value: ColBase | ExprBase | PgValue, pg_type: TypeForm[R]) -> Expr[R]: ...
 ```
 
-Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
 Emits `cast(<expr> AS <pg_type>)`, where `pg_type` is a SQL type name string (e.g., `"INTEGER"`, `"NUMERIC(10, 2)"`).
@@ -339,7 +344,7 @@ def count(
 ) -> Expr[int]: ...
 ```
 
-Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Ch. 15 — A Million Door Scans](../story/15_partitioning_door_events.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Disputed Folio Archival](../cookbook/disputed_folio_archival.md) · +1 more
+Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Ch. 15 — A Million Door Scans](../story/15_partitioning_door_events.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +2 more
 <!-- /dorm:sig -->
 
 Emits `count(*)` (when `col is None`) or `count([DISTINCT] <col>) [FILTER (WHERE <filter>)]`.
@@ -398,7 +403,7 @@ def avg(
 ) -> Expr[Decimal | None]: ...
 ```
 
-Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `avg([DISTINCT] <col>)`.
@@ -435,7 +440,7 @@ def array_agg[T: PgValue](
     expr: ValueExpr[T],
     *,
     distinct: bool = False,
-    order_by: Sequence[OrderSpec] = (),
+    order_by: OrderByArg = (),
     filter: Expr[bool] | None = None,
 ) -> Expr[list[T] | None]: ...
 ```
@@ -452,7 +457,7 @@ def string_agg(
     sep: str | ValueExpr[str],
     *,
     distinct: bool = False,
-    order_by: Sequence[OrderSpec] = (),
+    order_by: OrderByArg = (),
     filter: Expr[bool] | None = None,
 ) -> Expr[str | None]: ...
 ```
@@ -470,7 +475,7 @@ def jsonb_agg(
     expr: ExprArg,
     *,
     distinct: bool = False,
-    order_by: Sequence[OrderSpec] = (),
+    order_by: OrderByArg = (),
     filter: Expr[bool] | None = None,
 ) -> Expr[JsonValue | None]: ...
 ```
@@ -513,7 +518,7 @@ Emits `bool_or(<expr>) [FILTER (WHERE ...)]`.
 def percentile_cont(
     fraction: float | ValueExpr[float],
     *,
-    order_by: OrderSpec | ColBase | Sequence[OrderSpec | ColBase],
+    order_by: OrderByArg,
 ) -> Expr[float | None]: ...
 ```
 
@@ -529,7 +534,7 @@ Emits the ordered-set aggregate `percentile_cont(<fraction>) WITHIN GROUP (ORDER
 def percentile_disc[T: PgValue](
     fraction: float | ValueExpr[float],
     *,
-    order_by: OrderSpec | ColBase | Sequence[OrderSpec | ColBase],
+    order_by: OrderByArg,
 ) -> Expr[T | None]: ...
 ```
 

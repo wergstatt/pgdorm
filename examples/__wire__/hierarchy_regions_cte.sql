@@ -21,7 +21,7 @@ WITH RECURSIVE region_tree (region_id, code, name, parent_region_id) AS (
 )
 SEARCH DEPTH FIRST BY region_id SET order_col
 CYCLE region_id SET is_cycle USING path
-SELECT code, is_cycle
+SELECT code, is_cycle, cardinality(path) AS depth
 FROM region_tree
 ORDER BY order_col ASC
 -- [3] → 4 rows

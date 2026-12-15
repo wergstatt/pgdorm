@@ -13,7 +13,7 @@ All typed `MigrationOp` dataclasses, helper constructors, and brownfield `legacy
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddCheck(_TableOp):
     op_kind: ClassVar[str] = "add_check"
-    table: str
+    table: TableRef
     check: CheckSnapshot
 ```
 
@@ -29,7 +29,7 @@ AddCheck(*, table: str, check: pgdorm.migrate._catalog._models.CheckSnapshot)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddColumn(_TableOp):
     op_kind: ClassVar[str] = "add_column"
-    table: str
+    table: TableRef
     column: ColumnSnapshot
 ```
 
@@ -45,7 +45,7 @@ AddColumn(*, table: str, column: pgdorm.migrate._catalog._models.ColumnSnapshot)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddForeignKey(_TableOp):
     op_kind: ClassVar[str] = "add_foreign_key"
-    table: str
+    table: TableRef
     fk: FkSnapshot
     schema: str | None = None
 ```
@@ -60,9 +60,9 @@ AddForeignKey(*, table: str, fk: pgdorm.migrate._catalog._models.FkSnapshot)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddPrimaryKey(_TableOp):
     op_kind: ClassVar[str] = "add_primary_key"
-    table: str
+    table: TableRef
     name: str
-    columns: tuple[str, ...]
+    columns: tuple[ColumnRef, ...]
 ```
 <!-- /dorm:sig -->
 
@@ -75,7 +75,7 @@ AddPrimaryKey(*, table: str, name: str, columns: tuple[str, ...])
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddTemporalConstraint(_TableOp):
     op_kind: ClassVar[str] = "add_temporal_constraint"
-    table: str
+    table: TableRef
     temporal: TemporalSnapshot
 ```
 <!-- /dorm:sig -->
@@ -89,7 +89,7 @@ AddTemporalConstraint(*, table: str, temporal: pgdorm.migrate._catalog._models.T
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddUnique(_TableOp):
     op_kind: ClassVar[str] = "add_unique"
-    table: str
+    table: TableRef
     unique: UniqueSnapshot
     transactional_only: bool = False
 ```
@@ -104,8 +104,8 @@ AddUnique(*, table: str, unique: pgdorm.migrate._catalog._models.UniqueSnapshot,
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AlterColumnExpression(_ColumnOp):
     op_kind: ClassVar[str] = "alter_column_expression"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
     old_expr: str | None = None
     new_expr: str
     stored: bool = False
@@ -121,8 +121,8 @@ AlterColumnExpression(*, table: str, column: str, old_expr: str | None = None, n
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AlterColumnType(_ColumnOp):
     op_kind: ClassVar[str] = "alter_column_type"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
     old_type: str | None = None
     new_type: str
     using_sql: str | None = None
@@ -136,7 +136,7 @@ AlterColumnType(*, table: str, column: str, old_type: str | None = None, new_typ
 <!-- dorm:sig pgdorm.migrate:AlterConstraintEnforced -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class AlterConstraintEnforced(_TypedTableOp):
+class AlterConstraintEnforced(_TableOp):
     op_kind: ClassVar[str] = "alter_constraint_enforced"
     table: TableRef
     name: str
@@ -155,7 +155,7 @@ AlterConstraintEnforced(*, table: str, name: str, enforced: bool)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AnalyzeTable(_TableOp):
     op_kind: ClassVar[str] = "analyze_table"
-    table: str
+    table: TableRef
 ```
 
 Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
@@ -170,7 +170,7 @@ AnalyzeTable(*, table: str)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreateIndex(_TableOp):
     op_kind: ClassVar[str] = "create_index"
-    table: str
+    table: TableRef
     index: IndexSnapshot
     partitioned: bool = False
 ```
@@ -185,13 +185,13 @@ CreateIndex(*, table: str, index: pgdorm.migrate._catalog._models.IndexSnapshot,
 <!-- dorm:sig pgdorm.migrate:CreatePolicy -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CreatePolicy(_TypedTableOp):
+class CreatePolicy(_TableOp):
     op_kind: ClassVar[str] = "create_policy"
     table: TableRef
     name: str
     using: InitVar[Expr[bool] | None] = None
     with_check: InitVar[Expr[bool] | None] = None
-    cmd: str = "ALL"
+    cmd: PolicyCmd | str = PolicyCmd.ALL
     permissive: bool = True
     roles: tuple[str, ...] = ()
     using_sql: str | None = field(init=False)
@@ -254,7 +254,7 @@ CreateTable(*, table: pgdorm.migrate._catalog._models.TableSnapshot, defer_fks: 
 <!-- dorm:sig pgdorm.migrate:DisableRls -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DisableRls(_TypedTableOp):
+class DisableRls(_TableOp):
     op_kind: ClassVar[str] = "disable_rls"
     table: TableRef
     disable: bool = True
@@ -273,8 +273,8 @@ Disable row-level security (`ALTER TABLE ... NO FORCE ROW LEVEL SECURITY` / `DIS
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropColumn(_ColumnOp):
     op_kind: ClassVar[str] = "drop_column"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
 ```
 
 Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
@@ -289,8 +289,8 @@ DropColumn(*, table: str, column: str)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropColumnDefault(_ColumnOp):
     op_kind: ClassVar[str] = "drop_column_default"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
 ```
 <!-- /dorm:sig -->
 
@@ -303,7 +303,7 @@ DropColumnDefault(*, table: str, column: str)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropConstraint(_TableOp):
     op_kind: ClassVar[str] = "drop_constraint"
-    table: str
+    table: TableRef
     name: str
     constraint_kind: ConstraintKind = ConstraintKind.UNKNOWN
     schema: str | None = None
@@ -321,7 +321,7 @@ DropConstraint(*, table: str, name: str, constraint_kind: Literal['fk', 'pk', 'u
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropIndex(_TableOp):
     op_kind: ClassVar[str] = "drop_index"
-    table: str
+    table: TableRef
     name: str
     partitioned: bool = False
 ```
@@ -336,9 +336,11 @@ DropIndex(*, table: str, name: str, partitioned: bool = False)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropNotNull(_ColumnOp):
     op_kind: ClassVar[str] = "drop_not_null"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
 ```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 DropNotNull(*, table: str, column: str)
@@ -348,7 +350,7 @@ DropNotNull(*, table: str, column: str)
 <!-- dorm:sig pgdorm.migrate:DropPolicy -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropPolicy(_TypedTableOp):
+class DropPolicy(_TableOp):
     op_kind: ClassVar[str] = "drop_policy"
     table: TableRef
     name: str
@@ -382,7 +384,7 @@ DropSchema(*, schema: str, if_exists: bool = True, cascade: bool = False)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropTable(_TableOp):
     op_kind: ClassVar[str] = "drop_table"
-    table: str
+    table: TableRef
     schema: str | None = None
     cascade: bool = False
 ```
@@ -395,7 +397,7 @@ DropTable(*, table: str, cascade: bool = False)
 <!-- dorm:sig pgdorm.migrate:EnableRls -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class EnableRls(_TypedTableOp):
+class EnableRls(_TableOp):
     op_kind: ClassVar[str] = "enable_rls"
     table: TableRef
     force: bool = True
@@ -411,7 +413,7 @@ EnableRls(*, table: TableRef, force: bool = True)
 <!-- dorm:sig pgdorm.migrate:ForceRls -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ForceRls(_TypedTableOp):
+class ForceRls(_TableOp):
     op_kind: ClassVar[str] = "force_rls"
     table: TableRef
     force: bool = True
@@ -542,8 +544,8 @@ MigrationPlan(*, version: str, name: str, ops: tuple[pgdorm.migrate._plan._ops.M
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameColumn(_TableOp):
     op_kind: ClassVar[str] = "rename_column"
-    table: str
-    old_name: str
+    table: TableRef
+    old_name: ColumnRef
     new_name: str
     schema: str | None = None
 ```
@@ -593,8 +595,8 @@ RunPython(*, name: str, fn: collections.abc.Callable[[pgdorm.runtime._executors.
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetColumnDefault(_ColumnOp):
     op_kind: ClassVar[str] = "set_column_default"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
     default_sql: str
 ```
 <!-- /dorm:sig -->
@@ -608,8 +610,8 @@ SetColumnDefault(*, table: str, column: str, default_sql: str)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetNotNull(_ColumnOp):
     op_kind: ClassVar[str] = "set_not_null"
-    table: str
-    column: str
+    table: TableRef
+    column: ColumnRef
     constraint_name: str | None = None
 ```
 
@@ -625,9 +627,9 @@ SetNotNull(*, table: str, column: str, constraint_name: str | None = None)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SyncTypeTable(_TableOp):
     op_kind: ClassVar[str] = "sync_type_table"
-    table: str
+    table: TableRef
     schema: str | None = None
-    pk_column: str
+    pk_column: ColumnRef
     pk_pg_type: str
     seeds: tuple[tuple[str, str], ...]
     prune: bool = False
@@ -643,7 +645,7 @@ SyncTypeTable(*, table: str, pk_column: str, pk_pg_type: str, seeds: tuple[tuple
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ValidateConstraint(_TableOp):
     op_kind: ClassVar[str] = "validate_constraint"
-    table: str
+    table: TableRef
     name: str
 ```
 <!-- /dorm:sig -->
@@ -669,7 +671,7 @@ ValidateConstraint(*, table: str, name: str)
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameConstraint(_TableOp):
     op_kind: ClassVar[str] = "rename_constraint"
-    table: str
+    table: TableRef
     old_name: str
     new_name: str
 ```
@@ -684,7 +686,7 @@ Migration operation renaming an existing table constraint (`ALTER TABLE ... RENA
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameIndex(_TableOp):
     op_kind: ClassVar[str] = "rename_index"
-    table: str
+    table: TableRef
     old_name: str
     new_name: str
 ```

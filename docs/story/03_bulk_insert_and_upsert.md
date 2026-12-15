@@ -90,7 +90,7 @@ async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
 ## 2. Import, look up and sync the herd
 
 <!-- dorm:code bulk_insert_and_upsert#import_and_sync_herd -->
-```python title="examples/bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="34 45 78 79 99"
+```python title="examples/bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="34 45 78 79 101"
 async def import_and_sync_herd(pool: pg.Pool) -> None:
     # insert_many binds one array per column via UNNEST WITH ORDINALITY, so 3 guests or 3,000
     # share one SQL text and one prepared-statement entry in pg_stat_statements.
@@ -176,15 +176,17 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
         email=["jumbo@savanna.org", "koko@congo.org"],
         bonus=[500, 750],
     ).as_("b")
+    email_col = bonus_src.col("email", str)
+    bonus_col = bonus_src.col("bonus", int)
     bonus_cte = pg.cte(
         "bonus_batch",
-        pg.select(bonus_src).columns(bonus_src.col("email", str), bonus_src.col("bonus", int)),
+        pg.select(bonus_src).columns(email_col, bonus_col),
     )
     credited = await pool.all(
         pg.update(Guest)
         .from_(bonus_cte)
-        .set(peanut_points=Guest.peanut_points + bonus_cte.col("bonus", int))
-        .where(Guest.email == bonus_cte.col("email", str))
+        .set(peanut_points=Guest.peanut_points + bonus_cte[bonus_col])
+        .where(Guest.email == bonus_cte[email_col])
         .returning(Guest.first_name, Guest.peanut_points)
     )
     credited_sorted = sorted(credited, key=lambda r: str(r[0]))

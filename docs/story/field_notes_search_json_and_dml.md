@@ -79,7 +79,7 @@ async def relational_review_tags(pool: pg.Pool) -> None:
 - `Select.pipe(fn)` composes reusable query filters without subclassing.
 
 <!-- dorm:code fts_jsonpath_and_dml#lateral_cte_and_pipe -->
-```python title="examples/fts_jsonpath_and_dml.py · lateral_cte_and_pipe" hl_lines="29 57"
+```python title="examples/fts_jsonpath_and_dml.py · lateral_cte_and_pipe" hl_lines="29 53"
 async def lateral_cte_and_pipe(pool: pg.Pool) -> None:
     # Correlate each guest's top review via LEFT JOIN LATERAL and reusable .pipe() filter.
     top_note = pg.lateral(
@@ -100,8 +100,8 @@ async def lateral_cte_and_pipe(pool: pg.Pool) -> None:
             .join_lateral(top_note, kind=pg.enums.LateralJoinKind.LEFT)
             .columns(
                 Guest.first_name,
-                top_note.col("title", str),
-                top_note.col("score", Decimal),
+                top_note[GuestReview.title],
+                top_note[GuestReview.score],
             )
             .pipe(only_high_points)
             .order_by(Guest.guest_id.asc())
@@ -111,27 +111,23 @@ async def lateral_cte_and_pipe(pool: pg.Pool) -> None:
     # => lateral (1 RTT): []
 
     # Pick the single highest-scoring review per guest with a CTE over row_number().
+    rn = (
+        pg.row_number()
+        .over(partition_by=GuestReview.guest_id, order_by=GuestReview.score.desc())
+        .alias("rn")
+    )
     ranked = pg.cte(
         "ranked_reviews",
-        pg.select(GuestReview).columns(
-            GuestReview.title,
-            GuestReview.score,
-            pg.row_number()
-            .over(
-                partition_by=[GuestReview.guest_id],
-                order_by=[GuestReview.score.desc()],
-            )
-            .alias("rn"),
-        ),
+        pg.select(GuestReview).columns(GuestReview.title, GuestReview.score, rn),
     )
     async with pool.trace() as tr_rank:
         best_per_guest = await pool.all(
             pg.with_(
                 ranked,
                 query=pg.select(ranked)
-                .columns(ranked.col("title", str), ranked.col("score", Decimal))
-                .where(ranked.col("rn", int) == 1)
-                .order_by(ranked.col("score", Decimal).desc()),
+                .columns(ranked[GuestReview.title], ranked[GuestReview.score])
+                .where(ranked[rn] == 1)
+                .order_by(ranked[GuestReview.score].desc()),
             )
         )
     assert tr_rank.rtts == 1
@@ -179,7 +175,7 @@ Move and mutate data set-at-a-time in 1 RTT:
 - `pg.cte("purged", pg.delete(Target).using(Other)...returning(...))` paired with `pg.with_(purged, query=pg.insert(Archive).from_select(...))` atomically deletes and archives in a single statement.
 
 <!-- dorm:code fts_jsonpath_and_dml#multi_table_dml_and_write_cte -->
-```python title="examples/fts_jsonpath_and_dml.py · multi_table_dml_and_write_cte" hl_lines="78"
+```python title="examples/fts_jsonpath_and_dml.py · multi_table_dml_and_write_cte" hl_lines="80"
 async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
     # 1. INSERT ... SELECT into canonical GuestReviewArchive
     src = (
@@ -241,7 +237,9 @@ async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
                 query=pg.insert(GuestReviewArchive)
                 .from_select(
                     pg.select(purged).columns(
-                        pg.lit(first_guest[0]), purged.col("title"), purged.col("score")
+                        pg.lit(first_guest[0]),
+                        purged[GuestReview.title],
+                        purged[GuestReview.score],
                     ),
                     columns=(
                         GuestReviewArchive.guest_id,
