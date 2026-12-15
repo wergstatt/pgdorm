@@ -4,116 +4,75 @@ from typing import Annotated, Any
 import pytest
 
 import pgdorm as pg
+from pgdorm.model import resolve_pg_type
 from tests.test_support.dorm import (
+    Bath,
     DoorEvent,
     Dormitory,
+    Guest,
     KeycardIssue,
-    RatePlan,
+    Region,
+    Room,
     SpeciesType,
+    StayQuote,
 )
 
 
 def test_column_first_sugar_and_positional_constraints() -> None:
-    class Account(pg.Table, schema="public"):
-        account_id: pg.Col[int] = pg.pk()
-        email: pg.Col[str] = pg.col(max_len=120, unique=True)
-        display_name: pg.Col[str]
-        score: pg.Col[int] = pg.col(index=True, default=0)
-        balance: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal("0.00"))
-        ratio: pg.Col[Decimal] = pg.col(precision=6)
-        short_alias: pg.Col[Annotated[str, pg.MaxLen(32)]]
-        num_alias: pg.Col[Annotated[Decimal, pg.Numeric(8, 2)]]
+    # Column-first helpers validate and resolve PG types cleanly.
+    assert (
+        resolve_pg_type(pg.Col[Annotated[str, pg.MaxLen(32)]], col_origin=pg.Col).pg_type
+        == "varchar(32)"
+    )
+    assert (
+        resolve_pg_type(pg.Col[Annotated[Decimal, pg.Numeric(8, 2)]], col_origin=pg.Col).pg_type
+        == "numeric(8,2)"
+    )
+    assert (
+        resolve_pg_type(pg.Col[Annotated[Decimal, pg.Numeric(6)]], col_origin=pg.Col).pg_type
+        == "numeric(6)"
+    )
 
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Check(cls.score >= 0),)
+    assert Dormitory.code.pg_type == "varchar(8)"
+    assert Dormitory.code.max_length == 8
+    assert Dormitory.code.unique is True
+    assert Dormitory.city_tax.pg_type == "numeric(10,2)"
 
-    class Profile(pg.Table, schema="public"):
-        profile_id: pg.Col[int] = pg.pk()
-        account_id: pg.Col[int] = pg.fk(Account, unique=True, on_delete=pg.enums.OnDelete.CASCADE)
-        parent_profile_id: pg.Col[int | None] = pg.self_fk(
-            on_delete=pg.enums.OnDelete.SET_NULL, default=None
-        )
-        fallback_profile_id: pg.Col[int | None] = pg.self_fk(
-            "profile_id",
-            deferrable=True,
-            initially_deferred=True,
-            default=pg.now(),
-            on_delete=pg.enums.OnDelete.NO_ACTION,
-        )
-        dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-        rate_plan_id: pg.Col[int]
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.ForeignKey(
-                    (cls.dormitory_id, cls.rate_plan_id),
-                    (RatePlan.dormitory_id, RatePlan.rate_plan_id),
-                    on_delete=pg.enums.OnDelete.CASCADE,
-                ),
-                pg.Check(cls.rate_plan_id > 0),
-            )
-
-    assert Account.email.pg_type == "varchar(120)"
-    assert Account.email.max_length == 120
-    assert Account.email.unique is True
-    assert Account.balance.pg_type == "numeric(10,2)"
-    assert Account.ratio.pg_type == "numeric(6)"
-    assert Account.short_alias.pg_type == "varchar(32)"
-    assert Account.num_alias.pg_type == "numeric(8,2)"
-
-    assert Account.account_id.identity is True
-    assert Profile.profile_id.identity is True
+    assert Dormitory.dormitory_id.identity is True
+    assert Room.room_id.identity is True
     assert KeycardIssue.keycard_issue_id.identity is True
     assert KeycardIssue.guest_id.identity is False
     assert KeycardIssue.guest_id.partition_key is True
     assert SpeciesType.__pg_columns__["species_type_id"].identity is False
 
-    a = Account(
-        email="ada@dorm.io",
-        display_name="Ada",
-        ratio=Decimal(1),
-        short_alias="a",
-        num_alias=Decimal("1.00"),
-    )
-    a_explicit = Account(
-        account_id=42,
-        email="ada@dorm.io",
-        display_name="Ada",
-        ratio=Decimal(1),
-        short_alias="a",
-        num_alias=Decimal("1.00"),
-    )
-    assert a_explicit.account_id == 42
-    assert a.score == 0
-    assert a.balance == Decimal("0.00")
+    g = Guest(email="ada@dorm.io", first_name="Ada", last_name="Herd")
+    g_explicit = Guest(guest_id=42, email="ada@dorm.io", first_name="Ada", last_name="Herd")
+    assert g_explicit.guest_id == 42
+    assert g.peanut_points == 0
 
-    acc_spec = Account._to_ir_spec()
-    acc_pk = next(c for c in acc_spec.columns if c.name == "account_id")
-    assert acc_pk.identity is True
-    assert acc_spec.pk_order == ("account_id",)
-    assert any(i.columns == ("score",) for i in Account.__pg_resolved_indexes__)
-    assert any(c.expr_sql == "score >= 0" for c in Account.__pg_resolved_checks__)
-    assert Account.email.unique is True
+    room_spec = Room._to_ir_spec()
+    room_pk = next(c for c in room_spec.columns if c.name == "room_id")
+    assert room_pk.identity is True
+    assert room_spec.pk_order == ("room_id",)
+    assert any(c.expr_sql == "max_weight_kg >= 500" for c in Room.__pg_resolved_checks__)
+    assert Dormitory.code.unique is True
 
-    prof_spec = Profile._to_ir_spec()
-    prof_pk = next(c for c in prof_spec.columns if c.name == "profile_id")
-    assert prof_pk.identity is True
-    assert prof_spec.pk_order == ("profile_id",)
-    assert Profile.account_id.unique is True
+    bath_spec = Bath._to_ir_spec()
+    bath_pk = next(c for c in bath_spec.columns if c.name == "bath_id")
+    assert bath_pk.identity is True
+    assert bath_spec.pk_order == ("bath_id",)
+    assert Bath.room_fixture_id.unique is True
     assert any(
-        fk.ref_table == "account" and fk.ref_columns == ("account_id",)
-        for fk in Profile.__pg_resolved_fks__
+        fk.ref_table == "room_fixture" and fk.ref_columns == ("room_fixture_id",)
+        for fk in Bath.__pg_resolved_fks__
     )
-    assert Profile.parent_profile_id.fk is not None
-    assert Profile.parent_profile_id.fk.ref_table == "profile"
-    assert Profile.parent_profile_id.fk.ref_column == "profile_id"
+    assert Region.parent_region_id.fk is not None
+    assert Region.parent_region_id.fk.ref_table == "region"
+    assert Region.parent_region_id.fk.ref_column == "region_id"
     assert any(
         fk.columns == ("dormitory_id", "rate_plan_id") and fk.ref_table == "rate_plan"
-        for fk in Profile.__pg_resolved_fks__
+        for fk in StayQuote.__pg_resolved_fks__
     )
-    assert any(c.expr_sql == "rate_plan_id > 0" for c in Profile.__pg_resolved_checks__)
 
 
 def test_column_first_sugar_validation_errors() -> None:

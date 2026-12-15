@@ -1,13 +1,13 @@
-from decimal import Decimal
+from dataclasses import replace
 from pathlib import Path
-from typing import Annotated, Any
-from uuid import UUID
+from typing import Any
 
 import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
+from pgdorm.model import auto_nn_ident
 from pgdorm.testing import (
     TestDB,
     normalize_sql_for_docs,
@@ -28,23 +28,41 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 async def test_pg18_online_not_null_and_separate_tx_boundary(
     pg_db: TestDB, pg_snapshot: Any
 ) -> None:
-    class V1:
-        class Profile(pg.Table, schema="public"):
-            profile_id: pg.Col[int] = pg.pk()
-            bio: pg.Col[str | None] = pg.col(default=None)
+    profile_v1 = pgm.TableSnapshot(
+        name="profile",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="profile_id", pg_type="bigint", primary_key=True, identity=True
+            ),
+            pgm.ColumnSnapshot(name="bio", pg_type="text", nullable=True),
+        ),
+        primary_key_columns=("profile_id",),
+    )
+    profile_v2 = replace(
+        profile_v1,
+        columns=(
+            profile_v1.columns[0],
+            pgm.ColumnSnapshot(
+                name="bio",
+                pg_type="text",
+                nullable=False,
+                not_null_constraint=auto_nn_ident("profile", "bio"),
+                not_null_validated=True,
+            ),
+        ),
+    )
+    snap_v2 = pgm.SchemaSnapshot(schema=pg_db.schema, tables={"profile": profile_v2})
 
-    class V2:
-        class Profile(pg.Table, schema="public"):
-            profile_id: pg.Col[int] = pg.pk()
-            bio: pg.Col[str]
+    m_init = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="init_profile",
+        ops=(pgm.CreateTable(table=profile_v1),),
+    )
+    await pgm.upgrade_schema(pg_db, [m_init])
 
-    ProfileV1 = V1.Profile
-    ProfileV2 = V2.Profile
-
-    await pgm.sync_schema(pg_db, (ProfileV1,), title="init_profile")
-    await pg_db.execute(pg.insert(ProfileV1).values(ProfileV1(bio="hello")))
-
-    plan = await pgm.plan_migration(pg_db, (ProfileV2,), title="bio_not_null")
+    live_v1 = await pgm.introspect_schema(pg_db, pg_db.schema)
+    diff_ops = pgm.diff_snapshots(live_v1, snap_v2)
+    plan = pgm.compile_plan(diff_ops, title="bio_not_null", schema=pg_db.schema)
     assert len(plan.steps) == 2
     assert "ADD CONSTRAINT" in (plan.steps[0].sql or "")
     assert "NOT NULL" in (plan.steps[0].sql or "")
@@ -57,7 +75,8 @@ async def test_pg18_online_not_null_and_separate_tx_boundary(
         name="pg18_online_not_null"
     )
 
-    await pgm.sync_schema(pg_db, (ProfileV2,), title="bio_not_null")
+    m_nn = pgm.Migration(version=pgm.new_migration_version(), title="bio_not_null", ops=diff_ops)
+    await pgm.upgrade_schema(pg_db, [m_init, m_nn])
 
     # Verify PG 18 catalog via our read-only `PgConstraint` ORM model!
     ns = await pg_db.one(pg.select(pgm.PgNamespace).where(pgm.PgNamespace.nspname == pg_db.schema))
@@ -72,7 +91,8 @@ async def test_pg18_online_not_null_and_separate_tx_boundary(
         )
     )
     assert nn.convalidated is True
-    assert (await pgm.plan_migration(pg_db, (ProfileV2,))).ops == ()
+    live_v2 = await pgm.introspect_schema(pg_db, pg_db.schema)
+    assert pgm.diff_snapshots(live_v2, snap_v2) == ()
 
 
 # ---------------------------------------------------------------------------
@@ -83,97 +103,153 @@ async def test_pg18_online_not_null_and_separate_tx_boundary(
 async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
     pg_db: TestDB,
 ) -> None:
-    class V1:
-        class Item(pg.Table, schema="public"):
-            item_id: pg.Col[int] = pg.pk()
-            code: pg.Col[Annotated[str, pg.MaxLen(length=16)]]
-            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]]
-            qty: pg.Col[pg.Int4]
-            rank: pg.Col[pg.Int4] = pg.col(default=0)
-            legacy: pg.Col[str | None] = pg.col(default=None)
+    def _col(
+        name: str,
+        pg_type: str,
+        *,
+        nullable: bool = False,
+        primary_key: bool = False,
+        identity: bool = False,
+        default_sql: str | None = None,
+        generated_expr: str | None = None,
+        generated_stored: bool = False,
+    ) -> pgm.ColumnSnapshot:
+        return pgm.ColumnSnapshot(
+            name=name,
+            pg_type=pg_type,
+            nullable=nullable,
+            not_null_constraint=None if nullable else auto_nn_ident("item", name),
+            not_null_validated=True,
+            primary_key=primary_key,
+            identity=identity,
+            default_sql=default_sql,
+            generated_expr=generated_expr,
+            generated_stored=generated_stored,
+        )
 
-    ItemV1 = V1.Item
-    await pgm.sync_schema(pg_db, (ItemV1,), title="init_item")
+    item_v1 = pgm.TableSnapshot(
+        name="item",
+        columns=(
+            _col("item_id", "bigint", primary_key=True, identity=True),
+            _col("code", "character varying(16)"),
+            _col("price", "numeric(8,2)"),
+            _col("qty", "integer"),
+            _col("rank", "integer", default_sql="0"),
+            _col("legacy", "text", nullable=True),
+        ),
+        primary_key_columns=("item_id",),
+    )
+    m_init = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="init_item",
+        ops=(pgm.CreateTable(table=item_v1),),
+    )
+    await pgm.upgrade_schema(pg_db, [m_init])
 
-    class VVol:
-        class Item(pg.Table, schema="public"):
-            item_id: pg.Col[int] = pg.pk()
-            code: pg.Col[Annotated[str, pg.MaxLen(length=16)]]
-            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]]
-            qty: pg.Col[pg.Int4]
-            rank: pg.Col[pg.Int4] = pg.col(default=0)
-            legacy: pg.Col[str | None] = pg.col(default=None)
-            tok: pg.Col[UUID] = pg.col(default=pg.uuidv7())
-            stored_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = (
-                pg.generated(mode=pg.enums.GeneratedMode.STORED)
-            )
-            virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = (
-                pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-            )
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (
-                    pg.Generated(cls.stored_total, cls.price * cls.qty),
-                    pg.Generated(cls.virt_total, cls.price * cls.qty),
-                )
-
-    ItemVolatile = VVol.Item
-    p_vol = await pgm.plan_migration(pg_db, (ItemVolatile,))
+    item_vol = replace(
+        item_v1,
+        columns=(
+            *item_v1.columns,
+            _col("tok", "uuid", default_sql="uuidv7()"),
+            _col(
+                "stored_total",
+                "numeric(10,2)",
+                generated_expr="price * qty",
+                generated_stored=True,
+            ),
+            _col(
+                "virt_total",
+                "numeric(10,2)",
+                generated_expr="price * qty",
+                generated_stored=False,
+            ),
+        ),
+    )
+    live_v1 = await pgm.introspect_schema(pg_db, pg_db.schema)
+    vol_ops = pgm.diff_snapshots(
+        live_v1, pgm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_vol})
+    )
+    p_vol = pgm.compile_plan(vol_ops, schema=pg_db.schema)
     hazard_codes = {h.code for h in p_vol.hazards}
     assert "volatile_column_default_rewrite" in hazard_codes
     assert "stored_generated_column_rewrite" in hazard_codes
+    m_vol = pgm.Migration(
+        version=pgm.new_migration_version(), title="volatile_blocked", ops=vol_ops
+    )
     with pytest.raises(pgm.UnsafeMigrationError):
-        await pgm.sync_schema(pg_db, (ItemVolatile,), title="volatile_blocked")
+        await pgm.upgrade_schema(pg_db, [m_init, m_vol])
 
-    class VWide:
-        class Item(pg.Table, schema="public"):
-            item_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str]
-            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]]
-            qty: pg.Col[pg.Int4]
-            rank: pg.Col[pg.Int4] = pg.col(default=0)
-            legacy: pg.Col[str | None] = pg.col(default=None)
-            virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = (
-                pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-            )
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.virt_total, cls.price * cls.qty),)
-
-    ItemWidened = VWide.Item
-    p_wide = await pgm.plan_migration(pg_db, (ItemWidened,), title="safe_widen")
+    item_wide = pgm.TableSnapshot(
+        name="item",
+        columns=(
+            _col("item_id", "bigint", primary_key=True, identity=True),
+            _col("code", "text"),
+            _col("price", "numeric(12,2)"),
+            _col("qty", "integer"),
+            _col("rank", "integer", default_sql="0"),
+            _col("legacy", "text", nullable=True),
+            _col(
+                "virt_total",
+                "numeric(12,2)",
+                generated_expr="price * (qty)",
+                generated_stored=False,
+            ),
+        ),
+        primary_key_columns=("item_id",),
+    )
+    wide_ops = pgm.diff_snapshots(
+        live_v1, pgm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_wide})
+    )
+    p_wide = pgm.compile_plan(wide_ops, title="safe_widen", schema=pg_db.schema)
     assert not p_wide.has_destructive
     assert not p_wide.has_breaking
-    await pgm.sync_schema(pg_db, (ItemWidened,), title="safe_widen")
-    assert (await pgm.plan_migration(pg_db, (ItemWidened,))).ops == ()
+    m_wide = pgm.Migration(version=pgm.new_migration_version(), title="safe_widen", ops=wide_ops)
+    await pgm.upgrade_schema(pg_db, [m_init, m_wide])
+    live_wide = await pgm.introspect_schema(pg_db, pg_db.schema)
+    assert (
+        pgm.diff_snapshots(
+            live_wide, pgm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_wide})
+        )
+        == ()
+    )
 
-    class VDest:
-        class Item(pg.Table, schema="public"):
-            item_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str]
-            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]]
-            qty: pg.Col[pg.Int4]
-            rank: pg.Col[int] = pg.col(default=0)
-            virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = (
-                pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-            )
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.virt_total, cls.price * cls.qty),)
-
-    ItemDestructive = VDest.Item
-
+    item_dest = pgm.TableSnapshot(
+        name="item",
+        columns=(
+            _col("item_id", "bigint", primary_key=True, identity=True),
+            _col("code", "text"),
+            _col("price", "numeric(12,2)"),
+            _col("qty", "integer"),
+            _col("rank", "bigint", default_sql="0"),
+            _col(
+                "virt_total",
+                "numeric(12,2)",
+                generated_expr="price * (qty)",
+                generated_stored=False,
+            ),
+        ),
+        primary_key_columns=("item_id",),
+    )
+    dest_ops = pgm.diff_snapshots(
+        live_wide, pgm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_dest})
+    )
+    m_dest = pgm.Migration(
+        version=pgm.new_migration_version(), title="destructive_ok", ops=dest_ops
+    )
     with pytest.raises(pgm.UnsafeMigrationError) as exc_info:
-        await pgm.sync_schema(pg_db, (ItemDestructive,), title="destructive_blocked")
+        await pgm.upgrade_schema(pg_db, [m_init, m_wide, m_dest])
     codes = {h.code for h in exc_info.value.hazards}
     assert "drop_column" in codes
     assert "alter_column_type_rewrite" in codes
 
-    await pgm.sync_schema(pg_db, (ItemDestructive,), title="destructive_ok", allow_destructive=True)
-    assert (await pgm.plan_migration(pg_db, (ItemDestructive,))).ops == ()
+    await pgm.upgrade_schema(pg_db, [m_init, m_wide, m_dest], allow_destructive=True)
+    live_dest = await pgm.introspect_schema(pg_db, pg_db.schema)
+    assert (
+        pgm.diff_snapshots(
+            live_dest, pgm.SchemaSnapshot(schema=pg_db.schema, tables={"item": item_dest})
+        )
+        == ()
+    )
 
     with pytest.raises(pgm.UnsafeMigrationError):
         await pgm.sync_schema(pg_db, (), title="drop_all_blocked")
@@ -187,13 +263,7 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
 
 
 async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: TestDB) -> None:
-    class VeryLongEnterpriseOrderFulfillmentAuditRecord(pg.Table, schema="security"):
-        very_long_enterprise_order_fulfillment_audit_record_id: pg.Col[int] = pg.pk()
-        region_id: pg.Col[int] = pg.fk(Region.region_id, on_delete=pg.enums.OnDelete.CASCADE)
-        parent_id: pg.Col[int | None] = pg.col(default=None)
-
-    VeryLongChildTable = VeryLongEnterpriseOrderFulfillmentAuditRecord
-
+    long_tbl = "very_long_enterprise_order_fulfillment_audit_record"
     all_tbls: tuple[pg.AnyTable, ...] = (
         Region,
         Dormitory,
@@ -201,7 +271,6 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
         SpeciesType,
         Room,
         DoorEvent,
-        VeryLongChildTable,
     )
     desired = pgm.snapshot_from_tables(*all_tbls, schema="security")
     for tsnap in desired.tables.values():
@@ -210,6 +279,27 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
     await pgm.sync_schema(pg_db, all_tbls, title="edge_cases", schema="security")
     assert (await pgm.plan_migration(pg_db, all_tbls, schema="security")).ops == ()
 
+    long_snap = pgm.TableSnapshot(
+        name=long_tbl,
+        columns=(
+            pgm.ColumnSnapshot(
+                name=f"{long_tbl}_id", pg_type="bigint", primary_key=True, identity=True
+            ),
+            pgm.ColumnSnapshot(name="region_id", pg_type="bigint", nullable=False),
+            pgm.ColumnSnapshot(name="parent_id", pg_type="bigint", nullable=True),
+        ),
+        primary_key_columns=(f"{long_tbl}_id",),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="fk_long_audit_region",
+                columns=("region_id",),
+                ref_schema="core",
+                ref_table="region",
+                ref_columns=("region_id",),
+                on_delete="CASCADE",
+            ),
+        ),
+    )
     team_snap = pgm.TableSnapshot(
         name="team",
         columns=(
@@ -242,17 +332,19 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
             ),
         ),
     )
-    long_tbl = "very_long_enterprise_order_fulfillment_audit_record"
     self_fk = pgm.FkSnapshot(
         name="fk_audit_record_self_parent",
         columns=("parent_id",),
         ref_schema="security",
         ref_table=long_tbl,
-        ref_columns=("very_long_enterprise_order_fulfillment_audit_record_id",),
+        ref_columns=(f"{long_tbl}_id",),
     )
     cyc_ops = pgm.diff_snapshots(
         pgm.SchemaSnapshot(schema="security", tables={}),
-        pgm.SchemaSnapshot(schema="security", tables={"team": team_snap, "member": member_snap}),
+        pgm.SchemaSnapshot(
+            schema="security",
+            tables={"team": team_snap, "member": member_snap, long_tbl: long_snap},
+        ),
     )
 
     m0002 = pgm.Migration(

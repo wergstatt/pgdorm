@@ -8,39 +8,34 @@ from pgdorm.runtime import ExecutedStmtInfo, Trace, WireFlushInfo
 from tests.test_support.dorm import BankTransfer, CardPayment, Guest, Payment
 
 
-class Credential(pg.Table, schema="public"):
-    credential_id: pg.Col[int] = pg.pk()
-    email: pg.Col[str] = pg.col(unique=True)
-    api_token: pg.Col[str] = pg.col(secret=True)
-    note: pg.Col[str | None] = pg.col(default=None)
-
-
 @pytest.mark.unit
 def test_secret_column_redacts_table_create_and_patch_repr() -> None:
-    assert Credential.api_token.secret is True
-    assert Credential.email.secret is False
-    aliased = Credential.alias("c")
-    assert aliased.api_token.secret is True
+    assert BankTransfer.iban.secret is True
+    assert BankTransfer.amount.secret is False
+    aliased = BankTransfer.alias("bt")
+    assert aliased.iban.secret is True
 
-    row = Credential(email="maya@dorm.pt", api_token="sk-live-super-secret")
-    assert row.api_token == "sk-live-super-secret"
+    row = BankTransfer(booking_id=1, amount=Decimal("99.00"), iban="sk-live-super-secret")
+    assert row.iban == "sk-live-super-secret"
     assert "sk-live-super-secret" not in repr(row)
-    assert "api_token='<redacted>'" in repr(row)
-    assert "email='maya@dorm.pt'" in repr(row)
+    assert "iban='<redacted>'" in repr(row)
+    assert "booking_id=1" in repr(row)
 
-    create_dto = pg.Create(Credential, email="maya@dorm.pt", api_token="sk-create-secret")
+    create_dto = pg.Create(
+        BankTransfer, booking_id=1, amount=Decimal("99.00"), iban="sk-create-secret"
+    )
     assert "sk-create-secret" not in repr(create_dto)
-    assert "api_token='<redacted>'" in repr(create_dto)
+    assert "iban='<redacted>'" in repr(create_dto)
 
-    patch_dto = pg.Patch(Credential).set(Credential.api_token, "sk-patch-secret")
+    patch_dto = pg.Patch(BankTransfer).set(BankTransfer.iban, "sk-patch-secret")
     assert "sk-patch-secret" not in repr(patch_dto)
-    assert "api_token='<redacted>'" in repr(patch_dto)
+    assert "iban='<redacted>'" in repr(patch_dto)
 
 
 @pytest.mark.unit
 def test_secret_column_redacts_pydantic_json_serialization() -> None:
-    row = Credential(email="maya@dorm.pt", api_token="sk-live-super-secret")
-    adapter = TypeAdapter(Credential)
+    row = BankTransfer(booking_id=1, amount=Decimal("99.00"), iban="sk-live-super-secret")
+    adapter = TypeAdapter(BankTransfer)
     dumped_json = adapter.dump_json(row)
     assert b"sk-live-super-secret" not in dumped_json
 

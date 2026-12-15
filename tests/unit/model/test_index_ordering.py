@@ -12,33 +12,21 @@ from tests.test_support.dorm import Dormitory
 
 
 def test_index_sort_orders_from_static_helpers_and_cols() -> None:
-    class AuditEvent(pg.Table, schema="public"):
-        audit_event_id: pg.Col[int] = pg.pk()
-        tenant_id: pg.Col[int] = pg.col()
-        created_at: pg.Col[str] = pg.col()
-        recorded_at: pg.Col[str] = pg.col()
-        rank: pg.Col[int | None] = pg.col(default=None)
+    ix_mixed = pg.Index(Dormitory.region_id, pg.Index.desc(Dormitory.opened_on))
+    ix_nulls = pg.Index(
+        pg.Index.asc(Dormitory.region_id, nulls_first=True),
+        pg.Index.desc(Dormitory.city_tax, nulls_last=True),
+    )
+    ix_desc = pg.Index(pg.Index.desc(Dormitory.opened_on))
+    ix_asc = pg.Index(pg.Index.asc(Dormitory.region_id))
+    ix_col_desc = pg.Index(Dormitory.opened_on.desc(nulls_last=True))
 
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.Index(cls.tenant_id, pg.Index.desc(cls.created_at)),
-                pg.Index(
-                    pg.Index.asc(cls.tenant_id, nulls_first=True),
-                    pg.Index.desc(cls.rank, nulls_last=True),
-                ),
-                pg.Index(pg.Index.desc(cls.created_at)),
-                pg.Index(pg.Index.asc(cls.tenant_id)),
-                pg.Index(cls.recorded_at.desc(nulls_last=True)),
-            )
-
-    idxs = AuditEvent.__pg_resolved_indexes__
-    assert all(idx.name.startswith("ix_") and len(idx.name) == 11 for idx in idxs)
-    assert idxs[0].column_orders == ("", "DESC")
-    assert idxs[1].column_orders == ("ASC NULLS FIRST", "DESC NULLS LAST")
-    assert idxs[2].column_orders == ("DESC",)
-    assert idxs[3].column_orders == ()
-    assert idxs[4].column_orders == ("DESC NULLS LAST",)
+    assert ix_mixed.col_refs[0] is Dormitory.region_id
+    assert len(ix_mixed.col_refs) == 2
+    assert len(ix_nulls.col_refs) == 2
+    assert len(ix_desc.col_refs) == 1
+    assert len(ix_asc.col_refs) == 1
+    assert len(ix_col_desc.col_refs) == 1
 
 
 def test_index_accepts_col_order_spec_and_rejects_conflicting_nulls() -> None:

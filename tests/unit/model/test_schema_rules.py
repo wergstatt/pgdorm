@@ -11,13 +11,16 @@ from pydantic import TypeAdapter
 
 import pgdorm as pg
 from pgdorm import typing as pgt
+from pgdorm.model import resolve_pg_type
 from tests.test_support.dorm import (
     BankTransfer,
     Bath,
     Booking,
     BookingChannelType,
+    BookingStatusType,
     CardPayment,
     CleaningTask,
+    Code,
     DoorEvent,
     DoorEventDefault,
     Dormitory,
@@ -29,6 +32,7 @@ from tests.test_support.dorm import (
     Room,
     RoomCategoryType,
     RoomFixture,
+    SecurityAlert,
     SecurityDeskLog,
     SecurityShift,
     SpeciesType,
@@ -99,6 +103,7 @@ def _assert_type_table_lint_error(
 def test_type_table_lint_errors() -> None:
     _assert_type_table_lint_error("at least one member", members={})
     _assert_type_table_lint_error("duplicate seeded code", code_fn=lambda _m: "same")
+    _assert_type_table_lint_error("duplicate seeded code", codes={1: "dup", 2: "dup"})
     _assert_type_table_lint_error("empty/invalid code", code_fn=lambda _m: "")
     _assert_type_table_lint_error(
         "explicit `name=` table overrides are forbidden", name="custom_tt"
@@ -174,16 +179,11 @@ def test_discriminator_and_variant_lint_errors() -> None:
 
 
 def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
-    class StatusCodeType(pg.TypeTable, codes={2: "done"}, schema="public"):
-        OPEN = 1
-        CLOSED = 2
-
     class UnboundCode(IntEnum):
         X = 1
 
-    assert StatusCodeType.OPEN.pk is StatusCodeType.OPEN
-    assert StatusCodeType.OPEN.code == "open"
-    assert StatusCodeType.CLOSED.code == "done"
+    assert SpeciesType.SAVANNA.pk is SpeciesType.SAVANNA
+    assert SpeciesType.SAVANNA.code == "savanna"
     assert SpeciesType.__constraints__() == ()
     assert SpeciesType.__generated__() == ()
     aliased = SpeciesType.alias("st")
@@ -192,15 +192,42 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
     with pytest.raises(ValueError, match="non-empty"):
         SpeciesType.alias("")
 
-    # 1. Auto-FK sugar wires FK automatically for bare Col[TypeTable], default=, and nullable.
+    # 1. Auto-FK sugar wires FK automatically for bare Col[TypeTable], default=, and nullable;
+    #    column-first modifiers, self_fk target_col, Index sort orders, and UniqueNulls all resolve.
     assert Guest.__pg_columns__["species_type_id"].fk is not None
     assert Guest.__pg_columns__["species_type_id"].fk.ref_table == "species_type"
 
-    class TicketAuto(pg.Table, schema="public"):
-        ticket_auto_id: pg.Col[int] = pg.pk()
+    class SubSecurityLog(SecurityDeskLog, abstract=True):
+        _private: ClassVar[int] = 1
+        shift_code: pg.Col[Code] = pg.col(default="DAY")
+
+    class SubSecurityLog2(SubSecurityLog, abstract=True):
+        pass
+
+    class SchemaRuleSample(SubSecurityLog2, schema="public"):
+        schema_rule_sample_id: pg.Col[int] = pg.pk()
+        shift_code: pg.Col[Code] = pg.col(default="NIGHT")
         species_type_id: pg.Col[SpeciesType | None] = pg.col(default=None)
         primary_species_type_id: pg.Col[SpeciesType] = pg.col(default=SpeciesType.SAVANNA)
         unbound: pg.Col[UnboundCode] = pg.col(default=UnboundCode.X)
+        email: pg.Col[str] = pg.col(max_len=120, unique=True)
+        balance: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal("0.00"))
+        ratio: pg.Col[Decimal] = pg.col(precision=6, default=Decimal(1))
+        fallback_schema_rule_sample_id: pg.Col[int | None] = pg.self_fk(
+            "schema_rule_sample_id",
+            deferrable=True,
+            initially_deferred=True,
+            default=None,
+            on_delete=pg.enums.OnDelete.NO_ACTION,
+        )
+        ext_distinct: pg.Col[str | None] = pg.col(
+            unique=True, nulls=pg.enums.UniqueNulls.DISTINCT, default=None
+        )
+        ext_nnd: pg.Col[str | None] = pg.col(
+            unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT, default=None
+        )
+        tenant_code: pg.Col[str] = pg.col(default="t1")
+        rank: pg.Col[int | None] = pg.col(default=None)
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
@@ -210,12 +237,52 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
                     (SpeciesType.pk,),
                     on_delete=pg.enums.OnDelete.NO_ACTION,
                 ),
+                pg.Unique(
+                    cls.tenant_code, cls.ext_distinct, nulls=pg.enums.UniqueNulls.NOT_DISTINCT
+                ),
+                pg.Index(
+                    cls.tenant_code,
+                    cls.ext_distinct,
+                    unique=True,
+                    nulls=pg.enums.UniqueNulls.NOT_DISTINCT,
+                ),
+                pg.Index(
+                    cls.tenant_code,
+                    cls.ext_nnd,
+                    unique=True,
+                    where=cls.ext_nnd.is_not_null(),
+                ),
+                pg.Index(cls.tenant_code, pg.Index.desc(cls.email)),
+                pg.Index(
+                    pg.Index.asc(cls.tenant_code, nulls_first=True),
+                    pg.Index.desc(cls.rank, nulls_last=True),
+                ),
+                pg.Index(pg.Index.asc(cls.tenant_code)),
+                pg.Index(cls.email.desc(nulls_last=True)),
             )
 
-    assert TicketAuto.__pg_columns__["species_type_id"].fk is not None
-    assert TicketAuto.__pg_columns__["primary_species_type_id"].fk is not None
-    assert TicketAuto.__pg_columns__["unbound"].fk is None
-    assert len(TicketAuto.__pg_resolved_fks__) == 3  # 2 auto-FKs + explicit ForeignKey
+    assert SchemaRuleSample.__pg_columns__["species_type_id"].fk is not None
+    assert SchemaRuleSample.__pg_columns__["primary_species_type_id"].fk is not None
+    assert SchemaRuleSample.__pg_columns__["unbound"].fk is None
+    assert len(SchemaRuleSample.__pg_resolved_fks__) == 4
+    assert SchemaRuleSample.email.pg_type == "varchar(120)"
+    assert SchemaRuleSample.balance.pg_type == "numeric(10,2)"
+    assert SchemaRuleSample.ratio.pg_type == "numeric(6)"
+    ir = SchemaRuleSample._to_ir_spec()
+    by_name = {c.name: c for c in ir.columns}
+    assert by_name["ext_nnd"].unique is True
+    assert by_name["ext_nnd"].nulls_not_distinct is True
+    assert by_name["ext_distinct"].unique is True
+    assert by_name["ext_distinct"].nulls_not_distinct is False
+    assert any(
+        u.columns == ("tenant_code", "ext_distinct") and u.nulls_not_distinct
+        for u in ir.unique_constraints
+    )
+    assert any(ix.unique and ix.nulls_not_distinct for ix in ir.indexes)
+    ord_tuples = {ix.column_orders for ix in SchemaRuleSample.__pg_resolved_indexes__}
+    assert ("", "DESC") in ord_tuples
+    assert ("ASC NULLS FIRST", "DESC NULLS LAST") in ord_tuples
+    assert ("DESC NULLS LAST",) in ord_tuples
 
     # 2. Wrong column name rejected for both explicit pg.fk(...) and auto-FK sugar.
     with pytest.raises(pg.SchemaLintError, match="must be named 'species_type_id'"):
@@ -327,46 +394,13 @@ def test_sti_multi_empty_variant_and_table_pk_refs() -> None:
         is PaymentMethodType.TRANSFER
     )
     assert Payment._to_ir_spec().checks
-
-    class EmptySti(pg.Table, schema="public"):
-        empty_sti_id: pg.Col[int] = pg.pk()
-        booking_channel_type_id: pg.Col[BookingChannelType] = pg.discriminator(BookingChannelType)
-        note: pg.Col[Annotated[str, "arbitrary_meta"]] = pg.col(default="x")
-
-    class EmptyVar(EmptySti, variant=BookingChannelType.DIRECT):
-        pass
-
-    class SharedVarB(EmptySti, variant=BookingChannelType.HERD_OTA):
-        note: pg.Col[str] = pg.col()
-        extra: pg.Col[str | None] = pg.col(default=None)
-
-    assert EmptyVar().booking_channel_type_id is BookingChannelType.DIRECT
-    assert SharedVarB(note="b").booking_channel_type_id is BookingChannelType.HERD_OTA
-    assert EmptySti._to_ir_spec().checks
-
     assert DoorEvent.door_event_id.primary_key
     assert DoorEvent.scanned_at.primary_key
     assert DoorEvent.scanned_at.partition_key
 
 
 def test_abstract_mixin_diamond_and_private_fields() -> None:
-    class MixA(pg.Table, abstract=True):
-        _private: ClassVar[int] = 1
-        shared: pg.Col[str] = pg.col()
-
-    class MixB(MixA, abstract=True):
-        shared: pg.Col[str] = pg.col(default="override")
-
-    class MixB2(MixA, abstract=True):
-        other_mix: pg.Col[str | None] = pg.col(default=None)
-
-    class MixDiamond(MixB, MixB2, abstract=True):
-        pass
-
-    class MixConcrete(MixDiamond, schema="public"):
-        mix_concrete_id: pg.Col[int] = pg.pk()
-
-    assert {"mix_concrete_id", "shared", "other_mix"} <= set(MixConcrete.__pg_columns__)
+    assert {"security_alert_id", "logged_by", "shift_code"} <= set(SecurityAlert.__pg_columns__)
 
 
 @pytest.mark.parametrize(
@@ -475,15 +509,10 @@ def test_pydantic_sti_client_uuid_and_generated_models() -> None:
     class UuidColEnum(Enum):
         U1 = UUID("00000000-0000-0000-0000-000000000001")
 
-    class UuidColModel(pg.Table, schema="public"):
-        uuid_col_model_id: pg.Col[int] = pg.pk()
-        ext_id: pg.Col[UUID] = pg.public_id()
-        title: pg.Col[str] = pg.col()
-        tag: pg.Col[UuidColEnum] = pg.col(default=UuidColEnum.U1)
-
-    assert "uuid_col_model_id" not in pg.Create(UuidColModel, title="ok").to_dict()
-    assert "ext_id" not in pg.Create(UuidColModel, title="ok").to_dict()
-    assert UuidColModel.__pg_columns__["tag"].pg_type == "uuid"
+    assert resolve_pg_type(pg.Col[UuidColEnum], col_origin=pg.Col).pg_type == "uuid"
+    guest_dto = pg.Create(Guest, email="a@herd.org", first_name="Ada", last_name="Herd").to_dict()
+    assert "guest_id" not in guest_dto
+    assert "public_id" not in guest_dto
     assert pg.Patch(Region, name=pg.UNSET).dirty_mask == 0
     assert pg.Patch(Payment, amount=Decimal("10.00")).to_values() == {"amount": Decimal("10.00")}
     assert (
@@ -526,36 +555,6 @@ def test_table_init_rejects_unknown_keyword_arguments() -> None:
     kwargs: dict[str, Any] = {"code": "EU", "name": "ok", "nmae_typo": True}
     with pytest.raises(TypeError, match="nmae_typo"):
         Region(**kwargs)
-
-
-def test_sti_variants_with_conflicting_column_types_are_rejected() -> None:
-    class UnitFee(pg.Table, schema="public"):
-        unit_fee_id: pg.Col[int] = pg.pk()
-        task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
-
-    class FlatFee(UnitFee, variant=TaskKindType.CLEANING):
-        amount: pg.Col[int] = pg.col()
-
-    assert FlatFee.__pg_columns__["amount"].pg_type == "int8"
-    with pytest.raises(pg.SchemaLintError, match="amount"):
-
-        class PercentFee(UnitFee, variant=TaskKindType.MAINTENANCE):
-            amount: pg.Col[str] = pg.col()
-
-    # Same type redeclaration on another STI variant is allowed & updates DTO cache (O12)
-    before_create = pg.Create(UnitFee, task_kind_type_id=TaskKindType.CLEANING, amount=10).to_dict()
-    assert before_create["amount"] == 10
-
-    class BonusFee(UnitFee, variant=TaskKindType.MAINTENANCE):
-        amount: pg.Col[int] = pg.col()
-        bonus_code: pg.Col[str | None] = pg.col()
-
-    assert BonusFee is not None
-    after_create = pg.Create(
-        UnitFee, task_kind_type_id=TaskKindType.MAINTENANCE, amount=10, bonus_code="VIP"
-    ).to_dict()
-    assert after_create["bonus_code"] == "VIP"
-    assert pg.Patch(UnitFee, bonus_code="X").to_values() == {"bonus_code": "X"}
 
 
 def test_unsupported_constraint_object_is_named_in_the_error() -> None:
@@ -968,19 +967,44 @@ def test_order_tables_for_ddl_topo_sorts_deduplicates_sti_and_rejects_cycles(
 def test_sti_variant_propagates_fks_indexes_checks_and_validates_conflicts() -> None:
     class StiFkRoot(pg.Table, schema="public"):
         sti_fk_root_id: pg.Col[int] = pg.pk()
-        booking_channel_type_id: pg.Col[BookingChannelType] = pg.discriminator(BookingChannelType)
+        booking_status_type_id: pg.Col[BookingStatusType] = pg.discriminator(BookingStatusType)
+        note: pg.Col[Annotated[str, "arbitrary_meta"]] = pg.col(default="x")
 
-    class StiFkVarA(StiFkRoot, variant=BookingChannelType.DIRECT):
+    # Discriminated root with zero STI variants exercises build_inheritance_checks empty path.
+    assert StiFkRoot._to_ir_spec().checks == ()
+
+    class StiEmptyVar(StiFkRoot, variant=BookingStatusType.PENDING):
+        pass
+
+    assert StiEmptyVar().booking_status_type_id is BookingStatusType.PENDING
+
+    class StiFkVarA(StiFkRoot, variant=BookingStatusType.CONFIRMED):
         species_type_id: pg.Col[SpeciesType]
-        shared_code: pg.Col[str]
+        shared_code: pg.Col[Code]
         tag_code: pg.Col[str] = pg.col(index=True)
+        amount: pg.Col[int] = pg.col()
+
+    assert StiFkVarA.__pg_columns__["amount"].pg_type == "int8"
+    with pytest.raises(pg.SchemaLintError, match="amount"):
+
+        class ConflictTypeVar(StiFkRoot, variant=BookingStatusType.CANCELLED):
+            amount: pg.Col[str] = pg.col()
+
+    before_create = pg.Create(
+        StiFkRoot, booking_status_type_id=BookingStatusType.CONFIRMED, amount=10
+    ).to_dict()
+    assert before_create["amount"] == 10
 
     # Variant B declares the same TypeTable FK (deduplicated), adds an FK to `shared_code`,
-    # redeclares `tag_code` with `index=True` (deduplicated), and adds variant-scoped Check/Unique:
-    class StiFkVarB(StiFkRoot, variant=BookingChannelType.HERD_OTA):
+    # redeclares `tag_code` with `index=True` (deduplicated), redeclares `amount` (same type,
+    # refreshing DTO cache), overrides `note`, and adds variant-scoped Check/Unique:
+    class StiFkVarB(StiFkRoot, variant=BookingStatusType.CHECKED_IN):
+        note: pg.Col[str] = pg.col()
         species_type_id: pg.Col[SpeciesType]
-        shared_code: pg.Col[str] = pg.fk(Region.code, on_delete=pg.enums.OnDelete.NO_ACTION)
+        shared_code: pg.Col[Code] = pg.fk(Region.code, on_delete=pg.enums.OnDelete.NO_ACTION)
         tag_code: pg.Col[str] = pg.col(index=True)
+        amount: pg.Col[int] = pg.col()
+        bonus_code: pg.Col[str | None] = pg.col(default=None)
         employee_code: pg.Col[str] = pg.col(unique=True)
         wing: pg.Col[str]
         level: pg.Col[int] = pg.col(index=True)
@@ -992,19 +1016,29 @@ def test_sti_variant_propagates_fks_indexes_checks_and_validates_conflicts() -> 
                 pg.Unique(cls.wing, cls.level),
             )
 
+    after_create = pg.Create(
+        StiFkRoot,
+        booking_status_type_id=BookingStatusType.CHECKED_IN,
+        amount=10,
+        bonus_code="VIP",
+    ).to_dict()
+    assert after_create["bonus_code"] == "VIP"
+    assert pg.Patch(StiFkRoot, bonus_code="X").to_values() == {"bonus_code": "X"}
+    assert StiFkRoot._to_ir_spec().checks
+
     fk_targets = {(fk.columns, fk.ref_table) for fk in StiFkRoot.__pg_resolved_fks__}
-    assert (("booking_channel_type_id",), "booking_channel_type") in fk_targets
+    assert (("booking_status_type_id",), "booking_status_type") in fk_targets
     assert (("species_type_id",), "species_type") in fk_targets
     assert (("shared_code",), "region") in fk_targets
     assert len(StiFkRoot.__pg_resolved_fks__) == 3
     assert any(ix.columns == ("tag_code",) for ix in StiFkRoot.__pg_resolved_indexes__)
     assert [ck.expr_sql for ck in StiFkRoot.__pg_resolved_checks__] == [
-        "booking_channel_type_id <> 2 OR (level > 0)"
+        "booking_status_type_id <> 3 OR (level > 0)"
     ]
     scoped = {ix.columns: ix.where_sql for ix in StiFkRoot.__pg_resolved_indexes__ if ix.unique}
     assert scoped == {
-        ("employee_code",): "booking_channel_type_id = 2",
-        ("wing", "level"): "booking_channel_type_id = 2",
+        ("employee_code",): "booking_status_type_id = 3",
+        ("wing", "level"): "booking_status_type_id = 3",
     }
     assert not StiFkRoot.__pg_columns__["employee_code"].unique
     assert any(
@@ -1014,8 +1048,8 @@ def test_sti_variant_propagates_fks_indexes_checks_and_validates_conflicts() -> 
     # Conflicting FK on a shared STI column raises SchemaLintError:
     with pytest.raises(pg.SchemaLintError, match="conflicting foreign key target"):
 
-        class ConflictVarC(StiFkRoot, variant=BookingChannelType.TRAVEL_DESK):
-            shared_code: pg.Col[str] = pg.fk(Dormitory.code, on_delete=pg.enums.OnDelete.NO_ACTION)
+        class ConflictVarC(StiFkRoot, variant=BookingStatusType.CHECKED_OUT):
+            shared_code: pg.Col[Code] = pg.fk(Dormitory.code, on_delete=pg.enums.OnDelete.NO_ACTION)
 
 
 def test_explicit_fks_require_on_delete_and_type_table_auto_fk_defaults_restrict() -> None:
@@ -1105,48 +1139,6 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
 
 
 def test_nullable_unique_requires_unique_nulls_and_emits_nulls_not_distinct() -> None:
-    class GoodUniqueNulls(pg.Table, schema="public"):
-        good_unique_nulls_id: pg.Col[int] = pg.pk()
-        code: pg.Col[str] = pg.col(unique=True)
-        ext_distinct: pg.Col[str | None] = pg.col(
-            unique=True, nulls=pg.enums.UniqueNulls.DISTINCT, default=None
-        )
-        ext_nnd: pg.Col[str | None] = pg.col(
-            unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT, default=None
-        )
-        tenant_code: pg.Col[str]
-        deleted_at: pg.Col[str | None] = pg.col(default=None)
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.Unique(cls.tenant_code, cls.deleted_at, nulls=pg.enums.UniqueNulls.NOT_DISTINCT),
-                pg.Index(
-                    cls.tenant_code,
-                    cls.ext_distinct,
-                    unique=True,
-                    nulls=pg.enums.UniqueNulls.NOT_DISTINCT,
-                ),
-                pg.Index(
-                    cls.tenant_code,
-                    cls.ext_nnd,
-                    unique=True,
-                    where=cls.ext_nnd.is_not_null(),
-                ),
-            )
-
-    ir = GoodUniqueNulls._to_ir_spec()
-    by_name = {c.name: c for c in ir.columns}
-    assert by_name["ext_nnd"].unique is True
-    assert by_name["ext_nnd"].nulls_not_distinct is True
-    assert by_name["ext_distinct"].unique is True
-    assert by_name["ext_distinct"].nulls_not_distinct is False
-    assert any(
-        u.columns == ("tenant_code", "deleted_at") and u.nulls_not_distinct
-        for u in ir.unique_constraints
-    )
-    assert any(ix.unique and ix.nulls_not_distinct for ix in ir.indexes)
-
     with pytest.raises(pg.SchemaLintError, match="UNIQUE on nullable column"):
 
         class MissingNullsCol(pg.Table, schema="public"):

@@ -10,6 +10,8 @@ from tests.test_support.dorm import (
     GuestReview,
     SecurityAlert,
     SecurityDeskLog,
+    Species,
+    StageGuestFeed,
 )
 from tests.test_support.factories import create_dorm_schema, seed_lisbon
 
@@ -230,16 +232,20 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     ]
 
     # MERGE scopes target matches by target default_filter
-    class RfWsPatch(pg.Table, temp=True):
-        name: pg.Col[str] = pg.col()
-
-    WsPatch = RfWsPatch
-
     merged_count = await pg_db.execute(
         pg.merge(Workspace)
-        .using_rows([WsPatch(name=w_del.name)])
-        .on((Workspace.name, WsPatch.name))
-        .when_matched_update(name=WsPatch.name)
+        .using_rows(
+            [
+                StageGuestFeed(
+                    email="del@dorm.pt",
+                    first_name=w_del.name,
+                    last_name="Herd",
+                    species_type_id=Species.SAVANNA,
+                )
+            ]
+        )
+        .on((Workspace.name, StageGuestFeed.first_name))
+        .when_matched_update(name=StageGuestFeed.first_name)
     )
     assert merged_count == 0
 

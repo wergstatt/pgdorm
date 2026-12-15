@@ -1,9 +1,10 @@
 import subprocess
 import sys
-from datetime import datetime
+from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Any
 
 import pytest
 
@@ -18,14 +19,24 @@ from tests.integration.migrations.schema import (
     OrderStatusType,
 )
 from tests.test_support.dorm import (
+    Booking,
+    BookingChannelType,
+    BookingStatusType,
+    Charge,
+    ChargeKind,
+    ChargeKindType,
     Dormitory,
     Guest,
     LoyaltyTierType,
+    MaintenanceTask,
     RatePlan,
     Region,
+    Room,
+    RoomCategory,
+    RoomCategoryType,
     SpeciesType,
     StayQuote,
-    TaskKind,
+    Task,
     TaskKindType,
 )
 
@@ -275,32 +286,48 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
 
 
 async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -> None:
-    class V1:
-        class Product(pg.Table, schema="core"):
-            product_id: pg.Col[int] = pg.pk()
-            sku: pg.Col[Annotated[str, pg.MaxLen(length=32)]] = pg.col()
-            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(
-                default=Decimal("0.00")
-            )
-            task_kind_type_id: pg.Col[TaskKindType] = pg.fk(
-                TaskKindType, on_delete=pg.enums.OnDelete.RESTRICT
-            )
-            legacy_tag: pg.Col[str] = pg.col(default="old")
-            created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+    prod_v1 = pgm.TableSnapshot(
+        name="product",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="product_id", pg_type="bigint", primary_key=True, identity=True
+            ),
+            pgm.ColumnSnapshot(name="sku", pg_type="character varying(32)", nullable=False),
+            pgm.ColumnSnapshot(
+                name="price", pg_type="numeric(10,2)", nullable=False, default_sql="0.00"
+            ),
+            pgm.ColumnSnapshot(name="task_kind_type_id", pg_type="integer", nullable=False),
+            pgm.ColumnSnapshot(
+                name="legacy_tag", pg_type="text", nullable=False, default_sql="'old'"
+            ),
+            pgm.ColumnSnapshot(
+                name="created_at",
+                pg_type="timestamp with time zone",
+                nullable=False,
+                default_sql="now()",
+                server_managed=True,
+            ),
+        ),
+        primary_key_columns=("product_id",),
+        unique_constraints=(pgm.UniqueSnapshot(name="uq_product_sku", columns=("sku",)),),
+        checks=(pgm.CheckSnapshot(name="ck_product_price", expr_sql="price >= 0"),),
+        indexes=(pgm.IndexSnapshot(name="ix_product_legacy_tag", columns=("legacy_tag",)),),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="fk_product_task_kind",
+                columns=("task_kind_type_id",),
+                ref_schema="core",
+                ref_table="task_kind_type",
+                ref_columns=("task_kind_type_id",),
+                on_delete="RESTRICT",
+            ),
+        ),
+    )
 
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (
-                    pg.Unique(cls.sku),
-                    pg.Check(cls.price >= Decimal(0)),
-                    pg.Index(cls.legacy_tag),
-                )
-
-    ProductV1 = V1.Product
-
-    # Initial sync with TypeTable
+    # Initial sync with TypeTable + V1 product table
     await pg_db.create_schema("core")
-    await pgm.sync_schema(pg_db, (TaskKindType, ProductV1), title="init_product", schema="core")
+    await pgm.sync_schema(pg_db, (TaskKindType,), title="init_task_kind", schema="core")
+    await pgm.apply_ddl(pg_db, pgm.CreateTable(table=prod_v1), schema="core")
     seeded = await pg_db.all(pg.select(TaskKindType).order_by(TaskKindType.code.asc()))
     assert [(r, r.code) for r in seeded] == [
         (TaskKindType.CLEANING, "cleaning"),
@@ -308,19 +335,29 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
     ]
 
     # V2: safe varchar widening, drop default/NOT NULL/unique/check/idx/FK
-    class V2:
-        class Product(pg.Table, schema="core"):
-            product_id: pg.Col[int] = pg.pk()
-            sku: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
-            price: pg.Col[Decimal] = pg.col()
-            task_kind_type_id: pg.Col[TaskKindType] = pg.col()
-            legacy_tag: pg.Col[str | None] = pg.col()
-            created_at: pg.Col[datetime] = pg.col()
-
-    ProductV2 = V2.Product
+    prod_v2 = pgm.TableSnapshot(
+        name="product",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="product_id", pg_type="bigint", primary_key=True, identity=True
+            ),
+            pgm.ColumnSnapshot(name="sku", pg_type="character varying(64)", nullable=False),
+            pgm.ColumnSnapshot(name="price", pg_type="numeric", nullable=False),
+            pgm.ColumnSnapshot(name="task_kind_type_id", pg_type="integer", nullable=False),
+            pgm.ColumnSnapshot(name="legacy_tag", pg_type="text", nullable=True),
+            pgm.ColumnSnapshot(
+                name="created_at", pg_type="timestamp with time zone", nullable=False
+            ),
+        ),
+        primary_key_columns=("product_id",),
+    )
 
     live_v1 = await pgm.introspect_schema(pg_db, "core", type_tables=(TaskKindType,))
-    desired_v2 = pgm.snapshot_from_tables(TaskKindType, ProductV2, schema="core")
+    tt_snap = pgm.snapshot_from_tables(TaskKindType, schema="core")
+    desired_v2 = pgm.SchemaSnapshot(
+        schema="core",
+        tables={**tt_snap.tables, "product": prod_v2},
+    )
     diff_ops = pgm.diff_snapshots(live_v1, desired_v2)
     op_kinds = {op.op_kind for op in diff_ops}
     assert {
@@ -337,10 +374,10 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
     )
     assert not any(h.code == "alter_column_type_rewrite" for h in plan_v2.hazards)
 
-    await pgm.sync_schema(
+    m_evolve = pgm.Migration(version="20261203_aaaaab", title="evolve_product", ops=diff_ops)
+    await pgm.upgrade_schema(
         pg_db,
-        (TaskKindType, ProductV2),
-        title="evolve_product",
+        [m_evolve],
         schema="core",
         allow_breaking=True,
         allow_destructive=True,
@@ -370,7 +407,7 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
     )
     await pgm.upgrade_schema(
         pg_db,
-        [m_helpers],
+        [m_evolve, m_helpers],
         schema="core",
         allow_breaking=True,
         allow_destructive=True,
@@ -513,93 +550,188 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
 async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_fk(
     pg_db: TestDB,
 ) -> None:
-    class V1:
-        class EvFig(pg.Table, schema="core"):
-            ev_fig_id: pg.Col[int] = pg.pk()
-            task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
-            net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.gross, cls.net * 2),)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Check(cls.net > 0),)
-
-        class Circle(EvFig, variant=TaskKind.CLEANING):
-            radius: pg.Col[int] = pg.col()
-
-        class EvCountry(pg.Table, schema="core"):
-            ev_country_id: pg.Col[int] = pg.pk()
-            label: pg.Col[str] = pg.col()
-
-    assert V1.Circle is not None
-    await pg_db.create_schema("core")
-    await pgm.sync_schema(
-        pg_db,
-        (TaskKindType, V1.EvFig, V1.EvCountry),
-        title="ev_v1",
-        schema="core",
-        policy=pgm.MigrationPolicy(online=False),
+    # Start from a V1 snapshot of Dormitory tables (narrower STI variants on Task,
+    # different STORED generated expression on Charge, different CHECK on Room, missing code UNIQUE
+    # on Region), then evolve live to the full Dormitory definitions and verify zero-op convergence!
+    dorm_subset: tuple[pg.AnyTable, ...] = (
+        SpeciesType,
+        RoomCategoryType,
+        LoyaltyTierType,
+        BookingStatusType,
+        BookingChannelType,
+        ChargeKindType,
+        TaskKindType,
+        Region,
+        Dormitory,
+        Room,
+        Task,
+        Guest,
+        Booking,
+        Charge,
+    )
+    v2_snap = pgm.snapshot_from_tables(*dorm_subset, schema="core")
+    task_v2 = v2_snap.tables["ops.task"]
+    task_v1 = replace(
+        task_v2,
+        columns=tuple(
+            c for c in task_v2.columns if c.name not in {"requires_welder", "parts_cost"}
+        ),
+        checks=(
+            pgm.CheckSnapshot(name="ck_task_v1_kind", expr_sql="task_kind_type_id IN (1)"),
+            pgm.CheckSnapshot(
+                name="ck_task_v1_clean",
+                expr_sql=(
+                    "task_kind_type_id <> 1 OR "
+                    "(extra_towels IS NOT NULL AND peanut_refill_kg IS NOT NULL)"
+                ),
+            ),
+        ),
+    )
+    charge_v2 = v2_snap.tables["desk.charge"]
+    charge_v1 = replace(
+        charge_v2,
+        columns=tuple(
+            replace(c, generated_expr="quantity * unit_price * 2") if c.name == "amount" else c
+            for c in charge_v2.columns
+        ),
+    )
+    room_v2 = v2_snap.tables["ops.room"]
+    room_v1 = replace(
+        room_v2,
+        checks=tuple(
+            replace(c, expr_sql="max_weight_kg >= 250") if "max_weight_kg" in c.expr_sql else c
+            for c in room_v2.checks
+        ),
+    )
+    region_v2 = v2_snap.tables["core.region"]
+    region_v1 = replace(
+        region_v2,
+        unique_constraints=tuple(u for u in region_v2.unique_constraints if u.columns != ("code",)),
+    )
+    v1_snap = replace(
+        v2_snap,
+        tables={
+            **v2_snap.tables,
+            "ops.task": task_v1,
+            "desk.charge": charge_v1,
+            "ops.room": room_v1,
+            "core.region": region_v1,
+        },
     )
 
-    # Evolve V1 -> V2: widen STI variants + change CHECK + alter generated expr + add UNIQUE+FK
-    class V2:
-        class EvFig(pg.Table, schema="core"):
-            ev_fig_id: pg.Col[int] = pg.pk()
-            task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
-            net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+    empty = pgm.SchemaSnapshot(schema="core", schemas=(), tables={})
+    init_ops = pgm.diff_snapshots(empty, v1_snap)
+    m_v1 = pgm.Migration(version=pgm.new_migration_version(), title="ev_v1", ops=init_ops)
+    await pgm.upgrade_schema(
+        pg_db,
+        [m_v1],
+        schema="core",
+        policy=pgm.MigrationPolicy(schemas=("core", "ops", "desk"), online=False),
+    )
 
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.gross, cls.net * 3),)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Check(cls.net > 5),)
-
-        class Circle(EvFig, variant=TaskKind.CLEANING):
-            radius: pg.Col[int] = pg.col()
-
-        class Square(EvFig, variant=TaskKind.MAINTENANCE):
-            side: pg.Col[int] = pg.col()
-
-        class EvCountry(pg.Table, schema="core"):
-            ev_country_id: pg.Col[int] = pg.pk()
-            label: pg.Col[str] = pg.col()
-            iso: pg.Col[str] = pg.col(unique=True)
-
-    class EvCity(pg.Table, schema="core"):
-        ev_city_id: pg.Col[int] = pg.pk()
-        country_iso: pg.Col[str] = pg.fk(V2.EvCountry.iso, on_delete=pg.enums.OnDelete.NO_ACTION)
-
-    assert V2.Circle is not None
+    # Evolve V1 -> V2 (full Dormitory): widens STI variants, alters CHECK + STORED generated expr,
+    # and restores Region.code UNIQUE.
     await pgm.sync_schema(
         pg_db,
-        (TaskKindType, V2.EvFig, V2.EvCountry, EvCity),
+        dorm_subset,
         title="ev_v2",
         schema="core",
         allow_breaking=True,
-        policy=pgm.MigrationPolicy(online=False),
+        policy=pgm.MigrationPolicy(schemas=("core", "ops", "desk"), online=False),
     )
 
-    # Verify newly widened STI variant inserts cleanly and generated column computes `net * 3`!
-    sq = await pg_db.one(
-        pg.insert(V2.Square).values(V2.Square(net=10, side=4)).returning(V2.Square)
+    # Verify newly widened MaintenanceTask STI variant & Charge STORED generated column work live!
+    reg = await pg_db.one(
+        pg.insert(Region).values(Region(code="EV", name="Evolution")).returning(Region)
     )
-    assert sq.gross == 30
-    assert sq.side == 4
+    dorm = await pg_db.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                region_id=reg.region_id,
+                code="LIS",
+                name="Lisbon",
+                city="Lisbon",
+                country="PT",
+                timezone="UTC",
+                opened_on=date(2026, 1, 1),
+            )
+        )
+        .returning(Dormitory)
+    )
+    room = await pg_db.one(
+        pg.insert(Room)
+        .values(
+            Room(
+                dormitory_id=dorm.dormitory_id,
+                number="101",
+                floor=1,
+                room_category_type_id=RoomCategory.BUNK,
+                max_guests=2,
+            )
+        )
+        .returning(Room)
+    )
+    maint = await pg_db.one(
+        pg.insert(MaintenanceTask)
+        .values(
+            MaintenanceTask(
+                room_id=room.room_id,
+                summary="Fix valve",
+                requires_welder=True,
+                parts_cost=Decimal("45.00"),
+            )
+        )
+        .returning(MaintenanceTask)
+    )
+    assert maint.requires_welder is True
+    assert maint.parts_cost == Decimal("45.00")
 
-    # Convergence invariant: planning again on live PG 18 yields ZERO ops (PG canonicalization)!
+    guest = await pg_db.one(
+        pg.insert(Guest)
+        .values(Guest(email="ev@dorm.pt", first_name="Eva", last_name="Herd"))
+        .returning(Guest)
+    )
+    booking = await pg_db.one(
+        pg.insert(Booking)
+        .values(
+            Booking(
+                dormitory_id=dorm.dormitory_id,
+                primary_guest_id=guest.guest_id,
+                stay=pg.Range(lower=date(2026, 5, 1), upper=date(2026, 5, 4)),
+                reference_code="EV-1",
+            )
+        )
+        .returning(Booking)
+    )
+    charge = await pg_db.one(
+        pg.insert(Charge)
+        .values(
+            Charge(
+                booking_id=booking.booking_id,
+                charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
+                description="Stay",
+                quantity=3,
+                unit_price=Decimal("10.00"),
+            )
+        )
+        .returning(Charge)
+    )
+    assert charge.amount == Decimal("30.00")
+
+    # Convergence invariant: planning again on live PG yields ZERO ops (PG canonicalization)!
     plan_after = await pgm.plan_migration(
-        pg_db, (TaskKindType, V2.EvFig, V2.EvCountry, EvCity), schema="core"
+        pg_db,
+        dorm_subset,
+        schema="core",
+        schemas=("core", "ops", "desk"),
     )
     assert plan_after.ops == (), plan_after.ops
     assert (
         await pgm.check_drift(
-            pg_db, tables=(TaskKindType, V2.EvFig, V2.EvCountry, EvCity), schema="core"
+            pg_db,
+            tables=dorm_subset,
+            schema="core",
+            schemas=("core", "ops", "desk"),
         )
     ).in_sync

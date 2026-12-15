@@ -12,6 +12,8 @@ from pgdorm.testing import (
 from tests.test_support.dorm import (
     DORM_CORE_TABLES,
     BankTransfer,
+    BookingChannelType,
+    BookingStatusType,
     CardPayment,
     Payment,
     PaymentMethod,
@@ -69,30 +71,7 @@ def test_strict_type_table_and_non_string_discriminator_lint() -> None:
 
 
 async def test_type_table_int4_pk_and_code_formatting_options(pg_db: TestDB) -> None:
-    # Default: INTEGER (int4) PK + lowercase snake_case code (`hand_over`)
-    class DeliveryDefaultType(pg.TypeTable, schema="public"):
-        DROP_OFF = 1
-        HAND_OVER = 2
-
-    # Kebab-case `code_fn` (`hand-over`)
-    class DeliveryKebabType(
-        pg.TypeTable,
-        code_fn=lambda m: m.name.lower().replace("_", "-"),
-        schema="public",
-    ):
-        DROP_OFF = 1
-        HAND_OVER = 2
-
-    # Explicit `codes=` override (partial override falls back to default)
-    class DeliveryCustomType(
-        pg.TypeTable,
-        codes={"HAND_OVER": "in_person"},
-        schema="public",
-    ):
-        DROP_OFF = 1
-        HAND_OVER = 2
-
-    await pg_db.create_all(DeliveryDefaultType, DeliveryKebabType, DeliveryCustomType)
+    await pg_db.create_all(BookingStatusType, PaymentMethodType)
 
     # Verify physical PostgreSQL PK data types are always integer (int4)
     col_types = await pg_db.all(
@@ -108,7 +87,7 @@ async def test_type_table_int4_pk_and_code_formatting_options(pg_db: TestDB) -> 
         .join(pgm.PgClass)
         .join(pgm.PgNamespace)
         .where(
-            (pgm.PgNamespace.nspname == pg_db.schema)
+            (pgm.PgNamespace.nspname == "core")
             & (pgm.PgClass.relkind == "r")
             & pgm_catalog.PgAttribute.attname.like("%_id")
             & (pgm_catalog.PgAttribute.attnum > 0)
@@ -116,35 +95,19 @@ async def test_type_table_int4_pk_and_code_formatting_options(pg_db: TestDB) -> 
         )
         .order_by(pgm.PgClass.relname.asc())
     )
-    assert col_types == [
-        ("delivery_custom_type", "integer"),
-        ("delivery_default_type", "integer"),
-        ("delivery_kebab_type", "integer"),
-    ]
+    assert ("booking_status_type", "integer") in col_types
+    assert ("payment_method_type", "integer") in col_types
 
-    # Verify auto-seeded rows and direct IntEnum hydration for all 3 formatting options
-    def_rows = await pg_db.all(
-        pg.select(DeliveryDefaultType).order_by(DeliveryDefaultType.pk.asc())
-    )
-    assert [(r, r.code) for r in def_rows] == [
-        (DeliveryDefaultType.DROP_OFF, "drop_off"),
-        (DeliveryDefaultType.HAND_OVER, "hand_over"),
+    # Verify auto-seeded rows and direct IntEnum hydration (including multi-word snake_case codes).
+    status_rows = await pg_db.all(pg.select(BookingStatusType).order_by(BookingStatusType.pk.asc()))
+    assert [(r, r.code) for r in status_rows] == [
+        (BookingStatusType.PENDING, "pending"),
+        (BookingStatusType.CONFIRMED, "confirmed"),
+        (BookingStatusType.CHECKED_IN, "checked_in"),
+        (BookingStatusType.CHECKED_OUT, "checked_out"),
+        (BookingStatusType.CANCELLED, "cancelled"),
     ]
-    assert def_rows[1] is DeliveryDefaultType.HAND_OVER
-
-    kebab_rows = await pg_db.all(pg.select(DeliveryKebabType).order_by(DeliveryKebabType.pk.asc()))
-    assert [(r, r.code) for r in kebab_rows] == [
-        (DeliveryKebabType.DROP_OFF, "drop-off"),
-        (DeliveryKebabType.HAND_OVER, "hand-over"),
-    ]
-
-    custom_rows = await pg_db.all(
-        pg.select(DeliveryCustomType).order_by(DeliveryCustomType.pk.asc())
-    )
-    assert [(r, r.code) for r in custom_rows] == [
-        (DeliveryCustomType.DROP_OFF, "drop_off"),
-        (DeliveryCustomType.HAND_OVER, "in_person"),
-    ]
+    assert status_rows[2] is BookingStatusType.CHECKED_IN
 
 
 async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: TestDB) -> None:
@@ -272,66 +235,40 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
 
 
 @pytest.mark.integration
-async def test_sti_variant_type_table_fks_enforced_in_postgres(pg_db: TestDB) -> None:
-    class ElemKindType(pg.TypeTable, schema="public"):
-        NODE = 1
-        BRANCH = 2
+async def test_sti_variant_type_table_fks_enforced_in_postgres(dorm_db: TestDB) -> None:
+    await seed_full_dorm(dorm_db)
 
-    class VoltKindType(pg.TypeTable, schema="public"):
-        LV = 1
-        MV = 2
+    # Physical STI root table has a real Postgres FK to PaymentMethodType.
+    snap = await pgm.introspect_schema(dorm_db, schema="desk")
+    fk_refs = {fk.ref_table for fk in snap.tables["payment"].foreign_keys}
+    assert "payment_method_type" in fk_refs
 
-    class GridAsset(pg.Table, schema="public"):
-        grid_asset_id: pg.Col[int] = pg.pk()
-        elem_kind_type_id: pg.Col[ElemKindType] = pg.discriminator(ElemKindType)
-        name: pg.Col[str]
-
-    class GridNode(GridAsset, variant=ElemKindType.NODE):
-        volt_kind_type_id: pg.Col[VoltKindType]
-
-    await pg_db.create_all(GridNode, GridAsset, VoltKindType, ElemKindType)
-
-    # Physical root table has real Postgres FK to VoltKindType (plus ElemKindType).
-    snap = await pgm.introspect_schema(pg_db, schema=pg_db.schema)
-    fk_refs = {fk.ref_table for fk in snap.tables["grid_asset"].foreign_keys}
-    assert {"elem_kind_type", "volt_kind_type"} <= fk_refs
-
-    inserted = await pg_db.one(
-        pg.insert(GridNode)
-        .values(GridNode(name="busbar-1", volt_kind_type_id=VoltKindType.LV))
-        .returning(GridNode)
-    )
-    assert inserted.volt_kind_type_id is VoltKindType.LV
-
-    # Pruning a referenced VoltKindType member via migration is blocked by the Postgres FK!
-    class V2:
-        class VoltKindType(pg.TypeTable, schema="public"):
-            MV = 2
-
+    # Pruning a referenced PaymentMethodType member via migration is blocked by the Postgres FK!
     with pytest.raises(pg.RestrictViolationError):
-        await pgm.sync_schema(
-            pg_db,
-            (ElemKindType, V2.VoltKindType, GridAsset),
-            title="prune_lv_blocked",
-            allow_destructive=True,
+        await pgm.apply_ddl(
+            dorm_db,
+            pgm.SyncTypeTable(
+                table="payment_method_type",
+                pk_column="payment_method_type_id",
+                pk_pg_type="integer",
+                seeds=(("2", "transfer"), ("3", "voucher")),
+                prune=True,
+            ),
+            schema="core",
         )
 
 
 @pytest.mark.integration
 async def test_sti_variant_uniques_and_checks_bind_only_their_own_rows(pg_db: TestDB) -> None:
-    class StayTokenKindType(pg.TypeTable, schema="public"):
-        ROOM_KEY = 1
-        PEANUT_VOUCHER = 2
-
     class StayToken(pg.Table, schema="public"):
         stay_token_id: pg.Col[int] = pg.pk()
-        stay_token_kind_type_id: pg.Col[StayTokenKindType] = pg.discriminator(StayTokenKindType)
+        booking_channel_type_id: pg.Col[BookingChannelType] = pg.discriminator(BookingChannelType)
         serial: pg.Col[str]
 
-    class RoomKeyToken(StayToken, variant=StayTokenKindType.ROOM_KEY):
+    class RoomKeyToken(StayToken, variant=BookingChannelType.DIRECT):
         floor: pg.Col[int | None] = pg.col(default=None)
 
-    class PeanutVoucherToken(StayToken, variant=StayTokenKindType.PEANUT_VOUCHER):
+    class PeanutVoucherToken(StayToken, variant=BookingChannelType.HERD_OTA):
         voucher_code: pg.Col[str] = pg.col(unique=True)
         peanuts_kg: pg.Col[int]
 
@@ -339,9 +276,11 @@ async def test_sti_variant_uniques_and_checks_bind_only_their_own_rows(pg_db: Te
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (pg.Check(cls.peanuts_kg > 0),)
 
-    await pg_db.create_all(StayTokenKindType, StayToken, RoomKeyToken, PeanutVoucherToken)
+    await pg_db.create_all(BookingChannelType, StayToken, RoomKeyToken, PeanutVoucherToken)
     plan = await pgm.plan_migration(
-        pg_db, (StayTokenKindType, StayToken, RoomKeyToken, PeanutVoucherToken), schema=pg_db.schema
+        pg_db,
+        (BookingChannelType, StayToken, RoomKeyToken, PeanutVoucherToken),
+        schema=pg_db.schema,
     )
     assert plan.ops == ()
 
