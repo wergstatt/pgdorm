@@ -863,7 +863,7 @@ class Cte(_CteColMixin):
 ```
 <!-- /dorm:sig -->
 
-Read-only CTE definition. Access columns via `my_cte.col("col_name")`. Pass the CTE to `pg.with_(my_cte, query=...)` and specify explicit `.columns(...)` when selecting from it (`pg.select(my_cte).columns(my_cte.col("col_name"))`).
+Read-only CTE definition. Access projected columns via typed subscript handles (`my_cte[Table.col]` or `my_cte[aliased_expr]`), and recursive metadata via `.search_col`, `.cycle_flag`, and `.cycle_path`. Pass the CTE to `pg.with_(my_cte, query=...)` and specify explicit `.columns(...)` when selecting from it (`pg.select(my_cte).columns(my_cte[Table.col])`).
 
 ### `WriteCte` {#WriteCte}
 
@@ -978,7 +978,7 @@ class LateralSubquery:
 ```
 <!-- /dorm:sig -->
 
-Correlated lateral subquery descriptor passed to `Select.join_lateral(...)`.
+Correlated lateral subquery descriptor passed to `Select.join_lateral(...)`. Reference its projected columns via typed subscript handles (`lat[Table.col]` or `lat[aliased_expr]`).
 
 ### `LateralJoinKind` {#LateralJoinKind}
 

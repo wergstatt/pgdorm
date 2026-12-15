@@ -194,9 +194,9 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
 
 **What just happened**
 
-- `parent = Region.alias("parent")` creates a typed table alias so `.join(parent, kind="left", via=Region.parent_region_id)` joins `Region` to itself cleanly (`EU<-ROOT`, `IBER<-EU`, `PT<-IBER`, …).
-- `pg.recursive_cte("region_tree", base=..., step=...)` emits a real `WITH RECURSIVE` query. Passing `search=("depth", ("region_id",), "order_col")` adds SQL-standard `SEARCH DEPTH FIRST BY "region_id" SET "order_col"`, so sorting by `order_col` yields `['EU', 'IBER', 'PT', 'PT-LIS', 'ES', 'ES-MAD']` automatically!
-- Passing `cycle=(("region_id",), "is_cycle", "path")` adds PostgreSQL's `CYCLE "region_id" SET "is_cycle" USING "path"`, stopping any accidental loop in the data dead in its tracks.
+- `parent = Region.alias("parent")` creates a typed table alias so `.left_join(parent, via=Region.parent_region_id)` joins `Region` to itself cleanly (`EU<-ROOT`, `IBER<-EU`, `PT<-IBER`, …).
+- `pg.recursive_cte("region_tree", base=..., step=...)` emits a real `WITH RECURSIVE` query. Passing `search=(pg.enums.SearchOrder.DEPTH, (Region.region_id,), "order_col")` adds SQL-standard `SEARCH DEPTH FIRST BY region_id SET order_col`, so sorting by `region_tree.search_col.asc()` yields `['EU@1', 'IBER@2', 'PT@3', 'PT-LIS@4', 'ES@3', 'ES-MAD@4']` automatically!
+- Passing `cycle=((Region.region_id,), "is_cycle", "path")` adds PostgreSQL's `CYCLE region_id SET is_cycle USING path`, exposing typed `region_tree.cycle_flag` and `region_tree.cycle_path` handles while stopping any accidental loop dead in its tracks.
 - `pg.except_(all_regions, hosted_regions)` subtracts regions that already have a dormitory from all regions, returning `['ES', 'EU', 'IBER', 'PT']`.
 - `pg.union_all(...)` combines two parameterized queries while pgdorm's compiler automatically renumbers `$1` and `$2` across arms so parameters never collide.
 
