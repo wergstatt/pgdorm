@@ -1,8 +1,7 @@
 import pgdorm.migrate as pgm
-from dorm.models import TABLES
+from dorm.models import SCHEMA
 
 APP = pgm.MigrationApp(
-    schemas=("public",),
-    tables=TABLES,
+    SCHEMA,
     migrations=pgm.discover_migrations("dorm.migrations"),
 )

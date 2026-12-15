@@ -35,4 +35,4 @@ class Guest(pg.Table, schema="public"):
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
-TABLES: tuple[type[pg.Table], ...] = (Region, Dormitory, Guest)
+SCHEMA = pg.Registry(Region, Dormitory, Guest)
