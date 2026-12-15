@@ -8,8 +8,7 @@ _cov_p0 AS (
     count(*) FILTER (WHERE NOT (room.room_id IS NOT NULL)) > 0,
     count(*) FILTER (WHERE CASE WHEN room.room_id IS NOT NULL THEN (room.name <> s.name) IS TRUE ELSE false END) > 0,
     count(*) FILTER (WHERE CASE WHEN room.room_id IS NOT NULL THEN (room.name <> s.name) IS NOT TRUE ELSE false END) > 0,
-    count(*) FILTER (WHERE CASE WHEN room.room_id IS NOT NULL THEN CASE WHEN (room.name <> s.name) IS TRUE THEN (s.name) IS NOT NULL ELSE false END ELSE false END) > 0,
-    count(*) FILTER (WHERE CASE WHEN room.room_id IS NOT NULL THEN CASE WHEN (room.name <> s.name) IS TRUE THEN CASE WHEN (s.name) IS NULL THEN ($3) IS NOT NULL ELSE false END ELSE false END ELSE false END) > 0
+    count(*) FILTER (WHERE CASE WHEN room.room_id IS NOT NULL THEN CASE WHEN (room.name <> s.name) IS TRUE THEN (s.name) IS NOT NULL ELSE false END ELSE false END) > 0
   ] AS b
   FROM _cov_isrc_0 AS s
   LEFT JOIN dorm.room AS room ON room.room_id = s.room_id
