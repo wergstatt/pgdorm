@@ -10,7 +10,7 @@ async def test_set_operations_chaining_and_hydrated_ctes(dorm_seeded: DormSeeded
     q_all = pg.select(Region).columns(Region.name)
 
     assert await dorm_seeded.pool.all(
-        pg.union_all(q_eu, q_pt).order_by(pg.col_ref("name").asc()).tag("graph.union_regions")
+        pg.union_all(q_eu, q_pt).order_by(Region.name.asc()).tag("graph.union_regions")
     ) == [("Europe",), ("Portugal",)]
 
     assert sorted(str(r[0]) for r in await dorm_seeded.pool.all(pg.union(q_eu, q_pt))) == [
@@ -35,7 +35,7 @@ async def test_set_operations_chaining_and_hydrated_ctes(dorm_seeded: DormSeeded
 
     # Non-recursive CTE + hydrated WithQuery[Region] and SetOp[Region]
     c_reg = pg.cte("c_reg", pg.select(Region).columns(Region.name))
-    assert c_reg.col("name", str)._col_ref == ("c_reg", "name")
+    assert c_reg[Region.name]._col_ref == ("c_reg", "name")
     assert (
         len(await dorm_seeded.pool.all(pg.with_(c_reg, query=pg.union(q_eu, q_all).limit(1)))) == 1
     )

@@ -1,15 +1,16 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Self, overload
+from typing import Self
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import JoinKind, LateralJoinKind, RowLockMode, RowLockWait, _require_enum
 from pgdorm.model import (
     AnyTable,
+    Col,
     ColBase,
     Expr,
     ExprBase,
-    PgValue,
+    NamedExpr,
     QueryBuildError,
     Table,
     unwrap_table_alias,
@@ -40,7 +41,10 @@ from pgdorm.query._select_cols import (
     RowLockSpec,
     SelectedExprs,
     _WhereOrderLimitMixin,
+    build_projected_cols_map,
+    extract_select_projected_cols,
     normalize_cte_join_pairs,
+    resolve_projected_col_ref,
 )
 
 
@@ -110,25 +114,25 @@ class LateralSubquery:
 
     subquery: SelectSubquery
     alias: str
+    _projected_cols: frozendict[str, str | None] = frozendict()
 
-    @overload
-    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> Expr[R]: ...
-
-    @overload
-    def col(self, col_name: str, py_type: None = None) -> Expr[PgValue]: ...
-
-    def col[R: PgValue](
-        self, col_name: str, py_type: type[R] | None = None
-    ) -> Expr[R] | Expr[PgValue]:
-        _ = py_type
-        return Expr(RustExpr.column(col_name, self.alias), col_ref=(self.alias, col_name))
+    def __getitem__[T](self, key: Col[T] | NamedExpr[T]) -> NamedExpr[T]:
+        return resolve_projected_col_ref(
+            f"LATERAL {self.alias!r}", self.alias, self._projected_cols, key
+        )
 
 
 def lateral(subquery: SelectSubquery, *, alias: str) -> LateralSubquery:
-    """Wrap a `Select` as a correlated `LATERAL` subquery with column accessors."""
+    """Wrap a `Select` as a correlated `LATERAL` subquery with typed column handles."""
     if not alias.strip():
         raise QueryBuildError("pg.lateral(..., alias=...) requires a non-empty alias")
-    return LateralSubquery(subquery=subquery, alias=alias)
+    raw_cols = (
+        extract_select_projected_cols(subquery._source, subquery._projection)
+        if hasattr(subquery, "_source") and hasattr(subquery, "_projection")
+        else []
+    )
+    projected = build_projected_cols_map(f"LATERAL {alias!r}", raw_cols)
+    return LateralSubquery(subquery=subquery, alias=alias, _projected_cols=projected)
 
 
 def existing_tables(source: TableSource, joins: tuple[JoinSpec, ...]) -> tuple[AnyTable, ...]:

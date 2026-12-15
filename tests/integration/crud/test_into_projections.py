@@ -211,7 +211,7 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
             .columns(Guest.first_name)
             .where(Guest.loyalty_tier_type_id == LoyaltyTier.CALF),
         )
-        .order_by(pg.col_ref("first_name").asc())
+        .order_by(Guest.first_name.asc())
         .into(_NameOnly)
     )
     assert await ro.all(q_union) == [_NameOnly(first_name="Alice"), _NameOnly(first_name="Bob")]
@@ -220,8 +220,8 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
     q_with = pg.with_(
         c_pro,
         query=pg.select(c_pro)
-        .columns(c_pro.col("first_name"))
-        .order_by(c_pro.col("first_name").asc()),
+        .columns(c_pro[Guest.first_name])
+        .order_by(c_pro[Guest.first_name].asc()),
     ).into(_NameOnly)
     assert await ro.all(q_with) == [_NameOnly(first_name="Alice"), _NameOnly(first_name="Bob")]
 

@@ -27,7 +27,7 @@ from pgdorm.model._expr_ops import (
     resolve_arith_pg_types,
     resolve_cmp_param_pg_type,
 )
-from pgdorm.model._types import PgValue, WindowFrame
+from pgdorm.model._types import PgValue, QueryBuildError, WindowFrame
 
 type ExprArg = ExprBase | _ToRustValue | ParamRefBase | PgValue
 
@@ -579,6 +579,12 @@ class _ExprOpsMixin[T]:
     # fmt: on
 
 
+def _validate_expr_alias(name: str) -> str:
+    if not isinstance(name, str) or not name.strip():
+        raise QueryBuildError("Expression .alias(...) requires a non-empty alias name")
+    return name
+
+
 class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
     __slots__ = ()
 
@@ -586,8 +592,9 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
         return self._coerce_rhs(other)
 
     # fmt: off
-    def alias(self, name: str) -> Self:
-        return type(self)(self._rust, pg_type=self._pg_type, alias=name,
+    def alias(self, name: str) -> AliasedExpr[T]:
+        _validate_expr_alias(name)
+        return AliasedExpr(self._rust, pg_type=self._pg_type, alias=name,
             col_ref=self._col_ref, tuple_types=self._tuple_types, func=self._func)
     def _with_func(self, spec: _eo._FuncCallSpec) -> Self:
         return type(self)(spec.to_rust(), pg_type=self._pg_type, alias=self._alias, func=spec)
@@ -614,6 +621,25 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
     # fmt: on
 
 
+class NamedExpr[T = PgValue](Expr[T]):
+    """Expression with a known SQL output column name (aliased expression or CTE/LATERAL ref)."""
+
+    __slots__ = ()
+
+    @property
+    def name(self) -> str:
+        if self._alias is not None:
+            return self._alias
+        assert self._col_ref is not None
+        return self._col_ref[1]
+
+
+class AliasedExpr[T = PgValue](NamedExpr[T]):
+    """Expression explicitly bound to an SQL `AS <alias>` output column name."""
+
+    __slots__ = ()
+
+
 class _SubqueryCarrierExpr[T = PgValue, S = object](Expr[T]):
     __slots__ = ("_recompile", "_subqueries")
     _subqueries: tuple[S, ...]
@@ -636,8 +662,9 @@ class _SubqueryCarrierExpr[T = PgValue, S = object](Expr[T]):
     def _rust_for_search_path(self, search_path: str | None) -> RustExpr:
         return self._rust if search_path is None else self._recompile(search_path)
 
-    def alias(self, name: str) -> Self:
-        return type(self)(
+    def alias(self, name: str) -> AliasedExpr[T]:
+        _validate_expr_alias(name)
+        return _AliasedSubqueryCarrierExpr(
             self._rust,
             subqueries=self._subqueries,
             recompile=self._recompile,
@@ -645,6 +672,12 @@ class _SubqueryCarrierExpr[T = PgValue, S = object](Expr[T]):
             alias=name,
             func=self._func,
         )
+
+
+class _AliasedSubqueryCarrierExpr[T = PgValue, S = object](
+    _SubqueryCarrierExpr[T, S], AliasedExpr[T]
+):
+    __slots__ = ()
 
 
 def _collect_subqueries(*sources: object) -> tuple[object, ...]:

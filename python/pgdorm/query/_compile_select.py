@@ -462,7 +462,7 @@ def _resolve_projection(
             if isinstance(stmt._source, CteSource):
                 name = stmt._source.name
                 raise QueryBuildError(
-                    f"pg.select({name}) requires .columns({name}.col(...), ...) "
+                    f"pg.select({name}) requires .columns({name}[...], ...) "
                     "to specify the projected CTE columns."
                 )
             if isinstance(stmt._source, UnnestSource):

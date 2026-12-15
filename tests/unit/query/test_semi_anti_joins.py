@@ -59,8 +59,8 @@ def test_semi_join_reverse_direction_via_on_multihop_composite_and_alias() -> No
         pg.with_(
             room_cte,
             query=pg.select(room_cte)
-            .columns(room_cte.col("room_id", int))
-            .semi_join(Task, on=Task.room_id == room_cte.col("room_id", int)),
+            .columns(room_cte[Room.room_id])
+            .semi_join(Task, on=Task.room_id == room_cte[Room.room_id]),
         )
     )
     assert "EXISTS (\n    SELECT 1\n    FROM ops.task" in q_cte.sql or (
@@ -71,7 +71,7 @@ def test_semi_join_reverse_direction_via_on_multihop_composite_and_alias() -> No
     q_hop = pg.compile(
         pg.select(Dormitory)
         .join(Room)
-        .join_cte(room_cte, Room.room_id, room_cte.col("room_id", int))
+        .join_cte(room_cte, Room.room_id, room_cte[Room.room_id])
         .semi_join(Task)
     )
     assert "task.room_id = room.room_id" in q_hop.sql

@@ -33,13 +33,13 @@ async def test_window_frames_and_cte_top_n_per_booking(dorm_seeded: DormSeededEn
         ranked,
         query=pg.select(ranked)
         .columns(
-            ranked.col("booking_id", int),
-            ranked.col("amount", Decimal),
-            ranked.col("rn", int),
-            ranked.col("running_total", Decimal),
+            ranked[Charge.booking_id],
+            ranked[Charge.amount],
+            ranked[rn],
+            ranked[running],
         )
-        .where(ranked.col("rn", int) == 1)
-        .order_by(ranked.col("booking_id", int).asc())
+        .where(ranked[rn] == 1)
+        .order_by(ranked[Charge.booking_id].asc())
         .tag("analytics.top_charge_per_booking"),
     )
     b1, b2, b3 = (b.booking_id for b in dorm_seeded.seed.bookings)
@@ -56,11 +56,12 @@ async def test_rank_lag_lead_first_last_value(
     b1 = dorm_seeded.seed.bookings[0].booking_id
     part = [Charge.booking_id]
     ord_price = [Charge.unit_price.asc()]
+    rk = pg.rank().over(partition_by=part, order_by=ord_price).alias("rk")
     win_rows = await dorm_seeded.pool.all(
         pg.select(Charge)
         .columns(
             Charge.unit_price,
-            pg.rank().over(partition_by=part, order_by=ord_price).alias("rk"),
+            rk,
             pg.dense_rank().over(partition_by=part, order_by=ord_price).alias("drk"),
             pg.lag(Charge.unit_price, offset=1, default=Decimal("0.00"))
             .over(partition_by=part, order_by=ord_price)
@@ -76,7 +77,7 @@ async def test_rank_lag_lead_first_last_value(
             .alias("lv"),
         )
         .where(Charge.booking_id == b1)
-        .order_by(pg.col_ref("rk").desc())
+        .order_by(rk.desc())
     )
     assert [(r[0], r[1], r[2], r[3], r[4], r[5]) for r in win_rows] == [
         (Decimal("140.00"), 2, 2, Decimal("12.50"), Decimal("0.00"), Decimal("12.50")),

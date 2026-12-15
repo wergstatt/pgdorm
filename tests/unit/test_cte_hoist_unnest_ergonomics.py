@@ -10,14 +10,14 @@ pytestmark = pytest.mark.unit
 
 def test_auto_hoist_read_cte_select_and_join() -> None:
     heavy = pg.cte("heavy", pg.select(Room).where(Room.max_weight_kg > 3000))
-    q = pg.compile(pg.select(heavy).columns(heavy.col("room_id"), heavy.col("number")))
+    q = pg.compile(pg.select(heavy).columns(heavy[Room.room_id], heavy[Room.number]))
     assert q.sql.startswith("WITH heavy AS (")
     assert "FROM heavy" in q.sql
 
     joined = pg.compile(
         pg.select(Dormitory)
-        .join_cte(heavy, Dormitory.dormitory_id, heavy.col("dormitory_id"))
-        .columns(Dormitory.dormitory_id, heavy.col("number"))
+        .join_cte(heavy, Dormitory.dormitory_id, heavy[Room.dormitory_id])
+        .columns(Dormitory.dormitory_id, heavy[Room.number])
     )
     assert joined.sql.startswith("WITH heavy AS (")
     assert "JOIN heavy ON" in joined.sql
@@ -25,12 +25,12 @@ def test_auto_hoist_read_cte_select_and_join() -> None:
 
 def test_auto_hoist_read_cte_topological_diamond_and_dedup() -> None:
     base = pg.cte("base", pg.select(Room).where(Room.max_weight_kg > 1000))
-    left = pg.cte("left_c", pg.select(base).columns(base.col("room_id")))
-    right = pg.cte("right_c", pg.select(base).columns(base.col("room_id")))
+    left = pg.cte("left_c", pg.select(base).columns(base[Room.room_id]))
+    right = pg.cte("right_c", pg.select(base).columns(base[Room.room_id]))
     q = pg.compile(
         pg.select(left)
-        .join_cte(right, left.col("room_id"), right.col("room_id"))
-        .columns(left.col("room_id"))
+        .join_cte(right, left[Room.room_id], right[Room.room_id])
+        .columns(left[Room.room_id])
     )
     assert q.sql.count("base AS (") == 1
     assert q.sql.index("base AS (") < q.sql.index("left_c AS (")
@@ -43,8 +43,8 @@ def test_auto_hoist_read_cte_duplicate_name_raises() -> None:
     with pytest.raises(QueryBuildError, match="Duplicate CTE name"):
         pg.compile(
             pg.select(c1)
-            .join_cte(c2, c1.col("room_id"), c2.col("dormitory_id"))
-            .columns(c1.col("room_id"))
+            .join_cte(c2, c1[Room.room_id], c2[Dormitory.dormitory_id])
+            .columns(c1[Room.room_id])
         )
 
 
@@ -55,20 +55,20 @@ def test_auto_hoist_read_cte_update_delete_and_insert_from_select() -> None:
         pg.update(Room)
         .from_(targets)
         .set(max_weight_kg=3999)
-        .where(Room.room_id == targets.col("room_id"))
+        .where(Room.room_id == targets[Room.room_id])
     )
     assert upd.sql.startswith("WITH targets AS (")
     assert "UPDATE ops.room" in upd.sql
     assert "FROM targets" in upd.sql
 
-    dele = pg.compile(pg.delete(Room).using(targets).where(Room.room_id == targets.col("room_id")))
+    dele = pg.compile(pg.delete(Room).using(targets).where(Room.room_id == targets[Room.room_id]))
     assert dele.sql.startswith("WITH targets AS (")
     assert "DELETE FROM ops.room" in dele.sql
     assert "USING targets" in dele.sql
 
     ins = pg.compile(
         pg.insert(Room).from_select(
-            pg.select(targets).columns(targets.col("dormitory_id"), targets.col("number")),
+            pg.select(targets).columns(targets[Room.dormitory_id], targets[Room.number]),
             columns=[Room.dormitory_id, Room.number],
         )
     )
@@ -82,20 +82,20 @@ def test_unbound_write_cte_raises_and_bound_succeeds() -> None:
         pg.delete(Room).where(Room.max_weight_kg < 100).returning(Room.room_id),
     )
     with pytest.raises(QueryBuildError, match="Writable CTE 'deleted_r'"):
-        pg.compile(pg.select(wcte).columns(wcte.col("room_id")))
+        pg.compile(pg.select(wcte).columns(wcte[Room.room_id]))
 
     with pytest.raises(QueryBuildError, match="Writable CTE 'deleted_r'"):
         pg.compile(
             pg.update(Room)
             .from_(wcte)
             .set(max_weight_kg=0)
-            .where(Room.room_id == wcte.col("room_id"))
+            .where(Room.room_id == wcte[Room.room_id])
         )
 
     with pytest.raises(QueryBuildError, match="Writable CTE 'deleted_r'"):
-        pg.compile(pg.delete(Room).using(wcte).where(Room.room_id == wcte.col("room_id")))
+        pg.compile(pg.delete(Room).using(wcte).where(Room.room_id == wcte[Room.room_id]))
 
-    bound = pg.compile(pg.with_(wcte, query=pg.select(wcte).columns(wcte.col("room_id"))))
+    bound = pg.compile(pg.with_(wcte, query=pg.select(wcte).columns(wcte[Room.room_id])))
     assert bound.sql.startswith("WITH deleted_r AS (")
 
 
@@ -233,15 +233,15 @@ def test_select_col_and_invalid_on_conflict_target_raise_query_build_error() -> 
         pg.select(Guest).join(u, via=Guest.guest_id)
 
     shared = pg.cte("shared_r", pg.select(Room).columns(Room.room_id))
-    c1 = pg.cte("c1", pg.select(shared).columns(shared.col("room_id")))
-    c2 = pg.cte("c2", pg.select(shared).columns(shared.col("room_id")))
+    c1 = pg.cte("c1", pg.select(shared).columns(shared[Room.room_id]))
+    c2 = pg.cte("c2", pg.select(shared).columns(shared[Room.room_id]))
     dedup = pg.compile(
         pg.with_(
             c1,
             c2,
             query=pg.select(c1)
-            .columns(c1.col("room_id"))
-            .join_cte(c2, c1.col("room_id"), c2.col("room_id")),
+            .columns(c1[Room.room_id])
+            .join_cte(c2, c1[Room.room_id], c2[Room.room_id]),
         )
     )
     assert dedup.sql.count("shared_r AS (") == 1

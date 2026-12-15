@@ -68,7 +68,7 @@ async def test_aliased_expression_comparison_evaluates_expression_not_table_colu
         pg.select(Room).columns(Room.room_id, doubled).where(doubled > 5000)
     )
     compiled_ref = pg.compile(
-        pg.select(Room).join(Dormitory).where(pg.col_ref("dormitory_id", table="room") == 1)
+        pg.select(Room).join(Dormitory).where(Room.dormitory_id == 1)
     )
     assert len(rows) == expected_count
     assert "room.dormitory_id = $1" in compiled_ref.sql
@@ -150,8 +150,8 @@ async def test_unbound_ctes_in_exists_subquery_and_merge_are_hoisted(dorm_db: Te
         pg.select(Booking).where(
             pg.exists(
                 pg.select(vip_guests)
-                .columns(vip_guests.col("guest_id"))
-                .where(vip_guests.col("guest_id") == Booking.primary_guest_id)
+                .columns(vip_guests[Guest.guest_id])
+                .where(vip_guests[Guest.guest_id] == Booking.primary_guest_id)
             )
         )
     )
@@ -163,7 +163,7 @@ async def test_unbound_ctes_in_exists_subquery_and_merge_are_hoisted(dorm_db: Te
     )
     await dorm_db.execute(
         pg.merge(Room)
-        .using(pg.select(cheap_rooms).columns(cheap_rooms.col("room_id"), cheap_rooms.col("floor")))
+        .using(pg.select(cheap_rooms).columns(cheap_rooms[Room.room_id], cheap_rooms[Room.floor]))
         .on(Room.room_id)
         .when_matched_update(Room.floor.to(pg.lit(1)))
     )

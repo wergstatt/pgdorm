@@ -13,17 +13,18 @@ async def test_rollup_grouping_filter_and_having(dorm_seeded: DormSeededEnv) -> 
         .filter(Charge.charge_kind_type_id == ChargeKind.NIGHTLY_RATE)
         .alias("stay_total")
     )
+    is_grand_total = pg.grouping(Charge.booking_id).alias("is_grand_total")
     q = (
         pg.select(Charge)
         .columns(
             Charge.booking_id,
-            pg.grouping(Charge.booking_id).alias("is_grand_total"),
+            is_grand_total,
             pg.count().alias("cnt"),
             stay_total,
         )
         .group_by(pg.rollup(Charge.booking_id))
         .having(pg.count() >= 1)
-        .order_by(pg.col_ref("is_grand_total").asc(), Charge.booking_id.asc(nulls_last=True))
+        .order_by(is_grand_total.asc(), Charge.booking_id.asc(nulls_last=True))
         .tag("analytics.charge_rollup")
     )
     rows = await dorm_seeded.pool.all(q)

@@ -632,7 +632,7 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
     rec_cte = pg.recursive_cte(
         "region_tree",
         pg.select(Region),
-        lambda r: pg.select(Region).join_cte(r, Region.region_id, r.col("region_id")),
+        lambda r: pg.select(Region).join_cte(r, Region.region_id, r[Region.region_id]),
     )
     wq = pg.with_(rec_cte, query=pg.select(rec_cte))
     assert "region" in dict(extract_not_null_cols(wq))
@@ -692,7 +692,7 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
     del_tbl = pg.delete(Task).using(Room).where(Task.room_id == Room.room_id)
     assert {"task", "room"} <= set(dict(extract_not_null_cols(del_tbl)))
 
-    del_wcte = pg.delete(Task).using(wcte).where(Task.room_id == wcte.col("room_id"))
+    del_wcte = pg.delete(Task).using(wcte).where(Task.room_id == wcte[Room.room_id])
     assert "task" in dict(extract_not_null_cols(del_wcte))
 
     m_none = pg.merge(Guest)
@@ -1119,7 +1119,7 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
 
     read_cte = pg.cte("eu_regions", pg.select(Region).where(Region.code == "EU"))
     cov_with = pg.inspect_coverage(
-        pg.with_(read_cte, query=pg.select(read_cte).columns(read_cte.col("region_id")))
+        pg.with_(read_cte, query=pg.select(read_cte).columns(read_cte[Region.region_id]))
     )
     assert cov_with.is_probeable is True
 
@@ -1148,7 +1148,7 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
         .returning(Guest.guest_id),
     )
     cov_wcte = pg.inspect_coverage(
-        pg.with_(wcte, query=pg.select(wcte).columns(wcte.col("guest_id"))).allow_unprobeable(
+        pg.with_(wcte, query=pg.select(wcte).columns(wcte[Guest.guest_id])).allow_unprobeable(
             reason="atomic bump"
         )
     )
@@ -1491,7 +1491,7 @@ def test_inspect_coverage_flags_nested_unprobeable_constructs() -> None:
         (
             pg.with_(
                 c := pg.cte("locked_g", q_skip),
-                query=pg.select(c).columns(c.col("guest_id")),
+                query=pg.select(c).columns(c[Guest.guest_id]),
             ),
             "skip_locked",
         ),

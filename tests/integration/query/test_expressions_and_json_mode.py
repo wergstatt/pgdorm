@@ -267,21 +267,22 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
     assert whole_row[1]["peanut_points"] == 4
 
     # Multi-column join_cte
+    cnt = pg.count().alias("cnt")
     by_cat_slug = pg.cte(
         "by_cat_slug",
         pg.select(Guest)
-        .columns(Guest.last_name, Guest.first_name, pg.count().alias("cnt"))
+        .columns(Guest.last_name, Guest.first_name, cnt)
         .group_by(Guest.last_name, Guest.first_name),
     )
     joined_cte = await dorm_db.all(
         pg.with_(
             by_cat_slug,
             query=pg.select(Guest)
-            .columns(Guest.first_name, by_cat_slug.col("cnt"))
+            .columns(Guest.first_name, by_cat_slug[cnt])
             .join_cte(
                 by_cat_slug,
                 on=[
-                    (Guest.last_name, by_cat_slug.col("last_name")),
+                    (Guest.last_name, by_cat_slug[Guest.last_name]),
                     (Guest.first_name, "first_name"),
                 ],
             )

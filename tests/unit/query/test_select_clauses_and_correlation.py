@@ -176,7 +176,7 @@ def test_seek_after_and_seek_before_sql_and_errors() -> None:
         pg.select(Guest).order_by((Guest.peanut_points + 1).asc()).seek_after(1)
     cte = pg.cte("g_cte", pg.select(Guest).columns(Guest.guest_id))
     with pytest.raises(pg.QueryBuildError, match="could not resolve ORDER BY column"):
-        pg.select(cte).columns(cte.col("guest_id")).order_by(Guest.guest_id.asc()).seek_after(1)
+        pg.select(cte).columns(cte[Guest.guest_id]).order_by(Guest.guest_id.asc()).seek_after(1)
     with pytest.raises(
         pg.QueryBuildError, match="requires explicit nulls_first=True or nulls_last=True"
     ):
@@ -244,7 +244,7 @@ def test_seek_after_and_seek_before_sql_and_errors() -> None:
     q_joined = (
         pg.select(Room)
         .join(d_alias)
-        .join_cte(cte, Room.room_id, cte.col("guest_id"))
+        .join_cte(cte, Room.room_id, cte[Guest.guest_id])
         .order_by(d_alias.code.desc(), Room.room_id.asc())
         .seek_after("LIS", 3)
     )

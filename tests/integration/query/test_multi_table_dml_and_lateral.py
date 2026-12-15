@@ -83,7 +83,7 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> No
         query=pg.update(GuestReview)
         .set(body="running")
         .from_(cand)
-        .where(GuestReview.guest_review_id == cand.col("target_id", int))
+        .where(GuestReview.guest_review_id == cand[GuestReview.guest_review_id.alias("target_id")])
         .returning(GuestReview.guest_review_id, GuestReview.body, GuestReview.score),
     )
     async with dorm_db.trace() as tr:
@@ -119,8 +119,8 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> No
         query=pg.insert(Region)
         .from_select(
             pg.select(deleted_cte).columns(
-                deleted_cte.col("title", str),
-                deleted_cte.col("body", str),
+                deleted_cte[GuestReview.title],
+                deleted_cte[GuestReview.body],
             ),
             columns=[Region.code, Region.name],
         )
@@ -132,22 +132,25 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pg.Pool) -> No
     assert archived == [("billing", "done")]
 
     # (c) Top-2 per group via ranked CTE window function
+    rn = (
+        pg.row_number()
+        .over(partition_by=[GuestReview.title], order_by=[GuestReview.score.desc()])
+        .alias("rn")
+    )
     ranked = pg.cte(
         "ranked",
         pg.select(GuestReview).columns(
             GuestReview.title,
             GuestReview.score,
-            pg.row_number()
-            .over(partition_by=[GuestReview.title], order_by=[GuestReview.score.desc()])
-            .alias("rn"),
+            rn,
         ),
     )
     top2_q = pg.with_(
         ranked,
         query=pg.select(ranked)
-        .columns(ranked.col("title", str), ranked.col("score", Decimal))
-        .where(ranked.col("rn", int) <= 2)
-        .order_by(ranked.col("score", Decimal).desc()),
+        .columns(ranked[GuestReview.title], ranked[GuestReview.score])
+        .where(ranked[rn] <= 2)
+        .order_by(ranked[GuestReview.score].desc()),
     )
     top2 = await dorm_db.all(top2_q)
     assert [r[1] for r in top2] == [Decimal(30), Decimal(20)]
@@ -221,8 +224,8 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg
     lat_rows = await dorm_db.all(
         pg.select(w_a)
         .join_lateral(top_lat)
-        .columns(w_a.first_name, top_lat.col("score", Decimal))
-        .order_by(w_a.first_name.asc(), top_lat.col("score", Decimal).desc())
+        .columns(w_a.first_name, top_lat[j_a.score])
+        .order_by(w_a.first_name.asc(), top_lat[j_a.score].desc())
     )
     assert lat_rows == [
         ("alpha", Decimal(30)),
@@ -247,7 +250,7 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg
         pg.with_(
             w_cte,
             query=pg.select(w_cte)
-            .join(GuestReview, on=(w_cte.col("first_name", str) == GuestReview.title))
+            .join(GuestReview, on=(w_cte[Guest.first_name] == GuestReview.title))
             .columns(GuestReview.score)
             .order_by(GuestReview.score.desc())
             .limit(2),

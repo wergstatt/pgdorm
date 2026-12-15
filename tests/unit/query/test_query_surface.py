@@ -217,14 +217,14 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
         pg.select(Region).columns(Region.region_id),
         lambda ref: (
             pg.select(Region)
-            .join_cte(ref, Region.parent_region_id, ref.col("region_id", int))
+            .join_cte(ref, Region.parent_region_id, ref[Region.region_id])
             .columns(Region.region_id)
         ),
         columns=("region_id",),
-        search=(pg.enums.SearchOrder.DEPTH, ("region_id",), "order_seq"),
-        cycle=(("region_id",), "is_cycle", "path"),
+        search=(pg.enums.SearchOrder.DEPTH, (Region.region_id,), "order_seq"),
+        cycle=((Region.region_id,), "is_cycle", "path"),
     )
-    wq = pg.with_(base_cte, rec, query=pg.select(rec).columns(rec.col("region_id"))).tag("ops.cte")
+    wq = pg.with_(base_cte, rec, query=pg.select(rec).columns(rec[Region.region_id])).tag("ops.cte")
     assert "WITH RECURSIVE" in compile_statement(wq).sql
     assert "SEARCH DEPTH FIRST" in compile_statement(wq).sql
     assert "CYCLE" in compile_statement(wq).sql

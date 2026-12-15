@@ -112,6 +112,7 @@ async def test_writable_cte_returning_tsvector_executes_dml_once(dorm_db: TestDB
 
     cold_pool = await pg.Pool.connect(dorm_db.dsn, max_size=1)
     try:
+        name_vec = pg.to_tsvector(Guest.first_name).alias("name_vec")
         bump = pg.cte(
             "bump",
             pg.update(Guest)
@@ -120,15 +121,15 @@ async def test_writable_cte_returning_tsvector_executes_dml_once(dorm_db: TestDB
             .returning(
                 Guest.guest_id,
                 Guest.peanut_points,
-                pg.to_tsvector(Guest.first_name).alias("name_vec"),
+                name_vec,
             ),
         )
         stmt = pg.with_(
             bump,
             query=pg.select(bump).columns(
-                bump.col("guest_id"),
-                bump.col("peanut_points"),
-                bump.col("name_vec"),
+                bump[Guest.guest_id],
+                bump[Guest.peanut_points],
+                bump[name_vec],
             ),
         )
         rows = await cold_pool.all(stmt)
@@ -177,7 +178,7 @@ async def test_merge_using_rows_with_array_column_preserves_row_cardinality_and_
             dormitory_id=pg.lit(r0.dormitory_id),
             number=pg.func(
                 "coalesce",
-                pg.col_ref("number", table="s"),
+                Room.alias("s").number,
                 pg.func(
                     "concat",
                     pg.lit("P"),

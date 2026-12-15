@@ -29,7 +29,7 @@ def test_multi_table_update_and_delete() -> None:
         pg.update(GuestReview)
         .set(title="running", guest_id=GuestReview.guest_id + 1)
         .from_(cand)
-        .where(GuestReview.guest_review_id == cand.col("guest_review_id", int))
+        .where(GuestReview.guest_review_id == cand[GuestReview.guest_review_id])
         .returning(GuestReview.guest_review_id, GuestReview.title)
     )
     sql = pg.compile(pg.with_(cand, query=claim)).sql
@@ -73,7 +73,7 @@ def test_writable_ctes_and_with_query_typing() -> None:
     )
     assert isinstance(deleted, pgt.WriteCte)
     archive_ins = pg.insert(GuestReviewArchive).from_select(
-        pg.select(deleted).columns(deleted.col("guest_id", int), deleted.col("title", str)),
+        pg.select(deleted).columns(deleted[GuestReview.guest_id], deleted[GuestReview.title]),
         columns=[GuestReviewArchive.guest_id, GuestReviewArchive.title],
     )
     wq = pg.with_(deleted, query=archive_ins)
@@ -84,7 +84,7 @@ def test_writable_ctes_and_with_query_typing() -> None:
     assert "INSERT INTO desk.guest_review_archive" in sql
 
     read_from_write = pg.with_(
-        deleted, query=pg.select(deleted).columns(deleted.col("title", str))
+        deleted, query=pg.select(deleted).columns(deleted[GuestReview.title])
     ).into(ReviewRow)
     assert hydration_target(read_from_write) is ReviewRow
     assert hydration_target(pg.with_(deleted, query=archive_ins)) is None
@@ -100,7 +100,7 @@ def test_writable_ctes_and_with_query_typing() -> None:
     assert (
         "UNION ALL"
         in pg.compile(
-            pg.with_(set_cte, query=pg.select(set_cte).columns(set_cte.col("body", str)))
+            pg.with_(set_cte, query=pg.select(set_cte).columns(set_cte[GuestReview.body]))
         ).sql
     )
 
@@ -125,8 +125,8 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
         .join_lateral(top_reviews)
         .columns(
             DoorEvent.door_event_id,
-            top_reviews.col("guest_review_id", int),
-            top_reviews.col("guest_id"),
+            top_reviews[GuestReview.guest_review_id],
+            top_reviews[GuestReview.guest_id],
         )
     )
     lat_sql = pg.compile(q_lat).sql
@@ -144,7 +144,7 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
     corr_sql = pg.compile(
         pg.select(Guest)
         .join_lateral(corr_lat)
-        .columns(Guest.first_name, corr_lat.col("title", str))
+        .columns(Guest.first_name, corr_lat[GuestReview.title])
     ).sql
     assert "WHERE guest_review.guest_id = guest.guest_id" in corr_sql
     assert "WHERE guest_id = guest_id" not in corr_sql
@@ -176,7 +176,7 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
         .join(
             GuestReview,
             kind=pg.enums.JoinKind.FULL,
-            on=(c.col("badge_code", str) == GuestReview.body),
+            on=(c[DoorEvent.badge_code] == GuestReview.body),
         )
         .columns(GuestReview.guest_review_id)
     )
