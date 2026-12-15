@@ -64,5 +64,5 @@ Versioned migrations are planned from your models, checked for lock hazards, and
 
 | Previous | Next |
 | :--- | ---: |
-| [← Quickstart](first-shift.md) | [House Rules & Error Fixes →](house-rules-and-errors.md) |
+| [← Quickstart](first-shift.md) | [When NOT to Use pgdorm →](when-not-to-use.md) |
 <!-- /dorm:nav -->

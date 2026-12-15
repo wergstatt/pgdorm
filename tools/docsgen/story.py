@@ -6,7 +6,6 @@ from docsgen.field_note_pages import (
     BACKSTAGE_PAGES,
     FEATURE_MODEL_PAGES,
     FEATURE_QUERY_PAGES,
-    STORY_CLOSER_PAGES,
 )
 from docsgen.guide_pages import (
     ASSIMILATION_GUIDE_PAGES,
@@ -39,7 +38,6 @@ PAGES: tuple[Page, ...] = (
     *TESTING_GUIDE_PAGES,
     *STORY_EARLY_PAGES,
     *STORY_LATE_PAGES,
-    *STORY_CLOSER_PAGES,
     *COOKBOOK_PAGES,
     *BENCHMARK_PAGES,
     *ASSIMILATION_PAGES,

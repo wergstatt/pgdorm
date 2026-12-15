@@ -239,7 +239,7 @@ RENOVATION_PAGES: tuple[Page, ...] = (
                 "Evolve TypeTables lock-free, manage RLS policies and deferrable FK graphs, "
                 "and introspect partitioned tables."
             ),
-            scene="arctic",
+            scene="launch",
             tech_nav="TypeTables, RLS & Partitions",
             deep_dives=(
                 "tests/integration/migrations/test_deferrable_fks.py",

@@ -199,16 +199,6 @@ FIELD_NOTE_PAGES: tuple[Page, ...] = (
     *ASSIMILATION_FIELD_NOTE_PAGES,
 )
 
-STORY_CLOSER_PAGES: tuple[Page, ...] = (
-    Page(
-        path="story/schema_reference.md",
-        title="Schema Reference",
-        nav="Dormitory Schema",
-        kind="ref",
-        section="The Story",
-    ),
-)
-
 BACKSTAGE_PAGES: tuple[Page, ...] = (
     Page(
         path="backstage/index.md",

@@ -185,7 +185,7 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
     <div class="dorm-flow__node dorm-flow__node--amber">
       <span class="dorm-flow__kicker">4 · Python &amp; Pytest</span>
       <span class="dorm-flow__title"><code>_pgdorm_pytest</code> + <code>pgdorm.runtime</code></span>
-      <span class="dorm-flow__desc"><code>xdist</code> merge, CI exports &amp; 99% floor</span>
+      <span class="dorm-flow__desc"><code>xdist</code> merge, CI exports &amp; 100% floor</span>
     </div>
   </div>
 </div>

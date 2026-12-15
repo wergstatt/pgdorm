@@ -28,12 +28,13 @@ All `Table` subclasses are slot-backed (`__slots__`, zero `__dict__`), query bui
 
 ## Reference Pages
 
-1. **[Models & Types](models-and-types.md)** — `Table`, `TypeTable`, `Col`, column/constraint descriptors (`pk`, `public_id`, `partition_key`, `constraint_name`, `index_name`), `Registry`, `Create`/`Patch` DTOs, PostgreSQL type markers, `Range`, FTS types, ERD export, and version helpers.
-2. **[Queries & DML](queries-and-dml.md)** — `select`, `Select.include`, `insert`, `insert_many`, `update`, `delete`, `merge`, `RETURNING`, CTEs, `LATERAL` joins, set operations, subqueries, `compile`, `prepare`, and `ResultRow`.
-3. **[Expressions & Functions](expressions-and-functions.md)** — `Expr`, `OrderSpec`, `param`, `lit`, `func`, `cast`, `case`, aggregates, grouping sets, window functions & frames, full-text search, and JSON aggregation helpers.
-4. **[Runtime & Pool](runtime-and-pool.md)** — `Pool`, `PoolConfig`, `ReadPool`, `Connection`, `Transaction`, `Pipeline`, `RowStream`, `Listener`, `ExplainPlan`, `Trace`, `TelemetryHook`, and `doctor`.
-5. **[Errors & Linters](errors-and-linters.md)** — `PgdormError` hierarchy, schema/join/DML linters, and typed PostgreSQL SQLSTATE exceptions with retryability rules.
-6. **[Typing](typing-and-testing.md)** — Public protocols, type aliases, and generic bounds in `pgdorm.typing`.
-7. **[Migrations: Runner & Ledger](migrations-runner.md)** · **[Snapshots & Diff](migrations-snapshots-and-diff.md)** · **[Operations](migrations-ops.md)** — `pgdorm.migrate` execution lifecycle, `pg_catalog` snapshots, and typed `MigrationOp`s.
-8. **[Testing](typing-and-testing.md)** — `pgdorm.testing` container helpers and database fixtures.
-9. **[CLI](cli.md)** — `pgdorm` command-line subcommands and flags.
+1. **[Dormitory Schema (Full Example)](dormitory-schema.md)** — complete 4-schema PostgreSQL showcase (`core`, `desk`, `ops`, `security`) with full SVG ERD, table-to-feature matrix, and `pg.Registry` manifest.
+2. **[Models & Types](models-and-types.md)** — `Table`, `TypeTable`, `Col`, column/constraint descriptors (`pk`, `public_id`, `partition_key`, `constraint_name`, `index_name`), `Registry`, `Create`/`Patch` DTOs, PostgreSQL type markers, `Range`, FTS types, ERD export, and version helpers.
+3. **[Queries & DML](queries-and-dml.md)** — `select`, `Select.include`, `insert`, `insert_many`, `update`, `delete`, `merge`, `RETURNING`, CTEs, `LATERAL` joins, set operations, subqueries, `compile`, `prepare`, and `ResultRow`.
+4. **[Expressions & Functions](expressions-and-functions.md)** — `Expr`, `OrderSpec`, `param`, `lit`, `func`, `cast`, `case`, aggregates, grouping sets, window functions & frames, full-text search, and JSON aggregation helpers.
+5. **[Runtime & Pool](runtime-and-pool.md)** — `Pool`, `PoolConfig`, `ReadPool`, `Connection`, `Transaction`, `Pipeline`, `RowStream`, `Listener`, `ExplainPlan`, `Trace`, `TelemetryHook`, and `doctor`.
+6. **[Errors & Linters](errors-and-linters.md)** — `PgdormError` hierarchy, schema/join/DML linters, and typed PostgreSQL SQLSTATE exceptions with retryability rules.
+7. **[Typing](typing-and-testing.md)** — Public protocols, type aliases, and generic bounds in `pgdorm.typing`.
+8. **[Migrations: Runner & Ledger](migrations-runner.md)** · **[Snapshots & Diff](migrations-snapshots-and-diff.md)** · **[Operations](migrations-ops.md)** — `pgdorm.migrate` execution lifecycle, `pg_catalog` snapshots, and typed `MigrationOp`s.
+9. **[Testing](typing-and-testing.md)** — `pgdorm.testing` container helpers and database fixtures.
+10. **[CLI](cli.md)** — `pgdorm` command-line subcommands and flags.

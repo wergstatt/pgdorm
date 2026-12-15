@@ -368,7 +368,7 @@ FROM desk.guest;
 >
 > Run the entire book's test suite right now against live PostgreSQL:
 > `uv run --no-sync pytest tests/docs/test_examples.py -v`
-> Every single chapter from 1 to 20 executes, verifies its `# =>` outputs, and compares every wire SQL statement against `examples/__wire__/`.
+> Every single chapter and runnable example executes, verifies its `# =>` outputs, and compares every wire SQL statement against `examples/__wire__/`.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/plans/test_plans.py`](../../tests/integration/plans/test_plans.py) · [`tests/README.md`](../../tests/README.md) (live PostgreSQL test suites & snapshots)

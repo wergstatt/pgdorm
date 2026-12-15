@@ -18,6 +18,14 @@ GUIDE_PAGES: tuple[Page, ...] = (
         tech_nav="Architectural Trade-Offs, Guardrails & Benchmarks",
     ),
     Page(
+        path="guide/when-not-to-use.md",
+        title="When NOT to Use pgdorm & Known Limitations",
+        nav="When NOT to Use pgdorm",
+        kind="guide",
+        section="Get Started",
+        tech_nav="JSONB, Raw SQL, Identity Map & Wire Auth Boundaries",
+    ),
+    Page(
         path="guide/house-rules-and-errors.md",
         title="House Rules & Error Fixes",
         nav="House Rules & Error Fixes",

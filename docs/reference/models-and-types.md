@@ -43,7 +43,7 @@ Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name str
 class TypeTable(_TypeTableBase, IntEnum, metaclass=TypeTableMeta): ...
 ```
 
-Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Schema Guardrails & UniqueNulls](../story/field_notes_schema_guardrails.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md) · [Dormitory Schema](../story/schema_reference.md)
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · [Schema Guardrails & UniqueNulls](../story/field_notes_schema_guardrails.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
 <!-- /dorm:sig -->
 
 Base class for lookup / enum-backed reference tables. Subclass names must end with `Type` (`_type`), use an `int4` primary key, and declare a unique `code` column. Raises `SchemaLintError` on naming or `IntEnum` mapping collisions. See [Type Tables & Enums](../story/field_notes_type_tables_and_enums.md).
@@ -197,7 +197,7 @@ def self_fk(  # noqa: PLR0913
 ) -> Any: ...
 ```
 
-Used in: [Dormitory Schema](../story/schema_reference.md)
+Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
 Declares an inline self-referential foreign key pointing to the table's own primary key (or `target_col`), eliminating the need for table-level `ForeignKey(...)` on tree/hierarchy models.
@@ -243,7 +243,7 @@ def partition_key(
 ) -> Any: ...
 ```
 
-Used in: [Dormitory Schema](../story/schema_reference.md)
+Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
 Declares a partition key column on a range/list/hash partitioned table (optionally referencing a foreign key target). See [Partitioning Door Events](../story/15_partitioning_door_events.md).
@@ -333,7 +333,7 @@ def updated_at(
 ) -> Any: ...
 ```
 
-Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Dormitory Schema](../story/schema_reference.md)
+Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
 Opt-in change stamp with the same DDL as `created_at`. Every pgdorm write that changes the row re-stamps it with `now()` at a fixed final position in the `SET` list: `pg.update(...)` and `.patch(...)`, upsert `ON CONFLICT DO UPDATE`, and `MERGE ... WHEN MATCHED THEN UPDATE`. Two caveats, by design: `now()` is the **transaction** start time, and writers outside pgdorm (psql, other services) do not touch it. Use change data capture when you need a complete change history. Story: [Ch. 6 · No Double Bookings](../story/06_temporal_bookings.md).
@@ -399,7 +399,7 @@ def discriminator(
 ) -> Any: ...
 ```
 
-Used in: [Dormitory Schema](../story/schema_reference.md)
+Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
 Declares an `IntEnum`/`TypeTable`-backed discriminator column for Single-Table Inheritance (STI). String discriminators are forbidden (`SchemaLintError`). See [Inheritance, Payments & Tasks](../story/07_inheritance_payments_tasks.md).
@@ -449,7 +449,7 @@ class ForeignKey:
     enforced: bool = True
 ```
 
-Used in: [Dormitory Schema](../story/schema_reference.md)
+Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
 Declares a composite or table-level `FOREIGN KEY` constraint inside `__constraints__`. Supports `deferrable=True`, `initially_deferred=True`, `SetNull(...)` partial-column nullification, and `auto_index=True`.
@@ -466,7 +466,7 @@ class Unique(_ColRefsConstraint):
     nulls: UniqueNulls | None = None
 ```
 
-Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md) · [Dormitory Schema](../story/schema_reference.md)
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
 <!-- /dorm:sig -->
 
 Declares a `UNIQUE` constraint across one or more columns. Must be returned from `@classmethod def __constraints__(cls)` (never assigned as a bare class attribute).
@@ -525,7 +525,7 @@ class TemporalUnique(_ColRefsConstraint):
     def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None: ...
 ```
 
-Used in: [Dormitory Schema](../story/schema_reference.md)
+Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
 Declares a PostgreSQL `UNIQUE (..., <range_col> WITHOUT OVERLAPS)` constraint returned from `@classmethod def __constraints__(cls)`.
@@ -540,7 +540,7 @@ class PartitionBy:
     columns: tuple[str, ...]
 ```
 
-Used in: [Dormitory Schema](../story/schema_reference.md)
+Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
 Configures declarative PostgreSQL partitioning (`PARTITION BY RANGE | LIST | HASH (...)`) on a `Table`. See [Partitioning Door Events](../story/15_partitioning_door_events.md).
@@ -555,7 +555,7 @@ class SetNull:
     col_refs: tuple[ColRefArg, ...]
 ```
 
-Used in: [Dormitory Schema](../story/schema_reference.md)
+Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
 Specifies PostgreSQL `ON DELETE SET NULL (<col_refs>)` for partial-column nullification on composite `ForeignKey` constraints.
@@ -674,7 +674,7 @@ class TypeDecorator[PyT, WireT: PgValue]:
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType: ...
 ```
 
-Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md) · [Dormitory Schema](../story/schema_reference.md)
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
 Base class for user-defined Python-to-PostgreSQL value codecs. Subclass and attach via `Annotated[PyT, MyDecorator()]`.
@@ -700,7 +700,7 @@ Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor
 type Int2 = Annotated[int, _PgTypeHint(pg_type="int2", explicit_int_width=True)]
 ```
 
-Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md) · [Dormitory Schema](../story/schema_reference.md)
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
 <!-- /dorm:sig -->
 
 Maps a Python `int` field to PostgreSQL `SMALLINT` (`int2`).
@@ -712,7 +712,7 @@ Maps a Python `int` field to PostgreSQL `SMALLINT` (`int2`).
 type Int4 = Annotated[int, _PgTypeHint(pg_type="int4", explicit_int_width=True)]
 ```
 
-Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md) · [Dormitory Schema](../story/schema_reference.md)
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
 <!-- /dorm:sig -->
 
 Maps a Python `int` field to PostgreSQL `INTEGER` (`int4`).
@@ -748,7 +748,7 @@ class Numeric:
     scale: int | None = None
 ```
 
-Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Dormitory Schema](../story/schema_reference.md)
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
 `Annotated` metadata marker for `Decimal` fields, emitting `NUMERIC(precision)` or `NUMERIC(precision, scale)`.
@@ -763,7 +763,7 @@ class MaxLen:
     length: int
 ```
 
-Used in: [Dormitory Schema](../story/schema_reference.md)
+Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
 `Annotated` metadata marker for `str` fields, emitting `VARCHAR(length)`.
@@ -907,7 +907,7 @@ Union of all Python values accepted as bind parameters by the Rust wire encoder.
 def to_svg_erd(*targets: RegistryItem, focus: Sequence[AnyTable] = ()) -> str: ...
 ```
 
-Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Validates the schema set (`SchemaLintError` on collisions) and renders a deterministic SVG Entity-Relationship Diagram in Rust.

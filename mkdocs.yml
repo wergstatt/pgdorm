@@ -122,6 +122,7 @@ nav:
   - "Get Started":
       - "Quickstart": guide/first-shift.md
       - "Why pgdorm?": guide/why-pgdorm.md
+      - "When NOT to Use pgdorm": guide/when-not-to-use.md
       - "House Rules & Error Fixes": guide/house-rules-and-errors.md
       - "Production Guides":
           - "Production Apps & Wiring": guide/production-apps.md
@@ -152,7 +153,7 @@ nav:
           - "7 · The Foreman's Toolkit": migrations/07_cli_and_ci_gates.md
       - "SQL Branch Coverage & Testing":
           - "SQL Branch Coverage": guide/sql-branch-coverage.md
-          - "Moby's Test Lab": story/20_testing_your_app.md
+          - "Testing Your App": story/20_testing_your_app.md
   - "The Story":
       - story/index.md
       - "Cast": story/cast.md
@@ -183,7 +184,6 @@ nav:
           - "18 · The Booking Desk API": story/18_web_api_and_telemetry.md
           - "19 · Renovating While Open": story/19_online_migrations.md
       - "Epilogue": story/epilogue.md
-      - "Dormitory Schema": story/schema_reference.md
   - "Cookbook":
       - cookbook/index.md
       - "Disputed Folio Archival": cookbook/disputed_folio_archival.md
@@ -215,8 +215,7 @@ nav:
           - "10 · Single-Row Lookup": benchmarks/point-lookup.md
           - "11 · Identity Map Reads": benchmarks/identity-map-read.md
           - "Where pgdorm Does Not Win": benchmarks/trade-offs.md
-      - "External Suite":
-          - "External ORM Suite (A–K)": benchmarks/orm-benchmarks.md
+      - "Install Footprint":
           - "Package & Wheel Footprint": benchmarks/package-footprint.md
   - "Assimilation":
       - assimilation/index.md
@@ -226,6 +225,7 @@ nav:
           - "Unit of Work & Identity Map": story/field_notes_uow_and_identity_map.md
   - "Reference":
       - reference/index.md
+      - "Dormitory Schema (Full Example)": reference/dormitory-schema.md
       - "Models, Columns & Types": reference/models-and-types.md
       - "Queries, Joins & DML": reference/queries-and-dml.md
       - "Expressions & Functions": reference/expressions-and-functions.md

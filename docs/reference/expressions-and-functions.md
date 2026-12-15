@@ -207,7 +207,7 @@ Emits `extract(<field> FROM <source>)`.
 def now() -> ServerDefaultExpr[datetime]: ...
 ```
 
-Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Dormitory Schema](../story/schema_reference.md)
+Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
 Emits PostgreSQL `now()` returning `TIMESTAMPTZ`.
@@ -241,7 +241,7 @@ def tuple_(
 ) -> Expr[tuple[PgValue, ...]]: ...
 ```
 
-Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
+Used in: [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Builds a SQL row-value tuple `(a, b, ...)` for keyset pagination comparisons (`tuple_(Booking.created_at, Booking.booking_id) > (last_ts, last_id)`). See [Keyset Pagination & Plans](../story/09_keyset_pagination_plans.md).

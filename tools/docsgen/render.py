@@ -83,7 +83,6 @@ _ERD_LABELS: frozendict[str, str] = frozendict(
         "full": "the full schema",
         "renovated": "the renovated Dormitory schema",
         "bench": "the benchmark Dormitory projection",
-        "shop": "the assimilated legacy Elephant Dormitory slice",
         "core": "the core schema (lookups, regions & dormitories)",
         "desk": "the desk schema (guests, bookings, billing & reviews)",
         "ops": "the ops schema (rooms, tasks, notes & fixtures)",
