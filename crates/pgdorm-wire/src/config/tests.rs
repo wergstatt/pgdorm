@@ -192,3 +192,60 @@ fn keepalives_and_load_balance_hosts_dsn_params_and_validation() {
         );
     }
 }
+
+#[test]
+fn cloud_libpq_compat_params_allowlist_and_actionable_rejections() {
+    let ok = PgConfig::from_dsn(
+        "postgresql://app:pw@db.cloud.internal:5432/app\
+         ?sslmode=require&gssencmode=disable&sslcompression=0&tcp_user_timeout=15000\
+         &keepalives=1&keepalives_idle=30&keepalives_interval=10&keepalives_count=3",
+        None,
+    )
+    .expect("benign cloud/libpq params should parse cleanly");
+    assert_eq!(ok.sslmode, SslMode::Require);
+    assert!(ok.keepalives);
+
+    let gss_req = PgConfig::from_dsn(
+        "postgresql://app:pw@db.cloud.internal/app?gssencmode=require",
+        None,
+    )
+    .expect_err("gssencmode=require must be rejected");
+    assert!(gss_req.to_string().contains("GSSAPI"));
+
+    let gss_other = PgConfig::from_dsn(
+        "postgresql://app:pw@db.cloud.internal/app?gssencmode=prefer",
+        None,
+    )
+    .expect_err("gssencmode=prefer must be rejected");
+    assert!(gss_other.to_string().contains("gssencmode"));
+
+    let ssl_comp = PgConfig::from_dsn(
+        "postgresql://app:pw@db.cloud.internal/app?sslcompression=1",
+        None,
+    )
+    .expect_err("sslcompression=1 must be rejected");
+    assert!(ssl_comp.to_string().contains("sslcompression"));
+
+    let bad_timeout = PgConfig::from_dsn(
+        "postgresql://app:pw@db.cloud.internal/app?tcp_user_timeout=nope",
+        None,
+    )
+    .expect_err("non-numeric tcp_user_timeout must be rejected");
+    assert!(bad_timeout.to_string().contains("tcp_user_timeout"));
+
+    let krb = PgConfig::from_dsn(
+        "postgresql://app:pw@db.cloud.internal/app?krbsrvname=postgres",
+        None,
+    )
+    .expect_err("krbsrvname must be rejected");
+    assert!(krb.to_string().contains("Kerberos"));
+
+    let pgbouncer = PgConfig::from_dsn(
+        "postgresql://app:pw@pooler.supabase.com:6543/postgres?pgbouncer=true",
+        None,
+    )
+    .expect_err("pgbouncer=true must fail with PoolMode.TRANSACTION hint");
+    assert!(pgbouncer
+        .to_string()
+        .contains("pool_mode=PoolMode.TRANSACTION"));
+}

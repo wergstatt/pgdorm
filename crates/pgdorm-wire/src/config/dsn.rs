@@ -124,12 +124,47 @@ fn parse_keepalive_param(
     }
 }
 
+fn parse_compat_param(key: &str, val: &str) -> Result<bool, WireError> {
+    match key {
+        "gssencmode" => match val {
+            "disable" => Ok(true),
+            "require" => Err(WireError::InvalidDsn(
+                "gssencmode=require is not supported (pgdorm does not implement GSSAPI encryption; use TLS via sslmode=require or sslmode=verify-full)".into(),
+            )),
+            _ => Err(WireError::InvalidDsn(format!(
+                "unsupported gssencmode value: {val:?} (only 'disable' is supported; pgdorm uses TLS instead of GSSAPI)"
+            ))),
+        },
+        "sslcompression" => match val {
+            "0" => Ok(true),
+            _ => Err(WireError::InvalidDsn(format!(
+                "unsupported sslcompression value: {val:?} (only '0' is supported)"
+            ))),
+        },
+        "tcp_user_timeout" => {
+            val.parse::<u64>().map_err(|_| {
+                WireError::InvalidDsn(format!(
+                    "invalid tcp_user_timeout value: {val:?} (expected non-negative integer milliseconds)"
+                ))
+            })?;
+            Ok(true)
+        }
+        "krbsrvname" => Err(WireError::InvalidDsn(
+            "krbsrvname is not supported (pgdorm does not implement Kerberos/GSSAPI authentication; use SCRAM-SHA-256 or TLS client certificates)".into(),
+        )),
+        "pgbouncer" => Err(WireError::InvalidDsn(
+            "pgbouncer DSN query parameter is not supported; pass pool_mode=PoolMode.TRANSACTION to Pool.connect(...) instead".into(),
+        )),
+        _ => Ok(false),
+    }
+}
+
 fn apply_query_param(
     parsed: &mut ParsedQueryParams,
     key: &str,
     val: String,
 ) -> Result<(), WireError> {
-    if parse_keepalive_param(parsed, key, &val)? {
+    if parse_keepalive_param(parsed, key, &val)? || parse_compat_param(key, &val)? {
         return Ok(());
     }
     match key {

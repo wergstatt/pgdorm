@@ -14,6 +14,13 @@ use crate::config::{ChannelBindingMode, PgConfig, PoolMode};
 use crate::error::WireError;
 
 impl PgConn {
+    fn unsupported_auth_error(method: &str) -> WireError {
+        WireError::Protocol(format!(
+            "unsupported PostgreSQL authentication method ({method}); \
+             pgdorm supports SCRAM-SHA-256, SCRAM-SHA-256-PLUS, MD5, cleartext, and trust"
+        ))
+    }
+
     async fn resolve_password(config: &PgConfig) -> Result<String, WireError> {
         match &config.password_provider {
             Some(provider) => provider().await,
@@ -182,6 +189,21 @@ impl PgConn {
                         .as_mut()
                         .ok_or_else(|| WireError::Protocol("unexpected SASL final".into()))?;
                     state.finish(body.data())?;
+                }
+                Message::AuthenticationKerberosV5 => {
+                    return Err(Self::unsupported_auth_error("KerberosV5"));
+                }
+                Message::AuthenticationScmCredential => {
+                    return Err(Self::unsupported_auth_error("SCM credential"));
+                }
+                Message::AuthenticationGss => {
+                    return Err(Self::unsupported_auth_error("GSSAPI"));
+                }
+                Message::AuthenticationGssContinue(_) => {
+                    return Err(Self::unsupported_auth_error("GSSAPI continue"));
+                }
+                Message::AuthenticationSspi => {
+                    return Err(Self::unsupported_auth_error("SSPI"));
                 }
                 Message::ParameterStatus(body) => {
                     if matches!(body.name(), Ok("server_version")) {
