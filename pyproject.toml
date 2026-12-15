@@ -83,7 +83,7 @@ dev = [
     "ruff>=0.9",
     "syrupy>=4.8",
     "testcontainers[postgres]>=4.9",
-    "ty>=1.0.0",
+    "ty>=1.4.0",
 ]
 docs = [
     "mkdocs-material>=9.6",
@@ -203,6 +203,21 @@ known-first-party = [
 
 [tool.ty.environment]
 extra-paths = ["python", "examples", "tools"]
+
+[tool.ty.rules]
+blanket-ignore-comment = "error"
+division-by-zero = "error"
+invalid-ignore-comment = "error"
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"
+possibly-unresolved-reference = "error"
+pydantic-discarded-extra-argument = "error"
+redundant-cast = "error"
+renamed-rule-in-ignore-comment = "error"
+unknown-rule-in-ignore-comment = "error"
+unsound-yield = "error"
+unused-coroutine = "error"
+unused-ignore-comment = "error"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
