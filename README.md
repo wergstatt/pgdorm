@@ -1,31 +1,136 @@
-# pgdorm
+# pgDormitory (`pgdorm`)
 
-**The 100%-PostgreSQL 18+ typed Python ORM** — lightweight `__slots__` models, 1-RTT Rust binary wire pipelining, lock-safe online migrations, and Structural SQL AST Branch Coverage proven directly inside live PostgreSQL.
+*The Python ORM that loves PostgreSQL just as much as we do and never wants to connect
+to another database.*
 
-**[Docs](https://pgdorm.wergstatt.eu/)** · **[60s Quickstart](https://pgdorm.wergstatt.eu/guide/first-shift/)** · **[Full Schema](https://pgdorm.wergstatt.eu/reference/dormitory-schema/)** · **[SQL Branch Coverage](https://pgdorm.wergstatt.eu/guide/sql-branch-coverage/)** · **[Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/)** · **[When NOT to Use](https://pgdorm.wergstatt.eu/guide/when-not-to-use/)** · **[llms.txt](https://pgdorm.wergstatt.eu/llms.txt)**
+**[Docs](https://pgdorm.wergstatt.eu/)** · **[First Shift (Quickstart)](https://pgdorm.wergstatt.eu/guide/first-shift/)** · **[The Story](https://pgdorm.wergstatt.eu/story/)** · **[Full Schema](https://pgdorm.wergstatt.eu/reference/dormitory-schema/)** · **[SQL Branch Coverage](https://pgdorm.wergstatt.eu/guide/sql-branch-coverage/)** · **[Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/)** · **[When NOT to Use](https://pgdorm.wergstatt.eu/guide/when-not-to-use/)**
 
 ```sh
-uv init --python 3.15 && uv add pgdorm  # requires Python 3.15+ (abi3t) & PostgreSQL 18+
+uv add pgdorm   # requires Python 3.15+ and PostgreSQL 18+
 
-# Or run the 60-second standalone sandbox (1-RTT pipeline, RETURNING OLD/NEW, SQL cov, EXPLAIN):
+# Or try the standalone 60-second sandbox (1-RTT pipeline, RETURNING OLD/NEW, SQL cov, EXPLAIN):
 uv run https://gitlab.com/wergstatt/pgdorm/-/raw/main/examples/try_pgdorm.py
 ```
 
-*(Prefer to inspect remote scripts first? See the 2-step `curl` command in the [60s Quickstart](https://pgdorm.wergstatt.eu/guide/first-shift/).)*
+### Core Philosophy
 
-## Why `pgdorm` Exists
+People who push back on ORMs in Python are often partially right: once you've committed to
+a database, general-purpose ORMs rarely give you good enough ergonomics for its best
+features. Reaching for PostgreSQL-specific capabilities usually means dropping down to raw
+SQL strings — which strips away the benefits of using an ORM in the first place.
 
-**100% PostgreSQL 18+, on purpose.** Multi-database ORMs inevitably smooth over what makes PostgreSQL great, forcing you back into raw SQL strings the moment you need real capabilities. `pgdorm` targets PostgreSQL 18+ exclusively with **zero raw SQL execution** (`execute_raw`, `query_raw`, and `pg.raw` do not exist). Models are zero-`__dict__` `__slots__` classes with explicit `schema="..."` namespaces, `<table_name>_id` identity keys, `TypeTable` lookups instead of string enums, and compile-time guardrails (`JoinLintError`, `UnsafeDmlError`). Modern PostgreSQL primitives—`RETURNING OLD/NEW`, `TemporalUnique` (`WITHOUT OVERLAPS`), `VIRTUAL` and `STORED` generated columns, `MERGE`, `SKIP LOCKED`, `semi_join`/`anti_join`/`asof_join`/`knn_join`, and lock-safe online migrations (`CONCURRENTLY`, `NOT VALID`)—are first-class typed Python.
+`pgdorm` sets out to close that gap. It pairs a broad, 100%-PostgreSQL feature surface with
+opinionated [schema guardrails](https://pgdorm.wergstatt.eu/reference/dormitory-schema/)
+that let you think in Python (with lightweight `__slots__` models — no hidden `Session`, no
+identity map, and no surprise lazy loads). As a cherry on top, it ships index-enforced
+relational join sugar like
+[semi and anti joins](https://pgdorm.wergstatt.eu/story/field_notes_semi_and_anti_joins/)
+as well as
+[k-NN and as-of joins](https://pgdorm.wergstatt.eu/story/field_notes_asof_and_knn_joins/)
+— patterns that are genuinely useful in production, yet easy to get subtly wrong by hand.
 
-**1-RTT Rust binary wire & PgBouncer-first.** Across any non-local database, network round-trips dominate latency long before Python CPU does. `pgdorm` speaks the PostgreSQL v3 binary wire protocol directly in Rust (`PyO3` + `Tokio`, zero `libpq` dependency) inside a single ~2.5 MiB wheel. Queries compile to constant SQL shapes (`= ANY($1)` and `UNNEST WITH ORDINALITY`) so PostgreSQL caches one prepared plan per shape, `tx.pipeline(commit=True)` fuses multi-statement writes into **1 network round-trip**, `pool.json()` transcodes wire bytes straight to UTF-8 JSON in Rust, and `PoolMode.TRANSACTION` runs cleanly behind PgBouncer with zero session-state leaks.
+Another core focus is minimizing network round-trips. PostgreSQL's wire protocol has
+supported pipelined execution for years (and `libpq` even exposes it), yet it's still
+wildly underused — even though it's a game-changer whenever your database sits more than a
+single millisecond away. We built 1-RTT pipelining directly into our Rust PostgreSQL v3
+binary wire client (alongside first-class PgBouncer transaction-pooling support).
 
-**Closing the database test blind spot.** Even at 100% Python line coverage, `coverage.py` stops at the driver boundary—leaving untested `WHERE` predicates, dead `CASE WHEN` arms, and unexercised `LEFT JOIN` or `ON CONFLICT` paths hidden inside SQL. Because every `pgdorm` query compiles from a typed Rust AST, **[Structural SQL AST Branch Coverage](https://pgdorm.wergstatt.eu/guide/sql-branch-coverage/)** (`pytest --pgdorm-sql-cov`) probes every SQL branch directly inside live PostgreSQL with `NOT NULL` 3-valued-logic pruning, `pytest-xdist` merging, and zero production overhead.
+If you care about strict static typing and 100% test coverage, every raw SQL string is a
+double blind spot: your type checker can't see inside it, and `coverage.py` stops at the
+driver boundary. `pgdorm` closes both gaps. Every query compiles from a typed Rust AST,
+and **[Structural SQL AST Branch Coverage](https://pgdorm.wergstatt.eu/guide/sql-branch-coverage/)**
+(`pytest --pgdorm-sql-cov`) proves directly inside PostgreSQL that every
+`WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran.
 
-## Two Signature Tastes
+### The Benefit of Being Late
 
-### 1. Typed Models & 1-RTT Lateral `Select.include().into(BaseModel)`
+Obviously, this is not the first Python ORM. There are battle-tested general-purpose ORMs
+that have carried Python web services for decades — along with many peers we compare
+against in the [Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/),
+[Coming From Other ORMs](https://pgdorm.wergstatt.eu/guide/coming-from-other-orms/), and
+[Schema Coexistence](https://pgdorm.wergstatt.eu/assimilation/) sections of our docs. Still,
+it felt like the right time to build something unapologetically specialized for the huge
+community that Python and PostgreSQL share. Database-specialized designs had the right
+instinct when they focused relentlessly on one engine for better ergonomics — and we're
+borrowing that focus here, along with the idea of teaching through a runnable
+[Story](https://pgdorm.wergstatt.eu/story/) (*The Elephant Dormitory*).
 
-Permanent `pg.Table` integer keys default to `BIGINT GENERATED BY DEFAULT AS IDENTITY`, `pg.public_id()` emits PostgreSQL 18 `uuidv7()`, `pg.TypeTable` wires `ON DELETE RESTRICT` lookup foreign keys automatically, nullable unique columns require explicit `UniqueNulls`, and `Select.include()` hydrates nested collections in **1 RTT** with zero Cartesian row multiplication:
+Software moves faster every year, and so does PostgreSQL. With modern SQL:2023 and
+PostgreSQL-native capabilities — from `RETURNING OLD/NEW`, `WITHOUT OVERLAPS` temporal
+keys, and virtual generated columns today to upcoming Property Graph Queries (SQL/PGQ) —
+general-purpose ORMs are forced to lag behind or punt you back to raw SQL. Our goal is to
+bake these right into the core so new Python projects can actually enjoy them.
+
+Being late also lets us stand on modern foundations:
+[PyO3](https://github.com/PyO3/pyo3) + [maturin](https://github.com/PyO3/maturin) +
+[Tokio](https://tokio.rs/) give us compiled Rust performance in a
+[tiny Python wheel](https://pgdorm.wergstatt.eu/benchmarks/package-footprint/).
+
+That is why we are all-in on **Python 3.15+** with free-threaded `abi3t` wheels
+([PEP 803](https://peps.python.org/pep-0803/)) and **PostgreSQL 18+**. The package comes in
+two parts: (i) the **ORM** and (ii) the
+**[lock-safe migration](https://pgdorm.wergstatt.eu/migrations/) toolkit**, which helps you
+evolve schemas safely (`CONCURRENTLY`, `NOT VALID`, drift checks) and run cleanly alongside
+existing services via [schema-isolated coexistence](https://pgdorm.wergstatt.eu/assimilation/).
+Because strong opinions always come with real trade-offs, we also keep a candid guide on
+[When NOT to Use `pgdorm`](https://pgdorm.wergstatt.eu/guide/when-not-to-use/) (and
+[where `pgdorm` does not win](https://pgdorm.wergstatt.eu/benchmarks/trade-offs/)).
+
+### How to Build Trust in a Generated Project?
+
+We're in the middle of a real transition in how software gets written. Honestly, I don't
+expect you to move a mission-critical production database onto a pre-v1 ORM and migration
+toolkit built largely with agents over a couple of weekends. At the same time, an ORM for
+one database is a surprisingly finite problem: PostgreSQL defines a clear, well-specified
+surface that we mirror in Python, and we've been able to learn from decades of Python and
+non-Python frameworks to prevent classic growing pains up front. It's the usual *"standing
+on the shoulders of giants"* — pulling together what already works well into one cohesive
+tool.
+
+To keep ourselves honest, we built a zero-mock PostgreSQL verification pyramid that has
+become `pgdorm`'s core differentiator — both for humans reviewing code and for agents
+iterating in tight loops:
+[ty](https://github.com/astral-sh/ty) for strict static typing,
+[import-linter](https://github.com/import-linter/import-linter) and complexity budgets to
+keep the codebase layered and legible (see the
+[architecture docs](https://pgdorm.wergstatt.eu/backstage/architecture/)), and a thorough
+[pre-commit and pre-push](https://gitlab.com/wergstatt/pgdorm/-/blob/main/.pre-commit-config.yaml?ref_type=heads)
+suite covering **100% Python branch coverage**, **100% dogfooded SQL AST branch coverage**,
+**5-crate cross-FFI Rust LLVM coverage**, **1-RTT wire & `EXPLAIN` index assertions**
+against live PostgreSQL 18/19 & PgBouncer, and **live-diffed `__wire__/` + `__probes__/`
+SQL transcripts**. Agents and contributors pay the verification cost while context is
+fresh rather than pushing surprises into CI — and you get the exact same testing toolkit
+for your own app.
+
+We already stress-test `pgdorm` by pointing clean-room agents — armed only with the PyPI
+wheel and our docs — at real open-source PostgreSQL projects. That keeps flushing out sharp
+edges, though we don't pretend synthetic trials will get us all the way to what real
+production apps hit. So my ask to you is simple: if this sounds like something you'd enjoy
+using, give it a test ride on a side project or staging branch while we're pre-v1 and
+[report back with an issue](https://gitlab.com/wergstatt/pgdorm/-/work_items). I don't want
+to waste your time — feel free to point your own agent at our
+[Quickstart](https://pgdorm.wergstatt.eu/guide/first-shift/),
+[Coming From Other ORMs](https://pgdorm.wergstatt.eu/guide/coming-from-other-orms/), or
+[`/llms.txt`](https://pgdorm.wergstatt.eu/llms.txt) and see where it stumbles. That feels
+like the only honest, empirical way to learn what real-world apps need. Open an issue or
+merge request anytime — I'm happy to burn my tokens on this side to keep things moving
+forward together.
+
+### A Quick Taste of What to Expect
+
+The [Story](https://pgdorm.wergstatt.eu/story/) and the
+[Full Dormitory Schema](https://pgdorm.wergstatt.eu/reference/dormitory-schema/) walk
+through the complete feature set against live PostgreSQL. Here are two quick teasers.
+
+#### 1. Pythonic Classes with Guardrails & 1-RTT `Select.include().into(BaseModel)`
+
+Permanent `pg.Table` integer primary keys (`pg.pk()`) default to
+`BIGINT GENERATED BY DEFAULT AS IDENTITY`, `pg.public_id()` emits PostgreSQL 18 `uuidv7()`,
+`pg.TypeTable` subclasses `IntEnum` directly and wires `ON DELETE RESTRICT` lookup foreign
+keys automatically, nullable unique columns choose explicit `UniqueNulls`, and
+`Select.include()` hydrates nested collections in **1 RTT** straight into typed Pydantic or
+`@dataclass` DTOs (see
+[FastAPI Nested Endpoints](https://pgdorm.wergstatt.eu/cookbook/fastapi_nested_endpoints/)):
 
 ```python
 from uuid import UUID
@@ -43,7 +148,7 @@ class Guest(pg.Table, schema="desk"):
     public_id: pg.Col[UUID] = pg.public_id()
     email: pg.Col[str] = pg.col(unique=True)
     tier_type_id: pg.Col[TierType] = pg.col(default=TierType.STANDARD)
-    badge_code: pg.Col[str | None] = pg.col(
+    promo_code: pg.Col[str | None] = pg.col(
         default=None, unique=True, nulls=pg.enums.UniqueNulls.NOT_DISTINCT
     )
 
@@ -67,9 +172,13 @@ async def fetch_profiles(pool: pg.Pool) -> list[GuestProfile]:
     )
 ```
 
-### 2. 1-RTT Budget, Live SQL AST Branch Coverage & `EXPLAIN` Proof
+#### 2. Structural SQL AST Branch Coverage, 1-RTT Wire Budget & `EXPLAIN` Proofs
 
-Assert round-trip budgets, live PostgreSQL SQL branch coverage, and index usage in the same zero-mock test—all shipped in the single `pgdorm` wheel (or run `pytest --pgdorm-sql-cov --pgdorm-sql-cov-fail-under=100` across your whole suite):
+Shipped inside the single `pgdorm` wheel — zero separate packages, zero mocks, and zero
+production overhead. Run `pytest --pgdorm-sql-cov --pgdorm-sql-cov-fail-under=100` across
+your suite or assert SQL branches, round-trip budgets, and index plans directly in tests
+(see the [SQL Branch Coverage Guide](https://pgdorm.wergstatt.eu/guide/sql-branch-coverage/)
+and [Ch. 20 · Testing Your App](https://pgdorm.wergstatt.eu/story/20_testing_your_app/)):
 
 ```python
 import pgdorm as pg
@@ -88,25 +197,11 @@ async def verify_guest_lookup(pool: pg.Pool, email: str) -> None:
     plan.assert_no_seq_scan()
 ```
 
-## Honest Trade-Offs & Pre-v1 Verification
+### Where to Go Next
 
-`pgdorm` is **pre-v1** and intentionally opinionated. Before adopting it, read **[When NOT to Use `pgdorm`](https://pgdorm.wergstatt.eu/guide/when-not-to-use/)**:
-
-- **No `JSONB` columns & zero raw SQL:** `JSONB` table columns raise `SchemaLintError` (JSON is a wire format, not a relational storage bag), and extensions needing custom infix operators (`pgvector` `<->`, PostGIS `&&`) belong in a sidecar driver pool.
-- **Greenfield-first & stateless:** Permanent tables expect `<table_name>_id` primary keys, the runtime is async-only, and there is no `Session` or Identity Map—measured openly in [Where `pgdorm` Does Not Win](https://pgdorm.wergstatt.eu/benchmarks/trade-offs/).
-- **Verified against live PostgreSQL, not mocks:** ~63.6k SLOC of production Rust (31.4k) and Python (32.1k) is backed by ~132.8k SLOC of zero-mock tests, executable docs, and CI tooling (**68%** of the repository — see [Architecture & Code Health](https://pgdorm.wergstatt.eu/backstage/architecture/)).
-- **Release gates:** **100% Python branch coverage**, **100% dogfooded SQL AST branch coverage**, **5-crate cross-FFI Rust LLVM coverage**, strict static typing (`ty`), `import-linter` layer contracts, live PostgreSQL 18/19 + PgBouncer suites, and live-diffed wire SQL transcripts.
-
-Try `pgdorm` on a side project, greenfield service, or staging branch and [file an issue](https://gitlab.com/wergstatt/pgdorm/-/issues) whenever you hit a sharp edge.
-
-## Where to Go Next
-
-- **[Quickstart & 60s Sandbox](https://pgdorm.wergstatt.eu/guide/first-shift/)** — `uv` setup, PEP 723 sandbox, and `pgdorm init`
-- **[Dormitory Schema (Full Example)](https://pgdorm.wergstatt.eu/reference/dormitory-schema/)** — complete 4-schema, 33-table PostgreSQL showcase with full ERD
-- **[SQL Branch Coverage](https://pgdorm.wergstatt.eu/guide/sql-branch-coverage/)** — prove every SQL branch inside live PostgreSQL with `pytest --pgdorm-sql-cov`
-- **[4-ORM Benchmarks & Trade-offs](https://pgdorm.wergstatt.eu/benchmarks/)** — hardware-counter workloads, [package footprint](https://pgdorm.wergstatt.eu/benchmarks/package-footprint/), and [where `pgdorm` does not win](https://pgdorm.wergstatt.eu/benchmarks/trade-offs/)
-- **[When NOT to Use `pgdorm`](https://pgdorm.wergstatt.eu/guide/when-not-to-use/)** — candid limits on `JSONB`, raw SQL, legacy PKs, Identity Maps, and wire auth
-- **[Coming From Other ORMs](https://pgdorm.wergstatt.eu/guide/coming-from-other-orms/) & [Coexistence](https://pgdorm.wergstatt.eu/assimilation/)** — vocabulary maps and schema-isolated adoption alongside existing services
-- **[The Elephant Dormitory Story](https://pgdorm.wergstatt.eu/story/)** — 17 runnable chapters + 8 [zero-downtime migration chapters](https://pgdorm.wergstatt.eu/migrations/) verified live on PostgreSQL
-- **[API Reference](https://pgdorm.wergstatt.eu/reference/) & Machine-Readable [`/llms.txt`](https://pgdorm.wergstatt.eu/llms.txt)** — complete reference, [`/llms-full.txt`](https://pgdorm.wergstatt.eu/llms-full.txt), and `.md` page twins
-- **License:** [MIT](https://gitlab.com/wergstatt/pgdorm/-/blob/main/LICENSE)
+- **New to `pgdorm`?** Start with [First Shift (Quickstart & 60s Sandbox)](https://pgdorm.wergstatt.eu/guide/first-shift/) or follow the runnable chapters in [The Elephant Dormitory](https://pgdorm.wergstatt.eu/story/) and [Zero-Downtime Migrations](https://pgdorm.wergstatt.eu/migrations/).
+- **Want to see a real multi-schema model in one place?** Browse the [Dormitory Schema (Full Example)](https://pgdorm.wergstatt.eu/reference/dormitory-schema/) with its full ERD and PostgreSQL 18 feature map.
+- **Weighing trade-offs or coming from another ORM?** Read [When NOT to Use `pgdorm`](https://pgdorm.wergstatt.eu/guide/when-not-to-use/), [Coming From Other ORMs](https://pgdorm.wergstatt.eu/guide/coming-from-other-orms/), and [Schema Coexistence](https://pgdorm.wergstatt.eu/assimilation/).
+- **Curious about numbers?** Dive into the [4-ORM Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/), [Package Footprint](https://pgdorm.wergstatt.eu/benchmarks/package-footprint/), and [Where `pgdorm` Does Not Win](https://pgdorm.wergstatt.eu/benchmarks/trade-offs/).
+- **Looking up an API or feeding an AI coding agent?** Check the [API Reference](https://pgdorm.wergstatt.eu/reference/), [`/llms.txt`](https://pgdorm.wergstatt.eu/llms.txt), and [`/llms-full.txt`](https://pgdorm.wergstatt.eu/llms-full.txt).
+- **License:** [MIT](https://gitlab.com/wergstatt/pgdorm/-/blob/main/LICENSE).
