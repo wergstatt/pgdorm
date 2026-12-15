@@ -428,6 +428,111 @@ def check_model_sugar_typing() -> None:
     assert_type(ledger.amount, Decimal)
 
 
+def check_runtime_shortcuts_and_read_pipeline_typing(
+    pool: pg.Pool,
+    read_pool: pgt.ReadPool,
+    tx: pg.Transaction,
+    read_tx: pgt.ReadTransaction,
+) -> None:
+    # New pgdorm.typing exports
+    _t_aliased: type[pgt.AliasedExpr[int]] = pgt.AliasedExpr
+    _t_bound: type[pgt.BoundCol[Guest, str]] = pgt.BoundCol
+    _t_named: type[pgt.NamedExpr[int]] = pgt.NamedExpr
+    _t_policy: type[pgt.PolicyCmd] = pgt.PolicyCmd
+    _t_rpipe: type[pgt.ReadPipeline] = pgt.ReadPipeline
+    _t_setting: type[pgt.Setting[int]] = pgt.Setting
+    _ = (_t_aliased, _t_bound, _t_named, _t_policy, _t_rpipe, _t_setting)
+
+    dorm_id_setting: pgt.Setting[int] = pg.setting("app.dormitory_id", int)
+    role_setting: pgt.Setting[str] = pg.setting("app.role", str)
+
+    async def _exercise() -> None:
+        async with pool.transaction(
+            local_settings={dorm_id_setting: 1, role_setting: "desk", "statement_timeout": "2s"}
+        ) as wtx:
+            assert_type(wtx, pg.Transaction)
+        async with pool.read_transaction(local_settings={dorm_id_setting: 2}) as rtx1:
+            assert_type(rtx1, pgt.ReadTransaction)
+        async with read_pool.read_transaction(local_settings={dorm_id_setting: 3}) as rtx2:
+            assert_type(rtx2, pgt.ReadTransaction)
+
+        # ReadPool.explain accepts ReadQuery
+        plan = await read_pool.explain(pg.select(Guest))
+        assert_type(plan, pgt.ExplainPlan)
+
+        # Overloaded get / exists / scalar / scalar_or_none on ReadPool & Pool
+        assert_type(await read_pool.get(Guest, 1), Guest | None)
+        assert_type(await read_pool.get(Guest.email, "a@b.org"), Guest | None)
+        assert_type(await read_pool.exists(pg.select(Guest)), bool)
+        assert_type(await read_pool.exists(Guest, 1), bool)
+        assert_type(await read_pool.exists(Guest.email, "a@b.org"), bool)
+        assert_type(await read_pool.scalar(pg.count()), int)
+        assert_type(
+            await read_pool.scalar_or_none(pg.select(Guest).columns(Guest.email)),
+            str | None,
+        )
+        assert_type(
+            await pool.scalar(
+                pg.insert(Guest)
+                .values(Guest(email="a@b.org", first_name="A", last_name="B"))
+                .returning(Guest.guest_id)
+            ),
+            int,
+        )
+
+        # F1-full insert & single-row keyed update
+        g_create = pg.Create(Guest, email="a@b.org", first_name="A", last_name="B")
+        g_ins = await pool.insert(g_create, tag="g.ins")
+        assert_type(g_ins, Guest)
+        g_card = await pool.insert(g_create, into=GuestCard, tag="g.ins_card")
+        assert_type(g_card, GuestCard)
+
+        g_patch = pg.Patch(Guest, peanut_points=10)
+        assert_type(await pool.update(g_patch, 1), Guest)
+        assert_type(await pool.update(g_patch, 1, into=GuestCard), GuestCard)
+        assert_type(await pool.update(g_patch, "a@b.org", by=Guest.email), Guest)
+        assert_type(
+            await pool.update(g_patch, "a@b.org", by=Guest.email, into=GuestCard, tag="g.upd"),
+            GuestCard,
+        )
+        assert_type(await pool.update(g_ins, g_patch), Guest)
+        assert_type(await pool.update(g_ins, g_patch, into=GuestCard, tag="g.upd_inst"), GuestCard)
+
+        # ReadPipeline on ReadPool and ReadTransaction
+        async with read_pool.pipeline() as rpipe:
+            assert_type(rpipe, pgt.ReadPipeline)
+            h_g = rpipe.get(Guest.email, "a@b.org")
+            assert_type(h_g, pgt.PipeHandle[Guest])
+            h_ex = rpipe.exists(Guest.email, "a@b.org")
+            assert_type(h_ex, pgt.PipeHandle[bool])
+            h_cnt = rpipe.scalar(pg.count())
+            assert_type(h_cnt, pgt.PipeHandle[int])
+            h_opt = rpipe.scalar_or_none(pg.select(Guest).columns(Guest.email))
+            assert_type(h_opt, pgt.PipeHandle[str])
+            h_col = rpipe.add(pg.select(Guest).columns(Guest.guest_id))
+            assert_type(h_col, pgt.PipeHandle[tuple[int]])
+        assert_type(h_g.one_or_none(), Guest | None)
+        assert_type(h_ex.scalar(), bool)
+        assert_type(h_cnt.scalar(), int)
+        assert_type(h_opt.scalar_or_none(), str | None)
+        assert_type(h_col.scalar(), int)
+        assert_type(h_col.scalar_or_none(), int | None)
+
+        async with read_tx.pipeline() as rtpipe:
+            assert_type(rtpipe, pgt.ReadPipeline)
+
+        async with tx.pipeline() as wpipe:
+            assert_type(wpipe, pgt.Pipeline)
+            assert_type(wpipe.insert(g_create, into=GuestCard), pgt.PipeHandle[GuestCard])
+            assert_type(
+                wpipe.update(g_patch, "a@b.org", by=Guest.email, into=GuestCard),
+                pgt.PipeHandle[GuestCard],
+            )
+            assert_type(wpipe.update(g_ins, g_patch), pgt.PipeHandle[Guest])
+
+    _ = _exercise
+
+
 def test_typing_reveal_matrix_compiles_cleanly() -> None:
     q = pg.select(Guest).into(GuestCard)
     assert "guest_id" in pg.compile(q).sql

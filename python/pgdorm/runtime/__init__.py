@@ -1,5 +1,5 @@
 from pgdorm.runtime._executors import RowStream
-from pgdorm.runtime._pipeline import PipeHandle, Pipeline
+from pgdorm.runtime._pipeline import PipeHandle, Pipeline, ReadPipeline
 from pgdorm.runtime._pool import Pool, ReadPool
 from pgdorm.runtime._read_pool import PoolConfig
 from pgdorm.runtime._trace import (
@@ -43,6 +43,7 @@ __all__ = [
     "Pool",
     "PoolConfig",
     "PoolStats",
+    "ReadPipeline",
     "ReadPool",
     "ReadTransaction",
     "RowStream",

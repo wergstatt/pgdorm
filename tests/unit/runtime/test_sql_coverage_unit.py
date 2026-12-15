@@ -1438,7 +1438,7 @@ def test_unprobeable_reason_and_payload_blank_validation() -> None:
 def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None:
     import importlib
 
-    get_pk_template = importlib.import_module("pgdorm.runtime._executors").get_pk_template
+    get_pk_template = importlib.import_module("pgdorm.runtime._shortcuts").get_pk_template
 
     # 1. Update.from_(Table.alias) and Delete.using(Table.alias) include aliased NOT NULL columns.
     g_alias = Guest.alias("g2")

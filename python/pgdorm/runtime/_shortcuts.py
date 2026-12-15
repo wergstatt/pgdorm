@@ -1,0 +1,294 @@
+"""Shared compiled shortcut builders for `get`, `exists`, `scalar`, `insert`, and `update`.
+
+Routing executors (`Pool`/`ReadPool`/`Transaction`/`ReadTransaction`) and pipelines
+(`Pipeline`/`ReadPipeline`) through one builder per operation preserves 1-RTT template
+caching and keeps `--pgdorm-sql-cov-source=pgdorm` attribution on a single statement site.
+"""
+
+from typing import overload
+from weakref import WeakKeyDictionary
+
+from pgdorm._pgdorm import RustCompiledQuery, RustExpr
+from pgdorm.model import ColBase, Create, Expr, Patch, QueryBuildError, Table
+from pgdorm.query import (
+    Returning,
+    Select,
+    compile_statement,
+    select_expr,
+)
+from pgdorm.query import exists as pg_exists
+from pgdorm.query import insert as build_insert
+from pgdorm.query import select as build_select
+from pgdorm.query import update as build_update
+
+_GET_COL_TEMPLATE_CACHE: WeakKeyDictionary[
+    type[Table], dict[tuple[str, str | None], tuple[ColBase, Select[object], RustCompiledQuery]]
+] = WeakKeyDictionary()
+
+_EXISTS_COL_TEMPLATE_CACHE: WeakKeyDictionary[
+    type[Table],
+    dict[tuple[str, str | None], tuple[ColBase, Select[tuple[bool]], RustCompiledQuery]],
+] = WeakKeyDictionary()
+
+
+def _col_eq_param(col: ColBase, value: object) -> Expr[bool]:
+    return Expr(
+        RustExpr.binary(
+            col._rust_col(),
+            "=",
+            RustExpr.param(col._bind_value(value), col.rust_pg_type),
+        )
+    )
+
+
+def _require_single_pk_col(table: type[Table], *, op: str) -> ColBase:
+    if not (isinstance(table, type) and issubclass(table, Table)) or table.__pg_abstract__:
+        raise QueryBuildError(f"{op} requires a concrete pg.Table class, got {table!r}")
+    pk_cols = [c for c in table.__pg_columns__.values() if c.primary_key]
+    if len(pk_cols) != 1:
+        raise QueryBuildError(
+            f"{table.__name__} has {len(pk_cols)} primary key columns; "
+            f"{op} requires a single-column primary key"
+        )
+    return pk_cols[0]
+
+
+def validate_lookup_col(col: ColBase, *, op: str, require_unique: bool) -> type[Table]:
+    if col.table_alias is not None:
+        raise QueryBuildError(
+            f"{op} does not support aliased columns; pass an unaliased Table.column"
+        )
+    owner = col.owner
+    if not (isinstance(owner, type) and issubclass(owner, Table)) or owner.__pg_abstract__:
+        raise QueryBuildError(
+            f"{op} requires a concrete pg.Table column, got {owner.__name__}.{col.name}"
+        )
+    if require_unique:
+        is_single_pk = owner.__pg_pk_order__ == (col.name,)
+        is_single_uq = col.unique or any(
+            uq.columns == (col.name,) for uq in owner.__pg_resolved_uniques__
+        )
+        if not (is_single_pk or is_single_uq):
+            raise QueryBuildError(
+                f"{owner.__name__}.{col.name} is not a single-column primary key or UNIQUE "
+                f"column; use select({owner.__name__}).where(...) instead"
+            )
+    return owner
+
+
+def _get_col_template(
+    table: type[Table], col: ColBase, search_path: str | None
+) -> tuple[ColBase, Select[object], RustCompiledQuery]:
+    per_table = _GET_COL_TEMPLATE_CACHE.setdefault(table, {})
+    key = (col.name, search_path)
+    entry = per_table.get(key)
+    if entry is None:
+        pred: Expr[bool] = Expr(
+            RustExpr.binary(col._rust_col(), "=", RustExpr.param_slot("pk", col.rust_pg_type))
+        )
+        stmt: Select[object] = build_select(table).where(pred)
+        entry = (col, stmt, compile_statement(stmt, search_path=search_path))
+        per_table[key] = entry
+    return entry
+
+
+def get_pk_template[T: Table](
+    table: type[T], search_path: str | None
+) -> tuple[ColBase, Select[object], RustCompiledQuery]:
+    pk_col = _require_single_pk_col(table, op="get()")
+    return _get_col_template(table, pk_col, search_path)
+
+
+def prepare_get_query(
+    target: type[Table] | ColBase, value: object, *, search_path: str | None
+) -> tuple[type[Table], Select[object], RustCompiledQuery]:
+    if isinstance(target, ColBase):
+        table = validate_lookup_col(target, op="get()", require_unique=True)
+        if value is None:
+            raise QueryBuildError(f"get({table.__name__}.{target.name}, ...) cannot look up NULL")
+        col, stmt, tmpl = _get_col_template(table, target, search_path)
+    else:
+        table = target
+        col, stmt, tmpl = get_pk_template(table, search_path)
+        if value is None:
+            raise QueryBuildError(f"get({table.__name__}, ...) cannot look up NULL")
+    return table, stmt, tmpl.bind_slots({"pk": col._bind_value(value)})
+
+
+def _exists_col_template(
+    table: type[Table], col: ColBase, search_path: str | None
+) -> tuple[ColBase, Select[tuple[bool]], RustCompiledQuery]:
+    per_table = _EXISTS_COL_TEMPLATE_CACHE.setdefault(table, {})
+    key = (col.name, search_path)
+    entry = per_table.get(key)
+    if entry is None:
+        pred: Expr[bool] = Expr(
+            RustExpr.binary(col._rust_col(), "=", RustExpr.param_slot("k", col.rust_pg_type))
+        )
+        stmt: Select[tuple[bool]] = select_expr(pg_exists(build_select(table).where(pred)))
+        entry = (col, stmt, compile_statement(stmt, search_path=search_path))
+        per_table[key] = entry
+    return entry
+
+
+def prepare_exists_query(
+    target: Select[object] | type[Table] | ColBase,
+    value: object,
+    *,
+    has_value: bool,
+    search_path: str | None,
+) -> tuple[Select[tuple[bool]], RustCompiledQuery]:
+    if isinstance(target, Select):
+        if has_value:
+            raise QueryBuildError("exists(Select) does not accept a second argument")
+        stmt = select_expr(pg_exists(target))
+        return stmt, compile_statement(stmt, search_path=search_path)
+    if not has_value:
+        raise QueryBuildError(
+            "exists(Table, pk_value) and exists(Table.col, value) require a lookup value"
+        )
+    if isinstance(target, ColBase):
+        table = validate_lookup_col(target, op="exists()", require_unique=False)
+        if value is None:
+            raise QueryBuildError(
+                f"exists({table.__name__}.{target.name}, ...) cannot look up NULL"
+            )
+        col, stmt, tmpl = _exists_col_template(table, target, search_path)
+        return stmt, tmpl.bind_slots({"k": col._bind_value(value)})
+    col = _require_single_pk_col(target, op="exists()")
+    if value is None:
+        raise QueryBuildError(f"exists({target.__name__}, ...) cannot look up NULL")
+    _, stmt, tmpl = _exists_col_template(target, col, search_path)
+    return stmt, tmpl.bind_slots({"k": col._bind_value(value)})
+
+
+def scalar_shape_error(row: object) -> QueryBuildError:
+    detail = f"tuple of length {len(row)}" if isinstance(row, tuple) else type(row).__name__
+    return QueryBuildError(
+        f"scalar() requires a single-column query returning a 1-tuple, got {detail}"
+    )
+
+
+def unwrap_scalar_row(row: object) -> object:
+    if not isinstance(row, tuple) or len(row) != 1:
+        raise scalar_shape_error(row)
+    return row[0]
+
+
+@overload
+def build_insert_stmt[T: Table](
+    row: T | Create[T], *, into: None = None, tag: str | None = None
+) -> Returning[T]: ...
+
+
+@overload
+def build_insert_stmt[T: Table, OutT](
+    row: T | Create[T], *, into: type[OutT], tag: str | None = None
+) -> Returning[OutT]: ...
+
+
+def build_insert_stmt[T: Table, OutT](
+    row: T | Create[T], *, into: type[OutT] | None = None, tag: str | None = None
+) -> Returning[T] | Returning[OutT]:
+    tbl: type[T] = row.target if isinstance(row, Create) else type(row)
+    stmt: Returning[T] | Returning[OutT] = build_insert(tbl).values(row).returning(tbl)
+    if into is not None:
+        stmt = stmt.into(into)
+    if tag is not None:
+        stmt = stmt.tag(tag)
+    return stmt
+
+
+def _update_pred_for_patch[T: Table](
+    patch: Patch[T], key: object, by: ColBase | None
+) -> tuple[type[T], Expr[bool]]:
+    tbl = patch.target
+    if key is None:
+        raise QueryBuildError(f"update({tbl.__name__}, ...) key cannot be None")
+    if by is None:
+        key_col = _require_single_pk_col(tbl, op="update(patch, key)")
+    else:
+        if not isinstance(by, ColBase):
+            raise QueryBuildError(
+                f"update(..., by=...) expects a Table column, got {type(by).__name__}"
+            )
+        owner = validate_lookup_col(by, op="update(..., by=...)", require_unique=True)
+        if owner is not tbl:
+            raise QueryBuildError(
+                f"update(..., by={owner.__name__}.{by.name}) does not belong to "
+                f"patch target {tbl.__name__}"
+            )
+        key_col = by
+    return tbl, _col_eq_param(key_col, key)
+
+
+def _update_pred_for_instance(
+    instance: Table, second: object, by: ColBase | None
+) -> tuple[type[Table], Patch[Table], Expr[bool]]:
+    if by is not None:
+        raise QueryBuildError(
+            "update(instance, patch) does not accept by=; pass update(patch, key, by=...) instead"
+        )
+    if not isinstance(second, Patch):
+        raise QueryBuildError(
+            f"update(instance, patch) expects a Patch, got {type(second).__name__}"
+        )
+    tbl = second.target
+    if not isinstance(instance, tbl):
+        raise QueryBuildError(
+            f"update(instance, patch) table mismatch: instance is {type(instance).__name__}, "
+            f"patch targets {tbl.__name__}"
+        )
+    pk_order = tbl.__pg_pk_order__
+    if not pk_order:
+        raise QueryBuildError(
+            f"{tbl.__name__} has no primary key; cannot use update(instance, ...)"
+        )
+    pred: Expr[bool] | None = None
+    for pk_name in pk_order:
+        pk_col = tbl.__pg_columns__[pk_name]
+        val = getattr(instance, pk_col.slot_name)
+        col_idx = tbl.__pg_column_order__.index(pk_name)
+        if val is None or bool((instance._pg_omitted_mask >> col_idx) & 1):
+            raise QueryBuildError(
+                f"Cannot update {tbl.__name__} instance with unset primary key {pk_name!r}"
+            )
+        eq_expr = _col_eq_param(pk_col, val)
+        pred = eq_expr if pred is None else (pred & eq_expr)
+    assert pred is not None
+    return tbl, second, pred
+
+
+def _finalize_update_stmt[T: Table](
+    tbl: type[T],
+    patch: Patch[T],
+    pred: Expr[bool],
+    *,
+    into: type[object] | None,
+    tag: str | None,
+) -> Returning[object]:
+    stmt: Returning[object] = build_update(tbl).patch(patch).where(pred).returning(tbl)
+    if into is not None:
+        stmt = stmt.into(into)
+    if tag is not None:
+        stmt = stmt.tag(tag)
+    return stmt
+
+
+def build_update_stmt[T: Table](
+    first: Patch[T] | T,
+    second: object,
+    *,
+    by: ColBase | None = None,
+    into: type[object] | None = None,
+    tag: str | None = None,
+) -> Returning[object]:
+    if isinstance(first, Patch):
+        tbl_p, pred_p = _update_pred_for_patch(first, second, by)
+        return _finalize_update_stmt(tbl_p, first, pred_p, into=into, tag=tag)
+    if isinstance(first, Table):
+        tbl_i, patch_i, pred_i = _update_pred_for_instance(first, second, by)
+        return _finalize_update_stmt(tbl_i, patch_i, pred_i, into=into, tag=tag)
+    raise QueryBuildError(
+        f"update() expects (Patch, key) or (Table, Patch), got {type(first).__name__}"
+    )

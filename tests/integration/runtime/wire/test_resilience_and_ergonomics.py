@@ -121,7 +121,7 @@ async def test_tx_on_commit_callbacks_savepoints_and_rollback(dorm_db: TestDB) -
         with pytest.raises(RuntimeError, match="already committed"):
             async with tx.pipeline():
                 pass  # pragma: no cover
-        with pytest.raises(RuntimeError, match="already finished"):
+        with pytest.raises(RuntimeError, match="already committed"):
             async with tx.savepoint():
                 pass  # pragma: no cover
     assert events == ["fused_commit"]

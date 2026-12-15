@@ -1,0 +1,223 @@
+"""Unit tests for shared get/exists/scalar/insert/update shortcut builders and PipeHandle."""
+
+import importlib
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import pytest
+
+import pgdorm as pg
+from pgdorm import typing as pgt
+from pgdorm.runtime import PipeHandle
+from tests.test_support.dorm import (
+    DoorEvent,
+    Guest,
+    Region,
+    Room,
+    SecurityAlert,
+    SecurityDeskLog,
+    Species,
+    SpeciesType,
+    StageGuestFeed,
+)
+
+pytestmark = pytest.mark.unit
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _GuestSummary:
+    guest_id: int
+    email: str
+
+
+def test_prepare_get_query_validation_and_template_caching() -> None:
+    sc = importlib.import_module("pgdorm.runtime._shortcuts")
+
+    # Single-column PK (cached across calls)
+    tbl1, _, q1 = sc.prepare_get_query(Guest, 1, search_path=None)
+    tbl2, _, q2 = sc.prepare_get_query(Guest, 2, search_path=None)
+    assert tbl1 is Guest
+    assert tbl2 is Guest
+    assert q1.sql == q2.sql
+    assert "WHERE guest_id = $1" in q1.sql
+
+    # BoundCol single-column PK and inline unique=True (cached)
+    tbl_pk, _, q_pk = sc.prepare_get_query(Guest.guest_id, 5, search_path=None)
+    assert tbl_pk is Guest
+    assert "WHERE guest_id = $1" in q_pk.sql
+    tbl_uq, _, q_uq1 = sc.prepare_get_query(Guest.email, "a@b.org", search_path=None)
+    _, _, q_uq2 = sc.prepare_get_query(Guest.email, "c@d.org", search_path=None)
+    assert tbl_uq is Guest
+    assert q_uq1.sql == q_uq2.sql
+    assert "WHERE email = $1" in q_uq1.sql
+
+    # Validation guardrails
+    with pytest.raises(pg.QueryBuildError, match="cannot look up NULL"):
+        sc.prepare_get_query(Guest, None, search_path=None)
+    with pytest.raises(pg.QueryBuildError, match="cannot look up NULL"):
+        sc.prepare_get_query(Guest.email, None, search_path=None)
+    with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
+        sc.prepare_get_query(DoorEvent, 1, search_path=None)
+    with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
+        sc.prepare_get_query(StageGuestFeed, 1, search_path=None)
+    with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table class"):
+        sc.prepare_get_query(SecurityDeskLog, 1, search_path=None)
+    with pytest.raises(pg.QueryBuildError, match="aliased columns"):
+        sc.prepare_get_query(Guest.alias("g").email, "a@b.org", search_path=None)
+    with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table column"):
+        sc.prepare_get_query(SpeciesType.code, "savanna", search_path=None)
+    with pytest.raises(pg.QueryBuildError, match="not a single-column primary key or UNIQUE"):
+        sc.prepare_get_query(Guest.first_name, "Jumbo", search_path=None)
+    with pytest.raises(pg.QueryBuildError, match="not a single-column primary key or UNIQUE"):
+        sc.prepare_get_query(Room.number, "101", search_path=None)
+    with pytest.raises(pg.QueryBuildError, match="not a single-column primary key or UNIQUE"):
+        sc.prepare_get_query(DoorEvent.door_event_id, 1, search_path=None)
+
+
+def test_prepare_exists_query_validation_and_template_caching() -> None:
+    sc = importlib.import_module("pgdorm.runtime._shortcuts")
+
+    # Select form
+    _, q_sel = sc.prepare_exists_query(
+        pg.select(Guest).where(Guest.peanut_points > 0), None, has_value=False, search_path=None
+    )
+    assert "EXISTS (" in q_sel.sql
+
+    # Table + PK form (cached)
+    _, q_pk1 = sc.prepare_exists_query(Guest, 1, has_value=True, search_path=None)
+    _, q_pk2 = sc.prepare_exists_query(Guest, 2, has_value=True, search_path=None)
+    assert q_pk1.sql == q_pk2.sql
+    assert "EXISTS (" in q_pk1.sql
+
+    # BoundCol form (both unique and non-unique columns allowed!)
+    _, q_col1 = sc.prepare_exists_query(Guest.country, "PT", has_value=True, search_path=None)
+    _, q_col2 = sc.prepare_exists_query(Guest.country, "KE", has_value=True, search_path=None)
+    assert q_col1.sql == q_col2.sql
+    assert "guest.country = $1" in q_col1.sql
+
+    # Validation guardrails
+    with pytest.raises(pg.QueryBuildError, match="does not accept a second argument"):
+        sc.prepare_exists_query(pg.select(Guest), 1, has_value=True, search_path=None)
+    with pytest.raises(pg.QueryBuildError, match="require a lookup value"):
+        sc.prepare_exists_query(Guest, None, has_value=False, search_path=None)
+    with pytest.raises(pg.QueryBuildError, match="cannot look up NULL"):
+        sc.prepare_exists_query(Guest, None, has_value=True, search_path=None)
+    with pytest.raises(pg.QueryBuildError, match="cannot look up NULL"):
+        sc.prepare_exists_query(Guest.country, None, has_value=True, search_path=None)
+    with pytest.raises(pg.QueryBuildError, match="aliased columns"):
+        sc.prepare_exists_query(Guest.alias("g").country, "PT", has_value=True, search_path=None)
+    with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table column"):
+        sc.prepare_exists_query(SpeciesType.code, "savanna", has_value=True, search_path=None)
+    with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table class"):
+        sc.prepare_exists_query(SecurityDeskLog, 1, has_value=True, search_path=None)
+    with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
+        sc.prepare_exists_query(DoorEvent, 1, has_value=True, search_path=None)
+
+
+def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
+    sc = importlib.import_module("pgdorm.runtime._shortcuts")
+
+    # F1-full insert(row, into=, tag=)
+    g_create = pg.Create(Guest, email="a@b.org", first_name="A", last_name="B")
+    ins_plain = pg.compile(sc.build_insert_stmt(g_create, tag="guests.create"))
+    assert "/* op:guests.create */" in ins_plain.sql
+    ins_into = pg.compile(sc.build_insert_stmt(g_create, into=_GuestSummary, tag="guests.summary"))
+    assert "RETURNING guest_id, email" in ins_into.sql
+    assert "/* op:guests.summary */" in ins_into.sql
+
+    # Keyed single-row update(patch, key, *, by=, into=, tag=)
+    patch = pg.Patch(Guest, peanut_points=10)
+    upd_pk = pg.compile(sc.build_update_stmt(patch, 7, tag="guests.bump"))
+    assert "WHERE guest_id = $2" in upd_pk.sql
+    assert "/* op:guests.bump */" in upd_pk.sql
+
+    upd_by = pg.compile(
+        sc.build_update_stmt(patch, "a@b.org", by=Guest.email, into=_GuestSummary, tag="guests.uq")
+    )
+    assert "WHERE email = $2" in upd_by.sql
+    assert "RETURNING guest_id, email" in upd_by.sql
+
+    # Instance update(instance, patch) — single PK and composite PK
+    g_inst = Guest(guest_id=9, email="a@b.org", first_name="A", last_name="B")
+    upd_inst = pg.compile(sc.build_update_stmt(g_inst, patch, into=_GuestSummary))
+    assert "WHERE guest_id = $2" in upd_inst.sql
+
+    sa = SecurityAlert(
+        security_alert_id=4,
+        wing="EAST",
+        dormitory_id=1,
+        message="Old",
+        logged_by="ada",
+        shift_code="NIGHT",
+    )
+    upd_comp = pg.compile(sc.build_update_stmt(sa, pg.Patch(SecurityAlert, message="New")))
+    assert "security_alert_id" in upd_comp.sql
+    assert "wing" in upd_comp.sql
+
+    # update() guardrails
+    with pytest.raises(pg.QueryBuildError, match="key cannot be None"):
+        sc.build_update_stmt(patch, None)
+    with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
+        sc.build_update_stmt(pg.Patch(DoorEvent, granted=True), 1)
+    with pytest.raises(pg.QueryBuildError, match="expects a Table column"):
+        sc.build_update_stmt(patch, "a@b.org", by="email")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pg.QueryBuildError, match="not a single-column primary key or UNIQUE"):
+        sc.build_update_stmt(patch, "A", by=Guest.first_name)
+    with pytest.raises(pg.QueryBuildError, match="does not belong to patch target"):
+        sc.build_update_stmt(patch, "EU", by=Region.code)
+    with pytest.raises(pg.QueryBuildError, match="does not accept by="):
+        sc.build_update_stmt(g_inst, patch, by=Guest.email)
+    with pytest.raises(pg.QueryBuildError, match="expects a Patch"):
+        sc.build_update_stmt(g_inst, 123)
+    with pytest.raises(pg.QueryBuildError, match="table mismatch"):
+        sc.build_update_stmt(Region(region_id=1, code="EU", name="Europe"), patch)
+    with pytest.raises(pg.QueryBuildError, match="has no primary key"):
+        sc.build_update_stmt(
+            StageGuestFeed(
+                email="a@b.org",
+                first_name="A",
+                last_name="B",
+                species_type_id=Species.SAVANNA,
+                country="PT",
+            ),
+            pg.Patch(StageGuestFeed, country="KE"),
+        )
+    unsaved = Guest(email="a@b.org", first_name="A", last_name="B")
+    with pytest.raises(pg.QueryBuildError, match="unset primary key"):
+        sc.build_update_stmt(unsaved, patch)
+    with pytest.raises(pg.QueryBuildError, match=r"expects \(Patch, key\) or \(Table, Patch\)"):
+        sc.build_update_stmt("bad", patch)  # ty: ignore[invalid-argument-type]
+
+    # PipeHandle scalar / scalar_or_none (both tuple-unwrapped and pre-unwrapped)
+    h_tup: PipeHandle[tuple[int]] = PipeHandle()
+    h_tup._resolve([(42,)], 1)
+    assert h_tup.scalar() == 42
+    assert h_tup.scalar_or_none() == 42
+
+    h_empty: PipeHandle[tuple[int]] = PipeHandle()
+    h_empty._resolve([], 0)
+    assert h_empty.scalar_or_none() is None
+    with pytest.raises(pg.NoResultError):
+        h_empty.scalar()
+
+    h_wide: PipeHandle[tuple[int, str]] = PipeHandle()
+    h_wide._resolve([(1, "a")], 1)
+    with pytest.raises(pg.QueryBuildError, match="tuple of length 2"):
+        h_wide.scalar()
+    with pytest.raises(pg.QueryBuildError, match="tuple of length 2"):
+        h_wide.scalar_or_none()
+
+    h_bool: PipeHandle[bool] = PipeHandle(unwrap_scalar=True)
+    h_bool._resolve([(True,)], 1)
+    assert h_bool.scalar() is True
+    assert h_bool.scalar_or_none() is True
+
+    h_non_tuple: PipeHandle[int] = PipeHandle(unwrap_scalar=True)
+    with pytest.raises(pg.QueryBuildError, match="got int"):
+        h_non_tuple._resolve([123], 1)
+
+    # New pgdorm.typing exports are importable pure types
+    for name in ("AliasedExpr", "BoundCol", "NamedExpr", "PolicyCmd", "ReadPipeline", "Setting"):
+        assert hasattr(pgt, name)
+    _ = (DoorEvent, datetime(2026, 1, 1, tzinfo=UTC), Decimal("1.00"), Species.SAVANNA)

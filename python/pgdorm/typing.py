@@ -24,8 +24,10 @@ from pgdorm.enums import (
     TableLockMode,
 )
 from pgdorm.model import (
+    AliasedExpr,
     Assign,
     BigInt,
+    BoundCol,
     Cidr,
     Col,
     ColBase,
@@ -45,6 +47,7 @@ from pgdorm.model import (
     JsonScalar,
     JsonValue,
     MaxLen,
+    NamedExpr,
     Numeric,
     OrderSpec,
     ParamRef,
@@ -55,6 +58,7 @@ from pgdorm.model import (
     PgValue,
     Range,
     Registry,
+    Setting,
     Table,
     TableConstraint,
     TableMeta,
@@ -120,6 +124,7 @@ lazy from pgdorm.migrate import LockMode as DdlLockMode
 lazy from pgdorm.migrate.enums import (
     ConstraintKind,
     DependencyState,
+    PolicyCmd,
 )
 lazy from pgdorm.runtime import (
     Connection,
@@ -134,6 +139,7 @@ lazy from pgdorm.runtime import (
     Pool,
     PoolConfig,
     PoolStats,
+    ReadPipeline,
     ReadPool,
     ReadTransaction,
     RowStream,
@@ -152,8 +158,10 @@ lazy from pgdorm.runtime import (
 )
 
 __all__ = [
+    "AliasedExpr",
     "Assign",
     "BigInt",
+    "BoundCol",
     "BoundQuery",
     "CheckStatus",
     "Cidr",
@@ -219,6 +227,7 @@ __all__ = [
     "MigrationPolicy",
     "MigrationStep",
     "NPlusOnePattern",
+    "NamedExpr",
     "Notification",
     "Numeric",
     "OnCommit",
@@ -235,6 +244,7 @@ __all__ = [
     "PipeHandle",
     "Pipeline",
     "PlanNode",
+    "PolicyCmd",
     "PolicySnapshot",
     "Pool",
     "PoolConfig",
@@ -244,6 +254,7 @@ __all__ = [
     "QueryRow",
     "Range",
     "ReadBoundQuery",
+    "ReadPipeline",
     "ReadPool",
     "ReadPreparedQuery",
     "ReadQuery",
@@ -260,6 +271,7 @@ __all__ = [
     "Select",
     "SetOp",
     "SetOpKind",
+    "Setting",
     "SqlBranch",
     "SqlBranchDelta",
     "SqlBranchKind",

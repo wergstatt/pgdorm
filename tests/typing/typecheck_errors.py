@@ -22,6 +22,7 @@ from tests.test_support.dorm import (
 
 
 async def check_compile_fail_guardrails(
+    pool: pg.Pool,
     read_pool: pgt.ReadPool,
     read_tx: pgt.ReadTransaction,
 ) -> None:
@@ -128,3 +129,19 @@ async def check_compile_fail_guardrails(
     # 18. Typed CTE[key] / LATERAL[key] rejects bare strings statically
     _c_g = pg.cte("cg", pg.select(Guest).columns(Guest.guest_id))
     _bad_cte_key = _c_g["guest_id"]  # ty: ignore[invalid-argument-type]
+
+    # 19. ReadPool.explain and ReadPipeline reject write statements statically
+    await read_pool.explain(pg.delete(Guest).where(Guest.guest_id == 1))  # ty: ignore[invalid-argument-type]
+    async with read_pool.pipeline() as rpipe:
+        rpipe.add(pg.delete(Guest).where(Guest.guest_id == 1))  # ty: ignore[invalid-argument-type]
+        rpipe.scalar(pg.insert(Guest).values(g_row).returning(Guest.guest_id))  # ty: ignore[invalid-argument-type]
+        rpipe.insert(g_row)  # ty: ignore[missing-attribute]
+        rpipe.update(pg.Patch(Guest, peanut_points=1), 1)  # ty: ignore[missing-attribute]
+
+    # 20. Overloaded get / exists / keyed update enforce column value and owner table types
+    _g_patch = pg.Patch(Guest, peanut_points=1)
+    await pool.get(Guest.email, 123)  # ty: ignore[no-matching-overload]
+    await pool.exists(Guest.email, 123)  # ty: ignore[no-matching-overload]
+    await pool.update(_g_patch, 123, by=Guest.email)  # ty: ignore[no-matching-overload]
+    await pool.update(_g_patch, "EU", by=Region.code)  # ty: ignore[no-matching-overload]
+    await pool.update(Region(region_id=1, code="EU", name="Europe"), _g_patch)  # ty: ignore[no-matching-overload]

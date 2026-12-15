@@ -77,10 +77,14 @@ async def test_pool_connect_fail_closed_guardrails() -> None:
         with pytest.raises(ValueError, match="prepare_threshold must be >= 1"):
             pg.PoolConfig(prepare_threshold=bad_thresh)
 
-    for field_name in ("max_queries", "max_waiting"):
-        for bad_int in (0, -1, True, False):
-            with pytest.raises(ValueError, match=f"{field_name} must be >= 1"):
-                pg.PoolConfig(**{field_name: bad_int})  # ty: ignore[invalid-argument-type]
+    for bad_int in (0, -1, True, False):
+        with pytest.raises(ValueError, match="max_queries must be >= 1"):
+            pg.PoolConfig(max_queries=bad_int)
+
+    for bad_wait in (-1, True, False):
+        with pytest.raises(ValueError, match="max_waiting must be >= 0"):
+            pg.PoolConfig(max_waiting=bad_wait)
+    assert pg.PoolConfig(max_waiting=0).max_waiting == 0
 
     for field_name in ("acquire_timeout", "max_lifetime", "idle_timeout"):
         for bad_flt in (0, -0.5, float("nan"), float("inf"), float("-inf"), True, False):

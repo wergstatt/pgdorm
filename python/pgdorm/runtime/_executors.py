@@ -1,11 +1,9 @@
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from typing import Self, assert_never, cast
-from weakref import WeakKeyDictionary
+from typing import Self, assert_never, cast, overload
 
 from pgdorm._pgdorm import (
     RustCompiledDdl,
     RustCompiledQuery,
-    RustExpr,
     RustPool,
     RustRowStream,
     RustSession,
@@ -13,9 +11,11 @@ from pgdorm._pgdorm import (
 )
 from pgdorm.enums import JsonMode, _require_enum
 from pgdorm.model import (
+    BoundCol,
     ColBase,
     Create,
     Expr,
+    ExprBase,
     MultipleResultsError,
     NoResultError,
     OptimisticLockError,
@@ -39,11 +39,18 @@ from pgdorm.query import (
     update,
 )
 from pgdorm.query import compile as compile_query
-from pgdorm.query import insert as build_insert
 from pgdorm.query import insert_many as build_insert_many
-from pgdorm.query import select as build_select
+from pgdorm.runtime._shortcuts import (
+    build_insert_stmt,
+    build_update_stmt,
+    prepare_exists_query,
+    prepare_get_query,
+    scalar_shape_error,
+)
 from pgdorm.runtime._sql_cov import _STATE, _PendingProbe, finish_probe, prepare_query_probe
 lazy from pgdorm.runtime._listen import NotifyPayload, encode_notify_payload
+
+_MISSING: object = object()
 
 
 def _probe_compiled(
@@ -77,37 +84,6 @@ async def exec_compiled_affected(
     if pending is not None:
         finish_probe(pending)
     return rows_affected
-
-
-_GET_TEMPLATE_CACHE: WeakKeyDictionary[
-    type[Table], tuple[ColBase, Select[object], dict[str | None, RustCompiledQuery]]
-] = WeakKeyDictionary()
-
-
-def get_pk_template[T: Table](
-    table: type[T], search_path: str | None
-) -> tuple[ColBase, Select[object], RustCompiledQuery]:
-    entry = _GET_TEMPLATE_CACHE.get(table)
-    if entry is None:
-        pk_cols = [c for c in table.__pg_columns__.values() if c.primary_key]
-        if len(pk_cols) != 1:
-            raise QueryBuildError(
-                f"{table.__name__} has {len(pk_cols)} primary key columns; "
-                "get() requires a single-column primary key"
-            )
-        pk_col = pk_cols[0]
-        pred: Expr[bool] = Expr(
-            RustExpr.binary(pk_col._rust_col(), "=", RustExpr.param_slot("pk", pk_col.rust_pg_type))
-        )
-        stmt: Select[object] = build_select(table).where(pred)
-        entry = (pk_col, stmt, {})
-        _GET_TEMPLATE_CACHE[table] = entry
-    pk_col, stmt, by_schema = entry
-    tmpl = by_schema.get(search_path)
-    if tmpl is None:
-        tmpl = compile_statement(stmt, search_path=search_path)
-        by_schema[search_path] = tmpl
-    return pk_col, stmt, tmpl
 
 
 def pick_one[R](rows: Sequence[R]) -> R:
@@ -237,6 +213,33 @@ class _ReadExecutor:
             raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
         return rows[0] if rows else None
 
+    async def _exec_scalar_rows[T](self, target: Expr[T] | Executable[tuple[T]]) -> list[tuple[T]]:
+        stmt: Executable[object] = select_expr(target) if isinstance(target, ExprBase) else target
+        compiled, pending = _probe_compiled(stmt, self._compile(stmt))
+        rows: list[tuple[T]] = await self._fetch_compiled(
+            compiled, hydrate_cls=hydration_target(stmt)
+        )
+        if pending is not None:
+            finish_probe(pending)
+        return rows
+
+    async def _exec_scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> T:
+        row = pick_one(await self._exec_scalar_rows(target))
+        if not isinstance(row, tuple) or len(row) != 1:
+            raise scalar_shape_error(row)
+        return row[0]
+
+    async def _exec_scalar_or_none[T](self, target: Expr[T] | Executable[tuple[T]]) -> T | None:
+        rows = await self._exec_scalar_rows(target)
+        if len(rows) > 1:
+            raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
+        if not rows:
+            return None
+        row = rows[0]
+        if not isinstance(row, tuple) or len(row) != 1:
+            raise scalar_shape_error(row)
+        return row[0]
+
     async def _exec_json(
         self, stmt: Executable[object], *, single_object: bool, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes:
@@ -263,16 +266,51 @@ class _ReadExecutor:
     async def one_or_none[RetT](self, stmt: ReadQuery[RetT]) -> RetT | None:
         return await self._exec_one_or_none(stmt)
 
-    async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None:
+    async def scalar[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> T:
+        return await self._exec_scalar(target)
+
+    async def scalar_or_none[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> T | None:
+        return await self._exec_scalar_or_none(target)
+
+    @overload
+    async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
+
+    @overload
+    async def get[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> T | None: ...
+
+    async def get[T: Table](self, table: type[T] | ColBase, pk_value: object) -> T | None:
         self._ensure_open()
-        pk_col, stmt, tmpl = get_pk_template(table, self._search_path)
-        compiled, pending = _probe_compiled(
-            stmt, tmpl.bind_slots({"pk": pk_col._bind_value(pk_value)})
-        )
-        rows: list[T] = await self._fetch_compiled(compiled, hydrate_cls=table)
+        hydrate_tbl, stmt, bound = prepare_get_query(table, pk_value, search_path=self._search_path)
+        compiled, pending = _probe_compiled(stmt, bound)
+        rows: list[T] = await self._fetch_compiled(compiled, hydrate_cls=hydrate_tbl)
         if pending is not None:
             finish_probe(pending)
         return rows[0] if rows else None
+
+    @overload
+    async def exists(self, stmt: Select[object], /) -> bool: ...
+
+    @overload
+    async def exists[T: Table](self, table: type[T], pk_value: PgValue, /) -> bool: ...
+
+    @overload
+    async def exists[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> bool: ...
+
+    async def exists(
+        self,
+        target: Select[object] | type[Table] | ColBase,
+        value: object = _MISSING,
+        /,
+    ) -> bool:
+        self._ensure_open()
+        stmt, bound = prepare_exists_query(
+            target, value, has_value=(value is not _MISSING), search_path=self._search_path
+        )
+        compiled, pending = _probe_compiled(stmt, bound)
+        rows: list[tuple[bool]] = await self._fetch_compiled(compiled, hydrate_cls=None)
+        if pending is not None:
+            finish_probe(pending)
+        return bool(pick_one(rows)[0])
 
     def _stream_compiled[RetT](
         self,
@@ -323,6 +361,12 @@ class _WriteExecutor(_ReadExecutor):
     async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None:
         return await self._exec_one_or_none(stmt)
 
+    async def scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> T:
+        return await self._exec_scalar(target)
+
+    async def scalar_or_none[T](self, target: Expr[T] | Executable[tuple[T]]) -> T | None:
+        return await self._exec_scalar_or_none(target)
+
     async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
         return await self._exec_json(stmt, single_object=False, mode=mode)
 
@@ -341,9 +385,100 @@ class _WriteExecutor(_ReadExecutor):
         self._ensure_open()
         return await exec_compiled_affected(self._rust, stmt, search_path=self._search_path)
 
-    async def insert[T: Table](self, row: T | Create[T]) -> T:
-        tbl: type[T] = row.target if isinstance(row, Create) else type(row)
-        return await self.one(build_insert(tbl).values(row).returning(tbl))
+    @overload
+    async def insert[T: Table](
+        self, row: T | Create[T], *, into: None = None, tag: str | None = None
+    ) -> T: ...
+
+    @overload
+    async def insert[T: Table, OutT](
+        self, row: T | Create[T], *, into: type[OutT], tag: str | None = None
+    ) -> OutT: ...
+
+    async def insert[T: Table, OutT](
+        self, row: T | Create[T], *, into: type[OutT] | None = None, tag: str | None = None
+    ) -> T | OutT:
+        stmt = (
+            build_insert_stmt(row, into=into, tag=tag)
+            if into is not None
+            else build_insert_stmt(row, tag=tag)
+        )
+        return await self.one(stmt)
+
+    @overload
+    async def update[T: Table](
+        self,
+        patch: Patch[T],
+        key: PgValue,
+        *,
+        by: None = None,
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+
+    @overload
+    async def update[T: Table, OutT](
+        self,
+        patch: Patch[T],
+        key: PgValue,
+        *,
+        by: None = None,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+
+    @overload
+    async def update[T: Table, V](
+        self,
+        patch: Patch[T],
+        key: V,
+        *,
+        by: BoundCol[T, V],
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+
+    @overload
+    async def update[T: Table, V, OutT](
+        self,
+        patch: Patch[T],
+        key: V,
+        *,
+        by: BoundCol[T, V],
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+
+    @overload
+    async def update[T: Table](
+        self,
+        instance: T,
+        patch: Patch[T],
+        *,
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+
+    @overload
+    async def update[T: Table, OutT](
+        self,
+        instance: T,
+        patch: Patch[T],
+        *,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+
+    async def update(
+        self,
+        first: Patch[Table] | Table,
+        second: object,
+        *,
+        by: ColBase | None = None,
+        into: type[object] | None = None,
+        tag: str | None = None,
+    ) -> object:
+        return await self.one(build_update_stmt(first, second, by=by, into=into, tag=tag))
 
     async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]:
         self._ensure_open()

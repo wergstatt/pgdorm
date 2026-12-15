@@ -33,7 +33,7 @@ async def test_read_pool_explain_analyze_rejects_dml_mutations(
 
     with pytest.raises(pg.ReadOnlyTransactionError) as exc_info:
         await ro.explain(
-            pg.insert(Region).values(Region(code="SEQ-RO", name="ExplainWrite")),
+            pg.insert(Region).values(Region(code="SEQ-RO", name="ExplainWrite")),  # ty: ignore[invalid-argument-type]
             analyze=True,
         )
     assert exc_info.value.sqlstate == "25006"
