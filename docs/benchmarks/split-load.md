@@ -11,14 +11,14 @@ Load **200 bookings + 2,000 charges** (10 charges per booking) without N+1 queri
 <!-- dorm:bench split_load -->
 | ORM | Instr (Client + PG) | RTTs | Peak Py | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **37.5M** (24.6M + 13.0M) | 2 | 1.22 MiB | 0.81 ms | 4.50 ms |
-| SQLAlchemy 2 | **136.2M** (121.7M + 14.5M) | 4 | 4.37 MiB | 0.83 ms | 13.26 ms |
-| SQLModel | **157.2M** (142.2M + 15.0M) | 4 | 4.87 MiB | 1.26 ms | 14.33 ms |
-| Django ORM | **181.2M** (165.6M + 15.5M) | 2 | 2.21 MiB | 0.82 ms | 12.78 ms |
+| **pgdorm** | **68.8M** (26.5M + 42.3M) | 1 | 672.2 KiB | 3.21 ms | 5.80 ms |
+| SQLAlchemy 2 | **135.7M** (121.7M + 14.0M) | 4 | 4.39 MiB | 0.68 ms | 12.37 ms |
+| SQLModel | **155.4M** (141.9M + 13.6M) | 4 | 4.91 MiB | 0.74 ms | 16.36 ms |
+| Django ORM | **180.5M** (165.9M + 14.6M) | 2 | 2.21 MiB | 0.73 ms | 12.61 ms |
 <!-- /dorm:bench -->
 
-> [!TIP]
-> **🦀 Ferris' basement: Constant SQL shape and 1 RTT via lateral positional aggregation**
+> [!IMPORTANT]
+> **Under the hood: Constant SQL shape and 1 RTT via lateral positional aggregation**
 >
 > `Select.include().into(...)` compiles a single `LEFT JOIN LATERAL` with positional `jsonb_agg(jsonb_build_array(...))` — keeping one constant prepared statement whether you load 1 parent or 2,000 parents, eliminating the second query round trip entirely, and avoiding the extra `BEGIN`/`ROLLBACK` or `RESET ALL` round trips seen in 4-RTT peers.
 
@@ -30,7 +30,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.96.0` (pgdorm-wire (Rust)) · **2 RTTs** · **24.6M** instr · 4.50 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.116.0` (pgdorm-wire (Rust)) · **1 RTT** · **26.5M** instr · 5.80 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _BOOKINGS_WITH_CHARGES_STMT = (
@@ -55,7 +55,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **4 RTTs** · **121.7M** instr · 13.26 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **4 RTTs** · **121.7M** instr · 12.37 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
@@ -76,7 +76,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **142.2M** instr · 14.33 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **141.9M** instr · 16.36 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
@@ -97,7 +97,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **2 RTTs** · **165.6M** instr · 12.78 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · **2 RTTs** · **165.9M** instr · 12.61 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:

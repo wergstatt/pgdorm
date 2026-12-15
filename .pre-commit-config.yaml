@@ -20,7 +20,7 @@ repos:
 
       - id: ty-check
         name: ty typecheck (strict unused-ignore-comment)
-        entry: uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/check.py bench/footprint.py bench/footprint_contenders.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py bench/orm_benchmarks/pgdorm_bench.py
+        entry: uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/check.py bench/footprint.py bench/footprint_contenders.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py
         language: system
         pass_filenames: false
         types: [python]
@@ -58,7 +58,7 @@ repos:
         entry: uv run --no-sync python examples/_tools.py check
         language: system
         pass_filenames: false
-        files: ^(examples/|docs/|tools/docsgen/|python/pgdorm/|tests/|mkdocs\.yml|bench/README\.md|bench/results\.json|bench/orm_benchmarks_results\.json|bench/footprint_results\.json)
+        files: ^(examples/|docs/|tools/docsgen/|python/pgdorm/|tests/|mkdocs\.yml|bench/README\.md|bench/results\.json|bench/footprint_results\.json)
 
       - id: mkdocs-build
         name: mkdocs build --strict

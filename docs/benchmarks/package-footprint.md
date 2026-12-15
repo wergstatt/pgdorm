@@ -18,7 +18,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 <!-- dorm:bench-footprint summary -->
 | ORM | PG Driver | ORM Wheel | Driver Wheel | Transitive Deps | **Total Wheel** | **Total Unpacked** | Packages |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** `0.94.0` | built-in Rust wire | 2.12 MiB | 0.00 MiB | 0.00 MiB | **2.12 MiB** | 4.59 MiB | 1 |
+| **pgdorm** `0.116.0` | built-in Rust wire | 2.48 MiB | 0.00 MiB | 0.00 MiB | **2.48 MiB** | 5.51 MiB | 1 |
 | SQLAlchemy 2 `2.1.9` | asyncpg | 2.37 MiB | 0.66 MiB | 0.33 MiB | **3.35 MiB** | 13.06 MiB | 4 |
 | SQLModel `0.0.50` | asyncpg | 0.03 MiB | 0.66 MiB | 5.21 MiB | **5.90 MiB** | 19.82 MiB | 9 |
 | Django ORM `6.1.3` | psycopg[binary] | 8.03 MiB | 4.14 MiB | 0.08 MiB | **12.24 MiB** | 33.40 MiB | 5 |
@@ -26,7 +26,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 
 ### Key Observations
 
-- **Smallest wheel download & on-disk install, driver included:** `pgdorm`'s required install is a single stripped wheel (`2.12 MiB` wheel / `4.59 MiB` unpacked, `1` package) — PostgreSQL wire client, TLS, and compiler included. That is **37% smaller** than **SQLAlchemy 2 + asyncpg** (`3.35 MiB`), smaller than the bare SQLAlchemy wheel alone (`2.37 MiB`), and the **smallest unpacked footprint of all 4 ORMs** (`4.59 MiB` vs SQLAlchemy 2's `13.06 MiB`).
+- **Smallest wheel download & on-disk install, driver included:** `pgdorm`'s required install is a single stripped wheel (`2.48 MiB` wheel / `5.51 MiB` unpacked, `1` package) — PostgreSQL wire client, TLS, and compiler included. That is **26% smaller** than **SQLAlchemy 2 + asyncpg** (`3.35 MiB`), and the **smallest unpacked footprint of all 4 ORMs** (`5.51 MiB` vs SQLAlchemy 2's `13.06 MiB`).
 - **Opt-in extras stay off the default install:** `pgdorm[pydantic]` adds `+2.56 MiB` wheel (`+6.83 MiB` unpacked; zero extra cost if your app already uses Pydantic/FastAPI) for dataclass JSON validation and FastAPI DTOs.
 - **Dependency-graph breadth:** **pgdorm** (`1` package), **SQLAlchemy 2** (`4`), and **Django** (`5`) keep small, auditable base dependency trees, whereas **SQLModel** pulls `9` transitive packages (`sqlalchemy`, `asyncpg`, `pydantic`, `pydantic-core`, `greenlet`, ...).
 
@@ -35,7 +35,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 <!-- dorm:bench-footprint meta -->
 - **Method:** Compressed wheel sizes come from `uv.lock` (matching active platform tags and PEP 508 markers) plus a freshly built stripped release wheel (`maturin build --release --strip`) for `pgdorm`; unpacked sizes sum installed package files excluding `__pycache__`/`.pyc`.
 - **Environment:** Darwin 25.6.0 (arm64) · Python `3.15.2` · wheel tag `cp315-cp315-macosx_26_0_arm64`
-- **Snapshot:** `2026-12-06T13:40:20+00:00` · rev `yklpwunumtzt/b37fb79b70b8`
+- **Snapshot:** `2026-12-15T19:34:19+00:00` · rev `mxlxpykoytsw/dd52cbc36a90`
 <!-- /dorm:bench-footprint -->
 
 ```bash
@@ -47,11 +47,11 @@ uv run --no-sync python tools/docsgen sync
 ## Full Per-ORM Package Breakdown
 
 <!-- dorm:bench-footprint packages -->
-### pgdorm `0.94.0` (built-in Rust wire) — 2.12 MiB wheel · 4.59 MiB unpacked · 1 package
+### pgdorm `0.116.0` (built-in Rust wire) — 2.48 MiB wheel · 5.51 MiB unpacked · 1 package
 
 | Role | Package | Version | Wheel | Unpacked |
 | :--- | :--- | :--- | ---: | ---: |
-| `orm` | `pgdorm` | `0.94.0` | 2.12 MiB | 4.59 MiB |
+| `orm` | `pgdorm` | `0.116.0` | 2.48 MiB | 5.51 MiB |
 
 ### SQLAlchemy 2 `2.1.9` (asyncpg) — 3.35 MiB wheel · 13.06 MiB unpacked · 4 packages
 
@@ -92,5 +92,5 @@ uv run --no-sync python tools/docsgen sync
 
 | Previous | Next |
 | :--- | ---: |
-| [← External ORM Suite (A–K)](orm-benchmarks.md) | [Adopting Existing Databases →](../assimilation/index.md) |
+| [← Where pgdorm Does Not Win](trade-offs.md) | [Adopting Existing Databases →](../assimilation/index.md) |
 <!-- /dorm:nav -->

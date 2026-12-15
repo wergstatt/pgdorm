@@ -29,7 +29,7 @@ There is no `execute_raw` or `pg.raw(...)`. Queries, DDL, catalog introspection,
 - **Compile-time & live index proofs (`JoinLintError` + `pool.explain()`)**: rejects unindexed joins before anything hits the wire and asserts PostgreSQL uses your index under `disable_seqscan=True`.
 - **Zero-mock live wire & probe transcripts (`__wire__/` & `__probes__/`)**: executes every tutorial chapter against live PostgreSQL and diffs outputs, wire SQL, and coverage probes on every build.
 
-- See it: [SQL Branch Coverage Guide](sql-branch-coverage.md), [Ch. 20 · Moby's Test Lab](../story/20_testing_your_app.md).
+- See it: [SQL Branch Coverage Guide](sql-branch-coverage.md), [Ch. 20 · Testing Your App](../story/20_testing_your_app.md).
 
 ## 5. Mistakes fail at import time
 
@@ -42,15 +42,15 @@ Schema and query rules are enforced before anything hits the wire:
 
 - See it: [House Rules & Error Fixes](house-rules-and-errors.md).
 
-## 6. Online migrations and brownfield assimilation
+## 6. Online migrations and gradual schema coexistence
 
-Versioned migrations are planned from your models, checked for lock hazards, and executed online (`CREATE INDEX CONCURRENTLY`, `NOT VALID` + `VALIDATE`). Existing PostgreSQL databases — whether hand-rolled in SQL or managed by another ORM — can be audited and assimilated onto the same typed models.
+Versioned migrations are planned from your models, checked for lock hazards, and executed online (`CREATE INDEX CONCURRENTLY`, `NOT VALID` + `VALIDATE`). `pgdorm` is designed first for greenfield PostgreSQL services; teams adopting it beside an existing database can coexist in dedicated PostgreSQL schemas (`schema="..."`) and audit legacy tables before bringing them under typed models.
 
-- See it: [Migrations Quickstart](migrations-quickstart.md), [Migration Cookbook](../migrations/cookbook.md), [Assimilation](../assimilation/index.md).
+- See it: [Migrations Quickstart](migrations-quickstart.md), [Migration Cookbook](../migrations/cookbook.md), [When NOT to Use pgdorm](when-not-to-use.md), [Adopting Existing Databases](../assimilation/index.md).
 
 ## 7. Benchmarks, with the method shown
 
-Seven ORMs run seven workloads through a wire proxy that counts every round trip, byte, and Python heap allocation — with full contender code shown side by side.
+4 ORMs run 13 workloads through a wire proxy that counts every round trip, byte, hardware CPU instruction, and Python heap allocation — with full contender code shown side by side, including workloads where `pgdorm` does not win.
 
 - See it: [Benchmarks](../benchmarks/index.md).
 

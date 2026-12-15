@@ -7,7 +7,6 @@ from docsgen import (
     bench,
     bench_code,
     bench_footprint,
-    bench_orm,
     probes,
     rtt_ledger,
     wire,
@@ -230,14 +229,6 @@ def render_bench_code(ctx: Ctx, region: Region) -> str:
     return bench_code.render_contender_code(ctx.src, region.positional[0])
 
 
-def render_bench_orm(_ctx: Ctx, region: Region) -> str:
-    return bench_orm.render_section(region.positional[0] if region.positional else "geomean")
-
-
-def render_bench_orm_tile(ctx: Ctx, _region: Region) -> str:
-    return bench_orm.render_featured_tile(ctx.src)
-
-
 def render_bench_footprint(_ctx: Ctx, region: Region) -> str:
     return bench_footprint.render_section(region.positional[0] if region.positional else "summary")
 
@@ -280,8 +271,6 @@ RENDERERS: dict[str, Callable[[Ctx, Region], str]] = {
     "bench": render_bench,
     "bench-mosaic": render_bench_mosaic,
     "bench-code": render_bench_code,
-    "bench-orm": render_bench_orm,
-    "bench-orm-tile": render_bench_orm_tile,
     "bench-footprint": render_bench_footprint,
     "bench-footprint-tile": render_bench_footprint_tile,
     "benchval": render_benchval,

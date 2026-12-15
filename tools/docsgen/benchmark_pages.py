@@ -121,19 +121,11 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
         group="Honest Trade-Offs",
     ),
     Page(
-        path="benchmarks/orm-benchmarks.md",
-        title="External ORM Benchmarks (tortoise/orm-benchmarks)",
-        nav="External ORM Suite (A\u2013K)",
-        kind="ref",
-        section="Benchmarks",
-        group="External Suite",
-    ),
-    Page(
         path="benchmarks/package-footprint.md",
         title="Package & Wheel Footprint (4 ORMs)",
         nav="Package & Wheel Footprint",
         kind="ref",
         section="Benchmarks",
-        group="External Suite",
+        group="Install Footprint",
     ),
 )

@@ -279,7 +279,7 @@ _TOOLBAR_HTML = toolbar_html()
 
 def inject_bench_ui(page_html: str, page_url: str) -> str:
     """Wrap interactive benchmark SVGs and inject sticky controls + JSON payload on MkDocs pages."""
-    if not page_url.startswith("benchmarks/") or "orm-benchmarks" in page_url:
+    if not page_url.startswith("benchmarks/"):
         return page_html
     found: list[str] = []
 

@@ -68,7 +68,6 @@ CORE_BENCH_FILES: frozenset[str] = frozenset(
         "bench/adapters/pgdorm_adapter.py",
         "bench/adapters/stay_pgdorm.py",
         "bench/adapters/workflow_pgdorm.py",
-        "bench/orm_benchmarks/pgdorm_bench.py",
     }
 )
 

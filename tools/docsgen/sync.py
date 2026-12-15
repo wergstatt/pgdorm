@@ -6,7 +6,6 @@ from docsgen.art import avatar_files
 from docsgen.bench import chart_files
 from docsgen.bench_footprint import chart_files as footprint_chart_files
 from docsgen.bench_interactive import render_duration_svg_files
-from docsgen.bench_orm import chart_files as orm_chart_files
 from docsgen.examples import discover_examples
 from docsgen.paths import (
     BENCH_README,
@@ -226,7 +225,6 @@ def planned_changes() -> list[Change]:
     charts = {
         **chart_files(),
         **render_duration_svg_files(),
-        **orm_chart_files(),
         **footprint_chart_files(),
     }
     for path, svg in (*avatar_files().items(), *charts.items()):

@@ -11,14 +11,14 @@ Insert **5,000 rows** with mixed types (`TEXT`, `INT4`, `NUMERIC(12,2)`, `BOOLEA
 <!-- dorm:bench bulk_insert -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | Sent | Ins / IN Shapes | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | :---: | ---: |
-| **pgdorm** | **236.9M** (111.6M + 125.4M) | 1 | 7.70 ms | 264.3 KiB | 1 / 1 | 18.49 ms |
-| SQLAlchemy 2 | **676.0M** (393.8M + 282.2M) | 3 | 11.27 ms | 528.0 KiB | 1 / 5 | 48.04 ms |
-| SQLModel | **702.0M** (389.9M + 312.1M) | 3 | 11.06 ms | 528.0 KiB | 1 / 5 | 47.47 ms |
-| Django ORM | **1.21B** (1.05B + 158.4M) | 3 | 10.97 ms | 253.2 KiB | 5 / 5 | 82.92 ms |
+| **pgdorm** | **252.9M** (128.9M + 123.9M) | 1 | 7.77 ms | 264.3 KiB | 1 / 1 | 19.11 ms |
+| SQLModel | **666.9M** (389.9M + 277.0M) | 3 | 12.08 ms | 528.0 KiB | 1 / 5 | 50.24 ms |
+| SQLAlchemy 2 | **671.0M** (391.7M + 279.3M) | 3 | 11.52 ms | 528.0 KiB | 1 / 5 | 48.37 ms |
+| Django ORM | **1.21B** (1.05B + 158.7M) | 3 | 9.44 ms | 253.2 KiB | 5 / 5 | 121.7 ms |
 <!-- /dorm:bench -->
 
-> [!TIP]
-> **🦀 Ferris' basement: Why `1` SQL shape protects prepared statements and plan caches**
+> [!IMPORTANT]
+> **Under the hood: Why `1` SQL shape protects prepared statements and plan caches**
 >
 > Multi-row `VALUES ($1..$5), ($6..$10), ...` and variable-length `WHERE code IN ($1, ..., $N)` emit a different SQL text for every distinct batch or list length — forcing auto-preparing drivers to parse and cache a separate prepared statement per length, splitting query logs, and creating separate `pg_stat_statements` entries for multi-row inserts. (Django 6.1+ also uses `UNNEST` on PostgreSQL under the hood, though its client-side parameter binding still produces 5 distinct wire shapes here.) With binary `UNNEST` and `= ANY($1)` parameters, `pgdorm` guarantees **1 insert shape** and **1 lookup shape** at the protocol level across every batch and list size.
 
@@ -30,7 +30,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.96.0` (pgdorm-wire (Rust)) · **1 RTT** · **111.6M** instr · 18.49 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.116.0` (pgdorm-wire (Rust)) · **1 RTT** · **128.9M** instr · 19.11 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -49,7 +49,7 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **393.8M** instr · 48.04 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **391.7M** instr · 48.37 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -74,7 +74,7 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **389.9M** instr · 47.47 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **389.9M** instr · 50.24 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -99,7 +99,7 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **3 RTTs** · **1.05B** instr · 82.92 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · **3 RTTs** · **1.05B** instr · 121.7 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
