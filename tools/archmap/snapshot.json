@@ -72,12 +72,12 @@
         56
       ],
       [
-        "pgdorm.model",
+        "pgdorm.enums",
         50
       ],
       [
-        "pgdorm.enums",
-        49
+        "pgdorm.model",
+        50
       ],
       [
         "pgdorm.migrate._catalog",
@@ -199,7 +199,7 @@
       [
         "pgdorm.migrate._cli",
         "pgdorm.enums",
-        2
+        3
       ],
       [
         "pgdorm.migrate._cli",
