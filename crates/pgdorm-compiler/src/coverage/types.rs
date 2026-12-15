@@ -161,58 +161,19 @@ impl fmt::Display for ProbeSkipReason {
     }
 }
 
-/// Declared nullability metadata for a probe-safe (`IMMUTABLE` / `STABLE`) user `@pg.function`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UserFuncMeta {
-    pub strict: bool,
-    pub returns_nullable: bool,
-}
-
-/// Schema-level nullability and declared safe-function metadata supplied by Python.
+/// Schema-level nullability and range-column metadata supplied by Python.
 #[derive(Debug, Clone, Default)]
 pub struct SchemaNullability {
     /// Table name (or `schema.table`) -> ordered non-null column names (PK listed first).
     pub not_null_cols: HashMap<String, Vec<String>>,
-    /// Lowercased declared `IMMUTABLE` / `STABLE` user `@pg.function` metadata.
-    pub safe_funcs: HashMap<String, UserFuncMeta>,
     /// Table name (or `schema.table`) -> range-typed column names (`*range`).
     pub range_cols: HashMap<String, Vec<String>>,
 }
 
 impl SchemaNullability {
-    pub fn from_pairs(
-        not_null_cols: impl IntoIterator<Item = (String, Vec<String>)>,
-        safe_funcs: impl IntoIterator<Item = String>,
-    ) -> Self {
-        Self::from_specs(
-            not_null_cols,
-            safe_funcs.into_iter().map(|f| {
-                (
-                    f,
-                    UserFuncMeta {
-                        strict: true,
-                        returns_nullable: false,
-                    },
-                )
-            }),
-        )
-    }
-
-    pub fn from_specs(
-        not_null_cols: impl IntoIterator<Item = (String, Vec<String>)>,
-        user_funcs: impl IntoIterator<Item = (String, UserFuncMeta)>,
-    ) -> Self {
-        let mut map = HashMap::new();
-        for (tbl, cols) in not_null_cols {
-            map.insert(tbl, cols);
-        }
-        let funcs = user_funcs
-            .into_iter()
-            .map(|(f, meta)| (f.to_ascii_lowercase(), meta))
-            .collect();
+    pub fn from_not_null(not_null_cols: impl IntoIterator<Item = (String, Vec<String>)>) -> Self {
         Self {
-            not_null_cols: map,
-            safe_funcs: funcs,
+            not_null_cols: not_null_cols.into_iter().collect(),
             range_cols: HashMap::new(),
         }
     }
@@ -258,21 +219,6 @@ impl SchemaNullability {
         self.lookup_not_null(schema, table)
             .and_then(|cols| cols.first())
             .map(String::as_str)
-    }
-
-    pub fn lookup_user_safe_func(&self, name: &str) -> Option<UserFuncMeta> {
-        let lower = name.to_ascii_lowercase();
-        if lower.contains('.') {
-            return self.safe_funcs.get(&lower).copied();
-        }
-        self.safe_funcs
-            .get(&lower)
-            .or_else(|| self.safe_funcs.get(&format!("public.{lower}")))
-            .copied()
-    }
-
-    pub fn is_user_safe_func(&self, name: &str) -> bool {
-        self.lookup_user_safe_func(name).is_some()
     }
 }
 

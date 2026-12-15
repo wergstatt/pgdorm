@@ -59,7 +59,7 @@ fn order_expr(expr: Expr) -> OrderBy {
 }
 
 #[test]
-fn referenced_columns_walks_all_expr_variants_and_skips_plpgsql_vars() {
+fn referenced_columns_walks_all_expr_variants() {
     let sub = Box::new(SelectStmt {
         filter: Some(col(Some("other"), "ignored_subquery_col")),
         ..minimal_select("other")
@@ -67,7 +67,6 @@ fn referenced_columns_walks_all_expr_variants_and_skips_plpgsql_vars() {
     let tree = Expr::Tuple(vec![
         col(Some("NEW"), "alpha"),
         col(Some("OLD"), "alpha"), // duplicate deduplicated
-        col(Some("__plpgsql_var__"), "TG_OP"),
         Expr::Binary {
             left: Box::new(col(None, "beta")),
             op: BinOp::Add,

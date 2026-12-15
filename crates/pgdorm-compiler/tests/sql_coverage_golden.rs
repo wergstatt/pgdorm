@@ -64,21 +64,18 @@ fn base_select(table: &str) -> SelectStmt {
 }
 
 fn dorm_schema() -> SchemaNullability {
-    SchemaNullability::from_pairs(
-        [
-            (
-                "dorm.room".into(),
-                vec!["room_id".into(), "capacity".into(), "name".into()],
-            ),
-            ("room".into(), vec!["room_id".into(), "capacity".into()]),
-            (
-                "dorm.booking".into(),
-                vec!["booking_id".into(), "room_id".into()],
-            ),
-            ("dorm.resident".into(), vec!["resident_id".into()]),
-        ],
-        ["my_stable_score".into(), "app.rank_room".into()],
-    )
+    SchemaNullability::from_not_null([
+        (
+            "dorm.room".into(),
+            vec!["room_id".into(), "capacity".into(), "name".into()],
+        ),
+        ("room".into(), vec!["room_id".into(), "capacity".into()]),
+        (
+            "dorm.booking".into(),
+            vec!["booking_id".into(), "room_id".into()],
+        ),
+        ("dorm.resident".into(), vec!["resident_id".into()]),
+    ])
 }
 
 #[test]
@@ -902,8 +899,6 @@ fn volatility_allowlist_pg_catalog_and_unprobeable_guards() {
         "current_user",
         "current_setting",
         "pg_catalog.format_type",
-        "my_stable_score",
-        "app.rank_room",
     ];
     for fname in catalog_funcs {
         let mut stmt = base_select("room");
@@ -2443,14 +2438,11 @@ fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
 }
 
 #[test]
-fn unified_builtins_3vl_nullability_srf_and_strict_schema_matching() {
-    let schema = SchemaNullability::from_pairs(
-        [(
-            "dorm.room".into(),
-            vec!["room_id".into(), "capacity".into(), "name".into()],
-        )],
-        ["public.pub_fn".into(), "app.rank_room".into()],
-    );
+fn unified_builtins_3vl_nullability_and_srf_classification() {
+    let schema = SchemaNullability::from_not_null([(
+        "dorm.room".into(),
+        vec!["room_id".into(), "capacity".into(), "name".into()],
+    )]);
     let i32_p = |n: i32| Expr::Param {
         value: Value::Int4(n),
         pg_type: PgType::Int4,
@@ -2703,14 +2695,16 @@ fn assert_pg19_safe_traps_srf_and_strict_schema(schema: &SchemaNullability) {
         assert_eq!(err.to_string(), format!("set_returning_expr:{srf_name}"));
     }
 
-    // 5) Strict schema matching in SchemaNullability::is_user_safe_func (no cross-schema spoofing).
-    assert!(schema.is_user_safe_func("pub_fn"));
-    assert!(schema.is_user_safe_func("public.pub_fn"));
-    assert!(schema.is_user_safe_func("app.rank_room"));
-    assert!(!schema.is_user_safe_func("other.pub_fn"));
-    assert!(!schema.is_user_safe_func("other.rank_room"));
-    assert!(!schema.is_user_safe_func("pg_catalog.pub_fn"));
-    assert!(!schema.is_user_safe_func("rank_room"));
+    // 5) Uncataloged / user-defined functions are rejected as VolatileFunction.
+    for fn_name in ["pub_fn", "public.pub_fn", "app.rank_room"] {
+        let mut s = base_select("room");
+        s.items = vec![SelectItem::Expr {
+            expr: func(fn_name, vec![col(Some("room"), "name")]),
+            alias: Some("v".into()),
+        }];
+        let err = compile_coverage_probe(&QueryAst::Select(Box::new(s)), schema).unwrap_err();
+        assert_eq!(err, ProbeSkipReason::VolatileFunction(fn_name.to_owned()));
+    }
 }
 
 #[test]
@@ -3242,9 +3236,7 @@ fn soundness_row_lock_recursion_targetless_returning_and_conflict_dedup() {
 }
 
 #[test]
-fn builtins_catalog_ntile_srf_and_user_func_nullability() {
-    use pgdorm_compiler::UserFuncMeta;
-
+fn builtins_catalog_ntile_srf_and_unknown_func_nullability() {
     let i32_p = |n: i32| Expr::Param {
         value: Value::Int4(n),
         pg_type: PgType::Int4,
@@ -3354,92 +3346,13 @@ fn builtins_catalog_ntile_srf_and_user_func_nullability() {
         assert_eq!(err, ProbeSkipReason::SetReturningExpr(srf_name.to_owned()));
     }
 
-    // 5) UserFuncMeta: strict+non-nullable prunes `unknown`; returns_nullable or non-strict keeps it.
-    let udf_schema = SchemaNullability::from_specs(
-        [(
-            "dorm.room".to_owned(),
-            vec!["room_id".to_owned(), "name".to_owned()],
-        )],
-        [
-            (
-                "desk.immutable_unaccent".to_owned(),
-                UserFuncMeta {
-                    strict: true,
-                    returns_nullable: false,
-                },
-            ),
-            (
-                "desk.nightly_price".to_owned(),
-                UserFuncMeta {
-                    strict: false,
-                    returns_nullable: true,
-                },
-            ),
-            (
-                "public.strict_nullable".to_owned(),
-                UserFuncMeta {
-                    strict: true,
-                    returns_nullable: true,
-                },
-            ),
-            (
-                "public.non_strict_nonnull".to_owned(),
-                UserFuncMeta {
-                    strict: false,
-                    returns_nullable: false,
-                },
-            ),
-        ],
-    );
-
-    let where_udf = |fn_name: &str, arg: Expr| {
-        let mut sel = base_select("room");
-        sel.filter = Some(Expr::Binary {
-            left: Box::new(func(fn_name, vec![arg])),
-            op: BinOp::Eq,
-            right: Box::new(txt_p("x")),
-        });
-        compile_coverage_probe(&QueryAst::Select(Box::new(sel)), &udf_schema).unwrap()
-    };
-
-    // Strict + non-nullable UDF on NOT NULL column -> NO `unknown` branch.
-    let p_strict_nn = where_udf("desk.immutable_unaccent", col(Some("room"), "name"));
-    assert!(!p_strict_nn
-        .branches
-        .iter()
-        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
-
-    // Strict + non-nullable UDF on NULLABLE column -> KEEPS `unknown` branch.
-    let p_strict_null_arg = where_udf("desk.immutable_unaccent", col(Some("room"), "notes"));
-    assert!(p_strict_null_arg
-        .branches
-        .iter()
-        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
-
-    // Non-strict + returns_nullable UDF on NOT NULL column -> KEEPS `unknown` branch.
-    let p_atomic = where_udf("desk.nightly_price", col(Some("room"), "name"));
-    assert!(p_atomic
-        .branches
-        .iter()
-        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
-
-    // Strict + returns_nullable UDF (unqualified public.*) -> KEEPS `unknown` branch.
-    let p_ret_null = where_udf("strict_nullable", col(Some("room"), "name"));
-    assert!(p_ret_null
-        .branches
-        .iter()
-        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
-
-    // Non-strict + returns_nullable=false UDF -> KEEPS `unknown` branch.
-    let p_non_strict = where_udf("non_strict_nonnull", col(Some("room"), "name"));
-    assert!(p_non_strict
-        .branches
-        .iter()
-        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
-
-    // Unknown function fallback in `expr_can_be_null` defaults to strict arg nullability.
+    // 5) Unknown function fallback in `expr_can_be_null` defaults to strict arg nullability.
+    let room_schema = SchemaNullability::from_not_null([(
+        "dorm.room".to_owned(),
+        vec!["room_id".to_owned(), "name".to_owned()],
+    )]);
     let env = pgdorm_compiler::coverage::nullability::NullabilityEnv::for_table(
-        &udf_schema,
+        &room_schema,
         Some("dorm"),
         "room",
         None,
@@ -3554,16 +3467,13 @@ fn nullability_handles_shadowed_relations_range_cols_and_qualified_rollup() {
 
     // 3) lower()/upper() on a NOT NULL range column (qualified, aliased, unqualified, EXCLUDED) emits `unknown`,
     //    while lower(room.name) on a NOT NULL text column still prunes `unknown`.
-    let booking_schema = SchemaNullability::from_pairs(
-        [
-            (
-                "dorm.booking".into(),
-                vec!["booking_id".into(), "stay".into()],
-            ),
-            ("dorm.room".into(), vec!["room_id".into(), "name".into()]),
-        ],
-        Vec::<String>::new(),
-    )
+    let booking_schema = SchemaNullability::from_not_null([
+        (
+            "dorm.booking".into(),
+            vec!["booking_id".into(), "stay".into()],
+        ),
+        ("dorm.room".into(), vec!["room_id".into(), "name".into()]),
+    ])
     .with_range_cols([("dorm.booking".into(), vec!["stay".into()])]);
 
     let b_env = pgdorm_compiler::coverage::nullability::NullabilityEnv::for_table(
@@ -4233,13 +4143,10 @@ fn unqualified_correlated_outer_columns_stay_inline_in_subquery_probes() {
         value: Value::Int4(v),
         pg_type: PgType::Int4,
     };
-    let schema = pgdorm_compiler::SchemaNullability::from_pairs(
-        [
-            ("public.outer_tbl".into(), vec!["outer_id".into()]),
-            ("public.inner_tbl".into(), vec!["inner_id".into()]),
-        ],
-        vec![],
-    );
+    let schema = pgdorm_compiler::SchemaNullability::from_not_null([
+        ("public.outer_tbl".into(), vec!["outer_id".into()]),
+        ("public.inner_tbl".into(), vec!["inner_id".into()]),
+    ]);
 
     // Unqualified `outer_id` inside EXISTS is not in inner_tbl NOT NULL cols -> correlated -> inline (no _cov_p1).
     let mut inner_corr = base_select("inner_tbl");

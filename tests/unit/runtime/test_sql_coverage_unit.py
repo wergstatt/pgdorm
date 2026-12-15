@@ -770,10 +770,9 @@ def test_sql_cov_internal_edge_branches() -> None:
     assert frozen.op_tag == "late.tag"
     assert frozen.probe_errors == ("probe boom",)
 
-    # capture_probe_sql=True + explicit root + empty _collect_safe_funcs()
+    # capture_probe_sql=True + explicit root
     rec_probe = SqlCoverageRecorder(capture_probe_sql=True, root=Path.cwd())
     assert rec_probe._capture_probe_sql is True
-    assert sql_cov_mod._collect_safe_funcs() == ()
 
     # prepare_query_probe returns (compiled, None) when no recorder is active
     from pgdorm.query import compile_statement

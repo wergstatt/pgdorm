@@ -65,9 +65,7 @@ impl Collector {
     }
     fn expr(&mut self, expr: &Expr) {
         match expr {
-            Expr::Column { table, name }
-                if !self.funcs && table.as_deref() != Some("__plpgsql_var__") =>
-            {
+            Expr::Column { name, .. } if !self.funcs => {
                 self.push(name.clone());
             }
             Expr::Binary { left, right, .. }

@@ -35,10 +35,9 @@ from pgdorm.runtime._sql_cov_report import (
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CoverageSchemaSpec:
-    """Schema nullability and safe function metadata passed to Rust coverage compilation."""
+    """Schema nullability and range-column metadata passed to Rust coverage compilation."""
 
     not_null_cols: Sequence[tuple[str, Sequence[str]]]
-    safe_funcs: Sequence[str] = ()
     range_cols: Sequence[tuple[str, Sequence[str]]] = ()
 
 
@@ -160,10 +159,6 @@ def _extract_def_callsite(stmt: Executable[object] | None) -> SqlCallsite | None
     if raw is None:
         return None
     return SqlCallsite(file=_norm_path(raw[0]), line=raw[1], function=raw[2], is_definition=True)
-
-
-def _collect_safe_funcs() -> tuple[str, ...]:
-    return ()
 
 
 def _not_null_for_tables(
@@ -480,7 +475,6 @@ def prepare_query_probe(
         range_cols = _range_cols_for_tables(extra_tables)
     spec = CoverageSchemaSpec(
         not_null_cols=not_null,
-        safe_funcs=_collect_safe_funcs(),
         range_cols=range_cols,
     )
     probed_q, probe = compiled.attach_coverage_probe(spec)
@@ -518,7 +512,6 @@ def inspect_coverage(
     not_null, range_cols = extract_coverage_cols(inner_stmt)
     spec = CoverageSchemaSpec(
         not_null_cols=not_null,
-        safe_funcs=_collect_safe_funcs(),
         range_cols=range_cols,
     )
     probe = compiled.inspect_coverage(spec)

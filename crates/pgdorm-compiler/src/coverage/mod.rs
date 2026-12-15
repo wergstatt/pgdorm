@@ -31,7 +31,7 @@ use crate::coverage::probe_select::{
 };
 pub use crate::coverage::types::{
     CoverageProbe, ProbeSkipReason, ProbeTiming, ResultDerivedRule, SchemaNullability,
-    SqlBranchKind, SqlBranchSpec, UserFuncMeta,
+    SqlBranchKind, SqlBranchSpec,
 };
 pub use crate::coverage::volatility::check_probe_safety;
 
@@ -60,7 +60,7 @@ fn compile_coverage_probe_inner(
     ast: &QueryAst,
     schema: &SchemaNullability,
 ) -> Result<CoverageProbe, ProbeSkipReason> {
-    check_probe_safety(ast, schema)?;
+    check_probe_safety(ast)?;
 
     let timing = probe_timing_for(ast);
     let has_row_lock = ast_has_row_lock(ast);
