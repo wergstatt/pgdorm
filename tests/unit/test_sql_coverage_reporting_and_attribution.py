@@ -148,9 +148,7 @@ def _build_many_arm_guest_case(arm_count: int) -> tuple[str, str, tuple[SqlBranc
     arms = [(Guest.peanut_points == i, pg.lit(f"tier_{i}")) for i in range(arm_count)]
     stmt = pg.select(Guest).columns(Guest.guest_id, pg.case(*arms, else_=pg.lit("other")))
     compiled = compile_statement(stmt)
-    spec = internal.CoverageSchemaSpec(
-        not_null_cols=extract_not_null_cols(stmt), safe_funcs=("my_safe_fn",)
-    )
+    spec = internal.CoverageSchemaSpec(not_null_cols=extract_not_null_cols(stmt))
     _, probe = compiled.attach_coverage_probe(spec)
     assert probe.unprobeable_reason is None
     ordered = sorted(probe.branches, key=lambda b: b.index)

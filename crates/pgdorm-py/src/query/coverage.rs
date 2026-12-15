@@ -6,7 +6,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use pgdorm_compiler::{
     compile_coverage_probe_with_slots, finalize_probe_hits, CompiledQuery, CoverageProbe,
-    ProbeSkipReason, QueryAst, SchemaNullability, SqlBranchSpec, UserFuncMeta,
+    ProbeSkipReason, QueryAst, SchemaNullability, SqlBranchSpec,
 };
 use pgdorm_ir::Value;
 use pgdorm_wire::{ProbeSpec, WireProbeOutcome};
@@ -15,24 +15,13 @@ use pyo3::prelude::*;
 #[derive(FromPyObject)]
 pub struct PyCoverageSchemaSpec {
     pub not_null_cols: Vec<(String, Vec<String>)>,
-    pub safe_funcs: Vec<String>,
     #[pyo3(default)]
     pub range_cols: Vec<(String, Vec<String>)>,
 }
 
 impl PyCoverageSchemaSpec {
     pub(crate) fn into_schema_nullability(self) -> SchemaNullability {
-        let user_funcs = self.safe_funcs.into_iter().map(|name| {
-            (
-                name,
-                UserFuncMeta {
-                    strict: true,
-                    returns_nullable: false,
-                },
-            )
-        });
-        SchemaNullability::from_specs(self.not_null_cols, user_funcs)
-            .with_range_cols(self.range_cols)
+        SchemaNullability::from_not_null(self.not_null_cols).with_range_cols(self.range_cols)
     }
 }
 

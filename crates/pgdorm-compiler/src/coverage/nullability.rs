@@ -424,13 +424,6 @@ fn func_can_be_null(raw_name: &str, args: &[Expr], env: &NullabilityEnv<'_>) -> 
             NullabilityRule::Strict => args.iter().any(|a| expr_can_be_null(a, env)),
         };
     }
-    if let Some(user_fn) = env.schema.lookup_user_safe_func(raw_name) {
-        return if user_fn.returns_nullable || !user_fn.strict {
-            true
-        } else {
-            args.iter().any(|a| expr_can_be_null(a, env))
-        };
-    }
     // Unknown functions default to strict arg nullability (rejected by volatility.rs anyway).
     args.iter().any(|a| expr_can_be_null(a, env))
 }
