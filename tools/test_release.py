@@ -1,4 +1,5 @@
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,7 @@ import pytest
 from release import (
     BumpLevel,
     Version,
+    build_macos_wheel,
     bump_version_files,
     check_mr,
     compute_required_bump,
@@ -307,3 +309,72 @@ def test_prerelease_cargo_semver_and_pep440_end_to_end(tmp_path: Path) -> None:
     _git(tmp_path, "commit", "-m", "fix(query): final polish for 0.4.0")
     assert check_mr(base_ref="main", root=tmp_path)[0] == v_final
     assert verify_release(tag="v0.4.0", check_commits=True, root=tmp_path) == v_final
+
+
+def test_build_macos_wheel_commands_and_error_guards(tmp_path: Path) -> None:
+    out_dir = tmp_path / "dist"
+    with pytest.raises(RuntimeError, match="requires macOS"):
+        build_macos_wheel(out_dir=out_dir, root=tmp_path, platform_name="linux")
+
+    invoked: list[list[str]] = []
+
+    def _ok_runner(args: Sequence[str], _root: Path) -> subprocess.CompletedProcess[str]:
+        invoked.append(list(args))
+        if "maturin" in args:
+            (out_dir / "pgdorm-0.117.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl").write_bytes(b"whl")
+        return subprocess.CompletedProcess(list(args), 0, stdout="PASSED", stderr="")
+
+    wheels = build_macos_wheel(
+        out_dir=out_dir,
+        root=tmp_path,
+        platform_name="darwin",
+        runner=_ok_runner,
+    )
+    assert [w.name for w in wheels] == ["pgdorm-0.117.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl"]
+    assert invoked[0][:9] == [
+        "run",
+        "--no-sync",
+        "maturin",
+        "build",
+        "--locked",
+        "--release",
+        "--strip",
+        "--target",
+        "aarch64-apple-darwin",
+    ]
+    assert invoked[1][:4] == ["tool", "run", "twine", "check"]
+
+    def _fail_build(args: Sequence[str], _root: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(list(args), 2, stdout="", stderr="cargo failed")
+
+    with pytest.raises(RuntimeError, match="maturin build failed"):
+        build_macos_wheel(
+            out_dir=tmp_path / "empty",
+            root=tmp_path,
+            platform_name="darwin",
+            runner=_fail_build,
+        )
+
+    def _no_wheel(args: Sequence[str], _root: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(list(args), 0, stdout="", stderr="")
+
+    with pytest.raises(RuntimeError, match="No macOS arm64 wheel found"):
+        build_macos_wheel(
+            out_dir=tmp_path / "empty2",
+            root=tmp_path,
+            platform_name="darwin",
+            runner=_no_wheel,
+        )
+
+    def _fail_twine(args: Sequence[str], _root: Path) -> subprocess.CompletedProcess[str]:
+        if "twine" in args:
+            return subprocess.CompletedProcess(list(args), 1, stdout="", stderr="bad metadata")
+        return subprocess.CompletedProcess(list(args), 0, stdout="", stderr="")
+
+    with pytest.raises(RuntimeError, match="twine check failed"):
+        build_macos_wheel(
+            out_dir=out_dir,
+            root=tmp_path,
+            platform_name="darwin",
+            runner=_fail_twine,
+        )
