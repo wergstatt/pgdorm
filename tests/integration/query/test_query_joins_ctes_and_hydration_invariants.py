@@ -67,9 +67,7 @@ async def test_aliased_expression_comparison_evaluates_expression_not_table_colu
     rows = await dorm_seeded.pool.all(
         pg.select(Room).columns(Room.room_id, doubled).where(doubled > 5000)
     )
-    compiled_ref = pg.compile(
-        pg.select(Room).join(Dormitory).where(Room.dormitory_id == 1)
-    )
+    compiled_ref = pg.compile(pg.select(Room).join(Dormitory).where(Room.dormitory_id == 1))
     assert len(rows) == expected_count
     assert "room.dormitory_id = $1" in compiled_ref.sql
 

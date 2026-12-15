@@ -131,13 +131,18 @@ def table_present_cols(table: type[Table], instances: Sequence[Table]) -> frozen
     )
 
 
+def col_belongs_to_table(table: type[Table], col: ColBase) -> bool:
+    orig = table.__pg_columns__.get(col.name)
+    return orig is not None and (orig is col or col.owner is orig.owner)
+
+
 def merge_assignments(
     table: type[Table], assignments: Sequence[Assign], target_map: dict[str, UpdateValue]
 ) -> set[str]:
     explicit: set[str] = set()
     for item in assignments:
         col = item.column
-        if table.__pg_columns__.get(col.name) is not col:
+        if not col_belongs_to_table(table, col):
             raise QueryBuildError(
                 f"Column {col.owner.__name__}.{col.name} does not belong to {table.__name__}"
             )

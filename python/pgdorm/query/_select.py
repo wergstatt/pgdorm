@@ -51,7 +51,7 @@ from pgdorm.query._select_cols import (
     ReadQuery,
     ResultRow,
     SelectedCols,
-    _and_pred,
+    _and_preds,
     row_model_fields,
 )
 from pgdorm.query._temporal_joins import JoinSugarMixin
@@ -223,8 +223,9 @@ class SelectClausesMixin(JoinSugarMixin):
                     assert_never(it)
         return replace(self, _group_by=(*self._group_by, *specs))
 
-    def having(self, predicate: Expr[bool]) -> Self:
-        return replace(self, _having=_and_pred(self._having, predicate))
+    def having(self, *predicates: Expr[bool] | None) -> Self:
+        nxt = _and_preds(self._having, predicates)
+        return self if nxt is self._having else replace(self, _having=nxt)
 
     def allow_seq_scan(self, *, reason: str) -> Self:
         if not reason.strip():

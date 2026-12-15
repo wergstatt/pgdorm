@@ -116,100 +116,165 @@ def test_temporal_unique_requires_range_trailing_column() -> None:
                 return (pg.TemporalUnique(cls.room_id, cls.stay_on),)
 
 
+def _sti_root_ns(pk_col: str, disc_cls: type[pg.TypeTable], disc_ann: object) -> dict[str, object]:
+    disc_col = f"{disc_cls.__pg_table__}_id"
+    return {
+        "__annotations__": {pk_col: pg.Col[int], disc_col: disc_ann},
+        pk_col: pg.pk(),
+        disc_col: pg.discriminator(disc_cls),
+    }
+
+
 def test_sti_variant_rejects_unsupported_constraints_and_column_attributes() -> None:
     # STI variant TemporalUnique
     with pytest.raises(pg.SchemaLintError, match="cannot declare TemporalUnique"):
-
-        class StiTempRoot(pg.Table, schema="public"):
-            sti_temp_root_id: pg.Col[int] = pg.pk()
-            task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
-
-        class StiTempVar(StiTempRoot, variant=TaskKindType.CLEANING):
-            room_id: pg.Col[int]
-            during: pg.Col[pg.Range[date]]
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.TemporalUnique(cls.room_id, cls.during),)
+        type(
+            "StiTempVar",
+            (
+                type(
+                    "StiTempRoot",
+                    (pg.Table,),
+                    _sti_root_ns("sti_temp_root_id", TaskKindType, pg.Col[TaskKindType]),
+                    schema="public",
+                ),
+            ),
+            {
+                "__annotations__": {"room_id": pg.Col[int], "during": pg.Col[pg.Range[date]]},
+                "__constraints__": classmethod(
+                    lambda cls: (pg.TemporalUnique(cls.room_id, cls.during),)
+                ),
+            },
+            variant=TaskKindType.CLEANING,
+        )
 
     # STI variant PartitionBy
     with pytest.raises(pg.SchemaLintError, match="cannot declare PartitionBy"):
-
-        class StiPartRoot(pg.Table, schema="public"):
-            sti_part_root_id: pg.Col[int] = pg.pk()
-            task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
-
-        class StiPartVar(StiPartRoot, variant=TaskKindType.CLEANING):
-            bucket: pg.Col[int]
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.PartitionBy.hash(cls.bucket),)
+        type(
+            "StiPartVar",
+            (
+                type(
+                    "StiPartRoot",
+                    (pg.Table,),
+                    _sti_root_ns("sti_part_root_id", TaskKindType, pg.Col[TaskKindType]),
+                    schema="public",
+                ),
+            ),
+            {
+                "__annotations__": {"bucket": pg.Col[int]},
+                "__constraints__": classmethod(lambda cls: (pg.PartitionBy.hash(cls.bucket),)),
+            },
+            variant=TaskKindType.CLEANING,
+        )
 
     # STI variant pg.generated()
     with pytest.raises(pg.SchemaLintError, match=r"cannot use pg\.generated"):
-
-        class StiGenRoot(pg.Table, schema="public"):
-            sti_gen_root_id: pg.Col[int] = pg.pk()
-            task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
-
-        class StiGenVar(StiGenRoot, variant=TaskKindType.CLEANING):
-            raw_val: pg.Col[str]
-            derived: pg.Col[str] = pg.generated()
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.derived, cls.raw_val),)
+        type(
+            "StiGenVar",
+            (
+                type(
+                    "StiGenRoot",
+                    (pg.Table,),
+                    _sti_root_ns("sti_gen_root_id", TaskKindType, pg.Col[TaskKindType]),
+                    schema="public",
+                ),
+            ),
+            {
+                "__annotations__": {"raw_val": pg.Col[str], "derived": pg.Col[str]},
+                "derived": pg.generated(),
+                "__generated__": classmethod(lambda cls: (pg.Generated(cls.derived, cls.raw_val),)),
+            },
+            variant=TaskKindType.CLEANING,
+        )
 
     # STI variant pg.created_at() / stamp
     with pytest.raises(pg.SchemaLintError, match=r"cannot use pg\.created_at"):
-
-        class StiStampRoot(pg.Table, schema="public"):
-            sti_stamp_root_id: pg.Col[int] = pg.pk()
-            task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
-
-        class StiStampVar(StiStampRoot, variant=TaskKindType.CLEANING):
-            stamped_at: pg.Col[datetime] = pg.created_at()
+        type(
+            "StiStampVar",
+            (
+                type(
+                    "StiStampRoot",
+                    (pg.Table,),
+                    _sti_root_ns("sti_stamp_root_id", TaskKindType, pg.Col[TaskKindType]),
+                    schema="public",
+                ),
+            ),
+            {
+                "__annotations__": {"stamped_at": pg.Col[datetime]},
+                "stamped_at": pg.created_at(),
+            },
+            variant=TaskKindType.CLEANING,
+        )
 
     # STI variant server-side default_sql
     with pytest.raises(pg.SchemaLintError, match="cannot declare server-side SQL default"):
-
-        class StiDefSqlRoot(pg.Table, schema="public"):
-            sti_def_sql_root_id: pg.Col[int] = pg.pk()
-            task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
-
-        class StiDefSqlVar(StiDefSqlRoot, variant=TaskKindType.CLEANING):
-            logged_at: pg.Col[datetime] = pg.col(default=pg.now())
+        type(
+            "StiDefSqlVar",
+            (
+                type(
+                    "StiDefSqlRoot",
+                    (pg.Table,),
+                    _sti_root_ns("sti_def_sql_root_id", TaskKindType, pg.Col[TaskKindType]),
+                    schema="public",
+                ),
+            ),
+            {
+                "__annotations__": {"logged_at": pg.Col[datetime]},
+                "logged_at": pg.col(default=pg.now()),
+            },
+            variant=TaskKindType.CLEANING,
+        )
 
     # STI variant conflicting secret=
     with pytest.raises(pg.SchemaLintError, match="conflicting secret="):
-
-        class StiSecRoot(pg.Table, schema="public"):
-            sti_sec_root_id: pg.Col[int] = pg.pk()
-            booking_channel_type_id: pg.Col[BookingChannelType] = pg.discriminator(
-                BookingChannelType
-            )
-
-        class StiSecA(StiSecRoot, variant=BookingChannelType.DIRECT):
-            token: pg.Col[str] = pg.col(secret=True)
-
-        class StiSecB(StiSecRoot, variant=BookingChannelType.HERD_OTA):
-            token: pg.Col[str]
+        (
+            type(
+                "StiSecA",
+                (
+                    sec_root := type(
+                        "StiSecRoot",
+                        (pg.Table,),
+                        _sti_root_ns(
+                            "sti_sec_root_id", BookingChannelType, pg.Col[BookingChannelType]
+                        ),
+                        schema="public",
+                    ),
+                ),
+                {"__annotations__": {"token": pg.Col[str]}, "token": pg.col(secret=True)},
+                variant=BookingChannelType.DIRECT,
+            ),
+            type(
+                "StiSecB",
+                (sec_root,),
+                {"__annotations__": {"token": pg.Col[str]}},
+                variant=BookingChannelType.HERD_OTA,
+            ),
+        )
 
     # STI variant conflicting index=
     with pytest.raises(pg.SchemaLintError, match="conflicting index="):
-
-        class StiIdxRoot(pg.Table, schema="public"):
-            sti_idx_root_id: pg.Col[int] = pg.pk()
-            booking_channel_type_id: pg.Col[BookingChannelType] = pg.discriminator(
-                BookingChannelType
-            )
-
-        class StiIdxA(StiIdxRoot, variant=BookingChannelType.DIRECT):
-            tag_code: pg.Col[str] = pg.col(index=True)
-
-        class StiIdxB(StiIdxRoot, variant=BookingChannelType.HERD_OTA):
-            tag_code: pg.Col[str]
+        (
+            type(
+                "StiIdxA",
+                (
+                    idx_root := type(
+                        "StiIdxRoot",
+                        (pg.Table,),
+                        _sti_root_ns(
+                            "sti_idx_root_id", BookingChannelType, pg.Col[BookingChannelType]
+                        ),
+                        schema="public",
+                    ),
+                ),
+                {"__annotations__": {"tag_code": pg.Col[str]}, "tag_code": pg.col(index=True)},
+                variant=BookingChannelType.DIRECT,
+            ),
+            type(
+                "StiIdxB",
+                (idx_root,),
+                {"__annotations__": {"tag_code": pg.Col[str]}},
+                variant=BookingChannelType.HERD_OTA,
+            ),
+        )
 
 
 def test_setting_descriptor_validation_encode_and_current() -> None:
@@ -266,7 +331,7 @@ def test_setting_descriptor_validation_encode_and_current() -> None:
     # Unsupported value_type
     with pytest.raises(TypeError, match="requires a supported Python type"):
         Setting(name="app.bad", value_type="str")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(TypeError, match="Unsupported pg.setting"):
+    with pytest.raises(TypeError, match=r"Unsupported pg\.setting"):
         Setting(name="app.bad", value_type=float)
 
     # `.current()` SQL & DDL compilation
@@ -280,7 +345,9 @@ def test_setting_descriptor_validation_encode_and_current() -> None:
     assert "nullif" not in c_int.sql
 
     c_int_req = s_int.current(missing_ok=False)
-    assert c_int_req._rust.to_ddl_sql() == "cast(current_setting('app.dormitory_id', FALSE) AS BIGINT)"
+    assert (
+        c_int_req._rust.to_ddl_sql() == "cast(current_setting('app.dormitory_id', FALSE) AS BIGINT)"
+    )
 
     c_int_empty = s_int.current(empty_as_null=True)
     assert (

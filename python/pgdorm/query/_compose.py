@@ -4,7 +4,7 @@ from typing import ClassVar, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import SearchOrder, SetOpKind, _require_enum
-from pgdorm.model import Col, ColBase, NamedExpr, PgValue, QueryBuildError, Table
+from pgdorm.model import Col, ColBase, NamedExpr, NamedExprBase, PgValue, QueryBuildError, Table
 from pgdorm.query._select import ReadQuery, ResultRow, Select, row_model_fields
 from pgdorm.query._select_cols import (
     Executable,
@@ -17,7 +17,7 @@ from pgdorm.query._select_cols import (
     resolve_projected_col_ref,
 )
 
-type CteKeyArg = ColBase | NamedExpr | str
+type CteKeyArg = ColBase | NamedExprBase | str
 
 
 class _CteColMixin:
@@ -27,9 +27,7 @@ class _CteColMixin:
     _projected_cols: frozendict[str, str | None]
 
     def __getitem__[T](self, key: Col[T] | NamedExpr[T]) -> NamedExpr[T]:
-        return resolve_projected_col_ref(
-            f"CTE {self.name!r}", self.name, self._projected_cols, key
-        )
+        return resolve_projected_col_ref(f"CTE {self.name!r}", self.name, self._projected_cols, key)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -121,11 +119,13 @@ def _extract_write_projected_cols(
     for ref in inner._returning:
         if ref.kind == "expr":
             out.append((ref.alias, ref.pg_type))
-        elif ref.kind == "merge_action":
-            out.append((ref.alias or "merge_action", "text"))
         else:
             col_desc = tbl.__pg_columns__.get(ref.column)
-            pg_ty = col_desc.pg_type if col_desc is not None else ("xid" if ref.column == "xmin" else None)
+            pg_ty = (
+                col_desc.pg_type
+                if col_desc is not None
+                else ("xid" if ref.column == "xmin" else None)
+            )
             out.append((ref.alias or ref.column, pg_ty))
     return out
 

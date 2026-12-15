@@ -1,6 +1,6 @@
 import dataclasses
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Literal, Self, cast, overload
@@ -58,6 +58,12 @@ class Executable[RetT]:
 
     def when[R](self, cond: bool, fn: Callable[[Self], R]) -> Self | R:
         return fn(self) if cond else self
+
+    def fold[V](self, items: Iterable[V], fn: Callable[[Self, V], Self]) -> Self:
+        acc = self
+        for item in items:
+            acc = fn(acc, item)
+        return acc
 
 
 class ReadQuery[RetT](Executable[RetT]):
@@ -322,6 +328,8 @@ def normalize_returning(
     table: type[Table],
     targets: tuple[ReturningTarget, ...],
 ) -> tuple[bool, tuple[ReturningRefBase, ...]]:
+    if not targets:
+        raise QueryBuildError("returning(...) requires a Table or at least one column/expression")
     if len(targets) == 1 and targets[0] is table:
         cols: list[ReturningRefBase] = [
             ReturningRef(kind="col", column=name) for name in table.__pg_column_order__
@@ -399,26 +407,24 @@ def _pg_type_family(pg_type: str) -> str:
 def extract_select_projected_cols(
     source: FromSource, projection: object
 ) -> list[tuple[str | None, str | None]]:
-    match projection:
-        case AllTableCols():
-            match source:
-                case TableSource(table=tbl):
-                    cols: list[tuple[str | None, str | None]] = [
-                        (name, tbl.__pg_columns__[name].pg_type) for name in tbl.__pg_column_order__
-                    ]
-                    if tbl.__pg_optimistic_lock__:
-                        cols.append(("xmin", "xid"))
-                    return cols
-                case UnnestSource(columns=ucols):
-                    return [(name, None) for name in ucols]
-                case _:
-                    return []
-        case SelectedCols(cols=pcols, pg_types=ptypes):
-            return [(name, ty) for (_, name), ty in zip(pcols, ptypes, strict=True)]
-        case SelectedExprs(meta=meta):
-            return list(meta)
-        case _:
-            return []
+    if isinstance(projection, AllTableCols):
+        if isinstance(source, TableSource):
+            tbl = source.table
+            cols: list[tuple[str | None, str | None]] = [
+                (name, tbl.__pg_columns__[name].pg_type) for name in tbl.__pg_column_order__
+            ]
+            if tbl.__pg_optimistic_lock__:
+                cols.append(("xmin", "xid"))
+            return cols
+        if isinstance(source, UnnestSource):
+            return [(name, None) for name in source.columns]
+        return []
+    if isinstance(projection, SelectedCols):
+        return [
+            (name, ty) for (_, name), ty in zip(projection.cols, projection.pg_types, strict=True)
+        ]
+    assert isinstance(projection, SelectedExprs)
+    return list(projection.meta)
 
 
 def build_projected_cols_map(

@@ -63,6 +63,10 @@ def _validate_include_args(
         raise QueryBuildError(
             f"Select.include(..., limit=...) requires a non-negative integer, got {opts.limit!r}"
         )
+    if opts.limit is not None and not _normalize_include_order(opts.order_by):
+        raise QueryBuildError(
+            "Select.include(..., limit=...) requires explicit order_by=... for deterministic rows"
+        )
     if opts.through is not None and opts.on is not None:
         raise QueryBuildError("Select.include(...) cannot combine through= with on=")
     child_base, tbl_alias = unwrap_table_alias(child_table)

@@ -1,5 +1,5 @@
 from dataclasses import dataclass, replace
-from typing import assert_never
+from typing import assert_never, overload
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr
 from pgdorm.enums import JoinKind, SetOpKind
@@ -94,7 +94,7 @@ def _resolve_partition_bounds(
 ) -> tuple[str | None, bool]:
     if bounds is not None:
         if for_values is not None or default:
-            raise ValueError(
+            raise QueryBuildError(
                 f"{op_name}() accepts either `bounds=...` or `for_values=`/`default=True`, not both"
             )
         parent_part = parent.__pg_partition_by__
@@ -450,6 +450,28 @@ def _resolve_select_source(
             assert_never(stmt._source)
 
 
+def _resolve_all_table_cols(
+    stmt: Select[object],
+    tbl: AnyTable | None,
+    table_alias: str | None,
+) -> list[tuple[str | None, str]]:
+    source = stmt._source
+    if isinstance(source, CteSource):
+        raise QueryBuildError(
+            f"pg.select({source.name}) requires .columns({source.name}[...], ...) "
+            "to specify the projected CTE columns."
+        )
+    if isinstance(source, UnnestSource):
+        return [(source.alias, c) for c in source.columns]
+    if tbl is None:
+        return []
+    qual = table_alias or tbl.__pg_table__
+    cols: list[tuple[str | None, str]] = [(qual, c) for c in tbl.__pg_column_order__]
+    if tbl.__pg_optimistic_lock__:
+        cols.append((qual, "xmin"))
+    return cols
+
+
 def _resolve_projection(
     stmt: Select[object],
     tbl: AnyTable | None,
@@ -459,21 +481,7 @@ def _resolve_projection(
 ) -> tuple[list[tuple[str | None, str]], list[tuple[RustExpr, str | None]] | None]:
     match stmt._projection:
         case AllTableCols():
-            if isinstance(stmt._source, CteSource):
-                name = stmt._source.name
-                raise QueryBuildError(
-                    f"pg.select({name}) requires .columns({name}[...], ...) "
-                    "to specify the projected CTE columns."
-                )
-            if isinstance(stmt._source, UnnestSource):
-                return [(stmt._source.alias, c) for c in stmt._source.columns], None
-            qual = table_alias or tbl.__pg_table__ if tbl is not None else None
-            cols: list[tuple[str | None, str]] = (
-                [(qual, c) for c in tbl.__pg_column_order__] if tbl is not None else []
-            )
-            if tbl is not None and tbl.__pg_optimistic_lock__:
-                cols.append((table_alias or tbl.__pg_table__, "xmin"))
-            return cols, None
+            return _resolve_all_table_cols(stmt, tbl, table_alias), None
         case SelectedCols(cols=proj_cols):
             return list(proj_cols), None
         case SelectedExprs(exprs=proj_exprs, subqueries=proj_subs, raw_items=raw_items):
@@ -500,6 +508,10 @@ def compile_table_select(
 
 
 def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> RustCompiledQuery:
+    if stmt._includes and stmt._into is None:
+        raise QueryBuildError(
+            "Select.include(...) requires .into(RowModel) to project and hydrate nested collections"
+        )
     _check_join_lint(stmt)
 
     use_user_filters = stmt._unfiltered_reason is None
@@ -534,7 +546,9 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
             table=table_name,
             columns=cols,
             joins=joins_spec,
-            filter=eff_filter._rust_for_search_path(search_path) if eff_filter is not None else None,
+            filter=eff_filter._rust_for_search_path(search_path)
+            if eff_filter is not None
+            else None,
             order_by=stmt._order_by or None,
             limit=stmt._limit,
             offset=stmt._offset,
@@ -553,12 +567,6 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
     )
 
 
-class ScalarExpr[T](_SubqueryCarrierExpr[T, Select[object]]):
-    """Typed scalar subquery expression usable in queries."""
-
-    __slots__ = ()
-
-
 def exists[RetT](sub: Select[RetT]) -> Expr[bool]:
     return _SubqueryCarrierExpr(
         RustExpr.exists(compile_select(sub, search_path=None), False),
@@ -575,25 +583,25 @@ def not_exists[RetT](sub: Select[RetT]) -> Expr[bool]:
     )
 
 
-def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr[PgValue]:
-    return _SubqueryCarrierExpr(
-        RustExpr.scalar_subquery(compile_select(sub, search_path=None)),
-        subqueries=(sub,),
-        recompile=lambda sp: RustExpr.scalar_subquery(compile_select(sub, search_path=sp)),
-        pg_type=pg_type,
-    )
+@overload
+def subquery[T: PgValue](
+    sub: Select[tuple[T]], *, pg_type: str | None = None
+) -> Expr[T | None]: ...
 
 
-def scalar[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> ScalarExpr[PgValue]:
+@overload
+def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr[PgValue]: ...
+
+
+def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> ExprBase:
     if not isinstance(sub, Select):
-        raise TypeError(f"pg.scalar() requires a Select query, got {type(sub).__name__}")
-    if (
-        pg_type is None
-        and isinstance(sub._projection, SelectedCols)
-        and len(sub._projection.pg_types) == 1
-    ):
-        pg_type = sub._projection.pg_types[0]
-    return ScalarExpr(
+        raise TypeError(f"pg.subquery() requires a Select query, got {type(sub).__name__}")
+    if pg_type is None:
+        if isinstance(sub._projection, SelectedCols) and len(sub._projection.pg_types) == 1:
+            pg_type = sub._projection.pg_types[0]
+        elif isinstance(sub._projection, SelectedExprs) and len(sub._projection.meta) == 1:
+            pg_type = sub._projection.meta[0][1]
+    return _SubqueryCarrierExpr(
         RustExpr.scalar_subquery(compile_select(sub, search_path=None)),
         subqueries=(sub,),
         recompile=lambda sp: RustExpr.scalar_subquery(compile_select(sub, search_path=sp)),

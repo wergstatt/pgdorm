@@ -117,7 +117,7 @@ class LintReport:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LintLimits:
     ffi_call_arity: int = 8
-    typing_casts: int = 18
+    typing_casts: int = 15
 
 
 def load_lint_limits(root: Path = REPO_ROOT) -> LintLimits:
@@ -128,7 +128,7 @@ def load_lint_limits(root: Path = REPO_ROOT) -> LintLimits:
     lim = data.get("limits", {})
     return LintLimits(
         ffi_call_arity=int(lim.get("ffi_call_arity", 8)),
-        typing_casts=int(lim.get("typing_casts", 18)),
+        typing_casts=int(lim.get("typing_casts", 15)),
     )
 
 
@@ -816,5 +816,31 @@ def check_no_json_table_columns(tree: ast.Module, rel: str, out: list[LintIssue]
                     path=rel,
                     line=node.lineno,
                     message=f"JSON/JSONB table column type {bad!r} is forbidden",
+                )
+            )
+
+
+def _is_bare_value_error_raise(node: ast.Raise) -> bool:
+    exc = node.exc
+    if isinstance(exc, ast.Name) and exc.id == "ValueError":
+        return True
+    return (
+        isinstance(exc, ast.Call) and isinstance(exc.func, ast.Name) and exc.func.id == "ValueError"
+    )
+
+
+def check_no_compile_value_error(tree: ast.AST, rel: str, out: list[LintIssue]) -> None:
+    if not (rel.startswith("python/pgdorm/query/_compile") and rel.endswith(".py")):
+        return
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Raise) and _is_bare_value_error_raise(node):
+            out.append(
+                LintIssue(
+                    rule="no-compile-value-error",
+                    path=rel,
+                    line=node.lineno,
+                    message=(
+                        "raise QueryBuildError instead of bare ValueError in query/_compile*.py"
+                    ),
                 )
             )

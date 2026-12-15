@@ -286,9 +286,9 @@ def _validate_stage_args(
 ) -> None:
     _require_enum(pool_mode, PoolMode, param="pool_mode")
     if table.__pg_temp_mode__ is None:
-        raise ValueError(f"{table.__name__} must be declared with `temp=True` to use stage()")
+        raise QueryBuildError(f"{table.__name__} must be declared with `temp=True` to use stage()")
     if pool_mode is PoolMode.TRANSACTION and table.__pg_temp_mode__ is OnCommit.DELETE_ROWS:
-        raise ValueError(
+        raise QueryBuildError(
             f"{table.__name__} uses `on_commit=OnCommit.DELETE_ROWS`, which is incompatible with "
             "pool_mode=PoolMode.TRANSACTION (PgBouncer can swap backend connections between "
             "transactions). Declare the staging table with `on_commit=OnCommit.DROP` instead."
@@ -303,11 +303,13 @@ def _normalize_lock_timeout(timeout: str | timedelta) -> str:
     if isinstance(timeout, timedelta):
         ms = int(timeout.total_seconds() * 1000)
         if ms <= 0:
-            raise ValueError("Transaction.lock(timeout=...) must be > 0ms")
+            raise QueryBuildError("Transaction.lock(timeout=...) must be > 0ms")
         return f"{ms}ms"
     text = timeout.strip()
     if not text:
-        raise ValueError("Transaction.lock(timeout=...) must be a non-empty PostgreSQL duration")
+        raise QueryBuildError(
+            "Transaction.lock(timeout=...) must be a non-empty PostgreSQL duration"
+        )
     return text
 
 
@@ -315,7 +317,7 @@ def _resolve_lock_targets(
     tables: Sequence[type[Table]], search_path: str | None
 ) -> list[tuple[str | None, str]]:
     if not tables:
-        raise ValueError("Transaction.lock() requires at least one pg.Table class")
+        raise QueryBuildError("Transaction.lock() requires at least one pg.Table class")
     targets: list[tuple[str | None, str]] = []
     for tbl in tables:
         if not (isinstance(tbl, type) and issubclass(tbl, Table)) or tbl.__pg_abstract__:
@@ -342,14 +344,14 @@ def compile_lock_table_batch(
     _require_enum(mode, TableLockMode, param="mode")
     targets = _resolve_lock_targets(tables, search_path)
     if timeout is not None and nowait:
-        raise ValueError("Transaction.lock() cannot combine timeout= with nowait=True")
+        raise QueryBuildError("Transaction.lock() cannot combine timeout= with nowait=True")
     if timeout is None and not nowait:
-        raise ValueError(
+        raise QueryBuildError(
             "Transaction.lock() requires either timeout=... or nowait=True "
             "(unbounded lock waits are disallowed)"
         )
     if mode is TableLockMode.ACCESS_EXCLUSIVE and (reason is None or not reason.strip()):
-        raise ValueError(
+        raise QueryBuildError(
             "TableLockMode.ACCESS_EXCLUSIVE requires a non-empty reason=... explaining why "
             "blocking all readers and writers is necessary"
         )
