@@ -132,7 +132,7 @@ async def connect_primary_and_replica(
 
 ## 4. App Testing (`conftest.py`)
 
-For a copy-paste per-test `t_<hex>` schema isolation `conftest.py` (zero mocks, parallel-safe under `pytest-xdist`), see **[Chapter 20 — Moby's Test Lab](../story/20_testing_your_app.md#1-per-test-schema-isolation-in-one-container)**.
+For a copy-paste per-test `t_<hex>` schema isolation `conftest.py` (zero mocks, parallel-safe under `pytest-xdist`), see **[Chapter 20 — Testing Your App](../story/20_testing_your_app.md#1-per-test-schema-isolation-in-one-container)**.
 
 ---
 
@@ -145,9 +145,11 @@ For a copy-paste per-test `t_<hex>` schema isolation `conftest.py` (zero mocks, 
 | Standard PostgreSQL SQL (`SELECT`, joins, CTEs, `WITH RECURSIVE`, `LATERAL`, windows, `ROLLUP`/`CUBE`, `MERGE`, `RETURNING OLD/NEW`) | **Yes** | Typed query builders (see [Field Note 6](../story/field_notes_search_json_and_dml.md)) |
 | Extension functions (`pg_trgm` `similarity()`, `postgis` `ST_DWithin()`, `pgcrypto`, etc.) | **Yes** | `pg.func("similarity", Guest.full_name, term, returns=float)` |
 | Extension column types (`citext`, `ltree`, `vector(384)`, `geometry`, custom `DOMAIN`s) | **Yes** | `Annotated[str, pg.CustomType(pg_type="...")]` + `pgm.CreateExtension(name="...")` |
-| Custom infix extension operators not built into `Col` (e.g. `<->` vector distance, `%` trigram) | **Function form** | Call the underlying PostgreSQL function via `pg.func(...)` (e.g., `cosine_distance(...)`, `word_similarity(...)`) |
-| Multi-dimensional PostgreSQL arrays (`int[][]`) | **No** | 1-D `list[T]` only; model 2-D grids as a child table or a JSONB `Col[dict[str, object]]` column |
-| Legacy `INHERITS` / Foreign Tables (`FDW`) / Stored-procedure `CALL` | **No** | Keep unmanaged in PostgreSQL or use a dedicated driver for those specific routines |
+| Custom infix extension operators not built into `Col` (e.g. `pgvector` `<->` / `<=>`, PostGIS `&&`, `pg_trgm` `%`) | **No (sidecar)** | PostgreSQL GiST/GIN/HNSW operator classes require infix operators — calling an underlying function via `pg.func(...)` bypasses the index. Run those queries on a dedicated sidecar `psycopg` pool |
+| Multi-dimensional PostgreSQL arrays (`int[][]`) & `JSONB` table columns | **No** | 1-D `list[T]` only; `pgdorm` forbids `JSONB`/`JSON` table columns (`SchemaLintError`) — model structured attributes as normalized columns or child tables |
+| Legacy `INHERITS` / Foreign Tables (`FDW`) / Stored-procedure `CALL` | **No** | Keep unmanaged in PostgreSQL or use a dedicated `psycopg` pool for those specific routines |
+
+For a full, candid breakdown of architectural boundaries and workloads where another tool is a better fit, see **[When NOT to Use `pgdorm` & Known Limitations](when-not-to-use.md)**.
 
 <!-- dorm:nav -->
 ---
