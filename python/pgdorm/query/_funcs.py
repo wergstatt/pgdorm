@@ -12,6 +12,7 @@ from pgdorm.model import (
     ExprArg,
     ExprBase,
     JsonValue,
+    OrderByArg,
     OrderSpec,
     PgValue,
     QueryBuildError,
@@ -190,10 +191,12 @@ def last_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
     return make_func_expr("last_value", [col], pg_type=_col_pg_type(col))
 
 
-def _normalize_order_by(
-    order_by: OrderSpec | ColBase | Sequence[OrderSpec | ColBase],
-) -> tuple[OrderSpec, ...]:
-    items = (order_by,) if isinstance(order_by, (OrderSpec, ColBase)) else tuple(order_by)
+def _normalize_order_by(order_by: OrderByArg) -> tuple[OrderSpec, ...]:
+    items = (
+        tuple(order_by)
+        if isinstance(order_by, Sequence) and not isinstance(order_by, (OrderSpec, ExprBase))
+        else (order_by,)
+    )
     return tuple(o if isinstance(o, OrderSpec) else o.asc() for o in items)
 
 
@@ -201,7 +204,7 @@ def array_agg[T: PgValue](
     expr: ValueExpr[T],
     *,
     distinct: bool = False,
-    order_by: Sequence[OrderSpec] = (),
+    order_by: OrderByArg = (),
     filter: Expr[bool] | None = None,
 ) -> Expr[list[T] | None]:
     """Emit PostgreSQL `array_agg([DISTINCT] expr [ORDER BY ...]) [FILTER (WHERE ...)]`."""
@@ -212,7 +215,7 @@ def array_agg[T: PgValue](
         pg_type=f"{in_ty}[]" if in_ty is not None else None,
         distinct=distinct,
         filter_expr=filter,
-        agg_order_by=order_by,
+        agg_order_by=_normalize_order_by(order_by),
     )
 
 
@@ -221,7 +224,7 @@ def string_agg(
     sep: str | ValueExpr[str],
     *,
     distinct: bool = False,
-    order_by: Sequence[OrderSpec] = (),
+    order_by: OrderByArg = (),
     filter: Expr[bool] | None = None,
 ) -> Expr[str | None]:
     """Emit PostgreSQL `string_agg([DISTINCT] expr, sep [ORDER BY ...]) [FILTER (WHERE ...)]`."""
@@ -231,7 +234,7 @@ def string_agg(
         pg_type="text",
         distinct=distinct,
         filter_expr=filter,
-        agg_order_by=order_by,
+        agg_order_by=_normalize_order_by(order_by),
     )
 
 
@@ -239,7 +242,7 @@ def jsonb_agg(
     expr: ExprArg,
     *,
     distinct: bool = False,
-    order_by: Sequence[OrderSpec] = (),
+    order_by: OrderByArg = (),
     filter: Expr[bool] | None = None,
 ) -> Expr[JsonValue | None]:
     """Emit PostgreSQL `jsonb_agg([DISTINCT] expr [ORDER BY ...]) [FILTER (WHERE ...)]`."""
@@ -249,7 +252,7 @@ def jsonb_agg(
         pg_type="jsonb",
         distinct=distinct,
         filter_expr=filter,
-        agg_order_by=order_by,
+        agg_order_by=_normalize_order_by(order_by),
     )
 
 
@@ -274,7 +277,7 @@ def _percentile_arg(fraction: float | ValueExpr[float]) -> ExprArg:
 def percentile_cont(
     fraction: float | ValueExpr[float],
     *,
-    order_by: OrderSpec | ColBase | Sequence[OrderSpec | ColBase],
+    order_by: OrderByArg,
 ) -> Expr[float | None]:
     """Emit PostgreSQL `percentile_cont(fraction) WITHIN GROUP (ORDER BY ...)`."""
     return make_func_expr(
@@ -288,7 +291,7 @@ def percentile_cont(
 def percentile_disc[T: PgValue](
     fraction: float | ValueExpr[float],
     *,
-    order_by: OrderSpec | ColBase | Sequence[OrderSpec | ColBase],
+    order_by: OrderByArg,
 ) -> Expr[T | None]:
     """Emit PostgreSQL `percentile_disc(fraction) WITHIN GROUP (ORDER BY ...)`."""
     return make_func_expr(

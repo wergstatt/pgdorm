@@ -130,7 +130,9 @@ _REG_ALIAS = Region.alias("rg")
             id="join-aliased-via-fk",
         ),
         pytest.param(
-            pg.select(Region).join_cte(_CTE_REGION, _CTE_REGION[Region.region_id], Region.region_id),
+            pg.select(Region).join_cte(
+                _CTE_REGION, _CTE_REGION[Region.region_id], Region.region_id
+            ),
             "WITH c_region AS (\n"
             "  SELECT region_id, code, name, parent_region_id\n"
             "  FROM core.region\n"

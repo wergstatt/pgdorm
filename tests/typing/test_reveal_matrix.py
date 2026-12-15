@@ -11,11 +11,14 @@ from tests.test_support.dorm import (
     Booking,
     BookingGuest,
     BookingStatusType,
+    CleaningTask,
     Dormitory,
     Guest,
+    LoyaltyTierType,
     Payment,
     Room,
     RoomAssignment,
+    Task,
 )
 
 
@@ -334,6 +337,63 @@ def check_positive_type_reveals(
     assert_type(pg.to_svg_erd(reg_a, Booking, focus=(Guest,)), str)
     cfg = pg.PoolConfig(acquire_timeout=15.0, prepare_threshold=2, application_name="dorm")
     assert_type(cfg, pg.PoolConfig)
+
+    # Typed settings, unified subquery, row/DTO insert/update, casts, fold, ordering, STI Assign
+    tenant_setting = pg.setting("app.tenant_id", int)
+    assert_type(tenant_setting.current(), pg.Expr[int | None])
+    assert_type(tenant_setting.current(missing_ok=False), pg.Expr[int])
+    assert_type(tenant_setting.encode(42), str)
+
+    sub_q = pg.select(Guest).columns(Guest.peanut_points).limit(1)
+    assert_type(pg.subquery(sub_q), pg.Expr[int | None])
+
+    assert_type(pg.insert(g_row), pgt.Insert[Guest])
+    assert_type(
+        pg.insert(pg.Create(Guest, first_name="Kofi", last_name="Dumbo", email="kofi@dorm.test")),
+        pgt.Insert[Guest],
+    )
+    assert_type(
+        pg.update(pg.Patch(Guest, first_name="Amina")).where(Guest.guest_id == 1),
+        pgt.Update[Guest],
+    )
+    assert_type(Guest.peanut_points.cast(Decimal), pg.Expr[Decimal])
+    assert_type(pg.cast(42, str), pg.Expr[str])
+
+    def _add_min_points(q: pgt.Select[Guest], v: int) -> pgt.Select[Guest]:
+        return q.where(Guest.peanut_points >= v)
+
+    assert_type(pg.select(Guest).fold((1, 2), _add_min_points), pgt.Select[Guest])
+    assert_type(
+        pg.select(Guest)
+        .group_by(Guest.loyalty_tier_type_id)
+        .having(None, pg.count() > 0)
+        .columns(Guest.loyalty_tier_type_id),
+        pgt.Select[tuple[LoyaltyTierType]],
+    )
+    assert_type(
+        pg.row_number().over(partition_by=Guest.loyalty_tier_type_id, order_by=Guest.peanut_points),
+        pg.Expr[int],
+    )
+    assert_type(
+        pg.array_agg(Guest.guest_id, order_by=Guest.guest_id),
+        pg.Expr[list[int] | None],
+    )
+    assert_type(
+        pg.string_agg(Guest.first_name, ",", order_by=Guest.first_name),
+        pg.Expr[str | None],
+    )
+    assert_type(
+        pg.insert(Guest)
+        .values(g_row)
+        .on_conflict_do_update(Guest.email, assignments=Guest.first_name.to("Kofi")),
+        pgt.Insert[Guest],
+    )
+    assert_type(
+        pg.update(CleaningTask)
+        .set(Task.summary.to("Mop hallway"), CleaningTask.extra_towels.to(4))
+        .where(Task.task_id == 1),
+        pgt.Update[CleaningTask],
+    )
 
 
 def check_model_sugar_typing() -> None:

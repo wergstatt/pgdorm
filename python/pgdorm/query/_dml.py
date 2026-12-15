@@ -22,6 +22,7 @@ from pgdorm.query._by_name import (
     build_insert_by_name,
     build_insert_many_plan,
     check_writable_target,
+    col_belongs_to_table,
     extract_excluded,
     is_col_omitted,
     merge_assignments,
@@ -99,7 +100,7 @@ def _collect_merge_col_map(
     merged: dict[str, MergeAssignValue] = {}
     for item in assignments:
         col = item.column
-        if table.__pg_columns__.get(col.name) is not col:
+        if not col_belongs_to_table(table, col):
             msg = f"Column {col.owner.__name__}.{col.name} does not belong to {table.__name__}"
             raise QueryBuildError(f"{msg} in Merge.{clause}")
         if not isinstance(item.value, (ColBase, ExprBase)):
@@ -222,8 +223,7 @@ def _resolve_by_name[TargetT: Table, SourceT: Table](
         and _check_auto_target(stmt._table, n, ty, on_target, clause)
     }
     pairs.update(
-        (tname, val.name if isinstance(val, ColBase) else val)
-        for tname, val in explicit.items()
+        (tname, val.name if isinstance(val, ColBase) else val) for tname, val in explicit.items()
     )
     if not pairs:
         raise QueryBuildError(
@@ -235,9 +235,63 @@ def _resolve_by_name[TargetT: Table, SourceT: Table](
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Merge[TargetT: Table, SourceT: Table](
-    _FilterableReturningMixin[TargetT], Executable[TargetT]
-):
+class _AllowFullTableMixin[T: Table](_FilterableReturningMixin[T]):
+    _allow_full_table_reason: str | None = None
+
+    def allow_full_table(self, *, reason: str) -> Self:
+        if not reason.strip():
+            raise ValueError("allow_full_table requires a non-empty reason")
+        return replace(self, _allow_full_table_reason=reason)
+
+
+def _merge_source_table(source: MergeSourceSpec | None) -> type[Table] | None:
+    if isinstance(source, MergeUnnestSource):
+        return source.table
+    if isinstance(source, type):
+        return source
+    return None
+
+
+def _validate_merge_on_key(
+    target: type[Table],
+    source: MergeSourceSpec | None,
+    key: ColBase | tuple[ColBase, ColBase],
+) -> tuple[str, str]:
+    src_tbl = _merge_source_table(source)
+    match key:
+        case ColBase():
+            if target.__pg_columns__.get(key.name) is not key:
+                raise QueryBuildError(
+                    f"Merge.on(...) column {key.owner.__name__}.{key.name} does not belong to "
+                    f"{target.__name__}"
+                )
+            if src_tbl is not None and key.name not in src_tbl.__pg_columns__:
+                raise QueryBuildError(
+                    f"Merge.on(...) column {key.name!r} does not exist on source table "
+                    f"{src_tbl.__name__}; pass a (TargetCol, SourceCol) pair"
+                )
+            return (key.name, key.name)
+        case (ColBase() as left, ColBase() as right):
+            if target.__pg_columns__.get(left.name) is not left:
+                raise QueryBuildError(
+                    f"Merge.on(...) left column {left.owner.__name__}.{left.name} does not belong "
+                    f"to {target.__name__}"
+                )
+            if src_tbl is not None and src_tbl.__pg_columns__.get(right.name) is not right:
+                raise QueryBuildError(
+                    f"Merge.on(...) right column {right.owner.__name__}.{right.name} does not "
+                    f"belong to source table {src_tbl.__name__}"
+                )
+            return (left.name, right.name)
+        case _:
+            raise QueryBuildError(
+                f"Merge.on(...) expects Col or (TargetCol, SourceCol) pairs, got "
+                f"{type(key).__name__}; use .on(Target.col) or .on((Target.col, Source.col))"
+            )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Executable[TargetT]):
     _source: MergeSourceSpec | None = None
     _on: tuple[tuple[str, str], ...] = ()
     _clauses: tuple[MergeClause, ...] = ()
@@ -265,18 +319,9 @@ class Merge[TargetT: Table, SourceT: Table](
         return self._with_source(MergeUnnestSource(table=type(row_tuple[0]), rows=row_tuple))
 
     def on(self, *keys: ColBase | tuple[ColBase, ColBase]) -> Merge[TargetT, SourceT]:
-        pairs: list[tuple[str, str]] = []
-        for k in keys:
-            match k:
-                case ColBase():
-                    pairs.append((k.name, k.name))
-                case (ColBase() as left, ColBase() as right):
-                    pairs.append((left.name, right.name))
-                case _:
-                    raise QueryBuildError(
-                        f"Merge.on(...) expects Col or (TargetCol, SourceCol) pairs, got "
-                        f"{type(k).__name__}; use .on(Target.col) or .on((Target.col, Source.col))"
-                    )
+        if not keys:
+            raise QueryBuildError("Merge.on(...) requires at least one join key")
+        pairs = [_validate_merge_on_key(self._table, self._source, k) for k in keys]
         return replace(self, _on=(*self._on, *pairs))
 
     def _resolve_pairs(
@@ -294,9 +339,7 @@ class Merge[TargetT: Table, SourceT: Table](
             return _resolve_by_name(self, explicit, exclude, clause)
         if exclude:
             raise QueryBuildError(f"Merge.{clause}(exclude=...) requires by_name=True")
-        return tuple(
-            (tc, v.name if isinstance(v, ColBase) else v) for tc, v in explicit.items()
-        )
+        return tuple((tc, v.name if isinstance(v, ColBase) else v) for tc, v in explicit.items())
 
     def when_matched_update(
         self,
@@ -407,9 +450,7 @@ class Merge[TargetT: Table, SourceT: Table](
         clause = (
             _MERGE_NOT_MATCHED_BY_SOURCE_DO_NOTHING
             if where is None
-            else MergeClause(
-                kind="not_matched_by_source", action="do_nothing", condition=where
-            )
+            else MergeClause(kind="not_matched_by_source", action="do_nothing", condition=where)
         )
         return replace(self, _clauses=(*self._clauses, clause))
 
@@ -458,6 +499,10 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
         exclude: Sequence[ColBase | str] = (),
         **overrides: InsertOverrideValue,
     ) -> Insert[T]:
+        if self._instance is not None:
+            raise QueryBuildError(
+                "Insert.values(...) has already been called on this Insert statement"
+            )
         supplied: frozenset[str] | None
         if by_name:
             resolved, supplied = build_insert_by_name(
@@ -505,14 +550,8 @@ class InsertMany[T: Table](_OnConflictMixin[T], Executable[T]):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class _FilteredDmlMixin[T: Table](_FilterableReturningMixin[T]):
+class _FilteredDmlMixin[T: Table](_AllowFullTableMixin[T]):
     _filter: Expr[bool] | None = None
-    _allow_full_table_reason: str | None = None
-
-    def allow_full_table(self, *, reason: str) -> Self:
-        if not reason.strip():
-            raise ValueError("allow_full_table requires a non-empty reason")
-        return replace(self, _allow_full_table_reason=reason)
 
     def where(self, *predicates: Expr[bool] | None) -> Self:
         nxt = _and_preds(self._filter, predicates)
@@ -565,9 +604,25 @@ class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]):
         return replace(self, _using_tables=(*self._using_tables, *sources))
 
 
-def insert[T: Table](table: type[T]) -> Insert[T]:
-    ensure_writable(table, "INSERT into")
-    return Insert(_table=table)
+@overload
+def insert[T: Table](target: type[T]) -> Insert[T]: ...
+
+
+@overload
+def insert[T: Table](target: T | Create[T]) -> Insert[T]: ...
+
+
+def insert[T: Table](target: type[T] | T | Create[T]) -> Insert[T]:
+    if isinstance(target, Create):
+        tbl: type[T] = target.target
+        ensure_writable(tbl, "INSERT into")
+        return Insert(_table=tbl).values(target)
+    if isinstance(target, Table):
+        tbl = type(target)
+        ensure_writable(tbl, "INSERT into")
+        return Insert(_table=tbl).values(target)
+    ensure_writable(target, "INSERT into")
+    return Insert(_table=target)
 
 
 def _build_insert_many[T: Table](
@@ -611,9 +666,21 @@ def insert_many[T: Table](
     return _build_insert_many(table, instances, by_name=by_name, exclude=exclude)
 
 
-def update[T: Table](table: type[T]) -> Update[T]:
-    ensure_writable(table, "UPDATE")
-    return Update(_table=table)
+@overload
+def update[T: Table](target: type[T]) -> Update[T]: ...
+
+
+@overload
+def update[T: Table](target: Patch[T]) -> Update[T]: ...
+
+
+def update[T: Table](target: type[T] | Patch[T]) -> Update[T]:
+    if isinstance(target, Patch):
+        tbl: type[T] = target.target
+        ensure_writable(tbl, "UPDATE")
+        return Update(_table=tbl).patch(target)
+    ensure_writable(target, "UPDATE")
+    return Update(_table=target)
 
 
 def delete[T: Table](table: type[T]) -> Delete[T]:

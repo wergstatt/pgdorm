@@ -10,6 +10,7 @@ from pgdorm.model import (
     ExprBase,
     ParamRefBase,
     PgValue,
+    QueryBuildError,
     Table,
     unwrap_table_alias,
 )
@@ -179,7 +180,7 @@ def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> Rus
     inst = stmt._instance
     if inst is None:
         if not can_default_insert(tbl):
-            raise ValueError("Insert statement has no .values(...) attached")
+            raise QueryBuildError("Insert statement has no .values(...) attached")
         # Nullable columns without a default are still required constructor fields.
         inst = tbl(**dict.fromkeys(default_insert_nulls(tbl)))
     ins_cols, vals = [], []
@@ -216,7 +217,7 @@ def compile_insert_many[T: Table](
     elif stmt._instances:
         im_cols, col_arrays, col_defaults = extract_table_columns(tbl, stmt._instances)
     else:
-        raise ValueError("insert_many requires at least 1 row")
+        raise QueryBuildError("insert_many requires at least 1 row")
     col_types: list[RustPgType] = [tbl.__pg_columns__[n].rust_pg_type for n in im_cols]
     return RustCompiledQuery.compile_insert_many(
         InsertManyCompileSpec(
@@ -264,7 +265,7 @@ def _require_dml_filter(
 def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> RustCompiledQuery:
     tbl = stmt._table
     if not stmt._sets:
-        raise ValueError("Update statement requires at least one .set(...) field")
+        raise QueryBuildError("Update statement requires at least one .set(...) field")
     _require_dml_filter("UPDATE", tbl, stmt._filter, stmt._allow_full_table_reason)
     use_user_filters = stmt._unfiltered_reason is None
     sets = _encode_set_pairs(tbl, stmt._sets, search_path=search_path)
@@ -287,7 +288,9 @@ def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> Rus
             from_tables=encode_from_tables(
                 stmt._from_tables, resolve_schema_fn=lambda s: resolve_schema(s, search_path)
             ),
-            filter=eff_filter._rust_for_search_path(search_path) if eff_filter is not None else None,
+            filter=eff_filter._rust_for_search_path(search_path)
+            if eff_filter is not None
+            else None,
             returning=returning or None,
             tag=stmt._tag,
         )
@@ -321,14 +324,34 @@ def compile_delete[T: Table](stmt: Delete[T], *, search_path: str | None) -> Rus
     )
 
 
+def _validate_merge_clauses(
+    tbl: type[Table], clauses: tuple[MergeClause, ...], allow_reason: str | None
+) -> None:
+    if not clauses:
+        raise QueryBuildError("Merge statement requires at least one WHEN clause")
+    for clause in clauses:
+        if (
+            clause.kind == "not_matched_by_source"
+            and clause.action in ("delete", "update")
+            and clause.condition is None
+            and allow_reason is None
+        ):
+            raise UnsafeDmlError(
+                f"Refusing to compile MERGE WHEN NOT MATCHED BY SOURCE {clause.action.upper()} "
+                f"on {tbl.__pg_table__!r} without a where= predicate. Add where=... or call "
+                ".allow_full_table(reason=...) if modifying all unmatched target rows is intended."
+            )
+
+
 def compile_merge[TargetT: Table, SourceT: Table](
     stmt: Merge[TargetT, SourceT], *, search_path: str | None
 ) -> RustCompiledQuery:
     if stmt._source is None:
-        raise ValueError("Merge statement requires .using(SourceTable)")
+        raise QueryBuildError("Merge statement requires .using(SourceTable)")
     if not stmt._on:
-        raise ValueError("Merge statement requires .on(...) join columns")
+        raise QueryBuildError("Merge statement requires .on(...) join columns")
     tbl = stmt._table
+    _validate_merge_clauses(tbl, stmt._clauses, stmt._allow_full_table_reason)
     use_user_filters = stmt._unfiltered_reason is None
     match stmt._source:
         case MergeUnnestSource(table=src_tbl, rows=rows):
@@ -360,7 +383,9 @@ def compile_merge[TargetT: Table, SourceT: Table](
                 source_spec = MergeSourceCompileSpec(
                     kind="table", schema=src_schema, table=src_tbl.__pg_table__, is_temp=src_is_temp
                 )
-    clauses = [_compile_merge_clause(stmt._table, c, search_path=search_path) for c in stmt._clauses]
+    clauses = [
+        _compile_merge_clause(stmt._table, c, search_path=search_path) for c in stmt._clauses
+    ]
     target_rel_f = relation_filter(tbl, qualifier="t", include_user_filters=use_user_filters)
     return RustCompiledQuery.compile_merge(
         MergeCompileSpec(

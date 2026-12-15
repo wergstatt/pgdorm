@@ -9,7 +9,6 @@ from pgdorm.model import (
     ParamRefBase,
     PgValue,
     QueryBuildError,
-    make_lit_expr,
 )
 from pgdorm.query._joins import FromSource, JoinSpec, TableSource
 
@@ -34,6 +33,40 @@ def _collect_seek_cols(
     return by_qual_col
 
 
+def _validate_seek_key(
+    col_map: dict[tuple[str | None, str], ColBase],
+    ob: OrderSpec,
+    val: SeekCursorVal,
+    method: str,
+) -> tuple[ColBase, OrderSpec, SeekCursorVal]:
+    if ob.expr is not None or not ob.column:
+        raise QueryBuildError(
+            f"Select.{method}(...) only supports column ORDER BY keys, not expressions"
+        )
+    col = col_map.get((ob.table, ob.column))
+    if col is None:
+        raise QueryBuildError(
+            f"Select.{method}(...) could not resolve ORDER BY column {ob.column!r}"
+        )
+    if col.nullable and not (ob.nulls_first or ob.nulls_last):
+        raise QueryBuildError(
+            f"Select.{method}(...) on nullable ORDER BY column {col.qualifier}.{col.name} "
+            "requires explicit nulls_first=True or nulls_last=True"
+        )
+    if col.nullable and isinstance(val, ParamRefBase):
+        raise QueryBuildError(
+            f"Select.{method}(...) cannot bind pg.param({val.name!r}) to nullable ORDER BY "
+            f"column {col.qualifier}.{col.name}; pass a concrete value or None so SQL NULL "
+            "semantics stay fixed per query shape"
+        )
+    if not col.nullable and val is None:
+        raise QueryBuildError(
+            f"Select.{method}(...) cursor value for NOT NULL column "
+            f"{col.qualifier}.{col.name} cannot be None"
+        )
+    return (col, ob, val)
+
+
 def _resolve_order_keys(
     source: FromSource,
     joins: tuple[JoinSpec, ...],
@@ -42,29 +75,10 @@ def _resolve_order_keys(
     method: str,
 ) -> list[tuple[ColBase, OrderSpec, SeekCursorVal]]:
     col_map = _collect_seek_cols(source, joins)
-    keys: list[tuple[ColBase, OrderSpec, SeekCursorVal]] = []
-    for ob, val in zip(order_by, cursor_vals, strict=True):
-        if ob.expr is not None or not ob.column:
-            raise QueryBuildError(
-                f"Select.{method}(...) only supports column ORDER BY keys, not expressions"
-            )
-        col = col_map.get((ob.table, ob.column))
-        if col is None:
-            raise QueryBuildError(
-                f"Select.{method}(...) could not resolve ORDER BY column {ob.column!r}"
-            )
-        if col.nullable and not (ob.nulls_first or ob.nulls_last):
-            raise QueryBuildError(
-                f"Select.{method}(...) on nullable ORDER BY column {col.qualifier}.{col.name} "
-                "requires explicit nulls_first=True or nulls_last=True"
-            )
-        if not col.nullable and val is None:
-            raise QueryBuildError(
-                f"Select.{method}(...) cursor value for NOT NULL column "
-                f"{col.qualifier}.{col.name} cannot be None"
-            )
-        keys.append((col, ob, val))
-    return keys
+    return [
+        _validate_seek_key(col_map, ob, val, method)
+        for ob, val in zip(order_by, cursor_vals, strict=True)
+    ]
 
 
 type _SeekOp = Literal["<", "<=", ">", ">="]
@@ -105,7 +119,12 @@ def _build_mixed_non_null(
 
 def _step_null_cursor(col: ColBase, rest: Expr[bool] | None, *, nulls_in_dir: bool) -> Expr[bool]:
     if nulls_in_dir:
-        return make_lit_expr(False, pg_type="bool") if rest is None else (_is_null_col(col) & rest)
+        if rest is None:
+            raise QueryBuildError(
+                f"Cannot seek past NULL on terminal ORDER BY column {col.qualifier}.{col.name} "
+                "when NULLs already sort at the end of the seek direction"
+            )
+        return _is_null_col(col) & rest
     return _is_not_null_col(col) if rest is None else (_is_not_null_col(col) | rest)
 
 

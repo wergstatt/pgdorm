@@ -369,7 +369,9 @@ def resolve_self_fks(
             ref_col = pk_order[0]
         if _enforces_fk_names(cls):
             validate_fk_column_name(cls_name, c.name, table_name, ref_col)
-        _validate_fk_pg_type(cls_name, c.name, c.pg_type, table_name, ref_col, columns[ref_col].pg_type)
+        _validate_fk_pg_type(
+            cls_name, c.name, c.pg_type, table_name, ref_col, columns[ref_col].pg_type
+        )
         c.fk = ForeignKeySpec(
             ref_table=table_name,
             ref_column=ref_col,
@@ -685,7 +687,12 @@ def validate_type_table_fk(
     ref_pg_ty = pk_cols[ref_column].pg_type
     if resolved.explicit_int_width:
         _validate_fk_pg_type(
-            cls_name, field_name, resolved.pg_type, ref_table_cls.__pg_table__, ref_column, ref_pg_ty
+            cls_name,
+            field_name,
+            resolved.pg_type,
+            ref_table_cls.__pg_table__,
+            ref_column,
+            ref_pg_ty,
         )
     return ref_pg_ty, expected_enum
 

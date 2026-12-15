@@ -53,7 +53,9 @@ def test_insert_from_select_variants_and_validations() -> None:
     )
     with_src = pg.with_(
         c,
-        query=pg.select(c).columns(c[DoorEvent.badge_code], c[DoorEvent.room_id], c[DoorEvent.dormitory_id]),
+        query=pg.select(c).columns(
+            c[DoorEvent.badge_code], c[DoorEvent.room_id], c[DoorEvent.dormitory_id]
+        ),
     )
     q_with = pg.compile(
         pg.insert(Guest)

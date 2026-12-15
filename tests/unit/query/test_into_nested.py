@@ -649,12 +649,36 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     with pytest.raises(pg.QueryBuildError, match="already part of the outer query"):
         pg.select(Booking).join(BookingGuest).include(Guest, through=BookingGuest)
 
+    # 1b. limit= requires order_by=, and compile requires .into(...)
+    with pytest.raises(pg.QueryBuildError, match=r"requires explicit order_by="):
+        pg.select(Booking).include(Payment, limit=2)
+    with pytest.raises(pg.QueryBuildError, match=r"requires \.into\(RowModel\)"):
+        pg.compile(pg.select(Booking).include(Payment))
+
+    class _BookingPaymentsRow(BaseModel):
+        booking_id: int
+        payments: list[Payment]
+
+    class _BookingCompanionsRow(BaseModel):
+        booking_id: int
+        companions: list[Guest]
+        dorm_rooms: list[Room]
+        species: list[SpeciesType]
+
+    class _GuestRoomsRow(BaseModel):
+        guest_id: int
+        room: list[Room]
+
     # 2. 1:N direct include + numeric::text cast + explicit alias forcing lateral qualification
-    q_1n = pg.select(Booking).include(
-        Payment,
-        alias="payments",
-        where=Payment.amount > Decimal(0),
-        order_by=Payment.payment_id.asc(),
+    q_1n = (
+        pg.select(Booking)
+        .include(
+            Payment,
+            alias="payments",
+            where=Payment.amount > Decimal(0),
+            order_by=Payment.payment_id.asc(),
+        )
+        .into(_BookingPaymentsRow)
     )
     sql_1n = pg.compile(q_1n).sql
     assert "LEFT JOIN LATERAL (" in sql_1n
@@ -667,13 +691,18 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
 
     # 3. 1:N include with limit lowers via _lim CTE + sequence order_by + scalar subquery in where
     sub_cte = pg.cte("high_pay", pg.select(Payment).columns(Payment.payment_id))
-    q_lim = pg.select(Booking).include(
-        Payment,
-        where=pg.in_subquery(
-            Payment.payment_id, pg.select(sub_cte).columns(sub_cte[Payment.payment_id])
-        ),
-        order_by=[Payment.payment_id, Payment.amount.desc()],
-        limit=2,
+    q_lim = (
+        pg.select(Booking)
+        .include(
+            Payment,
+            alias="payments",
+            where=pg.in_subquery(
+                Payment.payment_id, pg.select(sub_cte).columns(sub_cte[Payment.payment_id])
+            ),
+            order_by=[Payment.payment_id, Payment.amount.desc()],
+            limit=2,
+        )
+        .into(_BookingPaymentsRow)
     )
     sql_lim = pg.compile(q_lim).sql
     assert "WITH _lim AS (" in sql_lim
@@ -692,6 +721,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
             alias="species",
             on=SpeciesType.pk == SpeciesType.SAVANNA,
         )
+        .into(_BookingCompanionsRow)
     )
     sql_mn = pg.compile(q_mn).sql
     assert "FROM desk.booking_guest AS booking_guest" in sql_mn
@@ -713,10 +743,12 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     )
     monkeypatch.setattr(Room, "__pg_resolved_fks__", (unindexed_fk,))
     with pytest.raises(pg.JoinLintError, match="unindexed FK"):
-        pg.compile(pg.select(Guest).include(Room))
+        pg.compile(pg.select(Guest).include(Room).into(_GuestRoomsRow))
     assert (
         "LEFT JOIN LATERAL"
-        in pg.compile(pg.select(Guest).include(Room).allow_seq_scan(reason="audit")).sql
+        in pg.compile(
+            pg.select(Guest).include(Room).into(_GuestRoomsRow).allow_seq_scan(reason="audit")
+        ).sql
     )
 
     # 6. .into(...) collection binding, narrowing, subclass/ambiguous/missing/conflict errors
@@ -817,5 +849,5 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
 
     # numeric[] cast inside jsonb_build_array
     monkeypatch.setattr(Payment.amount, "pg_type", "numeric(10,2)[]")
-    row_sql = pg.compile(pg.select(Booking).include(Payment)).sql
+    row_sql = pg.compile(pg.select(Booking).include(Payment).into(_BookingPaymentsRow)).sql
     assert "cast(payment.amount AS TEXT[])" in row_sql

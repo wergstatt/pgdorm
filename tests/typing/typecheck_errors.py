@@ -9,7 +9,16 @@ from uuid import uuid4
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from tests.test_support.dorm import DoorEvent, Guest, KeycardIssue, Species
+from tests.test_support.dorm import (
+    BankTransfer,
+    DoorEvent,
+    Guest,
+    KeycardIssue,
+    Payment,
+    Region,
+    Species,
+    StageGuestFeed,
+)
 
 
 async def check_compile_fail_guardrails(
@@ -96,3 +105,26 @@ async def check_compile_fail_guardrails(
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
             return (pg.Unique(cls.lable),)  # ty: ignore[missing-attribute]
+
+    # 16. Owner-bound Assign[OwnerT] rejects cross-table & parent<-variant assignments statically
+    _bad_upd_assign = pg.update(Guest).set(Region.name.to("x"))  # ty: ignore[invalid-argument-type]
+    _bad_sti_assign = pg.update(Payment).set(BankTransfer.iban.to("DE89"))  # ty: ignore[invalid-argument-type]
+    _bad_mrg_assign = (
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(StageGuestFeed.first_name.to(StageGuestFeed.first_name))  # ty: ignore[invalid-argument-type]
+    )
+    _bad_oc_assign = pg.insert(Guest).on_conflict_do_update(
+        Guest.email,
+        assignments=Region.name.to("x"),  # ty: ignore[invalid-argument-type]
+    )
+
+    # 17. Setting[T] rejects unsupported value_type and wrong encode type statically
+    _bad_setting = pg.setting("app.bad", float)  # ty: ignore[invalid-argument-type]
+    _s_int = pg.setting("app.dorm_id", int)
+    _bad_encode = _s_int.encode("42")  # ty: ignore[invalid-argument-type]
+
+    # 18. Typed CTE[key] / LATERAL[key] rejects bare strings statically
+    _c_g = pg.cte("cg", pg.select(Guest).columns(Guest.guest_id))
+    _bad_cte_key = _c_g["guest_id"]  # ty: ignore[invalid-argument-type]

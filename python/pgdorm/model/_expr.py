@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import date, datetime
 from datetime import timedelta as _td
 from decimal import Decimal as _Dc
-from typing import Literal, Self, disjoint_base, overload
+from typing import Literal, Self, TypeForm, disjoint_base, overload
 
 import pgdorm.model._expr_ops as _eo
 from pgdorm._pgdorm import RustExpr
@@ -27,9 +27,47 @@ from pgdorm.model._expr_ops import (
     resolve_arith_pg_types,
     resolve_cmp_param_pg_type,
 )
-from pgdorm.model._types import PgValue, QueryBuildError, WindowFrame
+from pgdorm.model._types import (
+    PgValue,
+    QueryBuildError,
+    TypeFormLike,
+    WindowFrame,
+    resolve_pg_type,
+)
 
 type ExprArg = ExprBase | _ToRustValue | ParamRefBase | PgValue
+type PartitionByArg = ExprArg | Sequence[ExprArg]
+type OrderByItem = OrderSpec | Orderable
+type OrderByArg = OrderByItem | Sequence[OrderByItem]
+
+
+class _NoColOrigin:
+    __slots__ = ()
+
+
+def _resolve_cast_pg_type(target: str | TypeFormLike, *, has_returns: bool) -> str:
+    if isinstance(target, str):
+        return target
+    if has_returns:
+        raise QueryBuildError(
+            "cast(PythonType) infers the return type automatically; do not pass returns="
+        )
+    return resolve_pg_type(target, col_origin=_NoColOrigin).pg_type.removeprefix("custom:")
+
+
+def _normalize_partition_by(partition_by: PartitionByArg) -> tuple[RustExpr, ...]:
+    if isinstance(partition_by, (str, bytes, bytearray)) or not isinstance(partition_by, Sequence):
+        return (_to_rust_arg(partition_by),)
+    return tuple(_to_rust_arg(p) for p in partition_by)
+
+
+def _normalize_order_by_arg(order_by: OrderByArg) -> tuple[OrderSpec, ...]:
+    items: tuple[OrderByItem, ...] = (
+        tuple(order_by)
+        if isinstance(order_by, Sequence) and not isinstance(order_by, (OrderSpec, ExprBase))
+        else (order_by,)
+    )
+    return tuple(o if isinstance(o, OrderSpec) else o.asc() for o in items)
 
 
 @disjoint_base
@@ -217,8 +255,8 @@ def _apply_within_group_spec(
 
 def _apply_over_spec(
     func: _FuncCallSpec | None,
-    partition_by: Sequence[ExprArg],
-    order_by: Sequence[OrderSpec],
+    partition_by: PartitionByArg,
+    order_by: OrderByArg,
     frame: WindowFrame | None,
 ) -> _FuncCallSpec:
     if func is None:
@@ -230,8 +268,8 @@ def _apply_over_spec(
         )
     return replace(
         func,
-        partition_by=tuple(_to_rust_arg(p) for p in partition_by),
-        order_by=tuple(order_by),
+        partition_by=_normalize_partition_by(partition_by),
+        order_by=_normalize_order_by_arg(order_by),
         frame=frame,
     )
 
@@ -568,12 +606,14 @@ class _ExprOpsMixin[T]:
     def cast[R: PgValue](self, pg_type: str, *, returns: type[R]) -> Expr[R]: ...
     @overload
     def cast(self, pg_type: str, *, returns: None = None) -> Expr[PgValue]: ...
+    @overload
+    def cast[R: PgValue](self, pg_type: TypeForm[R]) -> Expr[R]: ...
     def cast[R: PgValue](
-        self, pg_type: str, *, returns: type[R] | None = None
+        self, pg_type: str | TypeFormLike, *, returns: type[R] | None = None
     ) -> Expr[R] | Expr[PgValue]:
-        _ = returns
+        sql_ty = _resolve_cast_pg_type(pg_type, has_returns=returns is not None)
         return _unary_expr(
-            lambda r: RustExpr.cast(r, pg_type), self, self._lhs_rust(), pg_type=pg_type
+            lambda r: RustExpr.cast(r, sql_ty), self, self._lhs_rust(), pg_type=sql_ty
         )
 
     # fmt: on
@@ -602,7 +642,7 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
         return self._with_func(_apply_filter_spec(self._func, predicate))
     def within_group(self, *order_by: OrderSpec | _eo.Orderable) -> Self:
         return self._with_func(_apply_within_group_spec(self._func, order_by))
-    def over(self, *, partition_by: Sequence[ExprArg] = (), order_by: Sequence[OrderSpec] = (),
+    def over(self, *, partition_by: PartitionByArg = (), order_by: OrderByArg = (),
         frame: WindowFrame | None = None) -> Self:
         return self._with_func(_apply_over_spec(self._func, partition_by, order_by, frame))
     def in_any(
@@ -621,8 +661,8 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
     # fmt: on
 
 
-class NamedExpr[T = PgValue](Expr[T]):
-    """Expression with a known SQL output column name (aliased expression or CTE/LATERAL ref)."""
+class NamedExprBase(ExprBase):
+    """Non-generic base for expressions carrying a known SQL output column name."""
 
     __slots__ = ()
 
@@ -632,6 +672,12 @@ class NamedExpr[T = PgValue](Expr[T]):
             return self._alias
         assert self._col_ref is not None
         return self._col_ref[1]
+
+
+class NamedExpr[T = PgValue](Expr[T], NamedExprBase):
+    """Expression with a known SQL output column name (aliased expression or CTE/LATERAL ref)."""
+
+    __slots__ = ()
 
 
 class AliasedExpr[T = PgValue](NamedExpr[T]):

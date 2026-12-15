@@ -464,8 +464,26 @@ def test_merge_not_matched_by_source_and_conditional_clauses() -> None:
     assert "WHEN NOT MATCHED BY SOURCE THEN\n  DO NOTHING" in sql_all
     assert "WHEN NOT MATCHED BY SOURCE AND t.peanut_points < $9 THEN\n  DO NOTHING" in sql_all
 
+    with pytest.raises(pg.UnsafeDmlError, match="WHEN NOT MATCHED BY SOURCE DELETE"):
+        pg.compile(
+            pg.merge(Guest)
+            .using(StageGuestFeed)
+            .on(Guest.email)
+            .when_not_matched_by_source_delete()
+        )
+    with pytest.raises(pg.UnsafeDmlError, match="WHEN NOT MATCHED BY SOURCE UPDATE"):
+        pg.compile(
+            pg.merge(Guest)
+            .using(StageGuestFeed)
+            .on(Guest.email)
+            .when_not_matched_by_source_update(Guest.peanut_points.to(0))
+        )
     sql_uncond = pg.compile(
-        pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_not_matched_by_source_delete()
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_not_matched_by_source_delete()
+        .allow_full_table(reason="full feed sync")
     ).sql
     assert "WHEN NOT MATCHED BY SOURCE THEN\n  DELETE" in sql_uncond
 

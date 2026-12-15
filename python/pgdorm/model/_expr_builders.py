@@ -14,7 +14,7 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import overload
+from typing import TypeForm, overload
 from uuid import UUID
 
 from pgdorm._pgdorm import RustExpr
@@ -24,8 +24,11 @@ from pgdorm.model._expr import (
     Expr,
     ExprArg,
     ExprBase,
+    OrderByArg,
     _collect_subqueries,
     _make_expr,
+    _normalize_order_by_arg,
+    _resolve_cast_pg_type,
     _resolve_rust_sp,
     _SubqueryCarrierExpr,
     _unary_expr,
@@ -48,6 +51,7 @@ from pgdorm.model._types import (
     PgValue,
     QueryBuildError,
     TableRef,
+    TypeFormLike,
     UnsetType,
     _ModelDumpable,
 )
@@ -278,7 +282,7 @@ def func[R: PgValue](
     name: str,
     *args: ExprArg,
     pg_type: str | None = None,
-    order_by: Sequence[OrderSpec] = (),
+    order_by: OrderByArg = (),
     returns: type[R],
 ) -> Expr[R]: ...
 
@@ -288,7 +292,7 @@ def func(
     name: str,
     *args: ExprArg,
     pg_type: str | None = None,
-    order_by: Sequence[OrderSpec] = (),
+    order_by: OrderByArg = (),
     returns: None = None,
 ) -> Expr[PgValue]: ...
 
@@ -297,12 +301,14 @@ def func[R: PgValue](
     name: str,
     *args: ExprArg,
     pg_type: str | None = None,
-    order_by: Sequence[OrderSpec] = (),
+    order_by: OrderByArg = (),
     returns: type[R] | None = None,
 ) -> Expr[R] | Expr[PgValue]:
     """Call any PostgreSQL function with typed `Col`/`Expr`/parameter arguments."""
     _ = returns
-    return make_func_expr(name, args, pg_type=pg_type, agg_order_by=order_by)
+    return make_func_expr(
+        name, args, pg_type=pg_type, agg_order_by=_normalize_order_by_arg(order_by)
+    )
 
 
 def extract(field: ExtractField, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]:
@@ -328,13 +334,20 @@ def cast(
 ) -> Expr[PgValue]: ...
 
 
+@overload
+def cast[R: PgValue](value: ColBase | ExprBase | PgValue, pg_type: TypeForm[R]) -> Expr[R]: ...
+
+
 def cast[R: PgValue](
-    value: ColBase | ExprBase | PgValue, pg_type: str, *, returns: type[R] | None = None
+    value: ColBase | ExprBase | PgValue,
+    pg_type: str | TypeFormLike,
+    *,
+    returns: type[R] | None = None,
 ) -> Expr[R] | Expr[PgValue]:
     """Emit a typed PostgreSQL `cast(expr AS pg_type)` expression."""
-    _ = returns
+    sql_ty = _resolve_cast_pg_type(pg_type, has_returns=returns is not None)
     return _unary_expr(
-        lambda r: RustExpr.cast(r, pg_type), value, _to_rust_arg(value), pg_type=pg_type
+        lambda r: RustExpr.cast(r, sql_ty), value, _to_rust_arg(value), pg_type=sql_ty
     )
 
 

@@ -278,10 +278,10 @@ def test_seek_after_and_seek_before_sql_and_errors() -> None:
         .seek_after(None, 3)
     )
     assert "WHERE country IS NULL AND guest_id > $1" in pg.compile(q_nl_none).sql
-    q_single_nl_none = (
+    with pytest.raises(pg.QueryBuildError, match="Cannot seek past NULL on terminal ORDER BY"):
         pg.select(Guest).order_by(Guest.country.asc(nulls_last=True)).seek_after(None)
-    )
-    assert "WHERE $1" in pg.compile(q_single_nl_none).sql
+    with pytest.raises(pg.QueryBuildError, match=r"cannot bind pg\.param"):
+        pg.select(Guest).order_by(Guest.country.asc(nulls_last=True)).seek_after(pg.param("c", str))
     q_single_nf_none = (
         pg.select(Guest).order_by(Guest.country.asc(nulls_first=True)).seek_after(None)
     )
