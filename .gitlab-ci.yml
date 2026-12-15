@@ -16,7 +16,8 @@
 #     MR pipeline already verified the same commit).
 #   - `run-verify-suite` executes `verify-suite.yml` as a blocking child pipeline (`strategy: depend`)
 #     in parallel with `security-audit`. Iff BOTH pass, release artifacts (`package` stage: sdist +
-#     Linux x86_64/aarch64 abi3t-py315 wheels) are built and smoke-tested (`verify` stage), then
+#     Linux manylinux/musllinux x86_64/aarch64 + optional macOS arm64 abi3t-py315 wheels) are built
+#     and smoke-tested (`verify` stage), then
 #     GitLab Pages (`docs`), `publish-pypi` (OIDC Trusted Publishing + PEP 740), and `gitlab-release`
 #     (auto-creates the protected `vX.Y.Z` Git tag + GitLab Release via CI_JOB_TOKEN) execute.
 
@@ -217,7 +218,7 @@ python-typecheck:
   stage: lint
   # Reads python/pgdorm/_pgdorm.pyi directly — no Rust compilation required.
   script:
-    - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/check.py bench/footprint.py bench/footprint_contenders.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py bench/orm_benchmarks/pgdorm_bench.py
+    - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/check.py bench/footprint.py bench/footprint_contenders.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -242,7 +243,6 @@ docs-check:
         - mkdocs.yml
         - bench/README.md
         - bench/results.json
-        - bench/orm_benchmarks_results.json
         - bench/footprint_results.json
     - *is-web-or-schedule
 
@@ -476,18 +476,59 @@ build-wheel-linux-aarch64:
   rules:
     - *is-default-or-release-branch
 
-# Optional macOS arm64 wheel (uncomment when attaching a self-hosted Mac runner or using GitLab OSS Program):
-# build-wheel-macos-arm64:
-#   stage: build
-#   tags: [saas-macos-medium-m1]
-#   needs: [verify-release]
-#   script:
-#     - uvx --python 3.15 maturin build --release --strip --target aarch64-apple-darwin --out dist
-#   artifacts:
-#     paths: [dist/*.whl]
-#     expire_in: 1 month
-#   rules:
-#     - *is-default-or-release-branch
+build-wheel-musllinux-x86_64:
+  extends: .maturin-release-base
+  script:
+    - rustup target add x86_64-unknown-linux-musl
+    - PY315="/tmp/maturin-venv/bin/python"
+    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target x86_64-unknown-linux-musl --zig -i python3.15 --out dist
+    - ls -lh dist/
+  artifacts:
+    name: "pgdorm-wheel-musllinux-x86_64-${RELEASE_TAG}"
+    paths:
+      - dist/*.whl
+  rules:
+    - *is-default-or-release-branch
+
+build-wheel-musllinux-aarch64:
+  extends: .maturin-release-base
+  script:
+    - rustup target add aarch64-unknown-linux-musl
+    - PY315="/tmp/maturin-venv/bin/python"
+    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --locked --release --strip --target aarch64-unknown-linux-musl --zig -i python3.15 --out dist
+    - ls -lh dist/
+  artifacts:
+    name: "pgdorm-wheel-musllinux-aarch64-${RELEASE_TAG}"
+    paths:
+      - dist/*.whl
+  rules:
+    - *is-default-or-release-branch
+
+# Opt-in Apple Silicon macOS wheel: set CI variable MACOS_RUNNER_TAG (e.g. a self-hosted Mac
+# runner or GitLab SaaS macOS tag) to publish macos_arm64 wheels alongside Linux wheels.
+build-wheel-macos-arm64:
+  extends: .release-package
+  image: "${MACOS_RUNNER_IMAGE:-macos-15-xcode-16}"
+  tags:
+    - "${MACOS_RUNNER_TAG}"
+  before_script:
+    - |
+      if ! command -v uv >/dev/null 2>&1; then
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        export PATH="$HOME/.local/bin:$PATH"
+      fi
+    - uv python install 3.15
+    - rustup target add aarch64-apple-darwin || true
+  script:
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uvx --python 3.15 maturin build --locked --release --strip --target aarch64-apple-darwin -i python3.15 --out dist
+    - ls -lh dist/
+  artifacts:
+    name: "pgdorm-wheel-macos-arm64-${RELEASE_TAG}"
+    paths:
+      - dist/*.whl
+  rules:
+    - if: '$MACOS_RUNNER_TAG != "" && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH =~ /^release\/\d+\.\d+$/)'
 
 # ---------------------------------------------------------------------------
 # Stage 4: test (Unit, Smoke, Docker PG Integration, Benchmarks & Security)
@@ -557,15 +598,19 @@ release-smoke-test:
       artifacts: true
     - job: build-wheel-linux-aarch64
       artifacts: true
+    - job: build-wheel-musllinux-x86_64
+      artifacts: true
+    - job: build-wheel-musllinux-aarch64
+      artifacts: true
   script:
     - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode release
     - uv venv /tmp/rel-smoke --python 3.15
-    - uv pip install --python /tmp/rel-smoke/bin/python dist/pgdorm-*x86_64.whl
+    - uv pip install --python /tmp/rel-smoke/bin/python dist/pgdorm-*manylinux*x86_64.whl
     - /tmp/rel-smoke/bin/python -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules; assert 'cyclopts' not in sys.modules; assert 'pytest' not in sys.modules"
-    - whl=$(echo dist/pgdorm-*x86_64.whl) && uv pip install --python /tmp/rel-smoke/bin/python "${whl}[cli]"
+    - whl=$(echo dist/pgdorm-*manylinux*x86_64.whl) && uv pip install --python /tmp/rel-smoke/bin/python "${whl}[cli]"
     - /tmp/rel-smoke/bin/pgdorm --help
     - uv venv /tmp/rel-smoke-ft --python 3.15t
-    - uv pip install --python /tmp/rel-smoke-ft/bin/python dist/pgdorm-*x86_64.whl
+    - uv pip install --python /tmp/rel-smoke-ft/bin/python dist/pgdorm-*manylinux*x86_64.whl
     - /tmp/rel-smoke-ft/bin/python -c "import sys, pgdorm; assert sys._is_gil_enabled() is False"
   rules:
     - *is-default-or-release-branch
@@ -818,6 +863,13 @@ publish-pypi:
       artifacts: true
     - job: build-wheel-linux-aarch64
       artifacts: true
+    - job: build-wheel-musllinux-x86_64
+      artifacts: true
+    - job: build-wheel-musllinux-aarch64
+      artifacts: true
+    - job: build-wheel-macos-arm64
+      artifacts: true
+      optional: true
     - job: release-smoke-test
     - job: pages
       optional: true

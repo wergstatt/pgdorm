@@ -5,7 +5,7 @@ import sys
 import tomllib
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
@@ -31,6 +31,7 @@ __all__ = [
     "BumpLevel",
     "ParsedCommit",
     "Version",
+    "build_macos_wheel",
     "bump_version_files",
     "check_mr",
     "compute_required_bump",
@@ -150,6 +151,56 @@ def read_cargo_lock_version(root: Path = REPO_ROOT, package_name: str = "pgdorm-
 
 def _run_git(args: Sequence[str], *, root: Path = REPO_ROOT) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", *args], cwd=root, text=True, capture_output=True, check=False)
+
+
+def _run_uv(args: Sequence[str], root: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["uv", *args], cwd=root, text=True, capture_output=True, check=False)
+
+
+def build_macos_wheel(
+    *,
+    out_dir: Path = REPO_ROOT / "dist",
+    python: str = "python3.15",
+    root: Path = REPO_ROOT,
+    platform_name: str | None = None,
+    runner: Callable[[Sequence[str], Path], subprocess.CompletedProcess[str]] | None = None,
+) -> list[Path]:
+    """Build a stripped Apple Silicon (`aarch64-apple-darwin`) release wheel and check via twine."""
+    active_platform = platform_name if platform_name is not None else sys.platform
+    if active_platform != "darwin":
+        raise RuntimeError(
+            f"build-macos-wheel requires macOS (darwin), got platform {active_platform!r}."
+        )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    exec_uv = runner or _run_uv
+    build_args = [
+        "run",
+        "--no-sync",
+        "maturin",
+        "build",
+        "--locked",
+        "--release",
+        "--strip",
+        "--target",
+        "aarch64-apple-darwin",
+        "-i",
+        python,
+        "--out",
+        str(out_dir),
+    ]
+    res = exec_uv(build_args, root)
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout).strip()
+        raise RuntimeError(f"maturin build failed (exit {res.returncode}): {detail}")
+    wheels = sorted(out_dir.glob("pgdorm-*macosx*arm64*.whl"))
+    if not wheels:
+        raise RuntimeError(f"No macOS arm64 wheel found in {out_dir} after maturin build.")
+    twine_args = ["tool", "run", "twine", "check", *(str(w) for w in wheels)]
+    twine_res = exec_uv(twine_args, root)
+    if twine_res.returncode != 0:
+        detail = (twine_res.stderr or twine_res.stdout).strip()
+        raise RuntimeError(f"twine check failed (exit {twine_res.returncode}): {detail}")
+    return wheels
 
 
 def _parse_version_tags(stdout: str, *, exclude_tag: str | None = None) -> list[str]:
@@ -608,6 +659,30 @@ def _cmd_pre_push() -> int:
         rc = _verify_pushed_ref(local_ref, local_sha, remote_sha, zero_sha=zero_sha)
         if rc != 0:
             return rc
+    return 0
+
+
+@_APP.command(
+    name="build-macos-wheel",
+    help="Build a stripped Apple Silicon (aarch64-apple-darwin) release wheel and run twine check.",
+)
+def _cmd_build_macos_wheel(
+    *,
+    out_dir: Annotated[Path, Parameter(help="Output directory for built wheel(s).")] = (
+        REPO_ROOT / "dist"
+    ),
+    python: Annotated[str, Parameter(help="Target Python interpreter for maturin -i.")] = (
+        "python3.15"
+    ),
+) -> int:
+    try:
+        wheels = build_macos_wheel(out_dir=out_dir, python=python)
+    except RuntimeError as exc:
+        print(f"macOS wheel build failed: {exc}", file=sys.stderr)
+        return 1
+    for whl in wheels:
+        size_mb = whl.stat().st_size / (1024 * 1024)
+        print(f"OK: built and verified {whl} ({size_mb:.2f} MiB)")
     return 0
 
 
