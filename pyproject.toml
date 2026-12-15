@@ -202,7 +202,7 @@ known-first-party = [
 ]
 
 [tool.ty.environment]
-extra-paths = ["examples", "tools"]
+extra-paths = ["python", "examples", "tools"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
