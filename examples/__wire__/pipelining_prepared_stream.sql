@@ -39,7 +39,16 @@ BEGIN READ ONLY
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE email = $1
--- [3]
+-- [3] → 1 row
+SELECT EXISTS (
+  SELECT 1
+  FROM desk.guest
+  WHERE guest.email = $1
+)
+-- [4] → 1 row
+SELECT count(*)
+FROM ops.room
+-- [5]
 COMMIT
 
 -- flush 4 · 1 RTT

@@ -53,7 +53,7 @@ Base class for lookup / enum-backed reference tables. Subclass names must end wi
 <!-- dorm:sig pgdorm:Col -->
 ```python title="signature"
 class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
-    def alias(self, name: str) -> Expr[T]: ...
+    def alias(self, name: str) -> AliasedExpr[T]: ...
     def in_any(
         self,
         values: Sequence[T] | ParamRef[Sequence[T]] | ParamRef[list[T]] | UntypedParamRef,
@@ -61,7 +61,7 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def ne_all(self, values: Sequence[T]) -> Expr[bool]: ...
     def overlaps(self, other: TypedOperand[T]) -> Expr[bool]: ...
     def contains(self, other: ExprArg) -> Expr[bool]: ...
-    def to(self, value: TypedOperand[T] | UnsetType) -> Assign: ...
+    def to(self, value: TypedOperand[T] | UnsetType) -> Assign[Never]: ...
     @classmethod
     def from_resolved(
         cls,
@@ -110,6 +110,8 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def cast[R: PgValue](self, pg_type: str, *, returns: type[R]) -> Expr[R]: ...
     @overload
     def cast(self, pg_type: str, *, returns: None = None) -> Expr[PgValue]: ...
+    @overload
+    def cast[R: PgValue](self, pg_type: TypeForm[R]) -> Expr[R]: ...
 ```
 
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +9 more
@@ -137,7 +139,7 @@ def col(  # noqa: PLR0913
 ) -> Any: ...
 ```
 
-Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · +13 more
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +9 more
 <!-- /dorm:sig -->
 
 Declares column metadata on a `Table` field: uniqueness (`unique`), server-populated values (`server_managed`), redaction in `repr`/logs (`secret`), and literal, server-side, or client-side defaults.
@@ -957,6 +959,8 @@ Typed marker for a PostgreSQL server-side column default expression.
 ```python title="signature"
 def setting[T: SettingValue](name: str, value_type: type[T]) -> Setting[T]: ...
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
 <!-- /dorm:sig -->
 
 Declares a typed PostgreSQL GUC descriptor (`Setting[T]`) for RLS policies (`SETTING.current()`) and transaction-scoped `local_settings={SETTING: value}` bindings.

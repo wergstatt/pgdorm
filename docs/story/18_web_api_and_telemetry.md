@@ -76,17 +76,18 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
 
     @app.post("/guests")
     async def create_guest(body: pg.Create[Guest], db: PoolDep) -> Guest:
-        return await db.one(pg.insert(Guest).values(body).returning(Guest).tag("api.create_guest"))
+        return await db.insert(body, tag="api.create_guest")
+
+    @app.get("/guests/by-badge/{public_id}")
+    async def get_guest_by_badge(public_id: UUID, db: PoolDep) -> Guest:
+        guest = await db.get(Guest.public_id, public_id)
+        if guest is None:
+            raise pg.NoResultError(f"Guest badge {public_id} not found")
+        return guest
 
     @app.patch("/guests/{guest_id}")
     async def patch_guest(guest_id: int, body: pg.Patch[Guest], db: PoolDep) -> PatchGuestOut:
-        updated = await db.one(
-            pg.update(Guest)
-            .patch(body)
-            .where(Guest.guest_id == guest_id)
-            .returning(Guest)
-            .tag("api.patch_guest")
-        )
+        updated = await db.update(body, guest_id, tag="api.patch_guest")
         return PatchGuestOut(
             full_name=updated.full_name,
             phone=updated.phone,
@@ -118,7 +119,7 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
 Using `httpx.ASGITransport`, Maya exercises all three routes in-process and checks live pool telemetry:
 
 <!-- dorm:code web_api_and_telemetry#exercise_desk_api -->
-```python title="examples/web_api_and_telemetry.py · exercise_desk_api" hl_lines="24 30 39 47 53 59 74 79"
+```python title="examples/web_api_and_telemetry.py · exercise_desk_api" hl_lines="24 30 39 47 53 60 66 86 91"
 async def exercise_desk_api(pool: pg.Pool) -> None:
     app = build_app(pool=pool)
     transport = httpx.ASGITransport(app=app)
@@ -173,17 +174,29 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
         print(f"PATCH /guests/999999 -> {r_miss.status_code}")
         # => PATCH /guests/999999 -> 404
 
-        # 6. GET /guests-raw -> zero-hydration JSON bytes encoded in Rust from PG binary wire.
+        # 6. GET /guests/by-badge/{public_id} -> typed unique-column lookup via db.get().
+        r_badge = await client.get(f"/guests/by-badge/{created['public_id']}")
+        assert r_badge.status_code == 200
+        assert r_badge.json()["email"] == "raja@savanna.org"
+        print(f"GET /guests/by-badge -> {r_badge.status_code} {r_badge.json()['full_name']}")
+        # => GET /guests/by-badge -> 200 Raja Ngorongoro
+
+        # 7. GET /guests-raw -> zero-hydration JSON bytes encoded in Rust from PG binary wire.
         r_raw = await client.get("/guests-raw")
         raw_rows = r_raw.json()
         print(f"GET /guests-raw -> {r_raw.status_code} ({len(raw_rows)} guest in wire JSON)")
         # => GET /guests-raw -> 200 (1 guest in wire JSON)
 
-        # 7. GET /openapi.json -> verify generated OpenAPI schema from pg.Create[T] / pg.Patch[T].
+        # 8. GET /openapi.json -> verify generated OpenAPI schema from pg.Create[T] / pg.Patch[T].
         r_spec = await client.get("/openapi.json")
         assert r_spec.status_code == 200
         spec = r_spec.json()
-        assert {"/guests", "/guests/{guest_id}", "/guests-raw"} <= set(spec["paths"])
+        assert {
+            "/guests",
+            "/guests/by-badge/{public_id}",
+            "/guests/{guest_id}",
+            "/guests-raw",
+        } <= set(spec["paths"])
         create_schema = spec["components"]["schemas"]["GuestCreate"]
         assert "email" in create_schema["properties"]
         assert "guest_id" not in create_schema["properties"]
@@ -192,12 +205,12 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
             f"GET /openapi.json -> {r_spec.status_code} "
             f"({len(spec['paths'])} paths, GuestCreate excludes server cols)"
         )
-        # => GET /openapi.json -> 200 (3 paths, GuestCreate excludes server cols)
+        # => GET /openapi.json -> 200 (4 paths, GuestCreate excludes server cols)
 
     after = pool.stats()
     delta_q = after.queries_executed - before.queries_executed
     print(f"pool telemetry: +{delta_q} queries executed, open_conns={after.connections_open}")
-    # => pool telemetry: +6 queries executed, open_conns=1
+    # => pool telemetry: +7 queries executed, open_conns=1
 ```
 <!-- /dorm:code -->
 
@@ -245,7 +258,7 @@ async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
 
 <!-- dorm:wire web_api_and_telemetry -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 30 statements in 22 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 31 statements in 23 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -288,15 +301,21 @@ RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_
 -- ── round trip 6 ──
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
+WHERE public_id = $1;
+-- → 1 row
+
+-- ── round trip 7 ──
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
+FROM desk.guest
 ORDER BY guest_id ASC
 /* op:api.list_guests_raw */;
 -- → 1 row
 
--- ── round trip 7 ──
+-- ── round trip 8 ──
 SELECT current_setting($1), current_setting($2), current_setting($3), current_setting($4);
 -- → 1 row
 
--- ── round trip 8 · 4 statements pipelined ──
+-- ── round trip 9 · 4 statements pipelined ──
 BEGIN READ ONLY;
 SELECT $1;
 -- → 1 row
@@ -304,41 +323,41 @@ SELECT $1;
 -- → 1 row
 COMMIT;
 
--- ── round trip 9 ──
-SELECT $1;
--- → 1 row
-
 -- ── round trip 10 ──
 SELECT $1;
 -- → 1 row
 
--- ── round trip 11 · 3 statements pipelined ──
+-- ── round trip 11 ──
+SELECT $1;
+-- → 1 row
+
+-- ── round trip 12 · 3 statements pipelined ──
 BEGIN READ ONLY;
 SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT current_setting($1, $2);
 -- → 1 row
 
--- ── round trip 12 ──
+-- ── round trip 13 ──
 COMMIT;
 
--- ── round trip 13 ──
+-- ── round trip 14 ──
 SELECT uuidv7();
 -- → 1 row
 
--- ── round trip 14 ──
+-- ── round trip 15 ──
 SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = $1;
 -- → 1 row
 
--- ── round trip 15 ──
+-- ── round trip 16 ──
 SELECT extname, extversion
 FROM pg_catalog.pg_extension
 WHERE extname = ANY($1);
 -- → 2 rows
 
--- ── round trip 16 · 3 statements pipelined ──
+-- ── round trip 17 · 3 statements pipelined ──
 BEGIN;
 CREATE TEMP TABLE IF NOT EXISTS pgdorm_doctor_stage (
   code TEXT NOT NULL,
@@ -350,7 +369,7 @@ FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
 ORDER BY u.ord;
 -- → 2 affected
 
--- ── round trip 17 · 2 statements pipelined ──
+-- ── round trip 18 · 2 statements pipelined ──
 UPDATE pg_temp.pgdorm_doctor_stage
 SET val = $1
 WHERE code = $2
@@ -361,18 +380,12 @@ SET val = $1
 WHERE code = $2
 RETURNING OLD.val, NEW.val;
 
--- ── round trip 18 ──
+-- ── round trip 19 ──
 SELECT has_database_privilege(current_database(), $1);
 -- → 1 row
 
--- ── round trip 19 ──
-ROLLBACK;
-
 -- ── round trip 20 ──
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
-FROM desk.guest
-WHERE email = $1;
--- → 1 row
+ROLLBACK;
 
 -- ── round trip 21 ──
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
@@ -381,6 +394,12 @@ WHERE email = $1;
 -- → 1 row
 
 -- ── round trip 22 ──
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
+FROM desk.guest
+WHERE email = $1;
+-- → 1 row
+
+-- ── round trip 23 ──
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE email = $1;

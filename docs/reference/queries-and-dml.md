@@ -217,7 +217,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
     ) -> Self: ...
     def distinct(self, *on: ColBase | ExprBase) -> Self: ...
     def group_by(self, *items: ColBase | ExprBase | GroupBySpec) -> Self: ...
-    def having(self, predicate: Expr[bool]) -> Self: ...
+    def having(self, *predicates: Expr[bool] | None) -> Self: ...
     def allow_seq_scan(self, *, reason: str) -> Self: ...
     def offset(self, n: int, *, reason: str | None = None) -> Self: ...
     def seek_after(self, *cursor_vals: SeekCursorVal) -> Self: ...
@@ -282,10 +282,14 @@ Use `.into(Model)` to hydrate into any `@dataclass`, `NamedTuple`, or Pydantic `
 
 <!-- dorm:sig pgdorm:insert -->
 ```python title="signature"
-def insert[T: Table](table: type[T]) -> Insert[T]: ...
+@overload
+def insert[T: Table](target: type[T]) -> Insert[T]: ...
+
+@overload
+def insert[T: Table](target: T | Create[T]) -> Insert[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +30 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +29 more
 <!-- /dorm:sig -->
 
 Starts a single-row `INSERT INTO <table>` builder.
@@ -326,7 +330,7 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
         exclude: Sequence[ColBase | str] = (),
         update_cols: Sequence[ColBase] | None = None,
         preserve: Sequence[ColBase] | None = None,
-        assignments: Sequence[Assign] = (),
+        assignments: Assign[T] | Sequence[Assign[T]] = (),
         where: Expr[bool] | None = None,
         **sets: UpdateValue | UnsetType,
     ) -> Self: ...
@@ -378,7 +382,7 @@ class InsertFromSelect[T: Table](_OnConflictMixin[T], Executable[T]):
         exclude: Sequence[ColBase | str] = (),
         update_cols: Sequence[ColBase] | None = None,
         preserve: Sequence[ColBase] | None = None,
-        assignments: Sequence[Assign] = (),
+        assignments: Assign[T] | Sequence[Assign[T]] = (),
         where: Expr[bool] | None = None,
         **sets: UpdateValue | UnsetType,
     ) -> Self: ...
@@ -454,7 +458,7 @@ class InsertMany[T: Table](_OnConflictMixin[T], Executable[T]):
         exclude: Sequence[ColBase | str] = (),
         update_cols: Sequence[ColBase] | None = None,
         preserve: Sequence[ColBase] | None = None,
-        assignments: Sequence[Assign] = (),
+        assignments: Assign[T] | Sequence[Assign[T]] = (),
         where: Expr[bool] | None = None,
         **sets: UpdateValue | UnsetType,
     ) -> Self: ...
@@ -496,10 +500,14 @@ Bulk `UNNEST`-backed `INSERT` builder.
 
 <!-- dorm:sig pgdorm:update -->
 ```python title="signature"
-def update[T: Table](table: type[T]) -> Update[T]: ...
+@overload
+def update[T: Table](target: type[T]) -> Update[T]: ...
+
+@overload
+def update[T: Table](target: Patch[T]) -> Update[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +14 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +13 more
 <!-- /dorm:sig -->
 
 Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
@@ -511,10 +519,10 @@ Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute i
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
     def from_(self, *sources: type[Table] | CteTarget) -> Update[T]: ...
-    def set(self, *assignments: Assign, **values: UpdateValue | UnsetType) -> Update[T]: ...
+    def set(self, *assignments: Assign[T], **values: UpdateValue | UnsetType) -> Update[T]: ...
     def patch(self, patch: Patch[T]) -> Update[T]: ...
-    def allow_full_table(self, *, reason: str) -> Self: ...
     def where(self, *predicates: Expr[bool] | None) -> Self: ...
+    def allow_full_table(self, *, reason: str) -> Self: ...
     def unfiltered(self, *, reason: str) -> Self: ...
     @overload
     def returning(self, target: type[T], /) -> Returning[T]: ...
@@ -554,7 +562,7 @@ Immutable `UPDATE` builder supporting `SET`, `Patch[T]`, `FROM`, and `RETURNING 
 <!-- dorm:sig pgdorm:Assign -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Assign:
+class Assign[OwnerT = Never]:
     column: ColBase
     value: PgValue | ExprBase | ColBase | ParamRefBase | UnsetType
 ```
@@ -583,8 +591,8 @@ Starts a `DELETE FROM <table>` builder. Raises `UnsafeDmlError` if neither `.whe
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]):
     def using(self, *sources: type[Table] | CteTarget) -> Delete[T]: ...
-    def allow_full_table(self, *, reason: str) -> Self: ...
     def where(self, *predicates: Expr[bool] | None) -> Self: ...
+    def allow_full_table(self, *, reason: str) -> Self: ...
     def unfiltered(self, *, reason: str) -> Self: ...
     @overload
     def returning(self, target: type[T], /) -> Returning[T]: ...
@@ -636,9 +644,7 @@ Starts a `MERGE INTO <target>` builder. See [Staging & Merge Import](../story/13
 <!-- dorm:sig pgdorm.typing:Merge -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Merge[TargetT: Table, SourceT: Table](
-    _FilterableReturningMixin[TargetT], Executable[TargetT]
-):
+class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Executable[TargetT]):
     @overload
     def using[S: Table](self, source: type[S]) -> Merge[TargetT, S]: ...
     @overload
@@ -647,7 +653,7 @@ class Merge[TargetT: Table, SourceT: Table](
     def on(self, *keys: ColBase | tuple[ColBase, ColBase]) -> Merge[TargetT, SourceT]: ...
     def when_matched_update(
         self,
-        *assignments: Assign,
+        *assignments: Assign[TargetT],
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
         where: Expr[bool] | None = None,
@@ -657,7 +663,7 @@ class Merge[TargetT: Table, SourceT: Table](
     def when_matched_do_nothing(self, where: Expr[bool] | None = None) -> Merge[TargetT, SourceT]: ...
     def when_not_matched_insert(
         self,
-        *assignments: Assign,
+        *assignments: Assign[TargetT],
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
         where: Expr[bool] | None = None,
@@ -671,13 +677,14 @@ class Merge[TargetT: Table, SourceT: Table](
     ) -> Merge[TargetT, SourceT]: ...
     def when_not_matched_by_source_update(
         self,
-        *assignments: Assign,
+        *assignments: Assign[TargetT],
         where: Expr[bool] | None = None,
         **sets: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]: ...
     def when_not_matched_by_source_do_nothing(
         self, where: Expr[bool] | None = None
     ) -> Merge[TargetT, SourceT]: ...
+    def allow_full_table(self, *, reason: str) -> Self: ...
     def unfiltered(self, *, reason: str) -> Self: ...
     @overload
     def returning(self, target: type[T], /) -> Returning[T]: ...
@@ -836,8 +843,8 @@ def recursive_cte(
     *,
     union_all: bool = True,
     columns: Sequence[str] = (),
-    search: tuple[SearchOrder, Sequence[str], str] | None = None,
-    cycle: tuple[Sequence[str], str, str] | None = None,
+    search: tuple[SearchOrder, Sequence[CteKeyArg], str] | None = None,
+    cycle: tuple[Sequence[CteKeyArg], str, str] | None = None,
 ) -> Cte: ...
 ```
 
@@ -901,7 +908,7 @@ class CteTarget(Protocol):
     def __pg_is_cte__(self) -> bool: ...
     @property
     def name(self) -> str: ...
-    def col(self, col_name: str) -> Expr: ...
+    def __getitem__[T](self, key: Col[T] | NamedExpr[T]) -> NamedExpr[T]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -1095,8 +1102,16 @@ Executable set-operation query (`UNION`, `UNION ALL`, `INTERSECT`, `EXCEPT`).
 
 <!-- dorm:sig pgdorm:subquery -->
 ```python title="signature"
+@overload
+def subquery[T: PgValue](
+    sub: Select[tuple[T]], *, pg_type: str | None = None
+) -> Expr[T | None]: ...
+
+@overload
 def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr[PgValue]: ...
 ```
+
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
 <!-- /dorm:sig -->
 
 Wraps a scalar `Select` as a parenthesized scalar subquery expression.
@@ -1108,7 +1123,7 @@ Wraps a scalar `Select` as a parenthesized scalar subquery expression.
 def exists[RetT](sub: Select[RetT]) -> Expr[bool]: ...
 ```
 
-Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
+Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
 <!-- /dorm:sig -->
 
 Emits `EXISTS (<subquery>)`.
@@ -1280,6 +1295,7 @@ class Executable[RetT]:
     def pipe[R](self, fn: Callable[[Self], R]) -> R: ...
     def apply_if[V, R](self, val: V | None, fn: Callable[[Self, V], R]) -> Self | R: ...
     def when[R](self, cond: bool, fn: Callable[[Self], R]) -> Self | R: ...
+    def fold[V](self, items: Iterable[V], fn: Callable[[Self, V], Self]) -> Self: ...
 ```
 <!-- /dorm:sig -->
 

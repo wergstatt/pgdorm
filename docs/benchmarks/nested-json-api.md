@@ -33,18 +33,6 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 **pgdorm** `0.96.0` (pgdorm-wire (Rust)) · **1 RTT** · **8.2M** instr · 2.13 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
-_CHARGES_JSON = pg.coalesce(
-    pg.jsonb_agg(
-        pg.json_object(
-            checkout_charge_id=CheckoutCharge.checkout_charge_id,
-            description=CheckoutCharge.description,
-            quantity=CheckoutCharge.quantity,
-            unit_price=CheckoutCharge.unit_price,
-        ),
-        order_by=[CheckoutCharge.checkout_charge_id.asc()],
-    ),
-    pg.lit("[]", pg_type="jsonb"),
-).alias("charges")
 _CHARGES_JSON_LATERAL = pg.lateral(
     pg.select(CheckoutCharge)
     .columns(_CHARGES_JSON)

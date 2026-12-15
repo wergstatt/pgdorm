@@ -103,7 +103,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     assert len(h_guests.all()) == 2
     cov_report = cov.report()
     assert cov_report.probe_error_queries == ()
-    assert cov_report.covered_branches > 0
+    assert_sql_cov(cov_report, fail_under=50.0)
     print(
         f"pipeline budget verified: {tr.statement_count} statements in {tr.rtts} RTT "
         f"(sql branches {cov_report.covered_branches}/{cov_report.total_branches})"
@@ -151,7 +151,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 Beyond live traces and `EXPLAIN` proofs, `pgdorm.testing` ships first-class helpers for offline SQL assertions, deterministic snapshot normalization, single-source PostgreSQL containers, session-scoped `TemplateDatabase` cloning, per-test `isolated_db(...)`, and 1-RTT `reset_tables(...)`:
 
 <!-- dorm:code testing_your_app#verify_testing_toolkit -->
-```python title="examples/testing_your_app.py · verify_testing_toolkit" hl_lines="19 28 46 51"
+```python title="examples/testing_your_app.py · verify_testing_toolkit" hl_lines="19 39 57 62"
 async def verify_testing_toolkit(pool: pg.Pool) -> None:
     # 5. Offline SQL compilation & assertions with pgdorm.testing (zero DB needed).
     probe_q = (
@@ -172,14 +172,25 @@ async def verify_testing_toolkit(pool: pg.Pool) -> None:
     print(f"offline compile verified: {compiled.param_types} ({normalized})")
     # => offline compile verified: ('VARCHAR(2)',) (SELECT code FROM dormitory)
 
-    # 6. Typed Syrupy snapshot extension, 3-line pytest fixtures & PostgreSQL 18 container helper.
+    # 6. Typed Syrupy snapshot extension, 3-line pytest fixtures & PG 18/19 container helpers.
     snapshot_ext = make_syrupy_extension()
+    sample_snap: SnapshotValue = normalized
+    assert isinstance(sample_snap, str)
     db_fixtures = make_db_fixtures(pg.Registry(*ACT1_TABLES))
     assert set(db_fixtures) == {"pg_dsn", "pg_template", "db"}
-    container = postgres_container(image=PG18_IMAGE)
-    assert container.image == PG18_IMAGE
+    container = postgres_container(image=PG19_IMAGE)
+    assert container.image == PG19_IMAGE and PG18_IMAGE != PG19_IMAGE
+    info = PgContainerInfo(
+        major_version=19,
+        host="127.0.0.1",
+        port=5432,
+        user=container.username,
+        password=container.password,
+        database=container.dbname,
+    )
+    assert info.dsn.startswith("postgresql://")
     print(f"testing helpers ready: {snapshot_ext.__name__} / {container.image}")
-    # => testing helpers ready: PgdormSnapshotExtension / postgres:18-alpine
+    # => testing helpers ready: PgdormSnapshotExtension / postgres:19-alpine
 
     # 7. Clone a session-scoped TemplateDatabase, run 1-RTT reset_tables, and use isolated_db.
     dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
@@ -246,7 +257,7 @@ ORDER BY last_name ASC, guest_id ASC
 <summary>🔬 Compiled SQL coverage probes: 4/6 branches (66.7%) across 6 queries (captured live on PostgreSQL)</summary>
 
 ```sql
--- ══ query 1 · examples/testing_your_app.py:44 (verify_app_invariants) ══
+-- ══ query 1 · examples/testing_your_app.py:48 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -265,7 +276,7 @@ SELECT ARRAY[
 ]
 FROM core.dormitory;
 
--- ══ query 2 · examples/testing_your_app.py:45 (verify_app_invariants) ══
+-- ══ query 2 · examples/testing_your_app.py:49 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -284,7 +295,7 @@ SELECT ARRAY[
 ]
 FROM ops.room;
 
--- ══ query 3 · examples/testing_your_app.py:46 (verify_app_invariants) [desk.lookup_herd] ══
+-- ══ query 3 · examples/testing_your_app.py:50 (verify_app_invariants) [desk.lookup_herd] ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -305,7 +316,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 4 · examples/testing_your_app.py:123 (verify_testing_toolkit) ══
+-- ══ query 4 · examples/testing_your_app.py:138 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -316,7 +327,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 5 · examples/testing_your_app.py:131 (verify_testing_toolkit) ══
+-- ══ query 5 · examples/testing_your_app.py:146 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -328,7 +339,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 6 · examples/testing_your_app.py:132 (verify_testing_toolkit) ══
+-- ══ query 6 · examples/testing_your_app.py:147 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:

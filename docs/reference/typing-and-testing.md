@@ -24,7 +24,8 @@ Typed expression bound to an explicit SQL `AS <alias>` output column name via `.
 
 <!-- dorm:sig pgdorm.typing:BoundCol -->
 ```python title="signature"
-class BoundCol[OwnerT: Table, T = PgValue](Col[T]): ...
+class BoundCol[OwnerT, T](Col[T]):
+    def to(self, value: TypedOperand[T] | UnsetType) -> Assign[OwnerT]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -217,6 +218,8 @@ class PolicyCmd(StrEnum):
     UPDATE = "UPDATE"
     DELETE = "DELETE"
 ```
+
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
 <!-- /dorm:sig -->
 
 Strict `StrEnum` command scope (`ALL`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`) for `pgm.CreatePolicy(..., cmd=...)`.
@@ -235,8 +238,25 @@ Row shape returned by `Select[T]` and `RETURNING` projections.
 
 <!-- dorm:sig pgdorm.typing:ReadPipeline -->
 ```python title="signature"
-class ReadPipeline: ...
+class ReadPipeline:
+    def add[RetT](self, stmt: ReadQuery[RetT]) -> PipeHandle[RetT]: ...
+    @overload
+    def get[T: Table](self, table: type[T], pk_value: PgValue) -> PipeHandle[T]: ...
+    @overload
+    def get[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> PipeHandle[T]: ...
+    @overload
+    def exists(self, stmt: Select[object], /) -> PipeHandle[bool]: ...
+    @overload
+    def exists[T: Table](self, table: type[T], pk_value: PgValue, /) -> PipeHandle[bool]: ...
+    @overload
+    def exists[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> PipeHandle[bool]: ...
+    def scalar[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> PipeHandle[T]: ...
+    def scalar_or_none[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> PipeHandle[T]: ...
+    def wave(self, builder: Callable[[Self], None]) -> Callable[[Self], None]: ...
+    async def flush(self) -> None: ...
 ```
+
+Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md)
 <!-- /dorm:sig -->
 
 Read-only 1-RTT wire pipeline returned by `ReadPool.pipeline()` and `ReadTransaction.pipeline()`. Statically restricts queued operations to read queries (`add`, `get`, `exists`, `scalar`, `scalar_or_none`).
@@ -260,7 +280,10 @@ Row-level locking mode accepted by `Select.for_update(...)` / `.for_share(...)` 
 <!-- dorm:sig pgdorm.typing:Setting -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Setting[T = PgValue](SettingBase): ...
+class Setting[T = PgValue](SettingBase):
+    name: str
+    value_type: type[T]
+    pg_type: str = field(init=False)
 ```
 <!-- /dorm:sig -->
 
@@ -352,6 +375,8 @@ Default Docker image tag (`postgres:18-alpine`) used by `postgres_container(...)
 ```python title="signature"
 PG19_IMAGE = "postgres:19-alpine"
 ```
+
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Next-major Docker image tag (`postgres:19-alpine`) accepted by `postgres_container(image=PG19_IMAGE)` and `make_db_fixtures(..., image=PG19_IMAGE)`.
@@ -371,9 +396,11 @@ class PgContainerInfo:
     pgbouncer: bool = False
     container_id: str | None = None
     dsn_override: str | None = None
-    pool_mode_override: pgdorm.enums.PoolMode | None = None
+    pool_mode_override: PoolMode | None = None
     admin_dsn: str | None = None
 ```
+
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Immutable connection metadata for a running PostgreSQL test container or external `--dsn` override.
@@ -384,6 +411,8 @@ Immutable connection metadata for a running PostgreSQL test container or externa
 ```python title="signature"
 type SnapshotValue = _SnapshotAtom | Sequence[SnapshotValue]
 ```
+
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Recursive type of values formatted by the `pgdorm` Syrupy snapshot serializer.
@@ -466,7 +495,7 @@ def make_db_fixtures(
     image: str = PG18_IMAGE,
     command: str | None = None,
     dsn: str | None = None,
-    pool_mode: pgdorm.enums.PoolMode = pgdorm.enums.PoolMode.DIRECT,
+    pool_mode: PoolMode = PoolMode.DIRECT,
     max_size: int = 4,
     keep_on_failure: bool = False,
 ) -> dict[str, object]: ...
@@ -609,6 +638,8 @@ def assert_sql_cov(
     allow_unprobeable: bool = False,
 ) -> None: ...
 ```
+
+Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Assert that a `SqlCoverageReport` meets `fail_under` branch coverage with no unacknowledged unprobeable queries, formatting missed branch diagnostics on failure.
@@ -699,7 +730,7 @@ async def isolated_db(
     setup: _SetupCallback | None = None,
     template: str | None = None,
     max_size: int = 4,
-    pool_mode: pgdorm.enums.PoolMode = pgdorm.enums.PoolMode.DIRECT,
+    pool_mode: PoolMode = PoolMode.DIRECT,
     keep_on_failure: bool = False,
     check_leaks: bool = True,
 ) -> AsyncGenerator[TestDB]: ...

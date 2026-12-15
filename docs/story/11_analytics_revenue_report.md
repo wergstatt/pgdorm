@@ -1,7 +1,7 @@
 # Chapter 11 — The Morning Revenue Digest
 
 <!-- dorm:hero -->
-**Act III · Chapter 11** · 🕛 Month 2 · 06:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
+**Act III · Chapter 11** · 🕛 Month 2 · 06:00 · ⏱ 10 min read · 🥜🥜🥜◌◌
 
 `FILTER (WHERE …)` · `ROLLUP` · `grouping()` · `window frames` · `window CTEs`
 
@@ -113,9 +113,10 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
 Now both reports run directly on PostgreSQL in two crisp typed queries — zero raw SQL strings:
 
 <!-- dorm:code analytics_revenue_report#run_revenue_reports -->
-```python title="examples/analytics_revenue_report.py · run_revenue_reports" hl_lines="72 76 77 78 81 84 85"
+```python title="examples/analytics_revenue_report.py · run_revenue_reports" hl_lines="82 86 87 88 91 94 95 98 101 102"
 async def run_revenue_reports(pool: pg.Pool) -> None:
     # 1. ROLLUP + GROUPING + FILTER (WHERE ...) computes city subtotals and grand total in 1 query.
+    is_total = pg.grouping(Dormitory.city).alias("is_total")
     peanut_rev = (
         pg.sum(Charge.amount)
         .filter(Charge.charge_kind_type_id == ChargeKind.PEANUT_BAR)
@@ -127,18 +128,18 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         .join(Dormitory, require_using=True)
         .columns(
             Dormitory.city,
-            pg.grouping(Dormitory.city).alias("is_total"),
+            is_total,
             pg.sum(Charge.amount).alias("gross"),
             peanut_rev,
         )
         .group_by(pg.rollup(Dormitory.city))
-        .order_by(pg.col_ref("is_total").asc(), Dormitory.city.asc(nulls_last=True))
+        .order_by(is_total.asc(), Dormitory.city.asc(nulls_last=True))
     )
-    # 2. Window functions + running frame + CASE + CTE filter (`rn = 1`) for top charge per city.
+    # 2. Window functions + running frame + CASE + typed CTE filter (`rn = 1`) for top charge/city.
     rn = (
         pg.row_number()
         .over(
-            partition_by=[Dormitory.city],
+            partition_by=Dormitory.city,
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
         )
         .alias("rn")
@@ -146,7 +147,7 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
     running_city = (
         pg.sum(Charge.amount)
         .over(
-            partition_by=[Dormitory.city],
+            partition_by=Dormitory.city,
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
             frame=pg.rows_between(
                 pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW
@@ -170,24 +171,33 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         ranked_charges,
         query=pg.select(ranked_charges)
         .columns(
-            ranked_charges.col("city", str),
-            ranked_charges.col("description", str),
-            ranked_charges.col("amount", Decimal),
-            ranked_charges.col("bucket", str),
-            ranked_charges.col("rn", int),
-            ranked_charges.col("running", Decimal),
+            ranked_charges[Dormitory.city],
+            ranked_charges[Charge.description],
+            ranked_charges[Charge.amount],
+            ranked_charges[bucket],
+            ranked_charges[rn],
+            ranked_charges[running_city],
         )
-        .where(ranked_charges.col("rn", int) == 1)
-        .order_by(ranked_charges.col("city", str).asc()),
+        .where(ranked_charges[rn] == 1)
+        .order_by(ranked_charges[Dormitory.city].asc()),
+    )
+    # 3. Scalar subquery finds charges strictly above portfolio average in the same 1-RTT pipeline.
+    avg_charge = pg.subquery(pg.select(Charge).columns(pg.avg(Charge.amount)))
+    above_avg_q = (
+        pg.select(Charge)
+        .columns(Charge.description, Charge.amount)
+        .where(Charge.amount > avg_charge)
+        .order_by(Charge.amount.desc())
     )
     async with pool.pipeline() as pipe:
         h_rollup = pipe.add(rollup_q)
         h_top = pipe.add(top_q)
+        h_above_avg = pipe.add(above_avg_q)
 
     print("ROLLUP revenue by city:")
     # => ROLLUP revenue by city:
-    for city, is_total, gross, peanuts in h_rollup.all():
-        label = "ALL CITIES" if is_total else city
+    for city, is_tot, gross, peanuts in h_rollup.all():
+        label = "ALL CITIES" if is_tot else city
         print(f"  {label}: gross=EUR {gross}, peanuts=EUR {peanuts or Decimal('0.00')}")
         # =>   Lisbon: gross=EUR 400.00, peanuts=EUR 40.00
         # =>   Porto: gross=EUR 530.00, peanuts=EUR 0.00
@@ -199,6 +209,13 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         print(f"  {top_city}: {desc} = EUR {amount} [{tier}] (running={run_tot})")
         # =>   Lisbon: Savanna suite = EUR 360.00 [mammoth_ticket] (running=360.00)
         # =>   Porto: Mammoth loft = EUR 440.00 [mammoth_ticket] (running=440.00)
+
+    print("Charges above portfolio average:")
+    # => Charges above portfolio average:
+    for desc, amount in h_above_avg.all():
+        print(f"  {desc}: EUR {amount}")
+        # =>   Mammoth loft: EUR 440.00
+        # =>   Savanna suite: EUR 360.00
 ```
 <!-- /dorm:code -->
 
@@ -233,10 +250,10 @@ ORDER BY is_total ASC, dormitory.city ASC NULLS LAST;
 
 <!-- dorm:wire analytics_revenue_report -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 2 statements in 1 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 3 statements in 1 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 · 2 statements pipelined ──
+-- ── round trip 1 · 3 statements pipelined ──
 SELECT dormitory.city, grouping(dormitory.city) AS is_total, sum(charge.amount) AS gross, sum(charge.amount) FILTER (WHERE charge.charge_kind_type_id = $1) AS peanut_rev
 FROM desk.charge
 JOIN desk.booking USING (booking_id)
@@ -254,6 +271,14 @@ SELECT city, description, amount, bucket, rn, running
 FROM ranked_charges
 WHERE rn = $4
 ORDER BY city ASC;
+-- → 2 rows
+SELECT description, amount
+FROM desk.charge
+WHERE amount > (
+  SELECT avg(charge.amount)
+  FROM desk.charge
+)
+ORDER BY amount DESC;
 -- → 2 rows
 ```
 

@@ -22,3 +22,11 @@ SELECT city, description, amount, bucket, rn, running
 FROM ranked_charges
 WHERE rn = $4
 ORDER BY city ASC
+-- [3] → 2 rows
+SELECT description, amount
+FROM desk.charge
+WHERE amount > (
+  SELECT avg(charge.amount)
+  FROM desk.charge
+)
+ORDER BY amount DESC
