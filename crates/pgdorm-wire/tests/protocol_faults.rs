@@ -3429,3 +3429,47 @@ fn cloud_resilience_terminate_shrink_57p03_backoff_closed_pool_and_cold_result_f
         ro_h.abort();
     });
 }
+
+#[test]
+fn unsupported_auth_methods_fail_fast_without_deadlock() {
+    block_on(async {
+        for (auth_code, extra, expected_label) in [
+            (2i32, &[][..], "KerberosV5"),
+            (6i32, &[][..], "SCM credential"),
+            (7i32, &[][..], "GSSAPI"),
+            (8i32, b"gss-token".as_slice(), "GSSAPI continue"),
+            (9i32, &[][..], "SSPI"),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let extra_owned = extra.to_vec();
+            let srv = tokio::spawn(async move {
+                let (mut s, _) = listener.accept().await.unwrap();
+                let _ = read_startup(&mut s).await;
+                let mut payload = auth_code.to_be_bytes().to_vec();
+                payload.extend_from_slice(&extra_owned);
+                let mut frame = Vec::new();
+                put_msg(&mut frame, b'R', &payload);
+                s.write_all(&frame).await.unwrap();
+                // Keep socket open briefly to prove client fails fast instead of hanging until EOF.
+                let mut buf = [0u8; 1];
+                let _ = tokio::time::timeout(Duration::from_secs(2), s.read(&mut buf)).await;
+            });
+
+            let cfg = PgConfig::from_dsn(
+                &format!("postgresql://u:p@127.0.0.1:{port}/db?sslmode=disable"),
+                None,
+            )
+            .unwrap();
+            let res = tokio::time::timeout(Duration::from_secs(1), PgConn::connect(&cfg))
+                .await
+                .unwrap();
+            let err = res.err().unwrap();
+            assert!(
+                matches!(err, WireError::Protocol(ref msg) if msg.contains(expected_label) && msg.contains("SCRAM-SHA-256")),
+                "unexpected error for auth code {auth_code}: {err:?}"
+            );
+            srv.await.unwrap();
+        }
+    });
+}
