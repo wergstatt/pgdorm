@@ -293,18 +293,18 @@ body {
   font-weight: 700;
 }
 
-.md-typeset .admonition.panda,
-.md-typeset .admonition.ferris,
-.md-typeset details.ferris,
+.md-typeset .admonition.gerald,
+.md-typeset .admonition.otis,
+.md-typeset details.otis,
 .md-typeset .admonition.maya,
 .md-typeset .admonition.report,
 .md-typeset .admonition.exercise,
 .md-typeset details.wire {
   border-color: var(--dorm-line);
 }
-.md-typeset .panda > .admonition-title,
-.md-typeset .ferris > .admonition-title,
-.md-typeset .ferris > summary,
+.md-typeset .gerald > .admonition-title,
+.md-typeset .otis > .admonition-title,
+.md-typeset .otis > summary,
 .md-typeset .maya > .admonition-title,
 .md-typeset .report > .admonition-title,
 .md-typeset .exercise > .admonition-title {
@@ -315,12 +315,12 @@ body {
   min-height: 2.4rem;
   line-height: 1.45;
 }
-.md-typeset .ferris > summary {
+.md-typeset .otis > summary {
   padding-right: 2.2rem;
 }
-.md-typeset .panda > .admonition-title::before,
-.md-typeset .ferris > .admonition-title::before,
-.md-typeset .ferris > summary::before,
+.md-typeset .gerald > .admonition-title::before,
+.md-typeset .otis > .admonition-title::before,
+.md-typeset .otis > summary::before,
 .md-typeset .maya > .admonition-title::before {
   width: 1.9rem;
   height: 1.9rem;
@@ -334,18 +334,18 @@ body {
   background-size: cover;
 }
 
-.md-typeset .admonition.panda {
-  border-left-color: var(--dorm-panda);
+.md-typeset .admonition.gerald {
+  border-left-color: var(--dorm-gerald);
 }
-.md-typeset .panda > .admonition-title {
-  background: var(--dorm-panda-soft);
-  color: var(--dorm-panda);
+.md-typeset .gerald > .admonition-title {
+  background: var(--dorm-gerald-soft);
+  color: var(--dorm-gerald);
   padding-right: 7rem;
 }
-.md-typeset .panda > .admonition-title::before {
-  background-image: url("../assets/art/cast/panda-smug.svg");
+.md-typeset .gerald > .admonition-title::before {
+  background-image: url("../assets/art/cast/gerald-smug.svg");
 }
-.md-typeset .panda > .admonition-title::after {
+.md-typeset .gerald > .admonition-title::after {
   content: "the naive way";
   position: absolute;
   right: 0.85rem;
@@ -358,18 +358,18 @@ body {
   opacity: 0.8;
 }
 
-.md-typeset .admonition.ferris,
-.md-typeset details.ferris {
+.md-typeset .admonition.otis,
+.md-typeset details.otis {
   border-left-color: var(--dorm-rust);
 }
-.md-typeset .ferris > .admonition-title,
-.md-typeset .ferris > summary {
+.md-typeset .otis > .admonition-title,
+.md-typeset .otis > summary {
   background: var(--dorm-rust-soft);
   color: var(--dorm-rust);
 }
-.md-typeset .ferris > .admonition-title::before,
-.md-typeset .ferris > summary::before {
-  background-image: url("../assets/art/cast/ferris-smug.svg");
+.md-typeset .otis > .admonition-title::before,
+.md-typeset .otis > summary::before {
+  background-image: url("../assets/art/cast/otis-smug.svg");
 }
 
 .md-typeset .admonition.maya {

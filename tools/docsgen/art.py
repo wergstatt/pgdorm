@@ -173,66 +173,63 @@ TEMPLATES: dict[str, tuple[str, str, Face]] = {
 """,
         Face(eyes=((0, 0), (0, 0)), mouth=None),
     ),
-    "ferris": (
+    "otis": (
         "#ffe3d3",
         f"""
-<path d="M30 52 L44 64 M98 52 L84 64" {LINE}/>
-<path d="M18 40 C10 30 18 18 28 24 L32 32 L24 36 C22 40 24 44 30 46 Z" fill="#f2703a" {LINE}/>
-<path d="M110 40 C118 30 110 18 100 24 L96 32 L104 36 C106 40 104 44 98 46 Z"
-      fill="#f2703a" {LINE}/>
-<path d="M30 112 L40 98 M98 112 L88 98 M40 118 L48 102 M88 118 L80 102" {LINE}/>
-<ellipse cx="64" cy="82" rx="38" ry="24" fill="#f2703a" {LINE}/>
-<path d="M54 58 L54 42 M74 58 L74 42" {LINE}/>
-<circle cx="54" cy="38" r="9" fill="#ffffff" {LINE}/>
-<circle cx="74" cy="38" r="9" fill="#ffffff" {LINE}/>
+<path d="M18 132 C22 102 42 94 64 94 C86 94 106 102 110 132 Z" fill="#394156" {LINE}/>
+<path d="M50 95 L64 110 L78 95" fill="none" stroke="#d97736"
+      stroke-width="4" stroke-linecap="round"/>
+<circle cx="38" cy="34" r="9" fill="#8b829e" {LINE}/>
+<circle cx="90" cy="34" r="9" fill="#8b829e" {LINE}/>
+<circle cx="38" cy="34" r="4.5" fill="#e8a8b8"/>
+<circle cx="90" cy="34" r="4.5" fill="#e8a8b8"/>
+<ellipse cx="64" cy="54" rx="28" ry="24" fill="#8b829e" {LINE}/>
+<path d="M38 30 L90 30" stroke="#474157" stroke-width="4" stroke-linecap="round"/>
+<circle cx="53" cy="28" r="6.5" fill="#ffe49e" stroke="#c86d28" stroke-width="3"/>
+<circle cx="75" cy="28" r="6.5" fill="#ffe49e" stroke="#c86d28" stroke-width="3"/>
+<path d="M59.5 28 L68.5 28" stroke="#c86d28" stroke-width="3"/>
+<ellipse cx="64" cy="77" rx="34" ry="21" fill="#a79eba" {LINE}/>
+<ellipse cx="52" cy="69" rx="4.2" ry="2.8" fill="#4b435c" transform="rotate(-15 52 69)"/>
+<ellipse cx="76" cy="69" rx="4.2" ry="2.8" fill="#4b435c" transform="rotate(15 76 69)"/>
 """,
         Face(
-            eyes=((54, 38), (74, 38)),
-            mouth=(64, 86),
-            mouth_w=16,
-            eye_r=3.6,
-            brow_dy=13,
-            blush="#ffb38a",
+            eyes=((49, 49), (79, 49)),
+            mouth=(64, 83),
+            mouth_w=17,
+            eye_r=3.5,
+            brow_dy=9,
+            blush="#f5a3b0",
         ),
     ),
-    "panda": (
+    "gerald": (
         "#e2f4da",
         f"""
-<path d="M24 132 C26 104 44 96 64 96 C84 96 102 104 104 132 Z" fill="#2d3348" {LINE}/>
-<path d="M58 96 L64 120 L70 96 Z" fill="#e5484d" {LINE}/>
-<circle cx="34" cy="34" r="13" fill="#1d2130" {LINE}/>
-<circle cx="94" cy="34" r="13" fill="#1d2130" {LINE}/>
-<ellipse cx="64" cy="62" rx="33" ry="31" fill="#ffffff" {LINE}/>
-<ellipse cx="50" cy="60" rx="9" ry="11" fill="#1d2130" transform="rotate(-25 50 60)"/>
-<ellipse cx="78" cy="60" rx="9" ry="11" fill="#1d2130" transform="rotate(25 78 60)"/>
-<ellipse cx="64" cy="72" rx="6" ry="4" fill="#1d2130"/>
-<path d="M92 80 L104 70" stroke="#5cae4c" stroke-width="5" stroke-linecap="round"/>
-<path d="M100 72 l6 -6 M98 76 l8 -1" stroke="#5cae4c" stroke-width="3" stroke-linecap="round"/>
+<path d="M22 132 C26 106 44 98 64 98 C84 98 102 106 106 132 Z" fill="#2d3348" {LINE}/>
+<path d="M51 98 L64 114 L77 98" fill="#ffffff" {LINE}/>
+<path d="M59 102 L64 124 L69 102 Z" fill="#e5484d" {LINE}/>
+<path d="M52 80 L50 104 L78 104 L76 80 Z" fill="#f4b942" {LINE}/>
+<circle cx="58" cy="96" r="3.4" fill="#9a5526"/>
+<circle cx="71" cy="100" r="2.8" fill="#9a5526"/>
+<path d="M51 34 L47 16 M77 34 L81 16" {LINE}/>
+<circle cx="46" cy="15" r="5" fill="#7c4724" {LINE}/>
+<circle cx="82" cy="15" r="5" fill="#7c4724" {LINE}/>
+<path d="M42 42 C30 34 22 38 24 46 C26 52 36 52 44 48 Z" fill="#f4b942" {LINE}/>
+<path d="M86 42 C98 34 106 38 104 46 C102 52 92 52 84 48 Z" fill="#f4b942" {LINE}/>
+<path d="M40 52 C40 30 88 30 88 52 L84 78 C82 90 74 94 64 94 C54 94 46 90 44 78 Z"
+      fill="#f4b942" {LINE}/>
+<ellipse cx="64" cy="39" rx="5.5" ry="3.8" fill="#9a5526"/>
+<ellipse cx="64" cy="79" rx="18" ry="13" fill="#fde3a7" {LINE}/>
+<ellipse cx="57" cy="74" rx="2.4" ry="1.6" fill="#6b3d1e" transform="rotate(-15 57 74)"/>
+<ellipse cx="71" cy="74" rx="2.4" ry="1.6" fill="#6b3d1e" transform="rotate(15 71 74)"/>
 """,
         Face(
-            eyes=((50, 60), (78, 60)),
-            mouth=(64, 80),
-            mouth_w=12,
-            eye_r=3,
-            brow_dy=13,
-            eye_fill="#ffffff",
+            eyes=((52, 56), (76, 56)),
+            mouth=(64, 83),
+            mouth_w=13,
+            eye_r=3.3,
+            brow_dy=10,
+            blush="#ff9aa8",
         ),
-    ),
-    "moby": (
-        "#d9e8ff",
-        f"""
-<path d="M56 30 C50 16 40 18 40 26 M64 30 C64 14 64 12 64 12 M72 30 C78 16 88 18 88 26"
-      fill="none" stroke="#4fb3ff" stroke-width="4" stroke-linecap="round"/>
-<path d="M14 80 C14 50 40 34 70 34 C100 34 116 54 116 76
-         C116 102 92 112 64 112 C34 112 14 104 14 80 Z"
-      fill="#4c7cf0" {LINE}/>
-<path d="M22 92 C40 104 88 106 110 88 C104 104 86 112 64 112 C40 112 26 106 22 92 Z"
-      fill="#cfe0ff" {LINE}/>
-<rect x="66" y="22" width="16" height="12" rx="2" fill="#f59e0b" {LINE}/>
-<rect x="84" y="22" width="16" height="12" rx="2" fill="#f43f5e" {LINE}/>
-<rect x="75" y="10" width="16" height="12" rx="2" fill="#10b981" {LINE}/>
-""",
-        Face(eyes=((46, 66), (80, 66)), mouth=(62, 84), mouth_w=18, eye_r=3.4, brow_dy=9),
     ),
     "rocco": (
         "#efe4ff",

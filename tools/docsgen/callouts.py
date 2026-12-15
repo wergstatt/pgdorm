@@ -17,8 +17,8 @@ STANDARD = {
     "CAUTION": "danger",
 }
 CUSTOM = {
-    "🐼": ("panda", False),
-    "🦀": ("ferris", True),
+    "🦒": ("gerald", False),
+    "🦛": ("otis", True),
     "📝": ("sticky", False),
     "💡": ("maya", False),
     "📋": ("report", False),

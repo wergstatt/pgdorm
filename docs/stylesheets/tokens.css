@@ -82,8 +82,8 @@
   --dorm-primary-soft: #eceefe;
   --dorm-ok: #0a7363;
   --dorm-ok-soft: #e3f5f0;
-  --dorm-panda: #c43a52;
-  --dorm-panda-soft: #fdecef;
+  --dorm-gerald: #c43a52;
+  --dorm-gerald-soft: #fdecef;
   --dorm-rust: #a8481a;
   --dorm-rust-soft: #fdf0e8;
   --dorm-rose-ink: #c8243f;
@@ -122,8 +122,8 @@
   --dorm-primary-soft: rgb(140 152 255 / 12%);
   --dorm-ok: #3dd6b5;
   --dorm-ok-soft: rgb(61 214 181 / 10%);
-  --dorm-panda: #ff8ba0;
-  --dorm-panda-soft: rgb(255 139 160 / 9%);
+  --dorm-gerald: #ff8ba0;
+  --dorm-gerald-soft: rgb(255 139 160 / 9%);
   --dorm-rust: #ff9a62;
   --dorm-rust-soft: rgb(255 154 98 / 9%);
   --dorm-rose-ink: #ff7a93;

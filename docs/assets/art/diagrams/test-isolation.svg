@@ -20,7 +20,7 @@
 <defs><marker id="test-isolation-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
 <rect width="760" height="276" class="d-bg"/>
 <text x="40" y="34" class="d-h" text-anchor="start">One PostgreSQL container, one schema per test</text>
-<rect x="200" y="56" width="520" height="180" rx="14" class="d-pbox"/><text x="220" y="80" class="d-s" text-anchor="start">postgres:18 (started once by Moby, shared by all workers)</text>
+<rect x="200" y="56" width="520" height="180" rx="14" class="d-pbox"/><text x="220" y="80" class="d-s" text-anchor="start">postgres:18 (started once by Otis, shared by all workers)</text>
 <rect x="220" y="100" width="110" height="110" rx="10" class="d-box"/><text x="275" y="130" class="d-m" text-anchor="middle">t_3fa1…</text>
 <text x="275" y="156" class="d-s" text-anchor="middle">real COMMIT</text><text x="275" y="176" class="d-s" text-anchor="middle">SAVEPOINT</text><text x="275" y="196" class="d-s" text-anchor="middle">pools, LISTEN</text>
 <rect x="344" y="100" width="110" height="110" rx="10" class="d-box"/><text x="399" y="130" class="d-m" text-anchor="middle">t_9c07…</text>

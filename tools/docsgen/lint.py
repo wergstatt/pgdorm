@@ -48,7 +48,7 @@ _CONTRAST_PAIRS: tuple[tuple[str, str, str], ...] = (
     ("default", "--dorm-primary", "--dorm-paper"),
     ("default", "--dorm-primary", "--dorm-primary-soft"),
     ("default", "--dorm-ok", "--dorm-ok-soft"),
-    ("default", "--dorm-panda", "--dorm-panda-soft"),
+    ("default", "--dorm-gerald", "--dorm-gerald-soft"),
     ("default", "--dorm-rust", "--dorm-rust-soft"),
     ("default", "--dorm-rose-ink", "--dorm-surface"),
     ("default", "--dorm-code-ink", "--dorm-code-chip"),
@@ -57,7 +57,7 @@ _CONTRAST_PAIRS: tuple[tuple[str, str, str], ...] = (
     ("slate", "--dorm-muted", "--dorm-paper"),
     ("slate", "--dorm-primary", "--dorm-paper"),
     ("slate", "--dorm-ok", "--dorm-surface"),
-    ("slate", "--dorm-panda", "--dorm-surface"),
+    ("slate", "--dorm-gerald", "--dorm-surface"),
     ("slate", "--dorm-rust", "--dorm-surface"),
     ("slate", "--dorm-rose-ink", "--dorm-surface"),
     ("slate", "--dorm-code-ink", "--dorm-code-chip"),
@@ -258,6 +258,7 @@ def check_assets(texts: dict[Path, str]) -> list[str]:
 
 
 _RASTER_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico"})
+_ALLOWED_RASTERS = frozenset({"assets/art/brand/social-card.png"})
 _STEP_COMMENT_SKIP = frozenset({"setup", "main", "run"})
 _NON_INTENT_PREFIXES = ("# =>", "# ruff:", "# ty:", "# noqa")
 
@@ -304,7 +305,11 @@ def check_no_rasters(docs_dir: Path = DOCS_DIR, site_dir: Path | None = None) ->
         if not root.is_dir():
             continue
         for p in sorted(root.rglob("*")):
-            if p.is_file() and p.suffix.lower() in _RASTER_EXTS:
+            if (
+                p.is_file()
+                and p.suffix.lower() in _RASTER_EXTS
+                and p.relative_to(root).as_posix() not in _ALLOWED_RASTERS
+            ):
                 errors.append(f"{_rel(p)}: raster asset forbidden (use SVG instead)")
     return errors
 
