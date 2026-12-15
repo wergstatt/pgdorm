@@ -1,15 +1,8 @@
-# Prepared Queries — The Express Check-In Lane
+# Prepared Queries
 
-<!-- dorm:comic scene=cafe -->
-> *Rush hour at the Lisbon & Porto kiosks. Jumbo and Pip tap their keycards fifty times an hour.*
->
-> **👩‍💻 Maya (worried):** The kiosk runs the exact same guest lookup and check-in transaction thousands of times a day. Even in 1 RTT, rebuilding the Python AST and compiling SQL on every single tap feels wasteful!
->
-> **🐼 Panda (smug):** Easy! Just stash raw SQL strings in a Python dict and format the values right in!
->
-> **🦀 Ferris (happy):** No raw strings on my watch. Hoist `pg.prepare(...)` once at module import — I compile the Rust IR, canonical SQL, and `ShapeHash` once, and every tap just binds parameters straight onto the wire.
->
-> **🦏 Rocco (neutral):** And even when I run transaction pooling with `prepared_statements=False`, Maya still keeps 100% of that client-side speedup.
+For hot single-row endpoints and tight multi-statement transactions, hoist `pg.prepare(...)` once at module import to compile the Rust IR, canonical SQL, and `ShapeHash` up front. Every request then binds typed parameters straight onto the wire — keeping 100% of that client-side speedup even behind PgBouncer with `prepared_statements=False`.
+
+*Prefer a narrative walkthrough? See [Chapter 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) in **The Elephant Dormitory**.*
 
 ---
 
@@ -18,17 +11,17 @@
 Every ad-hoc `pg.select(...)` or `pg.insert(...)` call builds a fresh typed Python AST and crosses into Rust to compile deterministic SQL and a `ShapeHash`. For bulk queries or dynamic search screens that cost is noise; for **hot single-row endpoints** and **tight multi-statement transactions** it is roughly half of your client CPU (see [Point Lookups](../benchmarks/point-lookup.md) and [Multi-Statement Transaction](../benchmarks/pipeline-tx.md)).
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **Recompiling on every hot-path request**
 >
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prepared_panda_loop quote=true -->
-> ```python title="tests/unit/docs/test_doc_guide_snippets.py · prepared_panda_loop"
-> async def panda_kiosk_tap(pool: pg.Pool, email: str) -> Guest:
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prepared_adhoc_loop quote=true -->
+> ```python title="tests/unit/docs/test_doc_guide_snippets.py · prepared_adhoc_loop"
+> async def adhoc_kiosk_tap(pool: pg.Pool, email: str) -> Guest:
 >     # Rebuilds the Python AST and compiles Rust SQL from scratch on every single tap!
 >     return await pool.one(pg.select(Guest).where(Guest.email == email))
 > ```
 <!-- /dorm:test-code -->
 >
-> Calling `pg.select(Guest).where(...)` inside a 10,000 req/s kiosk handler is completely safe and still uses PostgreSQL's server-side `Parse` cache — but Python reconstructs the AST and re-runs the Rust compiler on every single request.
+> Calling `pg.select(Guest).where(...)` inside a 10,000 req/s handler is completely safe and still uses PostgreSQL's server-side `Parse` cache — but Python reconstructs the AST and re-runs the Rust compiler on every single request.
 
 Hoisting `pg.prepare(...)` to module scope turns that work into a one-time import cost.
 
@@ -135,9 +128,9 @@ async def read_pool_type_safety(pool: pg.Pool) -> None:
 
 ---
 
-## 4. Two layers of "prepared" — and why Rocco still loves `pg.prepare()`
+## 4. Two layers of "prepared" — and why transaction poolers still benefit
 
-A common misconception is that `pg.prepare()` stops working behind **Rocco the Bouncer** (PgBouncer, AWS RDS Proxy, or Supabase Supavisor in transaction-pooling mode). In reality, `pgdorm` separates preparation into **two independent layers**:
+A common misconception is that `pg.prepare()` stops working behind PgBouncer, AWS RDS Proxy, or Supabase Supavisor in transaction-pooling mode. In reality, `pgdorm` separates preparation into **two independent layers**:
 
 <div class="dorm-flow" role="figure" aria-label="Two layers of prepared queries across direct and PgBouncer pools">
   <div class="dorm-flow__steps">
@@ -160,7 +153,7 @@ A common misconception is that `pg.prepare()` stops working behind **Rocco the B
       <span class="dorm-flow__desc">0 AST compile, 0 PostgreSQL parse on repeat requests.</span>
     </div>
     <div class="dorm-flow__branch">
-      <span class="dorm-flow__tag">Rocco / PgBouncer · prepared_statements=False</span>
+      <span class="dorm-flow__tag">PgBouncer / Transaction Pooler · prepared_statements=False</span>
       <span class="dorm-flow__title">Unnamed statement (pooler-safe)</span>
       <span class="dorm-flow__desc">0 AST compile, zero session pinning in transaction mode.</span>
     </div>
@@ -172,13 +165,13 @@ A common misconception is that `pg.prepare()` stops working behind **Rocco the B
 | **Client template** | `pg.prepare(...)` | Python AST build + Rust IR/SQL compilation + `ShapeHash` | **Yes — always** |
 | **Server `Parse` cache** | `Pool.connect(..., prepared_statements=True)` | PostgreSQL `Parse` + plan lookup on direct connections | Disabled intentionally to avoid proxy session pinning |
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prepared_rocco_pooler -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · prepared_rocco_pooler"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prepared_transaction_pooler -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · prepared_transaction_pooler"
 GUEST_BY_EMAIL = pg.prepare(pg.select(Guest).where(Guest.email == pg.param("email", str)))
 
 
-async def kiosk_behind_rocco(dsn: str, email: str) -> Guest:
-    # Rocco (PgBouncer / RDS Proxy / Supavisor) disables server-side Parse caching,
+async def kiosk_behind_pooler(dsn: str, email: str) -> Guest:
+    # Transaction poolers (PgBouncer / RDS Proxy / Supavisor) disable server-side Parse caching,
     # yet pg.prepare() STILL skips Python AST + Rust SQL compilation on every request.
     pool = await pg.Pool.connect(
         dsn,
@@ -193,7 +186,7 @@ async def kiosk_behind_rocco(dsn: str, email: str) -> Guest:
 <!-- /dorm:test-code -->
 
 > [!TIP]
-> **🦀 Ferris' basement: Multi-schema & `search_path` isolation**
+> **Multi-schema & `search_path` isolation**
 >
 > A single module-level `PreparedQuery` lazily caches one compiled Rust template per `search_path` (`_cache[search_path]`). You can safely share the same `GUEST_BY_EMAIL` constant across pools pointing at different tenant schemas without ever re-declaring it.
 
@@ -278,7 +271,7 @@ COMMIT;
 <!-- /dorm:wire -->
 
 > [!NOTE]
-> **📋 Shift report**
+> **Summary**
 >
 > - Hoist hot fixed-shape queries to module scope with `pg.prepare(...)`.
 > - Prefer typed `pg.param("name", T)` for `SELECT` / `UPDATE` / `DELETE` / `in_any()`, and `lambda` placeholders for `pg.insert(Model).values(Model(...))`.

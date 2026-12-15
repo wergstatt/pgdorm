@@ -209,11 +209,9 @@ Every code block is pulled verbatim from a runnable script in [`examples/`](../e
 - **[Renovating While Open](story/19_online_migrations.md)**: Schema changes planned into lock-friendly steps, applied while the lobby stays open.
 <!-- /dorm:features -->
 
-## Meet the night shift
+## Learn by building: The Elephant Dormitory
 
-Maya the developer, Jumbo the polite elephant, Ferris the Rust crab in the basement, and a Panda from Legacy Finance whose plans always involve a `for`-loop. [Meet the full cast →](story/cast.md)
-
-**Ready?** It's Friday, 23:45, in Lisbon. A woolly mammoth just crashed the spreadsheet. **[Clock in →](story/00_prologue.md)**
+Prefer a hands-on narrative tour? **[The Elephant Dormitory](story/00_prologue.md)** walks through every PostgreSQL superpower as runnable Python scripts verified live against PostgreSQL — complete with [cast and story comics](story/cast.md). Or jump straight to the **[60-Second Quickstart →](guide/first-shift.md)**.
 <!-- /site:skip -->
 
 <!-- site:skip -->
