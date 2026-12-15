@@ -100,6 +100,7 @@ from pgdorm.migrate._plan import (
     render_python_migration,
     verify_migration_chain,
 )
+from pgdorm.migrate.enums import PolicyCmd
 from pgdorm.model import PartitionBounds
 
 # fmt: off
@@ -123,7 +124,7 @@ __all__ = [
     "MigrationHazard", "MigrationLockError", "MigrationMode",
     "MigrationOp", "MigrationPlan", "MigrationPolicy", "MigrationRecord", "MigrationStatus",
     "MigrationStep",
-    "PartitionBounds", "PartitionSnapshot", "PgClass", "PgNamespace", "PolicySnapshot",
+    "PartitionBounds", "PartitionSnapshot", "PgClass", "PgNamespace", "PolicyCmd", "PolicySnapshot",
     "RenameColumn",
     "RenameConstraint", "RenameIndex", "RenameTable",
     "RunPython", "SchemaSnapshot",

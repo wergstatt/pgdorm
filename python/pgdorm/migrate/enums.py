@@ -5,6 +5,7 @@ from enum import StrEnum
 __all__ = [
     "ConstraintKind",
     "DependencyState",
+    "PolicyCmd",
 ]
 
 
@@ -20,3 +21,11 @@ class ConstraintKind(StrEnum):
 class DependencyState(StrEnum):
     PRESENT = "present"
     ABSENT = "absent"
+
+
+class PolicyCmd(StrEnum):
+    ALL = "ALL"
+    SELECT = "SELECT"
+    INSERT = "INSERT"
+    UPDATE = "UPDATE"
+    DELETE = "DELETE"

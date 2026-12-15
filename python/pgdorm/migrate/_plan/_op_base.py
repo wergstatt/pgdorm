@@ -26,9 +26,10 @@ from pgdorm.migrate._catalog import (
     validate_sql_fragment,
 )
 from pgdorm.migrate.enums import DependencyState
-from pgdorm.model import AnyTable, DdlFkSpec, Expr, SchemaLintError, Table, TypeTable
+from pgdorm.model import AnyTable, ColBase, DdlFkSpec, Expr, SchemaLintError, Table, TypeTable
 
 type TableRef = AnyTable | str
+type ColumnRef = ColBase | str
 
 _IDENT_RE = re.compile(r'"([^"]+)"|\b([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
 _SINGLE_QUOTED_RE = re.compile(r"'(?:[^']|'')*'")
@@ -110,6 +111,29 @@ def resolve_table_ref(table: TableRef) -> str:
             return f"{table.__pg_schema__}.{table.__pg_table__}"
         return table.__pg_table__
     raise TypeError(f"Expected a pg.Table or pg.TypeTable subclass or str, got {table!r}")
+
+
+def resolve_column_ref(column: ColumnRef, table: str) -> str:
+    """Resolve a typed `pg.Col` or string into a column name, verifying table ownership."""
+    if isinstance(column, str):
+        return column
+    if not isinstance(column, ColBase):
+        raise TypeError(f"Expected a pg.Col or str, got {column!r}")
+    owner = column.owner
+    if "." in table:
+        tbl_schema, bare_table = table.split(".", 1)
+        owner_schema = owner.__pg_schema__ or "public"
+        if bare_table != owner.__pg_table__ or tbl_schema != owner_schema:
+            raise SchemaLintError(
+                f"Column {owner.__name__}.{column.name} ({owner_schema}.{owner.__pg_table__}) "
+                f"does not belong to target table {table!r}."
+            )
+    elif table != owner.__pg_table__:
+        raise SchemaLintError(
+            f"Column {owner.__name__}.{column.name} ({owner.__pg_table__!r}) "
+            f"does not belong to target table {table!r}."
+        )
+    return column.name
 
 
 def compile_policy_expr(expr: Expr[bool] | None, *, label: str) -> str | None:
@@ -403,14 +427,20 @@ class _BaseOp:
 
 class _TableOp(_BaseOp):
     __slots__ = ()
-    table: str
+    table: TableRef
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "table", resolve_table_ref(self.table))
+
+    def _table_str(self) -> str:
+        return resolve_table_ref(self.table)
 
     @property
     def target_table(self) -> str | None:
-        return self.table
+        return self._table_str()
 
     def _bare_table(self) -> str:
-        return self.table.rsplit(".", 1)[-1]
+        return self._table_str().rsplit(".", 1)[-1]
 
     def _two_phase(
         self,
@@ -434,21 +464,13 @@ class _TableOp(_BaseOp):
         )
 
 
-class _TypedTableOp(_BaseOp):
-    __slots__ = ()
-    table: TableRef
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "table", resolve_table_ref(self.table))
-
-    def _table_str(self) -> str:
-        return resolve_table_ref(self.table)
-
-    @property
-    def target_table(self) -> str | None:
-        return self._table_str()
-
-
 class _ColumnOp(_TableOp):
     __slots__ = ()
-    column: str
+    column: ColumnRef
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        object.__setattr__(self, "column", resolve_column_ref(self.column, self._table_str()))
+
+    def _col_str(self) -> str:
+        return resolve_column_ref(self.column, self._table_str())

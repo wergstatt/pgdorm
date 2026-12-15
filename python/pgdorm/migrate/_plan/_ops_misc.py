@@ -14,19 +14,23 @@ from pgdorm.migrate._catalog import (
 )
 from pgdorm.migrate._plan._op_base import (
     NORM_TO_WIRE_TYPE,
+    ColumnRef,
     CompileContext,
     OperationDependency,
     TableRef,
     _BaseOp,
     _TableOp,
-    _TypedTableOp,
     compile_policy_expr,
     dep,
+    dep_absent,
+    expr_referenced_columns,
     hazard,
     ident_len_hazards,
     parse_seed_pk,
+    resolve_column_ref,
     split_table,
 )
+from pgdorm.migrate.enums import PolicyCmd
 from pgdorm.model import EXTENSION_SCHEMA, Expr, SchemaLintError
 
 
@@ -67,22 +71,30 @@ def build_sync_type_table_diff(
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SyncTypeTable(_TableOp):
     op_kind: ClassVar[str] = "sync_type_table"
-    table: str
+    table: TableRef
     schema: str | None = None
-    pk_column: str
+    pk_column: ColumnRef
     pk_pg_type: str
     seeds: tuple[tuple[str, str], ...]
     prune: bool = False
 
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        object.__setattr__(self, "pk_column", resolve_column_ref(self.pk_column, self._table_str()))
+
+    def _pk_col_str(self) -> str:
+        return resolve_column_ref(self.pk_column, self._table_str())
+
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         if not self.prune:
             return ()
+        tname = self._table_str()
         return (
             hazard(
                 HazardLevel.DESTRUCTIVE,
                 "prune_type_table_rows",
-                self.table,
-                f"Pruning removed rows from TypeTable {self.table!r} permanently deletes data.",
+                tname,
+                f"Pruning removed rows from TypeTable {tname!r} permanently deletes data.",
                 "Pass allow_destructive=True after verifying no rows reference pruned members.",
             ),
         )
@@ -90,43 +102,42 @@ class SyncTypeTable(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema, self.schema)
+        eff, bare = split_table(self._table_str(), schema, self.schema)
         return frozenset({dep("type_seeds", eff, bare)})
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        eff, bare = split_table(self.table, schema, self.schema)
+        eff, bare = split_table(self._table_str(), schema, self.schema)
         return frozenset({dep("table", eff, bare)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         if not self.seeds:
             return ()
-        eff, bare = split_table(self.table, ctx.schema, self.schema)
+        tname, pk_col = self._table_str(), self._pk_col_str()
+        eff, bare = split_table(tname, ctx.schema, self.schema)
         wire_ty = NORM_TO_WIRE_TYPE.get(self.pk_pg_type, self.pk_pg_type)
         typed_seeds = [(parse_seed_pk(k, self.pk_pg_type), v) for k, v in self.seeds]
-        seed_q = RustCompiledQuery.compile_type_table_seed(
-            eff, bare, self.pk_column, wire_ty, typed_seeds
-        )
+        seed_q = RustCompiledQuery.compile_type_table_seed(eff, bare, pk_col, wire_ty, typed_seeds)
         steps = [
             MigrationStep(
                 action=QueryAction(query=seed_q),
                 description=f"Seed new TypeTable rows for {bare}",
                 op_kind=self.op_kind,
-                target_table=self.table,
+                target_table=tname,
                 lock_mode=LockMode.NONE,
             ),
         ]
         if self.prune:
             prune_q = RustCompiledQuery.compile_type_table_prune(
-                eff, bare, self.pk_column, wire_ty, [pk_val for pk_val, _ in typed_seeds]
+                eff, bare, pk_col, wire_ty, [pk_val for pk_val, _ in typed_seeds]
             )
             steps.append(
                 MigrationStep(
                     action=QueryAction(query=prune_q),
                     description=f"Prune removed TypeTable rows for {bare}",
                     op_kind=self.op_kind,
-                    target_table=self.table,
+                    target_table=tname,
                     lock_mode=LockMode.NONE,
                     hazard_level=HazardLevel.DESTRUCTIVE,
                 )
@@ -137,10 +148,10 @@ class SyncTypeTable(_TableOp):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AnalyzeTable(_TableOp):
     op_kind: ClassVar[str] = "analyze_table"
-    table: str
+    table: TableRef
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self.table, ctx.schema)
+        eff, bare = split_table(self._table_str(), ctx.schema)
         ddl = RustCompiledDdl.analyze_table(eff, bare)
         return (
             self._step(ddl, f"Analyze {bare}", lock=LockMode.SHARE_UPDATE_EXCLUSIVE, retry=True),
@@ -148,10 +159,25 @@ class AnalyzeTable(_TableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class EnableRls(_TypedTableOp):
+class EnableRls(_TableOp):
     op_kind: ClassVar[str] = "enable_rls"
     table: TableRef
     force: bool = True
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self._table_str(), schema)
+        out = {dep("rls", eff, bare)}
+        if self.force:
+            out.add(dep("rls_force", eff, bare))
+        return frozenset(out)
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self._table_str(), schema)
+        return frozenset({dep("table", eff, bare)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff, bare = split_table(self._table_str(), ctx.schema)
@@ -176,10 +202,26 @@ class EnableRls(_TypedTableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ForceRls(_TypedTableOp):
+class ForceRls(_TableOp):
     op_kind: ClassVar[str] = "force_rls"
     table: TableRef
     force: bool = True
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self._table_str(), schema)
+        return frozenset(
+            {dep("rls_force", eff, bare) if self.force else dep_absent("rls_force", eff, bare)}
+        )
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self._table_str(), schema)
+        if self.force:
+            return frozenset({dep("table", eff, bare), dep("rls", eff, bare)})
+        return frozenset({dep("table", eff, bare)})
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
@@ -218,11 +260,28 @@ class ForceRls(_TypedTableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DisableRls(_TypedTableOp):
+class DisableRls(_TableOp):
     op_kind: ClassVar[str] = "disable_rls"
     table: TableRef
     disable: bool = True
     no_force: bool = True
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self._table_str(), schema)
+        out: set[OperationDependency] = set()
+        if self.disable:
+            out.add(dep_absent("rls", eff, bare))
+        if self.no_force:
+            out.add(dep_absent("rls_force", eff, bare))
+        return frozenset(out)
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self._table_str(), schema)
+        return frozenset({dep("table", eff, bare), dep_absent("policy", eff, bare)})
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
@@ -261,6 +320,36 @@ class DisableRls(_TypedTableOp):
         return tuple(steps)
 
 
+def _normalize_policy_cmd(raw: PolicyCmd | str) -> PolicyCmd:
+    if isinstance(raw, PolicyCmd):
+        return raw
+    if isinstance(raw, str):
+        try:
+            return PolicyCmd(raw.strip().upper())
+        except ValueError:
+            pass
+    raise ValueError(
+        f"invalid RLS policy command: {raw!r} (expected ALL, SELECT, INSERT, UPDATE, or DELETE)"
+    )
+
+
+def _validate_policy_clauses(
+    cmd: PolicyCmd, using_sql: str | None, with_check_sql: str | None
+) -> None:
+    if cmd is PolicyCmd.INSERT and using_sql is not None:
+        raise ValueError(
+            "CreatePolicy with cmd=PolicyCmd.INSERT forbids `using`; "
+            "PostgreSQL FOR INSERT policies only accept `with_check`."
+        )
+    if cmd in (PolicyCmd.SELECT, PolicyCmd.DELETE) and with_check_sql is not None:
+        raise ValueError(
+            f"CreatePolicy with cmd=PolicyCmd.{cmd.name} forbids `with_check`; "
+            f"PostgreSQL FOR {cmd.value} policies only accept `using`."
+        )
+    if using_sql is None and with_check_sql is None:
+        raise ValueError("CreatePolicy requires at least one of `using` or `with_check`.")
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreatePolicyDdlSpec:
     schema: str
@@ -274,13 +363,13 @@ class CreatePolicyDdlSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CreatePolicy(_TypedTableOp):
+class CreatePolicy(_TableOp):
     op_kind: ClassVar[str] = "create_policy"
     table: TableRef
     name: str
     using: InitVar[Expr[bool] | None] = None
     with_check: InitVar[Expr[bool] | None] = None
-    cmd: str = "ALL"
+    cmd: PolicyCmd | str = PolicyCmd.ALL
     permissive: bool = True
     roles: tuple[str, ...] = ()
     using_sql: str | None = field(init=False)
@@ -288,10 +377,40 @@ class CreatePolicy(_TypedTableOp):
 
     def __post_init__(self, using: Expr[bool] | None, with_check: Expr[bool] | None) -> None:
         super().__post_init__()
-        object.__setattr__(self, "using_sql", compile_policy_expr(using, label="using"))
-        object.__setattr__(
-            self, "with_check_sql", compile_policy_expr(with_check, label="with_check")
-        )
+        if not self.name.strip():
+            raise ValueError("CreatePolicy requires a non-empty policy `name`.")
+        cmd = _normalize_policy_cmd(self.cmd)
+        using_sql = compile_policy_expr(using, label="using")
+        with_check_sql = compile_policy_expr(with_check, label="with_check")
+        _validate_policy_clauses(cmd, using_sql, with_check_sql)
+        object.__setattr__(self, "cmd", cmd)
+        object.__setattr__(self, "using_sql", using_sql)
+        object.__setattr__(self, "with_check_sql", with_check_sql)
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self._table_str(), schema)
+        return frozenset({dep("policy", eff, bare, self.name)})
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        tname = self._table_str()
+        eff, bare = split_table(tname, schema)
+        req = {
+            dep("table", eff, bare),
+            dep("rls", eff, bare),
+            dep("rls_force", eff, bare),
+            dep_absent("policy", eff, bare, self.name),
+        }
+        known = known_cols_by_table.get(tname) or known_cols_by_table.get(bare, set())
+        for expr_sql in (self.using_sql, self.with_check_sql):
+            if expr_sql is not None:
+                req.update(
+                    dep("col", eff, bare, c) for c in expr_referenced_columns(expr_sql, known)
+                )
+        return frozenset(req)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.name, self._table_str())
@@ -321,11 +440,28 @@ class CreatePolicy(_TypedTableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropPolicy(_TypedTableOp):
+class DropPolicy(_TableOp):
     op_kind: ClassVar[str] = "drop_policy"
     table: TableRef
     name: str
     if_exists: bool = True
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self._table_str(), schema)
+        return frozenset(
+            {
+                dep_absent("policy", eff, bare, self.name),
+                dep_absent("policy", eff, bare),
+            }
+        )
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self._table_str(), schema)
+        return frozenset({dep("table", eff, bare)})
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
