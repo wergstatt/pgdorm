@@ -20,7 +20,7 @@ Tests that need PostgreSQL start a throwaway container on their own (pass `--pg=
 | :--- | :--- | :---: | :--- | :---: |
 | [`tests/unit/`](./unit/) | `unit` | no | Pure logic: SQL compilation, schema rules, migration planning | 62 |
 | [`tests/integration/`](./integration/) | `integration` | yes | Every feature against live PostgreSQL 18/19, directly and behind PgBouncer, with 1-RTT, `EXPLAIN`, and SQL AST branch coverage proofs | 104 |
-| [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, live `__wire__/` and `__probes__/` SQL included | 3 |
+| [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, live `__wire__/` and `__probes__/` SQL included | 4 |
 | [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
 | [`tests/typing/`](./typing/) | `typing` | no | Correct code type-checks; wrong code is rejected | 2 |
 | [`tests/architecture/`](./architecture/) | `architecture` | no | Layering, size budgets and repository-wide rules hold | 9 |
@@ -105,11 +105,11 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 </details>
 
 <details>
-<summary><strong><code>tests/docs/</code></strong> — 1 scope · 3 modules</summary>
+<summary><strong><code>tests/docs/</code></strong> — 1 scope · 4 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
-| [`tests/docs/`](./docs/) | `test_docsgen`, `test_examples`, `test_reference_and_llms` | — |
+| [`tests/docs/`](./docs/) | `test_docsgen`, `test_examples`, `test_readme_integrity`, `test_reference_and_llms` | — |
 
 </details>
 
@@ -150,4 +150,4 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (190 test modules across 43 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (191 test modules across 43 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
