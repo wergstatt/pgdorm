@@ -20,6 +20,7 @@ from schema import (
 
 SCHEMA = "ex_multitenancy_rls"
 RLS_ROLE = "pgdorm_rls_user"
+DORM_ID_SETTING = pg.setting("app.dormitory_id", int)
 
 
 async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
@@ -47,17 +48,16 @@ async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
             ],
         ).returning(Dormitory)
     )
-    # Typed DDL ops: FORCE RLS and bind a typed Expr[bool] policy to `app.dormitory_id`.
+    # Typed DDL ops: FORCE RLS and bind a typed Setting[int] policy to `app.dormitory_id`.
     note_schema = FrontDeskNote.__pg_schema__ or "public"
-    tenant_pred = FrontDeskNote.dormitory_id == pg.cast(
-        pg.func("current_setting", "app.dormitory_id", True), "BIGINT", returns=int
-    )
+    tenant_pred = FrontDeskNote.dormitory_id == DORM_ID_SETTING.current()
     await pgm.apply_ddl(
         pool,
         pgm.EnableRls(table=FrontDeskNote, force=True),
         pgm.CreatePolicy(
             table=FrontDeskNote,
             name="dorm_isolation",
+            cmd=pgm.PolicyCmd.ALL,
             using=tenant_pred,
             with_check=tenant_pred,
         ),
@@ -71,7 +71,7 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
     # and stays 100% safe under PgBouncer transaction pooling (settings reset at COMMIT).
     async with (
         pool.trace() as tr,
-        pool.transaction(local_settings={"role": RLS_ROLE, "app.dormitory_id": str(lis_id)}) as tx,
+        pool.transaction(local_settings={"role": RLS_ROLE, DORM_ID_SETTING: lis_id}) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         pipe.add(
@@ -82,9 +82,7 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
     print(f"Lisbon write fused with set_config in {tr.rtts} RTT")
     # => Lisbon write fused with set_config in 1 RTT
 
-    async with pool.transaction(
-        local_settings={"role": RLS_ROLE, "app.dormitory_id": str(opo_id)}
-    ) as tx:
+    async with pool.transaction(local_settings={"role": RLS_ROLE, DORM_ID_SETTING: opo_id}) as tx:
         await tx.execute(
             pg.insert(FrontDeskNote).values(
                 FrontDeskNote(dormitory_id=opo_id, message="Warm mud bath for Bram")
@@ -94,7 +92,7 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
     # Lisbon front desk sees ONLY Lisbon rows; Porto sees ONLY Porto rows.
     async with pool.transaction(
         read_only=True,
-        local_settings={"role": RLS_ROLE, "app.dormitory_id": str(lis_id)},
+        local_settings={"role": RLS_ROLE, DORM_ID_SETTING: lis_id},
     ) as tx_lis:
         lis_notes = await tx_lis.all(pg.select(FrontDeskNote))
     print("Lisbon sees:", [(n.dormitory_id, n.message) for n in lis_notes])
@@ -102,7 +100,7 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
 
     async with pool.transaction(
         read_only=True,
-        local_settings={"role": RLS_ROLE, "app.dormitory_id": str(opo_id)},
+        local_settings={"role": RLS_ROLE, DORM_ID_SETTING: opo_id},
     ) as tx_opo:
         opo_notes = await tx_opo.all(pg.select(FrontDeskNote))
     print("Porto sees:", [(n.dormitory_id, n.message) for n in opo_notes])
@@ -111,7 +109,7 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
     # Cross-tenant write attempt is blocked by PostgreSQL RLS WITH CHECK (SQLSTATE 42501).
     try:
         async with pool.transaction(
-            local_settings={"role": RLS_ROLE, "app.dormitory_id": str(lis_id)}
+            local_settings={"role": RLS_ROLE, DORM_ID_SETTING: lis_id}
         ) as tx_bad:
             await tx_bad.execute(
                 pg.insert(FrontDeskNote).values(

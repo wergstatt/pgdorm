@@ -126,22 +126,21 @@ _BOOKINGS_WITH_CHARGES_STMT = (
     )
     .order_by(CheckoutBooking.checkout_booking_id.asc())
 )
+_CHARGES_JSON = pg.coalesce(
+    pg.jsonb_agg(
+        pg.json_object(
+            checkout_charge_id=CheckoutCharge.checkout_charge_id,
+            description=CheckoutCharge.description,
+            quantity=CheckoutCharge.quantity,
+            unit_price=CheckoutCharge.unit_price,
+        ),
+        order_by=[CheckoutCharge.checkout_charge_id.asc()],
+    ),
+    pg.lit("[]", pg_type="jsonb"),
+).alias("charges")
 _CHARGES_JSON_LATERAL = pg.lateral(
     pg.select(CheckoutCharge)
-    .columns(
-        pg.coalesce(
-            pg.jsonb_agg(
-                pg.json_object(
-                    checkout_charge_id=CheckoutCharge.checkout_charge_id,
-                    description=CheckoutCharge.description,
-                    quantity=CheckoutCharge.quantity,
-                    unit_price=CheckoutCharge.unit_price,
-                ),
-                order_by=[CheckoutCharge.checkout_charge_id.asc()],
-            ),
-            pg.lit("[]", pg_type="jsonb"),
-        ).alias("charges")
-    )
+    .columns(_CHARGES_JSON)
     .where(CheckoutCharge.checkout_booking_id == CheckoutBooking.checkout_booking_id),
     alias="c_agg",
 )
@@ -154,7 +153,7 @@ _NESTED_JSON_BOOKINGS_STMT = (
         CheckoutBooking.guest_name,
         CheckoutBooking.nights,
         CheckoutBooking.total_eur,
-        _CHARGES_JSON_LATERAL.col("charges"),
+        _CHARGES_JSON_LATERAL[_CHARGES_JSON],
     )
     .order_by(CheckoutBooking.checkout_booking_id.asc())
 )

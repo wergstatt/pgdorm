@@ -91,8 +91,8 @@ async def lateral_cte_and_pipe(pool: pg.Pool) -> None:
             .join_lateral(top_note, kind=pg.enums.LateralJoinKind.LEFT)
             .columns(
                 Guest.first_name,
-                top_note.col("title", str),
-                top_note.col("score", Decimal),
+                top_note[GuestReview.title],
+                top_note[GuestReview.score],
             )
             .pipe(only_high_points)
             .order_by(Guest.guest_id.asc())
@@ -102,27 +102,23 @@ async def lateral_cte_and_pipe(pool: pg.Pool) -> None:
     # => lateral (1 RTT): []
 
     # Pick the single highest-scoring review per guest with a CTE over row_number().
+    rn = (
+        pg.row_number()
+        .over(partition_by=GuestReview.guest_id, order_by=GuestReview.score.desc())
+        .alias("rn")
+    )
     ranked = pg.cte(
         "ranked_reviews",
-        pg.select(GuestReview).columns(
-            GuestReview.title,
-            GuestReview.score,
-            pg.row_number()
-            .over(
-                partition_by=[GuestReview.guest_id],
-                order_by=[GuestReview.score.desc()],
-            )
-            .alias("rn"),
-        ),
+        pg.select(GuestReview).columns(GuestReview.title, GuestReview.score, rn),
     )
     async with pool.trace() as tr_rank:
         best_per_guest = await pool.all(
             pg.with_(
                 ranked,
                 query=pg.select(ranked)
-                .columns(ranked.col("title", str), ranked.col("score", Decimal))
-                .where(ranked.col("rn", int) == 1)
-                .order_by(ranked.col("score", Decimal).desc()),
+                .columns(ranked[GuestReview.title], ranked[GuestReview.score])
+                .where(ranked[rn] == 1)
+                .order_by(ranked[GuestReview.score].desc()),
             )
         )
     assert tr_rank.rtts == 1
@@ -210,7 +206,9 @@ async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
                 query=pg.insert(GuestReviewArchive)
                 .from_select(
                     pg.select(purged).columns(
-                        pg.lit(first_guest[0]), purged.col("title"), purged.col("score")
+                        pg.lit(first_guest[0]),
+                        purged[GuestReview.title],
+                        purged[GuestReview.score],
                     ),
                     columns=(
                         GuestReviewArchive.guest_id,

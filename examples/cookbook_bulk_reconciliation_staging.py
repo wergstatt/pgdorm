@@ -127,7 +127,7 @@ async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_
                 row_count=processed_rows,
             )
         )
-        .on_conflict_do_update(ReconciliationBatch.batch_code, assignments=(keep_high_water,))
+        .on_conflict_do_update(ReconciliationBatch.batch_code, assignments=keep_high_water)
         .returning(ReconciliationBatch.batch_code, ReconciliationBatch.row_count)
     )
     code, count = await pool.one(upsert_q)

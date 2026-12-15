@@ -177,8 +177,9 @@ def verify_not_enforced_constraint_plan() -> None:
             pgm.DropPolicy(table=FrontDeskNote, name="front_desk_note_dorm_iso"),
             pgm.DisableRls(table=FrontDeskNote),
             pgm.CreateTable(table=audit_table),
+            pgm.DropNotNull(table=Room, column=Room.floor),
             pgm.DropConstraint(
-                table="room", name=dorm_fk, constraint_kind=pgm.enums.ConstraintKind.FK
+                table=Room, name=dorm_fk, constraint_kind=pgm.enums.ConstraintKind.FK
             ),
         ),
         schema="ops",
@@ -191,6 +192,7 @@ def verify_not_enforced_constraint_plan() -> None:
         "disable_rls",
         "disable_rls",
         "create_table",
+        "drop_not_null",
         "drop_constraint",
     ]
 

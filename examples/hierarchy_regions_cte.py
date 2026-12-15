@@ -93,25 +93,26 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
         step=lambda self_ref: (
             pg.select(Region)
             .columns(Region.region_id, Region.code, Region.name, Region.parent_region_id)
-            .join_cte(self_ref, Region.parent_region_id, self_ref.col("region_id"))
+            .join_cte(self_ref, Region.parent_region_id, self_ref[Region.region_id])
         ),
         columns=("region_id", "code", "name", "parent_region_id"),
-        search=(pg.enums.SearchOrder.DEPTH, ("region_id",), "order_col"),
-        cycle=(("region_id",), "is_cycle", "path"),
+        search=(pg.enums.SearchOrder.DEPTH, (Region.region_id,), "order_col"),
+        cycle=((Region.region_id,), "is_cycle", "path"),
     )
+    depth = pg.func("cardinality", region_tree.cycle_path, returns=int).alias("depth")
     tree_q = pg.with_(
         region_tree,
         query=(
             pg.select(region_tree)
-            .columns(region_tree.col("code"), region_tree.col("is_cycle"))
-            .order_by(region_tree.col("order_col").asc())
+            .columns(region_tree[Region.code], region_tree.cycle_flag, depth)
+            .order_by(region_tree.search_col.asc())
         ),
     )
 
     # 3. Set operations (EXCEPT & UNION ALL) with automatic parameter renumbering.
     all_regions = pg.select(Region).columns(Region.code)
     hosted_regions = pg.select(Dormitory).join(Region, require_using=True).columns(Region.code)
-    empty_q = pg.except_(all_regions, hosted_regions).order_by(pg.col_ref("code").asc())
+    empty_q = pg.except_(all_regions, hosted_regions).order_by(Region.code.asc())
     capitals_q = pg.union_all(
         pg.select(Region)
         .columns(Region.name)
@@ -119,7 +120,7 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
         pg.select(Region)
         .columns(Region.name)
         .where(Region.region_id == regions["ES-MAD"].region_id),
-    ).order_by(pg.col_ref("name").asc())
+    ).order_by(Region.name.asc())
 
     async with pool.pipeline() as pipe:
         h_direct = pipe.add(direct_q)
@@ -130,8 +131,8 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
     pairs = [f"{code}<-{pcode or 'ROOT'}" for code, pcode in h_direct.all()]
     print("direct parents:", ", ".join(pairs))
     # => direct parents: EU<-ROOT, IBER<-EU, PT<-IBER, ES<-IBER, PT-LIS<-PT, ES-MAD<-ES
-    print("depth-first hierarchy:", [code for code, _ in h_tree.all()])
-    # => depth-first hierarchy: ['EU', 'IBER', 'PT', 'PT-LIS', 'ES', 'ES-MAD']
+    print("depth-first hierarchy:", [f"{code}@{d}" for code, _, d in h_tree.all()])
+    # => depth-first hierarchy: ['EU@1', 'IBER@2', 'PT@3', 'PT-LIS@4', 'ES@3', 'ES-MAD@4']
     print("regions without a dormitory yet:", [code for (code,) in h_empty.all()])
     # => regions without a dormitory yet: ['ES', 'EU', 'IBER', 'PT']
     print("flagship hubs:", [name for (name,) in h_capitals.all()])
