@@ -3,6 +3,7 @@ from typing import assert_type
 
 import pgdorm as pg
 from pgdorm import typing as pgt
+from pgdorm.model import BoundCol
 from tests.test_support.dorm import (
     Bath,
     CleaningTask,
@@ -15,13 +16,13 @@ from tests.test_support.dorm import (
 
 
 def verify_composition_and_sti_types() -> None:
-    assert_type(RoomFixture.installed_on, pg.Col[date])
-    assert_type(Bath.bath_id, pg.Col[int])
-    assert_type(Bath.room_fixture_id, pg.Col[int])
-    assert_type(Bath.capacity_liters, pg.Col[int])
+    assert_type(RoomFixture.installed_on, BoundCol[RoomFixture, date])
+    assert_type(Bath.bath_id, BoundCol[Bath, int])
+    assert_type(Bath.room_fixture_id, BoundCol[Bath, int])
+    assert_type(Bath.capacity_liters, BoundCol[Bath, pg.Int4])
     assert_type(TaskKindType.pk, pg.Col[TaskKind])
     assert_type(TaskKindType.code, pg.Col[str])
-    assert_type(Task.task_kind_type_id, pg.Col[TaskKind])
+    assert_type(Task.task_kind_type_id, BoundCol[Task, TaskKind])
 
     fixture = RoomFixture(room_id=1, installed_on=date(2026, 4, 1))
     assert_type(fixture.room_fixture_id, int)

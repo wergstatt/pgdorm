@@ -26,9 +26,9 @@ async def test_write_cte_returning_non_binary_oid_executes_once_on_cold_prepare(
         stmt = pg.with_(
             cte,
             query=pg.select(cte).columns(
-                cte.col("code"),
-                cte.col("name"),
-                pg.func("to_tsvector", cte.col("name")),
+                cte[Region.code],
+                cte[Region.name],
+                pg.func("to_tsvector", cte[Region.name]),
             ),
         )
         rows = await pool.all(stmt)

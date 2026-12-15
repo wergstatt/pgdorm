@@ -3,6 +3,7 @@ from typing import assert_type
 
 import pgdorm as pg
 from pgdorm import typing as pgt
+from pgdorm.model import BoundCol
 from tests.test_support.dorm import (
     BankTransfer,
     CardPayment,
@@ -18,7 +19,7 @@ def verify_sti_types() -> None:
     assert_type(PaymentMethodType.CARD.code, str)
     assert_type(PaymentMethodType.CARD.pk, PaymentMethodType)
     assert_type(pg.select(PaymentMethodType), pgt.Select[PaymentMethodType])
-    assert_type(Payment.payment_method_type_id, pg.Col[PaymentMethod])
+    assert_type(Payment.payment_method_type_id, BoundCol[Payment, PaymentMethod])
 
     c = CardPayment(booking_id=1, amount=Decimal("10.00"), card_last4="4242")
     assert_type(c.payment_method_type_id, PaymentMethod)

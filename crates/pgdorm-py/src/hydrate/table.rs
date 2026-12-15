@@ -5,7 +5,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDict, PyList, PyString};
+use pyo3::types::{PyDict, PyInt, PyList, PyString};
 
 use crate::convert::{py_types, PyTypeCache};
 use crate::decode_py::decode_row_col_to_py;
@@ -204,6 +204,10 @@ impl TableHydrationPlan {
         })
     }
 
+    pub(super) fn col_order_len(&self) -> usize {
+        self.col_order_len
+    }
+
     pub(super) fn expected_oids(&self) -> &[(String, u32)] {
         &self.expected_oids
     }
@@ -304,24 +308,28 @@ impl TableHydrationPlan {
         kinds: &[JsonColKind],
         ctx: &RowHydrateCtx<'_>,
     ) -> PyResult<Py<PyAny>> {
-        if arr.len() != self.col_order_len {
+        let has_xmin = arr.len() == self.col_order_len + 1;
+        if arr.len() != self.col_order_len && !has_xmin {
             return Err(PyValueError::new_err(format!(
                 "JSONB column count mismatch hydrating table: got {}, expected {}",
                 arr.len(),
                 self.col_order_len
             )));
         }
+        let xmin_holder = if has_xmin {
+            decode_json_xmin(py, &arr.get_item(self.col_order_len)?)?
+        } else {
+            None
+        };
+        let xmin_ptr = xmin_holder.as_ref().map_or(ctx.none_ptr, Py::as_ptr);
         match &self.kind {
             HydrateKind::Direct {
                 slots,
                 has_any_post_process,
             } => {
-                let inst = self.root_alloc.alloc_initialized(
-                    py,
-                    ctx.obj_new,
-                    ctx.zero_ptr,
-                    ctx.none_ptr,
-                )?;
+                let inst =
+                    self.root_alloc
+                        .alloc_initialized(py, ctx.obj_new, ctx.zero_ptr, xmin_ptr)?;
                 let inst_ptr = inst.as_ptr();
                 for (i, ((slot, post), kind)) in slots.iter().zip(kinds.iter()).enumerate() {
                     let raw = arr.get_item(i)?;
@@ -350,12 +358,9 @@ impl TableHydrationPlan {
                 let disc_val = decoded[*disc_idx].bind(py);
                 for v in variants {
                     if disc_val.eq(v.key.bind(py))? {
-                        let inst = v.alloc.alloc_initialized(
-                            py,
-                            ctx.obj_new,
-                            ctx.zero_ptr,
-                            ctx.none_ptr,
-                        )?;
+                        let inst =
+                            v.alloc
+                                .alloc_initialized(py, ctx.obj_new, ctx.zero_ptr, xmin_ptr)?;
                         let inst_ptr = inst.as_ptr();
                         for (slot, root_idx) in &v.slots {
                             slot.set_ptr(py, inst_ptr, decoded[*root_idx].as_ptr())?;
@@ -363,12 +368,9 @@ impl TableHydrationPlan {
                         return Ok(inst);
                     }
                 }
-                let inst = self.root_alloc.alloc_initialized(
-                    py,
-                    ctx.obj_new,
-                    ctx.zero_ptr,
-                    ctx.none_ptr,
-                )?;
+                let inst =
+                    self.root_alloc
+                        .alloc_initialized(py, ctx.obj_new, ctx.zero_ptr, xmin_ptr)?;
                 let inst_ptr = inst.as_ptr();
                 for (slot, py_val) in root_slots.iter().zip(decoded.iter()) {
                     slot.set_ptr(py, inst_ptr, py_val.as_ptr())?;
@@ -410,6 +412,20 @@ impl TableHydrationPlan {
         }
         Ok(out)
     }
+}
+
+fn decode_json_xmin(py: Python<'_>, raw: &Bound<'_, PyAny>) -> PyResult<Option<Py<PyAny>>> {
+    if raw.is_none() {
+        return Ok(None);
+    }
+    if let Ok(v) = raw.extract::<i64>() {
+        return Ok(Some(PyInt::new(py, v).into_any().unbind()));
+    }
+    let s: String = raw.extract()?;
+    let v: i64 = s
+        .parse()
+        .map_err(|_| PyValueError::new_err(format!("invalid xmin JSON value: {s:?}")))?;
+    Ok(Some(PyInt::new(py, v).into_any().unbind()))
 }
 
 pub(super) fn get_or_build_plan<'py>(

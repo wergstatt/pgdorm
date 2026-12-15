@@ -188,15 +188,21 @@ def build_include_row_expr(inc: IncludeSpec) -> ExprBase:
     """Build positional `jsonb_build_array(...)` casting `numeric` columns to `TEXT`."""
     tbl = inc.child.table
     alias = inc.child.alias
-    cols = inc.projected_cols if inc.projected_cols is not None else tbl.__pg_column_order__
+    default_cols = (
+        (*tbl.__pg_column_order__, "xmin")
+        if tbl.__pg_optimistic_lock__
+        else tbl.__pg_column_order__
+    )
+    cols = inc.projected_cols if inc.projected_cols is not None else default_cols
     args: list[RustExpr] = []
     qual = alias or tbl.__pg_table__
     for cname in cols:
-        col = tbl.__pg_columns__[cname]
         col_expr = RustExpr.column(cname, qual)
-        if col.pg_type.endswith("[]") and _is_numeric_pg_type(col.pg_type[:-2]):
-            col_expr = RustExpr.cast(col_expr, "text[]")
-        elif _is_numeric_pg_type(col.pg_type):
-            col_expr = RustExpr.cast(col_expr, "text")
+        if cname != "xmin":
+            col = tbl.__pg_columns__[cname]
+            if col.pg_type.endswith("[]") and _is_numeric_pg_type(col.pg_type[:-2]):
+                col_expr = RustExpr.cast(col_expr, "text[]")
+            elif _is_numeric_pg_type(col.pg_type):
+                col_expr = RustExpr.cast(col_expr, "text")
         args.append(col_expr)
     return Expr(RustExpr.func("jsonb_build_array", args), pg_type="jsonb")

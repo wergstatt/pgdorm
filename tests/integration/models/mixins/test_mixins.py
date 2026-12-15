@@ -5,6 +5,7 @@ from typing import Any, assert_type
 import pytest
 
 import pgdorm as pg
+from pgdorm.model import BoundCol
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import (
     GuestReview,
@@ -41,8 +42,8 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
         .returning(SecurityAlert)
         .tag("mixins.insert_security_alert")
     )
-    assert_type(SecurityAlert.logged_by, pg.Col[str])
-    assert_type(SecurityAlert.shift_code, pg.Col[str])
+    assert_type(SecurityAlert.logged_by, BoundCol[SecurityAlert, str])
+    assert_type(SecurityAlert.shift_code, BoundCol[SecurityAlert, str])
     assert_type(alert, SecurityAlert)
     assert_type(alert.logged_by, str)
     assert_type(alert.shift_code, str)
@@ -73,7 +74,7 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
         .returning(GuestReview)
         .tag("mixins.insert_review")
     )
-    assert_type(GuestReview.created_at, pg.Col[datetime])
+    assert_type(GuestReview.created_at, BoundCol[GuestReview, datetime])
     assert_type(review.created_at, datetime)
     assert isinstance(review.created_at, datetime)
     assert guests[0].full_name == "Jumbo Kalahari"

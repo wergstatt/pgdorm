@@ -896,7 +896,7 @@ def test_compound_expr_preserves_subquery_not_null_metadata() -> None:
     )
     assert {"dormitory", "room"} <= set(dict(extract_not_null_cols(bool_helpers)))
 
-    scalar_cmp = pg.select(Guest).where(Guest.peanut_points > pg.scalar(sub_scalar))
+    scalar_cmp = pg.select(Guest).where(Guest.peanut_points > pg.subquery(sub_scalar))
     assert "room" in dict(extract_not_null_cols(scalar_cmp))
 
     case_sub = pg.select(Guest).where(
