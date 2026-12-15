@@ -109,13 +109,23 @@ class ExprBase:
         # typing-boundary: non-expr scalar operand is a PgValue or TypeDecorator PyT
         return RustExpr.param(other, pg_ty)  # ty: ignore[invalid-argument-type]
 
+    def _rust_for_search_path(self, search_path: str | None) -> RustExpr:
+        _ = search_path
+        return self._rust
+
     def _order_spec(self, *, descending: bool, nulls_first: bool, nulls_last: bool) -> OrderSpec:
         col = self._alias or (self._col_ref[1] if self._col_ref is not None else "")
+        table = (
+            None
+            if self._alias is not None
+            else (self._col_ref[0] if self._col_ref is not None else None)
+        )
         return OrderSpec(
             column=col,
             descending=descending,
             nulls_first=nulls_first,
             nulls_last=nulls_last,
+            table=table,
             expr=self._rust,
         )
 
@@ -165,7 +175,8 @@ type CmpOp = Literal[
 type _LikeOp = Literal["LIKE", "NOT LIKE", "ILIKE"]
 
 
-def _build_arith_rust(
+def _build_arith_operands(
+    self_obj: object,
     lhs_rust: RustExpr,
     expr_pg_type: str | None,
     op: _ArithOp,
@@ -173,7 +184,7 @@ def _build_arith_rust(
     fallback_rhs: Callable[[], RustExpr],
     *,
     rev: bool,
-) -> tuple[RustExpr, str | None]:
+) -> tuple[object, RustExpr, object, RustExpr, str | None]:
     res_pg, other_pg = resolve_arith_pg_types(expr_pg_type, op, other, rev=rev)
     if isinstance(other, _ToRustValue):
         other_rust = other._to_rust_value()
@@ -182,8 +193,9 @@ def _build_arith_rust(
         other_rust = RustExpr.param(other, other_pg)  # ty: ignore[invalid-argument-type]
     else:
         other_rust = fallback_rhs()
-    lhs, rhs = (other_rust, lhs_rust) if rev else (lhs_rust, other_rust)
-    return RustExpr.binary(lhs, op, rhs), res_pg
+    if rev:
+        return other, other_rust, self_obj, lhs_rust, res_pg
+    return self_obj, lhs_rust, other, other_rust, res_pg
 
 
 def _apply_filter_spec(func: _FuncCallSpec | None, predicate: ExprBase) -> _FuncCallSpec:
@@ -273,7 +285,7 @@ class _ExprOpsMixin[T]:
         return self._rhs_rust(other)  # ty: ignore[invalid-argument-type]
 
     def _cmp(self, op: CmpOp, other: object) -> Expr[bool]:
-        return _make_expr(RustExpr.binary(self._lhs_rust(), op, self._cmp_rhs(other)), self, other)
+        return _binary_expr(op, self, self._lhs_rust(), other, self._cmp_rhs(other))
 
     # fmt: off
     @overload
@@ -312,9 +324,10 @@ class _ExprOpsMixin[T]:
     @overload
     def __ge__(self, other: TypedOperand[T] | _VE[T | None]) -> Expr[bool]: ...
     def __ge__(self, other: object) -> Expr[bool]: return self._cmp(">=", other)
-    def is_null(self) -> Expr[bool]: return _make_expr(RustExpr.is_null(self._lhs_rust()), self)
+    def is_null(self) -> Expr[bool]:
+        return _unary_expr(RustExpr.is_null, self, self._lhs_rust())
     def is_not_null(self) -> Expr[bool]:
-        return _make_expr(RustExpr.is_not_null(self._lhs_rust()), self)
+        return _unary_expr(RustExpr.is_not_null, self, self._lhs_rust())
     def is_distinct_from(self, o: _TOp[T]) -> Expr[bool]: return self._cmp("IS DISTINCT FROM", o)
     def is_not_distinct_from(self, o: _TOp[T]) -> Expr[bool]:
         return self._cmp("IS NOT DISTINCT FROM", o)
@@ -326,10 +339,10 @@ class _ExprOpsMixin[T]:
     def _arith_expr(self, op: _ArithOp, other: object, *, rev: bool = False) -> ExprBase:
         # typing-boundary: fallback scalar/UntypedParamRef delegated to subclass _rhs_rust
         fb = lambda: self._rhs_rust(other)  # noqa: E731  # ty: ignore[invalid-argument-type]
-        rust_expr, res_pg = _build_arith_rust(
-            self._lhs_rust(), self._expr_pg_type(), op, other, fb, rev=rev
+        lhs_obj, lhs_r, rhs_obj, rhs_r, res_pg = _build_arith_operands(
+            self, self._lhs_rust(), self._expr_pg_type(), op, other, fb, rev=rev
         )
-        return _make_expr(rust_expr, self, other, pg_type=res_pg)
+        return _binary_expr(op, lhs_obj, lhs_r, rhs_obj, rhs_r, pg_type=res_pg)
 
     # fmt: off
     @overload
@@ -492,11 +505,18 @@ class _ExprOpsMixin[T]:
     def __mod__(self, other: TypedOperand[T]) -> Expr[T]: return self._bin("%", other)
     def concat(self, other: TypedOperand[T]) -> Expr[T]: return self._bin("||", other)
     def _between(self, lo: TypedOperand[T], hi: TypedOperand[T], neg: bool) -> Expr[bool]:
+        lhs_r, lo_r, hi_r = self._lhs_rust(), self._rhs_rust(lo), self._rhs_rust(hi)
         return _make_expr(
-            RustExpr.between(self._lhs_rust(), self._rhs_rust(lo), self._rhs_rust(hi), neg),
+            RustExpr.between(lhs_r, lo_r, hi_r, neg),
             self,
             lo,
             hi,
+            recompile=lambda sp: RustExpr.between(
+                _resolve_rust_sp(self, sp, lhs_r),
+                _resolve_rust_sp(lo, sp, lo_r),
+                _resolve_rust_sp(hi, sp, hi_r),
+                neg,
+            ),
         )
     def between(self, lo: TypedOperand[T], hi: TypedOperand[T]) -> Expr[bool]:
         return self._between(lo, hi, False)
@@ -505,7 +525,7 @@ class _ExprOpsMixin[T]:
     def _like_bin(self, op: _LikeOp, val: str) -> Expr[bool]:
         return Expr(RustExpr.binary(self._lhs_rust(), op, RustExpr.param(val, "text")))
     def _isb(self, v: bool, neg: bool) -> Expr[bool]:
-        return _make_expr(RustExpr.is_bool(self._lhs_rust(), v, neg), self)
+        return _unary_expr(lambda r: RustExpr.is_bool(r, v, neg), self, self._lhs_rust())
     def is_true(self) -> Expr[bool]: return self._isb(True, False)
     def is_false(self) -> Expr[bool]: return self._isb(False, False)
     def is_not_true(self) -> Expr[bool]: return self._isb(True, True)
@@ -552,7 +572,9 @@ class _ExprOpsMixin[T]:
         self, pg_type: str, *, returns: type[R] | None = None
     ) -> Expr[R] | Expr[PgValue]:
         _ = returns
-        return Expr(RustExpr.cast(self._lhs_rust(), pg_type), pg_type=pg_type)
+        return _unary_expr(
+            lambda r: RustExpr.cast(r, pg_type), self, self._lhs_rust(), pg_type=pg_type
+        )
 
     # fmt: on
 
@@ -579,43 +601,121 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
     def in_any(
         self, values: Sequence[T] | ParamRef[Sequence[T]] | ParamRef[list[T]] | UntypedParamRef
     ) -> Expr[bool]:
-        return _make_expr(_build_in_any_rust(self._cmp_lhs(), self._pg_type, values), self)
+        return _unary_expr(
+            lambda r: _build_in_any_rust(r, self._pg_type, values), self, self._cmp_lhs()
+        )
     def __and__(self: Expr[bool], o: Expr[bool]) -> Expr[bool]:
-        return _make_expr(RustExpr.binary(self._rust, "AND", o._rust), self, o)
+        return _binary_expr("AND", self, self._rust, o, o._rust)
     def __or__(self: Expr[bool], o: Expr[bool]) -> Expr[bool]:
-        return _make_expr(RustExpr.binary(self._rust, "OR", o._rust), self, o)
+        return _binary_expr("OR", self, self._rust, o, o._rust)
     def __invert__(self: Expr[bool]) -> Expr[bool]:
-        return _make_expr(RustExpr.not_(self._rust), self)
+        return _unary_expr(RustExpr.not_, self, self._rust)
 
     # fmt: on
 
 
 class _SubqueryCarrierExpr[T = PgValue, S = object](Expr[T]):
-    __slots__ = ("_subqueries",)
+    __slots__ = ("_recompile", "_subqueries")
     _subqueries: tuple[S, ...]
+    _recompile: Callable[[str | None], RustExpr]
 
     def __init__(
         self,
         rust: RustExpr,
         *,
         subqueries: tuple[S, ...],
+        recompile: Callable[[str | None], RustExpr],
         pg_type: str | None = None,
         alias: str | None = None,
+        func: _FuncCallSpec | None = None,
     ) -> None:
-        super().__init__(rust, pg_type=pg_type, alias=alias)
+        super().__init__(rust, pg_type=pg_type, alias=alias, func=func)
         self._subqueries = subqueries
+        self._recompile = recompile
+
+    def _rust_for_search_path(self, search_path: str | None) -> RustExpr:
+        return self._rust if search_path is None else self._recompile(search_path)
 
     def alias(self, name: str) -> Self:
         return type(self)(
-            self._rust, subqueries=self._subqueries, pg_type=self._pg_type, alias=name
+            self._rust,
+            subqueries=self._subqueries,
+            recompile=self._recompile,
+            pg_type=self._pg_type,
+            alias=name,
+            func=self._func,
         )
 
 
-def _make_expr[R](rust_expr: RustExpr, *sources: object, pg_type: str | None = None) -> Expr[R]:
-    subs = tuple(sub for src in sources for sub in getattr(src, "_subqueries", ()))
+def _collect_subqueries(*sources: object) -> tuple[object, ...]:
+    return tuple(sub for src in sources for sub in getattr(src, "_subqueries", ()))
+
+
+def _resolve_rust_sp(val: object, search_path: str | None, fallback: RustExpr) -> RustExpr:
+    if isinstance(val, _SubqueryCarrierExpr):
+        return val._rust_for_search_path(search_path)
+    return fallback
+
+
+def _make_expr[R](
+    rust_expr: RustExpr,
+    *sources: object,
+    pg_type: str | None = None,
+    recompile: Callable[[str | None], RustExpr],
+) -> Expr[R]:
+    subs = _collect_subqueries(*sources)
     if subs:
-        return _SubqueryCarrierExpr(rust_expr, subqueries=subs, pg_type=pg_type)
+        return _SubqueryCarrierExpr(
+            rust_expr, subqueries=subs, recompile=recompile, pg_type=pg_type
+        )
     return Expr(rust_expr, pg_type=pg_type)
+
+
+type _BinaryExprOp = CmpOp | _ArithOp | Literal["AND", "OR"]
+
+
+def _binary_expr[R](
+    op: _BinaryExprOp,
+    lhs: object,
+    lhs_rust: RustExpr,
+    rhs: object,
+    rhs_rust: RustExpr,
+    *,
+    pg_type: str | None = None,
+) -> Expr[R]:
+    rust = RustExpr.binary(lhs_rust, op, rhs_rust)
+    subs = _collect_subqueries(lhs, rhs)
+    if not subs:
+        return Expr(rust, pg_type=pg_type)
+    return _SubqueryCarrierExpr(
+        rust,
+        subqueries=subs,
+        recompile=lambda sp: RustExpr.binary(
+            _resolve_rust_sp(lhs, sp, lhs_rust),
+            op,
+            _resolve_rust_sp(rhs, sp, rhs_rust),
+        ),
+        pg_type=pg_type,
+    )
+
+
+def _unary_expr[R](
+    fn: Callable[[RustExpr], RustExpr],
+    src: object,
+    src_rust: RustExpr,
+    *,
+    pg_type: str | None = None,
+) -> Expr[R]:
+    rust = fn(src_rust)
+    subs = _collect_subqueries(src)
+    if not subs:
+        return Expr(rust, pg_type=pg_type)
+    return _SubqueryCarrierExpr(
+        rust,
+        subqueries=subs,
+        recompile=lambda sp: fn(_resolve_rust_sp(src, sp, src_rust)),
+        pg_type=pg_type,
+    )
 
 
 def _combine_bool(
@@ -626,7 +726,7 @@ def _combine_bool(
         return None
     acc: Expr[bool] = present[0]
     for e in present[1:]:
-        acc = _make_expr(RustExpr.binary(acc._rust, op, e._rust), acc, e)
+        acc = _binary_expr(op, acc, acc._rust, e, e._rust)
     return acc
 
 

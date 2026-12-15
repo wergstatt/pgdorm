@@ -71,7 +71,7 @@ def encode_insert_value(
         case ParamRefBase():
             return InsertValueSpec(kind="param_slot", slot_name=val.name, pg_type=c.rust_pg_type)
         case ExprBase():
-            return InsertValueSpec(kind="expr", expr=val._rust)
+            return InsertValueSpec(kind="expr", expr=val._rust_for_search_path(search_path))
         case _:
             return InsertValueSpec(kind="param", value=c._bind_value(val), pg_type=c.rust_pg_type)
 
@@ -94,7 +94,7 @@ def _qualify_returning(
 
 
 def _encode_set_pairs(
-    tbl: type[Table], pairs: Sequence[tuple[str, UpdateValue]]
+    tbl: type[Table], pairs: Sequence[tuple[str, UpdateValue]], *, search_path: str | None
 ) -> list[UpdateSetSpec]:
     sets: list[UpdateSetSpec] = []
     for k, v in pairs:
@@ -107,7 +107,7 @@ def _encode_set_pairs(
                     )
                 )
             case ExprBase():
-                sets.append(UpdateSetSpec(column=k, expr=v._rust))
+                sets.append(UpdateSetSpec(column=k, expr=v._rust_for_search_path(search_path)))
             case ColBase():
                 sets.append(UpdateSetSpec(column=k, expr=v._rust_col()))
             case _:
@@ -124,23 +124,36 @@ def _encode_set_pairs(
 def _compile_on_conflict(
     tbl: type[Table],
     spec: OnConflictSpec | None,
+    *,
+    search_path: str | None = None,
 ) -> OnConflictCompileSpec | None:
     if spec is None:
         return None
     return OnConflictCompileSpec(
         action=spec.action,
         target_columns=list(spec.target),
-        sets=_encode_set_pairs(tbl, spec.sets) if spec.action == "do_update" else (),
-        where_expr=spec.where._rust if spec.where is not None else None,
+        sets=(
+            _encode_set_pairs(tbl, spec.sets, search_path=search_path)
+            if spec.action == "do_update"
+            else ()
+        ),
+        where_expr=(
+            spec.where._rust_for_search_path(search_path) if spec.where is not None else None
+        ),
         lock=spec.lock,
     )
 
 
-def _compile_merge_clause(tbl: type[Table], clause: MergeClause) -> MergeClauseCompileSpec:
+def _compile_merge_clause(
+    tbl: type[Table], clause: MergeClause, *, search_path: str | None
+) -> MergeClauseCompileSpec:
     assigns = [
         MergeAssignSpec(target=tc, source_col=v)
         if isinstance(v, str)
-        else MergeAssignSpec(target=tc, expr=v)
+        else MergeAssignSpec(
+            target=tc,
+            expr=v._rust_for_search_path(search_path) if isinstance(v, ExprBase) else v,
+        )
         for tc, v in clause.pairs
     ]
     touched = (
@@ -151,7 +164,11 @@ def _compile_merge_clause(tbl: type[Table], clause: MergeClause) -> MergeClauseC
     return MergeClauseCompileSpec(
         kind=clause.kind,
         action=clause.action,
-        condition=clause.condition,
+        condition=(
+            clause.condition._rust_for_search_path(search_path)
+            if clause.condition is not None
+            else None
+        ),
         assignments=assigns,
         stamp_now_columns=touched,
     )
@@ -184,7 +201,7 @@ def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> Rus
             columns=ins_cols,
             values=vals,
             returning=stmt._returning,
-            on_conflict=_compile_on_conflict(tbl, stmt._on_conflict),
+            on_conflict=_compile_on_conflict(tbl, stmt._on_conflict, search_path=search_path),
             tag=stmt._tag,
         )
     )
@@ -211,7 +228,7 @@ def compile_insert_many[T: Table](
             returning=stmt._returning,
             tag=stmt._tag,
             column_defaults=col_defaults,
-            on_conflict=_compile_on_conflict(tbl, stmt._on_conflict),
+            on_conflict=_compile_on_conflict(tbl, stmt._on_conflict, search_path=search_path),
         )
     )
 
@@ -250,7 +267,7 @@ def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> Rus
         raise ValueError("Update statement requires at least one .set(...) field")
     _require_dml_filter("UPDATE", tbl, stmt._filter, stmt._allow_full_table_reason)
     use_user_filters = stmt._unfiltered_reason is None
-    sets = _encode_set_pairs(tbl, stmt._sets)
+    sets = _encode_set_pairs(tbl, stmt._sets, search_path=search_path)
     eff_filter = and_filter(
         relation_filter(tbl, include_user_filters=use_user_filters), stmt._filter
     )
@@ -270,7 +287,7 @@ def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> Rus
             from_tables=encode_from_tables(
                 stmt._from_tables, resolve_schema_fn=lambda s: resolve_schema(s, search_path)
             ),
-            filter=eff_filter._rust if eff_filter is not None else None,
+            filter=eff_filter._rust_for_search_path(search_path) if eff_filter is not None else None,
             returning=returning or None,
             tag=stmt._tag,
         )
@@ -295,7 +312,7 @@ def compile_delete[T: Table](stmt: Delete[T], *, search_path: str | None) -> Rus
     return RustCompiledQuery.compile_delete(
         resolve_schema(tbl, search_path),
         tbl.__pg_table__,
-        eff_filter._rust if eff_filter is not None else None,
+        eff_filter._rust_for_search_path(search_path) if eff_filter is not None else None,
         returning or None,
         stmt._tag,
         using_tables=encode_from_tables(
@@ -343,7 +360,7 @@ def compile_merge[TargetT: Table, SourceT: Table](
                 source_spec = MergeSourceCompileSpec(
                     kind="table", schema=src_schema, table=src_tbl.__pg_table__, is_temp=src_is_temp
                 )
-    clauses = [_compile_merge_clause(stmt._table, c) for c in stmt._clauses]
+    clauses = [_compile_merge_clause(stmt._table, c, search_path=search_path) for c in stmt._clauses]
     target_rel_f = relation_filter(tbl, qualifier="t", include_user_filters=use_user_filters)
     return RustCompiledQuery.compile_merge(
         MergeCompileSpec(
