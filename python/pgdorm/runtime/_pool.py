@@ -1,6 +1,6 @@
 import asyncio
 import random
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import ClassVar, Literal, cast, overload
 
@@ -26,7 +26,13 @@ from pgdorm.runtime._extensions import create_all_tables, drop_all_tables, unpac
 from pgdorm.runtime._partitions import execute_detach_partition
 from pgdorm.runtime._pipeline import Pipeline
 from pgdorm.runtime._read_pool import ReadPool
-from pgdorm.runtime._tx import ReadTransaction, Transaction, _PipelineContext, _TxContext
+from pgdorm.runtime._tx import (
+    LocalSettings,
+    ReadTransaction,
+    Transaction,
+    _PipelineContext,
+    _TxContext,
+)
 lazy from pgdorm.runtime._listen import Listener, build_payload_decoder
 
 
@@ -229,7 +235,7 @@ class Pool(_WriteExecutor, ReadPool):
         isolation: IsolationLevel | None = None,
         read_only: Literal[True],
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
     ) -> AbstractAsyncContextManager[ReadTransaction]: ...
 
@@ -240,7 +246,7 @@ class Pool(_WriteExecutor, ReadPool):
         isolation: IsolationLevel | None = None,
         read_only: Literal[False] = False,
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
     ) -> AbstractAsyncContextManager[Transaction]: ...
 
@@ -251,7 +257,7 @@ class Pool(_WriteExecutor, ReadPool):
         isolation: IsolationLevel | None = None,
         read_only: bool,
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
     ) -> AbstractAsyncContextManager[ReadTransaction]: ...
 
@@ -261,7 +267,7 @@ class Pool(_WriteExecutor, ReadPool):
         isolation: IsolationLevel | None = None,
         read_only: bool = False,
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
     ) -> AbstractAsyncContextManager[ReadTransaction]:
         return _TxContext(
@@ -286,7 +292,7 @@ class Pool(_WriteExecutor, ReadPool):
         isolation: IsolationLevel | None = None,
         read_only: Literal[True],
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
     ) -> R: ...
 
@@ -301,7 +307,7 @@ class Pool(_WriteExecutor, ReadPool):
         isolation: IsolationLevel | None = None,
         read_only: Literal[False] = False,
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
     ) -> R: ...
 
@@ -315,7 +321,7 @@ class Pool(_WriteExecutor, ReadPool):
         isolation: IsolationLevel | None = None,
         read_only: bool = False,
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
     ) -> R:
         validate_retry_args(max_attempts, base_delay, max_delay)
