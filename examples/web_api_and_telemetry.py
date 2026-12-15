@@ -5,6 +5,7 @@ import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Annotated
+from uuid import UUID
 
 import httpx
 from fastapi import Depends, FastAPI, Request, Response
@@ -61,17 +62,18 @@ def build_app(dsn: str | None = None, *, pool: pg.Pool | None = None) -> FastAPI
 
     @app.post("/guests")
     async def create_guest(body: pg.Create[Guest], db: PoolDep) -> Guest:
-        return await db.one(pg.insert(Guest).values(body).returning(Guest).tag("api.create_guest"))
+        return await db.insert(body, tag="api.create_guest")
+
+    @app.get("/guests/by-badge/{public_id}")
+    async def get_guest_by_badge(public_id: UUID, db: PoolDep) -> Guest:
+        guest = await db.get(Guest.public_id, public_id)
+        if guest is None:
+            raise pg.NoResultError(f"Guest badge {public_id} not found")
+        return guest
 
     @app.patch("/guests/{guest_id}")
     async def patch_guest(guest_id: int, body: pg.Patch[Guest], db: PoolDep) -> PatchGuestOut:
-        updated = await db.one(
-            pg.update(Guest)
-            .patch(body)
-            .where(Guest.guest_id == guest_id)
-            .returning(Guest)
-            .tag("api.patch_guest")
-        )
+        updated = await db.update(body, guest_id, tag="api.patch_guest")
         return PatchGuestOut(
             full_name=updated.full_name,
             phone=updated.phone,
@@ -143,17 +145,29 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
         print(f"PATCH /guests/999999 -> {r_miss.status_code}")
         # => PATCH /guests/999999 -> 404
 
-        # 6. GET /guests-raw -> zero-hydration JSON bytes encoded in Rust from PG binary wire.
+        # 6. GET /guests/by-badge/{public_id} -> typed unique-column lookup via db.get().
+        r_badge = await client.get(f"/guests/by-badge/{created['public_id']}")
+        assert r_badge.status_code == 200
+        assert r_badge.json()["email"] == "raja@savanna.org"
+        print(f"GET /guests/by-badge -> {r_badge.status_code} {r_badge.json()['full_name']}")
+        # => GET /guests/by-badge -> 200 Raja Ngorongoro
+
+        # 7. GET /guests-raw -> zero-hydration JSON bytes encoded in Rust from PG binary wire.
         r_raw = await client.get("/guests-raw")
         raw_rows = r_raw.json()
         print(f"GET /guests-raw -> {r_raw.status_code} ({len(raw_rows)} guest in wire JSON)")
         # => GET /guests-raw -> 200 (1 guest in wire JSON)
 
-        # 7. GET /openapi.json -> verify generated OpenAPI schema from pg.Create[T] / pg.Patch[T].
+        # 8. GET /openapi.json -> verify generated OpenAPI schema from pg.Create[T] / pg.Patch[T].
         r_spec = await client.get("/openapi.json")
         assert r_spec.status_code == 200
         spec = r_spec.json()
-        assert {"/guests", "/guests/{guest_id}", "/guests-raw"} <= set(spec["paths"])
+        assert {
+            "/guests",
+            "/guests/by-badge/{public_id}",
+            "/guests/{guest_id}",
+            "/guests-raw",
+        } <= set(spec["paths"])
         create_schema = spec["components"]["schemas"]["GuestCreate"]
         assert "email" in create_schema["properties"]
         assert "guest_id" not in create_schema["properties"]
@@ -162,12 +176,12 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
             f"GET /openapi.json -> {r_spec.status_code} "
             f"({len(spec['paths'])} paths, GuestCreate excludes server cols)"
         )
-        # => GET /openapi.json -> 200 (3 paths, GuestCreate excludes server cols)
+        # => GET /openapi.json -> 200 (4 paths, GuestCreate excludes server cols)
 
     after = pool.stats()
     delta_q = after.queries_executed - before.queries_executed
     print(f"pool telemetry: +{delta_q} queries executed, open_conns={after.connections_open}")
-    # => pool telemetry: +6 queries executed, open_conns=1
+    # => pool telemetry: +7 queries executed, open_conns=1
 
 
 async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:

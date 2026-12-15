@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
+from pgdorm.typing import ReadPipeline
 from schema import (
     ACT2_TABLES,
     DATABASE_URL,
@@ -24,9 +25,9 @@ FIND_GUEST_BY_EMAIL = pg.prepare(lambda email: pg.select(Guest).where(Guest.emai
 
 
 async def load_desk_in_one_rtt(pool: pg.Pool, dorm_id: int) -> None:
-    # Pipeline three independent queries into one TCP flush / Sync = 1 single round trip.
+    # Pipeline three independent queries (including pipe.get()) into one TCP flush / Sync = 1 RTT.
     async with pool.trace() as tr, pool.pipeline() as pipe:
-        h_dorm = pipe.add(pg.select(Dormitory).where(Dormitory.dormitory_id == dorm_id))
+        h_dorm = pipe.get(Dormitory, dorm_id)
         h_rooms = pipe.add(
             pg.select(Room).where(Room.dormitory_id == dorm_id).order_by(Room.number.asc())
         )
@@ -79,12 +80,19 @@ async def book_and_bill_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -
 
 
 async def prepared_readonly_and_streaming(pool: pg.Pool) -> None:
-    # ReadPool enforces BEGIN READ ONLY at the type & wire layer in 1 RTT.
+    # ReadPool + ReadPipeline enforce BEGIN READ ONLY and batch prepared/exists/scalar in 1 RTT.
     ro = pool.read_only()
-    async with ro.trace() as tr:
-        jumbo = await ro.one(FIND_GUEST_BY_EMAIL.bind("jumbo@savanna.org"))
-    print(f"prepared ReadPool hit: {jumbo.full_name} in {tr.rtts} RTT")
-    # => prepared ReadPool hit: Jumbo Kalahari in 1 RTT
+    async with ro.trace() as tr, ro.pipeline() as rpipe:
+        read_pipe: ReadPipeline = rpipe
+        h_jumbo = read_pipe.add(FIND_GUEST_BY_EMAIL.bind("jumbo@savanna.org"))
+        h_has_jumbo = read_pipe.exists(Guest.email, "jumbo@savanna.org")
+        h_room_cnt = read_pipe.scalar(pg.select(Room).columns(pg.count()))
+    jumbo = h_jumbo.one()
+    print(
+        f"prepared ReadPipeline hit: {jumbo.full_name} "
+        f"(exists={h_has_jumbo.one()}, rooms={h_room_cnt.one()}) in {tr.rtts} RTT"
+    )
+    # => prepared ReadPipeline hit: Jumbo Kalahari (exists=True, rooms=12) in 1 RTT
 
     # E6: stream rooms incrementally in fixed server-side portal chunks without buffering all rows.
     batch_sizes: list[int] = []

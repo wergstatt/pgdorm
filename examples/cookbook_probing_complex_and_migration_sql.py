@@ -36,21 +36,24 @@ RECIPE_TABLES: tuple[pg.AnyTable, ...] = (
 
 
 def _build_occupancy_health_query(min_rooms: int) -> WithQuery[tuple[str, int, int, str]]:
+    confirmed_stays = (
+        pg.count()
+        .filter(Booking.booking_status_type_id == BookingStatus.CONFIRMED)
+        .alias("confirmed_stays")
+    )
     dorm_stays = pg.cte(
         "dorm_stays",
         pg.select(Booking)
         .columns(
-            Booking.dormitory_id.alias("dormitory_id"),
+            Booking.dormitory_id,
             pg.count().alias("total_stays"),
-            pg.count()
-            .filter(Booking.booking_status_type_id == BookingStatus.CONFIRMED)
-            .alias("confirmed_stays"),
+            confirmed_stays,
         )
         .where(Booking.reference_code != "BK-VOID")
         .group_by(Booking.dormitory_id),
     )
     room_total = pg.count(Room.room_id)
-    confirmed_col = dorm_stays.col("confirmed_stays", int)
+    confirmed_col = dorm_stays[confirmed_stays]
     scale_tier = pg.case(
         (room_total >= 4, pg.lit("hub")),
         (room_total >= 1, pg.lit("boutique")),
@@ -64,7 +67,7 @@ def _build_occupancy_health_query(min_rooms: int) -> WithQuery[tuple[str, int, i
             .join_cte(
                 dorm_stays,
                 Dormitory.dormitory_id,
-                dorm_stays.col("dormitory_id", int),
+                dorm_stays[Booking.dormitory_id],
                 kind=pg.enums.JoinKind.LEFT,
             )
             .columns(

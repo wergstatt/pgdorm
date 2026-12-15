@@ -145,15 +145,17 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
         email=["jumbo@savanna.org", "koko@congo.org"],
         bonus=[500, 750],
     ).as_("b")
+    email_col = bonus_src.col("email", str)
+    bonus_col = bonus_src.col("bonus", int)
     bonus_cte = pg.cte(
         "bonus_batch",
-        pg.select(bonus_src).columns(bonus_src.col("email", str), bonus_src.col("bonus", int)),
+        pg.select(bonus_src).columns(email_col, bonus_col),
     )
     credited = await pool.all(
         pg.update(Guest)
         .from_(bonus_cte)
-        .set(peanut_points=Guest.peanut_points + bonus_cte.col("bonus", int))
-        .where(Guest.email == bonus_cte.col("email", str))
+        .set(peanut_points=Guest.peanut_points + bonus_cte[bonus_col])
+        .where(Guest.email == bonus_cte[email_col])
         .returning(Guest.first_name, Guest.peanut_points)
     )
     credited_sorted = sorted(credited, key=lambda r: str(r[0]))
