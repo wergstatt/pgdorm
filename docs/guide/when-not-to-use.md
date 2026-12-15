@@ -74,3 +74,11 @@ That creates a real boundary for PostgreSQL extensions that rely on **custom inf
 ## Still a great fit?
 
 If you are building a greenfield async Python service on modern PostgreSQL — and you want **1-RTT wire pipelines**, **constant prepared-statement shapes**, **compile-time join/DML safety**, and **SQL AST branch coverage proven against live PostgreSQL** — start with the [Quickstart](first-shift.md) or run the 60-second standalone sandbox ([`examples/try_pgdorm.py`](../../examples/try_pgdorm.py)).
+
+<!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Why pgdorm?](why-pgdorm.md) | [House Rules & Error Fixes →](house-rules-and-errors.md) |
+<!-- /dorm:nav -->

@@ -32,5 +32,5 @@ uv run --no-sync python examples/cookbook_probing_complex_and_migration_sql.py
 
 | Previous | Next |
 | :--- | ---: |
-| [← Dormitory Schema](../story/schema_reference.md) | [Disputed Folio Archival →](disputed_folio_archival.md) |
+| [← Epilogue](../story/epilogue.md) | [Disputed Folio Archival →](disputed_folio_archival.md) |
 <!-- /dorm:nav -->

@@ -5,13 +5,13 @@
 >
 > **🐘 Jumbo (happy):** Splendid night's rest! Not a single double booking, my loyalty points updated immediately, and my suitcase arrived intact.
 >
-> **🦛 Otis (happy):** Nineteen shifts, zero raw SQL strings, and look at `pg_stat_statements` — spotless.
+> **🦛 Otis (happy):** Seventeen shifts, zero raw SQL strings, and look at `pg_stat_statements` — spotless.
 >
 > **👩‍💻 Maya (happy):** Remember when the spreadsheet crashed under Bram? We've come a long way since 23:45.
 >
 > **🦒 Gerald (happy):** Okay, okay — I deleted my `for`-loop script. Mostly.
 
-Nineteen chapters ago, Maya was handed a crashed spreadsheet and ninety seconds before Jumbo checked in. Look at everything you and Maya built across four acts on **PostgreSQL** and **pgdorm**:
+Seventeen chapters ago, Maya was handed a crashed spreadsheet and ninety seconds before Jumbo checked in. Look at everything you and Maya built across four acts on **PostgreSQL** and **pgdorm**:
 
 - **Act I (The First Night):** Typed tables across explicit `core` and `desk` schemas, `RETURNING`, `pg.UNSET` partial updates, PostgreSQL `RETURNING OLD/NEW`, `UNNEST` bulk inserts, `= ANY($1)`, `TypeTable` lookups, `TypeDecorator` codecs, `uuidv7()`, virtual generated columns, and partial indexes.
 - **Act II (Relational Modeling, Concurrency & Queues):** Symmetric `JOIN … USING`, `JoinLintError`, 1-RTT `Select.include()`, PostgreSQL `WITHOUT OVERLAPS` temporal unique constraints, STI inheritance without string discriminators, 1:1 fixture composition, savepoints, advisory locks, `FOR UPDATE SKIP LOCKED`, and transactional `LISTEN/NOTIFY`.
@@ -21,7 +21,7 @@ Nineteen chapters ago, Maya was handed a crashed spreadsheet and ninety seconds 
 ## Where to go next
 
 - **Dive deeper with Feature Guides:** test every SQL branch with [SQL Branch Coverage](../guide/sql-branch-coverage.md) and [Testing Your App](20_testing_your_app.md), or master [Zero-Downtime Migrations](../migrations/index.md).
-- **Jump back to any shift** using the [Story Map](index.md) or inspect the full data model in the [Schema Reference](schema_reference.md).
+- **Jump back to any shift** using the [Story Map](index.md) or inspect the full data model in the [Dormitory Schema (Full Example)](../reference/dormitory-schema.md).
 - **Assimilating an existing database or comparing architectures?** Head to **Assimilation** for [Coming From Another ORM?](../guide/coming-from-other-orms.md) and [Unit of Work & Identity Map](field_notes_uow_and_identity_map.md).
 - **Look up any API or term** in the [Reference](../reference/index.md), [Glossary](../guide/glossary.md), or [Backstage](../backstage/index.md) (where every code block, `# =>` output, and SQL transcript is wired to live PostgreSQL tests).
 
@@ -30,5 +30,5 @@ Nineteen chapters ago, Maya was handed a crashed spreadsheet and ninety seconds 
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 19 · Renovating While Open](19_online_migrations.md) | [Dormitory Schema →](schema_reference.md) |
+| [← Chapter 19 · Renovating While Open](19_online_migrations.md) | [Cookbook →](../cookbook/index.md) |
 <!-- /dorm:nav -->

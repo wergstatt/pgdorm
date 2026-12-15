@@ -12,7 +12,6 @@ from docsgen.reference_check import EXPORT_MODULES, collect_public_exports
 from docsgen.regions import REGION_KINDS, strip_regions
 from docsgen.usage_index import UNREFERENCED_API_SECTIONS, collect_unreferenced_public_api
 
-_RULES_PATH = REPO_ROOT / "python" / "pgdorm" / "migrate" / "_assimilate" / "_rules.py"
 _BENCH_ADAPTERS_INIT = REPO_ROOT / "bench" / "adapters" / "__init__.py"
 _BUDGET_TOML = REPO_ROOT / "tools" / "archmap" / "budget.toml"
 
@@ -23,17 +22,6 @@ _FROM_PGDORM_RE = re.compile(
 )
 _MINUTE_READ_RE = re.compile(r"\b\d+-minute read\b", re.IGNORECASE)
 _ORM_COUNT_RE = re.compile(r"\b(\d+)\s+ORMs\b")
-
-_SEVERITY_CLAIM_RE = re.compile(
-    r"(?P<neg>\bnot\s+(?:a\s+)?)?"
-    r"(?:`(?P<bt>blocker|migration_required|unmanaged|info)`"
-    r"|\b(?P<up>BLOCKER|MIGRATION_REQUIRED|UNMANAGED)\b)"
-)
-_STATUS_CLAIM_RE = re.compile(
-    r"(?P<neg>\bnot\s+(?:a\s+)?)?"
-    r"(?:`(?P<bt>supported|migratable|unsupported)`"
-    r"|\b(?P<up>SUPPORTED|MIGRATABLE|UNSUPPORTED)\b)"
-)
 
 _SUBPACKAGES: frozendict[str, frozenset[str]] = frozendict(
     {
@@ -47,51 +35,6 @@ _SUBPACKAGES: frozendict[str, frozenset[str]] = frozendict(
 
 def _rel(path: Path) -> str:
     return path.relative_to(REPO_ROOT).as_posix() if path.is_relative_to(REPO_ROOT) else path.name
-
-
-def _attr_leaf(node: ast.expr) -> str | None:
-    if isinstance(node, ast.Attribute):
-        return node.attr.upper()
-    return None
-
-
-def _extract_rule_entry(call: ast.Call) -> tuple[str, str, str] | None:
-    if not (isinstance(call.func, ast.Name) and call.func.id == "OnboardingRule"):
-        return None
-    code: str | None = None
-    severity: str | None = None
-    status: str | None = None
-    for kw in call.keywords:
-        if (
-            kw.arg == "code"
-            and isinstance(kw.value, ast.Constant)
-            and isinstance(kw.value.value, str)
-        ):
-            code = kw.value.value
-        elif kw.arg == "severity":
-            severity = _attr_leaf(kw.value)
-        elif kw.arg == "support_status":
-            status = _attr_leaf(kw.value)
-    if code and severity and status:
-        return code, severity, status
-    return None
-
-
-@cache
-def load_onboarding_rules(
-    rules_path: Path = _RULES_PATH,
-) -> frozendict[str, tuple[str, str]]:
-    """Parse `ONBOARDING_RULES` from `_rules.py` as `code -> (SEVERITY, SUPPORT_STATUS)`."""
-    if not rules_path.is_file():
-        return frozendict()
-    tree = ast.parse(rules_path.read_text(encoding="utf-8"), filename=str(rules_path))
-    rules: dict[str, tuple[str, str]] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            entry = _extract_rule_entry(node)
-            if entry is not None:
-                rules[entry[0]] = (entry[1], entry[2])
-    return frozendict(rules)
 
 
 @cache
@@ -114,67 +57,6 @@ def load_live_orm_count(adapters_init: Path = _BENCH_ADAPTERS_INIT) -> int:
                 if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
             )
     return 0
-
-
-def _strip_fenced_lines(text: str) -> list[tuple[int, str]]:
-    """Return `(1-based lineno, line)` for lines outside markdown code fences."""
-    out: list[tuple[int, str]] = []
-    in_fence = False
-    for lineno, line in enumerate(text.splitlines(), start=1):
-        if line.lstrip().startswith("```"):
-            in_fence = not in_fence
-            continue
-        if not in_fence:
-            out.append((lineno, line))
-    return out
-
-
-def _claim_errors(
-    rel: str,
-    lineno: int,
-    line: str,
-    code: str,
-    pattern: re.Pattern[str],
-    live_value: str,
-    field: str,
-) -> list[str]:
-    errors: list[str] = []
-    for m in pattern.finditer(line):
-        if m.group("neg"):
-            continue
-        claimed = (m.group("bt") or m.group("up") or "").upper()
-        if claimed and claimed != live_value:
-            errors.append(
-                f"{rel}:{lineno}: `{code}` has {field} `{live_value}` in ONBOARDING_RULES, "
-                f"not `{claimed}`"
-            )
-    return errors
-
-
-def check_onboarding_rule_claims(
-    src: Path,
-    text: str,
-    *,
-    rules: frozendict[str, tuple[str, str]] | None = None,
-) -> list[str]:
-    """Verify every `ONBOARDING_RULES` code mentioned in assimilation prose matches live status."""
-    rule_map = rules if rules is not None else load_onboarding_rules()
-    if not rule_map:
-        return []
-    code_re = re.compile(r"\b(" + "|".join(re.escape(c) for c in sorted(rule_map)) + r")\b")
-    rel = _rel(src)
-    errors: list[str] = []
-    for lineno, line in _strip_fenced_lines(text):
-        codes = tuple(dict.fromkeys(code_re.findall(line)))
-        if len(codes) != 1:
-            continue
-        code = codes[0]
-        live_sev, live_status = rule_map[code]
-        errors += _claim_errors(rel, lineno, line, code, _SEVERITY_CLAIM_RE, live_sev, "severity")
-        errors += _claim_errors(
-            rel, lineno, line, code, _STATUS_CLAIM_RE, live_status, "support_status"
-        )
-    return errors
 
 
 def _extract_imports_regex(code: str) -> list[tuple[str, str]]:

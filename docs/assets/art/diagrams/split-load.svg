@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 270" role="img" aria-label="A single join multiplies rows, while split_load fetches parents then pipelined child queries in two round trips">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 270" role="img" aria-label="One flat join multiplies rows, while Select.include() loads parents and lateral child collections in a single round trip">
+<title>Cartesian join multiplication versus 1-RTT lateral include</title>
+<desc>Comparison of a flat multi-table JOIN that duplicates parent rows against Select.include() using correlated LEFT JOIN LATERAL jsonb_agg subqueries in 1 round trip with zero row duplication.</desc>
 <style>
 .d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
 .d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
@@ -19,8 +21,8 @@
 </style>
 <defs><marker id="split-load-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
 <rect width="760" height="270" class="d-bg"/>
-<text x="40" y="34" class="d-h" text-anchor="start">One big JOIN</text>
-<text x="420" y="34" class="d-h" text-anchor="start">split_load(): 2 round trips</text>
+<text x="40" y="34" class="d-h" text-anchor="start">One flat JOIN (Cartesian blow-up)</text>
+<text x="420" y="34" class="d-h" text-anchor="start">Select.include(): 1 round trip</text>
 <text x="40" y="64" class="d-s" text-anchor="start">booking × guests × charges</text>
 <rect x="40" y="76" width="320" height="16" rx="3" class="d-panel"/><text x="48" y="89" class="d-m" text-anchor="start">HERD-101 · Jumbo · Private suite …</text>
 <rect x="40" y="96" width="320" height="16" rx="3" class="d-pbox"/><text x="48" y="109" class="d-m" text-anchor="start">HERD-101 · Jumbo · Private suite …</text>
@@ -31,8 +33,9 @@
 <rect x="40" y="196" width="320" height="16" rx="3" class="d-panel"/><text x="48" y="209" class="d-m" text-anchor="start">HERD-101 · Jumbo · Private suite …</text>
 <rect x="40" y="216" width="320" height="16" rx="3" class="d-pbox"/><text x="48" y="229" class="d-m" text-anchor="start">HERD-101 · Jumbo · Private suite …</text>
 <text x="40" y="254" class="d-s" text-anchor="start">2 guests × 10 charges = 20 duplicated rows</text>
-<rect x="420" y="64" width="300" height="30" rx="15.0" class="d-prim"/><text x="570.0" y="83.5" class="d-tw" text-anchor="middle">Wave 1: SELECT bookings</text>
-<rect x="420" y="120" width="300" height="30" rx="15.0" class="d-ok"/><text x="570.0" y="139.5" class="d-tw" text-anchor="middle">Wave 2: charges = ANY($1)</text>
-<rect x="420" y="160" width="300" height="30" rx="15.0" class="d-ok"/><text x="570.0" y="179.5" class="d-tw" text-anchor="middle">+ members = ANY($1), pipelined</text>
-<text x="420" y="216" class="d-s" text-anchor="start">Wave 2 queries are pipelined together under</text><text x="420" y="234" class="d-s" text-anchor="start">one REPEATABLE READ snapshot. Zero duplicates.</text>
+<rect x="420" y="64" width="300" height="30" rx="15.0" class="d-prim"/><text x="570.0" y="83.5" class="d-tw" text-anchor="middle">1 query · 1 RTT: SELECT booking</text>
+<path d="M570 94 L570 116" class="d-arrow d-sok" marker-end="url(#split-load-a)"/>
+<rect x="420" y="120" width="300" height="30" rx="15.0" class="d-ok"/><text x="570.0" y="139.5" class="d-tw" text-anchor="middle">LATERAL jsonb_agg(charges)</text>
+<rect x="420" y="160" width="300" height="30" rx="15.0" class="d-ok"/><text x="570.0" y="179.5" class="d-tw" text-anchor="middle">LATERAL jsonb_agg(members)</text>
+<text x="420" y="216" class="d-s" text-anchor="start">Correlated LEFT JOIN LATERAL subqueries keep</text><text x="420" y="234" class="d-s" text-anchor="start">1 row per parent in 1 RTT. Zero duplicates.</text>
 </svg>

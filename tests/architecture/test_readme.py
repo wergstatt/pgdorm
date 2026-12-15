@@ -83,7 +83,7 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         "shares one canonical Dormitory schema (`examples/schema/` via "
         "`tests/test_support/dorm.py`), and dogfoods Structural SQL AST Branch Coverage "
         "(`--pgdorm-sql-cov`, enforced at `100%` by `sql-coverage-combine`) alongside "
-        "100% Python branch coverage and 6-crate cross-FFI Rust LLVM coverage.",
+        "100% Python branch coverage and 5-crate cross-FFI Rust LLVM coverage.",
         "",
         "## Running the tests",
         "",

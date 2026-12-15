@@ -10,6 +10,14 @@ REFERENCE_PAGES: tuple[Page, ...] = (
         tech_nav="Complete pgdorm Public Surface Index",
     ),
     Page(
+        path="reference/dormitory-schema.md",
+        title="Dormitory Schema (Full Example)",
+        nav="Dormitory Schema (Full Example)",
+        kind="ref",
+        section="Reference",
+        tech_nav="Full 4-Schema Multi-Table PostgreSQL Showcase",
+    ),
+    Page(
         path="reference/models-and-types.md",
         title="Models, Columns & Types",
         nav="Models, Columns & Types",

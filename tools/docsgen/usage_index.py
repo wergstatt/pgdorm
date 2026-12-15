@@ -150,7 +150,7 @@ def build_symbol_usage_index() -> frozendict[tuple[str, str], tuple[Page, ...]]:
         page = chapter_for_example(ex.slug)
         if page is not None:
             _record_refs_for_page(ex.path, page, exports, by_symbol)
-    schema_page = next((p for p in PAGES if p.path == "story/schema_reference.md"), None)
+    schema_page = next((p for p in PAGES if p.path == "reference/dormitory-schema.md"), None)
     if schema_page is not None:
         schema_dir = DOCS_DIR.parent / "examples" / "schema"
         for schema_file in sorted(schema_dir.glob("*.py")):

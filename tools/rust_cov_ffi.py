@@ -345,7 +345,7 @@ def _cmd_combine_ci(
 
 _APP = App(
     name="rust_cov_ffi.py",
-    help="Cross-FFI 6-crate Rust LLVM coverage harness.",
+    help="Cross-FFI 5-crate Rust LLVM coverage harness.",
 )
 
 

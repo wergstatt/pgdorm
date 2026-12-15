@@ -338,7 +338,7 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 
 ## Benchmark Schema Projection
 
-All 4 ORMs execute against the exact same PostgreSQL 18 schema — a simplified **benchmark projection** of the canonical Elephant Dormitory model documented in the [Schema Reference](../story/schema_reference.md).
+All 4 ORMs execute against the exact same PostgreSQL 18 schema — a simplified **benchmark projection** of the canonical Elephant Dormitory model documented in the [Dormitory Schema (Full Example)](../reference/dormitory-schema.md).
 
 The 8-table Stay Graph (`region`, `dormitory`, `room`, `guest`, `booking`, `room_assignment`, `charge`, `payment`) and the focused microbenchmark tables (`door_event`, `checkout_booking`, `checkout_charge`, `rate_feed`, `front_desk_note`, `revenue_summary`) use the same table names, primary-key names, foreign-key direction (`room_assignment.booking_id → booking.booking_id`), and column names as the canonical model, while intentionally omitting PostgreSQL-18-specific features that general-purpose peer ORMs cannot express identically:
 

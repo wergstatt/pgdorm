@@ -67,12 +67,11 @@ def gen_erds() -> None:
     act4_focus = tuple(t for t in act4_tables if t not in act1_set)
     renovated_names = {r.__name__ for step in _variants.RENOVATION_STEPS for r in step.replacements}
     renovated_focus = tuple(t for t in _variants.RENOVATED_TABLES if t.__name__ in renovated_names)
-    full_focus = tuple(t for t in dorm_schema.ALL_TABLES if not issubclass(t, pg.TypeTable))
     targets: dict[str, tuple[Sequence[pg.AnyTable], Sequence[pg.AnyTable]]] = {
         "schema_act1.svg": (dorm_schema.ACT1_TABLES, ()),
         "schema_act2.svg": (dorm_schema.ACT2_TABLES, act2_focus),
         "schema_act4.svg": (act4_tables, act4_focus),
-        "schema_full.svg": (dorm_schema.ALL_TABLES, full_focus),
+        "schema_full.svg": (dorm_schema.ALL_TABLES, ()),
         "schema_renovated.svg": (_variants.RENOVATED_TABLES, renovated_focus),
         "schema_core.svg": (dorm_schema.CORE_TABLES, ()),
         "schema_desk.svg": ((*dorm_schema.DESK_TABLES, *dorm_schema.TEMP_TABLES), ()),

@@ -6,7 +6,7 @@ Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL
 **44** runnable programs · **305** outputs verified on every test run · **3,116** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
-<div class="dorm-progress" data-track="story" data-chapters="19"></div>
+<div class="dorm-progress" data-track="story" data-chapters="17"></div>
 
 > [!TIP]
 > **💡 How progress tracking works**
