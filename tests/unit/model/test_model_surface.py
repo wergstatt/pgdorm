@@ -8,6 +8,7 @@ import pytest
 from pydantic import BaseModel, TypeAdapter
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from pgdorm.model import CustomType, UnsetType, dump_json, resolve_pg_type, to_svg_erd
 from tests.test_support.dorm import (
     Booking,
@@ -429,6 +430,13 @@ def test_inspect_registry_expr_and_query_boundary_branches() -> None:
     with pytest.raises(TypeError, match="Expected Col descriptors"):
         pg.constraint_name(Guest, "email")  # ty: ignore[invalid-argument-type]
     assert pg.constraint_name(Guest, Guest.email, kind="unique").startswith("uq_")
+    assert pg.constraint_name(
+        Guest, Guest.email, kind=pg.enums.ConstraintKind.UNIQUE
+    ) == pg.constraint_name(Guest, Guest.email, kind="unique")
+    assert pg.constraint_name(Guest, kind=pg.enums.ConstraintKind.PK) == pg.constraint_name(
+        Guest, kind="pk"
+    )
+    assert pg.enums.ConstraintKind is pgm.enums.ConstraintKind
     with pytest.raises(ValueError, match="cannot combine"):
         pg.constraint_name(Guest, Guest.email, check=Room.max_weight_kg >= 500)
     with pytest.raises(LookupError, match="no primary key"):
@@ -487,7 +495,7 @@ def test_inspect_registry_expr_and_query_boundary_branches() -> None:
     )
     assert "amenities" in pg.compile(ins_dto).sql
 
-    # DML returning non-target column in UPDATE ... FROM + scalar() type check
+    # DML returning non-target column in UPDATE ... FROM + subquery() type check
     upd_ret = (
         pg.update(Guest)
         .set(peanut_points=1)
@@ -497,4 +505,4 @@ def test_inspect_registry_expr_and_query_boundary_branches() -> None:
     )
     assert "RETURNING" in pg.compile(upd_ret).sql
     with pytest.raises(TypeError, match="requires a Select"):
-        pg.scalar("not-a-select")  # ty: ignore[invalid-argument-type]
+        pg.subquery("not-a-select")  # ty: ignore[no-matching-overload]

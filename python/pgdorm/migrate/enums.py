@@ -2,20 +2,13 @@
 
 from enum import StrEnum
 
+from pgdorm.enums import ConstraintKind
+
 __all__ = [
     "ConstraintKind",
     "DependencyState",
     "PolicyCmd",
 ]
-
-
-class ConstraintKind(StrEnum):
-    FK = "fk"
-    PK = "pk"
-    UNIQUE = "unique"
-    CHECK = "check"
-    TEMPORAL = "temporal"
-    UNKNOWN = "unknown"
 
 
 class DependencyState(StrEnum):

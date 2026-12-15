@@ -806,7 +806,7 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
         "JOIN"
         in pg.compile(
             pg.select(Region)
-            .join_cte(cte, Region.region_id, cte.col("region_id"))
+            .join_cte(cte, Region.region_id, cte[Region.region_id])
             .columns(Region.name)
         ).sql
     )

@@ -4,14 +4,15 @@ from typing import assert_type
 
 import pgdorm as pg
 from pgdorm import typing as pgt
+from pgdorm.model import BoundCol
 from tests.test_support.dorm import Guest, GuestReview, SecurityAlert
 
 
 def verify_mixin_types() -> None:
-    assert_type(SecurityAlert.logged_by, pg.Col[str])
-    assert_type(SecurityAlert.shift_code, pg.Col[str])
-    assert_type(SecurityAlert.security_alert_id, pg.Col[int])
-    assert_type(GuestReview.created_at, pg.Col[datetime])
+    assert_type(SecurityAlert.logged_by, BoundCol[SecurityAlert, str])
+    assert_type(SecurityAlert.shift_code, BoundCol[SecurityAlert, str])
+    assert_type(SecurityAlert.security_alert_id, BoundCol[SecurityAlert, int])
+    assert_type(GuestReview.created_at, BoundCol[GuestReview, datetime])
 
     alert = SecurityAlert(
         wing="EAST",

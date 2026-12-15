@@ -1462,8 +1462,8 @@ def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None
 
     # 3. Uncorrelated scalar subquery in SELECT columns() (including .alias on subquery & carrier).
     sub_cnt = pg.select(Room).columns(pg.func("count", pg.lit(1))).where(Room.room_id > 2)
-    scalar_expr = pg.scalar(sub_cnt).alias("room_cnt")
-    carrier_expr = (pg.scalar(sub_cnt) + 1).alias("room_cnt_plus")
+    scalar_expr = pg.subquery(sub_cnt).alias("room_cnt")
+    carrier_expr = (pg.subquery(sub_cnt) + 1).alias("room_cnt_plus")
     sel_sub = pg.select(Dormitory).columns(Dormitory.code, scalar_expr, carrier_expr)
     nn_sub = {tbl for tbl, _ in extract_not_null_cols(sel_sub)}
     assert {"dormitory", "room"}.issubset(nn_sub)
@@ -1474,7 +1474,7 @@ def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None
     # Scalar subquery inside projection referencing a read CTE still hoists the CTE cleanly.
     rcte = pg.cte("active_rooms", pg.select(Room).where(Room.room_id > 0))
     sub_from_cte = pg.select(rcte).columns(pg.func("count", pg.lit(1)))
-    hoisted_sel = pg.select(Dormitory).columns(Dormitory.code, pg.scalar(sub_from_cte).alias("c"))
+    hoisted_sel = pg.select(Dormitory).columns(Dormitory.code, pg.subquery(sub_from_cte).alias("c"))
     assert "WITH active_rooms AS" in pg.compile(hoisted_sel).sql
 
     # 3. get_pk_template returns the compiled Select statement with NOT NULL info.
@@ -1502,7 +1502,7 @@ def test_inspect_coverage_flags_nested_unprobeable_constructs() -> None:
         (
             pg.select(Dormitory).columns(
                 Dormitory.code,
-                pg.scalar(
+                pg.subquery(
                     pg.select(Room).columns(Room.room_id).for_update(skip_locked=True).limit(1)
                 ).alias("r"),
             ),

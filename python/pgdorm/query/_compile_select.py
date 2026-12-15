@@ -463,8 +463,7 @@ def _resolve_all_table_cols(
         )
     if isinstance(source, UnnestSource):
         return [(source.alias, c) for c in source.columns]
-    if tbl is None:
-        return []
+    assert tbl is not None
     qual = table_alias or tbl.__pg_table__
     cols: list[tuple[str | None, str]] = [(qual, c) for c in tbl.__pg_column_order__]
     if tbl.__pg_optimistic_lock__:

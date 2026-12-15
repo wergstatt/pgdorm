@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
@@ -224,3 +225,72 @@ async def test_front_desk_note_rejects_stale_xmin_updates(dorm_db: TestDB) -> No
     with pytest.raises(pg.OptimisticLockError):
         await dorm_db.update_versioned(stale, pg.Patch(FrontDeskNote, message="Quiet floor"))
     assert (await dorm_db.one(by_id)).message == "Extra hay + peanuts"
+
+
+async def test_nested_and_included_optimistic_lock_xmin_hydration(dorm_db: TestDB) -> None:
+    seed = await seed_full_dorm(dorm_db)
+    dorm_with_note = seed.dormitories[0]
+    dorm_without_note = seed.dormitories[1]
+    note = await dorm_db.one(
+        pg.insert(FrontDeskNote)
+        .values(FrontDeskNote(dormitory_id=dorm_with_note.dormitory_id, message="Fresh hay"))
+        .returning(FrontDeskNote)
+    )
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormWithOptNote:
+        code: str
+        front_desk_note: FrontDeskNote | None
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormWithNotes:
+        code: str
+        notes: list[FrontDeskNote]
+
+    # 1. Nested Table field inside .into(Dto) hydrates xmin (and None for outer-join miss)
+    joined_rows = await dorm_db.all(
+        pg.select(Dormitory)
+        .left_join(FrontDeskNote)
+        .where(
+            Dormitory.dormitory_id.in_any(
+                [dorm_with_note.dormitory_id, dorm_without_note.dormitory_id]
+            )
+        )
+        .order_by(Dormitory.dormitory_id.asc())
+        .into(_DormWithOptNote)
+    )
+    assert len(joined_rows) == 2
+    hit_row, miss_row = joined_rows
+    assert miss_row.front_desk_note is None
+    assert hit_row.front_desk_note is not None
+    assert hit_row.front_desk_note.front_desk_note_id == note.front_desk_note_id
+    assert hit_row.front_desk_note.xmin == note.xmin
+
+    updated_from_join = await dorm_db.update_versioned(
+        hit_row.front_desk_note, pg.Patch(FrontDeskNote, message="Fresh hay + water")
+    )
+    assert updated_from_join.message == "Fresh hay + water"
+    assert updated_from_join.xmin is not None
+    assert updated_from_join.xmin != note.xmin
+
+    # 2. Nested TableCollection inside Select.include().into(Dto) hydrates xmin via JSONB
+    included_rows = await dorm_db.all(
+        pg.select(Dormitory)
+        .include(
+            FrontDeskNote,
+            alias="notes",
+            order_by=FrontDeskNote.front_desk_note_id.asc(),
+        )
+        .where(Dormitory.dormitory_id == dorm_with_note.dormitory_id)
+        .into(_DormWithNotes)
+    )
+    assert len(included_rows) == 1
+    inc_note = included_rows[0].notes[0]
+    assert inc_note.xmin == updated_from_join.xmin
+
+    updated_from_inc = await dorm_db.update_versioned(
+        inc_note, pg.Patch(FrontDeskNote, message="Fresh hay + water + peanuts")
+    )
+    assert updated_from_inc.message == "Fresh hay + water + peanuts"
+    with pytest.raises(pg.OptimisticLockError):
+        await dorm_db.update_versioned(inc_note, pg.Patch(FrontDeskNote, message="Stale"))

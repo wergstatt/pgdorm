@@ -144,7 +144,7 @@ def test_house_rules_write_cte() -> None:
         .returning(Task.task_id, Task.room_id),
     )
     # --- /doc:good_write_cte ---
-    q = pg.with_(claimed, query=pg.select(claimed).columns(claimed.col("task_id")))
+    q = pg.with_(claimed, query=pg.select(claimed).columns(claimed[Task.task_id]))
     assert "WITH" in pg.compile(q).sql
 
 

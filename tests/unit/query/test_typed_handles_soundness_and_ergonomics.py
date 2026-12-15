@@ -13,6 +13,7 @@ from tests.test_support.dorm import (
     BankTransfer,
     Booking,
     Charge,
+    Dormitory,
     FrontDeskNote,
     Guest,
     Payment,
@@ -492,6 +493,30 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
 
     q_inc_unbound = pg.select(Booking).include(Payment).into(_BookingOnly)
     assert "jsonb_build_array(" in pg.compile(q_inc_unbound).sql
+
+    # Nested optimistic_lock=True table & include() both project system `xmin`
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormWithNote:
+        code: str
+        front_desk_note: FrontDeskNote
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormWithNotes:
+        code: str
+        notes: list[FrontDeskNote]
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormOnly:
+        dormitory_id: int
+
+    sql_nested = pg.compile(pg.select(Dormitory).join(FrontDeskNote).into(_DormWithNote)).sql
+    assert "front_desk_note.xmin" in sql_nested
+    sql_inc = pg.compile(
+        pg.select(Dormitory).include(FrontDeskNote, alias="notes").into(_DormWithNotes)
+    ).sql
+    assert "front_desk_note.xmin" in sql_inc
+    sql_inc_unbound = pg.compile(pg.select(Dormitory).include(FrontDeskNote).into(_DormOnly)).sql
+    assert "front_desk_note.xmin" in sql_inc_unbound
 
 
 def test_repo_lint_forbids_bare_value_error_in_query_compile() -> None:

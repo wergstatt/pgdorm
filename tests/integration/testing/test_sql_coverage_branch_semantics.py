@@ -858,13 +858,17 @@ async def test_select_window_cte_and_case_branch_probe(dorm_db: TestDB) -> None:
         ).returning(Guest.guest_id)
     )
 
+    tier_expr = pg.case((Guest.peanut_points > 50, pg.lit("vip")), else_=pg.lit("reg")).alias(
+        "tier"
+    )
+    rn_expr = pg.row_number().over(order_by=[Guest.peanut_points.desc()]).alias("rn")
     ranked = pg.cte(
         "ranked",
         pg.select(Guest).columns(
             Guest.guest_id,
             Guest.peanut_points,
-            pg.case((Guest.peanut_points > 50, pg.lit("vip")), else_=pg.lit("reg")).alias("tier"),
-            pg.row_number().over(order_by=[Guest.peanut_points.desc()]).alias("rn"),
+            tier_expr,
+            rn_expr,
         ),
     )
     with sql_coverage() as cov:
@@ -872,8 +876,8 @@ async def test_select_window_cte_and_case_branch_probe(dorm_db: TestDB) -> None:
             pg.with_(
                 ranked,
                 query=pg.select(ranked)
-                .columns(ranked.col("guest_id", int), ranked.col("tier", str))
-                .where((ranked.col("rn", int) == 1) & (ranked.col("peanut_points", int) >= 0)),
+                .columns(ranked[Guest.guest_id], ranked[tier_expr])
+                .where((ranked[rn_expr] == 1) & (ranked[Guest.peanut_points] >= 0)),
             )
         )
     assert [r[1] for r in rows] == ["vip"]
@@ -946,7 +950,7 @@ async def test_subqueries_lateral_and_set_ops_soundness(dorm_db: TestDB) -> None
         rows = await dorm_db.all(
             pg.select(d_alias)
             .join_lateral(lat)
-            .columns(d_alias.code, lat.col("number"))
+            .columns(d_alias.code, lat[r_alias.number])
             .order_by(d_alias.code.asc())
         )
     assert rows == [("D1", "101"), ("D2", None)]
@@ -1021,7 +1025,7 @@ async def test_with_recursive_search_and_cycle_soundness(dorm_db: TestDB) -> Non
             .where(Region.code == "R0"),
             step=lambda ref: (
                 pg.select(Region)
-                .join_cte(ref, Region.parent_region_id, ref.col("region_id"))
+                .join_cte(ref, Region.parent_region_id, ref[Region.region_id])
                 .columns(Region.region_id, Region.code)
             ),
             columns=("region_id", "code"),
@@ -1031,7 +1035,7 @@ async def test_with_recursive_search_and_cycle_soundness(dorm_db: TestDB) -> Non
         return pg.with_(
             tree,
             query=pg.select(tree).columns(
-                tree.col("region_id"), tree.col("code"), tree.col("is_cycle")
+                tree[Region.region_id], tree[Region.code], tree.cycle_flag
             ),
         )
 
@@ -1097,14 +1101,14 @@ async def test_with_recursive_step_joining_cte_schema_qualifies_cte_name(dorm_db
         base=pg.select(Region).columns(Region.region_id, Region.code).where(Region.code == "SC0"),
         step=lambda ref: (
             pg.select(Region)
-            .join_cte(ref, Region.parent_region_id, ref.col("region_id"))
+            .join_cte(ref, Region.parent_region_id, ref[Region.region_id])
             .columns(Region.region_id, Region.code)
             .where(Region.code != "NEVER")
         ),
         columns=("region_id", "code"),
     )
     with sql_coverage() as cov:
-        rows = await dorm_db.all(pg.with_(tree, query=pg.select(tree).columns(tree.col("code"))))
+        rows = await dorm_db.all(pg.with_(tree, query=pg.select(tree).columns(tree[Region.code])))
     assert len(rows) == 2
     q = _single_query(cov)
     assert q.probe_errors == ()
@@ -1129,19 +1133,18 @@ async def test_with_recursive_cycle_step_probe_must_not_feed_cycle_rows(dorm_db:
     #   step1: reads depth=0 -> emits (CY1, depth=1, is_cycle=false)
     #   step2: reads depth=1 -> emits (CY0, depth=2, is_cycle=true) -> STOPPED BY CYCLE!
     # Therefore `step` NEVER sees a row with `depth >= 2` in PostgreSQL!
+    depth_zero = pg.lit(0).alias("depth")
     tree = pg.recursive_cte(
         "cyc_tree",
-        base=pg.select(Region)
-        .columns(Region.region_id, pg.lit(0).alias("depth"))
-        .where(Region.code == "CY0"),
+        base=pg.select(Region).columns(Region.region_id, depth_zero).where(Region.code == "CY0"),
         step=lambda ref: (
             pg.select(ref)
-            .join(Region, on=Region.parent_region_id == ref.col("region_id"))
+            .join(Region, on=Region.parent_region_id == ref[Region.region_id])
             .columns(
                 Region.region_id,
                 pg.case(
-                    (ref.col("depth", int) >= 2, pg.lit(99)),
-                    else_=ref.col("depth", int) + 1,
+                    (ref[depth_zero] >= 2, pg.lit(99)),
+                    else_=ref[depth_zero] + 1,
                 ).alias("depth"),
             )
         ),
@@ -1153,7 +1156,7 @@ async def test_with_recursive_cycle_step_probe_must_not_feed_cycle_rows(dorm_db:
             pg.with_(
                 tree,
                 query=pg.select(tree).columns(
-                    tree.col("region_id"), tree.col("depth"), tree.col("is_cycle")
+                    tree[Region.region_id], tree[depth_zero], tree.cycle_flag
                 ),
             )
         )
@@ -1252,7 +1255,7 @@ async def test_correlated_subquery_referencing_outer_in_order_by_misclassified(
     await dorm_db.one(pg.insert(Room).values(_room(d1.dormitory_id, "101")).returning(Room))
 
     d = Dormitory.alias("d")
-    corr_scalar = pg.scalar(
+    corr_scalar = pg.subquery(
         pg.select(Room)
         .columns(Room.number)
         .order_by(
@@ -1886,7 +1889,7 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
         rows = await dorm_db.all(
             pg.select(Dormitory)
             .join_cte(room_cte, Dormitory.dormitory_id, "dormitory_id", kind=pg.enums.JoinKind.LEFT)
-            .columns(Dormitory.code, room_cte.col("floor", int))
+            .columns(Dormitory.code, room_cte[Room.floor])
         )
     assert len(rows) == 2
     q_lj = _single_query(cov_lj)
@@ -1894,18 +1897,17 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
     assert _hits_by_outcome(q_lj, SqlBranchKind.JOIN_MATCH) == {"matched": True, "unmatched": True}
 
     # INNER JOIN CTE named "room" outputting NULL `floor` shadows NOT NULL Room.floor -> `unknown`.
+    null_floor = pg.nullif(Room.floor, 2).alias("floor")
     room_null_cte = pg.cte(
         "room",
-        pg.select(Dormitory)
-        .left_join(Room)
-        .columns(Dormitory.dormitory_id, pg.nullif(Room.floor, 2).alias("floor")),
+        pg.select(Dormitory).left_join(Room).columns(Dormitory.dormitory_id, null_floor),
     )
     with sql_coverage() as cov_ij:
         rows = await dorm_db.all(
             pg.select(Dormitory)
             .join_cte(room_null_cte, Dormitory.dormitory_id, "dormitory_id")
             .columns(Dormitory.code)
-            .where(room_null_cte.col("floor", int) > 1)
+            .where(room_null_cte[null_floor] > 1)
         )
     assert rows == []
     q_ij = _single_query(cov_ij)
@@ -1918,9 +1920,7 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
 
     # LEFT JOIN LATERAL aliased "room" with ON predicate shadows NOT NULL Room.floor -> `unknown`.
     lat_room = pg.lateral(
-        pg.select(Room)
-        .columns(Room.dormitory_id, pg.nullif(Room.floor, 2).alias("floor"))
-        .limit(1),
+        pg.select(Room).columns(Room.dormitory_id, null_floor).limit(1),
         alias="room",
     )
     with sql_coverage() as cov_lat:
@@ -1929,7 +1929,7 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
             .join_lateral(
                 lat_room,
                 kind=pg.enums.LateralJoinKind.LEFT,
-                on=lat_room.col("floor", int) > 1,
+                on=lat_room[null_floor] > 1,
             )
             .columns(Dormitory.code)
         )
@@ -1948,8 +1948,8 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
             .from_(room_null_cte)
             .set(name="Updated")
             .where(
-                (Dormitory.dormitory_id == room_null_cte.col("dormitory_id", int))
-                & (room_null_cte.col("floor", int) > 1)
+                (Dormitory.dormitory_id == room_null_cte[Dormitory.dormitory_id])
+                & (room_null_cte[null_floor] > 1)
             )
             .returning(Dormitory.code)
         )
@@ -1961,16 +1961,16 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
 
     # Correlated EXISTS referencing outer CTE and outer LATERAL must not crash standalone probes.
     g_cte = pg.cte("guest_ids", pg.select(Guest).columns(Guest.guest_id, Guest.email))
-    corr_cte_sub = pg.select(Booking).where(Booking.primary_guest_id == g_cte.col("guest_id", int))
+    corr_cte_sub = pg.select(Booking).where(Booking.primary_guest_id == g_cte[Guest.guest_id])
     with sql_coverage() as cov_corr_cte:
         cte_rows = await dorm_db.all(
-            pg.select(g_cte).columns(g_cte.col("email", str)).where(pg.exists(corr_cte_sub))
+            pg.select(g_cte).columns(g_cte[Guest.email]).where(pg.exists(corr_cte_sub))
         )
     assert cte_rows == [("sh@savanna.org",)]
     assert _single_query(cov_corr_cte).probe_errors == ()
 
     lat_g = pg.lateral(pg.select(Guest).columns(Guest.guest_id).limit(1), alias="lat_g")
-    corr_lat_sub = pg.select(Booking).where(Booking.primary_guest_id == lat_g.col("guest_id", int))
+    corr_lat_sub = pg.select(Booking).where(Booking.primary_guest_id == lat_g[Guest.guest_id])
     with sql_coverage() as cov_corr_lat:
         lat_rows = await dorm_db.all(
             pg.select(Dormitory)
@@ -2100,7 +2100,7 @@ async def test_correlated_subquery_and_lateral_inner_branches_live(dorm_db: Test
         .columns(Room.dormitory_id)
         .where((Room.dormitory_id == d.dormitory_id) & (Room.max_guests >= 4)),
     )
-    corr_scalar = pg.scalar(
+    corr_scalar = pg.subquery(
         pg.select(Room)
         .columns(pg.case((Room.floor > 1, pg.lit("upper")), else_=pg.lit("lower")))
         .where(Room.dormitory_id == d.dormitory_id)
@@ -2124,11 +2124,12 @@ async def test_correlated_subquery_and_lateral_inner_branches_live(dorm_db: Test
 
     # 3. Correlated JOIN LATERAL probes inner WHERE + CASE on every outer row (even unmatched).
     r = Room.alias("r")
+    lat_tier = pg.case((r.floor > 1, pg.lit("hi")), else_=pg.lit("lo")).alias("tier")
     lat = pg.lateral(
         pg.select(r)
         .columns(
             r.room_id,
-            pg.case((r.floor > 1, pg.lit("hi")), else_=pg.lit("lo")).alias("tier"),
+            lat_tier,
         )
         .where((r.dormitory_id == d.dormitory_id) & (r.max_guests > 0)),
         alias="lr",
@@ -2137,8 +2138,8 @@ async def test_correlated_subquery_and_lateral_inner_branches_live(dorm_db: Test
         lat_rows = await dorm_db.all(
             pg.select(d)
             .join_lateral(lat, kind=pg.enums.LateralJoinKind.LEFT)
-            .columns(d.code, lat.col("tier", str))
-            .order_by(d.code.asc(), lat.col("room_id", int).asc())
+            .columns(d.code, lat[lat_tier])
+            .order_by(d.code.asc(), lat[r.room_id].asc())
         )
     assert lat_rows == [("CS1", "lo"), ("CS1", "hi"), ("CS2", None)]
     q_lat = _single_query(cov_lat)

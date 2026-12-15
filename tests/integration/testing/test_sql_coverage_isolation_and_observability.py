@@ -807,8 +807,8 @@ async def _exercise_wcte_skip_locked_and_volatile_udf(
             bumped,
             query=(
                 pg.select(bumped)
-                .columns(bumped.col("guest_id"), bumped.col("peanut_points"))
-                .where(bumped.col("peanut_points") > 0)
+                .columns(bumped[Guest.guest_id], bumped[Guest.peanut_points])
+                .where(bumped[Guest.peanut_points] > 0)
             ),
         ).tag("safety.se_writable_cte")
     )

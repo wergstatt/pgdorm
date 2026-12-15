@@ -441,9 +441,10 @@ impl NestedNode {
                         "Non-optional nested table field {cls_name} received all-NULL columns; annotate as {cls_name} | None for outer joins"
                     )));
                 }
-                plan.bind(py)
-                    .borrow()
-                    .hydrate_row_at(py, row, *col_offset, None, ctx)
+                let plan_ref = plan.bind(py).borrow();
+                let xmin_col = (*col_end == *col_offset + plan_ref.col_order_len() + 1)
+                    .then_some(*col_offset + plan_ref.col_order_len());
+                plan_ref.hydrate_row_at(py, row, *col_offset, xmin_col, ctx)
             }
             NestedFieldKind::TypeTable {
                 cls,

@@ -378,8 +378,11 @@ def _bind_collection_field(
         tbl_cls: AnyTable = elem_cls  # ty: ignore[invalid-assignment]
         inc = _match_table_include(model, fname, tbl_cls, state.includes)
         cols = inc.child.table.__pg_column_order__
-        col_idx = _record_include_projection(inc, cols, state)
         pg_types = tuple(inc.child.table.__pg_columns__[c].pg_type for c in cols)
+        if inc.child.table.__pg_optimistic_lock__:
+            cols = (*cols, "xmin")
+            pg_types = (*pg_types, "xid")
+        col_idx = _record_include_projection(inc, cols, state)
         return (fname, ("table", col_idx, inc.child.table, is_tuple, pg_types))
 
     dto_fields = state.field_getter(elem_cls)
@@ -420,6 +423,9 @@ def _bind_table_field(
         col = matched.table.__pg_columns__[col_name]
         state.leaf_cols.append((qual, col_name))
         state.leaf_pg_types.append(col.pg_type)
+    if matched.table.__pg_optimistic_lock__:
+        state.leaf_cols.append((qual, "xmin"))
+        state.leaf_pg_types.append("xid")
     return (fname, (matched.table, field_nullable, col_offset, len(state.leaf_cols)))
 
 

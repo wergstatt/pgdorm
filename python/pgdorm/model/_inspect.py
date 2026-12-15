@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from typing import Literal
 
 from pgdorm._pgdorm import auto_fk_indexes
-from pgdorm.enums import IndexMethod, _require_opt_enum
+from pgdorm.enums import ConstraintKind, IndexMethod, _require_opt_enum
 from pgdorm.model._auto_ident import auto_pk_ident, auto_uq_ident
 from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
@@ -18,7 +18,7 @@ from pgdorm.model._ir_specs import ResolvedIndex
 from pgdorm.model._rules_constraints import _expr_slug
 from pgdorm.model._table import AnyTable
 
-type ConstraintKindArg = Literal["fk", "unique", "check", "temporal", "pk"]
+type ConstraintKindArg = ConstraintKind | Literal["fk", "unique", "check", "temporal", "pk"]
 
 
 def _resolve_table_cols(table: AnyTable, cols: Sequence[ColBase]) -> tuple[str, ...]:
@@ -48,13 +48,13 @@ def _collect_constraint_matches(
     table: AnyTable, col_names: tuple[str, ...], kind: ConstraintKindArg | None
 ) -> list[tuple[str, str]]:
     matches: list[tuple[str, str]] = []
-    if kind in (None, "fk"):
+    if kind in (None, ConstraintKind.FK):
         matches.extend(
             ("fk", fk.name)
             for fk in table.__pg_resolved_fks__
             if fk.columns == col_names and fk.name is not None
         )
-    if kind in (None, "unique"):
+    if kind in (None, ConstraintKind.UNIQUE):
         matches.extend(
             ("unique", uq.name)
             for uq in table.__pg_resolved_uniques__
@@ -62,13 +62,13 @@ def _collect_constraint_matches(
         )
         if len(col_names) == 1 and table.__pg_columns__[col_names[0]].unique:
             matches.append(("unique", auto_uq_ident(table.__pg_table__, col_names)))
-    if kind in (None, "temporal"):
+    if kind in (None, ConstraintKind.TEMPORAL):
         matches.extend(
             ("temporal", tc.name)
             for tc in table.__pg_resolved_temporal__
             if (*tc.columns, tc.range_column) == col_names and tc.name is not None
         )
-    if kind in (None, "pk") and table.__pg_pk_order__ == col_names and col_names:
+    if kind in (None, ConstraintKind.PK) and table.__pg_pk_order__ == col_names and col_names:
         matches.append(("pk", auto_pk_ident(table.__pg_table__, col_names)))
     return matches
 
@@ -81,12 +81,12 @@ def constraint_name(
 ) -> str:
     """Return the resolved PostgreSQL constraint name on `table`."""
     if check is not None:
-        if cols or kind not in (None, "check"):
+        if cols or kind not in (None, ConstraintKind.CHECK):
             raise ValueError(
                 "pg.constraint_name(..., check=...) cannot combine columns or non-check kind."
             )
         return _match_check_constraint(table, check)
-    if kind == "pk" and not cols:
+    if kind == ConstraintKind.PK and not cols:
         if not table.__pg_pk_order__:
             raise LookupError(f"Table {table.__name__} has no primary key")
         return auto_pk_ident(table.__pg_table__, table.__pg_pk_order__)
