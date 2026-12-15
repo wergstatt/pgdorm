@@ -342,7 +342,7 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
             .join_cte(
                 paid_cte,
                 Booking.booking_id,
-                paid_cte.col("booking_id"),
+                paid_cte[Payment.booking_id],
                 kind=pg.enums.JoinKind.LEFT,
             )
             .join(Guest)
@@ -670,7 +670,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     q_lim = pg.select(Booking).include(
         Payment,
         where=pg.in_subquery(
-            Payment.payment_id, pg.select(sub_cte).columns(sub_cte.col("payment_id"))
+            Payment.payment_id, pg.select(sub_cte).columns(sub_cte[Payment.payment_id])
         ),
         order_by=[Payment.payment_id, Payment.amount.desc()],
         limit=2,

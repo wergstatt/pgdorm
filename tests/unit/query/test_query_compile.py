@@ -130,7 +130,7 @@ _REG_ALIAS = Region.alias("rg")
             id="join-aliased-via-fk",
         ),
         pytest.param(
-            pg.select(Region).join_cte(_CTE_REGION, _CTE_REGION.col("region_id"), Region.region_id),
+            pg.select(Region).join_cte(_CTE_REGION, _CTE_REGION[Region.region_id], Region.region_id),
             "WITH c_region AS (\n"
             "  SELECT region_id, code, name, parent_region_id\n"
             "  FROM core.region\n"
@@ -142,8 +142,8 @@ _REG_ALIAS = Region.alias("rg")
         ),
         pytest.param(
             pg.select(_CTE_REGION)
-            .columns(_CTE_REGION.col("region_id"))
-            .join_cte(_CTE_REGION, _CTE_REGION.col("region_id"), _CTE_REGION.col("region_id")),
+            .columns(_CTE_REGION[Region.region_id])
+            .join_cte(_CTE_REGION, _CTE_REGION[Region.region_id], _CTE_REGION[Region.region_id]),
             "WITH c_region AS (\n"
             "  SELECT region_id, code, name, parent_region_id\n"
             "  FROM core.region\n"
@@ -340,7 +340,7 @@ _BAD_TBL_AS_CTE: Any = Region
         ),
         pytest.param(
             lambda: pg.select(Region).join_cte(
-                _CTE_REGION, pg.lit(1), _CTE_REGION.col("region_id")
+                _CTE_REGION, pg.lit(1), _CTE_REGION[Region.region_id]
             ),
             TypeError,
             "Unsupported left join column",
@@ -875,8 +875,8 @@ def test_query_guardrails_sti_merge_and_subquery_ctes() -> None:
         pg.select(Booking).where(
             pg.exists(
                 pg.select(vip)
-                .columns(vip.col("guest_id"))
-                .where(vip.col("guest_id") == Booking.primary_guest_id)
+                .columns(vip[Guest.guest_id])
+                .where(vip[Guest.guest_id] == Booking.primary_guest_id)
             )
         )
     ).sql

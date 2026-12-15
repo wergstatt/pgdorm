@@ -492,24 +492,21 @@ async def test_nested_json_lateral_matches_select_include(dorm_seeded: DormSeede
     expected = [
         (d.dormitory_id, d.code, [(r.room_id, r.number) for r in d.rooms]) for d in included
     ]
+    rooms_arr = pg.coalesce(
+        pg.jsonb_agg(
+            pg.json_object(room_id=Room.room_id, number=Room.number),
+            order_by=[Room.room_id.asc()],
+        ),
+        pg.cast(pg.lit("[]"), "JSONB"),
+    ).alias("rooms")
     rooms_lat = pg.lateral(
-        pg.select(Room)
-        .columns(
-            pg.coalesce(
-                pg.jsonb_agg(
-                    pg.json_object(room_id=Room.room_id, number=Room.number),
-                    order_by=[Room.room_id.asc()],
-                ),
-                pg.cast(pg.lit("[]"), "JSONB"),
-            ).alias("rooms")
-        )
-        .where(Room.dormitory_id == Dormitory.dormitory_id),
+        pg.select(Room).columns(rooms_arr).where(Room.dormitory_id == Dormitory.dormitory_id),
         alias="r_agg",
     )
     nested_q = (
         pg.select(Dormitory)
         .join_lateral(rooms_lat, kind=pg.enums.LateralJoinKind.LEFT)
-        .columns(Dormitory.dormitory_id, Dormitory.code, rooms_lat.col("rooms"))
+        .columns(Dormitory.dormitory_id, Dormitory.code, rooms_lat[rooms_arr])
         .order_by(Dormitory.dormitory_id.asc())
     )
     for mode in (pg.enums.JsonMode.CLIENT, pg.enums.JsonMode.SERVER):

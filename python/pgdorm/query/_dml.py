@@ -300,7 +300,7 @@ class Merge[TargetT: Table, SourceT: Table](
 
     def when_matched_update(
         self,
-        *assignments: Assign,
+        *assignments: Assign[TargetT],
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
         where: Expr[bool] | None = None,
@@ -333,7 +333,7 @@ class Merge[TargetT: Table, SourceT: Table](
 
     def when_not_matched_insert(
         self,
-        *assignments: Assign,
+        *assignments: Assign[TargetT],
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
         where: Expr[bool] | None = None,
@@ -370,7 +370,7 @@ class Merge[TargetT: Table, SourceT: Table](
 
     def when_not_matched_by_source_update(
         self,
-        *assignments: Assign,
+        *assignments: Assign[TargetT],
         where: Expr[bool] | None = None,
         **sets: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]:
@@ -529,7 +529,7 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
             raise QueryBuildError("Update.from_(...) requires at least one source table or CTE")
         return replace(self, _from_tables=(*self._from_tables, *sources))
 
-    def set(self, *assignments: Assign, **values: UpdateValue | UnsetType) -> Update[T]:
+    def set(self, *assignments: Assign[T], **values: UpdateValue | UnsetType) -> Update[T]:
         if unknown := sorted(set(values) - set(self._table.__pg_columns__)):
             raise QueryBuildError(f"Unknown columns on {self._table.__name__}: {unknown}")
         merged = dict(self._sets)

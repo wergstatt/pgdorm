@@ -10,6 +10,7 @@ from pgdorm.model._auto_ident import (
 )
 from pgdorm.model._columns import (
     Assign,
+    BoundCol,
     Col,
     ColBase,
     param,
@@ -43,9 +44,11 @@ from pgdorm.model._defaults import (
 from pgdorm.model._dto import Create, Patch
 from pgdorm.model._error_match import install_violation_matchers
 from pgdorm.model._expr import (
+    AliasedExpr,
     Expr,
     ExprArg,
     ExprBase,
+    NamedExpr,
     and_,
     or_,
 )
@@ -157,9 +160,11 @@ from pgdorm.model._types import (
 __all__ = [
     "EXTENSION_SCHEMA",
     "UNSET",
+    "AliasedExpr",
     "AnyTable",
     "Assign",
     "BigInt",
+    "BoundCol",
     "Check",
     "Cidr",
     "Col",
@@ -187,6 +192,7 @@ __all__ = [
     "JsonValue",
     "MaxLen",
     "MultipleResultsError",
+    "NamedExpr",
     "NoResultError",
     "Numeric",
     "OptimisticLockError",

@@ -6,8 +6,10 @@ from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.enums import JoinKind
 from pgdorm.model import (
     AnyTable,
+    Col,
     ColBase,
     Expr,
+    NamedExpr,
     OrderSpec,
     PgValue,
     QueryBuildError,
@@ -60,28 +62,30 @@ class UnnestSource:
         return replace(self, alias=alias)
 
     @property
-    def ord(self) -> Expr[int]:
-        return Expr(RustExpr.column("ord", self.alias), col_ref=(self.alias, "ord"))
+    def ord(self) -> NamedExpr[int]:
+        return NamedExpr(
+            RustExpr.column("ord", self.alias), pg_type="int8", col_ref=(self.alias, "ord")
+        )
 
     @overload
-    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> Expr[R]: ...
+    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
 
     @overload
-    def col(self, col_name: str, py_type: None = None) -> Expr[PgValue]: ...
+    def col(self, col_name: str, py_type: None = None) -> NamedExpr[PgValue]: ...
 
     def col[R: PgValue](
         self, col_name: str, _py_type: type[R] | None = None
-    ) -> Expr[R] | Expr[PgValue]:
+    ) -> NamedExpr[R] | NamedExpr[PgValue]:
         if col_name != "ord" and col_name not in self.columns:
             raise QueryBuildError(
                 f"Unknown column {col_name!r} on UnnestSource {self.alias!r}; "
                 f"available columns: {(*self.columns, 'ord')}"
             )
-        return Expr(RustExpr.column(col_name, self.alias), col_ref=(self.alias, col_name))
+        return NamedExpr(RustExpr.column(col_name, self.alias), col_ref=(self.alias, col_name))
 
-    def __getattr__(self, name: str) -> Expr[PgValue]:
+    def __getattr__(self, name: str) -> NamedExpr[PgValue]:
         if name in self.columns:
-            return Expr(RustExpr.column(name, self.alias), col_ref=(self.alias, name))
+            return NamedExpr(RustExpr.column(name, self.alias), col_ref=(self.alias, name))
         raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
 
@@ -133,7 +137,7 @@ class CteTarget(Protocol):
     @property
     def name(self) -> str: ...
 
-    def col(self, col_name: str) -> Expr: ...
+    def __getitem__[T](self, key: Col[T] | NamedExpr[T]) -> NamedExpr[T]: ...
 
 
 class JoinLintError(QueryBuildError):
@@ -158,6 +162,9 @@ class SelectSubquery(Protocol):
 
     @property
     def _source(self) -> FromSource: ...
+
+    @property
+    def _projection(self) -> object: ...
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

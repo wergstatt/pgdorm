@@ -50,8 +50,8 @@ def test_typed_expr_positive_inference() -> None:
     assert_type(cast_expr3, pg.Expr[str])
     cast_expr4 = pg.cast(lit_expr, "text", returns=str)
     assert_type(cast_expr4, pg.Expr[str])
-    cref = pg.col_ref("first_name", returns=str)
-    assert_type(cref, pg.Expr[str])
+    first_alias = Guest.first_name.alias("first_name")
+    assert_type(first_alias, pg.model.AliasedExpr[str])
     case_req = pg.case((Guest.peanut_points > 0, "ok"), else_="empty")
     assert_type(case_req, pg.Expr[str])
     case_opt = pg.case((Guest.peanut_points > 0, "ok"))
@@ -64,7 +64,7 @@ def test_typed_expr_positive_inference() -> None:
     )
     assert_type(q_agg, pgt.Select[tuple[str, int, Decimal | None, int | None]])
     assert pg.compile(q_agg).sql.startswith("SELECT")
-    assert pg.compile(pg.select_expr(cast_expr, cast_expr2, cast_expr3, cast_expr4, cref)).sql
+    assert pg.compile(pg.select_expr(cast_expr, cast_expr2, cast_expr3, cast_expr4)).sql
     assert pg.compile(pg.select_expr(case_req, case_opt, total_expr, qty_expr)).sql
 
 
@@ -200,10 +200,10 @@ def test_typed_col_to_assignments_for_dml_and_merge() -> None:
     assert "EXCLUDED" in pg.compile(ins_many_dto).sql
 
     with pytest.raises(pg.QueryBuildError, match="does not belong"):
-        pg.update(Guest).set(Region.name.to("wrong"))
+        pg.update(Guest).set(Region.name.to("wrong"))  # ty: ignore[invalid-argument-type]
     with pytest.raises(pg.QueryBuildError, match="does not belong"):
         pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
-            Region.name.to(StageGuestFeed.first_name)
+            Region.name.to(StageGuestFeed.first_name)  # ty: ignore[invalid-argument-type]
         )
     mrg_expr = (
         pg.merge(Guest)

@@ -58,7 +58,9 @@ def check_positive_type_reveals(
     assert_type(p_tags, pgt.ParamRef[list[str]])
 
     assign = Guest.first_name.to("Kofi")
-    assert_type(assign, pg.Assign)
+    assert_type(assign, pg.Assign[Guest])
+    _assign_compat: pg.Assign = assign
+    _ = _assign_compat
 
     # SetOps and CTEs
     q_union = pg.union(q_all, q_all)
@@ -231,7 +233,7 @@ def check_positive_type_reveals(
 
     c_pair = pg.cte("g_pair", pg.select(Guest).columns(Guest.guest_id, Guest.email))
     q_cte_multi = pg.select(Guest).join_cte(
-        c_pair, on=[(Guest.guest_id, c_pair.col("guest_id")), (Guest.email, "email")]
+        c_pair, on=[(Guest.guest_id, c_pair[Guest.guest_id]), (Guest.email, "email")]
     )
     assert_type(q_cte_multi, pgt.Select[Guest])
 
@@ -253,7 +255,7 @@ def check_positive_type_reveals(
 
     lat = pg.lateral(pg.select(Guest).columns(Guest.guest_id), alias="lg")
     assert_type(lat, pgt.LateralSubquery)
-    assert_type(lat.col("guest_id", int), pg.Expr[int])
+    assert_type(lat[Guest.guest_id], pg.model.NamedExpr[int])
     assert_type(pg.select(Guest).join_lateral(lat), pgt.Select[Guest])
     assert_type(pg.select(Guest).pipe(lambda q: q.limit(5)), pgt.Select[Guest])
 

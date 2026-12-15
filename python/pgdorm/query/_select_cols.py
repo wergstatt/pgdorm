@@ -12,6 +12,7 @@ from pgdorm.model import (
     ColBase,
     Expr,
     ExprBase,
+    NamedExpr,
     OrderSpec,
     ParamRefBase,
     PgValue,
@@ -21,7 +22,7 @@ from pgdorm.model import (
     TypeTable,
 )
 from pgdorm.query._into import resolve_into
-from pgdorm.query._joins import CteTarget, TableSource
+from pgdorm.query._joins import CteTarget, FromSource, TableSource, UnnestSource
 
 type ResultRow = tuple[PgValue, ...]
 type QueryRow = Table | TypeTable | ResultRow
@@ -374,6 +375,117 @@ class SelectedExprs:
 
 
 type Projection = AllTableCols | SelectedCols | SelectedExprs
+
+
+def _pg_type_family(pg_type: str) -> str:
+    base = pg_type.strip().lower().removeprefix("custom:")
+    if base.endswith("[]"):
+        return f"{_pg_type_family(base[:-2])}[]"
+    if base in ("int2", "int4", "int8", "smallint", "integer", "bigint"):
+        return "int"
+    if (
+        base in ("float4", "float8", "real", "double precision")
+        or base == "numeric"
+        or base.startswith("numeric(")
+    ):
+        return "num"
+    if base in ("text", "varchar", "bpchar", "citext") or base.startswith(
+        ("varchar(", "character varying")
+    ):
+        return "text"
+    return base
+
+
+def extract_select_projected_cols(
+    source: FromSource, projection: object
+) -> list[tuple[str | None, str | None]]:
+    match projection:
+        case AllTableCols():
+            match source:
+                case TableSource(table=tbl):
+                    cols: list[tuple[str | None, str | None]] = [
+                        (name, tbl.__pg_columns__[name].pg_type) for name in tbl.__pg_column_order__
+                    ]
+                    if tbl.__pg_optimistic_lock__:
+                        cols.append(("xmin", "xid"))
+                    return cols
+                case UnnestSource(columns=ucols):
+                    return [(name, None) for name in ucols]
+                case _:
+                    return []
+        case SelectedCols(cols=pcols, pg_types=ptypes):
+            return [(name, ty) for (_, name), ty in zip(pcols, ptypes, strict=True)]
+        case SelectedExprs(meta=meta):
+            return list(meta)
+        case _:
+            return []
+
+
+def build_projected_cols_map(
+    owner_desc: str,
+    raw_cols: Sequence[tuple[str | None, str | None]],
+    *,
+    explicit_columns: Sequence[str] = (),
+) -> frozendict[str, str | None]:
+    if explicit_columns:
+        if raw_cols and len(explicit_columns) != len(raw_cols):
+            raise QueryBuildError(
+                f"{owner_desc} declares {len(explicit_columns)} explicit column(s) "
+                f"but query projects {len(raw_cols)}"
+            )
+        entries: Sequence[tuple[str | None, str | None]] = [
+            (col_name, raw_cols[idx][1] if idx < len(raw_cols) else None)
+            for idx, col_name in enumerate(explicit_columns)
+        ]
+    else:
+        entries = raw_cols
+    out: dict[str, str | None] = {}
+    for col_name, pg_ty in entries:
+        if col_name is None:
+            continue
+        if not col_name.strip():
+            raise QueryBuildError(f"{owner_desc} contains an empty/whitespace column name")
+        if col_name in out:
+            raise QueryBuildError(
+                f"{owner_desc} projects duplicate column name {col_name!r}; "
+                "add .alias(...) to disambiguate"
+            )
+        out[col_name] = pg_ty
+    return frozendict(out)
+
+
+def resolve_projected_col_ref[T](
+    owner_desc: str,
+    qualifier: str,
+    projected: frozendict[str, str | None],
+    key: Col[T] | NamedExpr[T],
+) -> NamedExpr[T]:
+    if not isinstance(key, (ColBase, NamedExpr)):
+        raise QueryBuildError(
+            f"{owner_desc}[...] expects a Col or aliased Expr (.alias(...)), "
+            f"got {type(key).__name__}"
+        )
+    col_name = key.name
+    if col_name not in projected:
+        raise QueryBuildError(
+            f"Column {col_name!r} is not projected by {owner_desc} (available: {sorted(projected)})"
+        )
+    proj_ty = projected[col_name]
+    key_ty = key.pg_type if isinstance(key, ColBase) else key._pg_type
+    if (
+        proj_ty is not None
+        and key_ty is not None
+        and _pg_type_family(proj_ty) != _pg_type_family(key_ty)
+    ):
+        raise QueryBuildError(
+            f"Column {col_name!r} on {owner_desc} has PostgreSQL type {proj_ty!r}, "
+            f"which is incompatible with key type {key_ty!r}"
+        )
+    return NamedExpr(
+        RustExpr.column(col_name, qualifier),
+        pg_type=proj_ty or key_ty,
+        col_ref=(qualifier, col_name),
+    )
 
 
 def _extract_cte_join_col(

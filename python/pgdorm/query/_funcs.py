@@ -29,21 +29,6 @@ class GroupBySpec:
 
 
 @overload
-def col_ref[R: PgValue](name: str, *, table: str | None = None, returns: type[R]) -> Expr[R]: ...
-
-
-@overload
-def col_ref(name: str, *, table: str | None = None, returns: None = None) -> Expr[PgValue]: ...
-
-
-def col_ref[R: PgValue](
-    name: str, *, table: str | None = None, returns: type[R] | None = None
-) -> Expr[R] | Expr[PgValue]:
-    _ = returns
-    return Expr(RustExpr.column(name, table), alias=name)
-
-
-@overload
 def excluded[T: PgValue](col: Col[T]) -> Expr[T]: ...
 
 

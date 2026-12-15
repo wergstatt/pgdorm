@@ -153,10 +153,8 @@ def test_asof_join_auto_fk_cte_and_validation_guards() -> None:
         pg.with_(
             cte,
             query=pg.select(cte)
-            .columns(cte.col("created_at", datetime))
-            .asof_join(
-                AsofTariff, on_at=(cte.col("created_at", datetime), AsofTariff.effective_at)
-            ),
+            .columns(cte[Booking.created_at])
+            .asof_join(AsofTariff, on_at=(cte[Booking.created_at], AsofTariff.effective_at)),
         )
     )
     assert "asof_tariff.effective_at <= b_cte.created_at" in q_cte.sql

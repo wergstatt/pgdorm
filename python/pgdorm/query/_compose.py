@@ -4,7 +4,7 @@ from typing import ClassVar, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import SearchOrder, SetOpKind, _require_enum
-from pgdorm.model import Expr, PgValue, QueryBuildError
+from pgdorm.model import Col, ColBase, NamedExpr, PgValue, QueryBuildError, Table
 from pgdorm.query._select import ReadQuery, ResultRow, Select, row_model_fields
 from pgdorm.query._select_cols import (
     Executable,
@@ -12,24 +12,24 @@ from pgdorm.query._select_cols import (
     _OrderLimitMixin,
     _ReturningMixin,
     _TaggableMixin,
+    build_projected_cols_map,
+    extract_select_projected_cols,
+    resolve_projected_col_ref,
 )
+
+type CteKeyArg = ColBase | NamedExpr | str
 
 
 class _CteColMixin:
     __slots__ = ()
     __pg_is_cte__: ClassVar[bool] = True
     name: str
+    _projected_cols: frozendict[str, str | None]
 
-    @overload
-    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> Expr[R]: ...
-
-    @overload
-    def col(self, col_name: str, py_type: None = None) -> Expr[PgValue]: ...
-
-    def col[R: PgValue](
-        self, col_name: str, _py_type: type[R] | None = None
-    ) -> Expr[R] | Expr[PgValue]:
-        return Expr(RustExpr.column(col_name, self.name), col_ref=(self.name, col_name))
+    def __getitem__[T](self, key: Col[T] | NamedExpr[T]) -> NamedExpr[T]:
+        return resolve_projected_col_ref(
+            f"CTE {self.name!r}", self.name, self._projected_cols, key
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -37,6 +37,7 @@ class CteRef(_CteColMixin):
     """Typed column handle for referencing a CTE inside its recursive step or outer SELECT."""
 
     name: str
+    _projected_cols: frozendict[str, str | None] = frozendict()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -49,6 +50,30 @@ class Cte(_CteColMixin):
     recursive_step: tuple[bool, Select[object]] | None = None
     search: tuple[SearchOrder, tuple[str, ...], str] | None = None
     cycle: tuple[tuple[str, ...], str, str] | None = None
+    _projected_cols: frozendict[str, str | None] = frozendict()
+
+    @property
+    def search_col(self) -> NamedExpr[PgValue]:
+        if self.search is None:
+            raise QueryBuildError(f"CTE {self.name!r} has no SEARCH clause")
+        col_name = self.search[2]
+        return NamedExpr(RustExpr.column(col_name, self.name), col_ref=(self.name, col_name))
+
+    @property
+    def cycle_flag(self) -> NamedExpr[bool]:
+        if self.cycle is None:
+            raise QueryBuildError(f"CTE {self.name!r} has no CYCLE clause")
+        col_name = self.cycle[1]
+        return NamedExpr(
+            RustExpr.column(col_name, self.name), pg_type="bool", col_ref=(self.name, col_name)
+        )
+
+    @property
+    def cycle_path(self) -> NamedExpr[PgValue]:
+        if self.cycle is None:
+            raise QueryBuildError(f"CTE {self.name!r} has no CYCLE clause")
+        col_name = self.cycle[2]
+        return NamedExpr(RustExpr.column(col_name, self.name), col_ref=(self.name, col_name))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -59,6 +84,7 @@ class WriteCte(_CteColMixin):
     columns: tuple[str, ...] = ()
     materialized: bool | None = None
     base: Executable[object]
+    _projected_cols: frozendict[str, str | None] = frozendict()
 
 
 _WRITABLE_CTE_KINDS = frozenset({"Insert", "InsertFromSelect", "Update", "Delete"})
@@ -70,6 +96,80 @@ def _ensure_select_only[RetT](query: Select[RetT], fn_name: str) -> Select[RetT]
     raise TypeError(  # pragma: no cover - runtime guard for untyped callers
         f"{fn_name} only supports SELECT queries (got {type(query).__name__})"
     )
+
+
+def _extract_read_projected_cols(
+    query: Select[object] | SetOpBase,
+) -> list[tuple[str | None, str | None]]:
+    if isinstance(query, SetOpBase):
+        return _extract_read_projected_cols(query._left)
+    return extract_select_projected_cols(query._source, query._projection)
+
+
+def _extract_write_projected_cols(
+    inner: _ReturningMixin[Table],
+) -> list[tuple[str | None, str | None]]:
+    tbl = inner._table
+    if inner._hydrate_table:
+        cols: list[tuple[str | None, str | None]] = [
+            (n, tbl.__pg_columns__[n].pg_type) for n in tbl.__pg_column_order__
+        ]
+        if tbl.__pg_optimistic_lock__:
+            cols.append(("xmin", "xid"))
+        return cols
+    out: list[tuple[str | None, str | None]] = []
+    for ref in inner._returning:
+        if ref.kind == "expr":
+            out.append((ref.alias, ref.pg_type))
+        elif ref.kind == "merge_action":
+            out.append((ref.alias or "merge_action", "text"))
+        else:
+            col_desc = tbl.__pg_columns__.get(ref.column)
+            pg_ty = col_desc.pg_type if col_desc is not None else ("xid" if ref.column == "xmin" else None)
+            out.append((ref.alias or ref.column, pg_ty))
+    return out
+
+
+def _normalize_cte_key_cols(
+    cte_name: str,
+    clause: str,
+    keys: Sequence[CteKeyArg],
+    projected: frozendict[str, str | None],
+) -> tuple[str, ...]:
+    names: list[str] = []
+    for key in keys:
+        if isinstance(key, (ColBase, NamedExpr)):
+            cname = key.name
+        elif isinstance(key, str) and key.strip():
+            cname = key
+        else:
+            raise QueryBuildError(
+                f"pg.recursive_cte({cte_name!r}, {clause}=...) expects Col, aliased Expr, "
+                f"or non-empty column name, got {key!r}"
+            )
+        if projected and cname not in projected:
+            raise QueryBuildError(
+                f"pg.recursive_cte({cte_name!r}, {clause}=...) column {cname!r} is not "
+                f"projected by base query (available: {sorted(projected)})"
+            )
+        names.append(cname)
+    return tuple(names)
+
+
+def _register_extra_cte_col(
+    cte_name: str, clause: str, col_name: str, pg_type: str | None, cols: dict[str, str | None]
+) -> str:
+    if not isinstance(col_name, str) or not col_name.strip():
+        raise QueryBuildError(
+            f"pg.recursive_cte({cte_name!r}, {clause}=...) requires a non-empty output column name"
+        )
+    if col_name in cols:
+        raise QueryBuildError(
+            f"pg.recursive_cte({cte_name!r}, {clause}=...) output column {col_name!r} "
+            "collides with an existing projected column"
+        )
+    cols[col_name] = pg_type
+    return col_name
 
 
 @overload
@@ -99,8 +199,22 @@ def cte(
     materialized: bool | None = None,
     columns: Sequence[str] = (),
 ) -> Cte | WriteCte:
+    if not name.strip():
+        raise QueryBuildError("pg.cte(name, ...) requires a non-empty CTE name")
+    col_tuple = tuple(columns)
     if isinstance(query, (Select, SetOpBase)):
-        return Cte(name=name, columns=tuple(columns), materialized=materialized, base=query)
+        projected = build_projected_cols_map(
+            f"CTE {name!r}",
+            _extract_read_projected_cols(query),
+            explicit_columns=col_tuple,
+        )
+        return Cte(
+            name=name,
+            columns=col_tuple,
+            materialized=materialized,
+            base=query,
+            _projected_cols=projected,
+        )
     inner = query._stmt if isinstance(query, Returning) else query
     if not isinstance(inner, _ReturningMixin) or type(inner).__name__ not in _WRITABLE_CTE_KINDS:
         raise QueryBuildError(f"pg.cte() does not support {type(query).__name__} queries")
@@ -109,7 +223,18 @@ def cte(
             f"Writable CTE {name!r} ({type(inner).__name__}) must include a non-empty "
             ".returning(...) clause"
         )
-    return WriteCte(name=name, columns=tuple(columns), materialized=materialized, base=query)
+    projected = build_projected_cols_map(
+        f"CTE {name!r}",
+        _extract_write_projected_cols(inner),
+        explicit_columns=col_tuple,
+    )
+    return WriteCte(
+        name=name,
+        columns=col_tuple,
+        materialized=materialized,
+        base=query,
+        _projected_cols=projected,
+    )
 
 
 def recursive_cte(
@@ -119,25 +244,44 @@ def recursive_cte(
     *,
     union_all: bool = True,
     columns: Sequence[str] = (),
-    search: tuple[SearchOrder, Sequence[str], str] | None = None,
-    cycle: tuple[Sequence[str], str, str] | None = None,
+    search: tuple[SearchOrder, Sequence[CteKeyArg], str] | None = None,
+    cycle: tuple[Sequence[CteKeyArg], str, str] | None = None,
 ) -> Cte:
+    if not name.strip():
+        raise QueryBuildError("pg.recursive_cte(name, ...) requires a non-empty CTE name")
+    col_tuple = tuple(columns)
     checked_base = _ensure_select_only(base, "pg.recursive_cte(base=...)")
-    checked_step = _ensure_select_only(step(CteRef(name=name)), "pg.recursive_cte(step=...)")
+    base_projected = build_projected_cols_map(
+        f"CTE {name!r}",
+        _extract_read_projected_cols(checked_base),
+        explicit_columns=col_tuple,
+    )
+    checked_step = _ensure_select_only(
+        step(CteRef(name=name, _projected_cols=base_projected)),
+        "pg.recursive_cte(step=...)",
+    )
+    full_cols: dict[str, str | None] = dict(base_projected)
+    norm_search: tuple[SearchOrder, tuple[str, ...], str] | None = None
+    if search is not None:
+        order = _require_enum(search[0], SearchOrder, param="search[0]")
+        by_cols = _normalize_cte_key_cols(name, "search", search[1], base_projected)
+        set_col = _register_extra_cte_col(name, "search", search[2], None, full_cols)
+        norm_search = (order, by_cols, set_col)
+    norm_cycle: tuple[tuple[str, ...], str, str] | None = None
+    if cycle is not None:
+        cyc_cols = _normalize_cte_key_cols(name, "cycle", cycle[0], base_projected)
+        flag_col = _register_extra_cte_col(name, "cycle", cycle[1], "bool", full_cols)
+        path_col = _register_extra_cte_col(name, "cycle", cycle[2], None, full_cols)
+        norm_cycle = (cyc_cols, flag_col, path_col)
     return Cte(
         name=name,
-        columns=tuple(columns),
+        columns=col_tuple,
         recursive=True,
         base=checked_base,
         recursive_step=(union_all, checked_step),
-        search=(
-            _require_enum(search[0], SearchOrder, param="search[0]"),
-            tuple(search[1]),
-            search[2],
-        )
-        if search is not None
-        else None,
-        cycle=(tuple(cycle[0]), cycle[1], cycle[2]) if cycle is not None else None,
+        search=norm_search,
+        cycle=norm_cycle,
+        _projected_cols=frozendict(full_cols),
     )
 
 

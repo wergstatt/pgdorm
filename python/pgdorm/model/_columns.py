@@ -2,12 +2,19 @@ import copy
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Any, Protocol, TypeForm, cast, disjoint_base, overload
+from typing import Any, Never, Protocol, TypeForm, cast, disjoint_base, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.enums import UniqueNulls
 from pgdorm.model._defaults import _FieldSpec, apply_spec_type_modifiers, finalize_field_defaults
-from pgdorm.model._expr import Expr, ExprArg, ExprBase, _ExprOpsMixin
+from pgdorm.model._expr import (
+    AliasedExpr,
+    Expr,
+    ExprArg,
+    ExprBase,
+    _ExprOpsMixin,
+    _validate_expr_alias,
+)
 from pgdorm.model._expr_ops import (
     OrderSpec,
     ParamRef,
@@ -199,11 +206,14 @@ class ColBase:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Assign:
+class Assign[OwnerT = Never]:
     """Type-checked column assignment created via `Col[T].to(value)`."""
 
     column: ColBase
     value: PgValue | ExprBase | ColBase | ParamRefBase | UnsetType
+
+    def _accepts_owner(self, _owner: OwnerT) -> None:
+        raise NotImplementedError  # pragma: no cover
 
 
 _RANGE_ELEM_PG_TYPE: frozendict[str, str] = frozendict(
@@ -219,8 +229,9 @@ _RANGE_ELEM_PG_TYPE: frozendict[str, str] = frozendict(
 class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     __slots__ = ()
 
-    def alias(self, name: str) -> Expr[T]:
-        return Expr(
+    def alias(self, name: str) -> AliasedExpr[T]:
+        _validate_expr_alias(name)
+        return AliasedExpr(
             self._rust_col(),
             pg_type=self.pg_type,
             alias=name,
@@ -263,8 +274,8 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
             rhs = self._rhs_rust(other)
         return Expr(RustExpr.binary(self._rust_col(), "@>", rhs))
 
-    def to(self, value: TypedOperand[T] | UnsetType) -> Assign:
-        """Create a type-checked assignment for `Update.set`, `ON CONFLICT`, or `Merge` (ER2)."""
+    def to(self, value: TypedOperand[T] | UnsetType) -> Assign[Never]:
+        """Create a type-checked assignment for `Update.set`, `ON CONFLICT`, or `Merge`."""
         if isinstance(value, (UnsetType, ColBase, ExprBase, ParamRefBase)):
             return Assign(column=self, value=value)
         return Assign(
@@ -305,7 +316,7 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
 
     # typing-boundary: Python descriptor protocol binds `instance` and `owner` dynamically
     @overload
-    def __get__(self, instance: None, owner: type[object]) -> Col[T]: ...
+    def __get__[OwnerT](self, instance: None, owner: type[OwnerT]) -> BoundCol[OwnerT, T]: ...
 
     @overload
     def __get__(self, instance: object, owner: type[object]) -> T: ...
@@ -318,6 +329,15 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
 
     def __set__(self, instance: object, value: T) -> None:
         object.__setattr__(instance, self.slot_name, value)
+
+
+class BoundCol[OwnerT, T](Col[T]):
+    """Class-level column descriptor carrying its owning `Table` type for static DML safety."""
+
+    __slots__ = ()
+
+    def to(self, value: TypedOperand[T] | UnsetType) -> Assign[OwnerT]:
+        raise NotImplementedError  # pragma: no cover
 
 
 @overload

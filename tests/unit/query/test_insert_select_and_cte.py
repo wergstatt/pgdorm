@@ -53,7 +53,7 @@ def test_insert_from_select_variants_and_validations() -> None:
     )
     with_src = pg.with_(
         c,
-        query=pg.select(c).columns(c.col("badge_code"), c.col("room_id"), c.col("dormitory_id")),
+        query=pg.select(c).columns(c[DoorEvent.badge_code], c[DoorEvent.room_id], c[DoorEvent.dormitory_id]),
     )
     q_with = pg.compile(
         pg.insert(Guest)
@@ -99,7 +99,7 @@ def test_multi_column_join_cte_and_validation() -> None:
             query=pg.select(DoorEvent).join_cte(
                 counts,
                 (DoorEvent.badge_code, DoorEvent.room_id),
-                (counts.col("badge_code"), "room_id"),
+                (counts[DoorEvent.badge_code], "room_id"),
             ),
         )
     )
@@ -115,7 +115,7 @@ def test_multi_column_join_cte_and_validation() -> None:
             query=pg.select(DoorEvent).join_cte(
                 counts,
                 on=[
-                    (DoorEvent.badge_code, counts.col("badge_code")),
+                    (DoorEvent.badge_code, counts[DoorEvent.badge_code]),
                     (DoorEvent.room_id, "room_id"),
                 ],
                 kind=pg.enums.JoinKind.LEFT,
@@ -142,7 +142,7 @@ def test_multi_column_join_cte_and_validation() -> None:
         pg.select(DoorEvent).join_cte(counts)  # ty: ignore[no-matching-overload]
     with pytest.raises(pg.QueryBuildError, match="non-empty and equal"):
         pg.select(DoorEvent).join_cte(
-            counts, (DoorEvent.badge_code,), (counts.col("badge_code"), "room_id")
+            counts, (DoorEvent.badge_code,), (counts[DoorEvent.badge_code], "room_id")
         )
     with pytest.raises(TypeError, match="Unsupported right join column"):
         pg.select(DoorEvent).join_cte(counts, DoorEvent.badge_code, "")
@@ -181,10 +181,10 @@ def test_cte_hoist_recursive_direct_and_unnest_all_cols() -> None:
     # Unbound recursive CTE inside explicit with_() hoists it and visits recursive_step.
     base_q = pg.select(Dormitory).columns(Dormitory.dormitory_id)
     rec = pg.recursive_cte(
-        "dorm_tree", base_q, lambda self: pg.select(self).columns(self.col("dormitory_id"))
+        "dorm_tree", base_q, lambda self: pg.select(self).columns(self[Dormitory.dormitory_id])
     )
     other = pg.cte("other_dorms", pg.select(Dormitory).columns(Dormitory.dormitory_id))
-    composed = pg.with_(other, query=pg.select(rec).columns(rec.col("dormitory_id")))
+    composed = pg.with_(other, query=pg.select(rec).columns(rec[Dormitory.dormitory_id]))
     sql = pg.compile(composed).sql
     assert "dorm_tree" in sql
     assert "other_dorms" in sql

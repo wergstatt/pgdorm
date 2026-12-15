@@ -134,10 +134,13 @@ class _OnConflictMixin[T: Table](_ReturningMixin[T]):
         exclude: Sequence[ColBase | str] = (),
         update_cols: Sequence[ColBase] | None = None,
         preserve: Sequence[ColBase] | None = None,
-        assignments: Sequence[Assign] = (),
+        assignments: Assign[T] | Sequence[Assign[T]] = (),
         where: Expr[bool] | None = None,
         **sets: UpdateValue | UnsetType,
     ) -> Self:
+        norm_assignments: Sequence[Assign[T]] = (
+            (assignments,) if isinstance(assignments, Assign) else assignments
+        )
         spec = _build_on_conflict_do_update(
             self._table,
             target,
@@ -147,7 +150,7 @@ class _OnConflictMixin[T: Table](_ReturningMixin[T]):
                 present_cols=self._insert_present_cols(),
                 update_cols=update_cols,
                 preserve=preserve,
-                assignments=assignments,
+                assignments=norm_assignments,
                 where=where,
                 sets=sets,
             ),
