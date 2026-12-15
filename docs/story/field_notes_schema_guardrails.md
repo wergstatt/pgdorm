@@ -13,7 +13,7 @@
 >
 > **👩‍💻 Maya (neutral):** In most ORMs, `UNIQUE` silently lets ten `NULL`s through, foreign keys forget `ON DELETE`, and `create_all()` crashes if you list child tables before parents.
 >
-> **🦀 Ferris (smug):** Not here. `pgdorm` enforces explicit `on_delete`, `<role>_<ref_col>` FK naming, `UniqueNulls`, SQL keyword hygiene, and topological DDL out of the box — and prints clean, unquoted, multi-line SQL.
+> **🦛 Otis (smug):** Not here. `pgdorm` enforces explicit `on_delete`, `<role>_<ref_col>` FK naming, `UniqueNulls`, SQL keyword hygiene, and topological DDL out of the box — and prints clean, unquoted, multi-line SQL.
 
 ## 1. Unified `TypeTable`, Multi-Role FKs & `UniqueNulls`
 

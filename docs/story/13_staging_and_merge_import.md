@@ -11,11 +11,11 @@
 <!-- dorm:comic scene=basement -->
 > *Month 6, 00:00. The travel-agency partner just dropped its nightly batch of guest updates and newcomers.*
 >
-> **🐼 Panda (smug):** Easy! Loop over the file, run a `SELECT` to see if each email exists, then `INSERT` or `UPDATE` — and log the old surname with another `SELECT` first!
+> **🦒 Gerald (smug):** Easy! Loop over the file, run a `SELECT` to see if each email exists, then `INSERT` or `UPDATE` — and log the old surname with another `SELECT` first!
 >
 > **🦏 Rocco (neutral):** If you create a session-scoped temp table behind my transaction pooler, it's going to collide with the next tenant. Use `ON COMMIT DROP` or stay outside.
 >
-> **🦀 Ferris (happy):** Stage the whole feed in a `pg_temp` table with `ON COMMIT DROP`, index it, analyze it, and run `MERGE … RETURNING OLD/NEW` — all inside **one round trip**.
+> **🦛 Otis (happy):** Stage the whole feed in a `pg_temp` table with `ON COMMIT DROP`, index it, analyze it, and run `MERGE … RETURNING OLD/NEW` — all inside **one round trip**.
 
 ## The mission
 
@@ -26,7 +26,7 @@ Nightly batch syncs are the classic place where `for`-loops turn into 30-minute 
 3. reconciles the staged rows into `Guest` with `pg.merge(...)`, reporting every `INSERT` / `UPDATE` action and `OLD → NEW` change in the **same 1 RTT**.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > One `SELECT` + one `INSERT`/`UPDATE` per feed row. Ten thousand partner records become 20,000 round trips, half-applied state if the script crashes at row 4,812, and no clean audit log of which surnames actually changed.
 
@@ -116,7 +116,7 @@ RETURNING
 <!-- /dorm:sql -->
 
 > [!TIP]
-> **🦀 Ferris' basement: `OnCommit.DROP` vs `OnCommit.DELETE_ROWS`**
+> **🦛 Otis's basement: `OnCommit.DROP` vs `OnCommit.DELETE_ROWS`**
 >
 > On a direct connection pool, `on_commit=pg.enums.OnCommit.DELETE_ROWS` lets pgdorm create a temp table once per backend connection and reuse it across transactions. Behind a transaction pooler (`Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)`), every transaction might land on a different PostgreSQL backend — so pgdorm refuses `OnCommit.DELETE_ROWS` loudly at runtime and steers you to `OnCommit.DROP`, which leaves every connection spotless at `COMMIT`.
 

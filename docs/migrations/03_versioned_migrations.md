@@ -13,9 +13,9 @@
 >
 > **📝 Management:** "NO MORE AD-HOC SYNCS IN PRODUCTION! EVERY SCHEMA CHANGE MUST BE A SIGNED, REVIEWED WORK ORDER IN GIT — AND DON'T LOSE PIP'S NUMBER WHEN YOU RENAME `phone` TO `contact_phone`!"
 >
-> **🐼 Panda (smug):** Easy! I'll just edit `0002` in place after we deploy it to staging if I notice a typo!
+> **🦒 Gerald (smug):** Easy! I'll just edit `0002` in place after we deploy it to staging if I notice a typo!
 >
-> **🦀 Ferris (worried):** Touch an applied migration's ops and `_pgdorm`'s MD5 `UUID` checksum check halts immediately with `ChecksumMismatchError`. Work orders are append-only!
+> **🦛 Otis (worried):** Touch an applied migration's ops and `_pgdorm`'s MD5 `UUID` checksum check halts immediately with `ChecksumMismatchError`. Work orders are append-only!
 
 ## The mission
 
@@ -27,7 +27,7 @@ Declarative `sync_schema()` (Mode A) is unbeatable for local development and sim
 4. verify tamper-proof history via `pgm.ChecksumMismatchError`, `pgm.HistoryDivergenceError`, and `pgm.verify_migration_chain()`.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Let an auto-differ blindly emit `DROP COLUMN phone` + `ADD COLUMN contact_phone`, wiping every guest's phone number — or silently rewrite an already-deployed migration file so staging and production diverge forever.
 
@@ -183,7 +183,7 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 <!-- /dorm:code -->
 
 > [!TIP]
-> **🦀 Ferris' basement: pre-baseline skips & opinionated UTC versions**
+> **🦛 Otis's basement: pre-baseline skips & opinionated UTC versions**
 >
 > When adopting a database that already matches an existing revision, pass `pgm.baseline_schema(..., as_of=M_BASE)` (or `pgdorm baseline --as-of <version>`). `pgm.upgrade_schema()` automatically skips every migration at or before the baseline version and applies only newer revisions.
 >

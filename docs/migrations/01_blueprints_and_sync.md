@@ -11,9 +11,9 @@
 <!-- dorm:comic scene=office -->
 > *Year 2 · Spring, 08:30. Maya spreads the Lisbon blueprints across the desk. The hostel launched with `create_all()`, and now Management wants a `quiet_hours` flag, longer `code` labels, a new `city_tax` default, and a `maintenance_note` log — before changing its mind about `quiet_hours` an hour later.*
 >
-> **🐼 Panda (smug):** Easy! Let's copy-paste a YAML schema file into Confluence and diff it by hand before running `psql`!
+> **🦒 Gerald (smug):** Easy! Let's copy-paste a YAML schema file into Confluence and diff it by hand before running `psql`!
 >
-> **🦀 Ferris (worried):** A YAML file lies the moment someone touches production. PostgreSQL already owns the truth in `pg_catalog` — edit your `models.py` in place, run `pgdorm plan`, and let `pgdorm sync` apply the diff safely.
+> **🦛 Otis (worried):** A YAML file lies the moment someone touches production. PostgreSQL already owns the truth in `pg_catalog` — edit your `models.py` in place, run `pgdorm plan`, and let `pgdorm sync` apply the diff safely.
 >
 > **👩‍💻 Maya (happy):** Wait — I just edit `Dormitory` in Git like normal code, and `pgdorm` blocks destructive column drops until I opt in?
 
@@ -27,7 +27,7 @@ Real projects keep **one** `models.py` — you never duplicate classes into `V1`
 4. catch an out-of-band table change with `pgdorm drift` (`pgm.check_drift()` / `pgm.DriftError`), then isolate it with `--ignore-table` or reconcile it explicitly with `--allow-drift`.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Maintain a hand-edited schema spreadsheet alongside production, run ad-hoc `ALTER TABLE` scripts in `psql`, and find out six months later that staging and Lisbon drifted apart.
 
@@ -125,7 +125,7 @@ async def add_column_and_table(pool: pg.Pool) -> None:
 <!-- /dorm:code -->
 
 > [!TIP]
-> **🦀 Ferris' basement: the golden rule of schema diffing**
+> **🦛 Otis's basement: the golden rule of schema diffing**
 >
 > Immediately after `pgdorm sync` (`sync_schema()`) finishes, `pgdorm plan` (`plan_migration()`) MUST return `is_empty=True` and a second sync MUST be a no-op (`None`). If a planner ever emits a diff against the schema it just applied, you can't trust it in CI or production.
 

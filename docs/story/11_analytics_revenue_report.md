@@ -13,7 +13,7 @@
 >
 > **📝 Management:** "City subtotals, peanut-bar revenue, grand total, AND the single largest charge in every city. By 06:15."
 >
-> **🐼 Panda (smug):** Fetch every `Charge` row into Python, loop over them with a `defaultdict`, sort each city list in memory, slice `[:1]`, and sum everything again for the grand total!
+> **🦒 Gerald (smug):** Fetch every `Charge` row into Python, loop over them with a `defaultdict`, sort each city list in memory, slice `[:1]`, and sum everything again for the grand total!
 >
 > **👩‍💻 Maya (smug):** Or ask PostgreSQL. It has `ROLLUP`, `FILTER`, window functions, and CTEs — and ships back five finished summary rows instead of five million charges.
 
@@ -25,7 +25,7 @@ Pulling raw financial ledgers across the wire just to group, sum, and rank them 
 2. **Top-1 charge per city + running total + ticket bucket** via `pg.row_number().over(...)`, `pg.rows_between(...)`, `pg.case(...)`, and a `pg.cte(...)` filter (`rn == 1`).
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > `charges = await pool.all(pg.select(Charge))` followed by 60 lines of nested Python `for`-loops, `itertools.groupby`, and `Decimal` accumulators. Works fine with 4 charges in dev; OOM-kills the web worker six months later when the ledger hits 4 million rows.
 
@@ -242,7 +242,7 @@ ORDER BY is_total ASC, dormitory.city ASC NULLS LAST;
 <!-- /dorm:sql -->
 
 > [!TIP]
-> **🦀 Ferris' basement: Filtering window functions cleanly on PostgreSQL**
+> **🦛 Otis's basement: Filtering window functions cleanly on PostgreSQL**
 >
 > SQL evaluates `WHERE` *before* window functions (`row_number()`, `rank()`, `lag()`), so you can't write `WHERE row_number() OVER (...) = 1` directly in PostgreSQL. Wrapping the window query in `pg.cte(...)` and filtering the outer `SELECT` with `.where(ranked_charges[rn] == 1)` matches PostgreSQL's native execution model cleanly with typed column references.
 

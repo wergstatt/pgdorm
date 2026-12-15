@@ -13,7 +13,7 @@
 >
 > **👩‍💻 Maya (neutral):** PostgreSQL doesn't have `SEMI JOIN` or `ANTI JOIN` keywords in SQL syntax — people either reach for `JOIN ... DISTINCT` or get burned by `NOT IN` and `NULL`s.
 >
-> **🦀 Ferris (smug):** PostgreSQL's *planner* has native Semi Join and Anti Join nodes — it triggers them from `EXISTS` and `NOT EXISTS`. `Select.semi_join()` and `Select.anti_join()` give you auto-FK resolution, `where=` filtering, FK index linting, and clean indented `EXISTS` SQL in one line.
+> **🦛 Otis (smug):** PostgreSQL's *planner* has native Semi Join and Anti Join nodes — it triggers them from `EXISTS` and `NOT EXISTS`. `Select.semi_join()` and `Select.anti_join()` give you auto-FK resolution, `where=` filtering, FK index linting, and clean indented `EXISTS` SQL in one line.
 
 ## 1. Why `semi_join()` Beats `JOIN` + `DISTINCT`
 

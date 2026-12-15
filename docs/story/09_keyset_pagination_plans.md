@@ -13,9 +13,9 @@
 >
 > **👩‍💻 Maya (worried):** Page 1 takes two milliseconds. Page 10,000 takes two seconds — and when a new guest checks in, half the list shifts and appears twice!
 >
-> **🐼 Panda (smug):** Just use `OFFSET 200000 LIMIT 20`! Everybody uses `OFFSET`!
+> **🦒 Gerald (smug):** Just use `OFFSET 200000 LIMIT 20`! Everybody uses `OFFSET`!
 >
-> **🦀 Ferris (smug):** `OFFSET 200000` makes PostgreSQL scan and throw away 200,000 rows every single time. Ask for everything *after the last row you saw* instead.
+> **🦛 Otis (smug):** `OFFSET 200000` makes PostgreSQL scan and throw away 200,000 rows every single time. Ask for everything *after the last row you saw* instead.
 
 ## The mission
 
@@ -26,7 +26,7 @@ A growing guest directory exposes two silent performance killers: `OFFSET` pagin
 3. return a dormitory with its nested sorted rooms in one query via `Select.include(...)`.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > `SELECT * FROM guest ORDER BY last_name OFFSET 100000 LIMIT 20`. PostgreSQL has to walk past all 100,000 skipped rows before returning row 100,001 — and if someone inserts `"Aaardvark"` while you're reading page 2, the last row of page 2 reappears as the first row of page 3.
 
@@ -124,7 +124,7 @@ async def nested_rooms_with_include(pool: pg.Pool) -> None:
 - Even if a dormitory has zero rooms, `LEFT JOIN LATERAL` preserves the parent row with an empty list instead of dropping it.
 
 > [!TIP]
-> **🦀 Ferris' basement: why `disable_seqscan=True` in `explain()`?**
+> **🦛 Otis's basement: why `disable_seqscan=True` in `explain()`?**
 >
 > On a tiny 6-row test table, PostgreSQL's cost planner rightly decides a sequential scan of one 8 KB heap page is cheaper than touching an index page plus a heap page. Passing `disable_seqscan=True` runs `SET LOCAL enable_seqscan = off` inside a rolled-back `EXPLAIN` transaction so you verify that your index is **structurally usable** (matching columns, operator class, and predicate) without needing to seed a million rows in every unit test.
 

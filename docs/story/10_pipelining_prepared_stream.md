@@ -13,9 +13,9 @@
 >
 > **👩‍💻 Maya (worried):** Loading the desk sends three `SELECT`s. Creating a booking with an opening charge sends `BEGIN`, `INSERT booking`, `INSERT charge`, `COMMIT` — four round trips! Over this link that's 60 ms just waiting on air.
 >
-> **🐼 Panda (smug):** Just buy faster Wi-Fi! Or cache everything in a second database!
+> **🦒 Gerald (smug):** Just buy faster Wi-Fi! Or cache everything in a second database!
 >
-> **🦀 Ferris (happy):** Hold my claws. PostgreSQL's wire protocol lets us pack **all** of those into a single `Sync`. One round trip total.
+> **🦛 Otis (happy):** Hold my wrench. PostgreSQL's wire protocol lets us pack **all** of those into a single `Sync`. One round trip total.
 
 ## The mission
 
@@ -27,10 +27,10 @@ Network latency multiplies every sequential `await`. Over a 15 ms link, four rou
 4. **Server-side portal streaming (`ro.stream()`):** iterate large results in fixed chunks without buffering the entire table in Python memory.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story10_panda_tx quote=true -->
-> ```python title="tests/unit/docs/test_doc_guide_snippets.py · story10_panda_tx"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story10_gerald_tx quote=true -->
+> ```python title="tests/unit/docs/test_doc_guide_snippets.py · story10_gerald_tx"
 > async with pool.transaction() as tx:  # RTT 1: BEGIN
 >     b = await tx.one(insert_booking)  # RTT 2: INSERT booking
 >     c = await tx.one(insert_charge)  # RTT 3: INSERT charge
@@ -69,7 +69,7 @@ async def load_desk_in_one_rtt(pool: pg.Pool, dorm_id: int) -> None:
 **What just happened**
 
 - `pipe.add(...)` registers each query and hands back a typed handle (`h_dorm`, `h_rooms`, `h_guests`). Nothing hits the network until the `with` block exits.
-- On exit, Ferris flushes all three statements under **one** `Sync` (`tr.rtts == 1`), then populates every handle with its hydrated results.
+- On exit, Otis flushes all three statements under **one** `Sync` (`tr.rtts == 1`), then populates every handle with its hydrated results.
 
 ## 2. `BEGIN` + parent + child + `COMMIT` in 1 RTT
 
@@ -175,7 +175,7 @@ async def prepared_readonly_and_streaming(pool: pg.Pool) -> None:
 - `ro.stream(..., batch_size=5)` fetches 5 rows at a time from a server-side PostgreSQL portal (`[5, 5, 2]` for 12 rooms). Breaking out early cleanly closes the portal without leaving the connection dirty.
 
 > [!TIP]
-> **🦀 Ferris' basement: lazy `BEGIN` and eager `Close(Portal)`**
+> **🦛 Otis's basement: lazy `BEGIN` and eager `Close(Portal)`**
 >
 > In pgdorm, entering `async with pool.transaction()` does **not** immediately send a `BEGIN` packet. It waits for your first statement (or pipeline) and prefixes `BEGIN` onto the same TCP write! Likewise, pgdorm sends `Execute { max_rows: 0 }` (which keeps PostgreSQL parallel query workers eligible) and an eager `Close(Portal)` before `Sync` so server-side memory frees immediately.
 

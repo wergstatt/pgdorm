@@ -25,7 +25,7 @@ Checking "is this room free?" in Python before inserting a booking is a classic 
 2. **No overlapping seasonal rates:** Summer and Autumn rates can touch on September 1, but a rogue August–September promo rate cannot overlap either.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > "Before every `INSERT`, run `SELECT count(*) FROM room_assignment WHERE room_id = $1 AND start_date < $3 AND end_date > $2`. If it's zero, insert!"
 >
@@ -240,7 +240,7 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
 - Inserting an overlapping August 15 – September 15 rate trips `pg.TemporalUnique` and raises `pg.ExclusionViolationError` (`23P01`).
 
 > [!TIP]
-> **🦀 Ferris' basement: why PostgreSQL temporal keys are a big deal**
+> **🦛 Otis's basement: why PostgreSQL temporal keys are a big deal**
 >
 > In older PostgreSQL releases, preventing overlapping ranges meant writing `EXCLUDE USING gist (room_id WITH =, stay WITH &&)` — and you still couldn't make it a real `PRIMARY KEY` or `UNIQUE` constraint. PostgreSQL implements SQL:2011 `PRIMARY KEY (..., range WITHOUT OVERLAPS)` natively (requiring the built-in `btree_gist` extension shown above for the scalar `room_id` key column). Better still, the GiST index enforces uniqueness **and** accelerates `&&` overlap queries in one structure.
 

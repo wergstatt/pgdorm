@@ -15,7 +15,7 @@
 >
 > **👩‍💻 Maya (worried):** You absolutely do. Give me ninety seconds to… invent the guest database.
 >
-> **🦀 Ferris (smug):** Ninety seconds? Fine. But every question you ask PostgreSQL costs one round trip, so don't ask twice.
+> **🦛 Otis (smug):** Ninety seconds? Fine. But every question you ask PostgreSQL costs one round trip, so don't ask twice.
 
 ## The mission
 
@@ -29,7 +29,7 @@ Every database app starts with four verbs: **create, read, update and delete** (
 The whole chapter is one runnable script. You'll walk through it step by step.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > "Easy! `INSERT` the guest, then `SELECT` him right back, so we learn which ID the database gave him. Oh, and his badge number. And his default tier. That's just two trips to the database per guest. What could go wrong at 01:00 when the herd arrives?"
 >
@@ -101,7 +101,7 @@ async def check_in(pool: pg.Pool) -> Guest:
 **What just happened**
 
 - `.returning(Guest)` asks PostgreSQL to send back the **whole row it just stored**, including everything *it* generated: the identity `guest_id`, a time-ordered UUIDv7 `public_id` badge, the default `loyalty_tier` (`CALF`) and `full_name`, a PostgreSQL **virtual generated column** that is computed on read and never stored.
-- All of that arrives **in the same round trip** as the insert. The Panda's second trip simply doesn't exist.
+- All of that arrives **in the same round trip** as the insert. Gerald's second trip simply doesn't exist.
 - `pool.one(...)` means "exactly one row, please", and you get a real `Guest` object back, not a dictionary.
 
 ## 3. Look him up, and look up a ghost
@@ -157,7 +157,7 @@ async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
 - Both statements carry a `.where(...)`. Try leaving it out in the next chapter and watch `pgdorm` refuse to run it.
 
 > [!TIP]
-> **🦀 Ferris' basement: why one question costs one round trip**
+> **🦛 Otis's basement: why one question costs one round trip**
 >
 > Each `pool.one(...)` above is a single exchange in PostgreSQL's extended query protocol: `Parse` (only the first time; after that the prepared statement is reused), `Bind` with the parameters, `Execute`, then `Sync`, and PostgreSQL answers. That's **one network round trip (RTT)**. `INSERT … RETURNING` is what lets the ID, the badge and the computed name ride back on the same trip, instead of costing a second `SELECT`.
 

@@ -7,7 +7,7 @@
 >
 > **👩‍💻 Maya (worried):** Me? Tonight? The last database query I wrote was on an exam. I got a B-minus.
 >
-> **🦀 Ferris (happy):** Then you came to the right basement. I live down here with the Elephant. You write Python; I get it to PostgreSQL in as few round trips as physics allows.
+> **🦛 Otis (happy):** Then you came to the right basement. I live down here with the Elephant. You write Python; I get it to PostgreSQL in as few round trips as physics allows.
 
 Welcome to **The Elephant Dormitory**, a hostel in Lisbon whose guests weigh between two and eight tons. Over one very long night (and the six months that follow it), you'll help Maya replace a crashed spreadsheet with a real application, built on **PostgreSQL** and **pgdorm**.
 
@@ -26,9 +26,9 @@ Every chapter follows the same rhythm, so you always know where you are:
 | You'll see | What it is |
 | :--- | :--- |
 | A **comic strip** | The problem, as it arrives at the front desk. |
-| 🐼 **The Panda's plan** | The naive approach we've all written once, and what it costs in round trips, races or lost data. |
+| 🦒 **Gerald's plan** | The naive approach we've all written once, and what it costs in round trips, races or lost data. |
 | **Numbered steps** | The pgdorm solution, one function at a time, each followed by *What just happened*. |
-| 🦀 **Ferris' basement** | Optional deep dives into the wire protocol, the planner and PostgreSQL internals. Skip them on a first read. |
+| 🦛 **Otis's basement** | Optional deep dives into the wire protocol, the planner and PostgreSQL internals. Skip them on a first read. |
 | 🔭 **What PostgreSQL received** | Every SQL statement the chapter sent, captured live. |
 | 📋 **Shift report** and 🧪 **Try it yourself** | A recap and one small experiment to run on your own machine. |
 | 📝 **Sticky notes** | Management's next demand. They're never optional. |
@@ -54,7 +54,7 @@ In the database, species won't be free-text strings that someone eventually miss
 pgdorm is a typed Python ORM that targets exactly one database, PostgreSQL, and refuses to pretend otherwise. You describe tables as Python classes and build queries from typed expressions; a compiler written in Rust turns them into canonical SQL, and a Rust wire client sends them with as few **round trips** as possible. There is no raw SQL escape hatch: if pgdorm can express it, it's typed, and if it's typed, your editor catches mistakes before PostgreSQL does.
 
 > [!TIP]
-> **🦀 Ferris' basement: what's a round trip, and why do we keep counting them?**
+> **🦛 Otis's basement: what's a round trip, and why do we keep counting them?**
 >
 > A *round trip* (RTT) is one request from your app to PostgreSQL plus the answer coming back. On a laptop it takes a fraction of a millisecond; across a data centre it's often 1–2 ms; over the harbour café's Wi-Fi in [Chapter 10](10_pipelining_prepared_stream.md) it's 15 ms. Most slow database code isn't slow because PostgreSQL is slow. It's slow because it asks a hundred small questions one after another. pgdorm makes round trips visible (`pool.trace()` counts them) and gives you tools to spend fewer of them.
 

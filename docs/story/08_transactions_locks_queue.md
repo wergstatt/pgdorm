@@ -13,9 +13,9 @@
 >
 > **👩‍💻 Maya (worried):** If Oskar and Sofia both ask for the next unclaimed task at the same second, they both grab Room 101!
 >
-> **🐼 Panda (smug):** Just spin up a message broker cluster! And a separate cache for distributed locks! And a cron job to keep them in sync with PostgreSQL!
+> **🦒 Gerald (smug):** Just spin up a message broker cluster! And a separate cache for distributed locks! And a cron job to keep them in sync with PostgreSQL!
 >
-> **🦀 Ferris (happy):** Or use the database you already have. PostgreSQL has savepoints, advisory locks, `SKIP LOCKED`, and `LISTEN/NOTIFY` built right in.
+> **🦛 Otis (happy):** Or use the database you already have. PostgreSQL has savepoints, advisory locks, `SKIP LOCKED`, and `LISTEN/NOTIFY` built right in.
 
 ## The mission
 
@@ -25,7 +25,7 @@ Concurrency is where toy apps break. Before sunrise, Maya has to make two workfl
 2. **A brokerless work queue:** enqueue tasks and wake idle housekeepers via `LISTEN/NOTIFY` (only if the transaction commits!), then let multiple workers claim distinct jobs concurrently with `FOR UPDATE SKIP LOCKED`.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Poll `SELECT * FROM task WHERE claimed_by IS NULL LIMIT 1` every 200 ms from every worker, then run `UPDATE task SET claimed_by = ...`. Without `FOR UPDATE SKIP LOCKED`, two workers select the exact same row and do the same chore twice — or block in a queue behind a slow worker holding a row lock.
 
@@ -178,7 +178,7 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
 - When Sofia asks next, no unlocked rows remain, so `claim_next_task` returns `None`.
 
 > [!TIP]
-> **🦀 Ferris' basement: why `NOTIFY` + `SKIP LOCKED` beats a sidecar broker for small-to-medium queues**
+> **🦛 Otis's basement: why `NOTIFY` + `SKIP LOCKED` beats a sidecar broker for small-to-medium queues**
 >
 > With a separate broker, writing a row to PostgreSQL and publishing a message are two different systems — if the process crashes between them, you lose a job or publish a ghost (the dual-write problem). Inside PostgreSQL, the `INSERT` and the `NOTIFY` commit atomically in the same WAL record, and `FOR UPDATE SKIP LOCKED` turns the table itself into a durable, crash-safe queue.
 

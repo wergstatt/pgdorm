@@ -302,10 +302,10 @@ def test_cloud_connection_recipes_defined() -> None:
 
 
 async def _story_03_naive_loop(pool: pg.Pool, herd: list[Guest]) -> None:
-    # --- doc:story03_panda_loop ---
+    # --- doc:story03_gerald_loop ---
     for guest in herd:
         await pool.execute(pg.insert(Guest).values(guest))
-    # --- /doc:story03_panda_loop ---
+    # --- /doc:story03_gerald_loop ---
 
 
 async def _story_10_naive_tx(
@@ -313,12 +313,12 @@ async def _story_10_naive_tx(
     insert_booking: pgt.Insert[Guest],
     insert_charge: pgt.Insert[Guest],
 ) -> None:
-    # --- doc:story10_panda_tx ---
+    # --- doc:story10_gerald_tx ---
     async with pool.transaction() as tx:  # RTT 1: BEGIN
         b = await tx.one(insert_booking)  # RTT 2: INSERT booking
         c = await tx.one(insert_charge)  # RTT 3: INSERT charge
         # RTT 4: COMMIT
-    # --- /doc:story10_panda_tx ---
+    # --- /doc:story10_gerald_tx ---
     _ = (b, c)
 
 
@@ -335,21 +335,21 @@ def test_story_10_prepare_snippet() -> None:
 # ---------------------------------------------------------------------------
 
 
-# --- doc:prepared_panda_loop ---
-async def panda_kiosk_tap(pool: pg.Pool, email: str) -> Guest:
+# --- doc:prepared_adhoc_loop ---
+async def adhoc_kiosk_tap(pool: pg.Pool, email: str) -> Guest:
     # Rebuilds the Python AST and compiles Rust SQL from scratch on every single tap!
     return await pool.one(pg.select(Guest).where(Guest.email == email))
 
 
-# --- /doc:prepared_panda_loop ---
+# --- /doc:prepared_adhoc_loop ---
 
 
-# --- doc:prepared_rocco_pooler ---
+# --- doc:prepared_transaction_pooler ---
 GUEST_BY_EMAIL = pg.prepare(pg.select(Guest).where(Guest.email == pg.param("email", str)))
 
 
-async def kiosk_behind_rocco(dsn: str, email: str) -> Guest:
-    # Rocco (PgBouncer / RDS Proxy / Supavisor) disables server-side Parse caching,
+async def kiosk_behind_pooler(dsn: str, email: str) -> Guest:
+    # Transaction poolers (PgBouncer / RDS Proxy / Supavisor) disable server-side Parse caching,
     # yet pg.prepare() STILL skips Python AST + Rust SQL compilation on every request.
     pool = await pg.Pool.connect(
         dsn,
@@ -362,7 +362,7 @@ async def kiosk_behind_rocco(dsn: str, email: str) -> Guest:
         await pool.close()
 
 
-# --- /doc:prepared_rocco_pooler ---
+# --- /doc:prepared_transaction_pooler ---
 
 
 # --- doc:prepared_decision_dynamic ---
@@ -378,8 +378,8 @@ def build_optional_guest_search(*, email: str | None = None, limit: int = 50) ->
 
 
 def test_prepared_query_guide_snippets() -> None:
-    assert callable(panda_kiosk_tap)
-    assert callable(kiosk_behind_rocco)
+    assert callable(adhoc_kiosk_tap)
+    assert callable(kiosk_behind_pooler)
     assert GUEST_BY_EMAIL.param_names == ("email",)
     assert "$1" in GUEST_BY_EMAIL.sql
     q_all = build_optional_guest_search()

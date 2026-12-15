@@ -11,9 +11,9 @@
 <!-- dorm:comic scene=basement -->
 > *Post-Launch, 14:30. The lobby is quiet for once. Maya leans over the server-room railing with a printed ORM textbook under her arm.*
 >
-> **👩‍💻 Maya (worried):** Ferris, I just finished reading the classic ORM architecture chapters — Identity Maps, Unit of Work, `AsyncSession.flush()`. Did we take a shortcut by skipping all of that?
+> **👩‍💻 Maya (worried):** Otis, I just finished reading the classic ORM architecture chapters — Identity Maps, Unit of Work, `AsyncSession.flush()`. Did we take a shortcut by skipping all of that?
 >
-> **🦀 Ferris (neutral):** Fair question. Classic Unit-of-Work ORMs like SQLAlchemy's `Session` solve a real problem — mutating sprawling object graphs in RAM. We didn't forget them; we made the opposite bet.
+> **🦛 Otis (neutral):** Fair question. Classic Unit-of-Work ORMs like SQLAlchemy's `Session` solve a real problem — mutating sprawling object graphs in RAM. We didn't forget them; we made the opposite bet.
 >
 > **👩‍💻 Maya (happy):** Show me on our actual hostel tables. Same four shifts, side by side.
 
@@ -96,7 +96,7 @@ RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_
 >
 > **🐘 Jumbo (happy):** Two hundred and fifty peanuts! Does the lobby screen show my new full name right away?
 >
-> **🦀 Ferris (smug):** PostgreSQL already computed both the new balance and your virtual generated `full_name` on the server. One `RETURNING`, zero stale cache, zero reload `SELECT`.
+> **🦛 Otis (smug):** PostgreSQL already computed both the new balance and your virtual generated `full_name` on the server. One `RETURNING`, zero stale cache, zero reload `SELECT`.
 
 In an Identity Map, loading primary key `1` twice inside a `Session` returns the **exact same Python object reference (`a is b`)**. That keeps in-memory Python mutations synchronized across helpers — but as soon as PostgreSQL computes values server-side (an atomic `peanut_points = peanut_points + 250` expression, a `GENERATED` column like `full_name`, a trigger, or a `DEFAULT`), the Identity Map copy in Python RAM is immediately **stale** until you force a `refresh()` or `expire_on_commit=True` reload query.
 
@@ -258,7 +258,7 @@ async with session_factory() as s, s.begin():
 <!-- /dorm:foreign -->
 
 > [!TIP]
-> **🦀 Ferris' basement: Why `asyncio` and Unit of Work clash (`MissingGreenlet`)**
+> **🦛 Otis's basement: Why `asyncio` and Unit of Work clash (`MissingGreenlet`)**
 >
 > Object-graph ORMs expect synchronous attribute access (`booking.charges` or `booking.guest.email`) to trigger lazy `SELECT`s when a relation wasn't preloaded. Because Python's `__getattr__` cannot `await`, async UoW ORMs need greenlet bridges and throw `MissingGreenlet` whenever code touches an unloaded relationship. `pgdorm` models never perform I/O on attribute access — related rows are always fetched explicitly via `.join(...)` or `.include(...)`.
 

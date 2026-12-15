@@ -13,9 +13,9 @@
 >
 > **🐘 Jumbo (happy):** Two suites, four elephants, one shared bill per group, please!
 >
-> **🐼 Panda (smug):** Easy! Fetch all bookings, then loop over each booking to fetch its guests and its charges. Or join all three tables at once and deduplicate in Python!
+> **🦒 Gerald (smug):** Easy! Fetch all bookings, then loop over each booking to fetch its guests and its charges. Or join all three tables at once and deduplicate in Python!
 >
-> **🦀 Ferris (worried):** Both of those hurt. One is N+1 round trips; the other multiplies rows until your folio looks twice as expensive as it is.
+> **🦛 Otis (worried):** Both of those hurt. One is N+1 round trips; the other multiplies rows until your folio looks twice as expensive as it is.
 
 ## The mission
 
@@ -27,7 +27,7 @@ A single guest checking into a single room was Act I. Now Maya has to model real
 4. load bookings together with all their charges **and** co-travellers in **1 round trip**, with zero Cartesian row multiplication.
 
 > [!WARNING]
-> **🐼 The Panda's plan**
+> **🦒 Gerald's plan**
 >
 > Option A: fetch 50 bookings, then run `SELECT * FROM charge WHERE booking_id = $1` and `SELECT * FROM booking_guest WHERE booking_id = $1` inside a `for` loop — **101 round trips**.
 >
@@ -223,7 +223,7 @@ async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
 > Every foreign key in `examples/schema/__init__.py` automatically gets a B-tree index unless it's already covered by the leftmost prefix of a primary key or `UNIQUE` constraint. If you ever join over an unindexed foreign key, pgdorm raises `JoinLintError` at compile time unless you explicitly opt in with `.allow_seq_scan(reason="...")`.
 
 > [!TIP]
-> **🦀 Ferris' basement: how `Select.include()` fits N relations into 1 round trip**
+> **🦛 Otis's basement: how `Select.include()` fits N relations into 1 round trip**
 >
 > Each `.include(...)` call adds a correlated `LEFT JOIN LATERAL` subquery that aggregates child columns into a positional JSONB array (`jsonb_agg(jsonb_build_array(...))`). Because sibling includes never join against each other, row counts never multiply, Rust hydrates every child list directly into typed slots or Pydantic models in **1 RTT**, and `pg_stat_statements` stays O(1).
 
