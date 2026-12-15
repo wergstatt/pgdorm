@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 import pgdorm as pg
@@ -10,48 +12,9 @@ from pgdorm.migrate import (
     diff_snapshots,
     snapshot_from_tables,
 )
-from tests.test_support.dorm import Dormitory, RatePlan, Region
+from tests.test_support.dorm import Dormitory, RatePlan, Region, StayQuote
 
 pytestmark = pytest.mark.unit
-
-
-class DeferrableChild(pg.Table, schema="desk"):
-    deferrable_child_id: pg.Col[int] = pg.pk()
-    rate_plan_id: pg.Col[int] = pg.fk(
-        RatePlan.rate_plan_id,
-        on_delete=pg.enums.OnDelete.CASCADE,
-        deferrable=True,
-        initially_deferred=True,
-    )
-    imm_rate_plan_id: pg.Col[int] = pg.fk(
-        RatePlan.rate_plan_id,
-        deferrable=True,
-        initially_deferred=False,
-        on_delete=pg.enums.OnDelete.NO_ACTION,
-    )
-    alt_dormitory_id: pg.Col[int] = pg.col()
-    alt_rate_plan_id: pg.Col[int] = pg.col()
-    alt2_dormitory_id: pg.Col[int] = pg.col()
-    alt2_rate_plan_id: pg.Col[int] = pg.col()
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.ForeignKey(
-                local_refs=(cls.alt_dormitory_id, cls.alt_rate_plan_id),
-                ref_cols=(RatePlan.dormitory_id, RatePlan.rate_plan_id),
-                deferrable=True,
-                initially_deferred=False,
-                on_delete=pg.enums.OnDelete.NO_ACTION,
-            ),
-            pg.ForeignKey(
-                local_refs=(cls.alt2_dormitory_id, cls.alt2_rate_plan_id),
-                ref_cols=(RatePlan.dormitory_id, RatePlan.rate_plan_id),
-                deferrable=True,
-                initially_deferred=True,
-                on_delete=pg.enums.OnDelete.NO_ACTION,
-            ),
-        )
 
 
 def test_initially_deferred_without_deferrable_raises_schema_lint_error() -> None:
@@ -105,51 +68,66 @@ def test_snapshot_json_roundtrip_and_sparse_defaults() -> None:
 
 
 def test_snapshot_from_tables_and_create_table_ddl() -> None:
-    snap = snapshot_from_tables(RatePlan, DeferrableChild, schema="desk")
-    fks = {fk.columns: fk for fk in snap.tables["deferrable_child"].foreign_keys}
-    assert fks[("rate_plan_id",)].deferrable is True
-    assert fks[("rate_plan_id",)].initially_deferred is True
-    assert fks[("alt_dormitory_id", "alt_rate_plan_id")].deferrable is True
-    assert fks[("alt_dormitory_id", "alt_rate_plan_id")].initially_deferred is False
+    # Region.parent_region_id is declared deferrable=True, initially_deferred=True in Dormitory.
+    core_snap = snapshot_from_tables(Region, schema="core")
+    reg_fks = {fk.columns: fk for fk in core_snap.tables["region"].foreign_keys}
+    assert reg_fks[("parent_region_id",)].deferrable is True
+    assert reg_fks[("parent_region_id",)].initially_deferred is True
 
-    empty = SchemaSnapshot(schema="desk", tables={})
-    create_plan = compile_plan(diff_snapshots(empty, snap), schema="desk", online=False)
-    ddl_sql = "\n".join(step.sql for step in create_plan.steps if step.sql is not None)
-    assert "ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED" in ddl_sql
-    alt_fk_name = fks[("alt_dormitory_id", "alt_rate_plan_id")].name
-    assert f"CONSTRAINT {alt_fk_name} FOREIGN KEY (alt_dormitory_id, alt_rate_plan_id)" in ddl_sql
-    assert "DEFERRABLE INITIALLY IMMEDIATE" in ddl_sql
+    empty_core = SchemaSnapshot(schema="core", tables={})
+    core_plan = compile_plan(diff_snapshots(empty_core, core_snap), schema="core", online=False)
+    core_sql = "\n".join(step.sql for step in core_plan.steps if step.sql is not None)
+    assert "ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED" in core_sql
+
+    # Composite FK with DEFERRABLE INITIALLY IMMEDIATE emits explicit table-level constraint DDL.
+    desk_snap = snapshot_from_tables(RatePlan, StayQuote, schema="desk")
+    sq_tbl = desk_snap.tables["stay_quote"]
+    comp_fk = next(
+        fk for fk in sq_tbl.foreign_keys if fk.columns == ("dormitory_id", "rate_plan_id")
+    )
+    imm_comp_fk = replace(comp_fk, on_delete=None, deferrable=True, initially_deferred=False)
+    sq_imm = replace(
+        sq_tbl,
+        foreign_keys=tuple(
+            imm_comp_fk if fk.columns == ("dormitory_id", "rate_plan_id") else fk
+            for fk in sq_tbl.foreign_keys
+        ),
+    )
+    imm_snap = SchemaSnapshot(
+        schema="desk", tables={"rate_plan": desk_snap.tables["rate_plan"], "stay_quote": sq_imm}
+    )
+    empty_desk = SchemaSnapshot(schema="desk", tables={})
+    desk_plan = compile_plan(diff_snapshots(empty_desk, imm_snap), schema="desk", online=False)
+    desk_sql = "\n".join(step.sql for step in desk_plan.steps if step.sql is not None)
+    assert f"CONSTRAINT {imm_comp_fk.name} FOREIGN KEY (dormitory_id, rate_plan_id)" in desk_sql
+    assert "DEFERRABLE INITIALLY IMMEDIATE" in desk_sql
 
 
 def test_diff_and_compile_plan_deferrable_transitions() -> None:
-    class Plain:
-        class Child(pg.Table, schema="core"):
-            child_id: pg.Col[int] = pg.pk()
-            region_id: pg.Col[int] = pg.fk(Region.region_id, on_delete=pg.enums.OnDelete.CASCADE)
+    base = snapshot_from_tables(Region, Dormitory, schema="core")
+    dorm_plain = base.tables["dormitory"]
+    region_fk = next(fk for fk in dorm_plain.foreign_keys if fk.columns == ("region_id",))
 
-    class Deferred:
-        class Child(pg.Table, schema="core"):
-            child_id: pg.Col[int] = pg.pk()
-            region_id: pg.Col[int] = pg.fk(
-                Region.region_id,
-                on_delete=pg.enums.OnDelete.CASCADE,
-                deferrable=True,
-                initially_deferred=True,
-            )
+    def _with_fk(fk: FkSnapshot) -> SchemaSnapshot:
+        updated_dorm = replace(
+            dorm_plain,
+            foreign_keys=tuple(
+                fk if cur.columns == ("region_id",) else cur for cur in dorm_plain.foreign_keys
+            ),
+        )
+        return SchemaSnapshot(
+            schema="core", tables={"region": base.tables["region"], "dormitory": updated_dorm}
+        )
 
-    class Immediate:
-        class Child(pg.Table, schema="core"):
-            child_id: pg.Col[int] = pg.pk()
-            region_id: pg.Col[int] = pg.fk(
-                Region.region_id,
-                on_delete=pg.enums.OnDelete.CASCADE,
-                deferrable=True,
-                initially_deferred=False,
-            )
-
-    snap_plain = snapshot_from_tables(Region, Plain.Child, schema="core")
-    snap_def = snapshot_from_tables(Region, Deferred.Child, schema="core")
-    snap_imm = snapshot_from_tables(Region, Immediate.Child, schema="core")
+    snap_plain = _with_fk(
+        replace(region_fk, on_delete="CASCADE", deferrable=False, initially_deferred=False)
+    )
+    snap_def = _with_fk(
+        replace(region_fk, on_delete="CASCADE", deferrable=True, initially_deferred=True)
+    )
+    snap_imm = _with_fk(
+        replace(region_fk, on_delete="CASCADE", deferrable=True, initially_deferred=False)
+    )
 
     ops_to_def = diff_snapshots(snap_plain, snap_def)
     assert any(isinstance(op, DropConstraint) for op in ops_to_def)

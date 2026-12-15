@@ -6,31 +6,24 @@ import pytest
 import pgdorm as pg
 from pgdorm import Col, Table
 from pgdorm.query import compile_statement as compile_stmt
-from tests.test_support.dorm import Dormitory, Payment
+from tests.test_support.dorm import Dormitory, Guest, Payment
 
 pytestmark = pytest.mark.unit
 
 
-class AccessTuple(Table, schema="public"):
-    access_tuple_id: Col[int] = pg.pk()
-    subject_user: Col[str]
-    target_object: Annotated[Col[str], "meta"]
-    _private_helper: int = 42
-    __dunder__: Col[str] = pg.col(default="x")
-
-
 def test_leading_underscore_columns_rejected_and_private_attrs_ignored() -> None:
-    assert "subject_user" in AccessTuple.__pg_columns__
-    assert "target_object" in AccessTuple.__pg_columns__
-    assert "_private_helper" not in AccessTuple.__pg_columns__
-    assert "_col_subject_user" in AccessTuple.__slots__
-    row = AccessTuple(subject_user="user:anne", target_object="doc:1")
-    assert row.subject_user == "user:anne"
-    assert row.target_object == "doc:1"
+    assert "first_name" in Guest.__pg_columns__
+    assert "last_name" in Guest.__pg_columns__
+    assert "_col_first_name" in Guest.__slots__
+    row = Guest(email="anne@dorm.pt", first_name="Anne", last_name="Herd")
+    assert row.first_name == "Anne"
+    assert row.last_name == "Herd"
     with pytest.raises(pg.SchemaLintError, match="lowercase snake_case"):
 
         class BadLeadingUnderscore(Table, schema="public"):
             bad_leading_underscore_id: Col[int] = pg.pk()
+            _private_helper: int = 42
+            __dunder__: Col[str] = pg.col(default="x")
             _user: Annotated[Col[str], "meta"]
 
 

@@ -1,19 +1,19 @@
 from dataclasses import replace
-from decimal import Decimal
 from types import MappingProxyType
-from typing import Annotated
 
 import pytest
 
-import pgdorm as pg
 import pgdorm.migrate as pgm
-from pgdorm.migrate._catalog import normalize_sql_expr
+from pgdorm.migrate._catalog import normalize_pg_type, normalize_sql_expr
 from tests.test_support.dorm import (
+    Charge,
     DoorEventDefault,
+    Dormitory,
     Region,
+    Room,
     SecurityDeskLog,
     StageGuestFeed,
-    TaskKind,
+    Task,
     TaskKindType,
 )
 
@@ -245,41 +245,35 @@ def test_compile_plan_hazards_and_ops(op: pgm.MigrationOp, expected_hazard: str 
         assert expected_hazard in codes
 
 
-def test_snapshot_from_tables_filtering_and_normalization() -> None:
-    class RichNorm(pg.Table, schema="core"):
-        rich_norm_id: pg.Col[int] = pg.pk()
-        region_id: pg.Col[int] = pg.fk(
-            Region.region_id, on_delete=pg.enums.OnDelete.NO_ACTION, auto_index=False
-        )
-        tags: pg.Col[list[str]] = pg.col()
-        score: pg.Col[Annotated[Decimal, pg.Numeric(precision=12)]] = pg.col()
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.Index(cls.tags, where=cls.score > Decimal(0)),
-                pg.Check(cls.score >= Decimal(0)),
-            )
-
+def test_snapshot_from_tables_filtering_and_normalization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     snap = pgm.snapshot_from_tables(
-        SecurityDeskLog, StageGuestFeed, DoorEventDefault, Region, RichNorm, schema="core"
+        SecurityDeskLog, StageGuestFeed, DoorEventDefault, Region, Room, schema="core"
     )
-    assert set(snap.tables) == {"region", "rich_norm"}
-    assert snap.tables["rich_norm"].foreign_keys[0].on_delete is None
-    assert snap.tables["rich_norm"].column_map()["tags"].pg_type == "text[]"
-    assert snap.tables["rich_norm"].column_map()["score"].pg_type == "numeric(12,0)"
-    by_cols = {ix.columns: ix.where_sql for ix in snap.tables["rich_norm"].indexes}
-    tags_where = by_cols[("tags",)]
-    assert tags_where is not None
-    assert "score" in tags_where
+    assert set(snap.tables) == {"core.region", "ops.room"}
+    room_tbl = snap.tables["ops.room"]
+    assert room_tbl.column_map()["amenities"].pg_type == "text[]"
+    assert normalize_pg_type("numeric(12)") == "numeric(12,0)"
+    by_cols = {ix.columns: ix.where_sql for ix in room_tbl.indexes}
+    partial_where = by_cols[("dormitory_id", "room_category_type_id")]
+    assert partial_where is not None
+    assert "out_of_service" in partial_where
+
+    no_action_fk = replace(Region.__pg_resolved_fks__[0], on_delete="no_action")
+    monkeypatch.setattr(Region, "__pg_resolved_fks__", (no_action_fk,))
+    no_action_snap = pgm.snapshot_from_tables(Region, schema="core")
+    assert no_action_snap.tables["region"].foreign_keys[0].on_delete is None
     assert normalize_sql_expr("TRUE") == "true"
     assert normalize_sql_expr("(('a)b'))::text") == "'a)b'"
     assert (
         pgm.CreateIndex(
-            table="rich_norm",
-            index=pgm.IndexSnapshot(name="ix_rich_tags", columns=("tags",), where_sql="score > 0"),
+            table="room",
+            index=pgm.IndexSnapshot(
+                name="ix_room_amenities", columns=("amenities",), where_sql="floor > 0"
+            ),
         ).index.where_sql
-        == "score > 0"
+        == "floor > 0"
     )
     assert (
         pgm.AddColumn(
@@ -290,169 +284,152 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
     )
 
 
-def _diff_tables(
-    current: tuple[pg.AnyTable, ...], desired: tuple[pg.AnyTable, ...]
-) -> tuple[pgm.MigrationOp, ...]:
-    return pgm.diff_snapshots(
-        pgm.snapshot_from_tables(*current, schema="public"),
-        pgm.snapshot_from_tables(*desired, schema="public"),
+def test_changed_check_expression_with_stable_name_is_migrated() -> None:
+    base_snap = pgm.snapshot_from_tables(Room, schema="ops")
+    room_tbl = base_snap.tables["room"]
+    orig_chk = next(c for c in room_tbl.checks if "max_weight_kg" in c.expr_sql)
+    v1_snap = pgm.SchemaSnapshot(
+        schema="ops",
+        tables={"room": replace(room_tbl, checks=(orig_chk,))},
+    )
+    v2_chk = pgm.CheckSnapshot(name="ck_room_weight_v2", expr_sql="max_weight_kg >= 1000")
+    v2_snap = pgm.SchemaSnapshot(
+        schema="ops",
+        tables={"room": replace(room_tbl, checks=(v2_chk,))},
     )
 
-
-def test_changed_check_expression_with_stable_name_is_migrated() -> None:
-    class V1:
-        class UnitWidget(pg.Table, schema="public"):
-            unit_widget_id: pg.Col[int] = pg.pk()
-            qty: pg.Col[int] = pg.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Check(cls.qty > 0),)
-
-    class V2:
-        class UnitWidget(pg.Table, schema="public"):
-            unit_widget_id: pg.Col[int] = pg.pk()
-            qty: pg.Col[int] = pg.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.Check(cls.qty > 10),)
-
-    ops = _diff_tables((V1.UnitWidget,), (V2.UnitWidget,))
-    old_name = V1.UnitWidget.__pg_resolved_checks__[0].name
+    ops = pgm.diff_snapshots(v1_snap, v2_snap)
     drop_idx = next(
-        i for i, op in enumerate(ops) if isinstance(op, pgm.DropConstraint) and op.name == old_name
+        i
+        for i, op in enumerate(ops)
+        if isinstance(op, pgm.DropConstraint) and op.name == orig_chk.name
     )
     add_idx = next(i for i, op in enumerate(ops) if isinstance(op, pgm.AddCheck))
     assert drop_idx < add_idx, ops
 
     # Same-name legacy check whose expression changed in a snapshot also emits Drop + Add.
-    s1 = pgm.snapshot_from_tables(V1.UnitWidget, schema="public")
-    t1 = s1.tables["unit_widget"]
-    c1 = pgm.CheckSnapshot(name="legacy_qty_chk", expr_sql="qty > 0")
-    c2 = pgm.CheckSnapshot(name="legacy_qty_chk", expr_sql="qty > 10")
-    cur = pgm.SchemaSnapshot(schema="public", tables={"unit_widget": replace(t1, checks=(c1,))})
-    des = pgm.SchemaSnapshot(schema="public", tables={"unit_widget": replace(t1, checks=(c2,))})
+    c1 = pgm.CheckSnapshot(name="legacy_weight_chk", expr_sql="max_weight_kg >= 500")
+    c2 = pgm.CheckSnapshot(name="legacy_weight_chk", expr_sql="max_weight_kg >= 1000")
+    cur = pgm.SchemaSnapshot(schema="ops", tables={"room": replace(room_tbl, checks=(c1,))})
+    des = pgm.SchemaSnapshot(schema="ops", tables={"room": replace(room_tbl, checks=(c2,))})
     legacy_ops = pgm.diff_snapshots(cur, des)
     assert any(
-        isinstance(op, pgm.DropConstraint) and op.name == "legacy_qty_chk" for op in legacy_ops
+        isinstance(op, pgm.DropConstraint) and op.name == "legacy_weight_chk" for op in legacy_ops
     )
     assert any(
-        isinstance(op, pgm.AddCheck) and op.check.expr_sql == "qty > 10" for op in legacy_ops
+        isinstance(op, pgm.AddCheck) and op.check.expr_sql == "max_weight_kg >= 1000"
+        for op in legacy_ops
     )
 
 
 def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
-    class V1:
-        class UnitFigure(pg.Table, schema="core"):
-            unit_figure_id: pg.Col[int] = pg.pk()
-            task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
-
-        class Circle(UnitFigure, variant=TaskKind.CLEANING):
-            radius: pg.Col[int] = pg.col()
-
-    class V2:
-        class UnitFigure(pg.Table, schema="core"):
-            unit_figure_id: pg.Col[int] = pg.pk()
-            task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
-
-        class Circle(UnitFigure, variant=TaskKind.CLEANING):
-            radius: pg.Col[int] = pg.col()
-
-        class Square(UnitFigure, variant=TaskKind.MAINTENANCE):
-            side: pg.Col[int] = pg.col()
-
-    assert V1.Circle.__pg_table__ == V2.Circle.__pg_table__ == V2.Square.__pg_table__
-    ops = pgm.diff_snapshots(
-        pgm.snapshot_from_tables(TaskKindType, V1.UnitFigure, schema="core"),
-        pgm.snapshot_from_tables(TaskKindType, V2.UnitFigure, schema="core"),
+    snap_v2 = pgm.snapshot_from_tables(TaskKindType, Task, schema="ops")
+    task_v2 = snap_v2.tables["ops.task"]
+    maint_only_cols = {"requires_welder", "parts_cost"}
+    task_v1 = replace(
+        task_v2,
+        columns=tuple(c for c in task_v2.columns if c.name not in maint_only_cols),
+        checks=(
+            pgm.CheckSnapshot(
+                name="ck_task_kind_v1",
+                expr_sql="task_kind_type_id IN (1)",
+            ),
+            pgm.CheckSnapshot(
+                name="ck_task_cleaning_v1",
+                expr_sql=(
+                    "task_kind_type_id = 1 OR (extra_towels IS NULL AND peanut_refill_kg IS NULL)"
+                ),
+            ),
+        ),
     )
-    assert any(isinstance(op, pgm.AddColumn) and op.column.name == "side" for op in ops)
+    snap_v1 = pgm.SchemaSnapshot(
+        schema="ops",
+        tables={**snap_v2.tables, "ops.task": task_v1},
+    )
+    ops = pgm.diff_snapshots(snap_v1, snap_v2)
+    assert any(isinstance(op, pgm.AddColumn) and op.column.name == "parts_cost" for op in ops)
     added_checks = {op.check.expr_sql for op in ops if isinstance(op, pgm.AddCheck)}
     assert any("task_kind_type_id" in expr and "1, 2" in expr for expr in added_checks), ops
-    assert any("side" in expr for expr in added_checks), ops
-    assert any("radius" in expr for expr in added_checks), ops
+    assert any("parts_cost" in expr for expr in added_checks), ops
+    assert any("extra_towels" in expr for expr in added_checks), ops
 
 
 def test_changed_generated_column_expression_is_detected() -> None:
-    class V1:
-        class UnitTotals(pg.Table, schema="public"):
-            unit_totals_id: pg.Col[int] = pg.pk()
-            net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.gross, cls.net * 2),)
-
-    class V2:
-        class UnitTotals(pg.Table, schema="public"):
-            unit_totals_id: pg.Col[int] = pg.pk()
-            net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.gross, cls.net * 3),)
-
-    ops = _diff_tables((V1.UnitTotals,), (V2.UnitTotals,))
+    base = pgm.snapshot_from_tables(Charge, schema="desk")
+    charge_v1 = base.tables["charge"]
+    charge_v2 = replace(
+        charge_v1,
+        columns=tuple(
+            replace(c, generated_expr="quantity * unit_price * 2") if c.name == "amount" else c
+            for c in charge_v1.columns
+        ),
+    )
+    ops = pgm.diff_snapshots(
+        pgm.SchemaSnapshot(schema="desk", tables={"charge": charge_v1}),
+        pgm.SchemaSnapshot(schema="desk", tables={"charge": charge_v2}),
+    )
     assert any(
-        isinstance(op, pgm.AlterColumnExpression) and op.column == "gross" and op.stored
+        isinstance(op, pgm.AlterColumnExpression) and op.column == "amount" and op.stored
         for op in ops
     ), ops
 
     # Virtual <-> Stored flip falls back to DropColumn + AddColumn in dependency order
-    class V3:
-        class UnitTotals(pg.Table, schema="public"):
-            unit_totals_id: pg.Col[int] = pg.pk()
-            net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (pg.Generated(cls.gross, cls.net * 3),)
-
-    flip_ops = _diff_tables((V2.UnitTotals,), (V3.UnitTotals,))
+    charge_v3 = replace(
+        charge_v2,
+        columns=tuple(
+            replace(c, generated_stored=False) if c.name == "amount" else c
+            for c in charge_v2.columns
+        ),
+    )
+    flip_ops = pgm.diff_snapshots(
+        pgm.SchemaSnapshot(schema="desk", tables={"charge": charge_v2}),
+        pgm.SchemaSnapshot(schema="desk", tables={"charge": charge_v3}),
+    )
     drop_i = next(i for i, o in enumerate(flip_ops) if isinstance(o, pgm.DropColumn))
     add_i = next(i for i, o in enumerate(flip_ops) if isinstance(o, pgm.AddColumn))
     assert drop_i < add_i
 
 
 def test_new_table_fk_is_created_after_the_referenced_column_and_unique_exist() -> None:
-    class V1:
-        class UnitCountry(pg.Table, schema="public"):
-            unit_country_id: pg.Col[int] = pg.pk()
-            label: pg.Col[str] = pg.col()
-
-    class V2:
-        class UnitCountry(pg.Table, schema="public"):
-            unit_country_id: pg.Col[int] = pg.pk()
-            label: pg.Col[str] = pg.col()
-            iso: pg.Col[str] = pg.col(unique=True)
-
-    class UnitCity(pg.Table, schema="public"):
-        unit_city_id: pg.Col[int] = pg.pk()
-        country_iso: pg.Col[str] = pg.fk(V2.UnitCountry.iso, on_delete=pg.enums.OnDelete.NO_ACTION)
-
-    ops = _diff_tables((V1.UnitCountry,), (V2.UnitCountry, UnitCity))
-    add_unique_at = next(
-        i
-        for i, op in enumerate(ops)
-        if isinstance(op, pgm.AddUnique) and op.table == "unit_country"
+    full = pgm.snapshot_from_tables(Region, Dormitory, schema="core")
+    reg_v2 = full.tables["region"]
+    reg_v1 = replace(
+        reg_v2,
+        columns=tuple(c for c in reg_v2.columns if c.name != "code"),
+        unique_constraints=tuple(u for u in reg_v2.unique_constraints if u.columns != ("code",)),
     )
-    create_city_at, create_city = next(
+    dorm_v2 = replace(
+        full.tables["dormitory"],
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="fk_dormitory_code__region",
+                columns=("code",),
+                ref_schema="core",
+                ref_table="region",
+                ref_columns=("code",),
+            ),
+        ),
+    )
+    ops = pgm.diff_snapshots(
+        pgm.SchemaSnapshot(schema="core", tables={"region": reg_v1}),
+        pgm.SchemaSnapshot(schema="core", tables={"region": reg_v2, "dormitory": dorm_v2}),
+    )
+    add_unique_at = next(
+        i for i, op in enumerate(ops) if isinstance(op, pgm.AddUnique) and op.table == "region"
+    )
+    create_dorm_at, create_dorm = next(
         (i, op)
         for i, op in enumerate(ops)
-        if isinstance(op, pgm.CreateTable) and op.table.name == "unit_city"
+        if isinstance(op, pgm.CreateTable) and op.table.name == "dormitory"
     )
-    if create_city.defer_fks:
+    if create_dorm.defer_fks:
         fk_at = next(
             i
             for i, op in enumerate(ops)
-            if isinstance(op, pgm.AddForeignKey) and op.table == "unit_city"
+            if isinstance(op, pgm.AddForeignKey) and op.table == "dormitory"
         )
     else:
-        fk_at = create_city_at
+        fk_at = create_dorm_at
     assert fk_at > add_unique_at, [type(op).__name__ for op in ops]
 
 

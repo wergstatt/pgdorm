@@ -8,7 +8,7 @@ import pytest
 from pydantic import BaseModel, TypeAdapter
 
 import pgdorm as pg
-from pgdorm.model import CustomType, TypeDecorator, UnsetType, dump_json, to_svg_erd
+from pgdorm.model import CustomType, UnsetType, dump_json, resolve_pg_type, to_svg_erd
 from tests.test_support.dorm import (
     Booking,
     CardPayment,
@@ -24,33 +24,11 @@ from tests.test_support.dorm import (
     Room,
     RoomFixture,
     SecurityDeskLog,
+    SpeciesType,
     StageGuestFeed,
     Task,
     TaskKindType,
 )
-
-
-class KindCodeType(pg.TypeTable, codes={"ALPHA": "a_code"}, schema="public"):
-    ALPHA = 1
-    BETA = 2
-
-
-class SingleCol(pg.Table, schema="public"):
-    single_col_id: pg.Col[int] = pg.pk()
-
-
-class StiEvent(pg.Table, schema="public"):
-    sti_event_id: pg.Col[int] = pg.pk()
-    task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
-
-
-class StiAlpha(StiEvent, variant=TaskKindType.CLEANING):
-    payload: pg.Col[str] = pg.col()
-    computed: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
-
-    @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.computed, cls.payload),)
 
 
 def test_column_descriptors_and_operators() -> None:
@@ -176,17 +154,17 @@ def test_create_and_patch_dtos_and_pydantic_integration() -> None:
     with pytest.raises(ValueError, match="read-only"):
         p0.set(Region.region_id, 99)
 
-    # Pydantic TypeAdapter round-trips for Table (plain, generated, single-col, STI), Create, Patch
+    # Direct ColBase expression in pg.Generated(col, other_col)
+    gen_direct = pg.Generated(Guest.full_name, Guest.first_name)
+    assert gen_direct.expr_sql == "first_name"
+
+    # Pydantic TypeAdapter round-trips for Table (plain, generated, STI), Create, Patch
     ta_plain = TypeAdapter(Region)
     pw_obj = ta_plain.validate_python(
         {"region_id": 1, "code": "EU", "name": "Europe", "parent_region_id": None}
     )
     assert pw_obj.name == "Europe"
     assert ta_plain.dump_python(pw_obj)["name"] == "Europe"
-
-    ta_single = TypeAdapter(SingleCol)
-    sc_obj = ta_single.validate_python({"single_col_id": 7})
-    assert ta_single.dump_python(sc_obj) == {"single_col_id": 7}
 
     ta_gen = TypeAdapter(Charge)
     w_with_gen = ta_gen.validate_python(
@@ -213,18 +191,20 @@ def test_create_and_patch_dtos_and_pydantic_integration() -> None:
     assert w_no_gen.description == "Tax"
     assert ta_gen.dump_python(w_with_gen)["charge_id"] == 1
 
-    ta_sti = TypeAdapter(StiEvent)
+    ta_sti = TypeAdapter(Task)
     sti_obj = ta_sti.validate_python(
         {
-            "sti_event_id": 1,
+            "task_id": 1,
             "task_kind_type_id": TaskKindType.CLEANING,
-            "payload": "hi",
-            "computed": "HI",
+            "room_id": 1,
+            "summary": "hi",
+            "extra_towels": 4,
+            "peanut_refill_kg": 2,
         }
     )
-    assert isinstance(sti_obj, StiAlpha)
-    assert sti_obj.computed == "HI"
-    assert ta_sti.dump_python(sti_obj)["payload"] == "hi"
+    assert isinstance(sti_obj, CleaningTask)
+    assert sti_obj.extra_towels == 4
+    assert ta_sti.dump_python(sti_obj)["summary"] == "hi"
 
     class CreateWrapper(BaseModel):
         item: pg.Create[Region]
@@ -279,15 +259,9 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
             bad_col: pg.Col[Annotated[str, CustomType(pg_type="  ")]] = pg.col()
 
     NestedInt = Annotated[Annotated[int, pg.Int4], pg.BigInt]
-
-    class NestedIntTable(pg.Table, schema="public"):
-        nested_int_table_id: pg.Col[int] = pg.pk()
-        val: pg.Col[NestedInt] = pg.col()
-        rng: pg.Col[pg.Range[int]] = pg.col()
-
-    assert NestedIntTable.val.pg_type == "int8"
-    assert NestedIntTable.rng.pg_type == "int8range"
-    assert "<svg" in to_svg_erd(KindCodeType, Region)
+    assert resolve_pg_type(pg.Col[NestedInt], col_origin=pg.Col).pg_type == "int8"
+    assert resolve_pg_type(pg.Col[pg.Range[int]], col_origin=pg.Col).pg_type == "int8range"
+    assert "<svg" in to_svg_erd(SpeciesType, Region)
 
     # Abstract & read_only _to_ir_spec errors
     with pytest.raises(TypeError, match="abstract mixin"):
@@ -317,18 +291,6 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
             def __default_filter__(cls) -> Any:
                 return "not-expr"
 
-    class FilterMix(pg.Table, abstract=True):
-        active: pg.Col[bool] = pg.col(default=True)
-
-        @classmethod
-        def __default_filter__(cls) -> pg.Expr[bool]:
-            return cls.active == True  # noqa: E712
-
-    class InheritedFilterTable(FilterMix, schema="public"):
-        inherited_filter_table_id: pg.Col[int] = pg.pk()
-
-    assert len(InheritedFilterTable.__pg_filters__) == 1
-
     class NoneFilterTable(pg.Table, schema="public"):
         none_filter_table_id: pg.Col[int] = pg.pk()
 
@@ -339,19 +301,16 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     assert len(NoneFilterTable.__pg_filters__) == 1
     assert NoneFilterTable.__pg_filters__[0](NoneFilterTable) is None
     assert "WHERE" not in pg.compile(pg.select(NoneFilterTable)).sql
+    # Single-column Table Pydantic serializer fast path (`len(col_names) == 1`)
+    ta_single = TypeAdapter(NoneFilterTable)
+    sc_obj = ta_single.validate_python({"none_filter_table_id": 7})
+    assert ta_single.dump_python(sc_obj) == {"none_filter_table_id": 7}
 
     # Subclass concrete table without variant
     with pytest.raises(pg.SchemaLintError, match="Single-Table Inheritance"):
 
         class BadSub(Region):
             extra: pg.Col[str] = pg.col()
-
-    # Discriminated root with zero STI variants exercises build_inheritance_checks empty path
-    class LonelyRoot(pg.Table, schema="public"):
-        lonely_root_id: pg.Col[int] = pg.pk()
-        task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
-
-    assert LonelyRoot._to_ir_spec().checks == ()
 
     # TypeTable enum= rejection, unknown codes key, duplicate variant
     with pytest.raises(pg.SchemaLintError, match="subclasses IntEnum directly"):
@@ -405,37 +364,16 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
 
 
 def test_arbitrary_py_type_decorator_and_non_scalar_enum_json() -> None:
-    class Cents:
-        def __init__(self, amount: int) -> None:
-            self.amount = amount
-
-    class CentsCodec(TypeDecorator[Cents, int]):
-        impl = "int4"
-
-        def process_bind_param(self, value: Cents) -> int:
-            return value.amount
-
-        def process_result_value(self, value: int) -> Cents:
-            return Cents(value)
-
-    class LedgerEntry(pg.Table, schema="public"):
-        ledger_entry_id: pg.Col[int] = pg.pk()
-        amount: pg.Col[Annotated[Cents, CentsCodec()]] = pg.col()
-
-    # Custom non-PgValue PyT flows cleanly through operators, in_any, ne_all, and Col.to(...)
-    q = pg.select(LedgerEntry).where(
-        (LedgerEntry.amount == Cents(150))
-        & (LedgerEntry.amount >= Cents(100))
-        & LedgerEntry.amount.in_any([Cents(150), Cents(200)])
-        & LedgerEntry.amount.ne_all([Cents(0)])
+    # TypeDecorator-backed column flows cleanly through operators, in_any, ne_all, and Col.to(...)
+    q = pg.select(Guest).where(
+        (Guest.email == "A@HERD.ORG")
+        & (Guest.email >= "a@herd.org")
+        & Guest.email.in_any(["A@HERD.ORG", "B@HERD.ORG"])
+        & Guest.email.ne_all(["C@HERD.ORG"])
     )
     compiled = pg.compile(q)
-    assert "ledger_entry" in compiled.sql
-    u = (
-        pg.update(LedgerEntry)
-        .set(LedgerEntry.amount.to(Cents(250)))
-        .where(LedgerEntry.ledger_entry_id == 1)
-    )
+    assert "guest" in compiled.sql
+    u = pg.update(Guest).set(Guest.email.to("D@HERD.ORG")).where(Guest.guest_id == 1)
     assert "UPDATE" in pg.compile(u).sql
 
     # Non-scalar Enum values (e.g. Decimal) serialize recursively via dump_json

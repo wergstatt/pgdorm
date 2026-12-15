@@ -1,52 +1,41 @@
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 
 import pgdorm as pg
-
-
-class Article(pg.Table, schema="public"):
-    article_id: pg.Col[int] = pg.pk()
-    title: pg.Col[str] = pg.col()
-    price: pg.Col[Decimal] = pg.col()
-    rating: pg.Col[float] = pg.col()
-    views: pg.Col[int] = pg.col()
-    published_on: pg.Col[date] = pg.col()
-    created_at: pg.Col[datetime] = pg.col()
-    duration: pg.Col[timedelta] = pg.col()
-    search_vec: pg.Col[pg.TsVector] = pg.col()
-    saved_query: pg.Col[pg.TsQuery | None] = pg.col(default=None)
+from pgdorm.model import resolve_pg_type
+from tests.test_support.dorm import DoorEvent, Dormitory, GuestReview
 
 
 def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
     # Decimal / float / int arithmetic & reverse operators
     q1 = pg.compile(
-        pg.select(Article).columns(
-            Article.price + 1,
-            1 + Article.price,
-            Article.price - 2,
-            10 - Article.price,
-            Article.views * Article.price,
-            Article.price * 3,
-            3 * Article.price,
-            Article.price / 2,
+        pg.select(DoorEvent).columns(
+            DoorEvent.tariff_eur + 1,
+            1 + DoorEvent.tariff_eur,
+            DoorEvent.tariff_eur - 2,
+            10 - DoorEvent.tariff_eur,
+            DoorEvent.door_event_id * DoorEvent.tariff_eur,
+            DoorEvent.tariff_eur * 3,
+            3 * DoorEvent.tariff_eur,
+            DoorEvent.tariff_eur / 2,
         )
     )
-    assert "price + $1" in q1.sql
-    assert "$2 + price" in q1.sql
-    assert "views * price" in q1.sql
+    assert "tariff_eur + $1" in q1.sql
+    assert "$2 + tariff_eur" in q1.sql
+    assert "door_event_id * tariff_eur" in q1.sql
 
     q2 = pg.compile(
-        pg.select(Article).columns(
-            Article.rating + 1,
-            2 + Article.rating,
-            Article.views + 1.5,
-            1.5 + Article.views,
-            Article.views * Decimal("2.5"),
-            Decimal("2.5") / Article.views,
-            Article.rating + 1.5,
-            Article.price + 3_000_000_000,
+        pg.select(DoorEvent).columns(
+            DoorEvent.weight_kg + 1,
+            2 + DoorEvent.weight_kg,
+            DoorEvent.door_event_id + 1.5,
+            1.5 + DoorEvent.door_event_id,
+            DoorEvent.door_event_id * Decimal("2.5"),
+            Decimal("2.5") / DoorEvent.door_event_id,
+            DoorEvent.weight_kg + 1.5,
+            DoorEvent.tariff_eur + 3_000_000_000,
         )
     )
     assert "BIGINT" in q2.param_types
@@ -55,50 +44,56 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
 
     # Temporal arithmetic: datetime +/- interval, datetime - datetime, date +/- int, interval * num
     delta = pg.lit(timedelta(minutes=30))
+    duration = DoorEvent.scanned_at - DoorEvent.scanned_at
     q3 = pg.compile(
-        pg.select(Article).columns(
-            Article.created_at + Article.views * delta,
-            Article.created_at - delta,
-            Article.created_at - Article.created_at,
-            Article.published_on + 7,
-            Article.published_on - 3,
-            Article.published_on - Article.published_on,
-            Article.duration * 2,
-            2 * Article.duration,
-            Article.duration * 1.5,
-            Article.duration / 2,
+        pg.select(DoorEvent).columns(
+            DoorEvent.scanned_at + DoorEvent.door_event_id * delta,
+            DoorEvent.scanned_at - delta,
+            duration,
+            duration * 2,
+            2 * duration,
+            duration * 1.5,
+            duration / 2,
         )
     )
-    assert "created_at + views * $1" in q3.sql
-    assert "published_on + $3" in q3.sql
-    assert "duration * $5" in q3.sql
+    assert "scanned_at + door_event_id * $1" in q3.sql
+    assert ") * $3" in q3.sql
+
+    q3_date = pg.compile(
+        pg.select(Dormitory).columns(
+            Dormitory.opened_on + 7,
+            Dormitory.opened_on - 3,
+            Dormitory.opened_on - Dormitory.opened_on,
+        )
+    )
+    assert "opened_on + $1" in q3_date.sql
 
     # Untyped expr arithmetic and non-numeric fallback (bool rejected as integer parameter)
     with pytest.raises(TypeError, match="boolean"):
-        _ = Article.views + True
+        _ = DoorEvent.door_event_id + True
     q_rev = pg.compile(
-        pg.select(Article).columns(
-            pg.func("coalesce", Article.views, 0) + 1,
-            Article.title + "!",
+        pg.select(DoorEvent).columns(
+            pg.func("coalesce", DoorEvent.door_event_id, 0) + 1,
+            DoorEvent.badge_code + "!",
         )
     )
     assert "coalesce(" in q_rev.sql
 
     # Mixed numeric comparisons
     q_cmp = pg.compile(
-        pg.select(Article).where(
-            (Article.price > 0)
-            & (Article.views < Decimal("9.5"))
-            & (Article.views <= 9.5)
-            & (Article.rating >= 1)
-            & (Article.views == Decimal(10))
-            & (Article.views != 0)
-            & (pg.func("abs", Article.views) > 0)
+        pg.select(DoorEvent).where(
+            (DoorEvent.tariff_eur > 0)
+            & (DoorEvent.door_event_id < Decimal("9.5"))
+            & (DoorEvent.door_event_id <= 9.5)
+            & (DoorEvent.weight_kg >= 1)
+            & (DoorEvent.door_event_id == Decimal(10))
+            & (DoorEvent.door_event_id != 0)
+            & (pg.func("abs", DoorEvent.door_event_id) > 0)
         )
     )
-    assert "price > $1" in q_cmp.sql
-    assert "views < $2" in q_cmp.sql
-    assert "views <= $3" in q_cmp.sql
+    assert "tariff_eur > $1" in q_cmp.sql
+    assert "door_event_id < $2" in q_cmp.sql
+    assert "door_event_id <= $3" in q_cmp.sql
 
 
 def test_json_object_helper() -> None:
@@ -106,9 +101,11 @@ def test_json_object_helper() -> None:
     assert empty_q.sql == "SELECT json_build_object()"
 
     small_q = pg.compile(
-        pg.select(Article).columns(pg.json_object(id=Article.article_id, title=Article.title))
+        pg.select(GuestReview).columns(
+            pg.json_object(id=GuestReview.guest_review_id, title=GuestReview.title)
+        )
     )
-    assert "json_build_object($1, article_id, $2, title)" in small_q.sql
+    assert "json_build_object($1, guest_review_id, $2, title)" in small_q.sql
 
     # >50 fields automatically chunk into (jsonb_build_object(...) || ...)::json
     many_fields = {f"f{i}": i for i in range(55)}
@@ -119,19 +116,20 @@ def test_json_object_helper() -> None:
 
 
 def test_full_text_search_and_whole_row_helpers() -> None:
+    search_vec = pg.to_tsvector(GuestReview.title)
     q_fts = pg.compile(
-        pg.select(Article)
+        pg.select(GuestReview)
         .columns(
-            Article.article_id,
-            pg.ts_rank(Article.search_vec, pg.websearch_to_tsquery("rust pg", config="english")),
-            pg.ts_rank_cd(pg.to_tsvector(Article.title), pg.to_tsquery("rust")),
+            GuestReview.guest_review_id,
+            pg.ts_rank(search_vec, pg.websearch_to_tsquery("rust pg", config="english")),
+            pg.ts_rank_cd(pg.to_tsvector(GuestReview.title), pg.to_tsquery("rust")),
             pg.plainto_tsquery("hello world", config="simple"),
             pg.phraseto_tsquery("hello world"),
-            pg.to_tsvector(Article.title, config="english"),
+            pg.to_tsvector(GuestReview.title, config="english"),
         )
         .where(
-            Article.search_vec.ts_match(pg.websearch_to_tsquery("elephant"))
-            & Article.search_vec.ts_match("dorm & room")
+            search_vec.ts_match(pg.websearch_to_tsquery("elephant"))
+            & search_vec.ts_match("dorm & room")
         )
     )
     assert "ts_rank(" in q_fts.sql
@@ -144,35 +142,35 @@ def test_full_text_search_and_whole_row_helpers() -> None:
     assert "TSQUERY" in q_fts.param_types
 
     # Whole-row references on Table and aliased Table + expression argument
-    art = Article.alias("a")
+    rev = GuestReview.alias("r")
     q_row = pg.compile(
-        pg.select(art).columns(
-            pg.table_row(art),
-            pg.row_to_json(art),
-            pg.to_jsonb(art),
-            pg.row_to_json(pg.table_row(Article)),
-            pg.to_jsonb(art.title),
+        pg.select(rev).columns(
+            pg.table_row(rev),
+            pg.row_to_json(rev),
+            pg.to_jsonb(rev),
+            pg.row_to_json(pg.table_row(GuestReview)),
+            pg.to_jsonb(rev.title),
         )
     )
-    assert "a" in q_row.sql
-    assert "row_to_json(a)" in q_row.sql
-    assert "to_jsonb(a)" in q_row.sql
-    assert "row_to_json(article)" in q_row.sql
-    assert "to_jsonb(a.title)" in q_row.sql
+    assert "r" in q_row.sql
+    assert "row_to_json(r)" in q_row.sql
+    assert "to_jsonb(r)" in q_row.sql
+    assert "row_to_json(guest_review)" in q_row.sql
+    assert "to_jsonb(r.title)" in q_row.sql
 
 
 def test_tsvector_type_annotations_compile_in_ddl() -> None:
-    assert Article.__pg_columns__["search_vec"].pg_type == "tsvector"
-    assert Article.__pg_columns__["saved_query"].pg_type == "tsquery"
+    assert resolve_pg_type(pg.Col[pg.TsVector], col_origin=pg.Col).pg_type == "tsvector"
+    assert resolve_pg_type(pg.Col[pg.TsQuery | None], col_origin=pg.Col).pg_type == "tsquery"
     with pytest.raises(TypeError, match=r"Cannot compare|Comparing Expr"):
         _ = pg.lit(1) == None  # noqa: E711
 
 
 def test_ltree_expression_operators_compile_cleanly() -> None:
-    path = pg.cast(Article.title, "ltree")
+    path = pg.cast(GuestReview.title, "ltree")
     other = pg.cast(pg.lit("Top.Science"), "ltree")
     q = pg.compile(
-        pg.select(Article)
+        pg.select(GuestReview)
         .columns(
             path.ltree_ancestor_of("Top.Science.Astronomy"),
             path.ltree_descendant_of(other),

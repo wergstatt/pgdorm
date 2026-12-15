@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
@@ -14,6 +15,8 @@ def test_timestamp_public_id_and_declarative_defaults_in_snapshot() -> None:
     class EventLog(pg.Table, schema="public"):
         event_log_id: pg.Col[int] = pg.pk()
         public_id: pg.Col[UUID] = pg.public_id(version=4)
+        token: pg.Col[UUID] = pg.col(default=pg.uuidv4(client_generated=True))
+        weird: pg.Col[str] = pg.col(server_managed=True)
         happened_at: pg.Col[pg.Timestamp] = pg.col()
         event_day: pg.Col[date] = pg.col(default=pg.current_date())
         active: pg.Col[bool] = pg.col(default=True)
@@ -31,6 +34,7 @@ def test_timestamp_public_id_and_declarative_defaults_in_snapshot() -> None:
     assert cols["event_log_id"].identity is True
     assert cols["public_id"].default_sql == "gen_random_uuid()"
     assert cols["public_id"].server_managed is True
+    assert cols["weird"].server_managed is True
     assert cols["happened_at"].pg_type == "timestamp without time zone"
     assert cols["event_day"].default_sql == "CURRENT_DATE"
     assert cols["active"].default_sql == "true"
@@ -45,49 +49,34 @@ def test_timestamp_public_id_and_declarative_defaults_in_snapshot() -> None:
     assert cols["kind"].pg_type == "event_kind_enum"
 
     # Runtime instantiation populates bare scalar defaults and gives fresh mutable copies.
-    row1 = EventLog(happened_at=datetime(2026, 1, 1, 12, 0), kind="click")
-    row2 = EventLog(happened_at=datetime(2026, 1, 1, 12, 0), kind="click")
+    row1 = EventLog(weird="x", happened_at=datetime(2026, 1, 1, 12, 0), kind="click")
+    row2 = EventLog(weird="x", happened_at=datetime(2026, 1, 1, 12, 0), kind="click")
+    assert isinstance(row1.token, UUID)
     assert row1.kind == "click"
     assert row1.active is True
     assert row1.tags == []
     assert row1.tags is not row2.tags
 
-
-def test_server_managed_and_scalar_default_validation() -> None:
-    class BindServer(pg.Table, schema="public"):
-        bind_server_id: pg.Col[int] = pg.pk()
-        token: pg.Col[UUID] = pg.col(default=pg.uuidv4(client_generated=True))
-        weird: pg.Col[str] = pg.col(server_managed=True)
-
-    row = BindServer(weird="x")
-    assert isinstance(row.token, UUID)
-    des = pgm.snapshot_from_tables(BindServer, schema="app")
-    assert des.tables["bind_server"].column_map()["weird"].server_managed is True
-    cur_tbl = des.tables["bind_server"]
+    # server_managed=True column ignores live default drift in diff_snapshots.
+    cur_tbl = snap.tables["event_log"]
     cur = pgm.SchemaSnapshot(
         schema="app",
         tables={
-            "bind_server": pgm.TableSnapshot(
-                name="bind_server",
+            "event_log": replace(
+                cur_tbl,
                 columns=tuple(
-                    pgm.ColumnSnapshot(
-                        name=c.name,
-                        pg_type=c.pg_type,
-                        nullable=c.nullable,
-                        primary_key=c.primary_key,
-                        identity=c.identity,
-                        default_sql="gen_random_uuid()::text"
-                        if c.name == "weird"
-                        else c.default_sql,
-                    )
+                    replace(c, default_sql="gen_random_uuid()::text", server_managed=False)
+                    if c.name == "weird"
+                    else c
                     for c in cur_tbl.columns
                 ),
-                primary_key_columns=("bind_server_id",),
             )
         },
     )
-    assert pgm.diff_snapshots(cur, des) == ()
+    assert pgm.diff_snapshots(cur, snap) == ()
 
+
+def test_server_managed_and_scalar_default_validation() -> None:
     with pytest.raises(ValueError, match="finite Decimal"):
 
         class BadDec(pg.Table, schema="public"):
