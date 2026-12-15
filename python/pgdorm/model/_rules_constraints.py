@@ -44,6 +44,7 @@ from pgdorm.model._ir_specs import (
     TableIrSpec,
 )
 from pgdorm.model._types import (
+    RANGE_PG_TYPE_NAMES,
     ResolvedColType,
     SchemaLintError,
     TableRef,
@@ -54,6 +55,36 @@ from pgdorm.model._types import (
 
 def _enforces_fk_names(cls: SchemaTableCls) -> bool:
     return not cls.__pg_read_only__ and cls.__pg_temp_mode__ is None
+
+
+def _validate_closed_world_fk(
+    cls: SchemaTableCls,
+    local_desc: str,
+    ref_table: str,
+    *,
+    ref_read_only: bool,
+) -> None:
+    if ref_read_only and _enforces_fk_names(cls):
+        raise SchemaLintError(
+            f"{cls.__name__}.{local_desc}: managed tables cannot declare a physical foreign key "
+            f"to read_only=True table {ref_table!r}; declare a logical FK column with "
+            "pg.Index(...) and join via `.join(Target, on=...)`."
+        )
+
+
+def _validate_fk_pg_type(
+    cls_name: str,
+    local_col: str,
+    local_pg_type: str,
+    ref_table: str,
+    ref_col: str,
+    ref_pg_type: str | None,
+) -> None:
+    if ref_pg_type is not None and local_pg_type != ref_pg_type:
+        raise SchemaLintError(
+            f"{cls_name}.{local_col}: foreign key column type {local_pg_type!r} does not "
+            f"match referenced column {ref_table}.{ref_col} type {ref_pg_type!r}."
+        )
 
 
 def pg_ident_key(name: str) -> bytes:
@@ -338,6 +369,7 @@ def resolve_self_fks(
             ref_col = pk_order[0]
         if _enforces_fk_names(cls):
             validate_fk_column_name(cls_name, c.name, table_name, ref_col)
+        _validate_fk_pg_type(cls_name, c.name, c.pg_type, table_name, ref_col, columns[ref_col].pg_type)
         c.fk = ForeignKeySpec(
             ref_table=table_name,
             ref_column=ref_col,
@@ -415,7 +447,22 @@ def _resolve_foreign_key_constraint(
             f"Composite ForeignKey on {cls.__name__!r} must reference columns from a single table."
         )
     ref_cols = tuple(c.name for c in fk_ref_cols)
+    _validate_closed_world_fk(
+        cls,
+        f"ForeignKey({', '.join(local_cols)})",
+        ref_owner.__pg_table__,
+        ref_read_only=bool(getattr(ref_owner, "__pg_read_only__", False)),
+    )
     validate_table_fk_type_table(cls, local_cols, constraint.local_refs[0], ref_owner, ref_cols)
+    for local_ref, ref_col_desc in zip(constraint.local_refs, fk_ref_cols, strict=True):
+        _validate_fk_pg_type(
+            cls.__name__,
+            local_ref.name,
+            local_ref.pg_type,
+            ref_owner.__pg_table__,
+            ref_col_desc.name,
+            ref_col_desc.pg_type,
+        )
     match constraint.on_delete:
         case SetNull(col_refs=sn_refs):
             on_del: OnDelete | None = OnDelete.SET_NULL
@@ -580,6 +627,12 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
                 resolved_fks.append(rfk)
             case TemporalUnique(col_refs=refs):
                 names = tuple(_resolve_ref(ref) for ref in refs)
+                range_pg_type = columns[names[-1]].pg_type
+                if range_pg_type not in RANGE_PG_TYPE_NAMES:
+                    raise SchemaLintError(
+                        f"TemporalUnique on {cls.__name__!r} requires a PostgreSQL range type on "
+                        f"its trailing column {names[-1]!r}, got {range_pg_type!r}."
+                    )
                 t_name = auto_temporal_ident(cls.__pg_table__, names[:-1], names[-1], is_pk=False)
                 _reg(t_name)
                 resolved_temporal.append(
@@ -629,7 +682,12 @@ def validate_type_table_fk(
         cls_name, field_name, resolved.enum_type, ref_table_cls
     )
     pk_cols: Mapping[str, ColBase] = getattr(ref_table_cls, "__pg_columns__", {})
-    return pk_cols[ref_column].pg_type, expected_enum
+    ref_pg_ty = pk_cols[ref_column].pg_type
+    if resolved.explicit_int_width:
+        _validate_fk_pg_type(
+            cls_name, field_name, resolved.pg_type, ref_table_cls.__pg_table__, ref_column, ref_pg_ty
+        )
+    return ref_pg_ty, expected_enum
 
 
 def resolve_discriminator_pg_type(
@@ -745,12 +803,16 @@ def build_and_attach_col[TableClsT: TableRef](
         cls.__pg_inheritance__ = DiscriminatedRootInfo(
             discriminator_col=field_name, discriminator_spec=spec.discriminator
         )
-    elif spec.fk is not None and spec.fk.ref_type_table is not None:
-        pg_ty, enum_ty = validate_type_table_fk(
-            cls.__name__, field_name, resolved, spec.fk.ref_type_table, spec.fk.ref_column
+    elif spec.fk is not None:
+        _validate_closed_world_fk(
+            cls, field_name, spec.fk.ref_table, ref_read_only=spec.fk.ref_read_only
         )
-    elif spec.fk is not None and not cls.__pg_read_only__ and cls.__pg_temp_mode__ is None:
-        validate_fk_column_name(cls.__name__, field_name, spec.fk.ref_table, spec.fk.ref_column)
+        if spec.fk.ref_type_table is not None:
+            pg_ty, enum_ty = validate_type_table_fk(
+                cls.__name__, field_name, resolved, spec.fk.ref_type_table, spec.fk.ref_column
+            )
+        elif _enforces_fk_names(cls):
+            validate_fk_column_name(cls.__name__, field_name, spec.fk.ref_table, spec.fk.ref_column)
     _validate_col_special_roles(
         cls.__name__, field_name, pg_ty, nullable=resolved.nullable, spec=spec
     )
@@ -772,6 +834,15 @@ def build_and_attach_col[TableClsT: TableRef](
         py_type=py_ty,
         enum_type=enum_ty,
     )
+    if spec.fk is not None:
+        _validate_fk_pg_type(
+            cls.__name__,
+            field_name,
+            descriptor.pg_type,
+            spec.fk.ref_table,
+            spec.fk.ref_column,
+            spec.fk.ref_pg_type,
+        )
     setattr(cls, field_name, descriptor)
     return descriptor, spec
 

@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -150,7 +150,7 @@ def partition_key(
                 "pg.partition_key(fk, ...) requires an explicit `on_delete=pg.enums.OnDelete.*`."
             )
         _require_enum(on_delete, OnDelete, param="on_delete")
-        ref_schema, ref_table, ref_col, ref_tt = _resolve_fk_target(fk)
+        ref_schema, ref_table, ref_col, ref_tt, ref_ro, ref_pg_type = _resolve_fk_target(fk)
         fk_spec = ForeignKeySpec(
             ref_table=ref_table,
             ref_column=ref_col,
@@ -158,15 +158,19 @@ def partition_key(
             on_delete=on_delete,
             auto_index=auto_index,
             ref_type_table=ref_tt,
+            ref_read_only=ref_ro,
+            ref_pg_type=ref_pg_type,
         )
     elif on_delete is not None:
         raise SchemaLintError("pg.partition_key(on_delete=...) is only valid when `fk` is given.")
     return _with_default(_FieldSpec(primary_key=True, partition_key=True, fk=fk_spec), default)
 
 
-def _resolve_fk_target(target: ColBase | TableRef) -> tuple[str | None, str, str, TableRef | None]:
+def _resolve_fk_target(
+    target: ColBase | TableRef,
+) -> tuple[str | None, str, str, TableRef | None, bool, str]:
     if isinstance(target, ColBase):
-        owner, col_name = target.owner, target.name
+        owner, col_name, ref_pg_type = target.owner, target.name, target.pg_type
     else:
         pk_order: tuple[str, ...] = getattr(target, "__pg_pk_order__", ())
         if len(pk_order) != 1:
@@ -175,8 +179,11 @@ def _resolve_fk_target(target: ColBase | TableRef) -> tuple[str | None, str, str
                 "pass an explicit column or use pg.ForeignKey(...)."
             )
         owner, col_name = target, pk_order[0]
+        pk_cols: Mapping[str, ColBase] = getattr(owner, "__pg_columns__", {})
+        ref_pg_type = pk_cols[col_name].pg_type
     ref_tt = owner if getattr(owner, "__pg_is_type_table__", False) else None
-    return owner.__pg_schema__, owner.__pg_table__, col_name, ref_tt
+    ref_ro = bool(getattr(owner, "__pg_read_only__", False))
+    return owner.__pg_schema__, owner.__pg_table__, col_name, ref_tt, ref_ro, ref_pg_type
 
 
 def fk(  # noqa: PLR0913
@@ -193,7 +200,7 @@ def fk(  # noqa: PLR0913
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     _require_enum(on_delete, OnDelete, param="on_delete")
     _require_opt_enum(nulls, UniqueNulls, param="nulls")
-    ref_schema, ref_table, ref_col, ref_tt = _resolve_fk_target(target)
+    ref_schema, ref_table, ref_col, ref_tt, ref_ro, ref_pg_type = _resolve_fk_target(target)
     fk_spec = ForeignKeySpec(
         ref_table=ref_table,
         ref_column=ref_col,
@@ -204,6 +211,8 @@ def fk(  # noqa: PLR0913
         initially_deferred=initially_deferred,
         enforced=enforced,
         ref_type_table=ref_tt,
+        ref_read_only=ref_ro,
+        ref_pg_type=ref_pg_type,
     )
     return _with_default(_FieldSpec(unique=unique, nulls=nulls, fk=fk_spec), default)
 

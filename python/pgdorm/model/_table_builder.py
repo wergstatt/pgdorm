@@ -231,6 +231,57 @@ def _col_conflict_sig(c: ColBase) -> tuple[object, ...]:
     return (c.pg_type, c.max_length, c.numeric_precision, c.numeric_scale, c.enum_type)
 
 
+def _validate_sti_variant_col_attrs[TableClsT: TableRef](
+    cls: InheritanceTableCls[TableClsT],
+    sti_root: InheritanceTableCls[TableClsT],
+    field_name: str,
+    spec: _FieldSpec,
+) -> None:
+    if spec.generated is not None:
+        raise SchemaLintError(
+            f"STI variant {cls.__name__!r} column {field_name!r} cannot use pg.generated(); "
+            f"declare generated columns on STI root {sti_root.__name__!r}."
+        )
+    if spec.stamp is not None:
+        raise SchemaLintError(
+            f"STI variant {cls.__name__!r} column {field_name!r} cannot use pg.{spec.stamp}_at(); "
+            f"declare timestamp stamps on STI root {sti_root.__name__!r}."
+        )
+    if spec.default_sql is not None:
+        raise SchemaLintError(
+            f"STI variant {cls.__name__!r} column {field_name!r} cannot declare server-side "
+            f"SQL default {spec.default_sql!r}; declare server defaults on STI root "
+            f"{sti_root.__name__!r} or use a Python default on the variant."
+        )
+
+
+def _check_sti_redeclared_attrs[TableClsT: TableRef](
+    cls: InheritanceTableCls[TableClsT],
+    sti_root: InheritanceTableCls[TableClsT],
+    existing: ColBase,
+    descriptor: ColBase,
+) -> None:
+    field_name = descriptor.name
+    if _col_conflict_sig(existing) != _col_conflict_sig(descriptor):
+        raise SchemaLintError(
+            f"STI variant {cls.__name__!r} redeclares column {field_name!r} with "
+            f"conflicting type {descriptor.pg_type!r} (existing on {sti_root.__name__!r}: "
+            f"{existing.pg_type!r})"
+        )
+    if existing.secret != descriptor.secret:
+        raise SchemaLintError(
+            f"STI variant {cls.__name__!r} redeclares column {field_name!r} with "
+            f"conflicting secret={descriptor.secret!r} "
+            f"(existing on {sti_root.__name__!r}: {existing.secret!r})"
+        )
+    if existing.indexed != descriptor.indexed:
+        raise SchemaLintError(
+            f"STI variant {cls.__name__!r} redeclares column {field_name!r} with "
+            f"conflicting index={descriptor.indexed!r} "
+            f"(existing on {sti_root.__name__!r}: {existing.indexed!r})"
+        )
+
+
 def _propagate_sti_variant_column[TableClsT: TableRef](
     cls: InheritanceTableCls[TableClsT],
     sti_root: InheritanceTableCls[TableClsT],
@@ -238,6 +289,7 @@ def _propagate_sti_variant_column[TableClsT: TableRef](
     spec: _FieldSpec,
 ) -> None:
     field_name = descriptor.name
+    _validate_sti_variant_col_attrs(cls, sti_root, field_name, spec)
     existing = sti_root.__pg_columns__.get(field_name)
     if existing is None:
         # Uniqueness is scoped to the declaring variant's rows (see `scoped_variant_constraints`).
@@ -251,12 +303,7 @@ def _propagate_sti_variant_column[TableClsT: TableRef](
         sti_root.__pg_column_order__ = (*sti_root.__pg_column_order__, field_name)
         sti_root.__pg_own_columns__ = sti_root.__pg_column_order__
         return
-    if _col_conflict_sig(existing) != _col_conflict_sig(descriptor):
-        raise SchemaLintError(
-            f"STI variant {cls.__name__!r} redeclares column {field_name!r} with "
-            f"conflicting type {descriptor.pg_type!r} (existing on {sti_root.__name__!r}: "
-            f"{existing.pg_type!r})"
-        )
+    _check_sti_redeclared_attrs(cls, sti_root, existing, descriptor)
     if spec.fk is not None:
         if existing.fk is None:
             existing.fk = spec.fk
@@ -278,6 +325,16 @@ def propagate_sti_variant_constraints[TableClsT: TableRef](
     variant_cls: InheritanceTableCls[TableClsT],
 ) -> None:
     """Merge a variant's FKs, indexes, CHECKs, and UNIQUEs onto its physical root table."""
+    if variant_cls.__pg_resolved_temporal__:
+        raise SchemaLintError(
+            f"STI variant {variant_cls.__name__!r} cannot declare TemporalUnique; "
+            f"declare temporal constraints on STI root {sti_root.__name__!r}."
+        )
+    if variant_cls.__pg_partition_by__ is not None:
+        raise SchemaLintError(
+            f"STI variant {variant_cls.__name__!r} cannot declare PartitionBy; "
+            f"declare partitioning on STI root {sti_root.__name__!r}."
+        )
     existing_fks = {fk.name for fk in sti_root.__pg_resolved_fks__}
     sti_root.__pg_resolved_fks__ = (
         *sti_root.__pg_resolved_fks__,

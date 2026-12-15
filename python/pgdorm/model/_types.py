@@ -124,7 +124,7 @@ class OptimisticLockError(PgdormError, RuntimeError):
     """Raised when an `xmin`-versioned update detects a concurrent modification (E9)."""
 
 
-def is_plain_int(value: PgValue) -> bool:
+def is_plain_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
@@ -325,6 +325,8 @@ _RANGE_PG_TYPES: frozendict[str, str] = frozendict(
         "date": "daterange",
     }
 )
+
+RANGE_PG_TYPE_NAMES: frozenset[str] = frozenset(_RANGE_PG_TYPES.values())
 
 
 def _unwrap_type_alias(tp: TypeFormLike) -> TypeFormLike:

@@ -60,6 +60,8 @@ class ForeignKeySpec(_FkSpecBase):
     ref_column: str
     ref_schema: str | None = None
     ref_type_table: TableRef | None = None
+    ref_read_only: bool = False
+    ref_pg_type: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
