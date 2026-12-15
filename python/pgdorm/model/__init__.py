@@ -113,6 +113,7 @@ from pgdorm.model._rules import (
     validate_reserved_schema,
     validate_schema_set,
 )
+from pgdorm.model._setting import Setting, setting
 from pgdorm.model._table import EXTENSION_SCHEMA, AnyTable, Table, required_extensions
 from pgdorm.model._topo import order_tables_for_ddl
 from pgdorm.model._type_table import TypeTable
@@ -208,6 +209,7 @@ __all__ = [
     "SchemaLintError",
     "ServerDefault",
     "SetNull",
+    "Setting",
     "StiVariantInfo",
     "Table",
     "TableConstraint",
@@ -276,6 +278,7 @@ __all__ = [
     "row_to_json",
     "rows_between",
     "self_fk",
+    "setting",
     "table_row",
     "to_jsonb",
     "to_svg_erd",
