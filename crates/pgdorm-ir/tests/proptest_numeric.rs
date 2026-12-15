@@ -107,7 +107,8 @@ proptest! {
     ) {
         let num = PgNumeric::from_i128_with_scale(val, scale);
         prop_assert_eq!(num.dscale(), scale as u16);
-        prop_assert_eq!(num.to_i128_rescaled(scale).unwrap(), val);
+        let reparsed = PgNumeric::from_str(&num.to_string()).unwrap();
+        prop_assert_eq!(&reparsed, &num);
         let wire = encode_pg_numeric_binary(&num);
         prop_assert_eq!(decode_pg_numeric_binary(&wire), num);
     }

@@ -225,6 +225,9 @@ fn handshake_auth_failure_and_pg17_version_rejection() {
             PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port17}/db"), None).unwrap();
         let err17 = PgConn::connect(&cfg17).await.err().unwrap();
         assert!(matches!(err17, WireError::Ir(_)));
+        let err17_msg = err17.to_string();
+        assert!(err17_msg.contains("PostgreSQL 17.4"), "{err17_msg}");
+        assert!(err17_msg.contains("postgres:19-alpine"), "{err17_msg}");
         srv17.await.unwrap();
     });
 }

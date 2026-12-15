@@ -1,11 +1,13 @@
 import asyncio
 import json
 import os
+import re
 import sys
 from collections.abc import Sequence
 from typing import assert_never
 
 from pgdorm._pgdorm import PostgresError
+from pgdorm.enums import CheckStatus
 from pgdorm.migrate._catalog import MigrationError
 from pgdorm.migrate._cli._commands import (
     run_app_command,
@@ -27,8 +29,10 @@ from pgdorm.migrate._cli._types import (
     StandaloneCmd,
 )
 from pgdorm.migrate._plan import MigrationApp
-from pgdorm.runtime import Pool, doctor
+from pgdorm.runtime import DoctorCheck, DoctorReport, Pool, doctor
 lazy from pgdorm.migrate._cli._parser import parse_cli_args
+
+_PG_VER_RE = re.compile(r"PostgreSQL (\d+\.\d+(?:\.\d+)?) \(server_version_num=(\d+)\)")
 
 
 def _effective_ignore_tables(
@@ -50,15 +54,55 @@ def _resolve_dsn(common: CommonOptions, cfg: PyprojectConfig) -> str | None:
     return None
 
 
-async def _run_doctor(common: CommonOptions, cmd: DoctorCmd, dsn: str) -> int:
-    async with await Pool.connect(
-        dsn,
-        max_size=2,
-        search_path=common.schema,
+def _doctor_connect_failure(common: CommonOptions, exc: Exception) -> DoctorReport:
+    detail = str(exc)
+    ver_match = _PG_VER_RE.search(detail)
+    if ver_match is not None:
+        server_version = ver_match.group(1)
+        server_version_num = int(ver_match.group(2))
+        check_name = "server_version"
+        remediation = (
+            "Upgrade to PostgreSQL 18+ or start a local container: "
+            "docker run --rm -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:19-alpine"
+        )
+    else:
+        server_version = "unknown"
+        server_version_num = 0
+        check_name = "connection"
+        remediation = (
+            "Verify the DSN, network reachability, TLS/auth settings, "
+            "and that PostgreSQL is accepting connections."
+        )
+    return DoctorReport(
+        server_version=server_version,
+        server_version_num=server_version_num,
         pool_mode=common.pool_mode,
-        prepared_statements=cmd.prepared_statements,
-    ) as pool:
-        report = await doctor(pool, write_probe=cmd.write_probe)
+        tls_active=False,
+        channel_binding=False,
+        checks=(
+            DoctorCheck(
+                name=check_name,
+                status=CheckStatus.FAIL,
+                detail=detail,
+                remediation=remediation,
+            ),
+        ),
+        recommended_connect_snippet='pool = await pg.Pool.connect("postgresql://...")',
+    )
+
+
+async def _run_doctor(common: CommonOptions, cmd: DoctorCmd, dsn: str) -> int:
+    try:
+        async with await Pool.connect(
+            dsn,
+            max_size=2,
+            search_path=common.schema,
+            pool_mode=common.pool_mode,
+            prepared_statements=cmd.prepared_statements,
+        ) as pool:
+            report = await doctor(pool, write_probe=cmd.write_probe)
+    except (PostgresError, TimeoutError, OSError, RuntimeError) as exc:
+        report = _doctor_connect_failure(common, exc)
     print(json.dumps(report.to_dict(), indent=2) if common.as_json else report.format_text())
     return 0 if report.ok else 1
 
