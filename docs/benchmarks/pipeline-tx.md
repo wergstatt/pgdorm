@@ -11,10 +11,10 @@ Insert **1 booking + 3 child charges + commit** atomically inside a single datab
 <!-- dorm:bench pipeline_tx -->
 | ORM / Path | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (IQR) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **3.2M** (993k + 2.2M) | 0.34 ms | 502 B / 495 B | 2.94 ms (IQR 1.17) |
-| Django ORM | **4** | **7.1M** (2.5M + 4.5M) | 0.09 ms | 589 B / 220 B | 7.48 ms (IQR 8.51) |
-| SQLAlchemy 2 | **4** | **7.4M** (3.8M + 3.5M) | 0.12 ms | 395 B / 201 B | 3.46 ms (IQR 0.32) |
-| SQLModel | **4** | **7.9M** (4.4M + 3.5M) | 0.13 ms | 395 B / 201 B | 3.58 ms (IQR 0.53) |
+| **pgdorm** | **1** | **3.1M** (981k + 2.1M) | 0.34 ms | 502 B / 495 B | 2.31 ms (IQR 0.86) |
+| Django ORM | **4** | **5.7M** (2.4M + 3.3M) | 0.05 ms | 589 B / 220 B | 2.37 ms (IQR 0.34) |
+| SQLAlchemy 2 | **4** | **6.6M** (3.9M + 2.8M) | 0.10 ms | 395 B / 201 B | 2.94 ms (IQR 0.56) |
+| SQLModel | **4** | **7.9M** (4.4M + 3.5M) | 0.11 ms | 395 B / 201 B | 3.07 ms (IQR 0.68) |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -22,7 +22,7 @@ Insert **1 booking + 3 child charges + commit** atomically inside a single datab
 >
 > Every ORM above ran against local Docker, where 4 extra round trips cost under a millisecond. On a networked deployment, `RTTs × your DB ping` sets the network latency floor delta: at a **2 ms** ping, `1 RTT` adds **2 ms** while `4–5 RTTs` add **8–10 ms** before PostgreSQL executes a single byte. Keep the client-side cost in view too: on tiny sub-millisecond localhost transactions, per-call client overhead can outweigh 1–2 extra RTTs, so measure on your actual network path to confirm the crossover.
 >
-> Also notice the honest CPU finding: compiling four fresh ad-hoc ASTs per call (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->2.7M<!-- /dorm:benchval -->`) costs more client instructions than Django (`<!-- dorm:benchval pipeline_tx.django.instr -->2.5M<!-- /dorm:benchval -->`). Pre-compiling hot statements once with [`pg.prepare()`](../guide/prepared-queries.md) cuts `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->993k<!-- /dorm:benchval -->`** — fewer total instructions than every peer while keeping **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT**.
+> Also notice the honest CPU finding: compiling four fresh ad-hoc ASTs per call (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->2.7M<!-- /dorm:benchval -->`) costs more client instructions than Django (`<!-- dorm:benchval pipeline_tx.django.instr -->2.4M<!-- /dorm:benchval -->`). Pre-compiling hot statements once with [`pg.prepare()`](../guide/prepared-queries.md) cuts `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->981k<!-- /dorm:benchval -->`** — fewer total instructions than every peer while keeping **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT**.
 
 ## Contender implementations
 
@@ -32,7 +32,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.116.0` (pgdorm-wire (Rust)) · **1 RTT** · **993k** instr (`pg.prepare()`) / **2.7M** instr (ad-hoc) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.117.0` (pgdorm-wire (Rust)) · **1 RTT** · **981k** instr (`pg.prepare()`) / **2.7M** instr (ad-hoc) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _PREP_BOOKING = pg.prepare(
@@ -109,7 +109,7 @@ async def tx_checkout_prepared(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **4 RTTs** · **3.8M** instr · 3.46 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **3.9M** instr · 2.94 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def tx_checkout(
@@ -142,7 +142,7 @@ async def tx_checkout(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **4.4M** instr · 3.58 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **4.4M** instr · 3.07 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def tx_checkout(
@@ -176,7 +176,7 @@ async def tx_checkout(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **4 RTTs** · **2.5M** instr · 7.48 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **4 RTTs** · **2.4M** instr · 2.37 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def tx_checkout(

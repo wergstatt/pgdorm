@@ -11,10 +11,10 @@ Hydrate **5,000 typed ORM model instances** in deterministic order. No pipelinin
 <!-- dorm:bench bulk_read_oltp -->
 | ORM | Instr (Client + PG) | Heap/row | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **72.1M** (43.7M + 28.3M) | 380 B | 1.82 MiB | 1 | 2.11 ms | 5.21 ms |
-| Django ORM | **226.9M** (195.4M + 31.4M) | 549 B | 2.94 MiB | 1 | 2.79 ms | 17.58 ms |
-| SQLAlchemy 2 | **261.5M** (231.6M + 29.9M) | 1868 B | 9.77 MiB | 3 | 2.08 ms | 20.26 ms |
-| SQLModel | **306.1M** (276.7M + 29.5M) | 2115 B | 10.95 MiB | 3 | 1.93 ms | 23.80 ms |
+| **pgdorm** | **72.6M** (43.7M + 28.9M) | 380 B | 1.82 MiB | 1 | 1.96 ms | 4.98 ms |
+| Django ORM | **230.7M** (196.0M + 34.7M) | 549 B | 2.94 MiB | 1 | 2.46 ms | 14.86 ms |
+| SQLAlchemy 2 | **260.3M** (230.8M + 29.5M) | 1868 B | 9.77 MiB | 3 | 2.10 ms | 20.16 ms |
+| SQLModel | **307.9M** (277.6M + 30.3M) | 2106 B | 10.91 MiB | 3 | 2.06 ms | 23.11 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.116.0` (pgdorm-wire (Rust)) · **1 RTT** · **43.7M** instr · 5.21 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.117.0` (pgdorm-wire (Rust)) · **1 RTT** · **43.7M** instr · 4.98 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -46,7 +46,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **231.6M** instr · 20.26 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **3 RTTs** · **230.8M** instr · 20.16 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -60,7 +60,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **276.7M** instr · 23.80 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **277.6M** instr · 23.11 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:
@@ -74,7 +74,7 @@ async def bulk_read_events(self) -> Sequence[Any]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **1 RTT** · **195.4M** instr · 17.58 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **1 RTT** · **196.0M** instr · 14.86 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def bulk_read_events(self) -> Sequence[Any]:

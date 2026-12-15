@@ -11,10 +11,10 @@ Synchronize a **2,000-row partner feed** (1,000 rate updates + 1,000 new SKUs) a
 <!-- dorm:bench staging_merge -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **221.3M** (55.9M + 165.4M) | 891.7 KiB | 13.50 ms | 127.9 KiB / 107.8 KiB | 21.39 ms |
-| SQLAlchemy 2 | **5** | **530.8M** (303.7M + 227.1M) | 3.94 MiB | 17.19 ms | 259.7 KiB / 112.3 KiB | 54.19 ms |
-| SQLModel | **5** | **542.6M** (316.0M + 226.6M) | 4.15 MiB | 16.61 ms | 259.7 KiB / 112.3 KiB | 54.26 ms |
-| Django ORM | **6** | **2.88B** (2.60B + 274.1M) | 7.91 MiB | 18.25 ms | 262.0 KiB / 82.0 KiB | 231.4 ms |
+| **pgdorm** | **1** | **222.0M** (56.1M + 165.9M) | 891.7 KiB | 13.95 ms | 127.9 KiB / 107.8 KiB | 21.80 ms |
+| SQLAlchemy 2 | **5** | **531.6M** (303.1M + 228.6M) | 3.94 MiB | 17.19 ms | 259.7 KiB / 112.3 KiB | 54.97 ms |
+| SQLModel | **5** | **542.7M** (316.9M + 225.8M) | 4.15 MiB | 16.59 ms | 259.7 KiB / 112.3 KiB | 55.08 ms |
+| Django ORM | **6** | **2.87B** (2.60B + 270.9M) | 7.91 MiB | 22.97 ms | 262.0 KiB / 82.0 KiB | 231.4 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -30,7 +30,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.116.0` (pgdorm-wire (Rust)) · **1 RTT** · **55.9M** instr · 21.39 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.117.0` (pgdorm-wire (Rust)) · **1 RTT** · **56.1M** instr · 21.80 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _MERGE_FEED_STMT = (
@@ -65,7 +65,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **5 RTTs** · **303.7M** instr · 54.19 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **303.1M** instr · 54.97 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
@@ -116,7 +116,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **316.0M** instr · 54.26 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **316.9M** instr · 55.08 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
@@ -167,7 +167,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **6 RTTs** · **2.60B** instr · 231.4 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **6 RTTs** · **2.60B** instr · 231.4 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
