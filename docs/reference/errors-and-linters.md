@@ -21,8 +21,8 @@ See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md) for 
 | `ReadOnlyTransactionError` | `PostgresError` | `25006` | No |
 | `InsufficientPrivilegeError` | `PostgresError` | `42501` | No |
 | `AdminShutdownError` | `PostgresError` | `57P01`, `57P02`, `57P03` | Reconnect / retry |
-| `TooManyRequestsError` | `PostgresError` | `53300` (too many connections) | Backoff & retry |
-| `SubtransactionLimitError` | `PostgresError` | Client/runtime savepoint guard (`max_savepoints`) | No |
+| `TooManyRequestsError` | `RuntimeError` | Pool wait queue full (`max_waiting`) | Backoff & retry |
+| `SubtransactionLimitError` | `RuntimeError` | Client/runtime savepoint guard (`max_savepoints`) | No |
 
 ---
 
@@ -72,7 +72,7 @@ class QueryBuildError(PgdormError, ValueError): ...
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
-Raised when a query or DML builder is misconfigured (e.g., invalid projection, mismatched set-op arity, invalid `RETURNING` target, or a feature requested against a server version that lacks it).
+Raised when a query or DML builder is misconfigured (e.g., invalid projection, mismatched set-op arity, or invalid `RETURNING` target).
 
 ### `UnsafeDmlError` {#UnsafeDmlError}
 
@@ -136,7 +136,7 @@ class PostgresError(RuntimeError): ...
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
 <!-- /dorm:sig -->
 
-Base exception for all errors returned by PostgreSQL over the v3 wire protocol. Exposes structured diagnostic fields (`sqlstate`, `message`, `detail`, `hint`, `constraint`, `table`, `column`) parsed from the `ErrorResponse` message.
+Base exception for all errors returned by PostgreSQL over the v3 wire protocol, as well as wire-level version and feature gates (connecting to an unsupported PostgreSQL version or executing a feature that requires a newer PostgreSQL major version). For server `ErrorResponse` errors, exposes structured diagnostic fields (`sqlstate`, `message`, `detail`, `hint`, `constraint`, `table`, `column`).
 
 ### `IntegrityError` {#IntegrityError}
 
@@ -290,7 +290,7 @@ class TooManyRequestsError(RuntimeError): ...
 ```
 <!-- /dorm:sig -->
 
-PostgreSQL SQLSTATE `53300` (`too_many_connections`) or pool admission limit exhaustion (`max_waiting`).
+Inherits directly from `RuntimeError`. Raised when the connection pool wait queue reaches `max_waiting` and rejects additional waiters (load shedding).
 
 ### `SubtransactionLimitError` {#SubtransactionLimitError}
 
@@ -300,4 +300,4 @@ class SubtransactionLimitError(RuntimeError): ...
 ```
 <!-- /dorm:sig -->
 
-Raised when a transaction exceeds `max_savepoints` (default `64`), protecting PostgreSQL from subtransaction overflow (`SubtransControlLock` contention).
+Inherits directly from `RuntimeError`. Raised when a transaction exceeds `max_savepoints` (default `64`), protecting PostgreSQL from subtransaction overflow (`SubtransControlLock` contention).

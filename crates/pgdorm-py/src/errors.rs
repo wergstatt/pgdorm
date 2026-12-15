@@ -1,5 +1,6 @@
 //! Structured PostgreSQL exception hierarchy exposed to Python.
 
+use pgdorm_ir::IrError;
 use pgdorm_wire::WireError;
 use pyo3::exceptions::{PyRuntimeError, PyTimeoutError};
 use pyo3::prelude::*;
@@ -54,6 +55,8 @@ pub fn wire_err_to_py(err: WireError) -> PyErr {
         }
         WireError::TooManyWaiters(_) => TooManyRequestsError::new_err(err.to_string()),
         WireError::SubtransactionLimit { .. } => SubtransactionLimitError::new_err(err.to_string()),
+        WireError::Ir(IrError::UnsupportedServerVersion { .. })
+        | WireError::UnsupportedFeature { .. } => PostgresError::new_err(err.to_string()),
         WireError::Postgres(pg) => {
             let display = err.to_string();
             let py_err = match pg.sqlstate.as_str() {
@@ -68,7 +71,7 @@ pub fn wire_err_to_py(err: WireError) -> PyErr {
                 "57014" => QueryCanceledError::new_err(display),
                 "42501" => InsufficientPrivilegeError::new_err(display),
                 "25006" => ReadOnlyTransactionError::new_err(display),
-                "57P01" => AdminShutdownError::new_err(display),
+                "57P01" | "57P02" | "57P03" => AdminShutdownError::new_err(display),
                 s if s.starts_with("23") => IntegrityError::new_err(display),
                 _ => PostgresError::new_err(display),
             };

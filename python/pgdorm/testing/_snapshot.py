@@ -6,8 +6,6 @@ from functools import singledispatch
 from typing import Any, Protocol
 from uuid import UUID
 
-lazy from syrupy.extensions.amber import AmberSnapshotExtension
-
 from pgdorm.typing import ExplainPlan, PgValue, Range, Table, Trace
 
 type _SnapshotAtom = Table | Trace | ExplainPlan | PgValue
@@ -143,6 +141,13 @@ def _(val: tuple[SnapshotValue, ...], indent: int = 0) -> str:
 
 def make_syrupy_extension() -> type[_SnapshotExtensionProto]:
     """Build a `syrupy` `AmberSnapshotExtension` tailored for typed `pgdorm` models & traces."""
+    try:
+        from syrupy.extensions.amber import AmberSnapshotExtension  # noqa: PLC0415
+    except ModuleNotFoundError as exc:
+        raise ImportError(
+            "`make_syrupy_extension()` requires `syrupy`. "
+            'Install optional testing dependencies: uv add --dev "pgdorm[testing]"'
+        ) from exc
 
     class PgdormSnapshotExtension(AmberSnapshotExtension):
         @classmethod

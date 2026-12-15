@@ -72,62 +72,6 @@ impl PgNumeric {
         };
         Self::from_str(&s).unwrap_or_else(|_| Self::zero(dscale))
     }
-
-    /// Convert a finite `PgNumeric` to an `i128` scaled by `10^target_scale` for Arrow `Decimal128`.
-    pub fn to_i128_rescaled(&self, target_scale: u32) -> Result<i128, IrError> {
-        let Self::Finite {
-            negative,
-            weight,
-            digits,
-            ..
-        } = self
-        else {
-            return Err(IrError::NonFiniteNumeric {
-                value: self.to_string(),
-            });
-        };
-        if digits.is_empty() {
-            return Ok(0);
-        }
-        // Build exact integer + fractional decimal digits padded/truncated to target_scale
-        let mut dec = String::new();
-        let int_groups = (i32::from(*weight) + 1).max(0) as usize;
-        if int_groups == 0 {
-            dec.push('0');
-        } else {
-            for i in 0..int_groups {
-                let g = digits.get(i).copied().unwrap_or(0);
-                if i == 0 {
-                    let _ = std::fmt::Write::write_fmt(&mut dec, format_args!("{g}"));
-                } else {
-                    let _ = std::fmt::Write::write_fmt(&mut dec, format_args!("{g:04}"));
-                }
-            }
-        }
-        let scale = target_scale as usize;
-        if scale > 0 {
-            dec.push_str(&format_frac_digits(*weight, digits, int_groups, scale));
-        }
-
-        let mut acc: i128 = 0;
-        for b in dec.bytes() {
-            let d = i128::from(b - b'0');
-            acc = acc
-                .checked_mul(10)
-                .and_then(|v| {
-                    if *negative {
-                        v.checked_sub(d)
-                    } else {
-                        v.checked_add(d)
-                    }
-                })
-                .ok_or_else(|| IrError::NumericOverflow {
-                    value: self.to_string(),
-                    scale: target_scale,
-                })?;
-        }
-        Ok(acc)
-    }
 }
 
 impl FromStr for PgNumeric {
@@ -349,15 +293,6 @@ mod tests {
         }
         let sci: PgNumeric = "1E+30".parse().unwrap();
         assert_eq!(sci.to_string(), "1000000000000000000000000000000");
-    }
-
-    #[test]
-    fn arrow_decimal128_rescaling_supports_38_digits() {
-        let n: PgNumeric = "123456789012345678901234567890.12".parse().unwrap();
-        assert_eq!(
-            n.to_i128_rescaled(2).unwrap(),
-            12345678901234567890123456789012i128
-        );
-        assert!(PgNumeric::NaN.to_i128_rescaled(0).is_err());
+        assert_eq!(PgNumeric::from_i64(-42).to_string(), "-42");
     }
 }

@@ -11,12 +11,25 @@ from typing import Any, Self
 lazy import fcntl
 
 lazy from testcontainers.community.postgres import PostgresContainer
-lazy from testcontainers.core.config import testcontainers_config
 
 from pgdorm.typing import PoolMode
 
 PG18_IMAGE = "postgres:18-alpine"
 PG19_IMAGE = "postgres:19-alpine"
+_TESTING_EXTRA_HINT = 'Install optional testing dependencies: uv add --dev "pgdorm[testing]"'
+
+
+def _load_testcontainers() -> tuple[type[PostgresContainer], str]:
+    try:
+        from testcontainers.community.postgres import (  # noqa: PLC0415
+            PostgresContainer as ContainerCls,
+        )
+        from testcontainers.core.config import testcontainers_config  # noqa: PLC0415
+    except ModuleNotFoundError as exc:
+        raise ImportError(
+            f"`postgres_container()` requires `testcontainers`. {_TESTING_EXTRA_HINT}"
+        ) from exc
+    return ContainerCls, str(testcontainers_config.hub_image_name_prefix)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -67,8 +80,10 @@ class _LazyPostgresContainer:
         command: str | None,
         port: int = 5432,
     ) -> None:
+        container_cls, prefix = _load_testcontainers()
+        self._container_cls = container_cls
         self._raw_image = image
-        self.image = testcontainers_config.hub_image_name_prefix + image
+        self.image = prefix + image
         self.username = username
         self.password = password
         self.dbname = dbname
@@ -80,7 +95,7 @@ class _LazyPostgresContainer:
 
     def _materialize(self) -> PostgresContainer:
         if self._inner is None:
-            ctr = PostgresContainer(
+            ctr = self._container_cls(
                 image=self._raw_image,
                 username=self.username,
                 password=self.password,
@@ -117,7 +132,7 @@ class _LazyPostgresContainer:
         if name.startswith("__") and name.endswith("__"):
             raise AttributeError(name)
         if self._inner is None and (name.startswith("with_") or name == "waiting_for"):
-            if not hasattr(PostgresContainer, name):
+            if not hasattr(self._container_cls, name):
                 raise AttributeError(name)
 
             def _defer(

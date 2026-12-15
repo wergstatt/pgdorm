@@ -36,10 +36,31 @@ pub const MIN_POSTGRES_VERSION: u32 = 180_000;
 /// PostgreSQL 19.0 `server_version_num`.
 pub const POSTGRES_19_VERSION: u32 = 190_000;
 
+/// Format PostgreSQL's `server_version_num` integer into a human-readable version string
+/// (e.g. `170_004` -> `"17.4"`, `180_003` -> `"18.3"`, `90_624` -> `"9.6.24"`).
+pub fn format_pg_version(version_num: u32) -> String {
+    if version_num >= 100_000 {
+        format!("{}.{}", version_num / 10_000, version_num % 10_000)
+    } else {
+        format!(
+            "{}.{}.{}",
+            version_num / 10_000,
+            (version_num / 100) % 100,
+            version_num % 100
+        )
+    }
+}
+
 /// Errors raised during IR construction, numeric conversion, or server capability validation.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum IrError {
-    #[error("pgdorm requires PostgreSQL 18+ (server_version_num >= {MIN_POSTGRES_VERSION}), connected to {actual}")]
+    #[error(
+        "pgdorm requires PostgreSQL 18+ (server_version_num >= {MIN_POSTGRES_VERSION}), \
+         connected to PostgreSQL {ver} (server_version_num={actual}). \
+         Start a local PostgreSQL 19 container with: \
+         docker run --rm -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:19-alpine",
+        ver = format_pg_version(*actual)
+    )]
     UnsupportedServerVersion { actual: u32 },
 
     #[error("invalid NUMERIC '{raw}': {reason}")]
@@ -50,12 +71,6 @@ pub enum IrError {
 
     #[error("NUMERIC weight {weight} out of range")]
     NumericWeightOutOfRange { weight: i64 },
-
-    #[error("Arrow Decimal128 cannot represent non-finite NUMERIC {value}")]
-    NonFiniteNumeric { value: String },
-
-    #[error("NUMERIC {value} overflows Arrow Decimal128 at scale {scale}")]
-    NumericOverflow { value: String, scale: u32 },
 
     #[error("invalid DDL expression: {reason}")]
     InvalidDdlExpression { reason: String },
@@ -126,7 +141,12 @@ mod tests {
 
     #[test]
     fn enforces_pg18_minimum() {
-        assert!(PgCapabilities::from_version_num(170_005).is_err());
+        let err = PgCapabilities::from_version_num(170_005).unwrap_err();
+        let rendered = err.to_string();
+        assert!(rendered.contains("PostgreSQL 17.5"));
+        assert!(rendered.contains("server_version_num=170005"));
+        assert!(rendered.contains("postgres:19-alpine"));
+        assert_eq!(format_pg_version(90_624), "9.6.24");
         let pg18 = PgCapabilities::from_version_num(180_000).unwrap();
         assert!(!pg18.is_pg19_or_newer());
         let pg19 = PgCapabilities::from_version_num(190_000).unwrap();
@@ -142,10 +162,6 @@ mod tests {
         assert!(matches!(
             "1.2.3".parse::<PgNumeric>(),
             Err(IrError::InvalidNumeric { .. })
-        ));
-        assert!(matches!(
-            PgNumeric::NaN.to_i128_rescaled(0),
-            Err(IrError::NonFiniteNumeric { .. })
         ));
     }
 }
