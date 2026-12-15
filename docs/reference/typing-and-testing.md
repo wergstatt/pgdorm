@@ -10,6 +10,26 @@ For usage guides, see [Testing Your App](../story/20_testing_your_app.md) and [L
 
 These symbols are exported exclusively from `pgdorm.typing` for static type checking and generic library code.
 
+### `AliasedExpr` {#AliasedExpr}
+
+<!-- dorm:sig pgdorm.typing:AliasedExpr -->
+```python title="signature"
+class AliasedExpr[T = PgValue](NamedExpr[T]): ...
+```
+<!-- /dorm:sig -->
+
+Typed expression bound to an explicit SQL `AS <alias>` output column name via `.alias(...)`; usable as a typed subscript key on `Cte[expr]` / `LateralSubquery[expr]` and in `.order_by(expr.asc())`.
+
+### `BoundCol` {#BoundCol}
+
+<!-- dorm:sig pgdorm.typing:BoundCol -->
+```python title="signature"
+class BoundCol[OwnerT: Table, T = PgValue](Col[T]): ...
+```
+<!-- /dorm:sig -->
+
+Column descriptor parameterized by both its owning `Table` subclass (`OwnerT`) and value type (`T`), enabling overloaded table-typed lookups such as `pool.get(Guest.public_id, badge)` and `pool.update(patch, key, by=Guest.email)`.
+
 ### `ColBase` {#ColBase}
 
 <!-- dorm:sig pgdorm.typing:ColBase -->
@@ -148,6 +168,16 @@ type JsonScalar = bool | int | float | str | None
 
 JSON scalar leaf type used in `JsonValue` and `JsonObject`.
 
+### `NamedExpr` {#NamedExpr}
+
+<!-- dorm:sig pgdorm.typing:NamedExpr -->
+```python title="signature"
+class NamedExpr[T = PgValue](Expr[T], NamedExprBase): ...
+```
+<!-- /dorm:sig -->
+
+Expression carrying a statically known SQL output column name (produced by `.alias(...)`, `cte[key]`, `lateral[key]`, `unnest.col(...)`, or recursive CTE metadata properties `.search_col` / `.cycle_flag` / `.cycle_path`).
+
 ### `ParamRefBase` {#ParamRefBase}
 
 <!-- dorm:sig pgdorm.typing:ParamRefBase -->
@@ -176,6 +206,21 @@ type PgScalar = (
 
 Union of scalar Python types natively encoded/decoded by `pgdorm-wire`.
 
+### `PolicyCmd` {#PolicyCmd}
+
+<!-- dorm:sig pgdorm.migrate:PolicyCmd -->
+```python title="signature"
+class PolicyCmd(StrEnum):
+    ALL = "ALL"
+    SELECT = "SELECT"
+    INSERT = "INSERT"
+    UPDATE = "UPDATE"
+    DELETE = "DELETE"
+```
+<!-- /dorm:sig -->
+
+Strict `StrEnum` command scope (`ALL`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`) for `pgm.CreatePolicy(..., cmd=...)`.
+
 ### `QueryRow` {#QueryRow}
 
 <!-- dorm:sig pgdorm.typing:QueryRow -->
@@ -185,6 +230,16 @@ type QueryRow = Table | TypeTable | ResultRow
 <!-- /dorm:sig -->
 
 Row shape returned by `Select[T]` and `RETURNING` projections.
+
+### `ReadPipeline` {#ReadPipeline}
+
+<!-- dorm:sig pgdorm.typing:ReadPipeline -->
+```python title="signature"
+class ReadPipeline: ...
+```
+<!-- /dorm:sig -->
+
+Read-only 1-RTT wire pipeline returned by `ReadPool.pipeline()` and `ReadTransaction.pipeline()`. Statically restricts queued operations to read queries (`add`, `get`, `exists`, `scalar`, `scalar_or_none`).
 
 ### `RowLockMode` {#RowLockMode}
 
@@ -199,6 +254,17 @@ class RowLockMode(StrEnum):
 <!-- /dorm:sig -->
 
 Row-level locking mode accepted by `Select.for_update(...)` / `.for_share(...)` (alias for `LockMode`).
+
+### `Setting` {#Setting}
+
+<!-- dorm:sig pgdorm.typing:Setting -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Setting[T = PgValue](SettingBase): ...
+```
+<!-- /dorm:sig -->
+
+Typed PostgreSQL GUC setting descriptor returned by `pg.setting(name, value_type)`. Provides `.current(...)` for typed `current_setting(...)` expressions and `.encode(val)` for `local_settings={SETTING: val}` bindings.
 
 ### `Statement` {#Statement}
 
@@ -278,7 +344,17 @@ PG18_IMAGE = "postgres:18-alpine"
 Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
-Default Docker image tag used by `postgres_container(...)`.
+Default Docker image tag (`postgres:18-alpine`) used by `postgres_container(...)`.
+
+### `PG19_IMAGE` {#PG19_IMAGE}
+
+<!-- dorm:sig pgdorm.testing:PG19_IMAGE -->
+```python title="signature"
+PG19_IMAGE = "postgres:19-alpine"
+```
+<!-- /dorm:sig -->
+
+Next-major Docker image tag (`postgres:19-alpine`) accepted by `postgres_container(image=PG19_IMAGE)` and `make_db_fixtures(..., image=PG19_IMAGE)`.
 
 ### `PgContainerInfo` {#PgContainerInfo}
 
@@ -521,6 +597,21 @@ Used in: [Moby's Test Lab](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Compile `stmt` without a database connection and assert exact canonical SQL plus optional `param_types`, `cacheable`, and `requires_pg19` metadata.
+
+### `assert_sql_cov` {#assert_sql_cov}
+
+<!-- dorm:sig pgdorm.testing:assert_sql_cov -->
+```python title="signature"
+def assert_sql_cov(
+    report: SqlCoverageReport,
+    *,
+    fail_under: float = 100.0,
+    allow_unprobeable: bool = False,
+) -> None: ...
+```
+<!-- /dorm:sig -->
+
+Assert that a `SqlCoverageReport` meets `fail_under` branch coverage with no unacknowledged unprobeable queries, formatting missed branch diagnostics on failure.
 
 ### `compile_query` {#compile_query}
 

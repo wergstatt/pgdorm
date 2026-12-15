@@ -206,8 +206,9 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
 
 - `pg.sum(Charge.amount).filter(Charge.kind == ChargeKind.PEANUT_BAR)` compiles to PostgreSQL's crisp SQL-standard `sum(charge.amount) FILTER (WHERE charge.kind = $1)` — no ugly `sum(CASE WHEN ...)` boilerplate.
 - `.group_by(pg.rollup(Dormitory.city))` computes per-city rows **plus** the `ALL CITIES` grand total in a single scan. `pg.grouping(Dormitory.city)` returns `1` on the rollup subtotal row and `0` on real cities, so you never confuse a grand total with a `NULL` city!
-- In the second query, `pg.row_number().over(partition_by=[Dormitory.city], ...)` ranks charges within each city, while `pg.sum(Charge.amount).over(..., frame=pg.rows_between(pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW))` maintains a running city total.
-- Wrapping the window query in `pg.cte("ranked_charges", ...)` + `.where(ranked_charges.col("rn", int) == 1)` keeps only the top charge per city using standard PostgreSQL CTE syntax with full static typing.
+- In the second query, `pg.row_number().over(partition_by=Dormitory.city, ...)` ranks charges within each city, while `pg.sum(Charge.amount).over(..., frame=pg.rows_between(pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW))` maintains a running city total.
+- Wrapping the window query in `pg.cte("ranked_charges", ...)` + `.where(ranked_charges[rn] == 1)` keeps only the top charge per city using standard PostgreSQL CTE syntax with full static typing.
+- In the third query, `pg.subquery(pg.select(Charge).columns(pg.avg(Charge.amount)))` embeds a typed scalar subquery in the `WHERE` predicate — all three queries run together in 1 RTT.
 
 Look at the actual `ROLLUP` SQL PostgreSQL received:
 
@@ -226,7 +227,7 @@ ORDER BY is_total ASC, dormitory.city ASC NULLS LAST;
 > [!TIP]
 > **🦀 Ferris' basement: Filtering window functions cleanly on PostgreSQL**
 >
-> SQL evaluates `WHERE` *before* window functions (`row_number()`, `rank()`, `lag()`), so you can't write `WHERE row_number() OVER (...) = 1` directly in PostgreSQL. Wrapping the window query in `pg.cte(...)` and filtering the outer `SELECT` with `.where(ranked_charges.col("rn", int) == 1)` matches PostgreSQL's native execution model cleanly with typed column references.
+> SQL evaluates `WHERE` *before* window functions (`row_number()`, `rank()`, `lag()`), so you can't write `WHERE row_number() OVER (...) = 1` directly in PostgreSQL. Wrapping the window query in `pg.cte(...)` and filtering the outer `SELECT` with `.where(ranked_charges[rn] == 1)` matches PostgreSQL's native execution model cleanly with typed column references.
 
 ## What PostgreSQL actually received
 
@@ -271,7 +272,7 @@ ORDER BY city ASC;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Change `.where(ranked_charges.col("rn", int) == 1)` in `run_revenue_reports` to `<= 2` and watch how the running total column (`running`) accumulates across both charges in each city.
+> Change `.where(ranked_charges[rn] == 1)` in `run_revenue_reports` to `<= 2` and watch how the running total column (`running`) accumulates across both charges in each city.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/analytics/test_rollup_and_grouping.py`](../../tests/integration/analytics/test_rollup_and_grouping.py) · [`tests/integration/analytics/test_windows_and_qualify.py`](../../tests/integration/analytics/test_windows_and_qualify.py) (live PostgreSQL test suites & snapshots)

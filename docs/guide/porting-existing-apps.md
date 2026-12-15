@@ -78,7 +78,7 @@ async def load_guests_with_reviews(pool: pg.Pool) -> list[GuestWithReviews]:
 
 Adopt an existing database schema-by-schema so legacy services keep running untouched while new services build cleanly on `pgdorm`:
 
-1. **Isolate owned schemas**: place new `pgdorm` tables in a dedicated schema (for example `schema="billing"`), pass `schemas=("billing",)` to `pgm.MigrationApp`, and declare any legacy tables referenced by foreign keys as `read_only=True` stubs (see [Adopting Existing Databases](../assimilation/index.md)).
+1. **Isolate owned schemas**: place new `pgdorm` tables in a dedicated schema (for example `schema="billing"`), pass `schemas=("billing",)` to `pgm.MigrationApp`, and declare any legacy tables you read or join against as `read_only=True` stubs paired with indexed logical ID columns and `.join(LegacyTable, on=...)` (see [Adopting Existing Databases](../assimilation/index.md)).
 2. **Port application code incrementally**: switch endpoints and workers over to `pgdorm` (see [Coming From Another ORM?](coming-from-other-orms.md) for QuerySet/Session translations).
 3. **Retire legacy migration ownership**:
    - Keep `ignore_tables=("alembic_version",)` or `("django_migrations",)` in `pgm.MigrationPolicy(ignore_tables=...)`.

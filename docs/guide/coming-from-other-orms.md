@@ -39,7 +39,7 @@ Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? R
 | Multiple sequential `await`s | `pool.pipeline()` (reads) or `tx.pipeline(commit=True)` + `pg.currval()` (1 RTT) | [Ch. 10](../story/10_pipelining_prepared_stream.md) |
 | Server-side `json_agg` / fast JSON APIs | `await pool.json(q, mode="server")` (or `mode="wire"`) | [Ch. 18](../story/18_web_api_and_telemetry.md), [Runtime Reference](../reference/runtime-and-pool.md) |
 | Alembic autogenerate | `pgdorm.migrate` (`plan_migration`, `sync_schema`, `check_drift`) | [Ch. 19](../story/19_online_migrations.md) |
-| Existing DB adoption | `schemas=` + `read_only=True` FK stubs + `baseline_schema` | [Adopting Existing Databases](../assimilation/index.md) |
+| Existing DB adoption | `schemas=` + `read_only=True` stubs + logical `on=` joins + `baseline_schema` | [Adopting Existing Databases](../assimilation/index.md) |
 | `BaseModel` Create/Patch DTOs | `pg.Create[T]` and `pg.Patch[T]` | [Ch. 18](../story/18_web_api_and_telemetry.md) |
 
 ## Application-Code Translation: Django & SQLAlchemy 2
@@ -92,7 +92,7 @@ Most ORMs stop at `INNER` / `LEFT` joins and force you into `DISTINCT` band-aids
 
 ### Adopting Existing Databases
 
-- [Adopting Existing Databases](../assimilation/index.md) — incremental adoption with `schemas=`, `read_only=True` FK stubs, and `pgm.baseline_schema(...)`.
+- [Adopting Existing Databases](../assimilation/index.md) — incremental adoption with `schemas=`, `read_only=True` stubs + indexed logical joins, and `pgm.baseline_schema(...)`.
 
 ## House rules that will surprise you (in a good way)
 

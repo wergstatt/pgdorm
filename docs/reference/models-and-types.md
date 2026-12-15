@@ -949,3 +949,16 @@ class ServerDefault:
 
 Typed marker for a PostgreSQL server-side column default expression.
 
+## Session Settings
+
+### `setting` {#setting}
+
+<!-- dorm:sig pgdorm:setting -->
+```python title="signature"
+def setting[T: SettingValue](name: str, value_type: type[T]) -> Setting[T]: ...
+```
+<!-- /dorm:sig -->
+
+Declares a typed PostgreSQL GUC descriptor (`Setting[T]`) for RLS policies (`SETTING.current()`) and transaction-scoped `local_settings={SETTING: value}` bindings.
+
+

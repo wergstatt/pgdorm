@@ -74,8 +74,8 @@ async def relational_review_tags(pool: pg.Pool) -> None:
 
 ## 3. Correlated `LATERAL`, Window CTEs, and `.pipe()`
 
-- `pg.lateral(..., alias=...)` + `Select.join_lateral(..., kind=pg.enums.LateralJoinKind.LEFT)` expresses correlated top-K subqueries with typed `.col(name, py_type)` references.
-- Wrapping `pg.row_number().over(...)` in `pg.cte(...)` and filtering `ranked.col("rn", int) == 1` picks the top review per guest cleanly in 1 RTT.
+- `pg.lateral(..., alias=...)` + `Select.join_lateral(..., kind=pg.enums.LateralJoinKind.LEFT)` expresses correlated top-K subqueries with typed subscript column references (`top_note[GuestReview.title]`, `top_note[GuestReview.score]`).
+- Wrapping `pg.row_number().over(...)` in `pg.cte(...)` and filtering `ranked[rn] == 1` picks the top review per guest cleanly in 1 RTT.
 - `Select.pipe(fn)` composes reusable query filters without subclassing.
 
 <!-- dorm:code fts_jsonpath_and_dml#lateral_cte_and_pipe -->

@@ -117,22 +117,6 @@ Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_m
 
 Wraps a Python value as a bound SQL expression parameter.
 
-### `col_ref` {#col_ref}
-
-<!-- dorm:sig pgdorm:col_ref -->
-```python title="signature"
-@overload
-def col_ref[R: PgValue](name: str, *, table: str | None = None, returns: type[R]) -> Expr[R]: ...
-
-@overload
-def col_ref(name: str, *, table: str | None = None, returns: None = None) -> Expr[PgValue]: ...
-```
-
-Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
-<!-- /dorm:sig -->
-
-Constructs an explicit column reference expression (e.g., referencing a CTE or lateral alias column by name).
-
 ### `func` {#func}
 
 <!-- dorm:sig pgdorm:func -->
@@ -909,13 +893,3 @@ def json_object(**fields: ExprArg) -> Expr[JsonObject]: ...
 <!-- /dorm:sig -->
 
 Emits SQL/JSON `json_build_object(k1, v1, ...)` from keyword pairs.
-
-### `scalar` {#scalar}
-
-<!-- dorm:sig pgdorm:scalar -->
-```python title="signature"
-def scalar[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> ScalarExpr[PgValue]: ...
-```
-<!-- /dorm:sig -->
-
-Wrap a single-column `Select` query as a typed scalar subquery expression.
