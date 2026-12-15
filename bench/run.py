@@ -25,7 +25,7 @@ from bench.dataset import SCALES
 from bench.metrics import ensure_release_pgdorm, has_hw_counters
 from bench.server_counters import ServerInstructionReader
 from bench.worker import ALL_SCENARIOS
-from pgdorm.testing import postgres_container
+from pgdorm.testing import PG19_IMAGE, postgres_container
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = REPO_ROOT / "bench" / "results.json"
@@ -310,6 +310,7 @@ def _run_cli(
         )
     else:
         with postgres_container(
+            image=PG19_IMAGE,
             password="pgdorm_bench_password",
             command=(
                 "postgres -c shared_preload_libraries=pg_stat_statements "

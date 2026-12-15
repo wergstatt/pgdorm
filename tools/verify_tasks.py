@@ -27,7 +27,6 @@ TY_TARGETS: tuple[str, ...] = (
     "bench/adapters/pgdorm_adapter.py",
     "bench/adapters/stay_pgdorm.py",
     "bench/adapters/workflow_pgdorm.py",
-    "bench/orm_benchmarks/pgdorm_bench.py",
 )
 
 TOOL_TESTS: tuple[str, ...] = (

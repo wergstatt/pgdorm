@@ -22,7 +22,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Multi-Statement Transaction](pipeline-tx.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="pipeline_tx">pgdorm 2.5× faster · 1.97 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="pipeline_tx">pgdorm 3.0× faster · 1.85 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Multi-Statement Transaction benchmark chart](../assets/art/diagrams/bench-pipeline-tx.svg)
@@ -38,7 +38,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Bulk Insert & Plan Hygiene](bulk-insert.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="bulk_insert">pgdorm 2.6× faster · 16.3 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="bulk_insert">pgdorm 2.5× faster · 16.6 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Bulk Insert & Plan Hygiene benchmark chart](../assets/art/diagrams/bench-bulk-insert.svg)
@@ -54,7 +54,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Bulk OLTP Read & Slotted Memory](bulk-read-oltp.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="bulk_read_oltp">pgdorm 2.7× faster · 7.12 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="bulk_read_oltp">pgdorm 2.5× faster · 7.08 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Bulk OLTP Read & Slotted Memory benchmark chart](../assets/art/diagrams/bench-oltp-read.svg)
@@ -78,7 +78,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Parent + Children Graph Load](split-load.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="split_load">pgdorm 2.4× faster · 5.85 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="split_load">pgdorm 2.0× faster · 6.77 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Parent + Children Graph Load benchmark chart](../assets/art/diagrams/bench-split-load.svg)
@@ -94,7 +94,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Deep Multi-Join Stay Graph](deep-join-graph.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="deep_join_graph">pgdorm 2.0× faster · 6.97 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="deep_join_graph">pgdorm 2.2× faster · 6.19 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Deep Multi-Join Stay Graph benchmark chart](../assets/art/diagrams/bench-deep-join-graph.svg)
@@ -110,7 +110,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [API JSON Endpoint](api-json.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="api_json">pgdorm 2.5× faster · 3.42 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="api_json">pgdorm 2.7× faster · 2.89 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![API JSON Endpoint benchmark chart](../assets/art/diagrams/bench-api-json.svg)
@@ -126,7 +126,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Nested Parent + Children JSON API](nested-json-api.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="nested_json_api">pgdorm 5.2× faster · 3.05 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="nested_json_api">pgdorm 2.0× faster · 7.96 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Nested Parent + Children JSON API benchmark chart](../assets/art/diagrams/bench-nested-json.svg)
@@ -150,7 +150,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Nightly Feed Merge](staging-merge.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="staging_merge">pgdorm 2.3× faster · 19.3 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="staging_merge">pgdorm 2.5× faster · 18.6 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Nightly Feed Merge benchmark chart](../assets/art/diagrams/bench-staging-merge.svg)
@@ -166,7 +166,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Multi-Tenant RLS Request](rls-tenant-query.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="rls_tenant_query">pgdorm 3.1× faster · 2.19 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="rls_tenant_query">pgdorm 3.8× faster · 1.80 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Multi-Tenant RLS Request benchmark chart](../assets/art/diagrams/bench-rls-tenant.svg)
@@ -190,7 +190,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Check-In & Billing Workflow](workflow-checkin.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="workflow_checkin">pgdorm 3.2× faster · 3.61 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="workflow_checkin">pgdorm 3.9× faster · 2.89 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Check-In & Billing Workflow benchmark chart](../assets/art/diagrams/bench-workflow-checkin.svg)
@@ -206,7 +206,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Sequential Chain Escalation](workflow-escalation.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="workflow_escalation">pgdorm 1.2× faster · 8.63 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="workflow_escalation">pgdorm 1.4× faster · 7.54 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Sequential Chain Escalation benchmark chart](../assets/art/diagrams/bench-workflow-escalation.svg)
@@ -230,7 +230,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Single-Row Ad-Hoc Point Lookup](point-lookup.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--warn" data-bench-pill="point_lookup">Django ORM 1.2× faster · pgdorm 1.78 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="point_lookup">pgdorm 1.0× faster · 1.39 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Single-Row Ad-Hoc Point Lookup benchmark chart](../assets/art/diagrams/bench-point-lookup.svg)
@@ -246,7 +246,7 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ### [Repeated-PK Service Lookups](identity-map-read.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--warn" data-bench-pill="identity_map_read">SQLAlchemy 2 2.9× faster · pgdorm 114 ms</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--warn" data-bench-pill="identity_map_read">SQLModel 2.7× faster · pgdorm 106 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Repeated-PK Service Lookups benchmark chart](../assets/art/diagrams/bench-identity-map.svg)
@@ -280,36 +280,18 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ---
 
-## External Suite
+## Install Footprint
 
-Independent upstream throughput (`rows/sec`, higher is better) and transitive install footprint (`MiB`, lower is better) — kept separate from the duration/RTT/instruction toggle above.
+Transitive wheel download and on-disk install footprint (`MiB`, lower is better) — kept separate from the runtime duration/RTT/instruction toggle above.
 
 <div class="dorm-mosaic" markdown="1">
-<!-- dorm:bench-orm-tile -->
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">External Suite · 33 Workloads</div>
-
-### [External ORM Benchmarks (11 Ops × 3 Models)](orm-benchmarks.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Higher rows/s is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 107k rows/s</span><span class="dorm-pill dorm-pill--muted">Best peer (SQLAlchemy 2 (async)): 17.7k</span></div>
-
-<div class="dorm-tile__chart" markdown="1">
-![tortoise/orm-benchmarks overall geometric mean rows/sec chart](../assets/art/diagrams/bench-orm-benchmarks.svg)
-</div>
-
-<p class="dorm-tile__blurb" markdown="span">Runs the verbatim upstream `tortoise/orm-benchmarks` suite alongside `pgdorm` on PostgreSQL — measuring throughput in rows/sec (higher is better) across 33 CRUD workloads.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Open 4 breakdown charts &amp; raw tables →</div>
-</article>
-<!-- /dorm:bench-orm-tile -->
-
 <!-- dorm:bench-footprint-tile -->
 <article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">External Suite · Dependency Hygiene</div>
+<div class="dorm-tile__kicker">Install Footprint · Dependency Hygiene</div>
 
 ### [Package & Wheel Footprint (4 ORMs)](package-footprint.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Lower MiB is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 2.12 MiB wheel · 4.59 MiB unpacked</span><span class="dorm-pill dorm-pill--muted">Smallest wheel: pgdorm (2.12 MiB)</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Lower MiB is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 2.48 MiB wheel · 5.51 MiB unpacked</span><span class="dorm-pill dorm-pill--muted">Smallest wheel: pgdorm (2.48 MiB)</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Package and wheel download footprint across 4 Python ORMs](../assets/art/diagrams/bench-footprint-wheel.svg)
@@ -330,7 +312,7 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 
 1. **Interactive Total Duration (`Client CPU + PG Server + RTTs × latency`)** — use the sticky toggle above to switch between **Total Duration** at **Localhost (`0 ms`)**, **One-Zone (`1 ms/RTT`)**, and **Remote (`10 ms/RTT`)**, or flip directly to raw **Hardware Instructions** and **Wire Round-Trips**. Every bar uses three distinct shadings (**solid** = Client CPU, **45° hatch** = PG Server, **dotted** = Network) and reveals exact numbers on hover or keyboard focus.
 2. **Exact wire round trips (RTTs) & bytes** — counted objectively off the PostgreSQL v3 TCP stream by a local proxy (`bench/proxy.py`) as **network turnarounds** (each client→server write burst that begins after server bytes have arrived, post-startup). We never inject fake sleep delays during measurement: the `0 / 1 / 10 ms` latency toggle multiplies measured RTTs against clean Client CPU + PG Server execution times so the network crossover stays exact.
-3. **Client CPU instructions retired** — read unprivileged on macOS via `proc_pid_rusage(RUSAGE_INFO_V6)` (capturing **both** Python bytecode and native Rust/C extensions: `pgdorm-wire`, `asyncpg`, `psycopg_c`, SQLAlchemy Cython, Pydantic core). On Linux, `bench/metrics.py` falls back to `time.process_time_ns()`. Instruction counts show low-single-digit IQR jitter (~1–2% on bulk workloads, up to <!-- dorm:benchval meta.pipeline_iqr_max_pct -->2.2%<!-- /dorm:benchval --> on the 4-row checkout).
+3. **Client CPU instructions retired** — read unprivileged on macOS via `proc_pid_rusage(RUSAGE_INFO_V6)` (capturing **both** Python bytecode and native Rust/C extensions: `pgdorm-wire`, `asyncpg`, `psycopg_c`, SQLAlchemy Cython, Pydantic core). On Linux, `bench/metrics.py` falls back to `time.process_time_ns()`. Instruction counts show low-single-digit IQR jitter (~1–2% on bulk workloads, up to <!-- dorm:benchval meta.pipeline_iqr_max_pct -->3.8%<!-- /dorm:benchval --> on the 4-row checkout).
 4. **PostgreSQL server execution time (`Server ms`)** — measured via `pg_stat_statements.total_exec_time` (`WHERE toplevel`, avoiding nested `COPY (SELECT ...)` double-counting) outside client CPU/time brackets so work moved onto PostgreSQL (`UNNEST`, `MERGE`, `ANALYZE`) stays visible alongside client CPU.
 5. **Memory in a strictly separate pass** — `tracemalloc` slows Python allocations ~3×, so retained Python heap (`Heap/row`) and peak Python heap (`Peak Py`) are always measured separately from CPU/time. (Note: `tracemalloc` measures Python heap only; native Rust/C buffers live outside it.)
 6. **SQL shape stability** — counted directly from `Parse` (`P`) and `Query` (`Q`) wire frames across 5 varying batch sizes and 5 varying `IN` / `= ANY($1)` list lengths.
@@ -346,10 +328,10 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 
 <!-- dorm:bench meta -->
 - **Machine:** Apple M1 Pro (8 cores · 32 GiB RAM) · Darwin 25.6.0 (arm64)
-- **Runtime:** Python `3.15.2` · PostgreSQL `18.7` · Hardware counters: macOS `proc_pid_rusage` (`ri_instructions` / `ri_cycles` / `ri_phys_footprint`) (client + PostgreSQL server)
+- **Runtime:** Python `3.15.2` · PostgreSQL `19.0` · Hardware counters: macOS `proc_pid_rusage` (`ri_instructions` / `ri_cycles` / `ri_phys_footprint`) (client + PostgreSQL server)
 - **Scale (`full`):** 5,000 OLTP/bulk · 2,000 JSON · 200×10 split/nested · 1,000u+1,000i merge · 20×25 RLS · warmup=2, repeats=7 (medians)
-- **Libraries:** **pgdorm** `0.96.0` (pgdorm-wire (Rust)) · **SQLAlchemy 2** `2.1.9` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.3` (psycopg3)
-- **Snapshot:** `2026-12-06T15:49:31+00:00` · rev `pylynzoozsvs/b90d919601ad`
+- **Libraries:** **pgdorm** `0.116.0` (pgdorm-wire (Rust)) · **SQLAlchemy 2** `2.1.9` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.3` (psycopg3)
+- **Snapshot:** `2026-12-15T19:35:30+00:00` · rev `mxlxpykoytsw/99ac6fa7b017`
 <!-- /dorm:bench -->
 
 ---

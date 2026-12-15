@@ -195,7 +195,7 @@ def chart_files(data: FootprintSnapshot | Mapping[str, Any] | None = None) -> di
         DIAGRAMS_DIR / "bench-footprint-wheel.svg": render_single_chart(
             ChartSpec(
                 aria_label=(
-                    "Compressed wheel download footprint across 8 Python ORMs "
+                    "Compressed wheel download footprint across 4 Python ORMs "
                     "(MiB, lower is better): "
                     f"pgdorm {_fmt_mib(pg.total_wheel_bytes)} required install "
                     "(ORM with built-in driver)"
@@ -213,7 +213,7 @@ def chart_files(data: FootprintSnapshot | Mapping[str, Any] | None = None) -> di
         DIAGRAMS_DIR / "bench-footprint-unpacked.svg": render_single_chart(
             ChartSpec(
                 aria_label=(
-                    "Unpacked on-disk install footprint across 8 Python ORMs "
+                    "Unpacked on-disk install footprint across 4 Python ORMs "
                     "(MiB, lower is better): "
                     f"pgdorm {_fmt_mib(pg.total_unpacked_bytes)} total"
                 ),
@@ -256,7 +256,7 @@ def render_tile(src: Path) -> str:
     return "\n".join(
         [
             '<article class="dorm-tile" markdown="1">',
-            '<div class="dorm-tile__kicker">External Suite · Dependency Hygiene</div>',
+            '<div class="dorm-tile__kicker">Install Footprint · Dependency Hygiene</div>',
             "",
             f"### [Package & Wheel Footprint (4 ORMs)]({detail_href}){{ .dorm-tile__link }}",
             "",

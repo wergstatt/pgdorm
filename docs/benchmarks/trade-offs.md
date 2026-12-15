@@ -17,10 +17,10 @@ When multiple layered service helpers inside one request transaction call `get_b
 
 ![Single-row ad-hoc point lookups total CPU instructions chart](../assets/art/diagrams/bench-point-lookup.svg)
 
-When building fresh ad-hoc queries for tiny 1–4 row operations on a 0 ms localhost link, compiling a fresh Python AST across PyO3 into Rust IR + SQL + ShapeHash costs more client CPU than ultra-lightweight single-table ORMs:
+When building fresh ad-hoc queries for tiny 1–4 row operations on a 0 ms localhost link, compiling a fresh Python AST across PyO3 into Rust IR + SQL + ShapeHash plus async Tokio scheduling adds measurable overhead compared to thin synchronous drivers:
 
-- On [Workload 10 · Point Lookups](point-lookup.md), lightweight peers match or beat un-prepared `pgdorm` on client CPU; pre-compiling once with `pg.prepare()` cuts `pgdorm`'s CPU roughly in half.
-- On [Workload 1 · Multi-Stmt Tx](pipeline-tx.md), ad-hoc `pgdorm` retires more client instructions (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->4.3M<!-- /dorm:benchval -->`) than Django (`<!-- dorm:benchval pipeline_tx.django.instr -->2.4M<!-- /dorm:benchval -->`), while `pg.prepare()` drops `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->2.7M<!-- /dorm:benchval -->`** in **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT** vs `<!-- dorm:benchval pipeline_tx.peers.rtts_range -->4<!-- /dorm:benchval -->` RTTs.
+- On [Workload 10 · Point Lookups](point-lookup.md), Django ORM over synchronous `psycopg` edges out `pgdorm` on 0 ms localhost wall time; pre-compiling once with `pg.prepare()` drops `pgdorm`'s client CPU from `590k` to `365k` instructions.
+- On [Workload 1 · Multi-Stmt Tx](pipeline-tx.md), ad-hoc `pgdorm` retires slightly more client instructions (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->2.7M<!-- /dorm:benchval -->`) than Django (`<!-- dorm:benchval pipeline_tx.django.instr -->2.5M<!-- /dorm:benchval -->`), while `pg.prepare()` drops `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->993k<!-- /dorm:benchval -->`** in **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT** vs `<!-- dorm:benchval pipeline_tx.peers.rtts_range -->4<!-- /dorm:benchval -->` RTTs.
 
 ## 3. Server-side JSONB offloading ([Workload 8 · Nested JSON API](nested-json-api.md))
 
@@ -35,5 +35,5 @@ Several peers already achieve `1` insert SQL shape across varied batch sizes via
 
 | Previous | Next |
 | :--- | ---: |
-| [← 11 · Identity Map Reads](identity-map-read.md) | [External ORM Suite (A–K) →](orm-benchmarks.md) |
+| [← 11 · Identity Map Reads](identity-map-read.md) | [Package & Wheel Footprint →](package-footprint.md) |
 <!-- /dorm:nav -->

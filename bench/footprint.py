@@ -1,4 +1,4 @@
-"""Measure compressed wheel & unpacked install footprint for all 8 benchmarked ORMs.
+"""Measure compressed wheel & unpacked install footprint for all 4 benchmarked ORMs.
 
 Reads pinned versions, markers, extras, and compressed wheel byte sizes from `uv.lock`,
 measures unpacked on-disk bytes from the active `.venv` (excluding `__pycache__`/`.pyc`),
