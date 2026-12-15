@@ -28,6 +28,7 @@ pytestmark = pytest.mark.unit
 def test_testing_module_all_is_explicit_and_sorted() -> None:
     expected = [
         "PG18_IMAGE",
+        "PG19_IMAGE",
         "PgContainerInfo",
         "SnapshotValue",
         "SqlBranch",
@@ -39,6 +40,7 @@ def test_testing_module_all_is_explicit_and_sorted() -> None:
         "TemplateDatabase",
         "TestDB",
         "assert_compiles",
+        "assert_sql_cov",
         "compile_query",
         "inspect_coverage",
         "isolated_db",
