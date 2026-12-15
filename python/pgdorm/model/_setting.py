@@ -69,8 +69,19 @@ def _encode_setting_value(name: str, value_type: type[object], val: object) -> s
     return str(val)
 
 
+class SettingBase:
+    """Non-generic base for `Setting[T]` so heterogeneous `local_settings` maps avoid `Any`."""
+
+    __slots__ = ()
+    name: str
+    pg_type: str
+
+    def _encode_raw(self, val: object) -> str:
+        raise NotImplementedError  # pragma: no cover
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Setting[T = PgValue]:
+class Setting[T = PgValue](SettingBase):
     """Typed PostgreSQL GUC descriptor for `current_setting(...)` and `local_settings`."""
 
     name: str
@@ -81,9 +92,12 @@ class Setting[T = PgValue]:
         _validate_guc_name(self.name)
         object.__setattr__(self, "pg_type", _resolve_setting_pg_type(self.value_type))
 
+    def _encode_raw(self, val: object) -> str:
+        return _encode_setting_value(self.name, self.value_type, val)
+
     def encode(self, val: T) -> str:
         """Validate and format a typed Python value as a PostgreSQL GUC string."""
-        return _encode_setting_value(self.name, self.value_type, val)
+        return self._encode_raw(val)
 
     @overload
     def current(

@@ -1,13 +1,13 @@
 import inspect
-from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Iterable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import timedelta
 from types import TracebackType
-from typing import Literal, overload
+from typing import Literal, Protocol, overload
 
 from pgdorm._pgdorm import RustExpr, RustPool, RustSession, RustTx
 from pgdorm.enums import IsolationLevel, PoolMode, TableLockMode, _require_opt_enum
-from pgdorm.model import ColBase, Expr, Table, lit
+from pgdorm.model import ColBase, Expr, SettingBase, SettingValue, Table, lit
 from pgdorm.query import (
     Executable,
     compile_lock_table_batch,
@@ -29,6 +29,33 @@ from pgdorm.runtime._executors import (
 from pgdorm.runtime._pipeline import Pipeline
 
 
+class LocalSettings(Protocol):
+    """Covariant mapping view accepting `str` and typed `Setting[T]` GUC keys."""
+
+    def items(self) -> Iterable[tuple[str | SettingBase, SettingValue]]: ...
+
+
+def _normalize_local_settings(
+    local_settings: LocalSettings | None,
+) -> list[tuple[str, str]] | None:
+    if local_settings is None:
+        return None
+    out: list[tuple[str, str]] = []
+    for key, val in local_settings.items():
+        if isinstance(key, SettingBase):
+            out.append((key.name, key._encode_raw(val)))
+        elif isinstance(key, str):
+            if not isinstance(val, str):
+                raise TypeError(
+                    f"local_settings[{key!r}] expects str, got {type(val).__name__}; "
+                    "use pg.setting(name, type) for typed GUC values"
+                )
+            out.append((key, val))
+        else:
+            raise TypeError(f"local_settings key must be str or Setting, got {type(key).__name__}")
+    return out or None
+
+
 class _PipelineContext(AbstractAsyncContextManager[Pipeline]):
     """Slotted async context manager avoiding `@asynccontextmanager` generator overhead."""
 
@@ -42,6 +69,11 @@ class _PipelineContext(AbstractAsyncContextManager[Pipeline]):
     async def __aenter__(self) -> Pipeline:
         if self._owner_tx is not None:
             self._owner_tx._ensure_open()
+            if self._commit and self._owner_tx._savepoint_depth > 0:
+                raise RuntimeError(
+                    "Cannot use pipeline(commit=True) inside an active savepoint(); "
+                    "release or roll back the savepoint first."
+                )
         return self._pipe
 
     async def __aexit__(
@@ -76,7 +108,7 @@ class ReadTransaction(_ReadExecutor):
 class Transaction(_WriteExecutor, ReadTransaction):
     """Read-write transaction with DML, staging, savepoints, on_commit hooks, and pipelines."""
 
-    __slots__ = ("_committed", "_on_commit_callbacks")
+    __slots__ = ("_committed", "_on_commit_callbacks", "_savepoint_depth")
 
     def __init__(
         self,
@@ -88,6 +120,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
         super().__init__(rust_tx, search_path=search_path, pool_mode=pool_mode)
         self._committed = False
         self._on_commit_callbacks: list[Callable[[], object]] = []
+        self._savepoint_depth = 0
 
     def _ensure_open(self) -> None:
         if self._committed:
@@ -126,6 +159,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
         reason: str | None = None,
     ) -> None:
         """Acquire deterministic transaction-scoped table lock(s) with bounded wait (1 RTT)."""
+        self._ensure_open()
         queries = compile_lock_table_batch(
             tables,
             mode=mode,
@@ -169,6 +203,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
     ) -> None:
+        self._ensure_open()
         queries = compile_stage_batch(
             table,
             rows,
@@ -189,8 +224,10 @@ class Transaction(_WriteExecutor, ReadTransaction):
 
     @asynccontextmanager
     async def savepoint(self) -> AsyncGenerator[str]:
+        self._ensure_open()
         mark = len(self._on_commit_callbacks)
         name = await self._rust.savepoint()
+        self._savepoint_depth += 1
         try:
             yield name
         except BaseException:
@@ -199,6 +236,8 @@ class Transaction(_WriteExecutor, ReadTransaction):
             raise
         else:
             await self._rust.release_savepoint(name)
+        finally:
+            self._savepoint_depth -= 1
 
 
 class Connection:
@@ -249,7 +288,7 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
         isolation: IsolationLevel | None,
         read_only: bool,
         deferrable: bool,
-        local_settings: Mapping[str, str] | None,
+        local_settings: LocalSettings | None,
         max_savepoints: int = 64,
     ) -> None:
         _require_opt_enum(isolation, IsolationLevel, param="isolation")
@@ -263,18 +302,19 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
         self._isolation = isolation
         self._read_only = read_only
         self._deferrable = deferrable
-        self._local_settings = local_settings
+        self._local_settings: list[tuple[str, str]] | None = _normalize_local_settings(
+            local_settings
+        )
         self._max_savepoints = max_savepoints
         self._rust_tx: RustTx | None = None
         self._tx: ReadTransaction | None = None
 
     async def __aenter__(self) -> ReadTransaction:
-        settings = list(self._local_settings.items()) if self._local_settings else None
         rust_tx = await self._rust_pool.begin(
             isolation=self._isolation,
             read_only=self._read_only,
             deferrable=self._deferrable,
-            local_settings=settings,
+            local_settings=self._local_settings,
             max_savepoints=self._max_savepoints,
         )
         self._rust_tx = rust_tx

@@ -1,4 +1,5 @@
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+import math
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from types import TracebackType
@@ -16,8 +17,27 @@ from pgdorm.enums import IsolationLevel, PoolMode, _require_enum
 from pgdorm.query import Executable, HydrationTarget, ReadQuery
 from pgdorm.runtime._executors import RowStream, _ReadExecutor
 from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
-from pgdorm.runtime._tx import Connection, ReadTransaction, _TxContext
+from pgdorm.runtime._tx import Connection, LocalSettings, ReadTransaction, _TxContext
 lazy from pgdorm.runtime._trace import PoolStats, TelemetryHook
+
+
+def _require_pos_int(value: int | None, name: str) -> None:
+    if value is None:
+        return
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{name} must be >= 1, got {value!r}")
+
+
+def _require_pos_float(value: float | None, name: str) -> None:
+    if value is None:
+        return
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError(f"{name} must be a finite number > 0, got {value!r}")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -36,8 +56,12 @@ class PoolConfig:
     password: str | Callable[[], str | Awaitable[str]] | None = None
 
     def __post_init__(self) -> None:
-        if self.prepare_threshold <= 0:
-            raise ValueError(f"prepare_threshold must be >= 1, got {self.prepare_threshold}")
+        _require_pos_int(self.prepare_threshold, "prepare_threshold")
+        _require_pos_int(self.max_waiting, "max_waiting")
+        _require_pos_int(self.max_queries, "max_queries")
+        _require_pos_float(self.acquire_timeout, "acquire_timeout")
+        _require_pos_float(self.max_lifetime, "max_lifetime")
+        _require_pos_float(self.idle_timeout, "idle_timeout")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -92,7 +116,7 @@ class ReadPool(_ReadExecutor):
         config: PoolConfig | None = None,
     ) -> Self:
         _require_enum(pool_mode, PoolMode, param="pool_mode")
-        if max_size <= 0:
+        if isinstance(max_size, bool) or max_size <= 0:
             raise ValueError(f"max_size must be >= 1, got {max_size}")
         cfg = PoolConfig() if config is None else config
         if pool_mode is PoolMode.TRANSACTION and cfg.after_connect is not None:
@@ -283,7 +307,7 @@ class ReadPool(_ReadExecutor):
         *,
         isolation: IsolationLevel | None = None,
         deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
+        local_settings: LocalSettings | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]:
         return _TxContext(
             self._rust,

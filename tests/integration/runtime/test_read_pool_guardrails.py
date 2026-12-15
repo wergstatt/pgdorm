@@ -2,7 +2,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.testing import TestDB
-from tests.test_support.dorm import Region
+from tests.test_support.dorm import Region, StageGuestFeed
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
@@ -61,3 +61,61 @@ async def test_read_pool_stream_releases_connection_on_sql_error(
             await stream.aclose()
     finally:
         await pool.close()
+
+
+async def test_transaction_lifecycle_guards_and_typed_local_settings(
+    dorm_db: TestDB,
+) -> None:
+    dorm_id_setting = pg.setting("app.dormitory_id", int)
+    label_setting = pg.setting("app.label", str)
+    flag_setting = pg.setting("app.strict_mode", bool)
+
+    # 1. Typed Setting[T] local_settings across Pool.transaction, Pool.read_transaction, ReadPool
+    async with dorm_db.transaction(
+        local_settings={
+            dorm_id_setting: 42,
+            label_setting: "lisbon",
+            flag_setting: True,
+            "app.raw_key": "ok",
+        }
+    ) as tx:
+        got = await tx.one(
+            pg.select_expr(
+                dorm_id_setting.current(missing_ok=False),
+                label_setting.current(missing_ok=False),
+                flag_setting.current(missing_ok=False),
+            )
+        )
+        assert got == (42, "lisbon", True)
+
+    async with dorm_db.read_transaction(local_settings={dorm_id_setting: 99}) as rtx:
+        assert await rtx.one(pg.select_expr(dorm_id_setting.current(missing_ok=False))) == (99,)
+
+    ro = dorm_db.read_only()
+    async with ro.read_transaction(local_settings={dorm_id_setting: 101}) as ro_tx:
+        assert await ro_tx.one(pg.select_expr(dorm_id_setting.current(missing_ok=False))) == (101,)
+
+    # 2. pipeline(commit=True) forbidden inside active savepoint(), allowed after exit
+    async with dorm_db.transaction() as tx:
+        async with tx.savepoint():
+            with pytest.raises(RuntimeError, match=r"pipeline\(commit=True\) inside an active"):
+                async with tx.pipeline(commit=True):
+                    pass  # pragma: no cover
+            # Non-committing pipeline inside savepoint works cleanly
+            async with tx.pipeline() as pipe:
+                h = pipe.add(pg.select_expr(pg.lit(1)))
+            assert h.one() == (1,)
+
+        # After savepoint exits, pipeline(commit=True) succeeds and closes tx
+        async with tx.pipeline(commit=True) as pipe:
+            h2 = pipe.add(pg.select_expr(pg.lit(2)))
+        assert h2.one() == (2,)
+
+        # Subsequent lock(), stage(), and savepoint() fail closed via _ensure_open()
+        with pytest.raises(RuntimeError, match="already committed"):
+            await tx.lock(Region, mode=pg.enums.TableLockMode.SHARE)
+        with pytest.raises(RuntimeError, match="already committed"):
+            await tx.stage(StageGuestFeed, [])
+        with pytest.raises(RuntimeError, match="already committed"):
+            async with tx.savepoint():
+                pass  # pragma: no cover

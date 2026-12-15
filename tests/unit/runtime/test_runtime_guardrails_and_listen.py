@@ -69,13 +69,34 @@ async def test_pool_connect_fail_closed_guardrails() -> None:
     assert len(connect_params) == 7
     assert "config" in {p.name for p in connect_params}
 
-    for bad_max in (0, -1):
+    for bad_max in (0, -1, True, False):
         with pytest.raises(ValueError, match="max_size must be >= 1"):
             await pg.Pool.connect(dsn, max_size=bad_max)
 
-    for bad_thresh in (0, -3):
+    for bad_thresh in (0, -3, True, False):
         with pytest.raises(ValueError, match="prepare_threshold must be >= 1"):
             pg.PoolConfig(prepare_threshold=bad_thresh)
+
+    for field_name in ("max_queries", "max_waiting"):
+        for bad_int in (0, -1, True, False):
+            with pytest.raises(ValueError, match=f"{field_name} must be >= 1"):
+                pg.PoolConfig(**{field_name: bad_int})  # ty: ignore[invalid-argument-type]
+
+    for field_name in ("acquire_timeout", "max_lifetime", "idle_timeout"):
+        for bad_flt in (0, -0.5, float("nan"), float("inf"), float("-inf"), True, False):
+            with pytest.raises(ValueError, match=f"{field_name} must be a finite number > 0"):
+                pg.PoolConfig(**{field_name: bad_flt})  # ty: ignore[invalid-argument-type]
+
+    valid_cfg = pg.PoolConfig(
+        acquire_timeout=5.0,
+        max_lifetime=60.0,
+        idle_timeout=15.0,
+        max_queries=100,
+        max_waiting=32,
+        prepare_threshold=2,
+    )
+    assert valid_cfg.max_queries == 100
+    assert valid_cfg.max_waiting == 32
 
     with pytest.raises(ValueError, match="after_connect is incompatible with pool_mode"):
         await pg.Pool.connect(
@@ -117,6 +138,49 @@ def test_tx_deferrable_guardrail() -> None:
         local_settings=None,
     )
     assert valid._deferrable is True
+
+
+def test_local_settings_normalization_for_typed_settings_and_strings() -> None:
+    from tests.test_support.dorm import TaskKindType
+
+    tx_mod = importlib.import_module("pgdorm.runtime._tx")
+    normalize = tx_mod._normalize_local_settings
+    dorm_id = pg.setting("app.dormitory_id", int)
+    role_name = pg.setting("app.role", str)
+    flag = pg.setting("app.strict", bool)
+    uid_setting = pg.setting("app.trace_id", UUID)
+    budget = pg.setting("app.budget", Decimal)
+    task_kind = pg.setting("app.task_kind", TaskKindType)
+    uid = pg.new_uuidv7()
+
+    assert normalize(None) is None
+    assert normalize({}) is None
+    assert normalize(
+        {
+            dorm_id: 7,
+            role_name: "desk",
+            flag: True,
+            uid_setting: uid,
+            budget: Decimal("12.50"),
+            task_kind: TaskKindType.CLEANING,
+            "statement_timeout": "2s",
+        }
+    ) == [
+        ("app.dormitory_id", "7"),
+        ("app.role", "desk"),
+        ("app.strict", "true"),
+        ("app.trace_id", str(uid)),
+        ("app.budget", "12.50"),
+        ("app.task_kind", str(int(TaskKindType.CLEANING))),
+        ("statement_timeout", "2s"),
+    ]
+
+    with pytest.raises(TypeError, match="expects int, got str"):
+        normalize({dorm_id: "7"})
+    with pytest.raises(TypeError, match="expects str, got int"):
+        normalize({"app.role": 42})
+    with pytest.raises(TypeError, match="key must be str or Setting"):
+        normalize({123: "bad"})  # ty: ignore[invalid-argument-type]
 
 
 def test_notify_payload_encoding_and_size_limit() -> None:
