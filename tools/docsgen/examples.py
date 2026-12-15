@@ -7,6 +7,7 @@ from pathlib import Path
 from docsgen.paths import EXAMPLES_DIR
 
 EXAMPLE_FILE_RE = re.compile(r"^([a-z][a-z0-9_]*)\.py$")
+STANDALONE_EXAMPLES: frozenset[str] = frozenset({"try_pgdorm.py"})
 EXPECT_RE = re.compile(r"^\s*# =>")
 
 
@@ -36,6 +37,8 @@ def first_comment_headline(path: Path) -> str:
 def discover_examples(examples_dir: Path = EXAMPLES_DIR) -> list[ExampleMeta]:
     items: list[ExampleMeta] = []
     for path in sorted(examples_dir.glob("*.py")):
+        if path.name in STANDALONE_EXAMPLES:
+            continue
         match = EXAMPLE_FILE_RE.match(path.name)
         if match is None:
             continue

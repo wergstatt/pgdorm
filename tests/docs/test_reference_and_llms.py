@@ -135,10 +135,28 @@ def test_on_post_build_writes_llms_twins_and_removes_favicon_in_tmp_site_dir(
     favicon.parent.mkdir(parents=True)
     favicon.write_bytes(b"\x89PNG")
 
-    mkdocs_hooks.on_post_build(config={"site_dir": str(tmp_path)})
+    mkdocs_hooks.on_post_build(
+        config={"site_dir": str(tmp_path), "site_url": "https://pgdorm.wergstatt.eu/"}
+    )
 
     assert not favicon.exists()
     assert (tmp_path / "guide" / "library-authors.md").is_file()
+    assert (tmp_path / "guide" / "when-not-to-use.md").is_file()
+
+    llms_txt = (tmp_path / "llms.txt").read_text(encoding="utf-8")
+    assert llms_txt.startswith("# pgdorm\n")
+    assert "https://pgdorm.wergstatt.eu/guide/first-shift.md" in llms_txt
+    assert "https://pgdorm.wergstatt.eu/guide/when-not-to-use.md" in llms_txt
+    assert "https://pgdorm.wergstatt.eu/reference/models-and-types.md" in llms_txt
+    assert "https://pgdorm.wergstatt.eu/llms-full.txt" in llms_txt
+
+    llms_full = (tmp_path / "llms-full.txt").read_text(encoding="utf-8")
+    assert "<!-- source: guide/first-shift.md -->" in llms_full
+    assert "<!-- source: guide/house-rules-and-errors.md -->" in llms_full
+    assert "<!-- source: guide/when-not-to-use.md -->" in llms_full
+    assert "<!-- source: reference/models-and-types.md -->" in llms_full
+    assert "<!-- dorm:comic" not in llms_full
+    assert "<svg" not in llms_full
 
 
 def test_check_no_rasters_detects_png_in_docs_and_site(tmp_path: Path) -> None:
@@ -322,6 +340,4 @@ def test_fmt_duration_ms_and_three_part_interactive_bench_ui() -> None:
     assert tpl_match is not None
     parsed_payload = json.loads(html.unescape(tpl_match.group(1)))
     assert "point_lookup" in parsed_payload
-    assert (
-        bench_interactive.inject_bench_ui(sample_html, "benchmarks/orm-benchmarks/") == sample_html
-    )
+    assert bench_interactive.inject_bench_ui(sample_html, "guide/first-shift/") == sample_html

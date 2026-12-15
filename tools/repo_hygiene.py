@@ -20,6 +20,7 @@ ALLOWED_EXTENSIONS: frozenset[str] = frozenset(
         ".json",
         ".lock",
         ".md",
+        ".png",
         ".py",
         ".pyi",
         ".rs",
@@ -36,6 +37,7 @@ ALLOWED_EXTENSIONS: frozenset[str] = frozenset(
 
 # Binary extensions explicitly permitted only under narrow asset paths.
 ALLOWED_BINARY_PREFIXES: dict[str, tuple[str, ...]] = {
+    ".png": ("docs/assets/art/brand/social-card.png",),
     ".woff2": ("docs/assets/fonts/",),
 }
 

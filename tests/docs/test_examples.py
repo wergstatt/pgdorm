@@ -84,11 +84,16 @@ class _WireRecorder:
         )
 
 
+_STANDALONE_EXAMPLES: frozenset[str] = frozenset({"try_pgdorm.py"})
+
+
 def _discover_example_paths() -> list[Path]:
     return sorted(
         p
         for p in EXAMPLES_DIR.glob("*.py")
-        if p.name != "schema.py" and _EXAMPLE_FILE_RE.match(p.name) is not None
+        if p.name != "schema.py"
+        and p.name not in _STANDALONE_EXAMPLES
+        and _EXAMPLE_FILE_RE.match(p.name) is not None
     )
 
 

@@ -37,7 +37,7 @@ uv run --no-sync pytest --update-readmes
 See [`AGENTS.md`](AGENTS.md) for architectural invariants, including:
 - **Zero raw SQL execution** (all queries, DDL, and migrations use typed ORM primitives).
 - **1-RTT & O(1) `pg_stat_statements`** (`= ANY($1)`, `UNNEST(...) WITH ORDINALITY`, single-`Sync` pipelines).
-- **100% branch coverage** on `python/pgdorm/` and strict `ty` + `mypy --strict` typing.
+- **100% branch coverage** on `python/pgdorm/` and strict `ty` typing (`--error unused-ignore-comment`).
 
 ## Commits, Linear History & Versioning
 
@@ -61,7 +61,7 @@ See [`AGENTS.md`](AGENTS.md) for architectural invariants, including:
 
 ## GitLab CI & Review Gate
 
-- **Tier 0 (automatic on every MR)**: Fast lint, `ty`/`mypy` typechecks, docs strict-build, and Rust unit/clippy checks run automatically.
+- **Tier 0 (automatic on every MR)**: Fast lint, `ty` typecheck, docs strict-build, and Rust unit/clippy checks run automatically.
 - **Tier 1 (maintainer-gated)**: Expensive Docker/PostgreSQL integration jobs sit behind the manual `approve-and-run-integration` gate. After reviewing the diff, a maintainer clicks **Play** to run the full PG 18 / PG 19 / PgBouncer matrix and assigns themselves as reviewer.
-- **Releases (`main` / `release/X.Y`)**: clicking **Play** on `verify-release` starts a release. The ~30 s preflight checks version parity, SemVer, and that the version is free on Git tags and PyPI before anything is built; the full suite, release wheels, smoke test, Pages, PyPI, and the GitLab Release then follow automatically.
+- **Releases (`main` / `release/X.Y`)**: Merging into `main` (or pushing a release branch) triggers the automatic release pipeline — running preflight checks (version parity, SemVer, and free Git tag / PyPI version), the full test matrix, release wheels, smoke test, Pages deployment, PyPI OIDC publishing, and the GitLab Release.
 - External contributors do **not** need signed commits to open issues or Merge Requests. Only `v*` release tags published by maintainers are cryptographically verified against `.gitlab/allowed_signers`.
