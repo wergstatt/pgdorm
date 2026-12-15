@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-15T19:34:19+00:00",
+  "generated_at": "2026-12-15T20:17:14+00:00",
   "environment": {
     "os": "Darwin 25.6.0",
     "arch": "arm64",
     "python": "3.15.2",
     "wheel_tag": "cp315-cp315-macosx_26_0_arm64",
-    "vcs_revision": "mxlxpykoytsw/dd52cbc36a90"
+    "vcs_revision": "sopsqnvwnntv/33f9feff6015"
   },
   "contender_order": [
     "pgdorm",
@@ -17,50 +17,50 @@
     "pgdorm": {
       "key": "pgdorm",
       "label": "pgdorm",
-      "version": "0.116.0",
+      "version": "0.117.0",
       "driver": "built-in Rust wire",
       "package_count": 1,
-      "orm_wheel_bytes": 2599941,
+      "orm_wheel_bytes": 2600143,
       "driver_wheel_bytes": 0,
       "deps_wheel_bytes": 0,
-      "total_wheel_bytes": 2599941,
-      "orm_unpacked_bytes": 5781321,
+      "total_wheel_bytes": 2600143,
+      "orm_unpacked_bytes": 5779310,
       "driver_unpacked_bytes": 0,
       "deps_unpacked_bytes": 0,
-      "total_unpacked_bytes": 5781321,
+      "total_unpacked_bytes": 5779310,
       "packages": [
         {
           "name": "pgdorm",
-          "version": "0.116.0",
+          "version": "0.117.0",
           "bucket": "orm",
-          "wheel_filename": "pgdorm-0.116.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
-          "wheel_bytes": 2599941,
-          "unpacked_bytes": 5781321
+          "wheel_filename": "pgdorm-0.117.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
+          "wheel_bytes": 2600143,
+          "unpacked_bytes": 5779310
         }
       ]
     },
     "sqlalchemy": {
       "key": "sqlalchemy",
       "label": "SQLAlchemy 2",
-      "version": "2.1.9",
+      "version": "2.1.10",
       "driver": "asyncpg",
       "package_count": 4,
-      "orm_wheel_bytes": 2481777,
+      "orm_wheel_bytes": 2487049,
       "driver_wheel_bytes": 689708,
       "deps_wheel_bytes": 341497,
-      "total_wheel_bytes": 3512982,
-      "orm_unpacked_bytes": 10158568,
+      "total_wheel_bytes": 3518254,
+      "orm_unpacked_bytes": 10181358,
       "driver_unpacked_bytes": 2310833,
       "deps_unpacked_bytes": 1225117,
-      "total_unpacked_bytes": 13694518,
+      "total_unpacked_bytes": 13717308,
       "packages": [
         {
           "name": "sqlalchemy",
-          "version": "2.1.9",
+          "version": "2.1.10",
           "bucket": "orm",
-          "wheel_filename": "sqlalchemy-2.1.9-cp315-cp315-macosx_11_0_arm64.whl",
-          "wheel_bytes": 2481777,
-          "unpacked_bytes": 10158568
+          "wheel_filename": "sqlalchemy-2.1.10-cp315-cp315-macosx_11_0_arm64.whl",
+          "wheel_bytes": 2487049,
+          "unpacked_bytes": 10181358
         },
         {
           "name": "asyncpg",
@@ -96,12 +96,12 @@
       "package_count": 9,
       "orm_wheel_bytes": 31430,
       "driver_wheel_bytes": 689708,
-      "deps_wheel_bytes": 5462829,
-      "total_wheel_bytes": 6183967,
+      "deps_wheel_bytes": 5468101,
+      "total_wheel_bytes": 6189239,
       "orm_unpacked_bytes": 109624,
       "driver_unpacked_bytes": 2310833,
-      "deps_unpacked_bytes": 18365016,
-      "total_unpacked_bytes": 20785473,
+      "deps_unpacked_bytes": 18387806,
+      "total_unpacked_bytes": 20808263,
       "packages": [
         {
           "name": "sqlmodel",
@@ -121,11 +121,11 @@
         },
         {
           "name": "sqlalchemy",
-          "version": "2.1.9",
+          "version": "2.1.10",
           "bucket": "deps",
-          "wheel_filename": "sqlalchemy-2.1.9-cp315-cp315-macosx_11_0_arm64.whl",
-          "wheel_bytes": 2481777,
-          "unpacked_bytes": 10158568
+          "wheel_filename": "sqlalchemy-2.1.10-cp315-cp315-macosx_11_0_arm64.whl",
+          "wheel_bytes": 2487049,
+          "unpacked_bytes": 10181358
         },
         {
           "name": "pydantic-core",
@@ -180,41 +180,41 @@
     "django": {
       "key": "django",
       "label": "Django ORM",
-      "version": "6.1.3",
+      "version": "6.1.4",
       "driver": "psycopg[binary]",
       "package_count": 5,
-      "orm_wheel_bytes": 8424610,
-      "driver_wheel_bytes": 4336201,
-      "deps_wheel_bytes": 78793,
-      "total_wheel_bytes": 12839604,
-      "orm_unpacked_bytes": 23788877,
-      "driver_unpacked_bytes": 10982419,
-      "deps_unpacked_bytes": 246241,
-      "total_unpacked_bytes": 35017537,
+      "orm_wheel_bytes": 8440762,
+      "driver_wheel_bytes": 4353682,
+      "deps_wheel_bytes": 79969,
+      "total_wheel_bytes": 12874413,
+      "orm_unpacked_bytes": 23851293,
+      "driver_unpacked_bytes": 11029362,
+      "deps_unpacked_bytes": 250325,
+      "total_unpacked_bytes": 35130980,
       "packages": [
         {
           "name": "django",
-          "version": "6.1.3",
+          "version": "6.1.4",
           "bucket": "orm",
-          "wheel_filename": "django-6.1.3-py3-none-any.whl",
-          "wheel_bytes": 8424610,
-          "unpacked_bytes": 23788877
+          "wheel_filename": "django-6.1.4-py3-none-any.whl",
+          "wheel_bytes": 8440762,
+          "unpacked_bytes": 23851293
         },
         {
           "name": "psycopg-binary",
-          "version": "3.3.9",
+          "version": "3.3.10",
           "bucket": "driver",
-          "wheel_filename": "psycopg_binary-3.3.9-cp315-cp315-macosx_11_0_arm64.whl",
-          "wheel_bytes": 4117160,
-          "unpacked_bytes": 10225733
+          "wheel_filename": "psycopg_binary-3.3.10-cp315-cp315-macosx_11_0_arm64.whl",
+          "wheel_bytes": 4125414,
+          "unpacked_bytes": 10231081
         },
         {
           "name": "psycopg",
-          "version": "3.3.9",
+          "version": "3.3.10",
           "bucket": "driver",
-          "wheel_filename": "psycopg-3.3.9-py3-none-any.whl",
-          "wheel_bytes": 219041,
-          "unpacked_bytes": 756686
+          "wheel_filename": "psycopg-3.3.10-py3-none-any.whl",
+          "wheel_bytes": 228268,
+          "unpacked_bytes": 798281
         },
         {
           "name": "sqlparse",
@@ -222,15 +222,15 @@
           "bucket": "deps",
           "wheel_filename": "sqlparse-0.6.1-py3-none-any.whl",
           "wheel_bytes": 51200,
-          "unpacked_bytes": 161620
+          "unpacked_bytes": 161619
         },
         {
           "name": "asgiref",
-          "version": "3.13.0",
+          "version": "3.14.0",
           "bucket": "deps",
-          "wheel_filename": "asgiref-3.13.0-py3-none-any.whl",
-          "wheel_bytes": 27593,
-          "unpacked_bytes": 84621
+          "wheel_filename": "asgiref-3.14.0-py3-none-any.whl",
+          "wheel_bytes": 28769,
+          "unpacked_bytes": 88706
         }
       ]
     }

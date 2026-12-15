@@ -17,10 +17,10 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 <!-- dorm:bench workflow_checkin -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm** | **4.6M** (1.5M + 3.1M) | 2 | 0.30 ms | 2.17 ms |
-| Django ORM | **15.0M** (7.0M + 8.0M) | 9 | 0.20 ms | 5.34 ms |
-| SQLModel | **15.6M** (9.4M + 6.1M) | 9 | 0.26 ms | 5.67 ms |
-| SQLAlchemy 2 | **17.9M** (9.0M + 8.8M) | 9 | 1.03 ms | 33.47 ms |
+| **pgdorm** | **4.8M** (1.5M + 3.3M) | 2 | 0.27 ms | 1.92 ms |
+| Django ORM | **14.8M** (7.0M + 7.8M) | 9 | 0.17 ms | 5.12 ms |
+| SQLAlchemy 2 | **15.7M** (8.6M + 7.1M) | 9 | 0.26 ms | 6.04 ms |
+| SQLModel | **15.9M** (9.4M + 6.6M) | 9 | 0.26 ms | 6.30 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -39,7 +39,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.116.0` (pgdorm-wire (Rust)) · **2 RTTs** · **4.1M** instr · 2.58 ms · [`pgdorm_adapter.py`](../../bench/adapters/workflow_pgdorm.py)
+**pgdorm** `0.117.0` (pgdorm-wire (Rust)) · **2 RTTs** · **4.1M** instr · 2.10 ms · [`pgdorm_adapter.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
 _PREP_WF_GUEST = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))
@@ -209,7 +209,7 @@ async def workflow_checkin_prepared(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **9 RTTs** · **9.0M** instr · 33.47 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/workflow_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **9 RTTs** · **8.6M** instr · 6.04 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/workflow_sa.py)
 
 ```python title="bench/adapters/workflow_sa.py"
 async def workflow_checkin(
@@ -266,7 +266,7 @@ async def workflow_checkin(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **9 RTTs** · **9.4M** instr · 5.67 ms · [`sqlmodel_adapter.py`](../../bench/adapters/workflow_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **9 RTTs** · **9.4M** instr · 6.30 ms · [`sqlmodel_adapter.py`](../../bench/adapters/workflow_sqlmodel.py)
 
 ```python title="bench/adapters/workflow_sqlmodel.py"
 async def workflow_checkin(
@@ -328,7 +328,7 @@ async def workflow_checkin(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **9 RTTs** · **7.0M** instr · 5.34 ms · [`django_adapter.py`](../../bench/adapters/workflow_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **9 RTTs** · **7.0M** instr · 5.12 ms · [`django_adapter.py`](../../bench/adapters/workflow_django.py)
 
 ```python title="bench/adapters/workflow_django.py"
 async def workflow_checkin(

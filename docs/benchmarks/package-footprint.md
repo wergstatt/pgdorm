@@ -18,10 +18,10 @@ How much code and how many transitive packages does each ORM pull into a clean P
 <!-- dorm:bench-footprint summary -->
 | ORM | PG Driver | ORM Wheel | Driver Wheel | Transitive Deps | **Total Wheel** | **Total Unpacked** | Packages |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** `0.116.0` | built-in Rust wire | 2.48 MiB | 0.00 MiB | 0.00 MiB | **2.48 MiB** | 5.51 MiB | 1 |
-| SQLAlchemy 2 `2.1.9` | asyncpg | 2.37 MiB | 0.66 MiB | 0.33 MiB | **3.35 MiB** | 13.06 MiB | 4 |
-| SQLModel `0.0.50` | asyncpg | 0.03 MiB | 0.66 MiB | 5.21 MiB | **5.90 MiB** | 19.82 MiB | 9 |
-| Django ORM `6.1.3` | psycopg[binary] | 8.03 MiB | 4.14 MiB | 0.08 MiB | **12.24 MiB** | 33.40 MiB | 5 |
+| **pgdorm** `0.117.0` | built-in Rust wire | 2.48 MiB | 0.00 MiB | 0.00 MiB | **2.48 MiB** | 5.51 MiB | 1 |
+| SQLAlchemy 2 `2.1.10` | asyncpg | 2.37 MiB | 0.66 MiB | 0.33 MiB | **3.36 MiB** | 13.08 MiB | 4 |
+| SQLModel `0.0.50` | asyncpg | 0.03 MiB | 0.66 MiB | 5.21 MiB | **5.90 MiB** | 19.84 MiB | 9 |
+| Django ORM `6.1.4` | psycopg[binary] | 8.05 MiB | 4.15 MiB | 0.08 MiB | **12.28 MiB** | 33.50 MiB | 5 |
 <!-- /dorm:bench-footprint -->
 
 ### Key Observations
@@ -35,7 +35,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 <!-- dorm:bench-footprint meta -->
 - **Method:** Compressed wheel sizes come from `uv.lock` (matching active platform tags and PEP 508 markers) plus a freshly built stripped release wheel (`maturin build --release --strip`) for `pgdorm`; unpacked sizes sum installed package files excluding `__pycache__`/`.pyc`.
 - **Environment:** Darwin 25.6.0 (arm64) · Python `3.15.2` · wheel tag `cp315-cp315-macosx_26_0_arm64`
-- **Snapshot:** `2026-12-15T19:34:19+00:00` · rev `mxlxpykoytsw/dd52cbc36a90`
+- **Snapshot:** `2026-12-15T20:17:14+00:00` · rev `sopsqnvwnntv/33f9feff6015`
 <!-- /dorm:bench-footprint -->
 
 ```bash
@@ -47,28 +47,28 @@ uv run --no-sync python tools/docsgen sync
 ## Full Per-ORM Package Breakdown
 
 <!-- dorm:bench-footprint packages -->
-### pgdorm `0.116.0` (built-in Rust wire) — 2.48 MiB wheel · 5.51 MiB unpacked · 1 package
+### pgdorm `0.117.0` (built-in Rust wire) — 2.48 MiB wheel · 5.51 MiB unpacked · 1 package
 
 | Role | Package | Version | Wheel | Unpacked |
 | :--- | :--- | :--- | ---: | ---: |
-| `orm` | `pgdorm` | `0.116.0` | 2.48 MiB | 5.51 MiB |
+| `orm` | `pgdorm` | `0.117.0` | 2.48 MiB | 5.51 MiB |
 
-### SQLAlchemy 2 `2.1.9` (asyncpg) — 3.35 MiB wheel · 13.06 MiB unpacked · 4 packages
+### SQLAlchemy 2 `2.1.10` (asyncpg) — 3.36 MiB wheel · 13.08 MiB unpacked · 4 packages
 
 | Role | Package | Version | Wheel | Unpacked |
 | :--- | :--- | :--- | ---: | ---: |
-| `orm` | `sqlalchemy` | `2.1.9` | 2.37 MiB | 9.69 MiB |
+| `orm` | `sqlalchemy` | `2.1.10` | 2.37 MiB | 9.71 MiB |
 | `driver` | `asyncpg` | `0.32.0` | 673.5 KiB | 2.20 MiB |
 | `deps` | `greenlet` | `3.5.6` | 289.0 KiB | 1017.7 KiB |
 | `deps` | `typing-extensions` | `4.16.0` | 44.5 KiB | 178.7 KiB |
 
-### SQLModel `0.0.50` (asyncpg) — 5.90 MiB wheel · 19.82 MiB unpacked · 9 packages
+### SQLModel `0.0.50` (asyncpg) — 5.90 MiB wheel · 19.84 MiB unpacked · 9 packages
 
 | Role | Package | Version | Wheel | Unpacked |
 | :--- | :--- | :--- | ---: | ---: |
 | `orm` | `sqlmodel` | `0.0.50` | 30.7 KiB | 107.1 KiB |
 | `driver` | `asyncpg` | `0.32.0` | 673.5 KiB | 2.20 MiB |
-| `deps` | `sqlalchemy` | `2.1.9` | 2.37 MiB | 9.69 MiB |
+| `deps` | `sqlalchemy` | `2.1.10` | 2.37 MiB | 9.71 MiB |
 | `deps` | `pydantic-core` | `2.50.5` | 2.02 MiB | 4.67 MiB |
 | `deps` | `pydantic` | `2.14.4` | 483.3 KiB | 1.90 MiB |
 | `deps` | `greenlet` | `3.5.6` | 289.0 KiB | 1017.7 KiB |
@@ -76,15 +76,15 @@ uv run --no-sync python tools/docsgen sync
 | `deps` | `typing-inspection` | `0.4.5` | 14.5 KiB | 54.2 KiB |
 | `deps` | `annotated-types` | `0.8.0` | 13.1 KiB | 35.7 KiB |
 
-### Django ORM `6.1.3` (psycopg[binary]) — 12.24 MiB wheel · 33.40 MiB unpacked · 5 packages
+### Django ORM `6.1.4` (psycopg[binary]) — 12.28 MiB wheel · 33.50 MiB unpacked · 5 packages
 
 | Role | Package | Version | Wheel | Unpacked |
 | :--- | :--- | :--- | ---: | ---: |
-| `orm` | `django` | `6.1.3` | 8.03 MiB | 22.69 MiB |
-| `driver` | `psycopg-binary` | `3.3.9` | 3.93 MiB | 9.75 MiB |
-| `driver` | `psycopg` | `3.3.9` | 213.9 KiB | 739.0 KiB |
+| `orm` | `django` | `6.1.4` | 8.05 MiB | 22.75 MiB |
+| `driver` | `psycopg-binary` | `3.3.10` | 3.93 MiB | 9.76 MiB |
+| `driver` | `psycopg` | `3.3.10` | 222.9 KiB | 779.6 KiB |
 | `deps` | `sqlparse` | `0.6.1` | 50.0 KiB | 157.8 KiB |
-| `deps` | `asgiref` | `3.13.0` | 26.9 KiB | 82.6 KiB |
+| `deps` | `asgiref` | `3.14.0` | 28.1 KiB | 86.6 KiB |
 <!-- /dorm:bench-footprint -->
 
 <!-- dorm:nav -->

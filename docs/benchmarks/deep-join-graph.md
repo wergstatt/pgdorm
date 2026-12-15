@@ -16,10 +16,10 @@ Hydrate **200 active Elephant Dormitory stays** across **7 linked tables** witho
 <!-- dorm:bench deep_join_graph -->
 | ORM | Instr (Client + PG) | Retained/stay | RTTs | SQL shapes | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **50.1M** (31.5M + 18.6M) | 2.6 KiB | 2 | 0 | 1.14 ms | 5.13 ms |
-| SQLAlchemy 2 | **139.6M** (109.3M + 30.2M) | 17.1 KiB | 5 | 0 | 1.59 ms | 14.30 ms |
-| Django ORM | **145.5M** (120.9M + 24.6M) | 6.8 KiB | 3 | 6 | 1.06 ms | 12.77 ms |
-| SQLModel | **157.9M** (127.4M + 30.5M) | 19.3 KiB | 5 | 0 | 1.51 ms | 16.67 ms |
+| **pgdorm** | **49.9M** (31.6M + 18.3M) | 2.6 KiB | 2 | 0 | 1.09 ms | 4.95 ms |
+| SQLAlchemy 2 | **140.0M** (109.6M + 30.3M) | 17.2 KiB | 5 | 0 | 1.63 ms | 14.73 ms |
+| Django ORM | **145.3M** (120.8M + 24.5M) | 6.8 KiB | 3 | 6 | 1.01 ms | 12.05 ms |
+| SQLModel | **158.1M** (127.2M + 30.9M) | 19.2 KiB | 5 | 0 | 1.86 ms | 15.78 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -37,7 +37,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.116.0` (pgdorm-wire (Rust)) · **2 RTTs** · **31.5M** instr · 5.13 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.117.0` (pgdorm-wire (Rust)) · **2 RTTs** · **31.6M** instr · 4.95 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -96,7 +96,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **5 RTTs** · **109.3M** instr · 14.30 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **109.6M** instr · 14.73 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
 
 ```python title="bench/adapters/stay_sa.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -131,7 +131,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **127.4M** instr · 16.67 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **127.2M** instr · 15.78 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
 
 ```python title="bench/adapters/stay_sqlmodel.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -166,7 +166,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **3 RTTs** · **120.9M** instr · 12.77 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **3 RTTs** · **120.8M** instr · 12.05 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
 
 ```python title="bench/adapters/stay_django.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
