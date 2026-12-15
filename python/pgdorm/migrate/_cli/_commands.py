@@ -102,7 +102,9 @@ def _starter_files(pkg: str) -> dict[str, str]:
     return {
         "pyproject.toml": (
             f'[project]\nname = "{pkg}"\nversion = "0.1.0"\nrequires-python = ">=3.15"\n'
-            'dependencies = ["pgdorm"]\n\n[dependency-groups]\ndev = ["pgdorm[cli]"]\n\n'
+            'dependencies = ["pgdorm"]\n\n[dependency-groups]\n'
+            'dev = ["pgdorm[cli,testing]", "pytest", "pytest-asyncio"]\n\n'
+            '[tool.pytest.ini_options]\nasyncio_mode = "auto"\n\n'
             f'[tool.pgdorm]\napp = "{pkg}.db:APP"\n'
         ),
         f"{pkg}/__init__.py": "",
@@ -130,11 +132,16 @@ def _starter_files(pkg: str) -> dict[str, str]:
         f"{pkg}/migrations/__init__.py": (
             f'"""Versioned migrations for `{pkg}` (auto-discovered)."""\n'
         ),
+        "tests/conftest.py": (
+            "from pgdorm.testing import make_db_fixtures\n"
+            f"from {pkg}.models import SCHEMA\n\n"
+            "globals().update(make_db_fixtures(SCHEMA))\n"
+        ),
         "tests/test_migrations.py": (
             f"import pgdorm as pg\nimport pgdorm.migrate as pgm\nfrom {pkg}.db import APP\n\n\n"
-            "async def test_migrations_upgrade_cleanly(pg_db: pg.Pool) -> None:\n"
-            "    await pgm.upgrade_schema(pg_db, APP.migrations, tables=APP.tables)\n"
-            "    report = await pgm.check_drift(pg_db, tables=APP.tables)\n"
+            "async def test_migrations_upgrade_cleanly(db: pg.Pool) -> None:\n"
+            "    await pgm.upgrade_schema(db, APP.migrations, tables=APP.tables)\n"
+            "    report = await pgm.check_drift(db, tables=APP.tables)\n"
             "    assert report.in_sync\n"
         ),
     }
@@ -150,7 +157,12 @@ def run_init_command(cmd: InitCmd) -> CmdResult:
             created.append(rel)
     if not created:
         return CmdResult(output=f"Nothing to create in {root} (all starter files exist).")
-    return CmdResult(output=f"Initialized {cmd.package!r} in {root} ({len(created)} files).")
+    return CmdResult(
+        output=(
+            f"Initialized {cmd.package!r} in {root} ({len(created)} files).\n"
+            "Next: uv sync --group dev  # installs pgdorm[cli,testing], pytest, and pytest-asyncio"
+        )
+    )
 
 
 def _app_policy(
