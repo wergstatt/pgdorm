@@ -6,7 +6,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import typing as pgt
-from pgdorm.testing import TestDB
+from pgdorm.testing import TestDB, assert_sql_cov, sql_coverage
 from tests.test_support.dorm import Guest, Region, SecurityAlert
 from tests.test_support.factories import seed_full_dorm
 
@@ -186,6 +186,24 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
     )
     with pytest.raises(pg.NoResultError):
         await dorm_db.update(missing_alert, pg.Patch(SecurityAlert, message="Nope"))
+
+    # 7. Verify sql_coverage() probing on exists() and scalar_or_none()
+    with sql_coverage() as cov:
+        assert await dorm_db.exists(Guest, jumbo.guest_id) is True
+        assert await dorm_db.exists(Guest, miss_id) is False
+        assert (
+            await dorm_db.scalar_or_none(
+                pg.select(Guest).columns(Guest.email).where(Guest.guest_id == jumbo.guest_id)
+            )
+            == jumbo.email
+        )
+        assert (
+            await dorm_db.scalar_or_none(
+                pg.select(Guest).columns(Guest.email).where(Guest.guest_id == miss_id)
+            )
+            is None
+        )
+    assert_sql_cov(cov.report())
 
 
 async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> None:
