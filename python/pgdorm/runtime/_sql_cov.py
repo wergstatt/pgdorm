@@ -68,6 +68,7 @@ _PLUMBING_FILES = frozenset(
                 "_read_pool.py",
                 "_tx.py",
                 "_pipeline.py",
+                "_shortcuts.py",
             )
         ),
         os.path.realpath(str(Path(_PGDORM_ROOT) / "migrate" / "_exec" / "_backfill.py")),

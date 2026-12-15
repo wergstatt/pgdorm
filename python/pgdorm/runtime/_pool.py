@@ -13,19 +13,21 @@ from pgdorm.model import (
     Table,
     validate_schema_set,
 )
-from pgdorm.query import cast as sql_cast
 from pgdorm.query import (
+    Executable,
     compile_attach_partition,
     compile_create_partition,
     func,
     lit,
     select_expr,
 )
+from pgdorm.query import cast as sql_cast
 from pgdorm.runtime._executors import _WriteExecutor, validate_retry_args
 from pgdorm.runtime._extensions import create_all_tables, drop_all_tables, unpack_schema_targets
 from pgdorm.runtime._partitions import execute_detach_partition
 from pgdorm.runtime._pipeline import Pipeline
 from pgdorm.runtime._read_pool import ReadPool
+from pgdorm.runtime._trace import ExplainPlan
 from pgdorm.runtime._tx import (
     LocalSettings,
     ReadTransaction,
@@ -226,6 +228,23 @@ class Pool(_WriteExecutor, ReadPool):
     def pipeline(self) -> AbstractAsyncContextManager[Pipeline]:
         return _PipelineContext(
             Pipeline(self._rust, search_path=self._search_path, pool_mode=self._pool_mode)
+        )
+
+    async def explain(
+        self,
+        stmt: Executable[object],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+        generic_plan: bool = False,
+    ) -> ExplainPlan:
+        return await self._exec_explain(
+            stmt,
+            disable_seqscan=disable_seqscan,
+            analyze=analyze,
+            buffers=buffers,
+            generic_plan=generic_plan,
         )
 
     @overload

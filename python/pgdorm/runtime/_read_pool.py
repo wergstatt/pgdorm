@@ -16,16 +16,23 @@ from pgdorm._pgdorm import (
 from pgdorm.enums import IsolationLevel, PoolMode, _require_enum
 from pgdorm.query import Executable, HydrationTarget, ReadQuery
 from pgdorm.runtime._executors import RowStream, _ReadExecutor
+from pgdorm.runtime._pipeline import ReadPipeline
 from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
-from pgdorm.runtime._tx import Connection, LocalSettings, ReadTransaction, _TxContext
+from pgdorm.runtime._tx import (
+    Connection,
+    LocalSettings,
+    ReadTransaction,
+    _PipelineContext,
+    _TxContext,
+)
 lazy from pgdorm.runtime._trace import PoolStats, TelemetryHook
 
 
-def _require_pos_int(value: int | None, name: str) -> None:
+def _require_int_min(value: int | None, name: str, *, minimum: int) -> None:
     if value is None:
         return
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise ValueError(f"{name} must be >= 1, got {value!r}")
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise ValueError(f"{name} must be >= {minimum}, got {value!r}")
 
 
 def _require_pos_float(value: float | None, name: str) -> None:
@@ -56,9 +63,9 @@ class PoolConfig:
     password: str | Callable[[], str | Awaitable[str]] | None = None
 
     def __post_init__(self) -> None:
-        _require_pos_int(self.prepare_threshold, "prepare_threshold")
-        _require_pos_int(self.max_waiting, "max_waiting")
-        _require_pos_int(self.max_queries, "max_queries")
+        _require_int_min(self.prepare_threshold, "prepare_threshold", minimum=1)
+        _require_int_min(self.max_waiting, "max_waiting", minimum=0)
+        _require_int_min(self.max_queries, "max_queries", minimum=1)
         _require_pos_float(self.acquire_timeout, "acquire_timeout")
         _require_pos_float(self.max_lifetime, "max_lifetime")
         _require_pos_float(self.idle_timeout, "idle_timeout")
@@ -275,7 +282,17 @@ class ReadPool(_ReadExecutor):
     ) -> None:
         await self.close()
 
-    async def explain(
+    def pipeline(self) -> AbstractAsyncContextManager[ReadPipeline]:
+        return _PipelineContext(
+            ReadPipeline(
+                self._rust,
+                search_path=self._search_path,
+                pool_mode=self._pool_mode,
+                read_only_wrap=self._read_only_wrap,
+            )
+        )
+
+    async def _exec_explain(
         self,
         stmt: Executable[object],
         *,
@@ -301,6 +318,23 @@ class ReadPool(_ReadExecutor):
             generic_plan=generic_plan,
         )
         return ExplainPlan(compiled.sql, raw_json)
+
+    async def explain(
+        self,
+        stmt: ReadQuery[object],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+        generic_plan: bool = False,
+    ) -> ExplainPlan:
+        return await self._exec_explain(
+            stmt,
+            disable_seqscan=disable_seqscan,
+            analyze=analyze,
+            buffers=buffers,
+            generic_plan=generic_plan,
+        )
 
     def read_transaction(
         self,

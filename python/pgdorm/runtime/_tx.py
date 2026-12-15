@@ -26,7 +26,7 @@ from pgdorm.runtime._executors import (
     exec_compiled_affected,
     exec_compiled_all,
 )
-from pgdorm.runtime._pipeline import Pipeline
+from pgdorm.runtime._pipeline import Pipeline, ReadPipeline
 
 
 class LocalSettings(Protocol):
@@ -56,17 +56,17 @@ def _normalize_local_settings(
     return out or None
 
 
-class _PipelineContext(AbstractAsyncContextManager[Pipeline]):
+class _PipelineContext[P: ReadPipeline](AbstractAsyncContextManager[P]):
     """Slotted async context manager avoiding `@asynccontextmanager` generator overhead."""
 
     __slots__ = ("_commit", "_owner_tx", "_pipe")
 
-    def __init__(self, pipe: Pipeline, *, owner_tx: Transaction | None = None) -> None:
+    def __init__(self, pipe: P, *, owner_tx: Transaction | None = None) -> None:
         self._pipe = pipe
         self._owner_tx = owner_tx
         self._commit = pipe._commit
 
-    async def __aenter__(self) -> Pipeline:
+    async def __aenter__(self) -> P:
         if self._owner_tx is not None:
             self._owner_tx._ensure_open()
             if self._commit and self._owner_tx._savepoint_depth > 0:
@@ -86,6 +86,8 @@ class _PipelineContext(AbstractAsyncContextManager[Pipeline]):
             await self._pipe._finish()
             if self._commit and self._owner_tx is not None:
                 self._owner_tx._committed = True
+        else:
+            await self._pipe._abort()
 
 
 class ReadTransaction(_ReadExecutor):
@@ -103,6 +105,11 @@ class ReadTransaction(_ReadExecutor):
         self._rust: RustTx = rust_tx
         self._search_path = search_path
         self._pool_mode: PoolMode = pool_mode
+
+    def pipeline(self) -> AbstractAsyncContextManager[ReadPipeline]:
+        return _PipelineContext(
+            ReadPipeline(self._rust, search_path=self._search_path, pool_mode=self._pool_mode)
+        )
 
 
 class Transaction(_WriteExecutor, ReadTransaction):
