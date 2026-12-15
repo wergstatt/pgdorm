@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Sequence
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict, is_dataclass, replace
 from datetime import date, datetime, time
 from decimal import Decimal
 from enum import Enum
@@ -20,7 +20,16 @@ from uuid import UUID
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import ExtractField, _require_enum
 from pgdorm.model._columns import Col, ColBase, TableAlias
-from pgdorm.model._expr import Expr, ExprArg, ExprBase, _make_expr
+from pgdorm.model._expr import (
+    Expr,
+    ExprArg,
+    ExprBase,
+    _collect_subqueries,
+    _make_expr,
+    _resolve_rust_sp,
+    _SubqueryCarrierExpr,
+    _unary_expr,
+)
 from pgdorm.model._expr_ops import (
     _FUNC_NAME_RE,
     OrderSpec,
@@ -61,14 +70,32 @@ def make_func_expr[R = PgValue](
             f"Invalid SQL function name {name!r}: must be a simple or schema-qualified identifier"
         )
     _check_session_safe_func(name, args)
+    rust_args = tuple(_to_rust_arg(a) for a in args)
     spec = _FuncCallSpec(
         name=name,
-        args=tuple(_to_rust_arg(a) for a in args),
+        args=rust_args,
         distinct=distinct,
         filter_expr=filter_expr._rust if filter_expr is not None else None,
         agg_order_by=tuple(agg_order_by) if agg_order_by else None,
         within_group=tuple(within_group) if within_group else None,
     )
+    subs = _collect_subqueries(*args, filter_expr)
+    if subs:
+        return _SubqueryCarrierExpr(
+            spec.to_rust(),
+            subqueries=subs,
+            recompile=lambda sp: replace(
+                spec,
+                args=tuple(
+                    _resolve_rust_sp(a, sp, ra) for a, ra in zip(args, rust_args, strict=True)
+                ),
+                filter_expr=(
+                    filter_expr._rust_for_search_path(sp) if filter_expr is not None else None
+                ),
+            ).to_rust(),
+            pg_type=pg_type,
+            func=spec,
+        )
     return Expr(spec.to_rust(), pg_type=pg_type, func=spec)
 
 
@@ -104,6 +131,13 @@ def case(
         *(item for pair in whens for item in pair),
         else_,
         pg_type=pg_type,
+        recompile=lambda sp: RustExpr.case(
+            [
+                (cond._rust_for_search_path(sp), _resolve_rust_sp(val, sp, rv))
+                for (cond, val), (_, rv) in zip(whens, rust_whens, strict=True)
+            ],
+            None if rust_else is None else _resolve_rust_sp(else_, sp, rust_else),
+        ),
     )
 
 
@@ -299,7 +333,9 @@ def cast[R: PgValue](
 ) -> Expr[R] | Expr[PgValue]:
     """Emit a typed PostgreSQL `cast(expr AS pg_type)` expression."""
     _ = returns
-    return Expr(RustExpr.cast(_to_rust_arg(value), pg_type), pg_type=pg_type)
+    return _unary_expr(
+        lambda r: RustExpr.cast(r, pg_type), value, _to_rust_arg(value), pg_type=pg_type
+    )
 
 
 @overload

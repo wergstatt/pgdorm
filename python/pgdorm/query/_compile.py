@@ -570,7 +570,9 @@ def _compile_raw(
                 compile_source=lambda q: compile_insert_source(
                     q, search_path=sp, hoist=hoist_insert_source
                 ),
-                compile_on_conflict=_compile_on_conflict,
+                compile_on_conflict=lambda tbl, spec: _compile_on_conflict(
+                    tbl, spec, search_path=sp
+                ),
             )
         case InsertMany():
             out = compile_insert_many(inner, search_path=sp)

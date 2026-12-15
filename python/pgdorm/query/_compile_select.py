@@ -321,8 +321,8 @@ def _compile_join_spec(
                 extra_filter=rel_f._rust if rel_f is not None else None,
             ), None
         case OnExprJoin(expr=oexpr):
-            on_rust = oexpr._rust if rel_f is None else (oexpr & rel_f)._rust
-            return replace(spec, on_expr=on_rust), None
+            combined_on = oexpr if rel_f is None else (oexpr & rel_f)
+            return replace(spec, on_expr=combined_on._rust_for_search_path(search_path)), None
         case CrossJoin():
             return spec, rel_f
         case _:
@@ -451,7 +451,11 @@ def _resolve_select_source(
 
 
 def _resolve_projection(
-    stmt: Select[object], tbl: AnyTable | None, table_alias: str | None
+    stmt: Select[object],
+    tbl: AnyTable | None,
+    table_alias: str | None,
+    *,
+    search_path: str | None,
 ) -> tuple[list[tuple[str | None, str]], list[tuple[RustExpr, str | None]] | None]:
     match stmt._projection:
         case AllTableCols():
@@ -472,7 +476,15 @@ def _resolve_projection(
             return cols, None
         case SelectedCols(cols=proj_cols):
             return list(proj_cols), None
-        case SelectedExprs(exprs=proj_exprs):
+        case SelectedExprs(exprs=proj_exprs, subqueries=proj_subs, raw_items=raw_items):
+            if search_path is not None and proj_subs:
+                rebuilt = [
+                    (it._rust_for_search_path(search_path), it._alias)
+                    if isinstance(it, ExprBase)
+                    else (it._rust_col(), None)
+                    for it in raw_items
+                ]
+                return [], rebuilt
             return [], list(proj_exprs)
         case _:
             assert_never(stmt._projection)
@@ -495,7 +507,7 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
         stmt, search_path=search_path, use_user_filters=use_user_filters
     )
     eff_filter = _apply_semi_joins(stmt, eff_filter, search_path=search_path)
-    cols, select_exprs = _resolve_projection(stmt, tbl, table_alias)
+    cols, select_exprs = _resolve_projection(stmt, tbl, table_alias, search_path=search_path)
     joins_spec: list[JoinCompileSpec] | None = None
     if stmt._joins or stmt._includes:
         joins_spec = []
@@ -522,7 +534,7 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
             table=table_name,
             columns=cols,
             joins=joins_spec,
-            filter=eff_filter._rust if eff_filter is not None else None,
+            filter=eff_filter._rust_for_search_path(search_path) if eff_filter is not None else None,
             order_by=stmt._order_by or None,
             limit=stmt._limit,
             offset=stmt._offset,
@@ -530,7 +542,9 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
             table_alias=table_alias,
             select_exprs=select_exprs,
             group_by=stmt._group_by or None,
-            having=stmt._having._rust if stmt._having is not None else None,
+            having=stmt._having._rust_for_search_path(search_path)
+            if stmt._having is not None
+            else None,
             for_lock=stmt._for_lock,
             is_cte_ref=isinstance(stmt._source, CteSource),
             unnest_from=unnest_from,
@@ -547,13 +561,17 @@ class ScalarExpr[T](_SubqueryCarrierExpr[T, Select[object]]):
 
 def exists[RetT](sub: Select[RetT]) -> Expr[bool]:
     return _SubqueryCarrierExpr(
-        RustExpr.exists(compile_select(sub, search_path=None), False), subqueries=(sub,)
+        RustExpr.exists(compile_select(sub, search_path=None), False),
+        subqueries=(sub,),
+        recompile=lambda sp: RustExpr.exists(compile_select(sub, search_path=sp), False),
     )
 
 
 def not_exists[RetT](sub: Select[RetT]) -> Expr[bool]:
     return _SubqueryCarrierExpr(
-        RustExpr.exists(compile_select(sub, search_path=None), True), subqueries=(sub,)
+        RustExpr.exists(compile_select(sub, search_path=None), True),
+        subqueries=(sub,),
+        recompile=lambda sp: RustExpr.exists(compile_select(sub, search_path=sp), True),
     )
 
 
@@ -561,6 +579,7 @@ def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr[PgV
     return _SubqueryCarrierExpr(
         RustExpr.scalar_subquery(compile_select(sub, search_path=None)),
         subqueries=(sub,),
+        recompile=lambda sp: RustExpr.scalar_subquery(compile_select(sub, search_path=sp)),
         pg_type=pg_type,
     )
 
@@ -577,6 +596,7 @@ def scalar[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> ScalarExpr
     return ScalarExpr(
         RustExpr.scalar_subquery(compile_select(sub, search_path=None)),
         subqueries=(sub,),
+        recompile=lambda sp: RustExpr.scalar_subquery(compile_select(sub, search_path=sp)),
         pg_type=pg_type,
     )
 
@@ -584,9 +604,15 @@ def scalar[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> ScalarExpr
 def _in_subquery_expr[RetT](
     lhs: ColBase | ExprBase, sub: Select[RetT], *, negated: bool
 ) -> Expr[bool]:
+    lhs_rust = lhs._to_rust_value()
     return _SubqueryCarrierExpr(
-        RustExpr.in_subquery(lhs._to_rust_value(), compile_select(sub, search_path=None), negated),
-        subqueries=(sub,),
+        RustExpr.in_subquery(lhs_rust, compile_select(sub, search_path=None), negated),
+        subqueries=(*getattr(lhs, "_subqueries", ()), sub),
+        recompile=lambda sp: RustExpr.in_subquery(
+            lhs._rust_for_search_path(sp) if isinstance(lhs, ExprBase) else lhs_rust,
+            compile_select(sub, search_path=sp),
+            negated,
+        ),
     )
 
 

@@ -51,7 +51,7 @@ from pgdorm.query._select_cols import (
 
 type MergeAssignValue = ColBase | ExprBase
 
-type MergeCompiledValue = str | RustExpr
+type MergeCompiledValue = str | ExprBase | RustExpr
 
 
 type MergeClauseKind = Literal["matched", "not_matched", "not_matched_by_source"]
@@ -61,7 +61,7 @@ type MergeClauseKind = Literal["matched", "not_matched", "not_matched_by_source"
 class MergeClause:
     kind: MergeClauseKind
     action: Literal["update", "insert", "delete", "do_nothing"]
-    condition: RustExpr | None = None
+    condition: Expr[bool] | None = None
     pairs: tuple[tuple[str, MergeCompiledValue], ...] = ()
 
 
@@ -222,7 +222,7 @@ def _resolve_by_name[TargetT: Table, SourceT: Table](
         and _check_auto_target(stmt._table, n, ty, on_target, clause)
     }
     pairs.update(
-        (tname, val.name if isinstance(val, ColBase) else val._rust)
+        (tname, val.name if isinstance(val, ColBase) else val)
         for tname, val in explicit.items()
     )
     if not pairs:
@@ -295,7 +295,7 @@ class Merge[TargetT: Table, SourceT: Table](
         if exclude:
             raise QueryBuildError(f"Merge.{clause}(exclude=...) requires by_name=True")
         return tuple(
-            (tc, v.name if isinstance(v, ColBase) else v._rust) for tc, v in explicit.items()
+            (tc, v.name if isinstance(v, ColBase) else v) for tc, v in explicit.items()
         )
 
     def when_matched_update(
@@ -307,12 +307,11 @@ class Merge[TargetT: Table, SourceT: Table](
         **sets: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]:
         pairs = self._resolve_pairs(assignments, sets, by_name, exclude, "when_matched_update")
-        cond = where._rust if where is not None else None
         return replace(
             self,
             _clauses=(
                 *self._clauses,
-                MergeClause(kind="matched", action="update", condition=cond, pairs=pairs),
+                MergeClause(kind="matched", action="update", condition=where, pairs=pairs),
             ),
         )
 
@@ -320,7 +319,7 @@ class Merge[TargetT: Table, SourceT: Table](
         clause = (
             _MERGE_MATCHED_DELETE
             if where is None
-            else MergeClause(kind="matched", action="delete", condition=where._rust)
+            else MergeClause(kind="matched", action="delete", condition=where)
         )
         return replace(self, _clauses=(*self._clauses, clause))
 
@@ -328,7 +327,7 @@ class Merge[TargetT: Table, SourceT: Table](
         clause = (
             _MERGE_MATCHED_DO_NOTHING
             if where is None
-            else MergeClause(kind="matched", action="do_nothing", condition=where._rust)
+            else MergeClause(kind="matched", action="do_nothing", condition=where)
         )
         return replace(self, _clauses=(*self._clauses, clause))
 
@@ -341,12 +340,11 @@ class Merge[TargetT: Table, SourceT: Table](
         **cols: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]:
         pairs = self._resolve_pairs(assignments, cols, by_name, exclude, "when_not_matched_insert")
-        cond = where._rust if where is not None else None
         return replace(
             self,
             _clauses=(
                 *self._clauses,
-                MergeClause(kind="not_matched", action="insert", condition=cond, pairs=pairs),
+                MergeClause(kind="not_matched", action="insert", condition=where, pairs=pairs),
             ),
         )
 
@@ -356,7 +354,7 @@ class Merge[TargetT: Table, SourceT: Table](
         clause = (
             _MERGE_NOT_MATCHED_DO_NOTHING
             if where is None
-            else MergeClause(kind="not_matched", action="do_nothing", condition=where._rust)
+            else MergeClause(kind="not_matched", action="do_nothing", condition=where)
         )
         return replace(self, _clauses=(*self._clauses, clause))
 
@@ -366,7 +364,7 @@ class Merge[TargetT: Table, SourceT: Table](
         clause = (
             _MERGE_NOT_MATCHED_BY_SOURCE_DELETE
             if where is None
-            else MergeClause(kind="not_matched_by_source", action="delete", condition=where._rust)
+            else MergeClause(kind="not_matched_by_source", action="delete", condition=where)
         )
         return replace(self, _clauses=(*self._clauses, clause))
 
@@ -389,8 +387,7 @@ class Merge[TargetT: Table, SourceT: Table](
                     )
                 pairs.append((tc, val._rust_col()))
             else:
-                pairs.append((tc, val._rust))
-        cond = where._rust if where is not None else None
+                pairs.append((tc, val))
         return replace(
             self,
             _clauses=(
@@ -398,7 +395,7 @@ class Merge[TargetT: Table, SourceT: Table](
                 MergeClause(
                     kind="not_matched_by_source",
                     action="update",
-                    condition=cond,
+                    condition=where,
                     pairs=tuple(pairs),
                 ),
             ),
@@ -411,7 +408,7 @@ class Merge[TargetT: Table, SourceT: Table](
             _MERGE_NOT_MATCHED_BY_SOURCE_DO_NOTHING
             if where is None
             else MergeClause(
-                kind="not_matched_by_source", action="do_nothing", condition=where._rust
+                kind="not_matched_by_source", action="do_nothing", condition=where
             )
         )
         return replace(self, _clauses=(*self._clauses, clause))

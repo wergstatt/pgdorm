@@ -370,6 +370,7 @@ class SelectedExprs:
     exprs: tuple[tuple[RustExpr, str | None], ...]
     meta: tuple[tuple[str | None, str | None], ...] = ()
     subqueries: tuple[object, ...] = ()
+    raw_items: tuple[ColBase | ExprBase, ...] = ()
 
 
 type Projection = AllTableCols | SelectedCols | SelectedExprs
