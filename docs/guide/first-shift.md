@@ -94,7 +94,7 @@ Want to run all 20 standalone tutorial chapters from **The Elephant Dormitory** 
 - **Python 3.15+** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships free-threaded `abi3t` wheels)
 - **PostgreSQL 18 or newer** (run `pgdorm doctor` to verify server compatibility)
 - **`uv`** (recommended Python package manager)
-- **Rust toolchain** (`rustup` / `cargo`, minimum edition in [`Cargo.toml`](../../Cargo.toml)) — only needed when building from source inside a repo clone
+- **Prebuilt wheels vs. Rust toolchain** — prebuilt free-threaded `abi3t` wheels are published for Linux (`x86_64`/`aarch64` `manylinux` & `musllinux`) and Apple Silicon macOS (`arm64` when published); otherwise `uv` builds from source and requires Rust `>= 1.95` (minimum edition in [`Cargo.toml`](../../Cargo.toml))
 
 ### Clone and build the Rust extension
 
@@ -128,7 +128,7 @@ docker exec -i dorm-pg psql -U postgres -c "CREATE ROLE pgdorm_rls_user NOLOGIN 
 uv run --no-sync pytest tests/docs/test_examples.py -v
 ```
 
-Ready? It's Friday, 23:45 in Lisbon, and a woolly mammoth just crashed the spreadsheet.
+Want the narrative tour? Start **[The Elephant Dormitory](../story/00_prologue.md)**, or continue to **[Why pgdorm?](why-pgdorm.md)**.
 
 <!-- dorm:nav -->
 ---

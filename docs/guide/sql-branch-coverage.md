@@ -1,15 +1,8 @@
 # Structural SQL AST Branch Coverage
 
-<!-- dorm:comic scene=lab -->
-> *Launch week in Moby's Test Lab. Maya stares at a bright green 100% Python branch coverage badge.*
->
-> **🐼 Panda (smug):** 100% Python branch coverage! Ship it!
->
-> **👩‍💻 Maya (worried):** Every Python `if` ran — but our `WHERE`, `CASE WHEN`, `LEFT JOIN`, and `ON CONFLICT` arms all execute *inside PostgreSQL*. `coverage.py` is completely blind to them!
->
-> **🦀 Ferris (happy):** Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, I know every single SQL branch statically — and I can prove which ones PostgreSQL actually hit.
->
-> **🐳 Moby (happy):** Run `pytest --pgdorm-sql-cov` once, merge across `-n 4` workers, and watch dead SQL branches light up on the exact file and line!
+100% Python branch coverage still leaves every `WHERE`, `CASE WHEN`, `LEFT JOIN`, and `ON CONFLICT` branch inside PostgreSQL unmeasured. Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, `pytest --pgdorm-sql-cov` enumerates every SQL branch statically, proves which ones PostgreSQL actually executed, and merges across `-n 4` workers down to the exact file and line.
+
+*Prefer a narrative walkthrough? See [Chapter 20 — Testing Your App](../story/20_testing_your_app.md) in **The Elephant Dormitory**.*
 
 ---
 
@@ -829,12 +822,12 @@ FROM desk.guest;
 <!-- /dorm:probes -->
 
 > [!NOTE]
-> **Also in `pgdorm`:** See [Chapter 20 — Moby's Test Lab](../story/20_testing_your_app.md) for the full zero-mock testing pyramid (`compile`, `trace`, `explain`, `to_svg_erd`, and `sql_coverage`), the [Probing Complex & Migration SQL Cookbook](../cookbook/probing_complex_and_migration_sql.md) for live shadow probes on multi-clause CTEs, `MERGE`, and `pgdorm.migrate` internals, and the [Typing & Testing Reference](../reference/typing-and-testing.md#sql_coverage) for every API signature.
+> **Also in `pgdorm`:** See [Chapter 20 — Testing Your App](../story/20_testing_your_app.md) for the full zero-mock testing pyramid (`compile`, `trace`, `explain`, `to_svg_erd`, and `sql_coverage`), the [Probing Complex & Migration SQL Cookbook](../cookbook/probing_complex_and_migration_sql.md) for live shadow probes on multi-clause CTEs, `MERGE`, and `pgdorm.migrate` internals, and the [Typing & Testing Reference](../reference/typing-and-testing.md#sql_coverage) for every API signature.
 
 <!-- dorm:nav -->
 ---
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 7 · The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) | [Moby's Test Lab →](../story/20_testing_your_app.md) |
+| [← Chapter 7 · The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) | [Testing Your App →](../story/20_testing_your_app.md) |
 <!-- /dorm:nav -->
