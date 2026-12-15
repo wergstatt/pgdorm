@@ -10,6 +10,7 @@ from enum import StrEnum
 __all__ = [
     "AsofDirection",
     "CheckStatus",
+    "ConstraintKind",
     "ExtractField",
     "FrameBoundKind",
     "FrameOffsetDir",
@@ -221,6 +222,15 @@ class CheckStatus(StrEnum):
     WARN = "warn"
     FAIL = "fail"
     SKIP = "skip"
+
+
+class ConstraintKind(StrEnum):
+    FK = "fk"
+    PK = "pk"
+    UNIQUE = "unique"
+    CHECK = "check"
+    TEMPORAL = "temporal"
+    UNKNOWN = "unknown"
 
 
 class IndexOrder(StrEnum):
