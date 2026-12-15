@@ -14,6 +14,6 @@
 - [ ] Commits follow Conventional Commits (`uv run --no-sync python tools/release.py check-commits`)
 - [ ] `uv run --no-sync pre-commit run --all-files` passes locally
 - [ ] No raw SQL execution APIs added; architectural tests pass
-- [ ] Scenario `README.md` / `schema.svg` and `CHANGELOG.md` updated if applicable
+- [ ] Generated docs/ERDs/architecture maps synced (`uv run --no-sync python tools/sync.py`) if applicable
 
 <!-- Maintainer note: after inspecting the diff, click Play on `approve-and-run-integration` and assign yourself as reviewer. -->

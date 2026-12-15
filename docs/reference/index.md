@@ -22,7 +22,9 @@ All `Table` subclasses are slot-backed (`__slots__`, zero `__dict__`), query bui
 
 ## Machine-Readable Indexes
 
-Every page on this site also serves a raw Markdown twin by appending `.md` to its URL (for example, `reference/models-and-types.md`).
+- **[`llms.txt`](https://pgdorm.wergstatt.eu/llms.txt)** — curated `llmstxt.org` site map linking directly to raw Markdown twins for AI assistants and agents.
+- **[`llms-full.txt`](https://pgdorm.wergstatt.eu/llms-full.txt)** — single-file concatenated Quickstart, House Rules, When NOT to Use `pgdorm`, and complete API Reference with decorative markup stripped.
+- **Per-page `.md` twins** — every page on this site also serves a raw Markdown twin by appending `.md` to its URL (for example, `reference/models-and-types.md`).
 
 ## Reference Pages
 

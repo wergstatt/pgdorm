@@ -29,6 +29,112 @@ def strip_markdown_twin(text: str) -> str:
     return _MULTI_BLANK_RE.sub("\n\n", out).strip()
 
 
+_LLMS_FULL_PATHS: tuple[str, ...] = (
+    "guide/first-shift.md",
+    "guide/house-rules-and-errors.md",
+    "guide/when-not-to-use.md",
+)
+_LLMS_INDEX_SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "Get Started",
+        (
+            "guide/first-shift.md",
+            "guide/why-pgdorm.md",
+            "guide/when-not-to-use.md",
+            "guide/house-rules-and-errors.md",
+            "guide/production-apps.md",
+            "guide/cloud-postgres.md",
+            "guide/prepared-queries.md",
+            "guide/library-authors.md",
+        ),
+    ),
+    (
+        "Feature Guides",
+        (
+            "guide/sql-branch-coverage.md",
+            "story/20_testing_your_app.md",
+            "guide/migrations-quickstart.md",
+            "migrations/cookbook.md",
+            "assimilation/index.md",
+            "guide/coming-from-other-orms.md",
+        ),
+    ),
+    (
+        "Benchmarks",
+        (
+            "benchmarks/index.md",
+            "benchmarks/trade-offs.md",
+            "benchmarks/package-footprint.md",
+        ),
+    ),
+)
+
+
+def _page_title(doc_path: str) -> str:
+    page = page_by_path(doc_path)
+    if page is not None:
+        return page.title
+    src = DOCS_DIR / doc_path
+    if src.is_file():
+        for line in src.read_text(encoding="utf-8").splitlines():
+            if line.startswith("# "):
+                return line.removeprefix("# ").strip()
+    return doc_path
+
+
+def _llms_link(base_url: str, doc_path: str) -> str:
+    prefix = base_url.rstrip("/")
+    return f"{prefix}/{doc_path}" if prefix else f"/{doc_path}"
+
+
+def render_llms_txt(site_url: str = "") -> str:
+    """Render an llmstxt.org-compatible map linking to raw Markdown twins."""
+    lines = [
+        "# pgdorm",
+        "",
+        "> 100%-PostgreSQL typed Python ORM with a Rust 1-RTT binary wire pipeline, "
+        "constant SQL shapes, and structural SQL AST branch coverage proven directly "
+        "inside live PostgreSQL.",
+        "",
+        f"Full concatenated reference: [{_llms_link(site_url, 'llms-full.txt')}]"
+        f"({_llms_link(site_url, 'llms-full.txt')})",
+        "",
+    ]
+    for heading, doc_paths in _LLMS_INDEX_SECTIONS:
+        entries = [p for p in doc_paths if (DOCS_DIR / p).is_file()]
+        if not entries:
+            continue
+        lines.append(f"## {heading}")
+        lines.append("")
+        for rel in entries:
+            lines.append(f"- [{_page_title(rel)}]({_llms_link(site_url, rel)})")
+        lines.append("")
+    ref_pages = [
+        p for p in PAGES if p.path.startswith("reference/") and (DOCS_DIR / p.path).is_file()
+    ]
+    if ref_pages:
+        lines.append("## Reference")
+        lines.append("")
+        for p in ref_pages:
+            lines.append(f"- [{p.title}]({_llms_link(site_url, p.path)})")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def render_llms_full_txt() -> str:
+    """Concatenate Quickstart, House Rules, When NOT to Use, and Reference."""
+    ref_paths = [p.path for p in PAGES if p.path.startswith("reference/")]
+    ordered = [*_LLMS_FULL_PATHS, *ref_paths]
+    chunks: list[str] = []
+    for rel in ordered:
+        src = DOCS_DIR / rel
+        if not src.is_file():
+            continue
+        cleaned = strip_markdown_twin(src.read_text(encoding="utf-8"))
+        chunks.append(f"<!-- source: {rel} -->\n\n{cleaned}")
+    return "\n\n---\n\n".join(chunks) + "\n"
+
+
 def on_page_markdown(markdown: str, *, page: Any, config: Any, files: Any) -> str:
     """Upgrade the GitLab-readable markdown into site components (comics, callouts, cards)."""
     _ = files
@@ -38,9 +144,7 @@ def on_page_markdown(markdown: str, *, page: Any, config: Any, files: Any) -> st
     if story_page is not None and story_page.kind == "home":
         page.meta.setdefault("template", "home.html")
         page.meta.setdefault("hide", ["navigation", "toc", "path"])
-    if src_path in {"benchmarks/index.md", "assimilation/index.md"} or src_path.startswith(
-        ("assimilation/frameworks/", "assimilation/patterns/")
-    ):
+    if src_path in {"benchmarks/index.md", "assimilation/index.md"}:
         page.meta.setdefault("hide", ["toc"])
     if story_page is not None and story_page.kind in {"chapter", "act", "prologue", "epilogue"}:
         page.meta.setdefault("dorm_kind", story_page.kind)
@@ -71,17 +175,21 @@ def on_post_page(output: str, *, page: Any, config: Any) -> str:
 
 def on_post_build(*, config: Any) -> None:
     site_dir = Path(str(config["site_dir"]))
+    site_url = str(config.get("site_url", "") or "")
     favicon_png = site_dir / "assets" / "images" / "favicon.png"
     if favicon_png.is_file():
         favicon_png.unlink()
-    for p in PAGES:
-        src = DOCS_DIR / p.path
+    twin_paths = list(dict.fromkeys([*(p.path for p in PAGES), *_LLMS_FULL_PATHS]))
+    for rel in twin_paths:
+        src = DOCS_DIR / rel
         if not src.is_file():
             continue
-        twin = site_dir / p.path
+        twin = site_dir / rel
         twin.parent.mkdir(parents=True, exist_ok=True)
         cleaned = strip_markdown_twin(src.read_text(encoding="utf-8")) + "\n"
         twin.write_text(cleaned, encoding="utf-8")
+    (site_dir / "llms.txt").write_text(render_llms_txt(site_url), encoding="utf-8")
+    (site_dir / "llms-full.txt").write_text(render_llms_full_txt(), encoding="utf-8")
     urls.emit_redirects(site_dir)
 
 

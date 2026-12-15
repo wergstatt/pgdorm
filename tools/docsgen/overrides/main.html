@@ -2,10 +2,21 @@
 
 {% block extrahead %}
   {{ super() }}
+  {% set og_title %}{% if page and page.title and not page.is_homepage %}{{ page.title }} · {% endif %}{{ config.site_name }}{% endset %}
+  {% set og_description %}{% if page and page.meta and page.meta.description %}{{ page.meta.description }}{% else %}{{ config.site_description }}{% endif %}{% endset %}
+  {% set og_image = (config.site_url or "") ~ "assets/art/brand/social-card.png" %}
   <meta property="og:type" content="website">
-  <meta property="og:title" content="{% if page and page.title and not page.is_homepage %}{{ page.title }} · {% endif %}{{ config.site_name }}">
-  <meta property="og:description" content="{{ config.site_description }}">
+  <meta property="og:title" content="{{ og_title }}">
+  <meta property="og:description" content="{{ og_description }}">
   {% if page and page.canonical_url %}<meta property="og:url" content="{{ page.canonical_url }}">{% endif %}
+  <meta property="og:image" content="{{ og_image }}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="pgdorm — Typed PostgreSQL ORM in Rust with 1-RTT wire pipelines and SQL AST branch coverage">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ og_title }}">
+  <meta name="twitter:description" content="{{ og_description }}">
+  <meta name="twitter:image" content="{{ og_image }}">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfaf7">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0e17">
 {% endblock %}
