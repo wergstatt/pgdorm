@@ -57,7 +57,7 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 ) ON COMMIT DROP
 -- [3]
-CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_2
+CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_0
   ON pg_temp._pgdorm_canon_0 ((lower(last_name)))
 -- [4] → 18 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
@@ -119,8 +119,8 @@ CREATE TABLE IF NOT EXISTS core.loyalty_tier_type (
   loyalty_tier_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_moawehkq PRIMARY KEY (loyalty_tier_type_id),
-  CONSTRAINT uq_jharczyy UNIQUE (code)
+  CONSTRAINT pk__loyalty_tier_type__moaweh PRIMARY KEY (loyalty_tier_type_id),
+  CONSTRAINT uq__loyalty_tier_type__code__jharcz UNIQUE (code)
 )
 -- [9] → 4 affected
 INSERT INTO core.loyalty_tier_type (loyalty_tier_type_id, code)
@@ -131,8 +131,8 @@ CREATE TABLE IF NOT EXISTS core.species_type (
   species_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_vjlybvfa PRIMARY KEY (species_type_id),
-  CONSTRAINT uq_gctslywg UNIQUE (code)
+  CONSTRAINT pk__species_type__vjlybv PRIMARY KEY (species_type_id),
+  CONSTRAINT uq__species_type__code__gctsly UNIQUE (code)
 )
 -- [11] → 4 affected
 INSERT INTO core.species_type (species_type_id, code)
@@ -159,26 +159,26 @@ CREATE TABLE IF NOT EXISTS desk.guest (
   marketing_opt_in BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
 
-  CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id),
-  CONSTRAINT uq_euqhjqyj UNIQUE (email),
-  CONSTRAINT uq_nrhxillz UNIQUE (public_id),
-  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id)
+  CONSTRAINT pk__guest__wseerm PRIMARY KEY (guest_id),
+  CONSTRAINT uq__guest__email__euqhjq UNIQUE (email),
+  CONSTRAINT uq__guest__public_id__nrhxil UNIQUE (public_id),
+  CONSTRAINT fk__guest__loyalty_tier_type_id__loyalty_tier_type__gxlavu FOREIGN KEY (loyalty_tier_type_id)
     REFERENCES core.loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id)
+  CONSTRAINT fk__guest__species_type_id__species_type__tfsdyn FOREIGN KEY (species_type_id)
     REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT
 )
 -- [13]
-CREATE INDEX IF NOT EXISTS ix_ebqgezgc
-  ON desk.guest (species_type_id)
+CREATE INDEX IF NOT EXISTS ix__guest__expr_c6518059__qfsnvx
+  ON desk.guest USING gin ((lower(last_name)) gin_trgm_ops)
 -- [14]
-CREATE INDEX IF NOT EXISTS ix_hlopfaiy
+CREATE INDEX IF NOT EXISTS ix__guest__last_name__guest_id__hlopfa
   ON desk.guest (last_name, guest_id)
 -- [15]
-CREATE INDEX IF NOT EXISTS ix_qfsnvxgj
-  ON desk.guest USING gin ((lower(last_name)) gin_trgm_ops)
--- [16]
-CREATE INDEX IF NOT EXISTS ix_zklspgrt
+CREATE INDEX IF NOT EXISTS ix__guest__loyalty_tier_type_id__zklspg
   ON desk.guest (loyalty_tier_type_id)
+-- [16]
+CREATE INDEX IF NOT EXISTS ix__guest__species_type_id__ebqgez
+  ON desk.guest (species_type_id)
 -- [17] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
@@ -312,11 +312,11 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
@@ -395,11 +395,11 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
@@ -442,7 +442,7 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 ) ON COMMIT DROP
 -- [3]
-CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_2
+CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_0
   ON pg_temp._pgdorm_canon_0 USING gin ((lower(last_name)) gin_trgm_ops)
 -- [4] → 18 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
@@ -534,11 +534,11 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
@@ -605,11 +605,11 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
@@ -653,10 +653,10 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
   badge_code TEXT,
   tusk_span_cm BIGINT,
 
-  CONSTRAINT ck_hyvgxeva CHECK ((tusk_span_cm IS NULL) OR (tusk_span_cm > 0))
+  CONSTRAINT ck__guest__tusk_span_cm_is_null_or_tusk_span_cm_0__hyvgxe CHECK ((tusk_span_cm IS NULL) OR (tusk_span_cm > 0))
 ) ON COMMIT DROP
 -- [3]
-CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_2
+CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_0
   ON pg_temp._pgdorm_canon_0 USING gin ((lower(last_name)) gin_trgm_ops)
 -- [4] → 20 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
@@ -740,11 +740,11 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
@@ -803,7 +803,7 @@ ALTER TABLE desk.guest
   ADD COLUMN tusk_span_cm BIGINT
 -- [7]
 ALTER TABLE desk.guest
-  ADD CONSTRAINT ck_hyvgxeva CHECK ((tusk_span_cm IS NULL) OR (tusk_span_cm > 0)) NOT VALID
+  ADD CONSTRAINT ck__guest__tusk_span_cm_is_null_or_tusk_span_cm_0__hyvgxe CHECK ((tusk_span_cm IS NULL) OR (tusk_span_cm > 0)) NOT VALID
 -- [8] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
@@ -827,7 +827,7 @@ COMMIT
 
 -- flush 30 · 1 RTT
 -- [1]
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_ojsnmigq
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq__guest__badge_code__ojsnmi
   ON desk.guest (badge_code)
 
 -- flush 31 · 1 RTT
@@ -855,7 +855,7 @@ SELECT set_config($1, $2, true)
 SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER)
 -- [5]
 ALTER TABLE desk.guest
-  ADD CONSTRAINT uq_ojsnmigq UNIQUE USING INDEX uq_ojsnmigq
+  ADD CONSTRAINT uq__guest__badge_code__ojsnmi UNIQUE USING INDEX uq__guest__badge_code__ojsnmi
 -- [6] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
@@ -876,7 +876,7 @@ SELECT set_config($1, $2, true)
 SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER)
 -- [5]
 ALTER TABLE desk.guest
-  VALIDATE CONSTRAINT ck_hyvgxeva
+  VALIDATE CONSTRAINT ck__guest__tusk_span_cm_is_null_or_tusk_span_cm_0__hyvgxe
 -- [6] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
@@ -944,11 +944,11 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
@@ -1035,11 +1035,11 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 

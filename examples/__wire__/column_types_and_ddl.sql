@@ -19,8 +19,8 @@ CREATE TABLE IF NOT EXISTS core.species_type (
   species_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_vjlybvfa PRIMARY KEY (species_type_id),
-  CONSTRAINT uq_gctslywg UNIQUE (code)
+  CONSTRAINT pk__species_type__vjlybv PRIMARY KEY (species_type_id),
+  CONSTRAINT uq__species_type__code__gctsly UNIQUE (code)
 )
 -- [7] → 4 affected
 INSERT INTO core.species_type (species_type_id, code)
@@ -31,8 +31,8 @@ CREATE TABLE IF NOT EXISTS core.room_category_type (
   room_category_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_isqnmxfy PRIMARY KEY (room_category_type_id),
-  CONSTRAINT uq_wzwrddnw UNIQUE (code)
+  CONSTRAINT pk__room_category_type__isqnmx PRIMARY KEY (room_category_type_id),
+  CONSTRAINT uq__room_category_type__code__wzwrdd UNIQUE (code)
 )
 -- [9] → 4 affected
 INSERT INTO core.room_category_type (room_category_type_id, code)
@@ -43,8 +43,8 @@ CREATE TABLE IF NOT EXISTS core.loyalty_tier_type (
   loyalty_tier_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_moawehkq PRIMARY KEY (loyalty_tier_type_id),
-  CONSTRAINT uq_jharczyy UNIQUE (code)
+  CONSTRAINT pk__loyalty_tier_type__moaweh PRIMARY KEY (loyalty_tier_type_id),
+  CONSTRAINT uq__loyalty_tier_type__code__jharcz UNIQUE (code)
 )
 -- [11] → 4 affected
 INSERT INTO core.loyalty_tier_type (loyalty_tier_type_id, code)
@@ -57,13 +57,13 @@ CREATE TABLE IF NOT EXISTS core.region (
   name TEXT NOT NULL,
   parent_region_id BIGINT,
 
-  CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
-  CONSTRAINT uq_mkyshoqo UNIQUE (code),
-  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
+  CONSTRAINT pk__region__rjsydu PRIMARY KEY (region_id),
+  CONSTRAINT uq__region__code__mkysho UNIQUE (code),
+  CONSTRAINT fk__region__parent_region_id__region__czwvpl FOREIGN KEY (parent_region_id)
     REFERENCES core.region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
 )
 -- [13]
-CREATE INDEX IF NOT EXISTS ix_oplurktf
+CREATE INDEX IF NOT EXISTS ix__region__parent_region_id__oplurk
   ON core.region (parent_region_id)
   WHERE parent_region_id IS NOT NULL
 -- [14]
@@ -80,13 +80,13 @@ CREATE TABLE IF NOT EXISTS core.dormitory (
   city_tax NUMERIC(10, 2) NOT NULL DEFAULT 2.50,
   opened_on DATE NOT NULL,
 
-  CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id),
-  CONSTRAINT uq_ivjxbpoj UNIQUE (code),
-  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id)
+  CONSTRAINT pk__dormitory__urpuwo PRIMARY KEY (dormitory_id),
+  CONSTRAINT uq__dormitory__code__ivjxbp UNIQUE (code),
+  CONSTRAINT fk__dormitory__region_id__region__hemmic FOREIGN KEY (region_id)
     REFERENCES core.region (region_id) ON DELETE SET NULL
 )
 -- [15]
-CREATE INDEX IF NOT EXISTS ix_injmsxfq
+CREATE INDEX IF NOT EXISTS ix__dormitory__region_id__injmsx
   ON core.dormitory (region_id)
   WHERE region_id IS NOT NULL
 -- [16]
@@ -101,21 +101,21 @@ CREATE TABLE IF NOT EXISTS ops.room (
   amenities TEXT[] NOT NULL,
   out_of_service BOOLEAN NOT NULL DEFAULT false,
 
-  CONSTRAINT pk_firfkjph PRIMARY KEY (room_id),
-  CONSTRAINT uq_shlxfdur UNIQUE (dormitory_id, number),
-  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id)
+  CONSTRAINT pk__room__firfkj PRIMARY KEY (room_id),
+  CONSTRAINT uq__room__dormitory_id__number__shlxfd UNIQUE (dormitory_id, number),
+  CONSTRAINT fk__room__dormitory_id__dormitory__jwckua FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id)
+  CONSTRAINT fk__room__room_category_type_id__room_category_type__bychcy FOREIGN KEY (room_category_type_id)
     REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT,
-  CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500),
-  CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8)
+  CONSTRAINT ck__room__max_weight_kg_500__zbetsi CHECK (max_weight_kg >= 500),
+  CONSTRAINT ck__room__max_guests_between_1_and_8__pudrvr CHECK (max_guests BETWEEN 1 AND 8)
 )
 -- [17]
-CREATE INDEX IF NOT EXISTS ix_cgjpzwul
+CREATE INDEX IF NOT EXISTS ix__room__dormitory_id__room_category_type_id__cgjpzw
   ON ops.room (dormitory_id, room_category_type_id)
   WHERE out_of_service IS FALSE
 -- [18]
-CREATE INDEX IF NOT EXISTS ix_hmmggazq
+CREATE INDEX IF NOT EXISTS ix__room__room_category_type_id__hmmgga
   ON ops.room (room_category_type_id)
 -- [19]
 CREATE TABLE IF NOT EXISTS desk.guest (
@@ -138,25 +138,25 @@ CREATE TABLE IF NOT EXISTS desk.guest (
   marketing_opt_in BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
-  CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id),
-  CONSTRAINT uq_nrhxillz UNIQUE (public_id),
-  CONSTRAINT uq_euqhjqyj UNIQUE (email),
-  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id)
+  CONSTRAINT pk__guest__wseerm PRIMARY KEY (guest_id),
+  CONSTRAINT uq__guest__public_id__nrhxil UNIQUE (public_id),
+  CONSTRAINT uq__guest__email__euqhjq UNIQUE (email),
+  CONSTRAINT fk__guest__species_type_id__species_type__tfsdyn FOREIGN KEY (species_type_id)
     REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id)
+  CONSTRAINT fk__guest__loyalty_tier_type_id__loyalty_tier_type__gxlavu FOREIGN KEY (loyalty_tier_type_id)
     REFERENCES core.loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT
 )
 -- [20]
-CREATE INDEX IF NOT EXISTS ix_hlopfaiy
+CREATE INDEX IF NOT EXISTS ix__guest__last_name__guest_id__hlopfa
   ON desk.guest (last_name, guest_id)
 -- [21]
-CREATE INDEX IF NOT EXISTS ix_qfsnvxgj
+CREATE INDEX IF NOT EXISTS ix__guest__expr_c6518059__qfsnvx
   ON desk.guest USING gin ((lower(last_name)) gin_trgm_ops)
 -- [22]
-CREATE INDEX IF NOT EXISTS ix_ebqgezgc
+CREATE INDEX IF NOT EXISTS ix__guest__species_type_id__ebqgez
   ON desk.guest (species_type_id)
 -- [23]
-CREATE INDEX IF NOT EXISTS ix_zklspgrt
+CREATE INDEX IF NOT EXISTS ix__guest__loyalty_tier_type_id__zklspg
   ON desk.guest (loyalty_tier_type_id)
 -- [24]
 CREATE UNLOGGED TABLE IF NOT EXISTS ops.room_availability (
@@ -165,12 +165,12 @@ CREATE UNLOGGED TABLE IF NOT EXISTS ops.room_availability (
   available_on DATE NOT NULL,
   is_available BOOLEAN NOT NULL DEFAULT true,
 
-  CONSTRAINT pk_puwgqygd PRIMARY KEY (room_availability_id),
-  CONSTRAINT fk_bfpryatw FOREIGN KEY (room_id)
+  CONSTRAINT pk__room_availability__puwgqy PRIMARY KEY (room_availability_id),
+  CONSTRAINT fk__room_availability__room_id__room__bfprya FOREIGN KEY (room_id)
     REFERENCES ops.room (room_id) ON DELETE CASCADE
 )
 -- [25]
-CREATE INDEX IF NOT EXISTS ix_pehiqxzu
+CREATE INDEX IF NOT EXISTS ix__room_availability__room_id__pehiqx
   ON ops.room_availability (room_id)
 -- [26]
 COMMIT

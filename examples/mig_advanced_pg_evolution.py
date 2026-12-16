@@ -39,8 +39,32 @@ class EvolvedCategories:
         SUITE = 5
 
 
+class EvolvedRls:
+    class FrontDeskNote(pg.Table, schema="ops", optimistic_lock=True):
+        front_desk_note_id: pg.Col[int] = pg.pk()
+        dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+        room_id: pg.Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
+        message: pg.Col[str]
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Index(cls.dormitory_id, cls.room_id),
+                pg.Policy(
+                    name="front_desk_note_dorm_iso",
+                    using=(
+                        pg.cast(cls.dormitory_id, "TEXT")
+                        == pg.func("current_setting", "app.dormitory_id", True)
+                    ),
+                ),
+            )
+
+
 EVOLVED_TABLES = replace_tables(BASE_TABLES, EvolvedCategories.RoomCategoryType)
-WITH_RATE_TABLES: tuple[pg.AnyTable, ...] = (*EVOLVED_TABLES, Rate)
+WITH_RATE_TABLES: tuple[pg.AnyTable, ...] = (
+    *replace_tables(EVOLVED_TABLES, EvolvedRls.FrontDeskNote),
+    Rate,
+)
 
 M_RLS = pgm.Migration(
     version="20260601_aaaaaa",

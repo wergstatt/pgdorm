@@ -265,7 +265,7 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC;
 -- → 4 rows
@@ -316,8 +316,8 @@ CREATE TEMP TABLE _pgdorm_canon_2 (
   amenities TEXT[] NOT NULL,
   out_of_service BOOLEAN NOT NULL DEFAULT false,
 
-  CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8),
-  CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500)
+  CONSTRAINT ck__room__max_guests_between_1_and_8__pudrvr CHECK (max_guests BETWEEN 1 AND 8),
+  CONSTRAINT ck__room__max_weight_kg_500__zbetsi CHECK (max_weight_kg >= 500)
 ) ON COMMIT DROP;
 CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_0
   ON pg_temp._pgdorm_canon_0 (parent_region_id)
@@ -406,7 +406,7 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC;
 -- → 4 rows

@@ -82,54 +82,54 @@
       .pgdorm-erd .legend-bg { fill: var(--erd-footer-bg, #f3f6f9); stroke: var(--erd-stroke, #cfd7e2); stroke-width: 1; }
       .pgdorm-erd .legend-text { font: 500 11px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--erd-footer-text, #334155); }
     </style>
-    <clipPath id="erd-64ad733d-clip-0"><rect x="44" y="48" width="264" height="177" rx="8"/></clipPath>
+    <clipPath id="erd-64ad733d-clip-0"><rect x="44" y="48" width="380" height="177" rx="8"/></clipPath>
   </defs>
   <rect class="bg" x="0" y="0" width="676" height="339" rx="12"/>
   <g filter="url(#erd-64ad733d-shadow)">
     <title>region</title>
-    <rect class="card-fill" x="44" y="48" width="264" height="177" rx="8"/>
+    <rect class="card-fill" x="44" y="48" width="380" height="177" rx="8"/>
     <g clip-path="url(#erd-64ad733d-clip-0)">
-      <rect class="header-focus" x="44" y="48" width="264" height="36"/>
-      <rect class="accent-focus" x="44" y="48" width="264" height="3"/>
-      <line class="footer-line" x1="44" y1="84" x2="308" y2="84"/>
+      <rect class="header-focus" x="44" y="48" width="380" height="36"/>
+      <rect class="accent-focus" x="44" y="48" width="380" height="3"/>
+      <line class="footer-line" x1="44" y1="84" x2="424" y2="84"/>
       <rect class="tbl-icon" x="56" y="61" width="12" height="12" rx="2"/>
       <path class="tbl-icon" d="M 56 65 L 68 65 M 61 65 L 61 73"/>
       <text class="title" x="74" y="67" dominant-baseline="central">region</text>
-      <rect class="tag-pill" x="268" y="59" width="30" height="16" rx="4"/>
-      <text class="schema-tag" x="283" y="67" text-anchor="middle" dominant-baseline="central">NEW</text>
+      <rect class="tag-pill" x="384" y="59" width="30" height="16" rx="4"/>
+      <text class="schema-tag" x="399" y="67" text-anchor="middle" dominant-baseline="central">NEW</text>
       <rect class="b-pk-bg" x="54" y="90" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-pk-fg" x="66" y="97" text-anchor="middle" dominant-baseline="central">PK</text>
       <text class="col-name" x="90" y="97" dominant-baseline="central">region_id</text>
-      <text class="col-type" x="296" y="97" text-anchor="end" dominant-baseline="central">BIGINT</text>
-      <rect class="row-alt" x="44" y="117" width="264" height="26"/>
+      <text class="col-type" x="412" y="97" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="44" y="117" width="380" height="26"/>
       <rect class="b-uk-bg" x="54" y="123" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-uk-fg" x="66" y="130" text-anchor="middle" dominant-baseline="central">UK</text>
       <text class="col-name" x="90" y="130" dominant-baseline="central">code</text>
-      <text class="col-type" x="296" y="130" text-anchor="end" dominant-baseline="central">VARCHAR(8)</text>
+      <text class="col-type" x="412" y="130" text-anchor="end" dominant-baseline="central">VARCHAR(8)</text>
       <text class="col-name" x="90" y="156" dominant-baseline="central">name</text>
-      <text class="col-type" x="296" y="156" text-anchor="end" dominant-baseline="central">TEXT</text>
-      <rect class="row-alt" x="44" y="169" width="264" height="26"/>
+      <text class="col-type" x="412" y="156" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <rect class="row-alt" x="44" y="169" width="380" height="26"/>
       <rect class="b-fk-bg" x="54" y="175" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-fk-fg" x="66" y="182" text-anchor="middle" dominant-baseline="central">FK</text>
       <text class="col-name-null" x="90" y="182" dominant-baseline="central">parent_region_id</text>
-      <text class="col-type" x="296" y="182" text-anchor="end" dominant-baseline="central">BIGINT?</text>
-      <line class="footer-line" x1="44" y1="113" x2="308" y2="113"/>
-      <rect class="footer-bg" x="44" y="195" width="264" height="30"/>
-      <line class="footer-line" x1="44" y1="195" x2="308" y2="195"/>
-      <text class="footer-text" x="56" y="210" dominant-baseline="central"><title>IDX ix_oplurktf (parent_region_id)</title>IDX ix_oplurktf (parent_region_id)</text>
+      <text class="col-type" x="412" y="182" text-anchor="end" dominant-baseline="central">BIGINT?</text>
+      <line class="footer-line" x1="44" y1="113" x2="424" y2="113"/>
+      <rect class="footer-bg" x="44" y="195" width="380" height="30"/>
+      <line class="footer-line" x1="44" y1="195" x2="424" y2="195"/>
+      <text class="footer-text" x="56" y="210" dominant-baseline="central"><title>IDX ix__region__parent_region_id__oplurk (parent_region_id)</title>IDX ix__region__parent_region_id__oplurk (parent_region_id)</text>
     </g>
-    <rect class="card-focus" x="44" y="48" width="264" height="177" rx="8"/>
+    <rect class="card-focus" x="44" y="48" width="380" height="177" rx="8"/>
   </g>
   <g class="fk-edge">
     <title>region.parent_region_id → region.region_id (1:N, nullable, ON DELETE SET NULL)</title>
-    <path class="fk-halo" d="M 308 97 L 337 97 Q 343 97 343 103 L 343 176 Q 343 182 337 182 L 308 182"/>
-    <path class="fk-line fk-line--nullable" d="M 308 97 L 337 97 Q 343 97 343 103 L 343 176 Q 343 182 337 182 L 308 182"/>
-    <path class="fk-line" d="M 308 177 L 318 182 L 308 187"/>
-    <circle class="fk-opt" cx="322" cy="182" r="3"/>
-    <path class="fk-line" d="M 315 93 L 315 101"/>
+    <path class="fk-halo" d="M 424 97 L 453 97 Q 459 97 459 103 L 459 176 Q 459 182 453 182 L 424 182"/>
+    <path class="fk-line fk-line--nullable" d="M 424 97 L 453 97 Q 459 97 459 103 L 459 176 Q 459 182 453 182 L 424 182"/>
+    <path class="fk-line" d="M 424 177 L 434 182 L 424 187"/>
+    <circle class="fk-opt" cx="438" cy="182" r="3"/>
+    <path class="fk-line" d="M 431 93 L 431 101"/>
   </g>
-  <rect class="fk-pill" x="313" y="140" width="60" height="16" rx="8"/>
-  <text class="fk-label" x="343" y="148" text-anchor="middle" dominant-baseline="central">SET NULL</text>
+  <rect class="fk-pill" x="429" y="140" width="60" height="16" rx="8"/>
+  <text class="fk-label" x="459" y="148" text-anchor="middle" dominant-baseline="central">SET NULL</text>
   <rect class="legend-bg" x="28" y="269" width="620" height="56" rx="8"/>
   <text class="legend-text" x="42" y="288" dominant-baseline="central"><tspan x="42" dy="0">Legend: PK primary key · FK foreign key · DSC discriminator · GEN generated · TMP temporal</tspan><tspan x="42" dy="18">→ *_type lookup · solid = NOT NULL · dashed + ○ = nullable · crow's foot = 1:N · || = 1:1</tspan></text>
 </svg>

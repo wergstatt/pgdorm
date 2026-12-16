@@ -3,11 +3,11 @@
   list([
     '''
       ALTER TABLE public.profile
-        ADD CONSTRAINT nn_mxgghnvi NOT NULL bio NOT VALID
+        ADD CONSTRAINT nn__profile__bio__mxgghn NOT NULL bio NOT VALID
     ''',
     '''
       ALTER TABLE public.profile
-        VALIDATE CONSTRAINT nn_mxgghnvi
+        VALIDATE CONSTRAINT nn__profile__bio__mxgghn
     ''',
   ])
 # ---

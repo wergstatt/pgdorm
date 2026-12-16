@@ -435,10 +435,16 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert inserted.decorated == "mixed"
     assert inserted.mac == "08:00:2b:01:02:03"
 
-    # Verify TypeDecorator bound transform actually stored uppercase in PostgreSQL
-    raw_stored = await pg_db.all(
+    # Verify TypeDecorator hydrates on .columns() AND actually stored uppercase in PostgreSQL
+    hydrated_col = await pg_db.all(
         pg.select(ExtendedCodecRow)
         .columns(ExtendedCodecRow.decorated)
+        .where(ExtendedCodecRow.decorated == "mixed")
+    )
+    assert hydrated_col == [("mixed",)]
+    raw_stored = await pg_db.all(
+        pg.select(ExtendedCodecRow)
+        .columns(pg.cast(ExtendedCodecRow.decorated, "text"))
         .where(ExtendedCodecRow.decorated == "mixed")
     )
     assert raw_stored == [("MIXED",)]

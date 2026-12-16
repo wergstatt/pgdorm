@@ -299,10 +299,10 @@ SELECT set_config($1, $2, true)
 SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER)
 -- [5]
 ALTER TABLE desk.guest
-  ADD CONSTRAINT nn_hdjlsczt NOT NULL phone_e164 NOT VALID
+  ADD CONSTRAINT nn__guest__phone_e164__hdjlsc NOT NULL phone_e164 NOT VALID
 -- [6]
 ALTER TABLE desk.guest
-  ADD CONSTRAINT ck_jerxkpii CHECK (length(phone_e164) > 0) NOT VALID
+  ADD CONSTRAINT ck__guest__length_phone_e164_0__jerxkp CHECK (length(phone_e164) > 0) NOT VALID
 -- [7]
 ANALYZE desk.guest
 -- [8] → 1 affected
@@ -337,7 +337,7 @@ SELECT set_config($1, $2, true)
 SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER)
 -- [5]
 ALTER TABLE desk.guest
-  VALIDATE CONSTRAINT nn_hdjlsczt
+  VALIDATE CONSTRAINT nn__guest__phone_e164__hdjlsc
 -- [6] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
@@ -358,7 +358,7 @@ SELECT set_config($1, $2, true)
 SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER)
 -- [5]
 ALTER TABLE desk.guest
-  VALIDATE CONSTRAINT ck_jerxkpii
+  VALIDATE CONSTRAINT ck__guest__length_phone_e164_0__jerxkp
 -- [6] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
@@ -370,7 +370,7 @@ COMMIT
 
 -- flush 23 · 1 RTT
 -- [1]
-CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_ojvxlxkt
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix__guest__phone_e164__ojvxlx
   ON desk.guest (phone_e164)
 
 -- flush 24 · 1 RTT
@@ -578,11 +578,11 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
@@ -744,10 +744,10 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC

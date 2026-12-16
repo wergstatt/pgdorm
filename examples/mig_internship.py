@@ -21,7 +21,7 @@ async def first_table(pool: pg.Pool) -> None:
         print(f"  {(step.sql or step.description).splitlines()[0].split(' (')[0]}")
     # =>   CREATE SCHEMA IF NOT EXISTS core
     # =>   CREATE TABLE IF NOT EXISTS core.region
-    # =>   CREATE INDEX IF NOT EXISTS ix_oplurktf
+    # =>   CREATE INDEX IF NOT EXISTS ix__region__parent_region_id__oplurk
     rec = await pgm.sync_schema(pool, tables, title=title)
     assert rec is not None
     replan = await pgm.plan_migration(pool, tables)
