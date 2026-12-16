@@ -123,7 +123,7 @@ Typed column descriptor bound to a `Table` class attribute. Accessing `MyTable.c
 
 <!-- dorm:sig pgdorm:col -->
 ```python title="signature"
-def col(  # noqa: PLR0913
+def col(
     *,
     unique: bool = False,
     nulls: UniqueNulls | None = None,
@@ -160,7 +160,7 @@ Marks a field as the table's primary key (`<table_name>_id`). Permanent `pg.Tabl
 
 <!-- dorm:sig pgdorm:fk -->
 ```python title="signature"
-def fk(  # noqa: PLR0913
+def fk(
     target: ColBase | TableRef,
     *,
     on_delete: OnDelete,
@@ -183,7 +183,7 @@ Declares a single-column foreign key referencing `target`. Pass the target `Tabl
 
 <!-- dorm:sig pgdorm:self_fk -->
 ```python title="signature"
-def self_fk(  # noqa: PLR0913
+def self_fk(
     target_col: str | None = None,
     *,
     on_delete: OnDelete,

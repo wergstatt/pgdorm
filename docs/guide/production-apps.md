@@ -10,8 +10,8 @@ Open **one** `pg.Pool` per worker process inside the ASGI `lifespan`, drain in-f
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prod_fastapi_lifespan -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · prod_fastapi_lifespan"
-from fastapi import Depends, FastAPI, Request  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
 
 
 @asynccontextmanager

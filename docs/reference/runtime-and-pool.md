@@ -1174,7 +1174,7 @@ Individual check result inside `DoctorReport.checks`.
 <!-- dorm:sig pgdorm.typing:CheckStatus -->
 ```python title="signature"
 class CheckStatus(StrEnum):
-    PASS = "pass"  # noqa: S105 — CheckStatus enum value, not a password
+    PASS = "pass"
     WARN = "warn"
     FAIL = "fail"
     SKIP = "skip"
