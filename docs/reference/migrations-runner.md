@@ -32,7 +32,7 @@ async def backfill_batches[T: Table](
     table: type[T],
     *,
     where: Expr[bool],
-    set: Mapping[ColBase | str, BackfillValue],  # noqa: A002
+    set: Mapping[ColBase | str, BackfillValue],
     batch_size: int = 5_000,
     lock_timeout: str = "500ms",
     max_batches: int | None = None,
@@ -240,7 +240,7 @@ Lock timeout, retry, and lease settings for online migration execution (`sync_sc
 
 <!-- dorm:sig pgdorm.migrate:sync_schema -->
 ```python title="signature"
-async def sync_schema(  # noqa: PLR0913
+async def sync_schema(
     pool: Pool,
     tables: Sequence[AnyTable] | Registry | FrozenRegistry,
     *,
@@ -263,7 +263,7 @@ Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` r
 
 <!-- dorm:sig pgdorm.migrate:upgrade_schema -->
 ```python title="signature"
-async def upgrade_schema(  # noqa: PLR0913
+async def upgrade_schema(
     pool: Pool,
     migrations: Sequence[Migration],
     *,
@@ -430,7 +430,7 @@ Strict `StrEnum` option namespaces exposed as `pgm.enums.*` and re-exported as t
 
 <!-- dorm:sig pgdorm.migrate:enums -->
 ```python title="signature"
-import pgdorm.migrate.enums as enums  # noqa: PLR0402
+import pgdorm.migrate.enums as enums
 ```
 
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
