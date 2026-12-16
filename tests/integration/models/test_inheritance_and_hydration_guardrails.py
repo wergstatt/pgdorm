@@ -19,6 +19,7 @@ from tests.test_support.factories import seed_full_dorm
 
 
 async def test_sti_variant_enforces_unique_index_in_postgres(pg_db: TestDB) -> None:
+    # Local STI tables stay inside raises for archmap [test_local_tables].
     with pytest.raises(pg.UniqueViolationError):  # noqa: PT012
 
         class StiUniqueKindType(pg.TypeTable, schema=pg_db.schema):
@@ -44,6 +45,7 @@ async def test_sti_variant_enforces_unique_index_in_postgres(pg_db: TestDB) -> N
 async def test_sti_variant_enforces_max_len_and_numeric_precision_in_postgres(
     pg_db: TestDB,
 ) -> None:
+    # Local STI tables stay inside raises for archmap [test_local_tables].
     with pytest.raises(pg.PostgresError):  # noqa: PT012
 
         class StiModKindType(pg.TypeTable, schema=pg_db.schema):
@@ -66,6 +68,7 @@ async def test_sti_variant_enforces_max_len_and_numeric_precision_in_postgres(
 
 
 async def test_abstract_mixin_enforces_auto_type_table_fk_and_column_lints(pg_db: TestDB) -> None:
+    # Local abstract mixin + consumer stay inside raises for archmap [test_local_tables].
     with pytest.raises(pg.PostgresError):  # noqa: PT012
 
         class MixinLookupType(pg.TypeTable, schema=pg_db.schema):
@@ -85,6 +88,7 @@ async def test_abstract_mixin_enforces_auto_type_table_fk_and_column_lints(pg_db
             )
         )
 
+    # Local abstract mixin + consumer stay inside raises for archmap [test_local_tables].
     with pytest.raises(pg.SchemaLintError):  # noqa: PT012
 
         class BadKeywordMixin(pg.Table, abstract=True, schema=pg_db.schema):
@@ -94,8 +98,6 @@ async def test_abstract_mixin_enforces_auto_type_table_fk_and_column_lints(pg_db
 
         class BadKeywordConsumer(BadKeywordMixin):
             bad_keyword_consumer_id: Col[int] = pg.pk()
-
-        await pg_db.create_all(BadKeywordConsumer)
 
 
 async def test_sti_variants_reject_mismatched_discriminator_values(
@@ -116,6 +118,7 @@ async def test_sti_variants_reject_mismatched_discriminator_values(
             task_kind_type_id=TaskKind.MAINTENANCE,  # ty: ignore[unknown-argument]
         )
 
+    # Local STI tables stay inside raises for archmap [test_local_tables].
     with pytest.raises((ValueError, pg.SchemaLintError, pg.CheckViolationError)):  # noqa: PT012
 
         class LooseKindType(pg.TypeTable, schema=pg_db.schema):
@@ -158,6 +161,7 @@ async def test_sti_root_create_dto_to_model_and_insert(dorm_db: TestDB) -> None:
 async def test_registry_freeze_blocks_late_sti_variant_and_table_rejects_duplicate_discriminator(
     pg_db: TestDB,
 ) -> None:
+    # Local STI tables + Registry.freeze() stay inside raises for archmap [test_local_tables].
     with pytest.raises(pg.SchemaLintError):  # noqa: PT012
 
         class FreezeKindType(pg.TypeTable, schema=pg_db.schema):
@@ -176,22 +180,12 @@ async def test_registry_freeze_blocks_late_sti_variant_and_table_rejects_duplica
         class FreezeBeta(FreezeRoot, variant=FreezeKindType.BETA):
             beta_col: Col[str]
 
-        await pg_db.create_all(FreezeKindType, FreezeRoot)
-
-    with pytest.raises(pg.SchemaLintError):  # noqa: PT012
-
-        class DiscOneType(pg.TypeTable, schema=pg_db.schema):
-            A = 1
-
-        class DiscTwoType(pg.TypeTable, schema=pg_db.schema):
-            B = 1
+    with pytest.raises(pg.SchemaLintError):
 
         class DualDiscriminatorTable(pg.Table, schema=pg_db.schema):
             dual_discriminator_table_id: Col[int] = pg.pk()
-            disc_one_type_id: Col[DiscOneType] = pg.discriminator(DiscOneType)
-            disc_two_type_id: Col[DiscTwoType] = pg.discriminator(DiscTwoType)
-
-        await pg_db.create_all(DiscOneType, DiscTwoType, DualDiscriminatorTable)
+            species_type_id: Col[Species] = pg.discriminator(Species)
+            payment_method_type_id: Col[PaymentMethod] = pg.discriminator(PaymentMethod)
 
 
 @pytest.mark.xfail(

@@ -132,6 +132,7 @@ async def test_temporal_without_overlaps_and_range_codec(dorm_db: TestDB) -> Non
 async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestDB) -> None:
     # A column type without a GiST opclass (text[] has none in btree_gist) triggers PG 42704
     # on `access method "gist"`, exercising the actionable btree_gist hint in create_all().
+    # Local table stays inside raises for archmap [test_local_tables].
     with pytest.raises(pg.SchemaLintError, match="btree_gist") as exc_info:  # noqa: PT012
 
         class ArrayTemporalSlot(pg.Table, schema="public"):
@@ -148,6 +149,7 @@ async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestD
     assert exc_info.value.__cause__.sqlstate == "42704"
 
     # Unrelated DDL PostgresErrors still propagate directly as PostgresError.
+    # Local table stays inside raises for archmap [test_local_tables].
     with pytest.raises(pg.PostgresError):  # noqa: PT012
 
         class BadGeneratedExpr(pg.Table, schema="public"):

@@ -1025,6 +1025,8 @@ def test_sti_variant_propagates_fks_indexes_checks_and_validates_conflicts() -> 
             return (
                 pg.Check(cls.level > 0),
                 pg.Unique(cls.wing, cls.level),
+                pg.Index(cls.wing, unique=True),
+                pg.Index(cls.wing, unique=True, where=cls.wing != ""),
             )
 
     after_create = pg.Create(
@@ -1046,11 +1048,19 @@ def test_sti_variant_propagates_fks_indexes_checks_and_validates_conflicts() -> 
     assert [ck.expr_sql for ck in StiFkRoot.__pg_resolved_checks__] == [
         "booking_status_type_id <> 3 OR (level > 0)"
     ]
-    scoped = {ix.columns: ix.where_sql for ix in StiFkRoot.__pg_resolved_indexes__ if ix.unique}
-    assert scoped == {
-        ("employee_code",): "booking_status_type_id = 3",
-        ("wing", "level"): "booking_status_type_id = 3",
-    }
+    scoped = [(ix.columns, ix.where_sql) for ix in StiFkRoot.__pg_resolved_indexes__ if ix.unique]
+    assert ("employee_code", "booking_status_type_id = 3") in [
+        (cols[0], where) for cols, where in scoped if len(cols) == 1
+    ]
+    assert (("wing", "level"), "booking_status_type_id = 3") in scoped
+    assert (("wing",), "booking_status_type_id = 3") in scoped
+    assert any(
+        cols == ("wing",)
+        and where is not None
+        and "booking_status_type_id = 3" in where
+        and "wing" in where
+        for cols, where in scoped
+    )
     assert not StiFkRoot.__pg_columns__["employee_code"].unique
     assert any(
         ix.columns == ("level",) and not ix.unique for ix in StiFkRoot.__pg_resolved_indexes__
@@ -1341,26 +1351,6 @@ def test_schema_validation_guardrails_and_sti_dispatch() -> None:
     ).to_model()
     assert isinstance(sti_model, CardPayment)
     assert sti_model.card_last4 == "4242"
-
-    # STI variant unique pg.Index propagation (both plain and partial)
-    with pytest.raises(pg.SchemaLintError, match="Duplicate"):  # noqa: PT012
-
-        class StiUniqRoot(pg.Table, schema="public"):
-            sti_uniq_root_id: pg.Col[int] = pg.pk()
-            species_type_id: pg.Col[SpeciesType] = pg.discriminator(SpeciesType)
-
-        class StiUniqVar(StiUniqRoot, variant=SpeciesType.SAVANNA):
-            tag: pg.Col[str]
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (
-                    pg.Index(cls.tag, unique=True),
-                    pg.Index(cls.tag, unique=True, where=cls.tag != ""),
-                )
-
-        assert any(ix.unique and ix.where_sql for ix in StiUniqRoot.__pg_resolved_indexes__)
-        raise pg.SchemaLintError("Duplicate")
 
 
 def test_abstract_type_table_inheritance_overrides_and_guardrails() -> None:
