@@ -16,13 +16,20 @@ from pgdorm.migrate._catalog import (
 from pgdorm.migrate._exec._schema import MigrationRecord
 from pgdorm.migrate._plan import (
     AddForeignKey,
+    AlterDefaultPrivileges,
     CreateSchema,
     CreateTable,
     DropConstraint,
     DropTable,
+    GrantSchema,
+    GrantSchemaSequences,
+    GrantTable,
     MigrationOp,
     RenameColumn,
     RenameTable,
+    RevokeSchema,
+    RevokeSchemaSequences,
+    RevokeTable,
     RunPython,
     SyncTypeTable,
     detect_drift,
@@ -43,13 +50,30 @@ def forbid_reserved_schema(*schemas: str) -> None:
         )
 
 
-_SCOPED_OPS = (AddForeignKey, DropConstraint, DropTable, RenameColumn, RenameTable, SyncTypeTable)
+_SCOPED_OPS = (
+    AddForeignKey,
+    DropConstraint,
+    DropTable,
+    GrantTable,
+    RenameColumn,
+    RenameTable,
+    RevokeTable,
+    SyncTypeTable,
+)
+_SCHEMA_OPS = (
+    AlterDefaultPrivileges,
+    CreateSchema,
+    GrantSchema,
+    GrantSchemaSequences,
+    RevokeSchema,
+    RevokeSchemaSequences,
+)
 
 
 def _explicit_schema_from_op(op: MigrationOp) -> str | None:
     if isinstance(op, CreateTable):
         return op.table.schema or None
-    if isinstance(op, CreateSchema):
+    if isinstance(op, _SCHEMA_OPS):
         return op.schema
     if isinstance(op, _SCOPED_OPS) and op.schema:
         return op.schema

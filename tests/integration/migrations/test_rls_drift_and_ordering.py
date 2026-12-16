@@ -133,10 +133,10 @@ async def test_check_drift_and_plan_migration_rls_parity_live(pg_db: TestDB) -> 
     clean = await pgm.check_drift(pg_db, schema="core", tables=reg)
     assert clean.in_sync
 
-    # 2. plan_migration preserves live RLS in target_snapshot / after_snapshot_hash
-    noop_plan = await pgm.plan_migration(pg_db, reg, schema="core", title="noop_rls")
-    assert noop_plan.is_empty
-    assert noop_plan.before_snapshot_hash == noop_plan.after_snapshot_hash
+    # 2. plan_migration declaratively diffs live RLS/policies against the Python models
+    teardown_plan = await pgm.plan_migration(pg_db, reg, schema="core", title="diff_rls")
+    assert [op.op_kind for op in teardown_plan.ops] == ["drop_policy", "disable_rls"]
+    assert teardown_plan.has_breaking
 
     # 3. Unrelated out-of-band drift on Region must NOT flag false-positive RLS drift on Dormitory
     await pgm.apply_ddl(

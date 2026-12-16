@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import assert_never
 from typing import cast as typing_cast
 
-from pgdorm._pgdorm import PostgresError, RustCompiledQuery, ddl_as_query
+from pgdorm._pgdorm import PostgresError, RustCompiledDdl, RustCompiledQuery, ddl_as_query
 from pgdorm.enums import ExtractField
 from pgdorm.migrate._catalog import (
     DdlAction,
@@ -35,7 +35,7 @@ from pgdorm.migrate._exec._schema import (
     MigrationStepRecord,
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots
-from pgdorm.model import AnyTable, Expr, FrozenRegistry, Registry, case
+from pgdorm.model import AnyTable, Expr, FrozenRegistry, Registry, Role, case
 from pgdorm.query import (
     Executable,
     InsertFromSelect,
@@ -60,6 +60,7 @@ def type_tables(tables: Sequence[AnyTable]) -> tuple[AnyTable, ...]:
 
 
 _MULTI_LOCK_SENTINEL = "pgdorm_lock_busy"
+_DUPLICATE_OBJECT_SQLSTATE = "42710"
 
 
 def _schema_lock_query(ddl_lock_key: str, lock_schemas: Sequence[str]) -> Select[ResultRow]:
@@ -78,6 +79,20 @@ def _schema_lock_query(ddl_lock_key: str, lock_schemas: Sequence[str]) -> Select
     )
 
 
+async def _run_create_role_in_tx(
+    tx: Transaction, batch: list[RustCompiledQuery], ddl: RustCompiledDdl
+) -> None:
+    if batch:
+        await tx._rust.execute_pipeline(batch, commit=False)
+        batch.clear()
+    try:
+        async with tx.savepoint():
+            await tx._execute_ddl(ddl)
+    except PostgresError as exc:
+        if exc.sqlstate != _DUPLICATE_OBJECT_SQLSTATE:
+            raise
+
+
 async def run_steps_committed(
     tx: Transaction,
     steps: Sequence[MigrationStep],
@@ -93,7 +108,10 @@ async def run_steps_committed(
         for step in steps:
             match step.action:
                 case DdlAction(ddl=ddl):
-                    batch.append(ddl_as_query(ddl))
+                    if step.op_kind == "create_role":
+                        await _run_create_role_in_tx(tx, batch, ddl)
+                    else:
+                        batch.append(ddl_as_query(ddl))
                 case QueryAction(query=query):
                     batch.append(query)
                 case PythonAction(fn=fn, atomic=atomic):
@@ -201,6 +219,7 @@ async def introspect_for_tables(
     tts: Sequence[AnyTable],
     *,
     schemas: Sequence[str] | None = None,
+    roles: Sequence[str] = (),
 ) -> SchemaSnapshot:
     eff_schemas = tuple(dict.fromkeys(schemas)) if schemas else _app_schemas(tables, target_schema)
     if len(eff_schemas) > 1:
@@ -210,9 +229,12 @@ async def introspect_for_tables(
             default_schema=target_schema,
             ignore_tables=ignore_tables,
             type_tables=tts,
+            roles=roles,
         )
     sch = eff_schemas[0]
-    snap = await introspect_schema(conn, sch, ignore_tables=ignore_tables, type_tables=tts)
+    snap = await introspect_schema(
+        conn, sch, ignore_tables=ignore_tables, type_tables=tts, roles=roles
+    )
     if sch not in {target_schema, "public"} and (
         existing := await fetch_existing_schemas(conn, (sch,))
     ):
@@ -238,12 +260,19 @@ class MigrationPolicy:
     ignore_tables: frozenset[str] = frozenset()
 
 
+def unpack_schema_source(
+    tables: Sequence[AnyTable] | Registry | FrozenRegistry,
+) -> tuple[tuple[AnyTable, ...], tuple[Role, ...]]:
+    if isinstance(tables, (Registry, FrozenRegistry)):
+        return tables.tables, tables.roles
+    return tuple(tables), ()
+
+
 def unpack_table_source(
     tables: Sequence[AnyTable] | Registry | FrozenRegistry,
 ) -> tuple[AnyTable, ...]:
-    if isinstance(tables, (Registry, FrozenRegistry)):
-        return tables.tables
-    return tuple(tables)
+    phys_tables, _ = unpack_schema_source(tables)
+    return phys_tables
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -258,14 +287,19 @@ class ManagedScope:
     tables: Sequence[AnyTable]
     schemas: Sequence[str] | None = None
     ignore_tables: frozenset[str] = frozenset()
+    roles: tuple[Role, ...] = ()
 
     @property
     def type_tables(self) -> tuple[AnyTable, ...]:
         return type_tables(self.tables)
 
+    @property
+    def role_names(self) -> tuple[str, ...]:
+        return tuple(r.name for r in self.roles)
+
 
 def preserve_live_rls(target: SchemaSnapshot, live: SchemaSnapshot) -> SchemaSnapshot:
-    """Carry live RLS/policy state onto shared non-repartitioned tables in a model snapshot."""
+    """Carry live imperative RLS/policy state onto non-declarative tables in a model snapshot."""
     updated = {
         k: replace(
             tbl,
@@ -273,7 +307,8 @@ def preserve_live_rls(target: SchemaSnapshot, live: SchemaSnapshot) -> SchemaSna
             rls_forced=live_t.rls_forced,
             policies=live_t.policies,
         )
-        if (live_t := live.tables.get(k)) is not None
+        if not (tbl.rls_enabled or tbl.rls_forced or tbl.policies)
+        and (live_t := live.tables.get(k)) is not None
         and live_t.partition_by == tbl.partition_by
         and (live_t.rls_enabled or live_t.rls_forced or live_t.policies)
         else tbl
@@ -301,9 +336,10 @@ async def plan_with_snapshot(
             scope.ignore_tables,
             scope.type_tables,
             schemas=managed,
+            roles=scope.role_names,
         )
     )
-    raw_desired = snapshot_from_tables(*scope.tables, schema=scope.target_schema)
+    raw_desired = snapshot_from_tables(*scope.tables, schema=scope.target_schema, roles=scope.roles)
     await enforce_closed_world_fks(
         pool,
         managed,
@@ -315,7 +351,7 @@ async def plan_with_snapshot(
     )
     exts = tuple(sorted(set(live.extensions) | set(canon_desired.extensions)))
     ops = diff_snapshots(live, raw_desired, canonical_desired=canon_desired)
-    after_snap = preserve_live_rls(replace(canon_desired, extensions=exts), live)
+    after_snap = replace(canon_desired, extensions=exts)
     return compile_plan(
         ops,
         schema=scope.target_schema,

@@ -396,6 +396,18 @@ class DdlCheckSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class CreatePolicyDdlSpec:
+    schema: str
+    table: str
+    name: str
+    using_sql: str | None = None
+    with_check_sql: str | None = None
+    cmd: str = "ALL"
+    permissive: bool = True
+    roles: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ColumnSnapshot(_ToDictMixin):
     name: str
     pg_type: str
@@ -526,6 +538,24 @@ class PolicySnapshot(_ToDictMixin):
     roles: tuple[str, ...] = ("PUBLIC",)
     using_sql: str | None = None
     with_check_sql: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RoleSnapshot(_ToDictMixin):
+    """Declarative PostgreSQL capability role snapshot."""
+
+    name: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GrantSnapshot(_ToDictMixin):
+    """PostgreSQL privilege grant snapshot for a role on a schema, table, sequence, or default."""
+
+    role: str
+    target_kind: str
+    schema: str
+    table: str | None = None
+    privileges: tuple[str, ...]
 
 
 def _parse_policies(raw: JsonData) -> tuple[PolicySnapshot, ...]:

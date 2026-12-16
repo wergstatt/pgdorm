@@ -24,7 +24,7 @@ from pgdorm.migrate._exec._batch import (
     plan_with_snapshot,
     preserve_live_rls,
     type_tables,
-    unpack_table_source,
+    unpack_schema_source,
 )
 from pgdorm.migrate._exec._ledger import (
     acquire_running,
@@ -239,7 +239,8 @@ async def check_drift(
 ) -> DriftReport:
     """Compare last `_pgdorm.migration` canonical snapshot hash against live `pg_catalog` state."""
     require_write_pool(pool)
-    phys_tables = unpack_table_source(tables)
+    phys_tables, phys_roles = unpack_schema_source(tables)
+    role_names = tuple(r.name for r in phys_roles)
     target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=schemas)
     latest = await latest_applied(pool, target_schema=target_schema)
     eff_schemas: Sequence[str] | None = schemas
@@ -253,6 +254,7 @@ async def check_drift(
         ignore_tables,
         tts,
         schemas=eff_schemas,
+        roles=role_names,
     )
     expected: SchemaSnapshot | None = None
     if (
@@ -264,7 +266,7 @@ async def check_drift(
         expected = preserve_live_rls(
             await canonicalize_snapshot_with_pg(
                 pool,
-                snapshot_from_tables(*phys_tables, schema=live.schema),
+                snapshot_from_tables(*phys_tables, schema=live.schema, roles=phys_roles),
                 installed_extensions=frozenset(live.extensions),
             ),
             live,
@@ -285,7 +287,7 @@ async def plan_migration(
 ) -> MigrationPlan:
     """Dry-run diff of `tables` (or `Registry`) against live `pg_catalog`."""
     require_write_pool(pool)
-    phys_tables = unpack_table_source(tables)
+    phys_tables, phys_roles = unpack_schema_source(tables)
     eff_schemas = _effective_schemas(schemas, policy)
     target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=eff_schemas)
     managed = resolve_managed_schemas(target_schema, phys_tables, eff_schemas)
@@ -294,6 +296,7 @@ async def plan_migration(
         tables=phys_tables,
         schemas=managed,
         ignore_tables=ignore_tables | policy.ignore_tables,
+        roles=phys_roles,
     )
     eff_online = policy.online if online is None else online
     return await plan_with_snapshot(pool, scope, title=title, online=eff_online)
@@ -314,13 +317,14 @@ async def sync_schema(  # noqa: PLR0913
     """Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` record."""
     require_write_pool(pool)
     clean_title = validate_migration_title(title)
-    phys_tables = unpack_table_source(tables)
+    phys_tables, phys_roles = unpack_schema_source(tables)
+    role_names = tuple(r.name for r in phys_roles)
     eff_schemas = _effective_schemas(schemas, policy)
     target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=eff_schemas)
     managed = resolve_managed_schemas(target_schema, phys_tables, eff_schemas)
     eff_ignore = policy.ignore_tables
     if phys_tables:
-        raw_check = snapshot_from_tables(*phys_tables, schema=target_schema)
+        raw_check = snapshot_from_tables(*phys_tables, schema=target_schema, roles=phys_roles)
         if outward := check_desired_fk_closure(raw_check, frozenset(managed)):
             raise MigrationError(format_fk_closure_error(outward, managed))
     tts = type_tables(phys_tables)
@@ -331,6 +335,7 @@ async def sync_schema(  # noqa: PLR0913
         eff_ignore,
         tts,
         schemas=managed,
+        roles=role_names,
     )
     latest: MigrationRecord | None = None
     latest_loaded = False
@@ -354,6 +359,7 @@ async def sync_schema(  # noqa: PLR0913
         tables=phys_tables,
         schemas=managed,
         ignore_tables=eff_ignore,
+        roles=phys_roles,
     )
     plan = await plan_with_snapshot(
         pool, plan_scope, title=clean_title, online=policy.online, before_snapshot=live
@@ -365,12 +371,7 @@ async def sync_schema(  # noqa: PLR0913
     rec, _ = await execute_plan(
         pool,
         plan,
-        scope=ManagedScope(
-            target_schema=target_schema,
-            tables=phys_tables,
-            schemas=managed,
-            ignore_tables=eff_ignore,
-        ),
+        scope=plan_scope,
         mode=MigrationModeEnum.SYNC,
         parent_version=latest.version if latest is not None else None,
         hazards=HazardPolicy(
@@ -415,7 +416,7 @@ async def upgrade_schema(  # noqa: PLR0913
 ) -> list[MigrationRecord]:
     """Mode B: apply ordered `pgm.Migration` values with checksum & snapshot hash verification."""
     require_write_pool(pool)
-    phys_tables = unpack_table_source(tables)
+    phys_tables, phys_roles = unpack_schema_source(tables)
     eff_schemas = _effective_schemas(schemas, policy)
     all_ops = _collect_chain_ops(migrations)
     target_schema = resolve_schema(
@@ -459,6 +460,7 @@ async def upgrade_schema(  # noqa: PLR0913
         tables=phys_tables,
         schemas=managed,
         ignore_tables=policy.ignore_tables,
+        roles=phys_roles,
     )
     for mig, plan in compiled:
         if mig.before_snapshot_hash is not None:
@@ -472,6 +474,7 @@ async def upgrade_schema(  # noqa: PLR0913
                     policy.ignore_tables,
                     type_tables(phys_tables),
                     schemas=managed,
+                    roles=exec_scope.role_names,
                 )
             )
             verify_live_snapshot_hash(
@@ -516,7 +519,7 @@ async def baseline_schema(
 ) -> MigrationRecord:
     """Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration`."""
     require_write_pool(pool)
-    phys_tables = unpack_table_source(tables)
+    phys_tables, phys_roles = unpack_schema_source(tables)
     clean_title = validate_migration_title(title)
     target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=schemas)
     if existing := await list_applied(pool, target_schema=target_schema):
@@ -540,6 +543,7 @@ async def baseline_schema(
         ignore_tables,
         type_tables(phys_tables),
         schemas=eff_schemas,
+        roles=tuple(r.name for r in phys_roles),
     )
     ver = as_of.version if as_of is not None else new_migration_version()
     plan = compile_plan([], schema=target_schema, version=ver, title=clean_title, online=False)

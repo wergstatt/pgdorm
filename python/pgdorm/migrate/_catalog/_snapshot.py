@@ -8,13 +8,16 @@ from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 from pgdorm.migrate._catalog._models import (
+    GrantSnapshot,
     HazardLevel,
     JsonData,
     JsonDict,
     LockMode,
     MigrationError,
+    RoleSnapshot,
     TableSnapshot,
     _as_mapping,
+    _from_seq,
     _str_tuple,
     dataclass_to_json_dict,
     normalize_pg_type,
@@ -22,7 +25,7 @@ from pgdorm.migrate._catalog._models import (
 )
 from pgdorm.runtime import Pool, Transaction
 
-_OMIT_WHEN_EMPTY = ("extensions", "schemas")
+_OMIT_WHEN_EMPTY = ("extensions", "schemas", "roles", "grants")
 
 
 def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
@@ -111,7 +114,11 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
                         "name": p.name,
                         "permissive": p.permissive,
                         "cmd": p.cmd.upper(),
-                        "roles": list(p.roles),
+                        "roles": (
+                            ["PUBLIC"]
+                            if (not p.roles or "PUBLIC" in {r.upper() for r in p.roles})
+                            else sorted(set(p.roles))
+                        ),
                         "using_sql": normalize_sql_expr(p.using_sql),
                         "with_check_sql": normalize_sql_expr(p.with_check_sql),
                     }
@@ -139,6 +146,26 @@ def _compute_canonical_hash(snap: SchemaSnapshot) -> str:
             for tbl in sorted(snap.tables.values(), key=lambda t: (t.schema or schema, t.name))
         ],
         "extensions": sorted(e for e in set(snap.extensions) if e != "plpgsql"),
+        **({"roles": sorted({r.name for r in snap.roles})} if snap.roles else {}),
+        **(
+            {
+                "grants": [
+                    {
+                        "role": g.role,
+                        "target_kind": g.target_kind,
+                        "schema": g.schema,
+                        "table": g.table,
+                        "privileges": sorted({p.upper() for p in g.privileges}),
+                    }
+                    for g in sorted(
+                        snap.grants,
+                        key=lambda g: (g.role, g.target_kind, g.schema, g.table or ""),
+                    )
+                ]
+            }
+            if snap.grants
+            else {}
+        ),
     }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
@@ -150,6 +177,8 @@ class SchemaSnapshot:
     tables: Mapping[str, TableSnapshot]
     schemas: tuple[str, ...] = ()
     extensions: tuple[str, ...] = ()
+    roles: tuple[RoleSnapshot, ...] = ()
+    grants: tuple[GrantSnapshot, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.tables, frozendict):
@@ -197,6 +226,8 @@ class SchemaSnapshot:
             schemas=_str_tuple(data.get("schemas", ())),
             tables=tables,
             extensions=_str_tuple(data.get("extensions", ())),
+            roles=_from_seq(data, "roles", RoleSnapshot),
+            grants=_from_seq(data, "grants", GrantSnapshot),
         )
 
 

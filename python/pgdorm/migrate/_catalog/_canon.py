@@ -1,3 +1,4 @@
+import contextlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
@@ -5,8 +6,13 @@ from pgdorm._pgdorm import RustCompiledDdl, ddl_as_query
 from pgdorm.enums import IndexMethod, IndexOrder
 from pgdorm.migrate._catalog._from_pg import strip_check_wrapper
 from pgdorm.migrate._catalog._models import (
+    CreatePolicyDdlSpec,
+    DdlCheckSpec,
+    DdlColSpec,
     IndexSnapshot,
     TableSnapshot,
+    TemporalSnapshot,
+    UniqueSnapshot,
     normalize_sql_expr,
 )
 from pgdorm.migrate._catalog._pg_catalog import (
@@ -15,6 +21,8 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgClass,
     PgConstraint,
     PgIndex,
+    PgNamespace,
+    PgPolicy,
 )
 from pgdorm.migrate._catalog._pooler import (
     as_int,
@@ -23,15 +31,35 @@ from pgdorm.migrate._catalog._pooler import (
     pooler_search_path,
 )
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
+from pgdorm.model import DdlFkSpec
 from pgdorm.query import ResultRow, func, select
-from pgdorm.runtime import Pool
+from pgdorm.runtime import PipeHandle, Pipeline, Pool
 
 type _ColDdlKey = tuple[str, str, bool, bool, bool, str | None, str | None, bool]
 type _ChkDdlKey = tuple[str, str]
 type _IdxDdlKey = tuple[str, tuple[str, ...], str | None, tuple[str | None, ...], str, str | None]
-type _TableDdlKey = tuple[tuple[_ColDdlKey, ...], tuple[_ChkDdlKey, ...], tuple[_IdxDdlKey, ...]]
+type _PolDdlKey = tuple[str, bool, str, str | None, str | None]
+type _TableDdlKey = tuple[
+    tuple[_ColDdlKey, ...],
+    tuple[_ChkDdlKey, ...],
+    tuple[_IdxDdlKey, ...],
+    tuple[_PolDdlKey, ...],
+]
 type _CanonCacheKey = tuple[int, str, str, bool, _TableDdlKey]
 type _CixTarget = tuple[str, str, bool, bool]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _StubTableDdlSpec:
+    schema: str
+    name: str
+    columns: Sequence[DdlColSpec]
+    pk_columns: list[str] = field(default_factory=list)
+    uniques: tuple[UniqueSnapshot, ...] = ()
+    temporals: tuple[TemporalSnapshot, ...] = ()
+    fks: tuple[DdlFkSpec, ...] = ()
+    checks: tuple[DdlCheckSpec, ...] = ()
+    partition_by: None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -57,6 +85,7 @@ class _CanonTableResult:
     index_wheres: frozendict[str, str] = frozendict()
     index_exprs: frozendict[str, tuple[str | None, ...]] = frozendict()
     index_opclasses: frozendict[str, str | None] = frozendict()
+    policies: frozendict[str, tuple[str | None, str | None]] = frozendict()
 
 
 _MAX_CANON_CACHE = 4096
@@ -87,6 +116,7 @@ def _table_ddl_key(tbl: TableSnapshot) -> _TableDdlKey:
             (idx.name, idx.columns, idx.where_sql, idx.exprs, idx.using, idx.opclass)
             for idx in tbl.indexes
         ),
+        tuple((p.name, p.permissive, p.cmd, p.using_sql, p.with_check_sql) for p in tbl.policies),
     )
 
 
@@ -205,26 +235,187 @@ def _apply_canon_results(
                 )
                 for idx in tbl.indexes
             ),
+            policies=tuple(
+                replace(
+                    pol,
+                    using_sql=res.policies[pol.name][0]
+                    if pol.name in res.policies
+                    else pol.using_sql,
+                    with_check_sql=res.policies[pol.name][1]
+                    if pol.name in res.policies
+                    else pol.with_check_sql,
+                )
+                for pol in tbl.policies
+            ),
         )
     return replace(desired, tables=new_tables)
 
 
-async def _fetch_uncached_canon(
-    pool: Pool,
-    uncached: Sequence[tuple[str, TableSnapshot, _CanonCacheKey]],
-    *,
-    has_pg_trgm: bool = True,
-) -> dict[str, _CanonTableResult]:
-    scratch_to_orig = {f"_pgdorm_canon_{idx}": tname for idx, (tname, _, _) in enumerate(uncached)}
-    idx_ddls, cix_to_target = _scratch_index_ddls(uncached, has_pg_trgm=has_pg_trgm)
+def _stub_cols(tbl: TableSnapshot) -> list[DdlColSpec]:
+    return [DdlColSpec(name=c.name, pg_type=c.pg_type, nullable=c.nullable) for c in tbl.columns]
 
-    # Single 1-RTT fused pipeline: BEGIN + optional search_path + CREATE TEMP TABLE ON COMMIT DROP
-    # + scratch indexes + catalog SELECTs + COMMIT.
+
+def _enqueue_policy_stubs(
+    pipe: Pipeline,
+    desired: SchemaSnapshot,
+    all_schemas: Sequence[str],
+    existing_schemas: set[str],
+    existing_rels: set[tuple[str, str]],
+) -> None:
+    for sch in all_schemas:
+        if sch not in existing_schemas:
+            pipe._add_compiled(ddl_as_query(RustCompiledDdl.create_schema(sch, if_not_exists=True)))
+    for tbl in desired.tables.values():
+        eff_sch = tbl.schema or desired.schema
+        if (eff_sch, tbl.name) not in existing_rels:
+            stub = _StubTableDdlSpec(schema=eff_sch, name=tbl.name, columns=_stub_cols(tbl))
+            pipe._add_compiled(ddl_as_query(RustCompiledDdl.create_table(stub)))
+
+
+class _RollbackCanonError(Exception):
+    """Sentinel error that rolls back policy canonicalization scratch DDL cleanly."""
+
+
+def _enqueue_table_policy_canon(
+    pipe: Pipeline, tbl: TableSnapshot
+) -> PipeHandle[tuple[str, str, str]]:
+    pipe._add_compiled(
+        ddl_as_query(RustCompiledDdl.create_temp_scratch(tbl.name, _stub_cols(tbl), []))
+    )
+    for pol in tbl.policies:
+        pol_ddl = RustCompiledDdl.create_policy(
+            CreatePolicyDdlSpec(
+                schema="pg_temp",
+                table=tbl.name,
+                name=pol.name,
+                using_sql=pol.using_sql,
+                with_check_sql=pol.with_check_sql,
+                cmd=pol.cmd,
+                permissive=pol.permissive,
+                roles=(),
+            )
+        )
+        pipe._add_compiled(ddl_as_query(pol_ddl))
+    handle = pipe.add(
+        select(PgPolicy)
+        .join(PgClass)
+        .columns(
+            PgPolicy.polname,
+            func("pg_catalog.pg_get_expr", PgPolicy.polqual, PgPolicy.polrelid, returns=str),
+            func("pg_catalog.pg_get_expr", PgPolicy.polwithcheck, PgPolicy.polrelid, returns=str),
+        )
+        .where(
+            (PgClass.relnamespace == func("pg_catalog.pg_my_temp_schema"))
+            & (PgClass.relname == tbl.name)
+        )
+        .allow_seq_scan(reason="catalog lookup of freshly created temp policy table")
+    )
+    pipe._add_compiled(ddl_as_query(RustCompiledDdl.drop_table("pg_temp", tbl.name)))
+    return handle
+
+
+async def _run_policy_canon_tx(
+    pool: Pool,
+    desired: SchemaSnapshot,
+    all_schemas: Sequence[str],
+    policy_targets: Sequence[tuple[str, TableSnapshot]],
+    handles: list[tuple[str, PipeHandle[tuple[str, str, str]]]],
+) -> None:
+    async with pool.transaction(local_settings=pooler_search_path(pool)) as tx:
+        async with tx.pipeline(commit=False) as probe:
+            h_ns = probe.add(
+                select(PgNamespace)
+                .columns(PgNamespace.nspname)
+                .where(PgNamespace.nspname.in_any(all_schemas))
+            )
+            h_rels = probe.add(
+                select(PgClass)
+                .columns(PgNamespace.nspname, PgClass.relname)
+                .join(PgNamespace)
+                .where(PgNamespace.nspname.in_any(all_schemas) & PgClass.relkind.in_any(["r", "p"]))
+            )
+        existing_schemas = {str(r[0]) for r in h_ns.all()}
+        existing_rels = {(str(r[0]), str(r[1])) for r in h_rels.all()}
+        async with tx.pipeline(commit=False) as pipe:
+            _enqueue_policy_stubs(pipe, desired, all_schemas, existing_schemas, existing_rels)
+            handles.extend(
+                (tname, _enqueue_table_policy_canon(pipe, tbl)) for tname, tbl in policy_targets
+            )
+        raise _RollbackCanonError
+
+
+async def _fetch_uncached_policies(
+    pool: Pool,
+    desired: SchemaSnapshot,
+    policy_targets: Sequence[tuple[str, TableSnapshot]],
+) -> dict[str, dict[str, tuple[str | None, str | None]]]:
+    """Canonicalize RLS policy predicates in a rolled-back transaction using `pg_temp` tables."""
+    if not policy_targets:
+        return {}
+    all_schemas = sorted({tbl.schema or desired.schema for tbl in desired.tables.values()})
+    handles: list[tuple[str, PipeHandle[tuple[str, str, str]]]] = []
+    with contextlib.suppress(_RollbackCanonError):
+        await _run_policy_canon_tx(pool, desired, all_schemas, policy_targets, handles)
+
+    out: dict[str, dict[str, tuple[str | None, str | None]]] = {
+        tname: {} for tname, _ in policy_targets
+    }
+    for tname, handle in handles:
+        for polname, qual_r, wc_r in handle.all():
+            out[tname][str(polname)] = (
+                normalize_sql_expr(str(qual_r)) if qual_r is not None else None,
+                normalize_sql_expr(str(wc_r)) if wc_r is not None else None,
+            )
+    return out
+
+
+def _needs_expr_canon(tbl: TableSnapshot) -> bool:
+    return bool(
+        tbl.checks
+        or any(c.default_sql is not None or c.generated_expr is not None for c in tbl.columns)
+        or any(
+            idx.where_sql is not None or any(idx.exprs) or idx.opclass is not None
+            for idx in tbl.indexes
+        )
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _ExprCanonMaps:
+    defaults: dict[str, dict[str, str]]
+    checks: dict[str, dict[str, str]]
+    wheres: dict[str, dict[str, str]]
+    exprs: dict[str, dict[str, tuple[str | None, ...]]]
+    opclasses: dict[str, dict[str, str | None]]
+
+
+async def _fetch_expr_canon(
+    pool: Pool,
+    expr_uncached: Sequence[tuple[str, TableSnapshot, _CanonCacheKey]],
+    *,
+    has_pg_trgm: bool,
+) -> _ExprCanonMaps:
+    maps = _ExprCanonMaps(
+        defaults={tname: {} for tname, _, _ in expr_uncached},
+        checks={tname: {} for tname, _, _ in expr_uncached},
+        wheres={tname: {} for tname, _, _ in expr_uncached},
+        exprs={tname: {} for tname, _, _ in expr_uncached},
+        opclasses={tname: {} for tname, _, _ in expr_uncached},
+    )
+    if not expr_uncached:
+        return maps
+    scratch_to_orig = {
+        f"_pgdorm_canon_{idx}": tname for idx, (tname, _, _) in enumerate(expr_uncached)
+    }
+    idx_ddls, cix_to_target = _scratch_index_ddls(expr_uncached, has_pg_trgm=has_pg_trgm)
+
+    # Single 1-RTT fused pipeline: BEGIN + optional search_path + CREATE TEMP TABLE
+    # ON COMMIT DROP + scratch indexes + catalog SELECTs + COMMIT.
     async with (
         pool.transaction(local_settings=pooler_search_path(pool)) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
-        for scratch, (_, tbl, _) in zip(scratch_to_orig, uncached, strict=True):
+        for scratch, (_, tbl, _) in zip(scratch_to_orig, expr_uncached, strict=True):
             ddl = RustCompiledDdl.create_temp_scratch(
                 scratch, list(tbl.columns), [(chk.name, chk.expr_sql) for chk in tbl.checks]
             )
@@ -290,36 +481,48 @@ async def _fetch_uncached_canon(
         rel_s, num_i, name_s = str(rel), as_int(num), str(name)
         attname[(rel_s, num_i)] = name_s
         col_map_by_rel.setdefault(rel_s, {})[num_i] = name_s
-    defs_by_table: dict[str, dict[str, str]] = {tname: {} for tname, _, _ in uncached}
-    checks_by_table: dict[str, dict[str, str]] = {tname: {} for tname, _, _ in uncached}
-    wheres_by_table: dict[str, dict[str, str]] = {tname: {} for tname, _, _ in uncached}
-    exprs_by_table: dict[str, dict[str, tuple[str | None, ...]]] = {
-        tname: {} for tname, _, _ in uncached
-    }
-    opclasses_by_table: dict[str, dict[str, str | None]] = {tname: {} for tname, _, _ in uncached}
     for rel, num, expr in defaults.all():
         if (norm := normalize_sql_expr(str(expr))) is not None:  # pragma: no branch
-            defs_by_table[scratch_to_orig[str(rel)]][attname[(str(rel), as_int(num))]] = norm
+            maps.defaults[scratch_to_orig[str(rel)]][attname[(str(rel), as_int(num))]] = norm
     for rel, conname, condef in checks.all():
-        checks_by_table[scratch_to_orig[str(rel)]][str(conname)] = strip_check_wrapper(str(condef))
+        maps.checks[scratch_to_orig[str(rel)]][str(conname)] = strip_check_wrapper(str(condef))
     if idxs_handle is not None:
         _parse_canon_index_rows(
             idxs_handle.all(),
             cix_to_target,
             col_map_by_rel,
-            wheres_by_table,
-            exprs_by_table,
-            opclasses_by_table,
+            maps.wheres,
+            maps.exprs,
+            maps.opclasses,
         )
+    return maps
+
+
+async def _fetch_uncached_canon(
+    pool: Pool,
+    desired: SchemaSnapshot,
+    uncached: Sequence[tuple[str, TableSnapshot, _CanonCacheKey]],
+    *,
+    has_pg_trgm: bool = True,
+) -> dict[str, _CanonTableResult]:
+    expr_maps = await _fetch_expr_canon(
+        pool,
+        [item for item in uncached if _needs_expr_canon(item[1])],
+        has_pg_trgm=has_pg_trgm,
+    )
+    policies_by_table = await _fetch_uncached_policies(
+        pool, desired, [(tname, tbl) for tname, tbl, _ in uncached if tbl.policies]
+    )
 
     fetched: dict[str, _CanonTableResult] = {}
     for tname, _, cache_key in uncached:
         table_res = _CanonTableResult(
-            defaults=frozendict(defs_by_table[tname]),
-            checks=frozendict(checks_by_table[tname]),
-            index_wheres=frozendict(wheres_by_table[tname]),
-            index_exprs=frozendict(exprs_by_table[tname]),
-            index_opclasses=frozendict(opclasses_by_table[tname]),
+            defaults=frozendict(expr_maps.defaults.get(tname, {})),
+            checks=frozendict(expr_maps.checks.get(tname, {})),
+            index_wheres=frozendict(expr_maps.wheres.get(tname, {})),
+            index_exprs=frozendict(expr_maps.exprs.get(tname, {})),
+            index_opclasses=frozendict(expr_maps.opclasses.get(tname, {})),
+            policies=frozendict(policies_by_table.get(tname, {})),
         )
         if len(_CANON_CACHE) >= _MAX_CANON_CACHE:  # pragma: no cover - eviction guard
             _CANON_CACHE.clear()
@@ -334,16 +537,11 @@ async def canonicalize_snapshot_with_pg(
     *,
     installed_extensions: frozenset[str] | None = None,
 ) -> SchemaSnapshot:
-    """Canonicalize CHECK/DEFAULT/generated/index expressions on PostgreSQL via temp tables."""
+    """Canonicalize CHECK/DEFAULT/generated/index/policy expressions on PostgreSQL."""
     targets = [
         (tname, tbl)
         for tname, tbl in desired.tables.items()
-        if tbl.checks
-        or any(c.default_sql is not None or c.generated_expr is not None for c in tbl.columns)
-        or any(
-            idx.where_sql is not None or any(idx.exprs) or idx.opclass is not None
-            for idx in tbl.indexes
-        )
+        if _needs_expr_canon(tbl) or tbl.policies
     ]
     if not targets:
         return desired
@@ -359,5 +557,7 @@ async def canonicalize_snapshot_with_pg(
             uncached.append((tname, tbl, cache_key))
 
     if uncached:
-        results.update(await _fetch_uncached_canon(pool, uncached, has_pg_trgm=has_pg_trgm))
+        results.update(
+            await _fetch_uncached_canon(pool, desired, uncached, has_pg_trgm=has_pg_trgm)
+        )
     return _apply_canon_results(desired, results)

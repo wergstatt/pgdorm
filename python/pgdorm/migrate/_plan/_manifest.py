@@ -13,6 +13,7 @@ from pgdorm.migrate._catalog import (
     CheckSnapshot,
     ColumnSnapshot,
     FkSnapshot,
+    GrantSnapshot,
     HazardLevel,
     HistoryDivergenceError,
     IndexSnapshot,
@@ -20,6 +21,7 @@ from pgdorm.migrate._catalog import (
     MigrationHazard,
     MigrationStep,
     PolicySnapshot,
+    RoleSnapshot,
     SchemaSnapshot,
     TableSnapshot,
     TemporalSnapshot,
@@ -178,6 +180,8 @@ _SNAPSHOT_TYPES = (
     UniqueSnapshot,
     IndexSnapshot,
     PolicySnapshot,
+    RoleSnapshot,
+    GrantSnapshot,
 )
 
 
