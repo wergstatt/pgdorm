@@ -43,6 +43,17 @@ GUIDE_PAGES: tuple[Page, ...] = (
         tech_nav="FastAPI Lifespan, Error Mapping, Telemetry & Boundaries",
     ),
     Page(
+        path="guide/rbac-and-rls.md",
+        title="Declarative RBAC & Row-Level Security",
+        nav="RBAC & Row-Level Security",
+        kind="guide",
+        section="Get Started",
+        group="Production Guides",
+        example="rbac_and_rls",
+        wire=True,
+        tech_nav="pg.Role, pg.Grant, Subquery pg.Policy & 1-RTT pool.as_role()",
+    ),
+    Page(
         path="guide/cloud-postgres.md",
         title="Cloud & Managed Postgres",
         nav="Cloud & Managed Postgres",

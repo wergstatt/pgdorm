@@ -133,7 +133,7 @@ Raised by `Pool.update_versioned(...)` (or `Transaction.update_versioned(...)`) 
 class PostgresError(RuntimeError): ...
 ```
 
-Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
 Base exception for all errors returned by PostgreSQL over the v3 wire protocol, as well as wire-level version and feature gates (connecting to an unsupported PostgreSQL version or executing a feature that requires a newer PostgreSQL major version). For server `ErrorResponse` errors, exposes structured diagnostic fields (`sqlstate`, `message`, `detail`, `hint`, `constraint`, `table`, `column`).

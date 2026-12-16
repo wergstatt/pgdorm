@@ -92,7 +92,7 @@ class _BadRoomStatus(
 ```
 <!-- /dorm:test-code -->
 
-**Idiomatic `pgdorm` fix:** `pg.TypeTable` subclasses must end with `Type` (`_type`), and regular `pg.Table` subclasses cannot. The Dormitory's species lookup:
+**Idiomatic `pgdorm` fix:** `pg.TypeTable` subclasses must end with `Type` (`_type`), and regular `pg.Table` subclasses cannot. Every `TypeTable` has strictly `(<table_name>_id, code)` — attach extra domain metadata via Python `@property` methods on the `IntEnum` subclass, customize code formatting with `code_fn=`, or share a schema and code convention across lookup tables via an abstract base `pg.TypeTable(..., abstract=True, schema=..., code_fn=...)` (if stateful columns are needed, model them in a separate `pg.Table`):
 
 <!-- dorm:schema SpeciesType -->
 ```python title="examples/schema/ · SpeciesType"
@@ -103,6 +103,36 @@ class SpeciesType(pg.TypeTable, schema="core"):
     MAMMOTH = 4
 ```
 <!-- /dorm:schema -->
+
+<!-- dorm:test-code tests/test_support/abstract_types.py#good_abstract_type_table -->
+```python title="tests/test_support/abstract_types.py · good_abstract_type_table"
+def upper_code(member: IntEnum) -> str:
+    return member.name.upper()
+
+
+def kebab_code(member: IntEnum) -> str:
+    return member.name.lower().replace("_", "-")
+
+
+class AbstractSchemaTypeBase(pg.TypeTable, schema="core", abstract=True):
+    @property
+    def display_label(self) -> str:
+        return self.name.replace("_", " ").title()
+
+
+class AbstractUpperTypeBase(AbstractSchemaTypeBase, code_fn=upper_code, abstract=True):
+    pass
+
+
+class AbstractBareTypeBase(pg.TypeTable, abstract=True):
+    pass
+
+
+class InheritedLookupType(AbstractUpperTypeBase):
+    FRONT_DESK = 1
+    NIGHT_AUDIT = 2
+```
+<!-- /dorm:test-code -->
 
 ### 4. String discriminators on polymorphic tables
 
@@ -135,12 +165,42 @@ PostgreSQL requires every `PRIMARY KEY` / `UNIQUE` constraint on a partitioned t
 
 ### 6. Explicit `schema=`, `IMMUTABLE` volatility, `on_delete`, `UniqueNulls`, & SQL keywords
 
-- **Mandatory `schema="..."`**: Every concrete `pg.Table` and `pg.TypeTable` must declare an explicit `schema="..."` (directly on the class or inherited from an abstract base such as `class CoreTable(pg.Table, schema="core", abstract=True):`). Omitting `schema=` or targeting `_pgdorm` raises `SchemaLintError`.
+- **Mandatory `schema="..."`**: Every concrete `pg.Table` and `pg.TypeTable` must declare an explicit `schema="..."` (directly on the class or inherited from an abstract base such as `class CoreTable(pg.Table, schema="core", abstract=True):` or `class CoreTypeTable(pg.TypeTable, abstract=True, schema="core", code_fn=...):`). Omitting `schema=` or targeting `_pgdorm` raises `SchemaLintError`.
 - **`IMMUTABLE` volatility on generated & index expressions**: PostgreSQL requires expressions inside `pg.Generated(...)`, expression `pg.Index(...)`, and `pg.PartitionBy(...)` to be `IMMUTABLE` (not `STABLE` or `VOLATILE`, e.g. `pg.now()` or timezone-dependent casts). `pgdorm` rejects non-`IMMUTABLE` expressions with `SchemaLintError` at model definition time.
 - **Explicit `on_delete`**: Every `pg.fk(...)`, `pg.self_fk(...)`, and `pg.ForeignKey(...)` must declare `on_delete=pg.enums.OnDelete.<ACTION>` (or `pg.SetNull(...)`). Implicit `TypeTable` auto-FKs (`room_category_type_id: Col[RoomCategoryType]`) and `pg.discriminator(...)` default to `OnDelete.RESTRICT` (raising `pg.RestrictViolationError` / SQLSTATE `23001` when deleting an in-use lookup value).
 - **Unified FK column naming**: Every FK column must be named `<ref_col>` (e.g. `guest_id`) or `<role>_<ref_col>` (e.g. `primary_guest_id`, `primary_voltage_level_type_id`).
 - **Explicit `nulls=` on nullable `UNIQUE`**: Any nullable `pg.col(unique=True)`, `pg.Unique(...)`, or unguarded `pg.Index(..., unique=True)` must specify `nulls=pg.enums.UniqueNulls.DISTINCT` or `pg.enums.UniqueNulls.NOT_DISTINCT`.
 - **PostgreSQL keyword hygiene**: Table and column names must match `^[a-z][a-z0-9_]*$` and cannot be any of PostgreSQL's `R`/`T`/`C` keywords (`order`, `user`, `group`, `window`, `table`, etc.).
+
+### 7. JSON / JSONB columns are forbidden
+
+`pgdorm` rejects `dict`, `Mapping`, `frozendict`, and `json`/`jsonb`/`jsonpath` `CustomType` or `TypeDecorator` table columns with `SchemaLintError`.
+
+**Idiomatic `pgdorm` fix:** Model structured payloads as typed relational columns, **Class-Table Inheritance (CTI)** subtype tables sharing a `pg.pk()` + `pg.fk(...)` with a parent table, or normalized typed child tables (see [Chapter 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md)).
+
+### 8. Unreferenced `*_id` columns & ghost entities (`validate_schema_set`)
+
+When freezing a `pg.Registry(...).freeze()` (or running `create_all`, `to_svg_erd`, or migrations), `pgdorm` inspects every permanent table's `*_id` columns (excluding primary keys, declared FKs, and `pg.public_id()`):
+
+- **Forgotten FK:** If a table declares an unreferenced `*_id` column whose name matches another permanent table's primary key (e.g. `booking_id: Col[int]` without `pg.fk(Booking, ...)`), `SchemaLintError` fails fast and points straight at the missing `pg.fk(...)`.
+- **Ghost entity:** If the same unreferenced `*_id` natural-key column repeats across two or more permanent tables (e.g. `external_account_id` copied onto two tables without a parent entity), `SchemaLintError` prompts you to normalize it into a parent table and reference it with `pg.fk(...)`.
+
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_unreferenced_id -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_unreferenced_id"
+class UnlinkedCharge(pg.Table, schema="desk"):
+    unlinked_charge_id: pg.Col[int] = pg.pk()
+    booking_id: pg.Col[int] = pg.col()  # SchemaLintError: matches Booking.booking_id PK!
+
+pg.Registry(Booking, UnlinkedCharge).freeze()
+```
+<!-- /dorm:test-code -->
+
+### 9. Readable auto-generated constraint & index naming
+
+Every auto-generated constraint and index name (`pg.constraint_name(...)`, `pg.index_name(...)`) follows a deterministic, human-readable double-underscore format with a 6-letter lowercase SHA-256 hash suffix:
+
+- **Standard (untruncated):** `<kind>__<table>__<parts>__<h6>` — for example, `fk__room__dormitory_id__dormitory__<h6>` or `ix__room__dormitory_id__room_category_type_id__<h6>` (`kind` is one of `pk`, `uq`, `fk`, `ix`, `ck`, `tp`, `tu`, `nn`).
+- **Clamped at 63 bytes:** When an identifier would exceed PostgreSQL's 63-byte `NAMEDATALEN - 1` limit, `pgdorm` truncates the readable prefix cleanly on a UTF-8 boundary and uses a **triple-underscore** separator `<clamped_prefix>___<h6>` so truncation is visually obvious while collision resistance stays intact.
 
 ---
 

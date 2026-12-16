@@ -125,6 +125,24 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         reason="V2 Guest state for online migration demonstration.",
     ),
     CompanionEntry(
+        example_slug="rbac_and_rls",
+        class_name="DormWing",
+        category=CompanionCategory.TYPE_DEMO,
+        reason="Multi-wing tenant anchor for declarative RBAC, correlated RLS, and ScopedPool.",
+    ),
+    CompanionEntry(
+        example_slug="rbac_and_rls",
+        class_name="WingJournal",
+        category=CompanionCategory.TYPE_DEMO,
+        reason="Declarative pg.Policy table with correlated EXISTS subquery and FORCE RLS.",
+    ),
+    CompanionEntry(
+        example_slug="rbac_and_rls",
+        class_name="WingStaff",
+        category=CompanionCategory.TYPE_DEMO,
+        reason="Indexed membership table queried inside correlated EXISTS RLS policy.",
+    ),
+    CompanionEntry(
         example_slug="schema_guardrails",
         class_name="AccessZoneType",
         category=CompanionCategory.TYPE_DEMO,

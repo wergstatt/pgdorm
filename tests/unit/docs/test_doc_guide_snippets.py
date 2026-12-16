@@ -5,7 +5,7 @@ import logging
 from collections.abc import AsyncGenerator, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 import pytest
@@ -582,3 +582,132 @@ def test_porting_guide_snippets() -> None:
     assert run_in_sync_job(_one()) == 1
     assert callable(load_guests_with_reviews)
     assert callable(adopt_existing_database)
+
+
+# ---------------------------------------------------------------------------
+# Snippets for docs/guide/rbac-and-rls.md, house-rules, migrations-quickstart, prepared-queries
+# ---------------------------------------------------------------------------
+
+# --- doc:prod_fastapi_scoped_role ---
+APP_ROLE = pg.Role("app_user").grant(pg.Grant.tables("desk"))
+TENANT_ID = pg.setting("app.tenant_id", int)
+
+
+def get_scoped_db(request: Request, pool: PoolDep) -> pg.ScopedPool:
+    tenant_id = int(request.headers["x-tenant-id"])
+    return pool.as_role(APP_ROLE, local_settings={TENANT_ID: tenant_id})
+
+
+type ScopedDbDep = Annotated[pg.ScopedPool, Depends(get_scoped_db)]
+
+
+def create_scoped_app() -> FastAPI:
+    app = FastAPI(lifespan=lifespan)
+
+    @app.get("/guests")
+    async def list_guests(db: ScopedDbDep) -> list[str]:
+        # Fuses BEGIN READ ONLY + set_config('role' + tenant) + SELECT + COMMIT in 1 RTT.
+        return await db.read_only().scalars(pg.select(Guest).columns(Guest.email))
+
+    return app
+
+
+# --- /doc:prod_fastapi_scoped_role ---
+
+
+def test_rbac_scoped_fastapi_snippet() -> None:
+    scoped_app = create_scoped_app()
+    assert scoped_app.title == "FastAPI"
+
+
+def test_house_rules_unreferenced_id() -> None:
+    with pytest.raises(pg.SchemaLintError, match="unreferenced"):  # noqa: PT012
+        # --- doc:bad_unreferenced_id ---
+        class UnlinkedCharge(pg.Table, schema="desk"):
+            unlinked_charge_id: pg.Col[int] = pg.pk()
+            booking_id: pg.Col[int] = pg.col()  # SchemaLintError: matches Booking.booking_id PK!
+
+        pg.Registry(Booking, UnlinkedCharge).freeze()
+        # --- /doc:bad_unreferenced_id ---
+
+
+# --- doc:mig_app_programmatic ---
+APP_SCHEMA = pg.Registry(Region, Guest, GuestReview)
+MIGRATION_APP = pgm.MigrationApp(APP_SCHEMA)
+
+
+async def sync_and_verify(pool: pg.Pool) -> None:
+    plan = await MIGRATION_APP.plan(pool, title="preview")
+    if not plan.is_empty:
+        await MIGRATION_APP.sync(pool, title="local_dev_sync")
+    drift = await MIGRATION_APP.check_drift(pool)
+    assert drift.in_sync
+
+
+# --- /doc:mig_app_programmatic ---
+
+
+def test_migration_app_programmatic_snippet() -> None:
+    assert MIGRATION_APP.schemas == ("core", "desk")
+    assert callable(sync_and_verify)
+
+
+# --- doc:query_ergonomics_showcase ---
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GuestSpeciesReviewsDto:
+    guest_id: int
+    species_type_id: SpeciesType  # Hydrates directly as the SpeciesType IntEnum member
+    reviews: list[ReviewBrief]
+
+
+async def query_ergonomics_examples(pool: pg.Pool, guest_id: int) -> list[GuestSpeciesReviewsDto]:
+    # 1. Single-column scalar list (`pool.scalars`, `tx.scalars`, `PipeHandle.scalars`)
+    _emails: list[str] = await pool.scalars(
+        pg.select(Guest)
+        .columns(Guest.email)
+        .where(Guest.reinforced_floor & ~Guest.marketing_opt_in)
+    )
+
+    # 2. Positional pg.Range(lower, upper), scalar .contains(date), pg.lit(None), & currval in SET
+    _stay_filter = Booking.stay.contains(date(2026, 7, 15))
+    _stay_range = pg.Range(date(2026, 7, 1), date(2026, 7, 31))
+    _clear_phone = pg.update(Guest).set(phone=pg.lit(None)).where(Guest.guest_id == guest_id)
+    _relink_booking = (
+        pg.update(Booking)
+        .set(primary_guest_id=pg.currval(Guest.guest_id))
+        .where(Booking.booking_id == 1)
+    )
+
+    # 3. Compose .columns(...) + .include(...) + .into(Dto) with IntEnum hydration
+    q = (
+        pg.select(Guest)
+        .columns(Guest.guest_id, Guest.species_type_id)
+        .include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
+        .where(Guest.guest_id == guest_id)
+        .into(GuestSpeciesReviewsDto)
+    )
+    _ = (_emails, _stay_filter, _stay_range, _clear_phone, _relink_booking)
+    return await pool.all(q)
+
+
+# --- /doc:query_ergonomics_showcase ---
+
+
+def test_query_ergonomics_snippet() -> None:
+    assert callable(query_ergonomics_examples)
+    q = (
+        pg.select(Guest)
+        .columns(Guest.guest_id, Guest.species_type_id)
+        .include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
+        .into(GuestSpeciesReviewsDto)
+    )
+    compiled = pg.compile(q)
+    assert "species_type_id" in compiled.sql
+    upd = pg.compile(
+        pg.update(Booking)
+        .set(primary_guest_id=pg.currval(Guest.guest_id))
+        .where(Booking.booking_id == 1)
+    )
+    assert "currval" in upd.sql
+    clr = pg.compile(pg.update(Guest).set(phone=pg.lit(None)).where(Guest.guest_id == 1))
+    assert "NULL" in clr.sql
