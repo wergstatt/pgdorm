@@ -84,7 +84,7 @@ async def test_aggregates_group_by_and_typed_literals(
         pg.select(Guest)
         .where(
             ((Guest.peanut_points <= 210) & (Guest.country != "FR"))
-            | (~(Guest.marketing_opt_in == False))  # noqa: E712
+            | (~Guest.marketing_opt_in.is_false())
         )
         .where(Guest.last_name.ilike("kina%") | Guest.first_name.like("Ada%"))
         .order_by(Guest.guest_id.asc())

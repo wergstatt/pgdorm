@@ -163,7 +163,7 @@ def test_tsvector_type_annotations_compile_in_ddl() -> None:
     assert resolve_pg_type(pg.Col[pg.TsVector], col_origin=pg.Col).pg_type == "tsvector"
     assert resolve_pg_type(pg.Col[pg.TsQuery | None], col_origin=pg.Col).pg_type == "tsquery"
     with pytest.raises(TypeError, match=r"Cannot compare|Comparing Expr"):
-        _ = pg.lit(1) == None  # noqa: E711
+        _ = pg.lit(1) == None  # noqa: E711 — tests TypeError guardrail on == None
 
 
 def test_ltree_expression_operators_compile_cleanly() -> None:

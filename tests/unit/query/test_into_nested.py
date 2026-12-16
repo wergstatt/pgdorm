@@ -88,7 +88,7 @@ def test_nested_alias_matching_and_column_coverage_matching() -> None:
     class _PartyCard:
         booking_id: int
         lead: _GuestNT
-        companion: Optional[_GuestNT]  # noqa: UP045
+        companion: Optional[_GuestNT]  # noqa: UP045 — tests typing.Optional[T] hydration
 
     q_party = (
         pg.select(Booking)

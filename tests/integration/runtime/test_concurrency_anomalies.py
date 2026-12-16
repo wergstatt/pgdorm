@@ -50,9 +50,7 @@ async def test_serializable_write_skew_raises_40001(dorm_db: TestDB) -> None:
 
     async def leave_shift(guest_email: str) -> str:
         async with dorm_db.transaction(isolation=pg.enums.IsolationLevel.SERIALIZABLE) as tx:
-            active = await tx.all(
-                pg.select(Guest).where(Guest.marketing_opt_in == True)  # noqa: E712
-            )
+            active = await tx.all(pg.select(Guest).where(Guest.marketing_opt_in.is_true()))
             assert len(active) >= 2
             await barrier.wait()
             await tx.execute(
@@ -72,9 +70,7 @@ async def test_serializable_write_skew_raises_40001(dorm_db: TestDB) -> None:
     assert isinstance(errors[0], pg.RetryablePgError)
     assert errors[0].sqlstate == "40001"
 
-    remaining = await dorm_db.all(
-        pg.select(Guest).where(Guest.marketing_opt_in == True)  # noqa: E712
-    )
+    remaining = await dorm_db.all(pg.select(Guest).where(Guest.marketing_opt_in.is_true()))
     assert len(remaining) == 1
 
 
@@ -91,9 +87,7 @@ async def test_serializable_retry_transaction_converges(dorm_db: TestDB) -> None
     async def try_leave_shift(guest_email: str) -> bool:
         async def _body(tx: pg.Transaction) -> bool:
             attempts[guest_email] += 1
-            active = await tx.all(
-                pg.select(Guest).where(Guest.marketing_opt_in == True)  # noqa: E712
-            )
+            active = await tx.all(pg.select(Guest).where(Guest.marketing_opt_in.is_true()))
             if attempts[guest_email] == 1:
                 await barrier.wait()
             if len(active) < 2:
@@ -116,9 +110,7 @@ async def test_serializable_retry_transaction_converges(dorm_db: TestDB) -> None
     assert sorted(outcomes) == [False, True]
     assert sum(attempts.values()) >= 3
 
-    remaining = await dorm_db.all(
-        pg.select(Guest).where(Guest.marketing_opt_in == True)  # noqa: E712
-    )
+    remaining = await dorm_db.all(pg.select(Guest).where(Guest.marketing_opt_in.is_true()))
     assert len(remaining) == 1
 
 

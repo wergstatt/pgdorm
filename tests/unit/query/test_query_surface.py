@@ -44,7 +44,7 @@ class FilteredAccount(pg.Table, schema="public"):
 
     @classmethod
     def __default_filter__(cls) -> pg.Expr[bool]:
-        return cls.active == True  # noqa: E712
+        return cls.active.is_true()
 
 
 class StageDel(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
@@ -159,7 +159,7 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
         )
         .allow_seq_scan(reason="test")
     ).sql
-    assert "filtered_account.active =" in asof_filtered
+    assert "filtered_account.active IS TRUE" in asof_filtered
     asof_unfiltered = compile_statement(
         pg.select(Guest)
         .asof_join(
@@ -169,7 +169,7 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
         .unfiltered(reason="audit")
         .allow_seq_scan(reason="test")
     ).sql
-    assert "filtered_account.active =" not in asof_unfiltered
+    assert "filtered_account.active IS TRUE" not in asof_unfiltered
     knn_unfiltered = compile_statement(
         pg.select(Guest)
         .knn_join(

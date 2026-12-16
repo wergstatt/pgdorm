@@ -91,7 +91,7 @@ async def test_type_table_int4_pk_and_code_formatting_options(pg_db: TestDB) -> 
             & (pgm.PgClass.relkind == "r")
             & pgm_catalog.PgAttribute.attname.like("%_id")
             & (pgm_catalog.PgAttribute.attnum > 0)
-            & (pgm_catalog.PgAttribute.attisdropped == False)  # noqa: E712
+            & ~pgm_catalog.PgAttribute.attisdropped
         )
         .order_by(pgm.PgClass.relname.asc())
     )
