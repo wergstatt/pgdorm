@@ -1,5 +1,4 @@
 # The Internship: grow the Elephant Dormitory schema from its first table, one migration per step.
-# ruff: noqa: E501
 
 import asyncio
 from collections import Counter
@@ -40,19 +39,19 @@ async def grow_step_by_step(pool: pg.Pool) -> None:
         kinds = Counter(
             s.op_kind for s in steps if s.op_kind not in {"create_extension", "create_index"}
         )
-        print(f"step {n} {title}: +{len(new_tables)} tables {dict(sorted(kinds.items()))}")
+        print(f"step {n} {title} (+{len(new_tables)}): {dict(sorted(kinds.items()))}")
         # Extensions the schema needs from here on; pgdorm installs any that are missing.
         if needs := pgm.snapshot_from_tables(*so_far, schema=SCHEMA).extensions:
             print(f"  needs extensions: {list(needs)}")
-    # => step 2 lookups: +3 tables {'create_table': 3, 'sync_type_table': 3}
-    # => step 3 buildings: +2 tables {'create_schema': 1, 'create_table': 5}
-    # => step 4 guests: +1 tables {'create_schema': 1, 'create_table': 5}
+    # => step 2 lookups (+3): {'create_table': 3, 'sync_type_table': 3}
+    # => step 3 buildings (+2): {'create_schema': 1, 'create_table': 5}
+    # => step 4 guests (+1): {'create_schema': 1, 'create_table': 5}
     # =>   needs extensions: ['pg_trgm']
-    # => step 5 bookings: +8 tables {'create_table': 20, 'sync_type_table': 2}
+    # => step 5 bookings (+8): {'create_table': 20, 'sync_type_table': 2}
     # =>   needs extensions: ['btree_gist', 'pg_trgm']
-    # => step 6 money: +4 tables {'create_table': 8, 'sync_type_table': 2}
+    # => step 6 money (+4): {'create_table': 8, 'sync_type_table': 2}
     # =>   needs extensions: ['btree_gist', 'pg_trgm']
-    # => step 7 operations: +14 tables {'create_schema': 1, 'create_table': 25, 'sync_type_table': 1}
+    # => step 7 operations (+14): {'create_schema': 1, 'create_table': 25, 'sync_type_table': 1}
     # =>   needs extensions: ['btree_gist', 'pg_trgm']
 
 

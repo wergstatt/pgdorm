@@ -29,7 +29,7 @@ for loaded in [k for k in sys.modules if k == "pgdorm" or k.startswith("pgdorm."
 sys.meta_path.insert(0, _BlockPgdormFinder())
 
 try:
-    import pgdorm  # noqa: F401
+    import pgdorm
 except ModuleNotFoundError:
     pass
 else:
@@ -38,8 +38,9 @@ else:
 repo = Path.cwd()
 sys.path.insert(0, str(repo / "tools"))
 
-from docsgen import lint, mkdocs_hooks  # noqa: E402, F401
+from docsgen import lint, mkdocs_hooks
 
+assert mkdocs_hooks is not None
 assert lint.check_all() == []
 
 examples_tools = runpy.run_path(str(repo / "examples" / "_tools.py"))
@@ -166,3 +167,72 @@ def test_unified_sync_plan_order_and_dry_run() -> None:
     assert proc_live.returncode == 0, proc_live.stderr
     assert "[1/6] update-examples:" in proc_live.stdout
     assert "[6/6] archmap-update:" in proc_live.stdout
+
+
+def test_strip_noqa_comments_strips_directives_and_preserves_domain_comments() -> None:
+    from docsgen.test_code_sync import strip_noqa_comments
+
+    sample = (
+        "# ruff: noqa: E501\n"
+        "from fastapi import FastAPI  # noqa: E402\n"
+        'PASS = "pass"  # noqa: S105 — CheckStatus enum value, not a password\n'
+        "x = 1  # SchemaLintError: missing primary key\n"
+        "y = 2  # keep this note  # noqa: F841\n"
+        'literal = "keep # noqa: E501 inside strings"\n'
+        "    # NOQA: PLR0913\n"
+        "z = 3  # noqa\n"
+    )
+    got = strip_noqa_comments(sample)
+    assert got == (
+        "from fastapi import FastAPI\n"
+        'PASS = "pass"\n'
+        "x = 1  # SchemaLintError: missing primary key\n"
+        "y = 2  # keep this note\n"
+        'literal = "keep # noqa: E501 inside strings"\n'
+        "z = 3"
+    )
+    assert strip_noqa_comments("") == ""
+
+
+def test_sig_sync_strips_noqa_and_resolves_reexport_imports() -> None:
+    import ast
+
+    from docsgen import sig_sync
+
+    for pkg, symbol in (
+        ("pgdorm", "col"),
+        ("pgdorm", "fk"),
+        ("pgdorm", "self_fk"),
+        ("pgdorm", "enums"),
+        ("pgdorm.typing", "CheckStatus"),
+        ("pgdorm.migrate", "sync_schema"),
+        ("pgdorm.migrate", "upgrade_schema"),
+        ("pgdorm.migrate", "enums"),
+        ("pgdorm.testing", "postgres_container"),
+    ):
+        rendered = sig_sync.render_symbol_code(pkg, symbol)
+        assert "noqa" not in rendered.lower(), f"noqa leaked in {pkg}:{symbol}:\n{rendered}"
+        ast.parse(rendered)
+
+    # Verify both `import <pkg>.enums as enums` and `from <pkg> import enums as enums` resolve.
+    from_reexport = ast.parse("from pgdorm import enums as enums\n").body[0]
+    migrate_reexport = ast.parse("from pgdorm.migrate import enums as enums\n").body[0]
+    import_reexport = ast.parse("import pgdorm.enums as enums\n").body[0]
+    assert sig_sync._is_def_for(from_reexport, "enums", "pgdorm")
+    assert sig_sync._is_def_for(migrate_reexport, "enums", "pgdorm.migrate")
+    assert sig_sync._is_def_for(import_reexport, "enums", "pgdorm")
+
+
+def test_test_code_sync_strips_noqa_and_preserves_explanatory_comments() -> None:
+    from docsgen.test_code_sync import extract_snippet
+
+    fastapi_snippet = extract_snippet(
+        "tests/unit/docs/test_doc_guide_snippets.py", "prod_fastapi_lifespan"
+    )
+    assert "noqa" not in fastapi_snippet.lower()
+    assert "from fastapi import Depends, FastAPI, Request" in fastapi_snippet
+    assert "from fastapi.responses import JSONResponse" in fastapi_snippet
+
+    bad_table = extract_snippet("tests/unit/docs/test_doc_guide_snippets.py", "bad_table_name")
+    assert "noqa" not in bad_table.lower()
+    assert "# SchemaLintError:" in bad_table
