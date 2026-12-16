@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import assert_never
 from typing import cast as typing_cast
 
-from pgdorm._pgdorm import PostgresError
+from pgdorm._pgdorm import PostgresError, RustCompiledDdl
 from pgdorm.migrate._catalog import (
     DdlAction,
     HazardLevel,
@@ -43,6 +43,7 @@ from pgdorm.migrate._plan import MigrationPlan
 from pgdorm.runtime import Pool, Transaction
 
 _LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
+_DUPLICATE_OBJECT_SQLSTATE = "42710"
 _DEFAULT_HAZARD_POLICY = HazardPolicy()
 _DEFAULT_LOCK_POLICY = LockPolicy()
 
@@ -53,11 +54,28 @@ __all__ = [
 ]
 
 
+async def _execute_ddl_step(
+    conn: Pool | Transaction, step: MigrationStep, ddl: RustCompiledDdl
+) -> None:
+    if step.op_kind != "create_role":
+        await conn._execute_ddl(ddl)
+        return
+    try:
+        if isinstance(conn, Transaction):
+            async with conn.savepoint():
+                await conn._execute_ddl(ddl)
+        else:
+            await conn._execute_ddl(ddl)
+    except PostgresError as exc:
+        if exc.sqlstate != _DUPLICATE_OBJECT_SQLSTATE:
+            raise
+
+
 async def execute_step(conn: Pool | Transaction, step: MigrationStep) -> None:
     """Execute one compiler-produced `MigrationStep` (sealed Rust DDL, binary query, or Python)."""
     match step.action:
         case DdlAction(ddl=d):
-            await conn._execute_ddl(d)
+            await _execute_ddl_step(conn, step, d)
         case QueryAction(query=q):
             await conn._execute_compiled(q)
         case PythonAction(fn=fn, atomic=atomic):
@@ -313,6 +331,7 @@ async def execute_plan(
                 scope.ignore_tables,
                 scope.type_tables,
                 schemas=scope.schemas,
+                roles=scope.role_names,
             )
             verify_after(live_after)
 
@@ -345,6 +364,7 @@ async def execute_plan(
                 scope.ignore_tables,
                 scope.type_tables,
                 schemas=scope.schemas,
+                roles=scope.role_names,
             )
             if verify_after is not None:
                 verify_after(live_after)

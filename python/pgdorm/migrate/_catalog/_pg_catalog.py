@@ -146,3 +146,13 @@ class PgDepend(Table, schema="pg_catalog", read_only=True):
     refobjid: Col[int] = col()
     refobjsubid: Col[Int4] = col()
     deptype: Col[str] = col()
+
+
+class PgDefaultAcl(Table, schema="pg_catalog", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_default_acl`."""
+
+    oid: Col[int] = pk()
+    defaclrole: Col[int] = col()
+    defaclnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
+    defaclobjtype: Col[str] = col()
+    defaclacl: Col[list[str] | None] = col(default=None)

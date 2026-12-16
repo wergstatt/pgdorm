@@ -1,0 +1,199 @@
+"""Live PostgreSQL 19 integration tests for declarative RBAC & RLS migrations."""
+
+from uuid import uuid4
+
+import pytest
+
+import pgdorm as pg
+import pgdorm.migrate as pgm
+from pgdorm.enums import DefaultPrivilegeObject, Privilege
+from pgdorm.testing import TestDB
+from tests.test_support.rbac_fixtures import (
+    APP_ROLE,
+    AUDITOR_ROLE,
+    Document,
+    Member,
+    Workspace,
+)
+
+pytestmark = pytest.mark.integration
+
+
+async def test_declarative_rbac_and_correlated_rls_full_lifecycle_live(pg_db: TestDB) -> None:
+    await pg_db.drop_schema("workspace", cascade=True)
+
+    reg = pg.Registry(Workspace, Member, Document, roles=(APP_ROLE, AUDITOR_ROLE))
+    plan = await pgm.plan_migration(pg_db, reg, title="init_rbac_workspace")
+    assert not plan.is_empty
+    assert not plan.has_breaking
+    assert not plan.has_destructive
+
+    op_kinds = [op.op_kind for op in plan.ops]
+    assert "create_schema" in op_kinds
+    assert "create_table" in op_kinds
+    assert "grant_schema" in op_kinds
+    assert "grant_table" in op_kinds
+    assert "grant_schema_sequences" in op_kinds
+    assert "alter_default_privileges" in op_kinds
+    assert "enable_rls" in op_kinds
+    assert "create_policy" in op_kinds
+
+    # Topological ordering: roles -> schema -> tables -> grants/defaults -> RLS -> policies
+    idx_schema = op_kinds.index("create_schema")
+    last_table = max(i for i, k in enumerate(op_kinds) if k == "create_table")
+    first_grant = min(
+        i
+        for i, k in enumerate(op_kinds)
+        if k
+        in {"grant_schema", "grant_table", "grant_schema_sequences", "alter_default_privileges"}
+    )
+    last_grant = max(
+        i
+        for i, k in enumerate(op_kinds)
+        if k
+        in {"grant_schema", "grant_table", "grant_schema_sequences", "alter_default_privileges"}
+    )
+    first_rls = min(i for i, k in enumerate(op_kinds) if k == "enable_rls")
+    first_policy = min(i for i, k in enumerate(op_kinds) if k == "create_policy")
+    assert idx_schema < last_table < first_grant <= last_grant < first_rls < first_policy
+
+    # Apply via versioned upgrade_schema WITH before/after snapshot hash verification!
+    m_init = pgm.Migration(
+        version="20260710_aaaaaa",
+        title="init_rbac_workspace",
+        ops=plan.ops,
+        before_snapshot_hash=plan.before_snapshot_hash,
+        after_snapshot_hash=plan.after_snapshot_hash,
+    )
+    applied = await pgm.upgrade_schema(pg_db, (m_init,), tables=reg)
+    assert [r.version for r in applied] == ["20260710_aaaaaa"]
+
+    # Immediate re-plan MUST be 100% empty (including correlated EXISTS & current_setting policies!)
+    replan = await pgm.plan_migration(pg_db, reg, title="noop_replan")
+    assert replan.ops == (), f"Expected idempotent empty plan, got: {replan.ops}"
+    assert replan.is_empty
+    assert replan.before_snapshot_hash == replan.after_snapshot_hash
+
+    # Live check_drift reports clean in_sync
+    drift_clean = await pgm.check_drift(pg_db, tables=reg)
+    assert drift_clean.in_sync, f"Unexpected drift: {drift_clean.items}"
+
+    # Verify correlated EXISTS policy actually enforces row filtering under app_user!
+    async with pg_db.transaction() as tx:
+        ws1 = await tx.one(
+            pg.insert(Workspace).values(Workspace(slug="alpha")).returning(Workspace)
+        )
+        ws2 = await tx.one(pg.insert(Workspace).values(Workspace(slug="beta")).returning(Workspace))
+        await tx.execute(
+            pg.insert(Member).values(
+                Member(
+                    workspace_id=ws1.workspace_id,
+                    user_handle="alice",
+                    badge_code="B1",
+                    role_tag="owner",
+                    email_lower="alice@example.com",
+                )
+            )
+        )
+        await tx.execute(
+            pg.insert(Document).values(
+                Document(workspace_id=ws1.workspace_id, is_public=False, title="Alice Secret")
+            )
+        )
+        await tx.execute(
+            pg.insert(Document).values(
+                Document(workspace_id=ws2.workspace_id, is_public=False, title="Beta Secret")
+            )
+        )
+        await tx.execute(
+            pg.insert(Document).values(
+                Document(workspace_id=ws2.workspace_id, is_public=True, title="Beta Public")
+            )
+        )
+
+    async with pg_db.transaction(local_settings={"role": APP_ROLE.name}) as tx:
+        visible = await tx.all(pg.select(Document).order_by(Document.title.asc()))
+        assert [d.title for d in visible] == ["Alice Secret", "Beta Public"]
+
+    # Out-of-band grant revocation is detected by check_drift and repaired by sync_schema
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.RevokeTable(table=Document, role=APP_ROLE, privileges=(Privilege.DELETE,)),
+        schema="workspace",
+    )
+    drift_after_revoke = await pgm.check_drift(pg_db, tables=reg)
+    assert not drift_after_revoke.in_sync
+    assert any(it.kind in {"grant_table", "revoke_table"} for it in drift_after_revoke.items)
+
+    repaired = await pgm.sync_schema(pg_db, reg, title="restore_grant", allow_drift=True)
+    assert repaired is not None
+    assert (await pgm.check_drift(pg_db, tables=reg)).in_sync
+
+    # Declarative grant revocation diff narrows privileges and emits BREAKING Revoke* ops
+    readonly_app = pg.Role("app_user").grant(
+        pg.Grant.tables("workspace", privileges=(Privilege.SELECT,))
+    )
+    narrow_reg = pg.Registry(Workspace, Member, Document, roles=(readonly_app, AUDITOR_ROLE))
+    revoke_plan = await pgm.plan_migration(pg_db, narrow_reg, title="narrow_app_user")
+    assert revoke_plan.has_breaking
+    assert any(isinstance(op, pgm.RevokeTable) for op in revoke_plan.ops)
+    assert any(isinstance(op, pgm.AlterDefaultPrivileges) and op.revoke for op in revoke_plan.ops)
+    await pgm.sync_schema(pg_db, narrow_reg, title="narrow_app_user", allow_breaking=True)
+    assert (await pgm.plan_migration(pg_db, narrow_reg)).is_empty
+
+    # Removing AUDITOR_ROLE from Registry NEVER emits DropRole (cluster-global safety)
+    no_auditor_reg = pg.Registry(Workspace, Member, Document, roles=(readonly_app,))
+    rem_plan = await pgm.plan_migration(pg_db, no_auditor_reg, title="drop_auditor_from_reg")
+    assert all(op.op_kind != "drop_role" for op in rem_plan.ops)
+
+
+async def test_create_role_tolerates_duplicate_object_concurrently_live(pg_db: TestDB) -> None:
+    await pg_db.drop_schema("workspace", cascade=True)
+    role_name = f"rbac_concurrent_{uuid4().hex[:8]}"
+    dup_role = pg.Role(role_name)
+
+    # First creation succeeds
+    await pgm.apply_ddl(pg_db, pgm.CreateRole(name=dup_role))
+    # Second creation on Pool swallows PG 42710 cleanly
+    await pgm.apply_ddl(pg_db, pgm.CreateRole(name=dup_role))
+    # Inside an open Transaction, 42710 rolls back only the savepoint and keeps the tx healthy
+    async with pg_db.transaction() as tx:
+        await pgm.apply_ddl(tx, pgm.CreateRole(name=dup_role))
+        await pgm.apply_ddl(tx, pgm.CreateSchema(schema="workspace", if_not_exists=True))
+
+    # Inside upgrade_schema transactional batch alongside other DDL, 42710 is also tolerated
+    m_dup = pgm.Migration(
+        version="20260711_aaaaaa",
+        title="concurrent_create_role_batch",
+        ops=(
+            pgm.CreateRole(name=dup_role),
+            pgm.GrantSchema(schema="workspace", role=dup_role, privileges=(Privilege.USAGE,)),
+            pgm.AlterDefaultPrivileges(
+                schema="workspace",
+                role=dup_role,
+                object_kind=DefaultPrivilegeObject.TABLES,
+                privileges=(Privilege.SELECT,),
+            ),
+        ),
+    )
+    recs = await pgm.upgrade_schema(pg_db, (m_dup,), schema="workspace", schemas=("workspace",))
+    assert [r.version for r in recs] == ["20260711_aaaaaa"]
+
+    live = await pgm.introspect_schema(pg_db, "workspace", roles=(role_name,))
+    assert [r.name for r in live.roles] == [role_name]
+    grant_map = {(g.role, g.target_kind, g.schema): g.privileges for g in live.grants}
+    assert grant_map[(role_name, "schema", "workspace")] == ("USAGE",)
+    assert grant_map[(role_name, "default_tables", "workspace")] == ("SELECT",)
+
+
+async def test_migration_app_preserves_roles_end_to_end_live(pg_db: TestDB) -> None:
+    await pg_db.drop_schema("workspace", cascade=True)
+    reg = pg.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
+    app = pgm.MigrationApp(reg)
+
+    plan = await app.plan(pg_db, title="app_init")
+    assert not plan.is_empty
+    rec = await app.sync(pg_db, title="app_init")
+    assert rec is not None
+    assert (await app.plan(pg_db, title="app_noop")).is_empty
+    assert (await app.check_drift(pg_db)).in_sync

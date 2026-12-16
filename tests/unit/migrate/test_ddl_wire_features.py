@@ -90,7 +90,7 @@ def test_ddl_fragment_validation_multischema_keying_and_drift_guards() -> None:
         pgm.SchemaSnapshot(schema="tenant_a", tables={"region": rec_t}),
         pgm.SchemaSnapshot(schema="tenant_a", tables={"region": t1}),
     )
-    assert {item.kind for item in drift.items} >= {"sync_type_table", "enable_rls", "create_policy"}
+    assert {item.kind for item in drift.items} >= {"sync_type_table", "disable_rls", "drop_policy"}
     assert pgm.DropConstraint(table="missing", name="ck").provides("core", current=cur)
 
 

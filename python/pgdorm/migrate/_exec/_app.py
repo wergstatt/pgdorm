@@ -18,7 +18,7 @@ from pgdorm.migrate._exec._runner import (
 )
 from pgdorm.migrate._exec._schema import MigrationRecord
 from pgdorm.migrate._plan import Migration, MigrationPlan, validate_migration_versions
-from pgdorm.model import AnyTable, FrozenRegistry, Registry
+from pgdorm.model import AnyTable, FrozenRegistry, Registry, Role
 from pgdorm.runtime import Pool
 
 
@@ -58,6 +58,7 @@ class MigrationApp:
         default=None, kw_only=False, repr=False, compare=False
     )
     tables: tuple[AnyTable, ...] = ()
+    roles: tuple[Role, ...] = ()
     schemas: Sequence[str] = ()
     migrations: tuple[Migration, ...] = ()
     extensions: tuple[str, ...] = ()
@@ -72,6 +73,7 @@ class MigrationApp:
 
     def __post_init__(self) -> None:
         tables = tuple(self.tables)
+        roles = tuple(self.roles)
         if self.registry is not None:
             if not isinstance(self.registry, (Registry, FrozenRegistry)):
                 raise TypeError(
@@ -79,7 +81,9 @@ class MigrationApp:
                     f"got {type(self.registry).__name__}."
                 )
             tables = tuple(dict.fromkeys((*self.registry.tables, *tables)))
+            roles = tuple(dict.fromkeys((*self.registry.roles, *roles)))
         object.__setattr__(self, "tables", tables)
+        object.__setattr__(self, "roles", roles)
 
         raw_schemas = self.schemas
         if not raw_schemas and self.registry is not None:
@@ -118,6 +122,11 @@ class MigrationApp:
             ignore_tables=self.ignore_tables,
         )
 
+    def _schema_source(self) -> tuple[AnyTable, ...] | Registry:
+        if self.roles:
+            return Registry(*self.tables, roles=self.roles)
+        return self.tables
+
     async def plan(
         self,
         pool: Pool,
@@ -127,7 +136,7 @@ class MigrationApp:
     ) -> MigrationPlan:
         return await plan_migration(
             pool,
-            self.tables,
+            self._schema_source(),
             schema=self.schema,
             schemas=self.schemas,
             title=title,
@@ -149,7 +158,7 @@ class MigrationApp:
             self.migrations if migrations is None else migrations,
             schema=self.schema,
             schemas=self.schemas,
-            tables=self.tables,
+            tables=self._schema_source(),
             to=to,
             allow_destructive=allow_destructive,
             allow_breaking=allow_breaking,
@@ -167,7 +176,7 @@ class MigrationApp:
     ) -> MigrationRecord | None:
         return await sync_schema(
             pool,
-            self.tables,
+            self._schema_source(),
             title=title,
             schema=self.schema,
             schemas=self.schemas,
@@ -186,7 +195,7 @@ class MigrationApp:
     ) -> MigrationRecord:
         return await baseline_schema(
             pool,
-            self.tables,
+            self._schema_source(),
             schema=self.schema,
             schemas=self.schemas,
             title=title,
@@ -199,6 +208,6 @@ class MigrationApp:
             pool,
             schema=self.schema,
             schemas=self.schemas,
-            tables=self.tables,
+            tables=self._schema_source(),
             ignore_tables=self.ignore_tables,
         )

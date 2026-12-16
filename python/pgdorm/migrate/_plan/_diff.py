@@ -10,7 +10,9 @@ from pgdorm.migrate._catalog import (
     DriftItem,
     DriftReport,
     FkSnapshot,
+    GrantSnapshot,
     IndexSnapshot,
+    PolicySnapshot,
     SchemaSnapshot,
     TableSnapshot,
     clamp_pg_ident,
@@ -26,18 +28,30 @@ from pgdorm.migrate._plan._ops import (
     AlterColumnExpression,
     AlterColumnType,
     AlterConstraintEnforced,
+    AlterDefaultPrivileges,
     CreateIndex,
+    CreatePolicy,
     CreateSchema,
     CreateTable,
+    DisableRls,
     DropColumn,
     DropColumnDefault,
     DropConstraint,
     DropIndex,
     DropNotNull,
+    DropPolicy,
     DropTable,
+    EnableRls,
+    ForceRls,
+    GrantSchema,
+    GrantSchemaSequences,
+    GrantTable,
     MigrationOp,
     RenameConstraint,
     RenameIndex,
+    RevokeSchema,
+    RevokeSchemaSequences,
+    RevokeTable,
     SetColumnDefault,
     SetNotNull,
     SyncTypeTable,
@@ -45,9 +59,10 @@ from pgdorm.migrate._plan._ops import (
     op_target_table,
 )
 from pgdorm.migrate._plan._ops_misc import build_sync_type_table_diff, extension_ops
+from pgdorm.migrate._plan._ops_rbac import role_ops
 from pgdorm.migrate._plan._order import expr_referenced_columns, order_ops_by_dependencies
 from pgdorm.migrate.enums import ConstraintKind
-from pgdorm.model import auto_nn_ident, auto_pk_ident
+from pgdorm.model import DefaultPrivilegeObject, auto_nn_ident, auto_pk_ident
 
 
 def detect_potential_renames(
@@ -352,6 +367,141 @@ def topo_sort_tables(
     return ordered, {k: tuple(sorted(set(v))) for k, v in deferred_fks.items()}
 
 
+def _rls_ops_for_new_table(tname: str, tbl: TableSnapshot) -> list[MigrationOp]:
+    ops: list[MigrationOp] = []
+    if tbl.rls_enabled:
+        ops.append(EnableRls(table=tname, force=tbl.rls_forced))
+    ops.extend(CreatePolicy.from_snapshot(tname, pol) for pol in tbl.policies)
+    return ops
+
+
+def _policy_sig(
+    pol: PolicySnapshot,
+) -> tuple[bool, str, tuple[str, ...], str | None, str | None]:
+    norm = {"PUBLIC" if r.upper() == "PUBLIC" else r for r in pol.roles if r}
+    roles = ("PUBLIC",) if (not norm or "PUBLIC" in norm) else tuple(sorted(norm))
+    return (
+        pol.permissive,
+        pol.cmd.upper(),
+        roles,
+        normalize_sql_sig(pol.using_sql),
+        normalize_sql_sig(pol.with_check_sql),
+    )
+
+
+def _diff_table_rls(
+    tname: str,
+    cur: TableSnapshot,
+    des: TableSnapshot,
+    canon_des: TableSnapshot | None = None,
+) -> list[MigrationOp]:
+    ops: list[MigrationOp] = []
+    if not cur.rls_enabled and des.rls_enabled:
+        ops.append(EnableRls(table=tname, force=des.rls_forced))
+    elif cur.rls_enabled and not des.rls_enabled:
+        ops.append(DisableRls(table=tname, disable=True, no_force=cur.rls_forced))
+    elif cur.rls_forced != des.rls_forced:
+        ops.append(ForceRls(table=tname, force=des.rls_forced))
+
+    cur_by_name = {p.name: p for p in cur.policies}
+    des_by_name = {p.name: p for p in des.policies}
+    canon_by_name = {p.name: p for p in (canon_des or des).policies}
+    for name in sorted(set(cur_by_name) - set(des_by_name)):
+        ops.append(DropPolicy(table=tname, name=name))
+    for name in sorted(set(des_by_name) - set(cur_by_name)):
+        ops.append(CreatePolicy.from_snapshot(tname, des_by_name[name]))
+    for name in sorted(set(cur_by_name) & set(des_by_name)):
+        cur_p, des_p = cur_by_name[name], des_by_name[name]
+        if _policy_sig(cur_p) not in (_policy_sig(des_p), _policy_sig(canon_by_name[name])):
+            ops.extend(
+                (DropPolicy(table=tname, name=name), CreatePolicy.from_snapshot(tname, des_p))
+            )
+    return ops
+
+
+_GRANT_ALL_TABLE = ("DELETE", "INSERT", "REFERENCES", "SELECT", "TRIGGER", "TRUNCATE", "UPDATE")
+_GRANT_ALL_SEQ = ("SELECT", "UPDATE", "USAGE")
+
+
+def _index_grants(
+    grants: Sequence[GrantSnapshot],
+) -> dict[tuple[str, str, str, str | None], set[str]]:
+    out: dict[tuple[str, str, str, str | None], set[str]] = defaultdict(set)
+    for g in grants:
+        bucket = out[(g.role, g.target_kind, g.schema, g.table)]
+        for raw in g.privileges:
+            up = raw.upper()
+            if up == "ALL":
+                bucket.update(_GRANT_ALL_TABLE if "table" in g.target_kind else _GRANT_ALL_SEQ)
+            else:
+                bucket.add(up)
+    return out
+
+
+def _grant_op(
+    kind: str,
+    role: str,
+    sch: str,
+    tbl: str | None,
+    privs: tuple[str, ...],
+    *,
+    revoke: bool,
+) -> MigrationOp:
+    if kind == "schema":
+        return (
+            RevokeSchema(schema=sch, role=role, privileges=privs)
+            if revoke
+            else GrantSchema(schema=sch, role=role, privileges=privs)
+        )
+    if kind == "table":
+        tref = f"{sch}.{tbl}" if sch != "public" else (tbl or "")
+        return (
+            RevokeTable(table=tref, role=role, privileges=privs)
+            if revoke
+            else GrantTable(table=tref, role=role, privileges=privs)
+        )
+    if kind == "sequences":
+        return (
+            RevokeSchemaSequences(schema=sch, role=role, privileges=privs)
+            if revoke
+            else GrantSchemaSequences(schema=sch, role=role, privileges=privs)
+        )
+    obj_kind = (
+        DefaultPrivilegeObject.TABLES
+        if kind == "default_tables"
+        else DefaultPrivilegeObject.SEQUENCES
+    )
+    return AlterDefaultPrivileges(
+        schema=sch, role=role, object_kind=obj_kind, privileges=privs, revoke=revoke
+    )
+
+
+def _diff_grants(
+    current: SchemaSnapshot,
+    desired: SchemaSnapshot,
+    dropped_table_keys: set[tuple[str, str]],
+) -> list[MigrationOp]:
+    if not current.grants and not desired.grants:
+        return []
+    cur_map = _index_grants(current.grants)
+    des_map = _index_grants(desired.grants)
+    ops: list[MigrationOp] = []
+    all_keys = sorted(
+        set(cur_map) | set(des_map),
+        key=lambda k: (k[0], k[1], k[2], k[3] or ""),
+    )
+    for role, kind, sch, tbl in all_keys:
+        cur_p = cur_map.get((role, kind, sch, tbl), set())
+        des_p = des_map.get((role, kind, sch, tbl), set())
+        if missing := tuple(sorted(des_p - cur_p)):
+            ops.append(_grant_op(kind, role, sch, tbl, missing, revoke=False))
+        if extra := tuple(sorted(cur_p - des_p)):
+            if kind == "table" and (sch, tbl or "") in dropped_table_keys:
+                continue
+            ops.append(_grant_op(kind, role, sch, tbl, extra, revoke=True))
+    return ops
+
+
 def diff_new_tables(new_map: dict[str, TableSnapshot], *, schema: str) -> list[MigrationOp]:
     ops: list[MigrationOp] = []
     create_order, deferred_map = topo_sort_tables(new_map, schema=schema)
@@ -379,6 +529,8 @@ def diff_new_tables(new_map: dict[str, TableSnapshot], *, schema: str) -> list[M
                     seeds=tbl.type_seeds,
                 )
             )
+        tbl_ref = f"{tbl.schema}.{tbl.name}" if tbl.schema else tbl.name
+        ops.extend(_rls_ops_for_new_table(tbl_ref, tbl))
     ops.extend(deferred_ops)
     return ops
 
@@ -638,7 +790,7 @@ def _diff_existing_table(
     canon_des: TableSnapshot | None = None,
 ) -> list[MigrationOp]:
     if cur.partition_by != des.partition_by:
-        return [DropTable(table=tname), CreateTable(table=des)]
+        return [DropTable(table=tname), CreateTable(table=des), *_rls_ops_for_new_table(tname, des)]
     ops: list[MigrationOp] = []
     is_part = des.partition_by is not None
     des_cols = des.column_map()
@@ -674,6 +826,7 @@ def _diff_existing_table(
             tname, cur.type_seeds, des.type_seeds, _pk_col_for_type_table(des)
         )
     )
+    ops.extend(_diff_table_rls(tname, cur, des, canon_des))
     return ops
 
 
@@ -688,9 +841,12 @@ def diff_snapshots(
         t.schema or current.schema for t in current.tables.values()
     }
     ops: list[MigrationOp] = [
-        CreateSchema(schema=sch, if_not_exists=True)
-        for sch in sorted(desired.schemas)
-        if sch != "public" and sch not in existing_schemas
+        *role_ops(current, desired),
+        *(
+            CreateSchema(schema=sch, if_not_exists=True)
+            for sch in sorted(desired.schemas)
+            if sch != "public" and sch not in existing_schemas
+        ),
     ]
     ops.extend(extension_ops(current, desired))
     schema = desired.schema
@@ -715,21 +871,28 @@ def diff_snapshots(
             )
         )
 
+    dropped_table_keys: set[tuple[str, str]] = set()
     if dropped_table_names:
         drop_order, _ = topo_sort_tables(
             {n: current.tables[n] for n in dropped_table_names}, schema=schema
         )
         for tname in reversed(drop_order):
             dtbl = current.tables[tname]
+            dropped_table_keys.add((dtbl.schema or current.schema, dtbl.name))
             ops.append(DropTable(table=dtbl.name, schema=dtbl.schema))
 
+    ops.extend(_diff_grants(current, desired, dropped_table_keys))
     return tuple(order_ops_by_dependencies(ops, schema=schema, current=current))
 
 
 def detect_drift(recorded: SchemaSnapshot, live: SchemaSnapshot) -> DriftReport:
-    # Extensions are create-only: drift is a recorded extension missing live, never an extra one.
-    tables_only = replace(live, extensions=recorded.extensions)
-    ops = (*extension_ops(live, recorded), *diff_snapshots(recorded, tables_only))
+    # Extensions and roles are create-only: drift is a recorded one missing live.
+    tables_only = replace(live, extensions=recorded.extensions, roles=recorded.roles)
+    ops = (
+        *extension_ops(live, recorded),
+        *role_ops(live, recorded),
+        *diff_snapshots(recorded, tables_only),
+    )
     bare_counts = Counter(k.rsplit(".", 1)[-1] for k in set(recorded.tables) | set(live.tables))
 
     def _drift_table(raw: str | None) -> str:
@@ -755,22 +918,6 @@ def detect_drift(recorded: SchemaSnapshot, live: SchemaSnapshot) -> DriftReport:
                     kind="sync_type_table",
                     table=dtbl,
                     detail="TypeTable rows differ from last recorded snapshot (all rows missing)",
-                )
-            )
-        if (rec_t.rls_enabled, rec_t.rls_forced) != (live_t.rls_enabled, live_t.rls_forced):
-            items.append(
-                DriftItem(
-                    kind="enable_rls",
-                    table=dtbl,
-                    detail="Row-level security state differs from last recorded snapshot",
-                )
-            )
-        if rec_t.policies != live_t.policies:
-            items.append(
-                DriftItem(
-                    kind="create_policy",
-                    table=dtbl,
-                    detail="Row-level security policies differ from last recorded snapshot",
                 )
             )
     return DriftReport(

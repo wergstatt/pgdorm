@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from pgdorm.enums import JoinKind
 from pgdorm.migrate._catalog._ext_filter import (
     IntrospectedRel,
     classify_table_indexes,
@@ -14,8 +15,10 @@ from pgdorm.migrate._catalog._ext_filter import (
 from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
     FkSnapshot,
+    GrantSnapshot,
     PartitionSnapshot,
     PolicySnapshot,
+    RoleSnapshot,
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
@@ -27,6 +30,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgAttribute,
     PgClass,
     PgConstraint,
+    PgDefaultAcl,
     PgIndex,
     PgNamespace,
     PgPartitionedTable,
@@ -58,6 +62,29 @@ _PART_STRATEGIES = frozendict({"r": "RANGE", "l": "LIST", "h": "HASH"})
 _POLCMD_LABELS = frozendict(
     {"*": "ALL", "r": "SELECT", "a": "INSERT", "w": "UPDATE", "d": "DELETE"}
 )
+_SCHEMA_PRIV_NAMES: tuple[str, ...] = ("USAGE", "CREATE")
+_TABLE_PRIV_NAMES: tuple[str, ...] = (
+    "SELECT",
+    "INSERT",
+    "UPDATE",
+    "DELETE",
+    "TRUNCATE",
+    "REFERENCES",
+    "TRIGGER",
+)
+_SEQ_PRIV_NAMES: tuple[str, ...] = ("USAGE", "SELECT", "UPDATE")
+_TABLE_ACL_MAP = frozendict(
+    {
+        "r": "SELECT",
+        "a": "INSERT",
+        "w": "UPDATE",
+        "d": "DELETE",
+        "D": "TRUNCATE",
+        "x": "REFERENCES",
+        "t": "TRIGGER",
+    }
+)
+_SEQ_ACL_MAP = frozendict({"U": "USAGE", "r": "SELECT", "w": "UPDATE"})
 
 type TableConstraints = tuple[
     tuple[FkSnapshot, ...],
@@ -304,9 +331,8 @@ def _collect_policies(
     policies_raw: dict[int, list[PolicySnapshot]] = defaultdict(list)
     for relid_r, polname_r, polcmd_r, perm_r, qual_r, wc_r, roles_r in rows:
         oids = as_int_list(roles_r)
-        roles = tuple("PUBLIC" if oid == 0 else role_names.get(oid, str(oid)) for oid in oids) or (
-            "PUBLIC",
-        )
+        raw_roles = tuple("PUBLIC" if oid == 0 else role_names.get(oid, str(oid)) for oid in oids)
+        roles = tuple(sorted(set(raw_roles))) if raw_roles else ("PUBLIC",)
         policies_raw[as_int(relid_r)].append(
             PolicySnapshot(
                 name=str(polname_r),
@@ -320,6 +346,259 @@ def _collect_policies(
     return {k: tuple(sorted(v, key=lambda p: p.name)) for k, v in policies_raw.items()}
 
 
+def _parse_acl_entry(entry: str, priv_map: Mapping[str, str]) -> tuple[str, set[str]] | None:
+    in_quote = False
+    eq_pos = -1
+    for i, ch in enumerate(entry):
+        if ch == '"':
+            in_quote = not in_quote
+        elif ch == "=" and not in_quote:
+            eq_pos = i
+            break
+    if eq_pos < 0:
+        return None
+    raw_grantee = entry[:eq_pos]
+    if len(raw_grantee) >= 2 and raw_grantee[0] == '"' and raw_grantee[-1] == '"':
+        grantee = raw_grantee[1:-1].replace('""', '"')
+    else:
+        grantee = raw_grantee or "PUBLIC"
+    rest = entry[eq_pos + 1 :]
+    slash_pos = rest.find("/")
+    codes = rest[:slash_pos] if slash_pos >= 0 else rest
+    privs = {priv_map[ch] for ch in codes if ch in priv_map}
+    return (grantee, privs) if privs else None
+
+
+def _decode_acl_for_roles(
+    acl_items: Sequence[str],
+    priv_map: Mapping[str, str],
+    allowed_roles: frozenset[str],
+) -> dict[str, set[str]]:
+    by_role: dict[str, set[str]] = defaultdict(set)
+    for entry in acl_items:
+        parsed = _parse_acl_entry(entry, priv_map)
+        if parsed is not None and parsed[0] in allowed_roles:
+            by_role[parsed[0]].update(parsed[1])
+    return by_role
+
+
+def _as_acl_list(raw: object) -> tuple[str, ...]:
+    if raw is None or isinstance(raw, (str, bytes)):
+        return ()
+    if isinstance(raw, Sequence):
+        return tuple(str(x) for x in raw)
+    return ()
+
+
+def _collect_schema_priv_rows(
+    rows: Sequence[ResultRow],
+    merged: dict[tuple[str, str, str, str | None], set[str]],
+) -> None:
+    for row in rows:
+        role, sch = str(row[0]), str(row[1])
+        privs = {p for p, flag in zip(_SCHEMA_PRIV_NAMES, row[2:], strict=True) if bool(flag)}
+        if privs:
+            merged[(role, "schema", sch, None)].update(privs)
+
+
+def _collect_table_priv_rows(
+    rows: Sequence[ResultRow],
+    merged: dict[tuple[str, str, str, str | None], set[str]],
+) -> None:
+    for row in rows:
+        role, sch, tbl = str(row[0]), str(row[1]), str(row[2])
+        privs = {p for p, flag in zip(_TABLE_PRIV_NAMES, row[3:], strict=True) if bool(flag)}
+        if privs:
+            merged[(role, "table", sch, tbl)].update(privs)
+
+
+def _collect_sequence_priv_rows(
+    rows: Sequence[ResultRow],
+    allowed_roles: frozenset[str],
+    merged: dict[tuple[str, str, str, str | None], set[str]],
+) -> None:
+    by_schema_seq: dict[str, dict[str, dict[str, set[str]]]] = defaultdict(
+        lambda: defaultdict(dict)
+    )
+    for row in rows:
+        role, sch, seq_name = str(row[0]), str(row[1]), str(row[2])
+        privs = {p for p, flag in zip(_SEQ_PRIV_NAMES, row[3:], strict=True) if bool(flag)}
+        by_schema_seq[sch][seq_name][role] = privs
+    for sch, seq_map in by_schema_seq.items():
+        seq_dicts = list(seq_map.values())
+        for role in allowed_roles:
+            common = set.intersection(*(d.get(role, set()) for d in seq_dicts))
+            if common:
+                merged[(role, "sequences", sch, None)].update(common)
+
+
+def _collect_default_acl_grants(
+    def_rows: Sequence[ResultRow],
+    allowed_roles: frozenset[str],
+    merged: dict[tuple[str, str, str, str | None], set[str]],
+) -> None:
+    for nsp_r, objtype_r, raw_acl in def_rows:
+        objtype = str(objtype_r)
+        if objtype == "r":
+            kind, pmap = "default_tables", _TABLE_ACL_MAP
+        elif objtype == "S":
+            kind, pmap = "default_sequences", _SEQ_ACL_MAP
+        else:
+            continue
+        decoded = _decode_acl_for_roles(_as_acl_list(raw_acl), pmap, allowed_roles)
+        for role, privs in decoded.items():
+            merged[(role, kind, str(nsp_r), None)].update(privs)
+
+
+async def _introspect_roles_and_grants(
+    conn: Pool | Transaction,
+    *,
+    existing_schemas: Sequence[str],
+    target_rels: Sequence[IntrospectedRel],
+    tracked_roles: frozenset[str],
+) -> tuple[tuple[RoleSnapshot, ...], tuple[GrantSnapshot, ...]]:
+    if not tracked_roles:
+        return (), ()
+    role_list = sorted(tracked_roles)
+    schema_list = list(existing_schemas)
+    table_oids = [r.oid for r in target_rels]
+    async with catalog_pipeline(conn) as pipe:
+        h_roles = pipe.add(
+            select(PgRoles)
+            .columns(PgRoles.rolname)
+            .where(PgRoles.rolname.in_any(role_list))
+            .order_by(PgRoles.rolname.asc())
+        )
+        h_ns_privs = (
+            pipe.add(
+                select(PgRoles)
+                .join(PgNamespace, kind=JoinKind.CROSS)
+                .columns(
+                    PgRoles.rolname,
+                    PgNamespace.nspname,
+                    *(
+                        func(
+                            "pg_catalog.has_schema_privilege",
+                            PgRoles.oid,
+                            PgNamespace.oid,
+                            priv,
+                        )
+                        for priv in _SCHEMA_PRIV_NAMES
+                    ),
+                )
+                .where(PgRoles.rolname.in_any(role_list) & PgNamespace.nspname.in_any(schema_list))
+                .allow_seq_scan(
+                    reason="catalog privilege check for declared roles on managed schemas"
+                )
+            )
+            if schema_list
+            else None
+        )
+        h_tbl_privs = (
+            pipe.add(
+                select(PgRoles)
+                .join(PgClass, kind=JoinKind.CROSS)
+                .join(PgNamespace)
+                .columns(
+                    PgRoles.rolname,
+                    PgNamespace.nspname,
+                    PgClass.relname,
+                    *(
+                        func(
+                            "pg_catalog.has_table_privilege",
+                            PgRoles.oid,
+                            PgClass.oid,
+                            priv,
+                        )
+                        for priv in _TABLE_PRIV_NAMES
+                    ),
+                )
+                .where(PgRoles.rolname.in_any(role_list) & PgClass.oid.in_any(table_oids))
+                .allow_seq_scan(
+                    reason="catalog privilege check for declared roles on managed tables"
+                )
+            )
+            if table_oids
+            else None
+        )
+        h_seq_privs = (
+            pipe.add(
+                select(PgRoles)
+                .join(PgClass, kind=JoinKind.CROSS)
+                .join(PgNamespace)
+                .columns(
+                    PgRoles.rolname,
+                    PgNamespace.nspname,
+                    PgClass.relname,
+                    *(
+                        func(
+                            "pg_catalog.has_sequence_privilege",
+                            PgRoles.oid,
+                            PgClass.oid,
+                            priv,
+                        )
+                        for priv in _SEQ_PRIV_NAMES
+                    ),
+                )
+                .where(
+                    PgRoles.rolname.in_any(role_list)
+                    & PgNamespace.nspname.in_any(schema_list)
+                    & (PgClass.relkind == "S")
+                )
+                .allow_seq_scan(
+                    reason="catalog privilege check for declared roles on managed sequences"
+                )
+            )
+            if schema_list
+            else None
+        )
+        h_defs = (
+            pipe.add(
+                select(PgDefaultAcl)
+                .columns(
+                    PgNamespace.nspname,
+                    PgDefaultAcl.defaclobjtype,
+                    cast(PgDefaultAcl.defaclacl, "text[]"),
+                )
+                .join(PgNamespace)
+                .where(
+                    PgNamespace.nspname.in_any(schema_list)
+                    & PgDefaultAcl.defaclobjtype.in_any(["r", "S"])
+                )
+            )
+            if schema_list
+            else None
+        )
+    existing_role_names = tuple(str(r[0]) for r in h_roles.all())
+    if not existing_role_names:
+        return (), ()
+    allowed = frozenset(existing_role_names)
+    merged: dict[tuple[str, str, str, str | None], set[str]] = defaultdict(set)
+    if h_ns_privs is not None:
+        _collect_schema_priv_rows(h_ns_privs.all(), merged)
+    if h_tbl_privs is not None:
+        _collect_table_priv_rows(h_tbl_privs.all(), merged)
+    if h_seq_privs is not None:
+        _collect_sequence_priv_rows(h_seq_privs.all(), allowed, merged)
+    if h_defs is not None:
+        _collect_default_acl_grants(h_defs.all(), allowed, merged)
+    role_snaps = tuple(RoleSnapshot(name=n) for n in existing_role_names)
+    grant_snaps = tuple(
+        GrantSnapshot(
+            role=r,
+            target_kind=kind,
+            schema=sch,
+            table=tbl_name,
+            privileges=tuple(sorted(privs)),
+        )
+        for (r, kind, sch, tbl_name), privs in sorted(
+            merged.items(), key=lambda item: (item[0][0], item[0][1], item[0][2], item[0][3] or "")
+        )
+        if privs
+    )
+    return role_snaps, grant_snaps
+
+
 async def _introspect_target_schemas(
     conn: Pool | Transaction,
     schemas: Sequence[str],
@@ -328,23 +607,46 @@ async def _introspect_target_schemas(
     multi_schema: bool,
     ignore_tables: frozenset[str],
     type_tables: Sequence[AnyTable],
+    roles: Sequence[str] = (),
 ) -> SchemaSnapshot:
     if not schemas:  # pragma: no cover
         return SchemaSnapshot(schema=default_schema, schemas=(), tables={})
 
+    explicit_roles = frozenset(r for r in roles if r and r != "PUBLIC")
     # Pass 1 (1 RTT): namespaces, tables, and extension owners across all schemas.
     disc = await fetch_schemas_rels_and_exts(conn, schemas)
     if multi_schema and not disc.existing:
-        return SchemaSnapshot(schema=default_schema, schemas=(), tables={}, extensions=())
+        role_snaps, grant_snaps = await _introspect_roles_and_grants(
+            conn,
+            existing_schemas=(),
+            target_rels=(),
+            tracked_roles=explicit_roles,
+        )
+        return SchemaSnapshot(
+            schema=default_schema,
+            schemas=(),
+            tables={},
+            extensions=(),
+            roles=role_snaps,
+            grants=grant_snaps,
+        )
 
     existing_schemas = disc.existing if (multi_schema or default_schema != "public") else ()
     target_rels = _filter_target_rels(disc.rels, ignore_tables, disc.ext_owners)
     if not target_rels:
+        role_snaps, grant_snaps = await _introspect_roles_and_grants(
+            conn,
+            existing_schemas=disc.existing,
+            target_rels=(),
+            tracked_roles=explicit_roles,
+        )
         return SchemaSnapshot(
             schema=default_schema,
             schemas=existing_schemas,
             tables={},
             extensions=disc.extensions,
+            roles=role_snaps,
+            grants=grant_snaps,
         )
 
     table_oids = [r.oid for r in target_rels]
@@ -478,6 +780,13 @@ async def _introspect_target_schemas(
     attname_by_rel, attrs_by_rel = _index_attr_rows(h_attrs.all())
     await _resolve_external_fk_targets(conn, con_rows, rel_name_by_oid, attname_by_rel)
     role_names = await _resolve_policy_roles(conn, pol_rows)
+    tracked_roles = explicit_roles | {r for r in role_names.values() if r != "PUBLIC"}
+    role_snaps, grant_snaps = await _introspect_roles_and_grants(
+        conn,
+        existing_schemas=disc.existing,
+        target_rels=target_rels,
+        tracked_roles=tracked_roles,
+    )
 
     pk_order, pk_names, nn_by_col, cons_by_rel, con_idx_oids = index_constraints(con_rows)
     idxs_by_rel, nnd_by_idx_oid = index_rows_by_rel(h_idxs.all(), con_idx_oids, disc.ext_owners)
@@ -510,6 +819,8 @@ async def _introspect_target_schemas(
         schemas=existing_schemas,
         tables=tables,
         extensions=disc.extensions,
+        roles=role_snaps,
+        grants=grant_snaps,
     )
 
 
@@ -519,6 +830,7 @@ async def introspect_schema(
     *,
     ignore_tables: frozenset[str] = frozenset(),
     type_tables: Sequence[AnyTable] = (),
+    roles: Sequence[str] = (),
 ) -> SchemaSnapshot:
     """Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries."""
     return await _introspect_target_schemas(
@@ -528,6 +840,7 @@ async def introspect_schema(
         multi_schema=False,
         ignore_tables=ignore_tables,
         type_tables=type_tables,
+        roles=roles,
     )
 
 
@@ -538,6 +851,7 @@ async def introspect_schemas(
     default_schema: str = "public",
     ignore_tables: frozenset[str] = frozenset(),
     type_tables: Sequence[AnyTable] = (),
+    roles: Sequence[str] = (),
 ) -> SchemaSnapshot:
     """Introspect multiple schemas into one `SchemaSnapshot` in O(1) flushes (<= 2 RTTs)."""
     return await _introspect_target_schemas(
@@ -547,4 +861,5 @@ async def introspect_schemas(
         multi_schema=True,
         ignore_tables=ignore_tables,
         type_tables=type_tables,
+        roles=roles,
     )

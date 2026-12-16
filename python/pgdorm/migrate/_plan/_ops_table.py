@@ -63,6 +63,12 @@ class CreateSchema(_BaseOp):
     ) -> frozenset[OperationDependency]:
         return frozenset({dep("schema", self.schema, "")})
 
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        del schema, known_cols_by_table
+        return frozenset({dep("cluster_roles", "", "")})
+
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         ddl = RustCompiledDdl.create_schema(self.schema, if_not_exists=self.if_not_exists)
         return (self._step(ddl, f"Create schema {self.schema}", lock=LockMode.NONE),)
@@ -117,6 +123,8 @@ class CreateTable(_BaseOp):
         eff = tbl.schema or schema
         out = {
             dep("table", eff, tbl.name),
+            dep("schema_tables", eff, ""),
+            dep("all_tables", "", ""),
             *(dep("col", eff, tbl.name, c.name) for c in tbl.columns),
             *(dep("unique", eff, tbl.name, uq_cols_key(u.columns)) for u in tbl.unique_constraints),
         }

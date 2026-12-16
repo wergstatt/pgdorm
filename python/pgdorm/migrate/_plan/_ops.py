@@ -36,6 +36,18 @@ from pgdorm.migrate._plan._ops_misc import (
     RunPython,
     SyncTypeTable,
 )
+from pgdorm.migrate._plan._ops_rbac import (
+    AlterDefaultPrivileges,
+    CreateRole,
+    GrantRole,
+    GrantSchema,
+    GrantSchemaSequences,
+    GrantTable,
+    RevokeRole,
+    RevokeSchema,
+    RevokeSchemaSequences,
+    RevokeTable,
+)
 from pgdorm.migrate._plan._ops_table import (
     CreateSchema,
     CreateTable,
@@ -82,6 +94,16 @@ type MigrationOp = (
     | DisableRls
     | CreatePolicy
     | DropPolicy
+    | CreateRole
+    | GrantRole
+    | RevokeRole
+    | GrantSchema
+    | RevokeSchema
+    | GrantTable
+    | RevokeTable
+    | GrantSchemaSequences
+    | RevokeSchemaSequences
+    | AlterDefaultPrivileges
     | RunPython
 )
 

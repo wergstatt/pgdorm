@@ -1,12 +1,15 @@
+from collections.abc import Sequence
 from dataclasses import InitVar, dataclass, field
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, create_extension_ddl
 from pgdorm.migrate._catalog import (
+    CreatePolicyDdlSpec,
     HazardLevel,
     LockMode,
     MigrationHazard,
     MigrationStep,
+    PolicySnapshot,
     PythonAction,
     PythonMigrationFn,
     QueryAction,
@@ -28,10 +31,11 @@ from pgdorm.migrate._plan._op_base import (
     ident_len_hazards,
     parse_seed_pk,
     resolve_column_ref,
+    resolve_table_ref,
     split_table,
 )
 from pgdorm.migrate.enums import PolicyCmd
-from pgdorm.model import EXTENSION_SCHEMA, Expr, SchemaLintError
+from pgdorm.model import EXTENSION_SCHEMA, Expr, Role, SchemaLintError
 
 
 def check_type_table_immutability(
@@ -177,7 +181,13 @@ class EnableRls(_TableOp):
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         eff, bare = split_table(self._table_str(), schema)
-        return frozenset({dep("table", eff, bare)})
+        return frozenset(
+            {
+                dep("table", eff, bare),
+                dep("rbac_grants", eff, ""),
+                dep("rbac_grants", eff, bare),
+            }
+        )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff, bare = split_table(self._table_str(), ctx.schema)
@@ -220,7 +230,14 @@ class ForceRls(_TableOp):
     ) -> frozenset[OperationDependency]:
         eff, bare = split_table(self._table_str(), schema)
         if self.force:
-            return frozenset({dep("table", eff, bare), dep("rls", eff, bare)})
+            return frozenset(
+                {
+                    dep("table", eff, bare),
+                    dep("rls", eff, bare),
+                    dep("rbac_grants", eff, ""),
+                    dep("rbac_grants", eff, bare),
+                }
+            )
         return frozenset({dep("table", eff, bare)})
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
@@ -350,16 +367,25 @@ def _validate_policy_clauses(
         raise ValueError("CreatePolicy requires at least one of `using` or `with_check`.")
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CreatePolicyDdlSpec:
-    schema: str
-    table: str
-    name: str
-    using_sql: str | None = None
-    with_check_sql: str | None = None
-    cmd: str = "ALL"
-    permissive: bool = True
-    roles: tuple[str, ...] = ()
+def _normalize_policy_roles(roles: Sequence[Role | str]) -> tuple[str, ...]:
+    if isinstance(roles, (str, bytes, Role)):
+        raise TypeError("CreatePolicy(roles=...) expects a sequence of Role or str.")
+    out: list[str] = []
+    for entry in roles:
+        if isinstance(entry, Role):
+            resolved = entry.name
+        elif isinstance(entry, str):
+            stripped = entry.strip()
+            if not stripped:
+                raise ValueError("CreatePolicy(roles=...) entries must be non-empty.")
+            resolved = "PUBLIC" if stripped.upper() == "PUBLIC" else stripped
+        else:
+            raise TypeError(
+                f"CreatePolicy(roles=...) entries must be Role or str, got {type(entry).__name__}."
+            )
+        if resolved not in out:
+            out.append(resolved)
+    return tuple(out)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -371,7 +397,7 @@ class CreatePolicy(_TableOp):
     with_check: InitVar[Expr[bool] | None] = None
     cmd: PolicyCmd | str = PolicyCmd.ALL
     permissive: bool = True
-    roles: tuple[str, ...] = ()
+    roles: tuple[Role | str, ...] = ()
     using_sql: str | None = field(init=False)
     with_check_sql: str | None = field(init=False)
 
@@ -384,8 +410,29 @@ class CreatePolicy(_TableOp):
         with_check_sql = compile_policy_expr(with_check, label="with_check")
         _validate_policy_clauses(cmd, using_sql, with_check_sql)
         object.__setattr__(self, "cmd", cmd)
+        object.__setattr__(self, "roles", _normalize_policy_roles(self.roles))
         object.__setattr__(self, "using_sql", using_sql)
         object.__setattr__(self, "with_check_sql", with_check_sql)
+
+    @classmethod
+    def from_snapshot(cls, table: TableRef, policy: PolicySnapshot) -> CreatePolicy:
+        """Build a `CreatePolicy` op from a compiled `PolicySnapshot` (declarative diffing)."""
+        if not policy.name.strip():
+            raise ValueError("CreatePolicy requires a non-empty policy `name`.")
+        cmd = _normalize_policy_cmd(policy.cmd)
+        _validate_policy_clauses(cmd, policy.using_sql, policy.with_check_sql)
+        inst = object.__new__(cls)
+        object.__setattr__(inst, "table", resolve_table_ref(table))
+        object.__setattr__(inst, "name", policy.name)
+        object.__setattr__(inst, "cmd", cmd)
+        object.__setattr__(inst, "permissive", policy.permissive)
+        object.__setattr__(inst, "roles", _normalize_policy_roles(policy.roles))
+        object.__setattr__(inst, "using_sql", policy.using_sql)
+        object.__setattr__(inst, "with_check_sql", policy.with_check_sql)
+        return inst
+
+    def _role_names(self) -> tuple[str, ...]:
+        return tuple(r.name if isinstance(r, Role) else r for r in self.roles)
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
@@ -400,9 +447,13 @@ class CreatePolicy(_TableOp):
         eff, bare = split_table(tname, schema)
         req = {
             dep("table", eff, bare),
+            dep("all_tables", "", ""),
             dep("rls", eff, bare),
             dep("rls_force", eff, bare),
+            dep("rbac_grants", eff, ""),
+            dep("rbac_grants", eff, bare),
             dep_absent("policy", eff, bare, self.name),
+            *(dep("role", "", "", r) for r in self._role_names() if r != "PUBLIC"),
         }
         known = known_cols_by_table.get(tname) or known_cols_by_table.get(bare, set())
         for expr_sql in (self.using_sql, self.with_check_sql):
@@ -426,7 +477,7 @@ class CreatePolicy(_TableOp):
                 with_check_sql=self.with_check_sql,
                 cmd=self.cmd,
                 permissive=self.permissive,
-                roles=self.roles,
+                roles=self._role_names(),
             )
         )
         return (
@@ -461,7 +512,13 @@ class DropPolicy(_TableOp):
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         eff, bare = split_table(self._table_str(), schema)
-        return frozenset({dep("table", eff, bare)})
+        return frozenset(
+            {
+                dep("table", eff, bare),
+                dep("rbac_grants", eff, ""),
+                dep("rbac_grants", eff, bare),
+            }
+        )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
