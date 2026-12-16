@@ -429,7 +429,7 @@ def test_inspect_registry_expr_and_query_boundary_branches() -> None:
     # constraint_name & index_name edge branches
     with pytest.raises(TypeError, match="Expected Col descriptors"):
         pg.constraint_name(Guest, "email")  # ty: ignore[invalid-argument-type]
-    assert pg.constraint_name(Guest, Guest.email, kind="unique").startswith("uq_")
+    assert pg.constraint_name(Guest, Guest.email, kind="unique").startswith("uq__guest__email__")
     assert pg.constraint_name(
         Guest, Guest.email, kind=pg.enums.ConstraintKind.UNIQUE
     ) == pg.constraint_name(Guest, Guest.email, kind="unique")
