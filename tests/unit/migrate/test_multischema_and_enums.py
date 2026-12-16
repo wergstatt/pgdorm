@@ -1,7 +1,17 @@
 import pytest
 
+import pgdorm as pg
 import pgdorm.migrate as pgm
-from tests.test_support.dorm import Booking, Dormitory, Guest, Region, Room
+import pgdorm.migrate._exec as pgm_exec
+from tests.test_support.dorm import (
+    Booking,
+    Dormitory,
+    Guest,
+    Region,
+    Room,
+    SecurityDeskLog,
+    StageGuestFeed,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -116,3 +126,138 @@ def test_qualified_enum_diff_no_op_and_array_mismatch() -> None:
         cur, pgm.SchemaSnapshot(schema="desk", tables={"booking": des_arr_mismatch})
     )
     assert any(isinstance(op, pgm.AlterColumnType) and op.column == "tags" for op in ops)
+
+
+def test_infer_target_schema_and_resolve_managed_schemas() -> None:
+    async def _noop_py(_tx: pg.Transaction) -> None:
+        return None
+
+    col = pgm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True)
+    unqualified_tbl = pgm.CreateTable(table=pgm.TableSnapshot(name="item", columns=(col,)))
+    qualified_tbl = pgm.CreateTable(
+        table=pgm.TableSnapshot(name="room", schema="ops", columns=(col,))
+    )
+    ext_op = pgm.CreateExtension(name="pg_trgm")
+    py_op = pgm.RunPython(name="seed_item", fn=_noop_py, target_table="item")
+    py_dotted = pgm.RunPython(name="seed_room", fn=_noop_py, target_table="ops.room")
+    bare_add = pgm.AddColumn(table="item", column=pgm.ColumnSnapshot(name="x", pg_type="text"))
+    dotted_add = pgm.AddColumn(
+        table="desk.guest", column=pgm.ColumnSnapshot(name="x", pg_type="text")
+    )
+    scoped_drop = pgm.DropTable(table="old_tbl", schema="audit")
+    unscoped_drop = pgm.DropTable(table="old_tbl")
+
+    # Priority: explicit schema > search_path > schemas[0] > tables > ops > "public"
+    assert (
+        pgm_exec.infer_target_schema(
+            "core", "ops", schemas=("desk",), tables=(Room,), ops=(qualified_tbl,)
+        )
+        == "core"
+    )
+    assert (
+        pgm_exec.infer_target_schema(
+            None, "ops", schemas=("desk",), tables=(Region,), ops=(qualified_tbl,)
+        )
+        == "ops"
+    )
+    assert (
+        pgm_exec.infer_target_schema(
+            None, None, schemas=("desk", "core"), tables=(Region,), ops=(qualified_tbl,)
+        )
+        == "desk"
+    )
+    assert (
+        pgm_exec.infer_target_schema(
+            None, None, schemas=(), tables=(SecurityDeskLog, StageGuestFeed, Region)
+        )
+        == "core"
+    )
+    # Unqualified CreateTable keeps target_schema="public" even when later ops add explicit schemas.
+    assert (
+        pgm_exec.infer_target_schema(
+            None,
+            None,
+            tables=(SecurityDeskLog, StageGuestFeed),
+            ops=(ext_op, unqualified_tbl, pgm.CreateSchema(schema="audit"), qualified_tbl),
+        )
+        == "public"
+    )
+    assert (
+        pgm_exec.infer_target_schema(
+            None,
+            None,
+            ops=(ext_op, py_op, py_dotted, bare_add, unscoped_drop, qualified_tbl),
+        )
+        == "ops"
+    )
+    assert pgm_exec.infer_target_schema(None, None, ops=(pgm.CreateSchema(schema="core"),)) == (
+        "core"
+    )
+    assert pgm_exec.infer_target_schema(None, None, ops=(scoped_drop,)) == "audit"
+    assert pgm_exec.infer_target_schema(None, None, ops=(dotted_add,)) == "desk"
+    assert pgm_exec.infer_target_schema(None, None, ops=(ext_op, bare_add)) == "public"
+    assert pgm_exec.infer_target_schema(None, None) == "public"
+
+    with pytest.raises(pg.SchemaLintError, match="reserved"):
+        pgm_exec.infer_target_schema("_pgdorm", None)
+
+    # resolve_managed_schemas: explicit schemas override, full-chain ops merge, and fallback
+    assert pgm_exec.resolve_managed_schemas(
+        "public", (Region,), schemas=("desk", "core", "desk")
+    ) == ("desk", "core")
+    assert pgm_exec.resolve_managed_schemas(
+        "public", (SecurityDeskLog, StageGuestFeed, Region, Room)
+    ) == ("core", "ops")
+    # Pure explicit-schema ops do not pull target_schema="public" into managed_schemas
+    # (even when RunPython carries a target_table).
+    assert pgm_exec.resolve_managed_schemas(
+        "public",
+        (),
+        ops=(pgm.CreateSchema(schema="core"), qualified_tbl, dotted_add, ext_op, py_op, py_dotted),
+    ) == ("core", "desk", "ops")
+    # Mixed unqualified table ops + explicit-schema ops keep target_schema in managed_schemas.
+    assert pgm_exec.resolve_managed_schemas(
+        "public",
+        (),
+        ops=(unqualified_tbl, pgm.CreateSchema(schema="audit"), scoped_drop, bare_add),
+    ) == ("audit", "public")
+    assert pgm_exec.resolve_managed_schemas("core", (Region,), ops=(qualified_tbl,)) == (
+        "core",
+        "ops",
+    )
+    assert pgm_exec.resolve_managed_schemas("core", (), ops=(ext_op, py_op)) == ("core",)
+    with pytest.raises(pg.SchemaLintError, match="reserved"):
+        pgm_exec.resolve_managed_schemas("public", (), schemas=("_pgdorm",))
+    with pytest.raises(pg.SchemaLintError, match="reserved"):
+        pgm_exec.resolve_managed_schemas("public", (), ops=(pgm.CreateSchema(schema="_pgdorm"),))
+
+
+async def test_migration_app_async_methods_policy_and_write_pool_guard() -> None:
+    m1 = pgm.Migration(version="20261203_aaaaaa", title="init_core", ops=())
+    app = pgm.MigrationApp(
+        schemas=("core", "ops"),
+        tables=(Region, Dormitory, Room),
+        migrations=(m1,),
+        ignore_tables=frozenset({"legacy_audit"}),
+        online=False,
+        lock_timeout="5s",
+    )
+    pol = app._policy()
+    assert pol.schemas == ("core", "ops")
+    assert pol.online is False
+    assert pol.ignore_tables == frozenset({"legacy_audit"})
+    assert pol.lock_policy.lock_timeout == "5s"
+
+    bad_pool = object()
+    with pytest.raises(TypeError, match=r"read-write `pgdorm\.Pool`"):
+        await app.plan(bad_pool)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match=r"read-write `pgdorm\.Pool`"):
+        await app.upgrade(bad_pool)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match=r"read-write `pgdorm\.Pool`"):
+        await app.upgrade(bad_pool, migrations=())  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match=r"read-write `pgdorm\.Pool`"):
+        await app.sync(bad_pool, title="sync_test")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match=r"read-write `pgdorm\.Pool`"):
+        await app.baseline(bad_pool, as_of=m1)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match=r"read-write `pgdorm\.Pool`"):
+        await app.check_drift(bad_pool)  # ty: ignore[invalid-argument-type]

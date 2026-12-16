@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from pgdorm.migrate._cli._types import PyprojectConfig
-from pgdorm.migrate._plan import MigrationApp
+from pgdorm.migrate._exec import MigrationApp
 
 
 def normalize_schemas(raw: Sequence[str]) -> tuple[str, ...]:

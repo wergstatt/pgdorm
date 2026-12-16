@@ -13,6 +13,7 @@ from tests.test_support.dorm import (
     BookingChannelType,
     BookingStatusType,
     Dormitory,
+    Guest,
     LoyaltyTierType,
     PaymentMethodType,
     Rate,
@@ -21,6 +22,7 @@ from tests.test_support.dorm import (
     Room,
     RoomCategoryType,
     SpeciesType,
+    StayQuote,
 )
 
 pytestmark = pytest.mark.integration
@@ -228,3 +230,206 @@ async def test_registry_mixed_args_and_named_policy_roles(pg_db: TestDB) -> None
     live = await pgm.introspect_schema(pool, "core")
     pol = next(p for p in live.tables["region"].policies if p.name == "region_named_role")
     assert pol.roles == ("postgres",)
+
+
+async def test_multischema_upgrade_chain_infers_full_boundary_without_tables(
+    pg_db: TestDB,
+) -> None:
+    for sch in ("desk", "ops", "core"):
+        await pg_db.drop_schema(sch, cascade=True)
+
+    v1_tables = (
+        Region,
+        Dormitory,
+        RoomCategoryType,
+        SpeciesType,
+        LoyaltyTierType,
+        Room,
+        Guest,
+        RatePlan,
+    )
+    v2_tables = (*v1_tables, StayQuote)
+    v1_snap = pgm.snapshot_from_tables(*v1_tables, schema="core")
+    v2_snap = pgm.snapshot_from_tables(*v2_tables, schema="core")
+
+    m1 = pgm.Migration(
+        version="20260601_000001",
+        title="init_three_schemas",
+        ops=pgm.diff_snapshots(pgm.SchemaSnapshot(schema="core", schemas=(), tables={}), v1_snap),
+    )
+    m2 = pgm.Migration(
+        version="20260601_000002",
+        title="add_desk_stay_quote",
+        ops=pgm.diff_snapshots(v1_snap, v2_snap),
+    )
+    # Verify m2 touches only `desk` (while referencing `core.dormitory` via FK).
+    assert any(
+        isinstance(op, pgm.CreateTable)
+        and op.table.schema == "desk"
+        and op.table.name == "stay_quote"
+        for op in m2.ops
+    )
+    assert not any(
+        (isinstance(op, pgm.CreateSchema) and op.schema in ("core", "ops"))
+        or (isinstance(op, pgm.CreateTable) and op.table.schema in ("core", "ops"))
+        for op in m2.ops
+    )
+
+    async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
+        assert pool._search_path is None
+        applied1 = await pgm.upgrade_schema(pool, [m1])
+        assert [r.version for r in applied1] == [m1.version]
+
+        # Full-chain schema inference keeps `core` and `ops` in managed_schemas even with tables=().
+        applied2 = await pgm.upgrade_schema(pool, [m1, m2])
+        assert [r.version for r in applied2] == [m2.version]
+
+        desk_live = await pgm.introspect_schema(pool, "desk")
+        assert "stay_quote" in desk_live.tables
+        assert (await pgm.check_drift(pool, tables=pg.Registry(*v2_tables))).in_sync
+
+        # Explicit schemas= override on upgrade_schema enforces closed-world FK boundaries.
+        m3_outward = pgm.Migration(
+            version="20260601_000003",
+            title="noop_outward_check",
+            ops=(),
+        )
+        with pytest.raises(pgm.MigrationError, match=r"OUTWARD|cross-boundary|boundary"):
+            await pgm.upgrade_schema(pool, [m1, m2, m3_outward], schema="desk", schemas=("desk",))
+
+
+async def test_non_public_schema_upgrade_without_search_path(pg_db: TestDB) -> None:
+    await pg_db.drop_schema("core", cascade=True)
+
+    v1_snap = pgm.snapshot_from_tables(Region, schema="core")
+    m1 = pgm.Migration(
+        version="20260602_000001",
+        title="init_core_region",
+        ops=pgm.diff_snapshots(pgm.SchemaSnapshot(schema="core", tables={}), v1_snap),
+    )
+    # Unqualified table name in v2 must resolve to inferred target_schema='core', not 'public'.
+    m2 = pgm.Migration(
+        version="20260602_000002",
+        title="add_region_notes",
+        ops=(
+            pgm.AddColumn(
+                table="region",
+                column=pgm.ColumnSnapshot(name="notes", pg_type="text", nullable=True),
+            ),
+        ),
+    )
+
+    async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
+        assert pool._search_path is None
+        assert len(await pgm.upgrade_schema(pool, [m1])) == 1
+        assert len(await pgm.upgrade_schema(pool, [m1, m2])) == 1
+
+        live = await pgm.introspect_schema(pool, "core")
+        assert "notes" in live.tables["region"].column_map()
+
+
+async def test_non_public_sync_plan_baseline_and_schemas_parity_without_search_path(
+    pg_db: TestDB,
+) -> None:
+    for sch in ("ops", "core"):
+        await pg_db.drop_schema(sch, cascade=True)
+
+    reg = pg.Registry(Region, Dormitory, RoomCategoryType, Room)
+    async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
+        assert pool._search_path is None
+        plan0 = await pgm.plan_migration(pool, reg, title="plan_no_sp")
+        assert not plan0.is_empty
+
+        # Explicit schemas= parity on sync_schema without search_path
+        rec = await pgm.sync_schema(pool, reg, schemas=("core", "ops"), title="sync_no_sp")
+        assert rec is not None
+        assert rec.target_schema == "core"
+        assert (await pgm.plan_migration(pool, reg)).is_empty
+        assert (await pgm.check_drift(pool, tables=reg)).in_sync
+
+        # Explicit schemas=("ops",) on sync_schema rejects outward FK to core.dormitory
+        with pytest.raises(pgm.MigrationError, match=r"OUTWARD|boundary"):
+            await pgm.sync_schema(pool, (Room,), schemas=("ops",), title="reject_outward")
+
+
+async def test_non_public_baseline_without_search_path(pg_db: TestDB) -> None:
+    await pg_db.drop_schema("core", cascade=True)
+    await pg_db.create_all(Region)
+
+    async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
+        assert pool._search_path is None
+        rec = await pgm.baseline_schema(pool, (Region,), schemas=("core",), title="base_core")
+        assert rec.target_schema == "core"
+        assert rec.migration_mode_type_id is pgm.MigrationMode.BASELINE
+        assert (await pgm.check_drift(pool, tables=(Region,))).in_sync
+
+
+async def test_migration_app_async_plan_upgrade_and_drift(pg_db: TestDB) -> None:
+    for sch in ("ops", "core"):
+        await pg_db.drop_schema(sch, cascade=True)
+
+    reg = pg.Registry(Region, Dormitory, RoomCategoryType, Room)
+    snap = pgm.snapshot_from_tables(reg, schema="core")
+    m1 = pgm.Migration(
+        version="20260603_000001",
+        title="init_core_ops",
+        ops=pgm.diff_snapshots(pgm.SchemaSnapshot(schema="core", schemas=(), tables={}), snap),
+    )
+    m2 = pgm.Migration(
+        version="20260603_000002",
+        title="add_region_notes",
+        ops=(
+            pgm.AddColumn(
+                table="core.region",
+                column=pgm.ColumnSnapshot(name="notes", pg_type="text", nullable=True),
+            ),
+        ),
+    )
+    app = pgm.MigrationApp(reg, migrations=(m1,))
+
+    async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
+        assert pool._search_path is None
+        plan0 = await app.plan(pool, title="app_plan_initial")
+        assert not plan0.is_empty
+
+        # Default upgrade() uses app.migrations
+        applied1 = await app.upgrade(pool)
+        assert [r.version for r in applied1] == [m1.version]
+        assert (await app.check_drift(pool)).in_sync
+        assert (await app.plan(pool)).is_empty
+
+        # Explicit migrations= override on app.upgrade()
+        applied2 = await app.upgrade(pool, migrations=(m1, m2))
+        assert [r.version for r in applied2] == [m2.version]
+        live_core = await pgm.introspect_schema(pool, "core")
+        assert "notes" in live_core.tables["region"].column_map()
+
+
+async def test_migration_app_async_sync_and_baseline(pg_db: TestDB) -> None:
+    for sch in ("ops", "core"):
+        await pg_db.drop_schema(sch, cascade=True)
+
+    reg = pg.Registry(Region, Dormitory, RoomCategoryType, Room)
+    app = pgm.MigrationApp(reg)
+
+    async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
+        assert pool._search_path is None
+        rec = await app.sync(pool, title="app_sync_initial")
+        assert rec is not None
+        assert (await app.check_drift(pool)).in_sync
+        assert await app.sync(pool, title="app_sync_noop") is None
+
+
+async def test_migration_app_async_baseline(pg_db: TestDB) -> None:
+    for sch in ("ops", "core"):
+        await pg_db.drop_schema(sch, cascade=True)
+
+    reg = pg.Registry(Region, Dormitory, RoomCategoryType, Room)
+    await pg_db.create_all(reg)
+    app = pgm.MigrationApp(reg)
+
+    async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
+        assert pool._search_path is None
+        rec = await app.baseline(pool, title="app_baseline_initial")
+        assert rec.migration_mode_type_id is pgm.MigrationMode.BASELINE
+        assert (await app.check_drift(pool)).in_sync

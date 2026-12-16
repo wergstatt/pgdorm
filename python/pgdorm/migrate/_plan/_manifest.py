@@ -4,7 +4,7 @@ import itertools
 import pkgutil
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, fields
 from enum import StrEnum
 from pathlib import Path
 from uuid import UUID
@@ -16,7 +16,6 @@ from pgdorm.migrate._catalog import (
     HazardLevel,
     HistoryDivergenceError,
     IndexSnapshot,
-    LockPolicy,
     MigrationError,
     MigrationHazard,
     MigrationStep,
@@ -25,7 +24,6 @@ from pgdorm.migrate._catalog import (
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
-    normalize_managed_schemas,
 )
 from pgdorm.migrate._plan._ops import (
     CreatePolicy,
@@ -37,11 +35,6 @@ from pgdorm.migrate._plan._version import (
     format_migration_slug,
     validate_migration_title,
     validate_migration_versions,
-)
-from pgdorm.model import (
-    AnyTable,
-    FrozenRegistry,
-    Registry,
 )
 
 
@@ -113,95 +106,6 @@ def verify_migration_chain(migrations: Sequence[Migration]) -> None:
                 f"(after={prev.after_snapshot_hash[:12]}...) and {curr.slug!r} "
                 f"(before={curr.before_snapshot_hash[:12]}...)."
             )
-
-
-def _check_member_schema(kind: str, sch: str, name: str, managed: frozenset[str]) -> None:
-    if sch not in managed:
-        raise MigrationError(
-            f"{kind} {sch}.{name!r} is outside MigrationApp.schemas {sorted(managed)!r}."
-        )
-
-
-def _validate_app_schema_membership(
-    managed: frozenset[str],
-    default_schema: str,
-    tables: Sequence[AnyTable],
-) -> None:
-    for tbl in tables:
-        if not (tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None):
-            _check_member_schema(
-                "Table", tbl.__pg_schema__ or default_schema, tbl.__pg_table__, managed
-            )
-
-
-def _infer_app_schemas(tables: Sequence[AnyTable], *, default_schema: str) -> tuple[str, ...]:
-    found = {
-        tbl.__pg_schema__ or default_schema
-        for tbl in tables
-        if not (tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None)
-    }
-    return tuple(sorted(found)) if found else (default_schema,)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class MigrationApp:
-    """Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`."""
-
-    registry: Registry | FrozenRegistry | None = field(
-        default=None, kw_only=False, repr=False, compare=False
-    )
-    tables: tuple[AnyTable, ...] = ()
-    schemas: Sequence[str] = ()
-    migrations: tuple[Migration, ...] = ()
-    extensions: tuple[str, ...] = ()
-    migrations_dir: str | Path = "migrations"
-    schema: str = ""
-    ignore_tables: frozenset[str] = frozenset()
-    online: bool = True
-    lock_timeout: str = "2s"
-    statement_timeout: str = "30s"
-    lock_retries: int = 3
-    lock_retry_delay: float = 0.2
-
-    def __post_init__(self) -> None:
-        tables = tuple(self.tables)
-        if self.registry is not None:
-            if not isinstance(self.registry, (Registry, FrozenRegistry)):
-                raise TypeError(
-                    "MigrationApp positional argument must be a pg.Registry or FrozenRegistry, "
-                    f"got {type(self.registry).__name__}."
-                )
-            tables = tuple(dict.fromkeys((*self.registry.tables, *tables)))
-        object.__setattr__(self, "tables", tables)
-
-        raw_schemas = self.schemas
-        if not raw_schemas and self.registry is not None:
-            raw_schemas = _infer_app_schemas(tables, default_schema=self.schema or "public")
-        norm_schemas = normalize_managed_schemas(raw_schemas)
-        object.__setattr__(self, "schemas", norm_schemas)
-        eff_schema = self.schema or norm_schemas[0]
-        if eff_schema not in norm_schemas:
-            raise ValueError(
-                f"Default schema {eff_schema!r} must be listed in MigrationApp.schemas "
-                f"{norm_schemas!r}."
-            )
-        object.__setattr__(self, "schema", eff_schema)
-        object.__setattr__(self, "extensions", tuple(sorted(set(self.extensions))))
-        _validate_app_schema_membership(frozenset(norm_schemas), eff_schema, tables)
-        validate_migration_versions([m.version for m in self.migrations])
-
-    @property
-    def migrations_path(self) -> Path:
-        return Path(self.migrations_dir)
-
-    @property
-    def lock_policy(self) -> LockPolicy:
-        return LockPolicy(
-            lock_timeout=self.lock_timeout,
-            statement_timeout=self.statement_timeout,
-            lock_retries=self.lock_retries,
-            lock_retry_delay=self.lock_retry_delay,
-        )
 
 
 def _collect_module_migrations(

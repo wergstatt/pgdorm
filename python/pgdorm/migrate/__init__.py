@@ -33,6 +33,7 @@ from pgdorm.migrate._catalog import (
 )
 from pgdorm.migrate._cli import run_cli
 from pgdorm.migrate._exec import (
+    MigrationApp,
     MigrationMode,
     MigrationPolicy,
     MigrationRecord,
@@ -78,7 +79,6 @@ from pgdorm.migrate._plan import (
     EnableRls,
     ForceRls,
     Migration,
-    MigrationApp,
     MigrationOp,
     MigrationPlan,
     RenameColumn,
