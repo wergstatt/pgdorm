@@ -772,7 +772,10 @@ async def _introspect_target_schemas(
             pk_c = tbl.__pg_columns__[f"{tbl.__pg_table__}_id"]
             cd_c = tbl.__pg_columns__["code"]
             seed_handles.append(
-                (key, pipe.add(select(tbl).columns(pk_c, cd_c).order_by(pk_c.asc())))
+                (
+                    key,
+                    pipe.add(select(tbl).columns(cast(pk_c, "int4"), cd_c).order_by(pk_c.asc())),
+                )
             )
 
     con_rows = h_cons.all()
