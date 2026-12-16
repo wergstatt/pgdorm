@@ -68,6 +68,8 @@ from pgdorm.query._select_cols import (
     SelectedExprs,
     _ReturningMixin,
     _TaggableMixin,
+    build_tuple_hydration_target,
+    wrap_into_if_flat,
 )
 
 _TEXT_RESULT_PG_TYPES: frozenset[str] = frozenset({"tsvector", "tsquery", "jsonpath", "regconfig"})
@@ -436,6 +438,118 @@ def compile_stage_batch[T: Table](
 _DML_CLASSES = (Insert, InsertFromSelect, InsertMany, Update, Delete, Merge)
 
 
+def _same_hydration_target(left: HydrationTarget, right: HydrationTarget) -> bool:
+    if left is None or right is None:
+        return False
+    if left == right:
+        return True
+    for attr in ("__pg_tuple_post__", "__pg_into_plan__"):
+        lv = getattr(left, attr, None)
+        if lv is not None and lv == getattr(right, attr, None):
+            return True
+    return False
+
+
+def _select_tables_map(stmt: Select[object], tbl: AnyTable | None) -> dict[str, AnyTable]:
+    by_tbl: dict[str, AnyTable] = {}
+    if tbl is not None:
+        by_tbl[tbl.__pg_table__] = tbl
+        if isinstance(stmt._source, TableSource) and stmt._source.alias is not None:
+            by_tbl[stmt._source.alias] = tbl
+    for j in stmt._joins:
+        if isinstance(j.target, TableSource):
+            by_tbl[j.target.alias or j.target.table.__pg_table__] = j.target.table
+            by_tbl[j.target.table.__pg_table__] = j.target.table
+    return by_tbl
+
+
+def _resolve_expr_col_ref(
+    by_tbl: dict[str, AnyTable], tbl: AnyTable | None, ref: tuple[str | None, str] | None
+) -> ColBase | None:
+    if ref is None:
+        return None
+    ref_tbl = by_tbl.get(ref[0]) if ref[0] is not None else tbl
+    return ref_tbl.__pg_columns__.get(ref[1]) if ref_tbl is not None else None
+
+
+def _exprs_projected_col_pairs(
+    stmt: Select[object], tbl: AnyTable | None, proj: SelectedExprs
+) -> list[tuple[str | None, ColBase | None]]:
+    by_tbl = _select_tables_map(stmt, tbl)
+    return [
+        (cname, col_desc or _resolve_expr_col_ref(by_tbl, tbl, col_ref))
+        for (cname, _), col_desc, col_ref in zip(
+            proj.meta, proj.col_descs, proj.col_refs, strict=True
+        )
+    ]
+
+
+def _select_projected_col_pairs(stmt: Select[object]) -> list[tuple[str | None, ColBase | None]]:
+    tbl = stmt._source.table if isinstance(stmt._source, TableSource) else None
+    match stmt._projection:
+        case AllTableCols():
+            return (
+                [(n, tbl.__pg_columns__[n]) for n in tbl.__pg_column_order__]
+                if tbl is not None
+                else []
+            )
+        case SelectedCols(cols=sel_cols, col_descs=descs):
+            return [(cname, col) for (_, cname), col in zip(sel_cols, descs, strict=True)]
+        case SelectedExprs() as proj:
+            return _exprs_projected_col_pairs(stmt, tbl, proj)
+        case _:
+            assert_never(stmt._projection)
+
+
+def _dml_returning_col_pairs(
+    stmt: _ReturningMixin[Table],
+) -> list[tuple[str | None, ColBase | None]]:
+    if not stmt._returning_cols:
+        return []
+    return [
+        (ref.alias or (ref.column if ref.kind != "expr" else None), col)
+        for ref, col in zip(stmt._returning, stmt._returning_cols, strict=True)
+    ]
+
+
+def _stmt_projected_col_pairs(
+    target: Executable[object] | _TaggableMixin | SetOpBase,
+) -> list[tuple[str | None, ColBase | None]]:
+    match target:
+        case Returning(_stmt=inner):
+            return _stmt_projected_col_pairs(inner)
+        case WithQuery(_main=main) | WriteWithQuery(_main=main):
+            return _stmt_projected_col_pairs(main)
+        case SetOpBase(_left=left):
+            return _stmt_projected_col_pairs(left)
+        case Select():
+            return _select_projected_col_pairs(target)
+        case _ if isinstance(target, _DML_CLASSES):
+            return _dml_returning_col_pairs(target)
+        case _:  # pragma: no cover - unreachable for supported statements
+            return []
+
+
+def _wrap_into_if_flat(
+    into_cls: type[object], source_stmt: Executable[object] | _TaggableMixin | SetOpBase
+) -> type[object]:
+    if hasattr(into_cls, "__pg_nested_plan__"):
+        return into_cls
+    col_map: dict[str, ColBase | None] = {
+        name: col for name, col in _stmt_projected_col_pairs(source_stmt) if name is not None
+    }
+    return wrap_into_if_flat(into_cls, col_map)
+
+
+def _tuple_hydration_target(
+    target: Executable[object] | _TaggableMixin | SetOpBase,
+) -> HydrationTarget:
+    pairs = _stmt_projected_col_pairs(target)
+    if not pairs:
+        return None
+    return build_tuple_hydration_target([col for _, col in pairs])
+
+
 def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
     """Pure function returning the hydration target class or `None`."""
     bound_cls: object = getattr(stmt, "_bound_hydrate_cls", _SENTINEL)
@@ -443,25 +557,25 @@ def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
         return bound_cls
     if isinstance(stmt, Returning):
         if stmt._into is not None:
-            return stmt._into
+            return _wrap_into_if_flat(stmt._into, stmt._stmt)
         target: Executable[object] | _TaggableMixin | SetOpBase = stmt._stmt
     else:
         target = stmt
     if isinstance(into := getattr(target, "_into", None), type):
-        return into
+        return _wrap_into_if_flat(into, target)
     out: HydrationTarget
     match target:
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
             out = tbl
         case SetOpBase(_left=left, _right=right):
             left_h = hydration_target(left)
-            out = left_h if left_h is not None and left_h == hydration_target(right) else None
+            out = left_h if _same_hydration_target(left_h, hydration_target(right)) else None
         case WithQuery(_main=main) | WriteWithQuery(_main=main):
             out = hydration_target(main)
         case Select():
-            out = None
+            out = _tuple_hydration_target(target)
         case _ if isinstance(target, _DML_CLASSES):
-            out = target._table if target._hydrate_table else None
+            out = target._table if target._hydrate_table else _tuple_hydration_target(target)
         case _:
             raise TypeError(f"Unsupported statement type: {type(target).__name__}")
     return out
@@ -477,11 +591,7 @@ def _table_all_cols(tbl: AnyTable) -> list[ColBase | None]:
 def _selected_result_cols(
     stmt: Select[object], tbl: AnyTable, sel_cols: tuple[tuple[str | None, str], ...]
 ) -> list[ColBase | None]:
-    by_tbl: dict[str, AnyTable] = {tbl.__pg_table__: tbl}
-    for j in stmt._joins:
-        if isinstance(j.target, TableSource):
-            by_tbl[j.target.alias or j.target.table.__pg_table__] = j.target.table
-            by_tbl[j.target.table.__pg_table__] = j.target.table
+    by_tbl = _select_tables_map(stmt, tbl)
     return [
         (by_tbl.get(t, tbl) if t is not None else tbl).__pg_columns__.get(cname)
         for t, cname in sel_cols

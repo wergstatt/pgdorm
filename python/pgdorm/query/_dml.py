@@ -42,6 +42,7 @@ from pgdorm.query._insert_select import (
 from pgdorm.query._joins import CteTarget
 from pgdorm.query._select import AllTableCols, QueryRow, Select, SelectedCols, TableSource
 from pgdorm.query._select_cols import (
+    CurrvalRef,
     Executable,
     SelectedExprs,
     UpdateValue,
@@ -50,9 +51,9 @@ from pgdorm.query._select_cols import (
     ensure_writable,
 )
 
-type MergeAssignValue = ColBase | ExprBase
+type MergeAssignValue = ColBase | ExprBase | CurrvalRef
 
-type MergeCompiledValue = str | ExprBase | RustExpr
+type MergeCompiledValue = str | ExprBase | RustExpr | CurrvalRef
 
 
 type MergeClauseKind = Literal["matched", "not_matched", "not_matched_by_source"]
@@ -103,14 +104,14 @@ def _collect_merge_col_map(
         if not col_belongs_to_table(table, col):
             msg = f"Column {col.owner.__name__}.{col.name} does not belong to {table.__name__}"
             raise QueryBuildError(f"{msg} in Merge.{clause}")
-        if not isinstance(item.value, (ColBase, ExprBase)):
+        if not isinstance(item.value, (ColBase, ExprBase, CurrvalRef)):
             raise QueryBuildError(
                 f"Merge.{clause} requires a source column or SQL Expr on the right-hand side of "
                 f"{col.owner.__name__}.{col.name}.to(...)"
             )
         merged[col.name] = item.value
     for k, v in kwargs.items():
-        if not isinstance(v, (ColBase, ExprBase)):
+        if not isinstance(v, (ColBase, ExprBase, CurrvalRef)):
             raise QueryBuildError(
                 f"Merge.{clause} requires a source column or SQL Expr for {k!r}, "
                 f"got {type(v).__name__}"
@@ -502,6 +503,12 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
         if self._instance is not None:
             raise QueryBuildError(
                 "Insert.values(...) has already been called on this Insert statement"
+            )
+        if isinstance(instance, (list, tuple)):
+            tname = self._table.__name__
+            raise TypeError(
+                f"Insert({tname}).values(...) expects a single row, got "
+                f"{type(instance).__name__}; use pg.insert_many({tname}, rows) for bulk inserts"
             )
         supplied: frozenset[str] | None
         if by_name:

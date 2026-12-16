@@ -17,15 +17,7 @@ pub(crate) fn write_insert_value(w: &mut SqlWriter, item: &InsertValue) {
             schema,
             table,
             column,
-        } => {
-            let rel = qualify_table(schema.as_deref(), table).replace('\'', "''");
-            let col = column.replace('\'', "''");
-            w.push_str("currval(pg_get_serial_sequence('");
-            w.push_str(&rel);
-            w.push_str("', '");
-            w.push_str(&col);
-            w.push_str("'))");
-        }
+        } => w.write_currval(schema.as_deref(), table, column),
         InsertValue::Expr(expr) => w.write_expr(expr, 0, false),
     }
 }

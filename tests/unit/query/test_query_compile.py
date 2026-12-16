@@ -24,6 +24,7 @@ from tests.test_support.dorm import (
     Region,
     Room,
     RoomAssignment,
+    RoomCategoryType,
     SecurityShift,
     Task,
     TaskKindType,
@@ -884,3 +885,109 @@ def test_query_guardrails_sti_merge_and_subquery_ctes() -> None:
     ).sql
     assert ex_sql.startswith("WITH vip AS")
     assert "EXISTS" in ex_sql
+
+
+def test_currval_in_update_on_conflict_and_merge() -> None:
+    upd_kw = pg.compile(
+        pg.update(Room)
+        .set(dormitory_id=pg.currval(Dormitory.dormitory_id))
+        .where(Room.room_id == 7)
+    )
+    assert (
+        "SET dormitory_id = currval(pg_get_serial_sequence('core.dormitory', 'dormitory_id'))"
+        in upd_kw.sql
+    )
+    assert upd_kw.param_types == ("BIGINT",)
+
+    upd_assign = pg.compile(
+        pg.update(Room)
+        .set(Room.dormitory_id.to(pg.currval(Dormitory.dormitory_id)))
+        .where(Room.room_id == 7)
+    )
+    assert upd_assign.sql == upd_kw.sql
+
+    oc_stmt = (
+        pg.insert(Room)
+        .values(
+            Room(
+                dormitory_id=1,
+                number="101",
+                room_category_type_id=RoomCategoryType.BUNK,
+                floor=1,
+                max_weight_kg=5000,
+                max_guests=2,
+            )
+        )
+        .on_conflict_do_update(
+            Room.room_id,
+            dormitory_id=pg.currval(Dormitory.dormitory_id),
+        )
+    )
+    oc_compiled = pg.compile(oc_stmt)
+    assert (
+        "dormitory_id = currval(pg_get_serial_sequence('core.dormitory', 'dormitory_id'))"
+        in oc_compiled.sql
+    )
+
+    mrg_compiled = pg.compile(
+        pg.merge(Room)
+        .using(Room)
+        .on(Room.room_id)
+        .when_matched_update(Room.dormitory_id.to(pg.currval(Dormitory.dormitory_id)))
+        .when_not_matched_insert(
+            Room.dormitory_id.to(pg.currval(Dormitory.dormitory_id)),
+            Room.number.to(Room.number),
+            Room.room_category_type_id.to(Room.room_category_type_id),
+            Room.floor.to(Room.floor),
+            Room.max_weight_kg.to(Room.max_weight_kg),
+            Room.max_guests.to(Room.max_guests),
+        )
+        .when_not_matched_by_source_update(
+            Room.dormitory_id.to(pg.currval(Dormitory.dormitory_id)),
+            where=Room.floor == 1,
+        )
+    )
+    assert (
+        mrg_compiled.sql.count("currval(pg_get_serial_sequence('core.dormitory', 'dormitory_id'))")
+        == 3
+    )
+
+    # Kwarg path on Merge with CurrvalRef
+    mrg_kw_fn: Any = pg.merge(Room).using(Room).on(Room.room_id).when_matched_update
+    mrg_kw = pg.compile(mrg_kw_fn(dormitory_id=pg.currval(Dormitory.dormitory_id)))
+    assert "currval(pg_get_serial_sequence('core.dormitory', 'dormitory_id'))" in mrg_kw.sql
+
+    # search_path fallback when target table has no explicit schema
+    upd_sp = pg.compile(
+        pg.update(Room)
+        .set(dormitory_id=pg.currval(JoinCovSample.extra_id))
+        .where(Room.room_id == 1),
+        search_path="custom_sp",
+    )
+    assert "currval(pg_get_serial_sequence('custom_sp.join_cov_sample', 'extra_id'))" in upd_sp.sql
+
+
+def test_query_dx_hints_for_compile_attr_and_insert_bulk_rows() -> None:
+    stmt: Any = pg.select(Guest)
+    with pytest.raises(AttributeError, match=r"Did you mean 'pg\.compile\(stmt\)'\?"):
+        _ = stmt.compile
+
+    upd_stmt: Any = pg.update(Guest).set(first_name="A").where(Guest.guest_id == 1)
+    with pytest.raises(AttributeError, match=r"Did you mean 'pg\.compile\(stmt\)'\?"):
+        _ = upd_stmt.compile
+
+    with pytest.raises(AttributeError, match="has no attribute 'no_such_method'"):
+        _ = stmt.no_such_method
+
+    g = Guest(first_name="Kofi", last_name="Mensah", email="k@dorm.io")
+    ins_vals: Any = pg.insert(Guest).values
+    with pytest.raises(
+        TypeError,
+        match=r"use pg\.insert_many\(Guest, rows\) for bulk inserts",
+    ):
+        ins_vals([g])
+    with pytest.raises(
+        TypeError,
+        match=r"use pg\.insert_many\(Guest, rows\) for bulk inserts",
+    ):
+        ins_vals((g,))

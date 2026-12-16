@@ -73,6 +73,16 @@ impl PyExpr {
     }
 
     #[staticmethod]
+    #[pyo3(signature = (table, column, schema=None))]
+    fn currval(table: String, column: String, schema: Option<String>) -> Self {
+        Self::wrap(Expr::Currval {
+            schema,
+            table,
+            column,
+        })
+    }
+
+    #[staticmethod]
     fn param(value: &Bound<'_, PyAny>, pg_type: &Bound<'_, PyAny>) -> PyResult<Self> {
         let ty = extract_pg_type(pg_type)?;
         let val = py_to_value(value, &ty)?;

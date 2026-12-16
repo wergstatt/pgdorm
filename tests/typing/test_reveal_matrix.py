@@ -541,6 +541,55 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
             )
             assert_type(wpipe.update(g_ins, g_patch), pgt.PipeHandle[Guest])
 
+        # currval in Update.set, on_conflict_do_update, and Merge
+        _upd_cv = (
+            pg.update(Room)
+            .set(dormitory_id=pg.currval(Dormitory.dormitory_id))
+            .where(Room.room_id == 1)
+        )
+        assert_type(_upd_cv, pgt.Update[Room])
+        _upd_cv_assign = (
+            pg.update(Room)
+            .set(Room.dormitory_id.to(pg.currval(Dormitory.dormitory_id)))
+            .where(Room.room_id == 1)
+        )
+        assert_type(_upd_cv_assign, pgt.Update[Room])
+        _mrg_cv = (
+            pg.merge(Room)
+            .using(Room)
+            .on(Room.room_id)
+            .when_matched_update(Room.dormitory_id.to(pg.currval(Dormitory.dormitory_id)))
+        )
+        assert_type(_mrg_cv, pgt.Merge[Room, Room])
+
+        # Select.columns(...) + .include(...) + .into(Dto) and TypeTable tuple reveals
+        @dataclass(frozen=True, slots=True)
+        class _DormRoomsDto:
+            dormitory_id: int
+            name: str
+            rooms: list[Room]
+
+        _q_proj_inc = (
+            pg.select(Dormitory)
+            .columns(Dormitory.dormitory_id, Dormitory.name)
+            .include(Room, alias="rooms")
+            .into(_DormRoomsDto)
+        )
+        assert_type(_q_proj_inc, pgt.Select[_DormRoomsDto])
+
+        _q_tt_cols = pg.select(Booking).columns(Booking.booking_id, Booking.booking_status_type_id)
+        assert_type(_q_tt_cols, pgt.Select[tuple[int, BookingStatusType]])
+        _q_tt_ret = (
+            pg.update(Booking)
+            .set(reference_code="X")
+            .where(Booking.booking_id == 1)
+            .returning(
+                pg.old(Booking.booking_status_type_id),
+                pg.new(Booking.booking_status_type_id),
+            )
+        )
+        assert_type(_q_tt_ret, pgt.Returning[tuple[BookingStatusType, BookingStatusType]])
+
     _ = _exercise
 
 

@@ -259,7 +259,8 @@ fn expr_has_row_lock(expr: &Expr) -> bool {
         | Expr::Star
         | Expr::QualifiedStar(_)
         | Expr::Excluded(_)
-        | Expr::TableRow(_) => false,
+        | Expr::TableRow(_)
+        | Expr::Currval { .. } => false,
     }
 }
 

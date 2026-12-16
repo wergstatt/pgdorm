@@ -1,8 +1,9 @@
 import dataclasses
 import types
 import typing
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from enum import Enum, IntEnum, StrEnum
 from functools import lru_cache
 from typing import Any, Literal
 
@@ -52,11 +53,15 @@ def compile_pydantic_tuple_validator(
     return _PydanticTupleValidator(field_order, TypeAdapter(model).validate_python)
 
 
+type PostProcessPair = tuple[type[object] | None, object | None]
+
+type _PlanLeaf = int | tuple[int, type[object] | None, object | None]
+
 type _PlanTable = tuple[AnyTable, bool, int, int]
 
 type _PlanCollectionTable = tuple[Literal["table"], int, AnyTable, bool, tuple[str, ...]]
 
-type _PlanCollectionDtoField = tuple[str, str, ColBase]
+type _PlanCollectionDtoField = tuple[str, str, type[object] | None, object | None]
 
 type _PlanCollectionDto = tuple[
     Literal["dto"], int, type[object], bool, tuple[bool, tuple[_PlanCollectionDtoField, ...]]
@@ -65,7 +70,10 @@ type _PlanCollectionDto = tuple[
 type _PlanCollection = _PlanCollectionTable | _PlanCollectionDto
 
 type _PlanField = (
-    tuple[str, int] | tuple[str, _PlanTable] | tuple[str, _PlanCollection] | tuple[str, _PlanNode]
+    tuple[str, _PlanLeaf]
+    | tuple[str, _PlanTable]
+    | tuple[str, _PlanCollection]
+    | tuple[str, _PlanNode]
 )
 
 type _PlanNode = tuple[type[object], bool, bool, int, int, tuple[_PlanField, ...]]
@@ -115,6 +123,43 @@ def _unwrap_type(ann: object) -> tuple[type[object], bool] | None:
     return (ann, False) if isinstance(ann, type) else None
 
 
+def _unwrap_enum_annotation(ann: object) -> type[Enum] | None:
+    unwrapped = _unwrap_type(ann)
+    if unwrapped is None:
+        return None
+    cls = unwrapped[0]
+    if issubclass(cls, Enum) and cls not in (Enum, IntEnum, StrEnum, TypeTable):
+        return cls
+    return None
+
+
+def resolve_field_post(col: ColBase | None, ann: object) -> PostProcessPair | None:
+    enum_cls: type[object] | None = _unwrap_enum_annotation(ann)
+    if enum_cls is None and col is not None:
+        enum_cls = col.enum_type
+    type_dec = col.type_decorator if col is not None else None
+    return (enum_cls, type_dec) if (enum_cls is not None or type_dec is not None) else None
+
+
+def wrap_flat_into_target(
+    model: type[object], source_cols: Mapping[str, ColBase | None]
+) -> type[object]:
+    hints = typing.get_type_hints(model)
+    allowed = set(hints)
+    if isinstance(nt_fields := getattr(model, "_fields", None), tuple):
+        allowed.update(str(f) for f in nt_fields)
+    posts: dict[str, PostProcessPair] = {}
+    for name, col in source_cols.items():
+        if name in allowed and (post := resolve_field_post(col, hints.get(name))) is not None:
+            posts[name] = post
+    for fname, ann in hints.items():
+        if fname not in posts and (post := resolve_field_post(None, ann)) is not None:
+            posts[fname] = post
+    if not posts:
+        return model
+    return type(f"_FlatInto_{model.__name__}", (), {"__pg_into_plan__": (model, posts)})
+
+
 def _unwrap_nested_model(ann: object) -> tuple[type[object], bool] | None:
     unwrapped = _unwrap_type(ann)
     return unwrapped if unwrapped is not None and _is_row_model(unwrapped[0]) else None
@@ -161,13 +206,21 @@ def _is_scalar_type_table_col(
     tbl_cls: AnyTable,
     current: _BoundSource,
     all_sources: tuple[_BoundSource, ...],
+    *,
+    is_root: bool = False,
 ) -> bool:
-    return (
-        issubclass(tbl_cls, TypeTable)
-        and fname in current.table.__pg_columns__
-        and current.table.__pg_columns__[fname].enum_type is tbl_cls
-        and not any(fname in (s.alias, s.table.__pg_table__) for s in all_sources)
-    )
+    if not issubclass(tbl_cls, TypeTable):
+        return False
+    if any(fname in (s.alias, s.table.__pg_table__) for s in all_sources):
+        return False
+    if (col := current.table.__pg_columns__.get(fname)) is not None:
+        return col.enum_type is tbl_cls
+    if is_root:
+        return any(
+            (c := s.table.__pg_columns__.get(fname)) is not None and c.enum_type is tbl_cls
+            for s in all_sources[1:]
+        )
+    return False
 
 
 def _scalar_field_names(model: type[object], fields: tuple[str, ...]) -> tuple[str, ...]:
@@ -394,8 +447,13 @@ def _bind_collection_field(
             f"{inc.child.table.__name__}"
         )
     col_idx = _record_include_projection(inc, dto_fields, state)
-    field_specs = tuple(
-        (f, inc.child.table.__pg_columns__[f].pg_type, inc.child.table.__pg_columns__[f])
+    child_hints = typing.get_type_hints(elem_cls)
+    field_specs: tuple[_PlanCollectionDtoField, ...] = tuple(
+        (
+            f,
+            (col := inc.child.table.__pg_columns__[f]).pg_type,
+            *(resolve_field_post(col, child_hints.get(f)) or (None, None)),
+        )
         for f in dto_fields
     )
     return (fname, ("dto", col_idx, elem_cls, is_tuple, (_is_kw_only(elem_cls), field_specs)))
@@ -473,6 +531,29 @@ def _bind_child_model(
     return (fname, child)
 
 
+def _bind_scalar_field(
+    model: type[object],
+    fname: str,
+    ann: object,
+    current: _BoundSource,
+    state: _IntoWalkState,
+) -> _PlanField:
+    col_pair, pg_type, src = _resolve_scalar(
+        model, fname, current, state.joined, is_root=(current is state.root)
+    )
+    if current is state.root and src.nullable and not _is_optional_hint(ann):
+        raise QueryBuildError(
+            f"Field {fname!r} on {model.__name__} targets an outer-joined table "
+            f"({src.qualifier!r}) and must be typed as optional (| None)"
+        )
+    post = resolve_field_post(src.table.__pg_columns__.get(fname), ann)
+    idx = len(state.leaf_cols)
+    state.leaf_cols.append(col_pair)
+    state.leaf_pg_types.append(pg_type)
+    leaf: _PlanLeaf = (idx, post[0], post[1]) if post is not None else idx
+    return (fname, leaf)
+
+
 def _build_node(
     model: type[object],
     fields: tuple[str, ...],
@@ -501,7 +582,7 @@ def _build_node(
                 )
             )
         elif (tbl := _unwrap_nested_table(ann)) is not None and not _is_scalar_type_table_col(
-            fname, tbl[0], current, all_sources
+            fname, tbl[0], current, all_sources, is_root=(current is state.root)
         ):
             plan_fields.append(
                 _bind_table_field(
@@ -517,18 +598,7 @@ def _build_node(
                 )
             )
         else:
-            col_pair, pg_type, src = _resolve_scalar(
-                model, fname, current, state.joined, is_root=(current is state.root)
-            )
-            if current is state.root and src.nullable and not _is_optional_hint(ann):
-                raise QueryBuildError(
-                    f"Field {fname!r} on {model.__name__} targets an outer-joined table "
-                    f"({src.qualifier!r}) and must be typed as optional (| None)"
-                )
-            idx = len(state.leaf_cols)
-            state.leaf_cols.append(col_pair)
-            state.leaf_pg_types.append(pg_type)
-            plan_fields.append((fname, idx))
+            plan_fields.append(_bind_scalar_field(model, fname, ann, current, state))
     return (
         model,
         nullable,
@@ -576,7 +646,7 @@ def resolve_into(
     joins: tuple[JoinSpec, ...],
     field_getter: typing.Callable[[type[object]], tuple[str, ...]],
 ) -> tuple[tuple[tuple[str | None, str], ...], tuple[str | None, ...], type[object]]:
-    projected, pg_types, target, _ = resolve_select_into(
+    projected, pg_types, _, target, _ = resolve_select_into(
         model, fields, source, joins, (), field_getter
     )
     return projected, pg_types, target
@@ -592,6 +662,7 @@ def resolve_select_into(
 ) -> tuple[
     tuple[tuple[str | None, str], ...],
     tuple[str | None, ...],
+    tuple[ColBase | None, ...],
     type[object],
     tuple[IncludeSpec, ...],
 ]:
@@ -606,8 +677,12 @@ def resolve_select_into(
         qual = source.alias or tbl.__pg_table__
         projected = tuple((qual, f) for f in fields)
         pg_types = tuple(tbl.__pg_columns__[f].pg_type for f in fields)
-        return projected, pg_types, model, includes
-    return resolve_nested_into(model, fields, source, joins, includes, field_getter)
+        col_descs: tuple[ColBase | None, ...] = tuple(tbl.__pg_columns__[f] for f in fields)
+        return projected, pg_types, col_descs, model, includes
+    projected, pg_types, carrier, updated_includes = resolve_nested_into(
+        model, fields, source, joins, includes, field_getter
+    )
+    return projected, pg_types, (), carrier, updated_includes
 
 
 def _join_parent_nullable(j: JoinSpec, seen: list[_BoundSource]) -> bool:
@@ -687,10 +762,142 @@ def resolve_nested_into(
     return tuple(state.leaf_cols), tuple(state.leaf_pg_types), carrier, updated_includes
 
 
+def _index_projected_items(
+    projected_items: Sequence[tuple[str | None, ColBase | None]],
+) -> dict[str, tuple[int, ColBase | None]]:
+    proj_map: dict[str, tuple[int, ColBase | None]] = {}
+    for idx, (name, col_desc) in enumerate(projected_items):
+        if name is None:
+            raise QueryBuildError(
+                "Select.columns(...).include(...).into(...) requires .alias(...) "
+                "on projected expressions"
+            )
+        if name in proj_map:
+            raise QueryBuildError(
+                f"Duplicate projected column name {name!r} before .into(...); "
+                "add .alias(...) to disambiguate"
+            )
+        proj_map[name] = (idx, col_desc)
+    return proj_map
+
+
+def _check_projected_into_parity(
+    model: type[object],
+    fields: tuple[str, ...],
+    proj_map: dict[str, tuple[int, ColBase | None]],
+    includes: tuple[IncludeSpec, ...],
+    *,
+    extra_dto_fields: list[str],
+    used_projected: set[str],
+    used_includes: set[str],
+) -> None:
+    if extra_dto_fields:
+        raise QueryBuildError(
+            f"Row model {model.__name__} field(s) {extra_dto_fields} do not match any "
+            f"projected column or .include(...) (projected: {list(proj_map)}, "
+            f"includes: {[inc.name for inc in includes]})"
+        )
+    if missing_proj := [name for name in proj_map if name not in used_projected]:
+        raise QueryBuildError(
+            f"Projected column(s) {missing_proj} are not present on row model "
+            f"{model.__name__} (fields: {list(fields)})"
+        )
+    if missing_inc := [inc.name for inc in includes if inc.lat_alias not in used_includes]:
+        raise QueryBuildError(
+            f"Select.include(...) alias(es) {missing_inc} have no matching collection field "
+            f"on row model {model.__name__} (fields: {list(fields)})"
+        )
+
+
+def resolve_projected_into(
+    model: type[object],
+    fields: tuple[str, ...],
+    source: TableSource,
+    includes: tuple[IncludeSpec, ...],
+    projected_items: Sequence[tuple[str | None, ColBase | None]],
+    field_getter: typing.Callable[[type[object]], tuple[str, ...]],
+) -> tuple[tuple[tuple[str, str], ...], type[object], tuple[IncludeSpec, ...]]:
+    proj_map = _index_projected_items(projected_items)
+    base_count = len(projected_items)
+    root = _BoundSource(
+        table=source.table,
+        qualifier=source.alias or source.table.__pg_table__,
+        alias=source.alias,
+        nullable=False,
+    )
+    narrowed: dict[str, tuple[str, ...]] = {}
+    state = _IntoWalkState(
+        root=root,
+        joined=(),
+        includes=includes,
+        narrowed_includes=narrowed,
+        leaf_cols=[(None, "")] * base_count,
+        leaf_pg_types=[None] * base_count,
+        field_getter=field_getter,
+    )
+    hints = typing.get_type_hints(model)
+    used_projected: set[str] = set()
+    used_includes: set[str] = set()
+    extra_dto_fields: list[str] = []
+    plan_fields: list[_PlanField] = []
+    for fname in fields:
+        ann = hints.get(fname)
+        coll = _unwrap_collection(ann)
+        if coll is not None and fname not in proj_map:
+            field_spec = _bind_collection_field(
+                model, fname, coll[0], is_tuple=coll[1], is_table=coll[2], state=state
+            )
+            lat_alias = state.leaf_cols[-1][0]
+            assert lat_alias is not None
+            used_includes.add(lat_alias)
+            plan_fields.append(field_spec)
+        elif (hit := proj_map.get(fname)) is not None:
+            if coll is not None and any(
+                fname in (inc.name, inc.child.table.__pg_table__) for inc in includes
+            ):
+                raise QueryBuildError(
+                    f"Row model {model.__name__} field {fname!r} collides between "
+                    ".columns(...) and .include(...)"
+                )
+            col_idx, col_desc = hit
+            used_projected.add(fname)
+            post = resolve_field_post(col_desc, ann)
+            leaf: _PlanLeaf = (col_idx, post[0], post[1]) if post is not None else col_idx
+            plan_fields.append((fname, leaf))
+        else:
+            extra_dto_fields.append(fname)
+    _check_projected_into_parity(
+        model,
+        fields,
+        proj_map,
+        includes,
+        extra_dto_fields=extra_dto_fields,
+        used_projected=used_projected,
+        used_includes=used_includes,
+    )
+    plan: _PlanNode = (
+        model,
+        False,
+        _is_kw_only(model),
+        0,
+        len(state.leaf_cols),
+        tuple(plan_fields),
+    )
+    carrier: type[object] = type(f"_NestedInto_{model.__name__}", (), {"__pg_nested_plan__": plan})
+    appended_cols = tuple(
+        (qual, cname) for qual, cname in state.leaf_cols[base_count:] if qual is not None
+    )
+    updated_includes = tuple(
+        replace(inc, projected_cols=narrowed[inc.lat_alias]) if inc.lat_alias in narrowed else inc
+        for inc in includes
+    )
+    return appended_cols, carrier, updated_includes
+
+
 def resolve_select_except(
     source: object,
     cols: tuple[ColBase, ...],
-) -> tuple[tuple[tuple[str | None, str], ...], tuple[str | None, ...]]:
+) -> tuple[tuple[tuple[str | None, str], ...], tuple[str | None, ...], tuple[ColBase | None, ...]]:
     if not isinstance(source, TableSource):
         raise QueryBuildError("select_except(...) requires a Table or TypeTable source")
     tbl = source.table
@@ -709,4 +916,5 @@ def resolve_select_except(
     qual = source.alias or tbl.__pg_table__
     projected = tuple((qual, name) for name in remaining)
     pg_types = tuple(tbl.__pg_columns__[name].pg_type for name in remaining)
-    return projected, pg_types
+    col_descs: tuple[ColBase | None, ...] = tuple(tbl.__pg_columns__[name] for name in remaining)
+    return projected, pg_types, col_descs
