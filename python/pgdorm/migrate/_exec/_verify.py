@@ -18,7 +18,13 @@ from pgdorm.migrate._plan import (
     AddForeignKey,
     CreateSchema,
     CreateTable,
+    DropConstraint,
+    DropTable,
     MigrationOp,
+    RenameColumn,
+    RenameTable,
+    RunPython,
+    SyncTypeTable,
     detect_drift,
 )
 from pgdorm.model import AnyTable, SchemaLintError
@@ -37,10 +43,73 @@ def forbid_reserved_schema(*schemas: str) -> None:
         )
 
 
-def resolve_schema(pool: Pool, schema: str | None) -> str:
-    target = schema or pool._search_path or "public"
+_SCOPED_OPS = (AddForeignKey, DropConstraint, DropTable, RenameColumn, RenameTable, SyncTypeTable)
+
+
+def _explicit_schema_from_op(op: MigrationOp) -> str | None:
+    if isinstance(op, CreateTable):
+        return op.table.schema or None
+    if isinstance(op, CreateSchema):
+        return op.schema
+    if isinstance(op, _SCOPED_OPS) and op.schema:
+        return op.schema
+    if not isinstance(op, RunPython) and (target := op.target_table) is not None and "." in target:
+        return target.split(".", 1)[0]
+    return None
+
+
+def _first_explicit_table_schema(tables: Sequence[AnyTable]) -> tuple[bool, str | None]:
+    for tbl in tables:
+        if tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None:
+            continue
+        return True, tbl.__pg_schema__
+    return False, None
+
+
+def _first_explicit_op_schema(ops: Sequence[MigrationOp]) -> str | None:
+    for op in ops:
+        if isinstance(op, CreateTable) and not op.table.schema:
+            return None
+        if (sch := _explicit_schema_from_op(op)) is not None:
+            return sch
+    return None
+
+
+def _first_explicit_schema(
+    tables: Sequence[AnyTable],
+    schemas: Sequence[str] | None,
+    ops: Sequence[MigrationOp],
+) -> str | None:
+    if schemas:
+        return schemas[0]
+    has_phys, tbl_schema = _first_explicit_table_schema(tables)
+    if has_phys:
+        return tbl_schema
+    return _first_explicit_op_schema(ops)
+
+
+def infer_target_schema(
+    schema: str | None,
+    search_path: str | None = None,
+    *,
+    tables: Sequence[AnyTable] = (),
+    schemas: Sequence[str] | None = None,
+    ops: Sequence[MigrationOp] = (),
+) -> str:
+    target = schema or search_path or _first_explicit_schema(tables, schemas, ops) or "public"
     forbid_reserved_schema(target)
     return target
+
+
+def resolve_schema(
+    pool: Pool,
+    schema: str | None,
+    *,
+    tables: Sequence[AnyTable] = (),
+    schemas: Sequence[str] | None = None,
+    ops: Sequence[MigrationOp] = (),
+) -> str:
+    return infer_target_schema(schema, pool._search_path, tables=tables, schemas=schemas, ops=ops)
 
 
 def _wiped_type_table_items(
@@ -111,13 +180,13 @@ def build_drift_report(
     )
 
 
-def _schemas_from_pending_ops(pending_ops: Sequence[MigrationOp]) -> set[str]:
+def _schemas_from_ops(ops: Sequence[MigrationOp], target_schema: str) -> set[str]:
     found: set[str] = set()
-    for op in pending_ops:
-        if isinstance(op, CreateTable) and op.table.schema:
-            found.add(op.table.schema)
-        elif isinstance(op, CreateSchema):
-            found.add(op.schema)
+    for op in ops:
+        if (sch := _explicit_schema_from_op(op)) is not None:
+            found.add(sch)
+        elif not isinstance(op, RunPython) and op.target_table is not None:
+            found.add(target_schema)
     return found
 
 
@@ -126,9 +195,9 @@ def resolve_managed_schemas(
     tables: Sequence[AnyTable],
     schemas: Sequence[str] | None = None,
     *,
-    pending_ops: Sequence[MigrationOp] = (),
+    ops: Sequence[MigrationOp] = (),
 ) -> tuple[str, ...]:
-    """Resolve explicit managed schemas, or infer them from tables / `pending_ops`."""
+    """Resolve explicit managed schemas, or infer them from tables / migration `ops`."""
     if schemas is not None:
         resolved = tuple(dict.fromkeys(schemas))
         forbid_reserved_schema(*resolved)
@@ -138,8 +207,7 @@ def resolve_managed_schemas(
         for t in tables
         if not t.__pg_abstract__ and not t.__pg_read_only__ and t.__pg_temp_mode__ is None
     }
-    if not found:
-        found = _schemas_from_pending_ops(pending_ops)
+    found |= _schemas_from_ops(ops, target_schema)
     resolved = tuple(sorted(found)) if found else (target_schema,)
     forbid_reserved_schema(*resolved)
     return resolved

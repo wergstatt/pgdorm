@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pgdorm.enums import PoolMode
-from pgdorm.migrate._plan import MigrationApp
+from pgdorm.migrate._exec import MigrationApp
 from pgdorm.runtime import Pool
 
 

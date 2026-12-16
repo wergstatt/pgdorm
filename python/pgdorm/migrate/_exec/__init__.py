@@ -1,3 +1,4 @@
+from pgdorm.migrate._exec._app import MigrationApp
 from pgdorm.migrate._exec._backfill import backfill_batches
 from pgdorm.migrate._exec._batch import HazardPolicy, ManagedScope, MigrationPolicy
 from pgdorm.migrate._exec._ledger import (
@@ -33,6 +34,7 @@ from pgdorm.migrate._exec._schema import (
     MigrationStepRecord,
 )
 from pgdorm.migrate._exec._step_exec import _group_steps, execute_plan
+from pgdorm.migrate._exec._verify import infer_target_schema, resolve_managed_schemas
 
 __all__ = [
     "PGDORM_LEDGER_TABLES",
@@ -40,6 +42,7 @@ __all__ = [
     "HazardPolicy",
     "LockModeType",
     "ManagedScope",
+    "MigrationApp",
     "MigrationEventRecord",
     "MigrationEventType",
     "MigrationMode",
@@ -58,12 +61,14 @@ __all__ = [
     "execute_plan",
     "execute_step",
     "fail_migration",
+    "infer_target_schema",
     "latest_applied",
     "migration_events",
     "migration_history",
     "migration_steps",
     "plan_migration",
     "record_step",
+    "resolve_managed_schemas",
     "sync_schema",
     "type_tables",
     "upgrade_schema",

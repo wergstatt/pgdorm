@@ -6,7 +6,6 @@ from pgdorm.migrate._plan._diff import (
 )
 from pgdorm.migrate._plan._manifest import (
     Migration,
-    MigrationApp,
     MigrationPlan,
     discover_migrations,
     render_python_migration,
@@ -99,7 +98,6 @@ __all__ = [
     "EnableRls",
     "ForceRls",
     "Migration",
-    "MigrationApp",
     "MigrationOp",
     "MigrationPlan",
     "OperationDependency",

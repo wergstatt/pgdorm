@@ -28,7 +28,7 @@ from pgdorm.migrate._cli._types import (
     PyprojectConfig,
     StandaloneCmd,
 )
-from pgdorm.migrate._plan import MigrationApp
+from pgdorm.migrate._exec import MigrationApp
 from pgdorm.runtime import DoctorCheck, DoctorReport, Pool, doctor
 lazy from pgdorm.migrate._cli._parser import parse_cli_args
 

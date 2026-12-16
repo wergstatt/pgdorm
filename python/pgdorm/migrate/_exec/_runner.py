@@ -70,6 +70,51 @@ __all__ = [
 _DEFAULT_POLICY = MigrationPolicy()
 
 
+def _effective_schemas(
+    schemas: Sequence[str] | None, policy: MigrationPolicy
+) -> Sequence[str] | None:
+    return schemas if schemas is not None else policy.schemas
+
+
+def _collect_chain_ops(migrations: Sequence[Migration]) -> tuple[MigrationOp, ...]:
+    return tuple(op for m in migrations for op in m.ops)
+
+
+def _compile_pending_plans(
+    pending: Sequence[Migration],
+    *,
+    target_schema: str,
+    online: bool,
+    managed: frozenset[str],
+    hazards: HazardPolicy,
+) -> list[tuple[Migration, MigrationPlan]]:
+    compiled = [
+        (
+            m,
+            replace(
+                compile_plan(
+                    m.ops,
+                    schema=target_schema,
+                    version=m.version,
+                    title=m.title,
+                    online=online,
+                ),
+                before_snapshot_hash=m.before_snapshot_hash,
+                after_snapshot_hash=m.after_snapshot_hash,
+            ),
+        )
+        for m in pending
+    ]
+    for mig, plan in compiled:
+        check_migration_ops_fk_closure(mig.ops, managed, target_schema)
+        enforce_hazards(
+            plan,
+            allow_destructive=hazards.allow_destructive,
+            allow_breaking=hazards.allow_breaking,
+        )
+    return compiled
+
+
 def _verify_applied_versioned(
     applied_versioned: Sequence[MigrationRecord],
     local_by_version: dict[str, Migration],
@@ -195,7 +240,7 @@ async def check_drift(
     """Compare last `_pgdorm.migration` canonical snapshot hash against live `pg_catalog` state."""
     require_write_pool(pool)
     phys_tables = unpack_table_source(tables)
-    target_schema = resolve_schema(pool, schema)
+    target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=schemas)
     latest = await latest_applied(pool, target_schema=target_schema)
     eff_schemas: Sequence[str] | None = schemas
     if eff_schemas is None and not phys_tables and latest is not None and latest.managed_schemas:
@@ -241,8 +286,8 @@ async def plan_migration(
     """Dry-run diff of `tables` (or `Registry`) against live `pg_catalog`."""
     require_write_pool(pool)
     phys_tables = unpack_table_source(tables)
-    target_schema = resolve_schema(pool, schema)
-    eff_schemas = schemas if schemas is not None else policy.schemas
+    eff_schemas = _effective_schemas(schemas, policy)
+    target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=eff_schemas)
     managed = resolve_managed_schemas(target_schema, phys_tables, eff_schemas)
     scope = ManagedScope(
         target_schema=target_schema,
@@ -254,12 +299,13 @@ async def plan_migration(
     return await plan_with_snapshot(pool, scope, title=title, online=eff_online)
 
 
-async def sync_schema(
+async def sync_schema(  # noqa: PLR0913
     pool: Pool,
     tables: Sequence[AnyTable] | Registry | FrozenRegistry,
     *,
     title: str,
     schema: str | None = None,
+    schemas: Sequence[str] | None = None,
     allow_destructive: bool = False,
     allow_breaking: bool = False,
     allow_drift: bool = False,
@@ -269,8 +315,9 @@ async def sync_schema(
     require_write_pool(pool)
     clean_title = validate_migration_title(title)
     phys_tables = unpack_table_source(tables)
-    target_schema = resolve_schema(pool, schema)
-    managed = resolve_managed_schemas(target_schema, phys_tables, policy.schemas)
+    eff_schemas = _effective_schemas(schemas, policy)
+    target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=eff_schemas)
+    managed = resolve_managed_schemas(target_schema, phys_tables, eff_schemas)
     eff_ignore = policy.ignore_tables
     if phys_tables:
         raw_check = snapshot_from_tables(*phys_tables, schema=target_schema)
@@ -354,11 +401,12 @@ def _filter_pending_to(
     return [m for m in pending if m.version <= to]
 
 
-async def upgrade_schema(
+async def upgrade_schema(  # noqa: PLR0913
     pool: Pool,
     migrations: Sequence[Migration],
     *,
     schema: str | None = None,
+    schemas: Sequence[str] | None = None,
     tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
     to: str | None = None,
     allow_destructive: bool = False,
@@ -368,7 +416,11 @@ async def upgrade_schema(
     """Mode B: apply ordered `pgm.Migration` values with checksum & snapshot hash verification."""
     require_write_pool(pool)
     phys_tables = unpack_table_source(tables)
-    target_schema = resolve_schema(pool, schema)
+    eff_schemas = _effective_schemas(schemas, policy)
+    all_ops = _collect_chain_ops(migrations)
+    target_schema = resolve_schema(
+        pool, schema, tables=phys_tables, schemas=eff_schemas, ops=all_ops
+    )
     applied = await list_applied(pool, target_schema=target_schema)
     pending = _filter_pending_to(
         resolve_pending_migrations(
@@ -383,35 +435,24 @@ async def upgrade_schema(
     managed = resolve_managed_schemas(
         target_schema,
         phys_tables,
-        policy.schemas,
-        pending_ops=[op for m in pending for op in m.ops],
+        eff_schemas,
+        ops=all_ops,
     )
     await enforce_closed_world_fks(pool, managed)
     results: list[MigrationRecord] = []
     parent_version = applied[-1].version if applied else None
     prev_after_hash = applied[-1].after_snapshot_hash if applied else None
-    eff_destructive = allow_destructive or policy.allow_destructive
-    eff_breaking = allow_breaking or policy.allow_breaking
-    compiled = [
-        (
-            m,
-            replace(
-                compile_plan(
-                    m.ops,
-                    schema=target_schema,
-                    version=m.version,
-                    title=m.title,
-                    online=policy.online,
-                ),
-                before_snapshot_hash=m.before_snapshot_hash,
-                after_snapshot_hash=m.after_snapshot_hash,
-            ),
-        )
-        for m in pending
-    ]
-    for mig, plan in compiled:
-        check_migration_ops_fk_closure(mig.ops, frozenset(managed), target_schema)
-        enforce_hazards(plan, allow_destructive=eff_destructive, allow_breaking=eff_breaking)
+    hazards = HazardPolicy(
+        allow_destructive=allow_destructive or policy.allow_destructive,
+        allow_breaking=allow_breaking or policy.allow_breaking,
+    )
+    compiled = _compile_pending_plans(
+        pending,
+        target_schema=target_schema,
+        online=policy.online,
+        managed=frozenset(managed),
+        hazards=hazards,
+    )
     before_snapshot: SchemaSnapshot | None = None
     exec_scope = ManagedScope(
         target_schema=target_schema,
@@ -419,7 +460,6 @@ async def upgrade_schema(
         schemas=managed,
         ignore_tables=policy.ignore_tables,
     )
-    hazards = HazardPolicy(allow_destructive=eff_destructive, allow_breaking=eff_breaking)
     for mig, plan in compiled:
         if mig.before_snapshot_hash is not None:
             live_before = (
@@ -478,7 +518,7 @@ async def baseline_schema(
     require_write_pool(pool)
     phys_tables = unpack_table_source(tables)
     clean_title = validate_migration_title(title)
-    target_schema = resolve_schema(pool, schema)
+    target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=schemas)
     if existing := await list_applied(pool, target_schema=target_schema):
         raise HistoryDivergenceError(
             f"Cannot baseline schema {target_schema!r}: already has {len(existing)} applied "
