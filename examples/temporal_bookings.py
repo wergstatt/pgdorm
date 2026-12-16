@@ -1,4 +1,5 @@
 # WITHOUT OVERLAPS temporal keys preventing double bookings and overlapping seasonal rates.
+# ruff: noqa: E501
 
 import asyncio
 from datetime import date

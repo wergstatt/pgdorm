@@ -43,7 +43,9 @@ class EvolvedRls:
     class FrontDeskNote(pg.Table, schema="ops", optimistic_lock=True):
         front_desk_note_id: pg.Col[int] = pg.pk()
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
-        room_id: pg.Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
+        room_id: pg.Col[int | None] = pg.fk(
+            Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None
+        )
         message: pg.Col[str]
 
         @classmethod

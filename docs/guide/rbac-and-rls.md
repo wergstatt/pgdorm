@@ -427,7 +427,7 @@ WHERE pg_roles.rolname = ANY($4) AND pg_namespace.nspname = ANY($5) AND pg_class
 SELECT pg_namespace.nspname, pg_default_acl.defaclobjtype, cast(pg_default_acl.defaclacl AS TEXT[])
 FROM pg_catalog.pg_default_acl
 JOIN pg_catalog.pg_namespace ON pg_default_acl.defaclnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_default_acl.defaclobjtype = ANY($2);
+WHERE pg_namespace.nspname = ANY($1);
 -- → 2 rows
 
 -- … 17 more statements in examples/__wire__/rbac_and_rls.sql

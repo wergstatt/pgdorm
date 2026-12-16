@@ -304,10 +304,7 @@ def _enqueue_table_policy_canon(
             func("pg_catalog.pg_get_expr", PgPolicy.polqual, PgPolicy.polrelid, returns=str),
             func("pg_catalog.pg_get_expr", PgPolicy.polwithcheck, PgPolicy.polrelid, returns=str),
         )
-        .where(
-            (PgClass.relnamespace == func("pg_catalog.pg_my_temp_schema"))
-            & (PgClass.relname == tbl.name)
-        )
+        .where(PgClass.relnamespace == func("pg_catalog.pg_my_temp_schema"))
         .allow_seq_scan(reason="catalog lookup of freshly created temp policy table")
     )
     pipe._add_compiled(ddl_as_query(RustCompiledDdl.drop_table("pg_temp", tbl.name)))
