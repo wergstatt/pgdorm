@@ -170,8 +170,8 @@ _WRONG_PATCH: Any = pg.Patch(Dormitory, name="x")
 @pytest.mark.parametrize(
     ("action", "exc_cls", "match"),
     [
-        pytest.param(lambda: _CAST_EXPR == None, TypeError, "is_null", id="eq-none"),  # noqa: E711
-        pytest.param(lambda: _CAST_EXPR != None, TypeError, "is_not_null", id="ne-none"),  # noqa: E711
+        pytest.param(lambda: _CAST_EXPR == None, TypeError, "is_null", id="eq-none"),  # noqa: E711 — tests TypeError guardrail on == None
+        pytest.param(lambda: _CAST_EXPR != None, TypeError, "is_not_null", id="ne-none"),  # noqa: E711 — tests TypeError guardrail on != None
         pytest.param(
             lambda: _CAST_EXPR.filter(Region.name == "a"),
             TypeError,
@@ -480,7 +480,7 @@ def test_typed_window_frame_and_operator_precedence() -> None:
         pg.sum(Region.region_id).over(frame=pgt.WindowFrame(start=bad_dir))
 
     # Non-associative comparison parenthesization (O6)
-    chained = pg.compile(pg.select(Region).where((Region.region_id == 1) == True))  # noqa: E712
+    chained = pg.compile(pg.select(Region).where((Region.region_id == 1) == True))  # noqa: E712 — tests explicit == True on boolean Expr
     assert "(region_id = $1) = $2" in chained.sql
 
 

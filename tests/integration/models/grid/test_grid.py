@@ -64,7 +64,7 @@ async def test_fixture_composition_and_sti_tasks(
             (pgm.PgNamespace.nspname == "ops")
             & (pgm.PgClass.relname == "bath")
             & (pgm_catalog.PgAttribute.attnum > 0)
-            & (pgm_catalog.PgAttribute.attisdropped == False)  # noqa: E712
+            & ~pgm_catalog.PgAttribute.attisdropped
         )
         .order_by(pgm_catalog.PgAttribute.attnum.asc())
     )

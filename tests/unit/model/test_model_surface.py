@@ -62,9 +62,9 @@ def test_column_descriptors_and_operators() -> None:
     assert xm.pg_type == "xid"
 
     with pytest.raises(TypeError, match=r"Comparing .* == None is forbidden"):
-        _ = Guest.phone == None  # noqa: E711
+        _ = Guest.phone == None  # noqa: E711 — tests TypeError guardrail on == None
     with pytest.raises(TypeError, match=r"Comparing .* != None is forbidden"):
-        _ = Guest.phone != None  # noqa: E711
+        _ = Guest.phone != None  # noqa: E711 — tests TypeError guardrail on != None
     with pytest.raises(ValueError, match="param name must be non-empty"):
         pg.param("   ")
 
@@ -108,14 +108,14 @@ def test_expr_operators_coercion_ordering_and_filters() -> None:
     assert isinstance(cond, pg.Expr)
     assert aliased.asc().descending is False
     assert aliased.desc().descending is True
-    assert isinstance(pg.count().filter(Guest.marketing_opt_in == True), pg.Expr)  # noqa: E712
+    assert isinstance(pg.count().filter(Guest.marketing_opt_in), pg.Expr)
 
     assert e_id.asc().expr is not None
     assert e_id.desc(nulls_first=True).nulls_first is True
     with pytest.raises(ValueError, match="nulls_first=True and nulls_last=True"):
         _ = e_id.asc(nulls_first=True, nulls_last=True)
     with pytest.raises(TypeError, match="aggregate expressions"):
-        _ = e_id.filter(Guest.marketing_opt_in == True)  # noqa: E712
+        _ = e_id.filter(Guest.marketing_opt_in)
 
 
 def test_create_and_patch_dtos_and_pydantic_integration() -> None:

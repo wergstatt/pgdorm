@@ -417,8 +417,8 @@ def test_story04_custom_type_ddl() -> None:
 
 
 # --- doc:prod_fastapi_lifespan ---
-from fastapi import Depends, FastAPI, Request  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi import Depends, FastAPI, Request  # noqa: E402 — standalone FastAPI doc snippet imports
+from fastapi.responses import JSONResponse  # noqa: E402 — standalone FastAPI doc snippet imports
 
 
 @asynccontextmanager
@@ -621,7 +621,7 @@ def test_rbac_scoped_fastapi_snippet() -> None:
 
 
 def test_house_rules_unreferenced_id() -> None:
-    with pytest.raises(pg.SchemaLintError, match="unreferenced"):  # noqa: PT012
+    with pytest.raises(pg.SchemaLintError, match="unreferenced"):  # noqa: PT012 — doc snippet & archmap [test_local_tables] require table inside pytest.raises
         # --- doc:bad_unreferenced_id ---
         class UnlinkedCharge(pg.Table, schema="desk"):
             unlinked_charge_id: pg.Col[int] = pg.pk()

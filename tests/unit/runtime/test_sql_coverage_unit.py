@@ -970,7 +970,7 @@ def test_deterministic_xdist_merge_and_exporters_lcov_cobertura_codequality(
     empty = SqlCoverageReport()
     assert empty.to_lcov() == ""
     assert json.loads(empty.to_codequality()) == []
-    empty_xml = ET.fromstring(empty.to_cobertura().split("\n", 2)[2])  # noqa: S314
+    empty_xml = ET.fromstring(empty.to_cobertura().split("\n", 2)[2])  # noqa: S314 — parses trusted in-process Cobertura XML output
     assert empty_xml.attrib["line-rate"] == "1"
     assert empty_xml.attrib["branch-rate"] == "1"
     assert [s.text for s in empty_xml.findall("./sources/source")] == ["."]
@@ -994,7 +994,7 @@ def test_deterministic_xdist_merge_and_exporters_lcov_cobertura_codequality(
     # Cobertura verification: strict coverage-04.dtd (<methods> before <lines>, jump/switch)
     cob_text = ab.to_cobertura(base_dir=root_dir, timestamp=1700000000)
     assert "coverage-04.dtd" in cob_text
-    cob_root = ET.fromstring(cob_text.split("\n", 2)[2])  # noqa: S314
+    cob_root = ET.fromstring(cob_text.split("\n", 2)[2])  # noqa: S314 — parses trusted in-process Cobertura XML output
     assert cob_root.attrib["timestamp"] == "1700000000"
     assert cob_root.attrib["branches-covered"] == "7"
     assert cob_root.attrib["branches-valid"] == "16"  # 14 (orders.py) + 2 (top.py)

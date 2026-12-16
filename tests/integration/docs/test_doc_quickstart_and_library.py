@@ -38,15 +38,15 @@ if __name__ == "__main__":
     asyncio.run(main())
 # --- /doc:quickstart_app ---
 
-from collections.abc import AsyncIterator, Iterator  # noqa: E402
-from uuid import uuid4  # noqa: E402
+from collections.abc import AsyncIterator, Iterator  # noqa: E402 — standalone doc snippet precedes test imports
+from uuid import uuid4  # noqa: E402 — standalone doc snippet precedes test imports
 
-import pytest  # noqa: E402
+import pytest  # noqa: E402 — standalone doc snippet precedes test imports
 
-from pgdorm import typing as pgt  # noqa: E402
-from pgdorm.migrate import MigrationApp, check_drift, sync_schema  # noqa: E402
-from pgdorm.testing import PG18_IMAGE, TestDB, make_db_fixtures, postgres_container  # noqa: E402
-from pgdorm.typing import ReadPool, Transaction  # noqa: E402
+from pgdorm import typing as pgt  # noqa: E402 — standalone doc snippet precedes test imports
+from pgdorm.migrate import MigrationApp, check_drift, sync_schema  # noqa: E402 — standalone doc snippet precedes test imports
+from pgdorm.testing import PG18_IMAGE, TestDB, make_db_fixtures, postgres_container  # noqa: E402 — standalone doc snippet precedes test imports
+from pgdorm.typing import ReadPool, Transaction  # noqa: E402 — standalone doc snippet precedes test imports
 
 pytestmark = pytest.mark.integration
 

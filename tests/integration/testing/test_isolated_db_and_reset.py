@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -435,9 +436,13 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
 
     # 1. Exercise make_db_fixtures() closures in-process + schema-fallback + container starter.
     fixtures = testing_mod.make_db_fixtures(pg.Registry(Region), dsn=pg_info.dsn)
-    pg_dsn_fn = getattr(fixtures["pg_dsn"], "_fixture_function")  # noqa: B009
-    pg_tpl_fn = getattr(fixtures["pg_template"], "_fixture_function")  # noqa: B009
-    db_fn = getattr(fixtures["db"], "_fixture_function")  # noqa: B009
+
+    def _fixture_fn(fixture: Any) -> Any:
+        return fixture._fixture_function
+
+    pg_dsn_fn = _fixture_fn(fixtures["pg_dsn"])
+    pg_tpl_fn = _fixture_fn(fixtures["pg_template"])
+    db_fn = _fixture_fn(fixtures["db"])
 
     class _FakeFactory:
         def getbasetemp(self) -> Path:
