@@ -62,3 +62,15 @@ async def test_drop_all_temp_table_clears_pooled_temp_table_cache(
             assert [r.email for r in staged] == ["second@dorm.test"]
     finally:
         await pool.close()
+
+
+async def test_transaction_pool_mode_rejects_delete_rows_temp_table_in_create_all(
+    pg_db: TestDB,
+) -> None:
+    async with await pg.Pool.connect(
+        pg_db.dsn,
+        max_size=2,
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
+    ) as tx_pool:
+        with pytest.raises((pg.QueryBuildError, pg.SchemaLintError)):
+            await tx_pool.create_all(StageDeleteRows)

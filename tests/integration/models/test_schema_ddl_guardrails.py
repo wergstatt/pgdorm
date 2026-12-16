@@ -6,7 +6,6 @@ import pytest
 import pgdorm as pg
 from pgdorm import Col, Range
 from pgdorm.testing import TestDB
-from tests.integration.runtime.pgbouncer.schema import StageDeleteRows
 from tests.test_support.dorm import Booking, DoorEvent, Dormitory, Guest
 from tests.test_support.factories import seed_full_dorm
 
@@ -110,18 +109,6 @@ async def test_schema_set_rejects_sixty_three_byte_table_name_collision(pg_db: T
             AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaOne,
             AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaTwo,
         ).freeze()
-
-
-async def test_transaction_pool_mode_rejects_delete_rows_temp_table_in_create_all(
-    pg_db: TestDB,
-) -> None:
-    async with await pg.Pool.connect(
-        pg_db.dsn,
-        max_size=2,
-        pool_mode=pg.enums.PoolMode.TRANSACTION,
-    ) as tx_pool:
-        with pytest.raises((pg.QueryBuildError, pg.SchemaLintError)):
-            await tx_pool.create_all(StageDeleteRows)
 
 
 async def test_secret_column_rejects_plaintext_default_literal_in_ddl(pg_db: TestDB) -> None:
