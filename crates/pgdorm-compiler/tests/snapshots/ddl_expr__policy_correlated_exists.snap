@@ -1,0 +1,9 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_expr.rs
+expression: compile_policy_expr(&exists_expr).unwrap()
+---
+EXISTS (
+  SELECT 1
+  FROM wiki.page_share
+  WHERE wiki.page_share.page_id = wiki.page.page_id AND wiki.page_share.member_id = cast(current_setting('app.member_id', FALSE) AS INTEGER)
+)

@@ -1,0 +1,5 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_golden.rs
+expression: checked
+---
+REVOKE UPDATE ON ALL SEQUENCES IN SCHEMA core FROM app_reader

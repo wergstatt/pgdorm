@@ -1,0 +1,5 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_golden.rs
+expression: checked
+---
+ALTER DEFAULT PRIVILEGES IN SCHEMA core GRANT SELECT ON TABLES TO app_reader

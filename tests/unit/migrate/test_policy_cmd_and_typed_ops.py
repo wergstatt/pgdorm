@@ -408,3 +408,128 @@ def test_column_ref_validation_and_table_ownership_checks() -> None:
         pgm.DropConstraint(table=SecurityDeskLog, name="ck_any")
     with pytest.raises(TypeError, match=r"Expected a pg\.Table or pg\.TypeTable subclass or str"):
         pgm.AnalyzeTable(table=pg.Table)
+
+
+def test_create_policy_subquery_compilation_and_inspection() -> None:
+    room_exists = pg.exists(
+        pg.select(Room).where(
+            Room.dormitory_id == Dormitory.dormitory_id,
+            Room.max_guests >= 2,
+        )
+    )
+    pol = pgm.CreatePolicy(
+        table=Dormitory,
+        name="dorm_has_large_room",
+        using=room_exists,
+        cmd=PolicyCmd.SELECT,
+    )
+    assert pol.using_sql == (
+        "EXISTS (\n"
+        "  SELECT 1\n"
+        "  FROM ops.room\n"
+        "  WHERE room.dormitory_id = dormitory.dormitory_id AND room.max_guests >= 2\n"
+        ")"
+    )
+    assert room_exists._rust.policy_subqueries() == [
+        ("ops", "room", ["dormitory_id", "max_guests"], True),
+    ]
+
+    # Strict DDL compilation still forbids subqueries
+    with pytest.raises(ValueError, match="subqueries are not valid in DDL expressions"):
+        room_exists._rust.to_ddl_sql()
+
+    # NOT EXISTS, IN subquery, and scalar subquery all compile cleanly for policies
+    not_ex = pg.not_exists(pg.select(Room).where(Room.dormitory_id == Dormitory.dormitory_id))
+    assert not_ex._rust.to_policy_sql().startswith("NOT EXISTS (\n")
+
+    in_sub = pg.in_subquery(
+        Dormitory.dormitory_id,
+        pg.select(Room).columns(Room.dormitory_id).where(Room.max_guests >= 4),
+    )
+    assert in_sub._rust.to_policy_sql() == (
+        "dormitory_id IN (\n"
+        "  SELECT room.dormitory_id\n"
+        "  FROM ops.room\n"
+        "  WHERE room.max_guests >= 4\n"
+        ")"
+    )
+    assert in_sub._rust.policy_subqueries() == [("ops", "room", ["max_guests"], False)]
+
+    scalar = Dormitory.region_id == pg.subquery(
+        pg.select(Region).columns(Region.region_id).where(Region.code == "NORTH").limit(1)
+    )
+    assert scalar._rust.to_policy_sql() == (
+        "region_id = (\n"
+        "  SELECT region.region_id\n"
+        "  FROM core.region\n"
+        "  WHERE region.code = 'NORTH'\n"
+        "  LIMIT 1\n"
+        ")"
+    )
+
+    # Parameter slots are rejected both at top level and inside subqueries
+    with pytest.raises(
+        ValueError, match=r"parameter slots \(\$N\) are not valid in RLS policy expressions"
+    ):
+        (Dormitory.dormitory_id == pg.param("dorm_id", int))._rust.to_policy_sql()
+
+    slot_in_sub = pg.exists(pg.select(Room).where(Room.max_guests >= pg.param("min_guests", int)))
+    with pytest.raises(
+        ValueError, match=r"parameter slots \(\$N\) are not valid in RLS policy expressions"
+    ):
+        slot_in_sub._rust.to_policy_sql()
+
+
+def test_rust_compiled_ddl_rbac_role_and_privilege_statements() -> None:
+    ddl_cls = pg._pgdorm.RustCompiledDdl
+
+    assert ddl_cls.create_role("app_reader").sql == "CREATE ROLE app_reader NOLOGIN NOBYPASSRLS"
+    assert ddl_cls.create_role("user").sql == 'CREATE ROLE "user" NOLOGIN NOBYPASSRLS'
+    assert ddl_cls.grant_role("app_reader", "app_writer").sql == "GRANT app_reader TO app_writer"
+    assert (
+        ddl_cls.revoke_role("app_reader", "app_writer").sql == "REVOKE app_reader FROM app_writer"
+    )
+    assert (
+        ddl_cls.grant_schema("core", "app_reader", ["usage", "CREATE"]).sql
+        == "GRANT USAGE, CREATE ON SCHEMA core TO app_reader"
+    )
+    assert (
+        ddl_cls.revoke_schema("public", "PUBLIC", ["CREATE"]).sql
+        == "REVOKE CREATE ON SCHEMA public FROM PUBLIC"
+    )
+    assert (
+        ddl_cls.grant_table("core", "room", "app_writer", ["SELECT", "INSERT", "UPDATE"]).sql
+        == "GRANT SELECT, INSERT, UPDATE ON TABLE core.room TO app_writer"
+    )
+    assert (
+        ddl_cls.revoke_table("core", "room", "PUBLIC", ["ALL"]).sql
+        == "REVOKE ALL ON TABLE core.room FROM PUBLIC"
+    )
+    assert (
+        ddl_cls.grant_schema_sequences("core", "app_writer", ["USAGE", "SELECT"]).sql
+        == "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA core TO app_writer"
+    )
+    assert (
+        ddl_cls.revoke_schema_sequences("core", "app_reader", ["UPDATE"]).sql
+        == "REVOKE UPDATE ON ALL SEQUENCES IN SCHEMA core FROM app_reader"
+    )
+    assert (
+        ddl_cls.alter_default_privileges("core", "app_reader", "TABLES", ["SELECT"]).sql
+        == "ALTER DEFAULT PRIVILEGES IN SCHEMA core GRANT SELECT ON TABLES TO app_reader"
+    )
+    assert ddl_cls.alter_default_privileges(
+        "core", "app_writer", "SEQUENCES", ["USAGE", "SELECT"], revoke=True
+    ).sql == (
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA core REVOKE USAGE, SELECT ON SEQUENCES FROM app_writer"
+    )
+
+    with pytest.raises(ValueError, match="invalid schema privilege"):
+        ddl_cls.grant_schema("core", "app_reader", ["SELECT"])
+    with pytest.raises(ValueError, match="table privilege list must not be empty"):
+        ddl_cls.grant_table("core", "room", "app_reader", [])
+    with pytest.raises(ValueError, match="invalid sequences privilege"):
+        ddl_cls.grant_schema_sequences("core", "app_reader", ["DELETE"])
+    with pytest.raises(ValueError, match="invalid ALTER DEFAULT PRIVILEGES object_kind"):
+        ddl_cls.alter_default_privileges("core", "app_reader", "FUNCTIONS", ["EXECUTE"])
+    with pytest.raises(ValueError, match="pseudo-role PUBLIC"):
+        ddl_cls.create_role("PUBLIC")

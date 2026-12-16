@@ -26,16 +26,7 @@ impl SqlWriter {
         }
         match expr {
             Expr::Column { table, name } => {
-                if let (true, Some(t)) = (qualify_tables, table) {
-                    let eff = self
-                        .table_aliases
-                        .iter()
-                        .find_map(|(orig, alias)| (orig == t).then_some(*alias))
-                        .unwrap_or(t.as_str());
-                    self.sql.push_str(&quote_ident(eff));
-                    self.sql.push('.');
-                }
-                self.sql.push_str(&quote_ident(name));
+                self.write_column_expr(table.as_deref(), name, qualify_tables);
             }
             Expr::Param { value, pg_type } => self.push_param(value.clone(), pg_type.clone()),
             Expr::ParamSlot { name, pg_type } => {
@@ -84,6 +75,12 @@ impl SqlWriter {
                 w.write_sep(items, ", ", |w, item| w.write_expr(item, 0, qualify_tables));
             }),
             Expr::Excluded(col) => {
+                if self.inline_literals {
+                    self.record_inline_err(crate::ddl_expr::ddl_err(
+                        "EXCLUDED references are not valid in RLS policy expressions",
+                    ));
+                    return;
+                }
                 self.push_str("EXCLUDED.");
                 self.sql.push_str(&quote_ident(col));
             }
@@ -106,6 +103,23 @@ impl SqlWriter {
             | Expr::Cast { .. }
             | Expr::Extract { .. } => self.write_predicate_expr(expr, parent_prec, qualify_tables),
         }
+    }
+
+    fn write_column_expr(&mut self, table: Option<&str>, name: &str, qualify_tables: bool) {
+        if let (true, Some(t)) = (qualify_tables, table) {
+            let eff = self
+                .table_aliases
+                .iter()
+                .find_map(|(orig, alias)| (orig == t).then_some(*alias))
+                .unwrap_or(t);
+            if self.inline_literals {
+                crate::ddl_expr::push_table_qualifier(&mut self.sql, eff);
+            } else {
+                self.sql.push_str(&quote_ident(eff));
+            }
+            self.sql.push('.');
+        }
+        self.sql.push_str(&quote_ident(name));
     }
 
     fn write_predicate_expr(&mut self, expr: &Expr, parent_prec: u8, qualify_tables: bool) {
@@ -195,7 +209,15 @@ impl SqlWriter {
                 schema,
                 table,
                 column,
-            } => self.write_currval(schema.as_deref(), table, column),
+            } => {
+                if self.inline_literals {
+                    self.record_inline_err(crate::ddl_expr::ddl_err(
+                        "currval(...) is not valid in RLS policy expressions",
+                    ));
+                    return;
+                }
+                self.write_currval(schema.as_deref(), table, column);
+            }
             _ => unreachable!("non-predicate Expr routed to write_predicate_expr"),
         }
     }

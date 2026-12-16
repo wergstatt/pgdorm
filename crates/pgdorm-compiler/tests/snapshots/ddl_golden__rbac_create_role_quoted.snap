@@ -1,0 +1,5 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_golden.rs
+expression: checked
+---
+CREATE ROLE "user" NOLOGIN NOBYPASSRLS

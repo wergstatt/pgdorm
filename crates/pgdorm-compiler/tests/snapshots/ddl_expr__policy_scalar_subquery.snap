@@ -1,0 +1,10 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_expr.rs
+expression: compile_policy_expr(&scalar_eq).unwrap()
+---
+tenant_id = (
+  SELECT member.tenant_id
+  FROM wiki.member
+  WHERE member.member_id = cast(current_setting('app.member_id', FALSE) AS INTEGER)
+  LIMIT 1
+)

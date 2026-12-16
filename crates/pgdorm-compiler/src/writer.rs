@@ -2,7 +2,7 @@
 
 use std::hash::Hasher;
 
-use pgdorm_ir::{PgType, Value};
+use pgdorm_ir::{IrError, PgType, Value};
 use siphasher::sip::SipHasher24;
 
 use crate::ast::{Expr, GroupByItem, OrderBy, ReturningItem, UpdateValue};
@@ -63,6 +63,8 @@ pub(crate) struct SqlWriter {
     pub(crate) table_aliases: Vec<(String, &'static str)>,
     pub(crate) cte_names: Vec<String>,
     pub(crate) group_by_cache: Vec<(Expr, Option<String>)>,
+    pub(crate) inline_literals: bool,
+    pub(crate) inline_error: Option<IrError>,
 }
 
 impl SqlWriter {
@@ -82,7 +84,28 @@ impl SqlWriter {
             table_aliases: Vec::new(),
             cte_names: Vec::new(),
             group_by_cache: Vec::new(),
+            inline_literals: false,
+            inline_error: None,
         }
+    }
+
+    pub(crate) fn new_inline_literals() -> Self {
+        let mut w = Self::new(None);
+        w.inline_literals = true;
+        w
+    }
+
+    pub(crate) fn record_inline_err(&mut self, err: IrError) {
+        if self.inline_error.is_none() {
+            self.inline_error = Some(err);
+        }
+    }
+
+    pub(crate) fn take_inline_result(self) -> Result<String, IrError> {
+        if let Some(err) = self.inline_error {
+            return Err(err);
+        }
+        Ok(self.sql)
     }
 
     /// Taint this query so the wire layer never stores it in the prepared-statement LRU cache.
@@ -229,6 +252,24 @@ impl SqlWriter {
         elem_type: &PgType,
         slot: Option<String>,
     ) {
+        if self.inline_literals {
+            if slot.is_some() {
+                self.record_inline_err(crate::ddl_expr::ddl_err(
+                    "parameter slots ($N) are not valid in RLS policy expressions",
+                ));
+                return;
+            }
+            let res = match &value {
+                Value::Array(_, items) => {
+                    crate::ddl_expr::write_ddl_array(elem_type, items, &mut self.sql)
+                }
+                other => crate::ddl_expr::write_ddl_value(other, Some(elem_type), &mut self.sql),
+            };
+            if let Err(err) = res {
+                self.record_inline_err(err);
+            }
+            return;
+        }
         if matches!(elem_type, PgType::Unknown) {
             let arr_ty = PgType::Array(Box::new(PgType::Unknown));
             self.push_bind(value, arr_ty, slot);
@@ -287,6 +328,20 @@ impl SqlWriter {
     }
 
     pub(crate) fn push_bind(&mut self, value: Value, pg_type: PgType, slot: Option<String>) {
+        if self.inline_literals {
+            if slot.is_some() {
+                self.record_inline_err(crate::ddl_expr::ddl_err(
+                    "parameter slots ($N) are not valid in RLS policy expressions",
+                ));
+                return;
+            }
+            if let Err(err) =
+                crate::ddl_expr::write_ddl_value(&value, Some(&pg_type), &mut self.sql)
+            {
+                self.record_inline_err(err);
+            }
+            return;
+        }
         self.params.push(value);
         self.param_types.push(pg_type);
         self.param_slots.push(slot);
