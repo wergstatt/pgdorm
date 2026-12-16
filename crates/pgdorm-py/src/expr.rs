@@ -240,6 +240,11 @@ impl PyExpr {
     }
 
     #[staticmethod]
+    fn null() -> Self {
+        Self::wrap(Expr::Null)
+    }
+
+    #[staticmethod]
     fn tuple_(items: Vec<PyExpr>) -> Self {
         Self::wrap(Expr::Tuple(items.into_iter().map(|e| e.inner).collect()))
     }

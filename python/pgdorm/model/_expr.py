@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import date, datetime
 from datetime import timedelta as _td
 from decimal import Decimal as _Dc
-from typing import Literal, Self, TypeForm, disjoint_base, overload
+from typing import Literal, Never, Self, TypeForm, disjoint_base, overload
 
 import pgdorm.model._expr_ops as _eo
 from pgdorm._pgdorm import RustExpr
@@ -68,6 +68,15 @@ def _normalize_order_by_arg(order_by: OrderByArg) -> tuple[OrderSpec, ...]:
         else (order_by,)
     )
     return tuple(o if isinstance(o, OrderSpec) else o.asc() for o in items)
+
+
+def _raise_missing_expr_attr(cls_name: str, name: str) -> Never:
+    if name in ("in_", "is_in"):
+        raise AttributeError(
+            f"{cls_name!r} object has no attribute {name!r}. "
+            "Did you mean '.in_any()'? (pgdorm emits '= ANY($1)' for constant SQL shape)"
+        )
+    raise AttributeError(f"{cls_name!r} object has no attribute {name!r}")
 
 
 @disjoint_base
@@ -173,6 +182,9 @@ class ExprBase:
     def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
         return self._order_spec(descending=True, nulls_first=nulls_first, nulls_last=nulls_last)
 
+    def __getattr__(self, name: Never) -> Never:
+        _raise_missing_expr_attr(type(self).__name__, name)
+
 
 def _resolve_cmp_rhs_override(expr_pg_type: str | None, other: object) -> RustExpr | None:
     # perf: hasattr avoids @runtime_checkable Protocol MRO walk on every predicate operand
@@ -236,10 +248,10 @@ def _build_arith_operands(
     return self_obj, lhs_rust, other, other_rust, res_pg
 
 
-def _apply_filter_spec(func: _FuncCallSpec | None, predicate: ExprBase) -> _FuncCallSpec:
+def _apply_filter_spec(func: _FuncCallSpec | None, predicate: _ExprOpsMixin[bool]) -> _FuncCallSpec:
     if func is None:
         raise TypeError("`.filter(...)` can only be applied to aggregate expressions")
-    return replace(func, filter_expr=predicate._rust)
+    return replace(func, filter_expr=predicate._to_rust_value())
 
 
 def _apply_within_group_spec(
@@ -309,6 +321,7 @@ class _ExprOpsMixin[T]:
 
     # fmt: off
     def _lhs_rust(self) -> RustExpr: raise NotImplementedError  # pragma: no cover
+    def _to_rust_value(self) -> RustExpr: raise NotImplementedError  # pragma: no cover
     def _rhs_rust(self, other: T | ValueExpr[T] | UntypedParamRef) -> RustExpr:
         raise NotImplementedError  # pragma: no cover
     def _expr_pg_type(self) -> str | None: raise NotImplementedError  # pragma: no cover
@@ -616,6 +629,13 @@ class _ExprOpsMixin[T]:
             lambda r: RustExpr.cast(r, sql_ty), self, self._lhs_rust(), pg_type=sql_ty
         )
 
+    def __and__(self: _M[bool], o: _M[bool]) -> Expr[bool]:
+        return _binary_expr("AND", self, self._to_rust_value(), o, o._to_rust_value())
+    def __or__(self: _M[bool], o: _M[bool]) -> Expr[bool]:
+        return _binary_expr("OR", self, self._to_rust_value(), o, o._to_rust_value())
+    def __invert__(self: _M[bool]) -> Expr[bool]:
+        return _unary_expr(RustExpr.not_, self, self._to_rust_value())
+
     # fmt: on
 
 
@@ -638,7 +658,7 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
             col_ref=self._col_ref, tuple_types=self._tuple_types, func=self._func)
     def _with_func(self, spec: _eo._FuncCallSpec) -> Self:
         return type(self)(spec.to_rust(), pg_type=self._pg_type, alias=self._alias, func=spec)
-    def filter(self, predicate: Expr[bool]) -> Self:
+    def filter(self, predicate: _M[bool]) -> Self:
         return self._with_func(_apply_filter_spec(self._func, predicate))
     def within_group(self, *order_by: OrderSpec | _eo.Orderable) -> Self:
         return self._with_func(_apply_within_group_spec(self._func, order_by))
@@ -651,12 +671,6 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
         return _unary_expr(
             lambda r: _build_in_any_rust(r, self._pg_type, values), self, self._cmp_lhs()
         )
-    def __and__(self: Expr[bool], o: Expr[bool]) -> Expr[bool]:
-        return _binary_expr("AND", self, self._rust, o, o._rust)
-    def __or__(self: Expr[bool], o: Expr[bool]) -> Expr[bool]:
-        return _binary_expr("OR", self, self._rust, o, o._rust)
-    def __invert__(self: Expr[bool]) -> Expr[bool]:
-        return _unary_expr(RustExpr.not_, self, self._rust)
 
     # fmt: on
 
@@ -797,39 +811,40 @@ def _unary_expr[R](
     )
 
 
-def _combine_bool(
-    exprs: Sequence[Expr[bool] | None], op: Literal["AND", "OR"]
-) -> Expr[bool] | None:
+def _combine_bool(exprs: Sequence[_M[bool] | None], op: Literal["AND", "OR"]) -> Expr[bool] | None:
     present = [e for e in exprs if e is not None]
     if not present:
         return None
-    acc: Expr[bool] = present[0]
+    first = present[0]
+    acc: Expr[bool] = (
+        first if isinstance(first, Expr) else Expr(first._to_rust_value(), pg_type="bool")
+    )
     for e in present[1:]:
-        acc = _binary_expr(op, acc, acc._rust, e, e._rust)
+        acc = _binary_expr(op, acc, acc._rust, e, e._to_rust_value())
     return acc
 
 
 @overload
-def and_(first: Expr[bool], /, *rest: Expr[bool] | None) -> Expr[bool]: ...
+def and_(first: _M[bool], /, *rest: _M[bool] | None) -> Expr[bool]: ...
 
 
 @overload
-def and_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
+def and_(*exprs: _M[bool] | None) -> Expr[bool] | None: ...
 
 
-def and_(*exprs: Expr[bool] | None) -> Expr[bool] | None:
+def and_(*exprs: _M[bool] | None) -> Expr[bool] | None:
     """Combine non-`None` boolean predicates with SQL `AND`, returning `None` if all are `None`."""
     return _combine_bool(exprs, "AND")
 
 
 @overload
-def or_(first: Expr[bool], /, *rest: Expr[bool] | None) -> Expr[bool]: ...
+def or_(first: _M[bool], /, *rest: _M[bool] | None) -> Expr[bool]: ...
 
 
 @overload
-def or_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
+def or_(*exprs: _M[bool] | None) -> Expr[bool] | None: ...
 
 
-def or_(*exprs: Expr[bool] | None) -> Expr[bool] | None:
+def or_(*exprs: _M[bool] | None) -> Expr[bool] | None:
     """Combine non-`None` boolean predicates with SQL `OR`, returning `None` if all are `None`."""
     return _combine_bool(exprs, "OR")

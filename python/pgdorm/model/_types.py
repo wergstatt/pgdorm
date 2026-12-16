@@ -1,6 +1,6 @@
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum, IntEnum
@@ -159,7 +159,8 @@ type Inet = IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
 _FORBIDDEN_JSON_PG_TYPES = frozenset({"json", "jsonb", "jsonpath"})
 _JSON_FORBIDDEN_MSG = (
     "JSON/JSONB table columns are forbidden in pgdorm; model structured data as typed "
-    "relational columns or normalized child tables."
+    "relational columns, Class-Table Inheritance (CTI subtype tables), or normalized "
+    "typed child tables."
 )
 
 
@@ -271,8 +272,8 @@ class Numeric:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Range[T]:
-    lower: T | None = None
-    upper: T | None = None
+    lower: T | None = field(default=None, kw_only=False)
+    upper: T | None = field(default=None, kw_only=False)
     lower_inc: bool = True
     upper_inc: bool = False
     empty: bool = False

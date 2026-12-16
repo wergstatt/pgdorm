@@ -12,7 +12,18 @@ from pydantic import TypeAdapter
 import pgdorm as pg
 from pgdorm import typing as pgt
 from pgdorm.model import resolve_pg_type
+from tests.test_support.abstract_types import (
+    AbstractBareTypeBase,
+    AbstractSchemaTypeBase,
+    AbstractUpperTypeBase,
+    BareChildType,
+    InheritedLookupType,
+    OverriddenLookupType,
+    kebab_code,
+    upper_code,
+)
 from tests.test_support.dorm import (
+    DORM_CORE_TABLES,
     BankTransfer,
     Bath,
     Booking,
@@ -1350,3 +1361,162 @@ def test_schema_validation_guardrails_and_sti_dispatch() -> None:
 
         assert any(ix.unique and ix.where_sql for ix in StiUniqRoot.__pg_resolved_indexes__)
         raise pg.SchemaLintError("Duplicate")
+
+
+def test_abstract_type_table_inheritance_overrides_and_guardrails() -> None:
+    assert AbstractSchemaTypeBase.__pg_abstract__ is True
+    assert AbstractSchemaTypeBase.__pg_schema__ == "core"
+    assert AbstractSchemaTypeBase.__pg_code_fn__ is None
+
+    assert AbstractUpperTypeBase.__pg_abstract__ is True
+    assert AbstractUpperTypeBase.__pg_schema__ == "core"
+    assert AbstractUpperTypeBase.__pg_code_fn__ is upper_code
+
+    assert AbstractBareTypeBase.__pg_abstract__ is True
+    assert AbstractBareTypeBase.__pg_schema__ is None
+    assert AbstractBareTypeBase.__pg_code_fn__ is None
+
+    assert InheritedLookupType.__pg_abstract__ is False
+    assert InheritedLookupType.__pg_schema__ == "core"
+    assert InheritedLookupType.__pg_table__ == "inherited_lookup_type"
+    assert InheritedLookupType.__pg_code_fn__ is upper_code
+    assert InheritedLookupType.FRONT_DESK.code == "FRONT_DESK"
+    assert InheritedLookupType.FRONT_DESK.display_label == "Front Desk"
+    assert InheritedLookupType.FRONT_DESK.__pg_code_fn__ is upper_code
+
+    assert OverriddenLookupType.__pg_abstract__ is False
+    assert OverriddenLookupType.__pg_schema__ == "ops"
+    assert OverriddenLookupType.__pg_code_fn__ is kebab_code
+    assert OverriddenLookupType.LOW_PRIORITY.code == "low-priority"
+    assert OverriddenLookupType.HIGH_PRIORITY.display_label == "High Priority"
+
+    assert BareChildType.__pg_abstract__ is False
+    assert BareChildType.__pg_schema__ == "desk"
+    assert BareChildType.STANDARD.code == "standard"
+
+    with pytest.raises(pg.SchemaLintError, match="concrete"):
+        pg.Registry(AbstractSchemaTypeBase)
+
+    reg = pg.Registry(InheritedLookupType, OverriddenLookupType, BareChildType)
+    assert reg.tables == (InheritedLookupType, OverriddenLookupType, BareChildType)
+    pg.model.validate_schema_set(
+        [AbstractSchemaTypeBase, AbstractUpperTypeBase, AbstractBareTypeBase, *reg.tables]
+    )
+
+    with pytest.raises(pg.SchemaLintError, match="cannot define enum members"):
+
+        class AbstractWithMembers(pg.TypeTable, schema="core", abstract=True):
+            A = 1
+
+    with pytest.raises(pg.SchemaLintError, match="cannot specify `codes=`"):
+
+        class AbstractWithCodes(pg.TypeTable, schema="core", codes={1: "a"}, abstract=True):
+            pass
+
+    with pytest.raises(pg.SchemaLintError, match="reserved for pgdorm"):
+
+        class AbstractReserved(pg.TypeTable, schema="_pgdorm", abstract=True):
+            pass
+
+    with pytest.raises(
+        pg.SchemaLintError,
+        match=r"cannot declare additional columns.*@property.*code_fn=.*pg\.Table",
+    ):
+
+        class AbstractWithCol(pg.TypeTable, schema="core", abstract=True):
+            extra: pg.Col[str]
+
+    with pytest.raises(pg.SchemaLintError, match=r'explicit `schema="\.\.\."` is required'):
+
+        class MissingSchemaChildType(AbstractBareTypeBase):
+            A = 1
+
+    with pytest.raises(pg.SchemaLintError, match="must end with `Type`"):
+
+        class MissingSuffixChild(AbstractSchemaTypeBase):
+            A = 1
+
+    with pytest.raises(pg.SchemaLintError, match="at least one member"):
+
+        class EmptyChildType(AbstractSchemaTypeBase):
+            pass
+
+
+def test_guardrail_hints_and_unreferenced_id_column_lint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Sharpened JSON/JSONB error mentions CTI subtype tables and normalized typed child tables.
+    with pytest.raises(
+        pg.SchemaLintError,
+        match=r"Class-Table Inheritance \(CTI subtype tables\).*normalized typed child tables",
+    ):
+
+        class JsonPayload(pg.Table, schema="public"):
+            json_payload_id: pg.Col[int] = pg.pk()
+            payload: pg.Col[dict[str, object]]
+
+    # Full Dormitory schema passes cleanly.
+    pg.model.validate_schema_set(DORM_CORE_TABLES)
+
+    # Single unreferenced external *_id column on one permanent table is allowed.
+    str_resolved = resolve_pg_type(pg.Col[str], col_origin=pg.Col)
+    int_resolved = resolve_pg_type(pg.Col[int], col_origin=pg.Col)
+    int4_resolved = resolve_pg_type(pg.Col[pg.Int4], col_origin=pg.Col)
+    uuid_resolved = resolve_pg_type(pg.Col[UUID], col_origin=pg.Col)
+    ext_col = pg.Col(name="external_vendor_id", resolved=str_resolved, owner=Region, spec=pg.col())
+    monkeypatch.setitem(Region.__pg_columns__, "external_vendor_id", ext_col)
+    pg.model.validate_schema_set([Region, Dormitory])
+
+    # Repeating the same unreferenced *_id column across two permanent tables is rejected.
+    ext_col_2 = pg.Col(
+        name="external_vendor_id", resolved=str_resolved, owner=Dormitory, spec=pg.col()
+    )
+    monkeypatch.setitem(Dormitory.__pg_columns__, "external_vendor_id", ext_col_2)
+    with pytest.raises(
+        pg.SchemaLintError,
+        match=r"Unreferenced `\*_id` column 'external_vendor_id' repeats across permanent tables",
+    ):
+        pg.model.validate_schema_set([Region, Dormitory])
+    monkeypatch.undo()
+
+    # Unreferenced *_id colliding with any permanent table PK (or TypeTable PK) is rejected
+    # regardless of table registration order.
+    unref_region_id = pg.Col(name="region_id", resolved=int_resolved, owner=Guest, spec=pg.col())
+    monkeypatch.setitem(Guest.__pg_columns__, "region_id", unref_region_id)
+    region_pk_match = (
+        r"Guest\.region_id: unreferenced `\*_id` column matches primary key Region\.region_id"
+    )
+    with pytest.raises(pg.SchemaLintError, match=region_pk_match):
+        pg.model.validate_schema_set([Region, Guest])
+    with pytest.raises(pg.SchemaLintError, match=region_pk_match):
+        pg.model.validate_schema_set([Guest, Region])
+    monkeypatch.undo()
+
+    unref_species_id = pg.Col(
+        name="species_type_id", resolved=int4_resolved, owner=Region, spec=pg.col()
+    )
+    monkeypatch.setitem(Region.__pg_columns__, "species_type_id", unref_species_id)
+    species_pk_match = (
+        r"Region\.species_type_id: unreferenced `\*_id` column matches primary key "
+        r"SpeciesType\.species_type_id"
+    )
+    with pytest.raises(pg.SchemaLintError, match=species_pk_match):
+        pg.model.validate_schema_set([Region, SpeciesType])
+    monkeypatch.undo()
+
+    # Built-in pg.public_id() columns on multiple permanent tables are allowed.
+    pub_col = pg.Col(name="public_id", resolved=uuid_resolved, owner=Region, spec=pg.public_id())
+    monkeypatch.setitem(Region.__pg_columns__, "public_id", pub_col)
+    pg.model.validate_schema_set([Guest, Region])
+    monkeypatch.undo()
+
+    # temp=True and read_only=True tables are exempt from unreferenced *_id collision/repeat checks.
+    temp_region_id = pg.Col(
+        name="region_id", resolved=int_resolved, owner=StageGuestFeed, spec=pg.col()
+    )
+    ro_region_id = pg.Col(
+        name="region_id", resolved=int_resolved, owner=SecurityDeskLog, spec=pg.col()
+    )
+    monkeypatch.setitem(StageGuestFeed.__pg_columns__, "region_id", temp_region_id)
+    monkeypatch.setitem(SecurityDeskLog.__pg_columns__, "region_id", ro_region_id)
+    pg.model.validate_schema_set([Region, StageGuestFeed, SecurityDeskLog])
