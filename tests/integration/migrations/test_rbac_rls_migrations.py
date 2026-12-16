@@ -7,12 +7,16 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.enums import DefaultPrivilegeObject, Privilege
+from pgdorm.runtime import Connection
 from pgdorm.testing import TestDB
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
     AUDITOR_ROLE,
     Document,
+    DocumentTemporalAccess,
+    DocumentUnforced,
     Member,
+    MembershipWindow,
     Workspace,
 )
 
@@ -197,3 +201,89 @@ async def test_migration_app_preserves_roles_end_to_end_live(pg_db: TestDB) -> N
     assert rec is not None
     assert (await app.plan(pg_db, title="app_noop")).is_empty
     assert (await app.check_drift(pg_db)).in_sync
+
+
+async def test_rbac_introspection_filtering_policy_canon_and_role_errors_live(
+    pg_db: TestDB,
+) -> None:
+    await pg_db.drop_schema("workspace", cascade=True)
+    await pg_db.drop_schema("workspace_other", cascade=True)
+    other_role_name = f"rbac_other_{uuid4().hex[:8]}"
+    unpriv_role_name = f"rbac_unpriv_{uuid4().hex[:8]}"
+    other_role = pg.Role(other_role_name)
+    unpriv_role = pg.Role(unpriv_role_name)
+
+    # 1. Policy-only table (no column defaults/checks/partial indexes) hits empty expr-canon path
+    #    and adding a second policy table hits multi-table pg_policy.relname filtering.
+    policy_only_reg = pg.Registry(
+        Workspace, MembershipWindow, DocumentTemporalAccess, roles=(APP_ROLE,)
+    )
+    await pgm.sync_schema(pg_db, policy_only_reg, title="policy_only_init")
+    assert (await pgm.plan_migration(pg_db, policy_only_reg, title="policy_only_noop")).is_empty
+
+    two_policy_reg = pg.Registry(
+        Workspace, MembershipWindow, DocumentTemporalAccess, DocumentUnforced, roles=(APP_ROLE,)
+    )
+    await pgm.sync_schema(pg_db, two_policy_reg, title="add_second_policy_table")
+    assert (await pgm.plan_migration(pg_db, two_policy_reg, title="two_policy_noop")).is_empty
+
+    # 2. Default privileges across another schema + untracked role + unprivileged tracked role
+    #    exercise pg_default_acl schema filtering, ACL role filtering, and empty schema priv rows.
+    await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema="workspace_other", if_not_exists=True))
+    await pgm.apply_ddl(pg_db, pgm.CreateRole(name=other_role))
+    await pgm.apply_ddl(pg_db, pgm.CreateRole(name=unpriv_role))
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.AlterDefaultPrivileges(
+            schema="workspace",
+            role=other_role,
+            object_kind=DefaultPrivilegeObject.TABLES,
+            privileges=(Privilege.SELECT,),
+        ),
+    )
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.AlterDefaultPrivileges(
+            schema="workspace_other",
+            role=other_role,
+            object_kind=DefaultPrivilegeObject.TABLES,
+            privileges=(Privilege.SELECT,),
+        ),
+    )
+    live = await pgm.introspect_schema(pg_db, "workspace", roles=(APP_ROLE.name, unpriv_role_name))
+    assert unpriv_role_name in {r.name for r in live.roles}
+    assert all(g.role != other_role_name for g in live.grants)
+    assert all(g.role != unpriv_role_name for g in live.grants)
+
+    # 3. Non-duplicate PostgresError (42501 InsufficientPrivilegeError) during CreateRole re-raises
+    #    both in direct apply_ddl and inside transactional upgrade_schema batches.
+    denied_role = pg.Role(f"rbac_denied_{uuid4().hex[:8]}")
+    async with pg_db.transaction(local_settings={"role": "pgdorm_rls_user"}) as tx:
+        with pytest.raises(pg.InsufficientPrivilegeError):
+            await pgm.apply_ddl(tx, pgm.CreateRole(name=denied_role))
+
+    await pgm.ensure_pgdorm_schema(pg_db)
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.GrantSchema(schema="_pgdorm", role="pgdorm_rls_user", privileges=(Privilege.USAGE,)),
+    )
+
+    async def _as_rls_user(conn: Connection) -> None:
+        await conn.set_config("role", "pgdorm_rls_user")
+
+    assert pg_db.dsn is not None
+    nonpriv_pool = await pg.Pool.connect(
+        pg_db.dsn, max_size=2, config=pg.PoolConfig(after_connect=_as_rls_user)
+    )
+    try:
+        m_denied = pgm.Migration(
+            version="20261231_aaaaaa",
+            title="denied_create_role_in_tx",
+            ops=(pgm.CreateRole(name=denied_role),),
+        )
+        with pytest.raises(pg.InsufficientPrivilegeError):
+            await pgm.upgrade_schema(
+                nonpriv_pool, (m_denied,), schema="workspace_other", schemas=("workspace_other",)
+            )
+    finally:
+        await nonpriv_pool.close()

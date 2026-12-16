@@ -268,13 +268,6 @@ def unpack_schema_source(
     return tuple(tables), ()
 
 
-def unpack_table_source(
-    tables: Sequence[AnyTable] | Registry | FrozenRegistry,
-) -> tuple[AnyTable, ...]:
-    phys_tables, _ = unpack_schema_source(tables)
-    return phys_tables
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
 class HazardPolicy:
     allow_destructive: bool = False

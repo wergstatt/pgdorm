@@ -162,7 +162,7 @@ WHERE pg_roles.rolname = ANY($4) AND pg_namespace.nspname = ANY($5) AND pg_class
 SELECT pg_namespace.nspname, pg_default_acl.defaclobjtype, cast(pg_default_acl.defaclacl AS TEXT[])
 FROM pg_catalog.pg_default_acl
 JOIN pg_catalog.pg_namespace ON pg_default_acl.defaclnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_default_acl.defaclobjtype = ANY($2)
+WHERE pg_namespace.nspname = ANY($1)
 
 -- flush 10 · 1 RTT
 -- [1] → 3 rows
@@ -235,7 +235,7 @@ CREATE POLICY wing_write ON pg_temp.wing_journal FOR INSERT WITH CHECK (dorm_win
 SELECT pg_policy.polname, pg_catalog.pg_get_expr(pg_policy.polqual, pg_policy.polrelid), pg_catalog.pg_get_expr(pg_policy.polwithcheck, pg_policy.polrelid)
 FROM pg_catalog.pg_policy
 JOIN pg_catalog.pg_class ON pg_policy.polrelid = pg_class.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = $1
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema()
 -- [5]
 DROP TABLE IF EXISTS pg_temp.wing_journal
 

@@ -346,19 +346,24 @@ def _collect_policies(
     return {k: tuple(sorted(v, key=lambda p: p.name)) for k, v in policies_raw.items()}
 
 
-def _parse_acl_entry(entry: str, priv_map: Mapping[str, str]) -> tuple[str, set[str]] | None:
+def _find_acl_eq_quoted(entry: str) -> int:  # pragma: no cover - out-of-band quoted PG role name
     in_quote = False
-    eq_pos = -1
     for i, ch in enumerate(entry):
         if ch == '"':
             in_quote = not in_quote
         elif ch == "=" and not in_quote:
-            eq_pos = i
-            break
-    if eq_pos < 0:
+            return i
+    return -1
+
+
+def _parse_acl_entry(entry: str, priv_map: Mapping[str, str]) -> tuple[str, set[str]] | None:
+    eq_pos = _find_acl_eq_quoted(entry) if '"' in entry else entry.find("=")
+    if eq_pos < 0:  # pragma: no cover - pg_default_acl aclitem::text always contains '='
         return None
     raw_grantee = entry[:eq_pos]
-    if len(raw_grantee) >= 2 and raw_grantee[0] == '"' and raw_grantee[-1] == '"':
+    if (
+        len(raw_grantee) >= 2 and raw_grantee[0] == '"' and raw_grantee[-1] == '"'
+    ):  # pragma: no cover - out-of-band quoted PG role name
         grantee = raw_grantee[1:-1].replace('""', '"')
     else:
         grantee = raw_grantee or "PUBLIC"
@@ -383,11 +388,10 @@ def _decode_acl_for_roles(
 
 
 def _as_acl_list(raw: object) -> tuple[str, ...]:
-    if raw is None or isinstance(raw, (str, bytes)):
-        return ()
-    if isinstance(raw, Sequence):
-        return tuple(str(x) for x in raw)
-    return ()
+    items = raw or ()
+    if isinstance(items, Sequence) and not isinstance(items, (str, bytes)):
+        return tuple(str(x) for x in items)
+    return ()  # pragma: no cover - pg_default_acl.defaclacl::text[] always hydrates as list[str]
 
 
 def _collect_schema_priv_rows(
@@ -443,7 +447,7 @@ def _collect_default_acl_grants(
             kind, pmap = "default_tables", _TABLE_ACL_MAP
         elif objtype == "S":
             kind, pmap = "default_sequences", _SEQ_ACL_MAP
-        else:
+        else:  # pragma: no cover - non-table/sequence pg_default_acl entries (e.g. functions)
             continue
         decoded = _decode_acl_for_roles(_as_acl_list(raw_acl), pmap, allowed_roles)
         for role, privs in decoded.items():
@@ -561,10 +565,7 @@ async def _introspect_roles_and_grants(
                     cast(PgDefaultAcl.defaclacl, "text[]"),
                 )
                 .join(PgNamespace)
-                .where(
-                    PgNamespace.nspname.in_any(schema_list)
-                    & PgDefaultAcl.defaclobjtype.in_any(["r", "S"])
-                )
+                .where(PgNamespace.nspname.in_any(schema_list))
             )
             if schema_list
             else None

@@ -1485,7 +1485,7 @@ CREATE POLICY front_desk_note_dorm_iso ON pg_temp.front_desk_note USING (cast(do
 SELECT pg_policy.polname, pg_catalog.pg_get_expr(pg_policy.polqual, pg_policy.polrelid), pg_catalog.pg_get_expr(pg_policy.polwithcheck, pg_policy.polrelid)
 FROM pg_catalog.pg_policy
 JOIN pg_catalog.pg_class ON pg_policy.polrelid = pg_class.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = $1
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema()
 -- [6]
 DROP TABLE IF EXISTS pg_temp.front_desk_note
 
