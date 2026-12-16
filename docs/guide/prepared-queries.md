@@ -217,6 +217,58 @@ def build_optional_guest_search(*, email: str | None = None, limit: int = 50) ->
 
 ---
 
+## 6. Everyday Query, Hydration & Tracing Ergonomics
+
+Alongside `pg.prepare(...)`, several typed query and runtime ergonomics keep hot paths concise and predictable:
+
+- **Single-column scalar lists (`scalars()`):** Call `await pool.scalars(q)`, `await tx.scalars(q)`, or `handle.scalars()` inside a pipeline whenever a query projects one column (`pg.select(Guest).columns(Guest.email)`) to receive `list[str]` directly instead of unpacking 1-tuples.
+- **`pg.currval(...)` across all DML:** In addition to `pg.insert(...)`, `pg.currval(Parent.parent_id)` works inside `Update.set(...)`, `Insert.on_conflict_do_update(...)`, and `Merge` update/insert arms — keeping dependent parent/child writes fused inside a single 1-RTT pipeline.
+- **Composing `.columns(...)` + `.include(...)` + `.into(Dto)`:** Narrow parent columns with `.columns(...)`, eagerly attach nested 1:N / M:N collections via `.include(...)`, and hydrate straight into a typed dataclass or DTO via `.into(Dto)` in 1 RTT. `TypeTable` FK columns hydrate consistently as their `IntEnum` member across `.into(...)`, `.columns(...)`, and `RETURNING`.
+- **Concise predicates & ranges:** Construct ranges positionally with `pg.Range(lower, upper)`, test scalar membership with `Booking.stay.contains(target_date)`, combine bare `Col[bool]` columns directly with `&`, `|`, and `~` (`Guest.reinforced_floor & ~Guest.marketing_opt_in`), and pass untyped `pg.lit(None)` for SQL `NULL` literals.
+- **Task-isolated tracing:** `async with pool.trace() as tr:` uses `contextvars`, so concurrent `asyncio.gather(...)` tasks record strictly their own wire statements and RTT counts.
+
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#query_ergonomics_showcase -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · query_ergonomics_showcase"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GuestSpeciesReviewsDto:
+    guest_id: int
+    species_type_id: SpeciesType  # Hydrates directly as the SpeciesType IntEnum member
+    reviews: list[ReviewBrief]
+
+
+async def query_ergonomics_examples(pool: pg.Pool, guest_id: int) -> list[GuestSpeciesReviewsDto]:
+    # 1. Single-column scalar list (`pool.scalars`, `tx.scalars`, `PipeHandle.scalars`)
+    _emails: list[str] = await pool.scalars(
+        pg.select(Guest)
+        .columns(Guest.email)
+        .where(Guest.reinforced_floor & ~Guest.marketing_opt_in)
+    )
+
+    # 2. Positional pg.Range(lower, upper), scalar .contains(date), pg.lit(None), & currval in SET
+    _stay_filter = Booking.stay.contains(date(2026, 7, 15))
+    _stay_range = pg.Range(date(2026, 7, 1), date(2026, 7, 31))
+    _clear_phone = pg.update(Guest).set(phone=pg.lit(None)).where(Guest.guest_id == guest_id)
+    _relink_booking = (
+        pg.update(Booking)
+        .set(primary_guest_id=pg.currval(Guest.guest_id))
+        .where(Booking.booking_id == 1)
+    )
+
+    # 3. Compose .columns(...) + .include(...) + .into(Dto) with IntEnum hydration
+    q = (
+        pg.select(Guest)
+        .columns(Guest.guest_id, Guest.species_type_id)
+        .include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
+        .where(Guest.guest_id == guest_id)
+        .into(GuestSpeciesReviewsDto)
+    )
+    _ = (_emails, _stay_filter, _stay_range, _clear_phone, _relink_booking)
+    return await pool.all(q)
+```
+<!-- /dorm:test-code -->
+
+---
+
 ## Live wire transcript
 
 Every query above ran against PostgreSQL; expand to inspect the exact SQL and `= ANY($1)` / `currval` wire statements captured from the live example:

@@ -67,6 +67,9 @@ def create_app() -> FastAPI:
 ```
 <!-- /dorm:test-code -->
 
+> [!TIP]
+> **Declarative RBAC & zero-boilerplate tenant scoping:** For multi-tenant apps with `pg.Role`, `pg.Grant`, and declarative `pg.Policy` tables, inject a zero-cost, PgBouncer-safe `pg.ScopedPool` (`pool.as_role(APP_ROLE, local_settings={...})`) or `pg.ScopedReadPool` directly via FastAPI `Depends` — or pass `role=APP_ROLE` to `pool.transaction(...)` / `pool.read_transaction(...)`. See **[Declarative RBAC & Row-Level Security](rbac-and-rls.md)**.
+
 | `pgdorm` Exception | Suggested HTTP Status | Notes |
 | :--- | :---: | :--- |
 | `pg.NoResultError` | `404` | Raised by `pool.one(q)` when 0 rows match |
@@ -111,6 +114,8 @@ class StructuredLogHook:
 
 For pool saturation gauges, scrape `pool.stats()` (`connections_open`, `connections_in_use`, `acquire_wait_us_total`, `prepared_hit_ratio`, `errors_total`).
 
+For per-request round-trip budgets and tests, `async with pool.trace() as tr:` is isolated per coroutine via `contextvars` — concurrent tasks running under `asyncio.gather(...)` each observe strictly their own statements and RTT counts without cross-talk.
+
 ---
 
 ## 3. Read-Replica Routing (`Pool` + `ReadPool`)
@@ -146,7 +151,7 @@ For a copy-paste per-test `t_<hex>` schema isolation `conftest.py` (zero mocks, 
 | Extension functions (`pg_trgm` `similarity()`, `postgis` `ST_DWithin()`, `pgcrypto`, etc.) | **Yes** | `pg.func("similarity", Guest.full_name, term, returns=float)` |
 | Extension column types (`citext`, `ltree`, `vector(384)`, `geometry`, custom `DOMAIN`s) | **Yes** | `Annotated[str, pg.CustomType(pg_type="...")]` + `pgm.CreateExtension(name="...")` |
 | Custom infix extension operators not built into `Col` (e.g. `pgvector` `<->` / `<=>`, PostGIS `&&`, `pg_trgm` `%`) | **No (sidecar)** | PostgreSQL GiST/GIN/HNSW operator classes require infix operators — calling an underlying function via `pg.func(...)` bypasses the index. Run those queries on a dedicated sidecar `psycopg` pool |
-| Multi-dimensional PostgreSQL arrays (`int[][]`) & `JSONB` table columns | **No** | 1-D `list[T]` only; `pgdorm` forbids `JSONB`/`JSON` table columns (`SchemaLintError`) — model structured attributes as normalized columns or child tables |
+| Multi-dimensional PostgreSQL arrays (`int[][]`) & `JSONB` table columns | **No** | 1-D `list[T]` only; `pgdorm` forbids `JSONB`/`JSON` table columns (`SchemaLintError`) — model structured attributes as typed relational columns, Class-Table Inheritance (CTI subtype tables), or normalized typed child tables |
 | Legacy `INHERITS` / Foreign Tables (`FDW`) / Stored-procedure `CALL` | **No** | Keep unmanaged in PostgreSQL or use a dedicated `psycopg` pool for those specific routines |
 
 For a full, candid breakdown of architectural boundaries and workloads where another tool is a better fit, see **[When NOT to Use `pgdorm` & Known Limitations](when-not-to-use.md)**.
@@ -156,5 +161,5 @@ For a full, candid breakdown of architectural boundaries and workloads where ano
 
 | Previous | Next |
 | :--- | ---: |
-| [← House Rules & Error Fixes](house-rules-and-errors.md) | [Cloud & Managed Postgres →](cloud-postgres.md) |
+| [← House Rules & Error Fixes](house-rules-and-errors.md) | [RBAC & Row-Level Security →](rbac-and-rls.md) |
 <!-- /dorm:nav -->

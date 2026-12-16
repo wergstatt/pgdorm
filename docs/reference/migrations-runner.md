@@ -113,7 +113,7 @@ Compare last `_pgdorm.migration` snapshot against live `pg_catalog` state.
 async def ensure_pgdorm_schema(pool: Pool) -> None: ...
 ```
 
-Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +7 more
+Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +8 more
 <!-- /dorm:sig -->
 
 Self-hosted bootstrap & self-migration of the internal `_pgdorm` schema.
@@ -240,12 +240,13 @@ Lock timeout, retry, and lease settings for online migration execution (`sync_sc
 
 <!-- dorm:sig pgdorm.migrate:sync_schema -->
 ```python title="signature"
-async def sync_schema(
+async def sync_schema(  # noqa: PLR0913
     pool: Pool,
     tables: Sequence[AnyTable] | Registry | FrozenRegistry,
     *,
     title: str,
     schema: str | None = None,
+    schemas: Sequence[str] | None = None,
     allow_destructive: bool = False,
     allow_breaking: bool = False,
     allow_drift: bool = False,
@@ -262,11 +263,12 @@ Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` r
 
 <!-- dorm:sig pgdorm.migrate:upgrade_schema -->
 ```python title="signature"
-async def upgrade_schema(
+async def upgrade_schema(  # noqa: PLR0913
     pool: Pool,
     migrations: Sequence[Migration],
     *,
     schema: str | None = None,
+    schemas: Sequence[str] | None = None,
     tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
     to: str | None = None,
     allow_destructive: bool = False,

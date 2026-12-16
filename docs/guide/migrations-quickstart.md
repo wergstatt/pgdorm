@@ -27,11 +27,40 @@ tests/
 └── test_migrations.py      # Upgrades from empty + asserts check_drift(...).in_sync
 ```
 
-Passing your `SCHEMA = pg.Registry(...)` manifest directly to `pgm.MigrationApp(SCHEMA, ...)` automatically infers `tables` and `schemas` from one source of truth (so you don't repeat schema lists across runtime, migrations, ERDs, and test fixtures).
+Passing your `SCHEMA = pg.Registry(...)` manifest directly to `pgm.MigrationApp(SCHEMA, ...)` automatically infers `tables`, `roles`, and `schemas` from one source of truth (so you don't repeat schema lists across runtime, migrations, ERDs, and test fixtures).
 
 ---
 
-## 2. The 4-command daily loop (Mode B)
+## 2. Programmatic `MigrationApp` & Multi-Schema Boundaries
+
+In tests, startup hooks, and admin scripts you do not have to shell out to the CLI — `pgm.MigrationApp` exposes async methods that carry your manifest's `tables`, `roles`, `schemas`, `lock_policy`, and `ignore_tables` automatically:
+
+- `await app.plan(pool, title="...")` — diff live `pg_catalog` against your registry and return a `pgm.MigrationPlan`
+- `await app.upgrade(pool, to=..., allow_destructive=..., allow_breaking=...)` — apply pending versioned migrations
+- `await app.sync(pool, title="...")` — Mode A declarative sync for local/scratch databases
+- `await app.baseline(pool, title="...")` — record a Mode B baseline snapshot on an existing database
+- `await app.check_drift(pool)` — verify live `pg_catalog` matches your declared registry (`DriftReport.in_sync`)
+
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#mig_app_programmatic -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · mig_app_programmatic"
+APP_SCHEMA = pg.Registry(Region, Guest, GuestReview)
+MIGRATION_APP = pgm.MigrationApp(APP_SCHEMA)
+
+
+async def sync_and_verify(pool: pg.Pool) -> None:
+    plan = await MIGRATION_APP.plan(pool, title="preview")
+    if not plan.is_empty:
+        await MIGRATION_APP.sync(pool, title="local_dev_sync")
+    drift = await MIGRATION_APP.check_drift(pool)
+    assert drift.in_sync
+```
+<!-- /dorm:test-code -->
+
+When calling the low-level runner functions directly (`pgm.plan_migration`, `pgm.upgrade_schema`, `pgm.sync_schema`, `pgm.baseline_schema`, `pgm.check_drift`), every function accepts the same `schemas=(...)` keyword argument (alongside `schema="..."` for the default schema). For multi-schema versioned chains, `pgm.upgrade_schema` also infers the full managed schema boundary across the entire migration chain — so cross-schema FKs introduced in earlier or later revisions pass closed-world validation cleanly without hand-wiring a `MigrationPolicy(schemas=...)` object.
+
+---
+
+## 3. The 4-command daily loop (Mode B)
 
 1. **Edit `dorm/models.py`** in place (add, alter, rename, or remove columns/tables).
 2. **Preview the plan against your local database**:
@@ -49,7 +78,7 @@ Passing your `SCHEMA = pg.Registry(...)` manifest directly to `pgm.MigrationApp(
 
 ---
 
-## 3. Switching from Mode A (`sync`) to Mode B (`migration upgrade`)
+## 4. Switching from Mode A (`sync`) to Mode B (`migration upgrade`)
 
 If an existing database was created with `create_all()` or `pgdorm sync`, adopt it into Mode B in two commands:
 
@@ -60,7 +89,7 @@ pgdorm migration render --title "next_change" --out-dir dorm/migrations --dsn "$
 
 ---
 
-## 4. Must-knows
+## 5. Must-knows
 
 - **Live diff rendering:** `pgdorm migration render` diffs your typed `pg.Registry` against live `pg_catalog`, ensuring rendered migrations reflect PostgreSQL's canonical types, constraints, and indexes.
 - **Renames:** `plan` prints rename hints (`table.old -> table.new`). Pass `--rename table.old=new` (or `--rename-table old=new`) to `pgdorm migration render` so data is preserved instead of emitting `DROP` + `ADD`.

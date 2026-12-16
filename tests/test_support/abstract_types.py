@@ -5,6 +5,7 @@ from enum import IntEnum
 import pgdorm as pg
 
 
+# --- doc:good_abstract_type_table ---
 def upper_code(member: IntEnum) -> str:
     return member.name.upper()
 
@@ -30,6 +31,9 @@ class AbstractBareTypeBase(pg.TypeTable, abstract=True):
 class InheritedLookupType(AbstractUpperTypeBase):
     FRONT_DESK = 1
     NIGHT_AUDIT = 2
+
+
+# --- /doc:good_abstract_type_table ---
 
 
 class OverriddenLookupType(AbstractUpperTypeBase, schema="ops", code_fn=kebab_code):

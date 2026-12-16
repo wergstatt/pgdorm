@@ -22,7 +22,7 @@ def compile_plan(
 ) -> MigrationPlan: ...
 ```
 
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
 Compile typed `MigrationOp`s into online lock-safe `MigrationStep`s + hazards.
@@ -338,6 +338,8 @@ class SchemaSnapshot:
     tables: Mapping[str, TableSnapshot]
     schemas: tuple[str, ...] = ()
     extensions: tuple[str, ...] = ()
+    roles: tuple[RoleSnapshot, ...] = ()
+    grants: tuple[GrantSnapshot, ...] = ()
 ```
 <!-- /dorm:sig -->
 
@@ -448,6 +450,7 @@ async def introspect_schema(
     *,
     ignore_tables: frozenset[str] = frozenset(),
     type_tables: Sequence[AnyTable] = (),
+    roles: Sequence[str] = (),
 ) -> SchemaSnapshot: ...
 ```
 
@@ -463,10 +466,11 @@ Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
 def snapshot_from_tables(
     *tables: AnyTable | Registry | FrozenRegistry,
     schema: str,
+    roles: Sequence[Role] = (),
 ) -> SchemaSnapshot: ...
 ```
 
-Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
+Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · +1 more
 <!-- /dorm:sig -->
 
 Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection.
@@ -529,6 +533,38 @@ Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/
 <!-- /dorm:sig -->
 
 Immutable snapshot of a PostgreSQL row-level security policy (`name`, `permissive`, `cmd`, `roles`, `using_sql`, `with_check_sql`) captured during catalog introspection and diffed against model policies.
+
+### `RoleSnapshot` {#RoleSnapshot}
+
+<!-- dorm:sig pgdorm.migrate:RoleSnapshot -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RoleSnapshot(_ToDictMixin):
+    name: str
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Immutable snapshot of a declarative PostgreSQL capability role (`name`) captured during catalog introspection and diffed against `pg.Registry.roles`.
+
+### `GrantSnapshot` {#GrantSnapshot}
+
+<!-- dorm:sig pgdorm.migrate:GrantSnapshot -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GrantSnapshot(_ToDictMixin):
+    role: str
+    target_kind: str
+    schema: str
+    table: str | None = None
+    privileges: tuple[str, ...]
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Immutable snapshot of a PostgreSQL privilege grant (`role`, `target_kind`, `schema`, `table`, `privileges`) captured during catalog introspection and diffed against declarative `pg.Grant` specs.
 
 <!-- dorm:nav -->
 ---

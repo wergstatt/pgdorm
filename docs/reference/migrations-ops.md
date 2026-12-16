@@ -193,7 +193,7 @@ class CreatePolicy(_TableOp):
     with_check: InitVar[Expr[bool] | None] = None
     cmd: PolicyCmd | str = PolicyCmd.ALL
     permissive: bool = True
-    roles: tuple[str, ...] = ()
+    roles: tuple[Role | str, ...] = ()
     using_sql: str | None = field(init=False)
     with_check_sql: str | None = field(init=False)
 ```
@@ -452,6 +452,7 @@ class MigrationApp:
         default=None, kw_only=False, repr=False, compare=False
     )
     tables: tuple[AnyTable, ...] = ()
+    roles: tuple[Role, ...] = ()
     schemas: Sequence[str] = ()
     migrations: tuple[Migration, ...] = ()
     extensions: tuple[str, ...] = ()
@@ -465,7 +466,7 @@ class MigrationApp:
     lock_retry_delay: float = 0.2
 ```
 
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
 Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`. Register versioned `.json` / `.py` revisions via `migrations=pgm.discover_migrations("migrations")`.
@@ -509,6 +510,16 @@ type MigrationOp = (
     | DisableRls
     | CreatePolicy
     | DropPolicy
+    | CreateRole
+    | GrantRole
+    | RevokeRole
+    | GrantSchema
+    | RevokeSchema
+    | GrantTable
+    | RevokeTable
+    | GrantSchemaSequences
+    | RevokeSchemaSequences
+    | AlterDefaultPrivileges
     | RunPython
 )
 ```
@@ -695,4 +706,181 @@ class RenameIndex(_TableOp):
 Migration operation renaming an existing index (`ALTER INDEX ... RENAME TO`).
 
 ## Programmable Object & Sequence Operations
+
+---
+
+## Declarative RBAC & Privilege Operations
+
+See [Declarative RBAC & Row-Level Security](../guide/rbac-and-rls.md).
+
+### `CreateRole` {#CreateRole}
+
+<!-- dorm:sig pgdorm.migrate:CreateRole -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateRole(_BaseOp):
+    op_kind: ClassVar[str] = "create_role"
+    name: RoleRef
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Create a cluster-global `NOLOGIN NOBYPASSRLS` capability role.
+
+### `GrantRole` {#GrantRole}
+
+<!-- dorm:sig pgdorm.migrate:GrantRole -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GrantRole(_BaseOp):
+    op_kind: ClassVar[str] = "grant_role"
+    role: RoleRef
+    grantee: RoleRef
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Grant membership in a capability role to a grantee role.
+
+### `RevokeRole` {#RevokeRole}
+
+<!-- dorm:sig pgdorm.migrate:RevokeRole -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RevokeRole(_BaseOp):
+    op_kind: ClassVar[str] = "revoke_role"
+    role: RoleRef
+    grantee: RoleRef
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Revoke membership in a capability role from a grantee role.
+
+### `GrantSchema` {#GrantSchema}
+
+<!-- dorm:sig pgdorm.migrate:GrantSchema -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GrantSchema(_BaseOp):
+    op_kind: ClassVar[str] = "grant_schema"
+    schema: str
+    role: RoleRef
+    privileges: tuple[Privilege | str, ...]
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Grant schema-level privileges (`USAGE`, `CREATE`) to a role.
+
+### `RevokeSchema` {#RevokeSchema}
+
+<!-- dorm:sig pgdorm.migrate:RevokeSchema -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RevokeSchema(_BaseOp):
+    op_kind: ClassVar[str] = "revoke_schema"
+    schema: str
+    role: RoleRef
+    privileges: tuple[Privilege | str, ...]
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Revoke schema-level privileges (`USAGE`, `CREATE`) from a role.
+
+### `GrantTable` {#GrantTable}
+
+<!-- dorm:sig pgdorm.migrate:GrantTable -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GrantTable(_TableOp):
+    op_kind: ClassVar[str] = "grant_table"
+    table: TableRef
+    schema: str | None = None
+    role: RoleRef
+    privileges: tuple[Privilege | str, ...]
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Grant DML/DDL privileges on a table to a role.
+
+### `RevokeTable` {#RevokeTable}
+
+<!-- dorm:sig pgdorm.migrate:RevokeTable -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RevokeTable(_TableOp):
+    op_kind: ClassVar[str] = "revoke_table"
+    table: TableRef
+    schema: str | None = None
+    role: RoleRef
+    privileges: tuple[Privilege | str, ...]
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Revoke DML/DDL privileges on a table from a role.
+
+### `GrantSchemaSequences` {#GrantSchemaSequences}
+
+<!-- dorm:sig pgdorm.migrate:GrantSchemaSequences -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GrantSchemaSequences(_BaseOp):
+    op_kind: ClassVar[str] = "grant_schema_sequences"
+    schema: str
+    role: RoleRef
+    privileges: tuple[Privilege | str, ...]
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Grant privileges on all sequences in a schema to a role.
+
+### `RevokeSchemaSequences` {#RevokeSchemaSequences}
+
+<!-- dorm:sig pgdorm.migrate:RevokeSchemaSequences -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RevokeSchemaSequences(_BaseOp):
+    op_kind: ClassVar[str] = "revoke_schema_sequences"
+    schema: str
+    role: RoleRef
+    privileges: tuple[Privilege | str, ...]
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Revoke privileges on all sequences in a schema from a role.
+
+### `AlterDefaultPrivileges` {#AlterDefaultPrivileges}
+
+<!-- dorm:sig pgdorm.migrate:AlterDefaultPrivileges -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AlterDefaultPrivileges(_BaseOp):
+    op_kind: ClassVar[str] = "alter_default_privileges"
+    schema: str
+    role: RoleRef
+    object_kind: DefaultPrivilegeObject | str
+    privileges: tuple[Privilege | str, ...]
+    revoke: bool = False
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Configure `ALTER DEFAULT PRIVILEGES` for future tables or sequences in a schema.
+
 

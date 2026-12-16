@@ -104,7 +104,7 @@ Typed binding returned from `@classmethod def __generated__(cls) -> tuple[Genera
 
 <!-- dorm:sig pgdorm.typing:TableConstraint -->
 ```python title="signature"
-type TableConstraint = Unique | Index | Check | ForeignKey | TemporalUnique | PartitionBy
+type TableConstraint = Unique | Index | Check | ForeignKey | TemporalUnique | PartitionBy | Policy
 ```
 <!-- /dorm:sig -->
 
@@ -336,6 +336,50 @@ class UntypedParamRef(ParamRefBase): ...
 <!-- /dorm:sig -->
 
 Parameter reference created by `pg.param("name")` without an explicit Python type argument.
+
+### `GrantKind` {#GrantKind}
+
+<!-- dorm:sig pgdorm.typing:GrantKind -->
+```python title="signature"
+type GrantKind = Literal["schema", "table", "tables", "sequences"]
+```
+<!-- /dorm:sig -->
+
+Literal target kind (`"schema" | "table" | "tables" | "sequences"`) of a declarative `pg.Grant`.
+
+### `PolicySubqueryCheck` {#PolicySubqueryCheck}
+
+<!-- dorm:sig pgdorm.typing:PolicySubqueryCheck -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PolicySubqueryCheck:
+    schema: str | None = None
+    table: str
+    filtered_cols: tuple[str, ...] = ()
+    is_correlated: bool = False
+    allow_seq_scan_reason: str | None = None
+```
+<!-- /dorm:sig -->
+
+Metadata extracted from correlated or uncorrelated subqueries inside a `pg.Policy` for closed-world table and leftmost-index validation.
+
+### `ResolvedPolicy` {#ResolvedPolicy}
+
+<!-- dorm:sig pgdorm.typing:ResolvedPolicy -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedPolicy:
+    name: str
+    cmd: PolicyCmd = PolicyCmd.ALL
+    permissive: bool = True
+    roles: tuple[str, ...] = ()
+    using_sql: str | None = None
+    with_check_sql: str | None = None
+    subquery_checks: tuple[PolicySubqueryCheck, ...] = ()
+```
+<!-- /dorm:sig -->
+
+Compiled table-level RLS policy descriptor attached to `Table.__pg_resolved_policies__`.
 
 ### `ValueExpr` {#ValueExpr}
 
@@ -786,7 +830,7 @@ All discrete ORM choices live under `pg.enums` (`pgdorm.enums`) and are re-expor
 import pgdorm.enums as enums  # noqa: PLR0402
 ```
 
-Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · +17 more
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · +18 more
 <!-- /dorm:sig -->
 
 Submodule namespace exposing all strict ORM `StrEnum` option types (`pg.enums.OnDelete.CASCADE`, `pg.enums.PoolMode.TRANSACTION`, `pg.enums.IsolationLevel.SERIALIZABLE`, etc.).
