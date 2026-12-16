@@ -1,0 +1,408 @@
+"""Live PostgreSQL integration tests for RBAC bootstrap, typed `role=`, and `pool.as_role()`."""
+
+import importlib
+import json
+import uuid
+
+import pytest
+
+import pgdorm as pg
+from pgdorm.enums import JsonMode, PoolMode, Privilege
+from pgdorm.testing import TestDB, sql_coverage
+from tests.test_support.rbac_fixtures import (
+    APP_ROLE,
+    AUDITOR_ROLE,
+    CURRENT_TENANT,
+    CURRENT_USER,
+    AnalyticsMetric,
+    Document,
+    DocumentUnforced,
+    ItemKindType,
+    Member,
+    Workspace,
+    WorkspaceUnforced,
+)
+
+pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
+
+
+def _build_workspace_registry(*, extra_roles: tuple[pg.Role, ...] = ()) -> pg.Registry:
+    return pg.Registry(
+        Workspace,
+        WorkspaceUnforced,
+        Member,
+        Document,
+        DocumentUnforced,
+        AnalyticsMetric,
+        ItemKindType,
+        roles=(APP_ROLE, AUDITOR_ROLE, *extra_roles),
+    )
+
+
+async def test_create_all_bootstraps_rbac_rls_and_is_idempotent(pg_db: TestDB) -> None:
+    fresh_role = pg.Role(f"tenant_viewer_{uuid.uuid4().hex[:8]}").grant(
+        pg.Grant.table(AnalyticsMetric, privileges=(Privilege.SELECT,)),
+        pg.Grant.schema("analytics", include_sequences=False),
+        pg.Grant.sequences("analytics"),
+    )
+    registry = _build_workspace_registry(extra_roles=(fresh_role,))
+
+    first_ddls = await pg_db.create_all(registry)
+    assert f"CREATE ROLE {fresh_role.name} NOLOGIN NOBYPASSRLS" in first_ddls
+    assert any(f"GRANT {fresh_role.name} TO" in s for s in first_ddls)
+    assert "ALTER TABLE workspace.document\n  ENABLE ROW LEVEL SECURITY" in first_ddls
+    assert "ALTER TABLE workspace.document\n  FORCE ROW LEVEL SECURITY" in first_ddls
+    assert any("CREATE POLICY workspace_select ON workspace.document" in s for s in first_ddls)
+    assert any("CREATE POLICY public_read ON workspace.document_unforced" in s for s in first_ddls)
+
+    # Re-running create_all skips existing roles and policies (42710) cleanly.
+    second_ddls = await pg_db.create_all(registry)
+    assert not any(f"CREATE ROLE {fresh_role.name}" in s for s in second_ddls)
+    assert not any("CREATE POLICY workspace_select" in s for s in second_ddls)
+    assert "ALTER TABLE workspace.document\n  FORCE ROW LEVEL SECURITY" in second_ddls
+
+    # Non-42710 DDL errors inside _exec_ddl_if_absent still propagate cleanly.
+    boot = importlib.import_module("pgdorm.runtime._rbac_bootstrap")
+    rust_mod = importlib.import_module("pgdorm._pgdorm")
+    bad_policy = rust_mod.RustCompiledDdl.create_policy(
+        boot._PolicyDdlSpec(
+            schema="workspace",
+            table="nonexistent_table",
+            name="bad_pol",
+            using_sql="true",
+            with_check_sql=None,
+            cmd="SELECT",
+            permissive=True,
+            roles=(),
+        )
+    )
+    with pytest.raises(pg.PostgresError) as err_info:
+        await boot._exec_ddl_if_absent(pg_db._rust, bad_policy)
+    assert err_info.value.sqlstate == "42P01"
+
+
+async def test_create_all_bootstraps_rls_without_roles(pg_db: TestDB) -> None:
+    ddls = await pg_db.create_all(DocumentUnforced)
+    assert "ALTER TABLE workspace.document_unforced\n  ENABLE ROW LEVEL SECURITY" in ddls
+    assert any("CREATE POLICY public_read ON workspace.document_unforced" in s for s in ddls)
+
+
+async def test_as_role_enforces_rls_isolation_correlated_exists_and_1rtt(pg_db: TestDB) -> None:
+    registry = _build_workspace_registry()
+    await pg_db.create_all(registry)
+
+    ws_a = await pg_db.insert(Workspace(slug="alpha"))
+    ws_b = await pg_db.insert(Workspace(slug="beta"))
+    await pg_db.insert(
+        Member(
+            workspace_id=ws_a.workspace_id,
+            user_handle="alice",
+            badge_code="A-1",
+            role_tag="owner",
+            email_lower="alice@alpha.test",
+        )
+    )
+    await pg_db.insert(
+        Member(
+            workspace_id=ws_b.workspace_id,
+            user_handle="bob",
+            badge_code="B-1",
+            role_tag="owner",
+            email_lower="bob@beta.test",
+        )
+    )
+
+    doc_a_priv = await pg_db.insert(
+        Document(workspace_id=ws_a.workspace_id, is_public=False, title="Alpha Private")
+    )
+    doc_a_pub = await pg_db.insert(
+        Document(workspace_id=ws_a.workspace_id, is_public=True, title="Alpha Public")
+    )
+    doc_b_priv = await pg_db.insert(
+        Document(workspace_id=ws_b.workspace_id, is_public=False, title="Beta Private")
+    )
+    doc_b_pub = await pg_db.insert(
+        Document(workspace_id=ws_b.workspace_id, is_public=True, title="Beta Public")
+    )
+
+    scoped_a = pg_db.as_role(APP_ROLE, local_settings={CURRENT_TENANT: ws_a.workspace_id})
+    scoped_ro = pg_db.read_only().as_role(
+        APP_ROLE, local_settings={CURRENT_TENANT: ws_a.workspace_id}
+    )
+
+    # 1. Active role + 1-RTT read proof; root pool role remains reset ("none").
+    async with scoped_a.trace() as tr_role:
+        active_role = await scoped_a.scalar(pg.func("current_setting", "role"))
+    assert active_role == "app_user"
+    assert tr_role.rtts == 1
+    assert await pg_db.scalar(pg.func("current_setting", "role")) == "none"
+
+    # 2. Correlated EXISTS policy grants access to ws_a (alice) + public docs, hides ws_b private.
+    async with scoped_ro.trace() as tr_read:
+        visible = await scoped_ro.all(pg.select(Document).order_by(Document.document_id.asc()))
+    assert tr_read.rtts == 1
+    assert [d.title for d in visible] == ["Alpha Private", "Alpha Public", "Beta Public"]
+    assert doc_b_priv.document_id not in {d.document_id for d in visible}
+
+    # Direct read shortcuts on ScopedReadPool & ScopedPool all run in 1 RTT.
+    async with scoped_ro.trace() as tr_get:
+        assert await scoped_ro.get(Document, doc_a_priv.document_id) == doc_a_priv
+    assert tr_get.rtts == 1
+    assert await scoped_ro.get(Document, doc_b_priv.document_id) is None
+    assert await scoped_ro.exists(Document, doc_a_priv.document_id) is True
+    assert await scoped_ro.exists(Document, doc_b_priv.document_id) is False
+    assert (
+        await scoped_ro.one(
+            pg.select(Document).where(Document.document_id == doc_a_pub.document_id)
+        )
+        == doc_a_pub
+    )
+    assert (
+        await scoped_ro.one_or_none(
+            pg.select(Document).where(Document.document_id == doc_b_priv.document_id)
+        )
+        is None
+    )
+    assert await scoped_ro.scalars(
+        pg.select(Document).columns(Document.title).order_by(Document.document_id.asc())
+    ) == ["Alpha Private", "Alpha Public", "Beta Public"]
+
+    # JSON helpers including json_one_or_none (hit, miss, server mode, and ScopedPool).
+    raw_all = await scoped_ro.json(pg.select(Document).order_by(Document.document_id.asc()))
+    assert [r["title"] for r in json.loads(raw_all)] == [
+        "Alpha Private",
+        "Alpha Public",
+        "Beta Public",
+    ]
+    raw_one = await scoped_ro.json_one_or_none(
+        pg.select(Document).where(Document.document_id == doc_a_priv.document_id)
+    )
+    assert raw_one is not None
+    assert json.loads(raw_one)["title"] == "Alpha Private"
+    assert (
+        await scoped_ro.json_one_or_none(
+            pg.select(Document).where(Document.document_id == doc_b_priv.document_id)
+        )
+        is None
+    )
+    raw_srv = await scoped_a.json_one_or_none(
+        pg.select(Document).where(Document.document_id == doc_a_pub.document_id),
+        mode=JsonMode.SERVER,
+    )
+    assert raw_srv is not None
+    assert json.loads(raw_srv)["title"] == "Alpha Public"
+
+    # Streaming under ScopedReadPool (plain + sql_coverage on_open + unopened aclose).
+    plain_streamed = [
+        row.title
+        async for batch in scoped_ro.stream(
+            pg.select(Document).order_by(Document.document_id.asc()),
+            batch_size=2,
+        )
+        for row in batch
+    ]
+    assert plain_streamed == ["Alpha Private", "Alpha Public", "Beta Public"]
+    with sql_coverage():
+        streamed = [
+            row.title
+            async for batch in scoped_ro.stream(
+                pg.select(Document).order_by(Document.document_id.asc()),
+                batch_size=2,
+            )
+            for row in batch
+        ]
+    assert streamed == ["Alpha Private", "Alpha Public", "Beta Public"]
+    unopened_stream = scoped_ro.stream(pg.select(Document))
+    await unopened_stream.aclose()
+
+    # ReadOnly enforcement on ScopedReadPool.
+    with pytest.raises(pg.ReadOnlyTransactionError) as ro_err:
+        await scoped_ro.all(
+            pg.insert(Document)
+            .values(Document(workspace_id=ws_a.workspace_id, is_public=True, title="NoWrite"))
+            .returning(Document)  # ty: ignore[invalid-argument-type]
+        )
+    assert ro_err.value.sqlstate == "25006"
+
+    # 3. 1-RTT writes on ScopedPool + strict cross-tenant write rejection (42501).
+    async with scoped_a.trace() as tr_ins:
+        created = await scoped_a.insert(
+            Document(workspace_id=ws_a.workspace_id, is_public=False, title="Alpha New")
+        )
+    assert tr_ins.rtts == 1
+    assert created.title == "Alpha New"
+
+    with pytest.raises(pg.InsufficientPrivilegeError) as rls_err:
+        await scoped_a.insert(
+            Document(workspace_id=ws_b.workspace_id, is_public=True, title="Cross Tenant")
+        )
+    assert rls_err.value.sqlstate == "42501"
+
+    # Cross-tenant delete affects 0 rows; own-tenant delete runs in 1 RTT (with & without sql_cov).
+    assert (
+        await scoped_a.execute(
+            pg.delete(Document).where(Document.document_id == doc_b_pub.document_id)
+        )
+        == 0
+    )
+    async with scoped_a.trace() as tr_del:
+        deleted_count = await scoped_a.execute(
+            pg.delete(Document).where(Document.document_id == created.document_id)
+        )
+    assert tr_del.rtts == 1
+    assert deleted_count == 1
+    with sql_coverage():
+        assert (
+            await scoped_a.execute(
+                pg.delete(Document).where(Document.document_id == doc_b_priv.document_id)
+            )
+            == 0
+        )
+
+    # insert_many and notify on ScopedPool in 1 RTT.
+    async with scoped_a.trace() as tr_many:
+        batch_docs = await scoped_a.insert_many(
+            [
+                Document(workspace_id=ws_a.workspace_id, is_public=True, title="Batch 1"),
+                Document(workspace_id=ws_a.workspace_id, is_public=True, title="Batch 2"),
+            ]
+        )
+    assert tr_many.rtts == 1
+    assert [d.title for d in batch_docs] == ["Batch 1", "Batch 2"]
+    await scoped_a.notify("workspace_events", "synced")
+
+    # 4. 1-RTT scoped pipelines (read + write + empty + body error + flush error).
+    async with scoped_ro.trace() as tr_rpipe, scoped_ro.pipeline() as rpipe:
+        h_role = rpipe.scalar(pg.func("current_setting", "role"))
+        h_doc = rpipe.get(Document, doc_a_priv.document_id)
+    assert tr_rpipe.rtts == 1
+    assert h_role.scalar() == "app_user"
+    assert h_doc.one() == doc_a_priv
+
+    async with scoped_ro.trace() as tr_empty, scoped_ro.pipeline():
+        pass
+    assert tr_empty.rtts == 0
+
+    async with scoped_a.trace() as tr_wpipe, scoped_a.pipeline() as wpipe:
+        h_ins = wpipe.insert(
+            Document(workspace_id=ws_a.workspace_id, is_public=False, title="Piped Alpha")
+        )
+        h_cnt = wpipe.scalar(pg.select(Document).columns(pg.count()))
+    assert tr_wpipe.rtts == 1
+    assert h_ins.one().title == "Piped Alpha"
+    assert h_cnt.scalar() >= 4
+
+    async def _abort_pipe_body() -> None:
+        async with scoped_a.pipeline() as wpipe_abort:
+            wpipe_abort.scalar(pg.lit(1))
+            raise ValueError("abort-scoped-pipe")
+
+    with pytest.raises(ValueError, match="abort-scoped-pipe"):
+        await _abort_pipe_body()
+
+    with pytest.raises(pg.InsufficientPrivilegeError) as pipe_rls_err:
+        async with scoped_a.pipeline() as wpipe_rls:
+            wpipe_rls.insert(
+                Document(workspace_id=ws_b.workspace_id, is_public=True, title="Bad Pipe")
+            )
+    assert pipe_rls_err.value.sqlstate == "42501"
+
+    # 5. Explicit role= transactions and scoped extra local_settings merging (1 RTT fused).
+    async with (
+        pg_db.trace() as tr_rtx_role,
+        pg_db.read_transaction(
+            role=APP_ROLE, local_settings={CURRENT_TENANT: ws_a.workspace_id}
+        ) as rtx,
+        rtx.pipeline(commit=True) as p,
+    ):
+        h_r = p.scalar(pg.func("current_setting", "role"))
+        h_t = p.scalar(CURRENT_TENANT.current(missing_ok=False))
+    assert tr_rtx_role.rtts == 1
+    assert h_r.scalar() == "app_user"
+    assert h_t.scalar() == ws_a.workspace_id
+
+    async with (
+        pg_db.trace() as tr_tx_role,
+        pg_db.transaction(role=APP_ROLE, local_settings={CURRENT_TENANT: ws_a.workspace_id}) as tx,
+        tx.pipeline(commit=True) as p,
+    ):
+        h_r2 = p.scalar(pg.func("current_setting", "role"))
+        h_ins2 = p.insert(
+            Document(workspace_id=ws_a.workspace_id, is_public=False, title="Tx Role Doc")
+        )
+    assert tr_tx_role.rtts == 1
+    assert h_r2.scalar() == "app_user"
+    assert h_ins2.one().title == "Tx Role Doc"
+
+    async with scoped_a.transaction(local_settings={CURRENT_USER: 77}) as stx:
+        got_ctx = await stx.one(
+            pg.select_expr(
+                pg.func("current_setting", "role"),
+                CURRENT_TENANT.current(missing_ok=False),
+                CURRENT_USER.current(missing_ok=False),
+            )
+        )
+        assert got_ctx == ("app_user", ws_a.workspace_id, 77)
+
+    async with scoped_a.read_transaction(local_settings={CURRENT_USER: 88}) as srtx:
+        got_ro_ctx = await srtx.one(
+            pg.select_expr(
+                pg.func("current_setting", "role"),
+                CURRENT_TENANT.current(missing_ok=False),
+                CURRENT_USER.current(missing_ok=False),
+            )
+        )
+        assert got_ro_ctx == ("app_user", ws_a.workspace_id, 88)
+
+
+async def test_as_role_and_create_all_work_in_transaction_pool_mode(pg_db: TestDB) -> None:
+    pool = await pg.Pool.connect(
+        pg_db.dsn,
+        max_size=1,
+        pool_mode=PoolMode.TRANSACTION,
+        prepared_statements=False,
+    )
+    try:
+        registry = _build_workspace_registry()
+        await pool.create_all(registry)
+        ws_a = await pool.insert(Workspace(slug="tx-alpha"))
+        ws_b = await pool.insert(Workspace(slug="tx-beta"))
+        await pool.insert(
+            Member(
+                workspace_id=ws_a.workspace_id,
+                user_handle="alice",
+                badge_code="TX-A",
+                role_tag="owner",
+                email_lower="alice@tx.test",
+            )
+        )
+        await pool.insert(
+            Document(workspace_id=ws_a.workspace_id, is_public=False, title="Tx Alpha Private")
+        )
+        await pool.insert(
+            Document(workspace_id=ws_b.workspace_id, is_public=False, title="Tx Beta Private")
+        )
+
+        scoped_a = pool.as_role(APP_ROLE, local_settings={CURRENT_TENANT: ws_a.workspace_id})
+        async with scoped_a.trace() as tr_r:
+            docs = await scoped_a.all(pg.select(Document))
+        assert tr_r.rtts == 1
+        assert [d.title for d in docs] == ["Tx Alpha Private"]
+
+        async with scoped_a.trace() as tr_w:
+            created = await scoped_a.insert(
+                Document(workspace_id=ws_a.workspace_id, is_public=False, title="Tx Alpha Inserted")
+            )
+        assert tr_w.rtts == 1
+        assert created.title == "Tx Alpha Inserted"
+
+        with pytest.raises(pg.InsufficientPrivilegeError) as exc_info:
+            await scoped_a.insert(
+                Document(workspace_id=ws_b.workspace_id, is_public=True, title="Tx Cross Tenant")
+            )
+        assert exc_info.value.sqlstate == "42501"
+
+        # Single pooled connection resets role cleanly between transactions.
+        assert await pool.scalar(pg.func("current_setting", "role")) == "none"
+    finally:
+        await pool.close()

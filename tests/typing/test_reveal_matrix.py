@@ -611,6 +611,39 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
         assert_type(_rbac_reg.freeze().roles, tuple[pgt.Role, ...])
         assert_type(pg.DefaultPrivilegeObject("TABLES"), pgt.DefaultPrivilegeObject)
 
+        # Typed role= transactions and ScopedPool / ScopedReadPool views
+        _t_scoped_rw: type[pgt.ScopedPool] = pg.ScopedPool
+        _t_scoped_ro: type[pgt.ScopedReadPool] = pg.ScopedReadPool
+        _ = (_t_scoped_rw, _t_scoped_ro)
+
+        async with pool.transaction(role=_role, local_settings={dorm_id_setting: 1}) as role_tx:
+            assert_type(role_tx, pg.Transaction)
+        async with pool.transaction(role=_role, read_only=True) as role_rtx:
+            assert_type(role_rtx, pgt.ReadTransaction)
+        async with read_pool.read_transaction(role=_role) as ro_role_tx:
+            assert_type(ro_role_tx, pgt.ReadTransaction)
+
+        scoped_rw = pool.as_role(_role, local_settings={dorm_id_setting: 1})
+        assert_type(scoped_rw, pg.ScopedPool)
+        scoped_ro = read_pool.as_role(_role, local_settings={dorm_id_setting: 1})
+        assert_type(scoped_ro, pg.ScopedReadPool)
+        assert_type(scoped_rw.read_only(), pg.ScopedReadPool)
+        assert_type(await scoped_ro.all(pg.select(Guest)), list[Guest])
+        assert_type(await scoped_ro.json_one_or_none(pg.select(Guest)), bytes | None)
+        assert_type(await scoped_rw.json_one_or_none(pg.select(Guest)), bytes | None)
+        assert_type(await scoped_rw.insert(g_create), Guest)
+        assert_type(await scoped_rw.execute(pg.delete(Guest).where(Guest.guest_id == 1)), int)
+        async with scoped_ro.read_transaction() as s_rtx:
+            assert_type(s_rtx, pgt.ReadTransaction)
+        async with scoped_rw.transaction() as s_tx:
+            assert_type(s_tx, pg.Transaction)
+        async with scoped_rw.transaction(read_only=True) as s_tx_ro:
+            assert_type(s_tx_ro, pgt.ReadTransaction)
+        async with scoped_ro.pipeline() as s_rpipe:
+            assert_type(s_rpipe, pgt.ReadPipeline)
+        async with scoped_rw.pipeline() as s_wpipe:
+            assert_type(s_wpipe, pgt.Pipeline)
+
     _ = _exercise
 
 

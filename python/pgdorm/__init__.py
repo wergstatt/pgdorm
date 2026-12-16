@@ -179,6 +179,8 @@ from pgdorm.query import (
 from pgdorm.runtime import (
     Pool,
     PoolConfig,
+    ScopedPool,
+    ScopedReadPool,
     Transaction,
 )
 lazy from pgdorm.runtime import (
@@ -207,7 +209,7 @@ __all__ = [
     "Range", "ReadOnlyTransactionError",
     "Registry", "RestrictViolationError", "ResultRow",
     "RetryablePgError", "Role",
-    "SchemaLintError", "ServerDefault", "SetNull",
+    "SchemaLintError", "ScopedPool", "ScopedReadPool", "ServerDefault", "SetNull",
     "SubtransactionLimitError", "Table", "TableConstraint",
     "TemporalUnique",
     "Timestamp", "TooManyRequestsError", "Transaction", "TsQuery", "TsVector",

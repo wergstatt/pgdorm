@@ -1,0 +1,283 @@
+"""Unit tests for typed transaction `role=`, scoped pool views, and RBAC bootstrap planning."""
+
+import importlib
+
+import pytest
+
+import pgdorm as pg
+from pgdorm.enums import PoolMode, Privilege
+from tests.test_support.dorm import READ_ONLY_TABLES, StageGuestFeed
+from tests.test_support.rbac_fixtures import (
+    APP_ROLE,
+    AUDITOR_ROLE,
+    CURRENT_TENANT,
+    CURRENT_USER,
+    AnalyticsMetric,
+    Document,
+    DocumentUnforced,
+    Member,
+    Workspace,
+    WorkspaceUnforced,
+)
+
+pytestmark = pytest.mark.unit
+
+
+def test_prepare_tx_settings_role_validation_and_ordering() -> None:
+    tx_mod = importlib.import_module("pgdorm.runtime._tx")
+    prepare = tx_mod.prepare_tx_settings
+
+    assert prepare(None) is None
+    assert prepare({}) is None
+
+    plain = prepare({CURRENT_TENANT: 7, "statement_timeout": "2s"})
+    assert plain is not None
+    assert list(plain.items()) == [("app.tenant_id", "7"), ("statement_timeout", "2s")]
+
+    role_only = prepare(None, role=APP_ROLE)
+    assert role_only is not None
+    assert list(role_only.items()) == [("role", "app_user")]
+
+    combined = prepare({CURRENT_TENANT: 42, "app.trace": "ok"}, role=APP_ROLE)
+    assert combined is not None
+    assert list(combined.items()) == [
+        ("role", "app_user"),
+        ("app.tenant_id", "42"),
+        ("app.trace", "ok"),
+    ]
+
+    with pytest.raises(TypeError, match=r"role must be a pg\.Role instance.*pg\.Role\(\.\.\.\)"):
+        prepare(None, role="app_user")  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(ValueError, match="Cannot combine role="):
+        prepare({"role": "other_role"}, role=APP_ROLE)
+
+    role_setting = pg.setting("ROLE", str)
+    with pytest.raises(ValueError, match="Cannot combine role="):
+        prepare({role_setting: "other_role"}, role=APP_ROLE)
+
+
+def test_scoped_pool_views_slots_settings_and_escalation_guardrails() -> None:
+    pool_mod = importlib.import_module("pgdorm.runtime._pool")
+    read_pool_mod = importlib.import_module("pgdorm.runtime._read_pool")
+    scoped_mod = importlib.import_module("pgdorm.runtime._scoped")
+    tx_mod = importlib.import_module("pgdorm.runtime._tx")
+
+    sentinel_rust = object()
+    raw_pool = pool_mod.Pool(
+        sentinel_rust,  # ty: ignore[invalid-argument-type]
+        search_path="workspace",
+        pool_mode=PoolMode.TRANSACTION,
+    )
+    raw_ro = read_pool_mod.ReadPool(
+        sentinel_rust,  # ty: ignore[invalid-argument-type]
+        search_path="workspace",
+        pool_mode=PoolMode.DIRECT,
+        owns_pool=False,
+    )
+
+    scoped_rw = raw_pool.as_role(APP_ROLE, local_settings={CURRENT_TENANT: 11})
+    scoped_ro = raw_ro.as_role(AUDITOR_ROLE)
+    narrowed_ro = scoped_rw.read_only()
+
+    assert isinstance(scoped_rw, pg.ScopedPool)
+    assert isinstance(scoped_rw, pg.ScopedReadPool)
+    assert isinstance(scoped_ro, pg.ScopedReadPool)
+    assert not isinstance(scoped_ro, pg.ScopedPool)
+    assert isinstance(narrowed_ro, pg.ScopedReadPool)
+    assert not isinstance(narrowed_ro, pg.ScopedPool)
+
+    # Zero-cost slotted wrappers have no per-instance __dict__.
+    assert not hasattr(scoped_rw, "__dict__")
+    assert not hasattr(scoped_ro, "__dict__")
+
+    assert scoped_rw.role == APP_ROLE
+    assert scoped_rw.pool_mode is PoolMode.TRANSACTION
+    assert scoped_rw.local_settings == frozendict({"role": "app_user", "app.tenant_id": "11"})
+    assert narrowed_ro.role == APP_ROLE
+    assert narrowed_ro.local_settings == scoped_rw.local_settings
+    assert narrowed_ro.pool_mode is PoolMode.TRANSACTION
+    assert scoped_ro.local_settings == frozendict({"role": "app_auditor"})
+
+    with pytest.raises(TypeError, match=r"pg\.Role"):
+        raw_pool.as_role("app_user")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(ValueError, match="Cannot combine role="):
+        raw_pool.as_role(APP_ROLE, local_settings={"role": "postgres"})
+
+    # Merging extra local_settings keeps role first and overrides non-role keys cleanly.
+    merge = scoped_mod._merge_scoped_settings
+    base = scoped_rw._base_settings
+    assert merge(base, None).items() == base
+    assert merge(base, {}).items() == base
+    merged = merge(base, {CURRENT_TENANT: 22, CURRENT_USER: 9})
+    assert merged.items() == (
+        ("role", "app_user"),
+        ("app.tenant_id", "22"),
+        ("app.user_id", "9"),
+    )
+
+    # Role escalation/override is forbidden on both ScopedReadPool and ScopedPool.
+    for bad_extra in ({"role": "postgres"}, {"ROLE": "postgres"}, {pg.setting("role", str): "x"}):
+        with pytest.raises(ValueError, match="Cannot override 'role'"):
+            scoped_ro.read_transaction(local_settings=bad_extra)
+        with pytest.raises(ValueError, match="Cannot override 'role'"):
+            scoped_rw.transaction(local_settings=bad_extra)
+
+    # Valid transaction contexts carry the merged local settings with role first.
+    tx_ctx = scoped_rw.transaction(local_settings={CURRENT_USER: 5})
+    assert isinstance(tx_ctx, tx_mod._TxContext)
+    assert tx_ctx._local_settings == [
+        ("role", "app_user"),
+        ("app.tenant_id", "11"),
+        ("app.user_id", "5"),
+    ]
+    rtx_ctx = scoped_ro.read_transaction(local_settings={CURRENT_USER: 8})
+    assert isinstance(rtx_ctx, tx_mod._TxContext)
+    assert rtx_ctx._local_settings == [("role", "app_auditor"), ("app.user_id", "8")]
+
+    # Direct Pool.transaction(role=...) and ReadPool.read_transaction(role=...) validate too.
+    direct_tx = raw_pool.transaction(role=APP_ROLE, local_settings={CURRENT_TENANT: 3})
+    assert isinstance(direct_tx, tx_mod._TxContext)
+    assert direct_tx._local_settings == [("role", "app_user"), ("app.tenant_id", "3")]
+    direct_rtx = raw_ro.read_transaction(role=AUDITOR_ROLE, local_settings={CURRENT_TENANT: 4})
+    assert isinstance(direct_rtx, tx_mod._TxContext)
+    assert direct_rtx._local_settings == [("role", "app_auditor"), ("app.tenant_id", "4")]
+
+
+def test_rbac_bootstrap_role_extraction_and_ddl_planning() -> None:
+    boot = importlib.import_module("pgdorm.runtime._rbac_bootstrap")
+
+    reg_a = pg.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
+    reg_b = pg.Registry(Workspace, AnalyticsMetric, roles=(APP_ROLE, AUDITOR_ROLE)).freeze()
+    extracted = boot.extract_registry_roles((Member, reg_a, reg_b))
+    assert extracted == (APP_ROLE, AUDITOR_ROLE)
+
+    conflicting_role = pg.Role(APP_ROLE.name).grant(pg.Grant.schema("analytics"))
+    reg_conflict = pg.Registry(AnalyticsMetric, roles=(conflicting_role,))
+    with pytest.raises(pg.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
+        boot.extract_registry_roles((reg_a, reg_conflict))
+
+    assert boot.needs_rbac_bootstrap((Member, AnalyticsMetric), ()) is False
+    assert boot.needs_rbac_bootstrap((Member,), (APP_ROLE,)) is True
+    assert boot.needs_rbac_bootstrap((Workspace,), ()) is True
+    assert boot.needs_rbac_bootstrap((DocumentUnforced,), ()) is True
+
+    # Exercise every GrantKind + boolean option + deduplication + temp/read_only skipping.
+    full_role = pg.Role("app_full").grant(
+        pg.Grant.schema("workspace", include_sequences=True),
+        pg.Grant.schema("analytics", include_sequences=False),
+        pg.Grant.table(AnalyticsMetric, privileges=(Privilege.SELECT,)),
+        pg.Grant.tables(
+            "workspace",
+            include_schema=True,
+            include_sequences=True,
+            default_privileges=True,
+        ),
+        pg.Grant.tables(
+            "analytics",
+            privileges=(Privilege.SELECT,),
+            include_schema=False,
+            include_sequences=False,
+            default_privileges=True,
+        ),
+        pg.Grant.tables(
+            "empty_schema",
+            include_schema=False,
+            include_sequences=False,
+            default_privileges=False,
+        ),
+        pg.Grant.sequences("analytics"),
+    )
+
+    read_only_tbl = READ_ONLY_TABLES[0]
+    plan = boot.plan_rbac_bootstrap_ddls(
+        (
+            Workspace,
+            WorkspaceUnforced,
+            Member,
+            Document,
+            DocumentUnforced,
+            AnalyticsMetric,
+            StageGuestFeed,
+            read_only_tbl,
+        ),
+        (full_role,),
+        current_user="postgres",
+    )
+
+    role_sqls = [d.sql for d in plan.role_ddls]
+    assert role_sqls == ["CREATE ROLE app_full NOLOGIN NOBYPASSRLS"]
+
+    grant_rls_sqls = [d.sql for d in plan.grant_and_rls_ddls]
+    assert grant_rls_sqls[0] == "GRANT app_full TO postgres"
+    assert "GRANT USAGE ON SCHEMA workspace TO app_full" in grant_rls_sqls
+    # Duplicate USAGE on workspace from Grant.schema + Grant.tables is deduplicated.
+    assert grant_rls_sqls.count("GRANT USAGE ON SCHEMA workspace TO app_full") == 1
+    assert "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA workspace TO app_full" in grant_rls_sqls
+    assert "GRANT SELECT ON TABLE analytics.analytics_metric TO app_full" in grant_rls_sqls
+    assert "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE workspace.document TO app_full" in (
+        grant_rls_sqls
+    )
+    assert (
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA workspace "
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_full"
+    ) in grant_rls_sqls
+    assert (
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA workspace GRANT USAGE, SELECT ON SEQUENCES TO app_full"
+    ) in grant_rls_sqls
+    assert (
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA analytics GRANT SELECT ON TABLES TO app_full"
+        in grant_rls_sqls
+    )
+    assert (
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA analytics GRANT USAGE, SELECT ON SEQUENCES TO app_full"
+    ) not in grant_rls_sqls
+    assert "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA analytics TO app_full" in grant_rls_sqls
+    # Temp and read_only tables are excluded from grants and RLS.
+    assert not any("stage_guest_feed" in sql for sql in grant_rls_sqls)
+    assert not any(read_only_tbl.__pg_table__ in sql for sql in grant_rls_sqls)
+    # Forced vs unforced RLS tables.
+    assert "ALTER TABLE workspace.workspace\n  ENABLE ROW LEVEL SECURITY" in grant_rls_sqls
+    assert "ALTER TABLE workspace.workspace\n  FORCE ROW LEVEL SECURITY" in grant_rls_sqls
+    assert "ALTER TABLE workspace.workspace_unforced\n  ENABLE ROW LEVEL SECURITY" in grant_rls_sqls
+    assert (
+        "ALTER TABLE workspace.workspace_unforced\n  FORCE ROW LEVEL SECURITY" not in grant_rls_sqls
+    )
+    assert "ALTER TABLE workspace.document\n  ENABLE ROW LEVEL SECURITY" in grant_rls_sqls
+    assert "ALTER TABLE workspace.document\n  FORCE ROW LEVEL SECURITY" in grant_rls_sqls
+    assert "ALTER TABLE workspace.document_unforced\n  ENABLE ROW LEVEL SECURITY" in grant_rls_sqls
+    assert (
+        "ALTER TABLE workspace.document_unforced\n  FORCE ROW LEVEL SECURITY" not in grant_rls_sqls
+    )
+
+    policy_sqls = [d.sql for d in plan.policy_ddls]
+    assert len(policy_sqls) == 5
+    assert any(
+        sql.startswith("CREATE POLICY workspace_select ON workspace.document FOR SELECT")
+        for sql in policy_sqls
+    )
+    assert any(
+        sql.startswith(
+            "CREATE POLICY workspace_restrictive ON workspace.document AS RESTRICTIVE FOR UPDATE"
+        )
+        for sql in policy_sqls
+    )
+    assert any(
+        sql.startswith("CREATE POLICY public_read ON workspace.document_unforced FOR SELECT")
+        for sql in policy_sqls
+    )
+
+    # Without current_user, role membership GRANT is omitted.
+    plan_no_user = boot.plan_rbac_bootstrap_ddls((Workspace,), (AUDITOR_ROLE,), current_user=None)
+    assert not any("GRANT app_auditor TO" in d.sql for d in plan_no_user.grant_and_rls_ddls)
+
+
+async def test_create_all_rejects_undeclared_policy_role_before_io() -> None:
+    pool_mod = importlib.import_module("pgdorm.runtime._pool")
+    raw_pool = pool_mod.Pool(
+        object(),  # ty: ignore[invalid-argument-type]
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+    )
+    with pytest.raises(pg.SchemaLintError, match="targets undeclared role 'app_user'"):
+        await raw_pool.create_all(Workspace, Member, Document)

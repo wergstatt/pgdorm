@@ -158,3 +158,19 @@ async def check_compile_fail_guardrails(
     _bad_pol_sql = pg.Policy("bad_sql", using="granted = true")  # ty: ignore[invalid-argument-type]
     _bad_pol_col = pg.Policy("bad_col", using=Guest.guest_id)  # ty: ignore[invalid-argument-type]
     _bad_grant_priv = pg.Grant.schema("dorm", privileges=("USAGE",))  # ty: ignore[invalid-argument-type]
+
+    # 23. Runtime role switching rejects raw strings and ScopedReadPool rejects writes statically
+    _app_role = pg.Role("app_user")
+    pool.transaction(role="app_user")  # ty: ignore[invalid-argument-type]
+    read_pool.read_transaction(role="app_user")  # ty: ignore[invalid-argument-type]
+    pool.as_role("app_user")  # ty: ignore[invalid-argument-type]
+    read_pool.as_role("app_user")  # ty: ignore[invalid-argument-type]
+    scoped_ro = read_pool.as_role(_app_role)
+    scoped_rw = pool.as_role(_app_role)
+    await scoped_ro.all(pg.delete(Guest).where(Guest.guest_id == 1))  # ty: ignore[invalid-argument-type]
+    await scoped_ro.json_one_or_none(pg.delete(Guest).where(Guest.guest_id == 1))  # ty: ignore[invalid-argument-type]
+    await scoped_ro.insert(g_row)  # ty: ignore[missing-attribute]
+    await scoped_ro.execute(pg.delete(Guest).where(Guest.guest_id == 1))  # ty: ignore[missing-attribute]
+    scoped_ro.transaction()  # ty: ignore[missing-attribute]
+    scoped_ro.as_role(_app_role)  # ty: ignore[missing-attribute]
+    scoped_rw.as_role(_app_role)  # ty: ignore[missing-attribute]

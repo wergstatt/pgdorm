@@ -2,6 +2,7 @@ from pgdorm.runtime._executors import RowStream
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline, ReadPipeline
 from pgdorm.runtime._pool import Pool, ReadPool
 from pgdorm.runtime._read_pool import PoolConfig
+from pgdorm.runtime._scoped import ScopedPool, ScopedReadPool
 from pgdorm.runtime._trace import (
     ExecutedStmtInfo,
     ExplainPlan,
@@ -47,6 +48,8 @@ __all__ = [
     "ReadPool",
     "ReadTransaction",
     "RowStream",
+    "ScopedPool",
+    "ScopedReadPool",
     "SqlBranch",
     "SqlBranchDelta",
     "SqlCallsite",
