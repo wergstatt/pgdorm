@@ -104,6 +104,8 @@ def make_func_expr[R = PgValue](
 
 
 def make_lit_expr[T: PgValue](value: T, *, pg_type: str | None = None) -> Expr[T]:
+    if value is None and pg_type is None:
+        return Expr(RustExpr.null(), pg_type=None, is_null_lit=True)
     ty = pg_type or _infer_scalar_pg_type(value)
     return Expr(RustExpr.param(value, ty), pg_type=ty, is_null_lit=value is None)
 

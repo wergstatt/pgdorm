@@ -85,6 +85,9 @@ def _validate_type_table_args(
     classdict: Mapping[str, object],
     schema: str | None,
     kwargs: Mapping[str, object],
+    *,
+    abstract: bool,
+    codes: Mapping[int | str, str] | None,
 ) -> None:
     if "name" in kwargs:
         raise SchemaLintError(
@@ -96,14 +99,22 @@ def _validate_type_table_args(
             f"TypeTable {cls_name!r}: `enum=` is no longer accepted; "
             "TypeTable subclasses IntEnum directly — declare members on the class body."
         )
-    validate_required_schema(cls_name, schema)
+    if abstract and codes is not None:
+        raise SchemaLintError(
+            f"Abstract TypeTable {cls_name!r} cannot specify `codes=` "
+            "(abstract TypeTables define no members)."
+        )
+    if not abstract:
+        validate_required_schema(cls_name, schema)
     validate_reserved_schema(cls_name, schema, module=module_name)
     own_anns = extract_class_annotations(classdict)
     if own_anns:
         bad = ", ".join(sorted(own_anns))
         raise SchemaLintError(
             f"TypeTable {cls_name!r} cannot declare additional columns ({bad}); "
-            "every TypeTable has strictly (<table_name>_id, code)."
+            "every TypeTable has strictly (<table_name>_id, code). Derive extra metadata via "
+            "Python `@property` methods on the IntEnum subclass (use `code_fn=` for custom "
+            "code casing) or model stateful attributes in a separate pg.Table."
         )
 
 
@@ -139,7 +150,9 @@ def _init_type_table_class(
         owner=cls,
         spec=_FieldSpec(unique=True),
     )
+    cls.__pg_abstract__ = False
     cls.__pg_schema__, cls.__pg_table__ = schema, table_name
+    cls.__pg_code_fn__ = staticmethod(code_fn) if code_fn is not None else None
     cls.__pg_type_enum__, cls.__pg_type_seeds__ = cls, seeds
     cls.__pg_code_map__ = frozendict(seeds)
     cls.__pg_pk_col__, cls.__pg_code_col__ = pk_col, code_col
@@ -181,6 +194,36 @@ class _TypeTableCodeDescriptor:
         return owner.__pg_code_col__
 
 
+def _resolve_inherited_type_table_defaults(
+    bases: tuple[type, ...],
+    schema: str | None,
+    code_fn: Callable[[IntEnum], str] | None,
+) -> tuple[str | None, Callable[[IntEnum], str] | None]:
+    abstract_bases = [
+        anc
+        for base in bases
+        for anc in base.__mro__
+        if getattr(anc, "__pg_abstract__", False) and getattr(anc, "__pg_is_type_table__", False)
+    ]
+    resolved_schema = (
+        schema
+        if schema is not None
+        else next(
+            (s for b in abstract_bases if (s := getattr(b, "__pg_schema__", None)) is not None),
+            None,
+        )
+    )
+    resolved_code_fn = (
+        code_fn
+        if code_fn is not None
+        else next(
+            (fn for b in abstract_bases if (fn := getattr(b, "__pg_code_fn__", None)) is not None),
+            None,
+        )
+    )
+    return resolved_schema, resolved_code_fn
+
+
 class TypeTableMeta(EnumType):
     # typing-boundary: EnumType __new__ accepts _EnumDict namespace and arbitrary class kwargs
     def __new__(
@@ -192,19 +235,44 @@ class TypeTableMeta(EnumType):
         schema: str | None = None,
         codes: Mapping[int | str, str] | None = None,
         code_fn: Callable[[IntEnum], str] | None = None,
+        abstract: bool = False,
         **kwargs: Any,  # typing-boundary: cooperative EnumType keyword arguments
     ) -> TypeTableMeta:
-        is_concrete = any(
-            getattr(b, "__name__", "") == "TypeTable" and b.__module__ == __name__ for b in bases
+        is_type_table_sub = any(
+            getattr(b, "__pg_is_type_table__", False) and issubclass(b, IntEnum) for b in bases
         )
-        if is_concrete:
+        resolved_schema, resolved_code_fn = (
+            _resolve_inherited_type_table_defaults(bases, schema, code_fn)
+            if is_type_table_sub
+            else (schema, code_fn)
+        )
+        if is_type_table_sub:
             _validate_type_table_args(
-                cls_name, classdict.get("__module__"), dict(classdict), schema, kwargs
+                cls_name,
+                classdict.get("__module__"),
+                dict(classdict),
+                resolved_schema,
+                kwargs,
+                abstract=abstract,
+                codes=codes,
             )
         cls = super().__new__(mcs, cls_name, bases, classdict, **kwargs)
-        if is_concrete:
+        if is_type_table_sub:
             assert issubclass(cls, TypeTable)
-            _init_type_table_class(cls, schema=schema, codes=codes, code_fn=code_fn)
+            if abstract:
+                if list(cls):
+                    raise SchemaLintError(
+                        f"Abstract TypeTable {cls_name!r} cannot define enum members."
+                    )
+                cls.__pg_abstract__ = True
+                cls.__pg_schema__ = resolved_schema
+                cls.__pg_code_fn__ = (
+                    staticmethod(resolved_code_fn) if resolved_code_fn is not None else None
+                )
+            else:
+                _init_type_table_class(
+                    cls, schema=resolved_schema, codes=codes, code_fn=resolved_code_fn
+                )
         return cls
 
 
@@ -217,6 +285,7 @@ class _TypeTableBase:
     __name__: ClassVar[str]
     __qualname__: ClassVar[str]
     __pg_schema__: ClassVar[str | None] = None
+    __pg_code_fn__: ClassVar[staticmethod[[IntEnum], str] | None] = None
     __pg_table__: ClassVar[str] = ""
     __pg_temp_mode__: ClassVar[OnCommit | None] = None
     __pg_abstract__: ClassVar[bool] = False

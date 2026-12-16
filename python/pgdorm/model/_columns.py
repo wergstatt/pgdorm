@@ -13,6 +13,7 @@ from pgdorm.model._expr import (
     ExprArg,
     ExprBase,
     _ExprOpsMixin,
+    _raise_missing_expr_attr,
     _validate_expr_alias,
 )
 from pgdorm.model._expr_ops import (
@@ -51,6 +52,7 @@ class ColBase:
         "generated",
         "identity",
         "indexed",
+        "is_public_id",
         "max_length",
         "name",
         "nullable",
@@ -97,7 +99,7 @@ class ColBase:
             spec.partition_key,
             spec.identity,
         )
-        self.unique, self.indexed = spec.unique, spec.index
+        self.unique, self.indexed, self.is_public_id = spec.unique, spec.index, spec.is_public_id
         self.nulls_not_distinct = spec.nulls is UniqueNulls.NOT_DISTINCT
         self.server_managed, self.secret, self.stamp = spec.server_managed, spec.secret, spec.stamp
         self.default, self.default_factory = spec.default, spec.default_factory
@@ -204,6 +206,9 @@ class ColBase:
     def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
         return self._order_spec(descending=True, nulls_first=nulls_first, nulls_last=nulls_last)
 
+    def __getattr__(self, name: Never) -> Never:
+        _raise_missing_expr_attr(type(self).__name__, name)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Assign[OwnerT = Never]:
@@ -216,12 +221,14 @@ class Assign[OwnerT = Never]:
         raise NotImplementedError  # pragma: no cover
 
 
-_RANGE_ELEM_PG_TYPE: frozendict[str, str] = frozendict(
+_RANGE_ELEM_PG_TYPE: frozendict[str, RustPgType] = frozendict(
     {
-        "INT4RANGE": "INTEGER",
-        "INT8RANGE": "BIGINT",
-        "TSTZRANGE": "TIMESTAMPTZ",
-        "DATERANGE": "DATE",
+        "INT4RANGE": RustPgType.parse("int4"),
+        "INT8RANGE": RustPgType.parse("int8"),
+        "NUMRANGE": RustPgType.parse("numeric"),
+        "TSRANGE": RustPgType.parse("timestamp"),
+        "TSTZRANGE": RustPgType.parse("timestamptz"),
+        "DATERANGE": RustPgType.parse("date"),
     }
 )
 
@@ -265,11 +272,11 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         return Expr(RustExpr.binary(self._rust_col(), "&&", self._rhs_rust(other)))
 
     def contains(self, other: ExprArg) -> Expr[bool]:
-        elem_pg = _RANGE_ELEM_PG_TYPE.get(self.pg_type.upper())
+        elem_pg = _RANGE_ELEM_PG_TYPE.get(self.pg_type.removeprefix("custom:").upper())
         if elem_pg is not None and not isinstance(
             other, (ParamRefBase, ExprBase, _ToRustValue, Range)
         ):
-            rhs = RustExpr.param(self._bind_value(other), elem_pg)
+            rhs = RustExpr.param(other, elem_pg)
         else:
             rhs = self._rhs_rust(other)
         return Expr(RustExpr.binary(self._rust_col(), "@>", rhs))

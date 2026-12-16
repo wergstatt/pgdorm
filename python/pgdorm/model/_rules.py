@@ -229,11 +229,55 @@ def _register_table_in_schema_set(
             by_index_key[ikey] = (tbl, details)
 
 
+def _collect_table_id_columns(
+    tbl: SchemaTableCls,
+    pk_owners: dict[str, SchemaTableCls],
+    unreferenced: list[tuple[SchemaTableCls, str]],
+) -> None:
+    fk_cols = {col for rfk in tbl.__pg_resolved_fks__ for col in rfk.columns}
+    for col in tbl.__pg_columns__.values():
+        if not col.name.endswith("_id"):
+            continue
+        if col.primary_key:
+            pk_owners[col.name] = tbl
+        elif (
+            col.fk is None
+            and col.self_fk is None
+            and col.name not in fk_cols
+            and not col.is_public_id
+        ):
+            unreferenced.append((tbl, col.name))
+
+
+def _validate_unreferenced_id_columns(permanent_tables: Sequence[SchemaTableCls]) -> None:
+    pk_owners: dict[str, SchemaTableCls] = {}
+    unreferenced: list[tuple[SchemaTableCls, str]] = []
+    for tbl in permanent_tables:
+        _collect_table_id_columns(tbl, pk_owners, unreferenced)
+
+    seen_unreferenced: dict[str, SchemaTableCls] = {}
+    for tbl, col_name in unreferenced:
+        if (pk_owner := pk_owners.get(col_name)) is not None:
+            raise SchemaLintError(
+                f"{tbl.__name__}.{col_name}: unreferenced `*_id` column matches primary key "
+                f"{pk_owner.__name__}.{col_name}; declare an explicit "
+                f"`pg.fk({pk_owner.__name__}, on_delete=...)` instead."
+            )
+        if (prev := seen_unreferenced.get(col_name)) is not None:
+            raise SchemaLintError(
+                f"Unreferenced `*_id` column {col_name!r} repeats across permanent tables "
+                f"{prev.__name__} and {tbl.__name__}; normalize it into a parent table and "
+                "reference it with `pg.fk(...)`."
+            )
+        seen_unreferenced[col_name] = tbl
+
+
 def validate_schema_set(tables: Sequence[SchemaTableCls]) -> None:
-    """Validate a set of tables for duplicate physical tables or schema-wide indexes."""
+    """Validate a set of tables for duplicate physical tables, indexes, or unreferenced `*_id`."""
     seen_classes: set[int] = set()
     by_table_key: dict[tuple[str | None, bytes], SchemaTableCls] = {}
     by_index_key: dict[tuple[str | None, str], tuple[SchemaTableCls, str]] = {}
+    permanent_tables: list[SchemaTableCls] = []
 
     for raw_tbl in tables:
         if raw_tbl.__pg_abstract__:
@@ -244,3 +288,6 @@ def validate_schema_set(tables: Sequence[SchemaTableCls]) -> None:
             continue
         seen_classes.add(id(tbl))
         _register_table_in_schema_set(tbl, by_table_key, by_index_key)
+        if not tbl.__pg_read_only__ and tbl.__pg_temp_mode__ is None:
+            permanent_tables.append(tbl)
+    _validate_unreferenced_id_columns(permanent_tables)

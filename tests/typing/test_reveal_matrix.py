@@ -12,6 +12,7 @@ from tests.test_support.dorm import (
     BookingGuest,
     BookingStatusType,
     CleaningTask,
+    DoorEvent,
     Dormitory,
     Guest,
     LoyaltyTierType,
@@ -49,6 +50,16 @@ def check_positive_type_reveals(
     # Expressions, named params, and type-checked Col.to(...)
     pred = Guest.guest_id == 1
     assert_type(pred, pg.Expr[bool])
+    assert_type(DoorEvent.granted & pred, pg.Expr[bool])
+    assert_type(pred & DoorEvent.granted, pg.Expr[bool])
+    assert_type(DoorEvent.granted | pred, pg.Expr[bool])
+    assert_type(pred | DoorEvent.granted, pg.Expr[bool])
+    assert_type(Guest.reinforced_floor & Guest.extra_peanuts, pg.Expr[bool])
+    assert_type(Guest.reinforced_floor | Guest.extra_peanuts, pg.Expr[bool])
+    assert_type(~DoorEvent.granted, pg.Expr[bool])
+    assert_type(pg.and_(DoorEvent.granted, pred), pg.Expr[bool])
+    assert_type(pg.or_(DoorEvent.granted, Guest.reinforced_floor), pg.Expr[bool])
+    assert_type(pg.Range(date(2026, 3, 1), date(2026, 3, 5)), pg.Range[date])
 
     p_gid = pg.param("gid", int)
     assert_type(p_gid, pgt.ParamRef[int])

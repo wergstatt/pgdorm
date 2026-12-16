@@ -1,0 +1,42 @@
+"""Shared abstract `TypeTable` fixtures for unit and typing tests."""
+
+from enum import IntEnum
+
+import pgdorm as pg
+
+
+def upper_code(member: IntEnum) -> str:
+    return member.name.upper()
+
+
+def kebab_code(member: IntEnum) -> str:
+    return member.name.lower().replace("_", "-")
+
+
+class AbstractSchemaTypeBase(pg.TypeTable, schema="core", abstract=True):
+    @property
+    def display_label(self) -> str:
+        return self.name.replace("_", " ").title()
+
+
+class AbstractUpperTypeBase(AbstractSchemaTypeBase, code_fn=upper_code, abstract=True):
+    pass
+
+
+class AbstractBareTypeBase(pg.TypeTable, abstract=True):
+    pass
+
+
+class InheritedLookupType(AbstractUpperTypeBase):
+    FRONT_DESK = 1
+    NIGHT_AUDIT = 2
+
+
+class OverriddenLookupType(AbstractUpperTypeBase, schema="ops", code_fn=kebab_code):
+    LOW_PRIORITY = 1
+    HIGH_PRIORITY = 2
+
+
+class BareChildType(AbstractBareTypeBase, schema="desk"):
+    STANDARD = 1
+    EXPRESS = 2

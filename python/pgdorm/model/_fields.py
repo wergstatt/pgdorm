@@ -169,6 +169,12 @@ def partition_key(
 def _resolve_fk_target(
     target: ColBase | TableRef,
 ) -> tuple[str | None, str, str, TableRef | None, bool, str]:
+    if isinstance(target, str):
+        raise SchemaLintError(
+            f"pg.fk({target!r}): string foreign-key targets are forbidden; pass a Table class "
+            "or Col descriptor directly (use pg.self_fk(...) for self-references, or a bridge "
+            "table for mutual cross-schema links)."
+        )
     if isinstance(target, ColBase):
         owner, col_name, ref_pg_type = target.owner, target.name, target.pg_type
     else:
