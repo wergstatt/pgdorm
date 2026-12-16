@@ -422,7 +422,7 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC;
 -- → 4 rows
@@ -514,7 +514,7 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC;
 -- → 4 rows

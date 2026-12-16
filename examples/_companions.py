@@ -65,6 +65,12 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         reason="Evolved TypeTable state for advanced PostgreSQL migration demo.",
     ),
     CompanionEntry(
+        example_slug="mig_advanced_pg_evolution",
+        class_name="FrontDeskNote",
+        category=CompanionCategory.MIGRATION_STATE,
+        reason="RLS-enabled FrontDeskNote state matching the applied policy migration.",
+    ),
+    CompanionEntry(
         example_slug="mig_backfills_expand_contract",
         class_name="Guest",
         category=CompanionCategory.MIGRATION_STATE,

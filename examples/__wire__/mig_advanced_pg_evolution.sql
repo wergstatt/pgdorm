@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `mig_advanced_pg_evolution`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 62
+-- round trips: 66
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -68,8 +68,8 @@ CREATE TEMP TABLE _pgdorm_canon_2 (
   amenities TEXT[] NOT NULL,
   out_of_service BOOLEAN NOT NULL DEFAULT false,
 
-  CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8),
-  CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500)
+  CONSTRAINT ck__room__max_guests_between_1_and_8__pudrvr CHECK (max_guests BETWEEN 1 AND 8),
+  CONSTRAINT ck__room__max_weight_kg_500__zbetsi CHECK (max_weight_kg >= 500)
 ) ON COMMIT DROP
 -- [5]
 CREATE TEMP TABLE _pgdorm_canon_3 (
@@ -156,13 +156,13 @@ CREATE TABLE IF NOT EXISTS core.region (
   name TEXT NOT NULL,
   parent_region_id BIGINT,
 
-  CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
-  CONSTRAINT uq_mkyshoqo UNIQUE (code),
-  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
+  CONSTRAINT pk__region__rjsydu PRIMARY KEY (region_id),
+  CONSTRAINT uq__region__code__mkysho UNIQUE (code),
+  CONSTRAINT fk__region__parent_region_id__region__czwvpl FOREIGN KEY (parent_region_id)
     REFERENCES core.region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
 )
 -- [9]
-CREATE INDEX IF NOT EXISTS ix_oplurktf
+CREATE INDEX IF NOT EXISTS ix__region__parent_region_id__oplurk
   ON core.region (parent_region_id)
   WHERE parent_region_id IS NOT NULL
 -- [10]
@@ -170,8 +170,8 @@ CREATE TABLE IF NOT EXISTS core.room_category_type (
   room_category_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_isqnmxfy PRIMARY KEY (room_category_type_id),
-  CONSTRAINT uq_wzwrddnw UNIQUE (code)
+  CONSTRAINT pk__room_category_type__isqnmx PRIMARY KEY (room_category_type_id),
+  CONSTRAINT uq__room_category_type__code__wzwrdd UNIQUE (code)
 )
 -- [11] → 4 affected
 INSERT INTO core.room_category_type (room_category_type_id, code)
@@ -182,8 +182,8 @@ CREATE TABLE IF NOT EXISTS core.species_type (
   species_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_vjlybvfa PRIMARY KEY (species_type_id),
-  CONSTRAINT uq_gctslywg UNIQUE (code)
+  CONSTRAINT pk__species_type__vjlybv PRIMARY KEY (species_type_id),
+  CONSTRAINT uq__species_type__code__gctsly UNIQUE (code)
 )
 -- [13] → 4 affected
 INSERT INTO core.species_type (species_type_id, code)
@@ -203,13 +203,13 @@ CREATE TABLE IF NOT EXISTS core.dormitory (
   city_tax NUMERIC(10,2) NOT NULL DEFAULT 2.50,
   opened_on DATE NOT NULL,
 
-  CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id),
-  CONSTRAINT uq_ivjxbpoj UNIQUE (code),
-  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id)
+  CONSTRAINT pk__dormitory__urpuwo PRIMARY KEY (dormitory_id),
+  CONSTRAINT uq__dormitory__code__ivjxbp UNIQUE (code),
+  CONSTRAINT fk__dormitory__region_id__region__hemmic FOREIGN KEY (region_id)
     REFERENCES core.region (region_id) ON DELETE SET NULL
 )
 -- [15]
-CREATE INDEX IF NOT EXISTS ix_injmsxfq
+CREATE INDEX IF NOT EXISTS ix__dormitory__region_id__injmsx
   ON core.dormitory (region_id)
   WHERE region_id IS NOT NULL
 -- [16]
@@ -224,21 +224,21 @@ CREATE TABLE IF NOT EXISTS ops.room (
   amenities TEXT[] NOT NULL,
   out_of_service BOOLEAN NOT NULL DEFAULT false,
 
-  CONSTRAINT pk_firfkjph PRIMARY KEY (room_id),
-  CONSTRAINT uq_shlxfdur UNIQUE (dormitory_id, number),
-  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id)
-    REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id)
+  CONSTRAINT pk__room__firfkj PRIMARY KEY (room_id),
+  CONSTRAINT uq__room__dormitory_id__number__shlxfd UNIQUE (dormitory_id, number),
+  CONSTRAINT fk__room__dormitory_id__dormitory__jwckua FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8),
-  CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500)
+  CONSTRAINT fk__room__room_category_type_id__room_category_type__bychcy FOREIGN KEY (room_category_type_id)
+    REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT,
+  CONSTRAINT ck__room__max_guests_between_1_and_8__pudrvr CHECK (max_guests BETWEEN 1 AND 8),
+  CONSTRAINT ck__room__max_weight_kg_500__zbetsi CHECK (max_weight_kg >= 500)
 )
 -- [17]
-CREATE INDEX IF NOT EXISTS ix_cgjpzwul
+CREATE INDEX IF NOT EXISTS ix__room__dormitory_id__room_category_type_id__cgjpzw
   ON ops.room (dormitory_id, room_category_type_id)
   WHERE out_of_service IS FALSE
 -- [18]
-CREATE INDEX IF NOT EXISTS ix_hmmggazq
+CREATE INDEX IF NOT EXISTS ix__room__room_category_type_id__hmmgga
   ON ops.room (room_category_type_id)
 -- [19]
 CREATE TABLE IF NOT EXISTS ops.front_desk_note (
@@ -247,17 +247,17 @@ CREATE TABLE IF NOT EXISTS ops.front_desk_note (
   room_id BIGINT,
   message TEXT NOT NULL,
 
-  CONSTRAINT pk_tqjhzfev PRIMARY KEY (front_desk_note_id),
-  CONSTRAINT fk_nxfxutbe FOREIGN KEY (dormitory_id)
+  CONSTRAINT pk__front_desk_note__tqjhzf PRIMARY KEY (front_desk_note_id),
+  CONSTRAINT fk__front_desk_note__dormitory_id__dormitory__nxfxut FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_vaarujcd FOREIGN KEY (room_id)
+  CONSTRAINT fk__front_desk_note__room_id__room__vaaruj FOREIGN KEY (room_id)
     REFERENCES ops.room (room_id) ON DELETE SET NULL
 )
 -- [20]
-CREATE INDEX IF NOT EXISTS ix_bjarnyne
+CREATE INDEX IF NOT EXISTS ix__front_desk_note__dormitory_id__room_id__bjarny
   ON ops.front_desk_note (dormitory_id, room_id)
 -- [21]
-CREATE INDEX IF NOT EXISTS ix_mapetmqh
+CREATE INDEX IF NOT EXISTS ix__front_desk_note__room_id__mapetm
   ON ops.front_desk_note (room_id)
   WHERE room_id IS NOT NULL
 -- [22]
@@ -273,23 +273,23 @@ CREATE TABLE IF NOT EXISTS security.door_event (
   tariff_eur NUMERIC(10,2) NOT NULL,
   tags TEXT[] NOT NULL,
 
-  CONSTRAINT pk_ptfkqscu PRIMARY KEY (door_event_id, scanned_at),
-  CONSTRAINT fk_hiuktnzy FOREIGN KEY (dormitory_id)
+  CONSTRAINT pk__door_event__door_event_id__scanned_at__ptfkqs PRIMARY KEY (door_event_id, scanned_at),
+  CONSTRAINT fk__door_event__dormitory_id__dormitory__hiuktn FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_orwehxtt FOREIGN KEY (species_type_id)
-    REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_ydtfoiww FOREIGN KEY (room_id)
-    REFERENCES ops.room (room_id) ON DELETE RESTRICT
+  CONSTRAINT fk__door_event__room_id__room__ydtfoi FOREIGN KEY (room_id)
+    REFERENCES ops.room (room_id) ON DELETE RESTRICT,
+  CONSTRAINT fk__door_event__species_type_id__species_type__orwehx FOREIGN KEY (species_type_id)
+    REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT
 ) PARTITION BY RANGE (scanned_at)
 -- [23]
-CREATE INDEX IF NOT EXISTS ix_gqpwlohi
-  ON security.door_event (room_id)
--- [24]
-CREATE INDEX IF NOT EXISTS ix_sjxhenuf
-  ON security.door_event (species_type_id)
--- [25]
-CREATE INDEX IF NOT EXISTS ix_vvlsihzt
+CREATE INDEX IF NOT EXISTS ix__door_event__dormitory_id__vvlsih
   ON security.door_event (dormitory_id)
+-- [24]
+CREATE INDEX IF NOT EXISTS ix__door_event__room_id__gqpwlo
+  ON security.door_event (room_id)
+-- [25]
+CREATE INDEX IF NOT EXISTS ix__door_event__species_type_id__sjxhen
+  ON security.door_event (species_type_id)
 -- [26] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
@@ -477,11 +477,11 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
@@ -560,11 +560,11 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
@@ -618,8 +618,8 @@ CREATE TEMP TABLE _pgdorm_canon_2 (
   amenities TEXT[] NOT NULL,
   out_of_service BOOLEAN NOT NULL DEFAULT false,
 
-  CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8),
-  CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500)
+  CONSTRAINT ck__room__max_guests_between_1_and_8__pudrvr CHECK (max_guests BETWEEN 1 AND 8),
+  CONSTRAINT ck__room__max_weight_kg_500__zbetsi CHECK (max_weight_kg >= 500)
 ) ON COMMIT DROP
 -- [5]
 CREATE TEMP TABLE _pgdorm_canon_3 (
@@ -726,11 +726,11 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
@@ -852,11 +852,11 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 5 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
@@ -1388,11 +1388,11 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 5 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
@@ -1411,27 +1411,110 @@ WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = A
 ORDER BY conname ASC
 
 -- flush 55 · 1 RTT
+-- [1]
+BEGIN
+-- [2]
+CREATE TEMP TABLE _pgdorm_canon_0 (
+  front_desk_note_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  dormitory_id BIGINT NOT NULL,
+  room_id BIGINT,
+  message TEXT NOT NULL
+) ON COMMIT DROP
+-- [3]
+CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_1
+  ON pg_temp._pgdorm_canon_0 (room_id)
+  WHERE room_id IS NOT NULL
+-- [4] → 4 rows
+SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
+FROM pg_catalog.pg_attribute
+JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2
+-- [5]
+SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
+FROM pg_catalog.pg_attrdef
+JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1)
+-- [6]
+SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
+FROM pg_catalog.pg_constraint
+JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2
+-- [7] → 1 row
+SELECT pg_class.relname, idx_cls.relname, pg_index.indkey, pg_index.indnkeyatts, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_catalog.pg_get_indexdef(pg_index.indexrelid)
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class ON pg_index.indrelid = pg_class.oid
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1)
+-- [8]
+COMMIT
+
+-- flush 56 · 1 RTT
+-- [1]
+BEGIN
+-- [2] → 3 rows
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+-- [3] → 7 rows
+SELECT pg_namespace.nspname, pg_class.relname
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+
+-- flush 57 · 1 RTT
+-- [1]
+CREATE SCHEMA IF NOT EXISTS desk
+-- [2]
+CREATE TABLE IF NOT EXISTS desk.rate (
+  rate_id BIGINT NOT NULL,
+  dormitory_id BIGINT NOT NULL,
+  room_category_type_id INTEGER NOT NULL,
+  valid_during DATERANGE NOT NULL,
+  nightly_price NUMERIC(10,2) NOT NULL
+)
+-- [3]
+CREATE TEMP TABLE front_desk_note (
+  front_desk_note_id BIGINT NOT NULL,
+  dormitory_id BIGINT NOT NULL,
+  room_id BIGINT,
+  message TEXT NOT NULL
+) ON COMMIT DROP
+-- [4]
+CREATE POLICY front_desk_note_dorm_iso ON pg_temp.front_desk_note USING (cast(dormitory_id AS TEXT) = current_setting('app.dormitory_id', TRUE))
+-- [5] → 1 row
+SELECT pg_policy.polname, pg_catalog.pg_get_expr(pg_policy.polqual, pg_policy.polrelid), pg_catalog.pg_get_expr(pg_policy.polwithcheck, pg_policy.polrelid)
+FROM pg_catalog.pg_policy
+JOIN pg_catalog.pg_class ON pg_policy.polrelid = pg_class.oid
+WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = $1
+-- [6]
+DROP TABLE IF EXISTS pg_temp.front_desk_note
+
+-- flush 58 · 1 RTT
+-- [1]
+ROLLBACK
+
+-- flush 59 · 1 RTT
 -- [1] → 2 rows
 SELECT migration_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_id ASC
 
--- flush 56 · 1 RTT
+-- flush 60 · 1 RTT
 -- [1] → 7 rows
 SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 
--- flush 57 · 1 RTT
+-- flush 61 · 1 RTT
 -- [1] → 9 rows
 SELECT conname, conrelid, confrelid
 FROM pg_catalog.pg_constraint
 WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
 ORDER BY conname ASC
 
--- flush 58 · 1 RTT
+-- flush 62 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration
 SET
@@ -1447,7 +1530,7 @@ RETURNING migration_id, target_schema, version, parent_version, title, migration
 INSERT INTO _pgdorm.migration_event (migration_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration', 'migration_id')), $1, $2, $3, $4)
 
--- flush 59 · 1 RTT
+-- flush 63 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1466,19 +1549,19 @@ CREATE TABLE IF NOT EXISTS desk.rate (
   valid_during DATERANGE NOT NULL,
   nightly_price NUMERIC(10,2) NOT NULL,
 
-  CONSTRAINT pk_kxdoprrl PRIMARY KEY (rate_id),
-  CONSTRAINT tu_wvgwespn UNIQUE (dormitory_id, room_category_type_id, valid_during WITHOUT OVERLAPS),
-  CONSTRAINT fk_btvqvwgh FOREIGN KEY (dormitory_id)
+  CONSTRAINT pk__rate__kxdopr PRIMARY KEY (rate_id),
+  CONSTRAINT tu__rate__dormitory_id__room_category_type_id__valid_d___wvgwes UNIQUE (dormitory_id, room_category_type_id, valid_during WITHOUT OVERLAPS),
+  CONSTRAINT fk__rate__dormitory_id__dormitory__btvqvw FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_etpolqpn FOREIGN KEY (room_category_type_id)
+  CONSTRAINT fk__rate__room_category_type_id__room_category_type__etpolq FOREIGN KEY (room_category_type_id)
     REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT
 )
 -- [7]
-CREATE INDEX IF NOT EXISTS ix_miunbiwb
-  ON desk.rate (room_category_type_id)
--- [8]
-CREATE INDEX IF NOT EXISTS ix_peqsrvxp
+CREATE INDEX IF NOT EXISTS ix__rate__dormitory_id__peqsrv
   ON desk.rate (dormitory_id)
+-- [8]
+CREATE INDEX IF NOT EXISTS ix__rate__room_category_type_id__miunbi
+  ON desk.rate (room_category_type_id)
 -- [9] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
@@ -1506,7 +1589,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- [17]
 COMMIT
 
--- flush 60 · 1 RTT
+-- flush 64 · 1 RTT
 -- [1] → 4 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -1527,7 +1610,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 61 · 1 RTT
+-- flush 65 · 1 RTT
 -- [1] → 47 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
 FROM pg_catalog.pg_attribute
@@ -1564,15 +1647,15 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 5 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 62 · 1 RTT
+-- flush 66 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration
 SET

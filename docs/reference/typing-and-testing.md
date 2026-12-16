@@ -830,7 +830,7 @@ All discrete ORM choices live under `pg.enums` (`pgdorm.enums`) and are re-expor
 import pgdorm.enums as enums  # noqa: PLR0402
 ```
 
-Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · +18 more
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · +19 more
 <!-- /dorm:sig -->
 
 Submodule namespace exposing all strict ORM `StrEnum` option types (`pg.enums.OnDelete.CASCADE`, `pg.enums.PoolMode.TRANSACTION`, `pg.enums.IsolationLevel.SERIALIZABLE`, etc.).

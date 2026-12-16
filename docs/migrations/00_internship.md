@@ -60,7 +60,7 @@ async def first_table(pool: pg.Pool) -> None:
         print(f"  {(step.sql or step.description).splitlines()[0].split(' (')[0]}")
     # =>   CREATE SCHEMA IF NOT EXISTS core
     # =>   CREATE TABLE IF NOT EXISTS core.region
-    # =>   CREATE INDEX IF NOT EXISTS ix_oplurktf
+    # =>   CREATE INDEX IF NOT EXISTS ix__region__parent_region_id__oplurk
     rec = await pgm.sync_schema(pool, tables, title=title)
     assert rec is not None
     replan = await pgm.plan_migration(pool, tables)
@@ -303,12 +303,12 @@ CREATE TABLE IF NOT EXISTS core.region (
   name TEXT NOT NULL,
   parent_region_id BIGINT,
 
-  CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
-  CONSTRAINT uq_mkyshoqo UNIQUE (code),
-  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
+  CONSTRAINT pk__region__rjsydu PRIMARY KEY (region_id),
+  CONSTRAINT uq__region__code__mkysho UNIQUE (code),
+  CONSTRAINT fk__region__parent_region_id__region__czwvpl FOREIGN KEY (parent_region_id)
     REFERENCES core.region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
 );
-CREATE INDEX IF NOT EXISTS ix_oplurktf
+CREATE INDEX IF NOT EXISTS ix__region__parent_region_id__oplurk
   ON core.region (parent_region_id)
   WHERE parent_region_id IS NOT NULL;
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)

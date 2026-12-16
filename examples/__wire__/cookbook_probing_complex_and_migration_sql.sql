@@ -190,23 +190,23 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 -- [11] → 5 rows
-SELECT booking_status_type_id, code
+SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
 -- [12] → 3 rows
-SELECT booking_channel_type_id, code
+SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
@@ -442,22 +442,22 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 -- [11] → 5 rows
-SELECT booking_status_type_id, code
+SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
 -- [12] → 3 rows
-SELECT booking_channel_type_id, code
+SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC

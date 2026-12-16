@@ -6,3 +6,7 @@
 [api]
 
 [examples]
+"mig_advanced_pg_evolution.py" = "v0.116.0 example applies imperative RLS on FrontDeskNote without declaring Policy on the model; plan_migration now declaratively diffs RLS and policies"
+"mig_internship.py" = "v0.116.0 example asserts opaque 11-char index name ix_oplurktf replaced by readable __-delimited name ix__region__parent_region_id__oplurk"
+"patch_and_returning.py" = "v0.116.0 example asserts opaque 11-char constraint names replaced by readable __-delimited names"
+"temporal_bookings.py" = "v0.116.0 example asserts opaque 11-char temporal unique name tu_mdbeydbx replaced by readable __-delimited name tu__room_assignment__room_id__stay__mdbeyd"

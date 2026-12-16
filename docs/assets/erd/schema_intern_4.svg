@@ -165,10 +165,10 @@
       <line class="footer-line" x1="44" y1="113" x2="488" y2="113"/>
       <rect class="footer-bg" x="44" y="559" width="444" height="84"/>
       <line class="footer-line" x1="44" y1="559" x2="488" y2="559"/>
-      <text class="footer-text" x="56" y="574" dominant-baseline="central"><title>IDX ix_hlopfaiy (last_name, guest_id)</title>IDX ix_hlopfaiy (last_name, guest_id)</text>
-      <text class="footer-text" x="56" y="592" dominant-baseline="central"><title>IDX ix_qfsnvxgj (expr_c6518059)</title>IDX ix_qfsnvxgj (expr_c6518059)</text>
-      <text class="footer-text" x="56" y="610" dominant-baseline="central"><title>IDX ix_ebqgezgc (species_type_id)</title>IDX ix_ebqgezgc (species_type_id)</text>
-      <text class="footer-text" x="56" y="628" dominant-baseline="central"><title>IDX ix_zklspgrt (loyalty_tier_type_id)</title>IDX ix_zklspgrt (loyalty_tier_type_id)</text>
+      <text class="footer-text" x="56" y="574" dominant-baseline="central"><title>IDX ix__guest__last_name__guest_id__hlopfa (last_name, guest_id)</title>IDX ix__guest__last_name__guest_id__hlopfa (last_name, guest_id)</text>
+      <text class="footer-text" x="56" y="592" dominant-baseline="central"><title>IDX ix__guest__expr_c6518059__qfsnvx (expr_c6518059)</title>IDX ix__guest__expr_c6518059__qfsnvx (expr_c6518059)</text>
+      <text class="footer-text" x="56" y="610" dominant-baseline="central"><title>IDX ix__guest__species_type_id__ebqgez (species_type_id)</title>IDX ix__guest__species_type_id__ebqgez (species_type_id)</text>
+      <text class="footer-text" x="56" y="628" dominant-baseline="central"><title>IDX ix__guest__loyalty_tier_type_id__zklspg (loyalty_tier_type_id)</title>IDX ix__guest__loyalty_tier_type_id__zklspg (loyalty_tier_type_id)</text>
     </g>
     <rect class="card-focus" x="44" y="48" width="444" height="595" rx="8"/>
   </g>

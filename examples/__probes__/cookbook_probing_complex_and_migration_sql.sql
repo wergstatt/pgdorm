@@ -337,7 +337,7 @@ FROM pg_catalog.pg_depend;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:363 (_introspect_target_schemas) ══
+-- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:665 (_introspect_target_schemas) ══
 -- coverage: 7/8 branches (87.5%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -369,7 +369,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_attribute;
 
--- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:383 (_introspect_target_schemas) ══
+-- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:685 (_introspect_target_schemas) ══
 -- coverage: 2/2 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -388,7 +388,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_attrdef;
 
--- ══ query 15 · python/pgdorm/migrate/_catalog/_from_pg.py:392 (_introspect_target_schemas) ══
+-- ══ query 15 · python/pgdorm/migrate/_catalog/_from_pg.py:694 (_introspect_target_schemas) ══
 -- coverage: 6/8 branches (75.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -420,7 +420,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_constraint;
 
--- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:417 (_introspect_target_schemas) ══
+-- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:719 (_introspect_target_schemas) ══
 -- coverage: 6/6 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -452,7 +452,7 @@ FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
 JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid;
 
--- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:440 (_introspect_target_schemas) ══
+-- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:742 (_introspect_target_schemas) ══
 -- coverage: 0/2 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -471,7 +471,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_partitioned_table;
 
--- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:449 (_introspect_target_schemas) ══
+-- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:751 (_introspect_target_schemas) ══
 -- coverage: 2/2 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -492,7 +492,7 @@ SELECT ARRAY[
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid;
 
--- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:455 (_introspect_target_schemas) ══
+-- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:757 (_introspect_target_schemas) ══
 -- coverage: 0/2 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -512,35 +512,11 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_policy;
 
--- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:473 (_introspect_target_schemas) ══
+-- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:777 (_introspect_target_schemas) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
---   SELECT loyalty_tier_type_id, code
---   FROM core.loyalty_tier_type
---   ORDER BY loyalty_tier_type_id ASC
---
--- branches: none (branchless query)
---
--- shadow probe SQL: none (branches derived from PostgreSQL command result)
-
--- ══ query 21 · python/pgdorm/migrate/_catalog/_from_pg.py:473 (_introspect_target_schemas) ══
--- coverage: 0/0 branches (100.0%) · 2 execs
---
--- application SQL:
---   SELECT booking_status_type_id, code
---   FROM core.booking_status_type
---   ORDER BY booking_status_type_id ASC
---
--- branches: none (branchless query)
---
--- shadow probe SQL: none (branches derived from PostgreSQL command result)
-
--- ══ query 22 · python/pgdorm/migrate/_catalog/_from_pg.py:473 (_introspect_target_schemas) ══
--- coverage: 0/0 branches (100.0%) · 2 execs
---
--- application SQL:
---   SELECT species_type_id, code
+--   SELECT cast(species_type_id AS INTEGER), code
 --   FROM core.species_type
 --   ORDER BY species_type_id ASC
 --
@@ -548,11 +524,11 @@ FROM pg_catalog.pg_policy;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 23 · python/pgdorm/migrate/_catalog/_from_pg.py:473 (_introspect_target_schemas) ══
+-- ══ query 21 · python/pgdorm/migrate/_catalog/_from_pg.py:777 (_introspect_target_schemas) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
---   SELECT booking_channel_type_id, code
+--   SELECT cast(booking_channel_type_id AS INTEGER), code
 --   FROM core.booking_channel_type
 --   ORDER BY booking_channel_type_id ASC
 --
@@ -560,13 +536,37 @@ FROM pg_catalog.pg_policy;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 24 · python/pgdorm/migrate/_catalog/_from_pg.py:473 (_introspect_target_schemas) ══
+-- ══ query 22 · python/pgdorm/migrate/_catalog/_from_pg.py:777 (_introspect_target_schemas) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
---   SELECT room_category_type_id, code
+--   SELECT cast(loyalty_tier_type_id AS INTEGER), code
+--   FROM core.loyalty_tier_type
+--   ORDER BY loyalty_tier_type_id ASC
+--
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 23 · python/pgdorm/migrate/_catalog/_from_pg.py:777 (_introspect_target_schemas) ══
+-- coverage: 0/0 branches (100.0%) · 2 execs
+--
+-- application SQL:
+--   SELECT cast(room_category_type_id AS INTEGER), code
 --   FROM core.room_category_type
 --   ORDER BY room_category_type_id ASC
+--
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 24 · python/pgdorm/migrate/_catalog/_from_pg.py:777 (_introspect_target_schemas) ══
+-- coverage: 0/0 branches (100.0%) · 2 execs
+--
+-- application SQL:
+--   SELECT cast(booking_status_type_id AS INTEGER), code
+--   FROM core.booking_status_type
+--   ORDER BY booking_status_type_id ASC
 --
 -- branches: none (branchless query)
 --

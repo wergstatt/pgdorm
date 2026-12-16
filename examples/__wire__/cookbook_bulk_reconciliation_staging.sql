@@ -111,7 +111,7 @@ SELECT set_config($1, $2, true)
 SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) AND pg_try_advisory_xact_lock(hashtext($3)) THEN $4 ELSE $5 END AS INTEGER)
 -- [5]
 ALTER TABLE desk.reconciliation_batch
-  ALTER CONSTRAINT fk_itmiqxck ENFORCED
+  ALTER CONSTRAINT fk__reconciliation_batch__dormitory_id__dormitory__itmiqx ENFORCED
 -- [6] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)

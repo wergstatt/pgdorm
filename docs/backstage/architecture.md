@@ -93,18 +93,18 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `query`, `model`, `enums` | 1 | 0.86 |
 | `migrate` | 2 | `migrate._cli`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `model` | 1 | 0.86 |
 | `migrate._cli` | 7 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `enums`, `_pgdorm` | 1 | 0.86 |
-| `migrate._exec` | 8 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
-| `migrate._plan` | 14 | `migrate._catalog`, `migrate.enums`, `model`, `enums`, `_pgdorm` | 3 | 0.62 |
+| `migrate._exec` | 9 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
+| `migrate._plan` | 15 | `migrate._catalog`, `migrate.enums`, `model`, `enums`, `_pgdorm` | 3 | 0.62 |
 | `migrate._catalog` | 12 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.56 |
 | `migrate.enums` | 1 | `enums` | 3 | 0.25 |
-| `runtime` | 16 | `query`, `model`, `enums`, `_pgdorm` | 5 | 0.44 |
+| `runtime` | 18 | `query`, `model`, `enums`, `_pgdorm` | 5 | 0.44 |
 | `query` | 19 | `model`, `enums`, `_pgdorm` | 5 | 0.38 |
-| `model` | 26 | `enums`, `_pgdorm` | 8 | 0.20 |
+| `model` | 27 | `enums`, `_pgdorm` | 8 | 0.20 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (56), `pgdorm.enums` (50), `pgdorm.model` (50), `pgdorm.migrate._catalog` (24), `pgdorm.query` (21).
+**Most imported from other packages:** `pgdorm._pgdorm` (60), `pgdorm.enums` (56), `pgdorm.model` (55), `pgdorm.migrate._catalog` (26), `pgdorm.query` (23).
 
-**Widest importers:** `pgdorm.model` (22), `pgdorm.model._table` (14), `pgdorm.query` (13), `pgdorm.query._compile` (12), `pgdorm.runtime._pool` (12).
+**Widest importers:** `pgdorm.model` (23), `pgdorm.model._table` (14), `pgdorm.runtime._pool` (14), `pgdorm.query` (13), `pgdorm.query._compile` (12).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -204,9 +204,9 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new parameter or table debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **Parameter count:** 5 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
+- **Parameter count:** 7 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 173, `pgdorm.migrate.__all__` ≤ 98.
+- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 181, `pgdorm.migrate.__all__` ≤ 110.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
 
 <details markdown="1">
@@ -216,6 +216,8 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 | :--- | ---: |
 | `pgdorm/model/_fields.py::col` | 11 |
 | `pgdorm/model/_table.py::Table::__init_subclass__` | 10 |
+| `pgdorm/migrate/_exec/_runner.py::sync_schema` | 9 |
+| `pgdorm/migrate/_exec/_runner.py::upgrade_schema` | 9 |
 | `pgdorm/model/_fields.py::fk` | 9 |
 | `pgdorm/model/_fields.py::self_fk` | 9 |
 | `pgdorm/runtime/_pool.py::Pool::retry_transaction` | 9 |

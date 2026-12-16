@@ -139,13 +139,13 @@ CREATE TABLE IF NOT EXISTS core.region (
   name TEXT NOT NULL,
   parent_region_id BIGINT,
 
-  CONSTRAINT pk_rjsydubt PRIMARY KEY (region_id),
-  CONSTRAINT uq_mkyshoqo UNIQUE (code),
-  CONSTRAINT fk_czwvplpn FOREIGN KEY (parent_region_id)
+  CONSTRAINT pk__region__rjsydu PRIMARY KEY (region_id),
+  CONSTRAINT uq__region__code__mkysho UNIQUE (code),
+  CONSTRAINT fk__region__parent_region_id__region__czwvpl FOREIGN KEY (parent_region_id)
     REFERENCES core.region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
 )
 -- [7]
-CREATE INDEX IF NOT EXISTS ix_oplurktf
+CREATE INDEX IF NOT EXISTS ix__region__parent_region_id__oplurk
   ON core.region (parent_region_id)
   WHERE parent_region_id IS NOT NULL
 -- [8] → 1 affected
@@ -447,8 +447,8 @@ CREATE TABLE IF NOT EXISTS core.loyalty_tier_type (
   loyalty_tier_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_moawehkq PRIMARY KEY (loyalty_tier_type_id),
-  CONSTRAINT uq_jharczyy UNIQUE (code)
+  CONSTRAINT pk__loyalty_tier_type__moaweh PRIMARY KEY (loyalty_tier_type_id),
+  CONSTRAINT uq__loyalty_tier_type__code__jharcz UNIQUE (code)
 )
 -- [6] → 4 affected
 INSERT INTO core.loyalty_tier_type (loyalty_tier_type_id, code)
@@ -459,8 +459,8 @@ CREATE TABLE IF NOT EXISTS core.room_category_type (
   room_category_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_isqnmxfy PRIMARY KEY (room_category_type_id),
-  CONSTRAINT uq_wzwrddnw UNIQUE (code)
+  CONSTRAINT pk__room_category_type__isqnmx PRIMARY KEY (room_category_type_id),
+  CONSTRAINT uq__room_category_type__code__wzwrdd UNIQUE (code)
 )
 -- [8] → 4 affected
 INSERT INTO core.room_category_type (room_category_type_id, code)
@@ -471,8 +471,8 @@ CREATE TABLE IF NOT EXISTS core.species_type (
   species_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_vjlybvfa PRIMARY KEY (species_type_id),
-  CONSTRAINT uq_gctslywg UNIQUE (code)
+  CONSTRAINT pk__species_type__vjlybv PRIMARY KEY (species_type_id),
+  CONSTRAINT uq__species_type__code__gctsly UNIQUE (code)
 )
 -- [10] → 4 affected
 INSERT INTO core.species_type (species_type_id, code)
@@ -575,15 +575,15 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
@@ -676,15 +676,15 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
@@ -731,8 +731,8 @@ CREATE TEMP TABLE _pgdorm_canon_1 (
   amenities TEXT[] NOT NULL,
   out_of_service BOOLEAN NOT NULL DEFAULT false,
 
-  CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8),
-  CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500)
+  CONSTRAINT ck__room__max_guests_between_1_and_8__pudrvr CHECK (max_guests BETWEEN 1 AND 8),
+  CONSTRAINT ck__room__max_weight_kg_500__zbetsi CHECK (max_weight_kg >= 500)
 ) ON COMMIT DROP
 -- [4]
 CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_0
@@ -815,13 +815,13 @@ CREATE TABLE IF NOT EXISTS core.dormitory (
   city_tax NUMERIC(10,2) NOT NULL DEFAULT 2.50,
   opened_on DATE NOT NULL,
 
-  CONSTRAINT pk_urpuwojh PRIMARY KEY (dormitory_id),
-  CONSTRAINT uq_ivjxbpoj UNIQUE (code),
-  CONSTRAINT fk_hemmicsd FOREIGN KEY (region_id)
+  CONSTRAINT pk__dormitory__urpuwo PRIMARY KEY (dormitory_id),
+  CONSTRAINT uq__dormitory__code__ivjxbp UNIQUE (code),
+  CONSTRAINT fk__dormitory__region_id__region__hemmic FOREIGN KEY (region_id)
     REFERENCES core.region (region_id) ON DELETE SET NULL
 )
 -- [7]
-CREATE INDEX IF NOT EXISTS ix_injmsxfq
+CREATE INDEX IF NOT EXISTS ix__dormitory__region_id__injmsx
   ON core.dormitory (region_id)
   WHERE region_id IS NOT NULL
 -- [8]
@@ -836,21 +836,21 @@ CREATE TABLE IF NOT EXISTS ops.room (
   amenities TEXT[] NOT NULL,
   out_of_service BOOLEAN NOT NULL DEFAULT false,
 
-  CONSTRAINT pk_firfkjph PRIMARY KEY (room_id),
-  CONSTRAINT uq_shlxfdur UNIQUE (dormitory_id, number),
-  CONSTRAINT fk_bychcyoy FOREIGN KEY (room_category_type_id)
-    REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_jwckuaya FOREIGN KEY (dormitory_id)
+  CONSTRAINT pk__room__firfkj PRIMARY KEY (room_id),
+  CONSTRAINT uq__room__dormitory_id__number__shlxfd UNIQUE (dormitory_id, number),
+  CONSTRAINT fk__room__dormitory_id__dormitory__jwckua FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT ck_pudrvrvh CHECK (max_guests BETWEEN 1 AND 8),
-  CONSTRAINT ck_zbetsifn CHECK (max_weight_kg >= 500)
+  CONSTRAINT fk__room__room_category_type_id__room_category_type__bychcy FOREIGN KEY (room_category_type_id)
+    REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT,
+  CONSTRAINT ck__room__max_guests_between_1_and_8__pudrvr CHECK (max_guests BETWEEN 1 AND 8),
+  CONSTRAINT ck__room__max_weight_kg_500__zbetsi CHECK (max_weight_kg >= 500)
 )
 -- [9]
-CREATE INDEX IF NOT EXISTS ix_cgjpzwul
+CREATE INDEX IF NOT EXISTS ix__room__dormitory_id__room_category_type_id__cgjpzw
   ON ops.room (dormitory_id, room_category_type_id)
   WHERE out_of_service IS FALSE
 -- [10]
-CREATE INDEX IF NOT EXISTS ix_hmmggazq
+CREATE INDEX IF NOT EXISTS ix__room__room_category_type_id__hmmgga
   ON ops.room (room_category_type_id)
 -- [11] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
@@ -949,15 +949,15 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
@@ -1043,15 +1043,15 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
@@ -1094,7 +1094,7 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 ) ON COMMIT DROP
 -- [3]
-CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_2
+CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_0
   ON pg_temp._pgdorm_canon_0 USING gin ((lower(last_name)) gin_trgm_ops)
 -- [4] → 18 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
@@ -1176,26 +1176,26 @@ CREATE TABLE IF NOT EXISTS desk.guest (
   marketing_opt_in BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
 
-  CONSTRAINT pk_wseermiz PRIMARY KEY (guest_id),
-  CONSTRAINT uq_euqhjqyj UNIQUE (email),
-  CONSTRAINT uq_nrhxillz UNIQUE (public_id),
-  CONSTRAINT fk_gxlavurt FOREIGN KEY (loyalty_tier_type_id)
+  CONSTRAINT pk__guest__wseerm PRIMARY KEY (guest_id),
+  CONSTRAINT uq__guest__email__euqhjq UNIQUE (email),
+  CONSTRAINT uq__guest__public_id__nrhxil UNIQUE (public_id),
+  CONSTRAINT fk__guest__loyalty_tier_type_id__loyalty_tier_type__gxlavu FOREIGN KEY (loyalty_tier_type_id)
     REFERENCES core.loyalty_tier_type (loyalty_tier_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_tfsdyncw FOREIGN KEY (species_type_id)
+  CONSTRAINT fk__guest__species_type_id__species_type__tfsdyn FOREIGN KEY (species_type_id)
     REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT
 )
 -- [7]
-CREATE INDEX IF NOT EXISTS ix_ebqgezgc
-  ON desk.guest (species_type_id)
+CREATE INDEX IF NOT EXISTS ix__guest__expr_c6518059__qfsnvx
+  ON desk.guest USING gin ((lower(last_name)) gin_trgm_ops)
 -- [8]
-CREATE INDEX IF NOT EXISTS ix_hlopfaiy
+CREATE INDEX IF NOT EXISTS ix__guest__last_name__guest_id__hlopfa
   ON desk.guest (last_name, guest_id)
 -- [9]
-CREATE INDEX IF NOT EXISTS ix_qfsnvxgj
-  ON desk.guest USING gin ((lower(last_name)) gin_trgm_ops)
--- [10]
-CREATE INDEX IF NOT EXISTS ix_zklspgrt
+CREATE INDEX IF NOT EXISTS ix__guest__loyalty_tier_type_id__zklspg
   ON desk.guest (loyalty_tier_type_id)
+-- [10]
+CREATE INDEX IF NOT EXISTS ix__guest__species_type_id__ebqgez
+  ON desk.guest (species_type_id)
 -- [11] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
@@ -1293,15 +1293,15 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
@@ -1387,15 +1387,15 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
@@ -1484,8 +1484,8 @@ CREATE TABLE IF NOT EXISTS core.booking_channel_type (
   booking_channel_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_syomxykx PRIMARY KEY (booking_channel_type_id),
-  CONSTRAINT uq_ejhlwkrw UNIQUE (code)
+  CONSTRAINT pk__booking_channel_type__syomxy PRIMARY KEY (booking_channel_type_id),
+  CONSTRAINT uq__booking_channel_type__code__ejhlwk UNIQUE (code)
 )
 -- [6] → 3 affected
 INSERT INTO core.booking_channel_type (booking_channel_type_id, code)
@@ -1496,8 +1496,8 @@ CREATE TABLE IF NOT EXISTS core.booking_status_type (
   booking_status_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_tvoondlt PRIMARY KEY (booking_status_type_id),
-  CONSTRAINT uq_dqtlqyuy UNIQUE (code)
+  CONSTRAINT pk__booking_status_type__tvoond PRIMARY KEY (booking_status_type_id),
+  CONSTRAINT uq__booking_status_type__code__dqtlqy UNIQUE (code)
 )
 -- [8] → 5 affected
 INSERT INTO core.booking_status_type (booking_status_type_id, code)
@@ -1511,28 +1511,28 @@ CREATE TABLE IF NOT EXISTS desk.rate (
   valid_during DATERANGE NOT NULL,
   nightly_price NUMERIC(10,2) NOT NULL,
 
-  CONSTRAINT pk_kxdoprrl PRIMARY KEY (rate_id),
-  CONSTRAINT tu_wvgwespn UNIQUE (dormitory_id, room_category_type_id, valid_during WITHOUT OVERLAPS),
-  CONSTRAINT fk_btvqvwgh FOREIGN KEY (dormitory_id)
+  CONSTRAINT pk__rate__kxdopr PRIMARY KEY (rate_id),
+  CONSTRAINT tu__rate__dormitory_id__room_category_type_id__valid_d___wvgwes UNIQUE (dormitory_id, room_category_type_id, valid_during WITHOUT OVERLAPS),
+  CONSTRAINT fk__rate__dormitory_id__dormitory__btvqvw FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_etpolqpn FOREIGN KEY (room_category_type_id)
+  CONSTRAINT fk__rate__room_category_type_id__room_category_type__etpolq FOREIGN KEY (room_category_type_id)
     REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT
 )
 -- [10]
-CREATE INDEX IF NOT EXISTS ix_miunbiwb
-  ON desk.rate (room_category_type_id)
--- [11]
-CREATE INDEX IF NOT EXISTS ix_peqsrvxp
+CREATE INDEX IF NOT EXISTS ix__rate__dormitory_id__peqsrv
   ON desk.rate (dormitory_id)
+-- [11]
+CREATE INDEX IF NOT EXISTS ix__rate__room_category_type_id__miunbi
+  ON desk.rate (room_category_type_id)
 -- [12]
 CREATE TABLE IF NOT EXISTS desk.rate_plan (
   rate_plan_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   dormitory_id BIGINT NOT NULL,
   name TEXT NOT NULL,
 
-  CONSTRAINT pk_abnjqshx PRIMARY KEY (rate_plan_id),
-  CONSTRAINT uq_awnvhyfg UNIQUE (dormitory_id, rate_plan_id),
-  CONSTRAINT fk_elvzrytw FOREIGN KEY (dormitory_id)
+  CONSTRAINT pk__rate_plan__abnjqs PRIMARY KEY (rate_plan_id),
+  CONSTRAINT uq__rate_plan__dormitory_id__rate_plan_id__awnvhy UNIQUE (dormitory_id, rate_plan_id),
+  CONSTRAINT fk__rate_plan__dormitory_id__dormitory__elvzry FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE
 )
 -- [13]
@@ -1547,29 +1547,29 @@ CREATE TABLE IF NOT EXISTS desk.booking (
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
   updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
 
-  CONSTRAINT pk_pqoixbdn PRIMARY KEY (booking_id),
-  CONSTRAINT uq_jdwdrdoy UNIQUE (reference_code),
-  CONSTRAINT fk_ehvcwbxj FOREIGN KEY (booking_status_type_id)
+  CONSTRAINT pk__booking__pqoixb PRIMARY KEY (booking_id),
+  CONSTRAINT uq__booking__reference_code__jdwdrd UNIQUE (reference_code),
+  CONSTRAINT fk__booking__booking_channel_type_id__booking_channel___yvntgx FOREIGN KEY (booking_channel_type_id)
+    REFERENCES core.booking_channel_type (booking_channel_type_id) ON DELETE RESTRICT,
+  CONSTRAINT fk__booking__booking_status_type_id__booking_status_ty___ehvcwb FOREIGN KEY (booking_status_type_id)
     REFERENCES core.booking_status_type (booking_status_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_kmdrxfhm FOREIGN KEY (dormitory_id)
+  CONSTRAINT fk__booking__dormitory_id__dormitory__kmdrxf FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_txdzmfwe FOREIGN KEY (primary_guest_id)
-    REFERENCES desk.guest (guest_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_yvntgxmo FOREIGN KEY (booking_channel_type_id)
-    REFERENCES core.booking_channel_type (booking_channel_type_id) ON DELETE RESTRICT
+  CONSTRAINT fk__booking__primary_guest_id__guest__txdzmf FOREIGN KEY (primary_guest_id)
+    REFERENCES desk.guest (guest_id) ON DELETE RESTRICT
 )
 -- [14]
-CREATE INDEX IF NOT EXISTS ix_anoydxhl
-  ON desk.booking (primary_guest_id)
+CREATE INDEX IF NOT EXISTS ix__booking__booking_channel_type_id__tzapoz
+  ON desk.booking (booking_channel_type_id)
 -- [15]
-CREATE INDEX IF NOT EXISTS ix_mlojkudg
+CREATE INDEX IF NOT EXISTS ix__booking__booking_status_type_id__mlojku
   ON desk.booking (booking_status_type_id)
 -- [16]
-CREATE INDEX IF NOT EXISTS ix_tzapozhe
-  ON desk.booking (booking_channel_type_id)
--- [17]
-CREATE INDEX IF NOT EXISTS ix_ypybwupj
+CREATE INDEX IF NOT EXISTS ix__booking__dormitory_id__ypybwu
   ON desk.booking (dormitory_id)
+-- [17]
+CREATE INDEX IF NOT EXISTS ix__booking__primary_guest_id__anoydx
+  ON desk.booking (primary_guest_id)
 -- [18]
 CREATE TABLE IF NOT EXISTS desk.stay_quote (
   stay_quote_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
@@ -1578,38 +1578,38 @@ CREATE TABLE IF NOT EXISTS desk.stay_quote (
   rate_plan_id BIGINT,
   nightly_price NUMERIC(10,2) NOT NULL,
 
-  CONSTRAINT pk_bmyvcygw PRIMARY KEY (stay_quote_id),
-  CONSTRAINT fk_hrktuvvc FOREIGN KEY (dormitory_id, rate_plan_id)
-    REFERENCES desk.rate_plan (dormitory_id, rate_plan_id) ON DELETE SET NULL (rate_plan_id),
-  CONSTRAINT fk_jqmecpex FOREIGN KEY (dormitory_id)
+  CONSTRAINT pk__stay_quote__bmyvcy PRIMARY KEY (stay_quote_id),
+  CONSTRAINT fk__stay_quote__dormitory_id__dormitory__jqmecp FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_xoroudcc FOREIGN KEY (guest_id)
+  CONSTRAINT fk__stay_quote__dormitory_id__rate_plan_id__rate_plan__hrktuv FOREIGN KEY (dormitory_id, rate_plan_id)
+    REFERENCES desk.rate_plan (dormitory_id, rate_plan_id) ON DELETE SET NULL (rate_plan_id),
+  CONSTRAINT fk__stay_quote__guest_id__guest__xoroud FOREIGN KEY (guest_id)
     REFERENCES desk.guest (guest_id) ON DELETE CASCADE
 )
 -- [19]
-CREATE INDEX IF NOT EXISTS ix_lokjjkid
+CREATE INDEX IF NOT EXISTS ix__stay_quote__dormitory_id__rate_plan_id__lokjjk
   ON desk.stay_quote (dormitory_id, rate_plan_id)
 -- [20]
-CREATE INDEX IF NOT EXISTS ix_tfcotxaw
-  ON desk.stay_quote (guest_id)
--- [21]
-CREATE INDEX IF NOT EXISTS ix_ydtaiehl
+CREATE INDEX IF NOT EXISTS ix__stay_quote__dormitory_id__ydtaie
   ON desk.stay_quote (dormitory_id)
+-- [21]
+CREATE INDEX IF NOT EXISTS ix__stay_quote__guest_id__tfcotx
+  ON desk.stay_quote (guest_id)
 -- [22]
 CREATE TABLE IF NOT EXISTS desk.booking_guest (
   booking_guest_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   booking_id BIGINT NOT NULL,
   guest_id BIGINT NOT NULL,
 
-  CONSTRAINT pk_hpkocowq PRIMARY KEY (booking_guest_id),
-  CONSTRAINT uq_shpxujmv UNIQUE (booking_id, guest_id),
-  CONSTRAINT fk_kmscejts FOREIGN KEY (guest_id)
-    REFERENCES desk.guest (guest_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_owzaamxo FOREIGN KEY (booking_id)
-    REFERENCES desk.booking (booking_id) ON DELETE CASCADE
+  CONSTRAINT pk__booking_guest__hpkoco PRIMARY KEY (booking_guest_id),
+  CONSTRAINT uq__booking_guest__booking_id__guest_id__shpxuj UNIQUE (booking_id, guest_id),
+  CONSTRAINT fk__booking_guest__booking_id__booking__owzaam FOREIGN KEY (booking_id)
+    REFERENCES desk.booking (booking_id) ON DELETE CASCADE,
+  CONSTRAINT fk__booking_guest__guest_id__guest__kmscej FOREIGN KEY (guest_id)
+    REFERENCES desk.guest (guest_id) ON DELETE RESTRICT
 )
 -- [23]
-CREATE INDEX IF NOT EXISTS ix_tkafqkqu
+CREATE INDEX IF NOT EXISTS ix__booking_guest__guest_id__tkafqk
   ON desk.booking_guest (guest_id)
 -- [24]
 CREATE TABLE IF NOT EXISTS desk.room_assignment (
@@ -1618,18 +1618,18 @@ CREATE TABLE IF NOT EXISTS desk.room_assignment (
   stay DATERANGE NOT NULL,
   booking_id BIGINT NOT NULL,
 
-  CONSTRAINT pk_amuobhcy PRIMARY KEY (room_assignment_id),
-  CONSTRAINT tu_mdbeydbx UNIQUE (room_id, stay WITHOUT OVERLAPS),
-  CONSTRAINT fk_dqbvthyd FOREIGN KEY (room_id)
-    REFERENCES ops.room (room_id) ON DELETE CASCADE,
-  CONSTRAINT fk_ihznyawr FOREIGN KEY (booking_id)
-    REFERENCES desk.booking (booking_id) ON DELETE CASCADE
+  CONSTRAINT pk__room_assignment__amuobh PRIMARY KEY (room_assignment_id),
+  CONSTRAINT tu__room_assignment__room_id__stay__mdbeyd UNIQUE (room_id, stay WITHOUT OVERLAPS),
+  CONSTRAINT fk__room_assignment__booking_id__booking__ihznya FOREIGN KEY (booking_id)
+    REFERENCES desk.booking (booking_id) ON DELETE CASCADE,
+  CONSTRAINT fk__room_assignment__room_id__room__dqbvth FOREIGN KEY (room_id)
+    REFERENCES ops.room (room_id) ON DELETE CASCADE
 )
 -- [25]
-CREATE INDEX IF NOT EXISTS ix_jlmokwcq
+CREATE INDEX IF NOT EXISTS ix__room_assignment__booking_id__jlmokw
   ON desk.room_assignment (booking_id)
 -- [26]
-CREATE INDEX IF NOT EXISTS ix_xenndxug
+CREATE INDEX IF NOT EXISTS ix__room_assignment__room_id__xenndx
   ON desk.room_assignment (room_id)
 -- [27] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
@@ -1824,23 +1824,23 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 -- [11] → 5 rows
-SELECT booking_status_type_id, code
+SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
 -- [12] → 3 rows
-SELECT booking_channel_type_id, code
+SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
@@ -1926,23 +1926,23 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 -- [11] → 5 rows
-SELECT booking_status_type_id, code
+SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
 -- [12] → 3 rows
-SELECT booking_channel_type_id, code
+SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 
@@ -1984,10 +1984,10 @@ CREATE TEMP TABLE _pgdorm_canon_1 (
   iban TEXT,
   voucher_code TEXT,
 
-  CONSTRAINT ck_atygaxke CHECK (payment_method_type_id IN (1, 2, 3)),
-  CONSTRAINT ck_lzbeeoik CHECK (payment_method_type_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)),
-  CONSTRAINT ck_ryntgacf CHECK (payment_method_type_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)),
-  CONSTRAINT ck_yyagstqt CHECK (payment_method_type_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL))
+  CONSTRAINT ck__payment__payment_method_type_id_1_or_card_last4_is___yyagst CHECK (payment_method_type_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL)),
+  CONSTRAINT ck__payment__payment_method_type_id_2_or_iban_is_not_n___ryntga CHECK (payment_method_type_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)),
+  CONSTRAINT ck__payment__payment_method_type_id_3_or_voucher_code___lzbeeo CHECK (payment_method_type_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)),
+  CONSTRAINT ck__payment__payment_method_type_id_in_1_2_3__atygax CHECK (payment_method_type_id IN (1, 2, 3))
 ) ON COMMIT DROP
 -- [4] → 15 rows
 SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
@@ -2045,8 +2045,8 @@ CREATE TABLE IF NOT EXISTS core.charge_kind_type (
   charge_kind_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_wumoiojt PRIMARY KEY (charge_kind_type_id),
-  CONSTRAINT uq_goztnivt UNIQUE (code)
+  CONSTRAINT pk__charge_kind_type__wumoio PRIMARY KEY (charge_kind_type_id),
+  CONSTRAINT uq__charge_kind_type__code__goztni UNIQUE (code)
 )
 -- [6] → 4 affected
 INSERT INTO core.charge_kind_type (charge_kind_type_id, code)
@@ -2057,8 +2057,8 @@ CREATE TABLE IF NOT EXISTS core.payment_method_type (
   payment_method_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_glwwving PRIMARY KEY (payment_method_type_id),
-  CONSTRAINT uq_wvevhspk UNIQUE (code)
+  CONSTRAINT pk__payment_method_type__glwwvi PRIMARY KEY (payment_method_type_id),
+  CONSTRAINT uq__payment_method_type__code__wvevhs UNIQUE (code)
 )
 -- [8] → 3 affected
 INSERT INTO core.payment_method_type (payment_method_type_id, code)
@@ -2074,18 +2074,18 @@ CREATE TABLE IF NOT EXISTS desk.charge (
   unit_price NUMERIC(10,2) NOT NULL,
   amount NUMERIC(10,2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL,
 
-  CONSTRAINT pk_supbyifk PRIMARY KEY (charge_id),
-  CONSTRAINT fk_jfqpchoa FOREIGN KEY (charge_kind_type_id)
-    REFERENCES core.charge_kind_type (charge_kind_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_jlslsoah FOREIGN KEY (booking_id)
-    REFERENCES desk.booking (booking_id) ON DELETE CASCADE
+  CONSTRAINT pk__charge__supbyi PRIMARY KEY (charge_id),
+  CONSTRAINT fk__charge__booking_id__booking__jlslso FOREIGN KEY (booking_id)
+    REFERENCES desk.booking (booking_id) ON DELETE CASCADE,
+  CONSTRAINT fk__charge__charge_kind_type_id__charge_kind_type__jfqpch FOREIGN KEY (charge_kind_type_id)
+    REFERENCES core.charge_kind_type (charge_kind_type_id) ON DELETE RESTRICT
 )
 -- [10]
-CREATE INDEX IF NOT EXISTS ix_mbrvrehx
-  ON desk.charge (charge_kind_type_id)
--- [11]
-CREATE INDEX IF NOT EXISTS ix_ncwhvopn
+CREATE INDEX IF NOT EXISTS ix__charge__booking_id__ncwhvo
   ON desk.charge (booking_id)
+-- [11]
+CREATE INDEX IF NOT EXISTS ix__charge__charge_kind_type_id__mbrvre
+  ON desk.charge (charge_kind_type_id)
 -- [12]
 CREATE TABLE IF NOT EXISTS desk.payment (
   payment_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
@@ -2097,21 +2097,21 @@ CREATE TABLE IF NOT EXISTS desk.payment (
   iban TEXT,
   voucher_code TEXT,
 
-  CONSTRAINT pk_xhzdjgew PRIMARY KEY (payment_id),
-  CONSTRAINT fk_ecitomuj FOREIGN KEY (payment_method_type_id)
-    REFERENCES core.payment_method_type (payment_method_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_glkhjuul FOREIGN KEY (booking_id)
+  CONSTRAINT pk__payment__xhzdjg PRIMARY KEY (payment_id),
+  CONSTRAINT fk__payment__booking_id__booking__glkhju FOREIGN KEY (booking_id)
     REFERENCES desk.booking (booking_id) ON DELETE CASCADE,
-  CONSTRAINT ck_atygaxke CHECK (payment_method_type_id IN (1, 2, 3)),
-  CONSTRAINT ck_lzbeeoik CHECK (payment_method_type_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)),
-  CONSTRAINT ck_ryntgacf CHECK (payment_method_type_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)),
-  CONSTRAINT ck_yyagstqt CHECK (payment_method_type_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL))
+  CONSTRAINT fk__payment__payment_method_type_id__payment_method_ty___ecitom FOREIGN KEY (payment_method_type_id)
+    REFERENCES core.payment_method_type (payment_method_type_id) ON DELETE RESTRICT,
+  CONSTRAINT ck__payment__payment_method_type_id_1_or_card_last4_is___yyagst CHECK (payment_method_type_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL)),
+  CONSTRAINT ck__payment__payment_method_type_id_2_or_iban_is_not_n___ryntga CHECK (payment_method_type_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)),
+  CONSTRAINT ck__payment__payment_method_type_id_3_or_voucher_code___lzbeeo CHECK (payment_method_type_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)),
+  CONSTRAINT ck__payment__payment_method_type_id_in_1_2_3__atygax CHECK (payment_method_type_id IN (1, 2, 3))
 )
 -- [13]
-CREATE INDEX IF NOT EXISTS ix_jxncxkqt
+CREATE INDEX IF NOT EXISTS ix__payment__booking_id__jxncxk
   ON desk.payment (booking_id)
 -- [14]
-CREATE INDEX IF NOT EXISTS ix_wiytzcyc
+CREATE INDEX IF NOT EXISTS ix__payment__payment_method_type_id__wiytzc
   ON desk.payment (payment_method_type_id)
 -- [15] → 1 affected
 INSERT INTO _pgdorm.migration_step (migration_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
@@ -2234,31 +2234,31 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 -- [11] → 5 rows
-SELECT booking_status_type_id, code
+SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
 -- [12] → 3 rows
-SELECT booking_channel_type_id, code
+SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 -- [13] → 4 rows
-SELECT charge_kind_type_id, code
+SELECT cast(charge_kind_type_id AS INTEGER), code
 FROM core.charge_kind_type
 ORDER BY charge_kind_type_id ASC
 -- [14] → 3 rows
-SELECT payment_method_type_id, code
+SELECT cast(payment_method_type_id AS INTEGER), code
 FROM core.payment_method_type
 ORDER BY payment_method_type_id ASC
 
@@ -2344,31 +2344,31 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 -- [11] → 5 rows
-SELECT booking_status_type_id, code
+SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
 -- [12] → 3 rows
-SELECT booking_channel_type_id, code
+SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 -- [13] → 4 rows
-SELECT charge_kind_type_id, code
+SELECT cast(charge_kind_type_id AS INTEGER), code
 FROM core.charge_kind_type
 ORDER BY charge_kind_type_id ASC
 -- [14] → 3 rows
-SELECT payment_method_type_id, code
+SELECT cast(payment_method_type_id AS INTEGER), code
 FROM core.payment_method_type
 ORDER BY payment_method_type_id ASC
 
@@ -2402,9 +2402,9 @@ CREATE TEMP TABLE _pgdorm_canon_0 (
   requires_welder BOOLEAN,
   parts_cost NUMERIC(10,2),
 
-  CONSTRAINT ck_atfqpezt CHECK (task_kind_type_id <> 2 OR (requires_welder IS NOT NULL AND parts_cost IS NOT NULL AND extra_towels IS NULL AND peanut_refill_kg IS NULL)),
-  CONSTRAINT ck_ibmbeffw CHECK (task_kind_type_id <> 1 OR (extra_towels IS NOT NULL AND peanut_refill_kg IS NOT NULL AND requires_welder IS NULL AND parts_cost IS NULL)),
-  CONSTRAINT ck_uriyjvsi CHECK (task_kind_type_id IN (1, 2))
+  CONSTRAINT ck__task__task_kind_type_id_1_or_extra_towels_is_not_n___ibmbef CHECK (task_kind_type_id <> 1 OR (extra_towels IS NOT NULL AND peanut_refill_kg IS NOT NULL AND requires_welder IS NULL AND parts_cost IS NULL)),
+  CONSTRAINT ck__task__task_kind_type_id_2_or_requires_welder_is_no___atfqpe CHECK (task_kind_type_id <> 2 OR (requires_welder IS NOT NULL AND parts_cost IS NOT NULL AND extra_towels IS NULL AND peanut_refill_kg IS NULL)),
+  CONSTRAINT ck__task__task_kind_type_id_in_1_2__uriyjv CHECK (task_kind_type_id IN (1, 2))
 ) ON COMMIT DROP
 -- [3]
 CREATE TEMP TABLE _pgdorm_canon_1 (
@@ -2499,8 +2499,8 @@ CREATE TABLE IF NOT EXISTS core.task_kind_type (
   task_kind_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk_umkvyitr PRIMARY KEY (task_kind_type_id),
-  CONSTRAINT uq_saqyhgcl UNIQUE (code)
+  CONSTRAINT pk__task_kind_type__umkvyi PRIMARY KEY (task_kind_type_id),
+  CONSTRAINT uq__task_kind_type__code__saqyhg UNIQUE (code)
 )
 -- [7] → 2 affected
 INSERT INTO core.task_kind_type (task_kind_type_id, code)
@@ -2516,12 +2516,12 @@ CREATE TABLE IF NOT EXISTS desk.guest_review (
   featured BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
 
-  CONSTRAINT pk_iydhuaso PRIMARY KEY (guest_review_id),
-  CONSTRAINT fk_wayqbqtl FOREIGN KEY (guest_id)
+  CONSTRAINT pk__guest_review__iydhua PRIMARY KEY (guest_review_id),
+  CONSTRAINT fk__guest_review__guest_id__guest__wayqbq FOREIGN KEY (guest_id)
     REFERENCES desk.guest (guest_id) ON DELETE CASCADE
 )
 -- [9]
-CREATE INDEX IF NOT EXISTS ix_csobsljh
+CREATE INDEX IF NOT EXISTS ix__guest_review__guest_id__csobsl
   ON desk.guest_review (guest_id)
 -- [10]
 CREATE TABLE IF NOT EXISTS desk.guest_review_archive (
@@ -2531,8 +2531,8 @@ CREATE TABLE IF NOT EXISTS desk.guest_review_archive (
   score NUMERIC NOT NULL,
   archived_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
 
-  CONSTRAINT pk_oitowyfx PRIMARY KEY (guest_review_archive_id),
-  CONSTRAINT fk_jcpradxi FOREIGN KEY (guest_id)
+  CONSTRAINT pk__guest_review_archive__oitowy PRIMARY KEY (guest_review_archive_id),
+  CONSTRAINT fk__guest_review_archive__guest_id__guest__jcprad FOREIGN KEY (guest_id)
     REFERENCES desk.guest (guest_id) ON DELETE CASCADE
 )
 -- [11]
@@ -2542,17 +2542,17 @@ CREATE TABLE IF NOT EXISTS ops.front_desk_note (
   room_id BIGINT,
   message TEXT NOT NULL,
 
-  CONSTRAINT pk_tqjhzfev PRIMARY KEY (front_desk_note_id),
-  CONSTRAINT fk_nxfxutbe FOREIGN KEY (dormitory_id)
+  CONSTRAINT pk__front_desk_note__tqjhzf PRIMARY KEY (front_desk_note_id),
+  CONSTRAINT fk__front_desk_note__dormitory_id__dormitory__nxfxut FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk_vaarujcd FOREIGN KEY (room_id)
+  CONSTRAINT fk__front_desk_note__room_id__room__vaaruj FOREIGN KEY (room_id)
     REFERENCES ops.room (room_id) ON DELETE SET NULL
 )
 -- [12]
-CREATE INDEX IF NOT EXISTS ix_bjarnyne
+CREATE INDEX IF NOT EXISTS ix__front_desk_note__dormitory_id__room_id__bjarny
   ON ops.front_desk_note (dormitory_id, room_id)
 -- [13]
-CREATE INDEX IF NOT EXISTS ix_mapetmqh
+CREATE INDEX IF NOT EXISTS ix__front_desk_note__room_id__mapetm
   ON ops.front_desk_note (room_id)
   WHERE room_id IS NOT NULL
 -- [14]
@@ -2561,12 +2561,12 @@ CREATE TABLE IF NOT EXISTS ops.room_fixture (
   room_id BIGINT NOT NULL,
   installed_on DATE NOT NULL,
 
-  CONSTRAINT pk_hzkuvfiz PRIMARY KEY (room_fixture_id),
-  CONSTRAINT fk_nklxioli FOREIGN KEY (room_id)
+  CONSTRAINT pk__room_fixture__hzkuvf PRIMARY KEY (room_fixture_id),
+  CONSTRAINT fk__room_fixture__room_id__room__nklxio FOREIGN KEY (room_id)
     REFERENCES ops.room (room_id) ON DELETE CASCADE
 )
 -- [15]
-CREATE INDEX IF NOT EXISTS ix_hdookahg
+CREATE INDEX IF NOT EXISTS ix__room_fixture__room_id__hdooka
   ON ops.room_fixture (room_id)
 -- [16]
 CREATE TABLE IF NOT EXISTS security.door_event (
@@ -2581,23 +2581,23 @@ CREATE TABLE IF NOT EXISTS security.door_event (
   tariff_eur NUMERIC(10,2) NOT NULL,
   tags TEXT[] NOT NULL,
 
-  CONSTRAINT pk_ptfkqscu PRIMARY KEY (door_event_id, scanned_at),
-  CONSTRAINT fk_hiuktnzy FOREIGN KEY (dormitory_id)
+  CONSTRAINT pk__door_event__door_event_id__scanned_at__ptfkqs PRIMARY KEY (door_event_id, scanned_at),
+  CONSTRAINT fk__door_event__dormitory_id__dormitory__hiuktn FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_orwehxtt FOREIGN KEY (species_type_id)
-    REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_ydtfoiww FOREIGN KEY (room_id)
-    REFERENCES ops.room (room_id) ON DELETE RESTRICT
+  CONSTRAINT fk__door_event__room_id__room__ydtfoi FOREIGN KEY (room_id)
+    REFERENCES ops.room (room_id) ON DELETE RESTRICT,
+  CONSTRAINT fk__door_event__species_type_id__species_type__orwehx FOREIGN KEY (species_type_id)
+    REFERENCES core.species_type (species_type_id) ON DELETE RESTRICT
 ) PARTITION BY RANGE (scanned_at)
 -- [17]
-CREATE INDEX IF NOT EXISTS ix_gqpwlohi
-  ON security.door_event (room_id)
--- [18]
-CREATE INDEX IF NOT EXISTS ix_sjxhenuf
-  ON security.door_event (species_type_id)
--- [19]
-CREATE INDEX IF NOT EXISTS ix_vvlsihzt
+CREATE INDEX IF NOT EXISTS ix__door_event__dormitory_id__vvlsih
   ON security.door_event (dormitory_id)
+-- [18]
+CREATE INDEX IF NOT EXISTS ix__door_event__room_id__gqpwlo
+  ON security.door_event (room_id)
+-- [19]
+CREATE INDEX IF NOT EXISTS ix__door_event__species_type_id__sjxhen
+  ON security.door_event (species_type_id)
 -- [20]
 CREATE TABLE IF NOT EXISTS security.keycard_issue (
   logged_by TEXT NOT NULL,
@@ -2606,12 +2606,12 @@ CREATE TABLE IF NOT EXISTS security.keycard_issue (
   guest_id BIGINT NOT NULL,
   badge_code TEXT NOT NULL,
 
-  CONSTRAINT pk_zjmvzeow PRIMARY KEY (keycard_issue_id, guest_id),
-  CONSTRAINT fk_nsmnxobo FOREIGN KEY (guest_id)
+  CONSTRAINT pk__keycard_issue__keycard_issue_id__guest_id__zjmvze PRIMARY KEY (keycard_issue_id, guest_id),
+  CONSTRAINT fk__keycard_issue__guest_id__guest__nsmnxo FOREIGN KEY (guest_id)
     REFERENCES desk.guest (guest_id) ON DELETE CASCADE
 ) PARTITION BY HASH (guest_id)
 -- [21]
-CREATE INDEX IF NOT EXISTS ix_mscrookt
+CREATE INDEX IF NOT EXISTS ix__keycard_issue__guest_id__mscroo
   ON security.keycard_issue (guest_id)
 -- [22]
 CREATE TABLE IF NOT EXISTS security.security_alert (
@@ -2622,12 +2622,12 @@ CREATE TABLE IF NOT EXISTS security.security_alert (
   dormitory_id BIGINT NOT NULL,
   message TEXT NOT NULL,
 
-  CONSTRAINT pk_oqpbvqbu PRIMARY KEY (security_alert_id, wing),
-  CONSTRAINT fk_ukstybnv FOREIGN KEY (dormitory_id)
+  CONSTRAINT pk__security_alert__security_alert_id__wing__oqpbvq PRIMARY KEY (security_alert_id, wing),
+  CONSTRAINT fk__security_alert__dormitory_id__dormitory__ukstyb FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE
 ) PARTITION BY LIST (wing)
 -- [23]
-CREATE INDEX IF NOT EXISTS ix_sabviyef
+CREATE INDEX IF NOT EXISTS ix__security_alert__dormitory_id__sabviy
   ON security.security_alert (dormitory_id)
 -- [24]
 CREATE TABLE IF NOT EXISTS security.security_shift (
@@ -2635,8 +2635,8 @@ CREATE TABLE IF NOT EXISTS security.security_shift (
   shift_code CHARACTER VARYING(8) NOT NULL,
   closed_at TIMESTAMP WITH TIME ZONE,
 
-  CONSTRAINT pk_vglakzcg PRIMARY KEY (security_shift_id),
-  CONSTRAINT uq_mkagmssg UNIQUE (shift_code)
+  CONSTRAINT pk__security_shift__vglakz PRIMARY KEY (security_shift_id),
+  CONSTRAINT uq__security_shift__shift_code__mkagms UNIQUE (shift_code)
 )
 -- [25]
 CREATE TABLE IF NOT EXISTS desk.guest_review_tag (
@@ -2644,9 +2644,9 @@ CREATE TABLE IF NOT EXISTS desk.guest_review_tag (
   guest_review_id BIGINT NOT NULL,
   tag TEXT NOT NULL,
 
-  CONSTRAINT pk_ypaxcewa PRIMARY KEY (guest_review_tag_id),
-  CONSTRAINT uq_nqzywgnc UNIQUE (guest_review_id, tag),
-  CONSTRAINT fk_gedpozip FOREIGN KEY (guest_review_id)
+  CONSTRAINT pk__guest_review_tag__ypaxce PRIMARY KEY (guest_review_tag_id),
+  CONSTRAINT uq__guest_review_tag__guest_review_id__tag__nqzywg UNIQUE (guest_review_id, tag),
+  CONSTRAINT fk__guest_review_tag__guest_review_id__guest_review__gedpoz FOREIGN KEY (guest_review_id)
     REFERENCES desk.guest_review (guest_review_id) ON DELETE CASCADE
 )
 -- [26]
@@ -2655,9 +2655,9 @@ CREATE TABLE IF NOT EXISTS ops.bath (
   room_fixture_id BIGINT NOT NULL,
   capacity_liters INTEGER NOT NULL,
 
-  CONSTRAINT pk_ncypktyc PRIMARY KEY (bath_id),
-  CONSTRAINT uq_tcgkrxui UNIQUE (room_fixture_id),
-  CONSTRAINT fk_aqeeuzqz FOREIGN KEY (room_fixture_id)
+  CONSTRAINT pk__bath__ncypkt PRIMARY KEY (bath_id),
+  CONSTRAINT uq__bath__room_fixture_id__tcgkrx UNIQUE (room_fixture_id),
+  CONSTRAINT fk__bath__room_fixture_id__room_fixture__aqeeuz FOREIGN KEY (room_fixture_id)
     REFERENCES ops.room_fixture (room_fixture_id) ON DELETE CASCADE
 )
 -- [27]
@@ -2673,20 +2673,20 @@ CREATE TABLE IF NOT EXISTS ops.task (
   requires_welder BOOLEAN,
   parts_cost NUMERIC(10,2),
 
-  CONSTRAINT pk_gjebsfgw PRIMARY KEY (task_id),
-  CONSTRAINT fk_fhiwczny FOREIGN KEY (room_id)
+  CONSTRAINT pk__task__gjebsf PRIMARY KEY (task_id),
+  CONSTRAINT fk__task__room_id__room__fhiwcz FOREIGN KEY (room_id)
     REFERENCES ops.room (room_id) ON DELETE CASCADE,
-  CONSTRAINT fk_mkqjrtgu FOREIGN KEY (task_kind_type_id)
+  CONSTRAINT fk__task__task_kind_type_id__task_kind_type__mkqjrt FOREIGN KEY (task_kind_type_id)
     REFERENCES core.task_kind_type (task_kind_type_id) ON DELETE RESTRICT,
-  CONSTRAINT ck_atfqpezt CHECK (task_kind_type_id <> 2 OR (requires_welder IS NOT NULL AND parts_cost IS NOT NULL AND extra_towels IS NULL AND peanut_refill_kg IS NULL)),
-  CONSTRAINT ck_ibmbeffw CHECK (task_kind_type_id <> 1 OR (extra_towels IS NOT NULL AND peanut_refill_kg IS NOT NULL AND requires_welder IS NULL AND parts_cost IS NULL)),
-  CONSTRAINT ck_uriyjvsi CHECK (task_kind_type_id IN (1, 2))
+  CONSTRAINT ck__task__task_kind_type_id_1_or_extra_towels_is_not_n___ibmbef CHECK (task_kind_type_id <> 1 OR (extra_towels IS NOT NULL AND peanut_refill_kg IS NOT NULL AND requires_welder IS NULL AND parts_cost IS NULL)),
+  CONSTRAINT ck__task__task_kind_type_id_2_or_requires_welder_is_no___atfqpe CHECK (task_kind_type_id <> 2 OR (requires_welder IS NOT NULL AND parts_cost IS NOT NULL AND extra_towels IS NULL AND peanut_refill_kg IS NULL)),
+  CONSTRAINT ck__task__task_kind_type_id_in_1_2__uriyjv CHECK (task_kind_type_id IN (1, 2))
 )
 -- [28]
-CREATE INDEX IF NOT EXISTS ix_aedcgeqy
+CREATE INDEX IF NOT EXISTS ix__task__room_id__aedcge
   ON ops.task (room_id)
 -- [29]
-CREATE INDEX IF NOT EXISTS ix_htrdtxsl
+CREATE INDEX IF NOT EXISTS ix__task__task_kind_type_id__htrdtx
   ON ops.task (task_kind_type_id)
 -- [30]
 CREATE TABLE IF NOT EXISTS ops.trunk_shower (
@@ -2694,9 +2694,9 @@ CREATE TABLE IF NOT EXISTS ops.trunk_shower (
   room_fixture_id BIGINT NOT NULL,
   nozzle_count SMALLINT NOT NULL,
 
-  CONSTRAINT pk_dnuxrqaf PRIMARY KEY (trunk_shower_id),
-  CONSTRAINT uq_szcwgclx UNIQUE (room_fixture_id),
-  CONSTRAINT fk_wsbjlsvk FOREIGN KEY (room_fixture_id)
+  CONSTRAINT pk__trunk_shower__dnuxrq PRIMARY KEY (trunk_shower_id),
+  CONSTRAINT uq__trunk_shower__room_fixture_id__szcwgc UNIQUE (room_fixture_id),
+  CONSTRAINT fk__trunk_shower__room_fixture_id__room_fixture__wsbjls FOREIGN KEY (room_fixture_id)
     REFERENCES ops.room_fixture (room_fixture_id) ON DELETE CASCADE
 )
 -- [31]
@@ -2705,9 +2705,9 @@ CREATE TABLE IF NOT EXISTS ops.mud_bath (
   bath_id BIGINT NOT NULL,
   mud_temp_c SMALLINT NOT NULL,
 
-  CONSTRAINT pk_pwnxnzrj PRIMARY KEY (mud_bath_id),
-  CONSTRAINT uq_mljectzz UNIQUE (bath_id),
-  CONSTRAINT fk_rdilpxtk FOREIGN KEY (bath_id)
+  CONSTRAINT pk__mud_bath__pwnxnz PRIMARY KEY (mud_bath_id),
+  CONSTRAINT uq__mud_bath__bath_id__mlject UNIQUE (bath_id),
+  CONSTRAINT fk__mud_bath__bath_id__bath__rdilpx FOREIGN KEY (bath_id)
     REFERENCES ops.bath (bath_id) ON DELETE CASCADE
 )
 -- [32] → 1 affected
@@ -2933,35 +2933,35 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 -- [11] → 5 rows
-SELECT booking_status_type_id, code
+SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
 -- [12] → 3 rows
-SELECT booking_channel_type_id, code
+SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 -- [13] → 4 rows
-SELECT charge_kind_type_id, code
+SELECT cast(charge_kind_type_id AS INTEGER), code
 FROM core.charge_kind_type
 ORDER BY charge_kind_type_id ASC
 -- [14] → 3 rows
-SELECT payment_method_type_id, code
+SELECT cast(payment_method_type_id AS INTEGER), code
 FROM core.payment_method_type
 ORDER BY payment_method_type_id ASC
 -- [15] → 2 rows
-SELECT task_kind_type_id, code
+SELECT cast(task_kind_type_id AS INTEGER), code
 FROM core.task_kind_type
 ORDER BY task_kind_type_id ASC
 
@@ -3062,34 +3062,34 @@ FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
 -- [8] → 4 rows
-SELECT species_type_id, code
+SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
 -- [9] → 4 rows
-SELECT room_category_type_id, code
+SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 -- [10] → 4 rows
-SELECT loyalty_tier_type_id, code
+SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 -- [11] → 5 rows
-SELECT booking_status_type_id, code
+SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
 -- [12] → 3 rows
-SELECT booking_channel_type_id, code
+SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
 -- [13] → 4 rows
-SELECT charge_kind_type_id, code
+SELECT cast(charge_kind_type_id AS INTEGER), code
 FROM core.charge_kind_type
 ORDER BY charge_kind_type_id ASC
 -- [14] → 3 rows
-SELECT payment_method_type_id, code
+SELECT cast(payment_method_type_id AS INTEGER), code
 FROM core.payment_method_type
 ORDER BY payment_method_type_id ASC
 -- [15] → 2 rows
-SELECT task_kind_type_id, code
+SELECT cast(task_kind_type_id AS INTEGER), code
 FROM core.task_kind_type
 ORDER BY task_kind_type_id ASC

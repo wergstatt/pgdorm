@@ -7,13 +7,13 @@
         account_id BIGINT,
         action TEXT NOT NULL,
       
-        CONSTRAINT pk_myborrsr PRIMARY KEY (audit_log_id),
-        CONSTRAINT fk_mmxooaaa FOREIGN KEY (account_id)
+        CONSTRAINT pk__audit_log__myborr PRIMARY KEY (audit_log_id),
+        CONSTRAINT fk__audit_log__account_id__account__mmxooa FOREIGN KEY (account_id)
           REFERENCES public.account (account_id) ON DELETE SET NULL
       )
     ''',
     '''
-      CREATE INDEX IF NOT EXISTS ix_vjaklcfa
+      CREATE INDEX IF NOT EXISTS ix__audit_log__account_id__vjaklc
         ON public.audit_log (account_id)
         WHERE account_id IS NOT NULL
     ''',
@@ -26,12 +26,12 @@
         ADD COLUMN updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
     ''',
     '''
-      CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_pwthbjez
+      CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq__account__full_name__active__pwthbj
         ON public.account (full_name, active)
     ''',
     '''
       ALTER TABLE public.account
-        ADD CONSTRAINT uq_pwthbjez UNIQUE USING INDEX uq_pwthbjez
+        ADD CONSTRAINT uq__account__full_name__active__pwthbj UNIQUE USING INDEX uq__account__full_name__active__pwthbj
     ''',
     '''
       ALTER TABLE public.customer_order
@@ -39,11 +39,11 @@
     ''',
     '''
       ALTER TABLE public.customer_order
-        ADD CONSTRAINT ck_niwujjfw CHECK (amount >= 0) NOT VALID
+        ADD CONSTRAINT ck__customer_order__amount_0__niwujj CHECK (amount >= 0) NOT VALID
     ''',
     '''
       ALTER TABLE public.customer_order
-        VALIDATE CONSTRAINT ck_niwujjfw
+        VALIDATE CONSTRAINT ck__customer_order__amount_0__niwujj
     ''',
     '''
       INSERT INTO public.order_status_type (order_status_type_id, code)

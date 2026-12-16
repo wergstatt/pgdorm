@@ -75,14 +75,14 @@ CREATE TABLE IF NOT EXISTS ops.keycard (
   nfc_uid TEXT,
   printed_label TEXT,
 
-  CONSTRAINT pk_swpjofjq PRIMARY KEY (keycard_id),
-  CONSTRAINT uq_lmmqntrf UNIQUE NULLS NOT DISTINCT (nfc_uid),
-  CONSTRAINT uq_uqdypbnj UNIQUE (printed_label),
-  CONSTRAINT fk_qfszusht FOREIGN KEY (keycard_batch_id)
+  CONSTRAINT pk__keycard__swpjof PRIMARY KEY (keycard_id),
+  CONSTRAINT uq__keycard__nfc_uid__lmmqnt UNIQUE NULLS NOT DISTINCT (nfc_uid),
+  CONSTRAINT uq__keycard__printed_label__uqdypb UNIQUE (printed_label),
+  CONSTRAINT fk__keycard__keycard_batch_id__keycard_batch__qfszus FOREIGN KEY (keycard_batch_id)
     REFERENCES ops.keycard_batch (keycard_batch_id) ON DELETE CASCADE,
-  CONSTRAINT fk_ahkvwgjo FOREIGN KEY (primary_access_zone_type_id)
+  CONSTRAINT fk__keycard__primary_access_zone_type_id__access_zone___ahkvwg FOREIGN KEY (primary_access_zone_type_id)
     REFERENCES core.access_zone_type (access_zone_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_vtleokex FOREIGN KEY (backup_access_zone_type_id)
+  CONSTRAINT fk__keycard__backup_access_zone_type_id__access_zone_t___vtleok FOREIGN KEY (backup_access_zone_type_id)
     REFERENCES core.access_zone_type (access_zone_type_id) ON DELETE RESTRICT
 );
 ```

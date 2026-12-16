@@ -152,8 +152,8 @@
       <line class="footer-line" x1="412" y1="113" x2="841" y2="113"/>
       <rect class="footer-bg" x="412" y="273" width="429" height="48"/>
       <line class="footer-line" x1="412" y1="273" x2="841" y2="273"/>
-      <text class="footer-text" x="424" y="288" dominant-baseline="central"><title>IDX ix_ncwhvopn (booking_id)</title>IDX ix_ncwhvopn (booking_id)</text>
-      <text class="footer-text" x="424" y="306" dominant-baseline="central"><title>IDX ix_mbrvrehx (charge_kind_type_id)</title>IDX ix_mbrvrehx (charge_kind_type_id)</text>
+      <text class="footer-text" x="424" y="288" dominant-baseline="central"><title>IDX ix__charge__booking_id__ncwhvo (booking_id)</title>IDX ix__charge__booking_id__ncwhvo (booking_id)</text>
+      <text class="footer-text" x="424" y="306" dominant-baseline="central"><title>IDX ix__charge__charge_kind_type_id__mbrvre (charge_kind_type_id)</title>IDX ix__charge__charge_kind_type_id__mbrvre (charge_kind_type_id)</text>
     </g>
     <rect class="card-focus" x="412" y="48" width="429" height="273" rx="8"/>
   </g>
@@ -202,12 +202,12 @@
       <line class="footer-line" x1="412" y1="420" x2="910" y2="420"/>
       <rect class="footer-bg" x="412" y="606" width="498" height="120"/>
       <line class="footer-line" x1="412" y1="606" x2="910" y2="606"/>
-      <text class="footer-text" x="424" y="621" dominant-baseline="central"><title>CHECK ck_yyagstqt: payment_method_type_id &lt;&gt; 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL)</title>CHECK ck_yyagstqt: payment_method_type_id &lt;&gt; 1 OR (card_last4 IS NOT NULL AND …</text>
-      <text class="footer-text" x="424" y="639" dominant-baseline="central"><title>CHECK ck_ryntgacf: payment_method_type_id &lt;&gt; 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)</title>CHECK ck_ryntgacf: payment_method_type_id &lt;&gt; 2 OR (iban IS NOT NULL AND card_l…</text>
-      <text class="footer-text" x="424" y="657" dominant-baseline="central"><title>CHECK ck_lzbeeoik: payment_method_type_id &lt;&gt; 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)</title>CHECK ck_lzbeeoik: payment_method_type_id &lt;&gt; 3 OR (voucher_code IS NOT NULL AN…</text>
-      <text class="footer-text" x="424" y="675" dominant-baseline="central"><title>CHECK ck_atygaxke: payment_method_type_id IN (1, 2, 3)</title>CHECK ck_atygaxke: payment_method_type_id IN (1, 2, 3)</text>
-      <text class="footer-text" x="424" y="693" dominant-baseline="central"><title>IDX ix_wiytzcyc (payment_method_type_id)</title>IDX ix_wiytzcyc (payment_method_type_id)</text>
-      <text class="footer-text" x="424" y="711" dominant-baseline="central"><title>IDX ix_jxncxkqt (booking_id)</title>IDX ix_jxncxkqt (booking_id)</text>
+      <text class="footer-text" x="424" y="621" dominant-baseline="central"><title>CHECK ck__payment__payment_method_type_id_1_or_card_last4_is___yyagst: payment_method_type_id &lt;&gt; 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL)</title>CHECK ck__payment__payment_method_type_id_1_or_card_last4_is___yyagst: payment…</text>
+      <text class="footer-text" x="424" y="639" dominant-baseline="central"><title>CHECK ck__payment__payment_method_type_id_2_or_iban_is_not_n___ryntga: payment_method_type_id &lt;&gt; 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)</title>CHECK ck__payment__payment_method_type_id_2_or_iban_is_not_n___ryntga: payment…</text>
+      <text class="footer-text" x="424" y="657" dominant-baseline="central"><title>CHECK ck__payment__payment_method_type_id_3_or_voucher_code___lzbeeo: payment_method_type_id &lt;&gt; 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)</title>CHECK ck__payment__payment_method_type_id_3_or_voucher_code___lzbeeo: payment_…</text>
+      <text class="footer-text" x="424" y="675" dominant-baseline="central"><title>CHECK ck__payment__payment_method_type_id_in_1_2_3__atygax: payment_method_type_id IN (1, 2, 3)</title>CHECK ck__payment__payment_method_type_id_in_1_2_3__atygax: payment_method_typ…</text>
+      <text class="footer-text" x="424" y="693" dominant-baseline="central"><title>IDX ix__payment__payment_method_type_id__wiytzc (payment_method_type_id)</title>IDX ix__payment__payment_method_type_id__wiytzc (payment_method_type_id)</text>
+      <text class="footer-text" x="424" y="711" dominant-baseline="central"><title>IDX ix__payment__booking_id__jxncxk (booking_id)</title>IDX ix__payment__booking_id__jxncxk (booking_id)</text>
     </g>
     <rect class="card-focus" x="412" y="355" width="498" height="371" rx="8"/>
   </g>
