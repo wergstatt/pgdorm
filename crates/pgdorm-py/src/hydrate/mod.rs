@@ -23,6 +23,10 @@ pub fn hydrate_query_result_with_py(
         let bound = cls_obj.bind(py);
         if bound.hasattr("__pg_nested_plan__")? {
             nested::hydrate_nested_model(py, bound, &res)?
+        } else if bound.hasattr("__pg_tuple_post__")? {
+            hydrate_tuple_rows_with_post(py, bound, &res)?
+        } else if bound.hasattr("__pg_into_plan__")? {
+            nested::hydrate_into_plan(py, bound, &res)?
         } else if bound.hasattr("__pg_is_type_table__")?
             && bound.getattr("__pg_is_type_table__")?.is_truthy()?
         {
@@ -70,6 +74,35 @@ pub fn hydrate_query_result(
     hydrate_cls: Option<Py<PyAny>>,
 ) -> PyResult<Py<PyAny>> {
     Python::attach(|py| hydrate_query_result_with_py(py, res, hydrate_cls.as_ref()))
+}
+
+fn hydrate_tuple_rows_with_post(
+    py: Python<'_>,
+    carrier: &Bound<'_, PyAny>,
+    res: &QueryResult,
+) -> PyResult<Vec<Py<PyAny>>> {
+    let raw_posts = carrier.getattr("__pg_tuple_post__")?;
+    let posts_tup = raw_posts.cast::<PyTuple>()?;
+    let mut posts = Vec::with_capacity(posts_tup.len());
+    for item in posts_tup.iter() {
+        posts.push(ColPostProcess::from_opt_tuple(&item)?);
+    }
+    let cache = py_types(py)?;
+    let ncols = res.columns.len();
+    let mut rows = Vec::with_capacity(res.rows.len());
+    for row in &res.rows {
+        let mut cols = Vec::with_capacity(ncols);
+        for i in 0..ncols {
+            let raw = decode_row_col_to_py(py, row, i, cache)?;
+            let val = match posts.get(i).and_then(Option::as_ref) {
+                Some(post) => post.apply(py, raw)?,
+                None => raw,
+            };
+            cols.push(val);
+        }
+        rows.push(PyTuple::new(py, cols)?.into_any().unbind());
+    }
+    Ok(rows)
 }
 
 pub fn hydrate_pipeline_results(
@@ -284,6 +317,22 @@ impl ColPostProcess {
             enum_cls: opt("enum_type")?,
             type_decorator: opt("type_decorator")?,
         })
+    }
+
+    pub(super) fn from_pair(enum_obj: &Bound<'_, PyAny>, dec_obj: &Bound<'_, PyAny>) -> Self {
+        Self {
+            enum_cls: (!enum_obj.is_none()).then(|| enum_obj.clone().unbind()),
+            type_decorator: (!dec_obj.is_none()).then(|| dec_obj.clone().unbind()),
+        }
+    }
+
+    pub(super) fn from_opt_tuple(obj: &Bound<'_, PyAny>) -> PyResult<Option<Self>> {
+        if obj.is_none() {
+            return Ok(None);
+        }
+        let tup = obj.cast::<PyTuple>()?;
+        let post = Self::from_pair(&tup.get_item(0)?, &tup.get_item(1)?);
+        Ok(post.is_active().then_some(post))
     }
 
     #[inline]

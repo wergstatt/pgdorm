@@ -296,6 +296,7 @@ fn check_expr(expr: &Expr) -> Result<(), ProbeSkipReason> {
         | Expr::Cast { expr, .. }
         | Expr::Extract { source: expr, .. } => check_expr(expr),
         Expr::Tuple(items) => check_exprs(items),
+        Expr::Currval { .. } => Err(ProbeSkipReason::VolatileFunction("currval".to_owned())),
         Expr::Column { .. }
         | Expr::Param { .. }
         | Expr::ParamSlot { .. }

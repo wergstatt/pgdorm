@@ -3,7 +3,7 @@ import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Literal, Self, cast, overload
+from typing import Literal, Never, Self, cast, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import RowLockMode, RowLockWait
@@ -21,12 +21,12 @@ from pgdorm.model import (
     TableRef,
     TypeTable,
 )
-from pgdorm.query._into import resolve_into
+from pgdorm.query._into import resolve_field_post, resolve_into, wrap_flat_into_target
 from pgdorm.query._joins import CteTarget, FromSource, TableSource, UnnestSource
 
 type ResultRow = tuple[PgValue, ...]
 type QueryRow = Table | TypeTable | ResultRow
-type UpdateValue = PgValue | ExprBase | ColBase | ParamRefBase
+type UpdateValue = PgValue | ExprBase | ColBase | ParamRefBase | CurrvalRef
 type CteJoinCol = ColBase | ExprBase | str
 type CteJoinKey = CteJoinCol | Sequence[CteJoinCol]
 
@@ -64,6 +64,15 @@ class Executable[RetT]:
         for item in items:
             acc = fn(acc, item)
         return acc
+
+    def __getattr__(self, name: Never) -> Never:
+        attr: str = name
+        if attr == "compile":
+            raise AttributeError(
+                f"{type(self).__name__!r} object has no attribute 'compile'. "
+                "Did you mean 'pg.compile(stmt)'?"
+            )
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {attr!r}")
 
 
 class ReadQuery[RetT](Executable[RetT]):
@@ -165,6 +174,19 @@ class _WhereOrderLimitMixin(_OrderLimitMixin):
         return replace(self, _unfiltered_reason=_require_unfiltered_reason(reason))
 
 
+def build_tuple_hydration_target(cols: Sequence[ColBase | None]) -> type[object] | None:
+    posts = tuple(resolve_field_post(col, None) for col in cols)
+    if not any(p is not None for p in posts):
+        return None
+    return type("_TupleHydrate", (), {"__pg_tuple_post__": posts})
+
+
+def wrap_into_if_flat(
+    into_cls: type[object], col_map: Mapping[str, ColBase | None]
+) -> type[object]:
+    return wrap_flat_into_target(into_cls, col_map)
+
+
 def row_model_fields(model: type[object]) -> tuple[str, ...]:
     """Validate a `.into(RowModel)` target and return its ordered field names (ER4)."""
     if issubclass(model, Table):
@@ -187,6 +209,7 @@ def row_model_fields(model: type[object]) -> tuple[str, ...]:
 class _ReturningStmtBase(_TaggableMixin):
     _returning: tuple[ReturningRefBase, ...] = ()
     _hydrate_table: bool = False
+    _returning_cols: tuple[ColBase | None, ...] = ()
 
     def _narrow_into(
         self, model: type[object], fields: tuple[str, ...]
@@ -232,7 +255,12 @@ class _ReturningMixin[T: Table](_ReturningStmtBase):
             row_model_fields,
         )
         refs = tuple(ReturningRef(kind="col", column=col_name) for _, col_name in projected)
-        return replace(self, _returning=refs, _hydrate_table=False), target
+        col_descs: tuple[ColBase | None, ...] = tuple(
+            self._table.__pg_columns__.get(col_name) for _, col_name in projected
+        )
+        return replace(
+            self, _returning=refs, _hydrate_table=False, _returning_cols=col_descs
+        ), target
 
     @overload
     def returning(self, target: type[T], /) -> Returning[T]: ...
@@ -266,9 +294,14 @@ class _ReturningMixin[T: Table](_ReturningStmtBase):
     ) -> Returning[ResultRow]: ...
 
     def returning(self, *targets: ReturningTarget) -> Returning[T | ResultRow]:
-        hydrate_table, refs = normalize_returning(self._table, targets)
+        hydrate_table, refs, col_descs = normalize_returning(self._table, targets)
         return Returning(
-            _stmt=replace(self, _returning=refs, _hydrate_table=hydrate_table),
+            _stmt=replace(
+                self,
+                _returning=refs,
+                _hydrate_table=hydrate_table,
+                _returning_cols=col_descs,
+            ),
             _timeout_ms=self._timeout_ms,
         )
 
@@ -313,6 +346,9 @@ class CurrvalRef:
     table: TableRef
     column: str
 
+    def _to_rust_value(self) -> RustExpr:
+        return RustExpr.currval(self.table.__pg_table__, self.column, self.table.__pg_schema__)
+
 
 def currval(col: Col[int]) -> int:
     # typing-boundary: CurrvalRef sentinel typed as int for inline Table(fk=pg.currval(...))
@@ -327,7 +363,7 @@ type ReturningTarget = type[Table] | ColBase | ReturningRefBase | ExprBase
 def normalize_returning(
     table: type[Table],
     targets: tuple[ReturningTarget, ...],
-) -> tuple[bool, tuple[ReturningRefBase, ...]]:
+) -> tuple[bool, tuple[ReturningRefBase, ...], tuple[ColBase | None, ...]]:
     if not targets:
         raise QueryBuildError("returning(...) requires a Table or at least one column/expression")
     if len(targets) == 1 and targets[0] is table:
@@ -336,24 +372,36 @@ def normalize_returning(
         ]
         if table.__pg_optimistic_lock__:
             cols.append(ReturningRef(kind="col", column="xmin"))
-        return True, tuple(cols)
+        return True, tuple(cols), ()
 
     refs: list[ReturningRefBase] = []
+    col_descs: list[ColBase | None] = []
     for item in targets:
         match item:
             case ReturningRefBase():
                 refs.append(item)
+                col_descs.append(
+                    table.__pg_columns__.get(item.column)
+                    if item.kind in ("col", "old", "new")
+                    else None
+                )
             case ColBase():
                 refs.append(ReturningRef(kind="col", column=item.name))
+                col_descs.append(item)
             case ExprBase():
                 refs.append(
                     ReturningRef(
                         kind="expr", expr=item._rust, alias=item._alias, pg_type=item._pg_type
                     )
                 )
+                col_descs.append(
+                    table.__pg_columns__.get(item._col_ref[1])
+                    if item._col_ref is not None and item._col_ref[0] == table.__pg_table__
+                    else None
+                )
             case _:
                 raise TypeError(f"Invalid RETURNING target: {item!r}")
-    return False, tuple(refs)
+    return False, tuple(refs), tuple(col_descs)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -372,6 +420,7 @@ class AllTableCols:
 class SelectedCols:
     cols: tuple[tuple[str | None, str], ...]
     pg_types: tuple[str | None, ...] = ()
+    col_descs: tuple[ColBase | None, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -380,6 +429,8 @@ class SelectedExprs:
     meta: tuple[tuple[str | None, str | None], ...] = ()
     subqueries: tuple[object, ...] = ()
     raw_items: tuple[ColBase | ExprBase, ...] = ()
+    col_descs: tuple[ColBase | None, ...] = ()
+    col_refs: tuple[tuple[str | None, str] | None, ...] = ()
 
 
 type Projection = AllTableCols | SelectedCols | SelectedExprs

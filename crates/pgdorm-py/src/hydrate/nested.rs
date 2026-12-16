@@ -59,7 +59,10 @@ struct DtoCollectionSpec {
 }
 
 enum NestedFieldKind {
-    Leaf(usize),
+    Leaf {
+        idx: usize,
+        post: Option<ColPostProcess>,
+    },
     Table {
         plan: Py<TableHydrationPlan>,
         cls_name: String,
@@ -184,13 +187,17 @@ fn parse_collection_field(py: Python<'_>, tup: &Bound<'_, PyTuple>) -> PyResult<
         let f_tup = item.cast::<PyTuple>()?;
         let fname_str: String = f_tup.get_item(0)?.extract()?;
         let pg_ty: String = f_tup.get_item(1)?.extract()?;
-        let col_desc = f_tup.get_item(2)?;
+        let post = if f_tup.len() == 4 {
+            ColPostProcess::from_pair(&f_tup.get_item(2)?, &f_tup.get_item(3)?)
+        } else {
+            ColPostProcess::from_col_desc(&f_tup.get_item(2)?)?
+        };
         let name = PyString::intern(py, &fname_str).unbind();
         field_names.push(name.clone_ref(py));
         fields.push(DtoCollectionField {
             name,
             kind: JsonColKind::from_pg_type(&pg_ty),
-            post: ColPostProcess::from_col_desc(&col_desc)?,
+            post,
         });
     }
     let tuple_validate = pydantic_tuple_validate_fn(py, &elem_cls, &field_names)?;
@@ -344,15 +351,22 @@ impl NestedNode {
             field_names.push(name.clone_ref(py));
             let target = pair.get_item(1)?;
             let kind = if let Ok(idx) = target.extract::<usize>() {
-                NestedFieldKind::Leaf(idx)
+                NestedFieldKind::Leaf { idx, post: None }
             } else {
                 let sub_tup = target.cast::<PyTuple>()?;
-                if sub_tup.len() == 4 {
-                    parse_table_field(py, sub_tup)?
-                } else if sub_tup.len() == 5 {
-                    parse_collection_field(py, sub_tup)?
-                } else {
-                    NestedFieldKind::Child(Self::from_py(py, &target)?)
+                match sub_tup.len() {
+                    3 => {
+                        let idx: usize = sub_tup.get_item(0)?.extract()?;
+                        let post =
+                            ColPostProcess::from_pair(&sub_tup.get_item(1)?, &sub_tup.get_item(2)?);
+                        NestedFieldKind::Leaf {
+                            idx,
+                            post: post.is_active().then_some(post),
+                        }
+                    }
+                    4 => parse_table_field(py, sub_tup)?,
+                    5 => parse_collection_field(py, sub_tup)?,
+                    _ => NestedFieldKind::Child(Self::from_py(py, &target)?),
                 }
             };
             fields.push(NestedField { name, kind });
@@ -380,7 +394,7 @@ impl NestedNode {
     fn check_oids(&self, py: Python<'_>, columns: &[ColumnMeta]) -> PyResult<()> {
         for field in &self.fields {
             match &field.kind {
-                NestedFieldKind::Leaf(_) => {}
+                NestedFieldKind::Leaf { .. } => {}
                 NestedFieldKind::Table {
                     plan, col_offset, ..
                 } => {
@@ -425,7 +439,13 @@ impl NestedNode {
         ctx: &RowHydrateCtx<'_>,
     ) -> PyResult<Py<PyAny>> {
         match &field.kind {
-            NestedFieldKind::Leaf(idx) => decode_row_col_to_py(py, row, *idx, ctx.cache),
+            NestedFieldKind::Leaf { idx, post } => {
+                let raw = decode_row_col_to_py(py, row, *idx, ctx.cache)?;
+                match post {
+                    Some(p) => p.apply(py, raw),
+                    None => Ok(raw),
+                }
+            }
             NestedFieldKind::Table {
                 plan,
                 cls_name,
@@ -543,10 +563,40 @@ pub(super) fn hydrate_nested_model(
     Ok(out)
 }
 
+pub(super) fn hydrate_into_plan(
+    py: Python<'_>,
+    carrier: &Bound<'_, PyAny>,
+    res: &QueryResult,
+) -> PyResult<Vec<Py<PyAny>>> {
+    let plan_obj = carrier.getattr("__pg_into_plan__")?;
+    let plan_tup = plan_obj.cast::<PyTuple>()?;
+    let model_cls = plan_tup.get_item(0)?;
+    let post_map_obj = plan_tup.get_item(1)?;
+    let post_map = post_map_obj.cast::<PyDict>()?;
+    let mut posts = Vec::with_capacity(res.columns.len());
+    for col in res.columns.iter() {
+        let post = match post_map.get_item(col.name.as_str())? {
+            Some(val) => ColPostProcess::from_opt_tuple(&val)?,
+            None => None,
+        };
+        posts.push(post);
+    }
+    hydrate_into_model_with_posts(py, &model_cls, res, Some(&posts))
+}
+
 pub(super) fn hydrate_into_model(
     py: Python<'_>,
     model_cls: &Bound<'_, PyAny>,
     res: &QueryResult,
+) -> PyResult<Vec<Py<PyAny>>> {
+    hydrate_into_model_with_posts(py, model_cls, res, None)
+}
+
+fn hydrate_into_model_with_posts(
+    py: Python<'_>,
+    model_cls: &Bound<'_, PyAny>,
+    res: &QueryResult,
+    posts: Option<&[Option<ColPostProcess>]>,
 ) -> PyResult<Vec<Py<PyAny>>> {
     let ncols = res.columns.len();
     let mut col_names: Vec<Py<PyString>> = Vec::with_capacity(ncols);
@@ -571,7 +621,12 @@ pub(super) fn hydrate_into_model(
         for row in &res.rows {
             let mut vals = Vec::with_capacity(ncols);
             for i in 0..ncols {
-                vals.push(decode_row_col_to_py(py, row, i, cache)?);
+                let raw = decode_row_col_to_py(py, row, i, cache)?;
+                let val = match posts.and_then(|ps| ps.get(i)).and_then(Option::as_ref) {
+                    Some(post) => post.apply(py, raw)?,
+                    None => raw,
+                };
+                vals.push(val);
             }
             let tup = PyTuple::new(py, vals)?;
             out.push(validate_bound.call1((tup,))?.unbind());
@@ -583,7 +638,12 @@ pub(super) fn hydrate_into_model(
     for row in &res.rows {
         let kwargs = PyDict::new(py);
         for (i, name) in col_names.iter().enumerate() {
-            kwargs.set_item(name.bind(py), decode_row_col_to_py(py, row, i, cache)?)?;
+            let raw = decode_row_col_to_py(py, row, i, cache)?;
+            let val = match posts.and_then(|ps| ps.get(i)).and_then(Option::as_ref) {
+                Some(post) => post.apply(py, raw)?,
+                None => raw,
+            };
+            kwargs.set_item(name.bind(py), val)?;
         }
         let inst = if let Some(ref validate_fn) = model_validate {
             validate_fn.call1((&kwargs,))?

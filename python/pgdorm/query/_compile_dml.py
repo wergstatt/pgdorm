@@ -94,12 +94,20 @@ def _qualify_returning(
     return tuple(out)
 
 
+def _encode_currval_expr(val: CurrvalRef, search_path: str | None) -> RustExpr:
+    return RustExpr.currval(
+        val.table.__pg_table__, val.column, val.table.__pg_schema__ or search_path
+    )
+
+
 def _encode_set_pairs(
     tbl: type[Table], pairs: Sequence[tuple[str, UpdateValue]], *, search_path: str | None
 ) -> list[UpdateSetSpec]:
     sets: list[UpdateSetSpec] = []
     for k, v in pairs:
         match v:
+            case CurrvalRef():
+                sets.append(UpdateSetSpec(column=k, expr=_encode_currval_expr(v, search_path)))
             case ParamRefBase():
                 col = tbl.__pg_columns__[k]
                 sets.append(
@@ -153,7 +161,9 @@ def _compile_merge_clause(
         if isinstance(v, str)
         else MergeAssignSpec(
             target=tc,
-            expr=v._rust_for_search_path(search_path) if isinstance(v, ExprBase) else v,
+            expr=_encode_currval_expr(v, search_path)
+            if isinstance(v, CurrvalRef)
+            else (v._rust_for_search_path(search_path) if isinstance(v, ExprBase) else v),
         )
         for tc, v in clause.pairs
     ]

@@ -291,20 +291,28 @@ def build_selected_exprs(items: Sequence[ColBase | ExprBase]) -> SelectedExprs:
     exprs: list[tuple[RustExpr, str | None]] = []
     meta: list[tuple[str | None, str | None]] = []
     subqueries: list[object] = []
+    col_descs: list[ColBase | None] = []
+    col_refs: list[tuple[str | None, str] | None] = []
     for it in items:
         if isinstance(it, ColBase):
             exprs.append((it._rust_col(), None))
             meta.append((it.name, it.pg_type))
+            col_descs.append(it)
+            col_refs.append(None)
         else:
             exprs.append((it._rust, it._alias))
             col_name = it._alias or (it._col_ref[1] if it._col_ref is not None else None)
             meta.append((col_name, it._pg_type))
             subqueries.extend(getattr(it, "_subqueries", ()))
+            col_descs.append(None)
+            col_refs.append(it._col_ref)
     return SelectedExprs(
         exprs=tuple(exprs),
         meta=tuple(meta),
         subqueries=tuple(subqueries),
         raw_items=tuple(items) if subqueries else (),
+        col_descs=tuple(col_descs),
+        col_refs=tuple(col_refs),
     )
 
 

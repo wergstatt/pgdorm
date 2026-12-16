@@ -1,7 +1,7 @@
 //! Expression, window-function, and window-frame SQL emission for `SqlWriter`.
 
 use crate::ast::{BinOp, Expr, FrameBound, FuncExpr, WindowFrame, WindowSpec};
-use crate::ddl::quote_ident;
+use crate::ddl::{qualify_table, quote_ident};
 use crate::writer::{OrderQualify, SqlWriter};
 use pgdorm_ir::Value;
 
@@ -89,7 +89,8 @@ impl SqlWriter {
             }
             Expr::TableRow(table) => self.sql.push_str(&quote_ident(table)),
             Expr::Func(func) => self.write_func_expr(func, qualify_tables),
-            Expr::Between { .. }
+            Expr::Currval { .. }
+            | Expr::Between { .. }
             | Expr::LikeEscape { .. }
             | Expr::IsBool { .. }
             | Expr::Exists { .. }
@@ -190,6 +191,11 @@ impl SqlWriter {
                 self.write_expr(source, 0, qualify_tables);
                 self.sql.push(')');
             }
+            Expr::Currval {
+                schema,
+                table,
+                column,
+            } => self.write_currval(schema.as_deref(), table, column),
             _ => unreachable!("non-predicate Expr routed to write_predicate_expr"),
         }
     }
@@ -427,6 +433,16 @@ impl SqlWriter {
         }
     }
 
+    pub(crate) fn write_currval(&mut self, schema: Option<&str>, table: &str, column: &str) {
+        let rel = qualify_table(schema, table).replace('\'', "''");
+        let col = column.replace('\'', "''");
+        self.sql.push_str("currval(pg_get_serial_sequence('");
+        self.sql.push_str(&rel);
+        self.sql.push_str("', '");
+        self.sql.push_str(&col);
+        self.sql.push_str("'))");
+    }
+
     fn write_window_frame(&mut self, frame: &WindowFrame) {
         self.sql.push_str(frame.units.as_sql());
         self.sql.push_str(match frame.end {
@@ -438,5 +454,83 @@ impl SqlWriter {
             self.sql.push_str(" AND ");
             self.write_frame_bound(end);
         }
+    }
+}
+
+#[cfg(test)]
+mod currval_expr_tests {
+    use crate::ast::{
+        Expr, MergeAction, MergeClause, MergeMatchKind, MergeSource, MergeStmt, MergeValue,
+        UpdateStmt, UpdateValue,
+    };
+    use crate::compose::QueryAst;
+    use crate::coverage::nullability::{expr_can_be_null, NullabilityEnv};
+    use crate::coverage::volatility::check_probe_safety;
+    use crate::coverage::{compile_coverage_probe, ProbeSkipReason, SchemaNullability};
+    use crate::ddl_expr::compile_ddl_expr;
+    use crate::emit::{compile_merge, compile_update};
+
+    #[test]
+    fn currval_expr_emits_in_update_and_merge_and_rejects_ddl_and_probes() {
+        let cv = Expr::Currval {
+            schema: Some("core".to_owned()),
+            table: "dormitory".to_owned(),
+            column: "dormitory_id".to_owned(),
+        };
+        assert!(cv.referenced_tables().is_empty());
+        assert!(compile_ddl_expr(&cv).is_err());
+
+        let schema = SchemaNullability::default();
+        let env = NullabilityEnv::for_table(&schema, Some("core"), "room", None);
+        assert!(!expr_can_be_null(&cv, &env));
+
+        let upd = UpdateStmt {
+            schema: Some("core".to_owned()),
+            table: "room".to_owned(),
+            table_alias: None,
+            sets: vec![("dormitory_id".to_owned(), UpdateValue::Expr(cv.clone()))],
+            from: vec![],
+            filter: Some(Expr::IsNotNull(Box::new(cv.clone()))),
+            returning: vec![],
+            tag: None,
+        };
+        let compiled_upd = compile_update(&upd);
+        assert!(compiled_upd.sql.contains(
+            "SET dormitory_id = currval(pg_get_serial_sequence('core.dormitory', 'dormitory_id'))"
+        ));
+        assert!(compiled_upd.params.is_empty());
+
+        let upd_ast = QueryAst::Update(Box::new(upd));
+        assert_eq!(
+            check_probe_safety(&upd_ast),
+            Err(ProbeSkipReason::VolatileFunction("currval".to_owned()))
+        );
+        let probe = compile_coverage_probe(&upd_ast, &schema);
+        assert!(probe.is_err());
+
+        let mrg = MergeStmt {
+            target_schema: Some("core".to_owned()),
+            target_table: "room".to_owned(),
+            source: MergeSource::Table {
+                schema: Some("core".to_owned()),
+                table: "room_feed".to_owned(),
+                is_temp: false,
+            },
+            on: vec![("room_id".to_owned(), "room_id".to_owned())],
+            clauses: vec![MergeClause {
+                kind: MergeMatchKind::Matched,
+                condition: None,
+                action: MergeAction::Update {
+                    sets: vec![("dormitory_id".to_owned(), MergeValue::Expr(cv))],
+                },
+            }],
+            returning: vec![],
+            target_filter: None,
+            tag: None,
+        };
+        let compiled_mrg = compile_merge(&mrg);
+        assert!(compiled_mrg.sql.contains(
+            "dormitory_id = currval(pg_get_serial_sequence('core.dormitory', 'dormitory_id'))"
+        ));
     }
 }

@@ -187,11 +187,15 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     q_dc = pg.select(Guest).into(GuestSummaryDC)
     q_nt = pg.select(Guest).into(GuestSummaryNT)
     q_bm = pg.select(Guest).columns(Guest.guest_id, Guest.email).into(GuestSummaryBM)
-    assert hydration_target(q_dc) is GuestSummaryDC
-    assert hydration_target(q_nt) is GuestSummaryNT
-    assert hydration_target(q_bm) is GuestSummaryBM
+    email_post = {"email": (None, Guest.email.type_decorator)}
+    assert getattr(hydration_target(q_dc), "__pg_into_plan__", None) == (GuestSummaryDC, email_post)
+    assert getattr(hydration_target(q_nt), "__pg_into_plan__", None) == (GuestSummaryNT, email_post)
+    assert getattr(hydration_target(q_bm), "__pg_into_plan__", None) == (GuestSummaryBM, email_post)
     assert hydration_target(pg.select(Guest)) is Guest
-    assert hydration_target(pg.select(Guest).columns(Guest.email)) is None
+    assert hydration_target(pg.select(Guest).columns(Guest.first_name)) is None
+    assert getattr(
+        hydration_target(pg.select(Guest).columns(Guest.email)), "__pg_tuple_post__", None
+    ) == ((None, Guest.email.type_decorator),)
 
     with pytest.raises(TypeError, match=r"is a pg\.Table"):
         pg.select(Guest).into(Guest)
@@ -206,7 +210,9 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     u = pg.union(s1, s2).union(s1).union_all(s1).intersect(s2).except_(s1)
     u2 = pg.union_all(s1, s2).order_by(Guest.guest_id.asc()).limit(5).tag("ops.u")
     assert hydration_target(u) is Guest
-    assert hydration_target(pg.intersect(s1, s2).into(GuestSummaryDC)) is GuestSummaryDC
+    assert getattr(
+        hydration_target(pg.intersect(s1, s2).into(GuestSummaryDC)), "__pg_into_plan__", None
+    ) == (GuestSummaryDC, email_post)
     assert hydration_target(pg.except_(s1, s_cols)) is None
     assert "UNION" in compile_statement(u).sql
     assert "LIMIT" in compile_statement(u2).sql

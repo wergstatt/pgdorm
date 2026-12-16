@@ -348,7 +348,8 @@ pub fn expr_can_be_null(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
         | Expr::ParamSlot { .. }
         | Expr::Star
         | Expr::QualifiedStar(_)
-        | Expr::TableRow(_) => false,
+        | Expr::TableRow(_)
+        | Expr::Currval { .. } => false,
 
         Expr::Null => true,
 

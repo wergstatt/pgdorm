@@ -19,7 +19,7 @@ from pgdorm.model import (
 )
 from pgdorm.query._funcs import GroupBySpec
 from pgdorm.query._include import IncludeOptions, IncludeOrderBy, build_include_spec
-from pgdorm.query._into import resolve_select_except, resolve_select_into
+from pgdorm.query._into import resolve_projected_into, resolve_select_except, resolve_select_into
 from pgdorm.query._joins import (
     CrossJoin,
     CteSource,
@@ -51,6 +51,7 @@ from pgdorm.query._select_cols import (
     ReadQuery,
     ResultRow,
     SelectedCols,
+    SelectedExprs,
     _and_preds,
     row_model_fields,
 )
@@ -252,6 +253,74 @@ class SelectClausesMixin(JoinSugarMixin):
         return self.where(pred)
 
 
+def _tables_by_qualifier(source: TableSource, joins: tuple[JoinSpec, ...]) -> dict[str, AnyTable]:
+    by_qual: dict[str, AnyTable] = {source.table.__pg_table__: source.table}
+    if source.alias is not None:
+        by_qual[source.alias] = source.table
+    for j in joins:
+        if isinstance(j.target, TableSource):
+            by_qual[j.target.table.__pg_table__] = j.target.table
+            if j.target.alias is not None:
+                by_qual[j.target.alias] = j.target.table
+    return by_qual
+
+
+def _lookup_col(
+    by_qual: dict[str, AnyTable], default_tbl: AnyTable, qual: str | None, cname: str
+) -> ColBase | None:
+    tbl = by_qual.get(qual, default_tbl) if qual is not None else default_tbl
+    return tbl.__pg_columns__.get(cname)
+
+
+def _extract_projected_items(
+    source: TableSource, joins: tuple[JoinSpec, ...], projection: SelectedCols | SelectedExprs
+) -> list[tuple[str | None, ColBase | None]]:
+    if isinstance(projection, SelectedCols):
+        return [
+            (cname, col)
+            for (_, cname), col in zip(projection.cols, projection.col_descs, strict=True)
+        ]
+    by_qual = _tables_by_qualifier(source, joins)
+    return [
+        (
+            cname,
+            col_desc
+            or (_lookup_col(by_qual, source.table, ref[0], ref[1]) if ref is not None else None),
+        )
+        for (cname, _), col_desc, ref in zip(
+            projection.meta, projection.col_descs, projection.col_refs, strict=True
+        )
+    ]
+
+
+def _append_include_projection(
+    projection: SelectedCols | SelectedExprs,
+    appended_cols: tuple[tuple[str, str], ...],
+) -> Projection:
+    inc_nones = (None,) * len(appended_cols)
+    if isinstance(projection, SelectedCols):
+        return SelectedCols(
+            cols=(*projection.cols, *appended_cols),
+            pg_types=(*projection.pg_types, *("jsonb" for _ in appended_cols)),
+            col_descs=(*projection.col_descs, *inc_nones),
+        )
+    inc_exprs = tuple((RustExpr.column(cname, qual), None) for qual, cname in appended_cols)
+    inc_meta = tuple((None, "jsonb") for _ in appended_cols)
+    inc_raw = (
+        tuple(Expr(RustExpr.column(cname, qual), pg_type="jsonb") for qual, cname in appended_cols)
+        if projection.raw_items
+        else ()
+    )
+    return SelectedExprs(
+        exprs=(*projection.exprs, *inc_exprs),
+        meta=(*projection.meta, *inc_meta),
+        subqueries=projection.subqueries,
+        raw_items=(*projection.raw_items, *inc_raw),
+        col_descs=(*projection.col_descs, *inc_nones),
+        col_refs=(*projection.col_refs, *inc_nones),
+    )
+
+
 _ALL_TABLE_COLS = AllTableCols()
 
 _SCALAR_SOURCE = ScalarSource()
@@ -378,21 +447,46 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
         if len(col_items) == len(items):
             projected = tuple((c.qualifier, c.name) for c in col_items)
             pg_types = tuple(c.pg_type for c in col_items)
-            return self._retype(projection=SelectedCols(cols=projected, pg_types=pg_types))
+            return self._retype(
+                projection=SelectedCols(
+                    cols=projected, pg_types=pg_types, col_descs=tuple(col_items)
+                )
+            )
         return self._retype(projection=build_selected_exprs(items))
 
     def select_except(self, *cols: ColBase) -> Select[ResultRow]:
-        projected, pg_types = resolve_select_except(self._source, cols)
-        return self._retype(projection=SelectedCols(cols=projected, pg_types=pg_types))
+        projected, pg_types, col_descs = resolve_select_except(self._source, cols)
+        return self._retype(
+            projection=SelectedCols(cols=projected, pg_types=pg_types, col_descs=col_descs)
+        )
 
     def into[M](self, model: type[M]) -> Select[M]:
         fields = row_model_fields(model)
         if isinstance(self._projection, AllTableCols) and isinstance(self._source, TableSource):
-            projected, pg_types, target, narrowed_includes = resolve_select_into(
+            projected, pg_types, col_descs, target, narrowed_includes = resolve_select_into(
                 model, fields, self._source, self._joins, self._includes, row_model_fields
             )
             return self._retype(
-                projection=SelectedCols(cols=projected, pg_types=pg_types),
+                projection=SelectedCols(cols=projected, pg_types=pg_types, col_descs=col_descs),
+                into=target,
+                includes=narrowed_includes,
+            )
+        if (
+            self._includes
+            and isinstance(self._source, TableSource)
+            and isinstance(self._projection, (SelectedCols, SelectedExprs))
+        ):
+            projected_items = _extract_projected_items(self._source, self._joins, self._projection)
+            appended_cols, target, narrowed_includes = resolve_projected_into(
+                model,
+                fields,
+                self._source,
+                self._includes,
+                projected_items,
+                row_model_fields,
+            )
+            return self._retype(
+                projection=_append_include_projection(self._projection, appended_cols),
                 into=target,
                 includes=narrowed_includes,
             )

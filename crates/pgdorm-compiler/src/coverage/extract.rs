@@ -591,7 +591,8 @@ pub(crate) fn extract_expr_branches(
         | Expr::Star
         | Expr::QualifiedStar(_)
         | Expr::Excluded(_)
-        | Expr::TableRow(_) => {}
+        | Expr::TableRow(_)
+        | Expr::Currval { .. } => {}
     }
 }
 

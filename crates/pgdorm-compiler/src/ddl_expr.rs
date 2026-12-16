@@ -109,6 +109,7 @@ fn write_expr_inner(expr: &Expr, parent_prec: u8, out: &mut String) -> Result<()
         Expr::TableRow(_) | Expr::Star | Expr::QualifiedStar(_) => Err(ddl_err(
             "whole-row or * references are not valid in DDL expressions",
         )),
+        Expr::Currval { .. } => Err(ddl_err("currval(...) is not valid in DDL expressions")),
         Expr::Exists { .. } | Expr::InSubquery { .. } | Expr::ScalarSubquery(_) => {
             Err(ddl_err("subqueries are not valid in DDL expressions"))
         }

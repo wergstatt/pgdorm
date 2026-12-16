@@ -208,6 +208,11 @@ pub enum Expr {
     },
     Excluded(String),
     TableRow(String),
+    Currval {
+        schema: Option<String>,
+        table: String,
+        column: String,
+    },
     Func(Box<FuncExpr>),
 }
 
@@ -808,7 +813,8 @@ impl Expr {
             | Self::ScalarSubquery(_)
             | Self::Star
             | Self::Null
-            | Self::Excluded(_) => {}
+            | Self::Excluded(_)
+            | Self::Currval { .. } => {}
         }
     }
 }
