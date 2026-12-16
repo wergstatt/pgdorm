@@ -138,7 +138,7 @@ async def backfill_batches[T: Table](
     table: type[T],
     *,
     where: Expr[bool],
-    set: Mapping[ColBase | str, BackfillValue],  # noqa: A002
+    set: Mapping[ColBase | str, BackfillValue],  # noqa: A002 — SQL UPDATE SET keyword argument
     batch_size: int = 5_000,
     lock_timeout: str = "500ms",
     max_batches: int | None = None,

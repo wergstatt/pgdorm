@@ -388,10 +388,12 @@ class _ExprOpsMixin[T]:
     # fmt: on
 
     def _arith_expr(self, op: _ArithOp, other: object, *, rev: bool = False) -> ExprBase:
-        # typing-boundary: fallback scalar/UntypedParamRef delegated to subclass _rhs_rust
-        fb = lambda: self._rhs_rust(other)  # noqa: E731  # ty: ignore[invalid-argument-type]
+        def _fb() -> RustExpr:
+            # typing-boundary: fallback scalar/UntypedParamRef delegated to subclass _rhs_rust
+            return self._rhs_rust(other)  # ty: ignore[invalid-argument-type]
+
         lhs_obj, lhs_r, rhs_obj, rhs_r, res_pg = _build_arith_operands(
-            self, self._lhs_rust(), self._expr_pg_type(), op, other, fb, rev=rev
+            self, self._lhs_rust(), self._expr_pg_type(), op, other, _fb, rev=rev
         )
         return _binary_expr(op, lhs_obj, lhs_r, rhs_obj, rhs_r, pg_type=res_pg)
 

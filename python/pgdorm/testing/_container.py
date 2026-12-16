@@ -21,10 +21,12 @@ _TESTING_EXTRA_HINT = 'Install optional testing dependencies: uv add --dev "pgdo
 
 def _load_testcontainers() -> tuple[type[PostgresContainer], str]:
     try:
-        from testcontainers.community.postgres import (  # noqa: PLC0415
+        from testcontainers.community.postgres import (  # noqa: PLC0415 — optional [testing] extra
             PostgresContainer as ContainerCls,
         )
-        from testcontainers.core.config import testcontainers_config  # noqa: PLC0415
+        from testcontainers.core.config import (  # noqa: PLC0415 — optional [testing] extra
+            testcontainers_config,
+        )
     except ModuleNotFoundError as exc:
         raise ImportError(
             f"`postgres_container()` requires `testcontainers`. {_TESTING_EXTRA_HINT}"

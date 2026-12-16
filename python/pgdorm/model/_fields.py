@@ -84,7 +84,7 @@ def _with_default(
     return replace(spec, default=default, default_factory=default_factory)
 
 
-def col(  # noqa: PLR0913
+def col(  # noqa: PLR0913 — grandfathered public API (archmap budget: 11)
     *,
     unique: bool = False,
     nulls: UniqueNulls | None = None,
@@ -192,7 +192,7 @@ def _resolve_fk_target(
     return owner.__pg_schema__, owner.__pg_table__, col_name, ref_tt, ref_ro, ref_pg_type
 
 
-def fk(  # noqa: PLR0913
+def fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
     target: ColBase | TableRef,
     *,
     on_delete: OnDelete,
@@ -223,7 +223,7 @@ def fk(  # noqa: PLR0913
     return _with_default(_FieldSpec(unique=unique, nulls=nulls, fk=fk_spec), default)
 
 
-def self_fk(  # noqa: PLR0913
+def self_fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
     target_col: str | None = None,
     *,
     on_delete: OnDelete,

@@ -142,7 +142,9 @@ def _(val: tuple[SnapshotValue, ...], indent: int = 0) -> str:
 def make_syrupy_extension() -> type[_SnapshotExtensionProto]:
     """Build a `syrupy` `AmberSnapshotExtension` tailored for typed `pgdorm` models & traces."""
     try:
-        from syrupy.extensions.amber import AmberSnapshotExtension  # noqa: PLC0415
+        from syrupy.extensions.amber import (  # noqa: PLC0415 — optional [testing] extra
+            AmberSnapshotExtension,
+        )
     except ModuleNotFoundError as exc:
         raise ImportError(
             "`make_syrupy_extension()` requires `syrupy`. "
