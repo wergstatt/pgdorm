@@ -134,7 +134,7 @@ def read_cargo_version(root: Path = REPO_ROOT) -> Version:
     data = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     raw = data["workspace"]["package"]["version"]
     if not isinstance(raw, str):
-        raise ValueError("Cargo.toml [workspace.package].version must be a string.")  # noqa: TRY004
+        raise TypeError("Cargo.toml [workspace.package].version must be a string.")
     return Version.parse(raw)
 
 
@@ -272,7 +272,7 @@ def read_cargo_version_at_ref(ref: str, *, root: Path = REPO_ROOT) -> Version:
     data = tomllib.loads(res.stdout)
     raw = data["workspace"]["package"]["version"]
     if not isinstance(raw, str):
-        raise ValueError(f"{ref}:Cargo.toml [workspace.package].version must be a string.")  # noqa: TRY004
+        raise TypeError(f"{ref}:Cargo.toml [workspace.package].version must be a string.")
     return Version.parse(raw)
 
 
@@ -531,7 +531,7 @@ def _cmd_check_mr(
 ) -> int:
     try:
         ver, bump = check_mr(base_ref=base_ref)
-    except (ValueError, RuntimeError) as exc:
+    except (TypeError, ValueError, RuntimeError) as exc:
         print(f"MR SemVer check failed: {exc}", file=sys.stderr)
         return 1
     print(f"OK: MR version {ver} passes SemVer & Conventional Commits (bump: {bump.label()}).")
@@ -563,7 +563,7 @@ def _cmd_verify(
         )
         if write_verify_suite:
             write_verify_suite_file(write_verify_suite, ci_path=REPO_ROOT / ".gitlab-ci.yml")
-    except ValueError as exc:
+    except (TypeError, ValueError) as exc:
         print(f"Release verification failed: {exc}", file=sys.stderr)
         return 1
     print(f"OK: release v{ver} matches Cargo.toml, Cargo.lock, and SemVer rules.")
@@ -635,7 +635,7 @@ def _verify_pushed_ref(local_ref: str, local_sha: str, remote_sha: str, *, zero_
         tag = local_ref.removeprefix("refs/tags/")
         try:
             verify_release(tag=tag, check_signature=True, check_commits=True)
-        except ValueError as exc:
+        except (TypeError, ValueError) as exc:
             print(f"pre-push blocked tag {tag}: {exc}", file=sys.stderr)
             return 1
         return 0

@@ -1,17 +1,12 @@
 """Tests for the ``<!-- dorm:schema-diff ... -->`` renderer."""
 
-import sys
 from pathlib import Path
 
 import pytest
 
-TOOLS_DIR = Path(__file__).resolve().parent
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
-
-from docsgen.regions import Region  # noqa: E402
-from docsgen.render import Ctx  # noqa: E402
-from docsgen.schema_diff import extract_class_source, render_schema_diff  # noqa: E402
+from docsgen.regions import Region
+from docsgen.render import Ctx
+from docsgen.schema_diff import extract_class_source, render_schema_diff
 
 
 def test_extract_nested_class_dedents_cleanly(tmp_path: Path) -> None:

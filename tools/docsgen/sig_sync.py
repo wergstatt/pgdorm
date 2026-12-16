@@ -9,6 +9,7 @@ from typing import Any
 from docsgen.paths import REPO_ROOT
 from docsgen.reference_check import BUILTIN_DOC_PREFIXES
 from docsgen.regions import Region
+from docsgen.test_code_sync import strip_noqa_comments
 from docsgen.usage_index import render_symbol_used_in
 
 PYTHON_ROOT = REPO_ROOT / "python"
@@ -375,12 +376,14 @@ def render_symbol_code(pkg: str, symbol: str) -> str:
     first = nodes[0]
     if isinstance(first, ast.FunctionDef | ast.AsyncFunctionDef):
         funcs = [n for n in nodes if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
-        return _render_functions(funcs, lines)
-    if isinstance(first, ast.ClassDef):
-        return _render_class(first, lines, def_mod=_module_name_from_path(path))
-    if isinstance(first, ast.Assign | ast.AnnAssign):
-        return _render_constant(first, lines)
-    return _slice_lines(lines, first.lineno, first.end_lineno or first.lineno)
+        rendered = _render_functions(funcs, lines)
+    elif isinstance(first, ast.ClassDef):
+        rendered = _render_class(first, lines, def_mod=_module_name_from_path(path))
+    elif isinstance(first, ast.Assign | ast.AnnAssign):
+        rendered = _render_constant(first, lines)
+    else:
+        rendered = _slice_lines(lines, first.lineno, first.end_lineno or first.lineno)
+    return strip_noqa_comments(rendered)
 
 
 def render_sig(ctx: Any, region: Region) -> str:

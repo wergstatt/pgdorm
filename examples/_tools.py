@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 lazy import _variants
+lazy import pgdorm as pg
 lazy import schema as dorm_schema
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -19,11 +20,14 @@ if str(REPO_ROOT / "tools") not in sys.path:
 if str(EXAMPLES_DIR) not in sys.path:
     sys.path.insert(0, str(EXAMPLES_DIR))
 
-from _companions import COMPANIONS, CompanionCategory, CompanionEntry  # noqa: E402
-from docsgen import lint as docs_lint  # noqa: E402
-from docsgen.examples import discover_examples  # noqa: E402
-from docsgen.paths import ERD_DIR  # noqa: E402
-lazy import pgdorm as pg  # noqa: E402
+from _companions import (  # noqa: E402 — sys.path bootstrapped for CLI/runpy execution
+    COMPANIONS,
+    CompanionCategory,
+    CompanionEntry,
+)
+from docsgen import lint as docs_lint  # noqa: E402 — sys.path bootstrapped for CLI/runpy
+from docsgen.examples import discover_examples  # noqa: E402 — sys.path bootstrapped for CLI/runpy
+from docsgen.paths import ERD_DIR  # noqa: E402 — sys.path bootstrapped for CLI/runpy
 
 ALLOWED_PGDORM_IMPORTS = frozenset(
     {

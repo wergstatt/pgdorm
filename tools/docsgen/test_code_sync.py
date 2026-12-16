@@ -1,8 +1,10 @@
 """Render ``<!-- dorm:test-code ... -->`` and ``<!-- dorm:foreign ... -->`` regions."""
 
 import ast
+import io
 import re
 import textwrap
+import tokenize
 from collections.abc import Callable
 from pathlib import Path
 
@@ -12,6 +14,34 @@ from docsgen.regions import Region
 _ALLOWED_PREFIXES = ("tests/", "examples/")
 _MARKER_START_TEMPLATE = r"^[ \t]*# --- doc:{name} ---[ \t]*$"
 _MARKER_END_TEMPLATE = r"^[ \t]*# --- /doc:{name} ---[ \t]*$"
+_NOQA_COMMENT_RE = re.compile(r"^#\s*(?:ruff\s*:\s*)?noqa(?:\b|:|\s|$)", re.IGNORECASE)
+_TRAILING_NOQA_RE = re.compile(r"\s*#\s*(?:ruff\s*:\s*)?noqa(?:\b|:|\s|$).*$", re.IGNORECASE)
+
+
+def strip_noqa_comments(source: str) -> str:
+    """Strip `# noqa` / `# ruff: noqa` directives while preserving real comments and strings."""
+    if not source or "noqa" not in source.lower():
+        return source
+    lines = source.splitlines()
+    drop_lines: set[int] = set()
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+            if tok.type != tokenize.COMMENT:
+                continue
+            row = tok.start[0] - 1
+            col = tok.start[1]
+            prefix = lines[row][:col]
+            if _NOQA_COMMENT_RE.match(tok.string):
+                if prefix.strip():
+                    lines[row] = prefix.rstrip()
+                else:
+                    drop_lines.add(row)
+            elif _TRAILING_NOQA_RE.search(tok.string):
+                cleaned = _TRAILING_NOQA_RE.sub("", tok.string).rstrip()
+                lines[row] = f"{prefix}{cleaned}".rstrip()
+    except tokenize.TokenError, IndentationError:
+        pass
+    return "\n".join(line for idx, line in enumerate(lines) if idx not in drop_lines)
 
 
 def _resolve_source(repo_rel_path: str) -> Path:
@@ -82,7 +112,7 @@ def extract_snippet(repo_rel_path: str, target: str) -> str:
     if snippet is None:
         msg = f"dorm:test-code target {target!r} not found in {repo_rel_path!r}"
         raise LookupError(msg)
-    return snippet
+    return strip_noqa_comments(snippet).strip("\n")
 
 
 def _parse_spec(region: Region) -> tuple[str, str]:
