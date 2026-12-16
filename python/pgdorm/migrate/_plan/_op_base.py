@@ -137,14 +137,14 @@ def resolve_column_ref(column: ColumnRef, table: str) -> str:
 
 
 def compile_policy_expr(expr: Expr[bool] | None, *, label: str) -> str | None:
-    """Compile a typed `pg.Expr[bool]` RLS policy predicate via the Rust DDL expression AST."""
+    """Compile a typed `pg.Expr[bool]` RLS policy predicate via the Rust policy expression AST."""
     if expr is None:
         return None
     if not isinstance(expr, Expr):
         raise TypeError(
             f"CreatePolicy({label}=...) requires a typed pg.Expr[bool], got {type(expr).__name__}."
         )
-    return expr._rust.to_ddl_sql()
+    return expr._rust.to_policy_sql()
 
 
 def split_table(

@@ -2,9 +2,11 @@
 
 mod alter;
 mod ast;
+mod rbac;
 pub(crate) mod table;
 
 pub use ast::{CreatePolicySpec, DdlColumn, DdlFk, DdlStmt};
+pub use rbac::compile_rbac_ddl;
 pub use table::compile_create_extension;
 
 use std::fmt::Arguments;
@@ -136,6 +138,33 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::DisableRls { .. }
         | DdlStmt::CreatePolicy { .. }
         | DdlStmt::DropPolicy { .. } => table::compile_security_ddl(stmt),
+        DdlStmt::CreateRole { .. }
+        | DdlStmt::GrantRole { .. }
+        | DdlStmt::RevokeRole { .. }
+        | DdlStmt::GrantSchema { .. }
+        | DdlStmt::RevokeSchema { .. }
+        | DdlStmt::GrantTable { .. }
+        | DdlStmt::RevokeTable { .. }
+        | DdlStmt::GrantSchemaSequences { .. }
+        | DdlStmt::RevokeSchemaSequences { .. }
+        | DdlStmt::AlterDefaultPrivileges { .. } => rbac::format_rbac_ddl(stmt),
+    }
+}
+
+/// Validate and compile any `DdlStmt`, returning `IrError` for invalid RBAC privileges or targets.
+pub fn compile_ddl_checked(stmt: &DdlStmt) -> Result<String, pgdorm_ir::IrError> {
+    match stmt {
+        DdlStmt::CreateRole { .. }
+        | DdlStmt::GrantRole { .. }
+        | DdlStmt::RevokeRole { .. }
+        | DdlStmt::GrantSchema { .. }
+        | DdlStmt::RevokeSchema { .. }
+        | DdlStmt::GrantTable { .. }
+        | DdlStmt::RevokeTable { .. }
+        | DdlStmt::GrantSchemaSequences { .. }
+        | DdlStmt::RevokeSchemaSequences { .. }
+        | DdlStmt::AlterDefaultPrivileges { .. } => compile_rbac_ddl(stmt),
+        _ => Ok(compile_ddl(stmt)),
     }
 }
 

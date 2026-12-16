@@ -268,5 +268,55 @@ pub enum DdlStmt {
         name: String,
         if_exists: bool,
     },
+    CreateRole {
+        name: String,
+    },
+    GrantRole {
+        role: String,
+        grantee: String,
+    },
+    RevokeRole {
+        role: String,
+        grantee: String,
+    },
+    GrantSchema {
+        schema: String,
+        role: String,
+        privileges: Vec<String>,
+    },
+    RevokeSchema {
+        schema: String,
+        role: String,
+        privileges: Vec<String>,
+    },
+    GrantTable {
+        schema: String,
+        table: String,
+        role: String,
+        privileges: Vec<String>,
+    },
+    RevokeTable {
+        schema: String,
+        table: String,
+        role: String,
+        privileges: Vec<String>,
+    },
+    GrantSchemaSequences {
+        schema: String,
+        role: String,
+        privileges: Vec<String>,
+    },
+    RevokeSchemaSequences {
+        schema: String,
+        role: String,
+        privileges: Vec<String>,
+    },
+    AlterDefaultPrivileges {
+        schema: String,
+        role: String,
+        object_kind: String,
+        privileges: Vec<String>,
+        revoke: bool,
+    },
     DeallocateAll,
 }

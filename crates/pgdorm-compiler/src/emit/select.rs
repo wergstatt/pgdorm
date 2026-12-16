@@ -12,7 +12,11 @@ use crate::writer::SqlWriter;
 fn write_select_col(w: &mut SqlWriter, col: &SelectColumn, qualify: bool) {
     if qualify {
         if let Some(t) = &col.table {
-            w.push_str(&quote_ident(t));
+            if w.inline_literals {
+                crate::ddl_expr::push_table_qualifier(&mut w.sql, t);
+            } else {
+                w.push_str(&quote_ident(t));
+            }
             w.push_str(".");
         }
     }

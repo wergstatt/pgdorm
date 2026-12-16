@@ -1,0 +1,5 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_golden.rs
+expression: checked
+---
+GRANT USAGE, CREATE ON SCHEMA core TO app_reader

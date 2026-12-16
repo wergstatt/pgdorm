@@ -1,9 +1,9 @@
 //! PyO3 expression AST handle (`RustExpr`).
 
 use pgdorm_compiler::{
-    compile_ddl_expr, referenced_columns, referenced_functions, BinOp, CompileError, Expr,
-    ExtractField, FrameBound, FrameUnits, FuncExpr, FuncName, OrderBy, SelectStmt, WindowFrame,
-    WindowSpec,
+    collect_policy_subqueries, compile_ddl_expr, compile_policy_expr, referenced_columns,
+    referenced_functions, BinOp, CompileError, Expr, ExtractField, FrameBound, FrameUnits,
+    FuncExpr, FuncName, OrderBy, SelectStmt, WindowFrame, WindowSpec,
 };
 use pgdorm_ir::{PgType, Value};
 use pyo3::exceptions::PyValueError;
@@ -325,6 +325,17 @@ impl PyExpr {
 
     fn to_ddl_sql(&self) -> PyResult<String> {
         compile_ddl_expr(&self.inner).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    fn to_policy_sql(&self) -> PyResult<String> {
+        compile_policy_expr(&self.inner).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    fn policy_subqueries(&self) -> Vec<(Option<String>, String, Vec<String>, bool)> {
+        collect_policy_subqueries(&self.inner)
+            .into_iter()
+            .map(|sub| (sub.schema, sub.table, sub.filtered_cols, sub.is_correlated))
+            .collect()
     }
 
     fn referenced_tables(&self) -> Vec<String> {

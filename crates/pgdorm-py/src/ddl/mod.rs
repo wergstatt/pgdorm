@@ -2,7 +2,8 @@
 
 pub(crate) mod specs;
 
-use pgdorm_compiler::{compile_create_extension, compile_ddl, DdlStmt};
+use pgdorm_compiler::{compile_create_extension, compile_ddl, compile_rbac_ddl, DdlStmt};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::query::PyCompiledQuery;
@@ -22,6 +23,14 @@ impl PyCompiledDdl {
             sql: compile_ddl(stmt),
             requires_pg19: false,
         }
+    }
+
+    pub(crate) fn from_rbac_stmt(stmt: &DdlStmt) -> PyResult<Self> {
+        let sql = compile_rbac_ddl(stmt).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self {
+            sql,
+            requires_pg19: false,
+        })
     }
 }
 
@@ -451,6 +460,113 @@ impl PyCompiledDdl {
             table,
             name,
             if_exists,
+        })
+    }
+
+    #[staticmethod]
+    fn create_role(name: String) -> PyResult<Self> {
+        Self::from_rbac_stmt(&DdlStmt::CreateRole { name })
+    }
+
+    #[staticmethod]
+    fn grant_role(role: String, grantee: String) -> PyResult<Self> {
+        Self::from_rbac_stmt(&DdlStmt::GrantRole { role, grantee })
+    }
+
+    #[staticmethod]
+    fn revoke_role(role: String, grantee: String) -> PyResult<Self> {
+        Self::from_rbac_stmt(&DdlStmt::RevokeRole { role, grantee })
+    }
+
+    #[staticmethod]
+    fn grant_schema(schema: String, role: String, privileges: Vec<String>) -> PyResult<Self> {
+        Self::from_rbac_stmt(&DdlStmt::GrantSchema {
+            schema,
+            role,
+            privileges,
+        })
+    }
+
+    #[staticmethod]
+    fn revoke_schema(schema: String, role: String, privileges: Vec<String>) -> PyResult<Self> {
+        Self::from_rbac_stmt(&DdlStmt::RevokeSchema {
+            schema,
+            role,
+            privileges,
+        })
+    }
+
+    #[staticmethod]
+    fn grant_table(
+        schema: String,
+        table: String,
+        role: String,
+        privileges: Vec<String>,
+    ) -> PyResult<Self> {
+        Self::from_rbac_stmt(&DdlStmt::GrantTable {
+            schema,
+            table,
+            role,
+            privileges,
+        })
+    }
+
+    #[staticmethod]
+    fn revoke_table(
+        schema: String,
+        table: String,
+        role: String,
+        privileges: Vec<String>,
+    ) -> PyResult<Self> {
+        Self::from_rbac_stmt(&DdlStmt::RevokeTable {
+            schema,
+            table,
+            role,
+            privileges,
+        })
+    }
+
+    #[staticmethod]
+    fn grant_schema_sequences(
+        schema: String,
+        role: String,
+        privileges: Vec<String>,
+    ) -> PyResult<Self> {
+        Self::from_rbac_stmt(&DdlStmt::GrantSchemaSequences {
+            schema,
+            role,
+            privileges,
+        })
+    }
+
+    #[staticmethod]
+    fn revoke_schema_sequences(
+        schema: String,
+        role: String,
+        privileges: Vec<String>,
+    ) -> PyResult<Self> {
+        Self::from_rbac_stmt(&DdlStmt::RevokeSchemaSequences {
+            schema,
+            role,
+            privileges,
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, role, object_kind, privileges, revoke=false))]
+    fn alter_default_privileges(
+        schema: String,
+        role: String,
+        object_kind: String,
+        privileges: Vec<String>,
+        revoke: bool,
+    ) -> PyResult<Self> {
+        Self::from_rbac_stmt(&DdlStmt::AlterDefaultPrivileges {
+            schema,
+            role,
+            object_kind,
+            privileges,
+            revoke,
         })
     }
 

@@ -1,0 +1,5 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_golden.rs
+expression: checked
+---
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA core TO app_writer

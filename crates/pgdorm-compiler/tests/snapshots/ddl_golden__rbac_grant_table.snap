@@ -1,0 +1,5 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_golden.rs
+expression: checked
+---
+GRANT SELECT, INSERT, UPDATE ON TABLE core.room TO app_writer

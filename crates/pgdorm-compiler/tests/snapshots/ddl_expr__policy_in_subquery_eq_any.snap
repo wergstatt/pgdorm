@@ -1,0 +1,9 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_expr.rs
+expression: compile_policy_expr(&in_sub).unwrap()
+---
+page_id IN (
+  SELECT wiki.page_share.page_id
+  FROM wiki.page_share
+  WHERE wiki.page_share.role = ANY(ARRAY['editor', 'owner']::TEXT[])
+)
