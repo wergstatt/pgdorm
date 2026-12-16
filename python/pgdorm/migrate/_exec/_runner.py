@@ -302,7 +302,7 @@ async def plan_migration(
     return await plan_with_snapshot(pool, scope, title=title, online=eff_online)
 
 
-async def sync_schema(  # noqa: PLR0913
+async def sync_schema(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
     pool: Pool,
     tables: Sequence[AnyTable] | Registry | FrozenRegistry,
     *,
@@ -402,7 +402,7 @@ def _filter_pending_to(
     return [m for m in pending if m.version <= to]
 
 
-async def upgrade_schema(  # noqa: PLR0913
+async def upgrade_schema(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
     pool: Pool,
     migrations: Sequence[Migration],
     *,

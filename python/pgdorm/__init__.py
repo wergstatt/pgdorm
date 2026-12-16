@@ -1,4 +1,4 @@
-import pgdorm.enums as enums  # noqa: PLR0402
+import pgdorm.enums as enums  # noqa: PLR0402 — avoids self-edge in collect_pkg_dag()
 from pgdorm._pgdorm import (
     AdminShutdownError,
     CheckViolationError,

@@ -1,3 +1,4 @@
+from contextlib import suppress
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -272,7 +273,7 @@ async def _probe_pg18_and_catalog(pool: ReadPool) -> list[DoctorCheck]:
 async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
     probe_old_new: tuple[int, int] | None = None
     can_create_schema = False
-    try:
+    with suppress(_RollbackProbeError):
         async with pool.transaction() as tx:
             await tx.stage(
                 PgdormDoctorStage,
@@ -302,9 +303,7 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
                 select_expr(func("has_database_privilege", func("current_database"), "CREATE"))
             )
             can_create_schema = bool(can_create_raw)
-            raise _RollbackProbeError  # noqa: TRY301 — intentional rollback of doctor probe tx
-    except _RollbackProbeError:
-        pass
+            raise _RollbackProbeError
     return [
         DoctorCheck(
             name="temp_staging_and_returning",

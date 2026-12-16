@@ -153,7 +153,7 @@ class Table(metaclass=TableMeta):
         cls.__pg_rls_enabled__, cls.__pg_rls_forced__ = False, False
         cls.__pg_filters__ = collect_default_filters(cls.__name__, cls.__mro__, Table)
 
-    def __init_subclass__(  # noqa: PLR0913
+    def __init_subclass__(  # noqa: PLR0913 — grandfathered public API (archmap budget: 10)
         cls,
         *,
         schema: str | None = None,
