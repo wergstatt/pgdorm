@@ -1,0 +1,331 @@
+"""Reusable declarative RBAC and RLS model fixtures for unit and typing tests."""
+
+from datetime import date
+
+import pgdorm as pg
+
+CURRENT_TENANT = pg.setting("app.tenant_id", int)
+CURRENT_USER = pg.setting("app.user_id", int)
+
+APP_ROLE = pg.Role("app_user").grant(pg.Grant.tables("workspace"))
+AUDITOR_ROLE = pg.Role(
+    "app_auditor",
+    grants=(pg.Grant.schema("workspace", include_sequences=False),),
+)
+
+
+class TenantRlsBase(pg.Table, abstract=True, schema="workspace", rls=True):
+    tenant_id: pg.Col[int] = pg.col(index=True)
+
+
+class RelaxedRlsBase(pg.Table, abstract=True, schema="workspace", rls=True, force_rls=False):
+    tenant_id: pg.Col[int] = pg.col(index=True)
+
+
+class Workspace(pg.Table, schema="workspace", rls=True):
+    workspace_id: pg.Col[int] = pg.pk()
+    slug: pg.Col[str] = pg.col(unique=True)
+
+
+class WorkspaceUnforced(pg.Table, schema="workspace", rls=True, force_rls=False):
+    workspace_unforced_id: pg.Col[int] = pg.pk()
+    slug: pg.Col[str] = pg.col()
+
+
+class WorkspaceInherited(TenantRlsBase):
+    workspace_inherited_id: pg.Col[int] = pg.pk()
+    label: pg.Col[str] = pg.col()
+
+
+class WorkspaceInheritedUnforced(RelaxedRlsBase):
+    workspace_inherited_unforced_id: pg.Col[int] = pg.pk()
+    label: pg.Col[str] = pg.col()
+
+
+class WorkspaceOptOut(TenantRlsBase, rls=False):
+    workspace_opt_out_id: pg.Col[int] = pg.pk()
+    label: pg.Col[str] = pg.col()
+
+
+class Member(pg.Table, schema="workspace"):
+    member_id: pg.Col[int] = pg.pk()
+    workspace_id: pg.Col[int] = pg.fk(Workspace, on_delete=pg.enums.OnDelete.CASCADE)
+    user_handle: pg.Col[str] = pg.col(unique=True)
+    badge_code: pg.Col[str] = pg.col()
+    role_tag: pg.Col[str] = pg.col()
+    email_lower: pg.Col[str] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Unique(cls.role_tag, cls.badge_code),
+            pg.Index(pg.func("lower", cls.email_lower)),
+        )
+
+
+class MembershipWindow(pg.Table, schema="workspace"):
+    membership_window_id: pg.Col[int] = pg.pk()
+    workspace_id: pg.Col[int] = pg.fk(
+        Workspace, on_delete=pg.enums.OnDelete.CASCADE, auto_index=False
+    )
+    valid_during: pg.Col[pg.Range[date]] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalUnique(cls.workspace_id, cls.valid_during),)
+
+
+class Document(pg.Table, schema="workspace"):
+    document_id: pg.Col[int] = pg.pk()
+    workspace_id: pg.Col[int] = pg.fk(Workspace, on_delete=pg.enums.OnDelete.CASCADE)
+    is_public: pg.Col[bool] = pg.col(default=False)
+    title: pg.Col[str] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Policy(
+                "workspace_select",
+                cmd=pg.PolicyCmd.SELECT,
+                roles=(APP_ROLE, "PUBLIC", "app_user"),
+                using=cls.is_public
+                | pg.exists(
+                    pg.select(Member)
+                    .columns(Member.member_id)
+                    .where(
+                        (Member.workspace_id == cls.workspace_id) & (Member.user_handle == "alice")
+                    )
+                ),
+            ),
+            pg.Policy(
+                "workspace_insert",
+                cmd=pg.PolicyCmd.INSERT,
+                roles=(APP_ROLE,),
+                with_check=cls.workspace_id == CURRENT_TENANT.current(),
+            ),
+            pg.Policy(
+                "workspace_restrictive",
+                cmd=pg.PolicyCmd.UPDATE,
+                permissive=False,
+                roles=(APP_ROLE,),
+                using=cls.is_public,
+                with_check=cls.is_public,
+            ),
+            pg.Policy(
+                "workspace_delete",
+                cmd=pg.PolicyCmd.DELETE,
+                roles=(),
+                using=cls.workspace_id == CURRENT_TENANT.current(),
+            ),
+        )
+
+
+class DocumentUnforced(pg.Table, schema="workspace", force_rls=False):
+    document_unforced_id: pg.Col[int] = pg.pk()
+    is_public: pg.Col[bool] = pg.col(default=False)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Policy("public_read", cmd=pg.PolicyCmd.SELECT, using=cls.is_public),)
+
+
+class DocumentTemporalAccess(pg.Table, schema="workspace"):
+    document_temporal_access_id: pg.Col[int] = pg.pk()
+    workspace_id: pg.Col[int] = pg.fk(Workspace, on_delete=pg.enums.OnDelete.CASCADE)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Policy(
+                "temporal_member_read",
+                cmd=pg.PolicyCmd.SELECT,
+                roles=(APP_ROLE,),
+                using=pg.exists(
+                    pg.select(MembershipWindow)
+                    .columns(MembershipWindow.membership_window_id)
+                    .where(MembershipWindow.workspace_id == cls.workspace_id)
+                ),
+            ),
+        )
+
+
+class DocumentCompositeUniqueAccess(pg.Table, schema="workspace"):
+    document_composite_unique_access_id: pg.Col[int] = pg.pk()
+    tag_name: pg.Col[str] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Policy(
+                "unique_role_tag_read",
+                cmd=pg.PolicyCmd.SELECT,
+                roles=(APP_ROLE,),
+                using=pg.exists(
+                    pg.select(Member)
+                    .columns(Member.member_id)
+                    .where(Member.role_tag == cls.tag_name)
+                ),
+            ),
+        )
+
+
+class DocumentSeqScanOptOut(pg.Table, schema="workspace"):
+    document_seq_scan_opt_out_id: pg.Col[int] = pg.pk()
+    badge_code: pg.Col[str] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Policy(
+                "badge_lookup_read",
+                cmd=pg.PolicyCmd.SELECT,
+                roles=(APP_ROLE,),
+                using=pg.exists(
+                    pg.select(Member)
+                    .columns(Member.member_id)
+                    .where(Member.badge_code == cls.badge_code)
+                    .allow_seq_scan(reason="small member directory")
+                ),
+            ),
+        )
+
+
+class DocumentJoinedSubqueryOptOut(pg.Table, schema="workspace"):
+    document_joined_subquery_opt_out_id: pg.Col[int] = pg.pk()
+    badge_code: pg.Col[str] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Policy(
+                "joined_lookup_read",
+                cmd=pg.PolicyCmd.SELECT,
+                roles=(APP_ROLE,),
+                using=pg.exists(
+                    pg.select(Member)
+                    .columns(Member.member_id)
+                    .join(Workspace)
+                    .where(Member.badge_code == cls.badge_code)
+                    .allow_seq_scan(reason="bounded joined lookup")
+                ),
+            ),
+        )
+
+
+class DocumentNestedSubqueryOptOut(pg.Table, schema="workspace"):
+    document_nested_subquery_opt_out_id: pg.Col[int] = pg.pk()
+    badge_code: pg.Col[str] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        inner = (
+            pg.select(Member)
+            .columns(Member.member_id)
+            .where(Member.badge_code == cls.badge_code)
+            .allow_seq_scan(reason="nested lookup")
+        )
+        outer = (
+            pg.select(Workspace)
+            .columns(Workspace.workspace_id)
+            .where(pg.exists(inner))
+            .group_by(Workspace.workspace_id)
+            .having(pg.count() >= 1)
+            .allow_seq_scan(reason="nested outer lookup")
+        )
+        return (
+            pg.Policy(
+                "nested_lookup_read",
+                cmd=pg.PolicyCmd.SELECT,
+                roles=(APP_ROLE,),
+                using=pg.exists(outer),
+            ),
+        )
+
+
+class DocumentUnindexedSubquery(pg.Table, schema="workspace"):
+    document_unindexed_subquery_id: pg.Col[int] = pg.pk()
+    badge_code: pg.Col[str] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Policy(
+                "unindexed_badge_read",
+                cmd=pg.PolicyCmd.SELECT,
+                roles=(APP_ROLE,),
+                using=pg.exists(
+                    pg.select(Member)
+                    .columns(Member.member_id)
+                    .where(Member.badge_code == cls.badge_code)
+                ),
+            ),
+        )
+
+
+class DocumentExprIndexOnly(pg.Table, schema="workspace"):
+    document_expr_index_only_id: pg.Col[int] = pg.pk()
+    email: pg.Col[str] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Policy(
+                "expr_index_read",
+                cmd=pg.PolicyCmd.SELECT,
+                roles=(APP_ROLE,),
+                using=pg.exists(
+                    pg.select(Member)
+                    .columns(Member.member_id)
+                    .where(Member.email_lower == cls.email)
+                ),
+            ),
+        )
+
+
+class DocumentUncorrelatedSubquery(pg.Table, schema="workspace"):
+    document_uncorrelated_subquery_id: pg.Col[int] = pg.pk()
+    badge_code: pg.Col[str] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Policy(
+                "uncorrelated_badge_read",
+                cmd=pg.PolicyCmd.SELECT,
+                roles=(APP_ROLE,),
+                using=pg.in_subquery(
+                    cls.badge_code,
+                    pg.select(Member).columns(Member.badge_code).where(Member.badge_code == "gold"),
+                ),
+            ),
+        )
+
+
+class DocumentUndeclaredRole(pg.Table, schema="workspace"):
+    document_undeclared_role_id: pg.Col[int] = pg.pk()
+    is_public: pg.Col[bool] = pg.col(default=False)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Policy(
+                "ghost_read",
+                cmd=pg.PolicyCmd.SELECT,
+                roles=("ghost_role",),
+                using=cls.is_public,
+            ),
+        )
+
+
+class AnalyticsMetric(pg.Table, schema="analytics"):
+    analytics_metric_id: pg.Col[int] = pg.pk()
+    label: pg.Col[str] = pg.col()
+
+
+class ItemKindType(pg.TypeTable, schema="workspace"):
+    PRIMARY = 1
+
+
+class ItemBase(pg.Table, schema="workspace"):
+    item_base_id: pg.Col[int] = pg.pk()
+    item_kind_type_id: pg.Col[ItemKindType] = pg.discriminator(ItemKindType)

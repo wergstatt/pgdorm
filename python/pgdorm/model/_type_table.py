@@ -17,6 +17,7 @@ from pgdorm.model._ir_specs import (
     ResolvedCheck,
     ResolvedForeignKey,
     ResolvedIndex,
+    ResolvedPolicy,
     ResolvedTemporal,
     ResolvedUnique,
     TableIrSpec,
@@ -312,6 +313,9 @@ class _TypeTableBase:
     __pg_resolved_indexes__: ClassVar[tuple[ResolvedIndex, ...]] = ()
     __pg_resolved_temporal__: ClassVar[tuple[ResolvedTemporal, ...]] = ()
     __pg_resolved_checks__: ClassVar[list[ResolvedCheck]] = []
+    __pg_resolved_policies__: ClassVar[tuple[ResolvedPolicy, ...]] = ()
+    __pg_rls_enabled__: ClassVar[bool] = False
+    __pg_rls_forced__: ClassVar[bool] = False
     __pg_partition_by__: ClassVar[PartitionBy | None] = None
     __pg_unlogged__: ClassVar[bool] = False
     __pg_filters__: ClassVar[tuple[Callable[[TableRef], Expr[bool] | None], ...]] = ()

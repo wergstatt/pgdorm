@@ -26,6 +26,7 @@ from pgdorm.model._ir_specs import (
     ResolvedCheck,
     ResolvedForeignKey,
     ResolvedIndex,
+    ResolvedPolicy,
     ResolvedTemporal,
     ResolvedUnique,
     TableIrSpec,
@@ -47,8 +48,11 @@ from pgdorm.model._table_builder import (
     build_table_ir_spec_checked,
     collect_default_filters,
     collect_table_own_columns,
+    configure_abstract_rls,
     configure_sti_or_physical_identity,
+    configure_table_rls,
     equal_table_instances,
+    extract_rls_kwargs,
     find_abstract_schema,
     find_concrete_parent,
     find_sti_root_in_mro,
@@ -106,6 +110,9 @@ class Table(metaclass=TableMeta):
     __pg_resolved_indexes__: ClassVar[tuple[ResolvedIndex, ...]] = ()
     __pg_resolved_temporal__: ClassVar[tuple[ResolvedTemporal, ...]] = ()
     __pg_resolved_checks__: ClassVar[list[ResolvedCheck]] = []
+    __pg_resolved_policies__: ClassVar[tuple[ResolvedPolicy, ...]] = ()
+    __pg_rls_enabled__: ClassVar[bool] = False
+    __pg_rls_forced__: ClassVar[bool] = False
     __pg_partition_by__: ClassVar[PartitionBy | None] = None
     __pg_unlogged__: ClassVar[bool] = False
     __pg_comment__: ClassVar[str | None] = None
@@ -142,6 +149,8 @@ class Table(metaclass=TableMeta):
         cls.__pg_variants__ = {}
         cls.__pg_variant_own_cols__, cls.__pg_variant_required_cols__ = {}, {}
         cls.__pg_resolved_checks__ = []
+        cls.__pg_resolved_policies__ = ()
+        cls.__pg_rls_enabled__, cls.__pg_rls_forced__ = False, False
         cls.__pg_filters__ = collect_default_filters(cls.__name__, cls.__mro__, Table)
 
     def __init_subclass__(  # noqa: PLR0913
@@ -160,6 +169,7 @@ class Table(metaclass=TableMeta):
         **kwargs: Any,  # typing-boundary: cooperative super().__init_subclass__ forwarding
     ) -> None:
         _require_enum(on_commit, OnCommit, param="on_commit")
+        rls, force_rls = extract_rls_kwargs(cls.__name__, kwargs)
         validate_unlogged_table(cls.__name__, unlogged=unlogged, temp=temp, partitioned=False)
         resolved_schema = schema if schema is not None else find_abstract_schema(cls.__mro__, Table)
         validate_table_subclass_kwargs(cls.__name__, cls.__module__, resolved_schema, kwargs)
@@ -177,6 +187,7 @@ class Table(metaclass=TableMeta):
         own_anns = extract_class_annotations(dict(cls.__dict__))
         if abstract:
             cls.__pg_schema__ = resolved_schema
+            configure_abstract_rls(cls, cls.__mro__, Table, rls=rls, force_rls=force_rls)
             cls.__pg_mixin_specs__, cls.__pg_mixin_order__ = register_mixin_specs(
                 cls.__dict__, cls.__mro__, Table, all_hints, own_anns
             )
@@ -219,6 +230,8 @@ class Table(metaclass=TableMeta):
             sti_root=sti_root,
             validated_variant=validated_variant,
             read_only=read_only,
+            rls=rls,
+            force_rls=force_rls,
         )
 
     @classmethod
@@ -230,6 +243,8 @@ class Table(metaclass=TableMeta):
         sti_root: type[Table] | None,
         validated_variant: Enum | None,
         read_only: bool,
+        rls: bool | None,
+        force_rls: bool | None,
     ) -> None:
         columns: dict[str, ColBase] = {}
         order: list[str] = []
@@ -250,6 +265,15 @@ class Table(metaclass=TableMeta):
             sti_root.__pg_variant_required_cols__[validated_variant] = tuple(own_var_req)
         resolve_generated(cls, columns)
         resolve_constraints(cls, columns, order)
+        configure_table_rls(
+            cls,
+            cls.__mro__,
+            Table,
+            rls=rls,
+            force_rls=force_rls,
+            sti_root=sti_root,
+            read_only=read_only,
+        )
         validate_unlogged_table(
             cls.__name__,
             unlogged=cls.__pg_unlogged__,

@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 
-from pgdorm.enums import ConstraintKind
+from pgdorm.enums import ConstraintKind, PolicyCmd
 
 __all__ = [
     "ConstraintKind",
@@ -14,11 +14,3 @@ __all__ = [
 class DependencyState(StrEnum):
     PRESENT = "present"
     ABSENT = "absent"
-
-
-class PolicyCmd(StrEnum):
-    ALL = "ALL"
-    SELECT = "SELECT"
-    INSERT = "INSERT"
-    UPDATE = "UPDATE"
-    DELETE = "DELETE"
