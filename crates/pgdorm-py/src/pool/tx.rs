@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use pgdorm_wire::{PgRowStream, PgTx};
+use pgdorm_wire::{PgRowStream, PgTx, TraceRecorder};
 use pyo3::prelude::*;
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -11,25 +11,32 @@ use crate::errors::wire_err_to_py;
 use crate::hydrate::hydrate_query_result;
 use crate::pool::exec::ExecTarget;
 use crate::query::PyCompiledQuery;
+use crate::telemetry::active_traces;
 
 #[pyclass(name = "RustTx")]
 pub struct PyTx {
     pub(super) inner: Arc<AsyncMutex<PgTx>>,
+    pub(super) pool_id: usize,
 }
 
 impl PyTx {
-    fn target(&self) -> ExecTarget {
-        ExecTarget::Tx(Arc::clone(&self.inner))
+    fn target(&self, py: Python<'_>) -> PyResult<ExecTarget> {
+        let traces = active_traces(py, Some(self.pool_id))?;
+        Ok(ExecTarget::tx(Arc::clone(&self.inner), traces))
     }
 
     fn spawn_tx<'py, T, F, Fut>(&self, py: Python<'py>, f: F) -> PyResult<Bound<'py, PyAny>>
     where
         T: for<'a> IntoPyObject<'a> + Send + 'static,
-        F: FnOnce(Arc<AsyncMutex<PgTx>>) -> Fut + Send + 'static,
+        F: FnOnce(Arc<AsyncMutex<PgTx>>, Vec<TraceRecorder>) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = Result<T, pgdorm_wire::WireError>> + Send + 'static,
     {
         let tx = Arc::clone(&self.inner);
-        crate::spawn_py_future(py, async move { f(tx).await.map_err(wire_err_to_py) })
+        let traces = active_traces(py, Some(self.pool_id))?;
+        crate::spawn_py_future(
+            py,
+            async move { f(tx, traces).await.map_err(wire_err_to_py) },
+        )
     }
 }
 
@@ -42,7 +49,7 @@ impl PyTx {
         query: PyCompiledQuery,
         hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.target().execute_compiled(py, query, hydrate_cls)
+        self.target(py)?.execute_compiled(py, query, hydrate_cls)
     }
 
     #[pyo3(signature = (query, single_object=false, server_mode=false))]
@@ -53,7 +60,7 @@ impl PyTx {
         single_object: bool,
         server_mode: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.target()
+        self.target(py)?
             .execute_json(py, query, single_object, server_mode)
     }
 
@@ -65,21 +72,26 @@ impl PyTx {
         commit: bool,
         hydrate_classes: Option<Vec<Option<Py<PyAny>>>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.target()
+        self.target(py)?
             .execute_pipeline(py, queries, commit, hydrate_classes)
     }
 
     fn execute_ddl<'py>(&self, py: Python<'py>, ddl: PyCompiledDdl) -> PyResult<Bound<'py, PyAny>> {
-        self.target().execute_ddl(py, ddl)
+        self.target(py)?.execute_ddl(py, ddl)
     }
 
     fn savepoint<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        self.spawn_tx(py, |tx| async move { tx.lock().await.savepoint().await })
+        self.spawn_tx(py, |tx, traces| async move {
+            tx.lock().await.savepoint_with_traces(&traces).await
+        })
     }
 
     fn release_savepoint<'py>(&self, py: Python<'py>, name: String) -> PyResult<Bound<'py, PyAny>> {
-        self.spawn_tx(py, |tx| async move {
-            tx.lock().await.release_savepoint(&name).await
+        self.spawn_tx(py, |tx, traces| async move {
+            tx.lock()
+                .await
+                .release_savepoint_with_traces(&name, &traces)
+                .await
         })
     }
 
@@ -88,8 +100,11 @@ impl PyTx {
         py: Python<'py>,
         name: String,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.spawn_tx(py, |tx| async move {
-            tx.lock().await.rollback_to_savepoint(&name).await
+        self.spawn_tx(py, |tx, traces| async move {
+            tx.lock()
+                .await
+                .rollback_to_savepoint_with_traces(&name, &traces)
+                .await
         })
     }
 
@@ -101,16 +116,20 @@ impl PyTx {
         batch_size: usize,
         hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.target()
+        self.target(py)?
             .open_stream(py, query, batch_size, hydrate_cls)
     }
 
     fn commit<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        self.spawn_tx(py, |tx| async move { tx.lock().await.commit().await })
+        self.spawn_tx(py, |tx, traces| async move {
+            tx.lock().await.commit_with_traces(&traces).await
+        })
     }
 
     fn rollback<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        self.spawn_tx(py, |tx| async move { tx.lock().await.rollback().await })
+        self.spawn_tx(py, |tx, traces| async move {
+            tx.lock().await.rollback_with_traces(&traces).await
+        })
     }
 }
 

@@ -3,6 +3,10 @@
 
 use pgdorm_wire::{PoolStatsSnapshot, TraceRecorder, WireFlushEvent};
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
+use pyo3::types::PyTuple;
+
+use crate::pool::PyPool;
 
 #[pyclass(name = "RustPoolStats", frozen, get_all)]
 pub struct PyPoolStats {
@@ -93,14 +97,17 @@ impl PyWireFlush {
 #[derive(Clone)]
 pub struct PyTraceRecorder {
     pub inner: TraceRecorder,
+    pub pool_id: Option<usize>,
 }
 
 #[pymethods]
 impl PyTraceRecorder {
     #[new]
-    fn new() -> Self {
+    #[pyo3(signature = (pool=None))]
+    fn new(pool: Option<&PyPool>) -> Self {
         Self {
             inner: TraceRecorder::new(),
+            pool_id: pool.map(PyPool::pool_id),
         }
     }
 
@@ -115,4 +122,29 @@ impl PyTraceRecorder {
     fn clear(&self) {
         self.inner.clear();
     }
+}
+
+static ACTIVE_TRACES_CVAR: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+
+pub(crate) fn active_traces(
+    py: Python<'_>,
+    pool_id: Option<usize>,
+) -> PyResult<Vec<TraceRecorder>> {
+    let cvar = ACTIVE_TRACES_CVAR.get_or_try_init(py, || -> PyResult<Py<PyAny>> {
+        let mod_trace = py.import("pgdorm.runtime._trace")?;
+        Ok(mod_trace.getattr("_ACTIVE_TRACES")?.unbind())
+    })?;
+    let val = cvar.bind(py).call_method0(pyo3::intern!(py, "get"))?;
+    let tup = val.cast::<PyTuple>()?;
+    if tup.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::with_capacity(tup.len());
+    for item in tup.iter() {
+        let rec = item.cast::<PyTraceRecorder>()?.borrow();
+        if rec.pool_id.is_none() || pool_id.is_none() || rec.pool_id == pool_id {
+            out.push(rec.inner.clone());
+        }
+    }
+    Ok(out)
 }

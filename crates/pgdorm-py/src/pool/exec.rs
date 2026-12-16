@@ -5,7 +5,7 @@ use std::sync::Arc;
 use pgdorm_compiler::CompiledQuery;
 use pgdorm_wire::{
     query_result_to_json_array, query_result_to_json_object, PgPool, PgTx, ProbedQuery,
-    QueryResult, WireProbeOutcome,
+    QueryResult, TraceRecorder, WireProbeOutcome,
 };
 use pyo3::exceptions::{PyLookupError, PyValueError};
 use pyo3::prelude::*;
@@ -18,16 +18,42 @@ use crate::hydrate::{hydrate_pipeline_results, hydrate_query_result};
 use crate::pool::tx::{PyRowStream, RowStreamBackend};
 use crate::query::{AttachedProbe, PyCompiledQuery};
 
-pub(super) enum ExecTarget {
+pub(super) enum ExecTargetKind {
     Pool(PgPool),
     Tx(Arc<AsyncMutex<PgTx>>),
 }
 
+pub(super) struct ExecTarget {
+    kind: ExecTargetKind,
+    traces: Vec<TraceRecorder>,
+}
+
 impl ExecTarget {
+    pub(super) fn pool(pool: PgPool, traces: Vec<TraceRecorder>) -> Self {
+        Self {
+            kind: ExecTargetKind::Pool(pool),
+            traces,
+        }
+    }
+
+    pub(super) fn tx(tx: Arc<AsyncMutex<PgTx>>, traces: Vec<TraceRecorder>) -> Self {
+        Self {
+            kind: ExecTargetKind::Tx(tx),
+            traces,
+        }
+    }
+
     async fn run_compiled(&self, query: &CompiledQuery) -> PyResult<QueryResult> {
-        match self {
-            Self::Pool(pool) => pool.query_compiled(query).await,
-            Self::Tx(tx) => tx.lock().await.query_compiled(query).await,
+        match &self.kind {
+            ExecTargetKind::Pool(pool) => {
+                pool.query_compiled_with_traces(query, &self.traces).await
+            }
+            ExecTargetKind::Tx(tx) => {
+                tx.lock()
+                    .await
+                    .query_compiled_with_traces(query, &self.traces)
+                    .await
+            }
         }
         .map_err(wire_err_to_py)
     }
@@ -37,9 +63,17 @@ impl ExecTarget {
         compiled: &[CompiledQuery],
         commit: bool,
     ) -> PyResult<Vec<QueryResult>> {
-        match self {
-            Self::Pool(pool) => pool.query_pipeline(compiled).await,
-            Self::Tx(tx) => tx.lock().await.query_pipeline(compiled, commit).await,
+        match &self.kind {
+            ExecTargetKind::Pool(pool) => {
+                pool.query_pipeline_with_traces(compiled, &self.traces)
+                    .await
+            }
+            ExecTargetKind::Tx(tx) => {
+                tx.lock()
+                    .await
+                    .query_pipeline_with_traces(compiled, commit, &self.traces)
+                    .await
+            }
         }
         .map_err(wire_err_to_py)
     }
@@ -53,12 +87,15 @@ impl ExecTarget {
                 query: query.inner.clone(),
                 probe: Some(wire_probe),
             };
-            let mut pairs = match self {
-                Self::Pool(pool) => pool.query_pipeline_with_probes(&[item]).await,
-                Self::Tx(tx) => {
+            let mut pairs = match &self.kind {
+                ExecTargetKind::Pool(pool) => {
+                    pool.query_pipeline_with_probes_and_traces(&[item], &self.traces)
+                        .await
+                }
+                ExecTargetKind::Tx(tx) => {
                     tx.lock()
                         .await
-                        .query_pipeline_with_probes(&[item], false)
+                        .query_pipeline_with_probes_and_traces(&[item], false, &self.traces)
                         .await
                 }
             }
@@ -90,12 +127,15 @@ impl ExecTarget {
                     probe: q.probe.as_ref().and_then(|p| p.to_wire_probe()),
                 })
                 .collect();
-            let res = match self {
-                Self::Pool(pool) => pool.query_pipeline_with_probes(&items).await,
-                Self::Tx(tx) => {
+            let res = match &self.kind {
+                ExecTargetKind::Pool(pool) => {
+                    pool.query_pipeline_with_probes_and_traces(&items, &self.traces)
+                        .await
+                }
+                ExecTargetKind::Tx(tx) => {
                     tx.lock()
                         .await
-                        .query_pipeline_with_probes(&items, commit)
+                        .query_pipeline_with_probes_and_traces(&items, commit, &self.traces)
                         .await
                 }
             };
@@ -181,8 +221,8 @@ impl ExecTarget {
         ddl: PyCompiledDdl,
     ) -> PyResult<Bound<'py, PyAny>> {
         crate::spawn_py_future(py, async move {
-            match self {
-                Self::Pool(pool) => {
+            match self.kind {
+                ExecTargetKind::Pool(pool) => {
                     if ddl.requires_pg19 && !pool.capabilities().is_pg19_or_newer() {
                         return Err(wire_err_to_py(pgdorm_wire::WireError::UnsupportedFeature {
                             feature: "PostgreSQL 19 DDL feature (REPACK)",
@@ -190,13 +230,18 @@ impl ExecTarget {
                             actual: pool.capabilities().server_version_num(),
                         }));
                     }
-                    pool.execute_simple(&ddl.sql).await.map_err(wire_err_to_py)
+                    pool.execute_simple_with_traces(&ddl.sql, &self.traces)
+                        .await
+                        .map_err(wire_err_to_py)
                 }
-                Self::Tx(tx) => {
+                ExecTargetKind::Tx(tx) => {
                     let mut guard = tx.lock().await;
                     let mut q = pgdorm_wire::tx::control_query(ddl.sql);
                     q.requires_pg19 = ddl.requires_pg19;
-                    guard.query_compiled(&q).await.map_err(wire_err_to_py)?;
+                    guard
+                        .query_compiled_with_traces(&q, &self.traces)
+                        .await
+                        .map_err(wire_err_to_py)?;
                     Ok(())
                 }
             }
@@ -218,11 +263,16 @@ impl ExecTarget {
                 .probe
                 .as_ref()
                 .and_then(|a| a.to_wire_probe().map(|wp| (Arc::clone(a), wp)));
-            let backend = match self {
-                Self::Pool(pool) => match wire_probe {
+            let backend = match self.kind {
+                ExecTargetKind::Pool(pool) => match wire_probe {
                     Some((attached, wp)) => {
                         let (stream, outcome) = pool
-                            .open_stream_with_probe(&query.inner, &wp, batch_size)
+                            .open_stream_with_probe_and_traces(
+                                &query.inner,
+                                &wp,
+                                batch_size,
+                                &self.traces,
+                            )
                             .await
                             .map_err(wire_err_to_py)?;
                         attached.record_outcome(outcome, 0);
@@ -230,26 +280,30 @@ impl ExecTarget {
                     }
                     None => {
                         let stream = pool
-                            .open_stream(&query.inner, batch_size)
+                            .open_stream_with_traces(&query.inner, batch_size, &self.traces)
                             .await
                             .map_err(wire_err_to_py)?;
                         RowStreamBackend::Pool(Box::new(stream))
                     }
                 },
-                Self::Tx(tx) => {
+                ExecTargetKind::Tx(tx) => {
                     {
                         let mut guard = tx.lock().await;
                         match wire_probe {
                             Some((attached, wp)) => {
                                 let outcome = guard
-                                    .start_stream_with_probe(&query.inner, &wp)
+                                    .start_stream_with_probe_and_traces(
+                                        &query.inner,
+                                        &wp,
+                                        &self.traces,
+                                    )
                                     .await
                                     .map_err(wire_err_to_py)?;
                                 attached.record_outcome(outcome, 0);
                             }
                             None => {
                                 guard
-                                    .start_stream(&query.inner)
+                                    .start_stream_with_traces(&query.inner, &self.traces)
                                     .await
                                     .map_err(wire_err_to_py)?;
                             }

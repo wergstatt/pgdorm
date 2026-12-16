@@ -59,3 +59,43 @@ async def verify_transaction_and_pipeline_types(pool: pg.Pool) -> None:
 
     result = await pool.retry_transaction(work, max_attempts=3)
     assert_type(result, list[Dormitory])
+
+    # ReadTransaction.pipeline(commit=True) and scalars() typing across executors & PipeHandle
+    ro = pool.read_only()
+    q_ids = pg.select(Dormitory).columns(Dormitory.dormitory_id)
+    q_codes = pg.select(Dormitory).columns(Dormitory.code)
+    q_two = pg.select(Dormitory).columns(Dormitory.dormitory_id, Dormitory.code)
+    ins_id = (
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="D2",
+                name="Annex",
+                city="Berlin",
+                country="DE",
+                timezone="Europe/Berlin",
+                opened_on=date(2025, 1, 1),
+            )
+        )
+        .returning(Dormitory.dormitory_id)
+    )
+
+    assert_type(await pool.scalars(q_ids), list[int])
+    assert_type(await pool.scalars(ins_id), list[int])
+    assert_type(await ro.scalars(q_codes), list[str])
+
+    # Negative guardrails: ReadPool rejects writes; wide/entity queries fail statically
+    await ro.scalars(ins_id)  # ty: ignore[invalid-argument-type]
+    await pool.scalars(q_two)  # ty: ignore[invalid-argument-type]
+    await pool.scalars(pg.select(Dormitory))  # ty: ignore[invalid-argument-type]
+
+    async with pool.read_transaction(local_settings={"app.tenant_id": "DE"}) as rtx:
+        assert_type(rtx, pgt.ReadTransaction)
+        assert_type(await rtx.scalars(q_ids), list[int])
+        await rtx.scalars(ins_id)  # ty: ignore[invalid-argument-type]
+        async with rtx.pipeline(commit=True) as rpipe:
+            assert_type(rpipe, pgt.ReadPipeline)
+            h_ids = rpipe.add(q_ids)
+            h_sc = rpipe.scalar(q_codes)
+        assert_type(h_ids.scalars(), list[int])
+        assert_type(h_sc.scalars(), list[str])

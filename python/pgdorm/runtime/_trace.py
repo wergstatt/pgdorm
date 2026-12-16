@@ -1,12 +1,17 @@
 import json
 import re
 from collections.abc import Iterable, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 from itertools import groupby
 from typing import Protocol, runtime_checkable
 
 from pgdorm._pgdorm import RustExecutedStmt, RustPoolStats, RustTraceRecorder, RustWireFlush
 from pgdorm.model import JsonValue, Table
+
+_ACTIVE_TRACES: ContextVar[tuple[RustTraceRecorder, ...]] = ContextVar(
+    "_pgdorm_active_traces", default=()
+)
 
 _EPHEMERAL_SCHEMA_RE = re.compile(r'(?:"t_[0-9a-f]{12}"|t_[0-9a-f]{12})\.')
 

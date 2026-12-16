@@ -240,6 +240,15 @@ class _ReadExecutor:
             raise scalar_shape_error(row)
         return row[0]
 
+    async def _exec_scalars[T](self, stmt: Executable[tuple[T]]) -> list[T]:
+        rows = await self._exec_all(stmt)
+        out: list[T] = []
+        for row in rows:
+            if not isinstance(row, tuple) or len(row) != 1:
+                raise scalar_shape_error(row)
+            out.append(row[0])
+        return out
+
     async def _exec_json(
         self, stmt: Executable[object], *, single_object: bool, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes:
@@ -271,6 +280,9 @@ class _ReadExecutor:
 
     async def scalar_or_none[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> T | None:
         return await self._exec_scalar_or_none(target)
+
+    async def scalars[T](self, stmt: ReadQuery[tuple[T]]) -> list[T]:
+        return await self._exec_scalars(stmt)
 
     @overload
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
@@ -366,6 +378,9 @@ class _WriteExecutor(_ReadExecutor):
 
     async def scalar_or_none[T](self, target: Expr[T] | Executable[tuple[T]]) -> T | None:
         return await self._exec_scalar_or_none(target)
+
+    async def scalars[T](self, stmt: Executable[tuple[T]]) -> list[T]:
+        return await self._exec_scalars(stmt)
 
     async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
         return await self._exec_json(stmt, single_object=False, mode=mode)

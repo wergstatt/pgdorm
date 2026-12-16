@@ -61,7 +61,7 @@ class _PipelineContext[P: ReadPipeline](AbstractAsyncContextManager[P]):
 
     __slots__ = ("_commit", "_owner_tx", "_pipe")
 
-    def __init__(self, pipe: P, *, owner_tx: Transaction | None = None) -> None:
+    def __init__(self, pipe: P, *, owner_tx: ReadTransaction | None = None) -> None:
         self._pipe = pipe
         self._owner_tx = owner_tx
         self._commit = pipe._commit
@@ -69,7 +69,11 @@ class _PipelineContext[P: ReadPipeline](AbstractAsyncContextManager[P]):
     async def __aenter__(self) -> P:
         if self._owner_tx is not None:
             self._owner_tx._ensure_open()
-            if self._commit and self._owner_tx._savepoint_depth > 0:
+            if (
+                self._commit
+                and isinstance(self._owner_tx, Transaction)
+                and self._owner_tx._savepoint_depth > 0
+            ):
                 raise RuntimeError(
                     "Cannot use pipeline(commit=True) inside an active savepoint(); "
                     "release or roll back the savepoint first."
@@ -93,7 +97,7 @@ class _PipelineContext[P: ReadPipeline](AbstractAsyncContextManager[P]):
 class ReadTransaction(_ReadExecutor):
     """Read-only transaction (`BEGIN READ ONLY`); writes fail statically and on the server."""
 
-    __slots__ = ("_pool_mode", "_rust", "_search_path")
+    __slots__ = ("_committed", "_pool_mode", "_rust", "_search_path")
 
     def __init__(
         self,
@@ -105,17 +109,23 @@ class ReadTransaction(_ReadExecutor):
         self._rust: RustTx = rust_tx
         self._search_path = search_path
         self._pool_mode: PoolMode = pool_mode
+        self._committed = False
 
-    def pipeline(self) -> AbstractAsyncContextManager[ReadPipeline]:
-        return _PipelineContext(
-            ReadPipeline(self._rust, search_path=self._search_path, pool_mode=self._pool_mode)
+    def _ensure_open(self) -> None:
+        if self._committed:
+            raise RuntimeError("Transaction has already committed via pipeline(commit=True).")
+
+    def pipeline(self, *, commit: bool = False) -> AbstractAsyncContextManager[ReadPipeline]:
+        pipe = ReadPipeline(
+            self._rust, search_path=self._search_path, pool_mode=self._pool_mode, commit=commit
         )
+        return _PipelineContext(pipe, owner_tx=self)
 
 
 class Transaction(_WriteExecutor, ReadTransaction):
     """Read-write transaction with DML, staging, savepoints, on_commit hooks, and pipelines."""
 
-    __slots__ = ("_committed", "_on_commit_callbacks", "_savepoint_depth")
+    __slots__ = ("_on_commit_callbacks", "_savepoint_depth")
 
     def __init__(
         self,
@@ -125,13 +135,8 @@ class Transaction(_WriteExecutor, ReadTransaction):
         pool_mode: PoolMode = PoolMode.DIRECT,
     ) -> None:
         super().__init__(rust_tx, search_path=search_path, pool_mode=pool_mode)
-        self._committed = False
         self._on_commit_callbacks: list[Callable[[], object]] = []
         self._savepoint_depth = 0
-
-    def _ensure_open(self) -> None:
-        if self._committed:
-            raise RuntimeError("Transaction has already committed via pipeline(commit=True).")
 
     def on_commit(self, callback: Callable[[], object]) -> None:
         """Register a sync or async callback invoked after the outermost transaction commits."""
@@ -344,7 +349,7 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
                 tx._clear_on_commit()
             await rust_tx.rollback()
         else:
-            if not (isinstance(tx, Transaction) and tx._committed):
+            if not (tx is not None and tx._committed):
                 await rust_tx.commit()
             if isinstance(tx, Transaction) and tx._on_commit_callbacks:
                 await tx._run_on_commit()

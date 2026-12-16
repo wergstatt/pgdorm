@@ -230,6 +230,10 @@ impl PgPool {
         })
     }
 
+    pub fn pool_id(&self) -> usize {
+        Arc::as_ptr(&self.inner) as usize
+    }
+
     pub fn capabilities(&self) -> PgCapabilities {
         self.inner.capabilities
     }
@@ -301,9 +305,18 @@ impl PgPool {
         }
     }
 
-    pub(crate) fn flush_hooks(&self, pool_wait_us: u64) -> FlushHooks {
+    pub(crate) fn flush_hooks(
+        &self,
+        pool_wait_us: u64,
+        extra_traces: &[TraceRecorder],
+    ) -> FlushHooks {
+        let mut traces = Vec::with_capacity(extra_traces.len() + 1);
+        if let Some(obs) = self.inner.observer.lock().clone() {
+            traces.push(obs);
+        }
+        traces.extend(extra_traces.iter().cloned());
         FlushHooks {
-            trace: self.inner.observer.lock().clone(),
+            traces,
             telemetry: self.inner.telemetry.lock().clone(),
             counters: Some(Arc::clone(&self.inner.counters)),
             pool_wait_us,
@@ -446,6 +459,14 @@ impl PgPool {
 
 impl PgPool {
     pub async fn execute_simple(&self, sql: &str) -> Result<(), WireError> {
+        self.execute_simple_with_traces(sql, &[]).await
+    }
+
+    pub async fn execute_simple_with_traces(
+        &self,
+        sql: &str,
+        traces: &[TraceRecorder],
+    ) -> Result<(), WireError> {
         if requires_pg19_simple_sql(sql) && !self.capabilities().is_pg19_or_newer() {
             return Err(WireError::UnsupportedFeature {
                 feature: "PostgreSQL 19 DDL feature (REPACK)",
@@ -465,7 +486,7 @@ impl PgPool {
         self.with_reused_retry(|mut guard| {
             let sp = sp.clone();
             async move {
-                let hooks = self.flush_hooks(guard.take_wait_us());
+                let hooks = self.flush_hooks(guard.take_wait_us(), traces);
                 let started = Instant::now();
                 let (sent, res) = match guard.conn_or_err() {
                     Ok(conn) => {
@@ -504,8 +525,9 @@ impl PgPool {
         &self,
         guard: &mut PooledConn,
         queries: &[CompiledQuery],
+        traces: &[TraceRecorder],
     ) -> Result<Vec<QueryResult>, WireError> {
-        let hooks = self.flush_hooks(guard.take_wait_us());
+        let hooks = self.flush_hooks(guard.take_wait_us(), traces);
         let sp = pooler_search_path_guc(self.config());
         let any_timeout = queries.iter().any(|q| q.statement_timeout_ms.is_some());
         let conn = guard.conn_or_err()?;
@@ -575,9 +597,17 @@ impl PgPool {
     }
 
     pub async fn query_compiled(&self, query: &CompiledQuery) -> Result<QueryResult, WireError> {
+        self.query_compiled_with_traces(query, &[]).await
+    }
+
+    pub async fn query_compiled_with_traces(
+        &self,
+        query: &CompiledQuery,
+        traces: &[TraceRecorder],
+    ) -> Result<QueryResult, WireError> {
         self.with_reused_retry(|mut guard| async move {
             let res = self
-                .exec_batch_on_guard(&mut guard, std::slice::from_ref(query))
+                .exec_batch_on_guard(&mut guard, std::slice::from_ref(query), traces)
                 .await
                 .map(|mut v| v.remove(0));
             (guard, res)
@@ -589,11 +619,19 @@ impl PgPool {
         &self,
         queries: &[CompiledQuery],
     ) -> Result<Vec<QueryResult>, WireError> {
+        self.query_pipeline_with_traces(queries, &[]).await
+    }
+
+    pub async fn query_pipeline_with_traces(
+        &self,
+        queries: &[CompiledQuery],
+        traces: &[TraceRecorder],
+    ) -> Result<Vec<QueryResult>, WireError> {
         if queries.is_empty() {
             return Ok(Vec::new());
         }
         self.with_reused_retry(|mut guard| async move {
-            let res = self.exec_batch_on_guard(&mut guard, queries).await;
+            let res = self.exec_batch_on_guard(&mut guard, queries, traces).await;
             (guard, res)
         })
         .await
@@ -603,8 +641,9 @@ impl PgPool {
         &self,
         guard: &mut PooledConn,
         items: &[ProbedQuery],
+        traces: &[TraceRecorder],
     ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
-        let hooks = self.flush_hooks(guard.take_wait_us());
+        let hooks = self.flush_hooks(guard.take_wait_us(), traces);
         let sp = pooler_search_path_guc(self.config());
         let any_timeout = items
             .iter()
@@ -658,6 +697,15 @@ impl PgPool {
         &self,
         items: &[ProbedQuery],
     ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
+        self.query_pipeline_with_probes_and_traces(items, &[]).await
+    }
+
+    /// Like `query_pipeline_with_probes`, attaching per-call task-isolated `TraceRecorder`s.
+    pub async fn query_pipeline_with_probes_and_traces(
+        &self,
+        items: &[ProbedQuery],
+        traces: &[TraceRecorder],
+    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
         if items.is_empty() {
             return Ok(Vec::new());
         }
@@ -667,7 +715,7 @@ impl PgPool {
             .with_reused_retry(|mut guard| {
                 let partial_slot = Arc::clone(&partial_ref);
                 async move {
-                    let res = match self.exec_probed_on_guard(&mut guard, items).await {
+                    let res = match self.exec_probed_on_guard(&mut guard, items, traces).await {
                         Ok(pairs) => Ok(pairs),
                         Err(pe) => {
                             *partial_slot.lock() = pe.completed_probes;
@@ -739,8 +787,8 @@ impl PgPool {
         }
         apply_pooler_search_path(self.config(), &mut options);
         let mut guard = self.acquire().await?;
-        let hooks = self.flush_hooks(guard.take_wait_us());
-        Ok(PgTx::new(guard, hooks, options))
+        let hooks = self.flush_hooks(guard.take_wait_us(), &[]);
+        Ok(PgTx::new(guard, hooks, options, self.pool_id()))
     }
 }
 

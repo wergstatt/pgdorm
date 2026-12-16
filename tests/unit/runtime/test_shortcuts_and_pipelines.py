@@ -1,5 +1,6 @@
 """Unit tests for shared get/exists/scalar/insert/update shortcut builders and PipeHandle."""
 
+import asyncio
 import importlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -194,12 +195,22 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     h_tup._resolve([(42,)], 1)
     assert h_tup.scalar() == 42
     assert h_tup.scalar_or_none() == 42
+    assert h_tup.scalars() == [42]
+
+    h_many: PipeHandle[tuple[int]] = PipeHandle()
+    h_many._resolve([(1,), (2,), (3,)], 3)
+    assert h_many.scalars() == [1, 2, 3]
 
     h_empty: PipeHandle[tuple[int]] = PipeHandle()
     h_empty._resolve([], 0)
     assert h_empty.scalar_or_none() is None
+    assert h_empty.scalars() == []
     with pytest.raises(pg.NoResultError):
         h_empty.scalar()
+
+    h_unflushed: PipeHandle[tuple[int]] = PipeHandle()
+    with pytest.raises(RuntimeError, match="not flushed"):
+        h_unflushed.scalars()
 
     h_wide: PipeHandle[tuple[int, str]] = PipeHandle()
     h_wide._resolve([(1, "a")], 1)
@@ -207,17 +218,75 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
         h_wide.scalar()
     with pytest.raises(pg.QueryBuildError, match="tuple of length 2"):
         h_wide.scalar_or_none()
+    with pytest.raises(pg.QueryBuildError, match="tuple of length 2"):
+        h_wide.scalars()
 
     h_bool: PipeHandle[bool] = PipeHandle(unwrap_scalar=True)
-    h_bool._resolve([(True,)], 1)
-    assert h_bool.scalar() is True
-    assert h_bool.scalar_or_none() is True
+    h_bool._resolve([(True,), (False,)], 2)
+    assert h_bool.scalars() == [True, False]
+    h_bool_one: PipeHandle[bool] = PipeHandle(unwrap_scalar=True)
+    h_bool_one._resolve([(True,)], 1)
+    assert h_bool_one.scalar() is True
+    assert h_bool_one.scalar_or_none() is True
 
     h_non_tuple: PipeHandle[int] = PipeHandle(unwrap_scalar=True)
     with pytest.raises(pg.QueryBuildError, match="got int"):
         h_non_tuple._resolve([123], 1)
 
+    h_entity: PipeHandle[Guest] = PipeHandle()
+    h_entity._resolve([g_inst], 1)
+    with pytest.raises(pg.QueryBuildError, match="got Guest"):
+        h_entity.scalars()
+
     # New pgdorm.typing exports are importable pure types
     for name in ("AliasedExpr", "BoundCol", "NamedExpr", "PolicyCmd", "ReadPipeline", "Setting"):
         assert hasattr(pgt, name)
     _ = (DoorEvent, datetime(2026, 1, 1, tzinfo=UTC), Decimal("1.00"), Species.SAVANNA)
+
+
+async def test_active_traces_contextvar_isolation_and_read_tx_lifecycle() -> None:
+    ext = importlib.import_module("pgdorm._pgdorm")
+    trace_mod = importlib.import_module("pgdorm.runtime._trace")
+    tx_mod = importlib.import_module("pgdorm.runtime._tx")
+    active_traces = trace_mod._ACTIVE_TRACES
+
+    assert active_traces.get() == ()
+
+    async def _task(idx: int) -> tuple[int, int]:
+        rec_outer = ext.RustTraceRecorder()
+        tok_outer = active_traces.set((*active_traces.get(), rec_outer))
+        try:
+            await asyncio.sleep(0)
+            outer_len = len(active_traces.get())
+            rec_inner = ext.RustTraceRecorder()
+            tok_inner = active_traces.set((*active_traces.get(), rec_inner))
+            try:
+                await asyncio.sleep(0)
+                inner_stack = active_traces.get()
+                assert inner_stack == (rec_outer, rec_inner)
+                inner_len = len(inner_stack)
+            finally:
+                active_traces.reset(tok_inner)
+            assert active_traces.get() == (rec_outer,)
+            return outer_len, inner_len
+        finally:
+            active_traces.reset(tok_outer)
+
+    results = await asyncio.gather(*(_task(i) for i in range(12)))
+    assert results == [(1, 2)] * 12
+    assert active_traces.get() == ()
+
+    # ReadTransaction owns _committed and _ensure_open() and passes owner_tx to _PipelineContext
+    rtx = tx_mod.ReadTransaction(object())  # ty: ignore[invalid-argument-type]
+    assert rtx._committed is False
+    rtx._ensure_open()
+    ctx = rtx.pipeline(commit=True)
+    assert isinstance(ctx, tx_mod._PipelineContext)
+    assert ctx._owner_tx is rtx
+    assert ctx._commit is True
+    rtx._committed = True
+    with pytest.raises(RuntimeError, match="already committed"):
+        rtx._ensure_open()
+    with pytest.raises(RuntimeError, match="already committed"):
+        async with rtx.pipeline():
+            pass  # pragma: no cover

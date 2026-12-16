@@ -17,7 +17,7 @@ from pgdorm.enums import IsolationLevel, PoolMode, _require_enum
 from pgdorm.query import Executable, HydrationTarget, ReadQuery
 from pgdorm.runtime._executors import RowStream, _ReadExecutor
 from pgdorm.runtime._pipeline import ReadPipeline
-from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
+from pgdorm.runtime._trace import _ACTIVE_TRACES, ExplainPlan, Trace, wire_flush_from_raw
 from pgdorm.runtime._tx import (
     Connection,
     LocalSettings,
@@ -355,11 +355,11 @@ class ReadPool(_ReadExecutor):
 
     @asynccontextmanager
     async def trace(self) -> AsyncGenerator[Trace]:
-        recorder = RustTraceRecorder()
+        recorder = RustTraceRecorder(self._rust)
         tr = Trace(recorder)
-        prev = self._rust.set_observer(recorder)
+        token = _ACTIVE_TRACES.set((*_ACTIVE_TRACES.get(), recorder))
         try:
             yield tr
         finally:
-            self._rust.set_observer(prev)
+            _ACTIVE_TRACES.reset(token)
             tr._finalize()

@@ -23,7 +23,7 @@ use crate::errors::wire_err_to_py;
 use crate::hydrate::hydrate_query_result;
 use crate::listen::PyListener;
 use crate::query::PyCompiledQuery;
-use crate::telemetry::{PyPoolStats, PyTraceRecorder, PyWireFlush};
+use crate::telemetry::{active_traces, PyPoolStats, PyWireFlush};
 
 #[derive(FromPyObject)]
 struct PyConnectSpec {
@@ -74,6 +74,7 @@ impl PySession {
         hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let slot = Arc::clone(&self.conn);
+        let hooks = FlushHooks::with_traces(active_traces(py, None)?);
         crate::spawn_py_future(py, async move {
             let mut guard = slot.lock().await;
             let conn = guard.as_mut().ok_or_else(|| {
@@ -105,7 +106,7 @@ impl PySession {
                             prefix,
                             &[item],
                             suffix,
-                            &FlushHooks::default(),
+                            &hooks,
                             rollback_on_err,
                         )
                         .await
@@ -115,7 +116,7 @@ impl PySession {
                     qr
                 } else {
                     let qr = conn
-                        .query_compiled(&query.inner, &FlushHooks::default())
+                        .query_compiled(&query.inner, &hooks)
                         .await
                         .map_err(wire_err_to_py)?;
                     attached
@@ -123,7 +124,7 @@ impl PySession {
                     qr
                 }
             } else {
-                conn.query_compiled(&query.inner, &FlushHooks::default())
+                conn.query_compiled(&query.inner, &hooks)
                     .await
                     .map_err(wire_err_to_py)?
             };
@@ -138,8 +139,13 @@ pub struct PyPool {
 }
 
 impl PyPool {
-    fn target(&self) -> ExecTarget {
-        ExecTarget::Pool(self.inner.clone())
+    pub(crate) fn pool_id(&self) -> usize {
+        self.inner.pool_id()
+    }
+
+    fn target(&self, py: Python<'_>) -> PyResult<ExecTarget> {
+        let traces = active_traces(py, Some(self.inner.pool_id()))?;
+        Ok(ExecTarget::pool(self.inner.clone(), traces))
     }
 }
 
@@ -313,13 +319,6 @@ impl PyPool {
         self.inner.close();
     }
 
-    #[pyo3(signature = (recorder=None))]
-    fn set_observer(&self, recorder: Option<PyTraceRecorder>) -> Option<PyTraceRecorder> {
-        self.inner
-            .set_observer(recorder.map(|r| r.inner))
-            .map(|inner| PyTraceRecorder { inner })
-    }
-
     #[pyo3(signature = (callback=None))]
     fn set_telemetry_callback(&self, callback: Option<Py<PyAny>>) {
         let sink: Option<TelemetrySink> = callback.map(|cb| {
@@ -341,7 +340,7 @@ impl PyPool {
     }
 
     fn execute_ddl<'py>(&self, py: Python<'py>, ddl: PyCompiledDdl) -> PyResult<Bound<'py, PyAny>> {
-        self.target().execute_ddl(py, ddl)
+        self.target(py)?.execute_ddl(py, ddl)
     }
 
     /// Whitebox test helper: leave a checked-out connection inside an unclosed tx (`tx_status='T'`)
@@ -361,7 +360,7 @@ impl PyPool {
         query: PyCompiledQuery,
         hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.target().execute_compiled(py, query, hydrate_cls)
+        self.target(py)?.execute_compiled(py, query, hydrate_cls)
     }
 
     #[pyo3(signature = (query, batch_size=1000, hydrate_cls=None))]
@@ -372,7 +371,7 @@ impl PyPool {
         batch_size: usize,
         hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.target()
+        self.target(py)?
             .open_stream(py, query, batch_size, hydrate_cls)
     }
 
@@ -384,7 +383,7 @@ impl PyPool {
         single_object: bool,
         server_mode: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.target()
+        self.target(py)?
             .execute_json(py, query, single_object, server_mode)
     }
 
@@ -395,7 +394,7 @@ impl PyPool {
         queries: Vec<PyCompiledQuery>,
         hydrate_classes: Option<Vec<Option<Py<PyAny>>>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.target()
+        self.target(py)?
             .execute_pipeline(py, queries, false, hydrate_classes)
     }
 
@@ -471,8 +470,10 @@ impl PyPool {
         let pool = self.inner.clone();
         crate::spawn_py_future(py, async move {
             let tx = pool.begin(opts).await.map_err(wire_err_to_py)?;
+            let pool_id = tx.pool_id();
             Ok(PyTx {
                 inner: Arc::new(AsyncMutex::new(tx)),
+                pool_id,
             })
         })
     }

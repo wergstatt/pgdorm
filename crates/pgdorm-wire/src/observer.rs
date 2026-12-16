@@ -105,10 +105,10 @@ impl TraceRecorder {
     }
 }
 
-/// Bundled per-flush observation hooks (cheap to pass as `&FlushHooks`, zero-cost when both None).
+/// Bundled per-flush observation hooks (cheap to pass as `&FlushHooks`, zero-cost when empty).
 #[derive(Clone, Default)]
 pub struct FlushHooks {
-    pub trace: Option<TraceRecorder>,
+    pub traces: Vec<TraceRecorder>,
     pub telemetry: Option<TelemetrySink>,
     pub counters: Option<Arc<PoolCounters>>,
     pub pool_wait_us: u64,
@@ -125,16 +125,26 @@ pub struct FlushSummary<'a> {
 }
 
 impl FlushHooks {
+    pub fn with_traces(traces: Vec<TraceRecorder>) -> Self {
+        Self {
+            traces,
+            ..Self::default()
+        }
+    }
+
     pub fn wants_event(&self) -> bool {
-        self.trace.is_some() || self.telemetry.is_some()
+        !self.traces.is_empty() || self.telemetry.is_some()
     }
 
     pub fn emit(&self, event: WireFlushEvent) {
         if let Some(sink) = &self.telemetry {
             sink(&event);
         }
-        if let Some(trace) = &self.trace {
-            trace.record(event);
+        if let Some((last, rest)) = self.traces.split_last() {
+            for trace in rest {
+                trace.record(event.clone());
+            }
+            last.record(event);
         }
     }
 
@@ -172,5 +182,54 @@ impl FlushHooks {
                 error_message,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_event(sql: &str) -> WireFlushEvent {
+        WireFlushEvent {
+            wave_index: 0,
+            statements: vec![ExecutedStmt {
+                sql: sql.to_owned(),
+                op_tag: None,
+                shape_hash: 1,
+                prepared_hit: true,
+                rows: 1,
+                rows_affected: 1,
+            }],
+            sync_count: 1,
+            bytes_sent: 16,
+            bytes_recv: 32,
+            wall_us: 10,
+            pool_wait_us: 0,
+            error_sqlstate: None,
+            error_message: None,
+        }
+    }
+
+    #[test]
+    fn flush_hooks_notifies_all_stacked_traces_and_telemetry() {
+        assert!(!FlushHooks::default().wants_event());
+
+        let outer = TraceRecorder::new();
+        let inner = TraceRecorder::new();
+        let seen = Arc::new(AtomicU64::new(0));
+        let seen_ref = Arc::clone(&seen);
+
+        let mut hooks = FlushHooks::with_traces(vec![outer.clone(), inner.clone()]);
+        hooks.telemetry = Some(Arc::new(move |_| {
+            seen_ref.fetch_add(1, Ordering::Relaxed);
+        }));
+        assert!(hooks.wants_event());
+
+        hooks.emit(sample_event("SELECT 1"));
+        assert_eq!(seen.load(Ordering::Relaxed), 1);
+        assert_eq!(outer.snapshot().len(), 1);
+        assert_eq!(inner.snapshot().len(), 1);
+        assert_eq!(outer.snapshot()[0].statements[0].sql, "SELECT 1");
+        assert_eq!(inner.snapshot()[0].statements[0].sql, "SELECT 1");
     }
 }
