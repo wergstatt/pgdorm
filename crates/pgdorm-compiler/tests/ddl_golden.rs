@@ -549,6 +549,9 @@ fn emits_create_table_and_auto_fk_index() {
     let pk_name = auto_pk_ident("posts", &["id"]);
     let fk_name = auto_fk_ident("posts", &["author_id"], "users", &["id"]);
     let ix_name = auto_ix_ident("posts", &["author_id"], &[], false, None, None, None);
+    assert!(pk_name.starts_with("pk__posts__"));
+    assert!(fk_name.starts_with("fk__posts__author_id__users__"));
+    assert!(ix_name.starts_with("ix__posts__author_id__"));
     assert_eq!(stmts.len(), 2);
     assert_eq!(
         stmts[0],

@@ -190,28 +190,28 @@ def test_composable_registry() -> None:
 
 def test_public_constraint_name_and_index_name_lookup() -> None:
     fk_name = pg.constraint_name(Room, Room.dormitory_id)
-    assert fk_name.startswith("fk_")
+    assert fk_name.startswith("fk__room__dormitory_id__dormitory__")
     assert fk_name == Room.__pg_resolved_fks__[0].name
 
     uq_name = pg.constraint_name(Room, Room.dormitory_id, Room.number)
-    assert uq_name.startswith("uq_")
+    assert uq_name.startswith("uq__room__dormitory_id__number__")
 
     inline_uq = pg.constraint_name(Guest, Guest.email)
-    assert inline_uq.startswith("uq_")
+    assert inline_uq.startswith("uq__guest__email__")
 
     tu_name = pg.constraint_name(RoomAssignment, RoomAssignment.room_id, RoomAssignment.stay)
-    assert tu_name.startswith("tu_")
+    assert tu_name.startswith("tu__room_assignment__room_id__stay__")
 
     pk_name = pg.constraint_name(Room, kind="pk")
-    assert pk_name.startswith("pk_")
+    assert pk_name.startswith("pk__room__")
     assert pg.constraint_name(Room, Room.room_id) == pk_name
 
     chk_name = pg.constraint_name(Room, check=Room.max_weight_kg >= 500)
-    assert chk_name.startswith("ck_")
+    assert chk_name.startswith("ck__room__max_weight_kg_500__")
     assert pg.constraint_name(Room, check=pg.Check(Room.max_weight_kg >= 500)) == chk_name
 
     idx_guest = pg.index_name(Guest, Guest.last_name, Guest.guest_id)
-    assert idx_guest.startswith("ix_")
+    assert idx_guest.startswith("ix__guest__last_name__guest_id__")
 
     partial_room = pg.index_name(Room, partial=True)
     assert partial_room == pg.index_name(
@@ -222,7 +222,7 @@ def test_public_constraint_name_and_index_name_lookup() -> None:
     )
 
     auto_fk_idx = pg.index_name(Booking, Booking.primary_guest_id)
-    assert auto_fk_idx.startswith("ix_")
+    assert auto_fk_idx.startswith("ix__booking__primary_guest_id__")
 
     with pytest.raises(LookupError, match="No matching constraint"):
         pg.constraint_name(Room, Room.floor)

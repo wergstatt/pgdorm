@@ -96,8 +96,11 @@ impl std::str::FromStr for ConstraintKind {
     }
 }
 
-/// Deterministically generate `<kind>_<8 lowercase a-z chars>` from SHA-256 of `(table, kind, parts...)`.
-pub fn auto_pg_ident(kind: ConstraintKind, table: &str, parts: &[&str]) -> String {
+const AUTO_HASH_LEN: usize = 6;
+const AUTO_SEP_UNTRUNCATED: &str = "__";
+const AUTO_SEP_TRUNCATED: &str = "___";
+
+fn hash6_bytes(kind: ConstraintKind, table: &str, parts: &[&str]) -> [u8; AUTO_HASH_LEN] {
     let prefix = kind.prefix();
     let mut hasher = Sha256::new();
     hasher.update((table.len() as u32).to_be_bytes());
@@ -112,14 +115,115 @@ pub fn auto_pg_ident(kind: ConstraintKind, table: &str, parts: &[&str]) -> Strin
     let mut val = u64::from_be_bytes([
         digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
     ]);
-    let mut out = String::with_capacity(prefix.len() + 9);
-    out.push_str(prefix);
-    out.push('_');
-    for _ in 0..8 {
-        out.push((b'a' + (val % 26) as u8) as char);
+    let mut out = [0u8; AUTO_HASH_LEN];
+    for slot in &mut out {
+        *slot = b'a' + (val % 26) as u8;
         val /= 26;
     }
     out
+}
+
+fn push_segment(out: &mut String, seg: &str) {
+    if !seg.is_empty() {
+        out.push_str(AUTO_SEP_UNTRUNCATED);
+        out.push_str(seg);
+    }
+}
+
+fn ck_expr_slug(expr: &str) -> String {
+    let mut out = String::with_capacity(expr.len());
+    let mut in_token = false;
+    for b in expr.bytes() {
+        if b.is_ascii_alphanumeric() {
+            if !in_token && !out.is_empty() {
+                out.push('_');
+            }
+            out.push(b.to_ascii_lowercase() as char);
+            in_token = true;
+        } else {
+            in_token = false;
+        }
+    }
+    out
+}
+
+fn build_readable_prefix(kind: ConstraintKind, table: &str, parts: &[&str]) -> String {
+    let mut out = String::from(kind.prefix());
+    push_segment(&mut out, table);
+    match kind {
+        ConstraintKind::Pk => {
+            if parts.len() > 1 {
+                for part in parts {
+                    push_segment(&mut out, part);
+                }
+            }
+        }
+        ConstraintKind::Uq | ConstraintKind::Tp | ConstraintKind::Tu | ConstraintKind::Nn => {
+            for part in parts {
+                push_segment(&mut out, part);
+            }
+        }
+        ConstraintKind::Ix => {
+            for part in parts.iter().take_while(|&&p| p != "|") {
+                push_segment(&mut out, part);
+            }
+        }
+        ConstraintKind::Fk => {
+            if let Some(arrow) = parts.iter().position(|&p| p == "->") {
+                for part in &parts[..arrow] {
+                    push_segment(&mut out, part);
+                }
+                if let Some(ref_table) = parts.get(arrow + 1) {
+                    push_segment(&mut out, ref_table);
+                }
+            } else {
+                for part in parts {
+                    push_segment(&mut out, part);
+                }
+            }
+        }
+        ConstraintKind::Ck => {
+            for part in parts {
+                let slug = ck_expr_slug(part);
+                push_segment(&mut out, &slug);
+            }
+        }
+    }
+    out
+}
+
+fn finalize_auto_ident(readable: &str, hash: &[u8; AUTO_HASH_LEN]) -> String {
+    let untruncated_suffix = AUTO_SEP_UNTRUNCATED.len() + AUTO_HASH_LEN;
+    if readable.len() + untruncated_suffix <= PG_MAX_IDENT_BYTES {
+        let mut out = String::with_capacity(readable.len() + untruncated_suffix);
+        out.push_str(readable);
+        out.push_str(AUTO_SEP_UNTRUNCATED);
+        for &b in hash {
+            out.push(b as char);
+        }
+        return out;
+    }
+    let truncated_suffix = AUTO_SEP_TRUNCATED.len() + AUTO_HASH_LEN;
+    let mut end = PG_MAX_IDENT_BYTES - truncated_suffix;
+    while end > 0 && !readable.is_char_boundary(end) {
+        end -= 1;
+    }
+    let prefix = readable[..end].trim_end_matches('_');
+    let mut out = String::with_capacity(prefix.len() + truncated_suffix);
+    out.push_str(prefix);
+    out.push_str(AUTO_SEP_TRUNCATED);
+    for &b in hash {
+        out.push(b as char);
+    }
+    out
+}
+
+/// Deterministically generate a readable PostgreSQL constraint/index name capped at 63 UTF-8 bytes:
+/// `<kind>__<table>[__<slug>...]__<h6` when `<= 63` bytes, or `<truncated>___<h6` when clamped.
+pub fn auto_pg_ident(kind: ConstraintKind, table: &str, parts: &[&str]) -> String {
+    let hash = hash6_bytes(kind, table, parts);
+    let readable = build_readable_prefix(kind, table, parts);
+    finalize_auto_ident(&readable, &hash)
 }
 
 pub fn auto_pk_ident(table: &str, cols: &[&str]) -> String {
@@ -221,20 +325,119 @@ mod tests {
         assert_eq!(buf, "SELECT \"weird\"\"col\"");
     }
 
+    fn split_hash_suffix(ident: &str) -> (&str, &str, &str) {
+        let hash_start = ident.len() - AUTO_HASH_LEN;
+        let hash = &ident[hash_start..];
+        assert_eq!(hash.len(), AUTO_HASH_LEN);
+        assert!(hash.bytes().all(|b| b.is_ascii_lowercase()));
+        let before_hash = &ident[..hash_start];
+        if let Some(prefix) = before_hash.strip_suffix("___") {
+            (prefix, "___", hash)
+        } else if let Some(prefix) = before_hash.strip_suffix("__") {
+            (prefix, "__", hash)
+        } else {
+            panic!("auto ident missing __ or ___ delimiter before hash: {ident}");
+        }
+    }
+
     #[test]
-    fn auto_pg_ident_is_short_lowercase_alpha_and_deterministic() {
+    fn auto_pg_ident_emits_readable_pk_uq_fk_names() {
+        let pk_single = auto_pk_ident("room", &["room_id"]);
+        assert_eq!(split_hash_suffix(&pk_single).0, "pk__room");
+        assert_eq!(split_hash_suffix(&pk_single).1, "__");
+        assert_ne!(pk_single, auto_pk_ident("room", &["other_id"]));
+
+        let pk_comp = auto_pk_ident("room_tag", &["room_id", "tag_id"]);
+        assert_eq!(
+            split_hash_suffix(&pk_comp).0,
+            "pk__room_tag__room_id__tag_id"
+        );
+        assert_eq!(split_hash_suffix(&pk_comp).1, "__");
+
         let uq = auto_uq_ident("account", &["email"]);
-        assert_eq!(uq.len(), 11);
-        assert!(uq.starts_with("uq_"));
-        assert!(uq[3..].bytes().all(|b| b.is_ascii_lowercase()));
+        assert_eq!(split_hash_suffix(&uq).0, "uq__account__email");
+        assert_eq!(split_hash_suffix(&uq).1, "__");
         assert_eq!(uq, auto_uq_ident("account", &["email"]));
         assert_ne!(uq, auto_uq_ident("account", &["name"]));
         assert_ne!(uq, auto_pk_ident("account", &["email"]));
-        assert!(
-            auto_fk_ident("order", &["account_id"], "account", &["account_id"]).starts_with("fk_")
+
+        let uq_multi = auto_uq_ident("room", &["dormitory_id", "number"]);
+        assert_eq!(
+            split_hash_suffix(&uq_multi).0,
+            "uq__room__dormitory_id__number"
         );
+
+        let fk = auto_fk_ident("order", &["account_id"], "account", &["account_id"]);
+        assert_eq!(split_hash_suffix(&fk).0, "fk__order__account_id__account");
+        assert_eq!(split_hash_suffix(&fk).1, "__");
+        let fk_comp = auto_fk_ident(
+            "stay",
+            &["dorm_id", "room_no"],
+            "room",
+            &["dorm_id", "number"],
+        );
+        assert_eq!(
+            split_hash_suffix(&fk_comp).0,
+            "fk__stay__dorm_id__room_no__room"
+        );
+        let fk_other_ref_col = auto_fk_ident(
+            "stay",
+            &["dorm_id", "room_no"],
+            "room",
+            &["dorm_id", "code"],
+        );
+        assert_eq!(
+            split_hash_suffix(&fk_comp).0,
+            split_hash_suffix(&fk_other_ref_col).0
+        );
+        assert_ne!(fk_comp, fk_other_ref_col);
+        let fk_fallback = auto_pg_ident(ConstraintKind::Fk, "order", &["account_id", "account"]);
+        assert_eq!(
+            split_hash_suffix(&fk_fallback).0,
+            "fk__order__account_id__account"
+        );
+    }
+
+    #[test]
+    fn auto_pg_ident_emits_readable_ck_temporal_nn_names() {
+        let ck = auto_ck_ident("room", "max_guests > 0");
+        assert_eq!(split_hash_suffix(&ck).0, "ck__room__max_guests_0");
+        assert_eq!(split_hash_suffix(&ck).1, "__");
+        let ck_complex = auto_ck_ident("room", "  ___LENGTH(Code) >= 1 AND code != ''___  ");
+        assert_eq!(
+            split_hash_suffix(&ck_complex).0,
+            "ck__room__length_code_1_and_code"
+        );
+        let ck_empty_slug = auto_ck_ident("room", "  >= != () ");
+        assert_eq!(split_hash_suffix(&ck_empty_slug).0, "ck__room");
+        assert_eq!(split_hash_suffix(&ck_empty_slug).1, "__");
+        assert_ne!(
+            auto_ck_ident("room", "max_guests > 0"),
+            auto_ck_ident("room", "max_guests < 0")
+        );
+
+        let tp = auto_temporal_ident("stay", &["room_id"], "during", true);
+        assert_eq!(split_hash_suffix(&tp).0, "tp__stay__room_id__during");
+        let tu = auto_temporal_ident("stay", &["room_id"], "during", false);
+        assert_eq!(split_hash_suffix(&tu).0, "tu__stay__room_id__during");
+        let tu_multi = auto_temporal_ident("stay", &["dorm_id", "room_id"], "during", false);
+        assert_eq!(
+            split_hash_suffix(&tu_multi).0,
+            "tu__stay__dorm_id__room_id__during"
+        );
+        let tu_no_eq = auto_temporal_ident("stay", &[], "during", false);
+        assert_eq!(split_hash_suffix(&tu_no_eq).0, "tu__stay__during");
+        assert_ne!(tp, tu);
+
+        let nn = auto_nn_ident("room", "code");
+        assert_eq!(split_hash_suffix(&nn).0, "nn__room__code");
+        assert_eq!(split_hash_suffix(&nn).1, "__");
+    }
+
+    #[test]
+    fn auto_ix_ident_keeps_options_in_hash_and_columns_in_prefix() {
         let base_ix = auto_ix_ident("order", &["account_id"], &[], false, None, None, None);
-        assert!(base_ix.starts_with("ix_"));
+        assert_eq!(split_hash_suffix(&base_ix).0, "ix__order__account_id");
         assert_eq!(
             base_ix,
             auto_ix_ident(
@@ -259,6 +462,17 @@ mod tests {
                 Some("")
             )
         );
+        let desc_ix = auto_ix_ident("order", &["account_id"], &["DESC"], false, None, None, None);
+        let uniq_ix = auto_ix_ident("order", &["account_id"], &[], true, None, None, None);
+        let partial_ix = auto_ix_ident(
+            "order",
+            &["account_id"],
+            &[],
+            false,
+            Some("deleted_at IS NULL"),
+            None,
+            None,
+        );
         let gist_ix = auto_ix_ident(
             "order",
             &["account_id"],
@@ -277,19 +491,95 @@ mod tests {
             None,
             Some("varchar_pattern_ops"),
         );
-        assert_ne!(base_ix, gist_ix);
-        assert_ne!(base_ix, oc_ix);
-        assert_ne!(gist_ix, oc_ix);
-        assert!(auto_ck_ident("room", "max_guests > 0").starts_with("ck_"));
-        assert!(auto_temporal_ident("stay", &["room_id"], "during", true).starts_with("tp_"));
-        assert!(auto_temporal_ident("stay", &["room_id"], "during", false).starts_with("tu_"));
-        assert!(auto_nn_ident("room", "code").starts_with("nn_"));
+
+        let variants = [base_ix, desc_ix, uniq_ix, partial_ix, gist_ix, oc_ix];
+        for v in &variants {
+            assert_eq!(split_hash_suffix(v).0, "ix__order__account_id");
+            assert_eq!(split_hash_suffix(v).1, "__");
+        }
+        let unique_set: std::collections::HashSet<&str> =
+            variants.iter().map(String::as_str).collect();
+        assert_eq!(unique_set.len(), variants.len());
+
+        let multi_ix = auto_ix_ident(
+            "guest",
+            &["last_name", "expr_1a2b3c4d"],
+            &["DESC", "ASC"],
+            true,
+            Some("active"),
+            Some("gin"),
+            Some("gin_trgm_ops"),
+        );
+        assert_eq!(
+            split_hash_suffix(&multi_ix).0,
+            "ix__guest__last_name__expr_1a2b3c4d"
+        );
+    }
+
+    #[test]
+    fn auto_pg_ident_clamps_at_63_bytes_with_triple_underscore_and_utf8_safety() {
+        // Exactly 63 bytes: "pk__" (4) + 51-byte table + "__" (2) + 6-byte hash = 63
+        let exact_table = "a".repeat(51);
+        let exact = auto_pk_ident(&exact_table, &["id"]);
+        assert_eq!(exact.len(), PG_MAX_IDENT_BYTES);
+        let (exact_prefix, exact_sep, _) = split_hash_suffix(&exact);
+        assert_eq!(exact_sep, "__");
+        assert_eq!(exact_prefix, format!("pk__{exact_table}"));
+
+        // 64 bytes unclamped -> truncated to 54 bytes + "___" + 6-byte hash = 63
+        let over_table = "a".repeat(52);
+        let over = auto_pk_ident(&over_table, &["id"]);
+        assert_eq!(over.len(), PG_MAX_IDENT_BYTES);
+        let (over_prefix, over_sep, _) = split_hash_suffix(&over);
+        assert_eq!(over_sep, "___");
+        assert_eq!(over_prefix.len(), 54);
+        assert_eq!(over_prefix, format!("pk__{}", "a".repeat(50)));
+
+        // Truncation landing on `__` trims trailing underscores before `___<h6`
+        let boundary_table = "t".repeat(48); // "uq__" (4) + 48 = 52, then "__col" puts "__" at 52..54
+        let boundary = auto_uq_ident(&boundary_table, &["col_name"]);
+        assert!(boundary.len() <= PG_MAX_IDENT_BYTES);
+        let (boundary_prefix, boundary_sep, _) = split_hash_suffix(&boundary);
+        assert_eq!(boundary_sep, "___");
+        assert!(!boundary_prefix.ends_with('_'));
+        assert_eq!(boundary_prefix, format!("uq__{boundary_table}"));
+
+        // Multi-byte UTF-8 character straddling byte 54 backs up to a char boundary
+        let emoji_table = format!("{}{}", "🐘".repeat(13), "tail");
+        let utf8_clamped = auto_pk_ident(&emoji_table, &["id"]);
+        assert!(utf8_clamped.len() <= PG_MAX_IDENT_BYTES);
+        let (utf8_prefix, utf8_sep, _) = split_hash_suffix(&utf8_clamped);
+        assert_eq!(utf8_sep, "___");
+        assert_eq!(utf8_prefix, format!("pk__{}", "🐘".repeat(12)));
+        assert_eq!(utf8_clamped.len(), 4 + 48 + 3 + 6);
+
+        // Distinct long inputs sharing a 54-byte prefix produce distinct hashes
+        let long_a = auto_uq_ident(&"x".repeat(52), &["col_alpha"]);
+        let long_b = auto_uq_ident(&"x".repeat(52), &["col_beta"]);
+        assert_eq!(split_hash_suffix(&long_a).0, split_hash_suffix(&long_b).0);
+        assert_ne!(long_a, long_b);
     }
 
     mod prop {
         use proptest::prelude::*;
 
-        use super::{clamp_pg_ident, push_quoted_ident, quote_ident, PG_MAX_IDENT_BYTES};
+        use super::{
+            auto_ck_ident, auto_pg_ident, build_readable_prefix, ck_expr_slug, clamp_pg_ident,
+            push_quoted_ident, quote_ident, ConstraintKind, AUTO_HASH_LEN, PG_MAX_IDENT_BYTES,
+        };
+
+        fn arb_kind() -> impl Strategy<Value = ConstraintKind> {
+            prop_oneof![
+                Just(ConstraintKind::Pk),
+                Just(ConstraintKind::Uq),
+                Just(ConstraintKind::Fk),
+                Just(ConstraintKind::Ix),
+                Just(ConstraintKind::Ck),
+                Just(ConstraintKind::Tp),
+                Just(ConstraintKind::Tu),
+                Just(ConstraintKind::Nn),
+            ]
+        }
 
         proptest! {
             #[test]
@@ -314,6 +604,66 @@ mod tests {
                 } else {
                     prop_assert_eq!(quoted, name);
                 }
+            }
+
+            #[test]
+            fn auto_pg_ident_respects_63_byte_limit_utf8_delimiter_and_determinism(
+                kind in arb_kind(),
+                table in "\\PC{0,100}",
+                parts in prop::collection::vec("\\PC{0,60}", 0..6),
+            ) {
+                let part_refs: Vec<&str> = parts.iter().map(String::as_str).collect();
+                let ident = auto_pg_ident(kind, &table, &part_refs);
+                prop_assert!(ident.len() <= PG_MAX_IDENT_BYTES);
+                prop_assert!(ident.starts_with(kind.prefix()));
+                prop_assert_eq!(&ident, &auto_pg_ident(kind, &table, &part_refs));
+
+                let hash_start = ident.len() - AUTO_HASH_LEN;
+                let hash = &ident[hash_start..];
+                prop_assert!(hash.bytes().all(|b| b.is_ascii_lowercase()));
+
+                let readable = build_readable_prefix(kind, &table, &part_refs);
+                if readable.len() + 2 + AUTO_HASH_LEN <= PG_MAX_IDENT_BYTES {
+                    let expected = format!("{readable}__{hash}");
+                    prop_assert_eq!(&ident, &expected);
+                } else {
+                    let before_hash = &ident[..hash_start];
+                    prop_assert!(before_hash.ends_with("___"));
+                    let trimmed_prefix = &before_hash[..before_hash.len() - 3];
+                    prop_assert!(!trimmed_prefix.ends_with('_'));
+                    prop_assert!(trimmed_prefix.len() <= PG_MAX_IDENT_BYTES - 9);
+                    prop_assert!(readable.starts_with(trimmed_prefix));
+                }
+            }
+
+            #[test]
+            fn auto_pg_ident_separates_distinct_snake_inputs(
+                kind in arb_kind(),
+                table in "[a-z][a-z0-9_]{0,30}",
+                col_a in "[a-z][a-z0-9_]{0,20}",
+                col_b in "[a-z][a-z0-9_]{0,20}",
+            ) {
+                prop_assume!(col_a != col_b);
+                let id_a = auto_pg_ident(kind, &table, &[col_a.as_str()]);
+                let id_b = auto_pg_ident(kind, &table, &[col_b.as_str()]);
+                prop_assert_ne!(id_a, id_b);
+            }
+
+            #[test]
+            fn auto_ck_ident_slug_is_clean_ascii_snake(
+                table in "[a-z][a-z0-9_]{0,20}",
+                expr in "\\PC{0,120}",
+            ) {
+                let slug = ck_expr_slug(&expr);
+                prop_assert!(slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'));
+                prop_assert!(!slug.starts_with('_'));
+                prop_assert!(!slug.ends_with('_'));
+                prop_assert!(!slug.contains("__"));
+
+                let ident = auto_ck_ident(&table, &expr);
+                let expected_prefix = format!("ck__{table}");
+                prop_assert!(ident.len() <= PG_MAX_IDENT_BYTES);
+                prop_assert!(ident.starts_with(&expected_prefix));
             }
         }
     }

@@ -80,6 +80,20 @@ def test_auto_ix_ident_opclass_and_method_non_collision() -> None:
         opclass="gin_trgm_ops",
     )
     assert len({base, pat_ops, gist_ix, gin_trgm}) == 4
+    for ident in (base, pat_ops, gist_ix, gin_trgm):
+        assert ident.startswith("ix__guest__last_name__")
+        assert len(ident) == len("ix__guest__last_name__") + 6
+        assert ident[-6:].isascii()
+        assert ident[-6:].islower()
+
+    long_ix = auto_ix_ident(
+        "very_long_dormitory_reservation_schedule",
+        ("primary_elephant_guest_id", "assigned_room_category_type_id"),
+    )
+    assert len(long_ix.encode()) <= 63
+    assert "___" in long_ix
+    assert long_ix[-6:].isascii()
+    assert long_ix[-6:].islower()
 
     with pytest.raises(
         pg.SchemaLintError,
