@@ -9,7 +9,7 @@ use pgdorm_ir::{PgType, Value};
 use crate::config::PoolMode;
 use crate::conn::probe::{ProbedPipelineError, ProbedQuery, SlotKind, WireProbeOutcome};
 use crate::error::WireError;
-use crate::observer::FlushHooks;
+use crate::observer::{FlushHooks, TraceRecorder};
 use crate::pool::{retry_unknown_oid_selects, PooledConn};
 use crate::row::QueryResult;
 
@@ -124,6 +124,7 @@ pub(crate) fn restore_local_statement_timeout_query() -> CompiledQuery {
 pub struct PgTx {
     conn: Option<PooledConn>,
     hooks: FlushHooks,
+    pool_id: usize,
     options: TxOptions,
     started: bool,
     finished: bool,
@@ -137,10 +138,16 @@ pub struct PgTx {
 }
 
 impl PgTx {
-    pub(crate) fn new(conn: PooledConn, hooks: FlushHooks, options: TxOptions) -> Self {
+    pub(crate) fn new(
+        conn: PooledConn,
+        hooks: FlushHooks,
+        options: TxOptions,
+        pool_id: usize,
+    ) -> Self {
         Self {
             conn: Some(conn),
             hooks,
+            pool_id,
             options,
             started: false,
             finished: false,
@@ -151,8 +158,13 @@ impl PgTx {
         }
     }
 
-    pub(crate) fn take_hooks(&mut self) -> FlushHooks {
-        let h = self.hooks.clone();
+    pub const fn pool_id(&self) -> usize {
+        self.pool_id
+    }
+
+    pub(crate) fn take_hooks(&mut self, extra_traces: &[TraceRecorder]) -> FlushHooks {
+        let mut h = self.hooks.clone();
+        h.traces.extend(extra_traces.iter().cloned());
         self.hooks.pool_wait_us = 0;
         h
     }
@@ -190,12 +202,15 @@ impl PgTx {
         preamble
     }
 
-    pub(crate) async fn ensure_started(&mut self) -> Result<(), WireError> {
+    pub(crate) async fn ensure_started(
+        &mut self,
+        traces: &[TraceRecorder],
+    ) -> Result<(), WireError> {
         if self.started {
             return Ok(());
         }
         let preamble = self.build_preamble();
-        let hooks = self.take_hooks();
+        let hooks = self.take_hooks(traces);
         self.started = true;
         let conn = self.conn_mut()?;
         conn.query_pipeline(&preamble, &hooks).await?;
@@ -220,6 +235,15 @@ impl PgTx {
         queries: &[CompiledQuery],
         commit: bool,
     ) -> Result<Vec<QueryResult>, WireError> {
+        self.query_pipeline_with_traces(queries, commit, &[]).await
+    }
+
+    pub async fn query_pipeline_with_traces(
+        &mut self,
+        queries: &[CompiledQuery],
+        commit: bool,
+        traces: &[TraceRecorder],
+    ) -> Result<Vec<QueryResult>, WireError> {
         if self.finished {
             return Err(WireError::Protocol("transaction already finished".into()));
         }
@@ -227,7 +251,7 @@ impl PgTx {
         if queries.is_empty() && !commit {
             return Ok(Vec::new());
         }
-        let hooks = self.take_hooks();
+        let hooks = self.take_hooks(traces);
         let mut combined = Vec::new();
         let preamble_len = if !self.started {
             let preamble = self.build_preamble();
@@ -331,8 +355,16 @@ impl PgTx {
         &mut self,
         query: &CompiledQuery,
     ) -> Result<QueryResult, WireError> {
+        self.query_compiled_with_traces(query, &[]).await
+    }
+
+    pub async fn query_compiled_with_traces(
+        &mut self,
+        query: &CompiledQuery,
+        traces: &[TraceRecorder],
+    ) -> Result<QueryResult, WireError> {
         let mut results = self
-            .query_pipeline(std::slice::from_ref(query), false)
+            .query_pipeline_with_traces(std::slice::from_ref(query), false, traces)
             .await?;
         Ok(results.remove(0))
     }
@@ -344,6 +376,16 @@ impl PgTx {
         items: &[ProbedQuery],
         commit: bool,
     ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
+        self.query_pipeline_with_probes_and_traces(items, commit, &[])
+            .await
+    }
+
+    pub async fn query_pipeline_with_probes_and_traces(
+        &mut self,
+        items: &[ProbedQuery],
+        commit: bool,
+        traces: &[TraceRecorder],
+    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
         if self.finished {
             return Err(WireError::Protocol("transaction already finished".into()).into());
         }
@@ -351,7 +393,7 @@ impl PgTx {
         if items.is_empty() && !commit {
             return Ok(Vec::new());
         }
-        let hooks = self.take_hooks();
+        let hooks = self.take_hooks(traces);
         let prefix: Vec<(CompiledQuery, SlotKind)> = if !self.started {
             self.started = true;
             self.build_preamble()
@@ -456,6 +498,13 @@ impl PgTx {
 
     /// Create a deterministic `SAVEPOINT sp_N`, enforcing the 64-SubXact guardrail.
     pub async fn savepoint(&mut self) -> Result<String, WireError> {
+        self.savepoint_with_traces(&[]).await
+    }
+
+    pub async fn savepoint_with_traces(
+        &mut self,
+        traces: &[TraceRecorder],
+    ) -> Result<String, WireError> {
         if self.finished {
             return Err(WireError::Protocol("transaction already finished".into()));
         }
@@ -465,10 +514,10 @@ impl PgTx {
                 limit: self.options.max_savepoints,
             });
         }
-        self.ensure_started().await?;
+        self.ensure_started(traces).await?;
         self.savepoint_counter += 1;
         let name = format!("sp_{}", self.savepoint_counter);
-        let hooks = self.take_hooks();
+        let hooks = self.take_hooks(traces);
         let q = control_query(format!("SAVEPOINT {name}"));
         let conn = self.conn_mut()?;
         conn.query_pipeline(&[q], &hooks).await?;
@@ -478,8 +527,16 @@ impl PgTx {
     }
 
     pub async fn release_savepoint(&mut self, name: &str) -> Result<(), WireError> {
+        self.release_savepoint_with_traces(name, &[]).await
+    }
+
+    pub async fn release_savepoint_with_traces(
+        &mut self,
+        name: &str,
+        traces: &[TraceRecorder],
+    ) -> Result<(), WireError> {
         self.drain_active_stream().await?;
-        let hooks = self.take_hooks();
+        let hooks = self.take_hooks(traces);
         let q = control_query(format!("RELEASE SAVEPOINT {name}"));
         let conn = self.conn_mut()?;
         conn.query_pipeline(&[q], &hooks).await?;
@@ -494,8 +551,16 @@ impl PgTx {
     }
 
     pub async fn rollback_to_savepoint(&mut self, name: &str) -> Result<(), WireError> {
+        self.rollback_to_savepoint_with_traces(name, &[]).await
+    }
+
+    pub async fn rollback_to_savepoint_with_traces(
+        &mut self,
+        name: &str,
+        traces: &[TraceRecorder],
+    ) -> Result<(), WireError> {
         self.drain_active_stream().await?;
-        let hooks = self.take_hooks();
+        let hooks = self.take_hooks(traces);
         let batch = [
             control_query(format!("ROLLBACK TO SAVEPOINT {name}")),
             control_query(format!("RELEASE SAVEPOINT {name}")),
@@ -514,13 +579,17 @@ impl PgTx {
     }
 
     pub async fn commit(&mut self) -> Result<(), WireError> {
+        self.commit_with_traces(&[]).await
+    }
+
+    pub async fn commit_with_traces(&mut self, traces: &[TraceRecorder]) -> Result<(), WireError> {
         self.drain_active_stream().await?;
         if self.finished {
             return Ok(());
         }
         self.finished = true;
         if self.started {
-            let hooks = self.take_hooks();
+            let hooks = self.take_hooks(traces);
             let commit_q = control_query("COMMIT".to_string());
             if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
                 c.query_pipeline(&[commit_q], &hooks).await?;
@@ -534,6 +603,13 @@ impl PgTx {
     }
 
     pub async fn rollback(&mut self) -> Result<(), WireError> {
+        self.rollback_with_traces(&[]).await
+    }
+
+    pub async fn rollback_with_traces(
+        &mut self,
+        traces: &[TraceRecorder],
+    ) -> Result<(), WireError> {
         self.drain_active_stream().await?;
         if self.finished {
             return Ok(());
@@ -541,7 +617,7 @@ impl PgTx {
         self.finished = true;
         self.pending_temp_inits.clear();
         if self.started {
-            let hooks = self.take_hooks();
+            let hooks = self.take_hooks(traces);
             // Observed like COMMIT, so traces and wire transcripts show the ROLLBACK.
             let rolled_back = match self.conn.as_mut().and_then(|g| g.conn_mut()) {
                 Some(c) if !c.is_in_flight() => {

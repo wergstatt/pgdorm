@@ -14,7 +14,7 @@ use crate::conn::{
     set_local_search_path_query, PgConn, PreparedEntry,
 };
 use crate::error::WireError;
-use crate::observer::{ExecutedStmt, FlushHooks, FlushSummary};
+use crate::observer::{ExecutedStmt, FlushHooks, FlushSummary, TraceRecorder};
 use crate::pool::{PgPool, PooledConn};
 use crate::row::{ColumnMeta, PgRow, QueryResult};
 use crate::tx::{
@@ -270,8 +270,17 @@ impl PgPool {
         query: &CompiledQuery,
         batch_size: usize,
     ) -> Result<PgRowStream, WireError> {
+        self.open_stream_with_traces(query, batch_size, &[]).await
+    }
+
+    pub async fn open_stream_with_traces(
+        &self,
+        query: &CompiledQuery,
+        batch_size: usize,
+        traces: &[TraceRecorder],
+    ) -> Result<PgRowStream, WireError> {
         let mut guard = self.acquire().await?;
-        let hooks = self.flush_hooks(guard.take_wait_us());
+        let hooks = self.flush_hooks(guard.take_wait_us(), traces);
         let sp = pooler_search_path_guc(self.config());
         let in_implicit_tx = sp.is_some() || query.statement_timeout_ms.is_some();
         if in_implicit_tx {
@@ -318,8 +327,19 @@ impl PgPool {
         probe: &ProbeSpec,
         batch_size: usize,
     ) -> Result<(PgRowStream, WireProbeOutcome), WireError> {
+        self.open_stream_with_probe_and_traces(query, probe, batch_size, &[])
+            .await
+    }
+
+    pub async fn open_stream_with_probe_and_traces(
+        &self,
+        query: &CompiledQuery,
+        probe: &ProbeSpec,
+        batch_size: usize,
+        traces: &[TraceRecorder],
+    ) -> Result<(PgRowStream, WireProbeOutcome), WireError> {
         let mut guard = self.acquire().await?;
-        let hooks = self.flush_hooks(guard.take_wait_us());
+        let hooks = self.flush_hooks(guard.take_wait_us(), traces);
         let sp = pooler_search_path_guc(self.config());
         let begin_sql = if probe.has_row_lock {
             "BEGIN"
@@ -397,9 +417,17 @@ impl PgTx {
 
     /// Start an incremental row stream inside this pinned transaction (sending lazy `BEGIN` first).
     pub async fn start_stream(&mut self, query: &CompiledQuery) -> Result<(), WireError> {
+        self.start_stream_with_traces(query, &[]).await
+    }
+
+    pub async fn start_stream_with_traces(
+        &mut self,
+        query: &CompiledQuery,
+        traces: &[TraceRecorder],
+    ) -> Result<(), WireError> {
         self.drain_active_stream().await?;
-        self.ensure_started().await?;
-        let hooks = self.take_hooks();
+        self.ensure_started(traces).await?;
+        let hooks = self.take_hooks(traces);
         let restore_timeout = if let Some(ms) = query.statement_timeout_ms {
             let q = save_and_set_local_statement_timeout_query(ms);
             let conn = self.conn_mut()?;
@@ -421,10 +449,20 @@ impl PgTx {
         query: &CompiledQuery,
         probe: &ProbeSpec,
     ) -> Result<WireProbeOutcome, WireError> {
+        self.start_stream_with_probe_and_traces(query, probe, &[])
+            .await
+    }
+
+    pub async fn start_stream_with_probe_and_traces(
+        &mut self,
+        query: &CompiledQuery,
+        probe: &ProbeSpec,
+        traces: &[TraceRecorder],
+    ) -> Result<WireProbeOutcome, WireError> {
         self.drain_active_stream().await?;
-        self.ensure_started().await?;
+        self.ensure_started(traces).await?;
         let outcome = self.conn_mut()?.run_silent_savepoint_probe(probe).await?;
-        self.start_stream(query).await?;
+        self.start_stream_with_traces(query, traces).await?;
         Ok(outcome)
     }
 

@@ -122,6 +122,18 @@ class PipeHandle[RetT]:
             return unwrap_scalar_row(row)
         return row
 
+    @overload
+    def scalars[S](self: PipeHandle[tuple[S]]) -> list[S]: ...
+
+    @overload
+    def scalars(self) -> list[RetT]: ...
+
+    def scalars(self) -> list[object]:
+        rows = self.all()
+        if self._unwrap_scalar:
+            return list(rows)
+        return [unwrap_scalar_row(row) for row in rows]
+
     @property
     def rows_affected(self) -> int:
         if self._rows is None:

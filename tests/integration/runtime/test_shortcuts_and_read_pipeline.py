@@ -264,6 +264,82 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
         assert h2.scalar() is False
     assert tr_rtx.rtts == 2
 
+    # 4b. ReadTransaction.pipeline(commit=True) fuses BEGIN READ ONLY + set_config + COMMIT in 1 RTT
+    tenant_setting = pg.setting("app.tenant_id", str)
+    async with (
+        dorm_db.trace() as tr_rtx_fused,
+        dorm_db.read_transaction(local_settings={tenant_setting: "DE"}) as rtx_fused,
+    ):
+        async with rtx_fused.pipeline(commit=True) as rpipe_fused:
+            h_tenant = rpipe_fused.scalar(tenant_setting.current(missing_ok=False))
+            h_guest = rpipe_fused.get(Guest, jumbo.guest_id)
+            h_ids = rpipe_fused.add(
+                pg.select(Guest).columns(Guest.guest_id).order_by(Guest.guest_id.asc())
+            )
+        assert h_tenant.scalar() == "DE"
+        assert h_guest.one() == jumbo
+        assert h_ids.scalars() == [g.guest_id for g in seed.guests]
+        with pytest.raises(RuntimeError, match="already committed"):
+            await rtx_fused.all(pg.select(Guest))
+        with pytest.raises(RuntimeError, match="already committed"):
+            async with rtx_fused.pipeline():
+                pass  # pragma: no cover
+    assert tr_rtx_fused.rtts == 1
+    assert tr_rtx_fused.statements[0].sql == "BEGIN READ ONLY"
+    assert tr_rtx_fused.statements[-1].sql == "COMMIT"
+
+    # Empty ReadTransaction.pipeline(commit=True) costs 0 RTTs and closes the tx cleanly
+    async with (
+        ro.trace() as tr_rtx_empty,
+        ro.read_transaction() as rtx_empty,
+        rtx_empty.pipeline(commit=True),
+    ):
+        pass
+    assert tr_rtx_empty.rtts == 0
+
+    # 4c. scalars() across Pool, ReadPool, Transaction, ReadTransaction, and PipeHandle
+    expected_emails = [g.email for g in seed.guests]
+    q_emails = pg.select(Guest).columns(Guest.email).order_by(Guest.guest_id.asc())
+    assert await dorm_db.scalars(q_emails) == expected_emails
+    assert await ro.scalars(q_emails) == expected_emails
+    assert await ro.scalars(q_emails.where(Guest.guest_id == -1)) == []
+
+    # Nullable column preserves None values in scalars()
+    pillows = await ro.scalars(
+        pg.select(Guest).columns(Guest.pillow).order_by(Guest.guest_id.asc())
+    )
+    assert pillows == [g.pillow for g in seed.guests]
+
+    async with dorm_db.transaction() as wtx:
+        assert await wtx.scalars(q_emails) == expected_emails
+        created_ids = await wtx.scalars(
+            pg.insert_many(
+                Region,
+                [
+                    Region(code="SCL-1", name="Scalars One"),
+                    Region(code="SCL-2", name="Scalars Two"),
+                ],
+            ).returning(Region.region_id)
+        )
+        assert len(created_ids) == 2
+        assert all(isinstance(rid, int) for rid in created_ids)
+
+    async with ro.read_transaction() as rtx_sc:
+        assert await rtx_sc.scalars(q_emails) == expected_emails
+
+    async with dorm_db.pipeline() as spipe:
+        h_s_add = spipe.add(q_emails)
+        h_s_wrap = spipe.scalar(q_emails)
+    assert h_s_add.scalars() == expected_emails
+    assert h_s_wrap.scalars() == expected_emails
+
+    with pytest.raises(pg.QueryBuildError, match="tuple of length 2"):
+        await ro.scalars(
+            pg.select(Guest).columns(Guest.guest_id, Guest.email)  # ty: ignore[invalid-argument-type]
+        )
+    with pytest.raises(pg.QueryBuildError, match="got Guest"):
+        await dorm_db.scalars(pg.select(Guest))  # ty: ignore[invalid-argument-type]
+
     # 5. Exception mid-ReadPool.pipeline() rolls back lazy READ ONLY tx without leaking conns
     pool = await pg.Pool.connect(dorm_db.dsn, max_size=1, config=pg.PoolConfig(acquire_timeout=0.5))
     try:

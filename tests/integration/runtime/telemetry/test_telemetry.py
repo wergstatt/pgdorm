@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 import pgdorm as pg
@@ -125,4 +127,71 @@ async def test_telemetry_hook_connect_swap_and_detach(
         await pool.one(q)
         assert len(hook2.events) == 1
     finally:
+        await pool.close()
+
+
+async def test_concurrent_and_nested_pool_trace_isolation(
+    dorm_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    pool = await pg.Pool.connect(
+        dorm_db.dsn,
+        max_size=8,
+        search_path="core",
+        pool_mode=pg_info.pool_mode,
+    )
+    other_pool = await pg.Pool.connect(
+        dorm_db.dsn,
+        max_size=2,
+        search_path="core",
+        pool_mode=pg_info.pool_mode,
+    )
+    try:
+        # 1. 20 concurrent asyncio.gather tasks each see exactly their own 1 RTT and op_tag
+        async def _traced_worker(idx: int) -> None:
+            tag = f"trace.worker_{idx}"
+            async with pool.trace() as tr:
+                val = await pool.scalar(pg.select_expr(pg.lit(idx)).tag(tag))
+            assert val == idx
+            assert tr.rtts == 1
+            tags = [s.op_tag for s in tr.statements if s.op_tag is not None]
+            assert tags == [tag]
+
+        await asyncio.gather(*(_traced_worker(i) for i in range(20)))
+
+        # 2. Nested pool.trace() records inner flushes in both outer and inner traces
+        async with pool.trace() as outer:
+            assert await pool.scalar(pg.select_expr(pg.lit(1)).tag("trace.outer_before")) == 1
+            async with pool.trace() as inner:
+                assert await pool.scalar(pg.select_expr(pg.lit(2)).tag("trace.inner_only")) == 2
+            assert await pool.scalar(pg.select_expr(pg.lit(3)).tag("trace.outer_after")) == 3
+        assert inner.rtts == 1
+        assert [s.op_tag for s in inner.statements if s.op_tag is not None] == ["trace.inner_only"]
+        assert outer.rtts == 3
+        assert [s.op_tag for s in outer.statements if s.op_tag is not None] == [
+            "trace.outer_before",
+            "trace.inner_only",
+            "trace.outer_after",
+        ]
+
+        # 3. Pool isolation: other_pool is excluded, while pool.read_only() shares pool's trace
+        ro = pool.read_only()
+        async with pool.trace() as tr_pool:
+            assert await ro.scalar(pg.select_expr(pg.lit(10)).tag("trace.ro_view")) == 10
+            assert await other_pool.scalar(pg.select_expr(pg.lit(20)).tag("trace.other_pool")) == 20
+        assert tr_pool.rtts == 1
+        assert [s.op_tag for s in tr_pool.statements if s.op_tag is not None] == ["trace.ro_view"]
+
+        # 4. pool.trace() opened inside an already-active transaction captures only inner flushes
+        async with pool.transaction() as tx:
+            await tx.scalar(pg.select_expr(pg.lit(100)).tag("trace.tx_outside"))
+            async with pool.trace() as tr_in_tx:
+                await tx.scalar(pg.select_expr(pg.lit(101)).tag("trace.tx_inside"))
+            await tx.scalar(pg.select_expr(pg.lit(102)).tag("trace.tx_after"))
+        assert tr_in_tx.rtts == 1
+        assert [s.op_tag for s in tr_in_tx.statements if s.op_tag is not None] == [
+            "trace.tx_inside"
+        ]
+    finally:
+        await other_pool.close()
         await pool.close()
