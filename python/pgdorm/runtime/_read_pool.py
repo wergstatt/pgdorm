@@ -14,9 +14,11 @@ from pgdorm._pgdorm import (
     RustTx,
 )
 from pgdorm.enums import IsolationLevel, PoolMode, _require_enum
+from pgdorm.model import Role
 from pgdorm.query import Executable, HydrationTarget, ReadQuery
 from pgdorm.runtime._executors import RowStream, _ReadExecutor
 from pgdorm.runtime._pipeline import ReadPipeline
+from pgdorm.runtime._scoped import ScopedReadPool
 from pgdorm.runtime._trace import _ACTIVE_TRACES, ExplainPlan, Trace, wire_flush_from_raw
 from pgdorm.runtime._tx import (
     Connection,
@@ -24,6 +26,7 @@ from pgdorm.runtime._tx import (
     ReadTransaction,
     _PipelineContext,
     _TxContext,
+    prepare_tx_settings,
 )
 lazy from pgdorm.runtime._trace import PoolStats, TelemetryHook
 
@@ -336,13 +339,30 @@ class ReadPool(_ReadExecutor):
             generic_plan=generic_plan,
         )
 
+    def as_role(
+        self,
+        role: Role,
+        *,
+        local_settings: LocalSettings | None = None,
+    ) -> ScopedReadPool:
+        """Return a zero-cost, PgBouncer-safe read-only pool view scoped to `role`."""
+        return ScopedReadPool(
+            self._rust,
+            role,
+            local_settings=local_settings,
+            search_path=self._search_path,
+            pool_mode=self._pool_mode,
+        )
+
     def read_transaction(
         self,
         *,
         isolation: IsolationLevel | None = None,
         deferrable: bool = False,
         local_settings: LocalSettings | None = None,
+        role: Role | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]:
+        prepared = prepare_tx_settings(local_settings, role=role)
         return _TxContext(
             self._rust,
             search_path=self._search_path,
@@ -350,7 +370,7 @@ class ReadPool(_ReadExecutor):
             isolation=isolation,
             read_only=True,
             deferrable=deferrable,
-            local_settings=local_settings,
+            local_settings=prepared,
         )
 
     @asynccontextmanager

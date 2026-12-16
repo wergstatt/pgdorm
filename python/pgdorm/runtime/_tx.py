@@ -7,7 +7,7 @@ from typing import Literal, Protocol, overload
 
 from pgdorm._pgdorm import RustExpr, RustPool, RustSession, RustTx
 from pgdorm.enums import IsolationLevel, PoolMode, TableLockMode, _require_opt_enum
-from pgdorm.model import ColBase, Expr, SettingBase, SettingValue, Table, lit
+from pgdorm.model import ColBase, Expr, Role, SettingBase, SettingValue, Table, lit
 from pgdorm.query import (
     Executable,
     compile_lock_table_batch,
@@ -54,6 +54,44 @@ def _normalize_local_settings(
         else:
             raise TypeError(f"local_settings key must be str or Setting, got {type(key).__name__}")
     return out or None
+
+
+class _NormalizedSettings:
+    """Pre-normalized GUC pairs satisfying `LocalSettings` without re-validating."""
+
+    __slots__ = ("pairs",)
+
+    def __init__(self, pairs: tuple[tuple[str, str], ...]) -> None:
+        self.pairs = pairs
+
+    def items(self) -> tuple[tuple[str, str], ...]:
+        return self.pairs
+
+
+def validate_role(role: object) -> Role:
+    if not isinstance(role, Role):
+        raise TypeError(
+            f"role must be a pg.Role instance, got {type(role).__name__} ({role!r}); "
+            "declare roles via pg.Role(...)"
+        )
+    return role
+
+
+def prepare_tx_settings(
+    local_settings: LocalSettings | None,
+    *,
+    role: Role | None = None,
+) -> _NormalizedSettings | None:
+    pairs = _normalize_local_settings(local_settings) or []
+    if role is None:
+        return _NormalizedSettings(tuple(pairs)) if pairs else None
+    validated = validate_role(role)
+    for key, _ in pairs:
+        if key.strip().lower() == "role":
+            raise ValueError(
+                "Cannot combine role=... with a 'role' entry in local_settings; pass role= alone."
+            )
+    return _NormalizedSettings((("role", validated.name), *pairs))
 
 
 class _PipelineContext[P: ReadPipeline](AbstractAsyncContextManager[P]):

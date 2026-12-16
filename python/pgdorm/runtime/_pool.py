@@ -9,6 +9,7 @@ from pgdorm.enums import IsolationLevel, OnCommit, PoolMode
 from pgdorm.model import (
     PartitionBounds,
     RegistryItem,
+    Role,
     SchemaLintError,
     Table,
     validate_schema_set,
@@ -26,7 +27,13 @@ from pgdorm.runtime._executors import _WriteExecutor, validate_retry_args
 from pgdorm.runtime._extensions import create_all_tables, drop_all_tables, unpack_schema_targets
 from pgdorm.runtime._partitions import execute_detach_partition
 from pgdorm.runtime._pipeline import Pipeline
+from pgdorm.runtime._rbac_bootstrap import (
+    bootstrap_rbac_and_rls,
+    extract_registry_roles,
+    needs_rbac_bootstrap,
+)
 from pgdorm.runtime._read_pool import ReadPool
+from pgdorm.runtime._scoped import ScopedPool
 from pgdorm.runtime._trace import ExplainPlan
 from pgdorm.runtime._tx import (
     LocalSettings,
@@ -34,6 +41,7 @@ from pgdorm.runtime._tx import (
     Transaction,
     _PipelineContext,
     _TxContext,
+    prepare_tx_settings,
 )
 lazy from pgdorm.runtime._listen import Listener, build_payload_decoder
 
@@ -48,6 +56,21 @@ class Pool(_WriteExecutor, ReadPool):
         """Return a zero-copy `ReadPool` view sharing this pool without closing it on exit."""
         return ReadPool(
             self._rust, search_path=self._search_path, pool_mode=self._pool_mode, owns_pool=False
+        )
+
+    def as_role(
+        self,
+        role: Role,
+        *,
+        local_settings: LocalSettings | None = None,
+    ) -> ScopedPool:
+        """Return a zero-cost, PgBouncer-safe read-write pool view scoped to `role`."""
+        return ScopedPool(
+            self._rust,
+            role,
+            local_settings=local_settings,
+            search_path=self._search_path,
+            pool_mode=self._pool_mode,
         )
 
     async def create_database(self, name: str, *, template: str | None = None) -> None:
@@ -91,7 +114,8 @@ class Pool(_WriteExecutor, ReadPool):
 
     async def create_all(self, *tables: RegistryItem) -> list[str]:
         phys = unpack_schema_targets(tables, method_name="create_all")
-        validate_schema_set(phys)
+        roles = extract_registry_roles(tables)
+        validate_schema_set(phys, roles=roles)
         if self._pool_mode is PoolMode.TRANSACTION and (
             bad := next((t for t in phys if t.__pg_temp_mode__ is OnCommit.DELETE_ROWS), None)
         ):
@@ -101,7 +125,18 @@ class Pool(_WriteExecutor, ReadPool):
                 "on_commit=OnCommit.DROP instead."
             )
         async with self.transaction() as tx:
-            return await create_all_tables(tx, phys, search_path=self._search_path)
+            executed = await create_all_tables(tx, phys, search_path=self._search_path)
+        if needs_rbac_bootstrap(phys, roles):
+            executed.extend(
+                await bootstrap_rbac_and_rls(
+                    self._rust,
+                    phys,
+                    roles,
+                    search_path=self._search_path,
+                    pool_mode=self._pool_mode,
+                )
+            )
+        return executed
 
     async def simulate_scale(
         self,
@@ -256,6 +291,7 @@ class Pool(_WriteExecutor, ReadPool):
         deferrable: bool = False,
         local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
+        role: Role | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]: ...
 
     @overload
@@ -267,6 +303,7 @@ class Pool(_WriteExecutor, ReadPool):
         deferrable: bool = False,
         local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
+        role: Role | None = None,
     ) -> AbstractAsyncContextManager[Transaction]: ...
 
     @overload
@@ -278,6 +315,7 @@ class Pool(_WriteExecutor, ReadPool):
         deferrable: bool = False,
         local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
+        role: Role | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]: ...
 
     def transaction(
@@ -288,7 +326,9 @@ class Pool(_WriteExecutor, ReadPool):
         deferrable: bool = False,
         local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
+        role: Role | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]:
+        prepared = prepare_tx_settings(local_settings, role=role)
         return _TxContext(
             self._rust,
             search_path=self._search_path,
@@ -296,7 +336,7 @@ class Pool(_WriteExecutor, ReadPool):
             isolation=isolation,
             read_only=read_only,
             deferrable=deferrable,
-            local_settings=local_settings,
+            local_settings=prepared,
             max_savepoints=max_savepoints,
         )
 
