@@ -6,6 +6,8 @@ from uuid import UUID
 from pgdorm.enums import OnCommit
 from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import DiscriminatorSpec, StiVariantInfo
+from pgdorm.model._ir_specs import PolicySubqueryCheck, ResolvedPolicy
+from pgdorm.model._rbac import Role
 from pgdorm.model._rules_constraints import (
     InheritanceTableCls,
     SchemaTableCls,
@@ -272,8 +274,104 @@ def _validate_unreferenced_id_columns(permanent_tables: Sequence[SchemaTableCls]
         seen_unreferenced[col_name] = tbl
 
 
-def validate_schema_set(tables: Sequence[SchemaTableCls]) -> None:
-    """Validate a set of tables for duplicate physical tables, indexes, or unreferenced `*_id`."""
+def _leftmost_indexed_columns(tbl: SchemaTableCls) -> frozenset[str]:
+    cols: set[str] = set(tbl.__pg_pk_order__[:1])
+    cols.update(c.name for c in tbl.__pg_columns__.values() if c.unique)
+    cols.update(uq.columns[0] for uq in tbl.__pg_resolved_uniques__ if uq.columns)
+    cols.update(
+        tc.columns[0] if tc.columns else tc.range_column for tc in tbl.__pg_resolved_temporal__
+    )
+    cols.update(
+        idx.columns[0]
+        for idx in tbl.__pg_resolved_indexes__
+        if idx.columns and not (idx.exprs and idx.exprs[0] is not None)
+    )
+    cols.update(rfk.columns[0] for rfk in tbl.__pg_resolved_fks__ if rfk.auto_index and rfk.columns)
+    return frozenset(cols)
+
+
+def _index_roles(roles: Sequence[Role]) -> dict[str, Role]:
+    by_name: dict[str, Role] = {}
+    for role in roles:
+        if not isinstance(role, Role):
+            raise SchemaLintError(f"Registry roles must be pg.Role instances, got {role!r}")
+        prev = by_name.get(role.name)
+        if prev is not None and prev != role:
+            raise SchemaLintError(f"Conflicting pg.Role definitions for {role.name!r} in Registry.")
+        by_name[role.name] = role
+    return by_name
+
+
+def _validate_role_grants(
+    role_map: Mapping[str, Role],
+    managed_by_key: Mapping[tuple[str, str], SchemaTableCls],
+    managed_schemas: frozenset[str],
+) -> None:
+    for role in role_map.values():
+        for grant in role.grants:
+            if grant.kind == "table":
+                assert grant.table_name is not None
+                if (grant.schema_name, grant.table_name) not in managed_by_key:
+                    raise SchemaLintError(
+                        f"Role {role.name!r} grants privileges on table "
+                        f"'{grant.schema_name}.{grant.table_name}', which is not registered in "
+                        "this pg.Registry."
+                    )
+            elif grant.schema_name not in managed_schemas:
+                raise SchemaLintError(
+                    f"Role {role.name!r} grants privileges on schema {grant.schema_name!r}, "
+                    "which has no managed tables in this pg.Registry."
+                )
+
+
+def _validate_policy_subquery(
+    tbl: SchemaTableCls,
+    pol: ResolvedPolicy,
+    sub: PolicySubqueryCheck,
+    managed_by_key: Mapping[tuple[str, str], SchemaTableCls],
+) -> None:
+    target_schema = sub.schema or tbl.__pg_schema__ or "public"
+    target_tbl = managed_by_key.get((target_schema, sub.table))
+    if target_tbl is None:
+        raise SchemaLintError(
+            f"{tbl.__name__}: policy {pol.name!r} subquery references unmanaged table "
+            f"'{target_schema}.{sub.table}'; register the target table in the same pg.Registry."
+        )
+    if sub.is_correlated and sub.allow_seq_scan_reason is None:
+        indexed = _leftmost_indexed_columns(target_tbl)
+        if not any(col in indexed for col in sub.filtered_cols):
+            cols_desc = ", ".join(sub.filtered_cols) if sub.filtered_cols else "<none>"
+            raise SchemaLintError(
+                f"{tbl.__name__}: correlated subquery in policy {pol.name!r} filters "
+                f"{target_tbl.__name__}({cols_desc}), none of which is the leftmost column of a "
+                f"PK, Unique, Temporal, or Index on {target_tbl.__name__}; add `pg.Index(...)` "
+                f"on {target_tbl.__name__} or opt out with `.allow_seq_scan(reason=...)`."
+            )
+
+
+def _validate_rbac_schema_set(
+    permanent_tables: Sequence[SchemaTableCls], roles: Sequence[Role]
+) -> None:
+    managed_by_key: dict[tuple[str, str], SchemaTableCls] = {
+        (tbl.__pg_schema__ or "public", tbl.__pg_table__): tbl for tbl in permanent_tables
+    }
+    managed_schemas = frozenset(sch for sch, _ in managed_by_key)
+    role_map = _index_roles(roles)
+    _validate_role_grants(role_map, managed_by_key, managed_schemas)
+    for tbl in permanent_tables:
+        for pol in tbl.__pg_resolved_policies__:
+            for rname in pol.roles:
+                if rname != "PUBLIC" and rname not in role_map:
+                    raise SchemaLintError(
+                        f"{tbl.__name__}: policy {pol.name!r} targets undeclared role {rname!r}; "
+                        f"register pg.Role({rname!r}) in pg.Registry(..., roles=...)."
+                    )
+            for sub in pol.subquery_checks:
+                _validate_policy_subquery(tbl, pol, sub, managed_by_key)
+
+
+def validate_schema_set(tables: Sequence[SchemaTableCls], *, roles: Sequence[Role] = ()) -> None:
+    """Validate tables and roles for duplicate names, unreferenced `*_id`, and RBAC/RLS rules."""
     seen_classes: set[int] = set()
     by_table_key: dict[tuple[str | None, bytes], SchemaTableCls] = {}
     by_index_key: dict[tuple[str | None, str], tuple[SchemaTableCls, str]] = {}
@@ -291,3 +389,4 @@ def validate_schema_set(tables: Sequence[SchemaTableCls]) -> None:
         if not tbl.__pg_read_only__ and tbl.__pg_temp_mode__ is None:
             permanent_tables.append(tbl)
     _validate_unreferenced_id_columns(permanent_tables)
+    _validate_rbac_schema_set(permanent_tables, roles)

@@ -4,7 +4,7 @@ from dataclasses import replace
 from enum import Enum
 from typing import Protocol
 
-from pgdorm._pgdorm import auto_fk_indexes, is_pg_keyword, is_valid_pgdorm_ident
+from pgdorm._pgdorm import auto_fk_indexes
 from pgdorm.enums import IndexOrder, OnCommit, OnDelete, UniqueNulls, _require_enum
 from pgdorm.model._auto_ident import (
     auto_ck_ident,
@@ -25,6 +25,7 @@ from pgdorm.model._constraints import (
     IndexColArg,
     InheritanceInfo,
     PartitionBy,
+    Policy,
     SetNull,
     TableConstraint,
     TemporalUnique,
@@ -39,10 +40,12 @@ from pgdorm.model._ir_specs import (
     ResolvedCheck,
     ResolvedForeignKey,
     ResolvedIndex,
+    ResolvedPolicy,
     ResolvedTemporal,
     ResolvedUnique,
     TableIrSpec,
 )
+from pgdorm.model._rbac import validate_identifier
 from pgdorm.model._types import (
     RANGE_PG_TYPE_NAMES,
     ResolvedColType,
@@ -90,18 +93,6 @@ def _validate_fk_pg_type(
 def pg_ident_key(name: str) -> bytes:
     """PostgreSQL 63-byte NAMEDATALEN prefix used for catalog identifier collision checks."""
     return name.encode("utf-8")[:63]
-
-
-def validate_identifier(kind: str, owner: str, name: str) -> None:
-    """Enforce lowercase snake_case and forbid PostgreSQL 18 R/T/C keywords."""
-    if is_pg_keyword(name):
-        raise SchemaLintError(
-            f"{kind} {owner!r} ({name!r}) cannot use PostgreSQL keyword {name!r}."
-        )
-    if not is_valid_pgdorm_ident(name):
-        raise SchemaLintError(
-            f"{kind} {owner!r} ({name!r}) must be lowercase snake_case (`^[a-z][a-z0-9_]*$`)."
-        )
 
 
 def validate_unique_nulls(
@@ -409,6 +400,9 @@ class SchemaTableCls(Protocol):
     __pg_resolved_indexes__: tuple[ResolvedIndex, ...]
     __pg_resolved_temporal__: tuple[ResolvedTemporal, ...]
     __pg_resolved_checks__: list[ResolvedCheck]
+    __pg_resolved_policies__: tuple[ResolvedPolicy, ...]
+    __pg_rls_enabled__: bool
+    __pg_rls_forced__: bool
     __pg_partition_by__: PartitionBy | None
 
     @classmethod
@@ -580,6 +574,29 @@ def _resolve_index_constraint(
     )
 
 
+def _resolve_policy_constraint(
+    cls: SchemaTableCls,
+    constraint: Policy,
+    seen_policy_names: set[bytes],
+) -> ResolvedPolicy:
+    key = pg_ident_key(constraint.name)
+    if key in seen_policy_names:
+        raise SchemaLintError(
+            f"Duplicate policy name {constraint.name!r} on table "
+            f"{cls.__name__!r} ({cls.__pg_table__!r})."
+        )
+    seen_policy_names.add(key)
+    return ResolvedPolicy(
+        name=constraint.name,
+        cmd=constraint.cmd,
+        permissive=constraint.permissive,
+        roles=constraint.roles,
+        using_sql=constraint.using_sql,
+        with_check_sql=constraint.with_check_sql,
+        subquery_checks=constraint.subquery_checks,
+    )
+
+
 def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order: list[str]) -> None:
     def _resolve_ref(ref: ColRefArg) -> str:
         return resolve_col_ref(cls.__name__, ref, columns)
@@ -589,11 +606,13 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
 
     seen_constraint_names: set[bytes] = set()
     seen_index_names: dict[str, str] = {}
+    seen_policy_names: set[bytes] = set()
     resolved_fks, resolved_indexes = _seed_column_and_inline_constraints(
         cls, columns, order, seen_constraint_names, seen_index_names
     )
     resolved_uniques: list[ResolvedUnique] = []
     resolved_temporal: list[ResolvedTemporal] = []
+    resolved_policies: list[ResolvedPolicy] = []
     for constraint in invoke_table_hook(cls, "__constraints__", cls.__constraints__):
         match constraint:
             case Unique(col_refs=refs, nulls=u_nulls):
@@ -649,6 +668,10 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
                 cls.__pg_partition_by__ = validate_partition_by(
                     cls.__name__, cls.__pg_partition_by__, constraint, columns
                 )
+            case Policy():
+                resolved_policies.append(
+                    _resolve_policy_constraint(cls, constraint, seen_policy_names)
+                )
             case _:
                 raise TypeError(f"Unsupported constraint: {constraint!r}")
 
@@ -669,6 +692,7 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
     cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
     cls.__pg_resolved_indexes__ = tuple(resolved_indexes)
     cls.__pg_resolved_temporal__ = tuple(resolved_temporal)
+    cls.__pg_resolved_policies__ = tuple(resolved_policies)
 
 
 def validate_type_table_fk(

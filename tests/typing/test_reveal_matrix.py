@@ -590,6 +590,27 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
         )
         assert_type(_q_tt_ret, pgt.Returning[tuple[BookingStatusType, BookingStatusType]])
 
+        # Declarative RBAC & RLS model types
+        _role = pg.Role("app_user").grant(
+            pg.Grant.schema("dorm"),
+            pg.Grant.table(Guest, privileges=(pg.Privilege.SELECT,)),
+            pg.Grant.tables("dorm"),
+            pg.Grant.sequences("dorm"),
+        )
+        assert_type(_role, pgt.Role)
+        assert_type(_role.grants, tuple[pgt.Grant, ...])
+        _pol = pg.Policy(
+            "guest_read",
+            cmd=pg.PolicyCmd.SELECT,
+            roles=(_role, "PUBLIC"),
+            using=Guest.marketing_opt_in,
+        )
+        assert_type(_pol, pgt.Policy)
+        _rbac_reg = pg.Registry(Guest, roles=(_role,))
+        assert_type(_rbac_reg.roles, tuple[pgt.Role, ...])
+        assert_type(_rbac_reg.freeze().roles, tuple[pgt.Role, ...])
+        assert_type(pg.DefaultPrivilegeObject("TABLES"), pgt.DefaultPrivilegeObject)
+
     _ = _exercise
 
 

@@ -10,6 +10,7 @@ from pgdorm.enums import (
     OnCommit,
     OnDelete,
     PartitionStrategy,
+    PolicyCmd,
     _require_enum,
 )
 from pgdorm.model._columns import ColBase
@@ -111,6 +112,30 @@ class ResolvedIndex:
     using: IndexMethod = IndexMethod.BTREE
     opclass: str | None = None
     exprs: tuple[str | None, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PolicySubqueryCheck:
+    """Subquery reference metadata extracted from a declarative `pg.Policy` predicate."""
+
+    schema: str | None = None
+    table: str
+    filtered_cols: tuple[str, ...] = ()
+    is_correlated: bool = False
+    allow_seq_scan_reason: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedPolicy:
+    """Compiled declarative RLS policy attached to a `pg.Table`."""
+
+    name: str
+    cmd: PolicyCmd = PolicyCmd.ALL
+    permissive: bool = True
+    roles: tuple[str, ...] = ()
+    using_sql: str | None = None
+    with_check_sql: str | None = None
+    subquery_checks: tuple[PolicySubqueryCheck, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

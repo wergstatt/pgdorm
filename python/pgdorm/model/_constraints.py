@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 
@@ -5,6 +6,7 @@ from pgdorm.enums import (
     IndexMethod,
     IndexOrder,
     OnDelete,
+    PolicyCmd,
     UniqueNulls,
     _require_enum,
     _require_opt_enum,
@@ -18,7 +20,9 @@ from pgdorm.model._expr import Expr, ExprBase
 from pgdorm.model._expr_ops import OrderSpec, ValueExpr
 from pgdorm.model._ir_specs import (
     PartitionBy,
+    PolicySubqueryCheck,
 )
+from pgdorm.model._rbac import Role, validate_identifier, validate_role_name
 from pgdorm.model._types import PgValue, SchemaLintError, validate_qual_ident
 
 type ColRefArg = ColBase
@@ -217,7 +221,162 @@ class TemporalUnique(_ColRefsConstraint):
         super().__init__(first, *rest)
 
 
-type TableConstraint = Unique | Index | Check | ForeignKey | TemporalUnique | PartitionBy
+def _normalize_policy_roles(roles: Sequence[Role | str]) -> tuple[str, ...]:
+    if isinstance(roles, (str, bytes, Role)):
+        raise TypeError(
+            "pg.Policy(..., roles=...) expects a sequence of Role or str (e.g. roles=(APP_ROLE,))."
+        )
+    out: list[str] = []
+    for entry in roles:
+        match entry:
+            case Role(name=rname):
+                resolved = rname
+            case str():
+                resolved = (
+                    "PUBLIC" if entry.strip().upper() == "PUBLIC" else validate_role_name(entry)
+                )
+            case _:
+                raise TypeError(
+                    f"pg.Policy(..., roles=...) entries must be Role or str, "
+                    f"got {type(entry).__name__}."
+                )
+        if resolved not in out:
+            out.append(resolved)
+    return tuple(out)
+
+
+def _record_subquery_allow_reason(
+    sub: object, reason: str, out: dict[tuple[str | None, str], str]
+) -> None:
+    targets = (
+        getattr(sub, "_source", None),
+        *(getattr(j, "target", None) for j in getattr(sub, "_joins", ())),
+    )
+    for target in targets:
+        if (tbl := getattr(target, "table", None)) is not None:
+            out[(tbl.__pg_schema__, tbl.__pg_table__)] = reason
+
+
+def _collect_seq_scan_reasons(expr: object) -> dict[tuple[str | None, str], str]:
+    reasons: dict[tuple[str | None, str], str] = {}
+    stack = list(getattr(expr, "_subqueries", ()))
+    while stack:
+        sub = stack.pop()
+        if (reason := getattr(sub, "_allow_seq_scan_reason", None)) is not None:
+            _record_subquery_allow_reason(sub, reason, reasons)
+        for clause in (getattr(sub, "_filter", None), getattr(sub, "_having", None)):
+            if clause is not None:
+                stack.extend(getattr(clause, "_subqueries", ()))
+    return reasons
+
+
+def _extract_policy_subqueries(expr: ExprBase) -> tuple[PolicySubqueryCheck, ...]:
+    raw_subs = expr._rust.policy_subqueries()
+    if not raw_subs:
+        return ()
+    reasons = _collect_seq_scan_reasons(expr)
+    return tuple(
+        PolicySubqueryCheck(
+            schema=sch,
+            table=tbl,
+            filtered_cols=tuple(cols),
+            is_correlated=is_corr,
+            allow_seq_scan_reason=reasons.get((sch, tbl)) or reasons.get((None, tbl)),
+        )
+        for sch, tbl, cols, is_corr in raw_subs
+    )
+
+
+def _compile_policy_predicate(
+    expr: Expr[bool] | Col[bool] | None, *, label: str
+) -> tuple[str | None, tuple[PolicySubqueryCheck, ...]]:
+    match expr:
+        case None:
+            return None, ()
+        case ColBase():
+            if expr.pg_type != "bool":
+                raise TypeError(
+                    f"pg.Policy(..., {label}=...) expects a boolean Col[bool] or Expr[bool], "
+                    f"got Col with PG type {expr.pg_type!r}."
+                )
+            return expr._rust_col().to_policy_sql(), ()
+        case ExprBase():
+            try:
+                sql = expr._rust.to_policy_sql()
+            except ValueError as exc:
+                raise SchemaLintError(str(exc)) from exc
+            return sql, _extract_policy_subqueries(expr)
+        case _:
+            raise TypeError(
+                f"pg.Policy(..., {label}=...) expects a typed pg.Expr[bool] or pg.Col[bool], "
+                f"got {type(expr).__name__}."
+            )
+
+
+def _validate_policy_clauses(
+    cmd: PolicyCmd, using_sql: str | None, with_check_sql: str | None
+) -> None:
+    if cmd is PolicyCmd.INSERT and using_sql is not None:
+        raise SchemaLintError(
+            "pg.Policy with cmd=PolicyCmd.INSERT forbids `using`; "
+            "PostgreSQL FOR INSERT policies only accept `with_check`."
+        )
+    if cmd in (PolicyCmd.SELECT, PolicyCmd.DELETE) and with_check_sql is not None:
+        raise SchemaLintError(
+            f"pg.Policy with cmd=PolicyCmd.{cmd.name} forbids `with_check`; "
+            f"PostgreSQL FOR {cmd.value} policies only accept `using`."
+        )
+    if using_sql is None and with_check_sql is None:
+        raise SchemaLintError("pg.Policy requires at least one of `using` or `with_check`.")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Policy:
+    """Declarative Row-Level Security policy declared inside `Table.__constraints__(cls)`."""
+
+    name: str
+    cmd: PolicyCmd = PolicyCmd.ALL
+    permissive: bool = True
+    roles: tuple[str, ...] = ()
+    using_sql: str | None = None
+    with_check_sql: str | None = None
+    subquery_checks: tuple[PolicySubqueryCheck, ...] = ()
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        cmd: PolicyCmd = PolicyCmd.ALL,
+        permissive: bool = True,
+        roles: Sequence[Role | str] = (),
+        using: Expr[bool] | Col[bool] | None = None,
+        with_check: Expr[bool] | Col[bool] | None = None,
+    ) -> None:
+        if not isinstance(name, str):
+            raise TypeError(f"pg.Policy name must be a str, got {type(name).__name__}.")
+        validate_identifier("Policy", name, name)
+        _require_enum(cmd, PolicyCmd, param="cmd")
+        if not isinstance(permissive, bool):
+            raise TypeError(
+                f"pg.Policy(..., permissive=...) must be a bool, got {type(permissive).__name__}."
+            )
+        norm_roles = _normalize_policy_roles(roles)
+        using_sql, using_subs = _compile_policy_predicate(using, label="using")
+        with_check_sql, check_subs = _compile_policy_predicate(with_check, label="with_check")
+        _validate_policy_clauses(cmd, using_sql, with_check_sql)
+        _set_attrs(
+            self,
+            name=name,
+            cmd=cmd,
+            permissive=permissive,
+            roles=norm_roles,
+            using_sql=using_sql,
+            with_check_sql=with_check_sql,
+            subquery_checks=(*using_subs, *check_subs),
+        )
+
+
+type TableConstraint = Unique | Index | Check | ForeignKey | TemporalUnique | PartitionBy | Policy
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

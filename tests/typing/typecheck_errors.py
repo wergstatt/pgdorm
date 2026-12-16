@@ -152,3 +152,9 @@ async def check_compile_fail_guardrails(
     _bad_col_in = Guest.first_name.in_(["Kofi"])  # ty: ignore[invalid-attribute-access]
     _bad_expr_in = (Guest.guest_id == 1).is_in([True])  # ty: ignore[invalid-attribute-access]
     _bad_col_typo = Guest.first_name.nonexistent_attr  # ty: ignore[invalid-attribute-access]
+
+    # 22. Declarative RBAC & RLS enforce strict enums and typed boolean predicates statically
+    _bad_pol_cmd = pg.Policy("bad_cmd", cmd="SELECT", using=DoorEvent.granted)  # ty: ignore[invalid-argument-type]
+    _bad_pol_sql = pg.Policy("bad_sql", using="granted = true")  # ty: ignore[invalid-argument-type]
+    _bad_pol_col = pg.Policy("bad_col", using=Guest.guest_id)  # ty: ignore[invalid-argument-type]
+    _bad_grant_priv = pg.Grant.schema("dorm", privileges=("USAGE",))  # ty: ignore[invalid-argument-type]

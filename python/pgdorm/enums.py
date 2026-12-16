@@ -11,6 +11,7 @@ __all__ = [
     "AsofDirection",
     "CheckStatus",
     "ConstraintKind",
+    "DefaultPrivilegeObject",
     "ExtractField",
     "FrameBoundKind",
     "FrameOffsetDir",
@@ -27,7 +28,9 @@ __all__ = [
     "OnDelete",
     "PartitionStrategy",
     "PgInfinity",
+    "PolicyCmd",
     "PoolMode",
+    "Privilege",
     "RowLockMode",
     "RowLockWait",
     "SearchOrder",
@@ -86,6 +89,32 @@ class JsonMode(StrEnum):
 class PoolMode(StrEnum):
     DIRECT = "direct"
     TRANSACTION = "transaction"
+
+
+class PolicyCmd(StrEnum):
+    ALL = "ALL"
+    SELECT = "SELECT"
+    INSERT = "INSERT"
+    UPDATE = "UPDATE"
+    DELETE = "DELETE"
+
+
+class Privilege(StrEnum):
+    USAGE = "USAGE"
+    CREATE = "CREATE"
+    SELECT = "SELECT"
+    INSERT = "INSERT"
+    UPDATE = "UPDATE"
+    DELETE = "DELETE"
+    TRUNCATE = "TRUNCATE"
+    REFERENCES = "REFERENCES"
+    TRIGGER = "TRIGGER"
+    ALL = "ALL"
+
+
+class DefaultPrivilegeObject(StrEnum):
+    TABLES = "TABLES"
+    SEQUENCES = "SEQUENCES"
 
 
 class IsolationLevel(StrEnum):

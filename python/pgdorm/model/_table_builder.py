@@ -10,6 +10,7 @@ from pgdorm.model._constraints import (
     ForeignKey,
     Index,
     InheritanceInfo,
+    Policy,
     StiVariantInfo,
     TemporalUnique,
     Unique,
@@ -155,6 +156,87 @@ def find_abstract_schema(mro: tuple[type, ...], table_base: type) -> str | None:
             if (sch := getattr(b, "__pg_schema__", None)) is not None
         ),
         None,
+    )
+
+
+def extract_rls_kwargs(cls_name: str, kwargs: dict[str, object]) -> tuple[bool | None, bool | None]:
+    raw_rls = kwargs.pop("rls", None)
+    raw_force = kwargs.pop("force_rls", None)
+    if raw_rls is not None and not isinstance(raw_rls, bool):
+        raise TypeError(f"{cls_name}: `rls=` must be a bool, got {type(raw_rls).__name__}.")
+    if raw_force is not None and not isinstance(raw_force, bool):
+        raise TypeError(f"{cls_name}: `force_rls=` must be a bool, got {type(raw_force).__name__}.")
+    return raw_rls, raw_force
+
+
+def _find_abstract_rls(mro: tuple[type, ...], table_base: type) -> tuple[bool, bool]:
+    for b in _iter_table_bases(mro, table_base, abstract=True):
+        if getattr(b, "__pg_rls_enabled__", False):
+            return True, bool(getattr(b, "__pg_rls_forced__", True))
+    return False, False
+
+
+def configure_abstract_rls[TableClsT: TableRef](
+    cls: InheritanceTableCls[TableClsT],
+    mro: tuple[type, ...],
+    table_base: type,
+    *,
+    rls: bool | None,
+    force_rls: bool | None,
+) -> None:
+    inherited_enabled, inherited_forced = _find_abstract_rls(mro, table_base)
+    enabled = rls if rls is not None else inherited_enabled
+    if not enabled:
+        if force_rls is True:
+            raise SchemaLintError(
+                f"{cls.__name__}: `force_rls=True` requires `rls=True` (or at least one pg.Policy)."
+            )
+        cls.__pg_rls_enabled__, cls.__pg_rls_forced__ = False, False
+        return
+    cls.__pg_rls_enabled__ = True
+    cls.__pg_rls_forced__ = (
+        force_rls
+        if force_rls is not None
+        else (inherited_forced if rls is None and inherited_enabled else True)
+    )
+
+
+def configure_table_rls[TableClsT: TableRef](
+    cls: InheritanceTableCls[TableClsT],
+    mro: tuple[type, ...],
+    table_base: type,
+    *,
+    rls: bool | None,
+    force_rls: bool | None,
+    sti_root: type[object] | None,
+    read_only: bool,
+) -> None:
+    has_policies = bool(cls.__pg_resolved_policies__)
+    wants_rls = has_policies or rls is True or force_rls is True
+    if sti_root is not None:
+        if wants_rls:
+            raise SchemaLintError(
+                f"STI variant {cls.__name__!r} cannot enable RLS or declare pg.Policy; "
+                f"declare RLS policies on STI root {sti_root.__name__!r}."
+            )
+        return
+    if read_only or cls.__pg_temp_mode__ is not None:
+        if wants_rls:
+            kind = "read_only=True" if read_only else "temp=True"
+            raise SchemaLintError(
+                f"{cls.__name__}: {kind} tables cannot enable RLS or declare pg.Policy."
+            )
+        return
+    if has_policies and rls is False:
+        raise SchemaLintError(
+            f"{cls.__name__}: cannot set `rls=False` on a table declaring pg.Policy(...)."
+        )
+    configure_abstract_rls(
+        cls,
+        mro,
+        table_base,
+        rls=True if has_policies else rls,
+        force_rls=force_rls,
     )
 
 
@@ -577,6 +659,7 @@ _TABLE_CONSTRAINT_TYPES = (
     ForeignKey,
     TemporalUnique,
     PartitionBy,
+    Policy,
 )
 
 

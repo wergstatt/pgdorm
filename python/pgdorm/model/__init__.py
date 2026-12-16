@@ -1,4 +1,4 @@
-from pgdorm.enums import PgInfinity
+from pgdorm.enums import DefaultPrivilegeObject, PgInfinity, PolicyCmd, Privilege
 from pgdorm.model._auto_ident import (
     auto_ck_ident,
     auto_fk_ident,
@@ -26,6 +26,7 @@ from pgdorm.model._constraints import (
     InheritanceInfo,
     PartitionBy,
     PlainInheritance,
+    Policy,
     SetNull,
     StiVariantInfo,
     TableConstraint,
@@ -106,11 +107,14 @@ from pgdorm.model._fields import (
 from pgdorm.model._inspect import ConstraintKindArg, constraint_name, index_name
 from pgdorm.model._ir_specs import (
     DdlFkSpec,
+    PolicySubqueryCheck,
     ResolvedForeignKey,
+    ResolvedPolicy,
     TableIrSpec,
 )
 from pgdorm.model._meta import TableMeta, extract_class_annotations
 from pgdorm.model._partition import PartitionBounds
+from pgdorm.model._rbac import Grant, GrantKind, Role
 from pgdorm.model._registry import FrozenRegistry, Registry, RegistryItem, to_svg_erd
 from pgdorm.model._rules import (
     camel_to_snake,
@@ -175,6 +179,7 @@ __all__ = [
     "Create",
     "CustomType",
     "DdlFkSpec",
+    "DefaultPrivilegeObject",
     "DiscriminatedRootInfo",
     "Expr",
     "ExprArg",
@@ -184,6 +189,8 @@ __all__ = [
     "FrameBound",
     "FrozenRegistry",
     "Generated",
+    "Grant",
+    "GrantKind",
     "Index",
     "Inet",
     "InheritanceInfo",
@@ -211,11 +218,17 @@ __all__ = [
     "PgValue",
     "PgdormError",
     "PlainInheritance",
+    "Policy",
+    "PolicyCmd",
+    "PolicySubqueryCheck",
+    "Privilege",
     "QueryBuildError",
     "Range",
     "Registry",
     "RegistryItem",
     "ResolvedForeignKey",
+    "ResolvedPolicy",
+    "Role",
     "SchemaLintError",
     "ServerDefault",
     "SetNull",
