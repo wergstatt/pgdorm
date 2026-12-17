@@ -4,8 +4,10 @@ from typing import Literal, Self, assert_never, cast, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model import (
+    UNSET,
     AnyTable,
     Assign,
+    BoolPredicate,
     ColBase,
     Create,
     Expr,
@@ -20,6 +22,7 @@ from pgdorm.query._by_name import (
     ByNameInsertPlan,
     InsertOverrideValue,
     build_insert_by_name,
+    build_insert_from_kwargs,
     build_insert_many_plan,
     check_writable_target,
     col_belongs_to_table,
@@ -39,7 +42,7 @@ from pgdorm.query._insert_select import (
     _refine_on_conflict,
     resolve_insert_select_columns,
 )
-from pgdorm.query._joins import CteTarget
+from pgdorm.query._joins import CteTarget, opt_bool_pred
 from pgdorm.query._select import AllTableCols, QueryRow, Select, SelectedCols, TableSource
 from pgdorm.query._select_cols import (
     CurrvalRef,
@@ -347,31 +350,36 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
         *assignments: Assign[TargetT],
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         **sets: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]:
         pairs = self._resolve_pairs(assignments, sets, by_name, exclude, "when_matched_update")
+        cond = opt_bool_pred(where, context="Merge.when_matched_update(where=...)")
         return replace(
             self,
             _clauses=(
                 *self._clauses,
-                MergeClause(kind="matched", action="update", condition=where, pairs=pairs),
+                MergeClause(kind="matched", action="update", condition=cond, pairs=pairs),
             ),
         )
 
-    def when_matched_delete(self, where: Expr[bool] | None = None) -> Merge[TargetT, SourceT]:
+    def when_matched_delete(self, where: BoolPredicate | None = None) -> Merge[TargetT, SourceT]:
+        cond = opt_bool_pred(where, context="Merge.when_matched_delete(where=...)")
         clause = (
             _MERGE_MATCHED_DELETE
-            if where is None
-            else MergeClause(kind="matched", action="delete", condition=where)
+            if cond is None
+            else MergeClause(kind="matched", action="delete", condition=cond)
         )
         return replace(self, _clauses=(*self._clauses, clause))
 
-    def when_matched_do_nothing(self, where: Expr[bool] | None = None) -> Merge[TargetT, SourceT]:
+    def when_matched_do_nothing(
+        self, where: BoolPredicate | None = None
+    ) -> Merge[TargetT, SourceT]:
+        cond = opt_bool_pred(where, context="Merge.when_matched_do_nothing(where=...)")
         clause = (
             _MERGE_MATCHED_DO_NOTHING
-            if where is None
-            else MergeClause(kind="matched", action="do_nothing", condition=where)
+            if cond is None
+            else MergeClause(kind="matched", action="do_nothing", condition=cond)
         )
         return replace(self, _clauses=(*self._clauses, clause))
 
@@ -380,47 +388,51 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
         *assignments: Assign[TargetT],
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         **cols: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]:
         pairs = self._resolve_pairs(assignments, cols, by_name, exclude, "when_not_matched_insert")
+        cond = opt_bool_pred(where, context="Merge.when_not_matched_insert(where=...)")
         return replace(
             self,
             _clauses=(
                 *self._clauses,
-                MergeClause(kind="not_matched", action="insert", condition=where, pairs=pairs),
+                MergeClause(kind="not_matched", action="insert", condition=cond, pairs=pairs),
             ),
         )
 
     def when_not_matched_do_nothing(
-        self, where: Expr[bool] | None = None
+        self, where: BoolPredicate | None = None
     ) -> Merge[TargetT, SourceT]:
+        cond = opt_bool_pred(where, context="Merge.when_not_matched_do_nothing(where=...)")
         clause = (
             _MERGE_NOT_MATCHED_DO_NOTHING
-            if where is None
-            else MergeClause(kind="not_matched", action="do_nothing", condition=where)
+            if cond is None
+            else MergeClause(kind="not_matched", action="do_nothing", condition=cond)
         )
         return replace(self, _clauses=(*self._clauses, clause))
 
     def when_not_matched_by_source_delete(
-        self, where: Expr[bool] | None = None
+        self, where: BoolPredicate | None = None
     ) -> Merge[TargetT, SourceT]:
+        cond = opt_bool_pred(where, context="Merge.when_not_matched_by_source_delete(where=...)")
         clause = (
             _MERGE_NOT_MATCHED_BY_SOURCE_DELETE
-            if where is None
-            else MergeClause(kind="not_matched_by_source", action="delete", condition=where)
+            if cond is None
+            else MergeClause(kind="not_matched_by_source", action="delete", condition=cond)
         )
         return replace(self, _clauses=(*self._clauses, clause))
 
     def when_not_matched_by_source_update(
         self,
         *assignments: Assign[TargetT],
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         **sets: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]:
         explicit = _collect_merge_col_map(
             self._table, assignments, sets, "when_not_matched_by_source_update"
         )
+        cond = opt_bool_pred(where, context="Merge.when_not_matched_by_source_update(where=...)")
         pairs: list[tuple[str, MergeCompiledValue]] = []
         for tc, val in explicit.items():
             if isinstance(val, ColBase):
@@ -439,19 +451,22 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
                 MergeClause(
                     kind="not_matched_by_source",
                     action="update",
-                    condition=where,
+                    condition=cond,
                     pairs=tuple(pairs),
                 ),
             ),
         )
 
     def when_not_matched_by_source_do_nothing(
-        self, where: Expr[bool] | None = None
+        self, where: BoolPredicate | None = None
     ) -> Merge[TargetT, SourceT]:
+        cond = opt_bool_pred(
+            where, context="Merge.when_not_matched_by_source_do_nothing(where=...)"
+        )
         clause = (
             _MERGE_NOT_MATCHED_BY_SOURCE_DO_NOTHING
-            if where is None
-            else MergeClause(kind="not_matched_by_source", action="do_nothing", condition=where)
+            if cond is None
+            else MergeClause(kind="not_matched_by_source", action="do_nothing", condition=cond)
         )
         return replace(self, _clauses=(*self._clauses, clause))
 
@@ -477,6 +492,7 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
     def values(
         self,
         instance: T | Create[T],
+        /,
         *,
         by_name: Literal[False] = False,
         **overrides: InsertOverrideValue,
@@ -486,15 +502,23 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
     def values(
         self,
         instance: object,
+        /,
         *,
         by_name: Literal[True],
         exclude: Sequence[ColBase | str] = (),
         **overrides: InsertOverrideValue,
     ) -> Insert[T]: ...
 
+    @overload
     def values(
         self,
-        instance: object,
+        **overrides: InsertOverrideValue,
+    ) -> Insert[T]: ...
+
+    def values(
+        self,
+        instance: object = UNSET,
+        /,
         *,
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
@@ -511,7 +535,13 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
                 f"{type(instance).__name__}; use pg.insert_many({tname}, rows) for bulk inserts"
             )
         supplied: frozenset[str] | None
-        if by_name:
+        if isinstance(instance, UnsetType):
+            if by_name:
+                raise QueryBuildError("Insert.values(by_name=True) requires a source instance")
+            if exclude:
+                raise QueryBuildError("Insert.values(exclude=...) requires by_name=True")
+            resolved, supplied = build_insert_from_kwargs(self._table, overrides)
+        elif by_name:
             resolved, supplied = build_insert_by_name(
                 self._table, instance, exclude=exclude, overrides=overrides
             )
@@ -560,8 +590,8 @@ class InsertMany[T: Table](_OnConflictMixin[T], Executable[T]):
 class _FilteredDmlMixin[T: Table](_AllowFullTableMixin[T]):
     _filter: Expr[bool] | None = None
 
-    def where(self, *predicates: Expr[bool] | None) -> Self:
-        nxt = _and_preds(self._filter, predicates)
+    def where(self, *predicates: BoolPredicate | None) -> Self:
+        nxt = _and_preds(self._filter, predicates, context=f"{type(self).__name__}.where(...)")
         return self if nxt is self._filter else replace(self, _filter=nxt)
 
 
@@ -576,6 +606,14 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
         return replace(self, _from_tables=(*self._from_tables, *sources))
 
     def set(self, *assignments: Assign[T], **values: UpdateValue | UnsetType) -> Update[T]:
+        for item in assignments:
+            if isinstance(item, Patch):
+                raise QueryBuildError("Pass pg.Patch[T] to `.patch(body)` instead of `.set(...)`")
+            if not isinstance(item, Assign):
+                raise QueryBuildError(
+                    "Update.set(...) positional arguments must be Col.to(value) assignments, "
+                    f"got {type(item).__name__}"
+                )
         if unknown := sorted(set(values) - set(self._table.__pg_columns__)):
             raise QueryBuildError(f"Unknown columns on {self._table.__name__}: {unknown}")
         merged = dict(self._sets)

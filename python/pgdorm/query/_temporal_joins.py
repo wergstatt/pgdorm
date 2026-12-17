@@ -6,6 +6,7 @@ from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import AsofDirection, JoinKind, LateralJoinKind, _require_enum
 from pgdorm.model import (
     AnyTable,
+    BoolPredicate,
     ColBase,
     Expr,
     ExprBase,
@@ -25,6 +26,7 @@ from pgdorm.query._joins import (
     ScalarSource,
     TableSource,
     has_fk_relation,
+    opt_bool_pred,
     pairs_expr,
     resolve_join,
 )
@@ -288,10 +290,16 @@ class JoinSugarMixin(RowLockMixin):
         via: ColBase | tuple[ColBase, ...] | None = None,
         direction: AsofDirection = AsofDirection.BACKWARD,
         tolerance: PgValue | None = None,
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         kind: LateralJoinKind = LateralJoinKind.LEFT,
     ) -> Self:
-        args = _TemporalJoinArgs(on_at=on_at, by=by, via=via, where=where, kind=kind)
+        args = _TemporalJoinArgs(
+            on_at=on_at,
+            by=by,
+            via=via,
+            where=opt_bool_pred(where, context="Select.asof_join(where=...)"),
+            kind=kind,
+        )
         spec = build_asof_join(
             self._source,
             self._joins,
@@ -311,10 +319,16 @@ class JoinSugarMixin(RowLockMixin):
         by: TemporalBy | None = None,
         via: ColBase | tuple[ColBase, ...] | None = None,
         max_distance: PgValue | None = None,
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         kind: LateralJoinKind = LateralJoinKind.LEFT,
     ) -> Self:
-        args = _TemporalJoinArgs(on_at=on_at, by=by, via=via, where=where, kind=kind)
+        args = _TemporalJoinArgs(
+            on_at=on_at,
+            by=by,
+            via=via,
+            where=opt_bool_pred(where, context="Select.knn_join(where=...)"),
+            kind=kind,
+        )
         spec = build_knn_join(
             self._source,
             self._joins,

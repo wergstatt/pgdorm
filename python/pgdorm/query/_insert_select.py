@@ -6,11 +6,13 @@ from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.enums import RowLockMode, _require_opt_enum
 from pgdorm.model import (
     Assign,
+    BoolPredicate,
     ColBase,
     Expr,
     QueryBuildError,
     Table,
     UnsetType,
+    coerce_bool_predicate,
 )
 from pgdorm.query._by_name import (
     apply_explicit_conflict_sets,
@@ -135,7 +137,7 @@ class _OnConflictMixin[T: Table](_ReturningMixin[T]):
         update_cols: Sequence[ColBase] | None = None,
         preserve: Sequence[ColBase] | None = None,
         assignments: Assign[T] | Sequence[Assign[T]] = (),
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         **sets: UpdateValue | UnsetType,
     ) -> Self:
         norm_assignments: Sequence[Assign[T]] = (
@@ -151,7 +153,9 @@ class _OnConflictMixin[T: Table](_ReturningMixin[T]):
                 update_cols=update_cols,
                 preserve=preserve,
                 assignments=norm_assignments,
-                where=where,
+                where=None
+                if where is None
+                else coerce_bool_predicate(where, context="on_conflict_do_update(where=...)"),
                 sets=sets,
             ),
         )

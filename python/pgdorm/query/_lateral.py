@@ -6,6 +6,7 @@ from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import JoinKind, LateralJoinKind, RowLockMode, RowLockWait, _require_enum
 from pgdorm.model import (
     AnyTable,
+    BoolPredicate,
     Col,
     ColBase,
     Expr,
@@ -21,6 +22,7 @@ from pgdorm.query._joins import (
     CteSource,
     CteTarget,
     FromSource,
+    FuncSource,
     JoinLintError,
     JoinPredicate,
     JoinSpec,
@@ -32,6 +34,7 @@ from pgdorm.query._joins import (
     SemiJoinSpec,
     TableSource,
     UsingJoin,
+    opt_bool_pred,
     pairs_expr,
     resolve_join,
 )
@@ -150,7 +153,7 @@ def build_table_join(
     *,
     kind: JoinKind,
     via: ColBase | tuple[ColBase, ...] | None,
-    on: Expr[bool] | None,
+    on: BoolPredicate | None,
     require_using: bool,
     prefer_using: bool = True,
 ) -> JoinSpec:
@@ -162,27 +165,30 @@ def build_table_join(
     if isinstance(source, ScalarSource):
         raise TypeError("Cannot join a Table onto a table-less Select")
     _require_enum(kind, JoinKind, param="kind")
+    on_expr = opt_bool_pred(on, context="Select.join(on=...)")
     base, alias = unwrap_table_alias(target)
     target_qual = alias or base.__pg_table__
     if target_qual in _existing_table_qualifiers(source, joins):
         raise QueryBuildError(
             f"{target_qual!r} is already part of this query; join it again via Table.alias(...)"
         )
-    if require_using and (on is not None or kind is JoinKind.CROSS):
+    if require_using and (on_expr is not None or kind is JoinKind.CROSS):
         raise JoinLintError(
             f"JoinLint(require_using=True): cannot use USING with on=/CROSS on {target_qual!r}"
         )
     if kind is JoinKind.CROSS:
-        if on is not None or via is not None:
+        if on_expr is not None or via is not None:
             raise QueryBuildError("CROSS JOIN cannot specify on= or via=")
         return JoinSpec(
             kind=JoinKind.CROSS, target=TableSource(table=base, alias=alias), predicate=CrossJoin()
         )
-    if on is not None:
+    if on_expr is not None:
         if via is not None:
             raise QueryBuildError("Cannot combine join(on=...) with join(via=...)")
         return JoinSpec(
-            kind=kind, target=TableSource(table=base, alias=alias), predicate=OnExprJoin(expr=on)
+            kind=kind,
+            target=TableSource(table=base, alias=alias),
+            predicate=OnExprJoin(expr=on_expr),
         )
     if not isinstance(source, TableSource):
         raise TypeError("Cannot join a Table onto a CTE-rooted Select without explicit on=...")
@@ -207,7 +213,7 @@ def build_table_joins(
     *,
     kind: JoinKind,
     via: ColBase | tuple[ColBase, ...] | None,
-    on: Expr[bool] | None,
+    on: BoolPredicate | None,
     require_using: bool,
 ) -> tuple[JoinSpec, ...]:
     return (
@@ -222,7 +228,7 @@ def _existing_table_qualifiers(source: FromSource, joins: tuple[JoinSpec, ...]) 
     for t in (source, *(j.target for j in joins)):
         if isinstance(t, TableSource):
             quals.add(t.alias or t.table.__pg_table__)
-        elif isinstance(t, LateralSource):
+        elif isinstance(t, (LateralSource, FuncSource)):
             quals.add(t.alias)
     return quals
 
@@ -234,8 +240,8 @@ def build_semi_join(
     *,
     negated: bool,
     via: ColBase | tuple[ColBase, ...] | None,
-    on: Expr[bool] | None,
-    where: Expr[bool] | None,
+    on: BoolPredicate | None,
+    where: BoolPredicate | None,
 ) -> SemiJoinSpec:
     if not getattr(target, "__pg_is_cte__", False):
         base, alias = unwrap_table_alias(target)
@@ -260,8 +266,9 @@ def build_semi_join(
     else:
         assert isinstance(spec.predicate, OnJoin)
         pred = pairs_expr(spec.predicate.pairs)
-    if where is not None:
-        pred = pred & where
+    where_expr = opt_bool_pred(where, context="Select.semi_join(where=...)")
+    if where_expr is not None:
+        pred = pred & where_expr
     return SemiJoinSpec(
         negated=negated, target=spec.target, predicate=pred, lint_warning=spec.lint_warning
     )
@@ -320,16 +327,17 @@ def build_lateral_join(
     target: LateralSubquery,
     *,
     kind: LateralJoinKind = LateralJoinKind.LEFT,
-    on: Expr[bool] | None = None,
+    on: BoolPredicate | None = None,
 ) -> JoinSpec:
     _require_enum(kind, LateralJoinKind, param="kind")
+    on_expr = opt_bool_pred(on, context="Select.join_lateral(on=...)")
     if kind is LateralJoinKind.CROSS:
-        if on is not None:
+        if on_expr is not None:
             raise QueryBuildError("CROSS JOIN LATERAL cannot specify on=")
         pred: JoinPredicate = CrossJoin()
     else:
         # No predicate renders as a literal `ON TRUE`, never as a bound `ON $n` parameter.
-        pred = OnExprJoin(expr=on) if on is not None else CrossJoin()
+        pred = OnExprJoin(expr=on_expr) if on_expr is not None else CrossJoin()
     return JoinSpec(
         kind=JoinKind(kind.value),
         target=LateralSource(subquery=target.subquery, alias=target.alias),

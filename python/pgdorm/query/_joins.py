@@ -6,18 +6,37 @@ from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.enums import JoinKind
 from pgdorm.model import (
     AnyTable,
+    BoolPredicate,
     Col,
     ColBase,
     Expr,
+    ExprBase,
     NamedExpr,
     OrderSpec,
     PgValue,
     QueryBuildError,
     ResolvedForeignKey,
     StiVariantInfo,
+    coerce_bool_predicate,
     lit,
     unwrap_table_alias,
 )
+
+
+def normalize_order_spec(item: OrderSpec | ColBase | ExprBase) -> OrderSpec:
+    match item:
+        case OrderSpec():
+            return item
+        case ColBase() | ExprBase():
+            return item.asc()
+        case _:
+            raise QueryBuildError(
+                f"order_by(...) expects OrderSpec, Col, or Expr, got {type(item).__name__}"
+            )
+
+
+def opt_bool_pred(pred: BoolPredicate | None, *, context: str) -> Expr[bool] | None:
+    return None if pred is None else coerce_bool_predicate(pred, context=context)
 
 
 def pairs_expr(pairs: tuple[tuple[str, str, str, str], ...]) -> Expr[bool]:
@@ -193,11 +212,19 @@ class LateralSource:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class FuncSource:
+    """Typed `FROM func(...) AS <alias>` set-returning function relation."""
+
+    func_expr: ExprBase
+    alias: str = "f"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ScalarSource:
     pass
 
 
-type FromSource = TableSource | CteSource | ScalarSource | UnnestSource
+type FromSource = TableSource | CteSource | ScalarSource | UnnestSource | FuncSource
 
 type JoinTarget = TableSource | CteSource | LateralSource | UnnestSource
 

@@ -8,6 +8,7 @@ from typing import Literal, Never, Self, cast, overload
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import RowLockMode, RowLockWait
 from pgdorm.model import (
+    BoolPredicate,
     Col,
     ColBase,
     Expr,
@@ -20,9 +21,17 @@ from pgdorm.model import (
     Table,
     TableRef,
     TypeTable,
+    coerce_bool_predicate,
 )
 from pgdorm.query._into import resolve_field_post, resolve_into, wrap_flat_into_target
-from pgdorm.query._joins import CteTarget, FromSource, TableSource, UnnestSource
+from pgdorm.query._joins import (
+    CteTarget,
+    FromSource,
+    FuncSource,
+    TableSource,
+    UnnestSource,
+    normalize_order_spec,
+)
 
 type ResultRow = tuple[PgValue, ...]
 type QueryRow = Table | TypeTable | ResultRow
@@ -135,8 +144,8 @@ class _OrderLimitMixin(_TaggableMixin):
     _order_by: tuple[OrderSpec, ...] = ()
     _limit: int | None = None
 
-    def order_by(self, *specs: OrderSpec | ColBase) -> Self:
-        norm = tuple(s.asc() if isinstance(s, ColBase) else s for s in specs)
+    def order_by(self, *specs: OrderSpec | ColBase | ExprBase) -> Self:
+        norm = tuple(normalize_order_spec(s) for s in specs)
         return replace(self, _order_by=(*self._order_by, *norm))
 
     def limit(self, n: int) -> Self:
@@ -146,17 +155,23 @@ class _OrderLimitMixin(_TaggableMixin):
         return replace(self._copy_tags(target), _order_by=self._order_by, _limit=self._limit)
 
 
-def _and_pred(cur: Expr[bool] | None, pred: Expr[bool]) -> Expr[bool]:
-    return pred if cur is None else (cur & pred)
+def _and_pred(
+    cur: Expr[bool] | None, pred: BoolPredicate, *, context: str = "where(...)"
+) -> Expr[bool]:
+    coerced = coerce_bool_predicate(pred, context=context)
+    return coerced if cur is None else (cur & coerced)
 
 
 def _and_preds(
-    cur: Expr[bool] | None, predicates: tuple[Expr[bool] | None, ...]
+    cur: Expr[bool] | None,
+    predicates: tuple[BoolPredicate | None, ...],
+    *,
+    context: str = "where(...)",
 ) -> Expr[bool] | None:
     acc = cur
     for pred in predicates:
         if pred is not None:
-            acc = _and_pred(acc, pred)
+            acc = _and_pred(acc, pred, context=context)
     return acc
 
 
@@ -165,8 +180,8 @@ class _WhereOrderLimitMixin(_OrderLimitMixin):
     _filter: Expr[bool] | None = None
     _unfiltered_reason: str | None = None
 
-    def where(self, *predicates: Expr[bool] | None) -> Self:
-        nxt = _and_preds(self._filter, predicates)
+    def where(self, *predicates: BoolPredicate | None) -> Self:
+        nxt = _and_preds(self._filter, predicates, context="Select.where(...)")
         return self if nxt is self._filter else replace(self, _filter=nxt)
 
     def unfiltered(self, *, reason: str) -> Self:
@@ -469,6 +484,8 @@ def extract_select_projected_cols(
             return cols
         if isinstance(source, UnnestSource):
             return [(name, None) for name in source.columns]
+        if isinstance(source, FuncSource):
+            return [(source.alias, source.func_expr._pg_type)]
         return []
     if isinstance(projection, SelectedCols):
         return [

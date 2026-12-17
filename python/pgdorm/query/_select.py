@@ -7,9 +7,11 @@ from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind
 from pgdorm.model import (
     UNSET,
     AnyTable,
+    BoolPredicate,
     ColBase,
     Expr,
     ExprBase,
+    NamedExpr,
     PgValue,
     QueryBuildError,
     Table,
@@ -24,6 +26,7 @@ from pgdorm.query._joins import (
     CrossJoin,
     CteSource,
     CteTarget,
+    FuncSource,
     IncludeSpec,
     JoinSpec,
     OnExprJoin,
@@ -31,6 +34,7 @@ from pgdorm.query._joins import (
     SemiJoinSpec,
     TableSource,
     UnnestSource,
+    opt_bool_pred,
 )
 from pgdorm.query._lateral import (
     LateralSubquery,
@@ -75,7 +79,7 @@ class SelectClausesMixin(JoinSugarMixin):
         *,
         kind: JoinKind = JoinKind.INNER,
         via: ColBase | tuple[ColBase, ...] | None = None,
-        on: Expr[bool] | None = None,
+        on: BoolPredicate | None = None,
         require_using: bool = False,
     ) -> Self:
         if isinstance(target, UnnestSource):
@@ -83,11 +87,12 @@ class SelectClausesMixin(JoinSugarMixin):
                 raise QueryBuildError(
                     "Joining an UnnestSource does not support via= or require_using="
                 )
-            if on is None and kind is not JoinKind.CROSS:
+            on_expr = opt_bool_pred(on, context="Select.join(on=...)")
+            if on_expr is None and kind is not JoinKind.CROSS:
                 raise QueryBuildError(
                     "Joining an UnnestSource requires on=<predicate> or kind=JoinKind.CROSS"
                 )
-            pred = OnExprJoin(expr=on) if on is not None else CrossJoin()
+            pred = OnExprJoin(expr=on_expr) if on_expr is not None else CrossJoin()
             spec = JoinSpec(kind=kind, target=target, predicate=pred)
             return replace(self, _joins=(*self._joins, spec))
         specs = build_table_joins(
@@ -106,7 +111,7 @@ class SelectClausesMixin(JoinSugarMixin):
         target: AnyTable | UnnestSource,
         *,
         via: ColBase | tuple[ColBase, ...] | None = None,
-        on: Expr[bool] | None = None,
+        on: BoolPredicate | None = None,
         require_using: bool = False,
     ) -> Self:
         return self.join(target, kind=JoinKind.LEFT, via=via, on=on, require_using=require_using)
@@ -116,8 +121,8 @@ class SelectClausesMixin(JoinSugarMixin):
         target: AnyTable,
         *,
         via: ColBase | tuple[ColBase, ...] | None = None,
-        on: Expr[bool] | None = None,
-        where: Expr[bool] | None = None,
+        on: BoolPredicate | None = None,
+        where: BoolPredicate | None = None,
     ) -> Self:
         spec = build_semi_join(
             self._source, self._joins, target, negated=False, via=via, on=on, where=where
@@ -129,8 +134,8 @@ class SelectClausesMixin(JoinSugarMixin):
         target: AnyTable,
         *,
         via: ColBase | tuple[ColBase, ...] | None = None,
-        on: Expr[bool] | None = None,
-        where: Expr[bool] | None = None,
+        on: BoolPredicate | None = None,
+        where: BoolPredicate | None = None,
     ) -> Self:
         spec = build_semi_join(
             self._source, self._joins, target, negated=True, via=via, on=on, where=where
@@ -142,7 +147,7 @@ class SelectClausesMixin(JoinSugarMixin):
         target: LateralSubquery,
         *,
         kind: LateralJoinKind = LateralJoinKind.LEFT,
-        on: Expr[bool] | None = None,
+        on: BoolPredicate | None = None,
     ) -> Self:
         spec = build_lateral_join(target, kind=kind, on=on)
         return replace(self, _joins=(*self._joins, spec))
@@ -153,8 +158,8 @@ class SelectClausesMixin(JoinSugarMixin):
         *,
         alias: str | None = None,
         through: type[Table] | None = None,
-        on: Expr[bool] | None = None,
-        where: Expr[bool] | None = None,
+        on: BoolPredicate | None = None,
+        where: BoolPredicate | None = None,
         order_by: IncludeOrderBy = None,
         limit: int | None = None,
     ) -> Self:
@@ -224,8 +229,8 @@ class SelectClausesMixin(JoinSugarMixin):
                     assert_never(it)
         return replace(self, _group_by=(*self._group_by, *specs))
 
-    def having(self, *predicates: Expr[bool] | None) -> Self:
-        nxt = _and_preds(self._having, predicates)
+    def having(self, *predicates: BoolPredicate | None) -> Self:
+        nxt = _and_preds(self._having, predicates, context="Select.having(...)")
         return self if nxt is self._having else replace(self, _having=nxt)
 
     def allow_seq_scan(self, *, reason: str) -> Self:
@@ -471,6 +476,16 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
                 into=target,
                 includes=narrowed_includes,
             )
+        if isinstance(self._projection, AllTableCols) and isinstance(self._source, FuncSource):
+            projected = tuple((self._source.alias, f) for f in fields)
+            return self._retype(
+                projection=SelectedCols(
+                    cols=projected,
+                    pg_types=(None,) * len(fields),
+                    col_descs=(None,) * len(fields),
+                ),
+                into=model,
+            )
         if (
             self._includes
             and isinstance(self._source, TableSource)
@@ -563,3 +578,34 @@ def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[
 def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]:
     """Build a table-less scalar `SELECT <expr>, ...` query without raw SQL."""
     return Select(_source=_SCALAR_SOURCE, _projection=build_selected_exprs((first, *rest)))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class FuncSelect[RetT](Select[RetT]):
+    """`SELECT ... FROM func(...) AS alias` query with typed `.col(...)` column handles."""
+
+    @overload
+    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
+
+    @overload
+    def col(self, col_name: str, py_type: None = None) -> NamedExpr[PgValue]: ...
+
+    def col[R: PgValue](
+        self, col_name: str, _py_type: type[R] | None = None
+    ) -> NamedExpr[R] | NamedExpr[PgValue]:
+        if not isinstance(col_name, str) or not col_name.strip():
+            raise QueryBuildError("select_from_func().col(...) requires a non-empty column name")
+        assert isinstance(self._source, FuncSource)
+        return NamedExpr(
+            RustExpr.column(col_name, self._source.alias),
+            col_ref=(self._source.alias, col_name),
+        )
+
+
+def select_from_func(func_expr: ExprBase, *, alias: str = "f") -> FuncSelect[ResultRow]:
+    """Build a `SELECT ... FROM func(...) AS alias` query over a set-returning function."""
+    if not isinstance(func_expr, ExprBase) or func_expr._func is None:
+        raise QueryBuildError("pg.select_from_func(...) requires a pg.func(...) expression")
+    if not isinstance(alias, str) or not alias.strip():
+        raise QueryBuildError("pg.select_from_func(..., alias=...) requires a non-empty alias")
+    return FuncSelect(_source=FuncSource(func_expr=func_expr, alias=alias))
