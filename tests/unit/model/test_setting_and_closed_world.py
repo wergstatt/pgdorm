@@ -19,6 +19,7 @@ from tests.test_support.dorm import (
 )
 from tests.test_support.external_fk_fixtures import (
     AuthUser,
+    ExternalEvent,
     ExternalOrder,
     ExternalOrderMirror,
     ExternalOrderTemp,
@@ -106,11 +107,14 @@ def test_logical_fk_validation_naming_indexes_and_zero_ddl_fk() -> None:
         "unique_auth_user_id",
         "uq_auth_user_id",
         "partial_auth_user_id",
+        "explicit_partial_auth_user_id",
     }
 
     ir = ExternalOrder._to_ir_spec()
     assert all(fk.ref_table != "auth_user" for fk in ir.foreign_keys)
     assert all(fk.ref_table != "legacy_customer" for fk in ir.foreign_keys)
+    assert len(ir.indexes) == len({ix.name for ix in ir.indexes})
+    assert sum(1 for ix in ir.indexes if ix.columns == ("explicit_partial_auth_user_id",)) == 1
 
     # Zero physical FOREIGN KEY DDL for logical FKs, auto-indexes emitted with dedup
     ddl_mod = importlib.import_module("pgdorm._pgdorm")
@@ -141,6 +145,13 @@ def test_logical_fk_validation_naming_indexes_and_zero_ddl_fk() -> None:
 
     # Temp tables are exempt from logical FK naming enforcement
     assert ExternalOrderTemp.__pg_logical_fks__[0].columns == ("user_id",)
+
+    # STI variants propagate deduplicated logical_fk metadata onto the STI root for joins
+    assert len(ExternalEvent.__pg_logical_fks__) == 1
+    assert ExternalEvent.__pg_logical_fks__[0].columns == ("auth_user_id",)
+    sti_join_sql = pg.compile(pg.select(ExternalEvent).join(AuthUser)).sql
+    assert "JOIN auth.auth_user" in sti_join_sql
+    assert "external_event.auth_user_id = auth_user.id" in sti_join_sql
 
 
 def test_fk_pg_type_mismatch_rejected() -> None:

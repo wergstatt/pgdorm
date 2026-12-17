@@ -18,6 +18,7 @@ from tests.test_support.dorm import (
     GuestReview,
     GuestReviewArchive,
     Room,
+    StageGuestFeed,
 )
 from tests.test_support.external_fk_fixtures import TempTreeNode
 
@@ -367,7 +368,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
         ),
     )
     nn_gp = dict(extract_not_null_cols(upd_cte))
-    assert nn_gp["gp"] == ("node_id", "parent_id")
+    assert "gp" not in nn_gp
     assert nn_gp["cte:gp"] == ("node_id", "parent_id")
 
     # 2. AllTableCols: optimistic-lock table (xmin), chained CTE, RIGHT/FULL JOIN, non-table
@@ -509,3 +510,41 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
     nn_shadow = dict(extract_not_null_cols(pg.select(shadow_room)))
     assert "floor" in nn_shadow["room"]
     assert nn_shadow["cte:room"] == ("dormitory_id",)
+
+    # 8. CTE shadowing a schema-less temp table never poisons its nullable columns
+    shadow_stage = pg.cte(
+        "stage_guest_feed",
+        pg.select(Guest).columns(Guest.email, Guest.email.alias("pillow")),
+    )
+    shadow_q = pg.with_(
+        shadow_stage,
+        query=pg.select(StageGuestFeed).where(StageGuestFeed.pillow == "feather"),
+    )
+    nn_stage = dict(extract_not_null_cols(shadow_q))
+    assert "pillow" in nn_stage["cte:stage_guest_feed"]
+    assert "pillow" not in nn_stage["stage_guest_feed"]
+    cov_stage = pg.inspect_coverage(shadow_q)
+    assert any(b.kind == "where_predicate" and b.outcome == "unknown" for b in cov_stage.branches)
+
+    # 9. GROUP BY ROLLUP / CUBE / GROUPING SETS keeps non-count CTE projections nullable
+    c_rollup_expr = pg.cte(
+        "c_rollup_expr",
+        pg.select(Guest)
+        .columns(Guest.guest_id, pg.count().alias("cnt"))
+        .group_by(pg.rollup(Guest.guest_id)),
+    )
+    rollup_outer = (
+        pg.select(c_rollup_expr)
+        .columns(c_rollup_expr[Guest.guest_id])
+        .where(c_rollup_expr[Guest.guest_id] > 0)
+    )
+    nn_rollup = dict(extract_not_null_cols(rollup_outer))
+    assert nn_rollup["cte:c_rollup_expr"] == ("cnt",)
+    cov_rollup = pg.inspect_coverage(rollup_outer)
+    assert any(b.kind == "where_predicate" and b.outcome == "unknown" for b in cov_rollup.branches)
+
+    c_rollup_cols = pg.cte(
+        "c_rollup_cols",
+        pg.select(Guest).columns(Guest.guest_id).group_by(pg.rollup(Guest.guest_id)),
+    )
+    assert "cte:c_rollup_cols" not in dict(extract_not_null_cols(pg.select(c_rollup_cols)))

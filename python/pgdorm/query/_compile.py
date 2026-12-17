@@ -4,7 +4,7 @@ from datetime import timedelta
 from typing import Literal, assert_never, overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr
-from pgdorm.enums import JoinKind, OnCommit, PoolMode, TableLockMode, _require_enum
+from pgdorm.enums import GroupByKind, JoinKind, OnCommit, PoolMode, TableLockMode, _require_enum
 from pgdorm.model import (
     AnyTable,
     ColBase,
@@ -917,9 +917,26 @@ def _selected_cols_not_null(
     return res
 
 
+def _is_count_expr(item: ColBase | ExprBase) -> bool:
+    return (
+        isinstance(item, ExprBase)
+        and item._func is not None
+        and item._func.name.rsplit(".", 1)[-1].lower() == "count"
+    )
+
+
 def _select_projected_not_null(
     node: Select[object], out: _SchemaColAcc
 ) -> list[tuple[str | None, bool]]:
+    if any(g.kind is not GroupByKind.EXPR for g in node._group_by):
+        if isinstance(node._projection, SelectedExprs):
+            return [
+                (cname, _is_count_expr(it))
+                for (cname, _), it in zip(
+                    node._projection.meta, node._projection.raw_items, strict=True
+                )
+            ]
+        return []
     nullable_quals = _outer_join_nullable_quals(node)
     cte_quals = {
         src.name
@@ -990,7 +1007,6 @@ def _record_cte_not_null(cte_obj: Cte, out: _SchemaColAcc) -> None:
     )
     if final_cols:
         out.not_null[cte_key] = final_cols
-        out.not_null.setdefault(cte_obj.name, final_cols)
     else:
         out.not_null.pop(cte_key, None)
 

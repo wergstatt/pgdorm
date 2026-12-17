@@ -40,12 +40,9 @@ async def _count_state_rows[T: Table](
     rust_tx: RustTx,
     state_table: type[T],
     *,
-    count_rows: bool,
     search_path: str | None,
     pool_mode: PoolMode,
 ) -> int:
-    if not count_rows:
-        return 0
     cnt_pipe = Pipeline(rust_tx, search_path=search_path, pool_mode=pool_mode)
     h_cnt = cnt_pipe.scalar(select(state_table).columns(count()))
     await cnt_pipe.flush()
@@ -57,7 +54,6 @@ async def execute_keyed_fixpoint[T: Table](
     plan: KeyedFixpointPlan[T],
     *,
     max_rounds: int = 64,
-    count_rows: bool = True,
     search_path: str | None = None,
     pool_mode: PoolMode = PoolMode.DIRECT,
 ) -> KeyedFixpointResult[T]:
@@ -80,7 +76,6 @@ async def execute_keyed_fixpoint[T: Table](
             row_count = await _count_state_rows(
                 rust_tx,
                 plan.state_table,
-                count_rows=count_rows,
                 search_path=search_path,
                 pool_mode=pool_mode,
             )

@@ -156,7 +156,7 @@ def public_id(
     version: Literal[4, 7] = 7,
     *,
     server_managed: Literal[False],
-    default: object = UNSET,
+    default: UnsetType = UNSET,
 ) -> _FieldSpecReturn: ...
 
 
@@ -165,10 +165,15 @@ def public_id(
     *,
     server_managed: bool = True,
     init: bool = False,
-    default: object = UNSET,
+    default: UnsetType = UNSET,
 ) -> _FieldSpecReturn:
     """Write-once `UUID NOT NULL UNIQUE DEFAULT uuidv7()` (or `gen_random_uuid()`)."""
-    _ = (init, default)
+    _ = init
+    if default is not UNSET:
+        raise SchemaLintError(
+            "pg.public_id(default=...) cannot take a custom default; "
+            "omit `default` or pass `pg.UNSET` to use the server-side UUID default."
+        )
     if not is_plain_int(version) or version not in (4, 7):
         raise SchemaLintError(f"pg.public_id(version=...) must be 4 or 7, got {version!r}")
     if not isinstance(server_managed, bool):

@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pgdorm as pg
 from pgdorm.enums import OnDelete
-from tests.test_support.dorm import Region
+from tests.test_support.dorm import Region, TaskKindType
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -37,6 +37,7 @@ class ExternalOrder(pg.Table, schema="ext"):
     unique_auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser, unique=True)
     uq_auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser)
     partial_auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser)
+    explicit_partial_auth_user_id: pg.Col[int | None] = pg.logical_fk(AuthUser, default=None)
     created_code: pg.Col[str] = pg.col(immutable=True)
     parent_external_order_id: pg.Col[int | None] = pg.self_fk(
         on_delete=OnDelete.SET_NULL, immutable=True, default=None
@@ -52,6 +53,10 @@ class ExternalOrder(pg.Table, schema="ext"):
             pg.Index(cls.legacy_customer_id, cls.created_code),
             pg.Unique(cls.uq_auth_user_id, cls.created_code),
             pg.Index(cls.partial_auth_user_id, where=cls.notes != ""),
+            pg.Index(
+                cls.explicit_partial_auth_user_id,
+                where=cls.explicit_partial_auth_user_id.is_not_null(),
+            ),
         )
 
 
@@ -73,6 +78,19 @@ class ExternalCustomerNote(pg.Table, schema="ext"):
     external_customer_note_id: pg.Col[int] = pg.pk()
     owner_legacy_customer_id: pg.Col[int] = pg.logical_fk(LegacyCustomer)
     label: pg.Col[str]
+
+
+class ExternalEvent(pg.Table, schema="ext"):
+    external_event_id: pg.Col[int] = pg.pk()
+    task_kind_type_id: pg.Col[TaskKindType] = pg.discriminator(TaskKindType)
+
+
+class ExternalAuthEvent(ExternalEvent, variant=TaskKindType.CLEANING):
+    auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser)
+
+
+class ExternalAuditEvent(ExternalEvent, variant=TaskKindType.MAINTENANCE):
+    auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser)
 
 
 def make_writable_legacy_customer() -> type[pg.Table]:
