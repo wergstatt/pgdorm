@@ -418,3 +418,72 @@ fn join_extra_filter_qualify_dedup_merge_array_and_with_merge_and_lateral() {
     assert!(with_merge.sql.contains("WITH seed AS"));
     assert!(with_merge.sql.contains("MERGE INTO public.item"));
 }
+
+#[test]
+fn unary_minus_precedence_and_double_negation() {
+    let neg = |e: Expr| Expr::UnaryMinus(Box::new(e));
+    let add = |l: Expr, r: Expr| Expr::Binary {
+        left: Box::new(l),
+        op: BinOp::Add,
+        right: Box::new(r),
+    };
+    let coalesce = |a: Expr, b: Expr| {
+        Expr::Func(Box::new(FuncExpr {
+            name: FuncName::parse("coalesce").unwrap(),
+            args: vec![a, b],
+            distinct: false,
+            order_by: vec![],
+            within_group: vec![],
+            filter: None,
+            over: None,
+        }))
+    };
+
+    let mut stmt = bare_select("charge");
+    stmt.items = vec![
+        SelectItem::Expr {
+            expr: neg(col(None, "amount")),
+            alias: None,
+        },
+        SelectItem::Expr {
+            expr: neg(add(col(None, "a"), col(None, "b"))),
+            alias: None,
+        },
+        SelectItem::Expr {
+            expr: coalesce(col(None, "a"), neg(col(None, "b"))),
+            alias: None,
+        },
+        SelectItem::Expr {
+            expr: neg(neg(col(None, "amount"))),
+            alias: None,
+        },
+    ];
+    let sql = compile_select(&stmt).sql;
+    assert!(sql.contains("-amount,"), "expected `-amount`: {sql}");
+    assert!(sql.contains("-(a + b),"), "expected `-(a + b)`: {sql}");
+    assert!(
+        sql.contains("coalesce(a, -b),"),
+        "expected `coalesce(a, -b)`: {sql}"
+    );
+    assert!(
+        sql.contains("-(-amount)"),
+        "expected `-(-amount)` without SQL comment `--`: {sql}"
+    );
+
+    assert_eq!(
+        compile_ddl_expr(&neg(col(None, "amount"))).unwrap(),
+        "-amount"
+    );
+    assert_eq!(
+        compile_ddl_expr(&neg(add(col(None, "a"), col(None, "b")))).unwrap(),
+        "-(a + b)"
+    );
+    assert_eq!(
+        compile_ddl_expr(&coalesce(col(None, "a"), neg(col(None, "b")))).unwrap(),
+        "coalesce(a, -b)"
+    );
+    assert_eq!(
+        compile_ddl_expr(&neg(neg(col(None, "amount")))).unwrap(),
+        "-(-amount)"
+    );
+}

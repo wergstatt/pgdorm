@@ -255,6 +255,11 @@ impl PyExpr {
     }
 
     #[staticmethod]
+    fn neg(inner: &PyExpr) -> Self {
+        Self::wrap(Expr::UnaryMinus(Box::new(inner.inner.clone())))
+    }
+
+    #[staticmethod]
     fn star() -> Self {
         Self::wrap(Expr::Star)
     }
