@@ -88,6 +88,7 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
             name: "door_event_default".into(),
             for_values: None,
             is_default: true,
+            if_not_exists: true,
         }),
         "CREATE TABLE IF NOT EXISTS dorm.door_event_default PARTITION OF dorm.door_event DEFAULT"
     );
@@ -98,8 +99,20 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
             name: "door_event_2026_05".into(),
             for_values: Some("FROM ('2026-05-01') TO ('2026-06-01')".into()),
             is_default: false,
+            if_not_exists: true,
         }),
         "CREATE TABLE IF NOT EXISTS dorm.door_event_2026_05 PARTITION OF dorm.door_event FOR VALUES FROM ('2026-05-01') TO ('2026-06-01')"
+    );
+    assert_eq!(
+        compile_ddl(&DdlStmt::CreatePartition {
+            schema: Some("dorm".into()),
+            parent: "door_event".into(),
+            name: "door_event_2026_06".into(),
+            for_values: Some("FROM ('2026-06-01') TO ('2026-07-01')".into()),
+            is_default: false,
+            if_not_exists: false,
+        }),
+        "CREATE TABLE dorm.door_event_2026_06 PARTITION OF dorm.door_event FOR VALUES FROM ('2026-06-01') TO ('2026-07-01')"
     );
     assert_eq!(
         compile_ddl(&DdlStmt::AttachPartition {

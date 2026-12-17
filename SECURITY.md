@@ -6,6 +6,7 @@ During `0.x` pre-1.0 development, security fixes target the latest minor release
 
 | Requirement | Supported |
 | :--- | :--- |
+| `pgdorm` release | Latest `0.x` minor release (older `0.x` releases are not backported) |
 | PostgreSQL | 18+ (19+ capability-gated) |
 | Python | 3.15+ (standard & free-threaded `3.15t`) |
 
@@ -14,12 +15,29 @@ During `0.x` pre-1.0 development, security fixes target the latest minor release
 Please **do not** disclose security vulnerabilities in public issues or Merge Requests.
 
 Instead, report vulnerabilities privately via one of:
-1. Opening a **Confidential Issue** at `https://gitlab.com/wergstatt/pgdorm/-/issues/new` (check **Turn on confidentiality**).
+
+1. Opening a **Confidential Issue** at [`https://gitlab.com/wergstatt/pgdorm/-/issues/new`](https://gitlab.com/wergstatt/pgdorm/-/issues/new) (check **Turn on confidentiality**).
 2. Emailing `jan.wergula@posteo.de` with `[SECURITY] pgdorm:` in the subject line.
 
 Please include:
+
 - A minimal reproduction (schema, query, or wire-protocol input),
 - Affected `pgdorm.__version__`, Python version, and PostgreSQL version,
 - Potential impact (e.g. SQL injection, RLS bypass, wire framing corruption, DoS).
 
-We aim to acknowledge reports within 72 hours and coordinate a fix and advisory before public disclosure.
+### Response & Disclosure SLA
+
+We aim to acknowledge reports within **72 hours**, complete initial triage within **5 business days**, and coordinate a fix and advisory before public disclosure.
+
+## Security Architecture & Guarantees
+
+`pgdorm` is engineered with structural SQL-injection resistance as a core invariant:
+
+- **Zero Raw SQL Execution Surface**: Public raw SQL escape hatches (`query_raw`, `execute_raw`, `pg.sql`, `pg.raw`, `pg.RunSql`) do not exist and are prohibited by AST lint gates.
+- **Typed AST & Parameterized Binary Wire Protocol**: Every query, expression, window frame offset, and DML statement is compiled from a typed Rust AST (`pgdorm-compiler`) and sent over the PostgreSQL v3 extended query protocol (`pgdorm-wire`) with strictly out-of-band `$1..$N` typed bind parameters.
+- **Strict Lexical Validation & Identifier Quoting**:
+  - Custom PostgreSQL type names (`pg.CustomType`) and typmods are validated against a strict grammar (`validate_custom_pg_type`).
+  - Custom infix operators (`InfixOp`) enforce PostgreSQL §4.1.3 lexical operator rules (`validate_pg_operator`), rejecting comment tokens (`--`, `/*`, `*/`), quotes, whitespace, and keywords.
+  - Index storage parameters (`Index(..., with_=...)`) validate keys and scalar values (`validate_storage_param`) before DDL emission.
+  - Identifiers are deterministically clamped to PostgreSQL's 63-byte `NAMEDATALEN - 1` limit (`clamp_pg_ident`) and double-quoted (`quote_ident`) whenever they are not safe lowercase unquoted identifiers.
+- **Continuous Property-Based Fuzzing**: `proptest` suites continuously fuzz SQL compiler surfaces, identifier quoting/clamping, numeric codecs, and wire frame decoders (`crates/pgdorm-compiler/tests/proptest_sql_surfaces.rs`, `crates/pgdorm-ir/tests/`, `crates/pgdorm-wire/tests/`).

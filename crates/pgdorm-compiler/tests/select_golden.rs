@@ -465,3 +465,107 @@ fn compiles_from_function_source_and_collects_referenced_functions(
     );
     Ok(())
 }
+
+#[test]
+fn golden_window_frame_value_offsets() -> Result<(), Box<dyn std::error::Error>> {
+    let win_col = |func_name: &str, order_col: &str, part: Vec<Expr>, frame: WindowFrame| {
+        Expr::Func(Box::new(pgdorm_compiler::FuncExpr {
+            name: fn_name(func_name),
+            args: vec![col(Some("door_event"), "weight")],
+            distinct: false,
+            order_by: vec![],
+            within_group: vec![],
+            filter: None,
+            over: Some(WindowSpec {
+                partition_by: part,
+                order_by: vec![OrderBy {
+                    table: Some("door_event".into()),
+                    column: order_col.into(),
+                    descending: false,
+                    nulls_first: false,
+                    nulls_last: false,
+                    expr: None,
+                }],
+                frame: Some(frame),
+            }),
+        }))
+    };
+    let interval_sum = win_col(
+        "sum",
+        "recorded_at",
+        vec![col(Some("door_event"), "room_id")],
+        WindowFrame {
+            units: FrameUnits::Range,
+            start: FrameBound::PrecedingValue(
+                Value::Interval {
+                    micros: 0,
+                    days: 7,
+                    months: 0,
+                },
+                PgType::Interval,
+            ),
+            end: Some(FrameBound::CurrentRow),
+        },
+    );
+    let numeric_avg = win_col(
+        "avg",
+        "weight",
+        vec![],
+        WindowFrame {
+            units: FrameUnits::Range,
+            start: FrameBound::PrecedingValue(
+                Value::Numeric("2.50".parse()?),
+                PgType::Numeric {
+                    precision: None,
+                    scale: None,
+                },
+            ),
+            end: Some(FrameBound::FollowingValue(
+                Value::Float8(5.0),
+                PgType::Float8,
+            )),
+        },
+    );
+    let stmt = SelectStmt {
+        schema: Some("dorm".into()),
+        table: "door_event".into(),
+        table_alias: None,
+        is_cte_ref: false,
+        unnest_from: None,
+        from_source: None,
+        items: vec![
+            SelectItem::Expr {
+                expr: interval_sum,
+                alias: Some("rolling_7d".into()),
+            },
+            SelectItem::Expr {
+                expr: numeric_avg,
+                alias: Some("band_avg".into()),
+            },
+        ],
+        joins: vec![],
+        filter: None,
+        group_by: vec![],
+        having: None,
+        order_by: vec![],
+        limit: None,
+        offset: None,
+        for_lock: None,
+        tag: Some("analytics.window_range".into()),
+    };
+    let compiled = compile_select(&stmt);
+    assert_eq!(compiled.params.len(), 3);
+    assert_eq!(
+        compiled.param_types,
+        vec![
+            PgType::Interval,
+            PgType::Numeric {
+                precision: None,
+                scale: None
+            },
+            PgType::Float8,
+        ]
+    );
+    insta::assert_snapshot!("select_window_frame_value_offsets", compiled.sql);
+    Ok(())
+}

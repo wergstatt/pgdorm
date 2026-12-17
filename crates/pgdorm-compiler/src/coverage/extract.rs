@@ -1632,6 +1632,7 @@ fn subst_merge(s: &MergeStmt, slots: &HashMap<String, Value>) -> MergeStmt {
             other => other.clone(),
         },
         on: s.on.clone(),
+        on_never: s.on_never,
         target_filter: s.target_filter.as_ref().map(|e| subst_expr(e, slots)),
         clauses: s
             .clauses

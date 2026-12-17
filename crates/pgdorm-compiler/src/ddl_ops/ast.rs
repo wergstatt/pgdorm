@@ -80,6 +80,7 @@ pub enum DdlStmt {
         name: String,
         for_values: Option<String>,
         is_default: bool,
+        if_not_exists: bool,
     },
     AttachPartition {
         schema: Option<String>,

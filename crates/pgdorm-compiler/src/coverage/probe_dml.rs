@@ -902,6 +902,7 @@ fn push_targeted_on_conflict_stage(
                 target_table: spec.table.to_owned(),
                 target_alias: spec.table.to_owned(),
                 on_pairs,
+                on_never: false,
                 target_filter: None,
                 nnd_cte: spec.nnd_cte,
                 full_outer: false,
@@ -1179,16 +1180,25 @@ pub(crate) fn collect_merge_probe(
     );
     let source_table = match &stmt.source {
         MergeSource::Table { table, .. } => Some(table.as_str()),
+        MergeSource::Cte(name) => Some(name.as_str()),
         MergeSource::Unnest { table, .. } => table.as_deref(),
         MergeSource::Select(sub) => sub.table_alias.as_deref().or(Some(sub.table.as_str())),
     };
     let mut table_aliases = vec![(stmt.target_table.clone(), "t")];
     if let Some(src_tbl) = source_table.filter(|&s| s != stmt.target_table) {
         table_aliases.push((src_tbl.to_owned(), "s"));
-        env.alias_to_table
-            .insert(src_tbl.to_owned(), (None, src_tbl.to_owned()));
-        env.alias_to_table
-            .insert("s".to_owned(), (None, src_tbl.to_owned()));
+        if matches!(&stmt.source, MergeSource::Cte(_)) {
+            env.shadowed_relations.insert(src_tbl.to_owned());
+            env.shadowed_relations.insert("s".to_owned());
+            env.cte_aliases
+                .insert(src_tbl.to_owned(), src_tbl.to_owned());
+            env.cte_aliases.insert("s".to_owned(), src_tbl.to_owned());
+        } else {
+            env.alias_to_table
+                .insert(src_tbl.to_owned(), (None, src_tbl.to_owned()));
+            env.alias_to_table
+                .insert("s".to_owned(), (None, src_tbl.to_owned()));
+        }
     }
     let preds = build_merge_match_preds(stmt, schema);
     let tf_match_col = stmt
@@ -1236,6 +1246,7 @@ pub(crate) fn collect_merge_probe(
                 target_table: stmt.target_table.clone(),
                 target_alias: "t".to_owned(),
                 on_pairs: stmt.on.clone(),
+                on_never: stmt.on_never,
                 target_filter: stmt.target_filter.clone(),
                 nnd_cte: None,
                 full_outer: preds.has_not_matched_by_source,
@@ -1304,6 +1315,7 @@ fn push_merge_target_filter_stage(
                 target_table: stmt.target_table.clone(),
                 target_alias: "t".to_owned(),
                 on_pairs: stmt.on.clone(),
+                on_never: stmt.on_never,
                 target_filter: None,
                 nnd_cte: None,
                 full_outer: false,
@@ -1758,6 +1770,7 @@ pub(crate) fn write_custom_from(w: &mut SqlWriter, from: &CustomFrom) {
             target_table,
             target_alias,
             on_pairs,
+            on_never,
             target_filter,
             nnd_cte,
             full_outer,
@@ -1767,7 +1780,7 @@ pub(crate) fn write_custom_from(w: &mut SqlWriter, from: &CustomFrom) {
             (target_schema.as_deref(), target_table, target_alias),
             on_pairs,
             target_filter.as_ref(),
-            *full_outer,
+            (*full_outer, *on_never),
         ),
         CustomFrom::Subquery { ast, alias } => {
             w.push_str("\nFROM ");
@@ -1784,10 +1797,11 @@ fn write_src_left_join_target(
     target: (Option<&str>, &str, &str),
     on_pairs: &[(String, String)],
     target_filter: Option<&Expr>,
-    full_outer: bool,
+    flags: (bool, bool),
 ) {
     let (src_cte, nnd_cte) = src;
     let (target_schema, target_table, target_alias) = target;
+    let (full_outer, on_never) = flags;
     w.push_str("\nFROM ");
     w.push_str(src_cte);
     w.push_str(" AS s");
@@ -1805,7 +1819,9 @@ fn write_src_left_join_target(
     w.push_str(" AS ");
     w.push_str(&quote_ident(target_alias));
     w.push_str(" ON ");
-    if nnd_cte.is_some() {
+    if on_never {
+        w.push_str("FALSE");
+    } else if nnd_cte.is_some() {
         w.push_str("((_nnd.nnd AND (");
         write_on_pairs(w, target_alias, on_pairs, " IS NOT DISTINCT FROM ");
         w.push_str(")) OR (NOT _nnd.nnd AND (");

@@ -1,8 +1,9 @@
 use pgdorm_compiler::{
-    compile_delete, compile_insert, compile_insert_many, compile_merge, compile_update, BinOp,
-    DeleteStmt, Expr, FuncExpr, FuncName, InsertManyStmt, InsertStmt, InsertValue, MergeAction,
-    MergeClause, MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt, MergeValue,
-    OnConflict, OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
+    compile_delete, compile_insert, compile_insert_many, compile_merge, compile_update,
+    compile_with_ctes, BinOp, CteDef, DeleteStmt, Expr, FuncExpr, FuncName, InsertManyStmt,
+    InsertStmt, InsertValue, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem,
+    MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, QueryAst, ReturningItem,
+    UpdateStmt, UpdateValue, WithStmt,
 };
 use pgdorm_ir::{PgType, Value};
 
@@ -164,6 +165,7 @@ fn golden_merge_all_actions_and_returning() {
             is_temp: true,
         },
         on: vec![("email".into(), "email".into())],
+        on_never: false,
         target_filter: None,
         clauses: vec![
             MergeClause {
@@ -311,6 +313,7 @@ fn golden_merge_expr_values() -> Result<(), Box<dyn std::error::Error>> {
             is_temp: true,
         },
         on: vec![("code".into(), "code".into())],
+        on_never: false,
         target_filter: None,
         clauses: vec![
             MergeClause {
@@ -358,6 +361,7 @@ fn emits_merge_not_matched_by_source_and_conditional_clauses() {
             is_temp: true,
         },
         on: vec![("room_id".into(), "room_id".into())],
+        on_never: false,
         target_filter: None,
         clauses: vec![
             MergeClause {
@@ -430,4 +434,70 @@ fn emits_merge_not_matched_by_source_and_conditional_clauses() {
     assert!(compiled
         .sql
         .contains("WHEN NOT MATCHED BY SOURCE THEN\n  UPDATE SET capacity = $4"));
+}
+
+#[test]
+fn golden_with_writable_cte_merge_on_false_and_source_returning() {
+    let ins_cte = InsertManyStmt {
+        schema: Some("dorm".into()),
+        table: "guest".into(),
+        columns: vec!["email".into(), "first_name".into()],
+        column_types: vec![PgType::Text, PgType::Text],
+        column_arrays: vec![
+            vec![Value::Text("a@dorm.io".into())],
+            vec![Value::Text("Ada".into())],
+        ],
+        column_defaults: vec![],
+        on_conflict: None,
+        returning: vec![
+            ReturningItem::Column("guest_id".into()),
+            ReturningItem::Column("email".into()),
+        ],
+        tag: None,
+    };
+    let merge = MergeStmt {
+        target_schema: Some("dorm".into()),
+        target_table: "booking".into(),
+        source: MergeSource::Cte("inserted_guests".into()),
+        on: vec![],
+        on_never: true,
+        target_filter: None,
+        clauses: vec![MergeClause {
+            kind: MergeMatchKind::NotMatchedByTarget,
+            condition: None,
+            action: MergeAction::Insert {
+                columns: vec![
+                    ("guest_id".into(), MergeValue::SourceCol("guest_id".into())),
+                    (
+                        "reference_code".into(),
+                        MergeValue::Expr(Expr::Column {
+                            table: Some("inserted_guests".into()),
+                            name: "email".into(),
+                        }),
+                    ),
+                ],
+            },
+        }],
+        returning: vec![
+            MergeReturningItem::TargetCol("booking_id".into()),
+            MergeReturningItem::SourceCol("email".into()),
+        ],
+        tag: Some("dorm.bulk_onboard".into()),
+    };
+    let with_stmt = WithStmt {
+        ctes: vec![CteDef {
+            name: "inserted_guests".into(),
+            columns: vec![],
+            recursive: false,
+            materialized: None,
+            base: QueryAst::InsertMany(Box::new(ins_cte)),
+            recursive_step: None,
+            search: None,
+            cycle: None,
+        }],
+        main: QueryAst::Merge(Box::new(merge)),
+        tag: Some("dorm.bulk_onboard".into()),
+    };
+    let compiled = compile_with_ctes(&with_stmt);
+    insta::assert_snapshot!("with_writable_cte_merge_on_false_source_col", compiled.sql);
 }

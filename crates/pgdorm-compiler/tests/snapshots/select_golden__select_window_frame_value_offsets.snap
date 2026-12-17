@@ -1,0 +1,7 @@
+---
+source: crates/pgdorm-compiler/tests/select_golden.rs
+expression: compiled.sql
+---
+SELECT sum(weight) OVER (PARTITION BY room_id ORDER BY recorded_at ASC RANGE BETWEEN $1 PRECEDING AND CURRENT ROW) AS rolling_7d, avg(weight) OVER (ORDER BY weight ASC RANGE BETWEEN $2 PRECEDING AND $3 FOLLOWING) AS band_avg
+FROM dorm.door_event
+/* op:analytics.window_range */

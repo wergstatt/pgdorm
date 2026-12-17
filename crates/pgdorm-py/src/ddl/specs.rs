@@ -251,6 +251,7 @@ pub(crate) fn build_create_partition(
     name: String,
     for_values: Option<String>,
     is_default: bool,
+    if_not_exists: bool,
 ) -> PyResult<DdlStmt> {
     if !is_default {
         let Some(ref fv) = for_values else {
@@ -266,6 +267,7 @@ pub(crate) fn build_create_partition(
         name,
         for_values,
         is_default,
+        if_not_exists,
     })
 }
 

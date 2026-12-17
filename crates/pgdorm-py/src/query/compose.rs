@@ -143,6 +143,11 @@ fn parse_merge_source(
                 .ok_or_else(|| PyValueError::new_err("MERGE USING table requires table name"))?,
             is_temp: src.is_temp,
         }),
+        "cte" => Ok(MergeSource::Cte(
+            src.table
+                .filter(|t| !t.is_empty())
+                .ok_or_else(|| PyValueError::new_err("MERGE USING cte requires CTE name"))?,
+        )),
         "unnest" => {
             let mut column_types = Vec::with_capacity(src.column_types.len());
             let mut column_arrays = Vec::with_capacity(src.column_arrays.len());
@@ -189,6 +194,16 @@ fn parse_merge_source(
 }
 
 pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
+    if spec.on_never && !spec.on_pairs.is_empty() {
+        return Err(PyValueError::new_err(
+            "MERGE cannot specify both `on_never=True` and non-empty `on_pairs`",
+        ));
+    }
+    if !spec.on_never && spec.on_pairs.is_empty() {
+        return Err(PyValueError::new_err(
+            "MERGE requires non-empty `on_pairs` unless `on_never=True`",
+        ));
+    }
     let parsed_source = parse_merge_source(&spec.target_table, spec.source)?;
     let mut parsed_clauses = Vec::with_capacity(spec.clauses.len());
     for clause in spec.clauses {
@@ -238,6 +253,7 @@ pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
         target_table: spec.target_table,
         source: parsed_source,
         on: spec.on_pairs,
+        on_never: spec.on_never,
         target_filter: spec.target_filter.map(|e| e.inner),
         clauses: parsed_clauses,
         returning: parsed_ret,

@@ -439,17 +439,25 @@ impl SqlWriter {
         self.sql.push(')');
     }
 
-    fn write_frame_bound(&mut self, bound: FrameBound) {
+    fn write_frame_bound(&mut self, bound: &FrameBound) {
         match bound {
             FrameBound::UnboundedPreceding => self.sql.push_str("UNBOUNDED PRECEDING"),
             FrameBound::CurrentRow => self.sql.push_str("CURRENT ROW"),
             FrameBound::UnboundedFollowing => self.sql.push_str("UNBOUNDED FOLLOWING"),
             FrameBound::Preceding(n) => {
-                self.sql.push_str(self.itoa_buf.format(n));
+                self.sql.push_str(self.itoa_buf.format(*n));
+                self.sql.push_str(" PRECEDING");
+            }
+            FrameBound::PrecedingValue(val, ty) => {
+                self.push_param(val.clone(), ty.clone());
                 self.sql.push_str(" PRECEDING");
             }
             FrameBound::Following(n) => {
-                self.sql.push_str(self.itoa_buf.format(n));
+                self.sql.push_str(self.itoa_buf.format(*n));
+                self.sql.push_str(" FOLLOWING");
+            }
+            FrameBound::FollowingValue(val, ty) => {
+                self.push_param(val.clone(), ty.clone());
                 self.sql.push_str(" FOLLOWING");
             }
         }
@@ -471,8 +479,8 @@ impl SqlWriter {
             Some(_) => " BETWEEN ",
             None => " ",
         });
-        self.write_frame_bound(frame.start);
-        if let Some(end) = frame.end {
+        self.write_frame_bound(&frame.start);
+        if let Some(end) = &frame.end {
             self.sql.push_str(" AND ");
             self.write_frame_bound(end);
         }
@@ -539,6 +547,7 @@ mod currval_expr_tests {
                 is_temp: false,
             },
             on: vec![("room_id".to_owned(), "room_id".to_owned())],
+            on_never: false,
             clauses: vec![MergeClause {
                 kind: MergeMatchKind::Matched,
                 condition: None,
