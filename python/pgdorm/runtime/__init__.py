@@ -1,4 +1,5 @@
 from pgdorm.runtime._executors import RowStream
+from pgdorm.runtime._keyed import KeyedFixpointResult
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline, ReadPipeline
 from pgdorm.runtime._pool import DualPool, DualPoolStats, Pool, ReadPool, RetryPolicy
 from pgdorm.runtime._read_pool import PoolConfig
@@ -37,6 +38,7 @@ __all__ = [
     "DualPoolStats",
     "ExecutedStmtInfo",
     "ExplainPlan",
+    "KeyedFixpointResult",
     "Listener",
     "NPlusOnePattern",
     "Notification",

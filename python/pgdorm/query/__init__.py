@@ -83,6 +83,14 @@ from pgdorm.query._funcs import (
 )
 from pgdorm.query._into import compile_pydantic_tuple_validator
 from pgdorm.query._joins import CteTarget, JoinLintError, UnnestSource, unnest
+from pgdorm.query._keyed import (
+    KeyedFixpointPlan,
+    KeyedSeed,
+    KeyedStepInput,
+    build_keyed_fixpoint_plan,
+    target_table_of,
+    validate_keyed_state_table,
+)
 from pgdorm.query._lateral import LateralSubquery, lateral
 from pgdorm.query._prepare import (
     BoundQuery,
@@ -139,6 +147,9 @@ __all__ = [
     "InsertFromSelect",
     "InsertMany",
     "JoinLintError",
+    "KeyedFixpointPlan",
+    "KeyedSeed",
+    "KeyedStepInput",
     "LateralSubquery",
     "Merge",
     "PreparedQuery",
@@ -164,6 +175,7 @@ __all__ = [
     "avg",
     "bool_and",
     "bool_or",
+    "build_keyed_fixpoint_plan",
     "cast",
     "coalesce",
     "compile",
@@ -230,11 +242,13 @@ __all__ = [
     "sum",
     "table_not_null_cols",
     "table_range_cols",
+    "target_table_of",
     "ts_headline",
     "tuple_",
     "union",
     "union_all",
     "unnest",
     "update",
+    "validate_keyed_state_table",
     "with_",
 ]

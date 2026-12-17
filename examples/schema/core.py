@@ -30,3 +30,17 @@ class Dormitory(CoreTable):
     check_out: Col[time] = pg.col(default=time(11, 0))
     city_tax: Col[Money] = pg.col(default=Decimal("2.50"))
     opened_on: Col[date]
+
+
+class StageRegionDepth(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+    """Keyed `pg_temp` state table (`USING KEY (region_id)`) for region-tree depth recursion."""
+
+    region_id: Col[int] = pg.pk()
+    depth: Col[int] = pg.col()
+
+
+class StageRegionDepthSession(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
+    """Direct-pool `ON COMMIT DELETE ROWS` variant of `StageRegionDepth`."""
+
+    region_id: Col[int] = pg.pk()
+    depth: Col[int] = pg.col()
