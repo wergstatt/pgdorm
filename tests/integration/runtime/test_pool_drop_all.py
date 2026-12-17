@@ -2,6 +2,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm.model import Extension
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import (
     ALL_TABLES,
@@ -130,3 +131,24 @@ async def test_pool_create_and_drop_database_in_one_rtt(pg_db: TestDB) -> None:
     finally:
         await pg_db.drop_database(clone_name, if_exists=True, force=True)
         await pg_db.drop_database(db_name, if_exists=True, force=True)
+
+
+@pytest.mark.integration
+async def test_create_all_installs_registry_extensions_with_custom_schema(pg_db: TestDB) -> None:
+    reg = pg.Registry(
+        Region,
+        extensions=(
+            Extension("hstore", schema="core"),
+            Extension("citext", schema="core"),
+        ),
+    )
+    executed = await pg_db.create_all(reg)
+    assert executed.count("CREATE SCHEMA IF NOT EXISTS core") == 1
+    assert "CREATE EXTENSION IF NOT EXISTS hstore WITH SCHEMA core" in executed
+    assert "CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA core" in executed
+    schema_idx = executed.index("CREATE SCHEMA IF NOT EXISTS core")
+    ext_idx = executed.index("CREATE EXTENSION IF NOT EXISTS hstore WITH SCHEMA core")
+    assert schema_idx < ext_idx
+
+    # Re-running create_all is idempotent.
+    await pg_db.create_all(reg)

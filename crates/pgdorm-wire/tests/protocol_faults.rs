@@ -779,7 +779,8 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
                                     if q_str.starts_with("BEGIN") {
                                         in_tx = true;
                                     } else if q_str.starts_with("COMMIT")
-                                        || q_str.starts_with("ROLLBACK")
+                                        || (q_str.starts_with("ROLLBACK")
+                                            && !q_str.starts_with("ROLLBACK TO SAVEPOINT"))
                                     {
                                         in_tx = false;
                                     }
@@ -1062,6 +1063,60 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
                 false,
                 false,
                 true
+            )
+            .await
+            .is_err());
+
+        // PgTx::explain_compiled runs inside a savepoint and fails cleanly after finish
+        let mut ex_tx = pool.begin(TxOptions::default()).await.unwrap();
+        let tx_plan = ex_tx
+            .explain_compiled(
+                &q,
+                pgdorm_wire::ExplainOptions {
+                    disable_seqscan: true,
+                    analyze: false,
+                    buffers: false,
+                    generic_plan: false,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(tx_plan.contains("Seq Scan"));
+        let tx_gplan = ex_tx
+            .explain_compiled(
+                &q,
+                pgdorm_wire::ExplainOptions {
+                    disable_seqscan: false,
+                    analyze: false,
+                    buffers: false,
+                    generic_plan: true,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(tx_gplan.contains("Seq Scan"));
+        assert!(ex_tx
+            .explain_compiled(
+                &simple_select_query("FAIL_EXPLAIN"),
+                pgdorm_wire::ExplainOptions {
+                    disable_seqscan: true,
+                    analyze: false,
+                    buffers: false,
+                    generic_plan: true,
+                },
+            )
+            .await
+            .is_err());
+        ex_tx.rollback().await.unwrap();
+        assert!(ex_tx
+            .explain_compiled(
+                &q,
+                pgdorm_wire::ExplainOptions {
+                    disable_seqscan: false,
+                    analyze: false,
+                    buffers: false,
+                    generic_plan: false,
+                },
             )
             .await
             .is_err());

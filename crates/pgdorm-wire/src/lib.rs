@@ -43,4 +43,4 @@ pub use observer::{
 pub use pool::{AfterConnectHook, PgPool};
 pub use row::{ColumnMeta, PgRow, QueryResult, RawCol};
 pub use stream::{PgRowStream, PgStreamState};
-pub use tx::{IsolationLevel, PgTx, TxOptions};
+pub use tx::{ExplainOptions, IsolationLevel, PgTx, TxOptions};

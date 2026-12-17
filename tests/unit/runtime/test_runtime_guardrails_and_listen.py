@@ -15,7 +15,8 @@ from pydantic import BaseModel
 
 import pgdorm as pg
 from pgdorm.enums import IsolationLevel, PoolMode
-from pgdorm.runtime import Notification
+from pgdorm.model import Extension
+from pgdorm.runtime import DualPool, Notification, ReadPool, RetryPolicy
 
 pytestmark = pytest.mark.unit
 
@@ -108,6 +109,88 @@ async def test_pool_connect_fail_closed_guardrails() -> None:
             pool_mode=PoolMode.TRANSACTION,
             config=pg.PoolConfig(after_connect=_hook),
         )
+
+
+async def test_pool_direct_construction_dual_pool_and_retry_policy_guardrails() -> None:
+    dsn = "postgresql://u:p@127.0.0.1:1/db"
+
+    with pytest.raises(
+        TypeError,
+        match=r"Use `await pg\.Pool\.connect\(dsn\)` to open a Pool instead of calling Pool\(dsn\)",
+    ):
+        pg.Pool(dsn)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(
+        TypeError,
+        match=(
+            r"Use `await pg\.ReadPool\.connect\(dsn\)` to open a ReadPool "
+            r"instead of calling ReadPool\(dsn\)"
+        ),
+    ):
+        ReadPool(dsn)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(TypeError, match=r"Pool\(\) cannot be constructed directly from NoneType"):
+        pg.Pool(None)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(TypeError, match=r"ReadPool\(\) cannot be constructed directly from int"):
+        ReadPool(123)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(TypeError, match=r"Use `await pg\.DualPool\.connect\(tx_dsn, direct_dsn\)`"):
+        DualPool(dsn, dsn)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(ValueError, match="max_size must be >= 1"):
+        await DualPool.connect(dsn, dsn, tx_max_size=0)
+
+    policy = RetryPolicy()
+    assert (policy.max_attempts, policy.base_delay, policy.max_delay) == (3, 0.05, 1.0)
+    with pytest.raises(FrozenInstanceError):
+        policy.max_attempts = 5  # ty: ignore[invalid-assignment]
+    with pytest.raises(ValueError, match="max_attempts must be >= 1"):
+        RetryPolicy(max_attempts=0)
+    with pytest.raises(ValueError, match="base_delay and max_delay must be >= 0"):
+        RetryPolicy(base_delay=-0.1)
+    with pytest.raises(ValueError, match="base_delay and max_delay must be >= 0"):
+        RetryPolicy(max_delay=-1.0)
+
+    stub_pool = pg.Pool.__new__(pg.Pool)
+    with pytest.raises(TypeError, match="retry must be a RetryPolicy instance"):
+        await stub_pool.retry_transaction(
+            lambda _tx: _noop_coro(),
+            retry="bad",  # ty: ignore[invalid-argument-type]
+        )
+
+
+async def _noop_coro() -> None:
+    return None
+
+
+def test_registry_extension_extraction_and_merging() -> None:
+    from tests.test_support.dorm import Region
+
+    ext_mod = importlib.import_module("pgdorm.runtime._extensions")
+    extract = ext_mod.extract_registry_extensions
+    merge = ext_mod.merge_extension_specs
+
+    ext_default = Extension("btree_gist")
+    ext_custom = Extension("btree_gist", schema="extensions")
+    ext_other = Extension("btree_gist", schema="alt_ext")
+    ext_trgm = Extension("pg_trgm", schema="ext")
+
+    reg_a = pg.Registry(Region, extensions=(ext_custom,))
+    reg_b = pg.Registry(Region, extensions=(ext_custom, ext_trgm)).freeze()
+    assert extract((Region, reg_a, reg_b)) == (ext_custom, ext_trgm)
+
+    reg_conflict = pg.Registry(Region, extensions=(ext_other,))
+    with pytest.raises(pg.SchemaLintError, match="Conflicting pg\\.Extension definitions"):
+        extract((reg_a, reg_conflict))
+
+    # Explicit custom schema overrides default auto-detected spec, and vice versa.
+    assert merge((ext_custom,), (ext_custom,)) == (ext_custom,)
+    assert merge((ext_custom,), (ext_default,)) == (ext_custom,)
+    assert merge((ext_default,), (ext_custom,)) == (ext_custom,)
+    assert merge((), (ext_default, ext_trgm)) == (ext_default, ext_trgm)
+    with pytest.raises(pg.SchemaLintError, match="Conflicting pg\\.Extension definitions"):
+        merge((ext_custom,), (ext_other,))
 
 
 def test_tx_deferrable_guardrail() -> None:

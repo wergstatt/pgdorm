@@ -21,7 +21,7 @@ from pgdorm.runtime._executors import (
     finish_probe,
 )
 from pgdorm.runtime._pipeline import Pipeline, ReadPipeline
-from pgdorm.runtime._trace import _ACTIVE_TRACES, Trace
+from pgdorm.runtime._trace import _ACTIVE_TRACES, ExplainPlan, Trace
 from pgdorm.runtime._tx import (
     LocalSettings,
     ReadTransaction,
@@ -271,6 +271,55 @@ class ScopedReadPool(_ReadExecutor):
             read_only=True,
         )
 
+    async def _exec_explain(
+        self,
+        stmt: Executable[object],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+        generic_plan: bool = False,
+        local_settings: LocalSettings | None = None,
+    ) -> ExplainPlan:
+        if generic_plan and analyze:
+            raise ValueError("explain() cannot combine generic_plan=True with analyze=True")
+        merged = _merge_scoped_settings(self._base_settings, local_settings)
+        compiled = self._compile(stmt)
+        rust_tx = await self._rust.begin(
+            read_only=self._read_only_wrap,
+            local_settings=list(merged.pairs),
+        )
+        try:
+            raw_json = await rust_tx.explain_compiled(
+                compiled,
+                disable_seqscan=disable_seqscan,
+                analyze=analyze,
+                buffers=buffers,
+                generic_plan=generic_plan,
+            )
+        finally:
+            await rust_tx.rollback()
+        return ExplainPlan(compiled.sql, raw_json)
+
+    async def explain(
+        self,
+        stmt: ReadQuery[object],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+        generic_plan: bool = False,
+        local_settings: LocalSettings | None = None,
+    ) -> ExplainPlan:
+        return await self._exec_explain(
+            stmt,
+            disable_seqscan=disable_seqscan,
+            analyze=analyze,
+            buffers=buffers,
+            generic_plan=generic_plan,
+            local_settings=local_settings,
+        )
+
     @asynccontextmanager
     async def trace(self) -> AsyncGenerator[Trace]:
         recorder = RustTraceRecorder(self._rust)
@@ -324,6 +373,25 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
             search_path=self._search_path,
             pool_mode=self._pool_mode,
             read_only=False,
+        )
+
+    async def explain(
+        self,
+        stmt: Executable[object],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+        generic_plan: bool = False,
+        local_settings: LocalSettings | None = None,
+    ) -> ExplainPlan:
+        return await self._exec_explain(
+            stmt,
+            disable_seqscan=disable_seqscan,
+            analyze=analyze,
+            buffers=buffers,
+            generic_plan=generic_plan,
+            local_settings=local_settings,
         )
 
     @overload

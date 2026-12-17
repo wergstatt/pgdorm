@@ -3,6 +3,7 @@ from typing import assert_type
 
 import pgdorm as pg
 from pgdorm import typing as pgt
+from pgdorm.runtime import DualPool, RetryPolicy
 from tests.test_support.dorm import Dormitory, RatePlan
 
 
@@ -57,8 +58,27 @@ async def verify_transaction_and_pipeline_types(pool: pg.Pool) -> None:
     async def work(tx: pg.Transaction) -> list[Dormitory]:
         return await tx.all(pg.select(Dormitory))
 
-    result = await pool.retry_transaction(work, max_attempts=3)
+    result = await pool.retry_transaction(work, retry=RetryPolicy(max_attempts=3))
     assert_type(result, list[Dormitory])
+
+    # tx.explain() & Pool/ReadPool/Scoped explain() typing
+    app_role = pg.Role("app_reader")
+    assert_type(
+        await pool.explain(pg.select(Dormitory), local_settings={"app.x": "1"}, role=app_role),
+        pgt.ExplainPlan,
+    )
+    scoped = pool.as_role(app_role)
+    assert_type(await scoped.explain(pg.select(Dormitory)), pgt.ExplainPlan)
+    assert_type(await scoped.read_only().explain(pg.select(Dormitory)), pgt.ExplainPlan)
+    async with pool.transaction() as ex_tx:
+        assert_type(await ex_tx.explain(pg.select(Dormitory)), pgt.ExplainPlan)
+    async with pool.read_transaction() as ex_rtx:
+        assert_type(await ex_rtx.explain(pg.select(Dormitory)), pgt.ExplainPlan)
+
+    dual = DualPool(pool, pool)
+    assert_type(dual.tx, pg.Pool)
+    assert_type(dual.direct, pg.Pool)
+    assert_type(await dual.all(pg.select(Dormitory)), list[Dormitory])
 
     # ReadTransaction.pipeline(commit=True) and scalars() typing across executors & PipeHandle
     ro = pool.read_only()

@@ -31,6 +31,15 @@ impl IsolationLevel {
     }
 }
 
+/// Options for `EXPLAIN (FORMAT JSON ...)` inside a transaction.
+#[derive(Debug, Clone, Copy)]
+pub struct ExplainOptions {
+    pub disable_seqscan: bool,
+    pub analyze: bool,
+    pub buffers: bool,
+    pub generic_plan: bool,
+}
+
 /// Configuration for `db.transaction(...)`.
 #[derive(Debug, Clone)]
 pub struct TxOptions {
@@ -494,6 +503,44 @@ impl PgTx {
         let q = control_query(sql.to_string());
         self.query_compiled(&q).await?;
         Ok(())
+    }
+
+    /// Run `EXPLAIN (FORMAT JSON...)` inside a savepoint of this active transaction, preserving
+    /// its `role` and `local_settings` while rolling back any `SET LOCAL` / `ANALYZE` effects.
+    pub async fn explain_compiled(
+        &mut self,
+        query: &CompiledQuery,
+        opts: ExplainOptions,
+    ) -> Result<String, WireError> {
+        self.explain_compiled_with_traces(query, opts, &[]).await
+    }
+
+    pub async fn explain_compiled_with_traces(
+        &mut self,
+        query: &CompiledQuery,
+        opts: ExplainOptions,
+        traces: &[TraceRecorder],
+    ) -> Result<String, WireError> {
+        if self.finished {
+            return Err(WireError::Protocol("transaction already finished".into()));
+        }
+        self.drain_active_stream().await?;
+        self.ensure_started(traces).await?;
+        let setup = if opts.disable_seqscan {
+            "SAVEPOINT _pgdorm_explain; SET LOCAL enable_seqscan = off;"
+        } else {
+            "SAVEPOINT _pgdorm_explain;"
+        };
+        let conn = self.conn_mut()?;
+        conn.execute_simple(setup).await?;
+        conn.run_explain_body(
+            query,
+            opts.analyze,
+            opts.buffers,
+            opts.generic_plan,
+            "ROLLBACK TO SAVEPOINT _pgdorm_explain; RELEASE SAVEPOINT _pgdorm_explain;",
+        )
+        .await
     }
 
     /// Create a deterministic `SAVEPOINT sp_N`, enforcing the 64-SubXact guardrail.

@@ -107,6 +107,18 @@ class ReadPool(_ReadExecutor):
         pool_mode: PoolMode = PoolMode.DIRECT,
         owns_pool: bool = True,
     ) -> None:
+        if isinstance(rust_pool, str):
+            cls_name = type(self).__name__
+            raise TypeError(
+                f"Use `await pg.{cls_name}.connect(dsn)` to open a {cls_name} "
+                f"instead of calling {cls_name}(dsn) directly."
+            )
+        if not isinstance(rust_pool, RustPool):
+            cls_name = type(self).__name__
+            raise TypeError(
+                f"{cls_name}() cannot be constructed directly from {type(rust_pool).__name__}; "
+                f"use `await pg.{cls_name}.connect(dsn)`."
+            )
         _require_enum(pool_mode, PoolMode, param="pool_mode")
         self._rust: RustPool = rust_pool
         self._search_path = search_path
@@ -303,9 +315,12 @@ class ReadPool(_ReadExecutor):
         analyze: bool = False,
         buffers: bool = False,
         generic_plan: bool = False,
+        local_settings: LocalSettings | None = None,
+        role: Role | None = None,
     ) -> ExplainPlan:
         if generic_plan and analyze:
             raise ValueError("explain() cannot combine generic_plan=True with analyze=True")
+        prepared = prepare_tx_settings(local_settings, role=role)
         compiled = self._compile(stmt)
         if self._read_only_wrap and not isinstance(stmt, ReadQuery):
             rust_tx = await self._rust.begin(read_only=True)
@@ -313,13 +328,29 @@ class ReadPool(_ReadExecutor):
                 await rust_tx.execute_compiled(compiled)
             finally:
                 await rust_tx.rollback()
-        raw_json = await self._rust.explain_compiled(
-            compiled,
-            disable_seqscan=disable_seqscan,
-            analyze=analyze,
-            buffers=buffers,
-            generic_plan=generic_plan,
-        )
+        if prepared is not None:
+            rust_tx = await self._rust.begin(
+                read_only=self._read_only_wrap,
+                local_settings=list(prepared.pairs),
+            )
+            try:
+                raw_json = await rust_tx.explain_compiled(
+                    compiled,
+                    disable_seqscan=disable_seqscan,
+                    analyze=analyze,
+                    buffers=buffers,
+                    generic_plan=generic_plan,
+                )
+            finally:
+                await rust_tx.rollback()
+        else:
+            raw_json = await self._rust.explain_compiled(
+                compiled,
+                disable_seqscan=disable_seqscan,
+                analyze=analyze,
+                buffers=buffers,
+                generic_plan=generic_plan,
+            )
         return ExplainPlan(compiled.sql, raw_json)
 
     async def explain(
@@ -330,6 +361,8 @@ class ReadPool(_ReadExecutor):
         analyze: bool = False,
         buffers: bool = False,
         generic_plan: bool = False,
+        local_settings: LocalSettings | None = None,
+        role: Role | None = None,
     ) -> ExplainPlan:
         return await self._exec_explain(
             stmt,
@@ -337,6 +370,8 @@ class ReadPool(_ReadExecutor):
             analyze=analyze,
             buffers=buffers,
             generic_plan=generic_plan,
+            local_settings=local_settings,
+            role=role,
         )
 
     def as_role(

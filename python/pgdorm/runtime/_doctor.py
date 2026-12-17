@@ -264,7 +264,8 @@ async def _probe_pg18_and_catalog(pool: ReadPool) -> list[DoctorCheck]:
             ext_summary,
             warn=True,
             remediation=(
-                "Install btree_gist if your schema uses TemporalUnique / WITHOUT OVERLAPS."
+                "Install btree_gist if your schema uses TemporalUnique, "
+                "TemporalForeignKey, Exclude, or WITHOUT OVERLAPS."
             ),
         ),
     ]

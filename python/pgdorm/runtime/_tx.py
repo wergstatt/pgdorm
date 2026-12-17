@@ -10,6 +10,7 @@ from pgdorm.enums import IsolationLevel, PoolMode, TableLockMode, _require_opt_e
 from pgdorm.model import ColBase, Expr, Role, SettingBase, SettingValue, Table, lit
 from pgdorm.query import (
     Executable,
+    ReadQuery,
     compile_lock_table_batch,
     compile_stage_batch,
     compile_statement,
@@ -27,6 +28,7 @@ from pgdorm.runtime._executors import (
     exec_compiled_all,
 )
 from pgdorm.runtime._pipeline import Pipeline, ReadPipeline
+from pgdorm.runtime._trace import ExplainPlan
 
 
 class LocalSettings(Protocol):
@@ -159,6 +161,45 @@ class ReadTransaction(_ReadExecutor):
         )
         return _PipelineContext(pipe, owner_tx=self)
 
+    async def _exec_explain(
+        self,
+        stmt: Executable[object],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+        generic_plan: bool = False,
+    ) -> ExplainPlan:
+        if generic_plan and analyze:
+            raise ValueError("explain() cannot combine generic_plan=True with analyze=True")
+        compiled = self._compile(stmt)
+        raw_json = await self._rust.explain_compiled(
+            compiled,
+            disable_seqscan=disable_seqscan,
+            analyze=analyze,
+            buffers=buffers,
+            generic_plan=generic_plan,
+        )
+        return ExplainPlan(compiled.sql, raw_json)
+
+    async def explain(
+        self,
+        stmt: ReadQuery[object],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+        generic_plan: bool = False,
+    ) -> ExplainPlan:
+        """Run `EXPLAIN (FORMAT JSON)` inside this transaction's active role and local settings."""
+        return await self._exec_explain(
+            stmt,
+            disable_seqscan=disable_seqscan,
+            analyze=analyze,
+            buffers=buffers,
+            generic_plan=generic_plan,
+        )
+
 
 class Transaction(_WriteExecutor, ReadTransaction):
     """Read-write transaction with DML, staging, savepoints, on_commit hooks, and pipelines."""
@@ -271,6 +312,24 @@ class Transaction(_WriteExecutor, ReadTransaction):
             self._rust, search_path=self._search_path, pool_mode=self._pool_mode, commit=commit
         )
         return _PipelineContext(pipe, owner_tx=self)
+
+    async def explain(
+        self,
+        stmt: Executable[object],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+        generic_plan: bool = False,
+    ) -> ExplainPlan:
+        """Run `EXPLAIN (FORMAT JSON)` inside this transaction's active role and local settings."""
+        return await self._exec_explain(
+            stmt,
+            disable_seqscan=disable_seqscan,
+            analyze=analyze,
+            buffers=buffers,
+            generic_plan=generic_plan,
+        )
 
     @asynccontextmanager
     async def savepoint(self) -> AsyncGenerator[str]:

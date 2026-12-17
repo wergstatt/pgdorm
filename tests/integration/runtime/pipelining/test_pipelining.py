@@ -6,6 +6,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
+from pgdorm.runtime import RetryPolicy
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -225,7 +226,9 @@ async def test_savepoints_subxact_guardrail_and_retry_transaction(dorm_db: TestD
         return f"committed_on_attempt_{attempts}"
 
     outcome = await dorm_db.retry_transaction(
-        flaky_serializable_work, max_attempts=3, isolation=pg.enums.IsolationLevel.SERIALIZABLE
+        flaky_serializable_work,
+        retry=RetryPolicy(max_attempts=3),
+        isolation=pg.enums.IsolationLevel.SERIALIZABLE,
     )
     assert outcome == "committed_on_attempt_2"
     assert attempts == 2
@@ -366,4 +369,4 @@ async def test_pipeline_explicit_flush_rows_affected_and_handle_guards(dorm_db: 
             h_multi.one()
 
     with pytest.raises(ValueError, match="max_attempts must be >= 1"):
-        await dorm_db.retry_transaction(lambda _tx: dorm_db.all(pg.select(Region)), max_attempts=0)
+        RetryPolicy(max_attempts=0)
