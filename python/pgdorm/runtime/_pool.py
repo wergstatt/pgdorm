@@ -207,6 +207,7 @@ class Pool(_WriteExecutor, ReadPool):
         bounds: PartitionBounds | None = None,
         for_values: str | None = None,
         default: bool = False,
+        if_not_exists: bool = True,
     ) -> str:
         ddl = compile_create_partition(
             parent,
@@ -214,6 +215,7 @@ class Pool(_WriteExecutor, ReadPool):
             bounds=bounds,
             for_values=for_values,
             default=default,
+            if_not_exists=if_not_exists,
             search_path=self._search_path,
         )
         await self._rust.execute_ddl(ddl)

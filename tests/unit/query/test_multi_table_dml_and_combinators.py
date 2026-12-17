@@ -121,8 +121,10 @@ def test_writable_ctes_and_with_query_typing() -> None:
 
     with pytest.raises(pg.QueryBuildError, match="non-empty"):
         pg.cte("bad_del", pg.delete(GuestReview).where(GuestReview.guest_review_id == 1))
-    with pytest.raises(pg.QueryBuildError, match="does not support"):
+    with pytest.raises(pg.QueryBuildError, match="non-empty"):
         pg.cte("bad_merge", pg.merge(GuestReview))
+    with pytest.raises(pg.QueryBuildError, match="does not support"):
+        pg.cte("bad_with", wq)
 
 
 @pytest.mark.unit

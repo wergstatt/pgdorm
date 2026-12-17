@@ -85,7 +85,9 @@ class WriteCte(_CteColMixin):
     _projected_cols: frozendict[str, str | None] = frozendict()
 
 
-_WRITABLE_CTE_KINDS = frozenset({"Insert", "InsertFromSelect", "Update", "Delete"})
+_WRITABLE_CTE_KINDS = frozenset(
+    {"Insert", "InsertFromSelect", "InsertMany", "Update", "Delete", "Merge"}
+)
 
 
 def _ensure_select_only[RetT](query: Select[RetT], fn_name: str) -> Select[RetT]:
@@ -119,6 +121,10 @@ def _extract_write_projected_cols(
     for ref in inner._returning:
         if ref.kind == "expr":
             out.append((ref.alias, ref.pg_type))
+        elif ref.kind == "merge_action":
+            out.append((ref.alias or "merge_action", "text"))
+        elif ref.kind == "source_col":
+            out.append((ref.alias or ref.column, ref.pg_type))
         else:
             col_desc = tbl.__pg_columns__.get(ref.column)
             pg_ty = (

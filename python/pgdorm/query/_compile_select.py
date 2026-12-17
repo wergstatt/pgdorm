@@ -123,6 +123,7 @@ def compile_create_partition(
     bounds: PartitionBounds | None = None,
     for_values: str | None = None,
     default: bool = False,
+    if_not_exists: bool = True,
     search_path: str | None = None,
 ) -> RustCompiledDdl:
     eff_values, eff_default = _resolve_partition_bounds(
@@ -134,6 +135,7 @@ def compile_create_partition(
         name,
         for_values=eff_values,
         is_default=eff_default,
+        if_not_exists=if_not_exists,
     )
 
 

@@ -28,6 +28,11 @@ def test_database_ddl_is_pool_only_with_expected_signatures() -> None:
     assert drop_sig.parameters["force"].kind is inspect.Parameter.KEYWORD_ONLY
     assert drop_sig.parameters["force"].default is False
 
+    part_sig = inspect.signature(pg.Pool.create_partition)
+    assert "if_not_exists" in part_sig.parameters
+    assert part_sig.parameters["if_not_exists"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert part_sig.parameters["if_not_exists"].default is True
+
 
 @pytest.mark.unit
 def test_add_foreign_key_ddl_canonicalizes_on_delete_actions() -> None:
