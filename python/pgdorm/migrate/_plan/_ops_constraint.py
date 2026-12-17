@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl
@@ -6,6 +6,7 @@ from pgdorm.enums import _require_enum
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
     CreateIndexDdlSpec,
+    DdlAction,
     ExcludeSnapshot,
     FkSnapshot,
     HazardLevel,
@@ -173,23 +174,27 @@ class AddUnique(_TableOp):
         eff, bare = split_table(self._table_str(), ctx.schema)
         uq = self.unique
         if ctx.online and not ctx.is_new_table and not self.transactional_only:
+            idx_ddl = RustCompiledDdl.create_index(
+                CreateIndexDdlSpec(
+                    schema=eff,
+                    table=bare,
+                    name=uq.name,
+                    columns=list(uq.columns),
+                    unique=True,
+                    nulls_not_distinct=uq.nulls_not_distinct,
+                    concurrently=True,
+                )
+            )
             return (
-                self._step(
-                    RustCompiledDdl.create_index(
-                        CreateIndexDdlSpec(
-                            schema=eff,
-                            table=bare,
-                            name=uq.name,
-                            columns=list(uq.columns),
-                            unique=True,
-                            nulls_not_distinct=uq.nulls_not_distinct,
-                            concurrently=True,
-                        )
+                replace(
+                    self._step(
+                        idx_ddl,
+                        f"Build unique index CONCURRENTLY {uq.name}",
+                        op_kind="create_index",
+                        transactional=False,
+                        lock=LockMode.SHARE_UPDATE_EXCLUSIVE,
                     ),
-                    f"Build unique index CONCURRENTLY {uq.name}",
-                    op_kind="create_index",
-                    transactional=False,
-                    lock=LockMode.SHARE_UPDATE_EXCLUSIVE,
+                    action=DdlAction(ddl=idx_ddl, concurrent_index=(eff, uq.name)),
                 ),
                 self._step(
                     RustCompiledDdl.add_unique_using_index(eff, bare, uq.name, uq.name),

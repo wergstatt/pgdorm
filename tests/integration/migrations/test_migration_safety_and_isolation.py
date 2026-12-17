@@ -60,7 +60,7 @@ async def test_upgrade_schema_rejects_reserved_pgdorm_target_schema(pg_db: TestD
         title="alter_internal_ledger",
         ops=(
             pgm.AddColumn(
-                table="migration",
+                table="migration_record",
                 column=pgm.ColumnSnapshot(name="extra_meta", pg_type="text", nullable=True),
             ),
         ),
@@ -69,7 +69,7 @@ async def test_upgrade_schema_rejects_reserved_pgdorm_target_schema(pg_db: TestD
         await pgm.upgrade_schema(pg_db, [mig], schema="_pgdorm")
 
     ledger_snap = await pgm.introspect_schema(pg_db, "_pgdorm")
-    col_names = [c.name for c in ledger_snap.tables["migration"].columns]
+    col_names = [c.name for c in ledger_snap.tables["migration_record"].columns]
     assert "extra_meta" not in col_names
 
 
@@ -210,15 +210,15 @@ async def test_ledger_history_steps_and_events_isolate_rows_by_target_schema(
 
     core_history = await pgm.migration_history(pg_db, schema="core")
     assert [r.target_schema for r in core_history] == ["core"]
-    core_ids = {r.migration_id for r in core_history}
+    core_ids = {r.migration_record_id for r in core_history}
 
     core_steps = await pgm.migration_steps(pg_db, schema="core")
     assert core_steps
-    assert all(s.migration_id in core_ids for s in core_steps)
+    assert all(s.migration_record_id in core_ids for s in core_steps)
 
     core_events = await pgm.migration_events(pg_db, schema="core")
     assert core_events
-    assert all(e.migration_id in core_ids for e in core_events)
+    assert all(e.migration_record_id in core_ids for e in core_events)
 
 
 async def test_baseline_schema_succeeds_after_failed_migration_attempt(pg_db: TestDB) -> None:

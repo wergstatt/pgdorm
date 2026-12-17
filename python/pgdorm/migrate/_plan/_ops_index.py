@@ -1,8 +1,9 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.migrate._catalog import (
+    DdlAction,
     HazardLevel,
     IndexSnapshot,
     LockMode,
@@ -67,14 +68,15 @@ class CreateIndex(_TableOp):
         ddl = RustCompiledDdl.create_index(
             index_ddl_spec(eff, bare, self.index, concurrently=use_concurrent)
         )
-        return (
-            self._step(
-                ddl,
-                f"Create index {self.index.name} on {bare}",
-                transactional=not use_concurrent,
-                lock=LockMode.SHARE_UPDATE_EXCLUSIVE if use_concurrent else LockMode.SHARE,
-            ),
+        step = self._step(
+            ddl,
+            f"Create index {self.index.name} on {bare}",
+            transactional=not use_concurrent,
+            lock=LockMode.SHARE_UPDATE_EXCLUSIVE if use_concurrent else LockMode.SHARE,
         )
+        if use_concurrent:
+            step = replace(step, action=DdlAction(ddl=ddl, concurrent_index=(eff, self.index.name)))
+        return (step,)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

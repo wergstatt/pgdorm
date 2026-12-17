@@ -17,6 +17,9 @@ from pgdorm.migrate._catalog import (
     MigrationModeEnum,
     MigrationStatusEnum,
     MigrationStep,
+    PgClass,
+    PgIndex,
+    PgNamespace,
     PythonAction,
     QueryAction,
     SchemaSnapshot,
@@ -40,6 +43,7 @@ from pgdorm.migrate._exec._ledger import (
 )
 from pgdorm.migrate._exec._schema import MigrationRecord
 from pgdorm.migrate._plan import MigrationPlan
+from pgdorm.query import select
 from pgdorm.runtime import Pool, Transaction
 
 _LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
@@ -54,18 +58,35 @@ __all__ = [
 ]
 
 
-async def _execute_ddl_step(
-    conn: Pool | Transaction, step: MigrationStep, ddl: RustCompiledDdl
+async def _drop_invalid_concurrent_index(
+    conn: Pool | Transaction, schema: str, index_name: str
 ) -> None:
+    """Drop a leftover `INVALID` index before `CREATE INDEX CONCURRENTLY IF NOT EXISTS`."""
+    row = await conn.one_or_none(
+        select(PgIndex)
+        .columns(PgIndex.indisvalid)
+        .join(PgClass, via=PgIndex.indexrelid)
+        .join(PgNamespace)
+        .where((PgNamespace.nspname == schema) & (PgClass.relname == index_name))
+    )
+    if row is not None and not row[0]:
+        await conn._execute_ddl(RustCompiledDdl.drop_index(schema, index_name, concurrently=True))
+
+
+async def _execute_ddl_step(
+    conn: Pool | Transaction, step: MigrationStep, action: DdlAction
+) -> None:
+    if action.concurrent_index is not None:
+        await _drop_invalid_concurrent_index(conn, *action.concurrent_index)
     if step.op_kind != "create_role":
-        await conn._execute_ddl(ddl)
+        await conn._execute_ddl(action.ddl)
         return
     try:
         if isinstance(conn, Transaction):
             async with conn.savepoint():
-                await conn._execute_ddl(ddl)
+                await conn._execute_ddl(action.ddl)
         else:
-            await conn._execute_ddl(ddl)
+            await conn._execute_ddl(action.ddl)
     except PostgresError as exc:
         if exc.sqlstate != _DUPLICATE_OBJECT_SQLSTATE:
             raise
@@ -74,8 +95,8 @@ async def _execute_ddl_step(
 async def execute_step(conn: Pool | Transaction, step: MigrationStep) -> None:
     """Execute one compiler-produced `MigrationStep` (sealed Rust DDL, binary query, or Python)."""
     match step.action:
-        case DdlAction(ddl=d):
-            await _execute_ddl_step(conn, step, d)
+        case DdlAction() as action:
+            await _execute_ddl_step(conn, step, action)
         case QueryAction(query=q):
             await conn._execute_compiled(q)
         case PythonAction(fn=fn, atomic=atomic):
@@ -185,7 +206,7 @@ def enforce_hazards(plan: MigrationPlan, *, allow_destructive: bool, allow_break
 
 async def _record_step_failure(
     pool: Pool,
-    migration_id: int,
+    migration_record_id: int,
     idx: int,
     step: MigrationStep,
     duration_ms: int,
@@ -193,7 +214,7 @@ async def _record_step_failure(
 ) -> None:
     await record_step(
         pool,
-        migration_id=migration_id,
+        migration_record_id=migration_record_id,
         step_index=idx,
         step=step,
         status=MigrationStatusEnum.FAILED,
@@ -208,7 +229,7 @@ async def _run_tx_group(
     *,
     target_schema: str,
     lock_schemas: Sequence[str],
-    migration_id: int,
+    migration_record_id: int,
     group: list[tuple[int, MigrationStep]],
     lock_policy: LockPolicy,
     pre_commit: Callable[[Transaction], Awaitable[None]] | None = None,
@@ -231,7 +252,7 @@ async def _run_tx_group(
                     [step for _, step in group],
                     ddl_lock_key=f"pgdorm_ddl:{target_schema}",
                     lock_schemas=lock_schemas,
-                    ledger=group_ledger_rows(migration_id, group),
+                    ledger=group_ledger_rows(migration_record_id, group),
                     pre_commit=pre_commit,
                 )
         except BaseException as exc:
@@ -244,7 +265,7 @@ async def _run_tx_group(
             failed_idx, failed_step = group[0]
             await _record_step_failure(
                 pool,
-                migration_id,
+                migration_record_id,
                 failed_idx,
                 failed_step,
                 int((time.monotonic() - t0) * 1000),
@@ -263,19 +284,21 @@ async def _run_tx_group(
 async def _run_non_tx_step(
     pool: Pool,
     *,
-    migration_id: int,
+    migration_record_id: int,
     idx: int,
     step: MigrationStep,
     lease_seconds: int = 300,
 ) -> None:
     t0 = time.monotonic()
-    token = ACTIVE_LEASE.set((migration_id, lease_seconds))
+    token = ACTIVE_LEASE.set((migration_record_id, lease_seconds))
     try:
         await execute_step(pool, step)
-        await renew_lease(pool, migration_id=migration_id, lease_seconds=lease_seconds)
+        await renew_lease(
+            pool, migration_record_id=migration_record_id, lease_seconds=lease_seconds
+        )
         await record_step(
             pool,
-            migration_id=migration_id,
+            migration_record_id=migration_record_id,
             step_index=idx,
             step=step,
             status=MigrationStatusEnum.APPLIED,
@@ -284,7 +307,7 @@ async def _run_non_tx_step(
         )
     except BaseException as exc:
         await _record_step_failure(
-            pool, migration_id, idx, step, int((time.monotonic() - t0) * 1000), str(exc)
+            pool, migration_record_id, idx, step, int((time.monotonic() - t0) * 1000), str(exc)
         )
         raise
     finally:
@@ -306,7 +329,7 @@ async def execute_plan(
         plan, allow_destructive=hazards.allow_destructive, allow_breaking=hazards.allow_breaking
     )
     started = time.monotonic()
-    migration_id = await acquire_running(
+    migration_record_id = await acquire_running(
         pool,
         target_schema=scope.target_schema,
         plan=plan,
@@ -341,7 +364,7 @@ async def execute_plan(
                     pool,
                     target_schema=scope.target_schema,
                     lock_schemas=lock_schemas,
-                    migration_id=migration_id,
+                    migration_record_id=migration_record_id,
                     group=group,
                     lock_policy=lock_policy,
                     pre_commit=_verify_pre_commit if verify_in_tx else None,
@@ -350,7 +373,7 @@ async def execute_plan(
                 idx, step = group[0]
                 await _run_non_tx_step(
                     pool,
-                    migration_id=migration_id,
+                    migration_record_id=migration_record_id,
                     idx=idx,
                     step=step,
                     lease_seconds=lock_policy.lease_seconds,
@@ -370,7 +393,7 @@ async def execute_plan(
                 verify_after(live_after)
         rec = await complete_migration(
             pool,
-            migration_id=migration_id,
+            migration_record_id=migration_record_id,
             snapshot=live_after,
             duration_ms=int((time.monotonic() - started) * 1000),
             detail=f"Completed {len(plan.steps)} step(s)",
@@ -378,7 +401,7 @@ async def execute_plan(
     except BaseException as exc:
         await fail_migration(
             pool,
-            migration_id=migration_id,
+            migration_record_id=migration_record_id,
             duration_ms=int((time.monotonic() - started) * 1000),
             error_detail=str(exc),
         )

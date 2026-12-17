@@ -278,7 +278,7 @@ async def check_drift(
     tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
     ignore_tables: frozenset[str] = frozenset(),
 ) -> DriftReport:
-    """Compare last `_pgdorm.migration` canonical snapshot hash against live `pg_catalog` state."""
+    """Compare last `_pgdorm.migration_record` canonical snapshot hash against live `pg_catalog`."""
     require_write_pool(pool)
     phys_tables, phys_roles, phys_exts = unpack_schema_source(tables)
     role_names = tuple(r.name for r in phys_roles)
@@ -358,7 +358,7 @@ async def sync_schema(
     schemas: Sequence[str] | None = None,
     policy: MigrationPolicy = _DEFAULT_POLICY,
 ) -> MigrationRecord | None:
-    """Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` record."""
+    """Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration_record` row."""
     require_write_pool(pool)
     clean_title = validate_migration_title(title)
     phys_tables, phys_roles, phys_exts = unpack_schema_source(tables)
@@ -568,7 +568,7 @@ async def baseline_schema(
     as_of: Migration | None = None,
     ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationRecord:
-    """Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration`."""
+    """Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration_record`."""
     require_write_pool(pool)
     phys_tables, phys_roles, _ = unpack_schema_source(tables)
     clean_title = validate_migration_title(title)
@@ -598,7 +598,7 @@ async def baseline_schema(
     )
     ver = as_of.version if as_of is not None else new_migration_version()
     plan = compile_plan([], schema=target_schema, version=ver, title=clean_title, online=False)
-    migration_id = await acquire_running(
+    migration_record_id = await acquire_running(
         pool,
         target_schema=target_schema,
         plan=plan,
@@ -608,7 +608,7 @@ async def baseline_schema(
     )
     return await complete_migration(
         pool,
-        migration_id=migration_id,
+        migration_record_id=migration_record_id,
         snapshot=live,
         duration_ms=0,
         detail=f"Baselined schema {target_schema!r} at {ver!r}",

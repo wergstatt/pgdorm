@@ -219,11 +219,11 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
     failed = hist[-1]
     assert failed.migration_status_type_id is pgm.MigrationStatus.FAILED
     assert failed.error_detail is not None
-    steps = await pgm.migration_steps(pg_db, migration_id=failed.migration_id)
+    steps = await pgm.migration_steps(pg_db, migration_record_id=failed.migration_record_id)
     assert len(steps) == 2
     assert steps[0].migration_status_type_id is pgm.MigrationStatus.APPLIED
     assert steps[1].migration_status_type_id is pgm.MigrationStatus.FAILED
-    events = await pgm.migration_events(pg_db, migration_id=failed.migration_id)
+    events = await pgm.migration_events(pg_db, migration_record_id=failed.migration_record_id)
     assert any(e.migration_event_type_id is pgm_exec.MigrationEventType.STEP_FAIL for e in events)
 
     m_fixed = pgm.Migration(

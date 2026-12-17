@@ -284,6 +284,7 @@ class UnsafeMigrationError(MigrationError):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DdlAction:
     ddl: RustCompiledDdl
+    concurrent_index: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

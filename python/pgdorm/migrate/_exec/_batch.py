@@ -159,7 +159,7 @@ def _elapsed_ms() -> Expr[int]:
 
 
 def group_ledger_rows(
-    migration_id: int, group: Sequence[tuple[int, MigrationStep]]
+    migration_record_id: int, group: Sequence[tuple[int, MigrationStep]]
 ) -> tuple[InsertFromSelect[MigrationStepRecord] | InsertFromSelect[MigrationEventRecord], ...]:
     """Step rows and STEP_OK events that commit atomically with the group's DDL."""
     rows: list[InsertFromSelect[MigrationStepRecord] | InsertFromSelect[MigrationEventRecord]] = []
@@ -167,7 +167,7 @@ def group_ledger_rows(
         rows.append(
             insert(MigrationStepRecord).from_select(
                 select_expr(
-                    lit(migration_id),
+                    lit(migration_record_id),
                     lit(idx),
                     lit(step.op_kind),
                     lit(step.target_table, "text"),
@@ -179,7 +179,7 @@ def group_ledger_rows(
                     _elapsed_ms(),
                 ),
                 columns=[
-                    MigrationStepRecord.migration_id,
+                    MigrationStepRecord.migration_record_id,
                     MigrationStepRecord.step_index,
                     MigrationStepRecord.op_kind,
                     MigrationStepRecord.target_table,
@@ -195,14 +195,14 @@ def group_ledger_rows(
         rows.append(
             insert(MigrationEventRecord).from_select(
                 select_expr(
-                    lit(migration_id),
+                    lit(migration_record_id),
                     lit(MigrationEventType(MigrationEventTypeEnum.STEP_OK)),
                     lit(idx),
                     _elapsed_ms(),
                     lit(step.description, "text"),
                 ),
                 columns=[
-                    MigrationEventRecord.migration_id,
+                    MigrationEventRecord.migration_record_id,
                     MigrationEventRecord.migration_event_type_id,
                     MigrationEventRecord.step_index,
                     MigrationEventRecord.duration_ms,

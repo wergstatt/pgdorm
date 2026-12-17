@@ -407,7 +407,7 @@ async def pg_db(pg_info: PgContainerInfo, admin_pool: pg.Pool) -> AsyncIterator[
                 .join(pgm.PgNamespace)
                 .where(
                     (pgm.PgNamespace.nspname == pgm_catalog.PGDORM_SCHEMA)
-                    & (pgm.PgClass.relname == "migration")
+                    & (pgm.PgClass.relname == "migration_record")
                 )
             )
             if ledger_rows:

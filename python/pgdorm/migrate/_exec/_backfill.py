@@ -128,7 +128,7 @@ async def _run_batches[T: Table](
         total_updated += updated
         batches_run += 1
         if (lease := ACTIVE_LEASE.get()) is not None:
-            await renew_lease(pool, migration_id=lease[0], lease_seconds=lease[1])
+            await renew_lease(pool, migration_record_id=lease[0], lease_seconds=lease[1])
         if max_batches is not None and batches_run >= max_batches:
             return total_updated
 
