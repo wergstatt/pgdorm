@@ -31,6 +31,7 @@ from repo_lint_rules import (
     check_no_compile_value_error,
     check_no_internal_typed_dict,
     check_no_json_table_columns,
+    check_non_narrowing_assert,
     check_raw_sql_ast,
     check_redundant_asyncio_mark,
     check_str_subscript,
@@ -79,6 +80,8 @@ def _walk_node_rules(tree: ast.AST, rel: str, out: list[LintIssue]) -> None:
             check_str_subscript(node, rel, out)
         elif isinstance(node, ast.If):
             check_type_checking_guard(node, rel, out)
+        elif isinstance(node, ast.Assert):
+            check_non_narrowing_assert(node, rel, out)
 
 
 def lint_file_issues(

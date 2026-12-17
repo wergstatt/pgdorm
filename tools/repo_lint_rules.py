@@ -843,3 +843,42 @@ def check_no_compile_value_error(tree: ast.AST, rel: str, out: list[LintIssue]) 
                     ),
                 )
             )
+
+
+def _is_narrowing_predicate(expr: ast.expr) -> bool:
+    if isinstance(expr, ast.BoolOp):
+        return all(_is_narrowing_predicate(v) for v in expr.values)
+    if isinstance(expr, ast.Compare):
+        return (
+            len(expr.ops) == 1
+            and isinstance(expr.ops[0], (ast.Is, ast.IsNot))
+            and len(expr.comparators) == 1
+            and isinstance(expr.comparators[0], ast.Constant)
+            and expr.comparators[0].value is None
+        )
+    if isinstance(expr, ast.Call):
+        return (
+            isinstance(expr.func, ast.Name)
+            and expr.func.id in {"isinstance", "issubclass"}
+            and len(expr.args) == 2
+            and not expr.keywords
+        )
+    return False
+
+
+def check_non_narrowing_assert(node: ast.Assert, rel: str, out: list[LintIssue]) -> None:
+    if not rel.startswith("python/pgdorm/"):
+        return
+    if not _is_narrowing_predicate(node.test):
+        out.append(
+            LintIssue(
+                rule="non-narrowing-assert",
+                path=rel,
+                line=node.lineno,
+                message=(
+                    "non-narrowing `assert` in python/pgdorm/ is stripped under `python -O`; "
+                    "only `is None`/`is not None`, `isinstance(...)`, `issubclass(...)` "
+                    "narrowing asserts are allowed (use an explicit `if ...: raise ...`)"
+                ),
+            )
+        )

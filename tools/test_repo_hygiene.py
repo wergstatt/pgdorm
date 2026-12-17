@@ -260,6 +260,41 @@ def test_repo_lint_consolidated_rules(tmp_path: Path) -> None:
     assert report.errors_for("typing-casts-cap")
 
 
+def test_non_narrowing_assert_rule_in_pkg(tmp_path: Path) -> None:
+    pkg_dir = tmp_path / "python" / "pgdorm" / "runtime"
+    pkg_dir.mkdir(parents=True)
+
+    ok_file = pkg_dir / "_ok_narrow.py"
+    ok_file.write_text(
+        "def f(x: object, cls: type[object]) -> None:\n"
+        "    assert x is not None\n"
+        "    assert x is None or isinstance(x, int)\n"
+        "    assert isinstance(x, (int, str)) and issubclass(cls, object)\n",
+        encoding="utf-8",
+    )
+    assert lint_file(ok_file, root=tmp_path) == []
+
+    bad_file = pkg_dir / "_bad_asserts.py"
+    bad_file.write_text(
+        "def g(x: int, flag: bool, rows: list[int]) -> None:\n"
+        "    assert rows == []\n"
+        "    assert x != 0\n"
+        "    assert flag is True\n"
+        "    assert flag is False\n"
+        "    assert flag\n",
+        encoding="utf-8",
+    )
+    issues, _ = lint_file_issues(bad_file, root=tmp_path)
+    assert len(issues) == 5
+    assert {i.rule for i in issues} == {"non-narrowing-assert"}
+
+    # Tests outside python/pgdorm/ remain free to use pytest value assertions.
+    test_file = tmp_path / "tests" / "unit" / "test_ok.py"
+    test_file.parent.mkdir(parents=True)
+    test_file.write_text("def test_v() -> None:\n    assert 1 == 1\n", encoding="utf-8")
+    assert lint_file(test_file, root=tmp_path) == []
+
+
 def test_load_budget_rejects_cognitive_complexity_grandfathering(tmp_path: Path) -> None:
     bad_budget = tmp_path / "budget.toml"
     bad_budget.write_text(

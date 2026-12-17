@@ -61,6 +61,34 @@ def test_assert_compiles_metadata_and_mismatch() -> None:
 
     with pytest.raises(AssertionError, match="Compiled SQL mismatch"):
         assert_compiles(stmt, "SELECT 1")
+    with pytest.raises(AssertionError, match="param_types mismatch"):
+        assert_compiles(stmt, expected_sql, param_types=("TEXT",), search_path="security")
+    with pytest.raises(AssertionError, match="cacheable mismatch"):
+        assert_compiles(stmt, expected_sql, cacheable=False, search_path="security")
+    with pytest.raises(AssertionError, match="requires_pg19 mismatch"):
+        assert_compiles(stmt, expected_sql, requires_pg19=True, search_path="security")
+
+    # Verify assert_compiles stays active under `python -O` (no stripped runtime asserts).
+    opt_check = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            "-c",
+            "import pgdorm as pg\n"
+            "from pgdorm.testing import assert_compiles\n"
+            "q = pg.select_expr(pg.lit(1))\n"
+            "try:\n"
+            "    assert_compiles(q, 'SELECT 2')\n"
+            "except AssertionError:\n"
+            "    pass\n"
+            "else:\n"
+            "    raise SystemExit('assert_compiles did not fail under -O')\n",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert opt_check.returncode == 0, opt_check.stderr
 
 
 def test_syrupy_extension_and_readme_checks(tmp_path: Path) -> None:
