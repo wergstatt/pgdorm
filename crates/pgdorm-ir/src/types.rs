@@ -381,16 +381,47 @@ pub fn validate_sql_ident_path(raw: &str) -> bool {
     (1..=2).contains(&parts.len()) && parts.into_iter().all(is_valid_ident_segment)
 }
 
-fn is_valid_typmod(mod_str: &str) -> bool {
+fn is_valid_typmod_token(tok: &str, numeric_only: bool) -> bool {
+    if tok.is_empty() {
+        return false;
+    }
+    if tok.bytes().all(|b| b.is_ascii_digit()) {
+        return true;
+    }
+    if numeric_only {
+        return false;
+    }
+    let mut bytes = tok.bytes();
+    matches!(bytes.next(), Some(b) if b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn is_numeric_only_typmod_base(base: &str) -> bool {
+    matches!(
+        base.to_ascii_lowercase().as_str(),
+        "numeric"
+            | "decimal"
+            | "varchar"
+            | "char"
+            | "character"
+            | "character varying"
+            | "bit"
+            | "bit varying"
+            | "time"
+            | "timestamp"
+    )
+}
+
+fn is_valid_typmod(mod_str: &str, numeric_only: bool) -> bool {
     let mut count = 0usize;
     for part in mod_str.split(',') {
-        let p = part.trim();
-        if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
+        if !is_valid_typmod_token(part.trim(), numeric_only) {
             return false;
         }
         count += 1;
     }
-    (1..=2).contains(&count)
+    let max_args = if numeric_only { 2 } else { 4 };
+    (1..=max_args).contains(&count)
 }
 
 /// Strictly validate a custom PostgreSQL type specification (preventing DDL/CAST SQL injection).
@@ -415,10 +446,14 @@ pub fn validate_custom_pg_type(raw: &str) -> Result<(), crate::IrError> {
         });
     let target = tz_stripped.unwrap_or(s);
     let base = match target.split_once('(') {
-        Some((b, rest)) => match rest.strip_suffix(')') {
-            Some(m) if is_valid_typmod(m) => b.trim_end(),
-            _ => return Err(err()),
-        },
+        Some((b, rest)) => {
+            let trimmed_base = b.trim_end();
+            let numeric_only = is_numeric_only_typmod_base(trimmed_base);
+            match rest.strip_suffix(')') {
+                Some(m) if is_valid_typmod(m, numeric_only) => trimmed_base,
+                _ => return Err(err()),
+            }
+        }
         None => target,
     };
     let ok = if tz_stripped.is_some() {

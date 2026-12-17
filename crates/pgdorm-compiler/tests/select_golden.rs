@@ -21,6 +21,7 @@ fn base_select(table: &str) -> SelectStmt {
         table_alias: None,
         is_cte_ref: false,
         unnest_from: None,
+        from_source: None,
         items: vec![
             SelectItem::Column(SelectColumn {
                 table: Some(table.into()),
@@ -183,6 +184,7 @@ fn golden_select_rollup_windows() {
         table_alias: None,
         is_cte_ref: false,
         unnest_from: None,
+        from_source: None,
         items: vec![
             SelectItem::Column(SelectColumn {
                 table: Some("charge".into()),
@@ -272,6 +274,7 @@ fn golden_set_op_recursive_cte_lateral_nested_and_explain() {
         main: QueryAst::Select(Box::new(SelectStmt {
             is_cte_ref: true,
             unnest_from: None,
+            from_source: None,
             table: "tree".into(),
             schema: None,
             ..s1
@@ -296,4 +299,169 @@ fn golden_set_op_recursive_cte_lateral_nested_and_explain() {
     assert!(validate_func_name("a.b.c").is_err());
     assert!(validate_func_name("1bad").is_err());
     assert!(validate_func_name("").is_err());
+}
+
+#[test]
+fn compiles_jsonb_custom_ops_and_custom_casts() -> Result<(), Box<dyn std::error::Error>> {
+    use pgdorm_compiler::{compile_ddl_expr, CompileError};
+
+    let l2 = BinOp::custom("<->")?;
+    let cos = BinOp::custom("<=>")?;
+    assert_eq!(l2.as_sql(), "<->");
+    assert_eq!(cos.as_sql(), "<=>");
+    assert_eq!(l2.precedence(), 6);
+    for bad in ["", "--", "/*", "*/", "+-", "=; DROP TABLE x", "AND", " = "] {
+        assert!(matches!(
+            BinOp::custom(bad),
+            Err(CompileError::InvalidOperator { .. })
+        ));
+    }
+
+    let col = |name: &str| Expr::Column {
+        table: None,
+        name: name.into(),
+    };
+    let txt = |s: &str| Expr::Param {
+        value: Value::Text(s.into()),
+        pg_type: PgType::Text,
+    };
+    let txt_arr = |s: &str| Expr::Param {
+        value: Value::Array(PgType::Text, vec![Value::Text(s.into())]),
+        pg_type: PgType::Array(Box::new(PgType::Text)),
+    };
+    let bin = |l: Expr, op: BinOp, r: Expr| Expr::Binary {
+        left: Box::new(l),
+        op,
+        right: Box::new(r),
+    };
+
+    let json_chain = bin(
+        bin(
+            bin(col("meta"), BinOp::JsonGet, txt("address")),
+            BinOp::JsonGetText,
+            txt("city"),
+        ),
+        BinOp::Eq,
+        txt("Berlin"),
+    );
+    let has_keys = bin(
+        bin(col("meta"), BinOp::JsonHasKey, txt("tier")),
+        BinOp::And,
+        bin(
+            bin(col("meta"), BinOp::JsonHasAnyKey, txt_arr("a")),
+            BinOp::And,
+            bin(col("meta"), BinOp::JsonHasAllKeys, txt_arr("b")),
+        ),
+    );
+    let dist_expr = bin(
+        col("embedding"),
+        l2,
+        Expr::Cast {
+            expr: Box::new(txt("[0.1,0.2]")),
+            pg_type: PgType::Custom("vector(8)".into()),
+        },
+    );
+    let geo_cast = Expr::Cast {
+        expr: Box::new(col("area_wkt")),
+        pg_type: PgType::Custom("geometry(Polygon, 4326)".into()),
+    };
+    assert_eq!(
+        compile_ddl_expr(&geo_cast)?,
+        "cast(area_wkt AS geometry(Polygon, 4326))"
+    );
+    assert_eq!(compile_ddl_expr(&bin(col("a"), cos, col("b")))?, "a <=> b");
+
+    let sel = SelectStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        items: vec![
+            SelectItem::Expr {
+                expr: dist_expr.clone(),
+                alias: Some("dist".into()),
+            },
+            SelectItem::Expr {
+                expr: geo_cast,
+                alias: Some("geom".into()),
+            },
+        ],
+        filter: Some(bin(json_chain, BinOp::And, has_keys)),
+        order_by: vec![OrderBy {
+            table: None,
+            column: String::new(),
+            descending: false,
+            nulls_first: false,
+            nulls_last: false,
+            expr: Some(dist_expr),
+        }],
+        limit: Some(5),
+        ..base_select("room")
+    };
+    let compiled = compile_select(&sel);
+    insta::assert_snapshot!("select_jsonb_custom_ops_and_casts", compiled.sql);
+    Ok(())
+}
+
+#[test]
+fn compiles_from_function_source_and_collects_referenced_functions(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use pgdorm_compiler::{query_referenced_functions, FromSource, FuncExpr, FuncName};
+
+    let from_fn_stmt = SelectStmt {
+        schema: None,
+        table: String::new(),
+        table_alias: None,
+        is_cte_ref: false,
+        unnest_from: None,
+        from_source: Some(FromSource::Function {
+            func: FuncExpr {
+                name: FuncName::parse("generate_series")?,
+                args: vec![
+                    Expr::Param {
+                        value: Value::Int4(1),
+                        pg_type: PgType::Int4,
+                    },
+                    Expr::Param {
+                        value: Value::Int4(5),
+                        pg_type: PgType::Int4,
+                    },
+                ],
+                distinct: false,
+                order_by: vec![],
+                within_group: vec![],
+                filter: None,
+                over: None,
+            },
+            alias: "g".into(),
+        }),
+        items: vec![SelectItem::Column(SelectColumn {
+            table: None,
+            name: "g".into(),
+        })],
+        joins: vec![],
+        filter: Some(Expr::Binary {
+            left: Box::new(Expr::Column {
+                table: None,
+                name: "g".into(),
+            }),
+            op: BinOp::Gt,
+            right: Box::new(Expr::Param {
+                value: Value::Int4(2),
+                pg_type: PgType::Int4,
+            }),
+        }),
+        group_by: vec![],
+        having: None,
+        order_by: vec![],
+        limit: None,
+        offset: None,
+        for_lock: None,
+        tag: None,
+    };
+    let compiled_fn = compile_select(&from_fn_stmt);
+    insta::assert_snapshot!("select_from_function_source", compiled_fn.sql);
+    assert_eq!(
+        query_referenced_functions(&QueryAst::Select(Box::new(from_fn_stmt))),
+        vec!["generate_series"]
+    );
+    Ok(())
 }

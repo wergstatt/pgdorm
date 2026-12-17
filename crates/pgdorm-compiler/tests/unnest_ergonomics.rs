@@ -44,6 +44,7 @@ fn emits_unnest_from_offset_and_returning_expr() {
                 vec![Value::Text("a".into()), Value::Text("b".into())],
             ],
         }),
+        from_source: None,
         items: vec![
             SelectItem::Column(SelectColumn {
                 table: Some("u".into()),

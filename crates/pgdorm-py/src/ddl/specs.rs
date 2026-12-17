@@ -10,6 +10,10 @@ use pgdorm_ir::{
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+use crate::schema::{
+    parse_exclude_constraint, parse_index_method, validate_storage_params, PyExcludeIrSpec,
+};
+
 #[derive(FromPyObject)]
 pub(crate) struct PyDdlColSpec {
     pub(crate) name: String,
@@ -34,6 +38,8 @@ pub(crate) struct PyDdlFkSpec {
     pub(crate) deferrable: bool,
     pub(crate) initially_deferred: bool,
     pub(crate) enforced: bool,
+    #[pyo3(default)]
+    pub(crate) period: bool,
 }
 
 #[derive(FromPyObject)]
@@ -72,6 +78,8 @@ pub(crate) struct PyCreateTableSpec {
     pub(crate) pk_columns: Vec<String>,
     pub(crate) uniques: Vec<PyDdlUniqueSpec>,
     pub(crate) temporals: Vec<PyDdlTemporalSpec>,
+    #[pyo3(default)]
+    pub(crate) excludes: Vec<PyExcludeIrSpec>,
     pub(crate) fks: Vec<PyDdlFkSpec>,
     pub(crate) checks: Vec<PyDdlCheckSpec>,
     pub(crate) partition_by: Option<PyDdlPartitionSpec>,
@@ -99,6 +107,8 @@ pub(crate) struct PyCreateIndexSpec {
     pub(crate) opclass: Option<String>,
     #[pyo3(default)]
     pub(crate) exprs: Vec<Option<String>>,
+    #[pyo3(default)]
+    pub(crate) storage_params: Vec<(String, String)>,
 }
 
 impl From<PyDdlColSpec> for DdlColumn {
@@ -135,11 +145,17 @@ impl TryFrom<PyDdlFkSpec> for DdlFk {
             deferrable: s.deferrable,
             initially_deferred: s.initially_deferred,
             enforced: s.enforced,
+            period: s.period,
         })
     }
 }
 
 pub(crate) fn build_create_table(spec: PyCreateTableSpec) -> PyResult<DdlStmt> {
+    let excludes = spec
+        .excludes
+        .into_iter()
+        .map(parse_exclude_constraint)
+        .collect::<PyResult<Vec<_>>>()?;
     let fks = spec
         .fks
         .into_iter()
@@ -164,6 +180,7 @@ pub(crate) fn build_create_table(spec: PyCreateTableSpec) -> PyResult<DdlStmt> {
             .into_iter()
             .map(|t| (t.name, t.columns, t.range_column, t.is_primary_key))
             .collect(),
+        excludes,
         fks,
         checks: spec
             .checks
@@ -351,12 +368,9 @@ pub(crate) fn parse_partition_spec(
 
 pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<String> {
     validate_opclass(spec.opclass.as_deref())?;
+    validate_storage_params(&spec.storage_params)?;
     let orders = parse_index_orders(&spec.column_orders.unwrap_or_default())?;
-    let method = spec
-        .using
-        .as_deref()
-        .and_then(pgdorm_ir::IndexMethod::parse)
-        .unwrap_or(pgdorm_ir::IndexMethod::Btree);
+    let method = parse_index_method(spec.using.as_deref())?;
     Ok(format_create_index_sql(&CreateIndexSqlSpec {
         unique: spec.unique,
         nulls_not_distinct: spec.nulls_not_distinct,
@@ -367,9 +381,10 @@ pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<Stri
         cols: &spec.columns,
         column_orders: &orders,
         where_sql: spec.where_sql.as_deref(),
-        method,
+        method: &method,
         opclass: spec.opclass.as_deref(),
         exprs: &spec.exprs,
+        storage_params: &spec.storage_params,
     }))
 }
 

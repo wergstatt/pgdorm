@@ -35,6 +35,7 @@ fn test_fk(
         deferrable: false,
         initially_deferred: false,
         enforced: true,
+        period: false,
     }
 }
 
@@ -73,8 +74,10 @@ fn auto_index_fk_skips_pk_leftmost_prefix_and_indexes_others() {
         unique_constraints: vec![],
         indexes: vec![],
         temporal_constraints: vec![],
+        excludes: vec![],
         checks: vec![],
         partition_by: None,
+        external_partition: false,
         temp_mode: None,
         unlogged: false,
     };
@@ -140,8 +143,10 @@ fn auto_index_fk_skips_table_unique_leftmost_prefix() {
         pk_order: vec![],
         indexes: vec![],
         temporal_constraints: vec![],
+        excludes: vec![],
         checks: vec![],
         partition_by: None,
+        external_partition: false,
         temp_mode: None,
         unlogged: false,
     };
@@ -330,10 +335,14 @@ fn parses_and_formats_index_and_partition_enums() {
         ("brin", IndexMethod::Brin),
         ("hash", IndexMethod::Hash),
     ] {
-        assert_eq!(IndexMethod::parse(raw), Some(expected));
+        assert_eq!(IndexMethod::parse(raw), Ok(expected.clone()));
         assert_eq!(expected.as_sql(), raw.to_ascii_lowercase());
     }
-    assert_eq!(IndexMethod::parse("spgist"), None);
+    assert_eq!(
+        IndexMethod::parse("spgist"),
+        Ok(IndexMethod::Custom("spgist".to_owned()))
+    );
+    assert_eq!(IndexMethod::Custom("hnsw".to_owned()).as_sql(), "hnsw");
 
     for (raw, expected, sql) in [
         ("", IndexColumnOrder::Asc, ""),
@@ -446,10 +455,13 @@ fn resolved_indexes_handles_pk_order_nullable_fk_unique_col_and_explicit_indexes
             method: IndexMethod::Btree,
             opclass: None,
             exprs: vec![],
+            storage_params: vec![],
         }],
         temporal_constraints: vec![],
+        excludes: vec![],
         checks: vec![],
         partition_by: None,
+        external_partition: false,
         temp_mode: None,
         unlogged: false,
     };
@@ -463,4 +475,264 @@ fn resolved_indexes_handles_pk_order_nullable_fk_unique_col_and_explicit_indexes
         indexes[1].where_sql.as_deref(),
         Some("parent_id IS NOT NULL")
     );
+}
+
+#[test]
+fn validates_custom_index_methods_and_storage_params() {
+    use pgdorm_ir::{format_storage_param_value, is_valid_plain_pg_ident, validate_storage_param};
+
+    for ok_am in ["hnsw", "ivfflat", "spgist", "bm25", "_custom_am1"] {
+        assert_eq!(
+            ok_am.parse::<IndexMethod>(),
+            Ok(IndexMethod::Custom(ok_am.to_owned()))
+        );
+        assert!(is_valid_plain_pg_ident(ok_am));
+    }
+    for bad_am in [
+        "",
+        "123am",
+        "HNSW",
+        "hnsw; DROP TABLE x",
+        "\"hnsw\"",
+        "a b",
+        "hnsw-1",
+        &"a".repeat(64),
+    ] {
+        assert!(matches!(
+            IndexMethod::parse(bad_am),
+            Err(IrError::InvalidIndexMethod { .. })
+        ));
+    }
+
+    for (k, v, expected) in [
+        ("m", "16", "16"),
+        ("ef_construction", "64", "64"),
+        ("offset", "-5", "-5"),
+        ("ratio", "0.75", "0.75"),
+        ("fastupdate", "OFF", "off"),
+        ("autosummarize", "true", "true"),
+        ("buffering", "auto", "'auto'"),
+        ("buffering", "'auto'", "'auto'"),
+        ("note", "'it''s ok'", "'it''s ok'"),
+    ] {
+        assert_eq!(validate_storage_param(k, v).as_deref(), Ok(expected));
+    }
+    for (k, v) in [
+        ("", "16"),
+        ("1bad", "16"),
+        ("BadKey", "16"),
+        ("m; DROP TABLE x", "16"),
+        ("m k", "16"),
+        ("m", ""),
+        ("m", "16\0"),
+        ("m", "16); DROP TABLE x; --"),
+        ("m", "'a'; DROP TABLE x"),
+        ("m", "'unterminated"),
+        ("m", "'bad'quote'"),
+        ("m", "foo bar"),
+        ("m", "1.2.3"),
+        ("m", "-"),
+        ("m", "'a\0b'"),
+    ] {
+        assert!(matches!(
+            validate_storage_param(k, v),
+            Err(IrError::InvalidStorageParam { .. })
+        ));
+    }
+    assert!(format_storage_param_value("m", "16; DROP TABLE x").is_err());
+}
+
+#[test]
+fn validates_pg_operators_excludes_and_comma_typmods() {
+    use pgdorm_ir::{validate_custom_pg_type, validate_pg_operator, ExcludeConstraintDef};
+
+    for ok_op in [
+        "=", "<>", "+", "-", "<->", "<=>", "<#>", "<+>", "<~>", "<%>", "&&", "@>", "<@", "-|-",
+        "?", "?|", "?&", "->", "->>", "#>>", "~*", "!-", "@+",
+    ] {
+        assert!(validate_pg_operator(ok_op).is_ok());
+    }
+    for bad_op in [
+        "",
+        "--",
+        "a--b",
+        "/*",
+        "*/",
+        "= ",
+        " =",
+        "AND",
+        "=; DROP TABLE x",
+        "'",
+        "\"",
+        "+-",
+        "*+",
+        "=-",
+        "<+-",
+        ">-",
+        &"+".repeat(64),
+    ] {
+        assert!(matches!(
+            validate_pg_operator(bad_op),
+            Err(IrError::InvalidOperator { .. })
+        ));
+    }
+
+    let valid_ex = ExcludeConstraintDef {
+        name: "ex_booking_room".into(),
+        using: IndexMethod::Gist,
+        elements: vec![
+            ("room_id".into(), "=".into()),
+            ("during".into(), "&&".into()),
+        ],
+        where_sql: Some("active IS TRUE".into()),
+    };
+    assert!(valid_ex.validate().is_ok());
+    assert!(matches!(
+        ExcludeConstraintDef {
+            name: "ex_empty".into(),
+            using: IndexMethod::Gist,
+            elements: vec![],
+            where_sql: None,
+        }
+        .validate(),
+        Err(IrError::InvalidExcludeConstraint { .. })
+    ));
+    assert!(matches!(
+        ExcludeConstraintDef {
+            name: "ex_blank".into(),
+            using: IndexMethod::Gist,
+            elements: vec![("   ".into(), "=".into())],
+            where_sql: None,
+        }
+        .validate(),
+        Err(IrError::InvalidExcludeConstraint { .. })
+    ));
+    assert!(matches!(
+        ExcludeConstraintDef {
+            name: "ex_bad_op".into(),
+            using: IndexMethod::Gist,
+            elements: vec![("room_id".into(), "=; DROP TABLE x".into())],
+            where_sql: None,
+        }
+        .validate(),
+        Err(IrError::InvalidOperator { .. })
+    ));
+
+    for ok_ty in [
+        "geometry(Polygon, 4326)",
+        "geography(Point, 4326)",
+        "public.geometry(MultiPolygonZ, 4326)[]",
+        "vector(1536)",
+        "halfvec(768)",
+    ] {
+        assert!(validate_custom_pg_type(ok_ty).is_ok());
+    }
+    for bad_ty in [
+        "geometry()",
+        "geometry(Polygon, )",
+        "geometry(123bad, 4326)",
+        "geometry('Polygon', 4326)",
+        "geometry(Polygon; DROP TABLE x)",
+        "geometry(Polygon, 4326); DROP TABLE x",
+        "geometry(a, b, c, d, e)",
+    ] {
+        assert!(validate_custom_pg_type(bad_ty).is_err());
+    }
+}
+
+#[test]
+fn period_fk_auto_generates_gist_index_and_deduplicates_against_temporal_and_gist_indexes() {
+    use pgdorm_ir::{RangeSubType, TemporalConstraint};
+
+    let mut period_fk = test_fk(
+        &["room_id", "during"],
+        "room_slot",
+        &["room_id", "during"],
+        ReferentialAction::NoAction,
+    );
+    period_fk.period = true;
+
+    // B-tree PK does NOT satisfy a temporal PERIOD FK: auto-generates GiST index.
+    let base_table = TableDef {
+        schema: Some("dorm".into()),
+        name: "stay".into(),
+        columns: vec![
+            test_col("room_id", PgType::Int8, true, false),
+            test_col("during", PgType::Range(RangeSubType::Date), true, false),
+        ],
+        pk_order: vec![],
+        foreign_keys: vec![period_fk.clone(), period_fk.clone()],
+        unique_constraints: vec![],
+        indexes: vec![],
+        temporal_constraints: vec![],
+        excludes: vec![],
+        checks: vec![],
+        partition_by: None,
+        external_partition: false,
+        temp_mode: None,
+        unlogged: false,
+    };
+    let resolved = base_table.resolved_indexes();
+    assert_eq!(resolved.len(), 1);
+    assert_eq!(resolved[0].method, IndexMethod::Gist);
+    assert_eq!(
+        resolved[0].name,
+        auto_ix_ident(
+            "stay",
+            &["room_id", "during"],
+            &[],
+            false,
+            None,
+            Some("gist"),
+            None,
+        )
+    );
+
+    // TemporalPrimaryKey (or TemporalUnique) creates a GiST index -> deduplicated!
+    let mut with_temporal_pk = base_table.clone();
+    with_temporal_pk
+        .temporal_constraints
+        .push(TemporalConstraint {
+            name: None,
+            columns: vec!["room_id".into()],
+            range_column: "during".into(),
+            is_primary_key: true,
+        });
+    assert!(with_temporal_pk.resolved_indexes().is_empty());
+
+    // Explicit non-partial GiST index -> deduplicated!
+    let mut with_gist_idx = base_table.clone();
+    with_gist_idx.indexes.push(IndexDef {
+        name: "ix_stay_room_during_gist".into(),
+        columns: vec!["room_id".into(), "during".into()],
+        column_orders: vec![],
+        unique: false,
+        nulls_not_distinct: false,
+        where_sql: None,
+        method: IndexMethod::Gist,
+        opclass: None,
+        exprs: vec![],
+        storage_params: vec![],
+    });
+    assert_eq!(with_gist_idx.resolved_indexes().len(), 1);
+    assert_eq!(
+        with_gist_idx.resolved_indexes()[0].name,
+        "ix_stay_room_during_gist"
+    );
+
+    // Partial GiST index does NOT suppress the auto-generated GiST FK index.
+    let mut with_partial_gist = base_table;
+    with_partial_gist.indexes.push(IndexDef {
+        name: "ix_stay_partial_gist".into(),
+        columns: vec!["room_id".into(), "during".into()],
+        column_orders: vec![],
+        unique: false,
+        nulls_not_distinct: false,
+        where_sql: Some("room_id > 0".into()),
+        method: IndexMethod::Gist,
+        opclass: None,
+        exprs: vec![],
+        storage_params: vec![],
+    });
+    assert_eq!(with_partial_gist.resolved_indexes().len(), 2);
 }

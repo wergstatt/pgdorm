@@ -3,7 +3,8 @@
 use pgdorm_ir::Value;
 
 use crate::ast::{
-    Expr, GroupByItem, JoinClause, JoinCondition, JoinKind, SelectColumn, SelectItem, UnnestTable,
+    Expr, FromSource, GroupByItem, JoinClause, JoinCondition, JoinKind, SelectColumn, SelectItem,
+    UnnestTable,
 };
 use crate::compose::write_query_ast;
 use crate::ddl::{qualify_table, quote_ident};
@@ -122,6 +123,16 @@ pub(crate) fn write_group_by_clause(
             w.push_str(")");
         }
     });
+}
+
+pub(crate) fn write_from_source(w: &mut SqlWriter, src: &FromSource) {
+    match src {
+        FromSource::Function { func, alias } => {
+            w.write_func_expr(func, true);
+            w.push_str(" AS ");
+            w.push_str(&quote_ident(alias));
+        }
+    }
 }
 
 pub(crate) fn write_unnest_table(w: &mut SqlWriter, u: &UnnestTable) {

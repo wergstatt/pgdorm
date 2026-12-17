@@ -8,7 +8,7 @@ pub(crate) mod specs;
 
 use std::sync::Arc;
 
-use crate::convert::{extract_pg_type, py_to_value};
+use crate::convert::{extract_pg_type, py_to_value, value_to_py};
 use crate::expr::PyExpr;
 use crate::schema::{parse_table_def, PyTableIrSpec};
 use compose::{
@@ -28,10 +28,10 @@ use pgdorm_compiler::{
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyDict, PyList, PyTuple};
 use specs::{
-    parse_row_lock, PyCteDefSpec, PyInsertFromSelectSpec, PyInsertManySpec, PyInsertSpec,
-    PyMergeSpec, PyOrderBySpec, PyReturningSpec, PySelectSpec, PyUpdateSpec,
+    parse_from_func, parse_row_lock, PyCteDefSpec, PyInsertFromSelectSpec, PyInsertManySpec,
+    PyInsertSpec, PyMergeSpec, PyOrderBySpec, PyReturningSpec, PySelectSpec, PyUpdateSpec,
 };
 
 #[pyclass(name = "RustCompiledQuery", frozen, from_py_object)]
@@ -82,6 +82,15 @@ impl PyCompiledQuery {
     }
 
     #[getter]
+    fn params<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        let mut py_vals = Vec::with_capacity(self.inner.params.len());
+        for val in &self.inner.params {
+            py_vals.push(value_to_py(py, val.clone())?);
+        }
+        PyTuple::new(py, py_vals)
+    }
+
+    #[getter]
     fn cacheable(&self) -> bool {
         self.inner.is_safe_to_cache_prepared
     }
@@ -126,6 +135,7 @@ impl PyCompiledQuery {
             table_alias: spec.table_alias,
             is_cte_ref: spec.is_cte_ref,
             unnest_from: spec.unnest_from.map(parse_unnest_table).transpose()?,
+            from_source: parse_from_func(spec.from_func)?,
             items,
             joins: parse_join_clauses(spec.joins)?,
             filter: spec.filter.map(|e| e.inner),

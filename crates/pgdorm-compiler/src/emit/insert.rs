@@ -231,6 +231,7 @@ mod insert_tests {
             table_alias: None,
             is_cte_ref: false,
             unnest_from: None,
+            from_source: None,
             items: vec![
                 SelectItem::Column(SelectColumn {
                     table: None,

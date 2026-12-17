@@ -38,7 +38,7 @@ impl SqlWriter {
                 self.sql.push_str(".*");
             }
             Expr::Binary { left, op, right } => {
-                self.write_binary_expr(left, *op, right, parent_prec, qualify_tables);
+                self.write_binary_expr(left, op, right, parent_prec, qualify_tables);
             }
             Expr::EqAny {
                 expr: e,
@@ -333,7 +333,7 @@ impl SqlWriter {
     fn write_binary_expr(
         &mut self,
         left: &Expr,
-        op: BinOp,
+        op: &BinOp,
         right: &Expr,
         parent_prec: u8,
         qualify_tables: bool,
@@ -373,7 +373,7 @@ impl SqlWriter {
         self.sql.push_str(" END");
     }
 
-    fn write_func_expr(&mut self, func: &FuncExpr, qualify_tables: bool) {
+    pub(crate) fn write_func_expr(&mut self, func: &FuncExpr, qualify_tables: bool) {
         let q = if qualify_tables {
             OrderQualify::Table
         } else {

@@ -22,4 +22,7 @@ pub enum CompileError {
 
     #[error("LOCK TABLE requires at least one table")]
     EmptyLockTables,
+
+    #[error("invalid PostgreSQL operator: {raw:?}")]
+    InvalidOperator { raw: String },
 }

@@ -24,7 +24,9 @@ pub use insert::{compile_type_table_prune, compile_type_table_seed};
 pub(crate) use insert::{write_insert, write_insert_many, write_insert_value};
 pub use json_server::wrap_server_json;
 use select::write_select_projection;
-pub(crate) use select::{write_group_by_clause, write_join_clause, write_unnest_table};
+pub(crate) use select::{
+    write_from_source, write_group_by_clause, write_join_clause, write_unnest_table,
+};
 
 pub(crate) fn write_select_body(
     w: &mut SqlWriter,
@@ -37,7 +39,8 @@ pub(crate) fn write_select_body(
         || w.force_qualify
         || !stmt.joins.is_empty()
         || stmt.table_alias.is_some()
-        || stmt.unnest_from.is_some();
+        || stmt.unnest_from.is_some()
+        || stmt.from_source.is_some();
     w.with_group_by_expr_cache(&stmt.group_by, |w| {
         let select_cache = write_select_projection(
             w,
@@ -49,6 +52,9 @@ pub(crate) fn write_select_body(
         if let Some(unnest) = &stmt.unnest_from {
             w.push_str("\nFROM ");
             write_unnest_table(w, unnest);
+        } else if let Some(src) = &stmt.from_source {
+            w.push_str("\nFROM ");
+            write_from_source(w, src);
         } else if !stmt.table.is_empty() {
             let eff_schema = stmt.schema.as_deref().or(if stmt.is_cte_ref {
                 None
@@ -186,6 +192,7 @@ mod tests {
                 table_alias: None,
                 is_cte_ref: false,
                 unnest_from: None,
+                from_source: None,
                 items: vec![
                     SelectItem::Column(SelectColumn {
                         table: None,
@@ -267,6 +274,7 @@ mod tests {
                 table_alias: None,
                 is_cte_ref: false,
                 unnest_from: None,
+                from_source: None,
                 items: vec![SelectItem::Column(SelectColumn {
                     table: None,
                     name: "id".into(),

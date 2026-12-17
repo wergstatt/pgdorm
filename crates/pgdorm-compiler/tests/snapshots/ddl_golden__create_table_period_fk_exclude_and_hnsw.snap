@@ -1,0 +1,24 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_golden.rs
+expression: "stmts.join(\"\\n\\n\")"
+---
+CREATE TABLE IF NOT EXISTS dorm.booking (
+  booking_id BIGINT NOT NULL,
+  room_id BIGINT NOT NULL,
+  during DATERANGE NOT NULL,
+  embedding vector(1536) NOT NULL,
+  active BOOLEAN NOT NULL,
+
+  CONSTRAINT pk__booking__pqoixb PRIMARY KEY (booking_id),
+  CONSTRAINT ex_booking_room_during EXCLUDE USING gist (room_id WITH =, during WITH &&) WHERE (active IS TRUE),
+  CONSTRAINT fk_booking_room_slot FOREIGN KEY (room_id, PERIOD during)
+    REFERENCES dorm.room_slot (room_id, PERIOD during) ON DELETE RESTRICT
+)
+
+CREATE INDEX IF NOT EXISTS ix_booking_embedding_hnsw
+  ON dorm.booking USING hnsw (embedding vector_cosine_ops)
+  WITH (m = 16, ef_construction = 64)
+  WHERE active IS TRUE
+
+CREATE INDEX IF NOT EXISTS ix__booking__room_id__during__shzcon
+  ON dorm.booking USING gist (room_id, during)

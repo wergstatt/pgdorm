@@ -1,8 +1,8 @@
 //! Column-alteration and constraint-addition DDL emitters.
 
 use crate::ddl::{
-    format_check_clause, format_fk_clause, format_ident_list, format_temporal_clause,
-    format_unique_clause, quote_ident, FkClauseSpec,
+    format_check_clause, format_exclude_clause, format_fk_clause, format_ident_list,
+    format_temporal_clause, format_unique_clause, quote_ident, FkClauseSpec,
 };
 
 use super::{alter_col, alter_table, format_column_ddl, format_pg_type_sql, DdlStmt};
@@ -141,6 +141,7 @@ fn compile_add_fk(
         deferrable: fk.deferrable,
         initially_deferred: fk.initially_deferred,
         enforced: eff_enforced,
+        period: fk.period,
     });
     let nv = if not_valid && eff_enforced {
         " NOT VALID"
@@ -173,6 +174,18 @@ fn compile_add_check(
     )
 }
 
+fn compile_add_exclude(
+    schema: &str,
+    table: &str,
+    exclude: &pgdorm_ir::ExcludeConstraintDef,
+) -> String {
+    alter_table(
+        schema,
+        table,
+        format_args!("ADD {}", format_exclude_clause(exclude)),
+    )
+}
+
 pub(super) fn compile_constraint_ddl(stmt: &DdlStmt) -> String {
     match stmt {
         DdlStmt::AddTemporalConstraint {
@@ -190,6 +203,11 @@ pub(super) fn compile_constraint_ddl(stmt: &DdlStmt) -> String {
                 format_temporal_clause(Some(name), columns, range_column, *is_primary_key)
             ),
         ),
+        DdlStmt::AddExclude {
+            schema,
+            table,
+            exclude,
+        } => compile_add_exclude(schema, table, exclude),
         DdlStmt::AddForeignKey {
             schema,
             table,

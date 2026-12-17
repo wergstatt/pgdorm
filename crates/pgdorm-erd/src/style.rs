@@ -190,7 +190,10 @@ pub(super) fn column_badges(t: &TableDef, col: &ColumnDef) -> Vec<BadgeKind> {
     let is_tmp = t
         .temporal_constraints
         .iter()
-        .any(|tc| tc.range_column == col.name);
+        .any(|tc| tc.range_column == col.name)
+        || t.foreign_keys
+            .iter()
+            .any(|fk| fk.period && fk.columns.last().is_some_and(|c| c == &col.name));
     let mut out = Vec::with_capacity(2);
     if is_pk {
         out.push(BadgeKind::Pk);
@@ -246,6 +249,24 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
     }
 }
 
+pub(super) fn format_period_cols(cols: &[String], period: bool) -> String {
+    if !period || cols.is_empty() {
+        return cols.join(", ");
+    }
+    let last = cols.len() - 1;
+    cols.iter()
+        .enumerate()
+        .map(|(i, c)| {
+            if i == last {
+                format!("PERIOD {c}")
+            } else {
+                c.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 pub(super) fn collect_footers(t: &TableDef, card_w: i32) -> Vec<FooterEntry> {
     let max_chars = (((card_w - 24).max(160)) / 6) as usize;
     let push = |out: &mut Vec<FooterEntry>, raw: String| {
@@ -259,15 +280,55 @@ pub(super) fn collect_footers(t: &TableDef, card_w: i32) -> Vec<FooterEntry> {
         cols.push(format!("{} WITHOUT OVERLAPS", tc.range_column));
         push(&mut footers, format!("{kind} ({})", cols.join(", ")));
     }
-    if let Some(p) = &t.partition_by {
-        push(
-            &mut footers,
+    for fk in &t.foreign_keys {
+        if fk.period && !fk.columns.is_empty() {
+            let cols = format_period_cols(&fk.columns, true);
+            let rcols = format_period_cols(&fk.ref_columns, true);
+            push(
+                &mut footers,
+                format!("FK ({cols}) → {} ({rcols})", fk.ref_table),
+            );
+        }
+    }
+    for ex in &t.excludes {
+        let elems: Vec<String> = ex
+            .elements
+            .iter()
+            .map(|(col, op)| format!("{col} WITH {op}"))
+            .collect();
+        let where_part = ex
+            .where_sql
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map_or_else(String::new, |w| format!(" WHERE ({})", w.replace('"', "")));
+        let line = if ex.name.is_empty() {
             format!(
-                "PARTITION BY {} ({})",
-                p.strategy.as_sql(),
-                p.columns.join(", ")
-            ),
-        );
+                "EXCLUDE USING {} ({}){where_part}",
+                ex.using.as_sql(),
+                elems.join(", ")
+            )
+        } else {
+            format!(
+                "EXCLUDE {} USING {} ({}){where_part}",
+                ex.name,
+                ex.using.as_sql(),
+                elems.join(", ")
+            )
+        };
+        push(&mut footers, line);
+    }
+    if !t.external_partition {
+        if let Some(p) = &t.partition_by {
+            push(
+                &mut footers,
+                format!(
+                    "PARTITION BY {} ({})",
+                    p.strategy.as_sql(),
+                    p.columns.join(", ")
+                ),
+            );
+        }
     }
     for uq in &t.unique_constraints {
         let line = match &uq.name {

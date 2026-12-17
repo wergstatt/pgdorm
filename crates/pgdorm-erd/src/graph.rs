@@ -372,6 +372,7 @@ fn ghost_of(t: &TableDef, focus: &HashSet<String>) -> TableDef {
         indexes: vec![],
         checks: vec![],
         temporal_constraints: vec![],
+        excludes: vec![],
         ..t.clone()
     }
 }

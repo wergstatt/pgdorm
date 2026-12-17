@@ -37,6 +37,7 @@ fn base_select(table: &str, cols: &[&str]) -> SelectStmt {
         table_alias: None,
         is_cte_ref: false,
         unnest_from: None,
+        from_source: None,
         items: cols
             .iter()
             .map(|c| {

@@ -1,0 +1,9 @@
+---
+source: crates/pgdorm-compiler/tests/select_golden.rs
+expression: compiled.sql
+---
+SELECT embedding <-> cast($1 AS vector(8)) AS dist, cast(area_wkt AS geometry(Polygon, 4326)) AS geom
+FROM dorm.room
+WHERE meta -> $2 ->> $3 = $4 AND (meta ? $5 AND (meta ?| $6 AND meta ?& $7))
+ORDER BY embedding <-> cast($8 AS vector(8)) ASC
+LIMIT $9

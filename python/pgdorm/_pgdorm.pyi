@@ -39,6 +39,7 @@ from pgdorm.enums import (
 type _PgIdent = str
 type _SqlFragment = str
 type _PgTypeName = str
+type _PgOperator = str
 type _OpTag = str
 type _SqlState = str
 type _DsnStr = str
@@ -66,6 +67,11 @@ type _BinOp = Literal[
     "&&",
     "@>",
     "<@",
+    "->",
+    "->>",
+    "?",
+    "?|",
+    "?&",
     "<<",
     "<<=",
     ">>",
@@ -260,7 +266,7 @@ class _IndexIrSpecProto(Protocol):
     @property
     def where_sql(self) -> _SqlFragment | None: ...
     @property
-    def using(self) -> IndexMethod | None: ...
+    def using(self) -> IndexMethod | _PgIdent | None: ...
     @property
     def opclass(self) -> _PgIdent | None: ...
     @property
@@ -509,6 +515,8 @@ class RustExpr:
     @staticmethod
     def binary(left: RustExpr, op: _BinOp, right: RustExpr) -> RustExpr: ...
     @staticmethod
+    def custom_op(left: RustExpr, symbol: _PgOperator, right: RustExpr) -> RustExpr: ...
+    @staticmethod
     def eq_any(
         expr: RustExpr, values: Sequence[_PgValue], elem_type: RustPgType | _PgTypeName
     ) -> RustExpr: ...
@@ -673,7 +681,7 @@ class _CreateIndexDdlSpecProto(Protocol):
     @property
     def where_sql(self) -> _SqlFragment | None: ...
     @property
-    def using(self) -> IndexMethod | None: ...
+    def using(self) -> IndexMethod | _PgIdent | None: ...
     @property
     def opclass(self) -> _PgIdent | None: ...
     @property
@@ -806,6 +814,15 @@ class RustCompiledDdl:
         columns: list[_PgIdent],
         range_column: _PgIdent,
         is_primary_key: bool,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def add_exclude(
+        schema: _PgIdent,
+        table: _PgIdent,
+        name: _PgIdent,
+        using: IndexMethod | _PgIdent,
+        elements: Sequence[tuple[_PgIdent, _PgOperator]],
+        where_sql: _SqlFragment | None = None,
     ) -> RustCompiledDdl: ...
     @staticmethod
     def set_column_default(
@@ -1303,6 +1320,8 @@ class RustCompiledQuery:
     def shape_hash(self) -> int: ...
     @property
     def param_types(self) -> list[_PgTypeName]: ...
+    @property
+    def params(self) -> tuple[_PgValue, ...]: ...
     @property
     def cacheable(self) -> bool: ...
     @property

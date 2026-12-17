@@ -34,6 +34,7 @@ fn minimal_select(table: &str) -> SelectStmt {
         table_alias: None,
         is_cte_ref: false,
         unnest_from: None,
+        from_source: None,
         items: Vec::new(),
         joins: Vec::new(),
         filter: None,

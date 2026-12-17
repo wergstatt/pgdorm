@@ -73,7 +73,7 @@ fn gen_expr(rng: &mut SplitMix64, depth: usize, value_salt: i64) -> Expr {
             ];
             Expr::Binary {
                 left: Box::new(gen_expr(rng, depth - 1, value_salt)),
-                op: ops[rng.range(ops.len())],
+                op: ops[rng.range(ops.len())].clone(),
                 right: Box::new(gen_expr(rng, depth - 1, value_salt)),
             }
         }
@@ -152,6 +152,7 @@ fn gen_select(seed: u64, value_salt: i64) -> SelectStmt {
         table_alias: None,
         is_cte_ref: false,
         unnest_from: None,
+        from_source: None,
         items: vec![
             SelectItem::Column(SelectColumn {
                 table: Some("items".into()),
@@ -304,6 +305,7 @@ fn ddl_compiler_produces_balanced_sql_250_cases() {
                 pk_columns: vec!["id".into()],
                 uniques: Vec::new(),
                 temporals: Vec::new(),
+                excludes: Vec::new(),
                 fks: vec![DdlFk {
                     name: format!("fk_{idx}"),
                     columns: vec!["id".into()],
@@ -314,6 +316,7 @@ fn ddl_compiler_produces_balanced_sql_250_cases() {
                     deferrable: false,
                     initially_deferred: false,
                     enforced: true,
+                    period: false,
                 }],
                 checks: vec![(format!("chk_{idx}"), "\"id\" > 0".into(), true)],
                 partition_by: None,

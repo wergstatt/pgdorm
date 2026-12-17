@@ -1,0 +1,7 @@
+---
+source: crates/pgdorm-compiler/tests/select_golden.rs
+expression: compiled_fn.sql
+---
+SELECT g
+FROM generate_series($1, $2) AS g
+WHERE g > $3

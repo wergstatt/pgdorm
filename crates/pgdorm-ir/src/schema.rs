@@ -1,6 +1,6 @@
 //! Schema IR: tables, columns, foreign keys, and smart `auto_index_fk` resolution.
 
-use crate::ident::{auto_ix_ident, quote_ident};
+use crate::ident::{auto_ix_ident, quote_ident, PG_MAX_IDENT_BYTES};
 use crate::types::PgType;
 use crate::IrError;
 
@@ -50,6 +50,8 @@ pub struct ForeignKeyDef {
     pub deferrable: bool,
     pub initially_deferred: bool,
     pub enforced: bool,
+    /// PostgreSQL 18 temporal `PERIOD` foreign key (`FOREIGN KEY (..., PERIOD range_col)`).
+    pub period: bool,
 }
 
 /// Index definition (explicit or auto-generated for an FK).
@@ -64,6 +66,36 @@ pub struct IndexDef {
     pub method: IndexMethod,
     pub opclass: Option<String>,
     pub exprs: Vec<Option<String>>,
+    pub storage_params: Vec<(String, String)>,
+}
+
+/// Table-level `EXCLUDE USING <method> (col WITH op, ...) [WHERE (...)]` constraint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExcludeConstraintDef {
+    pub name: String,
+    pub using: IndexMethod,
+    pub elements: Vec<(String, String)>,
+    pub where_sql: Option<String>,
+}
+
+impl ExcludeConstraintDef {
+    /// Validate that the constraint has at least one element and every operator is lexically valid.
+    pub fn validate(&self) -> Result<(), IrError> {
+        if self.elements.is_empty() {
+            return Err(IrError::InvalidExcludeConstraint {
+                reason: "EXCLUDE constraint requires at least one element".to_owned(),
+            });
+        }
+        for (col, op) in &self.elements {
+            if col.trim().is_empty() {
+                return Err(IrError::InvalidExcludeConstraint {
+                    reason: "EXCLUDE constraint column must be non-empty".to_owned(),
+                });
+            }
+            validate_pg_operator(op)?;
+        }
+        Ok(())
+    }
 }
 
 /// Table-level `CHECK (...)` constraint (explicit or auto-generated for STI variants).
@@ -93,8 +125,10 @@ pub struct TableDef {
     pub unique_constraints: Vec<UniqueConstraint>,
     pub indexes: Vec<IndexDef>,
     pub temporal_constraints: Vec<TemporalConstraint>,
+    pub excludes: Vec<ExcludeConstraintDef>,
     pub checks: Vec<CheckConstraint>,
     pub partition_by: Option<PartitionSpec>,
+    pub external_partition: bool,
     pub temp_mode: Option<TempMode>,
     pub unlogged: bool,
 }
@@ -116,64 +150,37 @@ impl TableDef {
     /// redundant index already covered by a leftmost prefix of a PK, UNIQUE, or explicit index.
     pub fn resolved_indexes(&self) -> Vec<IndexDef> {
         let mut out = self.indexes.clone();
+        let btree_covered = self.collect_btree_covered_prefixes();
+        let gist_covered = self.collect_gist_covered_prefixes();
+        let mut added_btree: Vec<Vec<String>> = Vec::new();
+        let mut added_gist: Vec<Vec<String>> = Vec::new();
 
-        // Collect all existing index column sequences (PK, column/table UNIQUE, explicit indexes)
-        let mut covered_prefixes: Vec<Vec<&str>> = Vec::new();
-        let pk_cols = self.primary_key_columns();
-        if !pk_cols.is_empty() {
-            covered_prefixes.push(pk_cols);
-        }
-        for col in &self.columns {
-            if col.unique {
-                covered_prefixes.push(vec![col.name.as_str()]);
-            }
-        }
-        for uq in &self.unique_constraints {
-            if !uq.columns.is_empty() {
-                covered_prefixes.push(uq.columns.iter().map(String::as_str).collect());
-            }
-        }
-        for idx in &self.indexes {
-            if idx.where_sql.is_none() {
-                covered_prefixes.push(idx.columns.iter().map(String::as_str).collect());
-            }
-        }
-
-        let mut added_fk_prefixes: Vec<Vec<String>> = Vec::new();
         for fk in &self.foreign_keys {
             if !fk.auto_index || fk.columns.is_empty() {
                 continue;
             }
             let fk_slice: Vec<&str> = fk.columns.iter().map(String::as_str).collect();
-            let already_covered = covered_prefixes
-                .iter()
-                .any(|existing| is_leftmost_prefix(&fk_slice, existing))
-                || added_fk_prefixes.iter().any(|added| {
-                    let added_ref: Vec<&str> = added.iter().map(String::as_str).collect();
-                    is_leftmost_prefix(&fk_slice, &added_ref)
-                });
-            if already_covered {
+            let (covered, added, method, using_tag) = if fk.period {
+                (
+                    &gist_covered,
+                    &mut added_gist,
+                    IndexMethod::Gist,
+                    Some("gist"),
+                )
+            } else {
+                (&btree_covered, &mut added_btree, IndexMethod::Btree, None)
+            };
+            if is_covered_by(&fk_slice, covered, added) {
                 continue;
             }
-
-            // Use a partial index `WHERE col IS NOT NULL` for single-column nullable FKs
-            let where_sql = if fk.columns.len() == 1 {
-                self.columns
-                    .iter()
-                    .find(|c| c.name == fk.columns[0] && c.nullable)
-                    .map(|c| format!("{} IS NOT NULL", quote_ident(&c.name)))
-            } else {
-                None
-            };
-
-            let fk_cols_ref: Vec<&str> = fk.columns.iter().map(String::as_str).collect();
+            let where_sql = self.nullable_single_col_where(&fk.columns);
             let idx_name = auto_ix_ident(
                 &self.name,
-                &fk_cols_ref,
+                &fk_slice,
                 &[],
                 false,
                 where_sql.as_deref(),
-                None,
+                using_tag,
                 None,
             );
             out.push(IndexDef {
@@ -183,15 +190,73 @@ impl TableDef {
                 unique: false,
                 nulls_not_distinct: false,
                 where_sql,
-                method: IndexMethod::Btree,
+                method,
                 opclass: None,
                 exprs: Vec::new(),
+                storage_params: Vec::new(),
             });
-            added_fk_prefixes.push(fk.columns.clone());
+            added.push(fk.columns.clone());
         }
 
         out
     }
+
+    fn collect_btree_covered_prefixes(&self) -> Vec<Vec<&str>> {
+        let mut prefixes = Vec::new();
+        let pk_cols = self.primary_key_columns();
+        if !pk_cols.is_empty() {
+            prefixes.push(pk_cols);
+        }
+        for col in &self.columns {
+            if col.unique {
+                prefixes.push(vec![col.name.as_str()]);
+            }
+        }
+        for uq in &self.unique_constraints {
+            if !uq.columns.is_empty() {
+                prefixes.push(uq.columns.iter().map(String::as_str).collect());
+            }
+        }
+        for idx in &self.indexes {
+            if idx.where_sql.is_none() && idx.method == IndexMethod::Btree {
+                prefixes.push(idx.columns.iter().map(String::as_str).collect());
+            }
+        }
+        prefixes
+    }
+
+    fn collect_gist_covered_prefixes(&self) -> Vec<Vec<&str>> {
+        let mut prefixes = Vec::new();
+        for tc in &self.temporal_constraints {
+            let mut cols: Vec<&str> = tc.columns.iter().map(String::as_str).collect();
+            cols.push(tc.range_column.as_str());
+            prefixes.push(cols);
+        }
+        for idx in &self.indexes {
+            if idx.where_sql.is_none() && idx.method == IndexMethod::Gist {
+                prefixes.push(idx.columns.iter().map(String::as_str).collect());
+            }
+        }
+        prefixes
+    }
+
+    fn nullable_single_col_where(&self, cols: &[String]) -> Option<String> {
+        if cols.len() != 1 {
+            return None;
+        }
+        self.columns
+            .iter()
+            .find(|c| c.name == cols[0] && c.nullable)
+            .map(|c| format!("{} IS NOT NULL", quote_ident(&c.name)))
+    }
+}
+
+fn is_covered_by(needle: &[&str], existing: &[Vec<&str>], added: &[Vec<String>]) -> bool {
+    existing.iter().any(|e| is_leftmost_prefix(needle, e))
+        || added.iter().any(|a| {
+            let refs: Vec<&str> = a.iter().map(String::as_str).collect();
+            is_leftmost_prefix(needle, &refs)
+        })
 }
 
 fn is_leftmost_prefix(needle: &[&str], haystack: &[&str]) -> bool {
@@ -281,8 +346,155 @@ impl ReferentialAction {
     }
 }
 
+/// Validate a plain lowercase PostgreSQL identifier (`^[a-z_][a-z0-9_]*$`, `<= 63` bytes).
+pub fn is_valid_plain_pg_ident(raw: &str) -> bool {
+    if raw.is_empty() || raw.len() > PG_MAX_IDENT_BYTES {
+        return false;
+    }
+    let mut bytes = raw.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    (first.is_ascii_lowercase() || first == b'_')
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// Strictly validate a PostgreSQL lexical operator symbol (PostgreSQL §4.1.3).
+///
+/// Permits only `[+\-*/<>=~!@#%^&|`?]` (1..=63 bytes), rejects comment tokens (`--`, `/*`, `*/`),
+/// and enforces PostgreSQL's rule that multi-character operators cannot end in `+` or `-` unless
+/// they also contain at least one of `~!@#%^&|`?`.
+pub fn validate_pg_operator(op: &str) -> Result<(), IrError> {
+    let err = || IrError::InvalidOperator { raw: op.to_owned() };
+    if op.is_empty() || op.len() > PG_MAX_IDENT_BYTES {
+        return Err(err());
+    }
+    let bytes = op.as_bytes();
+    if !bytes.iter().all(|&b| is_pg_operator_byte(b)) {
+        return Err(err());
+    }
+    if op.contains("--") || op.contains("/*") || op.contains("*/") {
+        return Err(err());
+    }
+    if bytes.len() > 1
+        && matches!(bytes[bytes.len() - 1], b'+' | b'-')
+        && !bytes.iter().any(|&b| is_pg_special_op_byte(b))
+    {
+        return Err(err());
+    }
+    Ok(())
+}
+
+fn is_pg_operator_byte(b: u8) -> bool {
+    matches!(
+        b,
+        b'+' | b'-'
+            | b'*'
+            | b'/'
+            | b'<'
+            | b'>'
+            | b'='
+            | b'~'
+            | b'!'
+            | b'@'
+            | b'#'
+            | b'%'
+            | b'^'
+            | b'&'
+            | b'|'
+            | b'`'
+            | b'?'
+    )
+}
+
+fn is_pg_special_op_byte(b: u8) -> bool {
+    matches!(
+        b,
+        b'~' | b'!' | b'@' | b'#' | b'%' | b'^' | b'&' | b'|' | b'`' | b'?'
+    )
+}
+
+fn is_valid_single_quoted_literal(raw: &str) -> bool {
+    let Some(inner) = raw.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) else {
+        return false;
+    };
+    if inner.contains('\0') {
+        return false;
+    }
+    let mut chars = inner.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\'' && chars.next() != Some('\'') {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_signed_int_or_float(raw: &str) -> bool {
+    let digits = raw.strip_prefix('-').unwrap_or(raw);
+    if digits.is_empty() {
+        return false;
+    }
+    if let Some((int_part, frac_part)) = digits.split_once('.') {
+        !int_part.is_empty()
+            && !frac_part.is_empty()
+            && int_part.bytes().all(|b| b.is_ascii_digit())
+            && frac_part.bytes().all(|b| b.is_ascii_digit())
+    } else {
+        digits.bytes().all(|b| b.is_ascii_digit())
+    }
+}
+
+fn is_ascii_ident_token(raw: &str) -> bool {
+    let mut bytes = raw.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || first == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Validate and format a PostgreSQL index `WITH (k = v)` storage parameter scalar value.
+///
+/// Accepts booleans (`true`/`false`/`on`/`off`), integers, decimal floats, properly escaped
+/// single-quoted SQL string literals (`'...'`), and bare ASCII enum identifiers (emitted single-quoted).
+pub fn format_storage_param_value(key: &str, value: &str) -> Result<String, IrError> {
+    let err = || IrError::InvalidStorageParam {
+        key: key.to_owned(),
+        value: value.to_owned(),
+    };
+    if value.is_empty() || value.contains('\0') {
+        return Err(err());
+    }
+    let lower = value.to_ascii_lowercase();
+    if matches!(lower.as_str(), "true" | "false" | "on" | "off") {
+        return Ok(lower);
+    }
+    if is_signed_int_or_float(value) {
+        return Ok(value.to_owned());
+    }
+    if is_valid_single_quoted_literal(value) {
+        return Ok(value.to_owned());
+    }
+    if is_ascii_ident_token(value) {
+        return Ok(format!("'{value}'"));
+    }
+    Err(err())
+}
+
+/// Validate a PostgreSQL index storage parameter `(key, value)` pair and return the formatted value.
+pub fn validate_storage_param(key: &str, value: &str) -> Result<String, IrError> {
+    if !is_valid_plain_pg_ident(key) {
+        return Err(IrError::InvalidStorageParam {
+            key: key.to_owned(),
+            value: value.to_owned(),
+        });
+    }
+    format_storage_param_value(key, value)
+}
+
 /// PostgreSQL index access method (`USING <method>`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub enum IndexMethod {
     #[default]
     Btree,
@@ -290,28 +502,51 @@ pub enum IndexMethod {
     Gist,
     Brin,
     Hash,
+    Custom(String),
 }
 
 impl IndexMethod {
-    pub fn as_sql(&self) -> &'static str {
+    pub fn as_sql(&self) -> &str {
         match self {
             IndexMethod::Btree => "btree",
             IndexMethod::Gin => "gin",
             IndexMethod::Gist => "gist",
             IndexMethod::Brin => "brin",
             IndexMethod::Hash => "hash",
+            IndexMethod::Custom(name) => name.as_str(),
         }
     }
 
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.to_ascii_lowercase().as_str() {
-            "btree" => Some(IndexMethod::Btree),
-            "gin" => Some(IndexMethod::Gin),
-            "gist" => Some(IndexMethod::Gist),
-            "brin" => Some(IndexMethod::Brin),
-            "hash" => Some(IndexMethod::Hash),
-            _ => None,
+    pub fn parse(raw: &str) -> Result<Self, IrError> {
+        if raw.eq_ignore_ascii_case("btree") {
+            return Ok(IndexMethod::Btree);
         }
+        if raw.eq_ignore_ascii_case("gin") {
+            return Ok(IndexMethod::Gin);
+        }
+        if raw.eq_ignore_ascii_case("gist") {
+            return Ok(IndexMethod::Gist);
+        }
+        if raw.eq_ignore_ascii_case("brin") {
+            return Ok(IndexMethod::Brin);
+        }
+        if raw.eq_ignore_ascii_case("hash") {
+            return Ok(IndexMethod::Hash);
+        }
+        if is_valid_plain_pg_ident(raw) {
+            return Ok(IndexMethod::Custom(raw.to_owned()));
+        }
+        Err(IrError::InvalidIndexMethod {
+            raw: raw.to_owned(),
+        })
+    }
+}
+
+impl std::str::FromStr for IndexMethod {
+    type Err = IrError;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        Self::parse(raw)
     }
 }
 

@@ -1,0 +1,6 @@
+---
+source: crates/pgdorm-compiler/tests/ddl_golden.rs
+expression: add_exclude
+---
+ALTER TABLE dorm.booking
+  ADD CONSTRAINT ex_booking_room_during EXCLUDE USING gist (room_id WITH =, during WITH &&) WHERE (active IS TRUE)

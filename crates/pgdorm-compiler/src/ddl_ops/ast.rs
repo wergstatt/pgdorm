@@ -22,6 +22,7 @@ pub struct DdlFk {
     pub deferrable: bool,
     pub initially_deferred: bool,
     pub enforced: bool,
+    pub period: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +64,7 @@ pub enum DdlStmt {
         pk_columns: Vec<String>,
         uniques: Vec<(String, Vec<String>, bool)>,
         temporals: Vec<(String, Vec<String>, String, bool)>,
+        excludes: Vec<pgdorm_ir::ExcludeConstraintDef>,
         fks: Vec<DdlFk>,
         checks: Vec<(String, String, bool)>,
         partition_by: Option<pgdorm_ir::PartitionSpec>,
@@ -141,6 +143,11 @@ pub enum DdlStmt {
         columns: Vec<String>,
         range_column: String,
         is_primary_key: bool,
+    },
+    AddExclude {
+        schema: String,
+        table: String,
+        exclude: pgdorm_ir::ExcludeConstraintDef,
     },
     SetColumnDefault {
         schema: String,
