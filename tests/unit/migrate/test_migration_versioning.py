@@ -4,6 +4,7 @@ from uuid import UUID
 
 import pytest
 
+import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._plan as pgm_plan
 from tests.test_support.dorm import Region
@@ -168,3 +169,60 @@ def test_discover_migrations_directory_chain_and_snapshot_hashes(tmp_path: Path)
 
     with pytest.raises(ValueError, match="does not exist"):
         pgm.discover_migrations(tmp_path / "missing_dir")
+
+
+async def test_migration_app_and_upgrade_schema_reject_non_migration_entries() -> None:
+    m1 = pgm.Migration(version="20261203_aaaaaa", title="Init Schema", ops=())
+    rec = pgm.MigrationRecord(
+        target_schema="core",
+        version="20261203_aaaaab",
+        title="baseline",
+        migration_mode_type_id=pgm.MigrationMode.BASELINE,
+        migration_status_type_id=pgm.MigrationStatus.APPLIED,
+        checksum=m1.checksum,
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=(
+            r"MigrationApp\(\) migrations\[1\] is a persisted MigrationRecord"
+            r".*baseline_schema\(\) / sync_schema\(\)"
+        ),
+    ):
+        pgm.MigrationApp(
+            schemas=("core",),
+            tables=(Region,),
+            migrations=(m1, rec),  # ty: ignore[invalid-argument-type]
+        )
+
+    with pytest.raises(
+        TypeError,
+        match=r"MigrationApp\(\) migrations\[0\] must be a pgm\.Migration definition, got str\.",
+    ):
+        pgm.MigrationApp(
+            schemas=("core",),
+            tables=(Region,),
+            migrations=("bad",),  # ty: ignore[invalid-argument-type]
+        )
+
+    stub_pool = pg.Pool.__new__(pg.Pool)
+    with pytest.raises(
+        TypeError,
+        match=(
+            r"upgrade_schema\(\) migrations\[0\] is a persisted MigrationRecord"
+            r".*baseline_schema\(\) / sync_schema\(\)"
+        ),
+    ):
+        await pgm.upgrade_schema(
+            stub_pool,
+            [rec, m1],  # ty: ignore[invalid-argument-type]
+        )
+
+    with pytest.raises(
+        TypeError,
+        match=r"upgrade_schema\(\) migrations\[1\] must be a pgm\.Migration definition, got str\.",
+    ):
+        await pgm.upgrade_schema(
+            stub_pool,
+            [m1, "bad"],  # ty: ignore[invalid-argument-type]
+        )

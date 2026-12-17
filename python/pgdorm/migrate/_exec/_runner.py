@@ -78,6 +78,24 @@ def _effective_schemas(
     return schemas if schemas is not None else policy.schemas
 
 
+def validate_migrations(migrations: Sequence[object], *, caller: str) -> None:
+    """Reject non-`pgm.Migration` entries (especially persisted `MigrationRecord` rows)."""
+    for idx, item in enumerate(migrations):
+        if isinstance(item, Migration):
+            continue
+        if isinstance(item, MigrationRecord):
+            raise TypeError(
+                f"{caller}() migrations[{idx}] is a persisted MigrationRecord "
+                f"(version={item.version!r}): baseline_schema() / sync_schema() return "
+                "persisted MigrationRecord rows, not pgm.Migration definitions — "
+                "omit them from migrations=."
+            )
+        raise TypeError(
+            f"{caller}() migrations[{idx}] must be a pgm.Migration definition, "
+            f"got {type(item).__name__}."
+        )
+
+
 def _collect_chain_ops(migrations: Sequence[Migration]) -> tuple[MigrationOp, ...]:
     return tuple(op for m in migrations for op in m.ops)
 
@@ -447,6 +465,7 @@ async def upgrade_schema(
 ) -> list[MigrationRecord]:
     """Mode B: apply ordered `pgm.Migration` values with checksum & snapshot hash verification."""
     require_write_pool(pool)
+    validate_migrations(migrations, caller="upgrade_schema")
     phys_tables, phys_roles, phys_exts = unpack_schema_source(tables)
     eff_schemas = _effective_schemas(schemas, policy)
     all_ops = _collect_chain_ops(migrations)
