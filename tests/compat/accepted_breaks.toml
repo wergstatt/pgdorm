@@ -4,18 +4,5 @@
 # Announce each one with a `BREAKING CHANGE:` footer in the commit that introduces it.
 
 [api]
-"Pool.retry_transaction(" = "Retry tuning parameters bundled into RetryPolicy"
-"Insert.values(" = "instance parameter is positional-only so keyword-only column overrides never collide with it"
-"sync_schema(" = "Migration safety flags bundled into MigrationPolicy"
-"upgrade_schema(" = "Migration safety flags bundled into MigrationPolicy"
 
 [examples]
-"mig_advanced_pg_evolution.py" = "v0.118.0 example declares pg.Policy inside __constraints__ instead of __policies__"
-"mig_backfills_expand_contract.py" = "v0.118.0 example passes removed allow_destructive keyword argument to sync_schema/upgrade_schema instead of MigrationPolicy"
-"mig_blueprints_and_sync.py" = "v0.118.0 example passes removed allow_destructive and allow_drift keyword arguments to sync_schema instead of MigrationPolicy"
-"mig_internship.py" = "v0.118.0 example passes removed allow_drift keyword argument to sync_schema instead of MigrationPolicy"
-"mig_locks_pgbouncer_recovery.py" = "v0.118.0 example passes removed allow_drift keyword argument to sync_schema instead of MigrationPolicy"
-"mig_online_ddl_and_hazards.py" = "v0.118.0 example passes removed allow_breaking and allow_destructive keyword arguments instead of MigrationPolicy"
-"mig_versioned_migrations.py" = "v0.118.0 example passes removed allow_breaking keyword argument to upgrade_schema instead of MigrationPolicy"
-"rbac_and_rls.py" = "v0.118.0 example declares pg.Policy inside __constraints__ instead of __policies__"
-"type_table_evolution.py" = "v0.118.0 example passes removed allow_destructive keyword argument to sync_schema instead of MigrationPolicy"
