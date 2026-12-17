@@ -85,7 +85,7 @@
       ],
       [
         "pgdorm.query",
-        24
+        25
       ]
     ],
     "fan_out": [
@@ -249,7 +249,7 @@
       [
         "pgdorm.migrate._exec",
         "pgdorm.query",
-        3
+        4
       ],
       [
         "pgdorm.migrate._exec",

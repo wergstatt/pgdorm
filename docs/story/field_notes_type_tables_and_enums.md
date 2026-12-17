@@ -434,5 +434,5 @@ ORDER BY room_category_type_id ASC;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Building Libraries on pgdorm](../guide/library-authors.md) | [Schema Guardrails & UniqueNulls →](field_notes_schema_guardrails.md) |
+| [← Stability & SemVer Policy](../guide/stability-and-semver.md) | [Schema Guardrails & UniqueNulls →](field_notes_schema_guardrails.md) |
 <!-- /dorm:nav -->

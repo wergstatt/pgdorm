@@ -88,4 +88,9 @@ Exact supported minimum versions of **PostgreSQL** and **CPython** are maintaine
 Every tagged release is gated on building and smoke-testing **all five** POSIX wheels (both standard and free-threaded CPython concurrency suites) before publishing. Native Windows builds are intentionally outside the support matrix so the Rust Tokio wire runtime and POSIX socket/TLS stack stay minimal, fast, and deterministic.
 
 <!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Building Libraries on pgdorm](library-authors.md) | [TypeTable vs. ENUM Evolution →](../story/field_notes_type_tables_and_enums.md) |
 <!-- /dorm:nav -->

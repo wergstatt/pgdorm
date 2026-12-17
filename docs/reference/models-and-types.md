@@ -15,7 +15,7 @@ See [Hello Dorm](../story/01_hello_dorm.md), [Column Types & DDL](../story/04_co
 type AnyTable = type[Table | TypeTable]
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +8 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +10 more
 <!-- /dorm:sig -->
 
 Union alias (`type[Table] | type[TypeTable]`) accepted by schema, DDL, and read-query APIs (`create_all`, `drop_all`, `to_svg_erd`, `Registry`, `select`, `join`, `plan_migration`).
@@ -31,7 +31,7 @@ class Table(metaclass=TableMeta):
     def alias(cls, name: str) -> type[Self]: ...
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +12 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +14 more
 <!-- /dorm:sig -->
 
 Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name strictly in singular `snake_case` from the class name (explicit `name="..."` overrides raise `SchemaLintError`). Enforces own-PK hygiene (`<table_name>_id`), disjoint `TypeTable` naming, and `__slots__` layout. Supports class keyword options such as `schema=`, `temp=`, `on_commit=`, `abstract=`, `read_only=`, and `variant=` for single-table inheritance.
@@ -43,7 +43,7 @@ Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name str
 class TypeTable(_TypeTableBase, IntEnum, metaclass=TypeTableMeta): ...
 ```
 
-Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · [Schema Guardrails & UniqueNulls](../story/field_notes_schema_guardrails.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · +2 more
 <!-- /dorm:sig -->
 
 Base class for lookup / enum-backed reference tables. Subclass names must end with `Type` (`_type`), use an `int4` primary key, and declare a unique `code` column. Raises `SchemaLintError` on naming or `IntEnum` mapping collisions. See [Type Tables & Enums](../story/field_notes_type_tables_and_enums.md).
@@ -139,7 +139,7 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def cast[R: PgValue](self, pg_type: TypeForm[R]) -> Expr[R]: ...
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +12 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +14 more
 <!-- /dorm:sig -->
 
 Typed column descriptor bound to a `Table` class attribute. Accessing `MyTable.column_name` returns a `Col[T]` that supports typed comparison, arithmetic, ordering (`.asc()`, `.desc()`), and full-text operators; accessing the same attribute on an instance returns the hydrated Python value `T`.
@@ -165,7 +165,7 @@ def col(
 ) -> _FieldSpecReturn: ...
 ```
 
-Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +11 more
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +13 more
 <!-- /dorm:sig -->
 
 Declares column metadata on a `Table` field: uniqueness (`unique`), server-populated values (`server_managed`), write-once immutability (`immutable=True`, allowed on `INSERT`, rejected on `UPDATE`/`Patch`, and auto-skipped on `by_name=True` upserts), redaction in `repr`/logs (`secret`), and literal, server-side, or client-side defaults.
@@ -177,7 +177,7 @@ Declares column metadata on a `Table` field: uniqueness (`unique`), server-popul
 def pk() -> _FieldSpecReturn: ...
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +12 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +14 more
 <!-- /dorm:sig -->
 
 Marks a field as the table's primary key (`<table_name>_id`). Permanent `pg.Table` primary keys are `BIGINT GENERATED BY DEFAULT AS IDENTITY` (`int8`); use `pg.public_id()` for server-generated external UUIDv7 identifiers. `TypeTable` primary keys stay manual `INTEGER` (`int4`).
@@ -201,7 +201,7 @@ def fk(
 ) -> _FieldSpecReturn: ...
 ```
 
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +7 more
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +9 more
 <!-- /dorm:sig -->
 
 Declares a single-column foreign key referencing `target`. Pass the target `Table` or `TypeTable` class directly (e.g. `pg.fk(StatusType, on_delete=pg.enums.OnDelete.RESTRICT)` — pass the class, not `.col`, especially for `TypeTable` enums; an explicit `Table.column` is only needed when targeting a non-PK unique column). Automatically generates a supporting B-tree index (`auto_index=True`, deduplicated against leftmost-prefix indexes) and supports `unique=True`, `immutable=True`, and `DEFERRABLE` / `INITIALLY DEFERRED` constraints.
@@ -363,7 +363,7 @@ def generated(
 ) -> _FieldSpecReturn: ...
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +2 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +3 more
 <!-- /dorm:sig -->
 
 Declares a generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`), paired with a `pg.Generated(cls.<col>, <expr>)` entry inside `@classmethod def __generated__(cls)`. Excluded from `__init__` and `INSERT` payloads.
@@ -403,7 +403,7 @@ class Generated:
     expr_sql: str
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +2 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +3 more
 <!-- /dorm:sig -->
 
 Typed binding between a `pg.generated()` column descriptor and its typed `pg.Expr[T]` expression, returned from `@classmethod def __generated__(cls) -> tuple[pg.Generated, ...]`.
@@ -425,7 +425,7 @@ type TableConstraint = (
 )
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +7 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +8 more
 <!-- /dorm:sig -->
 
 Union of all table-level constraint and partitioning descriptors returned from `@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]`.
@@ -513,7 +513,7 @@ class ForeignKey:
     enforced: bool = True
 ```
 
-Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
+Used in: [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
 <!-- /dorm:sig -->
 
 Declares a composite or table-level `FOREIGN KEY` constraint inside `__constraints__`. Supports `deferrable=True`, `initially_deferred=True`, `SetNull(...)` partial-column nullification, and `auto_index=True`.
@@ -530,7 +530,7 @@ class Unique(_ColRefsConstraint):
     nulls: UniqueNulls | None = None
 ```
 
-Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
 <!-- /dorm:sig -->
 
 Declares a `UNIQUE` constraint across one or more columns. Must be returned from `@classmethod def __constraints__(cls)` (never assigned as a bare class attribute).
@@ -801,6 +801,8 @@ Maps a Python `int` field to PostgreSQL `INTEGER` (`int4`).
 ```python title="signature"
 type BigInt = Annotated[int, _PgTypeHint(pg_type="int8", explicit_int_width=True)]
 ```
+
+Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
 <!-- /dorm:sig -->
 
 Maps a Python `int` field to PostgreSQL `BIGINT` (`int8`).

@@ -102,7 +102,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model` | 28 | `enums`, `_pgdorm` | 8 | 0.20 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (62), `pgdorm.enums` (58), `pgdorm.model` (57), `pgdorm.migrate._catalog` (26), `pgdorm.query` (24).
+**Most imported from other packages:** `pgdorm._pgdorm` (62), `pgdorm.enums` (58), `pgdorm.model` (57), `pgdorm.migrate._catalog` (26), `pgdorm.query` (25).
 
 **Widest importers:** `pgdorm.model` (23), `pgdorm.model._table` (14), `pgdorm.query` (14), `pgdorm.runtime._pool` (14), `pgdorm.model._table_builder` (12).
 <!-- /dorm:arch -->
@@ -206,7 +206,7 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 <!-- dorm:arch budget -->
 - **Parameter count:** 4 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 198, `pgdorm.migrate.__all__` ≤ 112.
+- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 200, `pgdorm.migrate.__all__` ≤ 112.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
 
 <details markdown="1">

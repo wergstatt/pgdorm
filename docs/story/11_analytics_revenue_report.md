@@ -1,7 +1,7 @@
 # Chapter 11 — The Morning Revenue Digest
 
 <!-- dorm:hero -->
-**Act III · Chapter 11** · 🕛 Month 2 · 06:00 · ⏱ 10 min read · 🥜🥜🥜◌◌
+**Act III · Chapter 11** · 🕛 Month 2 · 06:00 · ⏱ 11 min read · 🥜🥜🥜◌◌
 
 `FILTER (WHERE …)` · `ROLLUP` · `grouping()` · `window frames` · `window CTEs`
 
@@ -113,7 +113,7 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
 Now both reports run directly on PostgreSQL in two crisp typed queries — zero raw SQL strings:
 
 <!-- dorm:code analytics_revenue_report#run_revenue_reports -->
-```python title="examples/analytics_revenue_report.py · run_revenue_reports" hl_lines="82 86 87 88 91 94 95 98 101 102"
+```python title="examples/analytics_revenue_report.py · run_revenue_reports" hl_lines="109 113 114 115 118 121 122 125 128 129 132 138 139 140 141"
 async def run_revenue_reports(pool: pg.Pool) -> None:
     # 1. ROLLUP + GROUPING + FILTER (WHERE ...) computes city subtotals and grand total in 1 query.
     is_total = pg.grouping(Dormitory.city).alias("is_total")
@@ -189,10 +189,37 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         .where(Charge.amount > avg_charge)
         .order_by(Charge.amount.desc())
     )
+    # 4. Distribution ranks (percent_rank/cume_dist), RANGE BETWEEN INTERVAL, and // floor division.
+    stay_start = pg.func("lower", Booking.stay, returns=date)
+    rolling_2d = (
+        pg.sum(Charge.amount)
+        .over(
+            order_by=stay_start.asc(),
+            frame=pg.range_between(
+                (timedelta(days=1), pg.enums.FrameOffsetDir.PRECEDING),
+                pg.enums.FrameBoundKind.CURRENT_ROW,
+            ),
+        )
+        .alias("rolling_2d")
+    )
+    dist_q = (
+        pg.select(Charge)
+        .join(Booking, require_using=True)
+        .columns(
+            Charge.description,
+            Charge.amount,
+            (Charge.amount // Decimal(100)).alias("vouchers"),
+            pg.percent_rank().over(order_by=Charge.amount.asc()).alias("pct_rank"),
+            pg.cume_dist().over(order_by=Charge.amount.asc()).alias("cume"),
+            rolling_2d,
+        )
+        .order_by(Charge.amount.asc(), Charge.charge_id.asc())
+    )
     async with pool.pipeline() as pipe:
         h_rollup = pipe.add(rollup_q)
         h_top = pipe.add(top_q)
         h_above_avg = pipe.add(above_avg_q)
+        h_dist = pipe.add(dist_q)
 
     print("ROLLUP revenue by city:")
     # => ROLLUP revenue by city:
@@ -216,6 +243,18 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         print(f"  {desc}: EUR {amount}")
         # =>   Mammoth loft: EUR 440.00
         # =>   Savanna suite: EUR 360.00
+
+    print("Charge distribution, floor-division vouchers, and 2-day rolling revenue:")
+    # => Charge distribution, floor-division vouchers, and 2-day rolling revenue:
+    for desc, amount, vouchers, pct_rank, cume, roll2d in h_dist.all():
+        print(
+            f"  {desc}: EUR {amount} v={int(vouchers)} "
+            f"pr={pct_rank:.2f} cd={cume:.2f} roll2d={roll2d}"
+        )
+        # =>   Roasted peanuts: EUR 40.00 v=0 pr=0.00 cd=0.25 roll2d=400.00
+        # =>   Douro river mud bath: EUR 90.00 v=0 pr=0.33 cd=0.50 roll2d=930.00
+        # =>   Savanna suite: EUR 360.00 v=3 pr=0.67 cd=0.75 roll2d=400.00
+        # =>   Mammoth loft: EUR 440.00 v=4 pr=1.00 cd=1.00 roll2d=930.00
 ```
 <!-- /dorm:code -->
 
@@ -250,10 +289,10 @@ ORDER BY is_total ASC, dormitory.city ASC NULLS LAST;
 
 <!-- dorm:wire analytics_revenue_report -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 3 statements in 1 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 4 statements in 1 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 · 3 statements pipelined ──
+-- ── round trip 1 · 4 statements pipelined ──
 SELECT dormitory.city, grouping(dormitory.city) AS is_total, sum(charge.amount) AS gross, sum(charge.amount) FILTER (WHERE charge.charge_kind_type_id = $1) AS peanut_rev
 FROM desk.charge
 JOIN desk.booking USING (booking_id)
@@ -280,6 +319,11 @@ WHERE amount > (
 )
 ORDER BY amount DESC;
 -- → 2 rows
+SELECT charge.description, charge.amount, floor(charge.amount / $1) AS vouchers, percent_rank() OVER (ORDER BY charge.amount ASC) AS pct_rank, cume_dist() OVER (ORDER BY charge.amount ASC) AS cume, sum(charge.amount) OVER (ORDER BY lower(booking.stay) ASC RANGE BETWEEN $2 PRECEDING AND CURRENT ROW) AS rolling_2d
+FROM desk.charge
+JOIN desk.booking USING (booking_id)
+ORDER BY charge.amount ASC, charge.charge_id ASC;
+-- → 4 rows
 ```
 
 </details>

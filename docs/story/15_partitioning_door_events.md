@@ -59,7 +59,7 @@ class DoorEvent(SecurityTable):
 Now create the monthly partitions, add a catch-all default partition, and insert events spanning May, June, and August:
 
 <!-- dorm:code partitioning_door_events#setup_partitions_and_events -->
-```python title="examples/partitioning_door_events.py · setup_partitions_and_events" hl_lines="66"
+```python title="examples/partitioning_door_events.py · setup_partitions_and_events" hl_lines="77"
 async def setup_partitions_and_events(
     pool: pg.Pool, dormitory_id: int, room_ids: list[int]
 ) -> None:
@@ -70,6 +70,17 @@ async def setup_partitions_and_events(
             datetime(2026, 5, 1, tzinfo=UTC),
             datetime(2026, 6, 1, tzinfo=UTC),
         ),
+        if_not_exists=True,
+    )
+    # Re-running with if_not_exists=True (the default) is a safe idempotent no-op.
+    await pool.create_partition(
+        DoorEvent,
+        name="door_event_2026_05",
+        bounds=pgm.PartitionBounds.range(
+            datetime(2026, 5, 1, tzinfo=UTC),
+            datetime(2026, 6, 1, tzinfo=UTC),
+        ),
+        if_not_exists=True,
     )
     await pool.create_partition(
         DoorEvent,
@@ -323,7 +334,7 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
 <summary>🔭 What PostgreSQL received: 11 statements in 11 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 3 statements omitted · full transcript in examples/__wire__/partitioning_door_events.sql
+-- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/partitioning_door_events.sql
 
 -- ── round trip 1 ──
 INSERT INTO security.door_event (scanned_at, dormitory_id, room_id, badge_code, species_type_id, granted, weight_kg, tariff_eur, tags)

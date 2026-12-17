@@ -148,7 +148,7 @@ Execute one compiler-produced `MigrationStep` (sealed Rust DDL, binary query, or
 <!-- dorm:sig pgdorm.migrate:migration_events -->
 ```python title="signature"
 async def migration_events(
-    pool: Pool, *, schema: str | None = None, migration_id: int | None = None
+    pool: Pool, *, schema: str | None = None, migration_record_id: int | None = None
 ) -> list[MigrationEventRecord]: ...
 ```
 
@@ -174,7 +174,7 @@ Return all `_pgdorm.migration_record` rows for `schema` as hydrated `MigrationRe
 <!-- dorm:sig pgdorm.migrate:migration_steps -->
 ```python title="signature"
 async def migration_steps(
-    pool: Pool, *, schema: str | None = None, migration_id: int | None = None
+    pool: Pool, *, schema: str | None = None, migration_record_id: int | None = None
 ) -> list[MigrationStepRecord]: ...
 ```
 
@@ -330,7 +330,26 @@ Lookup table base class backed by a Python Enum (enforces unique `code` column).
 
 <!-- dorm:sig pgdorm.migrate:MigrationRecord -->
 ```python title="signature"
-MigrationRecord = Migration
+class MigrationRecord(Table, schema=PGDORM_SCHEMA):
+    migration_record_id: Col[int] = pk()
+    target_schema: Col[str] = col()
+    version: Col[str] = col()
+    parent_version: Col[str | None] = col(default=None)
+    title: Col[str] = col()
+    migration_mode_type_id: Col[MigrationModeType]
+    migration_status_type_id: Col[MigrationStatusType]
+    checksum: Col[UUID] = col()
+    managed_schemas: Col[list[str] | None] = col(default=None)
+    before_snapshot_hash: Col[str | None] = col(default=None)
+    after_snapshot_hash: Col[str | None] = col(default=None)
+    locked_by: Col[str | None] = col(default=None)
+    lease_expires_at: Col[datetime | None] = col(default=None)
+    started_at: Col[datetime] = col(default=now(), server_managed=True)
+    finished_at: Col[datetime | None] = col(default=None)
+    duration_ms: Col[int | None] = col(default=None)
+    error_detail: Col[str | None] = col(default=None)
+    @property
+    def slug(self) -> str: ...
 ```
 
 Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
