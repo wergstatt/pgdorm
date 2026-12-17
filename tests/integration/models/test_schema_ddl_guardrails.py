@@ -85,26 +85,21 @@ async def test_index_opclass_rejects_raw_sql_fragment(pg_db: TestDB) -> None:
                 )
 
 
+@pytest.mark.negative_guardrail
 async def test_schema_set_rejects_sixty_three_byte_table_name_collision(pg_db: TestDB) -> None:
-    # Local colliding tables stay inside raises for archmap [test_local_tables].
-    with pytest.raises(pg.SchemaLintError):  # noqa: PT012
+    class AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaOne(
+        pg.Table, schema=pg_db.schema
+    ):
+        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one_id: Col[int] = pg.pk()
+        label: Col[str]
 
-        class AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaOne(
-            pg.Table, schema=pg_db.schema
-        ):
-            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one_id: Col[int] = (
-                pg.pk()
-            )
-            label: Col[str]
+    class AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaTwo(
+        pg.Table, schema=pg_db.schema
+    ):
+        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two_id: Col[int] = pg.pk()
+        label: Col[str]
 
-        class AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaTwo(
-            pg.Table, schema=pg_db.schema
-        ):
-            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two_id: Col[int] = (
-                pg.pk()
-            )
-            label: Col[str]
-
+    with pytest.raises(pg.SchemaLintError):
         pg.Registry(
             AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaOne,
             AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaTwo,
@@ -213,24 +208,24 @@ async def test_schema_lint_rejects_duplicate_fk_long_col_ndims_and_structural_er
             label: Col[str]
 
 
+@pytest.mark.negative_guardrail
 async def test_schema_set_rejects_colliding_temp_tables_across_schemas(pg_db: TestDB) -> None:
     _ = pg_db
-    # Local colliding temp tables stay inside raises for archmap [test_local_tables].
-    with pytest.raises(pg.SchemaLintError):  # noqa: PT012
 
-        def _make_temp_a() -> type[pg.Table]:
-            class SharedTemp(pg.Table, temp=True, schema="alpha_s"):
-                first_col: Col[int]
+    def _make_temp_a() -> type[pg.Table]:
+        class SharedTemp(pg.Table, temp=True, schema="alpha_s"):
+            first_col: Col[int]
 
-            return SharedTemp
+        return SharedTemp
 
-        def _make_temp_b() -> type[pg.Table]:
-            class SharedTemp(pg.Table, temp=True, schema="beta_s"):
-                second_col: Col[str]
+    def _make_temp_b() -> type[pg.Table]:
+        class SharedTemp(pg.Table, temp=True, schema="beta_s"):
+            second_col: Col[str]
 
-            return SharedTemp
+        return SharedTemp
 
-        first_temp = _make_temp_a()
-        second_temp = _make_temp_b()
+    first_temp = _make_temp_a()
+    second_temp = _make_temp_b()
 
+    with pytest.raises(pg.SchemaLintError):
         pg.Registry(first_temp, second_temp).freeze()

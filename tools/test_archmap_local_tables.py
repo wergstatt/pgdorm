@@ -71,6 +71,56 @@ async def test_bad() -> None:
     assert count_local_tables(src) == 1
 
 
+def test_multi_statement_raises_is_counted_and_negative_guardrail_marker_exempts_cleanly() -> None:
+    # Multi-statement `with pytest.raises(...)` no longer gets a free exemption (closes masking).
+    masked_src = """
+import pytest
+import pgdorm as pg
+
+def test_masked() -> None:
+    with pytest.raises(pg.PostgresError):
+        class Masked(pg.Table):
+            masked_id: pg.Col[int] = pg.pk()
+        do_work(Masked)
+"""
+    assert count_local_tables(masked_src) == 1
+
+    # `@pytest.mark.negative_guardrail` exempts tables when paired with a single-statement raises.
+    clean_src = """
+import pytest
+import pgdorm as pg
+
+@pytest.mark.negative_guardrail
+async def test_clean_guardrail() -> None:
+    class GuardTable(pg.Table):
+        guard_table_id: pg.Col[int] = pg.pk()
+
+    with pytest.raises(pg.SchemaLintError):
+        pg.Registry(GuardTable).freeze()
+"""
+    assert count_local_tables(clean_src) == 0
+
+    # Marker without a single-statement `pytest.raises` does NOT exempt local tables.
+    abused_src = """
+import pytest
+import pgdorm as pg
+
+@pytest.mark.negative_guardrail
+def test_no_raises() -> None:
+    class Positive(pg.Table):
+        positive_id: pg.Col[int] = pg.pk()
+
+@pytest.mark.negative_guardrail
+def test_multi_stmt_raises_only() -> None:
+    class AlsoCounted(pg.Table):
+        also_counted_id: pg.Col[int] = pg.pk()
+    with pytest.raises(pg.PostgresError):
+        step_one(AlsoCounted)
+        step_two(AlsoCounted)
+"""
+    assert count_local_tables(abused_src) == 2
+
+
 def _sample_budget(limits: BudgetLimits) -> Budget:
     return Budget(
         limits=limits,

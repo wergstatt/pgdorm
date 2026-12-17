@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from repo_lint import lint_repo_cached
 from tests.architecture._common import (
     ALLOWED_TEST_PGDORM_IMPORTS,
@@ -8,6 +10,7 @@ from tests.architecture._common import (
     collect_tests_graph,
     find_cycles,
     package_of,
+    parse_imports,
 )
 
 
@@ -95,3 +98,28 @@ def test_suite_imports_respect_public_api_and_strict_tree() -> None:
 
     cycles = find_cycles(internal)
     assert not cycles, f"Circular imports detected in tests/: {cycles}"
+
+
+def test_parse_imports_resolves_submodule_reexports_without_self_edges(tmp_path: Path) -> None:
+    sample = tmp_path / "sample.py"
+    sample.write_text(
+        "from pgdorm import enums as enums\n"
+        "from pgdorm.migrate import enums as migrate_enums\n"
+        "from pgdorm import typing as pgt\n",
+        encoding="utf-8",
+    )
+    assert parse_imports(sample) == [
+        "pgdorm.enums",
+        "pgdorm.migrate.enums",
+        "pgdorm.typing",
+    ]
+
+    mixed = tmp_path / "mixed.py"
+    mixed.write_text("from pgdorm import Pool, enums\n", encoding="utf-8")
+    assert parse_imports(mixed) == ["pgdorm", "pgdorm.enums"]
+
+    dag = collect_pkg_dag()
+    assert "pgdorm" not in dag["pgdorm"]
+    assert "pgdorm.enums" in dag["pgdorm"]
+    assert "pgdorm.migrate" not in dag["pgdorm.migrate"]
+    assert "pgdorm.migrate.enums" in dag["pgdorm.migrate"]

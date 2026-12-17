@@ -4,9 +4,25 @@
 import asyncio
 import os
 
+# --- /doc:quickstart_app ---
+from collections.abc import AsyncIterator, Iterator
+from uuid import uuid4
+
+import pytest
+
+# --- doc:quickstart_app ---
 import pgdorm as pg
 
+# --- /doc:quickstart_app ---
+from pgdorm import typing as pgt
+from pgdorm.migrate import MigrationApp, check_drift, sync_schema
+from pgdorm.testing import PG18_IMAGE, TestDB, make_db_fixtures, postgres_container
+from pgdorm.typing import ReadPool, Transaction
 
+pytestmark = pytest.mark.integration
+
+
+# --- doc:quickstart_app ---
 class Guest(pg.Table, schema="public"):
     guest_id: pg.Col[int] = pg.pk()
     email: pg.Col[str] = pg.col(unique=True)
@@ -37,18 +53,6 @@ async def main() -> None:
 if __name__ == "__main__":
     asyncio.run(main())
 # --- /doc:quickstart_app ---
-
-from collections.abc import AsyncIterator, Iterator  # noqa: E402 — standalone doc snippet precedes test imports
-from uuid import uuid4  # noqa: E402 — standalone doc snippet precedes test imports
-
-import pytest  # noqa: E402 — standalone doc snippet precedes test imports
-
-from pgdorm import typing as pgt  # noqa: E402 — standalone doc snippet precedes test imports
-from pgdorm.migrate import MigrationApp, check_drift, sync_schema  # noqa: E402 — standalone doc snippet precedes test imports
-from pgdorm.testing import PG18_IMAGE, TestDB, make_db_fixtures, postgres_container  # noqa: E402 — standalone doc snippet precedes test imports
-from pgdorm.typing import ReadPool, Transaction  # noqa: E402 — standalone doc snippet precedes test imports
-
-pytestmark = pytest.mark.integration
 
 
 def _register_quickstart_conftest(namespace: dict[str, object]) -> None:

@@ -49,7 +49,7 @@ Python user code (model/, query/, runtime/)
   - Fuse lazy `BEGIN`, transaction-scoped `set_config(..., true)`, `pg_temp` staging (`ON COMMIT DELETE ROWS` on direct pools, `ON COMMIT DROP` on transaction poolers), and `COMMIT` into single-`Sync` pipelines.
   - **PgBouncer / transaction-pooling hygiene**: `PoolMode.TRANSACTION` omits startup `options` (`08P01`), rejects `on_commit=OnCommit.DELETE_ROWS` and `after_connect`, runs schema-qualified `CONCURRENTLY` DDL bare (no session `SET search_path`), and supports `prepared_statements=False`.
   - Send `Execute { max_rows: 0 }` (preserves parallel workers) and eager `Close(Portal)` before `Sync`.
-- **Set-oriented `pg_temp` exchange**: Populate ephemeral `pg_temp` staging tables via `pipe.stage(...)` or `tx.stage_arrow(...)` (`O(batch)` streaming Arrow `COPY`) and fuse with set-oriented `MERGE` / `UPDATE ... FROM` / `INSERT ... SELECT`.
+- **Set-oriented `pg_temp` exchange**: Populate ephemeral `pg_temp` staging tables via `pipe.stage(...)` or `tx.stage(...)` (`O(batch)` streaming Arrow `COPY`) and fuse with set-oriented `MERGE` / `UPDATE ... FROM` / `INSERT ... SELECT`.
 - **Canonical SQL formatting**: Clause-per-line uppercase keywords/types, lowercase function calls (`count(*)`, `coalesce(...)`, `cast(x AS INTEGER)`), 2-space indent for >3-column projections / multi-field `SET` / `MERGE` arms, and optional trailing `\n/* op:<area>.<op> */` when `.tag(...)` is set.
 - **Lean surface & error contracts**: Telemetry uses `TelemetryHook` + `set_telemetry` directly. Keep subpackage `__all__` sorted (RUF022) and `pgdorm.typing` pure types only. Validation raises `QueryBuildError` / `SchemaLintError`; `.one()` / `.one_or_none()` raise `NoResultError` / `MultipleResultsError`.
 

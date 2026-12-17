@@ -204,7 +204,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
         self,
         *tables: type[Table],
         mode: TableLockMode,
-        timeout: str | timedelta | None = None,
+        timeout: str | timedelta | None = None,  # noqa: ASYNC109 — PG SET LOCAL lock_timeout
         nowait: bool = False,
         reason: str | None = None,
     ) -> None:

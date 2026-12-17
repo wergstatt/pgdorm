@@ -129,42 +129,39 @@ async def test_temporal_without_overlaps_and_range_codec(dorm_db: TestDB) -> Non
     plan_overlap.assert_uses_index(tpk_name)
 
 
+@pytest.mark.negative_guardrail
 async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestDB) -> None:
     # A column type without a GiST opclass (text[] has none in btree_gist) triggers PG 42704
     # on `access method "gist"`, exercising the actionable btree_gist hint in create_all().
-    # Local table stays inside raises for archmap [test_local_tables].
-    with pytest.raises(pg.SchemaLintError, match="btree_gist") as exc_info:  # noqa: PT012
+    class ArrayTemporalSlot(pg.Table, schema="public"):
+        array_temporal_slot_id: pg.Col[int] = pg.pk()
+        tags: pg.Col[list[str]] = pg.col()
+        during: pg.Col[Range[datetime]] = pg.col()
 
-        class ArrayTemporalSlot(pg.Table, schema="public"):
-            array_temporal_slot_id: pg.Col[int] = pg.pk()
-            tags: pg.Col[list[str]] = pg.col()
-            during: pg.Col[Range[datetime]] = pg.col()
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.TemporalUnique(cls.tags, cls.during),)
 
-            @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-                return (pg.TemporalUnique(cls.tags, cls.during),)
-
+    with pytest.raises(pg.SchemaLintError, match="btree_gist") as exc_info:
         await pg_db.create_all(ArrayTemporalSlot)
     assert isinstance(exc_info.value.__cause__, pg.PostgresError)
     assert exc_info.value.__cause__.sqlstate == "42704"
 
     # Unrelated DDL PostgresErrors still propagate directly as PostgresError.
-    # Local table stays inside raises for archmap [test_local_tables].
-    with pytest.raises(pg.PostgresError):  # noqa: PT012
+    class BadGeneratedExpr(pg.Table, schema="public"):
+        bad_generated_expr_id: pg.Col[int] = pg.pk()
+        broken: pg.Col[int] = pg.generated()
 
-        class BadGeneratedExpr(pg.Table, schema="public"):
-            bad_generated_expr_id: pg.Col[int] = pg.pk()
-            broken: pg.Col[int] = pg.generated()
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (
+                pg.Generated(
+                    cls.broken,
+                    pg.func("nonexistent_fn", cls.bad_generated_expr_id, returns=int),
+                ),
+            )
 
-            @classmethod
-            def __generated__(cls) -> tuple[pg.Generated, ...]:
-                return (
-                    pg.Generated(
-                        cls.broken,
-                        pg.func("nonexistent_fn", cls.bad_generated_expr_id, returns=int),
-                    ),
-                )
-
+    with pytest.raises(pg.PostgresError):
         await pg_db.create_all(BadGeneratedExpr)
 
 

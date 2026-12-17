@@ -1,5 +1,6 @@
 """Unit tests for release-build guard and direct PyO3 scalar constructors."""
 
+import importlib
 import os
 import uuid
 
@@ -7,12 +8,12 @@ import pytest
 
 import pgdorm as pg
 from bench.metrics import ensure_release_pgdorm
-from pgdorm import _pgdorm
 
 
 @pytest.mark.unit
 def test_is_debug_build_returns_bool() -> None:
-    flag = _pgdorm.is_debug_build()
+    ext = importlib.import_module("pgdorm._pgdorm")
+    flag = ext.is_debug_build()
     assert isinstance(flag, bool)
 
 

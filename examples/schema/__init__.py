@@ -1,13 +1,5 @@
-import sys
-from pathlib import Path
-
 import pgdorm as pg
-
-_EXAMPLES_DIR = str(Path(__file__).resolve().parent.parent)
-if _EXAMPLES_DIR not in sys.path:
-    sys.path.insert(0, _EXAMPLES_DIR)
-
-from schema._types import (  # noqa: E402 — examples/ added to sys.path above
+from schema._types import (
     DATABASE_URL,
     BookingChannel,
     BookingChannelType,
@@ -35,8 +27,8 @@ from schema._types import (  # noqa: E402 — examples/ added to sys.path above
     TaskKind,
     TaskKindType,
 )
-from schema.core import Dormitory, Region  # noqa: E402 — examples/ added to sys.path above
-from schema.desk import (  # noqa: E402 — examples/ added to sys.path above
+from schema.core import Dormitory, Region
+from schema.desk import (
     BankTransfer,
     Booking,
     BookingGuest,
@@ -54,7 +46,7 @@ from schema.desk import (  # noqa: E402 — examples/ added to sys.path above
     StayQuote,
     VoucherPayment,
 )
-from schema.ops import (  # noqa: E402 — examples/ added to sys.path above
+from schema.ops import (
     Bath,
     CleaningTask,
     FrontDeskNote,
@@ -66,7 +58,7 @@ from schema.ops import (  # noqa: E402 — examples/ added to sys.path above
     Task,
     TrunkShower,
 )
-from schema.security import (  # noqa: E402 — examples/ added to sys.path above
+from schema.security import (
     DoorEvent,
     DoorEventDefault,
     KeycardIssue,

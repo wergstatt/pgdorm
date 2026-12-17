@@ -7,6 +7,10 @@ from pathlib import Path
 lazy import _variants
 lazy import pgdorm as pg
 lazy import schema as dorm_schema
+lazy from _companions import COMPANIONS, CompanionCategory, CompanionEntry
+lazy from docsgen import lint as docs_lint
+lazy from docsgen.examples import discover_examples
+lazy from docsgen.paths import ERD_DIR
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES_DIR = REPO_ROOT / "examples"
@@ -15,19 +19,14 @@ DEFAULT_GUIDE_SNIPPET_PATHS: tuple[Path, ...] = (
     REPO_ROOT / "tests/unit/docs/test_doc_guide_snippets.py",
     REPO_ROOT / "tests/integration/docs/test_doc_quickstart_and_library.py",
 )
-if str(REPO_ROOT / "tools") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "tools"))
-if str(EXAMPLES_DIR) not in sys.path:
-    sys.path.insert(0, str(EXAMPLES_DIR))
 
-from _companions import (  # noqa: E402 — sys.path bootstrapped for CLI/runpy execution
-    COMPANIONS,
-    CompanionCategory,
-    CompanionEntry,
-)
-from docsgen import lint as docs_lint  # noqa: E402 — sys.path bootstrapped for CLI/runpy
-from docsgen.examples import discover_examples  # noqa: E402 — sys.path bootstrapped for CLI/runpy
-from docsgen.paths import ERD_DIR  # noqa: E402 — sys.path bootstrapped for CLI/runpy
+
+def _ensure_import_paths() -> None:
+    for path in (REPO_ROOT / "tools", EXAMPLES_DIR):
+        raw = str(path)
+        if raw not in sys.path:
+            sys.path.insert(0, raw)
+
 
 ALLOWED_PGDORM_IMPORTS = frozenset(
     {
@@ -64,6 +63,7 @@ def _load_bench_erd_tables() -> tuple[pg.AnyTable, ...] | None:
 
 
 def gen_erds() -> None:
+    _ensure_import_paths()
     ERD_DIR.mkdir(parents=True, exist_ok=True)
     act1_set = set(dorm_schema.ACT1_TABLES)
     act2_focus = tuple(t for t in dorm_schema.ACT2_TABLES if t not in act1_set)
@@ -188,8 +188,10 @@ def check_schema_table_groups() -> list[str]:
 
 def check_example_companions(
     examples_dir: Path = EXAMPLES_DIR,
-    companions: Sequence[CompanionEntry] = COMPANIONS,
+    companions: Sequence[CompanionEntry] | None = None,
 ) -> list[str]:
+    _ensure_import_paths()
+    active_companions = COMPANIONS if companions is None else companions
     found: set[tuple[str, str]] = set()
     for ex in discover_examples(examples_dir):
         tree = ast.parse(ex.path.read_text(encoding="utf-8"), filename=str(ex.path))
@@ -199,7 +201,7 @@ def check_example_companions(
     errors: list[str] = []
     registered: set[tuple[str, str]] = set()
     valid_categories = set(CompanionCategory)
-    for entry in companions:
+    for entry in active_companions:
         key = (entry.example_slug, entry.class_name)
         if entry.category not in valid_categories:
             errors.append(f"examples/_companions.py: invalid category for {key}")
@@ -299,6 +301,7 @@ def check_public_api_imports(examples_dir: Path = EXAMPLES_DIR) -> list[str]:
 
 
 def check_all() -> list[str]:
+    _ensure_import_paths()
     examples = discover_examples()
     if not examples:
         return ["No <slug>.py example scripts found in examples/"]
@@ -326,6 +329,7 @@ def check_all() -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _ensure_import_paths()
     args = sys.argv[1:] if argv is None else argv
     cmd = args[0] if args else "check"
     if cmd == "gen-erds":

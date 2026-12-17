@@ -1,8 +1,10 @@
 """Count table classes tests declare locally instead of importing from the Elephant Dormitory.
 
 Tests share `examples/schema.py` (via `tests/test_support/dorm.py`) so a gap in coverage grows the
-Dormitory, and with it the story, ERDs, docs and wire transcripts. A table declared lexically
-inside `with pytest.raises(...)` is a negative test of the schema rules and does not count.
+Dormitory, and with it the story, ERDs, docs and wire transcripts. A table declared as the sole
+statement inside `with pytest.raises(...)`, or inside a `@pytest.mark.negative_guardrail` test
+that asserts a single-statement `with pytest.raises(...)`, is a negative guardrail test and does
+not count.
 """
 
 import ast
@@ -29,6 +31,31 @@ def _is_raises(item: ast.withitem) -> bool:
     return isinstance(expr, ast.Call) and _base_name(expr.func) == "raises"
 
 
+def _is_single_stmt_raises(node: ast.With | ast.AsyncWith) -> bool:
+    return len(node.body) == 1 and any(_is_raises(item) for item in node.items)
+
+
+def _is_negative_guardrail_decorator(dec: ast.expr) -> bool:
+    target = dec.func if isinstance(dec, ast.Call) else dec
+    return (
+        isinstance(target, ast.Attribute)
+        and target.attr == "negative_guardrail"
+        and isinstance(target.value, ast.Attribute)
+        and target.value.attr == "mark"
+    )
+
+
+def _has_negative_guardrail_marker(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return any(_is_negative_guardrail_decorator(dec) for dec in node.decorator_list)
+
+
+def _contains_single_stmt_raises(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return any(
+        isinstance(sub, (ast.With, ast.AsyncWith)) and _is_single_stmt_raises(sub)
+        for sub in ast.walk(node)
+    )
+
+
 def _declares_table(bases: list[ast.expr], keywords: set[str], tables: set[str]) -> bool:
     names = {_base_name(b) for b in bases}
     return bool(names & _TABLE_BASES or names & tables or keywords & _SUBTYPE_KEYWORDS)
@@ -40,8 +67,20 @@ class _Counter(ast.NodeVisitor):
         self.count = 0
         self._negative = 0
 
+    def _visit_func(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        negative = _has_negative_guardrail_marker(node) and _contains_single_stmt_raises(node)
+        self._negative += negative
+        self.generic_visit(node)
+        self._negative -= negative
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._visit_func(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._visit_func(node)
+
     def _visit_with(self, node: ast.With | ast.AsyncWith) -> None:
-        negative = any(_is_raises(item) for item in node.items)
+        negative = _is_single_stmt_raises(node)
         self._negative += negative
         self.generic_visit(node)
         self._negative -= negative
