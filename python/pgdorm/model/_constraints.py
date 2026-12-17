@@ -291,6 +291,12 @@ class TemporalForeignKey:
     ) -> None:
         if not isinstance(on_delete, SetNull):
             _require_enum(on_delete, OnDelete, param="on_delete")
+        if on_delete is OnDelete.RESTRICT:
+            raise SchemaLintError(
+                "TemporalForeignKey does not support OnDelete.RESTRICT: PostgreSQL 18+ rejects "
+                "ON DELETE RESTRICT on PERIOD foreign keys (0A000). Use OnDelete.NO_ACTION, "
+                "OnDelete.CASCADE, OnDelete.SET_NULL, OnDelete.SET_DEFAULT, or pg.SetNull(...)."
+            )
         validate_fk_deferrable(None, deferrable=deferrable, initially_deferred=initially_deferred)
         if len(local_refs) < 2 or len(ref_cols) < 2:
             raise SchemaLintError(

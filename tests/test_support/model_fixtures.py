@@ -125,7 +125,7 @@ class ScheduleBooking(pg.Table, schema="ext"):
             TemporalForeignKey(
                 (cls.resource_id, cls.during),
                 (ScheduleSlot.resource_id, ScheduleSlot.during),
-                on_delete=OnDelete.RESTRICT,
+                on_delete=OnDelete.NO_ACTION,
             ),
             Exclude(
                 (cls.resource_id, "="),

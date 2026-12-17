@@ -175,7 +175,9 @@ async def _retry_transaction_examples(
         await transfer_balance(tx, from_id, to_id, amount)
 
     await pool.retry_transaction(
-        _step, isolation=pg.enums.IsolationLevel.SERIALIZABLE, max_attempts=5
+        _step,
+        isolation=pg.enums.IsolationLevel.SERIALIZABLE,
+        retry=pg.RetryPolicy(max_attempts=5),
     )
     # --- /doc:good_retry_transaction ---
 

@@ -38,7 +38,13 @@ async def test_live_rename_constraint_and_index_convergence(pg_db: TestDB) -> No
     assert any(op.old_name == "legacy_region_code_uq" and op.new_name == orig_uq for op in ren_ops)
 
     # Sync converges the constraint name back to canonical.
-    await pgm.sync_schema(pg_db, [Region], title="converge_uq", schema=schema, allow_drift=True)
+    await pgm.sync_schema(
+        pg_db,
+        [Region],
+        title="converge_uq",
+        schema=schema,
+        policy=pgm.MigrationPolicy(allow_drift=True),
+    )
     plan_after = await pgm.plan_migration(pg_db, [Region], schema=schema)
     assert plan_after.is_empty
 

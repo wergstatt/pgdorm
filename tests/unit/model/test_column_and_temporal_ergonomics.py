@@ -370,7 +370,7 @@ def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
     tfk = TemporalForeignKey(
         (ScheduleBooking.resource_id, ScheduleBooking.during),
         (ScheduleSlot.resource_id, ScheduleSlot.during),
-        on_delete=OnDelete.RESTRICT,
+        on_delete=OnDelete.NO_ACTION,
     )
     fk_err = pg.ForeignKeyViolationError("boom")
     fk_err.constraint_name = ScheduleBooking.__pg_resolved_fks__[0].name
@@ -402,11 +402,17 @@ def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
     with pytest.raises(TypeError, match=r"typed pg\.Expr\[bool\] or pg\.Col\[bool\]"):
         coerce_bool_predicate("true", context="ctx")  # ty: ignore[invalid-argument-type]
 
+    with pytest.raises(pg.SchemaLintError, match=r"OnDelete\.RESTRICT.*OnDelete\.NO_ACTION"):
+        TemporalForeignKey(
+            (ScheduleBooking.resource_id, ScheduleBooking.during),
+            (ScheduleSlot.resource_id, ScheduleSlot.during),
+            on_delete=OnDelete.RESTRICT,
+        )
     with pytest.raises(pg.SchemaLintError, match="at least two columns"):
         TemporalForeignKey(
             (ScheduleBooking.during,),
             (ScheduleSlot.during,),
-            on_delete=OnDelete.RESTRICT,
+            on_delete=OnDelete.NO_ACTION,
         )
     with pytest.raises(pg.SchemaLintError, match="trailing local column"):
 
@@ -421,7 +427,7 @@ def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
                     TemporalForeignKey(
                         (cls.resource_id, cls.during),
                         (ScheduleSlot.resource_id, ScheduleSlot.during),
-                        on_delete=OnDelete.RESTRICT,
+                        on_delete=OnDelete.NO_ACTION,
                     ),
                 )
 
@@ -438,7 +444,7 @@ def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
                     TemporalForeignKey(
                         (cls.email, cls.first_name),
                         (Guest.email, Guest.first_name),
-                        on_delete=OnDelete.RESTRICT,
+                        on_delete=OnDelete.NO_ACTION,
                     ),
                 )
 

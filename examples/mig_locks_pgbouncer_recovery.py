@@ -136,7 +136,9 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     print(f"recovery ops: {[op.op_kind for op in plan.ops]}")
     # => recovery ops: ['drop_index', 'validate_constraint']
 
-    await pgm.sync_schema(pool, NOT_NULL_TABLES, title="recover", allow_drift=True)
+    await pgm.sync_schema(
+        pool, NOT_NULL_TABLES, title="recover", policy=pgm.MigrationPolicy(allow_drift=True)
+    )
     clean = await pgm.check_drift(pool, tables=NOT_NULL_TABLES)
     print(f"recovered in_sync={clean.in_sync} invalid={clean.invalid_indexes}")
     # => recovered in_sync=True invalid=()

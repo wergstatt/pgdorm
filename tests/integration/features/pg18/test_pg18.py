@@ -402,8 +402,7 @@ async def test_not_enforced_constraints_ddl_introspect_and_alter_roundtrip(pg_db
         pg_db,
         (m_init, m_en),
         schema="ops",
-        allow_breaking=True,
-        policy=pgm.MigrationPolicy(schemas=("core", "ops")),
+        policy=pgm.MigrationPolicy(schemas=("core", "ops"), allow_breaking=True),
     )
 
     live_en = await pgm.introspect_schema(pg_db, "ops")
@@ -451,8 +450,7 @@ async def test_not_enforced_constraints_ddl_introspect_and_alter_roundtrip(pg_db
         pg_db,
         (m_init, m_en, m_off),
         schema="ops",
-        allow_breaking=True,
-        policy=pgm.MigrationPolicy(schemas=("core", "ops"), online=True),
+        policy=pgm.MigrationPolicy(schemas=("core", "ops"), online=True, allow_breaking=True),
     )
     live_relaxed = await pgm.introspect_schema(pg_db, "ops")
     fks = {f.name: f for f in live_relaxed.tables["room"].foreign_keys}
