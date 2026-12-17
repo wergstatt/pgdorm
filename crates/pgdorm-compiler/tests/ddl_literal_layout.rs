@@ -25,6 +25,7 @@ fn create_table_check_keeps_multiline_literal() {
         pk_columns: vec!["front_desk_note_id".into()],
         uniques: vec![],
         temporals: vec![],
+        excludes: vec![],
         fks: vec![],
         checks: vec![("ck_note".into(), format!("message <> {NOTE}"), true)],
         partition_by: None,

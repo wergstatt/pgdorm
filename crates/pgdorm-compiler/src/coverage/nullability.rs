@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{BinOp, Expr, GroupByItem, JoinClause, JoinKind, SelectStmt};
+use crate::ast::{BinOp, Expr, FromSource, GroupByItem, JoinClause, JoinKind, SelectStmt};
 use crate::coverage::builtins::{lookup_builtin, NullabilityRule};
 use crate::coverage::types::SchemaNullability;
 
@@ -95,6 +95,10 @@ impl<'a> NullabilityEnv<'a> {
             env.shadowed_relations.insert(u.alias.clone());
             seen_relations.push(u.alias.clone());
             env.default_rel = Some(u.alias.clone());
+        } else if let Some(FromSource::Function { alias, .. }) = &stmt.from_source {
+            env.shadowed_relations.insert(alias.clone());
+            seen_relations.push(alias.clone());
+            env.default_rel = Some(alias.clone());
         } else if !stmt.table.is_empty() {
             let base_rel = stmt
                 .table_alias
@@ -358,6 +362,7 @@ pub fn expr_can_be_null(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
 
         Expr::Binary { left, op, right } => match op {
             BinOp::IsDistinctFrom | BinOp::IsNotDistinctFrom => false,
+            BinOp::JsonGet | BinOp::JsonGetText => true,
             _ => expr_can_be_null(left, env) || expr_can_be_null(right, env),
         },
 

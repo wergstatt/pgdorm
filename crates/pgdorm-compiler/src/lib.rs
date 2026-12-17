@@ -22,12 +22,12 @@ pub mod refs;
 pub mod writer;
 
 pub use ast::{
-    validate_func_name, BinOp, DeleteStmt, Expr, ExtractField, FrameBound, FrameUnits, FromTable,
-    FuncExpr, FuncName, GroupByItem, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue,
-    JoinClause, JoinCondition, JoinKind, LockMode, MergeAction, MergeClause, MergeMatchKind,
-    MergeReturningItem, MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy,
-    ReturningItem, RowLock, RowLockWait, SelectColumn, SelectItem, SelectStmt, UnnestTable,
-    UpdateStmt, UpdateValue, WindowFrame, WindowSpec,
+    validate_func_name, BinOp, DeleteStmt, Expr, ExtractField, FrameBound, FrameUnits, FromSource,
+    FromTable, FuncExpr, FuncName, GroupByItem, InsertFromSelectStmt, InsertManyStmt, InsertStmt,
+    InsertValue, JoinClause, JoinCondition, JoinKind, LockMode, MergeAction, MergeClause,
+    MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt, MergeValue, OnConflict,
+    OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait, SelectColumn, SelectItem,
+    SelectStmt, UnnestTable, UpdateStmt, UpdateValue, WindowFrame, WindowSpec,
 };
 pub use compose::{
     compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, QueryAst,

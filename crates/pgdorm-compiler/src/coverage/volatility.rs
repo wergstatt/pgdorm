@@ -1,10 +1,10 @@
 //! Side-effect and volatility safety gate for structural SQL coverage probes.
 
 use crate::ast::{
-    DeleteStmt, Expr, GroupByItem, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue,
-    JoinClause, JoinCondition, MergeAction, MergeReturningItem, MergeSource, MergeStmt, MergeValue,
-    OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLockWait, SelectItem, SelectStmt,
-    UpdateStmt, UpdateValue,
+    DeleteStmt, Expr, FromSource, GroupByItem, InsertFromSelectStmt, InsertManyStmt, InsertStmt,
+    InsertValue, JoinClause, JoinCondition, MergeAction, MergeReturningItem, MergeSource,
+    MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLockWait,
+    SelectItem, SelectStmt, UpdateStmt, UpdateValue,
 };
 use crate::compose::{QueryAst, SetOpStmt, WithStmt};
 use crate::coverage::builtins::{lookup_builtin, BuiltinKind};
@@ -76,6 +76,21 @@ fn check_select(stmt: &SelectStmt) -> Result<(), ProbeSkipReason> {
         .is_some_and(|l| l.wait == RowLockWait::SkipLocked)
     {
         return Err(ProbeSkipReason::SkipLocked);
+    }
+    if let Some(FromSource::Function { func, .. }) = &stmt.from_source {
+        if lookup_builtin(func.name.as_str()).is_none() {
+            return Err(ProbeSkipReason::VolatileFunction(
+                func.name.as_str().to_owned(),
+            ));
+        }
+        check_exprs(&func.args)?;
+        check_order_bys(&func.order_by)?;
+        check_order_bys(&func.within_group)?;
+        check_opt_expr(func.filter.as_deref())?;
+        if let Some(win) = &func.over {
+            check_exprs(&win.partition_by)?;
+            check_order_bys(&win.order_by)?;
+        }
     }
     for item in &stmt.items {
         match item {

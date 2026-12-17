@@ -102,6 +102,25 @@ pub(crate) struct FkClauseSpec<'a> {
     pub deferrable: bool,
     pub initially_deferred: bool,
     pub enforced: bool,
+    pub period: bool,
+}
+
+fn format_fk_col_list(cols: &[String], period: bool) -> String {
+    if !period || cols.is_empty() {
+        return format_ident_list(cols);
+    }
+    let last = cols.len() - 1;
+    cols.iter()
+        .enumerate()
+        .map(|(i, c)| {
+            if i == last {
+                format!("PERIOD {}", quote_ident(c))
+            } else {
+                quote_ident(c)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub(crate) fn format_fk_clause(spec: &FkClauseSpec<'_>) -> String {
@@ -109,8 +128,8 @@ pub(crate) fn format_fk_clause(spec: &FkClauseSpec<'_>) -> String {
     let mut clause = format!(
         "{}FOREIGN KEY ({})\n  REFERENCES {ref_q} ({})",
         constraint_prefix(spec.name),
-        format_ident_list(spec.cols),
-        format_ident_list(spec.ref_cols)
+        format_fk_col_list(spec.cols, spec.period),
+        format_fk_col_list(spec.ref_cols, spec.period)
     );
     if let Some(action) = spec.on_delete {
         clause.push_str(" ON DELETE ");
@@ -129,6 +148,30 @@ pub(crate) fn format_fk_clause(spec: &FkClauseSpec<'_>) -> String {
     clause
 }
 
+pub(crate) fn format_exclude_clause(ex: &pgdorm_ir::ExcludeConstraintDef) -> String {
+    let name = (!ex.name.is_empty()).then_some(ex.name.as_str());
+    let elems: Vec<String> = ex
+        .elements
+        .iter()
+        .map(|(col, op)| format!("{} WITH {op}", quote_ident(col)))
+        .collect();
+    let mut clause = format!(
+        "{}EXCLUDE USING {} ({})",
+        constraint_prefix(name),
+        ex.using.as_sql(),
+        elems.join(", ")
+    );
+    if let Some(w) = ex
+        .where_sql
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let _ = write!(clause, " WHERE ({w})");
+    }
+    clause
+}
+
 pub(crate) fn format_check_clause(name: Option<&str>, expr_sql: &str, enforced: bool) -> String {
     let suffix = if enforced { "" } else { " NOT ENFORCED" };
     format!("{}CHECK ({expr_sql}){suffix}", constraint_prefix(name))
@@ -141,6 +184,9 @@ fn push_fk_and_check_defs(
     default_schema: Option<&str>,
     constraints: &mut Vec<String>,
 ) {
+    for ex in &table.excludes {
+        constraints.push(format_exclude_clause(ex));
+    }
     for fk in &table.foreign_keys {
         let cols_ref: Vec<&str> = fk.columns.iter().map(String::as_str).collect();
         let rcols_ref: Vec<&str> = fk.ref_columns.iter().map(String::as_str).collect();
@@ -158,6 +204,7 @@ fn push_fk_and_check_defs(
             deferrable: fk.deferrable,
             initially_deferred: fk.initially_deferred,
             enforced: fk.enforced,
+            period: fk.period,
         }));
     }
     for chk in &table.checks {
@@ -270,13 +317,17 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
     let (cols, constraints) = collect_table_defs(table, default_schema);
     let body = crate::ddl_ops::table::format_table_body(&cols, &constraints);
 
-    let partition_clause = match &table.partition_by {
-        Some(p) => format!(
-            " PARTITION BY {} ({})",
-            p.strategy.as_sql(),
-            format_ident_list(&p.columns)
-        ),
-        None => String::new(),
+    let partition_clause = if table.external_partition {
+        String::new()
+    } else {
+        match &table.partition_by {
+            Some(p) => format!(
+                " PARTITION BY {} ({})",
+                p.strategy.as_sql(),
+                format_ident_list(&p.columns)
+            ),
+            None => String::new(),
+        }
     };
 
     let create_sql = match table.temp_mode {
@@ -307,9 +358,10 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
             cols: &idx.columns,
             column_orders: &idx.column_orders,
             where_sql: idx.where_sql.as_deref(),
-            method: idx.method,
+            method: &idx.method,
             opclass: idx.opclass.as_deref(),
             exprs: &idx.exprs,
+            storage_params: &idx.storage_params,
         }));
     }
     stmts

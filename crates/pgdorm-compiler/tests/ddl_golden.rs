@@ -47,6 +47,7 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
         deferrable: false,
         initially_deferred: false,
         enforced: true,
+        period: false,
     };
 
     let ct = compile_ddl(&DdlStmt::CreateTable {
@@ -61,6 +62,7 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
             "stay".into(),
             true,
         )],
+        excludes: vec![],
         fks: vec![fk.clone()],
         checks: vec![("chk_pos".into(), "room_id > 0".into(), true)],
         partition_by: Some(pgdorm_ir::PartitionSpec {
@@ -534,13 +536,16 @@ fn emits_create_table_and_auto_fk_index() {
             deferrable: false,
             initially_deferred: false,
             enforced: true,
+            period: false,
         }],
         unique_constraints: vec![],
         pk_order: vec![],
         indexes: vec![],
         temporal_constraints: vec![],
+        excludes: vec![],
         checks: vec![],
         partition_by: None,
+        external_partition: false,
         temp_mode: None,
         unlogged: false,
     };
@@ -827,4 +832,155 @@ fn rbac_ddl_rejects_invalid_privileges_object_kinds_and_identifiers() {
             "expected IrError::InvalidDdlExpression for {stmt:?}"
         );
     }
+}
+
+#[test]
+fn compiles_custom_index_storage_params_period_fks_excludes_and_external_partition() {
+    use pgdorm_compiler::compile_create_table;
+    use pgdorm_ir::{
+        ColumnDef, ExcludeConstraintDef, ForeignKeyDef, IndexDef, IndexMethod, PartitionSpec,
+        PartitionStrategy, PgType, RangeSubType, ReferentialAction, TableDef,
+    };
+
+    let tcol = |name: &str, pg_type: PgType, pk: bool| ColumnDef {
+        name: name.into(),
+        pg_type,
+        nullable: false,
+        primary_key: pk,
+        unique: false,
+        nulls_not_distinct: false,
+        identity: false,
+        is_discriminator: false,
+        default_sql: None,
+        generated: None,
+    };
+
+    let booking = TableDef {
+        schema: Some("dorm".into()),
+        name: "booking".into(),
+        columns: vec![
+            tcol("booking_id", PgType::Int8, true),
+            tcol("room_id", PgType::Int8, false),
+            tcol("during", PgType::Range(RangeSubType::Date), false),
+            tcol("embedding", PgType::Custom("vector(1536)".into()), false),
+            tcol("active", PgType::Bool, false),
+        ],
+        pk_order: vec![],
+        foreign_keys: vec![ForeignKeyDef {
+            name: Some("fk_booking_room_slot".into()),
+            columns: vec!["room_id".into(), "during".into()],
+            ref_schema: Some("dorm".into()),
+            ref_table: "room_slot".into(),
+            ref_columns: vec!["room_id".into(), "during".into()],
+            on_delete: Some(ReferentialAction::Restrict),
+            auto_index: true,
+            deferrable: false,
+            initially_deferred: false,
+            enforced: true,
+            period: true,
+        }],
+        unique_constraints: vec![],
+        indexes: vec![IndexDef {
+            name: "ix_booking_embedding_hnsw".into(),
+            columns: vec!["embedding".into()],
+            column_orders: vec![],
+            unique: false,
+            nulls_not_distinct: false,
+            where_sql: Some("active IS TRUE".into()),
+            method: IndexMethod::Custom("hnsw".into()),
+            opclass: Some("vector_cosine_ops".into()),
+            exprs: vec![],
+            storage_params: vec![
+                ("m".into(), "16".into()),
+                ("ef_construction".into(), "64".into()),
+            ],
+        }],
+        temporal_constraints: vec![],
+        excludes: vec![ExcludeConstraintDef {
+            name: "ex_booking_room_during".into(),
+            using: IndexMethod::Gist,
+            elements: vec![
+                ("room_id".into(), "=".into()),
+                ("during".into(), "&&".into()),
+            ],
+            where_sql: Some("active IS TRUE".into()),
+        }],
+        checks: vec![],
+        partition_by: Some(PartitionSpec {
+            strategy: PartitionStrategy::Range,
+            columns: vec!["booking_id".into()],
+        }),
+        external_partition: true,
+        temp_mode: None,
+        unlogged: false,
+    };
+
+    let stmts = compile_create_table(&booking, Some("dorm"));
+    assert_eq!(stmts.len(), 3);
+    assert!(!stmts[0].contains("PARTITION BY"));
+    insta::assert_snapshot!(
+        "create_table_period_fk_exclude_and_hnsw",
+        stmts.join("\n\n")
+    );
+}
+
+#[test]
+fn compiles_alter_table_add_period_fk_and_add_exclude() {
+    use pgdorm_ir::{ExcludeConstraintDef, IndexMethod, ReferentialAction};
+
+    let add_period_fk = compile_ddl(&DdlStmt::AddForeignKey {
+        schema: "dorm".into(),
+        table: "booking".into(),
+        fk: DdlFk {
+            name: "fk_booking_room_slot".into(),
+            columns: vec!["room_id".into(), "during".into()],
+            ref_schema: Some("dorm".into()),
+            ref_table: "room_slot".into(),
+            ref_columns: vec!["room_id".into(), "during".into()],
+            on_delete: Some(ReferentialAction::Cascade),
+            deferrable: false,
+            initially_deferred: false,
+            enforced: true,
+            period: true,
+        },
+        not_valid: false,
+        enforced: true,
+    });
+    insta::assert_snapshot!("alter_table_add_period_fk", add_period_fk);
+
+    let add_exclude = compile_ddl(&DdlStmt::AddExclude {
+        schema: "dorm".into(),
+        table: "booking".into(),
+        exclude: ExcludeConstraintDef {
+            name: "ex_booking_room_during".into(),
+            using: IndexMethod::Gist,
+            elements: vec![
+                ("room_id".into(), "=".into()),
+                ("during".into(), "&&".into()),
+            ],
+            where_sql: Some("active IS TRUE".into()),
+        },
+    });
+    insta::assert_snapshot!("alter_table_add_exclude", add_exclude);
+
+    let single_period = compile_ddl(&DdlStmt::AddForeignKey {
+        schema: "dorm".into(),
+        table: "slot_event".into(),
+        fk: DdlFk {
+            name: "fk_slot_event_during".into(),
+            columns: vec!["during".into()],
+            ref_schema: Some("dorm".into()),
+            ref_table: "slot".into(),
+            ref_columns: vec!["during".into()],
+            on_delete: None,
+            deferrable: false,
+            initially_deferred: false,
+            enforced: true,
+            period: true,
+        },
+        not_valid: false,
+        enforced: true,
+    });
+    assert!(single_period.contains("FOREIGN KEY (PERIOD during)"));
+    assert!(single_period.contains("REFERENCES dorm.slot (PERIOD during)"));
 }

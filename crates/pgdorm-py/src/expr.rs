@@ -121,6 +121,16 @@ impl PyExpr {
     }
 
     #[staticmethod]
+    fn custom_op(left: &PyExpr, symbol: &str, right: &PyExpr) -> PyResult<Self> {
+        let bin_op = BinOp::custom(symbol).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self::wrap(Expr::Binary {
+            left: Box::new(left.inner.clone()),
+            op: bin_op,
+            right: Box::new(right.inner.clone()),
+        }))
+    }
+
+    #[staticmethod]
     fn eq_any(
         expr: &PyExpr,
         values: &Bound<'_, PyList>,
@@ -261,9 +271,16 @@ impl PyExpr {
 
     #[staticmethod]
     fn cast(inner: &PyExpr, pg_type: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let ty = if let Ok(r) = pg_type.extract::<PyRef<'_, crate::convert::PyPgType>>() {
+            r.inner.clone()
+        } else {
+            let s: &str = pg_type.extract()?;
+            crate::convert::parse_pg_type(s)
+                .map_err(|e| PyValueError::new_err(e.value(pg_type.py()).to_string()))?
+        };
         Ok(Self::wrap(Expr::Cast {
             expr: Box::new(inner.inner.clone()),
-            pg_type: extract_pg_type(pg_type)?,
+            pg_type: ty,
         }))
     }
 

@@ -5,10 +5,10 @@ use std::collections::{HashMap, HashSet};
 use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
-    BinOp, DeleteStmt, Expr, FuncExpr, GroupByItem, InsertFromSelectStmt, InsertStmt, InsertValue,
-    JoinClause, JoinCondition, MergeAction, MergeClause, MergeReturningItem, MergeSource,
-    MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy, ReturningItem, SelectItem,
-    SelectStmt, UpdateStmt, UpdateValue, WindowSpec,
+    BinOp, DeleteStmt, Expr, FromSource, FuncExpr, GroupByItem, InsertFromSelectStmt, InsertStmt,
+    InsertValue, JoinClause, JoinCondition, MergeAction, MergeClause, MergeReturningItem,
+    MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy, ReturningItem,
+    SelectItem, SelectStmt, UpdateStmt, UpdateValue, WindowSpec,
 };
 use crate::compose::{write_query_ast, CteDef, QueryAst, SetOpStmt, WithStmt};
 use crate::coverage::builtins::{lookup_builtin, BuiltinKind};
@@ -973,6 +973,8 @@ impl<'a> OuterRefScope<'a> {
             inner_rels.insert(u.alias.as_str());
             inner_unnest_cols.extend(u.columns.iter().map(String::as_str));
             inner_unnest_cols.insert("ord");
+        } else if let Some(FromSource::Function { alias, .. }) = &subquery.from_source {
+            inner_rels.insert(alias.as_str());
         } else if !subquery.table.is_empty() {
             inner_rels.insert(subquery.table_alias.as_deref().unwrap_or(&subquery.table));
             if !subquery.is_cte_ref {
@@ -1094,6 +1096,12 @@ fn select_refs_outer(subquery: &SelectStmt, scope: &OuterRefScope<'_>) -> bool {
             },
             SelectItem::Distinct(es) => es.iter().any(|e| expr_refs_outer(e, scope, false)),
         })
+        || match &subquery.from_source {
+            Some(FromSource::Function { func, .. }) => {
+                func.args.iter().any(|a| expr_refs_outer(a, scope, false))
+            }
+            None => false,
+        }
         || subquery.joins.iter().any(|j| {
             let cond_outer = match &j.condition {
                 JoinCondition::On(pairs) => pairs
@@ -1338,7 +1346,7 @@ pub fn map_expr_leaves(expr: &Expr, f: &impl Fn(&Expr) -> Option<Expr>) -> Expr 
     match expr {
         Expr::Binary { left, op, right } => Expr::Binary {
             left: Box::new(map_expr_leaves(left, f)),
-            op: *op,
+            op: op.clone(),
             right: Box::new(map_expr_leaves(right, f)),
         },
         Expr::Between {
@@ -1547,6 +1555,12 @@ fn subst_select(s: &SelectStmt, slots: &HashMap<String, Value>) -> SelectStmt {
         table_alias: s.table_alias.clone(),
         is_cte_ref: s.is_cte_ref,
         unnest_from: s.unnest_from.clone(),
+        from_source: s.from_source.as_ref().map(|src| match src {
+            FromSource::Function { func, alias } => FromSource::Function {
+                func: subst_func_expr(func, slots),
+                alias: alias.clone(),
+            },
+        }),
         items: s
             .items
             .iter()
@@ -1766,7 +1780,7 @@ fn subst_expr(expr: &Expr, slots: &HashMap<String, Value>) -> Expr {
         }
         Expr::Binary { left, op, right } => Expr::Binary {
             left: Box::new(subst_expr(left, slots)),
-            op: *op,
+            op: op.clone(),
             right: Box::new(subst_expr(right, slots)),
         },
         Expr::Between {
@@ -1814,24 +1828,28 @@ fn subst_expr(expr: &Expr, slots: &HashMap<String, Value>) -> Expr {
             negated: *negated,
         },
         Expr::ScalarSubquery(sub) => Expr::ScalarSubquery(Box::new(subst_select(sub, slots))),
-        Expr::Func(f) => Expr::Func(Box::new(FuncExpr {
-            name: f.name.clone(),
-            args: f.args.iter().map(|a| subst_expr(a, slots)).collect(),
-            distinct: f.distinct,
-            order_by: subst_order_bys(&f.order_by, slots),
-            within_group: subst_order_bys(&f.within_group, slots),
-            filter: f.filter.as_deref().map(|e| Box::new(subst_expr(e, slots))),
-            over: f.over.as_ref().map(|w| WindowSpec {
-                partition_by: w
-                    .partition_by
-                    .iter()
-                    .map(|p| subst_expr(p, slots))
-                    .collect(),
-                order_by: subst_order_bys(&w.order_by, slots),
-                frame: w.frame.clone(),
-            }),
-        })),
+        Expr::Func(f) => Expr::Func(Box::new(subst_func_expr(f, slots))),
         other => subst_expr_unary(other, slots),
+    }
+}
+
+fn subst_func_expr(f: &FuncExpr, slots: &HashMap<String, Value>) -> FuncExpr {
+    FuncExpr {
+        name: f.name.clone(),
+        args: f.args.iter().map(|a| subst_expr(a, slots)).collect(),
+        distinct: f.distinct,
+        order_by: subst_order_bys(&f.order_by, slots),
+        within_group: subst_order_bys(&f.within_group, slots),
+        filter: f.filter.as_deref().map(|e| Box::new(subst_expr(e, slots))),
+        over: f.over.as_ref().map(|w| WindowSpec {
+            partition_by: w
+                .partition_by
+                .iter()
+                .map(|p| subst_expr(p, slots))
+                .collect(),
+            order_by: subst_order_bys(&w.order_by, slots),
+            frame: w.frame.clone(),
+        }),
     }
 }
 

@@ -1,6 +1,8 @@
 //! `#[derive(FromPyObject)]` FFI specification structs for `RustCompiledQuery`.
 
-use pgdorm_compiler::{LockMode, MergeReturningItem, OrderBy, ReturningItem, RowLock, RowLockWait};
+use pgdorm_compiler::{
+    Expr, FromSource, LockMode, MergeReturningItem, OrderBy, ReturningItem, RowLock, RowLockWait,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
@@ -81,6 +83,42 @@ pub(super) struct PyUnnestSpec<'py> {
     pub(super) column_arrays: Bound<'py, PyList>,
 }
 
+pub(super) struct PyFromFuncSpec {
+    pub(super) func: PyExpr,
+    pub(super) alias: String,
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for PyFromFuncSpec {
+    type Error = PyErr;
+
+    fn extract(obj: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        if let Ok((func, alias)) = obj.extract::<(PyExpr, String)>() {
+            return Ok(Self { func, alias });
+        }
+        let func: PyExpr = obj.getattr("func")?.extract()?;
+        let alias: String = obj.getattr("alias")?.extract()?;
+        Ok(Self { func, alias })
+    }
+}
+
+pub(super) fn parse_from_func(spec: Option<PyFromFuncSpec>) -> PyResult<Option<FromSource>> {
+    let Some(spec) = spec else {
+        return Ok(None);
+    };
+    if spec.alias.trim().is_empty() {
+        return Err(PyValueError::new_err("from_func alias must be non-empty"));
+    }
+    match spec.func.inner {
+        Expr::Func(func) => Ok(Some(FromSource::Function {
+            func: *func,
+            alias: spec.alias,
+        })),
+        _ => Err(PyValueError::new_err(
+            "from_func requires a RustExpr.func(...) expression",
+        )),
+    }
+}
+
 #[derive(FromPyObject)]
 pub(super) struct PySelectSpec<'py> {
     pub(super) schema: Option<String>,
@@ -102,6 +140,8 @@ pub(super) struct PySelectSpec<'py> {
     pub(super) is_cte_ref: bool,
     #[pyo3(default)]
     pub(super) unnest_from: Option<PyUnnestSpec<'py>>,
+    #[pyo3(default)]
+    pub(super) from_func: Option<PyFromFuncSpec>,
 }
 
 #[derive(FromPyObject)]

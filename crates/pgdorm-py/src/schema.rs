@@ -2,8 +2,9 @@
 
 use pgdorm_erd::to_svg_erd_focus;
 use pgdorm_ir::{
-    CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, ReferentialAction, TableDef,
-    TempMode, TemporalConstraint, UniqueConstraint,
+    validate_storage_param, CheckConstraint, ColumnDef, ExcludeConstraintDef, ForeignKeyDef,
+    GeneratedCol, IndexDef, IndexMethod, ReferentialAction, TableDef, TempMode, TemporalConstraint,
+    UniqueConstraint,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -46,6 +47,8 @@ struct PyForeignKeyIrSpec {
     initially_deferred: bool,
     #[pyo3(default = true)]
     enforced: bool,
+    #[pyo3(default)]
+    period: bool,
 }
 
 #[derive(FromPyObject)]
@@ -72,6 +75,17 @@ struct PyIndexIrSpec {
     opclass: Option<String>,
     #[pyo3(default)]
     exprs: Vec<Option<String>>,
+    #[pyo3(default)]
+    storage_params: Vec<(String, String)>,
+}
+
+#[derive(FromPyObject)]
+pub(crate) struct PyExcludeIrSpec {
+    pub(crate) name: String,
+    pub(crate) using: String,
+    pub(crate) elements: Vec<(String, String)>,
+    #[pyo3(default)]
+    pub(crate) where_sql: Option<String>,
 }
 
 #[derive(FromPyObject)]
@@ -107,8 +121,12 @@ pub struct PyTableIrSpec {
     unique_constraints: Vec<PyUniqueIrSpec>,
     indexes: Vec<PyIndexIrSpec>,
     temporal_constraints: Vec<PyTemporalIrSpec>,
+    #[pyo3(default)]
+    excludes: Vec<PyExcludeIrSpec>,
     checks: Vec<PyCheckIrSpec>,
     partition_by: Option<PyPartitionSpec>,
+    #[pyo3(default)]
+    external_partition: bool,
     temp_mode: Option<String>,
     #[pyo3(default)]
     unlogged: bool,
@@ -160,7 +178,36 @@ fn parse_foreign_key(fk: PyForeignKeyIrSpec) -> PyResult<ForeignKeyDef> {
         deferrable: fk.deferrable,
         initially_deferred: fk.initially_deferred,
         enforced: fk.enforced,
+        period: fk.period,
     })
+}
+
+pub(crate) fn parse_index_method(using: Option<&str>) -> PyResult<IndexMethod> {
+    match using {
+        None => Ok(IndexMethod::Btree),
+        Some(raw) => IndexMethod::parse(raw).map_err(|e| PyValueError::new_err(e.to_string())),
+    }
+}
+
+pub(crate) fn validate_storage_params(params: &[(String, String)]) -> PyResult<()> {
+    for (k, v) in params {
+        validate_storage_param(k, v).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn parse_exclude_constraint(spec: PyExcludeIrSpec) -> PyResult<ExcludeConstraintDef> {
+    let using =
+        IndexMethod::parse(&spec.using).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let def = ExcludeConstraintDef {
+        name: spec.name,
+        using,
+        elements: spec.elements,
+        where_sql: spec.where_sql,
+    };
+    def.validate()
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    Ok(def)
 }
 
 fn parse_temp_mode(temp_mode: Option<&str>) -> PyResult<Option<TempMode>> {
@@ -211,7 +258,9 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         .into_iter()
         .map(|idx| -> PyResult<IndexDef> {
             validate_opclass(idx.opclass.as_deref())?;
+            validate_storage_params(&idx.storage_params)?;
             let column_orders = parse_index_orders(&idx.column_orders)?;
+            let method = parse_index_method(idx.using.as_deref())?;
             Ok(IndexDef {
                 name: idx.name,
                 columns: idx.columns,
@@ -219,13 +268,10 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
                 unique: idx.unique,
                 nulls_not_distinct: idx.nulls_not_distinct,
                 where_sql: idx.where_sql,
-                method: idx
-                    .using
-                    .as_deref()
-                    .and_then(pgdorm_ir::IndexMethod::parse)
-                    .unwrap_or(pgdorm_ir::IndexMethod::Btree),
+                method,
                 opclass: idx.opclass,
                 exprs: idx.exprs,
+                storage_params: idx.storage_params,
             })
         })
         .collect::<PyResult<Vec<_>>>()?;
@@ -239,6 +285,11 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
             is_primary_key: tc.is_primary_key,
         })
         .collect();
+    let excludes = spec
+        .excludes
+        .into_iter()
+        .map(parse_exclude_constraint)
+        .collect::<PyResult<Vec<_>>>()?;
     let checks = spec
         .checks
         .into_iter()
@@ -258,11 +309,13 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         unique_constraints,
         indexes,
         temporal_constraints,
+        excludes,
         checks,
         partition_by: spec
             .partition_by
             .map(|p| parse_partition_spec(&p.strategy, p.columns))
             .transpose()?,
+        external_partition: spec.external_partition,
         temp_mode: parse_temp_mode(spec.temp_mode.as_deref())?,
         unlogged: spec.unlogged,
     })

@@ -37,6 +37,7 @@ fn fk(
         deferrable: false,
         initially_deferred: false,
         enforced: true,
+        period: false,
     }
 }
 
@@ -50,8 +51,10 @@ fn tbl(name: &str, columns: Vec<ColumnDef>, foreign_keys: Vec<ForeignKeyDef>) ->
         unique_constraints: vec![],
         indexes: vec![],
         temporal_constraints: vec![],
+        excludes: vec![],
         checks: vec![],
         partition_by: None,
+        external_partition: false,
         temp_mode: None,
         unlogged: false,
     }
@@ -380,4 +383,63 @@ fn legend_wraps_on_narrow_diagrams_and_stays_single_line_on_wide_diagrams() {
     assert!(!wide_svg.contains("<tspan"));
     assert!(wide_svg.contains("Legend: PK primary key"));
     assert!(wide_svg.contains("|| = 1:1</text>"));
+}
+
+#[test]
+fn renders_period_fks_exclude_constraints_and_skips_external_partition_footer() {
+    use pgdorm_ir::{
+        ExcludeConstraintDef, IndexMethod, PartitionSpec, PartitionStrategy, RangeSubType,
+    };
+
+    let parent = tbl(
+        "room_slot",
+        vec![
+            col("room_id", PgType::Int8, true, false),
+            col("during", PgType::Range(RangeSubType::Date), false, false),
+        ],
+        vec![],
+    );
+    let mut period_fk = fk(
+        &["room_id", "during"],
+        "room_slot",
+        &["room_id", "during"],
+        Some(ReferentialAction::Restrict),
+    );
+    period_fk.period = true;
+    let mut child = tbl(
+        "booking",
+        vec![
+            col("booking_id", PgType::Int8, true, false),
+            col("room_id", PgType::Int8, false, false),
+            col("during", PgType::Range(RangeSubType::Date), false, false),
+        ],
+        vec![period_fk],
+    );
+    child.excludes.push(ExcludeConstraintDef {
+        name: "ex_booking_room".into(),
+        using: IndexMethod::Gist,
+        elements: vec![
+            ("room_id".into(), "=".into()),
+            ("during".into(), "&&".into()),
+        ],
+        where_sql: Some("room_id > 0".into()),
+    });
+    child.excludes.push(ExcludeConstraintDef {
+        name: String::new(),
+        using: IndexMethod::Gist,
+        elements: vec![("during".into(), "&&".into())],
+        where_sql: None,
+    });
+    child.partition_by = Some(PartitionSpec {
+        strategy: PartitionStrategy::Range,
+        columns: vec!["booking_id".into()],
+    });
+    child.external_partition = true;
+
+    let svg = to_svg_erd(&[parent, child]);
+    assert!(svg.contains("PERIOD during"));
+    assert!(svg.contains("TMP"));
+    assert!(svg.contains("EXCLUDE ex_booking_room USING gist (room_id WITH =, during WITH &amp;&amp;) WHERE (room_id &gt; 0)"));
+    assert!(svg.contains("EXCLUDE USING gist (during WITH &amp;&amp;)"));
+    assert!(!svg.contains("PARTITION BY RANGE"));
 }

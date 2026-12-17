@@ -298,6 +298,12 @@ pub enum SelectItem {
     Expr { expr: Expr, alias: Option<String> },
     Distinct(Vec<Expr>),
 }
+/// Table-valued `FROM` source for a `SELECT` statement (e.g. `FROM func(...) AS alias`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum FromSource {
+    Function { func: FuncExpr, alias: String },
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectStmt {
     pub schema: Option<String>,
@@ -305,6 +311,7 @@ pub struct SelectStmt {
     pub table_alias: Option<String>,
     pub is_cte_ref: bool,
     pub unnest_from: Option<UnnestTable>,
+    pub from_source: Option<FromSource>,
     pub items: Vec<SelectItem>,
     pub joins: Vec<JoinClause>,
     pub filter: Option<Expr>,
@@ -391,45 +398,145 @@ impl std::fmt::Display for FuncName {
     }
 }
 
-sql_enum! {
-    pub enum BinOp {
-        Eq => ("=", "="),
-        Ne => ("<>", "<>"),
-        IsDistinctFrom => ("IS DISTINCT FROM", "IS DISTINCT FROM"),
-        IsNotDistinctFrom => ("IS NOT DISTINCT FROM", "IS NOT DISTINCT FROM"),
-        Lt => ("<", "<"),
-        Le => ("<=", "<="),
-        Gt => (">", ">"),
-        Ge => (">=", ">="),
-        Like => ("LIKE", "LIKE"),
-        NotLike => ("NOT LIKE", "NOT LIKE"),
-        ILike => ("ILIKE", "ILIKE"),
-        NotILike => ("NOT ILIKE", "NOT ILIKE"),
-        Regex => ("~", "~"),
-        IRegex => ("~*", "~*"),
-        NotRegex => ("!~", "!~"),
-        NotIRegex => ("!~*", "!~*"),
-        And => ("AND", "AND"),
-        Or => ("OR", "OR"),
-        Overlaps => ("&&", "&&"),
-        Contains => ("@>", "@>"),
-        ContainedBy => ("<@", "<@"),
-        InetContainedBy => ("<<", "<<"),
-        InetContainedByOrEq => ("<<=", "<<="),
-        InetContains => (">>", ">>"),
-        InetContainsOrEq => (">>=", ">>="),
-        Concat => ("||", "||"),
-        TsMatch => ("@@", "@@"),
-        Add => ("+", "+"),
-        Sub => ("-", "-"),
-        Mul => ("*", "*"),
-        Div => ("/", "/"),
-        Mod => ("%", "%"),
-    }
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum BinOp {
+    Eq,
+    Ne,
+    IsDistinctFrom,
+    IsNotDistinctFrom,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Like,
+    NotLike,
+    ILike,
+    NotILike,
+    Regex,
+    IRegex,
+    NotRegex,
+    NotIRegex,
+    And,
+    Or,
+    Overlaps,
+    Contains,
+    ContainedBy,
+    JsonGet,
+    JsonGetText,
+    JsonHasKey,
+    JsonHasAnyKey,
+    JsonHasAllKeys,
+    InetContainedBy,
+    InetContainedByOrEq,
+    InetContains,
+    InetContainsOrEq,
+    Concat,
+    TsMatch,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+    Custom(String),
 }
 
 impl BinOp {
-    pub const fn precedence(self) -> u8 {
+    pub fn as_sql(&self) -> &str {
+        match self {
+            BinOp::Eq => "=",
+            BinOp::Ne => "<>",
+            BinOp::IsDistinctFrom => "IS DISTINCT FROM",
+            BinOp::IsNotDistinctFrom => "IS NOT DISTINCT FROM",
+            BinOp::Lt => "<",
+            BinOp::Le => "<=",
+            BinOp::Gt => ">",
+            BinOp::Ge => ">=",
+            BinOp::Like => "LIKE",
+            BinOp::NotLike => "NOT LIKE",
+            BinOp::ILike => "ILIKE",
+            BinOp::NotILike => "NOT ILIKE",
+            BinOp::Regex => "~",
+            BinOp::IRegex => "~*",
+            BinOp::NotRegex => "!~",
+            BinOp::NotIRegex => "!~*",
+            BinOp::And => "AND",
+            BinOp::Or => "OR",
+            BinOp::Overlaps => "&&",
+            BinOp::Contains => "@>",
+            BinOp::ContainedBy => "<@",
+            BinOp::JsonGet => "->",
+            BinOp::JsonGetText => "->>",
+            BinOp::JsonHasKey => "?",
+            BinOp::JsonHasAnyKey => "?|",
+            BinOp::JsonHasAllKeys => "?&",
+            BinOp::InetContainedBy => "<<",
+            BinOp::InetContainedByOrEq => "<<=",
+            BinOp::InetContains => ">>",
+            BinOp::InetContainsOrEq => ">>=",
+            BinOp::Concat => "||",
+            BinOp::TsMatch => "@@",
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::Mod => "%",
+            BinOp::Custom(sym) => sym.as_str(),
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "=" => Some(BinOp::Eq),
+            "<>" => Some(BinOp::Ne),
+            "IS DISTINCT FROM" => Some(BinOp::IsDistinctFrom),
+            "IS NOT DISTINCT FROM" => Some(BinOp::IsNotDistinctFrom),
+            "<" => Some(BinOp::Lt),
+            "<=" => Some(BinOp::Le),
+            ">" => Some(BinOp::Gt),
+            ">=" => Some(BinOp::Ge),
+            "LIKE" => Some(BinOp::Like),
+            "NOT LIKE" => Some(BinOp::NotLike),
+            "ILIKE" => Some(BinOp::ILike),
+            "NOT ILIKE" => Some(BinOp::NotILike),
+            "~" => Some(BinOp::Regex),
+            "~*" => Some(BinOp::IRegex),
+            "!~" => Some(BinOp::NotRegex),
+            "!~*" => Some(BinOp::NotIRegex),
+            "AND" => Some(BinOp::And),
+            "OR" => Some(BinOp::Or),
+            "&&" => Some(BinOp::Overlaps),
+            "@>" => Some(BinOp::Contains),
+            "<@" => Some(BinOp::ContainedBy),
+            "->" => Some(BinOp::JsonGet),
+            "->>" => Some(BinOp::JsonGetText),
+            "?" => Some(BinOp::JsonHasKey),
+            "?|" => Some(BinOp::JsonHasAnyKey),
+            "?&" => Some(BinOp::JsonHasAllKeys),
+            "<<" => Some(BinOp::InetContainedBy),
+            "<<=" => Some(BinOp::InetContainedByOrEq),
+            ">>" => Some(BinOp::InetContains),
+            ">>=" => Some(BinOp::InetContainsOrEq),
+            "||" => Some(BinOp::Concat),
+            "@@" => Some(BinOp::TsMatch),
+            "+" => Some(BinOp::Add),
+            "-" => Some(BinOp::Sub),
+            "*" => Some(BinOp::Mul),
+            "/" => Some(BinOp::Div),
+            "%" => Some(BinOp::Mod),
+            _ => None,
+        }
+    }
+
+    /// Construct a validated custom PostgreSQL operator (`BinOp::Custom`).
+    pub fn custom(symbol: impl Into<String>) -> Result<Self, CompileError> {
+        let symbol = symbol.into();
+        pgdorm_ir::validate_pg_operator(&symbol).map_err(|_| CompileError::InvalidOperator {
+            raw: symbol.clone(),
+        })?;
+        Ok(BinOp::Custom(symbol))
+    }
+
+    pub fn precedence(&self) -> u8 {
         match self {
             BinOp::Or => 1,
             BinOp::And => 2,
@@ -439,6 +546,11 @@ impl BinOp {
             BinOp::Overlaps
             | BinOp::Contains
             | BinOp::ContainedBy
+            | BinOp::JsonGet
+            | BinOp::JsonGetText
+            | BinOp::JsonHasKey
+            | BinOp::JsonHasAnyKey
+            | BinOp::JsonHasAllKeys
             | BinOp::InetContainedBy
             | BinOp::InetContainedByOrEq
             | BinOp::InetContains
@@ -448,14 +560,15 @@ impl BinOp {
             | BinOp::IRegex
             | BinOp::NotRegex
             | BinOp::NotIRegex
-            | BinOp::TsMatch => 6,
+            | BinOp::TsMatch
+            | BinOp::Custom(_) => 6,
             BinOp::Add | BinOp::Sub => 7,
             BinOp::Mul | BinOp::Div | BinOp::Mod => 8,
         }
     }
 
     /// Comparison operators in PostgreSQL are non-associative (`(a = b) = c` requires parens).
-    pub const fn is_non_associative(self) -> bool {
+    pub fn is_non_associative(&self) -> bool {
         matches!(
             self,
             BinOp::Eq

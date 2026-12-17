@@ -1,8 +1,8 @@
 //! Schema, table, index, and RLS DDL emitters.
 
 use crate::ddl::{
-    format_check_clause, format_fk_clause, format_ident_list, format_temporal_clause,
-    format_unique_clause, qualify_table, quote_ident, FkClauseSpec,
+    format_check_clause, format_exclude_clause, format_fk_clause, format_ident_list,
+    format_temporal_clause, format_unique_clause, qualify_table, quote_ident, FkClauseSpec,
 };
 
 use crate::layout::push_indented;
@@ -51,6 +51,7 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
         pk_columns,
         uniques,
         temporals,
+        excludes,
         fks,
         checks,
         partition_by,
@@ -79,6 +80,7 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
             .iter()
             .map(|(n, c, r, pk)| format_temporal_clause(Some(n), c, r, *pk)),
     );
+    con_defs.extend(excludes.iter().map(format_exclude_clause));
     con_defs.extend(fks.iter().map(|fk| {
         format_fk_clause(&FkClauseSpec {
             name: Some(&fk.name),
@@ -90,6 +92,7 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
             deferrable: fk.deferrable,
             initially_deferred: fk.initially_deferred,
             enforced: fk.enforced,
+            period: fk.period,
         })
     }));
     con_defs.extend(
@@ -310,9 +313,10 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
             cols: columns,
             column_orders: &[],
             where_sql: where_sql.as_deref(),
-            method: pgdorm_ir::IndexMethod::Btree,
+            method: &pgdorm_ir::IndexMethod::Btree,
             opclass: None,
             exprs: &[],
+            storage_params: &[],
         }),
         DdlStmt::DropIndex {
             schema,
@@ -451,9 +455,10 @@ pub struct CreateIndexSqlSpec<'a> {
     pub cols: &'a [String],
     pub column_orders: &'a [pgdorm_ir::IndexColumnOrder],
     pub where_sql: Option<&'a str>,
-    pub method: pgdorm_ir::IndexMethod,
+    pub method: &'a pgdorm_ir::IndexMethod,
     pub opclass: Option<&'a str>,
     pub exprs: &'a [Option<String>],
+    pub storage_params: &'a [(String, String)],
 }
 
 pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
@@ -475,6 +480,17 @@ pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
     );
     if spec.unique && spec.nulls_not_distinct {
         sql.push_str(" NULLS NOT DISTINCT");
+    }
+    if !spec.storage_params.is_empty() {
+        let formatted: Vec<String> = spec
+            .storage_params
+            .iter()
+            .map(|(k, v)| {
+                let val = pgdorm_ir::format_storage_param_value(k, v).unwrap_or_else(|_| v.clone());
+                format!("{k} = {val}")
+            })
+            .collect();
+        let _ = write!(sql, "\n  WITH ({})", formatted.join(", "));
     }
     if let Some(w) = spec.where_sql {
         sql.push_str("\n  WHERE ");

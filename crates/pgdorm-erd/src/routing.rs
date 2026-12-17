@@ -4,7 +4,7 @@ use std::fmt::Write;
 use pgdorm_ir::schema::{ForeignKeyDef, ReferentialAction, TableDef};
 
 use super::layout::{CardLayout, ErdLayout, GutterSpan};
-use super::style::{CORNER_R, HEADER_H};
+use super::style::{format_period_cols, CORNER_R, HEADER_H};
 
 pub(super) struct RoutedFk {
     pub(super) px: i32,
@@ -437,9 +437,9 @@ pub(super) fn format_tooltip(
     format!(
         "{}.{} → {}.{} ({card}{null_str}{del_str})",
         child.name,
-        fk.columns.join(", "),
+        format_period_cols(&fk.columns, fk.period),
         parent.name,
-        fk.ref_columns.join(", ")
+        format_period_cols(&fk.ref_columns, fk.period)
     )
 }
 

@@ -7,7 +7,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::query::PyCompiledQuery;
-use crate::schema::PyTableIrSpec;
+use crate::schema::{parse_exclude_constraint, PyExcludeIrSpec, PyTableIrSpec};
 use specs::*;
 
 #[pyclass(name = "RustCompiledDdl", frozen, from_py_object)]
@@ -99,6 +99,29 @@ impl PyCompiledDdl {
             range_column,
             is_primary_key,
         })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, name, using, elements, where_sql=None))]
+    fn add_exclude(
+        schema: String,
+        table: String,
+        name: String,
+        using: String,
+        elements: Vec<(String, String)>,
+        where_sql: Option<String>,
+    ) -> PyResult<Self> {
+        let exclude = parse_exclude_constraint(PyExcludeIrSpec {
+            name,
+            using,
+            elements,
+            where_sql,
+        })?;
+        Ok(Self::from_stmt(&DdlStmt::AddExclude {
+            schema,
+            table,
+            exclude,
+        }))
     }
 
     #[staticmethod]

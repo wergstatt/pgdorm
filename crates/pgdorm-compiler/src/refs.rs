@@ -1,6 +1,6 @@
 //! Typed AST reference collectors (function names and column identifiers).
 
-use crate::ast::{Expr, GroupByItem, JoinCondition, OrderBy, SelectItem, SelectStmt};
+use crate::ast::{Expr, FromSource, GroupByItem, JoinCondition, OrderBy, SelectItem, SelectStmt};
 use crate::compose::QueryAst;
 
 struct Collector {
@@ -21,6 +21,18 @@ impl Collector {
         self.all(orders.iter().filter_map(|o| o.expr.as_ref()));
     }
     fn select(&mut self, sel: &SelectStmt) {
+        if let Some(FromSource::Function { func, .. }) = &sel.from_source {
+            if self.funcs {
+                self.push(func.name.as_str().to_ascii_lowercase());
+            }
+            self.all(func.args.iter().chain(func.filter.as_deref()));
+            self.orders(&func.order_by);
+            self.orders(&func.within_group);
+            if let Some(w) = &func.over {
+                self.all(&w.partition_by);
+                self.orders(&w.order_by);
+            }
+        }
         sel.items.iter().for_each(|i| match i {
             SelectItem::Expr { expr, .. } => self.expr(expr),
             SelectItem::Distinct(es) => self.all(es),

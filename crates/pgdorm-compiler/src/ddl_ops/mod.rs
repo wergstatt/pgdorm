@@ -119,6 +119,7 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::SetNotNull { .. }
         | DdlStmt::DropNotNull { .. } => alter::compile_column_attr_ddl(stmt),
         DdlStmt::AddTemporalConstraint { .. }
+        | DdlStmt::AddExclude { .. }
         | DdlStmt::AddForeignKey { .. }
         | DdlStmt::AddCheck { .. }
         | DdlStmt::AddUnique { .. }

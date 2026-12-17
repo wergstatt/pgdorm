@@ -1,8 +1,8 @@
 //! Direct Python <-> Rust `pgdorm_ir::Value` and `PgType` conversion using `GILOnceCell` caches.
 
 use pgdorm_ir::{
-    civil_from_pg_days, civil_from_pg_micros, validate_custom_pg_type, validate_sql_ident_path,
-    PgNumeric, PgRange, PgType, RangeSubType, Value,
+    civil_from_pg_days, civil_from_pg_micros, validate_custom_pg_type, PgNumeric, PgRange, PgType,
+    RangeSubType, Value,
 };
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -619,7 +619,9 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
             precision: None,
             scale: None,
         }),
-        other if validate_sql_ident_path(other) => Ok(PgType::Custom(other.to_string())),
+        other if validate_custom_pg_type(other).is_ok() => {
+            Ok(PgType::Custom(other.trim().to_string()))
+        }
         other => Err(PyTypeError::new_err(format!(
             "unknown PgType spec: {other}"
         ))),

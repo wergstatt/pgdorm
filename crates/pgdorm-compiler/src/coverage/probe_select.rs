@@ -3,7 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
-    BinOp, Expr, GroupByItem, JoinClause, JoinCondition, JoinKind, SelectItem, SelectStmt,
+    BinOp, Expr, FromSource, GroupByItem, JoinClause, JoinCondition, JoinKind, SelectItem,
+    SelectStmt,
 };
 use crate::compose::{
     write_query_ast, CteDef, CteMaterialized, QueryAst, SearchOrder, SetOpKind, SetOpStmt, WithStmt,
@@ -16,7 +17,9 @@ use crate::coverage::extract::{
 use crate::coverage::nullability::{is_cte_relation, NullabilityEnv};
 use crate::coverage::types::{SchemaNullability, SqlBranchKind};
 use crate::ddl::{qualify_table, quote_ident};
-use crate::emit::{write_group_by_clause, write_join_clause, write_unnest_table};
+use crate::emit::{
+    write_from_source, write_group_by_clause, write_join_clause, write_unnest_table,
+};
 use crate::writer::SqlWriter;
 
 /// Compiled correlated subquery probe executed via `LEFT JOIN LATERAL (...) AS _cov_latN ON (...)`.
@@ -280,13 +283,17 @@ pub(crate) fn collect_select_probe_with_outer(
     let qualify = outer_env.is_some()
         || !stmt.joins.is_empty()
         || stmt.table_alias.is_some()
-        || stmt.unnest_from.is_some();
+        || stmt.unnest_from.is_some()
+        || stmt.from_source.is_some();
     let base_env = NullabilityEnv::from_select_with_ctes(stmt, schema, &plan.active_ctes);
     let env = match outer_env {
         Some(outer) => base_env.with_outer_scope(outer),
         None => base_env,
     };
     let mut flat = StageProbes::default();
+    if let Some(FromSource::Function { func, .. }) = &stmt.from_source {
+        collect_from_func_arg_probes(func, (&env, schema), qualify, catalog, plan);
+    }
 
     // Stage 1-2: outer JoinMatch (pre-WHERE), pre-join JOIN ON expressions, and WHERE.
     let (wrap_base, wrapped_joins) =
@@ -357,6 +364,42 @@ pub(crate) fn collect_select_probe_with_outer(
         [flat, s4, s5, s6],
         (schema, catalog, plan),
     );
+}
+
+fn collect_from_func_arg_probes(
+    func: &crate::ast::FuncExpr,
+    env_schema: (&NullabilityEnv<'_>, &SchemaNullability),
+    qualify: bool,
+    catalog: &mut BranchCatalog,
+    plan: &mut ProbePlan,
+) {
+    let (env, schema) = env_schema;
+    let mut arg_stage = StageProbes::default();
+    {
+        let mut ctx = ExtractCtx {
+            env,
+            qualify,
+            skip_agg_internals: false,
+            catalog,
+            stage: &mut arg_stage,
+        };
+        for arg in &func.args {
+            extract_expr_branches(arg, &[], &mut ctx);
+        }
+    }
+    if !arg_stage.probes.is_empty() || !arg_stage.gates.is_empty() {
+        let stage_idx = plan.push_stage(
+            ProbeStage::DirectBools {
+                probes: arg_stage.probes,
+            },
+            arg_stage.gates,
+        );
+        plan.collect_deferred_subqueries(arg_stage.subqueries, stage_idx, schema, catalog);
+    } else if !arg_stage.subqueries.is_empty() {
+        for (sub, _) in arg_stage.subqueries {
+            collect_select_probe(&sub, schema, catalog, plan);
+        }
+    }
 }
 
 struct SelectStageBuckets<'a> {
@@ -530,7 +573,8 @@ fn collect_lateral_join_subquery_probes(
             let pre_qualify = outer_env.is_some()
                 || !pre_stmt.joins.is_empty()
                 || pre_stmt.table_alias.is_some()
-                || pre_stmt.unnest_from.is_some();
+                || pre_stmt.unnest_from.is_some()
+                || pre_stmt.from_source.is_some();
             plan.push_stage(
                 ProbeStage::FlatSelect {
                     stmt: pre_stmt,
@@ -836,8 +880,12 @@ fn extract_outer_join_branches(
     let mut wrap_base = false;
     let mut wrapped_joins = vec![false; stmt.joins.len()];
     let active_ctes = plan.active_ctes.clone();
-    let base_alias = stmt.table_alias.as_deref().unwrap_or(&stmt.table);
+    let base_alias = match &stmt.from_source {
+        Some(FromSource::Function { alias, .. }) => alias.as_str(),
+        None => stmt.table_alias.as_deref().unwrap_or(&stmt.table),
+    };
     let base_nn = if stmt.unnest_from.is_none()
+        && stmt.from_source.is_none()
         && !stmt.is_cte_ref
         && !is_cte_relation(stmt.schema.as_deref(), &stmt.table, &active_ctes)
         && !stmt.table.is_empty()
@@ -1397,6 +1445,7 @@ fn build_non_cycle_cte(nc_name: &str, cte_name: &str, set_column: &str) -> CteDe
             table_alias: None,
             is_cte_ref: true,
             unnest_from: None,
+            from_source: None,
             items: vec![SelectItem::Expr {
                 expr: Expr::Star,
                 alias: None,
@@ -1431,6 +1480,7 @@ fn build_cycle_detect_ast(cte_name: &str, set_column: &str) -> QueryAst {
         table_alias: None,
         is_cte_ref: true,
         unnest_from: None,
+        from_source: None,
         items: vec![SelectItem::Expr {
             expr: Expr::Param {
                 value: pgdorm_ir::Value::Int4(1),
@@ -2169,6 +2219,17 @@ fn write_from_and_joins(
             w.push_str(&quote_ident(&unnest.alias));
         } else {
             write_unnest_table(w, unnest);
+        }
+    } else if let Some(src) = &stmt.from_source {
+        w.push_str("\nFROM ");
+        if wrap_base {
+            let FromSource::Function { alias, .. } = src;
+            w.push_str("(SELECT true AS _cov_base, * FROM ");
+            write_from_source(w, src);
+            w.push_str(") AS ");
+            w.push_str(&quote_ident(alias));
+        } else {
+            write_from_source(w, src);
         }
     } else if !stmt.table.is_empty() {
         let is_cte = stmt.is_cte_ref

@@ -18,9 +18,10 @@ pub use keywords::{
 };
 pub use numeric::{PgNumeric, NUMERIC_NAN, NUMERIC_NEG, NUMERIC_NINF, NUMERIC_PINF, NUMERIC_POS};
 pub use schema::{
-    CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexColumnOrder, IndexDef,
-    IndexMethod, PartitionSpec, PartitionStrategy, ReferentialAction, TableDef, TempMode,
-    TemporalConstraint, UniqueConstraint,
+    format_storage_param_value, is_valid_plain_pg_ident, validate_pg_operator,
+    validate_storage_param, CheckConstraint, ColumnDef, ExcludeConstraintDef, ForeignKeyDef,
+    GeneratedCol, IndexColumnOrder, IndexDef, IndexMethod, PartitionSpec, PartitionStrategy,
+    ReferentialAction, TableDef, TempMode, TemporalConstraint, UniqueConstraint,
 };
 pub use types::{validate_custom_pg_type, validate_sql_ident_path, PgType, RangeSubType};
 pub use value::{
@@ -89,6 +90,18 @@ pub enum IrError {
 
     #[error("invalid custom PostgreSQL type: {raw:?}")]
     InvalidCustomType { raw: String },
+
+    #[error("invalid PostgreSQL index access method: {raw:?}")]
+    InvalidIndexMethod { raw: String },
+
+    #[error("invalid PostgreSQL index storage parameter {key:?} = {value:?}")]
+    InvalidStorageParam { key: String, value: String },
+
+    #[error("invalid PostgreSQL operator: {raw:?}")]
+    InvalidOperator { raw: String },
+
+    #[error("invalid EXCLUDE constraint: {reason}")]
+    InvalidExcludeConstraint { reason: String },
 }
 
 /// Server version capabilities negotiated during PostgreSQL startup handshake.

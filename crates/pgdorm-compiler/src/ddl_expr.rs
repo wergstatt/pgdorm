@@ -8,7 +8,8 @@ use pgdorm_ir::{
 };
 
 use crate::ast::{
-    BinOp, Expr, GroupByItem, JoinClause, JoinCondition, OrderBy, SelectItem, SelectStmt,
+    BinOp, Expr, FromSource, GroupByItem, JoinClause, JoinCondition, OrderBy, SelectItem,
+    SelectStmt,
 };
 use crate::compose::QueryAst;
 use crate::writer::SqlWriter;
@@ -108,7 +109,7 @@ fn write_expr_inner(
             Ok(())
         }),
         Expr::Binary { left, op, right } => {
-            write_ddl_binary_inner(left, *op, right, parent_prec, mode, out)
+            write_ddl_binary_inner(left, op, right, parent_prec, mode, out)
         }
         Expr::EqAny {
             expr: inner,
@@ -303,7 +304,7 @@ fn needs_bool_operand_parens(expr: &Expr) -> bool {
 
 fn write_ddl_binary_inner(
     left: &Expr,
-    op: BinOp,
+    op: &BinOp,
     right: &Expr,
     parent_prec: u8,
     mode: DdlExprMode,
@@ -649,6 +650,9 @@ fn collect_local_qualifiers(stmt: &SelectStmt) -> Vec<String> {
     if let Some(u) = &stmt.unnest_from {
         quals.push(u.alias.clone());
     }
+    if let Some(FromSource::Function { alias, .. }) = &stmt.from_source {
+        quals.push(alias.clone());
+    }
     for j in &stmt.joins {
         if !j.table.is_empty() {
             quals.push(j.table.clone());
@@ -849,7 +853,11 @@ fn walk_select_subqueries(stmt: &SelectStmt, out: &mut Vec<PolicySubqueryRef>) {
     let local_quals = collect_local_qualifiers(stmt);
     let is_correlated = is_subquery_correlated(stmt, &local_quals);
 
-    if !stmt.table.is_empty() && !stmt.is_cte_ref && stmt.unnest_from.is_none() {
+    if !stmt.table.is_empty()
+        && !stmt.is_cte_ref
+        && stmt.unnest_from.is_none()
+        && stmt.from_source.is_none()
+    {
         let filtered_cols = collect_filtered_cols_for_table(
             stmt,
             stmt.schema.as_deref(),
