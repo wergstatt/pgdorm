@@ -165,15 +165,16 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (schema, parent, name, for_values=None, is_default=false))]
+    #[pyo3(signature = (schema, parent, name, for_values=None, is_default=false, if_not_exists=true))]
     fn create_partition(
         schema: Option<String>,
         parent: String,
         name: String,
         for_values: Option<String>,
         is_default: bool,
+        if_not_exists: bool,
     ) -> PyResult<Self> {
-        build_create_partition(schema, parent, name, for_values, is_default)
+        build_create_partition(schema, parent, name, for_values, is_default, if_not_exists)
             .map(|s| Self::from_stmt(&s))
     }
 

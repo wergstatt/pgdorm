@@ -1,0 +1,22 @@
+---
+source: crates/pgdorm-compiler/tests/sql_coverage_golden.rs
+expression: probe_sql
+---
+WITH input_rows AS (
+  SELECT guest_id, name
+  FROM dorm.guest
+),
+_cov_mgsrc_0 AS (
+  SELECT * FROM input_rows AS _ms
+),
+_cov_p0 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE CASE WHEN NOT (t.room_id IS NOT NULL) THEN (s.capacity > $1) IS TRUE ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN NOT (t.room_id IS NOT NULL) THEN (s.capacity > $2) IS NULL ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN NOT (t.room_id IS NOT NULL) THEN CASE WHEN (s.capacity > $3) IS NOT TRUE THEN true ELSE false END ELSE false END) > 0
+  ] AS b
+  FROM _cov_mgsrc_0 AS s
+  LEFT JOIN dorm.room AS t ON FALSE
+)
+SELECT _cov_p0.b
+FROM _cov_p0

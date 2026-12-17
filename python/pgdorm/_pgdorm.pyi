@@ -85,10 +85,10 @@ type _BinOp = Literal[
     "%",
 ]
 type _AutoIdentKind = Literal["pk", "fk", "uq", "ck", "ix", "nn", "tp", "tu"]
-type _ReturningKind = Literal["col", "old", "new", "merge_action", "expr"]
+type _ReturningKind = Literal["col", "source_col", "old", "new", "merge_action", "expr"]
 type _InsertValueKind = Literal["param", "currval", "param_slot", "expr"]
 type _OnConflictAction = Literal["do_nothing", "do_update", "do_select"]
-type _MergeSourceKind = Literal["table", "select", "unnest"]
+type _MergeSourceKind = Literal["table", "select", "unnest", "cte"]
 type _MergeClauseKind = Literal["matched", "not_matched", "not_matched_by_source"]
 type _MergeClauseAction = Literal["update", "insert", "delete", "do_nothing"]
 type _SqlBranchKind = Literal[
@@ -115,7 +115,7 @@ type _BuiltinVolatility = Literal["immutable", "mixed_immutable_stable", "stable
 type _BuiltinNullability = Literal[
     "never_null", "strict", "all_args_nullable", "first_arg_nullable", "always_can_be_null"
 ]
-type _FrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
+type _FrameBound = FrameBoundKind | tuple[int | timedelta | Decimal | float, FrameOffsetDir]
 
 class _RangeLike(Protocol):
     @property
@@ -785,6 +785,7 @@ class RustCompiledDdl:
         name: _PgIdent,
         for_values: _SqlFragment | None = None,
         is_default: bool = False,
+        if_not_exists: bool = True,
     ) -> RustCompiledDdl: ...
     @staticmethod
     def attach_partition(spec: _AttachPartitionDdlSpecProto) -> RustCompiledDdl: ...

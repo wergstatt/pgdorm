@@ -185,6 +185,8 @@ pub(super) struct PyMergeSpec<'py> {
     pub(super) target_table: String,
     pub(super) source: PyMergeSourceSpec<'py>,
     pub(super) on_pairs: Vec<(String, String)>,
+    #[pyo3(default)]
+    pub(super) on_never: bool,
     pub(super) clauses: Vec<PyMergeClauseSpec>,
     pub(super) returning: Vec<PyReturningSpec>,
     pub(super) target_filter: Option<PyExpr>,
@@ -199,6 +201,7 @@ pub(super) fn parse_merge_returning(
         .map(|r| match r.kind.as_str() {
             "merge_action" => Ok(MergeReturningItem::MergeAction),
             "col" => Ok(MergeReturningItem::TargetCol(r.column)),
+            "source_col" => Ok(MergeReturningItem::SourceCol(r.column)),
             "old" => Ok(MergeReturningItem::Old(r.column)),
             "new" => Ok(MergeReturningItem::New(r.column)),
             "expr" => {

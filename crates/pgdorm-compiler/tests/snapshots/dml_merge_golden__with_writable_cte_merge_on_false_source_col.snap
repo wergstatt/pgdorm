@@ -1,0 +1,19 @@
+---
+source: crates/pgdorm-compiler/tests/dml_merge_golden.rs
+expression: compiled.sql
+---
+WITH inserted_guests AS (
+  INSERT INTO dorm.guest (email, first_name)
+  SELECT u.c0, u.c1
+  FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
+  ORDER BY u.ord
+  RETURNING guest_id, email
+)
+MERGE INTO dorm.booking AS t
+USING inserted_guests AS s
+ON FALSE
+WHEN NOT MATCHED THEN
+  INSERT (guest_id, reference_code)
+  VALUES (s.guest_id, s.email)
+RETURNING t.booking_id, s.email
+/* op:dorm.bulk_onboard */

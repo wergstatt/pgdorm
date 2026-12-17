@@ -65,18 +65,20 @@ sql_enum! {
     }
 }
 
-/// Typed window frame boundary (`UNBOUNDED PRECEDING`, `n PRECEDING`, `CURRENT ROW`, ...).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Typed window frame boundary (`UNBOUNDED PRECEDING`, `n PRECEDING`, `$1 PRECEDING`, `CURRENT ROW`, ...).
+#[derive(Debug, Clone, PartialEq)]
 pub enum FrameBound {
     UnboundedPreceding,
     Preceding(u64),
+    PrecedingValue(Value, PgType),
     CurrentRow,
     Following(u64),
+    FollowingValue(Value, PgType),
     UnboundedFollowing,
 }
 
 /// Typed PostgreSQL window frame specification (replaces raw SQL frame strings).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WindowFrame {
     pub units: FrameUnits,
     pub start: FrameBound,
@@ -805,6 +807,7 @@ pub struct MergeClause {
 pub enum MergeReturningItem {
     MergeAction,
     TargetCol(String),
+    SourceCol(String),
     Old(String),
     New(String),
     Expr { expr: Expr, alias: Option<String> },
@@ -818,6 +821,7 @@ pub enum MergeSource {
         table: String,
         is_temp: bool,
     },
+    Cte(String),
     Unnest {
         table: Option<String>,
         columns: Vec<String>,
@@ -833,6 +837,7 @@ pub struct MergeStmt {
     pub target_table: String,
     pub source: MergeSource,
     pub on: Vec<(String, String)>,
+    pub on_never: bool,
     pub target_filter: Option<Expr>,
     pub clauses: Vec<MergeClause>,
     pub returning: Vec<MergeReturningItem>,

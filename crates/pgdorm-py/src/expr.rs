@@ -5,12 +5,12 @@ use pgdorm_compiler::{
     referenced_functions, BinOp, CompileError, Expr, ExtractField, FrameBound, FrameUnits,
     FuncExpr, FuncName, OrderBy, SelectStmt, WindowFrame, WindowSpec,
 };
-use pgdorm_ir::{PgType, Value};
+use pgdorm_ir::{PgNumeric, PgType, Value};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyList;
+use pyo3::types::{PyBool, PyFloat, PyInt, PyList, PyTuple};
 
-use crate::convert::{extract_pg_type, py_to_value};
+use crate::convert::{extract_pg_type, py_to_value, py_types};
 use crate::query::specs::PyOrderBySpec;
 use crate::query::PyCompiledQuery;
 
@@ -380,12 +380,87 @@ pub(crate) struct PyWindowFrame<'py> {
     end: Option<Bound<'py, PyAny>>,
 }
 
+fn parse_frame_offset_value(offset: &Bound<'_, PyAny>) -> PyResult<Result<u64, (Value, PgType)>> {
+    if offset.is_instance_of::<PyBool>() {
+        return Err(PyValueError::new_err(
+            "window frame offset cannot be a boolean",
+        ));
+    }
+    if offset.is_instance_of::<PyInt>() {
+        let n = offset.extract::<u64>().map_err(|_| {
+            PyValueError::new_err("integer window frame offset must be non-negative")
+        })?;
+        return Ok(Ok(n));
+    }
+    if offset.is_instance_of::<PyFloat>() {
+        let f = offset.extract::<f64>()?;
+        if !f.is_finite() || f < 0.0 {
+            return Err(PyValueError::new_err(
+                "float window frame offset must be finite and non-negative",
+            ));
+        }
+        return Ok(Err((Value::Float8(f), PgType::Float8)));
+    }
+    let py = offset.py();
+    let cache = py_types(py)?;
+    if offset.is_instance(cache.timedelta_cls.bind(py))? {
+        let val = py_to_value(offset, &PgType::Interval)?;
+        if matches!(
+            val,
+            Value::Interval {
+                micros,
+                days,
+                months
+            } if days < 0 || micros < 0 || months < 0
+        ) {
+            return Err(PyValueError::new_err(
+                "timedelta window frame offset must be non-negative",
+            ));
+        }
+        return Ok(Err((val, PgType::Interval)));
+    }
+    if offset.is_instance(cache.decimal_cls.bind(py))? {
+        let ty = PgType::Numeric {
+            precision: None,
+            scale: None,
+        };
+        let val = py_to_value(offset, &ty)?;
+        let is_valid = matches!(
+            &val,
+            Value::Numeric(PgNumeric::Finite {
+                negative,
+                digits,
+                ..
+            }) if !negative || digits.is_empty()
+        );
+        if !is_valid {
+            return Err(PyValueError::new_err(
+                "Decimal window frame offset must be finite and non-negative",
+            ));
+        }
+        return Ok(Err((val, ty)));
+    }
+    Err(PyValueError::new_err(
+        "window frame offset must be a non-negative int, timedelta, Decimal, or float",
+    ))
+}
+
 pub(crate) fn parse_frame_bound(bound: &Bound<'_, PyAny>) -> PyResult<FrameBound> {
-    if let Ok((offset, dir)) = bound.extract::<(u64, String)>() {
-        return match dir.as_str() {
-            "preceding" => Ok(FrameBound::Preceding(offset)),
-            "following" => Ok(FrameBound::Following(offset)),
-            other => Err(PyValueError::new_err(format!(
+    if let Ok(tup) = bound.cast::<PyTuple>() {
+        if tup.len() != 2 {
+            return Err(PyValueError::new_err(
+                "window frame offset bound must be a 2-tuple of (offset, direction)",
+            ));
+        }
+        let offset_obj = tup.get_item(0)?;
+        let dir = tup.get_item(1)?.extract::<String>()?;
+        let parsed = parse_frame_offset_value(&offset_obj)?;
+        return match (dir.as_str(), parsed) {
+            ("preceding", Ok(n)) => Ok(FrameBound::Preceding(n)),
+            ("following", Ok(n)) => Ok(FrameBound::Following(n)),
+            ("preceding", Err((v, ty))) => Ok(FrameBound::PrecedingValue(v, ty)),
+            ("following", Err((v, ty))) => Ok(FrameBound::FollowingValue(v, ty)),
+            (other, _) => Err(PyValueError::new_err(format!(
                 "invalid window frame offset direction: {other:?}"
             ))),
         };
@@ -400,6 +475,20 @@ pub(crate) fn parse_frame_bound(bound: &Bound<'_, PyAny>) -> PyResult<FrameBound
     }
 }
 
+fn ensure_frame_bound_unit(units: FrameUnits, bound: &FrameBound) -> PyResult<()> {
+    if units != FrameUnits::Range
+        && matches!(
+            bound,
+            FrameBound::PrecedingValue(..) | FrameBound::FollowingValue(..)
+        )
+    {
+        return Err(PyValueError::new_err(
+            "timedelta, Decimal, and float window frame offsets require FrameUnits.RANGE",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn parse_window_frame(spec: PyWindowFrame<'_>) -> PyResult<WindowFrame> {
     let units = FrameUnits::from_key(&spec.units).ok_or_else(|| {
         PyValueError::new_err(format!(
@@ -407,9 +496,11 @@ pub(crate) fn parse_window_frame(spec: PyWindowFrame<'_>) -> PyResult<WindowFram
             spec.units
         ))
     })?;
-    Ok(WindowFrame {
-        units,
-        start: parse_frame_bound(&spec.start)?,
-        end: spec.end.as_ref().map(parse_frame_bound).transpose()?,
-    })
+    let start = parse_frame_bound(&spec.start)?;
+    let end = spec.end.as_ref().map(parse_frame_bound).transpose()?;
+    ensure_frame_bound_unit(units, &start)?;
+    if let Some(ref end_bound) = end {
+        ensure_frame_bound_unit(units, end_bound)?;
+    }
+    Ok(WindowFrame { units, start, end })
 }

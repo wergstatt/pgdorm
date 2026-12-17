@@ -125,6 +125,7 @@ pub(crate) enum CustomFrom {
         target_table: String,
         target_alias: String,
         on_pairs: Vec<(String, String)>,
+        on_never: bool,
         target_filter: Option<Expr>,
         nnd_cte: Option<String>,
         full_outer: bool,

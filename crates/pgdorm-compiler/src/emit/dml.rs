@@ -137,6 +137,10 @@ pub(crate) fn write_merge_source(w: &mut SqlWriter, source: &MergeSource) -> boo
             w.push_str(", ord)\n  ORDER BY u.ord\n)");
             false
         }
+        MergeSource::Cte(name) => {
+            w.push_str(&quote_ident(name));
+            false
+        }
         MergeSource::Select(sub) => {
             w.push_str("(\n");
             write_select(w, sub);
@@ -201,6 +205,10 @@ fn write_merge_returning(w: &mut SqlWriter, returning: &[MergeReturningItem]) {
             w.push_str("t.");
             w.push_str(&quote_ident(c));
         }
+        MergeReturningItem::SourceCol(c) => {
+            w.push_str("s.");
+            w.push_str(&quote_ident(c));
+        }
         MergeReturningItem::Old(c) => {
             w.push_str("OLD.");
             w.push_str(&quote_ident(c));
@@ -230,14 +238,19 @@ pub(crate) fn write_merge(w: &mut SqlWriter, stmt: &MergeStmt) {
     w.push_str(" AS t\nUSING ");
     let uncacheable = write_merge_source(w, &stmt.source);
     w.push_str(" AS s\nON ");
-    w.write_sep(&stmt.on, " AND ", |w, (tcol, scol)| {
-        w.push_str("t.");
-        w.push_str(&quote_ident(tcol));
-        w.push_str(" = s.");
-        w.push_str(&quote_ident(scol));
-    });
+    if stmt.on_never {
+        w.push_str("FALSE");
+    } else {
+        w.write_sep(&stmt.on, " AND ", |w, (tcol, scol)| {
+            w.push_str("t.");
+            w.push_str(&quote_ident(tcol));
+            w.push_str(" = s.");
+            w.push_str(&quote_ident(scol));
+        });
+    }
     let source_table: Option<&str> = match &stmt.source {
         MergeSource::Table { table, .. } => Some(table.as_str()),
+        MergeSource::Cte(name) => Some(name.as_str()),
         MergeSource::Unnest { table, .. } => table.as_deref(),
         MergeSource::Select(sub) => sub.table_alias.as_deref().or(Some(sub.table.as_str())),
     };

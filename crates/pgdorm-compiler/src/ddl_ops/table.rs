@@ -132,14 +132,16 @@ fn compile_partition_ddl(stmt: &DdlStmt) -> Option<String> {
             name,
             for_values,
             is_default,
+            if_not_exists,
         } => {
             let clause = if *is_default {
                 "DEFAULT".to_string()
             } else {
                 format!("FOR VALUES {}", for_values.as_deref().unwrap_or_default())
             };
+            let ine = if *if_not_exists { "IF NOT EXISTS " } else { "" };
             Some(format!(
-                "CREATE TABLE IF NOT EXISTS {} PARTITION OF {} {clause}",
+                "CREATE TABLE {ine}{} PARTITION OF {} {clause}",
                 qualify_table(schema.as_deref(), name),
                 qualify_table(schema.as_deref(), parent)
             ))

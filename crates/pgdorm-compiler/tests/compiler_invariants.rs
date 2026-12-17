@@ -367,6 +367,7 @@ fn join_extra_filter_qualify_dedup_merge_array_and_with_merge_and_lateral() {
             ],
         },
         on: vec![("id".into(), "id".into())],
+        on_never: false,
         target_filter: Some(Expr::Binary {
             left: Box::new(col(Some("item"), "active")),
             op: BinOp::Eq,

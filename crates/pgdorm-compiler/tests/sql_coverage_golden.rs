@@ -823,6 +823,7 @@ fn golden_dml_update_delete_insert_on_conflict_and_merge() {
             column_arrays: vec![vec![Value::Int8(1)], vec![Value::Text("S".into())]],
         },
         on: vec![("room_id".into(), "room_id".into())],
+        on_never: false,
         target_filter: Some(Expr::Binary {
             left: Box::new(col(Some("room"), "capacity")),
             op: BinOp::Gt,
@@ -1531,6 +1532,7 @@ fn slot_substitution_excluded_rewriting_and_stage_edge_cases() {
         target_table: "room".into(),
         source: MergeSource::Select(Box::new(base_select("booking"))),
         on: vec![("room_id".into(), "room_id".into())],
+        on_never: false,
         target_filter: None,
         clauses: vec![
             MergeClause {
@@ -2415,6 +2417,7 @@ fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
                 is_temp: true,
             },
             on: vec![("room_id".into(), "room_id".into())],
+            on_never: false,
             target_filter: None,
             clauses,
             returning: vec![MergeReturningItem::Expr {
@@ -4643,6 +4646,7 @@ fn merge_conditional_fallthrough_and_not_matched_by_source_full_outer_probes() {
             is_temp: false,
         },
         on: vec![("room_id".into(), "room_id".into())],
+        on_never: false,
         target_filter: None,
         clauses: vec![
             MergeClause {
@@ -4731,6 +4735,7 @@ fn merge_conditional_fallthrough_and_not_matched_by_source_full_outer_probes() {
             is_temp: false,
         },
         on: vec![("room_id".into(), "room_id".into())],
+        on_never: false,
         target_filter: None,
         clauses: vec![
             MergeClause {
@@ -5015,6 +5020,7 @@ fn correlated_subquery_and_like_escape_probe_edge_cases() {
             is_temp: false,
         },
         on: vec![("room_id".into(), "room_id".into())],
+        on_never: false,
         target_filter: None,
         clauses: vec![
             MergeClause {
@@ -5546,4 +5552,98 @@ fn cte_not_null_propagation_prunes_unknown_while_respecting_outer_joins_and_shad
         right: Box::new(i32_p(1)),
     });
     assert!(!has_unknown_where(&QueryAst::Select(Box::new(shadow_dorm))));
+}
+
+#[test]
+fn merge_cte_on_never_and_source_returning_probe_and_writable_cte_skip() {
+    let schema = dorm_schema();
+
+    // 1) Read-only CTE -> MERGE USING cte AS s ON FALSE RETURNING t.room_id, s.code
+    let src_sel = base_select("guest");
+    let merge_cte = MergeStmt {
+        target_schema: Some("dorm".into()),
+        target_table: "room".into(),
+        source: MergeSource::Cte("input_rows".into()),
+        on: vec![],
+        on_never: true,
+        target_filter: None,
+        clauses: vec![MergeClause {
+            kind: MergeMatchKind::NotMatchedByTarget,
+            condition: Some(Expr::Binary {
+                left: Box::new(col(Some("input_rows"), "capacity")),
+                op: BinOp::Gt,
+                right: Box::new(Expr::ParamSlot {
+                    name: "min_cap".into(),
+                    pg_type: PgType::Int4,
+                }),
+            }),
+            action: MergeAction::Insert {
+                columns: vec![("capacity".into(), MergeValue::SourceCol("capacity".into()))],
+            },
+        }],
+        returning: vec![
+            MergeReturningItem::TargetCol("room_id".into()),
+            MergeReturningItem::SourceCol("source_key".into()),
+        ],
+        tag: None,
+    };
+    let with_ro = QueryAst::With(Box::new(WithStmt {
+        ctes: vec![CteDef {
+            name: "input_rows".into(),
+            columns: vec![],
+            recursive: false,
+            materialized: None,
+            base: QueryAst::Select(Box::new(src_sel)),
+            recursive_step: None,
+            search: None,
+            cycle: None,
+        }],
+        main: QueryAst::Merge(Box::new(merge_cte.clone())),
+        tag: None,
+    }));
+    let slots = HashMap::from([("min_cap".into(), Value::Int4(2))]);
+    let probe = compile_coverage_probe_with_slots(&with_ro, &schema, &slots).unwrap();
+    let probe_sql = &probe.probe_query.as_ref().unwrap().sql;
+    assert!(
+        probe_sql.contains("SELECT * FROM input_rows AS _ms"),
+        "{probe_sql}"
+    );
+    assert!(
+        probe_sql.contains("LEFT JOIN dorm.room AS t ON FALSE"),
+        "{probe_sql}"
+    );
+    assert!(probe_sql.contains("s.capacity > $1"), "{probe_sql}");
+    insta::assert_snapshot!("cov_merge_cte_on_never_probe", probe_sql);
+
+    // 2) Writable CTE -> MERGE USING cte AS s ON FALSE skips cleanly as WritableCte.
+    let ins_base = InsertStmt {
+        schema: Some("dorm".into()),
+        table: "guest".into(),
+        columns: vec!["email".into()],
+        values: vec![InsertValue::Param(
+            Value::Text("a@dorm.io".into()),
+            PgType::Text,
+        )],
+        on_conflict: None,
+        returning: vec![ReturningItem::Column("guest_id".into())],
+        tag: None,
+    };
+    let with_writable = QueryAst::With(Box::new(WithStmt {
+        ctes: vec![CteDef {
+            name: "input_rows".into(),
+            columns: vec![],
+            recursive: false,
+            materialized: None,
+            base: QueryAst::Insert(Box::new(ins_base)),
+            recursive_step: None,
+            search: None,
+            cycle: None,
+        }],
+        main: QueryAst::Merge(Box::new(merge_cte)),
+        tag: None,
+    }));
+    assert_eq!(
+        compile_coverage_probe(&with_writable, &schema).unwrap_err(),
+        ProbeSkipReason::WritableCte
+    );
 }
