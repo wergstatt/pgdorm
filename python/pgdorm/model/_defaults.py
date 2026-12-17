@@ -69,6 +69,16 @@ class SelfForeignKeySpec(_FkSpecBase):
     ref_column: str | None = None
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class LogicalForeignKeySpec:
+    ref_schema: str | None = None
+    ref_table: str
+    ref_column: str
+    auto_index: bool = True
+    ref_pg_type: str | None = None
+    ref_read_only: bool = True
+
+
 type StampRole = Literal["created", "updated"]
 
 
@@ -93,12 +103,14 @@ class _FieldSpec:
     numeric_precision: int | None = None
     numeric_scale: int | None = None
     server_managed: bool = False
+    immutable: bool = False
     secret: bool = False
     default: PgValue | UnsetType = UNSET
     default_factory: Callable[[], PgValue] | None = None
     default_sql: str | None = None
     fk: ForeignKeySpec | None = None
     self_fk: SelfForeignKeySpec | None = None
+    logical_fk: LogicalForeignKeySpec | None = None
     generated: GeneratedSpec | None = None
     discriminator: DiscriminatorSpec | None = None
     # `pg.created_at()` / `pg.updated_at()`: server clock on INSERT, compiler-touched on UPDATE.

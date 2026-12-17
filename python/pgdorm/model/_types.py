@@ -1,5 +1,5 @@
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, is_dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -30,6 +30,7 @@ from uuid import UUID
 lazy from pydantic import BaseModel, RootModel, TypeAdapter
 
 from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits, PgInfinity, _require_enum
+from pgdorm.model._jsonb_dc import _DataclassJsonbAdapter
 
 type JsonScalar = bool | int | float | str | None
 
@@ -328,9 +329,9 @@ def reject_setting_in_expr(value: object) -> None:
 
 _FORBIDDEN_JSON_PG_TYPES = frozenset({"json", "jsonb", "jsonpath"})
 _JSON_FORBIDDEN_MSG = (
-    "JSON/JSONB table columns are forbidden in pgdorm; model structured data as typed "
-    "relational columns, Class-Table Inheritance (CTI subtype tables), or normalized "
-    "typed child tables."
+    "Untyped JSON/JSONB table columns are forbidden in pgdorm; use a typed JSONB column "
+    "(`Col[MyModel] = pg.jsonb()` with a Pydantic BaseModel or @dataclass), or model "
+    "structured data as typed relational columns or normalized child tables."
 )
 
 
@@ -478,7 +479,14 @@ _JSONB_TYPED_ONLY_MSG = (
 )
 
 
-def _load_pydantic() -> tuple[type[BaseModel], type[RootModel[object]], type[TypeAdapter[object]]]:
+type _PydanticBundle = tuple[type[BaseModel], type[RootModel[object]], type[TypeAdapter[object]]]
+
+_PYDANTIC_JSONB_REQUIRED_MSG = (
+    "pg.jsonb() with BaseModel or union types requires pydantic: pip install 'pgdorm[pydantic]'"
+)
+
+
+def _load_pydantic() -> _PydanticBundle | None:
     try:
         from pydantic import (  # noqa: PLC0415 — optional [pydantic] extra
             BaseModel as PydanticBaseModel,
@@ -489,10 +497,8 @@ def _load_pydantic() -> tuple[type[BaseModel], type[RootModel[object]], type[Typ
         from pydantic import (  # noqa: PLC0415 — optional [pydantic] extra
             TypeAdapter as PydanticTypeAdapter,
         )
-    except ModuleNotFoundError as exc:
-        raise ImportError(
-            "pg.jsonb() columns require pydantic: pip install 'pgdorm[pydantic]'"
-        ) from exc
+    except ModuleNotFoundError:
+        return None
     return PydanticBaseModel, PydanticRootModel, PydanticTypeAdapter
 
 
@@ -545,13 +551,9 @@ def _merge_union_arms(arms: Sequence[TypeFormLike]) -> TypeFormLike:
     return Union.__class_getitem__(tuple(arms))  # ty: ignore[missing-attribute]
 
 
-def _extract_jsonb_target(
-    annotation: TypeFormLike,
-    *,
-    col_origin: TypeFormLike,
-    base_model_cls: type[BaseModel],
-    root_model_cls: type[RootModel[object]],
-) -> tuple[TypeFormLike, bool]:
+def _unwrap_jsonb_annotation(
+    annotation: TypeFormLike, *, col_origin: TypeFormLike
+) -> tuple[TypeFormLike, TypeFormLike, bool]:
     tp = _unwrap_type_alias(annotation)
     if get_origin(tp) is col_origin:
         tp = _unwrap_type_alias(get_args(tp)[0])
@@ -562,7 +564,17 @@ def _extract_jsonb_target(
         non_none = [a for a in arms if a is not type(None)]
         tp = non_none[0] if len(non_none) == 1 else _merge_union_arms(non_none)
     inner = get_args(tp)[0] if get_origin(tp) is Annotated else tp
-    inner = _unwrap_type_alias(inner)
+    return tp, _unwrap_type_alias(inner), nullable
+
+
+def _extract_jsonb_target(
+    annotation: TypeFormLike,
+    *,
+    col_origin: TypeFormLike,
+    base_model_cls: type[BaseModel],
+    root_model_cls: type[RootModel[object]],
+) -> tuple[TypeFormLike, bool]:
+    tp, inner, nullable = _unwrap_jsonb_annotation(annotation, col_origin=col_origin)
     if get_origin(inner) in (Union, UnionType):
         members = [a for a in get_args(inner) if a is not type(None)]
         if not members or not all(
@@ -578,9 +590,25 @@ def _extract_jsonb_target(
     return tp, nullable
 
 
-def resolve_jsonb_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
-    """Resolve and validate a typed Pydantic `pg.jsonb()` column annotation."""
-    base_model_cls, root_model_cls, adapter_cls = _load_pydantic()
+def resolve_jsonb_type(
+    annotation: TypeFormLike,
+    *,
+    col_origin: TypeFormLike,
+    _pydantic_loader: Callable[[], _PydanticBundle | None] = _load_pydantic,
+) -> ResolvedColType:
+    """Resolve and validate a typed `pg.jsonb()` column annotation."""
+    bundle = _pydantic_loader()
+    if bundle is None:
+        _, inner, nullable = _unwrap_jsonb_annotation(annotation, col_origin=col_origin)
+        if isinstance(inner, type) and is_dataclass(inner):
+            return ResolvedColType(
+                pg_type="jsonb",
+                nullable=nullable,
+                py_type=inner,
+                type_decorator=_DataclassJsonbAdapter(inner),
+            )
+        raise ImportError(_PYDANTIC_JSONB_REQUIRED_MSG)
+    base_model_cls, root_model_cls, adapter_cls = bundle
     py_type, nullable = _extract_jsonb_target(
         annotation,
         col_origin=col_origin,

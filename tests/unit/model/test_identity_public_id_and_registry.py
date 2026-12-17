@@ -20,6 +20,7 @@ from tests.test_support.dorm import (
     RoomAssignment,
     SecurityShift,
 )
+from tests.test_support.external_fk_fixtures import ExternalOrder, OrderAuditMeta
 
 pytestmark = pytest.mark.unit
 
@@ -94,6 +95,93 @@ def test_public_id_ddl_dto_exclusion_and_validation() -> None:
         pg.public_id(bad_ver)
     with pytest.raises(pg.SchemaLintError, match="must be 4 or 7"):
         pg.public_id(True)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match=r"server_managed=.*must be a bool"):
+        pg.public_id(server_managed="no")  # ty: ignore[no-matching-overload]
+
+    # Write-once immutable flags on PK, public_id, col, fk, self_fk, jsonb, logical_fk
+    assert ExternalOrder.external_order_id.immutable is True
+    assert ExternalOrder.order_uuid.immutable is True
+    assert ExternalOrder.order_uuid.server_managed is False
+    assert ExternalOrder.order_uuid.default_sql == "uuidv7()"
+    assert ExternalOrder.server_uuid.immutable is True
+    assert ExternalOrder.server_uuid.server_managed is True
+    assert ExternalOrder.server_uuid.default_sql == "gen_random_uuid()"
+    assert ExternalOrder.region_id.immutable is True
+    assert ExternalOrder.auth_user_id.immutable is True
+    assert ExternalOrder.created_code.immutable is True
+    assert ExternalOrder.parent_external_order_id.immutable is True
+    assert ExternalOrder.audit_meta.immutable is True
+    assert ExternalOrder.notes.immutable is False
+
+    # Client-supplied public_id(server_managed=False) is optional in Table(...) and Create[T]
+    omitted_row = ExternalOrder(
+        region_id=1,
+        auth_user_id=2,
+        legacy_customer_id=3,
+        unique_auth_user_id=4,
+        uq_auth_user_id=5,
+        partial_auth_user_id=6,
+        created_code="C1",
+    )
+    assert omitted_row.order_uuid is None
+    custom_uid = uuid4()
+    explicit_row = ExternalOrder(
+        order_uuid=custom_uid,
+        region_id=1,
+        auth_user_id=2,
+        legacy_customer_id=3,
+        unique_auth_user_id=4,
+        uq_auth_user_id=5,
+        partial_auth_user_id=6,
+        created_code="C1",
+        audit_meta=OrderAuditMeta(actor="alice", seq=1),
+    )
+    assert explicit_row.order_uuid == custom_uid
+
+    c_omitted = pg.Create(
+        ExternalOrder,
+        region_id=1,
+        auth_user_id=2,
+        legacy_customer_id=3,
+        unique_auth_user_id=4,
+        uq_auth_user_id=5,
+        partial_auth_user_id=6,
+        created_code="C1",
+    )
+    assert "order_uuid" not in c_omitted.to_dict()
+    c_explicit = pg.Create(
+        ExternalOrder,
+        order_uuid=custom_uid,
+        region_id=1,
+        auth_user_id=2,
+        legacy_customer_id=3,
+        unique_auth_user_id=4,
+        uq_auth_user_id=5,
+        partial_auth_user_id=6,
+        created_code="C1",
+    )
+    assert c_explicit.order_uuid == custom_uid
+    with pytest.raises(AttributeError, match="Invalid or server-managed"):
+        pg.Create(ExternalOrder, server_uuid=custom_uid)
+
+    ext_create_schema = TypeAdapter(pg.Create[ExternalOrder]).json_schema()
+    assert "order_uuid" in ext_create_schema["properties"]
+    assert "order_uuid" not in ext_create_schema.get("required", [])
+    assert "server_uuid" not in ext_create_schema["properties"]
+
+    # Patch[T] excludes every immutable column (public_id, col, fk, self_fk, jsonb, logical_fk)
+    for imm_field in (
+        "order_uuid",
+        "server_uuid",
+        "region_id",
+        "auth_user_id",
+        "created_code",
+        "parent_external_order_id",
+        "audit_meta",
+    ):
+        with pytest.raises(AttributeError, match="Invalid or read-only"):
+            pg.Patch(ExternalOrder, **{imm_field: custom_uid})
+    assert pg.Patch(ExternalOrder, notes="updated").notes == "updated"
 
     with pytest.raises(pg.SchemaLintError, match=r"requires `Col\[UUID\]`"):
 
@@ -109,11 +197,13 @@ def test_public_id_ddl_dto_exclusion_and_validation() -> None:
 
 
 def test_json_and_jsonb_table_columns_are_forbidden() -> None:
-    with pytest.raises(pg.SchemaLintError, match="JSON/JSONB table columns are forbidden"):
+    with pytest.raises(pg.SchemaLintError, match=r"Untyped JSON/JSONB.*pg\.jsonb\(\)") as exc_info:
 
         class DictColTable(pg.Table, schema="public"):
             dict_col_table_id: pg.Col[int] = pg.pk()
             payload: pg.Col[dict[str, str]]
+
+    assert "CTI" not in str(exc_info.value)
 
     with pytest.raises(pg.SchemaLintError, match="JSON/JSONB table columns are forbidden"):
 

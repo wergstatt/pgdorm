@@ -1,6 +1,6 @@
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from typing import Any, Literal
+from typing import Any, Literal, overload
 
 from pgdorm.enums import GeneratedMode, OnDelete, UniqueNulls, _require_enum, _require_opt_enum
 from pgdorm.model._columns import ColBase
@@ -8,6 +8,7 @@ from pgdorm.model._constraints import DiscriminatorSpec
 from pgdorm.model._defaults import (
     ForeignKeySpec,
     GeneratedSpec,
+    LogicalForeignKeySpec,
     SelfForeignKeySpec,
     ServerDefault,
     ServerDefaultExprBase,
@@ -82,7 +83,7 @@ def _with_default(
     return replace(spec, default=default, default_factory=default_factory)
 
 
-def col(  # noqa: PLR0913 — grandfathered public API (archmap budget: 11)
+def col(  # noqa: PLR0913 — grandfathered public API (archmap budget: 12)
     *,
     unique: bool = False,
     nulls: UniqueNulls | None = None,
@@ -91,6 +92,7 @@ def col(  # noqa: PLR0913 — grandfathered public API (archmap budget: 11)
     precision: int | None = None,
     scale: int | None = None,
     server_managed: bool = False,
+    immutable: bool = False,
     secret: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     default_factory: Callable[[], PgValue] | None = None,
@@ -107,6 +109,7 @@ def col(  # noqa: PLR0913 — grandfathered public API (archmap budget: 11)
             numeric_precision=precision,
             numeric_scale=scale,
             server_managed=server_managed,
+            immutable=immutable,
             secret=secret,
             comment=comment,
         ),
@@ -120,12 +123,14 @@ def jsonb(
     default: PgValue | UnsetType = UNSET,
     default_factory: Callable[[], PgValue] | None = None,
     index: bool = False,
+    immutable: bool = False,
     comment: str | None = None,
 ) -> _FieldSpecReturn:
-    """Declare a typed, Pydantic-validated PostgreSQL `JSONB` column."""
+    """Declare a typed PostgreSQL `JSONB` column."""
     return _FieldSpec(
         is_jsonb=True,
         index=index,
+        immutable=immutable,
         default=default,
         default_factory=default_factory,
         comment=comment,
@@ -137,17 +142,47 @@ def pk() -> _FieldSpecReturn:
     return _FieldSpec(primary_key=True)
 
 
+@overload
 def public_id(
     version: Literal[4, 7] = 7,
     *,
+    server_managed: Literal[True] = True,
     init: Literal[False] = False,
+) -> _FieldSpecReturn: ...
+
+
+@overload
+def public_id(
+    version: Literal[4, 7] = 7,
+    *,
+    server_managed: Literal[False],
+    default: object = UNSET,
+) -> _FieldSpecReturn: ...
+
+
+def public_id(
+    version: Literal[4, 7] = 7,
+    *,
+    server_managed: bool = True,
+    init: bool = False,
+    default: object = UNSET,
 ) -> _FieldSpecReturn:
-    """Server-managed `UUID NOT NULL UNIQUE DEFAULT uuidv7()` (or `gen_random_uuid()`)."""
-    _ = init
+    """Write-once `UUID NOT NULL UNIQUE DEFAULT uuidv7()` (or `gen_random_uuid()`)."""
+    _ = (init, default)
     if not is_plain_int(version) or version not in (4, 7):
         raise SchemaLintError(f"pg.public_id(version=...) must be 4 or 7, got {version!r}")
+    if not isinstance(server_managed, bool):
+        raise TypeError(
+            f"pg.public_id(server_managed=...) must be a bool, got {type(server_managed).__name__}"
+        )
     default_sql = "uuidv7()" if version == 7 else "gen_random_uuid()"
-    return _FieldSpec(unique=True, server_managed=True, default_sql=default_sql, is_public_id=True)
+    return _FieldSpec(
+        unique=True,
+        server_managed=server_managed,
+        immutable=True,
+        default_sql=default_sql,
+        is_public_id=True,
+    )
 
 
 def partition_key(
@@ -207,7 +242,7 @@ def _resolve_fk_target(
     return owner.__pg_schema__, owner.__pg_table__, col_name, ref_tt, ref_ro, ref_pg_type
 
 
-def fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
+def fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 10)
     target: ColBase | TableRef,
     *,
     on_delete: OnDelete,
@@ -217,6 +252,7 @@ def fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
     deferrable: bool = False,
     initially_deferred: bool = False,
     enforced: bool = True,
+    immutable: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> _FieldSpecReturn:
     _require_enum(on_delete, OnDelete, param="on_delete")
@@ -235,10 +271,42 @@ def fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
         ref_read_only=ref_ro,
         ref_pg_type=ref_pg_type,
     )
-    return _with_default(_FieldSpec(unique=unique, nulls=nulls, fk=fk_spec), default)
+    return _with_default(
+        _FieldSpec(unique=unique, nulls=nulls, immutable=immutable, fk=fk_spec), default
+    )
 
 
-def self_fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
+def logical_fk(
+    target: ColBase | TableRef,
+    *,
+    auto_index: bool = True,
+    unique: bool = False,
+    nulls: UniqueNulls | None = None,
+    immutable: bool = False,
+    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
+) -> _FieldSpecReturn:
+    """Declare a logical (non-DDL) foreign key to an external `read_only=True` table."""
+    _require_opt_enum(nulls, UniqueNulls, param="nulls")
+    ref_schema, ref_table, ref_col, _ref_tt, ref_ro, ref_pg_type = _resolve_fk_target(target)
+    if not ref_ro:
+        raise SchemaLintError(
+            "`pg.logical_fk(...)` is only for `read_only=True` external tables; "
+            "use `pg.fk(..., on_delete=...)` for managed tables."
+        )
+    lfk_spec = LogicalForeignKeySpec(
+        ref_schema=ref_schema,
+        ref_table=ref_table,
+        ref_column=ref_col,
+        auto_index=auto_index,
+        ref_pg_type=ref_pg_type,
+        ref_read_only=ref_ro,
+    )
+    return _with_default(
+        _FieldSpec(unique=unique, nulls=nulls, immutable=immutable, logical_fk=lfk_spec), default
+    )
+
+
+def self_fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 10)
     target_col: str | None = None,
     *,
     on_delete: OnDelete,
@@ -248,6 +316,7 @@ def self_fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
     deferrable: bool = False,
     initially_deferred: bool = False,
     enforced: bool = True,
+    immutable: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> _FieldSpecReturn:
     _require_enum(on_delete, OnDelete, param="on_delete")
@@ -260,7 +329,9 @@ def self_fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
         initially_deferred=initially_deferred,
         enforced=enforced,
     )
-    return _with_default(_FieldSpec(unique=unique, nulls=nulls, self_fk=sfk), default)
+    return _with_default(
+        _FieldSpec(unique=unique, nulls=nulls, immutable=immutable, self_fk=sfk), default
+    )
 
 
 def discriminator(
@@ -309,6 +380,7 @@ FIELD_SPECIFIERS = (
     col,
     jsonb,
     fk,
+    logical_fk,
     self_fk,
     generated,
     discriminator,

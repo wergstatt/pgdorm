@@ -312,6 +312,7 @@ class _TypeTableBase:
     __pg_variant_required_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
     __pg_preserved_constraints__: ClassVar[tuple[str, ...]] = ()
     __pg_resolved_fks__: ClassVar[tuple[ResolvedForeignKey, ...]] = ()
+    __pg_logical_fks__: ClassVar[tuple[ResolvedForeignKey, ...]] = ()
     __pg_resolved_uniques__: ClassVar[tuple[ResolvedUnique, ...]] = ()
     __pg_resolved_indexes__: ClassVar[tuple[ResolvedIndex, ...]] = ()
     __pg_resolved_temporal__: ClassVar[tuple[ResolvedTemporal, ...]] = ()

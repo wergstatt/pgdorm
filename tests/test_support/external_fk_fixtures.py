@@ -1,0 +1,64 @@
+"""Reusable fixtures for `pg.logical_fk`, write-once `immutable`, and `public_id` tests."""
+
+from dataclasses import dataclass
+from uuid import UUID
+
+import pgdorm as pg
+from pgdorm.enums import OnDelete
+from tests.test_support.dorm import Region
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OrderAuditMeta:
+    actor: str
+    seq: int = 0
+
+
+class AuthUser(pg.Table, schema="auth", read_only=True):
+    id: pg.Col[int] = pg.pk()
+    code: pg.Col[str]
+
+
+class LegacyCustomer(pg.Table, schema="legacy", read_only=True):
+    legacy_customer_id: pg.Col[int] = pg.pk()
+
+
+class ExternalOrder(pg.Table, schema="ext"):
+    external_order_id: pg.Col[int] = pg.pk()
+    order_uuid: pg.Col[UUID] = pg.public_id(server_managed=False, default=pg.UNSET)
+    server_uuid: pg.Col[UUID] = pg.public_id(4, server_managed=True)
+    region_id: pg.Col[int] = pg.fk(Region, on_delete=OnDelete.RESTRICT, immutable=True)
+    auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser, immutable=True)
+    owner_auth_user_id: pg.Col[int | None] = pg.logical_fk(AuthUser.id, default=None)
+    approver_auth_user_code: pg.Col[str | None] = pg.logical_fk(
+        AuthUser.code, auto_index=False, default=None
+    )
+    legacy_customer_id: pg.Col[int] = pg.logical_fk(LegacyCustomer)
+    unique_auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser, unique=True)
+    uq_auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser)
+    partial_auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser)
+    created_code: pg.Col[str] = pg.col(immutable=True)
+    parent_external_order_id: pg.Col[int | None] = pg.self_fk(
+        on_delete=OnDelete.SET_NULL, immutable=True, default=None
+    )
+    audit_meta: pg.Col[OrderAuditMeta] = pg.jsonb(
+        immutable=True, default_factory=lambda: OrderAuditMeta(actor="system")
+    )
+    notes: pg.Col[str] = pg.col(default="")
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Index(cls.legacy_customer_id, cls.created_code),
+            pg.Unique(cls.uq_auth_user_id, cls.created_code),
+            pg.Index(cls.partial_auth_user_id, where=cls.notes != ""),
+        )
+
+
+class ExternalOrderMirror(pg.Table, schema="ext"):
+    external_order_mirror_id: pg.Col[int] = pg.pk()
+    auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser)
+
+
+class ExternalOrderTemp(pg.Table, temp=True):
+    user_id: pg.Col[int] = pg.logical_fk(AuthUser)
