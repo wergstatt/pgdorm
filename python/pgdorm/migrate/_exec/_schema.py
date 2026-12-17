@@ -54,10 +54,10 @@ class LockModeType(TypeTable, schema=PGDORM_SCHEMA):
     ACCESS_EXCLUSIVE = 5
 
 
-class Migration(Table, schema=PGDORM_SCHEMA):
-    """Persisted migration execution record in `_pgdorm.migration`."""
+class MigrationRecord(Table, schema=PGDORM_SCHEMA):
+    """Persisted migration execution record in `_pgdorm.migration_record`."""
 
-    migration_id: Col[int] = pk()
+    migration_record_id: Col[int] = pk()
     target_schema: Col[str] = col()
     version: Col[str] = col()
     parent_version: Col[str | None] = col(default=None)
@@ -114,11 +114,13 @@ class Migration(Table, schema=PGDORM_SCHEMA):
         )
 
 
-class MigrationStep(Table, schema=PGDORM_SCHEMA):
-    """Persisted per-step DDL/Python execution row in `_pgdorm.migration_step`."""
+class MigrationStepRecord(Table, schema=PGDORM_SCHEMA):
+    """Persisted per-step DDL/Python execution row in `_pgdorm.migration_step_record`."""
 
-    migration_step_id: Col[int] = pk()
-    migration_id: Col[int] = fk(Migration.migration_id, on_delete=OnDelete.CASCADE)
+    migration_step_record_id: Col[int] = pk()
+    migration_record_id: Col[int] = fk(
+        MigrationRecord.migration_record_id, on_delete=OnDelete.CASCADE
+    )
     step_index: Col[int] = col()
     op_kind: Col[str] = col()
     target_table: Col[str | None] = col(default=None)
@@ -132,11 +134,13 @@ class MigrationStep(Table, schema=PGDORM_SCHEMA):
     error_detail: Col[str | None] = col(default=None)
 
 
-class MigrationEvent(Table, schema=PGDORM_SCHEMA):
-    """Immutable append-only migration audit event in `_pgdorm.migration_event`."""
+class MigrationEventRecord(Table, schema=PGDORM_SCHEMA):
+    """Immutable append-only migration audit event in `_pgdorm.migration_event_record`."""
 
-    migration_event_id: Col[int] = pk()
-    migration_id: Col[int] = fk(Migration.migration_id, on_delete=OnDelete.CASCADE)
+    migration_event_record_id: Col[int] = pk()
+    migration_record_id: Col[int] = fk(
+        MigrationRecord.migration_record_id, on_delete=OnDelete.CASCADE
+    )
     migration_event_type_id: Col[MigrationEventType]
     step_index: Col[int | None] = col(default=None)
     duration_ms: Col[int | None] = col(default=None)
@@ -151,12 +155,8 @@ class LedgerLayout(Table, schema=PGDORM_SCHEMA):
     fingerprint: Col[UUID] = col()
 
 
-# Public aliases avoiding collision with `Migration` / `MigrationStep` operation dataclasses.
 MigrationMode = MigrationModeType
 MigrationStatus = MigrationStatusType
-MigrationRecord = Migration
-MigrationStepRecord = MigrationStep
-MigrationEventRecord = MigrationEvent
 
 PGDORM_LEDGER_TABLES: tuple[AnyTable, ...] = (
     MigrationModeType,
@@ -164,8 +164,8 @@ PGDORM_LEDGER_TABLES: tuple[AnyTable, ...] = (
     MigrationEventType,
     HazardLevelType,
     LockModeType,
-    Migration,
-    MigrationStep,
-    MigrationEvent,
+    MigrationRecord,
+    MigrationStepRecord,
+    MigrationEventRecord,
     LedgerLayout,
 )

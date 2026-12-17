@@ -6,6 +6,8 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._catalog as pgm_catalog
+import pgdorm.migrate._exec as pgm_exec
 import pgdorm.migrate._plan as pgm_plan
 from tests.test_support.dorm import Region
 
@@ -128,7 +130,68 @@ def test_migration_manifest_order_slug_and_md5_uuid_checksum_ignores_title() -> 
         checksum=plan1.checksum,
     )
     assert rec.slug == "20261203_aaaaaa_init_schema"
+    assert type(rec).__name__ == "MigrationRecord"
+    assert repr(rec).startswith("MigrationRecord(")
+    assert pgm.MigrationRecord.__pg_table__ == "migration_record"
+    assert pgm.MigrationRecord.__pg_pk_order__ == ("migration_record_id",)
+    step_rec = pgm_exec.MigrationStepRecord(
+        migration_record_id=1,
+        step_index=0,
+        op_kind="create_index",
+        lock_mode_type_id=pgm_exec.LockModeType.SHARE_UPDATE_EXCLUSIVE,
+        hazard_level_type_id=pgm_exec.HazardLevelType.SAFE,
+        transactional=False,
+        migration_status_type_id=pgm.MigrationStatus.APPLIED,
+    )
+    assert type(step_rec).__name__ == "MigrationStepRecord"
+    assert repr(step_rec).startswith("MigrationStepRecord(")
+    assert pgm_exec.MigrationStepRecord.__pg_table__ == "migration_step_record"
+    assert pgm_exec.MigrationStepRecord.__pg_pk_order__ == ("migration_step_record_id",)
+    ev_rec = pgm_exec.MigrationEventRecord(
+        migration_record_id=1,
+        migration_event_type_id=pgm_exec.MigrationEventType.START,
+    )
+    assert type(ev_rec).__name__ == "MigrationEventRecord"
+    assert repr(ev_rec).startswith("MigrationEventRecord(")
+    assert pgm_exec.MigrationEventRecord.__pg_table__ == "migration_event_record"
+    assert pgm_exec.MigrationEventRecord.__pg_pk_order__ == ("migration_event_record_id",)
     assert m1.checksum == plan1.checksum
+
+    # Online concurrent index & unique steps tag DdlAction.concurrent_index for INVALID recovery.
+    online_idx_plan = pgm.compile_plan(
+        (
+            pgm.CreateIndex(
+                table="region",
+                index=pgm.IndexSnapshot(name="ix_region_name_uq", columns=("name",), unique=True),
+            ),
+            pgm.AddUnique(
+                table="region",
+                unique=pgm.UniqueSnapshot(name="uq_region_name", columns=("name",)),
+            ),
+        ),
+        schema="core",
+        online=True,
+    )
+    idx_action = online_idx_plan.steps[0].action
+    uq_idx_action = online_idx_plan.steps[1].action
+    assert isinstance(idx_action, pgm_catalog.DdlAction)
+    assert idx_action.concurrent_index == ("core", "ix_region_name_uq")
+    assert isinstance(uq_idx_action, pgm_catalog.DdlAction)
+    assert uq_idx_action.concurrent_index == ("core", "uq_region_name")
+
+    offline_idx_plan = pgm.compile_plan(
+        (
+            pgm.CreateIndex(
+                table="region",
+                index=pgm.IndexSnapshot(name="ix_region_name_uq", columns=("name",), unique=True),
+            ),
+        ),
+        schema="core",
+        online=False,
+    )
+    off_action = offline_idx_plan.steps[0].action
+    assert isinstance(off_action, pgm_catalog.DdlAction)
+    assert off_action.concurrent_index is None
 
 
 def test_discover_migrations_directory_chain_and_snapshot_hashes(tmp_path: Path) -> None:

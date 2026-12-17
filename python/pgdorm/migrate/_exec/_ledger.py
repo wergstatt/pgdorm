@@ -117,7 +117,7 @@ async def ledger_tables_exist(pool: ReadPool) -> bool:
         select(PgClass)
         .columns(PgClass.relname)
         .join(PgNamespace)
-        .where((PgNamespace.nspname == PGDORM_SCHEMA) & (PgClass.relname == "migration"))
+        .where((PgNamespace.nspname == PGDORM_SCHEMA) & (PgClass.relname == "migration_record"))
     )
     return bool(rows)
 
@@ -241,23 +241,23 @@ async def acquire_running(
         raise MigrationLockError(
             f"Another migration is currently running for schema {target_schema!r}"
         ) from exc
-    return inserted.one().migration_id
+    return inserted.one().migration_record_id
 
 
 def _event_insert(
     event_type: MigrationEventTypeEnum,
     detail: str | None,
     *,
-    migration_id: int | None = None,
+    migration_record_id: int | None = None,
     step_index: int | None = None,
     duration_ms: int | None = None,
 ) -> Insert[MigrationEventRecord]:
-    """An event row; without `migration_id` it joins the migration inserted earlier this Sync."""
+    """An event row; without `migration_record_id` it joins the row inserted earlier this Sync."""
     stmt = insert(MigrationEventRecord).values(
         MigrationEventRecord(
-            migration_id=currval(MigrationRecord.migration_id)
-            if migration_id is None
-            else migration_id,
+            migration_record_id=currval(MigrationRecord.migration_record_id)
+            if migration_record_id is None
+            else migration_record_id,
             migration_event_type_id=MigrationEventType(event_type),
             step_index=step_index,
             duration_ms=duration_ms,
@@ -268,19 +268,19 @@ def _event_insert(
         stmt.allow_unprobeable(
             reason="uses currval() chained to preceding pipelined migration INSERT in 1 RTT"
         )
-        if migration_id is None
+        if migration_record_id is None
         else stmt
     )
 
 
-async def renew_lease(pool: Pool, *, migration_id: int, lease_seconds: int = 300) -> None:
+async def renew_lease(pool: Pool, *, migration_record_id: int, lease_seconds: int = 300) -> None:
     """Extend `lease_expires_at` on the active RUNNING migration row (1 RTT)."""
     new_expiry = datetime.now(UTC) + timedelta(seconds=lease_seconds)
     await pool.execute(
         update(MigrationRecord)
         .set(lease_expires_at=new_expiry)
         .where(
-            (MigrationRecord.migration_id == migration_id)
+            (MigrationRecord.migration_record_id == migration_record_id)
             & (MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING)
         )
     )
@@ -289,7 +289,7 @@ async def renew_lease(pool: Pool, *, migration_id: int, lease_seconds: int = 300
 async def record_step(
     pool: Pool,
     *,
-    migration_id: int,
+    migration_record_id: int,
     step_index: int,
     step: MigrationStep,
     status: MigrationStatusEnum,
@@ -303,7 +303,7 @@ async def record_step(
         pipe.add(
             insert(MigrationStepRecord).values(
                 MigrationStepRecord(
-                    migration_id=migration_id,
+                    migration_record_id=migration_record_id,
                     step_index=step_index,
                     op_kind=step.op_kind,
                     target_table=step.target_table,
@@ -321,7 +321,7 @@ async def record_step(
             _event_insert(
                 event_type,
                 detail,
-                migration_id=migration_id,
+                migration_record_id=migration_record_id,
                 step_index=step_index,
                 duration_ms=duration_ms,
             )
@@ -331,7 +331,7 @@ async def record_step(
 async def complete_migration(
     pool: Pool,
     *,
-    migration_id: int,
+    migration_record_id: int,
     snapshot: SchemaSnapshot,
     duration_ms: int,
     detail: str,
@@ -349,7 +349,7 @@ async def complete_migration(
             locked_by=None,
             lease_expires_at=None,
         )
-        .where(MigrationRecord.migration_id == migration_id)
+        .where(MigrationRecord.migration_record_id == migration_record_id)
         .returning(MigrationRecord)
     )
     async with pool.pipeline() as pipe:
@@ -358,7 +358,7 @@ async def complete_migration(
             _event_insert(
                 event_type,
                 detail,
-                migration_id=migration_id,
+                migration_record_id=migration_record_id,
                 duration_ms=duration_ms,
             )
         )
@@ -366,7 +366,7 @@ async def complete_migration(
 
 
 async def fail_migration(
-    pool: Pool, *, migration_id: int, duration_ms: int, error_detail: str
+    pool: Pool, *, migration_record_id: int, duration_ms: int, error_detail: str
 ) -> None:
     await pool.execute(
         update(MigrationRecord)
@@ -378,12 +378,16 @@ async def fail_migration(
             lease_expires_at=None,
             error_detail=error_detail,
         )
-        .where(MigrationRecord.migration_id == migration_id)
+        .where(MigrationRecord.migration_record_id == migration_record_id)
     )
 
 
 def _applied_query(target_schema: str, *, desc: bool = False) -> Select[MigrationRecord]:
-    order = MigrationRecord.migration_id.desc() if desc else MigrationRecord.migration_id.asc()
+    order = (
+        MigrationRecord.migration_record_id.desc()
+        if desc
+        else MigrationRecord.migration_record_id.asc()
+    )
     return (
         select(MigrationRecord)
         .where(
@@ -405,43 +409,43 @@ async def list_applied(pool: Pool, *, target_schema: str) -> list[MigrationRecor
 
 
 async def migration_history(pool: Pool, *, schema: str | None = None) -> list[MigrationRecord]:
-    """Return all `_pgdorm.migration` rows for `schema` as hydrated `MigrationRecord`s."""
+    """Return all `_pgdorm.migration_record` rows for `schema` as hydrated `MigrationRecord`s."""
     query = (
         select(MigrationRecord)
         .where(MigrationRecord.target_schema == _target_schema(pool, schema))
-        .order_by(MigrationRecord.migration_id.asc())
+        .order_by(MigrationRecord.migration_record_id.asc())
     )
     return await read_ledger(pool, lambda: pool.all(query), [])
 
 
 async def migration_steps(
-    pool: Pool, *, schema: str | None = None, migration_id: int | None = None
+    pool: Pool, *, schema: str | None = None, migration_record_id: int | None = None
 ) -> list[MigrationStepRecord]:
     base = select(MigrationStepRecord)
     query = (
-        base.where(MigrationStepRecord.migration_id == migration_id).order_by(
-            MigrationStepRecord.migration_step_id.asc()
+        base.where(MigrationStepRecord.migration_record_id == migration_record_id).order_by(
+            MigrationStepRecord.migration_step_record_id.asc()
         )
-        if migration_id is not None
+        if migration_record_id is not None
         else base.join(MigrationRecord)
         .where(MigrationRecord.target_schema == _target_schema(pool, schema))
         .order_by(
-            MigrationStepRecord.migration_id.asc(),
-            MigrationStepRecord.migration_step_id.asc(),
+            MigrationStepRecord.migration_record_id.asc(),
+            MigrationStepRecord.migration_step_record_id.asc(),
         )
     )
     return await read_ledger(pool, lambda: pool.all(query), [])
 
 
 async def migration_events(
-    pool: Pool, *, schema: str | None = None, migration_id: int | None = None
+    pool: Pool, *, schema: str | None = None, migration_record_id: int | None = None
 ) -> list[MigrationEventRecord]:
     base = select(MigrationEventRecord)
     query = (
-        base.where(MigrationEventRecord.migration_id == migration_id)
-        if migration_id is not None
+        base.where(MigrationEventRecord.migration_record_id == migration_record_id)
+        if migration_record_id is not None
         else base.join(MigrationRecord).where(
             MigrationRecord.target_schema == _target_schema(pool, schema)
         )
-    ).order_by(MigrationEventRecord.migration_event_id.asc())
+    ).order_by(MigrationEventRecord.migration_event_record_id.asc())
     return await read_ledger(pool, lambda: pool.all(query), [])

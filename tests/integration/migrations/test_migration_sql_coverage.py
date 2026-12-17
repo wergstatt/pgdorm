@@ -148,7 +148,7 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
             )
         still_running = await pg_db.one(
             pg.select(pgm_exec.MigrationRecord).where(
-                pgm_exec.MigrationRecord.migration_id == null_lease_row.migration_id
+                pgm_exec.MigrationRecord.migration_record_id == null_lease_row.migration_record_id
             )
         )
         assert still_running.migration_status_type_id == pgm_catalog.MigrationStatusEnum.RUNNING
@@ -157,7 +157,9 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
         await pg_db.execute(
             pg.update(pgm_exec.MigrationRecord)
             .set(lease_expires_at=now_utc + timedelta(hours=1))
-            .where(pgm_exec.MigrationRecord.migration_id == null_lease_row.migration_id)
+            .where(
+                pgm_exec.MigrationRecord.migration_record_id == null_lease_row.migration_record_id
+            )
         )
         with pytest.raises(pgm.MigrationLockError):
             await pgm_exec.acquire_running(
@@ -171,7 +173,9 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
         await pg_db.execute(
             pg.update(pgm_exec.MigrationRecord)
             .set(lease_expires_at=now_utc - timedelta(minutes=5))
-            .where(pgm_exec.MigrationRecord.migration_id == null_lease_row.migration_id)
+            .where(
+                pgm_exec.MigrationRecord.migration_record_id == null_lease_row.migration_record_id
+            )
         )
         mid = await pgm_exec.acquire_running(
             pg_db,
@@ -186,14 +190,14 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
         with pytest.raises(pg.ForeignKeyViolationError):
             await pgm_exec.complete_migration(
                 pg_db,
-                migration_id=999_999_999,
+                migration_record_id=999_999_999,
                 snapshot=snap,
                 duration_ms=0,
                 detail="missing",
             )
         await pgm_exec.complete_migration(
             pg_db,
-            migration_id=mid,
+            migration_record_id=mid,
             snapshot=snap,
             duration_ms=1,
             detail="ok",
@@ -202,7 +206,7 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
         # Case D: fail_migration 0-row idempotent no-op + 1-row success.
         await pgm_exec.fail_migration(
             pg_db,
-            migration_id=999_999_999,
+            migration_record_id=999_999_999,
             duration_ms=0,
             error_detail="noop",
         )
@@ -216,7 +220,7 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
         )
         await pgm_exec.fail_migration(
             pg_db,
-            migration_id=mid2,
+            migration_record_id=mid2,
             duration_ms=1,
             error_detail="boom",
         )

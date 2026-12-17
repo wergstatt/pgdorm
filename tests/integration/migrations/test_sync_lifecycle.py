@@ -71,8 +71,8 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     assert (await pgm.check_drift(pg_db, tables=v1_tables)).in_sync
 
     # Verify normalized `_pgdorm` ORM models return real slotted pg.Table rows directly!
-    steps_v1 = await pgm.migration_steps(pg_db, migration_id=rec1.migration_id)
-    events_v1 = await pgm.migration_events(pg_db, migration_id=rec1.migration_id)
+    steps_v1 = await pgm.migration_steps(pg_db, migration_record_id=rec1.migration_record_id)
+    events_v1 = await pgm.migration_events(pg_db, migration_record_id=rec1.migration_record_id)
     assert len(steps_v1) == len(plan_v1.steps)
     assert all(isinstance(s, pgm_exec.MigrationStepRecord) for s in steps_v1)
     assert all(s.migration_status_type_id is pgm.MigrationStatus.APPLIED for s in steps_v1)
@@ -90,7 +90,7 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
         )
         .join(pgm_exec.LockModeType)
         .join(pgm_exec.HazardLevelType)
-        .where(pgm_exec.MigrationStepRecord.migration_id == rec1.migration_id)
+        .where(pgm_exec.MigrationStepRecord.migration_record_id == rec1.migration_record_id)
     )
     assert len(joined) == len(plan_v1.steps)
 
@@ -330,7 +330,7 @@ async def test_one_sync_apply_has_a_pinned_round_trip_budget(pg_db: TestDB) -> N
     (group,) = [
         [s.sql.split(" (")[0] for s in ev.statements]
         for ev in tr.events
-        if any(s.sql.startswith("INSERT INTO _pgdorm.migration_step") for s in ev.statements)
+        if any(s.sql.startswith("INSERT INTO _pgdorm.migration_step_record") for s in ev.statements)
     ]
     assert any(sql.startswith("CREATE TABLE") for sql in group)
     assert group[-1] == "COMMIT"
@@ -368,9 +368,9 @@ async def test_a_failing_group_commits_none_of_its_ledger_rows(pg_db: TestDB) ->
 
     failed = (await pgm.migration_history(pg_db))[-1]
     assert failed.migration_status_type_id is pgm.MigrationStatus.FAILED
-    steps = await pgm.migration_steps(pg_db, migration_id=failed.migration_id)
+    steps = await pgm.migration_steps(pg_db, migration_record_id=failed.migration_record_id)
     assert [s.migration_status_type_id for s in steps] == [pgm.MigrationStatus.FAILED]
-    events = await pgm.migration_events(pg_db, migration_id=failed.migration_id)
+    events = await pgm.migration_events(pg_db, migration_record_id=failed.migration_record_id)
     assert [e.migration_event_type_id for e in events] == [
         pgm_exec.MigrationEventType.START,
         pgm_exec.MigrationEventType.STEP_FAIL,

@@ -371,7 +371,7 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
         policy=pgm.MigrationPolicy(schemas=("core", "ops", "security")),
     )
     assert len(applied) == 1
-    steps = await pgm.migration_steps(pg_db, migration_id=applied[0].migration_id)
+    steps = await pgm.migration_steps(pg_db, migration_record_id=applied[0].migration_record_id)
     part_idx_steps = [s for s in steps if s.op_kind == "create_index"]
     assert len(part_idx_steps) == 1
     assert part_idx_steps[0].transactional is True
@@ -406,7 +406,7 @@ async def test_chained_ops_new_table_index_and_rename_chain(pg_db: TestDB) -> No
     applied = await pgm.upgrade_schema(
         pg_db, [m0001], policy=pgm.MigrationPolicy(allow_breaking=True)
     )
-    steps = await pgm.migration_steps(pg_db, migration_id=applied[0].migration_id)
+    steps = await pgm.migration_steps(pg_db, migration_record_id=applied[0].migration_record_id)
     assert all("CONCURRENTLY" not in (s.sql_text or "") for s in steps)
     snap = await pgm.introspect_schema(pg_db, pg_db.schema)
     assert "gadget" in snap.tables
