@@ -84,7 +84,7 @@ def order_tables_for_ddl(
     *,
     default_schema: str | None = None,
 ) -> tuple[tuple[AnyTable, ...], tuple[tuple[AnyTable, ResolvedForeignKey], ...]]:
-    """Deduplicate STI variants and return `(ordered_tables, deferred_fks)` in FK/CTI order.
+    """Deduplicate STI variants and return `(ordered_tables, deferred_fks)` in FK dependency order.
 
     Cross-table/cross-schema FK cycles are broken deterministically: the cycle-closing FK(s)
     are returned in `deferred_fks` so `create_all` emits them via `ALTER TABLE ... ADD CONSTRAINT`

@@ -4,6 +4,7 @@ Every `# ty: ignore[...]` below is checked as *required* (`ty check --error unus
 If a type constraint ever regresses to accept an invalid expression, `ty` fails.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -151,6 +152,9 @@ async def check_compile_fail_guardrails(
     _bad_bool_inv = ~Guest.guest_id  # ty: ignore[unsupported-operator]
     _bad_neg_str = -Guest.first_name  # ty: ignore[unsupported-operator]
     _bad_neg_bool = -Guest.reinforced_floor  # ty: ignore[unsupported-operator]
+    _bad_fdiv_str = Guest.first_name // 2  # ty: ignore[unsupported-operator]
+    _bad_fdiv_bool = Guest.reinforced_floor // 2  # ty: ignore[unsupported-operator]
+    _bad_rows_td = pg.rows_between((timedelta(minutes=5), pg.enums.FrameOffsetDir.PRECEDING))  # ty: ignore[invalid-argument-type]
     _bad_col_in = Guest.first_name.in_(["Kofi"])  # ty: ignore[invalid-attribute-access]
     _bad_expr_in = (Guest.guest_id == 1).is_in([True])  # ty: ignore[invalid-attribute-access]
     _bad_col_typo = Guest.first_name.nonexistent_attr  # ty: ignore[invalid-attribute-access]

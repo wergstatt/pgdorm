@@ -200,3 +200,106 @@ async def test_pydantic_table_validator_rejects_manual_generated_column_assignme
                 "full_name": "FORGED GENERATED VALUE",
             }
         )
+
+
+@pytest.mark.negative_guardrail
+async def test_composite_fk_subtype_exclusivity_and_floordiv_in_postgres(pg_db: TestDB) -> None:
+    class EntryType(pg.TypeTable, schema=pg_db.schema):
+        MESSAGE = 1
+        COMMENT = 2
+
+    class Entry(pg.Table, schema=pg_db.schema):
+        entry_id: Col[int] = pg.pk()
+        entry_type_id: Col[EntryType] = pg.col()
+        title: Col[str] = pg.col()
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Unique(cls.entry_id, cls.entry_type_id),)
+
+    class Message(pg.Table, schema=pg_db.schema):
+        message_id: Col[int] = pg.pk()
+        entry_id: Col[int] = pg.col()
+        entry_type_id: Col[EntryType] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+        body: Col[str] = pg.col()
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.entry_type_id, pg.lit(EntryType.MESSAGE)),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Unique(cls.entry_id, cls.entry_type_id),
+                pg.ForeignKey(
+                    (cls.entry_id, cls.entry_type_id),
+                    (Entry.entry_id, Entry.entry_type_id),
+                    on_delete=pg.enums.OnDelete.CASCADE,
+                ),
+            )
+
+    await pg_db.create_all(EntryType, Entry, Message)
+
+    msg_entry = await pg_db.one(
+        pg.insert(Entry)
+        .values(Entry(entry_type_id=EntryType.MESSAGE, title="Hello"))
+        .returning(Entry)
+    )
+    cmt_entry = await pg_db.one(
+        pg.insert(Entry)
+        .values(Entry(entry_type_id=EntryType.COMMENT, title="Reply"))
+        .returning(Entry)
+    )
+    msg = await pg_db.one(
+        pg.insert(Message)
+        .values(Message(entry_id=msg_entry.entry_id, body="Body text"))
+        .returning(Message)
+    )
+    assert msg.entry_type_id is EntryType.MESSAGE
+
+    # 1. Wrong subtype rejected by composite FK
+    with pytest.raises(pg.ForeignKeyViolationError):
+        await pg_db.execute(
+            pg.insert(Message).values(Message(entry_id=cmt_entry.entry_id, body="Wrong subtype"))
+        )
+
+    # 2. Mutating parent entry_type_id rejected by composite FK
+    with pytest.raises(pg.ForeignKeyViolationError):
+        await pg_db.execute(
+            pg.update(Entry)
+            .set(entry_type_id=EntryType.COMMENT)
+            .where(Entry.entry_id == msg_entry.entry_id)
+        )
+
+    # 3. Duplicate 1:1 child rejected by composite UNIQUE
+    with pytest.raises(pg.UniqueViolationError):
+        await pg_db.execute(
+            pg.insert(Message).values(Message(entry_id=msg_entry.entry_id, body="Duplicate child"))
+        )
+
+    # 4. Unambiguous Entry -> Message -> EntryType join works cleanly
+    rows = await pg_db.all(
+        pg.select(Entry)
+        .left_join(Message)
+        .join(EntryType)
+        .columns(Entry.title, Message.body, EntryType.code)
+        .order_by(Entry.entry_id.asc())
+    )
+    assert rows == [("Hello", "Body text", "message"), ("Reply", None, "comment")]
+
+    # 5. ON DELETE CASCADE removes child cleanly
+    await pg_db.execute(pg.delete(Entry).where(Entry.entry_id == msg_entry.entry_id))
+    assert await pg_db.all(pg.select(Message)) == []
+
+    # 6. Python-semantic floor division (//) on live PG 19 (including negatives and NULL)
+    fdiv_row = await pg_db.one(
+        pg.select_expr(
+            pg.lit(-7) // 2,
+            pg.lit(7) // -2,
+            pg.lit(-7) // -2,
+            pg.lit(Decimal(-7)) // 2,
+            pg.lit(-7.0) // 2,
+            pg.nullif(pg.lit(7), 7) // 2,
+        )
+    )
+    assert fdiv_row == (-4, -4, 3, Decimal(-4), -4.0, None)

@@ -1512,3 +1512,198 @@ def test_guardrail_hints_and_unreferenced_id_column_lint(
     monkeypatch.setitem(StageGuestFeed.__pg_columns__, "region_id", temp_region_id)
     monkeypatch.setitem(SecurityDeskLog.__pg_columns__, "region_id", ro_region_id)
     pg.model.validate_schema_set([Region, StageGuestFeed, SecurityDeskLog])
+
+
+@pytest.mark.negative_guardrail
+def test_generated_type_table_skips_auto_fk_and_rejects_virtual_constraints() -> None:
+    class EntryType(pg.TypeTable, schema="app"):
+        MESSAGE = 1
+        COMMENT = 2
+
+    class Entry(pg.Table, schema="app"):
+        entry_id: pg.Col[int] = pg.pk()
+        entry_type_id: pg.Col[EntryType] = pg.col()
+        title: pg.Col[str] = pg.col()
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Unique(cls.entry_id, cls.entry_type_id),)
+
+    class Message(pg.Table, schema="app"):
+        message_id: pg.Col[int] = pg.pk()
+        entry_id: pg.Col[int] = pg.col()
+        entry_type_id: pg.Col[EntryType] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+        body: pg.Col[str] = pg.col()
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.entry_type_id, pg.lit(EntryType.MESSAGE)),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Unique(cls.entry_id, cls.entry_type_id),
+                pg.ForeignKey(
+                    (cls.entry_id, cls.entry_type_id),
+                    (Entry.entry_id, Entry.entry_type_id),
+                    on_delete=pg.enums.OnDelete.CASCADE,
+                ),
+            )
+
+    # Generated TypeTable column skips auto single-column FK & constant B-tree index.
+    assert Message.entry_type_id.fk is None
+    assert len(Message.__pg_resolved_fks__) == 1
+    assert Message.__pg_resolved_fks__[0].columns == ("entry_id", "entry_type_id")
+    assert Message.__pg_resolved_fks__[0].ref_table == "entry"
+    assert Message.__pg_resolved_indexes__ == ()
+
+    # Unambiguous join: Entry -> Message -> EntryType compiles cleanly without JoinLintError.
+    compiled = pg.compile(pg.select(Entry).left_join(Message).join(EntryType))
+    assert "LEFT JOIN app.message" in compiled.sql
+    assert "JOIN app.entry_type" in compiled.sql
+
+    # Default VIRTUAL generated TypeTable column also skips auto FK without failing.
+    class VirtualNote(pg.Table, schema="app"):
+        virtual_note_id: pg.Col[int] = pg.pk()
+        entry_type_id: pg.Col[EntryType] = pg.generated()
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.entry_type_id, pg.lit(EntryType.COMMENT)),)
+
+    assert VirtualNote.entry_type_id.fk is None
+    assert VirtualNote.__pg_resolved_fks__ == ()
+
+    # PG 18 fail-fast lints: VIRTUAL generated columns cannot be targeted by constraints/indexes.
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+
+        class VirtualFkChild(pg.Table, schema="app"):
+            virtual_fk_child_id: pg.Col[int] = pg.pk()
+            entry_id: pg.Col[int] = pg.col()
+            entry_type_id: pg.Col[EntryType] = pg.generated()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.entry_type_id, pg.lit(EntryType.MESSAGE)),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    pg.ForeignKey(
+                        (cls.entry_id, cls.entry_type_id),
+                        (Entry.entry_id, Entry.entry_type_id),
+                        on_delete=pg.enums.OnDelete.CASCADE,
+                    ),
+                )
+
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+
+        class VirtualRefParentFk(pg.Table, schema="app"):
+            virtual_ref_parent_fk_id: pg.Col[int] = pg.pk()
+            entry_type_id: pg.Col[EntryType] = pg.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    pg.ForeignKey(
+                        (cls.entry_type_id,),
+                        (VirtualNote.entry_type_id,),
+                        on_delete=pg.enums.OnDelete.RESTRICT,
+                    ),
+                )
+
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+
+        class VirtualUniqueTable(pg.Table, schema="app"):
+            virtual_unique_table_id: pg.Col[int] = pg.pk()
+            a: pg.Col[int] = pg.col()
+            v: pg.Col[int] = pg.generated()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.v, cls.a + 1),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Unique(cls.v),)
+
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+
+        class VirtualIndexTable(pg.Table, schema="app"):
+            virtual_index_table_id: pg.Col[int] = pg.pk()
+            a: pg.Col[int] = pg.col()
+            v: pg.Col[int] = pg.generated()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.v, cls.a + 1),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Index(cls.v),)
+
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+
+        class VirtualExprIndexTable(pg.Table, schema="app"):
+            virtual_expr_index_table_id: pg.Col[int] = pg.pk()
+            raw: pg.Col[str] = pg.col()
+            v: pg.Col[str] = pg.generated()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.v, pg.func("lower", cls.raw, returns=str)),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Index(pg.func("lower", cls.v, returns=str)),)
+
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+
+        class VirtualInlineUniqueTable(pg.Table, schema="app"):
+            virtual_inline_unique_table_id: pg.Col[int] = pg.pk()
+            a: pg.Col[int] = pg.col()
+            v: pg.Col[int] = dataclasses.replace(pg.generated(), unique=True)
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.v, cls.a + 1),)
+
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+
+        class VirtualInlineIndexTable(pg.Table, schema="app"):
+            virtual_inline_index_table_id: pg.Col[int] = pg.pk()
+            a: pg.Col[int] = pg.col()
+            v: pg.Col[int] = dataclasses.replace(pg.generated(), index=True)
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.v, cls.a + 1),)
+
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+
+        class VirtualTemporalUniqueTable(pg.Table, schema="app"):
+            virtual_temporal_unique_table_id: pg.Col[int] = pg.pk()
+            k: pg.Col[int] = pg.generated()
+            span: pg.Col[pg.Range[date]] = pg.col()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.k, pg.lit(1)),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.TemporalUnique(cls.k, cls.span),)
+
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+
+        class VirtualExcludeTable(pg.Table, schema="app"):
+            virtual_exclude_table_id: pg.Col[int] = pg.pk()
+            k: pg.Col[int] = pg.generated()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.k, pg.lit(1)),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Exclude((cls.k, "=")),)

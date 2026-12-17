@@ -717,3 +717,105 @@ def test_jsonb_query_operators_and_typed_literals() -> None:
         pg.index_name(MemberProfile, MemberProfile.prefs)
     with pytest.raises(ValueError, match="Multiple indexes match"):
         pg.index_name(MemberProfile, MemberProfile.prefs, using=IndexMethod.GIN)
+
+
+def test_expr_floordiv_and_interval_window_frame_bounds() -> None:
+    from pgdorm import typing as pgt
+    from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits
+
+    # Floor division: int // int casts via NUMERIC + floor + BIGINT; Decimal/float use floor(a / b)
+    q_div = pg.compile(
+        pg.select(DoorEvent).columns(
+            (DoorEvent.door_event_id + 1500) // 2,
+            7 // DoorEvent.door_event_id,
+            DoorEvent.door_event_id // pg.param("div_i"),
+            DoorEvent.tariff_eur // 2,
+            DoorEvent.tariff_eur // Decimal("2.5"),
+            Decimal(10) // DoorEvent.door_event_id,
+            DoorEvent.door_event_id // Decimal(2),
+            DoorEvent.weight_kg // 2,
+            DoorEvent.weight_kg // 2.5,
+            10.0 // DoorEvent.door_event_id,
+            DoorEvent.door_event_id // 2.0,
+        )
+    )
+    assert "cast(floor(cast(door_event_id + $1 AS NUMERIC) / $2) AS BIGINT)" in q_div.sql
+    assert "cast(floor(cast($3 AS NUMERIC) / door_event_id) AS BIGINT)" in q_div.sql
+    assert "floor(tariff_eur / $5)" in q_div.sql
+    assert "floor(tariff_eur / $6)" in q_div.sql
+    assert "floor($7 / door_event_id)" in q_div.sql
+    assert "floor(door_event_id / $8)" in q_div.sql
+    assert "floor(weight_kg / $9)" in q_div.sql
+    assert "floor(weight_kg / $10)" in q_div.sql
+    assert "floor($11 / door_event_id)" in q_div.sql
+    assert "floor(door_event_id / $12)" in q_div.sql
+
+    # Subquery carrier recompilation through __floordiv__ and __rfloordiv__
+    sub_int = pg.subquery(pg.select(DoorEvent).columns(DoorEvent.door_event_id).limit(1))
+    q_sub_div = pg.compile(
+        pg.select(DoorEvent).columns(sub_int // 2, 10 // sub_int),
+        search_path="tenant_a",
+    )
+    assert "cast(floor(cast((\n  SELECT" in q_sub_div.sql
+    assert "AS BIGINT)" in q_sub_div.sql
+
+    # RANGE BETWEEN timedelta / Decimal / float window frame bounds
+    q_frames = pg.compile(
+        pg.select(DoorEvent).columns(
+            pg.sum(DoorEvent.door_event_id).over(
+                order_by=DoorEvent.scanned_at.asc(),
+                frame=pg.range_between(
+                    (timedelta(minutes=5), FrameOffsetDir.PRECEDING),
+                    FrameBoundKind.CURRENT_ROW,
+                ),
+            ),
+            pg.sum(DoorEvent.tariff_eur).over(
+                order_by=DoorEvent.tariff_eur.asc(),
+                frame=pg.range_between(
+                    (Decimal(0), FrameOffsetDir.PRECEDING),
+                    (Decimal("12.50"), FrameOffsetDir.FOLLOWING),
+                ),
+            ),
+            pg.sum(DoorEvent.weight_kg).over(
+                order_by=DoorEvent.weight_kg.asc(),
+                frame=pg.range_between(
+                    (0.0, FrameOffsetDir.PRECEDING),
+                    (5.5, FrameOffsetDir.FOLLOWING),
+                ),
+            ),
+        )
+    )
+    assert "RANGE BETWEEN $1 PRECEDING AND CURRENT ROW" in q_frames.sql
+    assert "RANGE BETWEEN $2 PRECEDING AND $3 FOLLOWING" in q_frames.sql
+    assert "RANGE BETWEEN $4 PRECEDING AND $5 FOLLOWING" in q_frames.sql
+
+    # Validation edge cases: bad tuple arity, bool, negatives, NaN, Inf, non-RANGE units
+    bad_tuple: Any = (1,)
+    with pytest.raises(pg.QueryBuildError, match="2-tuple"):
+        pgt.WindowFrame(units=FrameUnits.RANGE, start=bad_tuple)
+
+    for bad_val in (
+        True,
+        "5 minutes",
+        -1,
+        timedelta(seconds=-1),
+        Decimal("-0.01"),
+        Decimal("NaN"),
+        Decimal("Infinity"),
+        Decimal("-Infinity"),
+        -0.5,
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+    ):
+        bad_bound: Any = (bad_val, FrameOffsetDir.PRECEDING)
+        with pytest.raises(pg.QueryBuildError):
+            pgt.WindowFrame(units=FrameUnits.RANGE, start=bad_bound)
+
+    for non_range_unit in (FrameUnits.ROWS, FrameUnits.GROUPS):
+        for non_int_off in (timedelta(minutes=5), Decimal("1.5"), 2.5):
+            with pytest.raises(pg.QueryBuildError, match=r"requires FrameUnits\.RANGE"):
+                pgt.WindowFrame(
+                    units=non_range_unit,
+                    start=(non_int_off, FrameOffsetDir.PRECEDING),
+                )

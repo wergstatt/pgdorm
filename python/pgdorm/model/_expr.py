@@ -245,7 +245,7 @@ def _build_arith_operands(
     rev: bool,
 ) -> tuple[object, RustExpr, object, RustExpr, str | None]:
     res_pg, other_pg = resolve_arith_pg_types(expr_pg_type, op, other, rev=rev)
-    if isinstance(other, _ToRustValue):
+    if isinstance(other, _ToRustValue) and not isinstance(other, UntypedParamRef):
         other_rust = other._to_rust_value()
     elif other_pg is not None and not isinstance(other, (str, bytes)):
         # typing-boundary: numeric/temporal scalar bound with promoted PG type
@@ -255,6 +255,12 @@ def _build_arith_operands(
     if rev:
         return other, other_rust, self_obj, lhs_rust, res_pg
     return self_obj, lhs_rust, other, other_rust, res_pg
+
+
+def _build_floordiv_rust(lhs: RustExpr, rhs: RustExpr, *, is_int: bool) -> RustExpr:
+    num = RustExpr.cast(lhs, "numeric") if is_int else lhs
+    floored = RustExpr.func("floor", [RustExpr.binary(num, "/", rhs)])
+    return RustExpr.cast(floored, "int8") if is_int else floored
 
 
 def _apply_filter_spec(func: _FuncCallSpec | None, predicate: _ExprOpsMixin[bool]) -> _FuncCallSpec:
@@ -378,6 +384,7 @@ class _ExprOpsMixin[T]:
     __hash__ = None
 
     # fmt: off
+    def _expr_value_type(self) -> T: raise NotImplementedError  # pragma: no cover
     def _lhs_rust(self) -> RustExpr: raise NotImplementedError  # pragma: no cover
     def _to_rust_value(self) -> RustExpr: raise NotImplementedError  # pragma: no cover
     def _rhs_rust(self, other: T | ValueExpr[T] | UntypedParamRef) -> RustExpr:
@@ -454,6 +461,28 @@ class _ExprOpsMixin[T]:
             self, self._lhs_rust(), self._expr_pg_type(), op, other, _fb, rev=rev
         )
         return _binary_expr(op, lhs_obj, lhs_r, rhs_obj, rhs_r, pg_type=res_pg)
+
+    def _floordiv_expr(self, other: object, *, rev: bool = False) -> ExprBase:
+        def _fb() -> RustExpr:
+            # typing-boundary: fallback scalar/UntypedParamRef delegated to subclass _rhs_rust
+            return self._rhs_rust(other)  # ty: ignore[invalid-argument-type]
+
+        lhs_obj, lhs_r, rhs_obj, rhs_r, res_pg = _build_arith_operands(
+            self, self._lhs_rust(), self._expr_pg_type(), "/", other, _fb, rev=rev
+        )
+        is_int = res_pg not in ("numeric", "float8")
+        out_pg = "int8" if is_int else res_pg
+        return _make_expr(
+            _build_floordiv_rust(lhs_r, rhs_r, is_int=is_int),
+            lhs_obj,
+            rhs_obj,
+            pg_type=out_pg,
+            recompile=lambda sp: _build_floordiv_rust(
+                _resolve_rust_sp(lhs_obj, sp, lhs_r),
+                _resolve_rust_sp(rhs_obj, sp, rhs_r),
+                is_int=is_int,
+            ),
+        )
 
     # fmt: off
     @overload
@@ -610,6 +639,52 @@ class _ExprOpsMixin[T]:
     @overload
     def __rtruediv__[N: (_Dc, float)](self: _M[int | None], other: N) -> Expr[N | None]: ...
     def __rtruediv__(self, other: object) -> ExprBase: return self._arith_expr("/", other, rev=True)
+    @overload
+    def __floordiv__[N: (int, float, _Dc)](self: _M[N], other: TypedOperand[N]) -> Expr[N]: ...
+    @overload
+    def __floordiv__[N: (int, float, _Dc)](self: _M[N], o: _VE[N | None]) -> Expr[N | None]: ...
+    @overload
+    def __floordiv__[N: (int, float, _Dc)](
+        self: _M[N | None], other: _eo.OptOp[N]
+    ) -> Expr[N | None]: ...
+    @overload
+    def __floordiv__[N: (_Dc, float)](self: _M[N], other: _eo.Int) -> Expr[N]: ...
+    @overload
+    def __floordiv__[N: (_Dc, float)](self: _M[N], other: _VE[int | None]) -> Expr[N | None]: ...
+    @overload
+    def __floordiv__[N: (_Dc, float)](self: _M[N | None], o: _eo.IntOpt) -> Expr[N | None]: ...
+    @overload
+    def __floordiv__[N: (_Dc, float)](self: _M[int], other: _eo.Val[N]) -> Expr[N]: ...
+    @overload
+    def __floordiv__[N: (_Dc, float)](self: _M[int], other: _VE[N | None]) -> Expr[N | None]: ...
+    @overload
+    def __floordiv__[N: (_Dc, float)](
+        self: _M[int | None], other: _eo.Val[N] | _VE[N | None]
+    ) -> Expr[N | None]: ...
+    @overload
+    def __floordiv__(
+        self: _M[int | _Dc | None],
+        other: _eo.IntOpt | _eo.Val[_Dc] | _VE[_Dc | None],
+    ) -> Expr[int | _Dc | None]: ...
+    def __floordiv__(self, other: object) -> ExprBase: return self._floordiv_expr(other)
+    @overload
+    def __rfloordiv__[N: (int, float, _Dc)](self: _M[N], other: TypedOperand[N]) -> Expr[N]: ...
+    @overload
+    def __rfloordiv__[N: (int, float, _Dc)](self: _M[N | None], other: N) -> Expr[N | None]: ...
+    @overload
+    def __rfloordiv__[N: (_Dc, float)](self: _M[N], other: N | int) -> Expr[N]: ...
+    @overload
+    def __rfloordiv__[N: (_Dc, float)](self: _M[N | None], other: N | int) -> Expr[N | None]: ...
+    @overload
+    def __rfloordiv__[N: (_Dc, float)](self: _M[int], other: N) -> Expr[N]: ...
+    @overload
+    def __rfloordiv__[N: (_Dc, float)](self: _M[int | None], other: N) -> Expr[N | None]: ...
+    @overload
+    def __rfloordiv__(
+        self: _M[int | _Dc | None], other: int | _Dc
+    ) -> Expr[int | _Dc | None]: ...
+    def __rfloordiv__(self, other: object) -> ExprBase:
+        return self._floordiv_expr(other, rev=True)
     def _bin(self, op: Literal["%", "||"], other: TypedOperand[T]) -> Expr[T]:
         return Expr(RustExpr.binary(self._lhs_rust(), op, self._rhs_rust(other)),
                     pg_type=self._expr_pg_type())
