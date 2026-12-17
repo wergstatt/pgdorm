@@ -3,6 +3,7 @@ import asyncio
 import pytest
 
 import pgdorm as pg
+from pgdorm.runtime import RetryPolicy
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Guest
 
@@ -99,9 +100,8 @@ async def test_serializable_retry_transaction_converges(dorm_db: TestDB) -> None
 
         return await dorm_db.retry_transaction(
             _body,
+            retry=RetryPolicy(max_attempts=5, base_delay=0.005),
             isolation=pg.enums.IsolationLevel.SERIALIZABLE,
-            max_attempts=5,
-            base_delay=0.005,
         )
 
     outcomes = await asyncio.gather(

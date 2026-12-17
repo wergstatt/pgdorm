@@ -592,17 +592,29 @@ impl PgConn {
             begin_sql.push_str(" SET LOCAL enable_seqscan = off;");
         }
         self.execute_simple(&begin_sql).await?;
+        self.run_explain_body(query, analyze, buffers, generic_plan, "ROLLBACK;")
+            .await
+    }
 
+    pub(crate) async fn run_explain_body(
+        &mut self,
+        query: &CompiledQuery,
+        analyze: bool,
+        buffers: bool,
+        generic_plan: bool,
+        cleanup_sql: &str,
+    ) -> Result<String, WireError> {
         let explain_q = compile_explain_opts(query, analyze, buffers, generic_plan);
         if generic_plan {
             let res = self.query_simple_scalar(&explain_q.sql).await;
-            let _ = self.execute_simple("ROLLBACK;").await;
+            let _ = self.execute_simple(cleanup_sql).await;
             return res;
         }
         let no_hooks = FlushHooks::default();
         let res = self.query_compiled(&explain_q, &no_hooks).await;
-        // Always rollback so DML EXPLAIN ANALYZE never mutates state and SET LOCAL never leaks!
-        let _ = self.execute_simple("ROLLBACK;").await;
+        // Always roll back (or restore savepoint) so DML EXPLAIN ANALYZE never mutates state
+        // and SET LOCAL enable_seqscan never leaks.
+        let _ = self.execute_simple(cleanup_sql).await;
 
         let qr = res?;
         let row = qr

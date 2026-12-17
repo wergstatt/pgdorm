@@ -9,16 +9,16 @@ from pgdorm._pgdorm import (
     ddl_as_query,
 )
 from pgdorm.model import (
-    EXTENSION_SCHEMA,
     AnyTable,
     DdlFkSpec,
+    Extension,
     FrozenRegistry,
     Registry,
     RegistryItem,
     ResolvedForeignKey,
     SchemaLintError,
     order_tables_for_ddl,
-    required_extensions,
+    required_extension_specs,
 )
 from pgdorm.query import compile_type_table_seed
 from pgdorm.runtime._tx import Transaction
@@ -75,6 +75,7 @@ def _build_deferred_fk_ddls(  # pragma: no cover - cyclic FK deferral path
             deferrable=fk.deferrable,
             initially_deferred=fk.initially_deferred,
             enforced=fk.enforced,
+            period=fk.period,
         )
         ddl = RustCompiledDdl.add_foreign_key(
             schema, tbl.__pg_table__, fk_spec, not_valid=False, enforced=fk.enforced
@@ -127,19 +128,65 @@ def unpack_schema_targets(
     return tuple(out)
 
 
+def extract_registry_extensions(items: Sequence[RegistryItem]) -> tuple[Extension, ...]:
+    """Collect deduplicated `Extension` declarations from `Registry`/`FrozenRegistry` items."""
+    by_name: dict[str, Extension] = {}
+    for item in items:
+        if isinstance(item, (Registry, FrozenRegistry)):
+            for ext in item.extensions:
+                prev = by_name.get(ext.name)
+                if prev is None:
+                    by_name[ext.name] = ext
+                elif prev != ext:
+                    raise SchemaLintError(
+                        f"Conflicting pg.Extension definitions for {ext.name!r} across registries."
+                    )
+    return tuple(by_name.values())
+
+
+def merge_extension_specs(
+    explicit: Sequence[Extension],
+    inferred: Sequence[Extension],
+) -> tuple[Extension, ...]:
+    """Merge explicit registry extensions with table-inferred extension specs."""
+    by_name: dict[str, Extension] = {ext.name: ext for ext in explicit}
+    for ext in inferred:
+        prev = by_name.get(ext.name)
+        if prev is None:
+            by_name[ext.name] = ext
+        elif prev != ext:
+            if ext == Extension(ext.name):
+                continue
+            if prev == Extension(prev.name):
+                by_name[ext.name] = ext
+            else:
+                raise SchemaLintError(
+                    f"Conflicting pg.Extension definitions for {ext.name!r} "
+                    f"({prev.schema!r} vs {ext.schema!r})."
+                )
+    return tuple(by_name.values())
+
+
 async def create_all_tables(
     tx: Transaction,
     tables: Sequence[AnyTable],
     *,
     search_path: str | None,
+    extensions: Sequence[Extension] = (),
 ) -> list[str]:
     """Create extensions, schemas, tables, and TypeTable seeds in 1 RTT."""
     ordered, deferred_fks = order_tables_for_ddl(tables, default_schema=search_path)
     batch = _DdlBatch()
-    for name in required_extensions(ordered):
-        batch.add(create_extension_ddl(name, EXTENSION_SCHEMA))
+    created_schemas: set[str] = set()
+    for ext in merge_extension_specs(extensions, required_extension_specs(ordered)):
+        if ext.schema != "public" and ext.schema not in created_schemas:
+            batch.add(RustCompiledDdl.create_schema(ext.schema, if_not_exists=True))
+            created_schemas.add(ext.schema)
+        batch.add(create_extension_ddl(ext.name, ext.schema))
     for sch in _collect_non_public_schemas(ordered, search_path):
-        batch.add(RustCompiledDdl.create_schema(sch, if_not_exists=True))
+        if sch not in created_schemas:
+            batch.add(RustCompiledDdl.create_schema(sch, if_not_exists=True))
+            created_schemas.add(sch)
     deferred_by_table: dict[int, set[str | None]] = {}
     for tbl, fk in deferred_fks:  # pragma: no cover - cyclic FK deferral
         deferred_by_table.setdefault(id(tbl), set()).add(fk.name)

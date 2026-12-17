@@ -1,6 +1,6 @@
 from pgdorm.runtime._executors import RowStream
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline, ReadPipeline
-from pgdorm.runtime._pool import Pool, ReadPool
+from pgdorm.runtime._pool import DualPool, DualPoolStats, Pool, ReadPool, RetryPolicy
 from pgdorm.runtime._read_pool import PoolConfig
 from pgdorm.runtime._scoped import ScopedPool, ScopedReadPool
 from pgdorm.runtime._trace import (
@@ -33,6 +33,8 @@ __all__ = [
     "Connection",
     "DoctorCheck",
     "DoctorReport",
+    "DualPool",
+    "DualPoolStats",
     "ExecutedStmtInfo",
     "ExplainPlan",
     "Listener",
@@ -47,6 +49,7 @@ __all__ = [
     "ReadPipeline",
     "ReadPool",
     "ReadTransaction",
+    "RetryPolicy",
     "RowStream",
     "ScopedPool",
     "ScopedReadPool",

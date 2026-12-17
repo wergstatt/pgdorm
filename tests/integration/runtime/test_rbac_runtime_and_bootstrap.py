@@ -8,6 +8,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.enums import JsonMode, PoolMode, Privilege
+from pgdorm.runtime import ExplainPlan, RetryPolicy
 from pgdorm.testing import TestDB, sql_coverage
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
@@ -406,3 +407,109 @@ async def test_as_role_and_create_all_work_in_transaction_pool_mode(pg_db: TestD
         assert await pool.scalar(pg.func("current_setting", "role")) == "none"
     finally:
         await pool.close()
+
+
+def _actual_rows(plan: ExplainPlan) -> int:
+    return int(json.loads(plan.raw_json)[0]["Plan"]["Actual Rows"])
+
+
+async def test_retry_transaction_role_parity_and_explain_in_tx_and_scoped_views(
+    pg_db: TestDB,
+) -> None:
+    registry = _build_workspace_registry()
+    await pg_db.create_all(registry)
+
+    ws_a = await pg_db.insert(Workspace(slug="ex-alpha"))
+    ws_b = await pg_db.insert(Workspace(slug="ex-beta"))
+    await pg_db.insert(
+        Member(
+            workspace_id=ws_a.workspace_id,
+            user_handle="alice",
+            badge_code="EX-A",
+            role_tag="owner",
+            email_lower="alice@ex.test",
+        )
+    )
+    await pg_db.insert(
+        Document(workspace_id=ws_a.workspace_id, is_public=False, title="Explain Alpha")
+    )
+    await pg_db.insert(
+        Document(workspace_id=ws_b.workspace_id, is_public=False, title="Explain Beta")
+    )
+
+    # Pool.retry_transaction forwards role= and local_settings= cleanly.
+    async def _role_tx(tx: pg.Transaction) -> tuple[str, list[str]]:
+        active_role = await tx.scalar(pg.func("current_setting", "role"))
+        docs = await tx.all(pg.select(Document))
+        return str(active_role), [d.title for d in docs]
+
+    seen_role, seen_titles = await pg_db.retry_transaction(
+        _role_tx,
+        retry=RetryPolicy(max_attempts=2),
+        role=APP_ROLE,
+        local_settings={CURRENT_TENANT: ws_a.workspace_id},
+    )
+    assert seen_role == "app_user"
+    assert seen_titles == ["Explain Alpha"]
+
+    # Transaction.explain() and ReadTransaction.explain() run inside active role + local_settings,
+    # roll back SET LOCAL enable_seqscan and DML ANALYZE side effects via savepoint.
+    q_docs = pg.select(Document)
+    async with pg_db.transaction(
+        role=APP_ROLE, local_settings={CURRENT_TENANT: ws_a.workspace_id}
+    ) as tx:
+        plan_tx = await tx.explain(q_docs, analyze=True)
+        assert _actual_rows(plan_tx) == 1
+        assert await tx.scalar(pg.func("current_setting", "enable_seqscan")) == "on"
+
+        plan_gp = await tx.explain(q_docs, disable_seqscan=False, generic_plan=True)
+        assert plan_gp.root.node_type
+
+        dml_plan = await tx.explain(
+            pg.insert(Document)
+            .values(Document(workspace_id=ws_a.workspace_id, is_public=False, title="Rolled Back"))
+            .returning(Document),
+            analyze=True,
+        )
+        assert _actual_rows(dml_plan) == 1
+        assert [d.title for d in await tx.all(q_docs)] == ["Explain Alpha"]
+
+    async with pg_db.read_transaction(
+        role=APP_ROLE, local_settings={CURRENT_TENANT: ws_a.workspace_id}
+    ) as rtx:
+        plan_rtx = await rtx.explain(q_docs, analyze=True)
+        assert _actual_rows(plan_rtx) == 1
+
+    # AUDITOR_ROLE lacks SELECT on workspace.document -> rtx.explain() enforces RBAC.
+    async with pg_db.read_transaction(role=AUDITOR_ROLE) as aud_rtx:
+        with pytest.raises(pg.InsufficientPrivilegeError):
+            await aud_rtx.explain(q_docs, analyze=True)
+
+    # Pool.explain, ReadPool.explain, ScopedPool.explain, and ScopedReadPool.explain.
+    pool_plan = await pg_db.explain(
+        q_docs,
+        role=APP_ROLE,
+        local_settings={CURRENT_TENANT: ws_a.workspace_id},
+        analyze=True,
+    )
+    assert _actual_rows(pool_plan) == 1
+
+    ro_plan = await pg_db.read_only().explain(
+        q_docs,
+        role=APP_ROLE,
+        local_settings={CURRENT_TENANT: ws_a.workspace_id},
+        analyze=True,
+    )
+    assert _actual_rows(ro_plan) == 1
+
+    scoped_rw = pg_db.as_role(APP_ROLE, local_settings={CURRENT_TENANT: ws_a.workspace_id})
+    scoped_ro = scoped_rw.read_only()
+    assert _actual_rows(await scoped_rw.explain(q_docs, analyze=True)) == 1
+    assert (
+        _actual_rows(
+            await scoped_rw.explain(q_docs, local_settings={CURRENT_USER: 5}, analyze=True)
+        )
+        == 1
+    )
+    assert _actual_rows(await scoped_ro.explain(q_docs, analyze=True)) == 1
+    assert await pg_db.scalar(pg.func("current_setting", "role")) == "none"

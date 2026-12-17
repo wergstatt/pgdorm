@@ -57,6 +57,22 @@ def test_prepare_tx_settings_role_validation_and_ordering() -> None:
         prepare({role_setting: "other_role"}, role=APP_ROLE)
 
 
+def _stub_pool[P](
+    pool_cls: type[P],
+    rust_handle: object,
+    *,
+    search_path: str | None = None,
+    pool_mode: PoolMode = PoolMode.DIRECT,
+    owns_pool: bool = True,
+) -> P:
+    inst = pool_cls.__new__(pool_cls)
+    inst._rust = rust_handle  # ty: ignore[missing-attribute]
+    inst._search_path = search_path  # ty: ignore[missing-attribute]
+    inst._pool_mode = pool_mode  # ty: ignore[missing-attribute]
+    inst._owns_pool = owns_pool  # ty: ignore[missing-attribute]
+    return inst
+
+
 def test_scoped_pool_views_slots_settings_and_escalation_guardrails() -> None:
     pool_mod = importlib.import_module("pgdorm.runtime._pool")
     read_pool_mod = importlib.import_module("pgdorm.runtime._read_pool")
@@ -64,13 +80,15 @@ def test_scoped_pool_views_slots_settings_and_escalation_guardrails() -> None:
     tx_mod = importlib.import_module("pgdorm.runtime._tx")
 
     sentinel_rust = object()
-    raw_pool = pool_mod.Pool(
-        sentinel_rust,  # ty: ignore[invalid-argument-type]
+    raw_pool = _stub_pool(
+        pool_mod.Pool,
+        sentinel_rust,
         search_path="workspace",
         pool_mode=PoolMode.TRANSACTION,
     )
-    raw_ro = read_pool_mod.ReadPool(
-        sentinel_rust,  # ty: ignore[invalid-argument-type]
+    raw_ro = _stub_pool(
+        read_pool_mod.ReadPool,
+        sentinel_rust,
         search_path="workspace",
         pool_mode=PoolMode.DIRECT,
         owns_pool=False,
@@ -274,10 +292,30 @@ def test_rbac_bootstrap_role_extraction_and_ddl_planning() -> None:
 
 async def test_create_all_rejects_undeclared_policy_role_before_io() -> None:
     pool_mod = importlib.import_module("pgdorm.runtime._pool")
-    raw_pool = pool_mod.Pool(
-        object(),  # ty: ignore[invalid-argument-type]
+    tx_mod = importlib.import_module("pgdorm.runtime._tx")
+    raw_pool = _stub_pool(
+        pool_mod.Pool,
+        object(),
         search_path=None,
         pool_mode=PoolMode.DIRECT,
     )
     with pytest.raises(pg.SchemaLintError, match="targets undeclared role 'app_user'"):
         await raw_pool.create_all(Workspace, Member, Document)
+
+    # Scoped and transaction explain() fail fast on invalid option combinations & role override.
+    scoped_rw = raw_pool.as_role(APP_ROLE, local_settings={CURRENT_TENANT: 1})
+    scoped_ro = scoped_rw.read_only()
+    with pytest.raises(ValueError, match="cannot combine generic_plan=True with analyze=True"):
+        await scoped_rw.explain(pg.select(Document), generic_plan=True, analyze=True)
+    with pytest.raises(ValueError, match="cannot combine generic_plan=True with analyze=True"):
+        await scoped_ro.explain(pg.select(Document), generic_plan=True, analyze=True)
+    with pytest.raises(ValueError, match="Cannot override 'role'"):
+        await scoped_rw.explain(pg.select(Document), local_settings={"role": "postgres"})
+
+    rtx = tx_mod.ReadTransaction(
+        object(),  # ty: ignore[invalid-argument-type]
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+    )
+    with pytest.raises(ValueError, match="cannot combine generic_plan=True with analyze=True"):
+        await rtx.explain(pg.select(Document), generic_plan=True, analyze=True)

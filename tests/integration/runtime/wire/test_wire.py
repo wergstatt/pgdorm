@@ -7,6 +7,7 @@ from examples.schema_guardrails import AccessZoneType, Keycard, KeycardBatch
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
+from pgdorm.runtime import RetryPolicy
 from pgdorm.testing import (
     PgContainerInfo,
     TestDB,
@@ -330,9 +331,9 @@ async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
     with pytest.raises(pg.MultipleResultsError):
         await pg_db.one_or_none(pg.select(Region))
 
-    # O10: retry_transaction validation + backoff + exhaustion
+    # O10: RetryPolicy validation + backoff + exhaustion
     with pytest.raises(ValueError, match="base_delay"):
-        await pg_db.retry_transaction(lambda _tx: _tx.all(pg.select(Region)), base_delay=-0.1)
+        RetryPolicy(base_delay=-0.1)
 
     attempts = 0
 
@@ -343,14 +344,18 @@ async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
 
     with pytest.raises(pg.RetryablePgError):
         await pg_db.retry_transaction(
-            always_retryable, max_attempts=2, base_delay=0.001, max_delay=0.005
+            always_retryable,
+            retry=RetryPolicy(max_attempts=2, base_delay=0.001, max_delay=0.005),
         )
     assert attempts == 2
 
     # Zero-delay retry path also covered cleanly
     attempts = 0
     with pytest.raises(pg.RetryablePgError):
-        await pg_db.retry_transaction(always_retryable, max_attempts=2, base_delay=0.0)
+        await pg_db.retry_transaction(
+            always_retryable,
+            retry=RetryPolicy(max_attempts=2, base_delay=0.0),
+        )
     assert attempts == 2
 
     # O13: rollback paths on ReadPool._run_read_compiled, read_transaction, and split_load

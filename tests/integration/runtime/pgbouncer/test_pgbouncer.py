@@ -1,15 +1,22 @@
 import asyncio
 import uuid
+from dataclasses import dataclass
 
 import pytest
 
 import pgdorm as pg
 from pgdorm import typing as pgt
 from pgdorm.migrate import CreateSchema, DropSchema, apply_ddl
+from pgdorm.runtime import DualPool, DualPoolStats, WireFlushInfo
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.integration.runtime.pgbouncer.schema import StageDeleteRows
 from tests.test_support.dorm import Guest, Species, StageGuestFeed
 from tests.test_support.onboarding import load_sql_schema
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _DualNotifyEvent:
+    code: str
 
 
 async def test_transaction_pool_mode_guards_and_drop_staging(
@@ -330,3 +337,107 @@ async def test_multi_schema_search_path_direct_and_transaction(
             DropSchema(schema=s2, if_exists=True, cascade=True),
             schema=s1,
         )
+
+
+async def test_dual_pool_routes_tx_and_direct_and_cleans_up_on_partial_failure(
+    dorm_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    db_name = dorm_db.dsn.rsplit("/", 1)[1]
+    direct_dsn = (
+        f"{pg_info.admin_dsn.rsplit('/', 1)[0]}/{db_name}" if pg_info.admin_dsn else dorm_db.dsn
+    )
+
+    # Partial connect failure (direct_dsn unreachable) closes tx_pool cleanly.
+    with pytest.raises((OSError, RuntimeError)):
+        await DualPool.connect(
+            dorm_db.dsn,
+            "postgresql://postgres:bad@127.0.0.1:1/nope",
+            tx_max_size=2,
+            direct_max_size=1,
+            direct_config=pg.PoolConfig(acquire_timeout=1.0),
+        )
+
+    flushes: list[WireFlushInfo] = []
+
+    class _FlushSink:
+        def on_flush(self, event: WireFlushInfo) -> None:
+            flushes.append(event)
+
+    async with await DualPool.connect(
+        dorm_db.dsn,
+        direct_dsn,
+        tx_max_size=4,
+        direct_max_size=2,
+    ) as dual:
+        assert dual.tx.pool_mode is pg.enums.PoolMode.TRANSACTION
+        assert dual.direct.pool_mode is pg.enums.PoolMode.DIRECT
+
+        dual.set_telemetry(_FlushSink())
+        assert (
+            await dual.execute(
+                pg.insert(Guest).values(
+                    Guest(
+                        email="dual@dorm.test",
+                        first_name="Dual",
+                        last_name="Pool",
+                        peanut_points=42,
+                    )
+                )
+            )
+            == 1
+        )
+        got = await dual.one(pg.select(Guest).where(Guest.email == "dual@dorm.test"))
+        assert got.peanut_points == 42
+        assert (
+            await dual.one_or_none(pg.select(Guest).where(Guest.email == "missing@dorm.test"))
+            is None
+        )
+        assert len(await dual.all(pg.select(Guest).where(Guest.email == "dual@dorm.test"))) == 1
+        assert await dual.scalar(pg.select(Guest).columns(Guest.peanut_points)) == 42
+        assert await dual.scalars(pg.select(Guest).columns(Guest.email)) == ["dual@dorm.test"]
+
+        async with dual.transaction() as tx:
+            assert await tx.scalar(pg.lit(1)) == 1
+        async with dual.transaction(read_only=True) as rtx:
+            assert await rtx.scalar(pg.lit(2)) == 2
+        async with dual.read_transaction() as rtx2:
+            assert await rtx2.scalar(pg.lit(3)) == 3
+        async with dual.pipeline() as pipe:
+            h_cnt = pipe.scalar(pg.select(Guest).columns(pg.count()))
+        assert h_cnt.scalar() == 1
+
+        scoped = dual.as_role(pg.Role("postgres"))
+        assert isinstance(scoped, pg.ScopedPool)
+
+        # LISTEN runs over the direct pool while NOTIFY runs over the tx pool!
+        ch_raw = f"dual_raw_{uuid.uuid4().hex[:8]}"
+        async with dual.listen(ch_raw) as listener:
+            await dual.tx.notify(ch_raw, "hello-dual")
+            note = await listener.recv(timeout=5.0)
+            assert note is not None
+            assert note.payload == "hello-dual"
+
+        ch_typed = f"dual_typed_{uuid.uuid4().hex[:8]}"
+        async with dual.listen(ch_typed, into=_DualNotifyEvent) as typed_listener:
+            await dual.tx.notify(ch_typed, _DualNotifyEvent(code="EV-1"))
+            typed_note = await typed_listener.recv(timeout=5.0)
+            assert typed_note is not None
+            assert typed_note.payload == _DualNotifyEvent(code="EV-1")
+
+        # Direct pool supports ON COMMIT DELETE ROWS staging (blocked on tx pool).
+        async with dual.direct.transaction() as dtx:
+            await dtx.stage(
+                StageDeleteRows,
+                [StageDeleteRows(email="direct-stage@dorm.test")],
+                analyze=False,
+            )
+
+        stats = dual.stats()
+        assert isinstance(stats, DualPoolStats)
+        assert stats.tx.queries_executed > 0
+        assert stats.direct.connections_opened >= 1
+        assert flushes
+
+        dual.set_telemetry(None)
+        dual.drain()

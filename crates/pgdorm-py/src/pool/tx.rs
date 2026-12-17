@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use pgdorm_wire::{PgRowStream, PgTx, TraceRecorder};
+use pgdorm_wire::{ExplainOptions, PgRowStream, PgTx, TraceRecorder};
 use pyo3::prelude::*;
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -78,6 +78,30 @@ impl PyTx {
 
     fn execute_ddl<'py>(&self, py: Python<'py>, ddl: PyCompiledDdl) -> PyResult<Bound<'py, PyAny>> {
         self.target(py)?.execute_ddl(py, ddl)
+    }
+
+    #[pyo3(signature = (query, disable_seqscan=true, analyze=false, buffers=false, generic_plan=false))]
+    fn explain_compiled<'py>(
+        &self,
+        py: Python<'py>,
+        query: PyCompiledQuery,
+        disable_seqscan: bool,
+        analyze: bool,
+        buffers: bool,
+        generic_plan: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.spawn_tx(py, move |tx, traces| async move {
+            let opts = ExplainOptions {
+                disable_seqscan,
+                analyze,
+                buffers,
+                generic_plan,
+            };
+            tx.lock()
+                .await
+                .explain_compiled_with_traces(&query.inner, opts, &traces)
+                .await
+        })
     }
 
     fn savepoint<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
