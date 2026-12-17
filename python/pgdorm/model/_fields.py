@@ -167,7 +167,12 @@ def public_id(
     init: bool = False,
     default: UnsetType = UNSET,
 ) -> _FieldSpecReturn:
-    """Write-once `UUID NOT NULL UNIQUE DEFAULT uuidv7()` (or `gen_random_uuid()`)."""
+    """Write-once `UUID NOT NULL UNIQUE DEFAULT uuidv7()` (or `gen_random_uuid()`).
+
+    With `server_managed=True` (default), the column is excluded from `Table(...)` and `Create[T]`.
+    With `server_managed=False`, pass `default=pg.UNSET` so PEP 681 type checkers (`ty`, `pyright`)
+    treat the UUID as optional in `Table(...)` (omitting `default=` makes it caller-required).
+    """
     _ = init
     if default is not UNSET:
         raise SchemaLintError(

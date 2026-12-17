@@ -1,6 +1,7 @@
+import math
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, is_dataclass, replace
+from dataclasses import Field, dataclass, field, is_dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum, IntEnum
@@ -16,10 +17,12 @@ from types import UnionType
 from typing import (
     Annotated,
     Any,
+    ClassVar,
     Never,
     Protocol,
     TypeAliasType,
     TypeForm,
+    TypeGuard,
     Union,
     get_args,
     get_origin,
@@ -60,14 +63,8 @@ class _ModelDumpable(Protocol):
     def model_dump(self, *, mode: str = ...) -> JsonValue: ...
 
 
-class _DataclassFieldProto(Protocol):
-    @property
-    def name(self) -> str: ...
-
-
 class _DataclassLike(Protocol):
-    @property
-    def __dataclass_fields__(self) -> Mapping[str, _DataclassFieldProto]: ...
+    __dataclass_fields__: ClassVar[dict[str, Field]]
 
 
 # fmt: off
@@ -128,7 +125,7 @@ class OptimisticLockError(PgdormError, RuntimeError):
     """Raised when an `xmin`-versioned update detects a concurrent modification (E9)."""
 
 
-def is_plain_int(value: object) -> bool:
+def is_plain_int(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
@@ -758,15 +755,54 @@ def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> Re
     return out
 
 
-type FrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
+type _IntFrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
+type FrameBound = FrameBoundKind | tuple[int | timedelta | Decimal | float, FrameOffsetDir]
 
 
-def _validate_frame_bound(bound: FrameBound) -> None:
+def _validate_range_frame_offset(offset: object) -> None:
+    match offset:
+        case timedelta():
+            if offset < timedelta(0):
+                raise QueryBuildError(
+                    f"Window frame timedelta offset must be non-negative, got {offset!r}"
+                )
+        case Decimal():
+            if not offset.is_finite() or offset < 0:
+                raise QueryBuildError(
+                    f"Window frame Decimal offset must be finite and non-negative, got {offset!r}"
+                )
+        case float():
+            if not math.isfinite(offset) or offset < 0:
+                raise QueryBuildError(
+                    f"Window frame float offset must be finite and non-negative, got {offset!r}"
+                )
+        case _:
+            raise QueryBuildError(
+                "Window frame offset must be a non-negative integer, timedelta, Decimal, or float, "
+                f"got {offset!r}"
+            )
+
+
+def _validate_frame_bound(bound: FrameBound, *, units: FrameUnits) -> None:
     if isinstance(bound, tuple):
+        if len(bound) != 2:
+            raise QueryBuildError(
+                f"Window frame offset bound must be a 2-tuple of (offset, direction), got {bound!r}"
+            )
         offset, direction = bound
-        if not is_plain_int(offset) or offset < 0:
-            raise ValueError(f"Window frame offset must be a non-negative integer, got {offset!r}")
         _require_enum(direction, FrameOffsetDir, param="direction")
+        if is_plain_int(offset):
+            if offset < 0:
+                raise QueryBuildError(
+                    f"Window frame offset must be a non-negative integer, got {offset!r}"
+                )
+            return
+        _validate_range_frame_offset(offset)
+        if units is not FrameUnits.RANGE:
+            raise QueryBuildError(
+                f"Window frame offset of type {type(offset).__name__} requires FrameUnits.RANGE, "
+                f"got {units!r}"
+            )
         return
     _require_enum(bound, FrameBoundKind, param="bound")
 
@@ -781,12 +817,12 @@ class WindowFrame:
 
     def __post_init__(self) -> None:
         _require_enum(self.units, FrameUnits, param="units")
-        _validate_frame_bound(self.start)
+        _validate_frame_bound(self.start, units=self.units)
         if self.end is not None:
-            _validate_frame_bound(self.end)
+            _validate_frame_bound(self.end, units=self.units)
 
 
-def rows_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
+def rows_between(start: _IntFrameBound, end: _IntFrameBound | None = None) -> WindowFrame:
     return WindowFrame(units=FrameUnits.ROWS, start=start, end=end)
 
 
@@ -794,5 +830,5 @@ def range_between(start: FrameBound, end: FrameBound | None = None) -> WindowFra
     return WindowFrame(units=FrameUnits.RANGE, start=start, end=end)
 
 
-def groups_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
+def groups_between(start: _IntFrameBound, end: _IntFrameBound | None = None) -> WindowFrame:
     return WindowFrame(units=FrameUnits.GROUPS, start=start, end=end)

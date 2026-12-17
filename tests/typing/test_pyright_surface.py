@@ -1,0 +1,192 @@
+"""Type-checker matrix smoke test verified under both `ty` and `pyright` (Pylance)."""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import assert_type
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel
+
+import pgdorm as pg
+from pgdorm import Col
+from pgdorm import typing as pgt
+from pgdorm.enums import FrameBoundKind, FrameOffsetDir, OnDelete
+
+
+class ProfileMeta(BaseModel):
+    bio: str
+    score: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class AuditMeta:
+    actor: str
+    seq: int
+
+
+class ExternalAccount(pg.Table, schema="auth", read_only=True):
+    external_account_id: Col[int] = pg.pk()
+    email: Col[str]
+
+
+class Organization(pg.Table, schema="app"):
+    organization_id: Col[int] = pg.pk()
+    public_id: Col[UUID] = pg.public_id(version=7)
+    client_uuid: Col[UUID] = pg.public_id(version=7, server_managed=False, default=pg.UNSET)
+    required_uuid: Col[UUID] = pg.public_id(version=7, server_managed=False)
+    owner_external_account_id: Col[int] = pg.logical_fk(ExternalAccount.external_account_id)
+    name: Col[str] = pg.col()
+    balance: Col[Decimal] = pg.col(default=Decimal(0))
+    profile: Col[ProfileMeta] = pg.jsonb()
+    audit: Col[AuditMeta] = pg.jsonb()
+    created_at: Col[datetime] = pg.created_at()
+    updated_at: Col[datetime] = pg.updated_at()
+
+
+class Member(pg.Table, schema="app"):
+    member_id: Col[int] = pg.pk()
+    organization_id: Col[int] = pg.fk(Organization, on_delete=OnDelete.CASCADE)
+    display_name: Col[str] = pg.col()
+    points: Col[int] = pg.col(default=0)
+    score: Col[float] = pg.col(default=0.0)
+    bonus: Col[int | None] = pg.col(default=None)
+    joined_at: Col[datetime] = pg.created_at()
+
+
+@dataclass(frozen=True, slots=True)
+class OrgSummary:
+    organization_id: int
+    name: str
+    members: list[Member]
+
+
+@dataclass(frozen=True, slots=True)
+class MemberWithOrg:
+    member: Member
+    organization: Organization
+
+
+def check_pyright_surface() -> None:
+    req_uid = uuid4()
+    opt_uid = uuid4()
+
+    # PEP 681 @dataclass_transform: pk/created_at/updated_at/server_managed public_id omitted;
+    # server_managed=False + default=pg.UNSET is optional (both omitted and supplied);
+    # server_managed=False without default= is caller-required.
+    org_omitted = Organization(
+        required_uuid=req_uid,
+        owner_external_account_id=1,
+        name="Acme",
+        profile=ProfileMeta(bio="hi"),
+        audit=AuditMeta(actor="alice", seq=1),
+    )
+    org_supplied = Organization(
+        client_uuid=opt_uid,
+        required_uuid=req_uid,
+        owner_external_account_id=1,
+        name="Beta",
+        balance=Decimal("10.50"),
+        profile=ProfileMeta(bio="yo", score=5),
+        audit=AuditMeta(actor="bob", seq=2),
+    )
+    assert_type(org_omitted, Organization)
+    assert_type(org_supplied, Organization)
+
+    # Select.include().into() and nested composite DTO .into()
+    q_inc = (
+        pg.select(Organization)
+        .columns(Organization.organization_id, Organization.name)
+        .include(Member, alias="members")
+        .into(OrgSummary)
+    )
+    assert_type(q_inc, pgt.Select[OrgSummary])
+
+    q_nested = pg.select(Member).join(Organization).into(MemberWithOrg)
+    assert_type(q_nested, pgt.Select[MemberWithOrg])
+
+    # Create / Patch DTOs
+    c_org = pg.Create(
+        Organization,
+        required_uuid=req_uid,
+        owner_external_account_id=1,
+        name="Acme",
+        profile=ProfileMeta(bio="hi"),
+        audit=AuditMeta(actor="alice", seq=1),
+    )
+    assert_type(c_org, pg.Create[Organization])
+
+    p_org = pg.Patch(Organization).set(Organization.name, "Acme II")
+    assert_type(p_org, pg.Patch[Organization])
+
+    # Unary negation
+    assert_type(-Member.points, pg.Expr[int])
+    assert_type(-Member.score, pg.Expr[float])
+    assert_type(-Organization.balance, pg.Expr[Decimal])
+    assert_type(-Member.bonus, pg.Expr[int | None])
+
+    # Floor division (// and reversed //) with int, Decimal, float, and nullable propagation
+    assert_type(Member.points // 2, pg.Expr[int])
+    assert_type((Member.points + 1500) // 2, pg.Expr[int])
+    assert_type(100 // Member.points, pg.Expr[int])
+    assert_type(Member.bonus // 2, pg.Expr[int | None])
+    assert_type(Member.points // Member.bonus, pg.Expr[int | None])
+    assert_type(100 // Member.bonus, pg.Expr[int | None])
+    assert_type(Organization.balance // 2, pg.Expr[Decimal])
+    assert_type(Organization.balance // Decimal("2.5"), pg.Expr[Decimal])
+    assert_type(Decimal(10) // Member.points, pg.Expr[Decimal])
+    assert_type(Member.points // Decimal(2), pg.Expr[Decimal])
+    assert_type(Member.score // 2, pg.Expr[float])
+    assert_type(Member.score // 2.5, pg.Expr[float])
+    assert_type(10.0 // Member.points, pg.Expr[float])
+    assert_type(Member.points // 2.0, pg.Expr[float])
+
+    # RANGE BETWEEN timedelta / Decimal / float window frame bounds
+    win_td = pg.sum(Member.points).over(
+        partition_by=Member.organization_id,
+        order_by=Member.joined_at.asc(),
+        frame=pg.range_between(
+            (timedelta(minutes=5), FrameOffsetDir.PRECEDING),
+            FrameBoundKind.CURRENT_ROW,
+        ),
+    )
+    assert_type(win_td, pg.Expr[int | Decimal | None])
+
+    win_dec = pg.sum(Organization.balance).over(
+        order_by=Organization.balance.asc(),
+        frame=pg.range_between(
+            (Decimal("10.00"), FrameOffsetDir.PRECEDING),
+            (Decimal("5.00"), FrameOffsetDir.FOLLOWING),
+        ),
+    )
+    assert_type(win_dec, pg.Expr[Decimal | None])
+
+    win_flt = pg.sum(Member.score).over(
+        order_by=Member.score.asc(),
+        frame=pg.range_between(
+            (1.5, FrameOffsetDir.PRECEDING),
+            (2.5, FrameOffsetDir.FOLLOWING),
+        ),
+    )
+    assert_type(win_flt, pg.Expr[float | None])
+
+
+def test_pyright_surface_compiles_cleanly() -> None:
+    check_pyright_surface()
+    q_div = pg.compile(
+        pg.select(Member).columns(
+            (Member.points + 1500) // 2,
+            Member.score // 2.5,
+            pg.sum(Member.points).over(
+                order_by=Member.joined_at.asc(),
+                frame=pg.range_between(
+                    (timedelta(minutes=5), FrameOffsetDir.PRECEDING),
+                    FrameBoundKind.CURRENT_ROW,
+                ),
+            ),
+        )
+    )
+    assert "cast(floor(cast(" in q_div.sql
+    assert "AS BIGINT)" in q_div.sql
+    assert "RANGE BETWEEN" in q_div.sql
+    assert "PRECEDING AND CURRENT ROW" in q_div.sql

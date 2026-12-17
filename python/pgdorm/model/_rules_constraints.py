@@ -319,41 +319,66 @@ def _fk_from_spec(table_name: str, col_name: str, fk: ForeignKeySpec) -> Resolve
     )
 
 
+def _reject_virtual_generated_cols(
+    cls_name: str,
+    target_desc: str,
+    col_names: Sequence[str],
+    columns: Mapping[str, ColBase],
+) -> None:
+    for col_name in col_names:
+        col = columns.get(col_name)
+        if col is not None and col.generated is not None and not col.generated.stored:
+            raise SchemaLintError(
+                f"{cls_name}.{target_desc}: PostgreSQL 18 does not allow constraints or indexes "
+                f"on VIRTUAL generated column {col_name!r}; declare it with "
+                "`mode=pg.enums.GeneratedMode.STORED`."
+            )
+
+
+def _seed_one_column_inline_constraints(
+    cls: SchemaTableCls,
+    col: ColBase,
+    columns: Mapping[str, ColBase],
+    bucket: _ConstraintBucket,
+) -> None:
+    table_name, cls_name = cls.__pg_table__, cls.__name__
+    if (len(col.pg_type) - len(col.pg_type.rstrip("[]"))) // 2 >= 2:
+        register_constraint_name(
+            cls_name, table_name, f"ck_{table_name}_{col.name}_ndims", bucket.seen_constraint_names
+        )
+    if col.unique or col.indexed:
+        _reject_virtual_generated_cols(cls_name, col.name, (col.name,), columns)
+    if col.fk is not None:
+        rfk = _fk_from_spec(table_name, col.name, col.fk)
+        if col.fk.ref_type_table is None:
+            assert rfk.name is not None
+            register_constraint_name(cls_name, table_name, rfk.name, bucket.seen_constraint_names)
+        bucket.fks.append(rfk)
+    if col.indexed:
+        ix_using = IndexMethod.GIN if col.pg_type == "jsonb" else IndexMethod.BTREE
+        ix_name = auto_ix_ident(table_name, (col.name,), using=str(ix_using))
+        bucket.seen_index_names[ix_name] = format_index_details((col.name,), using=str(ix_using))
+        bucket.indexes.append(ResolvedIndex(name=ix_name, columns=(col.name,), using=ix_using))
+
+
 def _seed_column_and_inline_constraints(
     cls: SchemaTableCls,
     columns: dict[str, ColBase],
     order: list[str],
     seen_constraint_names: set[bytes],
     seen_index_names: dict[str, str],
-) -> tuple[list[ResolvedForeignKey], list[ResolvedIndex]]:
-    table_name, cls_name = cls.__pg_table__, cls.__name__
+) -> _ConstraintBucket:
+    bucket = _ConstraintBucket([], [], seen_constraint_names, seen_index_names)
     seen_cols: set[bytes] = set()
-    fks: list[ResolvedForeignKey] = []
-    indexes: list[ResolvedIndex] = []
     for col_name in order:
         col_key = pg_ident_key(col_name)
         if col_key in seen_cols:
             raise SchemaLintError(
-                f"Duplicate 63-byte PostgreSQL column name {col_name!r} on {cls_name!r}."
+                f"Duplicate 63-byte PostgreSQL column name {col_name!r} on {cls.__name__!r}."
             )
         seen_cols.add(col_key)
-        c = columns[col_name]
-        if (len(c.pg_type) - len(c.pg_type.rstrip("[]"))) // 2 >= 2:
-            register_constraint_name(
-                cls_name, table_name, f"ck_{table_name}_{c.name}_ndims", seen_constraint_names
-            )
-        if c.fk is not None:
-            rfk = _fk_from_spec(table_name, c.name, c.fk)
-            if c.fk.ref_type_table is None:
-                assert rfk.name is not None
-                register_constraint_name(cls_name, table_name, rfk.name, seen_constraint_names)
-            fks.append(rfk)
-        if c.indexed:
-            ix_using = IndexMethod.GIN if c.pg_type == "jsonb" else IndexMethod.BTREE
-            ix_name = auto_ix_ident(table_name, (c.name,), using=str(ix_using))
-            seen_index_names[ix_name] = format_index_details((c.name,), using=str(ix_using))
-            indexes.append(ResolvedIndex(name=ix_name, columns=(c.name,), using=ix_using))
-    return fks, indexes
+        _seed_one_column_inline_constraints(cls, columns[col_name], columns, bucket)
+    return bucket
 
 
 def format_index_details(
@@ -528,6 +553,15 @@ def _resolve_foreign_key_constraint(
     if is_period:
         _validate_period_fk_ranges(cls.__name__, local_cols, columns, fk_ref_cols)
     ref_cols = tuple(c.name for c in fk_ref_cols)
+    _reject_virtual_generated_cols(
+        cls.__name__, f"ForeignKey({', '.join(local_cols)})", local_cols, columns
+    )
+    _reject_virtual_generated_cols(
+        cls.__name__,
+        f"ForeignKey({', '.join(local_cols)}) -> {ref_owner.__name__}",
+        ref_cols,
+        getattr(ref_owner, "__pg_columns__", {}),
+    )
     _validate_closed_world_fk(
         cls,
         f"ForeignKey({', '.join(local_cols)})",
@@ -599,6 +633,9 @@ def _resolve_index_col(
                 None,
             )
         case ExprBase():
+            _reject_virtual_generated_cols(
+                cls.__name__, "Index(expr)", item._rust.referenced_columns(), columns
+            )
             sql = item._rust.to_ddl_sql()
             return (_expr_slug(sql), IndexOrder.ASC, sql)
         case _:
@@ -614,6 +651,9 @@ def _resolve_index_constraint(
 ) -> ResolvedIndex:
     resolved = [_resolve_index_col(cls, r, columns, resolve_ref) for r in constraint.col_refs]
     col_names = tuple(c for c, _, _ in resolved)
+    _reject_virtual_generated_cols(
+        cls.__name__, f"Index({', '.join(col_names)})", col_names, columns
+    )
     orders = tuple(o for _, o, _ in resolved)
     exprs_raw = tuple(e for _, _, e in resolved)
     exprs = exprs_raw if any(e is not None for e in exprs_raw) else ()
@@ -673,6 +713,7 @@ def _resolve_unique_constraint(
     resolve_ref: Callable[[ColRefArg], str],
 ) -> ResolvedUnique:
     ucols = tuple(resolve_ref(r) for r in constraint.col_refs)
+    _reject_virtual_generated_cols(cls.__name__, f"Unique({', '.join(ucols)})", ucols, columns)
     nnd = validate_unique_nulls(
         cls.__name__,
         f"Unique({', '.join(ucols)})",
@@ -692,6 +733,9 @@ def _resolve_temporal_unique(
     resolve_ref: Callable[[ColRefArg], str],
 ) -> ResolvedTemporal:
     names = tuple(resolve_ref(ref) for ref in constraint.col_refs)
+    _reject_virtual_generated_cols(
+        cls.__name__, f"TemporalUnique({', '.join(names)})", names, columns
+    )
     range_pg_type = columns[names[-1]].pg_type
     if range_pg_type not in RANGE_PG_TYPE_NAMES:
         raise SchemaLintError(
@@ -709,9 +753,16 @@ def _resolve_temporal_unique(
 def _resolve_exclude_constraint(
     cls: SchemaTableCls,
     constraint: Exclude,
+    columns: dict[str, ColBase],
     resolve_ref: Callable[[ColRefArg], str],
 ) -> ResolvedExclude:
     resolved_els = tuple((resolve_ref(col_ref), op) for col_ref, op in constraint.elements)
+    _reject_virtual_generated_cols(
+        cls.__name__,
+        f"Exclude({', '.join(c for c, _ in resolved_els)})",
+        tuple(c for c, _ in resolved_els),
+        columns,
+    )
     using_val: IndexMethod | str = (
         constraint.using.name
         if isinstance(constraint.using, IndexAccessMethod)
@@ -886,7 +937,7 @@ def _apply_one_constraint(
             bucket.temporal.append(tc)
         case Exclude():
             _record_exclude_exts(bucket.extensions, constraint)
-            ex = _resolve_exclude_constraint(cls, constraint, _resolve_ref)
+            ex = _resolve_exclude_constraint(cls, constraint, columns, _resolve_ref)
             _reg(ex.name)
             bucket.excludes.append(ex)
         case PartitionBy():
@@ -975,11 +1026,8 @@ def _append_logical_fk_auto_indexes(
 def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order: list[str]) -> None:
     seen_constraint_names: set[bytes] = set()
     seen_index_names: dict[str, str] = {}
-    resolved_fks, resolved_indexes = _seed_column_and_inline_constraints(
+    bucket = _seed_column_and_inline_constraints(
         cls, columns, order, seen_constraint_names, seen_index_names
-    )
-    bucket = _ConstraintBucket(
-        resolved_fks, resolved_indexes, seen_constraint_names, seen_index_names
     )
     for col_name in order:
         _record_ext(bucket.extensions, columns[col_name].extension)
@@ -1078,6 +1126,7 @@ def _maybe_auto_type_table_fk[TableClsT: TableRef](
         or spec.self_fk is not None
         or spec.logical_fk is not None
         or spec.discriminator is not None
+        or spec.generated is not None
         or spec.primary_key
         or not getattr(resolved.enum_type, "__pg_is_type_table__", False)
     ):

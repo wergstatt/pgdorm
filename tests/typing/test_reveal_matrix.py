@@ -251,6 +251,31 @@ def check_positive_type_reveals(
     assert_type(-dec_opt, pg.Expr[Decimal | None])
     assert_type(-opt_td, pg.Expr[timedelta | None])
 
+    # Floor division (// and reversed //) preserves int / Decimal / float & nullable types
+    assert_type(Guest.peanut_points // 2, pg.Expr[int])
+    assert_type(7 // Guest.peanut_points, pg.Expr[int])
+    assert_type(opt_int // 2, pg.Expr[int | None])
+    assert_type(Guest.peanut_points // opt_int, pg.Expr[int | None])
+    assert_type(7 // opt_int, pg.Expr[int | None])
+    assert_type(dec_col // 2, pg.Expr[Decimal])
+    assert_type(dec_col // dec_col, pg.Expr[Decimal])
+    assert_type(dec_opt // 2, pg.Expr[Decimal | None])
+    assert_type(Guest.peanut_points // dec_col, pg.Expr[Decimal])
+    assert_type(Decimal(10) // Guest.peanut_points, pg.Expr[Decimal])
+    assert_type(DoorEvent.weight_kg // 2, pg.Expr[float])
+    assert_type(opt_float // 2, pg.Expr[float | None])
+    assert_type(Guest.peanut_points // 2.0, pg.Expr[float])
+    assert_type(10.0 // Guest.peanut_points, pg.Expr[float])
+    assert_type(total_pts // 2, pg.Expr[int | Decimal | None])
+    assert_type(10 // total_pts, pg.Expr[int | Decimal | None])
+
+    # RANGE BETWEEN timedelta / Decimal / float window frames
+    _f_td = pg.range_between(
+        (timedelta(minutes=5), pg.enums.FrameOffsetDir.PRECEDING),
+        pg.enums.FrameBoundKind.CURRENT_ROW,
+    )
+    assert_type(_f_td, pgt.WindowFrame)
+
     # INSERT ... SELECT & multi-column join_cte
     ins_sel = pg.insert(Guest).from_select(
         pg.select(Guest).columns(Guest.first_name, Guest.last_name, Guest.email),
