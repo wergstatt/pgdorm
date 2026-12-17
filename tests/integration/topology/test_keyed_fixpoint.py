@@ -110,7 +110,35 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
             == 1
         )
 
-        # 4. max_rounds guards
+        # 4. Empty-seed reset (dml_match:matched) followed by re-seed on empty table
+        #    (exercises dml_match:zero_rows on plan.reset_stmt for 100% SQL branch cov)
+        res_empty = await tx.iterate_keyed(
+            StageRegionDepth,
+            seed=(
+                pg.select(Region).where(Region.region_id == -1).columns(Region.region_id, pg.lit(0))
+            ),
+            step=make_step,
+        )
+        assert res_empty.row_count == 0
+        assert res_empty.rounds == 1
+        assert res_empty.total_updates == 0
+
+        res_reseed = await tx.iterate_keyed(
+            StageRegionDepth,
+            seed=(
+                pg.select(Region)
+                .where(Region.parent_region_id.is_null())
+                .columns(Region.region_id, pg.lit(0))
+            ),
+            step=make_step,
+        )
+        assert res_reseed.row_count == 4
+        assert res_reseed.rounds == 4
+        assert res_reseed.total_updates == 3
+
+        # 5. max_rounds & non-Table guards
+        with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table"):
+            await tx.iterate_keyed(cast(type[StageRegionDepth], object), seed=None, step=make_step)
         with pytest.raises(pg.QueryBuildError, match="positive int"):
             await tx.iterate_keyed(StageRegionDepth, seed=None, step=make_step, max_rounds=0)
         with pytest.raises(pg.QueryBuildError, match="positive int"):
@@ -128,3 +156,11 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
                 step=make_step,
                 max_rounds=1,
             )
+
+    # 6. Fresh transaction with pre-staged state table and seed=None (create_ddl=True, seed=None)
+    async with pg_db.transaction() as tx:
+        await tx.stage(StageRegionDepth, [StageRegionDepth(region_id=eu.region_id, depth=0)])
+        res_prestaged = await tx.iterate_keyed(StageRegionDepth, seed=None, step=make_step)
+        assert res_prestaged.row_count == 4
+        assert res_prestaged.rounds == 4
+        assert res_prestaged.total_updates == 3

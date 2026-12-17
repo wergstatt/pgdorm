@@ -556,6 +556,8 @@ def test_stdlib_dataclass_jsonb_fallback_roundtrip_and_errors(
         ("amount", "not-a-dec", ValueError),
         ("amount", "NaN", ValueError),
         ("mode", 999, ValueError),
+        ("mode", True, TypeError),
+        ("mode", False, TypeError),
         ("uid_enum", "not-a-uuid", ValueError),
         ("items", "not-list", TypeError),
         ("var_tup", "not-seq", TypeError),

@@ -327,12 +327,14 @@ class Transaction(_WriteExecutor, ReadTransaction):
             if isinstance(state_table, type) and issubclass(state_table, Table)
             else ""
         )
-        reset_existing = seed is not None and tbl_name in self._keyed_tables
+        already_created = tbl_name in self._keyed_tables
+        reset_existing = seed is not None and already_created
         plan = build_keyed_fixpoint_plan(
             state_table,
             seed=seed,
             step=step,
             pool_mode=self._pool_mode,
+            create_ddl=not already_created,
             reset_existing=reset_existing,
         )
         result = await execute_keyed_fixpoint(

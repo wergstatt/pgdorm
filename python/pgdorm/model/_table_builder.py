@@ -473,6 +473,18 @@ def propagate_sti_variant_constraints[TableClsT: TableRef](
         *sti_root.__pg_resolved_fks__,
         *(fk for fk in variant_cls.__pg_resolved_fks__ if fk.name not in existing_fks),
     )
+    existing_lfks = {
+        (fk.columns, fk.ref_schema, fk.ref_table, fk.ref_columns)
+        for fk in sti_root.__pg_logical_fks__
+    }
+    sti_root.__pg_logical_fks__ = (
+        *sti_root.__pg_logical_fks__,
+        *(
+            fk
+            for fk in variant_cls.__pg_logical_fks__
+            if (fk.columns, fk.ref_schema, fk.ref_table, fk.ref_columns) not in existing_lfks
+        ),
+    )
     info = variant_cls.__pg_inheritance__
     assert isinstance(info, StiVariantInfo)
     scoped_checks, scoped_uniques = scoped_variant_constraints(sti_root, variant_cls, info)

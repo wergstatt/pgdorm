@@ -962,6 +962,9 @@ def _append_logical_fk_auto_indexes(
             continue
         where_sql = f"{quote_ident(col_name)} IS NOT NULL" if columns[col_name].nullable else None
         idx_name = auto_ix_ident(cls.__pg_table__, (col_name,), where_sql=where_sql)
+        if idx_name in bucket.seen_index_names:
+            covered.add(col_name)
+            continue
         bucket.seen_index_names[idx_name] = format_index_details((col_name,), where_sql=where_sql)
         bucket.indexes.append(
             ResolvedIndex(name=idx_name, columns=(col_name,), where_sql=where_sql)

@@ -97,6 +97,8 @@ def test_public_id_ddl_dto_exclusion_and_validation() -> None:
         pg.public_id(True)  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match=r"server_managed=.*must be a bool"):
         pg.public_id(server_managed="no")  # ty: ignore[no-matching-overload]
+    with pytest.raises(pg.SchemaLintError, match="cannot take a custom default"):
+        pg.public_id(server_managed=False, default=uuid4())  # ty: ignore[invalid-argument-type]
 
     # Write-once immutable flags on PK, public_id, col, fk, self_fk, jsonb, logical_fk
     assert ExternalOrder.external_order_id.immutable is True

@@ -255,6 +255,8 @@ def _encode_enum(tp: type[Enum], value: object) -> _JsonVal:
 def _decode_enum(tp: type[Enum], value: object) -> Enum:
     if isinstance(value, tp):
         return value
+    if isinstance(value, bool) and issubclass(tp, int):
+        raise TypeError(f"Expected {tp.__name__} int value, got bool")
     try:
         return tp(value)
     except ValueError:
