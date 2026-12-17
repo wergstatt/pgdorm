@@ -27,6 +27,7 @@ from pgdorm.model._expr import (
     OrderByArg,
     _collect_subqueries,
     _make_expr,
+    _NoColOrigin,
     _normalize_order_by_arg,
     _resolve_cast_pg_type,
     _resolve_rust_sp,
@@ -46,6 +47,7 @@ from pgdorm.model._expr_ops import (
 from pgdorm.model._table import Table
 from pgdorm.model._types import (
     UNSET,
+    CustomType,
     JsonObject,
     JsonValue,
     PgValue,
@@ -54,6 +56,10 @@ from pgdorm.model._types import (
     TypeFormLike,
     UnsetType,
     _ModelDumpable,
+    is_plain_int,
+    reject_setting_in_expr,
+    resolve_pg_type,
+    validate_pg_type_name,
 )
 
 _MAX_JSON_OBJECT_FIELDS = 50
@@ -103,10 +109,22 @@ def make_func_expr[R = PgValue](
     return Expr(spec.to_rust(), pg_type=pg_type, func=spec)
 
 
-def make_lit_expr[T: PgValue](value: T, *, pg_type: str | None = None) -> Expr[T]:
-    if value is None and pg_type is None:
+def _resolve_lit_pg_type(pg_type: str | CustomType | TypeFormLike | None) -> str | None:
+    if pg_type is None or isinstance(pg_type, str):
+        return pg_type
+    if isinstance(pg_type, CustomType):
+        return validate_pg_type_name(pg_type.pg_type)
+    return resolve_pg_type(pg_type, col_origin=_NoColOrigin).pg_type.removeprefix("custom:")
+
+
+def make_lit_expr[T: PgValue](
+    value: T, *, pg_type: str | CustomType | TypeFormLike | None = None
+) -> Expr[T]:
+    reject_setting_in_expr(value)
+    resolved_ty = _resolve_lit_pg_type(pg_type)
+    if value is None and resolved_ty is None:
         return Expr(RustExpr.null(), pg_type=None, is_null_lit=True)
-    ty = pg_type or _infer_scalar_pg_type(value)
+    ty = resolved_ty or _infer_scalar_pg_type(value)
     return Expr(RustExpr.param(value, ty), pg_type=ty, is_null_lit=value is None)
 
 
@@ -319,20 +337,39 @@ def extract(field: ExtractField, source: ColBase | ExprBase | PgValue) -> Expr[D
     return Expr(RustExpr.extract(field, _to_rust_arg(source)), pg_type="numeric")
 
 
-def lit[T: PgValue](value: T, pg_type: str | None = None) -> Expr[T]:
+def lit[T: PgValue](value: T, pg_type: str | CustomType | TypeFormLike | None = None) -> Expr[T]:
     """Bind a typed scalar literal parameter into an expression or `select_expr(...)`."""
     return make_lit_expr(value, pg_type=pg_type)
 
 
+def int4(value: int) -> Expr[int]:
+    """Bind an explicit 32-bit PostgreSQL `INTEGER` (`int4`) literal parameter."""
+    if not is_plain_int(value):
+        raise TypeError(f"pg.int4(...) expects an int, got {type(value).__name__}")
+    return make_lit_expr(value, pg_type="int4")
+
+
+def text_array(values: Sequence[str]) -> Expr[list[str]]:
+    """Bind an explicit PostgreSQL `TEXT[]` array literal parameter."""
+    if isinstance(values, (str, bytes, bytearray)) or not isinstance(values, Sequence):
+        raise TypeError(
+            f"pg.text_array(...) expects a sequence of str, got {type(values).__name__}"
+        )
+    items = list(values)
+    if not all(isinstance(v, str) for v in items):
+        raise TypeError("pg.text_array(...) elements must all be str")
+    return make_lit_expr(items, pg_type="text[]")
+
+
 @overload
 def cast[R: PgValue](
-    value: ColBase | ExprBase | PgValue, pg_type: str, *, returns: type[R]
+    value: ColBase | ExprBase | PgValue, pg_type: str | CustomType, *, returns: type[R]
 ) -> Expr[R]: ...
 
 
 @overload
 def cast(
-    value: ColBase | ExprBase | PgValue, pg_type: str, *, returns: None = None
+    value: ColBase | ExprBase | PgValue, pg_type: str | CustomType, *, returns: None = None
 ) -> Expr[PgValue]: ...
 
 
@@ -342,7 +379,7 @@ def cast[R: PgValue](value: ColBase | ExprBase | PgValue, pg_type: TypeForm[R]) 
 
 def cast[R: PgValue](
     value: ColBase | ExprBase | PgValue,
-    pg_type: str | TypeFormLike,
+    pg_type: str | CustomType | TypeFormLike,
     *,
     returns: type[R] | None = None,
 ) -> Expr[R] | Expr[PgValue]:

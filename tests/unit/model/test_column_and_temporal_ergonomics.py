@@ -1,14 +1,49 @@
+import importlib
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
 import pytest
 
 import pgdorm as pg
 from pgdorm import Col, Table
-from pgdorm.model import resolve_pg_type
+from pgdorm.enums import OnDelete
+from pgdorm.model import (
+    CustomType,
+    Exclude,
+    Extension,
+    ExternalPartition,
+    IndexAccessMethod,
+    InfixOp,
+    TemporalForeignKey,
+    coerce_bool_predicate,
+    required_extension_specs,
+    required_extensions,
+    resolve_pg_type,
+)
 from pgdorm.query import compile_statement as compile_stmt
 from tests.test_support.dorm import Booking, DoorEvent, Dormitory, Guest, Payment, Region
+from tests.test_support.model_fixtures import (
+    CUSTOM_GIST,
+    GEO_OVERLAP,
+    HNSW,
+    L2_DIST,
+    PGVECTOR,
+    POSTGIS,
+    TIMESCALEDB,
+    AltVectorDoc,
+    ExtItemBase,
+    ExtItemKindType,
+    GeoRegion,
+    MetricSample,
+    MetricSampleByName,
+    RangeOnlyBooking,
+    RangeOnlySlot,
+    ScheduleBooking,
+    ScheduleSlot,
+    TrigramDoc,
+    VectorDoc,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -220,3 +255,249 @@ def test_missing_attr_in_any_dx_hints_and_string_fk_rejection() -> None:
             match=r"string foreign-key targets are forbidden.*pg\.self_fk\(.*bridge table",
         ):
             bad_call()
+
+
+def test_extension_toolkit_custom_index_ops_and_registry_extensions() -> None:
+    assert str(HNSW) == "hnsw"
+    assert Extension("vector", schema="public", version="0.8.0") == PGVECTOR
+    assert InfixOp("~+", returns=bool).symbol == "~+"
+
+    ddl_cls = importlib.import_module("pgdorm._pgdorm").RustCompiledDdl
+    ddls = [d.sql for d in ddl_cls.create_table_from_ir(VectorDoc._to_ir_spec())]
+    assert any("USING hnsw" in s and "vector_l2_ops" in s and "m = 16" in s for s in ddls)
+    assert any("WHERE is_active" in s for s in ddls)
+    assert any("CHECK (is_active)" in s for s in ddls)
+    assert "WHERE is_active" in pg.compile(pg.select(VectorDoc)).sql
+    assert pg.index_name(VectorDoc, VectorDoc.embedding, using=HNSW, where=VectorDoc.is_active)
+    assert pg.constraint_name(VectorDoc, check=VectorDoc.is_active)
+
+    sub_expr = pg.subquery(pg.select(VectorDoc).columns(VectorDoc.embedding).limit(1))
+    q_op = pg.compile(
+        pg.select(VectorDoc)
+        .columns(
+            VectorDoc.embedding.op(L2_DIST, "[1,0,0,0,0,0,0,0]"),
+            VectorDoc.embedding.op(L2_DIST, sub_expr),
+            VectorDoc.embedding.op(L2_DIST, "[0,0,0,0,0,0,0,0]") < 0.5,
+            VectorDoc.bounds.op(
+                GEO_OVERLAP, pg.cast("POLYGON((0 0,1 0,1 1,0 0))", "geometry(Polygon, 4326)")
+            ),
+        )
+        .where(VectorDoc.bounds.op(GEO_OVERLAP, "POLYGON((0 0,1 0,1 1,0 0))"))
+    )
+    assert "<->" in q_op.sql
+    assert "&&" in q_op.sql
+
+    carrier = VectorDoc.embedding.op(L2_DIST, sub_expr)
+    assert carrier._rust_for_search_path("alt_schema") is not None
+
+    assert required_extensions((VectorDoc, TrigramDoc)) == ("vector", "postgis", "pg_trgm")
+    assert required_extensions((ScheduleSlot, ScheduleBooking)) == ("btree_gist",)
+    assert required_extensions((RangeOnlySlot, RangeOnlyBooking)) == ()
+    assert required_extensions((GeoRegion,)) == ("postgis",)
+    assert required_extensions((MetricSample, MetricSampleByName)) == ("timescaledb",)
+    assert required_extension_specs((VectorDoc,)) == (PGVECTOR, POSTGIS)
+
+    reg_a = pg.Registry(VectorDoc, extensions=(PGVECTOR, "pg_trgm"))
+    reg_b = pg.Registry(MetricSample, extensions=(TIMESCALEDB, PGVECTOR))
+    merged = reg_a | reg_b
+    assert [e.name for e in merged.extensions] == ["vector", "pg_trgm", "timescaledb"]
+    frozen = merged.freeze()
+    assert frozen.extensions == merged.extensions
+    assert frozen.replace(VectorDoc).extensions == merged.extensions
+    assert merged.replace(VectorDoc).extensions == merged.extensions
+
+    bad: Any = 123
+    with pytest.raises(TypeError, match="Extension name must be a str"):
+        Extension(bad)
+    with pytest.raises(pg.SchemaLintError, match="Invalid PostgreSQL extension name"):
+        Extension("bad ext;")
+    with pytest.raises(TypeError, match="Extension schema must be a str"):
+        Extension("vector", schema=bad)
+    with pytest.raises(pg.SchemaLintError, match="Invalid PostgreSQL extension schema"):
+        Extension("vector", schema="_pgdorm")
+    with pytest.raises(TypeError, match="Extension version must be a str or None"):
+        Extension("vector", version=bad)
+    with pytest.raises(pg.SchemaLintError, match="Invalid PostgreSQL extension version"):
+        Extension("vector", version="1.0; DROP")
+    with pytest.raises(TypeError, match="IndexAccessMethod name must be a str"):
+        IndexAccessMethod(bad)
+    with pytest.raises(pg.SchemaLintError, match="Invalid PostgreSQL index access method"):
+        IndexAccessMethod("Bad-AM")
+    with pytest.raises(TypeError, match=r"expects a pg\.Extension or None"):
+        IndexAccessMethod("hnsw", extension=bad)
+    with pytest.raises(TypeError, match="operator symbol must be a str"):
+        InfixOp(bad, returns=bool)
+    for bad_op in ("", "a", "--", "/*", "*/", "<+", "+-"):
+        with pytest.raises(pg.SchemaLintError, match="Invalid PostgreSQL operator symbol"):
+            InfixOp(bad_op, returns=bool)
+    with pytest.raises(TypeError, match=r"returns=.*must be a Python type"):
+        InfixOp("<->", returns=bad)
+    with pytest.raises(TypeError, match=r"requires a typed pg\.InfixOp"):
+        VectorDoc.embedding.op(bad, "x")
+    with pytest.raises(TypeError, match=r"expects a pg\.Extension or None"):
+        CustomType("vector(8)", extension=bad)
+    with pytest.raises(TypeError, match="not a bare str"):
+        pg.Registry(VectorDoc, extensions="pg_trgm")
+    with pytest.raises(pg.SchemaLintError, match=r"must be pg\.Extension or str"):
+        pg.Registry(VectorDoc, extensions=(bad,))
+    with pytest.raises(pg.SchemaLintError, match=r"Conflicting pg\.Extension"):
+        pg.Registry(VectorDoc, extensions=(PGVECTOR, Extension("vector", version="0.9.0")))
+
+    with pytest.raises(TypeError, match=r"with_=.*expects a Mapping"):
+        pg.Index(VectorDoc.embedding, with_=bad)
+    with pytest.raises(TypeError, match="parameter key must be str"):
+        pg.Index(VectorDoc.embedding, with_={bad: 1})
+    with pytest.raises(pg.SchemaLintError, match="Invalid index storage parameter key"):
+        pg.Index(VectorDoc.embedding, with_={"Bad-Key": 1})
+    with pytest.raises(ValueError, match="finite float"):
+        pg.Index(VectorDoc.embedding, with_={"ratio": float("nan")})
+    with pytest.raises(TypeError, match=r"bool \| int \| float \| str"):
+        pg.Index(VectorDoc.embedding, with_={"m": [1]})  # ty: ignore[invalid-argument-type]
+    for bad_sv in ("", "a\x00b", "1; DROP TABLE x", "'unterminated", "'bad'quote'", "'a\x00b'"):
+        with pytest.raises(pg.SchemaLintError, match="Invalid index storage parameter"):
+            pg.Index(VectorDoc.embedding, with_={"mode": bad_sv})
+
+    with pytest.raises(pg.SchemaLintError, match=r"Conflicting pg\.Extension"):
+        required_extension_specs((VectorDoc, AltVectorDoc))
+
+
+def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
+    ddl_cls = importlib.import_module("pgdorm._pgdorm").RustCompiledDdl
+    booking_ddls = [d.sql for d in ddl_cls.create_table_from_ir(ScheduleBooking._to_ir_spec())]
+    assert any("PERIOD during" in s and "FOREIGN KEY" in s for s in booking_ddls)
+    assert any("EXCLUDE USING gist" in s and "WHERE (confirmed)" in s for s in booking_ddls)
+
+    tfk = TemporalForeignKey(
+        (ScheduleBooking.resource_id, ScheduleBooking.during),
+        (ScheduleSlot.resource_id, ScheduleSlot.during),
+        on_delete=OnDelete.RESTRICT,
+    )
+    fk_err = pg.ForeignKeyViolationError("boom")
+    fk_err.constraint_name = ScheduleBooking.__pg_resolved_fks__[0].name
+    fk_err.table_name = ScheduleBooking.__pg_table__
+    assert fk_err.matches(tfk) is True
+
+    tfk_sn = TemporalForeignKey(
+        (ScheduleBooking.resource_id, ScheduleBooking.during),
+        (ScheduleSlot.resource_id, ScheduleSlot.during),
+        on_delete=pg.SetNull(ScheduleBooking.resource_id),
+    )
+    assert isinstance(tfk_sn.on_delete, pg.SetNull)
+
+    sample_ddls = [d.sql for d in ddl_cls.create_table_from_ir(MetricSample._to_ir_spec())]
+    assert sample_ddls
+    assert "PARTITION BY" not in sample_ddls[0]
+    assert MetricSample._to_ir_spec().external_partition is True
+    assert MetricSampleByName._to_ir_spec().external_partition is True
+    assert MetricSample.__pg_pk_order__ == ("metric_sample_id", "recorded_at")
+
+    geo_ddls = [d.sql for d in ddl_cls.create_table_from_ir(GeoRegion._to_ir_spec())]
+    assert any("EXCLUDE USING custom_gist" in s for s in geo_ddls)
+
+    assert coerce_bool_predicate(VectorDoc.is_active, context="ctx")._pg_type == "bool"
+    assert coerce_bool_predicate(VectorDoc.vector_doc_id == 1, context="ctx") is not None
+    bad: Any = VectorDoc.vector_doc_id
+    with pytest.raises(TypeError, match=r"boolean pg\.Expr\[bool\] or pg\.Col\[bool\]"):
+        coerce_bool_predicate(bad, context="ctx")
+    with pytest.raises(TypeError, match=r"typed pg\.Expr\[bool\] or pg\.Col\[bool\]"):
+        coerce_bool_predicate("true", context="ctx")  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(pg.SchemaLintError, match="at least two columns"):
+        TemporalForeignKey(
+            (ScheduleBooking.during,),
+            (ScheduleSlot.during,),
+            on_delete=OnDelete.RESTRICT,
+        )
+    with pytest.raises(pg.SchemaLintError, match="trailing local column"):
+
+        class BadTfkLocal(pg.Table, schema="ext"):
+            bad_tfk_local_id: pg.Col[int] = pg.pk()
+            resource_id: pg.Col[int] = pg.col()
+            during: pg.Col[int] = pg.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    TemporalForeignKey(
+                        (cls.resource_id, cls.during),
+                        (ScheduleSlot.resource_id, ScheduleSlot.during),
+                        on_delete=OnDelete.RESTRICT,
+                    ),
+                )
+
+    with pytest.raises(pg.SchemaLintError, match="trailing referenced column"):
+
+        class BadTfkRef(pg.Table, schema="ext"):
+            bad_tfk_ref_id: pg.Col[int] = pg.pk()
+            email: pg.Col[str] = pg.col()
+            first_name: pg.Col[pg.Range[date]] = pg.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    TemporalForeignKey(
+                        (cls.email, cls.first_name),
+                        (Guest.email, Guest.first_name),
+                        on_delete=OnDelete.RESTRICT,
+                    ),
+                )
+
+    with pytest.raises(pg.SchemaLintError, match="requires at least one"):
+        Exclude()
+    with pytest.raises(TypeError, match="2-tuples"):
+        Exclude(bad)
+    with pytest.raises(TypeError, match=r"operator must be str or pg\.InfixOp"):
+        Exclude((VectorDoc.embedding, bad))
+    with pytest.raises(TypeError, match=r"expects a pg\.Extension"):
+        ExternalPartition(bad, VectorDoc.embedding)
+    with pytest.raises(pg.SchemaLintError, match="requires at least one column"):
+        ExternalPartition(TIMESCALEDB)
+    with pytest.raises(TypeError, match="Col descriptors or non-empty str"):
+        ExternalPartition(TIMESCALEDB, 123)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pg.SchemaLintError, match="unknown column"):
+
+        class BadExtPartUnknown(pg.Table, schema="ext"):
+            bad_ext_part_unknown_id: pg.Col[int] = pg.pk()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (ExternalPartition(TIMESCALEDB, "missing_col"),)
+
+    with pytest.raises(
+        pg.SchemaLintError, match="cannot combine PartitionBy and ExternalPartition"
+    ):
+
+        class BadBothPart(pg.Table, schema="ext"):
+            bad_both_part_id: pg.Col[int] = pg.pk()
+            ts: pg.Col[datetime] = pg.partition_key()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    ExternalPartition(TIMESCALEDB, cls.ts),
+                    pg.PartitionBy.range(cls.ts),
+                )
+
+    with pytest.raises(pg.SchemaLintError, match="multiple PartitionBy/ExternalPartition"):
+
+        class BadDupExtPart(pg.Table, schema="ext"):
+            bad_dup_ext_part_id: pg.Col[int] = pg.pk()
+            ts: pg.Col[datetime] = pg.partition_key()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    pg.PartitionBy.range(cls.ts),
+                    ExternalPartition(TIMESCALEDB, cls.ts),
+                )
+
+    with pytest.raises(pg.SchemaLintError, match=r"STI variant .* cannot declare Exclude"):
+
+        class BadStiExclude(ExtItemBase, variant=ExtItemKindType.PRIMARY):
+            span: pg.Col[pg.Range[date]] = pg.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (Exclude((cls.span, "&&")),)
+
+    _ = CUSTOM_GIST

@@ -13,6 +13,11 @@ from tests.test_support.dorm import (
     SpeciesType,
     StageGuestFeed,
 )
+from tests.test_support.model_fixtures import (
+    BadAbstractPolicyBase,
+    InheritedPolicyChild,
+    InheritedPolicyOptOut,
+)
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
     AUDITOR_ROLE,
@@ -206,7 +211,7 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
     assert DocumentUnforced.__pg_rls_forced__ is False
     assert Workspace.__pg_rls_enabled__ is True
     assert Workspace.__pg_rls_forced__ is True
-    assert Workspace.__pg_resolved_policies__ == ()
+    assert len(Workspace.__pg_resolved_policies__) == 1
     assert WorkspaceUnforced.__pg_rls_enabled__ is True
     assert WorkspaceUnforced.__pg_rls_forced__ is False
     assert WorkspaceInherited.__pg_rls_enabled__ is True
@@ -238,7 +243,7 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
         pg.Policy("good_name", roles=_any((123,)), using=Document.is_public)
     with pytest.raises(pg.SchemaLintError, match="'pg_' prefix"):
         pg.Policy("good_name", roles=("pg_read_all_data",), using=Document.is_public)
-    with pytest.raises(TypeError, match=r"boolean Col\[bool\]"):
+    with pytest.raises(TypeError, match=r"boolean pg\.Expr\[bool\] or pg\.Col\[bool\]"):
         pg.Policy("good_name", using=_any(Document.document_id))
     with pytest.raises(TypeError, match=r"typed pg\.Expr\[bool\]"):
         pg.Policy("good_name", using=_any("is_public = true"))
@@ -291,8 +296,23 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
             flag: pg.Col[bool] = pg.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __policies__(cls) -> tuple[pg.Policy, ...]:
                 return (pg.Policy("p_read", using=cls.flag),)
+
+    with pytest.raises(pg.SchemaLintError, match=r"resolved 0 pg\.Policy entries"):
+
+        class BadRlsNoPolicies(pg.Table, schema="workspace", rls=True):
+            bad_rls_no_policies_id: pg.Col[int] = pg.pk()
+
+    with pytest.raises(pg.SchemaLintError, match="__policies__"):
+
+        class BadPolicyInConstraints(pg.Table, schema="workspace"):
+            bad_policy_in_constraints_id: pg.Col[int] = pg.pk()
+            flag: pg.Col[bool] = pg.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (_any(pg.Policy("p_wrong_hook", using=cls.flag)),)
 
     with pytest.raises(pg.SchemaLintError, match="Duplicate policy name"):
 
@@ -301,7 +321,7 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
             flag: pg.Col[bool] = pg.col()
 
             @classmethod
-            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            def __policies__(cls) -> tuple[pg.Policy, ...]:
                 return (
                     pg.Policy("same_pol", using=cls.flag),
                     pg.Policy("same_pol", cmd=pg.PolicyCmd.SELECT, using=cls.flag),
@@ -328,6 +348,35 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
 
         class BadStiRls(ItemBase, variant=ItemKindType.PRIMARY, rls=True):
             extra_note: pg.Col[str] = pg.col()
+
+    # Abstract __policies__ inheritance, opt-out, __checks__ rejection, non-Policy/non-classmethod
+    assert InheritedPolicyChild.__pg_rls_enabled__ is True
+    assert len(InheritedPolicyChild.__pg_resolved_policies__) == 1
+    assert InheritedPolicyChild.__pg_resolved_policies__[0].name == "base_tenant_iso"
+    assert InheritedPolicyOptOut.__pg_rls_enabled__ is False
+    assert InheritedPolicyOptOut.__pg_resolved_policies__ == ()
+    assert pg.Table.__policies__() == ()
+    assert SpeciesType.__policies__() == ()
+
+    with pytest.raises(pg.SchemaLintError, match="__checks__"):
+
+        class BadChecksAttr(pg.Table, schema="workspace"):
+            bad_checks_attr_id: pg.Col[int] = pg.pk()
+            __checks__ = ()
+
+    with pytest.raises(TypeError, match=r"__policies__\(\) items must be pg\.Policy"):
+
+        class BadPolicyReturnVal(pg.Table, schema="workspace"):
+            bad_policy_return_val_id: pg.Col[int] = pg.pk()
+
+            @classmethod
+            def __policies__(cls) -> Any:
+                return ("not-a-policy",)
+
+    with pytest.raises(pg.SchemaLintError, match="must be declared as a `@classmethod`"):
+
+        class BadAbsPolChild(BadAbstractPolicyBase):
+            bad_abs_pol_child_id: pg.Col[int] = pg.pk()
 
     _ = CURRENT_TENANT
 

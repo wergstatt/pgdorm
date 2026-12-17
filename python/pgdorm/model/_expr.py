@@ -28,11 +28,17 @@ from pgdorm.model._expr_ops import (
     resolve_cmp_param_pg_type,
 )
 from pgdorm.model._types import (
+    SCALAR_PG_TYPES,
+    CustomType,
+    InfixOp,
+    JsonValue,
     PgValue,
     QueryBuildError,
     TypeFormLike,
     WindowFrame,
+    reject_setting_in_expr,
     resolve_pg_type,
+    validate_pg_type_name,
 )
 
 type ExprArg = ExprBase | _ToRustValue | ParamRefBase | PgValue
@@ -45,9 +51,11 @@ class _NoColOrigin:
     __slots__ = ()
 
 
-def _resolve_cast_pg_type(target: str | TypeFormLike, *, has_returns: bool) -> str:
+def _resolve_cast_pg_type(target: str | CustomType | TypeFormLike, *, has_returns: bool) -> str:
     if isinstance(target, str):
         return target
+    if isinstance(target, CustomType):
+        return validate_pg_type_name(target.pg_type)
     if has_returns:
         raise QueryBuildError(
             "cast(PythonType) infers the return type automatically; do not pass returns="
@@ -133,6 +141,7 @@ class ExprBase:
         return TypeError(f"Comparing Expr {op} None is forbidden; use {alt}.")
 
     def _coerce_rhs(self, other: object) -> RustExpr:
+        reject_setting_in_expr(other)
         if isinstance(other, ParamRefBase):
             pg_ty = other.pg_type or self._pg_type
             if pg_ty is None:
@@ -300,10 +309,59 @@ def _build_in_any_rust(
 
 
 def _to_rust_or_param(other: object, pg_type: str) -> RustExpr:
+    reject_setting_in_expr(other)
     if isinstance(other, _ToRustValue):
         return other._to_rust_value()
     # typing-boundary: non-_ToRustValue operand is a scalar literal for the given PG type
     return RustExpr.param(other, pg_type)  # ty: ignore[invalid-argument-type]
+
+
+def _json_key_rust(key: object) -> RustExpr:
+    reject_setting_in_expr(key)
+    if isinstance(key, ParamRefBase):
+        return RustExpr.param_slot(key.name, key.pg_type or "text")
+    if isinstance(key, _ToRustValue):
+        return key._to_rust_value()
+    if isinstance(key, str):
+        return RustExpr.param(key, "text")
+    if isinstance(key, int) and not isinstance(key, bool):
+        return RustExpr.param(key, "int4")
+    raise TypeError(f"JSONB key must be str or int, got {type(key).__name__}")
+
+
+def _json_str_key_rust(key: object) -> RustExpr:
+    reject_setting_in_expr(key)
+    if isinstance(key, ParamRefBase):
+        return RustExpr.param_slot(key.name, key.pg_type or "text")
+    if isinstance(key, _ToRustValue):
+        return key._to_rust_value()
+    if isinstance(key, str):
+        return RustExpr.param(key, "text")
+    raise TypeError(f".json_has_key(...) expects a str key, got {type(key).__name__}")
+
+
+def _json_contains_rust(value: object) -> RustExpr:
+    reject_setting_in_expr(value)
+    if isinstance(value, ParamRefBase):
+        return RustExpr.param_slot(value.name, value.pg_type or "jsonb")
+    if isinstance(value, _ToRustValue):
+        return value._to_rust_value()
+    # typing-boundary: JSONB containment probe accepts Pydantic model, dataclass, or JSON dict/list
+    return RustExpr.param(value, "jsonb")  # ty: ignore[invalid-argument-type]
+
+
+def _json_keys_rust(keys: object, *, method: str) -> RustExpr:
+    reject_setting_in_expr(keys)
+    if isinstance(keys, ParamRefBase):
+        return RustExpr.param_slot(keys.name, keys.pg_type or "text[]")
+    if isinstance(keys, _ToRustValue):
+        return keys._to_rust_value()
+    if isinstance(keys, (str, bytes, bytearray)) or not isinstance(keys, Sequence):
+        raise TypeError(f".{method}(...) expects a sequence of str keys, got {type(keys).__name__}")
+    key_list = list(keys)
+    if not all(isinstance(k, str) for k in key_list):
+        raise TypeError(f".{method}(...) keys must all be str")
+    return RustExpr.param(key_list, "text[]")
 
 
 type _M[X] = _ExprOpsMixin[X]
@@ -612,19 +670,87 @@ class _ExprOpsMixin[T]:
             RustExpr.binary(self._lhs_rust(), "@@", _to_rust_or_param(q, "tsquery")),
             pg_type="bool",
         )
+    def json_get(
+        self, key: str | int | ValueExpr[str] | ValueExpr[int] | UntypedParamRef
+    ) -> Expr[JsonValue]:
+        return _binary_expr("->", self, self._lhs_rust(), key, _json_key_rust(key), pg_type="jsonb")
+    def json_text(
+        self, key: str | int | ValueExpr[str] | ValueExpr[int] | UntypedParamRef
+    ) -> Expr[str | None]:
+        return _binary_expr("->>", self, self._lhs_rust(), key, _json_key_rust(key), pg_type="text")
+    def json_contains(self, value: object) -> Expr[bool]:
+        return _binary_expr(
+            "@>", self, self._lhs_rust(), value, _json_contains_rust(value), pg_type="bool"
+        )
+    def json_has_key(self, key: str | ValueExpr[str] | UntypedParamRef) -> Expr[bool]:
+        return _binary_expr(
+            "?", self, self._lhs_rust(), key, _json_str_key_rust(key), pg_type="bool"
+        )
+    def json_has_any_key(
+        self,
+        keys: Sequence[str]
+        | ValueExpr[list[str]]
+        | ParamRef[Sequence[str]]
+        | ParamRef[list[str]]
+        | UntypedParamRef,
+    ) -> Expr[bool]:
+        return _binary_expr(
+            "?|",
+            self,
+            self._lhs_rust(),
+            keys,
+            _json_keys_rust(keys, method="json_has_any_key"),
+            pg_type="bool",
+        )
+    def json_has_all_keys(
+        self,
+        keys: Sequence[str]
+        | ValueExpr[list[str]]
+        | ParamRef[Sequence[str]]
+        | ParamRef[list[str]]
+        | UntypedParamRef,
+    ) -> Expr[bool]:
+        return _binary_expr(
+            "?&",
+            self,
+            self._lhs_rust(),
+            keys,
+            _json_keys_rust(keys, method="json_has_all_keys"),
+            pg_type="bool",
+        )
+    def op[R = PgValue](self, operator: InfixOp[R], rhs: ExprArg) -> Expr[R]:
+        if not isinstance(operator, InfixOp):
+            raise TypeError(
+                f".op(...) requires a typed pg.InfixOp descriptor, got {type(operator).__name__}"
+            )
+        reject_setting_in_expr(rhs)
+        lhs_r = self._lhs_rust()
+        # typing-boundary: InfixOp operand validated by PostgreSQL operator type rules
+        rhs_r = self._rhs_rust(rhs)  # ty: ignore[invalid-argument-type]
+        return _make_expr(
+            RustExpr.custom_op(lhs_r, operator.symbol, rhs_r),
+            self,
+            rhs,
+            pg_type=SCALAR_PG_TYPES.get(operator.returns),
+            recompile=lambda sp: RustExpr.custom_op(
+                _resolve_rust_sp(self, sp, lhs_r),
+                operator.symbol,
+                _resolve_rust_sp(rhs, sp, rhs_r),
+            ),
+        )
     def collate(self, collation: str) -> Expr[T]:
         return Expr(RustExpr.collate(self._lhs_rust(), collation), pg_type=self._expr_pg_type())
     def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]:
         rhs = tz._rust if isinstance(tz, ExprBase) else RustExpr.param(tz, "text")
         return Expr(RustExpr.at_time_zone(self._lhs_rust(), rhs))
     @overload
-    def cast[R: PgValue](self, pg_type: str, *, returns: type[R]) -> Expr[R]: ...
+    def cast[R: PgValue](self, pg_type: str | CustomType, *, returns: type[R]) -> Expr[R]: ...
     @overload
-    def cast(self, pg_type: str, *, returns: None = None) -> Expr[PgValue]: ...
+    def cast(self, pg_type: str | CustomType, *, returns: None = None) -> Expr[PgValue]: ...
     @overload
     def cast[R: PgValue](self, pg_type: TypeForm[R]) -> Expr[R]: ...
     def cast[R: PgValue](
-        self, pg_type: str | TypeFormLike, *, returns: type[R] | None = None
+        self, pg_type: str | CustomType | TypeFormLike, *, returns: type[R] | None = None
     ) -> Expr[R] | Expr[PgValue]:
         sql_ty = _resolve_cast_pg_type(pg_type, has_returns=returns is not None)
         return _unary_expr(
@@ -766,7 +892,7 @@ def _make_expr[R](
     return Expr(rust_expr, pg_type=pg_type)
 
 
-type _BinaryExprOp = CmpOp | _ArithOp | Literal["AND", "OR"]
+type _BinaryExprOp = CmpOp | _ArithOp | Literal["AND", "OR", "@>", "->", "->>", "?", "?|", "?&"]
 
 
 def _binary_expr[R](
@@ -810,6 +936,26 @@ def _unary_expr[R](
         subqueries=subs,
         recompile=lambda sp: fn(_resolve_rust_sp(src, sp, src_rust)),
         pg_type=pg_type,
+    )
+
+
+type BoolPredicate = _ExprOpsMixin[bool]
+
+
+def coerce_bool_predicate(pred: BoolPredicate, *, context: str) -> Expr[bool]:
+    """Coerce a typed boolean `Expr[bool]` or `Col[bool]` into an `Expr[bool]`."""
+    if isinstance(pred, Expr):
+        return pred
+    if isinstance(pred, _ExprOpsMixin):
+        pg_type = pred._expr_pg_type()
+        if pg_type != "bool":
+            raise TypeError(
+                f"{context} expects a boolean pg.Expr[bool] or pg.Col[bool], "
+                f"got {type(pred).__name__} with PG type {pg_type!r}."
+            )
+        return Expr(pred._to_rust_value(), pg_type="bool")
+    raise TypeError(
+        f"{context} expects a typed pg.Expr[bool] or pg.Col[bool], got {type(pred).__name__}."
     )
 
 

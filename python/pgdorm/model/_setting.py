@@ -10,7 +10,7 @@ from uuid import UUID
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model._expr import Expr
 from pgdorm.model._expr_builders import make_func_expr
-from pgdorm.model._types import PgValue, SchemaLintError, is_plain_int
+from pgdorm.model._types import PgValue, SchemaLintError, SettingBase, is_plain_int
 
 type SettingValue = str | int | bool | UUID | Decimal | IntEnum
 
@@ -67,17 +67,6 @@ def _encode_setting_value(name: str, value_type: type[object], val: object) -> s
     if isinstance(val, IntEnum):
         return str(int(val))
     return str(val)
-
-
-class SettingBase:
-    """Non-generic base for `Setting[T]` so heterogeneous `local_settings` maps avoid `Any`."""
-
-    __slots__ = ()
-    name: str
-    pg_type: str
-
-    def _encode_raw(self, val: object) -> str:
-        raise NotImplementedError  # pragma: no cover
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

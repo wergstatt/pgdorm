@@ -1,6 +1,7 @@
+import hashlib
 from collections.abc import Sequence
 
-from pgdorm._pgdorm import auto_pg_ident
+from pgdorm._pgdorm import auto_pg_ident, clamp_pg_ident
 
 
 def auto_pk_ident(table: str, cols: Sequence[str]) -> str:
@@ -55,3 +56,22 @@ def auto_temporal_ident(table: str, cols: Sequence[str], range_col: str, *, is_p
 
 def auto_nn_ident(table: str, col: str) -> str:
     return auto_pg_ident("nn", table, [col])
+
+
+def auto_ex_ident(
+    table: str,
+    using: str,
+    elements: Sequence[tuple[str, str]],
+    where_sql: str | None = None,
+) -> str:
+    payload = "|".join(
+        (
+            table,
+            using.strip().lower(),
+            ",".join(f"{col}:{op}" for col, op in elements),
+            where_sql.strip() if where_sql is not None else "",
+        )
+    )
+    digest = hashlib.blake2b(payload.encode("utf-8"), digest_size=3).hexdigest()
+    cols_slug = "__".join(col for col, _ in elements)
+    return clamp_pg_ident(f"ex__{table}__{cols_slug}__{digest}")

@@ -6,15 +6,18 @@ from pgdorm.enums import OnCommit
 from pgdorm.model._columns import Col, ColBase, alias_table
 from pgdorm.model._constraints import (
     PLAIN_INHERITANCE,
+    ExternalPartition,
     Generated,
     PartitionBy,
     PlainInheritance,
+    Policy,
     TableConstraint,
 )
 from pgdorm.model._defaults import _FieldSpec
 from pgdorm.model._expr import Expr
 from pgdorm.model._ir_specs import (
     ResolvedCheck,
+    ResolvedExclude,
     ResolvedForeignKey,
     ResolvedIndex,
     ResolvedPolicy,
@@ -30,7 +33,7 @@ from pgdorm.model._rules import (
     validate_reserved_schema,
     validate_table_naming,
 )
-from pgdorm.model._types import ResolvedColType, SchemaLintError, TableRef
+from pgdorm.model._types import Extension, ResolvedColType, SchemaLintError, TableRef
 
 
 def _resolve_one_code[E: IntEnum](
@@ -312,16 +315,23 @@ class _TypeTableBase:
     __pg_resolved_uniques__: ClassVar[tuple[ResolvedUnique, ...]] = ()
     __pg_resolved_indexes__: ClassVar[tuple[ResolvedIndex, ...]] = ()
     __pg_resolved_temporal__: ClassVar[tuple[ResolvedTemporal, ...]] = ()
+    __pg_resolved_excludes__: ClassVar[tuple[ResolvedExclude, ...]] = ()
     __pg_resolved_checks__: ClassVar[list[ResolvedCheck]] = []
     __pg_resolved_policies__: ClassVar[tuple[ResolvedPolicy, ...]] = ()
     __pg_rls_enabled__: ClassVar[bool] = False
     __pg_rls_forced__: ClassVar[bool] = False
     __pg_partition_by__: ClassVar[PartitionBy | None] = None
+    __pg_external_partition__: ClassVar[ExternalPartition | None] = None
+    __pg_extensions__: ClassVar[tuple[Extension, ...]] = ()
     __pg_unlogged__: ClassVar[bool] = False
     __pg_filters__: ClassVar[tuple[Callable[[TableRef], Expr[bool] | None], ...]] = ()
 
     @classmethod
     def __constraints__(cls) -> tuple[TableConstraint, ...]:
+        return ()
+
+    @classmethod
+    def __policies__(cls) -> tuple[Policy, ...]:
         return ()
 
     @classmethod

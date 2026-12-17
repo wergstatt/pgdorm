@@ -50,8 +50,11 @@ class EvolvedRls:
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Index(cls.dormitory_id, cls.room_id),)
+
+        @classmethod
+        def __policies__(cls) -> tuple[pg.Policy, ...]:
             return (
-                pg.Index(cls.dormitory_id, cls.room_id),
                 pg.Policy(
                     name="front_desk_note_dorm_iso",
                     using=(

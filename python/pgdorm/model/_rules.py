@@ -16,6 +16,7 @@ from pgdorm.model._rules_constraints import (
     resolve_constraints,
     resolve_discriminator_pg_type,
     resolve_generated,
+    resolve_policies,
     resolve_table_index_entries,
     validate_fk_column_name,
     validate_identifier,
@@ -38,6 +39,7 @@ __all__ = [
     "resolve_constraints",
     "resolve_discriminator_pg_type",
     "resolve_generated",
+    "resolve_policies",
     "resolve_table_index_entries",
     "validate_fk_column_name",
     "validate_identifier",
@@ -146,10 +148,12 @@ def _validate_own_bigint_identity_pk(
 
 
 def _validate_partitioned_pk(
-    cls: SchemaTableCls, columns: dict[str, ColBase], pk_cols: list[str], expected_pk: str
+    cls: SchemaTableCls,
+    columns: dict[str, ColBase],
+    pk_cols: list[str],
+    expected_pk: str,
+    part_cols: tuple[str, ...],
 ) -> None:
-    assert cls.__pg_partition_by__ is not None
-    part_cols = cls.__pg_partition_by__.columns
     expected_set = {expected_pk, *part_cols}
     if set(pk_cols) != expected_set:
         needed = ", ".join((expected_pk, *(c for c in part_cols if c != expected_pk)))
@@ -176,13 +180,15 @@ def validate_primary_key(
             "cannot be nullable."
         )
     expected_pk = f"{cls.__pg_table__}_id"
-    if cls.__pg_partition_by__ is not None:
-        _validate_partitioned_pk(cls, columns, pk_cols, expected_pk)
+    part_spec = cls.__pg_partition_by__ or cls.__pg_external_partition__
+    if part_spec is not None:
+        _validate_partitioned_pk(cls, columns, pk_cols, expected_pk, part_spec.columns)
         return
     if bad_part := [n for n in order if columns[n].partition_key]:
         raise SchemaLintError(
             f"Table {cls.__name__!r} ({cls.__pg_table__!r}): pg.partition_key() on "
-            f"{tuple(bad_part)!r} requires pg.PartitionBy(...) in __constraints__."
+            f"{tuple(bad_part)!r} requires pg.PartitionBy(...) or pg.ExternalPartition(...) "
+            "in __constraints__."
         )
     if not pk_cols:
         raise SchemaLintError(

@@ -33,6 +33,7 @@ from pgdorm.model._types import (
     TableRef,
     TypeFormLike,
     UnsetType,
+    reject_setting_in_expr,
     resolve_pg_type,
 )
 
@@ -48,6 +49,7 @@ class ColBase:
         "default_sql",
         "discriminator",
         "enum_type",
+        "extension",
         "fk",
         "generated",
         "identity",
@@ -94,6 +96,7 @@ class ColBase:
             resolved.numeric_scale,
         )
         self.type_decorator = resolved.type_decorator
+        self.extension = resolved.extension
         self.primary_key, self.partition_key, self.identity = (
             spec.primary_key,
             spec.partition_key,
@@ -131,6 +134,7 @@ class ColBase:
                 numeric_precision=self.numeric_precision,
                 numeric_scale=self.numeric_scale,
                 type_decorator=self.type_decorator,
+                extension=self.extension,
             ),
             owner=owner,
             spec=spec,
@@ -138,6 +142,7 @@ class ColBase:
         )
 
     def _bind_value(self, value: object) -> PgValue:
+        reject_setting_in_expr(value)
         if self.type_decorator is not None and value is not None:
             return self.type_decorator.process_bind_param(value)
         # typing-boundary: unbounded Col[T] scalar without TypeDecorator must be a wire PgValue
@@ -246,6 +251,7 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         )
 
     def _rhs_rust(self, other: TypedOperand[T] | ExprArg) -> RustExpr:
+        reject_setting_in_expr(other)
         if isinstance(other, ParamRefBase):
             return RustExpr.param_slot(other.name, other.pg_type or self.rust_pg_type)
         if isinstance(other, ExprBase):

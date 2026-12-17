@@ -9,7 +9,7 @@ from pgdorm.model._rbac import Role
 from pgdorm.model._rules import validate_schema_set
 from pgdorm.model._table import AnyTable, Table
 from pgdorm.model._type_table import TypeTable
-from pgdorm.model._types import SchemaLintError
+from pgdorm.model._types import Extension, SchemaLintError
 
 type RegistryItem = AnyTable | Registry | FrozenRegistry
 
@@ -73,11 +73,48 @@ def _iter_roles(items: Sequence[RegistryItem], extra_roles: Sequence[Role]) -> l
     return out
 
 
+def _merge_extensions(target: list[Extension], incoming: Sequence[Extension | str]) -> None:
+    if isinstance(incoming, (str, bytes)):
+        raise TypeError(
+            "Registry extensions must be a sequence of pg.Extension or str, not a bare str."
+        )
+    by_name = {e.name: e for e in target}
+    for raw in incoming:
+        if isinstance(raw, Extension):
+            ext = raw
+        elif isinstance(raw, str):
+            ext = Extension(raw)
+        else:
+            raise SchemaLintError(
+                f"Registry extensions must be pg.Extension or str instances, got {raw!r}"
+            )
+        prev = by_name.get(ext.name)
+        if prev is None:
+            by_name[ext.name] = ext
+            target.append(ext)
+        elif prev != ext:
+            raise SchemaLintError(
+                f"Conflicting pg.Extension definitions for {ext.name!r} in Registry."
+            )
+
+
+def _iter_extensions(
+    items: Sequence[RegistryItem], extra_extensions: Sequence[Extension | str]
+) -> list[Extension]:
+    out: list[Extension] = []
+    for item in items:
+        if isinstance(item, (Registry, FrozenRegistry)):
+            _merge_extensions(out, item.extensions)
+    _merge_extensions(out, extra_extensions)
+    return out
+
+
 def _replace_tables(
     base: Sequence[AnyTable],
     replacements: Sequence[AnyTable],
     *,
     roles: Sequence[Role] = (),
+    extensions: Sequence[Extension] = (),
 ) -> Registry:
     resolved = [_physical_table(t) for t in replacements]
     by_key = {(t.__pg_schema__, t.__pg_table__): t for t in resolved}
@@ -92,7 +129,7 @@ def _replace_tables(
         if key not in seen_keys:
             out.append(tbl)
             seen_keys.add(key)
-    return Registry(*out, roles=roles)
+    return Registry(*out, roles=roles, extensions=extensions)
 
 
 def _collect_schemas(
@@ -123,6 +160,7 @@ class FrozenRegistry:
     tables: tuple[AnyTable, ...]
     ir_specs: tuple[TableIrSpec, ...]
     roles: tuple[Role, ...] = ()
+    extensions: tuple[Extension, ...] = ()
     _by_key: frozendict[tuple[str | None, str], AnyTable]
 
     def get(self, name: str, *, schema: str | None = None) -> AnyTable:
@@ -135,7 +173,7 @@ class FrozenRegistry:
         return _collect_schemas(self.tables, default_schema=default_schema)
 
     def replace(self, *tables: AnyTable) -> Registry:
-        return _replace_tables(self.tables, tables, roles=self.roles)
+        return _replace_tables(self.tables, tables, roles=self.roles, extensions=self.extensions)
 
     def __or__(self, other: RegistryItem) -> Registry:
         return _combine_registry(self, other)
@@ -159,16 +197,22 @@ def _freeze_table_hierarchy(root: type[Table]) -> None:
 
 
 class Registry:
-    """Composable schema manifest holding tables and roles for runtime, ERD, and migrations."""
+    """Composable schema manifest holding tables, roles, and extensions."""
 
-    __slots__ = ("_frozen", "_roles", "_tables")
+    __slots__ = ("_extensions", "_frozen", "_roles", "_tables")
 
-    def __init__(self, *items: RegistryItem, roles: Sequence[Role] = ()) -> None:
+    def __init__(
+        self,
+        *items: RegistryItem,
+        roles: Sequence[Role] = (),
+        extensions: Sequence[Extension | str] = (),
+    ) -> None:
         self._tables: list[AnyTable] = []
         self._roles: list[Role] = []
+        self._extensions: list[Extension] = []
         self._frozen = False
-        if items or roles:
-            self.register(*items, roles=roles)
+        if items or roles or extensions:
+            self.register(*items, roles=roles, extensions=extensions)
 
     @property
     def tables(self) -> tuple[AnyTable, ...]:
@@ -178,21 +222,31 @@ class Registry:
     def roles(self) -> tuple[Role, ...]:
         return tuple(self._roles)
 
+    @property
+    def extensions(self) -> tuple[Extension, ...]:
+        return tuple(self._extensions)
+
     def schemas(self, *, default_schema: str = "public") -> tuple[str, ...]:
         return _collect_schemas(self._tables, default_schema=default_schema)
 
-    def register(self, *items: RegistryItem, roles: Sequence[Role] = ()) -> Self:
+    def register(
+        self,
+        *items: RegistryItem,
+        roles: Sequence[Role] = (),
+        extensions: Sequence[Extension | str] = (),
+    ) -> Self:
         if self._frozen:
             raise SchemaLintError("Cannot register objects on an already-frozen Registry")
         for tbl in _iter_tables(items):
             if tbl not in self._tables:
                 self._tables.append(tbl)
         _merge_roles(self._roles, _iter_roles(items, roles))
+        _merge_extensions(self._extensions, _iter_extensions(items, extensions))
         return self
 
     def replace(self, *tables: AnyTable) -> Registry:
         """Return a new `Registry` replacing tables that match `(schema, table_name)`."""
-        return _replace_tables(self._tables, tables, roles=self._roles)
+        return _replace_tables(self._tables, tables, roles=self._roles, extensions=self._extensions)
 
     def __or__(self, other: RegistryItem) -> Registry:
         return _combine_registry(self, other)
@@ -204,7 +258,7 @@ class Registry:
         return to_svg_erd(self, focus=focus)
 
     def freeze(self) -> FrozenRegistry:
-        """Freeze all registered tables and roles into an immutable schema IR."""
+        """Freeze all registered tables, roles, and extensions into an immutable schema IR."""
         validate_schema_set(self._tables, roles=self._roles)
         by_key: dict[tuple[str | None, str], AnyTable] = {}
         ir_specs: list[TableIrSpec] = []
@@ -219,6 +273,7 @@ class Registry:
             tables=tuple(self._tables),
             ir_specs=tuple(ir_specs),
             roles=tuple(self._roles),
+            extensions=tuple(self._extensions),
             _by_key=frozendict(by_key),
         )
 
