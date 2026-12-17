@@ -24,12 +24,14 @@ from pgdorm.query._compile_specs import (
     JoinOnPairSpec,
     SelectCompileSpec,
     UnnestCompileSpec,
+    _SelectFromFuncCompileSpec,
 )
 from pgdorm.query._include import build_include_row_expr
 from pgdorm.query._joins import (
     AsofLateralSpec,
     CrossJoin,
     CteSource,
+    FuncSource,
     IncludeSpec,
     JoinLintError,
     JoinSpec,
@@ -411,19 +413,23 @@ def _apply_semi_joins(
     return eff_filter
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _ResolvedSelectSource:
+    tbl: AnyTable | None = None
+    schema: str | None = None
+    table_name: str = ""
+    table_alias: str | None = None
+    eff_filter: Expr[bool] | None = None
+    unnest_from: UnnestCompileSpec | None = None
+    from_func: tuple[RustExpr, str] | None = None
+
+
 def _resolve_select_source(
     stmt: Select[object],
     *,
     search_path: str | None,
     use_user_filters: bool,
-) -> tuple[
-    AnyTable | None,
-    str | None,
-    str,
-    str | None,
-    Expr[bool] | None,
-    UnnestCompileSpec | None,
-]:
+) -> _ResolvedSelectSource:
     match stmt._source:
         case TableSource(table=src_tbl, alias=table_alias):
             eff_filter = and_filter(
@@ -432,20 +438,24 @@ def _resolve_select_source(
                 ),
                 stmt._filter,
             )
-            return (
-                src_tbl,
-                resolve_schema(src_tbl, search_path),
-                src_tbl.__pg_table__,
-                table_alias,
-                eff_filter,
-                None,
+            return _ResolvedSelectSource(
+                tbl=src_tbl,
+                schema=resolve_schema(src_tbl, search_path),
+                table_name=src_tbl.__pg_table__,
+                table_alias=table_alias,
+                eff_filter=eff_filter,
             )
         case CteSource(name=cte_name):
-            return None, None, cte_name, None, stmt._filter, None
+            return _ResolvedSelectSource(table_name=cte_name, eff_filter=stmt._filter)
         case UnnestSource() as u:
-            return None, None, "", None, stmt._filter, u._to_compile_spec()
+            return _ResolvedSelectSource(eff_filter=stmt._filter, unnest_from=u._to_compile_spec())
+        case FuncSource(func_expr=fe, alias=alias):
+            return _ResolvedSelectSource(
+                eff_filter=stmt._filter,
+                from_func=(fe._rust_for_search_path(search_path), alias),
+            )
         case ScalarSource():
-            return None, None, "", None, stmt._filter, None
+            return _ResolvedSelectSource(eff_filter=stmt._filter)
         case _:
             assert_never(stmt._source)
 
@@ -463,6 +473,8 @@ def _resolve_all_table_cols(
         )
     if isinstance(source, UnnestSource):
         return [(source.alias, c) for c in source.columns]
+    if isinstance(source, FuncSource):
+        return [(source.alias, source.alias)]
     assert tbl is not None
     qual = table_alias or tbl.__pg_table__
     cols: list[tuple[str | None, str]] = [(qual, c) for c in tbl.__pg_column_order__]
@@ -506,6 +518,63 @@ def compile_table_select(
     )
 
 
+def _build_select_spec[RetT](
+    stmt: Select[RetT],
+    src: _ResolvedSelectSource,
+    *,
+    cols: list[tuple[str | None, str]],
+    select_exprs: list[tuple[RustExpr, str | None]] | None,
+    joins_spec: list[JoinCompileSpec] | None,
+    eff_filter: Expr[bool] | None,
+    search_path: str | None,
+) -> SelectCompileSpec:
+    filter_rust = eff_filter._rust_for_search_path(search_path) if eff_filter is not None else None
+    having_rust = (
+        stmt._having._rust_for_search_path(search_path) if stmt._having is not None else None
+    )
+    distinct_list = list(stmt._distinct) if stmt._distinct is not None else None
+    if src.from_func is not None:
+        return _SelectFromFuncCompileSpec(
+            schema=src.schema,
+            table=src.table_name,
+            columns=cols,
+            joins=joins_spec,
+            filter=filter_rust,
+            order_by=stmt._order_by or None,
+            limit=stmt._limit,
+            offset=stmt._offset,
+            tag=stmt._tag,
+            table_alias=src.table_alias,
+            select_exprs=select_exprs,
+            group_by=stmt._group_by or None,
+            having=having_rust,
+            for_lock=stmt._for_lock,
+            is_cte_ref=False,
+            unnest_from=None,
+            distinct=distinct_list,
+            from_func=src.from_func,
+        )
+    return SelectCompileSpec(
+        schema=src.schema,
+        table=src.table_name,
+        columns=cols,
+        joins=joins_spec,
+        filter=filter_rust,
+        order_by=stmt._order_by or None,
+        limit=stmt._limit,
+        offset=stmt._offset,
+        tag=stmt._tag,
+        table_alias=src.table_alias,
+        select_exprs=select_exprs,
+        group_by=stmt._group_by or None,
+        having=having_rust,
+        for_lock=stmt._for_lock,
+        is_cte_ref=isinstance(stmt._source, CteSource),
+        unnest_from=src.unnest_from,
+        distinct=distinct_list,
+    )
+
+
 def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> RustCompiledQuery:
     if stmt._includes and stmt._into is None:
         raise QueryBuildError(
@@ -514,11 +583,11 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
     _check_join_lint(stmt)
 
     use_user_filters = stmt._unfiltered_reason is None
-    tbl, schema, table_name, table_alias, eff_filter, unnest_from = _resolve_select_source(
-        stmt, search_path=search_path, use_user_filters=use_user_filters
+    src = _resolve_select_source(stmt, search_path=search_path, use_user_filters=use_user_filters)
+    eff_filter = _apply_semi_joins(stmt, src.eff_filter, search_path=search_path)
+    cols, select_exprs = _resolve_projection(
+        stmt, src.tbl, src.table_alias, search_path=search_path
     )
-    eff_filter = _apply_semi_joins(stmt, eff_filter, search_path=search_path)
-    cols, select_exprs = _resolve_projection(stmt, tbl, table_alias, search_path=search_path)
     joins_spec: list[JoinCompileSpec] | None = None
     if stmt._joins or stmt._includes:
         joins_spec = []
@@ -540,28 +609,14 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
                 )
             )
     return RustCompiledQuery.compile_select(
-        SelectCompileSpec(
-            schema=schema,
-            table=table_name,
-            columns=cols,
-            joins=joins_spec,
-            filter=eff_filter._rust_for_search_path(search_path)
-            if eff_filter is not None
-            else None,
-            order_by=stmt._order_by or None,
-            limit=stmt._limit,
-            offset=stmt._offset,
-            tag=stmt._tag,
-            table_alias=table_alias,
+        _build_select_spec(
+            stmt,
+            src,
+            cols=cols,
             select_exprs=select_exprs,
-            group_by=stmt._group_by or None,
-            having=stmt._having._rust_for_search_path(search_path)
-            if stmt._having is not None
-            else None,
-            for_lock=stmt._for_lock,
-            is_cte_ref=isinstance(stmt._source, CteSource),
-            unnest_from=unnest_from,
-            distinct=list(stmt._distinct) if stmt._distinct is not None else None,
+            joins_spec=joins_spec,
+            eff_filter=eff_filter,
+            search_path=search_path,
         )
     )
 

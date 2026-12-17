@@ -8,6 +8,7 @@ from pgdorm.enums import OnCommit, PoolMode, TableLockMode, _require_enum
 from pgdorm.model import (
     AnyTable,
     ColBase,
+    PgValue,
     QueryBuildError,
     StiVariantInfo,
     Table,
@@ -57,6 +58,7 @@ from pgdorm.query._insert_select import (
 from pgdorm.query._joins import (
     AsofLateralSpec,
     CteSource,
+    FuncSource,
     LateralSource,
     NearestLateralSpec,
     TableSource,
@@ -115,6 +117,9 @@ def _visit_select(
                 _visit_target(tgt, bound, seen, order)
             case LateralSource(subquery=Select() as sub):
                 _visit_select(sub, bound, seen, order)
+            case FuncSource(func_expr=fe):
+                for sub in getattr(fe, "_subqueries", ()):
+                    _visit_select(sub, bound, seen, order)
     for sub in getattr(node._filter, "_subqueries", ()):
         _visit_select(sub, bound, seen, order)
     for inc in node._includes:
@@ -264,6 +269,7 @@ class CompiledQuery:
     cacheable: bool
     requires_pg19: bool
     op_tag: str | None = None
+    params: tuple[PgValue, ...] = ()
 
 
 def compile(
@@ -277,6 +283,8 @@ def compile(
         sql=q.sql,
         shape_hash=q.shape_hash,
         param_types=tuple(q.param_types),
+        # typing-boundary: RustCompiledQuery.params yields PgValue scalars/collections
+        params=q.params,  # ty: ignore[invalid-argument-type]
         cacheable=q.cacheable,
         requires_pg19=q.requires_pg19,
         op_tag=q.op_tag,
@@ -816,6 +824,8 @@ def _collect_source_not_null(src: object, out: _SchemaColAcc, seen: set[int]) ->
             _collect_select_not_null(sub, out, seen)
         case LateralSource(subquery=AsofLateralSpec(target=tgt) | NearestLateralSpec(target=tgt)):
             _record_table_not_null(out, tgt.table, alias=tgt.alias)
+        case FuncSource(func_expr=fe):
+            _collect_expr_subqueries_not_null(fe, out, seen)
 
 
 def _collect_expr_subqueries_not_null(expr: object, out: _SchemaColAcc, seen: set[int]) -> None:

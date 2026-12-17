@@ -1,0 +1,426 @@
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+import pgdorm as pg
+from pgdorm.enums import JoinKind, LateralJoinKind
+from pgdorm.model import int4
+from pgdorm.query import (
+    array_agg,
+    avg,
+    bool_and,
+    bool_or,
+    count,
+    extract_coverage_cols,
+    jsonb_agg,
+    select_from_func,
+    string_agg,
+    ts_headline,
+)
+from pgdorm.query import max as pg_max
+from pgdorm.query import min as pg_min
+from pgdorm.query import sum as pg_sum
+from tests.test_support.dorm import (
+    CardPayment,
+    Guest,
+    GuestReview,
+    Room,
+    StageGuestFeed,
+)
+from tests.test_support.model_fixtures import ClickPayload, MemberProfile, ProfilePrefs
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GuestWithReviewsDto:
+    guest_id: int
+    first_name: str
+    guest_review: list[GuestReview]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SeriesRow:
+    n: int
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class KvRow:
+    key: str
+    value: str
+
+
+def test_bare_bool_column_predicates_across_all_query_positions() -> None:
+    # Select.where, Update.where, Delete.where, Select.having
+    c_sel = pg.compile(
+        pg.select(Guest)
+        .columns(Guest.last_name, count(filter=Guest.extra_peanuts).alias("cnt"))
+        .where(Guest.extra_peanuts, Guest.mud_bath_access)
+        .group_by(Guest.last_name, Guest.marketing_opt_in)
+        .having(Guest.marketing_opt_in)
+    )
+    assert "WHERE extra_peanuts AND mud_bath_access" in c_sel.sql
+    assert "count(*) FILTER (WHERE extra_peanuts)" in c_sel.sql
+    assert "HAVING marketing_opt_in" in c_sel.sql
+
+    c_upd = pg.compile(pg.update(Guest).set(peanut_points=10).where(Guest.extra_peanuts))
+    assert "WHERE extra_peanuts" in c_upd.sql
+
+    c_del = pg.compile(pg.delete(Guest).where(Guest.marketing_opt_in))
+    assert "WHERE marketing_opt_in" in c_del.sql
+
+    # Join variants: table, unnest, semi/anti, lateral, include, asof, knn
+    u = pg.unnest(flag=[True, False]).as_("u")
+    c_unnest_join = pg.compile(
+        pg.select(Guest).columns(Guest.guest_id).join(u, on=Guest.extra_peanuts)
+    )
+    assert "JOIN unnest(" in c_unnest_join.sql
+    assert "ON guest.extra_peanuts" in c_unnest_join.sql
+
+    c_tbl_join = pg.compile(
+        pg.select(Guest)
+        .columns(Guest.guest_id)
+        .left_join(GuestReview, on=GuestReview.featured)
+        .semi_join(Room, on=Room.out_of_service, where=Room.out_of_service)
+        .anti_join(
+            Room.alias("r2"),
+            on=Room.alias("r2").out_of_service,
+            where=Room.alias("r2").out_of_service,
+        )
+    )
+    assert "LEFT JOIN desk.guest_review ON guest_review.featured" in c_tbl_join.sql
+    assert "EXISTS (" in c_tbl_join.sql
+    assert "NOT EXISTS (" in c_tbl_join.sql
+
+    lat = pg.lateral(pg.select(GuestReview).columns(GuestReview.title).limit(1), alias="latest")
+    c_lat = pg.compile(
+        pg.select(Guest).columns(Guest.guest_id).join_lateral(lat, on=Guest.extra_peanuts)
+    )
+    assert "ON guest.extra_peanuts" in c_lat.sql
+
+    c_inc = pg.compile(
+        pg.select(Guest)
+        .include(
+            GuestReview,
+            on=GuestReview.featured,
+            where=GuestReview.featured,
+            order_by=pg.func("lower", GuestReview.title),
+        )
+        .into(GuestWithReviewsDto)
+    )
+    assert "guest_review.featured AND guest_review.featured" in c_inc.sql
+    assert "ORDER BY lower(guest_review.title) ASC" in c_inc.sql
+
+    c_asof = pg.compile(
+        pg.select(Guest)
+        .columns(Guest.guest_id)
+        .asof_join(
+            GuestReview,
+            on_at=(Guest.created_at, GuestReview.created_at),
+            where=GuestReview.featured,
+            kind=LateralJoinKind.LEFT,
+        )
+        .allow_seq_scan(reason="unit test")
+    )
+    assert "guest_review.featured" in c_asof.sql
+
+    c_knn = pg.compile(
+        pg.select(Guest)
+        .columns(Guest.guest_id)
+        .knn_join(
+            GuestReview,
+            on_at=(Guest.created_at, GuestReview.created_at),
+            k=2,
+            where=GuestReview.featured,
+        )
+        .allow_seq_scan(reason="unit test")
+    )
+    assert "guest_review.featured" in c_knn.sql
+
+    # Upsert partial conflict predicate with bare bool column
+    c_oc = pg.compile(
+        pg.insert(Guest)
+        .values(Guest(email="a@dorm.test", first_name="Ada", last_name="Tusk"))
+        .on_conflict_do_update(
+            Guest.email,
+            update_cols=(Guest.first_name,),
+            where=Guest.extra_peanuts,
+        )
+    )
+    assert "WHERE guest.extra_peanuts" in c_oc.sql
+
+    # Merge.when_*(where=Col[bool]) across every WHEN clause
+    c_merge = pg.compile(
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(
+            Guest.first_name.to(StageGuestFeed.first_name),
+            where=Guest.extra_peanuts,
+        )
+        .when_matched_delete(where=Guest.mud_bath_access)
+        .when_matched_do_nothing(where=Guest.reinforced_floor)
+        .when_not_matched_insert(
+            email=StageGuestFeed.email,
+            first_name=StageGuestFeed.first_name,
+            last_name=StageGuestFeed.last_name,
+            where=StageGuestFeed.extra_peanuts,
+        )
+        .when_not_matched_do_nothing(where=StageGuestFeed.marketing_opt_in)
+        .when_not_matched_by_source_update(
+            Guest.peanut_points.to(pg.lit(0)),
+            where=Guest.marketing_opt_in,
+        )
+        .when_not_matched_by_source_delete(where=Guest.extra_peanuts)
+        .when_not_matched_by_source_do_nothing(where=Guest.reinforced_floor)
+    )
+    assert "WHEN MATCHED AND" in c_merge.sql
+    assert "WHEN NOT MATCHED AND" in c_merge.sql
+    assert "WHEN NOT MATCHED BY SOURCE AND" in c_merge.sql
+
+    # All aggregate filter= kwargs accept bare Col[bool]
+    c_aggs = pg.compile(
+        pg.select(Guest).columns(
+            count(Guest.guest_id, filter=Guest.extra_peanuts),
+            pg_sum(Guest.peanut_points, filter=Guest.extra_peanuts),
+            avg(Guest.peanut_points, filter=Guest.extra_peanuts),
+            pg_min(Guest.peanut_points, filter=Guest.extra_peanuts),
+            pg_max(Guest.peanut_points, filter=Guest.extra_peanuts),
+            array_agg(Guest.first_name, filter=Guest.extra_peanuts),
+            string_agg(Guest.first_name, ",", filter=Guest.extra_peanuts),
+            jsonb_agg(Guest.first_name, filter=Guest.extra_peanuts),
+            bool_and(Guest.marketing_opt_in, filter=Guest.extra_peanuts),
+            bool_or(Guest.marketing_opt_in, filter=Guest.extra_peanuts),
+        )
+    )
+    assert c_aggs.sql.count("FILTER (WHERE extra_peanuts)") == 10
+
+
+def test_bare_bool_predicate_rejects_non_bool_columns_and_raw_values() -> None:
+    bad_col: Any = Guest.guest_id
+    bad_raw: Any = "guest_id = 1"
+    with pytest.raises(TypeError, match="boolean"):
+        pg.select(Guest).where(bad_col)
+    with pytest.raises(TypeError, match="typed"):
+        pg.select(Guest).where(bad_raw)
+    with pytest.raises(TypeError, match="boolean"):
+        pg.select(Guest).having(bad_col)
+    with pytest.raises(TypeError, match="boolean"):
+        pg.select(Guest).join(GuestReview, on=bad_col)
+    with pytest.raises(TypeError, match="boolean"):
+        pg.update(Guest).set(peanut_points=1).where(bad_col)
+    with pytest.raises(TypeError, match="boolean"):
+        pg.insert(Guest).on_conflict_do_update(
+            Guest.email, update_cols=(Guest.first_name,), where=bad_col
+        )
+    with pytest.raises(TypeError, match="boolean"):
+        pg.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_delete(where=bad_col)
+    with pytest.raises(TypeError, match="boolean"):
+        count(filter=bad_col)
+
+
+def test_order_by_accepts_bare_expr_and_rejects_invalid_items() -> None:
+    c_sel = pg.compile(
+        pg.select(Guest)
+        .columns(Guest.first_name, Guest.peanut_points)
+        .order_by(Guest.peanut_points + 1, Guest.first_name, pg.func("lower", Guest.last_name))
+    )
+    assert "ORDER BY peanut_points + $1 ASC, first_name ASC, lower(last_name) ASC" in c_sel.sql
+
+    q1 = pg.select(Guest).columns(Guest.first_name)
+    q2 = pg.select(Guest).columns(Guest.last_name)
+    c_set = pg.compile(pg.union(q1, q2).order_by(pg.func("lower", Guest.first_name)))
+    assert "ORDER BY lower(first_name) ASC" in c_set.sql
+
+    bad_item: Any = "first_name"
+    with pytest.raises(pg.QueryBuildError, match=r"order_by\(\.\.\.\) expects OrderSpec"):
+        pg.select(Guest).order_by(bad_item)
+
+
+def test_compiled_query_params_select_from_func_and_ts_headline() -> None:
+    c_params = pg.compile(
+        pg.select(Guest)
+        .columns(Guest.first_name)
+        .where(Guest.peanut_points >= 10, Guest.first_name == "Ada")
+    )
+    assert c_params.params == (10, "Ada")
+
+    # Scalar SRF default projection + col() + where + order_by + limit + params
+    gen = select_from_func(pg.func("generate_series", int4(1), int4(5)), alias="n")
+    c_default = pg.compile(gen)
+    assert c_default.sql == "SELECT n.n\nFROM generate_series($1, $2) AS n"
+    assert c_default.params == (1, 5)
+
+    n_col = gen.col("n", int)
+    c_filtered = pg.compile(gen.columns(n_col).where(n_col > 2).order_by(n_col.desc()).limit(2))
+    assert "FROM generate_series($1, $2) AS n" in c_filtered.sql
+    assert "WHERE n.n > $3" in c_filtered.sql
+    assert "ORDER BY n.n DESC" in c_filtered.sql
+    assert "LIMIT $4" in c_filtered.sql
+    assert c_filtered.params == (1, 5, 2, 2)
+
+    # .into(RowModel) narrows AllTableCols on FuncSource cleanly
+    c_into_series = pg.compile(gen.into(SeriesRow))
+    assert c_into_series.sql == "SELECT n.n\nFROM generate_series($1, $2) AS n"
+
+    kv = select_from_func(
+        pg.func("jsonb_each_text", pg.lit({"a": "1"}, "jsonb")),
+        alias="kv",
+    )
+    c_into_kv = pg.compile(kv.into(KvRow))
+    assert c_into_kv.sql == "SELECT kv.key, kv.value\nFROM jsonb_each_text($1) AS kv"
+
+    # Untyped col() + CTE wrapping + join onto FuncSource + subquery inside func_expr
+    k_untyped = kv.col("key")
+    c_kv_cols = pg.compile(kv.columns(k_untyped, kv.col("value", str)).into(KvRow))
+    assert "SELECT kv.key, kv.value" in c_kv_cols.sql
+
+    gen_cte = pg.cte("nums", gen)
+    c_cte = pg.compile(pg.select(gen_cte).columns(gen_cte[n_col]))
+    assert "WITH nums AS (" in c_cte.sql
+
+    c_join_fn = pg.compile(
+        gen.columns(n_col, Guest.first_name).join(
+            Guest, kind=JoinKind.INNER, on=(Guest.peanut_points == n_col)
+        )
+    )
+    assert "JOIN desk.guest ON guest.peanut_points = n.n" in c_join_fn.sql
+
+    max_pts = pg.subquery(pg.select(Guest).columns(pg_max(Guest.peanut_points)))
+    sub_gen = select_from_func(pg.func("generate_series", int4(1), max_pts), alias="s")
+    c_sub_gen = pg.compile(sub_gen)
+    assert "SELECT max(guest.peanut_points)" in c_sub_gen.sql
+    nn_cols, _ = extract_coverage_cols(sub_gen)
+    assert any(tbl == "guest" for tbl, _ in nn_cols)
+
+    # Error guards for select_from_func and FuncSelect.col
+    with pytest.raises(pg.QueryBuildError, match=r"requires a pg\.func"):
+        select_from_func(Guest.peanut_points + 1)
+    bad_fn: Any = "generate_series(1, 5)"
+    with pytest.raises(pg.QueryBuildError, match=r"requires a pg\.func"):
+        select_from_func(bad_fn)
+    with pytest.raises(pg.QueryBuildError, match="non-empty alias"):
+        select_from_func(pg.func("generate_series", 1, 5), alias="  ")
+    with pytest.raises(pg.QueryBuildError, match="non-empty column name"):
+        gen.col("  ")
+
+    # ts_headline with all config/options combinations
+    q_ts = pg.plainto_tsquery("mud spa", config="english")
+    c_hl_full = pg.compile(
+        pg.select(GuestReview).columns(
+            ts_headline(
+                GuestReview.body,
+                q_ts,
+                config="english",
+                options="StartSel=<b>, StopSel=</b>",
+            ).alias("snippet")
+        )
+    )
+    assert (
+        "ts_headline(cast($1 AS REGCONFIG), body, plainto_tsquery(cast($2 AS REGCONFIG), $3), $4)"
+        in c_hl_full.sql
+    )
+    assert c_hl_full.params == ("english", "english", "mud spa", "StartSel=<b>, StopSel=</b>")
+
+    c_hl_bare = pg.compile(
+        pg.select(GuestReview).columns(ts_headline(GuestReview.body, pg.plainto_tsquery("mud")))
+    )
+    assert "ts_headline(body, plainto_tsquery($1))" in c_hl_bare.sql
+
+
+def test_update_set_guards_and_keyword_insert_values_with_sql_overrides() -> None:
+    # Update.set rejects Patch positionally with crisp guidance + rejects arbitrary non-Assign
+    patch = pg.Patch(Guest, first_name="Updated")
+    bad_patch: Any = patch
+    with pytest.raises(pg.QueryBuildError, match=r"Pass pg\.Patch\[T\] to `\.patch\(body\)`"):
+        pg.update(Guest).set(bad_patch)
+    bad_arg: Any = "first_name"
+    with pytest.raises(pg.QueryBuildError, match=r"Col\.to\(value\) assignments"):
+        pg.update(Guest).set(bad_arg)
+
+    # Keyword-only Insert.values(...) without dummy Table(...) placeholders
+    c_plain = pg.compile(
+        pg.insert(Guest).values(email="kw@dorm.test", first_name="Ada", last_name="Tusk")
+    )
+    assert "INSERT INTO desk.guest (" in c_plain.sql
+    assert "kw@dorm.test" in c_plain.params
+
+    c_expr = pg.compile(
+        pg.insert(Guest).values(
+            email="expr@dorm.test",
+            first_name=pg.func("initcap", "ada"),
+            last_name="Tusk",
+            peanut_points=pg.lit(10) + 5,
+            pillow=pg.UNSET,
+        )
+    )
+    assert "initcap($2)" in c_expr.sql
+    assert " + " in c_expr.sql
+    assert c_expr.params[8:10] == (10, 5)
+
+    # SQL expression override on non-nullable typed jsonb + validated model + default_factory
+    c_jsonb = pg.compile(
+        pg.insert(MemberProfile).values(
+            prefs=pg.func("jsonb_build_object", "theme", "dark", "alerts", True),
+            payload=ClickPayload(target="hero"),
+        )
+    )
+    assert "jsonb_build_object(" in c_jsonb.sql
+    assert c_jsonb.params[:4] == ("theme", "dark", "alerts", True)
+
+    # Validation still enforces typed pg.jsonb() for non-expression values alongside SQL overrides
+    bad_payload: Any = {"kind": "unknown"}
+    with pytest.raises(ValidationError):
+        pg.insert(MemberProfile).values(
+            prefs=pg.func("jsonb_build_object", "theme", "dark"),
+            payload=bad_payload,
+        )
+
+    # Plain typed pg.jsonb() insert via keyword kwargs
+    c_jsonb_plain = pg.compile(
+        pg.insert(MemberProfile).values(
+            prefs=ProfilePrefs(theme="ocean"),
+            payload=ClickPayload(target="nav"),
+        )
+    )
+    assert "INSERT INTO ext.member_profile (" in c_jsonb_plain.sql
+
+    # STI fixed_variant automatically applied in keyword-only Insert.values(...)
+    c_sti = pg.compile(
+        pg.insert(CardPayment).values(
+            booking_id=1,
+            amount=Decimal("50.00"),
+            paid_at=datetime(2026, 1, 1, tzinfo=UTC),
+            card_last4="4242",
+        )
+    )
+    assert "payment_method_type_id" in c_sti.sql
+
+    # Combined with on_conflict_do_update(by_name=True)
+    c_upsert = pg.compile(
+        pg.insert(Guest)
+        .on_conflict_do_update(Guest.email, by_name=True)
+        .values(
+            email="up@dorm.test",
+            first_name=pg.func("upper", "ada"),
+            last_name="Tusk",
+        )
+    )
+    assert "ON CONFLICT (email)" in c_upsert.sql
+    assert "first_name = EXCLUDED.first_name" in c_upsert.sql
+
+    # Validation errors on keyword-only Insert.values(...)
+    with pytest.raises(pg.QueryBuildError, match="requires a row instance or at least one"):
+        pg.insert(Guest).values()
+    with pytest.raises(pg.QueryBuildError, match="requires a source instance"):
+        pg.insert(Guest).values(by_name=True)
+    with pytest.raises(pg.QueryBuildError, match="requires by_name=True"):
+        pg.insert(Guest).values(exclude=("email",))
+    with pytest.raises(pg.QueryBuildError, match="missing required cols"):
+        pg.insert(Guest).values(email="missing@dorm.test")
+    with pytest.raises(pg.QueryBuildError, match="Unknown override column"):
+        pg.insert(Guest).values(nope=1)
+    with pytest.raises(pg.QueryBuildError, match="generated column"):
+        pg.insert(Guest).values(email="g@dorm.test", first_name="A", last_name="B", full_name="A B")

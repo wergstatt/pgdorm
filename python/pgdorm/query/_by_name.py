@@ -109,7 +109,11 @@ def validate_writable_columns(
 
 
 def validate_required_target_cols(
-    target: type[Table], provided: Collection[str], context: str
+    target: type[Table],
+    provided: Collection[str],
+    context: str,
+    *,
+    suffix: str = "(by_name=True)",
 ) -> None:
     missing = [
         n
@@ -118,7 +122,7 @@ def validate_required_target_cols(
     ]
     if missing:
         raise QueryBuildError(
-            f"{context}(by_name=True) on {target.__name__} missing required cols: {missing}"
+            f"{context}{suffix} on {target.__name__} missing required cols: {missing}"
         )
 
 
@@ -347,16 +351,32 @@ def _validate_overrides(
     return active
 
 
-def _instantiate_insert_model[T: Table](
-    table: type[T], mapped: Mapping[str, _ActiveInsertOverride]
-) -> T:
-    pg_kwargs: dict[str, PgValue] = {}
-    special: dict[str, ExprBase | CurrvalRef | ParamRefBase] = {}
-    for k, v in mapped.items():
-        if isinstance(v, (ExprBase, CurrvalRef, ParamRefBase)):
-            special[k], pg_kwargs[k] = v, None
-        else:
-            pg_kwargs[k] = v
+def _assign_insert_slot(
+    inst: Table,
+    name: str,
+    c: ColBase,
+    mapped: Mapping[str, _ActiveInsertOverride],
+) -> bool:
+    """Populate one slot on `inst`; return True if omitted (server-populated)."""
+    if name in mapped:
+        val = mapped[name]
+        if not isinstance(val, (ExprBase, CurrvalRef, ParamRefBase)) and callable(
+            validator := getattr(c.type_decorator, "validate_value", None)
+        ):
+            val = validator(val)
+        object.__setattr__(inst, c.slot_name, val)
+        return False
+    if c.default_factory is not None:
+        object.__setattr__(inst, c.slot_name, c.default_factory())
+        return False
+    if c.default is not UNSET:
+        object.__setattr__(inst, c.slot_name, c.default)
+        return False
+    object.__setattr__(inst, c.slot_name, None)
+    return True
+
+
+def _build_plain_insert_model[T: Table](table: type[T], pg_kwargs: dict[str, PgValue]) -> T:
     extra_omitted = 0
     for idx, name in enumerate(table.__pg_column_order__):
         c = table.__pg_columns__[name]
@@ -364,11 +384,48 @@ def _instantiate_insert_model[T: Table](
             pg_kwargs[name] = None
             extra_omitted |= 1 << idx
     inst = table(**pg_kwargs)
-    for k, sv in special.items():
-        object.__setattr__(inst, table.__pg_columns__[k].slot_name, sv)
     if extra_omitted:
         object.__setattr__(inst, "_pg_omitted_mask", inst._pg_omitted_mask | extra_omitted)
     return inst
+
+
+def _instantiate_insert_model[T: Table](
+    table: type[T], mapped: Mapping[str, _ActiveInsertOverride]
+) -> T:
+    pg_kwargs: dict[str, PgValue] = {}
+    has_special = False
+    for k, v in mapped.items():
+        if isinstance(v, (ExprBase, CurrvalRef, ParamRefBase)):
+            has_special = True
+        else:
+            pg_kwargs[k] = v
+    if not has_special:
+        return _build_plain_insert_model(table, pg_kwargs)
+    inst = object.__new__(table)
+    omitted_mask = 0
+    for idx, name in enumerate(table.__pg_column_order__):
+        if _assign_insert_slot(inst, name, table.__pg_columns__[name], mapped):
+            omitted_mask |= 1 << idx
+    object.__setattr__(inst, "_pg_omitted_mask", omitted_mask)
+    object.__setattr__(inst, "_pg_xmin", None)
+    return inst
+
+
+def build_insert_from_kwargs[T: Table](
+    table: type[T],
+    overrides: Mapping[str, InsertOverrideValue],
+) -> tuple[T, frozenset[str]]:
+    active = _validate_overrides(table, overrides)
+    if not active:
+        raise QueryBuildError(
+            "Insert.values(...) requires a row instance or at least one column value"
+        )
+    mapped: dict[str, _ActiveInsertOverride] = dict(active)
+    supplied = frozenset(mapped)
+    if (fv := fixed_variant(table.__pg_inheritance__)) is not None and fv[0] not in mapped:
+        mapped[fv[0]] = fv[1]
+    validate_required_target_cols(table, mapped, "Insert.values", suffix="")
+    return _instantiate_insert_model(table, mapped), supplied
 
 
 def build_insert_by_name[T: Table](

@@ -162,6 +162,11 @@ class SelectCompileSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class _SelectFromFuncCompileSpec(SelectCompileSpec):
+    from_func: tuple[RustExpr, str]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class InsertCompileSpec:
     schema: str | None = None
     table: str

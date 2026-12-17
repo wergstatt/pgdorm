@@ -79,6 +79,7 @@ from pgdorm.query._funcs import (
     row_number,
     string_agg,
     sum,
+    ts_headline,
 )
 from pgdorm.query._into import compile_pydantic_tuple_validator
 from pgdorm.query._joins import CteTarget, JoinLintError, UnnestSource, unnest
@@ -92,6 +93,7 @@ from pgdorm.query._prepare import (
 )
 from pgdorm.query._select import (
     AllTableCols,
+    FuncSelect,
     QueryRow,
     ReadQuery,
     ResultRow,
@@ -99,6 +101,7 @@ from pgdorm.query._select import (
     SelectedCols,
     select,
     select_expr,
+    select_from_func,
 )
 from pgdorm.query._select_cols import (
     CurrvalRef,
@@ -129,6 +132,7 @@ __all__ = [
     "Delete",
     "DmlStatement",
     "Executable",
+    "FuncSelect",
     "GroupBySpec",
     "HydrationTarget",
     "Insert",
@@ -220,11 +224,13 @@ __all__ = [
     "row_number",
     "select",
     "select_expr",
+    "select_from_func",
     "string_agg",
     "subquery",
     "sum",
     "table_not_null_cols",
     "table_range_cols",
+    "ts_headline",
     "tuple_",
     "union",
     "union_all",

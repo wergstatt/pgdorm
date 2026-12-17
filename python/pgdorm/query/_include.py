@@ -5,6 +5,7 @@ from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import JoinKind
 from pgdorm.model import (
     AnyTable,
+    BoolPredicate,
     ColBase,
     Expr,
     ExprBase,
@@ -20,20 +21,24 @@ from pgdorm.query._joins import (
     OnJoin,
     TableSource,
     has_fk_relation,
+    normalize_order_spec,
+    opt_bool_pred,
     pairs_expr,
     resolve_join,
 )
 from pgdorm.query._lateral import _existing_table_qualifiers, existing_tables
 
-type IncludeOrderBy = OrderSpec | ColBase | Sequence[OrderSpec | ColBase] | None
+type IncludeOrderBy = (
+    OrderSpec | ColBase | ExprBase | Sequence[OrderSpec | ColBase | ExprBase] | None
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class IncludeOptions:
     alias: str | None = None
     through: type[Table] | None = None
-    on: Expr[bool] | None = None
-    where: Expr[bool] | None = None
+    on: BoolPredicate | None = None
+    where: BoolPredicate | None = None
     order_by: IncludeOrderBy = None
     limit: int | None = None
 
@@ -41,8 +46,8 @@ class IncludeOptions:
 def _normalize_include_order(order_by: IncludeOrderBy) -> tuple[OrderSpec, ...]:
     if order_by is None:
         return ()
-    items = (order_by,) if isinstance(order_by, (OrderSpec, ColBase)) else tuple(order_by)
-    return tuple(o if isinstance(o, OrderSpec) else o.asc() for o in items)
+    items = (order_by,) if isinstance(order_by, (OrderSpec, ColBase, ExprBase)) else tuple(order_by)
+    return tuple(normalize_order_spec(o) for o in items)
 
 
 def _validate_include_args(
@@ -165,7 +170,8 @@ def build_include_spec(
         )
     else:
         through_src, through_join = None, None
-        corr, lint_msg = _resolve_include_direct(src, joins, child_table, opts.on)
+        on_expr = opt_bool_pred(opts.on, context="Select.include(on=...)")
+        corr, lint_msg = _resolve_include_direct(src, joins, child_table, on_expr)
     return IncludeSpec(
         name=inc_name,
         lat_alias=lat_alias,
@@ -173,7 +179,7 @@ def build_include_spec(
         correlation=corr,
         through=through_src,
         through_join=through_join,
-        where=opts.where,
+        where=opt_bool_pred(opts.where, context="Select.include(where=...)"),
         order_by=_normalize_include_order(opts.order_by),
         limit=opts.limit,
         lint_warning=lint_msg,
