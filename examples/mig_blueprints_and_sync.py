@@ -142,7 +142,7 @@ async def update_columns(pool: pg.Pool) -> None:
 
 
 async def delete_column(pool: pg.Pool) -> None:
-    # Removing a column fails closed until you pass --allow-destructive / allow_destructive=True.
+    # Removing a column fails closed until you pass MigrationPolicy(allow_destructive=True).
     plan = await pgm.plan_migration(pool, AFTER_DROP, title="drop_quiet_hours")
     levels = [h.level.name for h in plan.hazards]
     print(f"drop plan: ops={[op.op_kind for op in plan.ops]} hazards={levels}")
@@ -154,7 +154,12 @@ async def delete_column(pool: pg.Pool) -> None:
         print(f"blocked drop: {exc.hazards[0].code}")
         # => blocked drop: drop_column
 
-    rec = await pgm.sync_schema(pool, AFTER_DROP, title="drop_quiet_hours", allow_destructive=True)
+    rec = await pgm.sync_schema(
+        pool,
+        AFTER_DROP,
+        title="drop_quiet_hours",
+        policy=pgm.MigrationPolicy(allow_destructive=True),
+    )
     assert rec is not None
     print(f"dropped={rec.slug}")
     # => dropped=<UTC_VER>_drop_quiet_hours
@@ -206,13 +211,12 @@ async def detect_and_resolve_drift(pool: pg.Pool) -> None:
     print(f"with ignore_tables: in_sync={ignored_report.in_sync}")
     # => with ignore_tables: in_sync=True
 
-    # Option 2: reconcile explicitly with allow_drift=True + allow_destructive=True.
+    # Option 2: reconcile explicitly with MigrationPolicy(allow_drift=True, allow_destructive=True).
     cleaned = await pgm.sync_schema(
         pool,
         AFTER_DROP,
         title="drop_scratch",
-        allow_drift=True,
-        allow_destructive=True,
+        policy=pgm.MigrationPolicy(allow_drift=True, allow_destructive=True),
     )
     assert cleaned is not None
     final = await pgm.check_drift(pool, tables=AFTER_DROP)

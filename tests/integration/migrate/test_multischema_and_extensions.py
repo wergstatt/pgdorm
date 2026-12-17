@@ -72,8 +72,7 @@ async def test_closed_world_fk_closure_rejects_outward_and_inward_fks(pg_db: Tes
         pg_db,
         (Region, RoomCategoryType, Dormitory, Room),
         title="both",
-        allow_drift=True,
-        policy=pgm.MigrationPolicy(schemas=("core", "ops")),
+        policy=pgm.MigrationPolicy(schemas=("core", "ops"), allow_drift=True),
     )
     # Both desired and live DB report the same outward FK; deduplication keeps a single entry.
     with pytest.raises(pgm.MigrationError, match=r"OUTWARD.*core\.dormitory"):

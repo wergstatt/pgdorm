@@ -120,9 +120,8 @@ async def detect_and_apply_explicit_rename(
         pool,
         app.migrations,
         tables=app.tables,
-        allow_breaking=True,
         schema="desk",
-        policy=pgm.MigrationPolicy(schemas=app.schemas),
+        policy=pgm.MigrationPolicy(schemas=app.schemas, allow_breaking=True),
     )
     guest = await pool.one(
         pg.select(RenamedPhone.Guest).where(RenamedPhone.Guest.email == "pip@borneo.org")
@@ -145,9 +144,8 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
         await pgm.upgrade_schema(
             pool,
             (m_init, tampered),
-            allow_breaking=True,
             schema="desk",
-            policy=pgm.MigrationPolicy(schemas=("core", "desk")),
+            policy=pgm.MigrationPolicy(schemas=("core", "desk"), allow_breaking=True),
         )
     except pgm.ChecksumMismatchError as exc:
         print(f"checksum guard: {type(exc).__name__}")

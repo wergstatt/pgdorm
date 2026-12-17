@@ -33,7 +33,9 @@ async def grow_step_by_step(pool: pg.Pool) -> None:
     so_far: tuple[pg.AnyTable, ...] = INTERNSHIP_STEPS[0][1]
     for n, (title, new_tables) in enumerate(INTERNSHIP_STEPS[1:], start=2):
         so_far = (*so_far, *new_tables)
-        rec = await pgm.sync_schema(pool, so_far, title=title, allow_drift=True)
+        rec = await pgm.sync_schema(
+            pool, so_far, title=title, policy=pgm.MigrationPolicy(allow_drift=True)
+        )
         assert rec is not None
         steps = await pgm.migration_steps(pool, migration_id=rec.migration_id)
         kinds = Counter(

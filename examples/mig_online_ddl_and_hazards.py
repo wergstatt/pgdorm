@@ -206,8 +206,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
         pool,
         DROP_TABLES,
         title="drop_legacy_and_widen_int8",
-        allow_breaking=True,
-        allow_destructive=True,
+        policy=pgm.MigrationPolicy(allow_breaking=True, allow_destructive=True),
     )
     assert rec is not None
     drift = await pgm.check_drift(pool, tables=DROP_TABLES)

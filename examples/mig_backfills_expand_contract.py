@@ -183,9 +183,8 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         pool,
         (m_expand, m_backfill, m_enforce, m_contract),
         tables=FINAL_TABLES,
-        allow_destructive=True,
         schema="desk",
-        policy=pgm.MigrationPolicy(schemas=("core", "desk")),
+        policy=pgm.MigrationPolicy(schemas=("core", "desk"), allow_destructive=True),
     )
     rows = await pool.all(
         pg.select(AfterContract.Guest)
