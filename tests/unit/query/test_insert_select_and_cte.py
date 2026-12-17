@@ -78,12 +78,14 @@ def test_insert_from_select_variants_and_validations() -> None:
         pg.insert(Guest).from_select(src, columns=[Guest.full_name])
     with pytest.raises(pg.QueryBuildError, match="Duplicate target column"):
         pg.insert(Guest).from_select(src, columns=[Guest.email, Guest.email])
-    # Local identity-only table stays inside raises for archmap [test_local_tables].
-    with pytest.raises(pg.QueryBuildError, match="no writable columns"):  # noqa: PT012
 
-        class IdentityOnly(pg.Table, schema="public"):
-            identity_only_id: pg.Col[int] = pg.pk()
 
+@pytest.mark.negative_guardrail
+def test_insert_from_select_rejects_identity_only_table() -> None:
+    class IdentityOnly(pg.Table, schema="public"):
+        identity_only_id: pg.Col[int] = pg.pk()
+
+    with pytest.raises(pg.QueryBuildError, match="no writable columns"):
         pg.insert(IdentityOnly).from_select(pg.select(DoorEvent).columns(DoorEvent.door_event_id))
 
 

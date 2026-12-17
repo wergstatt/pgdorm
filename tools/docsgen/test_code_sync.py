@@ -55,22 +55,46 @@ def _resolve_source(repo_rel_path: str) -> Path:
     return path
 
 
+def _is_import_only(chunk: str) -> bool:
+    try:
+        tree = ast.parse(chunk)
+    except SyntaxError:
+        return False
+    return bool(tree.body) and all(isinstance(s, (ast.Import, ast.ImportFrom)) for s in tree.body)
+
+
+def _join_marked_sections(sections: list[str]) -> str:
+    if len(sections) == 1:
+        return sections[0]
+    out = [sections[0]]
+    prev_is_import = _is_import_only(sections[0])
+    for chunk in sections[1:]:
+        cur_is_import = _is_import_only(chunk)
+        sep = "\n\n\n" if (prev_is_import and not cur_is_import) else "\n\n"
+        out.append(sep)
+        out.append(chunk)
+        prev_is_import = cur_is_import
+    return "".join(out)
+
+
 def _extract_marked(source: str, target: str) -> str | None:
     escaped = re.escape(target)
     start_re = re.compile(_MARKER_START_TEMPLATE.format(name=escaped))
     end_re = re.compile(_MARKER_END_TEMPLATE.format(name=escaped))
     lines = source.splitlines()
+    sections: list[str] = []
     start_idx: int | None = None
     for idx, line in enumerate(lines):
         if start_idx is None:
             if start_re.match(line):
                 start_idx = idx + 1
         elif end_re.match(line):
-            return textwrap.dedent("\n".join(lines[start_idx:idx])).strip("\n")
+            sections.append(textwrap.dedent("\n".join(lines[start_idx:idx])).strip("\n"))
+            start_idx = None
     if start_idx is not None:
         msg = f"unclosed '# --- doc:{target} ---' marker"
         raise ValueError(msg)
-    return None
+    return _join_marked_sections(sections) if sections else None
 
 
 def _find_ast_node(

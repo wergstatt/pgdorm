@@ -152,7 +152,6 @@ ignore = [
     "S101",     # Narrowing assertions in runtime code and pytest assertions.
     "PLR2004",
     "ARG002",
-    "ASYNC109",
     "PERF401",  # Prefer readable loops over forced multi-line list comprehensions.
     "ISC004",   # Parenthesizing every multi-line string in collections bloats line counts.
     "FBT001",   # Positional booleans are idiomatic in SQL expr helpers and PyO3 FFI.
@@ -175,16 +174,31 @@ max-args = 8
 "python/pgdorm/migrate/_cli/_app.py" = ["T201"]
 "examples/**" = ["PT", "T201", "INP001"]
 "examples/transactions_locks_queue.py" = ["TRY301"]
-"bench/**" = ["PT", "T201", "INP001", "DJ", "N806", "PLC0415", "PLR0915", "PLW0603", "S105", "S106", "S311", "S603", "S607", "S608"]
+"bench/**" = ["PT", "T201", "PLC0415", "S603", "S607"]
+"bench/adapters/django_adapter.py" = ["DJ"]
+"bench/adapters/stay_django.py" = ["DJ", "PLW0603"]
+"bench/check.py" = ["S106"]
 "bench/profile.py" = ["A005"]
-"tools/**" = ["T201", "INP001", "S106", "S108", "S310", "S314", "S603", "S607"]
-"tools/docs_a11y_check.py" = ["A002"]
+"bench/run.py" = ["S106", "S608"]
+"tools/**" = ["T201", "INP001", "S603", "S607"]
+"tools/ci_dedup.py" = ["S310"]
+"tools/docs_a11y_check.py" = ["A002", "S314"]
+"tools/docs_fresh_db_check.py" = ["S106"]
 "tools/docsgen/**" = ["PT"]
 "tools/archmap/**" = ["PT"]
 "tools/test_*.py" = ["PLC0415", "PLR0915"]
-"tools/release.py" = ["PLR0911"]
-"tests/**" = ["ARG001", "DTZ001", "N806", "T201", "INP001", "PLC0415", "PLR0912", "PLR0915", "S102", "S105", "S106", "S108", "S603", "S607", "S608"]
+"tools/test_rust_cov_ffi.py" = ["S108"]
+"tools/test_verify.py" = ["S108"]
+"tools/release.py" = ["PLR0911", "S310"]
+"tools/repo_hygiene.py" = ["S314"]
+"tests/**" = ["ARG001", "DTZ001", "N806", "T201", "INP001", "PLC0415", "PLR0912", "PLR0915", "S105", "S106", "S603", "S607"]
+"tests/integration/migrations/test_cli.py" = ["S608"]
+"tests/integration/migrations/test_migration_safety_and_isolation.py" = ["S608"]
+"tests/integration/migrations/test_versioned_and_evolution.py" = ["S102"]
+"tests/integration/query/test_query_sql_boundaries_and_dml_safety.py" = ["S608"]
+"tests/test_support/onboarding.py" = ["S108"]
 "tests/unit/docs/test_doc_guide_snippets.py" = ["ERA001"]
+"tests/unit/testing/test_sql_cov_assertions.py" = ["S608"]
 
 [tool.ruff.lint.isort]
 known-first-party = [
@@ -235,6 +249,7 @@ markers = [
     "pg(spec): Require a PostgreSQL major version constraint (e.g. '>=19')",
     "pool_mode(mode): Require 'direct' or 'transaction' pool mode",
     "cloud_smoke: Portable PostgreSQL 18+ conformance tests runnable against any external --dsn",
+    "negative_guardrail: Negative guardrail test defining minimal throwaway tables for a single-statement pytest.raises check",
 ]
 
 [tool.coverage.run]

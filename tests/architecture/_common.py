@@ -49,12 +49,28 @@ def package_of(mod: str) -> str:
     return mod.rsplit(".", 1)[0] if "." in mod else mod
 
 
+@cache
+def _known_pkg_modules() -> frozenset[str]:
+    mods = {module_name(p, PKG_ROOT, "pgdorm") for p in PKG_ROOT.rglob("*.py")}
+    mods.update(module_name(p, PKG_ROOT, "pgdorm") for p in PKG_ROOT.rglob("*.pyi"))
+    return frozenset(mods)
+
+
 def parse_imports(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    known_mods = _known_pkg_modules()
     found: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module:
-            found.add(node.module)
+            has_non_module = False
+            for alias in node.names:
+                candidate = f"{node.module}.{alias.name}"
+                if alias.name != "*" and candidate in known_mods:
+                    found.add(candidate)
+                else:
+                    has_non_module = True
+            if has_non_module:
+                found.add(node.module)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 found.add(alias.name)

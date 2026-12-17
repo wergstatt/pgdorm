@@ -430,7 +430,7 @@ Strict `StrEnum` option namespaces exposed as `pgm.enums.*` and re-exported as t
 
 <!-- dorm:sig pgdorm.migrate:enums -->
 ```python title="signature"
-import pgdorm.migrate.enums as enums
+from pgdorm.migrate import enums as enums
 ```
 
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)

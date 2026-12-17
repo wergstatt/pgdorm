@@ -236,3 +236,11 @@ def test_test_code_sync_strips_noqa_and_preserves_explanatory_comments() -> None
     bad_table = extract_snippet("tests/unit/docs/test_doc_guide_snippets.py", "bad_table_name")
     assert "noqa" not in bad_table.lower()
     assert "# SchemaLintError:" in bad_table
+
+    quickstart = extract_snippet(
+        "tests/integration/docs/test_doc_quickstart_and_library.py", "quickstart_app"
+    )
+    assert quickstart.startswith(
+        "import asyncio\nimport os\n\nimport pgdorm as pg\n\n\nclass Guest"
+    )
+    assert "noqa" not in quickstart.lower()

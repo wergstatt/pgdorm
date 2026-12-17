@@ -156,7 +156,11 @@ class Listener[T = str]:
         self._rust = rust_listener
         self._decode = decoder
 
-    async def recv(self, *, timeout: float | None = None) -> Notification[T] | None:
+    async def recv(
+        self,
+        *,
+        timeout: float | None = None,  # noqa: ASYNC109 — forwarded to Rust Tokio recv wait
+    ) -> Notification[T] | None:
         timeout_ms = None if timeout is None else max(0, int(timeout * 1000))
         raw = await self._rust.recv(timeout_ms=timeout_ms)
         if raw is None:

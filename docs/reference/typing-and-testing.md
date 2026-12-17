@@ -827,7 +827,7 @@ All discrete ORM choices live under `pg.enums` (`pgdorm.enums`) and are re-expor
 
 <!-- dorm:sig pgdorm:enums -->
 ```python title="signature"
-import pgdorm.enums as enums
+from pgdorm import enums as enums
 ```
 
 Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · +19 more

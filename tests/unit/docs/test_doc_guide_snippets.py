@@ -10,6 +10,11 @@ from typing import Annotated
 
 import pytest
 
+# --- doc:prod_fastapi_lifespan ---
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
+
+# --- /doc:prod_fastapi_lifespan ---
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
@@ -417,10 +422,6 @@ def test_story04_custom_type_ddl() -> None:
 
 
 # --- doc:prod_fastapi_lifespan ---
-from fastapi import Depends, FastAPI, Request  # noqa: E402 — standalone FastAPI doc snippet imports
-from fastapi.responses import JSONResponse  # noqa: E402 — standalone FastAPI doc snippet imports
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     pool = await pg.Pool.connect("postgresql://postgres:dorm@localhost:5432/postgres")
@@ -620,8 +621,9 @@ def test_rbac_scoped_fastapi_snippet() -> None:
     assert scoped_app.title == "FastAPI"
 
 
+@pytest.mark.negative_guardrail
 def test_house_rules_unreferenced_id() -> None:
-    with pytest.raises(pg.SchemaLintError, match="unreferenced"):  # noqa: PT012 — doc snippet & archmap [test_local_tables] require table inside pytest.raises
+    def _build() -> None:
         # --- doc:bad_unreferenced_id ---
         class UnlinkedCharge(pg.Table, schema="desk"):
             unlinked_charge_id: pg.Col[int] = pg.pk()
@@ -629,6 +631,9 @@ def test_house_rules_unreferenced_id() -> None:
 
         pg.Registry(Booking, UnlinkedCharge).freeze()
         # --- /doc:bad_unreferenced_id ---
+
+    with pytest.raises(pg.SchemaLintError, match="unreferenced"):
+        _build()
 
 
 # --- doc:mig_app_programmatic ---

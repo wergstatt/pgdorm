@@ -1,4 +1,4 @@
-import pgdorm.migrate.enums as enums  # noqa: PLR0402 — avoids self-edge in collect_pkg_dag()
+from pgdorm.migrate import enums as enums
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
     ChecksumMismatchError,
