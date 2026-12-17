@@ -108,7 +108,7 @@ async def extension_toolkit_and_srfs(pool: pg.Pool) -> None:
         .order_by(GuestPreference.bio.op(TRGM_DIST, "savanna"))
     )
     print(f"trgm+headline={[(r[0], r[1]) for r in ranked]}")
-    # => trgm+headline=[]
+    # => trgm+headline=[('jumbo', 'Loves quiet <b>savanna</b> mornings')]
 
     series_q: pg.FuncSelect = pg.select_from_func(
         pg.func("generate_series", pg.int4(1), pg.int4(3)),
@@ -292,8 +292,9 @@ WHERE prefs ?& $1 AND prefs ->> $2 = $3;
 -- ── round trip 3 ──
 SELECT guest_handle, ts_headline(cast($1 AS REGCONFIG), bio, plainto_tsquery(cast($2 AS REGCONFIG), $3)) AS snippet
 FROM ext_jsonb.guest_preference
-WHERE bio % $4
+WHERE bio %> $4
 ORDER BY bio <-> $5 ASC;
+-- → 1 row
 
 -- ── round trip 4 ──
 SELECT gs.gs
