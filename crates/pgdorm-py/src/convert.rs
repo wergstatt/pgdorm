@@ -201,6 +201,25 @@ fn py_to_range(obj: &Bound<'_, PyAny>, sub: RangeSubType) -> PyResult<Value> {
     Ok(Value::Range(sub, range))
 }
 
+fn py_to_uuid(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+    if let Ok(s) = obj.extract::<&str>() {
+        let parsed = Uuid::parse_str(s)
+            .map_err(|e| PyValueError::new_err(format!("invalid UUID string {s:?}: {e}")))?;
+        return Ok(Value::Uuid(parsed));
+    }
+    let Ok(bytes_attr) = obj.getattr("bytes") else {
+        let ty = obj.get_type().name()?;
+        return Err(PyTypeError::new_err(format!(
+            "expected uuid.UUID or UUID str for pg_type 'uuid', got {ty}"
+        )));
+    };
+    let bytes: Vec<u8> = bytes_attr.extract()?;
+    let arr: [u8; 16] = bytes
+        .try_into()
+        .map_err(|_| PyTypeError::new_err("UUID.bytes must be 16 bytes"))?;
+    Ok(Value::Uuid(Uuid::from_bytes(arr)))
+}
+
 /// Convert a Python object into a typed Rust `Value`.
 pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> {
     if obj.is_none() {
@@ -262,13 +281,7 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
         | PgType::Regconfig => Ok(Value::Text(obj.extract::<String>()?)),
         PgType::Custom(_) | PgType::Unknown => Ok(Value::Text(obj.str()?.extract::<String>()?)),
         PgType::Bytea => Ok(Value::Bytea(obj.extract::<Vec<u8>>()?)),
-        PgType::Uuid => {
-            let bytes: Vec<u8> = obj.getattr("bytes")?.extract()?;
-            let arr: [u8; 16] = bytes
-                .try_into()
-                .map_err(|_| PyTypeError::new_err("UUID.bytes must be 16 bytes"))?;
-            Ok(Value::Uuid(Uuid::from_bytes(arr)))
-        }
+        PgType::Uuid => py_to_uuid(obj),
         PgType::Date
         | PgType::Time
         | PgType::Timestamp
