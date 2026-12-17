@@ -279,7 +279,7 @@ def public_id(
     version: Literal[4, 7] = 7,
     *,
     server_managed: Literal[False],
-    default: object = UNSET,
+    default: UnsetType = UNSET,
 ) -> _FieldSpecReturn: ...
 ```
 

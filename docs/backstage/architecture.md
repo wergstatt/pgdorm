@@ -97,14 +97,14 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._plan` | 15 | `migrate._catalog`, `migrate.enums`, `model`, `enums`, `_pgdorm` | 3 | 0.62 |
 | `migrate._catalog` | 12 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.56 |
 | `migrate.enums` | 1 | `enums` | 3 | 0.25 |
-| `runtime` | 18 | `query`, `model`, `enums`, `_pgdorm` | 5 | 0.44 |
-| `query` | 19 | `model`, `enums`, `_pgdorm` | 5 | 0.38 |
-| `model` | 27 | `enums`, `_pgdorm` | 8 | 0.20 |
+| `runtime` | 19 | `query`, `model`, `enums`, `_pgdorm` | 5 | 0.44 |
+| `query` | 20 | `model`, `enums`, `_pgdorm` | 5 | 0.38 |
+| `model` | 28 | `enums`, `_pgdorm` | 8 | 0.20 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (60), `pgdorm.enums` (56), `pgdorm.model` (55), `pgdorm.migrate._catalog` (26), `pgdorm.query` (23).
+**Most imported from other packages:** `pgdorm._pgdorm` (62), `pgdorm.enums` (58), `pgdorm.model` (57), `pgdorm.migrate._catalog` (26), `pgdorm.query` (24).
 
-**Widest importers:** `pgdorm.model` (23), `pgdorm.model._table` (14), `pgdorm.runtime._pool` (14), `pgdorm.query` (13), `pgdorm.query._compile` (12).
+**Widest importers:** `pgdorm.model` (23), `pgdorm.model._table` (14), `pgdorm.query` (14), `pgdorm.runtime._pool` (14), `pgdorm.model._table_builder` (12).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -206,7 +206,7 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 <!-- dorm:arch budget -->
 - **Parameter count:** 4 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 197, `pgdorm.migrate.__all__` ≤ 112.
+- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 198, `pgdorm.migrate.__all__` ≤ 112.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
 
 <details markdown="1">
@@ -214,10 +214,10 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 
 | Function | Cap |
 | :--- | ---: |
-| `pgdorm/model/_fields.py::col` | 11 |
+| `pgdorm/model/_fields.py::col` | 12 |
+| `pgdorm/model/_fields.py::fk` | 10 |
+| `pgdorm/model/_fields.py::self_fk` | 10 |
 | `pgdorm/model/_table.py::Table::__init_subclass__` | 10 |
-| `pgdorm/model/_fields.py::fk` | 9 |
-| `pgdorm/model/_fields.py::self_fk` | 9 |
 
 </details>
 <!-- /dorm:arch -->
