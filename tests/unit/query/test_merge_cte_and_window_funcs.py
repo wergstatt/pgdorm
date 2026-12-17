@@ -265,6 +265,8 @@ def test_merge_cte_on_keys_by_name_and_validations() -> None:
     other_cte = pg.cte("other_stage", pg.select(Region).columns(Region.code))
     with pytest.raises(pg.QueryBuildError, match="does not belong to source CTE"):
         pg.merge(Guest).using(src_cte).on((Guest.email, other_cte[Region.code]))
+    with pytest.raises(pg.QueryBuildError, match="does not belong to source CTE"):
+        pg.merge(Guest).using(Guest).on((Guest.email, other_cte[Region.code]))
     with pytest.raises(pg.QueryBuildError, match="cannot reference source column"):
         pg.merge(Guest).using(src_cte).on(Guest.email).when_not_matched_by_source_update(
             first_name=src_cte[StageGuestFeed.first_name]

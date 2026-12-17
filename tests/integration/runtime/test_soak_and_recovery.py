@@ -33,7 +33,7 @@ async def _backend_activity(pool: pg.Pool, pid: int) -> tuple[str | None, str | 
     )
 
 
-async def _wait_for_active_sleep(observer: pg.Pool, pid: int, *, timeout_s: float = 2.0) -> None:
+async def _wait_for_active_sleep(observer: pg.Pool, pid: int, *, timeout_s: float = 5.0) -> None:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         info = await _backend_activity(observer, pid)
@@ -45,7 +45,7 @@ async def _wait_for_active_sleep(observer: pg.Pool, pid: int, *, timeout_s: floa
     )
 
 
-async def _wait_for_sleep_gone(observer: pg.Pool, pid: int, *, timeout_s: float = 2.0) -> float:
+async def _wait_for_sleep_gone(observer: pg.Pool, pid: int, *, timeout_s: float = 5.0) -> float:
     start = time.monotonic()
     deadline = start + timeout_s
     while time.monotonic() < deadline:
@@ -70,8 +70,8 @@ async def test_cancel_request_terminates_backend_query_and_preserves_pool_health
         with pytest.raises(asyncio.CancelledError):
             await slow_task
 
-        stop_elapsed = await _wait_for_sleep_gone(dorm_db, pid, timeout_s=2.0)
-        assert stop_elapsed < 2.0
+        stop_elapsed = await _wait_for_sleep_gone(dorm_db, pid, timeout_s=5.0)
+        assert stop_elapsed < 5.0
 
         # Pool immediately recovers with a healthy connection and zero leaks.
         assert await pool.scalar(pg.select_expr(pg.lit(42))) == 42

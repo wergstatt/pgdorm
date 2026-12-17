@@ -92,6 +92,10 @@ def _fast_tasks() -> list[TaskSpec]:
             cmd=(*uv, "ty", "check", "--error", "unused-ignore-comment", *TY_TARGETS),
             weight=2,
         ),
+        TaskSpec(
+            name="pyright-check",
+            cmd=(*uv, "basedpyright", "tests/typing/test_pyright_surface.py"),
+        ),
         TaskSpec(name="repo-hygiene", cmd=(*uv, "python", "tools/repo_hygiene.py")),
         TaskSpec(name="repo-lint", cmd=(*uv, "python", "tools/repo_lint.py")),
         TaskSpec(name="lockfiles-sync", cmd=("sh", "-c", lock_cmd), rust_path=True),
