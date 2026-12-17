@@ -1,6 +1,6 @@
 # Porting Existing Apps & Cutover Strategy
 
-Moving a live application from Django, SQLAlchemy, Tortoise, Piccolo, or Peewee onto `pgdorm` has two halves: migrating the **schema** (covered in [Assimilation](../assimilation/index.md)) and migrating the **application code**. This guide covers the four architectural shifts that hit every real port — plus the zero-downtime cutover sequence.
+Moving a live application from Django, SQLAlchemy, SQLModel, Flask, Tortoise, Piccolo, or Peewee onto `pgdorm` has two halves: migrating the **schema** (covered in [Assimilation](../assimilation/index.md)) and migrating the **application code**. This guide covers the four architectural shifts that hit every real port — plus the zero-downtime cutover sequence.
 
 ---
 
@@ -11,9 +11,11 @@ Moving a live application from Django, SQLAlchemy, Tortoise, Piccolo, or Peewee 
 | Legacy caller | Recommended migration path |
 | :--- | :--- |
 | FastAPI / Starlette / Litestar / Quart | Already async — open `pg.Pool` in `lifespan` (see [Production Apps](production-apps.md)) |
-| Django 5+ views | Convert views to `async def` (Django ASGI) or bridge individual sync views via `asgiref.sync.async_to_sync` |
-| Celery tasks / cron jobs / CLI management scripts | Wrap the task body in `asyncio.run(...)` (opening and closing a small pool per job, or a dedicated background loop thread for high-frequency sync workers) |
-| Flask / sync WSGI apps | Use `flask[async]` or run a dedicated background event-loop thread shared by WSGI workers |
+| Django 5+ views | Convert views to `async def` (Django ASGI) or bridge sync views via `AsyncPoolBridge` / `asgiref.sync.async_to_sync` |
+| Celery tasks / cron jobs / CLI management scripts | Wrap one-off jobs in `asyncio.run(...)` (`run_in_sync_job`) or share an `AsyncPoolBridge` per worker process |
+| Flask / sync WSGI apps | Use `flask[async]` or share one `AsyncPoolBridge` daemon event-loop thread across WSGI worker threads |
+
+For one-off CLI commands or short-lived batch jobs, wrap the coroutine in `asyncio.run(...)`:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#port_sync_bridge -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · port_sync_bridge"
@@ -22,6 +24,95 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
     return asyncio.run(coro)
 ```
 <!-- /dorm:test-code -->
+
+For long-lived sync WSGI servers (Flask, Django WSGI, Gunicorn sync/gthread workers), **do not** call `asyncio.run(...)` per request — opening and closing a pool on every request destroys connection reuse and prepared statement caching. Instead, host one `pg.Pool` on a dedicated background daemon event-loop thread with `AsyncPoolBridge`:
+
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#port_async_pool_bridge -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · port_async_pool_bridge"
+class AsyncPoolBridge:
+    """Thread-safe daemon event-loop bridge hosting one pg.Pool for sync Flask/Django/WSGI apps."""
+
+    __slots__ = ("_closed", "_lock", "_loop", "_pool", "_ready", "_thread")
+
+    def __init__(self, *, name: str = "pgdorm-loop") -> None:
+        self._loop = asyncio.new_event_loop()
+        self._pool: pg.Pool | None = None
+        self._closed = False
+        self._lock = threading.Lock()
+        self._ready = threading.Event()
+        self._thread = threading.Thread(target=self._run_loop, name=name, daemon=True)
+        self._thread.start()
+        self._ready.wait()
+
+    def _run_loop(self) -> None:
+        asyncio.set_event_loop(self._loop)
+        self._loop.call_soon(self._ready.set)
+        self._loop.run_forever()
+
+    def connect(
+        self,
+        dsn: str,
+        *,
+        max_size: int = 8,
+        pool_mode: pg.enums.PoolMode = pg.enums.PoolMode.DIRECT,
+    ) -> pg.Pool:
+        """Open the shared pg.Pool on the background loop (call once at WSGI worker startup)."""
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("AsyncPoolBridge is already closed")
+            if self._pool is None:
+                self._pool = self.run(pg.Pool.connect(dsn, max_size=max_size, pool_mode=pool_mode))
+            return self._pool
+
+    @property
+    def pool(self) -> pg.Pool:
+        if self._pool is None:
+            raise RuntimeError("AsyncPoolBridge.connect(...) has not been called yet")
+        return self._pool
+
+    def run[T](self, coro: Coroutine[object, object, T], *, timeout: float | None = None) -> T:
+        """Submit any async pgdorm coroutine from any sync worker thread and wait for its result."""
+        if self._closed:
+            coro.close()
+            raise RuntimeError("AsyncPoolBridge is closed")
+        future = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        try:
+            return future.result(timeout=timeout)
+        except TimeoutError:
+            future.cancel()
+            raise
+
+    def close(self) -> None:
+        """Drain and close the pool, stop the daemon loop, and join the thread (idempotent)."""
+        with self._lock:
+            if self._closed:
+                return
+            pool, self._pool = self._pool, None
+            self._closed = True
+        if pool is not None:
+            pool.drain()
+            asyncio.run_coroutine_threadsafe(pool.close(), self._loop).result(timeout=10.0)
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join(timeout=5.0)
+        self._loop.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self.close()
+```
+<!-- /dorm:test-code -->
+
+Call `bridge.connect(DATABASE_URL, pool_mode=pg.enums.PoolMode.TRANSACTION)` once per WSGI worker process (e.g. in Gunicorn `post_fork`, never before `fork()`), submit queries from any sync thread with `bridge.run(bridge.pool.one(...))`, and register `bridge.close()` on worker shutdown (`atexit`).
+
+> [!NOTE]
+> **Django `TestCase` transaction isolation gotcha:** Django's `TestCase` wraps each test in an uncommitted transaction on Django's DB connection. Rows inserted by Django inside `TestCase` are invisible to `pgdorm`'s separate Tokio pool connections. Use `TransactionTestCase` whenever a test exercises both Django ORM and `pgdorm` against the same database.
 
 ---
 
@@ -43,6 +134,7 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
 
 - **1:N navigation (`user.orders`)**: replace with `Select.include(Order, alias="orders").into(UserWithOrders)` (1 RTT, zero N+1) and hydrate straight into a frozen `@dataclass(frozen=True, kw_only=True, slots=True)` or Pydantic DTO.
 - **N:1 / 1:1 navigation (`order.user`)**: project straight into a nested dataclass DTO via `Select.into(OrderCard)` in **1 RTT** (see [Field Note 3](../story/field_notes_nested_hydration.md)).
+- **Legacy UUIDs & write-once fields**: use `pg.public_id(version=7, server_managed=False)` to accept client/legacy UUIDs on `INSERT` while blocking mutations on `UPDATE`/`Patch`, and mark write-once audit or ownership columns with `immutable=True` on `pg.col()` / `pg.fk()` / `pg.logical_fk()`.
 - **Computed `@property` & pure methods**: work identically on `pg.Table` subclasses as long as they only read declared columns (no ad-hoc `self._cache = ...` attributes).
 - **Custom constructors (`__init__`)**: prefer `@classmethod def new(...) -> Self:` factory methods so `pgdorm`'s slot hydration constructor stays untouched.
 
@@ -76,14 +168,14 @@ async def load_guests_with_reviews(pool: pg.Pool) -> list[GuestWithReviews]:
 
 ## 4. Zero-Downtime Cutover & Retiring Legacy Migrations
 
-Adopt an existing database schema-by-schema so legacy services keep running untouched while new services build cleanly on `pgdorm`:
+Adopt an existing database schema-by-schema so legacy services keep running untouched while new services build cleanly on `pgdorm` (see the [Brownfield Preparational Migrations Playbook](../assimilation/index.md#brownfield-preparational-migrations-playbook) for PK, JTI/MTI, `*Type`, Django `db_column`, and `pg_type` recipes):
 
-1. **Isolate owned schemas**: place new `pgdorm` tables in a dedicated schema (for example `schema="billing"`), pass `schemas=("billing",)` to `pgm.MigrationApp`, and declare any legacy tables you read or join against as `read_only=True` stubs paired with indexed logical ID columns and `.join(LegacyTable, on=...)` (see [Adopting Existing Databases](../assimilation/index.md)).
+1. **Isolate owned schemas**: place new `pgdorm` tables in a dedicated schema (for example `schema="billing"`), pass `schemas=("billing",)` to `pgm.MigrationApp`, and declare any legacy tables you read or join against as `read_only=True` stubs linked with `pg.logical_fk(...)` so `.join(LegacyTable)` auto-resolves without cross-schema FK DDL (see [Adopting Existing Databases](../assimilation/index.md)).
 2. **Port application code incrementally**: switch endpoints and workers over to `pgdorm` (see [Coming From Another ORM?](coming-from-other-orms.md) for QuerySet/Session translations).
 3. **Retire legacy migration ownership**:
-   - Keep `ignore_tables=("alembic_version",)` or `("django_migrations",)` in `pgm.MigrationPolicy(ignore_tables=...)`.
-   - Record a `pgm.baseline_schema(pool, TABLES, title="baseline")` snapshot in `_pgdorm.migration`.
-   - Remove `alembic upgrade` / `manage.py migrate` from your deploy pipeline so two migration tools can never race on the same schema.
+   - Ignore legacy migration metadata tables with a `frozenset[str]` in `pgm.MigrationApp(SCHEMA, ignore_tables=frozenset({"alembic_version"}))` or `pgm.MigrationPolicy(ignore_tables=frozenset({"django_migrations"}))`.
+   - Record a `pgm.baseline_schema(pool, SCHEMA, title="baseline")` snapshot in `_pgdorm.migration`. (`baseline_schema()` returns a persisted `MigrationRecord` ledger row — never pass it into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, which reject non-`pgm.Migration` entries with `TypeError`.)
+   - Remove `alembic upgrade` / `manage.py migrate` / Aerich from your deploy pipeline so two migration tools can never race on the same schema.
 4. **Verify drift, status, and lock safety**: run `pgdorm status`, `pgdorm drift`, and `pgdorm plan` in CI on every PR before promoting changes to production.
 
 <!-- dorm:nav -->

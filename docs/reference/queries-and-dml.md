@@ -514,7 +514,7 @@ def update[T: Table](target: type[T]) -> Update[T]: ...
 def update[T: Table](target: Patch[T]) -> Update[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +13 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +14 more
 <!-- /dorm:sig -->
 
 Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
@@ -525,7 +525,7 @@ Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute i
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
-    def from_(self, *sources: type[Table] | CteTarget) -> Update[T]: ...
+    def from_(self, *sources: AnyTable | CteTarget) -> Update[T]: ...
     def set(self, *assignments: Assign[T], **values: UpdateValue | UnsetType) -> Update[T]: ...
     def patch(self, patch: Patch[T]) -> Update[T]: ...
     def where(self, *predicates: BoolPredicate | None) -> Self: ...
@@ -560,9 +560,11 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
     def allow_unprobeable(self, *, reason: str) -> Self: ...
     def timeout(self, duration: float | timedelta) -> Self: ...
 ```
+
+Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
-Immutable `UPDATE` builder supporting `SET`, `Patch[T]`, `FROM`, and `RETURNING OLD.* / NEW.*`.
+Immutable `UPDATE` builder supporting `SET`, `Patch[T]`, `FROM` (tables, `Table.alias(...)` self-joins, and CTEs), and `RETURNING OLD.* / NEW.*`.
 
 ### `Assign` {#Assign}
 
@@ -597,7 +599,7 @@ Starts a `DELETE FROM <table>` builder. Raises `UnsafeDmlError` if neither `.whe
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]):
-    def using(self, *sources: type[Table] | CteTarget) -> Delete[T]: ...
+    def using(self, *sources: AnyTable | CteTarget) -> Delete[T]: ...
     def where(self, *predicates: BoolPredicate | None) -> Self: ...
     def allow_full_table(self, *, reason: str) -> Self: ...
     def unfiltered(self, *, reason: str) -> Self: ...
@@ -632,7 +634,7 @@ class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]):
 ```
 <!-- /dorm:sig -->
 
-Immutable `DELETE` builder supporting `USING` and `RETURNING`.
+Immutable `DELETE` builder supporting `USING` (tables, `Table.alias(...)` self-joins, and CTEs) and `RETURNING`.
 
 ### `merge` {#merge}
 
@@ -922,6 +924,43 @@ class CteTarget(Protocol):
 <!-- /dorm:sig -->
 
 Protocol satisfied by `Cte`, `WriteCte`, and `CteRef` when used as a `FROM` or `JOIN` target.
+
+### `KeyedFixpointPlan` {#KeyedFixpointPlan}
+
+<!-- dorm:sig pgdorm.typing:KeyedFixpointPlan -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class KeyedFixpointPlan[T: Table]:
+    state_table: type[T]
+    ddl: tuple[RustCompiledQuery, ...]
+    reset_stmt: Executable[object] | None
+    seed_stmt: Executable[object] | None
+    step_stmts: tuple[Executable[object], ...]
+    tracked_indices: tuple[int, ...]
+```
+<!-- /dorm:sig -->
+
+Compiled pure-SQL plan executed by [`Transaction.iterate_keyed(...)`](runtime-and-pool.md#Transaction) for `USING KEY` fixpoint recursion over a keyed `pg_temp` state table (`temp=True` + `pg.pk()`). Bundles temp-table DDL, optional reset/seed statements, and per-round DML statements whose `rows_affected` sum (`tracked_indices`) drives convergence until `0`. Declare `state_table` with `on_commit=pg.enums.OnCommit.DROP` for PgBouncer `PoolMode.TRANSACTION` compatibility. See [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md).
+
+### `KeyedSeed` {#KeyedSeed}
+
+<!-- dorm:sig pgdorm.typing:KeyedSeed -->
+```python title="signature"
+type KeyedSeed = Select[object] | SetOpBase | WithQuery[object] | Executable[object]
+```
+<!-- /dorm:sig -->
+
+Seed statement union accepted by `Transaction.iterate_keyed(..., seed=...)`. Read queries (`Select`, `SetOp`, `WithQuery`) are automatically wrapped in `INSERT INTO <state_table> SELECT ...`; DML `Executable` values (such as `pg.insert_many(state_table, ...)`) must target `state_table`. Pass `seed=None` to continue from rows already staged in `state_table`.
+
+### `KeyedStepInput` {#KeyedStepInput}
+
+<!-- dorm:sig pgdorm.typing:KeyedStepInput -->
+```python title="signature"
+type KeyedStepInput[T: Table] = Callable[[type[T]], KeyedStepResult] | KeyedStepResult
+```
+<!-- /dorm:sig -->
+
+Per-round step input accepted by `Transaction.iterate_keyed(..., step=...)`: a DML `Executable`, a non-empty sequence of `Executable` statements, or a callable `state_table -> Executable | Sequence[Executable]` containing at least one DML statement targeting `state_table` so convergence can be detected via `rows_affected == 0`.
 
 ### `with_` {#with_}
 

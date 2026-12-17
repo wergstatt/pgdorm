@@ -2,11 +2,14 @@
 
 import asyncio
 import logging
+import threading
 from collections.abc import AsyncGenerator, Coroutine
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Annotated
+from types import TracebackType
+from typing import Annotated, Self
 
 import pytest
 from fastapi import Depends, FastAPI, Request
@@ -493,6 +496,89 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
 # --- /doc:port_sync_bridge ---
 
 
+# --- doc:port_async_pool_bridge ---
+class AsyncPoolBridge:
+    """Thread-safe daemon event-loop bridge hosting one pg.Pool for sync Flask/Django/WSGI apps."""
+
+    __slots__ = ("_closed", "_lock", "_loop", "_pool", "_ready", "_thread")
+
+    def __init__(self, *, name: str = "pgdorm-loop") -> None:
+        self._loop = asyncio.new_event_loop()
+        self._pool: pg.Pool | None = None
+        self._closed = False
+        self._lock = threading.Lock()
+        self._ready = threading.Event()
+        self._thread = threading.Thread(target=self._run_loop, name=name, daemon=True)
+        self._thread.start()
+        self._ready.wait()
+
+    def _run_loop(self) -> None:
+        asyncio.set_event_loop(self._loop)
+        self._loop.call_soon(self._ready.set)
+        self._loop.run_forever()
+
+    def connect(
+        self,
+        dsn: str,
+        *,
+        max_size: int = 8,
+        pool_mode: pg.enums.PoolMode = pg.enums.PoolMode.DIRECT,
+    ) -> pg.Pool:
+        """Open the shared pg.Pool on the background loop (call once at WSGI worker startup)."""
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("AsyncPoolBridge is already closed")
+            if self._pool is None:
+                self._pool = self.run(pg.Pool.connect(dsn, max_size=max_size, pool_mode=pool_mode))
+            return self._pool
+
+    @property
+    def pool(self) -> pg.Pool:
+        if self._pool is None:
+            raise RuntimeError("AsyncPoolBridge.connect(...) has not been called yet")
+        return self._pool
+
+    def run[T](self, coro: Coroutine[object, object, T], *, timeout: float | None = None) -> T:
+        """Submit any async pgdorm coroutine from any sync worker thread and wait for its result."""
+        if self._closed:
+            coro.close()
+            raise RuntimeError("AsyncPoolBridge is closed")
+        future = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        try:
+            return future.result(timeout=timeout)
+        except TimeoutError:
+            future.cancel()
+            raise
+
+    def close(self) -> None:
+        """Drain and close the pool, stop the daemon loop, and join the thread (idempotent)."""
+        with self._lock:
+            if self._closed:
+                return
+            pool, self._pool = self._pool, None
+            self._closed = True
+        if pool is not None:
+            pool.drain()
+            asyncio.run_coroutine_threadsafe(pool.close(), self._loop).result(timeout=10.0)
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join(timeout=5.0)
+        self._loop.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self.close()
+
+
+# --- /doc:port_async_pool_bridge ---
+
+
 # --- doc:port_slotted_models ---
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ReviewBrief:
@@ -542,6 +628,26 @@ def test_porting_guide_snippets() -> None:
     assert run_in_sync_job(_one()) == 1
     assert callable(load_guests_with_reviews)
     assert callable(adopt_existing_database)
+
+    async def _double(n: int) -> int:
+        await asyncio.sleep(0)
+        return n * 2
+
+    async def _slow() -> None:
+        await asyncio.sleep(5)
+
+    with AsyncPoolBridge(name="pgdorm-test-bridge") as bridge:
+        with pytest.raises(RuntimeError, match="not been called"):
+            _ = bridge.pool
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            results = list(workers.map(lambda n: bridge.run(_double(n)), range(8)))
+        assert results == [n * 2 for n in range(8)]
+        with pytest.raises(TimeoutError):
+            bridge.run(_slow(), timeout=0.01)
+    # Idempotent close and post-close guard.
+    bridge.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        bridge.run(_one())
 
 
 # ---------------------------------------------------------------------------
