@@ -19,7 +19,7 @@ BTREE_GIST = pg.Extension("btree_gist")
 TIMESCALEDB = pg.Extension("timescaledb")
 
 GIN_AM = pg.IndexAccessMethod("gin")
-TRGM_SIMILAR = pg.InfixOp("%", returns=bool, extension=PG_TRGM)
+TRGM_SIMILAR = pg.InfixOp("%>", returns=bool, extension=PG_TRGM)
 TRGM_DIST = pg.InfixOp("<->", returns=float, extension=PG_TRGM)
 
 
@@ -153,7 +153,7 @@ async def extension_toolkit_and_srfs(pool: pg.Pool) -> None:
         .order_by(GuestPreference.bio.op(TRGM_DIST, "savanna"))
     )
     print(f"trgm+headline={[(r[0], r[1]) for r in ranked]}")
-    # => trgm+headline=[]
+    # => trgm+headline=[('jumbo', 'Loves quiet <b>savanna</b> mornings')]
 
     series_q: pg.FuncSelect = pg.select_from_func(
         pg.func("generate_series", pg.int4(1), pg.int4(3)),
