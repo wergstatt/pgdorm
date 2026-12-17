@@ -62,6 +62,7 @@ class DdlFkSpec:
     deferrable: bool = False
     initially_deferred: bool = False
     enforced: bool = True
+    period: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -77,6 +78,7 @@ class ResolvedForeignKey:
     deferrable: bool = False
     initially_deferred: bool = False
     enforced: bool = True
+    period: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -109,9 +111,18 @@ class ResolvedIndex:
     unique: bool = False
     nulls_not_distinct: bool = False
     where_sql: str | None = None
-    using: IndexMethod = IndexMethod.BTREE
+    using: IndexMethod | str = IndexMethod.BTREE
     opclass: str | None = None
     exprs: tuple[str | None, ...] = ()
+    storage_params: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedExclude:
+    name: str
+    using: IndexMethod | str = IndexMethod.GIST
+    elements: tuple[tuple[str, str], ...]
+    where_sql: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -162,9 +173,11 @@ class TableIrSpec:
     unique_constraints: tuple[ResolvedUnique, ...] = ()
     indexes: tuple[ResolvedIndex, ...] = ()
     temporal_constraints: tuple[ResolvedTemporal, ...] = ()
+    excludes: tuple[ResolvedExclude, ...] = ()
     checks: tuple[ResolvedCheck, ...] = ()
     preserved_constraints: tuple[str, ...] = ()
     partition_by: PartitionBy | None = None
+    external_partition: bool = False
     temp_mode: OnCommit | None = None
     unlogged: bool = False
 
@@ -209,9 +222,11 @@ def build_table_ir_spec(
         unique_constraints=cls.__pg_resolved_uniques__,
         indexes=cls.__pg_resolved_indexes__,
         temporal_constraints=cls.__pg_resolved_temporal__,
+        excludes=cls.__pg_resolved_excludes__,
         checks=(*inh_checks, *array_dim_checks),
         preserved_constraints=cls.__pg_preserved_constraints__,
         partition_by=cls.__pg_partition_by__,
+        external_partition=cls.__pg_external_partition__ is not None,
         temp_mode=cls.__pg_temp_mode__,
         unlogged=cls.__pg_unlogged__,
     )

@@ -5,9 +5,10 @@ from enum import Enum
 from typing import Protocol
 
 from pgdorm._pgdorm import auto_fk_indexes
-from pgdorm.enums import IndexOrder, OnCommit, OnDelete, UniqueNulls, _require_enum
+from pgdorm.enums import IndexMethod, IndexOrder, OnCommit, OnDelete, UniqueNulls, _require_enum
 from pgdorm.model._auto_ident import (
     auto_ck_ident,
+    auto_ex_ident,
     auto_fk_ident,
     auto_ix_ident,
     auto_temporal_ident,
@@ -19,6 +20,8 @@ from pgdorm.model._constraints import (
     ColRefArg,
     DiscriminatedRootInfo,
     DiscriminatorSpec,
+    Exclude,
+    ExternalPartition,
     ForeignKey,
     Generated,
     Index,
@@ -28,6 +31,7 @@ from pgdorm.model._constraints import (
     Policy,
     SetNull,
     TableConstraint,
+    TemporalForeignKey,
     TemporalUnique,
     Unique,
     _IndexOrder,
@@ -38,6 +42,7 @@ from pgdorm.model._expr import ExprBase
 from pgdorm.model._expr_ops import OrderSpec
 from pgdorm.model._ir_specs import (
     ResolvedCheck,
+    ResolvedExclude,
     ResolvedForeignKey,
     ResolvedIndex,
     ResolvedPolicy,
@@ -48,10 +53,13 @@ from pgdorm.model._ir_specs import (
 from pgdorm.model._rbac import validate_identifier
 from pgdorm.model._types import (
     RANGE_PG_TYPE_NAMES,
+    Extension,
+    IndexAccessMethod,
     ResolvedColType,
     SchemaLintError,
     TableRef,
     TypeFormLike,
+    resolve_jsonb_type,
     resolve_pg_type,
 )
 
@@ -229,16 +237,40 @@ def resolve_generated(cls: SchemaTableCls, columns: dict[str, ColBase]) -> None:
 def validate_partition_by(
     cls_name: str,
     existing: PartitionBy | None,
+    existing_ext: ExternalPartition | None,
     constraint: PartitionBy,
     columns: dict[str, ColBase],
 ) -> PartitionBy:
     if existing is not None:
         raise SchemaLintError(f"{cls_name}: duplicate PartitionBy in __constraints__.")
+    if existing_ext is not None:
+        raise SchemaLintError(
+            f"{cls_name}: cannot combine PartitionBy and ExternalPartition in __constraints__."
+        )
     if not constraint.columns:
         raise SchemaLintError(f"PartitionBy on {cls_name!r} requires at least one column.")
     for pcol in constraint.columns:
         if pcol not in columns:
             raise SchemaLintError(f"PartitionBy on {cls_name!r} references unknown column {pcol!r}")
+    return constraint
+
+
+def validate_external_partition(
+    cls_name: str,
+    existing: PartitionBy | None,
+    existing_ext: ExternalPartition | None,
+    constraint: ExternalPartition,
+    columns: dict[str, ColBase],
+) -> ExternalPartition:
+    if existing is not None or existing_ext is not None:
+        raise SchemaLintError(
+            f"{cls_name}: cannot declare multiple PartitionBy/ExternalPartition constraints."
+        )
+    for pcol in constraint.columns:
+        if pcol not in columns:
+            raise SchemaLintError(
+                f"ExternalPartition on {cls_name!r} references unknown column {pcol!r}"
+            )
     return constraint
 
 
@@ -296,9 +328,10 @@ def _seed_column_and_inline_constraints(
                 register_constraint_name(cls_name, table_name, rfk.name, seen_constraint_names)
             fks.append(rfk)
         if c.indexed:
-            ix_name = auto_ix_ident(table_name, (c.name,))
-            seen_index_names[ix_name] = format_index_details((c.name,))
-            indexes.append(ResolvedIndex(name=ix_name, columns=(c.name,)))
+            ix_using = IndexMethod.GIN if c.pg_type == "jsonb" else IndexMethod.BTREE
+            ix_name = auto_ix_ident(table_name, (c.name,), using=str(ix_using))
+            seen_index_names[ix_name] = format_index_details((c.name,), using=str(ix_using))
+            indexes.append(ResolvedIndex(name=ix_name, columns=(c.name,), using=ix_using))
     return fks, indexes
 
 
@@ -399,14 +432,20 @@ class SchemaTableCls(Protocol):
     __pg_resolved_uniques__: tuple[ResolvedUnique, ...]
     __pg_resolved_indexes__: tuple[ResolvedIndex, ...]
     __pg_resolved_temporal__: tuple[ResolvedTemporal, ...]
+    __pg_resolved_excludes__: tuple[ResolvedExclude, ...]
     __pg_resolved_checks__: list[ResolvedCheck]
     __pg_resolved_policies__: tuple[ResolvedPolicy, ...]
     __pg_rls_enabled__: bool
     __pg_rls_forced__: bool
     __pg_partition_by__: PartitionBy | None
+    __pg_external_partition__: ExternalPartition | None
+    __pg_extensions__: tuple[Extension, ...]
 
     @classmethod
     def __constraints__(cls) -> Sequence[TableConstraint]: ...
+
+    @classmethod
+    def __policies__(cls) -> Sequence[Policy]: ...
 
     @classmethod
     def __generated__(cls) -> Sequence[Generated]: ...
@@ -423,9 +462,30 @@ class InheritanceTableCls[TableClsT: TableRef](SchemaTableCls, Protocol):
     __pg_variant_required_cols__: dict[Enum, tuple[str, ...]]
 
 
+def _validate_period_fk_ranges(
+    cls_name: str,
+    local_cols: tuple[str, ...],
+    columns: dict[str, ColBase],
+    fk_ref_cols: tuple[ColRefArg, ...],
+) -> None:
+    local_range = columns[local_cols[-1]].pg_type
+    if local_range not in RANGE_PG_TYPE_NAMES:
+        raise SchemaLintError(
+            f"TemporalForeignKey on {cls_name!r} requires a PostgreSQL range type on its "
+            f"trailing local column {local_cols[-1]!r}, got {local_range!r}."
+        )
+    ref_range = fk_ref_cols[-1].pg_type
+    if ref_range not in RANGE_PG_TYPE_NAMES:
+        raise SchemaLintError(
+            f"TemporalForeignKey on {cls_name!r} requires a PostgreSQL range type on its "
+            f"trailing referenced column {fk_ref_cols[-1].name!r}, got {ref_range!r}."
+        )
+
+
 def _resolve_foreign_key_constraint(
     cls: SchemaTableCls,
-    constraint: ForeignKey,
+    constraint: ForeignKey | TemporalForeignKey,
+    columns: dict[str, ColBase],
     resolve_ref: Callable[[ColRefArg], str],
 ) -> ResolvedForeignKey:
     local_cols = tuple(resolve_ref(r) for r in constraint.local_refs)
@@ -442,6 +502,9 @@ def _resolve_foreign_key_constraint(
         raise SchemaLintError(
             f"Composite ForeignKey on {cls.__name__!r} must reference columns from a single table."
         )
+    is_period = isinstance(constraint, TemporalForeignKey)
+    if is_period:
+        _validate_period_fk_ranges(cls.__name__, local_cols, columns, fk_ref_cols)
     ref_cols = tuple(c.name for c in fk_ref_cols)
     _validate_closed_world_fk(
         cls,
@@ -478,6 +541,7 @@ def _resolve_foreign_key_constraint(
         deferrable=constraint.deferrable,
         initially_deferred=constraint.initially_deferred,
         enforced=constraint.enforced,
+        period=is_period,
     )
 
 
@@ -532,18 +596,23 @@ def _resolve_index_constraint(
     exprs_raw = tuple(e for _, _, e in resolved)
     exprs = exprs_raw if any(e is not None for e in exprs_raw) else ()
     column_orders = orders if any(orders) else ()
+    using_val: IndexMethod | str = (
+        constraint.using.name
+        if isinstance(constraint.using, IndexAccessMethod)
+        else constraint.using
+    )
     final_idx_name = auto_ix_ident(
         cls.__pg_table__,
         col_names,
         column_orders,
         unique=constraint.unique,
         where_sql=constraint.where_sql,
-        using=constraint.using,
+        using=str(using_val),
         opclass=constraint.opclass,
     )
     details = format_index_details(
         col_names,
-        using=str(constraint.using),
+        using=str(using_val),
         opclass=constraint.opclass,
         where_sql=constraint.where_sql,
     )
@@ -568,10 +637,76 @@ def _resolve_index_constraint(
         unique=constraint.unique,
         nulls_not_distinct=nnd,
         where_sql=constraint.where_sql,
-        using=constraint.using,
+        using=using_val,
         opclass=constraint.opclass,
         exprs=exprs,
+        storage_params=constraint.storage_params,
     )
+
+
+def _resolve_unique_constraint(
+    cls: SchemaTableCls,
+    constraint: Unique,
+    columns: dict[str, ColBase],
+    resolve_ref: Callable[[ColRefArg], str],
+) -> ResolvedUnique:
+    ucols = tuple(resolve_ref(r) for r in constraint.col_refs)
+    nnd = validate_unique_nulls(
+        cls.__name__,
+        f"Unique({', '.join(ucols)})",
+        unique=True,
+        nullable=any(columns[c].nullable for c in ucols),
+        nulls=constraint.nulls,
+    )
+    return ResolvedUnique(
+        name=auto_uq_ident(cls.__pg_table__, ucols), columns=ucols, nulls_not_distinct=nnd
+    )
+
+
+def _resolve_temporal_unique(
+    cls: SchemaTableCls,
+    constraint: TemporalUnique,
+    columns: dict[str, ColBase],
+    resolve_ref: Callable[[ColRefArg], str],
+) -> ResolvedTemporal:
+    names = tuple(resolve_ref(ref) for ref in constraint.col_refs)
+    range_pg_type = columns[names[-1]].pg_type
+    if range_pg_type not in RANGE_PG_TYPE_NAMES:
+        raise SchemaLintError(
+            f"TemporalUnique on {cls.__name__!r} requires a PostgreSQL range type on "
+            f"its trailing column {names[-1]!r}, got {range_pg_type!r}."
+        )
+    return ResolvedTemporal(
+        name=auto_temporal_ident(cls.__pg_table__, names[:-1], names[-1], is_pk=False),
+        columns=names[:-1],
+        range_column=names[-1],
+        is_primary_key=False,
+    )
+
+
+def _resolve_exclude_constraint(
+    cls: SchemaTableCls,
+    constraint: Exclude,
+    resolve_ref: Callable[[ColRefArg], str],
+) -> ResolvedExclude:
+    resolved_els = tuple((resolve_ref(col_ref), op) for col_ref, op in constraint.elements)
+    using_val: IndexMethod | str = (
+        constraint.using.name
+        if isinstance(constraint.using, IndexAccessMethod)
+        else constraint.using
+    )
+    ex_name = auto_ex_ident(cls.__pg_table__, str(using_val), resolved_els, constraint.where_sql)
+    return ResolvedExclude(
+        name=ex_name,
+        using=using_val,
+        elements=resolved_els,
+        where_sql=constraint.where_sql,
+    )
+
+
+def _record_ext(exts: list[Extension], ext: Extension | None) -> None:
+    if ext is not None and ext not in exts:
+        exts.append(ext)
 
 
 def _resolve_policy_constraint(
@@ -597,86 +732,184 @@ def _resolve_policy_constraint(
     )
 
 
-def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order: list[str]) -> None:
+def _collect_abstract_policies(
+    cls: SchemaTableCls,
+    mro: tuple[type[object], ...],
+    table_base: type[object],
+    *,
+    rls: bool | None,
+) -> list[Sequence[Policy]]:
+    sources: list[Sequence[Policy]] = []
+    for base in reversed(mro[1:]):
+        if (
+            not issubclass(base, table_base)
+            or base is table_base
+            or not getattr(base, "__pg_abstract__", False)
+        ):
+            continue
+        raw = base.__dict__.get("__policies__")
+        if raw is None:
+            continue
+        if not isinstance(raw, classmethod):
+            raise SchemaLintError(
+                f"{cls.__name__}: `__policies__` must be declared as a `@classmethod`."
+            )
+        if rls is not False:
+            sources.append(raw.__func__(cls))
+    return sources
+
+
+def resolve_policies(
+    cls: SchemaTableCls,
+    mro: tuple[type[object], ...],
+    table_base: type[object],
+    *,
+    rls: bool | None,
+) -> None:
+    """Resolve declarative `pg.Policy` entries exclusively from `@classmethod def __policies__`."""
+    seen_policy_names: set[bytes] = set()
+    resolved: list[ResolvedPolicy] = []
+    sources = _collect_abstract_policies(cls, mro, table_base, rls=rls)
+    sources.append(invoke_table_hook(cls, "__policies__", cls.__policies__))
+    for batch in sources:
+        for item in batch:
+            if not isinstance(item, Policy):
+                raise TypeError(
+                    f"{cls.__name__}.__policies__() items must be pg.Policy(...), "
+                    f"got {type(item).__name__}"
+                )
+            resolved.append(_resolve_policy_constraint(cls, item, seen_policy_names))
+    cls.__pg_resolved_policies__ = tuple(resolved)
+
+
+class _ConstraintBucket:
+    __slots__ = (
+        "excludes",
+        "extensions",
+        "fks",
+        "indexes",
+        "seen_constraint_names",
+        "seen_index_names",
+        "temporal",
+        "uniques",
+    )
+
+    def __init__(
+        self,
+        fks: list[ResolvedForeignKey],
+        indexes: list[ResolvedIndex],
+        seen_constraint_names: set[bytes],
+        seen_index_names: dict[str, str],
+    ) -> None:
+        self.fks = fks
+        self.indexes = indexes
+        self.seen_constraint_names = seen_constraint_names
+        self.seen_index_names = seen_index_names
+        self.uniques: list[ResolvedUnique] = []
+        self.temporal: list[ResolvedTemporal] = []
+        self.excludes: list[ResolvedExclude] = []
+        self.extensions: list[Extension] = []
+
+
+def _record_exclude_exts(exts: list[Extension], constraint: Exclude) -> None:
+    if isinstance(constraint.using, IndexAccessMethod):
+        _record_ext(exts, constraint.using.extension)
+    for op_ext in constraint.op_extensions:
+        _record_ext(exts, op_ext)
+
+
+def _apply_one_constraint(
+    cls: SchemaTableCls,
+    constraint: object,
+    columns: dict[str, ColBase],
+    bucket: _ConstraintBucket,
+) -> None:
     def _resolve_ref(ref: ColRefArg) -> str:
         return resolve_col_ref(cls.__name__, ref, columns)
 
     def _reg(cname: str) -> None:
-        register_constraint_name(cls.__name__, cls.__pg_table__, cname, seen_constraint_names)
+        register_constraint_name(
+            cls.__name__, cls.__pg_table__, cname, bucket.seen_constraint_names
+        )
 
+    match constraint:
+        case Unique():
+            uq = _resolve_unique_constraint(cls, constraint, columns, _resolve_ref)
+            assert uq.name is not None
+            _reg(uq.name)
+            bucket.uniques.append(uq)
+        case Index():
+            if isinstance(constraint.using, IndexAccessMethod):
+                _record_ext(bucket.extensions, constraint.using.extension)
+            bucket.indexes.append(
+                _resolve_index_constraint(
+                    cls, constraint, columns, _resolve_ref, bucket.seen_index_names
+                )
+            )
+        case Check(expr_sql=expr_sql, enforced=enforced):
+            chk_name = auto_ck_ident(cls.__pg_table__, expr_sql)
+            _reg(chk_name)
+            cls.__pg_resolved_checks__.append(
+                ResolvedCheck(name=chk_name, expr_sql=expr_sql, enforced=enforced)
+            )
+        case ForeignKey() | TemporalForeignKey():
+            rfk = _resolve_foreign_key_constraint(cls, constraint, columns, _resolve_ref)
+            assert rfk.name is not None
+            _reg(rfk.name)
+            bucket.fks.append(rfk)
+        case TemporalUnique():
+            tc = _resolve_temporal_unique(cls, constraint, columns, _resolve_ref)
+            assert tc.name is not None
+            _reg(tc.name)
+            bucket.temporal.append(tc)
+        case Exclude():
+            _record_exclude_exts(bucket.extensions, constraint)
+            ex = _resolve_exclude_constraint(cls, constraint, _resolve_ref)
+            _reg(ex.name)
+            bucket.excludes.append(ex)
+        case PartitionBy():
+            cls.__pg_partition_by__ = validate_partition_by(
+                cls.__name__,
+                cls.__pg_partition_by__,
+                cls.__pg_external_partition__,
+                constraint,
+                columns,
+            )
+        case ExternalPartition():
+            cls.__pg_external_partition__ = validate_external_partition(
+                cls.__name__,
+                cls.__pg_partition_by__,
+                cls.__pg_external_partition__,
+                constraint,
+                columns,
+            )
+            _record_ext(bucket.extensions, constraint.extension)
+        case Policy():
+            raise SchemaLintError(
+                f"{cls.__name__}: pg.Policy(...) cannot be returned from `__constraints__`; "
+                "declare RLS policies inside `@classmethod def __policies__(cls) -> "
+                "tuple[pg.Policy, ...]`."
+            )
+        case _:
+            raise TypeError(f"Unsupported constraint: {constraint!r}")
+
+
+def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order: list[str]) -> None:
     seen_constraint_names: set[bytes] = set()
     seen_index_names: dict[str, str] = {}
-    seen_policy_names: set[bytes] = set()
     resolved_fks, resolved_indexes = _seed_column_and_inline_constraints(
         cls, columns, order, seen_constraint_names, seen_index_names
     )
-    resolved_uniques: list[ResolvedUnique] = []
-    resolved_temporal: list[ResolvedTemporal] = []
-    resolved_policies: list[ResolvedPolicy] = []
+    bucket = _ConstraintBucket(
+        resolved_fks, resolved_indexes, seen_constraint_names, seen_index_names
+    )
+    for col_name in order:
+        _record_ext(bucket.extensions, columns[col_name].extension)
     for constraint in invoke_table_hook(cls, "__constraints__", cls.__constraints__):
-        match constraint:
-            case Unique(col_refs=refs, nulls=u_nulls):
-                ucols = tuple(_resolve_ref(r) for r in refs)
-                nnd = validate_unique_nulls(
-                    cls.__name__,
-                    f"Unique({', '.join(ucols)})",
-                    unique=True,
-                    nullable=any(columns[c].nullable for c in ucols),
-                    nulls=u_nulls,
-                )
-                uq_name = auto_uq_ident(cls.__pg_table__, ucols)
-                _reg(uq_name)
-                resolved_uniques.append(
-                    ResolvedUnique(name=uq_name, columns=ucols, nulls_not_distinct=nnd)
-                )
-            case Index():
-                resolved_indexes.append(
-                    _resolve_index_constraint(
-                        cls, constraint, columns, _resolve_ref, seen_index_names
-                    )
-                )
-            case Check(expr_sql=expr_sql, enforced=enforced):
-                chk_name = auto_ck_ident(cls.__pg_table__, expr_sql)
-                _reg(chk_name)
-                cls.__pg_resolved_checks__.append(
-                    ResolvedCheck(name=chk_name, expr_sql=expr_sql, enforced=enforced)
-                )
-            case ForeignKey():
-                rfk = _resolve_foreign_key_constraint(cls, constraint, _resolve_ref)
-                assert rfk.name is not None
-                _reg(rfk.name)
-                resolved_fks.append(rfk)
-            case TemporalUnique(col_refs=refs):
-                names = tuple(_resolve_ref(ref) for ref in refs)
-                range_pg_type = columns[names[-1]].pg_type
-                if range_pg_type not in RANGE_PG_TYPE_NAMES:
-                    raise SchemaLintError(
-                        f"TemporalUnique on {cls.__name__!r} requires a PostgreSQL range type on "
-                        f"its trailing column {names[-1]!r}, got {range_pg_type!r}."
-                    )
-                t_name = auto_temporal_ident(cls.__pg_table__, names[:-1], names[-1], is_pk=False)
-                _reg(t_name)
-                resolved_temporal.append(
-                    ResolvedTemporal(
-                        name=t_name,
-                        columns=names[:-1],
-                        range_column=names[-1],
-                        is_primary_key=False,
-                    )
-                )
-            case PartitionBy():
-                cls.__pg_partition_by__ = validate_partition_by(
-                    cls.__name__, cls.__pg_partition_by__, constraint, columns
-                )
-            case Policy():
-                resolved_policies.append(
-                    _resolve_policy_constraint(cls, constraint, seen_policy_names)
-                )
-            case _:
-                raise TypeError(f"Unsupported constraint: {constraint!r}")
+        _apply_one_constraint(cls, constraint, columns, bucket)
 
     pk_order = tuple(n for n in order if columns[n].primary_key)
-    resolved_fks.extend(
+    bucket.fks.extend(
         resolve_self_fks(
             cls,
             cls.__pg_table__,
@@ -688,11 +921,12 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
         )
     )
     cls.__pg_pk_order__ = pk_order
-    cls.__pg_resolved_fks__ = tuple(resolved_fks)
-    cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
-    cls.__pg_resolved_indexes__ = tuple(resolved_indexes)
-    cls.__pg_resolved_temporal__ = tuple(resolved_temporal)
-    cls.__pg_resolved_policies__ = tuple(resolved_policies)
+    cls.__pg_resolved_fks__ = tuple(bucket.fks)
+    cls.__pg_resolved_uniques__ = tuple(bucket.uniques)
+    cls.__pg_resolved_indexes__ = tuple(bucket.indexes)
+    cls.__pg_resolved_temporal__ = tuple(bucket.temporal)
+    cls.__pg_resolved_excludes__ = tuple(bucket.excludes)
+    cls.__pg_extensions__ = tuple(bucket.extensions)
 
 
 def validate_type_table_fk(
@@ -818,7 +1052,11 @@ def build_and_attach_col[TableClsT: TableRef](
     raw_spec: _FieldSpec,
 ) -> tuple[ColBase, _FieldSpec]:
     """Single-source column resolution, linting, auto TypeTable FK, and descriptor attachment."""
-    resolved = resolve_pg_type(ann, col_origin=Col)
+    resolved = (
+        resolve_jsonb_type(ann, col_origin=Col)
+        if raw_spec.is_jsonb
+        else resolve_pg_type(ann, col_origin=Col)
+    )
     spec = _maybe_auto_type_table_fk(cls, resolved, raw_spec)
     pg_ty, enum_ty, py_ty = resolved.pg_type, resolved.enum_type, resolved.py_type
     spec = _maybe_default_pk_identity(cls, field_name, pg_ty, spec)

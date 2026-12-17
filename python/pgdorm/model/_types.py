@@ -1,6 +1,6 @@
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, is_dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum, IntEnum
@@ -16,6 +16,7 @@ from types import UnionType
 from typing import (
     Annotated,
     Any,
+    Never,
     Protocol,
     TypeAliasType,
     TypeForm,
@@ -25,6 +26,8 @@ from typing import (
     runtime_checkable,
 )
 from uuid import UUID
+
+lazy from pydantic import BaseModel, RootModel, TypeAdapter
 
 from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits, PgInfinity, _require_enum
 
@@ -153,8 +156,175 @@ type Float4 = Annotated[float, _PgTypeHint(pg_type="float4")]
 type Timestamp = Annotated[datetime, _PgTypeHint(pg_type="timestamp")]
 type TsVector = Annotated[str, _PgTypeHint(pg_type="tsvector")]
 type TsQuery = Annotated[str, _PgTypeHint(pg_type="tsquery")]
+type RegConfig = Annotated[str, _PgTypeHint(pg_type="regconfig")]
 type Cidr = IPv4Network | IPv6Network
 type Inet = IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
+
+_PG_MAX_IDENT_BYTES = 63
+_EXT_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
+_EXT_SCHEMA_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
+_EXT_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_AM_NAME_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
+_PG_OP_CHARS = frozenset("+-*/<>=~!@#%^&|`?")
+_PG_SPECIAL_OP_CHARS = frozenset("~!@#%^&|`?")
+
+
+def _validate_extension_name(name: str) -> str:
+    if not isinstance(name, str):
+        raise TypeError(f"Extension name must be a str, got {type(name).__name__}")
+    if not _EXT_NAME_RE.fullmatch(name) or len(name.encode("utf-8")) > _PG_MAX_IDENT_BYTES:
+        raise SchemaLintError(
+            f"Invalid PostgreSQL extension name {name!r}; expected ASCII identifier "
+            "(letters, digits, '_', '-') up to 63 bytes."
+        )
+    return name
+
+
+def _validate_extension_schema(schema: str) -> str:
+    if not isinstance(schema, str):
+        raise TypeError(f"Extension schema must be a str, got {type(schema).__name__}")
+    if (
+        not _EXT_SCHEMA_RE.fullmatch(schema)
+        or len(schema.encode("utf-8")) > _PG_MAX_IDENT_BYTES
+        or schema == "_pgdorm"
+        or schema.startswith("pg_")
+    ):
+        raise SchemaLintError(
+            f"Invalid PostgreSQL extension schema {schema!r}; expected a non-reserved "
+            "lowercase identifier up to 63 bytes."
+        )
+    return schema
+
+
+def _validate_extension_version(version: str | None) -> str | None:
+    if version is None:
+        return None
+    if not isinstance(version, str):
+        raise TypeError(f"Extension version must be a str or None, got {type(version).__name__}")
+    if not _EXT_VERSION_RE.fullmatch(version):
+        raise SchemaLintError(f"Invalid PostgreSQL extension version {version!r}.")
+    return version
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Extension:
+    """Declarative PostgreSQL extension descriptor (`CREATE EXTENSION IF NOT EXISTS ...`)."""
+
+    name: str = field(kw_only=False)
+    schema: str = "public"
+    version: str | None = None
+
+    def __post_init__(self) -> None:
+        _validate_extension_name(self.name)
+        _validate_extension_schema(self.schema)
+        _validate_extension_version(self.version)
+
+
+def _require_opt_extension(extension: Extension | None, *, owner: str) -> None:
+    if extension is not None and not isinstance(extension, Extension):
+        raise TypeError(
+            f"{owner}(..., extension=...) expects a pg.Extension or None, "
+            f"got {type(extension).__name__}"
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class IndexAccessMethod:
+    """Custom PostgreSQL index access method descriptor (e.g. `hnsw`, `ivfflat`, `bm25`)."""
+
+    name: str = field(kw_only=False)
+    extension: Extension | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str):
+            raise TypeError(f"IndexAccessMethod name must be a str, got {type(self.name).__name__}")
+        if (
+            not _AM_NAME_RE.fullmatch(self.name)
+            or len(self.name.encode("utf-8")) > _PG_MAX_IDENT_BYTES
+        ):
+            raise SchemaLintError(
+                f"Invalid PostgreSQL index access method {self.name!r}; "
+                "expected lowercase identifier matching `^[a-z_][a-z0-9_]*$` up to 63 bytes."
+            )
+        _require_opt_extension(self.extension, owner="IndexAccessMethod")
+
+    def __str__(self) -> str:
+        return self.name
+
+
+def validate_pg_operator(symbol: str) -> str:
+    """Validate PostgreSQL §4.1.3 operator syntax (matching `pgdorm-ir::validate_pg_operator`)."""
+    if not isinstance(symbol, str):
+        raise TypeError(f"PostgreSQL operator symbol must be a str, got {type(symbol).__name__}")
+    if (
+        not symbol
+        or len(symbol) > _PG_MAX_IDENT_BYTES
+        or not all(ch in _PG_OP_CHARS for ch in symbol)
+        or any(bad in symbol for bad in ("--", "/*", "*/"))
+        or (
+            len(symbol) > 1
+            and symbol[-1] in "+-"
+            and not any(ch in _PG_SPECIAL_OP_CHARS for ch in symbol)
+        )
+    ):
+        raise SchemaLintError(
+            f"Invalid PostgreSQL operator symbol {symbol!r}; must obey PostgreSQL §4.1.3 "
+            "operator lexical rules."
+        )
+    return symbol
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InfixOpBase:
+    """Non-generic base for typed PostgreSQL infix operator descriptors."""
+
+    symbol: str = field(kw_only=False)
+    extension: Extension | None = None
+
+    def __post_init__(self) -> None:
+        validate_pg_operator(self.symbol)
+        _require_opt_extension(self.extension, owner="InfixOp")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InfixOp[R = PgValue](InfixOpBase):
+    """Typed PostgreSQL infix operator descriptor (e.g. `<->`, `<=>`, `&&`) for `.op(...)`."""
+
+    returns: type[R]
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not isinstance(self.returns, type):
+            raise TypeError(
+                f"InfixOp(..., returns=...) must be a Python type, got {self.returns!r}"
+            )
+
+
+class SettingBase:
+    """Non-generic base for `Setting[T]` so heterogeneous `local_settings` maps avoid `Any`."""
+
+    __slots__ = ()
+    name: str
+    pg_type: str
+
+    def _encode_raw(self, val: object) -> str:
+        raise NotImplementedError  # pragma: no cover
+
+    @property
+    def _rust(self) -> Never:
+        raise TypeError(
+            f"Cannot pass pg.Setting({self.name!r}) directly into a SQL expression; "
+            "Use setting.current() inside SQL expressions."
+        )
+
+
+def reject_setting_in_expr(value: object) -> None:
+    if isinstance(value, SettingBase):
+        raise TypeError(
+            f"Cannot pass pg.Setting({value.name!r}) directly into a SQL expression; "
+            "Use setting.current() inside SQL expressions."
+        )
+
 
 _FORBIDDEN_JSON_PG_TYPES = frozenset({"json", "jsonb", "jsonpath"})
 _JSON_FORBIDDEN_MSG = (
@@ -175,12 +345,13 @@ def _reject_json_pg_type(raw_pg_type: str) -> None:
 
 
 _IDENT_PART = r'(?:[A-Za-z_][A-Za-z0-9_$]*|"(?:""|[^"])+")'
+_TYPMOD_ARG = r"(?:\d+|[A-Za-z_][A-Za-z0-9_]*)"
 _QUAL_IDENT_RE = re.compile(rf"^{_IDENT_PART}(?:\.{_IDENT_PART})?$")
 _PG_TYPE_RE = re.compile(
     rf"^(?:{_IDENT_PART}(?:\.{_IDENT_PART})?"
     r"|(?:double\s+precision|character\s+varying|bit\s+varying)"
     r"|(?:time|timestamp)(?:\s*\(\s*\d+\s*\))?\s+(?:with|without)\s+time\s+zone)"
-    r"(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?(?:\[\])*$",
+    rf"(?:\s*\(\s*{_TYPMOD_ARG}(?:\s*,\s*{_TYPMOD_ARG}){{0,3}}\s*\))?(?:\[\])*$",
     re.IGNORECASE,
 )
 
@@ -205,16 +376,22 @@ def validate_pg_type_name(raw: str, *, allow_custom_prefix: bool = False) -> str
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CustomType:
-    """Bind a custom/extension PostgreSQL type (PG enum, domain, citext, vector) via text format."""
+    """Bind a custom/extension PostgreSQL type (PG enum, domain, citext, vector, geometry)."""
 
-    pg_type: str
+    pg_type: str = field(kw_only=False)
+    extension: Extension | None = None
 
     def __post_init__(self) -> None:
         _reject_json_pg_type(self.pg_type)
+        _require_opt_extension(self.extension, owner="CustomType")
 
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
         validated = validate_pg_type_name(self.pg_type)
-        return replace(inner, pg_type=f"custom:{validated}")
+        return replace(
+            inner,
+            pg_type=f"custom:{validated}",
+            extension=self.extension or inner.extension,
+        )
 
 
 class BindParamProto(Protocol):
@@ -290,7 +467,133 @@ class ResolvedColType:
     numeric_precision: int | None = None
     numeric_scale: int | None = None
     type_decorator: BindParamProto | None = None
+    extension: Extension | None = None
     array_dims: int = 0
+
+
+_JSONB_TYPED_ONLY_MSG = (
+    "Untyped JSONB bags (dict, JsonObject, JsonValue, list, object, Any, or scalars) remain "
+    "forbidden; pg.jsonb() requires a typed Pydantic BaseModel, @dataclass, or union / "
+    "discriminated union of typed models."
+)
+
+
+def _load_pydantic() -> tuple[type[BaseModel], type[RootModel[object]], type[TypeAdapter[object]]]:
+    try:
+        from pydantic import (  # noqa: PLC0415 — optional [pydantic] extra
+            BaseModel as PydanticBaseModel,
+        )
+        from pydantic import (  # noqa: PLC0415 — optional [pydantic] extra
+            RootModel as PydanticRootModel,
+        )
+        from pydantic import (  # noqa: PLC0415 — optional [pydantic] extra
+            TypeAdapter as PydanticTypeAdapter,
+        )
+    except ModuleNotFoundError as exc:
+        raise ImportError(
+            "pg.jsonb() columns require pydantic: pip install 'pgdorm[pydantic]'"
+        ) from exc
+    return PydanticBaseModel, PydanticRootModel, PydanticTypeAdapter
+
+
+class _JsonbTypeAdapter:
+    """Pydantic TypeAdapter-backed bind, hydration, and construction validator for `pg.jsonb()`."""
+
+    __slots__ = ("_adapter", "py_type")
+
+    def __init__(self, py_type: TypeFormLike, adapter: TypeAdapter[object]) -> None:
+        self.py_type = py_type
+        self._adapter = adapter
+
+    def validate_value(self, value: object) -> object:
+        return self._adapter.validate_python(value)
+
+    def process_bind_param(self, value: object) -> PgValue:
+        validated = self._adapter.validate_python(value)
+        # typing-boundary: Pydantic dump_python(mode='json') returns JSON-safe PgValue tree
+        return self._adapter.dump_python(validated, mode="json")
+
+    def process_result_value(self, value: object) -> object:
+        if isinstance(value, (str, bytes, bytearray)):
+            return self._adapter.validate_json(value)
+        return self._adapter.validate_python(value)
+
+
+def _is_valid_jsonb_leaf(
+    tp: object,
+    *,
+    base_model_cls: type[BaseModel],
+    root_model_cls: type[RootModel[object]],
+) -> bool:
+    unwrapped: object = tp
+    while True:
+        if isinstance(unwrapped, TypeAliasType):
+            unwrapped = unwrapped.__value__
+        elif get_origin(unwrapped) is Annotated:
+            unwrapped = get_args(unwrapped)[0]
+        else:
+            break
+    if not isinstance(unwrapped, type):
+        return False
+    if issubclass(unwrapped, base_model_cls):
+        return unwrapped is not base_model_cls and not issubclass(unwrapped, root_model_cls)
+    return is_dataclass(unwrapped)
+
+
+def _merge_union_arms(arms: Sequence[TypeFormLike]) -> TypeFormLike:
+    # typing-boundary: Python 3.15 Union.__class_getitem__ builds a runtime UnionType from tuple
+    return Union.__class_getitem__(tuple(arms))  # ty: ignore[missing-attribute]
+
+
+def _extract_jsonb_target(
+    annotation: TypeFormLike,
+    *,
+    col_origin: TypeFormLike,
+    base_model_cls: type[BaseModel],
+    root_model_cls: type[RootModel[object]],
+) -> tuple[TypeFormLike, bool]:
+    tp = _unwrap_type_alias(annotation)
+    if get_origin(tp) is col_origin:
+        tp = _unwrap_type_alias(get_args(tp)[0])
+    nullable = False
+    if get_origin(tp) in (Union, UnionType):
+        arms = [_unwrap_type_alias(a) for a in get_args(tp)]
+        nullable = type(None) in arms
+        non_none = [a for a in arms if a is not type(None)]
+        tp = non_none[0] if len(non_none) == 1 else _merge_union_arms(non_none)
+    inner = get_args(tp)[0] if get_origin(tp) is Annotated else tp
+    inner = _unwrap_type_alias(inner)
+    if get_origin(inner) in (Union, UnionType):
+        members = [a for a in get_args(inner) if a is not type(None)]
+        if not members or not all(
+            _is_valid_jsonb_leaf(m, base_model_cls=base_model_cls, root_model_cls=root_model_cls)
+            for m in members
+        ):
+            raise SchemaLintError(_JSONB_TYPED_ONLY_MSG)
+        return tp, nullable
+    if not _is_valid_jsonb_leaf(
+        inner, base_model_cls=base_model_cls, root_model_cls=root_model_cls
+    ):
+        raise SchemaLintError(_JSONB_TYPED_ONLY_MSG)
+    return tp, nullable
+
+
+def resolve_jsonb_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
+    """Resolve and validate a typed Pydantic `pg.jsonb()` column annotation."""
+    base_model_cls, root_model_cls, adapter_cls = _load_pydantic()
+    py_type, nullable = _extract_jsonb_target(
+        annotation,
+        col_origin=col_origin,
+        base_model_cls=base_model_cls,
+        root_model_cls=root_model_cls,
+    )
+    adapter = adapter_cls(py_type)
+    return ResolvedColType(
+        pg_type="jsonb",
+        nullable=nullable,
+        py_type=py_type,
+        type_decorator=_JsonbTypeAdapter(py_type, adapter),
+    )
 
 
 SCALAR_PG_TYPES: frozendict[object, str] = frozendict(

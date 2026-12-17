@@ -36,7 +36,7 @@ class WingJournal(pg.Table, schema=SCHEMA):
     entry: pg.Col[str]
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
         return (
             pg.Policy(
                 "wing_read",

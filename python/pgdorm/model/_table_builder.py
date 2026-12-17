@@ -7,17 +7,20 @@ from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
     Check,
     DiscriminatedRootInfo,
+    Exclude,
+    ExternalPartition,
     ForeignKey,
     Index,
     InheritanceInfo,
     Policy,
     StiVariantInfo,
+    TemporalForeignKey,
     TemporalUnique,
     Unique,
     fixed_variant,
 )
 from pgdorm.model._defaults import _FieldSpec
-from pgdorm.model._expr import Expr
+from pgdorm.model._expr import Expr, coerce_bool_predicate
 from pgdorm.model._inheritance import build_inheritance_checks
 from pgdorm.model._ir_specs import (
     PartitionBy,
@@ -44,6 +47,7 @@ from pgdorm.model._types import (
     TableRef,
     TypeFormLike,
     UnsetType,
+    _JsonbTypeAdapter,
 )
 
 
@@ -97,7 +101,7 @@ def scoped_variant_constraints[TableClsT: TableRef](
                 ix.column_orders,
                 unique=True,
                 where_sql=sw,
-                using=ix.using,
+                using=str(ix.using),
                 opclass=ix.opclass,
             ),
             columns=ix.columns,
@@ -108,6 +112,7 @@ def scoped_variant_constraints[TableClsT: TableRef](
             using=ix.using,
             opclass=ix.opclass,
             exprs=ix.exprs,
+            storage_params=ix.storage_params,
         )
         for ix in raw_uniques
         for sw in (f"({where_sql}) AND ({ix.where_sql})" if ix.where_sql else where_sql,)
@@ -121,12 +126,16 @@ type TableFilter = Callable[[TableRef], Expr[bool] | None]
 def _bind_default_filter(fn: Callable[..., object]) -> TableFilter:
     def _call(target: TableRef) -> Expr[bool] | None:
         res = fn(target)
-        if res is not None and not isinstance(res, Expr):
+        if res is None:
+            return None
+        try:
+            # typing-boundary: runtime validation of user-defined __default_filter__ return value
+            return coerce_bool_predicate(res, context=f"{target.__name__}.__default_filter__")  # ty: ignore[invalid-argument-type]
+        except TypeError as exc:
             raise SchemaLintError(
-                f"{target.__name__}: __default_filter__ must return pg.Expr[bool] | None, "
-                f"got {type(res).__name__}"
-            )
-        return res
+                f"{target.__name__}: __default_filter__ must return "
+                f"pg.Expr[bool] | pg.Col[bool] | None, got {type(res).__name__}"
+            ) from exc
 
     return _call
 
@@ -201,6 +210,32 @@ def configure_abstract_rls[TableClsT: TableRef](
     )
 
 
+def _reject_unsupported_rls_target(
+    cls_name: str,
+    *,
+    wants_rls: bool,
+    sti_root: type[object] | None,
+    read_only: bool,
+    is_temp: bool,
+) -> bool:
+    """Return True when the table is an STI/read_only/temp target (raising if RLS requested)."""
+    if sti_root is not None:
+        if wants_rls:
+            raise SchemaLintError(
+                f"STI variant {cls_name!r} cannot enable RLS or declare pg.Policy; "
+                f"declare RLS policies on STI root {sti_root.__name__!r}."
+            )
+        return True
+    if read_only or is_temp:
+        if wants_rls:
+            kind = "read_only=True" if read_only else "temp=True"
+            raise SchemaLintError(
+                f"{cls_name}: {kind} tables cannot enable RLS or declare pg.Policy."
+            )
+        return True
+    return False
+
+
 def configure_table_rls[TableClsT: TableRef](
     cls: InheritanceTableCls[TableClsT],
     mro: tuple[type, ...],
@@ -213,31 +248,32 @@ def configure_table_rls[TableClsT: TableRef](
 ) -> None:
     has_policies = bool(cls.__pg_resolved_policies__)
     wants_rls = has_policies or rls is True or force_rls is True
-    if sti_root is not None:
-        if wants_rls:
-            raise SchemaLintError(
-                f"STI variant {cls.__name__!r} cannot enable RLS or declare pg.Policy; "
-                f"declare RLS policies on STI root {sti_root.__name__!r}."
-            )
-        return
-    if read_only or cls.__pg_temp_mode__ is not None:
-        if wants_rls:
-            kind = "read_only=True" if read_only else "temp=True"
-            raise SchemaLintError(
-                f"{cls.__name__}: {kind} tables cannot enable RLS or declare pg.Policy."
-            )
+    if _reject_unsupported_rls_target(
+        cls.__name__,
+        wants_rls=wants_rls,
+        sti_root=sti_root,
+        read_only=read_only,
+        is_temp=cls.__pg_temp_mode__ is not None,
+    ):
         return
     if has_policies and rls is False:
         raise SchemaLintError(
             f"{cls.__name__}: cannot set `rls=False` on a table declaring pg.Policy(...)."
         )
+    inherited_enabled, _ = _find_abstract_rls(mro, table_base)
     configure_abstract_rls(
         cls,
         mro,
         table_base,
-        rls=True if has_policies else rls,
+        rls=True if has_policies and not inherited_enabled else rls,
         force_rls=force_rls,
     )
+    if cls.__pg_rls_enabled__ and not has_policies:
+        raise SchemaLintError(
+            f"{cls.__name__}: RLS is enabled (`rls=True`/`force_rls=True`) but resolved 0 "
+            "pg.Policy entries; declare at least one pg.Policy inside "
+            "`@classmethod def __policies__(cls) -> tuple[pg.Policy, ...]`."
+        )
 
 
 def find_concrete_parent[T](mro: tuple[type, ...], table_base: type[T]) -> type[T] | None:
@@ -412,10 +448,18 @@ def propagate_sti_variant_constraints[TableClsT: TableRef](
             f"STI variant {variant_cls.__name__!r} cannot declare TemporalUnique; "
             f"declare temporal constraints on STI root {sti_root.__name__!r}."
         )
-    if variant_cls.__pg_partition_by__ is not None:
+    if (
+        variant_cls.__pg_partition_by__ is not None
+        or variant_cls.__pg_external_partition__ is not None
+    ):
         raise SchemaLintError(
-            f"STI variant {variant_cls.__name__!r} cannot declare PartitionBy; "
+            f"STI variant {variant_cls.__name__!r} cannot declare PartitionBy/ExternalPartition; "
             f"declare partitioning on STI root {sti_root.__name__!r}."
+        )
+    if variant_cls.__pg_resolved_excludes__:
+        raise SchemaLintError(
+            f"STI variant {variant_cls.__name__!r} cannot declare Exclude; "
+            f"declare exclusion constraints on STI root {sti_root.__name__!r}."
         )
     existing_fks = {fk.name for fk in sti_root.__pg_resolved_fks__}
     sti_root.__pg_resolved_fks__ = (
@@ -581,6 +625,12 @@ def _apply_fixed_variant[T](
     kwargs[disc_col] = expected
 
 
+def _validate_col_value(c: ColBase, value: object) -> object:
+    if isinstance(c.type_decorator, _JsonbTypeAdapter) and (value is not None or not c.nullable):
+        return c.type_decorator.validate_value(value)
+    return value
+
+
 def _assign_col_value(
     inst: object,
     cls_name: str,
@@ -599,13 +649,13 @@ def _assign_col_value(
     if name in kwargs and kwargs[name] is not UNSET:
         if c.generated is not None:
             raise ValueError(f"Cannot manually assign generated column {name!r}")
-        object.__setattr__(inst, c.slot_name, kwargs[name])
+        object.__setattr__(inst, c.slot_name, _validate_col_value(c, kwargs[name]))
         return False
     if c.default_factory is not None:
-        object.__setattr__(inst, c.slot_name, c.default_factory())
+        object.__setattr__(inst, c.slot_name, _validate_col_value(c, c.default_factory()))
         return False
     if c.default is not UNSET:
-        object.__setattr__(inst, c.slot_name, c.default)
+        object.__setattr__(inst, c.slot_name, _validate_col_value(c, c.default))
         return False
     if c.identity or c.default_sql is not None or c.generated is not None or c.server_managed:
         object.__setattr__(inst, c.slot_name, None)
@@ -657,8 +707,11 @@ _TABLE_CONSTRAINT_TYPES = (
     Index,
     Check,
     ForeignKey,
+    TemporalForeignKey,
     TemporalUnique,
+    Exclude,
     PartitionBy,
+    ExternalPartition,
     Policy,
 )
 
@@ -674,20 +727,29 @@ def _find_bare_constraint(val: object) -> type | None:
 
 
 def validate_table_class_attrs(cls_name: str, cls_dict: Mapping[str, object]) -> None:
-    """Reject `__indexes__` and bare class-attribute `TableConstraint` declarations."""
+    """Reject `__indexes__`, `__checks__`, and bare class-attribute constraint declarations."""
     if "__indexes__" in cls_dict:
         raise SchemaLintError(
             f"{cls_name}: `__indexes__` is not supported; declare indexes inside "
             "`@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]`."
         )
+    if "__checks__" in cls_dict:
+        raise SchemaLintError(
+            f"{cls_name}: `__checks__` is not supported; declare check constraints inside "
+            "`@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]`."
+        )
     for attr_name, val in cls_dict.items():
-        if attr_name == "__constraints__" or attr_name.startswith("__pg_"):
+        if attr_name in ("__constraints__", "__policies__") or attr_name.startswith("__pg_"):
             continue
         if (bad_type := _find_bare_constraint(val)) is not None:
+            hook = (
+                "`@classmethod def __policies__(cls) -> tuple[pg.Policy, ...]`"
+                if bad_type is Policy
+                else "`@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]`"
+            )
             raise SchemaLintError(
                 f"{cls_name}.{attr_name}: {bad_type.__name__} cannot be assigned as a class "
-                "attribute; return it from "
-                "`@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]`."
+                f"attribute; return it from {hook}."
             )
 
 

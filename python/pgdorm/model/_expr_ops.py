@@ -12,6 +12,7 @@ from pgdorm.model._types import (
     PgValue,
     QueryBuildError,
     WindowFrame,
+    reject_setting_in_expr,
 )
 
 _TS_TYPES = frozenset(
@@ -259,6 +260,7 @@ type OptOp[U] = TypedOperand[U] | ValueExpr[U | None]
 
 
 def _to_rust_arg(item: object) -> RustExpr:
+    reject_setting_in_expr(item)
     if isinstance(item, _ToRustValue):
         return item._to_rust_value()
     # typing-boundary: non-_ToRustValue scalar expression argument is a PgValue

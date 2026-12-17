@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 import pytest
@@ -357,3 +357,20 @@ def test_setting_descriptor_validation_encode_and_current() -> None:
 
     c_enum = pg.compile(pg.select_expr(s_enum.current()))
     assert c_enum.sql == "SELECT cast(current_setting($1, $2) AS INTEGER)"
+
+    # Passing Setting directly into SQL expressions raises a crisp TypeError hinting .current().
+    hint = r"Use setting\.current\(\) inside SQL expressions"
+    raw_setting: Any = s_int
+    for expr_fn in (
+        lambda: Region.region_id == raw_setting,
+        lambda: Region.region_id != raw_setting,
+        lambda: Region.region_id < raw_setting,
+        lambda: (Region.region_id + 1) == raw_setting,
+        lambda: pg.select_expr(raw_setting),
+        lambda: pg.func("coalesce", raw_setting, 0),
+        lambda: pg.lit(raw_setting),
+        lambda: Region.region_id._eq_raw(raw_setting),
+        lambda: Region.name.ts_match(raw_setting),
+    ):
+        with pytest.raises(TypeError, match=hint):
+            expr_fn()

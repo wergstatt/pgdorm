@@ -7,7 +7,7 @@ from pgdorm._pgdorm import (
 )
 from pgdorm.model._auto_ident import auto_ck_ident, auto_fk_ident, auto_pk_ident, auto_uq_ident
 from pgdorm.model._columns import ColBase
-from pgdorm.model._constraints import Check, ForeignKey, Unique
+from pgdorm.model._constraints import Check, ForeignKey, TemporalForeignKey, Unique
 
 
 def _col_table(col: object, fallback: str | None) -> str | None:
@@ -59,7 +59,10 @@ def _match_fk(exc: ForeignKeyViolationError, target: object) -> bool:
     match target:
         case str():
             return cname == target
-        case ForeignKey(local_refs=lrefs, ref_cols=rcols):
+        case (
+            ForeignKey(local_refs=lrefs, ref_cols=rcols)
+            | TemporalForeignKey(local_refs=lrefs, ref_cols=rcols)
+        ):
             tbl = _col_table(lrefs[0], getattr(exc, "table_name", None))
             ref_tbl = _col_table(rcols[0], None)
             return (

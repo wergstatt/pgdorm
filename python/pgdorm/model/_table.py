@@ -14,16 +14,19 @@ from pgdorm.enums import OnCommit, _require_enum
 from pgdorm.model._columns import ColBase, alias_table
 from pgdorm.model._constraints import (
     PLAIN_INHERITANCE,
+    ExternalPartition,
     Generated,
     InheritanceInfo,
     PartitionBy,
+    Policy,
     StiVariantInfo,
     TableConstraint,
 )
 from pgdorm.model._defaults import _FieldSpec
-from pgdorm.model._expr import Expr
+from pgdorm.model._expr import BoolPredicate
 from pgdorm.model._ir_specs import (
     ResolvedCheck,
+    ResolvedExclude,
     ResolvedForeignKey,
     ResolvedIndex,
     ResolvedPolicy,
@@ -40,6 +43,7 @@ from pgdorm.model._pydantic import (
 from pgdorm.model._rules import (
     resolve_constraints,
     resolve_generated,
+    resolve_policies,
     validate_primary_key,
 )
 from pgdorm.model._rules_constraints import validate_unlogged_table
@@ -67,6 +71,7 @@ from pgdorm.model._table_builder import (
 )
 from pgdorm.model._type_table import TypeTable
 from pgdorm.model._types import (
+    Extension,
     PgValue,
     SchemaLintError,
     TypeFormLike,
@@ -109,11 +114,14 @@ class Table(metaclass=TableMeta):
     __pg_resolved_uniques__: ClassVar[tuple[ResolvedUnique, ...]] = ()
     __pg_resolved_indexes__: ClassVar[tuple[ResolvedIndex, ...]] = ()
     __pg_resolved_temporal__: ClassVar[tuple[ResolvedTemporal, ...]] = ()
+    __pg_resolved_excludes__: ClassVar[tuple[ResolvedExclude, ...]] = ()
     __pg_resolved_checks__: ClassVar[list[ResolvedCheck]] = []
     __pg_resolved_policies__: ClassVar[tuple[ResolvedPolicy, ...]] = ()
     __pg_rls_enabled__: ClassVar[bool] = False
     __pg_rls_forced__: ClassVar[bool] = False
     __pg_partition_by__: ClassVar[PartitionBy | None] = None
+    __pg_external_partition__: ClassVar[ExternalPartition | None] = None
+    __pg_extensions__: ClassVar[tuple[Extension, ...]] = ()
     __pg_unlogged__: ClassVar[bool] = False
     __pg_comment__: ClassVar[str | None] = None
 
@@ -122,11 +130,15 @@ class Table(metaclass=TableMeta):
         return ()
 
     @classmethod
+    def __policies__(cls) -> tuple[Policy, ...]:
+        return ()
+
+    @classmethod
     def __generated__(cls) -> tuple[Generated, ...]:
         return ()
 
     @classmethod
-    def __default_filter__(cls) -> Expr[bool] | None:
+    def __default_filter__(cls) -> BoolPredicate | None:
         return None
 
     @classmethod
@@ -144,6 +156,8 @@ class Table(metaclass=TableMeta):
         )
         cls.__pg_is_type_table__, cls.__pg_type_enum__, cls.__pg_type_seeds__ = False, None, ()
         cls.__pg_partition_by__, cls.__pg_pk_order__ = None, ()
+        cls.__pg_external_partition__, cls.__pg_extensions__ = None, ()
+        cls.__pg_resolved_excludes__ = ()
         cls.__pg_preserved_constraints__ = tuple(preserved_constraints)
         cls.__pg_inheritance__ = PLAIN_INHERITANCE
         cls.__pg_variants__ = {}
@@ -265,6 +279,7 @@ class Table(metaclass=TableMeta):
             sti_root.__pg_variant_required_cols__[validated_variant] = tuple(own_var_req)
         resolve_generated(cls, columns)
         resolve_constraints(cls, columns, order)
+        resolve_policies(cls, cls.__mro__, Table, rls=rls)
         configure_table_rls(
             cls,
             cls.__mro__,
@@ -337,16 +352,52 @@ type AnyTable = type[Table | TypeTable]
 EXTENSION_SCHEMA = "public"
 
 
-def required_extensions(tables: Iterable[AnyTable]) -> tuple[str, ...]:
-    """Extensions `tables` need (`btree_gist` for temporal keys, `pg_trgm` for trigram ops)."""
-    exts: list[str] = []
+def _table_needs_btree_gist(tbl: AnyTable) -> bool:
+    types = {name: col.pg_type.lower() for name, col in tbl.__pg_columns__.items()}
+    if any(
+        not types[c].endswith("range") for tc in tbl.__pg_resolved_temporal__ for c in tc.columns
+    ):
+        return True
+    if any(
+        not types[c].endswith("range")
+        for fk in tbl.__pg_resolved_fks__
+        if fk.period
+        for c in fk.columns[:-1]
+    ):
+        return True
+    return any(
+        op == "=" and not types[c].endswith("range")
+        for ex in tbl.__pg_resolved_excludes__
+        if str(ex.using).lower() == "gist"
+        for c, op in ex.elements
+    )
+
+
+def _add_required_ext(by_name: dict[str, Extension], ext: Extension) -> None:
+    prev = by_name.get(ext.name)
+    if prev is None:
+        by_name[ext.name] = ext
+    elif prev != ext:
+        raise SchemaLintError(
+            f"Conflicting pg.Extension definitions for {ext.name!r} across tables."
+        )
+
+
+def required_extension_specs(tables: Iterable[AnyTable]) -> tuple[Extension, ...]:
+    """Full `Extension` specs required by `tables` (auto-detected + declared extensions)."""
+    by_name: dict[str, Extension] = {}
     for tbl in tables:
-        if (temporals := tbl.__pg_resolved_temporal__) and "btree_gist" not in exts:
-            types = {c.name: c.pg_type for c in tbl._to_ir_spec().columns}
-            if any(not types[c].lower().endswith("range") for tc in temporals for c in tc.columns):
-                exts.append("btree_gist")
-        if "pg_trgm" not in exts and any(
+        if _table_needs_btree_gist(tbl) and "btree_gist" not in by_name:
+            _add_required_ext(by_name, Extension("btree_gist"))
+        if "pg_trgm" not in by_name and any(
             idx.opclass in ("gin_trgm_ops", "gist_trgm_ops") for idx in tbl.__pg_resolved_indexes__
         ):
-            exts.append("pg_trgm")
-    return tuple(exts)
+            _add_required_ext(by_name, Extension("pg_trgm"))
+        for ext in tbl.__pg_extensions__:
+            _add_required_ext(by_name, ext)
+    return tuple(by_name.values())
+
+
+def required_extensions(tables: Iterable[AnyTable]) -> tuple[str, ...]:
+    """Extension names `tables` need (`btree_gist`, `pg_trgm`, and extension-attached features)."""
+    return tuple(ext.name for ext in required_extension_specs(tables))

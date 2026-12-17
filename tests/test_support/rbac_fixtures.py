@@ -26,20 +26,57 @@ class Workspace(pg.Table, schema="workspace", rls=True):
     workspace_id: pg.Col[int] = pg.pk()
     slug: pg.Col[str] = pg.col(unique=True)
 
+    @classmethod
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
+        return (
+            pg.Policy(
+                "workspace_tenant_access",
+                using=cls.workspace_id == CURRENT_TENANT.current(),
+            ),
+        )
+
 
 class WorkspaceUnforced(pg.Table, schema="workspace", rls=True, force_rls=False):
     workspace_unforced_id: pg.Col[int] = pg.pk()
     slug: pg.Col[str] = pg.col()
+
+    @classmethod
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
+        return (
+            pg.Policy(
+                "workspace_unforced_read",
+                cmd=pg.PolicyCmd.SELECT,
+                using=pg.lit(True),
+            ),
+        )
 
 
 class WorkspaceInherited(TenantRlsBase):
     workspace_inherited_id: pg.Col[int] = pg.pk()
     label: pg.Col[str] = pg.col()
 
+    @classmethod
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
+        return (
+            pg.Policy(
+                "workspace_inherited_tenant",
+                using=cls.tenant_id == CURRENT_TENANT.current(),
+            ),
+        )
+
 
 class WorkspaceInheritedUnforced(RelaxedRlsBase):
     workspace_inherited_unforced_id: pg.Col[int] = pg.pk()
     label: pg.Col[str] = pg.col()
+
+    @classmethod
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
+        return (
+            pg.Policy(
+                "workspace_inherited_unforced_tenant",
+                using=cls.tenant_id == CURRENT_TENANT.current(),
+            ),
+        )
 
 
 class WorkspaceOptOut(TenantRlsBase, rls=False):
@@ -82,7 +119,7 @@ class Document(pg.Table, schema="workspace"):
     title: pg.Col[str] = pg.col()
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
         return (
             pg.Policy(
                 "workspace_select",
@@ -125,7 +162,7 @@ class DocumentUnforced(pg.Table, schema="workspace", force_rls=False):
     is_public: pg.Col[bool] = pg.col(default=False)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
         return (pg.Policy("public_read", cmd=pg.PolicyCmd.SELECT, using=cls.is_public),)
 
 
@@ -134,7 +171,7 @@ class DocumentTemporalAccess(pg.Table, schema="workspace"):
     workspace_id: pg.Col[int] = pg.fk(Workspace, on_delete=pg.enums.OnDelete.CASCADE)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
         return (
             pg.Policy(
                 "temporal_member_read",
@@ -154,7 +191,7 @@ class DocumentCompositeUniqueAccess(pg.Table, schema="workspace"):
     tag_name: pg.Col[str] = pg.col()
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
         return (
             pg.Policy(
                 "unique_role_tag_read",
@@ -174,7 +211,7 @@ class DocumentSeqScanOptOut(pg.Table, schema="workspace"):
     badge_code: pg.Col[str] = pg.col()
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
         return (
             pg.Policy(
                 "badge_lookup_read",
@@ -195,7 +232,7 @@ class DocumentJoinedSubqueryOptOut(pg.Table, schema="workspace"):
     badge_code: pg.Col[str] = pg.col()
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
         return (
             pg.Policy(
                 "joined_lookup_read",
@@ -217,7 +254,7 @@ class DocumentNestedSubqueryOptOut(pg.Table, schema="workspace"):
     badge_code: pg.Col[str] = pg.col()
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
         inner = (
             pg.select(Member)
             .columns(Member.member_id)
@@ -247,7 +284,7 @@ class DocumentUnindexedSubquery(pg.Table, schema="workspace"):
     badge_code: pg.Col[str] = pg.col()
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
         return (
             pg.Policy(
                 "unindexed_badge_read",
@@ -267,7 +304,7 @@ class DocumentExprIndexOnly(pg.Table, schema="workspace"):
     email: pg.Col[str] = pg.col()
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
         return (
             pg.Policy(
                 "expr_index_read",
@@ -287,7 +324,7 @@ class DocumentUncorrelatedSubquery(pg.Table, schema="workspace"):
     badge_code: pg.Col[str] = pg.col()
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
         return (
             pg.Policy(
                 "uncorrelated_badge_read",
@@ -306,7 +343,7 @@ class DocumentUndeclaredRole(pg.Table, schema="workspace"):
     is_public: pg.Col[bool] = pg.col(default=False)
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
         return (
             pg.Policy(
                 "ghost_read",

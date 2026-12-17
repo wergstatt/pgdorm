@@ -9,10 +9,11 @@ from pgdorm.model._auto_ident import auto_pk_ident, auto_uq_ident
 from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
     Check,
+    IndexAccessMethod,
     IndexColArg,
     _IndexOrder,
 )
-from pgdorm.model._expr import Expr, ExprBase
+from pgdorm.model._expr import BoolPredicate, ExprBase, coerce_bool_predicate
 from pgdorm.model._expr_ops import OrderSpec
 from pgdorm.model._ir_specs import ResolvedIndex
 from pgdorm.model._rules_constraints import _expr_slug
@@ -36,8 +37,14 @@ def _resolve_table_cols(table: AnyTable, cols: Sequence[ColBase]) -> tuple[str, 
     return tuple(names)
 
 
-def _match_check_constraint(table: AnyTable, check: Check | Expr[bool]) -> str:
-    expr_sql = check.expr_sql if isinstance(check, Check) else check._rust.to_ddl_sql()
+def _match_check_constraint(table: AnyTable, check: Check | BoolPredicate) -> str:
+    expr_sql = (
+        check.expr_sql
+        if isinstance(check, Check)
+        else coerce_bool_predicate(
+            check, context="pg.constraint_name(..., check=...)"
+        )._rust.to_ddl_sql()
+    )
     for chk in table.__pg_resolved_checks__:
         if chk.expr_sql == expr_sql and chk.name is not None:
             return chk.name
@@ -77,7 +84,7 @@ def constraint_name(
     table: AnyTable,
     *cols: ColBase,
     kind: ConstraintKindArg | None = None,
-    check: Check | Expr[bool] | None = None,
+    check: Check | BoolPredicate | None = None,
 ) -> str:
     """Return the resolved PostgreSQL constraint name on `table`."""
     if check is not None:
@@ -131,13 +138,21 @@ def index_name(
     *cols: IndexColArg,
     unique: bool | None = None,
     partial: bool | None = None,
-    where: Expr[bool] | None = None,
-    using: IndexMethod | None = None,
+    where: BoolPredicate | None = None,
+    using: IndexMethod | IndexAccessMethod | None = None,
 ) -> str:
     """Return the resolved PostgreSQL index name on `table` (explicit or auto-FK)."""
-    _require_opt_enum(using, IndexMethod, param="using")
+    using_cmp: IndexMethod | str | None
+    if isinstance(using, IndexAccessMethod):
+        using_cmp = using.name
+    else:
+        using_cmp = _require_opt_enum(using, IndexMethod, param="using")
     col_names = tuple(_index_arg_name(table, c) for c in cols)
-    where_sql = where._rust.to_ddl_sql() if where is not None else None
+    where_sql = (
+        coerce_bool_predicate(where, context="pg.index_name(..., where=...)")._rust.to_ddl_sql()
+        if where is not None
+        else None
+    )
     matches = [
         idx
         for idx in _all_table_indexes(table)
@@ -145,7 +160,7 @@ def index_name(
         and (unique is None or idx.unique is unique)
         and (partial is None or (idx.where_sql is not None) is partial)
         and (where_sql is None or idx.where_sql == where_sql)
-        and (using is None or idx.using is using)
+        and (using_cmp is None or idx.using == using_cmp)
     ]
     if not matches:
         raise LookupError(f"No matching index on {table.__name__} for columns {col_names!r}")

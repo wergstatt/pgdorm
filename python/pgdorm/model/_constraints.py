@@ -1,4 +1,6 @@
-from collections.abc import Sequence
+import math
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 
@@ -16,16 +18,97 @@ from pgdorm.model._defaults import (
     DiscriminatorSpec,
     validate_fk_deferrable,
 )
-from pgdorm.model._expr import Expr, ExprBase
+from pgdorm.model._expr import BoolPredicate, ExprBase, coerce_bool_predicate
 from pgdorm.model._expr_ops import OrderSpec, ValueExpr
 from pgdorm.model._ir_specs import (
     PartitionBy,
     PolicySubqueryCheck,
 )
 from pgdorm.model._rbac import Role, validate_identifier, validate_role_name
-from pgdorm.model._types import PgValue, SchemaLintError, validate_qual_ident
+from pgdorm.model._types import (
+    Extension,
+    IndexAccessMethod,
+    InfixOpBase,
+    PgValue,
+    SchemaLintError,
+    validate_pg_operator,
+    validate_qual_ident,
+)
 
 type ColRefArg = ColBase
+type StorageParamValue = bool | int | float | str
+
+_STORAGE_KEY_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
+_STORAGE_NUM_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
+_STORAGE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_STORAGE_BOOL_WORDS = frozenset({"true", "false", "on", "off"})
+_PG_MAX_IDENT_BYTES = 63
+
+
+def _is_valid_single_quoted_sql(raw: str) -> bool:
+    if len(raw) < 2 or not (raw.startswith("'") and raw.endswith("'")):
+        return False
+    return "'" not in raw[1:-1].replace("''", "")
+
+
+def _format_storage_str(key: str, raw: str) -> str:
+    if not raw or "\0" in raw:
+        raise SchemaLintError(f"Invalid index storage parameter {key!r} value: {raw!r}")
+    if (
+        raw.lower() in _STORAGE_BOOL_WORDS
+        or _STORAGE_NUM_RE.fullmatch(raw)
+        or _is_valid_single_quoted_sql(raw)
+        or _STORAGE_IDENT_RE.fullmatch(raw)
+    ):
+        return raw
+    raise SchemaLintError(f"Invalid index storage parameter {key!r} value: {raw!r}")
+
+
+def _format_storage_val(key: str, val: object) -> str:
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if isinstance(val, int):
+        return str(val)
+    if isinstance(val, float):
+        if not math.isfinite(val):
+            raise ValueError(
+                f"Index storage parameter {key!r} requires a finite float, got {val!r}"
+            )
+        return repr(val)
+    if isinstance(val, str):
+        return _format_storage_str(key, val)
+    raise TypeError(
+        f"Index storage parameter {key!r} value must be bool | int | float | str, "
+        f"got {type(val).__name__}"
+    )
+
+
+def _normalize_storage_params(
+    with_: Mapping[str, StorageParamValue] | None,
+) -> tuple[tuple[str, str], ...]:
+    if with_ is None:
+        return ()
+    if not isinstance(with_, Mapping):
+        raise TypeError(f"pg.Index(..., with_=...) expects a Mapping, got {type(with_).__name__}")
+    out: list[tuple[str, str]] = []
+    for key, val in with_.items():
+        if not isinstance(key, str):
+            raise TypeError(f"Index storage parameter key must be str, got {type(key).__name__}")
+        if not _STORAGE_KEY_RE.fullmatch(key) or len(key.encode("utf-8")) > _PG_MAX_IDENT_BYTES:
+            raise SchemaLintError(
+                f"Invalid index storage parameter key {key!r}; expected lowercase identifier "
+                "matching `^[a-z_][a-z0-9_]*$` up to 63 bytes."
+            )
+        out.append((key, _format_storage_val(key, val)))
+    return tuple(out)
+
+
+def _validate_index_using(
+    using: IndexMethod | IndexAccessMethod,
+) -> IndexMethod | IndexAccessMethod:
+    if isinstance(using, IndexAccessMethod):
+        return using
+    return _require_enum(using, IndexMethod, param="using")
 
 
 def _set_attrs(obj: object, **attrs: object) -> None:
@@ -54,14 +137,15 @@ def canonical_index_order(*, desc: bool, nulls_first: bool, nulls_last: bool) ->
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Index:
-    """Declarative table-level index (B-tree/GIN/GiST/BRIN/Hash, expressions, opclass, `where=`)."""
+    """Declarative table-level index (B-tree/GIN/GiST/BRIN/Hash/custom AM, opclass, `with_`)."""
 
     col_refs: tuple[IndexColArg, ...]
     unique: bool = False
     nulls: UniqueNulls | None = None
     where_sql: str | None = None
-    using: IndexMethod = IndexMethod.BTREE
+    using: IndexMethod | IndexAccessMethod = IndexMethod.BTREE
     opclass: str | None = None
+    storage_params: tuple[tuple[str, str], ...] = ()
 
     def __init__(
         self,
@@ -69,30 +153,27 @@ class Index:
         *rest: IndexColArg,
         unique: bool = False,
         nulls: UniqueNulls | None = None,
-        where: Expr[bool] | None = None,
-        using: IndexMethod = IndexMethod.BTREE,
+        where: BoolPredicate | None = None,
+        using: IndexMethod | IndexAccessMethod = IndexMethod.BTREE,
         opclass: str | None = None,
+        with_: Mapping[str, StorageParamValue] | None = None,
     ) -> None:
         _require_opt_enum(nulls, UniqueNulls, param="nulls")
-        _require_enum(using, IndexMethod, param="using")
-        match where:
-            case None:
-                where_sql: str | None = None
-            case ExprBase():
-                where_sql = where._rust.to_ddl_sql()
-            case _:
-                raise TypeError(
-                    "pg.Index(..., where=...) expects a typed pg.Expr[bool], "
-                    f"got {type(where).__name__}."
-                )
+        validated_using = _validate_index_using(using)
+        where_sql = (
+            coerce_bool_predicate(where, context="pg.Index(..., where=...)")._rust.to_ddl_sql()
+            if where is not None
+            else None
+        )
         _set_attrs(
             self,
             col_refs=(first, *rest),
             unique=unique,
             nulls=nulls,
             where_sql=where_sql,
-            using=using,
+            using=validated_using,
             opclass=validate_qual_ident("opclass", opclass) if opclass is not None else None,
+            storage_params=_normalize_storage_params(with_),
         )
 
     @staticmethod
@@ -109,14 +190,9 @@ class Check:
     expr_sql: str
     enforced: bool = True
 
-    def __init__(self, predicate: Expr[bool], *, enforced: bool = True) -> None:
-        if not isinstance(predicate, ExprBase):
-            raise TypeError(
-                f"pg.Check(...) expects a typed pg.Expr[bool] predicate, got "
-                f"{type(predicate).__name__}. Use `@classmethod def __constraints__(cls)` with "
-                "column expressions such as `pg.Check(cls.retries >= 0)`."
-            )
-        object.__setattr__(self, "expr_sql", predicate._rust.to_ddl_sql())
+    def __init__(self, predicate: BoolPredicate, *, enforced: bool = True) -> None:
+        expr = coerce_bool_predicate(predicate, context="pg.Check(...)")
+        object.__setattr__(self, "expr_sql", expr._rust.to_ddl_sql())
         object.__setattr__(self, "enforced", enforced)
 
 
@@ -187,6 +263,137 @@ class ForeignKey:
             deferrable=deferrable,
             initially_deferred=initially_deferred,
             enforced=enforced,
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TemporalForeignKey:
+    """PostgreSQL 18 `FOREIGN KEY (k..., PERIOD range_col) REFERENCES ... (k..., PERIOD r)`."""
+
+    local_refs: tuple[ColRefArg, ...]
+    ref_cols: tuple[ColRefArg, ...]
+    on_delete: OnDelete | SetNull
+    auto_index: bool = True
+    deferrable: bool = False
+    initially_deferred: bool = False
+    enforced: bool = True
+
+    def __init__(
+        self,
+        local_refs: tuple[ColRefArg, ...],
+        ref_cols: tuple[ColRefArg, ...],
+        *,
+        on_delete: OnDelete | SetNull,
+        auto_index: bool = True,
+        deferrable: bool = False,
+        initially_deferred: bool = False,
+        enforced: bool = True,
+    ) -> None:
+        if not isinstance(on_delete, SetNull):
+            _require_enum(on_delete, OnDelete, param="on_delete")
+        validate_fk_deferrable(None, deferrable=deferrable, initially_deferred=initially_deferred)
+        if len(local_refs) < 2 or len(ref_cols) < 2:
+            raise SchemaLintError(
+                "TemporalForeignKey requires at least two columns on both local and referenced "
+                "sides (one or more key columns plus a trailing range column for PERIOD)."
+            )
+        _set_attrs(
+            self,
+            local_refs=local_refs,
+            ref_cols=ref_cols,
+            on_delete=on_delete,
+            auto_index=auto_index,
+            deferrable=deferrable,
+            initially_deferred=initially_deferred,
+            enforced=enforced,
+        )
+
+
+def _normalize_exclude_element(
+    item: tuple[ColRefArg, str | InfixOpBase],
+) -> tuple[ColRefArg, str, Extension | None]:
+    if not isinstance(item, tuple) or len(item) != 2:
+        raise TypeError(
+            f"pg.Exclude(...) elements must be (Col, operator) 2-tuples, got {type(item).__name__}"
+        )
+    col_ref, raw_op = item
+    if isinstance(raw_op, InfixOpBase):
+        return col_ref, raw_op.symbol, raw_op.extension
+    if isinstance(raw_op, str):
+        return col_ref, validate_pg_operator(raw_op), None
+    raise TypeError(
+        f"pg.Exclude(...) operator must be str or pg.InfixOp, got {type(raw_op).__name__}"
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ExternalPartition:
+    """Declarative extension-managed partitioning (e.g. TimescaleDB hypertables)."""
+
+    extension: Extension
+    columns: tuple[str, ...]
+
+    def __init__(self, extension: Extension, *cols: str | ColBase) -> None:
+        if not isinstance(extension, Extension):
+            raise TypeError(
+                f"pg.ExternalPartition(extension, ...) expects a pg.Extension, "
+                f"got {type(extension).__name__}"
+            )
+        if not cols:
+            raise SchemaLintError("pg.ExternalPartition(...) requires at least one column.")
+        names: list[str] = []
+        for item in cols:
+            if isinstance(item, ColBase):
+                names.append(item.name)
+            elif isinstance(item, str) and item.strip():
+                names.append(item)
+            else:
+                raise TypeError(
+                    "pg.ExternalPartition(...) columns must be Col descriptors or non-empty str, "
+                    f"got {type(item).__name__}"
+                )
+        object.__setattr__(self, "extension", extension)
+        object.__setattr__(self, "columns", tuple(names))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Exclude:
+    """Declarative PostgreSQL `EXCLUDE USING <method> (col WITH op, ...) [WHERE (...)]`."""
+
+    elements: tuple[tuple[ColRefArg, str], ...]
+    using: IndexMethod | IndexAccessMethod = IndexMethod.GIST
+    where_sql: str | None = None
+    op_extensions: tuple[Extension, ...] = ()
+
+    def __init__(
+        self,
+        *elements: tuple[ColRefArg, str | InfixOpBase],
+        using: IndexMethod | IndexAccessMethod = IndexMethod.GIST,
+        where: BoolPredicate | None = None,
+    ) -> None:
+        if not elements:
+            raise SchemaLintError(
+                "pg.Exclude(...) requires at least one (column, operator) element."
+            )
+        validated_using = _validate_index_using(using)
+        parsed: list[tuple[ColRefArg, str]] = []
+        op_exts: list[Extension] = []
+        for elem in elements:
+            col_ref, op_sym, ext = _normalize_exclude_element(elem)
+            parsed.append((col_ref, op_sym))
+            if ext is not None and ext not in op_exts:
+                op_exts.append(ext)
+        where_sql = (
+            coerce_bool_predicate(where, context="pg.Exclude(..., where=...)")._rust.to_ddl_sql()
+            if where is not None
+            else None
+        )
+        _set_attrs(
+            self,
+            elements=tuple(parsed),
+            using=validated_using,
+            where_sql=where_sql,
+            op_extensions=tuple(op_exts),
         )
 
 
@@ -288,29 +495,16 @@ def _extract_policy_subqueries(expr: ExprBase) -> tuple[PolicySubqueryCheck, ...
 
 
 def _compile_policy_predicate(
-    expr: Expr[bool] | Col[bool] | None, *, label: str
+    expr: BoolPredicate | None, *, label: str
 ) -> tuple[str | None, tuple[PolicySubqueryCheck, ...]]:
-    match expr:
-        case None:
-            return None, ()
-        case ColBase():
-            if expr.pg_type != "bool":
-                raise TypeError(
-                    f"pg.Policy(..., {label}=...) expects a boolean Col[bool] or Expr[bool], "
-                    f"got Col with PG type {expr.pg_type!r}."
-                )
-            return expr._rust_col().to_policy_sql(), ()
-        case ExprBase():
-            try:
-                sql = expr._rust.to_policy_sql()
-            except ValueError as exc:
-                raise SchemaLintError(str(exc)) from exc
-            return sql, _extract_policy_subqueries(expr)
-        case _:
-            raise TypeError(
-                f"pg.Policy(..., {label}=...) expects a typed pg.Expr[bool] or pg.Col[bool], "
-                f"got {type(expr).__name__}."
-            )
+    if expr is None:
+        return None, ()
+    coerced = coerce_bool_predicate(expr, context=f"pg.Policy(..., {label}=...)")
+    try:
+        sql = coerced._rust.to_policy_sql()
+    except ValueError as exc:
+        raise SchemaLintError(str(exc)) from exc
+    return sql, _extract_policy_subqueries(coerced)
 
 
 def _validate_policy_clauses(
@@ -332,7 +526,7 @@ def _validate_policy_clauses(
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Policy:
-    """Declarative Row-Level Security policy declared inside `Table.__constraints__(cls)`."""
+    """Declarative Row-Level Security policy declared inside `Table.__policies__(cls)`."""
 
     name: str
     cmd: PolicyCmd = PolicyCmd.ALL
@@ -349,8 +543,8 @@ class Policy:
         cmd: PolicyCmd = PolicyCmd.ALL,
         permissive: bool = True,
         roles: Sequence[Role | str] = (),
-        using: Expr[bool] | Col[bool] | None = None,
-        with_check: Expr[bool] | Col[bool] | None = None,
+        using: BoolPredicate | None = None,
+        with_check: BoolPredicate | None = None,
     ) -> None:
         if not isinstance(name, str):
             raise TypeError(f"pg.Policy name must be a str, got {type(name).__name__}.")
@@ -376,7 +570,17 @@ class Policy:
         )
 
 
-type TableConstraint = Unique | Index | Check | ForeignKey | TemporalUnique | PartitionBy | Policy
+type TableConstraint = (
+    Unique
+    | Index
+    | Check
+    | ForeignKey
+    | TemporalForeignKey
+    | TemporalUnique
+    | Exclude
+    | PartitionBy
+    | ExternalPartition
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

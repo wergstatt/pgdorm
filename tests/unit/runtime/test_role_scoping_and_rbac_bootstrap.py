@@ -251,7 +251,7 @@ def test_rbac_bootstrap_role_extraction_and_ddl_planning() -> None:
     )
 
     policy_sqls = [d.sql for d in plan.policy_ddls]
-    assert len(policy_sqls) == 5
+    assert len(policy_sqls) == 7
     assert any(
         sql.startswith("CREATE POLICY workspace_select ON workspace.document FOR SELECT")
         for sql in policy_sqls

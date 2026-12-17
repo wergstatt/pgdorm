@@ -144,6 +144,7 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("ResolvedForeignKey", "_ForeignKeyIrSpecProto"),
         ("ResolvedUnique", "_UniqueIrSpecProto"),
         ("ResolvedIndex", "_IndexIrSpecProto"),
+        ("ResolvedExclude", "_ExcludeIrSpecProto"),
         ("ResolvedTemporal", "_TemporalIrSpecProto"),
         ("ResolvedCheck", "_CheckIrSpecProto"),
         ("PartitionBy", "_PartitionByProto"),
