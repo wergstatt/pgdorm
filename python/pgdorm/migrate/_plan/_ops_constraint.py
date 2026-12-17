@@ -6,6 +6,7 @@ from pgdorm.enums import _require_enum
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
     CreateIndexDdlSpec,
+    ExcludeSnapshot,
     FkSnapshot,
     HazardLevel,
     LockMode,
@@ -53,6 +54,7 @@ class AddForeignKey(_TableOp):
         fk, rs = self.fk, self.fk.ref_schema or eff
         return frozenset(
             {
+                dep("extensions", "", ""),
                 dep("table", eff, bare),
                 dep("table", rs, fk.ref_table),
                 dep_absent("constraint", eff, bare, fk.name),
@@ -267,6 +269,13 @@ class AddTemporalConstraint(_TableOp):
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.temporal.name, self._table_str())
 
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        eff, bare = split_table(self._table_str(), schema)
+        tc = self.temporal
+        return frozenset({dep("unique", eff, bare, uq_cols_key((*tc.columns, tc.range_column)))})
+
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
@@ -274,6 +283,7 @@ class AddTemporalConstraint(_TableOp):
         tc = self.temporal
         return frozenset(
             {
+                dep("extensions", "", ""),
                 dep("table", eff, bare),
                 dep_absent("constraint", eff, bare, tc.name),
                 *(dep("col", eff, bare, c) for c in (*tc.columns, tc.range_column)),
@@ -287,6 +297,44 @@ class AddTemporalConstraint(_TableOp):
             eff, bare, tc.name, list(tc.columns), tc.range_column, tc.is_primary_key
         )
         return (self._step(ddl, f"Add temporal constraint {tc.name} on {bare}", retry=True),)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AddExclude(_TableOp):
+    op_kind: ClassVar[str] = "add_exclude"
+    table: TableRef
+    exclude: ExcludeSnapshot
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        return ident_len_hazards(self.exclude.name, self._table_str())
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        tname = self._table_str()
+        eff, bare = split_table(tname, schema)
+        ex = self.exclude
+        req: set[OperationDependency] = {
+            dep("extensions", "", ""),
+            dep("table", eff, bare),
+            dep_absent("constraint", eff, bare, ex.name),
+            *(dep("col", eff, bare, col) for col, _ in ex.elements),
+        }
+        if ex.where_sql is not None:
+            known = known_cols_by_table.get(tname) or known_cols_by_table.get(bare, set())
+            req.update(
+                dep("col", eff, bare, c) for c in expr_referenced_columns(ex.where_sql, known)
+            )
+        return frozenset(req)
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        ex = self.exclude
+        validate_sql_fragment(ex.where_sql, label=f"EXCLUDE {ex.name!r}")
+        eff, bare = split_table(self._table_str(), ctx.schema)
+        ddl = RustCompiledDdl.add_exclude(
+            eff, bare, ex.name, ex.using, list(ex.elements), where_sql=ex.where_sql
+        )
+        return (self._step(ddl, f"Add EXCLUDE constraint {ex.name} on {bare}", retry=True),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -339,6 +387,9 @@ class DropConstraint(_TableOp):
         for uq in tbl.unique_constraints:
             if uq.name == self.name:
                 out.update(dep_absent("col_dep", eff, bare, c) for c in uq.columns)
+        for ex in tbl.excludes:
+            if ex.name == self.name:
+                out.update(dep_absent("col_dep", eff, bare, col) for col, _ in ex.elements)
         if self._is_pk_name(tbl.primary_key_name):
             out.add(dep_absent("pk", eff, bare))
         return frozenset(out)

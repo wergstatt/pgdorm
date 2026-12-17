@@ -21,7 +21,7 @@ from pgdorm.migrate._catalog._ext_filter import (
     validate_external_fks,
 )
 from pgdorm.migrate._catalog._from_pg import introspect_schema, introspect_schemas
-from pgdorm.migrate._catalog._from_tables import snapshot_from_tables
+from pgdorm.migrate._catalog._from_tables import merge_extension_specs, snapshot_from_tables
 from pgdorm.migrate._catalog._models import (
     CHAR_LEN_RE,
     NUMERIC_PREC_RE,
@@ -34,6 +34,7 @@ from pgdorm.migrate._catalog._models import (
     CreatePolicyDdlSpec,
     DdlCheckSpec,
     DdlColSpec,
+    ExcludeSnapshot,
     FkSnapshot,
     GrantSnapshot,
     HazardLevel,
@@ -78,7 +79,13 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgRoles,
     PgType,
 )
-from pgdorm.migrate._catalog._pooler import as_int, catalog_pipeline, pooler_search_path
+from pgdorm.migrate._catalog._pooler import (
+    as_int,
+    catalog_pipeline,
+    parse_exclude_condef,
+    parse_reloptions,
+    pooler_search_path,
+)
 from pgdorm.migrate._catalog._snapshot import (
     DdlAction,
     DriftError,
@@ -91,6 +98,7 @@ from pgdorm.migrate._catalog._snapshot import (
     QueryAction,
     SchemaSnapshot,
     UnsafeMigrationError,
+    normalize_storage_param_value,
 )
 
 __all__ = [
@@ -111,6 +119,7 @@ __all__ = [
     "DriftError",
     "DriftItem",
     "DriftReport",
+    "ExcludeSnapshot",
     "FkSnapshot",
     "GrantSnapshot",
     "HazardLevel",
@@ -168,10 +177,14 @@ __all__ = [
     "format_fk_closure_error",
     "introspect_schema",
     "introspect_schemas",
+    "merge_extension_specs",
     "normalize_managed_schemas",
     "normalize_pg_type",
     "normalize_sql_expr",
     "normalize_sql_sig",
+    "normalize_storage_param_value",
+    "parse_exclude_condef",
+    "parse_reloptions",
     "pooler_search_path",
     "snapshot_from_tables",
     "validate_external_fks",

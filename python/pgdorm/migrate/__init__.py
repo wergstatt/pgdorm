@@ -7,6 +7,7 @@ from pgdorm.migrate._catalog import (
     DriftError,
     DriftItem,
     DriftReport,
+    ExcludeSnapshot,
     FkSnapshot,
     GrantSnapshot,
     HazardLevel,
@@ -56,6 +57,7 @@ from pgdorm.migrate._exec import (
 from pgdorm.migrate._plan import (
     AddCheck,
     AddColumn,
+    AddExclude,
     AddForeignKey,
     AddPrimaryKey,
     AddTemporalConstraint,
@@ -117,7 +119,7 @@ from pgdorm.model import PartitionBounds
 
 # fmt: off
 __all__ = [
-    "AddCheck", "AddColumn", "AddForeignKey",
+    "AddCheck", "AddColumn", "AddExclude", "AddForeignKey",
     "AddPrimaryKey", "AddTemporalConstraint", "AddUnique",
     "AlterColumnExpression",
     "AlterColumnType", "AlterConstraintEnforced", "AlterDefaultPrivileges", "AnalyzeTable",
@@ -127,7 +129,7 @@ __all__ = [
     "DisableRls", "DriftError", "DriftItem", "DriftReport", "DropColumn", "DropColumnDefault",
     "DropConstraint", "DropIndex",
     "DropNotNull", "DropPolicy", "DropSchema", "DropTable",
-    "EnableRls",
+    "EnableRls", "ExcludeSnapshot",
     "FkSnapshot",
     "ForceRls",
     "GrantRole", "GrantSchema", "GrantSchemaSequences", "GrantSnapshot", "GrantTable",

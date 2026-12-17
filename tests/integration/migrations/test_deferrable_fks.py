@@ -77,7 +77,7 @@ async def test_deferrable_fk_introspect_and_upgrade_roundtrip(pg_db: TestDB) -> 
     assert len(ops_up) >= 2
     m_up = Migration(version="20261203_aaaaaa", title="defer_fk", ops=ops_up)
     await upgrade_schema(
-        pg_db, [m_up], schema=schema, allow_breaking=True, policy=MigrationPolicy(online=True)
+        pg_db, [m_up], schema=schema, policy=MigrationPolicy(online=True, allow_breaking=True)
     )
 
     live_v2 = await introspect_schema(pg_db, schema=schema)
@@ -94,8 +94,7 @@ async def test_deferrable_fk_introspect_and_upgrade_roundtrip(pg_db: TestDB) -> 
         pg_db,
         [m_up, m_down],
         schema=schema,
-        allow_breaking=True,
-        policy=MigrationPolicy(online=True),
+        policy=MigrationPolicy(online=True, allow_breaking=True),
     )
     live_v3 = await introspect_schema(pg_db, schema=schema)
     fk_v3 = live_v3.tables["dormitory"].foreign_keys[0]

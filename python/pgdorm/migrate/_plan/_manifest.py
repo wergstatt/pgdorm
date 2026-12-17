@@ -12,6 +12,7 @@ from uuid import UUID
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
     ColumnSnapshot,
+    ExcludeSnapshot,
     FkSnapshot,
     GrantSnapshot,
     HazardLevel,
@@ -175,6 +176,7 @@ _SNAPSHOT_TYPES = (
     TableSnapshot,
     ColumnSnapshot,
     TemporalSnapshot,
+    ExcludeSnapshot,
     FkSnapshot,
     CheckSnapshot,
     UniqueSnapshot,

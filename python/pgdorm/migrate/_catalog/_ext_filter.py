@@ -21,6 +21,7 @@ from pgdorm.migrate._catalog._pooler import (
     catalog_pipeline,
     decode_indoptions,
     parse_indexdef_keys,
+    parse_reloptions,
     unmanaged_index_reason,
 )
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
@@ -241,6 +242,7 @@ def classify_table_indexes(
                 using=am_str,
                 opclass=opclass,
                 exprs=norm_exprs,
+                storage_params=parse_reloptions(row[14]) if len(row) > 14 else (),
             )
         )
     return (

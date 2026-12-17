@@ -99,7 +99,7 @@ async def test_rls_dependency_ordering_and_policy_cmds_live(pg_db: TestDB) -> No
         (m_init, m_teardown),
         schema="core",
         tables=(Region, Dormitory),
-        allow_breaking=True,
+        policy=pgm.MigrationPolicy(allow_breaking=True),
     )
     after = await pgm.introspect_schema(pg_db, "core")
     assert after.tables["dormitory"].rls_enabled is False

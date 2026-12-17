@@ -29,6 +29,7 @@ class PgClass(Table, schema="pg_catalog", read_only=True):
     relrowsecurity: Col[bool] = col()
     relforcerowsecurity: Col[bool] = col()
     reltuples: Col[Float4] = col()
+    reloptions: Col[list[str] | None] = col(default=None)
 
 
 class PgAttribute(Table, schema="pg_catalog", read_only=True):
@@ -73,6 +74,7 @@ class PgConstraint(Table, schema="pg_catalog", read_only=True):
     condeferrable: Col[bool] = col()
     condeferred: Col[bool] = col()
     conenforced: Col[bool] = col()
+    conperiod: Col[bool] = col()
     confdelsetcols: Col[list[Int2] | None] = col(default=None)
 
 

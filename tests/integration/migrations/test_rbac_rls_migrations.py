@@ -129,7 +129,9 @@ async def test_declarative_rbac_and_correlated_rls_full_lifecycle_live(pg_db: Te
     assert not drift_after_revoke.in_sync
     assert any(it.kind in {"grant_table", "revoke_table"} for it in drift_after_revoke.items)
 
-    repaired = await pgm.sync_schema(pg_db, reg, title="restore_grant", allow_drift=True)
+    repaired = await pgm.sync_schema(
+        pg_db, reg, title="restore_grant", policy=pgm.MigrationPolicy(allow_drift=True)
+    )
     assert repaired is not None
     assert (await pgm.check_drift(pg_db, tables=reg)).in_sync
 
@@ -142,7 +144,9 @@ async def test_declarative_rbac_and_correlated_rls_full_lifecycle_live(pg_db: Te
     assert revoke_plan.has_breaking
     assert any(isinstance(op, pgm.RevokeTable) for op in revoke_plan.ops)
     assert any(isinstance(op, pgm.AlterDefaultPrivileges) and op.revoke for op in revoke_plan.ops)
-    await pgm.sync_schema(pg_db, narrow_reg, title="narrow_app_user", allow_breaking=True)
+    await pgm.sync_schema(
+        pg_db, narrow_reg, title="narrow_app_user", policy=pgm.MigrationPolicy(allow_breaking=True)
+    )
     assert (await pgm.plan_migration(pg_db, narrow_reg)).is_empty
 
     # Removing AUDITOR_ROLE from Registry NEVER emits DropRole (cluster-global safety)

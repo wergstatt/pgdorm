@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import InitVar, dataclass, field
 from typing import ClassVar
 
@@ -576,12 +576,35 @@ class CreateExtension(_BaseOp):
     name: str
     schema: str = EXTENSION_SCHEMA
 
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        del schema, current
+        return frozenset({dep("extensions", "", "")})
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        del schema, known_cols_by_table
+        if self.schema != EXTENSION_SCHEMA:
+            return frozenset({dep("schema", self.schema, "")})
+        return frozenset()
+
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         ddl = create_extension_ddl(self.name, self.schema)
         return (self._step(ddl, f"Create extension {self.name}", lock=LockMode.NONE),)
 
 
-def extension_ops(current: SchemaSnapshot, desired: SchemaSnapshot) -> list[CreateExtension]:
+def extension_ops(
+    current: SchemaSnapshot,
+    desired: SchemaSnapshot,
+    *,
+    extension_schemas: Mapping[str, str] = frozendict(),
+) -> list[CreateExtension]:
     # Create-only: extensions are shared by every schema in the database, so missing ones are
     # added and extra ones (plpgsql, ...) are left alone instead of being reported or dropped.
-    return [CreateExtension(name=n) for n in desired.extensions if n not in current.extensions]
+    return [
+        CreateExtension(name=n, schema=extension_schemas.get(n, EXTENSION_SCHEMA))
+        for n in desired.extensions
+        if n not in current.extensions
+    ]

@@ -14,6 +14,7 @@ from pgdorm.migrate._plan._manifest import (
 from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
+    AddExclude,
     AddForeignKey,
     AddPrimaryKey,
     AddTemporalConstraint,
@@ -59,6 +60,7 @@ from pgdorm.migrate._plan._ops import (
     SyncTypeTable,
     ValidateConstraint,
     compute_checksum,
+    normalize_migration_ops,
     op_to_dict,
 )
 from pgdorm.migrate._plan._order import (
@@ -83,6 +85,7 @@ from pgdorm.migrate._plan._version import (
 __all__ = [
     "AddCheck",
     "AddColumn",
+    "AddExclude",
     "AddForeignKey",
     "AddPrimaryKey",
     "AddTemporalConstraint",
@@ -142,6 +145,7 @@ __all__ = [
     "format_migration_version",
     "format_rename_hints",
     "new_migration_version",
+    "normalize_migration_ops",
     "op_to_dict",
     "order_ops_by_dependencies",
     "parse_migration_version",

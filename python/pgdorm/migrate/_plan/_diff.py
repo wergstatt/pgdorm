@@ -1,5 +1,5 @@
 from collections import Counter, defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from graphlib import CycleError, TopologicalSorter
 from typing import Protocol
@@ -9,6 +9,7 @@ from pgdorm.migrate._catalog import (
     ColumnSnapshot,
     DriftItem,
     DriftReport,
+    ExcludeSnapshot,
     FkSnapshot,
     GrantSnapshot,
     IndexSnapshot,
@@ -17,10 +18,12 @@ from pgdorm.migrate._catalog import (
     TableSnapshot,
     clamp_pg_ident,
     normalize_sql_sig,
+    normalize_storage_param_value,
 )
 from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
+    AddExclude,
     AddForeignKey,
     AddPrimaryKey,
     AddTemporalConstraint,
@@ -273,7 +276,8 @@ def diff_table_columns(
     return ops
 
 
-type _FkSig = tuple[tuple[str, ...], str, str, tuple[str, ...], str | None, bool, bool]
+type _FkSig = tuple[tuple[str, ...], str, str, tuple[str, ...], str | None, bool, bool, bool]
+type _ExcludeSig = tuple[str, tuple[tuple[str, str], ...], str | None]
 type _IdxSig = tuple[
     tuple[str, ...],
     tuple[str, ...],
@@ -283,6 +287,7 @@ type _IdxSig = tuple[
     str,
     str | None,
     tuple[str | None, ...],
+    tuple[tuple[str, str], ...],
 ]
 
 
@@ -295,7 +300,12 @@ def _fk_sig(fk: FkSnapshot, default_schema: str) -> _FkSig:
         (fk.on_delete or "").upper() or None,
         fk.deferrable,
         fk.initially_deferred,
+        fk.period,
     )
+
+
+def _exclude_sig(ex: ExcludeSnapshot) -> _ExcludeSig:
+    return (ex.using.lower(), ex.elements, normalize_sql_sig(ex.where_sql))
 
 
 def _check_sig(chk: CheckSnapshot) -> str:
@@ -307,6 +317,9 @@ def _index_sig(idx: IndexSnapshot) -> _IdxSig:
     cols = tuple(
         "" if (i < len(exprs) and exprs[i] is not None) else c for i, c in enumerate(idx.columns)
     )
+    storage = tuple(
+        sorted((k.lower(), normalize_storage_param_value(v)) for k, v in idx.storage_params)
+    )
     return (
         cols,
         idx.column_orders,
@@ -316,6 +329,7 @@ def _index_sig(idx: IndexSnapshot) -> _IdxSig:
         idx.using.lower(),
         idx.opclass,
         exprs,
+        storage,
     )
 
 
@@ -728,6 +742,31 @@ def _diff_checks(
     return ops
 
 
+def _diff_excludes(
+    tname: str,
+    cur: TableSnapshot,
+    des: TableSnapshot,
+    canon_des: TableSnapshot | None,
+    preserved: frozenset[str],
+) -> list[MigrationOp]:
+    des_by_name = {ex.name: ex for ex in des.excludes}
+    cmp_excludes = canon_des.excludes if canon_des is not None else des.excludes
+    cur_by_sig = {_exclude_sig(ex): ex for ex in cur.excludes}
+    des_by_sig = {_exclude_sig(ex): des_by_name.get(ex.name, ex) for ex in cmp_excludes}
+    ops: list[MigrationOp] = []
+    for sig, cur_ex in cur_by_sig.items():
+        if sig in des_by_sig:
+            ops.extend(_rename_only(tname, cur_ex.name, des_by_sig[sig].name))
+        elif cur_ex.name not in preserved:
+            ops.append(DropConstraint(table=tname, name=cur_ex.name))
+    ops.extend(
+        AddExclude(table=tname, exclude=des_ex)
+        for sig, des_ex in des_by_sig.items()
+        if sig not in cur_by_sig
+    )
+    return ops
+
+
 def diff_table_constraints(
     tname: str,
     cur: TableSnapshot,
@@ -778,6 +817,7 @@ def diff_table_constraints(
             add_fn=lambda t: AddTemporalConstraint(table=tname, temporal=t),
             match_fn=lambda old, new: _rename_only(tname, old.name, new.name),
         ),
+        *_diff_excludes(tname, cur, des, canon_des, preserved),
     ]
 
 
@@ -835,6 +875,7 @@ def diff_snapshots(
     desired: SchemaSnapshot,
     *,
     canonical_desired: SchemaSnapshot | None = None,
+    extension_schemas: Mapping[str, str] = frozendict(),
 ) -> tuple[MigrationOp, ...]:
     """Compute ordered declarative `MigrationOp`s transforming `current` into `desired`."""
     existing_schemas = set(current.schemas) | {
@@ -848,7 +889,7 @@ def diff_snapshots(
             if sch != "public" and sch not in existing_schemas
         ),
     ]
-    ops.extend(extension_ops(current, desired))
+    ops.extend(extension_ops(current, desired, extension_schemas=extension_schemas))
     schema = desired.schema
 
     new_table_names = sorted(set(desired.tables) - set(current.tables))

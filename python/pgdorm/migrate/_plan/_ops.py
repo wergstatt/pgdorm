@@ -1,6 +1,7 @@
 import hashlib
 import json
 from collections.abc import Sequence
+from typing import get_args
 from uuid import UUID
 
 from pgdorm.migrate._catalog import JsonDict, dataclass_to_json_dict
@@ -16,6 +17,7 @@ from pgdorm.migrate._plan._ops_column import (
 )
 from pgdorm.migrate._plan._ops_constraint import (
     AddCheck,
+    AddExclude,
     AddForeignKey,
     AddPrimaryKey,
     AddTemporalConstraint,
@@ -72,6 +74,7 @@ type MigrationOp = (
     | AlterColumnType
     | AlterColumnExpression
     | AddTemporalConstraint
+    | AddExclude
     | SetColumnDefault
     | DropColumnDefault
     | SetNotNull
@@ -126,6 +129,31 @@ def op_to_dict(op: MigrationOp) -> JsonDict:
             "target_table": op.target_table,
         }
     return {"op": op.op_kind, **dataclass_to_json_dict(op)}
+
+
+_MIGRATION_OP_TYPES = get_args(MigrationOp.__value__)
+
+
+def normalize_migration_ops(
+    ops: tuple[MigrationOp | Sequence[MigrationOp], ...],
+    *,
+    caller: str = "apply_ddl",
+) -> tuple[MigrationOp, ...]:
+    """Accept variadic `MigrationOp`s or a single `Sequence[MigrationOp]`."""
+    items: Sequence[MigrationOp | Sequence[MigrationOp]] = (
+        ops[0]
+        if len(ops) == 1 and isinstance(ops[0], Sequence) and not isinstance(ops[0], (str, bytes))
+        else ops
+    )
+    out: list[MigrationOp] = []
+    for item in items:
+        if isinstance(item, Sequence) or not isinstance(item, _MIGRATION_OP_TYPES):
+            raise TypeError(
+                f"{caller}() expected MigrationOp instances or a single Sequence[MigrationOp], "
+                f"got {type(item).__name__}"
+            )
+        out.append(item)
+    return tuple(out)
 
 
 def compute_checksum(version: str, ops: Sequence[MigrationOp]) -> UUID:

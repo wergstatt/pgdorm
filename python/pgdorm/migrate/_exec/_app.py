@@ -1,11 +1,12 @@
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from pgdorm.migrate._catalog import (
     DriftReport,
     LockPolicy,
     MigrationError,
+    merge_extension_specs,
     normalize_managed_schemas,
 )
 from pgdorm.migrate._exec._batch import MigrationPolicy
@@ -18,7 +19,7 @@ from pgdorm.migrate._exec._runner import (
 )
 from pgdorm.migrate._exec._schema import MigrationRecord
 from pgdorm.migrate._plan import Migration, MigrationPlan, validate_migration_versions
-from pgdorm.model import AnyTable, FrozenRegistry, Registry, Role
+from pgdorm.model import AnyTable, Extension, FrozenRegistry, Registry, Role
 from pgdorm.runtime import Pool
 
 
@@ -61,7 +62,7 @@ class MigrationApp:
     roles: tuple[Role, ...] = ()
     schemas: Sequence[str] = ()
     migrations: tuple[Migration, ...] = ()
-    extensions: tuple[str, ...] = ()
+    extensions: Sequence[Extension | str] = ()
     migrations_dir: str | Path = "migrations"
     schema: str = ""
     ignore_tables: frozenset[str] = frozenset()
@@ -70,10 +71,12 @@ class MigrationApp:
     statement_timeout: str = "30s"
     lock_retries: int = 3
     lock_retry_delay: float = 0.2
+    _extension_specs: tuple[Extension, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         tables = tuple(self.tables)
         roles = tuple(self.roles)
+        reg_exts: tuple[Extension, ...] = ()
         if self.registry is not None:
             if not isinstance(self.registry, (Registry, FrozenRegistry)):
                 raise TypeError(
@@ -82,6 +85,7 @@ class MigrationApp:
                 )
             tables = tuple(dict.fromkeys((*self.registry.tables, *tables)))
             roles = tuple(dict.fromkeys((*self.registry.roles, *roles)))
+            reg_exts = self.registry.extensions
         object.__setattr__(self, "tables", tables)
         object.__setattr__(self, "roles", roles)
 
@@ -97,7 +101,9 @@ class MigrationApp:
                 f"{norm_schemas!r}."
             )
         object.__setattr__(self, "schema", eff_schema)
-        object.__setattr__(self, "extensions", tuple(sorted(set(self.extensions))))
+        ext_specs = merge_extension_specs(reg_exts, self.extensions)
+        object.__setattr__(self, "_extension_specs", ext_specs)
+        object.__setattr__(self, "extensions", tuple(e.name for e in ext_specs))
         _validate_app_schema_membership(frozenset(norm_schemas), eff_schema, tables)
         validate_migration_versions([m.version for m in self.migrations])
 
@@ -123,8 +129,8 @@ class MigrationApp:
         )
 
     def _schema_source(self) -> tuple[AnyTable, ...] | Registry:
-        if self.roles:
-            return Registry(*self.tables, roles=self.roles)
+        if self.roles or self._extension_specs:
+            return Registry(*self.tables, roles=self.roles, extensions=self._extension_specs)
         return self.tables
 
     async def plan(
@@ -160,9 +166,11 @@ class MigrationApp:
             schemas=self.schemas,
             tables=self._schema_source(),
             to=to,
-            allow_destructive=allow_destructive,
-            allow_breaking=allow_breaking,
-            policy=self._policy(),
+            policy=replace(
+                self._policy(),
+                allow_destructive=allow_destructive,
+                allow_breaking=allow_breaking,
+            ),
         )
 
     async def sync(
@@ -180,10 +188,12 @@ class MigrationApp:
             title=title,
             schema=self.schema,
             schemas=self.schemas,
-            allow_destructive=allow_destructive,
-            allow_breaking=allow_breaking,
-            allow_drift=allow_drift,
-            policy=self._policy(),
+            policy=replace(
+                self._policy(),
+                allow_destructive=allow_destructive,
+                allow_breaking=allow_breaking,
+                allow_drift=allow_drift,
+            ),
         )
 
     async def baseline(

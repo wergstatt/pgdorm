@@ -6,6 +6,7 @@ from pgdorm.enums import Privilege
 from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
     ColumnSnapshot,
+    ExcludeSnapshot,
     FkSnapshot,
     GrantSnapshot,
     IndexSnapshot,
@@ -21,6 +22,7 @@ from pgdorm.migrate._catalog._models import (
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.model import (
     AnyTable,
+    Extension,
     FrozenRegistry,
     Grant,
     Registry,
@@ -30,11 +32,12 @@ from pgdorm.model import (
     TableIrSpec,
     auto_ck_ident,
     auto_fk_ident,
+    auto_ix_ident,
     auto_nn_ident,
     auto_pk_ident,
     auto_temporal_ident,
     auto_uq_ident,
-    required_extensions,
+    required_extension_specs,
     validate_schema_set,
 )
 
@@ -118,12 +121,14 @@ def _build_fks_and_indexes(
             nulls_not_distinct=s.nulls_not_distinct,
             where_sql=normalize_sql_expr(s.where_sql),
             valid=True,
-            using=s.using,
+            using=str(s.using),
             opclass=s.opclass,
             exprs=tuple(normalize_sql_expr(e) if e is not None else None for e in s.exprs),
+            storage_params=s.storage_params,
         )
         for s in tbl.indexes
     ]
+    period_fk_cols = {fk.columns for fk in tbl.foreign_keys if fk.period}
     indexes.extend(
         IndexSnapshot(
             name=name,
@@ -131,6 +136,12 @@ def _build_fks_and_indexes(
             unique=False,
             where_sql=normalize_sql_expr(where_sql),
             valid=True,
+            using=(
+                "gist"
+                if tuple(cols) in period_fk_cols
+                and name == auto_ix_ident(tbl.name, cols, where_sql=where_sql, using="gist")
+                else "btree"
+            ),
         )
         for name, cols, where_sql in auto_fk_indexes(tbl)
     )
@@ -146,6 +157,7 @@ def _build_fks_and_indexes(
             deferrable=s.deferrable,
             initially_deferred=s.initially_deferred,
             enforced=s.enforced,
+            period=s.period,
         )
         for s in tbl.foreign_keys
     ]
@@ -198,6 +210,20 @@ def _snapshot_one_table(tbl: AnyTable, schema: str) -> TableSnapshot:
             key=lambda t: t.name,
         )
     )
+    excludes = tuple(
+        sorted(
+            (
+                ExcludeSnapshot(
+                    name=ex.name,
+                    using=str(ex.using).lower(),
+                    elements=ex.elements,
+                    where_sql=normalize_sql_expr(ex.where_sql),
+                )
+                for ex in spec.excludes
+            ),
+            key=lambda e: e.name,
+        )
+    )
     checks = tuple(
         sorted(
             (
@@ -234,6 +260,7 @@ def _snapshot_one_table(tbl: AnyTable, schema: str) -> TableSnapshot:
         unique_constraints=uniques,
         checks=checks,
         temporal_constraints=temporals,
+        excludes=excludes,
         indexes=indexes,
         preserved_constraints=spec.preserved_constraints,
         partition_by=part,
@@ -368,9 +395,25 @@ def _merge_roles(base: Sequence[Role], extra: Sequence[Role]) -> tuple[Role, ...
     return tuple(out)
 
 
+def merge_extension_specs(*sources: Sequence[Extension | str]) -> tuple[Extension, ...]:
+    """Merge declared and auto-detected extensions into sorted unique `Extension` specs."""
+    by_name: dict[str, Extension] = {}
+    for source in sources:
+        for raw in source:
+            ext = raw if isinstance(raw, Extension) else Extension(raw)
+            prev = by_name.get(ext.name)
+            if prev is None:
+                by_name[ext.name] = ext
+            elif prev != ext:
+                raise SchemaLintError(
+                    f"Conflicting pg.Extension definitions for {ext.name!r} in migration schema."
+                )
+    return tuple(by_name[name] for name in sorted(by_name))
+
+
 def _unpack_snapshot_inputs(
     tables: tuple[AnyTable | Registry | FrozenRegistry, ...],
-) -> tuple[tuple[AnyTable, ...], tuple[Role, ...]]:
+) -> tuple[tuple[AnyTable, ...], tuple[Role, ...], tuple[Extension, ...]]:
     for item in tables:
         if isinstance(item, (tuple, list, set, frozenset)):
             raise TypeError(
@@ -378,22 +421,23 @@ def _unpack_snapshot_inputs(
                 "pass `snapshot_from_tables(*TABLES, schema=...)` or a `pg.Registry`."
             )
     if len(tables) == 1 and isinstance(tables[0], (Registry, FrozenRegistry)):
-        return tables[0].tables, tables[0].roles
+        return tables[0].tables, tables[0].roles, tables[0].extensions
     if any(isinstance(item, (Registry, FrozenRegistry)) for item in tables):
         raise TypeError(
             "snapshot_from_tables() accepts either a single pg.Registry/FrozenRegistry "
             "or individual tables, not both."
         )
-    return tuple(t for t in tables if not isinstance(t, (Registry, FrozenRegistry))), ()
+    return tuple(t for t in tables if not isinstance(t, (Registry, FrozenRegistry))), (), ()
 
 
 def snapshot_from_tables(
     *tables: AnyTable | Registry | FrozenRegistry,
     schema: str,
     roles: Sequence[Role] = (),
+    extensions: Sequence[Extension | str] = (),
 ) -> SchemaSnapshot:
     """Convert `pg.Table` classes or a `pg.Registry` into a canonical `SchemaSnapshot`."""
-    phys_tables, reg_roles = _unpack_snapshot_inputs(tables)
+    phys_tables, reg_roles, reg_extensions = _unpack_snapshot_inputs(tables)
     all_roles = _merge_roles(reg_roles, roles)
     validate_schema_set(phys_tables, roles=all_roles)
     active = [
@@ -418,11 +462,14 @@ def snapshot_from_tables(
     role_snaps, grant_snaps = _expand_roles_and_grants(
         all_roles, table_snaps, default_schema=schema
     )
+    all_exts = merge_extension_specs(
+        required_extension_specs(phys_tables), reg_extensions, extensions
+    )
     return SchemaSnapshot(
         schema=schema,
         schemas=emit_schemas,
         tables=table_snaps,
-        extensions=tuple(sorted(required_extensions(phys_tables))),
+        extensions=tuple(ext.name for ext in all_exts),
         roles=role_snaps,
         grants=grant_snaps,
     )

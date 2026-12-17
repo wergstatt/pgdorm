@@ -262,7 +262,10 @@ async def test_three_way_drift_detection(pg_db: TestDB) -> None:
         await pgm.sync_schema(pg_db, (Account,), title="drift_blocked")
 
     await pgm.sync_schema(
-        pg_db, (Account,), title="reconcile_drift", allow_drift=True, allow_destructive=True
+        pg_db,
+        (Account,),
+        title="reconcile_drift",
+        policy=pgm.MigrationPolicy(allow_drift=True, allow_destructive=True),
     )
     assert (await pgm.check_drift(pg_db, tables=(Account,))).in_sync
 

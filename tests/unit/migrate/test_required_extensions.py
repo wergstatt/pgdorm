@@ -1,9 +1,12 @@
 from datetime import date
 
+import pytest
+
 import pgdorm as pg
 import pgdorm.migrate as pgm
-from pgdorm.model import required_extensions
-from tests.test_support.dorm import Room, RoomAssignment
+from pgdorm.model import Extension, required_extensions
+from tests.test_support.dorm import Region, Room, RoomAssignment
+from tests.test_support.model_fixtures import PGVECTOR, PGVECTOR_ALT, VectorDoc
 
 
 class ReqWindow(pg.Table, schema="public"):
@@ -67,3 +70,40 @@ def test_create_extension_compiles_and_renders() -> None:
     ]
     rendered = pgm.render_python_migration(plan)
     assert "pgm.CreateExtension(name='btree_gist', schema='public')" in rendered
+
+
+def test_registry_and_migration_app_extensions_and_custom_extension_schema() -> None:
+    ext_custom = Extension("pg_trgm", schema="ext_tools")
+    reg = pg.Registry(Region, extensions=(ext_custom, "unaccent"))
+    snap = pgm.snapshot_from_tables(reg, schema="core")
+    assert snap.extensions == ("pg_trgm", "unaccent")
+
+    app = pgm.MigrationApp(reg, extensions=(PGVECTOR,))
+    assert app.extensions == ("pg_trgm", "unaccent", "vector")
+    source = app._schema_source()
+    assert isinstance(source, pg.Registry)
+    assert {e.name for e in source.extensions} == {"pg_trgm", "unaccent", "vector"}
+
+    # Conflicting Extension definitions raise SchemaLintError.
+    with pytest.raises(pg.SchemaLintError, match=r"Conflicting pg\.Extension"):
+        pgm.snapshot_from_tables(VectorDoc, schema="ext", extensions=(PGVECTOR_ALT,))
+
+    # Custom extension schema emits CreateSchema -> CreateExtension -> CreateTable.
+    cur = pgm.SchemaSnapshot(schema="core", schemas=(), tables={})
+    des = pgm.SchemaSnapshot(
+        schema="core",
+        schemas=("core", "ext_tools"),
+        tables=snap.tables,
+        extensions=("pg_trgm",),
+    )
+    ops = pgm.diff_snapshots(cur, des, extension_schemas={"pg_trgm": "ext_tools"})
+    assert ops.index(pgm.CreateSchema(schema="ext_tools")) < ops.index(
+        pgm.CreateExtension(name="pg_trgm", schema="ext_tools")
+    )
+    assert ops.index(pgm.CreateExtension(name="pg_trgm", schema="ext_tools")) < next(
+        i for i, op in enumerate(ops) if isinstance(op, pgm.CreateTable)
+    )
+    plan = pgm.compile_plan(ops, schema="core")
+    assert any(
+        s.sql == "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA ext_tools" for s in plan.steps
+    )

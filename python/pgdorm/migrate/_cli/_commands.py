@@ -168,12 +168,18 @@ def run_init_command(cmd: InitCmd) -> CmdResult:
 def _app_policy(
     ctx: AppContext,
     *,
+    allow_destructive: bool = False,
+    allow_breaking: bool = False,
+    allow_drift: bool = False,
     allow_newer_migrations: bool = False,
 ) -> MigrationPolicy:
     return MigrationPolicy(
         schemas=ctx.schemas,
         online=ctx.app.online,
         lock_policy=ctx.app.lock_policy,
+        allow_destructive=allow_destructive,
+        allow_breaking=allow_breaking,
+        allow_drift=allow_drift,
         allow_newer_migrations=allow_newer_migrations,
         ignore_tables=ctx.ignore_tables,
     )
@@ -215,12 +221,12 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
         ctx.pool,
         schema=ctx.schema,
         schemas=ctx.schemas,
-        tables=ctx.app.tables,
+        tables=ctx.app._schema_source(),
         ignore_tables=ctx.ignore_tables,
     )
     plan = await plan_migration(
         ctx.pool,
-        ctx.app.tables,
+        ctx.app._schema_source(),
         schema=ctx.schema,
         policy=_app_policy(ctx),
     )
@@ -258,7 +264,7 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
 async def _cmd_plan(ctx: AppContext, cmd: PlanCmd) -> CmdResult:
     plan = await plan_migration(
         ctx.pool,
-        ctx.app.tables,
+        ctx.app._schema_source(),
         schema=ctx.schema,
         title=cmd.title,
         policy=_app_policy(ctx),
@@ -274,13 +280,15 @@ async def _cmd_plan(ctx: AppContext, cmd: PlanCmd) -> CmdResult:
 async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
     rec = await sync_schema(
         ctx.pool,
-        ctx.app.tables,
+        ctx.app._schema_source(),
         title=cmd.title,
         schema=ctx.schema,
-        allow_destructive=cmd.allow_destructive,
-        allow_breaking=cmd.allow_breaking,
-        allow_drift=cmd.allow_drift,
-        policy=_app_policy(ctx),
+        policy=_app_policy(
+            ctx,
+            allow_destructive=cmd.allow_destructive,
+            allow_breaking=cmd.allow_breaking,
+            allow_drift=cmd.allow_drift,
+        ),
     )
     if rec is None:
         return CmdResult(output=_fmt_out(ctx.as_json, None, "Already up to date."))
@@ -319,11 +327,14 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
         ctx.pool,
         _resolve_migrations(ctx),
         schema=ctx.schema,
-        tables=ctx.app.tables,
+        tables=ctx.app._schema_source(),
         to=cmd.to,
-        allow_destructive=cmd.allow_destructive,
-        allow_breaking=cmd.allow_breaking,
-        policy=_app_policy(ctx, allow_newer_migrations=cmd.allow_newer_migrations),
+        policy=_app_policy(
+            ctx,
+            allow_destructive=cmd.allow_destructive,
+            allow_breaking=cmd.allow_breaking,
+            allow_newer_migrations=cmd.allow_newer_migrations,
+        ),
     )
     rows_payload: list[JsonData] = [
         {
@@ -344,7 +355,7 @@ async def _cmd_drift(ctx: AppContext) -> CmdResult:
         ctx.pool,
         schema=ctx.schema,
         schemas=ctx.schemas,
-        tables=ctx.app.tables,
+        tables=ctx.app._schema_source(),
         ignore_tables=ctx.ignore_tables,
     )
     return CmdResult(
@@ -363,7 +374,7 @@ async def _cmd_baseline(ctx: AppContext, cmd: BaselineCmd) -> CmdResult:
             )
     rec = await baseline_schema(
         ctx.pool,
-        ctx.app.tables,
+        ctx.app._schema_source(),
         schema=ctx.schema,
         schemas=ctx.schemas,
         title=cmd.title,
@@ -379,7 +390,7 @@ async def _cmd_baseline(ctx: AppContext, cmd: BaselineCmd) -> CmdResult:
 async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
     plan = await plan_migration(
         ctx.pool,
-        ctx.app.tables,
+        ctx.app._schema_source(),
         schema=ctx.schema,
         title=cmd.title,
         policy=_app_policy(ctx),

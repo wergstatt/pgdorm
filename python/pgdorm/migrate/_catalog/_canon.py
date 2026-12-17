@@ -38,15 +38,18 @@ from pgdorm.runtime import PipeHandle, Pipeline, Pool
 type _ColDdlKey = tuple[str, str, bool, bool, bool, str | None, str | None, bool]
 type _ChkDdlKey = tuple[str, str]
 type _IdxDdlKey = tuple[str, tuple[str, ...], str | None, tuple[str | None, ...], str, str | None]
+type _ExDdlKey = tuple[str, str | None]
 type _PolDdlKey = tuple[str, bool, str, str | None, str | None]
 type _TableDdlKey = tuple[
     tuple[_ColDdlKey, ...],
     tuple[_ChkDdlKey, ...],
     tuple[_IdxDdlKey, ...],
+    tuple[_ExDdlKey, ...],
     tuple[_PolDdlKey, ...],
 ]
 type _CanonCacheKey = tuple[int, str, str, bool, _TableDdlKey]
-type _CixTarget = tuple[str, str, bool, bool]
+type _CixTarget = tuple[str, str, bool, bool, bool]
+_BUILTIN_INDEX_METHODS = frozenset(m.value for m in IndexMethod)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -73,7 +76,7 @@ class CreateIndexDdlSpec:
     concurrently: bool = False
     where_sql: str | None = None
     column_orders: Sequence[IndexOrder] | None = None
-    using: IndexMethod | None = None
+    using: IndexMethod | str | None = None
     opclass: str | None = None
     exprs: list[str | None] = field(default_factory=list)
 
@@ -85,6 +88,7 @@ class _CanonTableResult:
     index_wheres: frozendict[str, str] = frozendict()
     index_exprs: frozendict[str, tuple[str | None, ...]] = frozendict()
     index_opclasses: frozendict[str, str | None] = frozendict()
+    exclude_wheres: frozendict[str, str] = frozendict()
     policies: frozendict[str, tuple[str | None, str | None]] = frozendict()
 
 
@@ -116,12 +120,15 @@ def _table_ddl_key(tbl: TableSnapshot) -> _TableDdlKey:
             (idx.name, idx.columns, idx.where_sql, idx.exprs, idx.using, idx.opclass)
             for idx in tbl.indexes
         ),
+        tuple((ex.name, ex.where_sql) for ex in tbl.excludes),
         tuple((p.name, p.permissive, p.cmd, p.using_sql, p.with_check_sql) for p in tbl.policies),
     )
 
 
-def can_canon_index_opclass(opclass: str | None, *, has_pg_trgm: bool) -> bool:
-    if opclass is None:
+def can_canon_index_opclass(
+    opclass: str | None, *, has_pg_trgm: bool, using: str = "btree"
+) -> bool:
+    if opclass is None or using.lower() not in _BUILTIN_INDEX_METHODS:
         return False
     if opclass in ("gin_trgm_ops", "gist_trgm_ops"):
         return has_pg_trgm
@@ -137,7 +144,7 @@ def _build_scratch_index_ddl(
     has_pg_trgm: bool,
 ) -> tuple[str, RustCompiledDdl, bool, bool] | None:
     canon_exprs = any(idx.exprs)
-    canon_opclass = can_canon_index_opclass(idx.opclass, has_pg_trgm=has_pg_trgm)
+    canon_opclass = can_canon_index_opclass(idx.opclass, has_pg_trgm=has_pg_trgm, using=idx.using)
     if idx.where_sql is None and not canon_exprs and not canon_opclass:
         return None
     cix_name = f"_pgdorm_cix_{tbl_idx}_{idx_pos}"
@@ -170,35 +177,59 @@ def _scratch_index_ddls(
             if built is None:
                 continue
             cix_name, ddl, canon_exprs, canon_opclass = built
-            cix_to_target[cix_name] = (tname, idx.name, canon_exprs, canon_opclass)
+            cix_to_target[cix_name] = (tname, idx.name, canon_exprs, canon_opclass, False)
+            ddls.append(ddl)
+        for ex_pos, ex in enumerate(tbl.excludes):
+            if ex.where_sql is None or not tbl.columns:
+                continue
+            cex_name = f"_pgdorm_cex_{tbl_idx}_{ex_pos}"
+            ddl = RustCompiledDdl.create_index(
+                CreateIndexDdlSpec(
+                    schema="pg_temp",
+                    table=f"_pgdorm_canon_{tbl_idx}",
+                    name=cex_name,
+                    columns=[tbl.columns[0].name],
+                    where_sql=ex.where_sql,
+                )
+            )
+            cix_to_target[cex_name] = (tname, ex.name, False, False, True)
             ddls.append(ddl)
     return ddls, cix_to_target
+
+
+def _parse_one_canon_index_row(
+    row: ResultRow,
+    cix_to_target: Mapping[str, _CixTarget],
+    col_map_by_rel: Mapping[str, dict[int, str]],
+    maps: _ExprCanonMaps,
+) -> None:
+    rel, cix_name, raw_indkey, raw_nkey, raw_pred, raw_indexdef = row
+    tname, orig_name, canon_exprs, canon_opclass, is_exclude = cix_to_target[str(cix_name)]
+    if raw_pred is not None and (norm_where := normalize_sql_expr(str(raw_pred))) is not None:
+        target_wheres = maps.exclude_wheres if is_exclude else maps.wheres
+        target_wheres[tname][orig_name] = norm_where
+    if not canon_exprs and not canon_opclass:
+        return
+    key_attnums = as_int_list(raw_indkey)[: as_int(raw_nkey)]
+    _, raw_exprs, canon_oc = parse_indexdef_keys(
+        str(raw_indexdef), key_attnums, col_map_by_rel.get(str(rel), {})
+    )
+    if canon_exprs and raw_exprs:  # pragma: no branch
+        maps.exprs[tname][orig_name] = tuple(
+            normalize_sql_expr(e) if e is not None else None for e in raw_exprs
+        )
+    if canon_opclass:
+        maps.opclasses[tname][orig_name] = canon_oc
 
 
 def _parse_canon_index_rows(
     rows: Sequence[ResultRow],
     cix_to_target: Mapping[str, _CixTarget],
     col_map_by_rel: Mapping[str, dict[int, str]],
-    wheres_by_table: dict[str, dict[str, str]],
-    exprs_by_table: dict[str, dict[str, tuple[str | None, ...]]],
-    opclasses_by_table: dict[str, dict[str, str | None]],
+    maps: _ExprCanonMaps,
 ) -> None:
-    for rel, cix_name, raw_indkey, raw_nkey, raw_pred, raw_indexdef in rows:
-        tname, orig_idx_name, canon_exprs, canon_opclass = cix_to_target[str(cix_name)]
-        if raw_pred is not None and (norm_where := normalize_sql_expr(str(raw_pred))) is not None:
-            wheres_by_table[tname][orig_idx_name] = norm_where
-        if not canon_exprs and not canon_opclass:
-            continue
-        key_attnums = as_int_list(raw_indkey)[: as_int(raw_nkey)]
-        _, raw_exprs, canon_oc = parse_indexdef_keys(
-            str(raw_indexdef), key_attnums, col_map_by_rel.get(str(rel), {})
-        )
-        if canon_exprs and raw_exprs:  # pragma: no branch
-            exprs_by_table[tname][orig_idx_name] = tuple(
-                normalize_sql_expr(e) if e is not None else None for e in raw_exprs
-            )
-        if canon_opclass:
-            opclasses_by_table[tname][orig_idx_name] = canon_oc
+    for row in rows:
+        _parse_one_canon_index_row(row, cix_to_target, col_map_by_rel, maps)
 
 
 def _apply_canon_results(
@@ -234,6 +265,10 @@ def _apply_canon_results(
                     opclass=res.index_opclasses.get(idx.name, idx.opclass),
                 )
                 for idx in tbl.indexes
+            ),
+            excludes=tuple(
+                replace(ex, where_sql=res.exclude_wheres.get(ex.name, ex.where_sql))
+                for ex in tbl.excludes
             ),
             policies=tuple(
                 replace(
@@ -374,6 +409,7 @@ def _needs_expr_canon(tbl: TableSnapshot) -> bool:
             idx.where_sql is not None or any(idx.exprs) or idx.opclass is not None
             for idx in tbl.indexes
         )
+        or any(ex.where_sql is not None for ex in tbl.excludes)
     )
 
 
@@ -384,6 +420,7 @@ class _ExprCanonMaps:
     wheres: dict[str, dict[str, str]]
     exprs: dict[str, dict[str, tuple[str | None, ...]]]
     opclasses: dict[str, dict[str, str | None]]
+    exclude_wheres: dict[str, dict[str, str]]
 
 
 async def _fetch_expr_canon(
@@ -398,6 +435,7 @@ async def _fetch_expr_canon(
         wheres={tname: {} for tname, _, _ in expr_uncached},
         exprs={tname: {} for tname, _, _ in expr_uncached},
         opclasses={tname: {} for tname, _, _ in expr_uncached},
+        exclude_wheres={tname: {} for tname, _, _ in expr_uncached},
     )
     if not expr_uncached:
         return maps
@@ -484,14 +522,7 @@ async def _fetch_expr_canon(
     for rel, conname, condef in checks.all():
         maps.checks[scratch_to_orig[str(rel)]][str(conname)] = strip_check_wrapper(str(condef))
     if idxs_handle is not None:
-        _parse_canon_index_rows(
-            idxs_handle.all(),
-            cix_to_target,
-            col_map_by_rel,
-            maps.wheres,
-            maps.exprs,
-            maps.opclasses,
-        )
+        _parse_canon_index_rows(idxs_handle.all(), cix_to_target, col_map_by_rel, maps)
     return maps
 
 
@@ -519,6 +550,7 @@ async def _fetch_uncached_canon(
             index_wheres=frozendict(expr_maps.wheres.get(tname, {})),
             index_exprs=frozendict(expr_maps.exprs.get(tname, {})),
             index_opclasses=frozendict(expr_maps.opclasses.get(tname, {})),
+            exclude_wheres=frozendict(expr_maps.exclude_wheres.get(tname, {})),
             policies=frozendict(policies_by_table.get(tname, {})),
         )
         if len(_CANON_CACHE) >= _MAX_CANON_CACHE:  # pragma: no cover - eviction guard
