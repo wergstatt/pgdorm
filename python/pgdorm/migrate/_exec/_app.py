@@ -16,6 +16,7 @@ from pgdorm.migrate._exec._runner import (
     plan_migration,
     sync_schema,
     upgrade_schema,
+    validate_migrations,
 )
 from pgdorm.migrate._exec._schema import MigrationRecord
 from pgdorm.migrate._plan import Migration, MigrationPlan, validate_migration_versions
@@ -105,6 +106,7 @@ class MigrationApp:
         object.__setattr__(self, "_extension_specs", ext_specs)
         object.__setattr__(self, "extensions", tuple(e.name for e in ext_specs))
         _validate_app_schema_membership(frozenset(norm_schemas), eff_schema, tables)
+        validate_migrations(self.migrations, caller="MigrationApp")
         validate_migration_versions([m.version for m in self.migrations])
 
     @property
