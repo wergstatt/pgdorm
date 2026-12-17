@@ -92,5 +92,5 @@ uv run --no-sync python tools/docsgen sync
 
 | Previous | Next |
 | :--- | ---: |
-| [← Where pgdorm Does Not Win](trade-offs.md) | [Adopting Existing Databases →](../assimilation/index.md) |
+| [← Where pgdorm Does Not Win](trade-offs.md) | [OSS Assimilation Case Studies →](assimilation-case-studies.md) |
 <!-- /dorm:nav -->

@@ -20,7 +20,7 @@ With `tx.iterate_keyed()`, `pgdorm` gives you one general, PgBouncer-safe pure-S
 Every active `WaterPump` seeds `SpState` with `min_cost=0, hops=0`. Each `tx.iterate_keyed()` round relaxes all outbound pipes, open valves, and active pressure reducers simultaneously and only updates a junction when a strictly shorter path is discovered:
 
 <!-- dorm:code cookbook_graph_topology_and_paths#compute_voronoi_shortest_paths -->
-```python title="examples/cookbook_graph_topology_and_paths.py · compute_voronoi_shortest_paths"
+```python title="examples/cookbook_graph_topology_and_paths.py · compute_voronoi_shortest_paths" hl_lines="133 136 137 139"
 async def compute_voronoi_shortest_paths(pool: pg.Pool) -> None:
     # Multi-source weighted Voronoi shortest paths from active pumps via tx.iterate_keyed().
     async with pool.transaction() as tx:
@@ -170,7 +170,7 @@ async def compute_voronoi_shortest_paths(pool: pg.Pool) -> None:
 Cutting the graph at `Manifold` barriers keeps each branch isolated without leaking across manifold buses. Shiloach-Vishkin pointer jumping converges in **2 rounds** (`O(log V)`) regardless of chain length, then one grouped CTE classifies every branch:
 
 <!-- dorm:code cookbook_graph_topology_and_paths#classify_manifold_branches -->
-```python title="examples/cookbook_graph_topology_and_paths.py · classify_manifold_branches"
+```python title="examples/cookbook_graph_topology_and_paths.py · classify_manifold_branches" hl_lines="8 11 12 13 14 15 16"
 async def classify_manifold_branches(pool: pg.Pool) -> None:
     # Cut the waterworks at every Manifold barrier and classify each branch in O(log V) rounds.
     async with pool.transaction() as tx:
@@ -197,7 +197,7 @@ async def classify_manifold_branches(pool: pg.Pool) -> None:
 Reusing the same `_solve_barrier_cut_sv(...)` helper with high-pressure `PressureReducer` inlets as barriers simulates closing `V-TIE-NORTH` cleanly without modifying live database rows:
 
 <!-- dorm:code cookbook_graph_topology_and_paths#simulate_valve_shutoff_zones -->
-```python title="examples/cookbook_graph_topology_and_paths.py · simulate_valve_shutoff_zones"
+```python title="examples/cookbook_graph_topology_and_paths.py · simulate_valve_shutoff_zones" hl_lines="20 25"
 async def simulate_valve_shutoff_zones(pool: pg.Pool, seeded: SeededWaterworks) -> None:
     # Compare high-pressure pump supply zones before and after closing the V-TIE-NORTH tie valve.
     high_pressure_barriers = (
@@ -231,7 +231,333 @@ async def simulate_valve_shutoff_zones(pool: pg.Pool, seeded: SeededWaterworks) 
 ## What PostgreSQL actually received
 
 <!-- dorm:wire cookbook_graph_topology_and_paths -->
+<details class="wire" markdown="1">
+<summary>🔭 What PostgreSQL received: 127 statements in 38 round trips (captured live on PostgreSQL)</summary>
+
+```sql
+-- ── round trip 1 · 8 statements pipelined ──
+BEGIN;
+CREATE TEMP TABLE IF NOT EXISTS sp_edge (
+  src_id BIGINT NOT NULL,
+  dst_id BIGINT NOT NULL,
+  weight BIGINT NOT NULL
+) ON COMMIT DROP;
+CREATE INDEX IF NOT EXISTS ix__sp_edge__src_id__drcpxi
+  ON pg_temp.sp_edge (src_id);
+INSERT INTO pg_temp.sp_edge (src_id, dst_id, weight)
+SELECT from_pipe_junction_id, to_pipe_junction_id, length_m
+FROM ops.water_pipe
+WHERE in_service;
+-- → 10 affected
+INSERT INTO pg_temp.sp_edge (src_id, dst_id, weight)
+SELECT to_pipe_junction_id, from_pipe_junction_id, length_m
+FROM ops.water_pipe
+WHERE in_service;
+-- → 10 affected
+INSERT INTO pg_temp.sp_edge (src_id, dst_id, weight)
+SELECT from_pipe_junction_id, to_pipe_junction_id, $1
+FROM ops.pipe_valve
+WHERE is_open;
+-- → 5 affected
+INSERT INTO pg_temp.sp_edge (src_id, dst_id, weight)
+SELECT to_pipe_junction_id, from_pipe_junction_id, $1
+FROM ops.pipe_valve
+WHERE is_open;
+-- → 5 affected
+INSERT INTO pg_temp.sp_edge (src_id, dst_id, weight)
+SELECT inlet_pipe_junction_id, outlet_pipe_junction_id, $1
+FROM ops.pressure_reducer
+WHERE in_service;
+-- → 3 affected
+
+-- ── round trip 2 · 3 statements pipelined ──
+CREATE TEMP TABLE IF NOT EXISTS sp_state (
+  node_id BIGINT NOT NULL,
+  source_node_id BIGINT NOT NULL,
+  prev_node_id BIGINT,
+  min_cost BIGINT NOT NULL,
+  hops BIGINT NOT NULL,
+
+  CONSTRAINT pk__sp_state__fsmtdx PRIMARY KEY (node_id)
+) ON COMMIT DROP;
+CREATE INDEX IF NOT EXISTS ix__sp_state__source_node_id__jvuuuo
+  ON pg_temp.sp_state (source_node_id);
+INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
+SELECT pipe_junction_id, pipe_junction_id, cast(NULL AS BIGINT), $1, $2
+FROM ops.water_pump
+WHERE in_service;
+-- → 2 affected
+
+-- ── round trip 3 ──
+INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
+SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
+FROM pg_temp.sp_state
+JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ON CONFLICT (node_id) DO UPDATE SET
+  source_node_id = EXCLUDED.source_node_id,
+  prev_node_id = EXCLUDED.prev_node_id,
+  min_cost = EXCLUDED.min_cost,
+  hops = EXCLUDED.hops
+WHERE EXCLUDED.min_cost < sp_state.min_cost;
+-- → 2 affected
+
+-- ── round trip 4 ──
+INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
+SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
+FROM pg_temp.sp_state
+JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ON CONFLICT (node_id) DO UPDATE SET
+  source_node_id = EXCLUDED.source_node_id,
+  prev_node_id = EXCLUDED.prev_node_id,
+  min_cost = EXCLUDED.min_cost,
+  hops = EXCLUDED.hops
+WHERE EXCLUDED.min_cost < sp_state.min_cost;
+-- → 5 affected
+
+-- ── round trip 5 ──
+INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
+SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
+FROM pg_temp.sp_state
+JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ON CONFLICT (node_id) DO UPDATE SET
+  source_node_id = EXCLUDED.source_node_id,
+  prev_node_id = EXCLUDED.prev_node_id,
+  min_cost = EXCLUDED.min_cost,
+  hops = EXCLUDED.hops
+WHERE EXCLUDED.min_cost < sp_state.min_cost;
+-- → 5 affected
+
+-- ── round trip 6 ──
+INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
+SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
+FROM pg_temp.sp_state
+JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ON CONFLICT (node_id) DO UPDATE SET
+  source_node_id = EXCLUDED.source_node_id,
+  prev_node_id = EXCLUDED.prev_node_id,
+  min_cost = EXCLUDED.min_cost,
+  hops = EXCLUDED.hops
+WHERE EXCLUDED.min_cost < sp_state.min_cost;
+-- → 1 affected
+
+-- ── round trip 7 ──
+INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
+SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
+FROM pg_temp.sp_state
+JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ON CONFLICT (node_id) DO UPDATE SET
+  source_node_id = EXCLUDED.source_node_id,
+  prev_node_id = EXCLUDED.prev_node_id,
+  min_cost = EXCLUDED.min_cost,
+  hops = EXCLUDED.hops
+WHERE EXCLUDED.min_cost < sp_state.min_cost;
+-- → 1 affected
+
+-- ── round trip 8 ──
+INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
+SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
+FROM pg_temp.sp_state
+JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ON CONFLICT (node_id) DO UPDATE SET
+  source_node_id = EXCLUDED.source_node_id,
+  prev_node_id = EXCLUDED.prev_node_id,
+  min_cost = EXCLUDED.min_cost,
+  hops = EXCLUDED.hops
+WHERE EXCLUDED.min_cost < sp_state.min_cost;
+-- → 1 affected
+
+-- ── round trip 9 ──
+INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
+SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
+FROM pg_temp.sp_state
+JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ON CONFLICT (node_id) DO UPDATE SET
+  source_node_id = EXCLUDED.source_node_id,
+  prev_node_id = EXCLUDED.prev_node_id,
+  min_cost = EXCLUDED.min_cost,
+  hops = EXCLUDED.hops
+WHERE EXCLUDED.min_cost < sp_state.min_cost;
+
+-- ── round trip 10 ──
+SELECT count(*)
+FROM pg_temp.sp_state;
+-- → 1 row
+
+-- ── round trip 11 ──
+SELECT water_pump.name, count(*) AS junctions, max(sp_state.min_cost) AS furthest_m
+FROM pg_temp.sp_state
+JOIN ops.water_pump ON water_pump.pipe_junction_id = sp_state.source_node_id
+GROUP BY water_pump.name
+ORDER BY water_pump.name ASC;
+-- → 2 rows
+
+-- ── round trip 12 ──
+SELECT code
+FROM ops.pipe_junction
+WHERE NOT EXISTS (
+  SELECT 1
+  FROM pg_temp.sp_state
+  WHERE sp_state.node_id = pipe_junction.pipe_junction_id
+)
+ORDER BY code ASC;
+-- → 2 rows
+
+-- ── round trip 13 ──
+COMMIT;
+
+-- ── round trip 14 · 9 statements pipelined ──
+BEGIN;
+CREATE TEMP TABLE IF NOT EXISTS sv_barrier (
+  node_id BIGINT NOT NULL,
+
+  CONSTRAINT pk__sv_barrier__smihbc PRIMARY KEY (node_id)
+) ON COMMIT DROP;
+CREATE TEMP TABLE IF NOT EXISTS sv_raw_edge (
+  edge_seq BIGINT NOT NULL,
+  src_id BIGINT NOT NULL,
+  dst_id BIGINT NOT NULL,
+  served_rooms BIGINT NOT NULL,
+
+  CONSTRAINT pk__sv_raw_edge__szvmqy PRIMARY KEY (edge_seq)
+) ON COMMIT DROP;
+CREATE TEMP TABLE IF NOT EXISTS sv_pair_edge (
+  edge_seq BIGINT NOT NULL,
+  src_id BIGINT NOT NULL,
+  dst_id BIGINT NOT NULL,
+
+  CONSTRAINT pk__sv_pair_edge__yjsggg PRIMARY KEY (edge_seq)
+) ON COMMIT DROP;
+CREATE TEMP TABLE IF NOT EXISTS sv_hook (
+  target_id BIGINT NOT NULL,
+  new_parent_id BIGINT NOT NULL,
+
+  CONSTRAINT pk__sv_hook__shvvdf PRIMARY KEY (target_id)
+) ON COMMIT DROP;
+CREATE TEMP TABLE IF NOT EXISTS sv_snap (
+  node_id BIGINT NOT NULL,
+  parent_id BIGINT NOT NULL,
+
+  CONSTRAINT pk__sv_snap__loxych PRIMARY KEY (node_id)
+) ON COMMIT DROP;
+INSERT INTO pg_temp.sv_barrier (node_id)
+SELECT DISTINCT pipe_junction_id
+FROM ops.manifold;
+-- → 4 affected
+INSERT INTO pg_temp.sv_raw_edge (edge_seq, src_id, dst_id, served_rooms)
+WITH raw_edges AS (
+  (
+    SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, served_rooms AS served_rooms
+    FROM ops.water_pipe
+    WHERE in_service
+  )
+  UNION ALL
+  (
+    SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, $1 AS served_rooms
+    FROM ops.pipe_valve
+    WHERE is_open
+  )
+)
+SELECT row_number() OVER (ORDER BY src_id ASC, dst_id ASC, served_rooms ASC), src_id, dst_id, served_rooms
+FROM raw_edges;
+-- → 15 affected
+INSERT INTO pg_temp.sv_pair_edge (edge_seq, src_id, dst_id)
+SELECT edge_seq, src_id, dst_id
+FROM pg_temp.sv_raw_edge
+WHERE NOT (EXISTS (
+  SELECT 1
+  FROM pg_temp.sv_barrier
+  WHERE sv_barrier.node_id = sv_raw_edge.src_id
+)) AND (NOT (EXISTS (
+  SELECT 1
+  FROM pg_temp.sv_barrier
+  WHERE sv_barrier.node_id = sv_raw_edge.dst_id
+)));
+-- → 7 affected
+
+-- ── round trip 15 · 2 statements pipelined ──
+CREATE TEMP TABLE IF NOT EXISTS sv_parent (
+  node_id BIGINT NOT NULL,
+  parent_id BIGINT NOT NULL,
+
+  CONSTRAINT pk__sv_parent__fnpmhp PRIMARY KEY (node_id)
+) ON COMMIT DROP;
+INSERT INTO pg_temp.sv_parent (node_id, parent_id)
+SELECT pipe_junction_id, pipe_junction_id
+FROM ops.pipe_junction
+WHERE NOT (EXISTS (
+  SELECT 1
+  FROM pg_temp.sv_barrier
+  WHERE sv_barrier.node_id = pipe_junction.pipe_junction_id
+));
+-- → 14 affected
+
+-- ── round trip 16 · 6 statements pipelined ──
+DELETE FROM pg_temp.sv_hook;
+INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
+SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
+FROM pg_temp.sv_pair_edge
+JOIN pg_temp.sv_parent AS pu ON pu.node_id = sv_pair_edge.src_id
+JOIN pg_temp.sv_parent AS pv ON pv.node_id = sv_pair_edge.dst_id
+WHERE pu.parent_id <> pv.parent_id
+GROUP BY greatest(pu.parent_id, pv.parent_id);
+-- → 6 affected
+UPDATE pg_temp.sv_parent
+SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
+FROM pg_temp.sv_hook
+WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id;
+-- → 6 affected
+DELETE FROM pg_temp.sv_snap;
+INSERT INTO pg_temp.sv_snap (node_id, parent_id)
+SELECT node_id, parent_id
+FROM pg_temp.sv_parent;
+-- → 14 affected
+UPDATE pg_temp.sv_parent
+SET parent_id = sv_snap.parent_id
+FROM pg_temp.sv_snap
+WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id;
+
+-- ── round trip 17 · 6 statements pipelined ──
+DELETE FROM pg_temp.sv_hook;
+-- → 6 affected
+INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
+SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
+FROM pg_temp.sv_pair_edge
+JOIN pg_temp.sv_parent AS pu ON pu.node_id = sv_pair_edge.src_id
+JOIN pg_temp.sv_parent AS pv ON pv.node_id = sv_pair_edge.dst_id
+WHERE pu.parent_id <> pv.parent_id
+GROUP BY greatest(pu.parent_id, pv.parent_id);
+UPDATE pg_temp.sv_parent
+SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
+FROM pg_temp.sv_hook
+WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id;
+DELETE FROM pg_temp.sv_snap;
+-- → 14 affected
+INSERT INTO pg_temp.sv_snap (node_id, parent_id)
+SELECT node_id, parent_id
+FROM pg_temp.sv_parent;
+-- → 14 affected
+UPDATE pg_temp.sv_parent
+SET parent_id = sv_snap.parent_id
+FROM pg_temp.sv_snap
+WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id;
+
+-- … 82 more statements in examples/__wire__/cookbook_graph_topology_and_paths.sql
+```
+
+</details>
 <!-- /dorm:wire -->
 
 <!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Composite-FK Subtypes](composite-fk-subtypes.md) | [Migration Recovery & DualPool →](migration-recovery-and-pgbouncer.md) |
 <!-- /dorm:nav -->

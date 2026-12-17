@@ -131,6 +131,7 @@ nav:
           - "Cloud & Managed Postgres": guide/cloud-postgres.md
           - "Prepared Queries": guide/prepared-queries.md
           - "Building Libraries on pgdorm": guide/library-authors.md
+          - "Stability & SemVer Policy": guide/stability-and-semver.md
   - "Feature Guides":
       - "Models, Types & Guardrails":
           - "TypeTable vs. ENUM Evolution": story/field_notes_type_tables_and_enums.md
@@ -196,6 +197,9 @@ nav:
       - "Operational Doctor & Types": cookbook/operational_doctor_and_types.md
       - "Probing Complex & Migration SQL": cookbook/probing_complex_and_migration_sql.md
       - "FastAPI Nested Endpoints": cookbook/fastapi_nested_endpoints.md
+      - "Composite-FK Subtypes": cookbook/composite-fk-subtypes.md
+      - "Graph Topology & Shortest Paths": cookbook/graph-topology-and-paths.md
+      - "Migration Recovery & DualPool": cookbook/migration-recovery-and-pgbouncer.md
   - "Benchmarks":
       - benchmarks/index.md
       - "Everyday OLTP & CRUD":
@@ -219,6 +223,8 @@ nav:
           - "Where pgdorm Does Not Win": benchmarks/trade-offs.md
       - "Install Footprint":
           - "Package & Wheel Footprint": benchmarks/package-footprint.md
+      - "Real-World Case Studies":
+          - "OSS Assimilation Case Studies": benchmarks/assimilation-case-studies.md
   - "Assimilation":
       - assimilation/index.md
       - "Porting Existing Apps": guide/porting-existing-apps.md

@@ -299,5 +299,5 @@ RETURNING booking_id, reference_code;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Probing Complex & Migration SQL](probing_complex_and_migration_sql.md) | [Benchmarks →](../benchmarks/index.md) |
+| [← Probing Complex & Migration SQL](probing_complex_and_migration_sql.md) | [Composite-FK Subtypes →](composite-fk-subtypes.md) |
 <!-- /dorm:nav -->

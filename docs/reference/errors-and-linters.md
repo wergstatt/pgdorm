@@ -157,7 +157,7 @@ Base class for PostgreSQL class `23` integrity constraint violations.
 class UniqueViolationError(IntegrityError): ...
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Schema Guardrails & UniqueNulls](../story/field_notes_schema_guardrails.md)
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · +1 more
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `23505` (`unique_violation`). Raised when an `INSERT`, `UPDATE`, or `MERGE` violates a unique index or primary key constraint.
@@ -169,7 +169,7 @@ PostgreSQL SQLSTATE `23505` (`unique_violation`). Raised when an `INSERT`, `UPDA
 class ForeignKeyViolationError(IntegrityError): ...
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · +1 more
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `23503` (`foreign_key_violation`). Raised when a referenced parent key does not exist or a referenced row cannot be deleted/updated.

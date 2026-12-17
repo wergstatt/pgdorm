@@ -61,7 +61,6 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 [unreferenced_public_api]
 "pgdorm" = [
   "AdminShutdownError",
-  "BigInt",
   "Executable",
   "Expr",
   "Float4",

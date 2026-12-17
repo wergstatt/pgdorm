@@ -399,5 +399,5 @@ Spot an optimization for any peer ORM adapter that stays idiomatic (no raw SQL s
 
 | Previous | Next |
 | :--- | ---: |
-| [← FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md) | [1 · Multi-Stmt Tx →](pipeline-tx.md) |
+| [← Migration Recovery & DualPool](../cookbook/migration-recovery-and-pgbouncer.md) | [1 · Multi-Stmt Tx →](pipeline-tx.md) |
 <!-- /dorm:nav -->

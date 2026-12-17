@@ -361,4 +361,9 @@ async def test_dual_pool_concurrent_migrations_and_tx_app_queries(
 See also [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) and [Production Apps & Wiring](../guide/production-apps.md#pgbouncer-deployments-pgdualpool).
 
 <!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Graph Topology & Shortest Paths](graph-topology-and-paths.md) | [Benchmarks →](../benchmarks/index.md) |
 <!-- /dorm:nav -->

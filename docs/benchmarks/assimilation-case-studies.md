@@ -65,4 +65,9 @@ Across all 10 repositories, six recurring preparational steps appeared before re
 For step-by-step migration playbooks, see [Adopting Existing Databases](../assimilation/index.md) and [Coming From Another ORM?](../guide/coming-from-other-orms.md).
 
 <!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Package & Wheel Footprint](package-footprint.md) | [Adopting Existing Databases →](../assimilation/index.md) |
 <!-- /dorm:nav -->

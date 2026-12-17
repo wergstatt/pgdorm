@@ -30,3 +30,8 @@ WHERE amount > (
   FROM desk.charge
 )
 ORDER BY amount DESC
+-- [4] → 4 rows
+SELECT charge.description, charge.amount, floor(charge.amount / $1) AS vouchers, percent_rank() OVER (ORDER BY charge.amount ASC) AS pct_rank, cume_dist() OVER (ORDER BY charge.amount ASC) AS cume, sum(charge.amount) OVER (ORDER BY lower(booking.stay) ASC RANGE BETWEEN $2 PRECEDING AND CURRENT ROW) AS rolling_2d
+FROM desk.charge
+JOIN desk.booking USING (booking_id)
+ORDER BY charge.amount ASC, charge.charge_id ASC
