@@ -351,6 +351,16 @@ def _validate_overrides(
     return active
 
 
+def _validate_insert_slot_value(c: ColBase, val: object) -> object:
+    if (
+        not isinstance(val, (ExprBase, CurrvalRef, ParamRefBase))
+        and (val is not None or not c.nullable)
+        and callable(validator := getattr(c.type_decorator, "validate_value", None))
+    ):
+        return validator(val)
+    return val
+
+
 def _assign_insert_slot(
     inst: Table,
     name: str,
@@ -359,18 +369,13 @@ def _assign_insert_slot(
 ) -> bool:
     """Populate one slot on `inst`; return True if omitted (server-populated)."""
     if name in mapped:
-        val = mapped[name]
-        if not isinstance(val, (ExprBase, CurrvalRef, ParamRefBase)) and callable(
-            validator := getattr(c.type_decorator, "validate_value", None)
-        ):
-            val = validator(val)
-        object.__setattr__(inst, c.slot_name, val)
+        object.__setattr__(inst, c.slot_name, _validate_insert_slot_value(c, mapped[name]))
         return False
     if c.default_factory is not None:
-        object.__setattr__(inst, c.slot_name, c.default_factory())
+        object.__setattr__(inst, c.slot_name, _validate_insert_slot_value(c, c.default_factory()))
         return False
     if c.default is not UNSET:
-        object.__setattr__(inst, c.slot_name, c.default)
+        object.__setattr__(inst, c.slot_name, _validate_insert_slot_value(c, c.default))
         return False
     object.__setattr__(inst, c.slot_name, None)
     return True

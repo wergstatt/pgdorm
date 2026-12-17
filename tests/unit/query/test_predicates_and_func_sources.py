@@ -360,22 +360,30 @@ def test_update_set_guards_and_keyword_insert_values_with_sql_overrides() -> Non
     assert " + " in c_expr.sql
     assert c_expr.params[8:10] == (10, 5)
 
-    # SQL expression override on non-nullable typed jsonb + validated model + default_factory
+    # SQL expression override on typed jsonb + validated model + nullable None + defaults
     c_jsonb = pg.compile(
         pg.insert(MemberProfile).values(
             prefs=pg.func("jsonb_build_object", "theme", "dark", "alerts", True),
+            opt_prefs=None,
             payload=ClickPayload(target="hero"),
         )
     )
     assert "jsonb_build_object(" in c_jsonb.sql
     assert c_jsonb.params[:4] == ("theme", "dark", "alerts", True)
+    assert None in c_jsonb.params
 
-    # Validation still enforces typed pg.jsonb() for non-expression values alongside SQL overrides
+    # Validation still enforces typed pg.jsonb() for non-expression and non-nullable None values
     bad_payload: Any = {"kind": "unknown"}
     with pytest.raises(ValidationError):
         pg.insert(MemberProfile).values(
             prefs=pg.func("jsonb_build_object", "theme", "dark"),
             payload=bad_payload,
+        )
+    none_payload: Any = None
+    with pytest.raises(ValidationError):
+        pg.insert(MemberProfile).values(
+            prefs=pg.func("jsonb_build_object", "theme", "dark"),
+            payload=none_payload,
         )
 
     # Plain typed pg.jsonb() insert via keyword kwargs
