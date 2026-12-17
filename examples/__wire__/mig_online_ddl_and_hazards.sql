@@ -316,12 +316,12 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [3] → 38 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
 -- [4] → 8 rows
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
 JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
@@ -406,12 +406,12 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [3] → 38 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
 -- [4] → 8 rows
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
 JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
@@ -559,12 +559,12 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [3] → 38 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
 -- [4] → 8 rows
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
 JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
@@ -759,12 +759,12 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [3] → 41 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
 -- [4] → 9 rows
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
 JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
@@ -844,12 +844,12 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [3] → 41 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
 -- [4] → 9 rows
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
 JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
@@ -978,12 +978,12 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [3] → 41 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
 -- [4] → 9 rows
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
 JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
@@ -1099,12 +1099,12 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [3] → 41 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
 -- [4] → 9 rows
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
 JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
@@ -1257,12 +1257,12 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [3] → 40 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
 -- [4] → 9 rows
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
 JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
@@ -1344,12 +1344,12 @@ SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1)
 -- [3] → 40 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC
 -- [4] → 9 rows
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
 JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid

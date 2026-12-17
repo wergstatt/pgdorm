@@ -204,9 +204,9 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new parameter or table debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **Parameter count:** 7 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
+- **Parameter count:** 4 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 181, `pgdorm.migrate.__all__` ≤ 110.
+- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 197, `pgdorm.migrate.__all__` ≤ 112.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
 
 <details markdown="1">
@@ -216,11 +216,8 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 | :--- | ---: |
 | `pgdorm/model/_fields.py::col` | 11 |
 | `pgdorm/model/_table.py::Table::__init_subclass__` | 10 |
-| `pgdorm/migrate/_exec/_runner.py::sync_schema` | 9 |
-| `pgdorm/migrate/_exec/_runner.py::upgrade_schema` | 9 |
 | `pgdorm/model/_fields.py::fk` | 9 |
 | `pgdorm/model/_fields.py::self_fk` | 9 |
-| `pgdorm/runtime/_pool.py::Pool::retry_transaction` | 9 |
 
 </details>
 <!-- /dorm:arch -->

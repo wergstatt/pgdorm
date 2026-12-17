@@ -17,10 +17,10 @@ FROM ext_jsonb.guest_preference
 WHERE prefs ?& $1 AND prefs ->> $2 = $3
 
 -- flush 3 · 1 RTT
--- [1]
+-- [1] → 1 row
 SELECT guest_handle, ts_headline(cast($1 AS REGCONFIG), bio, plainto_tsquery(cast($2 AS REGCONFIG), $3)) AS snippet
 FROM ext_jsonb.guest_preference
-WHERE bio % $4
+WHERE bio %> $4
 ORDER BY bio <-> $5 ASC
 
 -- flush 4 · 1 RTT
