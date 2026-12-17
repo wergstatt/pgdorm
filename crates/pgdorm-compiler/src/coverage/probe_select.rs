@@ -1240,6 +1240,7 @@ fn collect_set_op_order_by_probes(
         default_rel: None,
         nullable_relations: HashSet::new(),
         shadowed_relations: HashSet::new(),
+        cte_aliases: HashMap::new(),
         nullable_group_cols: HashSet::new(),
         group_by_exprs: Vec::new(),
     };

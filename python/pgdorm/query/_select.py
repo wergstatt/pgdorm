@@ -311,10 +311,8 @@ def _append_include_projection(
         )
     inc_exprs = tuple((RustExpr.column(cname, qual), None) for qual, cname in appended_cols)
     inc_meta = tuple((None, "jsonb") for _ in appended_cols)
-    inc_raw = (
-        tuple(Expr(RustExpr.column(cname, qual), pg_type="jsonb") for qual, cname in appended_cols)
-        if projection.raw_items
-        else ()
+    inc_raw = tuple(
+        Expr(RustExpr.column(cname, qual), pg_type="jsonb") for qual, cname in appended_cols
     )
     return SelectedExprs(
         exprs=(*projection.exprs, *inc_exprs),

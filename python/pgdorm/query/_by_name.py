@@ -89,6 +89,7 @@ def validate_writable_columns(
     *,
     allow_updated_stamp: bool = True,
     allow_created_stamp: bool = False,
+    allow_immutable: bool = False,
 ) -> None:
     if unknown := sorted(set(cols) - set(table.__pg_columns__)):
         raise QueryBuildError(
@@ -105,6 +106,10 @@ def validate_writable_columns(
         ):
             raise QueryBuildError(
                 f"Cannot UPDATE {name!r}: pgdorm maintains created_at/updated_at stamps"
+            )
+        if c.immutable and not allow_immutable:
+            raise QueryBuildError(
+                f"Cannot UPDATE immutable column {name!r} in {context} on {table.__name__}"
             )
 
 
@@ -175,6 +180,7 @@ def auto_conflict_sets(
             or c.identity
             or c.generated is not None
             or c.server_managed
+            or c.immutable
         )
     }
 

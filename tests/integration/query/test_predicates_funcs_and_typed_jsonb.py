@@ -1,9 +1,14 @@
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
+from uuid import uuid4
 
 import pytest
+from pydantic import BaseModel
 
 import pgdorm as pg
+from pgdorm import migrate as pgm
+from pgdorm.migrate import _catalog as pgm_catalog
 from pgdorm.model import InfixOp, int4
 from pgdorm.query import (
     array_agg,
@@ -20,11 +25,20 @@ from pgdorm.query import max as pg_max
 from pgdorm.query import min as pg_min
 from pgdorm.query import sum as pg_sum
 from pgdorm.testing import TestDB
-from tests.test_support.dorm import Guest, GuestReview, Species, StageGuestFeed
+from tests.test_support.dorm import Guest, GuestReview, Region, Species, StageGuestFeed
+from tests.test_support.external_fk_fixtures import (
+    ExternalCustomerNote,
+    ExternalOrder,
+    LegacyCustomer,
+    OrderAuditMeta,
+    TempTreeNode,
+    make_writable_legacy_customer,
+)
 from tests.test_support.model_fixtures import (
     AuditTag,
     ClickPayload,
     MemberProfile,
+    MemberProfileNote,
     ProfilePrefs,
     ViewPayload,
 )
@@ -335,3 +349,263 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
     assert [m.prefs.theme for m in hydrated] == ["dark", "solarized"]
     assert isinstance(hydrated[0].payload, ClickPayload)
     assert isinstance(hydrated[1].payload, ViewPayload)
+
+    # 4. Flat & nested .into(...) / .include(...).into(...) with Pydantic & stdlib dataclass jsonb
+    await pg_db.create_all(MemberProfileNote)
+    p3 = await pg_db.one(
+        pg.insert(MemberProfile)
+        .values(
+            MemberProfile(
+                prefs=ProfilePrefs(theme="forest", alerts=True, tags=["eco"]),
+                opt_prefs=None,
+                audit=AuditTag(source="api", score=7),
+                opt_audit=AuditTag(source="backup", score=3),
+                payload=ClickPayload(target="save"),
+            )
+        )
+        .returning(MemberProfile)
+    )
+    await pg_db.insert_many(
+        [
+            MemberProfileNote(member_profile_id=p1.member_profile_id, body="first note"),
+            MemberProfileNote(member_profile_id=p1.member_profile_id, body="second note"),
+            MemberProfileNote(member_profile_id=p3.member_profile_id, body="forest note"),
+        ]
+    )
+
+    class _FlatProfileModel(BaseModel):
+        member_profile_id: int
+        prefs: ProfilePrefs
+        opt_prefs: ProfilePrefs | None
+        audit: AuditTag
+        opt_audit: AuditTag | None
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _FlatProfileDc:
+        member_profile_id: int
+        prefs: ProfilePrefs
+        opt_prefs: ProfilePrefs | None
+        audit: AuditTag
+        opt_audit: AuditTag | None
+
+    class _ProfileWithNotesModel(BaseModel):
+        member_profile_id: int
+        prefs: ProfilePrefs
+        opt_prefs: ProfilePrefs | None
+        audit: AuditTag
+        opt_audit: AuditTag | None
+        notes: list[MemberProfileNote]
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _ProfileWithNotesDc:
+        member_profile_id: int
+        prefs: ProfilePrefs
+        opt_prefs: ProfilePrefs | None
+        audit: AuditTag
+        opt_audit: AuditTag | None
+        notes: list[MemberProfileNote]
+
+    flat_models = await pg_db.all(
+        pg.select(MemberProfile).order_by(MemberProfile.member_profile_id).into(_FlatProfileModel)
+    )
+    assert flat_models[0].prefs == ProfilePrefs(theme="dark", alerts=True, tags=["vip", "beta"])
+    assert flat_models[0].opt_prefs == ProfilePrefs(theme="compact", alerts=False, tags=[])
+    assert flat_models[0].audit == AuditTag(source="web", score=9)
+    assert flat_models[0].opt_audit is None
+    assert flat_models[2].opt_prefs is None
+    assert flat_models[2].opt_audit == AuditTag(source="backup", score=3)
+
+    flat_dcs = await pg_db.all(
+        pg.select(MemberProfile).order_by(MemberProfile.member_profile_id).into(_FlatProfileDc)
+    )
+    assert flat_dcs[0].prefs == flat_models[0].prefs
+    assert flat_dcs[2].opt_audit == AuditTag(source="backup", score=3)
+
+    async with pg_db.trace() as tr_pyd:
+        nested_models = await pg_db.all(
+            pg.select(MemberProfile)
+            .include(
+                MemberProfileNote,
+                alias="notes",
+                order_by=MemberProfileNote.member_profile_note_id,
+            )
+            .order_by(MemberProfile.member_profile_id)
+            .into(_ProfileWithNotesModel)
+        )
+    assert tr_pyd.rtts == 1
+    assert [n.body for n in nested_models[0].notes] == ["first note", "second note"]
+    assert nested_models[0].prefs == ProfilePrefs(theme="dark", alerts=True, tags=["vip", "beta"])
+    assert nested_models[1].notes == []
+    assert [n.body for n in nested_models[2].notes] == ["forest note"]
+    assert nested_models[2].opt_audit == AuditTag(source="backup", score=3)
+
+    async with pg_db.trace() as tr_dc:
+        nested_dcs = await pg_db.all(
+            pg.select(MemberProfile)
+            .include(
+                MemberProfileNote,
+                alias="notes",
+                order_by=MemberProfileNote.member_profile_note_id,
+            )
+            .order_by(MemberProfile.member_profile_id)
+            .into(_ProfileWithNotesDc)
+        )
+    assert tr_dc.rtts == 1
+    assert nested_dcs[0].audit == AuditTag(source="web", score=9)
+    assert [n.body for n in nested_dcs[0].notes] == ["first note", "second note"]
+
+
+async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_live(
+    pg_db: TestDB,
+) -> None:
+    # 1. Seed read-only LegacyCustomer + managed ExternalCustomerNote & ExternalOrder
+    writable_customer = make_writable_legacy_customer()
+    await pg_db.create_all(Region, writable_customer, ExternalCustomerNote, ExternalOrder)
+    reg = await pg_db.one(
+        pg.insert(Region).values(Region(code="EXT-REG", name="External Region")).returning(Region)
+    )
+    cust = await pg_db.one(pg.insert(writable_customer).returning(writable_customer))
+    cust_id: int = cust.legacy_customer_id  # ty: ignore[missing-attribute]
+    await pg_db.insert_many(
+        [
+            ExternalCustomerNote(owner_legacy_customer_id=cust_id, label="alpha"),
+            ExternalCustomerNote(owner_legacy_customer_id=cust_id, label="beta"),
+        ]
+    )
+
+    # Auto-resolved logical_fk join (ON owner_legacy_customer_id = legacy_customer_id)
+    joined = await pg_db.all(
+        pg.select(ExternalCustomerNote)
+        .join(LegacyCustomer)
+        .columns(ExternalCustomerNote.label, LegacyCustomer.legacy_customer_id)
+        .order_by(ExternalCustomerNote.label)
+    )
+    assert joined == [("alpha", cust_id), ("beta", cust_id)]
+
+    # 1-RTT Select.include(...) across logical_fk from read_only target
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _CustomerWithNotes:
+        legacy_customer_id: int
+        notes: list[ExternalCustomerNote]
+
+    async with pg_db.trace() as tr_inc:
+        cust_rows = await pg_db.all(
+            pg.select(LegacyCustomer)
+            .include(
+                ExternalCustomerNote,
+                alias="notes",
+                order_by=ExternalCustomerNote.label,
+            )
+            .into(_CustomerWithNotes)
+        )
+    assert tr_inc.rtts == 1
+    assert len(cust_rows) == 1
+    assert [n.label for n in cust_rows[0].notes] == ["alpha", "beta"]
+
+    # baseline_schema + check_drift on managed logical_fk table reports in_sync=True, 0 physical FKs
+    logical_reg = pg.Registry(LegacyCustomer, ExternalCustomerNote)
+    await pgm.baseline_schema(pg_db, logical_reg, schema="ext", title="logical_fk_base")
+    drift = await pgm.check_drift(pg_db, tables=logical_reg, schema="ext")
+    assert drift.in_sync
+
+    ns_ext = await pg_db.one(pg.select(pgm.PgNamespace).where(pgm.PgNamespace.nspname == "ext"))
+    fk_constraints = await pg_db.all(
+        pg.select(pgm_catalog.PgConstraint)
+        .join(pgm.PgClass, on=pgm_catalog.PgConstraint.conrelid == pgm.PgClass.oid)
+        .where(
+            (pgm.PgClass.relnamespace == ns_ext.oid)
+            & (pgm.PgClass.relname == "external_customer_note")
+            & (pgm_catalog.PgConstraint.contype == "f")
+        )
+    )
+    assert fk_constraints == []
+
+    # 2. Client-supplied public_id + UUID str coercion + immutable upsert auto-skip + unary negation
+    client_uid = uuid4()
+    inserted = await pg_db.one(
+        pg.insert(ExternalOrder)
+        .values(
+            ExternalOrder(
+                order_uuid=client_uid,
+                region_id=reg.region_id,
+                auth_user_id=101,
+                legacy_customer_id=cust_id,
+                unique_auth_user_id=101,
+                uq_auth_user_id=101,
+                partial_auth_user_id=101,
+                created_code="FIRST",
+                audit_meta=OrderAuditMeta(actor="alice", seq=1),
+                notes="v1",
+            )
+        )
+        .returning(ExternalOrder)
+    )
+    assert inserted.order_uuid == client_uid
+    assert inserted.server_uuid is not None
+
+    # UUID string coercion on scalar == and in_any([...]) + unary negation (-col)
+    uid_str: Any = str(client_uid)
+    found_uid, neg_id = await pg_db.one(
+        pg.select(ExternalOrder)
+        .columns(ExternalOrder.order_uuid, -ExternalOrder.external_order_id)
+        .where(
+            ExternalOrder.order_uuid == uid_str,
+            ExternalOrder.order_uuid.in_any([uid_str]),
+        )
+    )
+    assert found_uid == client_uid
+    assert neg_id == -inserted.external_order_id
+
+    # Upsert(by_name=True) updates mutable `notes` while preserving immutable columns
+    upserted = await pg_db.one(
+        pg.insert(ExternalOrder)
+        .values(
+            ExternalOrder(
+                order_uuid=client_uid,
+                region_id=reg.region_id,
+                auth_user_id=999,
+                legacy_customer_id=cust_id,
+                unique_auth_user_id=101,
+                uq_auth_user_id=101,
+                partial_auth_user_id=101,
+                created_code="SHOULD_NOT_OVERWRITE",
+                audit_meta=OrderAuditMeta(actor="mallory", seq=99),
+                notes="v2",
+            )
+        )
+        .on_conflict_do_update(ExternalOrder.order_uuid, by_name=True)
+        .returning(ExternalOrder)
+    )
+    assert upserted.notes == "v2"
+    assert upserted.created_code == "FIRST"
+    assert upserted.audit_meta == OrderAuditMeta(actor="alice", seq=1)
+
+    # 3. Self-join UPDATE ... FROM t AS gp and DELETE ... USING t AS gp via TableAlias
+    async with pg_db.transaction() as tx:
+        await tx.stage(
+            TempTreeNode,
+            [
+                TempTreeNode(node_id=1, parent_id=1),
+                TempTreeNode(node_id=2, parent_id=1),
+                TempTreeNode(node_id=3, parent_id=2),
+            ],
+        )
+        gp = TempTreeNode.alias("gp")
+        updated = await tx.all(
+            pg.update(TempTreeNode)
+            .from_(gp)
+            .set(parent_id=gp.parent_id)
+            .where(
+                (TempTreeNode.parent_id == gp.node_id) & (gp.parent_id != TempTreeNode.parent_id)
+            )
+            .returning(TempTreeNode.node_id, TempTreeNode.parent_id)
+        )
+        assert updated == [(3, 1)]
+
+        deleted = await tx.all(
+            pg.delete(TempTreeNode)
+            .using(gp)
+            .where((TempTreeNode.parent_id == gp.node_id) & (TempTreeNode.node_id != gp.node_id))
+            .returning(TempTreeNode.node_id)
+        )
+        assert sorted(r[0] for r in deleted) == [2, 3]

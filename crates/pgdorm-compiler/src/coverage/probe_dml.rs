@@ -31,8 +31,9 @@ fn register_from_tables(
 ) {
     for ft in tables {
         if ft.is_cte_ref || is_cte_relation(ft.schema.as_deref(), &ft.table, active_ctes) {
-            env.shadowed_relations
-                .insert(ft.alias.as_deref().unwrap_or(&ft.table).to_owned());
+            let rel = ft.alias.as_deref().unwrap_or(&ft.table).to_owned();
+            env.shadowed_relations.insert(rel.clone());
+            env.cte_aliases.insert(rel, ft.table.clone());
         } else {
             let entry = (ft.schema.clone(), ft.table.clone());
             env.alias_to_table.insert(ft.table.clone(), entry.clone());

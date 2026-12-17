@@ -99,16 +99,20 @@ def encode_from_tables(
 ) -> list[FromTableCompileSpec] | None:
     if not sources:
         return None
-    return [
-        FromTableCompileSpec(table=s.name, is_cte_ref=True)
-        if isinstance(s, CteTarget)
-        else FromTableCompileSpec(
-            schema=resolve_schema_fn(s),
-            table=s.__pg_table__,
-            alias=getattr(s, "__pg_alias__", None),
-        )
-        for s in sources
-    ]
+    specs: list[FromTableCompileSpec] = []
+    for s in sources:
+        if isinstance(s, CteTarget):
+            specs.append(FromTableCompileSpec(table=s.name, is_cte_ref=True))
+        else:
+            base, alias = unwrap_table_alias(s)
+            specs.append(
+                FromTableCompileSpec(
+                    schema=resolve_schema_fn(base),
+                    table=base.__pg_table__,
+                    alias=alias,
+                )
+            )
+    return specs
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -317,7 +321,7 @@ def build_selected_exprs(items: Sequence[ColBase | ExprBase]) -> SelectedExprs:
         exprs=tuple(exprs),
         meta=tuple(meta),
         subqueries=tuple(subqueries),
-        raw_items=tuple(items) if subqueries else (),
+        raw_items=tuple(items),
         col_descs=tuple(col_descs),
         col_refs=tuple(col_refs),
     )

@@ -490,6 +490,24 @@ def check_model_sugar_typing() -> None:
         pg.Create[ClientIdOrder],
     )
 
+    gp = Room.alias("gp")
+    upd_alias = (
+        pg.update(Room).from_(gp).set(floor=gp.floor).where(Room.dormitory_id == gp.dormitory_id)
+    )
+    assert_type(upd_alias, pgt.Update[Room])
+    del_alias = pg.delete(Room).using(gp).where(Room.dormitory_id == gp.dormitory_id)
+    assert_type(del_alias, pgt.Delete[Room])
+    sp_alias = LoyaltyTierType.alias("lt")
+    upd_tt = (
+        pg.update(Guest)
+        .from_(sp_alias)
+        .set(first_name="A")
+        .where(Guest.loyalty_tier_type_id == sp_alias.pk)
+    )
+    assert_type(upd_tt, pgt.Update[Guest])
+    del_tt = pg.delete(Guest).using(sp_alias).where(Guest.loyalty_tier_type_id == sp_alias.pk)
+    assert_type(del_tt, pgt.Delete[Guest])
+
 
 def check_runtime_shortcuts_and_read_pipeline_typing(
     pool: pg.Pool,

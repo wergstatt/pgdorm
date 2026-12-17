@@ -1,6 +1,7 @@
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
@@ -28,6 +29,12 @@ from tests.test_support.dorm import (
     SecurityShift,
     Task,
     TaskKindType,
+)
+from tests.test_support.external_fk_fixtures import (
+    AuthUser,
+    ExternalOrder,
+    ExternalOrderMirror,
+    LegacyCustomer,
 )
 
 
@@ -991,3 +998,46 @@ def test_query_dx_hints_for_compile_attr_and_insert_bulk_rows() -> None:
         match=r"use pg\.insert_many\(Guest, rows\) for bulk inserts",
     ):
         ins_vals((g,))
+
+
+def test_logical_fk_auto_joins_include_and_join_lint() -> None:
+    # Child -> read_only target auto-resolves ON child.auth_user_id = auth_user.id
+    q_c2p = pg.compile(pg.select(ExternalOrderMirror).join(AuthUser))
+    assert "JOIN auth.auth_user ON external_order_mirror.auth_user_id = auth_user.id" in q_c2p.sql
+
+    # Read_only target -> child auto-resolves ON auth_user.id = external_order_mirror.auth_user_id
+    q_p2c = pg.compile(pg.select(AuthUser).join(ExternalOrderMirror))
+    assert (
+        "JOIN ext.external_order_mirror ON auth_user.id = external_order_mirror.auth_user_id"
+        in q_p2c.sql
+    )
+
+    # Read_only target.include(child) auto-resolves 1-RTT LATERAL jsonb_agg
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _AuthUserWithMirrors:
+        id: int
+        code: str
+        external_order_mirror: list[ExternalOrderMirror]
+
+    q_inc = pg.compile(pg.select(AuthUser).include(ExternalOrderMirror).into(_AuthUserWithMirrors))
+    assert "LEFT JOIN LATERAL" in q_inc.sql
+    assert "external_order_mirror.auth_user_id = auth_user.id" in q_inc.sql
+
+    # Symmetric logical FK name uses USING
+    q_using = pg.compile(pg.select(ExternalOrder).join(LegacyCustomer))
+    assert "JOIN legacy.legacy_customer USING (legacy_customer_id)" in q_using.sql
+
+    # Multiple logical FKs require via= disambiguation
+    with pytest.raises(pg.JoinLintError, match="ambiguous join"):
+        pg.select(ExternalOrder).join(AuthUser)
+    q_via = pg.compile(pg.select(ExternalOrder).join(AuthUser, via=ExternalOrder.auth_user_id))
+    assert "ON external_order.auth_user_id = auth_user.id" in q_via.sql
+
+    # Unindexed logical_fk (auto_index=False) trips JoinLintError unless allow_seq_scan is set
+    unindexed = pg.select(AuthUser).join(ExternalOrder, via=ExternalOrder.approver_auth_user_code)
+    with pytest.raises(pg.JoinLintError, match="unindexed FK"):
+        pg.compile(unindexed)
+    assert (
+        "ON auth_user.code = external_order.approver_auth_user_code"
+        in pg.compile(unindexed.allow_seq_scan(reason="audit scan")).sql
+    )
