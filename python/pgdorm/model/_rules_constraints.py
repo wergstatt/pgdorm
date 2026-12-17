@@ -4,7 +4,7 @@ from dataclasses import replace
 from enum import Enum
 from typing import Protocol
 
-from pgdorm._pgdorm import auto_fk_indexes
+from pgdorm._pgdorm import auto_fk_indexes, quote_ident
 from pgdorm.enums import IndexMethod, IndexOrder, OnCommit, OnDelete, UniqueNulls, _require_enum
 from pgdorm.model._auto_ident import (
     auto_ck_ident,
@@ -37,7 +37,12 @@ from pgdorm.model._constraints import (
     _IndexOrder,
     canonical_index_order,
 )
-from pgdorm.model._defaults import ForeignKeySpec, GeneratedSpec, _FieldSpec
+from pgdorm.model._defaults import (
+    ForeignKeySpec,
+    GeneratedSpec,
+    LogicalForeignKeySpec,
+    _FieldSpec,
+)
 from pgdorm.model._expr import ExprBase
 from pgdorm.model._expr_ops import OrderSpec
 from pgdorm.model._ir_specs import (
@@ -78,8 +83,7 @@ def _validate_closed_world_fk(
     if ref_read_only and _enforces_fk_names(cls):
         raise SchemaLintError(
             f"{cls.__name__}.{local_desc}: managed tables cannot declare a physical foreign key "
-            f"to read_only=True table {ref_table!r}; declare a logical FK column with "
-            "pg.Index(...) and join via `.join(Target, on=...)`."
+            f"to read_only=True table {ref_table!r}; declare `pg.logical_fk(...)` instead."
         )
 
 
@@ -148,6 +152,23 @@ def validate_fk_column_name(
     raise SchemaLintError(
         f"{cls_name}.{local_col}: foreign key to {ref_table}.{ref_col} must be named "
         f"{ref_col!r} or '<role>_{ref_col}'."
+    )
+
+
+def validate_logical_fk_column_name(
+    cls_name: str,
+    local_col: str,
+    ref_table: str,
+    ref_col: str,
+) -> None:
+    """Enforce target-table `<expected>` or `<role>_<expected>` naming on logical FK columns."""
+    expected = ref_col if ref_col.startswith(f"{ref_table}_") else f"{ref_table}_{ref_col}"
+    suffix = f"_{expected}"
+    if local_col == expected or (local_col.endswith(suffix) and len(local_col) > len(suffix)):
+        return
+    raise SchemaLintError(
+        f"{cls_name}.{local_col}: logical foreign key to {ref_table}.{ref_col} must be named "
+        f"{expected!r} or '<role>_{expected}'."
     )
 
 
@@ -429,6 +450,7 @@ class SchemaTableCls(Protocol):
     __pg_pk_order__: tuple[str, ...]
     __pg_preserved_constraints__: tuple[str, ...]
     __pg_resolved_fks__: tuple[ResolvedForeignKey, ...]
+    __pg_logical_fks__: tuple[ResolvedForeignKey, ...]
     __pg_resolved_uniques__: tuple[ResolvedUnique, ...]
     __pg_resolved_indexes__: tuple[ResolvedIndex, ...]
     __pg_resolved_temporal__: tuple[ResolvedTemporal, ...]
@@ -894,6 +916,59 @@ def _apply_one_constraint(
             raise TypeError(f"Unsupported constraint: {constraint!r}")
 
 
+def _logical_fk_from_spec(col_name: str, lfk: LogicalForeignKeySpec) -> ResolvedForeignKey:
+    return ResolvedForeignKey(
+        name=None,
+        columns=(col_name,),
+        ref_schema=lfk.ref_schema,
+        ref_table=lfk.ref_table,
+        ref_columns=(lfk.ref_column,),
+        on_delete=OnDelete.NO_ACTION,
+        auto_index=lfk.auto_index,
+    )
+
+
+def _btree_leading_cols(
+    columns: dict[str, ColBase],
+    order: list[str],
+    pk_order: tuple[str, ...],
+    bucket: _ConstraintBucket,
+) -> set[str]:
+    leading: set[str] = set(pk_order[:1])
+    leading.update(n for n in order if columns[n].unique)
+    leading.update(uq.columns[0] for uq in bucket.uniques)
+    leading.update(
+        idx.columns[0]
+        for idx in bucket.indexes
+        if idx.where_sql is None and str(idx.using) == "btree"
+    )
+    return leading
+
+
+def _append_logical_fk_auto_indexes(
+    cls: SchemaTableCls,
+    columns: dict[str, ColBase],
+    order: list[str],
+    pk_order: tuple[str, ...],
+    bucket: _ConstraintBucket,
+    logical_fks: list[ResolvedForeignKey],
+) -> None:
+    if not logical_fks:
+        return
+    covered = _btree_leading_cols(columns, order, pk_order, bucket)
+    for lfk in logical_fks:
+        col_name = lfk.columns[0]
+        if not lfk.auto_index or col_name in covered:
+            continue
+        where_sql = f"{quote_ident(col_name)} IS NOT NULL" if columns[col_name].nullable else None
+        idx_name = auto_ix_ident(cls.__pg_table__, (col_name,), where_sql=where_sql)
+        bucket.seen_index_names[idx_name] = format_index_details((col_name,), where_sql=where_sql)
+        bucket.indexes.append(
+            ResolvedIndex(name=idx_name, columns=(col_name,), where_sql=where_sql)
+        )
+        covered.add(col_name)
+
+
 def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order: list[str]) -> None:
     seen_constraint_names: set[bytes] = set()
     seen_index_names: dict[str, str] = {}
@@ -920,8 +995,15 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
             seen_constraint_names,
         )
     )
+    logical_fks = [
+        _logical_fk_from_spec(col_name, lfk)
+        for col_name in order
+        if (lfk := columns[col_name].logical_fk) is not None
+    ]
+    _append_logical_fk_auto_indexes(cls, columns, order, pk_order, bucket, logical_fks)
     cls.__pg_pk_order__ = pk_order
     cls.__pg_resolved_fks__ = tuple(bucket.fks)
+    cls.__pg_logical_fks__ = tuple(logical_fks)
     cls.__pg_resolved_uniques__ = tuple(bucket.uniques)
     cls.__pg_resolved_indexes__ = tuple(bucket.indexes)
     cls.__pg_resolved_temporal__ = tuple(bucket.temporal)
@@ -991,6 +1073,7 @@ def _maybe_auto_type_table_fk[TableClsT: TableRef](
         or cls.__pg_read_only__
         or spec.fk is not None
         or spec.self_fk is not None
+        or spec.logical_fk is not None
         or spec.discriminator is not None
         or spec.primary_key
         or not getattr(resolved.enum_type, "__pg_is_type_table__", False)
@@ -1045,6 +1128,53 @@ def _validate_col_special_roles(
         )
 
 
+def _validate_col_fk_naming[TableClsT: TableRef](
+    cls: InheritanceTableCls[TableClsT],
+    field_name: str,
+    resolved: ResolvedColType,
+    spec: _FieldSpec,
+) -> tuple[str, type[Enum] | None]:
+    pg_ty, enum_ty = resolved.pg_type, resolved.enum_type
+    if spec.fk is not None:
+        _validate_closed_world_fk(
+            cls, field_name, spec.fk.ref_table, ref_read_only=spec.fk.ref_read_only
+        )
+        if spec.fk.ref_type_table is not None:
+            pg_ty, enum_ty = validate_type_table_fk(
+                cls.__name__, field_name, resolved, spec.fk.ref_type_table, spec.fk.ref_column
+            )
+        elif _enforces_fk_names(cls):
+            validate_fk_column_name(cls.__name__, field_name, spec.fk.ref_table, spec.fk.ref_column)
+    elif spec.logical_fk is not None and _enforces_fk_names(cls):
+        validate_logical_fk_column_name(
+            cls.__name__, field_name, spec.logical_fk.ref_table, spec.logical_fk.ref_column
+        )
+    return pg_ty, enum_ty
+
+
+def _validate_attached_fk_pg_type(
+    cls_name: str, field_name: str, descriptor: ColBase, spec: _FieldSpec
+) -> None:
+    if spec.fk is not None:
+        _validate_fk_pg_type(
+            cls_name,
+            field_name,
+            descriptor.pg_type,
+            spec.fk.ref_table,
+            spec.fk.ref_column,
+            spec.fk.ref_pg_type,
+        )
+    elif spec.logical_fk is not None:
+        _validate_fk_pg_type(
+            cls_name,
+            field_name,
+            descriptor.pg_type,
+            spec.logical_fk.ref_table,
+            spec.logical_fk.ref_column,
+            spec.logical_fk.ref_pg_type,
+        )
+
+
 def build_and_attach_col[TableClsT: TableRef](
     cls: InheritanceTableCls[TableClsT],
     field_name: str,
@@ -1072,16 +1202,8 @@ def build_and_attach_col[TableClsT: TableRef](
         cls.__pg_inheritance__ = DiscriminatedRootInfo(
             discriminator_col=field_name, discriminator_spec=spec.discriminator
         )
-    elif spec.fk is not None:
-        _validate_closed_world_fk(
-            cls, field_name, spec.fk.ref_table, ref_read_only=spec.fk.ref_read_only
-        )
-        if spec.fk.ref_type_table is not None:
-            pg_ty, enum_ty = validate_type_table_fk(
-                cls.__name__, field_name, resolved, spec.fk.ref_type_table, spec.fk.ref_column
-            )
-        elif _enforces_fk_names(cls):
-            validate_fk_column_name(cls.__name__, field_name, spec.fk.ref_table, spec.fk.ref_column)
+    else:
+        pg_ty, enum_ty = _validate_col_fk_naming(cls, field_name, resolved, spec)
     _validate_col_special_roles(
         cls.__name__, field_name, pg_ty, nullable=resolved.nullable, spec=spec
     )
@@ -1103,15 +1225,7 @@ def build_and_attach_col[TableClsT: TableRef](
         py_type=py_ty,
         enum_type=enum_ty,
     )
-    if spec.fk is not None:
-        _validate_fk_pg_type(
-            cls.__name__,
-            field_name,
-            descriptor.pg_type,
-            spec.fk.ref_table,
-            spec.fk.ref_column,
-            spec.fk.ref_pg_type,
-        )
+    _validate_attached_fk_pg_type(cls.__name__, field_name, descriptor, spec)
     setattr(cls, field_name, descriptor)
     return descriptor, spec
 

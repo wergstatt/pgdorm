@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import NamedTuple, assert_type
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel
 
@@ -237,6 +238,19 @@ def check_positive_type_reveals(
     assert_type(td_col * 2, pg.Expr[timedelta])
     assert_type(2 * td_col, pg.Expr[timedelta])
 
+    # Unary negation preserves numeric/interval & nullable types
+    assert_type(-Guest.peanut_points, pg.Expr[int])
+    assert_type(-DoorEvent.weight_kg, pg.Expr[float])
+    assert_type(-DoorEvent.tariff_eur, pg.Expr[Decimal])
+    assert_type(-td_col, pg.Expr[timedelta])
+    opt_int: pg.Expr[int | None] = pg.min(Guest.peanut_points)
+    opt_float: pg.Expr[float | None] = pg.min(DoorEvent.weight_kg)
+    opt_td: pg.Expr[timedelta | None] = pg.nullif(td_col, timedelta(0))
+    assert_type(-opt_int, pg.Expr[int | None])
+    assert_type(-opt_float, pg.Expr[float | None])
+    assert_type(-dec_opt, pg.Expr[Decimal | None])
+    assert_type(-opt_td, pg.Expr[timedelta | None])
+
     # INSERT ... SELECT & multi-column join_cte
     ins_sel = pg.insert(Guest).from_select(
         pg.select(Guest).columns(Guest.first_name, Guest.last_name, Guest.email),
@@ -437,6 +451,44 @@ def check_model_sugar_typing() -> None:
     ledger = SugarLedger(sugar_owner_id=1)
     assert_type(ledger.sugar_owner_id, int)
     assert_type(ledger.amount, Decimal)
+
+    class ExtAuthUser(pg.Table, schema="auth", read_only=True):
+        id: pg.Col[int] = pg.pk()
+        code: pg.Col[str]
+
+    class ClientIdOrder(pg.Table, schema="public"):
+        client_id_order_id: pg.Col[int] = pg.pk()
+        order_uuid: pg.Col[UUID] = pg.public_id(server_managed=False, default=pg.UNSET)
+        explicit_uuid: pg.Col[UUID] = pg.public_id(4, server_managed=False)
+        server_uuid: pg.Col[UUID] = pg.public_id(4, server_managed=True)
+        ext_auth_user_id: pg.Col[int] = pg.logical_fk(ExtAuthUser, immutable=True)
+        reviewer_ext_auth_user_code: pg.Col[str | None] = pg.logical_fk(
+            ExtAuthUser.code, default=None
+        )
+        tenant_code: pg.Col[str] = pg.col(immutable=True)
+
+    o_default = ClientIdOrder(explicit_uuid=uuid4(), ext_auth_user_id=7, tenant_code="eu")
+    o_explicit = ClientIdOrder(
+        order_uuid=uuid4(),
+        explicit_uuid=uuid4(),
+        ext_auth_user_id=7,
+        reviewer_ext_auth_user_code="rev",
+        tenant_code="eu",
+    )
+    assert_type(o_default.order_uuid, UUID)
+    assert_type(o_explicit.order_uuid, UUID)
+    assert_type(o_default.explicit_uuid, UUID)
+    assert_type(o_default.server_uuid, UUID)
+    assert_type(o_default.ext_auth_user_id, int)
+    assert_type(o_default.reviewer_ext_auth_user_code, str | None)
+    assert_type(
+        pg.Create(ClientIdOrder, ext_auth_user_id=7, tenant_code="eu"),
+        pg.Create[ClientIdOrder],
+    )
+    assert_type(
+        pg.Create(ClientIdOrder, order_uuid=uuid4(), ext_auth_user_id=7, tenant_code="eu"),
+        pg.Create[ClientIdOrder],
+    )
 
 
 def check_runtime_shortcuts_and_read_pipeline_typing(

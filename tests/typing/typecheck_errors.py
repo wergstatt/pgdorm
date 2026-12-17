@@ -149,6 +149,8 @@ async def check_compile_fail_guardrails(
     # 21. Non-bool columns rejected in boolean operators; missing Col/Expr attrs still rejected
     _bad_bool_and = Guest.guest_id & (DoorEvent.dormitory_id == 1)  # ty: ignore[unsupported-operator]
     _bad_bool_inv = ~Guest.guest_id  # ty: ignore[unsupported-operator]
+    _bad_neg_str = -Guest.first_name  # ty: ignore[unsupported-operator]
+    _bad_neg_bool = -Guest.reinforced_floor  # ty: ignore[unsupported-operator]
     _bad_col_in = Guest.first_name.in_(["Kofi"])  # ty: ignore[invalid-attribute-access]
     _bad_expr_in = (Guest.guest_id == 1).is_in([True])  # ty: ignore[invalid-attribute-access]
     _bad_col_typo = Guest.first_name.nonexistent_attr  # ty: ignore[invalid-attribute-access]

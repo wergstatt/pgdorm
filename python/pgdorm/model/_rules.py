@@ -251,6 +251,7 @@ def _collect_table_id_columns(
         elif (
             col.fk is None
             and col.self_fk is None
+            and col.logical_fk is None
             and col.name not in fk_cols
             and not col.is_public_id
         ):

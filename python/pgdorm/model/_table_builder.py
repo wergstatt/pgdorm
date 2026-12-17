@@ -29,6 +29,7 @@ from pgdorm.model._ir_specs import (
     TableIrSpec,
     build_table_ir_spec,
 )
+from pgdorm.model._jsonb_dc import _DataclassJsonbAdapter
 from pgdorm.model._meta import iter_own_field_specs
 from pgdorm.model._rules import (
     InheritanceTableCls,
@@ -412,7 +413,13 @@ def _propagate_sti_variant_column[TableClsT: TableRef](
     if existing is None:
         # Uniqueness is scoped to the declaring variant's rows (see `scoped_variant_constraints`).
         root_spec = _FieldSpec(
-            default=None, index=spec.index, fk=spec.fk, self_fk=spec.self_fk, secret=spec.secret
+            default=None,
+            index=spec.index,
+            fk=spec.fk,
+            self_fk=spec.self_fk,
+            logical_fk=spec.logical_fk,
+            immutable=spec.immutable,
+            secret=spec.secret,
         )
         sti_root.__pg_columns__[field_name] = descriptor._clone(
             owner=sti_root, nullable=True, spec=root_spec
@@ -626,7 +633,9 @@ def _apply_fixed_variant[T](
 
 
 def _validate_col_value(c: ColBase, value: object) -> object:
-    if isinstance(c.type_decorator, _JsonbTypeAdapter) and (value is not None or not c.nullable):
+    if isinstance(c.type_decorator, (_JsonbTypeAdapter, _DataclassJsonbAdapter)) and (
+        value is not None or not c.nullable
+    ):
         return c.type_decorator.validate_value(value)
     return value
 

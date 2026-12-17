@@ -61,6 +61,7 @@ def _cached_patch_meta(
         for name in col_order
         if not (
             (c := cols[name]).primary_key
+            or c.immutable
             or c.generated is not None
             or c.server_managed
             or name == disc_col

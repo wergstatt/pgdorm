@@ -53,8 +53,10 @@ class ColBase:
         "fk",
         "generated",
         "identity",
+        "immutable",
         "indexed",
         "is_public_id",
+        "logical_fk",
         "max_length",
         "name",
         "nullable",
@@ -105,9 +107,10 @@ class ColBase:
         self.unique, self.indexed, self.is_public_id = spec.unique, spec.index, spec.is_public_id
         self.nulls_not_distinct = spec.nulls is UniqueNulls.NOT_DISTINCT
         self.server_managed, self.secret, self.stamp = spec.server_managed, spec.secret, spec.stamp
+        self.immutable = spec.immutable or spec.primary_key or spec.is_public_id
         self.default, self.default_factory = spec.default, spec.default_factory
         self.default_sql = spec.default_sql
-        self.fk, self.self_fk = spec.fk, spec.self_fk
+        self.fk, self.self_fk, self.logical_fk = spec.fk, spec.self_fk, spec.logical_fk
         self.generated, self.discriminator = spec.generated, spec.discriminator
         self.comment = spec.comment
 

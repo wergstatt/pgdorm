@@ -763,6 +763,12 @@ class _ExprOpsMixin[T]:
         return _binary_expr("OR", self, self._to_rust_value(), o, o._to_rust_value())
     def __invert__(self: _M[bool]) -> Expr[bool]:
         return _unary_expr(RustExpr.not_, self, self._to_rust_value())
+    @overload
+    def __neg__[N: (int, float, _Dc, _td)](self: _M[N]) -> Expr[N]: ...
+    @overload
+    def __neg__[N: (int, float, _Dc, _td)](self: _M[N | None]) -> Expr[N | None]: ...
+    def __neg__(self) -> ExprBase:
+        return _unary_expr(RustExpr.neg, self, self._lhs_rust(), pg_type=self._expr_pg_type())
 
     # fmt: on
 

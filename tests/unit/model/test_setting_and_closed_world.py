@@ -1,5 +1,6 @@
 """Unit tests for closed-world FK lints, model soundness checks, and typed `pg.setting`."""
 
+import importlib
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any
@@ -8,13 +9,20 @@ from uuid import UUID
 import pytest
 
 import pgdorm as pg
-from pgdorm.model import Setting
+from pgdorm.model import Setting, validate_schema_set
 from tests.test_support.dorm import (
     BookingChannelType,
     DoorEventDefault,
     Region,
     SpeciesType,
     TaskKindType,
+)
+from tests.test_support.external_fk_fixtures import (
+    AuthUser,
+    ExternalOrder,
+    ExternalOrderMirror,
+    ExternalOrderTemp,
+    LegacyCustomer,
 )
 from tests.test_support.pg_catalog import PgType
 
@@ -26,7 +34,7 @@ def test_closed_world_fk_forbids_managed_table_referencing_read_only() -> None:
     assert any(fk.ref_table == "pg_namespace" for fk in PgType.__pg_resolved_fks__)
 
     # Permanent managed Table -> read_only=True via inline pg.fk(...) is rejected
-    with pytest.raises(pg.SchemaLintError, match=r"read_only=True.*pg\.Index"):
+    with pytest.raises(pg.SchemaLintError, match=r"read_only=True.*pg\.logical_fk"):
 
         class BadInlineRoFk(pg.Table, schema="public"):
             bad_inline_ro_fk_id: pg.Col[int] = pg.pk()
@@ -35,7 +43,7 @@ def test_closed_world_fk_forbids_managed_table_referencing_read_only() -> None:
             )
 
     # Permanent managed Table -> read_only=True via table-level pg.ForeignKey(...) is rejected
-    with pytest.raises(pg.SchemaLintError, match=r"read_only=True.*pg\.Index"):
+    with pytest.raises(pg.SchemaLintError, match=r"read_only=True.*pg\.logical_fk"):
 
         class BadTableRoFk(pg.Table, schema="public"):
             bad_table_ro_fk_id: pg.Col[int] = pg.pk()
@@ -50,6 +58,89 @@ def test_closed_world_fk_forbids_managed_table_referencing_read_only() -> None:
                         on_delete=pg.enums.OnDelete.RESTRICT,
                     ),
                 )
+
+
+def test_logical_fk_validation_naming_indexes_and_zero_ddl_fk() -> None:
+    # Reject managed (non-read_only) target immediately
+    with pytest.raises(pg.SchemaLintError, match=r"only for `read_only=True` external tables"):
+        pg.logical_fk(Region)
+    with pytest.raises(pg.SchemaLintError, match=r"only for `read_only=True` external tables"):
+        pg.logical_fk(Region.region_id)
+
+    # Reject wrong column names (must match <ref_table>_<ref_col> or <role>_<expected>)
+    with pytest.raises(pg.SchemaLintError, match=r"must be named 'auth_user_id'"):
+
+        class BadLogicalFkShortName(pg.Table, schema="public"):
+            bad_logical_fk_short_name_id: pg.Col[int] = pg.pk()
+            user_id: pg.Col[int] = pg.logical_fk(AuthUser)
+
+    with pytest.raises(pg.SchemaLintError, match=r"must be named 'auth_user_code'"):
+
+        class BadLogicalFkCodeName(pg.Table, schema="public"):
+            bad_logical_fk_code_name_id: pg.Col[int] = pg.pk()
+            code: pg.Col[str] = pg.logical_fk(AuthUser.code)
+
+    with pytest.raises(pg.SchemaLintError, match=r"must be named 'legacy_customer_id'"):
+
+        class BadLogicalFkPrefixedName(pg.Table, schema="public"):
+            bad_logical_fk_prefixed_name_id: pg.Col[int] = pg.pk()
+            customer_id: pg.Col[int] = pg.logical_fk(LegacyCustomer)
+
+    # Reject pg_type mismatch against external column
+    with pytest.raises(pg.SchemaLintError, match="does not match referenced column"):
+
+        class BadLogicalFkWidth(pg.Table, schema="public"):
+            bad_logical_fk_width_id: pg.Col[int] = pg.pk()
+            auth_user_id: pg.Col[pg.Int4] = pg.logical_fk(AuthUser)
+
+    # Physical FKs stay strictly closed-world; logical FKs live on __pg_logical_fks__
+    assert {fk.ref_table for fk in ExternalOrder.__pg_resolved_fks__} == {
+        "region",
+        "external_order",
+    }
+    assert {fk.columns[0]: fk for fk in ExternalOrder.__pg_logical_fks__}.keys() == {
+        "auth_user_id",
+        "owner_auth_user_id",
+        "approver_auth_user_code",
+        "legacy_customer_id",
+        "unique_auth_user_id",
+        "uq_auth_user_id",
+        "partial_auth_user_id",
+    }
+
+    ir = ExternalOrder._to_ir_spec()
+    assert all(fk.ref_table != "auth_user" for fk in ir.foreign_keys)
+    assert all(fk.ref_table != "legacy_customer" for fk in ir.foreign_keys)
+
+    # Zero physical FOREIGN KEY DDL for logical FKs, auto-indexes emitted with dedup
+    ddl_mod = importlib.import_module("pgdorm._pgdorm")
+    ddls = [d.sql for d in ddl_mod.RustCompiledDdl.create_table_from_ir(ir)]
+    create_table_sql = ddls[0]
+    assert "REFERENCES auth.auth_user" not in create_table_sql
+    assert "REFERENCES legacy.legacy_customer" not in create_table_sql
+
+    idx_by_cols = {(ix.columns, ix.where_sql): ix.name for ix in ir.indexes}
+    assert (("auth_user_id",), None) in idx_by_cols
+    assert (("owner_auth_user_id",), "owner_auth_user_id IS NOT NULL") in idx_by_cols
+    assert (("partial_auth_user_id",), None) in idx_by_cols
+    # Deduplicated by auto_index=False, composite Index, inline unique, and table Unique
+    assert (("approver_auth_user_code",), None) not in idx_by_cols
+    assert (("approver_auth_user_code",), "approver_auth_user_code IS NOT NULL") not in idx_by_cols
+    assert (("legacy_customer_id",), None) not in idx_by_cols
+    assert (("unique_auth_user_id",), None) not in idx_by_cols
+    assert (("uq_auth_user_id",), None) not in idx_by_cols
+
+    # index_name() exposes logical FK auto-indexes
+    assert (
+        pg.index_name(ExternalOrder, ExternalOrder.auth_user_id)
+        == idx_by_cols[(("auth_user_id",), None)]
+    )
+
+    # Shared logical_fk *_id columns across permanent tables pass validate_schema_set
+    validate_schema_set((Region, ExternalOrder, ExternalOrderMirror))
+
+    # Temp tables are exempt from logical FK naming enforcement
+    assert ExternalOrderTemp.__pg_logical_fks__[0].columns == ("user_id",)
 
 
 def test_fk_pg_type_mismatch_rejected() -> None:

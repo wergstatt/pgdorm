@@ -1435,15 +1435,17 @@ def test_abstract_type_table_inheritance_overrides_and_guardrails() -> None:
 def test_guardrail_hints_and_unreferenced_id_column_lint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Sharpened JSON/JSONB error mentions CTI subtype tables and normalized typed child tables.
+    # Sharpened untyped JSON/JSONB error directs users to typed pg.jsonb() and removes stale CTI.
     with pytest.raises(
         pg.SchemaLintError,
-        match=r"Class-Table Inheritance \(CTI subtype tables\).*normalized typed child tables",
-    ):
+        match=r"Untyped JSON/JSONB.*Col\[MyModel\] = pg\.jsonb\(\).*normalized child tables",
+    ) as json_exc:
 
         class JsonPayload(pg.Table, schema="public"):
             json_payload_id: pg.Col[int] = pg.pk()
             payload: pg.Col[dict[str, object]]
+
+    assert "CTI" not in str(json_exc.value)
 
     # Full Dormitory schema passes cleanly.
     pg.model.validate_schema_set(DORM_CORE_TABLES)
