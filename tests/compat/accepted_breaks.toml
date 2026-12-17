@@ -4,9 +4,18 @@
 # Announce each one with a `BREAKING CHANGE:` footer in the commit that introduces it.
 
 [api]
+"Pool.retry_transaction(" = "Retry tuning parameters bundled into RetryPolicy"
+"Insert.values(" = "instance parameter is positional-only so keyword-only column overrides never collide with it"
+"sync_schema(" = "Migration safety flags bundled into MigrationPolicy"
+"upgrade_schema(" = "Migration safety flags bundled into MigrationPolicy"
 
 [examples]
-"mig_advanced_pg_evolution.py" = "v0.116.0 example applies imperative RLS on FrontDeskNote without declaring Policy on the model; plan_migration now declaratively diffs RLS and policies"
-"mig_internship.py" = "v0.116.0 example asserts opaque 11-char index name ix_oplurktf replaced by readable __-delimited name ix__region__parent_region_id__oplurk"
-"patch_and_returning.py" = "v0.116.0 example asserts opaque 11-char constraint names replaced by readable __-delimited names"
-"temporal_bookings.py" = "v0.116.0 example asserts opaque 11-char temporal unique name tu_mdbeydbx replaced by readable __-delimited name tu__room_assignment__room_id__stay__mdbeyd"
+"mig_advanced_pg_evolution.py" = "v0.118.0 example declares pg.Policy inside __constraints__ instead of __policies__"
+"mig_backfills_expand_contract.py" = "v0.118.0 example passes removed allow_destructive keyword argument to sync_schema/upgrade_schema instead of MigrationPolicy"
+"mig_blueprints_and_sync.py" = "v0.118.0 example passes removed allow_destructive and allow_drift keyword arguments to sync_schema instead of MigrationPolicy"
+"mig_internship.py" = "v0.118.0 example passes removed allow_drift keyword argument to sync_schema instead of MigrationPolicy"
+"mig_locks_pgbouncer_recovery.py" = "v0.118.0 example passes removed allow_drift keyword argument to sync_schema instead of MigrationPolicy"
+"mig_online_ddl_and_hazards.py" = "v0.118.0 example passes removed allow_breaking and allow_destructive keyword arguments instead of MigrationPolicy"
+"mig_versioned_migrations.py" = "v0.118.0 example passes removed allow_breaking keyword argument to upgrade_schema instead of MigrationPolicy"
+"rbac_and_rls.py" = "v0.118.0 example declares pg.Policy inside __constraints__ instead of __policies__"
+"type_table_evolution.py" = "v0.118.0 example passes removed allow_destructive keyword argument to sync_schema instead of MigrationPolicy"
