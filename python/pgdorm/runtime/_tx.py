@@ -10,7 +10,10 @@ from pgdorm.enums import IsolationLevel, PoolMode, TableLockMode, _require_opt_e
 from pgdorm.model import ColBase, Expr, Role, SettingBase, SettingValue, Table, lit
 from pgdorm.query import (
     Executable,
+    KeyedSeed,
+    KeyedStepInput,
     ReadQuery,
+    build_keyed_fixpoint_plan,
     compile_lock_table_batch,
     compile_stage_batch,
     compile_statement,
@@ -27,6 +30,7 @@ from pgdorm.runtime._executors import (
     exec_compiled_affected,
     exec_compiled_all,
 )
+from pgdorm.runtime._keyed import KeyedFixpointResult, execute_keyed_fixpoint
 from pgdorm.runtime._pipeline import Pipeline, ReadPipeline
 from pgdorm.runtime._trace import ExplainPlan
 
@@ -204,7 +208,7 @@ class ReadTransaction(_ReadExecutor):
 class Transaction(_WriteExecutor, ReadTransaction):
     """Read-write transaction with DML, staging, savepoints, on_commit hooks, and pipelines."""
 
-    __slots__ = ("_on_commit_callbacks", "_savepoint_depth")
+    __slots__ = ("_keyed_tables", "_on_commit_callbacks", "_savepoint_depth")
 
     def __init__(
         self,
@@ -214,6 +218,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
         pool_mode: PoolMode = PoolMode.DIRECT,
     ) -> None:
         super().__init__(rust_tx, search_path=search_path, pool_mode=pool_mode)
+        self._keyed_tables: set[str] = set()
         self._on_commit_callbacks: list[Callable[[], object]] = []
         self._savepoint_depth = 0
 
@@ -306,6 +311,39 @@ class Transaction(_WriteExecutor, ReadTransaction):
             exclude=exclude,
         )
         await self._rust.execute_pipeline(queries, commit=False)
+
+    async def iterate_keyed[T: Table](
+        self,
+        state_table: type[T],
+        *,
+        seed: KeyedSeed | None = None,
+        step: KeyedStepInput[T],
+        max_rounds: int = 64,
+    ) -> KeyedFixpointResult[T]:
+        """Run pure-SQL keyed fixpoint recursion (`USING KEY` semantics) in `pg_temp`."""
+        self._ensure_open()
+        tbl_name = (
+            state_table.__pg_table__
+            if isinstance(state_table, type) and issubclass(state_table, Table)
+            else ""
+        )
+        reset_existing = seed is not None and tbl_name in self._keyed_tables
+        plan = build_keyed_fixpoint_plan(
+            state_table,
+            seed=seed,
+            step=step,
+            pool_mode=self._pool_mode,
+            reset_existing=reset_existing,
+        )
+        result = await execute_keyed_fixpoint(
+            self._rust,
+            plan,
+            max_rounds=max_rounds,
+            search_path=self._search_path,
+            pool_mode=self._pool_mode,
+        )
+        self._keyed_tables.add(state_table.__pg_table__)
+        return result
 
     def pipeline(self, *, commit: bool = False) -> AbstractAsyncContextManager[Pipeline]:
         pipe = Pipeline(
