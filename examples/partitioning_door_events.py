@@ -31,6 +31,17 @@ async def setup_partitions_and_events(
             datetime(2026, 5, 1, tzinfo=UTC),
             datetime(2026, 6, 1, tzinfo=UTC),
         ),
+        if_not_exists=True,
+    )
+    # Re-running with if_not_exists=True (the default) is a safe idempotent no-op.
+    await pool.create_partition(
+        DoorEvent,
+        name="door_event_2026_05",
+        bounds=pgm.PartitionBounds.range(
+            datetime(2026, 5, 1, tzinfo=UTC),
+            datetime(2026, 6, 1, tzinfo=UTC),
+        ),
+        if_not_exists=True,
     )
     await pool.create_partition(
         DoorEvent,

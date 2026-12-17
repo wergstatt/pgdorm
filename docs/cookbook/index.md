@@ -11,6 +11,10 @@ Every recipe in this cookbook solves a concrete production PostgreSQL problem en
 | [Optimistic Concurrency & Algebra](optimistic_concurrency_and_algebra.md) | Concurrent front-desk room allocation with `xmin` locking, set algebra & fleet ranking | `xmin`, `exists`, `not_exists`, `in_subquery`, `not_in_subquery`, `union`, `intersect`, `bool_and`, `bool_or`, `avg`, `min`, `max`, `rank`, `first_value`, `last_value` |
 | [Operational Doctor & Types](operational_doctor_and_types.md) | Production readiness probes, custom PG types, frozen schema registries & typed error handling | `doctor`, `DoctorReport`, `DoctorCheck`, `TypeDecorator`, `CustomType`, `Registry`, `IntegrityError`, `NotNullViolationError`, `QueryBuildError`, `SchemaLintError`, `MultipleResultsError` |
 | [Probing Complex & Migration SQL](probing_complex_and_migration_sql.md) | Inspect compiled shadow probes on multi-clause CTE/HAVING/FILTER queries, 1-RTT `MERGE`, and `pgdorm.migrate` internals | `sql_coverage`, `SqlCoverageRecorder`, `cte`, `with_`, `merge`, `baseline_schema`, `upgrade_schema` |
+| [FastAPI Nested Endpoints](fastapi_nested_endpoints.md) | Build 100% statically-typed FastAPI CRUD endpoints with nested `pg.Table` projections and secret redaction | `Select.into`, `Create`, `Patch`, `Returning.into` |
+| [Composite-FK Subtypes](composite-fk-subtypes.md) | DB-enforced 1:1 subtype composition vs. STI with 1-RTT single-row pipelines and bulk `MERGE ... ON FALSE` CTEs | `GeneratedMode.STORED`, `ForeignKey`, `currval`, `Merge.on_never`, `Select.into` |
+| [Graph Topology & Shortest Paths](graph-topology-and-paths.md) | Userland Voronoi shortest paths and Shiloach-Vishkin barrier-cut connected components on `tx.iterate_keyed()` | `tx.iterate_keyed`, `temp=True`, `OnCommit.DROP`, `distinct`, `on_conflict_do_update` |
+| [Migration Recovery & DualPool](migration-recovery-and-pgbouncer.md) | Production operator runbook for stale `RUNNING` leases, `INVALID` concurrent indexes, and PgBouncer `DualPool` | `MigrationApp`, `DualPool`, `check_drift`, `migration_history`, `migration_steps` |
 
 ## Running any recipe locally
 
@@ -25,6 +29,9 @@ uv run --no-sync python examples/cookbook_bulk_reconciliation_staging.py
 uv run --no-sync python examples/cookbook_optimistic_concurrency_and_algebra.py
 uv run --no-sync python examples/cookbook_operational_doctor_and_types.py
 uv run --no-sync python examples/cookbook_probing_complex_and_migration_sql.py
+uv run --no-sync python examples/cookbook_fastapi_nested_endpoints.py
+uv run --no-sync python examples/cookbook_composite_fk_subtypes.py
+uv run --no-sync python examples/cookbook_graph_topology_and_paths.py
 ```
 
 <!-- dorm:nav -->

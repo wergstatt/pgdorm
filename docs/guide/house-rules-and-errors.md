@@ -172,11 +172,11 @@ PostgreSQL requires every `PRIMARY KEY` / `UNIQUE` constraint on a partitioned t
 - **Explicit `nulls=` on nullable `UNIQUE`**: Any nullable `pg.col(unique=True)`, `pg.Unique(...)`, or unguarded `pg.Index(..., unique=True)` must specify `nulls=pg.enums.UniqueNulls.DISTINCT` or `pg.enums.UniqueNulls.NOT_DISTINCT`.
 - **PostgreSQL keyword hygiene**: Table and column names must match `^[a-z][a-z0-9_]*$` and cannot be any of PostgreSQL's `R`/`T`/`C` keywords (`order`, `user`, `group`, `window`, `table`, etc.).
 
-### 7. JSON / JSONB columns are forbidden
+### 7. Untyped JSON / JSONB columns are forbidden
 
-`pgdorm` rejects `dict`, `Mapping`, `frozendict`, and `json`/`jsonb`/`jsonpath` `CustomType` or `TypeDecorator` table columns with `SchemaLintError`.
+`pgdorm` rejects untyped `dict`, `Mapping`, `frozendict`, and `json`/`jsonb`/`jsonpath` `CustomType` or `TypeDecorator` table columns with `SchemaLintError`.
 
-**Idiomatic `pgdorm` fix:** Model structured payloads as typed relational columns, **Class-Table Inheritance (CTI)** subtype tables sharing a `pg.pk()` + `pg.fk(...)` with a parent table, or normalized typed child tables (see [Chapter 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md)).
+**Idiomatic `pgdorm` fix:** Use `pg.jsonb()` with a Pydantic `BaseModel` or `@dataclass` schema for validated JSONB payloads (see [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md)), or model structured variants with typed relational columns, Single-Table Inheritance (`pg.discriminator()` — see [Chapter 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md)), or composite-FK 1:1 extension tables (see [Composite-FK 1:1 Subtype Composition](../cookbook/composite-fk-subtypes.md)).
 
 ### 8. Unreferenced `*_id` columns & ghost entities (`validate_schema_set`)
 

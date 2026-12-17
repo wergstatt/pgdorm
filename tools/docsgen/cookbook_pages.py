@@ -118,4 +118,41 @@ COOKBOOK_PAGES: tuple[Page, ...] = (
             ".into(BaseModel), pg.Create[T]/pg.Patch[T], Returning.into(...), and secret redaction."
         ),
     ),
+    Page(
+        path="cookbook/composite-fk-subtypes.md",
+        title="Composite-FK 1:1 Subtype Composition vs. STI",
+        nav="Composite-FK Subtypes",
+        kind="guide",
+        section="Cookbook",
+        example="cookbook_composite_fk_subtypes",
+        wire=True,
+        description=(
+            "Enforce 1:1 subtype exclusivity natively in PostgreSQL with composite FKs and "
+            "STORED generated constants, plus 1-RTT single-row pipelines and bulk MERGE CTEs."
+        ),
+    ),
+    Page(
+        path="cookbook/graph-topology-and-paths.md",
+        title="Userland Graph Algorithms on tx.iterate_keyed()",
+        nav="Graph Topology & Shortest Paths",
+        kind="guide",
+        section="Cookbook",
+        example="cookbook_graph_topology_and_paths",
+        wire=True,
+        description=(
+            "Implement multi-source Voronoi shortest paths and Shiloach-Vishkin barrier-cut "
+            "connected components 100% in userland on tx.iterate_keyed()."
+        ),
+    ),
+    Page(
+        path="cookbook/migration-recovery-and-pgbouncer.md",
+        title="Production Runbook: Migration Crash Recovery & PgBouncer DualPool",
+        nav="Migration Recovery & DualPool",
+        kind="guide",
+        section="Cookbook",
+        description=(
+            "Operator runbook for stale RUNNING _pgdorm.migration_record leases, interrupted "
+            "CONCURRENTLY INVALID indexes, and PgBouncer DualPool deployments."
+        ),
+    ),
 )

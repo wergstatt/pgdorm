@@ -197,3 +197,9 @@ async def test_starter_project_cli_end_to_end(
     )
 ```
 <!-- /dorm:test-code -->
+
+---
+
+## 14. Crash recovery & PgBouncer `DualPool` production runbook
+
+For step-by-step operator procedures covering stale `RUNNING` `_pgdorm.migration_record` leases, automatic `INVALID` concurrent-index recovery (`MigrationApp.upgrade()` + `pg_index.indisvalid`), and end-to-end PgBouncer `DualPool` wiring (`dual.direct` + `dual.tx`), see **[Production Runbook: Migration Crash Recovery & PgBouncer `DualPool`](../cookbook/migration-recovery-and-pgbouncer.md)**.

@@ -138,7 +138,7 @@ async def detect_and_apply_explicit_rename(
 
 ## 4. Checksum & history-divergence guards
 
-Every applied `Migration` stores a deterministic 128-bit MD5 `UUID` `checksum` of `(version, ops)` in `_pgdorm.migration` (so fixing a typo in `title` never breaks deploys, while tampering with `ops` halts immediately). `MigrationApp` and `upgrade_schema()` also enforce strictly increasing UTC version order with zero duplicate or retroactive insertions:
+Every applied `Migration` stores a deterministic 128-bit MD5 `UUID` `checksum` of `(version, ops)` in `_pgdorm.migration_record` (so fixing a typo in `title` never breaks deploys, while tampering with `ops` halts immediately). `MigrationApp` and `upgrade_schema()` also enforce strictly increasing UTC version order with zero duplicate or retroactive insertions:
 
 <!-- dorm:code mig_versioned_migrations#checksum_and_divergence_guards -->
 ```python title="examples/mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="19 28 35"
@@ -267,7 +267,7 @@ Run `pgdorm migration upgrade` as a dedicated **pre-deploy release step** (Kuber
 pgdorm migration upgrade --dsn "$DATABASE_URL"
 ```
 
-Configure lock timeouts and retries directly on `MigrationApp(lock_timeout="2s", lock_retries=3)` (or `upgrade_schema(..., lock_policy=LockPolicy(...))`). If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdorm.migration` acquires a database-backed lease (`MigrationLockError` on contention, configurable via `LockPolicy(lease_seconds=...)`) so two runners never double-apply the same revision.
+Configure lock timeouts and retries directly on `MigrationApp(lock_timeout="2s", lock_retries=3)` (or `upgrade_schema(..., lock_policy=LockPolicy(...))`). If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdorm.migration_record` acquires a database-backed lease (`MigrationLockError` on contention, configurable via `LockPolicy(lease_seconds=...)`) so two runners never double-apply the same revision.
 
 ## What PostgreSQL actually received
 

@@ -228,7 +228,7 @@ async def delete_column(pool: pg.Pool) -> None:
 
 ## 3. Adopting an existing schema, `pg_catalog`, and the `_pgdorm` ledger
 
-Apps often start with `pool.create_all()` during prototyping and later graduate to tracked migrations. `pgdorm baseline` (`pgm.baseline_schema()`) adopts those existing tables into `_pgdorm.migration` **without** re-executing `CREATE TABLE`, stamping an automatic UTC version (`YYYYMMDD_<6-char base-26 ms>`) and recording the canonical live catalog snapshot:
+Apps often start with `pool.create_all()` during prototyping and later graduate to tracked migrations. `pgdorm baseline` (`pgm.baseline_schema()`) adopts those existing tables into `_pgdorm.migration_record` **without** re-executing `CREATE TABLE`, stamping an automatic UTC version (`YYYYMMDD_<6-char base-26 ms>`) and recording the canonical live catalog snapshot:
 
 ```bash
 pgdorm baseline --title "adopt_existing"
@@ -302,7 +302,7 @@ async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
 
 ## 4. Three-way drift detection (`pgdorm drift`, `--ignore-table`, `--allow-drift`)
 
-`pgdorm drift` (`pgm.check_drift()`) compares three sources of truth: the last recorded `_pgdorm.migration` snapshot, live `pg_catalog`, and your Python tables. If someone creates or alters a table out-of-band behind the ledger's back, `pgdorm drift` exits with code `2` and `pgdorm sync` halts with `pgm.DriftError` until you either ignore that table or reconcile explicitly:
+`pgdorm drift` (`pgm.check_drift()`) compares three sources of truth: the last recorded `_pgdorm.migration_record` snapshot, live `pg_catalog`, and your Python tables. If someone creates or alters a table out-of-band behind the ledger's back, `pgdorm drift` exits with code `2` and `pgdorm sync` halts with `pgm.DriftError` until you either ignore that table or reconcile explicitly:
 
 ```bash
 pgdorm drift                                                           # exit 2: scratch_temp_log

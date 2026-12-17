@@ -37,7 +37,7 @@ async def grow_step_by_step(pool: pg.Pool) -> None:
             pool, so_far, title=title, policy=pgm.MigrationPolicy(allow_drift=True)
         )
         assert rec is not None
-        steps = await pgm.migration_steps(pool, migration_id=rec.migration_id)
+        steps = await pgm.migration_steps(pool, migration_record_id=rec.migration_record_id)
         kinds = Counter(
             s.op_kind for s in steps if s.op_kind not in {"create_extension", "create_index"}
         )

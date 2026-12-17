@@ -22,9 +22,9 @@
 Real production migrations fail in three classic ways: a long-running query blocks your DDL lock queue, a second deploy pod starts migrating concurrently behind PgBouncer, or an autocommit `CONCURRENTLY` / `NOT VALID` phase aborts midway. In this renovation, Maya proves how `pgdorm.migrate` handles all three automatically:
 
 1. **Self-healing catalog recovery**: detect `indisvalid = false` (`DriftReport.invalid_indexes`) and `convalidated = false` (`DriftReport.unvalidated_constraints`), drop the broken index, and resume `VALIDATE CONSTRAINT`,
-2. **PgBouncer-safe lease locking**: prevent concurrent migrators with `_pgdorm.migration` leases (`locked_by`, `lease_expires_at`, `lease_seconds`) and automatically reclaim expired leases after a crashed pod,
+2. **PgBouncer-safe lease locking**: prevent concurrent migrators with `_pgdorm.migration_record` leases (`locked_by`, `lease_expires_at`, `lease_seconds`) and automatically reclaim expired leases after a crashed pod,
 3. **Lock-timeout fast-fail & automatic retries**: guard every DDL step with `lock_timeout="2s"` + `statement_timeout="30s"` + `lock_retries` so a migration never piles production queries up behind an `ACCESS EXCLUSIVE` waiter,
-4. **Per-step failure audit**: inspect `FAILED` steps in `_pgdorm.migration_step` and `STEP_FAIL` events in `_pgdorm.migration_event` before retrying cleanly.
+4. **Per-step failure audit**: inspect `FAILED` steps in `_pgdorm.migration_step_record` and `STEP_FAIL` events in `_pgdorm.migration_event_record` before retrying cleanly.
 
 > [!WARNING]
 > **🦒 Gerald's plan**
@@ -90,7 +90,7 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
 
 ## 2. PgBouncer-safe lease locks & expired-lease reclaim
 
-Behind Rocco's PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`), session-scoped advisory locks (`pg_advisory_lock`) are forbidden because backend connections rotate after every transaction. `pgdorm.migrate` combines short transaction-scoped `pg_advisory_xact_lock` checks with a durable **lease row** (`status=RUNNING`, `locked_by`, `lease_expires_at`) inside `_pgdorm.migration`:
+Behind Rocco's PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`), session-scoped advisory locks (`pg_advisory_lock`) are forbidden because backend connections rotate after every transaction. `pgdorm.migrate` combines short transaction-scoped `pg_advisory_xact_lock` checks with a durable **lease row** (`status=RUNNING`, `locked_by`, `lease_expires_at`) inside `_pgdorm.migration_record`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#pgbouncer_lease_lock_and_reclaim -->
 ```python title="examples/mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="26 40"
@@ -205,7 +205,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
 ```
 <!-- /dorm:test-code -->
 
-And if an autocommit step fails halfway through a multi-step `Migration`, `_pgdorm.migration_step` records which steps succeeded (`APPLIED`) and which step failed (`FAILED`) alongside `error_detail` and a `STEP_FAIL` event:
+And if an autocommit step fails halfway through a multi-step `Migration`, `_pgdorm.migration_step_record` records which steps succeeded (`APPLIED`) and which step failed (`FAILED`) alongside `error_detail` and a `STEP_FAIL` event (see also the [Production Runbook: Migration Crash Recovery & PgBouncer `DualPool`](../cookbook/migration-recovery-and-pgbouncer.md)):
 
 <!-- dorm:test-code tests/integration/migrations/test_locks_and_recovery.py#test_partial_failure_step_audit_and_clean_retry -->
 ```python title="tests/integration/migrations/test_locks_and_recovery.py · test_partial_failure_step_audit_and_clean_retry"
