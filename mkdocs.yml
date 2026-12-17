@@ -127,6 +127,7 @@ nav:
       - "Production Guides":
           - "Production Apps & Wiring": guide/production-apps.md
           - "RBAC & Row-Level Security": guide/rbac-and-rls.md
+          - "Extensions & Typed JSONB": guide/extensions-and-jsonb.md
           - "Cloud & Managed Postgres": guide/cloud-postgres.md
           - "Prepared Queries": guide/prepared-queries.md
           - "Building Libraries on pgdorm": guide/library-authors.md

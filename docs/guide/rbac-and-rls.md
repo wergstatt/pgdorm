@@ -43,7 +43,7 @@ Every `pg.Grant` is statically validated when freezing the registry (`RBAC_REGIS
 
 ## 2. Declarative `pg.Policy` with Subquery & Index Linting
 
-Declare RLS policies directly inside `@classmethod def __constraints__(cls)` using `pg.Policy(...)`. Attaching any `pg.Policy` to a table **automatically enables both `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`** (pass `force_rls=False` on the table class only if table-owner bypass is intentionally required):
+Declare RLS policies in their own dedicated `@classmethod def __policies__(cls) -> tuple[pg.Policy, ...]` hook (kept cleanly separate from relational DDL constraints in `__constraints__`, and inheritable from abstract base mixins — pass `rls=False` on a subclass to opt out). Attaching any `pg.Policy` to a table **automatically enables both `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`** (pass `force_rls=False` on the table class only if table-owner bypass is intentionally required):
 
 <!-- dorm:code rbac_and_rls#WingJournal -->
 ```python title="examples/rbac_and_rls.py · WingJournal"
@@ -54,7 +54,7 @@ class WingJournal(pg.Table, schema=SCHEMA):
     entry: pg.Col[str]
 
     @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+    def __policies__(cls) -> tuple[pg.Policy, ...]:
         return (
             pg.Policy(
                 "wing_read",
@@ -240,7 +240,7 @@ async def typed_role_read_pipeline(pool: pg.Pool) -> None:
 
 ### Wiring `ScopedPool` into FastAPI `Depends`
 
-Inject a request-scoped `pg.ScopedPool` (or `pg.ScopedReadPool` for read-only routes) once in a FastAPI dependency so handlers can never accidentally query outside the caller's role or tenant:
+Inject a request-scoped `pg.ScopedPool` (or `pg.ScopedReadPool` for read-only routes) once in a FastAPI dependency so handlers can never accidentally query outside the caller's role or tenant — pair it with `Select.into(ResponseModel)` and `pg.Create[T]` / `pg.Patch[T]` from **[Production Apps & Wiring](production-apps.md#1-fastapi-starlette-lifespan-typed-responses-http-error-mapping)**:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prod_fastapi_scoped_role -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · prod_fastapi_scoped_role"
@@ -440,7 +440,7 @@ WHERE pg_namespace.nspname = ANY($1);
 > **Summary**
 >
 > - Model capability roles with `pg.Role` (`NOLOGIN NOBYPASSRLS`) and `pg.Grant` (`tables`, `schema`, `table`, `sequences`) inside `pg.Registry(..., roles=...)`.
-> - Declare `pg.Policy` inside `Table.__constraints__` for automatic `ENABLE + FORCE RLS`, correlated `EXISTS`/`IN` subqueries, and static leftmost-index linting.
+> - Declare `pg.Policy` inside `@classmethod def __policies__(cls)` for automatic `ENABLE + FORCE RLS`, abstract-base policy inheritance, correlated `EXISTS`/`IN` subqueries, and static leftmost-index linting.
 > - Bootstrap dev/test environments in one call with `pool.create_all(REGISTRY)` and track production RBAC/RLS evolution via `pgm.MigrationApp(REGISTRY)`.
 > - Enforce roles and tenant settings in **1 RTT** behind PgBouncer with `pool.as_role(...)`, typed `role=` transactions, and `ReadTransaction.pipeline(commit=True)`.
 > - See also: [Production Apps & Wiring](production-apps.md), [Chapter 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md), and the [Models & Types Reference](../reference/models-and-types.md#Role).
@@ -450,5 +450,5 @@ WHERE pg_namespace.nspname = ANY($1);
 
 | Previous | Next |
 | :--- | ---: |
-| [← Production Apps & Wiring](production-apps.md) | [Cloud & Managed Postgres →](cloud-postgres.md) |
+| [← Production Apps & Wiring](production-apps.md) | [Extensions & Typed JSONB →](extensions-and-jsonb.md) |
 <!-- /dorm:nav -->

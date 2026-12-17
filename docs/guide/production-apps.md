@@ -4,14 +4,27 @@ How to wire `pgdorm` into a real production web service: pool lifecycle, gracefu
 
 ---
 
-## 1. FastAPI / Starlette `lifespan`, RLS & HTTP Error Mapping
+## 1. FastAPI / Starlette `lifespan`, Typed Responses & HTTP Error Mapping
 
-Open **one** `pg.Pool` per worker process inside the ASGI `lifespan`, drain in-flight queries on shutdown (`pool.drain()` then `pool.close()`), inject the pool via `Depends(...)`, and map `pgdorm`'s structured exceptions to HTTP status codes once at the app boundary:
+Open **one** `pg.Pool` per worker process inside the ASGI `lifespan`, drain in-flight queries on shutdown (`pool.drain()` then `await pool.close()`), inject the pool via `Depends(...)`, map `pgdorm`'s structured exceptions to HTTP status codes once at the app boundary, and return typed Pydantic `BaseModel` or `pg.Table` responses — never hand-assembled `dict[str, object]` payloads:
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prod_fastapi_lifespan -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · prod_fastapi_lifespan"
-from fastapi import Depends, FastAPI, Request
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#prod_fastapi_lifespan -->
+```python title="tests/integration/docs/test_doc_quickstart_and_library.py · prod_fastapi_lifespan"
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+
+class HealthResponse(BaseModel):
+    ok: bool
+    open_conns: int
+    prepared_hit_ratio: float
+
+
+class GuestSummaryOut(BaseModel):
+    guest_id: int
+    email: str
+    full_name: str
 
 
 @asynccontextmanager
@@ -53,22 +66,176 @@ def create_app() -> FastAPI:
         return JSONResponse({"detail": "Transient database contention"}, status_code=503)
 
     @app.get("/healthz")
-    async def healthz(pool: PoolDep) -> dict[str, object]:
+    async def healthz(pool: PoolDep) -> HealthResponse:
         report = await pg.doctor(pool)
-        return {"ok": report.ok, "open_conns": pool.stats().connections_open}
+        stats = pool.stats()
+        return HealthResponse(
+            ok=report.ok,
+            open_conns=stats.connections_open,
+            prepared_hit_ratio=stats.prepared_hit_ratio,
+        )
 
     @app.get("/tenants/{tenant_id}/guests/{guest_id}")
-    async def get_tenant_guest(tenant_id: str, guest_id: int, pool: PoolDep) -> dict[str, object]:
-        async with pool.transaction(local_settings={"app.tenant_id": tenant_id}) as tx:
-            guest = await tx.one(pg.select(Guest).where(Guest.guest_id == guest_id))
-            return {"guest_id": guest.guest_id, "email": guest.email}
+    async def get_tenant_guest(tenant_id: str, guest_id: int, pool: PoolDep) -> GuestSummaryOut:
+        async with pool.read_transaction(local_settings={"app.tenant_id": tenant_id}) as tx:
+            return await tx.one(
+                pg.select(DormGuest)
+                .columns(DormGuest.guest_id, DormGuest.email, DormGuest.full_name)
+                .where(DormGuest.guest_id == guest_id)
+                .into(GuestSummaryOut)
+            )
+
+    return app
+```
+<!-- /dorm:test-code -->
+
+### Idiomatic Typed FastAPI Routes (Zero Raw Dicts or Tuple Unpacking)
+
+Combine `pg.Create[T]`, `pg.Patch[T]`, direct `pg.Table` return types (automatically redacting `secret=True` columns), `Select.columns(..., expr.alias(...)).into(ResponseModel)`, `pool.pipeline()`, and zero-hydration `pool.json_one()` so every route is statically typed end-to-end:
+
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#prod_fastapi_typed_routes -->
+```python title="tests/integration/docs/test_doc_quickstart_and_library.py · prod_fastapi_typed_routes"
+class PatchGuestOut(BaseModel):
+    guest_id: int
+    email: str
+    phone: str | None
+
+
+class ScoreOut(BaseModel):
+    guest_id: int
+    email: str
+    email_len: int
+
+
+class GuestDashboardOut(BaseModel):
+    guest: GuestSummaryOut
+    review_count: int
+
+
+def register_typed_guest_routes(app: FastAPI) -> None:
+    @app.post("/guests", status_code=201)
+    async def create_guest(body: pg.Create[DormGuest], pool: PoolDep) -> DormGuest:
+        # Table.__get_pydantic_core_schema__ serializes Guest directly and auto-redacts secret=True.
+        return await pool.one(pg.insert(DormGuest).values(body).returning(DormGuest))
+
+    @app.patch("/guests/{guest_id}")
+    async def patch_guest(guest_id: int, body: pg.Patch[DormGuest], pool: PoolDep) -> PatchGuestOut:
+        return await pool.one(
+            pg.update(DormGuest)
+            .patch(body)
+            .where(DormGuest.guest_id == guest_id)
+            .returning(DormGuest.guest_id, DormGuest.email, DormGuest.phone)
+            .into(PatchGuestOut)
+        )
+
+    @app.get("/guests/{guest_id}/score")
+    async def get_guest_score(guest_id: int, pool: PoolDep) -> ScoreOut:
+        # .columns(..., expr.alias(...)).into(ScoreOut) eliminates positional tuple unpacking!
+        return await pool.one(
+            pg.select(DormGuest)
+            .columns(
+                DormGuest.guest_id,
+                DormGuest.email,
+                pg.func("length", DormGuest.email, returns=int).alias("email_len"),
+            )
+            .where(DormGuest.guest_id == guest_id)
+            .into(ScoreOut)
+        )
+
+    @app.get("/guests/{guest_id}/dashboard")
+    async def get_guest_dashboard(guest_id: int, pool: PoolDep) -> GuestDashboardOut:
+        # Fuse multiple typed queries into 1 RTT with pool.pipeline() + .into(ResponseModel).
+        async with pool.pipeline() as pipe:
+            h_guest = pipe.add(
+                pg.select(DormGuest)
+                .columns(DormGuest.guest_id, DormGuest.email, DormGuest.full_name)
+                .where(DormGuest.guest_id == guest_id)
+                .into(GuestSummaryOut)
+            )
+            h_reviews = pipe.scalar(
+                pg.select(DormGuestReview)
+                .columns(pg.count())
+                .where(DormGuestReview.guest_id == guest_id)
+            )
+        return GuestDashboardOut(guest=h_guest.one(), review_count=int(h_reviews.scalar() or 0))
+
+    @app.get("/guests/{guest_id}/raw.json")
+    async def get_guest_raw_json(guest_id: int, pool: PoolDep) -> Response:
+        # Zero Python row hydration: Rust transcodes wire bytes straight to UTF-8 JSON.
+        payload = await pool.json_one(pg.select(DormGuest).where(DormGuest.guest_id == guest_id))
+        return Response(content=payload, media_type="application/json")
+```
+<!-- /dorm:test-code -->
+
+- **Direct `pg.Table` responses (`-> Guest`)**: Every `pg.Table` implements Pydantic v2 core schema hooks, so FastAPI validates/serializes models directly and strips `secret=True` columns automatically.
+- **Projected & computed models (`.columns(..., expr.alias(...)).into(ScoreOut)`)**: Hydrate column subsets and aliased SQL expressions straight into a `BaseModel` or slotted `@dataclass` — eliminating positional tuple unpacking and ad-hoc `dict` building.
+- **1-RTT multi-query endpoints (`pool.pipeline()`)**: Queue multiple `.into(ResponseModel)` reads and scalar aggregates in one wire `Sync`.
+- **Zero-hydration JSON (`pool.json()` / `pool.json_one()`)**: For high-throughput read endpoints, transcode PostgreSQL binary wire rows straight into UTF-8 JSON bytes in Rust without constructing Python row objects.
+- **Nested 1:N / M:N graphs**: See **[Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md)** for `Select.include(...).into(BookingDetail)` with OpenAPI 3.1 schemas.
+
+### PgBouncer Deployments (`pg.DualPool`)
+
+Behind a transaction pooler (PgBouncer, RDS Proxy, Supavisor), open a `pg.DualPool` in `lifespan`: normal HTTP queries flow through `db.tx` (`PoolMode.TRANSACTION`), while session-bound operations (`db.listen()`, advisory locks, `pg.doctor(db.direct)`, migrations) use `db.direct` (`PoolMode.DIRECT`):
+
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#prod_fastapi_dual_pool -->
+```python title="tests/integration/docs/test_doc_quickstart_and_library.py · prod_fastapi_dual_pool"
+class DualHealthResponse(BaseModel):
+    ok: bool
+    tx_open_conns: int
+    direct_open_conns: int
+
+
+@asynccontextmanager
+async def pgbouncer_lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    # Route HTTP queries through PgBouncer (tx) and LISTEN/advisory locks/DDL through direct.
+    dual = await pg.DualPool.connect(
+        "postgresql://app:pass@pgbouncer.internal:6432/dorm",
+        "postgresql://app:pass@postgres.internal:5432/dorm",
+    )
+    app.state.db = dual
+    try:
+        yield
+    finally:
+        dual.drain()
+        await dual.close()
+
+
+def get_dual_pool(request: Request) -> pg.DualPool:
+    dual: pg.DualPool = request.app.state.db
+    return dual
+
+
+type DualPoolDep = Annotated[pg.DualPool, Depends(get_dual_pool)]
+
+
+def create_pgbouncer_app() -> FastAPI:
+    app = FastAPI(lifespan=pgbouncer_lifespan)
+
+    @app.get("/healthz")
+    async def dual_healthz(db: DualPoolDep) -> DualHealthResponse:
+        report = await pg.doctor(db.direct)
+        stats: pg.DualPoolStats = db.stats()
+        return DualHealthResponse(
+            ok=report.ok,
+            tx_open_conns=stats.tx.connections_open,
+            direct_open_conns=stats.direct.connections_open,
+        )
+
+    @app.get("/guests/{guest_id}")
+    async def get_guest_via_pooler(guest_id: int, db: DualPoolDep) -> GuestSummaryOut:
+        return await db.one(
+            pg.select(DormGuest)
+            .columns(DormGuest.guest_id, DormGuest.email, DormGuest.full_name)
+            .where(DormGuest.guest_id == guest_id)
+            .into(GuestSummaryOut)
+        )
 
     return app
 ```
 <!-- /dorm:test-code -->
 
 > [!TIP]
-> **Declarative RBAC & zero-boilerplate tenant scoping:** For multi-tenant apps with `pg.Role`, `pg.Grant`, and declarative `pg.Policy` tables, inject a zero-cost, PgBouncer-safe `pg.ScopedPool` (`pool.as_role(APP_ROLE, local_settings={...})`) or `pg.ScopedReadPool` directly via FastAPI `Depends` — or pass `role=APP_ROLE` to `pool.transaction(...)` / `pool.read_transaction(...)`. See **[Declarative RBAC & Row-Level Security](rbac-and-rls.md)**.
+> **Declarative RBAC & zero-boilerplate tenant scoping:** For multi-tenant apps with `pg.Role`, `pg.Grant`, and declarative `@classmethod def __policies__(cls)` tables, inject a zero-cost, PgBouncer-safe `pg.ScopedPool` (`pool.as_role(APP_ROLE, local_settings={...})`) or `pg.ScopedReadPool` directly via FastAPI `Depends` — or pass `role=APP_ROLE` to `pool.transaction(...)` / `pool.read_transaction(...)`. See **[Declarative RBAC & Row-Level Security](rbac-and-rls.md)**.
 
 | `pgdorm` Exception | Suggested HTTP Status | Notes |
 | :--- | :---: | :--- |
@@ -148,10 +315,10 @@ For a copy-paste per-test `t_<hex>` schema isolation `conftest.py` (zero mocks, 
 | Capability | Supported? | How to express it in `pgdorm` |
 | :--- | :---: | :--- |
 | Standard PostgreSQL SQL (`SELECT`, joins, CTEs, `WITH RECURSIVE`, `LATERAL`, windows, `ROLLUP`/`CUBE`, `MERGE`, `RETURNING OLD/NEW`) | **Yes** | Typed query builders (see [Field Note 6](../story/field_notes_search_json_and_dml.md)) |
-| Extension functions (`pg_trgm` `similarity()`, `postgis` `ST_DWithin()`, `pgcrypto`, etc.) | **Yes** | `pg.func("similarity", Guest.full_name, term, returns=float)` |
-| Extension column types (`citext`, `ltree`, `vector(384)`, `geometry`, custom `DOMAIN`s) | **Yes** | `Annotated[str, pg.CustomType(pg_type="...")]` + `pgm.CreateExtension(name="...")` |
-| Custom infix extension operators not built into `Col` (e.g. `pgvector` `<->` / `<=>`, PostGIS `&&`, `pg_trgm` `%`) | **No (sidecar)** | PostgreSQL GiST/GIN/HNSW operator classes require infix operators — calling an underlying function via `pg.func(...)` bypasses the index. Run those queries on a dedicated sidecar `psycopg` pool |
-| Multi-dimensional PostgreSQL arrays (`int[][]`) & `JSONB` table columns | **No** | 1-D `list[T]` only; `pgdorm` forbids `JSONB`/`JSON` table columns (`SchemaLintError`) — model structured attributes as typed relational columns, Class-Table Inheritance (CTI subtype tables), or normalized typed child tables |
+| Typed `JSONB` columns & schema evolution (`BaseModel`, `@dataclass`, discriminated `Union`, JSONB operators, `GIN`) | **Yes** | `pg.jsonb()` with lazy Pydantic validation + `.json_get()`, `.json_text()`, `.json_contains()`, `.json_has_key()` (untyped `dict` / `JsonObject` bags remain strictly forbidden). See **[Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md)** |
+| Extension Author Toolkit (`pgvector`, PostGIS, `pg_trgm`, TimescaleDB, `btree_gist`, custom types/indexes/operators/SRFs) | **Yes** | `pg.Extension`, `pg.IndexAccessMethod`, `pg.InfixOp`, `Expr.op()`, `pg.Index(using=..., with_=...)`, `pg.CustomType` comma typmods + `pg.cast()`, `pg.Registry(extensions=...)`, `pg.int4()`, `pg.text_array()`, `pg.select_from_func()`, `pg.ts_headline()`, `pg.Exclude`, `pg.TemporalForeignKey`, and `pg.ExternalPartition` |
+| Untyped `JSONB` / `JSON` document bags (`dict`, `JsonObject`) | **No** | Rejected at class-definition time (`SchemaLintError`) — model semi-structured payloads with a typed Pydantic `BaseModel` / `@dataclass` / discriminated `Union` via `pg.jsonb()`, or normalized relational columns |
+| Multi-dimensional PostgreSQL arrays (`int[][]`) | **No** | 1-D typed `list[T]` arrays only |
 | Legacy `INHERITS` / Foreign Tables (`FDW`) / Stored-procedure `CALL` | **No** | Keep unmanaged in PostgreSQL or use a dedicated `psycopg` pool for those specific routines |
 
 For a full, candid breakdown of architectural boundaries and workloads where another tool is a better fit, see **[When NOT to Use `pgdorm` & Known Limitations](when-not-to-use.md)**.

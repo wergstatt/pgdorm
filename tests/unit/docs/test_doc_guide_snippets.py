@@ -9,12 +9,8 @@ from datetime import date, datetime
 from typing import Annotated
 
 import pytest
-
-# --- doc:prod_fastapi_lifespan ---
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse
 
-# --- /doc:prod_fastapi_lifespan ---
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
@@ -419,11 +415,10 @@ def test_story04_custom_type_ddl() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Snippets for docs/guide/production-apps.md (G4, G7, G8)
+# Snippets for docs/guide/production-apps.md (telemetry & read replica)
 # ---------------------------------------------------------------------------
 
 
-# --- doc:prod_fastapi_lifespan ---
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     pool = await pg.Pool.connect("postgresql://postgres:dorm@localhost:5432/postgres")
@@ -441,42 +436,6 @@ def get_pool(request: Request) -> pg.Pool:
 
 
 type PoolDep = Annotated[pg.Pool, Depends(get_pool)]
-
-
-def create_app() -> FastAPI:
-    app = FastAPI(lifespan=lifespan)
-
-    @app.exception_handler(pg.NoResultError)
-    async def _not_found(_req: Request, _exc: pg.NoResultError) -> JSONResponse:
-        return JSONResponse({"detail": "Not found"}, status_code=404)
-
-    @app.exception_handler(pg.UniqueViolationError)
-    async def _conflict(_req: Request, exc: pg.UniqueViolationError) -> JSONResponse:
-        return JSONResponse({"detail": exc.constraint or "Already exists"}, status_code=409)
-
-    @app.exception_handler(pg.OptimisticLockError)
-    async def _stale(_req: Request, _exc: pg.OptimisticLockError) -> JSONResponse:
-        return JSONResponse({"detail": "Concurrent edit conflict"}, status_code=409)
-
-    @app.exception_handler(pg.RetryablePgError)
-    async def _retryable(_req: Request, _exc: pg.RetryablePgError) -> JSONResponse:
-        return JSONResponse({"detail": "Transient database contention"}, status_code=503)
-
-    @app.get("/healthz")
-    async def healthz(pool: PoolDep) -> dict[str, object]:
-        report = await pg.doctor(pool)
-        return {"ok": report.ok, "open_conns": pool.stats().connections_open}
-
-    @app.get("/tenants/{tenant_id}/guests/{guest_id}")
-    async def get_tenant_guest(tenant_id: str, guest_id: int, pool: PoolDep) -> dict[str, object]:
-        async with pool.transaction(local_settings={"app.tenant_id": tenant_id}) as tx:
-            guest = await tx.one(pg.select(Guest).where(Guest.guest_id == guest_id))
-            return {"guest_id": guest.guest_id, "email": guest.email}
-
-    return app
-
-
-# --- /doc:prod_fastapi_lifespan ---
 
 
 # --- doc:prod_telemetry_hook ---
@@ -515,8 +474,6 @@ async def connect_primary_and_replica(
 
 
 def test_production_app_guide_snippets() -> None:
-    app = create_app()
-    assert app.title == "FastAPI"
     hook = StructuredLogHook()
     assert isinstance(hook, pgt.TelemetryHook)
     assert callable(connect_primary_and_replica)

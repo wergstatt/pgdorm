@@ -10,6 +10,17 @@ Core execution lifecycle (`sync_schema`, `upgrade_schema`, `baseline_schema`), `
 
 <!-- dorm:sig pgdorm.migrate:apply_ddl -->
 ```python title="signature"
+@overload
+async def apply_ddl(
+    conn: Pool | Transaction,
+    ops: Sequence[MigrationOp],
+    /,
+    *,
+    schema: str | None = None,
+    online: bool = True,
+) -> MigrationPlan: ...
+
+@overload
 async def apply_ddl(
     conn: Pool | Transaction,
     *ops: MigrationOp,
@@ -61,7 +72,7 @@ class MigrationPolicy:
     ignore_tables: frozenset[str] = frozenset()
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +3 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +8 more
 <!-- /dorm:sig -->
 
 Shared execution policy (`schemas`, `online`, `lock_policy`, `ignore_tables`, `verify_checksums`, `allow_newer_migrations`) for `plan_migration`, `sync_schema`, and `upgrade_schema`.
@@ -247,9 +258,6 @@ async def sync_schema(
     title: str,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    allow_destructive: bool = False,
-    allow_breaking: bool = False,
-    allow_drift: bool = False,
     policy: MigrationPolicy = _DEFAULT_POLICY,
 ) -> MigrationRecord | None: ...
 ```
@@ -271,8 +279,6 @@ async def upgrade_schema(
     schemas: Sequence[str] | None = None,
     tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
     to: str | None = None,
-    allow_destructive: bool = False,
-    allow_breaking: bool = False,
     policy: MigrationPolicy = _DEFAULT_POLICY,
 ) -> list[MigrationRecord]: ...
 ```

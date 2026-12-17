@@ -242,5 +242,5 @@ uv run --no-sync pytest -m cloud_smoke \
 
 | Previous | Next |
 | :--- | ---: |
-| [← RBAC & Row-Level Security](rbac-and-rls.md) | [Prepared Queries →](prepared-queries.md) |
+| [← Extensions & Typed JSONB](extensions-and-jsonb.md) | [Prepared Queries →](prepared-queries.md) |
 <!-- /dorm:nav -->

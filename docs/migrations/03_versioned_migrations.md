@@ -1,7 +1,7 @@
 # Chapter 3 — Signed Work Orders
 
 <!-- dorm:hero -->
-**Renovations · Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 11 min read · 🥜🥜🥜◌◌
+**Renovations · Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 10 min read · 🥜🥜🥜◌◌
 
 `Migration` · `MigrationApp` · `upgrade_schema()` · `render_python_migration()` · `ChecksumMismatchError`
 
@@ -98,7 +98,7 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
 A pure structural diff cannot know whether removing `phone` and adding `contact_phone` is a drop+add or a rename. `pgm.detect_potential_renames()` flags same-table drop/add pairs of compatible types so you can write an explicit `pgm.RenameColumn(...)` (or `pgm.RenameTable(...)`) inside `Migration` and bundle it into your `pgm.MigrationApp`:
 
 <!-- dorm:code mig_versioned_migrations#detect_and_apply_explicit_rename -->
-```python title="examples/mig_versioned_migrations.py · detect_and_apply_explicit_rename" hl_lines="10 34"
+```python title="examples/mig_versioned_migrations.py · detect_and_apply_explicit_rename" hl_lines="10 33"
 async def detect_and_apply_explicit_rename(
     pool: pg.Pool, migrations: list[pgm.Migration]
 ) -> list[pgm.Migration]:
@@ -124,9 +124,8 @@ async def detect_and_apply_explicit_rename(
         pool,
         app.migrations,
         tables=app.tables,
-        allow_breaking=True,
         schema="desk",
-        policy=pgm.MigrationPolicy(schemas=app.schemas),
+        policy=pgm.MigrationPolicy(schemas=app.schemas, allow_breaking=True),
     )
     guest = await pool.one(
         pg.select(RenamedPhone.Guest).where(RenamedPhone.Guest.email == "pip@borneo.org")
@@ -142,7 +141,7 @@ async def detect_and_apply_explicit_rename(
 Every applied `Migration` stores a deterministic 128-bit MD5 `UUID` `checksum` of `(version, ops)` in `_pgdorm.migration` (so fixing a typo in `title` never breaks deploys, while tampering with `ops` halts immediately). `MigrationApp` and `upgrade_schema()` also enforce strictly increasing UTC version order with zero duplicate or retroactive insertions:
 
 <!-- dorm:code mig_versioned_migrations#checksum_and_divergence_guards -->
-```python title="examples/mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="20 29 36"
+```python title="examples/mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="19 28 35"
 async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Migration]) -> None:
     m_init, m_rename = migrations
 
@@ -156,9 +155,8 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
         await pgm.upgrade_schema(
             pool,
             (m_init, tampered),
-            allow_breaking=True,
             schema="desk",
-            policy=pgm.MigrationPolicy(schemas=("core", "desk")),
+            policy=pgm.MigrationPolicy(schemas=("core", "desk"), allow_breaking=True),
         )
     except pgm.ChecksumMismatchError as exc:
         print(f"checksum guard: {type(exc).__name__}")

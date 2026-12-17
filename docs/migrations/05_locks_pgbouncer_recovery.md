@@ -38,7 +38,7 @@ When `CREATE UNIQUE INDEX CONCURRENTLY` fails on duplicate data, PostgreSQL leav
 `pgm.check_drift()` surfaces both, and `pgm.plan_migration()` automatically schedules `drop_index` + `validate_constraint`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#recover_invalid_index_and_constraint -->
-```python title="examples/mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="19 32 34 39 44"
+```python title="examples/mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="19 32 34 39 46"
 async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     # Simulate an interrupted CREATE UNIQUE INDEX CONCURRENTLY (leaves indisvalid = false).
     try:
@@ -79,7 +79,9 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     print(f"recovery ops: {[op.op_kind for op in plan.ops]}")
     # => recovery ops: ['drop_index', 'validate_constraint']
 
-    await pgm.sync_schema(pool, NOT_NULL_TABLES, title="recover", allow_drift=True)
+    await pgm.sync_schema(
+        pool, NOT_NULL_TABLES, title="recover", policy=pgm.MigrationPolicy(allow_drift=True)
+    )
     clean = await pgm.check_drift(pool, tables=NOT_NULL_TABLES)
     print(f"recovered in_sync={clean.in_sync} invalid={clean.invalid_indexes}")
     # => recovered in_sync=True invalid=()

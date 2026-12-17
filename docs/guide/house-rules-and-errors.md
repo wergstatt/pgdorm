@@ -348,7 +348,9 @@ async def _step(tx: pg.Transaction) -> None:
     await transfer_balance(tx, from_id, to_id, amount)
 
 await pool.retry_transaction(
-    _step, isolation=pg.enums.IsolationLevel.SERIALIZABLE, max_attempts=5
+    _step,
+    isolation=pg.enums.IsolationLevel.SERIALIZABLE,
+    retry=pg.RetryPolicy(max_attempts=5),
 )
 ```
 <!-- /dorm:test-code -->

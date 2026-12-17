@@ -111,6 +111,8 @@ class Pool(_WriteExecutor, ReadPool):
         analyze: bool = False,
         buffers: bool = False,
         generic_plan: bool = False,
+        local_settings: LocalSettings | None = None,
+        role: Role | None = None,
     ) -> ExplainPlan: ...
     @overload
     def transaction(
@@ -150,28 +152,26 @@ class Pool(_WriteExecutor, ReadPool):
         self,
         fn: Callable[[ReadTransaction], Awaitable[R]],
         *,
-        max_attempts: int = 3,
-        base_delay: float = 0.05,
-        max_delay: float = 1.0,
+        retry: RetryPolicy = _DEFAULT_RETRY,
         isolation: IsolationLevel | None = None,
         read_only: Literal[True],
         deferrable: bool = False,
         local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
+        role: Role | None = None,
     ) -> R: ...
     @overload
     async def retry_transaction[R](
         self,
         fn: Callable[[Transaction], Awaitable[R]],
         *,
-        max_attempts: int = 3,
-        base_delay: float = 0.05,
-        max_delay: float = 1.0,
+        retry: RetryPolicy = _DEFAULT_RETRY,
         isolation: IsolationLevel | None = None,
         read_only: Literal[False] = False,
         deferrable: bool = False,
         local_settings: LocalSettings | None = None,
         max_savepoints: int = 64,
+        role: Role | None = None,
     ) -> R: ...
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]: ...
     async def one[RetT](self, stmt: Executable[RetT]) -> RetT: ...
@@ -267,7 +267,7 @@ class Pool(_WriteExecutor, ReadPool):
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +41 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +42 more
 <!-- /dorm:sig -->
 
 Async PostgreSQL connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
@@ -320,6 +320,8 @@ class ReadPool(_ReadExecutor):
         analyze: bool = False,
         buffers: bool = False,
         generic_plan: bool = False,
+        local_settings: LocalSettings | None = None,
+        role: Role | None = None,
     ) -> ExplainPlan: ...
     def as_role(
         self,
@@ -373,6 +375,16 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
     async def execute(self, stmt: Executable[object]) -> int: ...
     async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
     def pipeline(self) -> AbstractAsyncContextManager[Pipeline]: ...
+    async def explain(
+        self,
+        stmt: Executable[object],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+        generic_plan: bool = False,
+        local_settings: LocalSettings | None = None,
+    ) -> ExplainPlan: ...
     @overload
     def transaction(
         self,
@@ -522,6 +534,16 @@ class ScopedReadPool(_ReadExecutor):
         local_settings: LocalSettings | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]: ...
     def pipeline(self) -> AbstractAsyncContextManager[ReadPipeline]: ...
+    async def explain(
+        self,
+        stmt: ReadQuery[object],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+        generic_plan: bool = False,
+        local_settings: LocalSettings | None = None,
+    ) -> ExplainPlan: ...
     async def trace(self) -> AsyncGenerator[Trace]: ...
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
     async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]: ...
@@ -597,6 +619,140 @@ class Connection:
 
 Dedicated session wrapper passed to `Pool.connect(..., config=pg.PoolConfig(after_connect=...))` for per-connection initialization.
 
+### `DualPool` {#DualPool}
+
+<!-- dorm:sig pgdorm:DualPool -->
+```python title="signature"
+class DualPool:
+    @classmethod
+    async def connect(
+        cls,
+        tx_dsn: str,
+        direct_dsn: str,
+        *,
+        tx_config: PoolConfig | None = None,
+        direct_config: PoolConfig | None = None,
+        search_path: str | Sequence[str] | None = None,
+        telemetry: TelemetryHook | None = None,
+        tx_max_size: int = 8,
+        direct_max_size: int = 4,
+    ) -> Self: ...
+    @property
+    def tx(self) -> Pool: ...
+    @property
+    def direct(self) -> Pool: ...
+    def drain(self) -> None: ...
+    async def close(self) -> None: ...
+    def stats(self) -> DualPoolStats: ...
+    def set_telemetry(self, hook: TelemetryHook | None) -> None: ...
+    async def one[RetT](self, stmt: Executable[RetT]) -> RetT: ...
+    async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None: ...
+    async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]: ...
+    async def scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> T: ...
+    async def scalars[T](self, stmt: Executable[tuple[T]]) -> list[T]: ...
+    async def execute(self, stmt: Executable[object]) -> int: ...
+    @overload
+    def transaction(
+        self,
+        *,
+        isolation: IsolationLevel | None = None,
+        read_only: Literal[True],
+        deferrable: bool = False,
+        local_settings: LocalSettings | None = None,
+        max_savepoints: int = 64,
+        role: Role | None = None,
+    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
+    @overload
+    def transaction(
+        self,
+        *,
+        isolation: IsolationLevel | None = None,
+        read_only: Literal[False] = False,
+        deferrable: bool = False,
+        local_settings: LocalSettings | None = None,
+        max_savepoints: int = 64,
+        role: Role | None = None,
+    ) -> AbstractAsyncContextManager[Transaction]: ...
+    @overload
+    def transaction(
+        self,
+        *,
+        isolation: IsolationLevel | None = None,
+        read_only: bool,
+        deferrable: bool = False,
+        local_settings: LocalSettings | None = None,
+        max_savepoints: int = 64,
+        role: Role | None = None,
+    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
+    def read_transaction(
+        self,
+        *,
+        isolation: IsolationLevel | None = None,
+        deferrable: bool = False,
+        local_settings: LocalSettings | None = None,
+        role: Role | None = None,
+    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
+    def pipeline(self) -> AbstractAsyncContextManager[Pipeline]: ...
+    def as_role(
+        self,
+        role: Role,
+        *,
+        local_settings: LocalSettings | None = None,
+    ) -> ScopedPool: ...
+    @overload
+    def listen(
+        self,
+        channel: str,
+        *extra_channels: str,
+        into: None = None,
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[str]]: ...
+    @overload
+    def listen[T](
+        self,
+        channel: str,
+        *extra_channels: str,
+        into: type[T],
+        auto_reconnect: bool = False,
+    ) -> AbstractAsyncContextManager[Listener[T]]: ...
+```
+
+Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
+<!-- /dorm:sig -->
+
+Paired connection pool manager for PgBouncer and transaction-pooler deployments: opens `tx` (`PoolMode.TRANSACTION`) for everyday request queries and `direct` (`PoolMode.DIRECT`) for `LISTEN`/`NOTIFY`, advisory locks, `pg.doctor(...)`, and migrations. See [Production Apps & Wiring](../guide/production-apps.md#pgbouncer-deployments-pgdualpool).
+
+### `DualPoolStats` {#DualPoolStats}
+
+<!-- dorm:sig pgdorm:DualPoolStats -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DualPoolStats:
+    tx: PoolStats
+    direct: PoolStats
+```
+
+Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
+<!-- /dorm:sig -->
+
+Combined `PoolStats` snapshot returned by `DualPool.stats()`, exposing separate `.tx` and `.direct` pool counters.
+
+### `RetryPolicy` {#RetryPolicy}
+
+<!-- dorm:sig pgdorm:RetryPolicy -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RetryPolicy:
+    max_attempts: int = 3
+    base_delay: float = 0.05
+    max_delay: float = 1.0
+```
+
+Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
+<!-- /dorm:sig -->
+
+Immutable retry and exponential-backoff configuration (`max_attempts`, `base_delay`, `max_delay`) passed to `Pool.retry_transaction(..., retry=pg.RetryPolicy(...))` for transient PostgreSQL `40001` / `40P01` failures. See [House Rules & Error Fixes](../guide/house-rules-and-errors.md).
+
 ---
 
 ## Transactions & Pipelining
@@ -639,6 +795,15 @@ class Transaction(_WriteExecutor, ReadTransaction):
         exclude: Sequence[ColBase | str] = (),
     ) -> None: ...
     def pipeline(self, *, commit: bool = False) -> AbstractAsyncContextManager[Pipeline]: ...
+    async def explain(
+        self,
+        stmt: Executable[object],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+        generic_plan: bool = False,
+    ) -> ExplainPlan: ...
     async def savepoint(self) -> AsyncGenerator[str]: ...
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]: ...
     async def one[RetT](self, stmt: Executable[RetT]) -> RetT: ...
@@ -734,7 +899,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
 ```
 
-Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md)
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
 Active read-write transaction context returned by `async with pool.transaction() as tx:`. Fuses lazy `BEGIN`, `local_settings` (`set_config(..., true)`), and `COMMIT` into minimal round-trips. Enforces `max_savepoints` (`SubtransactionLimitError`).
@@ -745,6 +910,15 @@ Active read-write transaction context returned by `async with pool.transaction()
 ```python title="signature"
 class ReadTransaction(_ReadExecutor):
     def pipeline(self, *, commit: bool = False) -> AbstractAsyncContextManager[ReadPipeline]: ...
+    async def explain(
+        self,
+        stmt: ReadQuery[object],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+        generic_plan: bool = False,
+    ) -> ExplainPlan: ...
     def compile(self, stmt: Executable[object]) -> CompiledQuery: ...
     async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]: ...
     async def one[RetT](self, stmt: ReadQuery[RetT]) -> RetT: ...

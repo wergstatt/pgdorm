@@ -21,7 +21,7 @@
 
 Real projects keep **one** `models.py` — you never duplicate classes into `V1` / `V2` namespaces. You edit your `pg.Table` class in place, review the compiled plan with `pgdorm plan`, and apply it with `pgdorm sync`. Using the `pgdorm` CLI and its programmatic `pgdorm.migrate` (`pgm`) API, Maya will:
 
-1. walk through the everyday schema loop — **add a column**, **update a column**, and **delete a column** (seeing `UnsafeMigrationError` block drops until `--allow-destructive` / `allow_destructive=True`),
+1. walk through the everyday schema loop — **add a column**, **update a column**, and **delete a column** (seeing `UnsafeMigrationError` block drops until `--allow-destructive` / `pgm.MigrationPolicy(allow_destructive=True)`),
 2. adopt an existing `create_all()` schema cleanly via `pgdorm baseline` (`pgm.baseline_schema()`),
 3. query PostgreSQL's live `pg_catalog` via typed read-only ORM models (`pgm.PgClass`, `pgm.PgNamespace`) and inspect the self-hosted `_pgdorm` ledger (`pgdorm migration history` / `pgm.migration_history()`),
 4. catch an out-of-band table change with `pgdorm drift` (`pgm.check_drift()` / `pgm.DriftError`), then isolate it with `--ignore-table` or reconcile it explicitly with `--allow-drift`.
@@ -200,9 +200,9 @@ pgdorm sync --title "drop_quiet_hours" --allow-destructive # applies explicitly
 Programmatic / test API:
 
 <!-- dorm:code mig_blueprints_and_sync#delete_column -->
-```python title="examples/mig_blueprints_and_sync.py · delete_column" hl_lines="6 12 17"
+```python title="examples/mig_blueprints_and_sync.py · delete_column" hl_lines="6 12 22"
 async def delete_column(pool: pg.Pool) -> None:
-    # Removing a column fails closed until you pass --allow-destructive / allow_destructive=True.
+    # Removing a column fails closed until you pass MigrationPolicy(allow_destructive=True).
     plan = await pgm.plan_migration(pool, AFTER_DROP, title="drop_quiet_hours")
     levels = [h.level.name for h in plan.hazards]
     print(f"drop plan: ops={[op.op_kind for op in plan.ops]} hazards={levels}")
@@ -214,7 +214,12 @@ async def delete_column(pool: pg.Pool) -> None:
         print(f"blocked drop: {exc.hazards[0].code}")
         # => blocked drop: drop_column
 
-    rec = await pgm.sync_schema(pool, AFTER_DROP, title="drop_quiet_hours", allow_destructive=True)
+    rec = await pgm.sync_schema(
+        pool,
+        AFTER_DROP,
+        title="drop_quiet_hours",
+        policy=pgm.MigrationPolicy(allow_destructive=True),
+    )
     assert rec is not None
     print(f"dropped={rec.slug}")
     # => dropped=<UTC_VER>_drop_quiet_hours
@@ -308,7 +313,7 @@ pgdorm sync --title "drop_scratch" --allow-drift --allow-destructive   # reconci
 Programmatic / test API:
 
 <!-- dorm:code mig_blueprints_and_sync#detect_and_resolve_drift -->
-```python title="examples/mig_blueprints_and_sync.py · detect_and_resolve_drift" hl_lines="8 15 22 35"
+```python title="examples/mig_blueprints_and_sync.py · detect_and_resolve_drift" hl_lines="8 15 22 34"
 async def detect_and_resolve_drift(pool: pg.Pool) -> None:
     # Someone creates an out-of-band table directly in the schema behind the ledger's back!
     await pool.create_all(ScratchTempLog)
@@ -332,13 +337,12 @@ async def detect_and_resolve_drift(pool: pg.Pool) -> None:
     print(f"with ignore_tables: in_sync={ignored_report.in_sync}")
     # => with ignore_tables: in_sync=True
 
-    # Option 2: reconcile explicitly with allow_drift=True + allow_destructive=True.
+    # Option 2: reconcile explicitly with MigrationPolicy(allow_drift=True, allow_destructive=True).
     cleaned = await pgm.sync_schema(
         pool,
         AFTER_DROP,
         title="drop_scratch",
-        allow_drift=True,
-        allow_destructive=True,
+        policy=pgm.MigrationPolicy(allow_drift=True, allow_destructive=True),
     )
     assert cleaned is not None
     final = await pgm.check_drift(pool, tables=AFTER_DROP)

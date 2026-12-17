@@ -5,11 +5,20 @@ import asyncio
 import os
 
 # --- /doc:quickstart_app ---
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from contextlib import asynccontextmanager
+from typing import Annotated
 from uuid import uuid4
 
+import httpx
 import pytest
 
+# --- doc:prod_fastapi_lifespan ---
+from fastapi import Depends, FastAPI, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+# --- /doc:prod_fastapi_lifespan ---
 # --- doc:quickstart_app ---
 import pgdorm as pg
 
@@ -18,6 +27,9 @@ from pgdorm import typing as pgt
 from pgdorm.migrate import MigrationApp, check_drift, sync_schema
 from pgdorm.testing import PG18_IMAGE, TestDB, make_db_fixtures, postgres_container
 from pgdorm.typing import ReadPool, Transaction
+from tests.test_support.dorm import ACT1_TABLES
+from tests.test_support.dorm import Guest as DormGuest
+from tests.test_support.dorm import GuestReview as DormGuestReview
 
 pytestmark = pytest.mark.integration
 
@@ -196,3 +208,274 @@ async def test_library_authors_end_to_end(pg_db: TestDB) -> None:
 
     assert await claim_idempotent(pool, 9001) is True
     assert await claim_idempotent(pool, 9001) is False
+
+
+# ---------------------------------------------------------------------------
+# docs/guide/production-apps.md — Typed FastAPI Routes & DualPool Lifespan
+# ---------------------------------------------------------------------------
+
+
+# --- doc:prod_fastapi_lifespan ---
+class HealthResponse(BaseModel):
+    ok: bool
+    open_conns: int
+    prepared_hit_ratio: float
+
+
+class GuestSummaryOut(BaseModel):
+    guest_id: int
+    email: str
+    full_name: str
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    pool = await pg.Pool.connect("postgresql://postgres:dorm@localhost:5432/postgres")
+    app.state.pool = pool
+    try:
+        yield
+    finally:
+        pool.drain()
+        await pool.close()
+
+
+def get_pool(request: Request) -> pg.Pool:
+    pool: pg.Pool = request.app.state.pool
+    return pool
+
+
+type PoolDep = Annotated[pg.Pool, Depends(get_pool)]
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(lifespan=lifespan)
+
+    @app.exception_handler(pg.NoResultError)
+    async def _not_found(_req: Request, _exc: pg.NoResultError) -> JSONResponse:
+        return JSONResponse({"detail": "Not found"}, status_code=404)
+
+    @app.exception_handler(pg.UniqueViolationError)
+    async def _conflict(_req: Request, exc: pg.UniqueViolationError) -> JSONResponse:
+        return JSONResponse({"detail": exc.constraint or "Already exists"}, status_code=409)
+
+    @app.exception_handler(pg.OptimisticLockError)
+    async def _stale(_req: Request, _exc: pg.OptimisticLockError) -> JSONResponse:
+        return JSONResponse({"detail": "Concurrent edit conflict"}, status_code=409)
+
+    @app.exception_handler(pg.RetryablePgError)
+    async def _retryable(_req: Request, _exc: pg.RetryablePgError) -> JSONResponse:
+        return JSONResponse({"detail": "Transient database contention"}, status_code=503)
+
+    @app.get("/healthz")
+    async def healthz(pool: PoolDep) -> HealthResponse:
+        report = await pg.doctor(pool)
+        stats = pool.stats()
+        return HealthResponse(
+            ok=report.ok,
+            open_conns=stats.connections_open,
+            prepared_hit_ratio=stats.prepared_hit_ratio,
+        )
+
+    @app.get("/tenants/{tenant_id}/guests/{guest_id}")
+    async def get_tenant_guest(tenant_id: str, guest_id: int, pool: PoolDep) -> GuestSummaryOut:
+        async with pool.read_transaction(local_settings={"app.tenant_id": tenant_id}) as tx:
+            return await tx.one(
+                pg.select(DormGuest)
+                .columns(DormGuest.guest_id, DormGuest.email, DormGuest.full_name)
+                .where(DormGuest.guest_id == guest_id)
+                .into(GuestSummaryOut)
+            )
+
+    return app
+
+
+# --- /doc:prod_fastapi_lifespan ---
+
+
+# --- doc:prod_fastapi_typed_routes ---
+class PatchGuestOut(BaseModel):
+    guest_id: int
+    email: str
+    phone: str | None
+
+
+class ScoreOut(BaseModel):
+    guest_id: int
+    email: str
+    email_len: int
+
+
+class GuestDashboardOut(BaseModel):
+    guest: GuestSummaryOut
+    review_count: int
+
+
+def register_typed_guest_routes(app: FastAPI) -> None:
+    @app.post("/guests", status_code=201)
+    async def create_guest(body: pg.Create[DormGuest], pool: PoolDep) -> DormGuest:
+        # Table.__get_pydantic_core_schema__ serializes Guest directly and auto-redacts secret=True.
+        return await pool.one(pg.insert(DormGuest).values(body).returning(DormGuest))
+
+    @app.patch("/guests/{guest_id}")
+    async def patch_guest(guest_id: int, body: pg.Patch[DormGuest], pool: PoolDep) -> PatchGuestOut:
+        return await pool.one(
+            pg.update(DormGuest)
+            .patch(body)
+            .where(DormGuest.guest_id == guest_id)
+            .returning(DormGuest.guest_id, DormGuest.email, DormGuest.phone)
+            .into(PatchGuestOut)
+        )
+
+    @app.get("/guests/{guest_id}/score")
+    async def get_guest_score(guest_id: int, pool: PoolDep) -> ScoreOut:
+        # .columns(..., expr.alias(...)).into(ScoreOut) eliminates positional tuple unpacking!
+        return await pool.one(
+            pg.select(DormGuest)
+            .columns(
+                DormGuest.guest_id,
+                DormGuest.email,
+                pg.func("length", DormGuest.email, returns=int).alias("email_len"),
+            )
+            .where(DormGuest.guest_id == guest_id)
+            .into(ScoreOut)
+        )
+
+    @app.get("/guests/{guest_id}/dashboard")
+    async def get_guest_dashboard(guest_id: int, pool: PoolDep) -> GuestDashboardOut:
+        # Fuse multiple typed queries into 1 RTT with pool.pipeline() + .into(ResponseModel).
+        async with pool.pipeline() as pipe:
+            h_guest = pipe.add(
+                pg.select(DormGuest)
+                .columns(DormGuest.guest_id, DormGuest.email, DormGuest.full_name)
+                .where(DormGuest.guest_id == guest_id)
+                .into(GuestSummaryOut)
+            )
+            h_reviews = pipe.scalar(
+                pg.select(DormGuestReview)
+                .columns(pg.count())
+                .where(DormGuestReview.guest_id == guest_id)
+            )
+        return GuestDashboardOut(guest=h_guest.one(), review_count=int(h_reviews.scalar() or 0))
+
+    @app.get("/guests/{guest_id}/raw.json")
+    async def get_guest_raw_json(guest_id: int, pool: PoolDep) -> Response:
+        # Zero Python row hydration: Rust transcodes wire bytes straight to UTF-8 JSON.
+        payload = await pool.json_one(pg.select(DormGuest).where(DormGuest.guest_id == guest_id))
+        return Response(content=payload, media_type="application/json")
+
+
+# --- /doc:prod_fastapi_typed_routes ---
+
+
+# --- doc:prod_fastapi_dual_pool ---
+class DualHealthResponse(BaseModel):
+    ok: bool
+    tx_open_conns: int
+    direct_open_conns: int
+
+
+@asynccontextmanager
+async def pgbouncer_lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    # Route HTTP queries through PgBouncer (tx) and LISTEN/advisory locks/DDL through direct.
+    dual = await pg.DualPool.connect(
+        "postgresql://app:pass@pgbouncer.internal:6432/dorm",
+        "postgresql://app:pass@postgres.internal:5432/dorm",
+    )
+    app.state.db = dual
+    try:
+        yield
+    finally:
+        dual.drain()
+        await dual.close()
+
+
+def get_dual_pool(request: Request) -> pg.DualPool:
+    dual: pg.DualPool = request.app.state.db
+    return dual
+
+
+type DualPoolDep = Annotated[pg.DualPool, Depends(get_dual_pool)]
+
+
+def create_pgbouncer_app() -> FastAPI:
+    app = FastAPI(lifespan=pgbouncer_lifespan)
+
+    @app.get("/healthz")
+    async def dual_healthz(db: DualPoolDep) -> DualHealthResponse:
+        report = await pg.doctor(db.direct)
+        stats: pg.DualPoolStats = db.stats()
+        return DualHealthResponse(
+            ok=report.ok,
+            tx_open_conns=stats.tx.connections_open,
+            direct_open_conns=stats.direct.connections_open,
+        )
+
+    @app.get("/guests/{guest_id}")
+    async def get_guest_via_pooler(guest_id: int, db: DualPoolDep) -> GuestSummaryOut:
+        return await db.one(
+            pg.select(DormGuest)
+            .columns(DormGuest.guest_id, DormGuest.email, DormGuest.full_name)
+            .where(DormGuest.guest_id == guest_id)
+            .into(GuestSummaryOut)
+        )
+
+    return app
+
+
+# --- /doc:prod_fastapi_dual_pool ---
+
+
+async def test_production_fastapi_typed_routes_live(pg_db: TestDB) -> None:
+    """Verify every typed FastAPI route from docs/guide/production-apps.md against live PG."""
+    await pg_db.create_all(*ACT1_TABLES, DormGuestReview)
+    app = create_app()
+    register_typed_guest_routes(app)
+    app.state.pool = pg_db
+
+    pgb_app = create_pgbouncer_app()
+    assert "/healthz" in pgb_app.openapi()["paths"]
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        health = await client.get("/healthz")
+        assert health.status_code == 200
+        assert health.json()["ok"] is True
+
+        created = await client.post(
+            "/guests",
+            json={"email": "maya@dorm.pt", "first_name": "Maya", "last_name": "Lisbon"},
+        )
+        assert created.status_code == 201
+        guest_id = created.json()["guest_id"]
+        assert created.json()["full_name"] == "Maya Lisbon"
+
+        patched = await client.patch(f"/guests/{guest_id}", json={"phone": "+351-555-0100"})
+        assert patched.status_code == 200
+        assert patched.json() == {
+            "guest_id": guest_id,
+            "email": "maya@dorm.pt",
+            "phone": "+351-555-0100",
+        }
+
+        score = await client.get(f"/guests/{guest_id}/score")
+        assert score.status_code == 200
+        assert score.json() == {
+            "guest_id": guest_id,
+            "email": "maya@dorm.pt",
+            "email_len": len("maya@dorm.pt"),
+        }
+
+        dash = await client.get(f"/guests/{guest_id}/dashboard")
+        assert dash.status_code == 200
+        assert dash.json() == {
+            "guest": {"guest_id": guest_id, "email": "maya@dorm.pt", "full_name": "Maya Lisbon"},
+            "review_count": 0,
+        }
+
+        raw = await client.get(f"/guests/{guest_id}/raw.json")
+        assert raw.status_code == 200
+        assert raw.json()["email"] == "maya@dorm.pt"
+
+        tenant = await client.get(f"/tenants/lisbon/guests/{guest_id}")
+        assert tenant.status_code == 200
+        assert tenant.json()["full_name"] == "Maya Lisbon"

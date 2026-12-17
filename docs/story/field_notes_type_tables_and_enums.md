@@ -154,7 +154,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
             pool,
             (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room),
             title="retire_pod_blocked",
-            allow_destructive=True,
+            policy=pgm.MigrationPolicy(allow_destructive=True),
         )
     except pg.RestrictViolationError as exc:
         print(f"orphan blocked: sqlstate={exc.sqlstate} table={exc.table_name}")
@@ -170,7 +170,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
         pool,
         (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room),
         title="retire_pod_category",
-        allow_destructive=True,
+        policy=pgm.MigrationPolicy(allow_destructive=True),
     )
     remaining = [
         cat.code

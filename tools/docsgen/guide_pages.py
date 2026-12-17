@@ -54,6 +54,17 @@ GUIDE_PAGES: tuple[Page, ...] = (
         tech_nav="pg.Role, pg.Grant, Subquery pg.Policy & 1-RTT pool.as_role()",
     ),
     Page(
+        path="guide/extensions-and-jsonb.md",
+        title="Extensions, Typed JSONB & Temporal Constraints",
+        nav="Extensions & Typed JSONB",
+        kind="guide",
+        section="Get Started",
+        group="Production Guides",
+        example="extensions_and_jsonb",
+        wire=True,
+        tech_nav="pg.jsonb(), Extension Toolkit, TemporalForeignKey, Exclude & DualPool",
+    ),
+    Page(
         path="guide/cloud-postgres.md",
         title="Cloud & Managed Postgres",
         nav="Cloud & Managed Postgres",

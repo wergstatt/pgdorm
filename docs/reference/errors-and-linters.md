@@ -169,7 +169,7 @@ PostgreSQL SQLSTATE `23505` (`unique_violation`). Raised when an `INSERT`, `UPDA
 class ForeignKeyViolationError(IntegrityError): ...
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md)
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `23503` (`foreign_key_violation`). Raised when a referenced parent key does not exist or a referenced row cannot be deleted/updated.
@@ -205,7 +205,7 @@ PostgreSQL SQLSTATE `23514` (`check_violation`). Raised when a row fails a `CHEC
 class ExclusionViolationError(IntegrityError): ...
 ```
 
-Used in: [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md)
+Used in: [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `23P01` (`exclusion_violation`). Raised when a row conflicts with an `EXCLUDE` constraint (such as `TemporalUnique` overlapping ranges). See [Temporal Bookings](../story/06_temporal_bookings.md).

@@ -38,6 +38,22 @@ Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/0
 
 AddColumn(*, table: str, column: pgdorm.migrate._catalog._models.ColumnSnapshot)
 
+### `AddExclude` {#AddExclude}
+
+<!-- dorm:sig pgdorm.migrate:AddExclude -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AddExclude(_TableOp):
+    op_kind: ClassVar[str] = "add_exclude"
+    table: TableRef
+    exclude: ExcludeSnapshot
+```
+
+Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
+<!-- /dorm:sig -->
+
+Adds a PostgreSQL `EXCLUDE USING <method> (...)` constraint described by an `ExcludeSnapshot` to an existing table.
+
 ### `AddForeignKey` {#AddForeignKey}
 
 <!-- dorm:sig pgdorm.migrate:AddForeignKey -->
@@ -455,7 +471,7 @@ class MigrationApp:
     roles: tuple[Role, ...] = ()
     schemas: Sequence[str] = ()
     migrations: tuple[Migration, ...] = ()
-    extensions: tuple[str, ...] = ()
+    extensions: Sequence[Extension | str] = ()
     migrations_dir: str | Path = "migrations"
     schema: str = ""
     ignore_tables: frozenset[str] = frozenset()
@@ -488,6 +504,7 @@ type MigrationOp = (
     | AlterColumnType
     | AlterColumnExpression
     | AddTemporalConstraint
+    | AddExclude
     | SetColumnDefault
     | DropColumnDefault
     | SetNotNull

@@ -78,13 +78,15 @@ async def first_table(pool: pg.Pool) -> None:
 Steps 2 through 7 add each domain slice in dependency order — `pgdorm` plans only the delta at every step and infers required PostgreSQL extensions (`pg_trgm`, `btree_gist`) automatically:
 
 <!-- dorm:code mig_internship#grow_step_by_step -->
-```python title="examples/mig_internship.py · grow_step_by_step" hl_lines="16 17 18 19 20 21 22 23 24 25"
+```python title="examples/mig_internship.py · grow_step_by_step" hl_lines="18 19 20 21 22 23 24 25 26 27"
 async def grow_step_by_step(pool: pg.Pool) -> None:
     # Steps 2-7: every migration targets *all* tables so far; pgdorm plans only the difference.
     so_far: tuple[pg.AnyTable, ...] = INTERNSHIP_STEPS[0][1]
     for n, (title, new_tables) in enumerate(INTERNSHIP_STEPS[1:], start=2):
         so_far = (*so_far, *new_tables)
-        rec = await pgm.sync_schema(pool, so_far, title=title, allow_drift=True)
+        rec = await pgm.sync_schema(
+            pool, so_far, title=title, policy=pgm.MigrationPolicy(allow_drift=True)
+        )
         assert rec is not None
         steps = await pgm.migration_steps(pool, migration_id=rec.migration_id)
         kinds = Counter(

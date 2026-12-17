@@ -104,7 +104,17 @@ Typed binding returned from `@classmethod def __generated__(cls) -> tuple[Genera
 
 <!-- dorm:sig pgdorm.typing:TableConstraint -->
 ```python title="signature"
-type TableConstraint = Unique | Index | Check | ForeignKey | TemporalUnique | PartitionBy | Policy
+type TableConstraint = (
+    Unique
+    | Index
+    | Check
+    | ForeignKey
+    | TemporalForeignKey
+    | TemporalUnique
+    | Exclude
+    | PartitionBy
+    | ExternalPartition
+)
 ```
 <!-- /dorm:sig -->
 
@@ -390,6 +400,44 @@ class ValueExpr[T]: ...
 <!-- /dorm:sig -->
 
 Typed value expression protocol/base shared by `Col[T]` and `Expr[T]`.
+
+### `BoolPredicate` {#BoolPredicate}
+
+<!-- dorm:sig pgdorm.typing:BoolPredicate -->
+```python title="signature"
+type BoolPredicate = _ExprOpsMixin[bool]
+```
+<!-- /dorm:sig -->
+
+Typed boolean predicate accepted across `where()`, `having()`, `Check`, `Index(where=...)`, `Exclude(where=...)`, `Policy`, `on=`, and aggregate `filter=` positions — matches both `Expr[bool]` and bare `Col[bool]`.
+
+### `InfixOpBase` {#InfixOpBase}
+
+<!-- dorm:sig pgdorm.typing:InfixOpBase -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InfixOpBase:
+    symbol: str = field(kw_only=False)
+    extension: Extension | None = None
+```
+<!-- /dorm:sig -->
+
+Non-generic runtime base class of `pg.InfixOp[R]` used in helper signatures accepting any typed extension infix operator.
+
+### `ResolvedExclude` {#ResolvedExclude}
+
+<!-- dorm:sig pgdorm.typing:ResolvedExclude -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedExclude:
+    name: str
+    using: IndexMethod | str = IndexMethod.GIST
+    elements: tuple[tuple[str, str], ...]
+    where_sql: str | None = None
+```
+<!-- /dorm:sig -->
+
+Compiled table-level `EXCLUDE` constraint descriptor attached to `Table.__pg_resolved_excludes__` and passed across the Rust FFI schema boundary.
 
 ### Re-exported Symbols in `pgdorm.typing`
 
@@ -830,7 +878,7 @@ All discrete ORM choices live under `pg.enums` (`pgdorm.enums`) and are re-expor
 from pgdorm import enums as enums
 ```
 
-Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · +19 more
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · +20 more
 <!-- /dorm:sig -->
 
 Submodule namespace exposing all strict ORM `StrEnum` option types (`pg.enums.OnDelete.CASCADE`, `pg.enums.PoolMode.TRANSACTION`, `pg.enums.IsolationLevel.SERIALIZABLE`, etc.).
