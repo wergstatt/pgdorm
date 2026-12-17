@@ -260,6 +260,16 @@ def test_no_redundant_asyncio_mark() -> None:
     )
 
 
+def test_no_non_narrowing_runtime_asserts_in_pgdorm() -> None:
+    """Forbid non-narrowing `assert` statements in `python/pgdorm/` (stripped by `python -O`)."""
+    hits = lint_repo_cached().errors_for("non-narrowing-assert")
+    assert not hits, (
+        "Non-narrowing `assert` statements are forbidden in python/pgdorm/ "
+        "(use explicit `if ...: raise ...` so `python -O` cannot strip checks):\n  "
+        + "\n  ".join(hits)
+    )
+
+
 _RUST_COV_SUPPRESSION_RE = re.compile(
     r"#!?\[(?:cfg\s*\(\s*(?:not\s*\(\s*coverage\s*\)|coverage)\s*\)|coverage\s*\(\s*off\s*\))\]"
 )

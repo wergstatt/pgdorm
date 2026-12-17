@@ -272,6 +272,7 @@ async def _probe_pg18_and_catalog(pool: ReadPool) -> list[DoctorCheck]:
 
 async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
     probe_old_new: tuple[int, int] | None = None
+    miss_empty = False
     can_create_schema = False
     with suppress(_RollbackProbeError):
         async with pool.transaction() as tx:
@@ -297,21 +298,28 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
                     .returning(old(PgdormDoctorStage.val), new(PgdormDoctorStage.val))
                 )
             updated = h_hit.one()
-            assert h_miss.all() == []
+            miss_empty = h_miss.all() == []
             probe_old_new = (int(updated[0]), int(updated[1]))
             [(can_create_raw,)] = await tx.all(
                 select_expr(func("has_database_privilege", func("current_database"), "CREATE"))
             )
             can_create_schema = bool(can_create_raw)
             raise _RollbackProbeError
+    stage_ok = miss_empty and probe_old_new == (1, 10)
     return [
-        DoctorCheck(
-            name="temp_staging_and_returning",
-            status=CheckStatus.PASS,
-            detail=(
+        _mk_check(
+            "temp_staging_and_returning",
+            stage_ok,
+            (
                 "pg_temp (ON COMMIT DROP) + UNNEST WITH ORDINALITY + "
                 f"PG 18 RETURNING OLD/NEW verified {probe_old_new}"
+                if stage_ok
+                else (
+                    f"unexpected write probe result (old_new={probe_old_new}, "
+                    f"miss_empty={miss_empty})"
+                )
             ),
+            remediation="Verify PG 18+ RETURNING OLD/NEW and pg_temp staging behavior.",
         ),
         _mk_check(
             "schema_create_privilege",

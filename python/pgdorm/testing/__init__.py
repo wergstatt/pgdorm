@@ -111,15 +111,20 @@ def assert_compiles(
 ) -> CompiledQuery:
     """Compile `stmt` and assert canonical SQL plus optional parameter/capability metadata."""
     compiled = compile_query(stmt, search_path=search_path)
-    assert compiled.sql == expected_sql, (
-        f"Compiled SQL mismatch:\n--- actual ---\n{compiled.sql}\n--- expected ---\n{expected_sql}"
-    )
-    if param_types is not None:
-        assert tuple(compiled.param_types) == tuple(param_types), (
+    if compiled.sql != expected_sql:
+        raise AssertionError(
+            "Compiled SQL mismatch:\n"
+            f"--- actual ---\n{compiled.sql}\n"
+            f"--- expected ---\n{expected_sql}"
+        )
+    if param_types is not None and tuple(compiled.param_types) != tuple(param_types):
+        raise AssertionError(
             f"param_types mismatch: {compiled.param_types!r} != {tuple(param_types)!r}"
         )
-    if cacheable is not None:
-        assert compiled.cacheable is cacheable
-    if requires_pg19 is not None:
-        assert compiled.requires_pg19 is requires_pg19
+    if cacheable is not None and compiled.cacheable is not cacheable:
+        raise AssertionError(f"cacheable mismatch: {compiled.cacheable!r} is not {cacheable!r}")
+    if requires_pg19 is not None and compiled.requires_pg19 is not requires_pg19:
+        raise AssertionError(
+            f"requires_pg19 mismatch: {compiled.requires_pg19!r} is not {requires_pg19!r}"
+        )
     return compiled
