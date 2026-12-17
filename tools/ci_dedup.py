@@ -30,6 +30,7 @@ VERIFY_JOBS: tuple[str, ...] = (
     "rust-checks-release",
     "unit-and-architecture",
     "wheel-smoke-test",
+    "freethreaded-315t",
     "integration-pg19",
     "integration-pg18-smoke",
     "docs-examples",
@@ -69,6 +70,7 @@ WHEEL_CONSUMERS: frozenset[str] = frozenset(
     {
         "unit-and-architecture",
         "wheel-smoke-test",
+        "freethreaded-315t",
         "integration-pg19",
         "integration-pg18-smoke",
         "docs-examples",

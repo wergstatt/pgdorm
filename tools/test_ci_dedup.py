@@ -64,6 +64,7 @@ def test_ci_dedup_tier0_only_hit_runs_wheel_integration_and_coverage() -> None:
         "build-dev-wheel",
         "unit-and-architecture",
         "wheel-smoke-test",
+        "freethreaded-315t",
         "integration-pg19",
         "integration-pg18-smoke",
         "docs-examples",

@@ -348,3 +348,37 @@ def test_ci_rls_bootstrap_grants_parity() -> None:
         job_body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]
         assert f"GRANT pg_read_all_data, pg_write_all_data TO {role};" in job_body
         assert f"GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {role};" in job_body
+
+
+def test_ci_macos_wheel_is_mandatory_release_gate() -> None:
+    """`build-wheel-macos-arm64` blocks `release-smoke-test` and `publish-pypi` on release."""
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+
+    macos_body = ci_text.split("\nbuild-wheel-macos-arm64:\n", 1)[1].split("\n\n", 1)[0]
+    assert "- *is-default-or-release-branch" in macos_body
+
+    smoke_body = ci_text.split("\nrelease-smoke-test:\n", 1)[1].split("\n\n", 1)[0]
+    assert "- job: build-wheel-macos-arm64\n      artifacts: true" in smoke_body
+
+    publish_body = ci_text.split("\npublish-pypi:\n", 1)[1].split("\ngitlab-release:\n", 1)[0]
+    macos_need = publish_body.split("- job: build-wheel-macos-arm64", 1)[1].split("- job:", 1)[0]
+    assert "artifacts: true" in macos_need
+    assert "optional: true" not in macos_need
+
+
+def test_ci_freethreaded_315t_and_pyright_jobs_wired() -> None:
+    """CI runs live 3.15t concurrency tests (on MR + release suite) and pyright surface checks."""
+    from ci_dedup import VERIFY_JOBS, WHEEL_CONSUMERS
+
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    assert "\nfreethreaded-315t:\n" in ci_text
+    ft_body = ci_text.split("\nfreethreaded-315t:\n", 1)[1].split("\n\n", 1)[0]
+    assert "PGDORM_REQUIRE_FREETHREADED=1" in ft_body
+    assert "test_freethreaded_concurrency.py" in ft_body
+    assert "freethreaded-315t" in VERIFY_JOBS
+    assert "freethreaded-315t" in WHEEL_CONSUMERS
+
+    typecheck_scripts = _extract_ci_job_scripts(ci_text.splitlines(), "python-typecheck")
+    assert any(
+        "pyright" in s and "tests/typing/test_pyright_surface.py" in s for s in typecheck_scripts
+    ), "pyright check missing from .gitlab-ci.yml python-typecheck"

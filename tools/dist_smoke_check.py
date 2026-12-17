@@ -1,5 +1,6 @@
 """Shared sdist and wheel smoke validator used by local `verify.py` and GitLab CI."""
 
+import fnmatch
 import sys
 import tarfile
 import zipfile
@@ -12,6 +13,14 @@ from cyclopts import App, Parameter
 MAX_SDIST_KIB = 800.0
 MAX_DEV_WHEEL_MIB = 40.0
 MAX_RELEASE_WHEEL_MIB = 5.0
+
+REQUIRED_RELEASE_WHEEL_PATTERNS: tuple[str, ...] = (
+    "pgdorm-*manylinux*x86_64.whl",
+    "pgdorm-*manylinux*aarch64.whl",
+    "pgdorm-*musllinux*x86_64.whl",
+    "pgdorm-*musllinux*aarch64.whl",
+    "pgdorm-*macosx*arm64.whl",
+)
 
 FORBIDDEN_SDIST_PARTS: tuple[str, ...] = (
     ".research/",
@@ -66,10 +75,21 @@ def check_wheels(dist_dir: Path, *, mode: str) -> list[Path]:
         if len(wheels) != 1:
             raise AssertionError(f"Expected 1 dev wheel in {dist_dir}, found {wheels}")
         limit_mb = MAX_DEV_WHEEL_MIB
-    else:
-        if len(wheels) < 2:
-            raise AssertionError(f"Expected >= 2 release wheels in {dist_dir}, found {wheels}")
+    elif mode == "release":
+        missing = [
+            pattern
+            for pattern in REQUIRED_RELEASE_WHEEL_PATTERNS
+            if not any(fnmatch.fnmatch(whl.name, pattern) for whl in wheels)
+        ]
+        if missing:
+            found_names = [whl.name for whl in wheels]
+            raise AssertionError(
+                f"Missing required POSIX release wheel(s) in {dist_dir}: {missing} "
+                f"(found: {found_names})"
+            )
         limit_mb = MAX_RELEASE_WHEEL_MIB
+    else:
+        raise ValueError(f"Unsupported wheel validation mode: {mode!r}")
 
     for whl in wheels:
         mb = whl.stat().st_size / (1024 * 1024)

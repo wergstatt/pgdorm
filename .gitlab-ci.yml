@@ -7,7 +7,7 @@
 #   - Tier 1 (gate): Manual blocking `approve-and-run-integration` button — maintainer inspects
 #                    diff, clicks Play, and self-assigns as reviewer in the UI. Unlocks build-once
 #                    dev wheel + unit 100% cov, PG 18 core 100% cov, live docs, PG 19, PgBouncer,
-#                    and 3.15 / 3.15t wheel smoke test.
+#                    3.15 / 3.15t wheel smoke test, and live 3.15t free-threaded concurrency.
 #
 # `main` & `release/*` (Automatic Fail-Stop Release with SHA Deduplication):
 #   - `verify-release` runs immediately (blocks duplicate versions against BOTH Git tags and PyPI
@@ -16,7 +16,7 @@
 #     MR pipeline already verified the same commit).
 #   - `run-verify-suite` executes `verify-suite.yml` as a blocking child pipeline (`strategy: depend`)
 #     in parallel with `security-audit`. Iff BOTH pass, release artifacts (`package` stage: sdist +
-#     Linux manylinux/musllinux x86_64/aarch64 + optional macOS arm64 abi3t-py315 wheels) are built
+#     Linux manylinux/musllinux x86_64/aarch64 + macOS arm64 abi3t-py315 wheels) are built
 #     and smoke-tested (`verify` stage), then
 #     GitLab Pages (`docs`), `publish-pypi` (OIDC Trusted Publishing + PEP 740), and `gitlab-release`
 #     (auto-creates the protected `vX.Y.Z` Git tag + GitLab Release via CI_JOB_TOKEN) execute.
@@ -199,7 +199,7 @@ python-lint:
     - uv run --no-sync python examples/_tools.py check
     - uv run --no-sync python tools/repo_hygiene.py
     - uv run --no-sync python tools/repo_lint.py
-    - uv run --no-sync pytest tools/test_ci_dedup.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_positioning.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py tools/test_loc_chart.py tools/test_rust_cov_check.py tools/test_rust_cov_ffi.py -q
+    - uv run --no-sync pytest tools/test_ci_dedup.py tools/test_dist_smoke_check.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_positioning.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py tools/test_loc_chart.py tools/test_rust_cov_check.py tools/test_rust_cov_ffi.py -q
     - git fetch origin --tags --quiet || true
     - uv run --no-sync python tools/compat.py api
     - |
@@ -219,6 +219,7 @@ python-typecheck:
   # Reads python/pgdorm/_pgdorm.pyi directly — no Rust compilation required.
   script:
     - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/check.py bench/footprint.py bench/footprint_contenders.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py
+    - uv run --no-sync pyright tests/typing/test_pyright_surface.py
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -504,8 +505,8 @@ build-wheel-musllinux-aarch64:
   rules:
     - *is-default-or-release-branch
 
-# Opt-in Apple Silicon macOS wheel: set CI variable MACOS_RUNNER_TAG (e.g. a self-hosted Mac
-# runner or GitLab SaaS macOS tag) to publish macos_arm64 wheels alongside Linux wheels.
+# Mandatory Apple Silicon macOS wheel: requires protected CI variable MACOS_RUNNER_TAG
+# on main / release/* so a macOS runner failure blocks release instead of shipping Linux-only.
 build-wheel-macos-arm64:
   extends: .release-package
   image: "${MACOS_RUNNER_IMAGE:-macos-15-xcode-16}"
@@ -528,7 +529,7 @@ build-wheel-macos-arm64:
     paths:
       - dist/*.whl
   rules:
-    - if: '$MACOS_RUNNER_TAG != "" && ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH =~ /^release\/\d+\.\d+$/)'
+    - *is-default-or-release-branch
 
 # ---------------------------------------------------------------------------
 # Stage 4: test (Unit, Smoke, Docker PG Integration, Benchmarks & Security)
@@ -585,6 +586,26 @@ wheel-smoke-test:
     - *is-mr
     - *is-web-or-schedule
 
+freethreaded-315t:
+  extends: .pg19-service-base
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client
+    - |
+      psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 <<'SQL'
+      CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+      CREATE EXTENSION IF NOT EXISTS btree_gist;
+      CREATE EXTENSION IF NOT EXISTS pg_trgm;
+      SQL
+    - psql "postgresql://postgres:pgdorm_test_password@postgres:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"
+    - uv venv /tmp/ft-venv --python 3.15t
+    - uv pip install --python /tmp/ft-venv/bin/python --no-build dist/pgdorm-*.whl pytest pytest-asyncio pydantic filelock syrupy testcontainers
+  script:
+    - PGDORM_REQUIRE_FREETHREADED=1 /tmp/ft-venv/bin/pytest tests/integration/runtime/test_freethreaded_concurrency.py -v --junitxml=junit-freethreaded-315t.xml
+  artifacts:
+    when: always
+    reports:
+      junit: junit-freethreaded-315t.xml
+
 release-smoke-test:
   image: "${UV_IMAGE}"
   stage: verify
@@ -601,6 +622,8 @@ release-smoke-test:
     - job: build-wheel-musllinux-x86_64
       artifacts: true
     - job: build-wheel-musllinux-aarch64
+      artifacts: true
+    - job: build-wheel-macos-arm64
       artifacts: true
   script:
     - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode release
@@ -869,7 +892,6 @@ publish-pypi:
       artifacts: true
     - job: build-wheel-macos-arm64
       artifacts: true
-      optional: true
     - job: release-smoke-test
     - job: pages
       optional: true
