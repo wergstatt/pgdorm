@@ -6,3 +6,5 @@
 [api]
 
 [examples]
+"mig_blueprints_and_sync.py" = "MigrationLedgerEntry.migration_id renamed to migration_record_id alongside _pgdorm.migration_record ledger table rename."
+"mig_internship.py" = "MigrationLedgerEntry.migration_id renamed to migration_record_id alongside _pgdorm.migration_record ledger table rename."

@@ -510,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "pgdorm-compiler"
-version = "0.120.0"
+version = "0.121.0"
 dependencies = [
  "insta",
  "itoa",
@@ -522,14 +522,14 @@ dependencies = [
 
 [[package]]
 name = "pgdorm-erd"
-version = "0.120.0"
+version = "0.121.0"
 dependencies = [
  "pgdorm-ir",
 ]
 
 [[package]]
 name = "pgdorm-ir"
-version = "0.120.0"
+version = "0.121.0"
 dependencies = [
  "proptest",
  "sha2",
@@ -539,7 +539,7 @@ dependencies = [
 
 [[package]]
 name = "pgdorm-py"
-version = "0.120.0"
+version = "0.121.0"
 dependencies = [
  "parking_lot",
  "pgdorm-compiler",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "pgdorm-wire"
-version = "0.120.0"
+version = "0.121.0"
 dependencies = [
  "bytes",
  "fallible-iterator",
