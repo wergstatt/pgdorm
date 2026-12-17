@@ -46,6 +46,7 @@ from pgdorm.query._dml import (
     Insert,
     InsertMany,
     Merge,
+    MergeCteSource,
     MergeSelectSource,
     MergeUnnestSource,
     Update,
@@ -69,6 +70,7 @@ from pgdorm.query._select import AllTableCols, Select, SelectedCols, select_expr
 from pgdorm.query._select_cols import (
     Executable,
     Returning,
+    ReturningRefBase,
     SelectedExprs,
     _ReturningMixin,
     _TaggableMixin,
@@ -153,6 +155,8 @@ def _visit_node(
             _visit_node(src, bound, seen, order)
         case Merge(_source=MergeSelectSource(stmt=sub)):
             _visit_select(sub, bound, seen, order)
+        case Merge(_source=MergeCteSource(cte=cte_tgt)):
+            _visit_target(cte_tgt, bound, seen, order)
         case _:
             return
 
@@ -511,13 +515,23 @@ def _select_projected_col_pairs(stmt: Select[object]) -> list[tuple[str | None, 
             assert_never(stmt._projection)
 
 
+def _returning_col_name(ref: ReturningRefBase) -> str | None:
+    if ref.alias is not None:
+        return ref.alias
+    if ref.kind == "expr":
+        return None
+    if ref.kind == "merge_action":
+        return "merge_action"
+    return ref.column
+
+
 def _dml_returning_col_pairs(
     stmt: _ReturningMixin[Table],
 ) -> list[tuple[str | None, ColBase | None]]:
     if not stmt._returning_cols:
         return []
     return [
-        (ref.alias or (ref.column if ref.kind != "expr" else None), col)
+        (_returning_col_name(ref), col)
         for ref, col in zip(stmt._returning, stmt._returning_cols, strict=True)
     ]
 
@@ -648,7 +662,13 @@ def _dml_result_pg_types[T: Table](stmt: _ReturningMixin[T]) -> list[str | None]
         return None
     cols = stmt._table.__pg_columns__
     return [
-        r.pg_type if r.kind == "expr" else (c.pg_type if (c := cols.get(r.column)) else None)
+        r.pg_type
+        if r.kind in ("expr", "source_col")
+        else (
+            "text"
+            if r.kind == "merge_action"
+            else (c.pg_type if (c := cols.get(r.column)) else None)
+        )
         for r in stmt._returning
     ]
 
@@ -1079,6 +1099,9 @@ def _collect_merge_not_null(node: Merge[Table, Table], out: _SchemaColAcc, seen:
         _record_table_not_null(out, src.table)
     elif isinstance(src, MergeSelectSource):
         _collect_select_not_null(src.stmt, out, seen)
+    elif isinstance(src, MergeCteSource):
+        if isinstance(src.cte, (Cte, WriteCte)):
+            _collect_cte_not_null(src.cte, out, seen)
     elif src is not None:
         _record_table_not_null(out, src)
 

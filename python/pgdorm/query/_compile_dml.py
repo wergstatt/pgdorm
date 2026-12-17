@@ -46,6 +46,7 @@ from pgdorm.query._dml import (
     InsertMany,
     Merge,
     MergeClause,
+    MergeCteSource,
     MergeSelectSource,
     MergeUnnestSource,
     Update,
@@ -358,8 +359,8 @@ def compile_merge[TargetT: Table, SourceT: Table](
 ) -> RustCompiledQuery:
     if stmt._source is None:
         raise QueryBuildError("Merge statement requires .using(SourceTable)")
-    if not stmt._on:
-        raise QueryBuildError("Merge statement requires .on(...) join columns")
+    if not stmt._on and not stmt._on_never:
+        raise QueryBuildError("Merge statement requires .on(...) join columns or .on_never()")
     tbl = stmt._table
     _validate_merge_clauses(tbl, stmt._clauses, stmt._allow_full_table_reason)
     use_user_filters = stmt._unfiltered_reason is None
@@ -377,6 +378,8 @@ def compile_merge[TargetT: Table, SourceT: Table](
             source_spec = MergeSourceCompileSpec(
                 kind="select", select_query=compile_select(sub_sel, search_path=search_path)
             )
+        case MergeCteSource(cte=cte_tgt):
+            source_spec = MergeSourceCompileSpec(kind="cte", table=cte_tgt.name)
         case src_tbl:
             if relation_filter(src_tbl, include_user_filters=use_user_filters) is not None:
                 source_spec = MergeSourceCompileSpec(
@@ -403,6 +406,7 @@ def compile_merge[TargetT: Table, SourceT: Table](
             target_table=tbl.__pg_table__,
             source=source_spec,
             on_pairs=list(stmt._on),
+            on_never=stmt._on_never,
             clauses=clauses,
             returning=stmt._returning,
             target_filter=target_rel_f._rust if target_rel_f is not None else None,

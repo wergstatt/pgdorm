@@ -173,6 +173,14 @@ def dense_rank() -> Expr[int]:
     return make_func_expr("dense_rank", (), pg_type="int8")
 
 
+def percent_rank() -> Expr[float]:
+    return make_func_expr("percent_rank", (), pg_type="float8")
+
+
+def cume_dist() -> Expr[float]:
+    return make_func_expr("cume_dist", (), pg_type="float8")
+
+
 def _offset_window_fn[T: PgValue](
     fn_name: str,
     col: ValueExpr[T],

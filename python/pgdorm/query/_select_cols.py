@@ -8,6 +8,7 @@ from typing import Literal, Never, Self, cast, overload
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import RowLockMode, RowLockWait
 from pgdorm.model import (
+    AnyTable,
     BoolPredicate,
     Col,
     ColBase,
@@ -308,8 +309,13 @@ class _ReturningMixin[T: Table](_ReturningStmtBase):
         self, *targets: ColBase | ReturningRefBase | ExprBase
     ) -> Returning[ResultRow]: ...
 
+    def _normalize_returning(
+        self, targets: tuple[ReturningTarget, ...]
+    ) -> tuple[bool, tuple[ReturningRefBase, ...], tuple[ColBase | None, ...]]:
+        return normalize_returning(self._table, targets)
+
     def returning(self, *targets: ReturningTarget) -> Returning[T | ResultRow]:
-        hydrate_table, refs, col_descs = normalize_returning(self._table, targets)
+        hydrate_table, refs, col_descs = self._normalize_returning(targets)
         return Returning(
             _stmt=replace(
                 self,
@@ -332,7 +338,7 @@ class _FilterableReturningMixin[T: Table](_ReturningMixin[T]):
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ReturningRefBase:
-    kind: Literal["col", "old", "new", "merge_action", "expr"]
+    kind: Literal["col", "source_col", "old", "new", "merge_action", "expr"]
     column: str = ""
     table: str | None = None
     expr: RustExpr | None = None
@@ -375,9 +381,63 @@ type ProjectableExpr[T: PgValue] = Col[T] | Expr[T]
 type ReturningTarget = type[Table] | ColBase | ReturningRefBase | ExprBase
 
 
+def _is_source_col_on(table: type[Table], source_table: AnyTable, col: ColBase) -> bool:
+    if table.__pg_columns__.get(col.name) is col:
+        return False
+    orig = source_table.__pg_columns__.get(col.name)
+    return orig is not None and (orig is col or col.owner is orig.owner)
+
+
+def _normalize_returning_item(
+    table: type[Table],
+    item: ReturningTarget,
+    *,
+    source_table: AnyTable | None,
+    source_cte_name: str | None,
+) -> tuple[ReturningRefBase, ColBase | None]:
+    match item:
+        case ReturningRefBase():
+            desc = (
+                table.__pg_columns__.get(item.column)
+                if item.kind in ("col", "old", "new")
+                else None
+            )
+            return item, desc
+        case ColBase():
+            if source_table is not None and _is_source_col_on(table, source_table, item):
+                return ReturningRef(kind="source_col", column=item.name, pg_type=item.pg_type), item
+            return ReturningRef(kind="col", column=item.name), item
+        case ExprBase():
+            if (
+                source_cte_name is not None
+                and item._alias is None
+                and item._func is None
+                and item._col_ref is not None
+                and item._col_ref[0] == source_cte_name
+            ):
+                return (
+                    ReturningRef(kind="source_col", column=item._col_ref[1], pg_type=item._pg_type),
+                    None,
+                )
+            ref = ReturningRef(
+                kind="expr", expr=item._rust, alias=item._alias, pg_type=item._pg_type
+            )
+            desc = (
+                table.__pg_columns__.get(item._col_ref[1])
+                if item._col_ref is not None and item._col_ref[0] == table.__pg_table__
+                else None
+            )
+            return ref, desc
+        case _:
+            raise TypeError(f"Invalid RETURNING target: {item!r}")
+
+
 def normalize_returning(
     table: type[Table],
     targets: tuple[ReturningTarget, ...],
+    *,
+    source_table: AnyTable | None = None,
+    source_cte_name: str | None = None,
 ) -> tuple[bool, tuple[ReturningRefBase, ...], tuple[ColBase | None, ...]]:
     if not targets:
         raise QueryBuildError("returning(...) requires a Table or at least one column/expression")
@@ -392,30 +452,11 @@ def normalize_returning(
     refs: list[ReturningRefBase] = []
     col_descs: list[ColBase | None] = []
     for item in targets:
-        match item:
-            case ReturningRefBase():
-                refs.append(item)
-                col_descs.append(
-                    table.__pg_columns__.get(item.column)
-                    if item.kind in ("col", "old", "new")
-                    else None
-                )
-            case ColBase():
-                refs.append(ReturningRef(kind="col", column=item.name))
-                col_descs.append(item)
-            case ExprBase():
-                refs.append(
-                    ReturningRef(
-                        kind="expr", expr=item._rust, alias=item._alias, pg_type=item._pg_type
-                    )
-                )
-                col_descs.append(
-                    table.__pg_columns__.get(item._col_ref[1])
-                    if item._col_ref is not None and item._col_ref[0] == table.__pg_table__
-                    else None
-                )
-            case _:
-                raise TypeError(f"Invalid RETURNING target: {item!r}")
+        ref, desc = _normalize_returning_item(
+            table, item, source_table=source_table, source_cte_name=source_cte_name
+        )
+        refs.append(ref)
+        col_descs.append(desc)
     return False, tuple(refs), tuple(col_descs)
 
 

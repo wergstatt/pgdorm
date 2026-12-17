@@ -61,7 +61,7 @@ class OnConflictCompileSpec:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MergeSourceCompileSpec:
-    kind: Literal["table", "select", "unnest"]
+    kind: Literal["table", "select", "unnest", "cte"]
     schema: str | None = None
     table: str | None = None
     is_temp: bool = False
@@ -218,6 +218,7 @@ class MergeCompileSpec:
     target_table: str
     source: MergeSourceCompileSpec
     on_pairs: list[tuple[str, str]]
+    on_never: bool = False
     clauses: list[MergeClauseCompileSpec]
     returning: Sequence[ReturningRefBase] = ()
     target_filter: RustExpr | None = None

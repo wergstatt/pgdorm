@@ -12,6 +12,7 @@ from pgdorm.model import (
     Create,
     Expr,
     ExprBase,
+    NamedExprBase,
     Patch,
     QueryBuildError,
     Table,
@@ -47,11 +48,14 @@ from pgdorm.query._select import AllTableCols, QueryRow, Select, SelectedCols, T
 from pgdorm.query._select_cols import (
     CurrvalRef,
     Executable,
+    ReturningRefBase,
+    ReturningTarget,
     SelectedExprs,
     UpdateValue,
     _and_preds,
     _FilterableReturningMixin,
     ensure_writable,
+    normalize_returning,
 )
 
 type MergeAssignValue = ColBase | ExprBase | CurrvalRef
@@ -90,7 +94,43 @@ class MergeSelectSource:
     stmt: Select[QueryRow]
 
 
-type MergeSourceSpec = type[Table] | MergeUnnestSource | MergeSelectSource
+@dataclass(frozen=True, kw_only=True, slots=True)
+class MergeCteSource:
+    cte: CteTarget
+
+
+type MergeSourceSpec = type[Table] | MergeUnnestSource | MergeSelectSource | MergeCteSource
+
+
+def _merge_source_cte_name(source: MergeSourceSpec | None) -> str | None:
+    return source.cte.name if isinstance(source, MergeCteSource) else None
+
+
+def _merge_source_table_for_returning(source: MergeSourceSpec | None) -> AnyTable | None:
+    match source:
+        case MergeUnnestSource(table=src_tbl):
+            return src_tbl
+        case MergeSelectSource(stmt=sub_sel) if isinstance(sub_sel._source, TableSource):
+            return unwrap_table_alias(sub_sel._source.table)[0]
+        case type() as src_tbl:
+            return src_tbl
+        case _:
+            return None
+
+
+def _merge_compiled_val(val: MergeAssignValue, cte_name: str | None) -> MergeCompiledValue:
+    if isinstance(val, ColBase):
+        return val.name
+    if (
+        cte_name is not None
+        and isinstance(val, NamedExprBase)
+        and val._alias is None
+        and val._func is None
+        and val._col_ref is not None
+        and val._col_ref[0] == cte_name
+    ):
+        return val._col_ref[1]
+    return val
 
 
 def _collect_merge_col_map(
@@ -184,6 +224,14 @@ def _resolve_source_cols(
                     return _collect_projected(meta, clause)
                 case _:
                     assert_never(sub_sel._projection)
+        case MergeCteSource(cte=cte_tgt):
+            proj: dict[str, str | None] | None = getattr(cte_tgt, "_projected_cols", None)
+            if not proj:
+                raise QueryBuildError(
+                    f"Merge.{clause}(by_name=True) requires CTE {cte_tgt.name!r} "
+                    "to project named columns"
+                )
+            return dict(proj)
         case src_tbl:
             return _table_source_cols(src_tbl, target)
 
@@ -220,8 +268,11 @@ def _resolve_by_name[TargetT: Table, SourceT: Table](
     if is_update and not stmt._on:
         raise QueryBuildError(f"Merge.{clause}(by_name=True) requires .on(...) first")
     src_cols = _resolve_source_cols(stmt._source, stmt._table, clause)
+    cte_name = _merge_source_cte_name(stmt._source)
     skip_src = extract_excluded(exclude, src_cols, f"Merge.{clause}") | {
-        s.name for s in explicit.values() if isinstance(s, ColBase)
+        resolved
+        for s in explicit.values()
+        if isinstance(resolved := _merge_compiled_val(s, cte_name), str)
     }
     if is_update:
         skip_src |= {right for _, right in stmt._on}
@@ -233,9 +284,7 @@ def _resolve_by_name[TargetT: Table, SourceT: Table](
         and n not in explicit
         and _check_auto_target(stmt._table, n, ty, on_target, clause)
     }
-    pairs.update(
-        (tname, val.name if isinstance(val, ColBase) else val) for tname, val in explicit.items()
-    )
+    pairs.update((tname, _merge_compiled_val(val, cte_name)) for tname, val in explicit.items())
     if not pairs:
         raise QueryBuildError(
             f"Merge.{clause}(by_name=True) matched 0 columns on {stmt._table.__name__}"
@@ -263,37 +312,55 @@ def _merge_source_table(source: MergeSourceSpec | None) -> type[Table] | None:
     return None
 
 
+def _validate_merge_on_target_col(target: type[Table], col: ColBase, *, label: str) -> None:
+    if target.__pg_columns__.get(col.name) is not col:
+        raise QueryBuildError(
+            f"Merge.on(...) {label} {col.owner.__name__}.{col.name} does not belong to "
+            f"{target.__name__}"
+        )
+
+
 def _validate_merge_on_key(
     target: type[Table],
     source: MergeSourceSpec | None,
-    key: ColBase | tuple[ColBase, ColBase],
+    key: ColBase | tuple[ColBase, ColBase | NamedExprBase],
 ) -> tuple[str, str]:
     src_tbl = _merge_source_table(source)
     match key:
         case ColBase():
-            if target.__pg_columns__.get(key.name) is not key:
-                raise QueryBuildError(
-                    f"Merge.on(...) column {key.owner.__name__}.{key.name} does not belong to "
-                    f"{target.__name__}"
-                )
+            _validate_merge_on_target_col(target, key, label="column")
             if src_tbl is not None and key.name not in src_tbl.__pg_columns__:
                 raise QueryBuildError(
                     f"Merge.on(...) column {key.name!r} does not exist on source table "
                     f"{src_tbl.__name__}; pass a (TargetCol, SourceCol) pair"
                 )
+            if (
+                isinstance(source, MergeCteSource)
+                and (proj := getattr(source.cte, "_projected_cols", None))
+                and key.name not in proj
+            ):
+                raise QueryBuildError(
+                    f"Merge.on(...) column {key.name!r} is not projected by CTE "
+                    f"{source.cte.name!r}; pass a (TargetCol, cte[col]) pair"
+                )
             return (key.name, key.name)
         case (ColBase() as left, ColBase() as right):
-            if target.__pg_columns__.get(left.name) is not left:
-                raise QueryBuildError(
-                    f"Merge.on(...) left column {left.owner.__name__}.{left.name} does not belong "
-                    f"to {target.__name__}"
-                )
+            _validate_merge_on_target_col(target, left, label="left column")
             if src_tbl is not None and src_tbl.__pg_columns__.get(right.name) is not right:
                 raise QueryBuildError(
                     f"Merge.on(...) right column {right.owner.__name__}.{right.name} does not "
                     f"belong to source table {src_tbl.__name__}"
                 )
             return (left.name, right.name)
+        case (ColBase() as left, NamedExprBase() as right):
+            _validate_merge_on_target_col(target, left, label="left column")
+            cte_name = _merge_source_cte_name(source)
+            if right._col_ref is None or (cte_name is not None and right._col_ref[0] != cte_name):
+                raise QueryBuildError(
+                    f"Merge.on(...) right column {right.name!r} does not belong to source CTE "
+                    f"{cte_name!r}"
+                )
+            return (left.name, right._col_ref[1])
         case _:
             raise QueryBuildError(
                 f"Merge.on(...) expects Col or (TargetCol, SourceCol) pairs, got "
@@ -305,6 +372,7 @@ def _validate_merge_on_key(
 class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Executable[TargetT]):
     _source: MergeSourceSpec | None = None
     _on: tuple[tuple[str, str], ...] = ()
+    _on_never: bool = False
     _clauses: tuple[MergeClause, ...] = ()
 
     def _with_source[S: Table](self, source: MergeSourceSpec) -> Merge[TargetT, S]:
@@ -315,12 +383,14 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
     def using[S: Table](self, source: type[S]) -> Merge[TargetT, S]: ...
 
     @overload
-    def using(self, source: Select[QueryRow]) -> Merge[TargetT, Table]: ...
+    def using(self, source: Select[QueryRow] | CteTarget) -> Merge[TargetT, Table]: ...
 
-    def using(self, source: type[Table] | Select[QueryRow]) -> Merge[TargetT, Table]:
-        return self._with_source(
-            MergeSelectSource(stmt=source) if isinstance(source, Select) else source
-        )
+    def using(self, source: type[Table] | Select[QueryRow] | CteTarget) -> Merge[TargetT, Table]:
+        if isinstance(source, Select):
+            return self._with_source(MergeSelectSource(stmt=source))
+        if isinstance(source, type) and issubclass(source, Table):
+            return self._with_source(source)
+        return self._with_source(MergeCteSource(cte=source))
 
     def using_rows[S: Table](self, rows: Sequence[S]) -> Merge[TargetT, S]:
         """Merge directly from an inline `UNNEST(...)` batch in 1 RTT (zero staging table, O5)."""
@@ -329,11 +399,31 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
         row_tuple = tuple(rows)
         return self._with_source(MergeUnnestSource(table=type(row_tuple[0]), rows=row_tuple))
 
-    def on(self, *keys: ColBase | tuple[ColBase, ColBase]) -> Merge[TargetT, SourceT]:
+    def on(
+        self, *keys: ColBase | tuple[ColBase, ColBase | NamedExprBase]
+    ) -> Merge[TargetT, SourceT]:
+        if self._on_never:
+            raise QueryBuildError("Merge.on(...) cannot be combined with Merge.on_never()")
         if not keys:
             raise QueryBuildError("Merge.on(...) requires at least one join key")
         pairs = [_validate_merge_on_key(self._table, self._source, k) for k in keys]
         return replace(self, _on=(*self._on, *pairs))
+
+    def on_never(self) -> Merge[TargetT, SourceT]:
+        """Emit `ON FALSE` so every source row enters `WHEN NOT MATCHED` (1-RTT parent+child)."""
+        if self._on:
+            raise QueryBuildError("Merge.on_never() cannot be combined with Merge.on(...)")
+        return replace(self, _on_never=True)
+
+    def _normalize_returning(
+        self, targets: tuple[ReturningTarget, ...]
+    ) -> tuple[bool, tuple[ReturningRefBase, ...], tuple[ColBase | None, ...]]:
+        return normalize_returning(
+            self._table,
+            targets,
+            source_table=_merge_source_table_for_returning(self._source),
+            source_cte_name=_merge_source_cte_name(self._source),
+        )
 
     def _resolve_pairs(
         self,
@@ -350,7 +440,8 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
             return _resolve_by_name(self, explicit, exclude, clause)
         if exclude:
             raise QueryBuildError(f"Merge.{clause}(exclude=...) requires by_name=True")
-        return tuple((tc, v.name if isinstance(v, ColBase) else v) for tc, v in explicit.items())
+        cte_name = _merge_source_cte_name(self._source)
+        return tuple((tc, _merge_compiled_val(v, cte_name)) for tc, v in explicit.items())
 
     def when_matched_update(
         self,
@@ -440,6 +531,7 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
             self._table, assignments, sets, "when_not_matched_by_source_update"
         )
         cond = opt_bool_pred(where, context="Merge.when_not_matched_by_source_update(where=...)")
+        cte_name = _merge_source_cte_name(self._source)
         pairs: list[tuple[str, MergeCompiledValue]] = []
         for tc, val in explicit.items():
             if isinstance(val, ColBase):
@@ -449,6 +541,16 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
                         f"{val.owner.__name__}.{val.name}"
                     )
                 pairs.append((tc, val._rust_col()))
+            elif (
+                cte_name is not None
+                and isinstance(val, NamedExprBase)
+                and val._col_ref is not None
+                and val._col_ref[0] == cte_name
+            ):
+                raise QueryBuildError(
+                    "Merge.when_not_matched_by_source_update cannot reference source column "
+                    f"{cte_name}.{val._col_ref[1]}"
+                )
             else:
                 pairs.append((tc, val))
         return replace(
