@@ -485,7 +485,7 @@ class MigrationApp:
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
-Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`. Register versioned `.json` / `.py` revisions via `migrations=pgm.discover_migrations("migrations")`.
+Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`. Register versioned `.json` / `.py` revisions via `migrations=pgm.discover_migrations("migrations")`. `migrations=` accepts only code-defined `pgm.Migration` values and raises `TypeError` if passed persisted `MigrationRecord` rows (such as those returned by `baseline_schema()` or `sync_schema()`). Pass `ignore_tables=frozenset(...)` to exclude unmanaged tables from `plan`, `sync`, and `drift`.
 
 ### `MigrationOp` {#MigrationOp}
 

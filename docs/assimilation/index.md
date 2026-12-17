@@ -7,8 +7,92 @@ You do not have to rewrite a legacy PostgreSQL database to adopt `pgdorm`. `pgdo
 Rather than trying to translate every historical quirk of an inherited database into ORM magic, isolate new `pgdorm`-owned tables in their own schema and link cleanly across the boundary:
 
 1. **Scope migrations to your own schema(s) with `schemas=`.** Pass a `pg.Registry(...)` to `pgm.MigrationApp(SCHEMA)` or `pgm.sync_schema(...)` / `pgm.plan_migration(...)`. `pgdorm` only introspects and diffs the schemas in `schemas=` — existing tables in `public` or legacy schemas are never modified or dropped.
-2. **Declare `read_only=True` stubs for existing tables and join via indexed logical ID columns.** When a new `pgdorm` table needs to reference or `JOIN` a table owned by another service, declare a minimal `class LegacyCustomer(pg.Table, schema="legacy", read_only=True):` model with only the primary key and columns you query. `pgdorm` enforces a **strict closed world** for managed foreign keys (a managed table's `pg.fk(...)` cannot target a `read_only=True` table so `create_all`, migrations, and topological ordering never depend on unmanaged DDL). Instead, store the logical ID as a regular typed column with an explicit `pg.Index(...)` on your managed table and join cleanly with `.join(LegacyCustomer, on=Order.legacy_customer_id == LegacyCustomer.legacy_customer_id)`.
+2. **Declare `read_only=True` stubs and link with `pg.logical_fk(...)`.** When a new `pgdorm` table needs to reference or `JOIN` a table owned by another service, declare a minimal `class LegacyCustomer(pg.Table, schema="legacy", read_only=True):` model with only the primary key and columns you query. `pgdorm` enforces a **strict closed world** for physical foreign keys (a managed table's `pg.fk(...)` cannot target a `read_only=True` table so `create_all`, migrations, and topological ordering never depend on unmanaged DDL). Instead, declare `pg.logical_fk(LegacyCustomer.legacy_customer_id)` (or `owner_auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser.id)`):
+   - **Zero cross-schema FK DDL**: emits no physical `FOREIGN KEY` constraint, keeping closed-world migrations and drift checks deterministic.
+   - **Automatic indexing & type parity**: creates a supporting B-tree index automatically (`auto_index=True`, deduplicated against leftmost-prefix indexes) and validates PostgreSQL column type parity against the target stub column.
+   - **Managed-domain naming rule**: when the target column already starts with `<ref_table>_` (e.g. `LegacyCustomer.legacy_customer_id`), name the local column `<ref_col>` or `<role>_<ref_col>` (`owner_legacy_customer_id`); when targeting a generic legacy key such as `AuthUser.id`, include the target table prefix as `<ref_table>_<ref_col>` (`auth_user_id`) or `<role>_<ref_table>_<ref_col>` (`owner_auth_user_id`).
+   - **Auto-resolved joins & `Select.include(...)`**: `.join(LegacyCustomer)` and `Select.include(...)` resolve the `ON` / `USING` clause automatically with zero manual predicate boilerplate.
 3. **Establish a clean baseline with `pgm.baseline_schema(...)`.** If you are taking over an existing schema whose tables already match `pgdorm`'s schema rules, record the current live state in `_pgdorm` without executing destructive DDL, then enforce CI drift checks with `pgm.check_drift(...)` (`pgdorm drift`).
+
+## Logical Foreign Keys, Client `public_id` & Write-Once Immutability
+
+Brownfield ports frequently need to preserve legacy/client-generated UUIDs and lock write-once audit or ownership fields against accidental mutation:
+
+- **`pg.public_id(version=7, server_managed=False)`**: preserves legacy or client-supplied UUIDs on `INSERT` (and falls back to PostgreSQL `DEFAULT uuidv7()` when omitted via `default=pg.UNSET`), while remaining strictly **write-once / immutable** on `UPDATE`, `Patch`, and `ON CONFLICT DO UPDATE`.
+- **`immutable=True`**: available on `pg.col()`, `pg.fk()`, `pg.self_fk()`, `pg.logical_fk()`, and `pg.jsonb()`. Allowed on `INSERT`, rejected at build/compile time on `UPDATE` and `Patch` (`QueryBuildError`), and automatically preserved on `on_conflict_do_update(..., by_name=True)`.
+
+<!-- dorm:code extensions_and_jsonb#LegacyCustomer -->
+```python title="examples/extensions_and_jsonb.py · LegacyCustomer"
+class LegacyCustomer(pg.Table, schema=LEGACY_SCHEMA, read_only=True):
+    legacy_customer_id: pg.Col[int] = pg.pk()
+    email: pg.Col[str]
+```
+<!-- /dorm:code -->
+
+<!-- dorm:code extensions_and_jsonb#ExternalOrder -->
+```python title="examples/extensions_and_jsonb.py · ExternalOrder"
+class ExternalOrder(pg.Table, schema=SCHEMA):
+    external_order_id: pg.Col[int] = pg.pk()
+    order_uuid: pg.Col[UUID] = pg.public_id(version=7, server_managed=False, default=pg.UNSET)
+    legacy_customer_id: pg.Col[int] = pg.logical_fk(
+        LegacyCustomer.legacy_customer_id, immutable=True
+    )
+    origin_code: pg.Col[str] = pg.col(immutable=True)
+    delta_cents: pg.Col[int]
+    notes: pg.Col[str] = pg.col(default="")
+```
+<!-- /dorm:code -->
+
+<!-- dorm:code extensions_and_jsonb#logical_fk_and_immutability -->
+```python title="examples/extensions_and_jsonb.py · logical_fk_and_immutability" hl_lines="44 46"
+async def logical_fk_and_immutability(pool: pg.Pool) -> None:
+    # Join via pg.logical_fk, preserve client public_id UUIDs, keep immutable cols, and negate cols.
+    client_uid = UUID("01900000-0000-7000-8000-000000000042")
+    customer = await pool.one(pg.select(LegacyCustomer).order_by(LegacyCustomer.legacy_customer_id))
+    inserted = await pool.one(
+        pg.insert(ExternalOrder)
+        .values(
+            ExternalOrder(
+                order_uuid=client_uid,
+                legacy_customer_id=customer.legacy_customer_id,
+                origin_code="PORT-01",
+                delta_cents=250,
+                notes="initial",
+            )
+        )
+        .returning(ExternalOrder)
+    )
+    # Auto-resolved logical_fk join + unary negation (-col).
+    joined_email, negated_delta = await pool.one(
+        pg.select(ExternalOrder)
+        .join(LegacyCustomer)
+        .columns(LegacyCustomer.email, -ExternalOrder.delta_cents)
+        .where(ExternalOrder.order_uuid == client_uid)
+    )
+    # Upsert(by_name=True) updates mutable `notes` while preserving immutable columns.
+    upserted = await pool.one(
+        pg.insert(ExternalOrder)
+        .values(
+            ExternalOrder(
+                order_uuid=client_uid,
+                legacy_customer_id=customer.legacy_customer_id,
+                origin_code="IGNORED",
+                delta_cents=250,
+                notes="amended",
+            )
+        )
+        .on_conflict_do_update(ExternalOrder.order_uuid, by_name=True)
+        .returning(ExternalOrder)
+    )
+    print(
+        f"logical_fk email={joined_email} neg={negated_delta} "
+        f"uid_ok={inserted.order_uuid == client_uid}"
+    )
+    # => logical_fk email=legacy@savanna.org neg=-250 uid_ok=True
+    print(f"immutable origin={upserted.origin_code} notes={upserted.notes}")
+    # => immutable origin=PORT-01 notes=amended
+```
+<!-- /dorm:code -->
 
 ## Runnable Baseline & Drift Workflow
 
@@ -33,9 +117,35 @@ async def adopt_existing_database(dsn: str) -> None:
 Because PostgreSQL schemas provide clean namespace isolation inside a single database and connection pool:
 
 - **SQLAlchemy / SQLModel / Django services** can continue owning their existing schemas while new services or modules use `pgdorm` in a dedicated schema (`app_v2`, `billing`, `desk`) on the same PostgreSQL cluster.
-- **Cross-schema coexistence** works cleanly inside a single database: a `pgdorm` table in `schema="app_v2"` declares a typed logical key column (`legacy_customer_id: pg.Col[int] = pg.col(index=True)` or `pg.Index(...)`) and joins against a `read_only=True` stub in `schema="legacy"` using `.join(LegacyCustomer, on=...)`, keeping managed DDL strictly closed-world and drift checks deterministic.
+- **Cross-schema coexistence** works cleanly inside a single database: a `pgdorm` table in `schema="app_v2"` declares `pg.logical_fk(LegacyCustomer.legacy_customer_id)` (or `owner_auth_user_id: pg.Col[int] = pg.logical_fk(AuthUser.id)`) against a `read_only=True` stub in `schema="legacy"` and joins automatically with `.join(LegacyCustomer)` or `.join(AuthUser, via=Order.owner_auth_user_id)`, keeping managed DDL strictly closed-world and drift checks deterministic.
 - **Zero session-state leaks** behind PgBouncer: set `pool_mode=pg.enums.PoolMode.TRANSACTION` so `pgdorm` shares the same transaction pooler safely alongside existing Python services.
 - **CI drift detection**: run `pgdorm drift --dsn "$DATABASE_URL" --app myapp.db:APP` in CI to fail builds (exit code `2`) whenever someone edits a `pgdorm`-owned schema out of band, while completely ignoring schemas outside `APP.schemas`.
+
+## Brownfield Preparational Migrations Playbook
+
+When moving existing SQLAlchemy, SQLModel, Django, or Alembic/Aerich tables under `pgdorm` ownership, run small online preparational migrations first so the live schema satisfies every `pgdorm` invariant with zero downtime:
+
+1. **`BIGINT` identity PK + `pg.public_id(version=7, server_managed=False)` expand/contract:**
+   - Legacy tables often use `id` (`SERIAL`/`INTEGER`) or a `UUID` primary key. Add `<table_name>_id BIGINT GENERATED BY DEFAULT AS IDENTITY` in an expand step, keep the existing `UUID` column mapped as `pg.public_id(version=7, server_managed=False)` so external URLs and client-supplied UUIDs keep working unchanged (and stay write-once), backfill internal child FKs to `<table_name>_id`, and swap the primary key constraint in a short contract migration.
+2. **1:1 unique-FK composition for SQLAlchemy JTI / Django MTI hierarchies (and STI for small variant sets):**
+   - `pgdorm` intentionally omits joined-table / multi-table shared-PK inheritance. Replace SQLAlchemy Joined-Table Inheritance (JTI) or Django Multi-Table Inheritance (MTI) with explicit **1:1 composition**: give each subtype table its own `<subtype>_id` identity PK plus a unique FK to the base table (`parent_id: pg.Col[int] = pg.fk(Parent, on_delete=pg.enums.OnDelete.CASCADE, unique=True)`), and hydrate both tables in 1 RTT via `.join(...).into(Dto)`.
+   - When the variant set is small and most fields are shared, consolidate into Single-Table Inheritance (`pg.discriminator(KindType)` + `variant=` subclasses).
+3. **`*Type` CRUD entity rename convention:**
+   - Regular `pg.Table` subclasses cannot end with `Type` / `_type` (that namespace belongs strictly to `pg.TypeTable` enum lookups). Either promote static code tables to `pg.TypeTable` or rename mutable CRUD entity tables before adoption (for example `DocumentType` → `DocumentCategory`, `BlockType` → `BlockKind`).
+4. **Django `db_column="<table_name>_id"` zero-breakage trick & `TestCase` transaction isolation:**
+   - During a phased Django port where both Django ORM and `pgdorm` touch the same table, rename the PostgreSQL column to `<table_name>_id` while keeping Django's Python `.id` attribute untouched via `db_column`:
+     <!-- dorm:foreign reason="Django model snippet showing db_column mapping during incremental cutover" -->
+     ```python title="Django zero-breakage PK rename"
+     class Invoice(models.Model):
+         id = models.BigAutoField(primary_key=True, db_column="invoice_id")
+     ```
+     <!-- /dorm:foreign -->
+   - In mixed Django + `pgdorm` test suites, use **`TransactionTestCase`** (not `TestCase`): Django's `TestCase` wraps each test in an uncommitted transaction on Django's connection, which is invisible to `pgdorm`'s separate Tokio pool connections.
+5. **PostgreSQL `pg_type` collision (`CREATE TABLE state_type` vs existing `CREATE TYPE state_type AS ENUM`):**
+   - PostgreSQL registers every table's composite row type in `pg_type`. Creating a `pg.TypeTable` named `StateType` (`state_type`) inside the same schema as an existing `CREATE TYPE state_type AS ENUM` fails with `SQLSTATE 42710` (`type "state_type" already exists`). Either adopt `pgdorm` tables in a dedicated schema, rename the legacy enum type first (`ALTER TYPE state_type RENAME TO state_enum`), or drop the legacy enum after backfilling to the `TypeTable` FK.
+6. **`ignore_tables=frozenset(...)` & `baseline_schema()` ledger hygiene:**
+   - Pass a `frozenset[str]` — never a tuple — to `pgm.MigrationApp(SCHEMA, ignore_tables=frozenset({"alembic_version"}))` or `pgm.MigrationPolicy(ignore_tables=frozenset({"django_migrations"}))` so legacy migration metadata tables stay ignored by `plan`, `sync`, and `drift`.
+   - Call `await pgm.baseline_schema(pool, SCHEMA, ...)` once to stamp `_pgdorm.migration`. Remember that `baseline_schema()` returns a persisted `MigrationRecord` ledger row — **do not** pass it into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)` (both require code-defined `pgm.Migration` values and raise `TypeError` on `MigrationRecord`).
 
 ## Recommended Migration Rules for Existing Tables
 
@@ -43,14 +153,15 @@ When bringing an existing table under `pgdorm` ownership, align it with these in
 
 | Area | `pgdorm` expectation | Practical path from legacy schemas |
 | :--- | :--- | :--- |
-| **Primary keys** | `<table_name>_id` (`BIGINT GENERATED BY DEFAULT AS IDENTITY`) | Keep existing legacy tables as `read_only=True` stubs until a planned expand/contract rename, or start new tables in a dedicated schema. |
-| **Lookup enums** | `pg.TypeTable` (`INTEGER` PK + unique `code`) | Replace string status columns or `CREATE TYPE ... AS ENUM` over time with a `TypeTable` lookup + FK. |
-| **Semi-structured data** | Normalized relational columns & child tables (`Select.include()`) | Extract queried attributes out of legacy JSON blobs into typed columns or `1:N` child tables. |
+| **Primary keys** | `<table_name>_id` (`BIGINT GENERATED BY DEFAULT AS IDENTITY`) | Keep existing legacy tables as `read_only=True` stubs linked via `pg.logical_fk(...)` until a planned expand/contract rename, or pair `<table_name>_id` with `pg.public_id(version=7, server_managed=False)`. |
+| **Lookup enums** | `pg.TypeTable` (`INTEGER` PK + unique `code`) | Replace string status columns or `CREATE TYPE ... AS ENUM` over time with a `TypeTable` lookup + FK (watch `pg_type` name collisions). |
+| **Inheritance hierarchies** | STI (`pg.discriminator`) or 1:1 unique-FK composition | Convert SQLAlchemy JTI / Django MTI shared-PK tables into own-PK child tables with `unique=True` FK to the parent, or STI for small variant sets. |
+| **Semi-structured data** | Normalized relational columns, child tables (`Select.include()`), or typed `pg.jsonb()` | Extract queried attributes into typed columns / `1:N` child tables, or bind typed Pydantic / `@dataclass` schemas via `pg.jsonb()`. |
 | **Views & triggers** | Managed outside `pgdorm` | Query existing views through `read_only=True` models; keep SQL views and triggers in your existing DBA/SQL deployment workflow. |
 | **Online DDL safety** | `CONCURRENTLY` indexes & `NOT VALID` constraints | Once owned by `pgdorm`, `pgm.sync_schema` and versioned migrations automatically apply lock-safe online DDL. |
 
 ## Next Steps
 
-- Read [Porting Existing Apps](../guide/porting-existing-apps.md) for async bridging, slotted models, `StrEnum` conventions, and cutover strategies from SQLAlchemy, SQLModel, or Django.
+- Read [Porting Existing Apps](../guide/porting-existing-apps.md) for the thread-safe `AsyncPoolBridge`, slotted models, `StrEnum` conventions, and cutover strategies from SQLAlchemy, SQLModel, Flask, or Django.
 - Read [Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md) for a side-by-side comparison of stateless explicit writes vs. session-tracked ORM workflows.
 - Walk through [Blueprints & Sync](../migrations/01_blueprints_and_sync.md) and [Versioned Migrations](../migrations/03_versioned_migrations.md) to set up `MigrationApp(SCHEMA)` and CI drift gates.

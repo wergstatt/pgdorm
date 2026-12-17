@@ -96,7 +96,7 @@ async def baseline_schema(
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
 <!-- /dorm:sig -->
 
-Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration`.
+Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration`. Returns a persisted `MigrationRecord` ledger row — **not** a code-defined `pgm.Migration`. Do not pass the return value of `baseline_schema()` (or `sync_schema()`) into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, both of which reject `MigrationRecord` entries with `TypeError`.
 
 ### `check_drift` {#check_drift}
 
@@ -286,7 +286,7 @@ async def upgrade_schema(
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · +2 more
 <!-- /dorm:sig -->
 
-Mode B: apply ordered `pgm.Migration` values with checksum & baseline verification.
+Mode B: apply ordered `pgm.Migration` values with checksum & baseline verification. Raises `TypeError` if `migrations` contains any non-`Migration` entry (such as a persisted `MigrationRecord` row returned by `baseline_schema()` or `sync_schema()`).
 
 ## Migration Chains & Ledger
 
@@ -336,7 +336,7 @@ MigrationRecord = Migration
 Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
-Persisted migration execution record in `_pgdorm.migration`.
+Persisted migration execution record in `_pgdorm.migration` (returned by `baseline_schema()`, `sync_schema()`, `upgrade_schema()`, and `migration_history()`). Distinct from code-defined `pgm.Migration` definitions: passing a `MigrationRecord` into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)` raises `TypeError`.
 
 ### `MigrationStatus` {#MigrationStatus}
 

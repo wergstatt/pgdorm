@@ -1,17 +1,21 @@
-# Typed pg.jsonb(), Extension Author Toolkit, TemporalForeignKey, Exclude, DualPool, & tx.explain.
+# Typed pg.jsonb(), Extension Author Toolkit, TemporalForeignKey, Exclude, DualPool,
+# pg.logical_fk, immutable write-once columns, and tx.iterate_keyed().
 
 import asyncio
 import os
 from datetime import date, datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.typing as pgt
 from schema import DATABASE_URL
 
 SCHEMA = "ext_jsonb"
+LEGACY_SCHEMA = "ext_legacy"
 
 # Declare extension dependencies, custom index access methods, and typed infix operators.
 PG_TRGM = pg.Extension("pg_trgm")
@@ -101,10 +105,32 @@ class TelemetryReading(pg.Table, schema=SCHEMA):
         return (pg.ExternalPartition(TIMESCALEDB, cls.recorded_at),)
 
 
+class LegacyCustomer(pg.Table, schema=LEGACY_SCHEMA, read_only=True):
+    legacy_customer_id: pg.Col[int] = pg.pk()
+    email: pg.Col[str]
+
+
+class ExternalOrder(pg.Table, schema=SCHEMA):
+    external_order_id: pg.Col[int] = pg.pk()
+    order_uuid: pg.Col[UUID] = pg.public_id(version=7, server_managed=False, default=pg.UNSET)
+    legacy_customer_id: pg.Col[int] = pg.logical_fk(
+        LegacyCustomer.legacy_customer_id, immutable=True
+    )
+    origin_code: pg.Col[str] = pg.col(immutable=True)
+    delta_cents: pg.Col[int]
+    notes: pg.Col[str] = pg.col(default="")
+
+
+class StageNodeRoot(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+    node_id: pg.Col[int] = pg.pk()
+    root_id: pg.Col[int] = pg.col()
+
+
 EXT_REGISTRY = pg.Registry(
     GuestPreference,
     CabanaWindow,
     CabanaHold,
+    ExternalOrder,
     extensions=(PG_TRGM, BTREE_GIST),
 )
 
@@ -249,8 +275,102 @@ async def dual_pool_retry_and_tx_explain(pool: pg.Pool) -> None:
         # => dual ok=True active=2 via_tx=2
 
 
+async def logical_fk_and_immutability(pool: pg.Pool) -> None:
+    # Join via pg.logical_fk, preserve client public_id UUIDs, keep immutable cols, and negate cols.
+    client_uid = UUID("01900000-0000-7000-8000-000000000042")
+    customer = await pool.one(pg.select(LegacyCustomer).order_by(LegacyCustomer.legacy_customer_id))
+    inserted = await pool.one(
+        pg.insert(ExternalOrder)
+        .values(
+            ExternalOrder(
+                order_uuid=client_uid,
+                legacy_customer_id=customer.legacy_customer_id,
+                origin_code="PORT-01",
+                delta_cents=250,
+                notes="initial",
+            )
+        )
+        .returning(ExternalOrder)
+    )
+    # Auto-resolved logical_fk join + unary negation (-col).
+    joined_email, negated_delta = await pool.one(
+        pg.select(ExternalOrder)
+        .join(LegacyCustomer)
+        .columns(LegacyCustomer.email, -ExternalOrder.delta_cents)
+        .where(ExternalOrder.order_uuid == client_uid)
+    )
+    # Upsert(by_name=True) updates mutable `notes` while preserving immutable columns.
+    upserted = await pool.one(
+        pg.insert(ExternalOrder)
+        .values(
+            ExternalOrder(
+                order_uuid=client_uid,
+                legacy_customer_id=customer.legacy_customer_id,
+                origin_code="IGNORED",
+                delta_cents=250,
+                notes="amended",
+            )
+        )
+        .on_conflict_do_update(ExternalOrder.order_uuid, by_name=True)
+        .returning(ExternalOrder)
+    )
+    print(
+        f"logical_fk email={joined_email} neg={negated_delta} "
+        f"uid_ok={inserted.order_uuid == client_uid}"
+    )
+    # => logical_fk email=legacy@savanna.org neg=-250 uid_ok=True
+    print(f"immutable origin={upserted.origin_code} notes={upserted.notes}")
+    # => immutable origin=PORT-01 notes=amended
+
+
+async def keyed_fixpoint_and_alias_dml(pool: pg.Pool) -> None:
+    # Run pure-SQL USING KEY pointer-jumping in pg_temp via tx.iterate_keyed() + Table.alias() DML.
+    def jump_step(state: type[StageNodeRoot]) -> pgt.Update[StageNodeRoot]:
+        gp = state.alias("gp")
+        return (
+            pg.update(state)
+            .from_(gp)
+            .set(root_id=gp.root_id)
+            .where((state.root_id == gp.node_id) & (gp.root_id != state.root_id))
+        )
+
+    async with pool.transaction() as tx:
+        res = await tx.iterate_keyed(
+            StageNodeRoot,
+            seed=pg.insert_many(
+                StageNodeRoot,
+                [
+                    StageNodeRoot(node_id=1, root_id=1),
+                    StageNodeRoot(node_id=2, root_id=1),
+                    StageNodeRoot(node_id=3, root_id=2),
+                    StageNodeRoot(node_id=4, root_id=3),
+                    StageNodeRoot(node_id=5, root_id=4),
+                ],
+            ),
+            step=jump_step,
+        )
+        roots = await tx.all(
+            pg.select(StageNodeRoot)
+            .columns(StageNodeRoot.node_id, StageNodeRoot.root_id)
+            .order_by(StageNodeRoot.node_id.asc())
+        )
+    print(
+        f"fixpoint rounds={res.rounds} updates={res.total_updates} "
+        f"rows={res.row_count} roots={roots}"
+    )
+    # => fixpoint rounds=3 updates=5 rows=5 roots=[(1, 1), (2, 1), (3, 1), (4, 1), (5, 1)]
+
+
 async def setup(pool: pg.Pool) -> None:
     await pool.create_all(EXT_REGISTRY)
+
+    # Seed the pre-existing external legacy table outside EXT_REGISTRY.
+    class LegacyCustomer(pg.Table, schema=LEGACY_SCHEMA):
+        legacy_customer_id: pg.Col[int] = pg.pk()
+        email: pg.Col[str]
+
+    await pool.create_all(LegacyCustomer)
+    await pool.execute(pg.insert(LegacyCustomer).values(LegacyCustomer(email="legacy@savanna.org")))
     await pool.execute(
         pg.insert_many(
             GuestPreference,
@@ -292,12 +412,15 @@ async def run(pool: pg.Pool) -> None:
     await extension_toolkit_and_srfs(pool)
     await temporal_fk_and_exclude(pool)
     await dual_pool_retry_and_tx_explain(pool)
+    await logical_fk_and_immutability(pool)
+    await keyed_fixpoint_and_alias_dml(pool)
 
 
 async def main() -> None:
     pool = await pg.Pool.connect(DATABASE_URL)
     try:
         await pool.drop_schema(SCHEMA, cascade=True)
+        await pool.drop_schema(LEGACY_SCHEMA, cascade=True)
         await setup(pool)
         await run(pool)
     finally:

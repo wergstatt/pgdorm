@@ -794,6 +794,14 @@ class Transaction(_WriteExecutor, ReadTransaction):
         by_name: Literal[True],
         exclude: Sequence[ColBase | str] = (),
     ) -> None: ...
+    async def iterate_keyed[T: Table](
+        self,
+        state_table: type[T],
+        *,
+        seed: KeyedSeed | None = None,
+        step: KeyedStepInput[T],
+        max_rounds: int = 64,
+    ) -> KeyedFixpointResult[T]: ...
     def pipeline(self, *, commit: bool = False) -> AbstractAsyncContextManager[Pipeline]: ...
     async def explain(
         self,
@@ -903,6 +911,23 @@ Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md
 <!-- /dorm:sig -->
 
 Active read-write transaction context returned by `async with pool.transaction() as tx:`. Fuses lazy `BEGIN`, `local_settings` (`set_config(..., true)`), and `COMMIT` into minimal round-trips. Enforces `max_savepoints` (`SubtransactionLimitError`).
+
+- **`tx.iterate_keyed(state_table, *, seed=..., step=..., max_rounds=64)`**: Executes pure-SQL keyed fixpoint recursion (`USING KEY` semantics) inside a keyed `pg_temp` table (`temp=True` with at least one `pg.pk()` column). Runs fused 1-RTT pipeline rounds until every DML statement targeting `state_table` reports `rows_affected == 0`, returning a `KeyedFixpointResult`. Under `PoolMode.TRANSACTION` (PgBouncer), `state_table` must use `on_commit=pg.enums.OnCommit.DROP` (rejects `OnCommit.DELETE_ROWS` with `QueryBuildError`). Re-running with a non-`None` `seed` in the same transaction resets `state_table` automatically; pass `seed=None` to continue from pre-staged rows. Raises `QueryBuildError` if convergence is not reached within `max_rounds`. See [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md).
+
+### `KeyedFixpointResult` {#KeyedFixpointResult}
+
+<!-- dorm:sig pgdorm.typing:KeyedFixpointResult -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class KeyedFixpointResult[T: Table]:
+    table: type[T]
+    rounds: int
+    total_updates: int
+    row_count: int
+```
+<!-- /dorm:sig -->
+
+Convergence summary returned by `Transaction.iterate_keyed(...)`, exposing the keyed `pg_temp` `table`, executed `rounds`, cumulative `total_updates` across tracked state-table DML statements, and final `row_count`.
 
 ### `ReadTransaction` {#ReadTransaction}
 

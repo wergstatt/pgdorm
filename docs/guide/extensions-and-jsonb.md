@@ -267,13 +267,143 @@ async def dual_pool_retry_and_tx_explain(pool: pg.Pool) -> None:
 
 ---
 
+## 5. Logical Foreign Keys, Write-Once Immutability & Keyed Fixpoint Recursion
+
+- **`pg.logical_fk(...)`, client `public_id`, `immutable=True` & unary `-col`**: Link managed tables to `read_only=True` external tables without cross-schema physical FK DDL, preserve client-supplied UUIDs via `pg.public_id(version=7, server_managed=False)`, guard write-once columns with `immutable=True` (auto-preserved during `on_conflict_do_update(..., by_name=True)`), and negate numeric expressions directly with `-col`:
+
+<!-- dorm:code extensions_and_jsonb#LegacyCustomer -->
+```python title="examples/extensions_and_jsonb.py · LegacyCustomer"
+class LegacyCustomer(pg.Table, schema=LEGACY_SCHEMA, read_only=True):
+    legacy_customer_id: pg.Col[int] = pg.pk()
+    email: pg.Col[str]
+```
+<!-- /dorm:code -->
+
+<!-- dorm:code extensions_and_jsonb#ExternalOrder -->
+```python title="examples/extensions_and_jsonb.py · ExternalOrder"
+class ExternalOrder(pg.Table, schema=SCHEMA):
+    external_order_id: pg.Col[int] = pg.pk()
+    order_uuid: pg.Col[UUID] = pg.public_id(version=7, server_managed=False, default=pg.UNSET)
+    legacy_customer_id: pg.Col[int] = pg.logical_fk(
+        LegacyCustomer.legacy_customer_id, immutable=True
+    )
+    origin_code: pg.Col[str] = pg.col(immutable=True)
+    delta_cents: pg.Col[int]
+    notes: pg.Col[str] = pg.col(default="")
+```
+<!-- /dorm:code -->
+
+<!-- dorm:code extensions_and_jsonb#logical_fk_and_immutability -->
+```python title="examples/extensions_and_jsonb.py · logical_fk_and_immutability" hl_lines="44 46"
+async def logical_fk_and_immutability(pool: pg.Pool) -> None:
+    # Join via pg.logical_fk, preserve client public_id UUIDs, keep immutable cols, and negate cols.
+    client_uid = UUID("01900000-0000-7000-8000-000000000042")
+    customer = await pool.one(pg.select(LegacyCustomer).order_by(LegacyCustomer.legacy_customer_id))
+    inserted = await pool.one(
+        pg.insert(ExternalOrder)
+        .values(
+            ExternalOrder(
+                order_uuid=client_uid,
+                legacy_customer_id=customer.legacy_customer_id,
+                origin_code="PORT-01",
+                delta_cents=250,
+                notes="initial",
+            )
+        )
+        .returning(ExternalOrder)
+    )
+    # Auto-resolved logical_fk join + unary negation (-col).
+    joined_email, negated_delta = await pool.one(
+        pg.select(ExternalOrder)
+        .join(LegacyCustomer)
+        .columns(LegacyCustomer.email, -ExternalOrder.delta_cents)
+        .where(ExternalOrder.order_uuid == client_uid)
+    )
+    # Upsert(by_name=True) updates mutable `notes` while preserving immutable columns.
+    upserted = await pool.one(
+        pg.insert(ExternalOrder)
+        .values(
+            ExternalOrder(
+                order_uuid=client_uid,
+                legacy_customer_id=customer.legacy_customer_id,
+                origin_code="IGNORED",
+                delta_cents=250,
+                notes="amended",
+            )
+        )
+        .on_conflict_do_update(ExternalOrder.order_uuid, by_name=True)
+        .returning(ExternalOrder)
+    )
+    print(
+        f"logical_fk email={joined_email} neg={negated_delta} "
+        f"uid_ok={inserted.order_uuid == client_uid}"
+    )
+    # => logical_fk email=legacy@savanna.org neg=-250 uid_ok=True
+    print(f"immutable origin={upserted.origin_code} notes={upserted.notes}")
+    # => immutable origin=PORT-01 notes=amended
+```
+<!-- /dorm:code -->
+
+- **`tx.iterate_keyed()` & `Update.from_(Table.alias(...))`**: Run pure-SQL keyed fixpoint recursion (`USING KEY` semantics in a keyed `pg_temp` table with `on_commit=pg.enums.OnCommit.DROP` for PgBouncer safety) paired with self-join `Update.from_(state.alias(...))` pointer-jumping until `rows_affected == 0`:
+
+<!-- dorm:code extensions_and_jsonb#StageNodeRoot -->
+```python title="examples/extensions_and_jsonb.py · StageNodeRoot"
+class StageNodeRoot(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+    node_id: pg.Col[int] = pg.pk()
+    root_id: pg.Col[int] = pg.col()
+```
+<!-- /dorm:code -->
+
+<!-- dorm:code extensions_and_jsonb#keyed_fixpoint_and_alias_dml -->
+```python title="examples/extensions_and_jsonb.py · keyed_fixpoint_and_alias_dml" hl_lines="36"
+async def keyed_fixpoint_and_alias_dml(pool: pg.Pool) -> None:
+    # Run pure-SQL USING KEY pointer-jumping in pg_temp via tx.iterate_keyed() + Table.alias() DML.
+    def jump_step(state: type[StageNodeRoot]) -> pgt.Update[StageNodeRoot]:
+        gp = state.alias("gp")
+        return (
+            pg.update(state)
+            .from_(gp)
+            .set(root_id=gp.root_id)
+            .where((state.root_id == gp.node_id) & (gp.root_id != state.root_id))
+        )
+
+    async with pool.transaction() as tx:
+        res = await tx.iterate_keyed(
+            StageNodeRoot,
+            seed=pg.insert_many(
+                StageNodeRoot,
+                [
+                    StageNodeRoot(node_id=1, root_id=1),
+                    StageNodeRoot(node_id=2, root_id=1),
+                    StageNodeRoot(node_id=3, root_id=2),
+                    StageNodeRoot(node_id=4, root_id=3),
+                    StageNodeRoot(node_id=5, root_id=4),
+                ],
+            ),
+            step=jump_step,
+        )
+        roots = await tx.all(
+            pg.select(StageNodeRoot)
+            .columns(StageNodeRoot.node_id, StageNodeRoot.root_id)
+            .order_by(StageNodeRoot.node_id.asc())
+        )
+    print(
+        f"fixpoint rounds={res.rounds} updates={res.total_updates} "
+        f"rows={res.row_count} roots={roots}"
+    )
+    # => fixpoint rounds=3 updates=5 rows=5 roots=[(1, 1), (2, 1), (3, 1), (4, 1), (5, 1)]
+```
+<!-- /dorm:code -->
+
+---
+
 ## Live wire transcript
 
 Expand the live PostgreSQL capture from `examples/extensions_and_jsonb.py`:
 
 <!-- dorm:wire extensions_and_jsonb -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 23 statements in 13 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 36 statements in 24 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -327,7 +457,7 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
--- → 3 rows
+-- → 4 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
 WHERE deptype = $1;
@@ -342,23 +472,23 @@ SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), a
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
 ORDER BY attrelid ASC, attnum ASC;
--- → 12 rows
+-- → 18 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1);
--- → 2 rows
+-- → 4 rows
 SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
 FROM pg_catalog.pg_constraint
 WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
 ORDER BY conname ASC;
--- → 19 rows
+-- → 27 rows
 SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
 JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
 WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
 ORDER BY idx_cls.relname ASC;
--- → 6 rows
+-- → 8 rows
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1);
@@ -366,7 +496,7 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
--- → 172 rows
+-- → 176 rows
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
@@ -386,6 +516,82 @@ WHERE is_active;
 -- → 1 row
 
 -- ── round trip 13 ──
+COMMIT;
+
+-- ── round trip 14 ──
+SELECT legacy_customer_id, email
+FROM ext_legacy.legacy_customer
+ORDER BY legacy_customer_id ASC;
+-- → 1 row
+
+-- ── round trip 15 ──
+INSERT INTO ext_jsonb.external_order (order_uuid, legacy_customer_id, origin_code, delta_cents, notes)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING external_order_id, order_uuid, legacy_customer_id, origin_code, delta_cents, notes;
+-- → 1 row
+
+-- ── round trip 16 ──
+SELECT legacy_customer.email, -external_order.delta_cents
+FROM ext_jsonb.external_order
+JOIN ext_legacy.legacy_customer USING (legacy_customer_id)
+WHERE external_order.order_uuid = $1;
+-- → 1 row
+
+-- ── round trip 17 ──
+INSERT INTO ext_jsonb.external_order (order_uuid, legacy_customer_id, origin_code, delta_cents, notes)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (order_uuid) DO UPDATE SET
+  delta_cents = EXCLUDED.delta_cents,
+  notes = EXCLUDED.notes
+RETURNING external_order_id, order_uuid, legacy_customer_id, origin_code, delta_cents, notes;
+-- → 1 row
+
+-- ── round trip 18 · 3 statements pipelined ──
+BEGIN;
+CREATE TEMP TABLE IF NOT EXISTS stage_node_root (
+  node_id BIGINT NOT NULL,
+  root_id BIGINT NOT NULL,
+
+  CONSTRAINT pk__stage_node_root__gjcnrg PRIMARY KEY (node_id)
+) ON COMMIT DROP;
+INSERT INTO pg_temp.stage_node_root (node_id, root_id)
+SELECT u.c0, u.c1
+FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
+ORDER BY u.ord;
+-- → 5 affected
+
+-- ── round trip 19 ──
+UPDATE pg_temp.stage_node_root
+SET root_id = gp.root_id
+FROM pg_temp.stage_node_root AS gp
+WHERE stage_node_root.root_id = gp.node_id AND gp.root_id <> stage_node_root.root_id;
+-- → 3 affected
+
+-- ── round trip 20 ──
+UPDATE pg_temp.stage_node_root
+SET root_id = gp.root_id
+FROM pg_temp.stage_node_root AS gp
+WHERE stage_node_root.root_id = gp.node_id AND gp.root_id <> stage_node_root.root_id;
+-- → 2 affected
+
+-- ── round trip 21 ──
+UPDATE pg_temp.stage_node_root
+SET root_id = gp.root_id
+FROM pg_temp.stage_node_root AS gp
+WHERE stage_node_root.root_id = gp.node_id AND gp.root_id <> stage_node_root.root_id;
+
+-- ── round trip 22 ──
+SELECT count(*)
+FROM pg_temp.stage_node_root;
+-- → 1 row
+
+-- ── round trip 23 ──
+SELECT node_id, root_id
+FROM pg_temp.stage_node_root
+ORDER BY node_id ASC;
+-- → 5 rows
+
+-- ── round trip 24 ──
 COMMIT;
 ```
 

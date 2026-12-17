@@ -157,6 +157,7 @@ def col(
     precision: int | None = None,
     scale: int | None = None,
     server_managed: bool = False,
+    immutable: bool = False,
     secret: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     default_factory: Callable[[], PgValue] | None = None,
@@ -167,7 +168,7 @@ def col(
 Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +11 more
 <!-- /dorm:sig -->
 
-Declares column metadata on a `Table` field: uniqueness (`unique`), server-populated values (`server_managed`), redaction in `repr`/logs (`secret`), and literal, server-side, or client-side defaults.
+Declares column metadata on a `Table` field: uniqueness (`unique`), server-populated values (`server_managed`), write-once immutability (`immutable=True`, allowed on `INSERT`, rejected on `UPDATE`/`Patch`, and auto-skipped on `by_name=True` upserts), redaction in `repr`/logs (`secret`), and literal, server-side, or client-side defaults.
 
 ### `pk` {#pk}
 
@@ -195,6 +196,7 @@ def fk(
     deferrable: bool = False,
     initially_deferred: bool = False,
     enforced: bool = True,
+    immutable: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> _FieldSpecReturn: ...
 ```
@@ -202,7 +204,27 @@ def fk(
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +7 more
 <!-- /dorm:sig -->
 
-Declares a single-column foreign key referencing `target`. Pass the target `Table` or `TypeTable` class directly (e.g. `pg.fk(StatusType, on_delete=pg.enums.OnDelete.RESTRICT)` — pass the class, not `.col`, especially for `TypeTable` enums; an explicit `Table.column` is only needed when targeting a non-PK unique column). Automatically generates a supporting B-tree index (`auto_index=True`, deduplicated against leftmost-prefix indexes) and supports `unique=True` and `DEFERRABLE` / `INITIALLY DEFERRED` constraints.
+Declares a single-column foreign key referencing `target`. Pass the target `Table` or `TypeTable` class directly (e.g. `pg.fk(StatusType, on_delete=pg.enums.OnDelete.RESTRICT)` — pass the class, not `.col`, especially for `TypeTable` enums; an explicit `Table.column` is only needed when targeting a non-PK unique column). Automatically generates a supporting B-tree index (`auto_index=True`, deduplicated against leftmost-prefix indexes) and supports `unique=True`, `immutable=True`, and `DEFERRABLE` / `INITIALLY DEFERRED` constraints.
+
+### `logical_fk` {#logical_fk}
+
+<!-- dorm:sig pgdorm:logical_fk -->
+```python title="signature"
+def logical_fk(
+    target: ColBase | TableRef,
+    *,
+    auto_index: bool = True,
+    unique: bool = False,
+    nulls: UniqueNulls | None = None,
+    immutable: bool = False,
+    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
+) -> _FieldSpecReturn: ...
+```
+
+Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
+<!-- /dorm:sig -->
+
+Declares a logical (non-DDL) foreign key to an external `read_only=True` table (`pg.logical_fk(LegacyCustomer)` or `pg.logical_fk(AuthUser.id)`). Emits zero physical `FOREIGN KEY` DDL (keeping closed-world migrations intact), auto-creates a supporting B-tree index (`auto_index=True`, deduplicated against leftmost-prefix indexes), validates column type parity, enforces target-table naming (`<ref_col>` / `<role>_<ref_col>` when `ref_col` starts with `<ref_table>_`, otherwise `<ref_table>_<ref_col>` / `<role>_<ref_table>_<ref_col>`), supports `unique=True` and `immutable=True`, and enables auto-resolved `.join(...)` and `Select.include(...)`. See [Adopting Existing Databases](../assimilation/index.md).
 
 ### `self_fk` {#self_fk}
 
@@ -218,6 +240,7 @@ def self_fk(
     deferrable: bool = False,
     initially_deferred: bool = False,
     enforced: bool = True,
+    immutable: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
 ) -> _FieldSpecReturn: ...
 ```
@@ -243,17 +266,27 @@ Returns a native `DEFAULT uuidv7()` server default (or a client-generated UUIDv7
 
 <!-- dorm:sig pgdorm:public_id -->
 ```python title="signature"
+@overload
 def public_id(
     version: Literal[4, 7] = 7,
     *,
+    server_managed: Literal[True] = True,
     init: Literal[False] = False,
+) -> _FieldSpecReturn: ...
+
+@overload
+def public_id(
+    version: Literal[4, 7] = 7,
+    *,
+    server_managed: Literal[False],
+    default: object = UNSET,
 ) -> _FieldSpecReturn: ...
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +1 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +2 more
 <!-- /dorm:sig -->
 
-Declares an external `UUID` column with `DEFAULT uuidv7()` (or `gen_random_uuid()` for `version=4`), `UNIQUE NOT NULL`, and `server_managed=True, init=False`. See [Column Types & DDL](../story/04_column_types_and_ddl.md).
+Declares a write-once external `UUID` column with `DEFAULT uuidv7()` (or `gen_random_uuid()` for `version=4`) and `UNIQUE NOT NULL`. Defaults to `server_managed=True, init=False`; pass `server_managed=False` (optionally with `default=pg.UNSET`) to accept client- or legacy-supplied UUIDs on `INSERT` while keeping the column strictly immutable on `UPDATE`, `Patch`, and `ON CONFLICT DO UPDATE`. See [Column Types & DDL](../story/04_column_types_and_ddl.md) and [Adopting Existing Databases](../assimilation/index.md).
 
 ### `partition_key` {#partition_key}
 
@@ -686,7 +719,7 @@ Typed partial-update DTO distinguishing omitted fields (`UNSET`) from explicit `
 UNSET = UnsetType()
 ```
 
-Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md)
+Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
 Singleton sentinel indicating an omitted field in a `Patch` or column default.
@@ -954,6 +987,7 @@ def jsonb(
     default: PgValue | UnsetType = UNSET,
     default_factory: Callable[[], PgValue] | None = None,
     index: bool = False,
+    immutable: bool = False,
     comment: str | None = None,
 ) -> _FieldSpecReturn: ...
 ```

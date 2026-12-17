@@ -83,6 +83,7 @@
 /guide/extensions-and-jsonb/#2-extension-author-toolkit-extension-indexaccessmethod-infixop-srfs
 /guide/extensions-and-jsonb/#3-temporal-period-foreign-keys-exclude-constraints
 /guide/extensions-and-jsonb/#4-dedicated-__policies__-pgdualpool-pgretrypolicy-txexplain
+/guide/extensions-and-jsonb/#5-logical-foreign-keys-write-once-immutability-keyed-fixpoint-recursion
 /guide/extensions-and-jsonb/#live-wire-transcript
 /guide/cloud-postgres/
 /guide/cloud-postgres/#cloud-managed-postgres
@@ -592,8 +593,10 @@
 /assimilation/
 /assimilation/#adopting-existing-databases
 /assimilation/#the-three-step-adoption-pattern
+/assimilation/#logical-foreign-keys-client-public_id-write-once-immutability
 /assimilation/#runnable-baseline-drift-workflow
 /assimilation/#coexisting-with-existing-tools-orms
+/assimilation/#brownfield-preparational-migrations-playbook
 /assimilation/#recommended-migration-rules-for-existing-tables
 /assimilation/#next-steps
 /guide/porting-existing-apps/
@@ -650,6 +653,7 @@
 /reference/models-and-types/#col-col_1
 /reference/models-and-types/#pk-pk
 /reference/models-and-types/#fk-fk
+/reference/models-and-types/#logical_fk-logical_fk
 /reference/models-and-types/#self_fk-self_fk
 /reference/models-and-types/#uuidv7-uuidv7
 /reference/models-and-types/#public_id-public_id
@@ -760,6 +764,9 @@
 /reference/queries-and-dml/#writecte-writecte
 /reference/queries-and-dml/#cteref-cteref
 /reference/queries-and-dml/#ctetarget-ctetarget
+/reference/queries-and-dml/#keyedfixpointplan-keyedfixpointplan
+/reference/queries-and-dml/#keyedseed-keyedseed
+/reference/queries-and-dml/#keyedstepinput-keyedstepinput
 /reference/queries-and-dml/#with_-with_
 /reference/queries-and-dml/#withquery-withquery
 /reference/queries-and-dml/#writewithquery-writewithquery
@@ -876,6 +883,7 @@
 /reference/runtime-and-pool/#retrypolicy-retrypolicy
 /reference/runtime-and-pool/#transactions-pipelining
 /reference/runtime-and-pool/#transaction-transaction
+/reference/runtime-and-pool/#keyedfixpointresult-keyedfixpointresult
 /reference/runtime-and-pool/#readtransaction-readtransaction
 /reference/runtime-and-pool/#isolationlevel-isolationlevel
 /reference/runtime-and-pool/#tablelockmode-tablelockmode
