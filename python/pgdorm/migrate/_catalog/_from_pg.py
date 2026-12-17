@@ -14,6 +14,7 @@ from pgdorm.migrate._catalog._ext_filter import (
 )
 from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
+    ExcludeSnapshot,
     FkSnapshot,
     GrantSnapshot,
     PartitionSnapshot,
@@ -45,6 +46,7 @@ from pgdorm.migrate._catalog._pooler import (
     catalog_pipeline,
     decode_confdeltype,
     index_constraints,
+    parse_exclude_condef,
 )
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.model import AnyTable
@@ -90,6 +92,7 @@ type TableConstraints = tuple[
     tuple[FkSnapshot, ...],
     tuple[UniqueSnapshot, ...],
     tuple[TemporalSnapshot, ...],
+    tuple[ExcludeSnapshot, ...],
     tuple[CheckSnapshot, ...],
 ]
 
@@ -149,6 +152,7 @@ def _build_table_constraints(rel_oid: int, lookup: _CatalogLookup) -> TableConst
     fks: list[FkSnapshot] = []
     uniques: list[UniqueSnapshot] = []
     temporals: list[TemporalSnapshot] = []
+    excludes: list[ExcludeSnapshot] = []
     checks: list[CheckSnapshot] = []
     for row in lookup.cons_by_rel[rel_oid]:
         conname, contype, convalidated, conenforced = (
@@ -178,6 +182,7 @@ def _build_table_constraints(rel_oid: int, lookup: _CatalogLookup) -> TableConst
                     deferrable=bool(row[11]),
                     initially_deferred=bool(row[12]),
                     enforced=conenforced,
+                    period=bool(row[14]),
                 )
             )
         elif contype in ("u", "p") and _WITHOUT_OVERLAPS_RE.search(str(row[10])) and key_cols:
@@ -197,6 +202,16 @@ def _build_table_constraints(rel_oid: int, lookup: _CatalogLookup) -> TableConst
                     nulls_not_distinct=lookup.nnd_by_idx_oid.get(as_int(row[9]), False),
                 )
             )
+        elif contype == "x":
+            using, elements, where_sql = parse_exclude_condef(str(row[10]))
+            excludes.append(
+                ExcludeSnapshot(
+                    name=conname,
+                    using=using,
+                    elements=elements,
+                    where_sql=where_sql,
+                )
+            )
         elif contype == "c":
             checks.append(
                 CheckSnapshot(
@@ -210,6 +225,7 @@ def _build_table_constraints(rel_oid: int, lookup: _CatalogLookup) -> TableConst
         tuple(sorted(fks, key=lambda f: f.name)),
         tuple(sorted(uniques, key=lambda u: u.name)),
         tuple(sorted(temporals, key=lambda t: t.name)),
+        tuple(sorted(excludes, key=lambda e: e.name)),
         tuple(sorted(checks, key=lambda c: c.name)),
     )
 
@@ -220,7 +236,7 @@ def _build_table_snapshot(
     col_map = lookup.attname_by_rel[rel.oid]
     pk_nums = lookup.pk_order.get(rel.oid, ())
     part_info = lookup.part_by_rel.get(rel.oid)
-    fks, uniques, temporals, checks = _build_table_constraints(rel.oid, lookup)
+    fks, uniques, temporals, excludes, checks = _build_table_constraints(rel.oid, lookup)
     indexes, unmanaged = classify_table_indexes(lookup.idxs_by_rel[rel.oid], col_map)
     part_spec = (
         PartitionSnapshot(
@@ -247,6 +263,7 @@ def _build_table_snapshot(
         unique_constraints=uniques,
         checks=checks,
         temporal_constraints=temporals,
+        excludes=excludes,
         indexes=indexes,
         unmanaged_indexes=unmanaged,
         partition_by=part_spec,
@@ -709,11 +726,12 @@ async def _introspect_target_schemas(
                 PgConstraint.condeferrable,
                 PgConstraint.condeferred,
                 PgConstraint.conenforced,
+                PgConstraint.conperiod,
             )
             .where(
                 PgConstraint.conrelid.in_any(table_oids)
                 & (PgConstraint.conparentid == 0)
-                & PgConstraint.contype.in_any(["p", "f", "u", "c", "n"])
+                & PgConstraint.contype.in_any(["p", "f", "u", "c", "n", "x"])
             )
             .order_by(PgConstraint.conname.asc())
         )
@@ -734,6 +752,7 @@ async def _introspect_target_schemas(
                 func("pg_catalog.pg_get_indexdef", PgIndex.indexrelid),
                 PgIndex.indoption,
                 PgIndex.indnullsnotdistinct,
+                idx_cls.reloptions,
             )
             .join(idx_cls, via=PgIndex.indexrelid)
             .join(PgAm, via=idx_cls.relam)

@@ -71,7 +71,9 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
     assert "drop_index" in op_kinds
     assert "validate_constraint" in op_kinds
 
-    await pgm.sync_schema(pg_db, (TagV2,), title="recover", allow_drift=True)
+    await pgm.sync_schema(
+        pg_db, (TagV2,), title="recover", policy=pgm.MigrationPolicy(allow_drift=True)
+    )
     final_drift = await pgm.check_drift(pg_db, tables=(TagV2,))
     assert final_drift.in_sync
     assert final_drift.invalid_indexes == ()
@@ -285,7 +287,9 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
         ops=(pgm.DropColumn(table="nonexistent_table_xyz", column="x"),),
     )
     with pytest.raises(pg.PostgresError):
-        await pgm.upgrade_schema(pg_db, [bad_mig], allow_destructive=True)
+        await pgm.upgrade_schema(
+            pg_db, [bad_mig], policy=pgm.MigrationPolicy(allow_destructive=True)
+        )
 
     hist = await pgm.migration_history(pg_db)
     assert len(hist) == 1

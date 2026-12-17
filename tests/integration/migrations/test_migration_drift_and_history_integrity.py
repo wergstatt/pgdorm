@@ -252,5 +252,5 @@ async def test_sync_schema_allow_drift_false_blocks_on_unvalidated_constraints(
             (Region,),
             title="sync_under_unvalidated_drift",
             schema="core",
-            allow_drift=False,
+            policy=pgm.MigrationPolicy(allow_drift=False),
         )

@@ -12,6 +12,7 @@ from pgdorm.migrate._plan._op_base import (
 from pgdorm.migrate._plan._ops import (
     AddColumn,
     AddForeignKey,
+    AddTemporalConstraint,
     AddUnique,
     CreateTable,
     MigrationOp,
@@ -68,9 +69,19 @@ def _defer_cross_op_fks(ops: list[MigrationOp], *, schema: str) -> list[Migratio
         if isinstance(op, AddColumn)
     }
     added_uniques = {
-        (*split_table(op._table_str(), schema), frozenset(op.unique.columns))
-        for op in ops
-        if isinstance(op, AddUnique)
+        *(
+            (*split_table(op._table_str(), schema), frozenset(op.unique.columns))
+            for op in ops
+            if isinstance(op, AddUnique)
+        ),
+        *(
+            (
+                *split_table(op._table_str(), schema),
+                frozenset((*op.temporal.columns, op.temporal.range_column)),
+            )
+            for op in ops
+            if isinstance(op, AddTemporalConstraint)
+        ),
     }
     if not added_cols and not added_uniques:
         return ops

@@ -1,5 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from typing import overload
 
 from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
@@ -50,6 +51,7 @@ from pgdorm.migrate._plan import (
     compile_plan,
     compute_checksum,
     new_migration_version,
+    normalize_migration_ops,
     validate_migration_title,
     validate_migration_versions,
 )
@@ -214,16 +216,37 @@ def resolve_pending_migrations(
     return pending
 
 
+@overload
+async def apply_ddl(
+    conn: Pool | Transaction,
+    ops: Sequence[MigrationOp],
+    /,
+    *,
+    schema: str | None = None,
+    online: bool = True,
+) -> MigrationPlan: ...
+
+
+@overload
 async def apply_ddl(
     conn: Pool | Transaction,
     *ops: MigrationOp,
     schema: str | None = None,
     online: bool = True,
+) -> MigrationPlan: ...
+
+
+async def apply_ddl(
+    conn: Pool | Transaction,
+    *ops: MigrationOp | Sequence[MigrationOp],
+    schema: str | None = None,
+    online: bool = True,
 ) -> MigrationPlan:
     """Compile and execute typed `MigrationOp`s directly without writing to the ledger."""
+    norm_ops = normalize_migration_ops(ops, caller="apply_ddl")
     target_schema = schema or conn._search_path or "public"
     forbid_reserved_schema(target_schema)
-    plan = compile_plan(ops, schema=target_schema, online=online)
+    plan = compile_plan(norm_ops, schema=target_schema, online=online)
     for step in plan.steps:
         await execute_step(conn, step)
     return plan
@@ -239,7 +262,7 @@ async def check_drift(
 ) -> DriftReport:
     """Compare last `_pgdorm.migration` canonical snapshot hash against live `pg_catalog` state."""
     require_write_pool(pool)
-    phys_tables, phys_roles = unpack_schema_source(tables)
+    phys_tables, phys_roles, phys_exts = unpack_schema_source(tables)
     role_names = tuple(r.name for r in phys_roles)
     target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=schemas)
     latest = await latest_applied(pool, target_schema=target_schema)
@@ -266,7 +289,12 @@ async def check_drift(
         expected = preserve_live_rls(
             await canonicalize_snapshot_with_pg(
                 pool,
-                snapshot_from_tables(*phys_tables, schema=live.schema, roles=phys_roles),
+                snapshot_from_tables(
+                    *phys_tables,
+                    schema=live.schema,
+                    roles=phys_roles,
+                    extensions=phys_exts,
+                ),
                 installed_extensions=frozenset(live.extensions),
             ),
             live,
@@ -287,7 +315,7 @@ async def plan_migration(
 ) -> MigrationPlan:
     """Dry-run diff of `tables` (or `Registry`) against live `pg_catalog`."""
     require_write_pool(pool)
-    phys_tables, phys_roles = unpack_schema_source(tables)
+    phys_tables, phys_roles, phys_exts = unpack_schema_source(tables)
     eff_schemas = _effective_schemas(schemas, policy)
     target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=eff_schemas)
     managed = resolve_managed_schemas(target_schema, phys_tables, eff_schemas)
@@ -297,34 +325,37 @@ async def plan_migration(
         schemas=managed,
         ignore_tables=ignore_tables | policy.ignore_tables,
         roles=phys_roles,
+        extensions=phys_exts,
     )
     eff_online = policy.online if online is None else online
     return await plan_with_snapshot(pool, scope, title=title, online=eff_online)
 
 
-async def sync_schema(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
+async def sync_schema(
     pool: Pool,
     tables: Sequence[AnyTable] | Registry | FrozenRegistry,
     *,
     title: str,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    allow_destructive: bool = False,
-    allow_breaking: bool = False,
-    allow_drift: bool = False,
     policy: MigrationPolicy = _DEFAULT_POLICY,
 ) -> MigrationRecord | None:
     """Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` record."""
     require_write_pool(pool)
     clean_title = validate_migration_title(title)
-    phys_tables, phys_roles = unpack_schema_source(tables)
+    phys_tables, phys_roles, phys_exts = unpack_schema_source(tables)
     role_names = tuple(r.name for r in phys_roles)
     eff_schemas = _effective_schemas(schemas, policy)
     target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=eff_schemas)
     managed = resolve_managed_schemas(target_schema, phys_tables, eff_schemas)
     eff_ignore = policy.ignore_tables
     if phys_tables:
-        raw_check = snapshot_from_tables(*phys_tables, schema=target_schema, roles=phys_roles)
+        raw_check = snapshot_from_tables(
+            *phys_tables,
+            schema=target_schema,
+            roles=phys_roles,
+            extensions=phys_exts,
+        )
         if outward := check_desired_fk_closure(raw_check, frozenset(managed)):
             raise MigrationError(format_fk_closure_error(outward, managed))
     tts = type_tables(phys_tables)
@@ -339,7 +370,7 @@ async def sync_schema(  # noqa: PLR0913 — grandfathered public API (archmap bu
     )
     latest: MigrationRecord | None = None
     latest_loaded = False
-    if not (allow_drift or policy.allow_drift):
+    if not policy.allow_drift:
         latest = await latest_applied(pool, target_schema=target_schema)
         latest_loaded = True
         report = build_drift_report(target_schema, live, latest, tts=tts)
@@ -351,7 +382,8 @@ async def sync_schema(  # noqa: PLR0913 — grandfathered public API (archmap bu
             )
             raise DriftError(
                 f"Out-of-band schema drift detected in {target_schema!r} "
-                f"({total} difference(s)); inspect check_drift() or pass allow_drift=True.",
+                f"({total} difference(s)); inspect check_drift() or pass "
+                "policy=MigrationPolicy(allow_drift=True).",
                 report=report,
             )
     plan_scope = ManagedScope(
@@ -360,6 +392,7 @@ async def sync_schema(  # noqa: PLR0913 — grandfathered public API (archmap bu
         schemas=managed,
         ignore_tables=eff_ignore,
         roles=phys_roles,
+        extensions=phys_exts,
     )
     plan = await plan_with_snapshot(
         pool, plan_scope, title=clean_title, online=policy.online, before_snapshot=live
@@ -375,8 +408,8 @@ async def sync_schema(  # noqa: PLR0913 — grandfathered public API (archmap bu
         mode=MigrationModeEnum.SYNC,
         parent_version=latest.version if latest is not None else None,
         hazards=HazardPolicy(
-            allow_destructive=allow_destructive or policy.allow_destructive,
-            allow_breaking=allow_breaking or policy.allow_breaking,
+            allow_destructive=policy.allow_destructive,
+            allow_breaking=policy.allow_breaking,
         ),
         lock_policy=policy.lock_policy,
     )
@@ -402,7 +435,7 @@ def _filter_pending_to(
     return [m for m in pending if m.version <= to]
 
 
-async def upgrade_schema(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
+async def upgrade_schema(
     pool: Pool,
     migrations: Sequence[Migration],
     *,
@@ -410,13 +443,11 @@ async def upgrade_schema(  # noqa: PLR0913 — grandfathered public API (archmap
     schemas: Sequence[str] | None = None,
     tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
     to: str | None = None,
-    allow_destructive: bool = False,
-    allow_breaking: bool = False,
     policy: MigrationPolicy = _DEFAULT_POLICY,
 ) -> list[MigrationRecord]:
     """Mode B: apply ordered `pgm.Migration` values with checksum & snapshot hash verification."""
     require_write_pool(pool)
-    phys_tables, phys_roles = unpack_schema_source(tables)
+    phys_tables, phys_roles, phys_exts = unpack_schema_source(tables)
     eff_schemas = _effective_schemas(schemas, policy)
     all_ops = _collect_chain_ops(migrations)
     target_schema = resolve_schema(
@@ -444,8 +475,8 @@ async def upgrade_schema(  # noqa: PLR0913 — grandfathered public API (archmap
     parent_version = applied[-1].version if applied else None
     prev_after_hash = applied[-1].after_snapshot_hash if applied else None
     hazards = HazardPolicy(
-        allow_destructive=allow_destructive or policy.allow_destructive,
-        allow_breaking=allow_breaking or policy.allow_breaking,
+        allow_destructive=policy.allow_destructive,
+        allow_breaking=policy.allow_breaking,
     )
     compiled = _compile_pending_plans(
         pending,
@@ -461,6 +492,7 @@ async def upgrade_schema(  # noqa: PLR0913 — grandfathered public API (archmap
         schemas=managed,
         ignore_tables=policy.ignore_tables,
         roles=phys_roles,
+        extensions=phys_exts,
     )
     for mig, plan in compiled:
         if mig.before_snapshot_hash is not None:
@@ -519,7 +551,7 @@ async def baseline_schema(
 ) -> MigrationRecord:
     """Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration`."""
     require_write_pool(pool)
-    phys_tables, phys_roles = unpack_schema_source(tables)
+    phys_tables, phys_roles, _ = unpack_schema_source(tables)
     clean_title = validate_migration_title(title)
     target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=schemas)
     if existing := await list_applied(pool, target_schema=target_schema):

@@ -84,7 +84,9 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
         pg.insert(Account).values(Account(email="grace@example.com", full_name="Grace"))
     )
 
-    applied2 = await pgm.upgrade_schema(pg_db, [m0001, m0002], allow_breaking=True)
+    applied2 = await pgm.upgrade_schema(
+        pg_db, [m0001, m0002], policy=pgm.MigrationPolicy(allow_breaking=True)
+    )
     assert len(applied2) == 1
     assert applied2[0].version == v2
 
@@ -101,15 +103,16 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
         ops=(pgm.RenameColumn(table="account", old_name="full_name", new_name="other_name"),),
     )
     with pytest.raises(pgm.ChecksumMismatchError):
-        await pgm.upgrade_schema(pg_db, [m0001, m0002_tampered], allow_breaking=True)
+        await pgm.upgrade_schema(
+            pg_db, [m0001, m0002_tampered], policy=pgm.MigrationPolicy(allow_breaking=True)
+        )
 
     # verify_checksums=False bypasses checksum mismatch cleanly (0 pending migrations)
     assert (
         await pgm.upgrade_schema(
             pg_db,
             [m0001, m0002_tampered],
-            allow_breaking=True,
-            policy=pgm.MigrationPolicy(verify_checksums=False),
+            policy=pgm.MigrationPolicy(allow_breaking=True, verify_checksums=False),
         )
         == []
     )
@@ -379,8 +382,7 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
         pg_db,
         [m_evolve],
         schema="core",
-        allow_breaking=True,
-        allow_destructive=True,
+        policy=pgm.MigrationPolicy(allow_breaking=True, allow_destructive=True),
     )
 
     # Exercise typed op dataclasses, DropTable(cascade=True), offline DDL, and ident hazard
@@ -409,9 +411,7 @@ async def test_full_schema_evolution_ops_hazards_and_type_table(pg_db: TestDB) -
         pg_db,
         [m_evolve, m_helpers],
         schema="core",
-        allow_breaking=True,
-        allow_destructive=True,
-        policy=pgm.MigrationPolicy(online=False),
+        policy=pgm.MigrationPolicy(online=False, allow_breaking=True, allow_destructive=True),
     )
 
     # Offline DDL & 63-byte identifier hazard checks via pure compile_plan
@@ -636,8 +636,9 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
         dorm_subset,
         title="ev_v2",
         schema="core",
-        allow_breaking=True,
-        policy=pgm.MigrationPolicy(schemas=("core", "ops", "desk"), online=False),
+        policy=pgm.MigrationPolicy(
+            schemas=("core", "ops", "desk"), online=False, allow_breaking=True
+        ),
     )
 
     # Verify newly widened MaintenanceTask STI variant & Charge STORED generated column work live!

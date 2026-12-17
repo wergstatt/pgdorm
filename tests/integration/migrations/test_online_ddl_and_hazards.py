@@ -242,7 +242,9 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
     assert "drop_column" in codes
     assert "alter_column_type_rewrite" in codes
 
-    await pgm.upgrade_schema(pg_db, [m_init, m_wide, m_dest], allow_destructive=True)
+    await pgm.upgrade_schema(
+        pg_db, [m_init, m_wide, m_dest], policy=pgm.MigrationPolicy(allow_destructive=True)
+    )
     live_dest = await pgm.introspect_schema(pg_db, pg_db.schema)
     assert (
         pgm.diff_snapshots(
@@ -253,7 +255,9 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
 
     with pytest.raises(pgm.UnsafeMigrationError):
         await pgm.sync_schema(pg_db, (), title="drop_all_blocked")
-    await pgm.sync_schema(pg_db, (), title="drop_all_ok", allow_destructive=True)
+    await pgm.sync_schema(
+        pg_db, (), title="drop_all_ok", policy=pgm.MigrationPolicy(allow_destructive=True)
+    )
     assert (await pgm.introspect_schema(pg_db, pg_db.schema)).tables == {}
 
 
@@ -399,7 +403,9 @@ async def test_chained_ops_new_table_index_and_rename_chain(pg_db: TestDB) -> No
             ),
         ),
     )
-    applied = await pgm.upgrade_schema(pg_db, [m0001], allow_breaking=True)
+    applied = await pgm.upgrade_schema(
+        pg_db, [m0001], policy=pgm.MigrationPolicy(allow_breaking=True)
+    )
     steps = await pgm.migration_steps(pg_db, migration_id=applied[0].migration_id)
     assert all("CONCURRENTLY" not in (s.sql_text or "") for s in steps)
     snap = await pgm.introspect_schema(pg_db, pg_db.schema)
@@ -432,8 +438,7 @@ async def test_online_ddl_barriers_preserve_index_and_validate_before_renames(
     applied = await pgm.upgrade_schema(
         pg_db,
         [mig],
-        allow_breaking=True,
-        policy=pgm.MigrationPolicy(online=True),
+        policy=pgm.MigrationPolicy(online=True, allow_breaking=True),
     )
     assert len(applied) == 1
     snap = await pgm.introspect_schema(pg_db, pg_db.schema)
@@ -469,8 +474,7 @@ async def test_rename_override_with_dependent_index_executes_in_order(pg_db: Tes
     await pgm.upgrade_schema(
         pg_db,
         [mig],
-        allow_breaking=True,
-        policy=pgm.MigrationPolicy(online=True),
+        policy=pgm.MigrationPolicy(online=True, allow_breaking=True),
     )
     snap = await pgm.introspect_schema(pg_db, pg_db.schema)
     assert "display_name" in snap.tables["account"].column_map()

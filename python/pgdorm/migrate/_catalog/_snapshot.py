@@ -26,6 +26,15 @@ from pgdorm.migrate._catalog._models import (
 from pgdorm.runtime import Pool, Transaction
 
 _OMIT_WHEN_EMPTY = ("extensions", "schemas", "roles", "grants")
+_STORAGE_BOOL_NORM = frozendict({"on": "true", "off": "false"})
+
+
+def normalize_storage_param_value(val: str) -> str:
+    """Canonicalize index `WITH (...)` values so PG `reloptions` match Python IR."""
+    s = val.strip()
+    if len(s) >= 2 and s[0] == "'" and s[-1] == "'":
+        s = s[1:-1].replace("''", "'")
+    return _STORAGE_BOOL_NORM.get(s.lower(), s)
 
 
 def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
@@ -58,6 +67,7 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
                 "deferrable": fk.deferrable,
                 "initially_deferred": fk.initially_deferred,
                 "enforced": fk.enforced,
+                **({"period": True} if fk.period else {}),
             }
             for fk in sorted(tbl.foreign_keys, key=lambda f: f.name)
         ],
@@ -82,6 +92,21 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
             }
             for tc in sorted(tbl.temporal_constraints, key=lambda t: t.name)
         ],
+        **(
+            {
+                "excludes": [
+                    {
+                        "name": ex.name,
+                        "using": ex.using.lower(),
+                        "elements": [[col, op] for col, op in ex.elements],
+                        "where_sql": normalize_sql_expr(ex.where_sql),
+                    }
+                    for ex in sorted(tbl.excludes, key=lambda e: e.name)
+                ]
+            }
+            if tbl.excludes
+            else {}
+        ),
         "indexes": [
             {
                 "name": idx.name,
@@ -90,9 +115,19 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
                 "unique": idx.unique,
                 "nulls_not_distinct": idx.nulls_not_distinct,
                 "where_sql": normalize_sql_expr(idx.where_sql),
-                "using": idx.using,
+                "using": idx.using.lower(),
                 "opclass": idx.opclass,
                 "exprs": [normalize_sql_expr(e) if e is not None else None for e in idx.exprs],
+                **(
+                    {
+                        "storage_params": [
+                            [k.lower(), normalize_storage_param_value(v)]
+                            for k, v in sorted(idx.storage_params, key=lambda kv: kv[0].lower())
+                        ]
+                    }
+                    if idx.storage_params
+                    else {}
+                ),
             }
             for idx in sorted(tbl.indexes, key=lambda i: i.name)
         ],

@@ -41,6 +41,7 @@ class CreateIndex(_TableOp):
         tname = self._table_str()
         eff, bare = split_table(tname, schema)
         req: set[OperationDependency] = {
+            dep("extensions", "", ""),
             dep("table", eff, bare),
             dep_absent("index", eff, bare, self.index.name),
             *(

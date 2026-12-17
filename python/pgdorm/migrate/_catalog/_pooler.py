@@ -1,4 +1,5 @@
 import hashlib
+import re
 from collections import defaultdict
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -30,9 +31,15 @@ def as_int_list(v: PgValue) -> list[int]:
 
 
 _FK_ACTIONS = frozendict({"r": "RESTRICT", "c": "CASCADE", "d": "SET DEFAULT"})
-_MANAGED_INDEX_METHODS = frozenset({"btree", "gin", "gist", "brin", "hash"})
 _ORDER_TOKENS = frozenset({"asc", "desc", "nulls", "first", "last"})
 _TRAILING_ORDER_SUFFIXES = (" nulls first", " nulls last", " desc", " asc")
+_EXCLUDE_HEAD_RE = re.compile(
+    r'^EXCLUDE\s+USING\s+("[^"]+"|[a-zA-Z_][a-zA-Z0-9_$]*)\s*\(',
+    re.IGNORECASE,
+)
+_OPERATOR_WRAP_RE = re.compile(r"^OPERATOR\s*\((.+)\)$", re.IGNORECASE)
+_WITH_SEP_RE = re.compile(r"\s+WITH\s+", re.IGNORECASE)
+_WHERE_LEAD_RE = re.compile(r"^WHERE\s+", re.IGNORECASE)
 
 
 def pooler_search_path(pool: Pool) -> dict[str, str]:
@@ -64,10 +71,83 @@ def decode_indoptions(raw_opts: list[int], nkey: int) -> tuple[str, ...]:
 def unmanaged_index_reason(
     am_str: str, key_attnums: list[int], natts: int, nkey: int
 ) -> str | None:
-    _ = key_attnums
-    if am_str not in _MANAGED_INDEX_METHODS:  # pragma: no cover - rare custom AM
-        return f"non_btree:{am_str}"
+    _ = am_str, key_attnums
     return "include_columns" if natts > nkey else None
+
+
+def parse_reloptions(raw: object) -> tuple[tuple[str, str], ...]:
+    """Parse PostgreSQL `pg_class.reloptions` (`text[]`) into sorted `(key, value)` pairs."""
+    if not raw or not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        return ()
+    pairs: list[tuple[str, str]] = []
+    for item in raw:
+        s = str(item)
+        if "=" in s:  # pragma: no branch - PG reloptions are always key=value
+            key, val = s.split("=", 1)
+            pairs.append((key.strip().lower(), val.strip()))
+    return tuple(sorted(pairs))
+
+
+def _unquote_pg_ident(raw: str) -> str:
+    s = raw.strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        return s[1:-1].replace('""', '"')
+    return s
+
+
+def _normalize_exclude_op(raw_op: str) -> str:
+    op = raw_op.strip()
+    if m := _OPERATOR_WRAP_RE.match(op):
+        inner = m.group(1).strip()
+        return inner.rsplit(".", 1)[-1].strip()
+    return op
+
+
+def _find_matching_paren(s: str, open_pos: int) -> int:
+    depth = 0
+    quote = ""
+    for i in range(open_pos, len(s)):
+        ch = s[i]
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1  # pragma: no cover - pg_get_constraintdef has balanced parens
+
+
+def parse_exclude_condef(condef: str) -> tuple[str, tuple[tuple[str, str], ...], str | None]:
+    """Parse `pg_get_constraintdef()` for an `EXCLUDE` constraint."""
+    text = condef.strip()
+    head = _EXCLUDE_HEAD_RE.match(text)
+    if head is None:  # pragma: no cover - pg_get_constraintdef for contype='x' starts with EXCLUDE
+        return "gist", (), None
+    using = _unquote_pg_ident(head.group(1)).lower()
+    open_pos = head.end() - 1
+    close_pos = _find_matching_paren(text, open_pos)
+    if close_pos < 0:  # pragma: no cover
+        return using, (), None
+    body = text[open_pos + 1 : close_pos]
+    elements: list[tuple[str, str]] = []
+    for raw_part in _split_top_level_commas(body):
+        matches = list(_WITH_SEP_RE.finditer(raw_part))
+        if not matches:  # pragma: no cover - PG EXCLUDE elements always include WITH <op>
+            continue
+        last = matches[-1]
+        col = _unquote_pg_ident(raw_part[: last.start()])
+        op = _normalize_exclude_op(raw_part[last.end() :])
+        elements.append((col, op))
+    tail = text[close_pos + 1 :].strip()
+    where_sql = (
+        normalize_sql_expr(_WHERE_LEAD_RE.sub("", tail)) if _WHERE_LEAD_RE.match(tail) else None
+    )
+    return using, tuple(elements), where_sql
 
 
 def _split_top_level_commas(s: str) -> list[str]:

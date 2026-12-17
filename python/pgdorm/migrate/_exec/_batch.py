@@ -24,6 +24,7 @@ from pgdorm.migrate._catalog import (
     fetch_existing_schemas,
     introspect_schema,
     introspect_schemas,
+    merge_extension_specs,
     snapshot_from_tables,
 )
 from pgdorm.migrate._exec._schema import (
@@ -35,7 +36,17 @@ from pgdorm.migrate._exec._schema import (
     MigrationStepRecord,
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots
-from pgdorm.model import AnyTable, Expr, FrozenRegistry, Registry, Role, case
+from pgdorm.model import (
+    EXTENSION_SCHEMA,
+    AnyTable,
+    Expr,
+    Extension,
+    FrozenRegistry,
+    Registry,
+    Role,
+    case,
+    required_extension_specs,
+)
 from pgdorm.query import (
     Executable,
     InsertFromSelect,
@@ -262,10 +273,10 @@ class MigrationPolicy:
 
 def unpack_schema_source(
     tables: Sequence[AnyTable] | Registry | FrozenRegistry,
-) -> tuple[tuple[AnyTable, ...], tuple[Role, ...]]:
+) -> tuple[tuple[AnyTable, ...], tuple[Role, ...], tuple[Extension, ...]]:
     if isinstance(tables, (Registry, FrozenRegistry)):
-        return tables.tables, tables.roles
-    return tuple(tables), ()
+        return tables.tables, tables.roles, tables.extensions
+    return tuple(tables), (), ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -281,6 +292,7 @@ class ManagedScope:
     schemas: Sequence[str] | None = None
     ignore_tables: frozenset[str] = frozenset()
     roles: tuple[Role, ...] = ()
+    extensions: tuple[Extension, ...] = ()
 
     @property
     def type_tables(self) -> tuple[AnyTable, ...]:
@@ -332,7 +344,12 @@ async def plan_with_snapshot(
             roles=scope.role_names,
         )
     )
-    raw_desired = snapshot_from_tables(*scope.tables, schema=scope.target_schema, roles=scope.roles)
+    raw_desired = snapshot_from_tables(
+        *scope.tables,
+        schema=scope.target_schema,
+        roles=scope.roles,
+        extensions=scope.extensions,
+    )
     await enforce_closed_world_fks(
         pool,
         managed,
@@ -342,8 +359,15 @@ async def plan_with_snapshot(
     canon_desired = await canonicalize_snapshot_with_pg(
         pool, raw_desired, installed_extensions=frozenset(live.extensions)
     )
+    all_exts = merge_extension_specs(required_extension_specs(scope.tables), scope.extensions)
+    ext_schemas = {e.name: e.schema for e in all_exts if e.schema != EXTENSION_SCHEMA}
     exts = tuple(sorted(set(live.extensions) | set(canon_desired.extensions)))
-    ops = diff_snapshots(live, raw_desired, canonical_desired=canon_desired)
+    ops = diff_snapshots(
+        live,
+        raw_desired,
+        canonical_desired=canon_desired,
+        extension_schemas=ext_schemas,
+    )
     after_snap = replace(canon_desired, extensions=exts)
     return compile_plan(
         ops,

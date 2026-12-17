@@ -175,8 +175,7 @@ async def test_hazard_gates_block_integrity_and_durability_downgrades(pg_db: Tes
                 pg_db,
                 [add_ck, mig],
                 schema="core",
-                allow_destructive=False,
-                allow_breaking=False,
+                policy=pgm.MigrationPolicy(allow_destructive=False, allow_breaking=False),
             )
 
 
@@ -232,7 +231,9 @@ async def test_baseline_schema_succeeds_after_failed_migration_attempt(pg_db: Te
         ops=(pgm.DropColumn(table="nonexistent_region_tbl", column="x"),),
     )
     with pytest.raises(pg.PostgresError):
-        await pgm.upgrade_schema(pg_db, [bad_mig], schema="core", allow_destructive=True)
+        await pgm.upgrade_schema(
+            pg_db, [bad_mig], schema="core", policy=pgm.MigrationPolicy(allow_destructive=True)
+        )
 
     base = await pgm.baseline_schema(pg_db, (Region,), schema="core", title="adopt_after_fail")
     assert base.migration_status_type_id is pgm.MigrationStatus.APPLIED

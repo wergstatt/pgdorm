@@ -6,12 +6,15 @@ extensions mask a missing `CREATE EXTENSION btree_gist`.
 
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
+from datetime import date
 
 import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
+from pgdorm.model import Extension
 from pgdorm.testing import PgContainerInfo
 from tests.test_support.dorm import (
     Dormitory,
@@ -20,6 +23,10 @@ from tests.test_support.dorm import (
     RoomCategoryType,
 )
 from tests.test_support.fixtures import worker_db_dsn
+from tests.test_support.model_fixtures import (
+    RangeOnlyBooking,
+    RangeOnlySlot,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -77,3 +84,203 @@ async def test_create_all_installs_btree_gist_before_the_temporal_table(
     assert "btree_gist" in await _installed(fresh_pool)
     # Idempotent: a second schema in the same database reuses the installed extension.
     assert (await fresh_pool.create_all(*_EXT_TABLES))[0].startswith("CREATE EXTENSION")
+
+
+async def test_period_fk_and_exclude_live_lifecycle_introspect_diff_and_rollback(
+    fresh_pool: pg.Pool,
+) -> None:
+    tables: tuple[pg.AnyTable, ...] = (RangeOnlySlot, RangeOnlyBooking)
+    await pgm.ensure_pgdorm_schema(fresh_pool)
+
+    # 1. sync_schema creates PERIOD FK + EXCLUDE + GiST auto-FK index cleanly on PG 18 & 19.
+    rec = await pgm.sync_schema(fresh_pool, tables, title="init_temporal_fk_and_exclude")
+    assert rec is not None
+    assert (await pgm.plan_migration(fresh_pool, tables)).is_empty
+    assert (await pgm.check_drift(fresh_pool, tables=tables)).in_sync
+
+    # 2. Live catalog introspection populates FkSnapshot.period and TableSnapshot.excludes.
+    live = await pgm.introspect_schema(fresh_pool, "ext")
+    booking_tbl = live.tables["range_only_booking"]
+    assert len(booking_tbl.foreign_keys) == 1
+    live_fk = booking_tbl.foreign_keys[0]
+    assert live_fk.period is True
+    assert live_fk.validated is True
+    assert any(
+        idx.columns == ("span", "during") and idx.using == "gist" for idx in booking_tbl.indexes
+    )
+    assert len(booking_tbl.excludes) == 1
+    live_ex = booking_tbl.excludes[0]
+    assert live_ex.using == "gist"
+    assert live_ex.elements == (("during", "&&"),)
+    assert live_ex.where_sql is None
+
+    # 3. Database enforces BOTH the PERIOD FK and the EXCLUDE constraint.
+    slot_span = pg.Range(date(2026, 1, 1), date(2026, 1, 31))
+    await fresh_pool.execute(
+        pg.insert(RangeOnlySlot).values(
+            RangeOnlySlot(
+                span=slot_span,
+                during=pg.Range(date(2026, 1, 1), date(2026, 1, 10)),
+            )
+        )
+    )
+    await fresh_pool.execute(
+        pg.insert(RangeOnlyBooking).values(
+            RangeOnlyBooking(
+                span=slot_span,
+                during=pg.Range(date(2026, 1, 2), date(2026, 1, 5)),
+            )
+        )
+    )
+    # Outside parent range -> FK violation.
+    with pytest.raises(pg.ForeignKeyViolationError):
+        await fresh_pool.execute(
+            pg.insert(RangeOnlyBooking).values(
+                RangeOnlyBooking(
+                    span=slot_span,
+                    during=pg.Range(date(2026, 1, 8), date(2026, 1, 15)),
+                )
+            )
+        )
+    # Overlapping booking -> exclusion violation (SQLSTATE 23P01).
+    with pytest.raises(pg.PostgresError) as exc_info:
+        await fresh_pool.execute(
+            pg.insert(RangeOnlyBooking).values(
+                RangeOnlyBooking(
+                    span=slot_span,
+                    during=pg.Range(date(2026, 1, 4), date(2026, 1, 7)),
+                )
+            )
+        )
+    assert exc_info.value.sqlstate == "23P01"
+
+    # 4. Drop + re-add PERIOD FK and EXCLUDE (including a partial WHERE EXCLUDE) via upgrade_schema.
+    m_drop = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="drop_period_fk_and_exclude",
+        ops=(
+            pgm.DropConstraint(
+                table=RangeOnlyBooking,
+                name=live_fk.name,
+                constraint_kind=pgm.enums.ConstraintKind.FK,
+            ),
+            pgm.DropConstraint(table=RangeOnlyBooking, name=live_ex.name),
+        ),
+    )
+    await pgm.upgrade_schema(
+        fresh_pool,
+        (m_drop,),
+        schema="ext",
+        tables=tables,
+        policy=pgm.MigrationPolicy(allow_breaking=True),
+    )
+    mid = await pgm.introspect_schema(fresh_pool, "ext")
+    assert mid.tables["range_only_booking"].foreign_keys == ()
+    assert mid.tables["range_only_booking"].excludes == ()
+
+    partial_ex = pgm.ExcludeSnapshot(
+        name="ex_range_only_partial",
+        using="gist",
+        elements=(("span", "&&"),),
+        where_sql="NOT isempty(during)",
+    )
+    m_readd = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="readd_period_fk_and_exclude",
+        ops=(
+            pgm.AddForeignKey(table=RangeOnlyBooking, fk=live_fk),
+            pgm.AddExclude(table=RangeOnlyBooking, exclude=live_ex),
+            pgm.AddExclude(table=RangeOnlyBooking, exclude=partial_ex),
+        ),
+    )
+    await pgm.upgrade_schema(
+        fresh_pool,
+        (m_drop, m_readd),
+        schema="ext",
+        tables=tables,
+        policy=pgm.MigrationPolicy(allow_breaking=True),
+    )
+    restored = await pgm.introspect_schema(fresh_pool, "ext")
+    assert restored.tables["range_only_booking"].foreign_keys[0].period is True
+    assert restored.tables["range_only_booking"].foreign_keys[0].validated is True
+    ex_by_name = {ex.name: ex for ex in restored.tables["range_only_booking"].excludes}
+    assert live_ex.name in ex_by_name
+    assert ex_by_name["ex_range_only_partial"].where_sql is not None
+
+    # Canonicalize partial EXCLUDE WHERE against PG and confirm zero diff!
+    canon = await pgm.canonicalize_snapshot_with_pg(fresh_pool, restored)
+    assert pgm.diff_snapshots(restored, restored, canonical_desired=canon) == ()
+
+    # Drop the extra partial EXCLUDE and confirm sync_schema/plan_migration returns in-sync.
+    m_cleanup = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="drop_partial_exclude",
+        ops=(pgm.DropConstraint(table=RangeOnlyBooking, name="ex_range_only_partial"),),
+    )
+    await pgm.upgrade_schema(
+        fresh_pool,
+        (m_drop, m_readd, m_cleanup),
+        schema="ext",
+        tables=tables,
+        policy=pgm.MigrationPolicy(allow_breaking=True),
+    )
+    assert (await pgm.plan_migration(fresh_pool, tables)).is_empty
+    assert (await pgm.check_drift(fresh_pool, tables=tables)).in_sync
+
+
+async def test_registry_extensions_index_storage_params_and_apply_ddl_sequence(
+    fresh_pool: pg.Pool,
+) -> None:
+    reg = pg.Registry(Region, extensions=(Extension("pg_trgm"),))
+    app = pgm.MigrationApp(reg)
+    assert "pg_trgm" not in await _installed(fresh_pool)
+
+    plan = await app.plan(fresh_pool)
+    assert any(isinstance(op, pgm.CreateExtension) and op.name == "pg_trgm" for op in plan.ops)
+    rec = await app.sync(fresh_pool, title="init_region_with_trgm")
+    assert rec is not None
+    assert "pg_trgm" in await _installed(fresh_pool)
+    assert (await app.check_drift(fresh_pool)).in_sync
+
+    # apply_ddl accepts a Sequence[MigrationOp] directly and rejects non-ops with TypeError.
+    tuned_idx = pgm.IndexSnapshot(
+        name="ix_region_name_ff80",
+        columns=("name",),
+        using="btree",
+        storage_params=(("fillfactor", "80"),),
+    )
+    ddl_plan = await pgm.apply_ddl(
+        fresh_pool,
+        [
+            pgm.CreateIndex(table="region", index=tuned_idx),
+            pgm.AnalyzeTable(table="region"),
+        ],
+        schema="core",
+        online=False,
+    )
+    assert len(ddl_plan.steps) == 2
+    assert "WITH (fillfactor = 80)" in (ddl_plan.steps[0].sql or "")
+
+    with pytest.raises(TypeError, match="apply_ddl"):
+        await pgm.apply_ddl(fresh_pool, "not_a_migration_op")  # ty: ignore[no-matching-overload]
+
+    # Live introspection reads pg_class.reloptions into IndexSnapshot.storage_params.
+    live = await pgm.introspect_schema(fresh_pool, "core")
+    live_idx = next(i for i in live.tables["region"].indexes if i.name == "ix_region_name_ff80")
+    assert live_idx.storage_params == (("fillfactor", "80"),)
+
+    # Diffing storage_params: matching is empty, changing fillfactor emits drop + create.
+    assert pgm.diff_snapshots(live, live) == ()
+    retuned_tbl = replace(
+        live.tables["region"],
+        indexes=tuple(
+            replace(i, storage_params=(("fillfactor", "70"),))
+            if i.name == "ix_region_name_ff80"
+            else i
+            for i in live.tables["region"].indexes
+        ),
+    )
+    retune_ops = pgm.diff_snapshots(
+        live, replace(live, tables={**live.tables, "region": retuned_tbl})
+    )
+    assert [op.op_kind for op in retune_ops] == ["drop_index", "create_index"]

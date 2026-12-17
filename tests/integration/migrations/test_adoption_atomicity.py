@@ -140,8 +140,7 @@ async def test_upgrade_schema_transactional_atomicity_with_interleaved_cic(
             pg_db,
             (failing_mig,),
             schema=pg_db.schema,
-            allow_breaking=True,
-            policy=pgm.MigrationPolicy(online=True),
+            policy=pgm.MigrationPolicy(online=True, allow_breaking=True),
         )
 
     # Atomic rollback: `orders` MUST keep its original name and CIC must not have run.
@@ -199,7 +198,11 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
 
     # Out-of-band PK change is detected by both plan_migration and check_drift.
     await pgm.sync_schema(
-        pg_db, (reading_v2, Region), title="add_region", schema=pg_db.schema, allow_drift=True
+        pg_db,
+        (reading_v2, Region),
+        title="add_region",
+        schema=pg_db.schema,
+        policy=pgm.MigrationPolicy(allow_drift=True),
     )
     region_pk = (
         pgm.snapshot_from_tables(Region, schema=pg_db.schema).tables["region"].primary_key_name

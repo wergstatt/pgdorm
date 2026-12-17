@@ -327,6 +327,14 @@ def _parse_on_delete(raw: str | None) -> tuple[OnDelete | None, tuple[str, ...]]
     return OnDelete(s.lower().replace(" ", "_")), ()
 
 
+_BUILTIN_INDEX_METHODS = frozenset(m.value for m in IndexMethod)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _CreateIndexWithParamsSpec(CreateIndexDdlSpec):
+    storage_params: tuple[tuple[str, str], ...] = ()
+
+
 def fk_spec(fk: FkSnapshot) -> DdlFkSpec:
     on_del, on_del_cols = _parse_on_delete(fk.on_delete)
     return DdlFkSpec(
@@ -340,6 +348,7 @@ def fk_spec(fk: FkSnapshot) -> DdlFkSpec:
         deferrable=fk.deferrable,
         initially_deferred=fk.initially_deferred,
         enforced=fk.enforced,
+        period=fk.period,
     )
 
 
@@ -350,7 +359,11 @@ def index_ddl_spec(
     validate_sql_fragment(idx.where_sql, label=f"index WHERE on {idx.name!r}")
     for e in idx.exprs:
         validate_sql_fragment(e, label=f"index expression on {idx.name!r}")
-    return CreateIndexDdlSpec(
+    using_raw = idx.using.lower()
+    using: IndexMethod | str = (
+        IndexMethod(using_raw) if using_raw in _BUILTIN_INDEX_METHODS else using_raw
+    )
+    return _CreateIndexWithParamsSpec(
         schema=schema,
         table=table,
         name=idx.name,
@@ -360,9 +373,10 @@ def index_ddl_spec(
         concurrently=concurrently,
         where_sql=idx.where_sql,
         column_orders=[IndexOrder(o) for o in idx.column_orders] or None,
-        using=IndexMethod(idx.using.lower()),
+        using=using,
         opclass=idx.opclass,
         exprs=list(idx.exprs),
+        storage_params=idx.storage_params,
     )
 
 

@@ -123,7 +123,11 @@ async def test_full_policy_snapshot_introspection_and_drop(pg_db: TestDB) -> Non
         ops=(pgm.DropPolicy(table=Dormitory, name="dorm_select_restrictive"),),
     )
     await pgm.upgrade_schema(
-        pool, (m_rls, m_drop_pol), schema="core", tables=reg, allow_breaking=True
+        pool,
+        (m_rls, m_drop_pol),
+        schema="core",
+        tables=reg,
+        policy=pgm.MigrationPolicy(allow_breaking=True),
     )
     after_drop = await pgm.introspect_schema(pool, "core")
     assert {p.name for p in after_drop.tables["dormitory"].policies} == {"dorm_insert_check"}

@@ -121,7 +121,9 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
         title="rename_note_to_memo",
         ops=(pgm.RenameColumn(table="ledger_entry", old_name="note", new_name="memo"),),
     )
-    applied2 = await pgm.upgrade_schema(pg_db, [m0001, m0002], allow_breaking=True)
+    applied2 = await pgm.upgrade_schema(
+        pg_db, [m0001, m0002], policy=pgm.MigrationPolicy(allow_breaking=True)
+    )
     assert [m.version for m in applied2] == [v2]
 
     class EntryStatusType(TypeTable, schema="public"):
@@ -166,8 +168,7 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
     applied3 = await pgm.upgrade_schema(
         pg_db,
         [m0001, m0002, m0003],
-        allow_breaking=True,
-        allow_destructive=True,
+        policy=pgm.MigrationPolicy(allow_breaking=True, allow_destructive=True),
     )
     assert [m.version for m in applied3] == [p0003.version]
 

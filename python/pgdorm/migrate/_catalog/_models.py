@@ -23,9 +23,9 @@ PG_MAX_IDENT_BYTES = 63
 
 # fmt: off
 _SPARSE_DEFAULTS = frozenset({
-    "column_orders", "deferrable", "initially_deferred",
+    "column_orders", "deferrable", "initially_deferred", "period",
     "server_managed", "nulls_not_distinct", "comment", "unlogged", "opclass",
-    "exprs", "rls_enabled", "rls_forced", "policies",
+    "exprs", "storage_params", "excludes", "rls_enabled", "rls_forced", "policies",
 })
 # fmt: on
 
@@ -59,7 +59,7 @@ def dataclass_to_json_dict(obj: _DataclassProto) -> JsonDict:
         f.name: to_json_data(getattr(obj, f.name))
         for f in fields(obj)
         if not (f.name in _SPARSE_DEFAULTS and not getattr(obj, f.name))
-        and not (f.name == "using" and getattr(obj, f.name) == "btree")
+        and not (f.name == "using" and f.default == "btree" and getattr(obj, f.name) == "btree")
         and not (f.name == "enforced" and f.default is True and getattr(obj, f.name) is True)
     }
 
@@ -452,6 +452,7 @@ class FkSnapshot(_ToDictMixin):
     deferrable: bool = False
     initially_deferred: bool = False
     enforced: bool = True
+    period: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -478,6 +479,23 @@ class TemporalSnapshot(_ToDictMixin):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class ExcludeSnapshot(_ToDictMixin):
+    name: str
+    using: str = "gist"
+    elements: tuple[tuple[str, str], ...]
+    where_sql: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonData]) -> ExcludeSnapshot:
+        return cls(
+            name=str(data["name"]),
+            using=str(data.get("using", "gist")),
+            elements=_as_str_pairs(data["elements"], "elements"),
+            where_sql=_opt_str(data.get("where_sql")),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class IndexSnapshot(_ToDictMixin):
     name: str
     columns: tuple[str, ...]
@@ -489,11 +507,14 @@ class IndexSnapshot(_ToDictMixin):
     using: str = "btree"
     opclass: str | None = None
     exprs: tuple[str | None, ...] = ()
+    storage_params: tuple[tuple[str, str], ...] = ()
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonData]) -> IndexSnapshot:
         raw_exprs = data.get("exprs", ())
         exprs = tuple(_opt_str(e) for e in _as_seq(raw_exprs, "exprs")) if raw_exprs else ()
+        raw_params = data.get("storage_params", ())
+        storage_params = _as_str_pairs(raw_params, "storage_params") if raw_params else ()
         return cls(
             name=str(data["name"]),
             columns=_str_tuple(data["columns"]),
@@ -505,6 +526,7 @@ class IndexSnapshot(_ToDictMixin):
             using=str(data.get("using", "btree")),
             opclass=_opt_str(data.get("opclass")),
             exprs=exprs,
+            storage_params=storage_params,
         )
 
 
@@ -579,6 +601,7 @@ class TableSnapshot(_ToDictMixin):
     unique_constraints: tuple[UniqueSnapshot, ...] = ()
     checks: tuple[CheckSnapshot, ...] = ()
     temporal_constraints: tuple[TemporalSnapshot, ...] = ()
+    excludes: tuple[ExcludeSnapshot, ...] = ()
     indexes: tuple[IndexSnapshot, ...] = ()
     unmanaged_indexes: tuple[UnmanagedIndexSnapshot, ...] = ()
     preserved_constraints: tuple[str, ...] = ()
@@ -616,6 +639,7 @@ class TableSnapshot(_ToDictMixin):
             unique_constraints=_from_seq(data, "unique_constraints", UniqueSnapshot),
             checks=_from_seq(data, "checks", CheckSnapshot),
             temporal_constraints=_from_seq(data, "temporal_constraints", TemporalSnapshot),
+            excludes=_from_seq(data, "excludes", ExcludeSnapshot),
             indexes=_from_seq(data, "indexes", IndexSnapshot),
             unmanaged_indexes=_from_seq(data, "unmanaged_indexes", UnmanagedIndexSnapshot),
             preserved_constraints=_str_tuple(data.get("preserved_constraints", ())),

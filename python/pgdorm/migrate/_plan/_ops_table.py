@@ -7,6 +7,7 @@ from pgdorm.enums import PartitionStrategy
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
     DdlColSpec,
+    ExcludeSnapshot,
     HazardLevel,
     LockMode,
     MigrationHazard,
@@ -50,6 +51,11 @@ class CreateTableDdlSpec:
     fks: Sequence[DdlFkSpec]
     checks: Sequence[CheckSnapshot]
     partition_by: PartitionBy | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _CreateTableWithExcludesSpec(CreateTableDdlSpec):
+    excludes: Sequence[ExcludeSnapshot] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -127,6 +133,10 @@ class CreateTable(_BaseOp):
             dep("all_tables", "", ""),
             *(dep("col", eff, tbl.name, c.name) for c in tbl.columns),
             *(dep("unique", eff, tbl.name, uq_cols_key(u.columns)) for u in tbl.unique_constraints),
+            *(
+                dep("unique", eff, tbl.name, uq_cols_key((*tc.columns, tc.range_column)))
+                for tc in tbl.temporal_constraints
+            ),
         }
         if pk_cols := tuple(c.name for c in tbl.columns if c.primary_key):
             out.add(dep("unique", eff, tbl.name, uq_cols_key(pk_cols)))
@@ -137,7 +147,11 @@ class CreateTable(_BaseOp):
     ) -> frozenset[OperationDependency]:
         tbl, defer_set = self.table, set(self.defer_fks)
         eff = tbl.schema or schema
-        req = {dep("schema", eff, ""), dep_absent("table", eff, tbl.name)}
+        req = {
+            dep("extensions", "", ""),
+            dep("schema", eff, ""),
+            dep_absent("table", eff, tbl.name),
+        }
         for fk in tbl.foreign_keys:
             rs = fk.ref_schema or eff
             if fk.name in defer_set or (rs == eff and fk.ref_table == tbl.name):
@@ -152,6 +166,8 @@ class CreateTable(_BaseOp):
         eff_schema, defer = tbl.schema or ctx.schema, frozenset(self.defer_fks)
         for chk in tbl.checks:
             validate_sql_fragment(chk.expr_sql, label=f"CHECK {chk.name!r}")
+        for ex in tbl.excludes:
+            validate_sql_fragment(ex.where_sql, label=f"EXCLUDE {ex.name!r}")
         part = (
             PartitionBy(
                 strategy=PartitionStrategy(tbl.partition_by.strategy.lower()),
@@ -162,13 +178,14 @@ class CreateTable(_BaseOp):
         )
         ddls = [
             RustCompiledDdl.create_table(
-                CreateTableDdlSpec(
+                _CreateTableWithExcludesSpec(
                     schema=eff_schema,
                     name=tbl.name,
                     columns=[col_spec(c) for c in tbl.columns],
                     pk_columns=list(tbl.pk_columns()),
                     uniques=tbl.unique_constraints,
                     temporals=tbl.temporal_constraints,
+                    excludes=tbl.excludes,
                     fks=[fk_spec(fk) for fk in tbl.foreign_keys if fk.name not in defer],
                     checks=tbl.checks,
                     partition_by=part,
