@@ -9,6 +9,7 @@ from pgdorm.query._select import ReadQuery, ResultRow, Select, row_model_fields
 from pgdorm.query._select_cols import (
     Executable,
     Returning,
+    ReturningRefBase,
     _OrderLimitMixin,
     _ReturningMixin,
     _TaggableMixin,
@@ -106,6 +107,20 @@ def _extract_read_projected_cols(
     return extract_select_projected_cols(query._source, query._projection)
 
 
+def _returning_ref_col_type(
+    tbl: type[Table], ref: ReturningRefBase
+) -> tuple[str | None, str | None]:
+    if ref.kind == "expr":
+        return (ref.alias, ref.pg_type)
+    if ref.kind == "merge_action":
+        return (ref.alias or "merge_action", "text")
+    if ref.kind == "source_col":
+        return (ref.alias or ref.column, ref.pg_type)
+    col_desc = tbl.__pg_columns__.get(ref.column)
+    pg_ty = col_desc.pg_type if col_desc is not None else ("xid" if ref.column == "xmin" else None)
+    return (ref.alias or ref.column, pg_ty)
+
+
 def _extract_write_projected_cols(
     inner: _ReturningMixin[Table],
 ) -> list[tuple[str | None, str | None]]:
@@ -117,23 +132,7 @@ def _extract_write_projected_cols(
         if tbl.__pg_optimistic_lock__:
             cols.append(("xmin", "xid"))
         return cols
-    out: list[tuple[str | None, str | None]] = []
-    for ref in inner._returning:
-        if ref.kind == "expr":
-            out.append((ref.alias, ref.pg_type))
-        elif ref.kind == "merge_action":
-            out.append((ref.alias or "merge_action", "text"))
-        elif ref.kind == "source_col":
-            out.append((ref.alias or ref.column, ref.pg_type))
-        else:
-            col_desc = tbl.__pg_columns__.get(ref.column)
-            pg_ty = (
-                col_desc.pg_type
-                if col_desc is not None
-                else ("xid" if ref.column == "xmin" else None)
-            )
-            out.append((ref.alias or ref.column, pg_ty))
-    return out
+    return [_returning_ref_col_type(tbl, ref) for ref in inner._returning]
 
 
 def _normalize_cte_key_cols(

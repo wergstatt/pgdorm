@@ -25,6 +25,13 @@ repos:
         pass_filenames: false
         types: [python]
 
+      - id: pyright-check
+        name: pyright surface check (basedpyright)
+        entry: uv run --no-sync basedpyright tests/typing/test_pyright_surface.py
+        language: system
+        pass_filenames: false
+        types: [python]
+
       - id: repo-hygiene
         name: repo hygiene (file-type allowlist, size caps & SVG check)
         entry: uv run --no-sync python tools/repo_hygiene.py

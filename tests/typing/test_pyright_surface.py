@@ -170,6 +170,35 @@ def check_pyright_surface() -> None:
     )
     assert_type(win_flt, pg.Expr[float | None])
 
+    # Distribution window functions: percent_rank() and cume_dist()
+    pr = pg.percent_rank().over(
+        partition_by=Member.organization_id,
+        order_by=Member.points.desc(),
+    )
+    cd = pg.cume_dist().over(
+        partition_by=Member.organization_id,
+        order_by=Member.points.desc(),
+    )
+    assert_type(pr, pg.Expr[float])
+    assert_type(cd, pg.Expr[float])
+
+    # Merge.on_never() with inline source rows and RETURNING target + source columns
+    src_rows = [
+        Member(organization_id=1, display_name="Alice", points=10),
+    ]
+    m_never = (
+        pg.merge(Member)
+        .using_rows(src_rows)
+        .on_never()
+        .when_not_matched_insert(
+            organization_id=Member.organization_id,
+            display_name=Member.display_name,
+            points=Member.points,
+        )
+        .returning(Member.member_id, Member.display_name)
+    )
+    assert_type(m_never, pgt.Returning[tuple[int, str]])
+
 
 def test_pyright_surface_compiles_cleanly() -> None:
     check_pyright_surface()
@@ -177,6 +206,8 @@ def test_pyright_surface_compiles_cleanly() -> None:
         pg.select(Member).columns(
             (Member.points + 1500) // 2,
             Member.score // 2.5,
+            pg.percent_rank().over(order_by=Member.points.desc()),
+            pg.cume_dist().over(order_by=Member.points.desc()),
             pg.sum(Member.points).over(
                 order_by=Member.joined_at.asc(),
                 frame=pg.range_between(
@@ -188,5 +219,7 @@ def test_pyright_surface_compiles_cleanly() -> None:
     )
     assert "cast(floor(cast(" in q_div.sql
     assert "AS BIGINT)" in q_div.sql
+    assert "percent_rank()" in q_div.sql
+    assert "cume_dist()" in q_div.sql
     assert "RANGE BETWEEN" in q_div.sql
     assert "PRECEDING AND CURRENT ROW" in q_div.sql

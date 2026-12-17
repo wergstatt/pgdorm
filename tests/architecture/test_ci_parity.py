@@ -366,7 +366,7 @@ def test_ci_macos_wheel_is_mandatory_release_gate() -> None:
     assert "optional: true" not in macos_need
 
 
-def test_ci_freethreaded_315t_and_pyright_jobs_wired() -> None:
+def test_ci_freethreaded_315t_and_pyright_jobs_wired(tmp_path: Path) -> None:
     """CI runs live 3.15t concurrency tests (on MR + release suite) and pyright surface checks."""
     from ci_dedup import VERIFY_JOBS, WHEEL_CONSUMERS
 
@@ -382,3 +382,7 @@ def test_ci_freethreaded_315t_and_pyright_jobs_wired() -> None:
     assert any(
         "pyright" in s and "tests/typing/test_pyright_surface.py" in s for s in typecheck_scripts
     ), "pyright check missing from .gitlab-ci.yml python-typecheck"
+
+    verify_tasks = {t.name: t for t in build_tasks(stage="pre-commit", cpus=4, cov_dir=tmp_path)}
+    assert "pyright-check" in verify_tasks
+    assert "tests/typing/test_pyright_surface.py" in verify_tasks["pyright-check"].cmd

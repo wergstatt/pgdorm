@@ -57,7 +57,7 @@ def test_multithreaded_model_create_and_patch_construction() -> None:
     barrier = threading.Barrier(_THREAD_COUNT)
 
     def _worker(tid: int) -> int:
-        barrier.wait()
+        barrier.wait(timeout=30.0)
         built = 0
         for idx in range(_MODEL_ITERS_PER_THREAD):
             email = f"mt-model-{tid}-{idx}@dorm.test"
@@ -122,7 +122,7 @@ async def _run_thread_db_workload(
     guest_ids: list[int] = []
     profile_ids: list[int] = []
     try:
-        barrier.wait()
+        barrier.wait(timeout=30.0)
         for round_idx in range(_ROUNDS_PER_THREAD):
             email = f"ft-{run_id}-t{tid}-r{round_idx}@dorm.test"
             create_dto = pg.Create(

@@ -355,7 +355,11 @@ def _validate_merge_on_key(
         case (ColBase() as left, NamedExprBase() as right):
             _validate_merge_on_target_col(target, left, label="left column")
             cte_name = _merge_source_cte_name(source)
-            if right._col_ref is None or (cte_name is not None and right._col_ref[0] != cte_name):
+            if (
+                right._col_ref is None
+                or src_tbl is not None
+                or (cte_name is not None and right._col_ref[0] != cte_name)
+            ):
                 raise QueryBuildError(
                     f"Merge.on(...) right column {right.name!r} does not belong to source CTE "
                     f"{cte_name!r}"
