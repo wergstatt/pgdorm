@@ -22,6 +22,8 @@ pub struct NullabilityEnv<'a> {
     /// Non-physical relations (CTEs, `LATERAL` subqueries, `UNNEST` sources) whose alias
     /// must never fall back to a same-named physical table in `SchemaNullability`.
     pub shadowed_relations: HashSet<String>,
+    /// CTE relation alias -> underlying CTE name for looking up projected CTE NOT NULL columns.
+    pub cte_aliases: HashMap<String, String>,
     /// Columns made nullable by `ROLLUP` / `CUBE` / `GROUPING SETS` in post-`GROUP BY` stages,
     /// keyed by `(normalized_table_qualifier, column_name)`.
     pub nullable_group_cols: HashSet<(Option<String>, String)>,
@@ -49,6 +51,7 @@ impl<'a> NullabilityEnv<'a> {
             default_rel: Some(alias.unwrap_or(table).to_owned()),
             nullable_relations: HashSet::new(),
             shadowed_relations: HashSet::new(),
+            cte_aliases: HashMap::new(),
             nullable_group_cols: HashSet::new(),
             group_by_exprs: Vec::new(),
         }
@@ -87,6 +90,7 @@ impl<'a> NullabilityEnv<'a> {
             default_rel: None,
             nullable_relations: HashSet::new(),
             shadowed_relations: HashSet::new(),
+            cte_aliases: HashMap::new(),
             nullable_group_cols: HashSet::new(),
             group_by_exprs: Vec::new(),
         };
@@ -107,6 +111,7 @@ impl<'a> NullabilityEnv<'a> {
                 .to_owned();
             if stmt.is_cte_ref || is_cte_relation(stmt.schema.as_deref(), &stmt.table, cte_names) {
                 env.shadowed_relations.insert(base_rel.clone());
+                env.cte_aliases.insert(base_rel.clone(), stmt.table.clone());
             } else {
                 let entry = (stmt.schema.clone(), stmt.table.clone());
                 env.alias_to_table.insert(base_rel.clone(), entry.clone());
@@ -145,11 +150,11 @@ impl<'a> NullabilityEnv<'a> {
         } else {
             j.alias.as_deref().unwrap_or(&j.table).to_owned()
         };
-        if j.lateral_subquery.is_some()
-            || j.unnest.is_some()
-            || is_cte_relation(j.schema.as_deref(), &j.table, cte_names)
-        {
+        if j.lateral_subquery.is_some() || j.unnest.is_some() {
             self.shadowed_relations.insert(rel_name.clone());
+        } else if is_cte_relation(j.schema.as_deref(), &j.table, cte_names) {
+            self.shadowed_relations.insert(rel_name.clone());
+            self.cte_aliases.insert(rel_name.clone(), j.table.clone());
         } else if !j.table.is_empty() {
             let entry = (j.schema.clone(), j.table.clone());
             self.alias_to_table.insert(rel_name.clone(), entry);
@@ -165,6 +170,7 @@ impl<'a> NullabilityEnv<'a> {
             default_rel: self.default_rel.clone(),
             nullable_relations: self.nullable_relations.clone(),
             shadowed_relations: self.shadowed_relations.clone(),
+            cte_aliases: self.cte_aliases.clone(),
             nullable_group_cols: self.nullable_group_cols.clone(),
             group_by_exprs: self.group_by_exprs.clone(),
         };
@@ -215,6 +221,11 @@ impl<'a> NullabilityEnv<'a> {
                 self.shadowed_relations.insert(rel.clone());
             }
         }
+        for (alias, cte_name) in &outer.cte_aliases {
+            if !inner_own.contains(alias) {
+                self.cte_aliases.insert(alias.clone(), cte_name.clone());
+            }
+        }
         for rel in &outer.nullable_relations {
             if !inner_own.contains(rel) {
                 self.nullable_relations.insert(rel.clone());
@@ -245,7 +256,13 @@ impl<'a> NullabilityEnv<'a> {
         let is_pg_sys_col = matches!(name, "ctid" | "xmin" | "xmax" | "tableoid");
         match table {
             Some(t) => {
-                if self.shadowed_relations.contains(t) || self.nullable_relations.contains(t) {
+                if self.nullable_relations.contains(t) {
+                    return true;
+                }
+                if let Some(cte_name) = self.cte_aliases.get(t) {
+                    return !self.schema.is_cte_col_not_null(cte_name, name);
+                }
+                if self.shadowed_relations.contains(t) {
                     return true;
                 }
                 if is_pg_sys_col {
@@ -256,19 +273,25 @@ impl<'a> NullabilityEnv<'a> {
                     None => !self.schema.is_col_not_null(None, t, name),
                 }
             }
-            None => match &self.default_table {
-                Some((sch, phys)) => {
-                    let rel = self.default_rel.as_deref().unwrap_or(phys.as_str());
+            None => {
+                if let Some(rel) = self.default_rel.as_deref() {
                     if self.nullable_relations.contains(rel) {
                         return true;
                     }
-                    if is_pg_sys_col {
-                        return false;
+                    if let Some(cte_name) = self.cte_aliases.get(rel) {
+                        return !self.schema.is_cte_col_not_null(cte_name, name);
                     }
-                    !self.schema.is_col_not_null(sch.as_deref(), phys, name)
                 }
-                None => true,
-            },
+                match &self.default_table {
+                    Some((sch, phys)) => {
+                        if is_pg_sys_col {
+                            return false;
+                        }
+                        !self.schema.is_col_not_null(sch.as_deref(), phys, name)
+                    }
+                    None => true,
+                }
+            }
         }
     }
 

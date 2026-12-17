@@ -5350,3 +5350,200 @@ fn probes_jsonb_nullability_custom_operators_and_from_function_sources() {
         ProbeSkipReason::VolatileFunction("my_custom_srf".into())
     );
 }
+
+#[test]
+fn cte_not_null_propagation_prunes_unknown_while_respecting_outer_joins_and_shadowing() {
+    let i32_p = |n: i32| Expr::Param {
+        value: Value::Int4(n),
+        pg_type: PgType::Int4,
+    };
+    let schema = SchemaNullability::from_not_null([
+        ("node".into(), vec!["node_id".into(), "parent_id".into()]),
+        ("cte:gp".into(), vec!["node_id".into(), "parent_id".into()]),
+        (
+            "room".into(),
+            vec!["room_id".into(), "dormitory_id".into(), "floor".into()],
+        ),
+        ("cte:room".into(), vec!["dormitory_id".into()]),
+    ]);
+
+    let has_unknown_where = |ast: &QueryAst| {
+        let probe = compile_coverage_probe(ast, &schema).unwrap();
+        probe
+            .branches
+            .iter()
+            .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown")
+    };
+
+    // 1) UPDATE ... FROM CTE `gp` with NOT NULL projected columns prunes `where_predicate:unknown`.
+    let gp_base = {
+        let mut s = base_select("node");
+        s.schema = None;
+        s.items = vec![
+            SelectItem::Column(SelectColumn {
+                table: Some("node".into()),
+                name: "node_id".into(),
+            }),
+            SelectItem::Column(SelectColumn {
+                table: Some("node".into()),
+                name: "parent_id".into(),
+            }),
+        ];
+        s
+    };
+    let upd_with_gp = WithStmt {
+        ctes: vec![CteDef {
+            name: "gp".into(),
+            columns: vec![],
+            recursive: false,
+            materialized: None,
+            base: QueryAst::Select(Box::new(gp_base.clone())),
+            recursive_step: None,
+            search: None,
+            cycle: None,
+        }],
+        main: QueryAst::Update(Box::new(UpdateStmt {
+            schema: None,
+            table: "node".into(),
+            table_alias: None,
+            sets: vec![(
+                "parent_id".into(),
+                UpdateValue::Expr(col(Some("gp"), "parent_id")),
+            )],
+            from: vec![FromTable {
+                schema: None,
+                table: "gp".into(),
+                alias: None,
+                is_cte_ref: true,
+            }],
+            filter: Some(Expr::Binary {
+                left: Box::new(Expr::Binary {
+                    left: Box::new(col(Some("node"), "parent_id")),
+                    op: BinOp::Eq,
+                    right: Box::new(col(Some("gp"), "node_id")),
+                }),
+                op: BinOp::And,
+                right: Box::new(Expr::Binary {
+                    left: Box::new(col(Some("gp"), "parent_id")),
+                    op: BinOp::Ne,
+                    right: Box::new(col(Some("node"), "parent_id")),
+                }),
+            }),
+            returning: vec![],
+            tag: None,
+        })),
+        tag: None,
+    };
+    assert!(!has_unknown_where(&QueryAst::With(Box::new(upd_with_gp))));
+
+    // 2) Unqualified column in `SELECT ... FROM gp WHERE node_id = 1` resolves via `cte:gp`.
+    let mut from_gp = base_select("gp");
+    from_gp.schema = None;
+    from_gp.is_cte_ref = true;
+    from_gp.filter = Some(Expr::Binary {
+        left: Box::new(col(None, "node_id")),
+        op: BinOp::Eq,
+        right: Box::new(i32_p(1)),
+    });
+    assert!(!has_unknown_where(&QueryAst::Select(Box::new(from_gp))));
+
+    // 3) INNER JOIN CTE prunes unknown; LEFT JOIN CTE keeps unknown; correlated outer CTE propagates.
+    let make_join_cte = |kind: JoinKind| {
+        let mut s = base_select("node");
+        s.schema = None;
+        s.joins.push(JoinClause {
+            kind,
+            schema: None,
+            table: "gp".into(),
+            alias: None,
+            condition: JoinCondition::On(vec![(
+                "node".into(),
+                "parent_id".into(),
+                "gp".into(),
+                "node_id".into(),
+            )]),
+            extra_filter: None,
+            lateral_subquery: None,
+            unnest: None,
+        });
+        s.filter = Some(Expr::Binary {
+            left: Box::new(col(Some("gp"), "parent_id")),
+            op: BinOp::Eq,
+            right: Box::new(i32_p(1)),
+        });
+        QueryAst::With(Box::new(WithStmt {
+            ctes: vec![CteDef {
+                name: "gp".into(),
+                columns: vec![],
+                recursive: false,
+                materialized: None,
+                base: QueryAst::Select(Box::new(gp_base.clone())),
+                recursive_step: None,
+                search: None,
+                cycle: None,
+            }],
+            main: QueryAst::Select(Box::new(s)),
+            tag: None,
+        }))
+    };
+    assert!(!has_unknown_where(&make_join_cte(JoinKind::Inner)));
+    assert!(has_unknown_where(&make_join_cte(JoinKind::Left)));
+
+    let mut corr_sub = base_select("node");
+    corr_sub.schema = None;
+    corr_sub.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("node"), "node_id")),
+        op: BinOp::Eq,
+        right: Box::new(col(Some("gp"), "parent_id")),
+    });
+    let mut outer_gp = base_select("gp");
+    outer_gp.schema = None;
+    outer_gp.is_cte_ref = true;
+    outer_gp.filter = Some(Expr::Exists {
+        subquery: Box::new(corr_sub),
+        negated: false,
+    });
+    let corr_probe = compile_coverage_probe(
+        &QueryAst::With(Box::new(WithStmt {
+            ctes: vec![CteDef {
+                name: "gp".into(),
+                columns: vec![],
+                recursive: false,
+                materialized: None,
+                base: QueryAst::Select(Box::new(gp_base)),
+                recursive_step: None,
+                search: None,
+                cycle: None,
+            }],
+            main: QueryAst::Select(Box::new(outer_gp)),
+            tag: None,
+        })),
+        &schema,
+    )
+    .unwrap();
+    assert!(!corr_probe
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"));
+
+    // 4) CTE named `room` uses `cte:room` (`dormitory_id` NOT NULL, `floor` nullable), NOT table `room`.
+    let mut shadow_floor = base_select("room");
+    shadow_floor.schema = None;
+    shadow_floor.is_cte_ref = true;
+    shadow_floor.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("room"), "floor")),
+        op: BinOp::Gt,
+        right: Box::new(i32_p(1)),
+    });
+    assert!(has_unknown_where(&QueryAst::Select(Box::new(shadow_floor))));
+
+    let mut shadow_dorm = base_select("room");
+    shadow_dorm.schema = None;
+    shadow_dorm.is_cte_ref = true;
+    shadow_dorm.filter = Some(Expr::Binary {
+        left: Box::new(col(Some("room"), "dormitory_id")),
+        op: BinOp::Eq,
+        right: Box::new(i32_p(1)),
+    });
+    assert!(!has_unknown_where(&QueryAst::Select(Box::new(shadow_dorm))));
+}

@@ -354,7 +354,7 @@ def _child_fk_candidates(
                 ".allow_seq_scan(reason=...)."
             ),
         )
-        for fk in owner_base.__pg_resolved_fks__
+        for fk in (*owner_base.__pg_resolved_fks__, *owner_base.__pg_logical_fks__)
         if (fk.ref_schema, fk.ref_table) == left_key
     ]
 
@@ -378,7 +378,7 @@ def _fk_candidates(existing_tables: tuple[AnyTable, ...], target: AnyTable) -> l
                 fk_local_cols=fk.columns,
                 lint_msg=None,
             )
-            for fk in left_base.__pg_resolved_fks__
+            for fk in (*left_base.__pg_resolved_fks__, *left_base.__pg_logical_fks__)
             if (fk.ref_schema, fk.ref_table) == target_key
         )
     return candidates

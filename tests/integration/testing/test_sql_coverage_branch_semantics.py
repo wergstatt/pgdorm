@@ -31,6 +31,7 @@ from tests.test_support.dorm import (
     Species,
     StageGuestFeed,
 )
+from tests.test_support.external_fk_fixtures import TempTreeNode
 from tests.test_support.factories import create_dorm_schema
 
 
@@ -2222,3 +2223,83 @@ async def test_merge_not_matched_by_source_and_conditional_fallthrough_live(
         "matched_fallthrough": True,
         "not_matched_by_source_fallthrough": True,
     }
+
+
+async def test_cte_not_null_and_self_join_alias_dml_reach_full_sql_branch_coverage(
+    pg_db: TestDB,
+) -> None:
+    # 1. UPDATE ... FROM CTE projecting NOT NULL columns emits zero unreachable `unknown` branches
+    gp_cte = pg.cte(
+        "gp", pg.select(TempTreeNode).columns(TempTreeNode.node_id, TempTreeNode.parent_id)
+    )
+    stmt_cte = pg.with_(
+        gp_cte,
+        query=(
+            pg.update(TempTreeNode)
+            .from_(gp_cte)
+            .set(parent_id=gp_cte[TempTreeNode.parent_id])
+            .where(
+                (TempTreeNode.parent_id == gp_cte[TempTreeNode.node_id])
+                & (gp_cte[TempTreeNode.parent_id] != TempTreeNode.parent_id)
+            )
+            .returning(TempTreeNode.node_id, TempTreeNode.parent_id)
+        ),
+    )
+    async with pg_db.transaction() as tx:
+        await tx.stage(
+            TempTreeNode,
+            [
+                TempTreeNode(node_id=1, parent_id=1),
+                TempTreeNode(node_id=2, parent_id=1),
+                TempTreeNode(node_id=3, parent_id=2),
+            ],
+        )
+        with sql_coverage() as cov_cte:
+            rows = await tx.all(stmt_cte)
+            rows_converged = await tx.all(stmt_cte)
+    assert rows == [(3, 1)]
+    assert rows_converged == []
+    q_cte = _single_query(cov_cte)
+    assert q_cte.probe_errors == ()
+    assert not any(b.outcome == "unknown" for b in q_cte.branches)
+    assert q_cte.total_count > 0
+    assert q_cte.covered_count == q_cte.total_count
+
+    # 2. Self-join UPDATE ... FROM t AS gp and DELETE ... USING t AS gp achieve 100% SQL branch cov
+    gp = TempTreeNode.alias("gp")
+    stmt_upd = (
+        pg.update(TempTreeNode)
+        .from_(gp)
+        .set(parent_id=gp.parent_id)
+        .where((TempTreeNode.parent_id == gp.node_id) & (gp.parent_id != TempTreeNode.parent_id))
+        .returning(TempTreeNode.node_id, TempTreeNode.parent_id)
+    )
+    stmt_del = (
+        pg.delete(TempTreeNode)
+        .using(gp)
+        .where((TempTreeNode.parent_id == gp.node_id) & (TempTreeNode.node_id != gp.node_id))
+        .returning(TempTreeNode.node_id)
+    )
+    async with pg_db.transaction() as tx:
+        await tx.stage(
+            TempTreeNode,
+            [
+                TempTreeNode(node_id=1, parent_id=1),
+                TempTreeNode(node_id=2, parent_id=1),
+                TempTreeNode(node_id=3, parent_id=2),
+            ],
+        )
+        with sql_coverage() as cov_alias:
+            u_rows = await tx.all(stmt_upd)
+            u_rows_converged = await tx.all(stmt_upd)
+            d_rows = await tx.all(stmt_del)
+            d_rows_converged = await tx.all(stmt_del)
+    assert u_rows == [(3, 1)]
+    assert u_rows_converged == []
+    assert sorted(r[0] for r in d_rows) == [2, 3]
+    assert d_rows_converged == []
+    for q_alias in cov_alias.report().queries:
+        assert q_alias.probe_errors == ()
+        assert not any(b.outcome == "unknown" for b in q_alias.branches)
+        assert q_alias.total_count > 0
+        assert q_alias.covered_count == q_alias.total_count

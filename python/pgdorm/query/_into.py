@@ -223,6 +223,25 @@ def _is_scalar_type_table_col(
     return False
 
 
+def _is_scalar_jsonb_col(
+    fname: str,
+    current: _BoundSource,
+    all_sources: tuple[_BoundSource, ...],
+    *,
+    is_root: bool = False,
+) -> bool:
+    if any(fname in (s.alias, s.table.__pg_table__) for s in all_sources):
+        return False
+    if (col := current.table.__pg_columns__.get(fname)) is not None:
+        return col.pg_type in ("json", "jsonb")
+    if is_root:
+        return any(
+            (c := s.table.__pg_columns__.get(fname)) is not None and c.pg_type in ("json", "jsonb")
+            for s in all_sources[1:]
+        )
+    return False
+
+
 def _scalar_field_names(model: type[object], fields: tuple[str, ...]) -> tuple[str, ...]:
     hints = typing.get_type_hints(model)
     return tuple(
@@ -569,7 +588,9 @@ def _build_node(
     plan_fields: list[_PlanField] = []
     for fname in fields:
         ann = hints.get(fname)
-        if (nested := _unwrap_nested_model(ann)) is not None:
+        if (nested := _unwrap_nested_model(ann)) is not None and not _is_scalar_jsonb_col(
+            fname, current, all_sources, is_root=(current is state.root)
+        ):
             plan_fields.append(
                 _bind_child_model(
                     model,
@@ -618,7 +639,10 @@ def has_nested_fields(
     hints = typing.get_type_hints(model)
     for f in fields:
         ann = hints.get(f)
-        if _unwrap_nested_model(ann) is not None:
+        if _unwrap_nested_model(ann) is not None and not (
+            (col := source_table.__pg_columns__.get(f)) is not None
+            and col.pg_type in ("json", "jsonb")
+        ):
             return True
         if _unwrap_collection(ann) is not None and not (
             f in source_table.__pg_columns__

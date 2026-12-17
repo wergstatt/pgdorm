@@ -28,6 +28,12 @@ from tests.test_support.dorm import (
     SpeciesType,
     Task,
 )
+from tests.test_support.model_fixtures import (
+    AuditTag,
+    MemberProfile,
+    MemberProfileNote,
+    ProfilePrefs,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1226,3 +1232,103 @@ def test_type_table_enum_and_decorator_hydration_targets() -> None:
         .into(_BookingNamedStatus)
     )
     assert getattr(hydration_target(q_named_tt), "__pg_nested_plan__", None) is not None
+
+
+def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
+    class _FlatProfileModel(BaseModel):
+        member_profile_id: int
+        prefs: ProfilePrefs
+        opt_prefs: ProfilePrefs | None
+        audit: AuditTag
+        opt_audit: AuditTag | None
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _FlatProfileDc:
+        member_profile_id: int
+        prefs: ProfilePrefs
+        opt_prefs: ProfilePrefs | None
+        audit: AuditTag
+        opt_audit: AuditTag | None
+
+    # Flat .into(...) uses flat fast path with TypeDecorator post-processors
+    for dto_cls in (_FlatProfileModel, _FlatProfileDc):
+        q_flat = pg.select(MemberProfile).into(dto_cls)
+        target = hydration_target(q_flat)
+        plan = getattr(target, "__pg_into_plan__", None)
+        assert plan is not None
+        assert plan[0] is dto_cls
+        assert set(plan[1]) == {"prefs", "opt_prefs", "audit", "opt_audit"}
+        assert all(dec is not None for _, dec in plan[1].values())
+
+    # Nested .include(...).into(...) keeps jsonb columns as scalar leaves (not child tables)
+    class _ProfileWithNotesModel(BaseModel):
+        member_profile_id: int
+        prefs: ProfilePrefs
+        opt_prefs: ProfilePrefs | None
+        audit: AuditTag
+        opt_audit: AuditTag | None
+        notes: list[MemberProfileNote]
+
+    q_inc = (
+        pg.select(MemberProfile)
+        .include(MemberProfileNote, alias="notes")
+        .into(_ProfileWithNotesModel)
+    )
+    inc_plan = getattr(hydration_target(q_inc), "__pg_nested_plan__", None)
+    assert inc_plan is not None
+    fields_by_name = dict(inc_plan[5])
+    for col_name in ("prefs", "opt_prefs", "audit", "opt_audit"):
+        leaf = fields_by_name[col_name]
+        assert isinstance(leaf, tuple)
+        assert leaf[2] is not None
+
+    # Root-level scalar jsonb col resolved from a joined table (`is_root=True`, `all_sources[1:]`)
+    class _FlatNoteWithProfileJsonb(BaseModel):
+        member_profile_note_id: int
+        body: str
+        prefs: ProfilePrefs
+        audit: AuditTag
+
+    q_joined_flat = pg.select(MemberProfileNote).join(MemberProfile).into(_FlatNoteWithProfileJsonb)
+    jf_plan = getattr(hydration_target(q_joined_flat), "__pg_nested_plan__", None)
+    assert jf_plan is not None
+    jf_fields = dict(jf_plan[5])
+    assert isinstance(jf_fields["prefs"], tuple)
+    assert jf_fields["prefs"][2] is not None
+    assert isinstance(jf_fields["audit"], tuple)
+    assert jf_fields["audit"][2] is not None
+
+    # Nested child model on non-root joined source (`is_root=False`) with jsonb column
+    class _ProfileChildDto(BaseModel):
+        member_profile_id: int
+        prefs: ProfilePrefs
+        audit: AuditTag
+
+    class _NoteWithProfileChild(BaseModel):
+        member_profile_note_id: int
+        member_profile: _ProfileChildDto
+
+    q_joined_nested = pg.select(MemberProfileNote).join(MemberProfile).into(_NoteWithProfileChild)
+    jn_plan = getattr(hydration_target(q_joined_nested), "__pg_nested_plan__", None)
+    assert jn_plan is not None
+    child_fields = dict(jn_plan[5][1][1][5])
+    assert isinstance(child_fields["prefs"], tuple)
+    assert child_fields["prefs"][2] is not None
+    assert isinstance(child_fields["audit"], tuple)
+    assert child_fields["audit"][2] is not None
+
+    # Non-root child model with nested model field matched by columns (not table name or jsonb col)
+    class _RegionSummary(BaseModel):
+        parent_region_id: int | None
+        code: str
+
+    class _DormWithRegionAliasField(BaseModel):
+        dormitory_id: int
+        geo: _RegionSummary
+
+    class _RoomWithNestedGeo(BaseModel):
+        room_id: int
+        dormitory: _DormWithRegionAliasField
+
+    q_deep = pg.select(Room).join(Dormitory).join(Region).into(_RoomWithNestedGeo)
+    assert getattr(hydration_target(q_deep), "__pg_nested_plan__", None) is not None

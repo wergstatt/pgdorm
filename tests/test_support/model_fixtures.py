@@ -63,12 +63,19 @@ class MemberProfile(pg.Table, schema="ext"):
     prefs: pg.Col[ProfilePrefs] = jsonb(index=True)
     opt_prefs: pg.Col[ProfilePrefs | None] = jsonb(default=None)
     audit: pg.Col[AuditTag] = jsonb(default_factory=lambda: AuditTag(source="cli"))
+    opt_audit: pg.Col[AuditTag | None] = jsonb(default=None)
     payload: pg.Col[EventPayload] = jsonb()
     plain_union: pg.Col[PlainUnionPayload | None] = jsonb(default=None)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (pg.Index(cls.prefs, using=IndexMethod.GIN, opclass="jsonb_path_ops"),)
+
+
+class MemberProfileNote(pg.Table, schema="ext"):
+    member_profile_note_id: pg.Col[int] = pg.pk()
+    member_profile_id: pg.Col[int] = pg.fk(MemberProfile, on_delete=OnDelete.CASCADE)
+    body: pg.Col[str]
 
 
 class VectorDoc(pg.Table, schema="ext"):

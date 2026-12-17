@@ -215,6 +215,13 @@ impl SchemaNullability {
             .is_some_and(|cols| cols.iter().any(|c| c == col))
     }
 
+    pub fn is_cte_col_not_null(&self, cte: &str, col: &str) -> bool {
+        let key = format!("cte:{cte}");
+        self.not_null_cols
+            .get(&key)
+            .is_some_and(|cols| cols.iter().any(|c| c == col))
+    }
+
     pub fn first_not_null_col(&self, schema: Option<&str>, table: &str) -> Option<&str> {
         self.lookup_not_null(schema, table)
             .and_then(|cols| cols.first())

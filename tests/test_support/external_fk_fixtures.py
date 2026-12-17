@@ -62,3 +62,21 @@ class ExternalOrderMirror(pg.Table, schema="ext"):
 
 class ExternalOrderTemp(pg.Table, temp=True):
     user_id: pg.Col[int] = pg.logical_fk(AuthUser)
+
+
+class TempTreeNode(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+    node_id: pg.Col[int] = pg.pk()
+    parent_id: pg.Col[int] = pg.col()
+
+
+class ExternalCustomerNote(pg.Table, schema="ext"):
+    external_customer_note_id: pg.Col[int] = pg.pk()
+    owner_legacy_customer_id: pg.Col[int] = pg.logical_fk(LegacyCustomer)
+    label: pg.Col[str]
+
+
+def make_writable_legacy_customer() -> type[pg.Table]:
+    class LegacyCustomer(pg.Table, schema="legacy"):
+        legacy_customer_id: pg.Col[int] = pg.pk()
+
+    return LegacyCustomer

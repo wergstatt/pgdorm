@@ -127,6 +127,7 @@ def _collect_merge_col_map(
         merged,
         f"Merge.{clause}",
         allow_created_stamp=(clause == "when_not_matched_insert"),
+        allow_immutable=(clause == "when_not_matched_insert"),
     )
     return merged
 
@@ -194,7 +195,13 @@ def _check_auto_target(
     if (
         tcol is not None
         and clause == "when_matched_update"
-        and (name in skip_cols or tcol.primary_key or tcol.identity or tcol.server_managed)
+        and (
+            name in skip_cols
+            or tcol.primary_key
+            or tcol.identity
+            or tcol.server_managed
+            or tcol.immutable
+        )
     ):
         return False
     check_writable_target(target, name, src_ty, f"Merge.{clause}")
@@ -598,9 +605,9 @@ class _FilteredDmlMixin[T: Table](_AllowFullTableMixin[T]):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
     _sets: tuple[tuple[str, UpdateValue], ...] = ()
-    _from_tables: tuple[type[Table] | CteTarget, ...] = ()
+    _from_tables: tuple[AnyTable | CteTarget, ...] = ()
 
-    def from_(self, *sources: type[Table] | CteTarget) -> Update[T]:
+    def from_(self, *sources: AnyTable | CteTarget) -> Update[T]:
         if not sources:
             raise QueryBuildError("Update.from_(...) requires at least one source table or CTE")
         return replace(self, _from_tables=(*self._from_tables, *sources))
@@ -641,9 +648,9 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]):
-    _using_tables: tuple[type[Table] | CteTarget, ...] = ()
+    _using_tables: tuple[AnyTable | CteTarget, ...] = ()
 
-    def using(self, *sources: type[Table] | CteTarget) -> Delete[T]:
+    def using(self, *sources: AnyTable | CteTarget) -> Delete[T]:
         if not sources:
             raise QueryBuildError("Delete.using(...) requires at least one source table or CTE")
         return replace(self, _using_tables=(*self._using_tables, *sources))
