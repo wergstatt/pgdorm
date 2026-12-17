@@ -72,9 +72,33 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
     ),
     CompanionEntry(
         example_slug="extensions_and_jsonb",
+        class_name="ExternalOrder",
+        category=CompanionCategory.TYPE_DEMO,
+        reason=(
+            "Managed table showcasing pg.logical_fk, write-once immutable columns, "
+            "and client-supplied public_id."
+        ),
+    ),
+    CompanionEntry(
+        example_slug="extensions_and_jsonb",
         class_name="GuestPreference",
         category=CompanionCategory.TYPE_DEMO,
         reason="Typed pg.jsonb() discriminated union and custom extension index demo table.",
+    ),
+    CompanionEntry(
+        example_slug="extensions_and_jsonb",
+        class_name="LegacyCustomer",
+        category=CompanionCategory.LEGACY,
+        reason="Read-only external customer stub referenced via pg.logical_fk.",
+    ),
+    CompanionEntry(
+        example_slug="extensions_and_jsonb",
+        class_name="StageNodeRoot",
+        category=CompanionCategory.TYPE_DEMO,
+        reason=(
+            "Keyed pg_temp state table showcasing tx.iterate_keyed() pure-SQL fixpoint "
+            "and Table.alias() DML."
+        ),
     ),
     CompanionEntry(
         example_slug="extensions_and_jsonb",
