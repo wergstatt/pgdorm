@@ -93,6 +93,15 @@ GUIDE_PAGES: tuple[Page, ...] = (
         group="Production Guides",
         tech_nav="Registries, Protocols, Migrations & Testing",
     ),
+    Page(
+        path="guide/stability-and-semver.md",
+        title="Stability, SemVer & Platform Support Policy",
+        nav="Stability & SemVer Policy",
+        kind="guide",
+        section="Get Started",
+        group="Production Guides",
+        tech_nav="Public Facades, Ledger Contract, POSIX Wheels & Deprecations",
+    ),
 )
 
 MIGRATION_GUIDE_PAGES: tuple[Page, ...] = (

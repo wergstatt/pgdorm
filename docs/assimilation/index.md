@@ -145,7 +145,7 @@ When moving existing SQLAlchemy, SQLModel, Django, or Alembic/Aerich tables unde
    - PostgreSQL registers every table's composite row type in `pg_type`. Creating a `pg.TypeTable` named `StateType` (`state_type`) inside the same schema as an existing `CREATE TYPE state_type AS ENUM` fails with `SQLSTATE 42710` (`type "state_type" already exists`). Either adopt `pgdorm` tables in a dedicated schema, rename the legacy enum type first (`ALTER TYPE state_type RENAME TO state_enum`), or drop the legacy enum after backfilling to the `TypeTable` FK.
 6. **`ignore_tables=frozenset(...)` & `baseline_schema()` ledger hygiene:**
    - Pass a `frozenset[str]` — never a tuple — to `pgm.MigrationApp(SCHEMA, ignore_tables=frozenset({"alembic_version"}))` or `pgm.MigrationPolicy(ignore_tables=frozenset({"django_migrations"}))` so legacy migration metadata tables stay ignored by `plan`, `sync`, and `drift`.
-   - Call `await pgm.baseline_schema(pool, SCHEMA, ...)` once to stamp `_pgdorm.migration`. Remember that `baseline_schema()` returns a persisted `MigrationRecord` ledger row — **do not** pass it into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)` (both require code-defined `pgm.Migration` values and raise `TypeError` on `MigrationRecord`).
+   - Call `await pgm.baseline_schema(pool, SCHEMA, ...)` once to stamp `_pgdorm.migration_record`. Remember that `baseline_schema()` returns a persisted `MigrationRecord` ledger row — **do not** pass it into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)` (both require code-defined `pgm.Migration` values and raise `TypeError` on `MigrationRecord`).
 
 ## Recommended Migration Rules for Existing Tables
 

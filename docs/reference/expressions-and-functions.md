@@ -667,6 +667,30 @@ Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_a
 
 Emits `dense_rank()`. Chain with `.over(...)`.
 
+### `percent_rank` {#percent_rank}
+
+<!-- dorm:sig pgdorm:percent_rank -->
+```python title="signature"
+def percent_rank() -> Expr[float]: ...
+```
+
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
+<!-- /dorm:sig -->
+
+Emits `percent_rank()` (relative rank in `[0.0, 1.0]`). Chain with `.over(...)`.
+
+### `cume_dist` {#cume_dist}
+
+<!-- dorm:sig pgdorm:cume_dist -->
+```python title="signature"
+def cume_dist() -> Expr[float]: ...
+```
+
+Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
+<!-- /dorm:sig -->
+
+Emits `cume_dist()` (cumulative distribution in `(0.0, 1.0]`). Chain with `.over(...)`.
+
 ### `lag` {#lag}
 
 <!-- dorm:sig pgdorm:lag -->
@@ -782,7 +806,7 @@ def range_between(start: FrameBound, end: FrameBound | None = None) -> WindowFra
 Used in: [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md)
 <!-- /dorm:sig -->
 
-Constructs a `RANGE BETWEEN <start> AND <end>` window frame.
+Constructs a `RANGE BETWEEN <start> AND <end>` window frame, supporting `FrameBoundKind` anchors as well as `(int | timedelta | Decimal | float, FrameOffsetDir)` offset bounds (e.g. `RANGE BETWEEN $1 PRECEDING AND CURRENT ROW` for rolling time windows).
 
 ### `groups_between` {#groups_between}
 

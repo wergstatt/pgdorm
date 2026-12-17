@@ -1,7 +1,7 @@
 # Revenue analytics with FILTER, ROLLUP/GROUPING, CASE, window frames, and CTE ranking.
 
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pgdorm as pg
@@ -158,10 +158,37 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         .where(Charge.amount > avg_charge)
         .order_by(Charge.amount.desc())
     )
+    # 4. Distribution ranks (percent_rank/cume_dist), RANGE BETWEEN INTERVAL, and // floor division.
+    stay_start = pg.func("lower", Booking.stay, returns=date)
+    rolling_2d = (
+        pg.sum(Charge.amount)
+        .over(
+            order_by=stay_start.asc(),
+            frame=pg.range_between(
+                (timedelta(days=1), pg.enums.FrameOffsetDir.PRECEDING),
+                pg.enums.FrameBoundKind.CURRENT_ROW,
+            ),
+        )
+        .alias("rolling_2d")
+    )
+    dist_q = (
+        pg.select(Charge)
+        .join(Booking, require_using=True)
+        .columns(
+            Charge.description,
+            Charge.amount,
+            (Charge.amount // Decimal(100)).alias("vouchers"),
+            pg.percent_rank().over(order_by=Charge.amount.asc()).alias("pct_rank"),
+            pg.cume_dist().over(order_by=Charge.amount.asc()).alias("cume"),
+            rolling_2d,
+        )
+        .order_by(Charge.amount.asc(), Charge.charge_id.asc())
+    )
     async with pool.pipeline() as pipe:
         h_rollup = pipe.add(rollup_q)
         h_top = pipe.add(top_q)
         h_above_avg = pipe.add(above_avg_q)
+        h_dist = pipe.add(dist_q)
 
     print("ROLLUP revenue by city:")
     # => ROLLUP revenue by city:
@@ -185,6 +212,18 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         print(f"  {desc}: EUR {amount}")
         # =>   Mammoth loft: EUR 440.00
         # =>   Savanna suite: EUR 360.00
+
+    print("Charge distribution, floor-division vouchers, and 2-day rolling revenue:")
+    # => Charge distribution, floor-division vouchers, and 2-day rolling revenue:
+    for desc, amount, vouchers, pct_rank, cume, roll2d in h_dist.all():
+        print(
+            f"  {desc}: EUR {amount} v={int(vouchers)} "
+            f"pr={pct_rank:.2f} cd={cume:.2f} roll2d={roll2d}"
+        )
+        # =>   Roasted peanuts: EUR 40.00 v=0 pr=0.00 cd=0.25 roll2d=400.00
+        # =>   Douro river mud bath: EUR 90.00 v=0 pr=0.33 cd=0.50 roll2d=930.00
+        # =>   Savanna suite: EUR 360.00 v=3 pr=0.67 cd=0.75 roll2d=400.00
+        # =>   Mammoth loft: EUR 440.00 v=4 pr=1.00 cd=1.00 roll2d=930.00
 
 
 async def setup(pool: pg.Pool) -> None:

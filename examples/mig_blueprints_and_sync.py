@@ -180,8 +180,8 @@ async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
 
     # Inspect the self-hosted _pgdorm ledger (`pgdorm migration history`).
     history = await pgm.migration_history(pool)
-    steps = await pgm.migration_steps(pool, migration_id=history[-1].migration_id)
-    events = await pgm.migration_events(pool, migration_id=history[-1].migration_id)
+    steps = await pgm.migration_steps(pool, migration_record_id=history[-1].migration_record_id)
+    events = await pgm.migration_events(pool, migration_record_id=history[-1].migration_record_id)
     print(f"history: {[h.title for h in history]}")
     # => history: ['adopt_existing', 'add_quiet_hours', 'widen_code_and_tax', 'drop_quiet_hours']
     print(f"last migration steps: {[s.op_kind for s in steps]} ({len(events)} events)")

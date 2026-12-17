@@ -96,7 +96,7 @@ async def baseline_schema(
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
 <!-- /dorm:sig -->
 
-Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration`. Returns a persisted `MigrationRecord` ledger row — **not** a code-defined `pgm.Migration`. Do not pass the return value of `baseline_schema()` (or `sync_schema()`) into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, both of which reject `MigrationRecord` entries with `TypeError`.
+Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration_record`. Returns a persisted `MigrationRecord` ledger row — **not** a code-defined `pgm.Migration`. Do not pass the return value of `baseline_schema()` (or `sync_schema()`) into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, both of which reject `MigrationRecord` entries with `TypeError`.
 
 ### `check_drift` {#check_drift}
 
@@ -115,7 +115,7 @@ async def check_drift(
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +4 more
 <!-- /dorm:sig -->
 
-Compare last `_pgdorm.migration` snapshot against live `pg_catalog` state.
+Compare last `_pgdorm.migration_record` snapshot against live `pg_catalog` state.
 
 ### `ensure_pgdorm_schema` {#ensure_pgdorm_schema}
 
@@ -155,7 +155,7 @@ async def migration_events(
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
-Return `_pgdorm.migration_event` rows as hydrated `MigrationEventRecord`s.
+Return `_pgdorm.migration_event_record` rows as hydrated `MigrationEventRecord`s.
 
 ### `migration_history` {#migration_history}
 
@@ -167,7 +167,7 @@ async def migration_history(pool: Pool, *, schema: str | None = None) -> list[Mi
 Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
-Return all `_pgdorm.migration` rows for `schema` as hydrated `MigrationRecord`s.
+Return all `_pgdorm.migration_record` rows for `schema` as hydrated `MigrationRecord`s.
 
 ### `migration_steps` {#migration_steps}
 
@@ -181,7 +181,7 @@ async def migration_steps(
 Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:sig -->
 
-Return `_pgdorm.migration_step` rows as hydrated `MigrationStepRecord`s.
+Return `_pgdorm.migration_step_record` rows as hydrated `MigrationStepRecord`s.
 
 ### `plan_migration` {#plan_migration}
 
@@ -265,7 +265,7 @@ async def sync_schema(
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +4 more
 <!-- /dorm:sig -->
 
-Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` record.
+Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration_record` record.
 
 ### `upgrade_schema` {#upgrade_schema}
 
@@ -336,7 +336,7 @@ MigrationRecord = Migration
 Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
-Persisted migration execution record in `_pgdorm.migration` (returned by `baseline_schema()`, `sync_schema()`, `upgrade_schema()`, and `migration_history()`). Distinct from code-defined `pgm.Migration` definitions: passing a `MigrationRecord` into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)` raises `TypeError`.
+Persisted migration execution record in `_pgdorm.migration_record` (returned by `baseline_schema()`, `sync_schema()`, `upgrade_schema()`, and `migration_history()`). Distinct from code-defined `pgm.Migration` definitions: passing a `MigrationRecord` into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)` raises `TypeError`.
 
 ### `MigrationStatus` {#MigrationStatus}
 
@@ -388,7 +388,7 @@ class HistoryDivergenceError(MigrationError): ...
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md)
 <!-- /dorm:sig -->
 
-Raised when local migration history diverges from `_pgdorm.migration` (missing applied revisions, broken snapshot hash chains, or dirty failed migrations).
+Raised when local migration history diverges from `_pgdorm.migration_record` (missing applied revisions, broken snapshot hash chains, or dirty failed migrations).
 
 ### `MigrationError` {#MigrationError}
 

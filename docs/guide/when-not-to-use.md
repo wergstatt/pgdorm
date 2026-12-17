@@ -20,7 +20,7 @@ If your project falls into one of the categories below, stop here and choose a t
 
 `pgdorm` is designed **greenfield-first**. Its schema linter enforces strict relational conventions at import time:
 
-- Permanent tables must declare an own `<table_name>_id` integer primary key (exemptions: `temp=True`, partitioned tables, and shared-PK class-table inheritance subtypes).
+- Permanent tables must declare an own `<table_name>_id` integer primary key (exemptions: `temp=True`, `read_only=True`, and partitioned tables adding `pg.partition_key(...)`). For multi-table subtype hierarchies, use own-PK 1:1 extension tables linked by composite foreign keys (see [Composite-FK 1:1 Subtype Composition](../cookbook/composite-fk-subtypes.md)).
 - External/API-facing UUID identifiers use `pg.public_id()` alongside the internal integer primary key rather than replacing it with an arbitrary UUID primary key.
 - Multi-column composite primary keys (outside partitioned tables), string enum discriminators, and implicit `public` schema tables are rejected.
 

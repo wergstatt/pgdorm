@@ -128,4 +128,12 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
         section="Benchmarks",
         group="Install Footprint",
     ),
+    Page(
+        path="benchmarks/assimilation-case-studies.md",
+        title="Brownfield Open-Source Assimilation Case Studies",
+        nav="OSS Assimilation Case Studies",
+        kind="ref",
+        section="Benchmarks",
+        group="Real-World Case Studies",
+    ),
 )

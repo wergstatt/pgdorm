@@ -174,7 +174,7 @@ Adopt an existing database schema-by-schema so legacy services keep running unto
 2. **Port application code incrementally**: switch endpoints and workers over to `pgdorm` (see [Coming From Another ORM?](coming-from-other-orms.md) for QuerySet/Session translations).
 3. **Retire legacy migration ownership**:
    - Ignore legacy migration metadata tables with a `frozenset[str]` in `pgm.MigrationApp(SCHEMA, ignore_tables=frozenset({"alembic_version"}))` or `pgm.MigrationPolicy(ignore_tables=frozenset({"django_migrations"}))`.
-   - Record a `pgm.baseline_schema(pool, SCHEMA, title="baseline")` snapshot in `_pgdorm.migration`. (`baseline_schema()` returns a persisted `MigrationRecord` ledger row — never pass it into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, which reject non-`pgm.Migration` entries with `TypeError`.)
+   - Record a `pgm.baseline_schema(pool, SCHEMA, title="baseline")` snapshot in `_pgdorm.migration_record`. (`baseline_schema()` returns a persisted `MigrationRecord` ledger row — never pass it into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, which reject non-`pgm.Migration` entries with `TypeError`.)
    - Remove `alembic upgrade` / `manage.py migrate` / Aerich from your deploy pipeline so two migration tools can never race on the same schema.
 4. **Verify drift, status, and lock safety**: run `pgdorm status`, `pgdorm drift`, and `pgdorm plan` in CI on every PR before promoting changes to production.
 
