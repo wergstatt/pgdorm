@@ -24,7 +24,7 @@ Zero-downtime data restructures cannot happen in one giant `ALTER TABLE`. Instea
 1. **Expand (`add_phone_e164_col`)**: add nullable `phone_e164` with `pgm.AddColumn(...)`,
 2. **Backfill (`backfill_phone_e164`)**: normalize existing rows inside `pgm.RunPython` using typed `pg.select` / `pg.update` (idempotent via `WHERE phone_e164 IS NULL`),
 3. **Enforce (`enforce_phone_e164`)**: lock down `pgm.SetNotNull(...)` (`NOT VALID` + `VALIDATE`), `pgm.AddCheck(...)`, `pgm.CreateIndex(...)` (`CONCURRENTLY`), and `pgm.AnalyzeTable(...)`,
-4. **Contract (`drop_legacy_phone`)**: drop `phone` with `pgm.DropColumn(...)` (`allow_destructive=True`) once every app instance reads `phone_e164`,
+4. **Contract (`drop_legacy_phone`)**: drop `phone` with `pgm.DropColumn(...)` (`pgm.MigrationPolicy(allow_destructive=True)`) once every app instance reads `phone_e164`,
 5. **Targeted DDL & batched backfills**: run untracked maintenance ops like `ANALYZE` with `pgm.apply_ddl()` and lock-safe batched updates with `pgm.backfill_batches()`.
 
 > [!WARNING]
@@ -104,10 +104,10 @@ async def backfill_phone_e164(tx: pg.Transaction) -> None:
 
 ## 3. Running all four stages, `apply_ddl()`, and `backfill_batches()`
 
-Notice how Stages 1–3 require **neither** `allow_breaking` nor `allow_destructive` — every DDL step expands cleanly into online-safe PostgreSQL statements. Only Stage 4 (`drop_column`) requires `allow_destructive=True`:
+Notice how Stages 1–3 require **neither** `allow_breaking` nor `allow_destructive` — every DDL step expands cleanly into online-safe PostgreSQL statements. Only Stage 4 (`drop_column`) requires `pgm.MigrationPolicy(allow_destructive=True)`:
 
 <!-- dorm:code mig_backfills_expand_contract#expand_backfill_enforce_contract -->
-```python title="examples/mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="53 75 77 92"
+```python title="examples/mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="53 74 76 91"
 async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     # Stage 1 (Expand) + Stage 2 (Backfill) + Stage 3 (Enforce) — zero breaking/destructive ops!
     phone_idx_name = pg.index_name(AfterContract.Guest, AfterContract.Guest.phone_e164)
@@ -172,9 +172,8 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         pool,
         (m_expand, m_backfill, m_enforce, m_contract),
         tables=FINAL_TABLES,
-        allow_destructive=True,
         schema="desk",
-        policy=pgm.MigrationPolicy(schemas=("core", "desk")),
+        policy=pgm.MigrationPolicy(schemas=("core", "desk"), allow_destructive=True),
     )
     rows = await pool.all(
         pg.select(AfterContract.Guest)

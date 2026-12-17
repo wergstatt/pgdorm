@@ -22,7 +22,7 @@ def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
 def select(table: CteTarget | UnnestSource) -> Select[ResultRow]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +32 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +33 more
 <!-- /dorm:sig -->
 
 Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
@@ -153,7 +153,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
         *,
         kind: JoinKind = JoinKind.INNER,
         via: ColBase | tuple[ColBase, ...] | None = None,
-        on: Expr[bool] | None = None,
+        on: BoolPredicate | None = None,
         require_using: bool = False,
     ) -> Self: ...
     def left_join(
@@ -161,7 +161,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
         target: AnyTable | UnnestSource,
         *,
         via: ColBase | tuple[ColBase, ...] | None = None,
-        on: Expr[bool] | None = None,
+        on: BoolPredicate | None = None,
         require_using: bool = False,
     ) -> Self: ...
     def semi_join(
@@ -169,23 +169,23 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
         target: AnyTable,
         *,
         via: ColBase | tuple[ColBase, ...] | None = None,
-        on: Expr[bool] | None = None,
-        where: Expr[bool] | None = None,
+        on: BoolPredicate | None = None,
+        where: BoolPredicate | None = None,
     ) -> Self: ...
     def anti_join(
         self,
         target: AnyTable,
         *,
         via: ColBase | tuple[ColBase, ...] | None = None,
-        on: Expr[bool] | None = None,
-        where: Expr[bool] | None = None,
+        on: BoolPredicate | None = None,
+        where: BoolPredicate | None = None,
     ) -> Self: ...
     def join_lateral(
         self,
         target: LateralSubquery,
         *,
         kind: LateralJoinKind = LateralJoinKind.LEFT,
-        on: Expr[bool] | None = None,
+        on: BoolPredicate | None = None,
     ) -> Self: ...
     def include(
         self,
@@ -193,8 +193,8 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
         *,
         alias: str | None = None,
         through: type[Table] | None = None,
-        on: Expr[bool] | None = None,
-        where: Expr[bool] | None = None,
+        on: BoolPredicate | None = None,
+        where: BoolPredicate | None = None,
         order_by: IncludeOrderBy = None,
         limit: int | None = None,
     ) -> Self: ...
@@ -217,7 +217,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
     ) -> Self: ...
     def distinct(self, *on: ColBase | ExprBase) -> Self: ...
     def group_by(self, *items: ColBase | ExprBase | GroupBySpec) -> Self: ...
-    def having(self, *predicates: Expr[bool] | None) -> Self: ...
+    def having(self, *predicates: BoolPredicate | None) -> Self: ...
     def allow_seq_scan(self, *, reason: str) -> Self: ...
     def offset(self, n: int, *, reason: str | None = None) -> Self: ...
     def seek_after(self, *cursor_vals: SeekCursorVal) -> Self: ...
@@ -231,7 +231,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
         via: ColBase | tuple[ColBase, ...] | None = None,
         direction: AsofDirection = AsofDirection.BACKWARD,
         tolerance: PgValue | None = None,
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         kind: LateralJoinKind = LateralJoinKind.LEFT,
     ) -> Self: ...
     def knn_join(
@@ -243,7 +243,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
         by: TemporalBy | None = None,
         via: ColBase | tuple[ColBase, ...] | None = None,
         max_distance: PgValue | None = None,
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         kind: LateralJoinKind = LateralJoinKind.LEFT,
     ) -> Self: ...
     def for_update(
@@ -258,9 +258,9 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
     def for_key_share(
         self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
     ) -> Self: ...
-    def where(self, *predicates: Expr[bool] | None) -> Self: ...
+    def where(self, *predicates: BoolPredicate | None) -> Self: ...
     def unfiltered(self, *, reason: str) -> Self: ...
-    def order_by(self, *specs: OrderSpec | ColBase) -> Self: ...
+    def order_by(self, *specs: OrderSpec | ColBase | ExprBase) -> Self: ...
     def limit(self, n: int) -> Self: ...
     def tag(self, op_name: str) -> Self: ...
     def allow_unprobeable(self, *, reason: str) -> Self: ...
@@ -289,7 +289,7 @@ def insert[T: Table](target: type[T]) -> Insert[T]: ...
 def insert[T: Table](target: T | Create[T]) -> Insert[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +30 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +31 more
 <!-- /dorm:sig -->
 
 Starts a single-row `INSERT INTO <table>` builder.
@@ -304,6 +304,7 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
     def values(
         self,
         instance: T | Create[T],
+        /,
         *,
         by_name: Literal[False] = False,
         **overrides: InsertOverrideValue,
@@ -312,9 +313,15 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
     def values(
         self,
         instance: object,
+        /,
         *,
         by_name: Literal[True],
         exclude: Sequence[ColBase | str] = (),
+        **overrides: InsertOverrideValue,
+    ) -> Insert[T]: ...
+    @overload
+    def values(
+        self,
         **overrides: InsertOverrideValue,
     ) -> Insert[T]: ...
     def from_select(
@@ -331,7 +338,7 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
         update_cols: Sequence[ColBase] | None = None,
         preserve: Sequence[ColBase] | None = None,
         assignments: Assign[T] | Sequence[Assign[T]] = (),
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         **sets: UpdateValue | UnsetType,
     ) -> Self: ...
     def on_conflict_do_select(self, *target: ColBase, for_lock: RowLockMode | None = None) -> Self: ...
@@ -383,7 +390,7 @@ class InsertFromSelect[T: Table](_OnConflictMixin[T], Executable[T]):
         update_cols: Sequence[ColBase] | None = None,
         preserve: Sequence[ColBase] | None = None,
         assignments: Assign[T] | Sequence[Assign[T]] = (),
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         **sets: UpdateValue | UnsetType,
     ) -> Self: ...
     def on_conflict_do_select(self, *target: ColBase, for_lock: RowLockMode | None = None) -> Self: ...
@@ -439,7 +446,7 @@ def insert_many[T: Table](
 ) -> InsertMany[T]: ...
 ```
 
-Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +19 more
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +20 more
 <!-- /dorm:sig -->
 
 Starts a constant-shape bulk `INSERT` using PostgreSQL `UNNEST(...) WITH ORDINALITY ORDER BY u.ord` so any batch size shares one prepared statement. See [Bulk Insert & Upsert](../story/03_bulk_insert_and_upsert.md).
@@ -459,7 +466,7 @@ class InsertMany[T: Table](_OnConflictMixin[T], Executable[T]):
         update_cols: Sequence[ColBase] | None = None,
         preserve: Sequence[ColBase] | None = None,
         assignments: Assign[T] | Sequence[Assign[T]] = (),
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         **sets: UpdateValue | UnsetType,
     ) -> Self: ...
     def on_conflict_do_select(self, *target: ColBase, for_lock: RowLockMode | None = None) -> Self: ...
@@ -521,7 +528,7 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
     def from_(self, *sources: type[Table] | CteTarget) -> Update[T]: ...
     def set(self, *assignments: Assign[T], **values: UpdateValue | UnsetType) -> Update[T]: ...
     def patch(self, patch: Patch[T]) -> Update[T]: ...
-    def where(self, *predicates: Expr[bool] | None) -> Self: ...
+    def where(self, *predicates: BoolPredicate | None) -> Self: ...
     def allow_full_table(self, *, reason: str) -> Self: ...
     def unfiltered(self, *, reason: str) -> Self: ...
     @overload
@@ -591,7 +598,7 @@ Starts a `DELETE FROM <table>` builder. Raises `UnsafeDmlError` if neither `.whe
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]):
     def using(self, *sources: type[Table] | CteTarget) -> Delete[T]: ...
-    def where(self, *predicates: Expr[bool] | None) -> Self: ...
+    def where(self, *predicates: BoolPredicate | None) -> Self: ...
     def allow_full_table(self, *, reason: str) -> Self: ...
     def unfiltered(self, *, reason: str) -> Self: ...
     @overload
@@ -656,33 +663,35 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
         *assignments: Assign[TargetT],
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         **sets: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]: ...
-    def when_matched_delete(self, where: Expr[bool] | None = None) -> Merge[TargetT, SourceT]: ...
-    def when_matched_do_nothing(self, where: Expr[bool] | None = None) -> Merge[TargetT, SourceT]: ...
+    def when_matched_delete(self, where: BoolPredicate | None = None) -> Merge[TargetT, SourceT]: ...
+    def when_matched_do_nothing(
+        self, where: BoolPredicate | None = None
+    ) -> Merge[TargetT, SourceT]: ...
     def when_not_matched_insert(
         self,
         *assignments: Assign[TargetT],
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         **cols: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]: ...
     def when_not_matched_do_nothing(
-        self, where: Expr[bool] | None = None
+        self, where: BoolPredicate | None = None
     ) -> Merge[TargetT, SourceT]: ...
     def when_not_matched_by_source_delete(
-        self, where: Expr[bool] | None = None
+        self, where: BoolPredicate | None = None
     ) -> Merge[TargetT, SourceT]: ...
     def when_not_matched_by_source_update(
         self,
         *assignments: Assign[TargetT],
-        where: Expr[bool] | None = None,
+        where: BoolPredicate | None = None,
         **sets: MergeAssignValue,
     ) -> Merge[TargetT, SourceT]: ...
     def when_not_matched_by_source_do_nothing(
-        self, where: Expr[bool] | None = None
+        self, where: BoolPredicate | None = None
     ) -> Merge[TargetT, SourceT]: ...
     def allow_full_table(self, *, reason: str) -> Self: ...
     def unfiltered(self, *, reason: str) -> Self: ...
@@ -1214,6 +1223,7 @@ class CompiledQuery:
     cacheable: bool
     requires_pg19: bool
     op_tag: str | None = None
+    params: tuple[PgValue, ...] = ()
 ```
 <!-- /dorm:sig -->
 
@@ -1347,3 +1357,32 @@ class CurrvalRef:
 <!-- /dorm:sig -->
 
 Descriptor returned by `currval(...)`.
+
+### `select_from_func` {#select_from_func}
+
+<!-- dorm:sig pgdorm:select_from_func -->
+```python title="signature"
+def select_from_func(func_expr: ExprBase, *, alias: str = "f") -> FuncSelect[ResultRow]: ...
+```
+
+Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
+<!-- /dorm:sig -->
+
+Builds a `FuncSelect` reading rows from a PostgreSQL set-returning function (`SELECT ... FROM <func>(...) AS <alias>`), supporting `.col()`, `.columns()`, `.where()`, `.order_by()`, `.limit()`, and `.into(...)`. See [Extensions, Typed JSONB & Temporal Constraints](../guide/extensions-and-jsonb.md).
+
+### `FuncSelect` {#FuncSelect}
+
+<!-- dorm:sig pgdorm:FuncSelect -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class FuncSelect[RetT](Select[RetT]):
+    @overload
+    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> NamedExpr[R]: ...
+    @overload
+    def col(self, col_name: str, py_type: None = None) -> NamedExpr[PgValue]: ...
+```
+
+Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
+<!-- /dorm:sig -->
+
+Typed `Select` builder targeting a PostgreSQL set-returning function created by `pg.select_from_func(...)`, exposing `.col(name, py_type=...)` to reference projected function output columns.

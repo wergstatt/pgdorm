@@ -227,7 +227,7 @@ def test_test_code_sync_strips_noqa_and_preserves_explanatory_comments() -> None
     from docsgen.test_code_sync import extract_snippet
 
     fastapi_snippet = extract_snippet(
-        "tests/unit/docs/test_doc_guide_snippets.py", "prod_fastapi_lifespan"
+        "tests/integration/docs/test_doc_quickstart_and_library.py", "prod_fastapi_lifespan"
     )
     assert "noqa" not in fastapi_snippet.lower()
     assert "from fastapi import Depends, FastAPI, Request" in fastapi_snippet

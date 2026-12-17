@@ -50,12 +50,37 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
     def ltree_match(self, pattern: ExprArg) -> Expr[bool]: ...
     def ltree_concat(self, other: ExprArg) -> Expr[str]: ...
     def ts_match(self, q: str | ValueExpr[str] | ValueExpr[str | None]) -> Expr[bool]: ...
+    def json_get(
+        self, key: str | int | ValueExpr[str] | ValueExpr[int] | UntypedParamRef
+    ) -> Expr[JsonValue]: ...
+    def json_text(
+        self, key: str | int | ValueExpr[str] | ValueExpr[int] | UntypedParamRef
+    ) -> Expr[str | None]: ...
+    def json_contains(self, value: object) -> Expr[bool]: ...
+    def json_has_key(self, key: str | ValueExpr[str] | UntypedParamRef) -> Expr[bool]: ...
+    def json_has_any_key(
+        self,
+        keys: Sequence[str]
+        | ValueExpr[list[str]]
+        | ParamRef[Sequence[str]]
+        | ParamRef[list[str]]
+        | UntypedParamRef,
+    ) -> Expr[bool]: ...
+    def json_has_all_keys(
+        self,
+        keys: Sequence[str]
+        | ValueExpr[list[str]]
+        | ParamRef[Sequence[str]]
+        | ParamRef[list[str]]
+        | UntypedParamRef,
+    ) -> Expr[bool]: ...
+    def op[R = PgValue](self, operator: InfixOp[R], rhs: ExprArg) -> Expr[R]: ...
     def collate(self, collation: str) -> Expr[T]: ...
     def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]: ...
     @overload
-    def cast[R: PgValue](self, pg_type: str, *, returns: type[R]) -> Expr[R]: ...
+    def cast[R: PgValue](self, pg_type: str | CustomType, *, returns: type[R]) -> Expr[R]: ...
     @overload
-    def cast(self, pg_type: str, *, returns: None = None) -> Expr[PgValue]: ...
+    def cast(self, pg_type: str | CustomType, *, returns: None = None) -> Expr[PgValue]: ...
     @overload
     def cast[R: PgValue](self, pg_type: TypeForm[R]) -> Expr[R]: ...
 ```
@@ -111,7 +136,7 @@ Declares a named bind parameter placeholder for `prepare(...)`.
 
 <!-- dorm:sig pgdorm:lit -->
 ```python title="signature"
-def lit[T: PgValue](value: T, pg_type: str | None = None) -> Expr[T]: ...
+def lit[T: PgValue](value: T, pg_type: str | CustomType | TypeFormLike | None = None) -> Expr[T]: ...
 ```
 
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Occupancy Gaps & Percentiles](../cookbook/occupancy_gaps_and_windows.md) · [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md) · +3 more
@@ -142,7 +167,7 @@ def func(
 ) -> Expr[PgValue]: ...
 ```
 
-Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +5 more
+Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +6 more
 <!-- /dorm:sig -->
 
 Helper for calling arbitrary PostgreSQL SQL functions (e.g., `pg.func("lower", Guest.email)`, `pg.func("date_trunc", "day", Booking.created_at)`).
@@ -153,12 +178,12 @@ Helper for calling arbitrary PostgreSQL SQL functions (e.g., `pg.func("lower", G
 ```python title="signature"
 @overload
 def cast[R: PgValue](
-    value: ColBase | ExprBase | PgValue, pg_type: str, *, returns: type[R]
+    value: ColBase | ExprBase | PgValue, pg_type: str | CustomType, *, returns: type[R]
 ) -> Expr[R]: ...
 
 @overload
 def cast(
-    value: ColBase | ExprBase | PgValue, pg_type: str, *, returns: None = None
+    value: ColBase | ExprBase | PgValue, pg_type: str | CustomType, *, returns: None = None
 ) -> Expr[PgValue]: ...
 
 @overload
@@ -340,11 +365,11 @@ def count(
     col: ColBase | ExprBase | None = None,
     *,
     distinct: bool = False,
-    filter: Expr[bool] | None = None,
+    filter: BoolPredicate | None = None,
 ) -> Expr[int]: ...
 ```
 
-Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Ch. 15 — A Million Door Scans](../story/15_partitioning_door_events.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +3 more
+Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Ch. 15 — A Million Door Scans](../story/15_partitioning_door_events.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +4 more
 <!-- /dorm:sig -->
 
 Emits `count(*)` (when `col is None`) or `count([DISTINCT] <col>) [FILTER (WHERE <filter>)]`.
@@ -358,7 +383,7 @@ def sum(
     col: Col[Decimal] | Expr[Decimal],
     *,
     distinct: bool = False,
-    filter: Expr[bool] | None = None,
+    filter: BoolPredicate | None = None,
 ) -> Expr[Decimal | None]: ...
 
 @overload
@@ -366,7 +391,7 @@ def sum(
     col: Col[int] | Expr[int],
     *,
     distinct: bool = False,
-    filter: Expr[bool] | None = None,
+    filter: BoolPredicate | None = None,
 ) -> Expr[int | Decimal | None]: ...
 
 @overload
@@ -374,7 +399,7 @@ def sum(
     col: Col[float] | Expr[float],
     *,
     distinct: bool = False,
-    filter: Expr[bool] | None = None,
+    filter: BoolPredicate | None = None,
 ) -> Expr[float | None]: ...
 
 @overload
@@ -382,7 +407,7 @@ def sum(
     col: ColBase | ExprBase,
     *,
     distinct: bool = False,
-    filter: Expr[bool] | None = None,
+    filter: BoolPredicate | None = None,
 ) -> Expr[PgValue]: ...
 ```
 
@@ -399,7 +424,7 @@ def avg(
     col: ColBase | ExprBase,
     *,
     distinct: bool = False,
-    filter: Expr[bool] | None = None,
+    filter: BoolPredicate | None = None,
 ) -> Expr[Decimal | None]: ...
 ```
 
@@ -412,7 +437,7 @@ Emits `avg([DISTINCT] <col>)`.
 
 <!-- dorm:sig pgdorm:min -->
 ```python title="signature"
-def min[T: PgValue](col: ValueExpr[T], *, filter: Expr[bool] | None = None) -> Expr[T | None]: ...
+def min[T: PgValue](col: ValueExpr[T], *, filter: BoolPredicate | None = None) -> Expr[T | None]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -424,7 +449,7 @@ Emits `min(<col>)`.
 
 <!-- dorm:sig pgdorm:max -->
 ```python title="signature"
-def max[T: PgValue](col: ValueExpr[T], *, filter: Expr[bool] | None = None) -> Expr[T | None]: ...
+def max[T: PgValue](col: ValueExpr[T], *, filter: BoolPredicate | None = None) -> Expr[T | None]: ...
 ```
 
 Used in: [Cookbook · Optimistic Concurrency & Algebra](../cookbook/optimistic_concurrency_and_algebra.md)
@@ -441,7 +466,7 @@ def array_agg[T: PgValue](
     *,
     distinct: bool = False,
     order_by: OrderByArg = (),
-    filter: Expr[bool] | None = None,
+    filter: BoolPredicate | None = None,
 ) -> Expr[list[T] | None]: ...
 ```
 <!-- /dorm:sig -->
@@ -458,7 +483,7 @@ def string_agg(
     *,
     distinct: bool = False,
     order_by: OrderByArg = (),
-    filter: Expr[bool] | None = None,
+    filter: BoolPredicate | None = None,
 ) -> Expr[str | None]: ...
 ```
 
@@ -476,7 +501,7 @@ def jsonb_agg(
     *,
     distinct: bool = False,
     order_by: OrderByArg = (),
-    filter: Expr[bool] | None = None,
+    filter: BoolPredicate | None = None,
 ) -> Expr[JsonValue | None]: ...
 ```
 <!-- /dorm:sig -->
@@ -488,7 +513,7 @@ Emits `jsonb_agg([DISTINCT] <expr> [ORDER BY ...]) [FILTER (WHERE ...)]`.
 <!-- dorm:sig pgdorm:bool_and -->
 ```python title="signature"
 def bool_and(
-    expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: Expr[bool] | None = None
+    expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: BoolPredicate | None = None
 ) -> Expr[bool | None]: ...
 ```
 
@@ -502,7 +527,7 @@ Emits `bool_and(<expr>) [FILTER (WHERE ...)]`.
 <!-- dorm:sig pgdorm:bool_or -->
 ```python title="signature"
 def bool_or(
-    expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: Expr[bool] | None = None
+    expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: BoolPredicate | None = None
 ) -> Expr[bool | None]: ...
 ```
 
@@ -802,10 +827,28 @@ Emits `to_tsquery([<config>, ]<query>)`.
 def plainto_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
 
-Used in: [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
+Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · [Search, LATERAL & DML](../story/field_notes_search_json_and_dml.md)
 <!-- /dorm:sig -->
 
 Emits `plainto_tsquery([<config>, ]<query>)`.
+
+### `ts_headline` {#ts_headline}
+
+<!-- dorm:sig pgdorm:ts_headline -->
+```python title="signature"
+def ts_headline(
+    doc: ExprArg,
+    query: ExprArg,
+    *,
+    config: str | RegConfig | None = None,
+    options: str | None = None,
+) -> Expr[str]: ...
+```
+
+Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
+<!-- /dorm:sig -->
+
+Emits PostgreSQL `ts_headline([<config>::regconfig, ]<document>, <query>[, <options>])` to highlight full-text search matches. See [Extensions, Typed JSONB & Temporal Constraints](../guide/extensions-and-jsonb.md).
 
 ### `phraseto_tsquery` {#phraseto_tsquery}
 

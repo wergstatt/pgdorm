@@ -1,0 +1,400 @@
+# Extensions, Typed JSONB & Temporal Constraints
+
+Model strongly typed, version-evolving `JSONB` payloads with `pg.jsonb()`, declare first-class PostgreSQL extensions and custom index/operator classes with the Extension Author Toolkit, enforce temporal `PERIOD` foreign keys and `EXCLUDE` constraints, and route PgBouncer workloads cleanly with `pg.DualPool` and transactional `tx.explain()`.
+
+---
+
+## 1. Typed `pg.jsonb()` with Schema Evolution & JSONB Operators
+
+`pgdorm` keeps untyped `dict` / `JsonObject` document bags forbidden (`SchemaLintError`) while supporting **strongly typed `pg.jsonb()` columns** backed by Pydantic `BaseModel` (non-`RootModel`), `@dataclass`, or a discriminated `Union` for zero-downtime schema evolution. Pydantic stays lazily imported (`pydantic` is not loaded on `import pgdorm`), and every write and read is validated through a cached `TypeAdapter`:
+
+<!-- dorm:code extensions_and_jsonb#ComfortPrefsV1 -->
+```python title="examples/extensions_and_jsonb.py · ComfortPrefsV1"
+class ComfortPrefsV1(BaseModel):
+    version: Literal["v1"] = "v1"
+    pillow: str
+    quiet_hours: bool = True
+```
+<!-- /dorm:code -->
+
+<!-- dorm:code extensions_and_jsonb#ComfortPrefsV2 -->
+```python title="examples/extensions_and_jsonb.py · ComfortPrefsV2"
+class ComfortPrefsV2(BaseModel):
+    version: Literal["v2"] = "v2"
+    pillow: str
+    quiet_hours: bool = True
+    ambient_temp_c: int = 20
+```
+<!-- /dorm:code -->
+
+<!-- dorm:code extensions_and_jsonb#GuestPreference -->
+```python title="examples/extensions_and_jsonb.py · GuestPreference"
+class GuestPreference(pg.Table, schema=SCHEMA):
+    guest_preference_id: pg.Col[int] = pg.pk()
+    guest_handle: pg.Col[str] = pg.col(unique=True)
+    bio: pg.Col[str]
+    is_active: pg.Col[bool] = pg.col(default=True)
+    prefs: pg.Col[ComfortPrefs] = pg.jsonb(index=True)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Index(
+                cls.bio,
+                using=GIN_AM,
+                opclass="gin_trgm_ops",
+                with_={"fastupdate": False},
+            ),
+        )
+```
+<!-- /dorm:code -->
+
+Query typed JSONB payloads with `.json_get()`, `.json_text()`, `.json_contains()`, `.json_has_key()`, `.json_has_any_key()`, and `.json_has_all_keys()` — and combine them directly with bare boolean columns (`GuestPreference.is_active`) in any predicate position:
+
+<!-- dorm:code extensions_and_jsonb#typed_jsonb_evolution -->
+```python title="examples/extensions_and_jsonb.py · typed_jsonb_evolution" hl_lines="14 25"
+async def typed_jsonb_evolution(pool: pg.Pool) -> None:
+    # Hydrate discriminated-union JSONB rows and filter with typed JSONB operators.
+    rows = await pool.all(
+        pg.select(GuestPreference)
+        .where(
+            GuestPreference.is_active
+            & GuestPreference.prefs.json_contains({"quiet_hours": True})
+            & GuestPreference.prefs.json_has_key("pillow")
+        )
+        .order_by(GuestPreference.guest_handle.asc())
+    )
+    summary = [(r.guest_handle, type(r.prefs).__name__, r.prefs.pillow) for r in rows]
+    print(f"jsonb rows={summary}")
+    # => jsonb rows=[('bram', 'ComfortPrefsV2', 'cedar'), ('jumbo', 'ComfortPrefsV1', 'feather')]
+
+    v2_handles = await pool.scalars(
+        pg.select(GuestPreference)
+        .columns(GuestPreference.guest_handle)
+        .where(
+            GuestPreference.prefs.json_has_all_keys(["pillow", "ambient_temp_c"])
+            & (GuestPreference.prefs.json_text("version") == "v2")
+        )
+    )
+    print(f"v2 handles={v2_handles}")
+    # => v2 handles=['bram']
+```
+<!-- /dorm:code -->
+
+---
+
+## 2. Extension Author Toolkit (`Extension`, `IndexAccessMethod`, `InfixOp`, SRFs)
+
+Declare extension dependencies (`pg.Extension`), custom index access methods (`pg.IndexAccessMethod`), index storage parameters (`pg.Index(..., using=..., with_=...)`), and typed infix operators (`pg.InfixOp` + `Expr.op()`) so PostgreSQL GiST, GIN, HNSW, and IVFFlat indexes fire naturally from typed Python queries.
+
+Use `pg.int4()`, `pg.text_array()`, `pg.RegConfig`, `pg.ts_headline()`, `pg.select_from_func()` (returning a `pg.FuncSelect`), and `pg.ExternalPartition` for extension-managed partitions (such as hypertables):
+
+<!-- dorm:code extensions_and_jsonb#extension_toolkit_and_srfs -->
+```python title="examples/extensions_and_jsonb.py · extension_toolkit_and_srfs" hl_lines="18 31 35"
+async def extension_toolkit_and_srfs(pool: pg.Pool) -> None:
+    # Run custom infix extension operators, ts_headline with RegConfig, and set-returning functions.
+    fts_cfg: pg.RegConfig = "english"
+    ranked = await pool.all(
+        pg.select(GuestPreference)
+        .columns(
+            GuestPreference.guest_handle,
+            pg.ts_headline(
+                GuestPreference.bio,
+                pg.plainto_tsquery("savanna", config=fts_cfg),
+                config=fts_cfg,
+            ).alias("snippet"),
+        )
+        .where(GuestPreference.bio.op(TRGM_SIMILAR, "savanna"))
+        .order_by(GuestPreference.bio.op(TRGM_DIST, "savanna"))
+    )
+    print(f"trgm+headline={[(r[0], r[1]) for r in ranked]}")
+    # => trgm+headline=[]
+
+    series_q: pg.FuncSelect = pg.select_from_func(
+        pg.func("generate_series", pg.int4(1), pg.int4(3)),
+        alias="gs",
+    )
+    nums = await pool.scalars(series_q.columns(series_q.col("gs", int)))
+    tags_q = pg.select_from_func(
+        pg.func("unnest", pg.text_array(["quiet", "ramp"])),
+        alias="tag",
+    )
+    tags = await pool.scalars(tags_q.columns(tags_q.col("tag", str)))
+    print(f"srfs nums={nums} tags={tags}")
+    # => srfs nums=[1, 2, 3] tags=['quiet', 'ramp']
+
+    ext_snap = pgm.snapshot_from_tables(TelemetryReading, schema=SCHEMA)
+    print(f"external partition extensions={ext_snap.extensions}")
+    # => external partition extensions=('timescaledb',)
+```
+<!-- /dorm:code -->
+
+Register extensions alongside your tables in `pg.Registry(..., extensions=(...))` (or let `pgdorm` infer them automatically from `CustomType`, `IndexAccessMethod`, `InfixOp`, `Exclude`, `TemporalUnique`, `TemporalForeignKey`, and `ExternalPartition`) so `pool.create_all(EXT_REGISTRY)` and `pgm.MigrationApp(EXT_REGISTRY)` install them automatically in dependency order.
+
+---
+
+## 3. Temporal `PERIOD` Foreign Keys & `EXCLUDE` Constraints
+
+Enforce temporal referential integrity with `pg.TemporalForeignKey` (referencing a `pg.TemporalUnique` parent window — PostgreSQL rejects `ON DELETE RESTRICT` on `PERIOD` foreign keys, so `pgdorm` lints against `OnDelete.RESTRICT` at class-definition time and guides you to `OnDelete.NO_ACTION`, `CASCADE`, `SET_NULL`, `SET_DEFAULT`, or `pg.SetNull(...)`). Pair it with general `pg.Exclude` constraints and full `pgdorm.migrate` introspection (`pgm.ExcludeSnapshot`, `pgm.AddExclude`):
+
+<!-- dorm:code extensions_and_jsonb#CabanaWindow -->
+```python title="examples/extensions_and_jsonb.py · CabanaWindow"
+class CabanaWindow(pg.Table, schema=SCHEMA):
+    cabana_window_id: pg.Col[int] = pg.pk()
+    cabana_code: pg.Col[str]
+    during: pg.Col[pg.Range[date]]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalUnique(cls.cabana_code, cls.during),)
+```
+<!-- /dorm:code -->
+
+<!-- dorm:code extensions_and_jsonb#CabanaHold -->
+```python title="examples/extensions_and_jsonb.py · CabanaHold"
+class CabanaHold(pg.Table, schema=SCHEMA):
+    cabana_hold_id: pg.Col[int] = pg.pk()
+    cabana_code: pg.Col[str]
+    during: pg.Col[pg.Range[date]]
+    confirmed: pg.Col[bool] = pg.col(default=True)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.TemporalForeignKey(
+                (cls.cabana_code, cls.during),
+                (CabanaWindow.cabana_code, CabanaWindow.during),
+                on_delete=pg.enums.OnDelete.NO_ACTION,
+            ),
+            pg.Exclude(
+                (cls.cabana_code, "="),
+                (cls.during, "&&"),
+                using=pg.enums.IndexMethod.GIST,
+                where=cls.confirmed,
+            ),
+        )
+```
+<!-- /dorm:code -->
+
+<!-- dorm:code extensions_and_jsonb#temporal_fk_and_exclude -->
+```python title="examples/extensions_and_jsonb.py · temporal_fk_and_exclude" hl_lines="15 29 42"
+async def temporal_fk_and_exclude(pool: pg.Pool) -> None:
+    # Enforce temporal PERIOD foreign keys and partial EXCLUDE constraints in PostgreSQL.
+    try:
+        await pool.execute(
+            pg.insert(CabanaHold).values(
+                CabanaHold(
+                    cabana_code="CAB-1",
+                    during=pg.Range(date(2026, 7, 3), date(2026, 7, 6)),
+                    confirmed=True,
+                )
+            )
+        )
+    except pg.ExclusionViolationError as exc:
+        print(f"overlap blocked: sqlstate={exc.sqlstate}")
+        # => overlap blocked: sqlstate=23P01
+
+    try:
+        await pool.execute(
+            pg.insert(CabanaHold).values(
+                CabanaHold(
+                    cabana_code="CAB-1",
+                    during=pg.Range(date(2026, 8, 1), date(2026, 8, 4)),
+                    confirmed=True,
+                )
+            )
+        )
+    except pg.ForeignKeyViolationError as exc:
+        print(f"outside window blocked: sqlstate={exc.sqlstate}")
+        # => outside window blocked: sqlstate=23503
+
+    # Introspect ExcludeSnapshot from live pg_catalog and compile AddExclude DDL cleanly.
+    live = await pgm.introspect_schema(pool, SCHEMA)
+    hold_snap = live.tables["cabana_hold"]
+    assert hold_snap.foreign_keys[0].period is True
+    ex = hold_snap.excludes[0]
+    assert isinstance(ex, pgm.ExcludeSnapshot)
+    ex_plan = pgm.compile_plan((pgm.AddExclude(table="cabana_hold", exclude=ex),), schema=SCHEMA)
+    print(
+        f"introspected period_fk={hold_snap.foreign_keys[0].period} "
+        f"exclude_using={ex.using} ddl_steps={len(ex_plan.steps)}"
+    )
+    # => introspected period_fk=True exclude_using=gist ddl_steps=1
+```
+<!-- /dorm:code -->
+
+---
+
+## 4. Dedicated `__policies__`, `pg.DualPool`, `pg.RetryPolicy` & `tx.explain()`
+
+- **Dedicated RLS hook:** Declare Row-Level Security policies inside `@classmethod def __policies__(cls) -> tuple[pg.Policy, ...]` (inheritable from abstract base mixins, with `rls=False` opt-out). See **[Declarative RBAC & Row-Level Security](rbac-and-rls.md)**.
+- **Transactional `EXPLAIN` & PgBouncer routing:** Inspect query plans inside an open transaction via `await tx.explain(...)` (savepoint-isolated, preserving active `local_settings` and `role`), configure retries cleanly with `pg.RetryPolicy`, and pair transaction-pooled and direct connections behind PgBouncer with `pg.DualPool` and `pg.DualPoolStats`:
+
+<!-- dorm:code extensions_and_jsonb#dual_pool_retry_and_tx_explain -->
+```python title="examples/extensions_and_jsonb.py · dual_pool_retry_and_tx_explain" hl_lines="6 30"
+async def dual_pool_retry_and_tx_explain(pool: pg.Pool) -> None:
+    # Inspect tx.explain() inside a transaction, run RetryPolicy, and verify DualPool routing.
+    async with pool.transaction() as tx:
+        plan = await tx.explain(pg.select(GuestPreference).where(GuestPreference.is_active))
+    print(f"tx.explain ok={bool(plan.node_types)}")
+    # => tx.explain ok=True
+
+    async def _count_active(tx: pg.Transaction) -> int:
+        val = await tx.scalar(
+            pg.select(GuestPreference).columns(pg.count()).where(GuestPreference.is_active)
+        )
+        return int(val or 0)
+
+    active = await pool.retry_transaction(
+        _count_active,
+        isolation=pg.enums.IsolationLevel.SERIALIZABLE,
+        retry=pg.RetryPolicy(max_attempts=3),
+    )
+
+    dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
+    async with await pg.DualPool.connect(dsn, dsn) as dual:
+        stats: pg.DualPoolStats = dual.stats()
+        count_via_tx = await dual.scalar(
+            pg.select(GuestPreference).columns(pg.count()).where(GuestPreference.is_active)
+        )
+        print(
+            f"dual ok={stats.tx.connections_open >= 1 and stats.direct.connections_open >= 1} "
+            f"active={active} via_tx={count_via_tx}"
+        )
+        # => dual ok=True active=2 via_tx=2
+```
+<!-- /dorm:code -->
+
+---
+
+## Live wire transcript
+
+Expand the live PostgreSQL capture from `examples/extensions_and_jsonb.py`:
+
+<!-- dorm:wire extensions_and_jsonb -->
+<details class="wire" markdown="1">
+<summary>🔭 What PostgreSQL received: 23 statements in 13 round trips (captured live on PostgreSQL)</summary>
+
+```sql
+-- ── round trip 1 ──
+SELECT guest_preference_id, guest_handle, bio, is_active, prefs
+FROM ext_jsonb.guest_preference
+WHERE is_active AND prefs @> $1 AND prefs ? $2
+ORDER BY guest_handle ASC;
+-- → 2 rows
+
+-- ── round trip 2 ──
+SELECT guest_handle
+FROM ext_jsonb.guest_preference
+WHERE prefs ?& $1 AND prefs ->> $2 = $3;
+-- → 1 row
+
+-- ── round trip 3 ──
+SELECT guest_handle, ts_headline(cast($1 AS REGCONFIG), bio, plainto_tsquery(cast($2 AS REGCONFIG), $3)) AS snippet
+FROM ext_jsonb.guest_preference
+WHERE bio % $4
+ORDER BY bio <-> $5 ASC;
+
+-- ── round trip 4 ──
+SELECT gs.gs
+FROM generate_series($1, $2) AS gs;
+-- → 3 rows
+
+-- ── round trip 5 ──
+SELECT tag.tag
+FROM unnest($1) AS tag;
+-- → 2 rows
+
+-- ── round trip 6 ──
+INSERT INTO ext_jsonb.cabana_hold (cabana_code, during, confirmed)
+VALUES ($1, $2, $3);
+-- ✗ PostgreSQL rejected this round trip: SQLSTATE 23P01
+
+-- ── round trip 7 ──
+INSERT INTO ext_jsonb.cabana_hold (cabana_code, during, confirmed)
+VALUES ($1, $2, $3);
+-- ✗ PostgreSQL rejected this round trip: SQLSTATE 23503
+
+-- ── round trip 8 · 4 statements pipelined ──
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
+-- → 1 row
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
+-- → 3 rows
+SELECT objid, refobjid
+FROM pg_catalog.pg_depend
+WHERE deptype = $1;
+-- → 348 rows
+SELECT oid, extname
+FROM pg_catalog.pg_extension
+ORDER BY extname ASC;
+-- → 4 rows
+
+-- ── round trip 9 · 7 statements pipelined ──
+SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
+FROM pg_catalog.pg_attribute
+WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
+ORDER BY attrelid ASC, attnum ASC;
+-- → 12 rows
+SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
+FROM pg_catalog.pg_attrdef
+WHERE adrelid = ANY($1);
+-- → 2 rows
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
+FROM pg_catalog.pg_constraint
+WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
+ORDER BY conname ASC;
+-- → 19 rows
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
+ORDER BY idx_cls.relname ASC;
+-- → 6 rows
+SELECT partrelid, partstrat, partattrs
+FROM pg_catalog.pg_partitioned_table
+WHERE partrelid = ANY($1);
+SELECT pg_type.oid, pg_namespace.nspname
+FROM pg_catalog.pg_type
+JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname <> $1;
+-- → 172 rows
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC;
+
+-- ── round trip 10 ──
+BEGIN;
+
+-- ── round trip 11 ──
+COMMIT;
+
+-- ── round trip 12 · 2 statements pipelined ──
+BEGIN ISOLATION LEVEL SERIALIZABLE;
+SELECT count(*)
+FROM ext_jsonb.guest_preference
+WHERE is_active;
+-- → 1 row
+
+-- ── round trip 13 ──
+COMMIT;
+```
+
+</details>
+<!-- /dorm:wire -->
+
+<!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← RBAC & Row-Level Security](rbac-and-rls.md) | [Cloud & Managed Postgres →](cloud-postgres.md) |
+<!-- /dorm:nav -->

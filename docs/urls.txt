@@ -29,9 +29,9 @@
 /guide/why-pgdorm/#where-to-go-next
 /guide/when-not-to-use/
 /guide/when-not-to-use/#when-not-to-use-pgdorm-known-limitations
-/guide/when-not-to-use/#1-document-centric-jsonb-table-schemas
+/guide/when-not-to-use/#1-untyped-document-centric-jsonb-schemas
 /guide/when-not-to-use/#2-legacy-or-brownfield-schemas-with-non-conformant-primary-keys
-/guide/when-not-to-use/#3-raw-sql-escape-hatches-custom-extension-infix-operators
+/guide/when-not-to-use/#3-raw-sql-escape-hatches-unmanaged-server-routines
 /guide/when-not-to-use/#4-apps-expecting-an-identity-map-or-stateful-session
 /guide/when-not-to-use/#5-synchronous-only-runtimes-multi-database-portability
 /guide/when-not-to-use/#6-custom-rust-wire-client-authentication-scope
@@ -62,7 +62,9 @@
 /guide/house-rules-and-errors/#retryablepgerror
 /guide/production-apps/
 /guide/production-apps/#production-apps-wiring-observability-boundaries
-/guide/production-apps/#1-fastapi-starlette-lifespan-rls-http-error-mapping
+/guide/production-apps/#1-fastapi-starlette-lifespan-typed-responses-http-error-mapping
+/guide/production-apps/#idiomatic-typed-fastapi-routes-zero-raw-dicts-or-tuple-unpacking
+/guide/production-apps/#pgbouncer-deployments-pgdualpool
 /guide/production-apps/#2-observability-telemetryhook-poolstats
 /guide/production-apps/#3-read-replica-routing-pool-readpool
 /guide/production-apps/#4-app-testing-conftestpy
@@ -75,6 +77,13 @@
 /guide/rbac-and-rls/#4-1-rtt-runtime-scoping-poolas_role-readtransactionpipelinecommittrue
 /guide/rbac-and-rls/#wiring-scopedpool-into-fastapi-depends
 /guide/rbac-and-rls/#live-wire-transcript
+/guide/extensions-and-jsonb/
+/guide/extensions-and-jsonb/#extensions-typed-jsonb-temporal-constraints
+/guide/extensions-and-jsonb/#1-typed-pgjsonb-with-schema-evolution-jsonb-operators
+/guide/extensions-and-jsonb/#2-extension-author-toolkit-extension-indexaccessmethod-infixop-srfs
+/guide/extensions-and-jsonb/#3-temporal-period-foreign-keys-exclude-constraints
+/guide/extensions-and-jsonb/#4-dedicated-__policies__-pgdualpool-pgretrypolicy-txexplain
+/guide/extensions-and-jsonb/#live-wire-transcript
 /guide/cloud-postgres/
 /guide/cloud-postgres/#cloud-managed-postgres
 /guide/cloud-postgres/#verify-your-database-in-one-command-pgdorm-doctor
@@ -692,6 +701,17 @@
 /reference/models-and-types/#tsvector-tsvector
 /reference/models-and-types/#tsquery-tsquery
 /reference/models-and-types/#pgvalue-pgvalue
+/reference/models-and-types/#typed-jsonb-extension-author-toolkit-temporal-constraints
+/reference/models-and-types/#jsonb-jsonb
+/reference/models-and-types/#extension-extension
+/reference/models-and-types/#indexaccessmethod-indexaccessmethod
+/reference/models-and-types/#infixop-infixop
+/reference/models-and-types/#temporalforeignkey-temporalforeignkey
+/reference/models-and-types/#exclude-exclude
+/reference/models-and-types/#externalpartition-externalpartition
+/reference/models-and-types/#regconfig-regconfig
+/reference/models-and-types/#int4-int4_1
+/reference/models-and-types/#text_array-text_array
 /reference/models-and-types/#erd-engine-introspection
 /reference/models-and-types/#to_svg_erd-to_svg_erd
 /reference/models-and-types/#engine_version-engine_version
@@ -772,6 +792,8 @@
 /reference/queries-and-dml/#resultrow-resultrow
 /reference/queries-and-dml/#currval-currval
 /reference/queries-and-dml/#currvalref-currvalref
+/reference/queries-and-dml/#select_from_func-select_from_func
+/reference/queries-and-dml/#funcselect-funcselect
 /reference/expressions-and-functions/
 /reference/expressions-and-functions/#expressions-functions
 /reference/expressions-and-functions/#core-expressions-operators
@@ -828,6 +850,7 @@
 /reference/expressions-and-functions/#to_tsvector-to_tsvector
 /reference/expressions-and-functions/#to_tsquery-to_tsquery
 /reference/expressions-and-functions/#plainto_tsquery-plainto_tsquery
+/reference/expressions-and-functions/#ts_headline-ts_headline
 /reference/expressions-and-functions/#phraseto_tsquery-phraseto_tsquery
 /reference/expressions-and-functions/#websearch_to_tsquery-websearch_to_tsquery
 /reference/expressions-and-functions/#ts_rank-ts_rank
@@ -848,6 +871,9 @@
 /reference/runtime-and-pool/#poolmode-poolmode
 /reference/runtime-and-pool/#poolstats-poolstats
 /reference/runtime-and-pool/#connection-connection
+/reference/runtime-and-pool/#dualpool-dualpool
+/reference/runtime-and-pool/#dualpoolstats-dualpoolstats
+/reference/runtime-and-pool/#retrypolicy-retrypolicy
 /reference/runtime-and-pool/#transactions-pipelining
 /reference/runtime-and-pool/#transaction-transaction
 /reference/runtime-and-pool/#readtransaction-readtransaction
@@ -949,6 +975,7 @@
 /reference/migrations-snapshots-and-diff/#catalog-introspection-models
 /reference/migrations-snapshots-and-diff/#checksnapshot-checksnapshot
 /reference/migrations-snapshots-and-diff/#columnsnapshot-columnsnapshot
+/reference/migrations-snapshots-and-diff/#excludesnapshot-excludesnapshot
 /reference/migrations-snapshots-and-diff/#driftitem-driftitem
 /reference/migrations-snapshots-and-diff/#driftreport-driftreport
 /reference/migrations-snapshots-and-diff/#fksnapshot-fksnapshot
@@ -979,6 +1006,7 @@
 /reference/migrations-ops/#migration-operations-migrationop
 /reference/migrations-ops/#addcheck-addcheck
 /reference/migrations-ops/#addcolumn-addcolumn
+/reference/migrations-ops/#addexclude-addexclude
 /reference/migrations-ops/#addforeignkey-addforeignkey
 /reference/migrations-ops/#addprimarykey-addprimarykey
 /reference/migrations-ops/#addtemporalconstraint-addtemporalconstraint
@@ -1079,6 +1107,9 @@
 /reference/typing-and-testing/#policysubquerycheck-policysubquerycheck
 /reference/typing-and-testing/#resolvedpolicy-resolvedpolicy
 /reference/typing-and-testing/#valueexpr-valueexpr
+/reference/typing-and-testing/#boolpredicate-boolpredicate
+/reference/typing-and-testing/#infixopbase-infixopbase
+/reference/typing-and-testing/#resolvedexclude-resolvedexclude
 /reference/typing-and-testing/#re-exported-symbols-in-pgdormtyping
 /reference/typing-and-testing/#pgdormtesting-zero-mock-test-helpers
 /reference/typing-and-testing/#pg18_image-pg18_image

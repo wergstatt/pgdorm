@@ -6,13 +6,13 @@ If your project falls into one of the categories below, stop here and choose a t
 
 ---
 
-## 1. Document-centric `JSONB` table schemas
+## 1. Untyped document-centric `JSONB` schemas
 
-**`pgdorm` forbids `JSONB` and `JSON` table columns at class-definition time (`SchemaLintError`).**
+**`pgdorm` forbids untyped `dict` / `JsonObject` `JSONB` columns at class-definition time (`SchemaLintError`).**
 
-- `pgdorm` treats JSON as a **wire serialization format** (`pool.json()`, `Select.include()`, `jsonb_agg` projections), never as an untyped storage bag inside relational tables.
-- If your domain genuinely revolves around arbitrary user-defined document blobs, semi-structured event payloads with evolving nested keys, or heavy `JSONB` GIN containment queries (`@>`, `jsonb_path_query`), use a driver or ORM designed for document storage in PostgreSQL.
-- **When `pgdorm` still fits:** structured relational schemas where occasional optional attributes belong in normalized columns, lookup `TypeTable`s, or child tables.
+- `pgdorm` **does** support **typed, Pydantic-validated `pg.jsonb()` columns** (`BaseModel`, `@dataclass`, and discriminated `Union` models for zero-downtime schema evolution, with `.json_get()`, `.json_text()`, `.json_contains()`, `.json_has_key()`, and `GIN` indexes — see [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md)).
+- What `pgdorm` refuses is **schemaless document bags** (`Col[dict[str, object]]` or `Col[JsonObject]`). If your domain genuinely revolves around arbitrary user-defined document blobs with unpredictable keys or heavy `jsonb_path_query` scripting, use a driver or ORM designed for schemaless document storage in PostgreSQL.
+- **When `pgdorm` still fits:** structured relational schemas with either normalized columns, `TypeTable` lookups, or strongly typed versioned `pg.jsonb()` payloads.
 
 ---
 
@@ -28,14 +28,12 @@ If you are inheriting a large legacy database with UUID primary keys, composite 
 
 ---
 
-## 3. Raw SQL escape hatches & custom extension infix operators
+## 3. Raw SQL escape hatches & unmanaged server routines
 
-**`pgdorm` has zero public raw SQL execution APIs** — `execute_raw`, `query_raw`, and `pg.raw` do not exist. Every query must be built from typed Python AST primitives so the compiler can enforce join lints, SQL shape stability, and branch-coverage probing.
+**`pgdorm` has zero public raw SQL execution APIs** — `execute_raw`, `query_raw`, and `pg.raw` do not exist. Every query is built from typed Python AST primitives so the compiler can enforce join lints, SQL shape stability, and branch-coverage probing.
 
-That creates a real boundary for PostgreSQL extensions that rely on **custom infix operators** for index selection:
-
-- **Vector search (`pgvector` `<->`, `<=>`, `<#>`)** and **spatial/trigram operator classes (PostGIS `&&`, `pg_trgm` `%`)** require infix operators in SQL for PostgreSQL's GiST, GIN, IVFFlat, and HNSW index operator classes to fire. Calling the underlying function via `pg.func(...)` works for small scans, **not** for indexed ANN or spatial lookups.
-- **Recommended pattern:** keep your core relational domain in `pgdorm` and open a small sidecar `psycopg` pool strictly for vector/spatial index queries, `FDW` foreign tables, or `CALL` stored procedures. See [Production Apps: Query Boundaries](production-apps.md#5-query-boundaries-what-pgdorm-can-cannot-express).
+- **Extensions are first-class:** `pgdorm` ships the **Extension Author Toolkit** (`pg.Extension`, `pg.IndexAccessMethod`, `pg.InfixOp`, `Expr.op()`, `pg.CustomType` with comma typmods, `pg.Index(using=..., with_=...)`, `pg.select_from_func()`, `pg.Exclude`, and `pg.ExternalPartition`) so indexed extension queries (`pgvector` `<->` / `<=>`, PostGIS `&&`, `pg_trgm` `%`) run natively through PostgreSQL GiST, GIN, IVFFlat, and HNSW indexes. See [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md).
+- **Where a sidecar pool is still needed:** if your workload depends heavily on `FDW` foreign tables, legacy `INHERITS` hierarchies, or `CALL` stored procedures — or you prefer writing arbitrary hand-tuned SQL strings directly — keep your core relational domain in `pgdorm` and open a small sidecar `psycopg` pool for those routines. See [Production Apps: Query Boundaries](production-apps.md#5-query-boundaries-what-pgdorm-can-cannot-express).
 
 ---
 
@@ -66,7 +64,6 @@ That creates a real boundary for PostgreSQL extensions that rely on **custom inf
 
 ## 7. Known roadmap limitations
 
-- **Temporal `PERIOD` foreign keys:** `pgdorm` supports `UNIQUE (..., valid_during WITHOUT OVERLAPS)` constraints today (`pg.TemporalUnique`), while full `FOREIGN KEY (..., PERIOD valid_during)` temporal referential integrity is tracked on the roadmap ([issue #63](https://gitlab.com/wergstatt/pgdorm/-/issues/63)).
 - **Multi-dimensional arrays (`int[][]`):** 1-D typed `list[T]` arrays are supported; nested multi-dimensional PostgreSQL arrays are not.
 
 ---

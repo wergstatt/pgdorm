@@ -136,7 +136,7 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 Fail closed on table rewrites and destructive drops, expand safe changes via `CONCURRENTLY` + `NOT VALID`, and verify live drift — [Renovations Ch. 2](migrations/02_online_ddl_and_hazards.md).
 
 <!-- dorm:code mig_online_ddl_and_hazards#hazard_guardrails_and_opt_ins -->
-```python title="examples/mig_online_ddl_and_hazards.py · hazard_guardrails_and_opt_ins" hl_lines="8 16 29"
+```python title="examples/mig_online_ddl_and_hazards.py · hazard_guardrails_and_opt_ins" hl_lines="8 16 28"
 async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     # Volatile defaults (uuidv7) and STORED generated columns force a full table rewrite.
     try:
@@ -159,8 +159,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
         pool,
         DROP_TABLES,
         title="drop_legacy_and_widen_int8",
-        allow_breaking=True,
-        allow_destructive=True,
+        policy=pgm.MigrationPolicy(allow_breaking=True, allow_destructive=True),
     )
     assert rec is not None
     drift = await pgm.check_drift(pool, tables=DROP_TABLES)
@@ -177,12 +176,13 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 - **Tested Inside PostgreSQL (`pytest --pgdorm-sql-cov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, and zero production overhead. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
 - **1-RTT Rust Binary Wire (`tx.pipeline(commit=True)` &amp; `pool.trace()`)**: fuse multi-statement transactions into single-`Sync` pipelines with constant `= ANY($1)` / `UNNEST` shapes and assert `tr.rtts == 1` in CI. **[See Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
 - **Guardrails Before the Wire (`JoinLintError` &amp; `pool.explain()`)**: reject ambiguous or unindexed joins at compile time and verify PostgreSQL picks your index under `disable_seqscan=True`. **[Read House Rules →](guide/house-rules-and-errors.md)**
+- **Production FastAPI, Typed JSONB & Extensions (`Select.into()`, `pg.jsonb()`, `pg.DualPool`)**: wire zero-dict FastAPI routes with `pg.Create[T]` / `pg.Patch[T]`, Pydantic-validated `pg.jsonb()` columns, custom extension operators (`pg.InfixOp`), and `pg.DualPool` behind PgBouncer. **[Production Apps →](guide/production-apps.md)** · **[Extensions & Typed JSONB →](guide/extensions-and-jsonb.md)**
 - **Online Migrations &amp; Direct Wire JSON (`pgdorm plan` &amp; `pool.json()`)**: run lock-safe `CONCURRENTLY` + `NOT VALID` schema plans with `pgm.backfill_batches(...)`, and transcode PostgreSQL binary rows directly into UTF-8 JSON bytes in Rust. **[Explore Migrations →](migrations/index.md)**
 
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**45** runnable programs · **310** outputs verified on every test run · **3,193** SQL statements captured live from PostgreSQL
+**46** runnable programs · **320** outputs verified on every test run · **3,216** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.

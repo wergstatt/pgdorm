@@ -59,6 +59,30 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         ),
     ),
     CompanionEntry(
+        example_slug="extensions_and_jsonb",
+        class_name="CabanaHold",
+        category=CompanionCategory.TYPE_DEMO,
+        reason="TemporalForeignKey and partial Exclude constraint demo table.",
+    ),
+    CompanionEntry(
+        example_slug="extensions_and_jsonb",
+        class_name="CabanaWindow",
+        category=CompanionCategory.TYPE_DEMO,
+        reason="TemporalUnique parent window referenced by CabanaHold PERIOD foreign key.",
+    ),
+    CompanionEntry(
+        example_slug="extensions_and_jsonb",
+        class_name="GuestPreference",
+        category=CompanionCategory.TYPE_DEMO,
+        reason="Typed pg.jsonb() discriminated union and custom extension index demo table.",
+    ),
+    CompanionEntry(
+        example_slug="extensions_and_jsonb",
+        class_name="TelemetryReading",
+        category=CompanionCategory.TYPE_DEMO,
+        reason="ExternalPartition demo table showcasing extension-managed partitioning.",
+    ),
+    CompanionEntry(
         example_slug="mig_advanced_pg_evolution",
         class_name="RoomCategoryType",
         category=CompanionCategory.MIGRATION_STATE,

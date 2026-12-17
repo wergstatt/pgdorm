@@ -22,7 +22,7 @@ def compile_plan(
 ) -> MigrationPlan: ...
 ```
 
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · +1 more
 <!-- /dorm:sig -->
 
 Compile typed `MigrationOp`s into online lock-safe `MigrationStep`s + hazards.
@@ -60,6 +60,7 @@ def diff_snapshots(
     desired: SchemaSnapshot,
     *,
     canonical_desired: SchemaSnapshot | None = None,
+    extension_schemas: Mapping[str, str] = frozendict(),
 ) -> tuple[MigrationOp, ...]: ...
 ```
 
@@ -138,6 +139,23 @@ Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/0
 
 ColumnSnapshot(*, name: str, pg_type: str, nullable: bool = False, not_null_constraint: str | None = None, not_null_validated: bool = True, primary_key: bool = False, identity: bool = False, default_sql: str | None = None, generated_expr: str | None = None, generated_stored: bool = False)
 
+### `ExcludeSnapshot` {#ExcludeSnapshot}
+
+<!-- dorm:sig pgdorm.migrate:ExcludeSnapshot -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ExcludeSnapshot(_ToDictMixin):
+    name: str
+    using: str = "gist"
+    elements: tuple[tuple[str, str], ...]
+    where_sql: str | None = None
+```
+
+Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
+<!-- /dorm:sig -->
+
+Immutable `pg_catalog` snapshot of a PostgreSQL `EXCLUDE` constraint (`name`, `using`, `elements`, optional `where_sql`), diffed by `diff_snapshots(...)` and applied by `AddExclude`.
+
 ### `DriftItem` {#DriftItem}
 
 <!-- dorm:sig pgdorm.migrate:DriftItem -->
@@ -184,6 +202,7 @@ class FkSnapshot(_ToDictMixin):
     deferrable: bool = False
     initially_deferred: bool = False
     enforced: bool = True
+    period: bool = False
 ```
 
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
@@ -221,6 +240,7 @@ class IndexSnapshot(_ToDictMixin):
     using: str = "btree"
     opclass: str | None = None
     exprs: tuple[str | None, ...] = ()
+    storage_params: tuple[tuple[str, str], ...] = ()
 ```
 
 Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
@@ -307,6 +327,7 @@ class PgClass(Table, schema="pg_catalog", read_only=True):
     relrowsecurity: Col[bool] = col()
     relforcerowsecurity: Col[bool] = col()
     reltuples: Col[Float4] = col()
+    reloptions: Col[list[str] | None] = col(default=None)
 ```
 
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
@@ -360,6 +381,7 @@ class TableSnapshot(_ToDictMixin):
     unique_constraints: tuple[UniqueSnapshot, ...] = ()
     checks: tuple[CheckSnapshot, ...] = ()
     temporal_constraints: tuple[TemporalSnapshot, ...] = ()
+    excludes: tuple[ExcludeSnapshot, ...] = ()
     indexes: tuple[IndexSnapshot, ...] = ()
     unmanaged_indexes: tuple[UnmanagedIndexSnapshot, ...] = ()
     preserved_constraints: tuple[str, ...] = ()
@@ -454,7 +476,7 @@ async def introspect_schema(
 ) -> SchemaSnapshot: ...
 ```
 
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
 Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
@@ -467,10 +489,11 @@ def snapshot_from_tables(
     *tables: AnyTable | Registry | FrozenRegistry,
     schema: str,
     roles: Sequence[Role] = (),
+    extensions: Sequence[Extension | str] = (),
 ) -> SchemaSnapshot: ...
 ```
 
-Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · +1 more
+Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · +2 more
 <!-- /dorm:sig -->
 
 Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection.

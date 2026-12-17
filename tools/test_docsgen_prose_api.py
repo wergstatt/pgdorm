@@ -85,11 +85,11 @@ def test_sig_sync_renders_inherited_executor_methods_on_pool_and_tx() -> None:
 def test_sig_sync_renders_custom_init_on_dataclass_constraints() -> None:
     check_sig = render_symbol_code("pgdorm", "Check")
     assert (
-        "def __init__(self, predicate: Expr[bool], *, enforced: bool = True) -> None: ..."
+        "def __init__(self, predicate: BoolPredicate, *, enforced: bool = True) -> None: ..."
         in check_sig
     )
     index_sig = render_symbol_code("pgdorm", "Index")
-    assert "where: Expr[bool] | None = None" in index_sig
+    assert "where: BoolPredicate | None = None" in index_sig
     uq_sig = render_symbol_code("pgdorm", "Unique")
     assert "first: ColRefArg, *rest: ColRefArg, nulls: UniqueNulls | None = None" in uq_sig
 
