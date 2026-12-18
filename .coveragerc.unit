@@ -14,6 +14,7 @@ omit =
     */pgdorm/migrate/_catalog/_pooler.py
     */pgdorm/migrate/_exec/_backfill.py
     */pgdorm/migrate/_exec/_batch.py
+    */pgdorm/migrate/_exec/_dry_run.py
     */pgdorm/migrate/_exec/_ledger.py
     */pgdorm/migrate/_exec/_roundtrip.py
     */pgdorm/migrate/_exec/_runner.py

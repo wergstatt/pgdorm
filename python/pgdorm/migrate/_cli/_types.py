@@ -54,6 +54,7 @@ class StatusCmd:
 class PlanCmd:
     title: str
     check: bool = False
+    as_sql: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -70,6 +71,8 @@ class UpgradeCmd:
     allow_breaking: bool
     allow_newer_migrations: bool = False
     to: str | None = None
+    dry_run: bool = False
+    as_sql: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -95,6 +98,7 @@ class RenderCmd:
     var_name: str | None
     renames: tuple[str, ...] = ()
     rename_tables: tuple[str, ...] = ()
+    from_empty: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

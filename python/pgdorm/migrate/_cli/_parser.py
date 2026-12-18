@@ -207,9 +207,13 @@ def _cmd_plan(
     check: Annotated[
         bool, Parameter(negative="", help="Exit 2 when the plan contains pending operations.")
     ] = False,
+    as_sql: Annotated[
+        bool,
+        Parameter(name="--sql", negative="", help="Emit pure reviewable SQL statements."),
+    ] = False,
     opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
 ) -> ParsedCli:
-    return ParsedCli(common=opts.to_common(), cmd=PlanCmd(title=title, check=check))
+    return ParsedCli(common=opts.to_common(), cmd=PlanCmd(title=title, check=check, as_sql=as_sql))
 
 
 @_APP.command(
@@ -294,6 +298,13 @@ def _cmd_migration_render(
             help="Emit rename_table instead of drop+create (format: old_table=new_table).",
         ),
     ] = (),
+    from_empty: Annotated[
+        bool,
+        Parameter(
+            negative="",
+            help="Render an initial migration from an empty schema (no DB connection required).",
+        ),
+    ] = False,
     opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
 ) -> ParsedCli:
     return ParsedCli(
@@ -304,6 +315,7 @@ def _cmd_migration_render(
             var_name=var_name,
             renames=rename,
             rename_tables=rename_table,
+            from_empty=from_empty,
         ),
     )
 
@@ -324,6 +336,24 @@ def _cmd_migration_upgrade(
         str | None,
         Parameter(help="Stop upgrading after applying this migration version."),
     ] = None,
+    dry_run: Annotated[
+        bool,
+        Parameter(
+            negative="",
+            help=(
+                "Preview pending migrations, TX groups, lock modes, hazards, "
+                "and SQL without applying."
+            ),
+        ),
+    ] = False,
+    as_sql: Annotated[
+        bool,
+        Parameter(
+            name="--sql",
+            negative="",
+            help="Emit pure reviewable SQL for pending migrations (requires --dry-run).",
+        ),
+    ] = False,
     opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
 ) -> ParsedCli:
     return ParsedCli(
@@ -333,6 +363,8 @@ def _cmd_migration_upgrade(
             allow_breaking=allow_breaking,
             allow_newer_migrations=allow_newer_migrations,
             to=to,
+            dry_run=dry_run,
+            as_sql=as_sql,
         ),
     )
 

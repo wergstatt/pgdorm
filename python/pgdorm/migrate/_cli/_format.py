@@ -2,8 +2,8 @@ import json
 from collections.abc import Sequence
 
 from pgdorm._pgdorm import PostgresError
-from pgdorm.migrate._catalog import DriftReport
-from pgdorm.migrate._exec import MigrationRecord
+from pgdorm.migrate._catalog import DriftReport, MigrationStep, PythonAction
+from pgdorm.migrate._exec import MigrationRecord, UpgradeDryRunPlan
 from pgdorm.migrate._plan import MigrationPlan
 
 
@@ -86,6 +86,94 @@ def format_drift(report: DriftReport, target_schema: str, *, as_json: bool) -> s
         *(f"  - invalid_index ({t}): {n}" for t, n in report.invalid_indexes),
         *(f"  - unvalidated_constraint ({t}): {n}" for t, n in report.unvalidated_constraints),
     ]
+    return "\n".join(lines)
+
+
+def _format_step_sql(step: MigrationStep) -> str:
+    if step.sql is not None:
+        return f"{step.sql};"
+    if isinstance(step.action, PythonAction):
+        return f"-- RunPython: {step.action.name}"
+    return f"-- {step.description}"  # pragma: no cover - exhaustive over Ddl/Query/PythonAction
+
+
+def format_plan_sql(plan: MigrationPlan) -> str:
+    return "\n".join(_format_step_sql(step) for step in plan.steps)
+
+
+def _format_upgrade_dry_run_json(dry_run: UpgradeDryRunPlan) -> str:
+    return json.dumps(
+        {
+            "schema": dry_run.schema,
+            "dry_run": True,
+            "migrations": [
+                {
+                    "version": item.migration.version,
+                    "title": item.migration.title,
+                    "slug": item.migration.slug,
+                    "checksum": str(item.plan.checksum),
+                    "groups": [
+                        {
+                            "transactional": grp.transactional,
+                            "steps": [
+                                {
+                                    "description": s.description,
+                                    "sql": s.sql,
+                                    "op_kind": s.op_kind,
+                                    "lock_mode": s.lock_mode.label,
+                                    "hazard_level": s.hazard_level.label,
+                                    "transactional": s.transactional,
+                                    "separate_tx": s.separate_tx,
+                                }
+                                for s in grp.steps
+                            ],
+                        }
+                        for grp in item.groups
+                    ],
+                    "hazards": [
+                        {"level": h.level.label, "code": h.code, "message": h.message}
+                        for h in item.plan.hazards
+                    ],
+                }
+                for item in dry_run.migrations
+            ],
+        },
+        indent=2,
+    )
+
+
+def _format_upgrade_dry_run_sql(dry_run: UpgradeDryRunPlan) -> str:
+    lines: list[str] = []
+    for item in dry_run.migrations:
+        lines.append(f"-- Migration: {item.migration.slug} ({item.migration.title})")
+        lines.extend(_format_step_sql(step) for step in item.plan.steps)
+    return "\n".join(lines)
+
+
+def format_upgrade_dry_run(dry_run: UpgradeDryRunPlan, *, as_json: bool, as_sql: bool) -> str:
+    if as_json:
+        return _format_upgrade_dry_run_json(dry_run)
+    if as_sql:
+        return _format_upgrade_dry_run_sql(dry_run)
+    if dry_run.is_empty:
+        return "No pending migrations (0 steps)."
+    lines: list[str] = []
+    for item in dry_run.migrations:
+        lines.append(
+            f"Migration {item.migration.slug} ({item.migration.title}) — "
+            f"{len(item.plan.steps)} step(s), {len(item.groups)} group(s):"
+        )
+        step_num = 1
+        for g_idx, grp in enumerate(item.groups, start=1):
+            mode = "tx" if grp.transactional else "non-tx"
+            lines.append(f"  Group {g_idx} ({mode}):")
+            for step in grp.steps:
+                lines.append(f"    [{step_num}] ({step.lock_mode.label}) {step.description}")
+                lines.append(f"      {_format_step_sql(step)}")
+                step_num += 1
+        lines.extend(
+            f"  HAZARD [{h.level.label.upper()}] {h.code}: {h.message}" for h in item.plan.hazards
+        )
     return "\n".join(lines)
 
 
