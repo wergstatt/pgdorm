@@ -654,6 +654,9 @@ def _resolve_index_constraint(
     _reject_virtual_generated_cols(
         cls.__name__, f"Index({', '.join(col_names)})", col_names, columns
     )
+    _reject_virtual_generated_cols(
+        cls.__name__, f"Index({', '.join(col_names)}, where=...)", constraint.where_cols, columns
+    )
     orders = tuple(o for _, o, _ in resolved)
     exprs_raw = tuple(e for _, _, e in resolved)
     exprs = exprs_raw if any(e is not None for e in exprs_raw) else ()
@@ -761,6 +764,12 @@ def _resolve_exclude_constraint(
         cls.__name__,
         f"Exclude({', '.join(c for c, _ in resolved_els)})",
         tuple(c for c, _ in resolved_els),
+        columns,
+    )
+    _reject_virtual_generated_cols(
+        cls.__name__,
+        f"Exclude({', '.join(c for c, _ in resolved_els)}, where=...)",
+        constraint.where_cols,
         columns,
     )
     using_val: IndexMethod | str = (
