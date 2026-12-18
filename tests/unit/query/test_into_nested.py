@@ -689,13 +689,14 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         .into(_BookingPaymentsRow)
     )
     sql_1n = pg.compile(q_1n).sql
-    assert "LEFT JOIN LATERAL (" in sql_1n
+    assert "CROSS JOIN LATERAL (" in sql_1n
     assert "FROM desk.payment AS payment" in sql_1n
     assert "cast(payment.amount AS TEXT)" in sql_1n
     assert "jsonb_agg(jsonb_build_array(" in sql_1n
     assert "ORDER BY payment.payment_id ASC" in sql_1n
     assert "payment.booking_id = booking.booking_id" in sql_1n
-    assert ") AS _inc_payments ON TRUE" in sql_1n
+    assert ") AS _inc_payments" in sql_1n
+    assert ") AS _inc_payments ON TRUE" not in sql_1n
 
     # 3. 1:N include with limit lowers via _lim CTE + sequence order_by + scalar subquery in where
     sub_cte = pg.cte("high_pay", pg.select(Payment).columns(Payment.payment_id))
@@ -753,7 +754,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     with pytest.raises(pg.JoinLintError, match="unindexed FK"):
         pg.compile(pg.select(Guest).include(Room).into(_GuestRoomsRow))
     assert (
-        "LEFT JOIN LATERAL"
+        "CROSS JOIN LATERAL"
         in pg.compile(
             pg.select(Guest).include(Room).into(_GuestRoomsRow).allow_seq_scan(reason="audit")
         ).sql

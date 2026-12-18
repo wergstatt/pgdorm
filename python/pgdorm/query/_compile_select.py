@@ -399,7 +399,7 @@ def _compile_include_join(
             ],
             compile_select(outer_agg, search_path=search_path),
         )
-    return JoinCompileSpec(kind=JoinKind.LEFT, alias=inc.lat_alias, lateral_subquery=compiled_lat)
+    return JoinCompileSpec(kind=JoinKind.CROSS, alias=inc.lat_alias, lateral_subquery=compiled_lat)
 
 
 def _apply_semi_joins(
