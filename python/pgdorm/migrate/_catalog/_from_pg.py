@@ -3,7 +3,7 @@
 import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pgdorm.enums import JoinKind
 from pgdorm.migrate._catalog._ext_filter import (
@@ -32,6 +32,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgClass,
     PgConstraint,
     PgDefaultAcl,
+    PgDescription,
     PgIndex,
     PgNamespace,
     PgPartitionedTable,
@@ -56,6 +57,7 @@ from pgdorm.runtime import PipeHandle, Pool, Transaction
 __all__ = ["introspect_schema", "introspect_schemas", "strip_check_wrapper"]
 
 _FALSE = False
+_PG_CLASS_OID = 1259
 _CHECK_WRAP_RE = re.compile(
     r"^CHECK\s*\((.*)\)(?:\s+NOT\s+(?:VALID|ENFORCED))?$", re.IGNORECASE | re.DOTALL
 )
@@ -123,6 +125,23 @@ def _index_attr_rows(
     return attname_by_rel, attrs_by_rel
 
 
+def _index_descriptions(
+    desc_rows: Sequence[ResultRow],
+) -> tuple[dict[int, str], dict[tuple[int, int], str]]:
+    table_comments: dict[int, str] = {}
+    col_comments: dict[tuple[int, int], str] = {}
+    for objoid_r, subid_r, desc_r in desc_rows:
+        if not desc_r:  # pragma: no cover - PG removes row on IS ''; guards external catalog writes
+            continue
+        text = str(desc_r)
+        oid, subid = as_int(objoid_r), as_int(subid_r)
+        if subid == 0:
+            table_comments[oid] = text
+        elif subid > 0:  # pragma: no branch - pg_class pg_description objsubid is >= 0
+            col_comments[(oid, subid)] = text
+    return table_comments, col_comments
+
+
 def strip_check_wrapper(condef: str) -> str:
     m = _CHECK_WRAP_RE.match(condef.strip())
     inner = m.group(1) if m else condef
@@ -145,6 +164,8 @@ class _CatalogLookup:
     user_type_nsp: Mapping[int, str]
     live_seeds: Mapping[tuple[str, str], tuple[tuple[str, str], ...]]
     policies_by_rel: Mapping[int, tuple[PolicySnapshot, ...]]
+    table_comments: Mapping[int, str]
+    col_comments: Mapping[tuple[int, int], str]
 
 
 def _build_table_constraints(rel_oid: int, lookup: _CatalogLookup) -> TableConstraints:
@@ -246,17 +267,25 @@ def _build_table_snapshot(
         if part_info is not None
         else None
     )
+    attr_rows = lookup.attrs_by_rel[rel.oid]
+    base_cols = build_table_columns(
+        rel.oid,
+        attr_rows,
+        lookup.def_map,
+        set(pk_nums),
+        lookup.nn_by_col,
+        lookup.user_type_nsp,
+    )
+    cols = tuple(
+        replace(col, comment=comment)
+        if (comment := lookup.col_comments.get((rel.oid, as_int(row[1])))) is not None
+        else col
+        for col, row in zip(base_cols, attr_rows, strict=True)
+    )
     return TableSnapshot(
         name=rel.relname,
         schema=schema_tag,
-        columns=build_table_columns(
-            rel.oid,
-            lookup.attrs_by_rel[rel.oid],
-            lookup.def_map,
-            set(pk_nums),
-            lookup.nn_by_col,
-            lookup.user_type_nsp,
-        ),
+        columns=cols,
         primary_key_columns=tuple(col_map[n] for n in pk_nums if n in col_map),
         primary_key_name=lookup.pk_names.get(rel.oid),
         foreign_keys=fks,
@@ -269,6 +298,7 @@ def _build_table_snapshot(
         partition_by=part_spec,
         type_seeds=lookup.live_seeds.get((rel.schema, rel.relname), ()),
         unlogged=(rel.relpersistence == "u"),
+        comment=lookup.table_comments.get(rel.oid),
         rls_enabled=rel.rls_enabled,
         rls_forced=rel.rls_forced,
         policies=lookup.policies_by_rel.get(rel.oid, ()),
@@ -788,6 +818,17 @@ async def _introspect_target_schemas(
             .where(PgPolicy.polrelid.in_any(table_oids))
             .order_by(PgPolicy.polname.asc())
         )
+        h_descs = pipe.add(
+            select(PgDescription)
+            .columns(
+                PgDescription.objoid,
+                PgDescription.objsubid,
+                PgDescription.description,
+            )
+            .where(
+                (PgDescription.classoid == _PG_CLASS_OID) & PgDescription.objoid.in_any(table_oids)
+            )
+        )
         for key, tbl in matched_tts:
             pk_c = tbl.__pg_columns__[f"{tbl.__pg_table__}_id"]
             cd_c = tbl.__pg_columns__["code"]
@@ -813,6 +854,7 @@ async def _introspect_target_schemas(
 
     pk_order, pk_names, nn_by_col, cons_by_rel, con_idx_oids = index_constraints(con_rows)
     idxs_by_rel, nnd_by_idx_oid = index_rows_by_rel(h_idxs.all(), con_idx_oids, disc.ext_owners)
+    table_comments, col_comments = _index_descriptions(h_descs.all())
     lookup = _CatalogLookup(
         attrs_by_rel=attrs_by_rel,
         attname_by_rel=attname_by_rel,
@@ -830,6 +872,8 @@ async def _introspect_target_schemas(
             key: tuple(sorted((str(r[0]), str(r[1])) for r in h.all())) for key, h in seed_handles
         },
         policies_by_rel=_collect_policies(pol_rows, role_names),
+        table_comments=table_comments,
+        col_comments=col_comments,
     )
     tables = {
         (f"{rel.schema}.{rel.relname}" if multi_schema else rel.relname): _build_table_snapshot(

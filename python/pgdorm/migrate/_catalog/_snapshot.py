@@ -52,6 +52,7 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
                 "default_sql": normalize_sql_expr(c.default_sql),
                 "generated_expr": normalize_sql_expr(c.generated_expr),
                 "generated_stored": c.generated_stored,
+                **({"comment": c.comment} if c.comment is not None else {}),
             }
             for c in sorted(tbl.columns, key=lambda c: c.name)
         ],
@@ -140,6 +141,7 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
             else None
         ),
         "unlogged": tbl.unlogged,
+        **({"comment": tbl.comment} if tbl.comment is not None else {}),
         **({"rls_enabled": True} if tbl.rls_enabled else {}),
         **({"rls_forced": True} if tbl.rls_forced else {}),
         **(
