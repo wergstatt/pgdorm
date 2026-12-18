@@ -1,7 +1,13 @@
 //! Typed AST reference collectors (function names and column identifiers).
 
-use crate::ast::{Expr, FromSource, GroupByItem, JoinCondition, OrderBy, SelectItem, SelectStmt};
+use crate::ast::{
+    Expr, FromSource, GroupByItem, InsertValue, JoinCondition, MergeAction, MergeReturningItem,
+    MergeSource, MergeValue, OnConflict, OnConflictAction, OrderBy, ReturningItem, SelectItem,
+    SelectStmt, UpdateValue,
+};
 use crate::compose::QueryAst;
+use crate::coverage::builtins::lookup_builtin;
+use crate::coverage::volatility::extract_sql_default_callees;
 
 struct Collector {
     out: Vec<String>,
@@ -55,6 +61,27 @@ impl Collector {
         });
         self.orders(&sel.order_by);
     }
+    fn on_conflict(&mut self, oc: Option<&OnConflict>) {
+        if let Some(OnConflict {
+            action: OnConflictAction::DoUpdate { sets, where_clause },
+            ..
+        }) = oc
+        {
+            for (_, v) in sets {
+                if let UpdateValue::Expr(e) = v {
+                    self.expr(e);
+                }
+            }
+            self.all(where_clause.as_deref());
+        }
+    }
+    fn returning(&mut self, items: &[ReturningItem]) {
+        for r in items {
+            if let ReturningItem::Expr { expr, .. } = r {
+                self.expr(expr);
+            }
+        }
+    }
     fn query(&mut self, ast: &QueryAst) {
         match ast {
             QueryAst::Select(sel) => self.select(sel),
@@ -72,7 +99,77 @@ impl Collector {
                 }
                 self.query(&w.main);
             }
-            _ => {}
+            QueryAst::Insert(s) => {
+                for v in &s.values {
+                    if let InsertValue::Expr(e) = v {
+                        self.expr(e);
+                    }
+                }
+                self.on_conflict(s.on_conflict.as_ref());
+                self.returning(&s.returning);
+            }
+            QueryAst::InsertMany(s) => {
+                if self.funcs {
+                    for (_, def_sql) in s.column_defaults.iter().flatten() {
+                        if let Some(sql) = def_sql {
+                            for callee in extract_sql_default_callees(sql) {
+                                self.push(callee);
+                            }
+                        }
+                    }
+                }
+                self.on_conflict(s.on_conflict.as_ref());
+                self.returning(&s.returning);
+            }
+            QueryAst::InsertFromSelect(s) => {
+                self.query(&s.source);
+                self.on_conflict(s.on_conflict.as_ref());
+                self.returning(&s.returning);
+            }
+            QueryAst::Update(s) => {
+                for (_, v) in &s.sets {
+                    if let UpdateValue::Expr(e) = v {
+                        self.expr(e);
+                    }
+                }
+                self.all(&s.filter);
+                self.returning(&s.returning);
+            }
+            QueryAst::Delete(s) => {
+                self.all(&s.filter);
+                self.returning(&s.returning);
+            }
+            QueryAst::Merge(s) => {
+                if let MergeSource::Select(sub) = &s.source {
+                    self.select(sub);
+                }
+                self.all(&s.target_filter);
+                for clause in &s.clauses {
+                    self.all(&clause.condition);
+                    match &clause.action {
+                        MergeAction::Update { sets } => {
+                            for (_, v) in sets {
+                                if let MergeValue::Expr(e) = v {
+                                    self.expr(e);
+                                }
+                            }
+                        }
+                        MergeAction::Insert { columns } => {
+                            for (_, v) in columns {
+                                if let MergeValue::Expr(e) = v {
+                                    self.expr(e);
+                                }
+                            }
+                        }
+                        MergeAction::Delete | MergeAction::DoNothing => {}
+                    }
+                }
+                for r in &s.returning {
+                    if let MergeReturningItem::Expr { expr, .. } = r {
+                        self.expr(expr);
+                    }
+                }
+            }
         }
     }
     fn expr(&mut self, expr: &Expr) {
@@ -159,6 +256,17 @@ pub fn query_referenced_functions(ast: &QueryAst) -> Vec<String> {
     };
     c.query(ast);
     c.out
+}
+
+/// Return sorted, deduplicated non-builtin function names referenced anywhere in `ast`.
+pub fn query_unknown_func_names(ast: &QueryAst) -> Vec<String> {
+    let mut names: Vec<String> = query_referenced_functions(ast)
+        .into_iter()
+        .filter(|name| lookup_builtin(name).is_none())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 pub fn referenced_columns(expr: &Expr) -> Vec<String> {
     let mut c = Collector {

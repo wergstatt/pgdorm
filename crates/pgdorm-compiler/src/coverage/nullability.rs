@@ -456,8 +456,8 @@ fn func_can_be_null(raw_name: &str, args: &[Expr], env: &NullabilityEnv<'_>) -> 
             NullabilityRule::Strict => args.iter().any(|a| expr_can_be_null(a, env)),
         };
     }
-    // Unknown functions default to strict arg nullability (rejected by volatility.rs anyway).
-    args.iter().any(|a| expr_can_be_null(a, env))
+    // External / dynamic safe functions default to AlwaysCanBeNull.
+    true
 }
 
 pub fn is_cte_relation(schema: Option<&str>, table: &str, cte_names: &[String]) -> bool {

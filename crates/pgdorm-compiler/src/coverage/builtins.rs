@@ -28,6 +28,16 @@ impl BuiltinKind {
             Self::SetReturning => "set_returning",
         }
     }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "scalar" => Some(Self::Scalar),
+            "aggregate" => Some(Self::Aggregate),
+            "window" => Some(Self::Window),
+            "set_returning" => Some(Self::SetReturning),
+            _ => None,
+        }
+    }
 }
 
 /// 3-state volatility matching PostgreSQL `pg_proc.provolatile` across all non-internal overloads.

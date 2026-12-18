@@ -3377,7 +3377,7 @@ fn builtins_catalog_ntile_srf_and_unknown_func_nullability() {
         assert_eq!(err, ProbeSkipReason::SetReturningExpr(srf_name.to_owned()));
     }
 
-    // 5) Unknown function fallback in `expr_can_be_null` defaults to strict arg nullability.
+    // 5) External/unknown function fallback in `expr_can_be_null` defaults to AlwaysCanBeNull.
     let room_schema = SchemaNullability::from_not_null([(
         "dorm.room".to_owned(),
         vec!["room_id".to_owned(), "name".to_owned()],
@@ -3388,7 +3388,7 @@ fn builtins_catalog_ntile_srf_and_unknown_func_nullability() {
         "room",
         None,
     );
-    assert!(!pgdorm_compiler::coverage::nullability::expr_can_be_null(
+    assert!(pgdorm_compiler::coverage::nullability::expr_can_be_null(
         &func("unknown_ext_fn", vec![col(Some("room"), "name")]),
         &env,
     ));
@@ -6269,4 +6269,76 @@ fn transparent_ast_provenance_include_knn_and_semi_join() {
     let p_semi = compile_coverage_probe(&QueryAst::Select(Box::new(sel_semi)), &schema).unwrap();
     assert_eq!(p_semi.branches.len(), 2, "{:?}", p_semi.branches);
     assert_eq!(p_semi.branches[0].kind, SqlBranchKind::WherePredicate);
+}
+
+#[test]
+fn dynamic_safe_function_catalog_and_unknown_func_names() {
+    use pgdorm_compiler::{query_unknown_func_names, BuiltinKind};
+
+    let mut sel = base_select("room");
+    sel.items = vec![SelectItem::Expr {
+        expr: func("ext.my_agg", vec![col(Some("room"), "capacity")]),
+        alias: Some("agg_val".into()),
+    }];
+    sel.filter = Some(Expr::Binary {
+        left: Box::new(func(
+            "pg_trgm.similarity",
+            vec![
+                col(Some("room"), "name"),
+                Expr::Param {
+                    value: Value::Text("loft".into()),
+                    pg_type: PgType::Text,
+                },
+            ],
+        )),
+        op: BinOp::Gt,
+        right: Box::new(Expr::Param {
+            value: Value::Float8(0.3),
+            pg_type: PgType::Float8,
+        }),
+    });
+    let ast = QueryAst::Select(Box::new(sel));
+
+    // Sorted, deduplicated non-builtin function names.
+    assert_eq!(
+        query_unknown_func_names(&ast),
+        vec!["ext.my_agg", "pg_trgm.similarity"]
+    );
+
+    // Without dynamic safe_functions, rejected as VolatileFunction.
+    assert!(matches!(
+        compile_coverage_probe(&ast, &dorm_schema()).unwrap_err(),
+        ProbeSkipReason::VolatileFunction(_)
+    ));
+
+    // With dynamic safe_functions, accepted; external scalar defaults to AlwaysCanBeNull (emits unknown)
+    // and external Aggregate is recognized as grouping.
+    let dynamic_schema = dorm_schema().with_safe_functions([
+        ("pg_trgm.similarity".into(), BuiltinKind::Scalar),
+        ("ext.my_agg".into(), BuiltinKind::Aggregate),
+        ("statement_timestamp".into(), BuiltinKind::Scalar),
+        ("setseed".into(), BuiltinKind::Scalar),
+    ]);
+    let probe = compile_coverage_probe(&ast, &dynamic_schema).unwrap();
+    assert!(
+        probe
+            .branches
+            .iter()
+            .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"),
+        "external scalar must default to AlwaysCanBeNull: {:?}",
+        probe.branches
+    );
+
+    // Hard-blocked deceptive-stable & session-mutating built-ins can NEVER be whitelisted.
+    for blocked in ["statement_timestamp", "setseed", "lo_open"] {
+        let mut s = base_select("room");
+        s.items = vec![SelectItem::Expr {
+            expr: func(blocked, vec![]),
+            alias: Some("x".into()),
+        }];
+        assert_eq!(
+            compile_coverage_probe(&QueryAst::Select(Box::new(s)), &dynamic_schema).unwrap_err(),
+            ProbeSkipReason::VolatileFunction(blocked.into())
+        );
+    }
 }
