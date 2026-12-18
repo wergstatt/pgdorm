@@ -11,11 +11,20 @@ from pgdorm.migrate._catalog import (
     JsonData,
     JsonDict,
     MigrationError,
+    PgExtension,
+    SchemaSnapshot,
+    canonicalize_snapshot_with_pg,
+    check_desired_fk_closure,
+    format_fk_closure_error,
+    merge_extension_specs,
+    snapshot_from_tables,
 )
 from pgdorm.migrate._cli._format import (
     format_drift,
     format_history,
     format_plan,
+    format_plan_sql,
+    format_upgrade_dry_run,
 )
 from pgdorm.migrate._cli._types import (
     AppCmd,
@@ -33,6 +42,7 @@ from pgdorm.migrate._cli._types import (
     UpgradeCmd,
 )
 from pgdorm.migrate._exec import (
+    MigrationApp,
     MigrationMode,
     MigrationPolicy,
     MigrationRecord,
@@ -41,6 +51,7 @@ from pgdorm.migrate._exec import (
     check_drift,
     migration_history,
     plan_migration,
+    plan_upgrade,
     sync_schema,
     upgrade_schema,
 )
@@ -50,11 +61,15 @@ from pgdorm.migrate._plan import (
     apply_rename_overrides,
     compile_plan,
     compute_checksum,
+    diff_snapshots,
     discover_migrations,
     format_rename_hints,
     new_migration_version,
     render_python_migration,
 )
+from pgdorm.model import EXTENSION_SCHEMA, required_extension_specs
+from pgdorm.query import select
+from pgdorm.runtime import Pool
 
 
 def _fmt_out(as_json: bool, payload: JsonData, text: str) -> str:
@@ -262,6 +277,8 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
 
 
 async def _cmd_plan(ctx: AppContext, cmd: PlanCmd) -> CmdResult:
+    if cmd.as_sql and ctx.as_json:
+        raise MigrationError("--json and --sql cannot be combined.")
     plan = await plan_migration(
         ctx.pool,
         ctx.app._schema_source(),
@@ -269,6 +286,11 @@ async def _cmd_plan(ctx: AppContext, cmd: PlanCmd) -> CmdResult:
         title=cmd.title,
         policy=_app_policy(ctx),
     )
+    if cmd.as_sql:
+        return CmdResult(
+            output=format_plan_sql(plan),
+            exit_code=2 if (cmd.check and not plan.is_empty) else 0,
+        )
     out = format_plan(plan, as_json=ctx.as_json)
     hints = format_rename_hints(plan.ops, current=plan.current_snapshot)
     return CmdResult(
@@ -323,18 +345,35 @@ def _resolve_migrations(ctx: AppContext) -> tuple[Migration, ...]:
 
 
 async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
+    if cmd.as_sql and not cmd.dry_run:
+        raise MigrationError("--sql requires --dry-run on 'migration upgrade'.")
+    if cmd.as_sql and ctx.as_json:
+        raise MigrationError("--json and --sql cannot be combined.")
+    policy = _app_policy(
+        ctx,
+        allow_destructive=cmd.allow_destructive,
+        allow_breaking=cmd.allow_breaking,
+        allow_newer_migrations=cmd.allow_newer_migrations,
+    )
+    if cmd.dry_run:
+        dry_run = await plan_upgrade(
+            ctx.pool,
+            _resolve_migrations(ctx),
+            schema=ctx.schema,
+            tables=ctx.app._schema_source(),
+            to=cmd.to,
+            policy=policy,
+        )
+        return CmdResult(
+            output=format_upgrade_dry_run(dry_run, as_json=ctx.as_json, as_sql=cmd.as_sql)
+        )
     applied = await upgrade_schema(
         ctx.pool,
         _resolve_migrations(ctx),
         schema=ctx.schema,
         tables=ctx.app._schema_source(),
         to=cmd.to,
-        policy=_app_policy(
-            ctx,
-            allow_destructive=cmd.allow_destructive,
-            allow_breaking=cmd.allow_breaking,
-            allow_newer_migrations=cmd.allow_newer_migrations,
-        ),
+        policy=policy,
     )
     rows_payload: list[JsonData] = [
         {
@@ -387,13 +426,75 @@ async def _cmd_baseline(ctx: AppContext, cmd: BaselineCmd) -> CmdResult:
     )
 
 
-async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
-    plan = await plan_migration(
-        ctx.pool,
-        ctx.app._schema_source(),
+def _prepare_from_empty_inputs(
+    app: MigrationApp, target_schema: str, managed: tuple[str, ...]
+) -> tuple[SchemaSnapshot, SchemaSnapshot, dict[str, str]]:
+    raw_desired = snapshot_from_tables(
+        *app.tables,
+        schema=target_schema,
+        roles=app.roles,
+        extensions=app._extension_specs,
+    )
+    if outward := check_desired_fk_closure(raw_desired, frozenset(managed)):
+        raise MigrationError(format_fk_closure_error(outward, managed))
+    all_exts = merge_extension_specs(required_extension_specs(app.tables), app._extension_specs)
+    ext_schemas = {e.name: e.schema for e in all_exts if e.schema != EXTENSION_SCHEMA}
+    return SchemaSnapshot(schema=target_schema, tables={}), raw_desired, ext_schemas
+
+
+def run_render_from_empty_offline(
+    app: MigrationApp,
+    *,
+    target_schema: str,
+    managed: tuple[str, ...],
+    cmd: RenderCmd,
+) -> CmdResult:
+    """Render an initial migration purely from Python models without a live DB connection."""
+    empty_snap, raw_desired, ext_schemas = _prepare_from_empty_inputs(app, target_schema, managed)
+    ops = diff_snapshots(empty_snap, raw_desired, extension_schemas=ext_schemas)
+    plan = compile_plan(ops, schema=target_schema, title=cmd.title, online=app.online)
+    return render_migration_output(plan, cmd)
+
+
+async def canonicalize_for_pool(pool: Pool, raw_desired: SchemaSnapshot) -> SchemaSnapshot:
+    ext_rows = await pool.all(select(PgExtension).columns(PgExtension.extname))
+    live_exts = tuple(sorted(str(row[0]) for row in ext_rows))
+    canon = await canonicalize_snapshot_with_pg(
+        pool, raw_desired, installed_extensions=frozenset(live_exts)
+    )
+    return replace(canon, extensions=tuple(sorted(set(live_exts) | set(canon.extensions))))
+
+
+async def _render_from_empty_online(ctx: AppContext, cmd: RenderCmd) -> MigrationPlan:
+    managed = ctx.schemas or (ctx.schema,)
+    empty_snap, raw_desired, ext_schemas = _prepare_from_empty_inputs(ctx.app, ctx.schema, managed)
+    canon_desired = await canonicalize_for_pool(ctx.pool, raw_desired)
+    ops = diff_snapshots(
+        empty_snap,
+        raw_desired,
+        canonical_desired=canon_desired,
+        extension_schemas=ext_schemas,
+    )
+    return compile_plan(
+        ops,
         schema=ctx.schema,
         title=cmd.title,
-        policy=_app_policy(ctx),
+        online=ctx.app.online,
+        target_snapshot=canon_desired,
+    )
+
+
+async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
+    plan = (
+        await _render_from_empty_online(ctx, cmd)
+        if cmd.from_empty
+        else await plan_migration(
+            ctx.pool,
+            ctx.app._schema_source(),
+            schema=ctx.schema,
+            title=cmd.title,
+            policy=_app_policy(ctx),
+        )
     )
     if cmd.renames or cmd.rename_tables:
         ops = apply_rename_overrides(

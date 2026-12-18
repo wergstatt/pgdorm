@@ -1,6 +1,12 @@
 from pgdorm.migrate._exec._app import MigrationApp
 from pgdorm.migrate._exec._backfill import backfill_batches
 from pgdorm.migrate._exec._batch import HazardPolicy, ManagedScope, MigrationPolicy
+from pgdorm.migrate._exec._dry_run import (
+    PlannedMigrationUpgrade,
+    UpgradeDryRunPlan,
+    UpgradeStepGroup,
+    plan_upgrade,
+)
 from pgdorm.migrate._exec._ledger import (
     acquire_running,
     complete_migration,
@@ -50,6 +56,9 @@ __all__ = [
     "MigrationRecord",
     "MigrationStatus",
     "MigrationStepRecord",
+    "PlannedMigrationUpgrade",
+    "UpgradeDryRunPlan",
+    "UpgradeStepGroup",
     "_group_steps",
     "acquire_running",
     "apply_ddl",
@@ -67,6 +76,7 @@ __all__ = [
     "migration_history",
     "migration_steps",
     "plan_migration",
+    "plan_upgrade",
     "record_step",
     "resolve_managed_schemas",
     "sync_schema",

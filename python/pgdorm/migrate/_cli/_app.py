@@ -13,6 +13,7 @@ from pgdorm.migrate._cli._commands import (
     run_app_command,
     run_init_command,
     run_new_command,
+    run_render_from_empty_offline,
 )
 from pgdorm.migrate._cli._config import import_migration_app, load_pyproject_config
 from pgdorm.migrate._cli._format import format_pg_error
@@ -26,6 +27,7 @@ from pgdorm.migrate._cli._types import (
     InitCmd,
     NewCmd,
     PyprojectConfig,
+    RenderCmd,
     StandaloneCmd,
 )
 from pgdorm.migrate._exec import MigrationApp
@@ -47,8 +49,12 @@ def _effective_schemas(app: MigrationApp, common: CommonOptions) -> tuple[str, .
     return tuple(app.schemas)
 
 
+def _optional_dsn(common: CommonOptions, cfg: PyprojectConfig) -> str | None:
+    return common.dsn or os.environ.get("DATABASE_URL") or cfg.dsn
+
+
 def _resolve_dsn(common: CommonOptions, cfg: PyprojectConfig) -> str | None:
-    if raw := (common.dsn or os.environ.get("DATABASE_URL") or cfg.dsn):
+    if raw := _optional_dsn(common, cfg):
         return raw
     print("Error: no DSN configured. Pass --dsn or set DATABASE_URL.", file=sys.stderr)
     return None
@@ -155,6 +161,28 @@ async def _run_online_app(
             return 1
 
 
+async def _run_render_from_empty(
+    app: MigrationApp,
+    common: CommonOptions,
+    cfg: PyprojectConfig,
+    cmd: RenderCmd,
+) -> int:
+    if (dsn := _optional_dsn(common, cfg)) is not None:
+        return await _run_online_app(app, common, cfg, cmd, dsn)
+    try:
+        return _emit_result(
+            run_render_from_empty_offline(
+                app,
+                target_schema=common.schema or app.schema,
+                managed=_effective_schemas(app, common),
+                cmd=cmd,
+            )
+        )
+    except MigrationError as exc:
+        print(f"MigrationError: {exc}", file=sys.stderr)
+        return 1
+
+
 async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
     if isinstance(cmd, NewCmd):
         return _emit_result(run_new_command(cmd))
@@ -172,17 +200,13 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
             file=sys.stderr,
         )
         return 1
+    if isinstance(cmd, RenderCmd) and cmd.from_empty:
+        return await _run_render_from_empty(import_migration_app(str(app_target)), common, cfg, cmd)
     dsn = _resolve_dsn(common, cfg)
     return (
         1
         if dsn is None
-        else await _run_online_app(
-            import_migration_app(str(app_target)),
-            common,
-            cfg,
-            cmd,
-            dsn,
-        )
+        else await _run_online_app(import_migration_app(str(app_target)), common, cfg, cmd, dsn)
     )
 
 
