@@ -377,3 +377,111 @@ fn json_client_formats_naive_timestamp_bc_and_extreme_dates_and_config_builders(
     assert_eq!(cfg.max_queries, Some(100));
     assert!(cfg.test_before_acquire);
 }
+
+#[test]
+fn oid8_xid8_pg_lsn_and_tid_binary_array_and_json_roundtrip() {
+    use pgdorm_wire::codec::is_binary_supported_oid;
+
+    for supported in [
+        oid::OID8,
+        oid::OID8_ARRAY,
+        oid::XID8,
+        oid::XID8_ARRAY,
+        oid::PG_LSN,
+        oid::PG_LSN_ARRAY,
+        oid::TID,
+        oid::TID_ARRAY,
+    ] {
+        assert!(is_binary_supported_oid(supported), "OID {supported}");
+    }
+
+    let scalar_cases = [
+        (oid::OID8, Value::Oid8(0)),
+        (oid::OID8, Value::Oid8(i64::MAX as u64 + 1)),
+        (oid::OID8, Value::Oid8(u64::MAX)),
+        (oid::XID8, Value::Xid8(3)),
+        (oid::XID8, Value::Xid8(u64::MAX)),
+        (oid::PG_LSN, Value::PgLsn(0)),
+        (oid::PG_LSN, Value::PgLsn(0x0000_0016_016B_3748)),
+        (oid::PG_LSN, Value::PgLsn(u64::MAX)),
+        (oid::TID, Value::Tid(0, 1)),
+        (oid::TID, Value::Tid(u32::MAX, u16::MAX)),
+    ];
+    let mut buf = BytesMut::new();
+    for (pg_oid, val) in &scalar_cases {
+        buf.clear();
+        encode_value(val, &mut buf).unwrap();
+        let expected_len = if *pg_oid == oid::TID { 6 } else { 8 };
+        assert_eq!(buf.len(), expected_len);
+        assert_eq!(decode_value(&buf, *pg_oid).unwrap(), *val);
+    }
+
+    // Truncated / overlong binary payloads fail cleanly with Codec error
+    for bad_oid in [oid::OID8, oid::XID8, oid::PG_LSN] {
+        assert!(decode_value(&[0u8; 7], bad_oid).is_err());
+        assert!(decode_value(&[0u8; 9], bad_oid).is_err());
+    }
+    assert!(decode_value(&[0u8; 5], oid::TID).is_err());
+    assert!(decode_value(&[0u8; 7], oid::TID).is_err());
+
+    // Array roundtrips (including NULL elements)
+    let array_cases = [
+        (
+            oid::OID8_ARRAY,
+            Value::Array(
+                PgType::Oid8,
+                vec![Value::Oid8(1), Value::Null, Value::Oid8(u64::MAX)],
+            ),
+        ),
+        (
+            oid::XID8_ARRAY,
+            Value::Array(PgType::Xid8, vec![Value::Xid8(42), Value::Xid8(u64::MAX)]),
+        ),
+        (
+            oid::PG_LSN_ARRAY,
+            Value::Array(
+                PgType::PgLsn,
+                vec![Value::PgLsn(0), Value::PgLsn(0x16B3748)],
+            ),
+        ),
+        (
+            oid::TID_ARRAY,
+            Value::Array(PgType::Tid, vec![Value::Tid(0, 1), Value::Tid(10, 2)]),
+        ),
+    ];
+    for (arr_oid, val) in &array_cases {
+        buf.clear();
+        encode_value(val, &mut buf).unwrap();
+        assert_eq!(decode_value(&buf, *arr_oid).unwrap(), *val);
+    }
+
+    // JSON client formatting (both raw scalar fast path and Value array path)
+    let res = wire_query_result(
+        vec![
+            col_meta("o", oid::OID8),
+            col_meta("x", oid::XID8),
+            col_meta("l", oid::PG_LSN),
+            col_meta("t", oid::TID),
+            col_meta("oa", oid::OID8_ARRAY),
+            col_meta("la", oid::PG_LSN_ARRAY),
+            col_meta("ta", oid::TID_ARRAY),
+        ],
+        vec![
+            Value::Oid8(u64::MAX),
+            Value::Xid8(9_999_999_999_999),
+            Value::PgLsn(0x0000_0016_016B_3748),
+            Value::Tid(12, 3),
+            Value::Array(PgType::Oid8, vec![Value::Oid8(u64::MAX)]),
+            Value::Array(PgType::PgLsn, vec![Value::PgLsn(0x16B3748)]),
+            Value::Array(PgType::Tid, vec![Value::Tid(0, 1)]),
+        ],
+    );
+    let obj = String::from_utf8(query_result_to_json_object(&res).unwrap()).unwrap();
+    assert!(obj.contains("\"o\":18446744073709551615"), "{obj}");
+    assert!(obj.contains("\"x\":9999999999999"), "{obj}");
+    assert!(obj.contains("\"l\":\"16/16B3748\""), "{obj}");
+    assert!(obj.contains("\"t\":\"(12,3)\""), "{obj}");
+    assert!(obj.contains("\"oa\":[18446744073709551615]"), "{obj}");
+    assert!(obj.contains("\"la\":[\"0/16B3748\"]"), "{obj}");
+    assert!(obj.contains("\"ta\":[\"(0,1)\"]"), "{obj}");
+}

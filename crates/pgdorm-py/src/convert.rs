@@ -220,6 +220,35 @@ fn py_to_uuid(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     Ok(Value::Uuid(Uuid::from_bytes(arr)))
 }
 
+fn py_to_pg_lsn(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+    let s: String = obj.extract()?;
+    let lsn = pgdorm_ir::value::parse_pg_lsn(&s)
+        .ok_or_else(|| PyValueError::new_err(format!("invalid pg_lsn literal: {s:?}")))?;
+    Ok(Value::PgLsn(lsn))
+}
+
+fn py_to_tid(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+    let tup = obj
+        .cast::<PyTuple>()
+        .map_err(|_| PyTypeError::new_err("TID parameter must be a 2-tuple (block, offset)"))?;
+    if tup.len() != 2 {
+        return Err(PyValueError::new_err(format!(
+            "TID parameter must have 2 elements (block, offset), got {}",
+            tup.len()
+        )));
+    }
+    let b_obj = tup.get_item(0)?;
+    let o_obj = tup.get_item(1)?;
+    if b_obj.is_instance_of::<PyBool>() || o_obj.is_instance_of::<PyBool>() {
+        return Err(PyTypeError::new_err(
+            "boolean is not valid for TID tuple element",
+        ));
+    }
+    let block: u32 = b_obj.extract()?;
+    let offset: u16 = o_obj.extract()?;
+    Ok(Value::Tid(block, offset))
+}
+
 /// Convert a Python object into a typed Rust `Value`.
 pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> {
     if obj.is_none() {
@@ -257,7 +286,7 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
     }
     match pg_type {
         PgType::Bool => Ok(Value::Bool(obj.extract::<bool>()?)),
-        PgType::Int2 | PgType::Int4 | PgType::Int8 | PgType::Xid
+        PgType::Int2 | PgType::Int4 | PgType::Int8 | PgType::Xid | PgType::Oid8 | PgType::Xid8
             if obj.is_instance_of::<PyBool>() =>
         {
             Err(PyTypeError::new_err(
@@ -267,6 +296,10 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
         PgType::Int2 => Ok(Value::Int2(obj.extract::<i16>()?)),
         PgType::Int4 => Ok(Value::Int4(obj.extract::<i32>()?)),
         PgType::Xid => Ok(Value::Int4(obj.extract::<u32>()? as i32)),
+        PgType::Oid8 => Ok(Value::Oid8(obj.extract::<u64>()?)),
+        PgType::Xid8 => Ok(Value::Xid8(obj.extract::<u64>()?)),
+        PgType::PgLsn => py_to_pg_lsn(obj),
+        PgType::Tid => py_to_tid(obj),
         PgType::Record => Err(PyTypeError::new_err(
             "cannot bind anonymous RECORD parameter directly",
         )),
@@ -482,6 +515,16 @@ pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
         Value::Inet { family, bits, addr } => inet_to_py(py, family, bits, &addr),
         Value::Cidr { bits, addr, .. } => cidr_to_py(py, bits, &addr),
         Value::Range(_, range) => range_to_py(py, range),
+        Value::Oid8(v) | Value::Xid8(v) => Ok(PyInt::new(py, v).into_any().unbind()),
+        Value::PgLsn(v) => {
+            let s = pgdorm_ir::value::format_pg_lsn(v);
+            Ok(PyString::new(py, &s).into_any().unbind())
+        }
+        Value::Tid(b, o) => {
+            let py_b = PyInt::new(py, b).into_any();
+            let py_o = PyInt::new(py, o).into_any();
+            Ok(PyTuple::new(py, [py_b, py_o])?.into_any().unbind())
+        }
         Value::Array(_, items) => {
             let py_items: Vec<_> = items
                 .into_iter()
@@ -627,6 +670,10 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
         "tstzrange" => Ok(PgType::Range(RangeSubType::Timestamptz)),
         "daterange" => Ok(PgType::Range(RangeSubType::Date)),
         "xid" => Ok(PgType::Xid),
+        "oid8" => Ok(PgType::Oid8),
+        "xid8" => Ok(PgType::Xid8),
+        "pg_lsn" => Ok(PgType::PgLsn),
+        "tid" => Ok(PgType::Tid),
         "record" => Ok(PgType::Record),
         "numeric" => Ok(PgType::Numeric {
             precision: None,

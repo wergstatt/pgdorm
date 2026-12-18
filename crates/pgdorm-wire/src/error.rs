@@ -115,12 +115,14 @@ pub enum WireError {
 
 impl WireError {
     /// Returns true if PostgreSQL reported a stale cached plan (`0A000` from
-    /// `RevalidateCachedQuery`) or invalidated prepared statement (`26000`).
+    /// `RevalidateCachedQuery`), invalidated prepared statement (`26000`), or PG 19 datum
+    /// version mismatch (`22P07`).
     pub fn is_stale_plan(&self) -> bool {
         matches!(
             self,
             WireError::Postgres(pg)
                 if pg.sqlstate == "26000"
+                    || pg.sqlstate == "22P07"
                     || (pg.sqlstate == "0A000"
                         && pg.routine.as_deref() == Some("RevalidateCachedQuery"))
         )
@@ -201,6 +203,7 @@ mod tests {
             }))
         };
         assert!(mk("26000", None).is_stale_plan());
+        assert!(mk("22P07", None).is_stale_plan());
         assert!(mk("0A000", Some("RevalidateCachedQuery")).is_stale_plan());
         assert!(!mk("0A000", Some("ExecuteTruncateGuts")).is_stale_plan());
         assert!(!mk("0A000", None).is_stale_plan());

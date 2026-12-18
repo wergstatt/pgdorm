@@ -551,6 +551,22 @@ fn write_ddl_extended_value(val: &Value, out: &mut String) -> Result<(), IrError
             let _ = write!(out, "'{formatted}'::{pg_type}");
         }
         Value::Range(sub, r) => write_range(*sub, r, out)?,
+        Value::Oid8(v) => {
+            if *v > i64::MAX as u64 {
+                let _ = write!(out, "'{v}'::oid8");
+            } else {
+                let _ = write!(out, "{v}::oid8");
+            }
+        }
+        Value::Xid8(v) => {
+            let _ = write!(out, "'{v}'::xid8");
+        }
+        Value::PgLsn(v) => {
+            let _ = write!(out, "'{}'::pg_lsn", pgdorm_ir::value::format_pg_lsn(*v));
+        }
+        Value::Tid(block, offset) => {
+            let _ = write!(out, "'({block},{offset})'::tid");
+        }
         _ => unreachable!("handled in write_ddl_value"),
     }
     Ok(())
@@ -1022,5 +1038,60 @@ fn walk_expr_for_subqueries(expr: &Expr, out: &mut Vec<PolicySubqueryRef>) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compile_ddl_expr;
+    use crate::ast::Expr;
+    use pgdorm_ir::{PgType, Value};
+
+    #[test]
+    fn formats_oid8_xid8_pg_lsn_and_tid_ddl_literals() {
+        let small_oid8 = Expr::Param {
+            value: Value::Oid8(42),
+            pg_type: PgType::Oid8,
+        };
+        assert_eq!(
+            compile_ddl_expr(&small_oid8).ok().as_deref(),
+            Some("42::oid8")
+        );
+
+        let big_oid8 = Expr::Param {
+            value: Value::Oid8(u64::MAX),
+            pg_type: PgType::Oid8,
+        };
+        assert_eq!(
+            compile_ddl_expr(&big_oid8).ok().as_deref(),
+            Some("'18446744073709551615'::oid8")
+        );
+
+        let xid8 = Expr::Param {
+            value: Value::Xid8(u64::MAX),
+            pg_type: PgType::Xid8,
+        };
+        assert_eq!(
+            compile_ddl_expr(&xid8).ok().as_deref(),
+            Some("'18446744073709551615'::xid8")
+        );
+
+        let lsn = Expr::Param {
+            value: Value::PgLsn(0x0000_0016_016B_3748),
+            pg_type: PgType::PgLsn,
+        };
+        assert_eq!(
+            compile_ddl_expr(&lsn).ok().as_deref(),
+            Some("'16/16B3748'::pg_lsn")
+        );
+
+        let tid = Expr::Param {
+            value: Value::Tid(12, 3),
+            pg_type: PgType::Tid,
+        };
+        assert_eq!(
+            compile_ddl_expr(&tid).ok().as_deref(),
+            Some("'(12,3)'::tid")
+        );
     }
 }

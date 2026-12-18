@@ -144,3 +144,92 @@ async def test_time_24h_and_interval_infinity_boundary_vectors(pg_db: TestDB) ->
     iv_client = json.loads(await pg_db.json_one(q_iv_inf, mode=JsonMode.CLIENT))
     iv_server = json.loads(await pg_db.json_one(q_iv_inf, mode=JsonMode.SERVER))
     assert iv_client == iv_server == {"pos": "infinity", "neg": "-infinity"}
+
+
+async def test_pg_lsn_xid8_and_tid_binary_arrays_json_and_validation(pg_db: TestDB) -> None:
+    max_u64 = (1 << 64) - 1
+    q = pg.select_expr(
+        pg.lit("16/16B3748", pg_type="pg_lsn").alias("lsn"),
+        pg.lit(max_u64, pg_type="xid8").alias("xid"),
+        pg.lit((42, 7), pg_type="tid").alias("tid"),
+        pg.lit(["0/0", "FFFFFFFF/FFFFFFFF"], pg_type="pg_lsn[]").alias("lsns"),
+        pg.lit([3, max_u64], pg_type="xid8[]").alias("xids"),
+        pg.lit([(0, 1), (4_294_967_295, 65_535)], pg_type="tid[]").alias("tids"),
+    )
+    lsn, xid, tid, lsns, xids, tids = await pg_db.one(q)
+    assert lsn == "16/16B3748"
+    assert xid == max_u64
+    assert tid == (42, 7)
+    assert lsns == ["0/0", "FFFFFFFF/FFFFFFFF"]
+    assert xids == [3, max_u64]
+    assert tids == [(0, 1), (4_294_967_295, 65_535)]
+
+    client_json = json.loads(await pg_db.json_one(q, mode=JsonMode.CLIENT))
+    assert client_json == {
+        "lsn": "16/16B3748",
+        "xid": max_u64,
+        "tid": "(42,7)",
+        "lsns": ["0/0", "FFFFFFFF/FFFFFFFF"],
+        "xids": [3, max_u64],
+        "tids": ["(0,1)", "(4294967295,65535)"],
+    }
+    server_json = json.loads(await pg_db.json_one(q, mode=JsonMode.SERVER))
+    assert server_json["tid"] == "(42,7)"
+    assert server_json["tids"] == ["(0,1)", "(4294967295,65535)"]
+    assert server_json["xid"] == str(max_u64)
+    assert server_json["xids"] == ["3", str(max_u64)]
+    assert server_json["lsn"] in {"16/16B3748", "16/016B3748"}
+    assert server_json["lsns"][1] == "FFFFFFFF/FFFFFFFF"
+
+    # DDL literal formatting
+    assert pg.lit(max_u64, pg_type="xid8")._rust.to_ddl_sql() == f"'{max_u64}'::xid8"
+    assert pg.lit("16/16b3748", pg_type="pg_lsn")._rust.to_ddl_sql() == "'16/16B3748'::pg_lsn"
+    assert pg.lit((42, 7), pg_type="tid")._rust.to_ddl_sql() == "'(42,7)'::tid"
+
+    # Reject booleans and malformed literals cleanly
+    with pytest.raises(TypeError, match="boolean"):
+        pg.lit(True, pg_type="xid8")
+    with pytest.raises(TypeError, match="boolean"):
+        pg.lit((True, 1), pg_type="tid")
+    with pytest.raises(TypeError, match="boolean"):
+        pg.lit((0, False), pg_type="tid")
+    with pytest.raises(ValueError, match="invalid pg_lsn"):
+        pg.lit("not-an-lsn", pg_type="pg_lsn")
+    with pytest.raises(TypeError, match="2-tuple"):
+        pg.lit("(0,1)", pg_type="tid")
+    with pytest.raises(ValueError, match="2 elements"):
+        pg.lit((0, 1, 2), pg_type="tid")
+
+    # Python type aliases resolve cleanly and DatumVersionMismatchError subclasses PostgresError
+    assert issubclass(pg.DatumVersionMismatchError, pg.PostgresError)
+    from pgdorm.model import Col, resolve_pg_type
+
+    assert resolve_pg_type(pg.Oid8, col_origin=Col).pg_type == "oid8"
+    assert resolve_pg_type(pg.Xid8, col_origin=Col).pg_type == "xid8"
+    assert resolve_pg_type(pg.PgLsn, col_origin=Col).pg_type == "pg_lsn"
+    assert resolve_pg_type(pg.Tid, col_origin=Col).pg_type == "tid"
+    assert resolve_pg_type(list[pg.Tid], col_origin=Col).pg_type == "tid[]"
+
+
+@pytest.mark.pg(">=19")
+async def test_pg19_oid8_binary_arrays_json_and_ddl(pg_db: TestDB) -> None:
+    max_u64 = (1 << 64) - 1
+    q = pg.select_expr(
+        pg.lit(42, pg_type="oid8").alias("small"),
+        pg.lit(max_u64, pg_type="oid8").alias("big"),
+        pg.lit([0, 42, max_u64], pg_type="oid8[]").alias("arr"),
+    )
+    small, big, arr = await pg_db.one(q)
+    assert small == 42
+    assert big == max_u64
+    assert arr == [0, 42, max_u64]
+
+    client_json = json.loads(await pg_db.json_one(q, mode=JsonMode.CLIENT))
+    assert client_json == {"small": 42, "big": max_u64, "arr": [0, 42, max_u64]}
+    server_json = json.loads(await pg_db.json_one(q, mode=JsonMode.SERVER))
+    assert server_json == {"small": "42", "big": str(max_u64), "arr": ["0", "42", str(max_u64)]}
+
+    assert pg.lit(42, pg_type="oid8")._rust.to_ddl_sql() == "42::oid8"
+    assert pg.lit(max_u64, pg_type="oid8")._rust.to_ddl_sql() == f"'{max_u64}'::oid8"
+    with pytest.raises(TypeError, match="boolean"):
+        pg.lit(True, pg_type="oid8")

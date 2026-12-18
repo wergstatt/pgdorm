@@ -9,6 +9,7 @@ pub mod oid {
     pub const INT4: u32 = 23;
     pub const TEXT: u32 = 25;
     pub const OID: u32 = 26;
+    pub const TID: u32 = 27;
     pub const XID: u32 = 28;
     pub const CID: u32 = 29;
     pub const JSON: u32 = 114;
@@ -27,11 +28,14 @@ pub mod oid {
     pub const RECORD: u32 = 2249;
     pub const RECORD_ARRAY: u32 = 2287;
     pub const UUID: u32 = 2950;
+    pub const PG_LSN: u32 = 3220;
     pub const TSVECTOR: u32 = 3614;
     pub const TSQUERY: u32 = 3615;
     pub const REGCONFIG: u32 = 3734;
     pub const JSONB: u32 = 3802;
     pub const JSONPATH: u32 = 4072;
+    pub const XID8: u32 = 5069;
+    pub const OID8: u32 = 6437;
 
     // Built-in range OIDs
     pub const INT4RANGE: u32 = 3904;
@@ -43,6 +47,7 @@ pub mod oid {
 
     // Built-in 1D array OIDs
     pub const JSON_ARRAY: u32 = 199;
+    pub const XID8_ARRAY: u32 = 271;
     pub const CIDR_ARRAY: u32 = 651;
     pub const MACADDR8_ARRAY: u32 = 775;
     pub const BOOL_ARRAY: u32 = 1000;
@@ -50,6 +55,7 @@ pub mod oid {
     pub const INT2_ARRAY: u32 = 1005;
     pub const INT4_ARRAY: u32 = 1007;
     pub const TEXT_ARRAY: u32 = 1009;
+    pub const TID_ARRAY: u32 = 1010;
     pub const BPCHAR_ARRAY: u32 = 1014;
     pub const VARCHAR_ARRAY: u32 = 1015;
     pub const INT8_ARRAY: u32 = 1016;
@@ -67,11 +73,13 @@ pub mod oid {
     pub const INTERVAL_ARRAY: u32 = 1187;
     pub const NUMERIC_ARRAY: u32 = 1231;
     pub const UUID_ARRAY: u32 = 2951;
+    pub const PG_LSN_ARRAY: u32 = 3221;
     pub const TSVECTOR_ARRAY: u32 = 3643;
     pub const TSQUERY_ARRAY: u32 = 3645;
     pub const REGCONFIG_ARRAY: u32 = 3735;
     pub const JSONB_ARRAY: u32 = 3807;
     pub const JSONPATH_ARRAY: u32 = 4073;
+    pub const OID8_ARRAY: u32 = 6442;
     pub const INT4RANGE_ARRAY: u32 = 3905;
     pub const NUMRANGE_ARRAY: u32 = 3907;
     pub const TSRANGE_ARRAY: u32 = 3909;
@@ -170,6 +178,10 @@ pub enum PgType {
     Inet,
     Cidr,
     Xid,
+    Oid8,
+    Xid8,
+    PgLsn,
+    Tid,
     Record,
     Range(RangeSubType),
     Array(Box<PgType>),
@@ -203,6 +215,10 @@ macro_rules! for_simple_pg_types {
             (Regconfig, "REGCONFIG", REGCONFIG, REGCONFIG_ARRAY),
             (Inet, "INET", INET, INET_ARRAY),
             (Cidr, "CIDR", CIDR, CIDR_ARRAY),
+            (Oid8, "OID8", OID8, OID8_ARRAY),
+            (Xid8, "XID8", XID8, XID8_ARRAY),
+            (PgLsn, "PG_LSN", PG_LSN, PG_LSN_ARRAY),
+            (Tid, "TID", TID, TID_ARRAY),
             (Record, "RECORD", RECORD, RECORD_ARRAY),
         }
     };

@@ -118,6 +118,7 @@ fn write_raw_int_or_float(slice: &[u8], pg_oid: u32, out: &mut Vec<u8>) -> Resul
         oid::INT2 => out.extend_from_slice(ibuf.format(i16::from_be_bytes(fixed_slice(slice, "int2")?)).as_bytes()),
         oid::INT4 => out.extend_from_slice(ibuf.format(i32::from_be_bytes(fixed_slice(slice, "int4")?)).as_bytes()),
         26 /* OID */ => out.extend_from_slice(ibuf.format(u32::from_be_bytes(fixed_slice(slice, "oid")?)).as_bytes()),
+        oid::OID8 | oid::XID8 => out.extend_from_slice(ibuf.format(u64::from_be_bytes(fixed_slice(slice, "oid8/xid8")?)).as_bytes()),
         oid::INT8 => out.extend_from_slice(ibuf.format(i64::from_be_bytes(fixed_slice(slice, "int8")?)).as_bytes()),
         oid::FLOAT4 => write_json_f64(f64::from(f32::from_be_bytes(fixed_slice(slice, "float4")?)), out),
         oid::FLOAT8 => write_json_f64(f64::from_be_bytes(fixed_slice(slice, "float8")?), out),
@@ -185,6 +186,20 @@ fn write_raw_pg_value(slice: &[u8], pg_oid: u32, out: &mut Vec<u8>) -> Result<()
             )?;
         }
         oid::BYTEA => write_json_base64(slice, out),
+        oid::PG_LSN => {
+            let v = u64::from_be_bytes(fixed_slice(slice, "pg_lsn")?);
+            out.push(b'"');
+            let _ = write!(ByteWriter(out), "{:X}/{:X}", (v >> 32) as u32, v as u32);
+            out.push(b'"');
+        }
+        oid::TID => {
+            let raw = fixed_slice::<6>(slice, "tid")?;
+            let b = u32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]]);
+            let o = u16::from_be_bytes([raw[4], raw[5]]);
+            out.push(b'"');
+            let _ = write!(ByteWriter(out), "({b},{o})");
+            out.push(b'"');
+        }
         _ => {
             let val = decode_value(slice, pg_oid)?;
             write_json_value(&val, out)?;
@@ -243,6 +258,19 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
             write_json_str(&ip_str, out);
         }
         Value::Range(_, range) => write_json_range(range, out)?,
+        Value::Oid8(v) | Value::Xid8(v) => {
+            out.extend_from_slice(itoa::Buffer::new().format(*v).as_bytes());
+        }
+        Value::PgLsn(v) => {
+            out.push(b'"');
+            let _ = write!(ByteWriter(out), "{:X}/{:X}", (*v >> 32) as u32, *v as u32);
+            out.push(b'"');
+        }
+        Value::Tid(b, o) => {
+            out.push(b'"');
+            let _ = write!(ByteWriter(out), "({b},{o})");
+            out.push(b'"');
+        }
         Value::Array(_, items) | Value::Record(items) => {
             out.push(b'[');
             for (i, item) in items.iter().enumerate() {
