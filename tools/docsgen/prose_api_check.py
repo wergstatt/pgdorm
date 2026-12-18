@@ -61,7 +61,6 @@ _RETIRED_PROSE_NAMES = frozenset({"DeskNote", "DormBadge", "TuskStay", "Migratio
 _REMOVED_FEATURE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("[arrow]", re.compile(re.escape("[arrow]"))),
     ("joined=True", re.compile(r"\bjoined=True\b")),
-    ("pgdorm adopt", re.compile(r"\bpgdorm adopt\b")),
     ("pgdorm rollback", re.compile(r"\bpgdorm rollback\b")),
     ("pgdorm objects", re.compile(r"\bpgdorm objects\b")),
     ("sync_object_mirror", re.compile(r"\bsync_object_mirror\b")),

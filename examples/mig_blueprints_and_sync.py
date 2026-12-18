@@ -182,6 +182,9 @@ async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
     history = await pgm.migration_history(pool)
     steps = await pgm.migration_steps(pool, migration_record_id=history[-1].migration_record_id)
     events = await pgm.migration_events(pool, migration_record_id=history[-1].migration_record_id)
+    assert all(isinstance(s, pgm.MigrationStepRecord) for s in steps)
+    assert all(isinstance(e, pgm.MigrationEventRecord) for e in events)
+    assert any(e.migration_event_type_id == pgm.MigrationEventType.COMPLETE for e in events)
     print(f"history: {[h.title for h in history]}")
     # => history: ['adopt_existing', 'add_quiet_hours', 'widen_code_and_tax', 'drop_quiet_hours']
     print(f"last migration steps: {[s.op_kind for s in steps]} ({len(events)} events)")

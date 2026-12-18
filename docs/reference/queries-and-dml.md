@@ -22,7 +22,7 @@ def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
 def select(table: CteTarget | UnnestSource) -> Select[ResultRow]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +35 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +36 more
 <!-- /dorm:sig -->
 
 Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
@@ -1249,6 +1249,8 @@ def inspect_coverage(
     stmt: Executable[object] | PreparedQuery[object],
     *,
     search_path: str | None = None,
+    safe_functions: Sequence[str] = (),
+    strict: bool = False,
 ) -> SqlQueryCoverage: ...
 ```
 
@@ -1292,7 +1294,7 @@ def prepare[RetT](
 ) -> PreparedQuery[RetT]: ...
 ```
 
-Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Prepared Queries](../guide/prepared-queries.md)
+Used in: [Ch. 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md) · [Prepared Queries](../guide/prepared-queries.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
 Pre-compiles a parameterized statement (using `param(...)` placeholders) once into a reusable `PreparedQuery[RetT]` (or `ReadPreparedQuery[RetT]`). See the [Prepared Queries Guide](../guide/prepared-queries.md) and [Chapter 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md).

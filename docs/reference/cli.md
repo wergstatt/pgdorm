@@ -14,8 +14,8 @@ For guided workflows, see **[The Foreman's Toolkit (CLI & CI)](../migrations/07_
 
 ```text
 pgdorm
-├── init | doctor | status | drift | plan | sync | baseline
-└── migration   → new | render | upgrade | history
+├── init | doctor | status | drift | plan | sync | baseline | adopt
+└── migration   → new | render | upgrade | history | rebase | squash
 ```
 
 Shared connection and project options are passed **after the leaf subcommand**, and commands only expose the option groups they actually use (`init` and `migration new` take no database flags; `doctor` does not require `--app`):
@@ -103,13 +103,14 @@ Compare live `pg_catalog` against the last recorded `_pgdorm` snapshot. Exits wi
 ### `plan`
 
 <!-- dorm:cli-usage plan -->
-Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Porting Existing Apps](../guide/porting-existing-apps.md) · [Welcome](../index.md) · +1 more
+Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Porting Existing Apps](../guide/porting-existing-apps.md) · +2 more
 <!-- /dorm:cli-usage -->
 
 Dry-run the schema diff between live `pg_catalog` and the `MigrationApp` target tables, printing the compiled PostgreSQL DDL steps, lock levels, and potential rename hints.
 
 - `--title` (default `"plan"`): Human-readable title for the planned migration.
 - `--check`: Exit with code `2` when pending operations exist (CI gate for missing migrations).
+- `--sql`: Emit pure reviewable PostgreSQL DDL statements directly to stdout instead of the summary table.
 
 ### `sync`
 
@@ -135,6 +136,21 @@ Adopt an existing live schema into the `_pgdorm` ledger without executing DDL, r
 - `--title` (default `"baseline"`): Baseline migration title.
 - `--as-of` (default `None`): Optional existing `Migration.version` in `app.migrations` to mark as the baseline point.
 
+### `adopt`
+
+<!-- dorm:cli-usage adopt -->
+Used in: [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md)
+<!-- /dorm:cli-usage -->
+
+Adopt an existing database managed by an external migration tool into `_pgdorm`, importing its applied revision provenance into `_pgdorm.legacy_migration_record` and recording a baseline snapshot (automatically ignoring the legacy version table). See [Adopting Existing Databases](../assimilation/index.md) and [Coming From Another ORM?](../guide/coming-from-other-orms.md).
+
+- `--from-alembic` (`PATH | flag`, default `None`): Adopt from `alembic_version` (optionally pass the versions directory path to import the full DAG lineage).
+- `--from-django`: Adopt from `django_migrations`, importing all applied `(app, name)` rows and per-app heads.
+- `--version-table-schema` (default `None`): Schema holding `alembic_version` or `django_migrations` (defaults to the target schema).
+- `--render-initial`: Render a canonical initial `Migration` file from the app's models and baseline `--as-of` it.
+- `--out-dir` (`PATH`, default `--dir`): Directory to write the rendered initial migration when `--render-initial` is set.
+- `--title` (default `None`): Optional custom title for the baseline/initial migration.
+
 ---
 
 ## `migration` Command Group
@@ -153,7 +169,7 @@ Create an empty or data-backfill `pgm.Migration` skeleton (no DB connection requ
 ### `migration render`
 
 <!-- dorm:cli-usage migration render -->
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md) · [The Renovations Overview](../migrations/index.md)
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md) · +1 more
 <!-- /dorm:cli-usage -->
 
 Render a code-defined Python `pgm.Migration` module from the current schema diff with an automatically generated UTC version (`YYYYMMDD_<6-char base-26 ms>`).
@@ -161,21 +177,24 @@ Render a code-defined Python `pgm.Migration` module from the current schema diff
 - `--title` (required): Human title for the rendered migration (slugified to `<= 40` chars).
 - `--out-dir` (`PATH`, default stdout): Write `<version>_<slug>.py` into this directory instead of stdout.
 - `--var-name` (default `None`): Optional Python variable name for the rendered `Migration` constant (defaults to `M_<VERSION>_<SLUG>`).
-- `--rename` (repeatable, `table.old_col=new_col`): Emit `rename_column` instead of drop+add.
-- `--rename-table` (repeatable, `old_table=new_table`): Emit `rename_table` instead of drop+create.
+- `--rename` (repeatable, `table.old_col=new_col` or `schema.table.old_col=new_col`): Emit `RenameColumn` instead of drop+add. Multi-schema apps enforce strict qualification when a table name is ambiguous across schemas and reject unmatched or invalid rename overrides.
+- `--rename-table` (repeatable, `old_table=new_table` or `schema.old_table=new_table`): Emit `RenameTable` instead of drop+create (strictly validated across multi-schema boundaries).
+- `--from-empty`: Render an initial migration directly from an empty schema offline (no database connection required).
 
 ### `migration upgrade`
 
 <!-- dorm:cli-usage migration upgrade -->
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md) · +1 more
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md) · [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · +2 more
 <!-- /dorm:cli-usage -->
 
-Apply code-defined `pgm.Migration` values registered on the `MigrationApp` in strictly increasing UTC version order, verifying MD5 `UUID` checksums against `_pgdorm`.
+Apply code-defined `pgm.Migration` values registered on the `MigrationApp` (or resolved via `app.resolve_migrations()`) in strictly increasing UTC version order, verifying MD5 `UUID` checksums against `_pgdorm`.
 
 - `--to` (default `None`): Stop upgrading after reaching this target migration version.
 - `--allow-destructive`: Permit destructive operations in pending migrations.
 - `--allow-breaking`: Permit breaking operations in pending migrations.
 - `--allow-newer-migrations`: Tolerate strictly newer applied ledger entries during blue/green rolling deploys.
+- `--dry-run`: Preview pending migrations, transaction batches, lock modes, hazards, and SQL without executing DDL or mutating `_pgdorm`.
+- `--sql`: Emit pure reviewable SQL statements for all pending migrations (requires `--dry-run`).
 
 ### `migration history`
 
@@ -183,4 +202,27 @@ Apply code-defined `pgm.Migration` values registered on the `MigrationApp` in st
 Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
 <!-- /dorm:cli-usage -->
 
-Print the migration history stored in the `_pgdorm` ledger table, including UTC version, mode, status, short MD5 `UUID` checksum, title, and duration.
+Print the migration history stored in the `_pgdorm` ledger table, including UTC version, mode, status, short MD5 `UUID` checksum, title, duration, and any imported `LegacyMigrationRecord` provenance rows.
+
+### `migration rebase`
+
+<!-- dorm:cli-usage migration rebase -->
+Used in: [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md)
+<!-- /dorm:cli-usage -->
+
+Re-stamp unapplied local migration files with strictly newer monotonic UTC versions after the latest applied ledger revision (or past `--after` offline), rewriting filenames and `M_<VERSION>_<SLUG>` symbols cleanly when parallel branches collide.
+
+- `--after` (default `None`): Rebase offline past this canonical UTC version without connecting to PostgreSQL.
+- `--version` (repeatable): Specific local migration version(s) to rebase (defaults to all unapplied revisions behind the target tip).
+
+### `migration squash`
+
+<!-- dorm:cli-usage migration squash -->
+Used in: [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md)
+<!-- /dorm:cli-usage -->
+
+Collapse a prefix of local migration files through `--through` into a single consolidated migration file, preserving `before_snapshot_hash` / `after_snapshot_hash` continuity and removing superseded files.
+
+- `--through` (required): Inclusive upper-bound migration version to squash through.
+- `--title` (default `None`): Optional title for the squashed migration (defaults to the tip migration's title).
+- `--force`: Permit squashing migrations that are already recorded as live-applied `VERSIONED` entries in `_pgdorm`.

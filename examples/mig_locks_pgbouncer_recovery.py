@@ -40,10 +40,14 @@ BASE_TABLES: tuple[pg.AnyTable, ...] = (
 
 
 class AfterNotNull:
-    class Guest(pg.Table, schema="desk"):
+    class Guest(
+        pg.Table, schema="desk", comment="Registered elephant guests across all dormitories."
+    ):
         guest_id: pg.Col[int] = pg.pk()
         public_id: pg.Col[UUID] = pg.public_id()
-        email: pg.Col[Email] = pg.col(unique=True)
+        email: pg.Col[Email] = pg.col(
+            unique=True, comment="Primary contact email for booking confirmations."
+        )
         first_name: pg.Col[str]
         last_name: pg.Col[str]
         full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)

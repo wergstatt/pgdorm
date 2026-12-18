@@ -98,7 +98,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
 
 ## 2. Nested child collections with `Select.include()`
 
-When an API endpoint wants a dormitory alongside an ordered typed list of its rooms in a single query without row duplication, `Select.include(...)` builds a correlated `LEFT JOIN LATERAL (...)` and hydrates directly into your dataclass or Pydantic DTO via `.into(...)`:
+When an API endpoint wants a dormitory alongside an ordered typed list of its rooms in a single query without row duplication, `Select.include(...)` builds a correlated `CROSS JOIN LATERAL (...)` aggregate subquery and hydrates directly into your dataclass or Pydantic DTO via `.into(...)`:
 
 <!-- dorm:code keyset_pagination_plans#nested_rooms_with_include -->
 ```python title="examples/keyset_pagination_plans.py · nested_rooms_with_include" hl_lines="13"
@@ -121,7 +121,7 @@ async def nested_rooms_with_include(pool: pg.Pool) -> None:
 **What just happened**
 
 - PostgreSQL collects only the requested `Room` columns (`number`, `floor`), sorted by `Room.number.asc()`, directly into a lateral JSONB array and hydrates each element into `RoomSummary`.
-- Even if a dormitory has zero rooms, `LEFT JOIN LATERAL` preserves the parent row with an empty list instead of dropping it.
+- Even if a dormitory has zero rooms, the scalar `coalesce(jsonb_agg(...), jsonb_build_array())` aggregate inside `CROSS JOIN LATERAL` always emits one row per parent — preserving the dormitory with an empty list instead of dropping it.
 
 > [!TIP]
 > **🦛 Otis's basement: why `disable_seqscan=True` in `explain()`?**
@@ -170,11 +170,11 @@ OFFSET $2;
 -- ── round trip 5 ──
 SELECT dormitory.code, _inc_rooms.items
 FROM core.dormitory
-LEFT JOIN LATERAL (
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(room.number, room.floor) ORDER BY room.number ASC), jsonb_build_array()) AS items
   FROM ops.room AS room
   WHERE room.dormitory_id = dormitory.dormitory_id
-) AS _inc_rooms ON TRUE
+) AS _inc_rooms
 WHERE dormitory.code = $1
 /* op:examples.dorm_include_rooms */;
 -- → 1 row

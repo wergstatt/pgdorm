@@ -172,7 +172,7 @@ def test_check_readme_prose_passes_on_repo_readme() -> None:
 
 def test_removed_feature_prose_guard_flags_all_cut_tokens() -> None:
     sample = (
-        "Install `[arrow]` or run `pgdorm adopt`, `pgdorm rollback`, `pgdorm objects`, "
+        "Install `[arrow]` or run `pgdorm rollback`, `pgdorm objects`, "
         "`pgdorm plan --offline`, `sync_object_mirror`, `check_object_mirror`.\n"
         "Use `joined=True`, `QualifyClause`, 19 variants, `TemporalPrimaryKey`, "
         "`split_load()`, `nested_json()`, `stage_arrow`, `copy_to_arrow`, "
@@ -183,7 +183,6 @@ def test_removed_feature_prose_guard_flags_all_cut_tokens() -> None:
     for token in (
         "[arrow]",
         "joined=True",
-        "pgdorm adopt",
         "pgdorm rollback",
         "pgdorm objects",
         "sync_object_mirror",

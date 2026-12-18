@@ -295,7 +295,21 @@ async def _cloud_connection_recipes() -> None:
         prepared_statements=False,
     )
     # --- /doc:cloud_supabase ---
-    _ = (pool, proxy_pool, direct, pooled)
+
+    # --- doc:cloud_oauth_bearer ---
+    async def oauth_bearer_token() -> str:
+        return await fetch_databricks_pg_token()
+
+    oauth_pool = await pg.Pool.connect(
+        "postgresql://app_service@db.cloud.internal:5432/dorm"
+        "?sslmode=verify-full&sslrootcert=system",
+        config=pg.PoolConfig(
+            oauth_token=oauth_bearer_token,
+            max_lifetime=2700.0,
+        ),
+    )
+    # --- /doc:cloud_oauth_bearer ---
+    _ = (pool, proxy_pool, direct, pooled, oauth_pool)
 
 
 def test_cloud_connection_recipes_defined() -> None:

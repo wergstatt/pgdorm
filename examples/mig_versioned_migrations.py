@@ -26,10 +26,14 @@ BASE_TABLES: tuple[pg.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 
 class RenamedPhone:
-    class Guest(pg.Table, schema="desk"):
+    class Guest(
+        pg.Table, schema="desk", comment="Registered elephant guests across all dormitories."
+    ):
         guest_id: pg.Col[int] = pg.pk()
         public_id: pg.Col[UUID] = pg.public_id()
-        email: pg.Col[Email] = pg.col(unique=True)
+        email: pg.Col[Email] = pg.col(
+            unique=True, comment="Primary contact email for booking confirmations."
+        )
         first_name: pg.Col[str]
         last_name: pg.Col[str]
         full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
@@ -186,7 +190,7 @@ def python_migration_files_and_chain_verification(migrations: list[pgm.Migration
         discovered = pgm.discover_migrations(migs_dir)
         pgm.verify_migration_chain(discovered)
 
-    # Typed RLS ops compile directly from Python Table + Expr[bool] with zero raw SQL.
+    # Typed RLS and comment ops compile directly from Python Table + Expr[bool] with zero raw SQL.
     rls_plan = pgm.compile_plan(
         (
             pgm.EnableRls(table=RenamedPhone.Guest, force=True),
@@ -194,6 +198,17 @@ def python_migration_files_and_chain_verification(migrations: list[pgm.Migration
         ),
         schema="desk",
     )
+    comment_plan = pgm.compile_plan(
+        (
+            pgm.SetComment(
+                table=RenamedPhone.Guest,
+                column=RenamedPhone.Guest.contact_phone,
+                comment="Primary guest contact phone",
+            ),
+        ),
+        schema="desk",
+    )
+    assert any(s.sql and "COMMENT ON COLUMN" in s.sql for s in comment_plan.steps)
     print(f"python files={len(discovered)} rls_steps={[s.op_kind for s in rls_plan.steps]}")
     # => python files=2 rls_steps=['enable_rls', 'enable_rls', 'create_policy']
 

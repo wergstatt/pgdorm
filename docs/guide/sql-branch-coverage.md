@@ -53,12 +53,18 @@ pytest -n 4 --pgdorm-sql-cov --pgdorm-sql-cov-fail-under=90 \
 | Flag | Behavior |
 | :--- | :--- |
 | `--pgdorm-sql-cov` | Enable session-wide SQL AST branch coverage. |
-| `--pgdorm-sql-cov-source=<pkg_or_path>` | Repeatable attribution filter (mirrors `pytest-cov`'s `--cov`). Auto-enables collection. |
+| `--pgdorm-sql-cov-source=<pkg_or_path>` | Repeatable attribution filter (mirrors `pytest-cov`'s `--cov`). Auto-enables collection and unexecuted `PreparedQuery` tracking. |
+| `--pgdorm-sql-cov-omit=<glob>` | Repeatable `fnmatch` exclusion pattern (for example `tests/*` or `*/migrations/*`) skipping matching callsites. Auto-enables collection. |
 | `--pgdorm-sql-cov-fail-under=<pct>` | Float in `0..100`; fails CI if combined coverage is below `<pct>`, **or** if `<pct> > 0` and 0 coverable SQL branches ran (guards against vacuous passes), **or** if any `pytest-xdist` worker crashed before reporting. Auto-enables collection. |
 | `--pgdorm-sql-cov-fail-on-probe-error` | Fails the test run if any SQL coverage probe raised an error instead of silently ignoring broken probes. Auto-enables collection. |
 | `--pgdorm-sql-cov-fail-on-unprobeable` | Fails the test run if any executed query is unprobeable without an explicit `.allow_unprobeable(reason=...)` acknowledgement. Mirrors `--fail-on-unprobeable` in `tools/sql_cov_combine.py`. Auto-enables collection. |
+| `--pgdorm-sql-cov-fail-on-stale-ack` | Fails the test run if any `.allow_unprobeable(reason=...)` marker annotates a query that is now probeable (preventing stale waivers after engine upgrades). Auto-enables collection. |
+| `--pgdorm-sql-cov-strict` | Opt-in strict SQL branch extraction profile (adds `GREATEST`/`LEAST` winner arms and strict schema-constraint branch extraction). Auto-enables collection. |
+| `--pgdorm-sql-cov-exact-counts` | Disable the 100%-saturation probe fast path so shadow probes continue running for exact per-branch `hit_counts`. Auto-enables collection. |
 | `--pgdorm-sql-cov-base-dir=<dir>` | Base directory used to normalize repo-relative POSIX paths in exported terminal, LCOV, Cobertura, and Code Quality reports. |
 | `--pgdorm-sql-cov-report=<spec>` | Repeatable: `term`, `term-missing` (default when active), `json:<path>`, `lcov:<path>`, `cobertura:<path>`, or `codequality:<path>` (auto-creates parent directories). |
+
+For per-test overrides of the `sql_cov` fixture (such as turning on `strict=True`, `exact_counts=True`, `omit=...`, or `include_unexecuted_prepared=True` in one test), attach `@pytest.mark.sql_cov(...)`.
 
 Under `pytest-xdist` (`-n 4`), each worker serializes a compact primitive payload into `config.workeroutput`, and the controller merges all workers by `ShapeHash` (bitwise OR of hit masks, summed hit counts, unioned callsites) before printing `term-missing`, writing JSON, and enforcing `--pgdorm-sql-cov-fail-under`.
 
@@ -280,7 +286,7 @@ Every PostgreSQL operation in `pgdorm` falls into one of three explicit, non-ove
 Call `pg.inspect_coverage(stmt)` (also re-exported from `pgdorm.testing`) in pure unit tests to inspect a query's static `SqlBranch` catalog, compiled `probe_sql`, `is_probeable`, `unprobeable_reason`, and `.allow_unprobeable(reason=...)` acknowledgement without connecting to PostgreSQL:
 
 <!-- dorm:code sql_branch_coverage#inspect_static_coverage -->
-```python title="examples/sql_branch_coverage.py · inspect_static_coverage" hl_lines="16"
+```python title="examples/sql_branch_coverage.py · inspect_static_coverage" hl_lines="18"
 def inspect_static_coverage() -> None:
     # Statically inspect verifiable and acknowledged unprobeable queries without PostgreSQL.
     verifiable = pg.inspect_coverage(pg.select(Guest).where(Guest.peanut_points >= 50))
@@ -291,6 +297,8 @@ def inspect_static_coverage() -> None:
     )
     assert unprobeable.is_probeable is False
     assert unprobeable.unprobeable_ack_reason == "volatile uuidv7 generation"
+    discovered = discover_queries(sys.modules[__name__])
+    assert GUEST_BY_EMAIL in discovered
     print(
         f"inspect branches={len(verifiable.branches)} "
         f"reason={unprobeable.unprobeable_reason} "
@@ -300,9 +308,20 @@ def inspect_static_coverage() -> None:
 ```
 <!-- /dorm:code -->
 
-### 562 `pg_proc`-verified PostgreSQL built-in catalog
+### 562 `pg_proc`-verified PostgreSQL built-in catalog & lazy extension volatility cache
 
 `pgdorm-compiler` maintains a single Rust catalog of **562 `pg_proc`-verified PostgreSQL built-in functions** verified continuously against live `pg_catalog.pg_proc` metadata (`provolatile`, `prokind`, `proretset`, and 3-valued nullability rules). Every entry is guaranteed to have zero `VOLATILE` overloads, while volatile functions (`uuidv7`, `gen_random_uuid`, `random`, `nextval`, `set_config`, `pg_notify`, advisory locks) and deceptive-`STABLE` state mutators are deliberately excluded so shadow probes can never mutate database or session state. PostgreSQL's read-only `pg_catalog` introspection functions (`format_type`, `pg_get_expr`, `pg_get_indexdef`, etc.) are automatically probe-safe as well.
+
+When a query calls an extension or user-defined SQL function outside the built-in 562-entry catalog (for example `pg_trgm`, `postgis`, or a custom `IMMUTABLE` helper), the runtime checks `pg_catalog.pg_proc` **silently and lazily once per pool** — caching functions whose overloads are strictly non-volatile (`provolatile IN ('i', 's')` with zero `VOLATILE` overloads) so extension queries probe automatically with zero manual allow-lists while keeping volatile user functions safely excluded.
+
+### Semantic provenance, schema-side coverage, strict mode, dead queries & saturation fast path
+
+- **Semantic sugar provenance & table-filter rollups**: Shortcut DML and read helpers (`pool.get`, `pool.exists`, `pool.update`, `insert_many`) carry transparent AST provenance rather than polluting reports with synthetic boilerplate branches, and reusable `Table.__filters__` predicates roll up once per table (`table_filter:<table>`) across all queries that inherit them.
+- **Schema-side `Check`, `Exclude`, `Generated`, and `Policy` coverage + `assert_rls_coverage()`**: `pg.Check`, `pg.Exclude`, `pg.Generated`, and `pg.Policy` retain their typed Rust AST expressions so DML executions roll up constraint pass/violation and generated-expression branches directly onto the table definition. For Row-Level Security `USING` policies, call `await assert_rls_coverage(admin_pool, Table, role=..., local_settings=...)` to prove both `allowed` and `filtered_out` branches in a single read-only 1-RTT pipeline (paused from app coverage) without weakening production role boundaries.
+- **Opt-in strict branch profile (`--pgdorm-sql-cov-strict` / `strict=True`)**: Enables stricter AST branch extraction, including `GREATEST(...)` and `LEAST(...)` argument-winner branches and strict schema-side checks.
+- **Dead-query tracking (`PreparedQuery` + `discover_queries()`)**: Passing `--pgdorm-sql-cov-source` (or `sql_coverage(include_unexecuted_prepared=True)`) surfaces every registered `pg.prepare(...)` query that never executed during the test run at 0% coverage. Combine with `pgdorm.testing.discover_queries("myapp.queries")` to import a package recursively and statically inspect every module-level `PreparedQuery`, `Executable`, and zero-argument query builder in CI.
+- **100%-saturation probe fast path (`--pgdorm-sql-cov-exact-counts`)**: Once every branch of a `ShapeHash` has been proven hit in the current session, `pgdorm` skips redundant shadow probes on subsequent executions of that query automatically — cutting test-suite overhead sharply on hot loops while preserving 100% branch soundness. Pass `--pgdorm-sql-cov-exact-counts` (or `sql_coverage(exact_counts=True)`) whenever you need exact per-branch hit counts beyond saturation.
+- **Fail-closed probe assertions**: `assert_sql_cov(report, fail_under=100.0)` fails on both unacknowledged unprobeable queries and probe errors (`allow_probe_errors=False` by default), and `--pgdorm-sql-cov-fail-on-stale-ack` catches obsolete `.allow_unprobeable(...)` waivers once a query becomes probeable.
 
 ---
 
@@ -664,7 +683,7 @@ Expand the live probe transcript captured directly from PostgreSQL during `tests
 <summary>🔬 Compiled SQL coverage probes: 15/23 branches (65.2%) across 5 queries (captured live on PostgreSQL)</summary>
 
 ```sql
--- ══ query 1 · examples/sql_branch_coverage.py:50 (prove_where_and_case_branches) [desk.guest_branch_summary] ══
+-- ══ query 1 · examples/sql_branch_coverage.py:54 (prove_where_and_case_branches) [desk.guest_branch_summary] ══
 -- coverage: 6/13 branches (46.2%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -707,7 +726,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 2 · examples/sql_branch_coverage.py:53 (prove_where_and_case_branches) ══
+-- ══ query 2 · examples/sql_branch_coverage.py:57 (prove_where_and_case_branches) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -728,7 +747,7 @@ SELECT ARRAY[
 FROM core.dormitory
 LEFT JOIN ops.room USING (dormitory_id);
 
--- ══ query 3 · examples/sql_branch_coverage.py:77 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 3 · examples/sql_branch_coverage.py:81 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 4/4 branches (100.0%) · 2 execs · timing: before_main
 --
 -- application SQL:
@@ -750,7 +769,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 4 · examples/sql_branch_coverage.py:111 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 4 · examples/sql_branch_coverage.py:115 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: before_main
 --
 -- application SQL:
@@ -798,7 +817,7 @@ _cov_p0 AS (
 SELECT _cov_p0.b
 FROM _cov_p0;
 
--- ══ query 5 · examples/sql_branch_coverage.py:116 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 5 · examples/sql_branch_coverage.py:120 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:

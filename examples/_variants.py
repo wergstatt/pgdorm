@@ -103,10 +103,14 @@ class Step2:
 
 
 class Step3:
-    class Guest(pg.Table, schema="desk"):
+    class Guest(
+        pg.Table, schema="desk", comment="Registered elephant guests across all dormitories."
+    ):
         guest_id: Col[int] = pg.pk()
         public_id: Col[UUID] = pg.public_id()
-        email: Col[Email] = pg.col(unique=True)
+        email: Col[Email] = pg.col(
+            unique=True, comment="Primary contact email for booking confirmations."
+        )
         first_name: Col[str]
         last_name: Col[str]
         full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
@@ -140,10 +144,14 @@ class Step3:
 
 
 class Step4:
-    class Guest(pg.Table, schema="desk"):
+    class Guest(
+        pg.Table, schema="desk", comment="Registered elephant guests across all dormitories."
+    ):
         guest_id: Col[int] = pg.pk()
         public_id: Col[UUID] = pg.public_id()
-        email: Col[Email] = pg.col(unique=True)
+        email: Col[Email] = pg.col(
+            unique=True, comment="Primary contact email for booking confirmations."
+        )
         first_name: Col[str]
         last_name: Col[str]
         full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
@@ -177,10 +185,14 @@ class Step4:
 
 
 class Step5:
-    class Guest(pg.Table, schema="desk"):
+    class Guest(
+        pg.Table, schema="desk", comment="Registered elephant guests across all dormitories."
+    ):
         guest_id: Col[int] = pg.pk()
         public_id: Col[UUID] = pg.public_id()
-        email: Col[Email] = pg.col(unique=True)
+        email: Col[Email] = pg.col(
+            unique=True, comment="Primary contact email for booking confirmations."
+        )
         first_name: Col[str]
         last_name: Col[str]
         full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)

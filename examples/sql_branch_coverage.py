@@ -1,6 +1,7 @@
 # Structural SQL AST branch coverage: WHERE/CASE/JOIN/DML probes, trace safety, and report merge.
 
 import asyncio
+import sys
 
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
@@ -11,12 +12,15 @@ from pgdorm.testing import (
     SqlCoverageRecorder,
     SqlCoverageReport,
     SqlQueryCoverage,
+    discover_queries,
     inspect_coverage,
     sql_coverage,
 )
 from schema import ACT2_TABLES, DATABASE_URL, Dormitory, Guest, Room, Species
 
 SCHEMA = "ex_sql_branch_coverage"
+
+GUEST_BY_EMAIL = pg.prepare(pg.select(Guest).where(Guest.email == pg.param("email", str)))
 
 
 async def prove_where_and_case_branches(pool: pg.Pool) -> SqlCoverageReport:
@@ -162,6 +166,8 @@ def inspect_static_coverage() -> None:
     )
     assert unprobeable.is_probeable is False
     assert unprobeable.unprobeable_ack_reason == "volatile uuidv7 generation"
+    discovered = discover_queries(sys.modules[__name__])
+    assert GUEST_BY_EMAIL in discovered
     print(
         f"inspect branches={len(verifiable.branches)} "
         f"reason={unprobeable.unprobeable_reason} "

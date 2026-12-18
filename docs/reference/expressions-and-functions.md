@@ -127,7 +127,7 @@ def param[T](name: str, py_type: TypeForm[T], *, pg_type: str | None = None) -> 
 def param(name: str, py_type: None = None, *, pg_type: str | None = None) -> UntypedParamRef: ...
 ```
 
-Used in: [Prepared Queries](../guide/prepared-queries.md)
+Used in: [Prepared Queries](../guide/prepared-queries.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 <!-- /dorm:sig -->
 
 Declares a named bind parameter placeholder for `prepare(...)`.

@@ -13,7 +13,7 @@
 
 With `pgdorm`, you write **ordinary, 100% statically-typed `BaseModel` (or `@dataclass` / `NamedTuple`) classes** that embed `pg.Table` fields directly:
 
-- **Nested `pg.Table` fields inside `.into(Model)`**: `BookingDetail` declares `booking: Booking`, `dormitory: Dormitory`, `lead: Guest`, `companion: Guest | None`, `room: Room | None`, and `payment: Payment | None`. Rust hydrates each table slice directly via `TableHydrationPlan::hydrate_row_at` in **1 RTT**, checks column OIDs once per result, skips scalar allocations for table slices, and omits unused bridge tables (`BookingGuest`, `RoomAssignment`) from `SELECT`.
+- **Nested `pg.Table` fields & `CROSS JOIN LATERAL` includes inside `.into(Model)`**: `BookingDetail` declares `booking: Booking`, `dormitory: Dormitory`, `lead: Guest`, `room: Room | None`, plus 1:N `payments: list[Payment]` and M:N `companions: list[Guest]` aggregated via isolated `CROSS JOIN LATERAL` `jsonb_agg(jsonb_build_array(...))` subqueries. Rust hydrates each table slice and lateral collection directly via `TableHydrationPlan::hydrate_row_at` in **1 RTT**, checks column OIDs once per result, skips scalar allocations for table slices, and omits unused bridge tables (`BookingGuest`, `RoomAssignment`) from `SELECT`.
 - **Compile-time join guardrails**: `LEFT`/`RIGHT`/`FULL` joins (and inner joins chained after an outer join) require `T | None`; repeated table joins require `Table.alias(...)`; unjoined table fields fail with `QueryBuildError` before touching PostgreSQL.
 - **Narrowed `Returning.into(Model)`**: `pg.insert(T).values(body).returning(T).into(Receipt)` and `pg.update(T).patch(body)...returning(T).into(Receipt)` automatically narrow `RETURNING` to the DTO's declared columns (supporting `extra="forbid"`, `@dataclass`, and `NamedTuple` with zero over-fetching).
 - **Automatic `secret=True` redaction**: `BankTransfer.iban` (`secret=True`) hydrates polymorphically through `payment: Payment | None` and serializes as `"<redacted>"` in `model_dump_json()` and HTTP JSON responses.
@@ -249,17 +249,17 @@ JOIN core.dormitory USING (dormitory_id)
 JOIN desk.guest AS lead ON booking.primary_guest_id = lead.guest_id
 LEFT JOIN desk.room_assignment USING (booking_id)
 LEFT JOIN ops.room USING (room_id)
-LEFT JOIN LATERAL (
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(guest.guest_id, guest.public_id, guest.email, guest.first_name, guest.last_name, guest.full_name, guest.species_type_id, guest.phone, guest.country, guest.birth_date, guest.loyalty_tier_type_id, guest.peanut_points, guest.reinforced_floor, guest.extra_peanuts, guest.mud_bath_access, guest.pillow, guest.marketing_opt_in, guest.created_at) ORDER BY guest.first_name ASC), jsonb_build_array()) AS items
   FROM desk.booking_guest AS booking_guest
   JOIN desk.guest USING (guest_id)
   WHERE booking_guest.booking_id = booking.booking_id
-) AS _inc_companions ON TRUE
-LEFT JOIN LATERAL (
+) AS _inc_companions
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(payment.payment_id, payment.payment_method_type_id, payment.booking_id, cast(payment.amount AS TEXT), payment.paid_at, payment.card_last4, payment.iban, payment.voucher_code) ORDER BY payment.payment_id ASC), jsonb_build_array()) AS items
   FROM desk.payment AS payment
   WHERE payment.booking_id = booking.booking_id
-) AS _inc_payments ON TRUE
+) AS _inc_payments
 ORDER BY booking.reference_code ASC;
 -- → 2 rows
 
@@ -270,17 +270,17 @@ JOIN core.dormitory USING (dormitory_id)
 JOIN desk.guest AS lead ON booking.primary_guest_id = lead.guest_id
 LEFT JOIN desk.room_assignment USING (booking_id)
 LEFT JOIN ops.room USING (room_id)
-LEFT JOIN LATERAL (
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(guest.guest_id, guest.public_id, guest.email, guest.first_name, guest.last_name, guest.full_name, guest.species_type_id, guest.phone, guest.country, guest.birth_date, guest.loyalty_tier_type_id, guest.peanut_points, guest.reinforced_floor, guest.extra_peanuts, guest.mud_bath_access, guest.pillow, guest.marketing_opt_in, guest.created_at) ORDER BY guest.first_name ASC), jsonb_build_array()) AS items
   FROM desk.booking_guest AS booking_guest
   JOIN desk.guest USING (guest_id)
   WHERE booking_guest.booking_id = booking.booking_id
-) AS _inc_companions ON TRUE
-LEFT JOIN LATERAL (
+) AS _inc_companions
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(payment.payment_id, payment.payment_method_type_id, payment.booking_id, cast(payment.amount AS TEXT), payment.paid_at, payment.card_last4, payment.iban, payment.voucher_code) ORDER BY payment.payment_id ASC), jsonb_build_array()) AS items
   FROM desk.payment AS payment
   WHERE payment.booking_id = booking.booking_id
-) AS _inc_payments ON TRUE
+) AS _inc_payments
 ORDER BY booking.reference_code ASC;
 -- → 2 rows
 

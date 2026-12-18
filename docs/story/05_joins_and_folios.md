@@ -1,7 +1,7 @@
 # Chapter 5 — Group Bookings & Folios
 
 <!-- dorm:hero -->
-**Act II · Chapter 5** · 🕛 Week 2 · Monday 21:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
+**Act II · Chapter 5** · 🕛 Week 2 · Monday 21:00 · ⏱ 10 min read · 🥜🥜🥜◌◌
 
 `JOIN … USING` · `JoinLintError` · `link tables` · `Select.include()`
 
@@ -215,7 +215,7 @@ async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
 - `.join(Booking, require_using=True)` emits `JOIN booking USING (booking_id)` with zero manual `ON` condition.
 - Joining `Guest` after `Booking` and `BookingGuest` has two paths (`Booking.primary_guest_id` and `BookingGuest.guest_id`), so `via=BookingGuest.guest_id` picks the exact foreign key unambiguously.
 - `Booking.primary_guest_id` does **not** share a column name with `Guest.guest_id`, so `.join(Guest, require_using=True)` fails immediately with `pg.JoinLintError`. Without `require_using=True`, pgdorm falls back cleanly to `ON "booking"."primary_guest_id" = "guest"."guest_id"`.
-- `Select.include(...)` + `.into(BookingFolio)` compiles each 1:N child collection (`Charge` and `BookingGuest`) into an isolated `LEFT JOIN LATERAL` `jsonb_agg(jsonb_build_array(...))` subquery — fetching bookings, charges, and co-travellers in **1 round trip** with zero Cartesian explosion.
+- `Select.include(...)` + `.into(BookingFolio)` compiles each 1:N child collection (`Charge` and `BookingGuest`) into an isolated `CROSS JOIN LATERAL` `jsonb_agg(jsonb_build_array(...))` subquery — fetching bookings, charges, and co-travellers in **1 round trip** with zero Cartesian explosion.
 
 > [!TIP]
 > **💡 Why `auto_index_fk` matters for joins**
@@ -225,7 +225,7 @@ async def demonstrate_joins_and_include(pool: pg.Pool) -> None:
 > [!TIP]
 > **🦛 Otis's basement: how `Select.include()` fits N relations into 1 round trip**
 >
-> Each `.include(...)` call adds a correlated `LEFT JOIN LATERAL` subquery that aggregates child columns into a positional JSONB array (`jsonb_agg(jsonb_build_array(...))`). Because sibling includes never join against each other, row counts never multiply, Rust hydrates every child list directly into typed slots or Pydantic models in **1 RTT**, and `pg_stat_statements` stays O(1).
+> Each `.include(...)` call adds a correlated `CROSS JOIN LATERAL` subquery that aggregates child columns into a positional JSONB array (`coalesce(jsonb_agg(jsonb_build_array(...)), jsonb_build_array())`, always returning exactly one row per parent). Because sibling includes never join against each other, row counts never multiply, Rust hydrates every child list directly into typed slots or Pydantic models in **1 RTT**, and `pg_stat_statements` stays O(1).
 
 ## What PostgreSQL actually received
 
@@ -250,16 +250,16 @@ ORDER BY booking.reference_code ASC;
 -- ── round trip 2 ──
 SELECT booking.booking_id, booking.reference_code, _inc_charges.items, _inc_members.items
 FROM desk.booking
-LEFT JOIN LATERAL (
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(charge.charge_id, cast(charge.amount AS TEXT)) ORDER BY charge.charge_id ASC), jsonb_build_array()) AS items
   FROM desk.charge AS charge
   WHERE charge.booking_id = booking.booking_id
-) AS _inc_charges ON TRUE
-LEFT JOIN LATERAL (
+) AS _inc_charges
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(booking_guest.guest_id)), jsonb_build_array()) AS items
   FROM desk.booking_guest AS booking_guest
   WHERE booking_guest.booking_id = booking.booking_id
-) AS _inc_members ON TRUE
+) AS _inc_members
 ORDER BY booking.reference_code ASC;
 -- → 2 rows
 
