@@ -13,7 +13,6 @@ from pgdorm.migrate._catalog import (
     LockPolicy,
     MigrationError,
     MigrationEventTypeEnum,
-    MigrationLockError,
     MigrationStatusEnum,
     MigrationStep,
     PythonAction,
@@ -44,7 +43,6 @@ from pgdorm.model import (
     FrozenRegistry,
     Registry,
     Role,
-    case,
     required_extension_specs,
 )
 from pgdorm.query import (
@@ -70,23 +68,15 @@ def type_tables(tables: Sequence[AnyTable]) -> tuple[AnyTable, ...]:
     )
 
 
-_MULTI_LOCK_SENTINEL = "pgdorm_lock_busy"
 _DUPLICATE_OBJECT_SQLSTATE = "42710"
 
 
-def _schema_lock_query(ddl_lock_key: str, lock_schemas: Sequence[str]) -> Select[ResultRow]:
-    multi_keys = sorted(set(lock_schemas))
-    if len(multi_keys) <= 1:
-        return select_expr(func("pg_advisory_xact_lock", func("hashtext", ddl_lock_key)))
-    locks = [
-        func("pg_try_advisory_xact_lock", func("hashtext", f"pgdorm_ddl:{s}"), returns=bool)
-        for s in multi_keys
-    ]
-    all_locked = locks[0]
-    for lk in locks[1:]:
-        all_locked = all_locked & lk
+def _schema_lock_query(target_schema: str, lock_schemas: Sequence[str]) -> Select[ResultRow]:
     return select_expr(
-        cast(case((all_locked, lit("1")), else_=lit(_MULTI_LOCK_SENTINEL)), "int4", returns=int)
+        *(
+            func("pg_advisory_xact_lock", func("hashtext", f"pgdorm_ddl:{s}"))
+            for s in sorted({target_schema, *lock_schemas})
+        )
     )
 
 
@@ -108,47 +98,39 @@ async def run_steps_committed(
     tx: Transaction,
     steps: Sequence[MigrationStep],
     *,
-    ddl_lock_key: str,
+    target_schema: str,
     lock_schemas: Sequence[str] = (),
     ledger: Sequence[Executable[object]] = (),
     pre_commit: Callable[[Transaction], Awaitable[None]] | None = None,
 ) -> None:
     """Run `steps` in `tx` and commit, sharing one pipeline between consecutive SQL steps."""
-    batch: list[RustCompiledQuery] = [tx._compile(_schema_lock_query(ddl_lock_key, lock_schemas))]
-    try:
-        for step in steps:
-            match step.action:
-                case DdlAction(ddl=ddl):
-                    if step.op_kind == "create_role":
-                        await _run_create_role_in_tx(tx, batch, ddl)
-                    else:
-                        batch.append(ddl_as_query(ddl))
-                case QueryAction(query=query):
-                    batch.append(query)
-                case PythonAction(fn=fn, atomic=atomic):
-                    if not atomic:  # pragma: no cover - non-atomic steps never enter tx groups
-                        raise MigrationError("Non-atomic RunPython cannot run inside a tx batch")
-                    await tx._rust.execute_pipeline(batch, commit=False)
-                    batch = []
-                    # typing-boundary: atomic=True dispatches Transaction to PythonMigrationFn
-                    tx_fn = typing_cast(Callable[[Transaction], Awaitable[None]], fn)
-                    await tx_fn(tx)
-                case _:
-                    assert_never(step.action)
-        batch.extend(tx._compile(row) for row in ledger)
-        if pre_commit is not None:
-            await tx._rust.execute_pipeline(batch, commit=False)
-            await pre_commit(tx)
-            await tx._rust.commit()
-        else:
-            await tx._rust.execute_pipeline(batch, commit=True)
-    except PostgresError as exc:
-        if _MULTI_LOCK_SENTINEL in str(exc):
-            raise MigrationLockError(
-                f"Another migration is currently running on overlapping schema(s) "
-                f"{sorted(set(lock_schemas))!r}"
-            ) from exc
-        raise
+    batch: list[RustCompiledQuery] = [tx._compile(_schema_lock_query(target_schema, lock_schemas))]
+    for step in steps:
+        match step.action:
+            case DdlAction(ddl=ddl):
+                if step.op_kind == "create_role":
+                    await _run_create_role_in_tx(tx, batch, ddl)
+                else:
+                    batch.append(ddl_as_query(ddl))
+            case QueryAction(query=query):
+                batch.append(query)
+            case PythonAction(fn=fn, atomic=atomic):
+                if not atomic:  # pragma: no cover - non-atomic steps never enter tx groups
+                    raise MigrationError("Non-atomic RunPython cannot run inside a tx batch")
+                await tx._rust.execute_pipeline(batch, commit=False)
+                batch = []
+                # typing-boundary: atomic=True dispatches Transaction to PythonMigrationFn
+                tx_fn = typing_cast(Callable[[Transaction], Awaitable[None]], fn)
+                await tx_fn(tx)
+            case _:
+                assert_never(step.action)
+    batch.extend(tx._compile(row) for row in ledger)
+    if pre_commit is not None:
+        await tx._rust.execute_pipeline(batch, commit=False)
+        await pre_commit(tx)
+        await tx._rust.commit()
+    else:
+        await tx._rust.execute_pipeline(batch, commit=True)
     tx._committed = True
 
 
