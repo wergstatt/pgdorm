@@ -15,7 +15,6 @@ use crate::coverage::extract::{
     strip_correlation_guards, write_probe_bool, BranchCatalog, CorrelatedSubquery, ExtractCtx,
     ProbeBool, StageProbes,
 };
-use pgdorm_ir::{PgType, Value};
 use crate::coverage::nullability::{is_cte_relation, NullabilityEnv};
 use crate::coverage::types::{SchemaNullability, SqlBranchKind};
 use crate::ddl::{qualify_table, quote_ident};
@@ -23,6 +22,7 @@ use crate::emit::{
     write_from_source, write_group_by_clause, write_join_clause, write_unnest_table,
 };
 use crate::writer::SqlWriter;
+use pgdorm_ir::{PgType, Value};
 
 /// Compiled correlated subquery probe executed via `LEFT JOIN LATERAL (...) AS _cov_latN ON (...)`.
 pub(crate) struct CorrelatedLateral {
@@ -370,6 +370,158 @@ pub(crate) fn collect_select_probe_with_outer(
         (&env, &post_env),
         [flat, s4, s5, s6],
         (schema, catalog, plan),
+    );
+    if schema.strict {
+        collect_strict_select_clauses(stmt, catalog, plan);
+    }
+}
+
+fn collect_strict_select_clauses(
+    stmt: &SelectStmt,
+    catalog: &mut BranchCatalog,
+    plan: &mut ProbePlan,
+) {
+    let mut direct_probes = Vec::new();
+    if let Some(SelectItem::Distinct(on_exprs)) = stmt.items.first() {
+        collect_strict_distinct_probes(stmt, on_exprs, catalog, &mut direct_probes);
+    }
+    if stmt.limit.is_some() || stmt.offset.is_some_and(|o| o > 0) {
+        collect_strict_limit_offset_probes(stmt, catalog, &mut direct_probes);
+    }
+    if !direct_probes.is_empty() {
+        plan.push_stage(
+            ProbeStage::DirectBools {
+                probes: direct_probes,
+            },
+            Vec::new(),
+        );
+    }
+}
+
+fn collect_strict_distinct_probes(
+    stmt: &SelectStmt,
+    on_exprs: &[Expr],
+    catalog: &mut BranchCatalog,
+    probes: &mut Vec<(usize, ProbeBool)>,
+) {
+    let mut raw_sub = stmt.clone();
+    raw_sub.items = vec![SelectItem::Expr {
+        expr: Expr::Param {
+            value: Value::Int4(1),
+            pg_type: PgType::Int4,
+        },
+        alias: Some("_c".to_owned()),
+    }];
+    raw_sub.order_by.clear();
+    raw_sub.limit = None;
+    raw_sub.offset = None;
+    raw_sub.for_lock = None;
+
+    let mut dist_sub = stmt.clone();
+    dist_sub.order_by.clear();
+    dist_sub.limit = None;
+    dist_sub.offset = None;
+    dist_sub.for_lock = None;
+    let mut dist_items = vec![SelectItem::Distinct(Vec::new())];
+    if !on_exprs.is_empty() {
+        for (i, e) in on_exprs.iter().enumerate() {
+            dist_items.push(SelectItem::Expr {
+                expr: e.clone(),
+                alias: Some(format!("_d{i}")),
+            });
+        }
+    } else {
+        for (i, item) in stmt.items.iter().skip(1).enumerate() {
+            let expr = match item {
+                SelectItem::Column(c) => Expr::Column {
+                    table: c.table.clone(),
+                    name: c.name.clone(),
+                },
+                SelectItem::Expr { expr, .. } => expr.clone(),
+                SelectItem::Distinct(_) => continue,
+            };
+            dist_items.push(SelectItem::Expr {
+                expr,
+                alias: Some(format!("_d{i}")),
+            });
+        }
+    }
+    dist_sub.items = dist_items;
+
+    let dedup = ProbeBool::CountGt {
+        left: Box::new(QueryAst::Select(Box::new(raw_sub))),
+        right: Box::new(QueryAst::Select(Box::new(dist_sub))),
+    };
+    let unique = ProbeBool::Not(Box::new(dedup.clone()));
+    let frag = if on_exprs.is_empty() {
+        "DISTINCT".to_owned()
+    } else {
+        "DISTINCT ON".to_owned()
+    };
+    let decision_id = catalog.next_decision_id();
+    catalog.push_sql(
+        probes,
+        (decision_id, SqlBranchKind::DistinctOutcome),
+        "deduplicated",
+        frag.clone(),
+        format!("{frag} removed >= 1 duplicate row"),
+        dedup,
+    );
+    catalog.push_sql(
+        probes,
+        (decision_id, SqlBranchKind::DistinctOutcome),
+        "unique",
+        frag.clone(),
+        format!("{frag} found all rows already unique"),
+        unique,
+    );
+}
+
+fn collect_strict_limit_offset_probes(
+    stmt: &SelectStmt,
+    catalog: &mut BranchCatalog,
+    probes: &mut Vec<(usize, ProbeBool)>,
+) {
+    let mut probe_sub = stmt.clone();
+    probe_sub.for_lock = None;
+    let (frag, has_more) = if let Some(lim) = stmt.limit {
+        let cap = stmt.offset.unwrap_or(0).saturating_add(lim);
+        probe_sub.offset = Some(cap);
+        probe_sub.limit = Some(1);
+        let label = match stmt.offset {
+            Some(off) if off > 0 => format!("LIMIT {lim} OFFSET {off}"),
+            _ => format!("LIMIT {lim}"),
+        };
+        (
+            label,
+            ProbeBool::ExistsAst(Box::new(QueryAst::Select(Box::new(probe_sub)))),
+        )
+    } else {
+        let off = stmt.offset.unwrap_or(0);
+        probe_sub.offset = None;
+        probe_sub.limit = Some(1);
+        (
+            format!("OFFSET {off}"),
+            ProbeBool::ExistsAst(Box::new(QueryAst::Select(Box::new(probe_sub)))),
+        )
+    };
+    let not_trunc = ProbeBool::Not(Box::new(has_more.clone()));
+    let decision_id = catalog.next_decision_id();
+    catalog.push_sql(
+        probes,
+        (decision_id, SqlBranchKind::LimitOffset),
+        "truncated",
+        frag.clone(),
+        format!("{frag} discarded >= 1 row"),
+        has_more,
+    );
+    catalog.push_sql(
+        probes,
+        (decision_id, SqlBranchKind::LimitOffset),
+        "not_truncated",
+        frag.clone(),
+        format!("{frag} discarded 0 rows"),
+        not_trunc,
     );
 }
 
@@ -1097,32 +1249,45 @@ fn extract_outer_join_branches(
     for (idx, j) in stmt.joins.iter().enumerate() {
         let is_inner_temporal = j.kind == JoinKind::Inner
             && matches!(j.origin, Some(JoinOrigin::AsofJoin | JoinOrigin::KnnJoin));
+        let is_strict_inner = schema.strict && j.kind == JoinKind::Inner && j.origin.is_none();
         if !matches!(j.kind, JoinKind::Left | JoinKind::Right | JoinKind::Full)
             && !is_inner_temporal
+            && !is_strict_inner
         {
             continue;
         }
         let has_disturbing_follower = is_inner_temporal
+            || is_strict_inner
             || stmt.joins[idx + 1..]
                 .iter()
                 .any(|later| !matches!(later.kind, JoinKind::Left));
         if has_disturbing_follower {
             let mut prefix = stmt.clone();
             prefix.joins = stmt.joins[..=idx].to_vec();
-            if is_inner_temporal {
+            if is_inner_temporal || is_strict_inner {
                 prefix.joins[idx].kind = JoinKind::Left;
             }
             let mut prefix_probes = Vec::new();
             let mut p_wrap_base = false;
             let mut p_wrapped = vec![false; idx + 1];
-            push_join_match_for_index(
-                &prefix,
-                idx,
-                (base_alias, base_nn),
-                (schema, &active_ctes),
-                (&mut p_wrap_base, &mut p_wrapped),
-                (catalog, &mut prefix_probes),
-            );
+            if is_strict_inner {
+                push_strict_inner_join_match(
+                    &prefix,
+                    idx,
+                    (schema, &active_ctes),
+                    &mut p_wrapped,
+                    (catalog, &mut prefix_probes),
+                );
+            } else {
+                push_join_match_for_index(
+                    &prefix,
+                    idx,
+                    (base_alias, base_nn),
+                    (schema, &active_ctes),
+                    (&mut p_wrap_base, &mut p_wrapped),
+                    (catalog, &mut prefix_probes),
+                );
+            }
             plan.push_stage(
                 ProbeStage::FlatSelect {
                     stmt: prefix,
@@ -1146,6 +1311,39 @@ fn extract_outer_join_branches(
         }
     }
     (wrap_base, wrapped_joins)
+}
+
+fn push_strict_inner_join_match(
+    stmt: &SelectStmt,
+    idx: usize,
+    schema_ctes: (&SchemaNullability, &[String]),
+    wrapped_joins: &mut [bool],
+    out: (&mut BranchCatalog, &mut Vec<(usize, ProbeBool)>),
+) {
+    let (catalog, probes) = out;
+    let j = &stmt.joins[idx];
+    let j_alias = j.alias.as_deref().unwrap_or(&j.table).to_owned();
+    let r_col = join_non_null_col(j, idx, schema_ctes, wrapped_joins);
+    let r_nn = ProbeBool::ColNotNull(Some(j_alias.clone()), r_col.clone());
+    let r_nu = ProbeBool::ColNull(Some(j_alias.clone()), r_col);
+    let frag = format!("JOIN {j_alias}");
+    let decision_id = catalog.next_decision_id();
+    catalog.push_sql(
+        probes,
+        (decision_id, SqlBranchKind::JoinMatch),
+        "matched",
+        frag.clone(),
+        format!("INNER JOIN `{j_alias}` matched >= 1 row"),
+        r_nn,
+    );
+    catalog.push_sql(
+        probes,
+        (decision_id, SqlBranchKind::JoinMatch),
+        "empty",
+        frag,
+        format!("INNER JOIN `{j_alias}` had unmatched left row"),
+        r_nu,
+    );
 }
 
 fn push_join_match_for_index(

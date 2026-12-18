@@ -378,9 +378,7 @@ fn expr_target_cols_available(
         | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
         | Expr::Extract { source: expr, .. }
-        | Expr::Annotated { expr, .. } => {
-            expr_target_cols_available(expr, target_table, has_col)
-        }
+        | Expr::Annotated { expr, .. } => expr_target_cols_available(expr, target_table, has_col),
         Expr::Tuple(items) => items
             .iter()
             .all(|e| expr_target_cols_available(e, target_table, has_col)),

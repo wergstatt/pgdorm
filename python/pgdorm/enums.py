@@ -235,6 +235,10 @@ class SqlBranchKind(StrEnum):
     INCLUDE_CHILDREN = "include_children"
     SEEK_CURSOR = "seek_cursor"
     OPTIMISTIC_LOCK = "optimistic_lock"
+    GREATEST_LEAST_ARG = "greatest_least_arg"
+    LIMIT_OFFSET = "limit_offset"
+    DISTINCT_OUTCOME = "distinct_outcome"
+    ARRAY_PRED_OUTCOME = "array_pred_outcome"
 
 
 class GroupByKind(StrEnum):

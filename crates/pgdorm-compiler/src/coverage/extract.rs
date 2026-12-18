@@ -13,11 +13,16 @@ use crate::ast::{
 use crate::compose::{write_query_ast, CteDef, QueryAst, SetOpStmt, WithStmt};
 use crate::coverage::builtins::{lookup_builtin, BuiltinKind};
 use crate::coverage::nullability::{expr_can_be_null, NullabilityEnv};
-use crate::coverage::types::{
-    ResultDerivedRule, SchemaNullability, SqlBranchKind, SqlBranchSpec,
-};
+use crate::coverage::types::{ResultDerivedRule, SchemaNullability, SqlBranchKind, SqlBranchSpec};
 use crate::ddl::quote_ident;
 use crate::writer::SqlWriter;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArrayCheckKind {
+    Empty,
+    HasNull,
+    NonEmptyNoNull,
+}
 
 /// Structured 2-valued boolean probe expression emitted inside `count(*) FILTER (WHERE ...) > 0`.
 #[derive(Debug, Clone)]
@@ -44,6 +49,16 @@ pub(crate) enum ProbeBool {
     LtInt8Count {
         ast: Box<QueryAst>,
         limit: i64,
+    },
+    CountGt {
+        left: Box<QueryAst>,
+        right: Box<QueryAst>,
+    },
+    ArrayCheck {
+        elem_type: PgType,
+        values: Vec<Value>,
+        slot_name: Option<String>,
+        check: ArrayCheckKind,
     },
 }
 
@@ -96,6 +111,55 @@ pub(crate) fn write_probe_bool(w: &mut SqlWriter, pb: &ProbeBool, qualify: bool)
             w.push_str(") AS _cov_lc) < ");
             w.push_param(Value::Int8(*limit), pgdorm_ir::PgType::Int8);
             w.push_str(")");
+        }
+        ProbeBool::CountGt { left, right } => {
+            w.push_str("((SELECT count(*) FROM ");
+            w.with_indented_parens(|w| write_query_ast(w, left));
+            w.push_str(" AS _cov_cl) > (SELECT count(*) FROM ");
+            w.with_indented_parens(|w| write_query_ast(w, right));
+            w.push_str(" AS _cov_cr))");
+        }
+        ProbeBool::ArrayCheck {
+            elem_type,
+            values,
+            slot_name,
+            check,
+        } => write_array_check(w, elem_type, values, slot_name.as_deref(), *check),
+    }
+}
+
+fn write_array_check(
+    w: &mut SqlWriter,
+    elem_type: &PgType,
+    values: &[Value],
+    slot_name: Option<&str>,
+    check: ArrayCheckKind,
+) {
+    let bind_arr = |w: &mut SqlWriter| {
+        let val = if slot_name.is_some() {
+            Value::Null
+        } else {
+            Value::Array(elem_type.clone(), values.to_vec())
+        };
+        w.push_array_bind(val, elem_type, slot_name.map(str::to_owned));
+    };
+    match check {
+        ArrayCheckKind::Empty => {
+            w.push_str("(cardinality(");
+            bind_arr(w);
+            w.push_str(") = 0)");
+        }
+        ArrayCheckKind::HasNull => {
+            w.push_str("EXISTS (SELECT 1 FROM unnest(");
+            bind_arr(w);
+            w.push_str(") AS _cov_e(_v) WHERE _cov_e._v IS NULL)");
+        }
+        ArrayCheckKind::NonEmptyNoNull => {
+            w.push_str("(cardinality(");
+            bind_arr(w);
+            w.push_str(") > 0 AND NOT EXISTS (SELECT 1 FROM unnest(");
+            bind_arr(w);
+            w.push_str(") AS _cov_e(_v) WHERE _cov_e._v IS NULL))");
         }
     }
 }
@@ -777,16 +841,10 @@ pub(crate) fn extract_expr_branches(
             extract_expr_branches(expr, guards, ctx);
             extract_expr_branches(tz, guards, ctx);
         }
-        Expr::InList { expr, list, .. } => {
-            extract_expr_branches(expr, guards, ctx);
-            for item in list {
-                extract_expr_branches(item, guards, ctx);
-            }
+        Expr::InList { .. } | Expr::EqAny { .. } | Expr::NeAll { .. } | Expr::EqAnySlot { .. } => {
+            extract_array_or_in_list_branches(expr, guards, ctx)
         }
-        Expr::EqAny { expr, .. }
-        | Expr::EqAnySlot { expr, .. }
-        | Expr::NeAll { expr, .. }
-        | Expr::IsBool { expr, .. }
+        Expr::IsBool { expr, .. }
         | Expr::Collate { expr, .. }
         | Expr::IsNull(expr)
         | Expr::IsNotNull(expr)
@@ -820,6 +878,54 @@ pub(crate) fn extract_expr_branches(
         | Expr::Excluded(_)
         | Expr::TableRow(_)
         | Expr::Currval { .. } => {}
+    }
+}
+
+fn extract_array_or_in_list_branches(
+    expr: &Expr,
+    guards: &[ProbeBool],
+    ctx: &mut ExtractCtx<'_, '_>,
+) {
+    match expr {
+        Expr::InList {
+            expr: lhs,
+            list,
+            negated,
+        } => {
+            if *negated && ctx.env.schema.strict {
+                extract_strict_not_in_branches(expr, list, guards, ctx);
+            }
+            extract_expr_branches(lhs, guards, ctx);
+            for item in list {
+                extract_expr_branches(item, guards, ctx);
+            }
+        }
+        Expr::EqAny {
+            expr: lhs,
+            elem_type,
+            values,
+        }
+        | Expr::NeAll {
+            expr: lhs,
+            elem_type,
+            values,
+        } => {
+            if ctx.env.schema.strict {
+                extract_strict_array_pred_branches(expr, elem_type, values, None, guards, ctx);
+            }
+            extract_expr_branches(lhs, guards, ctx);
+        }
+        Expr::EqAnySlot {
+            expr: lhs,
+            name,
+            elem_type,
+        } => {
+            if ctx.env.schema.strict {
+                extract_strict_array_pred_branches(expr, elem_type, &[], Some(name), guards, ctx);
+            }
+            extract_expr_branches(lhs, guards, ctx);
+        }
+        _ => {}
     }
 }
 
@@ -995,6 +1101,10 @@ fn extract_func_branches(func: &FuncExpr, guards: &[ProbeBool], ctx: &mut Extrac
         extract_coalesce_branches(&func.args, guards, ctx);
         return;
     }
+    if matches!(base, "greatest" | "least") && !func.args.is_empty() {
+        extract_greatest_least_branches(func, base, guards, ctx);
+        return;
+    }
     if base == "nullif" && func.args.len() == 2 {
         let decision_id = ctx.catalog.next_decision_id();
         let (a, b) = (&func.args[0], &func.args[1]);
@@ -1085,6 +1195,140 @@ fn extract_coalesce_branches(args: &[Expr], guards: &[ProbeBool], ctx: &mut Extr
             );
         }
     }
+}
+
+fn extract_greatest_least_branches(
+    func: &FuncExpr,
+    base: &str,
+    guards: &[ProbeBool],
+    ctx: &mut ExtractCtx<'_, '_>,
+) {
+    let decision_id = ctx.catalog.next_decision_id();
+    let full_expr = Expr::Func(Box::new(func.clone()));
+    let mut all_nullable = true;
+    for (i, arg) in func.args.iter().enumerate() {
+        let frag = render_expr_fragment(arg, ctx.qualify);
+        let probe = ProbeBool::And(vec![
+            ProbeBool::IsNotNull(arg.clone()),
+            ProbeBool::EqIsTrue(arg.clone(), full_expr.clone()),
+        ]);
+        ctx.catalog.push_sql(
+            &mut ctx.stage.probes,
+            (decision_id, SqlBranchKind::GreatestLeastArg),
+            format!("arg[{i}]"),
+            frag.clone(),
+            format!("{base} arg[{i}] `{frag}` selected"),
+            ProbeBool::guarded(guards, probe),
+        );
+        extract_expr_branches(arg, guards, ctx);
+        if !expr_can_be_null(arg, ctx.env) {
+            all_nullable = false;
+        }
+    }
+    if all_nullable {
+        let frag = render_expr_fragment(&full_expr, ctx.qualify);
+        ctx.catalog.push_sql(
+            &mut ctx.stage.probes,
+            (decision_id, SqlBranchKind::GreatestLeastArg),
+            "all_null",
+            frag,
+            format!("all {base} arguments evaluated to NULL"),
+            ProbeBool::guarded(guards, ProbeBool::IsNull(full_expr)),
+        );
+    }
+}
+
+fn extract_strict_array_pred_branches(
+    full_expr: &Expr,
+    elem_type: &PgType,
+    values: &[Value],
+    slot_name: Option<&str>,
+    guards: &[ProbeBool],
+    ctx: &mut ExtractCtx<'_, '_>,
+) {
+    let decision_id = ctx.catalog.next_decision_id();
+    let frag = render_expr_fragment(full_expr, ctx.qualify);
+    let make_check = |check: ArrayCheckKind| ProbeBool::ArrayCheck {
+        elem_type: elem_type.clone(),
+        values: values.to_vec(),
+        slot_name: slot_name.map(str::to_owned),
+        check,
+    };
+    ctx.catalog.push_sql(
+        &mut ctx.stage.probes,
+        (decision_id, SqlBranchKind::ArrayPredOutcome),
+        "empty_array",
+        frag.clone(),
+        format!("array predicate `{frag}` bound empty array"),
+        ProbeBool::guarded(guards, make_check(ArrayCheckKind::Empty)),
+    );
+    ctx.catalog.push_sql(
+        &mut ctx.stage.probes,
+        (decision_id, SqlBranchKind::ArrayPredOutcome),
+        "has_null",
+        frag.clone(),
+        format!("array predicate `{frag}` bound array containing NULL"),
+        ProbeBool::guarded(guards, make_check(ArrayCheckKind::HasNull)),
+    );
+    ctx.catalog.push_sql(
+        &mut ctx.stage.probes,
+        (decision_id, SqlBranchKind::ArrayPredOutcome),
+        "non_empty",
+        frag.clone(),
+        format!("array predicate `{frag}` bound non-empty non-NULL array"),
+        ProbeBool::guarded(guards, make_check(ArrayCheckKind::NonEmptyNoNull)),
+    );
+}
+
+fn extract_strict_not_in_branches(
+    full_expr: &Expr,
+    list: &[Expr],
+    guards: &[ProbeBool],
+    ctx: &mut ExtractCtx<'_, '_>,
+) {
+    let decision_id = ctx.catalog.next_decision_id();
+    let frag = render_expr_fragment(full_expr, ctx.qualify);
+    if list.is_empty() {
+        ctx.catalog.push_sql(
+            &mut ctx.stage.probes,
+            (decision_id, SqlBranchKind::ArrayPredOutcome),
+            "empty_array",
+            frag.clone(),
+            format!("`{frag}` has empty list"),
+            ProbeBool::guarded(guards, ProbeBool::True),
+        );
+        ctx.catalog.push_sql(
+            &mut ctx.stage.probes,
+            (decision_id, SqlBranchKind::ArrayPredOutcome),
+            "non_empty",
+            frag.clone(),
+            format!("`{frag}` has non-empty list"),
+            ProbeBool::guarded(guards, ProbeBool::Not(Box::new(ProbeBool::True))),
+        );
+        return;
+    }
+    let has_null = ProbeBool::Or(list.iter().map(|e| ProbeBool::IsNull(e.clone())).collect());
+    let no_null = ProbeBool::And(
+        list.iter()
+            .map(|e| ProbeBool::IsNotNull(e.clone()))
+            .collect(),
+    );
+    ctx.catalog.push_sql(
+        &mut ctx.stage.probes,
+        (decision_id, SqlBranchKind::ArrayPredOutcome),
+        "has_null",
+        frag.clone(),
+        format!("`{frag}` list contains NULL"),
+        ProbeBool::guarded(guards, has_null),
+    );
+    ctx.catalog.push_sql(
+        &mut ctx.stage.probes,
+        (decision_id, SqlBranchKind::ArrayPredOutcome),
+        "non_empty",
+        frag.clone(),
+        format!("`{frag}` list has no NULLs"),
+        ProbeBool::guarded(guards, no_null),
+    );
 }
 
 pub(crate) fn is_aggregate_func_in_schema(

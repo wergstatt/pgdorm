@@ -31,6 +31,10 @@ pub enum SqlBranchKind {
     IncludeChildren,
     SeekCursor,
     OptimisticLock,
+    GreatestLeastArg,
+    LimitOffset,
+    DistinctOutcome,
+    ArrayPredOutcome,
 }
 
 impl SqlBranchKind {
@@ -56,6 +60,10 @@ impl SqlBranchKind {
             Self::IncludeChildren => "include_children",
             Self::SeekCursor => "seek_cursor",
             Self::OptimisticLock => "optimistic_lock",
+            Self::GreatestLeastArg => "greatest_least_arg",
+            Self::LimitOffset => "limit_offset",
+            Self::DistinctOutcome => "distinct_outcome",
+            Self::ArrayPredOutcome => "array_pred_outcome",
         }
     }
 }
