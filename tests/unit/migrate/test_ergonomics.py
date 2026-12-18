@@ -150,12 +150,23 @@ def test_rename_overrides_reorders_dependents_and_ranks_type_hints() -> None:
         ),
     )
     assert apply_rename_overrides(ops) == ops
-    # Non-matching rename returns unchanged tuple without failing
-    assert apply_rename_overrides(ops, renames=("region.nope=other",)) == ops
+    # Unmatched --rename / --rename-table overrides fail fast listing all unmatched flags
+    with pytest.raises(
+        ValueError,
+        match=(
+            r"matched no Drop/Add pair.*--rename 'region\.nope=other'"
+            r".*--rename-table 'nope=other'"
+        ),
+    ):
+        apply_rename_overrides(
+            ops,
+            renames=("region.nope=other",),
+            rename_tables=("nope=other",),
+        )
 
-    # Type-aware hints: exact match (rank 0) precedes compatible family (rank 1);
-    # incompatible boolean -> uuid is filtered out!
+    # Type-aware column hints & Jaccard table-rename hints
     hints = format_rename_hints(ops, current=current)
+    assert "dormitory -> hostel (try: --rename-table dormitory=hostel)" in hints
     assert "region.phone -> region.phone_e164" in hints
     assert "region.rank_num -> region.rank_big" in hints
     assert "legacy_flag -> region.trace_id" not in hints
@@ -170,8 +181,8 @@ def test_rename_overrides_reorders_dependents_and_ranks_type_hints() -> None:
         ops,
         schema="app",
         current=current,
-        renames=("region.phone=phone_e164", "region.nope=other"),
-        rename_tables=("dormitory=hostel", "nope=other"),
+        renames=("region.phone=phone_e164",),
+        rename_tables=("dormitory=hostel",),
     )
     ren_col_pos = next(
         i
@@ -211,12 +222,152 @@ def test_rename_overrides_reorders_dependents_and_ranks_type_hints() -> None:
 
     for bad_renames, bad_tables in (
         (("badspec",), ()),
+        (("nocol=new",), ()),
         ((".old=new",), ()),
+        (("core.region.=new",), ()),
+        (("core..old=new",), ()),
+        (("a.b.c.old=new",), ()),
+        (("region.old=a.b",), ()),
         ((), ("badspec",)),
         ((), ("=new",)),
+        ((), ("core.=new",)),
+        ((), ("a.b.c=new",)),
+        ((), ("core.old=other.new",)),
     ):
         with pytest.raises(ValueError, match="Invalid --rename"):
             apply_rename_overrides(ops, renames=bad_renames, rename_tables=bad_tables)
+
+
+def test_multischema_rename_overrides_and_table_rename_hints() -> None:
+    current = pgm.SchemaSnapshot(
+        schema="core",
+        schemas=("core", "ops"),
+        tables={
+            "core.region": pgm.TableSnapshot(
+                name="region",
+                schema="core",
+                columns=(
+                    pgm.ColumnSnapshot(name="region_id", pg_type="bigint", primary_key=True),
+                    pgm.ColumnSnapshot(name="phone", pg_type="text"),
+                ),
+            ),
+            "ops.room": pgm.TableSnapshot(
+                name="room",
+                schema="ops",
+                columns=(
+                    pgm.ColumnSnapshot(name="room_id", pg_type="bigint", primary_key=True),
+                    pgm.ColumnSnapshot(name="number", pg_type="text"),
+                    pgm.ColumnSnapshot(name="floor", pg_type="integer"),
+                ),
+            ),
+            "ops.pk_only": pgm.TableSnapshot(
+                name="pk_only",
+                schema="ops",
+                columns=(
+                    pgm.ColumnSnapshot(name="pk_only_id", pg_type="bigint", primary_key=True),
+                ),
+            ),
+            "ops.low_overlap": pgm.TableSnapshot(
+                name="low_overlap",
+                schema="ops",
+                columns=(
+                    pgm.ColumnSnapshot(name="low_overlap_id", pg_type="bigint", primary_key=True),
+                    pgm.ColumnSnapshot(name="a", pg_type="text"),
+                    pgm.ColumnSnapshot(name="b", pg_type="text"),
+                ),
+            ),
+        },
+    )
+    ops: tuple[pgm.MigrationOp, ...] = (
+        pgm.DropColumn(table="core.region", column="phone"),
+        pgm.AddColumn(
+            table="core.region",
+            column=pgm.ColumnSnapshot(name="phone_e164", pg_type="text"),
+        ),
+        pgm.DropTable(table="room", schema="ops"),
+        pgm.CreateTable(
+            table=pgm.TableSnapshot(
+                name="suite",
+                schema="ops",
+                columns=(
+                    pgm.ColumnSnapshot(name="suite_id", pg_type="bigint", primary_key=True),
+                    pgm.ColumnSnapshot(name="number", pg_type="text"),
+                    pgm.ColumnSnapshot(name="floor", pg_type="integer"),
+                    pgm.ColumnSnapshot(name="balcony", pg_type="boolean"),
+                ),
+            )
+        ),
+        pgm.CreateTable(
+            table=pgm.TableSnapshot(
+                name="room_clone",
+                schema="core",
+                columns=(
+                    pgm.ColumnSnapshot(name="room_clone_id", pg_type="bigint", primary_key=True),
+                    pgm.ColumnSnapshot(name="number", pg_type="text"),
+                    pgm.ColumnSnapshot(name="floor", pg_type="integer"),
+                ),
+            )
+        ),
+        pgm.DropTable(table="pk_only", schema="ops"),
+        pgm.CreateTable(
+            table=pgm.TableSnapshot(
+                name="pk_only_new",
+                schema="ops",
+                columns=(
+                    pgm.ColumnSnapshot(name="pk_only_new_id", pg_type="bigint", primary_key=True),
+                ),
+            )
+        ),
+        pgm.DropTable(table="low_overlap", schema="ops"),
+        pgm.CreateTable(
+            table=pgm.TableSnapshot(
+                name="unrelated",
+                schema="ops",
+                columns=(
+                    pgm.ColumnSnapshot(name="unrelated_id", pg_type="bigint", primary_key=True),
+                    pgm.ColumnSnapshot(name="a", pg_type="text"),
+                    pgm.ColumnSnapshot(name="c", pg_type="text"),
+                    pgm.ColumnSnapshot(name="d", pg_type="text"),
+                ),
+            )
+        ),
+        pgm.DropTable(table="ghost", schema="ops"),
+    )
+
+    hints = format_rename_hints(ops, current=current)
+    assert "ops.room -> ops.suite (try: --rename-table ops.room=ops.suite)" in hints
+    # Cross-schema table pair, PK-only pair, and <50% overlap pair are excluded
+    assert "room_clone" not in hints
+    assert "pk_only" not in hints
+    assert "low_overlap" not in hints
+
+    # Inherit schema on RHS (`ops.room=suite`) and schema-qualified column (`core.region.phone=...`)
+    rewritten_inherit = apply_rename_overrides(
+        ops,
+        schema="core",
+        current=current,
+        renames=("core.region.phone=phone_e164",),
+        rename_tables=("ops.room=suite",),
+    )
+    ren_col = next(op for op in rewritten_inherit if isinstance(op, pgm.RenameColumn))
+    assert (ren_col.schema, ren_col.table, ren_col.old_name, ren_col.new_name) == (
+        "core",
+        "region",
+        "phone",
+        "phone_e164",
+    )
+    ren_tbl = next(op for op in rewritten_inherit if isinstance(op, pgm.RenameTable))
+    assert (ren_tbl.schema, ren_tbl.old_name, ren_tbl.new_name) == ("ops", "room", "suite")
+
+    # Explicit matching schema on RHS (`ops.room=ops.suite`) also preserves schema
+    rewritten_explicit = apply_rename_overrides(
+        ops,
+        schema="core",
+        current=current,
+        rename_tables=("ops.room=ops.suite",),
+    )
+    ren_tbl2 = next(op for op in rewritten_explicit if isinstance(op, pgm.RenameTable))
+    assert (ren_tbl2.schema, ren_tbl2.old_name, ren_tbl2.new_name) == ("ops", "room", "suite")
 
 
 @pytest.mark.parametrize(

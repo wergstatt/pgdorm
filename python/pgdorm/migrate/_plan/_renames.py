@@ -1,9 +1,9 @@
-"""Rename override substitution and type-compatibility hint ranking for migration plans."""
+"""Rename override substitution and type/column-overlap hint ranking for migration plans."""
 
 from collections.abc import Callable, Sequence
 
-from pgdorm.migrate._catalog import SchemaSnapshot
-from pgdorm.migrate._plan._op_base import resolve_table_key
+from pgdorm.migrate._catalog import SchemaSnapshot, TableSnapshot, normalize_pg_type
+from pgdorm.migrate._plan._op_base import resolve_table_key, split_table
 from pgdorm.migrate._plan._ops import (
     AddColumn,
     CreateTable,
@@ -34,12 +34,38 @@ def _split_rename(spec: str, *, flag: str, expected: str) -> tuple[str, str]:
     return lhs, rhs
 
 
-def _parse_col_rename(spec: str) -> tuple[str, str, str]:
+def _validate_table_ref(raw: str, *, flag: str, spec: str, expected: str) -> None:
+    if raw.count(".") > 1 or any(not seg for seg in raw.split(".")):
+        raise ValueError(f"Invalid {flag} {spec!r}: expected {expected!r}")
+
+
+def _parse_col_rename(spec: str, default_schema: str) -> tuple[str, str, str, str, bool]:
     lhs, new_col = _split_rename(spec, flag="--rename", expected="table.old_col=new_col")
-    table, dot, old_col = lhs.partition(".")
-    if not dot or not table or not old_col:
+    if "." not in lhs or "." in new_col:
         raise ValueError(f"Invalid --rename {spec!r}: expected 'table.old_col=new_col'")
-    return table, old_col, new_col
+    raw_table, old_col = lhs.rsplit(".", 1)
+    if not old_col:
+        raise ValueError(f"Invalid --rename {spec!r}: expected 'table.old_col=new_col'")
+    _validate_table_ref(raw_table, flag="--rename", spec=spec, expected="table.old_col=new_col")
+    eff_schema, bare_table = split_table(raw_table, default_schema)
+    return eff_schema, bare_table, old_col, new_col, "." in raw_table
+
+
+def _parse_table_rename(spec: str, default_schema: str) -> tuple[str, str, str, bool]:
+    raw_old, raw_new = _split_rename(spec, flag="--rename-table", expected="old_table=new_table")
+    _validate_table_ref(raw_old, flag="--rename-table", spec=spec, expected="old_table=new_table")
+    _validate_table_ref(raw_new, flag="--rename-table", spec=spec, expected="old_table=new_table")
+    old_sch, old_bare = split_table(raw_old, default_schema)
+    if "." in raw_new:
+        new_sch, new_bare = split_table(raw_new, default_schema)
+        if new_sch != old_sch:
+            raise ValueError(
+                f"Invalid --rename-table {spec!r}: cross-schema rename "
+                f"{old_sch!r} -> {new_sch!r} is not supported"
+            )
+    else:
+        new_bare = raw_new
+    return old_sch, old_bare, new_bare, ("." in raw_old or "." in raw_new)
 
 
 def _replace_pair(
@@ -55,6 +81,58 @@ def _replace_pair(
     return [op for i, op in enumerate(ops) if i not in {drop_idx, add_idx}] + [replacement], True
 
 
+def _apply_col_renames(
+    result: list[MigrationOp],
+    col_specs: Sequence[tuple[str, str, str, str, str, bool]],
+    schema: str,
+    unmatched: list[str],
+) -> list[MigrationOp]:
+    for raw_spec, eff_sch, bare, old_col, new_col, explicit_sch in col_specs:
+        op_schema = eff_sch if (explicit_sch or eff_sch != schema) else None
+        result, hit = _replace_pair(
+            result,
+            lambda op, s=eff_sch, t=bare, c=old_col: (
+                isinstance(op, DropColumn)
+                and split_table(op._table_str(), schema) == (s, t)
+                and op._col_str() == c
+            ),
+            lambda op, s=eff_sch, t=bare, c=new_col: (
+                isinstance(op, AddColumn)
+                and split_table(op._table_str(), schema) == (s, t)
+                and op.column.name == c
+            ),
+            RenameColumn(table=bare, old_name=old_col, new_name=new_col, schema=op_schema),
+        )
+        if not hit:
+            unmatched.append(f"--rename {raw_spec!r}")
+    return result
+
+
+def _apply_table_renames(
+    result: list[MigrationOp],
+    tbl_specs: Sequence[tuple[str, str, str, str, bool]],
+    schema: str,
+    unmatched: list[str],
+) -> list[MigrationOp]:
+    for raw_spec, eff_sch, old_bare, new_bare, explicit_sch in tbl_specs:
+        op_schema = eff_sch if (explicit_sch or eff_sch != schema) else None
+        result, hit = _replace_pair(
+            result,
+            lambda op, s=eff_sch, t=old_bare: (
+                isinstance(op, DropTable)
+                and split_table(op._table_str(), schema, op.schema) == (s, t)
+            ),
+            lambda op, s=eff_sch, t=new_bare: (
+                isinstance(op, CreateTable)
+                and split_table(op.table.name, schema, op.table.schema) == (s, t)
+            ),
+            RenameTable(old_name=old_bare, new_name=new_bare, schema=op_schema),
+        )
+        if not hit:
+            unmatched.append(f"--rename-table {raw_spec!r}")
+    return result
+
+
 def apply_rename_overrides(
     ops: Sequence[MigrationOp],
     *,
@@ -67,35 +145,15 @@ def apply_rename_overrides(
     if not renames and not rename_tables:
         return tuple(ops)
 
-    col_specs = [_parse_col_rename(r) for r in renames]
-    tbl_specs = [
-        _split_rename(r, flag="--rename-table", expected="old_table=new_table")
-        for r in rename_tables
-    ]
-    result = list(ops)
-    changed = False
-    for table, old_col, new_col in col_specs:
-        result, hit = _replace_pair(
-            result,
-            lambda op, t=table, c=old_col: (
-                isinstance(op, DropColumn) and op.table == t and op.column == c
-            ),
-            lambda op, t=table, c=new_col: (
-                isinstance(op, AddColumn) and op.table == t and op.column.name == c
-            ),
-            RenameColumn(table=table, old_name=old_col, new_name=new_col),
+    col_specs = [(r, *_parse_col_rename(r, schema)) for r in renames]
+    tbl_specs = [(r, *_parse_table_rename(r, schema)) for r in rename_tables]
+    unmatched: list[str] = []
+    result = _apply_col_renames(list(ops), col_specs, schema, unmatched)
+    result = _apply_table_renames(result, tbl_specs, schema, unmatched)
+    if unmatched:
+        raise ValueError(
+            f"Rename override(s) matched no Drop/Add pair in plan: {', '.join(unmatched)}"
         )
-        changed = changed or hit
-    for old_t, new_t in tbl_specs:
-        result, hit = _replace_pair(
-            result,
-            lambda op, t=old_t: isinstance(op, DropTable) and op.table == t,
-            lambda op, t=new_t: isinstance(op, CreateTable) and op.table.name == t,
-            RenameTable(old_name=old_t, new_name=new_t),
-        )
-        changed = changed or hit
-    if not changed:
-        return tuple(result)
     return tuple(order_ops_by_dependencies(result, schema=schema, current=current))
 
 
@@ -111,7 +169,7 @@ def _type_compat_rank(old_type: str | None, new_type: str) -> int | None:
     return None
 
 
-def _collect_table_rename_hints(
+def _collect_col_rename_hints(
     table: str,
     old_cols: Sequence[str],
     new_cols: Sequence[tuple[str, str]],
@@ -128,10 +186,84 @@ def _collect_table_rename_hints(
     return out
 
 
+def _table_col_signatures(tbl: TableSnapshot) -> frozenset[tuple[str, str]]:
+    pk_name = f"{tbl.name}_id"
+    return frozenset(
+        (c.name, normalize_pg_type(c.pg_type))
+        for c in tbl.columns
+        if not (c.primary_key and c.name == pk_name)
+    )
+
+
+def _jaccard_overlap(
+    old_sigs: frozenset[tuple[str, str]], new_sigs: frozenset[tuple[str, str]]
+) -> float | None:
+    union = old_sigs | new_sigs
+    if not union:
+        return None
+    inter = old_sigs & new_sigs
+    return len(inter) / len(union) if len(inter) * 2 >= len(union) else None
+
+
+def _display_table(sch: str, bare: str, default_schema: str) -> str:
+    return f"{sch}.{bare}" if sch != default_schema else bare
+
+
+def _table_hints_for_dropped(
+    old_sch: str,
+    old_bare: str,
+    old_sigs: frozenset[tuple[str, str]],
+    created: Sequence[tuple[str, str, TableSnapshot]],
+    default_schema: str,
+) -> list[tuple[float, str, str]]:
+    out: list[tuple[float, str, str]] = []
+    for new_sch, new_bare, new_tbl in created:
+        if new_sch != old_sch:
+            continue
+        if (score := _jaccard_overlap(old_sigs, _table_col_signatures(new_tbl))) is not None:
+            out.append(
+                (
+                    -score,
+                    _display_table(old_sch, old_bare, default_schema),
+                    _display_table(new_sch, new_bare, default_schema),
+                )
+            )
+    return out
+
+
+def _collect_table_rename_pair_hints(
+    ops: Sequence[MigrationOp], current: SchemaSnapshot | None
+) -> list[tuple[float, str, str]]:
+    if current is None:
+        return []
+    default_schema = current.schema
+    dropped = [
+        split_table(op._table_str(), default_schema, op.schema)
+        for op in ops
+        if isinstance(op, DropTable)
+    ]
+    created = [
+        (*split_table(op.table.name, default_schema, op.table.schema), op.table)
+        for op in ops
+        if isinstance(op, CreateTable)
+    ]
+    matches: list[tuple[float, str, str]] = []
+    for old_sch, old_bare in dropped:
+        cur_tbl = current.tables.get(resolve_table_key(current, f"{old_sch}.{old_bare}", old_sch))
+        if cur_tbl is not None:
+            matches.extend(
+                _table_hints_for_dropped(
+                    old_sch, old_bare, _table_col_signatures(cur_tbl), created, default_schema
+                )
+            )
+    matches.sort()
+    return matches
+
+
 def format_rename_hints(
     ops: Sequence[MigrationOp], *, current: SchemaSnapshot | None = None
 ) -> str:
-    """Format actionable `--rename` hints ranked by column type compatibility."""
+    """Format actionable `--rename` and `--rename-table` hints for Drop+Add pairs."""
     dropped: dict[str, list[str]] = {}
     added: dict[str, list[tuple[str, str]]] = {}
     for op in ops:
@@ -139,12 +271,17 @@ def format_rename_hints(
             dropped.setdefault(op._table_str(), []).append(op._col_str())
         elif isinstance(op, AddColumn):
             added.setdefault(op._table_str(), []).append((op.column.name, op.column.pg_type))
-    ranked: list[tuple[int, str, str, str]] = []
+    col_ranked: list[tuple[int, str, str, str]] = []
     for table, old_cols in sorted(dropped.items()):
-        ranked.extend(_collect_table_rename_hints(table, old_cols, added.get(table, ()), current))
-    if not ranked:
+        col_ranked.extend(_collect_col_rename_hints(table, old_cols, added.get(table, ()), current))
+    tbl_ranked = _collect_table_rename_pair_hints(ops, current)
+    if not col_ranked and not tbl_ranked:
         return ""
-    ranked.sort()
-    lines = ["", "Potential renames detected (pass --rename to preserve data):"]
-    lines.extend(f"  - {t}.{o} -> {t}.{n} (try: --rename {t}.{o}={n})" for _, t, o, n in ranked)
+    col_ranked.sort()
+    lines = ["", "Potential renames detected (pass --rename / --rename-table to preserve data):"]
+    lines.extend(
+        f"  - {old_d} -> {new_d} (try: --rename-table {old_d}={new_d})"
+        for _, old_d, new_d in tbl_ranked
+    )
+    lines.extend(f"  - {t}.{o} -> {t}.{n} (try: --rename {t}.{o}={n})" for _, t, o, n in col_ranked)
     return "\n".join(lines)
