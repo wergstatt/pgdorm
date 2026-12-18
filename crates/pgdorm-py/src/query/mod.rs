@@ -23,8 +23,9 @@ use joins::{
 use pgdorm_compiler::{
     compile_create_table, compile_ddl, compile_delete, compile_insert, compile_insert_from_select,
     compile_select, compile_type_table_prune, compile_type_table_seed, compile_update,
-    query_referenced_functions, wrap_server_json, CompiledQuery, DdlStmt, DeleteStmt, DmlOrigin,
-    InsertFromSelectStmt, InsertStmt, QueryAst, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
+    query_referenced_functions, query_unknown_func_names, wrap_server_json, CompiledQuery, DdlStmt,
+    DeleteStmt, DmlOrigin, InsertFromSelectStmt, InsertStmt, QueryAst, SelectColumn, SelectItem,
+    SelectStmt, UpdateStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -109,6 +110,12 @@ impl PyCompiledQuery {
         self.ast
             .as_deref()
             .map_or_else(Vec::new, query_referenced_functions)
+    }
+
+    fn unknown_func_names(&self) -> Vec<String> {
+        self.ast
+            .as_deref()
+            .map_or_else(Vec::new, query_unknown_func_names)
     }
 
     #[staticmethod]
@@ -412,18 +419,21 @@ impl PyCompiledQuery {
         }
     }
 
-    fn attach_coverage_probe(&self, schema: PyCoverageSchemaSpec) -> (Self, PyCoverageProbe) {
+    fn attach_coverage_probe(
+        &self,
+        schema: PyCoverageSchemaSpec,
+    ) -> PyResult<(Self, PyCoverageProbe)> {
         let (attached, py_probe) =
-            PyCoverageProbe::from_compiled(self.ast.as_deref(), &self.inner, schema);
+            PyCoverageProbe::from_compiled(self.ast.as_deref(), &self.inner, schema)?;
         let cloned = Self {
             inner: self.inner.clone(),
             ast: self.ast.clone(),
             probe: attached,
         };
-        (cloned, py_probe)
+        Ok((cloned, py_probe))
     }
 
-    fn inspect_coverage(&self, schema: PyCoverageSchemaSpec) -> PyCoverageProbe {
+    fn inspect_coverage(&self, schema: PyCoverageSchemaSpec) -> PyResult<PyCoverageProbe> {
         PyCoverageProbe::inspect_compiled(self.ast.as_deref(), &self.inner, schema)
     }
 

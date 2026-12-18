@@ -3,6 +3,9 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use crate::coverage::builtins::{
+    is_deceptive_stable_builtin, is_session_mutating_builtin, BuiltinKind,
+};
 use crate::writer::CompiledQuery;
 
 /// Structural SQL branch kinds (1-to-1 with `pgdorm.enums.SqlBranchKind`).
@@ -169,13 +172,17 @@ impl fmt::Display for ProbeSkipReason {
     }
 }
 
-/// Schema-level nullability and range-column metadata supplied by Python.
+/// Schema-level nullability, range-column, dynamic safe-function, and profile metadata supplied by Python.
 #[derive(Debug, Clone, Default)]
 pub struct SchemaNullability {
     /// Table name (or `schema.table`) -> ordered non-null column names (PK listed first).
     pub not_null_cols: HashMap<String, Vec<String>>,
     /// Table name (or `schema.table`) -> range-typed column names (`*range`).
     pub range_cols: HashMap<String, Vec<String>>,
+    /// Dynamically discovered safe extension/user functions (`lowercased_name` -> `BuiltinKind`).
+    pub safe_functions: HashMap<String, BuiltinKind>,
+    /// Opt-in strict coverage profile (INNER JOIN, LIMIT/OFFSET, DISTINCT, array-predicate checks).
+    pub strict: bool,
 }
 
 impl SchemaNullability {
@@ -183,6 +190,8 @@ impl SchemaNullability {
         Self {
             not_null_cols: not_null_cols.into_iter().collect(),
             range_cols: HashMap::new(),
+            safe_functions: HashMap::new(),
+            strict: false,
         }
     }
 
@@ -194,6 +203,43 @@ impl SchemaNullability {
             self.range_cols.insert(tbl, cols);
         }
         self
+    }
+
+    pub fn with_safe_functions(
+        mut self,
+        safe_functions: impl IntoIterator<Item = (String, BuiltinKind)>,
+    ) -> Self {
+        for (name, kind) in safe_functions {
+            let lower = name.to_ascii_lowercase();
+            if !is_deceptive_stable_builtin(&lower) && !is_session_mutating_builtin(&lower) {
+                self.safe_functions.insert(lower, kind);
+            }
+        }
+        self
+    }
+
+    pub fn with_strict(mut self, strict: bool) -> Self {
+        self.strict = strict;
+        self
+    }
+
+    /// Look up a dynamically registered safe function (exact lowercased or schema-stripped name).
+    /// Always hard-blocks deceptive-stable and session-mutating built-ins.
+    pub fn lookup_safe_function(&self, raw_name: &str) -> Option<BuiltinKind> {
+        if is_deceptive_stable_builtin(raw_name) || is_session_mutating_builtin(raw_name) {
+            return None;
+        }
+        let lower = raw_name.to_ascii_lowercase();
+        if let Some(&kind) = self.safe_functions.get(&lower) {
+            return Some(kind);
+        }
+        let base = lower.rsplit('.').next().unwrap_or(&lower);
+        if base != lower {
+            if let Some(&kind) = self.safe_functions.get(base) {
+                return Some(kind);
+            }
+        }
+        None
     }
 
     pub fn is_col_range(&self, schema: Option<&str>, table: &str, col: &str) -> bool {

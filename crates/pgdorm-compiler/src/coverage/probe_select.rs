@@ -10,7 +10,7 @@ use crate::compose::{
     write_query_ast, CteDef, CteMaterialized, QueryAst, SearchOrder, SetOpKind, SetOpStmt, WithStmt,
 };
 use crate::coverage::extract::{
-    expr_contains_aggregate, expr_contains_window, extract_agg_inner_branches,
+    expr_contains_aggregate_in_schema, expr_contains_window, extract_agg_inner_branches,
     extract_clause_branches, extract_expr_branches, extract_pred_tree, is_ast_correlated,
     strip_correlation_guards, write_probe_bool, BranchCatalog, CorrelatedSubquery, ExtractCtx,
     ProbeBool, StageProbes,
@@ -46,18 +46,21 @@ pub(crate) enum ProbeStage {
         probes: Vec<(usize, ProbeBool)>,
         laterals: Vec<CorrelatedLateral>,
         qualify: bool,
+        ungrouped_agg: bool,
     },
     WindowQualify {
         stmt: SelectStmt,
         probes: Vec<(usize, ProbeBool)>,
         laterals: Vec<CorrelatedLateral>,
         qualify: bool,
+        ungrouped_agg: bool,
     },
     BoundedProj {
         stmt: SelectStmt,
         probes: Vec<(usize, ProbeBool)>,
         laterals: Vec<CorrelatedLateral>,
         qualify: bool,
+        ungrouped_agg: bool,
     },
     DirectBools {
         probes: Vec<(usize, ProbeBool)>,
@@ -322,7 +325,7 @@ pub(crate) fn collect_select_probe_with_outer(
     let mut s5 = StageProbes::default();
     let mut s6 = StageProbes::default();
     let post_env = env.with_grouping_nulls(&stmt.group_by);
-    let has_grouping = select_has_grouping(stmt);
+    let has_grouping = select_has_grouping(stmt, schema);
     let needs_s6 = select_needs_bounded_stage6(stmt, has_grouping);
 
     for gb in &stmt.group_by {
@@ -429,7 +432,7 @@ fn collect_post_group_clauses(
     let (env, post_env) = envs;
     let (qualify, has_grouping) = flags;
     if let Some(having) = &stmt.having {
-        if expr_contains_aggregate(having) {
+        if expr_contains_aggregate_in_schema(having, Some(env.schema)) {
             let mut fctx = ExtractCtx {
                 env,
                 qualify,
@@ -478,7 +481,7 @@ fn extract_pre_limit_expr(
     let (env, post_env) = envs;
     let (qualify, has_grouping) = flags;
     let (flat, s5) = slots;
-    if expr_contains_aggregate(expr) {
+    if expr_contains_aggregate_in_schema(expr, Some(env.schema)) {
         let mut fctx = ExtractCtx {
             env,
             qualify,
@@ -488,7 +491,10 @@ fn extract_pre_limit_expr(
         };
         extract_agg_inner_branches(expr, where_guard, &mut fctx);
     }
-    if has_grouping || expr_contains_aggregate(expr) || expr_contains_window(expr) {
+    if has_grouping
+        || expr_contains_aggregate_in_schema(expr, Some(env.schema))
+        || expr_contains_window(expr)
+    {
         let mut ctx = ExtractCtx {
             env: post_env,
             qualify,
@@ -883,11 +889,11 @@ fn join_extra_guards(cond: &JoinCondition) -> Vec<ProbeBool> {
     }
 }
 
-fn select_has_grouping(stmt: &SelectStmt) -> bool {
+fn select_has_grouping(stmt: &SelectStmt, schema: &SchemaNullability) -> bool {
     !stmt.group_by.is_empty()
         || stmt.having.is_some()
         || stmt.items.iter().any(|it| match it {
-            SelectItem::Expr { expr, .. } => expr_contains_aggregate(expr),
+            SelectItem::Expr { expr, .. } => expr_contains_aggregate_in_schema(expr, Some(schema)),
             _ => false,
         })
 }
@@ -930,7 +936,7 @@ fn collect_select_items_probes(
                 }
             }
             SelectItem::Expr { expr, .. } => {
-                let has_agg = expr_contains_aggregate(expr);
+                let has_agg = expr_contains_aggregate_in_schema(expr, Some(env.schema));
                 if has_agg {
                     let mut fctx = ExtractCtx {
                         env,
@@ -1005,6 +1011,7 @@ fn push_select_stages(
             collect_select_probe(&sub, schema, catalog, plan);
         }
     }
+    let ungrouped_agg = stmt.group_by.is_empty() && select_has_grouping(stmt, schema);
     let s4_lats = compile_correlated_laterals(s4.correlated, post_env, schema, catalog, plan);
     if !s4.probes.is_empty() || !s4.gates.is_empty() || !s4_lats.is_empty() {
         let stage = ProbeStage::GroupedSelect {
@@ -1012,6 +1019,7 @@ fn push_select_stages(
             probes: s4.probes,
             laterals: s4_lats,
             qualify,
+            ungrouped_agg,
         };
         push(stage, s4.gates, s4.subqueries, plan);
     }
@@ -1022,6 +1030,7 @@ fn push_select_stages(
             probes: s5.probes,
             laterals: s5_lats,
             qualify,
+            ungrouped_agg,
         };
         push(stage, s5.gates, s5.subqueries, plan);
     }
@@ -1032,6 +1041,7 @@ fn push_select_stages(
             probes: s6.probes,
             laterals: s6_lats,
             qualify,
+            ungrouped_agg,
         };
         push(stage, s6.gates, s6.subqueries, plan);
     }
@@ -2105,11 +2115,12 @@ fn write_stage_body_impl(
             probes,
             laterals,
             qualify,
+            ungrouped_agg,
         } => write_grouped_stage(
             w,
             stmt,
             pick_stage_probes(probes_override, probes, laterals, gates),
-            *qualify,
+            (*qualify, *ungrouped_agg),
             mode,
         ),
         ProbeStage::WindowQualify {
@@ -2117,11 +2128,12 @@ fn write_stage_body_impl(
             probes,
             laterals,
             qualify,
+            ungrouped_agg,
         } => write_window_stage(
             w,
             stmt,
             pick_stage_probes(probes_override, probes, laterals, gates),
-            *qualify,
+            (*qualify, *ungrouped_agg),
             mode,
         ),
         ProbeStage::BoundedProj {
@@ -2129,11 +2141,12 @@ fn write_stage_body_impl(
             probes,
             laterals,
             qualify,
+            ungrouped_agg,
         } => write_bounded_stage(
             w,
             stmt,
             pick_stage_probes(probes_override, probes, laterals, gates),
-            *qualify,
+            (*qualify, *ungrouped_agg),
             mode,
         ),
         ProbeStage::DirectBools { probes } => {
@@ -2660,17 +2673,14 @@ fn write_inner_probe_cols_aliased(
     }
 }
 
-fn needs_ungrouped_agg_anchor(stmt: &SelectStmt) -> bool {
-    stmt.group_by.is_empty() && select_has_grouping(stmt)
-}
-
 fn write_grouped_stage(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
     items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
-    qualify: bool,
+    flags: (bool, bool),
     mode: StageEmitMode,
 ) {
+    let (qualify, ungrouped_agg) = flags;
     let (probes, laterals, gates) = items;
     let prev_schema = w.replace_default_schema(stmt.schema.clone());
     write_outer_col_agg(w, probes.len(), laterals, gates.len(), mode);
@@ -2678,7 +2688,7 @@ fn write_grouped_stage(
         w.with_group_by_expr_cache(&stmt.group_by, |w| {
             w.push_str("SELECT ");
             write_inner_probe_cols_aliased(w, items, qualify);
-            if needs_ungrouped_agg_anchor(stmt) {
+            if ungrouped_agg {
                 w.push_str(", count(*) AS _cov_agg_anchor");
             }
             write_from_and_joins(w, stmt, false, &[]);
@@ -2697,9 +2707,10 @@ fn write_window_stage(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
     items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
-    qualify: bool,
+    flags: (bool, bool),
     mode: StageEmitMode,
 ) {
+    let (qualify, ungrouped_agg) = flags;
     let (probes, laterals, gates) = items;
     let prev_schema = w.replace_default_schema(stmt.schema.clone());
     write_outer_col_agg(w, probes.len(), laterals, gates.len(), mode);
@@ -2707,7 +2718,7 @@ fn write_window_stage(
         w.with_group_by_expr_cache(&stmt.group_by, |w| {
             w.push_str("SELECT ");
             write_inner_probe_cols_aliased(w, items, qualify);
-            if needs_ungrouped_agg_anchor(stmt) {
+            if ungrouped_agg {
                 w.push_str(", count(*) AS _cov_agg_anchor");
             }
             write_from_and_joins(w, stmt, false, &[]);
@@ -2730,14 +2741,14 @@ fn write_bounded_stage(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
     items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
-    qualify: bool,
+    flags: (bool, bool),
     mode: StageEmitMode,
 ) {
     let (probes, laterals, gates) = items;
     let prev_schema = w.replace_default_schema(stmt.schema.clone());
     write_outer_col_agg(w, probes.len(), laterals, gates.len(), mode);
     w.with_indented_parens(|w| {
-        write_bounded_select_inner(w, stmt, items, qualify);
+        write_bounded_select_inner(w, stmt, items, flags);
     });
     w.push_str(" AS _cov_b");
     w.default_schema = prev_schema;
@@ -2747,8 +2758,9 @@ fn write_bounded_select_inner(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
     items: (&[(usize, ProbeBool)], &[CorrelatedLateral], &[ProbeBool]),
-    qualify: bool,
+    flags: (bool, bool),
 ) {
+    let (qualify, ungrouped_agg) = flags;
     let distinct_on = match stmt.items.first() {
         Some(SelectItem::Distinct(on)) => Some(on.as_slice()),
         _ => None,
@@ -2773,7 +2785,7 @@ fn write_bounded_select_inner(
         if is_plain_distinct && has_bounds {
             write_distinct_order_items(w, &stmt.items, qualify);
         }
-        if needs_ungrouped_agg_anchor(stmt) {
+        if ungrouped_agg {
             w.push_str(", count(*) AS _cov_agg_anchor");
         }
         write_from_and_joins(w, stmt, false, &[]);

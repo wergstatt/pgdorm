@@ -35,11 +35,12 @@ pub use compose::{
     SearchOrder, SetOpKind, SetOpStmt, WithStmt,
 };
 pub use coverage::{
-    check_probe_safety, compile_coverage_probe, compile_coverage_probe_with_slots,
-    finalize_probe_hits, is_deceptive_stable_builtin, is_session_mutating_builtin, lookup_builtin,
-    BuiltinFuncMeta, BuiltinKind, BuiltinVolatility, CoverageProbe, NullabilityRule,
-    ProbeSkipReason, ProbeTiming, ResultDerivedRule, SchemaNullability, SqlBranchKind,
-    SqlBranchSpec, BUILTIN_FUNC_TABLE, DECEPTIVE_STABLE_BUILTINS, SESSION_MUTATING_BUILTINS,
+    check_probe_safety, check_probe_safety_with_schema, compile_coverage_probe,
+    compile_coverage_probe_with_slots, finalize_probe_hits, is_deceptive_stable_builtin,
+    is_session_mutating_builtin, lookup_builtin, BuiltinFuncMeta, BuiltinKind, BuiltinVolatility,
+    CoverageProbe, NullabilityRule, ProbeSkipReason, ProbeTiming, ResultDerivedRule,
+    SchemaNullability, SqlBranchKind, SqlBranchSpec, BUILTIN_FUNC_TABLE, DECEPTIVE_STABLE_BUILTINS,
+    SESSION_MUTATING_BUILTINS,
 };
 pub use ddl::compile_create_table;
 pub use ddl_expr::{
@@ -56,7 +57,9 @@ pub use emit::{
     wrap_server_json, TableLockMode,
 };
 pub use error::CompileError;
-pub use refs::{query_referenced_functions, referenced_columns, referenced_functions};
+pub use refs::{
+    query_referenced_functions, query_unknown_func_names, referenced_columns, referenced_functions,
+};
 pub use writer::CompiledQuery;
 
 #[cfg(test)]

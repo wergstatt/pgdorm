@@ -13,7 +13,9 @@ use crate::ast::{
 use crate::compose::{write_query_ast, CteDef, QueryAst, SetOpStmt, WithStmt};
 use crate::coverage::builtins::{lookup_builtin, BuiltinKind};
 use crate::coverage::nullability::{expr_can_be_null, NullabilityEnv};
-use crate::coverage::types::{ResultDerivedRule, SqlBranchKind, SqlBranchSpec};
+use crate::coverage::types::{
+    ResultDerivedRule, SchemaNullability, SqlBranchKind, SqlBranchSpec,
+};
 use crate::ddl::quote_ident;
 use crate::writer::SqlWriter;
 
@@ -859,7 +861,9 @@ pub(crate) fn extract_agg_inner_branches(
     ctx: &mut ExtractCtx<'_, '_>,
 ) {
     match expr {
-        Expr::Func(f) if is_aggregate_func(f) => extract_func_branches(f, where_guard, ctx),
+        Expr::Func(f) if is_aggregate_func_in_schema(f, Some(ctx.env.schema)) => {
+            extract_func_branches(f, where_guard, ctx)
+        }
         Expr::Func(f) => {
             for arg in &f.args {
                 extract_agg_inner_branches(arg, where_guard, ctx);
@@ -982,7 +986,7 @@ fn extract_case_branches(
 }
 
 fn extract_func_branches(func: &FuncExpr, guards: &[ProbeBool], ctx: &mut ExtractCtx<'_, '_>) {
-    if ctx.skip_agg_internals && is_aggregate_func(func) {
+    if ctx.skip_agg_internals && is_aggregate_func_in_schema(func, Some(ctx.env.schema)) {
         return;
     }
     let lower = func.name.as_str().to_ascii_lowercase();
@@ -1083,26 +1087,43 @@ fn extract_coalesce_branches(args: &[Expr], guards: &[ProbeBool], ctx: &mut Extr
     }
 }
 
-pub(crate) fn is_aggregate_func(f: &FuncExpr) -> bool {
+pub(crate) fn is_aggregate_func_in_schema(
+    f: &FuncExpr,
+    schema: Option<&SchemaNullability>,
+) -> bool {
     f.over.is_none()
         && (f.filter.is_some()
             || !f.within_group.is_empty()
-            || is_aggregate_func_name(f.name.as_str()))
+            || is_aggregate_func_name(f.name.as_str(), schema))
 }
 
 /// Returns `true` if `expr` contains any SQL aggregate function (without an `OVER` window).
 pub fn expr_contains_aggregate(expr: &Expr) -> bool {
+    expr_contains_aggregate_in_schema(expr, None)
+}
+
+/// Returns `true` if `expr` contains any built-in or dynamically registered aggregate function.
+pub(crate) fn expr_contains_aggregate_in_schema(
+    expr: &Expr,
+    schema: Option<&SchemaNullability>,
+) -> bool {
     match expr {
-        Expr::Func(f) => is_aggregate_func(f) || f.args.iter().any(expr_contains_aggregate),
+        Expr::Func(f) => {
+            is_aggregate_func_in_schema(f, schema)
+                || f.args
+                    .iter()
+                    .any(|a| expr_contains_aggregate_in_schema(a, schema))
+        }
         Expr::Binary { left, right, .. } => {
-            expr_contains_aggregate(left) || expr_contains_aggregate(right)
+            expr_contains_aggregate_in_schema(left, schema)
+                || expr_contains_aggregate_in_schema(right, schema)
         }
         Expr::Between {
             expr, low, high, ..
         } => {
-            expr_contains_aggregate(expr)
-                || expr_contains_aggregate(low)
-                || expr_contains_aggregate(high)
+            expr_contains_aggregate_in_schema(expr, schema)
+                || expr_contains_aggregate_in_schema(low, schema)
+                || expr_contains_aggregate_in_schema(high, schema)
         }
         Expr::LikeEscape {
             expr,
@@ -1110,21 +1131,27 @@ pub fn expr_contains_aggregate(expr: &Expr) -> bool {
             escape,
             ..
         } => {
-            expr_contains_aggregate(expr)
-                || expr_contains_aggregate(pattern)
-                || expr_contains_aggregate(escape)
+            expr_contains_aggregate_in_schema(expr, schema)
+                || expr_contains_aggregate_in_schema(pattern, schema)
+                || expr_contains_aggregate_in_schema(escape, schema)
         }
         Expr::Case { whens, else_expr } => {
-            whens
-                .iter()
-                .any(|(c, r)| expr_contains_aggregate(c) || expr_contains_aggregate(r))
-                || else_expr.as_deref().is_some_and(expr_contains_aggregate)
+            whens.iter().any(|(c, r)| {
+                expr_contains_aggregate_in_schema(c, schema)
+                    || expr_contains_aggregate_in_schema(r, schema)
+            }) || else_expr
+                .as_deref()
+                .is_some_and(|e| expr_contains_aggregate_in_schema(e, schema))
         }
         Expr::AtTimeZone { expr, tz } => {
-            expr_contains_aggregate(expr) || expr_contains_aggregate(tz)
+            expr_contains_aggregate_in_schema(expr, schema)
+                || expr_contains_aggregate_in_schema(tz, schema)
         }
         Expr::InList { expr, list, .. } => {
-            expr_contains_aggregate(expr) || list.iter().any(expr_contains_aggregate)
+            expr_contains_aggregate_in_schema(expr, schema)
+                || list
+                    .iter()
+                    .any(|e| expr_contains_aggregate_in_schema(e, schema))
         }
         Expr::EqAny { expr, .. }
         | Expr::EqAnySlot { expr, .. }
@@ -1137,14 +1164,17 @@ pub fn expr_contains_aggregate(expr: &Expr) -> bool {
         | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
         | Expr::Extract { source: expr, .. }
-        | Expr::Annotated { expr, .. } => expr_contains_aggregate(expr),
-        Expr::Tuple(items) => items.iter().any(expr_contains_aggregate),
+        | Expr::Annotated { expr, .. } => expr_contains_aggregate_in_schema(expr, schema),
+        Expr::Tuple(items) => items
+            .iter()
+            .any(|e| expr_contains_aggregate_in_schema(e, schema)),
         _ => false,
     }
 }
 
-fn is_aggregate_func_name(raw: &str) -> bool {
+fn is_aggregate_func_name(raw: &str, schema: Option<&SchemaNullability>) -> bool {
     lookup_builtin(raw).is_some_and(|m| m.kind == BuiltinKind::Aggregate)
+        || schema.is_some_and(|s| s.lookup_safe_function(raw) == Some(BuiltinKind::Aggregate))
 }
 
 /// Returns `true` if `expr` contains any window function (`OVER (...)`).

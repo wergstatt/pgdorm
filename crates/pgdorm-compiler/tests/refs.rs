@@ -283,3 +283,154 @@ fn referenced_functions_walks_window_filter_and_subqueries() {
     );
     assert_eq!(referenced_columns(&like_esc), vec!["name", "pat", "esc"]);
 }
+
+#[test]
+fn query_referenced_and_unknown_functions_walk_dml_and_annotated_exprs() {
+    use pgdorm_compiler::{
+        query_unknown_func_names, DeleteStmt, ExprOrigin, InsertFromSelectStmt, InsertManyStmt,
+        InsertStmt, InsertValue, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem,
+        MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, ReturningItem,
+        UpdateStmt, UpdateValue,
+    };
+
+    let oc = Some(OnConflict {
+        target_columns: vec!["id".into()],
+        action: OnConflictAction::DoUpdate {
+            sets: vec![("v".into(), UpdateValue::Expr(call("ext.oc_set", vec![])))],
+            where_clause: Some(Box::new(call("ext.oc_where", vec![]))),
+        },
+    });
+    let ret = vec![ReturningItem::Expr {
+        expr: Expr::Annotated {
+            expr: Box::new(call("ext.ret_fn", vec![])),
+            origin: ExprOrigin::SeekCursor,
+        },
+        alias: None,
+    }];
+
+    let ins = QueryAst::Insert(Box::new(InsertStmt {
+        schema: None,
+        table: "t".into(),
+        columns: vec!["a".into()],
+        values: vec![InsertValue::Expr(call("ext.ins_val", vec![]))],
+        on_conflict: oc.clone(),
+        returning: ret.clone(),
+        tag: None,
+    }));
+    assert_eq!(
+        query_unknown_func_names(&ins),
+        vec!["ext.ins_val", "ext.oc_set", "ext.oc_where", "ext.ret_fn"]
+    );
+
+    let ins_many = QueryAst::InsertMany(Box::new(InsertManyStmt {
+        schema: None,
+        table: "t".into(),
+        columns: vec!["a".into()],
+        column_types: vec![PgType::Text],
+        column_arrays: vec![vec![Value::Null]],
+        column_defaults: vec![Some((vec![false], Some("ext.def_fn(lower('x'))".into())))],
+        on_conflict: oc.clone(),
+        returning: ret.clone(),
+        tag: None,
+    }));
+    assert_eq!(
+        query_unknown_func_names(&ins_many),
+        vec!["ext.def_fn", "ext.oc_set", "ext.oc_where", "ext.ret_fn"]
+    );
+
+    let ins_sel = QueryAst::InsertFromSelect(Box::new(InsertFromSelectStmt {
+        schema: None,
+        table: "t".into(),
+        columns: vec!["a".into()],
+        source: QueryAst::Select(Box::new(SelectStmt {
+            filter: Some(call("ext.src_fn", vec![])),
+            ..minimal_select("s")
+        })),
+        on_conflict: oc,
+        returning: ret.clone(),
+        tag: None,
+    }));
+    assert_eq!(
+        query_unknown_func_names(&ins_sel),
+        vec!["ext.oc_set", "ext.oc_where", "ext.ret_fn", "ext.src_fn"]
+    );
+
+    let upd = QueryAst::Update(Box::new(UpdateStmt {
+        schema: None,
+        table: "t".into(),
+        table_alias: None,
+        sets: vec![("a".into(), UpdateValue::Expr(call("ext.upd_set", vec![])))],
+        from: vec![],
+        filter: Some(call("ext.upd_where", vec![])),
+        returning: ret.clone(),
+        tag: None,
+        origin: None,
+    }));
+    assert_eq!(
+        query_unknown_func_names(&upd),
+        vec!["ext.ret_fn", "ext.upd_set", "ext.upd_where"]
+    );
+
+    let del = QueryAst::Delete(Box::new(DeleteStmt {
+        schema: None,
+        table: "t".into(),
+        table_alias: None,
+        using: vec![],
+        filter: Some(call("ext.del_where", vec![])),
+        returning: ret,
+        tag: None,
+    }));
+    assert_eq!(
+        query_unknown_func_names(&del),
+        vec!["ext.del_where", "ext.ret_fn"]
+    );
+
+    let mg = QueryAst::Merge(Box::new(MergeStmt {
+        target_schema: None,
+        target_table: "t".into(),
+        source: MergeSource::Select(Box::new(SelectStmt {
+            filter: Some(call("ext.mg_src", vec![])),
+            ..minimal_select("s")
+        })),
+        on: vec![("id".into(), "id".into())],
+        on_never: false,
+        target_filter: Some(call("ext.mg_tf", vec![])),
+        clauses: vec![
+            MergeClause {
+                kind: MergeMatchKind::Matched,
+                condition: Some(call("ext.mg_cond", vec![])),
+                action: MergeAction::Update {
+                    sets: vec![("a".into(), MergeValue::Expr(call("ext.mg_upd", vec![])))],
+                },
+            },
+            MergeClause {
+                kind: MergeMatchKind::NotMatchedByTarget,
+                condition: None,
+                action: MergeAction::Insert {
+                    columns: vec![("a".into(), MergeValue::Expr(call("ext.mg_ins", vec![])))],
+                },
+            },
+            MergeClause {
+                kind: MergeMatchKind::NotMatchedBySource,
+                condition: None,
+                action: MergeAction::Delete,
+            },
+        ],
+        returning: vec![MergeReturningItem::Expr {
+            expr: call("ext.mg_ret", vec![]),
+            alias: None,
+        }],
+        tag: None,
+    }));
+    assert_eq!(
+        query_unknown_func_names(&mg),
+        vec![
+            "ext.mg_cond",
+            "ext.mg_ins",
+            "ext.mg_ret",
+            "ext.mg_src",
+            "ext.mg_tf",
+            "ext.mg_upd",
+        ]
+    );
+}
