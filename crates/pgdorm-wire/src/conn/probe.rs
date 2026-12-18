@@ -47,7 +47,7 @@ pub enum WireProbeOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompletedProbe {
     pub user_idx: usize,
-    pub rows_affected: u64,
+    pub rows_affected: Option<u64>,
     pub outcome: WireProbeOutcome,
 }
 
@@ -659,11 +659,15 @@ fn collect_completed_probes(
         .zip(probe_outcomes)
         .enumerate()
         .filter_map(|(user_idx, (res, outcome))| {
-            res.as_ref().map(|r| CompletedProbe {
-                user_idx,
-                rows_affected: r.rows_affected,
-                outcome,
-            })
+            if res.is_some() || !matches!(outcome, WireProbeOutcome::Skipped) {
+                Some(CompletedProbe {
+                    user_idx,
+                    rows_affected: res.as_ref().map(|r| r.rows_affected),
+                    outcome,
+                })
+            } else {
+                None
+            }
         })
         .collect()
 }
