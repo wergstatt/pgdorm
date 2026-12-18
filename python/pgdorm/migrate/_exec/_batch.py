@@ -80,12 +80,18 @@ def _schema_lock_query(target_schema: str, lock_schemas: Sequence[str]) -> Selec
     )
 
 
-async def _run_create_role_in_tx(
-    tx: Transaction, batch: list[RustCompiledQuery], ddl: RustCompiledDdl
+async def _flush_batch(
+    tx: Transaction,
+    batch: list[RustCompiledQuery],
+    batch_owners: list[tuple[int, MigrationStep] | None],
 ) -> None:
     if batch:
         await tx._rust.execute_pipeline(batch, commit=False)
         batch.clear()
+        batch_owners.clear()
+
+
+async def _run_create_role_savepoint(tx: Transaction, ddl: RustCompiledDdl) -> None:
     try:
         async with tx.savepoint():
             await tx._execute_ddl(ddl)
@@ -94,43 +100,92 @@ async def _run_create_role_in_tx(
             raise
 
 
+def _attribute_failure(
+    exc: BaseException,
+    *,
+    batch_owners: Sequence[tuple[int, MigrationStep] | None],
+    active_step: tuple[int, MigrationStep] | None,
+    fallback: tuple[int, MigrationStep],
+) -> tuple[int, MigrationStep]:
+    if active_step is not None:
+        return active_step
+    if (
+        isinstance(exc, PostgresError)
+        and exc.stmt_index is not None
+        and 0 <= exc.stmt_index < len(batch_owners)
+        and (owner := batch_owners[exc.stmt_index]) is not None
+    ):
+        return owner
+    return fallback
+
+
+async def _commit_batch(
+    tx: Transaction,
+    batch: list[RustCompiledQuery],
+    batch_owners: list[tuple[int, MigrationStep] | None],
+    ledger: Sequence[Executable[object]],
+    pre_commit: Callable[[Transaction], Awaitable[None]] | None,
+) -> None:
+    batch.extend(tx._compile(row) for row in ledger)
+    batch_owners.extend(None for _ in ledger)
+    if pre_commit is not None:
+        await _flush_batch(tx, batch, batch_owners)
+        await pre_commit(tx)
+        await tx._rust.commit()
+    else:
+        await tx._rust.execute_pipeline(batch, commit=True)
+
+
+async def _run_python_in_tx(tx: Transaction, action: PythonAction) -> None:
+    if not action.atomic:  # pragma: no cover - non-atomic steps never enter tx groups
+        raise MigrationError("Non-atomic RunPython cannot run inside a tx batch")
+    # typing-boundary: atomic=True dispatches Transaction to PythonMigrationFn
+    tx_fn = typing_cast(Callable[[Transaction], Awaitable[None]], action.fn)
+    await tx_fn(tx)
+
+
 async def run_steps_committed(
     tx: Transaction,
-    steps: Sequence[MigrationStep],
+    group: Sequence[tuple[int, MigrationStep]],
     *,
     target_schema: str,
     lock_schemas: Sequence[str] = (),
     ledger: Sequence[Executable[object]] = (),
     pre_commit: Callable[[Transaction], Awaitable[None]] | None = None,
+    failed_step_ref: list[tuple[int, MigrationStep]],
 ) -> None:
-    """Run `steps` in `tx` and commit, sharing one pipeline between consecutive SQL steps."""
+    """Run `group` in `tx` and commit, sharing one pipeline between consecutive SQL steps."""
     batch: list[RustCompiledQuery] = [tx._compile(_schema_lock_query(target_schema, lock_schemas))]
-    for step in steps:
-        match step.action:
-            case DdlAction(ddl=ddl):
-                if step.op_kind == "create_role":
-                    await _run_create_role_in_tx(tx, batch, ddl)
-                else:
-                    batch.append(ddl_as_query(ddl))
-            case QueryAction(query=query):
-                batch.append(query)
-            case PythonAction(fn=fn, atomic=atomic):
-                if not atomic:  # pragma: no cover - non-atomic steps never enter tx groups
-                    raise MigrationError("Non-atomic RunPython cannot run inside a tx batch")
-                await tx._rust.execute_pipeline(batch, commit=False)
-                batch = []
-                # typing-boundary: atomic=True dispatches Transaction to PythonMigrationFn
-                tx_fn = typing_cast(Callable[[Transaction], Awaitable[None]], fn)
-                await tx_fn(tx)
-            case _:
-                assert_never(step.action)
-    batch.extend(tx._compile(row) for row in ledger)
-    if pre_commit is not None:
-        await tx._rust.execute_pipeline(batch, commit=False)
-        await pre_commit(tx)
-        await tx._rust.commit()
-    else:
-        await tx._rust.execute_pipeline(batch, commit=True)
+    batch_owners: list[tuple[int, MigrationStep] | None] = [None]
+    active_step: tuple[int, MigrationStep] | None = None
+    try:
+        for orig_idx, step in group:
+            match step.action:
+                case DdlAction(ddl=ddl):
+                    if step.op_kind == "create_role":
+                        await _flush_batch(tx, batch, batch_owners)
+                        active_step = (orig_idx, step)
+                        await _run_create_role_savepoint(tx, ddl)
+                        active_step = None
+                    else:
+                        batch.append(ddl_as_query(ddl))
+                        batch_owners.append((orig_idx, step))
+                case QueryAction(query=query):
+                    batch.append(query)
+                    batch_owners.append((orig_idx, step))
+                case PythonAction() as py_action:
+                    await _flush_batch(tx, batch, batch_owners)
+                    active_step = (orig_idx, step)
+                    await _run_python_in_tx(tx, py_action)
+                    active_step = None
+                case _:
+                    assert_never(step.action)
+        await _commit_batch(tx, batch, batch_owners, ledger, pre_commit)
+    except BaseException as exc:
+        failed_step_ref[0] = _attribute_failure(
+            exc, batch_owners=batch_owners, active_step=active_step, fallback=group[0]
+        )
+        raise
     tx._committed = True
 
 

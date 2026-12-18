@@ -297,3 +297,113 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
     assert any(s.migration_status_type_id is pgm.MigrationStatus.FAILED for s in steps)
     events = await pgm.migration_events(pg_db)
     assert any(e.migration_event_type_id is pgm.MigrationEventType.STEP_FAIL for e in events)
+
+
+async def test_tx_batch_failing_step_attribution_and_lock_error_blame(
+    pg_db: TestDB, pg_info: PgContainerInfo
+) -> None:
+    await pg_db.create_schema("core", if_not_exists=True)
+    await pgm.sync_schema(pg_db, (Region,), title="init_region_attr", schema="core")
+    await pg_db.execute(pg.insert(Region).values(Region(code="AT1", name="Attribution")))
+
+    # Step 2 (index 2 of 3) fails with PostgresError inside a single TX pipeline batch
+    m_step2_fail = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="three_step_tx_fail",
+        ops=(
+            pgm.AddColumn(
+                table="region",
+                column=pgm.ColumnSnapshot(name="col_zero", pg_type="text", nullable=True),
+            ),
+            pgm.AddColumn(
+                table="region",
+                column=pgm.ColumnSnapshot(name="col_one", pg_type="text", nullable=True),
+            ),
+            pgm.DropColumn(table="nonexistent_tbl_attr", column="missing_col"),
+        ),
+    )
+    with pytest.raises(pg.PostgresError) as exc_info:
+        await pgm.upgrade_schema(
+            pg_db,
+            [m_step2_fail],
+            schema="core",
+            policy=pgm.MigrationPolicy(allow_destructive=True),
+        )
+    # stmt_index 0 is advisory lock, 1..3 are steps 0..2 -> step index 2 is stmt_index 3
+    assert exc_info.value.stmt_index == 3
+
+    failed = (await pgm.migration_history(pg_db, schema="core"))[-1]
+    assert failed.migration_status_type_id is pgm.MigrationStatus.FAILED
+    steps = await pgm.migration_steps(pg_db, migration_record_id=failed.migration_record_id)
+    assert len(steps) == 1
+    assert steps[0].step_index == 2
+    assert steps[0].op_kind == "drop_column"
+    assert steps[0].target_table == "nonexistent_tbl_attr"
+    assert steps[0].migration_status_type_id is pgm.MigrationStatus.FAILED
+    events = await pgm.migration_events(pg_db, migration_record_id=failed.migration_record_id)
+    fail_events = [
+        e for e in events if e.migration_event_type_id is pgm.MigrationEventType.STEP_FAIL
+    ]
+    assert len(fail_events) == 1
+    assert fail_events[0].step_index == 2
+
+    # Lock timeout on step 1 (after unblocked step 0) blames step 1 in both ledger & error
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.CreateTable(
+            table=pgm.TableSnapshot(
+                name="aux_item",
+                schema="core",
+                columns=(
+                    pgm.ColumnSnapshot(
+                        name="aux_item_id", pg_type="bigint", primary_key=True, identity=True
+                    ),
+                ),
+            )
+        ),
+        schema="core",
+    )
+    m_lock_step1 = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="lock_step1_blame",
+        ops=(
+            pgm.AddColumn(
+                table="aux_item",
+                column=pgm.ColumnSnapshot(name="label", pg_type="text", nullable=True),
+            ),
+            pgm.AddColumn(
+                table="region",
+                column=pgm.ColumnSnapshot(name="blocked_col", pg_type="text", nullable=True),
+            ),
+            pgm.AddColumn(
+                table="aux_item",
+                column=pgm.ColumnSnapshot(name="tail", pg_type="text", nullable=True),
+            ),
+        ),
+    )
+    blocker_pool = await pg.Pool.connect(
+        pg_db.dsn, max_size=2, search_path="core", pool_mode=pg_info.pool_mode
+    )
+    try:
+        async with blocker_pool.transaction() as btx:
+            await btx.all(pg.select(Region))
+            with pytest.raises(pgm.MigrationLockError, match=r"region\.blocked_col"):
+                await pgm.upgrade_schema(
+                    pg_db,
+                    [m_lock_step1],
+                    schema="core",
+                    policy=pgm.MigrationPolicy(
+                        lock_policy=pgm.LockPolicy(lock_timeout="50ms", lock_retries=1)
+                    ),
+                )
+    finally:
+        await blocker_pool.close()
+
+    lock_failed = (await pgm.migration_history(pg_db, schema="core"))[-1]
+    lock_steps = await pgm.migration_steps(
+        pg_db, migration_record_id=lock_failed.migration_record_id
+    )
+    assert len(lock_steps) == 1
+    assert lock_steps[0].step_index == 1
+    assert lock_steps[0].target_table == "region"
+    assert lock_steps[0].migration_status_type_id is pgm.MigrationStatus.FAILED
