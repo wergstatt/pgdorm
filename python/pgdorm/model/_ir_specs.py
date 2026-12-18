@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import (
     IndexMethod,
     IndexOrder,
@@ -101,6 +102,7 @@ class ResolvedCheck:
     name: str | None = None
     expr_sql: str
     enforced: bool = True
+    expr: RustExpr | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -123,6 +125,7 @@ class ResolvedExclude:
     using: IndexMethod | str = IndexMethod.GIST
     elements: tuple[tuple[str, str], ...]
     where_sql: str | None = None
+    where_expr: RustExpr | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -146,6 +149,8 @@ class ResolvedPolicy:
     roles: tuple[str, ...] = ()
     using_sql: str | None = None
     with_check_sql: str | None = None
+    using_expr: RustExpr | None = None
+    with_check_expr: RustExpr | None = None
     subquery_checks: tuple[PolicySubqueryCheck, ...] = ()
 
 

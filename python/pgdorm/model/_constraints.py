@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 
+from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import (
     IndexMethod,
     IndexOrder,
@@ -193,11 +194,13 @@ class Index:
 class Check:
     expr_sql: str
     enforced: bool = True
+    expr: RustExpr | None = None
 
     def __init__(self, predicate: BoolPredicate, *, enforced: bool = True) -> None:
         expr = coerce_bool_predicate(predicate, context="pg.Check(...)")
         object.__setattr__(self, "expr_sql", expr._rust.to_ddl_sql())
         object.__setattr__(self, "enforced", enforced)
+        object.__setattr__(self, "expr", expr._rust)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -206,6 +209,7 @@ class Generated:
 
     col: ColBase
     expr_sql: str
+    expr: RustExpr | None = None
 
     def __init__[T: PgValue](self, col: Col[T], expr: ValueExpr[T]) -> None:
         if not isinstance(col, ColBase):
@@ -214,16 +218,17 @@ class Generated:
             )
         match expr:
             case ColBase():
-                sql = expr._rust_col().to_ddl_sql()
+                rust_expr = expr._rust_col()
             case ExprBase():
-                sql = expr._rust.to_ddl_sql()
+                rust_expr = expr._rust
             case _:
                 raise TypeError(
                     f"pg.Generated(col, expr) expects a typed pg.Expr or Col, got "
                     f"{type(expr).__name__}"
                 )
         object.__setattr__(self, "col", col)
-        object.__setattr__(self, "expr_sql", sql)
+        object.__setattr__(self, "expr_sql", rust_expr.to_ddl_sql())
+        object.__setattr__(self, "expr", rust_expr)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -374,6 +379,7 @@ class Exclude:
     using: IndexMethod | IndexAccessMethod = IndexMethod.GIST
     where_sql: str | None = None
     where_cols: tuple[str, ...] = ()
+    where_expr: RustExpr | None = None
     op_extensions: tuple[Extension, ...] = ()
 
     def __init__(
@@ -407,6 +413,7 @@ class Exclude:
             where_cols=(
                 tuple(coerced_where._rust.referenced_columns()) if coerced_where is not None else ()
             ),
+            where_expr=coerced_where._rust if coerced_where is not None else None,
             op_extensions=tuple(op_exts),
         )
 
@@ -510,15 +517,15 @@ def _extract_policy_subqueries(expr: ExprBase) -> tuple[PolicySubqueryCheck, ...
 
 def _compile_policy_predicate(
     expr: BoolPredicate | None, *, label: str
-) -> tuple[str | None, tuple[PolicySubqueryCheck, ...]]:
+) -> tuple[str | None, RustExpr | None, tuple[PolicySubqueryCheck, ...]]:
     if expr is None:
-        return None, ()
+        return None, None, ()
     coerced = coerce_bool_predicate(expr, context=f"pg.Policy(..., {label}=...)")
     try:
         sql = coerced._rust.to_policy_sql()
     except ValueError as exc:
         raise SchemaLintError(str(exc)) from exc
-    return sql, _extract_policy_subqueries(coerced)
+    return sql, coerced._rust, _extract_policy_subqueries(coerced)
 
 
 def _validate_policy_clauses(
@@ -548,6 +555,8 @@ class Policy:
     roles: tuple[str, ...] = ()
     using_sql: str | None = None
     with_check_sql: str | None = None
+    using_expr: RustExpr | None = None
+    with_check_expr: RustExpr | None = None
     subquery_checks: tuple[PolicySubqueryCheck, ...] = ()
 
     def __init__(
@@ -569,8 +578,10 @@ class Policy:
                 f"pg.Policy(..., permissive=...) must be a bool, got {type(permissive).__name__}."
             )
         norm_roles = _normalize_policy_roles(roles)
-        using_sql, using_subs = _compile_policy_predicate(using, label="using")
-        with_check_sql, check_subs = _compile_policy_predicate(with_check, label="with_check")
+        using_sql, using_expr, using_subs = _compile_policy_predicate(using, label="using")
+        with_check_sql, with_check_expr, check_subs = _compile_policy_predicate(
+            with_check, label="with_check"
+        )
         _validate_policy_clauses(cmd, using_sql, with_check_sql)
         _set_attrs(
             self,
@@ -580,6 +591,8 @@ class Policy:
             roles=norm_roles,
             using_sql=using_sql,
             with_check_sql=with_check_sql,
+            using_expr=using_expr,
+            with_check_expr=with_check_expr,
             subquery_checks=(*using_subs, *check_subs),
         )
 

@@ -16,7 +16,7 @@ from pgdorm.model import (
     nullif,
     tuple_,
 )
-from tests.test_support.dorm import DoorEvent, Dormitory, SecurityShift
+from tests.test_support.dorm import DoorEvent, Dormitory, Guest, Room, SecurityShift
 
 
 @pytest.mark.unit
@@ -60,3 +60,52 @@ def test_rust_expr_to_ddl_sql_rejects_non_ddl_constructs() -> None:
         pg.row_number().over(order_by=[DoorEvent.door_event_id.asc()])._rust.to_ddl_sql()
     with pytest.raises(ValueError, match="NUL bytes"):
         (DoorEvent.badge_code == "bad\x00value")._rust.to_ddl_sql()
+
+
+@pytest.mark.unit
+def test_schema_constraints_and_policies_retain_typed_rust_expr_asts() -> None:
+    rust_expr_cls = pg._pgdorm.RustExpr
+    chk = pg.Check(Room.max_weight_kg > 0)
+    assert isinstance(chk.expr, rust_expr_cls)
+    assert chk.expr.to_ddl_sql() == chk.expr_sql
+
+    gen_expr = pg.Generated(Guest.full_name, Guest.first_name)
+    assert isinstance(gen_expr.expr, rust_expr_cls)
+    assert gen_expr.expr.to_ddl_sql() == gen_expr.expr_sql
+
+    gen_fn = pg.Generated(Guest.full_name, pg.func("upper", Guest.first_name, returns=str))
+    assert isinstance(gen_fn.expr, rust_expr_cls)
+    assert gen_fn.expr.to_ddl_sql() == gen_fn.expr_sql
+
+    ex_with_where = pg.Exclude((Room.number, "="), where=Room.max_weight_kg > 100)
+    assert isinstance(ex_with_where.where_expr, rust_expr_cls)
+    assert ex_with_where.where_expr.to_ddl_sql() == ex_with_where.where_sql
+
+    ex_plain = pg.Exclude((Room.number, "="))
+    assert ex_plain.where_expr is None
+
+    pol_both = pg.Policy(
+        "room_guard",
+        using=Room.max_weight_kg > 0,
+        with_check=Room.max_weight_kg <= 10_000,
+    )
+    assert isinstance(pol_both.using_expr, rust_expr_cls)
+    assert isinstance(pol_both.with_check_expr, rust_expr_cls)
+    assert pol_both.using_expr.to_policy_sql() == pol_both.using_sql
+    assert pol_both.with_check_expr.to_policy_sql() == pol_both.with_check_sql
+
+    pol_using_only = pg.Policy(
+        "room_read", cmd=pg.enums.PolicyCmd.SELECT, using=Room.max_weight_kg > 0
+    )
+    assert isinstance(pol_using_only.using_expr, rust_expr_cls)
+    assert pol_using_only.with_check_expr is None
+
+    assert Guest.full_name.generated is not None
+    assert isinstance(Guest.full_name.generated.expr, rust_expr_cls)
+    assert Guest.full_name.generated.expr.to_ddl_sql() == Guest.full_name.generated.expr_sql
+
+    room_checks_with_ast = [c for c in Room.__pg_resolved_checks__ if c.expr is not None]
+    assert room_checks_with_ast
+    for resolved_chk in room_checks_with_ast:
+        assert resolved_chk.expr is not None
+        assert resolved_chk.expr.to_ddl_sql() == resolved_chk.expr_sql
