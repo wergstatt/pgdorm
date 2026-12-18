@@ -76,7 +76,12 @@ impl AttachedProbe {
         })
     }
 
-    pub(crate) fn record_outcome(&self, wire: WireProbeOutcome, rows_affected: u64) {
+    pub(crate) fn record_outcome(
+        &self,
+        wire: WireProbeOutcome,
+        rows_affected: impl Into<Option<u64>>,
+    ) {
+        let rows_affected = rows_affected.into();
         let cell = match wire {
             WireProbeOutcome::Hits {
                 sql_hits,
@@ -87,7 +92,7 @@ impl AttachedProbe {
                 (Some(hits), None)
             }
             WireProbeOutcome::Error(msg) => {
-                let hits = if self.probe.result_derived.is_empty() {
+                let hits = if self.probe.result_derived.is_empty() || rows_affected.is_none() {
                     None
                 } else {
                     Some(finalize_probe_hits(&self.probe, &[], rows_affected, None))

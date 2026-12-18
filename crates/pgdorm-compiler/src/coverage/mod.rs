@@ -264,11 +264,14 @@ fn expr_has_row_lock(expr: &Expr) -> bool {
     }
 }
 
-/// Merge SQL probe booleans and `CommandComplete` `rows_affected` into final per-branch hit flags.
+/// Merge SQL probe booleans and optional `CommandComplete` `rows_affected` into final per-branch hit flags.
+///
+/// When `rows_affected` is `None` (e.g. a `BeforeMain` probe succeeded before the main DML raised an
+/// error), SQL probe hits are preserved and `result_derived` rules are skipped.
 pub fn finalize_probe_hits(
     probe: &CoverageProbe,
     sql_hits: &[bool],
-    rows_affected: u64,
+    rows_affected: Option<u64>,
     attempted_rows: Option<u64>,
 ) -> Vec<bool> {
     let mut hits = vec![false; probe.branches.len()];
@@ -279,6 +282,9 @@ pub fn finalize_probe_hits(
             }
         }
     }
+    let Some(rows_affected) = rows_affected else {
+        return hits;
+    };
     let eff_attempted = attempted_rows.or(probe.static_attempted_rows);
     for rule in &probe.result_derived {
         match *rule {

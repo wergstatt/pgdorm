@@ -641,12 +641,16 @@ fn golden_dml_update_delete_insert_on_conflict_and_merge() {
     assert!(p_upd_plain.probe_query.is_none());
     assert_eq!(p_upd_plain.branches.len(), 2);
     assert_eq!(
-        finalize_probe_hits(&p_upd_plain, &[], 3, None),
+        finalize_probe_hits(&p_upd_plain, &[], Some(3), None),
         vec![true, false]
     );
     assert_eq!(
-        finalize_probe_hits(&p_upd_plain, &[], 0, None),
+        finalize_probe_hits(&p_upd_plain, &[], Some(0), None),
         vec![false, true]
+    );
+    assert_eq!(
+        finalize_probe_hits(&p_upd_plain, &[], None, None),
+        vec![false, false]
     );
 
     // 2) UPDATE with FROM + WHERE + CASE SET + RETURNING expr
@@ -804,11 +808,11 @@ fn golden_dml_update_delete_insert_on_conflict_and_merge() {
         p_ins_sel.probe_query.as_ref().unwrap().sql
     );
     assert_eq!(
-        finalize_probe_hits(&p_ins_sel, &[], 2, Some(5)),
+        finalize_probe_hits(&p_ins_sel, &[], Some(2), Some(5)),
         vec![true, true]
     );
     assert_eq!(
-        finalize_probe_hits(&p_ins_sel, &[], 5, Some(5)),
+        finalize_probe_hits(&p_ins_sel, &[], Some(5), Some(5)),
         vec![true, false]
     );
 
@@ -1087,7 +1091,10 @@ fn prepared_slot_substitution_and_extra_expression_variants() {
     islots.insert("id".into(), Value::Int8(42));
     let p_is = compile_coverage_probe_with_slots(&ins_slot, &schema, &islots).unwrap();
     assert_eq!(p_is.static_attempted_rows, Some(1));
-    assert_eq!(finalize_probe_hits(&p_is, &[], 0, None), vec![false, true]);
+    assert_eq!(
+        finalize_probe_hits(&p_is, &[], Some(0), None),
+        vec![false, true]
+    );
 
     // InsertMany VALUES fallback (array column + omitted default) with targeted ON CONFLICT DO SELECT
     let ins_many_vals = QueryAst::InsertMany(Box::new(InsertManyStmt {
@@ -3107,11 +3114,14 @@ fn soundness_row_lock_recursion_targetless_returning_and_conflict_dedup() {
         .iter()
         .any(|b| b.kind == SqlBranchKind::CaseArm));
     // Inserted (rows_affected = 1): RETURNING CaseArm hit is preserved!
-    let hits_ok = finalize_probe_hits(&p_ins_tl, &[true, false], 1, None);
+    let hits_ok = finalize_probe_hits(&p_ins_tl, &[true, false], Some(1), None);
     assert_eq!(hits_ok, vec![true, false, true, false]);
     // Conflicted (rows_affected = 0): GateOnRowsAffected zeroes RETURNING CaseArm hit!
-    let hits_skip = finalize_probe_hits(&p_ins_tl, &[true, false], 0, None);
+    let hits_skip = finalize_probe_hits(&p_ins_tl, &[true, false], Some(0), None);
     assert_eq!(hits_skip, vec![false, false, false, true]);
+    // Main DML errored (rows_affected = None): SQL hits are salvaged and result_derived skipped!
+    let hits_err = finalize_probe_hits(&p_ins_tl, &[true, false], None, None);
+    assert_eq!(hits_err, vec![true, false, false, false]);
 
     let ins_many_tl = QueryAst::InsertMany(Box::new(InsertManyStmt {
         schema: Some("dorm".into()),
