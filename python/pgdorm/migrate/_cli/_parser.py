@@ -18,7 +18,9 @@ from pgdorm.migrate._cli._types import (
     InitCmd,
     NewCmd,
     PlanCmd,
+    RebaseCmd,
     RenderCmd,
+    SquashCmd,
     StatusCmd,
     SyncCmd,
     UpgradeCmd,
@@ -374,6 +376,63 @@ def _cmd_migration_history(
     *, opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions()
 ) -> ParsedCli:
     return ParsedCli(common=opts.to_common(), cmd=HistoryCmd())
+
+
+@_MIGRATION_APP.command(
+    name="rebase",
+    help="Rebase unapplied local migrations past the latest applied version or --after.",
+)
+def _cmd_migration_rebase(
+    *,
+    after: Annotated[
+        str | None,
+        Parameter(
+            help="Rebase offline past this canonical UTC version (no DB connection required)."
+        ),
+    ] = None,
+    version: Annotated[
+        tuple[str, ...],
+        Parameter(
+            name="--version",
+            negative="",
+            help="Specific local migration version(s) to rebase (repeatable).",
+        ),
+    ] = (),
+    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+) -> ParsedCli:
+    return ParsedCli(
+        common=opts.to_common(),
+        cmd=RebaseCmd(after=after, versions=version),
+    )
+
+
+@_MIGRATION_APP.command(
+    name="squash",
+    help="Collapse local migrations through --through into a single migration file.",
+)
+def _cmd_migration_squash(
+    *,
+    through: Annotated[
+        str,
+        Parameter(help="Inclusive upper-bound migration version to squash through."),
+    ],
+    title: Annotated[
+        str | None,
+        Parameter(help="Optional title for the squashed migration (default: tip title)."),
+    ] = None,
+    force: Annotated[
+        bool,
+        Parameter(
+            negative="",
+            help="Allow squashing migrations already recorded as live-applied VERSIONED.",
+        ),
+    ] = False,
+    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+) -> ParsedCli:
+    return ParsedCli(
+        common=opts.to_common(),
+        cmd=SquashCmd(through=through, title=title, force=force),
+    )
 
 
 def parse_cli_args(raw_argv: Sequence[str]) -> ParsedCli | None:

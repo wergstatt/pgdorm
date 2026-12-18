@@ -119,9 +119,23 @@ class DoctorCmd:
     prepared_statements: bool
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RebaseCmd:
+    after: str | None = None
+    versions: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SquashCmd:
+    through: str
+    title: str | None = None
+    force: bool = False
+
+
 type LocalCmd = NewCmd | InitCmd
 type StandaloneCmd = DoctorCmd
+type HybridCmd = RebaseCmd | SquashCmd
 type AppCmd = (
     StatusCmd | PlanCmd | SyncCmd | UpgradeCmd | DriftCmd | BaselineCmd | HistoryCmd | RenderCmd
 )
-type CliCmd = LocalCmd | StandaloneCmd | AppCmd
+type CliCmd = LocalCmd | StandaloneCmd | HybridCmd | AppCmd
