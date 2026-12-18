@@ -246,7 +246,9 @@ def resolve_generated(cls: SchemaTableCls, columns: dict[str, ColBase]) -> None:
                 f"{cls_name}.__generated__() defines duplicate expression for column {cname!r}."
             )
         seen_gen.add(cname)
-        col_desc.generated = GeneratedSpec(expr_sql=item.expr_sql, stored=col_desc.generated.stored)
+        col_desc.generated = GeneratedSpec(
+            expr_sql=item.expr_sql, stored=col_desc.generated.stored, expr=item.expr
+        )
     for col_desc in columns.values():
         if col_desc.generated is not None and not col_desc.generated.expr_sql:
             raise SchemaLintError(
@@ -783,6 +785,7 @@ def _resolve_exclude_constraint(
         using=using_val,
         elements=resolved_els,
         where_sql=constraint.where_sql,
+        where_expr=constraint.where_expr,
     )
 
 
@@ -810,6 +813,8 @@ def _resolve_policy_constraint(
         roles=constraint.roles,
         using_sql=constraint.using_sql,
         with_check_sql=constraint.with_check_sql,
+        using_expr=constraint.using_expr,
+        with_check_expr=constraint.with_check_expr,
         subquery_checks=constraint.subquery_checks,
     )
 
@@ -928,11 +933,11 @@ def _apply_one_constraint(
                     cls, constraint, columns, _resolve_ref, bucket.seen_index_names
                 )
             )
-        case Check(expr_sql=expr_sql, enforced=enforced):
+        case Check(expr_sql=expr_sql, enforced=enforced, expr=expr):
             chk_name = auto_ck_ident(cls.__pg_table__, expr_sql)
             _reg(chk_name)
             cls.__pg_resolved_checks__.append(
-                ResolvedCheck(name=chk_name, expr_sql=expr_sql, enforced=enforced)
+                ResolvedCheck(name=chk_name, expr_sql=expr_sql, enforced=enforced, expr=expr)
             )
         case ForeignKey() | TemporalForeignKey():
             rfk = _resolve_foreign_key_constraint(cls, constraint, columns, _resolve_ref)

@@ -54,6 +54,7 @@ def validate_fk_deferrable(
 class GeneratedSpec:
     expr_sql: str
     stored: bool = False
+    expr: RustExpr | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
