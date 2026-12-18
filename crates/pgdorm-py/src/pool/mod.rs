@@ -117,10 +117,8 @@ impl PySession {
                         Err(pe) => {
                             for completed in pe.completed_probes {
                                 if completed.user_idx == 0 {
-                                    attached.record_outcome(
-                                        completed.outcome,
-                                        completed.rows_affected.unwrap_or(0),
-                                    );
+                                    attached
+                                        .record_outcome(completed.outcome, completed.rows_affected);
                                 }
                             }
                             return Err(wire_err_to_py(pe.error));
