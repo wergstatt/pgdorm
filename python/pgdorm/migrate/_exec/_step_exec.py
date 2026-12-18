@@ -234,8 +234,7 @@ async def _run_tx_group(
     lock_policy: LockPolicy,
     pre_commit: Callable[[Transaction], Awaitable[None]] | None = None,
 ) -> None:
-    needs_retry = any(step.retry_on_lock_timeout for _, step in group)
-    attempts = max(1, lock_policy.lock_retries) if needs_retry else 1
+    attempts = max(1, lock_policy.lock_retries)
 
     for attempt in range(1, attempts + 1):  # pragma: no branch - returns or raises in loop
         t0 = time.monotonic()
@@ -250,7 +249,7 @@ async def _run_tx_group(
                 await run_steps_committed(
                     tx,
                     [step for _, step in group],
-                    ddl_lock_key=f"pgdorm_ddl:{target_schema}",
+                    target_schema=target_schema,
                     lock_schemas=lock_schemas,
                     ledger=group_ledger_rows(migration_record_id, group),
                     pre_commit=pre_commit,

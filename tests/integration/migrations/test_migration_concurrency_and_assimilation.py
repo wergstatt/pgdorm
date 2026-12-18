@@ -177,12 +177,108 @@ async def test_multi_schema_migrations_mutually_exclude_overlapping_schemas(
     try:
         with pytest.raises(pgm.MigrationLockError):
             await pgm.upgrade_schema(
-                pg_db, [mig2], schema=s2, policy=pgm.MigrationPolicy(schemas=(s2, s1))
+                pg_db,
+                [mig2],
+                schema=s2,
+                policy=pgm.MigrationPolicy(
+                    schemas=(s2, s1),
+                    lock_policy=pgm.LockPolicy(lock_timeout="150ms", lock_retries=1),
+                ),
             )
     finally:
         proceed.set()
         await task1
     assert not overlapped
+
+
+async def test_multi_schema_advisory_lock_waits_and_recovers_on_release(
+    pg_db: TestDB,
+) -> None:
+    s1, s2 = "wait_s1", "wait_s2"
+    await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema=s1), pgm.CreateSchema(schema=s2))
+
+    entered = asyncio.Event()
+    order: list[str] = []
+
+    async def hold_briefly(_tx: pg.Transaction) -> None:
+        order.append("first_start")
+        entered.set()
+        await asyncio.sleep(0.15)
+        order.append("first_end")
+
+    async def run_second(_tx: pg.Transaction) -> None:
+        order.append("second")
+
+    mig1 = pgm.Migration(
+        version="20990101_000208",
+        title="wait_a",
+        ops=(pgm.RunPython(name="hold_briefly", fn=hold_briefly),),
+    )
+    mig2 = pgm.Migration(
+        version="20990101_000209",
+        title="wait_b",
+        ops=(pgm.RunPython(name="run_second", fn=run_second),),
+    )
+
+    task1 = asyncio.create_task(
+        pgm.upgrade_schema(pg_db, [mig1], schema=s1, policy=pgm.MigrationPolicy(schemas=(s1, s2)))
+    )
+    await entered.wait()
+    # Second migration blocks on sorted advisory lock and succeeds once holder releases
+    applied2 = await pgm.upgrade_schema(
+        pg_db,
+        [mig2],
+        schema=s2,
+        policy=pgm.MigrationPolicy(
+            schemas=(s2, s1),
+            lock_policy=pgm.LockPolicy(lock_timeout="1s", lock_retries=1),
+        ),
+    )
+    await task1
+    assert [r.version for r in applied2] == ["20990101_000209"]
+    assert order == ["first_start", "first_end", "second"]
+
+    # Also verify retry recovery on advisory lock 55P03 even for retry_on_lock_timeout=False steps
+    entered2 = asyncio.Event()
+    order2: list[str] = []
+
+    async def hold_for_retry(_tx: pg.Transaction) -> None:
+        order2.append("hold_start")
+        entered2.set()
+        await asyncio.sleep(0.12)
+        order2.append("hold_end")
+
+    async def run_after_retry(_tx: pg.Transaction) -> None:
+        order2.append("retried")
+
+    mig3 = pgm.Migration(
+        version="20990101_000210",
+        title="retry_a",
+        ops=(pgm.RunPython(name="hold_for_retry", fn=hold_for_retry),),
+    )
+    mig4 = pgm.Migration(
+        version="20990101_000211",
+        title="retry_b",
+        ops=(pgm.RunPython(name="run_after_retry", fn=run_after_retry),),
+    )
+    task3 = asyncio.create_task(
+        pgm.upgrade_schema(
+            pg_db, [mig1, mig3], schema=s1, policy=pgm.MigrationPolicy(schemas=(s1, s2))
+        )
+    )
+    await entered2.wait()
+    applied4 = await pgm.upgrade_schema(
+        pg_db,
+        [mig2, mig4],
+        schema=s2,
+        policy=pgm.MigrationPolicy(
+            schemas=(s2, s1),
+            lock_policy=pgm.LockPolicy(lock_timeout="50ms", lock_retries=5, lock_retry_delay=0.04),
+        ),
+    )
+    await task3
+    assert [r.version for r in applied4] == ["20990101_000211"]
+    assert order2 == ["hold_start", "hold_end", "retried"]
 
 
 async def test_baseline_schema_respects_active_running_migration_lock(pg_db: TestDB) -> None:
