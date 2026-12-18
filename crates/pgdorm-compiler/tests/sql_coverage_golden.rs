@@ -5783,3 +5783,171 @@ fn merge_on_never_skips_target_filter_and_preserves_same_name_source_alias() {
         probe_cs.branches
     );
 }
+
+#[test]
+fn insert_many_column_defaults_unnest_values_and_volatility() {
+    let schema = dorm_schema();
+    // 1) Mixed default SQL expression in unnest mode emits CASE WHEN u.p{i} THEN u.c{i} ELSE ({def}) END.
+    let ins_unnest = InsertManyStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["room_id".into(), "name".into()],
+        column_types: vec![PgType::Int8, PgType::Text],
+        column_arrays: vec![
+            vec![Value::Int8(1), Value::Int8(2)],
+            vec![Value::Text("A".into()), Value::Null],
+        ],
+        column_defaults: vec![
+            None,
+            Some((vec![true, false], Some("'default_room'::text".into()))),
+        ],
+        on_conflict: Some(OnConflict {
+            target_columns: vec!["room_id".into()],
+            action: OnConflictAction::DoNothing,
+        }),
+        returning: vec![],
+        tag: None,
+    };
+    let p_unnest =
+        compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_unnest)), &schema).unwrap();
+    let sql_unnest = &p_unnest.probe_query.as_ref().unwrap().sql;
+    assert!(
+        sql_unnest.contains("CASE WHEN u.p1 THEN u.c1 ELSE ('default_room'::text) END AS name"),
+        "expected CASE WHEN default mask in unnest CTE:\n{sql_unnest}"
+    );
+    assert!(
+        sql_unnest.contains("AS u(c0, c1, p1, _cov_ord)"),
+        "expected bool mask column in unnest alias:\n{sql_unnest}"
+    );
+
+    // 2) Mixed default SQL expression in VALUES mode (triggered by array column) emits ({def})::<ty>.
+    let ins_values = InsertManyStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["room_id".into(), "tags".into(), "name".into()],
+        column_types: vec![
+            PgType::Int8,
+            PgType::Array(Box::new(PgType::Text)),
+            PgType::Text,
+        ],
+        column_arrays: vec![
+            vec![Value::Int8(1), Value::Int8(2)],
+            vec![
+                Value::Array(PgType::Text, vec![Value::Text("x".into())]),
+                Value::Array(PgType::Text, vec![]),
+            ],
+            vec![Value::Text("A".into()), Value::Null],
+        ],
+        column_defaults: vec![
+            None,
+            None,
+            Some((vec![true, false], Some("lower('VIP')".into()))),
+        ],
+        on_conflict: Some(OnConflict {
+            target_columns: vec!["room_id".into()],
+            action: OnConflictAction::DoNothing,
+        }),
+        returning: vec![],
+        tag: None,
+    };
+    let p_values =
+        compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_values)), &schema).unwrap();
+    let sql_values = &p_values.probe_query.as_ref().unwrap().sql;
+    assert!(
+        sql_values.contains("(lower('VIP'))::TEXT"),
+        "expected typed default expr in VALUES CTE:\n{sql_values}"
+    );
+
+    // 3) Volatile default callee (e.g. uuidv7() / nextval(...)) is rejected as VolatileFunction,
+    //    while string literals containing "random()" and SQL keywords CAST/COALESCE are allowed.
+    let ins_vol = InsertManyStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["room_id".into(), "name".into()],
+        column_types: vec![PgType::Int8, PgType::Text],
+        column_arrays: vec![
+            vec![Value::Int8(1), Value::Int8(2)],
+            vec![Value::Text("A".into()), Value::Null],
+        ],
+        column_defaults: vec![None, Some((vec![true, false], Some("uuidv7()::text".into())))],
+        on_conflict: None,
+        returning: vec![],
+        tag: None,
+    };
+    assert_eq!(
+        compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_vol)), &schema).unwrap_err(),
+        ProbeSkipReason::VolatileFunction("uuidv7".into())
+    );
+
+    let ins_lit_kw = InsertManyStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["room_id".into(), "name".into()],
+        column_types: vec![PgType::Int8, PgType::Text],
+        column_arrays: vec![
+            vec![Value::Int8(1), Value::Int8(2)],
+            vec![Value::Text("A".into()), Value::Null],
+        ],
+        column_defaults: vec![
+            None,
+            Some((
+                vec![true, false],
+                Some("COALESCE(CAST('random()' AS varchar(32)), 'x'::varchar(10))".into()),
+            )),
+        ],
+        on_conflict: None,
+        returning: vec![],
+        tag: None,
+    };
+    assert!(compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_lit_kw)), &schema).is_ok());
+
+    // 4) Omitted server-managed default (`Some((provided, None))`) referenced in ON CONFLICT or
+    //    RETURNING marks query unprobeable.
+    let ins_srv_conflict = InsertManyStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["room_id".into(), "name".into()],
+        column_types: vec![PgType::Int8, PgType::Text],
+        column_arrays: vec![
+            vec![Value::Int8(1), Value::Null],
+            vec![Value::Text("A".into()), Value::Text("B".into())],
+        ],
+        column_defaults: vec![Some((vec![true, false], None)), None],
+        on_conflict: Some(OnConflict {
+            target_columns: vec!["room_id".into()],
+            action: OnConflictAction::DoNothing,
+        }),
+        returning: vec![],
+        tag: None,
+    };
+    assert!(matches!(
+        compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_srv_conflict)), &schema)
+            .unwrap_err(),
+        ProbeSkipReason::UnsupportedSql(_)
+    ));
+
+    let ins_srv_ret = InsertManyStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["room_id".into(), "name".into()],
+        column_types: vec![PgType::Int8, PgType::Text],
+        column_arrays: vec![
+            vec![Value::Int8(1), Value::Null],
+            vec![Value::Text("A".into()), Value::Text("B".into())],
+        ],
+        column_defaults: vec![Some((vec![true, false], None)), None],
+        on_conflict: None,
+        returning: vec![ReturningItem::Expr {
+            expr: func("coalesce", vec![col(None, "room_id"), Expr::Param {
+                value: Value::Int8(0),
+                pg_type: PgType::Int8,
+            }]),
+            alias: Some("rid".into()),
+        }],
+        tag: None,
+    };
+    assert!(matches!(
+        compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_srv_ret)), &schema).unwrap_err(),
+        ProbeSkipReason::UnsupportedSql(_)
+    ));
+}

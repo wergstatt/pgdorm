@@ -1737,65 +1737,145 @@ fn write_insert_many_source_cte(w: &mut SqlWriter, name: &str, stmt: &InsertMany
     w.push_str(" AS ");
     w.with_indented_parens(|w| {
         if needs_values {
-            let row_count = stmt.column_arrays.first().map_or(0, Vec::len);
-            w.push_str("SELECT _v.*, row_number() OVER () AS _cov_ord\nFROM (VALUES ");
-            for row_idx in 0..row_count {
-                if row_idx > 0 {
-                    w.push_str(", ");
-                }
-                w.push_str("(");
-                for (col_idx, (ty, arr)) in stmt
-                    .column_types
-                    .iter()
-                    .zip(stmt.column_arrays.iter())
-                    .enumerate()
-                {
-                    if col_idx > 0 {
-                        w.push_str(", ");
-                    }
-                    let is_omitted = stmt
-                        .column_defaults
-                        .get(col_idx)
-                        .and_then(|d| d.as_ref())
-                        .is_some_and(|(provided, _)| !provided[row_idx]);
-                    if is_omitted {
-                        w.push_str("NULL::");
-                        w.push_str(&ty.sql_name());
-                    } else {
-                        w.push_param(arr[row_idx].clone(), ty.clone());
-                    }
-                }
-                w.push_str(")");
-            }
-            w.push_str(") AS _v(");
-            w.write_idents(&stmt.columns);
-            w.push_str(")");
+            write_insert_many_values_cte(w, stmt);
         } else {
-            w.push_str("SELECT ");
-            for (i, col) in stmt.columns.iter().enumerate() {
-                if i > 0 {
-                    w.push_str(", ");
-                }
-                w.push_str("u.");
-                w.push_str(&quote_ident(col));
-            }
-            w.push_str(", u._cov_ord\nFROM unnest(");
-            for (i, (ty, arr)) in stmt
-                .column_types
-                .iter()
-                .zip(stmt.column_arrays.iter())
-                .enumerate()
-            {
-                if i > 0 {
-                    w.push_str(", ");
-                }
-                w.push_array_bind(Value::Array(ty.clone(), arr.clone()), ty, None);
-            }
-            w.push_str(") WITH ORDINALITY AS u(");
-            w.write_idents(&stmt.columns);
-            w.push_str(", _cov_ord)");
+            write_insert_many_unnest_cte(w, stmt);
         }
     });
+}
+
+fn write_insert_many_values_cte(w: &mut SqlWriter, stmt: &InsertManyStmt) {
+    let row_count = stmt.column_arrays.first().map_or(0, Vec::len);
+    w.push_str("SELECT _v.*, row_number() OVER () AS _cov_ord\nFROM (VALUES ");
+    for row_idx in 0..row_count {
+        if row_idx > 0 {
+            w.push_str(", ");
+        }
+        w.push_str("(");
+        for (col_idx, (ty, arr)) in stmt
+            .column_types
+            .iter()
+            .zip(stmt.column_arrays.iter())
+            .enumerate()
+        {
+            if col_idx > 0 {
+                w.push_str(", ");
+            }
+            if let Some(Some((provided, def_sql))) = stmt.column_defaults.get(col_idx) {
+                if !provided[row_idx] {
+                    if let Some(sql) = def_sql {
+                        w.push_str("(");
+                        w.push_str(sql);
+                        w.push_str(")::");
+                        w.push_str(&ty.sql_name());
+                    } else {
+                        w.push_str("NULL::");
+                        w.push_str(&ty.sql_name());
+                    }
+                    continue;
+                }
+            }
+            w.push_param(arr[row_idx].clone(), ty.clone());
+        }
+        w.push_str(")");
+    }
+    w.push_str(") AS _v(");
+    w.write_idents(&stmt.columns);
+    w.push_str(")");
+}
+
+fn write_insert_many_unnest_cte(w: &mut SqlWriter, stmt: &InsertManyStmt) {
+    let has_default_masks = stmt
+        .column_defaults
+        .iter()
+        .any(|d| matches!(d, Some((_, Some(_)))));
+    if !has_default_masks {
+        w.push_str("SELECT ");
+        for (i, col) in stmt.columns.iter().enumerate() {
+            if i > 0 {
+                w.push_str(", ");
+            }
+            w.push_str("u.");
+            w.push_str(&quote_ident(col));
+        }
+        w.push_str(", u._cov_ord\nFROM unnest(");
+        for (i, (ty, arr)) in stmt
+            .column_types
+            .iter()
+            .zip(stmt.column_arrays.iter())
+            .enumerate()
+        {
+            if i > 0 {
+                w.push_str(", ");
+            }
+            w.push_array_bind(Value::Array(ty.clone(), arr.clone()), ty, None);
+        }
+        w.push_str(") WITH ORDINALITY AS u(");
+        w.write_idents(&stmt.columns);
+        w.push_str(", _cov_ord)");
+        return;
+    }
+
+    let mut ibuf = itoa::Buffer::new();
+    w.push_str("SELECT ");
+    for (i, col) in stmt.columns.iter().enumerate() {
+        if i > 0 {
+            w.push_str(", ");
+        }
+        let idx_str = ibuf.format(i);
+        if let Some(Some((_, Some(def_sql)))) = stmt.column_defaults.get(i) {
+            w.push_str("CASE WHEN u.p");
+            w.push_str(idx_str);
+            w.push_str(" THEN u.c");
+            w.push_str(idx_str);
+            w.push_str(" ELSE (");
+            w.push_str(def_sql);
+            w.push_str(") END AS ");
+            w.push_str(&quote_ident(col));
+        } else {
+            w.push_str("u.c");
+            w.push_str(idx_str);
+            w.push_str(" AS ");
+            w.push_str(&quote_ident(col));
+        }
+    }
+    w.push_str(", u._cov_ord\nFROM unnest(");
+    let mut unnest_arg_count = 0usize;
+    for (i, (ty, arr)) in stmt
+        .column_types
+        .iter()
+        .zip(stmt.column_arrays.iter())
+        .enumerate()
+    {
+        if unnest_arg_count > 0 {
+            w.push_str(", ");
+        }
+        w.push_array_bind(Value::Array(ty.clone(), arr.clone()), ty, None);
+        unnest_arg_count += 1;
+        if let Some(Some((provided, Some(_)))) = stmt.column_defaults.get(i) {
+            w.push_str(", ");
+            let mask_vals: Vec<Value> = provided.iter().copied().map(Value::Bool).collect();
+            w.push_param(
+                Value::Array(PgType::Bool, mask_vals),
+                PgType::Array(Box::new(PgType::Bool)),
+            );
+            unnest_arg_count += 1;
+        }
+    }
+    w.push_str(") WITH ORDINALITY AS u(");
+    for i in 0..stmt.columns.len() {
+        if i > 0 {
+            w.push_str(", ");
+        }
+        let idx_str = ibuf.format(i);
+        w.push_str("c");
+        w.push_str(idx_str);
+        if let Some(Some((_, Some(_)))) = stmt.column_defaults.get(i) {
+            w.push_str(", p");
+            w.push_str(idx_str);
+        }
+    }
+    w.push_str(", _cov_ord)");
 }
 
 pub(crate) fn write_custom_from(w: &mut SqlWriter, from: &CustomFrom) {

@@ -1,5 +1,7 @@
 //! Side-effect and volatility safety gate for structural SQL coverage probes.
 
+use std::collections::HashSet;
+
 use crate::ast::{
     DeleteStmt, Expr, FromSource, GroupByItem, InsertFromSelectStmt, InsertManyStmt, InsertStmt,
     InsertValue, JoinClause, JoinCondition, MergeAction, MergeReturningItem, MergeSource,
@@ -144,8 +146,275 @@ fn check_insert(stmt: &InsertStmt) -> Result<(), ProbeSkipReason> {
 }
 
 fn check_insert_many(stmt: &InsertManyStmt) -> Result<(), ProbeSkipReason> {
+    check_insert_many_defaults(stmt)?;
     check_on_conflict(stmt.on_conflict.as_ref())?;
     check_returning(&stmt.returning)
+}
+
+fn check_insert_many_defaults(stmt: &InsertManyStmt) -> Result<(), ProbeSkipReason> {
+    let mut omitted_server_cols: HashSet<&str> = HashSet::new();
+    for (col_idx, def_opt) in stmt.column_defaults.iter().enumerate() {
+        let Some((provided, def_sql)) = def_opt else {
+            continue;
+        };
+        if let Some(sql) = def_sql {
+            for callee in extract_sql_default_callees(sql) {
+                check_func_safety(&callee)?;
+            }
+        } else if provided.iter().any(|&p| !p) {
+            if let Some(col_name) = stmt.columns.get(col_idx) {
+                omitted_server_cols.insert(col_name.as_str());
+            }
+        }
+    }
+    if !omitted_server_cols.is_empty() {
+        check_omitted_server_default_refs(stmt, &omitted_server_cols)?;
+    }
+    Ok(())
+}
+
+fn check_omitted_server_default_refs(
+    stmt: &InsertManyStmt,
+    omitted_cols: &HashSet<&str>,
+) -> Result<(), ProbeSkipReason> {
+    if let Some(oc) = &stmt.on_conflict {
+        for tc in &oc.target_columns {
+            if omitted_cols.contains(tc.as_str()) {
+                return Err(ProbeSkipReason::UnsupportedSql(format!(
+                    "insert_many_server_default:{tc}"
+                )));
+            }
+        }
+        if let OnConflictAction::DoUpdate { sets, where_clause } = &oc.action {
+            for (_, val) in sets {
+                if let UpdateValue::Expr(e) = val {
+                    if let Some(col) = expr_refs_excluded_col(e, omitted_cols) {
+                        return Err(ProbeSkipReason::UnsupportedSql(format!(
+                            "insert_many_server_default:{col}"
+                        )));
+                    }
+                }
+            }
+            if let Some(wc) = where_clause.as_deref() {
+                if let Some(col) = expr_refs_excluded_col(wc, omitted_cols) {
+                    return Err(ProbeSkipReason::UnsupportedSql(format!(
+                        "insert_many_server_default:{col}"
+                    )));
+                }
+            }
+        }
+    }
+    for item in &stmt.returning {
+        if let ReturningItem::Expr { expr, .. } = item {
+            if let Some(col) = expr_refs_target_col(expr, &stmt.table, omitted_cols) {
+                return Err(ProbeSkipReason::UnsupportedSql(format!(
+                    "insert_many_server_default:{col}"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn expr_refs_excluded_col<'a>(expr: &'a Expr, cols: &HashSet<&str>) -> Option<&'a str> {
+    expr_find_col(expr, &|e| match e {
+        Expr::Excluded(name) if cols.contains(name.as_str()) => Some(name.as_str()),
+        _ => None,
+    })
+}
+
+fn expr_refs_target_col<'a>(
+    expr: &'a Expr,
+    target_table: &str,
+    cols: &HashSet<&str>,
+) -> Option<&'a str> {
+    expr_find_col(expr, &|e| match e {
+        Expr::Column { table, name }
+            if table.as_deref().is_none_or(|t| t == target_table)
+                && cols.contains(name.as_str()) =>
+        {
+            Some(name.as_str())
+        }
+        _ => None,
+    })
+}
+
+fn expr_find_col<'a>(
+    expr: &'a Expr,
+    pred: &impl Fn(&'a Expr) -> Option<&'a str>,
+) -> Option<&'a str> {
+    if let Some(hit) = pred(expr) {
+        return Some(hit);
+    }
+    match expr {
+        Expr::Binary { left, right, .. }
+        | Expr::AtTimeZone {
+            expr: left,
+            tz: right,
+        } => expr_find_col(left, pred).or_else(|| expr_find_col(right, pred)),
+        Expr::Between {
+            expr, low, high, ..
+        }
+        | Expr::LikeEscape {
+            expr,
+            pattern: low,
+            escape: high,
+            ..
+        } => expr_find_col(expr, pred)
+            .or_else(|| expr_find_col(low, pred))
+            .or_else(|| expr_find_col(high, pred)),
+        Expr::Case { whens, else_expr } => whens
+            .iter()
+            .find_map(|(c, r)| expr_find_col(c, pred).or_else(|| expr_find_col(r, pred)))
+            .or_else(|| else_expr.as_deref().and_then(|e| expr_find_col(e, pred))),
+        Expr::Func(f) => f
+            .args
+            .iter()
+            .find_map(|a| expr_find_col(a, pred))
+            .or_else(|| f.filter.as_deref().and_then(|e| expr_find_col(e, pred))),
+        Expr::InList { expr, list, .. } => expr_find_col(expr, pred)
+            .or_else(|| list.iter().find_map(|e| expr_find_col(e, pred))),
+        Expr::EqAny { expr, .. }
+        | Expr::EqAnySlot { expr, .. }
+        | Expr::NeAll { expr, .. }
+        | Expr::IsBool { expr, .. }
+        | Expr::Collate { expr, .. }
+        | Expr::IsNull(expr)
+        | Expr::IsNotNull(expr)
+        | Expr::Not(expr)
+        | Expr::UnaryMinus(expr)
+        | Expr::Cast { expr, .. }
+        | Expr::Extract { source: expr, .. }
+        | Expr::InSubquery { expr, .. } => expr_find_col(expr, pred),
+        Expr::Tuple(items) => items.iter().find_map(|e| expr_find_col(e, pred)),
+        _ => None,
+    }
+}
+
+fn strip_sql_literals_and_comments(sql: &str) -> String {
+    let bytes = sql.as_bytes();
+    let mut out = String::with_capacity(sql.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\'' {
+            out.push(' ');
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\'' {
+                    i += 1;
+                    if i < bytes.len() && bytes[i] == b'\'' {
+                        i += 1;
+                        continue;
+                    }
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i] == b'-' && bytes.get(i + 1) == Some(&b'-') {
+            out.push(' ');
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            out.push(' ');
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        let ch = sql[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn is_sql_default_keyword(upper: &str) -> bool {
+    matches!(
+        upper,
+        "CAST"
+            | "ARRAY"
+            | "CASE"
+            | "COALESCE"
+            | "NULLIF"
+            | "EXTRACT"
+            | "ROW"
+            | "VALUES"
+            | "EXISTS"
+            | "IN"
+            | "NOT"
+            | "AND"
+            | "OR"
+            | "WHEN"
+            | "THEN"
+            | "ELSE"
+            | "ANY"
+            | "ALL"
+            | "SOME"
+            | "INTERVAL"
+            | "TIME"
+            | "TIMESTAMP"
+            | "CHARACTER"
+            | "VARYING"
+            | "DOUBLE"
+            | "PRECISION"
+            | "BIT"
+            | "TRIM"
+            | "SUBSTRING"
+            | "POSITION"
+            | "OVERLAY"
+            | "TREAT"
+    )
+}
+
+pub(crate) fn extract_sql_default_callees(sql: &str) -> Vec<String> {
+    let cleaned = strip_sql_literals_and_comments(sql);
+    let bytes = cleaned.as_bytes();
+    let mut callees = Vec::new();
+    let mut prev_was_type_intro = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if b == b':' && bytes.get(i + 1) == Some(&b':') {
+            prev_was_type_intro = true;
+            i += 2;
+            continue;
+        }
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            while i < bytes.len()
+                && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'_' | b'$' | b'.'))
+            {
+                i += 1;
+            }
+            let ident = cleaned[start..i].trim_matches('.');
+            let mut look = i;
+            while look < bytes.len() && bytes[look].is_ascii_whitespace() {
+                look += 1;
+            }
+            let followed_by_lparen = bytes.get(look) == Some(&b'(');
+            let upper = ident.to_ascii_uppercase();
+            if followed_by_lparen && !prev_was_type_intro && !is_sql_default_keyword(&upper) {
+                callees.push(ident.to_ascii_lowercase());
+            }
+            prev_was_type_intro = upper == "AS";
+            continue;
+        }
+        prev_was_type_intro = false;
+        i += 1;
+    }
+    callees
 }
 
 fn check_insert_from_select(stmt: &InsertFromSelectStmt) -> Result<(), ProbeSkipReason> {
