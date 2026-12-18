@@ -854,7 +854,7 @@ pub(crate) fn is_aggregate_func(f: &FuncExpr) -> bool {
 }
 
 /// Returns `true` if `expr` contains any SQL aggregate function (without an `OVER` window).
-pub(crate) fn expr_contains_aggregate(expr: &Expr) -> bool {
+pub fn expr_contains_aggregate(expr: &Expr) -> bool {
     match expr {
         Expr::Func(f) => is_aggregate_func(f) || f.args.iter().any(expr_contains_aggregate),
         Expr::Binary { left, right, .. } => {
@@ -910,7 +910,7 @@ fn is_aggregate_func_name(raw: &str) -> bool {
 }
 
 /// Returns `true` if `expr` contains any window function (`OVER (...)`).
-pub(crate) fn expr_contains_window(expr: &Expr) -> bool {
+pub fn expr_contains_window(expr: &Expr) -> bool {
     match expr {
         Expr::Func(f) => f.over.is_some() || f.args.iter().any(expr_contains_window),
         Expr::Binary { left, right, .. } => {

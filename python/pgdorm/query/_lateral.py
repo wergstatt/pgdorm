@@ -1,6 +1,6 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Self
+from typing import Protocol, Self
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.enums import JoinKind, LateralJoinKind, RowLockMode, RowLockWait, _require_enum
@@ -41,6 +41,7 @@ from pgdorm.query._joins import (
 from pgdorm.query._select_cols import (
     CteJoinCol,
     CteJoinKey,
+    Projection,
     RowLockSpec,
     SelectedExprs,
     _WhereOrderLimitMixin,
@@ -90,6 +91,53 @@ class RowLockMixin(_WhereOrderLimitMixin):
         self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
     ) -> Self:
         return self._with_lock(RowLockMode.KEY_SHARE, of=of, nowait=nowait, skip_locked=skip_locked)
+
+
+class _RowLockCheckable(Protocol):
+    @property
+    def _for_lock(self) -> RowLockSpec | None: ...
+    @property
+    def _distinct(self) -> tuple[RustExpr, ...] | None: ...
+    @property
+    def _group_by(self) -> Sequence[object]: ...
+    @property
+    def _having(self) -> Expr[bool] | None: ...
+    @property
+    def _source(self) -> FromSource: ...
+    @property
+    def _projection(self) -> Projection: ...
+
+
+def _row_lock_projection_error(projection: Projection) -> str | None:
+    if not isinstance(projection, SelectedExprs):
+        return None
+    for expr, _ in projection.exprs:
+        if expr.contains_aggregate():
+            return "aggregate functions"
+        if expr.contains_window():
+            return "window functions"
+    return None
+
+
+def check_row_lock_compatibility(stmt: _RowLockCheckable) -> None:
+    """Reject PostgreSQL-illegal combinations of row locks with non-lockable SELECT clauses."""
+    if stmt._for_lock is None:
+        return
+    reason: str | None = None
+    if isinstance(stmt._source, ScalarSource):
+        reason = "a scalar SELECT without FROM"
+    elif stmt._distinct is not None:
+        reason = "DISTINCT / DISTINCT ON"
+    elif stmt._group_by:
+        reason = "GROUP BY"
+    elif stmt._having is not None:
+        reason = "HAVING"
+    else:
+        reason = _row_lock_projection_error(stmt._projection)
+    if reason is not None:
+        raise QueryBuildError(
+            f"Row-level locking ({stmt._for_lock.mode}) is not allowed with {reason}."
+        )
 
 
 def encode_from_tables(

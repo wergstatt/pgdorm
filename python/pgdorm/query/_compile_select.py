@@ -44,6 +44,7 @@ from pgdorm.query._joins import (
     UnnestSource,
     UsingJoin,
 )
+from pgdorm.query._lateral import check_row_lock_compatibility
 from pgdorm.query._select import AllTableCols, Select, SelectedCols
 from pgdorm.query._select_cols import SelectedExprs
 
@@ -583,6 +584,7 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
             "Select.include(...) requires .into(RowModel) to project and hydrate nested collections"
         )
     _check_join_lint(stmt)
+    check_row_lock_compatibility(stmt)
 
     use_user_filters = stmt._unfiltered_reason is None
     src = _resolve_select_source(stmt, search_path=search_path, use_user_filters=use_user_filters)

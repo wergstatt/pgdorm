@@ -371,6 +371,14 @@ impl PyExpr {
     fn referenced_columns(&self) -> Vec<String> {
         referenced_columns(&self.inner)
     }
+
+    fn contains_aggregate(&self) -> bool {
+        pgdorm_compiler::coverage::extract::expr_contains_aggregate(&self.inner)
+    }
+
+    fn contains_window(&self) -> bool {
+        pgdorm_compiler::coverage::extract::expr_contains_window(&self.inner)
+    }
 }
 
 #[derive(FromPyObject)]

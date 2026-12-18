@@ -298,6 +298,13 @@ class SetOpBase(_OrderLimitMixin):
     _into: type[object] | None = None
 
 
+def set_op_has_row_lock(arm: Select[object] | SetOpBase) -> bool:
+    """Return True if any arm in a SetOp tree carries a row-level lock (`FOR UPDATE/SHARE`)."""
+    if isinstance(arm, SetOpBase):
+        return set_op_has_row_lock(arm._left) or set_op_has_row_lock(arm._right)
+    return arm._for_lock is not None
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetOp[RetT = ResultRow](SetOpBase, ReadQuery[RetT]):
     def into[M](self, model: type[M]) -> SetOp[M]:
