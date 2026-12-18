@@ -498,9 +498,19 @@ class SqlCoverageReport:
             root=_merge_opt_str(self.root, other.root),
         )
 
-    def assert_min_coverage(self, min_pct: float = 100.0) -> None:
+    def assert_min_coverage(
+        self,
+        min_pct: float = 100.0,
+        *,
+        allow_probe_errors: bool = False,
+    ) -> None:
         if not (0.0 <= min_pct <= 100.0):
             raise ValueError(f"min_pct must be between 0.0 and 100.0, got {min_pct}")
+        if not allow_probe_errors and self.probe_error_queries:
+            raise AssertionError(
+                f"SQL branch coverage observed {len(self.probe_error_queries)} query(ies) "
+                f"with probe errors\n{self.format_term(show_missing=True)}"
+            )
         if min_pct > 0.0 and self.total_branches == 0:
             raise AssertionError(
                 f"SQL branch coverage has 0/0 coverable branches (required >= {min_pct:.1f}%)"

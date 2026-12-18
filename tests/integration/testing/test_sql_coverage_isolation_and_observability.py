@@ -1282,3 +1282,38 @@ async def test_iterate_keyed_and_try_advisory_xact_lock_attribution(pg_db: TestD
             cs.function == "test_iterate_keyed_and_try_advisory_xact_lock_attribution"
             for cs in q.callsites
         )
+
+
+async def test_single_query_failed_dml_salvages_pre_mutation_probe_hits(
+    dorm_db: TestDB,
+) -> None:
+    g1 = await dorm_db.insert(_guest("salvage-1@savanna.org", points=10))
+    g2 = await dorm_db.insert(_guest("salvage-2@savanna.org", points=20))
+
+    with sql_coverage() as cov:
+        with pytest.raises(pg.UniqueViolationError):
+            await dorm_db.execute(
+                pg.update(Guest)
+                .set(email=g2.email)
+                .where(Guest.guest_id == g1.guest_id)
+                .tag("salvage.unique_err")
+            )
+        with pytest.raises(pg.PostgresError):
+            await dorm_db.all(
+                pg.select(Guest)
+                .where((Guest.peanut_points / pg.lit(0)) > 0)
+                .tag("salvage.div_zero")
+            )
+
+    report = cov.report()
+    q_dml = _query_by_tag(report, "salvage.unique_err")
+    assert q_dml.probe_errors == ()
+    assert q_dml.executions == 1
+    assert any(
+        b.kind is pg.enums.SqlBranchKind.WHERE_CLAUSE and b.outcome == "true"
+        for b in q_dml.covered_branches
+    )
+    # Failed DML has rows_affected=None so neither DmlMatch branch should be falsely marked hit.
+    assert not any(b.kind is pg.enums.SqlBranchKind.DML_MATCH for b in q_dml.covered_branches)
+    # Failed SELECT whose read-only probe never ran must not record a spurious execution.
+    assert all(q.op_tag != "salvage.div_zero" for q in report.queries)

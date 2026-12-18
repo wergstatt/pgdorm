@@ -499,6 +499,14 @@ def finish_probe(pending: _PendingProbe) -> None:
         rec._record_probe(pending, callsites, hits, probe_error)
 
 
+def finish_probe_if_completed(pending: _PendingProbe) -> None:
+    """Drain salvaged probe results after an exception only when a probe actually completed."""
+    hits, probe_error = pending.probe.take_result()
+    if hits is not None or probe_error is not None:
+        for rec, callsites in pending.targets:
+            rec._record_probe(pending, callsites, hits, probe_error)
+
+
 def inspect_coverage(
     stmt: Executable[object] | PreparedQuery[object],
     *,

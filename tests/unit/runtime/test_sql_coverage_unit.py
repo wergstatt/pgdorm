@@ -19,6 +19,7 @@ from pgdorm.runtime import (
     SqlCoverageReport,
     SqlQueryCoverage,
 )
+from pgdorm.testing import assert_sql_cov, sql_coverage
 from pgdorm.typing import (
     SqlBranch as TypingSqlBranch,
 )
@@ -227,7 +228,9 @@ def test_report_merge_term_json_and_assertions(tmp_path: Path) -> None:
     assert merged.coverage_pct == pytest.approx(80.0)
     assert len(merged.unprobeable_queries) == 1
     assert len(merged.probe_error_queries) == 1
-    merged.assert_min_coverage(80.0)
+    with pytest.raises(AssertionError, match="probe errors"):
+        merged.assert_min_coverage(80.0)
+    merged.assert_min_coverage(80.0, allow_probe_errors=True)
 
     term_missing = merged.format_term(show_missing=True)
     assert "pgdorm SQL Branch Coverage" in term_missing
@@ -1645,3 +1648,30 @@ def test_range_cols_srf_and_session_mutators_inspection() -> None:
         pg.select(Guest).where(pg.func("pg_catalog.lower", Guest.first_name, returns=str) == "a")
     )
     assert cov_pg.is_probeable is True
+
+
+def test_assert_sql_cov_and_report_fail_on_probe_errors_by_default(tmp_path: Path) -> None:
+    err_q = SqlQueryCoverage(
+        shape_hash="e1e2e3e4e5e6e7e8",
+        sql="SELECT 1",
+        op_tag="probe.err",
+        callsites=(SqlCallsite(file="app/q.py", line=10, function="run"),),
+        branches=(_make_branch(0),),
+        hit_mask=0b1,
+        hit_counts=(1,),
+        executions=1,
+        probe_errors=("division by zero",),
+    )
+    report = SqlCoverageReport(queries=(err_q,))
+
+    with pytest.raises(AssertionError, match="probe errors"):
+        assert_sql_cov(report)
+    assert_sql_cov(report, allow_probe_errors=True)
+
+    with pytest.raises(AssertionError, match="probe errors"):
+        report.assert_min_coverage(100.0)
+    report.assert_min_coverage(100.0, allow_probe_errors=True)
+
+    with sql_coverage(capture_probe_sql=True, root=tmp_path) as cov:
+        assert cov._capture_probe_sql is True
+        assert cov._root == str(tmp_path.resolve())

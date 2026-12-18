@@ -35,7 +35,13 @@ from pgdorm.runtime._shortcuts import (
     prepare_get_query,
     unwrap_scalar_row,
 )
-from pgdorm.runtime._sql_cov import _STATE, _PendingProbe, finish_probe, prepare_query_probe
+from pgdorm.runtime._sql_cov import (
+    _STATE,
+    _PendingProbe,
+    finish_probe,
+    finish_probe_if_completed,
+    prepare_query_probe,
+)
 
 _MISSING: object = object()
 
@@ -50,12 +56,8 @@ def _flush_completed_probes(
     entries: Sequence[tuple[RustCompiledQuery, _PipeEntry, _PendingProbe | None]],
 ) -> None:
     for _, _, pending in entries:
-        if pending is None:
-            continue
-        hits, probe_error = pending.probe.take_result()
-        if hits is not None or probe_error is not None:
-            for rec, callsites in pending.targets:
-                rec._record_probe(pending, callsites, hits, probe_error)
+        if pending is not None:
+            finish_probe_if_completed(pending)
 
 
 class PipeHandle[RetT]:
