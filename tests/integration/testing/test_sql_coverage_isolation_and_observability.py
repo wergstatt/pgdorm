@@ -238,7 +238,8 @@ async def test_pipeline_deferred_commit_failure_stmt_index_matches_unprobed(
         await _run_deferred_commit()
 
     assert base_err.value.sqlstate == cov_err.value.sqlstate == "23503"
-    assert cov_err.value.stmt_index == base_err.value.stmt_index
+    assert base_err.value.stmt_index is None
+    assert cov_err.value.stmt_index is None
 
 
 @pytest.mark.parametrize(

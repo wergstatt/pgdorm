@@ -129,6 +129,46 @@ pub(crate) fn restore_local_statement_timeout_query() -> CompiledQuery {
     }
 }
 
+pub(crate) fn remap_batch_error_index(
+    err: &mut WireError,
+    combined_to_caller: &[Option<usize>],
+    caller_len: usize,
+) {
+    let WireError::Postgres(ref mut pg) = err else {
+        return;
+    };
+    if caller_len <= 1 {
+        pg.stmt_index = None;
+        return;
+    }
+    let combined_idx = match pg.stmt_index {
+        Some(i) => i,
+        None if combined_to_caller.len() == 1 => 0,
+        None => return,
+    };
+    pg.stmt_index = combined_to_caller.get(combined_idx).copied().flatten();
+}
+
+fn remap_probed_tx_error(
+    pe: &mut ProbedPipelineError,
+    active_to_orig: &[usize],
+    caller_len: usize,
+) {
+    for completed in &mut pe.completed_probes {
+        if let Some(&orig_idx) = active_to_orig.get(completed.user_idx) {
+            completed.user_idx = orig_idx;
+        }
+    }
+    if let WireError::Postgres(ref mut pg) = pe.error {
+        pg.stmt_index = if caller_len > 1 {
+            pe.failed_user_idx
+                .and_then(|active_idx| active_to_orig.get(active_idx).copied())
+        } else {
+            None
+        };
+    }
+}
+
 /// Active PostgreSQL transaction pinned to a single physical `PgConn`.
 pub struct PgTx {
     conn: Option<PooledConn>,
@@ -233,6 +273,28 @@ impl PgTx {
             .ok_or_else(|| WireError::Protocol("transaction already finished".into()))
     }
 
+    fn finish_tx_batch_state(
+        &mut self,
+        has_drop_table: bool,
+        batch_temp_inits: Vec<String>,
+        commit: bool,
+    ) {
+        self.pending_temp_inits.extend(batch_temp_inits);
+        if has_drop_table {
+            self.pending_temp_inits.clear();
+        }
+        if commit {
+            let keys: Vec<String> = self.pending_temp_inits.drain().collect();
+            if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
+                for key in keys {
+                    c.mark_temp_initialized(key);
+                }
+            }
+            self.finished = true;
+            self.conn.take();
+        }
+    }
+
     /// Execute `queries` in a single 1-RTT pipeline on this pinned connection.
     ///
     /// - Fuses lazy `BEGIN` + `local_settings` into Wave 1 at 0 extra RTT.
@@ -262,10 +324,12 @@ impl PgTx {
         }
         let hooks = self.take_hooks(traces);
         let mut combined = Vec::new();
+        let mut combined_to_caller: Vec<Option<usize>> = Vec::new();
         let preamble_len = if !self.started {
             let preamble = self.build_preamble();
             let len = preamble.len();
             combined.extend(preamble);
+            combined_to_caller.resize(len, None);
             self.started = true;
             len
         } else {
@@ -284,7 +348,7 @@ impl PgTx {
                 .as_mut()
                 .and_then(|c| c.conn_mut())
                 .ok_or_else(|| WireError::Protocol("transaction already finished".into()))?;
-            for q in queries {
+            for (orig_idx, q) in queries.iter().enumerate() {
                 if let Some(key) = &q.temp_init_key {
                     if conn.pool_mode() == PoolMode::Transaction {
                         return Err(WireError::Protocol(format!(
@@ -299,11 +363,15 @@ impl PgTx {
                 }
                 if let Some(ms) = q.statement_timeout_ms {
                     combined.push(save_and_set_local_statement_timeout_query(ms));
+                    combined_to_caller.push(None);
                     combined.push(q.clone());
+                    combined_to_caller.push(Some(orig_idx));
                     combined.push(restore_local_statement_timeout_query());
+                    combined_to_caller.push(None);
                     slots.push(Slot::Exec { has_timeout: true });
                 } else {
                     combined.push(q.clone());
+                    combined_to_caller.push(Some(orig_idx));
                     slots.push(Slot::Exec { has_timeout: false });
                 }
             }
@@ -311,32 +379,26 @@ impl PgTx {
 
         if commit {
             combined.push(control_query("COMMIT".to_string()));
+            combined_to_caller.push(None);
         }
 
         let conn = self.conn_mut()?;
-        let mut raw_results = conn.query_pipeline(&combined, &hooks).await?;
+        let mut raw_results = conn
+            .query_pipeline(&combined, &hooks)
+            .await
+            .map_err(|mut err| {
+                remap_batch_error_index(&mut err, &combined_to_caller, queries.len());
+                err
+            })?;
         if commit {
             raw_results.pop();
         }
         let mut exec_iter = raw_results.split_off(preamble_len).into_iter();
 
-        self.pending_temp_inits.extend(batch_temp_inits);
-        if queries
+        let has_drop = queries
             .iter()
-            .any(|q| crate::conn::pipeline::is_drop_table_sql(&q.sql))
-        {
-            self.pending_temp_inits.clear();
-        }
-        if commit {
-            let keys: Vec<String> = self.pending_temp_inits.drain().collect();
-            if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
-                for key in keys {
-                    c.mark_temp_initialized(key);
-                }
-            }
-            self.finished = true;
-            self.conn.take();
-        }
+            .any(|q| crate::conn::pipeline::is_drop_table_sql(&q.sql));
+        self.finish_tx_batch_state(has_drop, batch_temp_inits, commit);
 
         let mut out = Vec::with_capacity(queries.len());
         for slot in slots {
@@ -455,11 +517,7 @@ impl PgTx {
         {
             Ok(pairs) => pairs,
             Err(mut pe) => {
-                for completed in &mut pe.completed_probes {
-                    if let Some(&orig_idx) = active_to_orig.get(completed.user_idx) {
-                        completed.user_idx = orig_idx;
-                    }
-                }
+                remap_probed_tx_error(&mut pe, &active_to_orig, items.len());
                 return Err(pe);
             }
         };
@@ -467,23 +525,10 @@ impl PgTx {
             retry_unknown_oid_selects(conn, &active_items, &mut active_pairs).await?;
         }
 
-        self.pending_temp_inits.extend(batch_temp_inits);
-        if items
+        let has_drop = items
             .iter()
-            .any(|it| crate::conn::pipeline::is_drop_table_sql(&it.query.sql))
-        {
-            self.pending_temp_inits.clear();
-        }
-        if commit {
-            let keys: Vec<String> = self.pending_temp_inits.drain().collect();
-            if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
-                for key in keys {
-                    c.mark_temp_initialized(key);
-                }
-            }
-            self.finished = true;
-            self.conn.take();
-        }
+            .any(|it| crate::conn::pipeline::is_drop_table_sql(&it.query.sql));
+        self.finish_tx_batch_state(has_drop, batch_temp_inits, commit);
 
         let mut out = Vec::with_capacity(items.len());
         for mapped in item_map {
