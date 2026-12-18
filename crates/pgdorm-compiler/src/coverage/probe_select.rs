@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
-    BinOp, Expr, FromSource, GroupByItem, JoinClause, JoinCondition, JoinKind, SelectItem,
-    SelectStmt,
+    BinOp, Expr, ExprOrigin, FromSource, FuncExpr, FuncName, GroupByItem, JoinClause,
+    JoinCondition, JoinKind, JoinOrigin, SelectItem, SelectStmt,
 };
 use crate::compose::{
     write_query_ast, CteDef, CteMaterialized, QueryAst, SearchOrder, SetOpKind, SetOpStmt, WithStmt,
@@ -12,8 +12,10 @@ use crate::compose::{
 use crate::coverage::extract::{
     expr_contains_aggregate, expr_contains_window, extract_agg_inner_branches,
     extract_clause_branches, extract_expr_branches, extract_pred_tree, is_ast_correlated,
-    write_probe_bool, BranchCatalog, CorrelatedSubquery, ExtractCtx, ProbeBool, StageProbes,
+    strip_correlation_guards, write_probe_bool, BranchCatalog, CorrelatedSubquery, ExtractCtx,
+    ProbeBool, StageProbes,
 };
+use pgdorm_ir::{PgType, Value};
 use crate::coverage::nullability::{is_cte_relation, NullabilityEnv};
 use crate::coverage::types::{SchemaNullability, SqlBranchKind};
 use crate::ddl::{qualify_table, quote_ident};
@@ -313,6 +315,7 @@ pub(crate) fn collect_select_probe_with_outer(
         .as_ref()
         .map(|f| vec![ProbeBool::IsTrue(f.clone())])
         .unwrap_or_default();
+    collect_include_children_branches(stmt, &where_guard, catalog, &mut flat.probes);
 
     // Stage 3-6: GROUP BY, aggregate internals, HAVING, ORDER BY, and bounded projections.
     let mut s4 = StageProbes::default();
@@ -522,7 +525,14 @@ fn collect_join_and_where_probes(
     for (idx, j) in stmt.joins.iter().enumerate() {
         collect_single_join_on_probes(stmt, idx, j, outer_env, schema, catalog, plan);
         if let Some(lat) = &j.lateral_subquery {
-            collect_lateral_join_subquery_probes(stmt, idx, lat, outer_env, schema, catalog, plan);
+            collect_lateral_join_subquery_probes(
+                stmt,
+                (idx, j),
+                lat,
+                (outer_env, schema),
+                catalog,
+                plan,
+            );
         }
     }
     if let Some(filter) = &stmt.filter {
@@ -542,25 +552,202 @@ fn collect_join_and_where_probes(
     }
 }
 
+fn collect_include_children_branches(
+    stmt: &SelectStmt,
+    where_guard: &[ProbeBool],
+    catalog: &mut BranchCatalog,
+    probes: &mut Vec<(usize, ProbeBool)>,
+) {
+    for j in &stmt.joins {
+        if j.origin != Some(JoinOrigin::Include) {
+            continue;
+        }
+        let alias = j.alias.as_deref().unwrap_or(&j.table).to_owned();
+        let len_expr = Expr::Func(Box::new(FuncExpr {
+            name: FuncName::known_builtin("jsonb_array_length"),
+            args: vec![Expr::Column {
+                table: Some(alias.clone()),
+                name: "items".to_owned(),
+            }],
+            distinct: false,
+            order_by: Vec::new(),
+            within_group: Vec::new(),
+            filter: None,
+            over: None,
+        }));
+        let zero = Expr::Param {
+            value: Value::Int4(0),
+            pg_type: PgType::Int4,
+        };
+        let has_children = Expr::Binary {
+            left: Box::new(len_expr.clone()),
+            op: BinOp::Gt,
+            right: Box::new(zero.clone()),
+        };
+        let is_empty = Expr::Binary {
+            left: Box::new(len_expr),
+            op: BinOp::Eq,
+            right: Box::new(zero),
+        };
+        let frag = format!("include {alias}");
+        catalog.with_provenance(Some("include".to_owned()), None, |catalog| {
+            let decision_id = catalog.next_decision_id();
+            catalog.push_sql(
+                probes,
+                (decision_id, SqlBranchKind::IncludeChildren),
+                "has_children",
+                frag.clone(),
+                format!("include `{alias}` returned >= 1 child"),
+                ProbeBool::guarded(where_guard, ProbeBool::IsTrue(has_children)),
+            );
+            catalog.push_sql(
+                probes,
+                (decision_id, SqlBranchKind::IncludeChildren),
+                "empty",
+                frag,
+                format!("include `{alias}` returned 0 children"),
+                ProbeBool::guarded(where_guard, ProbeBool::IsTrue(is_empty)),
+            );
+        });
+    }
+}
+
+fn strip_lateral_select_for_user_probes(sub: &SelectStmt) -> SelectStmt {
+    SelectStmt {
+        items: Vec::new(),
+        group_by: Vec::new(),
+        order_by: Vec::new(),
+        limit: None,
+        offset: None,
+        for_lock: None,
+        ..sub.clone()
+    }
+}
+
+fn build_knn_user_filter_ast(lat: &QueryAst) -> Option<QueryAst> {
+    let QueryAst::SetOp(set_op) = lat else {
+        return None;
+    };
+    let QueryAst::Select(le_sub) = &set_op.left else {
+        return None;
+    };
+    let le_filter = le_sub.filter.as_ref()?;
+    let (_, Some(user_rem)) = strip_correlation_guards(le_filter) else {
+        return None;
+    };
+    let mut probe_sel = strip_lateral_select_for_user_probes(le_sub);
+    let le_corr = extract_correlation_expr(le_filter);
+    let gt_corr = match &set_op.right {
+        QueryAst::Select(gt_sub) => gt_sub.filter.as_ref().and_then(extract_correlation_expr),
+        _ => None,
+    };
+    let combined_corr = match (le_corr, gt_corr) {
+        (Some(l), Some(g)) => Some(Expr::Annotated {
+            expr: Box::new(Expr::Binary {
+                left: Box::new(l),
+                op: BinOp::Or,
+                right: Box::new(g),
+            }),
+            origin: ExprOrigin::SemiJoinCorrelation,
+        }),
+        (Some(c), None) | (None, Some(c)) => Some(Expr::Annotated {
+            expr: Box::new(c),
+            origin: ExprOrigin::SemiJoinCorrelation,
+        }),
+        (None, None) => None,
+    };
+    probe_sel.filter = Some(match combined_corr {
+        Some(corr) => Expr::Binary {
+            left: Box::new(corr),
+            op: BinOp::And,
+            right: Box::new(user_rem),
+        },
+        None => user_rem,
+    });
+    Some(QueryAst::Select(Box::new(probe_sel)))
+}
+
+fn extract_correlation_expr(expr: &Expr) -> Option<Expr> {
+    match expr {
+        Expr::Annotated {
+            expr: inner,
+            origin: ExprOrigin::SemiJoinCorrelation,
+        } => Some((**inner).clone()),
+        Expr::Binary {
+            left,
+            op: BinOp::And,
+            right,
+        } => match (
+            extract_correlation_expr(left),
+            extract_correlation_expr(right),
+        ) {
+            (None, None) => None,
+            (Some(e), None) | (None, Some(e)) => Some(e),
+            (Some(l), Some(r)) => Some(Expr::Binary {
+                left: Box::new(l),
+                op: BinOp::And,
+                right: Box::new(r),
+            }),
+        },
+        _ => None,
+    }
+}
+
+fn lateral_probe_ast_for_origin(origin: JoinOrigin, lat: &QueryAst) -> Option<QueryAst> {
+    match origin {
+        JoinOrigin::Include => {
+            let inner_sel = match lat {
+                QueryAst::Select(sub) => Some(sub.as_ref()),
+                QueryAst::With(w) => w.ctes.first().and_then(|c| match &c.base {
+                    QueryAst::Select(sub) => Some(sub.as_ref()),
+                    _ => None,
+                }),
+                _ => None,
+            }?;
+            Some(QueryAst::Select(Box::new(
+                strip_lateral_select_for_user_probes(inner_sel),
+            )))
+        }
+        JoinOrigin::AsofJoin => match lat {
+            QueryAst::Select(sub) => Some(QueryAst::Select(Box::new(
+                strip_lateral_select_for_user_probes(sub),
+            ))),
+            _ => None,
+        },
+        JoinOrigin::KnnJoin => build_knn_user_filter_ast(lat),
+    }
+}
+
 fn collect_lateral_join_subquery_probes(
     stmt: &SelectStmt,
-    idx: usize,
+    join_pos: (usize, &JoinClause),
     lat: &QueryAst,
-    outer_env: Option<&NullabilityEnv<'_>>,
-    schema: &SchemaNullability,
+    env_schema: (Option<&NullabilityEnv<'_>>, &SchemaNullability),
     catalog: &mut BranchCatalog,
     plan: &mut ProbePlan,
 ) {
+    let (idx, j) = join_pos;
+    let (outer_env, schema) = env_schema;
+    let owned_ast;
+    let target_lat = if let Some(origin) = j.origin {
+        let Some(stripped) = lateral_probe_ast_for_origin(origin, lat) else {
+            return;
+        };
+        owned_ast = stripped;
+        &owned_ast
+    } else {
+        lat
+    };
     let base_pre =
         NullabilityEnv::from_select_joins_with_ctes(stmt, idx, schema, &plan.active_ctes);
     let pre_env = match outer_env {
         Some(outer) => base_pre.with_outer_scope(outer),
         None => base_pre,
     };
-    if is_ast_correlated(lat, &pre_env) {
+    if is_ast_correlated(target_lat, &pre_env) {
         let laterals = compile_correlated_laterals(
             vec![CorrelatedSubquery {
-                ast: lat.clone(),
+                ast: target_lat.clone(),
                 guards: Vec::new(),
             }],
             &pre_env,
@@ -589,7 +776,7 @@ fn collect_lateral_join_subquery_probes(
             );
         }
     } else {
-        crate::coverage::collect_ast_probe(lat, schema, catalog, plan);
+        crate::coverage::collect_ast_probe(target_lat, schema, catalog, plan);
     }
 }
 
@@ -650,6 +837,7 @@ fn collect_single_join_on_probes(
         extra_filter: None,
         lateral_subquery: j.lateral_subquery.clone(),
         unnest: j.unnest.clone(),
+        origin: j.origin,
     });
     let stage_idx = plan.push_stage(
         ProbeStage::FlatSelect {
@@ -897,15 +1085,23 @@ fn extract_outer_join_branches(
     };
 
     for (idx, j) in stmt.joins.iter().enumerate() {
-        if !matches!(j.kind, JoinKind::Left | JoinKind::Right | JoinKind::Full) {
+        let is_inner_temporal = j.kind == JoinKind::Inner
+            && matches!(j.origin, Some(JoinOrigin::AsofJoin | JoinOrigin::KnnJoin));
+        if !matches!(j.kind, JoinKind::Left | JoinKind::Right | JoinKind::Full)
+            && !is_inner_temporal
+        {
             continue;
         }
-        let has_disturbing_follower = stmt.joins[idx + 1..]
-            .iter()
-            .any(|later| !matches!(later.kind, JoinKind::Left));
+        let has_disturbing_follower = is_inner_temporal
+            || stmt.joins[idx + 1..]
+                .iter()
+                .any(|later| !matches!(later.kind, JoinKind::Left));
         if has_disturbing_follower {
             let mut prefix = stmt.clone();
             prefix.joins = stmt.joins[..=idx].to_vec();
+            if is_inner_temporal {
+                prefix.joins[idx].kind = JoinKind::Left;
+            }
             let mut prefix_probes = Vec::new();
             let mut p_wrap_base = false;
             let mut p_wrapped = vec![false; idx + 1];
@@ -970,14 +1166,16 @@ fn push_join_match_for_index(
     } else {
         (ProbeBool::True, ProbeBool::True)
     };
-    push_join_match_specs(
-        j.kind,
-        &j_alias,
-        (l_nn, l_nu),
-        (r_nn, r_nu),
-        catalog,
-        probes,
-    );
+    catalog.with_provenance(j.origin.map(|o| o.as_str().to_owned()), None, |catalog| {
+        push_join_match_specs(
+            j.kind,
+            &j_alias,
+            (l_nn, l_nu),
+            (r_nn, r_nu),
+            catalog,
+            probes,
+        );
+    });
 }
 
 fn join_non_null_col(

@@ -5,10 +5,10 @@ use std::collections::{HashMap, HashSet};
 use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
-    BinOp, DeleteStmt, Expr, FromSource, FuncExpr, GroupByItem, InsertFromSelectStmt, InsertStmt,
-    InsertValue, JoinClause, JoinCondition, MergeAction, MergeClause, MergeReturningItem,
-    MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy, ReturningItem,
-    SelectItem, SelectStmt, UpdateStmt, UpdateValue, WindowSpec,
+    BinOp, DeleteStmt, Expr, ExprOrigin, FromSource, FuncExpr, GroupByItem, InsertFromSelectStmt,
+    InsertStmt, InsertValue, JoinClause, JoinCondition, MergeAction, MergeClause,
+    MergeReturningItem, MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy,
+    ReturningItem, SelectItem, SelectStmt, UpdateStmt, UpdateValue, WindowSpec,
 };
 use crate::compose::{write_query_ast, CteDef, QueryAst, SetOpStmt, WithStmt};
 use crate::coverage::builtins::{lookup_builtin, BuiltinKind};
@@ -219,6 +219,8 @@ pub(crate) struct BranchCatalog {
     pub(crate) branches: Vec<SqlBranchSpec>,
     pub(crate) result_derived: Vec<ResultDerivedRule>,
     next_decision: u32,
+    pub(crate) active_origin: Option<String>,
+    pub(crate) active_rollup_key: Option<String>,
 }
 
 impl BranchCatalog {
@@ -226,6 +228,20 @@ impl BranchCatalog {
         let id = self.next_decision;
         self.next_decision += 1;
         id
+    }
+
+    pub(crate) fn with_provenance<R>(
+        &mut self,
+        origin: Option<String>,
+        rollup_key: Option<String>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let prev_origin = std::mem::replace(&mut self.active_origin, origin);
+        let prev_rollup = std::mem::replace(&mut self.active_rollup_key, rollup_key);
+        let out = f(self);
+        self.active_origin = prev_origin;
+        self.active_rollup_key = prev_rollup;
+        out
     }
 
     pub(crate) fn push_sql(
@@ -249,6 +265,8 @@ impl BranchCatalog {
             outcome,
             sql_fragment: sql_fragment.into(),
             description: description.into(),
+            origin: self.active_origin.clone(),
+            rollup_key: self.active_rollup_key.clone(),
         });
         probes.push((index, probe));
         index
@@ -274,6 +292,8 @@ impl BranchCatalog {
             outcome,
             sql_fragment: sql_fragment.into(),
             description: description.into(),
+            origin: self.active_origin.clone(),
+            rollup_key: self.active_rollup_key.clone(),
         });
         self.result_derived.push(make_rule(index));
         index
@@ -289,6 +309,103 @@ pub(crate) struct ExtractCtx<'a, 'b> {
     pub(crate) stage: &'a mut StageProbes,
 }
 
+impl ExtractCtx<'_, '_> {
+    pub(crate) fn with_provenance(
+        &mut self,
+        origin: Option<String>,
+        rollup_key: Option<String>,
+        f: impl FnOnce(&mut Self),
+    ) {
+        let prev_origin = std::mem::replace(&mut self.catalog.active_origin, origin);
+        let prev_rollup = std::mem::replace(&mut self.catalog.active_rollup_key, rollup_key);
+        f(self);
+        self.catalog.active_origin = prev_origin;
+        self.catalog.active_rollup_key = prev_rollup;
+    }
+}
+
+/// Split top-level `AND`-chained `SemiJoinCorrelation` expressions into `ProbeBool` guards,
+/// returning any remaining non-correlation predicate expression.
+pub(crate) fn strip_correlation_guards(expr: &Expr) -> (Vec<ProbeBool>, Option<Expr>) {
+    let mut guards = Vec::new();
+    let rem = split_correlation_inner(expr, &mut guards);
+    (guards, rem)
+}
+
+fn split_correlation_inner(expr: &Expr, guards: &mut Vec<ProbeBool>) -> Option<Expr> {
+    match expr {
+        Expr::Annotated {
+            expr: inner,
+            origin: ExprOrigin::SemiJoinCorrelation,
+        } => {
+            guards.push(ProbeBool::IsTrue((**inner).clone()));
+            None
+        }
+        Expr::Binary {
+            left,
+            op: BinOp::And,
+            right,
+        } => {
+            let l = split_correlation_inner(left, guards);
+            let r = split_correlation_inner(right, guards);
+            match (l, r) {
+                (None, None) => None,
+                (Some(e), None) | (None, Some(e)) => Some(e),
+                (Some(l_expr), Some(r_expr)) => Some(Expr::Binary {
+                    left: Box::new(l_expr),
+                    op: BinOp::And,
+                    right: Box::new(r_expr),
+                }),
+            }
+        }
+        other => Some(other.clone()),
+    }
+}
+
+/// Remove top-level `AND`-chained `Expr::Annotated` nodes whose origin matches `drop_pred`.
+pub(crate) fn strip_annotated_origin(
+    expr: &Expr,
+    drop_pred: &impl Fn(&ExprOrigin) -> bool,
+) -> Option<Expr> {
+    match expr {
+        Expr::Annotated { origin, .. } if drop_pred(origin) => None,
+        Expr::Binary {
+            left,
+            op: BinOp::And,
+            right,
+        } => {
+            let l = strip_annotated_origin(left, drop_pred);
+            let r = strip_annotated_origin(right, drop_pred);
+            match (l, r) {
+                (None, None) => None,
+                (Some(e), None) | (None, Some(e)) => Some(e),
+                (Some(l_expr), Some(r_expr)) => Some(Expr::Binary {
+                    left: Box::new(l_expr),
+                    op: BinOp::And,
+                    right: Box::new(r_expr),
+                }),
+            }
+        }
+        other => Some(other.clone()),
+    }
+}
+
+/// Check whether a top-level `AND`-tree contains an `Expr::Annotated` node matching `pred`.
+pub(crate) fn expr_has_origin(expr: &Expr, pred: &impl Fn(&ExprOrigin) -> bool) -> bool {
+    match expr {
+        Expr::Annotated {
+            expr: inner,
+            origin,
+        } => pred(origin) || expr_has_origin(inner, pred),
+        Expr::Binary {
+            left,
+            op: BinOp::And,
+            right,
+        } => expr_has_origin(left, pred) || expr_has_origin(right, pred),
+        _ => false,
+    }
+}
+
 /// Extract branches for a top-level boolean clause (`WHERE`, `HAVING`, `QUALIFY`, `FILTER`).
 ///
 /// Compound `AND`/`OR` clauses emit a `*Clause` (`kept` / `filtered_out`) plus short-circuit-guarded
@@ -299,17 +416,33 @@ pub(crate) fn extract_clause_branches(
     outer_guards: &[ProbeBool],
     ctx: &mut ExtractCtx<'_, '_>,
 ) {
+    let (corr_guards, Some(rem)) = strip_correlation_guards(expr) else {
+        return;
+    };
+    let eff_guards: Vec<ProbeBool> = outer_guards.iter().cloned().chain(corr_guards).collect();
+    if let Expr::Annotated {
+        expr: inner,
+        origin: origin @ ExprOrigin::TableFilter { .. },
+    } = &rem
+    {
+        ctx.with_provenance(
+            Some(origin.as_str().to_owned()),
+            origin.rollup_key(),
+            |ctx| extract_clause_branches(inner, kinds, &eff_guards, ctx),
+        );
+        return;
+    }
     let (clause_kind, pred_kind) = kinds;
-    if is_compound_logic(expr) {
+    if is_compound_logic(&rem) {
         let decision_id = ctx.catalog.next_decision_id();
-        let frag = render_expr_fragment(expr, ctx.qualify);
+        let frag = render_expr_fragment(&rem, ctx.qualify);
         ctx.catalog.push_sql(
             &mut ctx.stage.probes,
             (decision_id, clause_kind),
             "kept",
             frag.clone(),
             format!("{} evaluates true (row kept)", clause_kind.as_str()),
-            ProbeBool::guarded(outer_guards, ProbeBool::IsTrue(expr.clone())),
+            ProbeBool::guarded(&eff_guards, ProbeBool::IsTrue(rem.clone())),
         );
         ctx.catalog.push_sql(
             &mut ctx.stage.probes,
@@ -320,10 +453,10 @@ pub(crate) fn extract_clause_branches(
                 "{} evaluates false/unknown (row filtered out)",
                 clause_kind.as_str()
             ),
-            ProbeBool::guarded(outer_guards, ProbeBool::IsNotTrue(expr.clone())),
+            ProbeBool::guarded(&eff_guards, ProbeBool::IsNotTrue(rem.clone())),
         );
     }
-    extract_pred_tree(expr, pred_kind, outer_guards, ctx);
+    extract_pred_tree(&rem, pred_kind, &eff_guards, ctx);
 }
 
 pub(crate) fn is_compound_logic(expr: &Expr) -> bool {
@@ -333,6 +466,11 @@ pub(crate) fn is_compound_logic(expr: &Expr) -> bool {
             ..
         } => true,
         Expr::Not(inner) => is_compound_logic(inner),
+        Expr::Annotated {
+            expr: inner,
+            origin: ExprOrigin::TableFilter { .. },
+        } => is_compound_logic(inner),
+        Expr::Annotated { .. } => false,
         _ => false,
     }
 }
@@ -348,6 +486,10 @@ pub(crate) fn extract_pred_tree(
         return;
     }
     match expr {
+        Expr::Annotated {
+            expr: inner,
+            origin,
+        } => extract_annotated_pred(inner, origin, pred_kind, guards, ctx),
         Expr::Binary {
             left,
             op: BinOp::And,
@@ -380,6 +522,91 @@ pub(crate) fn extract_pred_tree(
             extract_between_branches(expr, (val, low, high), pred_kind, guards, ctx);
         }
         atom => extract_atomic_pred(atom, pred_kind, guards, ctx),
+    }
+}
+
+fn extract_annotated_pred(
+    inner: &Expr,
+    origin: &ExprOrigin,
+    pred_kind: SqlBranchKind,
+    guards: &[ProbeBool],
+    ctx: &mut ExtractCtx<'_, '_>,
+) {
+    match origin {
+        ExprOrigin::TableFilter { .. } => {
+            ctx.with_provenance(
+                Some(origin.as_str().to_owned()),
+                origin.rollup_key(),
+                |ctx| extract_pred_tree(inner, pred_kind, guards, ctx),
+            );
+        }
+        ExprOrigin::SeekCursor => {
+            ctx.with_provenance(Some("seek_cursor".to_owned()), None, |ctx| {
+                let decision_id = ctx.catalog.next_decision_id();
+                let frag = render_expr_fragment(inner, ctx.qualify);
+                ctx.catalog.push_sql(
+                    &mut ctx.stage.probes,
+                    (decision_id, SqlBranchKind::SeekCursor),
+                    "kept",
+                    frag.clone(),
+                    format!("seek cursor `{frag}` kept row"),
+                    ProbeBool::guarded(guards, ProbeBool::IsTrue(inner.clone())),
+                );
+                ctx.catalog.push_sql(
+                    &mut ctx.stage.probes,
+                    (decision_id, SqlBranchKind::SeekCursor),
+                    "filtered_out",
+                    frag,
+                    "seek cursor filtered out row".to_owned(),
+                    ProbeBool::guarded(guards, ProbeBool::IsNotTrue(inner.clone())),
+                );
+            });
+        }
+        ExprOrigin::SemiJoinCorrelation => {}
+        ExprOrigin::OptimisticLock => {
+            ctx.with_provenance(Some("optimistic_lock".to_owned()), None, |ctx| {
+                let decision_id = ctx.catalog.next_decision_id();
+                let frag = render_expr_fragment(inner, ctx.qualify);
+                ctx.catalog.push_sql(
+                    &mut ctx.stage.probes,
+                    (decision_id, SqlBranchKind::OptimisticLock),
+                    "matched",
+                    frag.clone(),
+                    format!("optimistic lock `{frag}` matched"),
+                    ProbeBool::guarded(guards, ProbeBool::IsTrue(inner.clone())),
+                );
+                ctx.catalog.push_sql(
+                    &mut ctx.stage.probes,
+                    (decision_id, SqlBranchKind::OptimisticLock),
+                    "conflict",
+                    frag,
+                    "optimistic lock conflict".to_owned(),
+                    ProbeBool::guarded(guards, ProbeBool::IsNotTrue(inner.clone())),
+                );
+            });
+        }
+        ExprOrigin::ShortcutPkMatch => {
+            ctx.with_provenance(Some("shortcut_pk_match".to_owned()), None, |ctx| {
+                let decision_id = ctx.catalog.next_decision_id();
+                let frag = render_expr_fragment(inner, ctx.qualify);
+                ctx.catalog.push_sql(
+                    &mut ctx.stage.probes,
+                    (decision_id, pred_kind),
+                    "true",
+                    frag.clone(),
+                    format!("predicate `{frag}` is TRUE"),
+                    ProbeBool::guarded(guards, ProbeBool::IsTrue(inner.clone())),
+                );
+                ctx.catalog.push_sql(
+                    &mut ctx.stage.probes,
+                    (decision_id, pred_kind),
+                    "false",
+                    frag.clone(),
+                    format!("predicate `{frag}` is FALSE"),
+                    ProbeBool::guarded(guards, ProbeBool::IsFalse(inner.clone())),
+                );
+            });
+        }
     }
 }
 
@@ -538,25 +765,11 @@ pub(crate) fn extract_expr_branches(
             extract_expr_branches(escape, guards, ctx);
         }
         Expr::Exists { subquery, .. } | Expr::ScalarSubquery(subquery) => {
-            if is_subquery_correlated(subquery, ctx.env) {
-                ctx.stage.correlated.push(CorrelatedSubquery {
-                    ast: QueryAst::Select(subquery.clone()),
-                    guards: guards.to_vec(),
-                });
-            } else {
-                record_uncorrelated_subquery(subquery, guards, ctx.stage);
-            }
+            record_subquery_expr(subquery, guards, ctx);
         }
         Expr::InSubquery { expr, subquery, .. } => {
             extract_expr_branches(expr, guards, ctx);
-            if is_subquery_correlated(subquery, ctx.env) {
-                ctx.stage.correlated.push(CorrelatedSubquery {
-                    ast: QueryAst::Select(subquery.clone()),
-                    guards: guards.to_vec(),
-                });
-            } else {
-                record_uncorrelated_subquery(subquery, guards, ctx.stage);
-            }
+            record_subquery_expr(subquery, guards, ctx);
         }
         Expr::AtTimeZone { expr, tz } => {
             extract_expr_branches(expr, guards, ctx);
@@ -584,6 +797,18 @@ pub(crate) fn extract_expr_branches(
                 extract_expr_branches(item, guards, ctx);
             }
         }
+        Expr::Annotated {
+            expr: inner,
+            origin,
+        } => {
+            if matches!(origin, ExprOrigin::TableFilter { .. }) {
+                ctx.with_provenance(
+                    Some(origin.as_str().to_owned()),
+                    origin.rollup_key(),
+                    |ctx| extract_expr_branches(inner, guards, ctx),
+                );
+            }
+        }
         Expr::Column { .. }
         | Expr::Param { .. }
         | Expr::ParamSlot { .. }
@@ -593,6 +818,17 @@ pub(crate) fn extract_expr_branches(
         | Expr::Excluded(_)
         | Expr::TableRow(_)
         | Expr::Currval { .. } => {}
+    }
+}
+
+fn record_subquery_expr(subquery: &SelectStmt, guards: &[ProbeBool], ctx: &mut ExtractCtx<'_, '_>) {
+    if is_subquery_correlated(subquery, ctx.env) {
+        ctx.stage.correlated.push(CorrelatedSubquery {
+            ast: QueryAst::Select(Box::new(subquery.clone())),
+            guards: guards.to_vec(),
+        });
+    } else {
+        record_uncorrelated_subquery(subquery, guards, ctx.stage);
     }
 }
 
@@ -689,7 +925,8 @@ pub(crate) fn extract_agg_inner_branches(
         | Expr::Not(expr)
         | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
-        | Expr::Extract { source: expr, .. } => extract_agg_inner_branches(expr, where_guard, ctx),
+        | Expr::Extract { source: expr, .. }
+        | Expr::Annotated { expr, .. } => extract_agg_inner_branches(expr, where_guard, ctx),
         Expr::Tuple(items) => {
             for item in items {
                 extract_agg_inner_branches(item, where_guard, ctx);
@@ -899,7 +1136,8 @@ pub fn expr_contains_aggregate(expr: &Expr) -> bool {
         | Expr::Not(expr)
         | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
-        | Expr::Extract { source: expr, .. } => expr_contains_aggregate(expr),
+        | Expr::Extract { source: expr, .. }
+        | Expr::Annotated { expr, .. } => expr_contains_aggregate(expr),
         Expr::Tuple(items) => items.iter().any(expr_contains_aggregate),
         _ => false,
     }
@@ -949,7 +1187,8 @@ pub fn expr_contains_window(expr: &Expr) -> bool {
         | Expr::Not(expr)
         | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
-        | Expr::Extract { source: expr, .. } => expr_contains_window(expr),
+        | Expr::Extract { source: expr, .. }
+        | Expr::Annotated { expr, .. } => expr_contains_window(expr),
         Expr::Tuple(items) => items.iter().any(expr_contains_window),
         _ => false,
     }
@@ -1221,7 +1460,8 @@ fn expr_refs_outer(expr: &Expr, scope: &OuterRefScope<'_>, allow_alias: bool) ->
         | Expr::Not(expr)
         | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
-        | Expr::Extract { source: expr, .. } => expr_refs_outer(expr, scope, allow_alias),
+        | Expr::Extract { source: expr, .. }
+        | Expr::Annotated { expr, .. } => expr_refs_outer(expr, scope, allow_alias),
         Expr::Tuple(items) => items.iter().any(|e| expr_refs_outer(e, scope, allow_alias)),
         _ => false,
     }
@@ -1457,6 +1697,10 @@ fn map_expr_leaves_unary(expr: &Expr, f: &impl Fn(&Expr) -> Option<Expr>) -> Exp
             tz: Box::new(map_expr_leaves(tz, f)),
         },
         Expr::Tuple(items) => Expr::Tuple(items.iter().map(|e| map_expr_leaves(e, f)).collect()),
+        Expr::Annotated { expr, origin } => Expr::Annotated {
+            expr: Box::new(map_expr_leaves(expr, f)),
+            origin: origin.clone(),
+        },
         other => other.clone(),
     }
 }
@@ -1534,6 +1778,7 @@ pub(crate) fn substitute_slots_in_ast(ast: &QueryAst, slots: &HashMap<String, Va
             filter: s.filter.as_ref().map(|e| subst_expr(e, slots)),
             returning: subst_returning(&s.returning, slots),
             tag: s.tag.clone(),
+            origin: s.origin,
         })),
         QueryAst::Delete(s) => QueryAst::Delete(Box::new(DeleteStmt {
             schema: s.schema.clone(),
@@ -1620,6 +1865,7 @@ fn subst_join(j: &JoinClause, slots: &HashMap<String, Value>) -> JoinClause {
             .as_deref()
             .map(|ast| Box::new(substitute_slots_in_ast(ast, slots))),
         unnest: j.unnest.clone(),
+        origin: j.origin,
     }
 }
 
@@ -1912,6 +2158,10 @@ fn subst_expr_unary(expr: &Expr, slots: &HashMap<String, Value>) -> Expr {
         Expr::Extract { field, source } => Expr::Extract {
             field: *field,
             source: Box::new(subst_expr(source, slots)),
+        },
+        Expr::Annotated { expr, origin } => Expr::Annotated {
+            expr: Box::new(subst_expr(expr, slots)),
+            origin: origin.clone(),
         },
         other => other.clone(),
     }

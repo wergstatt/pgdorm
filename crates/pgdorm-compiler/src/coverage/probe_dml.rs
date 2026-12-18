@@ -5,15 +5,16 @@ use std::collections::HashMap;
 use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
-    DeleteStmt, Expr, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, MergeAction,
-    MergeClause, MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt, MergeValue,
-    OnConflict, OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
+    DeleteStmt, DmlOrigin, Expr, ExprOrigin, InsertFromSelectStmt, InsertManyStmt, InsertStmt,
+    InsertValue, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem, MergeSource,
+    MergeStmt, MergeValue, OnConflict, OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
 };
 use crate::compose::write_query_ast;
 use crate::coverage::extract::{
-    extract_clause_branches, extract_expr_branches, extract_pred_tree, is_compound_logic,
-    render_expr_fragment, rewrite_excluded_in_expr, rewrite_probe_bool_post_image, BranchCatalog,
-    CorrelatedSubquery, ExtractCtx, ProbeBool, StageProbes,
+    expr_has_origin, extract_clause_branches, extract_expr_branches, extract_pred_tree,
+    is_compound_logic, render_expr_fragment, rewrite_excluded_in_expr,
+    rewrite_probe_bool_post_image, strip_annotated_origin, BranchCatalog, CorrelatedSubquery,
+    ExtractCtx, ProbeBool, StageProbes,
 };
 use crate::coverage::nullability::{expr_can_be_null, is_cte_relation, NullabilityEnv};
 use crate::coverage::probe_select::{
@@ -51,7 +52,21 @@ pub(crate) fn collect_update_probe(
     catalog: &mut BranchCatalog,
     plan: &mut ProbePlan,
 ) {
-    push_dml_match_branches(catalog, &stmt.table, "UPDATE");
+    let is_opt_lock = stmt.origin == Some(DmlOrigin::OptimisticLockUpdate)
+        || stmt
+            .filter
+            .as_ref()
+            .is_some_and(|e| expr_has_origin(e, &|o| matches!(o, ExprOrigin::OptimisticLock)));
+    let is_shortcut_pk = stmt.origin == Some(DmlOrigin::ShortcutUpdateByPk);
+    if is_opt_lock {
+        push_optimistic_lock_branches(catalog, &stmt.table);
+    } else if is_shortcut_pk {
+        catalog.with_provenance(Some("shortcut_update_by_pk".to_owned()), None, |catalog| {
+            push_dml_match_branches(catalog, &stmt.table, "UPDATE");
+        });
+    } else {
+        push_dml_match_branches(catalog, &stmt.table, "UPDATE");
+    }
     let qualify = !stmt.from.is_empty() || stmt.table_alias.is_some();
     let mut env = NullabilityEnv::for_table(
         schema,
@@ -66,6 +81,17 @@ pub(crate) fn collect_update_probe(
         .as_ref()
         .map(|f| vec![ProbeBool::IsTrue(f.clone())])
         .unwrap_or_default();
+    let effective_filter = stmt.filter.as_ref().and_then(|f| {
+        if is_opt_lock {
+            strip_annotated_origin(f, &|o| {
+                matches!(o, ExprOrigin::OptimisticLock | ExprOrigin::ShortcutPkMatch)
+            })
+        } else if is_shortcut_pk {
+            strip_annotated_origin(f, &|o| matches!(o, ExprOrigin::ShortcutPkMatch))
+        } else {
+            Some(f.clone())
+        }
+    });
     {
         let mut ctx = ExtractCtx {
             env: &env,
@@ -74,7 +100,7 @@ pub(crate) fn collect_update_probe(
             catalog,
             stage: &mut stage,
         };
-        if let Some(filter) = &stmt.filter {
+        if let Some(filter) = &effective_filter {
             extract_clause_branches(
                 filter,
                 (SqlBranchKind::WhereClause, SqlBranchKind::WherePredicate),
@@ -187,6 +213,27 @@ pub(crate) fn collect_delete_probe(
             crate::coverage::probe_select::collect_select_probe(&sub, schema, catalog, plan);
         }
     }
+}
+
+fn push_optimistic_lock_branches(catalog: &mut BranchCatalog, table: &str) {
+    let frag = format!("UPDATE {table} (optimistic lock)");
+    catalog.with_provenance(Some("optimistic_lock".to_owned()), None, |catalog| {
+        let decision_id = catalog.next_decision_id();
+        catalog.push_result_derived(
+            (decision_id, SqlBranchKind::OptimisticLock),
+            "matched",
+            frag.clone(),
+            format!("optimistic lock UPDATE on `{table}` matched (1 row updated)"),
+            |branch_index| ResultDerivedRule::DmlNonZero { branch_index },
+        );
+        catalog.push_result_derived(
+            (decision_id, SqlBranchKind::OptimisticLock),
+            "conflict",
+            frag,
+            format!("optimistic lock UPDATE on `{table}` conflicted (0 rows updated)"),
+            |branch_index| ResultDerivedRule::DmlZero { branch_index },
+        );
+    });
 }
 
 fn push_dml_match_branches(catalog: &mut BranchCatalog, table: &str, verb: &str) {
@@ -330,7 +377,8 @@ fn expr_target_cols_available(
         | Expr::Not(expr)
         | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
-        | Expr::Extract { source: expr, .. } => {
+        | Expr::Extract { source: expr, .. }
+        | Expr::Annotated { expr, .. } => {
             expr_target_cols_available(expr, target_table, has_col)
         }
         Expr::Tuple(items) => items

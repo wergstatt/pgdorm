@@ -5,7 +5,7 @@ use std::fmt;
 
 use crate::writer::CompiledQuery;
 
-/// 17 structural SQL branch kinds (1-to-1 with `pgdorm.enums.SqlBranchKind`).
+/// Structural SQL branch kinds (1-to-1 with `pgdorm.enums.SqlBranchKind`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SqlBranchKind {
     WhereClause,
@@ -25,6 +25,9 @@ pub enum SqlBranchKind {
     DmlMatch,
     OnConflictOutcome,
     MergeArm,
+    IncludeChildren,
+    SeekCursor,
+    OptimisticLock,
 }
 
 impl SqlBranchKind {
@@ -47,6 +50,9 @@ impl SqlBranchKind {
             Self::DmlMatch => "dml_match",
             Self::OnConflictOutcome => "on_conflict_outcome",
             Self::MergeArm => "merge_arm",
+            Self::IncludeChildren => "include_children",
+            Self::SeekCursor => "seek_cursor",
+            Self::OptimisticLock => "optimistic_lock",
         }
     }
 }
@@ -61,6 +67,8 @@ pub struct SqlBranchSpec {
     pub outcome: String,
     pub sql_fragment: String,
     pub description: String,
+    pub origin: Option<String>,
+    pub rollup_key: Option<String>,
 }
 
 /// When the probe executes relative to the main user query in a pipeline.

@@ -285,7 +285,8 @@ fn expr_find_col<'a>(
         | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
         | Expr::Extract { source: expr, .. }
-        | Expr::InSubquery { expr, .. } => expr_find_col(expr, pred),
+        | Expr::InSubquery { expr, .. }
+        | Expr::Annotated { expr, .. } => expr_find_col(expr, pred),
         Expr::Tuple(items) => items.iter().find_map(|e| expr_find_col(e, pred)),
         _ => None,
     }
@@ -578,7 +579,8 @@ fn check_expr(expr: &Expr) -> Result<(), ProbeSkipReason> {
         | Expr::Not(expr)
         | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
-        | Expr::Extract { source: expr, .. } => check_expr(expr),
+        | Expr::Extract { source: expr, .. }
+        | Expr::Annotated { expr, .. } => check_expr(expr),
         Expr::Tuple(items) => check_exprs(items),
         Expr::Currval { .. } => Err(ProbeSkipReason::VolatileFunction("currval".to_owned())),
         Expr::Column { .. }

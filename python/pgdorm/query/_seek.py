@@ -175,6 +175,25 @@ def _build_nullable_seek(
     return acc
 
 
+def _build_raw_seek_predicate(
+    keys: Sequence[tuple[ColBase, OrderSpec, SeekCursorVal]], *, forward: bool
+) -> Expr[bool]:
+    if any(col.nullable for col, _, _ in keys):
+        return _build_nullable_seek(keys, forward=forward)
+    if len(keys) == 1:
+        col, ob, val = keys[0]
+        want_lt = ob.descending if forward else not ob.descending
+        return _cmp_col(col, "<" if want_lt else ">", val)
+    all_desc = all(ob.descending for _, ob, _ in keys)
+    all_asc = all(not ob.descending for _, ob, _ in keys)
+    if all_desc or all_asc:
+        want_lt = all_desc if forward else all_asc
+        lhs = RustExpr.tuple_([col._rust_col() for col, _, _ in keys])
+        rhs = RustExpr.tuple_([_bind_seek_rhs(col, val) for col, _, val in keys])
+        return Expr[bool](RustExpr.binary(lhs, "<" if want_lt else ">", rhs))
+    return _build_mixed_non_null(keys, forward=forward)
+
+
 def build_seek_predicate(
     source: FromSource,
     joins: tuple[JoinSpec, ...],
@@ -193,17 +212,5 @@ def build_seek_predicate(
             f".order_by(...), got {len(cursor_vals)}"
         )
     keys = _resolve_order_keys(source, joins, order_by, cursor_vals, method)
-    if any(col.nullable for col, _, _ in keys):
-        return _build_nullable_seek(keys, forward=forward)
-    if len(keys) == 1:
-        col, ob, val = keys[0]
-        want_lt = ob.descending if forward else not ob.descending
-        return _cmp_col(col, "<" if want_lt else ">", val)
-    all_desc = all(ob.descending for _, ob, _ in keys)
-    all_asc = all(not ob.descending for _, ob, _ in keys)
-    if all_desc or all_asc:
-        want_lt = all_desc if forward else all_asc
-        lhs = RustExpr.tuple_([col._rust_col() for col, _, _ in keys])
-        rhs = RustExpr.tuple_([_bind_seek_rhs(col, val) for col, _, val in keys])
-        return Expr[bool](RustExpr.binary(lhs, "<" if want_lt else ">", rhs))
-    return _build_mixed_non_null(keys, forward=forward)
+    pred = _build_raw_seek_predicate(keys, forward=forward)
+    return Expr[bool](pred._rust.with_origin("seek_cursor"))

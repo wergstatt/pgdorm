@@ -4,13 +4,14 @@
 use std::collections::HashMap;
 
 use pgdorm_compiler::{
-    compile_coverage_probe, compile_coverage_probe_with_slots, finalize_probe_hits, BinOp,
-    CteCycle, CteDef, CteMaterialized, CteSearch, DeleteStmt, Expr, ExtractField, FromTable,
-    FuncExpr, FuncName, GroupByItem, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue,
-    JoinClause, JoinCondition, JoinKind, LockMode, MergeAction, MergeClause, MergeMatchKind,
-    MergeReturningItem, MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy,
-    ProbeSkipReason, ProbeTiming, QueryAst, ReturningItem, RowLock, RowLockWait, SchemaNullability,
-    SearchOrder, SelectColumn, SelectItem, SelectStmt, SetOpKind, SetOpStmt, SqlBranchKind,
+    compile_coverage_probe, compile_coverage_probe_with_slots, compile_select,
+    finalize_probe_hits, BinOp, CteCycle, CteDef, CteMaterialized, CteSearch, DeleteStmt,
+    DmlOrigin, Expr, ExprOrigin, ExtractField, FromTable, FuncExpr, FuncName, GroupByItem,
+    InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition,
+    JoinKind, JoinOrigin, LockMode, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem,
+    MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy, ProbeSkipReason,
+    ProbeTiming, QueryAst, ReturningItem, RowLock, RowLockWait, SchemaNullability, SearchOrder,
+    SelectColumn, SelectItem, SelectStmt, SetOpKind, SetOpStmt, SqlBranchKind, TableFilterKind,
     UnnestTable, UpdateStmt, UpdateValue, WindowSpec, WithStmt,
 };
 use pgdorm_ir::{PgType, Value};
@@ -428,6 +429,7 @@ fn golden_outer_joins_with_pk_and_fallback_wrapping_and_subqueries() {
             extra_filter: Some(Expr::IsNotNull(Box::new(col(Some("b"), "notes")))),
             lateral_subquery: None,
             unnest: None,
+            origin: None,
         },
         JoinClause {
             kind: JoinKind::Right,
@@ -438,6 +440,7 @@ fn golden_outer_joins_with_pk_and_fallback_wrapping_and_subqueries() {
             extra_filter: None,
             lateral_subquery: None,
             unnest: None,
+            origin: None,
         },
         JoinClause {
             kind: JoinKind::Full,
@@ -457,6 +460,7 @@ fn golden_outer_joins_with_pk_and_fallback_wrapping_and_subqueries() {
                 column_types: vec![PgType::Int8],
                 column_arrays: vec![vec![Value::Int8(1)]],
             }),
+            origin: None,
         },
         JoinClause {
             kind: JoinKind::Left,
@@ -478,6 +482,7 @@ fn golden_outer_joins_with_pk_and_fallback_wrapping_and_subqueries() {
                 sub
             })))),
             unnest: None,
+            origin: None,
         },
     ];
     // Add uncorrelated IN subquery and correlated EXISTS subquery in WHERE
@@ -635,6 +640,7 @@ fn golden_dml_update_delete_insert_on_conflict_and_merge() {
         filter: None,
         returning: Vec::new(),
         tag: None,
+        origin: None,
     }));
     let p_upd_plain = compile_coverage_probe(&upd_plain, &schema).unwrap();
     assert_eq!(p_upd_plain.timing, ProbeTiming::BeforeMain);
@@ -696,6 +702,7 @@ fn golden_dml_update_delete_insert_on_conflict_and_merge() {
             alias: Some("cap".into()),
         }],
         tag: None,
+        origin: None,
     }));
     let p_upd = compile_coverage_probe(&upd, &schema).unwrap();
     insta::assert_snapshot!("update_from_where", p_upd.probe_query.as_ref().unwrap().sql);
@@ -1263,6 +1270,7 @@ fn slot_substitution_excluded_rewriting_and_stage_edge_cases() {
         }),
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     }];
     sel.filter = Some(complex_expr);
     sel.group_by = vec![
@@ -1349,6 +1357,7 @@ fn slot_substitution_excluded_rewriting_and_stage_edge_cases() {
         }),
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     }];
     assert!(compile_coverage_probe(&QueryAst::Select(Box::new(unnest_sel)), &schema).is_ok());
 
@@ -1516,6 +1525,7 @@ fn slot_substitution_excluded_rewriting_and_stage_edge_cases() {
         }),
         returning: Vec::new(),
         tag: None,
+        origin: None,
     }));
     assert!(compile_coverage_probe_with_slots(&upd_s, &schema, &slots).is_ok());
 
@@ -1594,6 +1604,7 @@ fn soundness_3vl_nullability_and_short_circuit_gating() {
         extra_filter: None,
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     self_lj.filter = Some(Expr::Binary {
         left: Box::new(col(Some("room"), "name")),
@@ -1793,6 +1804,7 @@ fn soundness_3vl_nullability_and_short_circuit_gating() {
         extra_filter: None,
         lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(nested_corr)))),
         unnest: None,
+        origin: None,
     });
     corr_outer.items = vec![
         SelectItem::Expr {
@@ -2044,6 +2056,7 @@ fn soundness_six_stage_select_distinct_qualify_and_join_on() {
         )),
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     lj_on.joins.push(JoinClause {
         kind: JoinKind::Left,
@@ -2074,6 +2087,7 @@ fn soundness_six_stage_select_distinct_qualify_and_join_on() {
         }),
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     let p_lj = compile_coverage_probe(&QueryAst::Select(Box::new(lj_on)), &schema).unwrap();
     assert!(p_lj
@@ -2139,6 +2153,7 @@ fn soundness_set_ops_recursive_cycle_and_bounded_lateral() {
         extra_filter: None,
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     let mut step_setop = SetOpStmt {
         op: SetOpKind::UnionAll,
@@ -2243,6 +2258,7 @@ fn soundness_dml_nulls_not_distinct_and_returning_post_images() {
             },
         ],
         tag: None,
+        origin: None,
     }));
     let p_upd = compile_coverage_probe(&upd, &schema).unwrap();
     assert!(p_upd
@@ -3064,6 +3080,7 @@ fn soundness_row_lock_recursion_targetless_returning_and_conflict_dedup() {
         extra_filter: None,
         lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(locked_inner.clone())))),
         unnest: None,
+        origin: None,
     });
     assert!(
         compile_coverage_probe(&QueryAst::Select(Box::new(outer_lat)), &schema)
@@ -3448,6 +3465,7 @@ fn nullability_handles_shadowed_relations_range_cols_and_qualified_rollup() {
             "resident",
         ))))),
         unnest: None,
+        origin: None,
     });
     lat_sel.filter = Some(Expr::Binary {
         left: Box::new(col(Some("room"), "room_id")),
@@ -3471,6 +3489,7 @@ fn nullability_handles_shadowed_relations_range_cols_and_qualified_rollup() {
             column_types: vec![PgType::Int4],
             column_arrays: vec![vec![Value::Int4(1)]],
         }),
+        origin: None,
     });
     unnest_join_sel.filter = Some(Expr::Binary {
         left: Box::new(col(Some("room"), "room_id")),
@@ -3549,6 +3568,7 @@ fn nullability_handles_shadowed_relations_range_cols_and_qualified_rollup() {
         extra_filter: None,
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     grp_sel.group_by = vec![
         GroupByItem::Expr(col(Some("r"), "room_id")),
@@ -3657,6 +3677,7 @@ fn coverage_cte_lateral_shadowing_dml_ctes_multiranges_and_xact_id_safety() {
         extra_filter: None,
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     main_sel.filter = Some(Expr::Binary {
         left: Box::new(col(Some("room"), "room_id")),
@@ -3698,6 +3719,7 @@ fn coverage_cte_lateral_shadowing_dml_ctes_multiranges_and_xact_id_safety() {
         extra_filter: None,
         lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(base_select("room"))))),
         unnest: None,
+        origin: None,
     });
     let lat_probe =
         compile_coverage_probe(&QueryAst::Select(Box::new(lat_on_sel)), &schema).unwrap();
@@ -3730,6 +3752,7 @@ fn coverage_cte_lateral_shadowing_dml_ctes_multiranges_and_xact_id_safety() {
             }),
             returning: vec![],
             tag: None,
+            origin: None,
         })),
         tag: None,
     }));
@@ -3827,6 +3850,7 @@ fn coverage_cte_lateral_shadowing_dml_ctes_multiranges_and_xact_id_safety() {
             column_types: vec![PgType::Int4],
             column_arrays: vec![vec![Value::Int4(2)]],
         }),
+        origin: None,
     });
     inner_unnest_sub.filter = Some(Expr::Binary {
         left: Box::new(col(Some("u_in"), "v")),
@@ -4304,6 +4328,7 @@ fn unqualified_correlated_outer_columns_stay_inline_in_subquery_probes() {
             tag: None,
         })))),
         unnest: None,
+        origin: None,
     });
     let mut outer_lat = base_select("outer_tbl");
     outer_lat.schema = Some("public".into());
@@ -4381,6 +4406,7 @@ fn unqualified_correlated_outer_columns_stay_inline_in_subquery_probes() {
         }),
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     inner_rich.joins.push(JoinClause {
         kind: JoinKind::Inner,
@@ -4396,6 +4422,7 @@ fn unqualified_correlated_outer_columns_stay_inline_in_subquery_probes() {
             column_types: vec![PgType::Int4],
             column_arrays: vec![vec![Value::Int4(1)]],
         }),
+        origin: None,
     });
     inner_rich.joins.push(JoinClause {
         kind: JoinKind::Inner,
@@ -4419,6 +4446,7 @@ fn unqualified_correlated_outer_columns_stay_inline_in_subquery_probes() {
             tag: None,
         })))),
         unnest: None,
+        origin: None,
     });
     inner_rich.having = Some(Expr::Binary {
         left: Box::new(func("count", vec![Expr::Star])),
@@ -4595,6 +4623,7 @@ fn correlated_subqueries_and_lateral_joins_emit_lateral_probes_across_stages() {
             tag: None,
         })))),
         unnest: None,
+        origin: None,
     });
     let p_lat = compile_coverage_probe(&QueryAst::Select(Box::new(outer_lat)), &schema).unwrap();
     let sql_lat = &p_lat.probe_query.as_ref().unwrap().sql;
@@ -4888,6 +4917,7 @@ fn correlated_subquery_and_like_escape_probe_edge_cases() {
             alias: Some("le".into()),
         }],
         tag: None,
+        origin: None,
     };
     let p_upd = compile_coverage_probe(&QueryAst::Update(Box::new(upd)), &schema).unwrap();
     assert!(p_upd.probe_query.as_ref().unwrap().sql.contains("LATERAL"));
@@ -4970,6 +5000,7 @@ fn correlated_subquery_and_like_escape_probe_edge_cases() {
         extra_filter: None,
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     left_sys.filter = Some(Expr::Binary {
         left: Box::new(Expr::Binary {
@@ -5018,6 +5049,7 @@ fn correlated_subquery_and_like_escape_probe_edge_cases() {
             tag: None,
         })))),
         unnest: None,
+        origin: None,
     });
     assert!(compile_coverage_probe(&QueryAst::Select(Box::new(outer_lat_union)), &schema).is_ok());
 
@@ -5101,6 +5133,7 @@ fn correlated_subquery_and_like_escape_probe_edge_cases() {
                 tag: None,
             })))),
             unnest: None,
+            origin: None,
         }
     };
     let mut outer_two_lims = base_select("room");
@@ -5323,6 +5356,7 @@ fn probes_jsonb_nullability_custom_operators_and_from_function_sources() {
         extra_filter: None,
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     from_srf.filter = Some(Expr::Binary {
         left: Box::new(col(Some("g"), "g")),
@@ -5447,6 +5481,7 @@ fn cte_not_null_propagation_prunes_unknown_while_respecting_outer_joins_and_shad
             }),
             returning: vec![],
             tag: None,
+            origin: None,
         })),
         tag: None,
     };
@@ -5481,6 +5516,7 @@ fn cte_not_null_propagation_prunes_unknown_while_respecting_outer_joins_and_shad
             extra_filter: None,
             lateral_subquery: None,
             unnest: None,
+            origin: None,
         });
         s.filter = Some(Expr::Binary {
             left: Box::new(col(Some("gp"), "parent_id")),
@@ -5960,4 +5996,277 @@ fn insert_many_column_defaults_unnest_values_and_volatility() {
         compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_srv_ret)), &schema).unwrap_err(),
         ProbeSkipReason::UnsupportedSql(_)
     ));
+}
+
+#[test]
+fn transparent_ast_provenance_seek_table_filter_and_dml() {
+    let schema = dorm_schema();
+    let eq_i32 = |lhs: Expr, v: i32| Expr::Binary {
+        left: Box::new(lhs),
+        op: BinOp::Eq,
+        right: Box::new(Expr::Param {
+            value: Value::Int4(v),
+            pg_type: PgType::Int4,
+        }),
+    };
+    let gt_i32 = |lhs: Expr, v: i32| Expr::Binary {
+        left: Box::new(lhs),
+        op: BinOp::Gt,
+        right: Box::new(Expr::Param {
+            value: Value::Int4(v),
+            pg_type: PgType::Int4,
+        }),
+    };
+    let lt_i32 = |lhs: Expr, v: i32| Expr::Binary {
+        left: Box::new(lhs),
+        op: BinOp::Lt,
+        right: Box::new(Expr::Param {
+            value: Value::Int4(v),
+            pg_type: PgType::Int4,
+        }),
+    };
+
+    // 1) Transparency: Expr::Annotated produces byte-identical SQL and ShapeHash.
+    let seek_raw = Expr::Binary {
+        left: Box::new(Expr::Binary {
+            left: Box::new(col(Some("room"), "capacity")),
+            op: BinOp::Ge,
+            right: Box::new(Expr::Param {
+                value: Value::Int4(4),
+                pg_type: PgType::Int4,
+            }),
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::Binary {
+            left: Box::new(gt_i32(col(Some("room"), "capacity"), 4)),
+            op: BinOp::Or,
+            right: Box::new(lt_i32(col(Some("room"), "room_id"), 99)),
+        }),
+    };
+    let mut sel_plain = base_select("room");
+    sel_plain.filter = Some(seek_raw.clone());
+    let mut sel_seek = base_select("room");
+    sel_seek.filter = Some(Expr::Annotated {
+        expr: Box::new(seek_raw),
+        origin: ExprOrigin::SeekCursor,
+    });
+    let q_plain = compile_select(&sel_plain);
+    let q_seek = compile_select(&sel_seek);
+    assert_eq!(q_plain.sql, q_seek.sql);
+    assert_eq!(q_plain.shape_hash, q_seek.shape_hash);
+    assert_eq!(
+        sel_seek.filter.as_ref().unwrap().referenced_tables(),
+        vec!["room"]
+    );
+
+    // 2) SeekCursor collapses multi-column tie-breaker tree from 8 branches -> 2.
+    let p_plain = compile_coverage_probe(&QueryAst::Select(Box::new(sel_plain)), &schema).unwrap();
+    let p_seek = compile_coverage_probe(&QueryAst::Select(Box::new(sel_seek)), &schema).unwrap();
+    assert_eq!(p_plain.branches.len(), 8);
+    assert_eq!(p_seek.branches.len(), 2);
+    assert_eq!(p_seek.branches[0].kind, SqlBranchKind::SeekCursor);
+    assert_eq!(p_seek.branches[0].outcome, "kept");
+    assert_eq!(p_seek.branches[0].origin.as_deref(), Some("seek_cursor"));
+    assert_eq!(p_seek.branches[1].outcome, "filtered_out");
+
+    // 3) TableFilter (DefaultFilter + StiDiscriminator) tags rollup_key cleanly.
+    let mut sel_tf = base_select("room");
+    sel_tf.filter = Some(Expr::Binary {
+        left: Box::new(Expr::Annotated {
+            expr: Box::new(gt_i32(col(Some("room"), "capacity"), 0)),
+            origin: ExprOrigin::TableFilter {
+                table_key: "dorm.room".into(),
+                kind: TableFilterKind::DefaultFilter,
+            },
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::Annotated {
+            expr: Box::new(eq_i32(col(Some("room"), "room_id"), 1)),
+            origin: ExprOrigin::TableFilter {
+                table_key: "dorm.room".into(),
+                kind: TableFilterKind::StiDiscriminator,
+            },
+        }),
+    });
+    let p_tf = compile_coverage_probe(&QueryAst::Select(Box::new(sel_tf)), &schema).unwrap();
+    assert!(p_tf.branches.iter().any(|b| {
+        b.origin.as_deref() == Some("default_filter")
+            && b.rollup_key.as_deref() == Some("table_filter:dorm.room:default_filter")
+    }));
+    assert!(p_tf.branches.iter().any(|b| {
+        b.origin.as_deref() == Some("sti_discriminator")
+            && b.rollup_key.as_deref() == Some("table_filter:dorm.room:sti_discriminator")
+    }));
+
+    // 4) OptimisticLock UPDATE drops from 8 branches -> 2 (`optimistic_lock:matched` / `conflict`).
+    let opt_lock_pred = Expr::Annotated {
+        expr: Box::new(Expr::Binary {
+            left: Box::new(eq_i32(col(None, "xmin"), 123)),
+            op: BinOp::And,
+            right: Box::new(eq_i32(col(None, "room_id"), 1)),
+        }),
+        origin: ExprOrigin::OptimisticLock,
+    };
+    let upd_opt = UpdateStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        table_alias: None,
+        sets: vec![(
+            "capacity".into(),
+            UpdateValue::Param(Value::Int4(5), PgType::Int4),
+        )],
+        from: vec![],
+        filter: Some(opt_lock_pred),
+        returning: vec![ReturningItem::Column("room_id".into())],
+        tag: None,
+        origin: Some(DmlOrigin::OptimisticLockUpdate),
+    };
+    let p_opt = compile_coverage_probe(&QueryAst::Update(Box::new(upd_opt)), &schema).unwrap();
+    assert_eq!(p_opt.branches.len(), 2, "{:?}", p_opt.branches);
+    assert_eq!(p_opt.branches[0].kind, SqlBranchKind::OptimisticLock);
+    assert_eq!(p_opt.branches[0].outcome, "matched");
+    assert_eq!(p_opt.branches[0].origin.as_deref(), Some("optimistic_lock"));
+    assert_eq!(p_opt.branches[1].outcome, "conflict");
+    assert!(p_opt.probe_query.is_none());
+    assert_eq!(
+        finalize_probe_hits(&p_opt, &[], Some(1), None),
+        vec![true, false]
+    );
+    assert_eq!(
+        finalize_probe_hits(&p_opt, &[], Some(0), None),
+        vec![false, true]
+    );
+}
+
+#[test]
+fn transparent_ast_provenance_include_knn_and_semi_join() {
+    let schema = dorm_schema();
+    let gt_i32 = |lhs: Expr, v: i32| Expr::Binary {
+        left: Box::new(lhs),
+        op: BinOp::Gt,
+        right: Box::new(Expr::Param {
+            value: Value::Int4(v),
+            pg_type: PgType::Int4,
+        }),
+    };
+
+    // 1) Include: 1 IncludeChildren decision (2 branches) + user where only (skips correlation & coalesce).
+    let corr_inc = Expr::Annotated {
+        expr: Box::new(Expr::Binary {
+            left: Box::new(col(Some("booking"), "room_id")),
+            op: BinOp::Eq,
+            right: Box::new(col(Some("room"), "room_id")),
+        }),
+        origin: ExprOrigin::SemiJoinCorrelation,
+    };
+    let mut inc_inner = base_select("booking");
+    inc_inner.items = vec![SelectItem::Expr {
+        expr: func(
+            "coalesce",
+            vec![
+                func("jsonb_agg", vec![col(Some("booking"), "booking_id")]),
+                func("jsonb_build_array", vec![]),
+            ],
+        ),
+        alias: Some("items".into()),
+    }];
+    inc_inner.filter = Some(corr_inc.clone());
+    let mut sel_inc = base_select("room");
+    sel_inc.joins.push(JoinClause {
+        kind: JoinKind::Cross,
+        schema: None,
+        table: String::new(),
+        alias: Some("_inc_booking".into()),
+        condition: JoinCondition::None,
+        extra_filter: None,
+        lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(inc_inner.clone())))),
+        unnest: None,
+        origin: Some(JoinOrigin::Include),
+    });
+    let p_inc = compile_coverage_probe(&QueryAst::Select(Box::new(sel_inc)), &schema).unwrap();
+    assert_eq!(p_inc.branches.len(), 2, "{:?}", p_inc.branches);
+    assert_eq!(p_inc.branches[0].kind, SqlBranchKind::IncludeChildren);
+    assert_eq!(p_inc.branches[0].outcome, "has_children");
+    assert_eq!(p_inc.branches[0].origin.as_deref(), Some("include"));
+    assert_eq!(p_inc.branches[1].outcome, "empty");
+
+    // Include with user where emits IncludeChildren (2) + user where (2) = 4 branches.
+    inc_inner.filter = Some(Expr::Binary {
+        left: Box::new(corr_inc),
+        op: BinOp::And,
+        right: Box::new(gt_i32(col(Some("booking"), "booking_id"), 10)),
+    });
+    let mut sel_inc_where = base_select("room");
+    sel_inc_where.joins.push(JoinClause {
+        kind: JoinKind::Cross,
+        schema: None,
+        table: String::new(),
+        alias: Some("_inc_booking".into()),
+        condition: JoinCondition::None,
+        extra_filter: None,
+        lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(inc_inner)))),
+        unnest: None,
+        origin: Some(JoinOrigin::Include),
+    });
+    let p_inc_w =
+        compile_coverage_probe(&QueryAst::Select(Box::new(sel_inc_where)), &schema).unwrap();
+    assert_eq!(p_inc_w.branches.len(), 4, "{:?}", p_inc_w.branches);
+
+    // 2) KnnJoin drops UNION ALL + <=/> explosion to just 2 JoinMatch branches.
+    let make_knn_arm = |op: BinOp| {
+        let corr = Expr::Annotated {
+            expr: Box::new(Expr::Binary {
+                left: Box::new(col(Some("booking"), "room_id")),
+                op,
+                right: Box::new(col(Some("room"), "room_id")),
+            }),
+            origin: ExprOrigin::SemiJoinCorrelation,
+        };
+        let mut arm = base_select("booking");
+        arm.filter = Some(corr);
+        arm
+    };
+    let knn_union = QueryAst::SetOp(Box::new(SetOpStmt {
+        op: SetOpKind::UnionAll,
+        left: QueryAst::Select(Box::new(make_knn_arm(BinOp::Le))),
+        right: QueryAst::Select(Box::new(make_knn_arm(BinOp::Gt))),
+        order_by: vec![],
+        limit: Some(1),
+        tag: None,
+    }));
+    let mut sel_knn = base_select("room");
+    sel_knn.joins.push(JoinClause {
+        kind: JoinKind::Left,
+        schema: None,
+        table: String::new(),
+        alias: Some("booking".into()),
+        condition: JoinCondition::None,
+        extra_filter: None,
+        lateral_subquery: Some(Box::new(knn_union)),
+        unnest: None,
+        origin: Some(JoinOrigin::KnnJoin),
+    });
+    let p_knn = compile_coverage_probe(&QueryAst::Select(Box::new(sel_knn)), &schema).unwrap();
+    assert_eq!(p_knn.branches.len(), 2, "{:?}", p_knn.branches);
+    assert_eq!(p_knn.branches[0].kind, SqlBranchKind::JoinMatch);
+    assert_eq!(p_knn.branches[0].origin.as_deref(), Some("knn_join"));
+
+    // 3) SemiJoin with synthesized correlation emits ONLY 2 EXISTS branches (true / false).
+    let mut semi_sub = base_select("booking");
+    semi_sub.filter = Some(Expr::Annotated {
+        expr: Box::new(Expr::Binary {
+            left: Box::new(col(Some("booking"), "room_id")),
+            op: BinOp::Eq,
+            right: Box::new(col(Some("room"), "room_id")),
+        }),
+        origin: ExprOrigin::SemiJoinCorrelation,
+    });
+    let mut sel_semi = base_select("room");
+    sel_semi.filter = Some(Expr::Exists {
+        subquery: Box::new(semi_sub),
+        negated: false,
+    });
+    let p_semi = compile_coverage_probe(&QueryAst::Select(Box::new(sel_semi)), &schema).unwrap();
+    assert_eq!(p_semi.branches.len(), 2, "{:?}", p_semi.branches);
+    assert_eq!(p_semi.branches[0].kind, SqlBranchKind::WherePredicate);
 }

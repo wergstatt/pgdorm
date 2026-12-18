@@ -23,7 +23,7 @@ use joins::{
 use pgdorm_compiler::{
     compile_create_table, compile_ddl, compile_delete, compile_insert, compile_insert_from_select,
     compile_select, compile_type_table_prune, compile_type_table_seed, compile_update,
-    query_referenced_functions, wrap_server_json, CompiledQuery, DdlStmt, DeleteStmt,
+    query_referenced_functions, wrap_server_json, CompiledQuery, DdlStmt, DeleteStmt, DmlOrigin,
     InsertFromSelectStmt, InsertStmt, QueryAst, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
 };
 use pyo3::exceptions::PyValueError;
@@ -178,6 +178,14 @@ impl PyCompiledQuery {
     #[staticmethod]
     fn compile_update<'py>(spec: PyUpdateSpec<'py>) -> PyResult<Self> {
         let sets = parse_update_sets(&spec.table, spec.sets)?;
+        let origin = spec
+            .origin
+            .as_deref()
+            .map(|o| {
+                DmlOrigin::from_key(o)
+                    .ok_or_else(|| PyValueError::new_err(format!("unknown update origin: {o}")))
+            })
+            .transpose()?;
         let stmt = UpdateStmt {
             schema: spec.schema,
             table: spec.table,
@@ -187,6 +195,7 @@ impl PyCompiledQuery {
             filter: spec.filter.map(|e| e.inner),
             returning: parse_returning_items(spec.returning.unwrap_or_default())?,
             tag: spec.tag,
+            origin,
         };
         Ok(Self::from_ast(
             compile_update(&stmt),

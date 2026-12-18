@@ -116,6 +116,27 @@ class SelectClausesMixin(JoinSugarMixin):
     ) -> Self:
         return self.join(target, kind=JoinKind.LEFT, via=via, on=on, require_using=require_using)
 
+    def _add_semi_join(
+        self,
+        target: AnyTable,
+        *,
+        negated: bool,
+        via: ColBase | tuple[ColBase, ...] | None,
+        on: BoolPredicate | None,
+        where: BoolPredicate | None,
+    ) -> Self:
+        spec = build_semi_join(
+            self._source, self._joins, target, negated=negated, via=via, on=on, where=None
+        )
+        corr = (
+            Expr[bool](spec.predicate._rust.with_origin("semi_join_correlation"))
+            if on is None
+            else spec.predicate
+        )
+        where_expr = opt_bool_pred(where, context="Select.semi_join(where=...)")
+        pred = corr & where_expr if where_expr is not None else corr
+        return replace(self, _semi_joins=(*self._semi_joins, replace(spec, predicate=pred)))
+
     def semi_join(
         self,
         target: AnyTable,
@@ -124,10 +145,7 @@ class SelectClausesMixin(JoinSugarMixin):
         on: BoolPredicate | None = None,
         where: BoolPredicate | None = None,
     ) -> Self:
-        spec = build_semi_join(
-            self._source, self._joins, target, negated=False, via=via, on=on, where=where
-        )
-        return replace(self, _semi_joins=(*self._semi_joins, spec))
+        return self._add_semi_join(target, negated=False, via=via, on=on, where=where)
 
     def anti_join(
         self,
@@ -137,10 +155,7 @@ class SelectClausesMixin(JoinSugarMixin):
         on: BoolPredicate | None = None,
         where: BoolPredicate | None = None,
     ) -> Self:
-        spec = build_semi_join(
-            self._source, self._joins, target, negated=True, via=via, on=on, where=where
-        )
-        return replace(self, _semi_joins=(*self._semi_joins, spec))
+        return self._add_semi_join(target, negated=True, via=via, on=on, where=where)
 
     def join_lateral(
         self,

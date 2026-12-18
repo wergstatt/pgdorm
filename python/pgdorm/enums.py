@@ -232,6 +232,9 @@ class SqlBranchKind(StrEnum):
     DML_MATCH = "dml_match"
     ON_CONFLICT_OUTCOME = "on_conflict_outcome"
     MERGE_ARM = "merge_arm"
+    INCLUDE_CHILDREN = "include_children"
+    SEEK_CURSOR = "seek_cursor"
+    OPTIMISTIC_LOCK = "optimistic_lock"
 
 
 class GroupByKind(StrEnum):

@@ -105,6 +105,115 @@ pub struct FuncExpr {
     pub over: Option<WindowSpec>,
 }
 
+/// Sub-kind for table-scoped syntactic filters (`default_filter` vs STI discriminator).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TableFilterKind {
+    DefaultFilter,
+    StiDiscriminator,
+}
+
+impl TableFilterKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::DefaultFilter => "default_filter",
+            Self::StiDiscriminator => "sti_discriminator",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "default_filter" => Some(Self::DefaultFilter),
+            "sti_discriminator" => Some(Self::StiDiscriminator),
+            _ => None,
+        }
+    }
+}
+
+/// Transparent provenance metadata for ORM-synthesized expressions (invisible to SQL/ShapeHash).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ExprOrigin {
+    TableFilter {
+        table_key: String,
+        kind: TableFilterKind,
+    },
+    SeekCursor,
+    SemiJoinCorrelation,
+    OptimisticLock,
+    ShortcutPkMatch,
+}
+
+impl ExprOrigin {
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::TableFilter { kind, .. } => kind.as_str(),
+            Self::SeekCursor => "seek_cursor",
+            Self::SemiJoinCorrelation => "semi_join_correlation",
+            Self::OptimisticLock => "optimistic_lock",
+            Self::ShortcutPkMatch => "shortcut_pk_match",
+        }
+    }
+
+    pub fn rollup_key(&self) -> Option<String> {
+        match self {
+            Self::TableFilter { table_key, kind } => {
+                Some(format!("table_filter:{table_key}:{}", kind.as_str()))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Transparent provenance metadata for ORM-synthesized joins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum JoinOrigin {
+    Include,
+    AsofJoin,
+    KnnJoin,
+}
+
+impl JoinOrigin {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Include => "include",
+            Self::AsofJoin => "asof_join",
+            Self::KnnJoin => "knn_join",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "include" => Some(Self::Include),
+            "asof_join" => Some(Self::AsofJoin),
+            "knn_join" => Some(Self::KnnJoin),
+            _ => None,
+        }
+    }
+}
+
+/// Transparent provenance metadata for ORM-synthesized DML statements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DmlOrigin {
+    ShortcutUpdateByPk,
+    OptimisticLockUpdate,
+}
+
+impl DmlOrigin {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ShortcutUpdateByPk => "shortcut_update_by_pk",
+            Self::OptimisticLockUpdate => "optimistic_lock_update",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "shortcut_update_by_pk" => Some(Self::ShortcutUpdateByPk),
+            "optimistic_lock_update" => Some(Self::OptimisticLockUpdate),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Column {
@@ -216,6 +325,11 @@ pub enum Expr {
         column: String,
     },
     Func(Box<FuncExpr>),
+    /// Transparent provenance wrapper carrying ORM sugar metadata (invisible to SQL/ShapeHash).
+    Annotated {
+        expr: Box<Expr>,
+        origin: ExprOrigin,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -286,6 +400,7 @@ pub struct JoinClause {
     pub extra_filter: Option<Expr>,
     pub lateral_subquery: Option<Box<QueryAst>>,
     pub unnest: Option<UnnestTable>,
+    pub origin: Option<JoinOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -379,6 +494,10 @@ impl FuncName {
 
     pub fn now() -> Self {
         Self("now".to_owned())
+    }
+
+    pub(crate) fn known_builtin(name: &'static str) -> Self {
+        Self(name.to_owned())
     }
 
     pub fn as_str(&self) -> &str {
@@ -742,6 +861,7 @@ pub struct UpdateStmt {
     pub filter: Option<Expr>,
     pub returning: Vec<ReturningItem>,
     pub tag: Option<String>,
+    pub origin: Option<DmlOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -845,6 +965,15 @@ pub struct MergeStmt {
 }
 
 impl Expr {
+    /// Unwrap any outer `Expr::Annotated` provenance layers.
+    pub fn peel(&self) -> &Self {
+        let mut cur = self;
+        while let Self::Annotated { expr, .. } = cur {
+            cur = expr;
+        }
+        cur
+    }
+
     /// Collect every distinct table qualifier referenced by `Column` or `TableRow` leaves.
     pub fn referenced_tables(&self) -> Vec<String> {
         let mut out = Vec::new();
@@ -878,7 +1007,8 @@ impl Expr {
             | Self::IsNull(expr)
             | Self::IsNotNull(expr)
             | Self::Not(expr)
-            | Self::UnaryMinus(expr) => expr.collect_tables(out),
+            | Self::UnaryMinus(expr)
+            | Self::Annotated { expr, .. } => expr.collect_tables(out),
             Self::InList { expr, list, .. } => {
                 expr.collect_tables(out);
                 for item in list {

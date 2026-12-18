@@ -138,6 +138,7 @@ class JoinCompileSpec:
     extra_filter: RustExpr | None = None
     lateral_subquery: RustCompiledQuery | None = None
     unnest: UnnestCompileSpec | None = None
+    origin: Literal["include", "asof_join", "knn_join"] | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -210,6 +211,7 @@ class UpdateCompileSpec:
     filter: RustExpr | None = None
     returning: Sequence[ReturningRefBase] | None = None
     tag: str | None = None
+    origin: Literal["shortcut_update_by_pk", "optimistic_lock_update"] | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

@@ -6,22 +6,42 @@ use crate::writer::{OrderQualify, SqlWriter};
 use pgdorm_ir::Value;
 
 impl SqlWriter {
+    fn try_write_cached_group_expr(
+        &mut self,
+        expr: &Expr,
+        parent_prec: u8,
+        qualify_tables: bool,
+    ) -> bool {
+        let Some(pos) = self
+            .group_by_cache
+            .iter()
+            .position(|(ge, _)| ge.peel() == expr)
+        else {
+            return false;
+        };
+        if let Some(rendered) = self.group_by_cache[pos].1.clone() {
+            self.with_parens(parent_prec > 0, |w| w.push_str(&rendered));
+            return true;
+        }
+        let saved = std::mem::take(&mut self.group_by_cache);
+        let start = self.sql.len();
+        self.write_expr(expr, 0, qualify_tables);
+        let rendered = self.sql[start..].to_owned();
+        self.group_by_cache = saved;
+        self.group_by_cache[pos].1 = Some(rendered);
+        if parent_prec > 0 {
+            self.sql.insert(start, '(');
+            self.sql.push(')');
+        }
+        true
+    }
+
     pub(crate) fn write_expr(&mut self, expr: &Expr, parent_prec: u8, qualify_tables: bool) {
-        if let Some(pos) = self.group_by_cache.iter().position(|(ge, _)| ge == expr) {
-            if let Some(rendered) = self.group_by_cache[pos].1.clone() {
-                self.with_parens(parent_prec > 0, |w| w.push_str(&rendered));
-                return;
-            }
-            let saved = std::mem::take(&mut self.group_by_cache);
-            let start = self.sql.len();
-            self.write_expr(expr, 0, qualify_tables);
-            let rendered = self.sql[start..].to_owned();
-            self.group_by_cache = saved;
-            self.group_by_cache[pos].1 = Some(rendered);
-            if parent_prec > 0 {
-                self.sql.insert(start, '(');
-                self.sql.push(')');
-            }
+        if let Expr::Annotated { expr: inner, .. } = expr {
+            self.write_expr(inner, parent_prec, qualify_tables);
+            return;
+        }
+        if self.try_write_cached_group_expr(expr, parent_prec, qualify_tables) {
             return;
         }
         match expr {
@@ -86,6 +106,7 @@ impl SqlWriter {
             }
             Expr::TableRow(table) => self.sql.push_str(&quote_ident(table)),
             Expr::Func(func) => self.write_func_expr(func, qualify_tables),
+            Expr::Annotated { .. } => unreachable!("Expr::Annotated unwrapped at write_expr entry"),
             Expr::Currval { .. }
             | Expr::Between { .. }
             | Expr::LikeEscape { .. }
@@ -523,6 +544,7 @@ mod currval_expr_tests {
             filter: Some(Expr::IsNotNull(Box::new(cv.clone()))),
             returning: vec![],
             tag: None,
+            origin: None,
         };
         let compiled_upd = compile_update(&upd);
         assert!(compiled_upd.sql.contains(
