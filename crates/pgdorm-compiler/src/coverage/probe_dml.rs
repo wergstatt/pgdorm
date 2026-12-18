@@ -1178,28 +1178,8 @@ pub(crate) fn collect_merge_probe(
         &stmt.target_table,
         Some("t"),
     );
-    let source_table = match &stmt.source {
-        MergeSource::Table { table, .. } => Some(table.as_str()),
-        MergeSource::Cte(name) => Some(name.as_str()),
-        MergeSource::Unnest { table, .. } => table.as_deref(),
-        MergeSource::Select(sub) => sub.table_alias.as_deref().or(Some(sub.table.as_str())),
-    };
     let mut table_aliases = vec![(stmt.target_table.clone(), "t")];
-    if let Some(src_tbl) = source_table.filter(|&s| s != stmt.target_table) {
-        table_aliases.push((src_tbl.to_owned(), "s"));
-        if matches!(&stmt.source, MergeSource::Cte(_)) {
-            env.shadowed_relations.insert(src_tbl.to_owned());
-            env.shadowed_relations.insert("s".to_owned());
-            env.cte_aliases
-                .insert(src_tbl.to_owned(), src_tbl.to_owned());
-            env.cte_aliases.insert("s".to_owned(), src_tbl.to_owned());
-        } else {
-            env.alias_to_table
-                .insert(src_tbl.to_owned(), (None, src_tbl.to_owned()));
-            env.alias_to_table
-                .insert("s".to_owned(), (None, src_tbl.to_owned()));
-        }
-    }
+    register_merge_source_env(stmt, &mut env, &mut table_aliases);
     let preds = build_merge_match_preds(stmt, schema);
     let tf_match_col = stmt
         .on
@@ -1262,6 +1242,65 @@ pub(crate) fn collect_merge_probe(
     plan.collect_deferred_subqueries(stage.subqueries, stage_idx, schema, catalog);
 }
 
+fn register_merge_source_env(
+    stmt: &MergeStmt,
+    env: &mut NullabilityEnv<'_>,
+    table_aliases: &mut Vec<(String, &'static str)>,
+) {
+    match &stmt.source {
+        MergeSource::Cte(name) => {
+            env.shadowed_relations.insert("s".to_owned());
+            env.cte_aliases.insert("s".to_owned(), name.clone());
+            if name != &stmt.target_table {
+                table_aliases.push((name.clone(), "s"));
+                env.shadowed_relations.insert(name.clone());
+                env.cte_aliases.insert(name.clone(), name.clone());
+            }
+        }
+        MergeSource::Table { schema, table, .. } => {
+            let entry = (schema.clone(), table.clone());
+            env.alias_to_table.insert("s".to_owned(), entry.clone());
+            if table != &stmt.target_table {
+                table_aliases.push((table.clone(), "s"));
+                env.alias_to_table.insert(table.clone(), entry);
+            }
+        }
+        MergeSource::Unnest { table, .. } => {
+            if let Some(src_tbl) = table.as_deref() {
+                env.alias_to_table
+                    .insert("s".to_owned(), (None, src_tbl.to_owned()));
+                if src_tbl != stmt.target_table {
+                    table_aliases.push((src_tbl.to_owned(), "s"));
+                    env.alias_to_table
+                        .insert(src_tbl.to_owned(), (None, src_tbl.to_owned()));
+                }
+            }
+        }
+        MergeSource::Select(sub) => {
+            let src_tbl = sub.table_alias.as_deref().unwrap_or(sub.table.as_str());
+            if !src_tbl.is_empty() {
+                let entry = (sub.schema.clone(), sub.table.clone());
+                if sub.is_cte_ref {
+                    env.shadowed_relations.insert("s".to_owned());
+                    env.cte_aliases.insert("s".to_owned(), sub.table.clone());
+                } else {
+                    env.alias_to_table.insert("s".to_owned(), entry.clone());
+                }
+                if src_tbl != stmt.target_table {
+                    table_aliases.push((src_tbl.to_owned(), "s"));
+                    if sub.is_cte_ref {
+                        env.shadowed_relations.insert(src_tbl.to_owned());
+                        env.cte_aliases
+                            .insert(src_tbl.to_owned(), sub.table.clone());
+                    } else {
+                        env.alias_to_table.insert(src_tbl.to_owned(), entry);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn push_merge_target_filter_stage(
     stmt: &MergeStmt,
     src_and_match: (&str, &ProbeBool, bool),
@@ -1273,6 +1312,9 @@ fn push_merge_target_filter_stage(
     catalog: &mut BranchCatalog,
     plan: &mut ProbePlan,
 ) -> bool {
+    if stmt.on_never {
+        return false;
+    }
     let Some(tf) = &stmt.target_filter else {
         return false;
     };
@@ -1830,10 +1872,12 @@ fn write_src_left_join_target(
     } else {
         write_on_pairs(w, target_alias, on_pairs, " = ");
     }
-    if let Some(tf) = target_filter {
-        w.push_str(" AND (");
-        w.write_expr(tf, 0, true);
-        w.push_str(")");
+    if !on_never {
+        if let Some(tf) = target_filter {
+            w.push_str(" AND (");
+            w.write_expr(tf, 0, true);
+            w.push_str(")");
+        }
     }
 }
 

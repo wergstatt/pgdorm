@@ -5647,3 +5647,139 @@ fn merge_cte_on_never_and_source_returning_probe_and_writable_cte_skip() {
         ProbeSkipReason::WritableCte
     );
 }
+
+#[test]
+fn merge_on_never_skips_target_filter_and_preserves_same_name_source_alias() {
+    let schema = SchemaNullability::from_not_null([
+        ("dorm.room".into(), vec!["room_id".into(), "active".into()]),
+        ("staging.room".into(), vec!["room_id".into()]),
+    ]);
+    let eq_bool = |lhs: Expr, v: bool| Expr::Binary {
+        left: Box::new(lhs),
+        op: BinOp::Eq,
+        right: Box::new(Expr::Param {
+            value: Value::Bool(v),
+            pg_type: PgType::Bool,
+        }),
+    };
+    let gt_i32 = |lhs: Expr, v: i32| Expr::Binary {
+        left: Box::new(lhs),
+        op: BinOp::Gt,
+        right: Box::new(Expr::Param {
+            value: Value::Int4(v),
+            pg_type: PgType::Int4,
+        }),
+    };
+
+    // 1) MERGE ON FALSE with target_filter: skips target_filter stage and omits AND (<tf>).
+    let merge_on_never_tf = MergeStmt {
+        target_schema: Some("dorm".into()),
+        target_table: "room".into(),
+        source: MergeSource::Cte("room".into()),
+        on: vec![],
+        on_never: true,
+        target_filter: Some(eq_bool(col(Some("t"), "active"), true)),
+        clauses: vec![MergeClause {
+            kind: MergeMatchKind::NotMatchedByTarget,
+            condition: Some(gt_i32(col(Some("s"), "capacity"), 0)),
+            action: MergeAction::Insert {
+                columns: vec![("capacity".into(), MergeValue::SourceCol("capacity".into()))],
+            },
+        }],
+        returning: vec![MergeReturningItem::TargetCol("room_id".into())],
+        tag: None,
+    };
+    let with_same_cte = QueryAst::With(Box::new(WithStmt {
+        ctes: vec![CteDef {
+            name: "room".into(),
+            columns: vec![],
+            recursive: false,
+            materialized: None,
+            base: QueryAst::Select(Box::new(SelectStmt {
+                schema: Some("dorm".into()),
+                table: "room".into(),
+                table_alias: None,
+                is_cte_ref: false,
+                unnest_from: None,
+                from_source: None,
+                items: vec![SelectItem::Column(SelectColumn {
+                    table: None,
+                    name: "capacity".into(),
+                })],
+                joins: vec![],
+                filter: None,
+                group_by: vec![],
+                having: None,
+                order_by: vec![],
+                limit: None,
+                offset: None,
+                for_lock: None,
+                tag: None,
+            })),
+            recursive_step: None,
+            search: None,
+            cycle: None,
+        }],
+        main: QueryAst::Merge(Box::new(merge_on_never_tf)),
+        tag: None,
+    }));
+    let probe = compile_coverage_probe(&with_same_cte, &schema).unwrap();
+    let probe_sql = &probe.probe_query.as_ref().unwrap().sql;
+    assert!(
+        !probe
+            .branches
+            .iter()
+            .any(|b| b.kind == SqlBranchKind::JoinPredicate),
+        "on_never must skip target_filter JoinPredicate stage: {:?}",
+        probe.branches
+    );
+    assert!(
+        probe_sql.contains("LEFT JOIN dorm.room AS t ON FALSE"),
+        "on_never must emit ON FALSE:\n{probe_sql}"
+    );
+    assert!(
+        !probe_sql.contains("ON FALSE AND"),
+        "on_never must not append AND (<tf>) after ON FALSE:\n{probe_sql}"
+    );
+    // CTE "room" aliased as "s" is shadowed (not falling back to dorm.room), so s.capacity is nullable.
+    assert!(
+        probe
+            .branches
+            .iter()
+            .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"),
+        "same-name CTE source alias `s` must shadow physical table nullability: {:?}",
+        probe.branches
+    );
+
+    // 2) Cross-schema same-table-name MERGE: staging.room -> dorm.room preserves src_schema on `s`.
+    let merge_cross_schema = MergeStmt {
+        target_schema: Some("dorm".into()),
+        target_table: "room".into(),
+        source: MergeSource::Table {
+            schema: Some("staging".into()),
+            table: "room".into(),
+            is_temp: false,
+        },
+        on: vec![("room_id".into(), "room_id".into())],
+        on_never: false,
+        target_filter: None,
+        clauses: vec![MergeClause {
+            kind: MergeMatchKind::Matched,
+            // `active` is NOT NULL on dorm.room (t) but NULLABLE on staging.room (s).
+            condition: Some(eq_bool(col(Some("s"), "active"), true)),
+            action: MergeAction::DoNothing,
+        }],
+        returning: vec![],
+        tag: None,
+    };
+    let probe_cs =
+        compile_coverage_probe(&QueryAst::Merge(Box::new(merge_cross_schema)), &schema).unwrap();
+    assert!(
+        probe_cs
+            .branches
+            .iter()
+            .any(|b| b.kind == SqlBranchKind::WherePredicate && b.outcome == "unknown"),
+        "cross-schema source alias `s` must use staging.room nullability (active nullable): {:?}",
+        probe_cs.branches
+    );
+}
