@@ -28,6 +28,7 @@ from pgdorm.migrate._exec._batch import (
     unpack_schema_source,
 )
 from pgdorm.migrate._exec._ledger import (
+    _applied_step_indices_for_failed_attempts,
     acquire_running,
     complete_migration,
     latest_applied,
@@ -425,11 +426,7 @@ async def sync_schema(
         scope=plan_scope,
         mode=MigrationModeEnum.SYNC,
         parent_version=latest.version if latest is not None else None,
-        hazards=HazardPolicy(
-            allow_destructive=policy.allow_destructive,
-            allow_breaking=policy.allow_breaking,
-        ),
-        lock_policy=policy.lock_policy,
+        policy=policy,
     )
     return rec
 
@@ -514,7 +511,10 @@ async def upgrade_schema(
         extensions=phys_exts,
     )
     for mig, plan in compiled:
-        if mig.before_snapshot_hash is not None:
+        already_applied_steps = await _applied_step_indices_for_failed_attempts(
+            pool, target_schema, mig.version, plan.checksum
+        )
+        if mig.before_snapshot_hash is not None and not already_applied_steps:
             live_before = (
                 before_snapshot
                 if before_snapshot is not None
@@ -540,8 +540,7 @@ async def upgrade_schema(
             scope=exec_scope,
             mode=MigrationModeEnum.VERSIONED,
             parent_version=parent_version,
-            hazards=hazards,
-            lock_policy=policy.lock_policy,
+            policy=policy,
             verify_after=(
                 (
                     lambda snap, h=after_hash, s=slug: verify_live_snapshot_hash(
@@ -551,6 +550,7 @@ async def upgrade_schema(
                 if after_hash is not None
                 else None
             ),
+            already_applied_steps=already_applied_steps,
         )
         results.append(rec)
         parent_version = rec.version

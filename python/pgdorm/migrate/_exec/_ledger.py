@@ -408,6 +408,31 @@ async def list_applied(pool: Pool, *, target_schema: str) -> list[MigrationRecor
     return await read_ledger(pool, lambda: pool.all(_applied_query(target_schema)), [])
 
 
+async def _applied_step_indices_for_failed_attempts(
+    pool: Pool,
+    target_schema: str,
+    version: str,
+    checksum: UUID,
+) -> frozenset[int]:
+    """Return step indices already APPLIED in prior FAILED attempts after the latest APPLIED."""
+    latest = await latest_applied(pool, target_schema=target_schema)
+    min_id = latest.migration_record_id if latest is not None else 0
+    query = (
+        select(MigrationStepRecord)
+        .join(MigrationRecord)
+        .where(
+            (MigrationRecord.target_schema == target_schema)
+            & (MigrationRecord.migration_status_type_id == MigrationStatusType.FAILED)
+            & (MigrationRecord.migration_record_id > min_id)
+            & (MigrationRecord.version == version)
+            & (MigrationRecord.checksum == checksum)
+            & (MigrationStepRecord.migration_status_type_id == MigrationStatusType.APPLIED)
+        )
+    )
+    rows = await read_ledger(pool, lambda: pool.all(query), [])
+    return frozenset(row.step_index for row in rows)
+
+
 async def migration_history(pool: Pool, *, schema: str | None = None) -> list[MigrationRecord]:
     """Return all `_pgdorm.migration_record` rows for `schema` as hydrated `MigrationRecord`s."""
     query = (

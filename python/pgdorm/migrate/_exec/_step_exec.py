@@ -27,8 +27,8 @@ from pgdorm.migrate._catalog import (
     pooler_search_path,
 )
 from pgdorm.migrate._exec._batch import (
-    HazardPolicy,
     ManagedScope,
+    MigrationPolicy,
     group_ledger_rows,
     introspect_for_tables,
     run_steps_committed,
@@ -48,8 +48,7 @@ from pgdorm.runtime import Pool, Transaction
 
 _LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
 _DUPLICATE_OBJECT_SQLSTATE = "42710"
-_DEFAULT_HAZARD_POLICY = HazardPolicy()
-_DEFAULT_LOCK_POLICY = LockPolicy()
+_DEFAULT_POLICY = MigrationPolicy()
 
 __all__ = [
     "enforce_hazards",
@@ -315,6 +314,60 @@ async def _run_non_tx_step(
         ACTIVE_LEASE.reset(token)
 
 
+async def _record_skipped_group(
+    pool: Pool,
+    *,
+    migration_record_id: int,
+    group: Sequence[tuple[int, MigrationStep]],
+) -> None:
+    for idx, step in group:
+        await record_step(
+            pool,
+            migration_record_id=migration_record_id,
+            step_index=idx,
+            step=step,
+            status=MigrationStatusEnum.APPLIED,
+            duration_ms=0,
+            event=(MigrationEventTypeEnum.STEP_SKIP, step.description),
+        )
+
+
+async def _run_plan_groups(
+    pool: Pool,
+    groups: Sequence[_StepGroup],
+    *,
+    scope: ManagedScope,
+    migration_record_id: int,
+    lock_policy: LockPolicy,
+    already_applied_steps: frozenset[int],
+    pre_commit: Callable[[Transaction], Awaitable[None]] | None,
+) -> None:
+    lock_schemas = tuple(scope.schemas) if scope.schemas else ()
+    for is_tx, group in groups:
+        if all(idx in already_applied_steps for idx, _ in group):
+            await _record_skipped_group(pool, migration_record_id=migration_record_id, group=group)
+            continue
+        if is_tx:
+            await _run_tx_group(
+                pool,
+                target_schema=scope.target_schema,
+                lock_schemas=lock_schemas,
+                migration_record_id=migration_record_id,
+                group=group,
+                lock_policy=lock_policy,
+                pre_commit=pre_commit,
+            )
+        else:
+            idx, step = group[0]
+            await _run_non_tx_step(
+                pool,
+                migration_record_id=migration_record_id,
+                idx=idx,
+                step=step,
+                lease_seconds=lock_policy.lease_seconds,
+            )
+
+
 async def execute_plan(
     pool: Pool,
     plan: MigrationPlan,
@@ -322,13 +375,14 @@ async def execute_plan(
     scope: ManagedScope,
     mode: MigrationModeEnum,
     parent_version: str | None,
-    hazards: HazardPolicy = _DEFAULT_HAZARD_POLICY,
-    lock_policy: LockPolicy = _DEFAULT_LOCK_POLICY,
+    policy: MigrationPolicy = _DEFAULT_POLICY,
     verify_after: Callable[[SchemaSnapshot], None] | None = None,
+    already_applied_steps: frozenset[int] = frozenset(),
 ) -> tuple[MigrationRecord, SchemaSnapshot]:
     enforce_hazards(
-        plan, allow_destructive=hazards.allow_destructive, allow_breaking=hazards.allow_breaking
+        plan, allow_destructive=policy.allow_destructive, allow_breaking=policy.allow_breaking
     )
+    lock_policy = policy.lock_policy
     started = time.monotonic()
     migration_record_id = await acquire_running(
         pool,
@@ -339,11 +393,15 @@ async def execute_plan(
         start_detail=f"Starting {mode.name.lower()} migration {plan.slug} ({plan.title})",
         lease_seconds=lock_policy.lease_seconds,
     )
-    lock_schemas = tuple(scope.schemas) if scope.schemas else ()
     live_after: SchemaSnapshot | None = None
     try:
         groups = _group_steps(plan.steps)
-        verify_in_tx = verify_after is not None and len(groups) == 1 and groups[0][0]
+        remaining = [
+            (is_tx, grp)
+            for is_tx, grp in groups
+            if not all(idx in already_applied_steps for idx, _ in grp)
+        ]
+        verify_in_tx = verify_after is not None and len(remaining) == 1 and remaining[0][0]
 
         async def _verify_pre_commit(tx: Transaction) -> None:
             nonlocal live_after
@@ -359,26 +417,15 @@ async def execute_plan(
             )
             verify_after(live_after)
 
-        for is_tx, group in groups:
-            if is_tx:
-                await _run_tx_group(
-                    pool,
-                    target_schema=scope.target_schema,
-                    lock_schemas=lock_schemas,
-                    migration_record_id=migration_record_id,
-                    group=group,
-                    lock_policy=lock_policy,
-                    pre_commit=_verify_pre_commit if verify_in_tx else None,
-                )
-            else:
-                idx, step = group[0]
-                await _run_non_tx_step(
-                    pool,
-                    migration_record_id=migration_record_id,
-                    idx=idx,
-                    step=step,
-                    lease_seconds=lock_policy.lease_seconds,
-                )
+        await _run_plan_groups(
+            pool,
+            groups,
+            scope=scope,
+            migration_record_id=migration_record_id,
+            lock_policy=lock_policy,
+            already_applied_steps=already_applied_steps,
+            pre_commit=_verify_pre_commit if verify_in_tx else None,
+        )
 
         if live_after is None:
             live_after = await introspect_for_tables(
