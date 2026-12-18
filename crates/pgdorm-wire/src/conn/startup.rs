@@ -16,9 +16,12 @@ use super::{format_config_search_path_option, parse_pg_error, PgConn};
 use crate::config::{ChannelBindingMode, PgConfig, PoolMode};
 use crate::error::WireError;
 
+const OAUTHBEARER: &str = "OAUTHBEARER";
+
 enum SaslState {
     Scram(ScramSha256),
     ScramDone,
+    OAuthBearer { error_ack_sent: bool },
 }
 
 fn is_saslprep_mapped_to_nothing(ch: char) -> bool {
@@ -101,7 +104,7 @@ impl PgConn {
     fn unsupported_auth_error(method: &str) -> WireError {
         WireError::Protocol(format!(
             "unsupported PostgreSQL authentication method ({method}); \
-             pgdorm supports SCRAM-SHA-256, SCRAM-SHA-256-PLUS, MD5, cleartext, and trust"
+             pgdorm supports SCRAM-SHA-256, SCRAM-SHA-256-PLUS, OAUTHBEARER, MD5, cleartext, and trust"
         ))
     }
 
@@ -110,6 +113,21 @@ impl PgConn {
             Some(provider) => provider().await,
             None => Ok(config.password.clone()),
         }
+    }
+
+    async fn resolve_oauth_token(config: &PgConfig) -> Result<String, WireError> {
+        let token = match (&config.oauth_token_provider, &config.oauth_token) {
+            (Some(provider), _) => provider().await?,
+            (None, Some(tok)) => tok.clone(),
+            (None, None) => {
+                return Err(WireError::Protocol(
+                    "server requested OAUTHBEARER authentication, but no oauth_token was configured"
+                        .into(),
+                ));
+            }
+        };
+        validate_oauth_token(&token)?;
+        Ok(token)
     }
 
     fn build_startup_params(&self, config: &PgConfig) -> Vec<(&'static str, String)> {
@@ -200,6 +218,23 @@ impl PgConn {
         }
     }
 
+    async fn start_oauthbearer_auth(&mut self, config: &PgConfig) -> Result<SaslState, WireError> {
+        if config.channel_binding == ChannelBindingMode::Require {
+            return Err(WireError::Protocol(
+                "channel_binding=require is not supported with OAUTHBEARER authentication".into(),
+            ));
+        }
+        let token = Self::resolve_oauth_token(config).await?;
+        let payload = format!("n,,\x01auth=Bearer {token}\x01\x01");
+        self.write_buf.clear();
+        frontend::sasl_initial_response(OAUTHBEARER, payload.as_bytes(), &mut self.write_buf)?;
+        self.flush_write().await?;
+        self.channel_binding_used = false;
+        Ok(SaslState::OAuthBearer {
+            error_ack_sent: false,
+        })
+    }
+
     async fn start_sasl_auth(
         &mut self,
         config: &PgConfig,
@@ -208,15 +243,21 @@ impl PgConn {
         let mut mechs = body.mechanisms();
         let mut has_scram = false;
         let mut has_scram_plus = false;
+        let mut has_oauth = false;
         while let Some(m) = mechs
             .next()
             .map_err(|e| WireError::Protocol(format!("SASL mech error: {e}")))?
         {
-            if m == SCRAM_SHA_256_PLUS {
-                has_scram_plus = true;
-            } else if m == SCRAM_SHA_256 {
-                has_scram = true;
+            match m {
+                SCRAM_SHA_256_PLUS => has_scram_plus = true,
+                SCRAM_SHA_256 => has_scram = true,
+                OAUTHBEARER => has_oauth = true,
+                _ => {}
             }
+        }
+        let has_oauth_cfg = config.oauth_token.is_some() || config.oauth_token_provider.is_some();
+        if has_oauth && (has_oauth_cfg || (!has_scram && !has_scram_plus)) {
+            return self.start_oauthbearer_auth(config).await;
         }
         let (mech, cb, used_cb) = self.select_sasl_mechanism(config, has_scram, has_scram_plus)?;
         let password = Self::resolve_password(config).await?;
@@ -232,33 +273,92 @@ impl PgConn {
     async fn handle_sasl_continue(
         &mut self,
         sasl: &mut Option<SaslState>,
+        oauth_error: &mut Option<String>,
         data: &[u8],
     ) -> Result<(), WireError> {
-        let Some(SaslState::Scram(state)) = sasl.as_mut() else {
-            return Err(WireError::Protocol("unexpected SASL continue".into()));
-        };
-        state.update(data)?;
-        self.write_buf.clear();
-        frontend::sasl_response(state.message(), &mut self.write_buf)?;
-        self.flush_write().await
+        match sasl.as_mut() {
+            Some(SaslState::Scram(state)) => {
+                state.update(data)?;
+                self.write_buf.clear();
+                frontend::sasl_response(state.message(), &mut self.write_buf)?;
+                self.flush_write().await
+            }
+            Some(SaslState::OAuthBearer { error_ack_sent }) => {
+                if *error_ack_sent {
+                    return Err(WireError::Protocol(
+                        "unexpected duplicate OAUTHBEARER SASL continue".into(),
+                    ));
+                }
+                *oauth_error = Some(String::from_utf8_lossy(data).into_owned());
+                *error_ack_sent = true;
+                self.write_buf.clear();
+                frontend::sasl_response(b"\x01", &mut self.write_buf)?;
+                self.flush_write().await
+            }
+            _ => Err(WireError::Protocol("unexpected SASL continue".into())),
+        }
     }
 
     fn handle_sasl_final(sasl: &mut Option<SaslState>, data: &[u8]) -> Result<(), WireError> {
-        let Some(SaslState::Scram(state)) = sasl.as_mut() else {
-            return Err(WireError::Protocol("unexpected SASL final".into()));
-        };
-        state.finish(data)?;
-        *sasl = Some(SaslState::ScramDone);
-        Ok(())
+        match sasl.as_mut() {
+            Some(SaslState::Scram(state)) => {
+                state.finish(data)?;
+                *sasl = Some(SaslState::ScramDone);
+                Ok(())
+            }
+            Some(SaslState::OAuthBearer { .. }) => Err(WireError::Protocol(
+                "unexpected AuthenticationSaslFinal during OAUTHBEARER authentication".into(),
+            )),
+            _ => Err(WireError::Protocol("unexpected SASL final".into())),
+        }
     }
 
-    fn ensure_sasl_complete(sasl: &Option<SaslState>, msg_name: &str) -> Result<(), WireError> {
-        if matches!(sasl, Some(SaslState::Scram(_))) {
-            return Err(WireError::Protocol(format!(
+    fn ensure_sasl_complete(
+        sasl: &Option<SaslState>,
+        oauth_error: Option<&str>,
+        msg_name: &str,
+    ) -> Result<(), WireError> {
+        match sasl {
+            Some(SaslState::Scram(_)) => Err(WireError::Protocol(format!(
                 "server sent {msg_name} before completing SASL authentication"
-            )));
+            ))),
+            Some(SaslState::OAuthBearer {
+                error_ack_sent: true,
+            }) => {
+                let extra = oauth_error.map_or_else(String::new, |p| format!(": {p}"));
+                Err(WireError::Protocol(format!(
+                    "server sent {msg_name} after OAUTHBEARER error challenge{extra}"
+                )))
+            }
+            _ => Ok(()),
         }
-        Ok(())
+    }
+
+    fn attach_oauth_discovery(err: &mut WireError, oauth_error: Option<String>) {
+        let Some(payload) = oauth_error else {
+            return;
+        };
+        if let WireError::Postgres(ref mut pg) = err {
+            pg.detail = match pg.detail.take() {
+                Some(existing) if !existing.is_empty() => Some(format!("{existing}; {payload}")),
+                _ => Some(payload),
+            };
+        }
+    }
+
+    async fn send_password_auth(
+        &mut self,
+        config: &PgConfig,
+        md5_salt: Option<[u8; 4]>,
+    ) -> Result<(), WireError> {
+        let password = Self::resolve_password(config).await?;
+        let payload = match md5_salt {
+            Some(salt) => md5_hash(config.user.as_bytes(), password.as_bytes(), salt),
+            None => password,
+        };
+        self.write_buf.clear();
+        frontend::password_message(payload.as_bytes(), &mut self.write_buf)?;
+        self.flush_write().await
     }
 
     pub(super) async fn startup(&mut self, config: &PgConfig) -> Result<(), WireError> {
@@ -271,26 +371,31 @@ impl PgConn {
         self.flush_write().await?;
 
         let mut sasl: Option<SaslState> = None;
+        let mut oauth_error: Option<String> = None;
         let mut server_version_num: Option<u32> = None;
 
         loop {
-            match self.read_message().await? {
+            let msg = match self.read_message().await {
+                Ok(m) => m,
+                Err(err) => {
+                    if let Some(payload) = oauth_error {
+                        return Err(WireError::Protocol(format!(
+                            "OAUTHBEARER authentication failed ({payload}): {err}"
+                        )));
+                    }
+                    return Err(err);
+                }
+            };
+            match msg {
                 Message::AuthenticationOk => {
-                    Self::ensure_sasl_complete(&sasl, "AuthenticationOk")?;
+                    Self::ensure_sasl_complete(&sasl, oauth_error.as_deref(), "AuthenticationOk")?;
                 }
                 Message::NoticeResponse(_) => {}
                 Message::AuthenticationCleartextPassword => {
-                    let password = Self::resolve_password(config).await?;
-                    self.write_buf.clear();
-                    frontend::password_message(password.as_bytes(), &mut self.write_buf)?;
-                    self.flush_write().await?;
+                    self.send_password_auth(config, None).await?;
                 }
                 Message::AuthenticationMd5Password(body) => {
-                    let password = Self::resolve_password(config).await?;
-                    let hash = md5_hash(config.user.as_bytes(), password.as_bytes(), body.salt());
-                    self.write_buf.clear();
-                    frontend::password_message(hash.as_bytes(), &mut self.write_buf)?;
-                    self.flush_write().await?;
+                    self.send_password_auth(config, Some(body.salt())).await?;
                 }
                 Message::AuthenticationSasl(body) => {
                     if sasl.is_some() {
@@ -301,7 +406,8 @@ impl PgConn {
                     sasl = Some(self.start_sasl_auth(config, &body).await?);
                 }
                 Message::AuthenticationSaslContinue(body) => {
-                    self.handle_sasl_continue(&mut sasl, body.data()).await?;
+                    self.handle_sasl_continue(&mut sasl, &mut oauth_error, body.data())
+                        .await?;
                 }
                 Message::AuthenticationSaslFinal(body) => {
                     Self::handle_sasl_final(&mut sasl, body.data())?;
@@ -333,11 +439,15 @@ impl PgConn {
                     self.backend_key = Some((body.process_id(), body.secret_key()));
                 }
                 Message::ReadyForQuery(rfq) => {
-                    Self::ensure_sasl_complete(&sasl, "ReadyForQuery")?;
+                    Self::ensure_sasl_complete(&sasl, oauth_error.as_deref(), "ReadyForQuery")?;
                     self.mark_ready(rfq.status());
                     break;
                 }
-                Message::ErrorResponse(err) => return Err(parse_pg_error(&err)),
+                Message::ErrorResponse(err) => {
+                    let mut parsed = parse_pg_error(&err);
+                    Self::attach_oauth_discovery(&mut parsed, oauth_error);
+                    return Err(parsed);
+                }
                 _ => {}
             }
         }
@@ -354,6 +464,23 @@ impl PgConn {
         self.capabilities = PgCapabilities::from_version_num(version)?;
         Ok(())
     }
+}
+
+fn validate_oauth_token(token: &str) -> Result<(), WireError> {
+    if token.is_empty() {
+        return Err(WireError::Protocol(
+            "OAUTHBEARER token must not be empty".into(),
+        ));
+    }
+    if token
+        .chars()
+        .any(|c| matches!(c, '\0' | '\x01' | '\r' | '\n') || c.is_whitespace())
+    {
+        return Err(WireError::Protocol(
+            "OAUTHBEARER token contains invalid control or whitespace characters".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Parse PostgreSQL `ParameterStatus("server_version")` (e.g. `"18.3"`, `"19.0 (Alpine)"`,

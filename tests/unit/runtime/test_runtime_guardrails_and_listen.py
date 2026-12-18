@@ -99,9 +99,18 @@ async def test_pool_connect_fail_closed_guardrails() -> None:
         max_queries=100,
         max_waiting=32,
         prepare_threshold=2,
+        oauth_token="jwt-token",
     )
     assert valid_cfg.max_queries == 100
     assert valid_cfg.max_waiting == 32
+    assert valid_cfg.oauth_token == "jwt-token"
+    assert cfg_default.oauth_token is None
+
+    with pytest.raises(TypeError, match="oauth_token must be a str"):
+        await pg.Pool.connect(
+            dsn,
+            config=pg.PoolConfig(oauth_token=123),  # ty: ignore[invalid-argument-type]
+        )
 
     with pytest.raises(ValueError, match="after_connect is incompatible with pool_mode"):
         await pg.Pool.connect(

@@ -111,6 +111,8 @@ pub struct PgConfig {
     pub user: String,
     pub password: String,
     pub password_provider: Option<PasswordProvider>,
+    pub oauth_token: Option<String>,
+    pub oauth_token_provider: Option<PasswordProvider>,
     pub database: String,
     pub search_path: Option<String>,
     pub search_path_schemas: Vec<String>,
@@ -147,6 +149,11 @@ impl fmt::Debug for PgConfig {
             .field("user", &self.user)
             .field("password", &"<redacted>")
             .field("password_provider", &self.password_provider.is_some())
+            .field(
+                "oauth_token",
+                &self.oauth_token.as_ref().map(|_| "<redacted>"),
+            )
+            .field("oauth_token_provider", &self.oauth_token_provider.is_some())
             .field("database", &self.database)
             .field("search_path", &self.search_path)
             .field("options", &self.options)
@@ -194,6 +201,16 @@ impl PgConfig {
 
     pub fn with_password_provider(mut self, provider: Option<PasswordProvider>) -> Self {
         self.password_provider = provider;
+        self
+    }
+
+    pub fn with_oauth_token(mut self, token: Option<String>) -> Self {
+        self.oauth_token = token;
+        self
+    }
+
+    pub fn with_oauth_token_provider(mut self, provider: Option<PasswordProvider>) -> Self {
+        self.oauth_token_provider = provider;
         self
     }
 

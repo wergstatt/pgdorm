@@ -56,6 +56,8 @@ struct PyConnectSpec {
     after_connect: Option<Py<PyAny>>,
     #[pyo3(default)]
     password: Option<Py<PyAny>>,
+    #[pyo3(default)]
+    oauth_token: Option<Py<PyAny>>,
 }
 
 /// Single physical connection handle exposed transiently to `after_connect` callbacks.
@@ -149,25 +151,26 @@ impl PyPool {
     }
 }
 
-fn parse_password_option(
+fn parse_secret_option(
     py: Python<'_>,
-    password: Option<Py<PyAny>>,
+    secret: Option<Py<PyAny>>,
+    name: &'static str,
 ) -> PyResult<(Option<String>, Option<PasswordProvider>)> {
-    let Some(pw_obj) = password else {
+    let Some(secret_obj) = secret else {
         return Ok((None, None));
     };
-    let bound = pw_obj.bind(py);
+    let bound = secret_obj.bind(py);
     if bound.is_instance_of::<PyString>() {
         return Ok((Some(bound.extract::<String>()?), None));
     }
     if !bound.is_callable() {
-        return Err(PyTypeError::new_err(
-            "password must be a str, a callable returning str or Awaitable[str], or None",
-        ));
+        return Err(PyTypeError::new_err(format!(
+            "{name} must be a str, a callable returning str or Awaitable[str], or None"
+        )));
     }
     let locals = pyo3_async_runtimes::tokio::get_current_locals(py)?;
     let provider: PasswordProvider = Arc::new(move || {
-        let cb = Python::attach(|py| pw_obj.clone_ref(py));
+        let cb = Python::attach(|py| secret_obj.clone_ref(py));
         let locals = locals.clone();
         Box::pin(async move {
             let step: Result<String, PyAnyFut> = Python::attach(|py| {
@@ -178,15 +181,15 @@ fn parse_password_option(
                 let fut = pyo3_async_runtimes::into_future_with_locals(&locals, res)?;
                 Ok(Err(Box::pin(fut) as PyAnyFut))
             })
-            .map_err(|e: PyErr| WireError::Protocol(format!("password provider failed: {e}")))?;
+            .map_err(|e: PyErr| WireError::Protocol(format!("{name} provider failed: {e}")))?;
             match step {
                 Ok(s) => Ok(s),
                 Err(fut) => {
-                    let awaited = fut.await.map_err(|e| {
-                        WireError::Protocol(format!("password provider failed: {e}"))
-                    })?;
+                    let awaited = fut
+                        .await
+                        .map_err(|e| WireError::Protocol(format!("{name} provider failed: {e}")))?;
                     Python::attach(|py| awaited.extract::<String>(py)).map_err(|e| {
-                        WireError::Protocol(format!("password provider must return str: {e}"))
+                        WireError::Protocol(format!("{name} provider must return str: {e}"))
                     })
                 }
             }
@@ -247,7 +250,10 @@ impl PyPool {
         let timeout_dur = parse_opt_duration("acquire_timeout", opts.acquire_timeout)?;
         let max_lt_dur = parse_opt_duration("max_lifetime", opts.max_lifetime)?;
         let idle_dur = parse_opt_duration("idle_timeout", opts.idle_timeout)?;
-        let (password_override, password_provider) = parse_password_option(py, opts.password)?;
+        let (password_override, password_provider) =
+            parse_secret_option(py, opts.password, "password")?;
+        let (oauth_token_override, oauth_token_provider) =
+            parse_secret_option(py, opts.oauth_token, "oauth_token")?;
         let hook = wrap_after_connect(py, opts.after_connect)?;
 
         let (sp_single, sp_multi) = split_search_path(opts.search_path);
@@ -265,7 +271,9 @@ impl PyPool {
                 .with_idle_timeout(idle_dur)
                 .with_test_before_acquire(opts.test_before_acquire)
                 .with_application_name(opts.application_name)
-                .with_password_provider(password_provider);
+                .with_password_provider(password_provider)
+                .with_oauth_token(oauth_token_override)
+                .with_oauth_token_provider(oauth_token_provider);
             if let Some(pw) = password_override {
                 cfg = cfg.with_password(pw);
             }

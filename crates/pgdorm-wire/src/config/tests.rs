@@ -293,4 +293,16 @@ fn cloud_libpq_compat_params_allowlist_and_actionable_rejections() {
     assert!(pgbouncer
         .to_string()
         .contains("pool_mode=PoolMode.TRANSACTION"));
+
+    let oauth_param = PgConfig::from_dsn(
+        "postgresql://app@db.cloud.internal/app?oauth_issuer=https://idp.example",
+        None,
+    )
+    .expect_err("oauth_* DSN params must fail with oauth_token hint");
+    assert!(oauth_param.to_string().contains("oauth_token"));
+
+    let with_token = ok.with_oauth_token(Some("super-secret-jwt".into()));
+    let dbg = format!("{with_token:?}");
+    assert!(!dbg.contains("super-secret-jwt"));
+    assert!(dbg.contains("oauth_token: Some(\"<redacted>\")"));
 }

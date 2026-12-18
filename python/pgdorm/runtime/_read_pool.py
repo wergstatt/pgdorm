@@ -64,6 +64,7 @@ class PoolConfig:
     application_name: str | None = None
     after_connect: Callable[[Connection], Awaitable[None]] | None = None
     password: str | Callable[[], str | Awaitable[str]] | None = None
+    oauth_token: str | Callable[[], str | Awaitable[str]] | None = None
 
     def __post_init__(self) -> None:
         _require_int_min(self.prepare_threshold, "prepare_threshold", minimum=1)
@@ -91,6 +92,7 @@ class ConnectSpec:
     application_name: str | None = None
     after_connect: Callable[[RustSession], Awaitable[None]] | None = None
     password: str | Callable[[], str | Awaitable[str]] | None = None
+    oauth_token: str | Callable[[], str | Awaitable[str]] | None = None
 
 
 class ReadPool(_ReadExecutor):
@@ -178,6 +180,7 @@ class ReadPool(_ReadExecutor):
             application_name=cfg.application_name,
             after_connect=wrapped_hook,
             password=cfg.password,
+            oauth_token=cfg.oauth_token,
         )
         rust_pool = await RustPool.connect(spec)
         pool = cls(rust_pool, search_path=default_schema, pool_mode=pool_mode, owns_pool=True)
