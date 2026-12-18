@@ -134,7 +134,7 @@ def test_migration_manifest_order_slug_and_md5_uuid_checksum_ignores_title() -> 
     assert repr(rec).startswith("MigrationRecord(")
     assert pgm.MigrationRecord.__pg_table__ == "migration_record"
     assert pgm.MigrationRecord.__pg_pk_order__ == ("migration_record_id",)
-    step_rec = pgm_exec.MigrationStepRecord(
+    step_rec = pgm.MigrationStepRecord(
         migration_record_id=1,
         step_index=0,
         op_kind="create_index",
@@ -145,16 +145,16 @@ def test_migration_manifest_order_slug_and_md5_uuid_checksum_ignores_title() -> 
     )
     assert type(step_rec).__name__ == "MigrationStepRecord"
     assert repr(step_rec).startswith("MigrationStepRecord(")
-    assert pgm_exec.MigrationStepRecord.__pg_table__ == "migration_step_record"
-    assert pgm_exec.MigrationStepRecord.__pg_pk_order__ == ("migration_step_record_id",)
-    ev_rec = pgm_exec.MigrationEventRecord(
+    assert pgm.MigrationStepRecord.__pg_table__ == "migration_step_record"
+    assert pgm.MigrationStepRecord.__pg_pk_order__ == ("migration_step_record_id",)
+    ev_rec = pgm.MigrationEventRecord(
         migration_record_id=1,
-        migration_event_type_id=pgm_exec.MigrationEventType.START,
+        migration_event_type_id=pgm.MigrationEventType.START,
     )
     assert type(ev_rec).__name__ == "MigrationEventRecord"
     assert repr(ev_rec).startswith("MigrationEventRecord(")
-    assert pgm_exec.MigrationEventRecord.__pg_table__ == "migration_event_record"
-    assert pgm_exec.MigrationEventRecord.__pg_pk_order__ == ("migration_event_record_id",)
+    assert pgm.MigrationEventRecord.__pg_table__ == "migration_event_record"
+    assert pgm.MigrationEventRecord.__pg_pk_order__ == ("migration_event_record_id",)
     assert m1.checksum == plan1.checksum
 
     # Online concurrent index & unique steps tag DdlAction.concurrent_index for INVALID recovery.

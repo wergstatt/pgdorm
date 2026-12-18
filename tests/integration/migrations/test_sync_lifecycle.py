@@ -74,23 +74,23 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     steps_v1 = await pgm.migration_steps(pg_db, migration_record_id=rec1.migration_record_id)
     events_v1 = await pgm.migration_events(pg_db, migration_record_id=rec1.migration_record_id)
     assert len(steps_v1) == len(plan_v1.steps)
-    assert all(isinstance(s, pgm_exec.MigrationStepRecord) for s in steps_v1)
+    assert all(isinstance(s, pgm.MigrationStepRecord) for s in steps_v1)
     assert all(s.migration_status_type_id is pgm.MigrationStatus.APPLIED for s in steps_v1)
-    assert all(isinstance(e, pgm_exec.MigrationEventRecord) for e in events_v1)
-    assert events_v1[0].migration_event_type_id is pgm_exec.MigrationEventType.START
-    assert events_v1[-1].migration_event_type_id is pgm_exec.MigrationEventType.COMPLETE
+    assert all(isinstance(e, pgm.MigrationEventRecord) for e in events_v1)
+    assert events_v1[0].migration_event_type_id is pgm.MigrationEventType.START
+    assert events_v1[-1].migration_event_type_id is pgm.MigrationEventType.COMPLETE
 
     # Direct ORM JOIN across `_pgdorm` tables works out of the box!
     joined = await pg_db.all(
-        pg.select(pgm_exec.MigrationStepRecord)
+        pg.select(pgm.MigrationStepRecord)
         .columns(
-            pgm_exec.MigrationStepRecord.op_kind,
+            pgm.MigrationStepRecord.op_kind,
             pgm_exec.LockModeType.code,
             pgm_exec.HazardLevelType.code,
         )
         .join(pgm_exec.LockModeType)
         .join(pgm_exec.HazardLevelType)
-        .where(pgm_exec.MigrationStepRecord.migration_record_id == rec1.migration_record_id)
+        .where(pgm.MigrationStepRecord.migration_record_id == rec1.migration_record_id)
     )
     assert len(joined) == len(plan_v1.steps)
 
@@ -372,8 +372,8 @@ async def test_a_failing_group_commits_none_of_its_ledger_rows(pg_db: TestDB) ->
     assert [s.migration_status_type_id for s in steps] == [pgm.MigrationStatus.FAILED]
     events = await pgm.migration_events(pg_db, migration_record_id=failed.migration_record_id)
     assert [e.migration_event_type_id for e in events] == [
-        pgm_exec.MigrationEventType.START,
-        pgm_exec.MigrationEventType.STEP_FAIL,
+        pgm.MigrationEventType.START,
+        pgm.MigrationEventType.STEP_FAIL,
     ]
     assert "nickname" not in {
         c.name for c in (await pgm.introspect_schema(pg_db, pg_db.schema)).tables["account"].columns

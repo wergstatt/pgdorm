@@ -9,7 +9,6 @@ import pytest
 import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
-import pgdorm.migrate._exec as pgm_exec
 from pgdorm.runtime import DualPool
 from pgdorm.testing import PgContainerInfo, SqlCoverageRecorder, TestDB
 from tests.test_support.dorm import Dormitory, Region
@@ -86,9 +85,9 @@ async def test_stale_running_lease_recovery_via_migration_app(pg_db: TestDB) -> 
     assert len(steps) == 1
     assert steps[0].migration_status_type_id is pgm.MigrationStatus.APPLIED
     assert [e.migration_event_type_id for e in events] == [
-        pgm_exec.MigrationEventType.START,
-        pgm_exec.MigrationEventType.STEP_OK,
-        pgm_exec.MigrationEventType.COMPLETE,
+        pgm.MigrationEventType.START,
+        pgm.MigrationEventType.STEP_OK,
+        pgm.MigrationEventType.COMPLETE,
     ]
 
     live_snap = await pgm.introspect_schema(pg_db, "core")
