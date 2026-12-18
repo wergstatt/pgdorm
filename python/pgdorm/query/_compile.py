@@ -823,12 +823,14 @@ def _record_table_not_null(
     rcols = table_range_cols(base)
     out.not_null.setdefault(base.__pg_table__, cols)
     out.ranges.setdefault(base.__pg_table__, rcols)
-    out.tables.setdefault(base.__pg_table__, base)
+    if issubclass(base, Table):
+        out.tables.setdefault(base.__pg_table__, base)
     if base.__pg_schema__ is not None:
         qual = f"{base.__pg_schema__}.{base.__pg_table__}"
         out.not_null.setdefault(qual, cols)
         out.ranges.setdefault(qual, rcols)
-        out.tables.setdefault(qual, base)
+        if issubclass(base, Table):
+            out.tables.setdefault(qual, base)
     eff_alias = alias or tbl_alias
     if eff_alias is not None:
         out.not_null.setdefault(eff_alias, cols)

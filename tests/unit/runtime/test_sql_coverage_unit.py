@@ -1755,3 +1755,43 @@ def test_inspect_coverage_dynamic_safe_functions() -> None:
     )
     assert cov_deceptive.is_probeable is False
     assert cov_deceptive.unprobeable_reason == "volatile_function:pg_current_xact_id_if_assigned"
+
+
+def test_greatest_least_default_and_strict_profile_inspection() -> None:
+    from tests.test_support.dorm import Room
+
+    # GREATEST / LEAST are extracted by default (strict=False).
+    q_gl = pg.select(Guest).columns(
+        pg.greatest(Guest.peanut_points, pg.lit(10)).alias("hi"),
+        pg.least(Guest.peanut_points, pg.lit(50)).alias("lo"),
+    )
+    cov_gl = pg.inspect_coverage(q_gl)
+    assert cov_gl.is_probeable is True
+    assert SqlBranchKind.GREATEST_LEAST_ARG in {b.kind for b in cov_gl.branches}
+
+    # INNER JOIN, LIMIT, DISTINCT, and = ANY($1) expand only under strict=True.
+    q_inner = pg.select(Dormitory).join(Room)
+    assert pg.inspect_coverage(q_inner).total_count == 0
+    assert SqlBranchKind.JOIN_MATCH in {
+        b.kind for b in pg.inspect_coverage(q_inner, strict=True).branches
+    }
+
+    q_lim = pg.select(Guest).order_by(Guest.guest_id.asc()).limit(2)
+    assert pg.inspect_coverage(q_lim).total_count == 0
+    assert SqlBranchKind.LIMIT_OFFSET in {
+        b.kind for b in pg.inspect_coverage(q_lim, strict=True).branches
+    }
+
+    q_dist = pg.select(Guest).columns(Guest.country).distinct()
+    assert pg.inspect_coverage(q_dist).total_count == 0
+    assert SqlBranchKind.DISTINCT_OUTCOME in {
+        b.kind for b in pg.inspect_coverage(q_dist, strict=True).branches
+    }
+
+    q_any = pg.select(Guest).where(Guest.country.in_any(["KE", "PT"]))
+    assert SqlBranchKind.ARRAY_PRED_OUTCOME not in {
+        b.kind for b in pg.inspect_coverage(q_any).branches
+    }
+    assert SqlBranchKind.ARRAY_PRED_OUTCOME in {
+        b.kind for b in pg.inspect_coverage(q_any, strict=True).branches
+    }

@@ -22,6 +22,7 @@ def _is_enabled(config: pytest.Config) -> bool:
         or getattr(config.option, "pgdorm_sql_cov_baseline", None) is not None
         or getattr(config.option, "pgdorm_sql_cov_fail_on_regression", False)
         or getattr(config.option, "pgdorm_sql_cov_report", None)
+        or getattr(config.option, "pgdorm_sql_cov_strict", False)
     )
 
 
@@ -94,6 +95,15 @@ def _add_sql_cov_options(parser: pytest.Parser) -> None:
         help=(
             "Fail test run if SQL coverage regresses vs --pgdorm-sql-cov-baseline. "
             "Auto-enables collection."
+        ),
+    )
+    group.addoption(
+        "--pgdorm-sql-cov-strict",
+        action="store_true",
+        default=False,
+        help=(
+            "Enable opt-in strict SQL branch coverage profile "
+            "(INNER JOIN, LIMIT/OFFSET, DISTINCT, array predicates). Auto-enables collection."
         ),
     )
     group.addoption(
