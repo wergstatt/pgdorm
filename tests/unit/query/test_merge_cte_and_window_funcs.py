@@ -62,7 +62,7 @@ def test_merge_on_never_and_cte_source_compilation() -> None:
     assert "WITH input AS (" in compiled.sql
     assert "USING input AS s\nON FALSE" in compiled.sql
     assert "VALUES (s.email, s.first_name, s.last_name)" in compiled.sql
-    assert "RETURNING\n  t.guest_id,\n  s.title,\n  body AS review_body,\n  merge_action()" in (
+    assert "RETURNING\n  t.guest_id,\n  s.title,\n  s.body AS review_body,\n  merge_action()" in (
         compiled.sql
     )
     # Coverage extraction walks MergeCteSource without error.

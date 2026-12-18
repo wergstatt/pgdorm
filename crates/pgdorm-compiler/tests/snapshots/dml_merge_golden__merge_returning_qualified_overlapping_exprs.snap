@@ -1,0 +1,13 @@
+---
+source: crates/pgdorm-compiler/tests/dml_merge_golden.rs
+expression: compiled.sql
+---
+MERGE INTO dorm.guest AS t
+USING pg_temp.stage_guest_feed AS s
+ON t.email = s.email
+WHEN MATCHED THEN
+  UPDATE SET first_name = s.first_name
+WHEN NOT MATCHED THEN
+  INSERT (email, first_name)
+  VALUES (s.email, s.first_name)
+RETURNING merge_action(), concat(t.first_name, $1, s.first_name) AS name_pair, upper(t.email) AS upper_email

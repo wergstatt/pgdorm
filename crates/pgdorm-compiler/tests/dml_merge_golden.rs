@@ -501,3 +501,94 @@ fn golden_with_writable_cte_merge_on_false_and_source_returning() {
     let compiled = compile_with_ctes(&with_stmt);
     insta::assert_snapshot!("with_writable_cte_merge_on_false_source_col", compiled.sql);
 }
+
+#[test]
+fn golden_merge_returning_qualified_overlapping_expressions(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let concat_names = Expr::Func(Box::new(FuncExpr {
+        name: FuncName::parse("concat")?,
+        args: vec![
+            Expr::Column {
+                table: Some("guest".into()),
+                name: "first_name".into(),
+            },
+            Expr::Param {
+                value: Value::Text("/".into()),
+                pg_type: PgType::Text,
+            },
+            Expr::Column {
+                table: Some("stage_guest_feed".into()),
+                name: "first_name".into(),
+            },
+        ],
+        distinct: false,
+        order_by: vec![],
+        within_group: vec![],
+        filter: None,
+        over: None,
+    }));
+    let upper_email = Expr::Func(Box::new(FuncExpr {
+        name: FuncName::parse("upper")?,
+        args: vec![Expr::Column {
+            table: Some("guest".into()),
+            name: "email".into(),
+        }],
+        distinct: false,
+        order_by: vec![],
+        within_group: vec![],
+        filter: None,
+        over: None,
+    }));
+    let merge = MergeStmt {
+        target_schema: Some("dorm".into()),
+        target_table: "guest".into(),
+        source: MergeSource::Table {
+            schema: None,
+            table: "stage_guest_feed".into(),
+            is_temp: true,
+        },
+        on: vec![("email".into(), "email".into())],
+        on_never: false,
+        target_filter: None,
+        clauses: vec![
+            MergeClause {
+                kind: MergeMatchKind::Matched,
+                condition: None,
+                action: MergeAction::Update {
+                    sets: vec![(
+                        "first_name".into(),
+                        MergeValue::SourceCol("first_name".into()),
+                    )],
+                },
+            },
+            MergeClause {
+                kind: MergeMatchKind::NotMatchedByTarget,
+                condition: None,
+                action: MergeAction::Insert {
+                    columns: vec![
+                        ("email".into(), MergeValue::SourceCol("email".into())),
+                        (
+                            "first_name".into(),
+                            MergeValue::SourceCol("first_name".into()),
+                        ),
+                    ],
+                },
+            },
+        ],
+        returning: vec![
+            MergeReturningItem::MergeAction,
+            MergeReturningItem::Expr {
+                expr: concat_names,
+                alias: Some("name_pair".into()),
+            },
+            MergeReturningItem::Expr {
+                expr: upper_email,
+                alias: Some("upper_email".into()),
+            },
+        ],
+        tag: None,
+    };
+    let compiled = compile_merge(&merge);
+    insta::assert_snapshot!("merge_returning_qualified_overlapping_exprs", compiled.sql);
+    Ok(())
+}
