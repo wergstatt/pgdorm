@@ -38,6 +38,7 @@ from pgdorm.testing._db import (
     make_db_fixtures,
     reset_tables,
 )
+from pgdorm.testing._discover import discover_queries
 from pgdorm.testing._rls_cov import run_rls_coverage
 from pgdorm.testing._snapshot import (
     SnapshotValue,
@@ -81,6 +82,7 @@ __all__ = [
     "assert_rls_coverage",
     "assert_sql_cov",
     "compile_query",
+    "discover_queries",
     "inspect_coverage",
     "isolated_db",
     "make_db_fixtures",

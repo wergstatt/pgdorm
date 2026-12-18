@@ -228,6 +228,7 @@ def pytest_configure(config: pytest.Config) -> None:
         sources=options.sources,
         capture_probe_sql=options.targets.needs_probe_sql,
         strict=options.strict,
+        include_unexecuted_prepared=bool(options.sources),
     )
     recorder.install_session()
     config.stash[_STATE_KEY] = _PluginState(

@@ -3,6 +3,7 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import overload
+from weakref import WeakSet
 
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.model import PgValue, UntypedParamRef
@@ -42,7 +43,15 @@ class ReadBoundQuery[RetT](BoundQuery[RetT], ReadQuery[RetT]):
 class PreparedQuery[RetT]:
     """Compile-once, bind-many query handle skipping Python AST and Rust SQL compilation (E7)."""
 
-    __slots__ = ("_cache", "_compile_fn", "_def_callsite", "_hydrate_cls", "_param_names", "_stmt")
+    __slots__ = (
+        "__weakref__",
+        "_cache",
+        "_compile_fn",
+        "_def_callsite",
+        "_hydrate_cls",
+        "_param_names",
+        "_stmt",
+    )
 
     def __init__(
         self,
@@ -59,6 +68,7 @@ class PreparedQuery[RetT]:
         self._stmt = stmt
         self._def_callsite = def_callsite
         self._cache: dict[str | None, RustCompiledQuery] = {}
+        _PREPARED_REGISTRY.add(self)
 
     def _template(self, *, search_path: str | None) -> RustCompiledQuery:
         cached = self._cache.get(search_path)
@@ -104,6 +114,14 @@ class ReadPreparedQuery[RetT](PreparedQuery[RetT]):
 
     def bind(self, *args: PgValue, **kwargs: PgValue) -> ReadBoundQuery[RetT]:
         return ReadBoundQuery(_prepared=self, _bindings=self._resolve_bindings(args, kwargs))
+
+
+_PREPARED_REGISTRY: WeakSet[PreparedQuery[object]] = WeakSet()
+
+
+def registered_prepared_queries() -> tuple[PreparedQuery[object], ...]:
+    """Return all currently live `PreparedQuery` instances registered in this process."""
+    return tuple(_PREPARED_REGISTRY)
 
 
 @overload
