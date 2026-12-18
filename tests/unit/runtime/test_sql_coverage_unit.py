@@ -1675,3 +1675,64 @@ def test_assert_sql_cov_and_report_fail_on_probe_errors_by_default(tmp_path: Pat
     with sql_coverage(capture_probe_sql=True, root=tmp_path) as cov:
         assert cov._capture_probe_sql is True
         assert cov._root == str(tmp_path.resolve())
+
+
+def test_sugar_provenance_and_sti_inspection() -> None:
+    from dataclasses import dataclass
+
+    from tests.test_support.dorm import CleaningTask, FrontDeskNote, Room
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _RoomRow:
+        number: str
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormWithRooms:
+        code: str
+        room: list[_RoomRow]
+
+    # 1. Select.include() emits INCLUDE_CHILDREN instead of raw lateral join noise.
+    cov_inc = pg.inspect_coverage(pg.select(Dormitory).include(Room).into(_DormWithRooms))
+    assert {b.kind for b in cov_inc.branches} == {SqlBranchKind.INCLUDE_CHILDREN}
+
+    # 2. seek_after emits SEEK_CURSOR instead of compound tuple comparison explosion.
+    cov_seek = pg.inspect_coverage(
+        pg.select(Guest).order_by(Guest.guest_id.asc()).seek_after(10).limit(5)
+    )
+    assert {b.kind for b in cov_seek.branches} == {SqlBranchKind.SEEK_CURSOR}
+
+    # 3. semi_join / anti_join strip internal auto-FK correlation noise.
+    cov_semi = pg.inspect_coverage(pg.select(Dormitory).semi_join(Room))
+    assert {b.kind for b in cov_semi.branches} == {SqlBranchKind.WHERE_PREDICATE}
+    assert len(cov_semi.branches) == 2
+
+    # 4. asof_join / knn_join emit concise join_match outcomes.
+    cov_asof = pg.inspect_coverage(
+        pg.select(Booking)
+        .asof_join(
+            DoorEvent,
+            on_at=(Booking.created_at, DoorEvent.scanned_at),
+            by=(Booking.dormitory_id, DoorEvent.dormitory_id),
+        )
+        .allow_seq_scan(reason="unit inspection")
+    )
+    assert {b.kind for b in cov_asof.branches} == {SqlBranchKind.JOIN_MATCH}
+    cov_knn = pg.inspect_coverage(
+        pg.select(Booking)
+        .knn_join(
+            DoorEvent,
+            on_at=(Booking.created_at, DoorEvent.scanned_at),
+            by=(Booking.dormitory_id, DoorEvent.dormitory_id),
+            k=2,
+        )
+        .allow_seq_scan(reason="unit inspection")
+    )
+    assert {b.kind for b in cov_knn.branches} == {SqlBranchKind.JOIN_MATCH}
+
+    # 5. STI CleaningTask inspection includes discriminator predicate branches.
+    cov_sti = pg.inspect_coverage(
+        pg.select(CleaningTask).where(CleaningTask.done.is_false()).tag("sti.cleaning")
+    )
+    assert cov_sti.is_probeable is True
+    assert cov_sti.total_count >= 2
+    assert FrontDeskNote.__pg_optimistic_lock__ is True

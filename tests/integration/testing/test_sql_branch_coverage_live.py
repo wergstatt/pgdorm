@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,16 @@ from pgdorm.testing import (
     sql_coverage,
 )
 from pgdorm.typing import Connection
-from tests.test_support.dorm import Dormitory, Guest, Room, Species
+from tests.test_support.dorm import (
+    CleaningTask,
+    Dormitory,
+    FrontDeskNote,
+    Guest,
+    MaintenanceTask,
+    Room,
+    RoomCategory,
+    Species,
+)
 from tests.test_support.factories import DormSeededEnv
 from tests.test_support.fixtures import worker_db_dsn
 
@@ -547,3 +557,85 @@ async def test_unacknowledged_volatile() -> None:
     assert res.returncode != 0
     assert "--pgdorm-sql-cov-fail-on-unprobeable" in res.stdout
     assert "SKIP (UNACKNOWLEDGED)" in res.stdout
+
+
+async def test_shortcut_dml_and_sti_rollup_live(dorm_db: TestDB) -> None:
+    dorm = await dorm_db.insert(
+        Dormitory(
+            code="D-ROLL",
+            name="Rollup Hall",
+            city="Lisbon",
+            country="PT",
+            timezone="Europe/Lisbon",
+            opened_on=date(2025, 1, 1),
+        )
+    )
+    room = await dorm_db.insert(
+        Room(
+            dormitory_id=dorm.dormitory_id,
+            number="R-101",
+            floor=1,
+            room_category_type_id=RoomCategory.STANDARD,
+            max_weight_kg=2500,
+            max_guests=2,
+        )
+    )
+    g = await dorm_db.insert(
+        Guest(
+            email="rollup-guest@savanna.org",
+            first_name="Ada",
+            last_name="Rollup",
+            species_type_id=Species.SAVANNA,
+            peanut_points=10,
+        )
+    )
+    note = await dorm_db.insert(
+        FrontDeskNote(
+            dormitory_id=dorm.dormitory_id,
+            message="Initial note",
+        )
+    )
+    await dorm_db.insert(CleaningTask(room_id=room.room_id, summary="Sweep floor", done=False))
+    await dorm_db.insert(MaintenanceTask(room_id=room.room_id, summary="Fix tap", done=False))
+
+    with sql_coverage() as cov:
+        # 1. Shortcut update(Patch, key): only DML_MATCH branches (no redundant PK WHERE branches).
+        await dorm_db.update(pg.Patch(Guest, peanut_points=99), g.guest_id, tag="sc.upd")
+        with pytest.raises(pg.NoResultError):
+            await dorm_db.update(pg.Patch(Guest, peanut_points=100), -999, tag="sc.upd")
+
+        # 2. update_versioned: emits OPTIMISTIC_LOCK (matched + conflict).
+        fresh = await dorm_db.update_versioned(note, pg.Patch(FrontDeskNote, message="Updated"))
+        with pytest.raises(pg.OptimisticLockError):
+            await dorm_db.update_versioned(note, pg.Patch(FrontDeskNote, message="Stale"))
+        assert fresh.message == "Updated"
+
+        # 3. STI CleaningTask rolls discriminator into a single table-scoped rollup entry.
+        await dorm_db.all(
+            pg.select(CleaningTask).where(CleaningTask.done.is_false()).tag("sti.q1")
+        )
+        await dorm_db.all(
+            pg.select(CleaningTask).where(CleaningTask.summary == "Sweep floor").tag("sti.q2")
+        )
+
+    report = cov.report()
+    assert report.probe_error_queries == ()
+    by_tag = {q.op_tag: q for q in report.queries}
+
+    q_upd = by_tag["sc.upd"]
+    assert {b.kind for b in q_upd.branches} == {SqlBranchKind.DML_MATCH}
+    assert q_upd.covered_count == q_upd.total_count == 2
+
+    opt_queries = [
+        q for q in report.queries if any(b.kind is SqlBranchKind.OPTIMISTIC_LOCK for b in q.branches)
+    ]
+    assert len(opt_queries) == 1
+    assert opt_queries[0].covered_count == opt_queries[0].total_count == 2
+
+    rollup_q = by_tag["table_filter:ops.task:sti_discriminator"]
+    assert rollup_q.covered_count == rollup_q.total_count == 2
+    assert rollup_q.executions == 2
+    assert rollup_q.callsites and rollup_q.callsites[0].is_definition is True
+    # Neither STI query carries redundant discriminator branches locally.
+    assert len(by_tag["sti.q1"].branches) == 2
+    assert len(by_tag["sti.q2"].branches) == 2

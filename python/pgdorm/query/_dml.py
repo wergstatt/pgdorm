@@ -712,6 +712,7 @@ class _FilteredDmlMixin[T: Table](_AllowFullTableMixin[T]):
 class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
     _sets: tuple[tuple[str, UpdateValue], ...] = ()
     _from_tables: tuple[AnyTable | CteTarget, ...] = ()
+    _origin: Literal["shortcut_update_by_pk", "optimistic_lock_update"] | None = None
 
     def from_(self, *sources: AnyTable | CteTarget) -> Update[T]:
         if not sources:
