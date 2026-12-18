@@ -37,6 +37,7 @@ class MigrationEventType(TypeTable, schema=PGDORM_SCHEMA):
     COMPLETE = 4
     BASELINE = 5
     DRIFT = 6
+    STEP_SKIP = 7
 
 
 class HazardLevelType(TypeTable, schema=PGDORM_SCHEMA):

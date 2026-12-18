@@ -125,6 +125,7 @@ class MigrationEventTypeEnum(IntEnum):
     COMPLETE = 4
     BASELINE = 5
     DRIFT = 6
+    STEP_SKIP = 7
 
 
 class HazardLevel(IntEnum):

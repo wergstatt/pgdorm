@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -407,3 +408,169 @@ async def test_tx_batch_failing_step_attribution_and_lock_error_blame(
     assert lock_steps[0].step_index == 1
     assert lock_steps[0].target_table == "region"
     assert lock_steps[0].migration_status_type_id is pgm.MigrationStatus.FAILED
+
+
+async def test_resume_partially_failed_mixed_tx_and_concurrent_index(pg_db: TestDB) -> None:
+    await pg_db.create_schema("core", if_not_exists=True)
+    await pgm.sync_schema(pg_db, (Region,), title="init_region_resume", schema="core")
+    await pg_db.execute(
+        pg.insert_many(
+            Region,
+            [
+                Region(code="RS1", name="SameName"),
+                Region(code="RS2", name="SameName"),
+            ],
+        )
+    )
+
+    # An unrelated failed migration version after the latest APPLIED must not interfere
+    m_unrelated_fail = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="unrelated_failed_attempt",
+        ops=(pgm.DropColumn(table="nonexistent_region_other", column="x"),),
+    )
+    with pytest.raises(pg.PostgresError):
+        await pgm.upgrade_schema(
+            pg_db,
+            [m_unrelated_fail],
+            schema="core",
+            policy=pgm.MigrationPolicy(allow_destructive=True),
+        )
+
+    m_mixed = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="mixed_add_col_and_uq_idx",
+        ops=(
+            pgm.AddColumn(
+                table="region",
+                column=pgm.ColumnSnapshot(name="resume_col", pg_type="text", nullable=True),
+            ),
+            pgm.CreateIndex(
+                table="region",
+                index=pgm.IndexSnapshot(name="ix_region_resume_uq", columns=("name",), unique=True),
+            ),
+        ),
+    )
+
+    # Attempt 1: TX AddColumn succeeds, non-TX CREATE UNIQUE INDEX CONCURRENTLY fails on duplicates
+    with pytest.raises(pg.UniqueViolationError):
+        await pgm.upgrade_schema(pg_db, [m_mixed], schema="core")
+
+    # Deduplicate and resume the exact same migration without editing ops
+    await pg_db.execute(pg.update(Region).set(name="UniqueName").where(Region.code == "RS2"))
+    resumed = await pgm.upgrade_schema(pg_db, [m_mixed], schema="core")
+    assert len(resumed) == 1
+    assert resumed[0].migration_status_type_id is pgm.MigrationStatus.APPLIED
+
+    steps = await pgm.migration_steps(pg_db, migration_record_id=resumed[0].migration_record_id)
+    assert [(s.step_index, s.migration_status_type_id, s.duration_ms) for s in steps] == [
+        (0, pgm.MigrationStatus.APPLIED, 0),
+        (1, pgm.MigrationStatus.APPLIED, steps[1].duration_ms),
+    ]
+    events = await pgm.migration_events(pg_db, migration_record_id=resumed[0].migration_record_id)
+    assert [e.migration_event_type_id for e in events] == [
+        pgm.MigrationEventType.START,
+        pgm.MigrationEventType.STEP_SKIP,
+        pgm.MigrationEventType.STEP_OK,
+        pgm.MigrationEventType.COMPLETE,
+    ]
+    snap = await pgm.introspect_schema(pg_db, "core")
+    assert "resume_col" in snap.tables["region"].column_map()
+    assert any(i.name == "ix_region_resume_uq" and i.valid for i in snap.tables["region"].indexes)
+
+    # A subsequent migration ignores FAILED attempts older than the latest APPLIED record
+    m_after = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="post_resume_analyze",
+        ops=(pgm.AnalyzeTable(table="region"),),
+    )
+    after_applied = await pgm.upgrade_schema(pg_db, [m_mixed, m_after], schema="core")
+    assert [r.version for r in after_applied] == [m_after.version]
+
+
+async def test_resume_with_snapshot_hashes_and_multi_attempt_cumulative_skip(
+    pg_db: TestDB,
+) -> None:
+    await pg_db.create_schema("core", if_not_exists=True)
+    await pgm.sync_schema(pg_db, (Region,), title="init_region_cumul", schema="core")
+    await pg_db.execute(
+        pg.insert_many(
+            Region,
+            [
+                Region(code="CM1", name="DupA", parent_region_id=1),
+                Region(code="CM2", name="DupA", parent_region_id=1),
+            ],
+        )
+    )
+    snap_before = await pgm.introspect_schema(pg_db, "core")
+    # Build expected target snapshot hash by adding the column + both unique indexes
+    reg_before = snap_before.tables["region"]
+    reg_after = replace(
+        reg_before,
+        columns=(
+            *reg_before.columns,
+            pgm.ColumnSnapshot(name="tier_tag", pg_type="text", nullable=True),
+        ),
+        indexes=(
+            *reg_before.indexes,
+            pgm.IndexSnapshot(name="ix_region_name_cumul_uq", columns=("name",), unique=True),
+            pgm.IndexSnapshot(
+                name="ix_region_parent_cumul_uq", columns=("parent_region_id",), unique=True
+            ),
+        ),
+    )
+    snap_after = replace(snap_before, tables={**snap_before.tables, "region": reg_after})
+
+    m_cumul = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="cumulative_resume_with_hashes",
+        ops=(
+            pgm.AddColumn(
+                table="region",
+                column=pgm.ColumnSnapshot(name="tier_tag", pg_type="text", nullable=True),
+            ),
+            pgm.CreateIndex(
+                table="region",
+                index=pgm.IndexSnapshot(
+                    name="ix_region_name_cumul_uq", columns=("name",), unique=True
+                ),
+            ),
+            pgm.CreateIndex(
+                table="region",
+                index=pgm.IndexSnapshot(
+                    name="ix_region_parent_cumul_uq", columns=("parent_region_id",), unique=True
+                ),
+            ),
+        ),
+        before_snapshot_hash=snap_before.canonical_hash(),
+        after_snapshot_hash=snap_after.canonical_hash(),
+    )
+
+    # Attempt 1: step 0 (AddColumn) commits, step 1 (unique on name) fails
+    with pytest.raises(pg.UniqueViolationError):
+        await pgm.upgrade_schema(pg_db, [m_cumul], schema="core")
+
+    # Fix name duplicates; Attempt 2 bypasses before_snapshot_hash, skips step 0, applies step 1,
+    # and fails on step 2 (unique on parent_region_id)
+    await pg_db.execute(pg.update(Region).set(name="UniqueA").where(Region.code == "CM2"))
+    with pytest.raises(pg.UniqueViolationError):
+        await pgm.upgrade_schema(pg_db, [m_cumul], schema="core")
+
+    # Fix parent_region_id duplicates; Attempt 3 skips steps 0 & 1, applies step 2, and verifies
+    # after_snapshot_hash on completion!
+    await pg_db.execute(pg.update(Region).set(parent_region_id=None).where(Region.code == "CM2"))
+    done = await pgm.upgrade_schema(pg_db, [m_cumul], schema="core")
+    assert len(done) == 1
+    assert done[0].migration_status_type_id is pgm.MigrationStatus.APPLIED
+    assert done[0].after_snapshot_hash == snap_after.canonical_hash()
+
+    final_events = await pgm.migration_events(
+        pg_db, migration_record_id=done[0].migration_record_id
+    )
+    assert [e.migration_event_type_id for e in final_events] == [
+        pgm.MigrationEventType.START,
+        pgm.MigrationEventType.STEP_SKIP,
+        pgm.MigrationEventType.STEP_SKIP,
+        pgm.MigrationEventType.STEP_OK,
+        pgm.MigrationEventType.COMPLETE,
+    ]
