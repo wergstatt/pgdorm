@@ -4,6 +4,7 @@ from pathlib import Path
 
 from pgdorm.migrate._catalog import (
     DriftReport,
+    HistoryDivergenceError,
     LockPolicy,
     MigrationError,
     merge_extension_specs,
@@ -19,7 +20,12 @@ from pgdorm.migrate._exec._runner import (
     validate_migrations,
 )
 from pgdorm.migrate._exec._schema import MigrationRecord
-from pgdorm.migrate._plan import Migration, MigrationPlan, validate_migration_versions
+from pgdorm.migrate._plan import (
+    Migration,
+    MigrationPlan,
+    discover_migrations,
+    validate_migration_versions,
+)
 from pgdorm.model import AnyTable, Extension, FrozenRegistry, Registry, Role
 from pgdorm.runtime import Pool
 
@@ -41,6 +47,10 @@ def _validate_app_schema_membership(
             _check_member_schema(
                 "Table", tbl.__pg_schema__ or default_schema, tbl.__pg_table__, managed
             )
+
+
+def _has_migration_files(directory: Path) -> bool:
+    return directory.is_dir() and any(not p.name.startswith("_") for p in directory.glob("*.py"))
 
 
 def _infer_app_schemas(tables: Sequence[AnyTable], *, default_schema: str) -> tuple[str, ...]:
@@ -113,6 +123,18 @@ class MigrationApp:
     def migrations_path(self) -> Path:
         return Path(self.migrations_dir)
 
+    def resolve_migrations(self, migrations_dir: str | Path | None = None) -> tuple[Migration, ...]:
+        if migrations_dir is not None:
+            path = Path(migrations_dir)
+            if not path.is_dir():
+                raise MigrationError(f"Migrations directory does not exist: {path}")
+            return discover_migrations(path)
+        if self.migrations:
+            return self.migrations
+        if _has_migration_files(self.migrations_path):
+            return discover_migrations(self.migrations_path)
+        return ()
+
     @property
     def lock_policy(self) -> LockPolicy:
         return LockPolicy(
@@ -160,10 +182,12 @@ class MigrationApp:
         to: str | None = None,
         allow_destructive: bool = False,
         allow_breaking: bool = False,
+        allow_newer_migrations: bool = False,
+        verify_checksums: bool = True,
     ) -> list[MigrationRecord]:
         return await upgrade_schema(
             pool,
-            self.migrations if migrations is None else migrations,
+            self.resolve_migrations() if migrations is None else migrations,
             schema=self.schema,
             schemas=self.schemas,
             tables=self._schema_source(),
@@ -172,6 +196,8 @@ class MigrationApp:
                 self._policy(),
                 allow_destructive=allow_destructive,
                 allow_breaking=allow_breaking,
+                allow_newer_migrations=allow_newer_migrations,
+                verify_checksums=verify_checksums,
             ),
         )
 
@@ -203,15 +229,24 @@ class MigrationApp:
         pool: Pool,
         *,
         title: str = "baseline",
-        as_of: Migration | None = None,
+        as_of: Migration | str | None = None,
     ) -> MigrationRecord:
+        target_mig: Migration | None
+        if isinstance(as_of, str):
+            target_mig = next((m for m in self.resolve_migrations() if m.version == as_of), None)
+            if target_mig is None:
+                raise HistoryDivergenceError(
+                    f"Baseline version {as_of!r} not found in app.migrations."
+                )
+        else:
+            target_mig = as_of
         return await baseline_schema(
             pool,
             self._schema_source(),
             schema=self.schema,
             schemas=self.schemas,
             title=title,
-            as_of=as_of,
+            as_of=target_mig,
             ignore_tables=self.ignore_tables,
         )
 

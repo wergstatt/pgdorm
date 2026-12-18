@@ -437,3 +437,77 @@ async def test_migration_app_async_baseline(pg_db: TestDB) -> None:
         rec = await app.baseline(pool, title="app_baseline_initial")
         assert rec.migration_mode_type_id is pgm.MigrationMode.BASELINE
         assert (await app.check_drift(pool)).in_sync
+
+
+async def test_migration_app_disk_discovery_upgrade_flags_and_baseline_as_of_str(
+    pg_db: TestDB, tmp_path: Path
+) -> None:
+    await pg_db.drop_schema("core", cascade=True)
+
+    mig_dir = tmp_path / "app_migs"
+    mig_dir.mkdir()
+    reg = pg.Registry(Region)
+    snap = pgm.snapshot_from_tables(reg, schema="core")
+    p1 = pgm.compile_plan(
+        pgm.diff_snapshots(pgm.SchemaSnapshot(schema="core", tables={}), snap),
+        schema="core",
+        version="20260604_000001",
+        title="init_region",
+    )
+    p2 = pgm.compile_plan(
+        (
+            pgm.AddColumn(
+                table="core.region",
+                column=pgm.ColumnSnapshot(name="notes", pg_type="text", nullable=True),
+            ),
+        ),
+        schema="core",
+        version="20260604_000002",
+        title="add_notes",
+    )
+    (mig_dir / f"{p1.slug}.py").write_text(pgm.render_python_migration(p1), encoding="utf-8")
+    (mig_dir / f"{p2.slug}.py").write_text(pgm.render_python_migration(p2), encoding="utf-8")
+
+    app = pgm.MigrationApp(reg, migrations_dir=mig_dir)
+
+    # Explicit migrations=() must NOT fall back to disk discovery
+    assert await app.upgrade(pg_db, migrations=()) == []
+    assert "region" not in (await pgm.introspect_schema(pg_db, "core")).tables
+
+    # Default upgrade() auto-discovers from migrations_dir and applies m1 + m2
+    applied = await app.upgrade(pg_db)
+    assert [r.version for r in applied] == ["20260604_000001", "20260604_000002"]
+
+    # allow_newer_migrations=True lets an older image (only m1) succeed without divergence
+    m1_only = app.resolve_migrations()[0]
+    assert await app.upgrade(pg_db, migrations=(m1_only,), allow_newer_migrations=True) == []
+
+    # verify_checksums=False bypasses checksum mismatch cleanly
+    m2_tampered = pgm.Migration(
+        version="20260604_000002",
+        title="add_notes",
+        ops=(pgm.AnalyzeTable(table="core.region"),),
+    )
+    with pytest.raises(pgm.ChecksumMismatchError):
+        await app.upgrade(pg_db, migrations=(m1_only, m2_tampered))
+    assert (
+        await app.upgrade(pg_db, migrations=(m1_only, m2_tampered), verify_checksums=False) == []
+    )
+
+    # Fresh schema: baseline(as_of="<version>") resolves via resolve_migrations()
+    await pg_db.drop_schema("core", cascade=True)
+    await pg_db.execute(
+        pg.delete(pgm.MigrationRecord).where(pgm.MigrationRecord.target_schema == "core")
+    )
+    await pg_db.create_all(reg)
+
+    with pytest.raises(pgm.HistoryDivergenceError, match=r"not found in app\.migrations"):
+        await app.baseline(pg_db, as_of="20990101_999999")
+
+    base = await app.baseline(pg_db, as_of="20260604_000001")
+    assert base.migration_mode_type_id is pgm.MigrationMode.BASELINE
+    assert base.version == "20260604_000001"
+
+    # Subsequent upgrade() skips pre-baseline m1 and applies only m2
+    post = await app.upgrade(pg_db)
+    assert [r.version for r in post] == ["20260604_000002"]
