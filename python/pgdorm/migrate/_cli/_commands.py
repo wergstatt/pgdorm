@@ -72,7 +72,6 @@ from pgdorm.migrate._plan import (
     compile_plan,
     compute_checksum,
     diff_snapshots,
-    discover_migrations,
     format_rename_hints,
     new_migration_version,
     rebase_migration_files,
@@ -340,20 +339,8 @@ async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
     )
 
 
-def _has_migration_files(directory: Path) -> bool:
-    return directory.is_dir() and any(not p.name.startswith("_") for p in directory.glob("*.py"))
-
-
 def _resolve_migrations(ctx: AppContext) -> tuple[Migration, ...]:
-    if ctx.explicit_migrations_dir:
-        if not ctx.migrations_dir.is_dir():
-            raise MigrationError(f"Migrations directory does not exist: {ctx.migrations_dir}")
-        return discover_migrations(ctx.migrations_dir)
-    if ctx.app.migrations:
-        return ctx.app.migrations
-    if _has_migration_files(ctx.migrations_dir):
-        return discover_migrations(ctx.migrations_dir)
-    return ()
+    return ctx.app.resolve_migrations(ctx.migrations_dir if ctx.explicit_migrations_dir else None)
 
 
 async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
