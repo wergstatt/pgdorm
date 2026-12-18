@@ -17,8 +17,8 @@ from pgdorm.runtime._executors import (
     RowStream,
     _probe_compiled,
     _ReadExecutor,
+    _run_with_probe,
     _WriteExecutor,
-    finish_probe,
 )
 from pgdorm.runtime._pipeline import Pipeline, ReadPipeline
 from pgdorm.runtime._trace import _ACTIVE_TRACES, ExplainPlan, Trace
@@ -355,9 +355,9 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
 
     async def execute(self, stmt: Executable[object]) -> int:
         compiled, pending = _probe_compiled(stmt, self._compile(stmt))
-        _, rows_affected = await self._run_scoped_pipeline(compiled, hydrate_cls=None)
-        if pending is not None:
-            finish_probe(pending)
+        _, rows_affected = await _run_with_probe(
+            pending, self._run_scoped_pipeline(compiled, hydrate_cls=None)
+        )
         return rows_affected
 
     async def notify(self, channel: str, payload: NotifyPayload = "") -> None:

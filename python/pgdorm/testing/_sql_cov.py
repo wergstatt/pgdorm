@@ -1,6 +1,7 @@
 import math
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
+from pathlib import Path
 
 from pgdorm.typing import SqlCoverageRecorder, SqlCoverageReport, SqlQueryCoverage
 
@@ -12,9 +13,16 @@ def sql_coverage(
     *,
     sources: Sequence[str] = (),
     include_internal: bool = False,
+    capture_probe_sql: bool = False,
+    root: Path | str | None = None,
 ) -> Generator[SqlCoverageRecorder]:
     """Collect structural SQL AST branch coverage for queries executed inside this block."""
-    recorder = SqlCoverageRecorder(sources=sources, include_internal=include_internal)
+    recorder = SqlCoverageRecorder(
+        sources=sources,
+        include_internal=include_internal,
+        capture_probe_sql=capture_probe_sql,
+        root=root,
+    )
     with recorder:
         yield recorder
 
@@ -68,17 +76,30 @@ def _format_unprobeable_section(queries: tuple[SqlQueryCoverage, ...]) -> str:
     return "\n".join(lines)
 
 
+def _format_probe_error_section(queries: tuple[SqlQueryCoverage, ...]) -> str:
+    lines = [f"SQL coverage probe errors ({len(queries)}):"]
+    for query in queries:
+        for err in query.probe_errors:
+            lines.append(f"  {_format_location(query)} — {err}")
+        lines.append(f"    SQL: {_format_sql_snippet(query.sql)}")
+    lines.append("  Fix the failing probe or pass allow_probe_errors=True.")
+    return "\n".join(lines)
+
+
 def assert_sql_cov(
     report: SqlCoverageReport,
     *,
     fail_under: float = 100.0,
     allow_unprobeable: bool = False,
+    allow_probe_errors: bool = False,
 ) -> None:
-    """Assert SQL AST branch coverage meets `fail_under` with no unacknowledged unprobeable SQL."""
+    """Assert SQL AST branch coverage meets `fail_under` with no probe errors or unack skips."""
     if math.isnan(fail_under) or not (0.0 <= fail_under <= 100.0):
         raise ValueError(f"fail_under must be between 0.0 and 100.0, got {fail_under!r}")
 
     problems: list[str] = []
+    if not allow_probe_errors and (probe_errs := report.probe_error_queries):
+        problems.append(_format_probe_error_section(probe_errs))
     if not allow_unprobeable and (unack := report.unacknowledged_unprobeable_queries):
         problems.append(_format_unprobeable_section(unack))
 
