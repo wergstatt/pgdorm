@@ -131,7 +131,7 @@ SELECT set_config($1, $2, true)
 -- [3] → 1 row
 SELECT set_config($1, $2, true)
 -- [4] → 1 row
-SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER)
+SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3))
 -- [5]
 CREATE SCHEMA IF NOT EXISTS core
 -- [6]
@@ -331,7 +331,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 192 rows
+-- [6] → 194 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -341,7 +341,11 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8]
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -421,7 +425,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 192 rows
+-- [6] → 194 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -431,7 +435,11 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8]
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -574,7 +582,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 192 rows
+-- [6] → 194 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -584,7 +592,11 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8]
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -635,7 +647,7 @@ SELECT set_config($1, $2, true)
 -- [3] → 1 row
 SELECT set_config($1, $2, true)
 -- [4] → 1 row
-SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER)
+SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3))
 -- [5]
 ALTER TABLE ops.room
   ALTER COLUMN number TYPE TEXT
@@ -701,7 +713,7 @@ SELECT set_config($1, $2, true)
 -- [3] → 1 row
 SELECT set_config($1, $2, true)
 -- [4] → 1 row
-SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER)
+SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3))
 -- [5]
 ALTER TABLE ops.room
   ADD CONSTRAINT uq__room__dormitory_id__floor__number__unprlq UNIQUE USING INDEX uq__room__dormitory_id__floor__number__unprlq
@@ -722,7 +734,7 @@ SELECT set_config($1, $2, true)
 -- [3] → 1 row
 SELECT set_config($1, $2, true)
 -- [4] → 1 row
-SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER)
+SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3))
 -- [5]
 ALTER TABLE ops.room
   VALIDATE CONSTRAINT ck__room__floor_0__cfunml
@@ -782,7 +794,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 192 rows
+-- [6] → 194 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -792,7 +804,11 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8]
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -867,7 +883,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 192 rows
+-- [6] → 194 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -877,7 +893,11 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8]
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -1001,7 +1021,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 192 rows
+-- [6] → 194 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -1011,7 +1031,11 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8]
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -1122,7 +1146,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 192 rows
+-- [6] → 194 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -1132,7 +1156,11 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8]
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -1228,7 +1256,7 @@ SELECT set_config($1, $2, true)
 -- [3] → 1 row
 SELECT set_config($1, $2, true)
 -- [4] → 1 row
-SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER)
+SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3))
 -- [5]
 ALTER TABLE ops.room
   DROP COLUMN IF EXISTS out_of_service
@@ -1288,7 +1316,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 192 rows
+-- [6] → 194 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -1298,7 +1326,11 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8]
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
@@ -1375,7 +1407,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 192 rows
+-- [6] → 194 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -1385,7 +1417,11 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8]
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC

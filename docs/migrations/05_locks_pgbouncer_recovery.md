@@ -250,7 +250,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
     assert steps[0].migration_status_type_id is pgm.MigrationStatus.APPLIED
     assert steps[1].migration_status_type_id is pgm.MigrationStatus.FAILED
     events = await pgm.migration_events(pg_db, migration_record_id=failed.migration_record_id)
-    assert any(e.migration_event_type_id is pgm_exec.MigrationEventType.STEP_FAIL for e in events)
+    assert any(e.migration_event_type_id is pgm.MigrationEventType.STEP_FAIL for e in events)
 
     m_fixed = pgm.Migration(
         version=fail_ver,
@@ -267,7 +267,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
 
 <!-- dorm:wire mig_locks_pgbouncer_recovery -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 199 statements in 48 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 207 statements in 48 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -315,7 +315,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 6 · 11 statements pipelined ──
+-- ── round trip 6 · 12 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -344,11 +344,15 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
--- → 200 rows
+-- → 202 rows
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2);
+-- → 2 rows
 SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC;
@@ -469,7 +473,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 9 · 11 statements pipelined ──
+-- ── round trip 9 · 12 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -498,11 +502,15 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
--- → 200 rows
+-- → 202 rows
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2);
+-- → 2 rows
 SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC;
@@ -520,7 +528,7 @@ FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC;
 -- → 3 rows
 
--- … 152 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
+-- … 158 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
 ```
 
 </details>

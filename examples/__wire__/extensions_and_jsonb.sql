@@ -100,6 +100,10 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
+-- [8]
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
 
 -- flush 10 · 1 RTT
 -- [1]

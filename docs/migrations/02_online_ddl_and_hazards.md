@@ -242,7 +242,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_online_ddl_and_hazards -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 274 statements in 64 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 283 statements in 64 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──
@@ -359,7 +359,7 @@ SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT set_config($1, $2, true);
 -- → 1 row
-SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER);
+SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3));
 -- → 1 row
 CREATE SCHEMA IF NOT EXISTS core;
 CREATE SCHEMA IF NOT EXISTS ops;
@@ -502,7 +502,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 216 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
+-- … 225 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
 ```
 
 </details>

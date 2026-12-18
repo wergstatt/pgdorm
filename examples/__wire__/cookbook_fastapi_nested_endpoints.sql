@@ -56,17 +56,17 @@ JOIN core.dormitory USING (dormitory_id)
 JOIN desk.guest AS lead ON booking.primary_guest_id = lead.guest_id
 LEFT JOIN desk.room_assignment USING (booking_id)
 LEFT JOIN ops.room USING (room_id)
-LEFT JOIN LATERAL (
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(guest.guest_id, guest.public_id, guest.email, guest.first_name, guest.last_name, guest.full_name, guest.species_type_id, guest.phone, guest.country, guest.birth_date, guest.loyalty_tier_type_id, guest.peanut_points, guest.reinforced_floor, guest.extra_peanuts, guest.mud_bath_access, guest.pillow, guest.marketing_opt_in, guest.created_at) ORDER BY guest.first_name ASC), jsonb_build_array()) AS items
   FROM desk.booking_guest AS booking_guest
   JOIN desk.guest USING (guest_id)
   WHERE booking_guest.booking_id = booking.booking_id
-) AS _inc_companions ON TRUE
-LEFT JOIN LATERAL (
+) AS _inc_companions
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(payment.payment_id, payment.payment_method_type_id, payment.booking_id, cast(payment.amount AS TEXT), payment.paid_at, payment.card_last4, payment.iban, payment.voucher_code) ORDER BY payment.payment_id ASC), jsonb_build_array()) AS items
   FROM desk.payment AS payment
   WHERE payment.booking_id = booking.booking_id
-) AS _inc_payments ON TRUE
+) AS _inc_payments
 ORDER BY booking.reference_code ASC
 
 -- flush 9 · 1 RTT
@@ -77,17 +77,17 @@ JOIN core.dormitory USING (dormitory_id)
 JOIN desk.guest AS lead ON booking.primary_guest_id = lead.guest_id
 LEFT JOIN desk.room_assignment USING (booking_id)
 LEFT JOIN ops.room USING (room_id)
-LEFT JOIN LATERAL (
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(guest.guest_id, guest.public_id, guest.email, guest.first_name, guest.last_name, guest.full_name, guest.species_type_id, guest.phone, guest.country, guest.birth_date, guest.loyalty_tier_type_id, guest.peanut_points, guest.reinforced_floor, guest.extra_peanuts, guest.mud_bath_access, guest.pillow, guest.marketing_opt_in, guest.created_at) ORDER BY guest.first_name ASC), jsonb_build_array()) AS items
   FROM desk.booking_guest AS booking_guest
   JOIN desk.guest USING (guest_id)
   WHERE booking_guest.booking_id = booking.booking_id
-) AS _inc_companions ON TRUE
-LEFT JOIN LATERAL (
+) AS _inc_companions
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(payment.payment_id, payment.payment_method_type_id, payment.booking_id, cast(payment.amount AS TEXT), payment.paid_at, payment.card_last4, payment.iban, payment.voucher_code) ORDER BY payment.payment_id ASC), jsonb_build_array()) AS items
   FROM desk.payment AS payment
   WHERE payment.booking_id = booking.booking_id
-) AS _inc_payments ON TRUE
+) AS _inc_payments
 ORDER BY booking.reference_code ASC
 
 -- flush 10 · 1 RTT

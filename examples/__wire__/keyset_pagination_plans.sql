@@ -39,10 +39,10 @@ OFFSET $2
 -- [1] → 1 row
 SELECT dormitory.code, _inc_rooms.items
 FROM core.dormitory
-LEFT JOIN LATERAL (
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(room.number, room.floor) ORDER BY room.number ASC), jsonb_build_array()) AS items
   FROM ops.room AS room
   WHERE room.dormitory_id = dormitory.dormitory_id
-) AS _inc_rooms ON TRUE
+) AS _inc_rooms
 WHERE dormitory.code = $1
 /* op:examples.dorm_include_rooms */

@@ -20,16 +20,16 @@ ORDER BY booking.reference_code ASC
 -- [1] → 2 rows
 SELECT booking.booking_id, booking.reference_code, _inc_charges.items, _inc_members.items
 FROM desk.booking
-LEFT JOIN LATERAL (
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(charge.charge_id, cast(charge.amount AS TEXT)) ORDER BY charge.charge_id ASC), jsonb_build_array()) AS items
   FROM desk.charge AS charge
   WHERE charge.booking_id = booking.booking_id
-) AS _inc_charges ON TRUE
-LEFT JOIN LATERAL (
+) AS _inc_charges
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(booking_guest.guest_id)), jsonb_build_array()) AS items
   FROM desk.booking_guest AS booking_guest
   WHERE booking_guest.booking_id = booking.booking_id
-) AS _inc_members ON TRUE
+) AS _inc_members
 ORDER BY booking.reference_code ASC
 
 -- flush 3 · 1 RTT

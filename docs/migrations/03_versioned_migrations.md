@@ -1,7 +1,7 @@
 # Chapter 3 — Signed Work Orders
 
 <!-- dorm:hero -->
-**Renovations · Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 10 min read · 🥜🥜🥜◌◌
+**Renovations · Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 11 min read · 🥜🥜🥜◌◌
 
 `Migration` · `MigrationApp` · `upgrade_schema()` · `render_python_migration()` · `ChecksumMismatchError`
 
@@ -38,15 +38,12 @@ Rename `phone` to `contact_phone` on `Guest` in `models.py`:
 <!-- dorm:schema-diff mig_versioned_migrations#RenamedPhone.Guest -->
 ```diff title="models.py · Guest"
 -class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
-+class Guest(pg.Table, schema="desk"):
++class Guest(
++    pg.Table, schema="desk", comment="Registered elephant guests across all dormitories."
++):
      guest_id: Col[int] = pg.pk()
      public_id: Col[UUID] = pg.public_id()
--    email: Col[Email] = pg.col(
--        unique=True, comment="Primary contact email for booking confirmations."
--    )
-+    email: Col[Email] = pg.col(unique=True)
-     first_name: Col[str]
-     last_name: Col[str]
+     ...
      full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
      species_type_id: Col[Species] = pg.col(default=Species.SAVANNA)
 -    phone: Col[str | None] = pg.col(default=None)
@@ -192,7 +189,7 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 `pgdorm migration render` writes a pure Python `pgm.Migration` module (never dual JSON manifests) with deterministic MD5-UUID checksums. `pgm.discover_migrations(path_or_package)` loads every `.py` revision in UTC version order, and `pgm.verify_migration_chain()` verifies monotonic versions and adjacent snapshot-hash continuity:
 
 <!-- dorm:code mig_versioned_migrations#python_migration_files_and_chain_verification -->
-```python title="examples/mig_versioned_migrations.py · python_migration_files_and_chain_verification" hl_lines="28"
+```python title="examples/mig_versioned_migrations.py · python_migration_files_and_chain_verification" hl_lines="39"
 def python_migration_files_and_chain_verification(migrations: list[pgm.Migration]) -> None:
     # Render versioned Python migration files, discover them from disk, and verify chain order.
     m_init, m_rename = migrations
@@ -211,7 +208,7 @@ def python_migration_files_and_chain_verification(migrations: list[pgm.Migration
         discovered = pgm.discover_migrations(migs_dir)
         pgm.verify_migration_chain(discovered)
 
-    # Typed RLS ops compile directly from Python Table + Expr[bool] with zero raw SQL.
+    # Typed RLS and comment ops compile directly from Python Table + Expr[bool] with zero raw SQL.
     rls_plan = pgm.compile_plan(
         (
             pgm.EnableRls(table=RenamedPhone.Guest, force=True),
@@ -219,6 +216,17 @@ def python_migration_files_and_chain_verification(migrations: list[pgm.Migration
         ),
         schema="desk",
     )
+    comment_plan = pgm.compile_plan(
+        (
+            pgm.SetComment(
+                table=RenamedPhone.Guest,
+                column=RenamedPhone.Guest.contact_phone,
+                comment="Primary guest contact phone",
+            ),
+        ),
+        schema="desk",
+    )
+    assert any(s.sql and "COMMENT ON COLUMN" in s.sql for s in comment_plan.steps)
     print(f"python files={len(discovered)} rls_steps={[s.op_kind for s in rls_plan.steps]}")
     # => python files=2 rls_steps=['enable_rls', 'enable_rls', 'create_policy']
 ```
@@ -273,7 +281,7 @@ Configure lock timeouts and retries directly on `MigrationApp(lock_timeout="2s",
 
 <!-- dorm:wire mig_versioned_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 120 statements in 27 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 133 statements in 31 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──
@@ -353,7 +361,20 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2);
 
--- ── round trip 5 · 3 statements pipelined ──
+-- ── round trip 5 ──
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3;
+
+-- ── round trip 6 ──
+SELECT migration_step_record.migration_step_record_id, migration_step_record.migration_record_id, migration_step_record.step_index, migration_step_record.op_kind, migration_step_record.target_table, migration_step_record.sql_text, migration_step_record.lock_mode_type_id, migration_step_record.hazard_level_type_id, migration_step_record.transactional, migration_step_record.migration_status_type_id, migration_step_record.duration_ms, migration_step_record.executed_at, migration_step_record.error_detail
+FROM _pgdorm.migration_step_record
+JOIN _pgdorm.migration_record USING (migration_record_id)
+WHERE migration_record.target_schema = $1 AND migration_record.migration_status_type_id = $2 AND migration_record.migration_record_id > $3 AND migration_record.version = $4 AND migration_record.checksum = $5 AND migration_step_record.migration_status_type_id = $6;
+
+-- ── round trip 7 · 3 statements pipelined ──
 UPDATE _pgdorm.migration_record
 SET
   migration_status_type_id = $1,
@@ -368,13 +389,13 @@ INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4);
 -- → 1 affected
 
--- ── round trip 6 · 41 statements pipelined ──
+-- ── round trip 8 · 47 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT set_config($1, $2, true);
 -- → 1 row
-SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER);
+SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2));
 -- → 1 row
 CREATE SCHEMA IF NOT EXISTS core;
 CREATE SCHEMA IF NOT EXISTS desk;
@@ -437,6 +458,20 @@ CREATE INDEX IF NOT EXISTS ix__guest__loyalty_tier_type_id__zklspg
   ON desk.guest (loyalty_tier_type_id);
 CREATE INDEX IF NOT EXISTS ix__guest__species_type_id__ebqgez
   ON desk.guest (species_type_id);
+COMMENT ON TABLE desk.guest IS 'Registered elephant guests across all dormitories.';
+COMMENT ON COLUMN desk.guest.email IS 'Primary contact email for booking confirmations.';
+INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
+INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
+-- → 1 affected
+INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5;
+-- → 1 affected
 INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER);
 -- → 1 affected
@@ -511,7 +546,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- … 62 more statements in examples/__wire__/mig_versioned_migrations.sql
+-- … 67 more statements in examples/__wire__/mig_versioned_migrations.sql
 ```
 
 </details>

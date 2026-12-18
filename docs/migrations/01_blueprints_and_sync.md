@@ -269,7 +269,7 @@ async def adopt_existing_schema(pool: pg.Pool) -> None:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_blueprints_and_sync#inspect_catalog_and_ledger -->
-```python title="examples/mig_blueprints_and_sync.py · inspect_catalog_and_ledger" hl_lines="12 19 21"
+```python title="examples/mig_blueprints_and_sync.py · inspect_catalog_and_ledger" hl_lines="12 22 24"
 async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
     # Read PostgreSQL's own pg_catalog with typed ORM models on a ReadPool (zero raw SQL!).
     ro = pool.read_only()
@@ -287,6 +287,9 @@ async def inspect_catalog_and_ledger(pool: pg.Pool) -> None:
     history = await pgm.migration_history(pool)
     steps = await pgm.migration_steps(pool, migration_record_id=history[-1].migration_record_id)
     events = await pgm.migration_events(pool, migration_record_id=history[-1].migration_record_id)
+    assert all(isinstance(s, pgm.MigrationStepRecord) for s in steps)
+    assert all(isinstance(e, pgm.MigrationEventRecord) for e in events)
+    assert any(e.migration_event_type_id == pgm.MigrationEventType.COMPLETE for e in events)
     print(f"history: {[h.title for h in history]}")
     # => history: ['adopt_existing', 'add_quiet_hours', 'widen_code_and_tax', 'drop_quiet_hours']
     print(f"last migration steps: {[s.op_kind for s in steps]} ({len(events)} events)")
@@ -355,7 +358,7 @@ async def detect_and_resolve_drift(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_blueprints_and_sync -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 386 statements in 95 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 408 statements in 97 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 13 statements omitted · full transcript in examples/__wire__/mig_blueprints_and_sync.sql
@@ -371,7 +374,21 @@ FROM _pgdorm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id ASC;
 
--- ── round trip 3 · 4 statements pipelined ──
+-- ── round trip 3 ──
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2);
+-- → 4 rows
+
+-- ── round trip 4 ──
+SELECT conname, conrelid, confrelid
+FROM pg_catalog.pg_constraint
+WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
+ORDER BY conname ASC;
+-- → 4 rows
+
+-- ── round trip 5 · 4 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -392,7 +409,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 4 · 8 statements pipelined ──
+-- ── round trip 6 · 9 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -421,17 +438,20 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
--- → 192 rows
+-- → 194 rows
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2);
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC;
 -- → 4 rows
 
--- ── round trip 5 · 3 statements pipelined ──
+-- ── round trip 7 · 3 statements pipelined ──
 UPDATE _pgdorm.migration_record
 SET
   migration_status_type_id = $1,
@@ -446,7 +466,7 @@ INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4);
 -- → 1 affected
 
--- ── round trip 6 · 2 statements pipelined ──
+-- ── round trip 8 · 2 statements pipelined ──
 UPDATE _pgdorm.migration_record
 SET
   migration_status_type_id = $1,
@@ -463,7 +483,7 @@ INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event
 VALUES ($1, $2, $3, $4, $5);
 -- → 1 affected
 
--- ── round trip 7 · 4 statements pipelined ──
+-- ── round trip 9 · 4 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -484,7 +504,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 8 · 8 statements pipelined ──
+-- ── round trip 10 · 9 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -513,17 +533,20 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
--- → 192 rows
+-- → 194 rows
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2);
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC;
 -- → 4 rows
 
--- ── round trip 9 · 10 statements pipelined ──
+-- ── round trip 11 · 10 statements pipelined ──
 BEGIN;
 CREATE TEMP TABLE _pgdorm_canon_0 (
   region_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
@@ -572,7 +595,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 -- → 2 rows
 COMMIT;
 
--- … 345 more statements in examples/__wire__/mig_blueprints_and_sync.sql
+-- … 363 more statements in examples/__wire__/mig_blueprints_and_sync.sql
 ```
 
 </details>

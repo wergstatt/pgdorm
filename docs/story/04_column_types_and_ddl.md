@@ -269,7 +269,7 @@ Pair custom extension types with `pgm.CreateExtension(name="citext")` / `pgm.Cre
 <summary>🔭 What PostgreSQL received: 8 statements in 6 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 26 statements omitted · full transcript in examples/__wire__/column_types_and_ddl.sql
+-- ⚙ schema setup (create_all): 28 statements omitted · full transcript in examples/__wire__/column_types_and_ddl.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 SELECT species_type_id, code

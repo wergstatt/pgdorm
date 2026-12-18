@@ -14,11 +14,11 @@ ORDER BY ts_rank(to_tsvector(cast($13 AS REGCONFIG), body), websearch_to_tsquery
 -- [1] → 2 rows
 SELECT guest_review.title, guest_review.score, _inc_tags.items
 FROM desk.guest_review
-LEFT JOIN LATERAL (
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(guest_review_tag.tag) ORDER BY guest_review_tag.tag ASC), jsonb_build_array()) AS items
   FROM desk.guest_review_tag AS guest_review_tag
   WHERE guest_review_tag.guest_review_id = guest_review.guest_review_id
-) AS _inc_tags ON TRUE
+) AS _inc_tags
 WHERE guest_review.score >= $1
 ORDER BY guest_review.guest_review_id ASC
 

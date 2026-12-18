@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `rbac_and_rls`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 15
+-- round trips: 17
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -60,6 +60,27 @@ BEGIN READ ONLY
 -- [2] → 1 row
 SELECT set_config($1, $2, true)
 -- [3] → 1 row
+SELECT bool_or((is_public OR EXISTS (
+  SELECT 1
+  FROM rbac_wing.wing_staff
+  WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = current_setting($1, $2)
+)) IS TRUE), bool_or((is_public OR EXISTS (
+  SELECT 1
+  FROM rbac_wing.wing_staff
+  WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = current_setting($3, $4)
+)) IS NOT TRUE)
+FROM rbac_wing.wing_journal
+
+-- flush 6 · 1 RTT
+-- [1]
+COMMIT
+
+-- flush 7 · 1 RTT
+-- [1]
+BEGIN READ ONLY
+-- [2] → 1 row
+SELECT set_config($1, $2, true)
+-- [3] → 1 row
 SELECT set_config($1, $2, true)
 -- [4] → 2 rows
 SELECT entry
@@ -71,7 +92,7 @@ FROM rbac_wing.wing_journal
 -- [6]
 COMMIT
 
--- flush 6 · 1 RTT
+-- flush 8 · 1 RTT
 -- [1] → 1 row
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -92,7 +113,7 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 7 · 1 RTT
+-- flush 9 · 1 RTT
 -- [1] → 9 rows
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
 FROM pg_catalog.pg_attribute
@@ -118,7 +139,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 190 rows
+-- [6] → 192 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -128,14 +149,18 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
+-- [8]
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
 
--- flush 8 · 1 RTT
+-- flush 10 · 1 RTT
 -- [1] → 2 rows
 SELECT oid, rolname
 FROM pg_catalog.pg_roles
 WHERE oid = ANY($1)
 
--- flush 9 · 1 RTT
+-- flush 11 · 1 RTT
 -- [1] → 2 rows
 SELECT rolname
 FROM pg_catalog.pg_roles
@@ -164,21 +189,21 @@ FROM pg_catalog.pg_default_acl
 JOIN pg_catalog.pg_namespace ON pg_default_acl.defaclnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1)
 
--- flush 10 · 1 RTT
+-- flush 12 · 1 RTT
 -- [1] → 3 rows
 SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 
--- flush 11 · 1 RTT
+-- flush 13 · 1 RTT
 -- [1] → 2 rows
 SELECT conname, conrelid, confrelid
 FROM pg_catalog.pg_constraint
 WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
 ORDER BY conname ASC
 
--- flush 12 · 1 RTT
+-- flush 14 · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -206,7 +231,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 -- [6]
 COMMIT
 
--- flush 13 · 1 RTT
+-- flush 15 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -219,7 +244,7 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
 
--- flush 14 · 1 RTT
+-- flush 16 · 1 RTT
 -- [1]
 CREATE TEMP TABLE wing_journal (
   wing_journal_id BIGINT NOT NULL,
@@ -239,6 +264,6 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema()
 -- [5]
 DROP TABLE IF EXISTS pg_temp.wing_journal
 
--- flush 15 · 1 RTT
+-- flush 17 · 1 RTT
 -- [1]
 ROLLBACK

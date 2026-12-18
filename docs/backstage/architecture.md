@@ -88,21 +88,21 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 <!-- dorm:arch coupling -->
 | Package | Modules | Imports (efferent, Ce) | Imported by (afferent, Ca) | Instability |
 | :--- | ---: | :--- | ---: | ---: |
-| `testing` | 6 | `pgdorm`, `typing` | 0 | 1.00 |
+| `testing` | 8 | `pgdorm`, `typing` | 0 | 1.00 |
 | `pgdorm` | 1 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.83 |
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `query`, `model`, `enums` | 1 | 0.86 |
 | `migrate` | 2 | `migrate._cli`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `model` | 1 | 0.86 |
-| `migrate._cli` | 7 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `enums`, `_pgdorm` | 1 | 0.86 |
-| `migrate._exec` | 9 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
-| `migrate._plan` | 15 | `migrate._catalog`, `migrate.enums`, `model`, `enums`, `_pgdorm` | 3 | 0.62 |
+| `migrate._cli` | 7 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.89 |
+| `migrate._exec` | 11 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
+| `migrate._plan` | 18 | `migrate._catalog`, `migrate.enums`, `model`, `enums`, `_pgdorm` | 3 | 0.62 |
 | `migrate._catalog` | 12 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.56 |
 | `migrate.enums` | 1 | `enums` | 3 | 0.25 |
-| `runtime` | 19 | `query`, `model`, `enums`, `_pgdorm` | 5 | 0.44 |
-| `query` | 20 | `model`, `enums`, `_pgdorm` | 5 | 0.38 |
-| `model` | 28 | `enums`, `_pgdorm` | 8 | 0.20 |
+| `runtime` | 21 | `query`, `model`, `enums`, `_pgdorm` | 5 | 0.44 |
+| `query` | 20 | `model`, `enums`, `_pgdorm` | 6 | 0.33 |
+| `model` | 28 | `enums`, `_pgdorm` | 9 | 0.18 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (62), `pgdorm.enums` (58), `pgdorm.model` (57), `pgdorm.migrate._catalog` (26), `pgdorm.query` (25).
+**Most imported from other packages:** `pgdorm._pgdorm` (66), `pgdorm.model` (62), `pgdorm.enums` (59), `pgdorm.migrate._catalog` (31), `pgdorm.query` (29).
 
 **Widest importers:** `pgdorm.model` (23), `pgdorm.model._table` (14), `pgdorm.query` (14), `pgdorm.runtime._pool` (14), `pgdorm.model._table_builder` (12).
 <!-- /dorm:arch -->
@@ -118,7 +118,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm-erd` | `pgdorm-ir` | — |
 | `pgdorm-ir` | — | `sha2`, `thiserror`, `uuid` |
 | `pgdorm-py` | `pgdorm-compiler`, `pgdorm-erd`, `pgdorm-ir`, `pgdorm-wire` | `parking_lot`, `pyo3`, `tokio`, `uuid` |
-| `pgdorm-wire` | `pgdorm-compiler`, `pgdorm-ir` | `bytes`, `fallible-iterator`, `itoa`, `lru`, `parking_lot`, `postgres-protocol`, `rustls`, `ryu`, `sha2`, `socket2`, `thiserror`, `tokio`, `uuid` |
+| `pgdorm-wire` | `pgdorm-compiler`, `pgdorm-ir` | `bytes`, `fallible-iterator`, `itoa`, `lru`, `parking_lot`, `postgres-protocol`, `rustls`, `ryu`, `sha2`, `socket2`, `thiserror`, `tokio`, `unicode-normalization`, `uuid` |
 <!-- /dorm:arch -->
 
 `cargo machete` reports no unused dependencies in the workspace.
@@ -206,7 +206,7 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 <!-- dorm:arch budget -->
 - **Parameter count:** 4 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 200, `pgdorm.migrate.__all__` ≤ 112.
+- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 205, `pgdorm.migrate.__all__` ≤ 118.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
 
 <details markdown="1">
@@ -215,8 +215,8 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 | Function | Cap |
 | :--- | ---: |
 | `pgdorm/model/_fields.py::col` | 12 |
-| `pgdorm/model/_fields.py::fk` | 10 |
-| `pgdorm/model/_fields.py::self_fk` | 10 |
+| `pgdorm/model/_fields.py::fk` | 11 |
+| `pgdorm/model/_fields.py::self_fk` | 11 |
 | `pgdorm/model/_table.py::Table::__init_subclass__` | 10 |
 
 </details>

@@ -211,6 +211,15 @@ async def scoped_pool_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None
     except pg.PostgresError as err:
         print(f"cross-wing insert blocked: sqlstate={err.sqlstate}")
         # => cross-wing insert blocked: sqlstate=42501
+
+    # Verify both `allowed` and `filtered_out` branches of `wing_read` USING policy via admin_pool.
+    rls_report = await assert_rls_coverage(
+        pool,
+        WingJournal,
+        role=WING_APP_ROLE,
+        local_settings={CURRENT_STAFF: "maya"},
+    )
+    assert rls_report.coverage_pct == 100.0
 ```
 <!-- /dorm:code -->
 
@@ -276,7 +285,7 @@ Expand the live PostgreSQL capture from `examples/rbac_and_rls.py` to inspect ev
 
 <!-- dorm:wire rbac_and_rls -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 59 statements in 15 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 64 statements in 17 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 6 statements pipelined ──
@@ -323,7 +332,26 @@ COMMIT;
 -- ── round trip 4 ──
 ROLLBACK;
 
--- ── round trip 5 · 6 statements pipelined ──
+-- ── round trip 5 · 3 statements pipelined ──
+BEGIN READ ONLY;
+SELECT set_config($1, $2, true);
+-- → 1 row
+SELECT bool_or((is_public OR EXISTS (
+  SELECT 1
+  FROM rbac_wing.wing_staff
+  WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = current_setting($1, $2)
+)) IS TRUE), bool_or((is_public OR EXISTS (
+  SELECT 1
+  FROM rbac_wing.wing_staff
+  WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = current_setting($3, $4)
+)) IS NOT TRUE)
+FROM rbac_wing.wing_journal;
+-- → 1 row
+
+-- ── round trip 6 ──
+COMMIT;
+
+-- ── round trip 7 · 6 statements pipelined ──
 BEGIN READ ONLY;
 SELECT set_config($1, $2, true);
 -- → 1 row
@@ -338,7 +366,7 @@ FROM rbac_wing.wing_journal;
 -- → 1 row
 COMMIT;
 
--- ── round trip 6 · 4 statements pipelined ──
+-- ── round trip 8 · 4 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -359,7 +387,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 7 · 7 statements pipelined ──
+-- ── round trip 9 · 8 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -388,49 +416,17 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
--- → 190 rows
+-- → 192 rows
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
 -- → 2 rows
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2);
 
--- ── round trip 8 ──
-SELECT oid, rolname
-FROM pg_catalog.pg_roles
-WHERE oid = ANY($1);
--- → 2 rows
-
--- ── round trip 9 · 5 statements pipelined ──
-SELECT rolname
-FROM pg_catalog.pg_roles
-WHERE rolname = ANY($1)
-ORDER BY rolname ASC;
--- → 2 rows
-SELECT pg_roles.rolname, pg_namespace.nspname, pg_catalog.has_schema_privilege(pg_roles.oid, pg_namespace.oid, $1), pg_catalog.has_schema_privilege(pg_roles.oid, pg_namespace.oid, $2)
-FROM pg_catalog.pg_roles
-CROSS JOIN pg_catalog.pg_namespace
-WHERE pg_roles.rolname = ANY($3) AND pg_namespace.nspname = ANY($4);
--- → 2 rows
-SELECT pg_roles.rolname, pg_namespace.nspname, pg_class.relname, pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $1), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $2), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $3), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $4), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $5), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $6), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $7)
-FROM pg_catalog.pg_roles
-CROSS JOIN pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_roles.rolname = ANY($8) AND pg_class.oid = ANY($9);
--- → 6 rows
-SELECT pg_roles.rolname, pg_namespace.nspname, pg_class.relname, pg_catalog.has_sequence_privilege(pg_roles.oid, pg_class.oid, $1), pg_catalog.has_sequence_privilege(pg_roles.oid, pg_class.oid, $2), pg_catalog.has_sequence_privilege(pg_roles.oid, pg_class.oid, $3)
-FROM pg_catalog.pg_roles
-CROSS JOIN pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_roles.rolname = ANY($4) AND pg_namespace.nspname = ANY($5) AND pg_class.relkind = $6;
--- → 6 rows
-SELECT pg_namespace.nspname, pg_default_acl.defaclobjtype, cast(pg_default_acl.defaclacl AS TEXT[])
-FROM pg_catalog.pg_default_acl
-JOIN pg_catalog.pg_namespace ON pg_default_acl.defaclnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1);
--- → 2 rows
-
--- … 17 more statements in examples/__wire__/rbac_and_rls.sql
+-- … 23 more statements in examples/__wire__/rbac_and_rls.sql
 ```
 
 </details>

@@ -98,7 +98,7 @@
   </defs>
   <rect class="bg" x="0" y="0" width="1544" height="1583" rx="12"/>
   <g filter="url(#erd-8241d7d5-shadow)">
-    <title>guest</title>
+    <title>guest — Registered elephant guests across all dormitories.</title>
     <rect class="card-fill" x="44" y="48" width="384" height="595" rx="8"/>
     <g clip-path="url(#erd-8241d7d5-clip-0)">
       <rect class="header" x="44" y="48" width="384" height="36"/>
@@ -120,7 +120,7 @@
       <text class="col-type" x="416" y="130" text-anchor="end" dominant-baseline="central">UUID</text>
       <rect class="b-uk-bg" x="54" y="149" width="24" height="15" rx="3.5"/>
       <text class="badge-text b-uk-fg" x="66" y="156" text-anchor="middle" dominant-baseline="central">UK</text>
-      <text class="col-name" x="90" y="156" dominant-baseline="central">email</text>
+      <text class="col-name" x="90" y="156" dominant-baseline="central"><title>Primary contact email for booking confirmations.</title>email</text>
       <text class="col-type" x="416" y="156" text-anchor="end" dominant-baseline="central">TEXT</text>
       <rect class="row-alt" x="44" y="169" width="384" height="26"/>
       <text class="col-name" x="90" y="182" dominant-baseline="central">first_name</text>
