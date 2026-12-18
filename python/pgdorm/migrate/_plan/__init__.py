@@ -1,3 +1,9 @@
+from pgdorm.migrate._plan._adopt_alembic import (
+    AlembicRevision,
+    parse_alembic_revision_file,
+    parse_alembic_versions_dir,
+    resolve_alembic_lineage,
+)
 from pgdorm.migrate._plan._ddl import compile_plan
 from pgdorm.migrate._plan._diff import (
     detect_drift,
@@ -104,6 +110,7 @@ __all__ = [
     "AddPrimaryKey",
     "AddTemporalConstraint",
     "AddUnique",
+    "AlembicRevision",
     "AlterColumnExpression",
     "AlterColumnType",
     "AlterConstraintEnforced",
@@ -170,9 +177,12 @@ __all__ = [
     "normalize_migration_ops",
     "op_to_dict",
     "order_ops_by_dependencies",
+    "parse_alembic_revision_file",
+    "parse_alembic_versions_dir",
     "parse_migration_version",
     "rebase_migration_files",
     "render_python_migration",
+    "resolve_alembic_lineage",
     "slugify_title",
     "squash_migration_files",
     "validate_migration_title",

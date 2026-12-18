@@ -87,6 +87,16 @@ class BaselineCmd:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class AdoptCmd:
+    from_alembic: Path | bool | None = None
+    from_django: bool = False
+    version_table_schema: str | None = None
+    render_initial: bool = False
+    out_dir: Path | None = None
+    title: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class HistoryCmd:
     pass
 
@@ -136,6 +146,14 @@ type LocalCmd = NewCmd | InitCmd
 type StandaloneCmd = DoctorCmd
 type HybridCmd = RebaseCmd | SquashCmd
 type AppCmd = (
-    StatusCmd | PlanCmd | SyncCmd | UpgradeCmd | DriftCmd | BaselineCmd | HistoryCmd | RenderCmd
+    StatusCmd
+    | PlanCmd
+    | SyncCmd
+    | UpgradeCmd
+    | DriftCmd
+    | BaselineCmd
+    | AdoptCmd
+    | HistoryCmd
+    | RenderCmd
 )
 type CliCmd = LocalCmd | StandaloneCmd | HybridCmd | AppCmd

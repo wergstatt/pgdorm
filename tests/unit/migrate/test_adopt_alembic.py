@@ -1,0 +1,135 @@
+"""Unit tests for pure-AST Alembic versions parsing and multi-head DAG topological sorting."""
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+import pgdorm.migrate as pgm
+import pgdorm.migrate._plan as pgm_plan
+
+pytestmark = pytest.mark.unit
+
+
+def test_parse_alembic_versions_and_multi_head_dag(tmp_path: Path) -> None:
+    # Non-revision helper script is skipped cleanly
+    (tmp_path / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "helper.py").write_text("VALUE: int = 42\n", encoding="utf-8")
+
+    # Root revision (annotated assignment + naive Create Date -> UTC)
+    (tmp_path / "0001_init.py").write_text(
+        '"""\n'
+        "initial schema\n\n"
+        "Revision ID: r1\n"
+        "Revises:\n"
+        "Create Date: 2024-01-01 10:00:00\n"
+        '"""\n'
+        "from typing import Sequence, Union\n\n"
+        "revision: str = 'r1'\n"
+        "down_revision: Union[str, Sequence[str], None] = None\n"
+        "branch_labels = ('main',)\n"
+        "depends_on = None\n"
+        "unrelated_var = 123\n"
+        "pair_a, pair_b = 1, 2\n"
+        "annotated_only: int\n",
+        encoding="utf-8",
+    )
+
+    # Branch A from r1 (timezone-aware Create Date)
+    (tmp_path / "0002a_users.py").write_text(
+        '"""add users\n\n'
+        "Create Date: 2024-01-02T12:00:00+00:00\n"
+        '"""\n'
+        "revision = 'r2a'\n"
+        "down_revision = 'r1'\n"
+        "branch_labels = 'users'\n"
+        "depends_on = ()\n",
+        encoding="utf-8",
+    )
+
+    # Branch B from r1 (invalid Create Date -> None, depends_on r2a)
+    (tmp_path / "0002b_billing.py").write_text(
+        '"""add billing\n\n'
+        "Create Date: not-a-date\n"
+        '"""\n'
+        "revision = 'r2b'\n"
+        "down_revision = ('r1',)\n"
+        "depends_on = ['r2a']\n",
+        encoding="utf-8",
+    )
+
+    # Merge revision joining r2a and r2b (no docstring, non-literal branch_labels ignored)
+    (tmp_path / "0003_merge.py").write_text(
+        "revision = 'r3'\n"
+        "down_revision = ('r2a', 'r2b')\n"
+        "branch_labels = some_expr()\n"
+        "depends_on = (123,)\n",
+        encoding="utf-8",
+    )
+
+    # Separate second head branching directly from r1 (docstring without Create Date)
+    (tmp_path / "0004_audit.py").write_text(
+        '"""audit branch"""\nrevision = \'r4_audit\'\ndown_revision = \'r1\'\n',
+        encoding="utf-8",
+    )
+
+    # Unreachable head (must be excluded when sorting for ['r3', 'r4_audit'])
+    (tmp_path / "0005_future.py").write_text(
+        "revision = 'r5_future'\ndown_revision = 'r3'\n",
+        encoding="utf-8",
+    )
+
+    revs = pgm_plan.parse_alembic_versions_dir(tmp_path)
+    assert set(revs) == {"r1", "r2a", "r2b", "r3", "r4_audit", "r5_future"}
+    assert revs["r1"].title == "initial schema"
+    assert revs["r1"].create_date == datetime(2024, 1, 1, 10, 0, 0, tzinfo=UTC)
+    assert revs["r1"].branch_labels == ("main",)
+    assert revs["r2a"].branch_labels == ("users",)
+    assert revs["r2b"].create_date is None
+    assert revs["r2b"].depends_on == ("r2a",)
+    assert revs["r3"].title == ""
+    assert revs["r3"].down_revision == ("r2a", "r2b")
+    assert revs["r3"].branch_labels == ()
+    assert revs["r3"].depends_on == ()
+    assert revs["r4_audit"].title == "audit branch"
+    assert revs["r4_audit"].create_date is None
+
+    # Multi-head resolution: includes r1, r2a, r2b, r3, r4_audit in valid topo order; excludes r5
+    lineage = pgm_plan.resolve_alembic_lineage(revs, ["r3", "r4_audit", "r3"])
+    ids = [r.revision for r in lineage]
+    assert set(ids) == {"r1", "r2a", "r2b", "r3", "r4_audit"}
+    assert ids.index("r1") < ids.index("r2a") < ids.index("r2b") < ids.index("r3")
+    assert ids.index("r1") < ids.index("r4_audit")
+
+
+def test_parse_alembic_errors_and_cycles(tmp_path: Path) -> None:
+    with pytest.raises(pgm.MigrationError, match="does not exist"):
+        pgm_plan.parse_alembic_versions_dir(tmp_path / "missing")
+
+    bad_syntax = tmp_path / "bad_syntax"
+    bad_syntax.mkdir()
+    (bad_syntax / "broken.py").write_text("def (\n", encoding="utf-8")
+    with pytest.raises(pgm.MigrationError, match="Failed to parse Alembic"):
+        pgm_plan.parse_alembic_versions_dir(bad_syntax)
+
+    dup_dir = tmp_path / "dups"
+    dup_dir.mkdir()
+    (dup_dir / "a.py").write_text("revision = 'dup1'\n", encoding="utf-8")
+    (dup_dir / "b.py").write_text("revision = 'dup1'\n", encoding="utf-8")
+    with pytest.raises(pgm.MigrationError, match="Duplicate Alembic revision"):
+        pgm_plan.parse_alembic_versions_dir(dup_dir)
+
+    revs = {
+        "r1": pgm_plan.AlembicRevision(revision="r1", down_revision=("missing_parent",)),
+    }
+    with pytest.raises(pgm.MigrationError, match="not found in parsed"):
+        pgm_plan.resolve_alembic_lineage(revs, ["unknown_head"])
+    with pytest.raises(pgm.MigrationError, match="missing parent"):
+        pgm_plan.resolve_alembic_lineage(revs, ["r1"])
+
+    cycle = {
+        "a": pgm_plan.AlembicRevision(revision="a", down_revision=("b",)),
+        "b": pgm_plan.AlembicRevision(revision="b", down_revision=("a",)),
+    }
+    with pytest.raises(pgm.MigrationError, match="Cycle detected"):
+        pgm_plan.resolve_alembic_lineage(cycle, ["a"])
