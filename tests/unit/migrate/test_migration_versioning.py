@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -289,3 +290,55 @@ async def test_migration_app_and_upgrade_schema_reject_non_migration_entries() -
             stub_pool,
             [m1, "bad"],  # ty: ignore[invalid-argument-type]
         )
+
+
+async def test_migration_app_resolve_migrations_precedence(tmp_path: Path) -> None:
+    m_inline = pgm.Migration(version="20261203_aaaaaa", title="inline", ops=())
+
+    empty_dir = tmp_path / "only_private"
+    empty_dir.mkdir()
+    (empty_dir / "_helper.py").write_text("X = 1\n", encoding="utf-8")
+
+    disk_dir = tmp_path / "disk_migs"
+    disk_dir.mkdir()
+    (disk_dir / "20261203_aaaaab_disk.py").write_text(
+        "import pgdorm.migrate as pgm\n"
+        "M = pgm.Migration(version='20261203_aaaaab', title='disk', ops=())\n",
+        encoding="utf-8",
+    )
+
+    override_dir = tmp_path / "override_migs"
+    override_dir.mkdir()
+    (override_dir / "20261203_aaaaac_override.py").write_text(
+        "import pgdorm.migrate as pgm\n"
+        "M = pgm.Migration(version='20261203_aaaaac', title='override', ops=())\n",
+        encoding="utf-8",
+    )
+
+    # 1. Missing default dir or only private files -> ()
+    app_missing = pgm.MigrationApp(pg.Registry(Region), migrations_dir=tmp_path / "no_such_dir")
+    assert app_missing.resolve_migrations() == ()
+    app_private = pgm.MigrationApp(pg.Registry(Region), migrations_dir=empty_dir)
+    assert app_private.resolve_migrations() == ()
+
+    # 2. Disk fallback when self.migrations is empty
+    app_disk = pgm.MigrationApp(pg.Registry(Region), migrations_dir=disk_dir)
+    assert [m.version for m in app_disk.resolve_migrations()] == ["20261203_aaaaab"]
+
+    # 3. Inline self.migrations takes precedence over migrations_dir
+    app_inline = pgm.MigrationApp(
+        pg.Registry(Region), migrations=(m_inline,), migrations_dir=disk_dir
+    )
+    assert [m.version for m in app_inline.resolve_migrations()] == ["20261203_aaaaaa"]
+
+    # 4. Explicit migrations_dir argument overrides inline migrations and fails fast if missing
+    assert [m.version for m in app_inline.resolve_migrations(override_dir)] == ["20261203_aaaaac"]
+    with pytest.raises(pgm.MigrationError, match="Migrations directory does not exist"):
+        app_inline.resolve_migrations(tmp_path / "missing_override")
+
+    # 5. baseline(as_of="<version>") resolves via resolve_migrations() or raises HistoryDivergence
+    bad_pool: Any = object()
+    with pytest.raises(pgm.HistoryDivergenceError, match=r"not found in app\.migrations"):
+        await app_inline.baseline(bad_pool, as_of="20990101_999999")
+    with pytest.raises(TypeError, match="read-write"):
+        await app_inline.baseline(bad_pool, as_of="20261203_aaaaaa")
