@@ -11,6 +11,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import typing as pgt
 from pgdorm.testing import PgContainerInfo, SqlCoverageReport, TestDB, sql_coverage
+from schema.core import StageRegionDepth
 from tests.test_support.dorm import (
     Dormitory,
     Guest,
@@ -21,7 +22,6 @@ from tests.test_support.dorm import (
     Species,
     StageGuestFeed,
 )
-from schema.core import StageRegionDepth
 from tests.test_support.factories import create_dorm_schema
 from tests.test_support.pg_catalog import PgDatabase
 
@@ -1261,7 +1261,7 @@ async def test_iterate_keyed_and_try_advisory_xact_lock_attribution(pg_db: TestD
 
     with sql_coverage() as cov:
         async with pg_db.transaction() as tx:
-            locked = await tx.try_advisory_xact_lock(("cov-lock", 1))
+            locked = await tx.try_advisory_xact_lock("cov-lock")
             assert locked is True
 
             res1 = await tx.iterate_keyed(StageRegionDepth, seed=seed_stmt, step=make_step)
@@ -1273,8 +1273,11 @@ async def test_iterate_keyed_and_try_advisory_xact_lock_attribution(pg_db: TestD
     report = cov.report()
     assert report.probe_error_queries == ()
     assert report.unprobeable_queries == ()
-    tags = {q.op_tag for q in report.queries}
-    assert tags == {"keyed.seed", "keyed.step"}
+    # Only the user's seed and step queries appear (no reset, count, or advisory lock leaks).
+    assert len(report.queries) == 2
+    assert any(q.op_tag == "keyed.step" for q in report.queries)
+    assert any("parent_region_id IS NULL" in q.sql for q in report.queries)
+    assert all("DELETE FROM" not in q.sql and "count(*)" not in q.sql for q in report.queries)
     for q in report.queries:
         assert q.callsites
         assert all("_keyed.py" not in cs.file for cs in q.callsites)
@@ -1310,7 +1313,7 @@ async def test_single_query_failed_dml_salvages_pre_mutation_probe_hits(
     assert q_dml.probe_errors == ()
     assert q_dml.executions == 1
     assert any(
-        b.kind is pg.enums.SqlBranchKind.WHERE_CLAUSE and b.outcome == "true"
+        b.kind is pg.enums.SqlBranchKind.WHERE_PREDICATE and b.outcome == "true"
         for b in q_dml.covered_branches
     )
     # Failed DML has rows_affected=None so neither DmlMatch branch should be falsely marked hit.

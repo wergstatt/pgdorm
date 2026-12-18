@@ -71,6 +71,7 @@ def combine_sql_coverage(
     fail_under: float | None = None,
     fail_on_probe_error: bool = True,
     fail_on_unprobeable: bool = False,
+    fail_on_stale_ack: bool = False,
 ) -> tuple[SqlCoverageReport, float, str | None]:
     """Merge JSON reports from `inputs`, write requested exports, and check CI gates."""
     if not inputs:
@@ -96,6 +97,14 @@ def combine_sql_coverage(
             f"SQL coverage observed {len(unack)} unacknowledged unprobeable query(ies) "
             "(--fail-on-unprobeable); refactor to the coverage-verifiable arm "
             "or call .allow_unprobeable(reason=...).",
+        )
+    if fail_on_stale_ack and report.stale_unprobeable_acks:
+        stale = report.stale_unprobeable_acks
+        return (
+            report,
+            threshold,
+            f"SQL coverage observed {len(stale)} stale .allow_unprobeable(...) "
+            "acknowledgment(s) on now-probeable query(ies) (--fail-on-stale-ack).",
         )
     if threshold > 0.0 and report.total_branches == 0:
         return (
@@ -135,6 +144,10 @@ def _run_cli(
         bool,
         Parameter(help="Fail if any unprobeable query lacks .allow_unprobeable(reason=...)."),
     ] = False,
+    fail_on_stale_ack: Annotated[
+        bool,
+        Parameter(help="Fail if any now-probeable query carries a stale .allow_unprobeable(...)."),
+    ] = False,
     show_missing: Annotated[
         bool,
         Parameter(help="Print missed SQL branches in the terminal summary."),
@@ -147,6 +160,7 @@ def _run_cli(
         fail_under=fail_under,
         fail_on_probe_error=fail_on_probe_error,
         fail_on_unprobeable=fail_on_unprobeable,
+        fail_on_stale_ack=fail_on_stale_ack,
     )
     print(report.format_term(show_missing=show_missing, base_dir=base_dir))
     if failure is not None:

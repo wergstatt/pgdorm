@@ -1,3 +1,4 @@
+import importlib
 from pathlib import Path
 
 import pytest
@@ -770,11 +771,13 @@ def test_sql_cov_internal_edge_branches() -> None:
 
     # _MutableQueryEntry op_tag backfill and probe_error recording
     entry = sql_cov_mod._MutableQueryEntry(
-        shape_hash="0123456789abcdef",
-        sql="SELECT 1",
-        op_tag=None,
-        branches=(),
-        unprobeable_reason=None,
+        sql_cov_mod._EntryMeta(
+            shape_hash="0123456789abcdef",
+            sql="SELECT 1",
+            op_tag=None,
+            branches=(),
+            unprobeable_reason=None,
+        )
     )
     entry.record(op_tag="late.tag", callsites=(), hits=None, probe_error="probe boom")
     frozen = entry.freeze(root_path=Path.cwd())
@@ -1314,12 +1317,14 @@ def test_fail_closed_ack_merge_stale_acks_and_json_compat() -> None:
 
     # 2. Fail-closed merge in _MutableQueryEntry.record
     entry = sql_cov_mod._MutableQueryEntry(
-        shape_hash="m000000000000001",
-        sql="SELECT uuidv7()",
-        op_tag=None,
-        branches=(),
-        unprobeable_reason="volatile_function:uuidv7",
-        unprobeable_ack_reason="beta",
+        sql_cov_mod._EntryMeta(
+            shape_hash="m000000000000001",
+            sql="SELECT uuidv7()",
+            op_tag=None,
+            branches=(),
+            unprobeable_reason="volatile_function:uuidv7",
+            unprobeable_ack_reason="beta",
+        )
     )
     entry.record(
         op_tag=None, callsites=(cs,), hits=None, probe_error=None, unprobeable_ack_reason="beta"
@@ -1832,7 +1837,7 @@ def test_prepared_query_weak_registry_unexecuted_injection_and_xdist_dedup(
         pass
     assert all(q.op_tag != "prep.dead" for q in cov_off.report().queries)
 
-    # 3. Xdist merge suppresses 0-exec duplicate with different shape_hash by (def_callsite, params).
+    # 3. Xdist merge drops 0-exec duplicate with different shape_hash by (def_callsite, params).
     def_cs = SqlCallsite(file="app/queries.py", line=15, function="<module>", is_definition=True)
     b0 = _make_branch(0, outcome="true")
     b1 = _make_branch(1, outcome="false")
@@ -1873,6 +1878,33 @@ def test_prepared_query_weak_registry_unexecuted_injection_and_xdist_dedup(
     assert merged.queries[0].shape_hash == "bbbbbbbbbbbbbbbb"
     assert merged.queries[0].executions == 3
     assert merged.coverage_pct == pytest.approx(100.0)
+
+    # Prepared entry without a definition callsite is kept without collapsing.
+    no_def = SqlCoverageReport(
+        queries=(
+            SqlQueryCoverage(
+                shape_hash="cccccccccccccccc",
+                sql="SELECT * FROM guest WHERE peanut_points > $1",
+                callsites=(),
+                branches=(b0, b1),
+                hit_mask=0,
+                hit_counts=(0, 0),
+                executions=0,
+                param_names=("pts",),
+            ),
+        )
+    )
+    assert len(merged.merge(no_def).queries) == 2
+
+    # Exercise semi_join(where=...) and subquery-carrying default filter tagging.
+    semi_where = pg.select(Guest).semi_join(Booking, where=Booking.reference_code != "")
+    semi_cov = pg.inspect_coverage(semi_where)
+    assert any(b.kind is SqlBranchKind.WHERE_PREDICATE for b in semi_cov.branches)
+    cs_mod = importlib.import_module("pgdorm.query._compile_select")
+    sub_expr = pg.exists(pg.select(Guest))
+    tagged_sub = cs_mod._tag_expr(sub_expr, "default_filter", "guest")
+    assert isinstance(tagged_sub, cs_mod._SubqueryCarrierExpr)
+    assert tagged_sub._recompile(None) is not None
 
     # 4. discover_queries() discovers module-level PreparedQuery, Executable, & zero-arg builders.
     pkg_dir = tmp_path / "sample_qpkg"

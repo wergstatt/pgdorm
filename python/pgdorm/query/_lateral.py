@@ -293,7 +293,6 @@ def build_semi_join(
     negated: bool,
     via: ColBase | tuple[ColBase, ...] | None,
     on: BoolPredicate | None,
-    where: BoolPredicate | None,
 ) -> SemiJoinSpec:
     if not getattr(target, "__pg_is_cte__", False):
         base, alias = unwrap_table_alias(target)
@@ -318,9 +317,6 @@ def build_semi_join(
     else:
         assert isinstance(spec.predicate, OnJoin)
         pred = pairs_expr(spec.predicate.pairs)
-    where_expr = opt_bool_pred(where, context="Select.semi_join(where=...)")
-    if where_expr is not None:
-        pred = pred & where_expr
     return SemiJoinSpec(
         negated=negated, target=spec.target, predicate=pred, lint_warning=spec.lint_warning
     )

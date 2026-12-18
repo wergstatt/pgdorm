@@ -153,7 +153,7 @@ async def assert_rls_coverage(
     policies: Sequence[str] | None = None,
     fail_on_missing: bool = True,
 ) -> SqlCoverageReport:
-    """Verify `Policy.using_expr` (`allowed` vs `filtered_out`) via `admin_pool` without `RESET ROLE`."""
+    """Verify `Policy.using_expr` (`allowed` vs `filtered_out`) via `admin_pool`."""
     return await run_rls_coverage(
         admin_pool,
         table,

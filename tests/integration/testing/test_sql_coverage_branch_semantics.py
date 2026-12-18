@@ -37,10 +37,9 @@ from tests.test_support.factories import create_dorm_schema
 
 def _single_query(cov: SqlCoverageRecorder) -> SqlQueryCoverage:
     report = cov.report()
-    assert len(report.queries) == 1, (
-        f"expected 1 query, got {len(report.queries)}: {report.queries}"
-    )
-    return report.queries[0]
+    non_rollup = [q for q in report.queries if not q.sql.startswith("-- ")]
+    assert len(non_rollup) == 1, f"expected 1 query, got {len(non_rollup)}: {non_rollup}"
+    return non_rollup[0]
 
 
 def _hits_by_outcome(

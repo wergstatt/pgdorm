@@ -22,9 +22,11 @@ _XDIST_PAYLOAD_KEY = "pgdorm_sql_cov"
 class _CliOptions:
     enabled: bool
     sources: tuple[str, ...]
+    omit: tuple[str, ...] = ()
     fail_under: float | None
     fail_on_probe_error: bool
     fail_on_unprobeable: bool
+    fail_on_stale_ack: bool = False
     baseline_path: Path | None
     fail_on_regression: bool
     base_dir: Path | None
@@ -99,9 +101,12 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
     flag_cov = bool(config.getoption("--pgdorm-sql-cov"))
     raw_sources: list[str] = list(config.getoption("--pgdorm-sql-cov-source") or ())
     sources = tuple(s.strip() for s in raw_sources if s.strip())
+    raw_omit: list[str] = list(config.getoption("--pgdorm-sql-cov-omit") or ())
+    omit = tuple(s.strip() for s in raw_omit if s.strip())
     fail_under = _parse_fail_under(config.getoption("--pgdorm-sql-cov-fail-under"))
     fail_on_probe_error = bool(config.getoption("--pgdorm-sql-cov-fail-on-probe-error"))
     fail_on_unprobeable = bool(config.getoption("--pgdorm-sql-cov-fail-on-unprobeable"))
+    fail_on_stale_ack = bool(config.getoption("--pgdorm-sql-cov-fail-on-stale-ack"))
     raw_baseline: object = config.getoption("--pgdorm-sql-cov-baseline")
     baseline_path = Path(str(raw_baseline)) if raw_baseline is not None else None
     fail_on_regression = bool(config.getoption("--pgdorm-sql-cov-fail-on-regression"))
@@ -118,8 +123,10 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
         flag_cov
         or fail_under is not None
         or bool(sources)
+        or bool(omit)
         or fail_on_probe_error
         or fail_on_unprobeable
+        or fail_on_stale_ack
         or baseline_path is not None
         or fail_on_regression
         or bool(raw_reports)
@@ -130,9 +137,11 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
     return _CliOptions(
         enabled=enabled,
         sources=sources,
+        omit=omit,
         fail_under=fail_under,
         fail_on_probe_error=fail_on_probe_error,
         fail_on_unprobeable=fail_on_unprobeable,
+        fail_on_stale_ack=fail_on_stale_ack,
         baseline_path=baseline_path,
         fail_on_regression=fail_on_regression,
         base_dir=base_dir,
@@ -206,6 +215,13 @@ def _evaluate_failures(
             "(--pgdorm-sql-cov-fail-on-unprobeable); refactor to the coverage-verifiable arm "
             "or call .allow_unprobeable(reason=...)."
         )
+    if options.fail_on_stale_ack and report.stale_unprobeable_acks:
+        stale = report.stale_unprobeable_acks
+        return (
+            f"SQL coverage observed {len(stale)} stale .allow_unprobeable(...) "
+            "acknowledgment(s) on now-probeable query(ies) "
+            "(--pgdorm-sql-cov-fail-on-stale-ack)."
+        )
     regression = _evaluate_regression(diff, fail_on_regression=options.fail_on_regression)
     if regression is not None:
         return regression
@@ -230,7 +246,9 @@ def pytest_configure(config: pytest.Config) -> None:
     baseline = None if is_worker else _load_baseline_report(options.baseline_path)
     recorder = SqlCoverageRecorder(
         sources=options.sources,
+        omit=options.omit,
         capture_probe_sql=options.targets.needs_probe_sql,
+        root=options.base_dir,
         strict=options.strict,
         include_unexecuted_prepared=bool(options.sources),
         exact_counts=options.exact_counts,
@@ -335,9 +353,119 @@ def pytest_unconfigure(config: pytest.Config) -> None:
         state.recorder.uninstall_session()
 
 
-@pytest.fixture
-def sql_cov() -> Iterator[SqlCoverageRecorder]:
-    """Function-scoped recorder yielding structural SQL branch coverage for one test."""
-    recorder = SqlCoverageRecorder()
+def _marker_str_seq(raw: object, *, name: str) -> tuple[str, ...]:
+    if isinstance(raw, str):
+        return (raw,)
+    if isinstance(raw, Sequence):
+        return tuple(str(x) for x in raw)
+    raise pytest.UsageError(f"@pytest.mark.sql_cov({name}=...) expects a sequence of str.")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _RecorderSpec:
+    sources: tuple[str, ...] = ()
+    omit: tuple[str, ...] = ()
+    capture_probe_sql: bool = False
+    root: Path | str | None = None
+    strict: bool = False
+    exact_counts: bool = False
+    include_internal: bool = False
+    include_unexecuted_prepared: bool = False
+
+
+_MARKER_BOOL_KEYS = frozenset(
+    {
+        "capture_probe_sql",
+        "strict",
+        "exact_counts",
+        "include_internal",
+        "include_unexecuted_prepared",
+    }
+)
+_MARKER_VALID_KEYS = _MARKER_BOOL_KEYS | {"sources", "omit", "root"}
+
+
+_MISSING = object()
+
+
+def _marker_bool(kw: Mapping[str, object], key: str, default: bool) -> bool:
+    raw = kw.get(key, _MISSING)
+    return default if raw is _MISSING else bool(raw)
+
+
+def _marker_seq(kw: Mapping[str, object], key: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    raw = kw.get(key, _MISSING)
+    return default if raw is _MISSING else _marker_str_seq(raw, name=key)
+
+
+def _marker_root(kw: Mapping[str, object], default: Path | str | None) -> Path | str | None:
+    raw = kw.get("root", _MISSING)
+    if raw is _MISSING:
+        return default
+    if raw is not None and not isinstance(raw, (Path, str)):
+        raise pytest.UsageError("@pytest.mark.sql_cov(root=...) expects a Path, str, or None.")
+    return raw
+
+
+def _apply_marker_overrides(spec: _RecorderSpec, kw: Mapping[str, object]) -> _RecorderSpec:
+    unknown = sorted(set(kw) - _MARKER_VALID_KEYS)
+    if unknown:
+        raise pytest.UsageError(
+            f"@pytest.mark.sql_cov got unknown keyword argument(s): {', '.join(unknown)}."
+        )
+    return _RecorderSpec(
+        sources=_marker_seq(kw, "sources", spec.sources),
+        omit=_marker_seq(kw, "omit", spec.omit),
+        capture_probe_sql=_marker_bool(kw, "capture_probe_sql", spec.capture_probe_sql),
+        root=_marker_root(kw, spec.root),
+        strict=_marker_bool(kw, "strict", spec.strict),
+        exact_counts=_marker_bool(kw, "exact_counts", spec.exact_counts),
+        include_internal=_marker_bool(kw, "include_internal", spec.include_internal),
+        include_unexecuted_prepared=_marker_bool(
+            kw, "include_unexecuted_prepared", spec.include_unexecuted_prepared
+        ),
+    )
+
+
+def make_sql_cov_recorder(request: pytest.FixtureRequest | None = None) -> SqlCoverageRecorder:
+    """Build a per-test `SqlCoverageRecorder` inheriting session config (excluding sources)."""
+    spec = _RecorderSpec()
+    if request is not None:
+        state = request.config.stash.get(_STATE_KEY, None)
+        if state is not None:
+            spec = _RecorderSpec(
+                omit=state.options.omit,
+                capture_probe_sql=state.options.targets.needs_probe_sql,
+                root=state.options.base_dir,
+                strict=state.options.strict,
+                exact_counts=state.options.exact_counts,
+            )
+        marker = request.node.get_closest_marker("sql_cov")
+        if marker is not None:
+            spec = _apply_marker_overrides(spec, marker.kwargs)
+
+    return SqlCoverageRecorder(
+        sources=spec.sources,
+        omit=spec.omit,
+        include_internal=spec.include_internal,
+        capture_probe_sql=spec.capture_probe_sql,
+        root=spec.root,
+        strict=spec.strict,
+        include_unexecuted_prepared=spec.include_unexecuted_prepared,
+        exact_counts=spec.exact_counts,
+    )
+
+
+def sql_cov_impl(
+    request: pytest.FixtureRequest | None = None,
+) -> Iterator[SqlCoverageRecorder]:
+    """Shared implementation behind the `sql_cov` pytest fixture."""
+    recorder = make_sql_cov_recorder(request)
     with recorder:
         yield recorder
+
+
+@pytest.fixture
+def sql_cov(request: pytest.FixtureRequest | None = None) -> Iterator[SqlCoverageRecorder]:
+    """Function-scoped recorder yielding structural SQL branch coverage for one test."""
+    yield from sql_cov_impl(request)
