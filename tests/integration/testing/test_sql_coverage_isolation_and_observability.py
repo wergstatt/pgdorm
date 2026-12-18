@@ -20,8 +20,8 @@ from tests.test_support.dorm import (
     RoomCategory,
     Species,
     StageGuestFeed,
-    StageRegionDepth,
 )
+from schema.core import StageRegionDepth
 from tests.test_support.factories import create_dorm_schema
 from tests.test_support.pg_catalog import PgDatabase
 

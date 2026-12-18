@@ -1,12 +1,15 @@
+import hashlib
 import importlib.util
+import inspect
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import FrameType
 from typing import Self
+from weakref import WeakKeyDictionary
 
 from pgdorm._pgdorm import RustBranchSpec, RustCompiledQuery, RustCoverageProbe
 from pgdorm.enums import SqlBranchKind
@@ -16,7 +19,9 @@ from pgdorm.query import (
     PreparedQuery,
     compile_statement,
     extract_coverage_cols,
+    extract_coverage_meta,
     extract_unprobeable_ack_reason,
+    select,
     table_not_null_cols,
     table_range_cols,
 )
@@ -77,6 +82,117 @@ _PLUMBING_FILES = frozenset(
     )
 )
 _NORM_PATH_CACHE: dict[str, str] = {}
+_TABLE_CALLSITE_CACHE: WeakKeyDictionary[type[Table], SqlCallsite | None] = WeakKeyDictionary()
+_TABLE_FILTER_ROLLUP_CACHE: WeakKeyDictionary[
+    type[Table], dict[str, tuple[SqlBranch, ...]]
+] = WeakKeyDictionary()
+
+
+def _rollup_shape_hash(rollup_key: str) -> str:
+    return hashlib.sha256(f"rollup:{rollup_key}".encode()).hexdigest()
+
+
+def _table_def_callsite(tbl: type[Table]) -> SqlCallsite | None:
+    if tbl in _TABLE_CALLSITE_CACHE:
+        return _TABLE_CALLSITE_CACHE[tbl]
+    loc: tuple[str, int, str] | None = getattr(tbl, "__pg_source_location__", None)
+    cs: SqlCallsite | None = None
+    if loc is not None:
+        cs = SqlCallsite(file=_norm_path(loc[0]), line=loc[1], function=loc[2], is_definition=True)
+    else:
+        try:
+            src_file = inspect.getsourcefile(tbl)
+            _, line_no = inspect.getsourcelines(tbl)
+        except OSError, TypeError:
+            src_file = None
+            line_no = 0
+        if src_file is not None:
+            cs = SqlCallsite(
+                file=_norm_path(src_file),
+                line=line_no,
+                function=tbl.__name__,
+                is_definition=True,
+            )
+    _TABLE_CALLSITE_CACHE[tbl] = cs
+    return cs
+
+
+def _rollup_table_from_key(
+    rollup_key: str, tables_by_key: Mapping[str, type[Table]]
+) -> type[Table] | None:
+    parts = rollup_key.split(":")
+    if len(parts) < 2:
+        return None
+    table_key = parts[1]
+    return tables_by_key.get(table_key) or tables_by_key.get(table_key.rsplit(".", 1)[-1])
+
+
+def _normalize_rollup_specs(
+    raw_specs: Sequence[RustBranchSpec],
+    *,
+    is_table_filter: bool,
+) -> tuple[tuple[SqlBranch, ...], list[int]]:
+    branches: list[SqlBranch] = []
+    kept_indices: list[int] = []
+    decision_map: dict[int, int] = {}
+    for spec in raw_specs:
+        kind = SqlBranchKind(spec.kind)
+        if is_table_filter and kind is SqlBranchKind.WHERE_CLAUSE:
+            continue
+        if is_table_filter and kind is SqlBranchKind.JOIN_PREDICATE:
+            kind = SqlBranchKind.WHERE_PREDICATE
+        orig_dec = _read_int_attr(spec, "decision_id", 0)
+        norm_dec = decision_map.setdefault(orig_dec, len(decision_map))
+        local_idx = len(branches)
+        branches.append(
+            SqlBranch(
+                branch_id=f"r{local_idx}:{kind.value}:{spec.outcome}",
+                kind=kind,
+                outcome=spec.outcome,
+                sql_fragment=spec.sql_fragment,
+                description=spec.description,
+                decision_id=norm_dec,
+            )
+        )
+        kept_indices.append(spec.index)
+    return tuple(branches), kept_indices
+
+
+def _canonical_table_filter_branches(
+    tbl: type[Table], rollup_key: str
+) -> tuple[SqlBranch, ...] | None:
+    cached = _TABLE_FILTER_ROLLUP_CACHE.get(tbl)
+    if cached is None:
+        stmt = select(tbl)
+        compiled = compile_statement(stmt, search_path=None)
+        not_null, range_cols = extract_coverage_cols(stmt)
+        probe = compiled.inspect_coverage(
+            CoverageSchemaSpec(not_null_cols=not_null, range_cols=range_cols)
+        )
+        grouped: dict[str, list[RustBranchSpec]] = {}
+        for spec in sorted(probe.branches, key=lambda b: b.index):
+            if spec.rollup_key is not None:
+                grouped.setdefault(spec.rollup_key, []).append(spec)
+        cached = {
+            key: _normalize_rollup_specs(specs, is_table_filter=True)[0]
+            for key, specs in grouped.items()
+        }
+        _TABLE_FILTER_ROLLUP_CACHE[tbl] = cached
+    return cached.get(rollup_key)
+
+
+def _fold_rollup_hits(
+    raw_hits: list[bool] | None,
+    kept_indices: Sequence[int],
+    canonical_len: int,
+) -> list[bool] | None:
+    if raw_hits is None or canonical_len == 0:
+        return None
+    folded = [False] * canonical_len
+    for pos, orig_idx in enumerate(kept_indices):
+        if orig_idx < len(raw_hits) and raw_hits[orig_idx]:
+            folded[pos % canonical_len] = True
+    return folded
 
 
 def _norm_path(raw: str) -> str:
@@ -300,6 +416,18 @@ class _MutableQueryEntry:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class _EntryMeta:
+    shape_hash: str
+    sql: str
+    op_tag: str | None
+    branches: tuple[SqlBranch, ...]
+    unprobeable_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
+    probe_sql: str | None = None
+    probe_timing: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class _PendingProbe:
     shape_hash: str
     sql: str
@@ -307,6 +435,7 @@ class _PendingProbe:
     probe: RustCoverageProbe
     targets: tuple[tuple[SqlCoverageRecorder, tuple[SqlCallsite, ...]], ...]
     unprobeable_ack_reason: str | None = None
+    tables_by_key: Mapping[str, type[Table]] = frozendict()
 
 
 class SqlCoverageRecorder:
@@ -409,6 +538,73 @@ class SqlCoverageRecorder:
             return ()
         return None
 
+    def _record_entry(
+        self,
+        meta: _EntryMeta,
+        *,
+        callsites: tuple[SqlCallsite, ...],
+        hits: list[bool] | None,
+        probe_error: str | None,
+    ) -> None:
+        entry = self._entries.get(meta.shape_hash)
+        if entry is None:
+            entry = _MutableQueryEntry(
+                shape_hash=meta.shape_hash,
+                sql=meta.sql,
+                op_tag=meta.op_tag,
+                branches=meta.branches,
+                unprobeable_reason=meta.unprobeable_reason,
+                unprobeable_ack_reason=meta.unprobeable_ack_reason,
+                probe_sql=meta.probe_sql,
+                probe_timing=meta.probe_timing,
+            )
+            self._entries[meta.shape_hash] = entry
+        entry.record(
+            op_tag=meta.op_tag,
+            callsites=callsites,
+            hits=hits,
+            probe_error=probe_error,
+            unprobeable_ack_reason=meta.unprobeable_ack_reason,
+        )
+
+    def _record_rollup_groups(
+        self,
+        pending: _PendingProbe,
+        rollup_groups: Mapping[str, list[RustBranchSpec]],
+        callsites: tuple[SqlCallsite, ...],
+        hits: list[bool] | None,
+    ) -> None:
+        for rollup_key, raw_group in rollup_groups.items():
+            tbl = _rollup_table_from_key(rollup_key, pending.tables_by_key)
+            is_tf = rollup_key.startswith("table_filter:")
+            norm_branches, kept_indices = _normalize_rollup_specs(
+                raw_group, is_table_filter=is_tf
+            )
+            canonical = (
+                _canonical_table_filter_branches(tbl, rollup_key)
+                if is_tf and tbl is not None
+                else None
+            )
+            final_branches = canonical or norm_branches
+            if not final_branches:
+                continue
+            r_cs = (
+                (tcs,)
+                if tbl is not None and (tcs := _table_def_callsite(tbl)) is not None
+                else callsites
+            )
+            self._record_entry(
+                _EntryMeta(
+                    shape_hash=_rollup_shape_hash(rollup_key),
+                    sql=f"-- {rollup_key}",
+                    op_tag=rollup_key,
+                    branches=final_branches,
+                ),
+                callsites=r_cs,
+                hits=_fold_rollup_hits(hits, kept_indices, len(final_branches)),
+                probe_error=None,
+            )
+
     def _record_probe(
         self,
         pending: _PendingProbe,
@@ -416,34 +612,59 @@ class SqlCoverageRecorder:
         hits: list[bool] | None,
         probe_error: str | None,
     ) -> None:
-        entry = self._entries.get(pending.shape_hash)
-        if entry is None:
-            probe_sql = (
-                _read_opt_str_attr(pending.probe, "probe_sql") if self._capture_probe_sql else None
+        raw_branches = sorted(pending.probe.branches, key=lambda b: b.index)
+        has_rollup = any(b.rollup_key is not None for b in raw_branches)
+        probe_sql = (
+            _read_opt_str_attr(pending.probe, "probe_sql") if self._capture_probe_sql else None
+        )
+        probe_timing = (
+            _read_opt_str_attr(pending.probe, "probe_timing") if self._capture_probe_sql else None
+        )
+        if not has_rollup:
+            self._record_entry(
+                _EntryMeta(
+                    shape_hash=pending.shape_hash,
+                    sql=pending.sql,
+                    op_tag=pending.op_tag,
+                    branches=_convert_branches(raw_branches),
+                    unprobeable_reason=pending.probe.unprobeable_reason,
+                    unprobeable_ack_reason=pending.unprobeable_ack_reason,
+                    probe_sql=probe_sql,
+                    probe_timing=probe_timing,
+                ),
+                callsites=callsites,
+                hits=hits,
+                probe_error=probe_error,
             )
-            probe_timing = (
-                _read_opt_str_attr(pending.probe, "probe_timing")
-                if self._capture_probe_sql
-                else None
-            )
-            entry = _MutableQueryEntry(
+            return
+        local_specs: list[RustBranchSpec] = []
+        rollup_groups: dict[str, list[RustBranchSpec]] = {}
+        for spec in raw_branches:
+            if spec.rollup_key is None:
+                local_specs.append(spec)
+            else:
+                rollup_groups.setdefault(spec.rollup_key, []).append(spec)
+        local_hits = (
+            [hits[s.index] if s.index < len(hits) else False for s in local_specs]
+            if hits is not None
+            else None
+        )
+        self._record_entry(
+            _EntryMeta(
                 shape_hash=pending.shape_hash,
                 sql=pending.sql,
                 op_tag=pending.op_tag,
-                branches=_convert_branches(pending.probe.branches),
+                branches=_convert_branches(local_specs),
                 unprobeable_reason=pending.probe.unprobeable_reason,
                 unprobeable_ack_reason=pending.unprobeable_ack_reason,
                 probe_sql=probe_sql,
                 probe_timing=probe_timing,
-            )
-            self._entries[pending.shape_hash] = entry
-        entry.record(
-            op_tag=pending.op_tag,
+            ),
             callsites=callsites,
-            hits=hits,
+            hits=local_hits,
             probe_error=probe_error,
-            unprobeable_ack_reason=pending.unprobeable_ack_reason,
         )
+        self._record_rollup_groups(pending, rollup_groups, callsites, hits)
 
 
 def _active_recorders() -> tuple[SqlCoverageRecorder, ...]:
@@ -472,10 +693,14 @@ def prepare_query_probe(
     if not targets:
         return compiled, None
     if stmt is not None:
-        not_null, range_cols = extract_coverage_cols(stmt)
+        not_null, range_cols, tables_by_key = extract_coverage_meta(stmt)
     else:
         not_null = _not_null_for_tables(extra_tables)
         range_cols = _range_cols_for_tables(extra_tables)
+        tables_by_key = {
+            f"{t.__pg_schema__}.{t.__pg_table__}" if t.__pg_schema__ else t.__pg_table__: t
+            for t in extra_tables
+        }
     spec = CoverageSchemaSpec(
         not_null_cols=not_null,
         range_cols=range_cols,
@@ -488,6 +713,7 @@ def prepare_query_probe(
         probe=probe,
         targets=targets,
         unprobeable_ack_reason=extract_unprobeable_ack_reason(stmt),
+        tables_by_key=tables_by_key,
     )
     return probed_q, pending
 

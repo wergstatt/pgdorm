@@ -782,11 +782,12 @@ _RANGE_PG_TYPES: frozenset[str] = frozenset(
 
 
 class _SchemaColAcc:
-    __slots__ = ("not_null", "ranges")
+    __slots__ = ("not_null", "ranges", "tables")
 
     def __init__(self) -> None:
         self.not_null: dict[str, tuple[str, ...]] = {}
         self.ranges: dict[str, tuple[str, ...]] = {}
+        self.tables: dict[str, type[Table]] = {}
 
 
 def table_not_null_cols(tbl: AnyTable) -> tuple[str, ...]:
@@ -822,10 +823,12 @@ def _record_table_not_null(
     rcols = table_range_cols(base)
     out.not_null.setdefault(base.__pg_table__, cols)
     out.ranges.setdefault(base.__pg_table__, rcols)
+    out.tables.setdefault(base.__pg_table__, base)
     if base.__pg_schema__ is not None:
         qual = f"{base.__pg_schema__}.{base.__pg_table__}"
         out.not_null.setdefault(qual, cols)
         out.ranges.setdefault(qual, rcols)
+        out.tables.setdefault(qual, base)
     eff_alias = alias or tbl_alias
     if eff_alias is not None:
         out.not_null.setdefault(eff_alias, cols)
@@ -1142,6 +1145,20 @@ def _collect_stmt_not_null(node: object, out: _SchemaColAcc, seen: set[int]) -> 
             return
 
 
+def extract_coverage_meta(
+    stmt: Executable[object],
+) -> tuple[
+    tuple[tuple[str, tuple[str, ...]], ...],
+    tuple[tuple[str, tuple[str, ...]], ...],
+    dict[str, type[Table]],
+]:
+    """Lazily collect `(not_null_cols, range_cols, tables_by_key)` for SQL coverage."""
+    inner: object = getattr(stmt, "_cov_stmt", stmt)
+    acc = _SchemaColAcc()
+    _collect_stmt_not_null(inner, acc, set())
+    return tuple(acc.not_null.items()), tuple(acc.ranges.items()), acc.tables
+
+
 def extract_coverage_cols(
     stmt: Executable[object],
 ) -> tuple[
@@ -1149,10 +1166,8 @@ def extract_coverage_cols(
     tuple[tuple[str, tuple[str, ...]], ...],
 ]:
     """Lazily collect `(not_null_cols, range_cols)` table mappings for SQL coverage."""
-    inner: object = getattr(stmt, "_cov_stmt", stmt)
-    acc = _SchemaColAcc()
-    _collect_stmt_not_null(inner, acc, set())
-    return tuple(acc.not_null.items()), tuple(acc.ranges.items())
+    not_null, ranges, _ = extract_coverage_meta(stmt)
+    return not_null, ranges
 
 
 def extract_not_null_cols(stmt: Executable[object]) -> tuple[tuple[str, tuple[str, ...]], ...]:

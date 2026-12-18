@@ -5,6 +5,7 @@ Routing executors (`Pool`/`ReadPool`/`Transaction`/`ReadTransaction`) and pipeli
 caching and keeps `--pgdorm-sql-cov-source=pgdorm` attribution on a single statement site.
 """
 
+from dataclasses import replace
 from typing import overload
 from weakref import WeakKeyDictionary
 
@@ -37,7 +38,7 @@ def _col_eq_param(col: ColBase, value: object) -> Expr[bool]:
             col._rust_col(),
             "=",
             RustExpr.param(col._bind_value(value), col.rust_pg_type),
-        )
+        ).with_origin("shortcut_pk_match")
     )
 
 
@@ -267,7 +268,12 @@ def _finalize_update_stmt[T: Table](
     into: type[object] | None,
     tag: str | None,
 ) -> Returning[object]:
-    stmt: Returning[object] = build_update(tbl).patch(patch).where(pred).returning(tbl)
+    stmt: Returning[object] = (
+        replace(build_update(tbl), _origin="shortcut_update_by_pk")
+        .patch(patch)
+        .where(pred)
+        .returning(tbl)
+    )
     if into is not None:
         stmt = stmt.into(into)
     if tag is not None:
