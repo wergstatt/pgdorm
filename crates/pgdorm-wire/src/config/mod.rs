@@ -229,9 +229,25 @@ impl PgConfig {
     pub fn primary_addr(&self) -> String {
         match &self.hosts[0] {
             PgHost::Tcp { host, port } => format!("{host}:{port}"),
-            PgHost::Unix { dir, port } => format!("{dir}/.s.PGSQL.{port}"),
+            PgHost::Unix { dir, port } => format_unix_socket_addr(dir, *port),
         }
     }
+}
+
+pub(crate) fn format_unix_socket_addr(dir: &str, port: u16) -> String {
+    let base = match dir {
+        "/" => "",
+        "@" | "@/" => "@",
+        other => {
+            let trimmed = other.trim_end_matches('/');
+            if trimmed.is_empty() {
+                ""
+            } else {
+                trimmed
+            }
+        }
+    };
+    format!("{base}/.s.PGSQL.{port}")
 }
 
 fn hex_val(b: u8) -> Option<u8> {
@@ -304,7 +320,7 @@ pub(super) fn parse_single_host_port(
         ),
         None => (percent_decode(host_port)?, default_port),
     };
-    if raw_h.starts_with('/') {
+    if raw_h.starts_with('/') || raw_h.starts_with('@') {
         Ok(PgHost::Unix { dir: raw_h, port })
     } else {
         Ok(PgHost::Tcp { host: raw_h, port })
