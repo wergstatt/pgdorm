@@ -141,7 +141,7 @@ class _PipelineContext[P: ReadPipeline](AbstractAsyncContextManager[P]):
 class ReadTransaction(_ReadExecutor):
     """Read-only transaction (`BEGIN READ ONLY`); writes fail statically and on the server."""
 
-    __slots__ = ("_committed", "_pool_mode", "_rust", "_search_path")
+    __slots__ = ("_active_role", "_committed", "_pool_mode", "_rust", "_search_path")
 
     def __init__(
         self,
@@ -149,10 +149,12 @@ class ReadTransaction(_ReadExecutor):
         *,
         search_path: str | None = None,
         pool_mode: PoolMode = PoolMode.DIRECT,
+        active_role: str | None = None,
     ) -> None:
         self._rust: RustTx = rust_tx
         self._search_path = search_path
         self._pool_mode: PoolMode = pool_mode
+        self._active_role: str | None = active_role
         self._committed = False
 
     def _ensure_open(self) -> None:
@@ -161,7 +163,11 @@ class ReadTransaction(_ReadExecutor):
 
     def pipeline(self, *, commit: bool = False) -> AbstractAsyncContextManager[ReadPipeline]:
         pipe = ReadPipeline(
-            self._rust, search_path=self._search_path, pool_mode=self._pool_mode, commit=commit
+            self._rust,
+            search_path=self._search_path,
+            pool_mode=self._pool_mode,
+            commit=commit,
+            active_role=self._active_role,
         )
         return _PipelineContext(pipe, owner_tx=self)
 
@@ -216,8 +222,11 @@ class Transaction(_WriteExecutor, ReadTransaction):
         *,
         search_path: str | None = None,
         pool_mode: PoolMode = PoolMode.DIRECT,
+        active_role: str | None = None,
     ) -> None:
-        super().__init__(rust_tx, search_path=search_path, pool_mode=pool_mode)
+        super().__init__(
+            rust_tx, search_path=search_path, pool_mode=pool_mode, active_role=active_role
+        )
         self._keyed_tables: set[str] = set()
         self._on_commit_callbacks: list[Callable[[], object]] = []
         self._savepoint_depth = 0
@@ -352,7 +361,11 @@ class Transaction(_WriteExecutor, ReadTransaction):
 
     def pipeline(self, *, commit: bool = False) -> AbstractAsyncContextManager[Pipeline]:
         pipe = Pipeline(
-            self._rust, search_path=self._search_path, pool_mode=self._pool_mode, commit=commit
+            self._rust,
+            search_path=self._search_path,
+            pool_mode=self._pool_mode,
+            commit=commit,
+            active_role=self._active_role,
         )
         return _PipelineContext(pipe, owner_tx=self)
 
@@ -471,7 +484,20 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
         )
         self._rust_tx = rust_tx
         tx_cls: type[ReadTransaction] = ReadTransaction if self._read_only else Transaction
-        tx = tx_cls(rust_tx, search_path=self._search_path, pool_mode=self._pool_mode)
+        active_role = (
+            next(
+                (val for key, val in self._local_settings if key.strip().lower() == "role"),
+                None,
+            )
+            if self._local_settings
+            else None
+        )
+        tx = tx_cls(
+            rust_tx,
+            search_path=self._search_path,
+            pool_mode=self._pool_mode,
+            active_role=active_role,
+        )
         self._tx = tx
         return tx
 

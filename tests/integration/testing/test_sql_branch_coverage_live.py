@@ -15,6 +15,7 @@ from pgdorm.testing import (
     SqlCoverageRecorder,
     SqlCoverageReport,
     TestDB,
+    assert_rls_coverage,
     sql_coverage,
 )
 from pgdorm.typing import Connection
@@ -724,3 +725,115 @@ async def test_dynamic_pg_proc_safe_functions_silent_and_fail_closed(
     assert by_tag["dyn.udf"].covered_count >= 2
     assert by_tag["dyn.mixed"].is_probeable is False
     assert by_tag["dyn.mixed"].unprobeable_reason == "volatile_function:desk.mixed_vol"
+
+
+async def test_schema_side_check_exclude_and_rls_coverage_live(
+    dorm_db: TestDB,
+    pg_db: TestDB,
+) -> None:
+    import extensions_and_jsonb as ext_mod
+    from tests.test_support.rbac_fixtures import (
+        APP_ROLE,
+        CURRENT_TENANT,
+        Document,
+        Member,
+        Workspace,
+    )
+
+    # 1. Check.expr on Room (passed + violated via CheckViolationError).
+    dorm = await dorm_db.insert(
+        Dormitory(
+            code="D-CHK",
+            name="Check Hall",
+            city="Lisbon",
+            country="PT",
+            timezone="Europe/Lisbon",
+            opened_on=date(2025, 1, 1),
+        )
+    )
+    with sql_coverage() as cov_chk:
+        await dorm_db.insert(
+            Room(
+                dormitory_id=dorm.dormitory_id,
+                number="C-101",
+                floor=1,
+                room_category_type_id=RoomCategory.STANDARD,
+                max_weight_kg=1000,
+                max_guests=4,
+            )
+        )
+        with pytest.raises(pg.CheckViolationError):
+            await dorm_db.insert(
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="C-BAD",
+                    floor=1,
+                    room_category_type_id=RoomCategory.STANDARD,
+                    max_weight_kg=100,
+                    max_guests=4,
+                )
+            )
+    chk_report = cov_chk.report()
+    chk_entries = [q for q in chk_report.queries if (q.op_tag or "").startswith("schema_check:")]
+    assert len(chk_entries) == 2
+    weight_chk = next(q for q in chk_entries if "max_weight_kg" in q.branches[0].sql_fragment)
+    assert weight_chk.covered_count == weight_chk.total_count == 2
+
+    # 2. Exclude.where_expr on CabanaHold (checked + exempt + ExclusionViolationError 23P01).
+    await pg_db.create_all(ext_mod.SCHEMA_REG)
+    stay = pg.Range(date(2026, 6, 1), date(2026, 6, 5))
+    await pg_db.insert(ext_mod.CabanaWindow(cabana_code="CAB-1", during=stay))
+    with sql_coverage() as cov_ex:
+        await pg_db.insert(ext_mod.CabanaHold(cabana_code="CAB-1", during=stay, confirmed=True))
+        await pg_db.insert(ext_mod.CabanaHold(cabana_code="CAB-1", during=stay, confirmed=False))
+        with pytest.raises(pg.ExclusionViolationError):
+            await pg_db.insert(
+                ext_mod.CabanaHold(cabana_code="CAB-1", during=stay, confirmed=True)
+            )
+    ex_entries = [
+        q for q in cov_ex.report().queries if (q.op_tag or "").startswith("schema_exclude:")
+    ]
+    assert len(ex_entries) == 1
+    assert ex_entries[0].covered_count == ex_entries[0].total_count == 3
+
+    # 3. Policy.with_check_expr live inside ScopedPool + assert_rls_coverage for Policy.using_expr.
+    rls_reg = pg.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
+    await pg_db.create_all(rls_reg)
+    ws1 = await pg_db.insert(Workspace(name="Savanna"))
+    ws2 = await pg_db.insert(Workspace(name="Forest"))
+    scoped = pg_db.as_role(APP_ROLE, local_settings={CURRENT_TENANT: ws1.workspace_id})
+
+    with sql_coverage() as cov_rls:
+        await scoped.insert(Document(workspace_id=ws1.workspace_id, is_public=True, title="OK"))
+        with pytest.raises(pg.InsufficientPrivilegeError):
+            await scoped.insert(
+                Document(workspace_id=ws2.workspace_id, is_public=False, title="Denied")
+            )
+    wc_entries = [
+        q
+        for q in cov_rls.report().queries
+        if (q.op_tag or "").startswith("schema_policy_with_check:")
+    ]
+    assert len(wc_entries) == 1
+    assert wc_entries[0].covered_count == wc_entries[0].total_count == 2
+
+    # Only ws1 public row exists -> assert_rls_coverage detects missing filtered_out branch.
+    with pytest.raises(AssertionError, match="filtered_out"):
+        await assert_rls_coverage(
+            pg_db,
+            Document,
+            role=APP_ROLE,
+            local_settings={CURRENT_TENANT: ws1.workspace_id},
+            policies=("workspace_select",),
+        )
+    # Insert a private row in ws2 -> both allowed and filtered_out are now covered (no RESET ROLE).
+    await pg_db.insert(Document(workspace_id=ws2.workspace_id, is_public=False, title="Private"))
+    rls_report = await assert_rls_coverage(
+        pg_db,
+        Document,
+        role=APP_ROLE,
+        local_settings={CURRENT_TENANT: ws1.workspace_id},
+        policies=("workspace_select",),
+    )
+    assert rls_report.coverage_pct == 100.0
+    assert rls_report.total_branches == 2

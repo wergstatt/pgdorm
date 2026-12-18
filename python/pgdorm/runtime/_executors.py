@@ -54,6 +54,7 @@ from pgdorm.runtime._sql_cov import (
     _PendingProbe,
     finish_probe,
     finish_probe_if_completed,
+    finish_schema_probes,
     prepare_query_probe,
 )
 from pgdorm.runtime._sql_cov_catalog import ensure_safe_functions
@@ -68,10 +69,17 @@ async def _probe_compiled(
     compiled: RustCompiledQuery,
     *,
     search_path: str | None,
+    active_role: str | None = None,
 ) -> tuple[RustCompiledQuery, _PendingProbe | None]:
     if _STATE.active:
         safe_funcs = await ensure_safe_functions(rust, compiled, search_path=search_path)
-        return prepare_query_probe(stmt, compiled, safe_functions=safe_funcs)
+        return prepare_query_probe(
+            stmt,
+            compiled,
+            safe_functions=safe_funcs,
+            active_role=active_role,
+            search_path=search_path,
+        )
     return compiled, None
 
 
@@ -80,15 +88,23 @@ def _cast_hydrated_rows[RetT](rows: Sequence[object]) -> list[RetT]:
     return cast(list[RetT], rows)
 
 
-async def _run_with_probe[R](pending: _PendingProbe | None, op: Awaitable[R]) -> R:
+async def _run_with_probe[R](
+    rust: RustPool | RustTx | RustSession,
+    pending: _PendingProbe | None,
+    op: Awaitable[R],
+    *,
+    rows_affected: Callable[[R], int | None] | None = None,
+) -> R:
     try:
         out = await op
-    except Exception:
+    except Exception as exc:
         if pending is not None:
-            finish_probe_if_completed(pending)
+            finish_probe_if_completed(pending, exc=exc)
         raise
     if pending is not None:
-        finish_probe(pending)
+        affected = rows_affected(out) if rows_affected is not None else None
+        finish_probe(pending, rows_affected=affected)
+        await finish_schema_probes(rust, pending)
     return out
 
 
@@ -99,7 +115,10 @@ async def exec_compiled_all[RetT](
         rust, stmt, compile_statement(stmt, search_path=search_path), search_path=search_path
     )
     rows, _ = await _run_with_probe(
-        pending, rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt))
+        rust,
+        pending,
+        rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt)),
+        rows_affected=lambda res: res[1],
     )
     return _cast_hydrated_rows(rows)
 
@@ -110,7 +129,12 @@ async def exec_compiled_affected(
     compiled, pending = await _probe_compiled(
         rust, stmt, compile_statement(stmt, search_path=search_path), search_path=search_path
     )
-    _, rows_affected = await _run_with_probe(pending, rust.execute_compiled(compiled))
+    _, rows_affected = await _run_with_probe(
+        rust,
+        pending,
+        rust.execute_compiled(compiled),
+        rows_affected=lambda res: res[1],
+    )
     return rows_affected
 
 
@@ -199,6 +223,7 @@ class _ReadExecutor:
     __slots__ = ()
     _rust: RustPool | RustTx
     _search_path: str | None
+    _active_role: str | None = None
 
     def _ensure_open(self) -> None:
         return None
@@ -230,10 +255,17 @@ class _ReadExecutor:
 
     async def _exec_all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
         compiled, pending = await _probe_compiled(
-            self._rust, stmt, self._compile(stmt), search_path=self._search_path
+            self._rust,
+            stmt,
+            self._compile(stmt),
+            search_path=self._search_path,
+            active_role=self._active_role,
         )
         return await _run_with_probe(
-            pending, self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt))
+            self._rust,
+            pending,
+            self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt)),
+            rows_affected=len,
         )
 
     async def _exec_one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None:
@@ -245,10 +277,17 @@ class _ReadExecutor:
     async def _exec_scalar_rows[T](self, target: Expr[T] | Executable[tuple[T]]) -> list[tuple[T]]:
         stmt: Executable[object] = select_expr(target) if isinstance(target, ExprBase) else target
         compiled, pending = await _probe_compiled(
-            self._rust, stmt, self._compile(stmt), search_path=self._search_path
+            self._rust,
+            stmt,
+            self._compile(stmt),
+            search_path=self._search_path,
+            active_role=self._active_role,
         )
         return await _run_with_probe(
-            pending, self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt))
+            self._rust,
+            pending,
+            self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt)),
+            rows_affected=len,
         )
 
     async def _exec_scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> T:
@@ -281,7 +320,11 @@ class _ReadExecutor:
         self, stmt: Executable[object], *, single_object: bool, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes:
         compiled, pending = await _probe_compiled(
-            self._rust, stmt, self._compile(stmt), search_path=self._search_path
+            self._rust,
+            stmt,
+            self._compile(stmt),
+            search_path=self._search_path,
+            active_role=self._active_role,
         )
         compiled, server_mode = prepare_json_query(compiled, single_object=single_object, mode=mode)
         try:
@@ -292,12 +335,13 @@ class _ReadExecutor:
             if pending is not None:
                 finish_probe(pending)
             raise translate_json_lookup_error(exc) from exc
-        except Exception:
+        except Exception as exc:
             if pending is not None:
-                finish_probe_if_completed(pending)
+                finish_probe_if_completed(pending, exc=exc)
             raise
         if pending is not None:
-            finish_probe(pending)
+            finish_probe(pending, rows_affected=1 if out and out != b"[]" else 0)
+            await finish_schema_probes(self._rust, pending)
         return out
 
     async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]:
@@ -328,10 +372,14 @@ class _ReadExecutor:
         self._ensure_open()
         hydrate_tbl, stmt, bound = prepare_get_query(table, pk_value, search_path=self._search_path)
         compiled, pending = await _probe_compiled(
-            self._rust, stmt, bound, search_path=self._search_path
+            self._rust,
+            stmt,
+            bound,
+            search_path=self._search_path,
+            active_role=self._active_role,
         )
         rows: list[T] = await _run_with_probe(
-            pending, self._fetch_compiled(compiled, hydrate_cls=hydrate_tbl)
+            self._rust, pending, self._fetch_compiled(compiled, hydrate_cls=hydrate_tbl)
         )
         return rows[0] if rows else None
 
@@ -355,10 +403,14 @@ class _ReadExecutor:
             target, value, has_value=(value is not _MISSING), search_path=self._search_path
         )
         compiled, pending = await _probe_compiled(
-            self._rust, stmt, bound, search_path=self._search_path
+            self._rust,
+            stmt,
+            bound,
+            search_path=self._search_path,
+            active_role=self._active_role,
         )
         rows: list[tuple[bool]] = await _run_with_probe(
-            pending, self._fetch_compiled(compiled, hydrate_cls=None)
+            self._rust, pending, self._fetch_compiled(compiled, hydrate_cls=None)
         )
         return bool(pick_one(rows)[0])
 

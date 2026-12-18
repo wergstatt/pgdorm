@@ -98,6 +98,10 @@ class _ScopedPipelineContext[P: ReadPipeline](AbstractAsyncContextManager[P]):
             search_path=self._search_path,
             pool_mode=self._pool_mode,
             commit=True,
+            active_role=next(
+                (val for key, val in self._base_settings if key.strip().lower() == "role"),
+                None,
+            ),
         )
         self._rust_tx = rust_tx
         self._pipe = pipe
@@ -149,6 +153,10 @@ class ScopedReadPool(_ReadExecutor):
     @property
     def role(self) -> Role:
         return self._role
+
+    @property
+    def _active_role(self) -> str:
+        return self._role.name
 
     @property
     def pool_mode(self) -> PoolMode:
@@ -355,10 +363,17 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
 
     async def execute(self, stmt: Executable[object]) -> int:
         compiled, pending = await _probe_compiled(
-            self._rust, stmt, self._compile(stmt), search_path=self._search_path
+            self._rust,
+            stmt,
+            self._compile(stmt),
+            search_path=self._search_path,
+            active_role=self._role.name,
         )
         _, rows_affected = await _run_with_probe(
-            pending, self._run_scoped_pipeline(compiled, hydrate_cls=None)
+            self._rust,
+            pending,
+            self._run_scoped_pipeline(compiled, hydrate_cls=None),
+            rows_affected=lambda res: res[1],
         )
         return rows_affected
 

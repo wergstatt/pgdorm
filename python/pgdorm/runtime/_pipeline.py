@@ -42,6 +42,7 @@ from pgdorm.runtime._sql_cov import (
     _PendingProbe,
     finish_probe,
     finish_probe_if_completed,
+    finish_schema_probes,
     prepare_query_probe,
 )
 from pgdorm.runtime._sql_cov_catalog import ensure_safe_functions
@@ -67,10 +68,12 @@ type _EntryProbe = _PendingProbe | _DeferredProbe | None
 
 def _flush_completed_probes(
     entries: Sequence[tuple[RustCompiledQuery, _PipeEntry, _PendingProbe | None]],
+    *,
+    exc: Exception | None = None,
 ) -> None:
     for _, _, pending in entries:
         if pending is not None:
-            finish_probe_if_completed(pending)
+            finish_probe_if_completed(pending, exc=exc)
 
 
 class PipeHandle[RetT]:
@@ -160,6 +163,7 @@ class ReadPipeline:
     """Read-only 1-RTT wire pipeline for `ReadPool` and `ReadTransaction`."""
 
     __slots__ = (
+        "_active_role",
         "_commit",
         "_entries",
         "_pool_mode",
@@ -178,12 +182,14 @@ class ReadPipeline:
         pool_mode: PoolMode = PoolMode.DIRECT,
         commit: bool = False,
         read_only_wrap: bool = False,
+        active_role: str | None = None,
     ) -> None:
         self._rust_exec = rust_exec
         self._search_path = search_path
         self._pool_mode: PoolMode = pool_mode
         self._commit = commit
         self._read_only_wrap = read_only_wrap
+        self._active_role = active_role
         self._ro_tx: RustTx | None = None
         self._entries: list[tuple[RustCompiledQuery, _PipeEntry, _EntryProbe]] = []
         self._waves: list[Callable[[], None]] = []
@@ -201,7 +207,12 @@ class ReadPipeline:
             if compiled.unknown_func_names():
                 pending = _DeferredProbe(stmt=stmt, caller=_capture_caller_callsite())
             else:
-                compiled, pending = prepare_query_probe(stmt, compiled)
+                compiled, pending = prepare_query_probe(
+                    stmt,
+                    compiled,
+                    active_role=self._active_role,
+                    search_path=self._search_path,
+                )
         handle: PipeHandle[RetT] = PipeHandle(hydrate_cls, unwrap_scalar=unwrap_scalar)
         self._entries.append((compiled, handle, pending))
         return handle
@@ -301,7 +312,12 @@ class ReadPipeline:
                     self._rust_exec, compiled, search_path=self._search_path
                 )
                 compiled, pending = prepare_query_probe(
-                    slot.stmt, compiled, safe_functions=safe_funcs, caller_override=slot.caller
+                    slot.stmt,
+                    compiled,
+                    safe_functions=safe_funcs,
+                    caller_override=slot.caller,
+                    active_role=self._active_role,
+                    search_path=self._search_path,
                 )
                 resolved.append((compiled, handle, pending))
             else:
@@ -324,13 +340,14 @@ class ReadPipeline:
         hydrate_classes = [h._hydrate_cls for _, h, _ in entries]
         try:
             results = await self._execute_entries(queries, hydrate_classes, commit=commit)
-        except Exception:
-            _flush_completed_probes(entries)
+        except Exception as exc:
+            _flush_completed_probes(entries, exc=exc)
             raise
         for (_, handle, pending), (rows, rows_affected) in zip(entries, results, strict=True):
             handle._resolve(rows, rows_affected)
             if pending is not None:
-                finish_probe(pending)
+                finish_probe(pending, rows_affected=rows_affected)
+                await finish_schema_probes(self._rust_exec, pending)
 
     async def _finish(self) -> None:
         final_commit = self._commit or self._read_only_wrap
