@@ -458,9 +458,9 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
 async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_live(
     pg_db: TestDB,
 ) -> None:
-    # 1. Seed read-only LegacyCustomer + managed ExternalCustomerNote & ExternalOrder
+    # 1. Seed read-only LegacyCustomer + managed ExternalCustomerNote
     writable_customer = make_writable_legacy_customer()
-    await pg_db.create_all(Region, writable_customer, ExternalCustomerNote, ExternalOrder)
+    await pg_db.create_all(Region, writable_customer, ExternalCustomerNote)
     reg = await pg_db.one(
         pg.insert(Region).values(Region(code="EXT-REG", name="External Region")).returning(Region)
     )
@@ -521,6 +521,7 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
     assert fk_constraints == []
 
     # 2. Client-supplied public_id + UUID str coercion + immutable upsert auto-skip + unary negation
+    await pg_db.create_all(ExternalOrder)
     client_uid = uuid4()
     inserted = await pg_db.one(
         pg.insert(ExternalOrder)
