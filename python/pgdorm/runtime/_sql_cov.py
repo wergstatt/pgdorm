@@ -350,6 +350,7 @@ class _MutableQueryEntry:
         "probe_errors",
         "probe_sql",
         "probe_timing",
+        "rollup_hashes",
         "shape_hash",
         "sql",
         "unprobeable_ack_reason",
@@ -383,6 +384,12 @@ class _MutableQueryEntry:
         self.probe_sql = probe_sql
         self.probe_timing = probe_timing
         self.param_names = param_names
+        self.rollup_hashes: list[str] = []
+
+    def is_saturated(self) -> bool:
+        if self.executions == 0 or self.unprobeable_reason is not None or self.probe_errors:
+            return False
+        return self.hit_mask == (1 << len(self.branches)) - 1
 
     def apply_hits(self, hits: list[bool] | None) -> None:
         if hits is None or self.unprobeable_reason is not None:
@@ -456,7 +463,7 @@ class _PendingProbe:
     shape_hash: str
     sql: str
     op_tag: str | None
-    probe: RustCoverageProbe
+    probe: RustCoverageProbe | None
     targets: tuple[tuple[SqlCoverageRecorder, tuple[SqlCallsite, ...]], ...]
     unprobeable_ack_reason: str | None = None
     tables_by_key: Mapping[str, type[Table]] = frozendict()
@@ -475,6 +482,7 @@ class SqlCoverageRecorder:
         "_capture_probe_sql",
         "_ctx_tokens",
         "_entries",
+        "_exact_counts",
         "_executed_prepared",
         "_include_internal",
         "_include_unexecuted_prepared",
@@ -494,6 +502,7 @@ class SqlCoverageRecorder:
         root: Path | str | None = None,
         strict: bool = False,
         include_unexecuted_prepared: bool = False,
+        exact_counts: bool = False,
     ) -> None:
         self._source_roots = _resolve_source_roots(sources)
         self._sources = tuple(sources)
@@ -502,6 +511,7 @@ class SqlCoverageRecorder:
         self._root = _norm_path(str(root)) if root is not None else _norm_path(str(Path.cwd()))
         self._strict = strict
         self._include_unexecuted_prepared = include_unexecuted_prepared
+        self._exact_counts = exact_counts
         self._entries: dict[str, _MutableQueryEntry] = {}
         self._executed_prepared: WeakSet[PreparedQuery[object]] = WeakSet()
         self._ctx_tokens: list[Token[tuple[SqlCoverageRecorder, ...]]] = []
@@ -662,6 +672,37 @@ class SqlCoverageRecorder:
             unprobeable_ack_reason=meta.unprobeable_ack_reason,
         )
 
+    def _is_saturated(self, shape_hash: str) -> bool:
+        if self._exact_counts:
+            return False
+        entry = self._entries.get(shape_hash)
+        if entry is None or not entry.is_saturated():
+            return False
+        for r_hash in entry.rollup_hashes:
+            r_entry = self._entries.get(r_hash)
+            if r_entry is None or not r_entry.is_saturated():
+                return False
+        return True
+
+    def _record_saturated_exec(
+        self, pending: _PendingProbe, callsites: tuple[SqlCallsite, ...]
+    ) -> None:
+        if pending.prepared is not None:
+            self._executed_prepared.add(pending.prepared)
+        entry = self._entries.get(pending.shape_hash)
+        if entry is None:
+            return
+        entry.record(
+            op_tag=pending.op_tag,
+            callsites=callsites,
+            hits=None,
+            probe_error=None,
+            unprobeable_ack_reason=pending.unprobeable_ack_reason,
+        )
+        for r_hash in entry.rollup_hashes:
+            if (r_entry := self._entries.get(r_hash)) is not None:
+                r_entry.record(op_tag=r_entry.op_tag, callsites=(), hits=None, probe_error=None)
+
     def _record_rollup_groups(
         self,
         pending: _PendingProbe,
@@ -669,6 +710,7 @@ class SqlCoverageRecorder:
         callsites: tuple[SqlCallsite, ...],
         hits: list[bool] | None,
     ) -> None:
+        main_entry = self._entries.get(pending.shape_hash)
         for rollup_key, raw_group in rollup_groups.items():
             tbl = _rollup_table_from_key(rollup_key, pending.tables_by_key)
             is_tf = rollup_key.startswith("table_filter:")
@@ -688,9 +730,12 @@ class SqlCoverageRecorder:
                 if tbl is not None and (tcs := _table_def_callsite(tbl)) is not None
                 else callsites
             )
+            r_hash = _rollup_shape_hash(rollup_key)
+            if main_entry is not None and r_hash not in main_entry.rollup_hashes:
+                main_entry.rollup_hashes.append(r_hash)
             self._record_entry(
                 _EntryMeta(
-                    shape_hash=_rollup_shape_hash(rollup_key),
+                    shape_hash=r_hash,
                     sql=f"-- {rollup_key}",
                     op_tag=rollup_key,
                     branches=final_branches,
@@ -707,6 +752,7 @@ class SqlCoverageRecorder:
         hits: list[bool] | None,
         probe_error: str | None,
     ) -> None:
+        assert pending.probe is not None
         if pending.prepared is not None:
             self._executed_prepared.add(pending.prepared)
         param_names = pending.prepared.param_names if pending.prepared is not None else None
@@ -814,6 +860,25 @@ def prepare_query_probe(
             for t in extra_tables
         }
     dml_table, dml_verb = dml_target_and_verb(stmt)
+    raw_prep: object = getattr(stmt, "_prepared", None)
+    prepared = raw_prep if isinstance(raw_prep, PreparedQuery) else None
+    shape_hash = f"{compiled.shape_hash:016x}"
+    if all(rec._is_saturated(shape_hash) for rec, _ in targets):
+        pending = _PendingProbe(
+            shape_hash=shape_hash,
+            sql=compiled.sql,
+            op_tag=compiled.op_tag,
+            probe=None,
+            targets=targets,
+            unprobeable_ack_reason=extract_unprobeable_ack_reason(stmt),
+            tables_by_key=tables_by_key,
+            dml_table=dml_table,
+            dml_verb=dml_verb,
+            active_role=active_role,
+            search_path=search_path,
+            prepared=prepared,
+        )
+        return compiled, pending
     any_strict = any(rec._strict for rec, _ in targets)
     all_strict = all(rec._strict for rec, _ in targets)
     spec = CoverageSchemaSpec(
@@ -830,10 +895,8 @@ def prepare_query_probe(
         non_strict_keep = frozenset(
             b.index for b in probe.branches if (b.kind, b.outcome, b.sql_fragment) in base_keys
         )
-    raw_prep: object = getattr(stmt, "_prepared", None)
-    prepared = raw_prep if isinstance(raw_prep, PreparedQuery) else None
     pending = _PendingProbe(
-        shape_hash=f"{compiled.shape_hash:016x}",
+        shape_hash=shape_hash,
         sql=compiled.sql,
         op_tag=compiled.op_tag,
         probe=probe,
@@ -871,9 +934,13 @@ def _record_schema_rollup(
 
 def finish_probe(pending: _PendingProbe, *, rows_affected: int | None = None) -> None:
     """Drain probe results from Rust and fan out to all matching active recorders."""
-    hits, probe_error = pending.probe.take_result()
-    for rec, callsites in pending.targets:
-        rec._record_probe(pending, callsites, hits, probe_error)
+    if pending.probe is None:
+        for rec, callsites in pending.targets:
+            rec._record_saturated_exec(pending, callsites)
+    else:
+        hits, probe_error = pending.probe.take_result()
+        for rec, callsites in pending.targets:
+            rec._record_probe(pending, callsites, hits, probe_error)
     record_dml_schema_outcome(
         dml_table=pending.dml_table,
         dml_verb=pending.dml_verb,
@@ -886,10 +953,11 @@ def finish_probe(pending: _PendingProbe, *, rows_affected: int | None = None) ->
 
 def finish_probe_if_completed(pending: _PendingProbe, *, exc: Exception | None = None) -> None:
     """Drain salvaged probe results after an exception only when a probe actually completed."""
-    hits, probe_error = pending.probe.take_result()
-    if hits is not None or probe_error is not None:
-        for rec, callsites in pending.targets:
-            rec._record_probe(pending, callsites, hits, probe_error)
+    if pending.probe is not None:
+        hits, probe_error = pending.probe.take_result()
+        if hits is not None or probe_error is not None:
+            for rec, callsites in pending.targets:
+                rec._record_probe(pending, callsites, hits, probe_error)
     if exc is not None:
         record_dml_schema_outcome(
             dml_table=pending.dml_table,

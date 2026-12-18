@@ -30,6 +30,7 @@ class _CliOptions:
     base_dir: Path | None
     targets: SqlReportTargets
     strict: bool = False
+    exact_counts: bool = False
 
 
 class _PluginState:
@@ -112,6 +113,7 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
     base_dir = Path(str(raw_base_dir)) if raw_base_dir is not None else None
     raw_reports: list[str] = list(config.getoption("--pgdorm-sql-cov-report") or ())
     strict = bool(config.getoption("--pgdorm-sql-cov-strict"))
+    exact_counts = bool(config.getoption("--pgdorm-sql-cov-exact-counts"))
     enabled = (
         flag_cov
         or fail_under is not None
@@ -122,6 +124,7 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
         or fail_on_regression
         or bool(raw_reports)
         or strict
+        or exact_counts
     )
     targets = _parse_report_specs(raw_reports, enabled=enabled)
     return _CliOptions(
@@ -135,6 +138,7 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
         base_dir=base_dir,
         targets=targets,
         strict=strict,
+        exact_counts=exact_counts,
     )
 
 
@@ -229,6 +233,7 @@ def pytest_configure(config: pytest.Config) -> None:
         capture_probe_sql=options.targets.needs_probe_sql,
         strict=options.strict,
         include_unexecuted_prepared=bool(options.sources),
+        exact_counts=options.exact_counts,
     )
     recorder.install_session()
     config.stash[_STATE_KEY] = _PluginState(
