@@ -9,6 +9,7 @@ from cyclopts import App, Group, Parameter
 from pgdorm.enums import PoolMode
 from pgdorm.migrate._cli._config import normalize_schemas
 from pgdorm.migrate._cli._types import (
+    AdoptCmd,
     BaselineCmd,
     CliCmd,
     CommonOptions,
@@ -255,6 +256,62 @@ def _cmd_baseline(
     opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
 ) -> ParsedCli:
     return ParsedCli(common=opts.to_common(), cmd=BaselineCmd(title=title, as_of=as_of))
+
+
+@_APP.command(
+    name="adopt",
+    group=_CORE_GROUP,
+    help="Adopt an existing Alembic or Django schema into _pgdorm.",
+)
+def _cmd_adopt(
+    *,
+    from_alembic: Annotated[
+        Path | bool | None,
+        Parameter(
+            negative="",
+            help="Adopt from Alembic (optionally pass path to alembic/versions directory).",
+        ),
+    ] = None,
+    from_django: Annotated[
+        bool,
+        Parameter(negative="", help="Adopt from Django's django_migrations table."),
+    ] = False,
+    version_table_schema: Annotated[
+        str | None,
+        Parameter(
+            help=(
+                "Schema containing alembic_version or django_migrations (default: target schema)."
+            )
+        ),
+    ] = None,
+    render_initial: Annotated[
+        bool,
+        Parameter(
+            negative="",
+            help="Render a canonical initial Migration from models and baseline as_of it.",
+        ),
+    ] = False,
+    out_dir: Annotated[
+        Path | None,
+        Parameter(help="Directory to write the rendered initial migration (default: --dir)."),
+    ] = None,
+    title: Annotated[
+        str | None,
+        Parameter(help="Optional title for the baseline/initial migration."),
+    ] = None,
+    opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
+) -> ParsedCli:
+    return ParsedCli(
+        common=opts.to_common(),
+        cmd=AdoptCmd(
+            from_alembic=from_alembic,
+            from_django=from_django,
+            version_table_schema=version_table_schema,
+            render_initial=render_initial,
+            out_dir=out_dir,
+            title=title,
+        ),
+    )
 
 
 @_MIGRATION_APP.command(

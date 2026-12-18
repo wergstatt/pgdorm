@@ -1,9 +1,16 @@
 import json
+from collections import defaultdict
 from collections.abc import Sequence
+from pathlib import Path
 
 from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._catalog import DriftReport, MigrationStep, PythonAction
-from pgdorm.migrate._exec import MigrationRecord, UpgradeDryRunPlan
+from pgdorm.migrate._exec import (
+    AdoptResult,
+    LegacyMigrationRecord,
+    MigrationRecord,
+    UpgradeDryRunPlan,
+)
 from pgdorm.migrate._plan import MigrationPlan, RebaseResult, SquashResult
 
 
@@ -224,10 +231,75 @@ def format_squash(res: SquashResult, *, as_json: bool) -> str:
     return f"Squashed {len(res.squashed_versions)} migration(s) into {res.output_path} ({mode})."
 
 
-def format_history(hist: Sequence[MigrationRecord], *, as_json: bool) -> str:
+def format_adopt(res: AdoptResult, *, rendered_path: Path | None, as_json: bool) -> str:
+    reminder = (
+        f"Keep {res.version_table!r} in ignore_tables (or [tool.pgdorm].ignore_tables) "
+        f"until cutover finishes, or drop {res.version_table_schema}.{res.version_table}."
+    )
     if as_json:
         return json.dumps(
-            [
+            {
+                "version": res.baseline.version,
+                "title": res.baseline.title,
+                "slug": res.baseline.slug,
+                "source_tool": res.source_tool,
+                "version_table": res.version_table,
+                "version_table_schema": res.version_table_schema,
+                "heads": list(res.heads),
+                "imported_count": len(res.imported),
+                "rendered_initial": str(rendered_path) if rendered_path is not None else None,
+                "reminder": reminder,
+            },
+            indent=2,
+        )
+    heads_str = ", ".join(res.heads)
+    lines = [
+        f"Adopted {res.source_tool} schema {res.baseline.target_schema!r} at {res.baseline.slug} "
+        f"({len(res.imported)} legacy revision(s) imported; heads: {heads_str})."
+    ]
+    if rendered_path is not None:
+        lines.append(f"Wrote initial migration: {rendered_path}")
+    lines.append(f"Note: {reminder}")
+    return "\n".join(lines)
+
+
+def _format_legacy_line(rec: LegacyMigrationRecord) -> str:
+    title_part = f" ({rec.title})" if rec.title else ""
+    parents_part = f" <- {', '.join(rec.parent_ids)}" if rec.parent_ids else ""
+    return f"  adopted [{rec.source_tool}] {rec.legacy_id}{title_part}{parents_part}"
+
+
+def format_history(
+    hist: Sequence[MigrationRecord],
+    *,
+    as_json: bool,
+    adopted: Sequence[LegacyMigrationRecord] = (),
+) -> str:
+    by_baseline: dict[int, list[LegacyMigrationRecord]] = defaultdict(list)
+    for leg in adopted:
+        by_baseline[leg.adopted_migration_record_id].append(leg)
+
+    if as_json:
+        payload: list[dict[str, object]] = []
+        for r in hist:
+            leg_rows = by_baseline.get(r.migration_record_id)
+            extra: dict[str, object] = (
+                {
+                    "adopted": [
+                        {
+                            "source_tool": leg.source_tool,
+                            "legacy_id": leg.legacy_id,
+                            "app_label": leg.app_label,
+                            "title": leg.title,
+                            "parent_ids": list(leg.parent_ids),
+                        }
+                        for leg in leg_rows
+                    ]
+                }
+                if leg_rows
+                else {}
+            )
+            payload.append(
                 {
                     "version": r.version,
                     "title": r.title,
@@ -236,14 +308,18 @@ def format_history(hist: Sequence[MigrationRecord], *, as_json: bool) -> str:
                     "mode": r.migration_mode_type_id.name,
                     "status": r.migration_status_type_id.name,
                     "duration_ms": r.duration_ms,
+                    **extra,
                 }
-                for r in hist
-            ],
-            indent=2,
+            )
+        return json.dumps(payload, indent=2)
+
+    lines: list[str] = []
+    for r in hist:
+        lines.append(
+            f"{r.version}  {r.migration_mode_type_id.name:<9}  "
+            f"{r.migration_status_type_id.name:<11}  {str(r.checksum)[:8]}  "
+            f"{r.title} ({r.duration_ms}ms)"
         )
-    return "\n".join(
-        f"{r.version}  {r.migration_mode_type_id.name:<9}  "
-        f"{r.migration_status_type_id.name:<11}  {str(r.checksum)[:8]}  "
-        f"{r.title} ({r.duration_ms}ms)"
-        for r in hist
-    )
+        for leg in by_baseline.get(r.migration_record_id, ()):
+            lines.append(_format_legacy_line(leg))
+    return "\n".join(lines)

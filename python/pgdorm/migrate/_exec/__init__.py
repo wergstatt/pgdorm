@@ -1,3 +1,9 @@
+from pgdorm.migrate._exec._adopt import (
+    AdoptOptions,
+    AdoptResult,
+    adopt_schema,
+    adopted_history,
+)
 from pgdorm.migrate._exec._app import MigrationApp
 from pgdorm.migrate._exec._backfill import backfill_batches
 from pgdorm.migrate._exec._batch import HazardPolicy, ManagedScope, MigrationPolicy
@@ -31,6 +37,7 @@ from pgdorm.migrate._exec._runner import (
 from pgdorm.migrate._exec._schema import (
     PGDORM_LEDGER_TABLES,
     HazardLevelType,
+    LegacyMigrationRecord,
     LockModeType,
     MigrationEventRecord,
     MigrationEventType,
@@ -44,8 +51,11 @@ from pgdorm.migrate._exec._verify import infer_target_schema, resolve_managed_sc
 
 __all__ = [
     "PGDORM_LEDGER_TABLES",
+    "AdoptOptions",
+    "AdoptResult",
     "HazardLevelType",
     "HazardPolicy",
+    "LegacyMigrationRecord",
     "LockModeType",
     "ManagedScope",
     "MigrationApp",
@@ -61,6 +71,8 @@ __all__ = [
     "UpgradeStepGroup",
     "_group_steps",
     "acquire_running",
+    "adopt_schema",
+    "adopted_history",
     "apply_ddl",
     "backfill_batches",
     "baseline_schema",

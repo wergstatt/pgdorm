@@ -156,6 +156,23 @@ class LedgerLayout(Table, schema=PGDORM_SCHEMA):
     fingerprint: Col[UUID] = col()
 
 
+class LegacyMigrationRecord(Table, schema=PGDORM_SCHEMA):
+    """Imported provenance row for migrations adopted from external tools."""
+
+    legacy_migration_record_id: Col[int] = pk()
+    adopted_migration_record_id: Col[int] = fk(
+        MigrationRecord.migration_record_id, on_delete=OnDelete.CASCADE
+    )
+    target_schema: Col[str] = col()
+    source_tool: Col[str] = col()
+    legacy_id: Col[str] = col()
+    app_label: Col[str | None] = col(default=None)
+    title: Col[str | None] = col(default=None)
+    parent_ids: Col[list[str]] = col()
+    applied_at: Col[datetime | None] = col(default=None)
+    adopted_at: Col[datetime] = col(default=now(), server_managed=True)
+
+
 MigrationMode = MigrationModeType
 MigrationStatus = MigrationStatusType
 
@@ -169,4 +186,5 @@ PGDORM_LEDGER_TABLES: tuple[AnyTable, ...] = (
     MigrationStepRecord,
     MigrationEventRecord,
     LedgerLayout,
+    LegacyMigrationRecord,
 )

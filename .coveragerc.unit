@@ -12,6 +12,7 @@ omit =
     */pgdorm/migrate/_catalog/_ext_filter.py
     */pgdorm/migrate/_catalog/_from_pg.py
     */pgdorm/migrate/_catalog/_pooler.py
+    */pgdorm/migrate/_exec/_adopt.py
     */pgdorm/migrate/_exec/_backfill.py
     */pgdorm/migrate/_exec/_batch.py
     */pgdorm/migrate/_exec/_dry_run.py

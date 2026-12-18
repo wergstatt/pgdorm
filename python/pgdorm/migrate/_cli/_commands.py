@@ -20,6 +20,7 @@ from pgdorm.migrate._catalog import (
     snapshot_from_tables,
 )
 from pgdorm.migrate._cli._format import (
+    format_adopt,
     format_drift,
     format_history,
     format_plan,
@@ -29,6 +30,7 @@ from pgdorm.migrate._cli._format import (
     format_upgrade_dry_run,
 )
 from pgdorm.migrate._cli._types import (
+    AdoptCmd,
     AppCmd,
     AppContext,
     BaselineCmd,
@@ -46,11 +48,14 @@ from pgdorm.migrate._cli._types import (
     UpgradeCmd,
 )
 from pgdorm.migrate._exec import (
+    AdoptOptions,
     MigrationApp,
     MigrationMode,
     MigrationPolicy,
     MigrationRecord,
     MigrationStatus,
+    adopt_schema,
+    adopted_history,
     baseline_schema,
     check_drift,
     migration_history,
@@ -585,6 +590,51 @@ async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
     return render_migration_output(plan, cmd)
 
 
+async def _cmd_adopt(ctx: AppContext, cmd: AdoptCmd) -> CmdResult:
+    use_alembic = cmd.from_alembic is not None and cmd.from_alembic is not False
+    if use_alembic == cmd.from_django:
+        raise MigrationError("Specify exactly one of --from-alembic or --from-django.")
+    source = "alembic" if use_alembic else "django"
+    versions_dir = cmd.from_alembic if isinstance(cmd.from_alembic, Path) else None
+
+    init_plan: MigrationPlan | None = None
+    as_of_mig: Migration | None = None
+    if cmd.render_initial:
+        init_title = cmd.title or f"adopt_{source}"
+        init_plan = await _render_from_empty_online(
+            ctx,
+            RenderCmd(title=init_title, out_dir=None, var_name=None, from_empty=True),
+        )
+        as_of_mig = Migration(
+            version=init_plan.version,
+            title=init_plan.title,
+            ops=init_plan.ops,
+            after_snapshot_hash=init_plan.after_snapshot_hash,
+        )
+
+    res = await adopt_schema(
+        ctx.pool,
+        ctx.app._schema_source(),
+        source=source,
+        versions_dir=versions_dir,
+        schema=ctx.schema,
+        options=AdoptOptions(
+            version_table_schema=cmd.version_table_schema,
+            schemas=ctx.schemas,
+            title=cmd.title,
+            as_of=as_of_mig,
+            ignore_tables=ctx.ignore_tables,
+        ),
+    )
+    rendered_path: Path | None = None
+    if init_plan is not None:
+        target_dir = cmd.out_dir or ctx.migrations_dir
+        target_dir.mkdir(parents=True, exist_ok=True)
+        rendered_path = target_dir / f"{init_plan.slug}.py"
+        rendered_path.write_text(render_python_migration(init_plan), encoding="utf-8")
+    return CmdResult(output=format_adopt(res, rendered_path=rendered_path, as_json=ctx.as_json))
+
+
 async def run_app_command(ctx: AppContext, cmd: AppCmd) -> CmdResult:
     match cmd:
         case StatusCmd():
@@ -599,12 +649,12 @@ async def run_app_command(ctx: AppContext, cmd: AppCmd) -> CmdResult:
             res = await _cmd_drift(ctx)
         case BaselineCmd():
             res = await _cmd_baseline(ctx, cmd)
+        case AdoptCmd():
+            res = await _cmd_adopt(ctx, cmd)
         case HistoryCmd():
-            res = CmdResult(
-                output=format_history(
-                    await migration_history(ctx.pool, schema=ctx.schema), as_json=ctx.as_json
-                )
-            )
+            hist = await migration_history(ctx.pool, schema=ctx.schema)
+            adopted = await adopted_history(ctx.pool, target_schema=ctx.schema)
+            res = CmdResult(output=format_history(hist, as_json=ctx.as_json, adopted=adopted))
         case RenderCmd():
             res = await _cmd_render(ctx, cmd)
         case _:
