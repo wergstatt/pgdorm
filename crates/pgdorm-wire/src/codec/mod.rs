@@ -35,6 +35,10 @@ const fn is_array_oid(pg_oid: u32) -> bool {
             | oid::MACADDR_ARRAY
             | oid::MACADDR8_ARRAY
             | oid::OID_ARRAY
+            | oid::OID8_ARRAY
+            | oid::XID8_ARRAY
+            | oid::PG_LSN_ARRAY
+            | oid::TID_ARRAY
             | oid::INT4RANGE_ARRAY
             | oid::INT8RANGE_ARRAY
             | oid::NUMRANGE_ARRAY
@@ -56,8 +60,12 @@ pub const fn is_binary_supported_oid(pg_oid: u32) -> bool {
                 | oid::INT2
                 | oid::INT4
                 | oid::OID
+                | oid::OID8
                 | oid::XID
+                | oid::XID8
                 | oid::CID
+                | oid::PG_LSN
+                | oid::TID
                 | 18
                 | oid::INT8
                 | oid::FLOAT4
@@ -130,6 +138,11 @@ pub fn encode_value(value: &Value, buf: &mut BytesMut) -> Result<IsNull, WireErr
         }
         Value::Range(_, range) => encode_range(range, buf)?,
         Value::Array(elem_ty, items) => encode_array(elem_ty, items, buf)?,
+        Value::Oid8(v) | Value::Xid8(v) | Value::PgLsn(v) => buf.put_u64(*v),
+        Value::Tid(block, offset) => {
+            buf.put_u32(*block);
+            buf.put_u16(*offset);
+        }
         Value::Record(_) => {
             return Err(WireError::Codec(
                 "encoding anonymous RECORD bind parameters is not supported".into(),
@@ -287,6 +300,18 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
         oid::OID | oid::XID | oid::CID => Ok(Value::Int8(i64::from(u32::from_be_bytes(
             read_fixed(bytes, "oid/xid")?,
         )))),
+        oid::OID8 => Ok(Value::Oid8(u64::from_be_bytes(read_fixed(bytes, "oid8")?))),
+        oid::XID8 => Ok(Value::Xid8(u64::from_be_bytes(read_fixed(bytes, "xid8")?))),
+        oid::PG_LSN => Ok(Value::PgLsn(u64::from_be_bytes(read_fixed(
+            bytes, "pg_lsn",
+        )?))),
+        oid::TID => {
+            let raw = read_fixed::<6>(bytes, "tid")?;
+            Ok(Value::Tid(
+                u32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]]),
+                u16::from_be_bytes([raw[4], raw[5]]),
+            ))
+        }
         18 /* "char" (internal 1-byte pg_catalog enum tag) */ => decode_pg_char(bytes),
         oid::INT8 => Ok(Value::Int8(i64::from_be_bytes(read_fixed(bytes, "int8")?))),
         oid::FLOAT4 => Ok(Value::Float4(f32::from_be_bytes(read_fixed(

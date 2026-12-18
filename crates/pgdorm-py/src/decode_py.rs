@@ -9,7 +9,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyBytes, PyString};
+use pyo3::types::{PyBytes, PyString, PyTuple};
 
 use crate::convert::{value_to_py, PyTypeCache};
 use crate::errors::wire_err_to_py;
@@ -59,6 +59,12 @@ fn py_bool(py: Python<'_>, val: bool) -> PyResult<Py<PyAny>> {
 fn py_int(py: Python<'_>, val: i64) -> PyResult<Py<PyAny>> {
     // SAFETY: `PyLong_FromLongLong` returns a new owned reference or null under `Python<'_>`.
     unsafe { owned_from_ptr(py, ffi::PyLong_FromLongLong(val)) }
+}
+
+#[inline]
+fn py_uint(py: Python<'_>, val: u64) -> PyResult<Py<PyAny>> {
+    // SAFETY: `PyLong_FromUnsignedLongLong` returns a new owned reference or null under `Python<'_>`.
+    unsafe { owned_from_ptr(py, ffi::PyLong_FromUnsignedLongLong(val)) }
 }
 
 #[inline]
@@ -224,6 +230,18 @@ fn decode_scalar_to_py(
         26 /* OID */ | oid::XID | oid::CID => {
             Some(fixed_bytes::<4>(slice, "oid/xid").and_then(|a| py_int(py, i64::from(u32::from_be_bytes(a)))))
         }
+        oid::OID8 | oid::XID8 => {
+            Some(fixed_bytes::<8>(slice, "oid8/xid8").and_then(|a| py_uint(py, u64::from_be_bytes(a))))
+        }
+        oid::PG_LSN => Some(fixed_bytes::<8>(slice, "pg_lsn").and_then(|a| {
+            let s = pgdorm_ir::value::format_pg_lsn(u64::from_be_bytes(a));
+            py_str_from_bytes(py, s.as_bytes())
+        })),
+        oid::TID => Some(fixed_bytes::<6>(slice, "tid").and_then(|a| {
+            let b = py_int(py, i64::from(u32::from_be_bytes([a[0], a[1], a[2], a[3]])))?;
+            let o = py_int(py, i64::from(u16::from_be_bytes([a[4], a[5]])))?;
+            Ok(PyTuple::new(py, [b, o])?.into_any().unbind())
+        })),
         oid::INT8 => Some(fixed_bytes::<8>(slice, "int8").and_then(|a| py_int(py, i64::from_be_bytes(a)))),
         oid::FLOAT4 => {
             Some(fixed_bytes::<4>(slice, "float4").and_then(|a| py_float(py, f64::from(f32::from_be_bytes(a)))))

@@ -77,6 +77,49 @@ pub fn format_inet_addr(family: u8, bits: u8, addr: &[u8], is_cidr: bool) -> Opt
     }
 }
 
+/// Format PostgreSQL `PG_LSN` (`u64`) as canonical uppercase `HI/LO` hex (`"{hi:X}/{lo:X}"`).
+pub fn format_pg_lsn(lsn: u64) -> String {
+    format!("{:X}/{:X}", (lsn >> 32) as u32, lsn as u32)
+}
+
+/// Parse a PostgreSQL `PG_LSN` string (`"HI/LO"` with 1..=8 hex digits per half) into `u64`.
+pub fn parse_pg_lsn(raw: &str) -> Option<u64> {
+    let (hi_s, lo_s) = raw.trim().split_once('/')?;
+    if hi_s.is_empty()
+        || hi_s.len() > 8
+        || lo_s.is_empty()
+        || lo_s.len() > 8
+        || !hi_s.bytes().all(|b| b.is_ascii_hexdigit())
+        || !lo_s.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    let hi = u32::from_str_radix(hi_s, 16).ok()?;
+    let lo = u32::from_str_radix(lo_s, 16).ok()?;
+    Some((u64::from(hi) << 32) | u64::from(lo))
+}
+
+/// Format PostgreSQL `TID` `(block, offset)` as canonical `"({block},{offset})"`.
+pub fn format_tid(block: u32, offset: u16) -> String {
+    format!("({block},{offset})")
+}
+
+/// Parse a PostgreSQL `TID` literal `"(block,offset)"` into `(u32, u16)`.
+pub fn parse_tid(raw: &str) -> Option<(u32, u16)> {
+    let inner = raw.trim().strip_prefix('(')?.strip_suffix(')')?;
+    let (b_s, o_s) = inner.split_once(',')?;
+    let b_s = b_s.trim();
+    let o_s = o_s.trim();
+    if b_s.is_empty()
+        || o_s.is_empty()
+        || !b_s.bytes().all(|b| b.is_ascii_digit())
+        || !o_s.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((b_s.parse::<u32>().ok()?, o_s.parse::<u16>().ok()?))
+}
+
 /// PostgreSQL range value (`[lower, upper)`, unbounded, or `empty`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PgRange {
@@ -131,6 +174,74 @@ pub enum Value {
     },
     Range(RangeSubType, PgRange),
     Array(PgType, Vec<Value>),
+    /// PostgreSQL 19 64-bit unsigned object identifier (`OID8`, OID 6437).
+    Oid8(u64),
+    /// PostgreSQL 64-bit unsigned full transaction identifier (`XID8`, OID 5069).
+    Xid8(u64),
+    /// PostgreSQL write-ahead log location (`PG_LSN`, OID 3220).
+    PgLsn(u64),
+    /// PostgreSQL physical tuple identifier `(block_number, offset_number)` (`TID`, OID 27).
+    Tid(u32, u16),
     /// PostgreSQL binary composite/anonymous `RECORD` (OID 2249, E10).
     Record(Vec<Value>),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{oid, PgType};
+
+    #[test]
+    fn pg_lsn_and_tid_format_parse_and_oid_mappings() {
+        assert_eq!(format_pg_lsn(0), "0/0");
+        assert_eq!(format_pg_lsn(0x16B3748), "0/16B3748");
+        assert_eq!(format_pg_lsn(u64::MAX), "FFFFFFFF/FFFFFFFF");
+        assert_eq!(parse_pg_lsn("0/0"), Some(0));
+        assert_eq!(parse_pg_lsn("0/16b3748"), Some(0x16B3748));
+        assert_eq!(parse_pg_lsn("FFFFFFFF/FFFFFFFF"), Some(u64::MAX));
+        for bad in [
+            "",
+            "0",
+            "0/",
+            "/0",
+            "123456789/0",
+            "0/123456789",
+            "0/GG",
+            "0/1/2",
+        ] {
+            assert_eq!(parse_pg_lsn(bad), None, "should reject {bad:?}");
+        }
+
+        assert_eq!(format_tid(0, 1), "(0,1)");
+        assert_eq!(format_tid(u32::MAX, u16::MAX), "(4294967295,65535)");
+        assert_eq!(parse_tid("(0,1)"), Some((0, 1)));
+        assert_eq!(
+            parse_tid(" ( 4294967295 , 65535 ) "),
+            Some((u32::MAX, u16::MAX))
+        );
+        for bad in [
+            "",
+            "0,1",
+            "(0)",
+            "(-1,1)",
+            "(0,65536)",
+            "(4294967296,0)",
+            "(a,1)",
+        ] {
+            assert_eq!(parse_tid(bad), None, "should reject {bad:?}");
+        }
+
+        for (pg_oid, arr_oid, ty, sql) in [
+            (oid::OID8, oid::OID8_ARRAY, PgType::Oid8, "OID8"),
+            (oid::XID8, oid::XID8_ARRAY, PgType::Xid8, "XID8"),
+            (oid::PG_LSN, oid::PG_LSN_ARRAY, PgType::PgLsn, "PG_LSN"),
+            (oid::TID, oid::TID_ARRAY, PgType::Tid, "TID"),
+        ] {
+            assert_eq!(ty.pg_oid(), pg_oid);
+            assert_eq!(ty.array_oid(), arr_oid);
+            assert_eq!(ty.sql_name(), sql);
+            assert_eq!(PgType::from_oid(pg_oid), Some(ty.clone()));
+            assert_eq!(PgType::from_oid(arr_oid), Some(PgType::Array(Box::new(ty))));
+        }
+    }
 }

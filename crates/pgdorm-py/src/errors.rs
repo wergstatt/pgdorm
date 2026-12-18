@@ -21,6 +21,7 @@ pyo3::create_exception!(_pgdorm, QueryCanceledError, PostgresError);
 pyo3::create_exception!(_pgdorm, InsufficientPrivilegeError, PostgresError);
 pyo3::create_exception!(_pgdorm, ReadOnlyTransactionError, PostgresError);
 pyo3::create_exception!(_pgdorm, AdminShutdownError, PostgresError);
+pyo3::create_exception!(_pgdorm, DatumVersionMismatchError, PostgresError);
 
 pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
@@ -44,6 +45,7 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
         InsufficientPrivilegeError,
         ReadOnlyTransactionError,
         AdminShutdownError,
+        DatumVersionMismatchError,
     );
     Ok(())
 }
@@ -71,6 +73,7 @@ pub fn wire_err_to_py(err: WireError) -> PyErr {
                 "57014" => QueryCanceledError::new_err(display),
                 "42501" => InsufficientPrivilegeError::new_err(display),
                 "25006" => ReadOnlyTransactionError::new_err(display),
+                "22P07" => DatumVersionMismatchError::new_err(display),
                 "57P01" | "57P02" | "57P03" => AdminShutdownError::new_err(display),
                 s if s.starts_with("23") => IntegrityError::new_err(display),
                 _ => PostgresError::new_err(display),

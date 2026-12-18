@@ -150,6 +150,10 @@ class _PgTypeHint:
 type Int2 = Annotated[int, _PgTypeHint(pg_type="int2", explicit_int_width=True)]
 type Int4 = Annotated[int, _PgTypeHint(pg_type="int4", explicit_int_width=True)]
 type BigInt = Annotated[int, _PgTypeHint(pg_type="int8", explicit_int_width=True)]
+type Oid8 = Annotated[int, _PgTypeHint(pg_type="oid8", explicit_int_width=True)]
+type Xid8 = Annotated[int, _PgTypeHint(pg_type="xid8", explicit_int_width=True)]
+type PgLsn = Annotated[str, _PgTypeHint(pg_type="pg_lsn")]
+type Tid = Annotated[tuple[int, int], _PgTypeHint(pg_type="tid")]
 type Float4 = Annotated[float, _PgTypeHint(pg_type="float4")]
 type Timestamp = Annotated[datetime, _PgTypeHint(pg_type="timestamp")]
 type TsVector = Annotated[str, _PgTypeHint(pg_type="tsvector")]
@@ -674,7 +678,11 @@ def _resolve_annotated(annotation: TypeFormLike, *, col_origin: TypeFormLike) ->
             metadata.append(unwrapped)
     resolved = (
         ResolvedColType(pg_type="text", nullable=False, py_type=base)
-        if any(isinstance(m, (TypeDecorator, CustomType)) for m in metadata)
+        if any(
+            isinstance(m, (TypeDecorator, CustomType))
+            or (isinstance(m, _PgTypeHint) and m.pg_type == "tid")
+            for m in metadata
+        )
         else resolve_pg_type(base, col_origin=col_origin)
     )
     for meta in metadata:

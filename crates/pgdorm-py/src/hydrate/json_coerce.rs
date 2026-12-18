@@ -2,7 +2,7 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyFloat, PyInt, PyList};
+use pyo3::types::{PyBytes, PyDict, PyFloat, PyInt, PyList, PyTuple};
 
 use crate::convert::PyTypeCache;
 
@@ -19,6 +19,7 @@ pub(super) enum JsonColKind {
     Bytea,
     Inet,
     Cidr,
+    Tid,
     Range(Box<Self>),
     Array(Box<Self>),
 }
@@ -45,6 +46,7 @@ impl JsonColKind {
             "bytea" => Self::Bytea,
             "inet" => Self::Inet,
             "cidr" => Self::Cidr,
+            "tid" => Self::Tid,
             "daterange" => Self::Range(Box::new(Self::Date)),
             "int4range" | "int8range" => Self::Range(Box::new(Self::Identity)),
             "numrange" => Self::Range(Box::new(Self::Decimal)),
@@ -284,6 +286,14 @@ pub(super) fn coerce_json_cell(
                 .bind(py)
                 .call((raw,), Some(&kwargs))?
                 .unbind())
+        }
+        JsonColKind::Tid => {
+            let s: String = raw.extract()?;
+            let (block, offset) = pgdorm_ir::value::parse_tid(&s)
+                .ok_or_else(|| PyValueError::new_err(format!("invalid tid literal: {s:?}")))?;
+            let py_b = PyInt::new(py, block).into_any();
+            let py_o = PyInt::new(py, offset).into_any();
+            Ok(PyTuple::new(py, [py_b, py_o])?.into_any().unbind())
         }
         JsonColKind::Range(elem) => {
             let s: String = raw.extract()?;
