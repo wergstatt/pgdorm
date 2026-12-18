@@ -21,7 +21,7 @@ pub use schema::{
     format_storage_param_value, is_valid_plain_pg_ident, validate_pg_operator,
     validate_storage_param, CheckConstraint, ColumnDef, ExcludeConstraintDef, ForeignKeyDef,
     GeneratedCol, IndexColumnOrder, IndexDef, IndexMethod, PartitionSpec, PartitionStrategy,
-    ReferentialAction, TableDef, TempMode, TemporalConstraint, UniqueConstraint,
+    ReferentialAction, StorageParam, TableDef, TempMode, TemporalConstraint, UniqueConstraint,
 };
 pub use types::{validate_custom_pg_type, validate_sql_ident_path, PgType, RangeSubType};
 pub use value::{

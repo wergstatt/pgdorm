@@ -10,7 +10,7 @@ use pgdorm_compiler::{
 use pgdorm_ir::{
     clamp_pg_ident, format_storage_param_value, quote_ident, validate_custom_pg_type,
     validate_pg_operator, validate_storage_param, ColumnDef, ForeignKeyDef, IndexDef, IndexMethod,
-    PgNumeric, PgType, ReferentialAction, TableDef, Value, PG_MAX_IDENT_BYTES,
+    PgNumeric, PgType, ReferentialAction, StorageParam, TableDef, Value, PG_MAX_IDENT_BYTES,
 };
 use proptest::prelude::*;
 
@@ -252,7 +252,7 @@ proptest! {
                 method: IndexMethod::Btree,
                 opclass: None,
                 exprs: vec![None],
-                storage_params: vec![(key.clone(), int_str.clone())],
+                storage_params: vec![StorageParam::new(&key, &int_str).unwrap()],
             }],
             temporal_constraints: vec![],
             excludes: vec![],
@@ -267,6 +267,8 @@ proptest! {
         prop_assert!(ddls.iter().any(|s| s.contains(&expected_with)));
 
         // Invalid keys or values must be rejected.
+        prop_assert!(StorageParam::new(&bad_key, "16").is_err());
+        prop_assert!(StorageParam::new(&key, &bad_val).is_err());
         prop_assert!(validate_storage_param(&bad_key, "16").is_err());
         prop_assert!(validate_storage_param(&key, &bad_val).is_err());
         prop_assert!(format_storage_param_value(&key, &bad_val).is_err());
