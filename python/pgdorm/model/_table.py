@@ -22,7 +22,7 @@ from pgdorm.model._constraints import (
     StiVariantInfo,
     TableConstraint,
 )
-from pgdorm.model._defaults import _FieldSpec
+from pgdorm.model._defaults import _FieldSpec, validate_comment
 from pgdorm.model._expr import BoolPredicate
 from pgdorm.model._ir_specs import (
     ResolvedCheck,
@@ -197,7 +197,8 @@ class Table(metaclass=TableMeta):
             optimistic_lock=optimistic_lock,
             preserved_constraints=preserved_constraints,
         )
-        cls.__pg_unlogged__, cls.__pg_comment__ = unlogged, comment
+        cls.__pg_unlogged__ = unlogged
+        cls.__pg_comment__ = validate_comment(comment, context=f"Table {cls.__name__!r}")
 
         all_hints = get_type_hints(cls, include_extras=True)
         own_anns = extract_class_annotations(dict(cls.__dict__))

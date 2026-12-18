@@ -13,7 +13,7 @@ from pgdorm.model._constraints import (
     Policy,
     TableConstraint,
 )
-from pgdorm.model._defaults import _FieldSpec
+from pgdorm.model._defaults import _FieldSpec, validate_comment
 from pgdorm.model._expr import Expr
 from pgdorm.model._ir_specs import (
     ResolvedCheck,
@@ -128,6 +128,7 @@ def _init_type_table_class(
     schema: str | None,
     codes: Mapping[int | str, str] | None,
     code_fn: Callable[[IntEnum], str] | None,
+    comment: str | None = None,
 ) -> None:
     table_name = camel_to_snake(cls.__name__)
     validate_table_naming(
@@ -155,7 +156,7 @@ def _init_type_table_class(
         spec=_FieldSpec(unique=True),
     )
     cls.__pg_abstract__ = False
-    cls.__pg_schema__, cls.__pg_table__ = schema, table_name
+    cls.__pg_schema__, cls.__pg_table__, cls.__pg_comment__ = schema, table_name, comment
     cls.__pg_code_fn__ = staticmethod(code_fn) if code_fn is not None else None
     cls.__pg_type_enum__, cls.__pg_type_seeds__ = cls, seeds
     cls.__pg_code_map__ = frozendict(seeds)
@@ -231,7 +232,7 @@ def _resolve_inherited_type_table_defaults(
 class TypeTableMeta(EnumType):
     # typing-boundary: EnumType __new__ accepts _EnumDict namespace and arbitrary class kwargs
     def __new__(
-        mcs,
+        cls,
         cls_name: str,
         bases: tuple[type, ...],
         classdict: Any,  # typing-boundary: EnumType _EnumDict namespace
@@ -240,6 +241,7 @@ class TypeTableMeta(EnumType):
         codes: Mapping[int | str, str] | None = None,
         code_fn: Callable[[IntEnum], str] | None = None,
         abstract: bool = False,
+        comment: str | None = None,
         **kwargs: Any,  # typing-boundary: cooperative EnumType keyword arguments
     ) -> TypeTableMeta:
         is_type_table_sub = any(
@@ -249,6 +251,11 @@ class TypeTableMeta(EnumType):
             _resolve_inherited_type_table_defaults(bases, schema, code_fn)
             if is_type_table_sub
             else (schema, code_fn)
+        )
+        validated_comment = (
+            validate_comment(comment, context=f"TypeTable {cls_name!r}")
+            if is_type_table_sub
+            else None
         )
         if is_type_table_sub:
             _validate_type_table_args(
@@ -260,24 +267,29 @@ class TypeTableMeta(EnumType):
                 abstract=abstract,
                 codes=codes,
             )
-        cls = super().__new__(mcs, cls_name, bases, classdict, **kwargs)
+        created = super().__new__(cls, cls_name, bases, classdict, **kwargs)
         if is_type_table_sub:
-            assert issubclass(cls, TypeTable)
+            assert issubclass(created, TypeTable)
             if abstract:
-                if list(cls):
+                if list(created):
                     raise SchemaLintError(
                         f"Abstract TypeTable {cls_name!r} cannot define enum members."
                     )
-                cls.__pg_abstract__ = True
-                cls.__pg_schema__ = resolved_schema
-                cls.__pg_code_fn__ = (
+                created.__pg_abstract__ = True
+                created.__pg_schema__ = resolved_schema
+                created.__pg_comment__ = validated_comment
+                created.__pg_code_fn__ = (
                     staticmethod(resolved_code_fn) if resolved_code_fn is not None else None
                 )
             else:
                 _init_type_table_class(
-                    cls, schema=resolved_schema, codes=codes, code_fn=resolved_code_fn
+                    created,
+                    schema=resolved_schema,
+                    codes=codes,
+                    code_fn=resolved_code_fn,
+                    comment=validated_comment,
                 )
-        return cls
+        return created
 
 
 class _TypeTableBase:
@@ -325,6 +337,7 @@ class _TypeTableBase:
     __pg_external_partition__: ClassVar[ExternalPartition | None] = None
     __pg_extensions__: ClassVar[tuple[Extension, ...]] = ()
     __pg_unlogged__: ClassVar[bool] = False
+    __pg_comment__: ClassVar[str | None] = None
     __pg_filters__: ClassVar[tuple[Callable[[TableRef], Expr[bool] | None], ...]] = ()
 
     @classmethod

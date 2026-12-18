@@ -24,6 +24,22 @@ from pgdorm.model._types import (
 )
 
 
+def validate_comment(comment: str | None, *, context: str) -> str | None:
+    """Validate a PostgreSQL `COMMENT ON` string (forbids empty strings and NUL bytes)."""
+    if comment is None:
+        return None
+    if not isinstance(comment, str):
+        raise TypeError(f"{context} comment must be str or None, got {type(comment).__name__}")
+    if comment == "":
+        raise SchemaLintError(
+            f"{context}: empty string comment is forbidden (PostgreSQL treats "
+            "COMMENT ON ... IS '' as IS NULL); omit comment= or pass comment=None."
+        )
+    if "\0" in comment:
+        raise SchemaLintError(f"{context}: comment must not contain NUL bytes.")
+    return comment
+
+
 def validate_fk_deferrable(
     on_delete: OnDelete | None, *, deferrable: bool, initially_deferred: bool
 ) -> None:
@@ -117,6 +133,9 @@ class _FieldSpec:
     stamp: StampRole | None = None
     is_jsonb: bool = False
     comment: str | None = None
+
+    def __post_init__(self) -> None:
+        validate_comment(self.comment, context="Column")
 
 
 def _validate_server_default(expr: str) -> str:

@@ -33,6 +33,7 @@ pub struct ColumnDef {
     pub is_discriminator: bool,
     pub default_sql: Option<String>,
     pub generated: Option<GeneratedCol>,
+    pub comment: Option<String>,
 }
 
 /// Foreign key constraint definition (single or composite).
@@ -158,6 +159,7 @@ pub struct TableDef {
     pub external_partition: bool,
     pub temp_mode: Option<TempMode>,
     pub unlogged: bool,
+    pub comment: Option<String>,
 }
 
 impl TableDef {

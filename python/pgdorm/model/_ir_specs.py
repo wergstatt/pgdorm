@@ -161,6 +161,7 @@ class ColumnIrSpec:
     is_discriminator: bool = False
     default_sql: str | None = None
     generated: GeneratedSpec | None = None
+    comment: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -180,6 +181,7 @@ class TableIrSpec:
     external_partition: bool = False
     temp_mode: OnCommit | None = None
     unlogged: bool = False
+    comment: str | None = None
 
 
 def build_table_ir_spec(
@@ -199,6 +201,7 @@ def build_table_ir_spec(
             is_discriminator=c.name == disc_col,
             default_sql=c.default_sql,
             generated=c.generated,
+            comment=c.comment,
         )
         for name in cls.__pg_own_columns__
         for c in (cls.__pg_columns__[name],)
@@ -229,4 +232,5 @@ def build_table_ir_spec(
         external_partition=cls.__pg_external_partition__ is not None,
         temp_mode=cls.__pg_temp_mode__,
         unlogged=cls.__pg_unlogged__,
+        comment=cls.__pg_comment__,
     )

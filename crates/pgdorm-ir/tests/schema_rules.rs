@@ -15,6 +15,7 @@ fn test_col(name: &str, pg_type: PgType, primary_key: bool, identity: bool) -> C
         is_discriminator: false,
         default_sql: None,
         generated: None,
+        comment: None,
     }
 }
 
@@ -80,6 +81,7 @@ fn auto_index_fk_skips_pk_leftmost_prefix_and_indexes_others() {
         external_partition: false,
         temp_mode: None,
         unlogged: false,
+        comment: None,
     };
 
     let indexes = table.resolved_indexes();
@@ -149,6 +151,7 @@ fn auto_index_fk_skips_table_unique_leftmost_prefix() {
         external_partition: false,
         temp_mode: None,
         unlogged: false,
+        comment: None,
     };
 
     let indexes = table.resolved_indexes();
@@ -464,6 +467,7 @@ fn resolved_indexes_handles_pk_order_nullable_fk_unique_col_and_explicit_indexes
         external_partition: false,
         temp_mode: None,
         unlogged: false,
+        comment: None,
     };
 
     assert_eq!(table.primary_key_columns(), vec!["item_id"]);
@@ -681,6 +685,7 @@ fn period_fk_auto_generates_gist_index_and_deduplicates_against_temporal_and_gis
         external_partition: false,
         temp_mode: None,
         unlogged: false,
+        comment: None,
     };
     let resolved = base_table.resolved_indexes();
     assert_eq!(resolved.len(), 1);

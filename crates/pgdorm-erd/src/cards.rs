@@ -40,7 +40,19 @@ pub(super) fn render_card(
         ""
     };
     let _ = writeln!(svg, "  <g filter=\"url(#{id_prefix}-shadow)\"{class}>");
-    let _ = writeln!(svg, "    <title>{}</title>", xml_escape(&card.table.name));
+    match card.table.comment.as_deref() {
+        Some(c) => {
+            let _ = writeln!(
+                svg,
+                "    <title>{} — {}</title>",
+                xml_escape(&card.table.name),
+                xml_escape(c)
+            );
+        }
+        None => {
+            let _ = writeln!(svg, "    <title>{}</title>", xml_escape(&card.table.name));
+        }
+    }
     let _ = writeln!(
         svg,
         "    <rect class=\"card-fill\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" rx=\"8\"/>"
@@ -200,11 +212,23 @@ fn render_column_row(
     } else {
         "col-name"
     };
-    let _ = writeln!(
-        svg,
-        "      <text class=\"{name_cls}\" x=\"{col_x}\" y=\"{cy}\" dominant-baseline=\"central\">{}</text>",
-        xml_escape(&col.name)
-    );
+    match col.comment.as_deref() {
+        Some(c) => {
+            let _ = writeln!(
+                svg,
+                "      <text class=\"{name_cls}\" x=\"{col_x}\" y=\"{cy}\" dominant-baseline=\"central\"><title>{}</title>{}</text>",
+                xml_escape(c),
+                xml_escape(&col.name)
+            );
+        }
+        None => {
+            let _ = writeln!(
+                svg,
+                "      <text class=\"{name_cls}\" x=\"{col_x}\" y=\"{cy}\" dominant-baseline=\"central\">{}</text>",
+                xml_escape(&col.name)
+            );
+        }
+    }
 
     let mut right_cursor = x + w - 12;
     if let Some(&target_type) = card.lookup_badges.get(col.name.as_str()) {

@@ -17,6 +17,7 @@ fn col(name: &str, pg_type: PgType, pk: bool, nullable: bool) -> ColumnDef {
         is_discriminator: false,
         default_sql: None,
         generated: None,
+        comment: None,
     }
 }
 
@@ -57,6 +58,7 @@ fn tbl(name: &str, columns: Vec<ColumnDef>, foreign_keys: Vec<ForeignKeyDef>) ->
         external_partition: false,
         temp_mode: None,
         unlogged: false,
+        comment: None,
     }
 }
 
@@ -442,4 +444,27 @@ fn renders_period_fks_exclude_constraints_and_skips_external_partition_footer() 
     assert!(svg.contains("EXCLUDE ex_booking_room USING gist (room_id WITH =, during WITH &amp;&amp;) WHERE (room_id &gt; 0)"));
     assert!(svg.contains("EXCLUDE USING gist (during WITH &amp;&amp;)"));
     assert!(!svg.contains("PARTITION BY RANGE"));
+}
+
+#[test]
+fn erd_emits_table_and_column_comment_titles_only_when_present() {
+    let mut base = tbl(
+        "room",
+        vec![
+            col("room_id", PgType::Int8, true, false),
+            col("code", PgType::Text, false, false),
+        ],
+        vec![],
+    );
+    let plain_svg = to_svg_erd(&[base.clone()]);
+    assert!(plain_svg.contains("<title>room</title>"));
+    assert!(!plain_svg.contains("room — "));
+    assert!(!plain_svg.contains("<title>Short"));
+
+    base.comment = Some("Main & <special> sleeping quarters".into());
+    base.columns[1].comment = Some("Short & unique \"code\"".into());
+    let commented_svg = to_svg_erd(&[base]);
+    assert!(commented_svg
+        .contains("<title>room — Main &amp; &lt;special&gt; sleeping quarters</title>"));
+    assert!(commented_svg.contains("<title>Short &amp; unique &quot;code&quot;</title>code</text>"));
 }

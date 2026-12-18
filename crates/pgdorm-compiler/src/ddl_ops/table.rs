@@ -334,6 +334,17 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
         DdlStmt::AnalyzeTable { schema, table } => {
             format!("ANALYZE {}", qualify_table(Some(schema), table))
         }
+        DdlStmt::CommentOnTable {
+            schema,
+            table,
+            comment,
+        } => format_comment_on_table(schema.as_deref(), table, comment.as_deref()),
+        DdlStmt::CommentOnColumn {
+            schema,
+            table,
+            column,
+            comment,
+        } => format_comment_on_column(schema.as_deref(), table, column, comment.as_deref()),
         DdlStmt::DeallocateAll => "DEALLOCATE ALL".to_string(),
         _ => unreachable!("non-admin variant routed to compile_index_and_admin_ddl"),
     }
@@ -496,4 +507,53 @@ pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
         sql.push_str(w);
     }
     sql
+}
+
+pub(crate) fn validate_sql_comment(comment: Option<&str>) -> Result<(), pgdorm_ir::IrError> {
+    if let Some(text) = comment {
+        if text.is_empty() {
+            return Err(crate::ddl_expr::ddl_err(
+                "empty SQL comment is forbidden (pass None to clear with IS NULL)",
+            ));
+        }
+        if text.contains('\0') {
+            return Err(crate::ddl_expr::ddl_err(
+                "SQL comment must not contain NUL bytes",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn format_sql_comment_literal(comment: Option<&str>) -> String {
+    match comment {
+        Some(text) => format!("'{}'", text.replace('\'', "''")),
+        None => "NULL".to_owned(),
+    }
+}
+
+pub(crate) fn format_comment_on_table(
+    schema: Option<&str>,
+    table: &str,
+    comment: Option<&str>,
+) -> String {
+    format!(
+        "COMMENT ON TABLE {} IS {}",
+        qualify_table(schema, table),
+        format_sql_comment_literal(comment)
+    )
+}
+
+pub(crate) fn format_comment_on_column(
+    schema: Option<&str>,
+    table: &str,
+    column: &str,
+    comment: Option<&str>,
+) -> String {
+    format!(
+        "COMMENT ON COLUMN {}.{} IS {}",
+        qualify_table(schema, table),
+        quote_ident(column),
+        format_sql_comment_literal(comment)
+    )
 }
