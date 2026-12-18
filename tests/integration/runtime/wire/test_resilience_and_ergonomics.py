@@ -30,7 +30,7 @@ async def test_expanded_sqlstate_exceptions_and_pipeline_error_context(
         await _run_dup_pipeline()
     err = dup_exc.value
     assert err.sqlstate == "23505"
-    assert err.stmt_index == 2
+    assert err.stmt_index == 1
     assert err.op_tag == "test.pipe_dup"
     assert err.sql is not None
     assert "INSERT INTO" in err.sql

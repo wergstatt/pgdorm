@@ -61,6 +61,7 @@ pub struct CompletedProbe {
 pub struct ProbedPipelineError {
     pub error: WireError,
     pub completed_probes: Vec<CompletedProbe>,
+    pub(crate) failed_user_idx: Option<usize>,
 }
 
 impl From<WireError> for ProbedPipelineError {
@@ -68,6 +69,7 @@ impl From<WireError> for ProbedPipelineError {
         Self {
             error,
             completed_probes: Vec::new(),
+            failed_user_idx: None,
         }
     }
 }
@@ -424,30 +426,27 @@ impl PgConn {
             {
                 probe_outcomes[user_idx] = WireProbeOutcome::Error(err.to_string());
                 if let Err(rec_err) = self.recover_cov_savepoint().await {
+                    let pe = ProbedPipelineError {
+                        error: rec_err,
+                        completed_probes: collect_completed_probes(&user_results, probe_outcomes),
+                        failed_user_idx: None,
+                    };
                     return Err(self
-                        .finish_probed_error(
-                            rec_err,
-                            rollback_wrapper_on_err,
-                            hooks,
-                            &metrics,
-                            collect_completed_probes(&user_results, probe_outcomes),
-                        )
+                        .finish_probed_error(pe, rollback_wrapper_on_err, hooks, &metrics)
                         .await);
                 }
-                if is_before {
-                    start_idx = user_idx;
-                    skip_mode = ProbeSkipMode::One(user_idx);
+                (start_idx, skip_mode) = if is_before {
+                    (user_idx, ProbeSkipMode::One(user_idx))
                 } else {
-                    start_idx = user_idx + 1;
-                    skip_mode = ProbeSkipMode::None;
-                }
+                    (user_idx + 1, ProbeSkipMode::None)
+                };
                 if start_idx >= items.len() && cur_prefix.is_empty() && suffix.is_empty() {
                     break;
                 }
                 continue;
             }
 
-            record_and_remap_failed_slots(
+            let failed_user_idx = record_and_remap_failed_slots(
                 &mut err,
                 failed_kind,
                 items,
@@ -455,9 +454,13 @@ impl PgConn {
                 &flush.pending[err_idx..],
                 &mut metrics,
             );
-            let completed = collect_completed_probes(&user_results, probe_outcomes);
+            let pe = ProbedPipelineError {
+                error: err,
+                completed_probes: collect_completed_probes(&user_results, probe_outcomes),
+                failed_user_idx,
+            };
             return Err(self
-                .finish_probed_error(err, rollback_wrapper_on_err, hooks, &metrics, completed)
+                .finish_probed_error(pe, rollback_wrapper_on_err, hooks, &metrics)
                 .await);
         }
 
@@ -475,20 +478,16 @@ impl PgConn {
 
     async fn finish_probed_error(
         &mut self,
-        error: WireError,
+        pe: ProbedPipelineError,
         rollback_wrapper_on_err: bool,
         hooks: &FlushHooks,
         metrics: &FlushMetrics,
-        completed_probes: Vec<CompletedProbe>,
     ) -> ProbedPipelineError {
         if rollback_wrapper_on_err && (self.tx_status == b'E' || self.tx_status == b'T') {
             let _ = self.execute_simple("ROLLBACK").await;
         }
-        emit_probed_hooks(hooks, metrics, Some(&error));
-        ProbedPipelineError {
-            error,
-            completed_probes,
-        }
+        emit_probed_hooks(hooks, metrics, Some(&pe.error));
+        pe
     }
 
     async fn flush_wire_slots(&mut self, slots: &[WireSlot]) -> Result<RawSlotFlush, WireError> {
@@ -623,29 +622,28 @@ fn record_and_remap_failed_slots(
     tail_slots: &[WireSlot],
     tail_pending: &[PreparedBind],
     metrics: &mut FlushMetrics,
-) {
-    let visible_before_err = metrics.visible_stmt_count as usize;
+) -> Option<usize> {
     for (slot, prep) in tail_slots.iter().zip(tail_pending) {
         record_failed_visible_slot(slot, prep, metrics);
     }
-    remap_probed_error_index(
-        err,
-        failed_kind,
-        items,
-        visible_before_err,
-        metrics.visible_stmt_count as usize,
-    );
+    remap_probed_error_index(err, failed_kind, items)
 }
 
 fn remap_probed_error_index(
     err: &mut WireError,
     failed_kind: Option<SlotKind>,
     items: &[ProbedQuery],
-    visible_before_err: usize,
-    total_visible: usize,
-) {
+) -> Option<usize> {
+    let failed_user_idx = match failed_kind {
+        Some(
+            SlotKind::UserExec { user_idx }
+            | SlotKind::ProbeSavepoint { user_idx }
+            | SlotKind::ProbeRelease { user_idx },
+        ) => Some(user_idx),
+        _ => None,
+    };
     let WireError::Postgres(ref mut pg) = err else {
-        return;
+        return failed_user_idx;
     };
     match failed_kind {
         Some(SlotKind::UserExec { user_idx }) => {
@@ -658,14 +656,12 @@ fn remap_probed_error_index(
                 pg.op_tag = item.query.op_tag.clone();
             }
         }
-        Some(SlotKind::VisibleControl) => {
-            pg.stmt_index = (total_visible > 1).then_some(visible_before_err);
-        }
-        Some(SlotKind::WrapperControl) => {
+        Some(SlotKind::VisibleControl | SlotKind::WrapperControl) => {
             pg.stmt_index = None;
         }
         _ => {}
     }
+    failed_user_idx
 }
 
 fn collect_completed_probes(

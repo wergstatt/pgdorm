@@ -2058,7 +2058,7 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
             r1.extend_from_slice(&ready_frame(b'I'));
             s.write_all(&r1).await.unwrap();
 
-            // Wave 2: PgTx deferred COMMIT failure -> VisibleControl stmt_index=Some(3) + completed_probes
+            // Wave 2: PgTx deferred COMMIT failure -> VisibleControl stmt_index=None + completed_probes
             let _sqls2 = read_wave_sqls(&mut s).await;
             let mut r2 = Vec::new();
             push_cmd_ok(&mut r2, "BEGIN");
@@ -2165,7 +2165,7 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
         let res1 = pool.query_pipeline_with_probes(&mixed).await.unwrap();
         assert_eq!(res1.len(), 2);
 
-        // Deferred COMMIT failure in PgTx: stmt_index == Some(3) (not 6!) and completed_probes preserved
+        // Deferred COMMIT failure in PgTx: stmt_index == None and completed_probes preserved
         let mut tx = pool.begin(TxOptions::default()).await.unwrap();
         let deferred_items = vec![
             ProbedQuery {
@@ -2187,7 +2187,7 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
             .await
             .unwrap_err();
         assert!(
-            matches!(pe.error, WireError::Postgres(ref pg) if pg.sqlstate == "23503" && pg.stmt_index == Some(3))
+            matches!(pe.error, WireError::Postgres(ref pg) if pg.sqlstate == "23503" && pg.stmt_index.is_none())
         );
         assert_eq!(pe.completed_probes.len(), 2);
         assert_eq!(pe.completed_probes[0].user_idx, 0);
@@ -2276,6 +2276,9 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
             .query_pipeline_with_probes(&part_items, false)
             .await
             .unwrap_err();
+        assert!(
+            matches!(pe_part.error, WireError::Postgres(ref pg) if pg.sqlstate == "23505" && pg.stmt_index == Some(2))
+        );
         assert_eq!(pe_part.completed_probes.len(), 1);
         assert_eq!(pe_part.completed_probes[0].user_idx, 1);
         assert_eq!(
@@ -3529,5 +3532,213 @@ fn unsupported_auth_methods_fail_fast_without_deadlock() {
             );
             srv.await.unwrap();
         }
+    });
+}
+
+#[test]
+fn caller_relative_stmt_index_remaps_across_tx_and_pool_wrappers() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "19.0").await;
+
+            // Wave 1: PgTx lazy BEGIN + local_settings + q0 (timeout) + q1 (fails) -> stmt_index=Some(1)
+            let _ = read_wave_sqls(&mut s).await;
+            let mut r1 = Vec::new();
+            push_cmd_ok(&mut r1, "BEGIN");
+            push_cmd_ok(&mut r1, "SELECT 1"); // set_config
+            push_cmd_ok(&mut r1, "SELECT 1"); // save timeout
+            push_cmd_ok(&mut r1, "INSERT 0 1"); // q0
+            push_cmd_ok(&mut r1, "SELECT 1"); // restore timeout
+            r1.extend_from_slice(&error_frame("23505", "dup at q1"));
+            r1.extend_from_slice(&ready_frame(b'E'));
+            s.write_all(&r1).await.unwrap();
+
+            // Rollback tx 1
+            let _ = read_wave_sqls(&mut s).await;
+            let mut rb1 = Vec::new();
+            push_cmd_ok(&mut rb1, "ROLLBACK");
+            rb1.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&rb1).await.unwrap();
+
+            // Wave 2: PgTx deferred COMMIT failure -> stmt_index=None
+            let _ = read_wave_sqls(&mut s).await;
+            let mut r2 = Vec::new();
+            push_cmd_ok(&mut r2, "BEGIN");
+            push_cmd_ok(&mut r2, "INSERT 0 1");
+            push_cmd_ok(&mut r2, "INSERT 0 1");
+            r2.extend_from_slice(&error_frame("23503", "deferred commit fk"));
+            r2.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r2).await.unwrap();
+
+            // Wave 3: Initialize temp_k
+            let _ = read_wave_sqls(&mut s).await;
+            let mut r3 = Vec::new();
+            push_cmd_ok(&mut r3, "BEGIN");
+            push_cmd_ok(&mut r3, "CREATE TABLE");
+            push_cmd_ok(&mut r3, "COMMIT");
+            r3.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r3).await.unwrap();
+
+            // Wave 4a: Start tx, then Wave 4b runs [temp_k (skipped), failing_q] -> combined len 1, stmt_index=Some(1)
+            let _ = read_wave_sqls(&mut s).await;
+            let mut r4a = Vec::new();
+            push_cmd_ok(&mut r4a, "BEGIN");
+            push_cmd_ok(&mut r4a, "SELECT 1");
+            r4a.extend_from_slice(&ready_frame(b'T'));
+            s.write_all(&r4a).await.unwrap();
+
+            let _ = read_wave_sqls(&mut s).await;
+            let mut r4b = Vec::new();
+            r4b.extend_from_slice(&error_frame("23505", "dup after skipped temp"));
+            r4b.extend_from_slice(&ready_frame(b'E'));
+            s.write_all(&r4b).await.unwrap();
+
+            // Rollback tx 4
+            let _ = read_wave_sqls(&mut s).await;
+            let mut rb4 = Vec::new();
+            push_cmd_ok(&mut rb4, "ROLLBACK");
+            rb4.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&rb4).await.unwrap();
+
+            // Wave 5: Probed tx with [temp_k (skipped), failing_q] -> active_items.len()==1, caller len==2 -> stmt_index=Some(1)
+            let _ = read_wave_sqls(&mut s).await;
+            let mut r5 = Vec::new();
+            push_cmd_ok(&mut r5, "BEGIN");
+            r5.extend_from_slice(&error_frame("23505", "probed dup after skipped temp"));
+            r5.extend_from_slice(&ready_frame(b'E'));
+            s.write_all(&r5).await.unwrap();
+
+            let _ = read_wave_sqls(&mut s).await;
+            let mut rb5 = Vec::new();
+            push_cmd_ok(&mut rb5, "ROLLBACK");
+            rb5.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&rb5).await.unwrap();
+
+            // Wave 6: Pool exec_batch_on_guard with statement_timeout_ms: user query fails -> Some(1)
+            let _ = read_wave_sqls(&mut s).await;
+            let mut r6 = Vec::new();
+            push_cmd_ok(&mut r6, "BEGIN");
+            push_cmd_ok(&mut r6, "SELECT 1"); // save timeout
+            push_cmd_ok(&mut r6, "INSERT 0 1"); // q0
+            push_cmd_ok(&mut r6, "SELECT 1"); // restore timeout
+            r6.extend_from_slice(&error_frame("23505", "pool batch dup"));
+            r6.extend_from_slice(&ready_frame(b'E'));
+            s.write_all(&r6).await.unwrap();
+
+            let _ = read_wave_sqls(&mut s).await;
+            let mut rb6 = Vec::new();
+            push_cmd_ok(&mut rb6, "ROLLBACK");
+            rb6.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&rb6).await.unwrap();
+
+            // Wave 7: Pool exec_batch_on_guard control failure (save timeout) -> None
+            let _ = read_wave_sqls(&mut s).await;
+            let mut r7 = Vec::new();
+            push_cmd_ok(&mut r7, "BEGIN");
+            r7.extend_from_slice(&error_frame("57014", "timeout wrapper err"));
+            r7.extend_from_slice(&ready_frame(b'E'));
+            s.write_all(&r7).await.unwrap();
+
+            let _ = read_wave_sqls(&mut s).await;
+            let mut rb7 = Vec::new();
+            push_cmd_ok(&mut rb7, "ROLLBACK");
+            rb7.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&rb7).await.unwrap();
+        });
+
+        let cfg = PgConfig::from_dsn(
+            &format!("postgresql://u:p@127.0.0.1:{port}/db?sslmode=disable"),
+            None,
+        )
+        .unwrap();
+        let pool = PgPool::connect(cfg, 1).await.unwrap();
+
+        let mut q0 = compile_raw("INSERT INTO t VALUES (1)".into(), vec![], vec![], false);
+        q0.statement_timeout_ms = Some(100);
+        let q1 = compile_raw("INSERT INTO t VALUES (2)".into(), vec![], vec![], false);
+
+        // 1. PgTx with lazy BEGIN + local_settings + timeout wrapper
+        let mut tx1 = pool
+            .begin(TxOptions {
+                local_settings: vec![("app.tenant".into(), "t1".into())],
+                ..TxOptions::default()
+            })
+            .await
+            .unwrap();
+        let e1 = tx1
+            .query_pipeline(&[q0.clone(), q1.clone()], false)
+            .await
+            .unwrap_err();
+        assert!(matches!(e1, WireError::Postgres(ref pg) if pg.stmt_index == Some(1)));
+        tx1.rollback().await.unwrap();
+
+        // 2. PgTx deferred COMMIT failure -> None
+        let mut tx2 = pool.begin(TxOptions::default()).await.unwrap();
+        let e2 = tx2
+            .query_pipeline(&[q1.clone(), q1.clone()], true)
+            .await
+            .unwrap_err();
+        assert!(matches!(e2, WireError::Postgres(ref pg) if pg.stmt_index.is_none()));
+        drop(tx2);
+
+        // 3. Init temp_k
+        let temp_q = CompiledQuery::from_ddl_sql(
+            "CREATE TEMP TABLE stg2 (id INT) ON COMMIT DELETE ROWS".into(),
+            Some("temp_k2".into()),
+        );
+        let mut tx3 = pool.begin(TxOptions::default()).await.unwrap();
+        tx3.query_pipeline(std::slice::from_ref(&temp_q), true)
+            .await
+            .unwrap();
+
+        // 4. Already-started tx with skipped temp_k leaves combined.len()==1 -> stmt_index=Some(1)
+        let mut tx4 = pool.begin(TxOptions::default()).await.unwrap();
+        tx4.query_compiled(&simple_select_query("SELECT 1"))
+            .await
+            .unwrap();
+        let e4 = tx4
+            .query_pipeline(&[temp_q.clone(), q1.clone()], false)
+            .await
+            .unwrap_err();
+        assert!(matches!(e4, WireError::Postgres(ref pg) if pg.stmt_index == Some(1)));
+        tx4.rollback().await.unwrap();
+
+        // 5. Probed tx with skipped temp_k leaves active_items.len()==1 -> stmt_index=Some(1)
+        let mut tx5 = pool.begin(TxOptions::default()).await.unwrap();
+        let pe5 = tx5
+            .query_pipeline_with_probes(
+                &[
+                    ProbedQuery {
+                        query: temp_q,
+                        probe: None,
+                    },
+                    ProbedQuery {
+                        query: q1.clone(),
+                        probe: None,
+                    },
+                ],
+                false,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(pe5.error, WireError::Postgres(ref pg) if pg.stmt_index == Some(1)));
+        tx5.rollback().await.unwrap();
+
+        // 6. Pool exec_batch_on_guard user query failure -> Some(1)
+        let e6 = pool
+            .query_pipeline(&[q0.clone(), q1.clone()])
+            .await
+            .unwrap_err();
+        assert!(matches!(e6, WireError::Postgres(ref pg) if pg.stmt_index == Some(1)));
+
+        // 7. Pool exec_batch_on_guard timeout wrapper control failure -> None
+        let e7 = pool.query_pipeline(&[q0, q1]).await.unwrap_err();
+        assert!(matches!(e7, WireError::Postgres(ref pg) if pg.stmt_index.is_none()));
+
+        srv.await.unwrap();
     });
 }

@@ -30,7 +30,7 @@ use crate::observer::{
 };
 use crate::row::QueryResult;
 use crate::tx::{
-    control_query, restore_local_statement_timeout_query,
+    control_query, remap_batch_error_index, restore_local_statement_timeout_query,
     save_and_set_local_statement_timeout_query, PgTx, TxOptions,
 };
 
@@ -535,33 +535,45 @@ impl PgPool {
             return conn.query_pipeline(queries, &hooks).await;
         }
         let mut batch = Vec::with_capacity(queries.len() * 3 + 3);
+        let mut batch_to_caller: Vec<Option<usize>> = Vec::with_capacity(queries.len() * 3 + 3);
         batch.push(control_query("BEGIN".to_string()));
+        batch_to_caller.push(None);
         if let Some(sp) = sp {
             batch.push(set_local_search_path_query(sp));
+            batch_to_caller.push(None);
         }
         let mut result_indices = Vec::with_capacity(queries.len());
-        for q in queries {
+        for (orig_idx, q) in queries.iter().enumerate() {
             if let Some(ms) = q.statement_timeout_ms {
                 batch.push(save_and_set_local_statement_timeout_query(ms));
+                batch_to_caller.push(None);
                 result_indices.push(batch.len());
                 batch.push(q.clone());
+                batch_to_caller.push(Some(orig_idx));
                 batch.push(restore_local_statement_timeout_query());
+                batch_to_caller.push(None);
             } else {
                 result_indices.push(batch.len());
                 batch.push(q.clone());
+                batch_to_caller.push(Some(orig_idx));
             }
         }
         batch.push(control_query("COMMIT".to_string()));
+        batch_to_caller.push(None);
 
         let mut raw = match conn.query_pipeline(&batch, &hooks).await {
             Ok(r) => r,
-            Err(err) => {
+            Err(mut err) => {
                 if conn.tx_status() == b'E' || conn.tx_status() == b'T' {
                     let _ = conn.execute_simple("ROLLBACK").await;
                 }
                 if err.is_stale_plan() {
-                    conn.query_pipeline(&batch, &hooks).await?
+                    conn.query_pipeline(&batch, &hooks).await.map_err(|mut e| {
+                        remap_batch_error_index(&mut e, &batch_to_caller, queries.len());
+                        e
+                    })?
                 } else {
+                    remap_batch_error_index(&mut err, &batch_to_caller, queries.len());
                     return Err(err);
                 }
             }
@@ -588,7 +600,10 @@ impl PgPool {
                         .collect();
                 }
             }
-            raw = conn.query_pipeline(&batch, &hooks).await?;
+            raw = conn.query_pipeline(&batch, &hooks).await.map_err(|mut e| {
+                remap_batch_error_index(&mut e, &batch_to_caller, queries.len());
+                e
+            })?;
         }
         Ok(result_indices
             .into_iter()
@@ -729,6 +744,7 @@ impl PgPool {
         res.map_err(|error| ProbedPipelineError {
             error,
             completed_probes: std::mem::take(&mut *partial.lock()),
+            failed_user_idx: None,
         })
     }
 
