@@ -576,7 +576,7 @@ async def test_shortcut_dml_and_sti_rollup_live(dorm_db: TestDB) -> None:
             dormitory_id=dorm.dormitory_id,
             number="R-101",
             floor=1,
-            room_category_type_id=RoomCategory.STANDARD,
+            room_category_type_id=RoomCategory.BUNK,
             max_weight_kg=2500,
             max_guests=2,
         )
@@ -757,7 +757,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
                 dormitory_id=dorm.dormitory_id,
                 number="C-101",
                 floor=1,
-                room_category_type_id=RoomCategory.STANDARD,
+                room_category_type_id=RoomCategory.BUNK,
                 max_weight_kg=1000,
                 max_guests=4,
             )
@@ -768,7 +768,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
                     dormitory_id=dorm.dormitory_id,
                     number="C-BAD",
                     floor=1,
-                    room_category_type_id=RoomCategory.STANDARD,
+                    room_category_type_id=RoomCategory.BUNK,
                     max_weight_kg=100,
                     max_guests=4,
                 )
@@ -780,7 +780,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     assert weight_chk.covered_count == weight_chk.total_count == 2
 
     # 2. Exclude.where_expr on CabanaHold (checked + exempt + ExclusionViolationError 23P01).
-    await pg_db.create_all(ext_mod.SCHEMA_REG)
+    await pg_db.create_all(ext_mod.EXT_REGISTRY)
     stay = pg.Range(date(2026, 6, 1), date(2026, 6, 5))
     await pg_db.insert(ext_mod.CabanaWindow(cabana_code="CAB-1", during=stay))
     with sql_coverage() as cov_ex:
@@ -799,8 +799,8 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     # 3. Policy.with_check_expr live inside ScopedPool + assert_rls_coverage for Policy.using_expr.
     rls_reg = pg.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
     await pg_db.create_all(rls_reg)
-    ws1 = await pg_db.insert(Workspace(name="Savanna"))
-    ws2 = await pg_db.insert(Workspace(name="Forest"))
+    ws1 = await pg_db.insert(Workspace(slug="savanna"))
+    ws2 = await pg_db.insert(Workspace(slug="forest"))
     scoped = pg_db.as_role(APP_ROLE, local_settings={CURRENT_TENANT: ws1.workspace_id})
 
     with sql_coverage() as cov_rls:
@@ -865,7 +865,7 @@ async def test_greatest_least_and_strict_profile_live(dorm_db: TestDB) -> None:
             dormitory_id=d1.dormitory_id,
             number="S-101",
             floor=1,
-            room_category_type_id=RoomCategory.STANDARD,
+            room_category_type_id=RoomCategory.BUNK,
             max_weight_kg=2000,
             max_guests=2,
         )
@@ -933,3 +933,36 @@ async def test_greatest_least_and_strict_profile_live(dorm_db: TestDB) -> None:
     assert SqlBranchKind.ARRAY_PRED_OUTCOME in {
         b.kind for b in str_tags["strict.any"].covered_branches
     }
+
+
+async def test_prepared_query_executed_vs_unexecuted_live(dorm_db: TestDB) -> None:
+    await dorm_db.insert(
+        Guest(
+            email="prep-live@savanna.org",
+            first_name="Prep",
+            last_name="Live",
+            species_type_id=Species.SAVANNA,
+            country="PT",
+            peanut_points=25,
+        )
+    )
+    q_used = pg.prepare(lambda c: pg.select(Guest).where(Guest.country == c).tag("prep.live.used"))
+    q_dead = pg.prepare(
+        lambda pts: pg.select(Guest).where(Guest.peanut_points > pts).tag("prep.live.dead")
+    )
+    this_file = str(Path(__file__).resolve())
+    with sql_coverage(sources=(this_file,), include_unexecuted_prepared=True) as cov:
+        rows = await dorm_db.all(q_used.bind("PT"))
+        assert len(rows) == 1
+
+    report = cov.report()
+    used_entries = [q for q in report.queries if q.op_tag == "prep.live.used"]
+    dead_entries = [q for q in report.queries if q.op_tag == "prep.live.dead"]
+    # Executed PreparedQuery must NOT emit a ghost 0-exec entry despite search_path differences.
+    assert len(used_entries) == 1
+    assert used_entries[0].executions == 1
+    assert len(dead_entries) == 1
+    assert dead_entries[0].executions == 0
+    assert dead_entries[0].covered_count == 0
+    assert dead_entries[0].total_count == 2
+    del q_dead

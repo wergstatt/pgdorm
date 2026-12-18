@@ -53,6 +53,7 @@ class SqlQueryCoverage:
     probe_errors: tuple[str, ...] = ()
     probe_sql: str | None = None
     probe_timing: str | None = None
+    param_names: tuple[str, ...] | None = None
 
     @property
     def is_probeable(self) -> bool:
@@ -162,7 +163,19 @@ def _merge_query(left: SqlQueryCoverage, right: SqlQueryCoverage) -> SqlQueryCov
         probe_errors=tuple(sorted({*left.probe_errors, *right.probe_errors})),
         probe_sql=_merge_opt_str(left.probe_sql, right.probe_sql),
         probe_timing=_merge_opt_str(left.probe_timing, right.probe_timing),
+        param_names=left.param_names if left.param_names is not None else right.param_names,
     )
+
+
+def _prepared_identity_key(
+    q: SqlQueryCoverage,
+) -> tuple[tuple[str, int, str], tuple[str, ...]] | None:
+    if q.param_names is None:
+        return None
+    def_cs = next((cs for cs in q.callsites if cs.is_definition), None)
+    if def_cs is None:
+        return None
+    return ((def_cs.file, def_cs.line, def_cs.function), q.param_names)
 
 
 def _merge_queries(queries: Iterable[SqlQueryCoverage]) -> tuple[SqlQueryCoverage, ...]:
@@ -170,7 +183,21 @@ def _merge_queries(queries: Iterable[SqlQueryCoverage]) -> tuple[SqlQueryCoverag
     for q in queries:
         existing = by_hash.get(q.shape_hash)
         by_hash[q.shape_hash] = q if existing is None else _merge_query(existing, q)
-    return tuple(sorted(by_hash.values(), key=_query_sort_key))
+    executed_prepared = {
+        key
+        for q in by_hash.values()
+        if q.executions > 0 and (key := _prepared_identity_key(q)) is not None
+    }
+    filtered = [
+        q
+        for q in by_hash.values()
+        if not (
+            q.executions == 0
+            and (key := _prepared_identity_key(q)) is not None
+            and key in executed_prepared
+        )
+    ]
+    return tuple(sorted(filtered, key=_query_sort_key))
 
 
 def _resolve_base_dir(base_dir: Path | str | None, report_root: str | None) -> Path:
@@ -268,6 +295,8 @@ def _query_to_dict(q: SqlQueryCoverage) -> dict[str, object]:
         extras.append(("probe_sql", q.probe_sql))
     if q.probe_timing is not None:
         extras.append(("probe_timing", q.probe_timing))
+    if q.param_names is not None:
+        extras.append(("param_names", list(q.param_names)))
     return {
         "shape_hash": q.shape_hash,
         "sql": q.sql,
@@ -431,6 +460,9 @@ def _parse_query(item: Mapping[str, object]) -> SqlQueryCoverage:
         probe_errors=tuple(sorted(set(_require_str_tuple(item, "probe_errors")))),
         probe_sql=_require_opt_str(item, "probe_sql"),
         probe_timing=_require_opt_str(item, "probe_timing"),
+        param_names=(
+            _require_str_tuple(item, "param_names") if item.get("param_names") is not None else None
+        ),
     )
 
 

@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from types import FrameType
 from typing import Self
-from weakref import WeakKeyDictionary
+from weakref import WeakKeyDictionary, WeakSet
 
 from pgdorm._pgdorm import (
     RustBranchSpec,
@@ -28,6 +28,7 @@ from pgdorm.query import (
     extract_coverage_cols,
     extract_coverage_meta,
     extract_unprobeable_ack_reason,
+    registered_prepared_queries,
     select,
     table_not_null_cols,
     table_range_cols,
@@ -345,6 +346,7 @@ class _MutableQueryEntry:
         "hit_counts",
         "hit_mask",
         "op_tag",
+        "param_names",
         "probe_errors",
         "probe_sql",
         "probe_timing",
@@ -365,6 +367,7 @@ class _MutableQueryEntry:
         unprobeable_ack_reason: str | None = None,
         probe_sql: str | None = None,
         probe_timing: str | None = None,
+        param_names: tuple[str, ...] | None = None,
     ) -> None:
         self.shape_hash = shape_hash
         self.sql = sql
@@ -379,6 +382,7 @@ class _MutableQueryEntry:
         self.probe_errors: list[str] = []
         self.probe_sql = probe_sql
         self.probe_timing = probe_timing
+        self.param_names = param_names
 
     def apply_hits(self, hits: list[bool] | None) -> None:
         if hits is None or self.unprobeable_reason is not None:
@@ -430,6 +434,7 @@ class _MutableQueryEntry:
             probe_errors=tuple(sorted(self.probe_errors)),
             probe_sql=self.probe_sql,
             probe_timing=self.probe_timing,
+            param_names=self.param_names,
         )
 
 
@@ -443,6 +448,7 @@ class _EntryMeta:
     unprobeable_ack_reason: str | None = None
     probe_sql: str | None = None
     probe_timing: str | None = None
+    param_names: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -459,6 +465,7 @@ class _PendingProbe:
     active_role: str | None = None
     search_path: str | None = None
     non_strict_keep: frozenset[int] | None = None
+    prepared: PreparedQuery[object] | None = None
 
 
 class SqlCoverageRecorder:
@@ -468,7 +475,9 @@ class SqlCoverageRecorder:
         "_capture_probe_sql",
         "_ctx_tokens",
         "_entries",
+        "_executed_prepared",
         "_include_internal",
+        "_include_unexecuted_prepared",
         "_root",
         "_session_installed",
         "_source_roots",
@@ -484,6 +493,7 @@ class SqlCoverageRecorder:
         capture_probe_sql: bool = False,
         root: Path | str | None = None,
         strict: bool = False,
+        include_unexecuted_prepared: bool = False,
     ) -> None:
         self._source_roots = _resolve_source_roots(sources)
         self._sources = tuple(sources)
@@ -491,7 +501,9 @@ class SqlCoverageRecorder:
         self._capture_probe_sql = capture_probe_sql
         self._root = _norm_path(str(root)) if root is not None else _norm_path(str(Path.cwd()))
         self._strict = strict
+        self._include_unexecuted_prepared = include_unexecuted_prepared
         self._entries: dict[str, _MutableQueryEntry] = {}
+        self._executed_prepared: WeakSet[PreparedQuery[object]] = WeakSet()
         self._ctx_tokens: list[Token[tuple[SqlCoverageRecorder, ...]]] = []
         self._session_installed: bool = False
 
@@ -534,16 +546,70 @@ class SqlCoverageRecorder:
     def reset(self) -> None:
         """Clear all recorded query shapes and branch hit counts."""
         self._entries.clear()
+        self._executed_prepared.clear()
+
+    def _collect_unexecuted_prepared(
+        self, root_path: Path, seen_hashes: set[str]
+    ) -> list[SqlQueryCoverage]:
+        if not self._include_unexecuted_prepared:
+            return []
+        injected: list[SqlQueryCoverage] = []
+        for pq in registered_prepared_queries():
+            if pq in self._executed_prepared or pq._stmt is None or pq._def_callsite is None:
+                continue
+            raw_cs = pq._def_callsite
+            def_cs = SqlCallsite(
+                file=_norm_path(raw_cs[0]),
+                line=raw_cs[1],
+                function=raw_cs[2],
+                is_definition=True,
+            )
+            if not self._matches_callsite(def_cs):
+                continue
+            compiled = pq._template(search_path=None)
+            sh = f"{compiled.shape_hash:016x}"
+            if sh in seen_hashes:
+                continue
+            seen_hashes.add(sh)
+            not_null, range_cols = extract_coverage_cols(pq._stmt)
+            probe = compiled.inspect_coverage(
+                CoverageSchemaSpec(
+                    not_null_cols=not_null,
+                    range_cols=range_cols,
+                    strict=self._strict,
+                )
+            )
+            local_specs = [
+                b for b in sorted(probe.branches, key=lambda b: b.index) if b.rollup_key is None
+            ]
+            branches = _convert_branches(local_specs)
+            rel_cs = replace(def_cs, file=_rel_posix_path(def_cs.file, root_path))
+            injected.append(
+                SqlQueryCoverage(
+                    shape_hash=sh,
+                    sql=compiled.sql,
+                    op_tag=compiled.op_tag,
+                    callsites=(rel_cs,),
+                    branches=branches,
+                    hit_mask=0,
+                    hit_counts=(0,) * len(branches),
+                    executions=0,
+                    unprobeable_reason=probe.unprobeable_reason,
+                    unprobeable_ack_reason=extract_unprobeable_ack_reason(pq._stmt),
+                    probe_sql=probe.probe_sql if self._capture_probe_sql else None,
+                    probe_timing=probe.probe_timing if self._capture_probe_sql else None,
+                    param_names=pq.param_names,
+                )
+            )
+        return injected
 
     def report(self) -> SqlCoverageReport:
         """Snapshot an immutable `SqlCoverageReport` from recorded executions."""
         root_path = Path(self._root)
-        frozen = tuple(
-            sorted(
-                (e.freeze(root_path=root_path) for e in self._entries.values()),
-                key=_query_sort_key,
-            )
-        )
+        items = [e.freeze(root_path=root_path) for e in self._entries.values()]
+        seen_hashes = {q.shape_hash for q in items}
+        items.extend(self._collect_unexecuted_prepared(root_path, seen_hashes))
+        frozen = tuple(sorted(items, key=_query_sort_key))
         return SqlCoverageReport(queries=frozen, root=self._root if frozen else None)
 
     def _matches_callsite(self, cs: SqlCallsite) -> bool:
@@ -583,8 +649,11 @@ class SqlCoverageRecorder:
                 unprobeable_ack_reason=meta.unprobeable_ack_reason,
                 probe_sql=meta.probe_sql,
                 probe_timing=meta.probe_timing,
+                param_names=meta.param_names,
             )
             self._entries[meta.shape_hash] = entry
+        elif entry.param_names is None and meta.param_names is not None:
+            entry.param_names = meta.param_names
         entry.record(
             op_tag=meta.op_tag,
             callsites=callsites,
@@ -638,6 +707,9 @@ class SqlCoverageRecorder:
         hits: list[bool] | None,
         probe_error: str | None,
     ) -> None:
+        if pending.prepared is not None:
+            self._executed_prepared.add(pending.prepared)
+        param_names = pending.prepared.param_names if pending.prepared is not None else None
         raw_branches = sorted(pending.probe.branches, key=lambda b: b.index)
         if not self._strict and pending.non_strict_keep is not None:
             keep = pending.non_strict_keep
@@ -665,6 +737,7 @@ class SqlCoverageRecorder:
                     unprobeable_ack_reason=pending.unprobeable_ack_reason,
                     probe_sql=probe_sql,
                     probe_timing=probe_timing,
+                    param_names=param_names,
                 ),
                 callsites=callsites,
                 hits=proj_hits,
@@ -693,6 +766,7 @@ class SqlCoverageRecorder:
                 unprobeable_ack_reason=pending.unprobeable_ack_reason,
                 probe_sql=probe_sql,
                 probe_timing=probe_timing,
+                param_names=param_names,
             ),
             callsites=callsites,
             hits=local_hits,
@@ -756,6 +830,8 @@ def prepare_query_probe(
         non_strict_keep = frozenset(
             b.index for b in probe.branches if (b.kind, b.outcome, b.sql_fragment) in base_keys
         )
+    raw_prep: object = getattr(stmt, "_prepared", None)
+    prepared = raw_prep if isinstance(raw_prep, PreparedQuery) else None
     pending = _PendingProbe(
         shape_hash=f"{compiled.shape_hash:016x}",
         sql=compiled.sql,
@@ -769,6 +845,7 @@ def prepare_query_probe(
         active_role=active_role,
         search_path=search_path,
         non_strict_keep=non_strict_keep,
+        prepared=prepared,
     )
     return probed_q, pending
 

@@ -101,6 +101,7 @@ from pgdorm.query._prepare import (
     ReadBoundQuery,
     ReadPreparedQuery,
     prepare,
+    registered_prepared_queries,
 )
 from pgdorm.query._select import (
     AllTableCols,
@@ -238,6 +239,7 @@ __all__ = [
     "quote_ident",
     "rank",
     "recursive_cte",
+    "registered_prepared_queries",
     "rollup",
     "row_number",
     "select",
