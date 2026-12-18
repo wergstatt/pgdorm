@@ -254,3 +254,43 @@ async def test_create_partition_if_not_exists_live(dorm_db: TestDB) -> None:
             DoorEvent, name=part_name, bounds=bounds, if_not_exists=False
         )
     assert exc_info.value.sqlstate == "42P07"
+
+
+async def test_merge_returning_qualified_overlapping_expressions_live(dorm_db: TestDB) -> None:
+    await dorm_db.insert(Guest(email="overlap@dorm.test", first_name="Old", last_name="Tusk"))
+    feeds = [
+        StageGuestFeed(
+            email="overlap@dorm.test",
+            first_name="New",
+            last_name="Tusk",
+            species_type_id=Species.SAVANNA,
+        ),
+        StageGuestFeed(
+            email="fresh@dorm.test",
+            first_name="Fresh",
+            last_name="Trunk",
+            species_type_id=Species.FOREST,
+        ),
+    ]
+    stmt = (
+        pg.merge(Guest)
+        .using_rows(feeds)
+        .on(Guest.email)
+        .when_matched_update(first_name=StageGuestFeed.first_name)
+        .when_not_matched_insert(
+            email=StageGuestFeed.email,
+            first_name=StageGuestFeed.first_name,
+            last_name=StageGuestFeed.last_name,
+        )
+        .returning(
+            pg.merge_action(),
+            pg.func(
+                "concat", Guest.first_name, pg.lit("/"), StageGuestFeed.first_name, returns=str
+            ).alias("name_pair"),
+            pg.func("upper", Guest.email, returns=str).alias("upper_email"),
+        )
+    )
+    rows = await dorm_db.all(stmt)
+    by_email = {upper_email: (action, pair) for action, pair, upper_email in rows}
+    assert by_email["OVERLAP@DORM.TEST"] == ("UPDATE", "New/New")
+    assert by_email["FRESH@DORM.TEST"] == ("INSERT", "Fresh/Fresh")
