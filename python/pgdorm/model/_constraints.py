@@ -143,6 +143,7 @@ class Index:
     unique: bool = False
     nulls: UniqueNulls | None = None
     where_sql: str | None = None
+    where_cols: tuple[str, ...] = ()
     using: IndexMethod | IndexAccessMethod = IndexMethod.BTREE
     opclass: str | None = None
     storage_params: tuple[tuple[str, str], ...] = ()
@@ -160,8 +161,8 @@ class Index:
     ) -> None:
         _require_opt_enum(nulls, UniqueNulls, param="nulls")
         validated_using = _validate_index_using(using)
-        where_sql = (
-            coerce_bool_predicate(where, context="pg.Index(..., where=...)")._rust.to_ddl_sql()
+        coerced_where = (
+            coerce_bool_predicate(where, context="pg.Index(..., where=...)")
             if where is not None
             else None
         )
@@ -170,7 +171,10 @@ class Index:
             col_refs=(first, *rest),
             unique=unique,
             nulls=nulls,
-            where_sql=where_sql,
+            where_sql=coerced_where._rust.to_ddl_sql() if coerced_where is not None else None,
+            where_cols=(
+                tuple(coerced_where._rust.referenced_columns()) if coerced_where is not None else ()
+            ),
             using=validated_using,
             opclass=validate_qual_ident("opclass", opclass) if opclass is not None else None,
             storage_params=_normalize_storage_params(with_),
@@ -369,6 +373,7 @@ class Exclude:
     elements: tuple[tuple[ColRefArg, str], ...]
     using: IndexMethod | IndexAccessMethod = IndexMethod.GIST
     where_sql: str | None = None
+    where_cols: tuple[str, ...] = ()
     op_extensions: tuple[Extension, ...] = ()
 
     def __init__(
@@ -389,8 +394,8 @@ class Exclude:
             parsed.append((col_ref, op_sym))
             if ext is not None and ext not in op_exts:
                 op_exts.append(ext)
-        where_sql = (
-            coerce_bool_predicate(where, context="pg.Exclude(..., where=...)")._rust.to_ddl_sql()
+        coerced_where = (
+            coerce_bool_predicate(where, context="pg.Exclude(..., where=...)")
             if where is not None
             else None
         )
@@ -398,7 +403,10 @@ class Exclude:
             self,
             elements=tuple(parsed),
             using=validated_using,
-            where_sql=where_sql,
+            where_sql=coerced_where._rust.to_ddl_sql() if coerced_where is not None else None,
+            where_cols=(
+                tuple(coerced_where._rust.referenced_columns()) if coerced_where is not None else ()
+            ),
             op_extensions=tuple(op_exts),
         )
 

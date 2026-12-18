@@ -1707,3 +1707,85 @@ def test_generated_type_table_skips_auto_fk_and_rejects_virtual_constraints() ->
             @classmethod
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
                 return (pg.Exclude((cls.k, "=")),)
+
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+
+        class VirtualPartialIndexPredTable(pg.Table, schema="app"):
+            virtual_partial_index_pred_table_id: pg.Col[int] = pg.pk()
+            a: pg.Col[int] = pg.col()
+            v: pg.Col[int] = pg.generated()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.v, cls.a + 1),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Index(cls.a, where=cls.v > 0),)
+
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+
+        class VirtualPartialIndexBareBoolTable(pg.Table, schema="app"):
+            virtual_partial_index_bare_bool_table_id: pg.Col[int] = pg.pk()
+            a: pg.Col[int] = pg.col()
+            is_active: pg.Col[bool] = pg.generated()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.is_active, cls.a > 0),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Index(cls.a, where=cls.is_active),)
+
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+
+        class VirtualPartialIndexCompoundTable(pg.Table, schema="app"):
+            virtual_partial_index_compound_table_id: pg.Col[int] = pg.pk()
+            a: pg.Col[int] = pg.col()
+            v: pg.Col[int] = pg.generated()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.v, cls.a * 2),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Index(cls.a, where=(cls.a > 0) & (cls.v < 100)),)
+
+    with pytest.raises(pg.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+
+        class VirtualPartialExcludeTable(pg.Table, schema="app"):
+            virtual_partial_exclude_table_id: pg.Col[int] = pg.pk()
+            a: pg.Col[int] = pg.col()
+            is_active: pg.Col[bool] = pg.generated()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.is_active, cls.a > 0),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Exclude((cls.a, "="), where=cls.is_active),)
+
+    # Positive case: STORED generated columns are allowed inside partial Index and Exclude `where=`.
+    class StoredPartialPredTable(pg.Table, schema="app"):
+        stored_partial_pred_table_id: pg.Col[int] = pg.pk()
+        a: pg.Col[int] = pg.col()
+        is_active: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.is_active, cls.a > 0),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Index(cls.a, where=cls.is_active),
+                pg.Exclude((cls.a, "="), where=cls.is_active),
+            )
+
+    assert len(StoredPartialPredTable.__pg_resolved_indexes__) == 1
+    assert StoredPartialPredTable.__pg_resolved_indexes__[0].where_sql == "is_active"
+    assert len(StoredPartialPredTable.__pg_resolved_excludes__) == 1
+    assert StoredPartialPredTable.__pg_resolved_excludes__[0].where_sql == "is_active"
