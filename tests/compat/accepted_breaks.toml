@@ -6,5 +6,7 @@
 [api]
 
 [examples]
-"mig_blueprints_and_sync.py" = "MigrationLedgerEntry.migration_id renamed to migration_record_id alongside _pgdorm.migration_record ledger table rename."
-"mig_internship.py" = "MigrationLedgerEntry.migration_id renamed to migration_record_id alongside _pgdorm.migration_record ledger table rename."
+"cookbook_probing_complex_and_migration_sql.py" = "Expanded MERGE and pg_description introspection SQL coverage branch extraction changes printed query and branch counts."
+"mig_cli_and_ci_gates.py" = "Declarative COMMENT ON TABLE/COLUMN diffing adds two SetComment steps for desk.guest and desk.guest.email."
+"mig_internship.py" = "Declarative COMMENT ON TABLE/COLUMN diffing adds two SetComment steps for desk.guest and desk.guest.email."
+"mig_locks_pgbouncer_recovery.py" = "AfterNotNull.Guest omits schema.Guest comments, so declarative COMMENT ON diffing emits two SetComment ops alongside recovery ops."
