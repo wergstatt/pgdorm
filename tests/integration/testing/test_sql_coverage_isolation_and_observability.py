@@ -20,6 +20,7 @@ from tests.test_support.dorm import (
     RoomCategory,
     Species,
     StageGuestFeed,
+    StageRegionDepth,
 )
 from tests.test_support.factories import create_dorm_schema
 from tests.test_support.pg_catalog import PgDatabase
@@ -1222,3 +1223,62 @@ async def test_transaction_pool_mode_stale_plan_0a000_recovery_under_sql_coverag
         assert cov.report().probe_error_queries == ()
     finally:
         await pool.close()
+
+
+async def test_iterate_keyed_and_try_advisory_xact_lock_attribution(pg_db: TestDB) -> None:
+    await pg_db.create_all(Region)
+    root = await pg_db.one(
+        pg.insert(Region).values(Region(code="R-ROOT", name="Root")).returning(Region)
+    )
+    await pg_db.one(
+        pg.insert(Region)
+        .values(Region(code="R-CHILD", name="Child", parent_region_id=root.region_id))
+        .returning(Region)
+    )
+
+    def make_step(state: type[StageRegionDepth]) -> pgt.InsertFromSelect[StageRegionDepth]:
+        return (
+            pg.insert(state)
+            .from_select(
+                pg.select(state)
+                .join(Region, on=Region.parent_region_id == state.region_id)
+                .columns(Region.region_id, state.depth + pg.lit(1))
+            )
+            .on_conflict_do_update(
+                state.region_id,
+                depth=pg.excluded(state.depth),
+                where=pg.excluded(state.depth) < state.depth,
+            )
+            .tag("keyed.step")
+        )
+
+    seed_stmt = (
+        pg.select(Region)
+        .where(Region.parent_region_id.is_null())
+        .columns(Region.region_id, pg.lit(0))
+        .tag("keyed.seed")
+    )
+
+    with sql_coverage() as cov:
+        async with pg_db.transaction() as tx:
+            locked = await tx.try_advisory_xact_lock(("cov-lock", 1))
+            assert locked is True
+
+            res1 = await tx.iterate_keyed(StageRegionDepth, seed=seed_stmt, step=make_step)
+            assert res1.row_count == 2
+            # Re-seeding triggers internal reset_stmt which must stay hidden from user callsites.
+            res2 = await tx.iterate_keyed(StageRegionDepth, seed=seed_stmt, step=make_step)
+            assert res2.row_count == 2
+
+    report = cov.report()
+    assert report.probe_error_queries == ()
+    assert report.unprobeable_queries == ()
+    tags = {q.op_tag for q in report.queries}
+    assert tags == {"keyed.seed", "keyed.step"}
+    for q in report.queries:
+        assert q.callsites
+        assert all("_keyed.py" not in cs.file for cs in q.callsites)
+        assert all(
+            cs.function == "test_iterate_keyed_and_try_advisory_xact_lock_attribution"
+            for cs in q.callsites
+        )

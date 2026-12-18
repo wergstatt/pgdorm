@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from pgdorm._pgdorm import RustTx
 from pgdorm.enums import PoolMode
 from pgdorm.model import QueryBuildError, Table
-from pgdorm.query import KeyedFixpointPlan, count, select
+from pgdorm.query import KeyedFixpointPlan, compile_statement, count, select
 from pgdorm.runtime._pipeline import Pipeline
 
 
@@ -30,7 +30,7 @@ async def _run_keyed_init[T: Table](
     for ddl_q in plan.ddl:
         init_pipe._add_compiled(ddl_q)
     if plan.reset_stmt is not None:
-        init_pipe.add(plan.reset_stmt)
+        init_pipe._add_compiled(compile_statement(plan.reset_stmt, search_path=search_path))
     if plan.seed_stmt is not None:
         init_pipe.add(plan.seed_stmt)
     await init_pipe.flush()
@@ -41,12 +41,12 @@ async def _count_state_rows[T: Table](
     state_table: type[T],
     *,
     search_path: str | None,
-    pool_mode: PoolMode,
 ) -> int:
-    cnt_pipe = Pipeline(rust_tx, search_path=search_path, pool_mode=pool_mode)
-    h_cnt = cnt_pipe.scalar(select(state_table).columns(count()))
-    await cnt_pipe.flush()
-    return h_cnt.one()
+    compiled = compile_statement(select(state_table).columns(count()), search_path=search_path)
+    rows, _ = await rust_tx.execute_compiled(compiled)
+    row = rows[0]
+    assert isinstance(row, tuple) and isinstance(row[0], int)
+    return row[0]
 
 
 async def execute_keyed_fixpoint[T: Table](
@@ -77,7 +77,6 @@ async def execute_keyed_fixpoint[T: Table](
                 rust_tx,
                 plan.state_table,
                 search_path=search_path,
-                pool_mode=pool_mode,
             )
             return KeyedFixpointResult(
                 table=plan.state_table,

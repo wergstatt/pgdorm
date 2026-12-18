@@ -243,8 +243,11 @@ class Transaction(_WriteExecutor, ReadTransaction):
 
     async def try_advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> bool:
         """Try to acquire a transaction-scoped PostgreSQL advisory lock without blocking."""
-        (locked,) = await self.one(build_try_advisory_xact_lock_query(key, shared=shared))
-        return bool(locked)
+        compiled = self._compile(build_try_advisory_xact_lock_query(key, shared=shared))
+        rows, _ = await self._rust.execute_compiled(compiled)
+        row = rows[0]
+        assert isinstance(row, tuple)
+        return bool(row[0])
 
     async def lock(
         self,

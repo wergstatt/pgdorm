@@ -64,6 +64,7 @@ _PLUMBING_FILES = frozenset(
                 "_sql_cov.py",
                 "_sql_cov_report.py",
                 "_executors.py",
+                "_keyed.py",
                 "_pool.py",
                 "_read_pool.py",
                 "_tx.py",

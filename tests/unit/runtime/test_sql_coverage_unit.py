@@ -89,9 +89,16 @@ def test_sql_branch_kind_and_typing_exports() -> None:
         "dml_match",
         "on_conflict_outcome",
         "merge_arm",
+        "include_children",
+        "seek_cursor",
+        "optimistic_lock",
+        "greatest_least_arg",
+        "limit_offset",
+        "distinct_outcome",
+        "array_pred_outcome",
     }
     assert {m.value for m in SqlBranchKind} == expected
-    assert len(SqlBranchKind) == 17
+    assert len(SqlBranchKind) == 24
     assert TypingSqlBranchKind is SqlBranchKind
     assert TypingSqlCallsite is SqlCallsite
     assert TypingSqlBranch is SqlBranch
@@ -1486,7 +1493,10 @@ def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None
 def test_inspect_coverage_flags_nested_unprobeable_constructs() -> None:
     q_skip = pg.select(Guest).where(Guest.guest_id == 1).for_update(skip_locked=True)
     nested_unprobeable = [
-        (pg.union_all(q_skip, pg.select(Guest)), "skip_locked"),
+        (
+            pg.union_all(pg.select(Guest).where(pg.func("random") > 0.5), pg.select(Guest)),
+            "volatile_function:random",
+        ),
         (pg.select(Booking).where(pg.exists(q_skip)), "skip_locked"),
         (
             pg.with_(
