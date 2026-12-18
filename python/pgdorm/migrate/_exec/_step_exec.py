@@ -238,6 +238,7 @@ async def _run_tx_group(
 
     for attempt in range(1, attempts + 1):  # pragma: no branch - returns or raises in loop
         t0 = time.monotonic()
+        failed_step_ref = [group[0]]
         try:
             async with pool.transaction(
                 local_settings={
@@ -248,11 +249,12 @@ async def _run_tx_group(
             ) as tx:
                 await run_steps_committed(
                     tx,
-                    [step for _, step in group],
+                    group,
                     target_schema=target_schema,
                     lock_schemas=lock_schemas,
                     ledger=group_ledger_rows(migration_record_id, group),
                     pre_commit=pre_commit,
+                    failed_step_ref=failed_step_ref,
                 )
         except BaseException as exc:
             is_lock = (
@@ -261,7 +263,7 @@ async def _run_tx_group(
             if is_lock and attempt < attempts:
                 await asyncio.sleep(lock_policy.lock_retry_delay * attempt)
                 continue
-            failed_idx, failed_step = group[0]
+            failed_idx, failed_step = failed_step_ref[0]
             await _record_step_failure(
                 pool,
                 migration_record_id,

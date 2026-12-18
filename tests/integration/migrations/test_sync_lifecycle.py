@@ -370,6 +370,7 @@ async def test_a_failing_group_commits_none_of_its_ledger_rows(pg_db: TestDB) ->
     assert failed.migration_status_type_id is pgm.MigrationStatus.FAILED
     steps = await pgm.migration_steps(pg_db, migration_record_id=failed.migration_record_id)
     assert [s.migration_status_type_id for s in steps] == [pgm.MigrationStatus.FAILED]
+    assert [s.step_index for s in steps] == [1]
     events = await pgm.migration_events(pg_db, migration_record_id=failed.migration_record_id)
     assert [e.migration_event_type_id for e in events] == [
         pgm.MigrationEventType.START,
