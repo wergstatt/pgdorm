@@ -35,6 +35,8 @@ pub struct PyBranchSpec {
     pub outcome: String,
     pub sql_fragment: String,
     pub description: String,
+    pub origin: Option<String>,
+    pub rollup_key: Option<String>,
 }
 
 impl From<&SqlBranchSpec> for PyBranchSpec {
@@ -47,6 +49,8 @@ impl From<&SqlBranchSpec> for PyBranchSpec {
             outcome: spec.outcome.clone(),
             sql_fragment: spec.sql_fragment.clone(),
             description: spec.description.clone(),
+            origin: spec.origin.clone(),
+            rollup_key: spec.rollup_key.clone(),
         }
     }
 }

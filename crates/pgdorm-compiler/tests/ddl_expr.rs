@@ -661,6 +661,7 @@ fn collects_policy_subquery_metadata_for_correlated_joined_and_nested_queries() 
         }),
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     }];
     joined.filter = Some(Expr::Binary {
         left: Box::new(Expr::Binary {
@@ -776,6 +777,7 @@ fn collects_policy_subquery_metadata_for_correlated_joined_and_nested_queries() 
             tag: None,
         })))),
         unnest: None,
+        origin: None,
     });
     uncorr.joins.push(JoinClause {
         kind: JoinKind::Cross,
@@ -791,6 +793,7 @@ fn collects_policy_subquery_metadata_for_correlated_joined_and_nested_queries() 
             column_types: vec![PgType::Int4],
             column_arrays: vec![vec![Value::Int4(1)]],
         }),
+        origin: None,
     });
 
     let uncorr_subs = collect_policy_subqueries(&Expr::Case {
@@ -832,6 +835,7 @@ fn collects_policy_subquery_metadata_for_correlated_joined_and_nested_queries() 
         extra_filter: None,
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     let win_func = Expr::Func(Box::new(FuncExpr {
         name: FuncName::parse("count").unwrap(),

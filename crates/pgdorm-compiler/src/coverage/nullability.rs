@@ -240,7 +240,8 @@ impl<'a> NullabilityEnv<'a> {
     }
 
     pub fn is_group_by_expr(&self, expr: &Expr) -> bool {
-        self.group_by_exprs.contains(expr)
+        let peeled = expr.peel();
+        self.group_by_exprs.iter().any(|ge| ge.peel() == peeled)
     }
 
     pub fn is_column_nullable(&self, table: Option<&str>, name: &str) -> bool {
@@ -312,8 +313,9 @@ impl<'a> NullabilityEnv<'a> {
 
 fn collect_non_col_exprs(exprs: &[Expr], out: &mut Vec<Expr>) {
     for e in exprs {
-        if !matches!(e, Expr::Column { .. }) && !out.contains(e) {
-            out.push(e.clone());
+        let peeled = e.peel();
+        if !matches!(peeled, Expr::Column { .. }) && !out.iter().any(|p| p.peel() == peeled) {
+            out.push(peeled.clone());
         }
     }
 }
@@ -354,7 +356,7 @@ fn collect_col_keys(
     out: &mut HashSet<(Option<String>, String)>,
 ) {
     for e in exprs {
-        if let Expr::Column { table, name } = e {
+        if let Expr::Column { table, name } = e.peel() {
             let norm_table = table.as_deref().or(default_rel).map(str::to_owned);
             out.insert((norm_table, name.clone()));
         }
@@ -429,7 +431,8 @@ pub fn expr_can_be_null(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
         | Expr::Not(expr)
         | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
-        | Expr::Extract { source: expr, .. } => expr_can_be_null(expr, env),
+        | Expr::Extract { source: expr, .. }
+        | Expr::Annotated { expr, .. } => expr_can_be_null(expr, env),
 
         Expr::Tuple(items) => items.iter().any(|e| expr_can_be_null(e, env)),
 
@@ -482,7 +485,7 @@ fn is_range_pg_type(pg_type: &pgdorm_ir::PgType) -> bool {
 }
 
 fn is_range_expr(expr: &Expr, env: &NullabilityEnv<'_>) -> bool {
-    match expr {
+    match expr.peel() {
         Expr::Column { table, name } => env.is_column_range(table.as_deref(), name),
         Expr::Excluded(name) => env.is_column_range(None, name),
         Expr::Cast { pg_type, .. }

@@ -97,7 +97,8 @@ impl Collector {
             | Expr::IsNotNull(e)
             | Expr::Not(e)
             | Expr::Cast { expr: e, .. }
-            | Expr::Extract { source: e, .. } => self.expr(e),
+            | Expr::Extract { source: e, .. }
+            | Expr::Annotated { expr: e, .. } => self.expr(e),
             Expr::InList { expr, list, .. } => self.all(std::iter::once(expr.as_ref()).chain(list)),
             Expr::Between {
                 expr, low, high, ..

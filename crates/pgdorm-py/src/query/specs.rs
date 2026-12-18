@@ -177,6 +177,8 @@ pub(super) struct PyUpdateSpec<'py> {
     pub(super) filter: Option<PyExpr>,
     pub(super) returning: Option<Vec<PyReturningSpec>>,
     pub(super) tag: Option<String>,
+    #[pyo3(default)]
+    pub(super) origin: Option<String>,
 }
 
 #[derive(FromPyObject)]

@@ -84,7 +84,7 @@ pub(super) fn write_select_projection<'a>(
 }
 
 fn write_group_expr(w: &mut SqlWriter, expr: &Expr, qualify: bool, cache: &[(&Expr, String)]) {
-    if let Some((_, rendered)) = cache.iter().find(|(se, _)| *se == expr) {
+    if let Some((_, rendered)) = cache.iter().find(|(se, _)| se.peel() == expr.peel()) {
         w.push_str(rendered);
     } else {
         w.write_expr(expr, 0, qualify);

@@ -117,6 +117,7 @@ fn golden_update_and_delete_returning() {
             ReturningItem::New("peanut_points".into()),
         ],
         tag: None,
+        origin: None,
     };
     let c_upd = compile_update(&upd);
     assert_eq!(

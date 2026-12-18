@@ -155,6 +155,7 @@ fn referenced_functions_walks_window_filter_and_subqueries() {
         extra_filter: Some(call("fn_extra", vec![])),
         lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(lat)))),
         unnest: None,
+        origin: None,
     });
 
     let win_func = Expr::Func(Box::new(FuncExpr {

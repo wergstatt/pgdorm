@@ -57,6 +57,7 @@ fn golden_select_joins_predicates_and_row_locks() {
         extra_filter: None,
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     stmt.joins.push(JoinClause {
         kind: JoinKind::Left,
@@ -72,6 +73,7 @@ fn golden_select_joins_predicates_and_row_locks() {
         extra_filter: Some(Expr::IsNotNull(Box::new(col(Some("parent"), "code")))),
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     stmt.filter = Some(Expr::Binary {
         left: Box::new(Expr::EqAny {

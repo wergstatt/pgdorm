@@ -315,6 +315,7 @@ fn join_extra_filter_qualify_dedup_merge_array_and_with_merge_and_lateral() {
             }),
             lateral_subquery: None,
             unnest: None,
+            origin: None,
         },
         JoinClause {
             kind: JoinKind::Left,
@@ -344,6 +345,7 @@ fn join_extra_filter_qualify_dedup_merge_array_and_with_merge_and_lateral() {
             }),
             lateral_subquery: None,
             unnest: None,
+            origin: None,
         },
     ];
     let sql = compile_select(&s).sql;

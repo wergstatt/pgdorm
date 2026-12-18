@@ -111,7 +111,8 @@ def _resolve_include_direct(
         return on, None
     spec = _resolve_include_hop1(source, joins, child_table)
     assert isinstance(spec.predicate, OnJoin)
-    return pairs_expr(spec.predicate.pairs), spec.lint_warning
+    corr = pairs_expr(spec.predicate.pairs)
+    return Expr[bool](corr._rust.with_origin("semi_join_correlation")), spec.lint_warning
 
 
 def _resolve_include_through(
@@ -140,10 +141,11 @@ def _resolve_include_through(
         require_using=False,
         prefer_using=True,
     )
+    corr = pairs_expr(hop1.predicate.pairs)
     return (
         TableSource(table=bridge_base, alias=bridge_alias),
         hop2,
-        pairs_expr(hop1.predicate.pairs),
+        Expr[bool](corr._rust.with_origin("semi_join_correlation")),
         hop1.lint_warning or hop2.lint_warning,
     )
 

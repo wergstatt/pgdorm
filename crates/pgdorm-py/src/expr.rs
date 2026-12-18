@@ -2,8 +2,8 @@
 
 use pgdorm_compiler::{
     collect_policy_subqueries, compile_ddl_expr, compile_policy_expr, referenced_columns,
-    referenced_functions, BinOp, CompileError, Expr, ExtractField, FrameBound, FrameUnits,
-    FuncExpr, FuncName, OrderBy, SelectStmt, WindowFrame, WindowSpec,
+    referenced_functions, BinOp, CompileError, Expr, ExprOrigin, ExtractField, FrameBound,
+    FrameUnits, FuncExpr, FuncName, OrderBy, SelectStmt, TableFilterKind, WindowFrame, WindowSpec,
 };
 use pgdorm_ir::{PgNumeric, PgType, Value};
 use pyo3::exceptions::PyValueError;
@@ -378,6 +378,37 @@ impl PyExpr {
 
     fn contains_window(&self) -> bool {
         pgdorm_compiler::coverage::extract::expr_contains_window(&self.inner)
+    }
+
+    #[pyo3(signature = (kind, target=None))]
+    fn with_origin(&self, kind: &str, target: Option<String>) -> PyResult<Self> {
+        let origin = match kind {
+            "default_filter" | "sti_discriminator" => {
+                let table_key = target.ok_or_else(|| {
+                    PyValueError::new_err(format!("origin {kind:?} requires a target table_key"))
+                })?;
+                let filter_kind = TableFilterKind::from_key(kind).ok_or_else(|| {
+                    PyValueError::new_err(format!("unknown table filter kind: {kind}"))
+                })?;
+                ExprOrigin::TableFilter {
+                    table_key,
+                    kind: filter_kind,
+                }
+            }
+            "seek_cursor" => ExprOrigin::SeekCursor,
+            "semi_join_correlation" => ExprOrigin::SemiJoinCorrelation,
+            "optimistic_lock" => ExprOrigin::OptimisticLock,
+            "shortcut_pk_match" => ExprOrigin::ShortcutPkMatch,
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown expression origin: {other}"
+                )))
+            }
+        };
+        Ok(Self::wrap(Expr::Annotated {
+            expr: Box::new(self.inner.clone()),
+            origin,
+        }))
     }
 }
 

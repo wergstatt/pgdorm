@@ -109,7 +109,20 @@ type _SqlBranchKind = Literal[
     "dml_match",
     "on_conflict_outcome",
     "merge_arm",
+    "include_children",
+    "seek_cursor",
+    "optimistic_lock",
 ]
+type _ExprOriginKind = Literal[
+    "default_filter",
+    "sti_discriminator",
+    "seek_cursor",
+    "semi_join_correlation",
+    "optimistic_lock",
+    "shortcut_pk_match",
+]
+type _JoinOriginKind = Literal["include", "asof_join", "knn_join"]
+type _DmlOriginKind = Literal["shortcut_update_by_pk", "optimistic_lock_update"]
 type _BuiltinKind = Literal["scalar", "aggregate", "window", "set_returning"]
 type _BuiltinVolatility = Literal["immutable", "mixed_immutable_stable", "stable"]
 type _BuiltinNullability = Literal[
@@ -611,6 +624,7 @@ class RustExpr:
     def referenced_columns(self) -> list[_PgIdent]: ...
     def contains_aggregate(self) -> bool: ...
     def contains_window(self) -> bool: ...
+    def with_origin(self, kind: _ExprOriginKind, target: _FreeText | None = None) -> RustExpr: ...
 
 class _DdlColSpecProto(Protocol):
     @property
@@ -1204,6 +1218,8 @@ class _JoinCompileSpecProto(Protocol):
     def lateral_subquery(self) -> RustCompiledQuery | None: ...
     @property
     def unnest(self) -> _UnnestCompileSpecProto | None: ...
+    @property
+    def origin(self) -> _JoinOriginKind | None: ...
 
 class _SelectCompileSpecProto(Protocol):
     @property
@@ -1308,6 +1324,8 @@ class _UpdateCompileSpecProto(Protocol):
     def returning(self) -> Sequence[_ReturningSpecProto] | None: ...
     @property
     def tag(self) -> _OpTag | None: ...
+    @property
+    def origin(self) -> _DmlOriginKind | None: ...
 
 class _MergeCompileSpecProto(Protocol):
     @property
@@ -1350,6 +1368,10 @@ class RustBranchSpec:
     def sql_fragment(self) -> _SqlFragment: ...
     @property
     def description(self) -> _FreeText: ...
+    @property
+    def origin(self) -> _FreeText | None: ...
+    @property
+    def rollup_key(self) -> _FreeText | None: ...
 
 class RustCoverageProbe:
     @property

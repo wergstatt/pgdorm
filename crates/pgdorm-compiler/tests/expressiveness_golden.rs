@@ -82,6 +82,7 @@ fn golden_multi_table_update_and_delete() {
         }),
         returning: vec![ReturningItem::Column("job_id".into())],
         tag: None,
+        origin: None,
     };
     assert_eq!(
         compile_update(&upd).sql,
@@ -199,6 +200,7 @@ fn golden_lateral_and_general_joins() {
         extra_filter: None,
         lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(lat)))),
         unnest: None,
+        origin: None,
     });
     stmt.joins.push(JoinClause {
         kind: JoinKind::Cross,
@@ -209,6 +211,7 @@ fn golden_lateral_and_general_joins() {
         extra_filter: None,
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     stmt.joins.push(JoinClause {
         kind: JoinKind::Full,
@@ -223,6 +226,7 @@ fn golden_lateral_and_general_joins() {
         extra_filter: None,
         lateral_subquery: None,
         unnest: None,
+        origin: None,
     });
     stmt.filter = Some(Expr::Binary {
         left: Box::new(col(Some("customer"), "active")),
@@ -272,6 +276,7 @@ fn golden_lateral_preserves_outer_table_qualification_in_single_table_subquery()
         extra_filter: None,
         lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(lat)))),
         unnest: None,
+        origin: None,
     });
 
     let q = compile_select(&stmt);

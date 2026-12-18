@@ -1,5 +1,5 @@
 from dataclasses import dataclass, replace
-from typing import assert_never, overload
+from typing import Literal, assert_never, overload
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr
 from pgdorm.enums import JoinKind, SetOpKind
@@ -192,19 +192,40 @@ def and_filter(base: Expr[bool] | None, extra: Expr[bool] | None) -> Expr[bool] 
     return and_(base, extra)
 
 
+def _tag_expr(
+    expr: Expr[bool],
+    kind: Literal["default_filter", "sti_discriminator"],
+    target: str,
+) -> Expr[bool]:
+    if isinstance(expr, _SubqueryCarrierExpr):
+        prev_recompile = expr._recompile
+        return _SubqueryCarrierExpr(
+            expr._rust.with_origin(kind, target),
+            subqueries=expr._subqueries,
+            recompile=lambda sp: prev_recompile(sp).with_origin(kind, target),
+            pg_type=expr._pg_type,
+            alias=expr._alias,
+            func=expr._func,
+        )
+    return Expr[bool](expr._rust.with_origin(kind, target), pg_type=expr._pg_type)
+
+
 def relation_filter(
     tbl: AnyTable, *, qualifier: str | None = None, include_user_filters: bool = True
 ) -> Expr[bool] | None:
     combined: Expr[bool] | None = None
+    table_key = f"{tbl.__pg_schema__}.{tbl.__pg_table__}" if tbl.__pg_schema__ else tbl.__pg_table__
     if isinstance(sti_info := tbl.__pg_inheritance__, StiVariantInfo):
         col = tbl.__pg_columns__[sti_info.discriminator_col]
-        combined = (col._with_alias(qualifier) if qualifier is not None else col)._eq_raw(
+        sti_expr = (col._with_alias(qualifier) if qualifier is not None else col)._eq_raw(
             sti_info.variant
         )
+        combined = _tag_expr(sti_expr, "sti_discriminator", table_key)
     if include_user_filters and tbl.__pg_filters__:
         target: AnyTable = tbl.alias(qualifier) if qualifier is not None else tbl
         for fn in tbl.__pg_filters__:
-            combined = and_filter(combined, fn(target))
+            if (flt := fn(target)) is not None:
+                combined = and_filter(combined, _tag_expr(flt, "default_filter", table_key))
     return combined
 
 
@@ -311,7 +332,14 @@ def _compile_join_spec(
             compiled_lat = _compile_lateral_subquery(
                 sub, search_path=search_path, unfiltered_reason=unfiltered_reason
             )
-            spec = JoinCompileSpec(kind=j.kind, alias=lat_alias, lateral_subquery=compiled_lat)
+            join_origin: Literal["asof_join", "knn_join"] | None = (
+                "asof_join"
+                if isinstance(sub, AsofLateralSpec)
+                else ("knn_join" if isinstance(sub, NearestLateralSpec) else None)
+            )
+            spec = JoinCompileSpec(
+                kind=j.kind, alias=lat_alias, lateral_subquery=compiled_lat, origin=join_origin
+            )
         case UnnestSource() as u:
             spec = JoinCompileSpec(kind=j.kind, alias=u.alias, unnest=u._to_compile_spec())
         case _:
@@ -399,7 +427,9 @@ def _compile_include_join(
             ],
             compile_select(outer_agg, search_path=search_path),
         )
-    return JoinCompileSpec(kind=JoinKind.CROSS, alias=inc.lat_alias, lateral_subquery=compiled_lat)
+    return JoinCompileSpec(
+        kind=JoinKind.CROSS, alias=inc.lat_alias, lateral_subquery=compiled_lat, origin="include"
+    )
 
 
 def _apply_semi_joins(

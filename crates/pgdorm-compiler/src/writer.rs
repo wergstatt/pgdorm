@@ -157,8 +157,11 @@ impl SqlWriter {
         let mut cache: Vec<(Expr, Option<String>)> = Vec::new();
         for gb in group_by {
             let mut push = |e: &Expr| {
-                if !matches!(e, Expr::Column { .. }) && !cache.iter().any(|(prev, _)| prev == e) {
-                    cache.push((e.clone(), None));
+                let peeled = e.peel();
+                if !matches!(peeled, Expr::Column { .. })
+                    && !cache.iter().any(|(prev, _)| prev.peel() == peeled)
+                {
+                    cache.push((peeled.clone(), None));
                 }
             };
             match gb {

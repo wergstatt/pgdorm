@@ -224,6 +224,7 @@ def build_asof_join(
         pred = pred & Expr[bool](
             RustExpr.binary(right_rust, ">=" if descending else "<=", bound_expr._rust)
         )
+    pred = Expr[bool](pred._rust.with_origin("semi_join_correlation"))
     if args.where is not None:
         pred = pred & args.where
     spec = AsofLateralSpec(
@@ -262,6 +263,8 @@ def build_knn_join(
         gt_pred = gt_pred & Expr[bool](
             RustExpr.binary(right_rust, "<=", left_expr._arith_expr("+", max_distance)._rust)
         )
+    le_pred = Expr[bool](le_pred._rust.with_origin("semi_join_correlation"))
+    gt_pred = Expr[bool](gt_pred._rust.with_origin("semi_join_correlation"))
     if args.where is not None:
         le_pred, gt_pred = le_pred & args.where, gt_pred & args.where
     spec = NearestLateralSpec(

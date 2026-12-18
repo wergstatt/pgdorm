@@ -1,7 +1,7 @@
 //! Join, `FROM`/`USING` table, and `GROUP BY` FFI extraction helpers for `RustCompiledQuery`.
 
 use pgdorm_compiler::{
-    FromTable, GroupByItem, JoinClause, JoinCondition, JoinKind, QueryAst, UnnestTable,
+    FromTable, GroupByItem, JoinClause, JoinCondition, JoinKind, JoinOrigin, QueryAst, UnnestTable,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -40,6 +40,8 @@ pub(super) struct PyJoinSpec<'py> {
     pub(super) lateral_subquery: Option<PyCompiledQuery>,
     #[pyo3(default)]
     pub(super) unnest: Option<PyUnnestSpec<'py>>,
+    #[pyo3(default)]
+    pub(super) origin: Option<String>,
 }
 
 pub(super) fn parse_unnest_table(spec: PyUnnestSpec<'_>) -> PyResult<UnnestTable> {
@@ -106,6 +108,14 @@ pub(super) fn parse_join_clauses(joins: Option<Vec<PyJoinSpec<'_>>>) -> PyResult
             ));
         };
         let unnest = j.unnest.map(parse_unnest_table).transpose()?;
+        let origin = j
+            .origin
+            .as_deref()
+            .map(|o| {
+                JoinOrigin::from_key(o)
+                    .ok_or_else(|| PyValueError::new_err(format!("unknown join origin: {o}")))
+            })
+            .transpose()?;
         clauses.push(JoinClause {
             kind,
             schema: j.schema,
@@ -115,6 +125,7 @@ pub(super) fn parse_join_clauses(joins: Option<Vec<PyJoinSpec<'_>>>) -> PyResult
             extra_filter: j.extra_filter.map(|e| e.inner),
             lateral_subquery,
             unnest,
+            origin,
         });
     }
     Ok(clauses)

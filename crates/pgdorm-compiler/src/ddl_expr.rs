@@ -84,6 +84,7 @@ fn write_expr_inner(
     out: &mut String,
 ) -> Result<(), IrError> {
     match expr {
+        Expr::Annotated { expr: inner, .. } => write_expr_inner(inner, parent_prec, mode, out),
         Expr::Column { name, .. } => {
             push_quoted_ident(out, name);
             Ok(())
@@ -297,7 +298,7 @@ fn write_ddl_predicate(
 
 fn needs_bool_operand_parens(expr: &Expr) -> bool {
     !matches!(
-        expr,
+        expr.peel(),
         Expr::Column { .. } | Expr::Param { .. } | Expr::Func(_) | Expr::Exists { .. }
     )
 }
@@ -708,7 +709,8 @@ fn collect_shallow_cols<'a>(expr: &'a Expr, out: &mut Vec<(Option<&'a str>, &'a 
         | Expr::IsNotNull(e)
         | Expr::Not(e)
         | Expr::Cast { expr: e, .. }
-        | Expr::Extract { source: e, .. } => collect_shallow_cols(e, out),
+        | Expr::Extract { source: e, .. }
+        | Expr::Annotated { expr: e, .. } => collect_shallow_cols(e, out),
         Expr::InList { expr, list, .. } => {
             collect_shallow_cols(expr, out);
             list.iter().for_each(|e| collect_shallow_cols(e, out));
@@ -1003,7 +1005,8 @@ fn walk_expr_for_subqueries(expr: &Expr, out: &mut Vec<PolicySubqueryRef>) {
         | Expr::IsNotNull(e)
         | Expr::Not(e)
         | Expr::Cast { expr: e, .. }
-        | Expr::Extract { source: e, .. } => walk_expr_for_subqueries(e, out),
+        | Expr::Extract { source: e, .. }
+        | Expr::Annotated { expr: e, .. } => walk_expr_for_subqueries(e, out),
         Expr::InList { expr, list, .. } => {
             walk_expr_for_subqueries(expr, out);
             list.iter().for_each(|e| walk_expr_for_subqueries(e, out));

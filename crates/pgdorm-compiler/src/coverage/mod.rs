@@ -250,7 +250,8 @@ fn expr_has_row_lock(expr: &Expr) -> bool {
         | Expr::Not(expr)
         | Expr::UnaryMinus(expr)
         | Expr::Cast { expr, .. }
-        | Expr::Extract { source: expr, .. } => expr_has_row_lock(expr),
+        | Expr::Extract { source: expr, .. }
+        | Expr::Annotated { expr, .. } => expr_has_row_lock(expr),
         Expr::Tuple(items) => items.iter().any(expr_has_row_lock),
         Expr::Column { .. }
         | Expr::Param { .. }

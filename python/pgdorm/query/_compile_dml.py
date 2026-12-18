@@ -304,6 +304,7 @@ def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> Rus
             else None,
             returning=returning or None,
             tag=stmt._tag,
+            origin=getattr(stmt, "_origin", None),
         )
     )
 
