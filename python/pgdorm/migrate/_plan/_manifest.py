@@ -111,6 +111,15 @@ def verify_migration_chain(migrations: Sequence[Migration]) -> None:
             )
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DiscoveredMigration:
+    """A `Migration` value discovered from a specific `.py` file and module variable."""
+
+    path: Path
+    var_name: str
+    migration: Migration
+
+
 def _collect_module_migrations(
     values: Sequence[object], seen_ids: set[int], found: list[Migration]
 ) -> None:
@@ -120,17 +129,40 @@ def _collect_module_migrations(
             found.append(value)
 
 
+def _exec_migration_module(path: Path) -> dict[str, object]:
+    mod_name = f"_pgdorm_mig_{abs(hash(path.resolve()))}_{path.stem}"
+    spec = importlib.util.spec_from_file_location(mod_name, path)
+    if spec is None or spec.loader is None:  # pragma: no cover - standard .py always has loader
+        return {}
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return dict(vars(mod))
+
+
+def discover_migration_files(directory: Path) -> list[DiscoveredMigration]:
+    """Load `*.py` migrations from `directory` with source paths without enforcing chain hashes."""
+    if not directory.is_dir():
+        raise ValueError(f"Migrations directory does not exist: {directory}")
+    seen_ids: set[int] = set()
+    discovered: list[DiscoveredMigration] = []
+    for path in sorted(directory.glob("*.py")):
+        if path.name.startswith("_"):
+            continue
+        for var_name, value in _exec_migration_module(path).items():
+            if isinstance(value, Migration) and id(value) not in seen_ids:
+                seen_ids.add(id(value))
+                discovered.append(
+                    DiscoveredMigration(path=path, var_name=var_name, migration=value)
+                )
+    discovered.sort(key=lambda item: (item.migration.version, item.path.name))
+    return discovered
+
+
 def _load_py_files(directory: Path, *, seen_ids: set[int], found: list[Migration]) -> None:
     for path in sorted(directory.glob("*.py")):
         if path.name.startswith("_"):
             continue
-        mod_name = f"_pgdorm_mig_{abs(hash(path.resolve()))}_{path.stem}"
-        spec = importlib.util.spec_from_file_location(mod_name, path)
-        if spec is None or spec.loader is None:  # pragma: no cover - standard .py always has loader
-            continue
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _collect_module_migrations(list(vars(mod).values()), seen_ids, found)
+        _collect_module_migrations(list(_exec_migration_module(path).values()), seen_ids, found)
 
 
 def _is_dir_source(source: str | Path) -> bool:

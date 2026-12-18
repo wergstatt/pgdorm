@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._catalog import DriftReport, MigrationStep, PythonAction
 from pgdorm.migrate._exec import MigrationRecord, UpgradeDryRunPlan
-from pgdorm.migrate._plan import MigrationPlan
+from pgdorm.migrate._plan import MigrationPlan, RebaseResult, SquashResult
 
 
 def format_pg_error(exc: PostgresError) -> str:
@@ -175,6 +175,53 @@ def format_upgrade_dry_run(dry_run: UpgradeDryRunPlan, *, as_json: bool, as_sql:
             f"  HAZARD [{h.level.label.upper()}] {h.code}: {h.message}" for h in item.plan.hazards
         )
     return "\n".join(lines)
+
+
+def format_rebase(res: RebaseResult, *, as_json: bool) -> str:
+    if as_json:
+        return json.dumps(
+            {
+                "after_version": res.after_version,
+                "rebased": [
+                    {
+                        "old_version": item.old_version,
+                        "new_version": item.new_version,
+                        "title": item.title,
+                        "old_path": str(item.old_path),
+                        "new_path": str(item.new_path),
+                        "cleared_snapshot_hashes": item.cleared_snapshot_hashes,
+                    }
+                    for item in res.rebased
+                ],
+                "warnings": list(res.warnings),
+            },
+            indent=2,
+        )
+    if not res.rebased:
+        return f"No migrations needed rebasing (after {res.after_version})."
+    lines = [
+        f"Rebased {item.old_version} -> {item.new_version} "
+        f"({item.old_path.name} -> {item.new_path.name})"
+        for item in res.rebased
+    ]
+    lines.extend(f"WARNING: {w}" for w in res.warnings)
+    return "\n".join(lines)
+
+
+def format_squash(res: SquashResult, *, as_json: bool) -> str:
+    if as_json:
+        return json.dumps(
+            {
+                "through_version": res.through_version,
+                "squashed_versions": list(res.squashed_versions),
+                "output_path": str(res.output_path),
+                "removed_paths": [str(p) for p in res.removed_paths],
+                "used_model_diff": res.used_model_diff,
+            },
+            indent=2,
+        )
+    mode = "model-diff" if res.used_model_diff else "concatenated"
+    return f"Squashed {len(res.squashed_versions)} migration(s) into {res.output_path} ({mode})."
 
 
 def format_history(hist: Sequence[MigrationRecord], *, as_json: bool) -> str:

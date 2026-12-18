@@ -24,6 +24,8 @@ from pgdorm.migrate._cli._format import (
     format_history,
     format_plan,
     format_plan_sql,
+    format_rebase,
+    format_squash,
     format_upgrade_dry_run,
 )
 from pgdorm.migrate._cli._types import (
@@ -36,7 +38,9 @@ from pgdorm.migrate._cli._types import (
     InitCmd,
     NewCmd,
     PlanCmd,
+    RebaseCmd,
     RenderCmd,
+    SquashCmd,
     StatusCmd,
     SyncCmd,
     UpgradeCmd,
@@ -58,6 +62,7 @@ from pgdorm.migrate._exec import (
 from pgdorm.migrate._plan import (
     Migration,
     MigrationPlan,
+    SquashModelContext,
     apply_rename_overrides,
     compile_plan,
     compute_checksum,
@@ -65,7 +70,9 @@ from pgdorm.migrate._plan import (
     discover_migrations,
     format_rename_hints,
     new_migration_version,
+    rebase_migration_files,
     render_python_migration,
+    squash_migration_files,
 )
 from pgdorm.model import EXTENSION_SCHEMA, required_extension_specs
 from pgdorm.query import select
@@ -440,6 +447,65 @@ def _prepare_from_empty_inputs(
     all_exts = merge_extension_specs(required_extension_specs(app.tables), app._extension_specs)
     ext_schemas = {e.name: e.schema for e in all_exts if e.schema != EXTENSION_SCHEMA}
     return SchemaSnapshot(schema=target_schema, tables={}), raw_desired, ext_schemas
+
+
+def run_rebase_command(
+    migrations_dir: Path,
+    cmd: RebaseCmd,
+    *,
+    after_version: str,
+    applied_versions: frozenset[str] = frozenset(),
+    as_json: bool = False,
+) -> CmdResult:
+    try:
+        res = rebase_migration_files(
+            migrations_dir,
+            after_version=after_version,
+            applied_versions=applied_versions,
+            targets=cmd.versions or None,
+        )
+    except ValueError as exc:
+        raise MigrationError(str(exc)) from exc
+    return CmdResult(output=format_rebase(res, as_json=as_json))
+
+
+def build_squash_model_context(
+    app: MigrationApp,
+    *,
+    target_schema: str,
+    managed: tuple[str, ...],
+    canonical_desired: SchemaSnapshot | None = None,
+) -> SquashModelContext:
+    _, raw_desired, ext_schemas = _prepare_from_empty_inputs(app, target_schema, managed)
+    return SquashModelContext(
+        schema=target_schema,
+        desired_snapshot=raw_desired,
+        canonical_desired=canonical_desired,
+        extension_schemas=ext_schemas,
+        online=app.online,
+    )
+
+
+def run_squash_command(
+    migrations_dir: Path,
+    cmd: SquashCmd,
+    *,
+    model_ctx: SquashModelContext | None = None,
+    applied_versioned: frozenset[str] = frozenset(),
+    as_json: bool = False,
+) -> CmdResult:
+    try:
+        res = squash_migration_files(
+            migrations_dir,
+            through=cmd.through,
+            title=cmd.title,
+            model_ctx=model_ctx,
+            applied_versioned=applied_versioned,
+            force=cmd.force,
+        )
+    except ValueError as exc:
+        raise MigrationError(str(exc)) from exc
+    return CmdResult(output=format_squash(res, as_json=as_json))
 
 
 def run_render_from_empty_offline(

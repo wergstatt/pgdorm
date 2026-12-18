@@ -4,16 +4,21 @@ import os
 import re
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 from typing import assert_never
 
 from pgdorm._pgdorm import PostgresError
 from pgdorm.enums import CheckStatus
 from pgdorm.migrate._catalog import MigrationError
 from pgdorm.migrate._cli._commands import (
+    build_squash_model_context,
+    canonicalize_for_pool,
     run_app_command,
     run_init_command,
     run_new_command,
+    run_rebase_command,
     run_render_from_empty_offline,
+    run_squash_command,
 )
 from pgdorm.migrate._cli._config import import_migration_app, load_pyproject_config
 from pgdorm.migrate._cli._format import format_pg_error
@@ -27,10 +32,17 @@ from pgdorm.migrate._cli._types import (
     InitCmd,
     NewCmd,
     PyprojectConfig,
+    RebaseCmd,
     RenderCmd,
+    SquashCmd,
     StandaloneCmd,
 )
-from pgdorm.migrate._exec import MigrationApp
+from pgdorm.migrate._exec import (
+    MigrationApp,
+    MigrationMode,
+    MigrationStatus,
+    migration_history,
+)
 from pgdorm.runtime import DoctorCheck, DoctorReport, Pool, doctor
 lazy from pgdorm.migrate._cli._parser import parse_cli_args
 
@@ -183,16 +195,113 @@ async def _run_render_from_empty(
         return 1
 
 
-async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
-    if isinstance(cmd, NewCmd):
-        return _emit_result(run_new_command(cmd))
-    if isinstance(cmd, InitCmd):
-        return _emit_result(run_init_command(cmd))
-    cfg = load_pyproject_config(common.config)
-    if isinstance(cmd, DoctorCmd):
-        dsn = _resolve_dsn(common, cfg)
-        return 1 if dsn is None else await _run_standalone(common, cmd, dsn)
+def _optional_app(common: CommonOptions, cfg: PyprojectConfig) -> MigrationApp | None:
+    if app_target := (common.app or cfg.app):
+        return import_migration_app(str(app_target))
+    return None
 
+
+def _resolve_migrations_dir(common: CommonOptions, app: MigrationApp | None) -> Path:
+    if common.migrations_dir is not None:
+        return common.migrations_dir
+    return app.migrations_path if app is not None else Path("migrations")
+
+
+async def _run_rebase(common: CommonOptions, cfg: PyprojectConfig, cmd: RebaseCmd) -> int:
+    app = _optional_app(common, cfg)
+    migrations_dir = _resolve_migrations_dir(common, app)
+    try:
+        if cmd.after is not None:
+            return _emit_result(
+                run_rebase_command(
+                    migrations_dir, cmd, after_version=cmd.after, as_json=common.as_json
+                )
+            )
+        dsn = _resolve_dsn(common, cfg)
+        if dsn is None:
+            return 1
+        target_schema = common.schema or (app.schema if app is not None else "public")
+        async with await Pool.connect(
+            dsn, max_size=2, search_path=target_schema, pool_mode=common.pool_mode
+        ) as pool:
+            hist = await migration_history(pool, schema=target_schema)
+        applied = [r for r in hist if r.migration_status_type_id is MigrationStatus.APPLIED]
+        if not applied:
+            if common.as_json:
+                print(json.dumps({"after_version": None, "rebased": [], "warnings": []}, indent=2))
+            else:
+                print(f"No applied migrations in schema {target_schema!r}; nothing to rebase.")
+            return 0
+        return _emit_result(
+            run_rebase_command(
+                migrations_dir,
+                cmd,
+                after_version=applied[-1].version,
+                applied_versions=frozenset(r.version for r in applied),
+                as_json=common.as_json,
+            )
+        )
+    except MigrationError as exc:
+        print(f"MigrationError: {exc}", file=sys.stderr)
+        return 1
+    except PostgresError as exc:  # pragma: no cover - surfaced PG failure
+        print(format_pg_error(exc), file=sys.stderr)
+        return 1
+
+
+async def _run_squash(common: CommonOptions, cfg: PyprojectConfig, cmd: SquashCmd) -> int:
+    app = _optional_app(common, cfg)
+    migrations_dir = _resolve_migrations_dir(common, app)
+    target_schema = common.schema or (app.schema if app is not None else "public")
+    managed = _effective_schemas(app, common) if app is not None else (target_schema,)
+    try:
+        applied_versioned: frozenset[str] = frozenset()
+        model_ctx = (
+            build_squash_model_context(app, target_schema=target_schema, managed=managed)
+            if app is not None
+            else None
+        )
+        if (dsn := _optional_dsn(common, cfg)) is not None:
+            async with await Pool.connect(
+                dsn, max_size=2, search_path=target_schema, pool_mode=common.pool_mode
+            ) as pool:
+                hist = await migration_history(pool, schema=target_schema)
+                applied_versioned = frozenset(
+                    r.version
+                    for r in hist
+                    if r.migration_status_type_id is MigrationStatus.APPLIED
+                    and r.migration_mode_type_id is MigrationMode.VERSIONED
+                )
+                if (
+                    app is not None
+                    and model_ctx is not None
+                    and model_ctx.desired_snapshot is not None
+                ):
+                    canon = await canonicalize_for_pool(pool, model_ctx.desired_snapshot)
+                    model_ctx = build_squash_model_context(
+                        app,
+                        target_schema=target_schema,
+                        managed=managed,
+                        canonical_desired=canon,
+                    )
+        return _emit_result(
+            run_squash_command(
+                migrations_dir,
+                cmd,
+                model_ctx=model_ctx,
+                applied_versioned=applied_versioned,
+                as_json=common.as_json,
+            )
+        )
+    except MigrationError as exc:
+        print(f"MigrationError: {exc}", file=sys.stderr)
+        return 1
+    except PostgresError as exc:  # pragma: no cover - surfaced PG failure
+        print(format_pg_error(exc), file=sys.stderr)
+        return 1
+
+
+async def _dispatch_app(common: CommonOptions, cfg: PyprojectConfig, cmd: AppCmd) -> int:
     if not (app_target := common.app or cfg.app):
         print(
             "Error: no app configured. Pass --app module:attr or set "
@@ -208,6 +317,22 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
         if dsn is None
         else await _run_online_app(import_migration_app(str(app_target)), common, cfg, cmd, dsn)
     )
+
+
+async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
+    if isinstance(cmd, NewCmd):
+        return _emit_result(run_new_command(cmd))
+    if isinstance(cmd, InitCmd):
+        return _emit_result(run_init_command(cmd))
+    cfg = load_pyproject_config(common.config)
+    if isinstance(cmd, DoctorCmd):
+        dsn = _resolve_dsn(common, cfg)
+        return 1 if dsn is None else await _run_standalone(common, cmd, dsn)
+    if isinstance(cmd, RebaseCmd):
+        return await _run_rebase(common, cfg, cmd)
+    if isinstance(cmd, SquashCmd):
+        return await _run_squash(common, cfg, cmd)
+    return await _dispatch_app(common, cfg, cmd)
 
 
 async def run_cli(argv: Sequence[str]) -> int:

@@ -2,7 +2,7 @@ import re
 import threading
 import time
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from pgdorm.migrate._catalog import HistoryDivergenceError
 
@@ -10,11 +10,14 @@ __all__ = [
     "format_migration_slug",
     "format_migration_version",
     "new_migration_version",
+    "next_migration_version_after",
     "parse_migration_version",
     "slugify_title",
     "validate_migration_title",
     "validate_migration_versions",
 ]
+
+_EPOCH_UTC = datetime(1970, 1, 1, tzinfo=UTC)
 
 _BASE = 26
 _WIDTH = 6
@@ -63,7 +66,25 @@ def new_migration_version(*, now: datetime | None = None) -> str:
         now_ms = time.time_ns() // 1_000_000
         epoch_ms = max(now_ms, _LAST_EPOCH_MS[0] + 1)
         _LAST_EPOCH_MS[0] = epoch_ms
-    return format_migration_version(datetime.fromtimestamp(epoch_ms / 1000, tz=UTC))
+    return format_migration_version(_EPOCH_UTC + timedelta(milliseconds=epoch_ms))
+
+
+def next_migration_version_after(after_ver: str, *, now: datetime | None = None) -> str:
+    """Mint a version strictly past `max(now_utc, parse_migration_version(after_ver) + 1ms)`."""
+    after_dt = parse_migration_version(after_ver)
+    floor_dt = after_dt + timedelta(milliseconds=1)
+    if now is not None:
+        if now.tzinfo is None:
+            raise ValueError("Migration timestamp must be timezone-aware (UTC)")
+        return format_migration_version(max(now.astimezone(UTC), floor_dt))
+    floor_ms = (floor_dt - _EPOCH_UTC) // timedelta(milliseconds=1)
+    with _CLOCK_LOCK:
+        now_ms = time.time_ns() // 1_000_000
+        if floor_ms <= now_ms:
+            epoch_ms = max(now_ms, _LAST_EPOCH_MS[0] + 1)
+            _LAST_EPOCH_MS[0] = epoch_ms
+            return format_migration_version(_EPOCH_UTC + timedelta(milliseconds=epoch_ms))
+    return format_migration_version(floor_dt)
 
 
 def parse_migration_version(version: str) -> datetime:
