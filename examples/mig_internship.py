@@ -47,7 +47,7 @@ async def grow_step_by_step(pool: pg.Pool) -> None:
             print(f"  needs extensions: {list(needs)}")
     # => step 2 lookups (+3): {'create_table': 3, 'sync_type_table': 3}
     # => step 3 buildings (+2): {'create_schema': 1, 'create_table': 5}
-    # => step 4 guests (+1): {'create_schema': 1, 'create_table': 5}
+    # => step 4 guests (+1): {'create_schema': 1, 'create_table': 5, 'set_comment': 2}
     # =>   needs extensions: ['pg_trgm']
     # => step 5 bookings (+8): {'create_table': 20, 'sync_type_table': 2}
     # =>   needs extensions: ['btree_gist', 'pg_trgm']

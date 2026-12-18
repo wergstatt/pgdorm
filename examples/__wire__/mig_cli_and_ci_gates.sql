@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `mig_cli_and_ci_gates`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 1
+-- round trips: 3
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -17,3 +17,15 @@ CREATE TABLE IF NOT EXISTS core.unmanaged_note (
 )
 -- [4]
 COMMIT
+
+-- flush 2 · 1 RTT
+-- [1]
+SELECT legacy_migration_record_id, adopted_migration_record_id, target_schema, source_tool, legacy_id, app_label, title, parent_ids, applied_at, adopted_at
+FROM _pgdorm.legacy_migration_record
+
+-- flush 3 · 1 RTT
+-- [1]
+SELECT pg_class.relname
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2

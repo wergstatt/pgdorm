@@ -194,7 +194,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
 
 <!-- dorm:wire type_table_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 186 statements in 75 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 194 statements in 77 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 13 statements omitted · full transcript in examples/__wire__/type_table_evolution.sql
@@ -231,7 +231,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 4 · 8 statements pipelined ──
+-- ── round trip 4 · 9 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -265,6 +265,9 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2);
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC;
@@ -372,7 +375,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 9 · 8 statements pipelined ──
+-- ── round trip 9 · 9 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -406,12 +409,15 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2);
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC;
 -- → 4 rows
 
--- … 146 more statements in examples/__wire__/type_table_evolution.sql
+-- … 152 more statements in examples/__wire__/type_table_evolution.sql
 ```
 
 </details>

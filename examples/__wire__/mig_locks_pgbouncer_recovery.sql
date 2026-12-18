@@ -76,7 +76,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 200 rows
+-- [6] → 202 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -86,19 +86,23 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8] → 2 rows
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [9] → 4 rows
+-- [10] → 4 rows
 SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
--- [10] → 5 rows
+-- [11] → 5 rows
 SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
--- [11] → 3 rows
+-- [12] → 3 rows
 SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
@@ -242,7 +246,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 200 rows
+-- [6] → 202 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -252,19 +256,23 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8] → 2 rows
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [9] → 4 rows
+-- [10] → 4 rows
 SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
--- [10] → 5 rows
+-- [11] → 5 rows
 SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
--- [11] → 3 rows
+-- [12] → 3 rows
 SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
@@ -381,7 +389,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 200 rows
+-- [6] → 202 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -391,19 +399,23 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8] → 2 rows
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [9] → 4 rows
+-- [10] → 4 rows
 SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
--- [10] → 5 rows
+-- [11] → 5 rows
 SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
--- [11] → 3 rows
+-- [12] → 3 rows
 SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
@@ -472,7 +484,7 @@ SELECT set_config($1, $2, true)
 -- [3] → 1 row
 SELECT set_config($1, $2, true)
 -- [4] → 1 row
-SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER)
+SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3))
 -- [5]
 ALTER TABLE desk.guest
   VALIDATE CONSTRAINT guest_phone_not_null
@@ -532,7 +544,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 200 rows
+-- [6] → 202 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -542,19 +554,23 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8] → 2 rows
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [9] → 4 rows
+-- [10] → 4 rows
 SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
--- [10] → 5 rows
+-- [11] → 5 rows
 SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
--- [11] → 3 rows
+-- [12] → 3 rows
 SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
@@ -631,7 +647,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 200 rows
+-- [6] → 202 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -641,19 +657,23 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8] → 2 rows
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [9] → 4 rows
+-- [10] → 4 rows
 SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
--- [10] → 5 rows
+-- [11] → 5 rows
 SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
--- [11] → 3 rows
+-- [12] → 3 rows
 SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
@@ -714,7 +734,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 200 rows
+-- [6] → 202 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -724,19 +744,23 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8] → 2 rows
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [9] → 4 rows
+-- [10] → 4 rows
 SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
--- [10] → 5 rows
+-- [11] → 5 rows
 SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
--- [11] → 3 rows
+-- [12] → 3 rows
 SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
@@ -866,7 +890,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 200 rows
+-- [6] → 202 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -876,19 +900,23 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8] → 2 rows
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [9] → 4 rows
+-- [10] → 4 rows
 SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
--- [10] → 5 rows
+-- [11] → 5 rows
 SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
--- [11] → 3 rows
+-- [12] → 3 rows
 SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC
@@ -939,7 +967,7 @@ SELECT set_config($1, $2, true)
 -- [3] → 1 row
 SELECT set_config($1, $2, true)
 -- [4] → 1 row
-SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) THEN $3 ELSE $4 END AS INTEGER)
+SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3))
 -- [5]
 ALTER TABLE desk.booking
   ADD COLUMN confirmation_note TEXT
@@ -999,7 +1027,7 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 200 rows
+-- [6] → 202 rows
 SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
@@ -1009,19 +1037,23 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8] → 4 rows
+-- [8] → 2 rows
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2)
+-- [9] → 4 rows
 SELECT cast(species_type_id AS INTEGER), code
 FROM core.species_type
 ORDER BY species_type_id ASC
--- [9] → 4 rows
+-- [10] → 4 rows
 SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
--- [10] → 5 rows
+-- [11] → 5 rows
 SELECT cast(booking_status_type_id AS INTEGER), code
 FROM core.booking_status_type
 ORDER BY booking_status_type_id ASC
--- [11] → 3 rows
+-- [12] → 3 rows
 SELECT cast(booking_channel_type_id AS INTEGER), code
 FROM core.booking_channel_type
 ORDER BY booking_channel_type_id ASC

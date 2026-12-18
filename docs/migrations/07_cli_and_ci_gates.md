@@ -96,7 +96,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     )
     ren_head = next(ln for ln in out_ren.splitlines() if ln.startswith("M_INIT_ACT1"))
     print(f"plan rc={rc_plan} steps={len(plan_json['steps'])} | py_rc={rc_ren} ({ren_head})")
-    # => plan rc=0 steps=22 | py_rc=0 (M_INIT_ACT1 = pgm.Migration()
+    # => plan rc=0 steps=24 | py_rc=0 (M_INIT_ACT1 = pgm.Migration()
 
     # 3. Sync via CLI, then inspect status + history in --json mode.
     rc_sync, out_sync = await _cli("sync", "--title", "init_act1", *common, "--json")
@@ -175,10 +175,20 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
 
 <!-- dorm:wire mig_cli_and_ci_gates -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 0 statements in 0 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 2 statements in 2 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/mig_cli_and_ci_gates.sql
+
+-- ── round trip 1 ──
+SELECT legacy_migration_record_id, adopted_migration_record_id, target_schema, source_tool, legacy_id, app_label, title, parent_ids, applied_at, adopted_at
+FROM _pgdorm.legacy_migration_record;
+
+-- ── round trip 2 ──
+SELECT pg_class.relname
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2;
 ```
 
 </details>

@@ -94,10 +94,10 @@ See the [CLI Reference](../reference/cli.md) for `--json` and safety flags.
 
 <!-- dorm:wire cookbook_rolling_blue_green_deploy -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 57 statements in 18 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 64 statements in 22 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 38 statements omitted · full transcript in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
+-- ⚙ schema setup (create_all): 40 statements omitted · full transcript in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
 
 -- ── round trip 1 ──
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
@@ -119,7 +119,20 @@ WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = A
 ORDER BY conname ASC;
 -- → 12 rows
 
--- ── round trip 4 · 3 statements pipelined ──
+-- ── round trip 4 ──
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3;
+
+-- ── round trip 5 ──
+SELECT migration_step_record.migration_step_record_id, migration_step_record.migration_record_id, migration_step_record.step_index, migration_step_record.op_kind, migration_step_record.target_table, migration_step_record.sql_text, migration_step_record.lock_mode_type_id, migration_step_record.hazard_level_type_id, migration_step_record.transactional, migration_step_record.migration_status_type_id, migration_step_record.duration_ms, migration_step_record.executed_at, migration_step_record.error_detail
+FROM _pgdorm.migration_step_record
+JOIN _pgdorm.migration_record USING (migration_record_id)
+WHERE migration_record.target_schema = $1 AND migration_record.migration_status_type_id = $2 AND migration_record.migration_record_id > $3 AND migration_record.version = $4 AND migration_record.checksum = $5 AND migration_step_record.migration_status_type_id = $6;
+
+-- ── round trip 6 · 3 statements pipelined ──
 UPDATE _pgdorm.migration_record
 SET
   migration_status_type_id = $1,
@@ -134,7 +147,7 @@ INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4);
 -- → 1 affected
 
--- ── round trip 5 · 4 statements pipelined ──
+-- ── round trip 7 · 4 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -155,7 +168,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 6 · 7 statements pipelined ──
+-- ── round trip 8 · 8 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -184,13 +197,17 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
--- → 208 rows
+-- → 210 rows
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2);
+-- → 2 rows
 
--- ── round trip 7 · 2 statements pipelined ──
+-- ── round trip 9 · 2 statements pipelined ──
 UPDATE _pgdorm.migration_record
 SET
   migration_status_type_id = $1,
@@ -207,123 +224,7 @@ INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event
 VALUES ($1, $2, $3, $4, $5);
 -- → 1 affected
 
--- ── round trip 8 · 3 statements pipelined ──
-UPDATE _pgdorm.migration_record
-SET
-  migration_status_type_id = $1,
-  finished_at = $2,
-  error_detail = $3
-WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6;
-INSERT INTO _pgdorm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
--- → 1 row
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4);
--- → 1 affected
-
--- ── round trip 9 · 4 statements pipelined ──
-SELECT nspname
-FROM pg_catalog.pg_namespace
-WHERE nspname = ANY($1)
-ORDER BY nspname ASC;
--- → 3 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
--- → 12 rows
-SELECT objid, refobjid
-FROM pg_catalog.pg_depend
-WHERE deptype = $1;
--- → 348 rows
-SELECT oid, extname
-FROM pg_catalog.pg_extension
-ORDER BY extname ASC;
--- → 4 rows
-
--- ── round trip 10 · 7 statements pipelined ──
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
-FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC;
--- → 71 rows
-SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
-FROM pg_catalog.pg_attrdef
-WHERE adrelid = ANY($1);
--- → 18 rows
-SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
-FROM pg_catalog.pg_constraint
-WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
-ORDER BY conname ASC;
--- → 104 rows
-SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
-FROM pg_catalog.pg_index
-JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
-WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
-ORDER BY idx_cls.relname ASC;
--- → 26 rows
-SELECT partrelid, partstrat, partattrs
-FROM pg_catalog.pg_partitioned_table
-WHERE partrelid = ANY($1);
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1;
--- → 208 rows
-SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
-FROM pg_catalog.pg_policy
-WHERE polrelid = ANY($1)
-ORDER BY polname ASC;
-
--- ── round trip 11 · 2 statements pipelined ──
-UPDATE _pgdorm.migration_record
-SET
-  migration_status_type_id = $1,
-  managed_schemas = $2,
-  after_snapshot_hash = $3,
-  locked_by = $4,
-  lease_expires_at = $5,
-  finished_at = $6,
-  duration_ms = $7
-WHERE migration_record_id = $8
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
--- → 1 row
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES ($1, $2, $3, $4, $5);
--- → 1 affected
-
--- ── round trip 12 ──
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_record_id ASC;
--- → 2 rows
-
--- ── round trip 13 ──
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_record_id ASC;
--- → 2 rows
-
--- ── round trip 14 ──
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2);
--- → 12 rows
-
--- ── round trip 15 ──
-SELECT conname, conrelid, confrelid
-FROM pg_catalog.pg_constraint
-WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
-ORDER BY conname ASC;
--- → 12 rows
-
--- ── round trip 16 ──
+-- ── round trip 10 ──
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
@@ -331,7 +232,105 @@ ORDER BY migration_record_id DESC
 LIMIT $3;
 -- → 1 row
 
--- … 17 more statements in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
+-- ── round trip 11 ──
+SELECT migration_step_record.migration_step_record_id, migration_step_record.migration_record_id, migration_step_record.step_index, migration_step_record.op_kind, migration_step_record.target_table, migration_step_record.sql_text, migration_step_record.lock_mode_type_id, migration_step_record.hazard_level_type_id, migration_step_record.transactional, migration_step_record.migration_status_type_id, migration_step_record.duration_ms, migration_step_record.executed_at, migration_step_record.error_detail
+FROM _pgdorm.migration_step_record
+JOIN _pgdorm.migration_record USING (migration_record_id)
+WHERE migration_record.target_schema = $1 AND migration_record.migration_status_type_id = $2 AND migration_record.migration_record_id > $3 AND migration_record.version = $4 AND migration_record.checksum = $5 AND migration_step_record.migration_status_type_id = $6;
+
+-- ── round trip 12 · 3 statements pipelined ──
+UPDATE _pgdorm.migration_record
+SET
+  migration_status_type_id = $1,
+  finished_at = $2,
+  error_detail = $3
+WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6;
+INSERT INTO _pgdorm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
+-- → 1 row
+INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4);
+-- → 1 affected
+
+-- ── round trip 13 · 4 statements pipelined ──
+SELECT nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = ANY($1)
+ORDER BY nspname ASC;
+-- → 3 rows
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
+FROM pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
+ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
+-- → 12 rows
+SELECT objid, refobjid
+FROM pg_catalog.pg_depend
+WHERE deptype = $1;
+-- → 348 rows
+SELECT oid, extname
+FROM pg_catalog.pg_extension
+ORDER BY extname ASC;
+-- → 4 rows
+
+-- ── round trip 14 · 8 statements pipelined ──
+SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
+FROM pg_catalog.pg_attribute
+WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
+ORDER BY attrelid ASC, attnum ASC;
+-- → 71 rows
+SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
+FROM pg_catalog.pg_attrdef
+WHERE adrelid = ANY($1);
+-- → 18 rows
+SELECT conrelid, conname, contype, convalidated, conkey, confrelid, confkey, confdeltype, confdelsetcols, conindid, pg_catalog.pg_get_constraintdef(oid), condeferrable, condeferred, conenforced, conperiod
+FROM pg_catalog.pg_constraint
+WHERE conrelid = ANY($1) AND conparentid = $2 AND contype = ANY($3)
+ORDER BY conname ASC;
+-- → 104 rows
+SELECT pg_index.indrelid, pg_index.indexrelid, idx_cls.relname, pg_index.indkey, pg_index.indnatts, pg_index.indnkeyatts, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_am.amname, pg_catalog.pg_get_indexdef(pg_index.indexrelid), pg_index.indoption, pg_index.indnullsnotdistinct, idx_cls.reloptions
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
+JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid
+WHERE pg_index.indrelid = ANY($1) AND pg_index.indisprimary = $2
+ORDER BY idx_cls.relname ASC;
+-- → 26 rows
+SELECT partrelid, partstrat, partattrs
+FROM pg_catalog.pg_partitioned_table
+WHERE partrelid = ANY($1);
+SELECT pg_type.oid, pg_namespace.nspname
+FROM pg_catalog.pg_type
+JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname <> $1;
+-- → 210 rows
+SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
+FROM pg_catalog.pg_policy
+WHERE polrelid = ANY($1)
+ORDER BY polname ASC;
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2);
+-- → 2 rows
+
+-- ── round trip 15 · 2 statements pipelined ──
+UPDATE _pgdorm.migration_record
+SET
+  migration_status_type_id = $1,
+  managed_schemas = $2,
+  after_snapshot_hash = $3,
+  locked_by = $4,
+  lease_expires_at = $5,
+  finished_at = $6,
+  duration_ms = $7
+WHERE migration_record_id = $8
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
+-- → 1 row
+INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+VALUES ($1, $2, $3, $4, $5);
+-- → 1 affected
+
+-- … 23 more statements in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
 ```
 
 </details>

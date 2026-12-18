@@ -161,7 +161,7 @@ async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_
 
 <!-- dorm:wire cookbook_bulk_reconciliation_staging -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 37 statements in 11 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 40 statements in 13 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 8 statements pipelined ──
@@ -239,7 +239,20 @@ WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = A
 ORDER BY conname ASC;
 -- → 7 rows
 
--- ── round trip 6 · 3 statements pipelined ──
+-- ── round trip 6 ──
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3;
+
+-- ── round trip 7 ──
+SELECT migration_step_record.migration_step_record_id, migration_step_record.migration_record_id, migration_step_record.step_index, migration_step_record.op_kind, migration_step_record.target_table, migration_step_record.sql_text, migration_step_record.lock_mode_type_id, migration_step_record.hazard_level_type_id, migration_step_record.transactional, migration_step_record.migration_status_type_id, migration_step_record.duration_ms, migration_step_record.executed_at, migration_step_record.error_detail
+FROM _pgdorm.migration_step_record
+JOIN _pgdorm.migration_record USING (migration_record_id)
+WHERE migration_record.target_schema = $1 AND migration_record.migration_status_type_id = $2 AND migration_record.migration_record_id > $3 AND migration_record.version = $4 AND migration_record.checksum = $5 AND migration_step_record.migration_status_type_id = $6;
+
+-- ── round trip 8 · 3 statements pipelined ──
 UPDATE _pgdorm.migration_record
 SET
   migration_status_type_id = $1,
@@ -254,13 +267,13 @@ INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4);
 -- → 1 affected
 
--- ── round trip 7 · 8 statements pipelined ──
+-- ── round trip 9 · 8 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT set_config($1, $2, true);
 -- → 1 row
-SELECT cast(CASE WHEN pg_try_advisory_xact_lock(hashtext($1)) AND pg_try_advisory_xact_lock(hashtext($2)) AND pg_try_advisory_xact_lock(hashtext($3)) THEN $4 ELSE $5 END AS INTEGER);
+SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3));
 -- → 1 row
 ALTER TABLE desk.reconciliation_batch
   ALTER CONSTRAINT fk__reconciliation_batch__dormitory_id__dormitory__itmiqx ENFORCED;
@@ -272,7 +285,7 @@ SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS IN
 -- → 1 affected
 COMMIT;
 
--- ── round trip 8 · 4 statements pipelined ──
+-- ── round trip 10 · 4 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -293,7 +306,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 9 · 7 statements pipelined ──
+-- ── round trip 11 · 8 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -322,13 +335,17 @@ SELECT pg_type.oid, pg_namespace.nspname
 FROM pg_catalog.pg_type
 JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname <> $1;
--- → 200 rows
+-- → 202 rows
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2);
+-- → 2 rows
 
--- ── round trip 10 · 2 statements pipelined ──
+-- ── round trip 12 · 2 statements pipelined ──
 UPDATE _pgdorm.migration_record
 SET
   migration_status_type_id = $1,
@@ -345,7 +362,7 @@ INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event
 VALUES ($1, $2, $3, $4, $5);
 -- → 1 affected
 
--- ── round trip 11 ──
+-- ── round trip 13 ──
 INSERT INTO desk.reconciliation_batch (dormitory_id, batch_code, row_count)
 VALUES ($1, $2, $3);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23503

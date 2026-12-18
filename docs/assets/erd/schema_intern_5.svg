@@ -99,7 +99,7 @@
   <line class="footer-line" x1="28" y1="1171" x2="1529" y2="1171"/>
   <text class="strip-title" x="28" y="1193">Lookup Type Tables (*_type) — referenced via inline column badges</text>
   <g filter="url(#erd-e06910d4-shadow)" class="ghost">
-    <title>guest</title>
+    <title>guest — Registered elephant guests across all dormitories.</title>
     <rect class="card-fill" x="44" y="507" width="264" height="62" rx="8"/>
     <g clip-path="url(#erd-e06910d4-clip-3)">
       <rect class="header" x="44" y="507" width="264" height="36"/>

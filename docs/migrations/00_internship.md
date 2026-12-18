@@ -98,7 +98,7 @@ async def grow_step_by_step(pool: pg.Pool) -> None:
             print(f"  needs extensions: {list(needs)}")
     # => step 2 lookups (+3): {'create_table': 3, 'sync_type_table': 3}
     # => step 3 buildings (+2): {'create_schema': 1, 'create_table': 5}
-    # => step 4 guests (+1): {'create_schema': 1, 'create_table': 5}
+    # => step 4 guests (+1): {'create_schema': 1, 'create_table': 5, 'set_comment': 2}
     # =>   needs extensions: ['pg_trgm']
     # => step 5 bookings (+8): {'create_table': 20, 'sync_type_table': 2}
     # =>   needs extensions: ['btree_gist', 'pg_trgm']
@@ -183,7 +183,7 @@ async def read_the_ledger(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_internship -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 626 statements in 94 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 647 statements in 94 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──
@@ -296,7 +296,7 @@ SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT set_config($1, $2, true);
 -- → 1 row
-SELECT pg_advisory_xact_lock(hashtext($1));
+SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2));
 -- → 1 row
 CREATE SCHEMA IF NOT EXISTS core;
 CREATE TABLE IF NOT EXISTS core.region (
@@ -354,7 +354,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- … 586 more statements in examples/__wire__/mig_internship.sql
+-- … 607 more statements in examples/__wire__/mig_internship.sql
 ```
 
 </details>

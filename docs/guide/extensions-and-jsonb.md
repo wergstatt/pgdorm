@@ -403,7 +403,7 @@ Expand the live PostgreSQL capture from `examples/extensions_and_jsonb.py`:
 
 <!-- dorm:wire extensions_and_jsonb -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 36 statements in 24 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 37 statements in 24 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -467,7 +467,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 9 · 7 statements pipelined ──
+-- ── round trip 9 · 8 statements pipelined ──
 SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
 FROM pg_catalog.pg_attribute
 WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
@@ -501,6 +501,9 @@ SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual,
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC;
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = $1 AND objoid = ANY($2);
 
 -- ── round trip 10 ──
 BEGIN;

@@ -99,6 +99,9 @@
 /guide/cloud-postgres/#azure-database-for-postgresql-flexible-server
 /guide/cloud-postgres/#snowflake-postgres-crunchy-data-clickhouse-managed-postgres-ubicloud
 /guide/cloud-postgres/#supabase-direct-vs-supavisor
+/guide/cloud-postgres/#native-oauthbearer-linux-abstract-unix-sockets
+/guide/cloud-postgres/#oauthbearer-sasl-authentication-poolconfigoauth_token
+/guide/cloud-postgres/#linux-abstract-unix-domain-sockets
 /guide/cloud-postgres/#running-the-conformance-suite-against-your-own-cloud-db
 /guide/prepared-queries/
 /guide/prepared-queries/#prepared-queries
@@ -195,7 +198,11 @@
 /migrations/cookbook/#11-evolve-a-typetable-lookup-value
 /migrations/cookbook/#12-data-backfill-migration-runpython
 /migrations/cookbook/#13-test-migrations-in-ci-upgrade-from-empty-zero-drift
-/migrations/cookbook/#14-crash-recovery-pgbouncer-dualpool-production-runbook
+/migrations/cookbook/#14-offline-initial-render-sql-review-previews-from-empty-sql-dry-run
+/migrations/cookbook/#15-document-tables-and-columns-comment-pgmsetcomment
+/migrations/cookbook/#16-rebase-colliding-branches-squash-history-rebase-squash
+/migrations/cookbook/#17-adopt-an-existing-external-ledger-pgdorm-adopt
+/migrations/cookbook/#18-crash-recovery-partial-resume-step_skip-pgbouncer-dualpool-production-runbook
 /migrations/
 /migrations/#the-renovations-online-migrations-story
 /migrations/#two-migration-modes-one-typed-engine
@@ -279,7 +286,8 @@
 /guide/sql-branch-coverage/#4-merging-reports-across-suites-and-enforcing-floors
 /guide/sql-branch-coverage/#5-3-tier-verifiability-matrix-inspect_coverage-and-the-562-builtin-catalog
 /guide/sql-branch-coverage/#zero-docker-static-inspection-with-pginspect_coveragestmt
-/guide/sql-branch-coverage/#562-pg_proc-verified-postgresql-built-in-catalog
+/guide/sql-branch-coverage/#562-pg_proc-verified-postgresql-built-in-catalog-lazy-extension-volatility-cache
+/guide/sql-branch-coverage/#semantic-provenance-schema-side-coverage-strict-mode-dead-queries-saturation-fast-path
 /guide/sql-branch-coverage/#6-ci-pipeline-integration-agentic-coding-loops
 /guide/sql-branch-coverage/#standard-ci-ide-export-formats
 /guide/sql-branch-coverage/#compact-json-report-format
@@ -655,7 +663,7 @@
 /guide/coming-from-other-orms/#django-orm-pgdorm
 /guide/coming-from-other-orms/#sqlalchemy-2-sqlmodel-pgdorm
 /guide/coming-from-other-orms/#relational-join-sugar-you-dont-have-to-hand-roll
-/guide/coming-from-other-orms/#adopting-existing-databases
+/guide/coming-from-other-orms/#adopting-existing-databases-alembic-django-cutover
 /guide/coming-from-other-orms/#house-rules-that-will-surprise-you-in-a-good-way
 /story/field_notes_uow_and_identity_map/
 /story/field_notes_uow_and_identity_map/#field-note-1-the-phantom-guestbook
@@ -732,6 +740,10 @@
 /reference/models-and-types/#int2-int2
 /reference/models-and-types/#int4-int4
 /reference/models-and-types/#bigint-bigint
+/reference/models-and-types/#oid8-oid8
+/reference/models-and-types/#xid8-xid8
+/reference/models-and-types/#pglsn-pglsn
+/reference/models-and-types/#tid-tid
 /reference/models-and-types/#float4-float4
 /reference/models-and-types/#numeric-numeric
 /reference/models-and-types/#maxlen-maxlen
@@ -975,6 +987,7 @@
 /reference/errors-and-linters/#querycancelederror-querycancelederror
 /reference/errors-and-linters/#readonlytransactionerror-readonlytransactionerror
 /reference/errors-and-linters/#insufficientprivilegeerror-insufficientprivilegeerror
+/reference/errors-and-linters/#datumversionmismatcherror-datumversionmismatcherror
 /reference/errors-and-linters/#adminshutdownerror-adminshutdownerror
 /reference/errors-and-linters/#toomanyrequestserror-toomanyrequestserror
 /reference/errors-and-linters/#subtransactionlimiterror-subtransactionlimiterror
@@ -985,6 +998,7 @@
 /reference/migrations-runner/#backfill_batches-backfill_batches
 /reference/migrations-runner/#migrationpolicy-migrationpolicy
 /reference/migrations-runner/#baseline_schema-baseline_schema
+/reference/migrations-runner/#adopt_schema-adopt_schema
 /reference/migrations-runner/#check_drift-check_drift
 /reference/migrations-runner/#ensure_pgdorm_schema-ensure_pgdorm_schema
 /reference/migrations-runner/#execute_step-execute_step
@@ -1003,6 +1017,10 @@
 /reference/migrations-runner/#migrationmode-migrationmode
 /reference/migrations-runner/#migrationrecord-migrationrecord
 /reference/migrations-runner/#migrationstatus-migrationstatus
+/reference/migrations-runner/#migrationsteprecord-migrationsteprecord
+/reference/migrations-runner/#migrationeventrecord-migrationeventrecord
+/reference/migrations-runner/#migrationeventtype-migrationeventtype
+/reference/migrations-runner/#legacymigrationrecord-legacymigrationrecord
 /reference/migrations-runner/#migration-exceptions
 /reference/migrations-runner/#checksummismatcherror-checksummismatcherror
 /reference/migrations-runner/#drifterror-drifterror
@@ -1090,6 +1108,7 @@
 /reference/migrations-ops/#renametable-renametable
 /reference/migrations-ops/#runpython-runpython
 /reference/migrations-ops/#setcolumndefault-setcolumndefault
+/reference/migrations-ops/#setcomment-setcomment
 /reference/migrations-ops/#setnotnull-setnotnull
 /reference/migrations-ops/#synctypetable-synctypetable
 /reference/migrations-ops/#validateconstraint-validateconstraint
@@ -1121,11 +1140,14 @@
 /reference/cli/#plan
 /reference/cli/#sync
 /reference/cli/#baseline
+/reference/cli/#adopt
 /reference/cli/#migration-command-group
 /reference/cli/#migration-new
 /reference/cli/#migration-render
 /reference/cli/#migration-upgrade
 /reference/cli/#migration-history
+/reference/cli/#migration-rebase
+/reference/cli/#migration-squash
 /reference/typing-and-testing/
 /reference/typing-and-testing/#typing-testing-reference
 /reference/typing-and-testing/#pgdormtyping-typing-only-protocols-aliases
@@ -1133,6 +1155,7 @@
 /reference/typing-and-testing/#boundcol-boundcol
 /reference/typing-and-testing/#colbase-colbase
 /reference/typing-and-testing/#ddllockmode-ddllockmode
+/reference/typing-and-testing/#localsettings-localsettings
 /reference/typing-and-testing/#lockpolicy-lockpolicy
 /reference/typing-and-testing/#dmlstatement-dmlstatement
 /reference/typing-and-testing/#generated-generated
@@ -1178,7 +1201,9 @@
 /reference/typing-and-testing/#templatedatabase-templatedatabase
 /reference/typing-and-testing/#testdb-testdb
 /reference/typing-and-testing/#assert_compiles-assert_compiles
+/reference/typing-and-testing/#assert_rls_coverage-assert_rls_coverage
 /reference/typing-and-testing/#assert_sql_cov-assert_sql_cov
+/reference/typing-and-testing/#discover_queries-discover_queries
 /reference/typing-and-testing/#compile_query-compile_query
 /reference/typing-and-testing/#make_syrupy_extension-make_syrupy_extension
 /reference/typing-and-testing/#normalize_sql_for_docs-normalize_sql_for_docs
@@ -1187,6 +1212,7 @@
 /reference/typing-and-testing/#isolated_db-isolated_db
 /reference/typing-and-testing/#reset_tables-reset_tables
 /reference/typing-and-testing/#sql_coverage-sql_coverage
+/reference/typing-and-testing/#pytest-plugin-flags-pytestmarksql_cov
 /reference/typing-and-testing/#pgdormenums-strict-strenum-option-namespace
 /reference/typing-and-testing/#enums-enums
 /reference/typing-and-testing/#extractfield-extractfield

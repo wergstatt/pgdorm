@@ -104,7 +104,8 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
         print("schema lint caught: SchemaLintError")
         # => schema lint caught: SchemaLintError
 
-    # 5. Compile INET/CIDR containment (`<<`) and verify PgInfinity ordering cleanly.
+    # 5. Compile INET/CIDR/PG-19 system types and verify PgInfinity & SQLSTATE hierarchy cleanly.
+    assert issubclass(pg.DatumVersionMismatchError, pg.PostgresError)
     assert date(2026, 1, 1) < pg.PgInfinity.POSITIVE
     subnet_q = pg.select(GatewaySubnet).where(
         GatewaySubnet.host_ip.inet_contained_by(IPv4Network("10.0.0.0/8"))
