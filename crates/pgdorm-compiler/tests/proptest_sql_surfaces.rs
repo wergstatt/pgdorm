@@ -30,6 +30,7 @@ fn plain_col(name: impl Into<String>, pg_type: PgType, primary_key: bool) -> Col
         is_discriminator: false,
         default_sql: None,
         generated: None,
+        comment: None,
     }
 }
 
@@ -261,6 +262,7 @@ proptest! {
             external_partition: false,
             temp_mode: None,
             unlogged: false,
+            comment: None,
         };
         let ddls = compile_create_table(&tbl, None);
         let expected_with = format!("WITH ({key} = {int_str})");
@@ -384,6 +386,7 @@ proptest! {
             external_partition: false,
             temp_mode: None,
             unlogged: false,
+            comment: None,
         };
         let ddls = compile_create_table(&tbl_def, None);
         prop_assert!(ddls.iter().all(|d| !d.contains("REFERENCES")));

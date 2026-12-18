@@ -326,5 +326,16 @@ pub enum DdlStmt {
         privileges: Vec<String>,
         revoke: bool,
     },
+    CommentOnTable {
+        schema: Option<String>,
+        table: String,
+        comment: Option<String>,
+    },
+    CommentOnColumn {
+        schema: Option<String>,
+        table: String,
+        column: String,
+        comment: Option<String>,
+    },
     DeallocateAll,
 }

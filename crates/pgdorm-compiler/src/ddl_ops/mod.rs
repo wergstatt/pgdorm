@@ -134,6 +134,8 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::CreateIndex { .. }
         | DdlStmt::DropIndex { .. }
         | DdlStmt::AnalyzeTable { .. }
+        | DdlStmt::CommentOnTable { .. }
+        | DdlStmt::CommentOnColumn { .. }
         | DdlStmt::DeallocateAll => table::compile_index_and_admin_ddl(stmt),
         DdlStmt::EnableRls { .. }
         | DdlStmt::DisableRls { .. }
@@ -165,6 +167,10 @@ pub fn compile_ddl_checked(stmt: &DdlStmt) -> Result<String, pgdorm_ir::IrError>
         | DdlStmt::GrantSchemaSequences { .. }
         | DdlStmt::RevokeSchemaSequences { .. }
         | DdlStmt::AlterDefaultPrivileges { .. } => compile_rbac_ddl(stmt),
+        DdlStmt::CommentOnTable { comment, .. } | DdlStmt::CommentOnColumn { comment, .. } => {
+            table::validate_sql_comment(comment.as_deref())?;
+            Ok(compile_ddl(stmt))
+        }
         _ => Ok(compile_ddl(stmt)),
     }
 }

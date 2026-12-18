@@ -527,6 +527,7 @@ fn emits_create_table_and_auto_fk_index() {
             is_discriminator: false,
             default_sql: None,
             generated: None,
+            comment: None,
         }
     }
 
@@ -561,6 +562,7 @@ fn emits_create_table_and_auto_fk_index() {
         external_partition: false,
         temp_mode: None,
         unlogged: false,
+        comment: None,
     };
 
     let stmts = compile_create_table(&post, Some("t_test"));
@@ -848,7 +850,8 @@ fn rbac_ddl_rejects_invalid_privileges_object_kinds_and_identifiers() {
 }
 
 #[test]
-fn compiles_custom_index_storage_params_period_fks_excludes_and_external_partition() {
+fn compiles_custom_index_storage_params_period_fks_excludes_and_external_partition(
+) -> Result<(), Box<dyn std::error::Error>> {
     use pgdorm_compiler::compile_create_table;
     use pgdorm_ir::{
         ColumnDef, ExcludeConstraintDef, ForeignKeyDef, IndexDef, IndexMethod, PartitionSpec,
@@ -866,6 +869,7 @@ fn compiles_custom_index_storage_params_period_fks_excludes_and_external_partiti
         is_discriminator: false,
         default_sql: None,
         generated: None,
+        comment: None,
     };
 
     let booking = TableDef {
@@ -904,8 +908,8 @@ fn compiles_custom_index_storage_params_period_fks_excludes_and_external_partiti
             opclass: Some("vector_cosine_ops".into()),
             exprs: vec![],
             storage_params: vec![
-                StorageParam::new("m", "16").unwrap(),
-                StorageParam::new("ef_construction", "64").unwrap(),
+                StorageParam::new("m", "16")?,
+                StorageParam::new("ef_construction", "64")?,
             ],
         }],
         temporal_constraints: vec![],
@@ -926,6 +930,7 @@ fn compiles_custom_index_storage_params_period_fks_excludes_and_external_partiti
         external_partition: true,
         temp_mode: None,
         unlogged: false,
+        comment: None,
     };
 
     let stmts = compile_create_table(&booking, Some("dorm"));
@@ -935,6 +940,7 @@ fn compiles_custom_index_storage_params_period_fks_excludes_and_external_partiti
         "create_table_period_fk_exclude_and_hnsw",
         stmts.join("\n\n")
     );
+    Ok(())
 }
 
 #[test]
@@ -996,4 +1002,117 @@ fn compiles_alter_table_add_period_fk_and_add_exclude() {
     });
     assert!(single_period.contains("FOREIGN KEY (PERIOD during)"));
     assert!(single_period.contains("REFERENCES dorm.slot (PERIOD during)"));
+}
+
+#[test]
+fn compiles_comment_on_table_and_column_ddl_and_rejects_invalid_comments(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use pgdorm_compiler::{compile_create_table, compile_ddl, compile_ddl_checked, DdlStmt};
+    use pgdorm_ir::{ColumnDef, IrError, PgType, TableDef};
+
+    let tbl_set = compile_ddl_checked(&DdlStmt::CommentOnTable {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        comment: Some("Elephant's sleeping quarters".into()),
+    })?;
+    assert_eq!(
+        tbl_set,
+        "COMMENT ON TABLE dorm.room IS 'Elephant''s sleeping quarters'"
+    );
+
+    let tbl_clear = compile_ddl_checked(&DdlStmt::CommentOnTable {
+        schema: None,
+        table: "order".into(),
+        comment: None,
+    })?;
+    assert_eq!(tbl_clear, "COMMENT ON TABLE \"order\" IS NULL");
+
+    let col_set = compile_ddl_checked(&DdlStmt::CommentOnColumn {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        column: "max_weight_kg".into(),
+        comment: Some("Floor load limit (kg)".into()),
+    })?;
+    assert_eq!(
+        col_set,
+        "COMMENT ON COLUMN dorm.room.max_weight_kg IS 'Floor load limit (kg)'"
+    );
+
+    let col_clear = compile_ddl(&DdlStmt::CommentOnColumn {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        column: "max_weight_kg".into(),
+        comment: None,
+    });
+    assert_eq!(
+        col_clear,
+        "COMMENT ON COLUMN dorm.room.max_weight_kg IS NULL"
+    );
+
+    assert!(matches!(
+        compile_ddl_checked(&DdlStmt::CommentOnTable {
+            schema: Some("dorm".into()),
+            table: "room".into(),
+            comment: Some(String::new()),
+        }),
+        Err(IrError::InvalidDdlExpression { .. })
+    ));
+    assert!(matches!(
+        compile_ddl_checked(&DdlStmt::CommentOnColumn {
+            schema: Some("dorm".into()),
+            table: "room".into(),
+            column: "code".into(),
+            comment: Some("bad\0text".into()),
+        }),
+        Err(IrError::InvalidDdlExpression { .. })
+    ));
+
+    let base_col = |name: &str, pg_type: PgType, pk: bool, comment: Option<&str>| ColumnDef {
+        name: name.into(),
+        pg_type,
+        nullable: false,
+        primary_key: pk,
+        unique: false,
+        nulls_not_distinct: false,
+        identity: pk,
+        is_discriminator: false,
+        default_sql: None,
+        generated: None,
+        comment: comment.map(str::to_owned),
+    };
+    let mut room = TableDef {
+        schema: Some("dorm".into()),
+        name: "room".into(),
+        columns: vec![
+            base_col("room_id", PgType::Int8, true, None),
+            base_col("code", PgType::Text, false, None),
+        ],
+        pk_order: vec![],
+        foreign_keys: vec![],
+        unique_constraints: vec![],
+        indexes: vec![],
+        temporal_constraints: vec![],
+        excludes: vec![],
+        checks: vec![],
+        partition_by: None,
+        external_partition: false,
+        temp_mode: None,
+        unlogged: false,
+        comment: None,
+    };
+    assert_eq!(compile_create_table(&room, None).len(), 1);
+
+    room.comment = Some("Room's catalog".into());
+    room.columns[1].comment = Some("Short room code".into());
+    let with_comments = compile_create_table(&room, None);
+    assert_eq!(with_comments.len(), 3);
+    assert_eq!(
+        with_comments[1],
+        "COMMENT ON TABLE dorm.room IS 'Room''s catalog'"
+    );
+    assert_eq!(
+        with_comments[2],
+        "COMMENT ON COLUMN dorm.room.code IS 'Short room code'"
+    );
+    Ok(())
 }

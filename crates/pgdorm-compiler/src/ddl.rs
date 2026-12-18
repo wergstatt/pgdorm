@@ -364,5 +364,22 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
             storage_params: &idx.storage_params,
         }));
     }
+    if let Some(comment) = table.comment.as_deref() {
+        stmts.push(crate::ddl_ops::table::format_comment_on_table(
+            schema,
+            &table.name,
+            Some(comment),
+        ));
+    }
+    for col in &table.columns {
+        if let Some(comment) = col.comment.as_deref() {
+            stmts.push(crate::ddl_ops::table::format_comment_on_column(
+                schema,
+                &table.name,
+                &col.name,
+                Some(comment),
+            ));
+        }
+    }
     stmts
 }

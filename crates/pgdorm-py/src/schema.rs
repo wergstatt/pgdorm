@@ -31,6 +31,8 @@ struct PyColumnIrSpec {
     is_discriminator: bool,
     default_sql: Option<String>,
     generated: Option<PyGeneratedSpec>,
+    #[pyo3(default)]
+    comment: Option<String>,
 }
 
 #[derive(FromPyObject)]
@@ -130,6 +132,8 @@ pub struct PyTableIrSpec {
     temp_mode: Option<String>,
     #[pyo3(default)]
     unlogged: bool,
+    #[pyo3(default)]
+    comment: Option<String>,
 }
 
 #[pyfunction]
@@ -219,26 +223,48 @@ fn parse_temp_mode(temp_mode: Option<&str>) -> PyResult<Option<TempMode>> {
     }
 }
 
+fn validate_opt_comment(comment: Option<String>) -> PyResult<Option<String>> {
+    if let Some(ref text) = comment {
+        if text.is_empty() {
+            return Err(PyValueError::new_err(
+                "empty SQL comment is forbidden (omit comment or pass None)",
+            ));
+        }
+        if text.contains('\0') {
+            return Err(PyValueError::new_err(
+                "SQL comment must not contain NUL bytes",
+            ));
+        }
+    }
+    Ok(comment)
+}
+
+fn parse_column_def(c: PyColumnIrSpec) -> PyResult<ColumnDef> {
+    Ok(ColumnDef {
+        name: c.name,
+        pg_type: c.pg_type.0,
+        nullable: c.nullable,
+        primary_key: c.primary_key,
+        unique: c.unique,
+        nulls_not_distinct: c.nulls_not_distinct,
+        identity: c.identity,
+        is_discriminator: c.is_discriminator,
+        default_sql: c.default_sql,
+        generated: c.generated.map(|g| GeneratedCol {
+            expr_sql: g.expr_sql,
+            stored: g.stored,
+        }),
+        comment: validate_opt_comment(c.comment)?,
+    })
+}
+
 pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
+    let table_comment = validate_opt_comment(spec.comment)?;
     let columns = spec
         .columns
         .into_iter()
-        .map(|c| ColumnDef {
-            name: c.name,
-            pg_type: c.pg_type.0,
-            nullable: c.nullable,
-            primary_key: c.primary_key,
-            unique: c.unique,
-            nulls_not_distinct: c.nulls_not_distinct,
-            identity: c.identity,
-            is_discriminator: c.is_discriminator,
-            default_sql: c.default_sql,
-            generated: c.generated.map(|g| GeneratedCol {
-                expr_sql: g.expr_sql,
-                stored: g.stored,
-            }),
-        })
-        .collect();
+        .map(parse_column_def)
+        .collect::<PyResult<Vec<_>>>()?;
     let foreign_keys = spec
         .foreign_keys
         .into_iter()
@@ -318,5 +344,6 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         external_partition: spec.external_partition,
         temp_mode: parse_temp_mode(spec.temp_mode.as_deref())?,
         unlogged: spec.unlogged,
+        comment: table_comment,
     })
 }

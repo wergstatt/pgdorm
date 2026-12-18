@@ -2,7 +2,9 @@
 
 pub(crate) mod specs;
 
-use pgdorm_compiler::{compile_create_extension, compile_ddl, compile_rbac_ddl, DdlStmt};
+use pgdorm_compiler::{
+    compile_create_extension, compile_ddl, compile_ddl_checked, compile_rbac_ddl, DdlStmt,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -27,6 +29,14 @@ impl PyCompiledDdl {
 
     pub(crate) fn from_rbac_stmt(stmt: &DdlStmt) -> PyResult<Self> {
         let sql = compile_rbac_ddl(stmt).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self {
+            sql,
+            requires_pg19: false,
+        })
+    }
+
+    pub(crate) fn from_checked_stmt(stmt: &DdlStmt) -> PyResult<Self> {
+        let sql = compile_ddl_checked(stmt).map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(Self {
             sql,
             requires_pg19: false,
@@ -591,6 +601,36 @@ impl PyCompiledDdl {
             object_kind,
             privileges,
             revoke,
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, comment=None))]
+    fn comment_on_table(
+        schema: Option<String>,
+        table: String,
+        comment: Option<String>,
+    ) -> PyResult<Self> {
+        Self::from_checked_stmt(&DdlStmt::CommentOnTable {
+            schema,
+            table,
+            comment,
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, column, comment=None))]
+    fn comment_on_column(
+        schema: Option<String>,
+        table: String,
+        column: String,
+        comment: Option<String>,
+    ) -> PyResult<Self> {
+        Self::from_checked_stmt(&DdlStmt::CommentOnColumn {
+            schema,
+            table,
+            column,
+            comment,
         })
     }
 
