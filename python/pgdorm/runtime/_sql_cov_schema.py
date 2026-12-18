@@ -8,6 +8,7 @@ from pgdorm._pgdorm import (
     CheckViolationError,
     ExclusionViolationError,
     InsufficientPrivilegeError,
+    PostgresError,
     RustCompiledQuery,
     RustExpr,
     RustPool,
@@ -55,9 +56,9 @@ class _GenSchemaSpec:
     strict: bool = False
 
 
-_GEN_BRANCH_CACHE: WeakKeyDictionary[
-    type[Table], tuple[_GeneratedProbeSpec, ...]
-] = WeakKeyDictionary()
+_GEN_BRANCH_CACHE: WeakKeyDictionary[type[Table], tuple[_GeneratedProbeSpec, ...]] = (
+    WeakKeyDictionary()
+)
 
 
 def table_key_of(tbl: type[Table]) -> str:
@@ -266,7 +267,9 @@ def record_dml_schema_outcome(
         )
 
 
-def _table_coverage_schema(tbl: type[Table]) -> tuple[
+def _table_coverage_schema(
+    tbl: type[Table],
+) -> tuple[
     tuple[tuple[str, tuple[str, ...]], ...],
     tuple[tuple[str, tuple[str, ...]], ...],
 ]:
@@ -330,6 +333,17 @@ def needs_async_schema_probes(
     return any(_branching_generated_cols(tbl) for tbl in set(tables_by_key.values()))
 
 
+async def _exec_silent_rows(
+    rust: RustPool | RustTx | RustSession,
+    compiled: RustCompiledQuery,
+) -> Sequence[object] | None:
+    try:
+        rows, _ = await rust.execute_compiled_silent(compiled)
+    except PostgresError, RuntimeError, OSError:
+        return None
+    return rows
+
+
 async def _probe_exclude_predicates(
     rust: RustPool | RustTx | RustSession,
     dml_table: type[Table],
@@ -344,10 +358,7 @@ async def _probe_exclude_predicates(
         expr: Expr[bool] = Expr(ex.where_expr)
         stmt = select(dml_table).columns(bool_or(expr.is_true()), bool_or(expr.is_not_true()))
         compiled = compile_statement(stmt, search_path=search_path)
-        try:
-            rows, _ = await rust.execute_compiled_silent(compiled)
-        except Exception:
-            continue
+        rows = await _exec_silent_rows(rust, compiled)
         if rows and isinstance(rows[0], tuple) and len(rows[0]) == 2:
             checked, exempt = bool(rows[0][0]), bool(rows[0][1])
             record_rollup(
@@ -376,10 +387,7 @@ async def _probe_generated_columns(
         pq: RustCompiledQuery | None = compiled.inspect_coverage(schema_spec).probe_compiled()
         if pq is None:
             continue
-        try:
-            rows, _ = await rust.execute_compiled_silent(pq)
-        except Exception:
-            continue
+        rows = await _exec_silent_rows(rust, pq)
         if rows and isinstance(rows[0], tuple) and isinstance(rows[0][0], list):
             hits = [bool(v) for v in rows[0][0]]
             record_rollup(tbl, f"schema_generated:{tkey}:{gspec.col_name}", gspec.branches, hits)

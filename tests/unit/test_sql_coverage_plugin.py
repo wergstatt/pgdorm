@@ -4,7 +4,7 @@ import importlib
 import json
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any, Protocol, cast
 
@@ -19,6 +19,7 @@ from pgdorm.testing import (
     SqlCoverageRecorder,
     SqlCoverageReport,
     SqlQueryCoverage,
+    normalize_sql_for_docs,
     sql_coverage,
 )
 from pgdorm.typing import SqlReportTargets
@@ -1089,3 +1090,189 @@ def test_plugin_baseline_and_fail_on_regression(
         ),
     ):
         assert eval_reg(single_diff, fail_on_regression=True) is not None
+
+
+def test_normalize_sql_for_docs_parameterized_schema_patterns() -> None:
+    sql = (
+        'SELECT * FROM "t_0123456789ab".guest JOIN "dorm_ro_alpha".room ON true '
+        "WHERE schema_name IN ('t_0123456789ab', 'dorm_rw_beta')"
+    )
+    default_norm = normalize_sql_for_docs(sql)
+    assert '"t_0123456789ab".' not in default_norm
+    assert "'<schema>'" in default_norm
+    assert '"dorm_ro_alpha".room' in default_norm
+    assert "'dorm_rw_beta'" in default_norm
+
+    custom_norm = normalize_sql_for_docs(
+        sql,
+        extra_schema_patterns=("dorm_(?:ro|rw)_[a-z0-9_]+",),
+    )
+    assert '"dorm_ro_alpha".' not in custom_norm
+    assert "JOIN room ON true" in custom_norm
+    assert "'dorm_rw_beta'" not in custom_norm
+    assert custom_norm.count("'<schema>'") == 2
+
+
+def test_sql_cov_omit_globs_and_validation(tmp_path: Path) -> None:
+    with pytest.raises(TypeError, match="bare str"), sql_coverage(omit="*.py"):
+        pass
+
+    app_dir = tmp_path / "app"
+    gen_dir = app_dir / "generated"
+    rec = SqlCoverageRecorder(
+        root=tmp_path,
+        omit=("app/generated/**", "**/migrations/*.py"),
+    )
+    assert not rec._matches_callsite(
+        SqlCallsite(file=str(gen_dir / "queries.py"), line=10, function="fn")
+    )
+    assert not rec._matches_callsite(
+        SqlCallsite(file=str(app_dir / "migrations" / "v1.py"), line=10, function="fn")
+    )
+    assert rec._matches_callsite(
+        SqlCallsite(file=str(app_dir / "service.py"), line=10, function="fn")
+    )
+
+
+def test_stale_unprobeable_ack_gate_and_codequality(
+    tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
+    plugin = _load_plugin_module(request.config)
+    base = _sample_report(hit_mask=0b11, hit_counts=(1, 1)).queries[0]
+    stale_q = SqlQueryCoverage(
+        shape_hash=base.shape_hash,
+        sql=base.sql,
+        callsites=base.callsites,
+        branches=base.branches,
+        hit_mask=base.hit_mask,
+        hit_counts=base.hit_counts,
+        executions=1,
+        unprobeable_reason=None,
+        unprobeable_ack_reason="legacy reason",
+    )
+    stale_report = SqlCoverageReport(queries=(stale_q,))
+    assert len(stale_report.stale_unprobeable_acks) == 1
+
+    cq_items = json.loads(stale_report.to_codequality(base_dir=tmp_path))
+    stale_findings = [
+        item
+        for item in cq_items
+        if item["check_name"] == "pgdorm.sql_coverage.stale_unprobeable_ack"
+    ]
+    assert len(stale_findings) == 1
+    assert stale_findings[0]["severity"] == "minor"
+    assert "legacy reason" in stale_findings[0]["description"]
+
+    # Pytest plugin --pgdorm-sql-cov-fail-on-stale-ack fails cleanly.
+    cfg = _make_config(plugin, ["--pgdorm-sql-cov-fail-on-stale-ack"])
+    plugin.pytest_configure(cfg)
+    try:
+        plugin.pytest_testnodedown(
+            _DummyWorkerNode(
+                cfg, workeroutput={"pgdorm_sql_cov": stale_report.to_payload()}, worker_id="gw0"
+            ),
+            None,
+        )
+        session = _DummySession(cfg)
+        plugin.pytest_sessionfinish(session)
+        assert session.exitstatus == pytest.ExitCode.TESTS_FAILED
+    finally:
+        plugin.pytest_unconfigure(cfg)
+
+    # tools/sql_cov_combine.py --fail-on-stale-ack fails cleanly.
+    stale_json = tmp_path / "stale.json"
+    stale_json.write_text(stale_report.to_json(), encoding="utf-8")
+    _, _, fail_msg = combine_sql_coverage([stale_json], fail_under=100.0, fail_on_stale_ack=True)
+    assert fail_msg is not None
+    assert "--fail-on-stale-ack" in fail_msg
+    assert combine_main([str(stale_json), "--fail-under", "100", "--fail-on-stale-ack"]) == 1
+    assert combine_main([str(stale_json), "--fail-under", "100"]) == 0
+
+
+def test_sql_cov_fixture_dedup_inheritance_and_marker_overrides(
+    tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
+    plugin = _load_plugin_module(request.config)
+    entry_plugin = cast(_PluginProto, importlib.import_module("_pgdorm_pytest"))
+    impl_mod = importlib.import_module("pgdorm.testing._pytest_plugin")
+
+    # Entry-point fixture works with 0 args via __wrapped__().
+    gen = entry_plugin.sql_cov.__wrapped__()
+    rec0 = next(gen)
+    assert isinstance(rec0, SqlCoverageRecorder)
+    with pytest.raises(StopIteration):
+        next(gen)
+
+    # Inherits session config (omit, capture_probe_sql, root, strict, exact_counts)
+    # while intentionally NOT inheriting --pgdorm-sql-cov-source.
+    probes_out = tmp_path / "probes.sql"
+    cfg = _make_config(
+        plugin,
+        [
+            "--pgdorm-sql-cov-source=pgdorm",
+            "--pgdorm-sql-cov-omit=**/skip.py",
+            "--pgdorm-sql-cov-strict",
+            "--pgdorm-sql-cov-exact-counts",
+            f"--pgdorm-sql-cov-base-dir={tmp_path}",
+            f"--pgdorm-sql-cov-report=probes:{probes_out}",
+        ],
+    )
+    plugin.pytest_configure(cfg)
+    try:
+
+        class _Marker:
+            def __init__(self, kwargs: Mapping[str, object]) -> None:
+                self.kwargs = kwargs
+
+        class _Node:
+            def __init__(self, marker: _Marker | None) -> None:
+                self._marker = marker
+
+            def get_closest_marker(self, name: str) -> _Marker | None:
+                return self._marker if name == "sql_cov" else None
+
+        class _Req:
+            def __init__(self, marker: _Marker | None = None) -> None:
+                self.config = cfg
+                self.node = _Node(marker)
+
+        def _req(marker: _Marker | None = None) -> pytest.FixtureRequest:
+            return cast(pytest.FixtureRequest, _Req(marker))
+
+        inherited = impl_mod.make_sql_cov_recorder(_req())
+        assert inherited._source_roots == ()
+        assert inherited._omit == ("**/skip.py",)
+        assert inherited._capture_probe_sql is True
+        assert inherited._root == str(tmp_path.resolve())
+        assert inherited._strict is True
+        assert inherited._exact_counts is True
+
+        overridden = impl_mod.make_sql_cov_recorder(
+            _req(
+                _Marker(
+                    {
+                        "sources": "pgdorm",
+                        "omit": ("*.tmp",),
+                        "capture_probe_sql": False,
+                        "root": tmp_path / "sub",
+                        "strict": False,
+                        "exact_counts": False,
+                        "include_internal": True,
+                        "include_unexecuted_prepared": True,
+                    }
+                )
+            )
+        )
+        assert len(overridden._source_roots) >= 1
+        assert overridden._omit == ("*.tmp",)
+        assert overridden._capture_probe_sql is False
+        assert overridden._strict is False
+        assert overridden._exact_counts is False
+        assert overridden._include_internal is True
+        assert overridden._include_unexecuted_prepared is True
+
+        for bad_kw in ({"unknown": True}, {"sources": 123}, {"root": 123}):
+            with pytest.raises(pytest.UsageError):
+                impl_mod.make_sql_cov_recorder(_req(_Marker(bad_kw)))
+    finally:
+        plugin.pytest_unconfigure(cfg)

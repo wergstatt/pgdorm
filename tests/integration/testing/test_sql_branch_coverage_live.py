@@ -32,6 +32,8 @@ from tests.test_support.dorm import (
 from tests.test_support.factories import DormSeededEnv
 from tests.test_support.fixtures import worker_db_dsn
 
+_THIS_FILE = str(Path(__file__).resolve())
+
 
 async def test_sql_coverage_live_where_case_join_and_trace_invisibility(
     dorm_seeded: DormSeededEnv,
@@ -612,9 +614,7 @@ async def test_shortcut_dml_and_sti_rollup_live(dorm_db: TestDB) -> None:
         assert fresh.message == "Updated"
 
         # 3. STI CleaningTask rolls discriminator into a single table-scoped rollup entry.
-        await dorm_db.all(
-            pg.select(CleaningTask).where(CleaningTask.done.is_false()).tag("sti.q1")
-        )
+        await dorm_db.all(pg.select(CleaningTask).where(CleaningTask.done.is_false()).tag("sti.q1"))
         await dorm_db.all(
             pg.select(CleaningTask).where(CleaningTask.summary == "Sweep floor").tag("sti.q2")
         )
@@ -628,7 +628,9 @@ async def test_shortcut_dml_and_sti_rollup_live(dorm_db: TestDB) -> None:
     assert q_upd.covered_count == q_upd.total_count == 2
 
     opt_queries = [
-        q for q in report.queries if any(b.kind is SqlBranchKind.OPTIMISTIC_LOCK for b in q.branches)
+        q
+        for q in report.queries
+        if any(b.kind is SqlBranchKind.OPTIMISTIC_LOCK for b in q.branches)
     ]
     assert len(opt_queries) == 1
     assert opt_queries[0].covered_count == opt_queries[0].total_count == 2
@@ -636,33 +638,46 @@ async def test_shortcut_dml_and_sti_rollup_live(dorm_db: TestDB) -> None:
     rollup_q = by_tag["table_filter:ops.task:sti_discriminator"]
     assert rollup_q.covered_count == rollup_q.total_count == 2
     assert rollup_q.executions == 2
-    assert rollup_q.callsites and rollup_q.callsites[0].is_definition is True
-    # Neither STI query carries redundant discriminator branches locally.
-    assert len(by_tag["sti.q1"].branches) == 2
-    assert len(by_tag["sti.q2"].branches) == 2
+    assert rollup_q.callsites
+    assert rollup_q.callsites[0].is_definition is True
+    # Neither STI query carries redundant discriminator predicate branches locally.
+    assert len(by_tag["sti.q1"].branches) == 4
+    assert all(
+        "task_kind_type_id" not in b.sql_fragment
+        for b in by_tag["sti.q1"].branches
+        if b.kind is SqlBranchKind.WHERE_PREDICATE
+    )
+    assert len(by_tag["sti.q2"].branches) == 4
+    assert all(
+        "task_kind_type_id" not in b.sql_fragment
+        for b in by_tag["sti.q2"].branches
+        if b.kind is SqlBranchKind.WHERE_PREDICATE
+    )
 
 
 async def test_dynamic_pg_proc_safe_functions_silent_and_fail_closed(
-    dorm_db: TestDB,
+    pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
     import pgdorm.migrate as pgm
+    from tests.test_support.factories import create_dorm_schema
     from tests.test_support.onboarding import load_sql_schema
 
-    await pgm.apply_ddl(dorm_db, pgm.CreateExtension(name="pg_trgm", schema="public"))
+    await create_dorm_schema(pg_db)
+    await pgm.apply_ddl(pg_db, pgm.CreateExtension(name="pg_trgm", schema="public"))
     load_sql_schema(
-        dorm_db,
+        pg_db,
         pg_info,
         (
-            "CREATE OR REPLACE FUNCTION desk.double_points(n integer) "
-            "RETURNS integer LANGUAGE sql IMMUTABLE AS $$ SELECT n * 2 $$;"
-            "CREATE OR REPLACE FUNCTION desk.mixed_vol(n integer) "
-            "RETURNS integer LANGUAGE sql IMMUTABLE AS $$ SELECT n $$;"
-            "CREATE OR REPLACE FUNCTION desk.mixed_vol(s text) "
+            "CREATE OR REPLACE FUNCTION double_points(n bigint) "
+            "RETURNS bigint LANGUAGE sql IMMUTABLE AS $$ SELECT n * 2 $$;"
+            "CREATE OR REPLACE FUNCTION mixed_vol(n bigint) "
+            "RETURNS bigint LANGUAGE sql IMMUTABLE AS $$ SELECT n $$;"
+            "CREATE OR REPLACE FUNCTION mixed_vol(s text) "
             "RETURNS text LANGUAGE sql VOLATILE AS $$ SELECT s || clock_timestamp()::text $$;"
         ),
     )
-    await dorm_db.insert(
+    await pg_db.insert(
         Guest(
             email="trgm-1@savanna.org",
             first_name="Jumbo",
@@ -671,7 +686,7 @@ async def test_dynamic_pg_proc_safe_functions_silent_and_fail_closed(
             peanut_points=30,
         )
     )
-    await dorm_db.insert(
+    await pg_db.insert(
         Guest(
             email="trgm-2@savanna.org",
             first_name="Zebra",
@@ -687,33 +702,27 @@ async def test_dynamic_pg_proc_safe_functions_silent_and_fail_closed(
         .tag("dyn.trgm")
     )
     udf_q = (
-        pg.select(Guest)
-        .where(pg.func("desk.double_points", Guest.peanut_points) > 20)
-        .tag("dyn.udf")
+        pg.select(Guest).where(pg.func("double_points", Guest.peanut_points) > 20).tag("dyn.udf")
     )
-    mixed_q = (
-        pg.select(Guest)
-        .where(pg.func("desk.mixed_vol", Guest.peanut_points) > 0)
-        .tag("dyn.mixed")
-    )
+    mixed_q = pg.select(Guest).where(pg.func("mixed_vol", Guest.peanut_points) > 0).tag("dyn.mixed")
 
     with sql_coverage() as cov:
-        stats_before = dorm_db.stats()
-        async with dorm_db.trace() as tr:
-            matched = await dorm_db.all(trgm_q)
-        stats_after = dorm_db.stats()
+        stats_before = pg_db.stats()
+        async with pg_db.trace() as tr:
+            matched = await pg_db.all(trgm_q)
+        stats_after = pg_db.stats()
         assert len(matched) == 1
         assert tr.rtts == 1
         assert stats_after.rtts_total - stats_before.rtts_total == 1
         assert stats_after.queries_executed - stats_before.queries_executed == 1
 
-        async with dorm_db.pipeline() as pipe:
+        async with pg_db.pipeline() as pipe:
             h_udf = pipe.add(udf_q)
             h_mixed = pipe.add(mixed_q)
         assert len(h_udf.all()) == 1
         assert len(h_mixed.all()) == 2
 
-        streamed = [row async for batch in dorm_db.stream(trgm_q) for row in batch]
+        streamed = [row async for batch in pg_db.stream(trgm_q) for row in batch]
         assert len(streamed) == 1
 
     report = cov.report()
@@ -724,7 +733,7 @@ async def test_dynamic_pg_proc_safe_functions_silent_and_fail_closed(
     assert by_tag["dyn.udf"].is_probeable is True
     assert by_tag["dyn.udf"].covered_count >= 2
     assert by_tag["dyn.mixed"].is_probeable is False
-    assert by_tag["dyn.mixed"].unprobeable_reason == "volatile_function:desk.mixed_vol"
+    assert by_tag["dyn.mixed"].unprobeable_reason == "volatile_function:mixed_vol"
 
 
 async def test_schema_side_check_exclude_and_rls_coverage_live(
@@ -787,9 +796,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
         await pg_db.insert(ext_mod.CabanaHold(cabana_code="CAB-1", during=stay, confirmed=True))
         await pg_db.insert(ext_mod.CabanaHold(cabana_code="CAB-1", during=stay, confirmed=False))
         with pytest.raises(pg.ExclusionViolationError):
-            await pg_db.insert(
-                ext_mod.CabanaHold(cabana_code="CAB-1", during=stay, confirmed=True)
-            )
+            await pg_db.insert(ext_mod.CabanaHold(cabana_code="CAB-1", during=stay, confirmed=True))
     ex_entries = [
         q for q in cov_ex.report().queries if (q.op_tag or "").startswith("schema_exclude:")
     ]
@@ -950,8 +957,7 @@ async def test_prepared_query_executed_vs_unexecuted_live(dorm_db: TestDB) -> No
     q_dead = pg.prepare(
         lambda pts: pg.select(Guest).where(Guest.peanut_points > pts).tag("prep.live.dead")
     )
-    this_file = str(Path(__file__).resolve())
-    with sql_coverage(sources=(this_file,), include_unexecuted_prepared=True) as cov:
+    with sql_coverage(sources=(_THIS_FILE,), include_unexecuted_prepared=True) as cov:
         rows = await dorm_db.all(q_used.bind("PT"))
         assert len(rows) == 1
 
@@ -989,7 +995,7 @@ async def test_saturation_skips_redundant_probes_unless_exact_counts(dorm_db: Te
     )
     q = pg.select(Guest).where(Guest.peanut_points > 50).tag("sat.q")
 
-    # 1. Default exact_counts=False: saturates on exec 1 (both true & false hit), skips probe on 2-4.
+    # 1. Default exact_counts=False: saturates on exec 1 and skips shadow probes on runs 2-4.
     with sql_coverage() as cov_fast:
         for _ in range(4):
             await dorm_db.all(q)

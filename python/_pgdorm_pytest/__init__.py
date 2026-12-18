@@ -16,9 +16,11 @@ def _is_enabled(config: pytest.Config) -> bool:
     return bool(
         getattr(config.option, "pgdorm_sql_cov", False)
         or getattr(config.option, "pgdorm_sql_cov_source", None)
+        or getattr(config.option, "pgdorm_sql_cov_omit", None)
         or getattr(config.option, "pgdorm_sql_cov_fail_under", None) is not None
         or getattr(config.option, "pgdorm_sql_cov_fail_on_probe_error", False)
         or getattr(config.option, "pgdorm_sql_cov_fail_on_unprobeable", False)
+        or getattr(config.option, "pgdorm_sql_cov_fail_on_stale_ack", False)
         or getattr(config.option, "pgdorm_sql_cov_baseline", None) is not None
         or getattr(config.option, "pgdorm_sql_cov_fail_on_regression", False)
         or getattr(config.option, "pgdorm_sql_cov_report", None)
@@ -43,6 +45,13 @@ def _add_sql_cov_options(parser: pytest.Parser) -> None:
         help="Repeatable package or path filter for SQL coverage attribution (mirrors --cov).",
     )
     group.addoption(
+        "--pgdorm-sql-cov-omit",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="Repeatable glob pattern excluding matching callsites from SQL coverage.",
+    )
+    group.addoption(
         "--pgdorm-sql-cov-fail-under",
         action="store",
         type=float,
@@ -62,6 +71,15 @@ def _add_sql_cov_options(parser: pytest.Parser) -> None:
         default=False,
         help=(
             "Fail test run if any executed query is unprobeable without "
+            ".allow_unprobeable(reason=...). Auto-enables collection."
+        ),
+    )
+    group.addoption(
+        "--pgdorm-sql-cov-fail-on-stale-ack",
+        action="store_true",
+        default=False,
+        help=(
+            "Fail test run if any now-probeable query still carries a stale "
             ".allow_unprobeable(reason=...). Auto-enables collection."
         ),
     )
@@ -154,6 +172,10 @@ def pytest_runtest_makereport(
 
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "sql_cov(**kwargs): configure per-test sql_cov fixture options (sources, omit, ...)",
+    )
     if _is_enabled(config):
         _pytest_plugin.pytest_configure(config)
 
@@ -186,8 +208,6 @@ def pytest_unconfigure(config: pytest.Config) -> None:
 
 
 @pytest.fixture
-def sql_cov() -> Iterator[SqlCoverageRecorder]:
+def sql_cov(request: pytest.FixtureRequest | None = None) -> Iterator[SqlCoverageRecorder]:
     """Function-scoped recorder yielding structural SQL branch coverage for one test."""
-    recorder = SqlCoverageRecorder()
-    with recorder:
-        yield recorder
+    yield from _pytest_plugin.sql_cov_impl(request)

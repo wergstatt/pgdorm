@@ -1,12 +1,14 @@
+import fnmatch
 import hashlib
 import importlib.util
 import inspect
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import FrameType
 from typing import Self
 from weakref import WeakKeyDictionary, WeakSet
@@ -75,6 +77,7 @@ _STATE = _CovState()
 _SCOPED_RECORDERS: ContextVar[tuple[SqlCoverageRecorder, ...]] = ContextVar(
     "pgdorm_sql_cov_recorders", default=()
 )
+_PAUSED: ContextVar[bool] = ContextVar("pgdorm_sql_cov_paused", default=False)
 
 _RUNTIME_DIR = Path(__file__).resolve().parent
 _PGDORM_ROOT = os.path.realpath(str(_RUNTIME_DIR.parent))
@@ -102,9 +105,9 @@ _PLUMBING_FILES = frozenset(
 )
 _NORM_PATH_CACHE: dict[str, str] = {}
 _TABLE_CALLSITE_CACHE: WeakKeyDictionary[type[Table], SqlCallsite | None] = WeakKeyDictionary()
-_TABLE_FILTER_ROLLUP_CACHE: WeakKeyDictionary[
-    type[Table], dict[str, tuple[SqlBranch, ...]]
-] = WeakKeyDictionary()
+_TABLE_FILTER_ROLLUP_CACHE: WeakKeyDictionary[type[Table], dict[str, tuple[SqlBranch, ...]]] = (
+    WeakKeyDictionary()
+)
 
 
 def _rollup_shape_hash(rollup_key: str) -> str:
@@ -267,6 +270,30 @@ def _resolve_single_source(raw: str) -> tuple[str, ...]:
     return (_norm_path(str(candidate)),)
 
 
+def _normalize_omit_globs(omit: Sequence[str]) -> tuple[str, ...]:
+    if isinstance(omit, str):
+        raise TypeError("omit must be a sequence of glob patterns, not a bare str")
+    return tuple(p.strip() for p in omit if p.strip())
+
+
+def _matches_omit(file_path: str, root_path: Path, patterns: tuple[str, ...]) -> bool:
+    if not patterns:
+        return False
+    rel_posix = _rel_posix_path(file_path, root_path)
+    abs_posix = Path(file_path).as_posix()
+    rel_pure = PurePosixPath(rel_posix)
+    abs_pure = PurePosixPath(abs_posix)
+    for pat in patterns:
+        if (
+            rel_pure.full_match(pat)
+            or abs_pure.full_match(pat)
+            or fnmatch.fnmatch(rel_posix, pat)
+            or fnmatch.fnmatch(abs_posix, pat)
+        ):
+            return True
+    return False
+
+
 def _resolve_source_roots(sources: Sequence[str]) -> tuple[str, ...]:
     if isinstance(sources, str):
         raise TypeError("sources must be a sequence of package names or paths, not a bare str")
@@ -357,33 +384,21 @@ class _MutableQueryEntry:
         "unprobeable_reason",
     )
 
-    def __init__(
-        self,
-        *,
-        shape_hash: str,
-        sql: str,
-        op_tag: str | None,
-        branches: tuple[SqlBranch, ...],
-        unprobeable_reason: str | None,
-        unprobeable_ack_reason: str | None = None,
-        probe_sql: str | None = None,
-        probe_timing: str | None = None,
-        param_names: tuple[str, ...] | None = None,
-    ) -> None:
-        self.shape_hash = shape_hash
-        self.sql = sql
-        self.op_tag = op_tag
+    def __init__(self, meta: _EntryMeta) -> None:
+        self.shape_hash = meta.shape_hash
+        self.sql = meta.sql
+        self.op_tag = meta.op_tag
         self.callsites: list[SqlCallsite] = []
-        self.branches = branches
+        self.branches = meta.branches
         self.hit_mask: int = 0
-        self.hit_counts: list[int] = [0] * len(branches)
+        self.hit_counts: list[int] = [0] * len(meta.branches)
         self.executions: int = 0
-        self.unprobeable_reason = unprobeable_reason
-        self.unprobeable_ack_reason = unprobeable_ack_reason
+        self.unprobeable_reason = meta.unprobeable_reason
+        self.unprobeable_ack_reason = meta.unprobeable_ack_reason
         self.probe_errors: list[str] = []
-        self.probe_sql = probe_sql
-        self.probe_timing = probe_timing
-        self.param_names = param_names
+        self.probe_sql = meta.probe_sql
+        self.probe_timing = meta.probe_timing
+        self.param_names = meta.param_names
         self.rollup_hashes: list[str] = []
 
     def is_saturated(self) -> bool:
@@ -486,6 +501,7 @@ class SqlCoverageRecorder:
         "_executed_prepared",
         "_include_internal",
         "_include_unexecuted_prepared",
+        "_omit",
         "_root",
         "_session_installed",
         "_source_roots",
@@ -503,9 +519,11 @@ class SqlCoverageRecorder:
         strict: bool = False,
         include_unexecuted_prepared: bool = False,
         exact_counts: bool = False,
+        omit: Sequence[str] = (),
     ) -> None:
         self._source_roots = _resolve_source_roots(sources)
         self._sources = tuple(sources)
+        self._omit = _normalize_omit_globs(omit)
         self._include_internal = include_internal
         self._capture_probe_sql = capture_probe_sql
         self._root = _norm_path(str(root)) if root is not None else _norm_path(str(Path.cwd()))
@@ -516,6 +534,16 @@ class SqlCoverageRecorder:
         self._executed_prepared: WeakSet[PreparedQuery[object]] = WeakSet()
         self._ctx_tokens: list[Token[tuple[SqlCoverageRecorder, ...]]] = []
         self._session_installed: bool = False
+
+    @classmethod
+    @contextmanager
+    def pause(cls) -> Generator[None]:
+        """Temporarily suspend SQL branch coverage recording for the current async task."""
+        tok = _PAUSED.set(True)
+        try:
+            yield
+        finally:
+            _PAUSED.reset(tok)
 
     def __enter__(self) -> Self:
         _STATE.active += 1
@@ -623,6 +651,8 @@ class SqlCoverageRecorder:
         return SqlCoverageReport(queries=frozen, root=self._root if frozen else None)
 
     def _matches_callsite(self, cs: SqlCallsite) -> bool:
+        if self._omit and _matches_omit(cs.file, Path(self._root), self._omit):
+            return False
         if self._source_roots:
             return any(_is_under_root(cs.file, root) for root in self._source_roots)
         return self._include_internal or not _is_under_root(cs.file, _PGDORM_ROOT)
@@ -650,17 +680,7 @@ class SqlCoverageRecorder:
     ) -> None:
         entry = self._entries.get(meta.shape_hash)
         if entry is None:
-            entry = _MutableQueryEntry(
-                shape_hash=meta.shape_hash,
-                sql=meta.sql,
-                op_tag=meta.op_tag,
-                branches=meta.branches,
-                unprobeable_reason=meta.unprobeable_reason,
-                unprobeable_ack_reason=meta.unprobeable_ack_reason,
-                probe_sql=meta.probe_sql,
-                probe_timing=meta.probe_timing,
-                param_names=meta.param_names,
-            )
+            entry = _MutableQueryEntry(meta)
             self._entries[meta.shape_hash] = entry
         elif entry.param_names is None and meta.param_names is not None:
             entry.param_names = meta.param_names
@@ -714,9 +734,7 @@ class SqlCoverageRecorder:
         for rollup_key, raw_group in rollup_groups.items():
             tbl = _rollup_table_from_key(rollup_key, pending.tables_by_key)
             is_tf = rollup_key.startswith("table_filter:")
-            norm_branches, kept_indices = _normalize_rollup_specs(
-                raw_group, is_table_filter=is_tf
-            )
+            norm_branches, kept_indices = _normalize_rollup_specs(raw_group, is_table_filter=is_tf)
             canonical = (
                 _canonical_table_filter_branches(tbl, rollup_key)
                 if is_tf and tbl is not None
@@ -756,51 +774,17 @@ class SqlCoverageRecorder:
         if pending.prepared is not None:
             self._executed_prepared.add(pending.prepared)
         param_names = pending.prepared.param_names if pending.prepared is not None else None
-        raw_branches = sorted(pending.probe.branches, key=lambda b: b.index)
-        if not self._strict and pending.non_strict_keep is not None:
-            keep = pending.non_strict_keep
-            raw_branches = [b for b in raw_branches if b.index in keep]
-        has_rollup = any(b.rollup_key is not None for b in raw_branches)
+        raw_branches = _filter_strict_branches(
+            pending.probe.branches,
+            strict=self._strict,
+            non_strict_keep=pending.non_strict_keep,
+        )
+        local_specs, rollup_groups = _partition_rollup_branches(raw_branches)
         probe_sql = (
             _read_opt_str_attr(pending.probe, "probe_sql") if self._capture_probe_sql else None
         )
         probe_timing = (
             _read_opt_str_attr(pending.probe, "probe_timing") if self._capture_probe_sql else None
-        )
-        if not has_rollup:
-            proj_hits = (
-                [hits[b.index] if b.index < len(hits) else False for b in raw_branches]
-                if hits is not None
-                else None
-            )
-            self._record_entry(
-                _EntryMeta(
-                    shape_hash=pending.shape_hash,
-                    sql=pending.sql,
-                    op_tag=pending.op_tag,
-                    branches=_convert_branches(raw_branches),
-                    unprobeable_reason=pending.probe.unprobeable_reason,
-                    unprobeable_ack_reason=pending.unprobeable_ack_reason,
-                    probe_sql=probe_sql,
-                    probe_timing=probe_timing,
-                    param_names=param_names,
-                ),
-                callsites=callsites,
-                hits=proj_hits,
-                probe_error=probe_error,
-            )
-            return
-        local_specs: list[RustBranchSpec] = []
-        rollup_groups: dict[str, list[RustBranchSpec]] = {}
-        for spec in raw_branches:
-            if spec.rollup_key is None:
-                local_specs.append(spec)
-            else:
-                rollup_groups.setdefault(spec.rollup_key, []).append(spec)
-        local_hits = (
-            [hits[s.index] if s.index < len(hits) else False for s in local_specs]
-            if hits is not None
-            else None
         )
         self._record_entry(
             _EntryMeta(
@@ -815,13 +799,47 @@ class SqlCoverageRecorder:
                 param_names=param_names,
             ),
             callsites=callsites,
-            hits=local_hits,
+            hits=_project_hits(local_specs, hits),
             probe_error=probe_error,
         )
-        self._record_rollup_groups(pending, rollup_groups, callsites, hits)
+        if rollup_groups:
+            self._record_rollup_groups(pending, rollup_groups, callsites, hits)
+
+
+def _filter_strict_branches(
+    specs: Sequence[RustBranchSpec],
+    *,
+    strict: bool,
+    non_strict_keep: frozenset[int] | None,
+) -> list[RustBranchSpec]:
+    ordered = sorted(specs, key=lambda b: b.index)
+    if not strict and non_strict_keep is not None:
+        return [b for b in ordered if b.index in non_strict_keep]
+    return ordered
+
+
+def _partition_rollup_branches(
+    specs: Sequence[RustBranchSpec],
+) -> tuple[list[RustBranchSpec], dict[str, list[RustBranchSpec]]]:
+    local_specs: list[RustBranchSpec] = []
+    rollup_groups: dict[str, list[RustBranchSpec]] = {}
+    for spec in specs:
+        if spec.rollup_key is None:
+            local_specs.append(spec)
+        else:
+            rollup_groups.setdefault(spec.rollup_key, []).append(spec)
+    return local_specs, rollup_groups
+
+
+def _project_hits(specs: Sequence[RustBranchSpec], hits: list[bool] | None) -> list[bool] | None:
+    if hits is None:
+        return None
+    return [hits[s.index] if s.index < len(hits) else False for s in specs]
 
 
 def _active_recorders() -> tuple[SqlCoverageRecorder, ...]:
+    if _PAUSED.get():
+        return ()
     scoped = _SCOPED_RECORDERS.get()
     session = _STATE.session
     if session is None:

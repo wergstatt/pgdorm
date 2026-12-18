@@ -47,7 +47,7 @@ def _iter_target_modules(root: ModuleType) -> list[ModuleType]:
 def _has_query_return_annotation(fn: FunctionType) -> bool:
     try:
         anns = annotationlib.get_annotations(fn, format=annotationlib.Format.STRING)
-    except Exception:
+    except TypeError, ValueError, NameError, AttributeError:
         return False
     ret = anns.get("return")
     if not isinstance(ret, str):
@@ -95,7 +95,9 @@ def _collect_module_queries(mod: ModuleType, seen_ids: set[int]) -> list[Discove
 
 def discover_queries(module_or_pkg: ModuleType | str) -> tuple[DiscoveredQuery, ...]:
     """Import `module_or_pkg` (recursively for packages) and return discovered queries."""
-    root = importlib.import_module(module_or_pkg) if isinstance(module_or_pkg, str) else module_or_pkg
+    root = (
+        importlib.import_module(module_or_pkg) if isinstance(module_or_pkg, str) else module_or_pkg
+    )
     if not isinstance(root, ModuleType):
         raise TypeError(
             f"discover_queries expects a module or dotted module name, got {type(root).__name__}"

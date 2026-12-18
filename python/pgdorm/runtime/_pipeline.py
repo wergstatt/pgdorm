@@ -311,7 +311,7 @@ class ReadPipeline:
                 safe_funcs = await ensure_safe_functions(
                     self._rust_exec, compiled, search_path=self._search_path
                 )
-                compiled, pending = prepare_query_probe(
+                probed, pending = prepare_query_probe(
                     slot.stmt,
                     compiled,
                     safe_functions=safe_funcs,
@@ -319,7 +319,7 @@ class ReadPipeline:
                     active_role=self._active_role,
                     search_path=self._search_path,
                 )
-                resolved.append((compiled, handle, pending))
+                resolved.append((probed, handle, pending))
             else:
                 resolved.append((compiled, handle, slot))
         return resolved

@@ -373,6 +373,41 @@ def _build_unprobeable_codequality_findings(
     return findings
 
 
+def _build_stale_ack_codequality_findings(
+    queries: tuple[_QueryProto, ...],
+    base_dir: Path,
+) -> list[dict[str, object]]:
+    items: list[tuple[str, int, str, _QueryProto]] = []
+    for q in queries:
+        if q.unprobeable_reason is not None or q.unprobeable_ack_reason is None or not q.callsites:
+            continue
+        cs = q.callsites[0]
+        rel_path = _rel_posix_path(cs.file, base_dir)
+        items.append((rel_path, cs.line, q.shape_hash, q))
+    items.sort(key=lambda item: (item[0], item[1], item[2]))
+    findings: list[dict[str, object]] = []
+    for rel_path, line_no, shape_hash, q in items:
+        fp = hashlib.sha256(f"{shape_hash}:stale_ack:{rel_path}:{line_no}".encode()).hexdigest()[
+            :32
+        ]
+        findings.append(
+            {
+                "description": (
+                    f"Stale .allow_unprobeable(reason={q.unprobeable_ack_reason!r}) "
+                    "acknowledgment: query is now probeable; remove the stale annotation"
+                ),
+                "check_name": "pgdorm.sql_coverage.stale_unprobeable_ack",
+                "fingerprint": fp,
+                "severity": "minor",
+                "location": {
+                    "path": rel_path,
+                    "lines": {"begin": line_no},
+                },
+            }
+        )
+    return findings
+
+
 def _format_probe_branch_line(q: _QueryProto, b_idx: int, branch: _BranchProto) -> str:
     is_hit = bool((q.hit_mask >> b_idx) & 1)
     count = q.hit_counts[b_idx] if b_idx < len(q.hit_counts) else (1 if is_hit else 0)
@@ -484,6 +519,7 @@ def render_codequality(report: _ReportProto, *, base_dir: Path, indent: int = 2)
     for rel_path, entries in by_file.items():
         findings.extend(_build_codequality_findings(rel_path, entries))
     findings.extend(_build_unprobeable_codequality_findings(report.queries, base_dir))
+    findings.extend(_build_stale_ack_codequality_findings(report.queries, base_dir))
     return json.dumps(findings, indent=indent)
 
 

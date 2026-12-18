@@ -631,9 +631,7 @@ class _WriteExecutor(_ReadExecutor):
                 f"Cannot run update_versioned on {cls.__name__} without a hydrated xmin token"
             )
         pk_cols = [c for c in cls.__pg_columns__.values() if c.primary_key]
-        pred: Expr[bool] = Expr(
-            (xmin(cls) == expected_xmin)._rust.with_origin("optimistic_lock")
-        )
+        pred: Expr[bool] = Expr((xmin(cls) == expected_xmin)._rust.with_origin("optimistic_lock"))
         for pk_col in pk_cols:
             pk_eq: Expr[bool] = Expr(
                 pk_col._eq_raw(getattr(instance, pk_col.slot_name))._rust.with_origin(

@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustSession, RustTx
+from pgdorm._pgdorm import PostgresError, RustCompiledQuery, RustPool, RustSession, RustTx
 from pgdorm.model import Col, Table, col, pk
 from pgdorm.query import compile_statement, select
 
@@ -151,7 +151,7 @@ async def ensure_safe_functions(
         return cached.safe_functions
     try:
         raw_rows, _ = await rust.execute_compiled_silent(_pg_proc_query())
-    except Exception:
+    except PostgresError, RuntimeError, OSError:
         return cached.safe_functions if cached is not None else ()
     parsed: list[tuple[str, str, str, bool, str]] = []
     for row in raw_rows:

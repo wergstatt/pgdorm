@@ -2,7 +2,7 @@ import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from enum import Enum
-from functools import singledispatch
+from functools import lru_cache, singledispatch
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -30,16 +30,33 @@ class _SnapshotExtensionProto(Protocol):
     ) -> str: ...
 
 
-_SCHEMA_QUAL_RE = re.compile(r'"?(?:t_[0-9a-f]{12}|dorm_(?:ro|rw)_[a-z0-9_]+)"?\.')
-_SCHEMA_NAME_RE = re.compile(r'"?\b(?:t_[0-9a-f]{12}|dorm_(?:ro|rw)_[a-z0-9_]+)\b"?')
+_DEFAULT_SCHEMA_PATTERN = r"t_[0-9a-f]{12}"
+_SCHEMA_QUAL_RE = re.compile(rf'"?(?:{_DEFAULT_SCHEMA_PATTERN})"?\.')
+_SCHEMA_NAME_RE = re.compile(rf'"?\b(?:{_DEFAULT_SCHEMA_PATTERN})\b"?')
 _PG_PARAM_SUFFIX_RE = re.compile(r"\[pg\d+\]")
 _SNAPSHOT_TYPES = (Table, Trace, ExplainPlan, Range, UUID, datetime, tuple)
 _SNAPSHOT_LIST_ELEMS = (Table, ExplainPlan, Range, tuple)
 
 
-def normalize_sql_for_docs(sql: str) -> str:
+@lru_cache(maxsize=32)
+def _compiled_schema_res(extra: tuple[str, ...]) -> tuple[re.Pattern[str], re.Pattern[str]]:
+    joined = "|".join((_DEFAULT_SCHEMA_PATTERN, *extra))
+    return (
+        re.compile(rf'"?(?:{joined})"?\.'),
+        re.compile(rf'"?\b(?:{joined})\b"?'),
+    )
+
+
+def normalize_sql_for_docs(
+    sql: str,
+    *,
+    extra_schema_patterns: Sequence[str] = (),
+) -> str:
     """Strip ephemeral per-test schema prefixes (`\"t_<hex>\".`) and name bare ones `<schema>`."""
-    return _SCHEMA_NAME_RE.sub("<schema>", _SCHEMA_QUAL_RE.sub("", sql))
+    if not extra_schema_patterns:
+        return _SCHEMA_NAME_RE.sub("<schema>", _SCHEMA_QUAL_RE.sub("", sql))
+    qual_re, name_re = _compiled_schema_res(tuple(extra_schema_patterns))
+    return name_re.sub("<schema>", qual_re.sub("", sql))
 
 
 def _format_type_name(val: SnapshotValue) -> str:

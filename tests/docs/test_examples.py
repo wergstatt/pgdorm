@@ -59,6 +59,13 @@ _UTC_MIG_VER_RE = re.compile(r"\b\d{8}_[a-z]{6}(?=_|\b)")
 _PG_MAJOR_RE = re.compile(r"\bmajor>=\d+")
 
 
+_DORM_SCHEMA_PATTERNS: tuple[str, ...] = ("dorm_(?:ro|rw)_[a-z0-9_]+",)
+
+
+def _norm_docs_sql(sql: str) -> str:
+    return normalize_sql_for_docs(sql, extra_schema_patterns=_DORM_SCHEMA_PATTERNS)
+
+
 class _WireRecorder:
     """Telemetry hook capturing every flush; independent of the examples' own `pool.trace()`."""
 
@@ -74,7 +81,7 @@ class _WireRecorder:
                 error=event.error_sqlstate,
                 statements=tuple(
                     wire.Stmt(
-                        sql=normalize_sql_for_docs(st.sql),
+                        sql=_norm_docs_sql(st.sql),
                         rows=st.rows,
                         affected=st.rows_affected if not st.rows else 0,
                     )
@@ -108,7 +115,7 @@ def _load_module(path: Path, module_name: str) -> Any:
 
 
 def _normalize_output(raw_stdout: str) -> list[str]:
-    cleaned = normalize_sql_for_docs(raw_stdout)
+    cleaned = _norm_docs_sql(raw_stdout)
     cleaned = _UUIDV7_RE.sub("<UUIDv7>", cleaned)
     cleaned = _UTC_MIG_VER_RE.sub("<UTC_VER>", cleaned)
     return cleaned.splitlines()
@@ -220,7 +227,7 @@ def _build_probe_transcript(slug: str, report: SqlCoverageReport) -> str:
                     hit_count=cnt,
                     kind=b.kind.value,
                     outcome=b.outcome,
-                    sql_fragment=normalize_sql_for_docs(b.sql_fragment),
+                    sql_fragment=_norm_docs_sql(b.sql_fragment),
                     diagnosis=diag,
                 )
             )
@@ -232,9 +239,9 @@ def _build_probe_transcript(slug: str, report: SqlCoverageReport) -> str:
                 total=q.total_count,
                 executions=q.executions,
                 timing=q.probe_timing,
-                app_sql=normalize_sql_for_docs(q.sql),
+                app_sql=_norm_docs_sql(q.sql),
                 branches=tuple(p_branches),
-                probe_sql=normalize_sql_for_docs(q.probe_sql) if q.probe_sql is not None else None,
+                probe_sql=_norm_docs_sql(q.probe_sql) if q.probe_sql is not None else None,
                 unprobeable_reason=q.unprobeable_reason,
                 unprobeable_ack_reason=q.unprobeable_ack_reason,
             )

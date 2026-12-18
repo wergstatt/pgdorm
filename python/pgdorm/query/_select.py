@@ -125,9 +125,7 @@ class SelectClausesMixin(JoinSugarMixin):
         on: BoolPredicate | None,
         where: BoolPredicate | None,
     ) -> Self:
-        spec = build_semi_join(
-            self._source, self._joins, target, negated=negated, via=via, on=on, where=None
-        )
+        spec = build_semi_join(self._source, self._joins, target, negated=negated, via=via, on=on)
         corr = (
             Expr[bool](spec.predicate._rust.with_origin("semi_join_correlation"))
             if on is None
