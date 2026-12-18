@@ -13,6 +13,8 @@ use pgdorm_wire::{ProbeSpec, WireProbeOutcome};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+use crate::query::PyCompiledQuery;
+
 #[derive(FromPyObject)]
 pub struct PyCoverageSchemaSpec {
     pub not_null_cols: Vec<(String, Vec<String>)>,
@@ -133,6 +135,7 @@ pub struct PyCoverageProbe {
     unprobeable_reason: Option<String>,
     probe_sql: Option<String>,
     probe_timing: Option<String>,
+    probe_compiled: Option<CompiledQuery>,
     attached: Option<Arc<AttachedProbe>>,
 }
 
@@ -143,6 +146,7 @@ impl PyCoverageProbe {
             unprobeable_reason: Some(reason),
             probe_sql: None,
             probe_timing: None,
+            probe_compiled: None,
             attached: None,
         }
     }
@@ -183,6 +187,7 @@ impl PyCoverageProbe {
                             unprobeable_reason: None,
                             probe_sql: None,
                             probe_timing: None,
+                            probe_compiled: None,
                             attached: None,
                         },
                     ));
@@ -195,6 +200,7 @@ impl PyCoverageProbe {
                     unprobeable_reason: None,
                     probe_sql,
                     probe_timing,
+                    probe_compiled: None,
                     attached: Some(Arc::clone(&attached)),
                 };
                 Ok((Some(attached), handle))
@@ -218,16 +224,19 @@ impl PyCoverageProbe {
                         unprobeable_reason: None,
                         probe_sql: None,
                         probe_timing: None,
+                        probe_compiled: None,
                         attached: None,
                     });
                 }
                 let probe_sql = probe.probe_query.as_ref().map(|q| q.sql.clone());
                 let probe_timing = Some(probe.timing.as_str().to_owned());
+                let probe_compiled = probe.probe_query;
                 Ok(Self {
                     branches,
                     unprobeable_reason: None,
                     probe_sql,
                     probe_timing,
+                    probe_compiled,
                     attached: None,
                 })
             }
@@ -255,6 +264,12 @@ impl PyCoverageProbe {
     #[getter]
     fn probe_timing(&self) -> Option<&str> {
         self.probe_timing.as_deref()
+    }
+
+    fn probe_compiled(&self) -> Option<PyCompiledQuery> {
+        self.probe_compiled
+            .as_ref()
+            .map(|q| PyCompiledQuery::from_compiled(q.clone()))
     }
 
     fn take_result(&self) -> (Option<Vec<bool>>, Option<String>) {

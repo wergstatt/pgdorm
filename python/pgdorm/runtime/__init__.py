@@ -12,7 +12,7 @@ from pgdorm.runtime._trace import (
     Trace,
     WireFlushInfo,
 )
-from pgdorm.runtime._tx import Connection, ReadTransaction, Transaction
+from pgdorm.runtime._tx import Connection, LocalSettings, ReadTransaction, Transaction
 lazy from pgdorm.runtime._doctor import DoctorCheck, DoctorReport, doctor
 lazy from pgdorm.runtime._listen import Listener, Notification
 lazy from pgdorm.runtime._sql_cov import SqlCoverageRecorder, inspect_coverage
@@ -40,6 +40,7 @@ __all__ = [
     "ExplainPlan",
     "KeyedFixpointResult",
     "Listener",
+    "LocalSettings",
     "NPlusOnePattern",
     "Notification",
     "PipeHandle",

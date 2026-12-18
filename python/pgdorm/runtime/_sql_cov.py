@@ -11,7 +11,14 @@ from types import FrameType
 from typing import Self
 from weakref import WeakKeyDictionary
 
-from pgdorm._pgdorm import RustBranchSpec, RustCompiledQuery, RustCoverageProbe
+from pgdorm._pgdorm import (
+    RustBranchSpec,
+    RustCompiledQuery,
+    RustCoverageProbe,
+    RustPool,
+    RustSession,
+    RustTx,
+)
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import Table
 from pgdorm.query import (
@@ -36,6 +43,12 @@ from pgdorm.runtime._sql_cov_report import (
     _merge_opt_str,
     _query_sort_key,
     _rel_posix_path,
+)
+from pgdorm.runtime._sql_cov_schema import (
+    dml_target_and_verb,
+    needs_async_schema_probes,
+    record_dml_schema_outcome,
+    run_async_schema_probes,
 )
 
 
@@ -72,6 +85,7 @@ _PLUMBING_FILES = frozenset(
                 "_sql_cov.py",
                 "_sql_cov_catalog.py",
                 "_sql_cov_report.py",
+                "_sql_cov_schema.py",
                 "_executors.py",
                 "_keyed.py",
                 "_pool.py",
@@ -440,6 +454,10 @@ class _PendingProbe:
     targets: tuple[tuple[SqlCoverageRecorder, tuple[SqlCallsite, ...]], ...]
     unprobeable_ack_reason: str | None = None
     tables_by_key: Mapping[str, type[Table]] = frozendict()
+    dml_table: type[Table] | None = None
+    dml_verb: str | None = None
+    active_role: str | None = None
+    search_path: str | None = None
 
 
 class SqlCoverageRecorder:
@@ -686,6 +704,8 @@ def prepare_query_probe(
     extra_tables: tuple[type[Table], ...] = (),
     safe_functions: SafeFunctionList = (),
     caller_override: SqlCallsite | None = None,
+    active_role: str | None = None,
+    search_path: str | None = None,
 ) -> tuple[RustCompiledQuery, _PendingProbe | None]:
     """Attach a coverage probe to `compiled` when any active recorder matches the callsite."""
     active = _active_recorders()
@@ -707,6 +727,7 @@ def prepare_query_probe(
             f"{t.__pg_schema__}.{t.__pg_table__}" if t.__pg_schema__ else t.__pg_table__: t
             for t in extra_tables
         }
+    dml_table, dml_verb = dml_target_and_verb(stmt)
     spec = CoverageSchemaSpec(
         not_null_cols=not_null,
         range_cols=range_cols,
@@ -721,23 +742,79 @@ def prepare_query_probe(
         targets=targets,
         unprobeable_ack_reason=extract_unprobeable_ack_reason(stmt),
         tables_by_key=tables_by_key,
+        dml_table=dml_table,
+        dml_verb=dml_verb,
+        active_role=active_role,
+        search_path=search_path,
     )
     return probed_q, pending
 
 
-def finish_probe(pending: _PendingProbe) -> None:
+def _record_schema_rollup(
+    pending: _PendingProbe,
+    tbl: type[Table],
+    rollup_key: str,
+    branches: tuple[SqlBranch, ...],
+    hits: list[bool],
+) -> None:
+    meta = _EntryMeta(
+        shape_hash=_rollup_shape_hash(rollup_key),
+        sql=f"-- {rollup_key}",
+        op_tag=rollup_key,
+        branches=branches,
+    )
+    table_cs = _table_def_callsite(tbl)
+    for rec, callsites in pending.targets:
+        r_cs = (table_cs,) if table_cs is not None else callsites
+        rec._record_entry(meta, callsites=r_cs, hits=hits, probe_error=None)
+
+
+def finish_probe(pending: _PendingProbe, *, rows_affected: int | None = None) -> None:
     """Drain probe results from Rust and fan out to all matching active recorders."""
     hits, probe_error = pending.probe.take_result()
     for rec, callsites in pending.targets:
         rec._record_probe(pending, callsites, hits, probe_error)
+    record_dml_schema_outcome(
+        dml_table=pending.dml_table,
+        dml_verb=pending.dml_verb,
+        active_role=pending.active_role,
+        rows_affected=rows_affected,
+        exc=None,
+        record_rollup=lambda tbl, rk, br, h: _record_schema_rollup(pending, tbl, rk, br, h),
+    )
 
 
-def finish_probe_if_completed(pending: _PendingProbe) -> None:
+def finish_probe_if_completed(pending: _PendingProbe, *, exc: Exception | None = None) -> None:
     """Drain salvaged probe results after an exception only when a probe actually completed."""
     hits, probe_error = pending.probe.take_result()
     if hits is not None or probe_error is not None:
         for rec, callsites in pending.targets:
             rec._record_probe(pending, callsites, hits, probe_error)
+    if exc is not None:
+        record_dml_schema_outcome(
+            dml_table=pending.dml_table,
+            dml_verb=pending.dml_verb,
+            active_role=pending.active_role,
+            rows_affected=None,
+            exc=exc,
+            record_rollup=lambda tbl, rk, br, h: _record_schema_rollup(pending, tbl, rk, br, h),
+        )
+
+
+async def finish_schema_probes(
+    rust: RustPool | RustTx | RustSession, pending: _PendingProbe
+) -> None:
+    """Silently probe partial Exclude predicates and branching Generated columns when present."""
+    if not needs_async_schema_probes(pending.dml_table, pending.dml_verb, pending.tables_by_key):
+        return
+    await run_async_schema_probes(
+        rust,
+        dml_table=pending.dml_table,
+        dml_verb=pending.dml_verb,
+        tables_by_key=pending.tables_by_key,
+        search_path=pending.search_path,
+        record_rollup=lambda tbl, rk, br, h: _record_schema_rollup(pending, tbl, rk, br, h),
+    )
 
 
 def inspect_coverage(

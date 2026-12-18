@@ -1,6 +1,12 @@
 from collections.abc import Sequence
 
-from pgdorm import Executable, InsufficientPrivilegeError, inspect_coverage
+from pgdorm import (
+    Executable,
+    InsufficientPrivilegeError,
+    bool_or,
+    inspect_coverage,
+    select,
+)
 from pgdorm import compile as compile_query
 from pgdorm.testing._container import (
     PG18_IMAGE,
@@ -32,6 +38,7 @@ from pgdorm.testing._db import (
     make_db_fixtures,
     reset_tables,
 )
+from pgdorm.testing._rls_cov import run_rls_coverage
 from pgdorm.testing._snapshot import (
     SnapshotValue,
     make_syrupy_extension,
@@ -43,12 +50,16 @@ from pgdorm.testing._sql_cov import (
 )
 from pgdorm.typing import (
     CompiledQuery,
+    LocalSettings,
+    Pool,
+    Role,
     SqlBranch,
     SqlBranchKind,
     SqlCallsite,
     SqlCoverageRecorder,
     SqlCoverageReport,
     SqlQueryCoverage,
+    Table,
 )
 
 _set_insufficient_privilege_error(InsufficientPrivilegeError)
@@ -67,6 +78,7 @@ __all__ = [
     "TemplateDatabase",
     "TestDB",
     "assert_compiles",
+    "assert_rls_coverage",
     "assert_sql_cov",
     "compile_query",
     "inspect_coverage",
@@ -128,3 +140,25 @@ def assert_compiles(
             f"requires_pg19 mismatch: {compiled.requires_pg19!r} is not {requires_pg19!r}"
         )
     return compiled
+
+
+async def assert_rls_coverage(
+    admin_pool: Pool,
+    table: type[Table],
+    *,
+    role: Role | str,
+    local_settings: LocalSettings | None = None,
+    policies: Sequence[str] | None = None,
+    fail_on_missing: bool = True,
+) -> SqlCoverageReport:
+    """Verify `Policy.using_expr` (`allowed` vs `filtered_out`) via `admin_pool` without `RESET ROLE`."""
+    return await run_rls_coverage(
+        admin_pool,
+        table,
+        role=role,
+        local_settings=local_settings,
+        policies=policies,
+        fail_on_missing=fail_on_missing,
+        select_fn=select,
+        bool_or_fn=bool_or,
+    )
