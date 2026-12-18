@@ -17,6 +17,7 @@ def sql_coverage(
     root: Path | str | None = None,
     strict: bool = False,
     include_unexecuted_prepared: bool = False,
+    exact_counts: bool = False,
 ) -> Generator[SqlCoverageRecorder]:
     """Collect structural SQL AST branch coverage for queries executed inside this block."""
     recorder = SqlCoverageRecorder(
@@ -26,6 +27,7 @@ def sql_coverage(
         root=root,
         strict=strict,
         include_unexecuted_prepared=include_unexecuted_prepared,
+        exact_counts=exact_counts,
     )
     with recorder:
         yield recorder

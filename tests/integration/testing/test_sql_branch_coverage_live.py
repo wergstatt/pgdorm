@@ -966,3 +966,44 @@ async def test_prepared_query_executed_vs_unexecuted_live(dorm_db: TestDB) -> No
     assert dead_entries[0].covered_count == 0
     assert dead_entries[0].total_count == 2
     del q_dead
+
+
+async def test_saturation_skips_redundant_probes_unless_exact_counts(dorm_db: TestDB) -> None:
+    await dorm_db.insert(
+        Guest(
+            email="sat-1@savanna.org",
+            first_name="Sat",
+            last_name="One",
+            species_type_id=Species.SAVANNA,
+            peanut_points=10,
+        )
+    )
+    await dorm_db.insert(
+        Guest(
+            email="sat-2@savanna.org",
+            first_name="Sat",
+            last_name="Two",
+            species_type_id=Species.SAVANNA,
+            peanut_points=90,
+        )
+    )
+    q = pg.select(Guest).where(Guest.peanut_points > 50).tag("sat.q")
+
+    # 1. Default exact_counts=False: saturates on exec 1 (both true & false hit), skips probe on 2-4.
+    with sql_coverage() as cov_fast:
+        for _ in range(4):
+            await dorm_db.all(q)
+    rep_fast = cov_fast.report()
+    q_fast = next(item for item in rep_fast.queries if item.op_tag == "sat.q")
+    assert q_fast.executions == 4
+    assert q_fast.covered_count == q_fast.total_count == 2
+    assert q_fast.hit_counts == (1, 1)
+
+    # 2. exact_counts=True: probes every execution so hit_counts tracks all 4 runs.
+    with sql_coverage(exact_counts=True) as cov_exact:
+        for _ in range(4):
+            await dorm_db.all(q)
+    rep_exact = cov_exact.report()
+    q_exact = next(item for item in rep_exact.queries if item.op_tag == "sat.q")
+    assert q_exact.executions == 4
+    assert q_exact.hit_counts == (4, 4)

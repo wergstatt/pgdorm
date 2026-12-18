@@ -332,6 +332,7 @@ async def test_example_sqllogictest(
             sources=(str(example_path), *extra_sources),
             capture_probe_sql=True,
             root=REPO_ROOT,
+            exact_counts=True,
         )
         if canonical_wire and extra_sources is not None
         else None

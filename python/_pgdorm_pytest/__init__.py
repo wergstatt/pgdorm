@@ -23,6 +23,7 @@ def _is_enabled(config: pytest.Config) -> bool:
         or getattr(config.option, "pgdorm_sql_cov_fail_on_regression", False)
         or getattr(config.option, "pgdorm_sql_cov_report", None)
         or getattr(config.option, "pgdorm_sql_cov_strict", False)
+        or getattr(config.option, "pgdorm_sql_cov_exact_counts", False)
     )
 
 
@@ -104,6 +105,15 @@ def _add_sql_cov_options(parser: pytest.Parser) -> None:
         help=(
             "Enable opt-in strict SQL branch coverage profile "
             "(INNER JOIN, LIMIT/OFFSET, DISTINCT, array predicates). Auto-enables collection."
+        ),
+    )
+    group.addoption(
+        "--pgdorm-sql-cov-exact-counts",
+        action="store_true",
+        default=False,
+        help=(
+            "Keep running shadow probes even after a query reaches full branch saturation "
+            "to maintain exact per-branch hit counts. Auto-enables collection."
         ),
     )
     group.addoption(
