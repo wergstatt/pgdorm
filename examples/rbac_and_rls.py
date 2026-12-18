@@ -4,6 +4,7 @@ import asyncio
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm.testing import assert_rls_coverage
 from schema import DATABASE_URL
 
 SCHEMA = "rbac_wing"
@@ -115,6 +116,15 @@ async def scoped_pool_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None
     except pg.PostgresError as err:
         print(f"cross-wing insert blocked: sqlstate={err.sqlstate}")
         # => cross-wing insert blocked: sqlstate=42501
+
+    # Verify both `allowed` and `filtered_out` branches of `wing_read` USING policy via admin_pool.
+    rls_report = await assert_rls_coverage(
+        pool,
+        WingJournal,
+        role=WING_APP_ROLE,
+        local_settings={CURRENT_STAFF: "maya"},
+    )
+    assert rls_report.coverage_pct == 100.0
 
 
 async def typed_role_read_pipeline(pool: pg.Pool) -> None:

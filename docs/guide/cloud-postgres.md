@@ -5,7 +5,7 @@
 Because `pgdorm-wire` speaks the PostgreSQL v3 binary protocol directly in Rust, cloud compatibility comes down to two things:
 
 1. **Engine reality** — does the service run genuine upstream PostgreSQL underneath (verified automatically by `pgdorm doctor`), or is it a wire-protocol rewrite?
-2. **Transport & auth hygiene** — TLS (`sslmode=prefer` by default), `SCRAM-SHA-256-PLUS` channel binding, OS root CAs (`sslrootcert=system`), mTLS (`sslcert`/`sslkey`), `options=`, `connect_timeout`, dynamic IAM/OAuth `password=` callbacks, and `pool_mode=pg.enums.PoolMode.TRANSACTION` for cloud poolers.
+2. **Transport & auth hygiene** — TLS (`sslmode=prefer` by default), `SCRAM-SHA-256-PLUS` channel binding, native `OAUTHBEARER` SASL (`PoolConfig(oauth_token=...)`), Linux abstract Unix sockets (`?host=@/...`), OS root CAs (`sslrootcert=system`), mTLS (`sslcert`/`sslkey`), `options=`, `connect_timeout`, dynamic IAM/OAuth `password=` callbacks, and `pool_mode=pg.enums.PoolMode.TRANSACTION` for cloud poolers.
 
 ---
 
@@ -215,6 +215,36 @@ pooled = await pg.Pool.connect(
 )
 ```
 <!-- /dorm:test-code -->
+
+---
+
+## Native `OAUTHBEARER` & Linux Abstract Unix Sockets
+
+### `OAUTHBEARER` SASL Authentication (`PoolConfig.oauth_token`)
+
+Modern PostgreSQL supports native `OAUTHBEARER` SASL authentication (RFC 7628) alongside password-based IAM tokens. Pass a static bearer token or a zero-argument sync/async token provider via `PoolConfig(oauth_token=...)` so every newly opened physical connection negotiates `OAUTHBEARER` cleanly and rotates tokens automatically with `max_lifetime`:
+
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#cloud_oauth_bearer -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · cloud_oauth_bearer"
+async def oauth_bearer_token() -> str:
+    return await fetch_databricks_pg_token()
+
+oauth_pool = await pg.Pool.connect(
+    "postgresql://app_service@db.cloud.internal:5432/dorm"
+    "?sslmode=verify-full&sslrootcert=system",
+    config=pg.PoolConfig(
+        oauth_token=oauth_bearer_token,
+        max_lifetime=2700.0,
+    ),
+)
+```
+<!-- /dorm:test-code -->
+
+*(libpq `oauth_*` DSN query parameters are intentionally rejected at parse time with an explicit hint directing you to `PoolConfig(oauth_token=...)` so tokens never leak into logged DSN strings.)*
+
+### Linux Abstract Unix Domain Sockets (`@/...`)
+
+In addition to filesystem Unix sockets (`?host=/var/run/postgresql` or `?host=/cloudsql/...`), `pgdorm-wire` supports Linux abstract Unix socket namespaces prefixed with `@` (for example `?host=@/var/run/postgresql&port=5432` or `?host=@&port=5432`), normalizing trailing slashes and appending `.s.PGSQL.<port>` automatically.
 
 ---
 

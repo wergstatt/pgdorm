@@ -131,7 +131,11 @@ Every `pgdorm init` project includes `tests/test_migrations.py`, and `pgdorm`'s 
 ```python title="tests/integration/migrations/test_starter_e2e.py · test_starter_project_cli_end_to_end"
 @pytest.mark.integration
 async def test_starter_project_cli_end_to_end(
-    pg_db: TestDB, pg_info: PgContainerInfo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Copy `starter/`, render initial migration against live PG, upgrade, verify 0 drift."""
     work = tmp_path / "starter_copy"
@@ -175,14 +179,14 @@ async def test_starter_project_cli_end_to_end(
     report = await pgm.check_drift(pg_db, schema=pg_db.schema, tables=app.tables)
     assert report.in_sync
 
-    # Live render with --rename flag (no-op rename when already in sync) exercises live rename path.
-    assert (
+    # Live render with an unmatched --rename flag fails fast instead of silently dropping typos.
+    with pytest.raises(ValueError, match=r"matched no Drop/Add pair.*guest\.phone=contact_phone"):
         await pgm.run_cli(
             [
                 "migration",
                 "render",
                 "--title",
-                "live_rename_noop",
+                "live_rename_unmatched",
                 "--rename",
                 "guest.phone=contact_phone",
                 "--app",
@@ -193,13 +197,92 @@ async def test_starter_project_cli_end_to_end(
                 pg_db.schema,
             ]
         )
+
+    # Live render with a matching --rename flag rewrites Drop+Add into RenameColumn cleanly.
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.RenameColumn(table="region", old_name="name", new_name="legacy_name"),
+        schema=pg_db.schema,
+    )
+    capsys.readouterr()
+    assert (
+        await pgm.run_cli(
+            [
+                "migration",
+                "render",
+                "--title",
+                "live_rename_matched",
+                "--rename",
+                "region.legacy_name=name",
+                "--app",
+                "dorm.db:APP",
+                "--dsn",
+                pg_db.dsn,
+                "--schema",
+                pg_db.schema,
+            ]
+        )
         == 0
     )
+    rendered_rename = capsys.readouterr().out
+    assert "pgm.RenameColumn(" in rendered_rename
+    assert "old_name='legacy_name'" in rendered_rename
+    assert "new_name='name'" in rendered_rename
 ```
 <!-- /dorm:test-code -->
 
 ---
 
-## 14. Crash recovery & PgBouncer `DualPool` production runbook
+## 14. Offline initial render & SQL review previews (`--from-empty`, `--sql`, `--dry-run`)
+
+Render an initial migration without connecting to a database, or inspect pure reviewable PostgreSQL DDL before running against staging/production:
+
+```bash
+pgdorm migration render --from-empty --title "initial_schema" --out-dir dorm/migrations
+pgdorm plan --sql --dsn "$DATABASE_URL"
+pgdorm migration upgrade --dry-run --sql --dsn "$DATABASE_URL"
+```
+
+---
+
+## 15. Document tables and columns (`comment=` → `pgm.SetComment`)
+
+Attach `comment="..."` to `pg.Table`, `pg.TypeTable`, or any field specifier (`pg.col`, `pg.fk`, `pg.jsonb`, etc.). `pgdorm` introspects `pg_description`, includes comments in canonical snapshot hashes, and emits metadata-only `pgm.SetComment` operations (`COMMENT ON TABLE` / `COMMENT ON COLUMN`) automatically. Clearing a comment emits `IS NULL`; empty strings (`""`) are rejected at class definition time.
+
+---
+
+## 16. Rebase colliding branches & squash history (`rebase` / `squash`)
+
+When two feature branches author migrations concurrently, re-stamp your local unapplied files past the applied tip (or offline via `--after <version>`):
+
+```bash
+pgdorm migration rebase --dsn "$DATABASE_URL"
+pgdorm migration rebase --after 20260701_aaaaaa
+```
+
+Collapse a historical prefix of local revisions through a target version into one clean migration file while preserving snapshot hash continuity:
+
+```bash
+pgdorm migration squash --through 20260715_cccccc --title "baseline_q3"
+```
+
+---
+
+## 17. Adopt an existing external ledger (`pgdorm adopt`)
+
+Transition an existing database into `_pgdorm` without losing audit history by importing `alembic_version` (plus optional versions directory lineage) or `django_migrations` into `_pgdorm.legacy_migration_record`:
+
+```bash
+pgdorm adopt --from-alembic path/to/versions --render-initial --dsn "$DATABASE_URL"
+pgdorm adopt --from-django --dsn "$DATABASE_URL"
+```
+
+See [Coming From Another ORM?](../guide/coming-from-other-orms.md) and [Adopting Existing Databases](../assimilation/index.md) for full adoption walkthroughs.
+
+---
+
+## 18. Crash recovery, partial resume (`STEP_SKIP`) & PgBouncer `DualPool` production runbook
+
+If a mixed transactional and non-transactional migration fails after committing earlier steps (for example, a `CREATE INDEX CONCURRENTLY` step fails after a prior transactional batch succeeded), simply fix the root cause and re-run `pgdorm migration upgrade`: the runner skips already-succeeded steps automatically, records `MigrationEventType.STEP_SKIP` in `_pgdorm.migration_event_record`, and continues from the first incomplete step.
 
 For step-by-step operator procedures covering stale `RUNNING` `_pgdorm.migration_record` leases, automatic `INVALID` concurrent-index recovery (`MigrationApp.upgrade()` + `pg_index.indisvalid`), and end-to-end PgBouncer `DualPool` wiring (`dual.direct` + `dual.tx`), see **[Production Runbook: Migration Crash Recovery & PgBouncer `DualPool`](../cookbook/migration-recovery-and-pgbouncer.md)**.

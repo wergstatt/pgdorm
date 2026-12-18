@@ -73,6 +73,10 @@ def test_check_competitor_positioning_scans_docs_overrides_readme_and_pages(
     (docs_dir / "benchmarks" / "summary.md").write_text(
         "SQLAlchemy, Django, Prisma, and Peewee compared.\n", encoding="utf-8"
     )
+    (docs_dir / "reference").mkdir(parents=True)
+    (docs_dir / "reference" / "cli.md").write_text(
+        "Use `--from-alembic` or `--from-django` with `pgdorm adopt`.\n", encoding="utf-8"
+    )
     (docs_dir / "assimilation" / "differences.md").write_text(
         "Migrating from Tortoise, Piccolo, and Alembic.\n", encoding="utf-8"
     )

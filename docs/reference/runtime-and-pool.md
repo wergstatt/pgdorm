@@ -24,12 +24,18 @@ class PoolConfig:
     application_name: str | None = None
     after_connect: Callable[[Connection], Awaitable[None]] | None = None
     password: str | Callable[[], str | Awaitable[str]] | None = None
+    oauth_token: str | Callable[[], str | Awaitable[str]] | None = None
 ```
 
 Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md)
 <!-- /dorm:sig -->
 
-Immutable connection-pool tuning and authentication configuration (`min_size`, `acquire_timeout`, `idle_timeout`, `max_lifetime`, `max_queries`, `max_waiting`, `prepare_threshold`, `application_name`, `password`, `after_connect`, `test_before_acquire`) passed via `config=` to `Pool.connect()` and `ReadPool.connect()`. See [Cloud & Managed Postgres](../guide/cloud-postgres.md).
+Immutable connection-pool tuning and authentication configuration (`min_size`, `acquire_timeout`, `idle_timeout`, `max_lifetime`, `max_queries`, `max_waiting`, `prepare_threshold`, `application_name`, `password`, `oauth_token`, `after_connect`, `test_before_acquire`) passed via `config=` to `Pool.connect()` and `ReadPool.connect()`.
+
+- **`oauth_token`**: Static bearer token or zero-argument sync/async callback supplying a fresh token per physical connection for PostgreSQL `OAUTHBEARER` SASL authentication (RFC 7628). Rejects `oauth_*` libpq DSN query parameters with a hint pointing to `PoolConfig(oauth_token=...)`.
+- **Unix & Linux abstract Unix sockets**: Pass filesystem socket directories (`?host=/var/run/postgresql&port=5432`) or Linux abstract Unix socket namespaces prefixed with `@` (`?host=@/path` or `?host=@`), resolving `.s.PGSQL.<port>` automatically.
+
+See [Cloud & Managed Postgres](../guide/cloud-postgres.md).
 
 ### `Pool` {#Pool}
 
@@ -276,6 +282,7 @@ Async PostgreSQL connection pool backed by Tokio. Supports `async with await Poo
 - **`pool_mode=pg.enums.PoolMode.TRANSACTION`**: Enables PgBouncer transaction-pooling hygiene (omits startup `options`, injects `set_config('search_path', ..., true)` inside transactions, rejects `on_commit=pg.enums.OnCommit.DELETE_ROWS`).
 - **`one` / `one_or_none`**: Raise `NoResultError` (for `one`) or `MultipleResultsError` (for both).
 - **`retry_transaction`**: Retries `RetryablePgError` (`40001`, `40P01`) with exponential backoff up to `max_attempts`.
+- **Unified caller-relative `stmt_index`**: When any multi-statement batch fails on `Pool`, `Transaction`, or a `Pipeline` (including under `--pgdorm-sql-cov` shadow probing), `PostgresError.stmt_index` reports the 0-based index of the caller's failing statement — invisible `BEGIN`, `set_config`, `SAVEPOINT`, and coverage-probe frames never shift the index, and single-statement calls always report `stmt_index=None`.
 
 ### `ReadPool` {#ReadPool}
 

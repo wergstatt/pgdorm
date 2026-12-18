@@ -20,6 +20,7 @@ See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md) for 
 | `QueryCanceledError` | `PostgresError` | `57014` | Application-dependent |
 | `ReadOnlyTransactionError` | `PostgresError` | `25006` | No |
 | `InsufficientPrivilegeError` | `PostgresError` | `42501` | No |
+| `DatumVersionMismatchError` | `PostgresError` | `22P07` (`datum_version_mismatch`) | No |
 | `AdminShutdownError` | `PostgresError` | `57P01`, `57P02`, `57P03` | Reconnect / retry |
 | `TooManyRequestsError` | `RuntimeError` | Pool wait queue full (`max_waiting`) | Backoff & retry |
 | `SubtransactionLimitError` | `RuntimeError` | Client/runtime savepoint guard (`max_savepoints`) | No |
@@ -48,7 +49,7 @@ class SchemaLintError(PgdormError, ValueError): ...
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
-Raised when a `Table` or `TypeTable` definition violates `pgdorm` schema invariants: explicit table name overrides, missing own-PK (`<table_name>_id`), `TypeTable` naming/code rules, duplicate physical tables/indexes/constraints across a schema set, or string discriminators. See [Column Types & DDL](../story/04_column_types_and_ddl.md).
+Raised when a `Table` or `TypeTable` definition violates `pgdorm` schema invariants: explicit table name overrides, missing own-PK (`<table_name>_id`), `TypeTable` naming/code rules, duplicate physical tables/indexes/constraints across a schema set, string discriminators, empty (`""`) or NUL-byte `comment=` strings on tables/columns (PostgreSQL conflates `''` with `NULL`), or referencing a `VIRTUAL` generated column inside a partial `Index(where=...)` or `Exclude(where=...)` predicate (which PostgreSQL rejects at DDL time). See [Column Types & DDL](../story/04_column_types_and_ddl.md).
 
 ### `JoinLintError` {#JoinLintError}
 
@@ -72,7 +73,7 @@ class QueryBuildError(PgdormError, ValueError): ...
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
-Raised when a query or DML builder is misconfigured (e.g., invalid projection, mismatched set-op arity, or invalid `RETURNING` target).
+Raised when a query or DML builder is misconfigured (e.g., invalid projection, mismatched set-op arity, invalid `RETURNING` target, or PostgreSQL-illegal row-level locks `.for_update()` / `.for_share()` combined with a scalar `SELECT` without `FROM`, `DISTINCT` / `DISTINCT ON`, `GROUP BY`, `HAVING`, aggregate/window functions, or any `SetOp` combinator such as `UNION` / `INTERSECT` / `EXCEPT`).
 
 ### `UnsafeDmlError` {#UnsafeDmlError}
 
@@ -133,7 +134,7 @@ Raised by `Pool.update_versioned(...)` (or `Transaction.update_versioned(...)`) 
 class PostgresError(RuntimeError): ...
 ```
 
-Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
 Base exception for all errors returned by PostgreSQL over the v3 wire protocol, as well as wire-level version and feature gates (connecting to an unsupported PostgreSQL version or executing a feature that requires a newer PostgreSQL major version). For server `ErrorResponse` errors, exposes structured diagnostic fields (`sqlstate`, `message`, `detail`, `hint`, `constraint`, `table`, `column`).
@@ -271,6 +272,18 @@ class InsufficientPrivilegeError(PostgresError): ...
 <!-- /dorm:sig -->
 
 PostgreSQL SQLSTATE `42501` (`insufficient_privilege`). Raised when the connected role lacks privileges or fails an RLS policy check. See [Multitenancy & RLS](../story/14_multitenancy_rls.md).
+
+### `DatumVersionMismatchError` {#DatumVersionMismatchError}
+
+<!-- dorm:sig pgdorm:DatumVersionMismatchError -->
+```python title="signature"
+class DatumVersionMismatchError(PostgresError): ...
+```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+<!-- /dorm:sig -->
+
+PostgreSQL SQLSTATE `22P07` (`datum_version_mismatch`). Raised when PostgreSQL rejects a serialized datum whose internal format version does not match the server's expected format.
 
 ### `AdminShutdownError` {#AdminShutdownError}
 

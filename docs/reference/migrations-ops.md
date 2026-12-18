@@ -485,7 +485,7 @@ class MigrationApp:
 Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) · [Cookbook · Rolling Blue/Green Deploy](../cookbook/rolling_blue_green_deploy.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
-Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`. Register versioned `.json` / `.py` revisions via `migrations=pgm.discover_migrations("migrations")`. `migrations=` accepts only code-defined `pgm.Migration` values and raises `TypeError` if passed persisted `MigrationRecord` rows (such as those returned by `baseline_schema()` or `sync_schema()`). Pass `ignore_tables=frozenset(...)` to exclude unmanaged tables from `plan`, `sync`, and `drift`.
+Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`. Register versioned `.py` revisions via `migrations=pgm.discover_migrations("migrations")` or let `app.resolve_migrations(migrations_dir=...)` fall back cleanly from an explicit directory override to `app.migrations` and then `app.migrations_dir`. `migrations=` accepts only code-defined `pgm.Migration` values and raises `TypeError` if passed persisted `MigrationRecord` rows (such as those returned by `baseline_schema()` or `sync_schema()`). Pass `ignore_tables=frozenset(...)` to exclude unmanaged tables from `plan`, `sync`, and `drift`.
 
 ### `MigrationOp` {#MigrationOp}
 
@@ -522,6 +522,7 @@ type MigrationOp = (
     | RenameIndex
     | SyncTypeTable
     | AnalyzeTable
+    | SetComment
     | EnableRls
     | ForceRls
     | DisableRls
@@ -630,6 +631,24 @@ class SetColumnDefault(_ColumnOp):
 <!-- /dorm:sig -->
 
 SetColumnDefault(*, table: str, column: str, default_sql: str)
+
+### `SetComment` {#SetComment}
+
+<!-- dorm:sig pgdorm.migrate:SetComment -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SetComment(_TableOp):
+    op_kind: ClassVar[str] = "set_comment"
+    table: TableRef
+    column: ColumnRef | None = None
+    comment: str | None = None
+    schema: str | None = None
+```
+
+Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md)
+<!-- /dorm:sig -->
+
+Set or clear a PostgreSQL `COMMENT ON TABLE` (`column=None`) or `COMMENT ON COLUMN` (`column=...`) description. Pass `comment="description"` to set a comment or `comment=None` to clear it (`IS NULL`); empty strings (`""`) and NUL bytes are rejected at construction time. Emitted automatically by `diff_snapshots()` whenever `Table`/`TypeTable` or column `comment=` metadata changes.
 
 ### `SetNotNull` {#SetNotNull}
 

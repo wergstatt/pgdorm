@@ -60,6 +60,17 @@ class LockMode(IntEnum):
 
 Lock severity level (`ACCESS_SHARE`, `SHARE_UPDATE_EXCLUSIVE`, `SHARE`, `SHARE_ROW_EXCLUSIVE`, `ACCESS_EXCLUSIVE`) attached to compiled `MigrationStep` entries.
 
+### `LocalSettings` {#LocalSettings}
+
+<!-- dorm:sig pgdorm.typing:LocalSettings -->
+```python title="signature"
+class LocalSettings(Protocol):
+    def items(self) -> Iterable[tuple[str | SettingBase, SettingValue]]: ...
+```
+<!-- /dorm:sig -->
+
+Structural mapping protocol accepted by `local_settings=` across `Pool.transaction(...)`, `Pool.as_role(...)`, `Pool.explain(...)`, and `assert_rls_coverage(...)`, binding typed `pg.setting(...)` descriptors or GUC names to transaction-scoped `set_config(..., true)` values.
+
 ### `LockPolicy` {#LockPolicy}
 
 <!-- dorm:sig pgdorm.typing:LockPolicy -->
@@ -95,6 +106,7 @@ class Generated:
     def __init__[T: PgValue](self, col: Col[T], expr: ValueExpr[T]) -> None: ...
     col: ColBase
     expr_sql: str
+    expr: RustExpr | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -385,6 +397,8 @@ class ResolvedPolicy:
     roles: tuple[str, ...] = ()
     using_sql: str | None = None
     with_check_sql: str | None = None
+    using_expr: RustExpr | None = None
+    with_check_expr: RustExpr | None = None
     subquery_checks: tuple[PolicySubqueryCheck, ...] = ()
 ```
 <!-- /dorm:sig -->
@@ -434,6 +448,7 @@ class ResolvedExclude:
     using: IndexMethod | str = IndexMethod.GIST
     elements: tuple[tuple[str, str], ...]
     where_sql: str | None = None
+    where_expr: RustExpr | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -550,6 +565,8 @@ Python source location (`file`, `line`, `function`, `is_definition`) where a pro
 <!-- dorm:sig pgdorm.testing:SqlCoverageRecorder -->
 ```python title="signature"
 class SqlCoverageRecorder:
+    @classmethod
+    def pause(cls) -> Generator[None]: ...
     def install_session(self) -> None: ...
     def uninstall_session(self) -> None: ...
     def reset(self) -> None: ...
@@ -658,6 +675,7 @@ class SqlQueryCoverage:
     probe_errors: tuple[str, ...] = ()
     probe_sql: str | None = None
     probe_timing: str | None = None
+    param_names: tuple[str, ...] | None = None
 ```
 
 Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
@@ -719,6 +737,26 @@ Used in: [Testing Your App](../story/20_testing_your_app.md)
 
 Compile `stmt` without a database connection and assert exact canonical SQL plus optional `param_types`, `cacheable`, and `requires_pg19` metadata.
 
+### `assert_rls_coverage` {#assert_rls_coverage}
+
+<!-- dorm:sig pgdorm.testing:assert_rls_coverage -->
+```python title="signature"
+async def assert_rls_coverage(
+    admin_pool: Pool,
+    table: type[Table],
+    *,
+    role: Role | str,
+    local_settings: LocalSettings | None = None,
+    policies: Sequence[str] | None = None,
+    fail_on_missing: bool = True,
+) -> SqlCoverageReport: ...
+```
+
+Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+<!-- /dorm:sig -->
+
+Verify that every matching Row-Level Security `Policy` `USING` predicate on `table` has both `allowed` and `filtered_out` rows under `role` and `local_settings`, executing a single read-only 1-RTT pipeline on `admin_pool` (with `SqlCoverageRecorder.pause()` active so admin probes never pollute application SQL coverage). Raises `AssertionError` when `fail_on_missing=True` and any policy misses either branch, returning a `SqlCoverageReport` suitable for merging into session coverage. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+
 ### `assert_sql_cov` {#assert_sql_cov}
 
 <!-- dorm:sig pgdorm.testing:assert_sql_cov -->
@@ -728,13 +766,26 @@ def assert_sql_cov(
     *,
     fail_under: float = 100.0,
     allow_unprobeable: bool = False,
+    allow_probe_errors: bool = False,
 ) -> None: ...
 ```
 
 Used in: [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
-Assert that a `SqlCoverageReport` meets `fail_under` branch coverage with no unacknowledged unprobeable queries, formatting missed branch diagnostics on failure.
+Assert that a `SqlCoverageReport` meets `fail_under` branch coverage with no probe errors (`allow_probe_errors=False` by default) and no unacknowledged unprobeable queries (`allow_unprobeable=False`), formatting missed branch, probe-error, and unprobeable diagnostics on failure.
+
+### `discover_queries` {#discover_queries}
+
+<!-- dorm:sig pgdorm.testing:discover_queries -->
+```python title="signature"
+def discover_queries(module_or_pkg: ModuleType | str) -> tuple[DiscoveredQuery, ...]: ...
+```
+
+Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
+<!-- /dorm:sig -->
+
+Import a Python module or package recursively and return a deduplicated tuple of all public module-level `PreparedQuery` objects, `Executable` statement constants, and zero-argument synchronous query-builder functions whose return annotation names a `pgdorm` query type. Useful in dead-query CI gates alongside `include_unexecuted_prepared=True` and `pg.inspect_coverage(...)`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
 ### `compile_query` {#compile_query}
 
@@ -768,13 +819,17 @@ Build a `syrupy` `AmberSnapshotExtension` subclass that deterministically serial
 
 <!-- dorm:sig pgdorm.testing:normalize_sql_for_docs -->
 ```python title="signature"
-def normalize_sql_for_docs(sql: str) -> str: ...
+def normalize_sql_for_docs(
+    sql: str,
+    *,
+    extra_schema_patterns: Sequence[str] = (),
+) -> str: ...
 ```
 
 Used in: [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
-Strip ephemeral per-test schema prefixes (`"t_<hex>".` and `"dorm_ro_...".`) from compiled SQL for stable snapshots and documentation.
+Strip ephemeral per-test schema prefixes (`"t_<hex>".`) and replace bare ephemeral names with `<schema>` for stable snapshots and documentation. Pass `extra_schema_patterns=(...)` to strip additional project-specific ephemeral schema regexes (such as `r"dorm_ro_[0-9a-f]+"`).
 
 ### `postgres_container` {#postgres_container}
 
@@ -803,6 +858,8 @@ def inspect_coverage(
     stmt: Executable[object] | PreparedQuery[object],
     *,
     search_path: str | None = None,
+    safe_functions: Sequence[str] = (),
+    strict: bool = False,
 ) -> SqlQueryCoverage: ...
 ```
 
@@ -857,13 +914,25 @@ def sql_coverage(
     *,
     sources: Sequence[str] = (),
     include_internal: bool = False,
+    capture_probe_sql: bool = False,
+    root: Path | str | None = None,
+    strict: bool = False,
+    include_unexecuted_prepared: bool = False,
+    exact_counts: bool = False,
+    omit: Sequence[str] = (),
 ) -> Generator[SqlCoverageRecorder]: ...
 ```
 
 Used in: [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md) · [SQL Branch Coverage](../guide/sql-branch-coverage.md) · [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
-Context manager that activates structural SQL AST branch coverage for queries executed inside the block, optionally filtered by `sources` or including internal ORM queries (`include_internal=True`). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+Context manager that activates structural SQL AST branch coverage for queries executed inside the block. Supports `sources=` (package/path attribution filter), `omit=` (fnmatch exclusion globs), `include_internal=True`, `capture_probe_sql=True`, `root=`, `strict=True` (opt-in strict branch extraction including `GREATEST`/`LEAST` and schema checks), `include_unexecuted_prepared=True` (surface never-executed `PreparedQuery` definitions at 0% coverage), and `exact_counts=True` (disable the 100%-saturation probe fast path so per-branch hit counts remain exact). See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+
+#### Pytest Plugin Flags & `@pytest.mark.sql_cov`
+
+The bundled `pytest11` plugin exposes `--pgdorm-sql-cov`, `--pgdorm-sql-cov-source`, `--pgdorm-sql-cov-omit` (fnmatch exclude globs, repeatable), `--pgdorm-sql-cov-fail-under`, `--pgdorm-sql-cov-fail-on-probe-error`, `--pgdorm-sql-cov-fail-on-unprobeable`, `--pgdorm-sql-cov-fail-on-stale-ack` (fails when `.allow_unprobeable(...)` marks a query that is now probeable), `--pgdorm-sql-cov-strict` (enables strict branch extraction including `GREATEST`/`LEAST` winner arms), `--pgdorm-sql-cov-exact-counts` (keeps running shadow probes past 100% saturation for exact hit counts), `--pgdorm-sql-cov-baseline`, `--pgdorm-sql-cov-fail-on-regression`, `--pgdorm-sql-cov-base-dir`, and `--pgdorm-sql-cov-report`.
+
+Override per-test `sql_cov` fixture settings cleanly via `@pytest.mark.sql_cov(...)`, accepting any combination of `sources`, `omit`, `root`, `capture_probe_sql`, `strict`, `exact_counts`, `include_internal`, and `include_unexecuted_prepared`.
 
 ---
 
@@ -1070,6 +1139,13 @@ class SqlBranchKind(StrEnum):
     DML_MATCH = "dml_match"
     ON_CONFLICT_OUTCOME = "on_conflict_outcome"
     MERGE_ARM = "merge_arm"
+    INCLUDE_CHILDREN = "include_children"
+    SEEK_CURSOR = "seek_cursor"
+    OPTIMISTIC_LOCK = "optimistic_lock"
+    GREATEST_LEAST_ARG = "greatest_least_arg"
+    LIMIT_OFFSET = "limit_offset"
+    DISTINCT_OUTCOME = "distinct_outcome"
+    ARRAY_PRED_OUTCOME = "array_pred_outcome"
 ```
 <!-- /dorm:sig -->
 

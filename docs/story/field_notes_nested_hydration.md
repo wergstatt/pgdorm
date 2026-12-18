@@ -73,7 +73,7 @@ async def nested_into_multi_hop_board(pool: pg.Pool) -> None:
 >
 > Joining `Booking -> Charge` (3 rows) **and** `Booking -> Payment` (2 rows) in the same `SELECT` multiplies them into `3 × 2 = 6` rows for a single booking! At 50 charges and 20 payments, one booking explodes into 1,000 duplicate wire rows.
 
-Instead, `Select.include()` aggregates each independent child collection (`Charge` and `Payment`) inside its own correlated `LEFT JOIN LATERAL` subquery in **1 RTT** — constant SQL shape, zero Cartesian duplication. And when an API endpoint only needs JSON, `pool.json()` serializes directly inside PostgreSQL in **1 RTT**:
+Instead, `Select.include()` aggregates each independent child collection (`Charge` and `Payment`) inside its own correlated `CROSS JOIN LATERAL` subquery in **1 RTT** — constant SQL shape, zero Cartesian duplication. And when an API endpoint only needs JSON, `pool.json()` serializes directly inside PostgreSQL in **1 RTT**:
 
 <!-- dorm:code nested_hydration_and_graphs#include_vs_cartesian_trap -->
 ```python title="examples/nested_hydration_and_graphs.py · include_vs_cartesian_trap" hl_lines="11 26 36"
@@ -120,7 +120,7 @@ async def include_vs_cartesian_trap(pool: pg.Pool) -> None:
 
 ## 3. Single-RTT 1:N & M:N collections with `Select.include(...)`
 
-When you want **1:1 joins plus 1:N and M:N child collections in a single round trip** — hydrated directly into a nested `pydantic.BaseModel` or `@dataclass` response — use `Select.include(...)`. `pgdorm` auto-resolves the child FK (and M:N `through=` bridge table), compiles each collection into an isolated `LEFT JOIN LATERAL` `jsonb_agg(jsonb_build_array(...))` subquery so sibling lists never multiply parent rows, and hydrates every child element (including STI polymorphic subclasses and `secret=True` redaction) in Rust:
+When you want **1:1 joins plus 1:N and M:N child collections in a single round trip** — hydrated directly into a nested `pydantic.BaseModel` or `@dataclass` response — use `Select.include(...)`. `pgdorm` auto-resolves the child FK (and M:N `through=` bridge table), compiles each collection into an isolated `CROSS JOIN LATERAL` `coalesce(jsonb_agg(jsonb_build_array(...)), jsonb_build_array())` subquery so sibling lists never multiply parent rows, and hydrates every child element (including STI polymorphic subclasses and `secret=True` redaction) in Rust:
 
 <!-- dorm:code cookbook_fastapi_nested_endpoints#BOOKING_QUERY -->
 ```python title="examples/cookbook_fastapi_nested_endpoints.py · BOOKING_QUERY"
@@ -193,16 +193,16 @@ WHERE booking.reference_code = $1;
 -- ── round trip 3 ──
 SELECT booking.booking_id, booking.reference_code, _inc_charges.items, _inc_payments.items
 FROM desk.booking
-LEFT JOIN LATERAL (
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(charge.charge_id, cast(charge.amount AS TEXT)) ORDER BY charge.charge_id ASC), jsonb_build_array()) AS items
   FROM desk.charge AS charge
   WHERE charge.booking_id = booking.booking_id
-) AS _inc_charges ON TRUE
-LEFT JOIN LATERAL (
+) AS _inc_charges
+CROSS JOIN LATERAL (
   SELECT coalesce(jsonb_agg(jsonb_build_array(payment.payment_id, cast(payment.amount AS TEXT)) ORDER BY payment.payment_id ASC), jsonb_build_array()) AS items
   FROM desk.payment AS payment
   WHERE payment.booking_id = booking.booking_id
-) AS _inc_payments ON TRUE
+) AS _inc_payments
 ORDER BY booking.reference_code ASC;
 -- → 2 rows
 

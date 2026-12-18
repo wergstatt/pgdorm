@@ -5,6 +5,8 @@ import contextlib
 import io
 import json
 import os
+import tempfile
+from pathlib import Path
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -57,7 +59,7 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     )
     ren_head = next(ln for ln in out_ren.splitlines() if ln.startswith("M_INIT_ACT1"))
     print(f"plan rc={rc_plan} steps={len(plan_json['steps'])} | py_rc={rc_ren} ({ren_head})")
-    # => plan rc=0 steps=22 | py_rc=0 (M_INIT_ACT1 = pgm.Migration()
+    # => plan rc=0 steps=24 | py_rc=0 (M_INIT_ACT1 = pgm.Migration()
 
     # 3. Sync via CLI, then inspect status + history in --json mode.
     rc_sync, out_sync = await _cli("sync", "--title", "init_act1", *common, "--json")
@@ -83,8 +85,74 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     # => drift exit codes: clean=0 drifted=2 ignored=0
 
 
+async def verify_offline_migration_tools(pool: pg.Pool) -> None:
+    # Exercise offline render --from-empty, migration rebase/squash, and legacy adoption guards.
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        migs_dir = Path(tmp_dir)
+        rc_init, _ = await _cli(
+            "migration",
+            "render",
+            "--from-empty",
+            "--title",
+            "initial_act1",
+            "--out-dir",
+            str(migs_dir),
+            "--app",
+            f"{__name__}:APP",
+        )
+        rc_new, _ = await _cli(
+            "migration",
+            "new",
+            "--title",
+            "followup_note",
+            "--out-dir",
+            str(migs_dir),
+        )
+        assert rc_init == 0 and rc_new == 0
+        migs = pgm.discover_migrations(migs_dir)
+        assert len(migs) == 2
+
+        rc_reb, _ = await _cli(
+            "migration",
+            "rebase",
+            "--after",
+            "20990101_aaaaaa",
+            "--dir",
+            str(migs_dir),
+            "--app",
+            f"{__name__}:APP",
+        )
+        assert rc_reb == 0
+        rebased = pgm.discover_migrations(migs_dir)
+        assert rebased[0].version > "20990101_aaaaaa"
+
+        rc_sq, _ = await _cli(
+            "migration",
+            "squash",
+            "--through",
+            rebased[-1].version,
+            "--title",
+            "squashed_act1",
+            "--dir",
+            str(migs_dir),
+            "--app",
+            f"{__name__}:APP",
+        )
+        assert rc_sq == 0
+        assert len(pgm.discover_migrations(migs_dir)) == 1
+
+    # Verify LegacyMigrationRecord ledger table and adopt_schema preflight guard.
+    adopted_rows = await pool.all(pg.select(pgm.LegacyMigrationRecord))
+    assert adopted_rows == []
+    try:
+        await pgm.adopt_schema(pool, ACT1_TABLES, source="alembic")
+    except pgm.MigrationError as exc:
+        assert "alembic_version" in str(exc)
+
+
 async def run(pool: pg.Pool) -> None:
     await run_cli_lifecycle(pool)
+    await verify_offline_migration_tools(pool)
 
 
 async def main() -> None:

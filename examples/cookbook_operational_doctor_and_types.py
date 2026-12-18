@@ -40,6 +40,10 @@ class GatewaySubnet(pg.Table, schema="ops"):
     host_ip: pg.Col[pg.Inet]
     subnet: pg.Col[pg.Cidr]
     active_window: pg.Col[pg.Range[date]]
+    wal_lsn: pg.Col[pg.PgLsn]
+    last_xid: pg.Col[pg.Xid8]
+    rel_oid: pg.Col[pg.Oid8]
+    ctid_ref: pg.Col[pg.Tid]
 
 
 async def run_production_doctor(pool: pg.Pool) -> None:
@@ -135,7 +139,8 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
         print("schema lint caught: SchemaLintError")
         # => schema lint caught: SchemaLintError
 
-    # 5. Compile INET/CIDR containment (`<<`) and verify PgInfinity ordering cleanly.
+    # 5. Compile INET/CIDR/PG-19 system types and verify PgInfinity & SQLSTATE hierarchy cleanly.
+    assert issubclass(pg.DatumVersionMismatchError, pg.PostgresError)
     assert date(2026, 1, 1) < pg.PgInfinity.POSITIVE
     subnet_q = pg.select(GatewaySubnet).where(
         GatewaySubnet.host_ip.inet_contained_by(IPv4Network("10.0.0.0/8"))

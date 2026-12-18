@@ -34,7 +34,7 @@ class Table(metaclass=TableMeta):
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +14 more
 <!-- /dorm:sig -->
 
-Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name strictly in singular `snake_case` from the class name (explicit `name="..."` overrides raise `SchemaLintError`). Enforces own-PK hygiene (`<table_name>_id`), disjoint `TypeTable` naming, and `__slots__` layout. Supports class keyword options such as `schema=`, `temp=`, `on_commit=`, `abstract=`, `read_only=`, and `variant=` for single-table inheritance.
+Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name strictly in singular `snake_case` from the class name (explicit `name="..."` overrides raise `SchemaLintError`). Enforces own-PK hygiene (`<table_name>_id`), disjoint `TypeTable` naming, and `__slots__` layout. Supports class keyword options such as `schema=`, `temp=`, `on_commit=`, `abstract=`, `read_only=`, `unlogged=`, `variant=` (for single-table inheritance), and `comment=` (emitting PostgreSQL `COMMENT ON TABLE`, propagated through IR, DDL, ERD tooltips, and declarative migrations; empty strings and NUL bytes raise `SchemaLintError`).
 
 ### `TypeTable` {#TypeTable}
 
@@ -46,7 +46,7 @@ class TypeTable(_TypeTableBase, IntEnum, metaclass=TypeTableMeta): ...
 Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · +2 more
 <!-- /dorm:sig -->
 
-Base class for lookup / enum-backed reference tables. Subclass names must end with `Type` (`_type`), use an `int4` primary key, and declare a unique `code` column. Raises `SchemaLintError` on naming or `IntEnum` mapping collisions. See [Type Tables & Enums](../story/field_notes_type_tables_and_enums.md).
+Base class for lookup / enum-backed reference tables. Subclass names must end with `Type` (`_type`), use an `int4` primary key, and declare a unique `code` column. Supports `comment=` for `COMMENT ON TABLE` metadata (empty strings and NUL bytes raise `SchemaLintError`). Raises `SchemaLintError` on naming or `IntEnum` mapping collisions. See [Type Tables & Enums](../story/field_notes_type_tables_and_enums.md).
 
 ### `Col` {#Col}
 
@@ -168,13 +168,13 @@ def col(
 Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +13 more
 <!-- /dorm:sig -->
 
-Declares column metadata on a `Table` field: uniqueness (`unique`), server-populated values (`server_managed`), write-once immutability (`immutable=True`, allowed on `INSERT`, rejected on `UPDATE`/`Patch`, and auto-skipped on `by_name=True` upserts), redaction in `repr`/logs (`secret`), and literal, server-side, or client-side defaults.
+Declares column metadata on a `Table` field: uniqueness (`unique`), server-populated values (`server_managed`), write-once immutability (`immutable=True`, allowed on `INSERT`, rejected on `UPDATE`/`Patch`, and auto-skipped on `by_name=True` upserts), redaction in `repr`/logs (`secret`), literal/server-side/client-side defaults, and PostgreSQL column descriptions via `comment=` (also supported across `fk`, `logical_fk`, `self_fk`, `public_id`, `partition_key`, `generated`, `created_at`, `updated_at`, `discriminator`, and `jsonb`; empty strings and NUL bytes raise `SchemaLintError`).
 
 ### `pk` {#pk}
 
 <!-- dorm:sig pgdorm:pk -->
 ```python title="signature"
-def pk() -> _FieldSpecReturn: ...
+def pk(*, comment: str | None = None) -> _FieldSpecReturn: ...
 ```
 
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · +14 more
@@ -198,6 +198,7 @@ def fk(
     enforced: bool = True,
     immutable: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
+    comment: str | None = None,
 ) -> _FieldSpecReturn: ...
 ```
 
@@ -218,6 +219,7 @@ def logical_fk(
     nulls: UniqueNulls | None = None,
     immutable: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
+    comment: str | None = None,
 ) -> _FieldSpecReturn: ...
 ```
 
@@ -242,6 +244,7 @@ def self_fk(
     enforced: bool = True,
     immutable: bool = False,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
+    comment: str | None = None,
 ) -> _FieldSpecReturn: ...
 ```
 
@@ -272,6 +275,7 @@ def public_id(
     *,
     server_managed: Literal[True] = True,
     init: Literal[False] = False,
+    comment: str | None = None,
 ) -> _FieldSpecReturn: ...
 
 @overload
@@ -280,6 +284,7 @@ def public_id(
     *,
     server_managed: Literal[False],
     default: UnsetType = UNSET,
+    comment: str | None = None,
 ) -> _FieldSpecReturn: ...
 ```
 
@@ -298,6 +303,7 @@ def partition_key(
     on_delete: OnDelete | None = None,
     auto_index: bool = True,
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
+    comment: str | None = None,
 ) -> _FieldSpecReturn: ...
 ```
 
@@ -360,6 +366,7 @@ def generated(
     *,
     mode: GeneratedMode = GeneratedMode.VIRTUAL,
     init: Literal[False] = False,
+    comment: str | None = None,
 ) -> _FieldSpecReturn: ...
 ```
 
@@ -372,7 +379,7 @@ Declares a generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or 
 
 <!-- dorm:sig pgdorm:created_at -->
 ```python title="signature"
-def created_at(*, init: Literal[False] = False) -> _FieldSpecReturn: ...
+def created_at(*, init: Literal[False] = False, comment: str | None = None) -> _FieldSpecReturn: ...
 ```
 
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +2 more
@@ -384,7 +391,7 @@ Opt-in creation stamp: `timestamptz NOT NULL DEFAULT now()`. PostgreSQL fills it
 
 <!-- dorm:sig pgdorm:updated_at -->
 ```python title="signature"
-def updated_at(*, init: Literal[False] = False) -> _FieldSpecReturn: ...
+def updated_at(*, init: Literal[False] = False, comment: str | None = None) -> _FieldSpecReturn: ...
 ```
 
 Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · [Dormitory Schema (Full Example)](dormitory-schema.md)
@@ -401,6 +408,7 @@ class Generated:
     def __init__[T: PgValue](self, col: Col[T], expr: ValueExpr[T]) -> None: ...
     col: ColBase
     expr_sql: str
+    expr: RustExpr | None = None
 ```
 
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · +3 more
@@ -460,6 +468,7 @@ def discriminator(
     on_delete: OnDelete = OnDelete.RESTRICT,
     auto_index: bool = True,
     init: Literal[False] = False,
+    comment: str | None = None,
 ) -> _FieldSpecReturn: ...
 ```
 
@@ -544,6 +553,7 @@ class Check:
     def __init__(self, predicate: BoolPredicate, *, enforced: bool = True) -> None: ...
     expr_sql: str
     enforced: bool = True
+    expr: RustExpr | None = None
 ```
 
 Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · +2 more
@@ -572,6 +582,7 @@ class Index:
     unique: bool = False
     nulls: UniqueNulls | None = None
     where_sql: str | None = None
+    where_cols: tuple[str, ...] = ()
     using: IndexMethod | IndexAccessMethod = IndexMethod.BTREE
     opclass: str | None = None
     storage_params: tuple[tuple[str, str], ...] = ()
@@ -806,6 +817,54 @@ Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topolog
 <!-- /dorm:sig -->
 
 Maps a Python `int` field to PostgreSQL `BIGINT` (`int8`).
+
+### `Oid8` {#Oid8}
+
+<!-- dorm:sig pgdorm:Oid8 -->
+```python title="signature"
+type Oid8 = Annotated[int, _PgTypeHint(pg_type="oid8", explicit_int_width=True)]
+```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+<!-- /dorm:sig -->
+
+Maps a Python `int` field or expression to PostgreSQL's 64-bit unsigned object identifier type `oid8` (binary wire codec, range `0..2**64 - 1`). Also exported from `pgdorm.typing`.
+
+### `Xid8` {#Xid8}
+
+<!-- dorm:sig pgdorm:Xid8 -->
+```python title="signature"
+type Xid8 = Annotated[int, _PgTypeHint(pg_type="xid8", explicit_int_width=True)]
+```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+<!-- /dorm:sig -->
+
+Maps a Python `int` field or expression to PostgreSQL's 64-bit full transaction ID type `xid8` (binary wire codec, range `0..2**64 - 1`). Also exported from `pgdorm.typing`.
+
+### `PgLsn` {#PgLsn}
+
+<!-- dorm:sig pgdorm:PgLsn -->
+```python title="signature"
+type PgLsn = Annotated[str, _PgTypeHint(pg_type="pg_lsn")]
+```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+<!-- /dorm:sig -->
+
+Maps a Python `str` field or expression (formatted as `HEX/HEX`, e.g. `"0/16B3748"`) to PostgreSQL's Write-Ahead Log sequence number type `pg_lsn` over binary wire encoding. Also exported from `pgdorm.typing`.
+
+### `Tid` {#Tid}
+
+<!-- dorm:sig pgdorm:Tid -->
+```python title="signature"
+type Tid = Annotated[tuple[int, int], _PgTypeHint(pg_type="tid")]
+```
+
+Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
+<!-- /dorm:sig -->
+
+Maps a Python `tuple[int, int]` (`(block_number, offset_number)`) field or expression to PostgreSQL's physical tuple identifier type `tid` (6-byte binary wire codec). Also exported from `pgdorm.typing`.
 
 ### `Float4` {#Float4}
 
@@ -1090,6 +1149,8 @@ class Exclude:
     elements: tuple[tuple[ColRefArg, str], ...]
     using: IndexMethod | IndexAccessMethod = IndexMethod.GIST
     where_sql: str | None = None
+    where_cols: tuple[str, ...] = ()
+    where_expr: RustExpr | None = None
     op_extensions: tuple[Extension, ...] = ()
 ```
 
@@ -1282,6 +1343,8 @@ class Policy:
     roles: tuple[str, ...] = ()
     using_sql: str | None = None
     with_check_sql: str | None = None
+    using_expr: RustExpr | None = None
+    with_check_expr: RustExpr | None = None
     subquery_checks: tuple[PolicySubqueryCheck, ...] = ()
 ```
 
