@@ -103,7 +103,7 @@ impl PySession {
                     } else {
                         (Vec::new(), Vec::new(), false)
                     };
-                    let mut pairs = conn
+                    let mut pairs = match conn
                         .query_pipeline_with_probes(
                             prefix,
                             &[item],
@@ -112,7 +112,20 @@ impl PySession {
                             rollback_on_err,
                         )
                         .await
-                        .map_err(|pe| wire_err_to_py(pe.error))?;
+                    {
+                        Ok(pairs) => pairs,
+                        Err(pe) => {
+                            for completed in pe.completed_probes {
+                                if completed.user_idx == 0 {
+                                    attached.record_outcome(
+                                        completed.outcome,
+                                        completed.rows_affected.unwrap_or(0),
+                                    );
+                                }
+                            }
+                            return Err(wire_err_to_py(pe.error));
+                        }
+                    };
                     let (qr, outcome) = pairs.remove(0);
                     attached.record_outcome(outcome, qr.rows_affected);
                     qr

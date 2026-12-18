@@ -1726,7 +1726,7 @@ fn probe_error_suffix_recovery_for_before_main_and_read_only_and_user_error() {
         );
         assert_eq!(pe.completed_probes.len(), 1);
         assert_eq!(pe.completed_probes[0].user_idx, 0);
-        assert_eq!(pe.completed_probes[0].rows_affected, 1);
+        assert_eq!(pe.completed_probes[0].rows_affected, Some(1));
         srv.await.unwrap();
     });
 }
@@ -2199,7 +2199,7 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
             }
         );
         assert_eq!(pe.completed_probes[1].user_idx, 1);
-        assert_eq!(pe.completed_probes[1].rows_affected, 1);
+        assert_eq!(pe.completed_probes[1].rows_affected, Some(1));
         drop(tx);
 
         // WrapperControl failure -> stmt_index == None
@@ -4241,6 +4241,79 @@ fn oauthbearer_sasl_happy_path_provider_discovery_and_protocol_rejections() {
         let cb_err = PgConn::connect(&cb_cfg).await.err().unwrap();
         assert!(
             matches!(cb_err, WireError::Protocol(ref m) if m.contains("channel_binding=require"))
+        );
+        srv.await.unwrap();
+    });
+}
+
+#[test]
+fn before_main_probe_is_salvaged_with_none_rows_affected_when_user_exec_fails() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "19.0").await;
+
+            // Wave 1: BEGIN -> SAVEPOINT -> ProbeExec(hits) -> RELEASE -> UserExec(fails 23514)
+            let _ = read_wave_sqls(&mut s).await;
+            let mut r1 = Vec::new();
+            push_cmd_ok(&mut r1, "BEGIN");
+            push_cmd_ok(&mut r1, "SAVEPOINT");
+            push_probe_ok(&mut r1, &[true, false], Some(2));
+            push_cmd_ok(&mut r1, "RELEASE");
+            r1.extend_from_slice(&error_frame("23514", "check constraint violated"));
+            r1.extend_from_slice(&ready_frame(b'E'));
+            s.write_all(&r1).await.unwrap();
+
+            // Wrapper rollback
+            let _ = read_wave_sqls(&mut s).await;
+            let mut rb = Vec::new();
+            push_cmd_ok(&mut rb, "ROLLBACK");
+            rb.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&rb).await.unwrap();
+        });
+
+        let cfg = PgConfig::from_dsn(
+            &format!("postgresql://u:p@127.0.0.1:{port}/db?sslmode=disable"),
+            None,
+        )
+        .unwrap();
+        let pool = PgPool::connect(cfg, 1).await.unwrap();
+        let before_probe = ProbeSpec {
+            probe_query: compile_raw(
+                "SELECT ARRAY[true, false], 2::int8".into(),
+                vec![],
+                vec![],
+                false,
+            ),
+            timing: ProbeTiming::BeforeMain,
+            needs_attempted_count: true,
+            has_row_lock: false,
+        };
+        let pe = pool
+            .query_pipeline_with_probes(&[ProbedQuery {
+                query: compile_raw(
+                    "UPDATE room SET capacity = -1".into(),
+                    vec![],
+                    vec![],
+                    false,
+                ),
+                probe: Some(before_probe),
+            }])
+            .await
+            .unwrap_err();
+        assert!(matches!(pe.error, WireError::Postgres(ref pg) if pg.sqlstate == "23514"));
+        assert_eq!(pe.completed_probes.len(), 1);
+        assert_eq!(pe.completed_probes[0].user_idx, 0);
+        assert_eq!(pe.completed_probes[0].rows_affected, None);
+        assert_eq!(
+            pe.completed_probes[0].outcome,
+            WireProbeOutcome::Hits {
+                sql_hits: vec![true, false],
+                attempted_rows: Some(2),
+            }
         );
         srv.await.unwrap();
     });

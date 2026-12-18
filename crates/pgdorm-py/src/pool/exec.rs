@@ -147,7 +147,10 @@ impl ExecTarget {
                             .get(completed.user_idx)
                             .and_then(|q| q.probe.as_ref())
                         {
-                            attached.record_outcome(completed.outcome, completed.rows_affected);
+                            attached.record_outcome(
+                                completed.outcome,
+                                completed.rows_affected.unwrap_or(0),
+                            );
                         }
                     }
                     return Err(wire_err_to_py(pe.error));
