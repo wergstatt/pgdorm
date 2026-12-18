@@ -143,8 +143,15 @@ def test_unified_sync_plan_order_and_dry_run() -> None:
         "tests-readme",
         "archmap-update",
     ]
-    assert "--update-examples" in live[0].cmd
+    assert live[0].cmd == (
+        "python",
+        "-m",
+        "pytest",
+        "tests/docs/test_examples.py",
+        "--update-examples",
+    )
     assert "--snapshot-update" in live[1].cmd
+    assert "PG 19" in (sync_tool.__doc__ or "")
 
     proc = subprocess.run(
         [sys.executable, "tools/sync.py", "--dry-run"],

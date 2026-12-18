@@ -6,8 +6,8 @@ Default `--fast` (~3s, 0 Docker) runs in strict topological order:
   3. `pytest tests/architecture/test_readme.py --update-readmes`
   4. `tools/archmap update`
 
-`--live` (PG 18) refreshes live PostgreSQL snapshots first, then runs `--fast`:
-  1. `pytest -m docs --update-examples`
+`--live` (PG 19) refreshes live PostgreSQL snapshots first, then runs `--fast`:
+  1. `pytest tests/docs/test_examples.py --update-examples`
   2. `pytest tests/integration/plans/test_plans.py --snapshot-update`
   3. All `--fast` steps in topological order.
 """
@@ -52,7 +52,7 @@ def build_plan(*, live: bool = False, python: str = sys.executable) -> tuple[Syn
     live_steps: tuple[SyncStep, ...] = (
         SyncStep(
             name="update-examples",
-            cmd=(python, "-m", "pytest", "-m", "docs", "--update-examples"),
+            cmd=(python, "-m", "pytest", "tests/docs/test_examples.py", "--update-examples"),
         ),
         SyncStep(
             name="update-plans",

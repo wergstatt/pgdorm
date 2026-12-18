@@ -420,7 +420,11 @@ async def test_example_sqllogictest(
 
 
 @pytest.mark.skipif(bool(COMPAT_EXAMPLES), reason="hygiene applies to the working tree only")
-def test_examples_loc_prefixes_imports_and_docs_directives() -> None:
+def test_examples_loc_prefixes_imports_and_docs_directives(
+    request: pytest.FixtureRequest,
+) -> None:
+    if request.config.getoption("--update-examples"):
+        pytest.skip("hygiene runs after docsgen sync, not during --update-examples")
     tools = _load_module(EXAMPLES_DIR / "_tools.py", "_pgdorm_examples_tools")
     errors: list[str] = tools.check_all()
     assert not errors, "Examples hygiene check failed:\n  " + "\n  ".join(errors)
