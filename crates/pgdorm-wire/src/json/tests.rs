@@ -272,3 +272,41 @@ fn json_time_bounds_and_interval_infinity_sentinels() {
         "{\"months\":1,\"days\":2,\"microseconds\":500}"
     );
 }
+
+#[test]
+fn sparse_binary_numeric_formats_in_o1_matching_display() {
+    use pgdorm_ir::PgNumeric;
+
+    let cases = [
+        PgNumeric::zero(16_383),
+        PgNumeric::Finite {
+            negative: false,
+            weight: i16::MAX,
+            dscale: 0,
+            digits: vec![1],
+        },
+        PgNumeric::Finite {
+            negative: true,
+            weight: 33,
+            dscale: 0,
+            digits: vec![12, 34],
+        },
+        "1.2E-200".parse().unwrap(),
+        "-1E-200".parse().unwrap(),
+        "123400E-202".parse().unwrap(),
+        "1E+30".parse().unwrap(),
+    ];
+    for num in cases {
+        let expected = num.to_string();
+        let mut wire = BytesMut::new();
+        encode_value(&Value::Numeric(num), &mut wire).unwrap();
+
+        let mut out = Vec::new();
+        write_pg_numeric_ascii(&wire, &mut out).unwrap();
+        assert_eq!(std::str::from_utf8(&out).unwrap(), expected);
+
+        let mut stack = [0u8; 128];
+        let len = write_pg_numeric_buf(&wire, &mut stack).unwrap().unwrap();
+        assert_eq!(std::str::from_utf8(&stack[..len]).unwrap(), expected);
+    }
+}
