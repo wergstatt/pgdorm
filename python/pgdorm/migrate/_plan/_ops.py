@@ -36,6 +36,7 @@ from pgdorm.migrate._plan._ops_misc import (
     EnableRls,
     ForceRls,
     RunPython,
+    SetComment,
     SyncTypeTable,
 )
 from pgdorm.migrate._plan._ops_rbac import (
@@ -92,6 +93,7 @@ type MigrationOp = (
     | RenameIndex
     | SyncTypeTable
     | AnalyzeTable
+    | SetComment
     | EnableRls
     | ForceRls
     | DisableRls

@@ -56,6 +56,7 @@ from pgdorm.migrate._plan._ops import (
     RevokeSchemaSequences,
     RevokeTable,
     SetColumnDefault,
+    SetComment,
     SetNotNull,
     SyncTypeTable,
     ValidateConstraint,
@@ -198,6 +199,13 @@ def _pg_types_equal(old_ty: str, new_ty: str, *, schema: str) -> bool:
     )
 
 
+def _add_column_ops(tname: str, col: ColumnSnapshot) -> list[MigrationOp]:
+    ops: list[MigrationOp] = [AddColumn(table=tname, column=col)]
+    if col.comment is not None:
+        ops.append(SetComment(table=tname, column=col.name, comment=col.comment))
+    return ops
+
+
 def _diff_existing_column(
     tname: str,
     old: ColumnSnapshot,
@@ -217,6 +225,8 @@ def _diff_existing_column(
         altered_type_cols=altered_type_cols,
     )
     if replaced:
+        if col.comment is not None:
+            gen_ops.append(SetComment(table=tname, column=col.name, comment=col.comment))
         return gen_ops
     ops: list[MigrationOp] = list(gen_ops)
     if not _pg_types_equal(old.pg_type, col.pg_type, schema=schema):
@@ -227,6 +237,8 @@ def _diff_existing_column(
         )
     ops.extend(_diff_column_default(tname, old, col, cmp_col))
     ops.extend(_diff_column_nullability(tname, old, col))
+    if old.comment != col.comment:
+        ops.append(SetComment(table=tname, column=col.name, comment=col.comment))
     return ops
 
 
@@ -247,7 +259,7 @@ def diff_table_columns(
             if col.generated_expr is not None:
                 deferred_generated_cols.append(col)
             else:
-                ops.append(AddColumn(table=tname, column=col))
+                ops.extend(_add_column_ops(tname, col))
 
     altered_type_cols = {
         col.name
@@ -272,7 +284,8 @@ def diff_table_columns(
                 altered_type_cols=altered_type_cols,
             )
         )
-    ops.extend(AddColumn(table=tname, column=col) for col in deferred_generated_cols)
+    for col in deferred_generated_cols:
+        ops.extend(_add_column_ops(tname, col))
     return ops
 
 
@@ -379,6 +392,18 @@ def topo_sort_tables(
         ordered.extend(ready)
         sorter.done(*ready)
     return ordered, {k: tuple(sorted(set(v))) for k, v in deferred_fks.items()}
+
+
+def _comment_ops_for_new_table(tname: str, tbl: TableSnapshot) -> list[MigrationOp]:
+    ops: list[MigrationOp] = []
+    if tbl.comment is not None:
+        ops.append(SetComment(table=tname, comment=tbl.comment))
+    ops.extend(
+        SetComment(table=tname, column=c.name, comment=c.comment)
+        for c in tbl.columns
+        if c.comment is not None
+    )
+    return ops
 
 
 def _rls_ops_for_new_table(tname: str, tbl: TableSnapshot) -> list[MigrationOp]:
@@ -544,6 +569,7 @@ def diff_new_tables(new_map: dict[str, TableSnapshot], *, schema: str) -> list[M
                 )
             )
         tbl_ref = f"{tbl.schema}.{tbl.name}" if tbl.schema else tbl.name
+        ops.extend(_comment_ops_for_new_table(tbl_ref, tbl))
         ops.extend(_rls_ops_for_new_table(tbl_ref, tbl))
     ops.extend(deferred_ops)
     return ops
@@ -830,7 +856,12 @@ def _diff_existing_table(
     canon_des: TableSnapshot | None = None,
 ) -> list[MigrationOp]:
     if cur.partition_by != des.partition_by:
-        return [DropTable(table=tname), CreateTable(table=des), *_rls_ops_for_new_table(tname, des)]
+        return [
+            DropTable(table=tname),
+            CreateTable(table=des),
+            *_comment_ops_for_new_table(tname, des),
+            *_rls_ops_for_new_table(tname, des),
+        ]
     ops: list[MigrationOp] = []
     is_part = des.partition_by is not None
     des_cols = des.column_map()
@@ -867,6 +898,8 @@ def _diff_existing_table(
         )
     )
     ops.extend(_diff_table_rls(tname, cur, des, canon_des))
+    if cur.comment != des.comment:
+        ops.append(SetComment(table=tname, comment=des.comment))
     return ops
 
 
