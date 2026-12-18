@@ -478,8 +478,10 @@ fn resolved_indexes_handles_pk_order_nullable_fk_unique_col_and_explicit_indexes
 }
 
 #[test]
-fn validates_custom_index_methods_and_storage_params() {
-    use pgdorm_ir::{format_storage_param_value, is_valid_plain_pg_ident, validate_storage_param};
+fn validates_custom_index_methods_and_storage_params() -> Result<(), Box<dyn std::error::Error>> {
+    use pgdorm_ir::{
+        format_storage_param_value, is_valid_plain_pg_ident, validate_storage_param, StorageParam,
+    };
 
     for ok_am in ["hnsw", "ivfflat", "spgist", "bm25", "_custom_am1"] {
         assert_eq!(
@@ -516,6 +518,9 @@ fn validates_custom_index_methods_and_storage_params() {
         ("note", "'it''s ok'", "'it''s ok'"),
     ] {
         assert_eq!(validate_storage_param(k, v).as_deref(), Ok(expected));
+        let param = StorageParam::new(k, v)?;
+        assert_eq!(param.key(), k);
+        assert_eq!(param.value_sql(), expected);
     }
     for (k, v) in [
         ("", "16"),
@@ -538,8 +543,13 @@ fn validates_custom_index_methods_and_storage_params() {
             validate_storage_param(k, v),
             Err(IrError::InvalidStorageParam { .. })
         ));
+        assert!(matches!(
+            StorageParam::new(k, v),
+            Err(IrError::InvalidStorageParam { .. })
+        ));
     }
     assert!(format_storage_param_value("m", "16; DROP TABLE x").is_err());
+    Ok(())
 }
 
 #[test]

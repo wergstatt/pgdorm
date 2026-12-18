@@ -54,6 +54,33 @@ pub struct ForeignKeyDef {
     pub period: bool,
 }
 
+/// Validated PostgreSQL index `WITH (key = value)` storage parameter.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct StorageParam {
+    key: String,
+    value_sql: String,
+}
+
+impl StorageParam {
+    /// Validate a storage parameter `(key, value)` pair and construct a formatted SQL entry.
+    pub fn new(key: impl AsRef<str>, value: impl AsRef<str>) -> Result<Self, IrError> {
+        let key = key.as_ref();
+        let value_sql = validate_storage_param(key, value.as_ref())?;
+        Ok(Self {
+            key: key.to_owned(),
+            value_sql,
+        })
+    }
+
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    pub fn value_sql(&self) -> &str {
+        &self.value_sql
+    }
+}
+
 /// Index definition (explicit or auto-generated for an FK).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexDef {
@@ -66,7 +93,7 @@ pub struct IndexDef {
     pub method: IndexMethod,
     pub opclass: Option<String>,
     pub exprs: Vec<Option<String>>,
-    pub storage_params: Vec<(String, String)>,
+    pub storage_params: Vec<StorageParam>,
 }
 
 /// Table-level `EXCLUDE USING <method> (col WITH op, ...) [WHERE (...)]` constraint.

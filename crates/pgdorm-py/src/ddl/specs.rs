@@ -11,7 +11,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::schema::{
-    parse_exclude_constraint, parse_index_method, validate_storage_params, PyExcludeIrSpec,
+    parse_exclude_constraint, parse_index_method, parse_storage_params, PyExcludeIrSpec,
 };
 
 #[derive(FromPyObject)]
@@ -370,7 +370,7 @@ pub(crate) fn parse_partition_spec(
 
 pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<String> {
     validate_opclass(spec.opclass.as_deref())?;
-    validate_storage_params(&spec.storage_params)?;
+    let storage_params = parse_storage_params(&spec.storage_params)?;
     let orders = parse_index_orders(&spec.column_orders.unwrap_or_default())?;
     let method = parse_index_method(spec.using.as_deref())?;
     Ok(format_create_index_sql(&CreateIndexSqlSpec {
@@ -386,7 +386,7 @@ pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<Stri
         method: &method,
         opclass: spec.opclass.as_deref(),
         exprs: &spec.exprs,
-        storage_params: &spec.storage_params,
+        storage_params: &storage_params,
     }))
 }
 

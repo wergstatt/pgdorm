@@ -2,8 +2,8 @@
 
 use pgdorm_erd::to_svg_erd_focus;
 use pgdorm_ir::{
-    validate_storage_param, CheckConstraint, ColumnDef, ExcludeConstraintDef, ForeignKeyDef,
-    GeneratedCol, IndexDef, IndexMethod, ReferentialAction, TableDef, TempMode, TemporalConstraint,
+    CheckConstraint, ColumnDef, ExcludeConstraintDef, ForeignKeyDef, GeneratedCol, IndexDef,
+    IndexMethod, ReferentialAction, StorageParam, TableDef, TempMode, TemporalConstraint,
     UniqueConstraint,
 };
 use pyo3::exceptions::PyValueError;
@@ -189,11 +189,11 @@ pub(crate) fn parse_index_method(using: Option<&str>) -> PyResult<IndexMethod> {
     }
 }
 
-pub(crate) fn validate_storage_params(params: &[(String, String)]) -> PyResult<()> {
-    for (k, v) in params {
-        validate_storage_param(k, v).map_err(|e| PyValueError::new_err(e.to_string()))?;
-    }
-    Ok(())
+pub(crate) fn parse_storage_params(params: &[(String, String)]) -> PyResult<Vec<StorageParam>> {
+    params
+        .iter()
+        .map(|(k, v)| StorageParam::new(k, v).map_err(|e| PyValueError::new_err(e.to_string())))
+        .collect()
 }
 
 pub(crate) fn parse_exclude_constraint(spec: PyExcludeIrSpec) -> PyResult<ExcludeConstraintDef> {
@@ -258,7 +258,7 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         .into_iter()
         .map(|idx| -> PyResult<IndexDef> {
             validate_opclass(idx.opclass.as_deref())?;
-            validate_storage_params(&idx.storage_params)?;
+            let storage_params = parse_storage_params(&idx.storage_params)?;
             let column_orders = parse_index_orders(&idx.column_orders)?;
             let method = parse_index_method(idx.using.as_deref())?;
             Ok(IndexDef {
@@ -271,7 +271,7 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
                 method,
                 opclass: idx.opclass,
                 exprs: idx.exprs,
-                storage_params: idx.storage_params,
+                storage_params,
             })
         })
         .collect::<PyResult<Vec<_>>>()?;

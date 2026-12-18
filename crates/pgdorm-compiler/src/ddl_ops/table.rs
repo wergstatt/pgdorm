@@ -460,7 +460,7 @@ pub struct CreateIndexSqlSpec<'a> {
     pub method: &'a pgdorm_ir::IndexMethod,
     pub opclass: Option<&'a str>,
     pub exprs: &'a [Option<String>],
-    pub storage_params: &'a [(String, String)],
+    pub storage_params: &'a [pgdorm_ir::StorageParam],
 }
 
 pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
@@ -487,10 +487,7 @@ pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
         let formatted: Vec<String> = spec
             .storage_params
             .iter()
-            .map(|(k, v)| {
-                let val = pgdorm_ir::format_storage_param_value(k, v).unwrap_or_else(|_| v.clone());
-                format!("{k} = {val}")
-            })
+            .map(|p| format!("{} = {}", p.key(), p.value_sql()))
             .collect();
         let _ = write!(sql, "\n  WITH ({})", formatted.join(", "));
     }

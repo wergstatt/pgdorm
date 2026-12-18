@@ -852,7 +852,7 @@ fn compiles_custom_index_storage_params_period_fks_excludes_and_external_partiti
     use pgdorm_compiler::compile_create_table;
     use pgdorm_ir::{
         ColumnDef, ExcludeConstraintDef, ForeignKeyDef, IndexDef, IndexMethod, PartitionSpec,
-        PartitionStrategy, PgType, RangeSubType, ReferentialAction, TableDef,
+        PartitionStrategy, PgType, RangeSubType, ReferentialAction, StorageParam, TableDef,
     };
 
     let tcol = |name: &str, pg_type: PgType, pk: bool| ColumnDef {
@@ -904,8 +904,8 @@ fn compiles_custom_index_storage_params_period_fks_excludes_and_external_partiti
             opclass: Some("vector_cosine_ops".into()),
             exprs: vec![],
             storage_params: vec![
-                ("m".into(), "16".into()),
-                ("ef_construction".into(), "64".into()),
+                StorageParam::new("m", "16").unwrap(),
+                StorageParam::new("ef_construction", "64").unwrap(),
             ],
         }],
         temporal_constraints: vec![],
