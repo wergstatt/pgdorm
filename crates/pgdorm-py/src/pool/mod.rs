@@ -68,6 +68,26 @@ pub struct PySession {
 
 #[pymethods]
 impl PySession {
+    #[pyo3(signature = (query))]
+    fn execute_compiled_silent<'py>(
+        &self,
+        py: Python<'py>,
+        query: PyCompiledQuery,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let slot = Arc::clone(&self.conn);
+        crate::spawn_py_future(py, async move {
+            let mut guard = slot.lock().await;
+            let conn = guard.as_mut().ok_or_else(|| {
+                wire_err_to_py(WireError::Protocol("after_connect session closed".into()))
+            })?;
+            let res = conn
+                .query_compiled(&query.inner, &FlushHooks::default())
+                .await
+                .map_err(wire_err_to_py)?;
+            hydrate_query_result(res, None)
+        })
+    }
+
     #[pyo3(signature = (query, hydrate_cls=None))]
     fn execute_compiled<'py>(
         &self,
@@ -152,10 +172,6 @@ pub struct PyPool {
 }
 
 impl PyPool {
-    pub(crate) fn pool_id(&self) -> usize {
-        self.inner.pool_id()
-    }
-
     fn target(&self, py: Python<'_>) -> PyResult<ExecTarget> {
         let traces = active_traces(py, Some(self.inner.pool_id()))?;
         Ok(ExecTarget::pool(self.inner.clone(), traces))
@@ -356,6 +372,27 @@ impl PyPool {
 
     fn stats(&self) -> PyPoolStats {
         self.inner.stats().into()
+    }
+
+    #[getter]
+    pub(crate) fn pool_id(&self) -> usize {
+        self.inner.pool_id()
+    }
+
+    #[pyo3(signature = (query))]
+    fn execute_compiled_silent<'py>(
+        &self,
+        py: Python<'py>,
+        query: PyCompiledQuery,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let pool = self.inner.clone();
+        crate::spawn_py_future(py, async move {
+            let res = pool
+                .query_compiled_silent(&query.inner)
+                .await
+                .map_err(wire_err_to_py)?;
+            hydrate_query_result(res, None)
+        })
     }
 
     fn execute_ddl<'py>(&self, py: Python<'py>, ddl: PyCompiledDdl) -> PyResult<Bound<'py, PyAny>> {

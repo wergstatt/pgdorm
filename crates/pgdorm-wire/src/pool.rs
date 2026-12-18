@@ -615,6 +615,16 @@ impl PgPool {
         self.query_compiled_with_traces(query, &[]).await
     }
 
+    /// Execute a read-only catalog query silently (zero trace, telemetry, or `PoolCounters` impact).
+    pub async fn query_compiled_silent(
+        &self,
+        query: &CompiledQuery,
+    ) -> Result<QueryResult, WireError> {
+        let mut guard = self.acquire().await?;
+        let conn = guard.conn_or_err()?;
+        conn.query_compiled(query, &FlushHooks::default()).await
+    }
+
     pub async fn query_compiled_with_traces(
         &self,
         query: &CompiledQuery,

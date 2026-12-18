@@ -1,4 +1,5 @@
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal, Protocol, Self, cast, overload
 
@@ -37,11 +38,14 @@ from pgdorm.runtime._shortcuts import (
 )
 from pgdorm.runtime._sql_cov import (
     _STATE,
+    _capture_caller_callsite,
     _PendingProbe,
     finish_probe,
     finish_probe_if_completed,
     prepare_query_probe,
 )
+from pgdorm.runtime._sql_cov_catalog import ensure_safe_functions
+from pgdorm.runtime._sql_cov_report import SqlCallsite
 
 _MISSING: object = object()
 
@@ -50,6 +54,15 @@ class _PipeEntry(Protocol):
     _hydrate_cls: HydrationTarget
 
     def _resolve(self, rows: Sequence[object], rows_affected: int) -> None: ...
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _DeferredProbe:
+    stmt: Executable[object]
+    caller: SqlCallsite | None
+
+
+type _EntryProbe = _PendingProbe | _DeferredProbe | None
 
 
 def _flush_completed_probes(
@@ -172,7 +185,7 @@ class ReadPipeline:
         self._commit = commit
         self._read_only_wrap = read_only_wrap
         self._ro_tx: RustTx | None = None
-        self._entries: list[tuple[RustCompiledQuery, _PipeEntry, _PendingProbe | None]] = []
+        self._entries: list[tuple[RustCompiledQuery, _PipeEntry, _EntryProbe]] = []
         self._waves: list[Callable[[], None]] = []
 
     def _enqueue_stmt[RetT](
@@ -183,9 +196,12 @@ class ReadPipeline:
         hydrate_cls: HydrationTarget,
         unwrap_scalar: bool = False,
     ) -> PipeHandle[RetT]:
-        pending = None
+        pending: _EntryProbe = None
         if _STATE.active:
-            compiled, pending = prepare_query_probe(stmt, compiled)
+            if compiled.unknown_func_names():
+                pending = _DeferredProbe(stmt=stmt, caller=_capture_caller_callsite())
+            else:
+                compiled, pending = prepare_query_probe(stmt, compiled)
         handle: PipeHandle[RetT] = PipeHandle(hydrate_cls, unwrap_scalar=unwrap_scalar)
         self._entries.append((compiled, handle, pending))
         return handle
@@ -274,6 +290,24 @@ class ReadPipeline:
                 raise
         return await self._rust_exec.execute_pipeline(queries, hydrate_classes=hydrate_classes)
 
+    async def _resolve_deferred_probes(
+        self,
+        raw_entries: list[tuple[RustCompiledQuery, _PipeEntry, _EntryProbe]],
+    ) -> list[tuple[RustCompiledQuery, _PipeEntry, _PendingProbe | None]]:
+        resolved: list[tuple[RustCompiledQuery, _PipeEntry, _PendingProbe | None]] = []
+        for compiled, handle, slot in raw_entries:
+            if isinstance(slot, _DeferredProbe):
+                safe_funcs = await ensure_safe_functions(
+                    self._rust_exec, compiled, search_path=self._search_path
+                )
+                compiled, pending = prepare_query_probe(
+                    slot.stmt, compiled, safe_functions=safe_funcs, caller_override=slot.caller
+                )
+                resolved.append((compiled, handle, pending))
+            else:
+                resolved.append((compiled, handle, slot))
+        return resolved
+
     async def _flush_entries(self, *, commit: bool) -> None:
         if not self._entries:
             if commit:
@@ -283,9 +317,10 @@ class ReadPipeline:
                     tx, self._ro_tx = self._ro_tx, None
                     await tx.commit()
             return
-        queries = [q for q, _, _ in self._entries]
-        entries = list(self._entries)
+        raw_entries = list(self._entries)
         self._entries.clear()
+        entries = await self._resolve_deferred_probes(raw_entries)
+        queries = [q for q, _, _ in entries]
         hydrate_classes = [h._hydrate_cls for _, h, _ in entries]
         try:
             results = await self._execute_entries(queries, hydrate_classes, commit=commit)

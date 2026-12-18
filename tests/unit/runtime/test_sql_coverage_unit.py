@@ -1736,3 +1736,22 @@ def test_sugar_provenance_and_sti_inspection() -> None:
     assert cov_sti.is_probeable is True
     assert cov_sti.total_count >= 2
     assert FrontDeskNote.__pg_optimistic_lock__ is True
+
+
+def test_inspect_coverage_dynamic_safe_functions() -> None:
+    stmt = pg.select(Guest).where(pg.func("similarity", Guest.first_name, "jumbo") > 0.3)
+    cov_default = pg.inspect_coverage(stmt)
+    assert cov_default.is_probeable is False
+    assert cov_default.unprobeable_reason == "volatile_function:similarity"
+
+    cov_safe = pg.inspect_coverage(stmt, safe_functions=("similarity",))
+    assert cov_safe.is_probeable is True
+    assert cov_safe.total_count == 3
+
+    # Deceptive-stable built-ins remain hard-blocked even if listed in safe_functions.
+    cov_deceptive = pg.inspect_coverage(
+        pg.select(Guest).where(pg.func("pg_current_xact_id_if_assigned").is_not_null()),
+        safe_functions=("pg_current_xact_id_if_assigned",),
+    )
+    assert cov_deceptive.is_probeable is False
+    assert cov_deceptive.unprobeable_reason == "volatile_function:pg_current_xact_id_if_assigned"

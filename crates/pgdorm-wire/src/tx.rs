@@ -429,6 +429,19 @@ impl PgTx {
         self.query_compiled_with_traces(query, &[]).await
     }
 
+    /// Execute a read-only catalog query silently on the pinned connection (zero trace/counter impact).
+    pub async fn query_compiled_silent(
+        &mut self,
+        query: &CompiledQuery,
+    ) -> Result<QueryResult, WireError> {
+        if self.finished {
+            return Err(WireError::Protocol("transaction already finished".into()));
+        }
+        self.drain_active_stream().await?;
+        let conn = self.conn_mut()?;
+        conn.query_compiled(query, &FlushHooks::default()).await
+    }
+
     pub async fn query_compiled_with_traces(
         &mut self,
         query: &CompiledQuery,
