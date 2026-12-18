@@ -50,21 +50,28 @@ from pgdorm.runtime._shortcuts import (
 )
 from pgdorm.runtime._sql_cov import (
     _STATE,
+    _capture_caller_callsite,
     _PendingProbe,
     finish_probe,
     finish_probe_if_completed,
     prepare_query_probe,
 )
+from pgdorm.runtime._sql_cov_catalog import ensure_safe_functions
 lazy from pgdorm.runtime._listen import NotifyPayload, encode_notify_payload
 
 _MISSING: object = object()
 
 
-def _probe_compiled(
-    stmt: Executable[object], compiled: RustCompiledQuery
+async def _probe_compiled(
+    rust: RustPool | RustTx | RustSession,
+    stmt: Executable[object],
+    compiled: RustCompiledQuery,
+    *,
+    search_path: str | None,
 ) -> tuple[RustCompiledQuery, _PendingProbe | None]:
     if _STATE.active:
-        return prepare_query_probe(stmt, compiled)
+        safe_funcs = await ensure_safe_functions(rust, compiled, search_path=search_path)
+        return prepare_query_probe(stmt, compiled, safe_functions=safe_funcs)
     return compiled, None
 
 
@@ -88,7 +95,9 @@ async def _run_with_probe[R](pending: _PendingProbe | None, op: Awaitable[R]) ->
 async def exec_compiled_all[RetT](
     rust: RustPool | RustTx | RustSession, stmt: Executable[RetT], *, search_path: str | None
 ) -> list[RetT]:
-    compiled, pending = _probe_compiled(stmt, compile_statement(stmt, search_path=search_path))
+    compiled, pending = await _probe_compiled(
+        rust, stmt, compile_statement(stmt, search_path=search_path), search_path=search_path
+    )
     rows, _ = await _run_with_probe(
         pending, rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt))
     )
@@ -98,7 +107,9 @@ async def exec_compiled_all[RetT](
 async def exec_compiled_affected(
     rust: RustPool | RustTx | RustSession, stmt: Executable[object], *, search_path: str | None
 ) -> int:
-    compiled, pending = _probe_compiled(stmt, compile_statement(stmt, search_path=search_path))
+    compiled, pending = await _probe_compiled(
+        rust, stmt, compile_statement(stmt, search_path=search_path), search_path=search_path
+    )
     _, rows_affected = await _run_with_probe(pending, rust.execute_compiled(compiled))
     return rows_affected
 
@@ -218,7 +229,9 @@ class _ReadExecutor:
         return _cast_hydrated_rows(await self._run_read_compiled(compiled, hydrate_cls=hydrate_cls))
 
     async def _exec_all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
-        compiled, pending = _probe_compiled(stmt, self._compile(stmt))
+        compiled, pending = await _probe_compiled(
+            self._rust, stmt, self._compile(stmt), search_path=self._search_path
+        )
         return await _run_with_probe(
             pending, self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt))
         )
@@ -231,7 +244,9 @@ class _ReadExecutor:
 
     async def _exec_scalar_rows[T](self, target: Expr[T] | Executable[tuple[T]]) -> list[tuple[T]]:
         stmt: Executable[object] = select_expr(target) if isinstance(target, ExprBase) else target
-        compiled, pending = _probe_compiled(stmt, self._compile(stmt))
+        compiled, pending = await _probe_compiled(
+            self._rust, stmt, self._compile(stmt), search_path=self._search_path
+        )
         return await _run_with_probe(
             pending, self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt))
         )
@@ -265,7 +280,9 @@ class _ReadExecutor:
     async def _exec_json(
         self, stmt: Executable[object], *, single_object: bool, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes:
-        compiled, pending = _probe_compiled(stmt, self._compile(stmt))
+        compiled, pending = await _probe_compiled(
+            self._rust, stmt, self._compile(stmt), search_path=self._search_path
+        )
         compiled, server_mode = prepare_json_query(compiled, single_object=single_object, mode=mode)
         try:
             out = await self._run_read_json(
@@ -310,7 +327,9 @@ class _ReadExecutor:
     async def get[T: Table](self, table: type[T] | ColBase, pk_value: object) -> T | None:
         self._ensure_open()
         hydrate_tbl, stmt, bound = prepare_get_query(table, pk_value, search_path=self._search_path)
-        compiled, pending = _probe_compiled(stmt, bound)
+        compiled, pending = await _probe_compiled(
+            self._rust, stmt, bound, search_path=self._search_path
+        )
         rows: list[T] = await _run_with_probe(
             pending, self._fetch_compiled(compiled, hydrate_cls=hydrate_tbl)
         )
@@ -335,7 +354,9 @@ class _ReadExecutor:
         stmt, bound = prepare_exists_query(
             target, value, has_value=(value is not _MISSING), search_path=self._search_path
         )
-        compiled, pending = _probe_compiled(stmt, bound)
+        compiled, pending = await _probe_compiled(
+            self._rust, stmt, bound, search_path=self._search_path
+        )
         rows: list[tuple[bool]] = await _run_with_probe(
             pending, self._fetch_compiled(compiled, hydrate_cls=None)
         )
@@ -360,12 +381,37 @@ class _ReadExecutor:
         return RowStream(_open)
 
     def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]:
-        compiled, pending = _probe_compiled(stmt, self._compile(stmt))
+        compiled = self._compile(stmt)
+        hydrate_cls = hydration_target(stmt)
+        if _STATE.active and compiled.unknown_func_names():
+            caller = _capture_caller_callsite()
+            inner_holder: list[RowStream[RetT]] = []
+
+            async def _open_deferred() -> RustRowStream:
+                safe_funcs = await ensure_safe_functions(
+                    self._rust, compiled, search_path=self._search_path
+                )
+                probed, pending = prepare_query_probe(
+                    stmt, compiled, safe_functions=safe_funcs, caller_override=caller
+                )
+                on_open = (lambda: finish_probe(pending)) if pending is not None else None
+                inner = self._stream_compiled(
+                    probed, batch_size=batch_size, hydrate_cls=hydrate_cls, on_open=on_open
+                )
+                inner_holder.append(inner)
+                return await inner._open_fn()
+
+            async def _close_deferred() -> None:
+                if inner_holder:
+                    await inner_holder.pop().aclose()
+
+            return RowStream(_open_deferred, on_close=_close_deferred)
+        probed, pending = prepare_query_probe(stmt, compiled) if _STATE.active else (compiled, None)
         on_open = (lambda: finish_probe(pending)) if pending is not None else None
         return self._stream_compiled(
-            compiled,
+            probed,
             batch_size=batch_size,
-            hydrate_cls=hydration_target(stmt),
+            hydrate_cls=hydrate_cls,
             on_open=on_open,
         )
 

@@ -639,3 +639,88 @@ async def test_shortcut_dml_and_sti_rollup_live(dorm_db: TestDB) -> None:
     # Neither STI query carries redundant discriminator branches locally.
     assert len(by_tag["sti.q1"].branches) == 2
     assert len(by_tag["sti.q2"].branches) == 2
+
+
+async def test_dynamic_pg_proc_safe_functions_silent_and_fail_closed(
+    dorm_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    import pgdorm.migrate as pgm
+    from tests.test_support.onboarding import load_sql_schema
+
+    await pgm.apply_ddl(dorm_db, pgm.CreateExtension(name="pg_trgm", schema="public"))
+    load_sql_schema(
+        dorm_db,
+        pg_info,
+        (
+            "CREATE OR REPLACE FUNCTION desk.double_points(n integer) "
+            "RETURNS integer LANGUAGE sql IMMUTABLE AS $$ SELECT n * 2 $$;"
+            "CREATE OR REPLACE FUNCTION desk.mixed_vol(n integer) "
+            "RETURNS integer LANGUAGE sql IMMUTABLE AS $$ SELECT n $$;"
+            "CREATE OR REPLACE FUNCTION desk.mixed_vol(s text) "
+            "RETURNS text LANGUAGE sql VOLATILE AS $$ SELECT s || clock_timestamp()::text $$;"
+        ),
+    )
+    await dorm_db.insert(
+        Guest(
+            email="trgm-1@savanna.org",
+            first_name="Jumbo",
+            last_name="Tusk",
+            species_type_id=Species.SAVANNA,
+            peanut_points=30,
+        )
+    )
+    await dorm_db.insert(
+        Guest(
+            email="trgm-2@savanna.org",
+            first_name="Zebra",
+            last_name="Stripe",
+            species_type_id=Species.FOREST,
+            peanut_points=5,
+        )
+    )
+
+    trgm_q = (
+        pg.select(Guest)
+        .where(pg.func("public.similarity", Guest.first_name, "Jumbo") > 0.5)
+        .tag("dyn.trgm")
+    )
+    udf_q = (
+        pg.select(Guest)
+        .where(pg.func("desk.double_points", Guest.peanut_points) > 20)
+        .tag("dyn.udf")
+    )
+    mixed_q = (
+        pg.select(Guest)
+        .where(pg.func("desk.mixed_vol", Guest.peanut_points) > 0)
+        .tag("dyn.mixed")
+    )
+
+    with sql_coverage() as cov:
+        stats_before = dorm_db.stats()
+        async with dorm_db.trace() as tr:
+            matched = await dorm_db.all(trgm_q)
+        stats_after = dorm_db.stats()
+        assert len(matched) == 1
+        assert tr.rtts == 1
+        assert stats_after.rtts_total - stats_before.rtts_total == 1
+        assert stats_after.queries_executed - stats_before.queries_executed == 1
+
+        async with dorm_db.pipeline() as pipe:
+            h_udf = pipe.add(udf_q)
+            h_mixed = pipe.add(mixed_q)
+        assert len(h_udf.all()) == 1
+        assert len(h_mixed.all()) == 2
+
+        streamed = [row async for batch in dorm_db.stream(trgm_q) for row in batch]
+        assert len(streamed) == 1
+
+    report = cov.report()
+    assert report.probe_error_queries == ()
+    by_tag = {q.op_tag: q for q in report.queries}
+    assert by_tag["dyn.trgm"].is_probeable is True
+    assert by_tag["dyn.trgm"].covered_count >= 2
+    assert by_tag["dyn.udf"].is_probeable is True
+    assert by_tag["dyn.udf"].covered_count >= 2
+    assert by_tag["dyn.mixed"].is_probeable is False
+    assert by_tag["dyn.mixed"].unprobeable_reason == "volatile_function:desk.mixed_vol"

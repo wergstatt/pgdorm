@@ -354,7 +354,9 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
         return await self._exec_json_one_or_none(stmt, mode=mode)
 
     async def execute(self, stmt: Executable[object]) -> int:
-        compiled, pending = _probe_compiled(stmt, self._compile(stmt))
+        compiled, pending = await _probe_compiled(
+            self._rust, stmt, self._compile(stmt), search_path=self._search_path
+        )
         _, rows_affected = await _run_with_probe(
             pending, self._run_scoped_pipeline(compiled, hydrate_cls=None)
         )

@@ -42,6 +42,29 @@ impl PyTx {
 
 #[pymethods]
 impl PyTx {
+    #[getter]
+    fn pool_id(&self) -> usize {
+        self.pool_id
+    }
+
+    #[pyo3(signature = (query))]
+    fn execute_compiled_silent<'py>(
+        &self,
+        py: Python<'py>,
+        query: PyCompiledQuery,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let tx = Arc::clone(&self.inner);
+        crate::spawn_py_future(py, async move {
+            let res = tx
+                .lock()
+                .await
+                .query_compiled_silent(&query.inner)
+                .await
+                .map_err(wire_err_to_py)?;
+            hydrate_query_result(res, None)
+        })
+    }
+
     #[pyo3(signature = (query, hydrate_cls=None))]
     fn execute_compiled<'py>(
         &self,

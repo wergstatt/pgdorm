@@ -25,6 +25,7 @@ from pgdorm.query import (
     table_not_null_cols,
     table_range_cols,
 )
+from pgdorm.runtime._sql_cov_catalog import SafeFunctionList
 from pgdorm.runtime._sql_cov_report import (
     SqlBranch,
     SqlCallsite,
@@ -40,10 +41,12 @@ from pgdorm.runtime._sql_cov_report import (
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CoverageSchemaSpec:
-    """Schema nullability and range-column metadata passed to Rust coverage compilation."""
+    """Schema nullability, range-column, dynamic safe-function, and strict-mode metadata."""
 
     not_null_cols: Sequence[tuple[str, Sequence[str]]]
     range_cols: Sequence[tuple[str, Sequence[str]]] = ()
+    safe_functions: SafeFunctionList = ()
+    strict: bool = False
 
 
 class _CovState:
@@ -67,6 +70,7 @@ _PLUMBING_FILES = frozenset(
             os.path.realpath(str(_RUNTIME_DIR / name))
             for name in (
                 "_sql_cov.py",
+                "_sql_cov_catalog.py",
                 "_sql_cov_report.py",
                 "_executors.py",
                 "_keyed.py",
@@ -680,12 +684,14 @@ def prepare_query_probe(
     compiled: RustCompiledQuery,
     *,
     extra_tables: tuple[type[Table], ...] = (),
+    safe_functions: SafeFunctionList = (),
+    caller_override: SqlCallsite | None = None,
 ) -> tuple[RustCompiledQuery, _PendingProbe | None]:
     """Attach a coverage probe to `compiled` when any active recorder matches the callsite."""
     active = _active_recorders()
     if not active:
         return compiled, None
-    caller = _capture_caller_callsite()
+    caller = caller_override if caller_override is not None else _capture_caller_callsite()
     def_cs = _extract_def_callsite(stmt)
     targets = tuple(
         (rec, cs) for rec in active if (cs := rec._match_callsites(caller, def_cs)) is not None
@@ -704,6 +710,7 @@ def prepare_query_probe(
     spec = CoverageSchemaSpec(
         not_null_cols=not_null,
         range_cols=range_cols,
+        safe_functions=safe_functions,
     )
     probed_q, probe = compiled.attach_coverage_probe(spec)
     pending = _PendingProbe(
@@ -737,6 +744,7 @@ def inspect_coverage(
     stmt: Executable[object] | PreparedQuery[object],
     *,
     search_path: str | None = None,
+    safe_functions: Sequence[str] = (),
 ) -> SqlQueryCoverage:
     """Statically inspect a query's SQL AST coverage plan without touching PostgreSQL."""
     if isinstance(stmt, PreparedQuery):
@@ -750,6 +758,7 @@ def inspect_coverage(
     spec = CoverageSchemaSpec(
         not_null_cols=not_null,
         range_cols=range_cols,
+        safe_functions=tuple((fn, "scalar") for fn in safe_functions),
     )
     probe = compiled.inspect_coverage(spec)
     branches = _convert_branches(probe.branches)
