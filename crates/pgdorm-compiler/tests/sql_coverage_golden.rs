@@ -4,15 +4,15 @@
 use std::collections::HashMap;
 
 use pgdorm_compiler::{
-    compile_coverage_probe, compile_coverage_probe_with_slots, compile_select,
-    finalize_probe_hits, BinOp, CteCycle, CteDef, CteMaterialized, CteSearch, DeleteStmt,
-    DmlOrigin, Expr, ExprOrigin, ExtractField, FromTable, FuncExpr, FuncName, GroupByItem,
-    InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition,
-    JoinKind, JoinOrigin, LockMode, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem,
-    MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy, ProbeSkipReason,
-    ProbeTiming, QueryAst, ReturningItem, RowLock, RowLockWait, SchemaNullability, SearchOrder,
-    SelectColumn, SelectItem, SelectStmt, SetOpKind, SetOpStmt, SqlBranchKind, TableFilterKind,
-    UnnestTable, UpdateStmt, UpdateValue, WindowSpec, WithStmt,
+    compile_coverage_probe, compile_coverage_probe_with_slots, compile_select, finalize_probe_hits,
+    BinOp, CteCycle, CteDef, CteMaterialized, CteSearch, DeleteStmt, DmlOrigin, Expr, ExprOrigin,
+    ExtractField, FromTable, FuncExpr, FuncName, GroupByItem, InsertFromSelectStmt, InsertManyStmt,
+    InsertStmt, InsertValue, JoinClause, JoinCondition, JoinKind, JoinOrigin, LockMode,
+    MergeAction, MergeClause, MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt,
+    MergeValue, OnConflict, OnConflictAction, OrderBy, ProbeSkipReason, ProbeTiming, QueryAst,
+    ReturningItem, RowLock, RowLockWait, SchemaNullability, SearchOrder, SelectColumn, SelectItem,
+    SelectStmt, SetOpKind, SetOpStmt, SqlBranchKind, TableFilterKind, UnnestTable, UpdateStmt,
+    UpdateValue, WindowSpec, WithStmt,
 };
 use pgdorm_ir::{PgType, Value};
 
@@ -5915,7 +5915,10 @@ fn insert_many_column_defaults_unnest_values_and_volatility() {
             vec![Value::Int8(1), Value::Int8(2)],
             vec![Value::Text("A".into()), Value::Null],
         ],
-        column_defaults: vec![None, Some((vec![true, false], Some("uuidv7()::text".into())))],
+        column_defaults: vec![
+            None,
+            Some((vec![true, false], Some("uuidv7()::text".into()))),
+        ],
         on_conflict: None,
         returning: vec![],
         tag: None,
@@ -5984,10 +5987,16 @@ fn insert_many_column_defaults_unnest_values_and_volatility() {
         column_defaults: vec![Some((vec![true, false], None)), None],
         on_conflict: None,
         returning: vec![ReturningItem::Expr {
-            expr: func("coalesce", vec![col(None, "room_id"), Expr::Param {
-                value: Value::Int8(0),
-                pg_type: PgType::Int8,
-            }]),
+            expr: func(
+                "coalesce",
+                vec![
+                    col(None, "room_id"),
+                    Expr::Param {
+                        value: Value::Int8(0),
+                        pg_type: PgType::Int8,
+                    },
+                ],
+            ),
             alias: Some("rid".into()),
         }],
         tag: None,
@@ -6341,4 +6350,601 @@ fn dynamic_safe_function_catalog_and_unknown_func_names() {
             ProbeSkipReason::VolatileFunction(blocked.into())
         );
     }
+}
+
+#[test]
+fn greatest_least_core_and_strict_profile_branches() {
+    let schema = dorm_schema();
+    let strict_schema = dorm_schema().with_strict(true);
+
+    // 1) Core default: GREATEST(nullable, nullable) emits arg[0], arg[1], all_null;
+    //    LEAST(nullable, not_null) omits all_null.
+    let mut sel_gl = base_select("room");
+    sel_gl.items = vec![
+        SelectItem::Expr {
+            expr: func(
+                "greatest",
+                vec![col(Some("room"), "notes"), col(Some("room"), "subtitle")],
+            ),
+            alias: Some("g".into()),
+        },
+        SelectItem::Expr {
+            expr: func(
+                "least",
+                vec![col(Some("room"), "notes"), col(Some("room"), "name")],
+            ),
+            alias: Some("l".into()),
+        },
+    ];
+    let p_gl = compile_coverage_probe(&QueryAst::Select(Box::new(sel_gl)), &schema).unwrap();
+    let gl_outcomes: Vec<&str> = p_gl
+        .branches
+        .iter()
+        .filter(|b| b.kind == SqlBranchKind::GreatestLeastArg)
+        .map(|b| b.outcome.as_str())
+        .collect();
+    assert_eq!(
+        gl_outcomes,
+        vec!["arg[0]", "arg[1]", "all_null", "arg[0]", "arg[1]"]
+    );
+
+    // 2) Strict profile: INNER JOIN, LIMIT/OFFSET, DISTINCT/DISTINCT ON, EqAny/NeAll/NOT IN.
+    let mut sel_strict = base_select("room");
+    sel_strict.items = vec![
+        SelectItem::Distinct(vec![col(Some("room"), "capacity")]),
+        SelectItem::Column(SelectColumn {
+            table: Some("room".into()),
+            name: "room_id".into(),
+        }),
+    ];
+    sel_strict.joins.push(JoinClause {
+        kind: JoinKind::Inner,
+        schema: Some("dorm".into()),
+        table: "booking".into(),
+        alias: None,
+        condition: JoinCondition::Using(vec!["room_id".into()]),
+        extra_filter: None,
+        lateral_subquery: None,
+        unnest: None,
+        origin: None,
+    });
+    sel_strict.filter = Some(Expr::Binary {
+        left: Box::new(Expr::EqAny {
+            expr: Box::new(col(Some("room"), "room_id")),
+            elem_type: PgType::Int8,
+            values: vec![Value::Int8(1), Value::Int8(2)],
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::InList {
+            expr: Box::new(col(Some("room"), "capacity")),
+            list: vec![Expr::Param {
+                value: Value::Int4(4),
+                pg_type: PgType::Int4,
+            }],
+            negated: true,
+        }),
+    });
+    sel_strict.limit = Some(10);
+    sel_strict.offset = Some(5);
+
+    let ast = QueryAst::Select(Box::new(sel_strict));
+    // Default (strict = false) emits none of the strict-only branch kinds.
+    let p_default = compile_coverage_probe(&ast, &schema).unwrap();
+    assert!(!p_default.branches.iter().any(|b| matches!(
+        b.kind,
+        SqlBranchKind::JoinMatch
+            | SqlBranchKind::LimitOffset
+            | SqlBranchKind::DistinctOutcome
+            | SqlBranchKind::ArrayPredOutcome
+    )));
+
+    // Strict (strict = true) emits INNER JOIN JoinMatch, DistinctOutcome, LimitOffset, ArrayPredOutcome.
+    let p_strict = compile_coverage_probe(&ast, &strict_schema).unwrap();
+    assert!(p_strict
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::JoinMatch && b.outcome == "empty"));
+    assert!(p_strict
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::DistinctOutcome && b.outcome == "deduplicated"));
+    assert!(p_strict
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::LimitOffset && b.outcome == "truncated"));
+    assert!(p_strict
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::ArrayPredOutcome && b.outcome == "empty_array"));
+    assert!(p_strict
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::ArrayPredOutcome && b.outcome == "has_null"));
+    let strict_sql = &p_strict.probe_query.as_ref().unwrap().sql;
+    assert!(strict_sql.contains("cardinality("), "{strict_sql}");
+    assert!(
+        strict_sql.contains("EXISTS (SELECT 1 FROM unnest("),
+        "{strict_sql}"
+    );
+}
+
+#[test]
+fn provenance_enum_roundtrips_and_shortcut_annotations() {
+    use pgdorm_compiler::{compile_ddl_expr, BuiltinKind};
+
+    // 1) Provenance & BuiltinKind key roundtrips + DDL transparency.
+    assert_eq!(
+        TableFilterKind::from_key("default_filter"),
+        Some(TableFilterKind::DefaultFilter)
+    );
+    assert_eq!(
+        TableFilterKind::from_key("sti_discriminator"),
+        Some(TableFilterKind::StiDiscriminator)
+    );
+    assert_eq!(TableFilterKind::from_key("other"), None);
+    assert_eq!(ExprOrigin::SeekCursor.as_str(), "seek_cursor");
+    assert_eq!(
+        ExprOrigin::SemiJoinCorrelation.as_str(),
+        "semi_join_correlation"
+    );
+    assert_eq!(ExprOrigin::OptimisticLock.as_str(), "optimistic_lock");
+    assert_eq!(ExprOrigin::ShortcutPkMatch.as_str(), "shortcut_pk_match");
+    assert_eq!(ExprOrigin::SeekCursor.rollup_key(), None);
+    for (k, v) in [
+        ("include", JoinOrigin::Include),
+        ("asof_join", JoinOrigin::AsofJoin),
+        ("knn_join", JoinOrigin::KnnJoin),
+    ] {
+        assert_eq!(JoinOrigin::from_key(k), Some(v));
+        assert_eq!(v.as_str(), k);
+    }
+    assert_eq!(JoinOrigin::from_key("other"), None);
+    for (k, v) in [
+        ("shortcut_update_by_pk", DmlOrigin::ShortcutUpdateByPk),
+        ("optimistic_lock_update", DmlOrigin::OptimisticLockUpdate),
+    ] {
+        assert_eq!(DmlOrigin::from_key(k), Some(v));
+        assert_eq!(v.as_str(), k);
+    }
+    assert_eq!(DmlOrigin::from_key("other"), None);
+    for (k, v) in [
+        ("scalar", BuiltinKind::Scalar),
+        ("aggregate", BuiltinKind::Aggregate),
+        ("window", BuiltinKind::Window),
+        ("set_returning", BuiltinKind::SetReturning),
+    ] {
+        assert_eq!(BuiltinKind::from_key(k), Some(v));
+    }
+    assert_eq!(BuiltinKind::from_key("unknown"), None);
+
+    let ann_ddl = Expr::Annotated {
+        expr: Box::new(Expr::Binary {
+            left: Box::new(col(None, "capacity")),
+            op: BinOp::Gt,
+            right: Box::new(Expr::Param {
+                value: Value::Int4(0),
+                pg_type: PgType::Int4,
+            }),
+        }),
+        origin: ExprOrigin::ShortcutPkMatch,
+    };
+    assert_eq!(compile_ddl_expr(&ann_ddl).unwrap(), "capacity > 0");
+}
+
+#[test]
+fn shortcut_update_and_annotated_select_table_filter_branches() {
+    // ShortcutUpdateByPk + ShortcutPkMatch + OptimisticLock in SELECT + TableFilter standalone & in CASE.
+    let schema = dorm_schema();
+    let pk_match = Expr::Annotated {
+        expr: Box::new(Expr::Binary {
+            left: Box::new(col(None, "room_id")),
+            op: BinOp::Eq,
+            right: Box::new(Expr::ParamSlot {
+                name: "rid".into(),
+                pg_type: PgType::Int8,
+            }),
+        }),
+        origin: ExprOrigin::ShortcutPkMatch,
+    };
+    let tf_filter = Expr::Annotated {
+        expr: Box::new(Expr::Binary {
+            left: Box::new(col(None, "capacity")),
+            op: BinOp::Gt,
+            right: Box::new(Expr::Param {
+                value: Value::Int4(0),
+                pg_type: PgType::Int4,
+            }),
+        }),
+        origin: ExprOrigin::TableFilter {
+            table_key: "dorm.room".into(),
+            kind: TableFilterKind::DefaultFilter,
+        },
+    };
+    let upd_sc = UpdateStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        table_alias: None,
+        sets: vec![(
+            "capacity".into(),
+            UpdateValue::Param(Value::Int4(3), PgType::Int4),
+        )],
+        from: vec![],
+        filter: Some(Expr::Binary {
+            left: Box::new(tf_filter.clone()),
+            op: BinOp::And,
+            right: Box::new(pk_match.clone()),
+        }),
+        returning: vec![],
+        tag: None,
+        origin: Some(DmlOrigin::ShortcutUpdateByPk),
+    };
+    let slots = HashMap::from([("rid".into(), Value::Int8(7))]);
+    let p_sc =
+        compile_coverage_probe_with_slots(&QueryAst::Update(Box::new(upd_sc)), &schema, &slots)
+            .unwrap();
+    assert!(p_sc
+        .branches
+        .iter()
+        .any(|b| b.origin.as_deref() == Some("shortcut_update_by_pk")));
+    assert!(p_sc
+        .branches
+        .iter()
+        .any(|b| b.rollup_key.as_deref() == Some("table_filter:dorm.room:default_filter")));
+
+    let mut sel_ann = base_select("room");
+    sel_ann.items = vec![SelectItem::Expr {
+        expr: Expr::Case {
+            whens: vec![(
+                tf_filter.clone(),
+                Expr::Param {
+                    value: Value::Int4(1),
+                    pg_type: PgType::Int4,
+                },
+            )],
+            else_expr: Some(Box::new(Expr::Annotated {
+                expr: Box::new(func(
+                    "coalesce",
+                    vec![
+                        col(Some("room"), "notes"),
+                        Expr::Param {
+                            value: Value::Text("x".into()),
+                            pg_type: PgType::Text,
+                        },
+                    ],
+                )),
+                origin: ExprOrigin::TableFilter {
+                    table_key: "dorm.room".into(),
+                    kind: TableFilterKind::DefaultFilter,
+                },
+            })),
+        },
+        alias: Some("c".into()),
+    }];
+    sel_ann.filter = Some(Expr::Binary {
+        left: Box::new(pk_match),
+        op: BinOp::Or,
+        right: Box::new(Expr::Annotated {
+            expr: Box::new(Expr::Binary {
+                left: Box::new(col(Some("room"), "capacity")),
+                op: BinOp::Eq,
+                right: Box::new(Expr::Param {
+                    value: Value::Int4(2),
+                    pg_type: PgType::Int4,
+                }),
+            }),
+            origin: ExprOrigin::OptimisticLock,
+        }),
+    });
+    let p_ann =
+        compile_coverage_probe_with_slots(&QueryAst::Select(Box::new(sel_ann)), &schema, &slots)
+            .unwrap();
+    assert!(p_ann
+        .branches
+        .iter()
+        .any(|b| b.origin.as_deref() == Some("shortcut_pk_match")));
+    assert!(p_ann
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::OptimisticLock));
+
+    // Top-level standalone TableFilter clause.
+    let mut sel_tf_only = base_select("room");
+    sel_tf_only.filter = Some(tf_filter);
+    let p_tf_only =
+        compile_coverage_probe(&QueryAst::Select(Box::new(sel_tf_only)), &schema).unwrap();
+    assert!(p_tf_only
+        .branches
+        .iter()
+        .all(|b| b.rollup_key.as_deref() == Some("table_filter:dorm.room:default_filter")));
+}
+
+#[test]
+fn dynamic_srf_and_insert_many_comment_default_safety() {
+    use pgdorm_compiler::{BuiltinKind, FromSource};
+
+    let schema = dorm_schema();
+    // Dynamic SRF safety + dynamic FROM function + comments/escaped-quotes in default SQL +
+    // omitted server default referenced in ON CONFLICT DO UPDATE.
+    let srf_schema = dorm_schema().with_safe_functions([
+        ("ext.my_srf".into(), BuiltinKind::SetReturning),
+        ("ext.my_fn".into(), BuiltinKind::Scalar),
+    ]);
+    let mut sel_srf_expr = base_select("room");
+    sel_srf_expr.items = vec![SelectItem::Expr {
+        expr: func("ext.my_srf", vec![]),
+        alias: Some("s".into()),
+    }];
+    assert_eq!(
+        compile_coverage_probe(&QueryAst::Select(Box::new(sel_srf_expr)), &srf_schema).unwrap_err(),
+        ProbeSkipReason::SetReturningExpr("ext.my_srf".into())
+    );
+    let mut sel_from_srf = base_select("");
+    sel_from_srf.schema = None;
+    sel_from_srf.from_source = Some(FromSource::Function {
+        func: FuncExpr {
+            name: FuncName::parse("ext.my_srf").unwrap(),
+            args: vec![],
+            distinct: false,
+            order_by: vec![],
+            within_group: vec![],
+            filter: None,
+            over: None,
+        },
+        alias: "s".into(),
+    });
+    assert!(compile_coverage_probe(&QueryAst::Select(Box::new(sel_from_srf)), &srf_schema).is_ok());
+
+    let ins_comments = InsertManyStmt {
+        schema: Some("dorm".into()),
+        table: "room".into(),
+        columns: vec!["room_id".into(), "name".into()],
+        column_types: vec![PgType::Int8, PgType::Text],
+        column_arrays: vec![
+            vec![Value::Int8(1), Value::Null],
+            vec![Value::Text("a".into()), Value::Null],
+        ],
+        column_defaults: vec![
+            Some((vec![true, false], None)),
+            Some((
+                vec![true, false],
+                Some("/* block */ 'it''s random()' -- line\n".into()),
+            )),
+        ],
+        on_conflict: Some(OnConflict {
+            target_columns: vec!["name".into()],
+            action: OnConflictAction::DoUpdate {
+                sets: vec![(
+                    "capacity".into(),
+                    UpdateValue::Expr(Expr::Between {
+                        expr: Box::new(Expr::Excluded("room_id".into())),
+                        low: Box::new(Expr::Param {
+                            value: Value::Int8(1),
+                            pg_type: PgType::Int8,
+                        }),
+                        high: Box::new(Expr::Param {
+                            value: Value::Int8(10),
+                            pg_type: PgType::Int8,
+                        }),
+                        negated: false,
+                    }),
+                )],
+                where_clause: None,
+            },
+        }),
+        returning: vec![],
+        tag: None,
+    };
+    assert!(matches!(
+        compile_coverage_probe(&QueryAst::InsertMany(Box::new(ins_comments)), &schema).unwrap_err(),
+        ProbeSkipReason::UnsupportedSql(_)
+    ));
+}
+
+#[test]
+fn include_limit_asof_inner_knn_where_and_strict_plain_distinct_offset_slots() {
+    let schema = dorm_schema();
+    let strict_schema = dorm_schema().with_strict(true);
+    let gt_i32 = |lhs: Expr, v: i32| Expr::Binary {
+        left: Box::new(lhs),
+        op: BinOp::Gt,
+        right: Box::new(Expr::Param {
+            value: Value::Int4(v),
+            pg_type: PgType::Int4,
+        }),
+    };
+
+    // 1) Include with _lim CTE (`limit=`) + AsofJoin (INNER) + KnnJoin with user where.
+    let corr = Expr::Annotated {
+        expr: Box::new(Expr::Binary {
+            left: Box::new(col(Some("booking"), "room_id")),
+            op: BinOp::Eq,
+            right: Box::new(col(Some("room"), "room_id")),
+        }),
+        origin: ExprOrigin::SemiJoinCorrelation,
+    };
+    let mut lim_sub = base_select("booking");
+    lim_sub.filter = Some(corr.clone());
+    lim_sub.limit = Some(2);
+    let inc_with = QueryAst::With(Box::new(WithStmt {
+        ctes: vec![CteDef {
+            name: "_lim".into(),
+            columns: vec![],
+            recursive: false,
+            materialized: None,
+            base: QueryAst::Select(Box::new(lim_sub)),
+            recursive_step: None,
+            search: None,
+            cycle: None,
+        }],
+        main: QueryAst::Select(Box::new(base_select("_lim"))),
+        tag: None,
+    }));
+    let mut asof_sub = base_select("booking");
+    asof_sub.filter = Some(corr.clone());
+    asof_sub.limit = Some(1);
+    let make_knn_w = |op: BinOp| {
+        let c = Expr::Annotated {
+            expr: Box::new(Expr::Binary {
+                left: Box::new(col(Some("booking"), "room_id")),
+                op,
+                right: Box::new(col(Some("room"), "room_id")),
+            }),
+            origin: ExprOrigin::SemiJoinCorrelation,
+        };
+        let mut arm = base_select("booking");
+        arm.filter = Some(Expr::Binary {
+            left: Box::new(c),
+            op: BinOp::And,
+            right: Box::new(gt_i32(col(Some("booking"), "booking_id"), 5)),
+        });
+        arm
+    };
+    let knn_w = QueryAst::SetOp(Box::new(SetOpStmt {
+        op: SetOpKind::UnionAll,
+        left: QueryAst::Select(Box::new(make_knn_w(BinOp::Le))),
+        right: QueryAst::Select(Box::new(make_knn_w(BinOp::Gt))),
+        order_by: vec![],
+        limit: Some(1),
+        tag: None,
+    }));
+    let mut sel_multi = base_select("room");
+    sel_multi.joins = vec![
+        JoinClause {
+            kind: JoinKind::Cross,
+            schema: None,
+            table: String::new(),
+            alias: Some("_inc_booking".into()),
+            condition: JoinCondition::None,
+            extra_filter: None,
+            lateral_subquery: Some(Box::new(inc_with)),
+            unnest: None,
+            origin: Some(JoinOrigin::Include),
+        },
+        JoinClause {
+            kind: JoinKind::Inner,
+            schema: None,
+            table: String::new(),
+            alias: Some("asof_b".into()),
+            condition: JoinCondition::None,
+            extra_filter: None,
+            lateral_subquery: Some(Box::new(QueryAst::Select(Box::new(asof_sub)))),
+            unnest: None,
+            origin: Some(JoinOrigin::AsofJoin),
+        },
+        JoinClause {
+            kind: JoinKind::Left,
+            schema: None,
+            table: String::new(),
+            alias: Some("knn_b".into()),
+            condition: JoinCondition::None,
+            extra_filter: None,
+            lateral_subquery: Some(Box::new(knn_w)),
+            unnest: None,
+            origin: Some(JoinOrigin::KnnJoin),
+        },
+    ];
+    let p_multi = compile_coverage_probe(&QueryAst::Select(Box::new(sel_multi)), &schema).unwrap();
+    assert!(p_multi
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::IncludeChildren));
+    assert!(p_multi
+        .branches
+        .iter()
+        .any(|b| b.origin.as_deref() == Some("asof_join")));
+    assert!(p_multi
+        .branches
+        .iter()
+        .any(|b| b.origin.as_deref() == Some("knn_join")));
+    assert!(p_multi
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::WherePredicate && b.sql_fragment.contains("booking_id")));
+
+    // 2) Strict mode: plain DISTINCT (with Col + Expr), OFFSET-only, EqAnySlot, NeAll, empty NOT IN.
+    let mut sel_s2 = base_select("room");
+    sel_s2.items = vec![
+        SelectItem::Distinct(vec![]),
+        SelectItem::Column(SelectColumn {
+            table: Some("room".into()),
+            name: "room_id".into(),
+        }),
+        SelectItem::Expr {
+            expr: col(Some("room"), "name"),
+            alias: Some("n".into()),
+        },
+    ];
+    sel_s2.filter = Some(Expr::Binary {
+        left: Box::new(Expr::EqAnySlot {
+            expr: Box::new(col(Some("room"), "room_id")),
+            name: "ids".into(),
+            elem_type: PgType::Int8,
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::Binary {
+            left: Box::new(Expr::NeAll {
+                expr: Box::new(col(Some("room"), "capacity")),
+                elem_type: PgType::Int4,
+                values: vec![Value::Int4(0)],
+            }),
+            op: BinOp::And,
+            right: Box::new(Expr::InList {
+                expr: Box::new(col(Some("room"), "capacity")),
+                list: vec![],
+                negated: true,
+            }),
+        }),
+    });
+    sel_s2.offset = Some(3);
+    let p_s2 = compile_coverage_probe(&QueryAst::Select(Box::new(sel_s2)), &strict_schema).unwrap();
+    assert!(p_s2
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::DistinctOutcome && b.outcome == "unique"));
+    assert!(p_s2
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::LimitOffset && b.outcome == "not_truncated"));
+    assert!(p_s2
+        .branches
+        .iter()
+        .any(|b| b.kind == SqlBranchKind::ArrayPredOutcome && b.outcome == "empty_array"));
+
+    // 3) MERGE with Select(is_cte_ref=true) and Select(table) sources.
+    let merge_sel_cte = MergeStmt {
+        target_schema: Some("dorm".into()),
+        target_table: "room".into(),
+        source: MergeSource::Select(Box::new(SelectStmt {
+            schema: None,
+            table: "src_cte".into(),
+            table_alias: None,
+            is_cte_ref: true,
+            unnest_from: None,
+            from_source: None,
+            items: vec![SelectItem::Column(SelectColumn {
+                table: None,
+                name: "room_id".into(),
+            })],
+            joins: vec![],
+            filter: None,
+            group_by: vec![],
+            having: None,
+            order_by: vec![],
+            limit: None,
+            offset: None,
+            for_lock: None,
+            tag: None,
+        })),
+        on: vec![("room_id".into(), "room_id".into())],
+        on_never: false,
+        target_filter: None,
+        clauses: vec![MergeClause {
+            kind: MergeMatchKind::Matched,
+            condition: None,
+            action: MergeAction::DoNothing,
+        }],
+        returning: vec![],
+        tag: None,
+    };
+    assert!(compile_coverage_probe(&QueryAst::Merge(Box::new(merge_sel_cte)), &schema).is_ok());
 }

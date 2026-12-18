@@ -294,8 +294,9 @@ fn expr_find_col<'a>(
             .iter()
             .find_map(|a| expr_find_col(a, pred))
             .or_else(|| f.filter.as_deref().and_then(|e| expr_find_col(e, pred))),
-        Expr::InList { expr, list, .. } => expr_find_col(expr, pred)
-            .or_else(|| list.iter().find_map(|e| expr_find_col(e, pred))),
+        Expr::InList { expr, list, .. } => {
+            expr_find_col(expr, pred).or_else(|| list.iter().find_map(|e| expr_find_col(e, pred)))
+        }
         Expr::EqAny { expr, .. }
         | Expr::EqAnySlot { expr, .. }
         | Expr::NeAll { expr, .. }

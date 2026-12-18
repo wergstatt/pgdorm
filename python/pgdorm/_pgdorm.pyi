@@ -112,6 +112,10 @@ type _SqlBranchKind = Literal[
     "include_children",
     "seek_cursor",
     "optimistic_lock",
+    "greatest_least_arg",
+    "limit_offset",
+    "distinct_outcome",
+    "array_pred_outcome",
 ]
 type _ExprOriginKind = Literal[
     "default_filter",
