@@ -163,6 +163,66 @@ class AnalyzeTable(_TableOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class SetComment(_TableOp):
+    """Set or clear a PostgreSQL `COMMENT ON TABLE` or `COMMENT ON COLUMN`."""
+
+    op_kind: ClassVar[str] = "set_comment"
+    table: TableRef
+    column: ColumnRef | None = None
+    comment: str | None = None
+    schema: str | None = None
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.column is not None:
+            object.__setattr__(self, "column", resolve_column_ref(self.column, self._table_str()))
+        if self.comment is not None:
+            if not self.comment:
+                raise ValueError(
+                    "SetComment forbids empty string comment "
+                    "(pass comment=None to clear with IS NULL)."
+                )
+            if "\0" in self.comment:
+                raise ValueError("SetComment comment must not contain NUL bytes.")
+
+    def _col_str(self) -> str | None:
+        return (
+            resolve_column_ref(self.column, self._table_str()) if self.column is not None else None
+        )
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        del known_cols_by_table
+        eff, bare = split_table(self._table_str(), schema, self.schema)
+        col = self._col_str()
+        if col is not None:
+            return frozenset({dep("table", eff, bare), dep("col", eff, bare, col)})
+        return frozenset({dep("table", eff, bare)})
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff, bare = split_table(self._table_str(), ctx.schema, self.schema)
+        col = self._col_str()
+        action_verb = "Clear" if self.comment is None else "Set"
+        if col is None:
+            ddl = RustCompiledDdl.comment_on_table(eff, bare, comment=self.comment)
+            desc = f"{action_verb} comment on {bare}"
+        else:
+            ddl = RustCompiledDdl.comment_on_column(eff, bare, col, comment=self.comment)
+            desc = f"{action_verb} comment on {bare}.{col}"
+        return (
+            self._step(
+                ddl,
+                desc,
+                lock=LockMode.SHARE_UPDATE_EXCLUSIVE,
+                hazard=HazardLevel.SAFE,
+                transactional=True,
+                retry=True,
+            ),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class EnableRls(_TableOp):
     op_kind: ClassVar[str] = "enable_rls"
     table: TableRef
