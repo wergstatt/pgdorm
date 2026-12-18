@@ -25,6 +25,7 @@ from pgdorm.query import (
     InsertMany,
     Merge,
     Returning,
+    Select,
     Update,
     bool_or,
     compile_statement,
@@ -284,6 +285,12 @@ def _table_coverage_schema(
     return tuple(not_null), tuple(ranges)
 
 
+def _gen_probe_stmt(tbl: type[Table], col_name: str, expr: RustExpr) -> Select[object]:
+    if tbl.__pg_columns__[col_name].py_type is bool:
+        return select(tbl).where(Expr(expr))
+    return select(tbl).columns(Expr(expr))
+
+
 def _branching_generated_cols(tbl: type[Table]) -> tuple[_GeneratedProbeSpec, ...]:
     cached = _GEN_BRANCH_CACHE.get(tbl)
     if cached is not None:
@@ -295,7 +302,7 @@ def _branching_generated_cols(tbl: type[Table]) -> tuple[_GeneratedProbeSpec, ..
         gen = tbl.__pg_columns__[col_name].generated
         if gen is None or gen.expr is None:
             continue
-        compiled = compile_statement(select(tbl).columns(Expr(gen.expr)), search_path=None)
+        compiled = compile_statement(_gen_probe_stmt(tbl, col_name, gen.expr), search_path=None)
         probe = compiled.inspect_coverage(schema_spec)
         if probe.unprobeable_reason is not None or not probe.branches:
             continue
@@ -383,10 +390,11 @@ async def _probe_generated_columns(
     not_null, ranges = _table_coverage_schema(tbl)
     schema_spec = _GenSchemaSpec(not_null_cols=not_null, range_cols=ranges)
     for gspec in gen_specs:
-        compiled = compile_statement(select(tbl).columns(Expr(gspec.expr)), search_path=search_path)
+        compiled = compile_statement(
+            _gen_probe_stmt(tbl, gspec.col_name, gspec.expr), search_path=search_path
+        )
         pq: RustCompiledQuery | None = compiled.inspect_coverage(schema_spec).probe_compiled()
-        if pq is None:
-            continue
+        assert pq is not None
         rows = await _exec_silent_rows(rust, pq)
         if rows and isinstance(rows[0], tuple) and isinstance(rows[0][0], list):
             hits = [bool(v) for v in rows[0][0]]

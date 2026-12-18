@@ -191,14 +191,14 @@ def _canonical_table_filter_branches(
         probe = compiled.inspect_coverage(
             CoverageSchemaSpec(not_null_cols=not_null, range_cols=range_cols)
         )
-        grouped: dict[str, list[RustBranchSpec]] = {}
+        grouped: dict[str | None, list[RustBranchSpec]] = {}
         for spec in sorted(probe.branches, key=lambda b: b.index):
-            if spec.rollup_key is not None:
-                grouped.setdefault(spec.rollup_key, []).append(spec)
-        cached = {
-            key: _normalize_rollup_specs(specs, is_table_filter=True)[0]
-            for key, specs in grouped.items()
-        }
+            grouped.setdefault(spec.rollup_key, []).append(spec)
+        grouped.pop(None, None)
+        cached = {}
+        for key, specs in grouped.items():
+            assert key is not None
+            cached[key] = _normalize_rollup_specs(specs, is_table_filter=True)[0]
         _TABLE_FILTER_ROLLUP_CACHE[tbl] = cached
     return cached.get(rollup_key)
 
@@ -277,8 +277,6 @@ def _normalize_omit_globs(omit: Sequence[str]) -> tuple[str, ...]:
 
 
 def _matches_omit(file_path: str, root_path: Path, patterns: tuple[str, ...]) -> bool:
-    if not patterns:
-        return False
     rel_posix = _rel_posix_path(file_path, root_path)
     abs_posix = Path(file_path).as_posix()
     rel_pure = PurePosixPath(rel_posix)
@@ -720,8 +718,8 @@ class SqlCoverageRecorder:
             unprobeable_ack_reason=pending.unprobeable_ack_reason,
         )
         for r_hash in entry.rollup_hashes:
-            if (r_entry := self._entries.get(r_hash)) is not None:
-                r_entry.record(op_tag=r_entry.op_tag, callsites=(), hits=None, probe_error=None)
+            r_entry = self._entries[r_hash]
+            r_entry.record(op_tag=r_entry.op_tag, callsites=(), hits=None, probe_error=None)
 
     def _record_rollup_groups(
         self,

@@ -1274,5 +1274,25 @@ def test_sql_cov_fixture_dedup_inheritance_and_marker_overrides(
         for bad_kw in ({"unknown": True}, {"sources": 123}, {"root": 123}):
             with pytest.raises(pytest.UsageError):
                 impl_mod.make_sql_cov_recorder(_req(_Marker(bad_kw)))
+
+        # Marker without explicit root= preserves inherited root.
+        partial = impl_mod.make_sql_cov_recorder(_req(_Marker({"strict": False})))
+        assert partial._root == str(tmp_path.resolve())
+        assert partial._strict is False
     finally:
         plugin.pytest_unconfigure(cfg)
+
+    # Unconfigured session (state is None) builds clean default recorder.
+    plain_cfg = _make_config(plugin, [])
+
+    class _PlainNode:
+        def get_closest_marker(self, _name: str) -> None:
+            return None
+
+    class _PlainReq:
+        config = plain_cfg
+        node = _PlainNode()
+
+    plain_rec = impl_mod.make_sql_cov_recorder(cast(pytest.FixtureRequest, _PlainReq()))
+    assert plain_rec._strict is False
+    assert plain_rec._omit == ()
