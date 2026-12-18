@@ -1020,7 +1020,7 @@ def test_logical_fk_auto_joins_include_and_join_lint() -> None:
         external_order_mirror: list[ExternalOrderMirror]
 
     q_inc = pg.compile(pg.select(AuthUser).include(ExternalOrderMirror).into(_AuthUserWithMirrors))
-    assert "LEFT JOIN LATERAL" in q_inc.sql
+    assert "CROSS JOIN LATERAL" in q_inc.sql
     assert "external_order_mirror.auth_user_id = auth_user.id" in q_inc.sql
 
     # Symmetric logical FK name uses USING
