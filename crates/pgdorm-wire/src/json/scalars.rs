@@ -364,6 +364,82 @@ fn write_frac_part(
     rem == 0 || out.push_zeros(rem)
 }
 
+const SPARSE_ZERO_GROUPS: usize = 32;
+
+fn write_sparse_int(
+    bytes: &[u8],
+    ndigits: usize,
+    negative: bool,
+    trailing_groups: usize,
+    out: &mut impl NumericSink,
+) -> bool {
+    if negative && !out.push_byte(b'-') {
+        return false;
+    }
+    let mut ibuf = itoa::Buffer::new();
+    for i in 0..ndigits {
+        let g = u16::from_be_bytes([bytes[8 + i * 2], bytes[9 + i * 2]]);
+        let ok = if i == 0 {
+            out.push_slice(ibuf.format(g).as_bytes())
+        } else {
+            out.push_slice(&digits4(g))
+        };
+        if !ok {
+            return false;
+        }
+    }
+    out.push_slice(b"E+") && out.push_slice(ibuf.format(trailing_groups * 4).as_bytes())
+}
+
+fn write_sparse_frac(
+    bytes: &[u8],
+    ndigits: usize,
+    negative: bool,
+    leading_zeros: usize,
+    dscale: usize,
+    out: &mut impl NumericSink,
+) -> bool {
+    let mut ibuf = itoa::Buffer::new();
+    if dscale == 0 {
+        return out.push_byte(b'0');
+    }
+    if dscale <= leading_zeros {
+        return out.push_slice(b"0E-") && out.push_slice(ibuf.format(dscale).as_bytes());
+    }
+    let mut rem = dscale - leading_zeros;
+    let mut started = false;
+    for i in 0..ndigits {
+        if rem == 0 {
+            break;
+        }
+        let g = u16::from_be_bytes([bytes[8 + i * 2], bytes[9 + i * 2]]);
+        let buf = digits4(g);
+        let take = rem.min(4);
+        let slice = &buf[..take];
+        if !started {
+            if let Some(first_nz) = slice.iter().position(|&b| b != b'0') {
+                if negative && !out.push_byte(b'-') {
+                    return false;
+                }
+                started = true;
+                if !out.push_slice(&slice[first_nz..]) {
+                    return false;
+                }
+            }
+        } else if !out.push_slice(slice) {
+            return false;
+        }
+        rem -= take;
+    }
+    if !started {
+        return out.push_slice(b"0E-") && out.push_slice(ibuf.format(dscale).as_bytes());
+    }
+    if rem > 0 && !out.push_zeros(rem) {
+        return false;
+    }
+    out.push_slice(b"E-") && out.push_slice(ibuf.format(dscale).as_bytes())
+}
+
 fn write_numeric_to_sink(bytes: &[u8], out: &mut impl NumericSink) -> Result<bool, WireError> {
     if bytes.len() < 8 {
         return Err(WireError::Codec("numeric header truncated".into()));
@@ -387,6 +463,10 @@ fn write_numeric_to_sink(bytes: &[u8], out: &mut impl NumericSink) -> Result<boo
         }
     }
     if ndigits == 0 {
+        if dscale >= SPARSE_ZERO_GROUPS * 4 {
+            let mut ibuf = itoa::Buffer::new();
+            return Ok(out.push_slice(b"0E-") && out.push_slice(ibuf.format(dscale).as_bytes()));
+        }
         return Ok(
             out.push_byte(b'0') && (dscale == 0 || (out.push_byte(b'.') && out.push_zeros(dscale)))
         );
@@ -399,10 +479,36 @@ fn write_numeric_to_sink(bytes: &[u8], out: &mut impl NumericSink) -> Result<boo
             )));
         }
     }
-    if sign == NUMERIC_NEG && !out.push_byte(b'-') {
+    let negative = sign == NUMERIC_NEG;
+    let int_groups = (i32::from(weight) + 1).max(0) as usize;
+    if dscale == 0 {
+        let trailing_groups = int_groups.saturating_sub(ndigits);
+        if trailing_groups >= SPARSE_ZERO_GROUPS {
+            return Ok(write_sparse_int(
+                bytes,
+                ndigits,
+                negative,
+                trailing_groups,
+                out,
+            ));
+        }
+    }
+    if int_groups == 0 {
+        let leading_zero_groups = (-i32::from(weight) - 1).max(0) as usize;
+        if leading_zero_groups >= SPARSE_ZERO_GROUPS {
+            return Ok(write_sparse_frac(
+                bytes,
+                ndigits,
+                negative,
+                leading_zero_groups * 4,
+                dscale,
+                out,
+            ));
+        }
+    }
+    if negative && !out.push_byte(b'-') {
         return Ok(false);
     }
-    let int_groups = (i32::from(weight) + 1).max(0) as usize;
     if !write_int_part(bytes, ndigits, int_groups, out) {
         return Ok(false);
     }

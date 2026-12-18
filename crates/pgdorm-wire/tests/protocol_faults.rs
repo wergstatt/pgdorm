@@ -3982,3 +3982,53 @@ fn abstract_unix_socket_fails_fast_on_non_linux() {
         );
     });
 }
+
+#[test]
+fn scram_rejects_auth_ok_and_ready_for_query_without_sasl_final() {
+    block_on(async {
+        for send_auth_ok in [true, false] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let srv = tokio::spawn(async move {
+                let (mut s, _) = listener.accept().await.unwrap();
+                let _ = read_startup(&mut s).await;
+
+                // Offer SCRAM-SHA-256
+                let mut sasl_init = 10i32.to_be_bytes().to_vec();
+                sasl_init.extend_from_slice(b"SCRAM-SHA-256\0\0");
+                let mut frame = Vec::new();
+                put_msg(&mut frame, b'R', &sasl_init);
+                s.write_all(&frame).await.unwrap();
+
+                // Read client SASLInitialResponse ('p')
+                let mut hdr = [0u8; 5];
+                s.read_exact(&mut hdr).await.unwrap();
+                assert_eq!(hdr[0], b'p');
+                let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
+                let mut body = vec![0u8; len - 4];
+                s.read_exact(&mut body).await.unwrap();
+
+                // Skip AuthenticationSaslFinal and send AuthenticationOk or ReadyForQuery directly!
+                let mut reply = Vec::new();
+                if send_auth_ok {
+                    reply.extend_from_slice(&auth_ok_frame());
+                }
+                reply.extend_from_slice(&param_status_frame("server_version", "19.0"));
+                reply.extend_from_slice(&ready_frame(b'I'));
+                s.write_all(&reply).await.unwrap();
+            });
+
+            let cfg = PgConfig::from_dsn(
+                &format!("postgresql://u:secret@127.0.0.1:{port}/db?sslmode=disable"),
+                None,
+            )
+            .unwrap();
+            let err = PgConn::connect(&cfg).await.err().unwrap();
+            assert!(
+                matches!(err, WireError::Protocol(ref m) if m.contains("before completing SASL")),
+                "send_auth_ok={send_auth_ok}: unexpected error {err:?}"
+            );
+            srv.await.unwrap();
+        }
+    });
+}
