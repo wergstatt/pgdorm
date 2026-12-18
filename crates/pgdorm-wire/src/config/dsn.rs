@@ -155,6 +155,9 @@ fn parse_compat_param(key: &str, val: &str) -> Result<bool, WireError> {
         "pgbouncer" => Err(WireError::InvalidDsn(
             "pgbouncer DSN query parameter is not supported; pass pool_mode=PoolMode.TRANSACTION to Pool.connect(...) instead".into(),
         )),
+        k if k.starts_with("oauth_") => Err(WireError::InvalidDsn(format!(
+            "{k} DSN query parameter is not supported; pass oauth_token=... via PoolConfig(...) to Pool.connect(...) instead"
+        ))),
         _ => Ok(false),
     }
 }
@@ -356,6 +359,8 @@ impl PgConfig {
             user,
             password,
             password_provider: None,
+            oauth_token: None,
+            oauth_token_provider: None,
             database,
             search_path,
             search_path_schemas: Vec::new(),
