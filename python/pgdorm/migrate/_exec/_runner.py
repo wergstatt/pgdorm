@@ -570,7 +570,7 @@ async def baseline_schema(
 ) -> MigrationRecord:
     """Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration_record`."""
     require_write_pool(pool)
-    phys_tables, phys_roles, _ = unpack_schema_source(tables)
+    phys_tables, phys_roles, phys_exts = unpack_schema_source(tables)
     clean_title = validate_migration_title(title)
     target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=schemas)
     if existing := await list_applied(pool, target_schema=target_schema):
@@ -578,22 +578,25 @@ async def baseline_schema(
             f"Cannot baseline schema {target_schema!r}: already has {len(existing)} applied "
             "migration(s)."
         )
-    eff_schemas = (
-        schemas
-        if schemas is not None
-        else (
-            resolve_managed_schemas(target_schema, phys_tables, None)
-            if isinstance(tables, (Registry, FrozenRegistry))
-            else None
+    managed = resolve_managed_schemas(target_schema, phys_tables, schemas)
+    raw_desired = (
+        snapshot_from_tables(
+            *phys_tables,
+            schema=target_schema,
+            roles=phys_roles,
+            extensions=phys_exts,
         )
+        if phys_tables
+        else None
     )
+    await enforce_closed_world_fks(pool, managed, desired=raw_desired)
     live = await introspect_for_tables(
         pool,
         target_schema,
         phys_tables,
         ignore_tables,
         type_tables(phys_tables),
-        schemas=eff_schemas,
+        schemas=managed,
         roles=tuple(r.name for r in phys_roles),
     )
     ver = as_of.version if as_of is not None else new_migration_version()

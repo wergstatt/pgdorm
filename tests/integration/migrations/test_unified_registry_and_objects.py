@@ -490,9 +490,7 @@ async def test_migration_app_disk_discovery_upgrade_flags_and_baseline_as_of_str
     )
     with pytest.raises(pgm.ChecksumMismatchError):
         await app.upgrade(pg_db, migrations=(m1_only, m2_tampered))
-    assert (
-        await app.upgrade(pg_db, migrations=(m1_only, m2_tampered), verify_checksums=False) == []
-    )
+    assert await app.upgrade(pg_db, migrations=(m1_only, m2_tampered), verify_checksums=False) == []
 
     # Fresh schema: baseline(as_of="<version>") resolves via resolve_migrations()
     await pg_db.drop_schema("core", cascade=True)
@@ -511,3 +509,29 @@ async def test_migration_app_disk_discovery_upgrade_flags_and_baseline_as_of_str
     # Subsequent upgrade() skips pre-baseline m1 and applies only m2
     post = await app.upgrade(pg_db)
     assert [r.version for r in post] == ["20260604_000002"]
+
+
+async def test_baseline_schema_enforces_closed_world_fk_closure(pg_db: TestDB) -> None:
+    for sch in ("ops", "core"):
+        await pg_db.drop_schema(sch, cascade=True)
+
+    reg = pg.Registry(Region, Dormitory, RoomCategoryType, Room)
+    await pg_db.create_all(reg)
+
+    # 1. Outward cross-boundary FK from ops.room -> core.dormitory rejected before writing BASELINE
+    with pytest.raises(pgm.MigrationError, match=r"OUTWARD|Closed-world FK boundary"):
+        await pgm.baseline_schema(pg_db, (Room,), schema="ops", schemas=("ops",))
+    assert await pgm.migration_history(pg_db, schema="ops") == []
+
+    # 2. Inward cross-boundary FK from unmanaged ops.room -> managed core.dormitory rejected
+    with pytest.raises(pgm.MigrationError, match=r"INWARD|Closed-world FK boundary"):
+        await pgm.baseline_schema(pg_db, schema="core", schemas=("core",))
+    assert await pgm.migration_history(pg_db, schema="core") == []
+
+    # 3. Complete closed-world schema boundary succeeds cleanly
+    rec = await pgm.baseline_schema(
+        pg_db, reg, schema="core", schemas=("core", "ops"), title="closed_world_base"
+    )
+    assert rec.migration_mode_type_id is pgm.MigrationMode.BASELINE
+    assert rec.managed_schemas == ["core", "ops"]
+    assert (await pgm.check_drift(pg_db, schema="core", tables=reg)).in_sync
