@@ -158,3 +158,12 @@ class PgDefaultAcl(Table, schema="pg_catalog", read_only=True):
     defaclnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
     defaclobjtype: Col[str] = col()
     defaclacl: Col[list[str] | None] = col(default=None)
+
+
+class PgDescription(Table, schema="pg_catalog", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_description`."""
+
+    objoid: Col[int] = col()
+    classoid: Col[int] = col()
+    objsubid: Col[Int4] = col()
+    description: Col[str] = col()
