@@ -12,7 +12,11 @@ STARTER_DIR = Path(__file__).resolve().parents[3] / "starter"
 
 @pytest.mark.integration
 async def test_starter_project_cli_end_to_end(
-    pg_db: TestDB, pg_info: PgContainerInfo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Copy `starter/`, render initial migration against live PG, upgrade, verify 0 drift."""
     work = tmp_path / "starter_copy"
@@ -56,14 +60,14 @@ async def test_starter_project_cli_end_to_end(
     report = await pgm.check_drift(pg_db, schema=pg_db.schema, tables=app.tables)
     assert report.in_sync
 
-    # Live render with --rename flag (no-op rename when already in sync) exercises live rename path.
-    assert (
+    # Live render with an unmatched --rename flag fails fast instead of silently dropping typos.
+    with pytest.raises(ValueError, match=r"matched no Drop/Add pair.*guest\.phone=contact_phone"):
         await pgm.run_cli(
             [
                 "migration",
                 "render",
                 "--title",
-                "live_rename_noop",
+                "live_rename_unmatched",
                 "--rename",
                 "guest.phone=contact_phone",
                 "--app",
@@ -74,5 +78,34 @@ async def test_starter_project_cli_end_to_end(
                 pg_db.schema,
             ]
         )
+
+    # Live render with a matching --rename flag rewrites Drop+Add into RenameColumn cleanly.
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.RenameColumn(table="region", old_name="name", new_name="legacy_name"),
+        schema=pg_db.schema,
+    )
+    capsys.readouterr()
+    assert (
+        await pgm.run_cli(
+            [
+                "migration",
+                "render",
+                "--title",
+                "live_rename_matched",
+                "--rename",
+                "region.legacy_name=name",
+                "--app",
+                "dorm.db:APP",
+                "--dsn",
+                pg_db.dsn,
+                "--schema",
+                pg_db.schema,
+            ]
+        )
         == 0
     )
+    rendered_rename = capsys.readouterr().out
+    assert "pgm.RenameColumn(" in rendered_rename
+    assert "old_name='legacy_name'" in rendered_rename
+    assert "new_name='name'" in rendered_rename
