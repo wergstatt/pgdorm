@@ -33,6 +33,7 @@ pub(crate) struct PreparedBind {
 
 pub(super) struct PipelineResponses {
     pub(super) results: Vec<QueryResult>,
+    pub(super) parsed_stmts: Vec<String>,
     pub(super) newly_described: Vec<(String, Arc<Vec<ColumnMeta>>)>,
     pub(super) pg_err: Option<WireError>,
 }
@@ -40,6 +41,8 @@ pub(super) struct PipelineResponses {
 pub(crate) struct BatchBufs {
     pub(crate) parsed: Vec<((u64, Vec<u32>), String)>,
     pub(crate) used_names: Vec<String>,
+    pub(crate) evicted: Vec<((u64, Vec<u32>), PreparedEntry)>,
+    pub(crate) pre_close: BytesMut,
     pub(crate) stmts: BytesMut,
     pub(crate) post_close: BytesMut,
 }
@@ -49,6 +52,8 @@ impl BatchBufs {
         Self {
             parsed: Vec::new(),
             used_names: Vec::new(),
+            evicted: Vec::new(),
+            pre_close: BytesMut::new(),
             stmts: BytesMut::with_capacity(cap),
             post_close: BytesMut::new(),
         }
@@ -105,6 +110,25 @@ fn resolve_result_formats(
     } else {
         vec![1i16]
     }
+}
+
+fn next_slot_columns(
+    pending: &[PreparedBind],
+    idx: usize,
+    newly_described: &[(String, Arc<Vec<ColumnMeta>>)],
+) -> Arc<Vec<ColumnMeta>> {
+    let Some(p) = pending.get(idx) else {
+        return Arc::new(Vec::new());
+    };
+    p.cached_columns
+        .clone()
+        .or_else(|| {
+            newly_described
+                .iter()
+                .find(|(n, _)| n == &p.stmt_name)
+                .map(|(_, c)| Arc::clone(c))
+        })
+        .unwrap_or_else(|| Arc::new(Vec::new()))
 }
 
 fn collect_text_fallback_retries(
@@ -174,9 +198,80 @@ impl PgConn {
         *count >= self.prepare_threshold
     }
 
+    pub(crate) fn rollback_batch_evictions(&mut self, bufs: BatchBufs) {
+        for (key, entry) in bufs.evicted.into_iter().rev() {
+            self.stmt_cache.put(key, entry);
+        }
+    }
+
+    pub(crate) fn assemble_pipeline_write_buf(
+        &mut self,
+        bufs: &BatchBufs,
+    ) -> Result<(), WireError> {
+        self.write_buf.clear();
+        for name in self.pending_close_stmts.drain(..) {
+            frontend::close(b'S', &name, &mut self.write_buf)?;
+        }
+        self.write_buf.extend_from_slice(&bufs.pre_close);
+        self.write_buf.extend_from_slice(&bufs.stmts);
+        self.write_buf.extend_from_slice(&bufs.post_close);
+        frontend::sync(&mut self.write_buf);
+        Ok(())
+    }
+
+    pub(super) fn reconcile_parsed_statements(
+        &mut self,
+        pending: &[PreparedBind],
+        parsed_stmts: &[String],
+        newly_described: &[(String, Arc<Vec<ColumnMeta>>)],
+    ) {
+        for p in pending {
+            if !p.need_parse || !p.cacheable {
+                continue;
+            }
+            if !parsed_stmts.iter().any(|n| n == &p.stmt_name) {
+                continue;
+            }
+            if let Some((_, cols)) = newly_described.iter().find(|(n, _)| n == &p.stmt_name) {
+                self.stmt_cache.put(
+                    p.cache_key.clone(),
+                    PreparedEntry {
+                        name: p.stmt_name.clone(),
+                        columns: Arc::clone(cols),
+                    },
+                );
+            } else {
+                self.pending_close_stmts.push(p.stmt_name.clone());
+            }
+        }
+    }
+
+    fn commit_prepared_alloc(
+        &mut self,
+        cache_key: &(u64, Vec<u32>),
+        stmt_name: &str,
+        bufs: &mut BatchBufs,
+    ) -> Result<(), WireError> {
+        if self.stmt_cache.len() + bufs.parsed.len() >= STMT_CACHE_CAPACITY {
+            if let Some((old_key, old)) = self.stmt_cache.pop_lru() {
+                let close_dst = if bufs.used_names.iter().any(|n| n == &old.name) {
+                    &mut bufs.post_close
+                } else {
+                    &mut bufs.pre_close
+                };
+                frontend::close(b'S', &old.name, close_dst)?;
+                bufs.evicted.push((old_key, old));
+            }
+        }
+        self.next_stmt_id += 1;
+        bufs.parsed.push((cache_key.clone(), stmt_name.to_owned()));
+        Ok(())
+    }
+
     /// Encode `Parse` (if cold) + `Bind` + optional `Describe(P)` + `Execute("", 0)` + `Close(P)`
-    /// into `bufs.stmts`, queuing LRU eviction `Close(S)` onto `self.write_buf` (or `bufs.post_close`
-    /// if the evicted statement was already referenced earlier in this batch).
+    /// into `bufs.stmts`, queuing LRU eviction `Close(S)` onto `bufs.pre_close` (or `bufs.post_close`
+    /// if the evicted statement was already referenced earlier in this batch) only after `encode_value`
+    /// succeeds.
     pub(crate) fn prepare_and_bind(
         &mut self,
         query: &CompiledQuery,
@@ -197,39 +292,25 @@ impl PgConn {
                     .map(|(_, n)| n.clone())
             })
             .flatten();
-        let (stmt_name, need_parse, cached_columns) = if let Some(entry) = cached {
-            (entry.name, false, Some(entry.columns))
+        let (stmt_name, need_parse, allocated_new, cached_columns) = if let Some(entry) = cached {
+            (entry.name, false, false, Some(entry.columns))
         } else if let Some(name) = in_batch {
-            (name, false, None)
+            (name, false, false, None)
         } else if cacheable {
-            if self.stmt_cache.len() + bufs.parsed.len() >= STMT_CACHE_CAPACITY {
-                if let Some((_, old)) = self.stmt_cache.pop_lru() {
-                    let close_dst = if bufs.used_names.iter().any(|n| n == &old.name) {
-                        &mut bufs.post_close
-                    } else {
-                        &mut self.write_buf
-                    };
-                    frontend::close(b'S', &old.name, close_dst)?;
-                }
-            }
-            self.next_stmt_id += 1;
-            let name = format!("s{}", self.next_stmt_id);
-            bufs.parsed.push((cache_key.clone(), name.clone()));
-            (name, true, None)
+            (format!("s{}", self.next_stmt_id + 1), true, true, None)
         } else {
-            (String::new(), true, None)
+            (String::new(), true, false, None)
         };
-        if !stmt_name.is_empty() {
-            bufs.used_names.push(stmt_name.clone());
-        }
+
+        let mut frame = BytesMut::with_capacity(256);
         if need_parse {
             frontend::parse(
                 &stmt_name,
                 &query.sql,
                 param_oids.iter().copied(),
-                &mut bufs.stmts,
+                &mut frame,
             )?;
-            frontend::describe(b'S', &stmt_name, &mut bufs.stmts)?;
+            frontend::describe(b'S', &stmt_name, &mut frame)?;
         }
         let param_formats = query
             .param_types
@@ -254,7 +335,7 @@ impl PgConn {
                     .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Sync + Send>)
             },
             result_formats.iter().copied(),
-            &mut bufs.stmts,
+            &mut frame,
         )
         .map_err(|e| match e {
             frontend::BindError::Conversion(err) => WireError::Codec(err.to_string()),
@@ -262,10 +343,18 @@ impl PgConn {
         })?;
         // Transaction pooling (PgBouncer) can switch backends after ALTER COLUMN TYPE without 0A000.
         if !need_parse && self.pool_mode == PoolMode::Transaction {
-            frontend::describe(b'P', "", &mut bufs.stmts)?;
+            frontend::describe(b'P', "", &mut frame)?;
         }
-        frontend::execute("", 0, &mut bufs.stmts)?;
-        frontend::close(b'P', "", &mut bufs.stmts)?;
+        frontend::execute("", 0, &mut frame)?;
+        frontend::close(b'P', "", &mut frame)?;
+
+        if allocated_new {
+            self.commit_prepared_alloc(&cache_key, &stmt_name, bufs)?;
+        }
+        if !stmt_name.is_empty() {
+            bufs.used_names.push(stmt_name.clone());
+        }
+        bufs.stmts.extend_from_slice(&frame);
         Ok(PreparedBind {
             sql: query.sql.clone(),
             op_tag: query.op_tag.clone(),
@@ -306,6 +395,7 @@ impl PgConn {
         let mut evicted = false;
         let mut to_close = Vec::new();
         if is_deallocated_all {
+            self.pending_close_stmts.clear();
             if !self.stmt_cache.is_empty() {
                 self.stmt_cache.clear();
                 evicted = true;
@@ -385,10 +475,18 @@ impl PgConn {
             .unwrap_or_else(|| Arc::new(Vec::new()));
         let mut cur_rows: Vec<PgRow> = Vec::new();
         let mut pg_err: Option<WireError> = None;
+        let mut parsed_stmts: Vec<String> = Vec::new();
         let mut newly_described: Vec<(String, Arc<Vec<ColumnMeta>>)> = Vec::new();
 
         loop {
             match self.read_message().await? {
+                Message::ParseComplete => {
+                    if let Some(p) = pending.get(idx) {
+                        if p.need_parse && !p.stmt_name.is_empty() {
+                            parsed_stmts.push(p.stmt_name.clone());
+                        }
+                    }
+                }
                 Message::RowDescription(desc) => {
                     let mut parsed = parse_row_description(&desc)?;
                     if let Some(p) = pending.get(idx) {
@@ -418,26 +516,17 @@ impl PgConn {
                         rows_affected,
                     });
                     idx += 1;
-                    if idx < pending.len() {
-                        cur_cols = pending[idx]
-                            .cached_columns
-                            .clone()
-                            .or_else(|| {
-                                newly_described
-                                    .iter()
-                                    .find(|(n, _)| n == &pending[idx].stmt_name)
-                                    .map(|(_, c)| Arc::clone(c))
-                            })
-                            .unwrap_or_else(|| Arc::new(Vec::new()));
-                    }
+                    cur_cols = next_slot_columns(pending, idx, &newly_described);
                 }
                 Message::EmptyQueryResponse => {
+                    cur_rows.clear();
                     results.push(QueryResult {
                         columns: Arc::new(Vec::new()),
                         rows: Vec::new(),
                         rows_affected: 0,
                     });
                     idx += 1;
+                    cur_cols = next_slot_columns(pending, idx, &newly_described);
                 }
                 Message::ErrorResponse(err) if pg_err.is_none() => {
                     let mut parsed = parse_pg_error(&err);
@@ -461,6 +550,7 @@ impl PgConn {
         }
         Ok(PipelineResponses {
             results,
+            parsed_stmts,
             newly_described,
             pg_err,
         })
@@ -473,19 +563,21 @@ impl PgConn {
         force_unnamed: bool,
     ) -> Result<Vec<QueryResult>, WireError> {
         self.drain_pending_reply().await?;
-        self.write_buf.clear();
         let mut pending: Vec<PreparedBind> = Vec::with_capacity(queries.len());
         // Queue unrelated LRU eviction Close(S) at the front of the pipeline and defer any
         // eviction of a statement referenced in this batch until after stmt_buf.
         let mut bufs = BatchBufs::with_capacity(2048);
         for query in queries {
-            let prep = self.prepare_and_bind(query, force_unnamed, &mut bufs)?;
-            pending.push(prep);
+            match self.prepare_and_bind(query, force_unnamed, &mut bufs) {
+                Ok(prep) => pending.push(prep),
+                Err(err) => {
+                    self.rollback_batch_evictions(bufs);
+                    return Err(err);
+                }
+            }
         }
 
-        self.write_buf.extend_from_slice(&bufs.stmts);
-        self.write_buf.extend_from_slice(&bufs.post_close);
-        frontend::sync(&mut self.write_buf);
+        self.assemble_pipeline_write_buf(&bufs)?;
 
         let bytes_sent = self.write_buf.len();
         let recv_before = self.bytes_read_counter;
@@ -494,25 +586,14 @@ impl PgConn {
 
         let PipelineResponses {
             mut results,
+            parsed_stmts,
             newly_described,
             pg_err,
         } = self.read_pipeline_responses(&pending).await?;
-        for p in &pending {
-            if p.need_parse && p.cacheable {
-                if let Some((_, cols)) = newly_described.iter().find(|(n, _)| n == &p.stmt_name) {
-                    self.stmt_cache.put(
-                        p.cache_key.clone(),
-                        PreparedEntry {
-                            name: p.stmt_name.clone(),
-                            columns: Arc::clone(cols),
-                        },
-                    );
-                }
-            }
-        }
+        self.reconcile_parsed_statements(&pending, &parsed_stmts, &newly_described);
         let wall_us = started.elapsed().as_micros() as u64;
         let bytes_recv = self.bytes_read_counter.saturating_sub(recv_before);
-        self.queries_executed = self.queries_executed.saturating_add(pending.len() as u64);
+        self.queries_executed = self.queries_executed.saturating_add(results.len() as u64);
         let stmt_count = pending.len() as u64;
         let hits = pending.iter().filter(|p| !p.need_parse).count() as u64;
 

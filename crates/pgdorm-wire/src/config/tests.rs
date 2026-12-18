@@ -118,6 +118,51 @@ fn multi_host_and_unix_socket_dsns_parse_cleanly() {
         }]
     );
     assert_eq!(unix.primary_addr(), "/var/run/postgresql/.s.PGSQL.5434");
+
+    // Trailing slash normalization & Linux abstract Unix socket prefixes (@...)
+    let unix_slash = PgConfig::from_dsn(
+        "postgresql://app@/app?host=/var/run/postgresql/&port=5434",
+        None,
+    )
+    .expect("valid unix socket DSN with trailing slash");
+    assert_eq!(
+        unix_slash.primary_addr(),
+        "/var/run/postgresql/.s.PGSQL.5434"
+    );
+
+    let root_unix = PgConfig::from_dsn("postgresql://app@/app?host=/&port=5432", None)
+        .expect("bare root unix socket");
+    assert_eq!(root_unix.primary_addr(), "/.s.PGSQL.5432");
+
+    let abs_bare = PgConfig::from_dsn("postgresql://app@/app?host=@&port=5432", None)
+        .expect("bare abstract unix socket");
+    assert_eq!(
+        abs_bare.hosts,
+        vec![PgHost::Unix {
+            dir: "@".into(),
+            port: 5432,
+        }]
+    );
+    assert_eq!(abs_bare.primary_addr(), "@/.s.PGSQL.5432");
+
+    let abs_root = PgConfig::from_dsn("postgresql://app@/app?host=@/&port=5432", None)
+        .expect("root abstract unix socket");
+    assert_eq!(abs_root.primary_addr(), "@/.s.PGSQL.5432");
+
+    let abs_dir = PgConfig::from_dsn("postgresql://app@/app?host=@/tmp/pg/&port=5435", None)
+        .expect("named abstract unix socket with trailing slash");
+    assert_eq!(abs_dir.primary_addr(), "@/tmp/pg/.s.PGSQL.5435");
+
+    let abs_encoded =
+        PgConfig::from_dsn("postgresql://app@%40pgsock:5436/app", None).expect("percent-encoded @");
+    assert_eq!(
+        abs_encoded.hosts,
+        vec![PgHost::Unix {
+            dir: "@pgsock".into(),
+            port: 5436,
+        }]
+    );
+    assert_eq!(abs_encoded.primary_addr(), "@pgsock/.s.PGSQL.5436");
 }
 
 #[test]

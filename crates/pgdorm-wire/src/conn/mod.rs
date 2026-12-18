@@ -47,6 +47,9 @@ pub struct PgConn {
     pub(crate) stmt_cache: LruCache<(u64, Vec<u32>), PreparedEntry>,
     /// Shapes pinned to unnamed `""` after `0A000` under transaction pooling (PgBouncer keeps stale `PGBOUNCER_N`).
     pub(crate) unnamed_pinned: HashSet<(u64, Vec<u32>)>,
+    /// Server-allocated prepared statement names that received `ParseComplete` without
+    /// `RowDescription`/`NoData` and must be closed on the next flush.
+    pub(crate) pending_close_stmts: Vec<String>,
     pub(crate) next_stmt_id: u64,
     pub(crate) bytes_read_counter: usize,
     initialized_temp_tables: HashSet<String>,
@@ -89,6 +92,7 @@ impl PgConn {
             channel_binding_used: false,
             stmt_cache: LruCache::new(NonZeroUsize::MIN.saturating_add(STMT_CACHE_CAPACITY - 1)),
             unnamed_pinned: HashSet::new(),
+            pending_close_stmts: Vec::new(),
             next_stmt_id: 0,
             bytes_read_counter: 0,
             initialized_temp_tables: HashSet::new(),

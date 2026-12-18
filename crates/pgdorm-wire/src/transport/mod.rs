@@ -163,6 +163,41 @@ fn configure_tcp_keepalive(tcp: &TcpStream, config: &PgConfig) -> Result<(), Wir
     Ok(())
 }
 
+#[cfg(unix)]
+async fn connect_unix_socket(dir: &str, port: u16) -> Result<UnixStream, WireError> {
+    if dir.starts_with('@') {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            use std::os::linux::net::SocketAddrExt;
+
+            let full = crate::config::format_unix_socket_addr(dir, port);
+            let name = full.strip_prefix('@').unwrap_or(&full).as_bytes().to_vec();
+            let std_stream = tokio::task::spawn_blocking(
+                move || -> std::io::Result<std::os::unix::net::UnixStream> {
+                    let addr = std::os::unix::net::SocketAddr::from_abstract_name(&name)?;
+                    let stream = std::os::unix::net::UnixStream::connect_addr(&addr)?;
+                    stream.set_nonblocking(true)?;
+                    Ok(stream)
+                },
+            )
+            .await
+            .map_err(|e| {
+                WireError::Protocol(format!("abstract Unix socket connect task failed: {e}"))
+            })??;
+            return Ok(UnixStream::from_std(std_stream)?);
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        {
+            let _ = port;
+            return Err(WireError::Protocol(
+                "abstract Unix domain sockets (@...) are only supported on Linux".into(),
+            ));
+        }
+    }
+    let sock_path = PathBuf::from(dir).join(format!(".s.PGSQL.{port}"));
+    Ok(UnixStream::connect(&sock_path).await?)
+}
+
 /// Open a transport stream to `host` obeying `sslmode`, `sslrootcert`, `sslcert`/`sslkey`,
 /// `sslnegotiation`, TCP keepalives, and `connect_timeout`.
 pub async fn connect_stream(
@@ -183,8 +218,7 @@ pub async fn connect_stream(
                             "TLS sslmode is not supported over Unix domain sockets".into(),
                         ));
                     }
-                    let sock_path = PathBuf::from(dir).join(format!(".s.PGSQL.{port}"));
-                    let stream = UnixStream::connect(&sock_path).await?;
+                    let stream = connect_unix_socket(dir, *port).await?;
                     Ok(PgStream::Unix(stream))
                 }
                 #[cfg(not(unix))]
@@ -268,8 +302,7 @@ pub async fn send_cancel_request_to_host(host: &PgHost, pid: i32, secret_key: i3
         PgHost::Unix { dir, port } => {
             #[cfg(unix)]
             {
-                let sock_path = PathBuf::from(dir).join(format!(".s.PGSQL.{port}"));
-                if let Ok(mut sock) = UnixStream::connect(&sock_path).await {
+                if let Ok(mut sock) = connect_unix_socket(dir, *port).await {
                     let _ = sock.write_all(&buf).await;
                     let _ = sock.flush().await;
                 }

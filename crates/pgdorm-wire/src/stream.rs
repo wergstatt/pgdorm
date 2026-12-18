@@ -5,7 +5,6 @@ use std::time::Instant;
 
 use pgdorm_compiler::CompiledQuery;
 use postgres_protocol::message::backend::Message;
-use postgres_protocol::message::frontend;
 
 use crate::conn::pipeline::{overlay_result_formats, BatchBufs};
 use crate::conn::probe::{ProbeSpec, WireProbeOutcome};
@@ -31,6 +30,8 @@ pub struct PgStreamState {
     stmt_name: String,
     need_parse: bool,
     cacheable: bool,
+    parse_complete: bool,
+    described: bool,
     result_formats: Vec<i16>,
     columns: Arc<Vec<ColumnMeta>>,
     finished: bool,
@@ -60,12 +61,15 @@ impl PgConn {
     ) -> Result<PgStreamState, WireError> {
         self.check_query_capabilities(query)?;
         self.drain_pending_reply().await?;
-        self.write_buf.clear();
         let mut bufs = BatchBufs::with_capacity(512);
-        let prep = self.prepare_and_bind(query, false, &mut bufs)?;
-        self.write_buf.extend_from_slice(&bufs.stmts);
-        self.write_buf.extend_from_slice(&bufs.post_close);
-        frontend::sync(&mut self.write_buf);
+        let prep = match self.prepare_and_bind(query, false, &mut bufs) {
+            Ok(p) => p,
+            Err(err) => {
+                self.rollback_batch_evictions(bufs);
+                return Err(err);
+            }
+        };
+        self.assemble_pipeline_write_buf(&bufs)?;
 
         let bytes_sent = self.write_buf.len();
         let recv_before = self.bytes_read_counter;
@@ -80,6 +84,8 @@ impl PgConn {
             stmt_name: prep.stmt_name,
             need_parse: prep.need_parse,
             cacheable: prep.cacheable,
+            parse_complete: false,
+            described: false,
             result_formats: prep.result_formats,
             columns: prep.cached_columns.unwrap_or_else(|| Arc::new(Vec::new())),
             finished: false,
@@ -108,13 +114,18 @@ impl PgConn {
 
         loop {
             match self.read_message().await? {
+                Message::ParseComplete => {
+                    state.parse_complete = true;
+                }
                 Message::RowDescription(desc) => {
                     let mut parsed = parse_row_description(&desc)?;
                     overlay_result_formats(&mut parsed, &state.result_formats);
                     state.columns = Arc::new(parsed);
+                    state.described = true;
                 }
                 Message::NoData => {
                     state.columns = Arc::new(Vec::new());
+                    state.described = true;
                 }
                 Message::DataRow(body) => {
                     rows.push(PgRow::from_body(Arc::clone(&state.columns), &body)?);
@@ -136,14 +147,18 @@ impl PgConn {
                 Message::ReadyForQuery(rfq) => {
                     self.mark_ready(rfq.status());
                     state.finished = true;
-                    if state.need_parse && state.cacheable && state.pg_err.is_none() {
-                        self.stmt_cache.put(
-                            state.cache_key.clone(),
-                            PreparedEntry {
-                                name: state.stmt_name.clone(),
-                                columns: Arc::clone(&state.columns),
-                            },
-                        );
+                    if state.need_parse && state.cacheable {
+                        if state.parse_complete && state.described {
+                            self.stmt_cache.put(
+                                state.cache_key.clone(),
+                                PreparedEntry {
+                                    name: state.stmt_name.clone(),
+                                    columns: Arc::clone(&state.columns),
+                                },
+                            );
+                        } else if state.parse_complete {
+                            self.pending_close_stmts.push(state.stmt_name.clone());
+                        }
                     }
                     hooks.emit_result(
                         FlushSummary {

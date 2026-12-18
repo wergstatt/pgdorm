@@ -1,16 +1,12 @@
 //! Interleaved `SAVEPOINT _pgdorm_cov` coverage-probe pipeline execution with suffix recovery.
 
-use std::sync::Arc;
-use std::time::Instant;
-
 use pgdorm_compiler::{CompiledQuery, ProbeTiming};
 use pgdorm_ir::Value;
-use postgres_protocol::message::frontend;
 
 use crate::conn::pipeline::{
     is_drop_table_sql, is_read_only_select_sql, BatchBufs, PipelineResponses, PreparedBind,
 };
-use crate::conn::{PgConn, PreparedEntry};
+use crate::conn::PgConn;
 use crate::error::WireError;
 use crate::observer::{ExecutedStmt, FlushHooks, FlushSummary};
 use crate::row::QueryResult;
@@ -492,41 +488,31 @@ impl PgConn {
 
     async fn flush_wire_slots(&mut self, slots: &[WireSlot]) -> Result<RawSlotFlush, WireError> {
         self.drain_pending_reply().await?;
-        self.write_buf.clear();
         let mut pending: Vec<PreparedBind> = Vec::with_capacity(slots.len());
         let mut bufs = BatchBufs::with_capacity(2048);
         for slot in slots {
-            let prep = self.prepare_and_bind(&slot.query, slot.force_unnamed, &mut bufs)?;
-            pending.push(prep);
+            match self.prepare_and_bind(&slot.query, slot.force_unnamed, &mut bufs) {
+                Ok(prep) => pending.push(prep),
+                Err(err) => {
+                    self.rollback_batch_evictions(bufs);
+                    return Err(err);
+                }
+            }
         }
-        self.write_buf.extend_from_slice(&bufs.stmts);
-        self.write_buf.extend_from_slice(&bufs.post_close);
-        frontend::sync(&mut self.write_buf);
+        self.assemble_pipeline_write_buf(&bufs)?;
 
         let bytes_sent = self.write_buf.len();
         let recv_before = self.bytes_read_counter;
-        let started = Instant::now();
+        let started = std::time::Instant::now();
         self.flush_write().await?;
 
         let PipelineResponses {
             results,
+            parsed_stmts,
             newly_described,
             pg_err,
         } = self.read_pipeline_responses(&pending).await?;
-
-        for p in &pending {
-            if p.need_parse && p.cacheable {
-                if let Some((_, cols)) = newly_described.iter().find(|(n, _)| n == &p.stmt_name) {
-                    self.stmt_cache.put(
-                        p.cache_key.clone(),
-                        PreparedEntry {
-                            name: p.stmt_name.clone(),
-                            columns: Arc::clone(cols),
-                        },
-                    );
-                }
-            }
-        }
+        self.reconcile_parsed_statements(&pending, &parsed_stmts, &newly_described);
         let wall_us = started.elapsed().as_micros() as u64;
         let bytes_recv = self.bytes_read_counter.saturating_sub(recv_before);
         let visible_ran = slots
