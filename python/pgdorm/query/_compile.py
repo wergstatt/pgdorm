@@ -40,6 +40,7 @@ from pgdorm.query._compose import (
     WithQuery,
     WriteCte,
     WriteWithQuery,
+    set_op_has_row_lock,
 )
 from pgdorm.query._dml import (
     Delete,
@@ -170,6 +171,10 @@ def collect_unbound_ctes(node: object, *, bound: frozenset[str] = frozenset()) -
 
 
 def compile_set_op(stmt: SetOpBase, *, search_path: str | None) -> RustCompiledQuery:
+    if set_op_has_row_lock(stmt):
+        raise QueryBuildError(
+            f"Row-level locking (FOR UPDATE/SHARE) is not allowed with {stmt._op}."
+        )
     return RustCompiledQuery.compile_set_op(
         stmt._op,
         compile_subquery(stmt._left, search_path=search_path),
