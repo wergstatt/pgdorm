@@ -1,7 +1,6 @@
 import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
-import pgdorm.migrate._exec as pgm_exec
 from pgdorm import typing as pgt
 from tests.integration.migrations.schema import Account, AccountV2, Order, OrderStatusType
 
@@ -58,8 +57,8 @@ async def check_functional_dop_types(pool: pg.Pool, ro: pgt.ReadPool) -> None:
     synced: pgm.MigrationRecord | None = await pgm.sync_schema(pool, app.tables, title="sync")
     applied: list[pgm.MigrationRecord] = await pgm.upgrade_schema(pool, app.migrations)
     hist: list[pgm.MigrationRecord] = await pgm.migration_history(pool)
-    steps: list[pgm_exec.MigrationStepRecord] = await pgm.migration_steps(pool)
-    events: list[pgm_exec.MigrationEventRecord] = await pgm.migration_events(pool)
+    steps: list[pgm.MigrationStepRecord] = await pgm.migration_steps(pool)
+    events: list[pgm.MigrationEventRecord] = await pgm.migration_events(pool)
 
     # Read-only pg_catalog ORM queries & typed pg.func() work cleanly on ReadPool too!
     namespaces: list[pgm.PgNamespace] = await ro.all(pg.select(pgm.PgNamespace))
