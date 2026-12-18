@@ -29,6 +29,7 @@ class _CliOptions:
     fail_on_regression: bool
     base_dir: Path | None
     targets: SqlReportTargets
+    strict: bool = False
 
 
 class _PluginState:
@@ -110,6 +111,7 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
     raw_base_dir: object = config.getoption("--pgdorm-sql-cov-base-dir")
     base_dir = Path(str(raw_base_dir)) if raw_base_dir is not None else None
     raw_reports: list[str] = list(config.getoption("--pgdorm-sql-cov-report") or ())
+    strict = bool(config.getoption("--pgdorm-sql-cov-strict"))
     enabled = (
         flag_cov
         or fail_under is not None
@@ -119,6 +121,7 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
         or baseline_path is not None
         or fail_on_regression
         or bool(raw_reports)
+        or strict
     )
     targets = _parse_report_specs(raw_reports, enabled=enabled)
     return _CliOptions(
@@ -131,6 +134,7 @@ def _parse_cli_options(config: pytest.Config) -> _CliOptions:
         fail_on_regression=fail_on_regression,
         base_dir=base_dir,
         targets=targets,
+        strict=strict,
     )
 
 
@@ -223,6 +227,7 @@ def pytest_configure(config: pytest.Config) -> None:
     recorder = SqlCoverageRecorder(
         sources=options.sources,
         capture_probe_sql=options.targets.needs_probe_sql,
+        strict=options.strict,
     )
     recorder.install_session()
     config.stash[_STATE_KEY] = _PluginState(

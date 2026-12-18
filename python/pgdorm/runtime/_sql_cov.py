@@ -458,6 +458,7 @@ class _PendingProbe:
     dml_verb: str | None = None
     active_role: str | None = None
     search_path: str | None = None
+    non_strict_keep: frozenset[int] | None = None
 
 
 class SqlCoverageRecorder:
@@ -472,6 +473,7 @@ class SqlCoverageRecorder:
         "_session_installed",
         "_source_roots",
         "_sources",
+        "_strict",
     )
 
     def __init__(
@@ -481,12 +483,14 @@ class SqlCoverageRecorder:
         include_internal: bool = False,
         capture_probe_sql: bool = False,
         root: Path | str | None = None,
+        strict: bool = False,
     ) -> None:
         self._source_roots = _resolve_source_roots(sources)
         self._sources = tuple(sources)
         self._include_internal = include_internal
         self._capture_probe_sql = capture_probe_sql
         self._root = _norm_path(str(root)) if root is not None else _norm_path(str(Path.cwd()))
+        self._strict = strict
         self._entries: dict[str, _MutableQueryEntry] = {}
         self._ctx_tokens: list[Token[tuple[SqlCoverageRecorder, ...]]] = []
         self._session_installed: bool = False
@@ -635,6 +639,9 @@ class SqlCoverageRecorder:
         probe_error: str | None,
     ) -> None:
         raw_branches = sorted(pending.probe.branches, key=lambda b: b.index)
+        if not self._strict and pending.non_strict_keep is not None:
+            keep = pending.non_strict_keep
+            raw_branches = [b for b in raw_branches if b.index in keep]
         has_rollup = any(b.rollup_key is not None for b in raw_branches)
         probe_sql = (
             _read_opt_str_attr(pending.probe, "probe_sql") if self._capture_probe_sql else None
@@ -643,6 +650,11 @@ class SqlCoverageRecorder:
             _read_opt_str_attr(pending.probe, "probe_timing") if self._capture_probe_sql else None
         )
         if not has_rollup:
+            proj_hits = (
+                [hits[b.index] if b.index < len(hits) else False for b in raw_branches]
+                if hits is not None
+                else None
+            )
             self._record_entry(
                 _EntryMeta(
                     shape_hash=pending.shape_hash,
@@ -655,7 +667,7 @@ class SqlCoverageRecorder:
                     probe_timing=probe_timing,
                 ),
                 callsites=callsites,
-                hits=hits,
+                hits=proj_hits,
                 probe_error=probe_error,
             )
             return
@@ -728,12 +740,22 @@ def prepare_query_probe(
             for t in extra_tables
         }
     dml_table, dml_verb = dml_target_and_verb(stmt)
+    any_strict = any(rec._strict for rec, _ in targets)
+    all_strict = all(rec._strict for rec, _ in targets)
     spec = CoverageSchemaSpec(
         not_null_cols=not_null,
         range_cols=range_cols,
         safe_functions=safe_functions,
+        strict=any_strict,
     )
     probed_q, probe = compiled.attach_coverage_probe(spec)
+    non_strict_keep: frozenset[int] | None = None
+    if any_strict and not all_strict and probe.unprobeable_reason is None:
+        base_probe = compiled.inspect_coverage(replace(spec, strict=False))
+        base_keys = {(b.kind, b.outcome, b.sql_fragment) for b in base_probe.branches}
+        non_strict_keep = frozenset(
+            b.index for b in probe.branches if (b.kind, b.outcome, b.sql_fragment) in base_keys
+        )
     pending = _PendingProbe(
         shape_hash=f"{compiled.shape_hash:016x}",
         sql=compiled.sql,
@@ -746,6 +768,7 @@ def prepare_query_probe(
         dml_verb=dml_verb,
         active_role=active_role,
         search_path=search_path,
+        non_strict_keep=non_strict_keep,
     )
     return probed_q, pending
 
@@ -822,6 +845,7 @@ def inspect_coverage(
     *,
     search_path: str | None = None,
     safe_functions: Sequence[str] = (),
+    strict: bool = False,
 ) -> SqlQueryCoverage:
     """Statically inspect a query's SQL AST coverage plan without touching PostgreSQL."""
     if isinstance(stmt, PreparedQuery):
@@ -836,6 +860,7 @@ def inspect_coverage(
         not_null_cols=not_null,
         range_cols=range_cols,
         safe_functions=tuple((fn, "scalar") for fn in safe_functions),
+        strict=strict,
     )
     probe = compiled.inspect_coverage(spec)
     branches = _convert_branches(probe.branches)

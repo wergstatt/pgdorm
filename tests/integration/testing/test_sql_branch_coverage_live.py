@@ -837,3 +837,99 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     )
     assert rls_report.coverage_pct == 100.0
     assert rls_report.total_branches == 2
+
+
+async def test_greatest_least_and_strict_profile_live(dorm_db: TestDB) -> None:
+    d1 = await dorm_db.insert(
+        Dormitory(
+            code="D-STR1",
+            name="Strict One",
+            city="Lisbon",
+            country="PT",
+            timezone="Europe/Lisbon",
+            opened_on=date(2025, 1, 1),
+        )
+    )
+    await dorm_db.insert(
+        Dormitory(
+            code="D-STR2",
+            name="Strict Two",
+            city="Berlin",
+            country="DE",
+            timezone="Europe/Berlin",
+            opened_on=date(2025, 1, 1),
+        )
+    )
+    await dorm_db.insert(
+        Room(
+            dormitory_id=d1.dormitory_id,
+            number="S-101",
+            floor=1,
+            room_category_type_id=RoomCategory.STANDARD,
+            max_weight_kg=2000,
+            max_guests=2,
+        )
+    )
+    await dorm_db.insert(
+        Guest(
+            email="strict-1@savanna.org",
+            first_name="Low",
+            last_name="Points",
+            species_type_id=Species.SAVANNA,
+            country="PT",
+            peanut_points=5,
+        )
+    )
+    await dorm_db.insert(
+        Guest(
+            email="strict-2@savanna.org",
+            first_name="High",
+            last_name="Points",
+            species_type_id=Species.SAVANNA,
+            country="PT",
+            peanut_points=100,
+        )
+    )
+
+    q_gl = (
+        pg.select(Guest)
+        .columns(
+            pg.greatest(Guest.peanut_points, pg.lit(20)).alias("hi"),
+            pg.least(Guest.peanut_points, pg.lit(20)).alias("lo"),
+        )
+        .tag("strict.gl")
+    )
+    q_inner = pg.select(Dormitory).join(Room).tag("strict.inner")
+    q_lim = pg.select(Guest).order_by(Guest.guest_id.asc()).limit(1).tag("strict.limit")
+    q_dist = pg.select(Guest).columns(Guest.country).distinct().tag("strict.distinct")
+    q_any = pg.select(Guest).where(Guest.country.in_any(["PT", "KE"])).tag("strict.any")
+
+    with sql_coverage() as cov_default, sql_coverage(strict=True) as cov_strict:
+        await dorm_db.all(q_gl)
+        await dorm_db.all(q_inner)
+        await dorm_db.all(q_lim)
+        await dorm_db.all(q_dist)
+        await dorm_db.all(q_any)
+        await dorm_db.all(pg.select(Guest).where(Guest.country.in_any([])).tag("strict.any"))
+
+    rep_def = cov_default.report()
+    rep_str = cov_strict.report()
+    assert rep_def.probe_error_queries == ()
+    assert rep_str.probe_error_queries == ()
+
+    def_tags = {q.op_tag: q for q in rep_def.queries}
+    str_tags = {q.op_tag: q for q in rep_str.queries}
+
+    assert def_tags["strict.gl"].covered_count == def_tags["strict.gl"].total_count == 4
+    assert def_tags["strict.inner"].total_count == 0
+    assert def_tags["strict.limit"].total_count == 0
+    assert def_tags["strict.distinct"].total_count == 0
+
+    assert SqlBranchKind.JOIN_MATCH in {b.kind for b in str_tags["strict.inner"].covered_branches}
+    assert SqlBranchKind.LIMIT_OFFSET in {b.kind for b in str_tags["strict.limit"].covered_branches}
+    assert SqlBranchKind.DISTINCT_OUTCOME in {
+        b.kind for b in str_tags["strict.distinct"].covered_branches
+    }
+    assert SqlBranchKind.ARRAY_PRED_OUTCOME in {
+        b.kind for b in str_tags["strict.any"].covered_branches
+    }
