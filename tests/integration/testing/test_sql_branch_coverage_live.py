@@ -706,6 +706,14 @@ async def test_dynamic_pg_proc_safe_functions_silent_and_fail_closed(
     )
     mixed_q = pg.select(Guest).where(pg.func("mixed_vol", Guest.peanut_points) > 0).tag("dyn.mixed")
 
+    # Measure baseline queries_executed / RTTs outside sql_coverage (direct & PgBouncer).
+    base_before = pg_db.stats()
+    base_rows = await pg_db.all(trgm_q)
+    base_after = pg_db.stats()
+    assert len(base_rows) == 1
+    base_rtt_delta = base_after.rtts_total - base_before.rtts_total
+    base_q_delta = base_after.queries_executed - base_before.queries_executed
+
     with sql_coverage() as cov:
         stats_before = pg_db.stats()
         async with pg_db.trace() as tr:
@@ -713,8 +721,8 @@ async def test_dynamic_pg_proc_safe_functions_silent_and_fail_closed(
         stats_after = pg_db.stats()
         assert len(matched) == 1
         assert tr.rtts == 1
-        assert stats_after.rtts_total - stats_before.rtts_total == 1
-        assert stats_after.queries_executed - stats_before.queries_executed == 1
+        assert stats_after.rtts_total - stats_before.rtts_total == base_rtt_delta == 1
+        assert stats_after.queries_executed - stats_before.queries_executed == base_q_delta
 
         async with pg_db.pipeline() as pipe:
             h_udf = pipe.add(udf_q)
@@ -724,6 +732,9 @@ async def test_dynamic_pg_proc_safe_functions_silent_and_fail_closed(
 
         streamed = [row async for batch in pg_db.stream(trgm_q) for row in batch]
         assert len(streamed) == 1
+        # Closing an unopened deferred stream cleans up cleanly without opening a cursor.
+        unopened = pg_db.stream(trgm_q)
+        await unopened.aclose()
 
     report = cov.report()
     assert report.probe_error_queries == ()
@@ -844,6 +855,61 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     )
     assert rls_report.coverage_pct == 100.0
     assert rls_report.total_branches == 2
+
+    with pytest.raises(ValueError, match="No RLS USING policies"):
+        await assert_rls_coverage(
+            pg_db, Document, role="unknown_role", policies=("workspace_restrictive",)
+        )
+
+    # 4. Branching Generated.expr on Step2.Room (heavy_duty := max_weight_kg >= 6000) + json error.
+    import _variants as variants_mod
+    from tests.test_support.dorm import Region, RoomCategoryType
+
+    await pg_db.create_all(Region, Dormitory, RoomCategoryType, variants_mod.Step2.Room)
+    d_gen = await pg_db.insert(
+        Dormitory(
+            code="D-GEN",
+            name="Gen Hall",
+            city="Lisbon",
+            country="PT",
+            timezone="Europe/Lisbon",
+            opened_on=date(2025, 1, 1),
+        )
+    )
+    await pg_db.insert(
+        variants_mod.Step2.Room(
+            dormitory_id=d_gen.dormitory_id,
+            number="G-LIGHT",
+            floor=1,
+            room_category_type_id=RoomCategory.BUNK,
+            max_weight_kg=2500,
+            max_guests=2,
+        )
+    )
+    await pg_db.insert(
+        variants_mod.Step2.Room(
+            dormitory_id=d_gen.dormitory_id,
+            number="G-HEAVY",
+            floor=2,
+            room_category_type_id=RoomCategory.BUNK,
+            max_weight_kg=7000,
+            max_guests=2,
+        )
+    )
+    with sql_coverage() as cov_gen:
+        gen_rows = await pg_db.all(pg.select(variants_mod.Step2.Room))
+        assert len(gen_rows) == 2
+        with pytest.raises(pg.PostgresError):
+            await pg_db.json(
+                pg.select(variants_mod.Step2.Room).where(
+                    (variants_mod.Step2.Room.max_weight_kg / pg.lit(0)) > 0
+                )
+            )
+    gen_entries = [
+        q for q in cov_gen.report().queries if (q.op_tag or "").startswith("schema_generated:")
+    ]
+    assert len(gen_entries) == 1
+    assert gen_entries[0].covered_count == gen_entries[0].total_count == 2
 
 
 async def test_greatest_least_and_strict_profile_live(dorm_db: TestDB) -> None:
@@ -1013,3 +1079,51 @@ async def test_saturation_skips_redundant_probes_unless_exact_counts(dorm_db: Te
     q_exact = next(item for item in rep_exact.queries if item.op_tag == "sat.q")
     assert q_exact.executions == 4
     assert q_exact.hit_counts == (4, 4)
+
+    # 3. PreparedQuery + STI rollup saturation paths (covers rollup_hashes and prepared tracking).
+    dorm = await dorm_db.insert(
+        Dormitory(
+            code="D-SAT",
+            name="Sat Hall",
+            city="Lisbon",
+            country="PT",
+            timezone="Europe/Lisbon",
+            opened_on=date(2025, 1, 1),
+        )
+    )
+    room = await dorm_db.insert(
+        Room(
+            dormitory_id=dorm.dormitory_id,
+            number="S-101",
+            floor=1,
+            room_category_type_id=RoomCategory.BUNK,
+            max_weight_kg=2500,
+            max_guests=2,
+        )
+    )
+    await dorm_db.insert(CleaningTask(room_id=room.room_id, summary="Clean", done=False))
+    await dorm_db.insert(CleaningTask(room_id=room.room_id, summary="Done", done=True))
+    await dorm_db.insert(MaintenanceTask(room_id=room.room_id, summary="Fix", done=False))
+    q_prep = pg.prepare(lambda pts: pg.select(Guest).where(Guest.peanut_points > pts).tag("sat.p"))
+    q_sti = pg.select(CleaningTask).where(CleaningTask.done.is_false()).tag("sat.sti")
+    with sql_coverage() as cov_more:
+        # First STI run with only done=False misses nothing; second hits saturated rollup_hashes.
+        await dorm_db.all(q_sti)
+        await dorm_db.all(q_sti)
+        # First prepared run saturates; second exercises saturated prepared exec tracking.
+        await dorm_db.all(q_prep.bind(50))
+        await dorm_db.all(q_prep.bind(50))
+    rep_more = cov_more.report()
+    by_tag_more = {item.op_tag: item for item in rep_more.queries}
+    assert by_tag_more["sat.sti"].executions == 2
+    assert by_tag_more["sat.p"].executions == 2
+    assert by_tag_more["table_filter:ops.task:sti_discriminator"].executions == 2
+
+    # exact_counts=True with STI query re-probes existing rollup_hashes without duplicating them.
+    with sql_coverage(exact_counts=True) as cov_sti_exact:
+        await dorm_db.all(q_sti)
+        await dorm_db.all(q_sti)
+    assert any(
+        item.op_tag == "table_filter:ops.task:sti_discriminator" and item.executions == 2
+        for item in cov_sti_exact.report().queries
+    )

@@ -34,8 +34,7 @@ def _table_callsite(table: type[Table]) -> tuple[SqlCallsite, ...]:
         _, line = inspect.getsourcelines(table)
     except OSError, TypeError:
         return ()
-    if src is None:
-        return ()
+    assert src is not None
     return (SqlCallsite(file=src, line=line, function=table.__name__, is_definition=True),)
 
 
