@@ -30,6 +30,7 @@ from pgdorm.query._by_name import (
     extract_excluded,
     is_col_omitted,
     merge_assignments,
+    reject_str_exclude,
     resolve_typed_insert,
     resolve_typed_insert_many,
     table_present_cols,
@@ -472,25 +473,24 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
             ),
         )
 
-    def when_matched_delete(self, where: BoolPredicate | None = None) -> Merge[TargetT, SourceT]:
-        cond = opt_bool_pred(where, context="Merge.when_matched_delete(where=...)")
+    def _add_simple_clause(
+        self, default: MergeClause, where: BoolPredicate | None, method: str
+    ) -> Merge[TargetT, SourceT]:
+        cond = opt_bool_pred(where, context=f"Merge.{method}(where=...)")
         clause = (
-            _MERGE_MATCHED_DELETE
+            default
             if cond is None
-            else MergeClause(kind="matched", action="delete", condition=cond)
+            else MergeClause(kind=default.kind, action=default.action, condition=cond)
         )
         return replace(self, _clauses=(*self._clauses, clause))
+
+    def when_matched_delete(self, where: BoolPredicate | None = None) -> Merge[TargetT, SourceT]:
+        return self._add_simple_clause(_MERGE_MATCHED_DELETE, where, "when_matched_delete")
 
     def when_matched_do_nothing(
         self, where: BoolPredicate | None = None
     ) -> Merge[TargetT, SourceT]:
-        cond = opt_bool_pred(where, context="Merge.when_matched_do_nothing(where=...)")
-        clause = (
-            _MERGE_MATCHED_DO_NOTHING
-            if cond is None
-            else MergeClause(kind="matched", action="do_nothing", condition=cond)
-        )
-        return replace(self, _clauses=(*self._clauses, clause))
+        return self._add_simple_clause(_MERGE_MATCHED_DO_NOTHING, where, "when_matched_do_nothing")
 
     def when_not_matched_insert(
         self,
@@ -513,24 +513,16 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
     def when_not_matched_do_nothing(
         self, where: BoolPredicate | None = None
     ) -> Merge[TargetT, SourceT]:
-        cond = opt_bool_pred(where, context="Merge.when_not_matched_do_nothing(where=...)")
-        clause = (
-            _MERGE_NOT_MATCHED_DO_NOTHING
-            if cond is None
-            else MergeClause(kind="not_matched", action="do_nothing", condition=cond)
+        return self._add_simple_clause(
+            _MERGE_NOT_MATCHED_DO_NOTHING, where, "when_not_matched_do_nothing"
         )
-        return replace(self, _clauses=(*self._clauses, clause))
 
     def when_not_matched_by_source_delete(
         self, where: BoolPredicate | None = None
     ) -> Merge[TargetT, SourceT]:
-        cond = opt_bool_pred(where, context="Merge.when_not_matched_by_source_delete(where=...)")
-        clause = (
-            _MERGE_NOT_MATCHED_BY_SOURCE_DELETE
-            if cond is None
-            else MergeClause(kind="not_matched_by_source", action="delete", condition=cond)
+        return self._add_simple_clause(
+            _MERGE_NOT_MATCHED_BY_SOURCE_DELETE, where, "when_not_matched_by_source_delete"
         )
-        return replace(self, _clauses=(*self._clauses, clause))
 
     def when_not_matched_by_source_update(
         self,
@@ -580,15 +572,11 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
     def when_not_matched_by_source_do_nothing(
         self, where: BoolPredicate | None = None
     ) -> Merge[TargetT, SourceT]:
-        cond = opt_bool_pred(
-            where, context="Merge.when_not_matched_by_source_do_nothing(where=...)"
+        return self._add_simple_clause(
+            _MERGE_NOT_MATCHED_BY_SOURCE_DO_NOTHING,
+            where,
+            "when_not_matched_by_source_do_nothing",
         )
-        clause = (
-            _MERGE_NOT_MATCHED_BY_SOURCE_DO_NOTHING
-            if cond is None
-            else MergeClause(kind="not_matched_by_source", action="do_nothing", condition=cond)
-        )
-        return replace(self, _clauses=(*self._clauses, clause))
 
 
 def merge[T: Table](target: type[T]) -> Merge[T, Table]:
@@ -682,16 +670,15 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
             raise QueryBuildError("Cannot combine Insert.values(...) with Insert.from_select(...)")
         cols = resolve_insert_select_columns(self._table, columns)
         refined = _refine_on_conflict(self._table, self._on_conflict, frozenset(cols))
-        return InsertFromSelect(
-            _table=self._table,
-            _source=query,
-            _columns=cols,
-            _on_conflict=refined,
-            _returning=self._returning,
-            _hydrate_table=self._hydrate_table,
-            _tag=self._tag,
-            _timeout_ms=self._timeout_ms,
-            _allow_unprobeable_reason=self._allow_unprobeable_reason,
+        return self._copy_tags(
+            InsertFromSelect(
+                _table=self._table,
+                _source=query,
+                _columns=cols,
+                _on_conflict=refined,
+                _returning=self._returning,
+                _hydrate_table=self._hydrate_table,
+            )
         )
 
 
@@ -796,8 +783,7 @@ def _build_insert_many[T: Table](
 ) -> InsertMany[T]:
     ensure_writable(table, "INSERT into")
     if by_name:
-        if isinstance(exclude, str):
-            raise QueryBuildError("insert_many(exclude=...) expects a sequence, not a bare str")
+        reject_str_exclude(exclude, "insert_many")
         rows = tuple(instances)
         plan = build_insert_many_plan(table, rows, exclude=exclude) if rows else None
         return InsertMany(_table=table, _by_name_plan=plan)

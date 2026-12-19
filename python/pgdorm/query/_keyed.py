@@ -2,13 +2,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from pgdorm._pgdorm import RustCompiledQuery
-from pgdorm.enums import OnCommit, PoolMode, _require_enum
+from pgdorm.enums import PoolMode
 from pgdorm.model import QueryBuildError, Table
 from pgdorm.query._compose import SetOpBase, WithQuery, WriteWithQuery
 from pgdorm.query._dml import Delete, Insert, InsertFromSelect, InsertMany, Merge, Update, delete
 from pgdorm.query._dml import insert as build_insert
 from pgdorm.query._select import Select
-from pgdorm.query._select_cols import Executable, Returning
+from pgdorm.query._select_cols import Executable, Returning, validate_temp_table_for_pool_mode
 
 type KeyedSeed = Select[object] | SetOpBase | WithQuery[object] | Executable[object]
 type KeyedStepResult = Executable[object] | Sequence[Executable[object]]
@@ -31,19 +31,9 @@ def target_table_of(stmt: Executable[object]) -> type[Table] | None:
 
 def validate_keyed_state_table(table: type[Table], pool_mode: PoolMode) -> None:
     """Validate that `table` is a keyed `pg_temp` table safe for `pool_mode`."""
-    _require_enum(pool_mode, PoolMode, param="pool_mode")
     if not (isinstance(table, type) and issubclass(table, Table)) or table.__pg_abstract__:
         raise QueryBuildError("iterate_keyed() requires a concrete pg.Table subclass")
-    if table.__pg_temp_mode__ is None:
-        raise QueryBuildError(
-            f"{table.__name__} must be declared with `temp=True` to use iterate_keyed()"
-        )
-    if pool_mode is PoolMode.TRANSACTION and table.__pg_temp_mode__ is OnCommit.DELETE_ROWS:
-        raise QueryBuildError(
-            f"{table.__name__} uses `on_commit=OnCommit.DELETE_ROWS`, which is incompatible with "
-            "pool_mode=PoolMode.TRANSACTION (PgBouncer can swap backend connections between "
-            "transactions). Declare the state table with `on_commit=OnCommit.DROP` instead."
-        )
+    validate_temp_table_for_pool_mode(table, pool_mode, context="iterate_keyed()", kind="state")
     if not any(c.primary_key for c in table.__pg_columns__.values()):
         raise QueryBuildError(
             f"{table.__name__} must declare at least one `pg.pk()` column for iterate_keyed() "

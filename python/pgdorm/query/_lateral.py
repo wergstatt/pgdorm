@@ -258,23 +258,6 @@ def build_table_join(
     )
 
 
-def build_table_joins(
-    source: FromSource,
-    joins: tuple[JoinSpec, ...],
-    target: AnyTable,
-    *,
-    kind: JoinKind,
-    via: ColBase | tuple[ColBase, ...] | None,
-    on: BoolPredicate | None,
-    require_using: bool,
-) -> tuple[JoinSpec, ...]:
-    return (
-        build_table_join(
-            source, joins, target, kind=kind, via=via, on=on, require_using=require_using
-        ),
-    )
-
-
 def _existing_table_qualifiers(source: FromSource, joins: tuple[JoinSpec, ...]) -> set[str]:
     quals: set[str] = set()
     for t in (source, *(j.target for j in joins)):

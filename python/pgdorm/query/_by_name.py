@@ -18,28 +18,10 @@ from pgdorm.model import (
     fixed_variant,
 )
 from pgdorm.query._funcs import excluded
-from pgdorm.query._select_cols import CurrvalRef, UpdateValue
+from pgdorm.query._select_cols import CurrvalRef, UpdateValue, pg_type_family
 
 type InsertOverrideValue = PgValue | ExprBase | CurrvalRef | ParamRefBase | UnsetType
 type _ActiveInsertOverride = PgValue | ExprBase | CurrvalRef | ParamRefBase
-
-
-_PG_TYPE_FAMILY: frozendict[str, str] = frozendict(
-    {
-        alias: fam
-        for fam, names in (
-            ("string", "text|varchar|character varying|char|character|bpchar"),
-            ("int", "int2|smallint|int4|int|integer|int8|bigint"),
-            ("number", "float4|real|float8|double precision|numeric|decimal"),
-            (
-                "timestamp",
-                "timestamp|timestamptz|timestamp without time zone|timestamp with time zone",
-            ),
-            ("bool", "bool|boolean"),
-        )
-        for alias in names.split("|")
-    }
-)
 
 
 def is_col_omitted(inst: Table, col_idx: int, c: ColBase, val: PgValue) -> bool:
@@ -50,21 +32,15 @@ def is_col_omitted(inst: Table, col_idx: int, c: ColBase, val: PgValue) -> bool:
     )
 
 
-def pg_type_family(pg_type: str) -> str:
-    norm = pg_type.strip().lower()
-    if norm.startswith("custom:"):
-        return norm
-    if norm.endswith("[]"):
-        return f"{pg_type_family(norm[:-2])}[]"
-    base = norm.split("(", 1)[0].strip()
-    return _PG_TYPE_FAMILY.get(base, base)
+def reject_str_exclude(exclude: Sequence[ColBase | str], context: str) -> None:
+    if isinstance(exclude, str):
+        raise QueryBuildError(f"{context}(exclude=...) expects a sequence, not a bare str")
 
 
 def extract_excluded(
     exclude: Sequence[ColBase | str], valid_names: Collection[str], context: str
 ) -> set[str]:
-    if isinstance(exclude, str):
-        raise QueryBuildError(f"{context}(exclude=...) expects a sequence, not a bare str")
+    reject_str_exclude(exclude, context)
     excl = {item.name if isinstance(item, ColBase) else item for item in exclude}
     if unknown := sorted(excl - set(valid_names)):
         raise QueryBuildError(f"Unknown exclude column(s) in {context}: {unknown}")

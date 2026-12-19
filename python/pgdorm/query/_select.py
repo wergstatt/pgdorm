@@ -42,7 +42,7 @@ from pgdorm.query._lateral import (
     build_lateral_join,
     build_selected_exprs,
     build_semi_join,
-    build_table_joins,
+    build_table_join,
 )
 from pgdorm.query._seek import SeekCursorVal, build_seek_predicate
 from pgdorm.query._select_cols import (
@@ -95,7 +95,7 @@ class SelectClausesMixin(JoinSugarMixin):
             pred = OnExprJoin(expr=on_expr) if on_expr is not None else CrossJoin()
             spec = JoinSpec(kind=kind, target=target, predicate=pred)
             return replace(self, _joins=(*self._joins, spec))
-        specs = build_table_joins(
+        spec = build_table_join(
             self._source,
             self._joins,
             target,
@@ -104,7 +104,7 @@ class SelectClausesMixin(JoinSugarMixin):
             on=on,
             require_using=require_using,
         )
-        return replace(self, _joins=(*self._joins, *specs))
+        return replace(self, _joins=(*self._joins, spec))
 
     def left_join(
         self,
@@ -271,23 +271,40 @@ class SelectClausesMixin(JoinSugarMixin):
         return self.where(pred)
 
 
-def _tables_by_qualifier(source: TableSource, joins: tuple[JoinSpec, ...]) -> dict[str, AnyTable]:
-    by_qual: dict[str, AnyTable] = {source.table.__pg_table__: source.table}
-    if source.alias is not None:
-        by_qual[source.alias] = source.table
+def select_tables_map(
+    source: object, joins: Sequence[JoinSpec], tbl: AnyTable | None
+) -> dict[str, AnyTable]:
+    by_tbl: dict[str, AnyTable] = {}
+    if tbl is not None:
+        by_tbl[tbl.__pg_table__] = tbl
+        if isinstance(source, TableSource) and source.alias is not None:
+            by_tbl[source.alias] = tbl
     for j in joins:
         if isinstance(j.target, TableSource):
-            by_qual[j.target.table.__pg_table__] = j.target.table
-            if j.target.alias is not None:
-                by_qual[j.target.alias] = j.target.table
-    return by_qual
+            by_tbl[j.target.alias or j.target.table.__pg_table__] = j.target.table
+            by_tbl[j.target.table.__pg_table__] = j.target.table
+    return by_tbl
 
 
-def _lookup_col(
-    by_qual: dict[str, AnyTable], default_tbl: AnyTable, qual: str | None, cname: str
+def resolve_expr_col_ref(
+    by_tbl: dict[str, AnyTable], tbl: AnyTable | None, ref: tuple[str | None, str] | None
 ) -> ColBase | None:
-    tbl = by_qual.get(qual, default_tbl) if qual is not None else default_tbl
-    return tbl.__pg_columns__.get(cname)
+    if ref is None:
+        return None
+    ref_tbl = by_tbl.get(ref[0]) if ref[0] is not None else tbl
+    return ref_tbl.__pg_columns__.get(ref[1]) if ref_tbl is not None else None
+
+
+def exprs_projected_col_pairs(
+    source: object, joins: Sequence[JoinSpec], tbl: AnyTable | None, proj: SelectedExprs
+) -> list[tuple[str | None, ColBase | None]]:
+    by_tbl = select_tables_map(source, joins, tbl)
+    return [
+        (cname, col_desc or resolve_expr_col_ref(by_tbl, tbl, col_ref))
+        for (cname, _), col_desc, col_ref in zip(
+            proj.meta, proj.col_descs, proj.col_refs, strict=True
+        )
+    ]
 
 
 def _extract_projected_items(
@@ -298,17 +315,7 @@ def _extract_projected_items(
             (cname, col)
             for (_, cname), col in zip(projection.cols, projection.col_descs, strict=True)
         ]
-    by_qual = _tables_by_qualifier(source, joins)
-    return [
-        (
-            cname,
-            col_desc
-            or (_lookup_col(by_qual, source.table, ref[0], ref[1]) if ref is not None else None),
-        )
-        for (cname, _), col_desc, ref in zip(
-            projection.meta, projection.col_descs, projection.col_refs, strict=True
-        )
-    ]
+    return exprs_projected_col_pairs(source, joins, source.table, projection)
 
 
 def _append_include_projection(

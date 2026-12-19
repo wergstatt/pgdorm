@@ -161,11 +161,7 @@ class SelectCompileSpec:
     for_lock: RowLockSpec | None = None
     is_cte_ref: bool = False
     unnest_from: UnnestCompileSpec | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _SelectFromFuncCompileSpec(SelectCompileSpec):
-    from_func: tuple[RustExpr, str]
+    from_func: tuple[RustExpr, str] | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

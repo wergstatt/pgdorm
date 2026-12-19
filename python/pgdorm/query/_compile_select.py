@@ -24,7 +24,6 @@ from pgdorm.query._compile_specs import (
     JoinOnPairSpec,
     SelectCompileSpec,
     UnnestCompileSpec,
-    _SelectFromFuncCompileSpec,
 )
 from pgdorm.query._include import build_include_row_expr
 from pgdorm.query._joins import (
@@ -106,7 +105,7 @@ def _resolve_partition_bounds(
     return for_values, default
 
 
-def _resolve_partition_target(
+def resolve_partition_target(
     partition: type[Table] | str, default_schema: str | None
 ) -> tuple[str | None, str]:
     if isinstance(partition, str):
@@ -153,7 +152,7 @@ def compile_attach_partition(
         parent, bounds=bounds, for_values=for_values, default=default, op_name="attach_partition"
     )
     parent_schema = parent.__pg_schema__ or search_path
-    part_schema, part_name = _resolve_partition_target(partition, parent_schema)
+    part_schema, part_name = resolve_partition_target(partition, parent_schema)
     return RustCompiledDdl.attach_partition(
         AttachPartitionDdlSpec(
             schema=parent_schema,
@@ -175,7 +174,7 @@ def compile_detach_partition(
     search_path: str | None = None,
 ) -> RustCompiledDdl:
     parent_schema = parent.__pg_schema__ or search_path
-    part_schema, part_name = _resolve_partition_target(partition, parent_schema)
+    part_schema, part_name = resolve_partition_target(partition, parent_schema)
     return RustCompiledDdl.detach_partition(
         DetachPartitionDdlSpec(
             schema=parent_schema,
@@ -568,27 +567,6 @@ def _build_select_spec[RetT](
         stmt._having._rust_for_search_path(search_path) if stmt._having is not None else None
     )
     distinct_list = list(stmt._distinct) if stmt._distinct is not None else None
-    if src.from_func is not None:
-        return _SelectFromFuncCompileSpec(
-            schema=src.schema,
-            table=src.table_name,
-            columns=cols,
-            joins=joins_spec,
-            filter=filter_rust,
-            order_by=stmt._order_by or None,
-            limit=stmt._limit,
-            offset=stmt._offset,
-            tag=stmt._tag,
-            table_alias=src.table_alias,
-            select_exprs=select_exprs,
-            group_by=stmt._group_by or None,
-            having=having_rust,
-            for_lock=stmt._for_lock,
-            is_cte_ref=False,
-            unnest_from=None,
-            distinct=distinct_list,
-            from_func=src.from_func,
-        )
     return SelectCompileSpec(
         schema=src.schema,
         table=src.table_name,
@@ -604,9 +582,10 @@ def _build_select_spec[RetT](
         group_by=stmt._group_by or None,
         having=having_rust,
         for_lock=stmt._for_lock,
-        is_cte_ref=isinstance(stmt._source, CteSource),
+        is_cte_ref=isinstance(stmt._source, CteSource) and src.from_func is None,
         unnest_from=src.unnest_from,
         distinct=distinct_list,
+        from_func=src.from_func,
     )
 
 

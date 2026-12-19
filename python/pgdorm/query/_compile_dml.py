@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
 from pgdorm.model import (
+    AnyTable,
     ColBase,
     Expr,
     ExprBase,
@@ -29,6 +30,7 @@ from pgdorm.query._compile_select import (
     resolve_schema,
 )
 from pgdorm.query._compile_specs import (
+    FromTableCompileSpec,
     InsertCompileSpec,
     InsertManyCompileSpec,
     InsertValueSpec,
@@ -53,6 +55,7 @@ from pgdorm.query._dml import (
     touched_stamp_columns,
 )
 from pgdorm.query._insert_select import OnConflictSpec
+from pgdorm.query._joins import CteTarget
 from pgdorm.query._lateral import encode_from_tables
 from pgdorm.query._select_cols import CurrvalRef, ReturningRefBase, UnsafeDmlError, UpdateValue
 
@@ -274,36 +277,50 @@ def _require_dml_filter(
         )
 
 
+def _prepare_filtered_dml[T: Table](
+    op: str,
+    tbl: type[Table],
+    stmt: Update[T] | Delete[T],
+    sources: tuple[AnyTable | CteTarget, ...],
+    *,
+    search_path: str | None,
+) -> tuple[
+    RustExpr | None,
+    list[FromTableCompileSpec] | None,
+    tuple[ReturningRefBase, ...] | None,
+]:
+    _require_dml_filter(op, tbl, stmt._filter, stmt._allow_full_table_reason)
+    use_user_filters = stmt._unfiltered_reason is None
+    eff_filter = and_filter(
+        relation_filter(tbl, include_user_filters=use_user_filters), stmt._filter
+    )
+    eff_filter = _apply_source_filters(sources, eff_filter, include_user_filters=use_user_filters)
+    returning = (
+        _qualify_returning(tbl, stmt._returning) if sources and stmt._returning else stmt._returning
+    )
+    return (
+        eff_filter._rust_for_search_path(search_path) if eff_filter is not None else None,
+        encode_from_tables(sources, resolve_schema_fn=lambda s: resolve_schema(s, search_path)),
+        returning or None,
+    )
+
+
 def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> RustCompiledQuery:
     tbl = stmt._table
     if not stmt._sets:
         raise QueryBuildError("Update statement requires at least one .set(...) field")
-    _require_dml_filter("UPDATE", tbl, stmt._filter, stmt._allow_full_table_reason)
-    use_user_filters = stmt._unfiltered_reason is None
     sets = _encode_set_pairs(tbl, stmt._sets, search_path=search_path)
-    eff_filter = and_filter(
-        relation_filter(tbl, include_user_filters=use_user_filters), stmt._filter
-    )
-    eff_filter = _apply_source_filters(
-        stmt._from_tables, eff_filter, include_user_filters=use_user_filters
-    )
-    returning = (
-        _qualify_returning(tbl, stmt._returning)
-        if stmt._from_tables and stmt._returning
-        else stmt._returning
+    flt, from_tables, returning = _prepare_filtered_dml(
+        "UPDATE", tbl, stmt, stmt._from_tables, search_path=search_path
     )
     return RustCompiledQuery.compile_update(
         UpdateCompileSpec(
             schema=resolve_schema(tbl, search_path),
             table=tbl.__pg_table__,
             sets=sets,
-            from_tables=encode_from_tables(
-                stmt._from_tables, resolve_schema_fn=lambda s: resolve_schema(s, search_path)
-            ),
-            filter=eff_filter._rust_for_search_path(search_path)
-            if eff_filter is not None
-            else None,
-            returning=returning or None,
+            from_tables=from_tables,
+            filter=flt,
+            returning=returning,
             tag=stmt._tag,
             origin=getattr(stmt, "_origin", None),
         )
@@ -312,28 +329,16 @@ def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> Rus
 
 def compile_delete[T: Table](stmt: Delete[T], *, search_path: str | None) -> RustCompiledQuery:
     tbl = stmt._table
-    _require_dml_filter("DELETE", tbl, stmt._filter, stmt._allow_full_table_reason)
-    use_user_filters = stmt._unfiltered_reason is None
-    eff_filter = and_filter(
-        relation_filter(tbl, include_user_filters=use_user_filters), stmt._filter
-    )
-    eff_filter = _apply_source_filters(
-        stmt._using_tables, eff_filter, include_user_filters=use_user_filters
-    )
-    returning = (
-        _qualify_returning(tbl, stmt._returning)
-        if stmt._using_tables and stmt._returning
-        else stmt._returning
+    flt, using_tables, returning = _prepare_filtered_dml(
+        "DELETE", tbl, stmt, stmt._using_tables, search_path=search_path
     )
     return RustCompiledQuery.compile_delete(
         resolve_schema(tbl, search_path),
         tbl.__pg_table__,
-        eff_filter._rust_for_search_path(search_path) if eff_filter is not None else None,
-        returning or None,
+        flt,
+        returning,
         stmt._tag,
-        using_tables=encode_from_tables(
-            stmt._using_tables, resolve_schema_fn=lambda s: resolve_schema(s, search_path)
-        ),
+        using_tables=using_tables,
     )
 
 
