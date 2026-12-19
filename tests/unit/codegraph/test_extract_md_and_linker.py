@@ -1,17 +1,19 @@
 """Unit tests for Markdown doc extraction, doc anchors, and repository/FFI linking."""
 
+import importlib
 from pathlib import Path
+from typing import Any
 
-from pgdorm.codegraph._extract import (
-    EdgeKind,
-    LanguageKind,
-    NodeKind,
-    ProvenanceKind,
-    discover_source_files,
-    extract_markdown_file,
-    extract_repository,
-)
-from pgdorm.codegraph._extract._md_extract import slugify_heading
+_ext: Any = importlib.import_module("pgdorm.codegraph._extract")
+_md: Any = importlib.import_module("pgdorm.codegraph._extract._md_extract")
+EdgeKind = _ext.EdgeKind
+LanguageKind = _ext.LanguageKind
+NodeKind = _ext.NodeKind
+ProvenanceKind = _ext.ProvenanceKind
+discover_source_files = _ext.discover_source_files
+extract_markdown_file = _ext.extract_markdown_file
+extract_repository = _ext.extract_repository
+slugify_heading = _md.slugify_heading
 
 
 def test_extract_markdown_sections_markers_and_refs() -> None:

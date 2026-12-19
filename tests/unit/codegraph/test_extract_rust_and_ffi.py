@@ -1,8 +1,16 @@
 """Unit tests for Rust lexer/extractor (`_rs_lex.py`, `_rs_extract.py`)."""
 
-from pgdorm.codegraph._extract import EdgeKind, NodeKind, extract_rust_file
-from pgdorm.codegraph._extract._rs_extract import extract_rust_details
-from pgdorm.codegraph._extract._rs_lex import strip_rust_comments_and_strings
+import importlib
+from typing import Any
+
+_ext: Any = importlib.import_module("pgdorm.codegraph._extract")
+_rs: Any = importlib.import_module("pgdorm.codegraph._extract._rs_extract")
+_rs_lex: Any = importlib.import_module("pgdorm.codegraph._extract._rs_lex")
+EdgeKind = _ext.EdgeKind
+NodeKind = _ext.NodeKind
+extract_rust_file = _ext.extract_rust_file
+extract_rust_details = _rs.extract_rust_details
+strip_rust_comments_and_strings = _rs_lex.strip_rust_comments_and_strings
 
 
 def test_strip_rust_comments_and_strings_edge_cases() -> None:

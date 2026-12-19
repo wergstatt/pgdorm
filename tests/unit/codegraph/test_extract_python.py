@@ -1,19 +1,20 @@
 """Unit tests for the Python 3.15 AST extractor (`_extract/_py_extract.py`)."""
 
+import importlib
 from pathlib import Path
+from typing import Any
 
-from pgdorm.codegraph._extract import (
-    EdgeKind,
-    LanguageKind,
-    NodeKind,
-    extract_python_file,
-)
-from pgdorm.codegraph._extract._py_extract import (
-    detect_python_roots,
-    extract_python_details,
-    module_name_for_path,
-)
-from pgdorm.codegraph._extract._types import detect_language
+_ext: Any = importlib.import_module("pgdorm.codegraph._extract")
+_py: Any = importlib.import_module("pgdorm.codegraph._extract._py_extract")
+_types: Any = importlib.import_module("pgdorm.codegraph._extract._types")
+EdgeKind = _ext.EdgeKind
+LanguageKind = _ext.LanguageKind
+NodeKind = _ext.NodeKind
+extract_python_file = _ext.extract_python_file
+detect_python_roots = _py.detect_python_roots
+extract_python_details = _py.extract_python_details
+module_name_for_path = _py.module_name_for_path
+detect_language = _types.detect_language
 
 
 def test_detect_language_and_python_roots(tmp_path: Path) -> None:
