@@ -50,7 +50,7 @@
         <a class="dorm-edge__card dorm-edge__card--wire" href="{{ 'story/10_pipelining_prepared_stream/' | url }}">
           <span class="dorm-edge__kicker">Compiled Wire Engine</span>
           <strong>1-RTT Rust Binary Wire</strong>
-          <span class="dorm-edge__desc">Fuse <code>BEGIN</code>, <code>pg_temp</code> staging, queries, and <code>COMMIT</code> into single-<code>Sync</code> pipelines with constant <code>= ANY($1)</code> / <code>UNNEST</code> shapes, PgBouncer transaction-pooling hygiene, and CI RTT budgets.</span>
+          <span class="dorm-edge__desc">Fuse <code>BEGIN</code>, coalesced <code>set_config</code> RLS, <code>pg_temp</code> staging, CTE backfills, and <code>COMMIT</code> into single-<code>Sync</code> pipelines with constant <code>= ANY($1)</code> / <code>UNNEST</code> shapes, PgBouncer transaction-pooling hygiene, and CI RTT budgets.</span>
           <span class="dorm-edge__chips"><code>tx.pipeline(commit=True)</code><code>tr.rtts == 1</code></span>
         </a>
         <a class="dorm-edge__card dorm-edge__card--guard" href="{{ 'guide/house-rules-and-errors/' | url }}">
@@ -62,8 +62,8 @@
         <a class="dorm-edge__card dorm-edge__card--ops" href="{{ 'migrations/' | url }}">
           <span class="dorm-edge__kicker">Production Operations</span>
           <strong>Lock-Safe Online Migrations</strong>
-          <span class="dorm-edge__desc">Plan lock-safe <code>CONCURRENTLY</code> + <code>NOT VALID</code> DDL and chunked backfills with live <code>pg_catalog</code> drift detection and deterministic MD5-UUID checksums.</span>
-          <span class="dorm-edge__chips"><code>pgdorm plan</code><code>pgdorm drift</code></span>
+          <span class="dorm-edge__desc">Plan <code>CONCURRENTLY</code> + <code>NOT VALID</code> DDL, covering <code>INCLUDE</code> indexes, ICU collations, 1-RTT CTE backfills, and PG 19 <code>REPACK (CONCURRENTLY)</code> with live <code>pg_catalog</code> drift detection and deterministic MD5-UUID checksums.</span>
+          <span class="dorm-edge__chips"><code>pgdorm plan</code><code>REPACK (CONCURRENTLY)</code></span>
         </a>
       </div>
     </section>

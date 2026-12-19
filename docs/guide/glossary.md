@@ -4,11 +4,17 @@ Every PostgreSQL and `pgdorm` term used across **The Elephant Dormitory**, group
 
 ## Schema & Modeling
 
+Covering Index (`INCLUDE`)
+: A B-tree (or unique) index that stores extra non-key payload columns (`pg.Index(..., include=(...))`) so PostgreSQL satisfies lookups with index-only scans without bloating the sort key. Fully introspected by `pgdorm.migrate`. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+
 <span id="cti"></span>CTI (Class-Table Inheritance)
 : Explicit subtype modeling where shared attributes live on a base table and subtype-specific columns live on separate tables linked by composite foreign keys (preserving `NOT NULL` invariants without sparse wide rows). `pgdorm` composes CTI hierarchies through typed joins and 1-RTT nested DTO hydration. See [Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md).
 
 <span id="gist"></span>Exclusion constraint / `WITHOUT OVERLAPS` (GiST)
 : A native PostgreSQL temporal constraint (`UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (scalar key columns use the `btree_gist` extension, which pgdorm installs for you) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
+
+ICU Collation (`pg.Collate` / `CreateCollation`)
+: Locale-aware sorting and comparison rules managed natively in PostgreSQL (`provider="icu"`, such as natural numeric ordering `und-u-kn-true` so `"Room 2"` sorts before `"Room 10"`). Declared on columns via `Annotated[str, pg.Collate("schema.name")]` and introspected in zero extra RTTs. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
 
 Logical Foreign Key (`pg.logical_fk`)
 : A declarative join relationship linking a managed table to a `read_only=True` external stub without emitting cross-schema `FOREIGN KEY` DDL. Preserves join typing, auto-resolution, and join linting while keeping external tables unmanaged. See [Schema Guardrails](../story/field_notes_schema_guardrails.md).
@@ -103,11 +109,17 @@ Server JSON Aggregation (`pool.json(..., mode="server")`)
 Migration Adoption (`pgdorm adopt`)
 : Non-destructive onboarding workflow that introspects an existing live database, baselines its current schema into the `_pgdorm` migration ledger without rewriting existing tables, and verifies drift against typed models. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
 
+Online Maintenance (`ReindexIndex` & PostgreSQL 19 `RepackTable`)
+: Lock-safe index rebuilds (`REINDEX INDEX CONCURRENTLY`) and PostgreSQL 19+ online heap repacking (`REPACK (CONCURRENTLY)`) modeled as typed non-transactional migration ops. `RepackTable` is capability-gated before hitting the wire on PostgreSQL 18. See [Online DDL & Hazards](../migrations/02_online_ddl_and_hazards.md).
+
 Online migration
 : Schema evolution broken into lock-friendly steps (`CREATE INDEX CONCURRENTLY`, `ADD CONSTRAINT ... NOT VALID`, `VALIDATE CONSTRAINT`) guarded by `lock_timeout` / `statement_timeout` so production reads and writes stay unblocked. Provided by `pgdorm.migrate`. See [Chapter 19](../story/19_online_migrations.md).
 
 SQL AST Branch Coverage (`sql_coverage` / `--pgdorm-sql-cov`)
 : Proof-grade branch coverage measured directly on compiled PostgreSQL AST predicates (`WHERE`, `CASE`, `ON CONFLICT`, `CHECK`, `RLS`, and `Exclude` constraints) via companion probe queries and combined across unit, docs, integration, and PgBouncer runs. See [SQL Branch Coverage](sql-branch-coverage.md).
+
+Temp-Only `pg.truncate()`
+: Typed `TRUNCATE` helper strictly restricted to `temp=True` (`pg_temp`) tables, refusing permanent tables at compile time with `QueryBuildError` so ephemeral staging and iterative graph buffers can be reset cleanly with minimal overhead. See [Graph Topology & Paths](../cookbook/graph-topology-and-paths.md).
 
 <!-- dorm:nav -->
 ---

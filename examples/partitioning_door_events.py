@@ -23,37 +23,40 @@ SCHEMA = "ex_partitioning_door_events"
 async def setup_partitions_and_events(
     pool: pg.Pool, dormitory_id: int, room_ids: list[int]
 ) -> None:
-    await pool.create_partition(
+    await pool.create_partitions(
         DoorEvent,
-        name="door_event_2026_05",
-        bounds=pg.PartitionBounds.range(
-            datetime(2026, 5, 1, tzinfo=UTC),
-            datetime(2026, 6, 1, tzinfo=UTC),
-        ),
+        [
+            (
+                "door_event_2026_05",
+                pg.PartitionBounds.range(
+                    datetime(2026, 5, 1, tzinfo=UTC),
+                    datetime(2026, 6, 1, tzinfo=UTC),
+                ),
+            ),
+            (
+                "door_event_2026_06",
+                pg.PartitionBounds.range(
+                    datetime(2026, 6, 1, tzinfo=UTC),
+                    datetime(2026, 7, 1, tzinfo=UTC),
+                ),
+            ),
+            ("door_event_default", pg.PartitionBounds.default()),
+        ],
         if_not_exists=True,
     )
-    # Re-running with if_not_exists=True (the default) is a safe idempotent no-op.
-    await pool.create_partition(
+    # Re-running with if_not_exists=True is a safe idempotent no-op in 1 RTT.
+    await pool.create_partitions(
         DoorEvent,
-        name="door_event_2026_05",
-        bounds=pg.PartitionBounds.range(
-            datetime(2026, 5, 1, tzinfo=UTC),
-            datetime(2026, 6, 1, tzinfo=UTC),
-        ),
+        [
+            (
+                "door_event_2026_05",
+                pg.PartitionBounds.range(
+                    datetime(2026, 5, 1, tzinfo=UTC),
+                    datetime(2026, 6, 1, tzinfo=UTC),
+                ),
+            ),
+        ],
         if_not_exists=True,
-    )
-    await pool.create_partition(
-        DoorEvent,
-        name="door_event_2026_06",
-        bounds=pg.PartitionBounds.range(
-            datetime(2026, 6, 1, tzinfo=UTC),
-            datetime(2026, 7, 1, tzinfo=UTC),
-        ),
-    )
-    await pool.create_partition(
-        DoorEvent,
-        name="door_event_default",
-        bounds=pg.PartitionBounds.default(),
     )
 
     # PostgreSQL routes each row transparently to May, June, or the default partition.
@@ -138,18 +141,20 @@ async def night_auditor_reads_the_catch_all(pool: pg.Pool) -> None:
 async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
     # Alerts are LIST-partitioned by wing; keycards are HASH-partitioned by guest to spread
     # busy guests. Both share the abstract `SecurityDeskLog` columns (logged_by, shift_code).
-    await pool.create_partition(
-        SecurityAlert, name="security_alert_east", bounds=pg.PartitionBounds.list("east")
+    await pool.create_partitions(
+        SecurityAlert,
+        [
+            ("security_alert_east", pg.PartitionBounds.list("east")),
+            ("security_alert_other", pg.PartitionBounds.default()),
+        ],
     )
-    await pool.create_partition(
-        SecurityAlert, name="security_alert_other", bounds=pg.PartitionBounds.default()
+    await pool.create_partitions(
+        KeycardIssue,
+        [
+            (f"keycard_issue_{remainder}", pg.PartitionBounds.hash(modulus=2, remainder=remainder))
+            for remainder in (0, 1)
+        ],
     )
-    for remainder in (0, 1):
-        await pool.create_partition(
-            KeycardIssue,
-            name=f"keycard_issue_{remainder}",
-            bounds=pg.PartitionBounds.hash(modulus=2, remainder=remainder),
-        )
     await pool.execute(
         pg.insert_many(
             SecurityAlert,

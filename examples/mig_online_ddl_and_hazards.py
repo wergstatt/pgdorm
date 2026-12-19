@@ -183,6 +183,50 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
     print(f"preserved row: number={row.number} heavy_duty={row.heavy_duty}")
     # => preserved row: number=101 heavy_duty=True
 
+    # Promote a prebuilt UNIQUE covering index, REINDEX CONCURRENTLY, and PG 19 REPACK.
+    await pgm.apply_ddl(
+        pool,
+        pgm.CreateIndex(
+            table="ops.room",
+            index=pgm.IndexSnapshot(
+                name="uix_room_code_inc",
+                columns=("dormitory_id", "number"),
+                unique=True,
+                include=("floor",),
+            ),
+        ),
+        pgm.AddUnique(
+            table="ops.room",
+            unique=pgm.UniqueSnapshot(
+                name="uq_room_promoted",
+                columns=("dormitory_id", "number"),
+            ),
+            using_index="uix_room_code_inc",
+        ),
+        pgm.ReindexIndex(name="uq_room_promoted", concurrently=True, schema="ops"),
+        schema="ops",
+        online=True,
+    )
+    if pool.server_version_num >= 190_000:
+        await pgm.apply_ddl(
+            pool,
+            pgm.RepackTable(table="ops.room", concurrently=True, analyze=True),
+            schema="ops",
+            online=True,
+        )
+    await pgm.apply_ddl(
+        pool,
+        pgm.DropConstraint(
+            table="ops.room",
+            name="uq_room_promoted",
+            constraint_kind=pgm.enums.ConstraintKind.UNIQUE,
+        ),
+        schema="ops",
+        online=True,
+    )
+    print(f"online maintenance complete (repack_supported={pool.server_version_num >= 190_000})")
+    # => online maintenance complete (repack_supported=True)
+
 
 async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     # Volatile defaults (uuidv7) and STORED generated columns force a full table rewrite.

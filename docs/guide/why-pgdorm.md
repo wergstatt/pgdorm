@@ -4,13 +4,13 @@
 
 ## 1. One database, on purpose
 
-`pgdorm` targets modern PostgreSQL only ([requirements](first-shift.md#requirements)). That buys modern features on day one with zero dialect translation overhead: `WITHOUT OVERLAPS` temporal constraints, `MERGE … RETURNING OLD/NEW`, `uuidv7()`, virtual generated columns, `NULLS NOT DISTINCT`, and `UNNEST WITH ORDINALITY`. It also costs portability: if you need SQLite or MySQL, stop here.
+`pgdorm` targets modern PostgreSQL only ([requirements](first-shift.md#requirements)). That buys modern features on day one with zero dialect translation overhead: `WITHOUT OVERLAPS` temporal constraints, `MERGE … RETURNING OLD/NEW`, `uuidv7()`, virtual generated columns, `NULLS NOT DISTINCT`, covering `INCLUDE` indexes, ICU collations (`pg.Collate`), `REPACK (CONCURRENTLY)` on PostgreSQL 19+, and `UNNEST WITH ORDINALITY`. It also costs portability: if you need SQLite or MySQL, stop here.
 
 - See it: [Ch. 6 · No Double Bookings](../story/06_temporal_bookings.md), [Ch. 13 · The Nightly Feed](../story/13_staging_and_merge_import.md).
 
 ## 2. 1-RTT pipelining and constant SQL shapes
 
-Latency in a web request is mostly network round trips, not CPU. `pgdorm` pipelines `BEGIN`, statements, transaction-scoped `set_config(..., true)`, and `COMMIT` into a single `Sync` wherever data dependencies allow — creating an entire schema or running a staged `MERGE` import in **1 RTT**.
+Latency in a web request is mostly network round trips, not CPU. `pgdorm` pipelines `BEGIN`, statements, coalesced transaction-scoped `set_config(..., true)` RLS context, 1-RTT batch partition creation (`create_partitions()`), 1-RTT CTE backfills (`backfill_batches()`), and `COMMIT` into a single `Sync` wherever data dependencies allow — creating an entire schema or running a staged `MERGE` import in **1 RTT**.
 
 Membership filters always emit `= ANY($1)` and bulk inserts always emit `UNNEST(...) WITH ORDINALITY`, so PostgreSQL plans and caches **one** prepared statement per query shape forever.
 
@@ -28,6 +28,7 @@ There is no `execute_raw` or `pg.raw(...)`. Queries, DDL, catalog introspection,
 - **1-RTT wire budgets (`pool.trace()`)**: asserts exact network round trips (`tr.rtts == 1`) and constant prepared-statement shapes in CI, without probe interference.
 - **Compile-time & live index proofs (`JoinLintError` + `pool.explain()`)**: rejects unindexed joins before anything hits the wire and asserts PostgreSQL uses your index under `disable_seqscan=True`.
 - **Zero-mock live wire & probe transcripts (`__wire__/` & `__probes__/`)**: executes every tutorial chapter against live PostgreSQL and diffs outputs, wire SQL, and coverage probes on every build.
+- **Zero-lock `pg_temp` resets (`pg.truncate()`)**: resets ephemeral staging and graph-algorithm working tables cleanly while refusing permanent tables at compile time.
 
 - See it: [SQL Branch Coverage Guide](sql-branch-coverage.md), [Ch. 20 · Testing Your App](../story/20_testing_your_app.md).
 
@@ -44,7 +45,7 @@ Schema and query rules are enforced before anything hits the wire:
 
 ## 6. Online migrations and gradual schema coexistence
 
-Versioned migrations are planned from your models, checked for lock hazards, and executed online (`CREATE INDEX CONCURRENTLY`, `NOT VALID` + `VALIDATE`). `pgdorm` is designed first for greenfield PostgreSQL services; teams adopting it beside an existing database can coexist in dedicated PostgreSQL schemas (`schema="..."`) and audit legacy tables before bringing them under typed models.
+Versioned migrations are planned from your models, checked for lock hazards, and executed online (`CREATE INDEX CONCURRENTLY`, `NOT VALID` + `VALIDATE`, `AddUnique(using_index=...)`, `ReindexIndex(concurrently=True)`, and PostgreSQL 19+ `RepackTable(concurrently=True)`). Full catalog introspection tracks covering `INCLUDE` indexes, per-column opclasses, and ICU collations in zero extra RTTs. `pgdorm` is designed first for greenfield PostgreSQL services; teams adopting it beside an existing database can coexist in dedicated PostgreSQL schemas (`schema="..."`) and audit legacy tables before bringing them under typed models.
 
 - See it: [Migrations Quickstart](migrations-quickstart.md), [Migration Cookbook](../migrations/cookbook.md), [When NOT to Use pgdorm](when-not-to-use.md), [Adopting Existing Databases](../assimilation/index.md).
 

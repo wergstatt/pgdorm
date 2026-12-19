@@ -15,7 +15,7 @@ Declare PostgreSQL capability roles, least-privilege grants, and Row-Level Secur
 - **Wise defaults on `pg.Grant`:**
   - `pg.Grant.tables("rbac_wing")` grants `SELECT, INSERT, UPDATE, DELETE` on every managed table in the schema, **plus** `USAGE` on the schema (`include_schema=True`), `USAGE, SELECT` on schema sequences (`include_sequences=True`), and `ALTER DEFAULT PRIVILEGES` for future tables and sequences (`default_privileges=True`).
   - `pg.Grant.schema("rbac_wing")` grants `USAGE` on the schema (and sequence `USAGE, SELECT` by default; pass `include_sequences=False` to opt out).
-  - `pg.Grant.table(WingJournal, privileges=(pg.Privilege.SELECT,))` grants explicit privileges on a single concrete permanent `pg.Table` or `pg.TypeTable`.
+  - `pg.Grant.table(WingJournal, privileges=(pg.enums.Privilege.SELECT,))` grants explicit privileges on a single concrete permanent `pg.Table` or `pg.TypeTable`.
   - `pg.Grant.sequences("rbac_wing", privileges=...)` grants explicit sequence privileges.
 
 Register roles alongside tables in your single-source `pg.Registry(..., roles=...)`:
@@ -83,7 +83,7 @@ class WingJournal(pg.Table, schema=SCHEMA):
 **Compile-time safety checks on `pg.Policy`:**
 
 - **Typed predicates & subqueries:** Both `using=` and `with_check=` accept typed `pg.Expr[bool]` or bare `pg.Col[bool]` columns — including correlated `pg.exists(...)` and `pg.in_subquery(...)` expressions compiled through PostgreSQL-canonical policy SQL.
-- **Command hygiene:** `pg.PolicyCmd.INSERT` forbids `using=`; `pg.PolicyCmd.SELECT` and `pg.PolicyCmd.DELETE` forbid `with_check=`.
+- **Command hygiene:** `pg.enums.PolicyCmd.INSERT` forbids `using=`; `pg.enums.PolicyCmd.SELECT` and `pg.enums.PolicyCmd.DELETE` forbid `with_check=`.
 - **Closed-world role & table checks:** Every role in `roles=(...)` (other than `"PUBLIC"`) must be registered in `pg.Registry(..., roles=...)`, and every table referenced inside a policy subquery must belong to the same `pg.Registry`.
 - **Static leftmost-index linting:** Correlated subqueries inside RLS policies run per candidate row. `pgdorm` verifies that at least one filtered column on the subquery target is the leftmost column of a PK, `Unique`, `TemporalUnique`, `Index`, or auto-indexed `pg.fk(...)` — failing with `pg.SchemaLintError` otherwise unless you opt in explicitly with `.allow_seq_scan(reason="...")` on the subquery `Select`.
 

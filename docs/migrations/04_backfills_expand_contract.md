@@ -201,7 +201,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
 > [!TIP]
 > **🦛 Otis's basement: Lock-safe batched backfills with `backfill_batches()`**
 >
-> For large tables, `pgm.backfill_batches(...)` walks rows by primary-key cursor in bounded transactions with a short `lock_timeout` — retrying lock contention without skipping rows and keeping production traffic unblocked.
+> For large tables, `pgm.backfill_batches(..., values={...})` fuses each primary-key-ordered batch claim (`SELECT ... FOR UPDATE LIMIT $n`), `UPDATE ... FROM claimed RETURNING pk`, and active lease renewal into **1 RTT per batch** with a short `lock_timeout` — retrying lock contention without skipping rows and keeping production traffic unblocked.
 
 ## What PostgreSQL actually received
 
