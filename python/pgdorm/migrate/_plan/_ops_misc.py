@@ -23,6 +23,7 @@ from pgdorm.migrate._plan._op_base import (
     TableRef,
     _BaseOp,
     _TableOp,
+    as_str,
     compile_policy_expr,
     dep,
     dep_absent,
@@ -86,9 +87,6 @@ class SyncTypeTable(_TableOp):
         super().__post_init__()
         object.__setattr__(self, "pk_column", resolve_column_ref(self.pk_column, self._table_str()))
 
-    def _pk_col_str(self) -> str:
-        return resolve_column_ref(self.pk_column, self._table_str())
-
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         if not self.prune:
             return ()
@@ -118,7 +116,8 @@ class SyncTypeTable(_TableOp):
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         if not self.seeds:
             return ()
-        tname, pk_col = self._table_str(), self._pk_col_str()
+        assert isinstance(self.pk_column, str)
+        tname, pk_col = self._table_str(), self.pk_column
         eff, bare = split_table(tname, ctx.schema, self.schema)
         wire_ty = NORM_TO_WIRE_TYPE.get(self.pk_pg_type, self.pk_pg_type)
         typed_seeds = [(parse_seed_pk(k, self.pk_pg_type), v) for k, v in self.seeds]
@@ -186,9 +185,10 @@ class SetComment(_TableOp):
                 raise ValueError("SetComment comment must not contain NUL bytes.")
 
     def _col_str(self) -> str | None:
-        return (
-            resolve_column_ref(self.column, self._table_str()) if self.column is not None else None
-        )
+        if self.column is None:
+            return None
+        assert isinstance(self.column, str)
+        return self.column
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
@@ -461,38 +461,52 @@ class CreatePolicy(_TableOp):
     using_sql: str | None = field(init=False)
     with_check_sql: str | None = field(init=False)
 
-    def __post_init__(self, using: Expr[bool] | None, with_check: Expr[bool] | None) -> None:
-        super().__post_init__()
-        if not self.name.strip():
+    def _init_validated(
+        self,
+        *,
+        name: str,
+        raw_cmd: PolicyCmd | str,
+        using_sql: str | None,
+        with_check_sql: str | None,
+        roles: Sequence[Role | str],
+    ) -> None:
+        if not name.strip():
             raise ValueError("CreatePolicy requires a non-empty policy `name`.")
-        cmd = _normalize_policy_cmd(self.cmd)
-        using_sql = compile_policy_expr(using, label="using")
-        with_check_sql = compile_policy_expr(with_check, label="with_check")
+        cmd = _normalize_policy_cmd(raw_cmd)
         _validate_policy_clauses(cmd, using_sql, with_check_sql)
         object.__setattr__(self, "cmd", cmd)
-        object.__setattr__(self, "roles", _normalize_policy_roles(self.roles))
+        object.__setattr__(self, "roles", _normalize_policy_roles(roles))
         object.__setattr__(self, "using_sql", using_sql)
         object.__setattr__(self, "with_check_sql", with_check_sql)
+
+    def __post_init__(self, using: Expr[bool] | None, with_check: Expr[bool] | None) -> None:
+        super().__post_init__()
+        self._init_validated(
+            name=self.name,
+            raw_cmd=self.cmd,
+            using_sql=compile_policy_expr(using, label="using"),
+            with_check_sql=compile_policy_expr(with_check, label="with_check"),
+            roles=self.roles,
+        )
 
     @classmethod
     def from_snapshot(cls, table: TableRef, policy: PolicySnapshot) -> CreatePolicy:
         """Build a `CreatePolicy` op from a compiled `PolicySnapshot` (declarative diffing)."""
-        if not policy.name.strip():
-            raise ValueError("CreatePolicy requires a non-empty policy `name`.")
-        cmd = _normalize_policy_cmd(policy.cmd)
-        _validate_policy_clauses(cmd, policy.using_sql, policy.with_check_sql)
         inst = object.__new__(cls)
         object.__setattr__(inst, "table", resolve_table_ref(table))
         object.__setattr__(inst, "name", policy.name)
-        object.__setattr__(inst, "cmd", cmd)
         object.__setattr__(inst, "permissive", policy.permissive)
-        object.__setattr__(inst, "roles", _normalize_policy_roles(policy.roles))
-        object.__setattr__(inst, "using_sql", policy.using_sql)
-        object.__setattr__(inst, "with_check_sql", policy.with_check_sql)
+        inst._init_validated(
+            name=policy.name,
+            raw_cmd=policy.cmd,
+            using_sql=policy.using_sql,
+            with_check_sql=policy.with_check_sql,
+            roles=policy.roles,
+        )
         return inst
 
     def _role_names(self) -> tuple[str, ...]:
-        return tuple(r.name if isinstance(r, Role) else r for r in self.roles)
+        return tuple(as_str(r) for r in self.roles)
 
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None

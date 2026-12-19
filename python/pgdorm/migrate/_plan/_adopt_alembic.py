@@ -62,20 +62,18 @@ def _parse_docstring_meta(doc: str | None) -> tuple[str, datetime | None]:
     return title, create_date
 
 
-def _extract_top_level_assigns(tree: ast.Module) -> dict[str, ast.expr]:
-    assigns: dict[str, ast.expr] = {}
+def iter_top_level_assigns(tree: ast.Module) -> list[tuple[ast.Name, ast.expr]]:
+    out: list[tuple[ast.Name, ast.expr]] = []
     for stmt in tree.body:
         if isinstance(stmt, ast.Assign):
-            for target in stmt.targets:
-                if isinstance(target, ast.Name):
-                    assigns[target.id] = stmt.value
-        elif (
-            isinstance(stmt, ast.AnnAssign)
-            and isinstance(stmt.target, ast.Name)
-            and stmt.value is not None
-        ):
-            assigns[stmt.target.id] = stmt.value
-    return assigns
+            out.extend((t, stmt.value) for t in stmt.targets if isinstance(t, ast.Name))
+        elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value:
+            out.append((stmt.target, stmt.value))
+    return out
+
+
+def _extract_top_level_assigns(tree: ast.Module) -> dict[str, ast.expr]:
+    return {target.id: value for target, value in iter_top_level_assigns(tree)}
 
 
 def parse_alembic_revision_file(path: Path) -> AlembicRevision | None:

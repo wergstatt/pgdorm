@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pgdorm.migrate._catalog import MigrationError
+from pgdorm.migrate._plan._adopt_alembic import iter_top_level_assigns
 from pgdorm.migrate._plan._manifest import DiscoveredMigration, discover_migration_files
 from pgdorm.migrate._plan._version import (
     next_migration_version_after,
@@ -70,27 +71,12 @@ def _node_span(line_starts: list[int], lines: list[str], node: ast.AST) -> tuple
     )
 
 
-def _match_assign_target(stmt: ast.stmt, var_name: str) -> tuple[ast.Name, ast.Call] | None:
-    if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Call):
-        for target in stmt.targets:
-            if isinstance(target, ast.Name) and target.id == var_name:
-                return target, stmt.value
-    if (
-        isinstance(stmt, ast.AnnAssign)
-        and isinstance(stmt.target, ast.Name)
-        and stmt.target.id == var_name
-        and isinstance(stmt.value, ast.Call)
-    ):
-        return stmt.target, stmt.value
-    return None
-
-
 def _find_migration_assign(
     tree: ast.Module, var_name: str, path: Path
 ) -> tuple[ast.Name, ast.Call]:
-    for stmt in tree.body:
-        if (matched := _match_assign_target(stmt, var_name)) is not None:
-            return matched
+    for target, value in iter_top_level_assigns(tree):
+        if target.id == var_name and isinstance(value, ast.Call):
+            return target, value
     raise MigrationError(
         f"Cannot rebase {path}: could not locate top-level Migration assignment {var_name!r}."
     )

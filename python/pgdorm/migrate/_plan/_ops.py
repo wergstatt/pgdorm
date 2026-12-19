@@ -117,11 +117,6 @@ def _callable_ref(fn: object) -> str:
     return f"{getattr(fn, '__module__', '')}.{getattr(fn, '__qualname__', repr(fn))}"
 
 
-def op_target_table(op: MigrationOp) -> str | None:
-    """Return the primary table affected by a `MigrationOp`."""
-    return op.target_table
-
-
 def op_to_dict(op: MigrationOp) -> JsonDict:
     if isinstance(op, RunPython):
         return {

@@ -1,6 +1,6 @@
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from graphlib import CycleError, TopologicalSorter
 from typing import Protocol
 
@@ -60,7 +60,6 @@ from pgdorm.migrate._plan._ops import (
     SetNotNull,
     SyncTypeTable,
     ValidateConstraint,
-    op_target_table,
 )
 from pgdorm.migrate._plan._ops_misc import build_sync_type_table_diff, extension_ops
 from pgdorm.migrate._plan._ops_rbac import role_ops
@@ -656,26 +655,33 @@ class _NamedSnapshot(Protocol):
     def name(self) -> str: ...
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _SigDiffSpec[T: _NamedSnapshot, S]:
+    sig_fn: Callable[[T], S]
+    kind: ConstraintKind
+    add_fn: Callable[[T], MigrationOp]
+    match_fn: Callable[[T, T], list[MigrationOp]]
+
+
 def _diff_by_sig[T: _NamedSnapshot, S](
     tname: str,
     cur_items: Sequence[T],
     des_items: Sequence[T],
     *,
-    sig_fn: Callable[[T], S],
-    kind: ConstraintKind,
     preserved: frozenset[str],
-    add_fn: Callable[[T], MigrationOp],
-    match_fn: Callable[[T, T], list[MigrationOp]],
+    spec: _SigDiffSpec[T, S],
+    cmp_items: Sequence[T] | None = None,
 ) -> list[MigrationOp]:
-    cur_by_sig = {sig_fn(x): x for x in cur_items}
-    des_by_sig = {sig_fn(x): x for x in des_items}
+    des_by_name = {x.name: x for x in des_items}
+    cur_by_sig = {spec.sig_fn(x): x for x in cur_items}
+    des_by_sig = {spec.sig_fn(x): des_by_name.get(x.name, x) for x in (cmp_items or des_items)}
     ops: list[MigrationOp] = []
     for sig, cur_x in cur_by_sig.items():
         if sig in des_by_sig:
-            ops.extend(match_fn(cur_x, des_by_sig[sig]))
+            ops.extend(spec.match_fn(cur_x, des_by_sig[sig]))
         elif cur_x.name not in preserved:
-            ops.append(DropConstraint(table=tname, name=cur_x.name, constraint_kind=kind))
-    ops.extend(add_fn(des_x) for sig, des_x in des_by_sig.items() if sig not in cur_by_sig)
+            ops.append(DropConstraint(table=tname, name=cur_x.name, constraint_kind=spec.kind))
+    ops.extend(spec.add_fn(des_x) for sig, des_x in des_by_sig.items() if sig not in cur_by_sig)
     return ops
 
 
@@ -768,35 +774,6 @@ def _diff_checks(
     return ops
 
 
-def _diff_excludes(
-    tname: str,
-    cur: TableSnapshot,
-    des: TableSnapshot,
-    canon_des: TableSnapshot | None,
-    preserved: frozenset[str],
-) -> list[MigrationOp]:
-    des_by_name = {ex.name: ex for ex in des.excludes}
-    cmp_excludes = canon_des.excludes if canon_des is not None else des.excludes
-    cur_by_sig = {_exclude_sig(ex): ex for ex in cur.excludes}
-    des_by_sig = {_exclude_sig(ex): des_by_name.get(ex.name, ex) for ex in cmp_excludes}
-    ops: list[MigrationOp] = []
-    for sig, cur_ex in cur_by_sig.items():
-        if sig in des_by_sig:
-            ops.extend(_rename_only(tname, cur_ex.name, des_by_sig[sig].name))
-        elif cur_ex.name not in preserved:
-            ops.append(
-                DropConstraint(
-                    table=tname, name=cur_ex.name, constraint_kind=ConstraintKind.EXCLUDE
-                )
-            )
-    ops.extend(
-        AddExclude(table=tname, exclude=des_ex)
-        for sig, des_ex in des_by_sig.items()
-        if sig not in cur_by_sig
-    )
-    return ops
-
-
 def diff_table_constraints(
     tname: str,
     cur: TableSnapshot,
@@ -813,41 +790,59 @@ def diff_table_constraints(
             tname,
             cur.foreign_keys,
             des.foreign_keys,
-            sig_fn=lambda f: _fk_sig(f, schema),
-            kind=ConstraintKind.FK,
             preserved=preserved,
-            add_fn=lambda f: AddForeignKey(table=tname, fk=f),
-            match_fn=lambda old, new: _rename_and_validate(
-                tname,
-                old.name,
-                new.name,
-                validated=old.validated,
-                cur_enforced=old.enforced,
-                des_enforced=new.enforced,
+            spec=_SigDiffSpec(
+                sig_fn=lambda f: _fk_sig(f, schema),
+                kind=ConstraintKind.FK,
+                add_fn=lambda f: AddForeignKey(table=tname, fk=f),
+                match_fn=lambda old, new: _rename_and_validate(
+                    tname,
+                    old.name,
+                    new.name,
+                    validated=old.validated,
+                    cur_enforced=old.enforced,
+                    des_enforced=new.enforced,
+                ),
             ),
         ),
         *_diff_by_sig(
             tname,
             cur.unique_constraints,
             des.unique_constraints,
-            sig_fn=lambda u: (u.columns, u.nulls_not_distinct),
-            kind=ConstraintKind.UNIQUE,
             preserved=preserved,
-            add_fn=lambda u: AddUnique(table=tname, unique=u, transactional_only=is_part),
-            match_fn=lambda old, new: _rename_only(tname, old.name, new.name),
+            spec=_SigDiffSpec(
+                sig_fn=lambda u: (u.columns, u.nulls_not_distinct),
+                kind=ConstraintKind.UNIQUE,
+                add_fn=lambda u: AddUnique(table=tname, unique=u, transactional_only=is_part),
+                match_fn=lambda old, new: _rename_only(tname, old.name, new.name),
+            ),
         ),
         *_diff_checks(tname, cur, des, canon_des, preserved),
         *_diff_by_sig(
             tname,
             cur.temporal_constraints,
             des.temporal_constraints,
-            sig_fn=lambda t: (t.columns, t.range_column, t.is_primary_key),
-            kind=ConstraintKind.TEMPORAL,
             preserved=preserved,
-            add_fn=lambda t: AddTemporalConstraint(table=tname, temporal=t),
-            match_fn=lambda old, new: _rename_only(tname, old.name, new.name),
+            spec=_SigDiffSpec(
+                sig_fn=lambda t: (t.columns, t.range_column, t.is_primary_key),
+                kind=ConstraintKind.TEMPORAL,
+                add_fn=lambda t: AddTemporalConstraint(table=tname, temporal=t),
+                match_fn=lambda old, new: _rename_only(tname, old.name, new.name),
+            ),
         ),
-        *_diff_excludes(tname, cur, des, canon_des, preserved),
+        *_diff_by_sig(
+            tname,
+            cur.excludes,
+            des.excludes,
+            preserved=preserved,
+            cmp_items=canon_des.excludes if canon_des is not None else None,
+            spec=_SigDiffSpec(
+                sig_fn=_exclude_sig,
+                kind=ConstraintKind.EXCLUDE,
+                add_fn=lambda ex: AddExclude(table=tname, exclude=ex),
+                match_fn=lambda old, new: _rename_only(tname, old.name, new.name),
+            ),
+        ),
     ]
 
 
@@ -980,7 +975,7 @@ def detect_drift(recorded: SchemaSnapshot, live: SchemaSnapshot) -> DriftReport:
     items = [
         DriftItem(
             kind=op.op_kind,
-            table=_drift_table(op_target_table(op)),
+            table=_drift_table(op.target_table),
             detail=f"Live DB differs from last recorded snapshot ({op.op_kind})",
         )
         for op in ops

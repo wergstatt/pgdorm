@@ -25,8 +25,6 @@ __all__ = [
     "DependencyState",
     "OperationDependency",
     "expr_referenced_columns",
-    "op_provides",
-    "op_requires",
     "order_ops_by_dependencies",
 ]
 
@@ -101,20 +99,6 @@ def _defer_cross_op_fks(ops: list[MigrationOp], *, schema: str) -> list[Migratio
     return out
 
 
-def op_provides(
-    op: MigrationOp, schema: str, *, current: SchemaSnapshot | None = None
-) -> frozenset[OperationDependency]:
-    """Return typed `OperationDependency` states produced by executing `op`."""
-    return op.provides(schema, current=current)
-
-
-def op_requires(
-    op: MigrationOp, schema: str, *, known_cols_by_table: dict[str, set[str]]
-) -> frozenset[OperationDependency]:
-    """Return typed `OperationDependency` states that must hold before executing `op`."""
-    return op.requires(schema, known_cols_by_table=known_cols_by_table)
-
-
 def _known_columns_by_table(
     ops: Sequence[MigrationOp], current: SchemaSnapshot | None
 ) -> dict[str, set[str]]:
@@ -144,14 +128,14 @@ def order_ops_by_dependencies(
     known_cols = _known_columns_by_table(op_list, current)
     providers: dict[OperationDependency, list[int]] = defaultdict(list)
     for idx, op in enumerate(op_list):
-        for dep_item in op_provides(op, schema, current=current):
+        for dep_item in op.provides(schema, current=current):
             providers[dep_item].append(idx)
 
     ts: TopologicalSorter[int] = TopologicalSorter()
     for idx, op in enumerate(op_list):
         preds = [
             prov
-            for req in op_requires(op, schema, known_cols_by_table=known_cols)
+            for req in op.requires(schema, known_cols_by_table=known_cols)
             for prov in providers.get(req, ())
             if prov != idx  # pragma: no branch - an op never provides its own prerequisite
         ]

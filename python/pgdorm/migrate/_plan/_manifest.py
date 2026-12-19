@@ -2,7 +2,6 @@ import importlib
 import importlib.util
 import itertools
 import pkgutil
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from enum import StrEnum
@@ -35,6 +34,7 @@ from pgdorm.migrate._plan._ops import (
     compute_checksum,
 )
 from pgdorm.migrate._plan._version import (
+    _NON_ALNUM_RE,
     format_migration_slug,
     validate_migration_title,
     validate_migration_versions,
@@ -158,13 +158,6 @@ def discover_migration_files(directory: Path) -> list[DiscoveredMigration]:
     return discovered
 
 
-def _load_py_files(directory: Path, *, seen_ids: set[int], found: list[Migration]) -> None:
-    for path in sorted(directory.glob("*.py")):
-        if path.name.startswith("_"):
-            continue
-        _collect_module_migrations(list(_exec_migration_module(path).values()), seen_ids, found)
-
-
 def _is_dir_source(source: str | Path) -> bool:
     if isinstance(source, Path):
         return True
@@ -189,10 +182,7 @@ def discover_migrations(source: str | Path, *, verify_chain: bool = True) -> tup
     seen_ids: set[int] = set()
     found: list[Migration] = []
     if _is_dir_source(source):
-        dir_path = Path(source)
-        if not dir_path.is_dir():
-            raise ValueError(f"Migrations directory does not exist: {dir_path}")
-        _load_py_files(dir_path, seen_ids=seen_ids, found=found)
+        found = [item.migration for item in discover_migration_files(Path(source))]
     else:
         _load_package_migrations(str(source), seen_ids=seen_ids, found=found)
 
@@ -221,7 +211,7 @@ _SNAPSHOT_TYPES = (
 
 def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None) -> str:
     """Render a self-contained, type-check-clean `pgm.Migration` data value from `plan`."""
-    ident = var_name or f"M_{re.sub(r'[^0-9A-Za-z]+', '_', plan.slug).strip('_').upper()}"
+    ident = var_name or f"M_{_NON_ALNUM_RE.sub('_', plan.slug).strip('_').upper()}"
     lines = [
         "import pgdorm.migrate as pgm",
         "",

@@ -3,9 +3,8 @@ import json
 import os
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
 from pathlib import Path
-from typing import assert_never
 
 from pgdorm._pgdorm import PostgresError
 from pgdorm.enums import CheckStatus
@@ -35,7 +34,6 @@ from pgdorm.migrate._cli._types import (
     RebaseCmd,
     RenderCmd,
     SquashCmd,
-    StandaloneCmd,
 )
 from pgdorm.migrate._exec import (
     MigrationApp,
@@ -125,14 +123,6 @@ async def _run_doctor(common: CommonOptions, cmd: DoctorCmd, dsn: str) -> int:
     return 0 if report.ok else 1
 
 
-async def _run_standalone(common: CommonOptions, cmd: StandaloneCmd, dsn: str) -> int:
-    match cmd:
-        case DoctorCmd():
-            return await _run_doctor(common, cmd, dsn)
-        case _:
-            assert_never(cmd)
-
-
 def _emit_result(res: CmdResult) -> int:
     if res.trailing_newline:
         if res.output:  # pragma: no branch - formatted text/JSON output
@@ -140,6 +130,25 @@ def _emit_result(res: CmdResult) -> int:
     else:
         print(res.output, end="")
     return res.exit_code
+
+
+async def _run_handled(coro: Awaitable[int]) -> int:
+    try:
+        return await coro
+    except MigrationError as exc:
+        print(f"MigrationError: {exc}", file=sys.stderr)
+        return 1
+    except PostgresError as exc:  # pragma: no cover - surfaced PG failure
+        print(format_pg_error(exc), file=sys.stderr)
+        return 1
+
+
+def _connect_cli_pool(dsn: str, target_schema: str, common: CommonOptions) -> Awaitable[Pool]:
+    return Pool.connect(dsn, max_size=2, search_path=target_schema, pool_mode=common.pool_mode)
+
+
+async def _exec_app_cmd(ctx: AppContext, cmd: AppCmd) -> int:
+    return _emit_result(await run_app_command(ctx, cmd))
 
 
 async def _run_online_app(
@@ -150,9 +159,7 @@ async def _run_online_app(
     dsn: str,
 ) -> int:
     target_schema = common.schema or app.schema
-    async with await Pool.connect(
-        dsn, max_size=2, search_path=target_schema, pool_mode=common.pool_mode
-    ) as pool:
+    async with await _connect_cli_pool(dsn, target_schema, common) as pool:
         ctx = AppContext(
             pool=pool,
             app=app,
@@ -163,14 +170,7 @@ async def _run_online_app(
             migrations_dir=common.migrations_dir or app.migrations_path,
             explicit_migrations_dir=common.migrations_dir is not None,
         )
-        try:
-            return _emit_result(await run_app_command(ctx, cmd))
-        except MigrationError as exc:
-            print(f"MigrationError: {exc}", file=sys.stderr)
-            return 1
-        except PostgresError as exc:
-            print(format_pg_error(exc), file=sys.stderr)
-            return 1
+        return await _run_handled(_exec_app_cmd(ctx, cmd))
 
 
 async def _run_render_from_empty(
@@ -207,98 +207,74 @@ def _resolve_migrations_dir(common: CommonOptions, app: MigrationApp | None) -> 
     return app.migrations_path if app is not None else Path("migrations")
 
 
-async def _run_rebase(common: CommonOptions, cfg: PyprojectConfig, cmd: RebaseCmd) -> int:
+async def _rebase_impl(common: CommonOptions, cfg: PyprojectConfig, cmd: RebaseCmd) -> int:
     app = _optional_app(common, cfg)
     migrations_dir = _resolve_migrations_dir(common, app)
-    try:
-        if cmd.after is not None:
-            return _emit_result(
-                run_rebase_command(
-                    migrations_dir, cmd, after_version=cmd.after, as_json=common.as_json
-                )
-            )
-        dsn = _resolve_dsn(common, cfg)
-        if dsn is None:
-            return 1
-        target_schema = common.schema or (app.schema if app is not None else "public")
-        async with await Pool.connect(
-            dsn, max_size=2, search_path=target_schema, pool_mode=common.pool_mode
-        ) as pool:
-            hist = await migration_history(pool, schema=target_schema)
-        applied = [r for r in hist if r.migration_status_type_id is MigrationStatus.APPLIED]
-        if not applied:
-            if common.as_json:
-                print(json.dumps({"after_version": None, "rebased": [], "warnings": []}, indent=2))
-            else:
-                print(f"No applied migrations in schema {target_schema!r}; nothing to rebase.")
-            return 0
+    if cmd.after is not None:
         return _emit_result(
-            run_rebase_command(
-                migrations_dir,
-                cmd,
-                after_version=applied[-1].version,
-                applied_versions=frozenset(r.version for r in applied),
-                as_json=common.as_json,
-            )
+            run_rebase_command(migrations_dir, cmd, after_version=cmd.after, as_json=common.as_json)
         )
-    except MigrationError as exc:
-        print(f"MigrationError: {exc}", file=sys.stderr)
+    dsn = _resolve_dsn(common, cfg)
+    if dsn is None:
         return 1
-    except PostgresError as exc:  # pragma: no cover - surfaced PG failure
-        print(format_pg_error(exc), file=sys.stderr)
-        return 1
+    target_schema = common.schema or (app.schema if app is not None else "public")
+    async with await _connect_cli_pool(dsn, target_schema, common) as pool:
+        hist = await migration_history(pool, schema=target_schema)
+    applied = [r for r in hist if r.migration_status_type_id is MigrationStatus.APPLIED]
+    if not applied:
+        if common.as_json:
+            print(json.dumps({"after_version": None, "rebased": [], "warnings": []}, indent=2))
+        else:
+            print(f"No applied migrations in schema {target_schema!r}; nothing to rebase.")
+        return 0
+    return _emit_result(
+        run_rebase_command(
+            migrations_dir,
+            cmd,
+            after_version=applied[-1].version,
+            applied_versions=frozenset(r.version for r in applied),
+            as_json=common.as_json,
+        )
+    )
 
 
-async def _run_squash(common: CommonOptions, cfg: PyprojectConfig, cmd: SquashCmd) -> int:
+async def _squash_impl(common: CommonOptions, cfg: PyprojectConfig, cmd: SquashCmd) -> int:
     app = _optional_app(common, cfg)
     migrations_dir = _resolve_migrations_dir(common, app)
     target_schema = common.schema or (app.schema if app is not None else "public")
     managed = _effective_schemas(app, common) if app is not None else (target_schema,)
-    try:
-        applied_versioned: frozenset[str] = frozenset()
-        model_ctx = (
-            build_squash_model_context(app, target_schema=target_schema, managed=managed)
-            if app is not None
-            else None
-        )
-        if (dsn := _optional_dsn(common, cfg)) is not None:
-            async with await Pool.connect(
-                dsn, max_size=2, search_path=target_schema, pool_mode=common.pool_mode
-            ) as pool:
-                hist = await migration_history(pool, schema=target_schema)
-                applied_versioned = frozenset(
-                    r.version
-                    for r in hist
-                    if r.migration_status_type_id is MigrationStatus.APPLIED
-                    and r.migration_mode_type_id is MigrationMode.VERSIONED
-                )
-                if (
-                    app is not None
-                    and model_ctx is not None
-                    and model_ctx.desired_snapshot is not None
-                ):
-                    canon = await canonicalize_for_pool(pool, model_ctx.desired_snapshot)
-                    model_ctx = build_squash_model_context(
-                        app,
-                        target_schema=target_schema,
-                        managed=managed,
-                        canonical_desired=canon,
-                    )
-        return _emit_result(
-            run_squash_command(
-                migrations_dir,
-                cmd,
-                model_ctx=model_ctx,
-                applied_versioned=applied_versioned,
-                as_json=common.as_json,
+    applied_versioned: frozenset[str] = frozenset()
+    model_ctx = (
+        build_squash_model_context(app, target_schema=target_schema, managed=managed)
+        if app is not None
+        else None
+    )
+    if (dsn := _optional_dsn(common, cfg)) is not None:
+        async with await _connect_cli_pool(dsn, target_schema, common) as pool:
+            hist = await migration_history(pool, schema=target_schema)
+            applied_versioned = frozenset(
+                r.version
+                for r in hist
+                if r.migration_status_type_id is MigrationStatus.APPLIED
+                and r.migration_mode_type_id is MigrationMode.VERSIONED
             )
+            if app is not None and model_ctx is not None and model_ctx.desired_snapshot is not None:
+                canon = await canonicalize_for_pool(pool, model_ctx.desired_snapshot)
+                model_ctx = build_squash_model_context(
+                    app,
+                    target_schema=target_schema,
+                    managed=managed,
+                    canonical_desired=canon,
+                )
+    return _emit_result(
+        run_squash_command(
+            migrations_dir,
+            cmd,
+            model_ctx=model_ctx,
+            applied_versioned=applied_versioned,
+            as_json=common.as_json,
         )
-    except MigrationError as exc:
-        print(f"MigrationError: {exc}", file=sys.stderr)
-        return 1
-    except PostgresError as exc:  # pragma: no cover - surfaced PG failure
-        print(format_pg_error(exc), file=sys.stderr)
-        return 1
+    )
 
 
 async def _dispatch_app(common: CommonOptions, cfg: PyprojectConfig, cmd: AppCmd) -> int:
@@ -327,11 +303,11 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
     cfg = load_pyproject_config(common.config)
     if isinstance(cmd, DoctorCmd):
         dsn = _resolve_dsn(common, cfg)
-        return 1 if dsn is None else await _run_standalone(common, cmd, dsn)
+        return 1 if dsn is None else await _run_doctor(common, cmd, dsn)
     if isinstance(cmd, RebaseCmd):
-        return await _run_rebase(common, cfg, cmd)
+        return await _run_handled(_rebase_impl(common, cfg, cmd))
     if isinstance(cmd, SquashCmd):
-        return await _run_squash(common, cfg, cmd)
+        return await _run_handled(_squash_impl(common, cfg, cmd))
     return await _dispatch_app(common, cfg, cmd)
 
 
