@@ -1,10 +1,25 @@
-from pgdorm.runtime._executors import RowStream
-from pgdorm.runtime._keyed import KeyedFixpointResult
-from pgdorm.runtime._pipeline import PipeHandle, Pipeline, ReadPipeline
-from pgdorm.runtime._pool import DualPool, DualPoolStats, Pool, ReadPool, RetryPolicy
-from pgdorm.runtime._read_pool import PoolConfig
-from pgdorm.runtime._scoped import ScopedPool, ScopedReadPool
-from pgdorm.runtime._trace import (
+from pgdorm.runtime._exec import (
+    Connection,
+    KeyedFixpointResult,
+    LocalSettings,
+    PipeHandle,
+    Pipeline,
+    ReadPipeline,
+    ReadTransaction,
+    RowStream,
+    ScopedPool,
+    ScopedReadPool,
+    Transaction,
+)
+from pgdorm.runtime._pool import (
+    DualPool,
+    DualPoolStats,
+    Pool,
+    PoolConfig,
+    ReadPool,
+    RetryPolicy,
+)
+from pgdorm.runtime._primitives import (
     ExecutedStmtInfo,
     ExplainPlan,
     NPlusOnePattern,
@@ -12,22 +27,18 @@ from pgdorm.runtime._trace import (
     Trace,
     WireFlushInfo,
 )
-from pgdorm.runtime._tx import Connection, LocalSettings, ReadTransaction, Transaction
-lazy from pgdorm.runtime._doctor import DoctorCheck, DoctorReport, doctor
-lazy from pgdorm.runtime._listen import Listener, Notification
-lazy from pgdorm.runtime._sql_cov import SqlCoverageRecorder, inspect_coverage
-lazy from pgdorm.runtime._sql_cov_report import (
+lazy from pgdorm.runtime._pool import DoctorCheck, DoctorReport, doctor
+lazy from pgdorm.runtime._primitives import Listener, Notification, PoolStats, TelemetryHook
+lazy from pgdorm.runtime._sql_cov import (
     SqlBranch,
     SqlBranchDelta,
     SqlCallsite,
     SqlCoverageDiff,
+    SqlCoverageRecorder,
     SqlCoverageReport,
     SqlQueryCoverage,
     SqlReportTargets,
-)
-lazy from pgdorm.runtime._trace import (
-    PoolStats,
-    TelemetryHook,
+    inspect_coverage,
 )
 
 __all__ = [

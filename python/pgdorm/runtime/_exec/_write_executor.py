@@ -1,0 +1,207 @@
+from collections.abc import Sequence
+from dataclasses import replace
+from typing import overload
+
+from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
+from pgdorm.enums import JsonMode
+from pgdorm.model import (
+    BoundCol,
+    ColBase,
+    Create,
+    Expr,
+    OptimisticLockError,
+    Patch,
+    PgValue,
+    SchemaLintError,
+    Table,
+    xmin,
+)
+from pgdorm.query import Executable, func, select_expr, update
+from pgdorm.query import insert_many as build_insert_many
+from pgdorm.runtime._exec._exec_helpers import exec_compiled_affected, pick_one
+from pgdorm.runtime._exec._read_executor import _ReadExecutor
+from pgdorm.runtime._primitives import build_insert_stmt, build_update_stmt
+lazy from pgdorm.runtime._primitives import NotifyPayload, encode_notify_payload
+
+
+class _WriteExecutor(_ReadExecutor):
+    """Read-write typed query execution mixin for `Pool` and `Transaction`."""
+
+    __slots__ = ()
+
+    async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
+        return await self._exec_all(stmt)
+
+    async def one[RetT](self, stmt: Executable[RetT]) -> RetT:
+        return pick_one(await self._exec_all(stmt))
+
+    async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None:
+        return await self._exec_one_or_none(stmt)
+
+    async def scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> T:
+        return await self._exec_scalar(target)
+
+    async def scalar_or_none[T](self, target: Expr[T] | Executable[tuple[T]]) -> T | None:
+        return await self._exec_scalar_or_none(target)
+
+    async def scalars[T](self, stmt: Executable[tuple[T]]) -> list[T]:
+        return await self._exec_scalars(stmt)
+
+    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
+        return await self._exec_json(stmt, single_object=False, mode=mode)
+
+    async def json_one(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
+    ) -> bytes:
+        return await self._exec_json(stmt, single_object=True, mode=mode)
+
+    async def json_one_or_none(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
+    ) -> bytes | None:
+        return await self._exec_json_one_or_none(stmt, mode=mode)
+
+    async def notify(self, channel: str, payload: NotifyPayload = "") -> None:
+        encoded = encode_notify_payload(payload)
+        await self._rust.execute_compiled(
+            self._compile(select_expr(func("pg_notify", channel, encoded)))
+        )
+
+    async def execute(self, stmt: Executable[object]) -> int:
+        self._ensure_open()
+        return await exec_compiled_affected(self._rust, stmt, search_path=self._search_path)
+
+    @overload
+    async def insert[T: Table](
+        self, row: T | Create[T], *, into: None = None, tag: str | None = None
+    ) -> T: ...
+
+    @overload
+    async def insert[T: Table, OutT](
+        self, row: T | Create[T], *, into: type[OutT], tag: str | None = None
+    ) -> OutT: ...
+
+    async def insert[T: Table, OutT](
+        self, row: T | Create[T], *, into: type[OutT] | None = None, tag: str | None = None
+    ) -> T | OutT:
+        stmt = build_insert_stmt(row, into=into, tag=tag)
+        return await self.one(stmt)
+
+    @overload
+    async def update[T: Table](
+        self,
+        patch: Patch[T],
+        key: PgValue,
+        *,
+        by: None = None,
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+
+    @overload
+    async def update[T: Table, OutT](
+        self,
+        patch: Patch[T],
+        key: PgValue,
+        *,
+        by: None = None,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+
+    @overload
+    async def update[T: Table, V](
+        self,
+        patch: Patch[T],
+        key: V,
+        *,
+        by: BoundCol[T, V],
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+
+    @overload
+    async def update[T: Table, V, OutT](
+        self,
+        patch: Patch[T],
+        key: V,
+        *,
+        by: BoundCol[T, V],
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+
+    @overload
+    async def update[T: Table](
+        self,
+        instance: T,
+        patch: Patch[T],
+        *,
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+
+    @overload
+    async def update[T: Table, OutT](
+        self,
+        instance: T,
+        patch: Patch[T],
+        *,
+        into: type[OutT],
+        tag: str | None = None,
+    ) -> OutT: ...
+
+    async def update(
+        self,
+        first: Patch[Table] | Table,
+        second: object,
+        *,
+        by: ColBase | None = None,
+        into: type[object] | None = None,
+        tag: str | None = None,
+    ) -> object:
+        return await self.one(build_update_stmt(first, second, by=by, into=into, tag=tag))
+
+    async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]:
+        self._ensure_open()
+        if not rows:
+            return []
+        tbl = type(rows[0])
+        return await self.all(build_insert_many(tbl, rows).returning(tbl))
+
+    async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T:
+        """Apply a `Patch[T]` guarded by PostgreSQL `xmin` optimistic concurrency in 1 RTT (E9)."""
+        cls = type(instance)
+        if not cls.__pg_optimistic_lock__:
+            raise SchemaLintError(
+                f"{cls.__name__} does not enable optimistic_lock=True; "
+                "declare `class MyTable(pg.Table, optimistic_lock=True):` to use xmin locking."
+            )
+        expected_xmin = instance.xmin
+        if expected_xmin is None:
+            raise OptimisticLockError(
+                f"Cannot run update_versioned on {cls.__name__} without a hydrated xmin token"
+            )
+        pk_cols = [c for c in cls.__pg_columns__.values() if c.primary_key]
+        pred: Expr[bool] = Expr((xmin(cls) == expected_xmin)._rust.with_origin("optimistic_lock"))
+        for pk_col in pk_cols:
+            pk_eq: Expr[bool] = Expr(
+                pk_col._eq_raw(getattr(instance, pk_col.slot_name))._rust.with_origin(
+                    "shortcut_pk_match"
+                )
+            )
+            pred = pred & pk_eq
+        stmt = replace(update(cls), _origin="optimistic_lock_update").patch(patch).where(pred)
+        rows = await self.all(stmt.returning(cls))
+        if not rows:
+            raise OptimisticLockError(
+                f"Concurrent modification detected on {cls.__name__} (stale xmin={expected_xmin})"
+            )
+        return rows[0]
+
+    async def _execute_ddl(self, ddl: RustCompiledDdl) -> None:
+        self._ensure_open()
+        await self._rust.execute_ddl(ddl)
+
+    async def _execute_compiled(self, query: RustCompiledQuery) -> None:
+        self._ensure_open()
+        await self._rust.execute_compiled(query)
