@@ -17,8 +17,8 @@ Moving a live application from Django, SQLAlchemy, SQLModel, Flask, Tortoise, Pi
 
 For one-off CLI commands or short-lived batch jobs, wrap the coroutine in `asyncio.run(...)`:
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#port_sync_bridge -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · port_sync_bridge"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#port_sync_bridge -->
+```python title="tests/unit/docs/test_doc_guide_recipes.py · port_sync_bridge"
 def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
     """Bridge one-off Celery tasks, management commands, or CLI scripts into async pgdorm."""
     return asyncio.run(coro)
@@ -27,8 +27,8 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
 
 For long-lived sync WSGI servers (Flask, Django WSGI, Gunicorn sync/gthread workers), **do not** call `asyncio.run(...)` per request — opening and closing a pool on every request destroys connection reuse and prepared statement caching. Instead, host one `pg.Pool` on a dedicated background daemon event-loop thread with `AsyncPoolBridge`:
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#port_async_pool_bridge -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · port_async_pool_bridge"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#port_async_pool_bridge -->
+```python title="tests/unit/docs/test_doc_guide_recipes.py · port_async_pool_bridge"
 class AsyncPoolBridge:
     """Thread-safe daemon event-loop bridge hosting one pg.Pool for sync Flask/Django/WSGI apps."""
 
@@ -138,8 +138,8 @@ Call `bridge.connect(DATABASE_URL, pool_mode=pg.enums.PoolMode.TRANSACTION)` onc
 - **Computed `@property` & pure methods**: work identically on `pg.Table` subclasses as long as they only read declared columns (no ad-hoc `self._cache = ...` attributes).
 - **Custom constructors (`__init__`)**: prefer `@classmethod def new(...) -> Self:` factory methods so `pgdorm`'s slot hydration constructor stays untouched.
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#port_slotted_models -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · port_slotted_models"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#port_slotted_models -->
+```python title="tests/unit/docs/test_doc_guide_recipes.py · port_slotted_models"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ReviewBrief:
     guest_review_id: int

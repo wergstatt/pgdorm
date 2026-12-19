@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from pgdorm.migrate._catalog import MigrationHazard, MigrationStep
 from pgdorm.migrate._exec._batch import MigrationPolicy
-from pgdorm.migrate._exec._runner import prepare_pending_plans
+from pgdorm.migrate._exec._runner_steps import prepare_pending_plans
 from pgdorm.migrate._exec._step_exec import _group_steps
 from pgdorm.migrate._plan import Migration, MigrationPlan
 from pgdorm.model import AnyTable, FrozenRegistry, Registry

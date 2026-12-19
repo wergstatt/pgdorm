@@ -13,8 +13,8 @@ Every ad-hoc `pg.select(...)` or `pg.insert(...)` call builds a fresh typed Pyth
 > [!WARNING]
 > **Recompiling on every hot-path request**
 >
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prepared_adhoc_loop quote=true -->
-> ```python title="tests/unit/docs/test_doc_guide_snippets.py · prepared_adhoc_loop"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#prepared_adhoc_loop quote=true -->
+> ```python title="tests/unit/docs/test_doc_guide_recipes.py · prepared_adhoc_loop"
 > async def adhoc_kiosk_tap(pool: pg.Pool, email: str) -> Guest:
 >     # Rebuilds the Python AST and compiles Rust SQL from scratch on every single tap!
 >     return await pool.one(pg.select(Guest).where(Guest.email == email))
@@ -165,8 +165,8 @@ A common misconception is that `pg.prepare()` stops working behind PgBouncer, AW
 | **Client template** | `pg.prepare(...)` | Python AST build + Rust IR/SQL compilation + `ShapeHash` | **Yes — always** |
 | **Server `Parse` cache** | `Pool.connect(..., prepared_statements=True)` | PostgreSQL `Parse` + plan lookup on direct connections | Disabled intentionally to avoid proxy session pinning |
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prepared_transaction_pooler -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · prepared_transaction_pooler"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#prepared_transaction_pooler -->
+```python title="tests/unit/docs/test_doc_guide_recipes.py · prepared_transaction_pooler"
 GUEST_BY_EMAIL = pg.prepare(pg.select(Guest).where(Guest.email == pg.param("email", str)))
 
 
@@ -196,8 +196,8 @@ async def kiosk_behind_pooler(dsn: str, email: str) -> Guest:
 
 Reach for `pg.prepare()` when the SQL shape is fixed and executed repeatedly; keep dynamic filter builders ad-hoc:
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prepared_decision_dynamic -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · prepared_decision_dynamic"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#prepared_decision_dynamic -->
+```python title="tests/unit/docs/test_doc_guide_recipes.py · prepared_decision_dynamic"
 def build_optional_guest_search(*, email: str | None = None, limit: int = 50) -> pgt.Select[Guest]:
     # Optional filters change the SQL shape per request — keep dynamic queries ad-hoc.
     q = pg.select(Guest)
@@ -227,8 +227,8 @@ Alongside `pg.prepare(...)`, several typed query and runtime ergonomics keep hot
 - **Concise predicates & ranges:** Construct ranges positionally with `pg.Range(lower, upper)`, test scalar membership with `Booking.stay.contains(target_date)`, combine bare `Col[bool]` columns directly with `&`, `|`, and `~` (`Guest.reinforced_floor & ~Guest.marketing_opt_in`), and pass untyped `pg.lit(None)` for SQL `NULL` literals.
 - **Task-isolated tracing:** `async with pool.trace() as tr:` uses `contextvars`, so concurrent `asyncio.gather(...)` tasks record strictly their own wire statements and RTT counts.
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#query_ergonomics_showcase -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · query_ergonomics_showcase"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#query_ergonomics_showcase -->
+```python title="tests/unit/docs/test_doc_guide_recipes.py · query_ergonomics_showcase"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class GuestSpeciesReviewsDto:
     guest_id: int

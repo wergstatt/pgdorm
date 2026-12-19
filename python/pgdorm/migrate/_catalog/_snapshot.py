@@ -8,22 +8,24 @@ from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 from pgdorm.migrate._catalog._models import (
-    ColumnSnapshot,
-    GrantSnapshot,
     HazardLevel,
-    IndexSnapshot,
     JsonData,
     JsonDict,
     LockMode,
     MigrationError,
-    RoleSnapshot,
-    TableSnapshot,
     _as_mapping,
     _from_seq,
     _str_tuple,
     dataclass_to_json_dict,
     normalize_pg_type,
     normalize_sql_expr,
+)
+from pgdorm.migrate._catalog._models_objects import (
+    ColumnSnapshot,
+    GrantSnapshot,
+    IndexSnapshot,
+    RoleSnapshot,
+    TableSnapshot,
 )
 from pgdorm.runtime import Pool, Transaction
 

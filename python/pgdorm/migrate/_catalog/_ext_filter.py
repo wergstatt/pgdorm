@@ -2,12 +2,8 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from pgdorm.migrate._catalog._models import (
-    IndexSnapshot,
-    MigrationError,
-    UnmanagedIndexSnapshot,
-    normalize_sql_expr,
-)
+from pgdorm.migrate._catalog._models import MigrationError, normalize_sql_expr
+from pgdorm.migrate._catalog._models_objects import IndexSnapshot, UnmanagedIndexSnapshot
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAttribute,
     PgClass,

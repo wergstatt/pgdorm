@@ -27,8 +27,8 @@ Two jobs before the herd reaches the door:
 > [!WARNING]
 > **🦒 Gerald's plan**
 >
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story03_gerald_loop quote=true -->
-> ```python title="tests/unit/docs/test_doc_guide_snippets.py · story03_gerald_loop"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#story03_gerald_loop quote=true -->
+> ```python title="tests/unit/docs/test_doc_guide_recipes.py · story03_gerald_loop"
 > for guest in herd:
 >     await pool.execute(pg.insert(Guest).values(guest))
 > ```
