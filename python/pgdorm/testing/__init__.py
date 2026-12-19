@@ -52,7 +52,7 @@ from pgdorm.testing._sql_cov import (
 from pgdorm.typing import (
     CompiledQuery,
     LocalSettings,
-    Pool,
+    ReadPool,
     Role,
     SqlBranch,
     SqlBranchKind,
@@ -145,10 +145,10 @@ def assert_compiles(
 
 
 async def assert_rls_coverage(
-    admin_pool: Pool,
+    admin_pool: ReadPool,
     table: type[Table],
     *,
-    role: Role | str,
+    role: Role,
     local_settings: LocalSettings | None = None,
     policies: Sequence[str] | None = None,
     fail_on_missing: bool = True,

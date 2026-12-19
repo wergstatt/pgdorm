@@ -16,6 +16,7 @@ from pgdorm.testing._container import PG18_IMAGE, _shared_postgres_dsn
 from pgdorm.typing import Delete, FrozenRegistry, Pool, PoolMode, Registry, Table, TypeTable, Update
 
 type AnyTable = type[Table | TypeTable]
+type _ResetItem = AnyTable | Registry | FrozenRegistry
 type _SetupCallback = Callable[[Pool], Awaitable[object]]
 type _SchemaInput = Registry | FrozenRegistry | Sequence[AnyTable]
 type _NormalizedSchema = Registry | FrozenRegistry | tuple[AnyTable, ...]
@@ -41,8 +42,13 @@ class TestDB(Pool):
     __test__ = False
     __slots__ = ("dsn", "schema")
 
-    def __init__(self, pool: Pool, schema: str, *, dsn: str = "") -> None:
-        super().__init__(pool._rust, search_path=schema, pool_mode=pool._pool_mode)
+    def __init__(self, pool: Pool, schema: str, *, dsn: str = "", owns_pool: bool = False) -> None:
+        super().__init__(
+            pool._rust,
+            search_path=schema,
+            pool_mode=pool._pool_mode,
+            owns_pool=owns_pool,
+        )
         self.schema = schema
         self.dsn = dsn
 
@@ -452,17 +458,30 @@ def _nullable_self_fk_cols(
     )
 
 
+def _flatten_reset_items(items: Sequence[_ResetItem]) -> tuple[AnyTable, ...]:
+    out: dict[AnyTable, None] = {}
+    for item in items:
+        if isinstance(item, (Registry, FrozenRegistry)):
+            out.update(dict.fromkeys(item.tables))
+        else:
+            out[item] = None
+    return tuple(out)
+
+
 async def reset_tables(
     pool: Pool,
-    *tables: AnyTable,
-    exclude: Sequence[AnyTable] = (),
+    *tables: _ResetItem,
+    exclude: Sequence[_ResetItem] = (),
 ) -> list[str]:
     """Delete all rows from `tables` in reverse FK order inside a single 1-RTT pipeline.
 
+    Accepts `Table`/`TypeTable` classes and `Registry`/`FrozenRegistry` manifests.
     Skips `TypeTable`s and `read_only=True` tables, and nulls nullable self-FKs first.
     """
-    default_schema = pool._search_path
-    reset_order = _order_tables_for_reset(tables, exclude, default_schema=default_schema)
+    default_schema = pool.search_path
+    flat_tables = _flatten_reset_items(tables)
+    flat_exclude = _flatten_reset_items(exclude)
+    reset_order = _order_tables_for_reset(flat_tables, flat_exclude, default_schema=default_schema)
     if not reset_order:
         return []
     async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:

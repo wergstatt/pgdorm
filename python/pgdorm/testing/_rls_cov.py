@@ -8,7 +8,7 @@ from pgdorm.typing import (
     Expr,
     LocalSettings,
     PipeHandle,
-    Pool,
+    ReadPool,
     ResolvedPolicy,
     Role,
     Select,
@@ -112,10 +112,10 @@ def _build_policy_coverage(
 
 
 async def run_rls_coverage(
-    admin_pool: Pool,
+    admin_pool: ReadPool,
     table: type[Table],
     *,
-    role: Role | str,
+    role: Role,
     local_settings: LocalSettings | None,
     policies: Sequence[str] | None,
     fail_on_missing: bool,
@@ -123,7 +123,12 @@ async def run_rls_coverage(
     bool_or_fn: Callable[[Expr[bool]], Expr[bool | None]],
 ) -> SqlCoverageReport:
     """Verify `Policy.using_expr` (`allowed` vs `filtered_out`) via `admin_pool`."""
-    role_name = role.name if isinstance(role, Role) else role
+    if not isinstance(role, Role):
+        raise TypeError(
+            f"role must be a pg.Role instance, got {type(role).__name__} ({role!r}); "
+            "declare roles via pg.Role(...)"
+        )
+    role_name = role.name
     matched = _matching_using_policies(table, role_name=role_name, policies=policies)
     if not matched:
         suffix = f" and policies={tuple(policies)!r}" if policies is not None else ""

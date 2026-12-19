@@ -1,4 +1,5 @@
 import json
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -523,26 +524,32 @@ class SqlCoverageReport:
 
     def assert_min_coverage(
         self,
-        min_pct: float = 100.0,
+        fail_under: float = 100.0,
         *,
+        allow_unprobeable: bool = False,
         allow_probe_errors: bool = False,
     ) -> None:
-        if not (0.0 <= min_pct <= 100.0):
-            raise ValueError(f"min_pct must be between 0.0 and 100.0, got {min_pct}")
+        if math.isnan(fail_under) or not (0.0 <= fail_under <= 100.0):
+            raise ValueError(f"fail_under must be between 0.0 and 100.0, got {fail_under}")
         if not allow_probe_errors and self.probe_error_queries:
             raise AssertionError(
                 f"SQL branch coverage observed {len(self.probe_error_queries)} query(ies) "
                 f"with probe errors\n{self.format_term(show_missing=True)}"
             )
-        if min_pct > 0.0 and self.total_branches == 0:
+        if not allow_unprobeable and (unack := self.unacknowledged_unprobeable_queries):
             raise AssertionError(
-                f"SQL branch coverage has 0/0 coverable branches (required >= {min_pct:.1f}%)"
+                f"SQL branch coverage observed {len(unack)} unacknowledged unprobeable "
+                f"query(ies)\n{self.format_term(show_missing=True)}"
             )
-        if self.coverage_pct < min_pct:
+        if fail_under > 0.0 and self.total_branches == 0:
+            raise AssertionError(
+                f"SQL branch coverage has 0/0 coverable branches (required >= {fail_under:.1f}%)"
+            )
+        if self.coverage_pct < fail_under:
             raise AssertionError(
                 f"SQL branch coverage {self.coverage_pct:.1f}% "
                 f"({self.covered_branches}/{self.total_branches}) is below required "
-                f"{min_pct:.1f}%\n{self.format_term(show_missing=True)}"
+                f"{fail_under:.1f}%\n{self.format_term(show_missing=True)}"
             )
 
     def format_term(self, *, show_missing: bool = True, base_dir: Path | str | None = None) -> str:

@@ -1,4 +1,5 @@
 from pgdorm.enums import (
+    AsofDirection,
     CheckStatus,
     DefaultPrivilegeObject,
     ExtractField,
@@ -7,6 +8,7 @@ from pgdorm.enums import (
     FrameUnits,
     GeneratedMode,
     GroupByKind,
+    IndexMethod,
     IndexOrder,
     IsolationLevel,
     JoinKind,
@@ -25,6 +27,8 @@ from pgdorm.enums import (
     SetOpKind,
     SqlBranchKind,
     TableLockMode,
+    UniqueNulls,
+    Volatility,
 )
 from pgdorm.model import (
     AliasedExpr,
@@ -84,6 +88,7 @@ from pgdorm.model import (
     TableMeta,
     TableRef,
     TemporalForeignKey,
+    TemporalUnique,
     Tid,
     TsQuery,
     TsVector,
@@ -193,6 +198,7 @@ lazy from pgdorm.runtime import (
 
 __all__ = [
     "AliasedExpr",
+    "AsofDirection",
     "Assign",
     "BigInt",
     "BoolPredicate",
@@ -246,6 +252,7 @@ __all__ = [
     "HazardLevel",
     "HydrationTarget",
     "IndexAccessMethod",
+    "IndexMethod",
     "IndexOrder",
     "Inet",
     "InfixOp",
@@ -354,6 +361,7 @@ __all__ = [
     "TableRef",
     "TelemetryHook",
     "TemporalForeignKey",
+    "TemporalUnique",
     "Tid",
     "Trace",
     "Transaction",
@@ -361,11 +369,13 @@ __all__ = [
     "TsVector",
     "TypeDecorator",
     "TypeTable",
+    "UniqueNulls",
     "UnnestSource",
     "UnsetType",
     "UntypedParamRef",
     "Update",
     "ValueExpr",
+    "Volatility",
     "WindowFrame",
     "WireFlushInfo",
     "WithQuery",

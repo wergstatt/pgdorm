@@ -104,9 +104,7 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
         )
         h_ins_full = wpipe.insert(Region(code="PIPE-R", name="Pipe Region"))
         h_w_scal = wpipe.scalar(pg.lit(9))
-        h_w_opt = wpipe.scalar_or_none(
-            pg.select(Region).columns(Region.code).where(Region.code == "NONE")
-        )
+        h_w_opt = wpipe.scalar(pg.select(Region).columns(Region.code).where(Region.code == "NONE"))
     piped_summary = h_ins.one()
     assert piped_summary.email == "pipe@savanna.org"
     assert h_ins_full.one().code == "PIPE-R"
@@ -218,7 +216,7 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
         h_ex_pk = pipe.exists(Guest, jumbo.guest_id)
         h_ex_col = pipe.exists(Guest.email, "missing@savanna.org")
         h_cnt = pipe.scalar(pg.select(Guest).columns(pg.count()))
-        h_opt = pipe.scalar_or_none(
+        h_opt = pipe.scalar(
             pg.select(Guest).columns(Guest.email).where(Guest.guest_id == jumbo.guest_id)
         )
         h_col = pipe.add(
@@ -366,3 +364,120 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
         assert pool.stats().connections_in_use == 0
     finally:
         await pool.close()
+
+
+async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers(
+    dorm_db: TestDB,
+) -> None:
+    from datetime import UTC, datetime
+
+    from pgdorm.testing import reset_tables
+    from tests.test_support.dorm import ALL_TABLES, DoorEvent, Region
+
+    seed = await seed_full_dorm(dorm_db)
+    jumbo = seed.guests[0]
+    ro = dorm_db.read_only()
+
+    # 1. json_one_or_none on Pool, ReadPool, Transaction, and ReadTransaction (hit & miss)
+    q_hit = pg.select(Guest).columns(Guest.email).where(Guest.guest_id == jumbo.guest_id)
+    q_miss = pg.select(Guest).columns(Guest.email).where(Guest.guest_id == -999)
+    assert await dorm_db.json_one_or_none(q_hit) is not None
+    assert await dorm_db.json_one_or_none(q_miss) is None
+    assert await ro.json_one_or_none(q_hit) is not None
+    assert await ro.json_one_or_none(q_miss) is None
+    async with dorm_db.transaction() as tx:
+        assert await tx.json_one_or_none(q_hit) is not None
+        assert await tx.json_one_or_none(q_miss) is None
+    async with ro.read_transaction() as rtx:
+        assert await rtx.json_one_or_none(q_hit) is not None
+        assert await rtx.json_one_or_none(q_miss) is None
+
+    # 2. ReadPool.search_path property & comma-separated search_path normalization
+    assert dorm_db.search_path == dorm_db.schema
+    multi_comma = await pg.Pool.connect(
+        dorm_db.dsn,
+        search_path=f"{dorm_db.schema}, public",
+        config=pg.PoolConfig(prepared_statements=False),
+    )
+    try:
+        assert multi_comma.search_path is None
+        assert multi_comma.prepared_statements is False
+    finally:
+        await multi_comma.close()
+
+    async with await pg.DualPool.connect(
+        dorm_db.dsn,
+        dorm_db.dsn,
+        tx_config=pg.PoolConfig(prepared_statements=False),
+        direct_config=pg.PoolConfig(prepared_statements=True),
+    ) as dual:
+        assert dual.tx.prepared_statements is False
+        assert dual.direct.prepared_statements is True
+
+    # 3. Pool.create_partitions & Transaction.create_partitions in 1 RTT (plus empty no-op)
+    assert await dorm_db.create_partitions(DoorEvent, []) == []
+    async with dorm_db.trace() as tr_parts:
+        created_sqls = await dorm_db.create_partitions(
+            DoorEvent,
+            [
+                (
+                    "door_event_2027_01",
+                    pg.PartitionBounds.range(
+                        datetime(2027, 1, 1, tzinfo=UTC),
+                        datetime(2027, 2, 1, tzinfo=UTC),
+                    ),
+                ),
+                (
+                    "door_event_2027_02",
+                    pg.PartitionBounds.range(
+                        datetime(2027, 2, 1, tzinfo=UTC),
+                        datetime(2027, 3, 1, tzinfo=UTC),
+                    ),
+                ),
+            ],
+            if_not_exists=True,
+        )
+    assert tr_parts.rtts == 1
+    assert len(created_sqls) == 2
+
+    async with dorm_db.transaction() as tx:
+        assert await tx.create_partitions(DoorEvent, []) == []
+        tx_sqls = await tx.create_partitions(
+            DoorEvent,
+            [
+                (
+                    "door_event_2027_03",
+                    pg.PartitionBounds.range(
+                        datetime(2027, 3, 1, tzinfo=UTC),
+                        datetime(2027, 4, 1, tzinfo=UTC),
+                    ),
+                ),
+            ],
+        )
+        assert len(tx_sqls) == 1
+
+    # 4. Pipeline.advisory_xact_lock & Pipeline.notify in 1 RTT
+    async with dorm_db.listen("pipe_notify_ch") as listener:
+        async with (
+            dorm_db.trace() as tr_pn,
+            dorm_db.transaction() as tx,
+            tx.pipeline(commit=True) as p,
+        ):
+            p.advisory_xact_lock("dorm:pipe-lock")
+            p.notify("pipe_notify_ch", "ping")
+        assert tr_pn.rtts == 1
+        note = await listener.recv(timeout=2.0)
+        assert note is not None
+        assert note.payload == "ping"
+
+    # 5. TestDB(pool, schema=...) does not close caller's pool; reset_tables accepts Registry
+    wrapped = TestDB(dorm_db, schema=dorm_db.schema)
+    await wrapped.close()
+    assert await dorm_db.scalar(pg.lit(1)) == 1
+
+    await dorm_db.insert(Region(code="RST-1", name="Reset Me"))
+    reg = pg.Registry(*ALL_TABLES)
+    cleared = await reset_tables(dorm_db, reg)
+    assert "region" in cleared
+    assert "species_type" not in cleared
+    assert await dorm_db.all(pg.select(Region)) == []

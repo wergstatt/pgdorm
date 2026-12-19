@@ -49,11 +49,12 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
         schema="core",
     )
 
+    rls_role = pg.Role("pgdorm_rls_user")
     # BEGIN + SELECT set_config('app.tenant_id', 'DE', true) + INSERT parent +
     # INSERT child (via currval) + INSERT region + COMMIT = 1 SINGLE RTT!
     async with (
         pg_db.trace() as tr,
-        pg_db.transaction(local_settings={"role": "pgdorm_rls_user", "app.tenant_id": "DE"}) as tx,
+        pg_db.transaction(role=rls_role, local_settings={"app.tenant_id": "DE"}) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         h_dorm = pipe.add(
@@ -93,13 +94,15 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
     # Verify real PG RLS isolation: another tenant sees 0 rows; `DE` sees its row!
     async with pg_db.transaction(
         read_only=True,
-        local_settings={"role": "pgdorm_rls_user", "app.tenant_id": "FR"},
+        role=rls_role,
+        local_settings={"app.tenant_id": "FR"},
     ) as tx_other:
         assert await tx_other.all(pg.select(Dormitory)) == []
 
     async with pg_db.transaction(
         read_only=True,
-        local_settings={"role": "pgdorm_rls_user", "app.tenant_id": "DE"},
+        role=rls_role,
+        local_settings={"app.tenant_id": "DE"},
     ) as tx_de:
         visible = await tx_de.all(pg.select(Dormitory))
         assert [d.code for d in visible] == ["DORM-001"]

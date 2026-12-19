@@ -68,14 +68,16 @@ class DormSeededEnv:
 async def create_dorm_schema(pool: pg.Pool) -> None:
     """Create every Dormitory table in 1 RTT, then the partitions inserts route into."""
     await pool.create_all(*DORM_CORE_TABLES)
-    await pool.create_partition(DoorEvent, name="door_event_default", default=True)
-    await pool.create_partition(SecurityAlert, name="security_alert_default", default=True)
-    for remainder in (0, 1):
-        await pool.create_partition(
-            KeycardIssue,
-            name=f"keycard_issue_{remainder}",
-            for_values=f"WITH (MODULUS 2, REMAINDER {remainder})",
-        )
+    await pool.create_partition(
+        DoorEvent, name="door_event_default", bounds=pg.PartitionBounds.default()
+    )
+    await pool.create_partition(
+        SecurityAlert, name="security_alert_default", bounds=pg.PartitionBounds.default()
+    )
+    await pool.create_partitions(
+        KeycardIssue,
+        [(f"keycard_issue_{r}", pg.PartitionBounds.hash(modulus=2, remainder=r)) for r in (0, 1)],
+    )
 
 
 async def reset_dorm_tables(pool: pg.Pool) -> None:

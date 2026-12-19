@@ -43,6 +43,7 @@ from pgdorm.runtime._rbac_bootstrap import (
 )
 from pgdorm.runtime._read_pool import PoolConfig, ReadPool
 from pgdorm.runtime._scoped import ScopedPool
+from pgdorm.runtime._shortcuts import compile_create_partitions_batch
 from pgdorm.runtime._trace import ExplainPlan, PoolStats, TelemetryHook
 from pgdorm.runtime._tx import (
     LocalSettings,
@@ -202,39 +203,49 @@ class Pool(_WriteExecutor, ReadPool):
         parent: type[Table],
         *,
         name: str,
-        bounds: PartitionBounds | None = None,
-        for_values: str | None = None,
-        default: bool = False,
+        bounds: PartitionBounds,
         if_not_exists: bool = True,
     ) -> str:
         ddl = compile_create_partition(
             parent,
             name=name,
             bounds=bounds,
-            for_values=for_values,
-            default=default,
             if_not_exists=if_not_exists,
             search_path=self._search_path,
         )
         await self._rust.execute_ddl(ddl)
         return ddl.sql
 
+    async def create_partitions(
+        self,
+        parent: type[Table],
+        specs: Sequence[tuple[str, PartitionBounds]],
+        *,
+        if_not_exists: bool = False,
+    ) -> list[str]:
+        """Create multiple partitions of `parent` in a single 1-RTT transaction pipeline."""
+        if not specs:
+            return []
+        queries, sqls = compile_create_partitions_batch(
+            parent, specs, if_not_exists=if_not_exists, search_path=self._search_path
+        )
+        async with self.transaction() as tx:
+            await tx._rust.execute_pipeline(queries, commit=True)
+            tx._committed = True
+        return sqls
+
     async def attach_partition(
         self,
         parent: type[Table],
         partition: type[Table] | str,
         *,
-        bounds: PartitionBounds | None = None,
-        for_values: str | None = None,
-        default: bool = False,
+        bounds: PartitionBounds,
     ) -> str:
         """Attach an existing table as a partition of `parent`."""
         ddl = compile_attach_partition(
             parent,
             partition,
             bounds=bounds,
-            for_values=for_values,
-            default=default,
             search_path=self._search_path,
         )
         await self._rust.execute_ddl(ddl)
