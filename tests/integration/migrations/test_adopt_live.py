@@ -147,8 +147,8 @@ async def test_adopt_alembic_multi_head_render_initial_and_history_live(
         ]
 
         # Query adopted_history on both target schema (TRUE) and unrelated schema (FALSE)
-        assert len(await pgm_exec.adopted_history(pg_db, target_schema=schema)) == 3
-        assert await pgm_exec.adopted_history(pg_db, target_schema=f"{schema}_other") == []
+        assert len(await pgm_exec.adopted_history(pg_db, schema=schema)) == 3
+        assert await pgm_exec.adopted_history(pg_db, schema=f"{schema}_other") == []
 
         # Drift check with ignore_tables={"alembic_version"} reports 100% in sync!
         drift = await pgm.check_drift(

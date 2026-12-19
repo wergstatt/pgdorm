@@ -14,6 +14,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
 import pgdorm.migrate._exec as pgm_exec
+from pgdorm.runtime import ReadPool
 from pgdorm.testing import PgContainerInfo
 from tests.test_support.dorm import Region
 from tests.test_support.fixtures import worker_db_dsn
@@ -116,3 +117,23 @@ async def test_a_foreign_layout_stamp_still_answers_ledger_history_queries(
     async with await _fresh_pool(private_dsn, pg_info) as other:
         history = await pgm.migration_history(other, schema="core")
         assert [h.title for h in history] == ["init_region"]
+
+
+async def test_ledger_readers_accept_read_pool(
+    pool: pg.Pool, private_dsn: str, pg_info: PgContainerInfo
+) -> None:
+    await pool.create_schema("core", if_not_exists=True)
+    await pgm.sync_schema(pool, (Region,), title="init_region", schema="core")
+    async with await ReadPool.connect(private_dsn, pool_mode=pg_info.pool_mode) as reader:
+        history = await pgm.migration_history(reader, schema="core")
+        assert [h.title for h in history] == ["init_region"]
+        steps = await pgm.migration_steps(reader, schema="core")
+        assert steps
+        events = await pgm.migration_events(reader, schema="core")
+        assert events
+        assert await pgm_exec.adopted_history(reader, schema="core") == []
+        latest = await pgm_exec.latest_applied(reader, target_schema="core")
+        assert latest is not None
+        assert latest.title == "init_region"
+        dry = await pgm_exec.plan_upgrade(reader, (), schema="core", tables=(Region,))
+        assert dry.is_empty

@@ -108,11 +108,9 @@ async def _fetch_records_fallback(
     pool: ReadPool, target_schema: str, *, include_failed: bool, latest_only: bool
 ) -> list[MigrationRecord]:
     if latest_only:
-        assert isinstance(pool, Pool)
         rec = await latest_applied(pool, target_schema=target_schema)
         return [rec] if rec is not None else []
     if include_failed:
-        assert isinstance(pool, Pool)
         return await list_applied_and_failed(pool, target_schema=target_schema)
     return await list_applied(pool, target_schema=target_schema)
 
@@ -771,6 +769,10 @@ async def baseline_schema(
         schemas=managed,
         roles=tuple(r.name for r in phys_roles),
     )
+    if as_of is not None and as_of.after_snapshot_hash is not None:
+        verify_live_snapshot_hash(
+            live, as_of.after_snapshot_hash, phase="after", slug=as_of.slug
+        )
     ver = as_of.version if as_of is not None else new_migration_version()
     plan = compile_plan([], schema=target_schema, version=ver, title=clean_title, online=False)
     migration_record_id = await acquire_running(

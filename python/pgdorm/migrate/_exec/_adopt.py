@@ -19,7 +19,7 @@ from pgdorm.migrate._plan import (
 )
 from pgdorm.model import AnyTable, Col, FrozenRegistry, Registry, Table, col, pk
 from pgdorm.query import insert_many, select
-from pgdorm.runtime import Pool
+from pgdorm.runtime import Pool, ReadPool
 
 __all__ = [
     "AdoptOptions",
@@ -213,10 +213,10 @@ async def adopt_schema(
 
 
 async def adopted_history(
-    pool: Pool, *, target_schema: str | None = None
+    pool: ReadPool, *, schema: str | None = None
 ) -> list[LegacyMigrationRecord]:
-    """Return imported `LegacyMigrationRecord` provenance rows for `target_schema`."""
-    eff_schema = target_schema or pool._search_path or "public"
+    """Return imported `LegacyMigrationRecord` provenance rows for `schema`."""
+    eff_schema = schema or pool._search_path or "public"
     query = (
         select(LegacyMigrationRecord)
         .where(LegacyMigrationRecord.target_schema == eff_schema)
