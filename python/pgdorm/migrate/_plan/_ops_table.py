@@ -46,6 +46,7 @@ class CreateTableDdlSpec:
     name: str
     columns: Sequence[DdlColSpec]
     pk_columns: list[str]
+    primary_key_name: str | None = None
     uniques: Sequence[UniqueSnapshot]
     temporals: Sequence[TemporalSnapshot]
     fks: Sequence[DdlFkSpec]
@@ -183,6 +184,7 @@ class CreateTable(_BaseOp):
                     name=tbl.name,
                     columns=[col_spec(c) for c in tbl.columns],
                     pk_columns=list(tbl.pk_columns()),
+                    primary_key_name=tbl.primary_key_name,
                     uniques=tbl.unique_constraints,
                     temporals=tbl.temporal_constraints,
                     excludes=tbl.excludes,

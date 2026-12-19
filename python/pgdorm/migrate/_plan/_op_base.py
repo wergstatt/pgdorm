@@ -330,6 +330,14 @@ def _parse_on_delete(raw: str | None) -> tuple[OnDelete | None, tuple[str, ...]]
 _BUILTIN_INDEX_METHODS = frozenset(m.value for m in IndexMethod)
 
 
+def normalize_index_order(raw: str) -> IndexOrder:
+    """Normalize index sort-order strings (mapping explicit `'ASC'` to `IndexOrder.ASC`)."""
+    cleaned = " ".join(raw.strip().upper().split())
+    if cleaned in ("", "ASC"):
+        return IndexOrder.ASC
+    return IndexOrder(cleaned)
+
+
 def fk_spec(fk: FkSnapshot) -> DdlFkSpec:
     on_del, on_del_cols = _parse_on_delete(fk.on_delete)
     return DdlFkSpec(
@@ -367,7 +375,7 @@ def index_ddl_spec(
         nulls_not_distinct=idx.nulls_not_distinct,
         concurrently=concurrently,
         where_sql=idx.where_sql,
-        column_orders=[IndexOrder(o) for o in idx.column_orders] or None,
+        column_orders=[normalize_index_order(o) for o in idx.column_orders] or None,
         using=using,
         opclass=idx.opclass,
         exprs=list(idx.exprs),

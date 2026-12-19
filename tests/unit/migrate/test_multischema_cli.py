@@ -125,3 +125,13 @@ def test_cli_pg_error_formatting() -> None:
     err_plain = _make_pg_err("syntax error", sqlstate="")
     formatted_plain = format_pg_error(err_plain)
     assert formatted_plain == "PostgreSQL error: syntax error"
+
+
+def test_effective_schemas_respects_single_schema_override() -> None:
+    cli_app = importlib.import_module("pgdorm.migrate._cli._app")
+    cli_types = importlib.import_module("pgdorm.migrate._cli._types")
+    app = pgm.MigrationApp(schemas=("public", "billing"))
+    single = cli_types.CommonOptions(schema="custom", schemas=("custom",))
+    default = cli_types.CommonOptions()
+    assert cli_app._effective_schemas(app, single) == ("custom",)
+    assert cli_app._effective_schemas(app, default) == ("public", "billing")

@@ -171,10 +171,10 @@ def _starter_files(pkg: str) -> dict[str, str]:
             "globals().update(make_db_fixtures(SCHEMA))\n"
         ),
         "tests/test_migrations.py": (
-            f"import pgdorm as pg\nimport pgdorm.migrate as pgm\nfrom {pkg}.db import APP\n\n\n"
+            f"import pgdorm as pg\nfrom {pkg}.db import APP\n\n\n"
             "async def test_migrations_upgrade_cleanly(db: pg.Pool) -> None:\n"
-            "    await pgm.upgrade_schema(db, APP.migrations, tables=APP.tables)\n"
-            "    report = await pgm.check_drift(db, tables=APP.tables)\n"
+            "    await APP.upgrade(db)\n"
+            "    report = await APP.check_drift(db)\n"
             "    assert report.in_sync\n"
         ),
     }
@@ -291,11 +291,11 @@ async def _cmd_status(ctx: AppContext) -> CmdResult:
     drift_status = (
         "unknown" if not drift.has_baseline else ("clean" if drift.in_sync else "DRIFTED")
     )
-    latest_version, pending_ops = (hist[-1].version if hist else None), len(plan.ops)
+    latest_version, pending_ops = (latest.version if latest is not None else None), len(plan.ops)
     summary: JsonDict = {
         "schema": ctx.schema,
         "ledger_schema": PGDORM_SCHEMA,
-        "applied_count": len(hist),
+        "applied_count": len(applied),
         "latest_version": latest_version,
         "has_baseline": drift.has_baseline,
         "in_sync": drift.in_sync,
@@ -439,7 +439,7 @@ async def _cmd_baseline(ctx: AppContext, cmd: BaselineCmd) -> CmdResult:
         target_mig = next((m for m in _resolve_migrations(ctx) if m.version == cmd.as_of), None)
         if target_mig is None:
             raise HistoryDivergenceError(
-                f"Baseline version {cmd.as_of!r} not found in app.migrations."
+                f"Baseline version {cmd.as_of!r} not found in resolved migrations."
             )
     rec = await baseline_schema(
         ctx.pool,
