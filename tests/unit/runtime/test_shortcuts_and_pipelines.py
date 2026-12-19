@@ -238,9 +238,40 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     with pytest.raises(pg.QueryBuildError, match="got Guest"):
         h_entity.scalars()
 
-    # New pgdorm.typing exports are importable pure types
-    for name in ("AliasedExpr", "BoundCol", "NamedExpr", "PolicyCmd", "ReadPipeline", "Setting"):
+    # Verify root exports, pgdorm.typing enum parity, and pipeline guardrails.
+    for name in (
+        "AliasedExpr",
+        "AsofDirection",
+        "BoundCol",
+        "IndexMethod",
+        "NamedExpr",
+        "PolicyCmd",
+        "ReadPipeline",
+        "Setting",
+        "TemporalUnique",
+        "UniqueNulls",
+        "Volatility",
+    ):
         assert hasattr(pgt, name)
+    assert set(pg.enums.__all__) <= set(pgt.__all__)
+    assert "PartitionBounds" in pg.__all__
+    for removed in (
+        "DefaultPrivilegeObject",
+        "PgInfinity",
+        "PolicyCmd",
+        "Privilege",
+        "int4",
+        "text_array",
+    ):
+        assert removed not in pg.__all__
+    assert not hasattr(pgt.ReadPipeline, "scalar_or_none")
+    assert not hasattr(pgt.Pipeline, "scalar_or_none")
+
+    pool_pipe = pgt.Pipeline(object())  # ty: ignore[invalid-argument-type]
+    with pytest.raises(RuntimeError, match=r"advisory_xact_lock\(\) requires a transaction"):
+        pool_pipe.advisory_xact_lock("lock-key")
+    pool_pipe.notify("ch_unit", "hello")
+    assert len(pool_pipe._entries) == 1
     _ = (DoorEvent, datetime(2026, 1, 1, tzinfo=UTC), Decimal("1.00"), Species.SAVANNA)
 
 

@@ -41,6 +41,19 @@ def _require_int_min(value: int | None, name: str, *, minimum: int) -> None:
         raise ValueError(f"{name} must be >= {minimum}, got {value!r}")
 
 
+def _normalize_search_path(
+    search_path: str | Sequence[str] | None,
+) -> tuple[str | None, str | list[str] | None]:
+    if isinstance(search_path, str):
+        parts = [s.strip() for s in search_path.split(",") if s.strip()]
+        if len(parts) == 1:
+            return parts[0], parts[0]
+        return None, parts or None
+    schemas = list(search_path or ())
+    default_schema = schemas[0] if len(schemas) == 1 else None
+    return default_schema, schemas or None
+
+
 def _require_pos_float(value: float | None, name: str) -> None:
     if value is None:
         return
@@ -63,6 +76,7 @@ class PoolConfig:
     max_lifetime: float | None = None
     idle_timeout: float | None = None
     test_before_acquire: bool = False
+    prepared_statements: bool = True
     prepare_threshold: int = 1
     application_name: str | None = None
     after_connect: Callable[[Connection], Awaitable[None]] | None = None
@@ -152,13 +166,7 @@ class ReadPool(_ReadExecutor):
                 "(session state leaks across pooled transactions); "
                 "use transaction(local_settings=...) instead."
             )
-        if isinstance(search_path, str):
-            default_schema: str | None = search_path
-            wire_search_path: str | list[str] | None = search_path
-        else:
-            schemas = list(search_path or ())
-            default_schema = schemas[0] if len(schemas) == 1 else None
-            wire_search_path = schemas or None
+        default_schema, wire_search_path = _normalize_search_path(search_path)
         wrapped_hook: Callable[[RustSession], Awaitable[None]] | None = None
         if cfg.after_connect is not None:
             user_cb = cfg.after_connect
@@ -172,7 +180,7 @@ class ReadPool(_ReadExecutor):
             max_size=max_size,
             search_path=wire_search_path,
             pool_mode=pool_mode,
-            prepared_statements=prepared_statements,
+            prepared_statements=prepared_statements and cfg.prepared_statements,
             prepare_threshold=cfg.prepare_threshold,
             acquire_timeout=cfg.acquire_timeout,
             max_waiting=cfg.max_waiting,
@@ -272,6 +280,10 @@ class ReadPool(_ReadExecutor):
     @property
     def pool_mode(self) -> PoolMode:
         return self._pool_mode
+
+    @property
+    def search_path(self) -> str | None:
+        return self._search_path
 
     @property
     def prepared_statements(self) -> bool:

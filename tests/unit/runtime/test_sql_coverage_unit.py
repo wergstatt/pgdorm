@@ -219,6 +219,8 @@ def test_report_merge_term_json_and_assertions(tmp_path: Path) -> None:
         r1.assert_min_coverage(75.0)
     with pytest.raises(ValueError, match=r"between 0\.0 and 100\.0"):
         r1.assert_min_coverage(101.0)
+    with pytest.raises(ValueError, match=r"between 0\.0 and 100\.0"):
+        r1.assert_min_coverage(float("nan"))
     with pytest.raises(AssertionError, match="0/0 coverable branches"):
         SqlCoverageReport().assert_min_coverage(1.0)
     SqlCoverageReport().assert_min_coverage(0.0)
@@ -232,7 +234,9 @@ def test_report_merge_term_json_and_assertions(tmp_path: Path) -> None:
     assert len(merged.probe_error_queries) == 1
     with pytest.raises(AssertionError, match="probe errors"):
         merged.assert_min_coverage(80.0)
-    merged.assert_min_coverage(80.0, allow_probe_errors=True)
+    with pytest.raises(AssertionError, match="unacknowledged unprobeable"):
+        merged.assert_min_coverage(80.0, allow_probe_errors=True)
+    merged.assert_min_coverage(80.0, allow_unprobeable=True, allow_probe_errors=True)
 
     term_missing = merged.format_term(show_missing=True)
     assert "pgdorm SQL Branch Coverage" in term_missing

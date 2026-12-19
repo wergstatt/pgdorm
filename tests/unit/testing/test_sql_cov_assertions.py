@@ -197,3 +197,26 @@ def test_assert_sql_cov_unprobeable_handling_and_combined_diagnostics() -> None:
     assert "Unacknowledged unprobeable SQL queries (1):" in combined_msg
     assert "is below fail_under=100.0%" in combined_msg
     assert "app/custom.py:31 (partial_fn)" in combined_msg
+
+
+async def test_assert_rls_coverage_requires_role_and_testdb_defaults_non_owning() -> None:
+    import pgdorm as pg
+    from pgdorm.testing import TestDB, assert_rls_coverage
+    from pgdorm.testing._db import _flatten_reset_items
+    from tests.test_support.dorm import Guest, Region, SpeciesType
+
+    with pytest.raises(TypeError, match=r"role must be a pg\.Role instance"):
+        await assert_rls_coverage(
+            object(),  # ty: ignore[invalid-argument-type]
+            Guest,
+            role="raw_role",  # ty: ignore[invalid-argument-type]
+        )
+
+    reg = pg.Registry(Region, SpeciesType)
+    assert _flatten_reset_items((reg, Region)) == (Region, SpeciesType)
+    assert _flatten_reset_items((reg.freeze(),)) == (Region, SpeciesType)
+
+    import inspect
+
+    sig = inspect.signature(TestDB.__init__)
+    assert sig.parameters["owns_pool"].default is False

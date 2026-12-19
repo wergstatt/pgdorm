@@ -7,7 +7,7 @@ from typing import Literal, Protocol, overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPool, RustSession, RustTx
 from pgdorm.enums import IsolationLevel, PoolMode, TableLockMode, _require_opt_enum
-from pgdorm.model import ColBase, Expr, Role, SettingBase, SettingValue, Table, lit
+from pgdorm.model import ColBase, Expr, PartitionBounds, Role, SettingBase, SettingValue, Table, lit
 from pgdorm.query import (
     Executable,
     KeyedSeed,
@@ -32,6 +32,7 @@ from pgdorm.runtime._executors import (
 )
 from pgdorm.runtime._keyed import KeyedFixpointResult, execute_keyed_fixpoint
 from pgdorm.runtime._pipeline import Pipeline, ReadPipeline
+from pgdorm.runtime._shortcuts import compile_create_partitions_batch
 from pgdorm.runtime._trace import ExplainPlan
 
 
@@ -114,14 +115,18 @@ def prepare_tx_settings(
     role: Role | None = None,
 ) -> _NormalizedSettings | None:
     pairs = _normalize_local_settings(local_settings) or []
-    if role is None:
-        return _NormalizedSettings(tuple(pairs)) if pairs else None
-    validated = validate_role(role)
     for key, _ in pairs:
         if key.strip().lower() == "role":
+            if role is None:
+                raise ValueError(
+                    "Cannot pass 'role' in local_settings; pass role=pg.Role(...) instead."
+                )
             raise ValueError(
                 "Cannot combine role=... with a 'role' entry in local_settings; pass role= alone."
             )
+    if role is None:
+        return _NormalizedSettings(tuple(pairs)) if pairs else None
+    validated = validate_role(role)
     return _NormalizedSettings((("role", validated.name), *pairs))
 
 
@@ -282,6 +287,23 @@ class Transaction(_WriteExecutor, ReadTransaction):
         row = rows[0]
         assert isinstance(row, tuple)
         return bool(row[0])
+
+    async def create_partitions(
+        self,
+        parent: type[Table],
+        specs: Sequence[tuple[str, PartitionBounds]],
+        *,
+        if_not_exists: bool = False,
+    ) -> list[str]:
+        """Create multiple partitions of `parent` in a single 1-RTT wire pipeline."""
+        self._ensure_open()
+        if not specs:
+            return []
+        queries, sqls = compile_create_partitions_batch(
+            parent, specs, if_not_exists=if_not_exists, search_path=self._search_path
+        )
+        await self._rust.execute_pipeline(queries, commit=False)
+        return sqls
 
     async def lock(
         self,

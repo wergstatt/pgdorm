@@ -514,11 +514,24 @@ class _ReadExecutor:
             on_open=on_open,
         )
 
+    async def _exec_json_one_or_none(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
+    ) -> bytes | None:
+        try:
+            return await self._exec_json(stmt, single_object=True, mode=mode)
+        except NoResultError:
+            return None
+
     async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
         return await self._exec_json(stmt, single_object=False, mode=mode)
 
     async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
         return await self._exec_json(stmt, single_object=True, mode=mode)
+
+    async def json_one_or_none(
+        self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT
+    ) -> bytes | None:
+        return await self._exec_json_one_or_none(stmt, mode=mode)
 
 
 class _WriteExecutor(_ReadExecutor):
@@ -551,6 +564,11 @@ class _WriteExecutor(_ReadExecutor):
         self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes:
         return await self._exec_json(stmt, single_object=True, mode=mode)
+
+    async def json_one_or_none(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
+    ) -> bytes | None:
+        return await self._exec_json_one_or_none(stmt, mode=mode)
 
     async def notify(self, channel: str, payload: NotifyPayload = "") -> None:
         encoded = encode_notify_payload(payload)

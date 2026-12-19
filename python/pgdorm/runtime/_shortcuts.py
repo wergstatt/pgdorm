@@ -5,15 +5,17 @@ Routing executors (`Pool`/`ReadPool`/`Transaction`/`ReadTransaction`) and pipeli
 caching and keeps `--pgdorm-sql-cov-source=pgdorm` attribution on a single statement site.
 """
 
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import overload
 from weakref import WeakKeyDictionary
 
-from pgdorm._pgdorm import RustCompiledQuery, RustExpr
-from pgdorm.model import ColBase, Create, Expr, Patch, QueryBuildError, Table
+from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, ddl_as_query
+from pgdorm.model import ColBase, Create, Expr, PartitionBounds, Patch, QueryBuildError, Table
 from pgdorm.query import (
     Returning,
     Select,
+    compile_create_partition,
     compile_statement,
     select_expr,
 )
@@ -289,3 +291,24 @@ def build_update_stmt[T: Table](
     raise QueryBuildError(
         f"update() expects (Patch, key) or (Table, Patch), got {type(first).__name__}"
     )
+
+
+def compile_create_partitions_batch(
+    parent: type[Table],
+    specs: Sequence[tuple[str, PartitionBounds]],
+    *,
+    if_not_exists: bool = False,
+    search_path: str | None = None,
+) -> tuple[list[RustCompiledQuery], list[str]]:
+    """Compile multiple `CREATE TABLE ... PARTITION OF` statements for 1-RTT execution."""
+    ddls: list[RustCompiledDdl] = [
+        compile_create_partition(
+            parent,
+            name=name,
+            bounds=bounds,
+            if_not_exists=if_not_exists,
+            search_path=search_path,
+        )
+        for name, bounds in specs
+    ]
+    return [ddl_as_query(ddl) for ddl in ddls], [ddl.sql for ddl in ddls]

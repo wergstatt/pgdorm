@@ -26,9 +26,11 @@ from pgdorm.query import (
     compile_lock_table_batch,
     compile_stage_batch,
     compile_statement,
+    func,
     hydration_target,
     select_expr,
 )
+from pgdorm.runtime._advisory import AdvisoryLockKey, build_advisory_xact_lock_query
 from pgdorm.runtime._shortcuts import (
     build_insert_stmt,
     build_update_stmt,
@@ -47,6 +49,7 @@ from pgdorm.runtime._sql_cov import (
 )
 from pgdorm.runtime._sql_cov_catalog import ensure_safe_functions
 from pgdorm.runtime._sql_cov_report import SqlCallsite
+lazy from pgdorm.runtime._listen import NotifyPayload, encode_notify_payload
 
 _MISSING: object = object()
 
@@ -289,9 +292,6 @@ class ReadPipeline:
     def scalar[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> PipeHandle[T]:
         return self._add_scalar(target)
 
-    def scalar_or_none[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> PipeHandle[T]:
-        return self._add_scalar(target)
-
     def wave(self, builder: Callable[[Self], None]) -> Callable[[Self], None]:
         self._waves.append(lambda: builder(self))
         return builder
@@ -399,9 +399,6 @@ class Pipeline(ReadPipeline):
     def scalar[T](self, target: Expr[T] | Executable[tuple[T]]) -> PipeHandle[T]:
         return self._add_scalar(target)
 
-    def scalar_or_none[T](self, target: Expr[T] | Executable[tuple[T]]) -> PipeHandle[T]:
-        return self._add_scalar(target)
-
     def _add_compiled(self, query: RustCompiledQuery) -> None:
         self._entries.append((query, PipeHandle[ResultRow](None), None))
 
@@ -494,6 +491,26 @@ class Pipeline(ReadPipeline):
         tag: str | None = None,
     ) -> PipeHandle[object]:
         return self.add(build_update_stmt(first, second, by=by, into=into, tag=tag))
+
+    def advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> None:
+        """Queue a transaction-scoped advisory lock inside a transaction pipeline."""
+        in_tx = isinstance(self._rust_exec, RustTx)
+        if not in_tx:
+            raise RuntimeError(
+                "Pipeline.advisory_xact_lock() requires a transaction pipeline "
+                "(use `async with pool.transaction() as tx: async with tx.pipeline() as pipe:`)"
+            )
+        self.add(build_advisory_xact_lock_query(key, shared=shared))
+
+    def notify(self, channel: str, payload: NotifyPayload = "") -> None:
+        """Queue a `pg_notify(...)` call in the current 1-RTT pipeline."""
+        encoded = encode_notify_payload(payload)
+        self._add_compiled(
+            compile_statement(
+                select_expr(func("pg_notify", channel, encoded)),
+                search_path=self._search_path,
+            )
+        )
 
     def lock(
         self,

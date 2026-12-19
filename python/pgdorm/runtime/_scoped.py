@@ -8,8 +8,8 @@ from pgdorm._pgdorm import (
     RustPool,
     RustTx,
 )
-from pgdorm.enums import IsolationLevel, JsonMode, PoolMode
-from pgdorm.model import NoResultError, Role
+from pgdorm.enums import IsolationLevel, PoolMode
+from pgdorm.model import Role
 from pgdorm.query import Executable, HydrationTarget, ReadQuery, func, select_expr
 from pgdorm.runtime._executors import (
     RowStream,
@@ -201,19 +201,6 @@ class ScopedReadPool(_ReadExecutor):
             await rust_tx.rollback()
             raise
 
-    async def _exec_json_one_or_none(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
-    ) -> bytes | None:
-        try:
-            return await self._exec_json(stmt, single_object=True, mode=mode)
-        except NoResultError:
-            return None
-
-    async def json_one_or_none(
-        self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT
-    ) -> bytes | None:
-        return await self._exec_json_one_or_none(stmt, mode=mode)
-
     def _stream_compiled[RetT](
         self,
         compiled: RustCompiledQuery,
@@ -328,11 +315,6 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
             search_path=self._search_path,
             pool_mode=self._pool_mode,
         )
-
-    async def json_one_or_none(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
-    ) -> bytes | None:
-        return await self._exec_json_one_or_none(stmt, mode=mode)
 
     async def execute(self, stmt: Executable[object]) -> int:
         compiled, pending = await _probe_compiled(

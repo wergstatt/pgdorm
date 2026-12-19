@@ -45,7 +45,7 @@ class WorkspaceUnforced(pg.Table, schema="workspace", rls=True, force_rls=False)
         return (
             pg.Policy(
                 "workspace_unforced_read",
-                cmd=pg.PolicyCmd.SELECT,
+                cmd=pg.enums.PolicyCmd.SELECT,
                 using=pg.lit(True),
             ),
         )
@@ -123,7 +123,7 @@ class Document(pg.Table, schema="workspace"):
         return (
             pg.Policy(
                 "workspace_select",
-                cmd=pg.PolicyCmd.SELECT,
+                cmd=pg.enums.PolicyCmd.SELECT,
                 roles=(APP_ROLE, "PUBLIC", "app_user"),
                 using=cls.is_public
                 | pg.exists(
@@ -136,13 +136,13 @@ class Document(pg.Table, schema="workspace"):
             ),
             pg.Policy(
                 "workspace_insert",
-                cmd=pg.PolicyCmd.INSERT,
+                cmd=pg.enums.PolicyCmd.INSERT,
                 roles=(APP_ROLE,),
                 with_check=cls.workspace_id == CURRENT_TENANT.current(),
             ),
             pg.Policy(
                 "workspace_restrictive",
-                cmd=pg.PolicyCmd.UPDATE,
+                cmd=pg.enums.PolicyCmd.UPDATE,
                 permissive=False,
                 roles=(APP_ROLE,),
                 using=cls.is_public,
@@ -150,7 +150,7 @@ class Document(pg.Table, schema="workspace"):
             ),
             pg.Policy(
                 "workspace_delete",
-                cmd=pg.PolicyCmd.DELETE,
+                cmd=pg.enums.PolicyCmd.DELETE,
                 roles=(),
                 using=cls.workspace_id == CURRENT_TENANT.current(),
             ),
@@ -163,7 +163,7 @@ class DocumentUnforced(pg.Table, schema="workspace", force_rls=False):
 
     @classmethod
     def __policies__(cls) -> tuple[pg.Policy, ...]:
-        return (pg.Policy("public_read", cmd=pg.PolicyCmd.SELECT, using=cls.is_public),)
+        return (pg.Policy("public_read", cmd=pg.enums.PolicyCmd.SELECT, using=cls.is_public),)
 
 
 class DocumentTemporalAccess(pg.Table, schema="workspace"):
@@ -175,7 +175,7 @@ class DocumentTemporalAccess(pg.Table, schema="workspace"):
         return (
             pg.Policy(
                 "temporal_member_read",
-                cmd=pg.PolicyCmd.SELECT,
+                cmd=pg.enums.PolicyCmd.SELECT,
                 roles=(APP_ROLE,),
                 using=pg.exists(
                     pg.select(MembershipWindow)
@@ -195,7 +195,7 @@ class DocumentCompositeUniqueAccess(pg.Table, schema="workspace"):
         return (
             pg.Policy(
                 "unique_role_tag_read",
-                cmd=pg.PolicyCmd.SELECT,
+                cmd=pg.enums.PolicyCmd.SELECT,
                 roles=(APP_ROLE,),
                 using=pg.exists(
                     pg.select(Member)
@@ -215,7 +215,7 @@ class DocumentSeqScanOptOut(pg.Table, schema="workspace"):
         return (
             pg.Policy(
                 "badge_lookup_read",
-                cmd=pg.PolicyCmd.SELECT,
+                cmd=pg.enums.PolicyCmd.SELECT,
                 roles=(APP_ROLE,),
                 using=pg.exists(
                     pg.select(Member)
@@ -236,7 +236,7 @@ class DocumentJoinedSubqueryOptOut(pg.Table, schema="workspace"):
         return (
             pg.Policy(
                 "joined_lookup_read",
-                cmd=pg.PolicyCmd.SELECT,
+                cmd=pg.enums.PolicyCmd.SELECT,
                 roles=(APP_ROLE,),
                 using=pg.exists(
                     pg.select(Member)
@@ -272,7 +272,7 @@ class DocumentNestedSubqueryOptOut(pg.Table, schema="workspace"):
         return (
             pg.Policy(
                 "nested_lookup_read",
-                cmd=pg.PolicyCmd.SELECT,
+                cmd=pg.enums.PolicyCmd.SELECT,
                 roles=(APP_ROLE,),
                 using=pg.exists(outer),
             ),
@@ -288,7 +288,7 @@ class DocumentUnindexedSubquery(pg.Table, schema="workspace"):
         return (
             pg.Policy(
                 "unindexed_badge_read",
-                cmd=pg.PolicyCmd.SELECT,
+                cmd=pg.enums.PolicyCmd.SELECT,
                 roles=(APP_ROLE,),
                 using=pg.exists(
                     pg.select(Member)
@@ -308,7 +308,7 @@ class DocumentExprIndexOnly(pg.Table, schema="workspace"):
         return (
             pg.Policy(
                 "expr_index_read",
-                cmd=pg.PolicyCmd.SELECT,
+                cmd=pg.enums.PolicyCmd.SELECT,
                 roles=(APP_ROLE,),
                 using=pg.exists(
                     pg.select(Member)
@@ -328,7 +328,7 @@ class DocumentUncorrelatedSubquery(pg.Table, schema="workspace"):
         return (
             pg.Policy(
                 "uncorrelated_badge_read",
-                cmd=pg.PolicyCmd.SELECT,
+                cmd=pg.enums.PolicyCmd.SELECT,
                 roles=(APP_ROLE,),
                 using=pg.in_subquery(
                     cls.badge_code,
@@ -347,7 +347,7 @@ class DocumentUndeclaredRole(pg.Table, schema="workspace"):
         return (
             pg.Policy(
                 "ghost_read",
-                cmd=pg.PolicyCmd.SELECT,
+                cmd=pg.enums.PolicyCmd.SELECT,
                 roles=("ghost_role",),
                 using=cls.is_public,
             ),
