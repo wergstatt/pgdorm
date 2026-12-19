@@ -1,4 +1,4 @@
-<!-- archmap source sha256=e4b5ffe39a2f687c201982bcc3c4131ff8a42b582d13f3a6ac7b5cee933c89da -->
+<!-- archmap source sha256=916c5934302ed73e9929ed05b30689ad4afa72345023f62473e4be6d3d659022 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 812.00 686.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:1083px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -185,7 +185,7 @@
 <title>pgdorm.model</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M382.03,-105.52C382.03,-105.52 321.97,-105.52 321.97,-105.52 316.51,-105.52 311.05,-100.06 311.05,-94.6 311.05,-94.6 311.05,-83.68 311.05,-83.68 311.05,-78.22 316.51,-72.76 321.97,-72.76 321.97,-72.76 382.03,-72.76 382.03,-72.76 387.49,-72.76 392.95,-78.22 392.95,-83.68 392.95,-83.68 392.95,-94.6 392.95,-94.6 392.95,-100.06 387.49,-105.52 382.03,-105.52"/>
 <text xml:space="preserve" text-anchor="middle" x="352" y="-92.19" font-family="Courier,monospace" font-size="11.00">model</text>
-<text xml:space="preserve" text-anchor="middle" x="352" y="-78.69" font-family="Courier,monospace" font-size="11.00">28 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="352" y="-78.69" font-family="Courier,monospace" font-size="11.00">30 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.model&#45;&gt;pgdorm.enums</title>
@@ -207,7 +207,7 @@
 <title>pgdorm.query</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M382.03,-162.28C382.03,-162.28 321.97,-162.28 321.97,-162.28 316.51,-162.28 311.05,-156.82 311.05,-151.36 311.05,-151.36 311.05,-140.44 311.05,-140.44 311.05,-134.98 316.51,-129.52 321.97,-129.52 321.97,-129.52 382.03,-129.52 382.03,-129.52 387.49,-129.52 392.95,-134.98 392.95,-140.44 392.95,-140.44 392.95,-151.36 392.95,-151.36 392.95,-156.82 387.49,-162.28 382.03,-162.28"/>
 <text xml:space="preserve" text-anchor="middle" x="352" y="-148.95" font-family="Courier,monospace" font-size="11.00">query</text>
-<text xml:space="preserve" text-anchor="middle" x="352" y="-135.45" font-family="Courier,monospace" font-size="11.00">20 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="352" y="-135.45" font-family="Courier,monospace" font-size="11.00">22 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.query&#45;&gt;pgdorm.model</title>

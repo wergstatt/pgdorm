@@ -1199,7 +1199,8 @@ Sentinel/type namespace representing `RETURNING` projections on DML statements (
 
 <!-- dorm:sig pgdorm.typing:ReturningRef -->
 ```python title="signature"
-class ReturningRef[T = PgValue](ReturningRefBase): ...
+class ReturningRef[T = PgValue](ReturningRefBase):
+    def alias(self, name: str) -> ReturningRef[T]: ...
 ```
 <!-- /dorm:sig -->
 
