@@ -59,10 +59,11 @@ class WorkspaceScope:
     ws_id: int
     base_ws_id: int | None
     is_base: bool
+    fallback_to_base: bool = False
 
     @property
     def is_overlay(self) -> bool:
-        return not self.is_base and self.base_ws_id is not None
+        return not self.is_base and not self.fallback_to_base and self.base_ws_id is not None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -100,11 +101,22 @@ async def resolve_workspace_scope(
         )
     )
     by_name = {str(r[1]): (int(r[0]), bool(r[2])) for r in ws_rows}
-    if workspace not in by_name:
-        return None
-    ws_id, is_base = by_name[workspace]
     base_entry = by_name.get(BASE_WORKSPACE)
     base_ws_id = base_entry[0] if base_entry is not None else None
+    if workspace not in by_name:
+        if base_ws_id is None:
+            return None
+        return WorkspaceScope(
+            repo_id=repo_id,
+            repo_key=repo_key,
+            root_path=root_path,
+            workspace=workspace,
+            ws_id=base_ws_id,
+            base_ws_id=base_ws_id,
+            is_base=False,
+            fallback_to_base=True,
+        )
+    ws_id, is_base = by_name[workspace]
     return WorkspaceScope(
         repo_id=repo_id,
         repo_key=repo_key,
@@ -224,23 +236,34 @@ def row_to_neighbor_match(row: tuple[object, ...]) -> SymbolMatch:
     )
 
 
+def _match_tier(sym: SymbolMatch, needle: str) -> int:
+    if not needle or sym.symbol_key == needle:
+        return 0
+    if sym.qualified_name == needle:
+        return 1
+    if sym.name == needle:
+        return 2
+    file_name = sym.file_path.rsplit("/", maxsplit=1)[-1]
+    file_stem = file_name.rsplit(".", maxsplit=1)[0]
+    if needle in (sym.file_path, file_name, file_stem):
+        return 3
+    needle_lower = needle.lower()
+    if needle_lower in (sym.name.lower(), file_name.lower()):
+        return 4
+    return (
+        5 if needle_lower in sym.name.lower() or needle_lower in sym.qualified_name.lower() else 6
+    )
+
+
 def symbol_sort_key(
     sym: SymbolMatch,
     *,
     focal_query: str = "",
 ) -> tuple[int, int, int, str, int]:
     """Deterministic ranking: exact matches -> impl files -> path:line."""
-    if not focal_query or sym.symbol_key == focal_query:
-        exact = 0
-    elif sym.qualified_name == focal_query:
-        exact = 1
-    elif sym.name == focal_query:
-        exact = 2
-    else:
-        exact = 3
     is_file = 1 if sym.kind == NodeKindType.FILE.name else 0
     return (
-        exact,
+        _match_tier(sym, focal_query),
         is_file,
         file_priority_rank(sym.file_path),
         sym.file_path,

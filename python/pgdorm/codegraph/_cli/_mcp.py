@@ -1,4 +1,4 @@
-"""Lean 7-tool stdio JSON-RPC 2.0 MCP server for `pgdorm.codegraph`."""
+"""Lean 8-tool stdio JSON-RPC 2.0 MCP server for `pgdorm.codegraph`."""
 
 import json
 import sys
@@ -11,9 +11,11 @@ from pgdorm.codegraph._cli._format import (
     format_impact,
     format_node_detail,
     format_symbol_list,
+    format_trace,
     truncate_output,
 )
 from pgdorm.codegraph._query import (
+    TraceDirection,
     compute_impact,
     explore_area,
     find_affected,
@@ -21,6 +23,7 @@ from pgdorm.codegraph._query import (
     find_callers,
     get_node,
     search_symbols,
+    trace_path,
 )
 from pgdorm.codegraph._sync import BASE_WORKSPACE
 from pgdorm.runtime import Pool
@@ -115,7 +118,10 @@ MCP_TOOLS: tuple[dict[str, object], ...] = (
     },
     {
         "name": "pgdorm_cg_affected",
-        "description": "Map changed files to affected crates, FFI hops, tests, and docs.",
+        "description": (
+            "Map changed files or `file:start-end` spans to affected crates, FFI hops, "
+            "tests, and docs."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -124,6 +130,26 @@ MCP_TOOLS: tuple[dict[str, object], ...] = (
                 "max_depth": {"type": "integer", "default": 4},
             },
             "required": ["files"],
+        },
+    },
+    {
+        "name": "pgdorm_cg_trace",
+        "description": "Find the shortest cross-layer dependency path between two symbols.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "source": {"type": "string"},
+                "target": {"type": "string"},
+                "workspace": {"type": "string", "default": BASE_WORKSPACE},
+                "direction": {
+                    "type": "string",
+                    "enum": ["both", "forward", "reverse"],
+                    "default": "both",
+                },
+                "max_depth": {"type": "integer", "default": 6},
+                "include_tests": {"type": "boolean", "default": False},
+            },
+            "required": ["source", "target"],
         },
     },
 )
@@ -172,6 +198,17 @@ def _str_list_arg(args: Mapping[str, object], key: str) -> list[str]:
     return list(raw)
 
 
+def _direction_arg(args: Mapping[str, object]) -> TraceDirection:
+    raw = _str_arg(args, "direction", "both")
+    if raw == "both":
+        return "both"
+    if raw == "forward":
+        return "forward"
+    if raw == "reverse":
+        return "reverse"
+    raise ValueError(f"Expected 'both', 'forward', or 'reverse' for 'direction', got {raw!r}")
+
+
 async def _exec_graph_tool(
     pool: Pool,
     *,
@@ -186,7 +223,7 @@ async def _exec_graph_tool(
         res = await compute_impact(
             pool, sym, repo_key=repo_key, workspace=workspace, max_depth=depth
         )
-        return _tool_text(format_impact(res, symbol=sym))
+        return _tool_text(format_impact(res, symbol=sym, surface="mcp"))
     if name == "pgdorm_cg_affected":
         files = _str_list_arg(args, "files")
         depth = _int_arg(args, "max_depth", 4)
@@ -194,6 +231,23 @@ async def _exec_graph_tool(
             pool, files, repo_key=repo_key, workspace=workspace, max_depth=depth
         )
         return _tool_text(format_affected(res_aff))
+    if name == "pgdorm_cg_trace":
+        src = _str_arg(args, "source")
+        tgt = _str_arg(args, "target")
+        direction = _direction_arg(args)
+        depth = _int_arg(args, "max_depth", 6)
+        inc_tests = _bool_arg(args, "include_tests", False)
+        tr = await trace_path(
+            pool,
+            src,
+            tgt,
+            repo_key=repo_key,
+            workspace=workspace,
+            direction=direction,
+            max_depth=depth,
+            include_tests=inc_tests,
+        )
+        return _tool_text(format_trace(tr, source=src, target=tgt, surface="mcp"))
     return _tool_text(f"Unknown tool: {name!r}", is_error=True)
 
 
@@ -208,13 +262,15 @@ async def _exec_tool(
     if name == "pgdorm_cg_explore":
         q = _str_arg(args, "query")
         limit = _int_arg(args, "limit", 5)
-        text = await explore_area(pool, q, repo_key=repo_key, workspace=workspace, limit=limit)
+        text = await explore_area(
+            pool, q, repo_key=repo_key, workspace=workspace, limit=limit, surface="mcp"
+        )
         return _tool_text(text)
     if name == "pgdorm_cg_node":
         sym = _str_arg(args, "symbol")
         inc = _bool_arg(args, "include_code", True)
         detail = await get_node(pool, sym, repo_key=repo_key, workspace=workspace, include_code=inc)
-        return _tool_text(format_node_detail(detail, symbol=sym, repo_key=repo_key))
+        return _tool_text(format_node_detail(detail, symbol=sym, repo_key=repo_key, surface="mcp"))
     if name == "pgdorm_cg_search":
         q = _str_arg(args, "query")
         limit = _int_arg(args, "limit", 20)

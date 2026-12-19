@@ -1,6 +1,7 @@
 """Read queries for status, search, node details, neighborhood, and area exploration."""
 
 from collections.abc import Sequence
+from typing import Literal
 
 from pgdorm.codegraph._query._overlay import (
     NODE_COLS,
@@ -19,6 +20,7 @@ from pgdorm.codegraph._query._types import (
     GraphStatus,
     NodeDetail,
     SymbolMatch,
+    format_explore_block,
 )
 from pgdorm.codegraph._schema import EdgeKindType, GraphFile, NodeKindType, SymbolEdge, SymbolNode
 from pgdorm.codegraph._sync import BASE_WORKSPACE
@@ -27,6 +29,7 @@ from pgdorm.query import count, select, with_
 from pgdorm.runtime import Pool
 
 _MAX_SNIPPET_LINES = 120
+_EXPLORE_SNIPPET_LINES = 35
 _EXPLORE_FETCH_LIMIT = 20
 
 
@@ -34,14 +37,23 @@ def _node_exprs(bundle: OverlayBundle) -> tuple[ColBase | ExprBase, ...]:
     return tuple(bundle.nodes[col] for col in NODE_COLS)
 
 
-def _format_snippet(source_text: str, start_line: int, end_line: int) -> str:
+def _format_snippet(
+    source_text: str,
+    start_line: int,
+    end_line: int,
+    *,
+    max_lines: int = _MAX_SNIPPET_LINES,
+    pad_short: bool = False,
+) -> str:
     if not source_text:
         return ""
     lines = source_text.splitlines()
-    lo = max(1, start_line)
-    hi = min(len(lines), max(lo, end_line), lo + _MAX_SNIPPET_LINES - 1)
-    if lo > len(lines):
+    if start_line > len(lines):
         return ""
+    span = max(1, end_line - start_line + 1)
+    pad = 2 if pad_short and span <= 3 else 0
+    lo = max(1, start_line - pad)
+    hi = min(len(lines), max(start_line, end_line) + pad, lo + max_lines - 1)
     numbered = [f"{ln:>4}| {lines[ln - 1]}" for ln in range(lo, hi + 1)]
     if end_line > hi:
         numbered.append(f"... ({end_line - hi} more lines)")
@@ -194,27 +206,27 @@ async def codegraph_status(
         h_files = pipe.add(with_(bundle.files, query=select(bundle.files).columns(count())))
         h_nodes = pipe.add(with_(bundle.nodes, query=select(bundle.nodes).columns(count())))
         h_edges = pipe.add(with_(bundle.edges, query=select(bundle.edges).columns(count())))
-        h_ov = pipe.add(
-            select(GraphFile).columns(count()).where(GraphFile.code_workspace_id == scope.ws_id)
-        )
-        h_tomb = pipe.add(
-            select(GraphFile)
-            .columns(count())
-            .where((GraphFile.code_workspace_id == scope.ws_id) & GraphFile.is_tombstone)
-        )
+        if scope.fallback_to_base:
+            h_ov = None
+            h_tomb = None
+        else:
+            h_ov = pipe.add(
+                select(GraphFile).columns(count()).where(GraphFile.code_workspace_id == scope.ws_id)
+            )
+            h_tomb = pipe.add(
+                select(GraphFile)
+                .columns(count())
+                .where((GraphFile.code_workspace_id == scope.ws_id) & GraphFile.is_tombstone)
+            )
 
     return GraphStatus(
-        repo_key=scope.repo_key,
-        root_path=scope.root_path,
-        workspace=scope.workspace,
-        is_base=scope.is_base,
-        indexed=True,
-        file_count=int(h_files.one()[0]),
-        node_count=int(h_nodes.one()[0]),
-        edge_count=int(h_edges.one()[0]),
-        overlay_file_count=int(h_ov.one()[0]),
-        tombstone_count=int(h_tomb.one()[0]),
-    )
+        repo_key=scope.repo_key, root_path=scope.root_path, workspace=scope.workspace,
+        is_base=scope.is_base, indexed=True, file_count=int(h_files.one()[0]),
+        node_count=int(h_nodes.one()[0]), edge_count=int(h_edges.one()[0]),
+        overlay_file_count=0 if h_ov is None else int(h_ov.one()[0]),
+        tombstone_count=0 if h_tomb is None else int(h_tomb.one()[0]),
+        fallback_to_base=scope.fallback_to_base,
+    )  # fmt: skip
 
 
 async def search_symbols(
@@ -261,6 +273,8 @@ async def _build_node_detail(
     target: SymbolMatch,
     *,
     include_code: bool,
+    max_snippet_lines: int = _MAX_SNIPPET_LINES,
+    pad_short: bool = False,
 ) -> NodeDetail:
     kind_id = int(NodeKindType[target.kind])
     is_container = kind_id in CONTAINER_KIND_IDS
@@ -271,7 +285,10 @@ async def _build_node_detail(
             members = tuple(await _fetch_members(pool, bundle, target.symbol_key))
         else:
             source_text = await _fetch_file_source(pool, bundle, target.file_path)
-            snippet = _format_snippet(source_text, target.start_line, target.end_line)
+            snippet = _format_snippet(
+                source_text, target.start_line, target.end_line,
+                max_lines=max_snippet_lines, pad_short=pad_short,
+            )  # fmt: skip
     callers = tuple(await _fetch_neighbors(pool, bundle, (target.symbol_key,), incoming=True))
     callees = tuple(await _fetch_neighbors(pool, bundle, (target.symbol_key,), incoming=False))
     return NodeDetail(
@@ -339,14 +356,9 @@ async def find_callers(
     offset: int = 0,
 ) -> tuple[list[SymbolMatch], int]:
     return await _find_direction(
-        pool,
-        symbol_or_name,
-        repo_key=repo_key,
-        workspace=workspace,
-        incoming=True,
-        limit=limit,
-        offset=offset,
-    )
+        pool, symbol_or_name, repo_key=repo_key, workspace=workspace,
+        incoming=True, limit=limit, offset=offset,
+    )  # fmt: skip
 
 
 async def find_callees(
@@ -359,34 +371,9 @@ async def find_callees(
     offset: int = 0,
 ) -> tuple[list[SymbolMatch], int]:
     return await _find_direction(
-        pool,
-        symbol_or_name,
-        repo_key=repo_key,
-        workspace=workspace,
-        incoming=False,
-        limit=limit,
-        offset=offset,
-    )
-
-
-def _format_detail_block(detail: NodeDetail) -> str:
-    s = detail.symbol
-    header = f"### {s.qualified_name} ({s.kind}) — `{s.file_path}:{s.start_line}-{s.end_line}`"
-    lines = [header]
-    if s.signature:
-        lines.append(f"sig: `{s.signature}`")
-    if detail.is_container and detail.members:
-        member_list = ", ".join(f"{m.name}:{m.start_line}" for m in detail.members[:15])
-        lines.append(f"members: {member_list}")
-    elif detail.snippet:
-        lines.append(f"```\n{detail.snippet}\n```")
-    if detail.callers:
-        caller_list = ", ".join(f"{c.name} ({c.file_path}:{c.line})" for c in detail.callers[:8])
-        lines.append(f"callers: {caller_list}")
-    if detail.callees:
-        callee_list = ", ".join(f"{c.name} ({c.file_path}:{c.line})" for c in detail.callees[:8])
-        lines.append(f"callees: {callee_list}")
-    return "\n".join(lines)
+        pool, symbol_or_name, repo_key=repo_key, workspace=workspace,
+        incoming=False, limit=limit, offset=offset,
+    )  # fmt: skip
 
 
 async def explore_area(
@@ -396,12 +383,14 @@ async def explore_area(
     repo_key: str,
     workspace: str = BASE_WORKSPACE,
     limit: int = 5,
+    surface: Literal["cli", "mcp"] = "cli",
 ) -> str:
     scope = await resolve_workspace_scope(pool, repo_key=repo_key, workspace=workspace)
     if scope is None:
+        hint = "pgdorm-codegraph sync" if surface == "cli" else "pgdorm_cg_search"
         return (
             f"Repository {repo_key!r} (workspace {workspace!r}) is not indexed yet. "
-            "Run `pgdorm-codegraph sync` to populate the code graph."
+            f"Run `{hint}` to populate or inspect the code graph."
         )
     matches, total = await search_symbols(
         pool,
@@ -415,7 +404,16 @@ async def explore_area(
     selected = matches[: max(0, limit)]
     bundle = build_overlay_bundle(scope)
     sections = [
-        _format_detail_block(await _build_node_detail(pool, bundle, sym, include_code=True))
+        format_explore_block(
+            await _build_node_detail(
+                pool,
+                bundle,
+                sym,
+                include_code=True,
+                max_snippet_lines=_EXPLORE_SNIPPET_LINES,
+                pad_short=True,
+            )
+        )
         for sym in selected
     ]
     header = f"Explore {query!r} in {repo_key} ({workspace}): showing {len(selected)} of {total}"

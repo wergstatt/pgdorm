@@ -1,0 +1,230 @@
+"""Unit tests for span parsing, hunk-to-symbol seeding, diff parsing, and trace reconstruction."""
+
+import importlib
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+_spans: Any = importlib.import_module("pgdorm.codegraph._query._spans")
+_trace: Any = importlib.import_module("pgdorm.codegraph._query._trace")
+_diff_parse: Any = importlib.import_module("pgdorm.codegraph._cli._diff_parse")
+_types: Any = importlib.import_module("pgdorm.codegraph._query._types")
+
+pytestmark = pytest.mark.unit
+
+
+def _sym(name: str, path: str = "a.py", kind: str = "FUNCTION") -> Any:
+    return _types.SymbolMatch(
+        symbol_key=f"{path}::{name}",
+        name=name,
+        qualified_name=name,
+        kind=kind,
+        language="PYTHON",
+        file_path=path,
+        start_line=1,
+        end_line=2,
+        signature="",
+        is_exported=True,
+    )
+
+
+def test_parse_and_merge_file_specs() -> None:
+    assert _spans.parse_file_spec("   ") is None
+    assert _spans.parse_file_spec("./") is None
+    assert _spans.parse_file_spec("./python/a.py") == _spans.FileSpan(file_path="python/a.py")
+    assert _spans.parse_file_spec("a.py:42") == _spans.FileSpan(
+        file_path="a.py", ranges=((42, 42),)
+    )
+    assert _spans.parse_file_spec("a.py:20-10,55-60,~7") == _spans.FileSpan(
+        file_path="a.py",
+        ranges=((10, 20), (55, 60)),
+        pure_deletions=(7,),
+    )
+    with pytest.raises(ValueError, match="Missing file path"):
+        _spans.parse_file_spec(":10-20")
+    with pytest.raises(ValueError, match="Invalid line span"):
+        _spans.parse_file_spec("a.py:abc")
+
+    merged = _spans.merge_file_specs(
+        [
+            "",
+            "a.py:10-20",
+            "a.py:30-40,~5",
+            "b.py:1-5",
+            "b.py",
+            "b.py:9-12",
+        ]
+    )
+    assert merged == (
+        _spans.FileSpan(file_path="a.py", ranges=((10, 20), (30, 40)), pure_deletions=(5,)),
+        _spans.FileSpan(file_path="b.py"),
+    )
+
+
+def test_select_span_seeds_prefers_innermost_and_strict_deletions() -> None:
+    symbols = [
+        ("file:t.py", "FILE", 1, 200),
+        ("t.py::Table", "CLASS", 10, 180),
+        ("t.py::Table.create", "METHOD", 20, 40),
+        ("t.py::Table.drop", "METHOD", 60, 80),
+    ]
+    # Whole file returns all symbols.
+    assert _spans.select_span_seeds(symbols, _spans.FileSpan(file_path="t.py")) == [
+        "file:t.py",
+        "t.py::Table",
+        "t.py::Table.create",
+        "t.py::Table.drop",
+    ]
+    # Editing inside a single method does NOT seed outer class Table.
+    assert _spans.select_span_seeds(
+        symbols, _spans.FileSpan(file_path="t.py", ranges=((25, 30),))
+    ) == ["t.py::Table.create"]
+    # Spanning two methods seeds both methods, not outer class Table.
+    assert _spans.select_span_seeds(
+        symbols, _spans.FileSpan(file_path="t.py", ranges=((25, 70),))
+    ) == ["t.py::Table.create", "t.py::Table.drop"]
+    # Editing class header outside methods seeds the class itself.
+    assert _spans.select_span_seeds(
+        symbols, _spans.FileSpan(file_path="t.py", ranges=((12, 14),))
+    ) == ["t.py::Table"]
+    # Editing module top-level outside all non-FILE symbols falls back to FILE.
+    assert _spans.select_span_seeds(
+        symbols, _spans.FileSpan(file_path="t.py", ranges=((1, 3),))
+    ) == ["file:t.py"]
+    # Pure deletion strictly straddling method start (20 <= 25 < 40) seeds method only.
+    assert _spans.select_span_seeds(
+        symbols, _spans.FileSpan(file_path="t.py", pure_deletions=(25,))
+    ) == ["t.py::Table.create"]
+    # Pure deletion right at method end_line (40) is NOT strictly inside method -> outer class.
+    assert _spans.select_span_seeds(
+        symbols, _spans.FileSpan(file_path="t.py", pure_deletions=(40,))
+    ) == ["t.py::Table"]
+
+
+def test_parse_unified_diff_spans_and_vcs_detection(tmp_path: Path) -> None:
+    diff_text = (
+        "diff --git a/python/a.py b/python/a.py\n"
+        "--- a/python/a.py\n"
+        "+++ b/python/a.py\t2026-01-01\n"
+        "not a hunk\n"
+        "@@ -10,2 +10 @@ def foo():\n"
+        "@@ -20,3 +22,4 @@ def bar():\n"
+        "@@ -35,2 +40,0 @@ def gone():\n"
+        "diff --git a/python/deleted.py b/python/deleted.py\n"
+        "--- a/python/deleted.py\n"
+        "+++ /dev/null\n"
+        "@@ -1,5 +0,0 @@\n"
+        "diff --git a/python/new.py b/python/new.py\n"
+        "--- /dev/null\n"
+        "+++ b/python/new.py\n"
+        "@@ -0,0 +1,3 @@\n"
+        "@@ -10,0 +10,0 @@\n"
+        "diff --git a/python/same.py b/python/same.py\n"
+        "--- a/no_prefix.py\n"
+        "+++ b/no_prefix.py\n"
+        "@@ -1 +1 @@\n"
+    )
+    spans = _diff_parse.parse_unified_diff_spans(diff_text)
+    assert spans == (
+        "no_prefix.py:1",
+        "python/a.py:10,22-25,~40",
+        "python/deleted.py",
+        "python/new.py:1-3,~10",
+    )
+    # Prefix without a/ or b/ passes through untouched; /dev/null hunk skipped.
+    assert _diff_parse.parse_unified_diff_spans("--- /dev/null\n+++ /dev/null\n@@ -1 +1 @@\n") == ()
+    assert _diff_parse.parse_unified_diff_spans("--- raw.py\n+++ raw.py\n@@ -5 +5 @@\n") == (
+        "raw.py:5",
+    )
+
+    # VCS command selection: git default vs jj when .jj exists.
+    git_dir = tmp_path / "git_repo"
+    git_dir.mkdir()
+    assert _diff_parse.detect_vcs_diff_command(git_dir) == ["git", "diff", "-U0"]
+    assert _diff_parse.detect_vcs_diff_command(git_dir, rev="HEAD~1") == [
+        "git",
+        "diff",
+        "-U0",
+        "HEAD~1",
+    ]
+    jj_dir = tmp_path / "jj_repo"
+    (jj_dir / ".jj").mkdir(parents=True)
+    assert _diff_parse.detect_vcs_diff_command(jj_dir) == [
+        "jj",
+        "--no-pager",
+        "diff",
+        "--git",
+        "--context=0",
+    ]
+    assert _diff_parse.detect_vcs_diff_command(jj_dir, rev="@-") == [
+        "jj",
+        "--no-pager",
+        "diff",
+        "--git",
+        "--context=0",
+        "-r",
+        "@-",
+    ]
+
+    seen: list[tuple[list[str], Path]] = []
+
+    def _runner(argv: Sequence[str], *, cwd: Path) -> str:
+        seen.append((list(argv), cwd))
+        return diff_text
+
+    assert _diff_parse.collect_diff_spans(jj_dir, rev="@", runner=_runner) == spans
+    assert seen == [(["jj", "--no-pager", "diff", "--git", "--context=0", "-r", "@"], jj_dir)]
+
+    # Real git subprocess runner against a temporary git repo exercises _default_diff_runner.
+    subprocess.run(["git", "init", "-q"], cwd=git_dir, check=True)
+    tracked = git_dir / "mod.py"
+    tracked.write_text("a = 1\nb = 2\n", encoding="utf-8")
+    subprocess.run(["git", "add", "mod.py"], cwd=git_dir, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=T", "-c", "user.email=t@e.invalid", "commit", "-qm", "init"],
+        cwd=git_dir,
+        check=True,
+    )
+    tracked.write_text("a = 10\nb = 2\n", encoding="utf-8")
+    assert _diff_parse.collect_diff_spans(git_dir) == ("mod.py:1",)
+    with pytest.raises(ValueError, match="Diff command failed"):
+        _diff_parse.collect_diff_spans(git_dir, rev="nonexistent_rev_xyz")
+
+
+def test_trace_path_reconstruction_and_step_assembly() -> None:
+    calls_id = 3
+    ffi_id = 8
+    rows = [
+        ("a", "b", calls_id, 10),
+        ("a", "b", calls_id, 10),  # duplicate edge deduplicated
+        ("a", "c", calls_id, 12),
+        ("b", "d", calls_id, 20),
+        ("c", "b", calls_id, 14),  # cycle/revisit skipped
+        ("d", "e", ffi_id, 30),
+    ]
+    path = _trace._reconstruct_shortest_path(rows, frozenset({"a"}), frozenset({"e"}))
+    assert path == [("a", "", 0), ("b", "CALLS", 10), ("d", "CALLS", 20), ("e", "FFI_BINDS", 30)]
+    assert _trace._reconstruct_shortest_path(rows, frozenset({"a"}), frozenset({"zzz"})) == []
+
+    hydrated = {"a": _sym("a"), "e": _sym("e")}
+    assert (
+        len(
+            _trace._assemble_steps(
+                [("a", "", 0), ("missing", "CALLS", 1), ("e", "CALLS", 2)],
+                hydrated,
+                include_tests=False,
+            )
+        )
+        == 2
+    )
+    assert (
+        _trace._assemble_steps(
+            [("a", "", 0), ("t", "CALLS", 1)],
+            {"a": _sym("a"), "t": _sym("t", path="tests/unit/test_a.py")},
+            include_tests=False,
+        )
+        == ()
+    )

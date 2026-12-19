@@ -1,5 +1,6 @@
 """Frozen DTOs and classification helpers for `pgdorm.codegraph._query`."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pgdorm.codegraph._schema import EdgeKindType, LanguageType, NodeKindType
@@ -45,6 +46,7 @@ class GraphStatus:
     edge_count: int
     overlay_file_count: int
     tombstone_count: int
+    fallback_to_base: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -92,11 +94,12 @@ class ImpactResult:
     integration_tests: tuple[str, ...]
     affected_docs: tuple[SymbolMatch, ...]
     max_depth: int
+    hub_damped: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AffectedResult:
-    """Categorized downstream impact of modifying one or more file paths."""
+    """Categorized downstream impact of modifying one or more file paths or spans."""
 
     changed_files: tuple[str, ...]
     rust_crates: tuple[str, ...]
@@ -106,6 +109,9 @@ class AffectedResult:
     integration_tests: tuple[str, ...]
     affected_docs: tuple[SymbolMatch, ...]
     max_depth: int
+    hub_damped: tuple[str, ...] = ()
+    direct_unit_tests: tuple[str, ...] = ()
+    direct_integration_tests: tuple[str, ...] = ()
 
 
 def is_doc_path(file_path: str) -> bool:
@@ -139,8 +145,10 @@ def extract_rust_crate(file_path: str) -> str | None:
 
 
 def file_priority_rank(file_path: str) -> int:
-    """Rank non-test, non-doc implementation files ahead of tests and documentation."""
+    """Rank implementation files ahead of tests, examples/benchmarks, and docs."""
     if is_doc_path(file_path):
+        return 3
+    if file_path.startswith(("examples/", "bench/")):
         return 2
     if is_test_path(file_path):
         return 1
@@ -164,3 +172,76 @@ def language_name(raw: int | LanguageType) -> str:
 
 def edge_kind_name(raw: int | EdgeKindType) -> str:
     return EdgeKindType(int(raw)).name
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class NeighborGroup:
+    """Deduplicated neighbor entry with sorted unique call-site lines."""
+
+    symbol: SymbolMatch
+    lines: tuple[int, ...]
+
+
+def neighbor_label(sym: SymbolMatch) -> str:
+    """Render `FILE`-kind symbols as `<module>` so paths are never repeated."""
+    return "<module>" if sym.kind == NodeKindType.FILE.name else sym.name
+
+
+def group_neighbors(items: Sequence[SymbolMatch]) -> tuple[NeighborGroup, ...]:
+    """Deduplicate by `(file_path, symbol_key, edge_kind)` with sorted unique call-site lines."""
+    buckets: dict[tuple[str, str, str], tuple[SymbolMatch, set[int]]] = {}
+    for item in items:
+        key = (item.file_path, item.symbol_key, item.edge_kind)
+        entry = buckets.get(key)
+        if entry is None:
+            line_set: set[int] = set()
+            buckets[key] = (item, line_set)
+        else:
+            line_set = entry[1]
+        if item.line > 0:
+            line_set.add(item.line)
+    return tuple(
+        NeighborGroup(symbol=buckets[k][0], lines=tuple(sorted(buckets[k][1])))
+        for k in sorted(buckets)
+    )
+
+
+def format_callsite_lines(lines: Sequence[int], *, max_shown: int = 5) -> str:
+    """Format sorted unique call-site lines as `@L1,L2,...` with optional `,+N`."""
+    if not lines:
+        return ""
+    shown = ",".join(f"L{ln}" for ln in lines[:max_shown])
+    extra = len(lines) - max_shown
+    return f"@{shown},+{extra}" if extra > 0 else f"@{shown}"
+
+
+def _format_explore_neighbors(items: Sequence[SymbolMatch], *, callee: bool) -> str:
+    parts: list[str] = []
+    for g in group_neighbors(items)[:8]:
+        cs = format_callsite_lines(g.lines)
+        if callee:
+            called = f" called {cs}" if cs else ""
+            loc = f"{g.symbol.file_path}:{g.symbol.start_line}-{g.symbol.end_line}{called}"
+        else:
+            loc = f"{g.symbol.file_path} {cs}" if cs else g.symbol.file_path
+        parts.append(f"{neighbor_label(g.symbol)} ({loc})")
+    return ", ".join(parts)
+
+
+def format_explore_block(detail: NodeDetail) -> str:
+    """Render one symbol detail block for `explore_area` with separated def/callsite lines."""
+    s = detail.symbol
+    header = f"### {s.qualified_name} ({s.kind}) — `{s.file_path}:{s.start_line}-{s.end_line}`"
+    lines = [header]
+    if s.signature:
+        lines.append(f"sig: `{s.signature}`")
+    if detail.is_container and detail.members:
+        member_list = ", ".join(f"{m.name}:{m.start_line}" for m in detail.members[:15])
+        lines.append(f"members: {member_list}")
+    elif detail.snippet:
+        lines.append(f"```\n{detail.snippet}\n```")
+    if detail.callers:
+        lines.append(f"callers: {_format_explore_neighbors(detail.callers, callee=False)}")
+    if detail.callees:
+        lines.append(f"callees: {_format_explore_neighbors(detail.callees, callee=True)}")
+    return "\n".join(lines)

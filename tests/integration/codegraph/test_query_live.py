@@ -129,8 +129,13 @@ async def test_query_impact_and_cow_overlay_live(pg_db: TestDB, tmp_path: Path) 
     assert stats_main.is_base is True
     assert stats_main.files_upserted >= 7
 
-    # Missing workspace returns unindexed status.
-    assert (await cg.codegraph_status(pool, repo_key=repo_key, workspace="nope")).indexed is False
+    # Unsynced workspace falls back to reading base 'main' with fallback_to_base=True.
+    st_cold = await cg.codegraph_status(pool, repo_key=repo_key, workspace="nope")
+    assert st_cold.indexed is True
+    assert st_cold.is_base is False
+    assert st_cold.fallback_to_base is True
+    assert st_cold.overlay_file_count == 0
+    assert st_cold.tombstone_count == 0
 
     st_main = await cg.codegraph_status(pool, repo_key=repo_key)
     assert st_main.indexed is True
@@ -377,7 +382,7 @@ async def test_cli_commands_and_mcp_tools_live(pg_db: TestDB, tmp_path: Path) ->
     assert rc == 0
     assert "tests/unit/test_service.py" in out
 
-    # Serve --mcp round-trip covering all 7 tools + error paths.
+    # Serve --mcp round-trip covering all 8 tools + error paths.
     def _call(req_id: int, tool: str, args: dict[str, object]) -> dict[str, object]:
         return {
             "jsonrpc": "2.0",
@@ -394,12 +399,14 @@ async def test_cli_commands_and_mcp_tools_live(pg_db: TestDB, tmp_path: Path) ->
         _call(5, "pgdorm_cg_callees", {"symbol": "run_query"}),
         _call(6, "pgdorm_cg_impact", {"symbol": "Widget"}),
         _call(7, "pgdorm_cg_affected", {"files": ["python/app/schema.py"]}),
-        _call(8, "pgdorm_cg_node", {"symbol": "does_not_exist"}),
-        _call(9, "unknown_tool", {}),
-        _call(10, "pgdorm_cg_search", {"query": 42}),
-        _call(11, "pgdorm_cg_explore", {"query": "x", "limit": True}),
-        _call(12, "pgdorm_cg_node", {"symbol": "x", "include_code": "yes"}),
-        _call(13, "pgdorm_cg_affected", {"files": "nope"}),
+        _call(8, "pgdorm_cg_trace", {"source": "run_query", "target": "exec_sql"}),
+        _call(9, "pgdorm_cg_node", {"symbol": "does_not_exist"}),
+        _call(10, "unknown_tool", {}),
+        _call(11, "pgdorm_cg_search", {"query": 42}),
+        _call(12, "pgdorm_cg_explore", {"query": "x", "limit": True}),
+        _call(13, "pgdorm_cg_node", {"symbol": "x", "include_code": "yes"}),
+        _call(14, "pgdorm_cg_affected", {"files": "nope"}),
+        _call(15, "pgdorm_cg_trace", {"source": "a", "target": "b", "direction": "sideways"}),
     ]
     stdin_payload = "\n".join(json.dumps(r) for r in requests) + "\n"
     rc, out, _ = await run(
@@ -408,11 +415,12 @@ async def test_cli_commands_and_mcp_tools_live(pg_db: TestDB, tmp_path: Path) ->
     )
     assert rc == 0
     replies = {json.loads(line)["id"]: json.loads(line)["result"] for line in out.splitlines()}
-    for i in range(1, 8):
+    for i in range(1, 9):
         assert replies[i]["isError"] is False
-    # Not-found is recoverable guidance (isError: false).
-    assert replies[8]["isError"] is False
-    assert "not found" in replies[8]["content"][0]["text"]
+    # Not-found is recoverable guidance (isError: false) with MCP-only tool hint.
+    assert replies[9]["isError"] is False
+    assert "pgdorm_cg_search" in replies[9]["content"][0]["text"]
+    assert "pgdorm-codegraph" not in replies[9]["content"][0]["text"]
     # Unknown tool & invalid argument types return isError: true.
-    for i in range(9, 14):
+    for i in range(10, 16):
         assert replies[i]["isError"] is True

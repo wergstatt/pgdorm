@@ -1,8 +1,15 @@
 """CLI and stdio JSON-RPC 2.0 MCP server for `pgdorm.codegraph`."""
 
 from pgdorm.codegraph._cli._app import main, run_cli
+from pgdorm.codegraph._cli._diff_parse import (
+    DiffRunner,
+    collect_diff_spans,
+    detect_vcs_diff_command,
+    parse_unified_diff_spans,
+)
 from pgdorm.codegraph._cli._format import (
     MAX_OUTPUT_LENGTH,
+    Surface,
     format_affected,
     format_impact,
     format_node_detail,
@@ -10,6 +17,7 @@ from pgdorm.codegraph._cli._format import (
     format_status,
     format_symbol_list,
     format_sync_stats,
+    format_trace,
     truncate_output,
 )
 from pgdorm.codegraph._cli._mcp import (
@@ -23,6 +31,10 @@ __all__ = [
     "MAX_OUTPUT_LENGTH",
     "MCP_PROTOCOL_VERSION",
     "MCP_TOOLS",
+    "DiffRunner",
+    "Surface",
+    "collect_diff_spans",
+    "detect_vcs_diff_command",
     "dispatch_mcp_message",
     "format_affected",
     "format_impact",
@@ -31,7 +43,9 @@ __all__ = [
     "format_status",
     "format_symbol_list",
     "format_sync_stats",
+    "format_trace",
     "main",
+    "parse_unified_diff_spans",
     "run_cli",
     "serve_mcp",
     "truncate_output",
