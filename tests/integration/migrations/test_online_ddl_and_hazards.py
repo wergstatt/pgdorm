@@ -9,6 +9,7 @@ import pgdorm.migrate as pgm
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.model import auto_nn_ident
 from pgdorm.testing import (
+    PgContainerInfo,
     TestDB,
     normalize_sql_for_docs,
 )
@@ -486,3 +487,119 @@ async def test_rename_override_with_dependent_index_executes_in_order(pg_db: Tes
 # ---------------------------------------------------------------------------
 # Scenarios 14, 15, 16 & 17: Drift, lock_timeout 55P03 + retry, lease lock, partial failure
 # ---------------------------------------------------------------------------
+
+
+async def test_introspect_include_opclasses_and_collations_zero_extra_rtts(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    from textwrap import dedent
+
+    from pgdorm._pgdorm import RustCompiledDdl
+    from tests.test_support.onboarding import load_sql_schema
+
+    await pg_db.drop_schema("core", cascade=True)
+    await pg_db.create_schema("core", if_not_exists=True)
+    coll_spec = pgm_catalog.CreateCollationDdlSpec(
+        schema="core",
+        name="ci_name",
+        provider="icu",
+        locale="und-u-ks-level2",
+        deterministic=False,
+    )
+    coll_ddl = RustCompiledDdl.create_collation(coll_spec)
+    assert "CREATE COLLATION" in coll_ddl.sql
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        dedent(
+            f"""
+            {coll_ddl.sql};
+            CREATE TABLE core.catalog_item (
+                catalog_item_id bigint PRIMARY KEY,
+                slug text NOT NULL,
+                code text COLLATE "C",
+                title text COLLATE core.ci_name
+            );
+            CREATE INDEX ix_item_inc ON core.catalog_item
+                (code text_pattern_ops, slug DESC NULLS LAST) INCLUDE (title);
+            CREATE INDEX ix_item_expr_oc ON core.catalog_item
+                ((lower(code)) text_pattern_ops, slug);
+            """
+        ),
+    )
+    async with pg_db.trace() as tr:
+        snap = await pgm.introspect_schema(pg_db, "core")
+    # Pass 1 (schemas/rels/exts) + Pass 2 (fused attrs+collations/defs/cons/idxs/...) = 2 RTTs
+    assert tr.rtts == 2
+    tbl = snap.tables["catalog_item"]
+    cols = tbl.column_map()
+    assert cols["catalog_item_id"].collation is None
+    assert cols["slug"].collation is None
+    assert cols["code"].collation == "C"
+    assert cols["title"].collation == "core.ci_name"
+    assert tbl.unmanaged_indexes == ()
+    by_name = {ix.name: ix for ix in tbl.indexes}
+    assert by_name["ix_item_inc"].columns == ("code", "slug")
+    assert by_name["ix_item_inc"].include == ("title",)
+    assert by_name["ix_item_inc"].opclasses == ("text_pattern_ops", None)
+    assert by_name["ix_item_expr_oc"].exprs == ("lower(code)", None)
+    assert by_name["ix_item_expr_oc"].opclasses == ("text_pattern_ops", None)
+    roundtrip = pgm.SchemaSnapshot.from_dict(snap.to_dict())
+    assert roundtrip == snap
+    assert roundtrip.canonical_hash() == snap.canonical_hash()
+
+
+async def test_online_set_not_null_is_idempotent_when_already_validated(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    from textwrap import dedent
+
+    from tests.test_support.onboarding import load_sql_schema
+
+    await pg_db.drop_schema("core", cascade=True)
+    await pg_db.create_schema("core", if_not_exists=True)
+    await pgm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
+    # `region.name` is already validated NOT NULL from CREATE TABLE -> must succeed idempotently.
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.SetNotNull(table="region", column="name"),
+        schema="core",
+        online=True,
+    )
+    mig = pgm.Migration(
+        version="20261209_000001",
+        title="idempotent_set_not_null",
+        ops=(pgm.SetNotNull(table="region", column="name"),),
+    )
+    applied = await pgm.upgrade_schema(
+        pg_db,
+        [mig],
+        schema="core",
+        policy=pgm.MigrationPolicy(online=True),
+    )
+    assert len(applied) == 1
+
+    # An unvalidated NOT NULL constraint must still fail closed on online SetNotNull!
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        dedent(
+            """
+            CREATE TABLE core.unval_item (
+                unval_item_id bigint PRIMARY KEY,
+                label text
+            );
+            ALTER TABLE core.unval_item ADD CONSTRAINT nn_unval_label NOT NULL label NOT VALID;
+            """
+        ),
+    )
+    with pytest.raises(pg.PostgresError) as exc_info:
+        await pgm.apply_ddl(
+            pg_db,
+            pgm.SetNotNull(table="unval_item", column="label"),
+            schema="core",
+            online=True,
+        )
+    assert exc_info.value.sqlstate == "55000"

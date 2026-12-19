@@ -27,10 +27,14 @@ from pgdorm.migrate._catalog import (
     pooler_search_path,
 )
 from pgdorm.migrate._exec._batch import (
+    SKIPPED_NN_CONSTRAINTS,
     ManagedScope,
     MigrationPolicy,
     group_ledger_rows,
     introspect_for_tables,
+    parse_add_nn_nv,
+    parse_validate_con,
+    run_idempotent_not_null,
     run_steps_committed,
 )
 from pgdorm.migrate._exec._ledger import (
@@ -50,7 +54,9 @@ _LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
 _DUPLICATE_OBJECT_SQLSTATE = "42710"
 _DEFAULT_POLICY = MigrationPolicy()
 
+
 __all__ = [
+    "SKIPPED_NN_CONSTRAINTS",
     "enforce_hazards",
     "execute_plan",
     "execute_step",
@@ -89,18 +95,29 @@ async def _execute_ddl_step(
         await _drop_invalid_concurrent_index(
             conn, *action.concurrent_index, known_invalid_indexes=known_invalid_indexes
         )
-    if step.op_kind != "create_role":
-        await conn._execute_ddl(action.ddl)
+    skipped = SKIPPED_NN_CONSTRAINTS.get()
+    if (
+        skipped
+        and step.op_kind == "validate_constraint"
+        and (parsed_val := parse_validate_con(action.ddl.sql)) is not None
+        and parsed_val in skipped
+    ):
         return
-    try:
-        if isinstance(conn, Transaction):
-            async with conn.savepoint():
+    if step.op_kind == "create_role":
+        try:
+            if isinstance(conn, Transaction):
+                async with conn.savepoint():
+                    await conn._execute_ddl(action.ddl)
+            else:
                 await conn._execute_ddl(action.ddl)
-        else:
-            await conn._execute_ddl(action.ddl)
-    except PostgresError as exc:
-        if exc.sqlstate != _DUPLICATE_OBJECT_SQLSTATE:
-            raise
+        except PostgresError as exc:
+            if exc.sqlstate != _DUPLICATE_OBJECT_SQLSTATE:
+                raise
+        return
+    if step.op_kind == "set_not_null" and (parsed := parse_add_nn_nv(action.ddl.sql)) is not None:
+        await run_idempotent_not_null(conn, action.ddl, parsed)
+        return
+    await conn._execute_ddl(action.ddl)
 
 
 async def execute_step(
@@ -433,15 +450,19 @@ async def execute_plan(
             )
             verify_after(live_after)
 
-        await _run_plan_groups(
-            pool,
-            groups,
-            scope=scope,
-            migration_record_id=migration_record_id,
-            lock_policy=lock_policy,
-            already_applied_steps=already_applied_steps,
-            pre_commit=_verify_pre_commit if verify_in_tx else None,
-        )
+        token = SKIPPED_NN_CONSTRAINTS.set(set())
+        try:
+            await _run_plan_groups(
+                pool,
+                groups,
+                scope=scope,
+                migration_record_id=migration_record_id,
+                lock_policy=lock_policy,
+                already_applied_steps=already_applied_steps,
+                pre_commit=_verify_pre_commit if verify_in_tx else None,
+            )
+        finally:
+            SKIPPED_NN_CONSTRAINTS.reset(token)
 
         if live_after is None:
             live_after = await introspect_for_tables(

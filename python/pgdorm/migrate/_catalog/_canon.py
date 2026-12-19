@@ -37,7 +37,15 @@ from pgdorm.runtime import PipeHandle, Pipeline, Pool, Transaction
 
 type _ColDdlKey = tuple[str, str, bool, bool, bool, str | None, str | None, bool]
 type _ChkDdlKey = tuple[str, str]
-type _IdxDdlKey = tuple[str, tuple[str, ...], str | None, tuple[str | None, ...], str, str | None]
+type _IdxDdlKey = tuple[
+    str,
+    tuple[str, ...],
+    str | None,
+    tuple[str | None, ...],
+    str,
+    tuple[str | None, ...],
+    tuple[str, ...],
+]
 type _ExDdlKey = tuple[str, str | None]
 type _PolDdlKey = tuple[str, bool, str, str | None, str | None]
 type _TableDdlKey = tuple[
@@ -58,6 +66,7 @@ class _StubTableDdlSpec:
     schema: str
     name: str
     columns: Sequence[DdlColSpec]
+    primary_key_name: str | None = None
     pk_columns: list[str] = field(default_factory=list)
     uniques: tuple[UniqueSnapshot, ...] = ()
     temporals: tuple[TemporalSnapshot, ...] = ()
@@ -78,7 +87,8 @@ class CreateIndexDdlSpec:
     where_sql: str | None = None
     column_orders: Sequence[IndexOrder] | None = None
     using: IndexMethod | str | None = None
-    opclass: str | None = None
+    opclasses: tuple[str | None, ...] = ()
+    include: tuple[str, ...] = ()
     exprs: list[str | None] = field(default_factory=list)
     storage_params: tuple[tuple[str, str], ...] = ()
 
@@ -89,7 +99,7 @@ class _CanonTableResult:
     checks: frozendict[str, str]
     index_wheres: frozendict[str, str] = frozendict()
     index_exprs: frozendict[str, tuple[str | None, ...]] = frozendict()
-    index_opclasses: frozendict[str, str | None] = frozendict()
+    index_opclasses: frozendict[str, tuple[str | None, ...]] = frozendict()
     exclude_wheres: frozendict[str, str] = frozendict()
     policies: frozendict[str, tuple[str | None, str | None]] = frozendict()
 
@@ -119,7 +129,7 @@ def _table_ddl_key(tbl: TableSnapshot) -> _TableDdlKey:
         ),
         tuple((chk.name, chk.expr_sql) for chk in tbl.checks),
         tuple(
-            (idx.name, idx.columns, idx.where_sql, idx.exprs, idx.using, idx.opclass)
+            (idx.name, idx.columns, idx.where_sql, idx.exprs, idx.using, idx.opclasses, idx.include)
             for idx in tbl.indexes
         ),
         tuple((ex.name, ex.where_sql) for ex in tbl.excludes),
@@ -127,12 +137,12 @@ def _table_ddl_key(tbl: TableSnapshot) -> _TableDdlKey:
     )
 
 
-def can_canon_index_opclass(
-    opclass: str | None, *, has_pg_trgm: bool, using: str = "btree"
+def can_canon_index_opclasses(
+    opclasses: tuple[str | None, ...], *, has_pg_trgm: bool, using: str = "btree"
 ) -> bool:
-    if opclass is None or using.lower() not in _BUILTIN_INDEX_METHODS:
+    if not any(opclasses) or using.lower() not in _BUILTIN_INDEX_METHODS:
         return False
-    if opclass in ("gin_trgm_ops", "gist_trgm_ops"):
+    if any(oc in ("gin_trgm_ops", "gist_trgm_ops") for oc in opclasses):
         return has_pg_trgm
     return True
 
@@ -146,7 +156,9 @@ def _build_scratch_index_ddl(
     has_pg_trgm: bool,
 ) -> tuple[str, RustCompiledDdl, bool, bool] | None:
     canon_exprs = any(idx.exprs)
-    canon_opclass = can_canon_index_opclass(idx.opclass, has_pg_trgm=has_pg_trgm, using=idx.using)
+    canon_opclass = can_canon_index_opclasses(
+        idx.opclasses, has_pg_trgm=has_pg_trgm, using=idx.using
+    )
     if idx.where_sql is None and not canon_exprs and not canon_opclass:
         return None
     cix_name = f"_pgdorm_cix_{tbl_idx}_{idx_pos}"
@@ -159,7 +171,7 @@ def _build_scratch_index_ddl(
             columns=cols,
             where_sql=idx.where_sql,
             using=IndexMethod(idx.using.lower()) if canon_opclass else None,
-            opclass=idx.opclass if canon_opclass else None,
+            opclasses=idx.opclasses if canon_opclass else (),
             exprs=list(idx.exprs) if canon_exprs else [],
         )
     )
@@ -213,7 +225,7 @@ def _parse_one_canon_index_row(
     if not canon_exprs and not canon_opclass:
         return
     key_attnums = as_int_list(raw_indkey)[: as_int(raw_nkey)]
-    _, raw_exprs, canon_oc = parse_indexdef_keys(
+    _, raw_exprs, canon_ocs = parse_indexdef_keys(
         str(raw_indexdef), key_attnums, col_map_by_rel.get(str(rel), {})
     )
     if canon_exprs and raw_exprs:  # pragma: no branch
@@ -221,7 +233,7 @@ def _parse_one_canon_index_row(
             normalize_sql_expr(e) if e is not None else None for e in raw_exprs
         )
     if canon_opclass:
-        maps.opclasses[tname][orig_name] = canon_oc
+        maps.opclasses[tname][orig_name] = canon_ocs
 
 
 def _parse_canon_index_rows(
@@ -264,7 +276,7 @@ def _apply_canon_results(
                     idx,
                     where_sql=res.index_wheres.get(idx.name, idx.where_sql),
                     exprs=res.index_exprs.get(idx.name, idx.exprs),
-                    opclass=res.index_opclasses.get(idx.name, idx.opclass),
+                    opclasses=res.index_opclasses.get(idx.name, idx.opclasses),
                 )
                 for idx in tbl.indexes
             ),
@@ -473,8 +485,7 @@ def _needs_expr_canon(tbl: TableSnapshot) -> bool:
         tbl.checks
         or any(c.default_sql is not None or c.generated_expr is not None for c in tbl.columns)
         or any(
-            idx.where_sql is not None or any(idx.exprs) or idx.opclass is not None
-            for idx in tbl.indexes
+            idx.where_sql is not None or any(idx.exprs) or any(idx.opclasses) for idx in tbl.indexes
         )
         or any(ex.where_sql is not None for ex in tbl.excludes)
     )
@@ -486,7 +497,7 @@ class _ExprCanonMaps:
     checks: dict[str, dict[str, str]]
     wheres: dict[str, dict[str, str]]
     exprs: dict[str, dict[str, tuple[str | None, ...]]]
-    opclasses: dict[str, dict[str, str | None]]
+    opclasses: dict[str, dict[str, tuple[str | None, ...]]]
     exclude_wheres: dict[str, dict[str, str]]
 
 

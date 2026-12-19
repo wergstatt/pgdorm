@@ -48,7 +48,12 @@ from pgdorm.migrate._exec._ledger import (
     list_applied_and_failed,
 )
 from pgdorm.migrate._exec._schema import MigrationModeType, MigrationRecord, MigrationStatusType
-from pgdorm.migrate._exec._step_exec import enforce_hazards, execute_plan, execute_step
+from pgdorm.migrate._exec._step_exec import (
+    SKIPPED_NN_CONSTRAINTS,
+    enforce_hazards,
+    execute_plan,
+    execute_step,
+)
 from pgdorm.migrate._exec._verify import (
     build_drift_report,
     check_migration_ops_fk_closure,
@@ -360,8 +365,12 @@ async def apply_ddl(
     target_schema = schema or conn._search_path or "public"
     forbid_reserved_schema(target_schema)
     plan = compile_plan(norm_ops, schema=target_schema, online=online)
-    for step in plan.steps:
-        await execute_step(conn, step)
+    token = SKIPPED_NN_CONSTRAINTS.set(set())
+    try:
+        for step in plan.steps:
+            await execute_step(conn, step)
+    finally:
+        SKIPPED_NN_CONSTRAINTS.reset(token)
     return plan
 
 
@@ -770,9 +779,7 @@ async def baseline_schema(
         roles=tuple(r.name for r in phys_roles),
     )
     if as_of is not None and as_of.after_snapshot_hash is not None:
-        verify_live_snapshot_hash(
-            live, as_of.after_snapshot_hash, phase="after", slug=as_of.slug
-        )
+        verify_live_snapshot_hash(live, as_of.after_snapshot_hash, phase="after", slug=as_of.slug)
     ver = as_of.version if as_of is not None else new_migration_version()
     plan = compile_plan([], schema=target_schema, version=ver, title=clean_title, online=False)
     migration_record_id = await acquire_running(

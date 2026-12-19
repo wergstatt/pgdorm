@@ -341,13 +341,13 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
                             name="ix_expr", columns=("expr_0",), exprs=("lower(name)",)
                         ),
                         pgm.IndexSnapshot(
-                            name="ix_pat", columns=("name",), opclass="text_pattern_ops"
+                            name="ix_pat", columns=("name",), opclasses=("text_pattern_ops",)
                         ),
                         pgm.IndexSnapshot(
                             name="ix_trgm",
                             columns=("name",),
                             using="gin",
-                            opclass="gin_trgm_ops",
+                            opclasses=("gin_trgm_ops",),
                         ),
                     ),
                 )

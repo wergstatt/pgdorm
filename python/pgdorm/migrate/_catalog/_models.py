@@ -24,8 +24,9 @@ PG_MAX_IDENT_BYTES = 63
 # fmt: off
 _SPARSE_DEFAULTS = frozenset({
     "column_orders", "deferrable", "initially_deferred", "period",
-    "server_managed", "nulls_not_distinct", "comment", "unlogged", "opclass",
-    "exprs", "storage_params", "excludes", "rls_enabled", "rls_forced", "policies",
+    "server_managed", "nulls_not_distinct", "comment", "collation", "unlogged",
+    "opclasses", "include", "exprs", "storage_params", "excludes",
+    "rls_enabled", "rls_forced", "policies",
 })
 # fmt: on
 
@@ -409,6 +410,16 @@ class CreatePolicyDdlSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class CreateCollationDdlSpec:
+    schema: str
+    name: str
+    provider: str
+    locale: str
+    deterministic: bool = True
+    if_not_exists: bool = True
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ColumnSnapshot(_ToDictMixin):
     name: str
     pg_type: str
@@ -422,6 +433,7 @@ class ColumnSnapshot(_ToDictMixin):
     generated_stored: bool = False
     server_managed: bool = False
     comment: str | None = None
+    collation: str | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonData]) -> ColumnSnapshot:
@@ -438,6 +450,7 @@ class ColumnSnapshot(_ToDictMixin):
             generated_stored=bool(data.get("generated_stored", False)),
             server_managed=bool(data.get("server_managed", False)),
             comment=_opt_str(data.get("comment")),
+            collation=_opt_str(data.get("collation")),
         )
 
 
@@ -506,7 +519,8 @@ class IndexSnapshot(_ToDictMixin):
     where_sql: str | None = None
     valid: bool = True
     using: str = "btree"
-    opclass: str | None = None
+    opclasses: tuple[str | None, ...] = ()
+    include: tuple[str, ...] = ()
     exprs: tuple[str | None, ...] = ()
     storage_params: tuple[tuple[str, str], ...] = ()
 
@@ -514,6 +528,12 @@ class IndexSnapshot(_ToDictMixin):
     def from_dict(cls, data: Mapping[str, JsonData]) -> IndexSnapshot:
         raw_exprs = data.get("exprs", ())
         exprs = tuple(_opt_str(e) for e in _as_seq(raw_exprs, "exprs")) if raw_exprs else ()
+        raw_opclasses = data.get("opclasses", ())
+        opclasses = (
+            tuple(_opt_str(o) for o in _as_seq(raw_opclasses, "opclasses")) if raw_opclasses else ()
+        )
+        raw_include = data.get("include", ())
+        include = _str_tuple(raw_include) if raw_include else ()
         raw_params = data.get("storage_params", ())
         storage_params = _as_str_pairs(raw_params, "storage_params") if raw_params else ()
         return cls(
@@ -525,7 +545,8 @@ class IndexSnapshot(_ToDictMixin):
             where_sql=_opt_str(data.get("where_sql")),
             valid=bool(data.get("valid", True)),
             using=str(data.get("using", "btree")),
-            opclass=_opt_str(data.get("opclass")),
+            opclasses=opclasses,
+            include=include,
             exprs=exprs,
             storage_params=storage_params,
         )

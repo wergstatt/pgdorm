@@ -22,7 +22,6 @@ from pgdorm.migrate._catalog._pooler import (
     decode_indoptions,
     parse_indexdef_keys,
     parse_reloptions,
-    unmanaged_index_reason,
 )
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.query import ResultRow, select
@@ -200,17 +199,12 @@ def classify_table_indexes(
     unmanaged: list[UnmanagedIndexSnapshot] = []
     for row in idx_rows:
         iname, am_str, nkey, natts = str(row[2]), str(row[10]), as_int(row[5]), as_int(row[4])
-        key_attnums = as_int_list(row[3])[:nkey]
-        if (reason := unmanaged_index_reason(am_str, key_attnums, natts, nkey)) is not None:
-            unmanaged.append(
-                UnmanagedIndexSnapshot(
-                    name=iname, access_method=am_str, indexdef=str(row[11]), reason=reason
-                )
-            )
-            continue
+        all_attnums = as_int_list(row[3])
+        key_attnums = all_attnums[:nkey]
+        include_cols = tuple(col_map[n] for n in all_attnums[nkey:natts] if n > 0 and n in col_map)
         ords = decode_indoptions(as_int_list(row[12]) if len(row) > 12 else [], nkey)
         where = normalize_sql_expr(str(row[9]) if row[9] is not None else None)
-        cols, raw_exprs, opclass = parse_indexdef_keys(str(row[11]), key_attnums, col_map)
+        cols, raw_exprs, opclasses = parse_indexdef_keys(str(row[11]), key_attnums, col_map)
         norm_exprs = tuple(normalize_sql_expr(e) if e is not None else None for e in raw_exprs)
         indexes.append(
             IndexSnapshot(
@@ -222,7 +216,8 @@ def classify_table_indexes(
                 where_sql=where,
                 valid=bool(row[8]),
                 using=am_str,
-                opclass=opclass,
+                opclasses=opclasses,
+                include=include_cols,
                 exprs=norm_exprs,
                 storage_params=parse_reloptions(row[14]) if len(row) > 14 else (),
             )

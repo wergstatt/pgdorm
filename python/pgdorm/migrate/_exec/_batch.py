@@ -1,6 +1,8 @@
 """Round-trip-lean execution: pipeline consecutive migration steps and batch ledger writes."""
 
+import re
 from collections.abc import Awaitable, Callable, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import assert_never
@@ -17,6 +19,10 @@ from pgdorm.migrate._catalog import (
     MigrationEventTypeEnum,
     MigrationStatusEnum,
     MigrationStep,
+    PgAttribute,
+    PgClass,
+    PgConstraint,
+    PgNamespace,
     PythonAction,
     QueryAction,
     SchemaSnapshot,
@@ -105,6 +111,96 @@ async def _run_create_role_savepoint(tx: Transaction, ddl: RustCompiledDdl) -> N
             raise
 
 
+_OBJECT_NOT_IN_PREREQ_SQLSTATE = "55000"
+_TRUE = True
+_ADD_NN_NV_RE = re.compile(
+    r'^ALTER TABLE (?:"([^"]+)"|([^.\s"]+))?(?:\.(?:"([^"]+)"|([^\s"]+)))?\n'
+    r'  ADD CONSTRAINT (?:"([^"]+)"|([^\s"]+)) NOT NULL (?:"([^"]+)"|([^\s"]+)) NOT VALID$'
+)
+_VALIDATE_CON_RE = re.compile(
+    r'^ALTER TABLE (?:"([^"]+)"|([^.\s"]+))?(?:\.(?:"([^"]+)"|([^\s"]+)))?\n'
+    r'  VALIDATE CONSTRAINT (?:"([^"]+)"|([^\s"]+))$'
+)
+SKIPPED_NN_CONSTRAINTS: ContextVar[set[tuple[str | None, str, str]] | None] = ContextVar(
+    "pgdorm_skipped_nn_constraints", default=None
+)
+
+
+def _unquote_pair(q: str | None, u: str | None) -> str:
+    return q.replace('""', '"') if q is not None else (u or "")
+
+
+def parse_add_nn_nv(sql: str) -> tuple[str | None, str, str, str] | None:
+    m = _ADD_NN_NV_RE.match(sql)
+    if m is None:
+        return None
+    first = _unquote_pair(m.group(1), m.group(2))
+    second = _unquote_pair(m.group(3), m.group(4)) if (m.group(3) or m.group(4)) else None
+    schema, table = (first, second) if second is not None else (None, first)
+    return (
+        schema,
+        table,
+        _unquote_pair(m.group(5), m.group(6)),
+        _unquote_pair(m.group(7), m.group(8)),
+    )
+
+
+def parse_validate_con(sql: str) -> tuple[str | None, str, str] | None:
+    m = _VALIDATE_CON_RE.match(sql)
+    if m is None:
+        return None
+    first = _unquote_pair(m.group(1), m.group(2))
+    second = _unquote_pair(m.group(3), m.group(4)) if (m.group(3) or m.group(4)) else None
+    schema, table = (first, second) if second is not None else (None, first)
+    return schema, table, _unquote_pair(m.group(5), m.group(6))
+
+
+async def _has_validated_not_null(
+    conn: Pool | Transaction, schema: str | None, table: str, col: str
+) -> bool:
+    eff_schema = schema or conn._search_path or "public"
+    rows = await conn.all(
+        select(PgConstraint)
+        .columns(PgAttribute.attnum, PgConstraint.conkey, PgConstraint.convalidated)
+        .join(PgClass, via=PgConstraint.conrelid)
+        .join(PgNamespace, via=PgClass.relnamespace)
+        .join(
+            PgAttribute,
+            on=(PgAttribute.attrelid == PgClass.oid) & (PgAttribute.attname == col),
+        )
+        .where(
+            (PgNamespace.nspname == eff_schema)
+            & (PgClass.relname == table)
+            & (PgConstraint.contype == "n")
+            & (PgAttribute.attnotnull == _TRUE)
+        )
+    )
+    return any(
+        bool(validated) and isinstance(conkey, Sequence) and attnum in conkey
+        for attnum, conkey, validated in rows
+    )
+
+
+async def run_idempotent_not_null(
+    conn: Pool | Transaction, ddl: RustCompiledDdl, parsed: tuple[str | None, str, str, str]
+) -> None:
+    """Skip `ADD CONSTRAINT ... NOT NULL NOT VALID` when a validated `NOT NULL` already exists."""
+    schema, table, cname, col = parsed
+    try:
+        if isinstance(conn, Transaction):
+            async with conn.savepoint():
+                await conn._execute_ddl(ddl)
+        else:
+            await conn._execute_ddl(ddl)
+    except PostgresError as exc:
+        if exc.sqlstate != _OBJECT_NOT_IN_PREREQ_SQLSTATE or not await _has_validated_not_null(
+            conn, schema, table, col
+        ):
+            raise
+        if (skipped := SKIPPED_NN_CONSTRAINTS.get()) is not None:
+            skipped.add((schema, table, cname))
+
+
 def _attribute_failure(
     exc: BaseException,
     *,
@@ -171,6 +267,14 @@ async def run_steps_committed(
                         await _flush_batch(tx, batch, batch_owners)
                         active_step = (orig_idx, step)
                         await _run_create_role_savepoint(tx, ddl)
+                        active_step = None
+                    elif (
+                        step.op_kind == "set_not_null"
+                        and (parsed_nn := parse_add_nn_nv(ddl.sql)) is not None
+                    ):
+                        await _flush_batch(tx, batch, batch_owners)
+                        active_step = (orig_idx, step)
+                        await run_idempotent_not_null(tx, ddl, parsed_nn)
                         active_step = None
                     else:
                         batch.append(ddl_as_query(ddl))

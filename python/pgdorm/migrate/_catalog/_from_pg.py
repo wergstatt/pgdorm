@@ -30,6 +30,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgAttrdef,
     PgAttribute,
     PgClass,
+    PgCollation,
     PgConstraint,
     PgDefaultAcl,
     PgDescription,
@@ -708,12 +709,15 @@ async def _introspect_target_schemas(
     )
 
     # Pass 2 (1 RTT): fuse ALL pg_catalog reads + TypeTable seed reads across ALL schemas.
+    coll_ns = PgNamespace.alias("coll_ns")
     seed_handles: list[tuple[tuple[str, str], PipeHandle[ResultRow]]] = []
     async with catalog_pipeline(conn) as pipe:
         h_attrs = pipe.add(
             select(PgAttribute)
             .left_join(PgType, on=PgAttribute.atttypid == PgType.oid)
             .left_join(PgNamespace, on=PgType.typnamespace == PgNamespace.oid)
+            .left_join(PgCollation, on=PgAttribute.attcollation == PgCollation.oid)
+            .left_join(coll_ns, on=PgCollation.collnamespace == coll_ns.oid)
             .columns(
                 PgAttribute.attrelid,
                 PgAttribute.attnum,
@@ -725,6 +729,8 @@ async def _introspect_target_schemas(
                 PgAttribute.atttypid,
                 PgAttribute.attndims,
                 PgNamespace.nspname,
+                PgCollation.collname,
+                coll_ns.nspname,
             )
             .where(
                 PgAttribute.attrelid.in_any(table_oids)
