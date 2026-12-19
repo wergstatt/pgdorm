@@ -1,0 +1,23 @@
+# examples/AGENTS.md — Documentation, Positioning & Elephant Dormitory
+
+This guide applies to `examples/`, `docs/`, and `tools/docsgen/`.
+
+## Marketing Positioning & `README.md`
+
+- **Root `README.md` is strictly human-written:** Never overwrite, expand, or auto-sync `README.md` unless explicitly instructed by the user.
+- **Docs as core marketing material:** Showcase `pgdorm`'s features and decisive edges clearly — **do not name competing frameworks** in general narrative, guides, or story pages. Competitor names belong strictly in `docs/benchmarks/` and dedicated assimilation / "coming from other ORMs" guides (verified by `tools/test_docsgen_positioning.py`).
+
+## Executable Elephant Dormitory (`examples/` + `tools/docsgen/`)
+
+- `tools/docsgen/story.py` drives `mkdocs.yml` nav, story tables, and `examples/README.md` with stable `examples/<slug>.py` filenames.
+- Put DDL and seeding in `async def setup(pool)` (outside `_WireRecorder`) so wire traces capture only the real query/DML round-trips.
+- Include a concise 1-line `# <intent>` comment in every exported Cookbook/Story step function.
+- Sync `<!-- dorm:... -->` regions and architecture SVGs via `uv run --no-sync python tools/sync.py` (pass `--live` to refresh PG 19 examples/plans/onboarding snapshots).
+- Never run bare `ruff format` on `docs/**/*.md` — it mutates fenced code blocks and trips `docsgen check`.
+
+## Fast Docs Verification
+
+```bash
+PYTHONPATH=tools uv run --no-sync python -m docsgen check
+uv run --no-sync mkdocs build --strict -d site-check
+```

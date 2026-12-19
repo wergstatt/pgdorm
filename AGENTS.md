@@ -1,8 +1,6 @@
-# AGENTS.md — `pgdorm` Engineering Principles & Conventions
+# AGENTS.md — `pgdorm` Engineering Principles & Navigation
 
-## Welcome & Daily Loop (For Contributors & Agents)
-
-`pgdorm` pairs a typed Python 3.15+ ORM surface with a compiled Rust core (`pgdorm-ir`, `pgdorm-erd`, `pgdorm-compiler`, `pgdorm-wire`, `pgdorm-py`) targeting PostgreSQL 18+.
+`pgdorm` pairs a typed Python 3.15+ ORM surface with a compiled Rust core (`pgdorm-ir`, `pgdorm-erd`, `pgdorm-compiler`, `pgdorm-wire`, `pgdorm-py`, `pgdorm-wirecov`) targeting PostgreSQL 18+.
 
 ```
 Python user code (model/, query/, runtime/)
@@ -12,111 +10,55 @@ Python user code (model/, query/, runtime/)
                     └─▶ Slot/JSON/Arrow hydration back to Python (hydrate.rs)
 ```
 
-| Where | What lives there |
-| :--- | :--- |
-| `python/pgdorm/` | Strictly layered facades: `_pgdorm` <- `model/` <- `query/` <- `runtime/` <- `migrate/` <- `typing` <- `pgdorm` <- `testing` |
-| `crates/` | `pgdorm-ir` (schema/types/errors), `pgdorm-erd` (SVG ERD layout), `pgdorm-compiler` (`SqlWriter`, AST, DDL/DML/SELECT, SQL branch probes), `pgdorm-wire` (Tokio PG v3 + streaming Arrow), `pgdorm-py` (PyO3 `abi3t-py315`) |
-| `tests/` | 4-tier pyramid (0-mock): `unit/`, `integration/` (live PG 18/19 & PgBouncer), `docs/`, `typing/`, `architecture/` |
-| `tools/` & `bench/` | `docsgen/`, `archmap/` (architecture maps + budget ratchet), `verify.py` (33-task pre-push DAG), `sync.py`, `repo_lint.py`, `release.py`, `repo_hygiene.py`, 8-ORM benchmark & regression suite |
-| `examples/` & `docs/` | Executable *Elephant Dormitory* tutorials (`examples/<slug>.py` + `__wire__/` + `__probes__/`), `docs/cookbook/` recipes, [`docs/guide/glossary.md`](docs/guide/glossary.md) (single-source domain vocabulary for humans and coding agents — no duplicate root `GLOSSARY.md`), and MkDocs site (`llms.txt`) — see [Documentation as a 1st-Class Citizen & Definition of Done](#documentation-marketing-positioning--benchmarks) |
+| Area | Scoped Guide | What lives there |
+| :--- | :--- | :--- |
+| `crates/` | [crates/AGENTS.md](crates/AGENTS.md) | Rust core (`ir`, `erd`, `compiler`, `wire`, `py`, `wirecov`), clippy denies, FFI parity, PG wire invariants |
+| `python/pgdorm/` | [python/pgdorm/AGENTS.md](python/pgdorm/AGENTS.md) | Layered facades (`_pgdorm` <- `model/` <- `query/` <- `runtime/` <- `migrate/` <- `typing` <- `pgdorm` <- `testing`), Python 3.15+ typing & ergonomics |
+| `tests/` | [tests/AGENTS.md](tests/AGENTS.md) | 4-tier 0-mock test pyramid (`unit/`, `integration/`, `docs/`, `typing/`, `architecture/`), Dormitory-first, 100% coverage gates |
+| `docs/` & `examples/` | [examples/AGENTS.md](examples/AGENTS.md) | Executable *Elephant Dormitory* tutorials, cookbook recipes, MkDocs site, marketing positioning |
+| `tools/` & `bench/` | *(this file)* | `impact.py`, `verify.py`, `sync.py`, `repo_lint.py`, `archmap/`, `docsgen/`, `release.py`, 8-ORM benchmarks |
 
-**Fast local commands (0 Docker, ~5s):**
-- Rebuild editable extension (Homebrew `rustup` before `~/.cargo/bin`):
+---
+
+## Core Mindset: The 3-Rung Opinionated Framework Ladder
+
+`pgdorm` sets strong defaults that enforce PostgreSQL best practices without trapping developers. Whenever designing or modifying a feature, walk this ladder in order:
+
+1. **Opinionated Default (99% case):** Zero boilerplate, 1-RTT pipelined execution, constant O(1) SQL shapes (`= ANY($1)`, `UNNEST ... WITH ORDINALITY`), index-enforced joins (`auto_index_fk = True`), strict 1-to-1 `snake_case` naming, `TypeTable` lookups, single-source `pg.Registry`.
+2. **Explicit, Typed, Lintable Escape Hatch:** When a legitimate use case departs from the default, provide an explicit, typed, auditable opt-out (e.g. `.allow_seq_scan(reason=...)`, `pg.logical_fk(...)`, `read_only=True`, `pg.public_id(server_managed=False)`, `immutable=True`, `pg.select_expr(...)`, `pg.func(...)`, `pg.cast(...)`, `pg.exclude(...)`). Never silently drop guardrails or force brittle workarounds.
+3. **Zero Raw SQL — Extend the Typed AST/IR Instead:** Public raw SQL execution (`query_raw`, `execute_raw`, `pg.sql`, `pg.raw`, `pg.RunSql`) is **strictly forbidden** (AST-enforced). Do not add stringly-typed SQL fragments (`*_sql: str`) to new Python APIs either — model every PG 18/19 construct through typed Python primitives, `pgdorm-ir`, and `pgdorm-compiler` AST builders. If a capability is missing and out of scope, file a GitLab issue.
+
+---
+
+## CodeGraph Navigation & Fast Verification Loop
+
+Prefer **CodeGraph** over blind grep/glob loops to preserve context and find exact call paths:
+
+- **MCP tools** (in main workspace) or **CLI** (`~/.local/bin/codegraph`, works in every workspace):
+  - `codegraph explore "<area>"` — relevant symbols + source + call paths in one shot.
+  - `codegraph node <symbol>` / `codegraph callers <symbol>` / `codegraph impact <symbol>` — exact blast radius.
+  - `codegraph query <name>` — FTS5 search across both Python and Rust.
+- **PyO3 FFI Boundary Rule:** Static Tree-sitter edges stop at `python/pgdorm/_pgdorm.pyi` <-> `crates/pgdorm-py/src/`. Whenever editing or tracing across the extension boundary, run `codegraph query <symbol>` on the shared symbol name OR run `tools/impact.py` (which bridges `_pgdorm.pyi` <-> `crates/pgdorm-py/src/` automatically).
+- **Fast Inner Loop (seconds, 0 Docker):**
+  - Inspect impacted crates, FFI hops, and exact tests:
+    `uv run --no-sync python tools/impact.py` (or `--files ...` / `--symbol ...`)
+  - Run the minimal inner loop (affected `cargo test -p <crate>` + impacted unit `pytest` + scoped `ruff` + `repo_lint`):
+    `uv run --no-sync python tools/impact.py --run` (add `--integration` for impacted live-PG tests)
+- **Rebuild editable Rust extension** (Homebrew `rustup` before `~/.cargo/bin`; always pass `--no-sync` to `uv run` afterward):
   `PATH="/opt/homebrew/opt/rustup/bin:$PATH" uv run --no-sync maturin develop`
-- Always pass `--no-sync` to `uv run` after `maturin develop` so `uv` does not replace the editable extension.
-- Sync generated artifacts in topological order:
-  `uv run --no-sync python tools/sync.py` (`--fast` default: `gen-erds` -> `docsgen sync` -> `tests/README.md` -> `archmap update`; pass `--live` to refresh PG 19 examples/plans/onboarding snapshots first).
-- Fast AST lint (~0.8s): `uv run --no-sync python tools/repo_lint.py`
-- Fast unit, typing, and architecture checks:
-  `uv run --no-sync pytest -m "unit or typing or architecture" --snapshot-warn-unused`
-- Run Ruff only on code directories (`python tests examples tools bench`) — bare `ruff format` touches fenced code inside `docs/**/*.md` and trips `docsgen check`.
-- Run `ty` with the explicit target list in `.pre-commit-config.yaml` (keeping optional `[dependency-groups] bench` peer ORMs out of default `dev`).
-- Full local pre-push DAG: `uv run --no-sync python tools/verify.py --stage pre-push`.
+- **Sync generated artifacts** (`gen-erds` -> `docsgen sync` -> `tests/README.md` -> `archmap update`):
+  `uv run --no-sync python tools/sync.py` (pass `--live` for PG 19 examples/plans/onboarding snapshots).
+- **Ruff & `ty` scope:** Run Ruff only on code directories (`python tests examples tools bench`) — bare `ruff format` touches fenced code inside `docs/**/*.md`. Run `ty` with the explicit target list in `.pre-commit-config.yaml`.
+- **Full pre-push DAG (32 tasks, run at stack tip / before push):**
+  `uv run --no-sync python tools/verify.py --stage pre-push`
 
 ---
 
-## Core Architecture & Opinionated Ergonomics
+## Timeless Essence, Budgets & Toolchain Hygiene
 
-- **100% PostgreSQL 18+**: Baseline is `server_version_num >= 180_000`; PG 19+ features (`>= 190_000`) are additive and capability-gated before hitting the wire.
-- **Zero raw SQL execution**: `pgdorm` forbids public raw SQL execution (`query_raw`, `execute_raw`, `pg.sql`, `pg.raw`, `pg.RunSql` do not exist; AST-enforced). Express all queries, catalog introspection, expressions (`pg.select_expr`, `pg.func`, `pg.cast`, `pg.lit`), recursive CTEs, and migrations through typed Python ORM primitives and Rust AST builders.
-- **Opinionated-by-default ergonomics with clean escape hatches**: Make smart defaults for the 99% case so users write minimal boilerplate while keeping explicit, lintable opt-outs:
-  - **Strict 1-to-1 naming & `TypeTable` namespace**: Table names derive from singular `snake_case` class names (explicit `name="..."` forbidden). `pg.TypeTable` subclasses end with `Type` (`_type`); regular `pg.Table` subclasses cannot. User tables cannot target `_pgdorm`.
-  - **Own-PK & identity default**: Every permanent table declares `<table_name>_id: Col[int] = pg.pk()` (`BIGINT GENERATED BY DEFAULT AS IDENTITY`; exemptions: `temp=True`, `read_only=True`, and partitioned tables adding `pg.partition_key(...)`). Use `pg.public_id(version=7, server_managed=...)` for external UUIDs (`server_managed=False` accepts client/legacy UUIDs on insert while remaining write-once) and `immutable=True` for write-once columns; `TypeTable` / `IntEnum` lookups stay manual `INTEGER` (`int4`) with unique `code`. String discriminators are forbidden.
-  - **Index-enforced joins & nested hydration**: `auto_index_fk = True` with leftmost-prefix deduplication; `pg.logical_fk(...)` links managed tables to `read_only=True` external stubs without cross-schema FK DDL; `JOIN ... USING (...)` on symmetric FK names, `ON` for role-named FKs; `Select.include(...)` auto-resolves 1:N and M:N `through=` FKs into 1-RTT positional `jsonb_agg(jsonb_build_array(...))`; fail via `JoinLintError` on ambiguous FKs, violated `require_using=True`, or unindexed FKs without `.allow_seq_scan(reason=...)`.
-  - **Single-source `pg.Registry` manifest**: `pg.Registry(*tables)` validates uniqueness (`validate_schema_set`) and feeds `Pool.create_all(SCHEMA)`, `MigrationApp(SCHEMA)` (auto-inferring `schemas=`), `snapshot_from_tables(SCHEMA)`, `to_svg_erd()`, and `make_db_fixtures(SCHEMA)`.
-- **1-RTT & constant SQL shape invariants**:
-  - Emit `= ANY($1)` (never variable-length `IN ($1, ..., $N)`) so PostgreSQL caches **one** prepared plan per shape; bulk-insert via `UNNEST(...) WITH ORDINALITY ORDER BY u.ord`.
-  - Fuse lazy `BEGIN`, transaction-scoped `set_config(..., true)`, `pg_temp` staging (`ON COMMIT DELETE ROWS` on direct pools, `ON COMMIT DROP` on transaction poolers), and `COMMIT` into single-`Sync` pipelines.
-  - **Wire-budget ratchet & "The Fastest Code Is No Code"**: `examples/__wire__/*.sql` ratchets **both** round trips (`-- round trips: N`) and statement counts (`tests/docs/test_examples.py`). Treat `PGDORM_ACCEPT_RTT_GROWTH=1` as a red-alert escalation gate (just like `archmap --accept-new-debt`): never set it without inspecting `jj diff -- examples/__wire__/` and proving extra RTTs/statements cannot be eliminated via pipelining (`pool.pipeline()`), reusing fetched snapshots/rows (`applied[-1]`, shared `live`), coalescing into constant-shape `UNNEST(...) WITH ORDINALITY` / `LEFT JOIN`, or fusing `BEGIN`/`set_config`/`COMMIT` (`tx.pipeline(commit=True)`, `execute_json(..., commit=True)`, single-`Sync` preambles). Before adding a helper, validator, catalog stub, or AST walker, check whether Rust or an existing layer already owns it; collapse duplicates rather than cloning.
-  - **PgBouncer / transaction-pooling hygiene**: `PoolMode.TRANSACTION` omits startup `options` (`08P01`), rejects `on_commit=OnCommit.DELETE_ROWS` and `after_connect`, runs schema-qualified `CONCURRENTLY` DDL bare (no session `SET search_path`), and supports `prepared_statements=False`.
-  - Send `Execute { max_rows: 0 }` (preserves parallel workers) and eager `Close(Portal)` before `Sync`.
-- **Set-oriented `pg_temp` exchange & keyed fixpoint recursion**: Populate ephemeral `pg_temp` staging tables via `pipe.stage(...)` or `tx.stage(...)` (`O(batch)` streaming Arrow `COPY`), fuse with set-oriented `MERGE` / `UPDATE ... FROM` / `INSERT ... SELECT`, and run pure-SQL `USING KEY` fixpoint loops via `tx.iterate_keyed(...)` (`OnCommit.DROP` behind PgBouncer).
-- **Canonical SQL formatting**: Clause-per-line uppercase keywords/types, lowercase function calls (`count(*)`, `coalesce(...)`, `cast(x AS INTEGER)`), 2-space indent for >3-column projections / multi-field `SET` / `MERGE` arms, and optional trailing `\n/* op:<area>.<op> */` when `.tag(...)` is set.
-- **Lean surface & error contracts**: Telemetry uses `TelemetryHook` + `set_telemetry` directly. Keep subpackage `__all__` sorted (RUF022) and `pgdorm.typing` pure types only. Validation raises `QueryBuildError` / `SchemaLintError`; `.one()` / `.one_or_none()` raise `NoResultError` / `MultipleResultsError`.
-
----
-
-## Code Style, Typing & Module Hygiene
-
-- **Python 3.15+ native**:
-  - Never add `from __future__ import annotations` (PEP 649 is native; AST-enforced).
-  - Use PEP 810 `lazy import` / `lazy from` (`pydantic` stays unloaded on `import pgdorm`), PEP 695 `type X = ...`, built-in `frozendict`, `@typing.disjoint_base`, and slot-backed `pg.Table` models (`__slots__`, zero `__dict__`).
-  - All `@dataclass` models in `pgdorm`, `tools/`, and `bench/` set `frozen=True, kw_only=True, slots=True`; multi-field cloning (`>= 4` `self.*` kwargs) uses `dataclasses.replace(self, ...)`. Co-locate `MigrationOp` methods on op dataclasses.
-- **Typing & stub discipline (`ty --error unused-ignore-comment`)**:
-  - Every `typing.Any` and `typing.cast(...)` in `python/pgdorm/` requires `# typing-boundary: <reason>` (cast count is ratcheted). Use `# ty: ignore[...]`; `# type: ignore` is forbidden.
-  - `_pgdorm.pyi` has zero `Any`, zero dead public symbols, and exact field parity with `model/*.py` `*IrSpec` dataclasses. Keep FFI boundary calls `<= 8` args+kwargs via `#[derive(FromPyObject)]` specs; `_WriteExecutor` uses 1-line overrides only to widen `ReadQuery` to `Executable` for `ty`.
-- **Ruff, comments & timeless naming**:
-  - `select = ["ALL"]` with documented ignores in `pyproject.toml`; relative imports (`TID252`) are banned everywhere; never import `_`-prefixed helpers across modules in `tools/` or `bench/`.
-  - Skip boilerplate docstrings; comment *why* or non-obvious PG invariants.
-  - **Timeless domain essence**: Code, modules, tests, schemas, and comments must express timeless PG/domain concepts — never conversation history, waves (`wave2`, `w3`), priorities (`p0`), ticket/MR numbers (`Issue #10`, `bug_33`), or `*_fixes` / `*_bugs` names (AST-enforced); put history and issue links in commit messages and MR descriptions.
-- **Rust discipline (`Cargo.toml` + `clippy.toml`)**:
-  - Workspace denies `unused_crate_dependencies`, `std::sync::Mutex` (use `parking_lot::Mutex`), `format_push_string`, `unwrap_used`, `too_many_arguments`, `cognitive_complexity`, and `too_many_lines` (>100 lines; test targets exempt).
-  - Centralize SQL identifier quoting/clamping in `pgdorm_ir::{quote_ident, push_quoted_ident, clamp_pg_ident}` (`SqlWriter` + `itoa`) and return typed `thiserror::Error` enums (`IrError`, `WireError`) at crate boundaries.
-- **Complexity, parameter & layer budgets (`tools/archmap/budget.toml`)**:
-  - Hard ceiling: cognitive complexity `<= 15` (`0` grandfathered exceptions, `complexipy`). Target `<= 8` non-`self`/`cls` parameters (`function_args = 8`); grandfathered caps only shrink — never pass `--accept-new-debt` without explicit justification.
-  - Python subpackages (`_pgdorm` <- `model/` <- `query/` <- `runtime/` <- `migrate/` <- `typing` <- `pgdorm` <- `testing`) enforce facade-only cross-package imports, acyclic siblings (`import-linter`), `_`-prefixed private modules, no ancestor facade imports, and zero `if TYPE_CHECKING:` blocks.
-
----
-
-## Testing Architecture (4-Tier Pyramid & Zero Mocking)
-
-- **Zero mocking**: `unittest.mock`, `mock`, and `pytest_mock` are AST-forbidden in `tests/`. The only sanctioned fault injector is the loopback `TcpListener` in `crates/pgdorm-wire/tests/protocol_faults.rs`.
-- **Concept-scoped tests & Dormitory first**: Organize tests by domain concept (global `asyncio_mode = "auto"`, no redundant `@pytest.mark.asyncio`). Use the shared Elephant Dormitory schema (`examples/schema.py` via `tests/test_support/dorm.py`); never declare `pg.Table`/`pg.TypeTable` in tests outside negative `with pytest.raises(...)` blocks (`[test_local_tables]` in `budget.toml` only shrinks). Grow the Dormitory through the story (`examples/_features.py`) when new schema shapes are needed.
-- **Containers, fixtures & planner proofs**: Use `pgdorm.testing.postgres_container(...)` / `make_db_fixtures(...)` and native wire DDL (`create_database(..., template=)` / `drop_database(..., force=True)`) instead of `psql` subprocesses. Default runs target `--pg=19`; pass `--pg=18,19` and `--pgbouncer` for full matrix. Pin PG 19 `EXPLAIN` snapshots in `tests/integration/plans/test_plans.py`, enforce `assert tr.rtts == 1`, and keep `tests/README.md` synced (`--check-readmes`).
-- **Architecture suites (`tests/architecture/`)**: `test_archmap.py` (`import-linter`, `budget.toml`, diagram freshness), `test_layers.py`, `test_invariants.py`, `test_typing_invariants.py`, `test_ci_parity.py`, `test_packaging.py`, `test_readme.py`.
-- **Coverage gates (100% Python + 100% SQL AST + Two-Layer Rust)**:
-  - **Pure Python unit**: `pytest -m unit --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100`
-  - **Combined Python**: `pytest-docs` (`docs_branch_cov`) + `pytest-unit` + `pytest-integration` -> `coverage combine` + `coverage report --fail-under=100`.
-  - **SQL AST branch coverage (`sql_branch_cov = 100.0`)**: `pytest-docs`, `pytest-integration`, and `pytest-pgbouncer` run with `--pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm` and combine via `tools/sql_cov_combine.py --fail-on-unprobeable`.
-  - **Pure & cross-FFI Rust**: `tools/rust_cov_check.py --diff-base auto` enforces per-crate floors, `>= 90%` diff coverage (`rust_diff_cov`), zero 0%-covered new files, and non-lowering of floors (use `insta` full-SQL snapshots, `proptest`, and `protocol_faults.rs`). `tools/rust_cov_ffi.py` merges `cargo test` + live-PG 19 `pytest` `.profraw` profiles across all workspace crates (`rust_coverage_combined`).
-
----
-
-## Documentation, Marketing Positioning & Benchmarks
-
-- **Documentation as a 1st-class citizen**: `docs/`, `examples/`, [`docs/guide/glossary.md`](docs/guide/glossary.md), and `llms.txt` are `pgdorm`'s primary product and marketing surface for **both humans and coding agents**. Showcase `pgdorm`'s features and decisive edges clearly — **do not name competing frameworks** in general narrative, guides, or story pages (competitor names belong strictly in `docs/benchmarks/` and `docs/assimilation/` / `docs/guide/coming-from-other-orms.md`).
-- **Docs-first Definition of Done** (for user-facing changes):
-  1. Executable Elephant Dormitory example (`examples/<slug>.py`) showcasing the idiomatic 1-RTT pattern (typed DTOs / `ResponseModel` over raw dicts; shrinking `[unreferenced_public_api]`).
-  2. Wire transcript audit (`examples/__wire__/<slug>.sql`) confirming zero avoidable RTTs or statements.
-  3. Narrative & vocabulary sync (matching Story/Cookbook/Guide/Reference page + [`docs/guide/glossary.md`](docs/guide/glossary.md) + `docs/includes/abbreviations.md` / `GLOSSARY_ABBR_ANCHORS`).
-  4. Root `README.md` remains strictly human-written, and competitor names stay strictly inside `docs/benchmarks/` and `docs/assimilation/` / `docs/guide/coming-from-other-orms.md`.
-- **Root `README.md` is strictly human-written**: Agents and `tools/docsgen` must **never** overwrite, expand, or auto-sync `README.md` unless explicitly instructed by the user.
-- **The Elephant Dormitory (`docs/`, `docs/cookbook/`, `tools/docsgen/`, `examples/`)**: `tools/docsgen/story.py` drives `mkdocs.yml` nav, story tables, and `examples/README.md` with stable `examples/<slug>.py` filenames. Put DDL/seeding in `async def setup(pool)` (outside `_WireRecorder`), include a concise 1-line `# <intent>` comment in every exported Cookbook/Story step function, sync `<!-- dorm:... -->` regions via `tools/sync.py`, and verify with `docsgen check` + `mkdocs build --strict`.
-- **Architecture maps & benchmarks**: `tools/archmap update` renders theme-aware SVGs and updates `snapshot.json` + `budget.toml` (CI checks `archmap check --rust` without Graphviz). `bench/check.py` gates `__slots__ <= 450 B/row`, 1-RTT/O(1) SQL, and `O(batch)` Arrow streaming memory (`<= 64 KiB` Python heap).
-
----
-
-## Toolchain, CI, Releases & Multi-Workspace `/swarm` (`jj`)
-
-- **Stacked Conventional Commits & single release MR**: Deliver changes as small stacked Conventional Commits in `jj`. **Never auto-merge MRs into `main`** — merging into `main` automatically triggers tagged GitLab Releases and PyPI OIDC publishing.
-- **PyPI distribution & CI hygiene**:
-  - Never introduce a new PyPI package name without verifying OIDC Pending Publisher registration on `pypi.org` and weighing single-wheel fat-LTO size + GitLab Free-tier CI minutes first.
-  - Under `set -o pipefail` (e.g. GitLab CI bash), never pipe Python/Rich CLI output directly into `grep -q` (early pipe close causes `BrokenPipeError` / exit `1`); buffer first (`out=$(...) && printf '%s\n' "$out" | grep ... >/dev/null`).
-- **2-tier verification (`pre-commit` & `tools/verify.py --stage pre-push`)**:
-  - **Pre-commit (~5s, 0 Docker)**: `ruff`, `ty`, `repo_hygiene`, `repo_lint`, `pytest tools/`, `docsgen check`, `mkdocs build --strict`, `cargo fmt/clippy/test`, `rust_cov_check`, `pytest-unit` (100% branch cov).
-  - **Pre-push (`uv run --no-sync python tools/verify.py --stage pre-push`, 33-task DAG)**: All fast gates plus `maturin develop`, `rust-cov-prepare` + `rust-coverage-combine`, `pytest-integration` + `pytest-pgbouncer` + `pytest-docs` (100% Python + 100% SQL branch cov), `wheel-smoke`, `compat-api`, `compat-old-examples`, `archmap check --rust`, `bench.check`, `docs-fresh-db`, and `docs-a11y`.
-- **Mandatory Post-Rebase Rule**: `jj` does not run Git hooks automatically — always run the full `pre-push` battery after any `jj rebase` / `jj duplicate` stack before pushing or advancing `main`.
-- **Multi-workspace `/swarm` (`JJ_Git`) & proactive issue filing**:
-  - Always pass `workspace: "inherit"` to `swarm{action: "add"}` (`branch`/`share` unsupported on `JJ_Git`); isolate parallel authors in `/tmp/pgdorm-ws/<ws>` (`jj workspace add --name <ws> -r main@origin /tmp/pgdorm-ws/<ws>`) with dedicated `CARGO_TARGET_DIR` and **standard CPython `3.15` (non-`3.15t`)** `.venv`, leaving the user's `default` workspace untouched and forgetting temporary workspaces after CI is green.
-  - Parallel workers must not edit shared generated/ratchet files (`tools/archmap/{budget.toml,snapshot.json}`, `docs/assets/art/diagrams/*.svg`); run `tools/sync.py --live` once at the stack tip.
-  - **Issue & MR tracker (`wergstatt/pgdorm` via `glab`)**: Whenever a worker spots suspicious behavior or an out-of-scope hazard, check `glab issue list --repo wergstatt/pgdorm` for duplicates and file a crisp GitLab issue (`glab issue create`) with `file:line` citations and repro steps.
+- **Timeless domain essence:** Code, modules, tests, schemas, and comments express timeless PG/domain concepts — never conversation history, waves (`wave2`), priorities (`p0`), ticket/MR numbers (`Issue #10`, `bug_33`), or `*_fixes` / `*_bugs` names (AST-enforced). Put history and issue links in commit messages and MR descriptions.
+- **Complexity & size budgets (`tools/archmap/budget.toml`):** Cognitive complexity `<= 15` (`complexipy`, 0 exceptions), `<= 8` non-`self`/`cls` parameters (`function_args = 8`). Grandfathered caps only shrink — never pass `--accept-new-debt` without explicit justification. Keep new/refactored files focused (~300–800 LOC).
+- **Stacked Conventional Commits (`jj`) & single release MR:** Never auto-merge MRs into `main` (merging into `main` triggers tagged GitLab Releases and PyPI OIDC publishing). Always run `tools/verify.py --stage pre-push` after any `jj rebase` / `jj duplicate` stack before pushing.
+- **CI bash hygiene:** Under `set -o pipefail`, never pipe Python/Rich CLI output directly into `grep -q` (buffer first: `out=$(...) && printf '%s\n' "$out" | grep ... >/dev/null`). Never introduce a new PyPI package name without verifying OIDC Pending Publisher registration first.
+- **Multi-workspace isolation (`JJ_Git`):** Isolate parallel workers in `/tmp/pgdorm-ws/<ws>` (`jj workspace add --name <ws> -r <rev> /tmp/pgdorm-ws/<ws>`) with dedicated `CARGO_TARGET_DIR` and standard CPython `3.15` (non-`3.15t`) `.venv`. Parallel workers must not edit shared generated/ratchet files (`tools/archmap/{budget.toml,snapshot.json}`, `docs/assets/art/diagrams/*.svg`); run `tools/sync.py --live` once at the stack tip.
+- **Proactive issue filing (`wergstatt/pgdorm` via `glab`):** When spotting suspicious behavior or out-of-scope hazards, check `glab issue list --repo wergstatt/pgdorm` for duplicates and file a crisp issue (`glab issue create`) with `file:line` citations and repro steps.
