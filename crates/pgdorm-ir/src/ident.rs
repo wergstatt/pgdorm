@@ -666,5 +666,18 @@ mod tests {
                 prop_assert!(ident.starts_with(&expected_prefix));
             }
         }
+
+        #[test]
+        fn clamp_pg_ident_separates_multibyte_inputs_at_boundary() {
+            let base_prefix = "äöü🐘".repeat(5); // 50 bytes, just before byte 54 boundary
+            let mut seen = std::collections::HashSet::new();
+            for i in 0..200 {
+                let candidate = format!("{base_prefix}suffix_segment_{i}");
+                assert!(candidate.len() > PG_MAX_IDENT_BYTES);
+                let clamped = clamp_pg_ident(&candidate);
+                assert!(clamped.len() <= PG_MAX_IDENT_BYTES);
+                assert!(seen.insert(clamped));
+            }
+        }
     }
 }

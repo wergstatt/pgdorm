@@ -1,6 +1,7 @@
 //! Schema IR: tables, columns, foreign keys, and smart `auto_index_fk` resolution.
 
 use crate::ident::{auto_ix_ident, quote_ident, PG_MAX_IDENT_BYTES};
+use crate::keywords::is_ascii_lower_ident;
 use crate::types::PgType;
 use crate::IrError;
 
@@ -336,7 +337,9 @@ impl ReferentialAction {
                 .strip_prefix('(')
                 .and_then(|s| s.strip_suffix(')'))
             {
-                let parsed: Vec<String> = split_outside_double_quotes(inner, ',')
+                let (parts, _) = split_outside_double_quotes(inner, ',');
+                let parsed: Vec<String> = parts
+                    .into_iter()
                     .map(|c| {
                         let c = c.trim();
                         if c.starts_with('"') && c.ends_with('"') && c.len() >= 2 {
@@ -376,20 +379,11 @@ impl ReferentialAction {
             }
         }
     }
-
-    pub fn short_label(&self) -> String {
-        match self {
-            ReferentialAction::NoAction => "no action".to_string(),
-            ReferentialAction::Restrict => "restrict".to_string(),
-            ReferentialAction::Cascade => "cascade".to_string(),
-            ReferentialAction::SetDefault => "set default".to_string(),
-            ReferentialAction::SetNull(cols) if cols.is_empty() => "set null".to_string(),
-            ReferentialAction::SetNull(cols) => format!("set null({})", cols.join(",")),
-        }
-    }
 }
 
-fn split_outside_double_quotes(raw: &str, delim: char) -> impl Iterator<Item = &str> {
+/// Split `raw` on `delim` outside double-quoted segments (honoring `""` escapes).
+/// Returns `(parts, unclosed_quote)`.
+pub(crate) fn split_outside_double_quotes(raw: &str, delim: char) -> (Vec<&str>, bool) {
     let mut parts = Vec::new();
     let mut start = 0usize;
     let mut in_quotes = false;
@@ -414,20 +408,12 @@ fn split_outside_double_quotes(raw: &str, delim: char) -> impl Iterator<Item = &
         i += 1;
     }
     parts.push(&raw[start..]);
-    parts.into_iter()
+    (parts, in_quotes)
 }
 
 /// Validate a plain lowercase PostgreSQL identifier (`^[a-z_][a-z0-9_]*$`, `<= 63` bytes).
 pub fn is_valid_plain_pg_ident(raw: &str) -> bool {
-    if raw.is_empty() || raw.len() > PG_MAX_IDENT_BYTES {
-        return false;
-    }
-    let mut bytes = raw.bytes();
-    let Some(first) = bytes.next() else {
-        return false;
-    };
-    (first.is_ascii_lowercase() || first == b'_')
-        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    raw.len() <= PG_MAX_IDENT_BYTES && is_ascii_lower_ident(raw, true)
 }
 
 /// Strictly validate a PostgreSQL lexical operator symbol (PostgreSQL §4.1.3).
@@ -485,20 +471,24 @@ fn is_pg_special_op_byte(b: u8) -> bool {
     )
 }
 
-fn is_valid_single_quoted_literal(raw: &str) -> bool {
-    let Some(inner) = raw.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) else {
-        return false;
-    };
+/// Validate that `inner` contains no NUL bytes and only doubled occurrences of `quote`.
+pub(crate) fn is_valid_doubled_quote_body(inner: &str, quote: char) -> bool {
     if inner.contains('\0') {
         return false;
     }
     let mut chars = inner.chars();
     while let Some(ch) = chars.next() {
-        if ch == '\'' && chars.next() != Some('\'') {
+        if ch == quote && chars.next() != Some(quote) {
             return false;
         }
     }
     true
+}
+
+fn is_valid_single_quoted_literal(raw: &str) -> bool {
+    raw.strip_prefix('\'')
+        .and_then(|s| s.strip_suffix('\''))
+        .is_some_and(|inner| is_valid_doubled_quote_body(inner, '\''))
 }
 
 fn is_signed_int_or_float(raw: &str) -> bool {
@@ -516,7 +506,7 @@ fn is_signed_int_or_float(raw: &str) -> bool {
     }
 }
 
-fn is_ascii_ident_token(raw: &str) -> bool {
+pub(crate) fn is_ascii_ident_token(raw: &str) -> bool {
     let mut bytes = raw.bytes();
     let Some(first) = bytes.next() else {
         return false;

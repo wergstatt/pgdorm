@@ -26,7 +26,7 @@ pub use schema::{
 pub use types::{validate_custom_pg_type, validate_sql_ident_path, PgType, RangeSubType};
 pub use value::{
     civil_from_pg_days, civil_from_pg_micros, format_inet_addr, PgRange, Value, PG_EPOCH_UNIX_DAYS,
-    PG_EPOCH_UNIX_SECS, PG_EPOCH_UNIX_US,
+    PG_EPOCH_UNIX_SECS,
 };
 
 use thiserror::Error;
@@ -130,6 +130,23 @@ impl PgCapabilities {
     }
 }
 
+/// Validate an optional SQL `COMMENT ON` string (rejecting empty strings and embedded NUL bytes).
+pub fn validate_opt_comment(comment: Option<&str>) -> Result<(), IrError> {
+    if let Some(text) = comment {
+        if text.is_empty() {
+            return Err(IrError::InvalidDdlExpression {
+                reason: "empty SQL comment is forbidden (omit comment or pass None)".to_owned(),
+            });
+        }
+        if text.contains('\0') {
+            return Err(IrError::InvalidDdlExpression {
+                reason: "SQL comment must not contain NUL bytes".to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Convert a Cargo SemVer string (`1.2.3-rc.10`) to a PEP 440 version (`1.2.3rc10`).
 pub fn cargo_to_pep440(version: &str) -> String {
     for (cargo_pre, pep_pre) in [("-alpha.", "a"), ("-beta.", "b"), ("-rc.", "rc")] {
@@ -164,6 +181,20 @@ mod tests {
         assert!(!pg18.is_pg19_or_newer());
         let pg19 = PgCapabilities::from_version_num(190_000).unwrap();
         assert!(pg19.is_pg19_or_newer());
+    }
+
+    #[test]
+    fn validates_optional_sql_comments() {
+        assert_eq!(validate_opt_comment(None), Ok(()));
+        assert_eq!(validate_opt_comment(Some("Room description")), Ok(()));
+        assert!(matches!(
+            validate_opt_comment(Some("")),
+            Err(IrError::InvalidDdlExpression { .. })
+        ));
+        assert!(matches!(
+            validate_opt_comment(Some("bad\0comment")),
+            Err(IrError::InvalidDdlExpression { .. })
+        ));
     }
 
     #[test]

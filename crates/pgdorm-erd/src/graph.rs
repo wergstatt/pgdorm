@@ -150,6 +150,46 @@ fn normalize_ranks(rank: &mut [usize]) {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NodeKey<'a> {
+    Real(&'a str, usize),
+    Dummy(&'a str, &'a str, usize),
+}
+
+impl<'a> NodeKey<'a> {
+    fn id(self) -> usize {
+        match self {
+            Self::Real(_, id) | Self::Dummy(_, _, id) => id,
+        }
+    }
+
+    fn name_bytes(self) -> impl Iterator<Item = u8> + use<'a> {
+        let (a, sep, b) = match self {
+            Self::Real(name, _) => (name, "", ""),
+            Self::Dummy(p, c, _) => (p, "~", c),
+        };
+        a.as_bytes()
+            .iter()
+            .copied()
+            .chain(sep.as_bytes().iter().copied())
+            .chain(b.as_bytes().iter().copied())
+    }
+}
+
+impl Ord for NodeKey<'_> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.name_bytes()
+            .cmp(other.name_bytes())
+            .then_with(|| self.id().cmp(&other.id()))
+    }
+}
+
+impl PartialOrd for NodeKey<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 /// Expand multi-rank edges with dummy slots and minimize crossings via barycenter + adjacent swaps.
 pub(super) fn build_layered_graph(
     n_entities: usize,
@@ -167,8 +207,8 @@ pub(super) fn build_layered_graph(
     let max_rank = ranks.iter().copied().max().unwrap_or(0);
     let mut node_ranks = ranks.clone();
     let mut node_slots: Vec<LayerSlot> = (0..n_entities).map(LayerSlot::Real).collect();
-    let mut node_keys: Vec<(String, usize)> = (0..n_entities)
-        .map(|loc| (tables[entity_indices[loc]].name.clone(), loc))
+    let mut node_keys: Vec<NodeKey<'_>> = (0..n_entities)
+        .map(|loc| NodeKey::Real(&tables[entity_indices[loc]].name, loc))
         .collect();
     let mut unit_edges: Vec<(usize, usize)> = Vec::new();
 
@@ -190,11 +230,11 @@ pub(super) fn build_layered_graph(
             let d_idx = node_slots.len();
             node_ranks.push(r);
             node_slots.push(LayerSlot::Dummy(e.id));
-            let key = format!(
-                "{}~{}",
-                tables[entity_indices[e.parent]].name, tables[entity_indices[e.child]].name
-            );
-            node_keys.push((key, e.id));
+            node_keys.push(NodeKey::Dummy(
+                &tables[entity_indices[e.parent]].name,
+                &tables[entity_indices[e.child]].name,
+                e.id,
+            ));
             unit_edges.push((prev, d_idx));
             prev = d_idx;
         }
@@ -217,7 +257,7 @@ fn minimize_crossings(
     max_rank: usize,
     node_ranks: &[usize],
     unit_edges: &[(usize, usize)],
-    node_keys: &[(String, usize)],
+    node_keys: &[NodeKey<'_>],
     node_slots: &[LayerSlot],
 ) -> Vec<Vec<LayerSlot>> {
     let mut layers: Vec<Vec<usize>> = vec![Vec::new(); max_rank + 1];
@@ -269,7 +309,7 @@ fn sort_by_barycenter(
     layer: &mut [usize],
     neighbors: &[Vec<usize>],
     pos: &[usize],
-    node_keys: &[(String, usize)],
+    node_keys: &[NodeKey<'_>],
 ) {
     layer.sort_by(|&a, &b| {
         let ba = mean_pos(&neighbors[a], pos);

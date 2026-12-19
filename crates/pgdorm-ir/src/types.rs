@@ -347,16 +347,7 @@ impl PgType {
 
 fn is_valid_ident_segment(seg: &str) -> bool {
     if let Some(inner) = seg.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
-        if inner.is_empty() || inner.contains('\0') {
-            return false;
-        }
-        let mut chars = inner.chars();
-        while let Some(c) = chars.next() {
-            if c == '"' && chars.next() != Some('"') {
-                return false;
-            }
-        }
-        return true;
+        return !inner.is_empty() && crate::schema::is_valid_doubled_quote_body(inner, '"');
     }
     let mut chars = seg.chars();
     matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
@@ -369,34 +360,8 @@ pub fn validate_sql_ident_path(raw: &str) -> bool {
     if trimmed.is_empty() {
         return false;
     }
-    // Split on '.' outside double-quoted segments.
-    let mut parts = Vec::with_capacity(2);
-    let mut start = 0usize;
-    let mut in_quotes = false;
-    let bytes = trimmed.as_bytes();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'"' => {
-                if in_quotes && bytes.get(i + 1) == Some(&b'"') {
-                    i += 1;
-                } else {
-                    in_quotes = !in_quotes;
-                }
-            }
-            b'.' if !in_quotes => {
-                parts.push(&trimmed[start..i]);
-                start = i + 1;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    if in_quotes {
-        return false;
-    }
-    parts.push(&trimmed[start..]);
-    (1..=2).contains(&parts.len()) && parts.into_iter().all(is_valid_ident_segment)
+    let (parts, in_quotes) = crate::schema::split_outside_double_quotes(trimmed, '.');
+    !in_quotes && (1..=2).contains(&parts.len()) && parts.into_iter().all(is_valid_ident_segment)
 }
 
 fn is_valid_typmod_token(tok: &str, numeric_only: bool) -> bool {
@@ -406,12 +371,7 @@ fn is_valid_typmod_token(tok: &str, numeric_only: bool) -> bool {
     if tok.bytes().all(|b| b.is_ascii_digit()) {
         return true;
     }
-    if numeric_only {
-        return false;
-    }
-    let mut bytes = tok.bytes();
-    matches!(bytes.next(), Some(b) if b.is_ascii_alphabetic() || b == b'_')
-        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    !numeric_only && crate::schema::is_ascii_ident_token(tok)
 }
 
 fn is_numeric_only_typmod_base(base: &str) -> bool {

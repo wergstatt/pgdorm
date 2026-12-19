@@ -7,8 +7,6 @@ use crate::types::{PgType, RangeSubType};
 
 /// Seconds between Unix epoch (`1970-01-01`) and PostgreSQL epoch (`2000-01-01`).
 pub const PG_EPOCH_UNIX_SECS: i64 = 946_684_800;
-/// Microseconds between Unix epoch (`1970-01-01`) and PostgreSQL epoch (`2000-01-01`).
-pub const PG_EPOCH_UNIX_US: i64 = PG_EPOCH_UNIX_SECS * 1_000_000;
 /// Days between Unix epoch (`1970-01-01`) and PostgreSQL epoch (`2000-01-01`).
 pub const PG_EPOCH_UNIX_DAYS: i32 = 10_957;
 
@@ -97,11 +95,6 @@ pub fn parse_pg_lsn(raw: &str) -> Option<u64> {
     let hi = u32::from_str_radix(hi_s, 16).ok()?;
     let lo = u32::from_str_radix(lo_s, 16).ok()?;
     Some((u64::from(hi) << 32) | u64::from(lo))
-}
-
-/// Format PostgreSQL `TID` `(block, offset)` as canonical `"({block},{offset})"`.
-pub fn format_tid(block: u32, offset: u16) -> String {
-    format!("({block},{offset})")
 }
 
 /// Parse a PostgreSQL `TID` literal `"(block,offset)"` into `(u32, u16)`.
@@ -212,8 +205,6 @@ mod tests {
             assert_eq!(parse_pg_lsn(bad), None, "should reject {bad:?}");
         }
 
-        assert_eq!(format_tid(0, 1), "(0,1)");
-        assert_eq!(format_tid(u32::MAX, u16::MAX), "(4294967295,65535)");
         assert_eq!(parse_tid("(0,1)"), Some((0, 1)));
         assert_eq!(
             parse_tid(" ( 4294967295 , 65535 ) "),

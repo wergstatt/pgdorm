@@ -41,40 +41,6 @@ impl PgNumeric {
             digits: Vec::new(),
         }
     }
-
-    pub fn dscale(&self) -> u16 {
-        match self {
-            Self::Finite { dscale, .. } => *dscale,
-            Self::NaN | Self::PosInfinity | Self::NegInfinity => 0,
-        }
-    }
-
-    pub fn from_i64(val: i64) -> Self {
-        Self::from_i128_with_scale(i128::from(val), 0)
-    }
-
-    pub fn from_i128_with_scale(val: i128, scale: u32) -> Self {
-        let dscale = u16::try_from(scale.min(MAX_DSCALE as u32)).unwrap_or(0);
-        if val == 0 {
-            return Self::zero(dscale);
-        }
-        let negative = val < 0;
-        let abs = val.unsigned_abs();
-        let s = if scale == 0 {
-            format!("{}{abs}", if negative { "-" } else { "" })
-        } else {
-            let digits = abs.to_string();
-            let scale_usize = scale as usize;
-            let sign = if negative { "-" } else { "" };
-            if digits.len() <= scale_usize {
-                format!("{sign}0.{}{digits}", "0".repeat(scale_usize - digits.len()))
-            } else {
-                let split = digits.len() - scale_usize;
-                format!("{sign}{}.{}", &digits[..split], &digits[split..])
-            }
-        };
-        Self::from_str(&s).unwrap_or_else(|_| Self::zero(dscale))
-    }
 }
 
 impl FromStr for PgNumeric {
@@ -150,16 +116,19 @@ impl FromStr for PgNumeric {
         }
         let dscale = dscale_usize as u16;
 
-        let mut all_digits = String::with_capacity(int_part.len() + frac_part.len());
-        all_digits.push_str(int_part);
-        all_digits.push_str(frac_part);
-        let trimmed = all_digits.trim_start_matches('0');
-        if trimmed.is_empty() {
+        let int_trim = int_part.trim_start_matches('0');
+        let (sig_int, sig_frac) = if int_trim.is_empty() {
+            ("", frac_part.trim_start_matches('0'))
+        } else {
+            (int_trim, frac_part)
+        };
+        let sig_len = sig_int.len() + sig_frac.len();
+        if sig_len == 0 {
             return Ok(Self::zero(dscale));
         }
 
         let msd_pow10 = dec_exp
-            .checked_add((trimmed.len() as i64) - 1)
+            .checked_add((sig_len as i64) - 1)
             .ok_or_else(|| err("exponent overflow"))?;
         let weight_i64 = msd_pow10.div_euclid(4);
         let weight = i16::try_from(weight_i64)
@@ -167,22 +136,7 @@ impl FromStr for PgNumeric {
 
         let left_pad = (3 - msd_pow10.rem_euclid(4)) as usize;
         let right_pad = dec_exp.rem_euclid(4) as usize;
-        let mut padded = Vec::with_capacity(left_pad + trimmed.len() + right_pad);
-        padded.resize(left_pad, b'0');
-        padded.extend_from_slice(trimmed.as_bytes());
-        padded.resize(padded.len() + right_pad, b'0');
-
-        let mut digits: Vec<u16> = Vec::with_capacity(padded.len() / 4);
-        for chunk in padded.as_chunks::<4>().0 {
-            let val = u16::from(chunk[0] - b'0') * 1000
-                + u16::from(chunk[1] - b'0') * 100
-                + u16::from(chunk[2] - b'0') * 10
-                + u16::from(chunk[3] - b'0');
-            digits.push(val);
-        }
-        while digits.last() == Some(&0) {
-            digits.pop();
-        }
+        let digits = pack_base10000_digits(sig_int, sig_frac, left_pad, right_pad);
 
         Ok(Self::Finite {
             negative,
@@ -191,6 +145,33 @@ impl FromStr for PgNumeric {
             digits,
         })
     }
+}
+
+fn pack_base10000_digits(
+    sig_int: &str,
+    sig_frac: &str,
+    left_pad: usize,
+    right_pad: usize,
+) -> Vec<u16> {
+    let mut padded = Vec::with_capacity(left_pad + sig_int.len() + sig_frac.len() + right_pad);
+    padded.resize(left_pad, b'0');
+    padded.extend_from_slice(sig_int.as_bytes());
+    padded.extend_from_slice(sig_frac.as_bytes());
+    padded.resize(padded.len() + right_pad, b'0');
+
+    let mut digits: Vec<u16> = Vec::with_capacity(padded.len() / 4);
+    for chunk in padded.as_chunks::<4>().0 {
+        digits.push(
+            u16::from(chunk[0] - b'0') * 1000
+                + u16::from(chunk[1] - b'0') * 100
+                + u16::from(chunk[2] - b'0') * 10
+                + u16::from(chunk[3] - b'0'),
+        );
+    }
+    while digits.last() == Some(&0) {
+        digits.pop();
+    }
+    digits
 }
 
 impl fmt::Display for PgNumeric {
@@ -207,6 +188,18 @@ impl fmt::Display for PgNumeric {
             } => format_finite_numeric(f, *negative, *weight, *dscale, digits),
         }
     }
+}
+
+fn write_int_groups(f: &mut fmt::Formatter<'_>, digits: &[u16], count: usize) -> fmt::Result {
+    for i in 0..count {
+        let g = digits.get(i).copied().unwrap_or(0);
+        if i == 0 {
+            write!(f, "{g}")?;
+        } else {
+            write!(f, "{g:04}")?;
+        }
+    }
+    Ok(())
 }
 
 fn format_finite_numeric(
@@ -238,13 +231,7 @@ fn format_finite_numeric(
             if negative {
                 f.write_str("-")?;
             }
-            for (i, &g) in digits.iter().enumerate() {
-                if i == 0 {
-                    write!(f, "{g}")?;
-                } else {
-                    write!(f, "{g:04}")?;
-                }
-            }
+            write_int_groups(f, digits, digits.len())?;
             return write!(f, "E+{}", trailing_groups * 4);
         }
     }
@@ -262,14 +249,7 @@ fn format_finite_numeric(
     if int_groups == 0 {
         f.write_str("0")?;
     } else {
-        for i in 0..int_groups {
-            let g = digits.get(i).copied().unwrap_or(0);
-            if i == 0 {
-                write!(f, "{g}")?;
-            } else {
-                write!(f, "{g:04}")?;
-            }
-        }
+        write_int_groups(f, digits, int_groups)?;
     }
 
     if scale > 0 {
@@ -378,7 +358,6 @@ mod tests {
         }
         let sci: PgNumeric = "1E+30".parse().unwrap();
         assert_eq!(sci.to_string(), "1000000000000000000000000000000");
-        assert_eq!(PgNumeric::from_i64(-42).to_string(), "-42");
     }
 
     #[test]

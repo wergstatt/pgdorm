@@ -187,9 +187,8 @@ fn render_column_row(
         );
     }
 
-    let badges = column_badges(card.table, col);
     let mut bx = x + 10;
-    for b in badges {
+    for b in column_badges(card.table, col).into_iter().flatten() {
         let bw = if b.label().len() == 2 { 24 } else { 28 };
         let _ = writeln!(
             svg,

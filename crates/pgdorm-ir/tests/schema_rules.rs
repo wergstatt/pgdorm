@@ -316,20 +316,18 @@ fn parses_and_formats_referential_actions() {
     ));
 
     let actions = [
-        (ReferentialAction::NoAction, "NO ACTION", "no action"),
-        (ReferentialAction::Restrict, "RESTRICT", "restrict"),
-        (ReferentialAction::Cascade, "CASCADE", "cascade"),
-        (ReferentialAction::SetDefault, "SET DEFAULT", "set default"),
-        (ReferentialAction::SetNull(vec![]), "SET NULL", "set null"),
+        (ReferentialAction::NoAction, "NO ACTION"),
+        (ReferentialAction::Restrict, "RESTRICT"),
+        (ReferentialAction::Cascade, "CASCADE"),
+        (ReferentialAction::SetDefault, "SET DEFAULT"),
+        (ReferentialAction::SetNull(vec![]), "SET NULL"),
         (
             ReferentialAction::SetNull(vec!["a".into(), "b".into()]),
             "SET NULL (a, b)",
-            "set null(a,b)",
         ),
     ];
-    for (act, sql, label) in actions {
+    for (act, sql) in actions {
         assert_eq!(act.to_sql(), sql);
-        assert_eq!(act.short_label(), label);
     }
 }
 

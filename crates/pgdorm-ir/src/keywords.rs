@@ -183,34 +183,30 @@ pub fn is_pg_keyword(name: &str) -> bool {
     PG18_RESTRICTED_KEYWORDS.binary_search(&lower).is_ok()
 }
 
-/// Returns `true` if `name` can be emitted unquoted in PostgreSQL 18 SQL (`^[a-z_][a-z0-9_]*$`
-/// and not a PG 18 `R`/`T`/`C` keyword).
-pub fn is_safe_unquoted_ident(name: &str) -> bool {
+/// Returns `true` if `name` is an ASCII lowercase identifier (`^[a-z][a-z0-9_]*$`, or with
+/// leading `_` when `allow_leading_underscore` is `true`).
+pub(crate) fn is_ascii_lower_ident(name: &str, allow_leading_underscore: bool) -> bool {
     let bytes = name.as_bytes();
     let Some(&first) = bytes.first() else {
         return false;
     };
-    if !(first.is_ascii_lowercase() || first == b'_') {
-        return false;
-    }
-    bytes
-        .iter()
-        .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-        && !is_pg_keyword(name)
+    let valid_first = first.is_ascii_lowercase() || (allow_leading_underscore && first == b'_');
+    valid_first
+        && bytes
+            .iter()
+            .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// Returns `true` if `name` can be emitted unquoted in PostgreSQL 18 SQL (`^[a-z_][a-z0-9_]*$`
+/// and not a PG 18 `R`/`T`/`C` keyword).
+pub fn is_safe_unquoted_ident(name: &str) -> bool {
+    is_ascii_lower_ident(name, true) && !is_pg_keyword(name)
 }
 
 /// Returns `true` if `name` is a valid `pgdorm` user table or column identifier
 /// (`^[a-z][a-z0-9_]*$` and not a PG 18 `R`/`T`/`C` keyword).
 pub fn is_valid_pgdorm_ident(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    let Some(&first) = bytes.first() else {
-        return false;
-    };
-    first.is_ascii_lowercase()
-        && bytes
-            .iter()
-            .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-        && !is_pg_keyword(name)
+    is_ascii_lower_ident(name, false) && !is_pg_keyword(name)
 }
 
 #[cfg(test)]
