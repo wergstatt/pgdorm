@@ -4,9 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-_RESERVED_SCHEMAS: frozenset[str] = frozenset(
-    {"_pgdorm", "_pgdorm_codegraph", "pg_catalog", "information_schema"}
-)
+_RESERVED_SCHEMAS: frozenset[str] = frozenset({"_pgdorm", "pg_catalog", "information_schema"})
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

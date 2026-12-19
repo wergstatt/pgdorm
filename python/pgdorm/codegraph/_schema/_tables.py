@@ -1,4 +1,4 @@
-"""Typed PostgreSQL schema (`_pgdorm_codegraph`) for code graph storage."""
+"""Typed PostgreSQL schema (`cg`) for code graph storage."""
 
 from pgdorm.enums import OnDelete
 from pgdorm.model import (
@@ -14,7 +14,7 @@ from pgdorm.model import (
     pk,
 )
 
-CODEGRAPH_SCHEMA = "_pgdorm_codegraph"
+CODEGRAPH_SCHEMA = "cg"
 CODEGRAPH_SCHEMA_VERSION = 1
 
 
@@ -60,7 +60,7 @@ class ProvenanceType(TypeTable, schema=CODEGRAPH_SCHEMA):
 
 
 class CodeRepo(Table, schema=CODEGRAPH_SCHEMA):
-    """Registered repository indexed into `_pgdorm_codegraph`."""
+    """Registered repository indexed into `cg`."""
 
     code_repo_id: Col[int] = pk()
     repo_key: Col[str] = col(unique=True)
