@@ -1,5 +1,7 @@
+import importlib
 import uuid
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import pytest
@@ -263,3 +265,55 @@ async def test_codegraph_coexists_with_migration_app_zero_drift(pg_db: TestDB) -
     await app.sync(pool, title="initial dorm")
     drift = await app.check_drift(pool)
     assert drift.in_sync is True
+
+
+async def test_sync_conflict_update_and_absent_delete_live(pg_db: TestDB) -> None:
+    pool = pg_db
+    await cg.init_codegraph(pool)
+    await cg.sync_extraction(
+        pool,
+        repo_key="r",
+        root_path="/repo",
+        workspace="main",
+        result=_base_extraction(),
+    )
+
+    # Re-emitting an existing symbol_key from another changed file hits ON CONFLICT DO UPDATE.
+    stats = await cg.sync_delta_extraction(
+        pool,
+        repo_key="r",
+        root_path="/repo",
+        workspace="main",
+        present_paths=frozenset({"a.py", "b.py"}),
+        changed_files=(_FileRec(file_path="b.py", content_hash="hb2"),),
+        symbols=(
+            _SymbolRec(
+                file_path="b.py",
+                symbol_key="a.py::a",
+                name="a",
+                qualified_name="b.a",
+            ),
+        ),
+        edges=(),
+    )
+    assert stats.symbols_written == 1
+    owner_row = await pool.one(
+        pg.select(cg.SymbolNode)
+        .columns(cg.SymbolNode.file_path, cg.SymbolNode.qualified_name)
+        .where(cg.SymbolNode.symbol_key == "a.py::a")
+    )
+    assert tuple(owner_row) == ("b.py", "b.a")
+
+    # Deleting a path absent from graph_file hits zero-row DELETE cleanly.
+    sync_mod: Any = importlib.import_module("pgdorm.codegraph._sync._sync")
+    async with pool.transaction() as tx:
+        ws_id = int(
+            (
+                await tx.one(
+                    pg.select(cg.CodeWorkspace)
+                    .columns(cg.CodeWorkspace.code_workspace_id)
+                    .where(cg.CodeWorkspace.name == "main")
+                )
+            )[0]
+        )
+        await sync_mod._delete_workspace_files(tx, ws_id, ("absent.py",))

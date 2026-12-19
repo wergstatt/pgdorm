@@ -12,13 +12,26 @@ from pgdorm.codegraph._query._types import (
 from pgdorm.codegraph._schema import (
     CodeRepo,
     CodeWorkspace,
+    EdgeKindType,
     GraphFile,
     NodeKindType,
     SymbolEdge,
     SymbolNode,
 )
 from pgdorm.codegraph._sync import BASE_WORKSPACE
-from pgdorm.query import Cte, cte, lit, not_exists, select, union_all
+from pgdorm.query import (
+    Cte,
+    ResultRow,
+    Select,
+    SetOp,
+    WithQuery,
+    cte,
+    lit,
+    not_exists,
+    select,
+    union_all,
+    with_,
+)
 from pgdorm.runtime import Pool
 
 NODE_COLS = (
@@ -273,3 +286,96 @@ def symbol_sort_key(
 
 def escape_like(raw: str) -> str:
     return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class EdgeHopSpec:
+    """Parameters for one level-synchronous CoW-aware frontier edge expansion query."""
+
+    frontier: tuple[str, ...]
+    fwd_ids: tuple[EdgeKindType, ...]
+    rev_ids: tuple[EdgeKindType, ...]
+    include_tests: bool = True
+
+
+def _edge_hop_branch(
+    ws_id: int,
+    spec: EdgeHopSpec,
+    *,
+    forward: bool,
+    overridden: Cte | None = None,
+) -> Select[ResultRow]:
+    from_col = SymbolEdge.source_key if forward else SymbolEdge.target_key
+    to_col = SymbolEdge.target_key if forward else SymbolEdge.source_key
+    edge_ids = spec.fwd_ids if forward else spec.rev_ids
+    pred = (
+        (SymbolEdge.code_workspace_id == ws_id)
+        & from_col.in_any(spec.frontier)
+        & SymbolEdge.edge_kind_type_id.in_any(edge_ids)
+    )
+    if not spec.include_tests:
+        fp = SymbolEdge.file_path
+        pred = pred & ~(fp.ilike("tests/%") | fp.ilike("%/test_%.py"))
+    if overridden is not None:
+        pred = pred & not_exists(
+            select(overridden)
+            .columns(lit(1))
+            .where(overridden[GraphFile.file_path] == SymbolEdge.file_path)
+        )
+    return (
+        select(SymbolEdge)
+        .columns(
+            from_col.alias("from_key"),
+            to_col.alias("to_key"),
+            SymbolEdge.edge_kind_type_id.alias("edge_kind_type_id"),
+            SymbolEdge.line.alias("line"),
+        )
+        .where(pred)
+    )
+
+
+def build_edge_hop_query(
+    scope: WorkspaceScope,
+    spec: EdgeHopSpec,
+) -> SetOp[ResultRow] | WithQuery[ResultRow]:
+    """Build an index-pushed forward+reverse edge hop query for base or CoW overlay scopes."""
+    if not scope.is_overlay:
+        fwd = _edge_hop_branch(scope.ws_id, spec, forward=True)
+        rev = _edge_hop_branch(scope.ws_id, spec, forward=False)
+        return union_all(fwd, rev)
+    assert scope.base_ws_id is not None
+    overridden = cte(
+        "overridden_files",
+        select(GraphFile)
+        .columns(GraphFile.file_path)
+        .where(GraphFile.code_workspace_id == scope.ws_id),
+        materialized=True,
+    )
+    ws_fwd = _edge_hop_branch(scope.ws_id, spec, forward=True)
+    base_fwd = _edge_hop_branch(scope.base_ws_id, spec, forward=True, overridden=overridden)
+    ws_rev = _edge_hop_branch(scope.ws_id, spec, forward=False)
+    base_rev = _edge_hop_branch(scope.base_ws_id, spec, forward=False, overridden=overridden)
+    return with_(
+        overridden,
+        query=union_all(union_all(ws_fwd, base_fwd), union_all(ws_rev, base_rev)),
+    )
+
+
+async def hydrate_symbols(
+    pool: Pool,
+    scope: WorkspaceScope,
+    keys: tuple[str, ...],
+) -> dict[str, SymbolMatch]:
+    """Hydrate `SymbolMatch` records for a set of symbol keys under `scope`."""
+    bundle = build_overlay_bundle(scope)
+    nodes = bundle.nodes
+    node_exprs = tuple(nodes[col] for col in NODE_COLS)
+    rows = await pool.all(
+        with_(
+            nodes,
+            query=(
+                select(nodes).columns(*node_exprs).where(nodes[SymbolNode.symbol_key].in_any(keys))
+            ),
+        )
+    )
+    return {m.symbol_key: m for m in (row_to_symbol_match(r) for r in rows)}

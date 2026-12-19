@@ -302,6 +302,12 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     assert len(NoneFilterTable.__pg_filters__) == 1
     assert NoneFilterTable.__pg_filters__[0](NoneFilterTable) is None
     assert "WHERE" not in pg.compile(pg.select(NoneFilterTable)).sql
+
+    class ExplicitNoneFilterTable(pg.Table, schema="public"):
+        explicit_none_filter_table_id: pg.Col[int] = pg.pk()
+        __default_filter__ = None
+
+    assert ExplicitNoneFilterTable.__pg_filters__ == ()
     # Single-column Table Pydantic serializer fast path (`len(col_names) == 1`)
     ta_single = TypeAdapter(NoneFilterTable)
     sc_obj = ta_single.validate_python({"none_filter_table_id": 7})
