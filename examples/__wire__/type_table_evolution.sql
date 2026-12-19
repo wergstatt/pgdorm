@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `type_table_evolution`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 78
+-- round trips: 41
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -115,10 +115,10 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 348 rows
+-- [3] → 2 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
-WHERE deptype = $1
+WHERE deptype = $1 AND classid = $2
 -- [4] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
@@ -126,10 +126,12 @@ ORDER BY extname ASC
 
 -- flush 5 · 1 RTT
 -- [1] → 26 rows
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
 FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
+ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 3 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
@@ -150,40 +152,32 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 174 rows
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1
--- [7]
+-- [6]
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8]
+-- [7]
 SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = $1 AND objoid = ANY($2)
--- [9] → 4 rows
+-- [8] → 4 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
 -- flush 6 · 1 RTT
--- [1] → 4 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
+-- [1]
+SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
+FROM pg_catalog.pg_constraint
+JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
+JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
+JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
+ORDER BY pg_constraint.conname ASC
 
 -- flush 7 · 1 RTT
--- [1] → 4 rows
-SELECT conname, conrelid, confrelid
-FROM pg_catalog.pg_constraint
-WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
-ORDER BY conname ASC
-
--- flush 8 · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -258,7 +252,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 -- [12]
 COMMIT
 
--- flush 9 · 1 RTT
+-- flush 8 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -270,21 +264,23 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 348 rows
+-- [3] → 2 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
-WHERE deptype = $1
+WHERE deptype = $1 AND classid = $2
 -- [4] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 10 · 1 RTT
+-- flush 9 · 1 RTT
 -- [1] → 26 rows
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
 FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
+ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 3 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
@@ -305,73 +301,57 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 174 rows
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1
--- [7]
+-- [6]
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8]
+-- [7]
 SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = $1 AND objoid = ANY($2)
--- [9] → 4 rows
+-- [8] → 4 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 11 · 1 RTT · error 42P01
+-- flush 10 · 1 RTT · error 42P01
 -- [1]
 SELECT ledger_layout_id, fingerprint
 FROM _pgdorm.ledger_layout
 
--- flush 12 · 1 RTT
+-- flush 11 · 1 RTT
 -- [1]
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
 
--- flush 13 · 1 RTT
--- [1] → 4 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
-
--- flush 14 · 1 RTT
--- [1] → 4 rows
-SELECT conname, conrelid, confrelid
+-- flush 12 · 1 RTT
+-- [1]
+SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
-WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
-ORDER BY conname ASC
+JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
+JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
+JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
+ORDER BY pg_constraint.conname ASC
 
--- flush 15 · 1 RTT · error 42P01
+-- flush 13 · 1 RTT · error 42P01
 -- [1]
 SELECT ledger_layout_id, fingerprint
 FROM _pgdorm.ledger_layout
 
--- flush 16 · 1 RTT
+-- flush 14 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
-SELECT pg_advisory_xact_lock(hashtextextended($1, $2))
-
--- flush 17 · 1 RTT
--- [1]
-SELECT oid, nspname
-FROM pg_catalog.pg_namespace
-WHERE nspname = $1
-
--- flush 18 · 1 RTT
--- [1]
+SELECT pg_advisory_xact_lock(hashtext($1))
+-- [3]
 CREATE SCHEMA IF NOT EXISTS _pgdorm
 
--- flush 19 · 1 RTT
+-- flush 15 · 1 RTT
 -- [1] → 1 row
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -383,16 +363,16 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 348 rows
+-- [3] → 2 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
-WHERE deptype = $1
+WHERE deptype = $1 AND classid = $2
 -- [4] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 20 · 1 RTT
+-- flush 16 · 1 RTT
 -- [1]
 CREATE TABLE IF NOT EXISTS _pgdorm.hazard_level_type (
   hazard_level_type_id INTEGER NOT NULL,
@@ -401,24 +381,18 @@ CREATE TABLE IF NOT EXISTS _pgdorm.hazard_level_type (
   CONSTRAINT pk__hazard_level_type__xvwudd PRIMARY KEY (hazard_level_type_id),
   CONSTRAINT uq__hazard_level_type__code__khcdzn UNIQUE (code)
 )
-
--- flush 21 · 1 RTT
--- [1] → 4 affected
+-- [2] → 4 affected
 INSERT INTO _pgdorm.hazard_level_type (hazard_level_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
 ON CONFLICT (hazard_level_type_id) DO NOTHING
-
--- flush 22 · 1 RTT
--- [1]
+-- [3]
 CREATE TABLE IF NOT EXISTS _pgdorm.ledger_layout (
   ledger_layout_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   fingerprint UUID NOT NULL,
 
   CONSTRAINT pk__ledger_layout__oikxrx PRIMARY KEY (ledger_layout_id)
 )
-
--- flush 23 · 1 RTT
--- [1]
+-- [4]
 CREATE TABLE IF NOT EXISTS _pgdorm.lock_mode_type (
   lock_mode_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
@@ -426,15 +400,11 @@ CREATE TABLE IF NOT EXISTS _pgdorm.lock_mode_type (
   CONSTRAINT pk__lock_mode_type__uedjlp PRIMARY KEY (lock_mode_type_id),
   CONSTRAINT uq__lock_mode_type__code__nxsnji UNIQUE (code)
 )
-
--- flush 24 · 1 RTT
--- [1] → 5 affected
+-- [5] → 5 affected
 INSERT INTO _pgdorm.lock_mode_type (lock_mode_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8), ($9, $10)
 ON CONFLICT (lock_mode_type_id) DO NOTHING
-
--- flush 25 · 1 RTT
--- [1]
+-- [6]
 CREATE TABLE IF NOT EXISTS _pgdorm.migration_event_type (
   migration_event_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
@@ -442,15 +412,11 @@ CREATE TABLE IF NOT EXISTS _pgdorm.migration_event_type (
   CONSTRAINT pk__migration_event_type__vhtsmr PRIMARY KEY (migration_event_type_id),
   CONSTRAINT uq__migration_event_type__code__rjnzvb UNIQUE (code)
 )
-
--- flush 26 · 1 RTT
--- [1] → 7 affected
+-- [7] → 7 affected
 INSERT INTO _pgdorm.migration_event_type (migration_event_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8), ($9, $10), ($11, $12), ($13, $14)
 ON CONFLICT (migration_event_type_id) DO NOTHING
-
--- flush 27 · 1 RTT
--- [1]
+-- [8]
 CREATE TABLE IF NOT EXISTS _pgdorm.migration_mode_type (
   migration_mode_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
@@ -458,15 +424,11 @@ CREATE TABLE IF NOT EXISTS _pgdorm.migration_mode_type (
   CONSTRAINT pk__migration_mode_type__xsrxue PRIMARY KEY (migration_mode_type_id),
   CONSTRAINT uq__migration_mode_type__code__kmxxgl UNIQUE (code)
 )
-
--- flush 28 · 1 RTT
--- [1] → 3 affected
+-- [9] → 3 affected
 INSERT INTO _pgdorm.migration_mode_type (migration_mode_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6)
 ON CONFLICT (migration_mode_type_id) DO NOTHING
-
--- flush 29 · 1 RTT
--- [1]
+-- [10]
 CREATE TABLE IF NOT EXISTS _pgdorm.migration_status_type (
   migration_status_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
@@ -474,15 +436,11 @@ CREATE TABLE IF NOT EXISTS _pgdorm.migration_status_type (
   CONSTRAINT pk__migration_status_type__ygpjio PRIMARY KEY (migration_status_type_id),
   CONSTRAINT uq__migration_status_type__code__zanfty UNIQUE (code)
 )
-
--- flush 30 · 1 RTT
--- [1] → 3 affected
+-- [11] → 3 affected
 INSERT INTO _pgdorm.migration_status_type (migration_status_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6)
 ON CONFLICT (migration_status_type_id) DO NOTHING
-
--- flush 31 · 1 RTT
--- [1]
+-- [12]
 CREATE TABLE IF NOT EXISTS _pgdorm.migration_record (
   migration_record_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   target_schema TEXT NOT NULL,
@@ -508,43 +466,29 @@ CREATE TABLE IF NOT EXISTS _pgdorm.migration_record (
   CONSTRAINT fk__migration_record__migration_status_type_id__migrat___mmzitr FOREIGN KEY (migration_status_type_id)
     REFERENCES _pgdorm.migration_status_type (migration_status_type_id) ON DELETE RESTRICT
 )
-
--- flush 32 · 1 RTT
--- [1]
+-- [13]
 CREATE INDEX IF NOT EXISTS ix__migration_record__migration_mode_type_id__bzhvkt
   ON _pgdorm.migration_record (migration_mode_type_id)
-
--- flush 33 · 1 RTT
--- [1]
+-- [14]
 CREATE INDEX IF NOT EXISTS ix__migration_record__migration_status_type_id__ckyksy
   ON _pgdorm.migration_record (migration_status_type_id)
-
--- flush 34 · 1 RTT
--- [1]
+-- [15]
 CREATE UNIQUE INDEX IF NOT EXISTS ix__migration_record__target_schema__damffp
   ON _pgdorm.migration_record (target_schema)
   WHERE (parent_version IS NULL) AND (migration_status_type_id = 2)
-
--- flush 35 · 1 RTT
--- [1]
+-- [16]
 CREATE UNIQUE INDEX IF NOT EXISTS ix__migration_record__target_schema__itiwyq
   ON _pgdorm.migration_record (target_schema)
   WHERE migration_status_type_id = 1
-
--- flush 36 · 1 RTT
--- [1]
+-- [17]
 CREATE UNIQUE INDEX IF NOT EXISTS ix__migration_record__target_schema__parent_version__vhtsov
   ON _pgdorm.migration_record (target_schema, parent_version)
   WHERE (parent_version IS NOT NULL) AND (migration_status_type_id = 2)
-
--- flush 37 · 1 RTT
--- [1]
+-- [18]
 CREATE UNIQUE INDEX IF NOT EXISTS ix__migration_record__target_schema__version__xzryop
   ON _pgdorm.migration_record (target_schema, version)
   WHERE migration_status_type_id = 2
-
--- flush 38 · 1 RTT
--- [1]
+-- [19]
 CREATE TABLE IF NOT EXISTS _pgdorm.legacy_migration_record (
   legacy_migration_record_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   adopted_migration_record_id BIGINT NOT NULL,
@@ -561,14 +505,10 @@ CREATE TABLE IF NOT EXISTS _pgdorm.legacy_migration_record (
   CONSTRAINT fk__legacy_migration_record__adopted_migration_record___vkvfcv FOREIGN KEY (adopted_migration_record_id)
     REFERENCES _pgdorm.migration_record (migration_record_id) ON DELETE CASCADE
 )
-
--- flush 39 · 1 RTT
--- [1]
+-- [20]
 CREATE INDEX IF NOT EXISTS ix__legacy_migration_record__adopted_migration_record___yhfnyg
   ON _pgdorm.legacy_migration_record (adopted_migration_record_id)
-
--- flush 40 · 1 RTT
--- [1]
+-- [21]
 CREATE TABLE IF NOT EXISTS _pgdorm.migration_event_record (
   migration_event_record_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   migration_record_id BIGINT NOT NULL,
@@ -584,19 +524,13 @@ CREATE TABLE IF NOT EXISTS _pgdorm.migration_event_record (
   CONSTRAINT fk__migration_event_record__migration_record_id__migra___gbhkaq FOREIGN KEY (migration_record_id)
     REFERENCES _pgdorm.migration_record (migration_record_id) ON DELETE CASCADE
 )
-
--- flush 41 · 1 RTT
--- [1]
+-- [22]
 CREATE INDEX IF NOT EXISTS ix__migration_event_record__migration_event_type_id__ivahow
   ON _pgdorm.migration_event_record (migration_event_type_id)
-
--- flush 42 · 1 RTT
--- [1]
+-- [23]
 CREATE INDEX IF NOT EXISTS ix__migration_event_record__migration_record_id__aidevr
   ON _pgdorm.migration_event_record (migration_record_id)
-
--- flush 43 · 1 RTT
--- [1]
+-- [24]
 CREATE TABLE IF NOT EXISTS _pgdorm.migration_step_record (
   migration_step_record_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   migration_record_id BIGINT NOT NULL,
@@ -622,38 +556,26 @@ CREATE TABLE IF NOT EXISTS _pgdorm.migration_step_record (
   CONSTRAINT fk__migration_step_record__migration_status_type_id__m___juboyo FOREIGN KEY (migration_status_type_id)
     REFERENCES _pgdorm.migration_status_type (migration_status_type_id) ON DELETE RESTRICT
 )
-
--- flush 44 · 1 RTT
--- [1]
+-- [25]
 CREATE INDEX IF NOT EXISTS ix__migration_step_record__hazard_level_type_id__rjgzry
   ON _pgdorm.migration_step_record (hazard_level_type_id)
-
--- flush 45 · 1 RTT
--- [1]
+-- [26]
 CREATE INDEX IF NOT EXISTS ix__migration_step_record__lock_mode_type_id__wxiyaf
   ON _pgdorm.migration_step_record (lock_mode_type_id)
-
--- flush 46 · 1 RTT
--- [1]
+-- [27]
 CREATE INDEX IF NOT EXISTS ix__migration_step_record__migration_record_id__iskhxx
   ON _pgdorm.migration_step_record (migration_record_id)
-
--- flush 47 · 1 RTT
--- [1]
+-- [28]
 CREATE INDEX IF NOT EXISTS ix__migration_step_record__migration_status_type_id__azrokv
   ON _pgdorm.migration_step_record (migration_status_type_id)
-
--- flush 48 · 1 RTT
--- [1] → 1 affected
+-- [29] → 1 affected
 INSERT INTO _pgdorm.ledger_layout (ledger_layout_id, fingerprint)
 VALUES ($1, $2)
 ON CONFLICT (ledger_layout_id) DO UPDATE SET fingerprint = EXCLUDED.fingerprint
-
--- flush 49 · 1 RTT
--- [1]
+-- [30]
 COMMIT
 
--- flush 50 · 1 RTT
+-- flush 17 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration_record
 SET
@@ -669,29 +591,29 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
 
--- flush 51 · 1 RTT
+-- flush 18 · 1 RTT
 -- [1]
 BEGIN
--- [2] → 1 row
-SELECT set_config($1, $2, true)
+-- [2] → 2 rows
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u
 -- [3] → 1 row
-SELECT set_config($1, $2, true)
--- [4] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3))
--- [5] → 1 affected
+-- [4] → 1 affected
 INSERT INTO core.room_category_type (room_category_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8), ($9, $10)
 ON CONFLICT (room_category_type_id) DO NOTHING
--- [6] → 1 affected
+-- [5] → 1 affected
 INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
-SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
--- [7] → 1 affected
+SELECT $1, u.step_index, u.op_kind, u.target_table, u.sql_text, u.lock_mode, u.hazard, u.transactional, $2, cast(extract(EPOCH FROM clock_timestamp() - now()) * $3 AS INTEGER)
+FROM unnest($4, $5, $6, $7, $8, $9, $10) WITH ORDINALITY AS u(step_index, op_kind, target_table, sql_text, lock_mode, hazard, transactional, ord)
+-- [6] → 1 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5
--- [8]
+SELECT $1, $2, u.step_index, cast(extract(EPOCH FROM clock_timestamp() - now()) * $3 AS INTEGER), u.detail
+FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord)
+-- [7]
 COMMIT
 
--- flush 52 · 1 RTT
+-- flush 19 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -703,21 +625,23 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 348 rows
+-- [3] → 2 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
-WHERE deptype = $1
+WHERE deptype = $1 AND classid = $2
 -- [4] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 53 · 1 RTT
+-- flush 20 · 1 RTT
 -- [1] → 26 rows
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
 FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
+ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 3 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
@@ -738,26 +662,21 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 194 rows
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1
--- [7]
+-- [6]
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8]
+-- [7]
 SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = $1 AND objoid = ANY($2)
--- [9] → 5 rows
+-- [8] → 5 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 54 · 1 RTT
+-- flush 21 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration_record
 SET
@@ -774,20 +693,20 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 55 · 1 RTT
+-- flush 22 · 1 RTT
 -- [1] → 1 row
 INSERT INTO ops.room (dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING room_id, dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service
 
--- flush 56 · 1 RTT
+-- flush 23 · 1 RTT
 -- [1] → 4 rows
 SELECT room.number, room_category_type.code
 FROM ops.room
 JOIN core.room_category_type USING (room_category_type_id)
 ORDER BY room.number ASC
 
--- flush 57 · 1 RTT
+-- flush 24 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -799,21 +718,23 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 348 rows
+-- [3] → 2 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
-WHERE deptype = $1
+WHERE deptype = $1 AND classid = $2
 -- [4] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 58 · 1 RTT
+-- flush 25 · 1 RTT
 -- [1] → 26 rows
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
 FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
+ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 3 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
@@ -834,48 +755,38 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 194 rows
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1
--- [7]
+-- [6]
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8]
+-- [7]
 SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = $1 AND objoid = ANY($2)
--- [9] → 5 rows
+-- [8] → 5 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 59 · 1 RTT
+-- flush 26 · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
-
--- flush 60 · 1 RTT
--- [1] → 4 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
-
--- flush 61 · 1 RTT
--- [1] → 4 rows
-SELECT conname, conrelid, confrelid
+-- [2]
+SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
-WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
-ORDER BY conname ASC
+JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
+JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
+JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
+ORDER BY pg_constraint.conname ASC
 
--- flush 62 · 1 RTT
+-- flush 27 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration_record
 SET
@@ -891,42 +802,36 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
 
--- flush 63 · 1 RTT · error 23001
+-- flush 28 · 1 RTT · error 23001
 -- [1]
 BEGIN
--- [2] → 1 row
-SELECT set_config($1, $2, true)
--- [3] → 1 row
-SELECT set_config($1, $2, true)
--- [4] → 1 row
+-- [2]
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u
+-- [3]
 SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3))
--- [5]
+-- [4]
 INSERT INTO core.room_category_type (room_category_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
 ON CONFLICT (room_category_type_id) DO NOTHING
--- [6]
+-- [5]
 DELETE FROM core.room_category_type
 WHERE room_category_type_id <> ALL($1)
+-- [6]
+INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
+SELECT $1, u.step_index, u.op_kind, u.target_table, u.sql_text, u.lock_mode, u.hazard, u.transactional, $2, cast(extract(EPOCH FROM clock_timestamp() - now()) * $3 AS INTEGER)
+FROM unnest($4, $5, $6, $7, $8, $9, $10) WITH ORDINALITY AS u(step_index, op_kind, target_table, sql_text, lock_mode, hazard, transactional, ord)
 -- [7]
-INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
-SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
+INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
+SELECT $1, $2, u.step_index, cast(extract(EPOCH FROM clock_timestamp() - now()) * $3 AS INTEGER), u.detail
+FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord)
 -- [8]
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5
--- [9]
-INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
-SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
--- [10]
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5
--- [11]
 COMMIT
 
--- flush 64 · 1 RTT
+-- flush 29 · 1 RTT
 -- [1]
 ROLLBACK
 
--- flush 65 · 1 RTT
+-- flush 30 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -934,7 +839,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 66 · 1 RTT
+-- flush 31 · 1 RTT
 -- [1] → 1 affected
 UPDATE _pgdorm.migration_record
 SET
@@ -946,13 +851,13 @@ SET
   error_detail = $6
 WHERE migration_record_id = $7
 
--- flush 67 · 1 RTT
+-- flush 32 · 1 RTT
 -- [1] → 1 affected
 UPDATE ops.room
 SET room_category_type_id = $1
 WHERE room_category_type_id = $2
 
--- flush 68 · 1 RTT
+-- flush 33 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -964,21 +869,23 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 348 rows
+-- [3] → 2 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
-WHERE deptype = $1
+WHERE deptype = $1 AND classid = $2
 -- [4] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 69 · 1 RTT
+-- flush 34 · 1 RTT
 -- [1] → 26 rows
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
 FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
+ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 3 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
@@ -999,48 +906,38 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 194 rows
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1
--- [7]
+-- [6]
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8]
+-- [7]
 SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = $1 AND objoid = ANY($2)
--- [9] → 5 rows
+-- [8] → 5 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 70 · 1 RTT
+-- flush 35 · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
-
--- flush 71 · 1 RTT
--- [1] → 4 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
-
--- flush 72 · 1 RTT
--- [1] → 4 rows
-SELECT conname, conrelid, confrelid
+-- [2]
+SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
-WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
-ORDER BY conname ASC
+JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
+JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
+JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
+ORDER BY pg_constraint.conname ASC
 
--- flush 73 · 1 RTT
+-- flush 36 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration_record
 SET
@@ -1056,38 +953,32 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
 
--- flush 74 · 1 RTT
+-- flush 37 · 1 RTT
 -- [1]
 BEGIN
--- [2] → 1 row
-SELECT set_config($1, $2, true)
+-- [2] → 2 rows
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u
 -- [3] → 1 row
-SELECT set_config($1, $2, true)
--- [4] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3))
--- [5]
+-- [4]
 INSERT INTO core.room_category_type (room_category_type_id, code)
 VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
 ON CONFLICT (room_category_type_id) DO NOTHING
--- [6] → 1 affected
+-- [5] → 1 affected
 DELETE FROM core.room_category_type
 WHERE room_category_type_id <> ALL($1)
--- [7] → 1 affected
+-- [6] → 2 affected
 INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
-SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
--- [8] → 1 affected
+SELECT $1, u.step_index, u.op_kind, u.target_table, u.sql_text, u.lock_mode, u.hazard, u.transactional, $2, cast(extract(EPOCH FROM clock_timestamp() - now()) * $3 AS INTEGER)
+FROM unnest($4, $5, $6, $7, $8, $9, $10) WITH ORDINALITY AS u(step_index, op_kind, target_table, sql_text, lock_mode, hazard, transactional, ord)
+-- [7] → 2 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5
--- [9] → 1 affected
-INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
-SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, cast(extract(EPOCH FROM clock_timestamp() - now()) * $10 AS INTEGER)
--- [10] → 1 affected
-INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-SELECT $1, $2, $3, cast(extract(EPOCH FROM clock_timestamp() - now()) * $4 AS INTEGER), $5
--- [11]
+SELECT $1, $2, u.step_index, cast(extract(EPOCH FROM clock_timestamp() - now()) * $3 AS INTEGER), u.detail
+FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord)
+-- [8]
 COMMIT
 
--- flush 75 · 1 RTT
+-- flush 38 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -1099,21 +990,23 @@ FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
 ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC
--- [3] → 348 rows
+-- [3] → 2 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
-WHERE deptype = $1
+WHERE deptype = $1 AND classid = $2
 -- [4] → 4 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 76 · 1 RTT
+-- flush 39 · 1 RTT
 -- [1] → 26 rows
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
 FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
+ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 3 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
@@ -1134,26 +1027,21 @@ ORDER BY idx_cls.relname ASC
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1)
--- [6] → 194 rows
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1
--- [7]
+-- [6]
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
 ORDER BY polname ASC
--- [8]
+-- [7]
 SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = $1 AND objoid = ANY($2)
--- [9] → 4 rows
+-- [8] → 4 rows
 SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 77 · 1 RTT
+-- flush 40 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration_record
 SET
@@ -1170,7 +1058,7 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 78 · 1 RTT
+-- flush 41 · 1 RTT
 -- [1] → 4 rows
 SELECT room_category_type_id, code
 FROM core.room_category_type

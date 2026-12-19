@@ -280,7 +280,7 @@ async def probe_migration_framework_internals(pool: pg.Pool) -> None:
         f"branches={report.covered_branches}/{report.total_branches} ({report.coverage_pct:.1f}%) "
         f"applied={len(applied)} drift_in_sync={drift.in_sync}"
     )
-    # => pgdorm.migrate: queries=27 branches=71/105 (67.6%) applied=1 drift_in_sync=True
+    # => pgdorm.migrate: queries=25 branches=83/112 (74.1%) applied=1 drift_in_sync=True
 
 
 async def setup(pool: pg.Pool) -> None:

@@ -126,12 +126,22 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
 
 <!-- dorm:wire cookbook_operational_doctor_and_types -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 26 statements in 18 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 26 statements in 12 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 ──
+-- ── round trip 1 · 4 statements pipelined ──
 SELECT current_setting($1), current_setting($2), current_setting($3), current_setting($4);
 -- → 1 row
+SELECT uuidv7();
+-- → 1 row
+SELECT oid, nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = $1;
+-- → 1 row
+SELECT extname, extversion
+FROM pg_catalog.pg_extension
+WHERE extname = ANY($1);
+-- → 2 rows
 
 -- ── round trip 2 · 4 statements pipelined ──
 BEGIN READ ONLY;
@@ -149,33 +159,15 @@ SELECT $1;
 SELECT $1;
 -- → 1 row
 
--- ── round trip 5 · 3 statements pipelined ──
+-- ── round trip 5 · 4 statements pipelined ──
 BEGIN READ ONLY;
 SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT current_setting($1, $2);
 -- → 1 row
-
--- ── round trip 6 ──
 COMMIT;
 
--- ── round trip 7 ──
-SELECT uuidv7();
--- → 1 row
-
--- ── round trip 8 ──
-SELECT oid, nspname
-FROM pg_catalog.pg_namespace
-WHERE nspname = $1;
--- → 1 row
-
--- ── round trip 9 ──
-SELECT extname, extversion
-FROM pg_catalog.pg_extension
-WHERE extname = ANY($1);
--- → 2 rows
-
--- ── round trip 10 · 3 statements pipelined ──
+-- ── round trip 6 · 6 statements pipelined ──
 BEGIN;
 CREATE TEMP TABLE IF NOT EXISTS pgdorm_doctor_stage (
   code TEXT NOT NULL,
@@ -186,8 +178,6 @@ SELECT u.c0, u.c1
 FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
 ORDER BY u.ord;
 -- → 2 affected
-
--- ── round trip 11 · 2 statements pipelined ──
 UPDATE pg_temp.pgdorm_doctor_stage
 SET val = $1
 WHERE code = $2
@@ -197,38 +187,36 @@ UPDATE pg_temp.pgdorm_doctor_stage
 SET val = $1
 WHERE code = $2
 RETURNING OLD.val, NEW.val;
-
--- ── round trip 12 ──
 SELECT has_database_privilege(current_database(), $1);
 -- → 1 row
 
--- ── round trip 13 ──
+-- ── round trip 7 ──
 ROLLBACK;
 
--- ── round trip 14 ──
+-- ── round trip 8 ──
 INSERT INTO ops.door_gateway (dormitory_id, badge_code, mac_address)
 VALUES ($1, $2, $3)
 RETURNING door_gateway_id, dormitory_id, badge_code, mac_address;
 -- → 1 row
 
--- ── round trip 15 ──
+-- ── round trip 9 ──
 INSERT INTO ops.room_availability (room_id, available_on, is_available)
 VALUES ($1, $2, $3)
 RETURNING room_availability_id, room_id, available_on, is_available;
 -- → 1 row
 
--- ── round trip 16 ──
+-- ── round trip 10 ──
 SELECT room_availability_id, room_id, available_on, is_available
 FROM ops.room_availability
 WHERE room_availability_id = $1;
 -- → 1 row
 
--- ── round trip 17 ──
+-- ── round trip 11 ──
 INSERT INTO ops.door_gateway (dormitory_id, badge_code, mac_address)
 VALUES ($1, $2, $3);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 23502
 
--- ── round trip 18 ──
+-- ── round trip 12 ──
 SELECT room_id, dormitory_id, number, floor, room_category_type_id, max_weight_kg, max_guests, amenities, out_of_service
 FROM ops.room
 ORDER BY room_id ASC;

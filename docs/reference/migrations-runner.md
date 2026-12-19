@@ -129,6 +129,8 @@ async def check_drift(
     schemas: Sequence[str] | None = None,
     tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
     ignore_tables: frozenset[str] = frozenset(),
+    live: SchemaSnapshot | None = None,
+    latest: MigrationRecord | _Unset | None = _UNSET,
 ) -> DriftReport: ...
 ```
 
@@ -155,7 +157,12 @@ The bootstrap stamps a fingerprint of the ledger layout into `_pgdorm.ledger_lay
 
 <!-- dorm:sig pgdorm.migrate:execute_step -->
 ```python title="signature"
-async def execute_step(conn: Pool | Transaction, step: MigrationStep) -> None: ...
+async def execute_step(
+    conn: Pool | Transaction,
+    step: MigrationStep,
+    *,
+    known_invalid_indexes: frozenset[tuple[str, str]] | None = None,
+) -> None: ...
 ```
 
 Used in: [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
@@ -579,6 +586,7 @@ class ConstraintKind(StrEnum):
     UNIQUE = "unique"
     CHECK = "check"
     TEMPORAL = "temporal"
+    EXCLUDE = "exclude"
     UNKNOWN = "unknown"
 ```
 

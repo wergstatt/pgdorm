@@ -258,7 +258,7 @@ async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
 
 <!-- dorm:wire web_api_and_telemetry -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 31 statements in 23 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 31 statements in 17 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -311,9 +311,19 @@ ORDER BY guest_id ASC
 /* op:api.list_guests_raw */;
 -- → 1 row
 
--- ── round trip 8 ──
+-- ── round trip 8 · 4 statements pipelined ──
 SELECT current_setting($1), current_setting($2), current_setting($3), current_setting($4);
 -- → 1 row
+SELECT uuidv7();
+-- → 1 row
+SELECT oid, nspname
+FROM pg_catalog.pg_namespace
+WHERE nspname = $1;
+-- → 1 row
+SELECT extname, extversion
+FROM pg_catalog.pg_extension
+WHERE extname = ANY($1);
+-- → 2 rows
 
 -- ── round trip 9 · 4 statements pipelined ──
 BEGIN READ ONLY;
@@ -331,33 +341,15 @@ SELECT $1;
 SELECT $1;
 -- → 1 row
 
--- ── round trip 12 · 3 statements pipelined ──
+-- ── round trip 12 · 4 statements pipelined ──
 BEGIN READ ONLY;
 SELECT set_config($1, $2, true);
 -- → 1 row
 SELECT current_setting($1, $2);
 -- → 1 row
-
--- ── round trip 13 ──
 COMMIT;
 
--- ── round trip 14 ──
-SELECT uuidv7();
--- → 1 row
-
--- ── round trip 15 ──
-SELECT oid, nspname
-FROM pg_catalog.pg_namespace
-WHERE nspname = $1;
--- → 1 row
-
--- ── round trip 16 ──
-SELECT extname, extversion
-FROM pg_catalog.pg_extension
-WHERE extname = ANY($1);
--- → 2 rows
-
--- ── round trip 17 · 3 statements pipelined ──
+-- ── round trip 13 · 6 statements pipelined ──
 BEGIN;
 CREATE TEMP TABLE IF NOT EXISTS pgdorm_doctor_stage (
   code TEXT NOT NULL,
@@ -368,8 +360,6 @@ SELECT u.c0, u.c1
 FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
 ORDER BY u.ord;
 -- → 2 affected
-
--- ── round trip 18 · 2 statements pipelined ──
 UPDATE pg_temp.pgdorm_doctor_stage
 SET val = $1
 WHERE code = $2
@@ -379,27 +369,25 @@ UPDATE pg_temp.pgdorm_doctor_stage
 SET val = $1
 WHERE code = $2
 RETURNING OLD.val, NEW.val;
-
--- ── round trip 19 ──
 SELECT has_database_privilege(current_database(), $1);
 -- → 1 row
 
--- ── round trip 20 ──
+-- ── round trip 14 ──
 ROLLBACK;
 
--- ── round trip 21 ──
+-- ── round trip 15 ──
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE email = $1;
 -- → 1 row
 
--- ── round trip 22 ──
+-- ── round trip 16 ──
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE email = $1;
 -- → 1 row
 
--- ── round trip 23 ──
+-- ── round trip 17 ──
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE email = $1;

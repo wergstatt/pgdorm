@@ -358,7 +358,7 @@ async def detect_and_resolve_drift(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_blueprints_and_sync -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 408 statements in 97 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 368 statements in 80 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 13 statements omitted · full transcript in examples/__wire__/mig_blueprints_and_sync.sql
@@ -368,27 +368,21 @@ INSERT INTO core.dormitory (region_id, code, name, city, country, timezone, chec
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
 -- → 1 affected
 
--- ── round trip 2 ──
+-- ── round trip 2 · 2 statements pipelined ──
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id ASC;
-
--- ── round trip 3 ──
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2);
--- → 4 rows
-
--- ── round trip 4 ──
-SELECT conname, conrelid, confrelid
+SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
-WHERE contype = $1 AND conparentid = $2 AND (conrelid = ANY($3) OR confrelid = ANY($4))
-ORDER BY conname ASC;
--- → 4 rows
+JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
+JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
+JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
+ORDER BY pg_constraint.conname ASC;
 
--- ── round trip 5 · 4 statements pipelined ──
+-- ── round trip 3 · 4 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -402,18 +396,20 @@ ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 4 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
-WHERE deptype = $1;
--- → 348 rows
+WHERE deptype = $1 AND classid = $2;
+-- → 2 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 6 · 9 statements pipelined ──
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
+-- ── round trip 4 · 8 statements pipelined ──
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
 FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC;
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
+ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
 -- → 26 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
@@ -434,11 +430,6 @@ ORDER BY idx_cls.relname ASC;
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1);
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1;
--- → 194 rows
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
@@ -451,7 +442,7 @@ FROM core.room_category_type
 ORDER BY room_category_type_id ASC;
 -- → 4 rows
 
--- ── round trip 7 · 3 statements pipelined ──
+-- ── round trip 5 · 3 statements pipelined ──
 UPDATE _pgdorm.migration_record
 SET
   migration_status_type_id = $1,
@@ -466,7 +457,7 @@ INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4);
 -- → 1 affected
 
--- ── round trip 8 · 2 statements pipelined ──
+-- ── round trip 6 · 2 statements pipelined ──
 UPDATE _pgdorm.migration_record
 SET
   migration_status_type_id = $1,
@@ -483,7 +474,7 @@ INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event
 VALUES ($1, $2, $3, $4, $5);
 -- → 1 affected
 
--- ── round trip 9 · 4 statements pipelined ──
+-- ── round trip 7 · 4 statements pipelined ──
 SELECT nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
@@ -497,18 +488,20 @@ ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 3 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
-WHERE deptype = $1;
--- → 348 rows
+WHERE deptype = $1 AND classid = $2;
+-- → 2 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 10 · 9 statements pipelined ──
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
+-- ── round trip 8 · 8 statements pipelined ──
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
 FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC;
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
+ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
 -- → 17 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
@@ -529,11 +522,6 @@ ORDER BY idx_cls.relname ASC;
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1);
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1;
--- → 194 rows
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
@@ -546,7 +534,7 @@ FROM core.room_category_type
 ORDER BY room_category_type_id ASC;
 -- → 4 rows
 
--- ── round trip 11 · 10 statements pipelined ──
+-- ── round trip 9 · 10 statements pipelined ──
 BEGIN;
 CREATE TEMP TABLE _pgdorm_canon_0 (
   region_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
@@ -595,7 +583,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 -- → 2 rows
 COMMIT;
 
--- … 363 more statements in examples/__wire__/mig_blueprints_and_sync.sql
+-- … 326 more statements in examples/__wire__/mig_blueprints_and_sync.sql
 ```
 
 </details>

@@ -6,24 +6,20 @@
 -- flush 1 · 1 RTT
 -- [1]
 BEGIN
--- [2] → 1 row
-SELECT set_config($1, $2, true)
--- [3] → 1 row
-SELECT set_config($1, $2, true)
--- [4] → 1 affected
+-- [2] → 2 rows
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u
+-- [3] → 1 affected
 INSERT INTO ops.front_desk_note (dormitory_id, room_id, message)
 VALUES ($1, $2, $3)
--- [5]
+-- [4]
 COMMIT
 
 -- flush 2 · 1 RTT
 -- [1]
 BEGIN
--- [2] → 1 row
-SELECT set_config($1, $2, true)
--- [3] → 1 row
-SELECT set_config($1, $2, true)
--- [4] → 1 affected
+-- [2] → 2 rows
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u
+-- [3] → 1 affected
 INSERT INTO ops.front_desk_note (dormitory_id, room_id, message)
 VALUES ($1, $2, $3)
 
@@ -34,11 +30,9 @@ COMMIT
 -- flush 4 · 1 RTT
 -- [1]
 BEGIN READ ONLY
--- [2] → 1 row
-SELECT set_config($1, $2, true)
+-- [2] → 2 rows
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u
 -- [3] → 1 row
-SELECT set_config($1, $2, true)
--- [4] → 1 row
 SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM ops.front_desk_note
 
@@ -49,11 +43,9 @@ COMMIT
 -- flush 6 · 1 RTT
 -- [1]
 BEGIN READ ONLY
--- [2] → 1 row
-SELECT set_config($1, $2, true)
+-- [2] → 2 rows
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u
 -- [3] → 1 row
-SELECT set_config($1, $2, true)
--- [4] → 1 row
 SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM ops.front_desk_note
 
@@ -64,11 +56,9 @@ COMMIT
 -- flush 8 · 1 RTT · error 42501
 -- [1]
 BEGIN
--- [2] → 1 row
-SELECT set_config($1, $2, true)
--- [3] → 1 row
-SELECT set_config($1, $2, true)
--- [4]
+-- [2]
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u
+-- [3]
 INSERT INTO ops.front_desk_note (dormitory_id, room_id, message)
 VALUES ($1, $2, $3)
 

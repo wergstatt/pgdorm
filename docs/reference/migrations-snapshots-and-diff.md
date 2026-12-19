@@ -454,6 +454,7 @@ async def canonicalize_snapshot_with_pg(
     desired: SchemaSnapshot,
     *,
     installed_extensions: frozenset[str] | None = None,
+    known_existing: KnownExistingCatalog | None = None,
 ) -> SchemaSnapshot: ...
 ```
 

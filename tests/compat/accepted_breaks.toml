@@ -6,7 +6,4 @@
 [api]
 
 [examples]
-"cookbook_probing_complex_and_migration_sql.py" = "Expanded MERGE and pg_description introspection SQL coverage branch extraction changes printed query and branch counts."
-"mig_cli_and_ci_gates.py" = "Declarative COMMENT ON TABLE/COLUMN diffing adds two SetComment steps for desk.guest and desk.guest.email."
-"mig_internship.py" = "Declarative COMMENT ON TABLE/COLUMN diffing adds two SetComment steps for desk.guest and desk.guest.email."
-"mig_locks_pgbouncer_recovery.py" = "AfterNotNull.Guest omits schema.Guest comments, so declarative COMMENT ON diffing emits two SetComment ops alongside recovery ops."
+"cookbook_probing_complex_and_migration_sql.py" = "Fused single-RTT cross-boundary FK query, LEFT JOIN pg_type catalog introspection, and conditional resume lookup change printed query and branch counts."

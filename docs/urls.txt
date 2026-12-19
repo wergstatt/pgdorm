@@ -501,7 +501,7 @@
 /cookbook/probing_complex_and_migration_sql/#2-pre-image-shadow-probes-on-pipelined-merge
 /cookbook/probing_complex_and_migration_sql/#spotlight-compiled-shadow-probe-for-cookbookmerge_loyalty_feed
 /cookbook/probing_complex_and_migration_sql/#3-turning-sql_coverage-onto-pgdormmigrate-itself
-/cookbook/probing_complex_and_migration_sql/#spotlight-a-10-branch-compound-and-or-catalog-check-find_live_cross_boundary_fks
+/cookbook/probing_complex_and_migration_sql/#spotlight-a-20-branch-self-join-compound-and-or-catalog-check-cross_boundary_fk_query
 /cookbook/probing_complex_and_migration_sql/#spotlight-b-short-circuit-and-guarding-in-lease-reclaim-acquire_running
 /cookbook/probing_complex_and_migration_sql/#spotlight-c-acknowledged-unprobeable-query-volatile_functioncurrval
 /cookbook/probing_complex_and_migration_sql/#scorecard-pgdorms-own-1000-sql-branch-coverage-ci-gate

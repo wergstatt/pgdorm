@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `cookbook_graph_topology_and_paths`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 38
+-- round trips: 34
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -60,9 +60,21 @@ INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, h
 SELECT pipe_junction_id, pipe_junction_id, cast(NULL AS BIGINT), $1, $2
 FROM ops.water_pump
 WHERE in_service
+-- [4] → 2 affected
+INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
+SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
+FROM pg_temp.sp_state
+JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ON CONFLICT (node_id) DO UPDATE SET
+  source_node_id = EXCLUDED.source_node_id,
+  prev_node_id = EXCLUDED.prev_node_id,
+  min_cost = EXCLUDED.min_cost,
+  hops = EXCLUDED.hops
+WHERE EXCLUDED.min_cost < sp_state.min_cost
 
 -- flush 3 · 1 RTT
--- [1] → 2 affected
+-- [1] → 5 affected
 INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
 SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
 FROM pg_temp.sp_state
@@ -90,7 +102,7 @@ ON CONFLICT (node_id) DO UPDATE SET
 WHERE EXCLUDED.min_cost < sp_state.min_cost
 
 -- flush 5 · 1 RTT
--- [1] → 5 affected
+-- [1] → 1 affected
 INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
 SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
 FROM pg_temp.sp_state
@@ -132,7 +144,7 @@ ON CONFLICT (node_id) DO UPDATE SET
 WHERE EXCLUDED.min_cost < sp_state.min_cost
 
 -- flush 8 · 1 RTT
--- [1] → 1 affected
+-- [1]
 INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
 SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
 FROM pg_temp.sp_state
@@ -146,25 +158,11 @@ ON CONFLICT (node_id) DO UPDATE SET
 WHERE EXCLUDED.min_cost < sp_state.min_cost
 
 -- flush 9 · 1 RTT
--- [1]
-INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
-SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
-FROM pg_temp.sp_state
-JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
-ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
-ON CONFLICT (node_id) DO UPDATE SET
-  source_node_id = EXCLUDED.source_node_id,
-  prev_node_id = EXCLUDED.prev_node_id,
-  min_cost = EXCLUDED.min_cost,
-  hops = EXCLUDED.hops
-WHERE EXCLUDED.min_cost < sp_state.min_cost
-
--- flush 10 · 1 RTT
 -- [1] → 1 row
 SELECT count(*)
 FROM pg_temp.sp_state
 
--- flush 11 · 1 RTT
+-- flush 10 · 1 RTT
 -- [1] → 2 rows
 SELECT water_pump.name, count(*) AS junctions, max(sp_state.min_cost) AS furthest_m
 FROM pg_temp.sp_state
@@ -172,7 +170,7 @@ JOIN ops.water_pump ON water_pump.pipe_junction_id = sp_state.source_node_id
 GROUP BY water_pump.name
 ORDER BY water_pump.name ASC
 
--- flush 12 · 1 RTT
+-- flush 11 · 1 RTT
 -- [1] → 2 rows
 SELECT code
 FROM ops.pipe_junction
@@ -183,11 +181,11 @@ WHERE NOT EXISTS (
 )
 ORDER BY code ASC
 
--- flush 13 · 1 RTT
+-- flush 12 · 1 RTT
 -- [1]
 COMMIT
 
--- flush 14 · 1 RTT
+-- flush 13 · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -262,7 +260,7 @@ WHERE NOT (EXISTS (
   WHERE sv_barrier.node_id = sv_raw_edge.dst_id
 )))
 
--- flush 15 · 1 RTT
+-- flush 14 · 1 RTT
 -- [1]
 CREATE TEMP TABLE IF NOT EXISTS sv_parent (
   node_id BIGINT NOT NULL,
@@ -279,11 +277,9 @@ WHERE NOT (EXISTS (
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = pipe_junction.pipe_junction_id
 ))
-
--- flush 16 · 1 RTT
--- [1]
+-- [3]
 DELETE FROM pg_temp.sv_hook
--- [2] → 6 affected
+-- [4] → 6 affected
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
 FROM pg_temp.sv_pair_edge
@@ -291,24 +287,24 @@ JOIN pg_temp.sv_parent AS pu ON pu.node_id = sv_pair_edge.src_id
 JOIN pg_temp.sv_parent AS pv ON pv.node_id = sv_pair_edge.dst_id
 WHERE pu.parent_id <> pv.parent_id
 GROUP BY greatest(pu.parent_id, pv.parent_id)
--- [3] → 6 affected
+-- [5] → 6 affected
 UPDATE pg_temp.sv_parent
 SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id
--- [4]
+-- [6]
 DELETE FROM pg_temp.sv_snap
--- [5] → 14 affected
+-- [7] → 14 affected
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
 FROM pg_temp.sv_parent
--- [6]
+-- [8]
 UPDATE pg_temp.sv_parent
 SET parent_id = sv_snap.parent_id
 FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
--- flush 17 · 1 RTT
+-- flush 15 · 1 RTT
 -- [1] → 6 affected
 DELETE FROM pg_temp.sv_hook
 -- [2]
@@ -336,12 +332,12 @@ SET parent_id = sv_snap.parent_id
 FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
--- flush 18 · 1 RTT
+-- flush 16 · 1 RTT
 -- [1] → 1 row
 SELECT count(*)
 FROM pg_temp.sv_parent
 
--- flush 19 · 1 RTT
+-- flush 17 · 1 RTT
 -- [1] → 8 rows
 SELECT parent_id, count(*)
 FROM pg_temp.sv_parent
@@ -356,11 +352,11 @@ LEFT JOIN pg_temp.sv_barrier AS bv ON bv.node_id = sv_raw_edge.dst_id
 WHERE pu.parent_id IS NOT NULL OR pv.parent_id IS NOT NULL
 GROUP BY coalesce(pu.parent_id, pv.parent_id)
 
--- flush 20 · 1 RTT
+-- flush 18 · 1 RTT
 -- [1]
 COMMIT
 
--- flush 21 · 1 RTT
+-- flush 19 · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -444,7 +440,7 @@ WHERE NOT (EXISTS (
   WHERE sv_barrier.node_id = sv_raw_edge.dst_id
 )))
 
--- flush 22 · 1 RTT
+-- flush 20 · 1 RTT
 -- [1]
 CREATE TEMP TABLE IF NOT EXISTS sv_parent (
   node_id BIGINT NOT NULL,
@@ -461,11 +457,9 @@ WHERE NOT (EXISTS (
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = pipe_junction.pipe_junction_id
 ))
-
--- flush 23 · 1 RTT
--- [1]
+-- [3]
 DELETE FROM pg_temp.sv_hook
--- [2] → 13 affected
+-- [4] → 13 affected
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
 FROM pg_temp.sv_pair_edge
@@ -473,24 +467,24 @@ JOIN pg_temp.sv_parent AS pu ON pu.node_id = sv_pair_edge.src_id
 JOIN pg_temp.sv_parent AS pv ON pv.node_id = sv_pair_edge.dst_id
 WHERE pu.parent_id <> pv.parent_id
 GROUP BY greatest(pu.parent_id, pv.parent_id)
--- [3] → 13 affected
+-- [5] → 13 affected
 UPDATE pg_temp.sv_parent
 SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id
--- [4]
+-- [6]
 DELETE FROM pg_temp.sv_snap
--- [5] → 16 affected
+-- [7] → 16 affected
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
 FROM pg_temp.sv_parent
--- [6] → 8 affected
+-- [8] → 8 affected
 UPDATE pg_temp.sv_parent
 SET parent_id = sv_snap.parent_id
 FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
--- flush 24 · 1 RTT
+-- flush 21 · 1 RTT
 -- [1] → 13 affected
 DELETE FROM pg_temp.sv_hook
 -- [2] → 4 affected
@@ -518,7 +512,7 @@ SET parent_id = sv_snap.parent_id
 FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
--- flush 25 · 1 RTT
+-- flush 22 · 1 RTT
 -- [1] → 4 affected
 DELETE FROM pg_temp.sv_hook
 -- [2] → 1 affected
@@ -546,7 +540,7 @@ SET parent_id = sv_snap.parent_id
 FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
--- flush 26 · 1 RTT
+-- flush 23 · 1 RTT
 -- [1] → 1 affected
 DELETE FROM pg_temp.sv_hook
 -- [2]
@@ -574,12 +568,12 @@ SET parent_id = sv_snap.parent_id
 FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
--- flush 27 · 1 RTT
+-- flush 24 · 1 RTT
 -- [1] → 1 row
 SELECT count(*)
 FROM pg_temp.sv_parent
 
--- flush 28 · 1 RTT
+-- flush 25 · 1 RTT
 -- [1] → 2 rows
 SELECT parent_id, count(*)
 FROM pg_temp.sv_parent
@@ -594,11 +588,11 @@ LEFT JOIN pg_temp.sv_barrier AS bv ON bv.node_id = sv_raw_edge.dst_id
 WHERE pu.parent_id IS NOT NULL OR pv.parent_id IS NOT NULL
 GROUP BY coalesce(pu.parent_id, pv.parent_id)
 
--- flush 29 · 1 RTT
+-- flush 26 · 1 RTT
 -- [1]
 COMMIT
 
--- flush 30 · 1 RTT
+-- flush 27 · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -682,7 +676,7 @@ WHERE NOT (EXISTS (
   WHERE sv_barrier.node_id = sv_raw_edge.dst_id
 )))
 
--- flush 31 · 1 RTT
+-- flush 28 · 1 RTT
 -- [1]
 CREATE TEMP TABLE IF NOT EXISTS sv_parent (
   node_id BIGINT NOT NULL,
@@ -699,11 +693,9 @@ WHERE NOT (EXISTS (
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = pipe_junction.pipe_junction_id
 ))
-
--- flush 32 · 1 RTT
--- [1]
+-- [3]
 DELETE FROM pg_temp.sv_hook
--- [2] → 13 affected
+-- [4] → 13 affected
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
 FROM pg_temp.sv_pair_edge
@@ -711,24 +703,24 @@ JOIN pg_temp.sv_parent AS pu ON pu.node_id = sv_pair_edge.src_id
 JOIN pg_temp.sv_parent AS pv ON pv.node_id = sv_pair_edge.dst_id
 WHERE pu.parent_id <> pv.parent_id
 GROUP BY greatest(pu.parent_id, pv.parent_id)
--- [3] → 13 affected
+-- [5] → 13 affected
 UPDATE pg_temp.sv_parent
 SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id
--- [4]
+-- [6]
 DELETE FROM pg_temp.sv_snap
--- [5] → 16 affected
+-- [7] → 16 affected
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
 FROM pg_temp.sv_parent
--- [6] → 7 affected
+-- [8] → 7 affected
 UPDATE pg_temp.sv_parent
 SET parent_id = sv_snap.parent_id
 FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
--- flush 33 · 1 RTT
+-- flush 29 · 1 RTT
 -- [1] → 13 affected
 DELETE FROM pg_temp.sv_hook
 -- [2] → 3 affected
@@ -756,7 +748,7 @@ SET parent_id = sv_snap.parent_id
 FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
--- flush 34 · 1 RTT
+-- flush 30 · 1 RTT
 -- [1] → 3 affected
 DELETE FROM pg_temp.sv_hook
 -- [2] → 1 affected
@@ -784,7 +776,7 @@ SET parent_id = sv_snap.parent_id
 FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
--- flush 35 · 1 RTT
+-- flush 31 · 1 RTT
 -- [1] → 1 affected
 DELETE FROM pg_temp.sv_hook
 -- [2]
@@ -812,12 +804,12 @@ SET parent_id = sv_snap.parent_id
 FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
--- flush 36 · 1 RTT
+-- flush 32 · 1 RTT
 -- [1] → 1 row
 SELECT count(*)
 FROM pg_temp.sv_parent
 
--- flush 37 · 1 RTT
+-- flush 33 · 1 RTT
 -- [1] → 3 rows
 SELECT parent_id, count(*)
 FROM pg_temp.sv_parent
@@ -832,6 +824,6 @@ LEFT JOIN pg_temp.sv_barrier AS bv ON bv.node_id = sv_raw_edge.dst_id
 WHERE pu.parent_id IS NOT NULL OR pv.parent_id IS NOT NULL
 GROUP BY coalesce(pu.parent_id, pv.parent_id)
 
--- flush 38 · 1 RTT
+-- flush 34 · 1 RTT
 -- [1]
 COMMIT
