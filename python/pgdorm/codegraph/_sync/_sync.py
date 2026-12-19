@@ -42,7 +42,7 @@ async def _has_code_repo_table(pool: Pool) -> bool:
     row = await pool.one_or_none(
         select(PgClass)
         .columns(PgClass.relname)
-        .join(PgNamespace, on=PgClass.relnamespace == PgNamespace.oid)
+        .join(PgNamespace)
         .where((PgNamespace.nspname == CODEGRAPH_SCHEMA) & (PgClass.relname == "code_repo"))
     )
     return row is not None
