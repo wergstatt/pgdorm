@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use std::ops::ControlFlow;
 
 use crate::ast::{
-    Expr, FromSource, InsertManyStmt, InsertValue, OnConflictAction, ReturningItem, RowLockWait,
-    SelectStmt, UpdateValue,
+    Expr, FromSource, InsertManyStmt, InsertValue, OnConflictAction, RowLockWait, SelectStmt,
+    UpdateValue,
 };
 use crate::compose::QueryAst;
 use crate::coverage::builtins::{lookup_builtin, BuiltinKind};
@@ -211,7 +211,7 @@ fn check_omitted_server_default_refs(
         }
     }
     for item in &stmt.returning {
-        if let ReturningItem::Expr { expr, .. } = item {
+        if let Some(expr) = item.expr() {
             if let Some(col) = expr_refs_target_col(expr, &stmt.table, omitted_cols) {
                 return Err(ProbeSkipReason::UnsupportedSql(format!(
                     "insert_many_server_default:{col}"

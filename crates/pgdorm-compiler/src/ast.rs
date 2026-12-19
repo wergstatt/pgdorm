@@ -752,6 +752,23 @@ pub enum ReturningItem {
         expr: Expr,
         alias: Option<String>,
     },
+    /// Explicit output column alias (`AS "alias"`) on a column, `OLD`, `NEW`, or qualified item.
+    Aliased {
+        item: Box<Self>,
+        alias: String,
+    },
+}
+
+impl ReturningItem {
+    /// Return the inner expression when this item is (or wraps) `ReturningItem::Expr`.
+    #[must_use]
+    pub fn expr(&self) -> Option<&Expr> {
+        match self {
+            Self::Expr { expr, .. } => Some(expr),
+            Self::Aliased { item, .. } => item.expr(),
+            Self::Column(_) | Self::Qualified(_, _) | Self::Old(_) | Self::New(_) => None,
+        }
+    }
 }
 
 sql_enum! {
@@ -937,7 +954,31 @@ pub enum MergeReturningItem {
     SourceCol(String),
     Old(String),
     New(String),
-    Expr { expr: Expr, alias: Option<String> },
+    Expr {
+        expr: Expr,
+        alias: Option<String>,
+    },
+    /// Explicit output column alias (`AS "alias"`) on a `MERGE ... RETURNING` item.
+    Aliased {
+        item: Box<Self>,
+        alias: String,
+    },
+}
+
+impl MergeReturningItem {
+    /// Return the inner expression when this item is (or wraps) `MergeReturningItem::Expr`.
+    #[must_use]
+    pub fn expr(&self) -> Option<&Expr> {
+        match self {
+            Self::Expr { expr, .. } => Some(expr),
+            Self::Aliased { item, .. } => item.expr(),
+            Self::MergeAction
+            | Self::TargetCol(_)
+            | Self::SourceCol(_)
+            | Self::Old(_)
+            | Self::New(_) => None,
+        }
+    }
 }
 
 /// Source relation for PostgreSQL `MERGE ... USING <source> AS s` (O5).

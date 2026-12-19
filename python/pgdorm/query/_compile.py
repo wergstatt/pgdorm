@@ -313,8 +313,8 @@ def _select_projected_col_pairs(stmt: Select[object]) -> list[tuple[str | None, 
 
 
 def _returning_col_name(ref: ReturningRefBase) -> str | None:
-    if ref.alias is not None:
-        return ref.alias
+    if ref.output_alias is not None:
+        return ref.output_alias
     if ref.kind == "expr":
         return None
     if ref.kind == "merge_action":

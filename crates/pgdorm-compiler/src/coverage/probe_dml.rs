@@ -6,8 +6,8 @@ use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
     DeleteStmt, DmlOrigin, Expr, ExprOrigin, InsertFromSelectStmt, InsertManyStmt, InsertStmt,
-    InsertValue, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem, MergeSource,
-    MergeStmt, MergeValue, OnConflict, OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
+    InsertValue, MergeAction, MergeClause, MergeMatchKind, MergeSource, MergeStmt, MergeValue,
+    OnConflict, OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
 };
 use crate::compose::write_query_ast;
 use crate::coverage::extract::{
@@ -261,7 +261,7 @@ fn extract_returning_exprs(
     ctx: &mut ExtractCtx<'_, '_>,
 ) {
     for item in items {
-        if let ReturningItem::Expr { expr, .. } = item {
+        if let Some(expr) = item.expr() {
             extract_expr_branches(expr, guards, ctx);
         }
     }
@@ -488,7 +488,7 @@ fn append_insert_single_returning(
             stage: &mut ret_stage,
         };
         for item in &stmt.returning {
-            if let ReturningItem::Expr { expr, .. } = item {
+            if let Some(expr) = item.expr() {
                 if expr_target_cols_available(expr, &stmt.table, &|c| col_map.contains_key(c)) {
                     extract_expr_branches(expr, &[], &mut rctx);
                 }
@@ -755,9 +755,7 @@ pub(crate) fn collect_insert_from_select_probe(
 }
 
 fn has_returning_exprs(items: &[ReturningItem]) -> bool {
-    items
-        .iter()
-        .any(|it| matches!(it, ReturningItem::Expr { .. }))
+    items.iter().any(|it| it.expr().is_some())
 }
 
 struct PlainInsertReturningSpec<'a> {
@@ -788,7 +786,7 @@ fn collect_plain_insert_cte_returning(
             stage: &mut ret_stage,
         };
         for item in spec.returning {
-            if let ReturningItem::Expr { expr, .. } = item {
+            if let Some(expr) = item.expr() {
                 if expr_target_cols_available(expr, spec.table, &|c| src_map.contains_key(c)) {
                     extract_expr_branches(expr, &[], &mut rctx);
                 }
@@ -985,7 +983,7 @@ fn append_on_conflict_returning_probes(
             stage: &mut ret_stage,
         };
         for item in spec.returning {
-            if let ReturningItem::Expr { expr, .. } = item {
+            if let Some(expr) = item.expr() {
                 if expr_target_cols_available(expr, spec.table, &|c| src_map.contains_key(c)) {
                     extract_expr_branches(expr, &[], &mut rctx);
                 }
@@ -1602,7 +1600,7 @@ fn append_merge_returning_probes(
             stage: &mut ret_stage,
         };
         for ret in &stmt.returning {
-            if let MergeReturningItem::Expr { expr, .. } = ret {
+            if let Some(expr) = ret.expr() {
                 extract_expr_branches(expr, &[], &mut rctx);
             }
         }

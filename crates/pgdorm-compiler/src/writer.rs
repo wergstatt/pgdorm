@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
-use pgdorm_ir::{IrError, PgNumeric, PgRange, PgType, Value};
+use pgdorm_ir::{push_quoted_ident, IrError, PgNumeric, PgRange, PgType, Value};
 use siphasher::sip::SipHasher24;
 
 use crate::ast::{Expr, GroupByItem, OrderBy, ReturningItem, UpdateValue};
@@ -82,6 +82,43 @@ pub(crate) struct SqlWriter {
     pub(crate) ddl_expr_root: bool,
     pub(crate) inline_error: Option<IrError>,
     probe_bind_dedupe: Option<HashMap<ProbeBindKey, usize>>,
+}
+
+fn write_returning_item(w: &mut SqlWriter, item: &ReturningItem, qualify: bool) {
+    match item {
+        ReturningItem::Column(c) => push_quoted_ident(&mut w.sql, c),
+        ReturningItem::Qualified(q, c) => {
+            push_quoted_ident(&mut w.sql, q);
+            w.push_str(".");
+            push_quoted_ident(&mut w.sql, c);
+        }
+        ReturningItem::Old(c) => {
+            w.push_str("OLD.");
+            push_quoted_ident(&mut w.sql, c);
+        }
+        ReturningItem::New(c) => {
+            w.push_str("NEW.");
+            push_quoted_ident(&mut w.sql, c);
+        }
+        ReturningItem::Expr { expr, alias } => {
+            w.write_expr(expr, 0, qualify);
+            if let Some(a) = alias {
+                w.push_as_alias(a);
+            }
+        }
+        ReturningItem::Aliased { item, alias } => {
+            write_returning_item_base(w, item, qualify);
+            w.push_as_alias(alias);
+        }
+    }
+}
+
+fn write_returning_item_base(w: &mut SqlWriter, item: &ReturningItem, qualify: bool) {
+    match item {
+        ReturningItem::Expr { expr, .. } => w.write_expr(expr, 0, qualify),
+        ReturningItem::Aliased { item, .. } => write_returning_item_base(w, item, qualify),
+        other => write_returning_item(w, other, qualify),
+    }
 }
 
 impl SqlWriter {
@@ -438,29 +475,14 @@ impl SqlWriter {
         self.write_sep(returning, sep, &mut write_item);
     }
 
+    pub(crate) fn push_as_alias(&mut self, alias: &str) {
+        self.push_str(" AS ");
+        push_quoted_ident(&mut self.sql, alias);
+    }
+
     pub(crate) fn write_returning(&mut self, returning: &[ReturningItem], qualify: bool) {
-        self.write_returning_sep(returning, false, |w, item| match item {
-            ReturningItem::Column(c) => w.sql.push_str(&quote_ident(c)),
-            ReturningItem::Qualified(q, c) => {
-                w.sql.push_str(&quote_ident(q));
-                w.push_str(".");
-                w.sql.push_str(&quote_ident(c));
-            }
-            ReturningItem::Old(c) => {
-                w.push_str("OLD.");
-                w.sql.push_str(&quote_ident(c));
-            }
-            ReturningItem::New(c) => {
-                w.push_str("NEW.");
-                w.sql.push_str(&quote_ident(c));
-            }
-            ReturningItem::Expr { expr, alias } => {
-                w.write_expr(expr, 0, qualify);
-                if let Some(a) = alias {
-                    w.push_str(" AS ");
-                    w.sql.push_str(&quote_ident(a));
-                }
-            }
+        self.write_returning_sep(returning, false, |w, item| {
+            write_returning_item(w, item, qualify);
         });
     }
 

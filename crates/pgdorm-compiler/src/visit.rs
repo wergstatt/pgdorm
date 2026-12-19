@@ -306,7 +306,7 @@ fn walk_returning<V: AstVisitor + ?Sized>(
     v: &mut V,
 ) -> ControlFlow<V::Break> {
     for r in items {
-        if let ReturningItem::Expr { expr, .. } = r {
+        if let Some(expr) = r.expr() {
             walk_expr(expr, v)?;
         }
     }
@@ -385,7 +385,7 @@ fn walk_merge<V: AstVisitor + ?Sized>(s: &MergeStmt, v: &mut V) -> ControlFlow<V
         }
     }
     for r in &s.returning {
-        if let MergeReturningItem::Expr { expr, .. } = r {
+        if let Some(expr) = r.expr() {
             walk_expr(expr, v)?;
         }
     }
@@ -702,17 +702,39 @@ fn map_merge_vals<M: AstMapper + ?Sized>(
         .collect()
 }
 
+fn map_returning_item<M: AstMapper + ?Sized>(r: &ReturningItem, m: &mut M) -> ReturningItem {
+    match r {
+        ReturningItem::Expr { expr, alias } => ReturningItem::Expr {
+            expr: map_expr(expr, m),
+            alias: alias.clone(),
+        },
+        ReturningItem::Aliased { item, alias } => ReturningItem::Aliased {
+            item: Box::new(map_returning_item(item, m)),
+            alias: alias.clone(),
+        },
+        other => other.clone(),
+    }
+}
+
 fn map_returning<M: AstMapper + ?Sized>(items: &[ReturningItem], m: &mut M) -> Vec<ReturningItem> {
-    items
-        .iter()
-        .map(|r| match r {
-            ReturningItem::Expr { expr, alias } => ReturningItem::Expr {
-                expr: map_expr(expr, m),
-                alias: alias.clone(),
-            },
-            other => other.clone(),
-        })
-        .collect()
+    items.iter().map(|r| map_returning_item(r, m)).collect()
+}
+
+fn map_merge_returning_item<M: AstMapper + ?Sized>(
+    r: &MergeReturningItem,
+    m: &mut M,
+) -> MergeReturningItem {
+    match r {
+        MergeReturningItem::Expr { expr, alias } => MergeReturningItem::Expr {
+            expr: map_expr(expr, m),
+            alias: alias.clone(),
+        },
+        MergeReturningItem::Aliased { item, alias } => MergeReturningItem::Aliased {
+            item: Box::new(map_merge_returning_item(item, m)),
+            alias: alias.clone(),
+        },
+        other => other.clone(),
+    }
 }
 
 fn map_merge<M: AstMapper + ?Sized>(s: &MergeStmt, m: &mut M) -> MergeStmt {
@@ -747,13 +769,7 @@ fn map_merge<M: AstMapper + ?Sized>(s: &MergeStmt, m: &mut M) -> MergeStmt {
         returning: s
             .returning
             .iter()
-            .map(|r| match r {
-                MergeReturningItem::Expr { expr, alias } => MergeReturningItem::Expr {
-                    expr: map_expr(expr, m),
-                    alias: alias.clone(),
-                },
-                other => other.clone(),
-            })
+            .map(|r| map_merge_returning_item(r, m))
             .collect(),
         tag: s.tag.clone(),
     }

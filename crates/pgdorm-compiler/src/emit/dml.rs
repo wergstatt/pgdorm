@@ -175,8 +175,8 @@ fn write_merge_clause(w: &mut SqlWriter, clause: &MergeClause) {
     }
 }
 
-fn write_merge_returning(w: &mut SqlWriter, returning: &[MergeReturningItem]) {
-    w.write_returning_sep(returning, true, |w, item| match item {
+fn write_merge_returning_item(w: &mut SqlWriter, item: &MergeReturningItem) {
+    match item {
         MergeReturningItem::MergeAction => w.push_str("merge_action()"),
         MergeReturningItem::TargetCol(c) => {
             w.push_str("t.");
@@ -197,11 +197,26 @@ fn write_merge_returning(w: &mut SqlWriter, returning: &[MergeReturningItem]) {
         MergeReturningItem::Expr { expr, alias } => {
             w.write_expr(expr, 0, true);
             if let Some(a) = alias {
-                w.push_str(" AS ");
-                w.push_str(&quote_ident(a));
+                w.push_as_alias(a);
             }
         }
-    });
+        MergeReturningItem::Aliased { item, alias } => {
+            write_merge_returning_base(w, item);
+            w.push_as_alias(alias);
+        }
+    }
+}
+
+fn write_merge_returning_base(w: &mut SqlWriter, item: &MergeReturningItem) {
+    match item {
+        MergeReturningItem::Expr { expr, .. } => w.write_expr(expr, 0, true),
+        MergeReturningItem::Aliased { item, .. } => write_merge_returning_base(w, item),
+        other => write_merge_returning_item(w, other),
+    }
+}
+
+fn write_merge_returning(w: &mut SqlWriter, returning: &[MergeReturningItem]) {
+    w.write_returning_sep(returning, true, write_merge_returning_item);
 }
 
 pub(crate) fn write_merge(w: &mut SqlWriter, stmt: &MergeStmt) {

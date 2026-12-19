@@ -593,3 +593,160 @@ fn golden_merge_returning_qualified_overlapping_expressions(
     insta::assert_snapshot!("merge_returning_qualified_overlapping_exprs", compiled.sql);
     Ok(())
 }
+
+#[test]
+fn update_and_delete_returning_aliases_quote_and_avoid_double_as() {
+    let upd = UpdateStmt {
+        schema: Some("dorm".into()),
+        table: "guest".into(),
+        table_alias: None,
+        sets: vec![(
+            "first_name".into(),
+            UpdateValue::Param(Value::Text("Jumbo".into()), PgType::Text),
+        )],
+        from: vec![],
+        filter: Some(Expr::Binary {
+            left: Box::new(Expr::Column {
+                table: Some("guest".into()),
+                name: "guest_id".into(),
+            }),
+            op: BinOp::Eq,
+            right: Box::new(Expr::Param {
+                value: Value::Int8(1),
+                pg_type: PgType::Int8,
+            }),
+        }),
+        returning: vec![
+            ReturningItem::Aliased {
+                item: Box::new(ReturningItem::Old("first_name".into())),
+                alias: "prev".into(),
+            },
+            ReturningItem::Aliased {
+                item: Box::new(ReturningItem::New("first_name".into())),
+                alias: "curr".into(),
+            },
+            ReturningItem::Aliased {
+                item: Box::new(ReturningItem::Column("email".into())),
+                alias: "prev email".into(),
+            },
+            ReturningItem::Aliased {
+                item: Box::new(ReturningItem::Qualified("guest".into(), "guest_id".into())),
+                alias: "order".into(),
+            },
+            ReturningItem::Aliased {
+                item: Box::new(ReturningItem::Expr {
+                    expr: Expr::Column {
+                        table: Some("guest".into()),
+                        name: "peanut_points".into(),
+                    },
+                    alias: Some("ignored".into()),
+                }),
+                alias: "pts".into(),
+            },
+        ],
+        tag: None,
+        origin: None,
+    };
+    let upd_sql = compile_update(&upd).sql;
+    assert!(
+        upd_sql.ends_with(concat!(
+            "RETURNING ",
+            "OLD.first_name AS prev, ",
+            "NEW.first_name AS curr, ",
+            "email AS \"prev email\", ",
+            "guest.guest_id AS \"order\", ",
+            "peanut_points AS pts"
+        )),
+        "unexpected UPDATE SQL:\n{upd_sql}"
+    );
+    assert!(upd.returning[4].expr().is_some());
+    assert!(upd.returning[0].expr().is_none());
+
+    let del = DeleteStmt {
+        schema: Some("dorm".into()),
+        table: "guest".into(),
+        table_alias: None,
+        using: vec![],
+        filter: Some(Expr::Binary {
+            left: Box::new(Expr::Column {
+                table: Some("guest".into()),
+                name: "guest_id".into(),
+            }),
+            op: BinOp::Eq,
+            right: Box::new(Expr::Param {
+                value: Value::Int8(1),
+                pg_type: PgType::Int8,
+            }),
+        }),
+        returning: vec![ReturningItem::Aliased {
+            item: Box::new(ReturningItem::Old("first_name".into())),
+            alias: "deleted_name".into(),
+        }],
+        tag: None,
+    };
+    assert!(compile_delete(&del)
+        .sql
+        .ends_with("RETURNING OLD.first_name AS deleted_name"));
+}
+
+#[test]
+fn merge_returning_aliases_emit_as_clauses() {
+    let merge = MergeStmt {
+        target_schema: Some("dorm".into()),
+        target_table: "guest".into(),
+        source: MergeSource::Table {
+            schema: None,
+            table: "stage_guest_feed".into(),
+            is_temp: true,
+        },
+        on: vec![("email".into(), "email".into())],
+        on_never: false,
+        target_filter: None,
+        clauses: vec![MergeClause {
+            kind: MergeMatchKind::Matched,
+            condition: None,
+            action: MergeAction::Update {
+                sets: vec![(
+                    "first_name".into(),
+                    MergeValue::SourceCol("first_name".into()),
+                )],
+            },
+        }],
+        returning: vec![
+            MergeReturningItem::Aliased {
+                item: Box::new(MergeReturningItem::MergeAction),
+                alias: "op".into(),
+            },
+            MergeReturningItem::Aliased {
+                item: Box::new(MergeReturningItem::Old("first_name".into())),
+                alias: "prev".into(),
+            },
+            MergeReturningItem::Aliased {
+                item: Box::new(MergeReturningItem::New("first_name".into())),
+                alias: "curr".into(),
+            },
+            MergeReturningItem::Aliased {
+                item: Box::new(MergeReturningItem::TargetCol("email".into())),
+                alias: "target_email".into(),
+            },
+            MergeReturningItem::Aliased {
+                item: Box::new(MergeReturningItem::SourceCol("email".into())),
+                alias: "source_email".into(),
+            },
+        ],
+        tag: None,
+    };
+    let merge_sql = compile_merge(&merge).sql;
+    assert!(
+        merge_sql.ends_with(concat!(
+            "RETURNING\n",
+            "  merge_action() AS op,\n",
+            "  OLD.first_name AS prev,\n",
+            "  NEW.first_name AS curr,\n",
+            "  t.email AS target_email,\n",
+            "  s.email AS source_email"
+        )),
+        "unexpected MERGE SQL:\n{merge_sql}"
+    );
+    assert!(merge.returning[0].expr().is_none());
+}

@@ -436,3 +436,97 @@ def test_on_conflict_stamp_merge_defaults_cte_hoist_and_prepare_cache() -> None:
         pq._template(search_path=f"tenant_{i}")
     assert len(pq._cache) <= 64
     assert pq._template(search_path="tenant_69").sql is not None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _StatusTransitionRow:
+    prev: str
+    curr: str
+    op: str
+
+
+def test_returning_ref_alias_across_dml_merge_cte_and_dto() -> None:
+    # UPDATE returning aliased OLD/NEW avoids output column collisions.
+    upd = (
+        pg.update(Guest)
+        .set(first_name="Jumbo")
+        .where(Guest.guest_id == 1)
+        .returning(
+            pg.old(Guest.first_name).alias("prev"),
+            pg.new(Guest.first_name).alias("curr"),
+        )
+    )
+    assert pg.compile(upd).sql.endswith("RETURNING OLD.first_name AS prev, NEW.first_name AS curr")
+
+    # Re-aliasing replaces the previous output alias instead of nesting.
+    upd_realiased = (
+        pg.update(Guest)
+        .set(first_name="Jumbo")
+        .where(Guest.guest_id == 1)
+        .returning(pg.old(Guest.first_name).alias("first").alias("prev status"))
+    )
+    assert pg.compile(upd_realiased).sql.endswith('RETURNING OLD.first_name AS "prev status"')
+
+    # DELETE returning aliased OLD.
+    delete_stmt = (
+        pg.delete(Guest)
+        .where(Guest.guest_id == 1)
+        .returning(pg.old(Guest.first_name).alias("removed_name"))
+    )
+    assert pg.compile(delete_stmt).sql.endswith("RETURNING OLD.first_name AS removed_name")
+
+    # MERGE returning aliased OLD/NEW/merge_action() into a DTO and a WriteCte.
+    merge_stmt = (
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(first_name=StageGuestFeed.first_name)
+        .returning(
+            pg.old(Guest.first_name).alias("prev"),
+            pg.new(Guest.first_name).alias("curr"),
+            pg.merge_action().alias("op"),
+        )
+    )
+    assert pg.compile(merge_stmt).sql.endswith(
+        "RETURNING OLD.first_name AS prev, NEW.first_name AS curr, merge_action() AS op"
+    )
+    assert hydration_target(merge_stmt.into(_StatusTransitionRow)) is _StatusTransitionRow
+
+    audit_cte = pg.cte("guest_audit", merge_stmt)
+    assert dict(audit_cte._projected_cols) == {
+        "prev": "text",
+        "curr": "text",
+        "op": "text",
+    }
+    cte_sql = pg.compile(
+        pg.with_(
+            audit_cte,
+            query=pg.select(audit_cte).columns(
+                audit_cte[Guest.first_name.alias("prev")],
+                audit_cte[Guest.first_name.alias("curr")],
+                audit_cte[Guest.first_name.alias("op")],
+            ),
+        )
+    ).sql
+    assert "RETURNING OLD.first_name AS prev, NEW.first_name AS curr, merge_action() AS op" in (
+        cte_sql
+    )
+    assert "SELECT prev, curr, op" in cte_sql
+
+    # Reserved keyword aliases are quoted cleanly.
+    reserved = (
+        pg.update(Guest)
+        .set(first_name="Jumbo")
+        .where(Guest.guest_id == 1)
+        .returning(pg.new(Guest.first_name).alias("order"))
+    )
+    assert pg.compile(reserved).sql.endswith('RETURNING NEW.first_name AS "order"')
+
+    # Empty / whitespace aliases fail eagerly with QueryBuildError.
+    for bad in ("", "   "):
+        with pytest.raises(pg.QueryBuildError, match="non-empty alias name"):
+            pg.old(Guest.first_name).alias(bad)
+        with pytest.raises(pg.QueryBuildError, match="non-empty alias name"):
+            pg.new(Guest.first_name).alias(bad)
+        with pytest.raises(pg.QueryBuildError, match="non-empty alias name"):
+            pg.merge_action().alias(bad)
