@@ -296,38 +296,46 @@ struct RawSlotFlush {
 
 impl PgConn {
     /// Execute a single read-only coverage probe wrapped in `SAVEPOINT _pgdorm_cov` silently
-    /// (zero trace / counter / `stmt_cache` impact). Used by `open_stream` and `tx.start_stream`.
+    /// (zero trace / counter / `stmt_cache` impact), optionally prefixed by transaction preamble.
     pub(crate) async fn run_silent_savepoint_probe(
         &mut self,
+        prefix: &[CompiledQuery],
         probe: &ProbeSpec,
     ) -> Result<WireProbeOutcome, WireError> {
-        if self.tx_status == b'E' {
+        if self.tx_status == b'E' && prefix.is_empty() {
             return Ok(WireProbeOutcome::Skipped);
         }
-        let slots = vec![
-            WireSlot {
-                query: control_query(COV_SAVEPOINT.to_owned()),
-                kind: SlotKind::ProbeSavepoint { user_idx: 0 },
+        let mut slots = Vec::with_capacity(prefix.len() + 3);
+        for q in prefix {
+            slots.push(WireSlot {
+                query: q.clone(),
+                kind: SlotKind::WrapperControl,
                 force_unnamed: true,
+            });
+        }
+        let probe_slot_idx = slots.len() + 1;
+        slots.push(WireSlot {
+            query: control_query(COV_SAVEPOINT.to_owned()),
+            kind: SlotKind::ProbeSavepoint { user_idx: 0 },
+            force_unnamed: true,
+        });
+        slots.push(WireSlot {
+            query: probe.probe_query.clone(),
+            kind: SlotKind::ProbeExec {
+                user_idx: 0,
+                is_before: true,
+                needs_attempted_count: probe.needs_attempted_count,
             },
-            WireSlot {
-                query: probe.probe_query.clone(),
-                kind: SlotKind::ProbeExec {
-                    user_idx: 0,
-                    is_before: true,
-                    needs_attempted_count: probe.needs_attempted_count,
-                },
-                force_unnamed: true,
-            },
-            WireSlot {
-                query: control_query(COV_RELEASE.to_owned()),
-                kind: SlotKind::ProbeRelease { user_idx: 0 },
-                force_unnamed: true,
-            },
-        ];
+            force_unnamed: true,
+        });
+        slots.push(WireSlot {
+            query: control_query(COV_RELEASE.to_owned()),
+            kind: SlotKind::ProbeRelease { user_idx: 0 },
+            force_unnamed: true,
+        });
         let flush = self.flush_wire_slots(&slots).await?;
         match flush.pg_err {
-            None => match flush.results.get(1) {
+            None => match flush.results.get(probe_slot_idx) {
                 Some(res) => Ok(decode_probe_result(res, probe.needs_attempted_count)
                     .unwrap_or_else(|e| WireProbeOutcome::Error(e.to_string()))),
                 None => Ok(WireProbeOutcome::Error(
@@ -335,7 +343,7 @@ impl PgConn {
                 )),
             },
             Some((err_idx, err)) => {
-                if err_idx == 1 {
+                if err_idx == probe_slot_idx {
                     self.recover_cov_savepoint().await?;
                     Ok(WireProbeOutcome::Error(err.to_string()))
                 } else {

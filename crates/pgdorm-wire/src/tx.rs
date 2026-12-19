@@ -80,6 +80,22 @@ pub fn control_query(sql: String) -> CompiledQuery {
     }
 }
 
+pub(crate) fn set_local_setting_query(key: String, val: String) -> CompiledQuery {
+    CompiledQuery {
+        sql: "SELECT set_config($1, $2, true)".to_string(),
+        shape_hash: 0x5E7_C0AF_1600_0001,
+        param_types: vec![PgType::Text, PgType::Text],
+        params: vec![Value::Text(key), Value::Text(val)],
+        param_slots: Vec::new(),
+        is_safe_to_cache_prepared: true,
+        requires_pg19: false,
+        temp_init_key: None,
+        op_tag: None,
+        result_formats: Vec::new(),
+        statement_timeout_ms: None,
+    }
+}
+
 pub(crate) fn set_local_statement_timeout_query(ms: u64) -> CompiledQuery {
     CompiledQuery {
         sql: "SELECT set_config('statement_timeout', $1, true)".to_string(),
@@ -233,22 +249,42 @@ impl PgTx {
         }
         preamble.push(control_query(begin_sql));
 
-        for (k, v) in &self.options.local_settings {
-            preamble.push(CompiledQuery {
-                sql: "SELECT set_config($1, $2, true)".to_string(),
-                shape_hash: 0x5E7_C0AF_1600_0001,
-                param_types: vec![PgType::Text, PgType::Text],
-                params: vec![Value::Text(k.clone()), Value::Text(v.clone())],
-                param_slots: Vec::new(),
-                is_safe_to_cache_prepared: true,
-                requires_pg19: false,
-                temp_init_key: None,
-                op_tag: None,
-                result_formats: Vec::new(),
-                statement_timeout_ms: None,
-            });
+        match self.options.local_settings.as_slice() {
+            [] => {}
+            [(k, v)] => preamble.push(set_local_setting_query(k.clone(), v.clone())),
+            many => {
+                let keys: Vec<Value> = many.iter().map(|(k, _)| Value::Text(k.clone())).collect();
+                let vals: Vec<Value> = many.iter().map(|(_, v)| Value::Text(v.clone())).collect();
+                preamble.push(CompiledQuery {
+                    sql: "SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u".to_string(),
+                    shape_hash: 0x5E7_C0AF_1600_0002,
+                    param_types: vec![
+                        PgType::Array(Box::new(PgType::Text)),
+                        PgType::Array(Box::new(PgType::Text)),
+                    ],
+                    params: vec![
+                        Value::Array(PgType::Text, keys),
+                        Value::Array(PgType::Text, vals),
+                    ],
+                    param_slots: Vec::new(),
+                    is_safe_to_cache_prepared: true,
+                    requires_pg19: false,
+                    temp_init_key: None,
+                    op_tag: None,
+                    result_formats: Vec::new(),
+                    statement_timeout_ms: None,
+                });
+            }
         }
         preamble
+    }
+
+    pub(crate) fn take_start_preamble(&mut self) -> Vec<CompiledQuery> {
+        if self.started {
+            return Vec::new();
+        }
+        self.started = true;
+        self.build_preamble()
     }
 
     pub(crate) async fn ensure_started(
@@ -577,26 +613,21 @@ impl PgTx {
         &mut self,
         query: &CompiledQuery,
         opts: ExplainOptions,
-        traces: &[TraceRecorder],
+        _traces: &[TraceRecorder],
     ) -> Result<String, WireError> {
         if self.finished {
             return Err(WireError::Protocol("transaction already finished".into()));
         }
         self.drain_active_stream().await?;
-        self.ensure_started(traces).await?;
-        let setup = if opts.disable_seqscan {
-            "SAVEPOINT _pgdorm_explain; SET LOCAL enable_seqscan = off;"
-        } else {
-            "SAVEPOINT _pgdorm_explain;"
-        };
+        let preamble = self.take_start_preamble();
         let conn = self.conn_mut()?;
-        conn.execute_simple(setup).await?;
-        conn.run_explain_body(
+        conn.explain_in_tx(
+            &preamble,
             query,
+            opts.disable_seqscan,
             opts.analyze,
             opts.buffers,
             opts.generic_plan,
-            "ROLLBACK TO SAVEPOINT _pgdorm_explain; RELEASE SAVEPOINT _pgdorm_explain;",
         )
         .await
     }

@@ -215,18 +215,17 @@ impl PgListener {
             };
             if let Ok(conn) = attempt {
                 self.conn = conn;
-                let channels = self.channels.clone();
-                let mut re_ok = true;
-                for ch in &channels {
-                    if self
-                        .exec_preserving_notifications(&format!("LISTEN {}", quote_ident(ch)))
-                        .await
-                        .is_err()
-                    {
-                        re_ok = false;
-                        break;
-                    }
-                }
+                let re_ok = if self.channels.is_empty() {
+                    true
+                } else {
+                    let sql = self
+                        .channels
+                        .iter()
+                        .map(|ch| format!("LISTEN {}", quote_ident(ch)))
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    self.exec_preserving_notifications(&sql).await.is_ok()
+                };
                 if re_ok {
                     self.pending_reconnected = true;
                     return Ok(true);

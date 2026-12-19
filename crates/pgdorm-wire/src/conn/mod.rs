@@ -400,7 +400,7 @@ impl PgConn {
         }
     }
 
-    /// Execute a simple SQL query with no bind parameters and return column 0 of the first row.
+    /// Execute a simple SQL query with no bind parameters and return column 0 of the last row.
     pub(crate) async fn query_simple_scalar(&mut self, sql: &str) -> Result<String, WireError> {
         self.drain_pending_reply().await?;
         self.write_buf.clear();
@@ -418,7 +418,7 @@ impl PgConn {
                 Message::ErrorResponse(err) if pg_err.is_none() => {
                     pg_err = Some(parse_pg_error(&err));
                 }
-                Message::DataRow(dr) if out.is_none() => {
+                Message::DataRow(dr) => {
                     if let Ok(Some(Some(range))) = dr.ranges().next() {
                         let bytes = &dr.buffer()[range];
                         out = Some(String::from_utf8_lossy(bytes).into_owned());
