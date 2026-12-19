@@ -26,13 +26,18 @@ from pgdorm.model._types import (
 type _FieldSpecReturn = Any  # typing-boundary: PEP 681 dataclass_transform field_specifier
 
 
+def _require_init_false(init: object, fn_name: str) -> None:
+    if init is not False:
+        raise SchemaLintError(f"{fn_name}(init=...) must be False, got {init!r}")
+
+
 def generated(
     *,
     mode: GeneratedMode = GeneratedMode.VIRTUAL,
     init: Literal[False] = False,
     comment: str | None = None,
 ) -> _FieldSpecReturn:
-    _ = init
+    _require_init_false(init, "pg.generated")
     _require_enum(mode, GeneratedMode, param="mode")
     return _FieldSpec(
         default=None,
@@ -43,31 +48,15 @@ def generated(
 
 def created_at(*, init: Literal[False] = False, comment: str | None = None) -> _FieldSpecReturn:
     """Opt-in `timestamptz NOT NULL DEFAULT now()`, set by the server once and never written."""
-    _ = init
+    _require_init_false(init, "pg.created_at")
     return _FieldSpec(server_managed=True, default_sql="now()", stamp="created", comment=comment)
 
 
 def updated_at(*, init: Literal[False] = False, comment: str | None = None) -> _FieldSpecReturn:
     """Opt-in `timestamptz NOT NULL DEFAULT now()` that every pgdorm UPDATE, upsert, and MERGE
     update arm re-stamps with `now()` (transaction time). Writers outside pgdorm do not touch it."""
-    _ = init
+    _require_init_false(init, "pg.updated_at")
     return _FieldSpec(server_managed=True, default_sql="now()", stamp="updated", comment=comment)
-
-
-def _validate_col_modifiers(
-    *,
-    max_len: int | None,
-    precision: int | None,
-    scale: int | None,
-) -> None:
-    if max_len is not None and max_len <= 0:
-        raise SchemaLintError(f"pg.col(max_len=...) must be positive, got {max_len!r}")
-    if precision is not None and precision <= 0:
-        raise SchemaLintError(f"pg.col(precision=...) must be positive, got {precision!r}")
-    if scale is not None and precision is None:
-        raise SchemaLintError("pg.col(scale=...) requires precision=...")
-    if max_len is not None and precision is not None:
-        raise SchemaLintError("pg.col(...) cannot combine max_len= with precision=")
 
 
 def _with_default(
@@ -85,14 +74,11 @@ def _with_default(
     return replace(spec, default=default, default_factory=default_factory)
 
 
-def col(  # noqa: PLR0913 — grandfathered public API (archmap budget: 12)
+def col(  # noqa: PLR0913 — grandfathered public API (archmap budget: 9)
     *,
     unique: bool = False,
     nulls: UniqueNulls | None = None,
     index: bool = False,
-    max_len: int | None = None,
-    precision: int | None = None,
-    scale: int | None = None,
     server_managed: bool = False,
     immutable: bool = False,
     secret: bool = False,
@@ -101,15 +87,11 @@ def col(  # noqa: PLR0913 — grandfathered public API (archmap budget: 12)
     comment: str | None = None,
 ) -> _FieldSpecReturn:
     _require_opt_enum(nulls, UniqueNulls, param="nulls")
-    _validate_col_modifiers(max_len=max_len, precision=precision, scale=scale)
     return _with_default(
         _FieldSpec(
             unique=unique,
             nulls=nulls,
             index=index,
-            max_length=max_len,
-            numeric_precision=precision,
-            numeric_scale=scale,
             server_managed=server_managed,
             immutable=immutable,
             secret=secret,
@@ -168,7 +150,7 @@ def public_id(
     version: Literal[4, 7] = 7,
     *,
     server_managed: bool = True,
-    init: bool = False,
+    init: Literal[False] = False,
     default: UnsetType = UNSET,
     comment: str | None = None,
 ) -> _FieldSpecReturn:
@@ -178,7 +160,7 @@ def public_id(
     With `server_managed=False`, pass `default=pg.UNSET` so PEP 681 type checkers (`ty`, `pyright`)
     treat the UUID as optional in `Table(...)` (omitting `default=` makes it caller-required).
     """
-    _ = init
+    _require_init_false(init, "pg.public_id")
     if default is not UNSET:
         raise SchemaLintError(
             "pg.public_id(default=...) cannot take a custom default; "
@@ -341,9 +323,9 @@ def logical_fk(
 
 
 def self_fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 11)
-    target_col: str | None = None,
     *,
     on_delete: OnDelete,
+    target_col: str | None = None,
     auto_index: bool = True,
     unique: bool = False,
     nulls: UniqueNulls | None = None,
@@ -378,7 +360,7 @@ def discriminator(
     init: Literal[False] = False,
     comment: str | None = None,
 ) -> _FieldSpecReturn:
-    _ = init
+    _require_init_false(init, "pg.discriminator")
     if isinstance(target, ColBase):
         owner = target.owner
         col_desc = target

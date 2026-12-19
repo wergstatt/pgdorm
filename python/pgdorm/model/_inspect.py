@@ -1,7 +1,6 @@
 """Public typed constraint and index name lookup helpers (avoids `.__pg_*__` dunders)."""
 
 from collections.abc import Sequence
-from typing import Literal
 
 from pgdorm.enums import ConstraintKind, IndexMethod, _require_opt_enum
 from pgdorm.model._auto_ident import auto_pk_ident, auto_uq_ident, expr_slug
@@ -16,7 +15,7 @@ from pgdorm.model._expr import BoolPredicate, ExprBase, coerce_bool_predicate
 from pgdorm.model._rules_constraints import all_table_indexes
 from pgdorm.model._table import AnyTable
 
-type ConstraintKindArg = ConstraintKind | Literal["fk", "unique", "check", "temporal", "pk"]
+type ConstraintKindArg = ConstraintKind
 
 
 def _resolve_table_cols(table: AnyTable, cols: Sequence[ColBase]) -> tuple[str, ...]:
@@ -26,7 +25,11 @@ def _resolve_table_cols(table: AnyTable, cols: Sequence[ColBase]) -> tuple[str, 
             raise TypeError(
                 f"Expected Col descriptors on {table.__name__}, got {type(col).__name__}"
             )
-        if col.name not in table.__pg_columns__ or col.owner.__pg_table__ != table.__pg_table__:
+        if (
+            col.name not in table.__pg_columns__
+            or col.owner.__pg_table__ != table.__pg_table__
+            or col.owner.__pg_schema__ != table.__pg_schema__
+        ):
             raise ValueError(
                 f"Column {col.owner.__name__}.{col.name} does not belong to {table.__name__}"
             )
@@ -72,6 +75,12 @@ def _collect_constraint_matches(
             for tc in table.__pg_resolved_temporal__
             if (*tc.columns, tc.range_column) == col_names and tc.name is not None
         )
+    if kind in (None, ConstraintKind.EXCLUDE):
+        matches.extend(
+            ("exclude", ex.name)
+            for ex in table.__pg_resolved_excludes__
+            if tuple(c for c, _ in ex.elements) == col_names
+        )
     if kind in (None, ConstraintKind.PK) and table.__pg_pk_order__ == col_names and col_names:
         matches.append(("pk", auto_pk_ident(table.__pg_table__, col_names)))
     return matches
@@ -84,6 +93,7 @@ def constraint_name(
     check: Check | BoolPredicate | None = None,
 ) -> str:
     """Return the resolved PostgreSQL constraint name on `table`."""
+    _require_opt_enum(kind, ConstraintKind, param="kind")
     if check is not None:
         if cols or kind not in (None, ConstraintKind.CHECK):
             raise ValueError(
@@ -95,7 +105,9 @@ def constraint_name(
             raise LookupError(f"Table {table.__name__} has no primary key")
         return auto_pk_ident(table.__pg_table__, table.__pg_pk_order__)
     if not cols:
-        raise ValueError("pg.constraint_name() requires column(s), check=..., or kind='pk'.")
+        raise ValueError(
+            "pg.constraint_name() requires column(s), check=..., or kind=ConstraintKind.PK."
+        )
     col_names = _resolve_table_cols(table, cols)
     matches = _collect_constraint_matches(table, col_names, kind)
     if not matches:

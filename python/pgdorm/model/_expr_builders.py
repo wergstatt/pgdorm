@@ -130,31 +130,36 @@ def make_lit_expr[T: PgValue](
 
 @overload
 def case[R: PgValue](
-    *whens: tuple[Expr[bool], TypedOperand[R]], else_: TypedOperand[R], pg_type: str | None = None
+    *whens: tuple[Expr[bool], TypedOperand[R]],
+    else_: TypedOperand[R],
+    pg_type: str | CustomType | TypeFormLike | None = None,
 ) -> Expr[R]: ...
 
 
 @overload
 def case[R: PgValue](
-    *whens: tuple[Expr[bool], TypedOperand[R]], else_: UnsetType = UNSET, pg_type: str | None = None
+    *whens: tuple[Expr[bool], TypedOperand[R]],
+    else_: UnsetType = UNSET,
+    pg_type: str | CustomType | TypeFormLike | None = None,
 ) -> Expr[R | None]: ...
 
 
 def case(
     *whens: tuple[Expr[bool], ExprArg],
     else_: ExprArg | UnsetType = UNSET,
-    pg_type: str | None = None,
+    pg_type: str | CustomType | TypeFormLike | None = None,
 ) -> ExprBase:
     """Build a typed PostgreSQL `CASE WHEN cond THEN val ... [ELSE ...] END` expression (E2)."""
     if not whens:
         raise ValueError("pg.case(...) requires at least one (condition, result) tuple")
+    resolved_ty = _resolve_lit_pg_type(pg_type)
     rust_whens = [(cond._rust, _to_rust_arg(val)) for cond, val in whens]
     rust_else = None if isinstance(else_, UnsetType) else _to_rust_arg(else_)
     return _make_expr(
         RustExpr.case(rust_whens, rust_else),
         *(item for pair in whens for item in pair),
         else_,
-        pg_type=pg_type,
+        pg_type=resolved_ty,
         recompile=lambda sp: RustExpr.case(
             [
                 (cond._rust_for_search_path(sp), _resolve_rust_sp(val, sp, rv))

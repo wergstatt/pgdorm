@@ -15,7 +15,6 @@ from pgdorm.model._expr import Expr
 from pgdorm.model._types import (
     UNSET,
     PgValue,
-    ResolvedColType,
     SchemaLintError,
     TableRef,
     UnsetType,
@@ -116,9 +115,6 @@ class _FieldSpec:
     unique: bool = False
     nulls: UniqueNulls | None = None
     index: bool = False
-    max_length: int | None = None
-    numeric_precision: int | None = None
-    numeric_scale: int | None = None
     server_managed: bool = False
     immutable: bool = False
     secret: bool = False
@@ -265,27 +261,6 @@ def _is_mutable_default(value: object) -> bool:
         and not isinstance(value, type)
         and not getattr(getattr(type(value), "__dataclass_params__", None), "frozen", False)
     )
-
-
-def apply_spec_type_modifiers(
-    name: str, pg_ty: str, resolved: ResolvedColType, spec: _FieldSpec
-) -> tuple[str, int | None, int | None, int | None]:
-    max_len, prec, scale = resolved.max_length, resolved.numeric_precision, resolved.numeric_scale
-    if spec.max_length is not None:
-        if pg_ty != "text":
-            raise SchemaLintError(
-                f"Column {name!r}: max_len= only applies to str/TEXT columns, got {pg_ty!r}"
-            )
-        pg_ty, max_len = f"varchar({spec.max_length})", spec.max_length
-    if spec.numeric_precision is not None:
-        if pg_ty != "numeric":
-            raise SchemaLintError(
-                f"Column {name!r}: precision=/scale= only apply to Decimal/NUMERIC columns, "
-                f"got {pg_ty!r}"
-            )
-        prec, scale = spec.numeric_precision, spec.numeric_scale
-        pg_ty = f"numeric({prec},{scale})" if scale is not None else f"numeric({prec})"
-    return pg_ty, max_len, prec, scale
 
 
 def finalize_field_defaults(spec: _FieldSpec, pg_ty: str) -> _FieldSpec:

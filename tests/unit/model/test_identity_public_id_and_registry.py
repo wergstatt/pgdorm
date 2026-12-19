@@ -294,7 +294,7 @@ def test_public_constraint_name_and_index_name_lookup() -> None:
     tu_name = pg.constraint_name(RoomAssignment, RoomAssignment.room_id, RoomAssignment.stay)
     assert tu_name.startswith("tu__room_assignment__room_id__stay__")
 
-    pk_name = pg.constraint_name(Room, kind="pk")
+    pk_name = pg.constraint_name(Room, kind=pg.enums.ConstraintKind.PK)
     assert pk_name.startswith("pk__room__")
     assert pg.constraint_name(Room, Room.room_id) == pk_name
 

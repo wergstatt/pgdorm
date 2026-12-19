@@ -308,14 +308,14 @@ class Patch[T: Table = Table](_DtoBase[T]):
             if self._dirty_mask & (1 << self._ordinals[name])
         )
 
-    def to_values(self) -> dict[str, PgValue]:
+    def to_dict(self) -> dict[str, PgValue]:
         return {name: self._values[name] for name in self.dirty_fields()}
 
     def __bool__(self) -> bool:
         return self._dirty_mask != 0
 
     def __repr__(self) -> str:
-        return self._format_repr("Patch", self.to_values())
+        return self._format_repr("Patch", self.to_dict())
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Patch):

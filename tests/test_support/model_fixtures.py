@@ -69,9 +69,7 @@ class MemberProfile(pg.Table, schema="ext"):
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.Index(pg.Index.col(cls.prefs, opclass="jsonb_path_ops"), using=IndexMethod.GIN),
-        )
+        return (pg.Index(pg.Index.col(cls.prefs, opclass="jsonb_path_ops"), using=IndexMethod.GIN),)
 
 
 class MemberProfileNote(pg.Table, schema="ext"):
@@ -224,9 +222,7 @@ class TrigramDoc(pg.Table, schema="ext"):
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.Index(pg.Index.col(cls.title, opclass="gin_trgm_ops"), using=IndexMethod.GIN),
-        )
+        return (pg.Index(pg.Index.col(cls.title, opclass="gin_trgm_ops"), using=IndexMethod.GIN),)
 
 
 PGVECTOR_ALT = Extension("vector", schema="public", version="0.9.0")

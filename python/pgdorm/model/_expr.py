@@ -8,7 +8,7 @@ from decimal import Decimal as _Dc
 from typing import Literal, Never, Protocol, Self, TypeForm, disjoint_base, overload
 
 import pgdorm.model._expr_ops as _eo
-from pgdorm._pgdorm import RustExpr
+from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.model._expr_ops import (
     VE as _VE,
 )
@@ -34,6 +34,7 @@ from pgdorm.model._types import (
     JsonValue,
     PgValue,
     QueryBuildError,
+    Range,
     TypeFormLike,
     WindowFrame,
     reject_setting_in_expr,
@@ -236,7 +237,17 @@ type CmpOp = Literal[
     ">>=",
 ]
 
-type _LikeOp = Literal["LIKE", "NOT LIKE", "ILIKE"]
+
+_RANGE_ELEM_PG_TYPE: frozendict[str, RustPgType] = frozendict(
+    {
+        "INT4RANGE": RustPgType.parse("int4"),
+        "INT8RANGE": RustPgType.parse("int8"),
+        "NUMRANGE": RustPgType.parse("numeric"),
+        "TSRANGE": RustPgType.parse("timestamp"),
+        "TSTZRANGE": RustPgType.parse("timestamptz"),
+        "DATERANGE": RustPgType.parse("date"),
+    }
+)
 
 
 def _build_arith_operands(
@@ -320,6 +331,12 @@ def _build_in_any_rust(
     vals: list[PgValue] = list(values)  # ty: ignore[invalid-assignment]
     elem_ty = pg_type or (_infer_scalar_pg_type(vals[0]) if vals else "text")
     return RustExpr.eq_any(lhs, vals, elem_ty)
+
+
+def _build_ne_all_rust(lhs: RustExpr, pg_type: str | None, values: Sequence[object]) -> RustExpr:
+    vals: list[PgValue] = list(values)  # ty: ignore[invalid-assignment]
+    elem_ty = pg_type or (_infer_scalar_pg_type(vals[0]) if vals else "text")
+    return RustExpr.ne_all(lhs, vals, elem_ty)
 
 
 def _to_rust_or_param(other: object, pg_type: str) -> RustExpr:
@@ -450,9 +467,9 @@ class _ExprOpsMixin[T]:
     def is_distinct_from(self, o: _TOp[T]) -> Expr[bool]: return self._cmp("IS DISTINCT FROM", o)
     def is_not_distinct_from(self, o: _TOp[T]) -> Expr[bool]:
         return self._cmp("IS NOT DISTINCT FROM", o)
-    def like(self, p: str) -> Expr[bool]: return self._like_bin("LIKE", p)
-    def not_like(self, p: str) -> Expr[bool]: return self._like_bin("NOT LIKE", p)
-    def ilike(self, p: str) -> Expr[bool]: return self._like_bin("ILIKE", p)
+    def like(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("LIKE", p)
+    def not_like(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("NOT LIKE", p)
+    def ilike(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("ILIKE", p)
     # fmt: on
 
     def _arith_expr(self, op: _ArithOp, other: object, *, rev: bool = False) -> ExprBase:
@@ -712,8 +729,6 @@ class _ExprOpsMixin[T]:
         return self._between(lo, hi, False)
     def not_between(self, lo: TypedOperand[T], hi: TypedOperand[T]) -> Expr[bool]:
         return self._between(lo, hi, True)
-    def _like_bin(self, op: _LikeOp, val: str) -> Expr[bool]:
-        return _binary_expr(op, self, self._lhs_rust(), val, RustExpr.param(val, "text"))
     def _isb(self, v: bool, neg: bool) -> Expr[bool]:
         return _unary_expr(lambda r: RustExpr.is_bool(r, v, neg), self, self._lhs_rust())
     def is_true(self) -> Expr[bool]: return self._isb(True, False)
@@ -725,6 +740,18 @@ class _ExprOpsMixin[T]:
     def iregex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("~*", p)
     def not_regex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("!~", p)
     def not_iregex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("!~*", p)
+    def overlaps(self, other: TypedOperand[T]) -> Expr[bool]:
+        return _binary_expr("&&", self, self._lhs_rust(), other, self._rhs_rust(other))
+    def contains(self, other: ExprArg) -> Expr[bool]:
+        lhs_pg = self._expr_pg_type() or ""
+        elem_pg = _RANGE_ELEM_PG_TYPE.get(lhs_pg.removeprefix("custom:").upper())
+        if elem_pg is not None and not (
+            isinstance(other, (ParamRefBase, ExprBase, Range)) or hasattr(other, "_to_rust_value")
+        ):
+            rhs = RustExpr.param(other, elem_pg)
+        else:
+            rhs = self._rhs_rust(other)  # ty: ignore[invalid-argument-type]
+        return _binary_expr("@>", self, self._lhs_rust(), other, rhs)
     def contained_by(self, other: ExprArg) -> Expr[bool]: return self._cmp("<@", other)
     def inet_contained_by(self, other: ExprArg) -> Expr[bool]: return self._cmp("<<", other)
     def inet_contained_by_or_eq(self, other: ExprArg) -> Expr[bool]: return self._cmp("<<=", other)
@@ -897,6 +924,10 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
         return _unary_expr(
             lambda r: _build_in_any_rust(r, self._pg_type, values), self, self._cmp_lhs()
         )
+    def ne_all(self, values: Sequence[T]) -> Expr[bool]:
+        return _unary_expr(
+            lambda r: _build_ne_all_rust(r, self._pg_type, values), self, self._cmp_lhs()
+        )
 
     # fmt: on
 
@@ -992,7 +1023,7 @@ def _make_expr[R](
 
 
 type _BinaryExprOp = (
-    CmpOp | _ArithOp | Literal["AND", "OR", "||", "@>", "@@", "->", "->>", "?", "?|", "?&"]
+    CmpOp | _ArithOp | Literal["AND", "OR", "||", "&&", "@>", "@@", "->", "->>", "?", "?|", "?&"]
 )
 
 

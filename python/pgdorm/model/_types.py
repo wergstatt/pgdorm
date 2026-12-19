@@ -413,9 +413,15 @@ class MaxLen:
     length: int
 
     def __init__(self, length: int) -> None:
+        if not is_plain_int(length) or length <= 0:
+            raise SchemaLintError(f"pg.MaxLen(...) must be a positive int, got {length!r}")
         object.__setattr__(self, "length", length)
 
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
+        if inner.pg_type != "text":
+            raise SchemaLintError(
+                f"pg.MaxLen({self.length}) only applies to str/TEXT columns, got {inner.pg_type!r}"
+            )
         return replace(inner, pg_type=f"varchar({self.length})", max_length=self.length)
 
 
@@ -425,10 +431,22 @@ class Numeric:
     scale: int | None = None
 
     def __init__(self, precision: int, scale: int | None = None) -> None:
+        if not is_plain_int(precision) or precision < 1:
+            raise SchemaLintError(f"pg.Numeric(precision=...) must be >= 1, got {precision!r}")
+        if scale is not None and (not is_plain_int(scale) or scale < 0 or scale > precision):
+            raise SchemaLintError(
+                f"pg.Numeric({precision}, scale=...) requires 0 <= scale <= {precision}, "
+                f"got {scale!r}"
+            )
         object.__setattr__(self, "precision", precision)
         object.__setattr__(self, "scale", scale)
 
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
+        if inner.pg_type != "numeric":
+            raise SchemaLintError(
+                f"pg.Numeric({self.precision}) only applies to Decimal/NUMERIC columns, "
+                f"got {inner.pg_type!r}"
+            )
         pg_ty = (
             f"numeric({self.precision},{self.scale})"
             if self.scale is not None

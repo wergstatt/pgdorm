@@ -6,7 +6,7 @@ from typing import Any, Never, Protocol, TypeForm, cast, disjoint_base, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.enums import UniqueNulls
-from pgdorm.model._defaults import _FieldSpec, apply_spec_type_modifiers, finalize_field_defaults
+from pgdorm.model._defaults import _FieldSpec, finalize_field_defaults
 from pgdorm.model._expr import (
     AliasedExpr,
     Expr,
@@ -27,7 +27,6 @@ from pgdorm.model._expr_ops import (
 from pgdorm.model._types import (
     UNSET,
     PgValue,
-    Range,
     ResolvedColType,
     TableRef,
     TypeFormLike,
@@ -231,18 +230,6 @@ class Assign[OwnerT = Never]:
         raise NotImplementedError  # pragma: no cover
 
 
-_RANGE_ELEM_PG_TYPE: frozendict[str, RustPgType] = frozendict(
-    {
-        "INT4RANGE": RustPgType.parse("int4"),
-        "INT8RANGE": RustPgType.parse("int8"),
-        "NUMRANGE": RustPgType.parse("numeric"),
-        "TSRANGE": RustPgType.parse("timestamp"),
-        "TSTZRANGE": RustPgType.parse("timestamptz"),
-        "DATERANGE": RustPgType.parse("date"),
-    }
-)
-
-
 class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     __slots__ = ()
 
@@ -279,19 +266,6 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         bound = [self._bind_value(v) for v in values]
         return Expr(RustExpr.ne_all(self._rust_col(), bound, self.rust_pg_type))
 
-    def overlaps(self, other: TypedOperand[T]) -> Expr[bool]:
-        return Expr(RustExpr.binary(self._rust_col(), "&&", self._rhs_rust(other)))
-
-    def contains(self, other: ExprArg) -> Expr[bool]:
-        elem_pg = _RANGE_ELEM_PG_TYPE.get(self.pg_type.removeprefix("custom:").upper())
-        if elem_pg is not None and not (
-            isinstance(other, (ParamRefBase, ExprBase, Range)) or hasattr(other, "_to_rust_value")
-        ):
-            rhs = RustExpr.param(other, elem_pg)
-        else:
-            rhs = self._rhs_rust(other)
-        return Expr(RustExpr.binary(self._rust_col(), "@>", rhs))
-
     def to(self, value: TypedOperand[T] | UnsetType) -> Assign[Never]:
         """Create a type-checked assignment for `Update.set`, `ON CONFLICT`, or `Merge`."""
         if isinstance(value, (UnsetType, ColBase, ExprBase, ParamRefBase)):
@@ -317,8 +291,7 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         resolved_enum: type[Enum] | None = (
             resolved.enum_type if isinstance(enum_type, UnsetType) else enum_type
         )
-        base_pg = resolved.pg_type if pg_type is None else pg_type
-        eff_pg, max_len, prec, scale = apply_spec_type_modifiers(name, base_pg, resolved, spec)
+        eff_pg = resolved.pg_type if pg_type is None else pg_type
         eff_spec = finalize_field_defaults(spec, eff_pg)
         eff_resolved = replace(
             resolved,
@@ -326,9 +299,6 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
             nullable=resolved.nullable if nullable is None else nullable,
             py_type=resolved.py_type if isinstance(py_type, UnsetType) else py_type,
             enum_type=resolved_enum,
-            max_length=max_len,
-            numeric_precision=prec,
-            numeric_scale=scale,
         )
         return cls(name=name, resolved=eff_resolved, owner=owner, spec=eff_spec)
 
