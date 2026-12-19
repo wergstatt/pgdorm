@@ -219,6 +219,25 @@ def test_rebase_error_guards(tmp_path: Path) -> None:
     with pytest.raises(pgm.MigrationError, match="could not locate top-level"):
         pgm_plan.rebase_migration_files(bad_dir2, after_version="20260105_aaaaaa")
 
+    dup_dir = tmp_path / "dup_versions"
+    dup_dir.mkdir()
+    (dup_dir / "20260101_aaaaaa_first.py").write_text(
+        "import pgdorm.migrate as pgm\n"
+        "M_FIRST = pgm.Migration(version='20260101_aaaaaa', title='first', ops=())\n",
+        encoding="utf-8",
+    )
+    (dup_dir / "20260101_aaaaaa_second.py").write_text(
+        "import pgdorm.migrate as pgm\n"
+        "M_SECOND = pgm.Migration(version='20260101_aaaaaa', title='second', ops=())\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(pgm.HistoryDivergenceError, match="Duplicate migration version"):
+        pgm_plan.rebase_migration_files(
+            dup_dir,
+            after_version="20260105_aaaaaa",
+            targets=("20260101_aaaaaa",),
+        )
+
 
 def test_squash_prefix_concatenation_model_diff_and_guards(tmp_path: Path) -> None:
     snap_reg = pgm.snapshot_from_tables(Region, schema="core").tables["region"]

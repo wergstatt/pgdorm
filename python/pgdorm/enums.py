@@ -266,6 +266,7 @@ class ConstraintKind(StrEnum):
     UNIQUE = "unique"
     CHECK = "check"
     TEMPORAL = "temporal"
+    EXCLUDE = "exclude"
     UNKNOWN = "unknown"
 
 
