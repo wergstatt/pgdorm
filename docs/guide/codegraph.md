@@ -1,6 +1,6 @@
 # Postgres CodeGraph
 
-Large repositories span multiple layers — native Rust extensions, typed FFI stubs, Python ORM models, tests, and live Markdown documentation. **`pgdorm[codegraph]`** indexes all four layers directly into a disposable **`cg` schema** inside PostgreSQL, supports **Copy-on-Write multi-workspace overlays** for parallel development branches and AI agent worktrees, and serves token-lean impact analysis over CLI and a **7-tool MCP server** with **zero raw SQL**.
+Large repositories span multiple layers — native Rust extensions, typed FFI stubs, Python ORM models, tests, and live Markdown documentation. **`pgdorm[codegraph]`** indexes all four layers directly into a disposable **`cg` schema** inside PostgreSQL, supports **Copy-on-Write multi-workspace overlays** for parallel development branches and AI agent worktrees, and serves token-lean blast-radius analysis and cross-layer path tracing over CLI and an **8-tool MCP server** with **zero raw SQL**.
 
 *Want to prove every SQL branch ran too? Pair CodeGraph with [Structural SQL AST Branch Coverage](sql-branch-coverage.md).*
 
@@ -13,7 +13,7 @@ Instead of maintaining a fragile sidecar index file or running a second database
 1. **1-RTT typed `pgdorm` queries (zero raw SQL)**: Every read, recursive blast-radius traversal, and batched upsert compiles through `pgdorm`'s typed Rust AST against `CODEGRAPH_REGISTRY` (`cg.*`) — no stringly-typed SQL fragments and no sidecar query engine.
 2. **Disposable `cg` schema alongside `_pgdorm` migrations**: All 9 tables (4 `TypeTable` lookups plus `CodeRepo`, `CodeWorkspace`, `GraphFile`, `SymbolNode`, and `SymbolEdge`) live in the isolated `cg` schema. Your application migrations in `_pgdorm` stay completely untouched, and `init_codegraph(pool, reset=True)` rebuilds the graph from scratch in seconds.
 3. **Multi-repository `CodeRepo` isolation**: Index multiple repositories into one PostgreSQL database with strict `(code_repo_id, name)` workspace scoping and cascading deletes.
-4. **Live source-of-truth freshness**: Content-hashed incremental sync (`SHA-256`) skips unchanged files and updates only dirty files, symbols, and outgoing edges inside a single transaction.
+4. **Live source-of-truth freshness**: Stat-first incremental sync checks `(size_bytes, mtime_ns)` before reading or hashing (`SHA-256`), skipping unchanged files and updating only dirty files, symbols, and outgoing edges inside a single transaction.
 
 ---
 
@@ -32,12 +32,18 @@ flowchart LR
 
 | Layer | Node & Edge Kinds | What impact analysis catches |
 | :--- | :--- | :--- |
-| **Native Rust core** | `STRUCT`, `ENUM`, `TRAIT`, `FUNCTION`, `METHOD`, `FFI_BINDS` | Which Python stubs and callers break when a Rust function or export changes |
-| **PyO3 FFI boundary** | `FFI_BINDS` (`ProvenanceType.FFI_BRIDGE`) | Exact cross-language hops bridging native Rust code to Python call sites |
-| **Python & `pg.Table` models** | `PG_TABLE`, `CLASS`, `FUNCTION`, `METHOD`, `QUERIES_TABLE` | Every service, route, and test touching a table schema or helper symbol |
-| **Live Markdown docs** | `DOC_SECTION`, `DOCUMENTS` (`ProvenanceType.DOC_LINK`) | Which guides, tutorials, and reference sections need updating after a refactor |
+| **Native Rust core** | `STRUCT`, `ENUM`, `TRAIT`, `FUNCTION`, `METHOD`, `VARIABLE`, `FFI_BINDS` | Crate-DAG-scoped callees, `impl` hierarchies (`Self::method` / `Type::method`), `const`/`static` items, and `pub use` re-exports feeding Python bindings |
+| **PyO3 FFI boundary** | `FFI_BINDS` (`ProvenanceType.FFI_BRIDGE`) | Exact cross-language hops bridging native Rust code to Python call sites (traversed bidirectionally during path tracing) |
+| **Python & `pg.Table` models** | `PG_TABLE`, `CLASS`, `FUNCTION`, `METHOD`, `VARIABLE`, `QUERIES_TABLE`, `REFERENCES` | Services, routes, class-body attributes, module constants, `import pgdorm as pg` aliases, star re-exports, and `tools/` scripts touching a schema or symbol |
+| **Live Markdown docs** | `DOC_SECTION`, `DOCUMENTS` (`ProvenanceType.DOC_LINK`) | Explicit code bindings (`dorm:code`, qualified references) and unambiguous exported API mentions pointing to guides and reference sections |
 
 Every edge carries its **source-side `file_path`** in `cg.symbol_edge`, so replacing or deleting a single file cleanly swaps its outgoing edges without rewriting the rest of the graph.
+
+Cross-language resolution stays strictly scoped so unrelated packages never collide:
+
+- **Rust crate-DAG scoping**: Callee lookup resolves in order — same file → explicit `use` imports → same crate → declared workspace `Cargo.toml` dependencies — never via an unscoped global fallback.
+- **Python facade & root linking**: Deep `__init__.py` re-export chains, `import X as Y` aliases (such as `import pgdorm as pg`), star re-exports honoring `__all__`, same-file forward calls, and `tools/` roots all resolve to their canonical definitions.
+- **Tiered doc-link precision**: Explicit bindings and qualified symbols link directly; bare inline backtick words attach only to unique exported public symbols, avoiding false matches on internal helpers.
 
 ---
 
@@ -47,11 +53,15 @@ When multiple feature branches or parallel AI agent worktrees operate on the sam
 
 `pgdorm[codegraph]` solves this with **Copy-on-Write workspace overlays**:
 
-- **`workspace="main"`** holds the base graph (full incremental sync keyed by `file_path` and `content_hash`).
+- **`workspace="main"`** holds the base graph (full incremental sync keyed by `file_path`, `(size_bytes, mtime_ns)`, and `content_hash`).
 - **Any secondary workspace** (such as `workspace="feature-branch"`) stores **only the delta**:
   - modified or added files (`is_tombstone = False`), and
   - deleted files (`is_tombstone = True`).
+  - Files reverted to match `main` automatically prune their overlay row, and syncing a secondary workspace never overwrites `main`'s recorded `cg.code_repo.root_path`.
 - **Untouched files are never copied.** Queries resolve the effective view dynamically by combining workspace overrides with non-overridden `main` rows and excluding tombstones.
+- **Zero-flag auto-detection & cold-overlay fallback:** Commands automatically detect `.jj/repo` workspaces and `.git` worktrees (`main` for base/standalone checkouts, directory name for secondary checkouts, or `PGDORM_CODEGRAPH_WORKSPACE` override). Fresh secondary workspaces read seamlessly against `main` before their first `sync` (`status` reports `uninitialized overlay; reading base 'main'`).
+- **Sub-second incremental `sync`:** Stat metadata skips unchanged files without reading or hashing; dirty files are linked against seeded base symbols so a one-file overlay update completes in a fraction of a second.
+- **1-RTT cleanup (`drop-workspace`):** `pgdorm-codegraph drop-workspace <workspace>` deletes a secondary workspace overlay via `ON DELETE CASCADE` without touching `main`.
 
 ---
 
@@ -70,9 +80,12 @@ pgdorm-codegraph init
 pgdorm-codegraph sync
 
 # Inspect graph counts and trace impact across Rust, Python, tables, and docs
+# (on fresh .jj/.git worktrees, reads fall back to `main` automatically before first sync)
 pgdorm-codegraph status
 pgdorm-codegraph impact Guest
-pgdorm-codegraph affected python/myapp/service.py
+pgdorm-codegraph affected python/myapp/service.py:10-42
+pgdorm-codegraph affected --diff
+pgdorm-codegraph trace rank_guests compute_score
 
 # Start the stdio JSON-RPC MCP server for coding agents
 pgdorm-codegraph serve --mcp
@@ -80,19 +93,29 @@ pgdorm-codegraph serve --mcp
 
 For full subcommand flags and environment details, see the [CLI Reference](../reference/cli.md#pgdorm-codegraph).
 
-### The 7 MCP tools
+### Agent-focused impact & tracing workflows
 
-`pgdorm-codegraph serve --mcp` exposes seven focused, pagination-aware tools over stdio JSON-RPC. Each tool accepts an optional `workspace` argument (default `"main"`) and returns token-lean output capped at line boundaries:
+`pgdorm[codegraph]` formats every response for direct editing and minimal token overhead:
+
+- **Hunk and line-range blast radius (`affected <file:start-end>` & `--diff`)**: Pass `file.py`, `file.py:42`, `file.py:10-20`, `file.py:10-20,55-60`, or `--diff [--rev REV]` (auto-detecting `.jj` and `.git` zero-context diff hunks). Spans resolve to the **innermost-enclosing** symbol (pure deletions match only symbols strictly straddling the anchor line), so editing one method does not fan out through its entire enclosing class.
+- **Mega-hub dampening & summary-first output**: Transitive impact stops expanding through high-fan-in hubs (threshold `40`) at depth `>= 1` unless the hub itself is the sole queried symbol, listing damped hubs explicitly. Output opens with exact counts (`crates=... ffi=... unit=... integration=... docs=... py=...`), then orders `Rust Crates → FFI Hops → Unit Tests → Integration Tests → Affected Docs → Python Files` with direct depth-1 tests ranked first and per-section caps (`+N more`) so critical crates and tests are never truncated.
+- **Shortest cross-layer path (`trace` & `pgdorm_cg_trace`)**: Runs a single cycle-safe recursive CTE across the effective overlay graph (traversing `FFI_BINDS` bidirectionally and excluding test files unless `--include-tests` is passed) to trace the shortest path linking any two Rust, PyO3 FFI, Python, or Markdown symbols.
+- **Grouped callsites & surface-aware hints**: `callers` and `callees` deduplicate by `(file_path, symbol_key, edge_kind)` with grouped call-site line lists (`@L12,L18,...`). `callees` prints each target's definition span separately from caller call-site lines, module-level callers display as `<module>`, `explore` prioritizes exact filename/symbol matches in source code with compact 35-line snippets (`node` shows up to 120), and follow-up hints match the active surface (`pgdorm-codegraph` in CLI, `pgdorm_cg_*` in MCP).
+
+### The 8 MCP tools
+
+`pgdorm-codegraph serve --mcp` exposes eight focused, pagination-aware tools over stdio JSON-RPC. Each tool accepts an optional `workspace` argument (default `"main"`) and returns token-lean output capped at line boundaries:
 
 | MCP Tool | Purpose |
 | :--- | :--- |
-| `pgdorm_cg_explore` | Ranked area overview with key symbols, compact snippets, and local neighborhood (source code prioritized over tests and docs). |
-| `pgdorm_cg_node` | Structural member outline for containers (`CLASS`, `STRUCT`, `ENUM`, `TRAIT`, `MODULE`, `PG_TABLE`) or line-numbered source snippet plus direct callers and callees. |
+| `pgdorm_cg_explore` | Ranked area overview with exact-match boosts, compact 35-line snippets, and local neighborhood (source code prioritized over tests and docs). |
+| `pgdorm_cg_node` | Structural member outline for containers (`CLASS`, `STRUCT`, `ENUM`, `TRAIT`, `MODULE`, `PG_TABLE`) or line-numbered source snippet (up to 120 lines) plus grouped direct callers and callees. |
 | `pgdorm_cg_search` | Paginated symbol search across Rust, Python, `pg.Table`, and `DOC_SECTION` nodes. |
-| `pgdorm_cg_callers` | Paginated incoming callers and cross-layer references for a symbol. |
-| `pgdorm_cg_callees` | Paginated outgoing calls, table queries, and bindings for a symbol. |
-| `pgdorm_cg_impact` | Recursive blast-radius trace across `CALLS`, `REFERENCES`, `INSTANTIATES`, `EXTENDS`, `IMPLEMENTS`, `FFI_BINDS`, `QUERIES_TABLE`, and `DOCUMENTS`, grouped by Rust files, FFI hops, Python source, tests, and doc sections. |
-| `pgdorm_cg_affected` | Maps a list of changed file paths directly to impacted Rust crates, FFI hops, unit and integration tests, and affected Markdown doc sections. |
+| `pgdorm_cg_callers` | Paginated incoming callers and cross-layer references, deduplicated with grouped call-site lines. |
+| `pgdorm_cg_callees` | Paginated outgoing calls, table queries, and bindings with target definition spans separated from caller call-site lines. |
+| `pgdorm_cg_impact` | Summary-first recursive blast-radius trace with mega-hub dampening across `CALLS`, `REFERENCES`, `INSTANTIATES`, `EXTENDS`, `IMPLEMENTS`, `FFI_BINDS`, `QUERIES_TABLE`, and `DOCUMENTS`, ordered by Rust crates, FFI hops, tests, docs, and Python files. |
+| `pgdorm_cg_affected` | Maps changed file paths or `file:start-end` span specs (with innermost-enclosing scoping) to impacted Rust crates, FFI hops, depth-ranked unit and integration tests, and affected Markdown doc sections. |
+| `pgdorm_cg_trace` | Finds the shortest cycle-safe cross-layer path between `source` and `target` across Rust, PyO3 FFI (`FFI_BINDS` bidirectional), Python, and docs. |
 
 ---
 
