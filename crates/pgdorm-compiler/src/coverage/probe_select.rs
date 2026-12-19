@@ -7,7 +7,7 @@ use crate::ast::{
     JoinCondition, JoinKind, JoinOrigin, SelectItem, SelectStmt,
 };
 use crate::compose::{
-    write_query_ast, CteDef, CteMaterialized, QueryAst, SearchOrder, SetOpKind, SetOpStmt, WithStmt,
+    write_cte_def, write_query_ast, CteDef, QueryAst, SetOpKind, SetOpStmt, WithStmt,
 };
 use crate::coverage::extract::{
     expr_contains_aggregate_in_schema, expr_contains_window, extract_agg_inner_branches,
@@ -19,7 +19,8 @@ use crate::coverage::nullability::{is_cte_relation, NullabilityEnv};
 use crate::coverage::types::{SchemaNullability, SqlBranchKind};
 use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::{
-    write_from_source, write_group_by_clause, write_join_clause, write_unnest_table,
+    write_from_source, write_group_by_clause, write_join_clause, write_join_condition_only,
+    write_limit_offset, write_unnest_table,
 };
 use crate::writer::SqlWriter;
 use pgdorm_ir::{PgType, Value};
@@ -1125,6 +1126,55 @@ fn collect_select_items_probes(
 
 type DeferredSubqueries = Vec<(usize, Vec<(SelectStmt, Option<usize>)>)>;
 
+fn probe_bool_has_window(pb: &ProbeBool) -> bool {
+    match pb {
+        ProbeBool::IsTrue(e)
+        | ProbeBool::IsFalse(e)
+        | ProbeBool::IsNotTrue(e)
+        | ProbeBool::IsNotFalse(e)
+        | ProbeBool::IsNull(e)
+        | ProbeBool::IsNotNull(e) => expr_contains_window(e),
+        ProbeBool::EqIsTrue(a, b) | ProbeBool::EqIsNotTrue(a, b) => {
+            expr_contains_window(a) || expr_contains_window(b)
+        }
+        ProbeBool::And(parts) | ProbeBool::Or(parts) => parts.iter().any(probe_bool_has_window),
+        ProbeBool::Not(inner) => probe_bool_has_window(inner),
+        ProbeBool::Guarded { guards, check } => {
+            guards.iter().any(probe_bool_has_window) || probe_bool_has_window(check)
+        }
+        _ => false,
+    }
+}
+
+fn can_fuse_into_grouped(
+    having: Option<&Expr>,
+    has_s4: bool,
+    bucket: &StageProbes,
+    lats: &[CorrelatedLateral],
+) -> bool {
+    having.is_some()
+        && has_s4
+        && !bucket.probes.is_empty()
+        && bucket.gates.is_empty()
+        && bucket.subqueries.is_empty()
+        && lats.is_empty()
+        && !bucket
+            .probes
+            .iter()
+            .any(|(_, pb)| probe_bool_has_window(pb))
+}
+
+fn fuse_having_probes(
+    dst: &mut Vec<(usize, ProbeBool)>,
+    src: Vec<(usize, ProbeBool)>,
+    having: &Expr,
+) {
+    let guard = [ProbeBool::IsTrue(having.clone())];
+    for (idx, pb) in src {
+        dst.push((idx, ProbeBool::guarded(&guard, pb)));
+    }
+}
+
 fn push_select_stages(
     stmt: &SelectStmt,
     qualify: bool,
@@ -1135,7 +1185,7 @@ fn push_select_stages(
 ) {
     let (wrap_base, wrapped_joins) = wraps;
     let (env, post_env) = envs;
-    let [flat, s4, s5, s6] = stages;
+    let [flat, mut s4, mut s5, mut s6] = stages;
     let (schema, catalog, plan) = ctx;
     let mut deferred: DeferredSubqueries = Vec::new();
     let mut push = |stage: ProbeStage,
@@ -1165,7 +1215,41 @@ fn push_select_stages(
     }
     let ungrouped_agg = stmt.group_by.is_empty() && select_has_grouping(stmt, schema);
     let s4_lats = compile_correlated_laterals(s4.correlated, post_env, schema, catalog, plan);
-    if !s4.probes.is_empty() || !s4.gates.is_empty() || !s4_lats.is_empty() {
+    let s5_lats = compile_correlated_laterals(
+        std::mem::take(&mut s5.correlated),
+        post_env,
+        schema,
+        catalog,
+        plan,
+    );
+    let s6_lats = compile_correlated_laterals(
+        std::mem::take(&mut s6.correlated),
+        post_env,
+        schema,
+        catalog,
+        plan,
+    );
+    let has_s4 = !s4.probes.is_empty() || !s4.gates.is_empty() || !s4_lats.is_empty();
+    let has_distinct_on = stmt
+        .items
+        .iter()
+        .any(|it| matches!(it, SelectItem::Distinct(on) if !on.is_empty()));
+    let s6_unbounded = !has_distinct_on && stmt.limit.is_none() && stmt.offset.is_none();
+    if can_fuse_into_grouped(stmt.having.as_ref(), has_s4, &s5, &s5_lats) {
+        if let Some(having) = &stmt.having {
+            fuse_having_probes(&mut s4.probes, std::mem::take(&mut s5.probes), having);
+        }
+    }
+    let s5_still_present = !s5.probes.is_empty() || !s5.gates.is_empty() || !s5_lats.is_empty();
+    if !s5_still_present
+        && s6_unbounded
+        && can_fuse_into_grouped(stmt.having.as_ref(), has_s4, &s6, &s6_lats)
+    {
+        if let Some(having) = &stmt.having {
+            fuse_having_probes(&mut s4.probes, std::mem::take(&mut s6.probes), having);
+        }
+    }
+    if has_s4 {
         let stage = ProbeStage::GroupedSelect {
             stmt: stmt.clone(),
             probes: s4.probes,
@@ -1175,7 +1259,6 @@ fn push_select_stages(
         };
         push(stage, s4.gates, s4.subqueries, plan);
     }
-    let s5_lats = compile_correlated_laterals(s5.correlated, post_env, schema, catalog, plan);
     if !s5.probes.is_empty() || !s5.gates.is_empty() || !s5_lats.is_empty() {
         let stage = ProbeStage::WindowQualify {
             stmt: stmt.clone(),
@@ -1186,7 +1269,6 @@ fn push_select_stages(
         };
         push(stage, s5.gates, s5.subqueries, plan);
     }
-    let s6_lats = compile_correlated_laterals(s6.correlated, post_env, schema, catalog, plan);
     if !s6.probes.is_empty() || !s6.gates.is_empty() || !s6_lats.is_empty() {
         let stage = ProbeStage::BoundedProj {
             stmt: stmt.clone(),
@@ -2210,46 +2292,7 @@ fn write_stage_gates_only(
 }
 
 fn write_user_cte(w: &mut SqlWriter, cte: &CteDef) {
-    w.push_str(&quote_ident(&cte.name));
-    if !cte.columns.is_empty() {
-        w.push_str(" (");
-        w.write_idents(&cte.columns);
-        w.push_str(")");
-    }
-    w.push_str(" AS ");
-    match cte.materialized {
-        Some(CteMaterialized::Materialized) => w.push_str("MATERIALIZED "),
-        Some(CteMaterialized::NotMaterialized) => w.push_str("NOT MATERIALIZED "),
-        None => {}
-    }
-    w.with_indented_parens(|w| {
-        write_query_ast(w, &strip_locks_in_ast(&cte.base));
-        if let Some((union_all, step)) = &cte.recursive_step {
-            w.push_str(if *union_all {
-                "\nUNION ALL\n"
-            } else {
-                "\nUNION\n"
-            });
-            write_query_ast(w, &strip_locks_in_ast(step));
-        }
-    });
-    if let Some(search) = &cte.search {
-        w.push_str(match search.order {
-            SearchOrder::Depth => "\nSEARCH DEPTH FIRST BY ",
-            SearchOrder::Breadth => "\nSEARCH BREADTH FIRST BY ",
-        });
-        w.write_idents(&search.by_columns);
-        w.push_str(" SET ");
-        w.push_str(&quote_ident(&search.set_column));
-    }
-    if let Some(cycle) = &cte.cycle {
-        w.push_str("\nCYCLE ");
-        w.write_idents(&cycle.columns);
-        w.push_str(" SET ");
-        w.push_str(&quote_ident(&cycle.set_column));
-        w.push_str(" USING ");
-        w.push_str(&quote_ident(&cycle.using_column));
-    }
+    write_cte_def(w, cte, Some(&strip_locks_in_ast));
 }
 
 fn write_stage_body(
@@ -2709,49 +2752,6 @@ fn write_wrapped_join_clause(w: &mut SqlWriter, j: &JoinClause, idx: usize) {
     write_join_condition_only(w, j);
 }
 
-fn write_join_condition_only(w: &mut SqlWriter, j: &JoinClause) {
-    match &j.condition {
-        JoinCondition::Using(cols) => {
-            w.push_str(" USING (");
-            w.write_idents(cols);
-            w.push_str(")");
-        }
-        JoinCondition::On(pairs) => {
-            w.push_str(" ON ");
-            w.write_sep(pairs, " AND ", |w, (lt, lc, rt, rc)| {
-                w.push_str(&quote_ident(lt));
-                w.push_str(".");
-                w.push_str(&quote_ident(lc));
-                w.push_str(" = ");
-                w.push_str(&quote_ident(rt));
-                w.push_str(".");
-                w.push_str(&quote_ident(rc));
-            });
-            if let Some(extra) = &j.extra_filter {
-                w.push_str(" AND ");
-                w.write_expr(extra, 2, true);
-            }
-        }
-        JoinCondition::OnExpr(expr) => {
-            w.push_str(" ON ");
-            let prec = if j.extra_filter.is_some() { 2 } else { 0 };
-            w.write_expr(expr, prec, true);
-            if let Some(extra) = &j.extra_filter {
-                w.push_str(" AND ");
-                w.write_expr(extra, 2, true);
-            }
-        }
-        JoinCondition::None => {
-            if let Some(extra) = &j.extra_filter {
-                w.push_str(" ON ");
-                w.write_expr(extra, 0, true);
-            } else if !matches!(j.kind, JoinKind::Cross) && j.lateral_subquery.is_some() {
-                w.push_str(" ON TRUE");
-            }
-        }
-    }
-}
-
 fn write_outer_col_agg(
     w: &mut SqlWriter,
     count: usize,
@@ -3033,16 +3033,5 @@ fn write_distinct_order_items(w: &mut SqlWriter, items: &[SelectItem], qualify: 
                 }
             }
         }
-    }
-}
-
-fn write_limit_offset(w: &mut SqlWriter, stmt: &SelectStmt) {
-    if let Some(lim) = stmt.limit {
-        w.push_str("\nLIMIT ");
-        w.push_param(pgdorm_ir::Value::Int8(lim), pgdorm_ir::PgType::Int8);
-    }
-    if let Some(off) = stmt.offset {
-        w.push_str("\nOFFSET ");
-        w.push_param(pgdorm_ir::Value::Int8(off), pgdorm_ir::PgType::Int8);
     }
 }

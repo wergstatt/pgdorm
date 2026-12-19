@@ -30,21 +30,34 @@ pub struct CompiledQuery {
 }
 
 impl CompiledQuery {
-    /// Wrap compiler-generated DDL SQL (e.g. temp table creation / index / analyze) for pipeline execution.
-    pub fn from_ddl_sql(sql: String, temp_init_key: Option<String>) -> Self {
+    /// Construct a `CompiledQuery` with default metadata flags.
+    pub(crate) fn new(
+        sql: String,
+        shape_hash: u64,
+        param_types: Vec<PgType>,
+        params: Vec<Value>,
+        is_safe_to_cache_prepared: bool,
+    ) -> Self {
         Self {
             sql,
-            shape_hash: 0,
-            param_types: Vec::new(),
-            params: Vec::new(),
+            shape_hash,
+            param_types,
+            params,
             param_slots: Vec::new(),
-            is_safe_to_cache_prepared: false,
+            is_safe_to_cache_prepared,
             requires_pg19: false,
-            temp_init_key,
+            temp_init_key: None,
             op_tag: None,
             result_formats: Vec::new(),
             statement_timeout_ms: None,
         }
+    }
+
+    /// Wrap compiler-generated DDL SQL (e.g. temp table creation / index / analyze) for pipeline execution.
+    pub fn from_ddl_sql(sql: String, temp_init_key: Option<String>) -> Self {
+        let mut q = Self::new(sql, 0, Vec::new(), Vec::new(), false);
+        q.temp_init_key = temp_init_key;
+        q
     }
 }
 
@@ -64,6 +77,8 @@ pub(crate) struct SqlWriter {
     pub(crate) cte_names: Vec<String>,
     pub(crate) group_by_cache: Vec<(Expr, Option<String>)>,
     pub(crate) inline_literals: bool,
+    pub(crate) strict_ddl: bool,
+    pub(crate) ddl_expr_root: bool,
     pub(crate) inline_error: Option<IrError>,
 }
 
@@ -85,6 +100,8 @@ impl SqlWriter {
             cte_names: Vec::new(),
             group_by_cache: Vec::new(),
             inline_literals: false,
+            strict_ddl: false,
+            ddl_expr_root: false,
             inline_error: None,
         }
     }
@@ -92,6 +109,13 @@ impl SqlWriter {
     pub(crate) fn new_inline_literals() -> Self {
         let mut w = Self::new(None);
         w.inline_literals = true;
+        w
+    }
+
+    pub(crate) fn new_ddl_expr(strict_ddl: bool) -> Self {
+        let mut w = Self::new_inline_literals();
+        w.strict_ddl = strict_ddl;
+        w.ddl_expr_root = true;
         w
     }
 
@@ -257,9 +281,11 @@ impl SqlWriter {
     ) {
         if self.inline_literals {
             if slot.is_some() {
-                self.record_inline_err(crate::ddl_expr::ddl_err(
-                    "parameter slots ($N) are not valid in RLS policy expressions",
-                ));
+                self.record_inline_err(crate::ddl_expr::ddl_err(if self.strict_ddl {
+                    "parameter slots ($N) are not valid in DDL expressions"
+                } else {
+                    "parameter slots ($N) are not valid in RLS policy expressions"
+                }));
                 return;
             }
             let res = match &value {
@@ -333,9 +359,11 @@ impl SqlWriter {
     pub(crate) fn push_bind(&mut self, value: Value, pg_type: PgType, slot: Option<String>) {
         if self.inline_literals {
             if slot.is_some() {
-                self.record_inline_err(crate::ddl_expr::ddl_err(
-                    "parameter slots ($N) are not valid in RLS policy expressions",
-                ));
+                self.record_inline_err(crate::ddl_expr::ddl_err(if self.strict_ddl {
+                    "parameter slots ($N) are not valid in DDL expressions"
+                } else {
+                    "parameter slots ($N) are not valid in RLS policy expressions"
+                }));
                 return;
             }
             if let Err(err) =
@@ -366,12 +394,27 @@ impl SqlWriter {
         self.push_str(")");
     }
 
-    pub(crate) fn write_returning(&mut self, returning: &[ReturningItem], qualify: bool) {
+    pub(crate) fn write_returning_sep<T>(
+        &mut self,
+        returning: &[T],
+        wrap_multiline: bool,
+        mut write_item: impl FnMut(&mut Self, &T),
+    ) {
         if returning.is_empty() {
             return;
         }
-        self.push_str("\nRETURNING ");
-        self.write_sep(returning, ", ", |w, item| match item {
+        let sep = if wrap_multiline && returning.len() > 3 {
+            self.push_str("\nRETURNING\n  ");
+            ",\n  "
+        } else {
+            self.push_str("\nRETURNING ");
+            ", "
+        };
+        self.write_sep(returning, sep, &mut write_item);
+    }
+
+    pub(crate) fn write_returning(&mut self, returning: &[ReturningItem], qualify: bool) {
+        self.write_returning_sep(returning, false, |w, item| match item {
             ReturningItem::Column(c) => w.sql.push_str(&quote_ident(c)),
             ReturningItem::Qualified(q, c) => {
                 w.sql.push_str(&quote_ident(q));
@@ -404,19 +447,17 @@ impl SqlWriter {
             self.sql.push_str(" */");
         }
         let shape_hash = compute_shape_hash(&self.sql, &self.param_types);
-        CompiledQuery {
-            sql: self.sql,
+        let mut q = CompiledQuery::new(
+            self.sql,
             shape_hash,
-            param_types: self.param_types,
-            params: self.params,
-            param_slots: self.param_slots,
-            is_safe_to_cache_prepared: self.cacheable,
-            requires_pg19: self.requires_pg19,
-            temp_init_key: None,
-            op_tag: self.tag,
-            result_formats: Vec::new(),
-            statement_timeout_ms: None,
-        }
+            self.param_types,
+            self.params,
+            self.cacheable,
+        );
+        q.param_slots = self.param_slots;
+        q.requires_pg19 = self.requires_pg19;
+        q.op_tag = self.tag;
+        q
     }
 }
 

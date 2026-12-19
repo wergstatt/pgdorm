@@ -179,45 +179,95 @@ pub(crate) fn format_check_clause(name: Option<&str>, expr_sql: &str, enforced: 
 
 pub use crate::ddl_ops::table::{format_create_index_sql, CreateIndexSqlSpec};
 
-fn push_fk_and_check_defs(
-    table: &TableDef,
-    default_schema: Option<&str>,
-    constraints: &mut Vec<String>,
-) {
-    for ex in &table.excludes {
+pub(crate) struct TableConstraintsSpec<'a> {
+    pub table: &'a str,
+    pub default_schema: Option<&'a str>,
+    pub pk_columns: &'a [&'a str],
+    pub uniques: Vec<(String, &'a [String], bool)>,
+    pub temporals: Vec<(String, &'a [String], &'a str, bool)>,
+    pub excludes: &'a [pgdorm_ir::ExcludeConstraintDef],
+    pub fks: Vec<FkClauseSpec<'a>>,
+    pub checks: Vec<(String, &'a str, bool)>,
+}
+
+pub(crate) fn format_table_constraints(spec: &TableConstraintsSpec<'_>) -> Vec<String> {
+    let mut constraints = Vec::new();
+    if !spec.pk_columns.is_empty() && !spec.temporals.iter().any(|(_, _, _, is_pk)| *is_pk) {
+        let pk_name = auto_pk_ident(spec.table, spec.pk_columns);
+        constraints.push(format!(
+            "CONSTRAINT {} PRIMARY KEY ({})",
+            quote_ident(&pk_name),
+            format_ident_list(spec.pk_columns)
+        ));
+    }
+    for (name, cols, nnd) in &spec.uniques {
+        constraints.push(format_unique_clause(Some(name), cols, *nnd));
+    }
+    for (name, cols, range_col, is_pk) in &spec.temporals {
+        constraints.push(format_temporal_clause(Some(name), cols, range_col, *is_pk));
+    }
+    for ex in spec.excludes {
         constraints.push(format_exclude_clause(ex));
     }
-    for fk in &table.foreign_keys {
-        let cols_ref: Vec<&str> = fk.columns.iter().map(String::as_str).collect();
-        let rcols_ref: Vec<&str> = fk.ref_columns.iter().map(String::as_str).collect();
-        let fk_name = fk.name.as_deref().map_or_else(
-            || auto_fk_ident(&table.name, &cols_ref, &fk.ref_table, &rcols_ref),
-            str::to_owned,
-        );
-        constraints.push(format_fk_clause(&FkClauseSpec {
-            name: Some(&fk_name),
-            cols: &fk.columns,
-            ref_schema: fk.ref_schema.as_deref().or(default_schema),
-            ref_table: &fk.ref_table,
-            ref_cols: &fk.ref_columns,
-            on_delete: fk.on_delete.as_ref(),
+    for fk in &spec.fks {
+        let fk_spec = FkClauseSpec {
+            name: fk.name,
+            cols: fk.cols,
+            ref_schema: fk.ref_schema.or(spec.default_schema),
+            ref_table: fk.ref_table,
+            ref_cols: fk.ref_cols,
+            on_delete: fk.on_delete,
             deferrable: fk.deferrable,
             initially_deferred: fk.initially_deferred,
             enforced: fk.enforced,
             period: fk.period,
-        }));
+        };
+        constraints.push(format_fk_clause(&fk_spec));
     }
-    for chk in &table.checks {
-        let chk_name = chk
-            .name
-            .as_deref()
-            .map_or_else(|| auto_ck_ident(&table.name, &chk.expr_sql), str::to_owned);
-        constraints.push(format_check_clause(
-            Some(&chk_name),
-            &chk.expr_sql,
-            chk.enforced,
-        ));
+    for (name, expr_sql, enforced) in &spec.checks {
+        constraints.push(format_check_clause(Some(name), expr_sql, *enforced));
     }
+    constraints
+}
+
+pub(crate) fn format_partition_clause(partition_by: Option<&pgdorm_ir::PartitionSpec>) -> String {
+    partition_by.map_or_else(String::new, |p| {
+        format!(
+            " PARTITION BY {} ({})",
+            p.strategy.as_sql(),
+            format_ident_list(&p.columns)
+        )
+    })
+}
+
+fn collect_unique_defs(table: &TableDef, pk_cols: &[&str]) -> Vec<(String, Vec<String>, bool)> {
+    let mut uniques = Vec::new();
+    for col in &table.columns {
+        if col.unique
+            && !(pk_cols.len() == 1 && pk_cols[0] == col.name)
+            && !table
+                .unique_constraints
+                .iter()
+                .any(|u| u.columns.len() == 1 && u.columns[0] == col.name)
+        {
+            uniques.push((
+                auto_uq_ident(&table.name, &[&col.name]),
+                vec![col.name.clone()],
+                col.nulls_not_distinct,
+            ));
+        }
+    }
+    for uq in &table.unique_constraints {
+        if !uq.columns.is_empty() {
+            let cols_ref: Vec<&str> = uq.columns.iter().map(String::as_str).collect();
+            let uq_name = uq
+                .name
+                .as_deref()
+                .map_or_else(|| auto_uq_ident(&table.name, &cols_ref), str::to_owned);
+            uniques.push((uq_name, uq.columns.clone(), uq.nulls_not_distinct));
+        }
+    }
+    uniques
 }
 
 fn collect_table_defs(
@@ -241,63 +291,78 @@ fn collect_table_defs(
             })
         })
         .collect();
-    let mut constraints: Vec<String> = Vec::new();
-    if !pk_cols.is_empty()
-        && !table
-            .temporal_constraints
-            .iter()
-            .any(|tc| tc.is_primary_key)
-    {
-        let pk_name = auto_pk_ident(&table.name, &pk_cols);
-        constraints.push(format!(
-            "CONSTRAINT {} PRIMARY KEY ({})",
-            quote_ident(&pk_name),
-            format_ident_list(&pk_cols)
-        ));
-    }
-    for col in &table.columns {
-        if col.unique
-            && !(pk_cols.len() == 1 && pk_cols[0] == col.name)
-            && !table
-                .unique_constraints
-                .iter()
-                .any(|u| u.columns.len() == 1 && u.columns[0] == col.name)
-        {
-            constraints.push(format_unique_clause(
-                Some(&auto_uq_ident(&table.name, &[&col.name])),
-                std::slice::from_ref(&col.name),
-                col.nulls_not_distinct,
-            ));
-        }
-    }
-    for uq in &table.unique_constraints {
-        if !uq.columns.is_empty() {
-            let cols_ref: Vec<&str> = uq.columns.iter().map(String::as_str).collect();
-            let uq_name = uq
+    let owned_uniques = collect_unique_defs(table, &pk_cols);
+    let uniques = owned_uniques
+        .iter()
+        .map(|(n, c, nnd)| (n.clone(), c.as_slice(), *nnd))
+        .collect();
+    let temporals = table
+        .temporal_constraints
+        .iter()
+        .map(|tc| {
+            let cols_ref: Vec<&str> = tc.columns.iter().map(String::as_str).collect();
+            let tc_name = tc.name.as_deref().map_or_else(
+                || auto_temporal_ident(&table.name, &cols_ref, &tc.range_column, tc.is_primary_key),
+                str::to_owned,
+            );
+            (
+                tc_name,
+                tc.columns.as_slice(),
+                tc.range_column.as_str(),
+                tc.is_primary_key,
+            )
+        })
+        .collect();
+    let fk_names: Vec<String> = table
+        .foreign_keys
+        .iter()
+        .map(|fk| {
+            let cols_ref: Vec<&str> = fk.columns.iter().map(String::as_str).collect();
+            let rcols_ref: Vec<&str> = fk.ref_columns.iter().map(String::as_str).collect();
+            fk.name.as_deref().map_or_else(
+                || auto_fk_ident(&table.name, &cols_ref, &fk.ref_table, &rcols_ref),
+                str::to_owned,
+            )
+        })
+        .collect();
+    let fks = table
+        .foreign_keys
+        .iter()
+        .zip(&fk_names)
+        .map(|(fk, name)| FkClauseSpec {
+            name: Some(name.as_str()),
+            cols: &fk.columns,
+            ref_schema: fk.ref_schema.as_deref(),
+            ref_table: &fk.ref_table,
+            ref_cols: &fk.ref_columns,
+            on_delete: fk.on_delete.as_ref(),
+            deferrable: fk.deferrable,
+            initially_deferred: fk.initially_deferred,
+            enforced: fk.enforced,
+            period: fk.period,
+        })
+        .collect();
+    let checks = table
+        .checks
+        .iter()
+        .map(|chk| {
+            let chk_name = chk
                 .name
                 .as_deref()
-                .map_or_else(|| auto_uq_ident(&table.name, &cols_ref), str::to_owned);
-            constraints.push(format_unique_clause(
-                Some(&uq_name),
-                &uq.columns,
-                uq.nulls_not_distinct,
-            ));
-        }
-    }
-    for tc in &table.temporal_constraints {
-        let cols_ref: Vec<&str> = tc.columns.iter().map(String::as_str).collect();
-        let tc_name = tc.name.as_deref().map_or_else(
-            || auto_temporal_ident(&table.name, &cols_ref, &tc.range_column, tc.is_primary_key),
-            str::to_owned,
-        );
-        constraints.push(format_temporal_clause(
-            Some(&tc_name),
-            &tc.columns,
-            &tc.range_column,
-            tc.is_primary_key,
-        ));
-    }
-    push_fk_and_check_defs(table, default_schema, &mut constraints);
+                .map_or_else(|| auto_ck_ident(&table.name, &chk.expr_sql), str::to_owned);
+            (chk_name, chk.expr_sql.as_str(), chk.enforced)
+        })
+        .collect();
+    let constraints = format_table_constraints(&TableConstraintsSpec {
+        table: &table.name,
+        default_schema,
+        pk_columns: &pk_cols,
+        uniques,
+        temporals,
+        excludes: &table.excludes,
+        fks,
+        checks,
+    });
     (cols, constraints)
 }
 
@@ -320,14 +385,7 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
     let partition_clause = if table.external_partition {
         String::new()
     } else {
-        match &table.partition_by {
-            Some(p) => format!(
-                " PARTITION BY {} ({})",
-                p.strategy.as_sql(),
-                format_ident_list(&p.columns)
-            ),
-            None => String::new(),
-        }
+        format_partition_clause(table.partition_by.as_ref())
     };
 
     let create_sql = match table.temp_mode {

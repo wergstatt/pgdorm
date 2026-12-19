@@ -76,58 +76,121 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
     w.finish()
 }
 
-fn write_insert_many_values(w: &mut SqlWriter, stmt: &InsertManyStmt) {
-    let row_count = stmt.column_arrays.first().map_or(0, Vec::len);
-    w.push_str("\nVALUES ");
+#[derive(Clone, Copy)]
+pub(crate) struct ColumnarSource<'a> {
+    pub columns: &'a [String],
+    pub column_types: &'a [PgType],
+    pub column_arrays: &'a [Vec<Value>],
+    pub column_defaults: &'a [Option<(Vec<bool>, Option<String>)>],
+}
+
+impl ColumnarSource<'_> {
+    pub(crate) fn needs_values(&self) -> bool {
+        self.column_types
+            .iter()
+            .any(|t| matches!(t, PgType::Array(_)))
+            || self
+                .column_defaults
+                .iter()
+                .any(|d| matches!(d, Some((_, None))))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ColumnarMode {
+    Insert,
+    MergeSource,
+    ProbeCte,
+}
+
+fn write_values_rows(w: &mut SqlWriter, src: ColumnarSource<'_>, mode: ColumnarMode) {
+    let row_count = src.column_arrays.first().map_or(0, Vec::len);
     for row_idx in 0..row_count {
         if row_idx > 0 {
             w.push_str(", ");
         }
         w.push_str("(");
-        for (col_idx, (ty, arr)) in stmt
+        for (col_idx, (ty, arr)) in src
             .column_types
             .iter()
-            .zip(stmt.column_arrays.iter())
+            .zip(src.column_arrays.iter())
             .enumerate()
         {
             if col_idx > 0 {
                 w.push_str(", ");
             }
-            let is_omitted = stmt
-                .column_defaults
-                .get(col_idx)
-                .and_then(|d| d.as_ref())
-                .is_some_and(|(provided, _)| !provided[row_idx]);
-            if is_omitted {
-                w.push_str("DEFAULT");
-            } else {
-                w.push_param(arr[row_idx].clone(), ty.clone());
+            if let Some(Some((provided, def_sql))) = src.column_defaults.get(col_idx) {
+                if !provided[row_idx] {
+                    if mode == ColumnarMode::ProbeCte {
+                        match def_sql {
+                            Some(sql) => {
+                                w.push_str("(");
+                                w.push_str(sql);
+                                w.push_str(")::");
+                                w.push_str(&ty.sql_name());
+                            }
+                            None => {
+                                w.push_str("NULL::");
+                                w.push_str(&ty.sql_name());
+                            }
+                        }
+                    } else if mode == ColumnarMode::MergeSource {
+                        match def_sql {
+                            Some(sql) => {
+                                w.push_str("(");
+                                w.push_str(sql);
+                                w.push_str(")::");
+                                w.push_str(&ty.sql_name());
+                            }
+                            None => w.push_str("DEFAULT"),
+                        }
+                    } else {
+                        w.push_str("DEFAULT");
+                    }
+                    continue;
+                }
             }
+            w.push_param(arr[row_idx].clone(), ty.clone());
         }
         w.push_str(")");
     }
-    w.mark_uncacheable();
 }
 
-fn write_insert_many_unnest(w: &mut SqlWriter, stmt: &InsertManyStmt) {
-    let col_count = stmt.column_types.len();
-    w.push_str("\nSELECT ");
-    for i in 0..col_count {
-        if i > 0 {
-            w.push_str(", ");
+pub(crate) fn write_columnar_values(
+    w: &mut SqlWriter,
+    src: ColumnarSource<'_>,
+    mode: ColumnarMode,
+) {
+    match mode {
+        ColumnarMode::Insert => {
+            w.push_str("\nVALUES ");
+            write_values_rows(w, src, mode);
+            w.mark_uncacheable();
         }
-        if let Some(Some((_, Some(def_sql)))) = stmt.column_defaults.get(i) {
-            w.push_str(&format!("CASE WHEN u.p{i} THEN u.c{i} ELSE {def_sql} END"));
-        } else {
-            w.push_str(&format!("u.c{i}"));
+        ColumnarMode::MergeSource => {
+            w.push_str("(\n  SELECT * FROM (VALUES ");
+            write_values_rows(w, src, mode);
+            w.push_str(") AS u(");
+            w.write_idents(src.columns);
+            w.push_str(")\n)");
+            w.mark_uncacheable();
+        }
+        ColumnarMode::ProbeCte => {
+            w.push_str("SELECT _v.*, row_number() OVER () AS _cov_ord\nFROM (VALUES ");
+            write_values_rows(w, src, mode);
+            w.push_str(") AS _v(");
+            w.write_idents(src.columns);
+            w.push_str(")");
         }
     }
-    w.push_str("\nFROM unnest(");
+}
+
+fn write_unnest_binds(w: &mut SqlWriter, src: ColumnarSource<'_>) {
     let mut unnest_arg_count = 0usize;
-    for (i, (ty, arr)) in stmt
+    for (i, (ty, arr)) in src
         .column_types
         .iter()
-        .zip(stmt.column_arrays.iter())
+        .zip(src.column_arrays.iter())
         .enumerate()
     {
         if unnest_arg_count > 0 {
@@ -136,7 +199,7 @@ fn write_insert_many_unnest(w: &mut SqlWriter, stmt: &InsertManyStmt) {
         w.push_array_bind(Value::Array(ty.clone(), arr.clone()), ty, None);
         unnest_arg_count += 1;
 
-        if let Some(Some((provided, Some(_)))) = stmt.column_defaults.get(i) {
+        if let Some(Some((provided, Some(_)))) = src.column_defaults.get(i) {
             w.push_str(", ");
             let mask_vals: Vec<Value> = provided.iter().copied().map(Value::Bool).collect();
             w.push_param(
@@ -146,17 +209,87 @@ fn write_insert_many_unnest(w: &mut SqlWriter, stmt: &InsertManyStmt) {
             unnest_arg_count += 1;
         }
     }
-    w.push_str(") WITH ORDINALITY AS u(");
-    for i in 0..col_count {
+}
+
+pub(crate) fn write_columnar_unnest(
+    w: &mut SqlWriter,
+    src: ColumnarSource<'_>,
+    mode: ColumnarMode,
+) {
+    let has_default_masks = src
+        .column_defaults
+        .iter()
+        .any(|d| matches!(d, Some((_, Some(_)))));
+    let named_cols = matches!(mode, ColumnarMode::MergeSource | ColumnarMode::ProbeCte);
+    let (lead, nl, ord_col, order_tail) = match mode {
+        ColumnarMode::Insert => ("\n", "\n", "ord", "\nORDER BY u.ord"),
+        ColumnarMode::MergeSource => ("(\n  ", "\n  ", "ord", "\n  ORDER BY u.ord\n)"),
+        ColumnarMode::ProbeCte => ("", "\n", "_cov_ord", ""),
+    };
+    w.push_str(lead);
+    w.push_str("SELECT ");
+    let mut ibuf = itoa::Buffer::new();
+    for (i, col) in src.columns.iter().enumerate() {
         if i > 0 {
             w.push_str(", ");
         }
-        w.push_str(&format!("c{i}"));
-        if let Some(Some((_, Some(_)))) = stmt.column_defaults.get(i) {
-            w.push_str(&format!(", p{i}"));
+        if has_default_masks || !named_cols {
+            let idx_str = ibuf.format(i);
+            if let Some(Some((_, Some(def_sql)))) = src.column_defaults.get(i) {
+                w.push_str("CASE WHEN u.p");
+                w.push_str(idx_str);
+                w.push_str(" THEN u.c");
+                w.push_str(idx_str);
+                if named_cols {
+                    w.push_str(" ELSE (");
+                    w.push_str(def_sql);
+                    w.push_str(") END AS ");
+                    w.push_str(&quote_ident(col));
+                } else {
+                    w.push_str(" ELSE ");
+                    w.push_str(def_sql);
+                    w.push_str(" END");
+                }
+            } else {
+                w.push_str("u.c");
+                w.push_str(idx_str);
+                if named_cols {
+                    w.push_str(" AS ");
+                    w.push_str(&quote_ident(col));
+                }
+            }
+        } else {
+            w.push_str("u.");
+            w.push_str(&quote_ident(col));
         }
     }
-    w.push_str(", ord)\nORDER BY u.ord");
+    if mode == ColumnarMode::ProbeCte {
+        w.push_str(", u._cov_ord");
+    }
+    w.push_str(nl);
+    w.push_str("FROM unnest(");
+    write_unnest_binds(w, src);
+    w.push_str(") WITH ORDINALITY AS u(");
+    if has_default_masks || !named_cols {
+        for i in 0..src.columns.len() {
+            if i > 0 {
+                w.push_str(", ");
+            }
+            let idx_str = ibuf.format(i);
+            w.push_str("c");
+            w.push_str(idx_str);
+            if let Some(Some((_, Some(_)))) = src.column_defaults.get(i) {
+                w.push_str(", p");
+                w.push_str(idx_str);
+            }
+        }
+    } else {
+        w.write_idents(src.columns);
+    }
+    w.push_str(", ");
+    w.push_str(ord_col);
+    w.push_str(")");
+    w.push_str(order_tail);
 }
 
 pub(crate) fn write_insert_many(w: &mut SqlWriter, stmt: &InsertManyStmt) {
@@ -168,18 +301,16 @@ pub(crate) fn write_insert_many(w: &mut SqlWriter, stmt: &InsertManyStmt) {
 
     // PostgreSQL `unnest()` flattens multidimensional arrays and forbids jagged lengths, and
     // server-managed defaults without a SQL expression require literal `DEFAULT` in `VALUES`.
-    let needs_values = stmt
-        .column_types
-        .iter()
-        .any(|t| matches!(t, PgType::Array(_)))
-        || stmt
-            .column_defaults
-            .iter()
-            .any(|d| matches!(d, Some((_, None))));
-    if needs_values {
-        write_insert_many_values(w, stmt);
+    let src = ColumnarSource {
+        columns: &stmt.columns,
+        column_types: &stmt.column_types,
+        column_arrays: &stmt.column_arrays,
+        column_defaults: &stmt.column_defaults,
+    };
+    if src.needs_values() {
+        write_columnar_values(w, src, ColumnarMode::Insert);
     } else {
-        write_insert_many_unnest(w, stmt);
+        write_columnar_unnest(w, src, ColumnarMode::Insert);
     }
     if let Some(oc) = &stmt.on_conflict {
         write_on_conflict(w, oc);

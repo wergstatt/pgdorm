@@ -69,14 +69,6 @@ impl<'a> NullabilityEnv<'a> {
         Self::from_select_joins_with_ctes(stmt, stmt.joins.len(), schema, cte_names)
     }
 
-    pub fn from_select_joins(
-        stmt: &SelectStmt,
-        join_count: usize,
-        schema: &'a SchemaNullability,
-    ) -> Self {
-        Self::from_select_joins_with_ctes(stmt, join_count, schema, &[])
-    }
-
     pub fn from_select_joins_with_ctes(
         stmt: &SelectStmt,
         join_count: usize,

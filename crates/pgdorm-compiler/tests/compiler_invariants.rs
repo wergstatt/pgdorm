@@ -367,6 +367,7 @@ fn join_extra_filter_qualify_dedup_merge_array_and_with_merge_and_lateral() {
                     Value::Array(PgType::Text, vec![Value::Text("b".into())]),
                 ],
             ],
+            column_defaults: vec![],
         },
         on: vec![("id".into(), "id".into())],
         on_never: false,

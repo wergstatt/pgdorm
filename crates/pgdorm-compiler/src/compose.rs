@@ -104,6 +104,59 @@ pub fn compile_set_op(stmt: &SetOpStmt) -> CompiledQuery {
     w.finish()
 }
 
+pub(crate) fn write_cte_def(
+    w: &mut SqlWriter,
+    cte: &CteDef,
+    transform: Option<&dyn Fn(&QueryAst) -> QueryAst>,
+) {
+    w.push_str(&quote_ident(&cte.name));
+    if !cte.columns.is_empty() {
+        w.push_str(" (");
+        w.write_idents(&cte.columns);
+        w.push_str(")");
+    }
+    w.push_str(" AS ");
+    match cte.materialized {
+        Some(CteMaterialized::Materialized) => w.push_str("MATERIALIZED "),
+        Some(CteMaterialized::NotMaterialized) => w.push_str("NOT MATERIALIZED "),
+        None => {}
+    }
+    w.with_indented_parens(|w| {
+        match transform {
+            Some(f) => write_query_ast(w, &f(&cte.base)),
+            None => write_query_ast(w, &cte.base),
+        }
+        if let Some((union_all, step)) = &cte.recursive_step {
+            w.push_str(if *union_all {
+                "\nUNION ALL\n"
+            } else {
+                "\nUNION\n"
+            });
+            match transform {
+                Some(f) => write_query_ast(w, &f(step)),
+                None => write_query_ast(w, step),
+            }
+        }
+    });
+    if let Some(search) = &cte.search {
+        w.push_str(match search.order {
+            SearchOrder::Depth => "\nSEARCH DEPTH FIRST BY ",
+            SearchOrder::Breadth => "\nSEARCH BREADTH FIRST BY ",
+        });
+        w.write_idents(&search.by_columns);
+        w.push_str(" SET ");
+        w.push_str(&quote_ident(&search.set_column));
+    }
+    if let Some(cycle) = &cte.cycle {
+        w.push_str("\nCYCLE ");
+        w.write_idents(&cycle.columns);
+        w.push_str(" SET ");
+        w.push_str(&quote_ident(&cycle.set_column));
+        w.push_str(" USING ");
+        w.push_str(&quote_ident(&cycle.using_column));
+    }
+}
+
 pub(crate) fn write_with_ctes(w: &mut SqlWriter, stmt: &WithStmt) {
     let any_recursive = stmt.ctes.iter().any(|c| c.recursive);
     w.push_str(if any_recursive {
@@ -116,48 +169,7 @@ pub(crate) fn write_with_ctes(w: &mut SqlWriter, stmt: &WithStmt) {
     for cte in &stmt.ctes {
         w.cte_names.push(cte.name.clone());
     }
-    w.write_sep(&stmt.ctes, ",\n", |w, cte| {
-        w.push_str(&quote_ident(&cte.name));
-        if !cte.columns.is_empty() {
-            w.push_str(" (");
-            w.write_idents(&cte.columns);
-            w.push_str(")");
-        }
-        w.push_str(" AS ");
-        match cte.materialized {
-            Some(CteMaterialized::Materialized) => w.push_str("MATERIALIZED "),
-            Some(CteMaterialized::NotMaterialized) => w.push_str("NOT MATERIALIZED "),
-            None => {}
-        }
-        w.with_indented_parens(|w| {
-            write_query_ast(w, &cte.base);
-            if let Some((union_all, step)) = &cte.recursive_step {
-                w.push_str(if *union_all {
-                    "\nUNION ALL\n"
-                } else {
-                    "\nUNION\n"
-                });
-                write_query_ast(w, step);
-            }
-        });
-        if let Some(search) = &cte.search {
-            w.push_str(match search.order {
-                SearchOrder::Depth => "\nSEARCH DEPTH FIRST BY ",
-                SearchOrder::Breadth => "\nSEARCH BREADTH FIRST BY ",
-            });
-            w.write_idents(&search.by_columns);
-            w.push_str(" SET ");
-            w.push_str(&quote_ident(&search.set_column));
-        }
-        if let Some(cycle) = &cte.cycle {
-            w.push_str("\nCYCLE ");
-            w.write_idents(&cycle.columns);
-            w.push_str(" SET ");
-            w.push_str(&quote_ident(&cycle.set_column));
-            w.push_str(" USING ");
-            w.push_str(&quote_ident(&cycle.using_column));
-        }
-    });
+    w.write_sep(&stmt.ctes, ",\n", |w, cte| write_cte_def(w, cte, None));
 
     w.push_str("\n");
     write_query_ast(w, &stmt.main);
