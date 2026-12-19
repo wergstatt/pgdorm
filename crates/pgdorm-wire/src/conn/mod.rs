@@ -705,10 +705,27 @@ mod unit_tests {
             SimpleExecMode::Bare
         );
         assert_eq!(
+            classify_simple_exec(r#"REPACK "s"."t""#),
+            SimpleExecMode::Bare
+        );
+        assert_eq!(
+            classify_simple_exec(r#"REPACK (CONCURRENTLY) "s"."t""#),
+            SimpleExecMode::Bare
+        );
+        assert_eq!(
+            classify_simple_exec(r#"REPACK (CONCURRENTLY, ANALYZE) "s"."t" USING INDEX "ix""#),
+            SimpleExecMode::Bare
+        );
+        assert_eq!(
             classify_simple_exec("CREATE TABLE dorm.t (id int)"),
             SimpleExecMode::Normal
         );
         assert!(requires_pg19_simple_sql("REPACK (CONCURRENTLY) dorm.room"));
+        assert!(requires_pg19_simple_sql(r#"REPACK "s"."t""#));
+        assert!(requires_pg19_simple_sql(r#"REPACK (CONCURRENTLY) "s"."t""#));
+        assert!(requires_pg19_simple_sql(
+            r#"REPACK (CONCURRENTLY, ANALYZE) "s"."t" USING INDEX "ix""#
+        ));
         assert!(requires_pg19_simple_sql("  repack(analyze) dorm.room"));
         assert!(!requires_pg19_simple_sql(
             "CREATE INDEX CONCURRENTLY ix ON dorm.room (id)"
