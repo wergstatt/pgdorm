@@ -989,6 +989,8 @@ async def finish_schema_probes(
     rust: RustPool | RustTx | RustSession, pending: _PendingProbe
 ) -> None:
     """Silently probe partial Exclude predicates and branching Generated columns when present."""
+    if pending.probe is None:
+        return
     if not needs_async_schema_probes(pending.dml_table, pending.dml_verb, pending.tables_by_key):
         return
     await run_async_schema_probes(

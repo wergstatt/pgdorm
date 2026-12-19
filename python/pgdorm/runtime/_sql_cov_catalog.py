@@ -1,5 +1,6 @@
 """Silent lazy `pg_catalog.pg_proc` volatility cache for extension and user functions."""
 
+from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -35,8 +36,9 @@ class _SafeFuncCacheEntry:
     checked_names: frozenset[str]
 
 
+_MAX_CACHED_POOLS = 64
 _PG_PROC_COMPILED: RustCompiledQuery | None = None
-_POOL_SAFE_FUNCS: dict[tuple[int, str | None], _SafeFuncCacheEntry] = {}
+_POOL_SAFE_FUNCS: OrderedDict[tuple[int, str | None], _SafeFuncCacheEntry] = OrderedDict()
 
 
 def _pg_proc_query() -> RustCompiledQuery:
@@ -143,12 +145,14 @@ async def ensure_safe_functions(
     unknown = compiled.unknown_func_names()
     if not unknown:
         return ()
-    pool_key = getattr(rust, "pool_id", id(rust))
+    pool_key = rust.pool_id
     cache_key = (pool_key, search_path)
     unknown_low = frozenset(name.lower() for name in unknown)
     cached = _POOL_SAFE_FUNCS.get(cache_key)
-    if cached is not None and unknown_low <= cached.checked_names:
-        return cached.safe_functions
+    if cached is not None:
+        _POOL_SAFE_FUNCS.move_to_end(cache_key)
+        if unknown_low <= cached.checked_names:
+            return cached.safe_functions
     try:
         raw_rows, _ = await rust.execute_compiled_silent(_pg_proc_query())
     except PostgresError, RuntimeError, OSError:
@@ -162,4 +166,7 @@ async def ensure_safe_functions(
         safe_functions=safe_funcs,
         checked_names=seen | unknown_low,
     )
+    _POOL_SAFE_FUNCS.move_to_end(cache_key)
+    while len(_POOL_SAFE_FUNCS) > _MAX_CACHED_POOLS:
+        _POOL_SAFE_FUNCS.popitem(last=False)
     return safe_funcs

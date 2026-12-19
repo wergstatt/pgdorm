@@ -167,14 +167,13 @@ def merge_extension_specs(
     return tuple(by_name.values())
 
 
-async def create_all_tables(
-    tx: Transaction,
+def build_create_all_batch(
     tables: Sequence[AnyTable],
     *,
     search_path: str | None,
     extensions: Sequence[Extension] = (),
-) -> list[str]:
-    """Create extensions, schemas, tables, and TypeTable seeds in 1 RTT."""
+) -> _DdlBatch:
+    """Compile extensions, schemas, tables, and TypeTable seeds into one ordered DDL batch."""
     ordered, deferred_fks = order_tables_for_ddl(tables, default_schema=search_path)
     batch = _DdlBatch()
     created_schemas: set[str] = set()
@@ -193,6 +192,11 @@ async def create_all_tables(
     _append_table_ddls(ordered, deferred_by_table, search_path, batch)
     for tbl, ddl in _build_deferred_fk_ddls(deferred_fks, search_path):  # pragma: no cover
         batch.add(ddl, tbl)
+    return batch
+
+
+async def execute_create_all_batch(tx: Transaction, batch: _DdlBatch) -> list[str]:
+    """Execute a compiled DDL batch in 1 RTT, enriching GiST operator-class errors."""
     try:
         await _commit_batch(tx, batch.queries)
     except PostgresError as err:

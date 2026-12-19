@@ -28,17 +28,18 @@ from pgdorm.query import (
 from pgdorm.query import cast as sql_cast
 from pgdorm.runtime._executors import _WriteExecutor, validate_retry_args
 from pgdorm.runtime._extensions import (
-    create_all_tables,
+    build_create_all_batch,
     drop_all_tables,
+    execute_create_all_batch,
     extract_registry_extensions,
     unpack_schema_targets,
 )
 from pgdorm.runtime._partitions import execute_detach_partition
 from pgdorm.runtime._pipeline import Pipeline
 from pgdorm.runtime._rbac_bootstrap import (
-    bootstrap_rbac_and_rls,
     extract_registry_roles,
     needs_rbac_bootstrap,
+    prepare_rbac_bootstrap_ddls,
 )
 from pgdorm.runtime._read_pool import PoolConfig, ReadPool
 from pgdorm.runtime._scoped import ScopedPool
@@ -156,21 +157,18 @@ class Pool(_WriteExecutor, ReadPool):
                 "incompatible with pool_mode=PoolMode.TRANSACTION; use "
                 "on_commit=OnCommit.DROP instead."
             )
-        async with self.transaction() as tx:
-            executed = await create_all_tables(
-                tx, phys, search_path=self._search_path, extensions=extensions
-            )
+        batch = build_create_all_batch(phys, search_path=self._search_path, extensions=extensions)
         if needs_rbac_bootstrap(phys, roles):
-            executed.extend(
-                await bootstrap_rbac_and_rls(
-                    self._rust,
-                    phys,
-                    roles,
-                    search_path=self._search_path,
-                    pool_mode=self._pool_mode,
-                )
+            rbac_ddls = await prepare_rbac_bootstrap_ddls(
+                self._rust,
+                phys,
+                roles,
+                search_path=self._search_path,
             )
-        return executed
+            for ddl in rbac_ddls:
+                batch.add(ddl)
+        async with self.transaction() as tx:
+            return await execute_create_all_batch(tx, batch)
 
     async def simulate_scale(
         self,

@@ -2093,6 +2093,28 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
             _MixedRowsRust(), compiled_unknown, search_path=None
         )
         assert ("public.custom_scalar_fn", "scalar") in loaded
+        # LRU eviction bounds _POOL_SAFE_FUNCS at _MAX_CACHED_POOLS.
+        for idx in range(cat_mod._MAX_CACHED_POOLS + 2):
+
+            class _TempRust:
+                pool_id = 1_000_000 + idx
+
+                async def execute_compiled_silent(self, _q: object) -> tuple[list[object], int]:
+                    return [("public", "custom_scalar_fn", "i", False, "f")], 0
+
+            await cat_mod.ensure_safe_functions(_TempRust(), compiled_unknown, search_path=None)
+        assert len(cat_mod._POOL_SAFE_FUNCS) == cat_mod._MAX_CACHED_POOLS
+        # Re-hitting an existing entry moves it to the MRU position.
+        first_key = next(iter(cat_mod._POOL_SAFE_FUNCS))
+
+        class _HitRust:
+            pool_id = first_key[0]
+
+            async def execute_compiled_silent(self, _q: object) -> tuple[list[object], int]:
+                raise AssertionError("expected cache hit")
+
+        await cat_mod.ensure_safe_functions(_HitRust(), compiled_unknown, search_path=first_key[1])
+        assert next(reversed(cat_mod._POOL_SAFE_FUNCS)) == first_key
         cat_mod.clear_safe_function_cache()
         assert await sch_mod._exec_silent_rows(_ErrRust(), compiled_unknown) is None
         await sch_mod._probe_exclude_predicates(

@@ -76,6 +76,31 @@ def _flush_completed_probes(
             finish_probe_if_completed(pending, exc=exc)
 
 
+async def _finish_entry_probes(
+    rust_exec: RustPool | RustTx,
+    entries: Sequence[tuple[RustCompiledQuery, _PipeEntry, _PendingProbe | None]],
+    results: Sequence[tuple[Sequence[object], int]],
+) -> None:
+    seen_dml: set[tuple[type[object], str]] = set()
+    seen_tbls: set[type[object]] = set()
+    for (_, handle, pending), (rows, rows_affected) in zip(entries, results, strict=True):
+        handle._resolve(rows, rows_affected)
+        if pending is None:
+            continue
+        finish_probe(pending, rows_affected=rows_affected)
+        dml_key = (
+            (pending.dml_table, pending.dml_verb)
+            if pending.dml_table is not None and pending.dml_verb is not None
+            else None
+        )
+        tbl_set = set(pending.tables_by_key.values())
+        if (dml_key is not None and dml_key not in seen_dml) or (tbl_set - seen_tbls):
+            if dml_key is not None:
+                seen_dml.add(dml_key)
+            seen_tbls.update(tbl_set)
+            await finish_schema_probes(rust_exec, pending)
+
+
 class PipeHandle[RetT]:
     __slots__ = ("_hydrate_cls", "_rows", "_rows_affected", "_unwrap_scalar")
 
@@ -343,11 +368,7 @@ class ReadPipeline:
         except Exception as exc:
             _flush_completed_probes(entries, exc=exc)
             raise
-        for (_, handle, pending), (rows, rows_affected) in zip(entries, results, strict=True):
-            handle._resolve(rows, rows_affected)
-            if pending is not None:
-                finish_probe(pending, rows_affected=rows_affected)
-                await finish_schema_probes(self._rust_exec, pending)
+        await _finish_entry_probes(self._rust_exec, entries, results)
 
     async def _finish(self) -> None:
         final_commit = self._commit or self._read_only_wrap
