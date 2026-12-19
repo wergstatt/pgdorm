@@ -29,8 +29,8 @@ Network latency multiplies every sequential `await`. Over a 15 ms link, four rou
 > [!WARNING]
 > **🦒 Gerald's plan**
 >
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story10_gerald_tx quote=true -->
-> ```python title="tests/unit/docs/test_doc_guide_snippets.py · story10_gerald_tx"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#story10_gerald_tx quote=true -->
+> ```python title="tests/unit/docs/test_doc_guide_recipes.py · story10_gerald_tx"
 > async with pool.transaction() as tx:  # RTT 1: BEGIN
 >     b = await tx.one(insert_booking)  # RTT 2: INSERT booking
 >     c = await tx.one(insert_charge)  # RTT 3: INSERT charge
@@ -126,8 +126,8 @@ async def book_and_bill_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -
 
 For hot endpoints, `pg.prepare(...)` compiles the AST and Rust SQL **once** at module import time:
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story10_prepare -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · story10_prepare"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#story10_prepare -->
+```python title="tests/unit/docs/test_doc_guide_recipes.py · story10_prepare"
 FIND_GUEST_BY_EMAIL = pg.prepare(lambda email: pg.select(Guest).where(Guest.email == email))
 ```
 <!-- /dorm:test-code -->

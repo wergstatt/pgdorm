@@ -6,11 +6,11 @@ from contextlib import asynccontextmanager
 from pgdorm._pgdorm import quote_ident
 from pgdorm.enums import PoolMode
 from pgdorm.migrate._catalog._models import (
-    ColumnSnapshot,
     _balanced_outer_parens,
     normalize_pg_type,
     normalize_sql_expr,
 )
+from pgdorm.migrate._catalog._models_objects import ColumnSnapshot
 from pgdorm.model import PgValue, expr_slug
 from pgdorm.query import ResultRow
 from pgdorm.runtime import Pipeline, Pool, Transaction

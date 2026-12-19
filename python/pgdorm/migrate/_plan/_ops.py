@@ -28,15 +28,17 @@ from pgdorm.migrate._plan._ops_constraint import (
 )
 from pgdorm.migrate._plan._ops_index import CreateIndex, DropIndex, ReindexIndex
 from pgdorm.migrate._plan._ops_misc import (
-    AnalyzeTable,
-    CreateCollation,
-    CreateExtension,
     CreatePolicy,
     DisableRls,
-    DropCollation,
     DropPolicy,
     EnableRls,
     ForceRls,
+)
+from pgdorm.migrate._plan._ops_objects import (
+    AnalyzeTable,
+    CreateCollation,
+    CreateExtension,
+    DropCollation,
     RunPython,
     SetComment,
     SyncTypeTable,

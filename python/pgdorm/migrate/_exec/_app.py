@@ -17,8 +17,8 @@ from pgdorm.migrate._exec._runner import (
     plan_migration,
     sync_schema,
     upgrade_schema,
-    validate_migrations,
 )
+from pgdorm.migrate._exec._runner_steps import validate_migrations
 from pgdorm.migrate._exec._schema import MigrationRecord
 from pgdorm.migrate._exec._verify import infer_table_schemas
 from pgdorm.migrate._plan import (

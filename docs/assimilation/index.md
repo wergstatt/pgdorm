@@ -98,8 +98,8 @@ async def logical_fk_and_immutability(pool: pg.Pool) -> None:
 
 The snippet below records a clean baseline for a `pgdorm`-managed schema and asserts zero drift against the live catalog:
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#adopt_existing_database -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · adopt_existing_database"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#adopt_existing_database -->
+```python title="tests/unit/docs/test_doc_guide_recipes.py · adopt_existing_database"
 DESK_SCHEMA = pg.Registry(Guest, GuestReview)
 
 

@@ -3,7 +3,8 @@ from collections.abc import Sequence
 
 from pgdorm._pgdorm import auto_fk_indexes, clamp_pg_ident, quote_ident
 from pgdorm.enums import Privilege
-from pgdorm.migrate._catalog._models import (
+from pgdorm.migrate._catalog._models import normalize_pg_type, normalize_sql_expr
+from pgdorm.migrate._catalog._models_objects import (
     CheckSnapshot,
     ColumnSnapshot,
     ExcludeSnapshot,
@@ -16,8 +17,6 @@ from pgdorm.migrate._catalog._models import (
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
-    normalize_pg_type,
-    normalize_sql_expr,
 )
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.model import (

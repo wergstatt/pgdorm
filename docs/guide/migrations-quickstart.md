@@ -41,8 +41,8 @@ In tests, startup hooks, and admin scripts you do not have to shell out to the C
 - `await app.baseline(pool, title="...")` — record a Mode B baseline snapshot on an existing database
 - `await app.check_drift(pool)` — verify live `pg_catalog` matches your declared registry (`DriftReport.in_sync`)
 
-<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#mig_app_programmatic -->
-```python title="tests/unit/docs/test_doc_guide_snippets.py · mig_app_programmatic"
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#mig_app_programmatic -->
+```python title="tests/unit/docs/test_doc_guide_recipes.py · mig_app_programmatic"
 APP_SCHEMA = pg.Registry(Region, Guest, GuestReview)
 MIGRATION_APP = pgm.MigrationApp(APP_SCHEMA)
 
