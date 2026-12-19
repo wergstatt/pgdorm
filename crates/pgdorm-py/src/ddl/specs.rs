@@ -1,12 +1,10 @@
 //! `#[derive(FromPyObject)]` DDL FFI specification structs for `PyCompiledDdl`.
 
 use pgdorm_compiler::{
-    ddl::{format_create_index_sql, CreateIndexSqlSpec},
+    ddl::{format_create_index_sql_checked, CreateIndexSqlSpec},
     CreatePolicySpec, DdlColumn, DdlFk, DdlStmt,
 };
-use pgdorm_ir::{
-    validate_sql_ident_path, IndexColumnOrder, PartitionSpec, PartitionStrategy, ReferentialAction,
-};
+use pgdorm_ir::{IndexColumnOrder, PartitionSpec, PartitionStrategy, ReferentialAction};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -24,6 +22,8 @@ pub(crate) struct PyDdlColSpec {
     pub(crate) default_sql: Option<String>,
     pub(crate) generated_expr: Option<String>,
     pub(crate) generated_stored: bool,
+    #[pyo3(default)]
+    pub(crate) collation: Option<String>,
 }
 
 #[derive(FromPyObject)]
@@ -31,6 +31,8 @@ pub(crate) struct PyCreateTableSpec {
     pub(crate) schema: String,
     pub(crate) name: String,
     pub(crate) columns: Vec<PyDdlColSpec>,
+    #[pyo3(default)]
+    pub(crate) primary_key_name: Option<String>,
     pub(crate) pk_columns: Vec<String>,
     pub(crate) uniques: Vec<PyUniqueIrSpec>,
     pub(crate) temporals: Vec<PyTemporalIrSpec>,
@@ -62,6 +64,10 @@ pub(crate) struct PyCreateIndexSpec {
     #[pyo3(default)]
     pub(crate) opclass: Option<String>,
     #[pyo3(default)]
+    pub(crate) opclasses: Vec<Option<String>>,
+    #[pyo3(default)]
+    pub(crate) include: Vec<String>,
+    #[pyo3(default)]
     pub(crate) exprs: Vec<Option<String>>,
     #[pyo3(default)]
     pub(crate) storage_params: Vec<(String, String)>,
@@ -77,6 +83,7 @@ impl From<PyDdlColSpec> for DdlColumn {
             default_sql: s.default_sql,
             generated_expr: s.generated_expr,
             generated_stored: s.generated_stored,
+            collation: s.collation,
         }
     }
 }
@@ -159,6 +166,7 @@ pub(crate) fn build_create_table(spec: PyCreateTableSpec) -> PyResult<DdlStmt> {
         schema: spec.schema,
         name: spec.name,
         columns: spec.columns.into_iter().map(Into::into).collect(),
+        primary_key_name: spec.primary_key_name,
         pk_columns: spec.pk_columns,
         uniques,
         temporals,
@@ -316,15 +324,26 @@ pub(crate) fn build_detach_partition(spec: PyDetachPartitionSpec) -> PyResult<Dd
     })
 }
 
-pub(crate) fn validate_opclass(opclass: Option<&str>) -> PyResult<()> {
-    if let Some(oc) = opclass.map(str::trim).filter(|s| !s.is_empty()) {
-        if !validate_sql_ident_path(oc) {
-            return Err(PyValueError::new_err(format!(
-                "invalid PostgreSQL index operator class: {oc:?}"
-            )));
-        }
+pub(crate) fn resolve_index_opclasses(
+    opclasses: Vec<Option<String>>,
+    opclass: Option<String>,
+) -> PyResult<Vec<Option<String>>> {
+    if !opclasses.is_empty() {
+        pgdorm_ir::validate_opclasses(&opclasses)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        return Ok(opclasses);
     }
-    Ok(())
+    match opclass {
+        Some(oc) => {
+            pgdorm_ir::validate_opclass(&oc).map_err(|e| PyValueError::new_err(e.to_string()))?;
+            if oc.trim().is_empty() {
+                Ok(Vec::new())
+            } else {
+                Ok(vec![Some(oc)])
+            }
+        }
+        None => Ok(Vec::new()),
+    }
 }
 
 pub(crate) fn parse_index_orders(raw: &[String]) -> PyResult<Vec<IndexColumnOrder>> {
@@ -347,11 +366,11 @@ pub(crate) fn parse_partition_spec(
 }
 
 pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<String> {
-    validate_opclass(spec.opclass.as_deref())?;
+    let opclasses = resolve_index_opclasses(spec.opclasses, spec.opclass)?;
     let storage_params = parse_storage_params(&spec.storage_params)?;
     let orders = parse_index_orders(&spec.column_orders.unwrap_or_default())?;
     let method = parse_index_method(spec.using.as_deref())?;
-    Ok(format_create_index_sql(&CreateIndexSqlSpec {
+    format_create_index_sql_checked(&CreateIndexSqlSpec {
         unique: spec.unique,
         nulls_not_distinct: spec.nulls_not_distinct,
         concurrently: spec.concurrently,
@@ -362,10 +381,35 @@ pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<Stri
         column_orders: &orders,
         where_sql: spec.where_sql.as_deref(),
         method: &method,
-        opclass: spec.opclass.as_deref(),
+        opclasses: &opclasses,
+        include: &spec.include,
         exprs: &spec.exprs,
         storage_params: &storage_params,
-    }))
+    })
+    .map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+#[derive(FromPyObject)]
+pub(crate) struct PyCreateCollationSpec {
+    pub(crate) schema: String,
+    pub(crate) name: String,
+    pub(crate) provider: String,
+    pub(crate) locale: String,
+    #[pyo3(default = true)]
+    pub(crate) deterministic: bool,
+    #[pyo3(default = true)]
+    pub(crate) if_not_exists: bool,
+}
+
+pub(crate) fn build_create_collation(spec: PyCreateCollationSpec) -> DdlStmt {
+    DdlStmt::CreateCollation {
+        schema: spec.schema,
+        name: spec.name,
+        provider: spec.provider,
+        locale: spec.locale,
+        deterministic: spec.deterministic,
+        if_not_exists: spec.if_not_exists,
+    }
 }
 
 #[derive(FromPyObject)]

@@ -22,10 +22,10 @@ use joins::{
 };
 use pgdorm_compiler::{
     compile_create_table, compile_ddl, compile_delete, compile_insert, compile_insert_from_select,
-    compile_select, compile_type_table_prune, compile_type_table_seed, compile_update,
-    query_referenced_functions, query_unknown_func_names, wrap_server_json, CompiledQuery, DdlStmt,
-    DeleteStmt, DmlOrigin, InsertFromSelectStmt, InsertStmt, QueryAst, SelectColumn, SelectItem,
-    SelectStmt, UpdateStmt,
+    compile_select, compile_truncate, compile_type_table_prune, compile_type_table_seed,
+    compile_update, query_referenced_functions, query_unknown_func_names, wrap_server_json,
+    CompiledQuery, DdlStmt, DeleteStmt, DmlOrigin, InsertFromSelectStmt, InsertStmt, QueryAst,
+    SelectColumn, SelectItem, SelectStmt, TruncateStmt, UpdateStmt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -236,6 +236,17 @@ impl PyCompiledQuery {
     }
 
     #[staticmethod]
+    #[pyo3(signature = (schema, table, op_tag=None))]
+    fn compile_truncate(schema: Option<String>, table: String, op_tag: Option<String>) -> Self {
+        let stmt = TruncateStmt {
+            schema,
+            table,
+            tag: op_tag,
+        };
+        Self::from_ast(compile_truncate(&stmt), QueryAst::Truncate(Box::new(stmt)))
+    }
+
+    #[staticmethod]
     #[pyo3(signature = (schema, table, pk_column, pk_pg_type, seeds))]
     fn compile_type_table_seed(
         schema: Option<String>,
@@ -299,6 +310,9 @@ impl PyCompiledQuery {
             nulls_not_distinct: false,
             concurrently: false,
             where_sql: None,
+            method: pgdorm_ir::IndexMethod::Btree,
+            opclasses: Vec::new(),
+            include: Vec::new(),
         });
         Self::from_compiled(CompiledQuery::from_ddl_sql(sql, temp_init_key))
     }
