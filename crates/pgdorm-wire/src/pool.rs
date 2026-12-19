@@ -509,9 +509,6 @@ impl PgPool {
                         }
                         if res.is_ok() && is_drop_table {
                             conn.clear_temp_initialized();
-                            for idle in self.inner.idle.lock().iter_mut() {
-                                idle.clear_temp_initialized();
-                            }
                         }
                         (sent, res)
                     }
