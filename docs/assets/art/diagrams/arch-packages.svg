@@ -1,4 +1,4 @@
-<!-- archmap source sha256=836b917cd1a39f226d0b0ea3cfb40b61fc80236df7021e90c795d5f7b7e88feb -->
+<!-- archmap source sha256=bc455448b48875486088e13fe4c8a61a0d13ad12a330e76b6d529bb210051831 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 775.00 1436.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:1033px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -100,7 +100,7 @@
 <title>pgdorm.codegraph._extract</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M273.03,-1207.96C273.03,-1207.96 158.97,-1207.96 158.97,-1207.96 153.51,-1207.96 148.05,-1202.5 148.05,-1197.04 148.05,-1197.04 148.05,-1186.12 148.05,-1186.12 148.05,-1180.66 153.51,-1175.2 158.97,-1175.2 158.97,-1175.2 273.03,-1175.2 273.03,-1175.2 278.49,-1175.2 283.95,-1180.66 283.95,-1186.12 283.95,-1186.12 283.95,-1197.04 283.95,-1197.04 283.95,-1202.5 278.49,-1207.96 273.03,-1207.96"/>
 <text xml:space="preserve" text-anchor="middle" x="216" y="-1194.63" font-family="Courier,monospace" font-size="11.00">codegraph._extract</text>
-<text xml:space="preserve" text-anchor="middle" x="216" y="-1181.13" font-family="Courier,monospace" font-size="11.00">7 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="216" y="-1181.13" font-family="Courier,monospace" font-size="11.00">10 modules</text>
 </g>
 <g class="node k&#45;surface">
 <title>pgdorm.codegraph._schema</title>
@@ -139,7 +139,7 @@
 <title>pgdorm.codegraph._query</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M181.28,-1264.72C181.28,-1264.72 80.72,-1264.72 80.72,-1264.72 75.26,-1264.72 69.8,-1259.26 69.8,-1253.8 69.8,-1253.8 69.8,-1242.88 69.8,-1242.88 69.8,-1237.42 75.26,-1231.96 80.72,-1231.96 80.72,-1231.96 181.28,-1231.96 181.28,-1231.96 186.74,-1231.96 192.2,-1237.42 192.2,-1242.88 192.2,-1242.88 192.2,-1253.8 192.2,-1253.8 192.2,-1259.26 186.74,-1264.72 181.28,-1264.72"/>
 <text xml:space="preserve" text-anchor="middle" x="131" y="-1251.39" font-family="Courier,monospace" font-size="11.00">codegraph._query</text>
-<text xml:space="preserve" text-anchor="middle" x="131" y="-1237.89" font-family="Courier,monospace" font-size="11.00">6 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="131" y="-1237.89" font-family="Courier,monospace" font-size="11.00">8 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.codegraph._query&#45;&gt;pgdorm.codegraph._extract</title>
@@ -155,7 +155,7 @@
 <title>pgdorm.codegraph._cli</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M174.53,-1321.48C174.53,-1321.48 87.47,-1321.48 87.47,-1321.48 82.01,-1321.48 76.55,-1316.02 76.55,-1310.56 76.55,-1310.56 76.55,-1299.64 76.55,-1299.64 76.55,-1294.18 82.01,-1288.72 87.47,-1288.72 87.47,-1288.72 174.53,-1288.72 174.53,-1288.72 179.99,-1288.72 185.45,-1294.18 185.45,-1299.64 185.45,-1299.64 185.45,-1310.56 185.45,-1310.56 185.45,-1316.02 179.99,-1321.48 174.53,-1321.48"/>
 <text xml:space="preserve" text-anchor="middle" x="131" y="-1308.15" font-family="Courier,monospace" font-size="11.00">codegraph._cli</text>
-<text xml:space="preserve" text-anchor="middle" x="131" y="-1294.65" font-family="Courier,monospace" font-size="11.00">4 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="131" y="-1294.65" font-family="Courier,monospace" font-size="11.00">5 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.codegraph._cli&#45;&gt;pgdorm.codegraph._query</title>

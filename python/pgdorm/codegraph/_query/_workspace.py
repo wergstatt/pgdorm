@@ -1,14 +1,24 @@
 """High-level one-call workspace extraction and sync helper for `pgdorm.codegraph`."""
 
 import asyncio
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from pgdorm.codegraph._extract import ExtractionResult, extract_repository
+from pgdorm.codegraph._extract import (
+    ExistingFileMeta,
+    ExtractionResult,
+    SeedSymbol,
+    extract_incremental,
+    extract_repository,
+)
 from pgdorm.codegraph._query._overlay import WorkspaceScope, resolve_workspace_scope
 from pgdorm.codegraph._schema import GraphFile, SymbolNode
 from pgdorm.codegraph._sync import (
+    ExistingFileMetaProto,
     ExistingFileMetaSeed,
+    IncrementalExtractionResultProto,
     IncrementalExtractorFn,
+    SeedSymbolProto,
     SeedSymbolSeed,
     SyncStats,
     detect_workspace_context,
@@ -48,6 +58,37 @@ def _resolve_root_context(
 
 def _extract_root(resolved_root: Path) -> ExtractionResult:
     return extract_repository(resolved_root)
+
+
+def _default_extract_incremental(
+    root: Path,
+    *,
+    existing_files: Mapping[str, ExistingFileMetaProto],
+    seed_symbols: Sequence[SeedSymbolProto] = (),
+    paths: Sequence[str] | None = None,
+) -> IncrementalExtractionResultProto:
+    meta = {
+        k: ExistingFileMeta(
+            file_path=v.file_path,
+            content_hash=v.content_hash,
+            size_bytes=v.size_bytes,
+            mtime_ns=v.mtime_ns,
+            language_id=v.language_id,
+        )
+        for k, v in existing_files.items()
+    }
+    seeds = [
+        SeedSymbol(
+            file_path=s.file_path,
+            symbol_key=s.symbol_key,
+            kind_id=s.kind_id,
+            language_id=s.language_id,
+            name=s.name,
+            qualified_name=s.qualified_name,
+        )
+        for s in seed_symbols
+    ]
+    return extract_incremental(root, existing_files=meta, seed_symbols=seeds, paths=paths)
 
 
 async def _load_effective_seed(
@@ -143,7 +184,7 @@ async def sync_workspace(
     *,
     repo_key: str | None = None,
     workspace: str | None = None,
-    incremental_extractor: IncrementalExtractorFn | None = None,
+    incremental_extractor: IncrementalExtractorFn = _default_extract_incremental,
 ) -> SyncStats:
     """Extract a repository checkout and sync it into `main` or a CoW delta workspace."""
     resolved_root, key, ws = await asyncio.to_thread(
@@ -151,27 +192,26 @@ async def sync_workspace(
     )
     root_path = str(resolved_root)
 
-    if incremental_extractor is not None:
-        scope = await resolve_workspace_scope(pool, repo_key=key, workspace=ws)
-        if scope is not None:
-            existing_files, seed_symbols = await _load_effective_seed(pool, scope)
-            if existing_files:
-                delta = await asyncio.to_thread(
-                    incremental_extractor,
-                    resolved_root,
-                    existing_files=existing_files,
-                    seed_symbols=seed_symbols,
-                )
-                return await sync_delta_extraction(
-                    pool,
-                    repo_key=key,
-                    root_path=root_path,
-                    workspace=ws,
-                    present_paths=delta.present_paths,
-                    changed_files=delta.changed_files,
-                    symbols=delta.symbols,
-                    edges=delta.edges,
-                )
+    scope = await resolve_workspace_scope(pool, repo_key=key, workspace=ws)
+    if scope is not None:
+        existing_files, seed_symbols = await _load_effective_seed(pool, scope)
+        if existing_files:
+            delta = await asyncio.to_thread(
+                incremental_extractor,
+                resolved_root,
+                existing_files=existing_files,
+                seed_symbols=seed_symbols,
+            )
+            return await sync_delta_extraction(
+                pool,
+                repo_key=key,
+                root_path=root_path,
+                workspace=ws,
+                present_paths=delta.present_paths,
+                changed_files=delta.changed_files,
+                symbols=delta.symbols,
+                edges=delta.edges,
+            )
 
     result = await asyncio.to_thread(_extract_root, resolved_root)
     return await sync_extraction(
