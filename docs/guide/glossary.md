@@ -4,11 +4,20 @@ Every PostgreSQL and `pgdorm` term used across **The Elephant Dormitory**, group
 
 ## Schema & Modeling
 
+<span id="cti"></span>CTI (Class-Table Inheritance)
+: Explicit subtype modeling where shared attributes live on a base table and subtype-specific columns live on separate tables linked by composite foreign keys (preserving `NOT NULL` invariants without sparse wide rows). `pgdorm` composes CTI hierarchies through typed joins and 1-RTT nested DTO hydration. See [Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md).
+
 <span id="gist"></span>Exclusion constraint / `WITHOUT OVERLAPS` (GiST)
 : A native PostgreSQL temporal constraint (`UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (scalar key columns use the `btree_gist` extension, which pgdorm installs for you) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
 
+Logical Foreign Key (`pg.logical_fk`)
+: A declarative join relationship linking a managed table to a `read_only=True` external stub without emitting cross-schema `FOREIGN KEY` DDL. Preserves join typing, auto-resolution, and join linting while keeping external tables unmanaged. See [Schema Guardrails](../story/field_notes_schema_guardrails.md).
+
 Partial index
 : An index with a `WHERE` predicate (for example `WHERE out_of_service IS FALSE`) that indexes only the active subset of rows, staying smaller and faster. See [Chapter 4](../story/04_column_types_and_ddl.md).
+
+`pg.Registry`
+: The single-source schema manifest (`pg.Registry(*tables)`) that validates table/constraint uniqueness (`validate_schema_set`) and feeds `Pool.create_all(SCHEMA)`, `MigrationApp(SCHEMA)` (auto-inferring `schemas=`), `snapshot_from_tables(SCHEMA)`, `to_svg_erd()`, and `make_db_fixtures(SCHEMA)`. See [Migrations Quickstart](migrations-quickstart.md).
 
 <span id="rls"></span>RLS (Row-Level Security)
 : Database-enforced per-row access policies (`USING` for reads, `WITH CHECK` for writes) evaluated inside PostgreSQL on every query. Paired with `local_settings=` in `pgdorm` for 1-RTT, PgBouncer-safe multi-tenancy. See [Chapter 14](../story/14_multitenancy_rls.md).
@@ -33,11 +42,17 @@ Virtual generated column
 
 ## Queries, Joins & Analytics
 
+As-Of & Nearest-Neighbor Joins (`asof_join` / `knn_join`)
+: Temporal point-in-time (`asof_join`) and ordering-distance (`knn_join`) lateral lookups compiled to PostgreSQL index-friendly `JOIN LATERAL (...) ORDER BY ... LIMIT 1` queries in 1 RTT without window scans or self-joins. See [As-Of & KNN Joins](../story/field_notes_asof_and_knn_joins.md).
+
 <span id="cte"></span>CTE (Common Table Expression)
 : A named temporary result set inside a single SQL statement (`WITH ... AS (...)`). `pgdorm` supports both standard CTEs, writable CTEs, and typed `WITH RECURSIVE` CTEs with `SEARCH` and `CYCLE`. See [Chapter 12](../story/12_hierarchy_regions_cte.md).
 
 Data-Modifying CTE (`WriteCte`)
 : A PostgreSQL writable `WITH` clause (`WITH claimed AS (UPDATE ... RETURNING ...)`) built via `pg.cte("claimed", dml_stmt)` that executes a mutation and feeds its `RETURNING` rows directly into a downstream `SELECT`, `INSERT`, `UPDATE`, or `DELETE` in a single statement. See [Field Note 6](../story/field_notes_search_json_and_dml.md).
+
+Keyed Fixpoint Recursion (`tx.iterate_keyed`)
+: Iterative pure-SQL fixpoint loop (`USING KEY`) executed inside a transaction with `pg_temp` working tables (`OnCommit.DROP` behind PgBouncer) for graph convergence, shortest paths, and deduplicated reachability without pulling intermediate frontiers into Python. See [Graph Topology & Paths](../cookbook/graph-topology-and-paths.md).
 
 Keyset pagination
 : Cursor-based pagination using row-value comparisons such as `(last_name, guest_id) > ($1, $2)` so page 10,000 hits a B-tree index in O(log N) time instead of scanning and discarding rows like `OFFSET`. See [Chapter 9](../story/09_keyset_pagination_plans.md).
@@ -62,6 +77,9 @@ Prepared-statement shape stability (`= ANY($1)` / `UNNEST`)
 
 ## Wire Protocol, Hydration & Pooling
 
+Coalesced Local Settings (`ScopedPool` / `local_settings=`)
+: Packing multiple transaction-scoped session parameters (`set_config(..., true)`) into the same single-`Sync` preamble as lazy `BEGIN` and the first query, keeping tenant/role context PgBouncer-safe in **1 RTT** with zero extra round trips. See [RBAC & RLS](rbac-and-rls.md) and [Chapter 14](../story/14_multitenancy_rls.md).
+
 Direct Slot Hydration
 : Decoding PostgreSQL v3 binary wire cells straight into CPython `tp_alloc` + `Py_tp_descr_set` slot descriptors in a single pass without intermediate Rust `Value` trees, Python attribute dictionaries, or tuple call frames. See [Field Note 5](../story/field_notes_wire_and_json.md).
 
@@ -82,8 +100,14 @@ Server JSON Aggregation (`pool.json(..., mode="server")`)
 
 ## Migrations & Assimilation
 
+Migration Adoption (`pgdorm adopt`)
+: Non-destructive onboarding workflow that introspects an existing live database, baselines its current schema into the `_pgdorm` migration ledger without rewriting existing tables, and verifies drift against typed models. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
+
 Online migration
 : Schema evolution broken into lock-friendly steps (`CREATE INDEX CONCURRENTLY`, `ADD CONSTRAINT ... NOT VALID`, `VALIDATE CONSTRAINT`) guarded by `lock_timeout` / `statement_timeout` so production reads and writes stay unblocked. Provided by `pgdorm.migrate`. See [Chapter 19](../story/19_online_migrations.md).
+
+SQL AST Branch Coverage (`sql_coverage` / `--pgdorm-sql-cov`)
+: Proof-grade branch coverage measured directly on compiled PostgreSQL AST predicates (`WHERE`, `CASE`, `ON CONFLICT`, `CHECK`, `RLS`, and `Exclude` constraints) via companion probe queries and combined across unit, docs, integration, and PgBouncer runs. See [SQL Branch Coverage](sql-branch-coverage.md).
 
 <!-- dorm:nav -->
 ---
