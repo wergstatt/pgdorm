@@ -21,7 +21,6 @@ from pgdorm.migrate._catalog._canon import (
 from pgdorm.migrate._catalog._ext_filter import (
     build_ext_owner_map,
     extension_installed,
-    fetch_existing_schemas,
     validate_external_fks,
 )
 from pgdorm.migrate._catalog._from_pg import introspect_schema, introspect_schemas
@@ -178,7 +177,6 @@ __all__ = [
     "dataclass_to_json_dict",
     "enforce_closed_world_fks",
     "extension_installed",
-    "fetch_existing_schemas",
     "find_live_cross_boundary_fks",
     "format_fk_closure_error",
     "introspect_schema",

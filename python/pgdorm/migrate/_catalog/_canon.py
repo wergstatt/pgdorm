@@ -326,7 +326,9 @@ def _enqueue_policy_stubs(
         if key not in existing.rels:
             stub = _StubTableDdlSpec(schema=eff_sch, name=tbl.name, columns=_stub_cols(tbl))
             pipe._add_compiled(ddl_as_query(RustCompiledDdl.create_table(stub)))
-        elif (live_cols := existing.cols_by_rel.get(key)) is not None:
+        elif (
+            live_cols := existing.cols_by_rel.get(key)
+        ) is not None:  # pragma: no branch - cols_by_rel covers every existing rel
             _enqueue_missing_cols(pipe, eff_sch, tbl, live_cols)
 
 
