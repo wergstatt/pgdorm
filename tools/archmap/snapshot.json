@@ -78,11 +78,11 @@
       ],
       [
         "pgdorm.enums",
-        72
+        73
       ],
       [
         "pgdorm.query",
-        44
+        46
       ],
       [
         "pgdorm.migrate._catalog",
@@ -190,12 +190,17 @@
       [
         "pgdorm.codegraph._query",
         "pgdorm.codegraph._schema",
-        4
+        7
       ],
       [
         "pgdorm.codegraph._query",
         "pgdorm.codegraph._sync",
-        4
+        5
+      ],
+      [
+        "pgdorm.codegraph._query",
+        "pgdorm.enums",
+        1
       ],
       [
         "pgdorm.codegraph._query",
@@ -205,12 +210,12 @@
       [
         "pgdorm.codegraph._query",
         "pgdorm.query",
-        3
+        5
       ],
       [
         "pgdorm.codegraph._query",
         "pgdorm.runtime",
-        4
+        5
       ],
       [
         "pgdorm.codegraph._schema",
@@ -747,9 +752,9 @@
       "pgdorm": 1,
       "pgdorm._pgdorm": 0,
       "pgdorm.codegraph": 2,
-      "pgdorm.codegraph._cli": 4,
-      "pgdorm.codegraph._extract": 7,
-      "pgdorm.codegraph._query": 6,
+      "pgdorm.codegraph._cli": 5,
+      "pgdorm.codegraph._extract": 10,
+      "pgdorm.codegraph._query": 8,
       "pgdorm.codegraph._schema": 2,
       "pgdorm.codegraph._sync": 6,
       "pgdorm.enums": 1,

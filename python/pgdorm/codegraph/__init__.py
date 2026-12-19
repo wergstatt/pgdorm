@@ -1,10 +1,14 @@
 """PostgreSQL-backed code graph schema, extractor, CoW sync, and typed query API."""
 
 from pgdorm.codegraph._extract import (
+    ExistingFileMeta,
     ExtractedEdge,
     ExtractedFile,
     ExtractedSymbol,
     ExtractionResult,
+    IncrementalExtractionResult,
+    SeedSymbol,
+    extract_incremental,
     extract_repository,
 )
 from pgdorm.codegraph._query import (
@@ -81,6 +85,7 @@ __all__ = [
     "CodeWorkspace",
     "EdgeKindType",
     "EdgeRecordProto",
+    "ExistingFileMeta",
     "ExistingFileMetaProto",
     "ExtractedEdge",
     "ExtractedFile",
@@ -91,6 +96,7 @@ __all__ = [
     "GraphFile",
     "GraphStatus",
     "ImpactResult",
+    "IncrementalExtractionResult",
     "IncrementalExtractionResultProto",
     "IncrementalExtractorFn",
     "LanguageType",
@@ -98,6 +104,7 @@ __all__ = [
     "NodeKindType",
     "OverlayDiff",
     "ProvenanceType",
+    "SeedSymbol",
     "SeedSymbolProto",
     "SymbolEdge",
     "SymbolMatch",
@@ -116,6 +123,7 @@ __all__ = [
     "drop_workspace",
     "ensure_database",
     "explore_area",
+    "extract_incremental",
     "extract_repository",
     "find_affected",
     "find_callees",

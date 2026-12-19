@@ -100,11 +100,11 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | Package | Modules | Imports (efferent, Ce) | Imported by (afferent, Ca) | Instability |
 | :--- | ---: | :--- | ---: | ---: |
 | `codegraph` | 2 | `codegraph._cli`, `codegraph._query`, `codegraph._sync`, `codegraph._schema`, `codegraph._extract` | 0 | 1.00 |
-| `codegraph._cli` | 4 | `codegraph._query`, `codegraph._sync`, `runtime`, `_pgdorm` | 1 | 0.80 |
-| `codegraph._query` | 6 | `codegraph._sync`, `codegraph._schema`, `codegraph._extract`, `runtime`, `query`, `model` | 2 | 0.75 |
+| `codegraph._cli` | 5 | `codegraph._query`, `codegraph._sync`, `runtime`, `_pgdorm` | 1 | 0.80 |
+| `codegraph._query` | 8 | `codegraph._sync`, `codegraph._schema`, `codegraph._extract`, `runtime`, `query`, `model`, `enums` | 2 | 0.78 |
 | `codegraph._sync` | 6 | `codegraph._schema`, `migrate`, `runtime`, `query`, `_pgdorm` | 3 | 0.62 |
 | `codegraph._schema` | 2 | `model`, `enums` | 3 | 0.40 |
-| `codegraph._extract` | 7 | — | 2 | 0.00 |
+| `codegraph._extract` | 10 | — | 2 | 0.00 |
 | `testing` | 9 | `pgdorm`, `typing` | 0 | 1.00 |
 | `pgdorm` | 1 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.83 |
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `query`, `model`, `enums` | 1 | 0.86 |
@@ -128,9 +128,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model._rules` | 8 | `model._fields`, `model._expr`, `enums`, `_pgdorm` | 2 | 0.67 |
 | `model._fields` | 9 | `model._expr`, `enums`, `_pgdorm` | 3 | 0.50 |
 | `model._expr` | 12 | `enums`, `_pgdorm` | 4 | 0.33 |
-| `enums` | 1 | — | 19 | 0.00 |
+| `enums` | 1 | — | 20 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (87), `pgdorm._pgdorm` (86), `pgdorm.enums` (72), `pgdorm.query` (44), `pgdorm.migrate._catalog` (36).
+**Most imported from other packages:** `pgdorm.model` (87), `pgdorm._pgdorm` (86), `pgdorm.enums` (73), `pgdorm.query` (46), `pgdorm.migrate._catalog` (36).
 
 **Widest importers:** `pgdorm.query._clauses` (13), `pgdorm.migrate._catalog` (12), `pgdorm.runtime._exec._scoped` (12), `pgdorm.migrate._exec._runner_steps` (11), `pgdorm.model._expr` (11).
 <!-- /dorm:arch -->

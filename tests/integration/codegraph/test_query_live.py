@@ -78,7 +78,8 @@ def _write_fixture_repo(root: Path) -> None:
     unit_dir = root / "tests" / "unit"
     unit_dir.mkdir(parents=True)
     (unit_dir / "test_service.py").write_text(
-        "from app.service import run_query\n\ndef test_run():\n    assert run_query()\n",
+        "from app.service import run_query\n\n"
+        "def test_run():\n    # --- doc:test_run ---\n    assert run_query()\n",
         encoding="utf-8",
     )
     int_dir = root / "tests" / "integration"
@@ -92,7 +93,7 @@ def _write_fixture_repo(root: Path) -> None:
     docs_dir.mkdir(parents=True)
     (docs_dir / "guide.md").write_text(
         "# Pool Guide\n\n"
-        "<!-- dorm:test-code tests/unit/test_service.py -->\n\n"
+        "<!-- dorm:test-code tests/unit/test_service.py#test_run -->\n\n"
         "Uses `pg.RustPool` and `Widget`.\n",
         encoding="utf-8",
     )
