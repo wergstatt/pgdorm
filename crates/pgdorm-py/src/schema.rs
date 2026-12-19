@@ -36,33 +36,35 @@ struct PyColumnIrSpec {
 }
 
 #[derive(FromPyObject)]
-struct PyForeignKeyIrSpec {
-    name: Option<String>,
-    columns: Vec<String>,
-    ref_schema: Option<String>,
-    ref_table: String,
-    ref_columns: Vec<String>,
-    on_delete: Option<String>,
-    on_delete_columns: Vec<String>,
-    auto_index: bool,
-    deferrable: bool,
-    initially_deferred: bool,
+pub(crate) struct PyForeignKeyIrSpec {
+    pub(crate) name: Option<String>,
+    pub(crate) columns: Vec<String>,
+    pub(crate) ref_schema: Option<String>,
+    pub(crate) ref_table: String,
+    pub(crate) ref_columns: Vec<String>,
+    pub(crate) on_delete: Option<String>,
+    #[pyo3(default)]
+    pub(crate) on_delete_columns: Vec<String>,
     #[pyo3(default = true)]
-    enforced: bool,
+    pub(crate) auto_index: bool,
+    pub(crate) deferrable: bool,
+    pub(crate) initially_deferred: bool,
+    #[pyo3(default = true)]
+    pub(crate) enforced: bool,
     #[pyo3(default)]
-    period: bool,
+    pub(crate) period: bool,
 }
 
 #[derive(FromPyObject)]
-struct PyUniqueIrSpec {
-    name: Option<String>,
-    columns: Vec<String>,
+pub(crate) struct PyUniqueIrSpec {
+    pub(crate) name: Option<String>,
+    pub(crate) columns: Vec<String>,
     #[pyo3(default)]
-    nulls_not_distinct: bool,
+    pub(crate) nulls_not_distinct: bool,
 }
 
 #[derive(FromPyObject)]
-struct PyIndexIrSpec {
+pub(crate) struct PyIndexIrSpec {
     name: String,
     columns: Vec<String>,
     #[pyo3(default)]
@@ -91,25 +93,25 @@ pub(crate) struct PyExcludeIrSpec {
 }
 
 #[derive(FromPyObject)]
-struct PyTemporalIrSpec {
-    name: Option<String>,
-    columns: Vec<String>,
-    range_column: String,
-    is_primary_key: bool,
+pub(crate) struct PyTemporalIrSpec {
+    pub(crate) name: Option<String>,
+    pub(crate) columns: Vec<String>,
+    pub(crate) range_column: String,
+    pub(crate) is_primary_key: bool,
 }
 
 #[derive(FromPyObject)]
-struct PyCheckIrSpec {
-    name: Option<String>,
-    expr_sql: String,
+pub(crate) struct PyCheckIrSpec {
+    pub(crate) name: Option<String>,
+    pub(crate) expr_sql: String,
     #[pyo3(default = true)]
-    enforced: bool,
+    pub(crate) enforced: bool,
 }
 
 #[derive(FromPyObject)]
-struct PyPartitionSpec {
-    strategy: String,
-    columns: Vec<String>,
+pub(crate) struct PyPartitionSpec {
+    pub(crate) strategy: String,
+    pub(crate) columns: Vec<String>,
 }
 
 #[derive(FromPyObject)]

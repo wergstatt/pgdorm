@@ -2,15 +2,13 @@
 
 use pgdorm_wire::{PgRow, QueryResult};
 use pyo3::exceptions::PyValueError;
-use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyString};
 
-use crate::convert::{py_types, PyTypeCache};
 use crate::decode_py::decode_row_col_to_py;
 use crate::hydrate::json_coerce::{coerce_json_cell, parse_json_uint, JsonColKind};
-use crate::hydrate::{ClassSlotPlan, ColPostProcess, SlotTarget};
+use crate::hydrate::{with_hydrate_ctx, ClassSlotPlan, ColPostProcess, RowHydrateCtx, SlotTarget};
 
 static OBJECT_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static HYDRATION_PLAN_ATTR: PyOnceLock<Py<PyString>> = PyOnceLock::new();
@@ -145,13 +143,6 @@ fn build_sti_kind(
     })
 }
 
-pub(super) struct RowHydrateCtx<'py> {
-    pub(super) cache: &'static PyTypeCache,
-    pub(super) obj_new: &'py Bound<'py, PyAny>,
-    pub(super) zero_ptr: *mut ffi::PyObject,
-    pub(super) none_ptr: *mut ffi::PyObject,
-}
-
 impl TableHydrationPlan {
     fn from_table_cls(py: Python<'_>, table_cls: &Bound<'_, PyAny>) -> PyResult<Self> {
         let col_order: Vec<String> = table_cls.getattr("__pg_column_order__")?.extract()?;
@@ -228,19 +219,13 @@ impl TableHydrationPlan {
         Ok(())
     }
 
-    #[inline]
-    pub(super) fn hydrate_row_at(
+    fn hydrate_with_decoder(
         &self,
         py: Python<'_>,
-        row: &PgRow,
-        col_offset: usize,
-        xmin_col: Option<usize>,
+        xmin_holder: Option<Py<PyAny>>,
         ctx: &RowHydrateCtx<'_>,
+        decode_cell: impl Fn(usize) -> PyResult<Py<PyAny>>,
     ) -> PyResult<Py<PyAny>> {
-        let xmin_holder: Option<Py<PyAny>> = match xmin_col {
-            Some(idx) => Some(decode_row_col_to_py(py, row, idx, ctx.cache)?),
-            None => None,
-        };
         let xmin_ptr = xmin_holder.as_ref().map_or(ctx.none_ptr, Py::as_ptr);
         match &self.kind {
             HydrateKind::Direct {
@@ -253,13 +238,12 @@ impl TableHydrationPlan {
                 let inst_ptr = inst.as_ptr();
                 if *has_any_post_process {
                     for (i, (slot, post)) in slots.iter().enumerate() {
-                        let raw = decode_row_col_to_py(py, row, col_offset + i, ctx.cache)?;
-                        let py_val = post.apply(py, raw)?;
+                        let py_val = post.apply(py, decode_cell(i)?)?;
                         slot.set_ptr(py, inst_ptr, py_val.as_ptr())?;
                     }
                 } else {
                     for (i, (slot, _)) in slots.iter().enumerate() {
-                        let py_val = decode_row_col_to_py(py, row, col_offset + i, ctx.cache)?;
+                        let py_val = decode_cell(i)?;
                         slot.set_ptr(py, inst_ptr, py_val.as_ptr())?;
                     }
                 }
@@ -273,8 +257,7 @@ impl TableHydrationPlan {
             } => {
                 let mut decoded = Vec::with_capacity(col_post.len());
                 for (i, post) in col_post.iter().enumerate() {
-                    let raw = decode_row_col_to_py(py, row, col_offset + i, ctx.cache)?;
-                    decoded.push(post.apply(py, raw)?);
+                    decoded.push(post.apply(py, decode_cell(i)?)?);
                 }
                 let disc_val = decoded[*disc_idx].bind(py);
                 for v in variants {
@@ -301,6 +284,24 @@ impl TableHydrationPlan {
         }
     }
 
+    #[inline]
+    pub(super) fn hydrate_row_at(
+        &self,
+        py: Python<'_>,
+        row: &PgRow,
+        col_offset: usize,
+        xmin_col: Option<usize>,
+        ctx: &RowHydrateCtx<'_>,
+    ) -> PyResult<Py<PyAny>> {
+        let xmin_holder = match xmin_col {
+            Some(idx) => Some(decode_row_col_to_py(py, row, idx, ctx.cache)?),
+            None => None,
+        };
+        self.hydrate_with_decoder(py, xmin_holder, ctx, |i| {
+            decode_row_col_to_py(py, row, col_offset + i, ctx.cache)
+        })
+    }
+
     pub(super) fn hydrate_from_json_row(
         &self,
         py: Python<'_>,
@@ -321,63 +322,10 @@ impl TableHydrationPlan {
         } else {
             None
         };
-        let xmin_ptr = xmin_holder.as_ref().map_or(ctx.none_ptr, Py::as_ptr);
-        match &self.kind {
-            HydrateKind::Direct {
-                slots,
-                has_any_post_process,
-            } => {
-                let inst =
-                    self.root_alloc
-                        .alloc_initialized(py, ctx.obj_new, ctx.zero_ptr, xmin_ptr)?;
-                let inst_ptr = inst.as_ptr();
-                for (i, ((slot, post), kind)) in slots.iter().zip(kinds.iter()).enumerate() {
-                    let raw = arr.get_item(i)?;
-                    let coerced = coerce_json_cell(py, &raw, kind, ctx.cache)?;
-                    let py_val = if *has_any_post_process {
-                        post.apply(py, coerced)?
-                    } else {
-                        coerced
-                    };
-                    slot.set_ptr(py, inst_ptr, py_val.as_ptr())?;
-                }
-                Ok(inst)
-            }
-            HydrateKind::PolymorphicSti {
-                col_post,
-                disc_idx,
-                root_slots,
-                variants,
-            } => {
-                let mut decoded = Vec::with_capacity(col_post.len());
-                for (i, (post, kind)) in col_post.iter().zip(kinds.iter()).enumerate() {
-                    let raw = arr.get_item(i)?;
-                    let coerced = coerce_json_cell(py, &raw, kind, ctx.cache)?;
-                    decoded.push(post.apply(py, coerced)?);
-                }
-                let disc_val = decoded[*disc_idx].bind(py);
-                for v in variants {
-                    if disc_val.eq(v.key.bind(py))? {
-                        let inst =
-                            v.alloc
-                                .alloc_initialized(py, ctx.obj_new, ctx.zero_ptr, xmin_ptr)?;
-                        let inst_ptr = inst.as_ptr();
-                        for (slot, root_idx) in &v.slots {
-                            slot.set_ptr(py, inst_ptr, decoded[*root_idx].as_ptr())?;
-                        }
-                        return Ok(inst);
-                    }
-                }
-                let inst =
-                    self.root_alloc
-                        .alloc_initialized(py, ctx.obj_new, ctx.zero_ptr, xmin_ptr)?;
-                let inst_ptr = inst.as_ptr();
-                for (slot, py_val) in root_slots.iter().zip(decoded.iter()) {
-                    slot.set_ptr(py, inst_ptr, py_val.as_ptr())?;
-                }
-                Ok(inst)
-            }
-        }
+        self.hydrate_with_decoder(py, xmin_holder, ctx, |i| {
+            let raw = arr.get_item(i)?;
+            coerce_json_cell(py, &raw, &kinds[i], ctx.cache)
+        })
     }
 
     pub(super) fn hydrate_rows(
@@ -405,19 +353,13 @@ impl TableHydrationPlan {
             self.check_column_oids(&res.columns, 0)?;
         }
         let xmin_col = if has_xmin { Some(expected) } else { None };
-        let zero_obj = 0u8.into_pyobject(py)?;
-        let none_obj = py.None();
-        let ctx = RowHydrateCtx {
-            cache: py_types(py)?,
-            obj_new: object_new_fn(py)?,
-            zero_ptr: zero_obj.as_ptr(),
-            none_ptr: none_obj.as_ptr(),
-        };
-        let mut out = Vec::with_capacity(res.rows.len());
-        for row in &res.rows {
-            out.push(self.hydrate_row_at(py, row, 0, xmin_col, &ctx)?);
-        }
-        Ok(out)
+        with_hydrate_ctx(py, |ctx| {
+            let mut out = Vec::with_capacity(res.rows.len());
+            for row in &res.rows {
+                out.push(self.hydrate_row_at(py, row, 0, xmin_col, ctx)?);
+            }
+            Ok(out)
+        })
     }
 }
 

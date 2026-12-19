@@ -9,24 +9,49 @@ use std::ffi::c_void;
 use pgdorm_wire::QueryResult;
 use pyo3::ffi;
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyList, PyString, PyTuple};
 
-use crate::convert::py_types;
+use crate::convert::{py_types, PyTypeCache};
 use crate::decode_py::decode_row_col_to_py;
 
-pub fn hydrate_query_result_with_py(
+static OBJECT_SETATTRO: PyOnceLock<usize> = PyOnceLock::new();
+
+pub(super) struct RowHydrateCtx<'py> {
+    pub(super) cache: &'static PyTypeCache,
+    pub(super) obj_new: &'py Bound<'py, PyAny>,
+    pub(super) zero_ptr: *mut ffi::PyObject,
+    pub(super) none_ptr: *mut ffi::PyObject,
+}
+
+pub(super) fn with_hydrate_ctx<R>(
     py: Python<'_>,
-    res: QueryResult,
+    f: impl FnOnce(&RowHydrateCtx<'_>) -> PyResult<R>,
+) -> PyResult<R> {
+    let zero_obj = 0u8.into_pyobject(py)?;
+    let none_obj = py.None();
+    let ctx = RowHydrateCtx {
+        cache: py_types(py)?,
+        obj_new: table::object_new_fn(py)?,
+        zero_ptr: zero_obj.as_ptr(),
+        none_ptr: none_obj.as_ptr(),
+    };
+    f(&ctx)
+}
+
+fn hydrate_rows_list<'py>(
+    py: Python<'py>,
+    res: &QueryResult,
     hydrate_cls: Option<&Py<PyAny>>,
-) -> PyResult<Py<PyAny>> {
+) -> PyResult<Bound<'py, PyList>> {
     let py_rows = if let Some(cls_obj) = hydrate_cls {
         let bound = cls_obj.bind(py);
         if bound.hasattr("__pg_nested_plan__")? {
-            nested::hydrate_nested_model(py, bound, &res)?
+            nested::hydrate_nested_model(py, bound, res)?
         } else if bound.hasattr("__pg_tuple_post__")? {
-            hydrate_tuple_rows_with_post(py, bound, &res)?
+            hydrate_tuple_rows_with_post(py, bound, res)?
         } else if bound.hasattr("__pg_into_plan__")? {
-            nested::hydrate_into_plan(py, bound, &res)?
+            nested::hydrate_into_plan(py, bound, res)?
         } else if bound.hasattr("__pg_is_type_table__")?
             && bound.getattr("__pg_is_type_table__")?.is_truthy()?
         {
@@ -40,9 +65,9 @@ pub fn hydrate_query_result_with_py(
         } else if bound.hasattr("__pg_column_order__")? {
             table::get_or_build_plan(py, bound)?
                 .borrow()
-                .hydrate_rows(py, &res)?
+                .hydrate_rows(py, res)?
         } else {
-            nested::hydrate_into_model(py, bound, &res)?
+            nested::hydrate_into_model(py, bound, res)?
         }
     } else {
         let cache = py_types(py)?;
@@ -57,7 +82,15 @@ pub fn hydrate_query_result_with_py(
         }
         rows
     };
-    let rows_list = PyList::new(py, py_rows)?;
+    PyList::new(py, py_rows)
+}
+
+pub fn hydrate_query_result_with_py(
+    py: Python<'_>,
+    res: QueryResult,
+    hydrate_cls: Option<&Py<PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    let rows_list = hydrate_rows_list(py, &res, hydrate_cls)?;
     Ok(PyTuple::new(
         py,
         [
@@ -67,6 +100,14 @@ pub fn hydrate_query_result_with_py(
     )?
     .into_any()
     .unbind())
+}
+
+pub fn hydrate_query_rows(res: QueryResult, hydrate_cls: Option<Py<PyAny>>) -> PyResult<Py<PyAny>> {
+    Python::attach(|py| {
+        Ok(hydrate_rows_list(py, &res, hydrate_cls.as_ref())?
+            .into_any()
+            .unbind())
+    })
 }
 
 pub fn hydrate_query_result(
@@ -135,27 +176,34 @@ pub(super) fn cls_uses_default_setattr(py: Python<'_>, cls: &Bound<'_, PyAny>) -
     if unsafe { ffi::PyType_Check(cls_ptr) } == 0 {
         return false;
     }
-    let Ok(builtins) = py.import("builtins") else {
-        return false;
-    };
-    let Ok(obj_cls) = builtins.getattr("object") else {
-        return false;
-    };
-    // SAFETY: `cls_ptr` passed `PyType_Check` and `builtins.object` is a CPython `type`.
-    let (cls_setattro, obj_setattro) = unsafe {
-        (
-            ffi::PyType_GetSlot(cls_ptr as *mut ffi::PyTypeObject, ffi::Py_tp_setattro),
+    let obj_setattro = *OBJECT_SETATTRO.get_or_init(py, || {
+        let Some(obj_cls) = py
+            .import("builtins")
+            .ok()
+            .and_then(|m| m.getattr("object").ok())
+        else {
+            return 0;
+        };
+        // SAFETY: `builtins.object` is a CPython `type`.
+        unsafe {
             ffi::PyType_GetSlot(
                 obj_cls.as_ptr() as *mut ffi::PyTypeObject,
                 ffi::Py_tp_setattro,
-            ),
-        )
+            ) as usize
+        }
+    });
+    if obj_setattro == 0 {
+        return false;
+    }
+    // SAFETY: `cls_ptr` passed `PyType_Check`.
+    let cls_setattro = unsafe {
+        ffi::PyType_GetSlot(cls_ptr as *mut ffi::PyTypeObject, ffi::Py_tp_setattro) as usize
     };
-    !cls_setattro.is_null() && cls_setattro == obj_setattro
+    cls_setattro == obj_setattro
 }
 
 /// Extract `tp_alloc` from a Python `type` object via `PyType_GetSlot` (`abi3`-safe).
-pub(super) fn extract_tp_alloc(cls: &Bound<'_, PyAny>) -> Option<ffi::allocfunc> {
+pub(crate) fn extract_tp_alloc(cls: &Bound<'_, PyAny>) -> Option<ffi::allocfunc> {
     let cls_ptr = cls.as_ptr();
     // SAFETY: `cls_ptr` is a valid borrowed Python object pointer held under `Python<'_>`.
     if unsafe { ffi::PyType_Check(cls_ptr) } == 0 {
@@ -227,7 +275,7 @@ impl SlotTarget {
     }
 }
 
-pub(super) fn resolve_descr_set(
+pub(crate) fn resolve_descr_set(
     cls: &Bound<'_, PyAny>,
     attr_name: &Bound<'_, PyString>,
 ) -> (Option<Py<PyAny>>, Option<ffi::descrsetfunc>) {

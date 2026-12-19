@@ -8,7 +8,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use crate::ddl::PyCompiledDdl;
 use crate::errors::wire_err_to_py;
-use crate::hydrate::hydrate_query_result;
+use crate::hydrate::hydrate_query_rows;
 use crate::pool::exec::ExecTarget;
 use crate::query::PyCompiledQuery;
 use crate::telemetry::active_traces;
@@ -53,16 +53,7 @@ impl PyTx {
         py: Python<'py>,
         query: PyCompiledQuery,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let tx = Arc::clone(&self.inner);
-        crate::spawn_py_future(py, async move {
-            let res = tx
-                .lock()
-                .await
-                .query_compiled_silent(&query.inner)
-                .await
-                .map_err(wire_err_to_py)?;
-            hydrate_query_result(res, None)
-        })
+        ExecTarget::tx(Arc::clone(&self.inner), Vec::new()).execute_compiled_silent(py, query)
     }
 
     #[pyo3(signature = (query, hydrate_cls=None))]
@@ -227,13 +218,7 @@ impl PyRowStream {
             };
             match batch_opt {
                 None => Ok(Python::attach(|py| py.None())),
-                Some(res) => {
-                    let pair = hydrate_query_result(res, hydrate_cls)?;
-                    Python::attach(|py| {
-                        let rows = pair.bind(py).get_item(0)?.unbind();
-                        Ok(rows)
-                    })
-                }
+                Some(res) => hydrate_query_rows(res, hydrate_cls),
             }
         })
     }

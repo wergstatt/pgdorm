@@ -12,7 +12,8 @@ use pyo3::prelude::*;
 use crate::convert::{extract_pg_type, py_to_value_ctx};
 use crate::query::insert_select::parse_typed_column_arrays;
 use crate::query::specs::{
-    parse_merge_returning, PyMergeAssignSpec, PyMergeSpec, PyOrderBySpec, PyReturningSpec,
+    parse_merge_returning, parse_returning_expr, PyMergeAssignSpec, PyMergeSpec, PyOrderBySpec,
+    PyReturningSpec,
 };
 use crate::query::specs::{PyCteDefSpec, PyOnConflictSpec, PyUpdateSetSpec};
 use crate::query::PyCompiledQuery;
@@ -29,13 +30,8 @@ pub(super) fn parse_returning_items(items: Vec<PyReturningSpec>) -> PyResult<Vec
             "old" => Ok(ReturningItem::Old(r.column)),
             "new" => Ok(ReturningItem::New(r.column)),
             "expr" => {
-                let expr = r
-                    .expr
-                    .ok_or_else(|| PyValueError::new_err("returning expr missing inner expr"))?;
-                Ok(ReturningItem::Expr {
-                    expr: expr.inner,
-                    alias: r.alias,
-                })
+                let (expr, alias) = parse_returning_expr(r)?;
+                Ok(ReturningItem::Expr { expr, alias })
             }
             other => Err(PyValueError::new_err(format!(
                 "unknown returning kind: {other}"

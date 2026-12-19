@@ -2,7 +2,7 @@
 
 mod exec;
 mod tx;
-use exec::{parse_opt_duration, split_search_path, ExecTarget, PySearchPath};
+use exec::{finish_single_probe, parse_opt_duration, split_search_path, ExecTarget, PySearchPath};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -129,7 +129,7 @@ impl PySession {
                     } else {
                         (Vec::new(), Vec::new(), false)
                     };
-                    let mut pairs = match conn
+                    let res = conn
                         .query_pipeline_with_probes(
                             prefix,
                             &[item],
@@ -137,22 +137,8 @@ impl PySession {
                             &hooks,
                             rollback_on_err,
                         )
-                        .await
-                    {
-                        Ok(pairs) => pairs,
-                        Err(pe) => {
-                            for completed in pe.completed_probes {
-                                if completed.user_idx == 0 {
-                                    attached
-                                        .record_outcome(completed.outcome, completed.rows_affected);
-                                }
-                            }
-                            return Err(wire_err_to_py(pe.error));
-                        }
-                    };
-                    let (qr, outcome) = pairs.remove(0);
-                    attached.record_outcome(outcome, qr.rows_affected);
-                    qr
+                        .await;
+                    finish_single_probe(attached, res)?
                 } else {
                     let qr = conn
                         .query_compiled(&query.inner, &hooks)
@@ -393,14 +379,7 @@ impl PyPool {
         py: Python<'py>,
         query: PyCompiledQuery,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let pool = self.inner.clone();
-        crate::spawn_py_future(py, async move {
-            let res = pool
-                .query_compiled_silent(&query.inner)
-                .await
-                .map_err(wire_err_to_py)?;
-            hydrate_query_result(res, None)
-        })
+        ExecTarget::pool(self.inner.clone(), Vec::new()).execute_compiled_silent(py, query)
     }
 
     fn execute_ddl<'py>(&self, py: Python<'py>, ddl: PyCompiledDdl) -> PyResult<Bound<'py, PyAny>> {
