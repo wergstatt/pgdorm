@@ -6,28 +6,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 from pgdorm._pgdorm import PostgresError, RustCompiledQuery, RustPool, RustSession, RustTx
-from pgdorm.model import Col, Table, col, pk
 from pgdorm.query import compile_statement, select
+from pgdorm.runtime._pg_catalog import PgNamespace, PgProc
 
 type BuiltinKindKey = Literal["scalar", "aggregate", "window", "set_returning"]
 type SafeFunctionList = tuple[tuple[str, BuiltinKindKey], ...]
-
-
-class PgNamespace(Table, schema="pg_catalog", read_only=True):
-    """Read-only catalog projection of `pg_catalog.pg_namespace`."""
-
-    oid: Col[int] = pk()
-    nspname: Col[str] = col()
-
-
-class PgProc(Table, schema="pg_catalog", read_only=True):
-    """Read-only catalog projection of `pg_catalog.pg_proc` for volatility inspection."""
-
-    proname: Col[str] = col()
-    pronamespace: Col[int] = col()
-    provolatile: Col[str] = col()
-    proretset: Col[bool] = col()
-    prokind: Col[str] = col()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

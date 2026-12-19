@@ -48,6 +48,7 @@ from pgdorm.runtime._sql_cov_report import (
     _rel_posix_path,
 )
 from pgdorm.runtime._sql_cov_schema import (
+    cols_for_tables,
     dml_target_and_verb,
     needs_async_schema_probes,
     record_dml_schema_outcome,
@@ -322,30 +323,6 @@ def _extract_def_callsite(stmt: Executable[object] | None) -> SqlCallsite | None
     if raw is None:
         return None
     return SqlCallsite(file=_norm_path(raw[0]), line=raw[1], function=raw[2], is_definition=True)
-
-
-def _not_null_for_tables(
-    tables: tuple[type[Table], ...],
-) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    out: dict[str, tuple[str, ...]] = {}
-    for tbl in tables:
-        cols = table_not_null_cols(tbl)
-        out.setdefault(tbl.__pg_table__, cols)
-        if tbl.__pg_schema__ is not None:
-            out.setdefault(f"{tbl.__pg_schema__}.{tbl.__pg_table__}", cols)
-    return tuple(out.items())
-
-
-def _range_cols_for_tables(
-    tables: tuple[type[Table], ...],
-) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    out: dict[str, tuple[str, ...]] = {}
-    for tbl in tables:
-        cols = table_range_cols(tbl)
-        out.setdefault(tbl.__pg_table__, cols)
-        if tbl.__pg_schema__ is not None:
-            out.setdefault(f"{tbl.__pg_schema__}.{tbl.__pg_table__}", cols)
-    return tuple(out.items())
 
 
 def _convert_branches(raw_branches: Sequence[RustBranchSpec]) -> tuple[SqlBranch, ...]:
@@ -869,8 +846,8 @@ def prepare_query_probe(
     if stmt is not None:
         not_null, range_cols, tables_by_key = extract_coverage_meta(stmt)
     else:
-        not_null = _not_null_for_tables(extra_tables)
-        range_cols = _range_cols_for_tables(extra_tables)
+        not_null = cols_for_tables(extra_tables, table_not_null_cols)
+        range_cols = cols_for_tables(extra_tables, table_range_cols)
         tables_by_key = {
             f"{t.__pg_schema__}.{t.__pg_table__}" if t.__pg_schema__ else t.__pg_table__: t
             for t in extra_tables

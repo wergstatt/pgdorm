@@ -418,9 +418,7 @@ class Pipeline(ReadPipeline):
     def insert[T: Table, OutT](
         self, row: T | Create[T], *, into: type[OutT] | None = None, tag: str | None = None
     ) -> PipeHandle[T] | PipeHandle[OutT]:
-        if into is not None:
-            return self.add(build_insert_stmt(row, into=into, tag=tag))
-        return self.add(build_insert_stmt(row, tag=tag))
+        return self.add(build_insert_stmt(row, into=into, tag=tag))
 
     @overload
     def update[T: Table](

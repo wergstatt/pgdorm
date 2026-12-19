@@ -3,8 +3,9 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from pgdorm.enums import CheckStatus, OnCommit, PoolMode
-from pgdorm.model import Col, JsonObject, Table, col, pk
+from pgdorm.model import Col, JsonObject, Table, col
 from pgdorm.query import func, lit, new, old, select, select_expr, update
+from pgdorm.runtime._pg_catalog import PgExtension, PgNamespace
 from pgdorm.runtime._pool import Pool, ReadPool
 
 
@@ -67,16 +68,6 @@ class DoctorReport:
             ["", "Recommended Pool.connect(...) configuration:", self.recommended_connect_snippet]
         )
         return "\n".join(lines)
-
-
-class PgExtension(Table, schema="pg_catalog", read_only=True):
-    extname: Col[str] = pk()
-    extversion: Col[str] = col()
-
-
-class PgNamespace(Table, schema="pg_catalog", read_only=True):
-    oid: Col[int] = pk()
-    nspname: Col[str] = col()
 
 
 class PgdormDoctorStage(Table, temp=True, on_commit=OnCommit.DROP):

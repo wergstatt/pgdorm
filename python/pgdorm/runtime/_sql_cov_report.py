@@ -4,6 +4,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from pgdorm.enums import SqlBranchKind
+from pgdorm.runtime._sql_cov_export import (
+    _query_sort_key,
+    _rel_posix_path,
+)
 lazy from pgdorm.runtime._sql_cov_export import (
     render_cobertura,
     render_codequality,
@@ -119,13 +123,6 @@ def _merge_ack_reason(left: str | None, right: str | None) -> str | None:
     return min(left, right)
 
 
-def _query_sort_key(q: SqlQueryCoverage) -> tuple[str, int, str]:
-    if q.callsites:
-        first = q.callsites[0]
-        return (first.file, first.line, q.shape_hash)
-    return ("", 0, q.shape_hash)
-
-
 def _merge_hit_counts(
     left: tuple[int, ...], right: tuple[int, ...], branch_count: int
 ) -> tuple[int, ...]:
@@ -208,17 +205,6 @@ def _resolve_base_dir(base_dir: Path | str | None, report_root: str | None) -> P
         if candidate.is_dir():
             return candidate.resolve()
     return Path.cwd().resolve()
-
-
-def _rel_posix_path(file_path: str, base_dir: Path) -> str:
-    raw = file_path.replace("\\", "/")
-    p = Path(raw)
-    if not p.is_absolute():
-        return p.as_posix()
-    try:
-        return p.resolve().relative_to(base_dir).as_posix()
-    except ValueError:
-        return p.as_posix()
 
 
 def _query_label(q: SqlQueryCoverage, base_dir: Path) -> str:
@@ -316,18 +302,36 @@ def _query_to_dict(q: SqlQueryCoverage) -> dict[str, object]:
     }
 
 
-def _require_str(mapping: Mapping[str, object], key: str) -> str:
+def _require_typed[T](
+    mapping: Mapping[str, object], key: str, expected: type[T], *, label: str
+) -> T:
     val = mapping.get(key)
-    if not isinstance(val, str):
-        raise TypeError(f"Expected string for {key!r}, got {type(val).__name__}")
+    if (expected is int and isinstance(val, bool)) or not isinstance(val, expected):
+        raise TypeError(f"Expected {label} for {key!r}, got {type(val).__name__}")
     return val
+
+
+def _require_opt_typed[T](
+    mapping: Mapping[str, object],
+    key: str,
+    expected: type[T],
+    *,
+    label: str,
+) -> T | None:
+    val = mapping.get(key)
+    if val is None:
+        return None
+    if (expected is int and isinstance(val, bool)) or not isinstance(val, expected):
+        raise TypeError(f"Expected {label} for {key!r}, got {type(val).__name__}")
+    return val
+
+
+def _require_str(mapping: Mapping[str, object], key: str) -> str:
+    return _require_typed(mapping, key, str, label="string")
 
 
 def _require_opt_str(mapping: Mapping[str, object], key: str) -> str | None:
-    val = mapping.get(key)
-    if val is not None and not isinstance(val, str):
-        raise TypeError(f"Expected str | None for {key!r}, got {type(val).__name__}")
-    return val
+    return _require_opt_typed(mapping, key, str, label="str | None")
 
 
 def _require_opt_nonempty_str(mapping: Mapping[str, object], key: str) -> str | None:
@@ -341,28 +345,31 @@ def _require_opt_nonempty_str(mapping: Mapping[str, object], key: str) -> str | 
 
 
 def _require_int(mapping: Mapping[str, object], key: str) -> int:
-    val = mapping.get(key)
-    if isinstance(val, bool) or not isinstance(val, int):
-        raise TypeError(f"Expected int for {key!r}, got {type(val).__name__}")
-    return val
+    return _require_typed(mapping, key, int, label="int")
 
 
 def _require_opt_int(mapping: Mapping[str, object], key: str, *, default: int = 0) -> int:
-    val = mapping.get(key)
-    if val is None:
-        return default
-    if isinstance(val, bool) or not isinstance(val, int):
-        raise TypeError(f"Expected int for {key!r}, got {type(val).__name__}")
-    return val
+    val = _require_opt_typed(mapping, key, int, label="int")
+    return default if val is None else val
 
 
 def _require_opt_bool(mapping: Mapping[str, object], key: str, *, default: bool = False) -> bool:
-    val = mapping.get(key)
-    if val is None:
-        return default
-    if not isinstance(val, bool):
-        raise TypeError(f"Expected bool for {key!r}, got {type(val).__name__}")
-    return val
+    val = _require_opt_typed(mapping, key, bool, label="bool")
+    return default if val is None else val
+
+
+def _require_tuple_of[T](
+    mapping: Mapping[str, object], key: str, expected: type[T], *, elem_label: str
+) -> tuple[T, ...]:
+    raw = mapping.get(key, ())
+    if not isinstance(raw, list | tuple):
+        raise TypeError(f"Expected list[{elem_label}] for {key!r}, got {type(raw).__name__}")
+    out: list[T] = []
+    for item in raw:
+        if (expected is int and isinstance(item, bool)) or not isinstance(item, expected):
+            raise TypeError(f"Expected {elem_label} inside {key!r}, got {type(item).__name__}")
+        out.append(item)
+    return tuple(out)
 
 
 def _require_mapping_list(mapping: Mapping[str, object], key: str) -> list[Mapping[str, object]]:
@@ -378,27 +385,11 @@ def _require_mapping_list(mapping: Mapping[str, object], key: str) -> list[Mappi
 
 
 def _require_int_tuple(mapping: Mapping[str, object], key: str) -> tuple[int, ...]:
-    raw = mapping.get(key, ())
-    if not isinstance(raw, list | tuple):
-        raise TypeError(f"Expected list[int] for {key!r}, got {type(raw).__name__}")
-    out: list[int] = []
-    for item in raw:
-        if isinstance(item, bool) or not isinstance(item, int):
-            raise TypeError(f"Expected int inside {key!r}, got {type(item).__name__}")
-        out.append(item)
-    return tuple(out)
+    return _require_tuple_of(mapping, key, int, elem_label="int")
 
 
 def _require_str_tuple(mapping: Mapping[str, object], key: str) -> tuple[str, ...]:
-    raw = mapping.get(key, ())
-    if not isinstance(raw, list | tuple):
-        raise TypeError(f"Expected list[str] for {key!r}, got {type(raw).__name__}")
-    out: list[str] = []
-    for item in raw:
-        if not isinstance(item, str):
-            raise TypeError(f"Expected str inside {key!r}, got {type(item).__name__}")
-        out.append(item)
-    return tuple(out)
+    return _require_tuple_of(mapping, key, str, elem_label="str")
 
 
 def _parse_callsite(item: Mapping[str, object]) -> SqlCallsite:

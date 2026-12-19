@@ -7,53 +7,18 @@ from typing import assert_never
 from pgdorm._pgdorm import PostgresError, RustCompiledDdl, RustCompiledQuery, RustPool
 from pgdorm.model import (
     AnyTable,
-    Col,
     FrozenRegistry,
     Grant,
     Registry,
     RegistryItem,
     Role,
     SchemaLintError,
-    Table,
-    col,
-    pk,
 )
 from pgdorm.query import compile_statement, func, select, select_expr
+from pgdorm.runtime._pg_catalog import PgClass, PgNamespace, PgPolicy, PgRoles
 
 _DUPLICATE_OBJECT_SQLSTATE = "42710"
 _DEFAULT_SEQUENCE_PRIVS: tuple[str, ...] = ("USAGE", "SELECT")
-
-
-class _PgRoles(Table, schema="pg_catalog", read_only=True):
-    rolname: Col[str] = pk()
-
-
-_PgRoles.__pg_table__ = "pg_roles"
-
-
-class _PgNamespace(Table, schema="pg_catalog", read_only=True):
-    oid: Col[int] = pk()
-    nspname: Col[str] = col()
-
-
-_PgNamespace.__pg_table__ = "pg_namespace"
-
-
-class _PgClass(Table, schema="pg_catalog", read_only=True):
-    oid: Col[int] = pk()
-    relname: Col[str] = col()
-    relnamespace: Col[int] = col()
-
-
-_PgClass.__pg_table__ = "pg_class"
-
-
-class _PgPolicy(Table, schema="pg_catalog", read_only=True):
-    polrelid: Col[int] = col()
-    polname: Col[str] = col()
-
-
-_PgPolicy.__pg_table__ = "pg_policy"
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -325,9 +290,7 @@ async def _fetch_rbac_existing_state(
         idx_roles = len(queries)
         queries.append(
             compile_statement(
-                select(_PgRoles)
-                .columns(_PgRoles.rolname)
-                .where(_PgRoles.rolname.in_any(role_names)),
+                select(PgRoles).columns(PgRoles.rolname).where(PgRoles.rolname.in_any(role_names)),
                 search_path=search_path,
             )
         )
@@ -335,11 +298,11 @@ async def _fetch_rbac_existing_state(
         idx_policies = len(queries)
         queries.append(
             compile_statement(
-                select(_PgPolicy)
-                .join(_PgClass, on=_PgPolicy.polrelid == _PgClass.oid)
-                .join(_PgNamespace, on=_PgClass.relnamespace == _PgNamespace.oid)
-                .columns(_PgNamespace.nspname, _PgClass.relname, _PgPolicy.polname)
-                .where(_PgNamespace.nspname.in_any(policy_schemas)),
+                select(PgPolicy)
+                .join(PgClass, on=PgPolicy.polrelid == PgClass.oid)
+                .join(PgNamespace, on=PgClass.relnamespace == PgNamespace.oid)
+                .columns(PgNamespace.nspname, PgClass.relname, PgPolicy.polname)
+                .where(PgNamespace.nspname.in_any(policy_schemas)),
                 search_path=search_path,
             )
         )
