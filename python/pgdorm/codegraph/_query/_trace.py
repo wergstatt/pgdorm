@@ -6,11 +6,11 @@ from typing import Literal
 
 from pgdorm.codegraph._query._inspect import resolve_focal_symbols
 from pgdorm.codegraph._query._overlay import (
-    NODE_COLS,
+    EdgeHopSpec,
     WorkspaceScope,
-    build_overlay_bundle,
+    build_edge_hop_query,
+    hydrate_symbols,
     resolve_workspace_scope,
-    row_to_symbol_match,
 )
 from pgdorm.codegraph._query._types import (
     NEIGHBORHOOD_EDGE_IDS,
@@ -18,21 +18,8 @@ from pgdorm.codegraph._query._types import (
     edge_kind_name,
     is_test_path,
 )
-from pgdorm.codegraph._schema import EdgeKindType, GraphFile, SymbolEdge, SymbolNode
+from pgdorm.codegraph._schema import EdgeKindType
 from pgdorm.codegraph._sync import BASE_WORKSPACE
-from pgdorm.query import (
-    Cte,
-    ResultRow,
-    Select,
-    SetOp,
-    WithQuery,
-    cte,
-    lit,
-    not_exists,
-    select,
-    union_all,
-    with_,
-)
 from pgdorm.runtime import Pool
 
 TraceDirection = Literal["both", "forward", "reverse"]
@@ -62,16 +49,6 @@ class TraceResult:
     max_depth: int
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _HopSpec:
-    """Parameters for one level-synchronous frontier expansion query."""
-
-    frontier: tuple[str, ...]
-    fwd_ids: tuple[EdgeKindType, ...]
-    rev_ids: tuple[EdgeKindType, ...]
-    include_tests: bool
-
-
 def _direction_edge_ids(
     direction: TraceDirection,
     *,
@@ -82,68 +59,6 @@ def _direction_edge_ids(
         return NEIGHBORHOOD_EDGE_IDS, NEIGHBORHOOD_EDGE_IDS
     want_forward = (direction == "forward") == expand_fwd
     return (NEIGHBORHOOD_EDGE_IDS, ffi_only) if want_forward else (ffi_only, NEIGHBORHOOD_EDGE_IDS)
-
-
-def _edge_branch(
-    ws_id: int,
-    spec: _HopSpec,
-    *,
-    forward: bool,
-    overridden: Cte | None = None,
-) -> Select[ResultRow]:
-    from_col = SymbolEdge.source_key if forward else SymbolEdge.target_key
-    to_col = SymbolEdge.target_key if forward else SymbolEdge.source_key
-    edge_ids = spec.fwd_ids if forward else spec.rev_ids
-    pred = (
-        (SymbolEdge.code_workspace_id == ws_id)
-        & from_col.in_any(spec.frontier)
-        & SymbolEdge.edge_kind_type_id.in_any(edge_ids)
-    )
-    if not spec.include_tests:
-        fp = SymbolEdge.file_path
-        pred = pred & ~(fp.ilike("tests/%") | fp.ilike("%/test_%.py"))
-    if overridden is not None:
-        pred = pred & not_exists(
-            select(overridden)
-            .columns(lit(1))
-            .where(overridden[GraphFile.file_path] == SymbolEdge.file_path)
-        )
-    return (
-        select(SymbolEdge)
-        .columns(
-            from_col.alias("from_key"),
-            to_col.alias("to_key"),
-            SymbolEdge.edge_kind_type_id.alias("edge_kind_type_id"),
-            SymbolEdge.line.alias("line"),
-        )
-        .where(pred)
-    )
-
-
-def _build_hop_query(
-    scope: WorkspaceScope,
-    spec: _HopSpec,
-) -> SetOp[ResultRow] | WithQuery[ResultRow]:
-    if not scope.is_overlay:
-        fwd = _edge_branch(scope.ws_id, spec, forward=True)
-        rev = _edge_branch(scope.ws_id, spec, forward=False)
-        return union_all(fwd, rev)
-    assert scope.base_ws_id is not None
-    overridden = cte(
-        "overridden_files",
-        select(GraphFile)
-        .columns(GraphFile.file_path)
-        .where(GraphFile.code_workspace_id == scope.ws_id),
-        materialized=True,
-    )
-    ws_fwd = _edge_branch(scope.ws_id, spec, forward=True)
-    base_fwd = _edge_branch(scope.base_ws_id, spec, forward=True, overridden=overridden)
-    ws_rev = _edge_branch(scope.ws_id, spec, forward=False)
-    base_rev = _edge_branch(scope.base_ws_id, spec, forward=False, overridden=overridden)
-    return with_(
-        overridden,
-        query=union_all(union_all(ws_fwd, base_fwd), union_all(ws_rev, base_rev)),
-    )
 
 
 def _dedupe_hop_edges(rows: Sequence[tuple[object, ...]]) -> list[tuple[str, str, str, int]]:
@@ -220,9 +135,9 @@ async def _search_shortest_path(
         frontier = fwd_frontier if expand_fwd else rev_frontier
         fwd_ids, rev_ids = _direction_edge_ids(direction, expand_fwd=expand_fwd)
         rows = await pool.all(
-            _build_hop_query(
+            build_edge_hop_query(
                 scope,
-                _HopSpec(
+                EdgeHopSpec(
                     frontier=frontier,
                     fwd_ids=fwd_ids,
                     rev_ids=rev_ids,
@@ -238,25 +153,6 @@ async def _search_shortest_path(
         if meet is not None:
             return _reconstruct_meeting_path(meet, fwd_parent, rev_parent)
     return []
-
-
-async def _hydrate_symbols(
-    pool: Pool,
-    scope: WorkspaceScope,
-    keys: tuple[str, ...],
-) -> dict[str, SymbolMatch]:
-    bundle = build_overlay_bundle(scope)
-    nodes = bundle.nodes
-    node_exprs = tuple(nodes[col] for col in NODE_COLS)
-    rows = await pool.all(
-        with_(
-            nodes,
-            query=(
-                select(nodes).columns(*node_exprs).where(nodes[SymbolNode.symbol_key].in_any(keys))
-            ),
-        )
-    )
-    return {m.symbol_key: m for m in (row_to_symbol_match(r) for r in rows)}
 
 
 def _assemble_steps(
@@ -342,7 +238,7 @@ async def trace_path(
         include_tests=include_tests,
     )
     hydrated = (
-        await _hydrate_symbols(pool, scope, tuple(step[0] for step in raw_path)) if raw_path else {}
+        await hydrate_symbols(pool, scope, tuple(step[0] for step in raw_path)) if raw_path else {}
     )
     steps = _assemble_steps(raw_path, hydrated, include_tests=include_tests) if raw_path else ()
     if not steps:

@@ -1,19 +1,21 @@
-"""Recursive CTE impact and affected-file analysis for `pgdorm.codegraph`."""
+"""Level-synchronous frontier BFS impact and affected-file analysis for `pgdorm.codegraph`."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 from pgdorm.codegraph._query._inspect import resolve_focal_symbols
 from pgdorm.codegraph._query._overlay import (
-    NODE_COLS,
+    EdgeHopSpec,
     WorkspaceScope,
+    build_edge_hop_query,
     build_overlay_bundle,
+    hydrate_symbols,
     resolve_workspace_scope,
-    row_to_symbol_match,
     symbol_sort_key,
 )
 from pgdorm.codegraph._query._spans import merge_file_specs, select_span_seeds
 from pgdorm.codegraph._query._types import (
-    REVERSE_IMPACT_EDGE_IDS,
+    NEIGHBORHOOD_EDGE_IDS,
     AffectedResult,
     ImpactResult,
     SymbolMatch,
@@ -24,141 +26,44 @@ from pgdorm.codegraph._query._types import (
     is_unit_test_path,
     kind_name,
 )
-from pgdorm.codegraph._schema import EdgeKindType, NodeKindType, SymbolEdge, SymbolNode
+from pgdorm.codegraph._schema import EdgeKindType, NodeKindType, SymbolNode
 from pgdorm.codegraph._sync import BASE_WORKSPACE
-from pgdorm.enums import JoinKind
-from pgdorm.query import (
-    ResultRow,
-    WithQuery,
-    count,
-    cte,
-    lit,
-    not_exists,
-    recursive_cte,
-    select,
-    union_all,
-    with_,
-)
+from pgdorm.query import select, with_
 from pgdorm.runtime import Pool
 
 HUB_FANIN_THRESHOLD = 40
+_FFI_ONLY_EDGE_IDS: tuple[EdgeKindType, ...] = (EdgeKindType.FFI_BINDS,)
 
 
-def _build_impact_query(
-    scope: WorkspaceScope,
-    seed_keys: tuple[str, ...],
+def _expand_impact_level(
+    rows: Sequence[tuple[object, ...]],
+    discovered: dict[str, tuple[str, int, int]],
+    seed_set: frozenset[str],
     *,
-    max_depth: int,
-) -> WithQuery[ResultRow]:
-    bundle = build_overlay_bundle(scope)
-    nodes = bundle.nodes
-    edges = bundle.edges
+    depth: int,
+    damp_hubs: bool,
+) -> tuple[tuple[str, ...], set[str]]:
+    grouped: dict[str, list[tuple[str, str, int]]] = {}
+    for row in rows:
+        from_key = str(row[0])
+        to_key = str(row[1])
+        ek_name = edge_kind_name(int(str(row[2])))
+        line = int(str(row[3]))
+        grouped.setdefault(from_key, []).append((to_key, ek_name, line))
 
-    # Changing target impacts source across dependency, table-query, and doc edges.
-    rev_edges = (
-        select(edges)
-        .columns(
-            edges[SymbolEdge.target_key].alias("from_key"),
-            edges[SymbolEdge.source_key].alias("to_key"),
-            edges[SymbolEdge.edge_kind_type_id].alias("edge_kind_type_id"),
-            edges[SymbolEdge.line].alias("line"),
-        )
-        .where(
-            edges[SymbolEdge.edge_kind_type_id].in_any(
-                (*REVERSE_IMPACT_EDGE_IDS, EdgeKindType.FFI_BINDS)
-            )
-        )
-    )
-    # FFI_BINDS links Rust exports -> Python .pyi stubs, so propagate forward too.
-    fwd_ffi_edges = (
-        select(edges)
-        .columns(
-            edges[SymbolEdge.source_key].alias("from_key"),
-            edges[SymbolEdge.target_key].alias("to_key"),
-            edges[SymbolEdge.edge_kind_type_id].alias("edge_kind_type_id"),
-            edges[SymbolEdge.line].alias("line"),
-        )
-        .where(edges[SymbolEdge.edge_kind_type_id] == EdgeKindType.FFI_BINDS)
-    )
-    prop_edges = cte("prop_edges", union_all(rev_edges, fwd_ffi_edges), materialized=True)
-
-    from_col = lit("", pg_type="text").alias("from_key")
-    to_col = lit("", pg_type="text").alias("to_key")
-    node_key_col = lit("", pg_type="text").alias("node_key")
-    ek_col = lit(0, pg_type="int4").alias("edge_kind_type_id")
-    line_col = lit(0, pg_type="int4").alias("line")
-    depth_col = lit(1, pg_type="int4").alias("depth")
-
-    hub_nodes = cte(
-        "hub_nodes",
-        (
-            select(prop_edges)
-            .columns(prop_edges[from_col].alias("node_key"))
-            .group_by(prop_edges[from_col])
-            .having(count() > HUB_FANIN_THRESHOLD)
-        ),
-        materialized=True,
-    )
-
-    walk = recursive_cte(
-        "impact_walk",
-        base=(
-            select(prop_edges)
-            .columns(
-                prop_edges[to_col].alias("node_key"),
-                prop_edges[ek_col].alias("edge_kind_type_id"),
-                prop_edges[line_col].alias("line"),
-                depth_col,
-            )
-            .where(prop_edges[from_col].in_any(seed_keys))
-        ),
-        step=lambda self_ref: (
-            select(prop_edges)
-            .join_cte(self_ref, prop_edges[from_col], self_ref[node_key_col])
-            .columns(
-                prop_edges[to_col].alias("node_key"),
-                prop_edges[ek_col].alias("edge_kind_type_id"),
-                prop_edges[line_col].alias("line"),
-                (self_ref[depth_col] + 1).alias("depth"),
-            )
-            .where(
-                (self_ref[depth_col] < max_depth)
-                & not_exists(
-                    select(hub_nodes)
-                    .columns(lit(1))
-                    .where(hub_nodes[node_key_col] == self_ref[node_key_col])
-                )
-            )
-        ),
-        columns=("node_key", "edge_kind_type_id", "line", "depth"),
-        cycle=(("node_key",), "is_cycle", "path"),
-    )
-
-    node_exprs = tuple(nodes[col] for col in NODE_COLS)
-    return with_(
-        prop_edges,
-        hub_nodes,
-        walk,
-        nodes,
-        query=(
-            select(walk)
-            .join_cte(nodes, walk[node_key_col], nodes[SymbolNode.symbol_key])
-            .join_cte(
-                hub_nodes,
-                walk[node_key_col],
-                hub_nodes[node_key_col],
-                kind=JoinKind.LEFT,
-            )
-            .columns(
-                *node_exprs,
-                walk[ek_col],
-                walk[line_col],
-                walk[depth_col],
-                hub_nodes[node_key_col].alias("damped_hub"),
-            )
-            .where(~walk.cycle_flag)
-        ),
-    )
+    damped_keys: set[str] = set()
+    next_nodes: set[str] = set()
+    for from_key in sorted(grouped):
+        outgoing = grouped[from_key]
+        if damp_hubs and len(outgoing) > HUB_FANIN_THRESHOLD:
+            damped_keys.add(from_key)
+            continue
+        for to_key, ek_name, line in sorted(outgoing):
+            if to_key in seed_set or to_key in discovered:
+                continue
+            discovered[to_key] = (ek_name, line, depth)
+            next_nodes.add(to_key)
+    return tuple(sorted(next_nodes)), damped_keys
 
 
 async def _walk_impact(
@@ -170,27 +75,47 @@ async def _walk_impact(
 ) -> tuple[list[SymbolMatch], tuple[str, ...]]:
     if not seed_keys or max_depth <= 0:
         return [], ()
-    rows = await pool.all(_build_impact_query(scope, seed_keys, max_depth=max_depth))
     seed_set = frozenset(seed_keys)
-    best_by_key: dict[str, SymbolMatch] = {}
-    damped: set[str] = set()
-    for row in rows:
-        sym = row_to_symbol_match(
-            row[:10],
-            edge_kind=edge_kind_name(int(str(row[10]))),
-            line=int(str(row[11])),
-            depth=int(str(row[12])),
+    frontier = tuple(sorted(seed_set))
+    discovered: dict[str, tuple[str, int, int]] = {}
+    damped_keys: set[str] = set()
+
+    for depth in range(1, max_depth + 1):
+        if not frontier:
+            break
+        rows = await pool.all(
+            build_edge_hop_query(
+                scope,
+                EdgeHopSpec(
+                    frontier=frontier,
+                    fwd_ids=_FFI_ONLY_EDGE_IDS,
+                    rev_ids=NEIGHBORHOOD_EDGE_IDS,
+                    include_tests=True,
+                ),
+            )
         )
-        if sym.symbol_key in seed_set:
-            continue
-        if row[13] is not None and sym.depth < max_depth:
-            damped.add(sym.qualified_name or sym.name)
-        prev = best_by_key.get(sym.symbol_key)
-        if prev is None or sym.depth < prev.depth:
-            best_by_key[sym.symbol_key] = sym
-    items = list(best_by_key.values())
+        frontier, level_damped = _expand_impact_level(
+            rows,
+            discovered,
+            seed_set,
+            depth=depth,
+            damp_hubs=depth > 1,
+        )
+        damped_keys.update(level_damped)
+
+    if not discovered:
+        return [], ()
+    hydrated = await hydrate_symbols(pool, scope, tuple(sorted(discovered)))
+    items = [
+        replace(sym, edge_kind=ek_name, line=line, depth=depth)
+        for key, (ek_name, line, depth) in discovered.items()
+        if (sym := hydrated.get(key)) is not None
+    ]
     items.sort(key=lambda s: (s.depth, *symbol_sort_key(s)))
-    return items, tuple(sorted(damped))
+    damped = tuple(
+        sorted(sym.qualified_name or sym.name for k in damped_keys if (sym := hydrated.get(k)))
+    )
+    return items, damped
 
 
 def _record_path_depth(
