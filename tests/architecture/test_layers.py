@@ -58,11 +58,15 @@ def test_pgdorm_subpackage_layout_and_no_ancestor_imports() -> None:
             violations.append(f"{rel}: unexpected nesting depth under `python/pgdorm/`")
 
     # A module importing its own (or any enclosing) package facade closes an import cycle
-    # through that `__init__.py`; only `pgdorm.testing` builds on the root facade by design.
+    # through that `__init__.py`; only `pgdorm.testing` and `pgdorm.codegraph` build on the
+    # root facade by design.
     for mod, deps in sorted(dag.items()):
         ancestors = {mod.rsplit(".", n)[0] for n in range(1, mod.count(".") + 1)}
         for dep in deps:
-            if dep in ancestors and (mod, dep) != ("pgdorm.testing", "pgdorm"):
+            if dep in ancestors and (mod, dep) not in (
+                ("pgdorm.testing", "pgdorm"),
+                ("pgdorm.codegraph", "pgdorm"),
+            ):
                 violations.append(f"{mod} -> {dep}: never import an enclosing package facade")
 
     assert not violations, "Subpackage layout violations in python/pgdorm:\n  " + "\n  ".join(

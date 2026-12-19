@@ -13,6 +13,9 @@ MODEL = tuple(f"pgdorm.model.{n}" for n in ("_expr", "_fields", "_rules", "_sche
 QUERY = tuple(f"pgdorm.query.{n}" for n in ("_clauses", "_ast", "_compile"))
 RUNTIME = tuple(f"pgdorm.runtime.{n}" for n in ("_primitives", "_sql_cov", "_exec", "_pool"))
 MIGRATE = tuple(f"pgdorm.migrate.{n}" for n in ("_catalog", "_plan", "_exec", "_cli"))
+CODEGRAPH = tuple(
+    f"pgdorm.codegraph.{n}" for n in ("_extract", "_schema", "_sync", "_query", "_cli")
+)
 RUST_CRATES = (
     "pgdorm-ir",
     "pgdorm-erd",
@@ -79,6 +82,12 @@ DIAGRAMS: tuple[Diagram, ...] = (
         title="Module dependencies inside pgdorm.testing",
         source="python",
         build=lambda: modules_dot(python_graph(), ("pgdorm.testing",), "testing"),
+    ),
+    Diagram(
+        stem="arch-codegraph",
+        title="Module dependencies inside the five pgdorm.codegraph sub-layers",
+        source="python",
+        build=lambda: modules_dot(python_graph(), CODEGRAPH, "codegraph"),
     ),
     Diagram(
         stem="arch-crates",
