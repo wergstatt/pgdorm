@@ -171,6 +171,10 @@ pub fn compile_ddl_checked(stmt: &DdlStmt) -> Result<String, pgdorm_ir::IrError>
             pgdorm_ir::validate_opt_comment(comment.as_deref())?;
             Ok(compile_ddl(stmt))
         }
+        DdlStmt::CreateIndex { opclasses, .. } => {
+            pgdorm_ir::validate_opclasses(opclasses)?;
+            Ok(compile_ddl(stmt))
+        }
         _ => Ok(compile_ddl(stmt)),
     }
 }

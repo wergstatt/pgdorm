@@ -302,6 +302,7 @@ fn ddl_compiler_produces_balanced_sql_250_cases() {
                         generated_stored: false,
                     },
                 ],
+                primary_key_name: None,
                 pk_columns: vec!["id".into()],
                 uniques: Vec::new(),
                 temporals: Vec::new(),

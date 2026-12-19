@@ -22,6 +22,7 @@ fn create_table_check_keeps_multiline_literal() {
         schema: "public".into(),
         name: "front_desk_note".into(),
         columns: vec![col("front_desk_note_id", None), col("message", None)],
+        primary_key_name: None,
         pk_columns: vec!["front_desk_note_id".into()],
         uniques: vec![],
         temporals: vec![],

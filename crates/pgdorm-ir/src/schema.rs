@@ -93,9 +93,29 @@ pub struct IndexDef {
     pub nulls_not_distinct: bool,
     pub where_sql: Option<String>,
     pub method: IndexMethod,
-    pub opclass: Option<String>,
+    pub opclasses: Vec<Option<String>>,
+    pub include: Vec<String>,
     pub exprs: Vec<Option<String>>,
     pub storage_params: Vec<StorageParam>,
+}
+
+/// Validate a PostgreSQL index operator class identifier path (`opclass` or `schema.opclass`).
+pub fn validate_opclass(opclass: &str) -> Result<(), IrError> {
+    let trimmed = opclass.trim();
+    if !trimmed.is_empty() && !crate::types::validate_sql_ident_path(trimmed) {
+        return Err(IrError::InvalidIndexOpclass {
+            raw: opclass.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// Validate every entry in a per-column index operator class slice.
+pub fn validate_opclasses(opclasses: &[Option<String>]) -> Result<(), IrError> {
+    for oc in opclasses.iter().flatten() {
+        validate_opclass(oc)?;
+    }
+    Ok(())
 }
 
 /// Table-level `EXCLUDE USING <method> (col WITH op, ...) [WHERE (...)]` constraint.
@@ -221,7 +241,8 @@ impl TableDef {
                 nulls_not_distinct: false,
                 where_sql,
                 method,
-                opclass: None,
+                opclasses: Vec::new(),
+                include: Vec::new(),
                 exprs: Vec::new(),
                 storage_params: Vec::new(),
             });

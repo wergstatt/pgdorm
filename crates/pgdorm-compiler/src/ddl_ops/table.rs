@@ -48,6 +48,7 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
         schema,
         name,
         columns,
+        primary_key_name,
         pk_columns,
         uniques,
         temporals,
@@ -64,6 +65,7 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
     let con_defs = format_table_constraints(&TableConstraintsSpec {
         table: name,
         default_schema: Some(schema),
+        pk_name: primary_key_name.as_deref(),
         pk_columns: &pk_refs,
         uniques: uniques
             .iter()
@@ -293,6 +295,9 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
             nulls_not_distinct,
             concurrently,
             where_sql,
+            method,
+            opclasses,
+            include,
         } => format_create_index_sql(&CreateIndexSqlSpec {
             unique: *unique,
             nulls_not_distinct: *nulls_not_distinct,
@@ -303,8 +308,9 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
             cols: columns,
             column_orders: &[],
             where_sql: where_sql.as_deref(),
-            method: &pgdorm_ir::IndexMethod::Btree,
-            opclass: None,
+            method,
+            opclasses,
+            include,
             exprs: &[],
             storage_params: &[],
         }),
@@ -418,9 +424,8 @@ pub(crate) fn format_index_col_list(
     cols: &[String],
     orders: &[pgdorm_ir::IndexColumnOrder],
     exprs: &[Option<String>],
-    opclass: Option<&str>,
+    opclasses: &[Option<String>],
 ) -> String {
-    let op = opclass.map(str::trim).filter(|s| !s.is_empty());
     let key_count = cols.len().max(exprs.len());
     (0..key_count)
         .map(|i| {
@@ -428,7 +433,12 @@ pub(crate) fn format_index_col_list(
                 Some(expr) => format!("({expr})"),
                 None => quote_ident(cols.get(i).map_or("", String::as_str)),
             };
-            if let Some(oc) = op {
+            if let Some(oc) = opclasses
+                .get(i)
+                .and_then(|o| o.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 key.push(' ');
                 key.push_str(oc);
             }
@@ -453,7 +463,8 @@ pub struct CreateIndexSqlSpec<'a> {
     pub column_orders: &'a [pgdorm_ir::IndexColumnOrder],
     pub where_sql: Option<&'a str>,
     pub method: &'a pgdorm_ir::IndexMethod,
-    pub opclass: Option<&'a str>,
+    pub opclasses: &'a [Option<String>],
+    pub include: &'a [String],
     pub exprs: &'a [Option<String>],
     pub storage_params: &'a [pgdorm_ir::StorageParam],
 }
@@ -473,8 +484,15 @@ pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
         "CREATE {uniq}INDEX {conc}IF NOT EXISTS {}\n  ON {}{using} ({})",
         quote_ident(spec.name),
         qualify_table(spec.schema, spec.table),
-        format_index_col_list(spec.cols, spec.column_orders, spec.exprs, spec.opclass)
+        format_index_col_list(spec.cols, spec.column_orders, spec.exprs, spec.opclasses)
     );
+    if !spec.include.is_empty() {
+        let _ = write!(
+            sql,
+            " INCLUDE ({})",
+            crate::ddl::format_ident_list(spec.include)
+        );
+    }
     if spec.unique && spec.nulls_not_distinct {
         sql.push_str(" NULLS NOT DISTINCT");
     }
@@ -491,6 +509,14 @@ pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
         sql.push_str(w);
     }
     sql
+}
+
+/// Validate per-column operator classes and compile a `CREATE INDEX` statement.
+pub fn format_create_index_sql_checked(
+    spec: &CreateIndexSqlSpec<'_>,
+) -> Result<String, pgdorm_ir::IrError> {
+    pgdorm_ir::validate_opclasses(spec.opclasses)?;
+    Ok(format_create_index_sql(spec))
 }
 
 fn format_sql_comment_literal(comment: Option<&str>) -> String {

@@ -59,6 +59,7 @@ pub enum ConstraintKind {
     Tp,
     Tu,
     Nn,
+    Ex,
 }
 
 impl ConstraintKind {
@@ -72,6 +73,7 @@ impl ConstraintKind {
             Self::Tp => "tp",
             Self::Tu => "tu",
             Self::Nn => "nn",
+            Self::Ex => "ex",
         }
     }
 }
@@ -89,6 +91,7 @@ impl std::str::FromStr for ConstraintKind {
             "tp" => Ok(Self::Tp),
             "tu" => Ok(Self::Tu),
             "nn" => Ok(Self::Nn),
+            "ex" => Ok(Self::Ex),
             _ => Err(crate::IrError::InvalidConstraintKind {
                 raw: raw.to_owned(),
             }),
@@ -158,7 +161,11 @@ fn build_readable_prefix(kind: ConstraintKind, table: &str, parts: &[&str]) -> S
                 }
             }
         }
-        ConstraintKind::Uq | ConstraintKind::Tp | ConstraintKind::Tu | ConstraintKind::Nn => {
+        ConstraintKind::Uq
+        | ConstraintKind::Tp
+        | ConstraintKind::Tu
+        | ConstraintKind::Nn
+        | ConstraintKind::Ex => {
             for part in parts {
                 push_segment(&mut out, part);
             }
@@ -432,6 +439,13 @@ mod tests {
         let nn = auto_nn_ident("room", "code");
         assert_eq!(split_hash_suffix(&nn).0, "nn__room__code");
         assert_eq!(split_hash_suffix(&nn).1, "__");
+
+        assert_eq!(ConstraintKind::Ex.prefix(), "ex");
+        assert_eq!("ex".parse::<ConstraintKind>(), Ok(ConstraintKind::Ex));
+        assert_eq!(" EX ".parse::<ConstraintKind>(), Ok(ConstraintKind::Ex));
+        let ex = auto_pg_ident(ConstraintKind::Ex, "booking", &["room_id", "during"]);
+        assert_eq!(split_hash_suffix(&ex).0, "ex__booking__room_id__during");
+        assert_eq!(split_hash_suffix(&ex).1, "__");
     }
 
     #[test]
@@ -578,6 +592,7 @@ mod tests {
                 Just(ConstraintKind::Tp),
                 Just(ConstraintKind::Tu),
                 Just(ConstraintKind::Nn),
+                Just(ConstraintKind::Ex),
             ]
         }
 
