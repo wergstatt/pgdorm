@@ -299,3 +299,8 @@ class SlotHold(pg.Table, schema="booking_s"):
     slot_hold_id: pg.Col[int] = pg.pk()
     room_code: pg.Col[str] = pg.col(unique=True)
     span: pg.Col[pg.Range[int]]
+
+
+class ExplicitNoneFilterTable(pg.Table, schema="public"):
+    explicit_none_filter_table_id: pg.Col[int] = pg.pk()
+    __default_filter__ = None
