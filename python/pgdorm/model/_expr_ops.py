@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 
 from pgdorm._pgdorm import RustExpr, is_session_mutating_builtin
 from pgdorm.model._types import (
@@ -126,9 +126,12 @@ class ValueExpr[T]:
         raise NotImplementedError  # pragma: no cover
 
 
-@runtime_checkable
-class _ToRustValue(Protocol):
-    def _to_rust_value(self) -> RustExpr: ...
+def _call_to_rust_value(item: object) -> RustExpr | None:
+    # perf: getattr avoids @runtime_checkable Protocol MRO walk on every predicate operand
+    fn = getattr(item, "_to_rust_value", None)
+    if fn is not None:
+        return fn()
+    return None
 
 
 class Orderable(Protocol):
@@ -261,7 +264,7 @@ type OptOp[U] = TypedOperand[U] | ValueExpr[U | None]
 
 def _to_rust_arg(item: object) -> RustExpr:
     reject_setting_in_expr(item)
-    if isinstance(item, _ToRustValue):
-        return item._to_rust_value()
+    if (rust_val := _call_to_rust_value(item)) is not None:
+        return rust_val
     # typing-boundary: non-_ToRustValue scalar expression argument is a PgValue
     return RustExpr.param(item, _infer_scalar_pg_type(item))  # ty: ignore[invalid-argument-type]

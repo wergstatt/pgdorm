@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import date, datetime
 from datetime import timedelta as _td
 from decimal import Decimal as _Dc
-from typing import Literal, Never, Self, TypeForm, disjoint_base, overload
+from typing import Literal, Never, Protocol, Self, TypeForm, disjoint_base, overload
 
 import pgdorm.model._expr_ops as _eo
 from pgdorm._pgdorm import RustExpr
@@ -20,10 +20,10 @@ from pgdorm.model._expr_ops import (
     TypedOperand,
     UntypedParamRef,
     ValueExpr,
+    _call_to_rust_value,
     _FuncCallSpec,
     _infer_scalar_pg_type,
     _to_rust_arg,
-    _ToRustValue,
     resolve_arith_pg_types,
     resolve_cmp_param_pg_type,
 )
@@ -40,6 +40,11 @@ from pgdorm.model._types import (
     resolve_pg_type,
     validate_pg_type_name,
 )
+
+
+class _ToRustValue(Protocol):
+    def _to_rust_value(self) -> RustExpr: ...
+
 
 type ExprArg = ExprBase | _ToRustValue | ParamRefBase | PgValue
 type PartitionByArg = ExprArg | Sequence[ExprArg]
@@ -149,8 +154,8 @@ class ExprBase:
             return RustExpr.param_slot(other.name, pg_ty)
         if isinstance(other, ExprBase):
             return other._cmp_lhs()
-        if isinstance(other, _ToRustValue):
-            return other._to_rust_value()
+        if (rhs_rust := _call_to_rust_value(other)) is not None:
+            return rhs_rust
         if self._tuple_types is not None and isinstance(other, tuple):
             if len(other) != len(self._tuple_types):
                 raise ValueError(
@@ -245,8 +250,11 @@ def _build_arith_operands(
     rev: bool,
 ) -> tuple[object, RustExpr, object, RustExpr, str | None]:
     res_pg, other_pg = resolve_arith_pg_types(expr_pg_type, op, other, rev=rev)
-    if isinstance(other, _ToRustValue) and not isinstance(other, UntypedParamRef):
-        other_rust = other._to_rust_value()
+    if (
+        not isinstance(other, UntypedParamRef)
+        and (rhs_rust := _call_to_rust_value(other)) is not None
+    ):
+        other_rust = rhs_rust
     elif other_pg is not None and not isinstance(other, (str, bytes)):
         # typing-boundary: numeric/temporal scalar bound with promoted PG type
         other_rust = RustExpr.param(other, other_pg)  # ty: ignore[invalid-argument-type]
@@ -316,8 +324,8 @@ def _build_in_any_rust(
 
 def _to_rust_or_param(other: object, pg_type: str) -> RustExpr:
     reject_setting_in_expr(other)
-    if isinstance(other, _ToRustValue):
-        return other._to_rust_value()
+    if (rhs_rust := _call_to_rust_value(other)) is not None:
+        return rhs_rust
     # typing-boundary: non-_ToRustValue operand is a scalar literal for the given PG type
     return RustExpr.param(other, pg_type)  # ty: ignore[invalid-argument-type]
 
@@ -326,8 +334,8 @@ def _json_key_rust(key: object) -> RustExpr:
     reject_setting_in_expr(key)
     if isinstance(key, ParamRefBase):
         return RustExpr.param_slot(key.name, key.pg_type or "text")
-    if isinstance(key, _ToRustValue):
-        return key._to_rust_value()
+    if (key_rust := _call_to_rust_value(key)) is not None:
+        return key_rust
     if isinstance(key, str):
         return RustExpr.param(key, "text")
     if isinstance(key, int) and not isinstance(key, bool):
@@ -339,8 +347,8 @@ def _json_str_key_rust(key: object) -> RustExpr:
     reject_setting_in_expr(key)
     if isinstance(key, ParamRefBase):
         return RustExpr.param_slot(key.name, key.pg_type or "text")
-    if isinstance(key, _ToRustValue):
-        return key._to_rust_value()
+    if (key_rust := _call_to_rust_value(key)) is not None:
+        return key_rust
     if isinstance(key, str):
         return RustExpr.param(key, "text")
     raise TypeError(f".json_has_key(...) expects a str key, got {type(key).__name__}")
@@ -350,8 +358,8 @@ def _json_contains_rust(value: object) -> RustExpr:
     reject_setting_in_expr(value)
     if isinstance(value, ParamRefBase):
         return RustExpr.param_slot(value.name, value.pg_type or "jsonb")
-    if isinstance(value, _ToRustValue):
-        return value._to_rust_value()
+    if (val_rust := _call_to_rust_value(value)) is not None:
+        return val_rust
     # typing-boundary: JSONB containment probe accepts Pydantic model, dataclass, or JSON dict/list
     return RustExpr.param(value, "jsonb")  # ty: ignore[invalid-argument-type]
 
@@ -360,8 +368,8 @@ def _json_keys_rust(keys: object, *, method: str) -> RustExpr:
     reject_setting_in_expr(keys)
     if isinstance(keys, ParamRefBase):
         return RustExpr.param_slot(keys.name, keys.pg_type or "text[]")
-    if isinstance(keys, _ToRustValue):
-        return keys._to_rust_value()
+    if (keys_rust := _call_to_rust_value(keys)) is not None:
+        return keys_rust
     if isinstance(keys, (str, bytes, bytearray)) or not isinstance(keys, Sequence):
         raise TypeError(f".{method}(...) expects a sequence of str keys, got {type(keys).__name__}")
     key_list = list(keys)
@@ -686,8 +694,9 @@ class _ExprOpsMixin[T]:
     def __rfloordiv__(self, other: object) -> ExprBase:
         return self._floordiv_expr(other, rev=True)
     def _bin(self, op: Literal["%", "||"], other: TypedOperand[T]) -> Expr[T]:
-        return Expr(RustExpr.binary(self._lhs_rust(), op, self._rhs_rust(other)),
-                    pg_type=self._expr_pg_type())
+        return _binary_expr(
+            op, self, self._lhs_rust(), other, self._rhs_rust(other), pg_type=self._expr_pg_type()
+        )
     def __mod__(self, other: TypedOperand[T]) -> Expr[T]: return self._bin("%", other)
     def concat(self, other: TypedOperand[T]) -> Expr[T]: return self._bin("||", other)
     def _between(self, lo: TypedOperand[T], hi: TypedOperand[T], neg: bool) -> Expr[bool]:
@@ -709,7 +718,7 @@ class _ExprOpsMixin[T]:
     def not_between(self, lo: TypedOperand[T], hi: TypedOperand[T]) -> Expr[bool]:
         return self._between(lo, hi, True)
     def _like_bin(self, op: _LikeOp, val: str) -> Expr[bool]:
-        return Expr(RustExpr.binary(self._lhs_rust(), op, RustExpr.param(val, "text")))
+        return _binary_expr(op, self, self._lhs_rust(), val, RustExpr.param(val, "text"))
     def _isb(self, v: bool, neg: bool) -> Expr[bool]:
         return _unary_expr(lambda r: RustExpr.is_bool(r, v, neg), self, self._lhs_rust())
     def is_true(self) -> Expr[bool]: return self._isb(True, False)
@@ -729,8 +738,8 @@ class _ExprOpsMixin[T]:
     def _ltree[R](
         self, op: Literal["@>", "<@", "~", "||"], other: ExprArg, rhs_ty: str, out_ty: str
     ) -> Expr[R]:
-        return Expr(
-            RustExpr.binary(self._lhs_rust(), op, _to_rust_or_param(other, rhs_ty)), pg_type=out_ty
+        return _binary_expr(
+            op, self, self._lhs_rust(), other, _to_rust_or_param(other, rhs_ty), pg_type=out_ty
         )
     def ltree_ancestor_of(self, other: ExprArg) -> Expr[bool]:
         return self._ltree("@>", other, "ltree", "bool")
@@ -741,9 +750,8 @@ class _ExprOpsMixin[T]:
     def ltree_concat(self, other: ExprArg) -> Expr[str]:
         return self._ltree("||", other, "ltree", "ltree")
     def ts_match(self, q: str | ValueExpr[str] | ValueExpr[str | None]) -> Expr[bool]:
-        return Expr(
-            RustExpr.binary(self._lhs_rust(), "@@", _to_rust_or_param(q, "tsquery")),
-            pg_type="bool",
+        return _binary_expr(
+            "@@", self, self._lhs_rust(), q, _to_rust_or_param(q, "tsquery"), pg_type="bool"
         )
     def json_get(
         self, key: str | int | ValueExpr[str] | ValueExpr[int] | UntypedParamRef
@@ -814,10 +822,24 @@ class _ExprOpsMixin[T]:
             ),
         )
     def collate(self, collation: str) -> Expr[T]:
-        return Expr(RustExpr.collate(self._lhs_rust(), collation), pg_type=self._expr_pg_type())
+        return _unary_expr(
+            lambda r: RustExpr.collate(r, collation),
+            self,
+            self._lhs_rust(),
+            pg_type=self._expr_pg_type(),
+        )
     def at_time_zone(self, tz: str | Expr[str]) -> Expr[datetime]:
-        rhs = tz._rust if isinstance(tz, ExprBase) else RustExpr.param(tz, "text")
-        return Expr(RustExpr.at_time_zone(self._lhs_rust(), rhs))
+        lhs_r = self._lhs_rust()
+        rhs_r = tz._rust if isinstance(tz, ExprBase) else RustExpr.param(tz, "text")
+        return _make_expr(
+            RustExpr.at_time_zone(lhs_r, rhs_r),
+            self,
+            tz,
+            recompile=lambda sp: RustExpr.at_time_zone(
+                _resolve_rust_sp(self, sp, lhs_r),
+                _resolve_rust_sp(tz, sp, rhs_r),
+            ),
+        )
     @overload
     def cast[R: PgValue](self, pg_type: str | CustomType, *, returns: type[R]) -> Expr[R]: ...
     @overload
@@ -922,9 +944,10 @@ class _SubqueryCarrierExpr[T = PgValue, S = object](Expr[T]):
         recompile: Callable[[str | None], RustExpr],
         pg_type: str | None = None,
         alias: str | None = None,
+        tuple_types: tuple[str, ...] | None = None,
         func: _FuncCallSpec | None = None,
     ) -> None:
-        super().__init__(rust, pg_type=pg_type, alias=alias, func=func)
+        super().__init__(rust, pg_type=pg_type, alias=alias, tuple_types=tuple_types, func=func)
         self._subqueries = subqueries
         self._recompile = recompile
 
@@ -973,7 +996,9 @@ def _make_expr[R](
     return Expr(rust_expr, pg_type=pg_type)
 
 
-type _BinaryExprOp = CmpOp | _ArithOp | Literal["AND", "OR", "@>", "->", "->>", "?", "?|", "?&"]
+type _BinaryExprOp = (
+    CmpOp | _ArithOp | Literal["AND", "OR", "||", "@>", "@@", "->", "->>", "?", "?|", "?&"]
+)
 
 
 def _binary_expr[R](
