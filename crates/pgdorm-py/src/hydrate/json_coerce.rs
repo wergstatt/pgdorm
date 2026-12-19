@@ -9,6 +9,7 @@ use crate::convert::PyTypeCache;
 #[derive(Debug, Clone)]
 pub(super) enum JsonColKind {
     Identity,
+    UInt,
     Float,
     Decimal,
     Uuid,
@@ -38,6 +39,7 @@ impl JsonColKind {
         }
         match lower.as_str() {
             "float4" | "float8" | "real" | "double precision" => Self::Float,
+            "xid" | "oid8" | "xid8" => Self::UInt,
             "uuid" => Self::Uuid,
             "date" => Self::Date,
             "time" | "time without time zone" => Self::Time,
@@ -232,6 +234,21 @@ fn decode_range_str(
     Ok(cache.range_cls.bind(py).call((), Some(&kwargs))?.unbind())
 }
 
+pub(super) fn parse_json_uint(
+    py: Python<'_>,
+    raw: &Bound<'_, PyAny>,
+    label: &str,
+) -> PyResult<Py<PyAny>> {
+    if let Ok(v) = raw.extract::<u64>() {
+        return Ok(PyInt::new(py, v).into_any().unbind());
+    }
+    let s: String = raw.extract()?;
+    let v: u64 = s
+        .parse()
+        .map_err(|_| PyValueError::new_err(format!("invalid {label} JSON value: {s:?}")))?;
+    Ok(PyInt::new(py, v).into_any().unbind())
+}
+
 pub(super) fn coerce_json_cell(
     py: Python<'_>,
     raw: &Bound<'_, PyAny>,
@@ -243,6 +260,7 @@ pub(super) fn coerce_json_cell(
     }
     match kind {
         JsonColKind::Identity => Ok(raw.clone().unbind()),
+        JsonColKind::UInt => parse_json_uint(py, raw, "unsigned int"),
         JsonColKind::Float => {
             if raw.is_instance_of::<PyFloat>() {
                 Ok(raw.clone().unbind())

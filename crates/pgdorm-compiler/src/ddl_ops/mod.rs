@@ -168,7 +168,7 @@ pub fn compile_ddl_checked(stmt: &DdlStmt) -> Result<String, pgdorm_ir::IrError>
         | DdlStmt::RevokeSchemaSequences { .. }
         | DdlStmt::AlterDefaultPrivileges { .. } => compile_rbac_ddl(stmt),
         DdlStmt::CommentOnTable { comment, .. } | DdlStmt::CommentOnColumn { comment, .. } => {
-            table::validate_sql_comment(comment.as_deref())?;
+            pgdorm_ir::validate_opt_comment(comment.as_deref())?;
             Ok(compile_ddl(stmt))
         }
         _ => Ok(compile_ddl(stmt)),

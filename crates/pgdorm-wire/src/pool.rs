@@ -37,8 +37,11 @@ pub type AfterConnectHook = Arc<
     dyn Fn(PgConn) -> Pin<Box<dyn Future<Output = Result<PgConn, WireError>> + Send>> + Send + Sync,
 >;
 
+static NEXT_POOL_ID: AtomicUsize = AtomicUsize::new(1);
+
 struct PoolInner {
     config: PgConfig,
+    pool_id: usize,
     max_size: usize,
     idle: Mutex<Vec<PgConn>>,
     permits: Arc<Semaphore>,
@@ -196,7 +199,9 @@ impl PgPool {
                 "after_connect is incompatible with pool_mode='transaction'".into(),
             ));
         }
+        let pool_id = NEXT_POOL_ID.fetch_add(1, Ordering::Relaxed);
         let mut first = PgConn::connect(&config).await?;
+        first.set_pool_id(pool_id);
         if let Some(hook) = &after_connect {
             first = hook(first).await?;
         }
@@ -211,6 +216,7 @@ impl PgPool {
         Ok(Self {
             inner: Arc::new(PoolInner {
                 config,
+                pool_id,
                 max_size,
                 idle: Mutex::new(vec![first]),
                 permits: Arc::new(Semaphore::new(max_size)),
@@ -230,7 +236,7 @@ impl PgPool {
     }
 
     pub fn pool_id(&self) -> usize {
-        Arc::as_ptr(&self.inner) as usize
+        self.inner.pool_id
     }
 
     pub fn capabilities(&self) -> PgCapabilities {
@@ -392,6 +398,7 @@ impl PgPool {
             Some(c) => c,
             None => {
                 let mut c = PgConn::connect(&self.inner.config).await?;
+                c.set_pool_id(self.inner.pool_id);
                 if let Some(hook) = &self.inner.after_connect {
                     c = hook(c).await?;
                 }

@@ -103,6 +103,24 @@ fn is_valid_pgdorm_ident(name: &str) -> bool {
     pgdorm_ir::is_valid_pgdorm_ident(name)
 }
 
+#[pyfunction]
+fn validate_pg_operator(op: &str) -> PyResult<()> {
+    pgdorm_ir::validate_pg_operator(op)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+}
+
+#[pyfunction]
+fn validate_storage_param(key: &str, value: &str) -> PyResult<String> {
+    pgdorm_ir::validate_storage_param(key, value)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+}
+
+#[pyfunction]
+fn validate_custom_pg_type(raw: &str) -> PyResult<()> {
+    pgdorm_ir::validate_custom_pg_type(raw)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+}
+
 #[pymodule(gil_used = false)]
 fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(engine_version, m)?)?;
@@ -113,6 +131,9 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(quote_ident, m)?)?;
     m.add_function(wrap_pyfunction!(is_pg_keyword, m)?)?;
     m.add_function(wrap_pyfunction!(is_valid_pgdorm_ident, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_pg_operator, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_storage_param, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_custom_pg_type, m)?)?;
     m.add_function(wrap_pyfunction!(render_svg_erd, m)?)?;
     m.add_function(wrap_pyfunction!(auto_fk_indexes, m)?)?;
     m.add_function(wrap_pyfunction!(create_extension_ddl, m)?)?;

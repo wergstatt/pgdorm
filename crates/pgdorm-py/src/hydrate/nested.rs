@@ -545,7 +545,14 @@ pub(super) fn hydrate_nested_model(
             expected
         )));
     }
-    if !res.columns.is_empty() && res.columns.len() >= expected {
+    if !res.columns.is_empty() {
+        if res.columns.len() < expected {
+            return Err(PyValueError::new_err(format!(
+                "Column count mismatch hydrating nested model: query returned {}, expected {}",
+                res.columns.len(),
+                expected
+            )));
+        }
         root.check_oids(py, &res.columns)?;
     }
     let zero_obj = 0u8.into_pyobject(py)?;

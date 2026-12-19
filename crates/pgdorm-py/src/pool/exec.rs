@@ -201,9 +201,15 @@ impl ExecTarget {
         query: PyCompiledQuery,
         single_object: bool,
         server_mode: bool,
+        commit: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         crate::spawn_py_future(py, async move {
-            let res = self.run_query(&query).await?;
+            let res = if commit {
+                let mut results = self.run_queries(&[query], true).await?;
+                results.remove(0)
+            } else {
+                self.run_query(&query).await?
+            };
             if server_mode {
                 extract_server_json_bytes(res, single_object)
             } else {

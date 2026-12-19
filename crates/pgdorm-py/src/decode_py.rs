@@ -212,6 +212,9 @@ fn decode_temporal_to_py(
     }
 }
 
+const OID_NAME: u32 = 19;
+const OID_VOID: u32 = 2278;
+
 fn decode_scalar_to_py(
     py: Python<'_>,
     slice: &[u8],
@@ -220,14 +223,14 @@ fn decode_scalar_to_py(
 ) -> Option<PyResult<Py<PyAny>>> {
     match pg_oid {
         oid::BOOL => Some(fixed_bytes::<1>(slice, "bool").and_then(|[b]| py_bool(py, b != 0))),
-        2278 /* VOID */ => Some(Ok(py.None())),
+        OID_VOID => Some(Ok(py.None())),
         oid::INT2 => {
             Some(fixed_bytes::<2>(slice, "int2").and_then(|a| py_int(py, i64::from(i16::from_be_bytes(a)))))
         }
         oid::INT4 => {
             Some(fixed_bytes::<4>(slice, "int4").and_then(|a| py_int(py, i64::from(i32::from_be_bytes(a)))))
         }
-        26 /* OID */ | oid::XID | oid::CID => {
+        oid::OID | oid::XID | oid::CID => {
             Some(fixed_bytes::<4>(slice, "oid/xid").and_then(|a| py_int(py, i64::from(u32::from_be_bytes(a)))))
         }
         oid::OID8 | oid::XID8 => {
@@ -249,7 +252,7 @@ fn decode_scalar_to_py(
         oid::FLOAT8 => {
             Some(fixed_bytes::<8>(slice, "float8").and_then(|a| py_float(py, f64::from_be_bytes(a))))
         }
-        oid::TEXT | 19 /* NAME */ | 1042 /* BPCHAR */ | 1043 /* VARCHAR */ => {
+        oid::TEXT | OID_NAME | oid::BPCHAR | oid::VARCHAR => {
             Some(py_str_from_bytes(py, slice))
         }
         oid::BYTEA => Some(py_bytes(py, slice)),

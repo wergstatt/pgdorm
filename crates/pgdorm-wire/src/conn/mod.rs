@@ -69,6 +69,7 @@ pub struct PgConn {
     pub(crate) shape_counts: HashMap<(u64, Vec<u32>), u32>,
     pub(crate) queries_executed: u64,
     generation: u64,
+    pool_id: usize,
     created_at: Instant,
     last_used_at: Instant,
 }
@@ -107,6 +108,7 @@ impl PgConn {
             shape_counts: HashMap::new(),
             queries_executed: 0,
             generation: 0,
+            pool_id: 0,
             created_at: now,
             last_used_at: now,
         };
@@ -308,6 +310,14 @@ impl PgConn {
 
     pub(crate) fn set_generation(&mut self, generation: u64) {
         self.generation = generation;
+    }
+
+    pub fn pool_id(&self) -> usize {
+        self.pool_id
+    }
+
+    pub(crate) fn set_pool_id(&mut self, pool_id: usize) {
+        self.pool_id = pool_id;
     }
 
     pub const fn tx_status(&self) -> u8 {

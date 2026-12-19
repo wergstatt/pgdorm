@@ -493,22 +493,6 @@ pub fn format_create_index_sql(spec: &CreateIndexSqlSpec<'_>) -> String {
     sql
 }
 
-pub(crate) fn validate_sql_comment(comment: Option<&str>) -> Result<(), pgdorm_ir::IrError> {
-    if let Some(text) = comment {
-        if text.is_empty() {
-            return Err(crate::ddl_expr::ddl_err(
-                "empty SQL comment is forbidden (pass None to clear with IS NULL)",
-            ));
-        }
-        if text.contains('\0') {
-            return Err(crate::ddl_expr::ddl_err(
-                "SQL comment must not contain NUL bytes",
-            ));
-        }
-    }
-    Ok(())
-}
-
 fn format_sql_comment_literal(comment: Option<&str>) -> String {
     match comment {
         Some(text) => format!("'{}'", text.replace('\'', "''")),

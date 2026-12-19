@@ -11,11 +11,11 @@ use crate::query::compose::{parse_on_conflict, parse_returning_items};
 use crate::query::specs::{PyInsertManySpec, PyInsertValueSpec};
 use crate::query::PyCompiledQuery;
 
-pub(super) fn parse_typed_column_arrays(
+pub(super) fn parse_typed_column_arrays<'py>(
     table: &str,
     columns: &[String],
-    column_types: &Bound<'_, PyList>,
-    column_arrays: &Bound<'_, PyList>,
+    column_types: impl ExactSizeIterator<Item = Bound<'py, PyAny>>,
+    column_arrays: impl ExactSizeIterator<Item = Bound<'py, PyAny>>,
 ) -> PyResult<(Vec<PgType>, Vec<Vec<Value>>)> {
     if columns.len() != column_types.len() || columns.len() != column_arrays.len() {
         return Err(PyValueError::new_err(
@@ -24,10 +24,7 @@ pub(super) fn parse_typed_column_arrays(
     }
     let mut parsed_types = Vec::with_capacity(columns.len());
     let mut parsed_arrays = Vec::with_capacity(columns.len());
-    for (col_name, (ty_obj, py_col)) in columns
-        .iter()
-        .zip(column_types.iter().zip(column_arrays.iter()))
-    {
+    for (col_name, (ty_obj, py_col)) in columns.iter().zip(column_types.zip(column_arrays)) {
         let ty = extract_pg_type(&ty_obj)?;
         let py_list = py_col.cast::<PyList>()?;
         let mut vals = Vec::with_capacity(py_list.len());
@@ -105,8 +102,8 @@ pub(super) fn build_insert_many(spec: PyInsertManySpec<'_>) -> PyResult<PyCompil
     let (column_types, column_arrays) = parse_typed_column_arrays(
         &spec.table,
         &spec.columns,
-        &spec.column_types,
-        &spec.column_arrays,
+        spec.column_types.iter(),
+        spec.column_arrays.iter(),
     )?;
     let on_conflict = parse_on_conflict(&spec.table, spec.on_conflict)?;
     let stmt = InsertManyStmt {
