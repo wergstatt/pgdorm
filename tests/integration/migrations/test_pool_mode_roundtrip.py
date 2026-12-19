@@ -4,6 +4,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Dormitory, Region
 
@@ -38,3 +39,42 @@ async def test_migration_apis_match_across_pool_modes(
         assert set(dst_snap.tables) == {"region", "dormitory"}
     finally:
         await pool.close()
+
+
+async def test_pooler_search_path_quotes_each_schema_separately(pg_db: TestDB) -> None:
+    pool = await pg.Pool.connect(
+        pg_db.dsn,
+        search_path="core, MySchema",
+        max_size=1,
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
+    )
+    try:
+        assert pgm_catalog.pooler_search_path(pool) == {
+            "search_path": 'core,"MySchema",public'
+        }
+    finally:
+        await pool.close()
+
+    already_public = await pg.Pool.connect(
+        pg_db.dsn,
+        search_path="core, public",
+        max_size=1,
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
+    )
+    try:
+        assert pgm_catalog.pooler_search_path(already_public) == {
+            "search_path": "core,public"
+        }
+    finally:
+        await already_public.close()
+
+    blank = await pg.Pool.connect(
+        pg_db.dsn,
+        search_path="  ,  ",
+        max_size=1,
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
+    )
+    try:
+        assert pgm_catalog.pooler_search_path(blank) == {}
+    finally:
+        await blank.close()

@@ -204,6 +204,7 @@ async def test_cli_status_reports_pending_and_checksum_mismatch(
         assert bad_payload["checksum_mismatches"] == [m1.version]
     finally:
         sys.path.remove(str(tmp_path))
+        sys.modules.pop("status_app", None)
 
 
 async def test_registry_mixed_args_and_named_policy_roles(pg_db: TestDB) -> None:

@@ -44,7 +44,11 @@ _WHERE_LEAD_RE = re.compile(r"^WHERE\s+", re.IGNORECASE)
 def pooler_search_path(pool: Pool) -> dict[str, str]:
     """Transaction-local `search_path` matching direct mode on transaction poolers."""
     if pool.pool_mode is PoolMode.TRANSACTION and pool._search_path:
-        return {"search_path": '"' + pool._search_path.replace('"', '""') + '",public'}
+        parts = [quote_ident(s.strip()) for s in pool._search_path.split(",") if s.strip()]
+        if parts:
+            if "public" not in parts:
+                parts.append("public")
+            return {"search_path": ",".join(parts)}
     return {}
 
 

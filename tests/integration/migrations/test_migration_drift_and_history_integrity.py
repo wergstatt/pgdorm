@@ -127,6 +127,7 @@ async def test_drift_detection_catches_case_sensitive_string_literal_changes(
     assert report.items
 
 
+@pytest.mark.pg(">=19")
 async def test_canonical_snapshot_hash_reflects_constraint_enforced_state(pg_db: TestDB) -> None:
     await pg_db.create_schema("core", if_not_exists=True)
     await pgm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
@@ -254,3 +255,26 @@ async def test_sync_schema_allow_drift_false_blocks_on_unvalidated_constraints(
             schema="core",
             policy=pgm.MigrationPolicy(allow_drift=False),
         )
+
+
+async def test_baseline_schema_validates_as_of_after_snapshot_hash(pg_db: TestDB) -> None:
+    await pg_db.create_schema("core", if_not_exists=True)
+    await pg_db.create_all(Region)
+    live = await pgm.introspect_schema(pg_db, "core", type_tables=())
+    wrong = pgm.Migration(
+        version="20990101_000200",
+        title="baseline_mismatch",
+        ops=(),
+        after_snapshot_hash="0" * 64,
+    )
+    with pytest.raises(pgm.DriftError, match="Snapshot hash mismatch"):
+        await pgm.baseline_schema(pg_db, (Region,), schema="core", as_of=wrong)
+
+    matched = pgm.Migration(
+        version="20990101_000201",
+        title="baseline_match",
+        ops=(),
+        after_snapshot_hash=live.canonical_hash(),
+    )
+    rec = await pgm.baseline_schema(pg_db, (Region,), schema="core", as_of=matched)
+    assert rec.version == matched.version

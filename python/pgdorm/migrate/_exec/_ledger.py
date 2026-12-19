@@ -476,7 +476,7 @@ def _applied_and_failed_query(target_schema: str) -> Select[MigrationRecord]:
     )
 
 
-async def latest_applied(pool: Pool, *, target_schema: str) -> MigrationRecord | None:
+async def latest_applied(pool: ReadPool, *, target_schema: str) -> MigrationRecord | None:
     return await read_ledger(
         pool, lambda: pool.one_or_none(_applied_query(target_schema, desc=True).limit(1)), None
     )
@@ -486,7 +486,7 @@ async def list_applied(pool: ReadPool, *, target_schema: str) -> list[MigrationR
     return await read_ledger(pool, lambda: pool.all(_applied_query(target_schema)), [])
 
 
-async def list_applied_and_failed(pool: Pool, *, target_schema: str) -> list[MigrationRecord]:
+async def list_applied_and_failed(pool: ReadPool, *, target_schema: str) -> list[MigrationRecord]:
     return await read_ledger(pool, lambda: pool.all(_applied_and_failed_query(target_schema)), [])
 
 
@@ -522,7 +522,7 @@ async def fetch_failed_attempt_steps(
     return {k: frozenset(v) for k, v in grouped.items()}
 
 
-async def migration_history(pool: Pool, *, schema: str | None = None) -> list[MigrationRecord]:
+async def migration_history(pool: ReadPool, *, schema: str | None = None) -> list[MigrationRecord]:
     """Return all `_pgdorm.migration_record` rows for `schema` as hydrated `MigrationRecord`s."""
     query = (
         select(MigrationRecord)
@@ -533,7 +533,7 @@ async def migration_history(pool: Pool, *, schema: str | None = None) -> list[Mi
 
 
 async def migration_steps(
-    pool: Pool, *, schema: str | None = None, migration_record_id: int | None = None
+    pool: ReadPool, *, schema: str | None = None, migration_record_id: int | None = None
 ) -> list[MigrationStepRecord]:
     base = select(MigrationStepRecord)
     query = (
@@ -552,7 +552,7 @@ async def migration_steps(
 
 
 async def migration_events(
-    pool: Pool, *, schema: str | None = None, migration_record_id: int | None = None
+    pool: ReadPool, *, schema: str | None = None, migration_record_id: int | None = None
 ) -> list[MigrationEventRecord]:
     base = select(MigrationEventRecord)
     query = (
