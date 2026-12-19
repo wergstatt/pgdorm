@@ -11,6 +11,7 @@ from pgdorm.enums import ExtractField
 from pgdorm.migrate._catalog import (
     CrossBoundaryFk,
     DdlAction,
+    KnownExistingCatalog,
     LockPolicy,
     MigrationError,
     MigrationEventTypeEnum,
@@ -35,6 +36,7 @@ from pgdorm.migrate._exec._schema import (
     MigrationStatusType,
     MigrationStepRecord,
 )
+from pgdorm.migrate._exec._verify import infer_table_schemas
 from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots
 from pgdorm.model import (
     EXTENSION_SCHEMA,
@@ -265,15 +267,6 @@ def group_ledger_rows(
     return steps_ins, events_ins
 
 
-def _app_schemas(tables: Sequence[AnyTable], default_schema: str) -> tuple[str, ...]:
-    found = {
-        t.__pg_schema__ or default_schema
-        for t in tables
-        if not t.__pg_abstract__ and not t.__pg_read_only__ and t.__pg_temp_mode__ is None
-    }
-    return tuple(sorted(found)) if found else (default_schema,)
-
-
 async def introspect_for_tables(
     conn: Pool | Transaction,
     target_schema: str,
@@ -284,7 +277,9 @@ async def introspect_for_tables(
     schemas: Sequence[str] | None = None,
     roles: Sequence[str] = (),
 ) -> SchemaSnapshot:
-    eff_schemas = tuple(dict.fromkeys(schemas)) if schemas else _app_schemas(tables, target_schema)
+    eff_schemas = (
+        tuple(dict.fromkeys(schemas)) if schemas else infer_table_schemas(tables, target_schema)
+    )
     if len(eff_schemas) > 1:
         return await introspect_schemas(
             conn,
@@ -419,9 +414,13 @@ async def plan_with_snapshot(
             skip_live_check=(not live.tables and not scope.ignore_tables),
         )
     known_existing = (
-        (
-            frozenset(live.schemas or ((live.schema,) if live.tables else ())),
-            frozenset((t.schema or live.schema, t.name) for t in live.tables.values()),
+        KnownExistingCatalog(
+            schemas=frozenset(live.schemas or ((live.schema,) if live.tables else ())),
+            rels=frozenset((t.schema or live.schema, t.name) for t in live.tables.values()),
+            cols_by_rel={
+                (t.schema or live.schema, t.name): frozenset(c.name for c in t.columns)
+                for t in live.tables.values()
+            },
         )
         if not scope.ignore_tables
         else None

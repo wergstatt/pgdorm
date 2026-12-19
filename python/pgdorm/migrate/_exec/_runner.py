@@ -71,7 +71,7 @@ from pgdorm.migrate._plan import (
 )
 from pgdorm.model import AnyTable, FrozenRegistry, Registry
 from pgdorm.query import Select
-from pgdorm.runtime import Pool, Transaction
+from pgdorm.runtime import Pool, ReadPool, Transaction
 
 __all__ = [
     "apply_ddl",
@@ -105,18 +105,20 @@ def _select_record_query(
 
 
 async def _fetch_records_fallback(
-    pool: Pool, target_schema: str, *, include_failed: bool, latest_only: bool
+    pool: ReadPool, target_schema: str, *, include_failed: bool, latest_only: bool
 ) -> list[MigrationRecord]:
     if latest_only:
+        assert isinstance(pool, Pool)
         rec = await latest_applied(pool, target_schema=target_schema)
         return [rec] if rec is not None else []
     if include_failed:
+        assert isinstance(pool, Pool)
         return await list_applied_and_failed(pool, target_schema=target_schema)
     return await list_applied(pool, target_schema=target_schema)
 
 
 async def _fetch_records_and_fks(
-    pool: Pool,
+    pool: ReadPool,
     target_schema: str,
     managed: Sequence[str],
     *,
@@ -200,7 +202,7 @@ def _compile_pending_plans(
     target_schema: str,
     online: bool,
     managed: frozenset[str],
-    hazards: HazardPolicy,
+    hazards: HazardPolicy | None,
 ) -> list[tuple[Migration, MigrationPlan]]:
     compiled = [
         (
@@ -221,11 +223,12 @@ def _compile_pending_plans(
     ]
     for mig, plan in compiled:
         check_migration_ops_fk_closure(mig.ops, managed, target_schema)
-        enforce_hazards(
-            plan,
-            allow_destructive=hazards.allow_destructive,
-            allow_breaking=hazards.allow_breaking,
-        )
+        if hazards is not None:
+            enforce_hazards(
+                plan,
+                allow_destructive=hazards.allow_destructive,
+                allow_breaking=hazards.allow_breaking,
+            )
     return compiled
 
 
@@ -573,8 +576,8 @@ def _filter_pending_to(
     return [m for m in pending if m.version <= to]
 
 
-async def upgrade_schema(
-    pool: Pool,
+async def prepare_pending_plans(
+    pool: ReadPool,
     migrations: Sequence[Migration],
     *,
     schema: str | None = None,
@@ -582,24 +585,26 @@ async def upgrade_schema(
     tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
     to: str | None = None,
     policy: MigrationPolicy = _DEFAULT_POLICY,
-) -> list[MigrationRecord]:
-    """Mode B: apply ordered `pgm.Migration` values with checksum & snapshot hash verification."""
-    require_write_pool(pool)
-    validate_migrations(migrations, caller="upgrade_schema")
-    phys_tables, phys_roles, phys_exts = unpack_schema_source(tables)
+    dry_run: bool = False,
+) -> tuple[
+    str,
+    tuple[str, ...],
+    list[MigrationRecord],
+    list[MigrationRecord],
+    list[tuple[Migration, MigrationPlan]],
+]:
+    """Validate, check FK closure, and compile pending migrations (shared by upgrade & dry-run)."""
+    caller = "plan_upgrade" if dry_run else "upgrade_schema"
+    validate_migrations(migrations, caller=caller)
+    phys_tables, _, _ = unpack_schema_source(tables)
     eff_schemas = _effective_schemas(schemas, policy)
     all_ops = _collect_chain_ops(migrations)
     target_schema = resolve_schema(
         pool, schema, tables=phys_tables, schemas=eff_schemas, ops=all_ops
     )
-    managed = resolve_managed_schemas(
-        target_schema,
-        phys_tables,
-        eff_schemas,
-        ops=all_ops,
-    )
+    managed = resolve_managed_schemas(target_schema, phys_tables, eff_schemas, ops=all_ops)
     all_records, live_violations = await _fetch_records_and_fks(
-        pool, target_schema, managed, include_failed=True
+        pool, target_schema, managed, include_failed=not dry_run
     )
     applied = [r for r in all_records if r.migration_status_type_id is MigrationStatusType.APPLIED]
     pending = _filter_pending_to(
@@ -613,12 +618,13 @@ async def upgrade_schema(
         to,
     )
     raise_if_fk_violations(managed, live_violations=live_violations)
-    results: list[MigrationRecord] = []
-    parent_version = applied[-1].version if applied else None
-    prev_after_hash = applied[-1].after_snapshot_hash if applied else None
-    hazards = HazardPolicy(
-        allow_destructive=policy.allow_destructive,
-        allow_breaking=policy.allow_breaking,
+    hazards = (
+        None
+        if dry_run
+        else HazardPolicy(
+            allow_destructive=policy.allow_destructive,
+            allow_breaking=policy.allow_breaking,
+        )
     )
     compiled = _compile_pending_plans(
         pending,
@@ -627,6 +633,35 @@ async def upgrade_schema(
         managed=frozenset(managed),
         hazards=hazards,
     )
+    return target_schema, managed, all_records, applied, compiled
+
+
+async def upgrade_schema(
+    pool: Pool,
+    migrations: Sequence[Migration],
+    *,
+    schema: str | None = None,
+    schemas: Sequence[str] | None = None,
+    tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
+    to: str | None = None,
+    policy: MigrationPolicy = _DEFAULT_POLICY,
+) -> list[MigrationRecord]:
+    """Mode B: apply ordered `pgm.Migration` values with checksum & snapshot hash verification."""
+    require_write_pool(pool)
+    phys_tables, phys_roles, phys_exts = unpack_schema_source(tables)
+    target_schema, managed, all_records, applied, compiled = await prepare_pending_plans(
+        pool,
+        migrations,
+        schema=schema,
+        schemas=schemas,
+        tables=tables,
+        to=to,
+        policy=policy,
+        dry_run=False,
+    )
+    results: list[MigrationRecord] = []
+    parent_version = applied[-1].version if applied else None
+    prev_after_hash = applied[-1].after_snapshot_hash if applied else None
     failed_steps_map = await _load_failed_steps_if_needed(
         pool, target_schema, all_records, applied, compiled
     )

@@ -7,6 +7,7 @@ import pytest
 
 import pgdorm.migrate as pgm
 import pgdorm.migrate._exec as pgm_exec
+from pgdorm.runtime import ReadPool
 from pgdorm.testing import PgContainerInfo, TestDB
 
 pytestmark = pytest.mark.integration
@@ -158,6 +159,17 @@ async def test_render_from_empty_online_plan_sql_and_upgrade_dry_run_live(
     assert await pgm.migration_history(pg_db, schema=pg_db.schema) == []
     live_snap = await pgm.introspect_schema(pg_db, pg_db.schema)
     assert live_snap.tables == {}
+
+    # Read-only plan_upgrade also runs directly on ReadPool (zero write pool required).
+    assert pg_db.dsn is not None
+    ro_pool = await ReadPool.connect(pg_db.dsn, max_size=2)
+    try:
+        ro_plan = await pgm_exec.plan_upgrade(
+            ro_pool, pgm.discover_migrations(migs_dir), schema=pg_db.schema
+        )
+        assert not ro_plan.is_empty
+    finally:
+        await ro_pool.close()
 
     # Unknown `--to` in plan_upgrade raises MigrationError cleanly
     with pytest.raises(pgm.MigrationError, match="Unknown target migration version"):

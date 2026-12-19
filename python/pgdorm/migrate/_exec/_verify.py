@@ -35,7 +35,7 @@ from pgdorm.migrate._plan import (
     detect_drift,
 )
 from pgdorm.model import AnyTable, SchemaLintError
-from pgdorm.runtime import Pool
+from pgdorm.runtime import Pool, ReadPool
 
 
 def require_write_pool(pool: Pool) -> None:
@@ -125,8 +125,18 @@ def infer_target_schema(
     return target
 
 
+def infer_table_schemas(tables: Sequence[AnyTable], default_schema: str) -> tuple[str, ...]:
+    """Return sorted unique schemas of concrete managed tables, defaulting to `default_schema`."""
+    found = {
+        tbl.__pg_schema__ or default_schema
+        for tbl in tables
+        if not (tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None)
+    }
+    return tuple(sorted(found)) if found else (default_schema,)
+
+
 def resolve_schema(
-    pool: Pool,
+    pool: ReadPool,
     schema: str | None,
     *,
     tables: Sequence[AnyTable] = (),
@@ -226,11 +236,7 @@ def resolve_managed_schemas(
         resolved = tuple(dict.fromkeys(schemas))
         forbid_reserved_schema(*resolved)
         return resolved
-    found = {
-        t.__pg_schema__ or target_schema
-        for t in tables
-        if not t.__pg_abstract__ and not t.__pg_read_only__ and t.__pg_temp_mode__ is None
-    }
+    found = set(infer_table_schemas(tables, target_schema)) if tables else set()
     found |= _schemas_from_ops(ops, target_schema)
     resolved = tuple(sorted(found)) if found else (target_schema,)
     forbid_reserved_schema(*resolved)

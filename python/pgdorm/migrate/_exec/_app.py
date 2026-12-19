@@ -20,6 +20,7 @@ from pgdorm.migrate._exec._runner import (
     validate_migrations,
 )
 from pgdorm.migrate._exec._schema import MigrationRecord
+from pgdorm.migrate._exec._verify import infer_table_schemas
 from pgdorm.migrate._plan import (
     Migration,
     MigrationPlan,
@@ -51,15 +52,6 @@ def _validate_app_schema_membership(
 
 def _has_migration_files(directory: Path) -> bool:
     return directory.is_dir() and any(not p.name.startswith("_") for p in directory.glob("*.py"))
-
-
-def _infer_app_schemas(tables: Sequence[AnyTable], *, default_schema: str) -> tuple[str, ...]:
-    found = {
-        tbl.__pg_schema__ or default_schema
-        for tbl in tables
-        if not (tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None)
-    }
-    return tuple(sorted(found)) if found else (default_schema,)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -102,7 +94,7 @@ class MigrationApp:
 
         raw_schemas = self.schemas
         if not raw_schemas and self.registry is not None:
-            raw_schemas = _infer_app_schemas(tables, default_schema=self.schema or "public")
+            raw_schemas = infer_table_schemas(tables, self.schema or "public")
         norm_schemas = normalize_managed_schemas(raw_schemas)
         object.__setattr__(self, "schemas", norm_schemas)
         eff_schema = self.schema or norm_schemas[0]

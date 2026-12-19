@@ -6,9 +6,9 @@ from datetime import datetime
 from functools import cache
 from pathlib import Path
 
-from pgdorm.migrate._catalog import MigrationError, PgClass, PgNamespace
+from pgdorm.migrate._catalog import MigrationError
 from pgdorm.migrate._exec._batch import unpack_schema_source
-from pgdorm.migrate._exec._ledger import read_ledger
+from pgdorm.migrate._exec._ledger import read_ledger, table_exists
 from pgdorm.migrate._exec._runner import baseline_schema
 from pgdorm.migrate._exec._schema import LegacyMigrationRecord, MigrationRecord
 from pgdorm.migrate._exec._verify import require_write_pool, resolve_schema
@@ -91,20 +91,10 @@ class AdoptResult:
     heads: tuple[str, ...]
 
 
-async def _version_table_exists(pool: Pool, *, schema: str, table_name: str) -> bool:
-    row = await pool.one_or_none(
-        select(PgClass)
-        .columns(PgClass.relname)
-        .join(PgNamespace)
-        .where((PgNamespace.nspname == schema) & (PgClass.relname == table_name))
-    )
-    return row is not None
-
-
 async def _load_alembic_rows(
     pool: Pool, *, vt_schema: str, versions_dir: Path | None
 ) -> tuple[list[_ParsedLegacyRow], tuple[str, ...]]:
-    if not await _version_table_exists(pool, schema=vt_schema, table_name="alembic_version"):
+    if not await table_exists(pool, schema=vt_schema, table_name="alembic_version"):
         raise MigrationError(f"Alembic version table '{vt_schema}.alembic_version' does not exist.")
     vt = _alembic_version_table(vt_schema)
     live_rows = await pool.all(select(vt).order_by(vt.version_num.asc()))
@@ -133,7 +123,7 @@ async def _load_alembic_rows(
 async def _load_django_rows(
     pool: Pool, *, vt_schema: str
 ) -> tuple[list[_ParsedLegacyRow], tuple[str, ...]]:
-    if not await _version_table_exists(pool, schema=vt_schema, table_name="django_migrations"):
+    if not await table_exists(pool, schema=vt_schema, table_name="django_migrations"):
         raise MigrationError(
             f"Django migrations table '{vt_schema}.django_migrations' does not exist."
         )
