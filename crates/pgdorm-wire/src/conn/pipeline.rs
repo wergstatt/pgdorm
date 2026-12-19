@@ -753,7 +753,7 @@ impl PgConn {
     }
 
     /// Run `EXPLAIN (FORMAT JSON...)` inside a rolled-back transaction, optionally setting
-    /// `SET LOCAL enable_seqscan = off` and transaction-local `search_path`.
+    /// `SET LOCAL enable_seqscan = off` and transaction-local `search_path`, pipelined into 1 RTT.
     pub async fn explain_compiled(
         &mut self,
         query: &CompiledQuery,
@@ -763,51 +763,130 @@ impl PgConn {
         generic_plan: bool,
         search_path: Option<&str>,
     ) -> Result<String, WireError> {
-        let mut begin_sql = String::from("BEGIN;");
+        let explain_q = compile_explain_opts(query, analyze, buffers, generic_plan);
+        if generic_plan {
+            let mut sql = String::from("BEGIN;");
+            if let Some(sp) = search_path {
+                let escaped = sp.replace('\'', "''");
+                sql.push_str(" SELECT set_config('search_path', '");
+                sql.push_str(&escaped);
+                sql.push_str("', true);");
+            }
+            if disable_seqscan {
+                sql.push_str(" SET LOCAL enable_seqscan = off;");
+            }
+            sql.push(' ');
+            sql.push_str(&explain_q.sql);
+            if !explain_q.sql.trim_end().ends_with(';') {
+                sql.push(';');
+            }
+            sql.push_str(" ROLLBACK;");
+            let res = self.query_simple_scalar(&sql).await;
+            if res.is_err() && (self.tx_status == b'E' || self.tx_status == b'T') {
+                let _ = self.execute_simple("ROLLBACK;").await;
+            }
+            return res;
+        }
+        let mut batch = Vec::with_capacity(5);
+        batch.push(crate::tx::control_query("BEGIN".to_string()));
         if let Some(sp) = search_path {
-            let escaped = sp.replace('\'', "''");
-            begin_sql.push_str(" SELECT set_config('search_path', '");
-            begin_sql.push_str(&escaped);
-            begin_sql.push_str("', true);");
+            batch.push(crate::conn::set_local_search_path_query(sp.to_owned()));
         }
         if disable_seqscan {
-            begin_sql.push_str(" SET LOCAL enable_seqscan = off;");
+            batch.push(crate::tx::control_query(
+                "SET LOCAL enable_seqscan = off".to_string(),
+            ));
         }
-        self.execute_simple(&begin_sql).await?;
-        self.run_explain_body(query, analyze, buffers, generic_plan, "ROLLBACK;")
-            .await
+        let explain_idx = batch.len();
+        batch.push(explain_q);
+        batch.push(crate::tx::control_query("ROLLBACK".to_string()));
+        let results = self
+            .query_pipeline_with_rollback(&batch, &FlushHooks::default(), true)
+            .await?;
+        extract_explain_json(&results[explain_idx])
     }
 
-    pub(crate) async fn run_explain_body(
+    pub(crate) async fn explain_in_tx(
         &mut self,
+        preamble: &[CompiledQuery],
         query: &CompiledQuery,
+        disable_seqscan: bool,
         analyze: bool,
         buffers: bool,
         generic_plan: bool,
-        cleanup_sql: &str,
     ) -> Result<String, WireError> {
         let explain_q = compile_explain_opts(query, analyze, buffers, generic_plan);
         if generic_plan {
-            let res = self.query_simple_scalar(&explain_q.sql).await;
-            let _ = self.execute_simple(cleanup_sql).await;
+            if !preamble.is_empty() {
+                self.query_pipeline(preamble, &FlushHooks::default())
+                    .await?;
+            }
+            let mut sql = String::from("SAVEPOINT _pgdorm_explain;");
+            if disable_seqscan {
+                sql.push_str(" SET LOCAL enable_seqscan = off;");
+            }
+            sql.push(' ');
+            sql.push_str(&explain_q.sql);
+            if !explain_q.sql.trim_end().ends_with(';') {
+                sql.push(';');
+            }
+            sql.push_str(
+                " ROLLBACK TO SAVEPOINT _pgdorm_explain; RELEASE SAVEPOINT _pgdorm_explain;",
+            );
+            let res = self.query_simple_scalar(&sql).await;
+            if res.is_err() && (self.tx_status == b'E' || self.tx_status == b'T') {
+                let _ = self
+                    .execute_simple(
+                        "ROLLBACK TO SAVEPOINT _pgdorm_explain; RELEASE SAVEPOINT _pgdorm_explain;",
+                    )
+                    .await;
+            }
             return res;
         }
-        let no_hooks = FlushHooks::default();
-        let res = self.query_compiled(&explain_q, &no_hooks).await;
-        // Always roll back (or restore savepoint) so DML EXPLAIN ANALYZE never mutates state
-        // and SET LOCAL enable_seqscan never leaks.
-        let _ = self.execute_simple(cleanup_sql).await;
-
-        let qr = res?;
-        let row = qr
-            .rows
-            .first()
-            .ok_or_else(|| WireError::Protocol("EXPLAIN returned no rows".into()))?;
-        match row.decode_col(0)? {
-            Value::Text(json) | Value::Json(json) => Ok(json),
-            other => Err(WireError::Codec(format!(
-                "expected EXPLAIN JSON text, got {other:?}"
-            ))),
+        let mut batch = Vec::with_capacity(preamble.len() + 5);
+        batch.extend(preamble.iter().cloned());
+        batch.push(crate::tx::control_query(
+            "SAVEPOINT _pgdorm_explain".to_string(),
+        ));
+        if disable_seqscan {
+            batch.push(crate::tx::control_query(
+                "SET LOCAL enable_seqscan = off".to_string(),
+            ));
         }
+        let explain_idx = batch.len();
+        batch.push(explain_q);
+        batch.push(crate::tx::control_query(
+            "ROLLBACK TO SAVEPOINT _pgdorm_explain".to_string(),
+        ));
+        batch.push(crate::tx::control_query(
+            "RELEASE SAVEPOINT _pgdorm_explain".to_string(),
+        ));
+        let res = self.query_pipeline(&batch, &FlushHooks::default()).await;
+        match res {
+            Ok(results) => extract_explain_json(&results[explain_idx]),
+            Err(err) => {
+                if self.tx_status == b'E' || self.tx_status == b'T' {
+                    let _ = self
+                        .execute_simple(
+                            "ROLLBACK TO SAVEPOINT _pgdorm_explain; RELEASE SAVEPOINT _pgdorm_explain;",
+                        )
+                        .await;
+                }
+                Err(err)
+            }
+        }
+    }
+}
+
+fn extract_explain_json(qr: &QueryResult) -> Result<String, WireError> {
+    let row = qr
+        .rows
+        .first()
+        .ok_or_else(|| WireError::Protocol("EXPLAIN returned no rows".into()))?;
+    match row.decode_col(0)? {
+        Value::Text(json) | Value::Json(json) => Ok(json),
+        other => Err(WireError::Codec(format!(
+            "expected EXPLAIN JSON text, got {other:?}"
+        ))),
     }
 }

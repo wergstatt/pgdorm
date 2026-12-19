@@ -42,6 +42,7 @@ pub struct PgStreamState {
     started: Instant,
     pg_err: Option<WireError>,
     restore_timeout: bool,
+    skip_results: usize,
 }
 
 impl PgStreamState {
@@ -59,9 +60,23 @@ impl PgConn {
         &mut self,
         query: &CompiledQuery,
     ) -> Result<PgStreamState, WireError> {
+        self.start_stream_with_preamble(&[], query).await
+    }
+
+    pub(crate) async fn start_stream_with_preamble(
+        &mut self,
+        preamble: &[CompiledQuery],
+        query: &CompiledQuery,
+    ) -> Result<PgStreamState, WireError> {
         self.check_query_capabilities(query)?;
         self.drain_pending_reply().await?;
         let mut bufs = BatchBufs::with_capacity(512);
+        for pre in preamble {
+            if let Err(err) = self.prepare_and_bind(pre, true, &mut bufs) {
+                self.rollback_batch_evictions(bufs);
+                return Err(err);
+            }
+        }
         let prep = match self.prepare_and_bind(query, false, &mut bufs) {
             Ok(p) => p,
             Err(err) => {
@@ -96,6 +111,7 @@ impl PgConn {
             started,
             pg_err: None,
             restore_timeout: false,
+            skip_results: preamble.len(),
         })
     }
 
@@ -114,6 +130,16 @@ impl PgConn {
 
         loop {
             match self.read_message().await? {
+                Message::CommandComplete(_) | Message::EmptyQueryResponse
+                    if state.skip_results > 0 =>
+                {
+                    state.skip_results -= 1;
+                }
+                Message::ParseComplete
+                | Message::RowDescription(_)
+                | Message::NoData
+                | Message::DataRow(_)
+                    if state.skip_results > 0 => {}
                 Message::ParseComplete => {
                     state.parse_complete = true;
                 }
@@ -298,30 +324,25 @@ impl PgPool {
         let hooks = self.flush_hooks(guard.take_wait_us(), traces);
         let sp = pooler_search_path_guc(self.config());
         let in_implicit_tx = sp.is_some() || query.statement_timeout_ms.is_some();
-        if in_implicit_tx {
-            let mut preamble = vec![control_query("BEGIN".to_string())];
+        let preamble = if in_implicit_tx {
+            let mut p = vec![control_query("BEGIN".to_string())];
             if let Some(sp_guc) = sp {
-                preamble.push(set_local_search_path_query(sp_guc));
+                p.push(set_local_search_path_query(sp_guc));
             }
             if let Some(ms) = query.statement_timeout_ms {
-                preamble.push(set_local_statement_timeout_query(ms));
+                p.push(set_local_statement_timeout_query(ms));
             }
-            if let Err(err) = guard
-                .conn_or_err()?
-                .query_pipeline(&preamble, &FlushHooks::default())
-                .await
-            {
-                PgRowStream::finish_implicit_tx(&mut guard, false).await;
-                guard.discard_if_transport_err(&err);
-                return Err(err);
-            }
-        }
-        let state = match guard.conn_or_err()?.start_stream(query).await {
+            p
+        } else {
+            Vec::new()
+        };
+        let state = match guard
+            .conn_or_err()?
+            .start_stream_with_preamble(&preamble, query)
+            .await
+        {
             Ok(s) => s,
             Err(err) => {
-                if in_implicit_tx {
-                    PgRowStream::finish_implicit_tx(&mut guard, false).await;
-                }
                 guard.discard_if_transport_err(&err);
                 return Err(err);
             }
@@ -368,16 +389,11 @@ impl PgPool {
         if let Some(ms) = query.statement_timeout_ms {
             preamble.push(set_local_statement_timeout_query(ms));
         }
-        if let Err(err) = guard
+        let outcome = match guard
             .conn_or_err()?
-            .query_pipeline(&preamble, &FlushHooks::default())
+            .run_silent_savepoint_probe(&preamble, probe)
             .await
         {
-            PgRowStream::finish_implicit_tx(&mut guard, false).await;
-            guard.discard_if_transport_err(&err);
-            return Err(err);
-        }
-        let outcome = match guard.conn_or_err()?.run_silent_savepoint_probe(probe).await {
             Ok(out) => out,
             Err(err) => {
                 PgRowStream::finish_implicit_tx(&mut guard, false).await;
@@ -441,18 +457,16 @@ impl PgTx {
         traces: &[TraceRecorder],
     ) -> Result<(), WireError> {
         self.drain_active_stream().await?;
-        self.ensure_started(traces).await?;
+        let mut preamble = self.take_start_preamble();
         let hooks = self.take_hooks(traces);
         let restore_timeout = if let Some(ms) = query.statement_timeout_ms {
-            let q = save_and_set_local_statement_timeout_query(ms);
-            let conn = self.conn_mut()?;
-            conn.query_pipeline(&[q], &FlushHooks::default()).await?;
+            preamble.push(save_and_set_local_statement_timeout_query(ms));
             true
         } else {
             false
         };
         let conn = self.conn_mut()?;
-        let mut state = conn.start_stream(query).await?;
+        let mut state = conn.start_stream_with_preamble(&preamble, query).await?;
         state.restore_timeout = restore_timeout;
         self.active_stream = Some((Box::new(state), hooks));
         Ok(())
@@ -475,8 +489,11 @@ impl PgTx {
         traces: &[TraceRecorder],
     ) -> Result<WireProbeOutcome, WireError> {
         self.drain_active_stream().await?;
-        self.ensure_started(traces).await?;
-        let outcome = self.conn_mut()?.run_silent_savepoint_probe(probe).await?;
+        let preamble = self.take_start_preamble();
+        let outcome = self
+            .conn_mut()?
+            .run_silent_savepoint_probe(&preamble, probe)
+            .await?;
         self.start_stream_with_traces(query, traces).await?;
         Ok(outcome)
     }

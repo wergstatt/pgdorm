@@ -1025,11 +1025,12 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
             .execute_simple("CREATE INDEX CONCURRENTLY ix ON my_schema.t (id)")
             .await
             .unwrap();
-        // open_stream preamble failure triggers finish_implicit_tx rollback
-        assert!(bad_sp_pool
+        // open_stream fuses preamble into start_stream; server preamble failure arrives on next_batch() and rolls back
+        let mut bad_st = bad_sp_pool
             .open_stream(&simple_select_query("SELECT 1"), 10)
             .await
-            .is_err());
+            .unwrap();
+        assert!(bad_st.next_batch().await.is_err());
         bad_sp_pool.close();
 
         // Stale plan 0A000 retry inside PoolMode::Transaction implicit batch
@@ -1736,23 +1737,24 @@ fn probed_pool_and_tx_streams_run_silent_probe_and_stream_rows() {
             let _ = read_startup(&mut s).await;
             write_handshake(&mut s, "18.1").await;
 
-            // Pool open_stream_with_probe: 1) BEGIN REPEATABLE READ READ ONLY
+            // Pool open_stream_with_probe: 1) Fused BEGIN + silent probe triplet [SAVEPOINT, probe, RELEASE]
             let b1 = read_wave_sqls(&mut s).await;
-            assert_eq!(b1, vec!["BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"]);
+            assert_eq!(
+                b1,
+                vec![
+                    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+                    "SAVEPOINT _pgdorm_cov",
+                    "SELECT ARRAY[true, false]",
+                    "RELEASE SAVEPOINT _pgdorm_cov",
+                ]
+            );
             let mut rb1 = Vec::new();
             push_cmd_ok(&mut rb1, "BEGIN");
+            push_cmd_ok(&mut rb1, "SAVEPOINT");
+            push_probe_ok(&mut rb1, &[true, false], None);
+            push_cmd_ok(&mut rb1, "RELEASE");
             rb1.extend_from_slice(&ready_frame(b'T'));
             s.write_all(&rb1).await.unwrap();
-
-            // 2) Silent probe triplet [SAVEPOINT, probe, RELEASE]
-            let p1 = read_wave_sqls(&mut s).await;
-            assert_eq!(p1[0], "SAVEPOINT _pgdorm_cov");
-            let mut rp1 = Vec::new();
-            push_cmd_ok(&mut rp1, "SAVEPOINT");
-            push_probe_ok(&mut rp1, &[true, false], None);
-            push_cmd_ok(&mut rp1, "RELEASE");
-            rp1.extend_from_slice(&ready_frame(b'T'));
-            s.write_all(&rp1).await.unwrap();
 
             // 3) Stream query
             let _st1 = read_wave_sqls(&mut s).await;
@@ -1769,19 +1771,16 @@ fn probed_pool_and_tx_streams_run_silent_probe_and_stream_rows() {
             rc1.extend_from_slice(&ready_frame(b'I'));
             s.write_all(&rc1).await.unwrap();
 
-            // Tx start_stream_with_probe: 1) BEGIN, 2) silent probe (errors -> recovered!), 3) stream, 4) COMMIT
-            let _tb = read_wave_sqls(&mut s).await;
+            // Tx start_stream_with_probe: 1) Fused BEGIN + silent probe (errors -> recovered!), 2) stream, 3) COMMIT
+            let tb = read_wave_sqls(&mut s).await;
+            assert_eq!(tb[0], "BEGIN");
+            assert_eq!(tb[1], "SAVEPOINT _pgdorm_cov");
             let mut rtb = Vec::new();
             push_cmd_ok(&mut rtb, "BEGIN");
-            rtb.extend_from_slice(&ready_frame(b'T'));
+            push_cmd_ok(&mut rtb, "SAVEPOINT");
+            rtb.extend_from_slice(&error_frame("22012", "probe div0"));
+            rtb.extend_from_slice(&ready_frame(b'E'));
             s.write_all(&rtb).await.unwrap();
-
-            let _tp = read_wave_sqls(&mut s).await;
-            let mut rtp = Vec::new();
-            push_cmd_ok(&mut rtp, "SAVEPOINT");
-            rtp.extend_from_slice(&error_frame("22012", "probe div0"));
-            rtp.extend_from_slice(&ready_frame(b'E'));
-            s.write_all(&rtp).await.unwrap();
 
             let _trec = read_wave_sqls(&mut s).await;
             let mut rtrec = Vec::new();
@@ -1887,23 +1886,19 @@ fn probed_timeout_search_path_temp_skip_and_empty_probe_decode() {
             r2.extend_from_slice(&ready_frame(b'I'));
             s.write_all(&r2).await.unwrap();
 
-            // Wave 3: Pool open_stream_with_probe with has_row_lock=true + statement_timeout_ms + search_path
+            // Wave 3: Pool open_stream_with_probe fuses BEGIN + search_path + timeout + probe triplet
             let b3 = read_wave_sqls(&mut s).await;
             assert_eq!(b3[0], "BEGIN");
+            assert_eq!(b3[3], "SAVEPOINT _pgdorm_cov");
             let mut rb3 = Vec::new();
             push_cmd_ok(&mut rb3, "BEGIN");
             push_cmd_ok(&mut rb3, "SELECT 1");
             push_cmd_ok(&mut rb3, "SELECT 1");
+            push_cmd_ok(&mut rb3, "SAVEPOINT");
+            push_probe_ok(&mut rb3, &[true], None);
+            push_cmd_ok(&mut rb3, "RELEASE");
             rb3.extend_from_slice(&ready_frame(b'T'));
             s.write_all(&rb3).await.unwrap();
-
-            let _p3 = read_wave_sqls(&mut s).await;
-            let mut rp3 = Vec::new();
-            push_cmd_ok(&mut rp3, "SAVEPOINT");
-            push_probe_ok(&mut rp3, &[true], None);
-            push_cmd_ok(&mut rp3, "RELEASE");
-            rp3.extend_from_slice(&ready_frame(b'T'));
-            s.write_all(&rp3).await.unwrap();
 
             let _st3 = read_wave_sqls(&mut s).await;
             let mut rs3 = Vec::new();
@@ -4631,6 +4626,120 @@ fn pooler_batch_stale_plan_retry_emits_hooks_once_and_queues_closes() {
         let events = tr.snapshot();
         assert_eq!(events.len(), 1);
         assert!(events[0].error_sqlstate.is_none());
+        srv.await.unwrap();
+    });
+}
+
+#[test]
+fn coalesces_multiple_local_settings_and_fuses_tx_stream_and_explain_into_one_rtt() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "19.0").await;
+
+            // Wave 1: 3 local_settings MUST coalesce into 1 unnest WITH ORDINALITY set_config stmt!
+            let w1 = read_wave_sqls(&mut s).await;
+            assert_eq!(w1.len(), 4);
+            assert_eq!(w1[0], "BEGIN");
+            assert!(w1[1].contains("unnest($1, $2) WITH ORDINALITY"));
+            assert_eq!(w1[2], "SELECT 1");
+            assert_eq!(w1[3], "COMMIT");
+            let mut r1 = Vec::new();
+            push_cmd_ok(&mut r1, "BEGIN");
+            push_cmd_ok(&mut r1, "SELECT 3");
+            push_select_text_ok(&mut r1, "ok");
+            push_cmd_ok(&mut r1, "COMMIT");
+            r1.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r1).await.unwrap();
+
+            // Wave 2: unstarted PgTx::start_stream fuses BEGIN + coalesced set_config + SELECT into 1 RTT
+            let w2 = read_wave_sqls(&mut s).await;
+            assert_eq!(w2.len(), 3);
+            assert_eq!(w2[0], "BEGIN READ ONLY");
+            assert!(w2[1].contains("unnest($1, $2) WITH ORDINALITY"));
+            assert_eq!(w2[2], "SELECT 'stream_fused'");
+            let mut r2 = Vec::new();
+            push_cmd_ok(&mut r2, "BEGIN");
+            push_cmd_ok(&mut r2, "SELECT 2");
+            push_select_text_ok(&mut r2, "streamed");
+            r2.extend_from_slice(&ready_frame(b'T'));
+            s.write_all(&r2).await.unwrap();
+
+            // Wave 3: tx rollback
+            let _rb = read_wave_sqls(&mut s).await;
+            let mut r_rb = Vec::new();
+            push_cmd_ok(&mut r_rb, "ROLLBACK");
+            r_rb.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r_rb).await.unwrap();
+
+            // Wave 4: explain_compiled pipelines BEGIN + SET LOCAL + EXPLAIN + ROLLBACK into 1 RTT!
+            let w4 = read_wave_sqls(&mut s).await;
+            assert_eq!(w4[0], "BEGIN");
+            assert_eq!(w4[1], "SET LOCAL enable_seqscan = off");
+            assert!(w4[2].starts_with("EXPLAIN"));
+            assert_eq!(w4[3], "ROLLBACK");
+            let mut r4 = Vec::new();
+            push_cmd_ok(&mut r4, "BEGIN");
+            push_cmd_ok(&mut r4, "SET");
+            push_select_text_ok(&mut r4, "[{\"Plan\": {}}]");
+            push_cmd_ok(&mut r4, "ROLLBACK");
+            r4.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r4).await.unwrap();
+        });
+
+        let cfg =
+            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
+        let pool = PgPool::connect(cfg, 1).await.unwrap();
+
+        let mut tx1 = pool
+            .begin(TxOptions {
+                local_settings: vec![
+                    ("role".into(), "app_user".into()),
+                    ("app.tenant_id".into(), "LIS".into()),
+                    ("app.actor".into(), "keeper".into()),
+                ],
+                ..TxOptions::default()
+            })
+            .await
+            .unwrap();
+        let out = tx1
+            .query_pipeline(&[simple_select_query("SELECT 1")], true)
+            .await
+            .unwrap();
+        assert_eq!(
+            out[0].rows[0].decode_col(0).unwrap(),
+            Value::Text("ok".into())
+        );
+
+        let mut tx2 = pool
+            .begin(TxOptions {
+                read_only: true,
+                local_settings: vec![
+                    ("role".into(), "reader".into()),
+                    ("app.tenant_id".into(), "LIS".into()),
+                ],
+                ..TxOptions::default()
+            })
+            .await
+            .unwrap();
+        tx2.start_stream(&simple_select_query("SELECT 'stream_fused'"))
+            .await
+            .unwrap();
+        let batch = tx2.next_stream_batch(10).await.unwrap().unwrap();
+        assert_eq!(
+            batch.rows[0].decode_col(0).unwrap(),
+            Value::Text("streamed".into())
+        );
+        tx2.rollback().await.unwrap();
+
+        let plan = pool
+            .explain_compiled(&simple_select_query("SELECT 1"), true, false, false, false)
+            .await
+            .unwrap();
+        assert!(plan.contains("Plan"));
         srv.await.unwrap();
     });
 }
