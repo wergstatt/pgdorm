@@ -1,6 +1,8 @@
+import gc
 import importlib
 import json
 import sys
+import weakref
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -12,7 +14,7 @@ import pytest
 from pydantic import BaseModel, RootModel, TypeAdapter, ValidationError
 
 import pgdorm as pg
-from pgdorm.enums import IndexMethod
+from pgdorm.enums import ExtractField, IndexMethod
 from pgdorm.model import (
     CustomType,
     Int4,
@@ -819,3 +821,60 @@ def test_expr_floordiv_and_interval_window_frame_bounds() -> None:
                     units=non_range_unit,
                     start=(non_int_off, FrameOffsetDir.PRECEDING),
                 )
+
+
+def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
+    sub_str = pg.subquery(pg.select(Dormitory).columns(Dormitory.name).limit(1))
+    sub_int = pg.subquery(pg.select(DoorEvent).columns(DoorEvent.door_event_id).limit(1))
+    sub_ts = pg.subquery(pg.select(DoorEvent).columns(DoorEvent.scanned_at).limit(1))
+
+    big_fields = {f"k{i}": sub_str if i == 0 else i for i in range(52)}
+    wrapped: tuple[pg.ExprBase, ...] = (
+        sub_int % 3,
+        sub_str.concat("-x"),
+        sub_str.like("a%"),
+        sub_str.not_like("b%"),
+        sub_str.ilike("c%"),
+        sub_str.ltree_ancestor_of("a.b"),
+        sub_str.ltree_descendant_of("a.b"),
+        sub_str.ltree_match("*.b"),
+        sub_str.ltree_concat("b"),
+        sub_str.ts_match("elephant"),
+        sub_str.collate("C"),
+        sub_ts.at_time_zone("UTC"),
+        pg.json_object(a=sub_str, b=1),
+        pg.json_object(**big_fields),
+        pg.to_tsvector(sub_str),
+        pg.to_tsvector(sub_str, config="english"),
+        pg.ts_rank(pg.to_tsvector(sub_str), "elephant"),
+        pg.ts_rank_cd(pg.to_tsvector(sub_str), "elephant"),
+        pg.row_to_json(sub_str),
+        pg.to_jsonb(sub_str),
+        pg.extract(ExtractField.EPOCH, sub_ts),
+        pg.tuple_(sub_int, DoorEvent.door_event_id),
+    )
+    for expr in wrapped:
+        assert getattr(expr, "_subqueries", ()), f"dropped _subqueries: {expr!r}"
+        assert expr._rust_for_search_path("tenant_s") is not expr._rust
+    assert (
+        getattr(pg.tuple_(DoorEvent.door_event_id, DoorEvent.scanned_at), "_subqueries", ()) == ()
+    )
+
+    # Dynamic Table subclass collected cleanly because DTO field caches use WeakKeyDictionary
+    dyn_cls: type[pg.Table] = type(
+        "EphemeralDtoCheck",
+        (pg.Table,),
+        {
+            "__annotations__": {"ephemeral_dto_check_id": pg.Col[int], "label": pg.Col[str]},
+            "ephemeral_dto_check_id": pg.pk(),
+        },
+        schema="dyn_dto_s",
+    )
+    ref = weakref.ref(dyn_cls)
+    assert pg.Create(dyn_cls, label="ok").label == "ok"
+    assert pg.Patch(dyn_cls, label="ok2").to_values() == {"label": "ok2"}
+    assert pg.Create(dyn_cls, label="again").label == "again"
+    assert pg.Patch(dyn_cls, label="again2").to_values() == {"label": "again2"}
+    del dyn_cls
+    gc.collect()
+    assert ref() is None

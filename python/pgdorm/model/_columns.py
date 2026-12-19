@@ -23,7 +23,6 @@ from pgdorm.model._expr_ops import (
     TypedOperand,
     UntypedParamRef,
     ValueExpr,
-    _ToRustValue,
 )
 from pgdorm.model._types import (
     UNSET,
@@ -282,8 +281,8 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
 
     def contains(self, other: ExprArg) -> Expr[bool]:
         elem_pg = _RANGE_ELEM_PG_TYPE.get(self.pg_type.removeprefix("custom:").upper())
-        if elem_pg is not None and not isinstance(
-            other, (ParamRefBase, ExprBase, _ToRustValue, Range)
+        if elem_pg is not None and not (
+            isinstance(other, (ParamRefBase, ExprBase, Range)) or hasattr(other, "_to_rust_value")
         ):
             rhs = RustExpr.param(other, elem_pg)
         else:

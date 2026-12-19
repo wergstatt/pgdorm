@@ -1,7 +1,7 @@
 """Stateless scalar expression helpers shared by `model/` DDL hooks and `query/`."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, is_dataclass, replace
 from datetime import date, datetime, time
 from decimal import Decimal
@@ -203,32 +203,63 @@ def dump_json(obj: object) -> str:
     return json.dumps(obj, default=_json_default, allow_nan=False)
 
 
-def _kv_rust_args(items: Sequence[tuple[str, ExprArg]]) -> list[RustExpr]:
-    return [arg for k, v in items for arg in (RustExpr.param(k, "text"), _to_rust_arg(v))]
+def _json_object_rust(
+    items: Sequence[tuple[str, ExprArg]],
+    resolve_val: Callable[[ExprArg, RustExpr], RustExpr],
+    rust_vals: Sequence[RustExpr],
+) -> RustExpr:
+    def _build_kv(
+        slice_items: Sequence[tuple[str, ExprArg]], slice_vals: Sequence[RustExpr]
+    ) -> list[RustExpr]:
+        return [
+            arg
+            for (k, v), rv in zip(slice_items, slice_vals, strict=True)
+            for arg in (RustExpr.param(k, "text"), resolve_val(v, rv))
+        ]
 
-
-def json_object(**fields: ExprArg) -> Expr[JsonObject]:
-    """Build a PostgreSQL `json_build_object(...)` expression, auto-chunking >50 fields."""
-    items = list(fields.items())
     if len(items) <= _MAX_JSON_OBJECT_FIELDS:
-        return Expr(RustExpr.func("json_build_object", _kv_rust_args(items)), pg_type="json")
+        return RustExpr.func("json_build_object", _build_kv(items, rust_vals))
     chunks = [
-        RustExpr.func("jsonb_build_object", _kv_rust_args(items[i : i + _MAX_JSON_OBJECT_FIELDS]))
+        RustExpr.func(
+            "jsonb_build_object",
+            _build_kv(
+                items[i : i + _MAX_JSON_OBJECT_FIELDS],
+                rust_vals[i : i + _MAX_JSON_OBJECT_FIELDS],
+            ),
+        )
         for i in range(0, len(items), _MAX_JSON_OBJECT_FIELDS)
     ]
     acc = chunks[0]
     for nxt in chunks[1:]:
         acc = RustExpr.binary(acc, "||", nxt)
-    return Expr(RustExpr.cast(acc, "json"), pg_type="json")
+    return RustExpr.cast(acc, "json")
+
+
+def json_object(**fields: ExprArg) -> Expr[JsonObject]:
+    """Build a PostgreSQL `json_build_object(...)` expression, auto-chunking >50 fields."""
+    items = list(fields.items())
+    rust_vals = [_to_rust_arg(v) for _, v in items]
+    return _make_expr(
+        _json_object_rust(items, lambda _v, rv: rv, rust_vals),
+        *(v for _, v in items),
+        pg_type="json",
+        recompile=lambda sp: _json_object_rust(
+            items, lambda v, rv: _resolve_rust_sp(v, sp, rv), rust_vals
+        ),
+    )
 
 
 def _fts_expr(fn: str, arg: ExprArg, config: str | None, pg_type: str = "tsquery") -> Expr[str]:
-    args = (
-        [RustExpr.cast(RustExpr.param(config, "text"), "regconfig"), _to_rust_arg(arg)]
-        if config is not None
-        else [_to_rust_arg(arg)]
+    rust_arg = _to_rust_arg(arg)
+    prefix = (
+        [RustExpr.cast(RustExpr.param(config, "text"), "regconfig")] if config is not None else []
     )
-    return Expr(RustExpr.func(fn, args), pg_type=pg_type)
+    return _make_expr(
+        RustExpr.func(fn, [*prefix, rust_arg]),
+        arg,
+        pg_type=pg_type,
+        recompile=lambda sp: RustExpr.func(fn, [*prefix, _resolve_rust_sp(arg, sp, rust_arg)]),
+    )
 
 
 def to_tsvector(document: ExprArg, *, config: str | None = None) -> Expr[str]:
@@ -251,16 +282,25 @@ def websearch_to_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[s
     return _fts_expr("websearch_to_tsquery", query, config)
 
 
-def ts_rank(vector: ExprArg, query: ExprArg) -> Expr[float]:
-    return Expr(
-        RustExpr.func("ts_rank", [_to_rust_arg(vector), _to_rust_arg(query)]), pg_type="float4"
+def _ts_rank_expr(fn: str, vector: ExprArg, query: ExprArg) -> Expr[float]:
+    vec_r, q_r = _to_rust_arg(vector), _to_rust_arg(query)
+    return _make_expr(
+        RustExpr.func(fn, [vec_r, q_r]),
+        vector,
+        query,
+        pg_type="float4",
+        recompile=lambda sp: RustExpr.func(
+            fn, [_resolve_rust_sp(vector, sp, vec_r), _resolve_rust_sp(query, sp, q_r)]
+        ),
     )
+
+
+def ts_rank(vector: ExprArg, query: ExprArg) -> Expr[float]:
+    return _ts_rank_expr("ts_rank", vector, query)
 
 
 def ts_rank_cd(vector: ExprArg, query: ExprArg) -> Expr[float]:
-    return Expr(
-        RustExpr.func("ts_rank_cd", [_to_rust_arg(vector), _to_rust_arg(query)]), pg_type="float4"
-    )
+    return _ts_rank_expr("ts_rank_cd", vector, query)
 
 
 def _table_qualifier(target: TableRef) -> str:
@@ -268,10 +308,15 @@ def _table_qualifier(target: TableRef) -> str:
     return alias if isinstance(alias, str) else target.__pg_table__
 
 
-def _whole_row_or_arg(target: type[Table] | TableAlias | ExprArg) -> RustExpr:
+def _whole_row_func(
+    fn: str, target: type[Table] | TableAlias | ExprArg, pg_type: str
+) -> Expr[JsonValue]:
     if (isinstance(target, type) and issubclass(target, Table)) or isinstance(target, TableAlias):
-        return RustExpr.table_row(_table_qualifier(target))
-    return _to_rust_arg(target)
+        return Expr(
+            RustExpr.func(fn, [RustExpr.table_row(_table_qualifier(target))]), pg_type=pg_type
+        )
+    rust_arg = _to_rust_arg(target)
+    return _unary_expr(lambda r: RustExpr.func(fn, [r]), target, rust_arg, pg_type=pg_type)
 
 
 def table_row(target: TableRef) -> Expr[JsonObject]:
@@ -281,12 +326,13 @@ def table_row(target: TableRef) -> Expr[JsonObject]:
 
 def row_to_json(target: type[Table] | TableAlias | ExprArg) -> Expr[JsonObject]:
     """Emit PostgreSQL `row_to_json("table")` or `row_to_json(expr)`."""
-    return Expr(RustExpr.func("row_to_json", [_whole_row_or_arg(target)]), pg_type="json")
+    # typing-boundary: row_to_json returns a JSON object expression
+    return _whole_row_func("row_to_json", target, "json")  # ty: ignore[invalid-explicit-return]
 
 
 def to_jsonb(target: type[Table] | TableAlias | ExprArg) -> Expr[JsonValue]:
     """Emit PostgreSQL `to_jsonb("table")` or `to_jsonb(expr)`."""
-    return Expr(RustExpr.func("to_jsonb", [_whole_row_or_arg(target)]), pg_type="jsonb")
+    return _whole_row_func("to_jsonb", target, "jsonb")
 
 
 def _expr_pg_type(item: object) -> str | None:
@@ -334,7 +380,9 @@ def func[R: PgValue](
 def extract(field: ExtractField, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]:
     """Emit a typed PostgreSQL `extract(<FIELD> FROM <source>)` expression."""
     _require_enum(field, ExtractField, param="field")
-    return Expr(RustExpr.extract(field, _to_rust_arg(source)), pg_type="numeric")
+    return _unary_expr(
+        lambda r: RustExpr.extract(field, r), source, _to_rust_arg(source), pg_type="numeric"
+    )
 
 
 def lit[T: PgValue](value: T, pg_type: str | CustomType | TypeFormLike | None = None) -> Expr[T]:
@@ -427,6 +475,16 @@ def tuple_(
     item_types = tuple(
         (c.pg_type if isinstance(c, ColBase) else (c._pg_type or "text")) for c in items
     )
+    subs = _collect_subqueries(*items)
+    if subs:
+        return _SubqueryCarrierExpr(
+            RustExpr.tuple_(rust_items),
+            subqueries=subs,
+            recompile=lambda sp: RustExpr.tuple_(
+                [_resolve_rust_sp(c, sp, rc) for c, rc in zip(items, rust_items, strict=True)]
+            ),
+            tuple_types=item_types,
+        )
     return Expr(RustExpr.tuple_(rust_items), tuple_types=item_types)
 
 

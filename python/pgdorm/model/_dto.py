@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from enum import Enum
-from functools import cache
 from typing import Self, cast, get_args, overload
+from weakref import WeakKeyDictionary
 
 from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._constraints import DiscriminatedRootInfo, fixed_variant
@@ -29,13 +29,24 @@ def _discriminator_info(target: type[Table]) -> tuple[str | None, bool]:
     return (None, False)
 
 
-@cache
-def _cached_create_fields(target: type[Table], col_order: tuple[str, ...]) -> tuple[str, ...]:
+_CREATE_FIELDS_CACHE: WeakKeyDictionary[type[Table], tuple[tuple[str, ...], tuple[str, ...]]] = (
+    WeakKeyDictionary()
+)
+_PATCH_META_CACHE: WeakKeyDictionary[
+    type[Table], tuple[tuple[str, ...], tuple[tuple[str, ...], dict[str, int]]]
+] = WeakKeyDictionary()
+
+
+def _create_fields_for(target: type[Table]) -> tuple[str, ...]:
+    col_order = target.__pg_column_order__
+    cached = _CREATE_FIELDS_CACHE.get(target)
+    if cached is not None and cached[0] == col_order:
+        return cached[1]
     if target.__pg_abstract__:
         raise TypeError(f"Cannot build Create[...] for abstract mixin {target.__name__!r}")
     disc_col, is_variant = _discriminator_info(target)
     cols = target.__pg_columns__
-    return tuple(
+    fields = tuple(
         name
         for name in col_order
         if not (
@@ -46,12 +57,15 @@ def _cached_create_fields(target: type[Table], col_order: tuple[str, ...]) -> tu
             or (is_variant and name == disc_col)
         )
     )
+    _CREATE_FIELDS_CACHE[target] = (col_order, fields)
+    return fields
 
 
-@cache
-def _cached_patch_meta(
-    target: type[Table], col_order: tuple[str, ...]
-) -> tuple[tuple[str, ...], dict[str, int]]:
+def _patch_meta_for(target: type[Table]) -> tuple[tuple[str, ...], dict[str, int]]:
+    col_order = target.__pg_column_order__
+    cached = _PATCH_META_CACHE.get(target)
+    if cached is not None and cached[0] == col_order:
+        return cached[1]
     if target.__pg_abstract__:
         raise TypeError(f"Cannot build Patch[...] for abstract mixin {target.__name__!r}")
     disc_col, _ = _discriminator_info(target)
@@ -67,15 +81,9 @@ def _cached_patch_meta(
             or name == disc_col
         )
     )
-    return fields, {name: idx for idx, name in enumerate(col_order)}
-
-
-def _create_fields_for(target: type[Table]) -> tuple[str, ...]:
-    return _cached_create_fields(target, target.__pg_column_order__)
-
-
-def _patch_meta_for(target: type[Table]) -> tuple[tuple[str, ...], dict[str, int]]:
-    return _cached_patch_meta(target, target.__pg_column_order__)
+    meta = (fields, {name: idx for idx, name in enumerate(col_order)})
+    _PATCH_META_CACHE[target] = (col_order, meta)
+    return meta
 
 
 def _clean_dto_values(
