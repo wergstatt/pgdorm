@@ -356,6 +356,10 @@ def _sync_codegraph(root: Path, db_path: Path) -> None:
     subprocess.run(cmd, cwd=root, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def _py_cmd(*args: str) -> list[str]:
+    return [sys.executable, "-m", *args]
+
+
 def _build_commands(
     report: ImpactReport,
     *,
@@ -373,7 +377,7 @@ def _build_commands(
         cmds.append(
             (
                 f"pytest unit ({len(report.py_unit_tests)} files)",
-                ["uv", "run", "--no-sync", "pytest", "-q", *report.py_unit_tests],
+                [*_py_cmd("pytest"), "-q", *report.py_unit_tests],
                 False,
             )
         )
@@ -381,7 +385,7 @@ def _build_commands(
         cmds.append(
             (
                 f"pytest integration ({len(report.py_integration_tests)} files)",
-                ["uv", "run", "--no-sync", "pytest", "-q", *report.py_integration_tests],
+                [*_py_cmd("pytest"), "-q", *report.py_integration_tests],
                 False,
             )
         )
@@ -389,14 +393,14 @@ def _build_commands(
         cmds.append(
             (
                 "ruff check (changed)",
-                ["uv", "run", "--no-sync", "ruff", "check", *report.py_changed_code],
+                [*_py_cmd("ruff"), "check", *report.py_changed_code],
                 False,
             )
         )
         cmds.append(
             (
                 "repo_lint",
-                ["uv", "run", "--no-sync", "python", "tools/repo_lint.py"],
+                [sys.executable, "tools/repo_lint.py"],
                 False,
             )
         )
@@ -438,6 +442,10 @@ def _run_commands(root: Path, cmds: Sequence[tuple[str, list[str], bool]]) -> in
         env = os.environ.copy()
         if needs_rust and Path(RUSTUP_BIN).is_dir():
             env["PATH"] = f"{RUSTUP_BIN}:{env.get('PATH', '')}"
+        if root != REPO_ROOT:
+            py_dir = str(root / "python")
+            existing = env.get("PYTHONPATH", "")
+            env["PYTHONPATH"] = f"{py_dir}:{existing}" if existing else py_dir
         print(f"==> {label}")
         proc = subprocess.run(argv, cwd=root, env=env, check=False)
         if proc.returncode != 0:
@@ -449,8 +457,14 @@ def _run_commands(root: Path, cmds: Sequence[tuple[str, list[str], bool]]) -> in
 @app.default
 def main(
     *,
-    files: Annotated[list[str] | None, Parameter(help="Workspace-relative file paths.")] = None,
-    symbol: Annotated[list[str] | None, Parameter(help="Symbol names to analyze.")] = None,
+    files: Annotated[
+        list[str] | None,
+        Parameter(consume_multiple=True, help="Workspace-relative file paths."),
+    ] = None,
+    symbol: Annotated[
+        list[str] | None,
+        Parameter(consume_multiple=True, help="Symbol names to analyze."),
+    ] = None,
     root: Annotated[Path, Parameter(help="Workspace root directory.")] = REPO_ROOT,
     depth: Annotated[int, Parameter(help="Max reverse symbol-graph hop depth.")] = MAX_TEST_HOPS,
     sync: Annotated[bool, Parameter(help="Sync CodeGraph index before querying.")] = True,
@@ -478,7 +492,8 @@ def main(
 
     if run:
         return _run_commands(
-            resolved_root, _build_commands(report, include_integration=integration)
+            resolved_root,
+            _build_commands(report, include_integration=integration),
         )
     return 0
 
