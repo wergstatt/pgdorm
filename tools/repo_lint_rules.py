@@ -20,6 +20,7 @@ ALLOWED_BINARIES: frozenset[str] = frozenset(
         "rustc",
         "ty",
         "griffe",
+        "glab",
         "dot",
         "tred",
         "openssl",
