@@ -58,6 +58,11 @@ def auto_nn_ident(table: str, col: str) -> str:
     return auto_pg_ident("nn", table, [col])
 
 
+def expr_slug(expr_sql: str) -> str:
+    """Deterministic short identifier slug for an expression index column."""
+    return f"expr_{hashlib.blake2b(expr_sql.encode(), digest_size=4).hexdigest()}"
+
+
 def auto_ex_ident(
     table: str,
     using: str,

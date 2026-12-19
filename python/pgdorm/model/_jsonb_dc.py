@@ -3,7 +3,7 @@
 import json
 import math
 from collections.abc import Callable
-from dataclasses import MISSING, fields, is_dataclass
+from dataclasses import MISSING, dataclass, fields, is_dataclass
 from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
 from enum import Enum
@@ -170,41 +170,31 @@ _SCALAR_DECODERS: frozendict[type[object], Callable[[object], object]] = frozend
 )
 
 
-def _encode_tuple(args: tuple[object, ...], value: object) -> list[_JsonVal]:
-    if not isinstance(value, tuple):
-        raise TypeError(f"Expected tuple, got {type(value).__name__}")
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _CodecSpec:
+    scalars: frozendict[type[object], Callable[[object], object]]
+    enum_fn: Callable[[type[Enum], object], object]
+    dc_fn: Callable[[type[object], object], object]
+    tuple_types: type[object] | tuple[type[object], ...]
+    tuple_label: str
+    tuple_out: Callable[[list[object]], object]
+
+
+def _map_tuple(spec: _CodecSpec, args: tuple[object, ...], value: object) -> object:
+    if not isinstance(value, spec.tuple_types):
+        raise TypeError(f"Expected {spec.tuple_label}, got {type(value).__name__}")
+    # typing-boundary: tuple/list validated by isinstance above
+    seq: tuple[object, ...] | list[object] = value  # ty: ignore[invalid-assignment]
     if len(args) == 2 and args[1] is Ellipsis:
-        return [_encode_value(args[0], item) for item in value]
-    if len(value) != len(args):
-        raise ValueError(f"Expected tuple of length {len(args)}, got {len(value)}")
-    return [_encode_value(elem_tp, item) for elem_tp, item in zip(args, value, strict=True)]
+        return spec.tuple_out([_map_value(spec, args[0], item) for item in seq])
+    if len(seq) != len(args):
+        raise ValueError(f"Expected tuple of length {len(args)}, got {len(seq)}")
+    return spec.tuple_out(
+        [_map_value(spec, elem_tp, item) for elem_tp, item in zip(args, seq, strict=True)]
+    )
 
 
-def _decode_tuple(args: tuple[object, ...], value: object) -> tuple[object, ...]:
-    if not isinstance(value, (list, tuple)):
-        raise TypeError(f"Expected list or tuple, got {type(value).__name__}")
-    if len(args) == 2 and args[1] is Ellipsis:
-        return tuple(_decode_value(args[0], item) for item in value)
-    if len(value) != len(args):
-        raise ValueError(f"Expected tuple of length {len(args)}, got {len(value)}")
-    return tuple(_decode_value(elem_tp, item) for elem_tp, item in zip(args, value, strict=True))
-
-
-def _encode_dict(args: tuple[object, ...], value: object) -> dict[str, _JsonVal]:
-    if len(args) != 2 or _unwrap_hint(args[0]) is not str:
-        raise TypeError("JSONB dict fields require dict[str, V]")
-    if not isinstance(value, dict):
-        raise TypeError(f"Expected dict, got {type(value).__name__}")
-    val_tp = args[1]
-    out: dict[str, _JsonVal] = {}
-    for k, v in value.items():
-        if not isinstance(k, str):
-            raise TypeError(f"Expected str dict key, got {type(k).__name__}")
-        out[k] = _encode_value(val_tp, v)
-    return out
-
-
-def _decode_dict(args: tuple[object, ...], value: object) -> dict[str, object]:
+def _map_dict(spec: _CodecSpec, args: tuple[object, ...], value: object) -> dict[str, object]:
     if len(args) != 2 or _unwrap_hint(args[0]) is not str:
         raise TypeError("JSONB dict fields require dict[str, V]")
     if not isinstance(value, dict):
@@ -214,42 +204,31 @@ def _decode_dict(args: tuple[object, ...], value: object) -> dict[str, object]:
     for k, v in value.items():
         if not isinstance(k, str):
             raise TypeError(f"Expected str dict key, got {type(k).__name__}")
-        out[k] = _decode_value(val_tp, v)
+        out[k] = _map_value(spec, val_tp, v)
     return out
 
 
-def _encode_container(origin: object, args: tuple[object, ...], value: object) -> _JsonVal:
+def _map_container(
+    spec: _CodecSpec, origin: object, args: tuple[object, ...], value: object
+) -> object:
     if origin is list:
         if len(args) != 1:
             raise TypeError("JSONB list fields require list[T]")
         if not isinstance(value, list):
             raise TypeError(f"Expected list, got {type(value).__name__}")
-        return [_encode_value(args[0], item) for item in value]
+        return [_map_value(spec, args[0], item) for item in value]
     if origin is tuple:
-        return _encode_tuple(args, value)
+        return _map_tuple(spec, args, value)
     if origin is dict:
-        return _encode_dict(args, value)
-    raise TypeError(f"Unsupported JSONB dataclass field type: {origin!r}")
-
-
-def _decode_container(origin: object, args: tuple[object, ...], value: object) -> object:
-    if origin is list:
-        if len(args) != 1:
-            raise TypeError("JSONB list fields require list[T]")
-        if not isinstance(value, list):
-            raise TypeError(f"Expected list, got {type(value).__name__}")
-        return [_decode_value(args[0], item) for item in value]
-    if origin is tuple:
-        return _decode_tuple(args, value)
-    if origin is dict:
-        return _decode_dict(args, value)
+        return _map_dict(spec, args, value)
     raise TypeError(f"Unsupported JSONB dataclass field type: {origin!r}")
 
 
 def _encode_enum(tp: type[Enum], value: object) -> _JsonVal:
     if not isinstance(value, tp):
         raise TypeError(f"Expected {tp.__name__}, got {type(value).__name__}")
-    return _encode_value(type(value.value), value.value)
+    # typing-boundary: enum value is a JSON scalar/nested value validated recursively
+    return _map_value(_ENCODE_SPEC, type(value.value), value.value)  # ty: ignore[invalid-explicit-return]
 
 
 def _decode_enum(tp: type[Enum], value: object) -> Enum:
@@ -268,49 +247,26 @@ def _decode_enum(tp: type[Enum], value: object) -> Enum:
         raise
 
 
-def _encode_type(inner: type[object], value: object) -> _JsonVal:
-    if (enc := _SCALAR_ENCODERS.get(inner)) is not None:
-        return enc(value)
+def _map_type(spec: _CodecSpec, inner: type[object], value: object) -> object:
+    if (fn := spec.scalars.get(inner)) is not None:
+        return fn(value)
     if issubclass(inner, Enum):
-        return _encode_enum(inner, value)
+        return spec.enum_fn(inner, value)
     if is_dataclass(inner):
-        return _encode_dataclass(inner, value)
+        return spec.dc_fn(inner, value)
     raise TypeError(f"Unsupported JSONB dataclass field type: {inner!r}")
 
 
-def _decode_type(inner: type[object], value: object) -> object:
-    if (dec := _SCALAR_DECODERS.get(inner)) is not None:
-        return dec(value)
-    if issubclass(inner, Enum):
-        return _decode_enum(inner, value)
-    if is_dataclass(inner):
-        return _decode_dataclass(inner, value)
-    raise TypeError(f"Unsupported JSONB dataclass field type: {inner!r}")
-
-
-def _encode_value(tp: object, value: object) -> _JsonVal:
+def _map_value(spec: _CodecSpec, tp: object, value: object) -> object:
     inner, is_opt = _unwrap_optional(tp)
     if value is None:
         if is_opt or inner is NoneType:
             return None
         raise TypeError(f"Expected {inner!r}, got None")
     if isinstance(inner, type):
-        return _encode_type(inner, value)
+        return _map_type(spec, inner, value)
     if (origin := get_origin(inner)) is not None:
-        return _encode_container(origin, get_args(inner), value)
-    raise TypeError(f"Unsupported JSONB dataclass field type: {inner!r}")
-
-
-def _decode_value(tp: object, value: object) -> object:
-    inner, is_opt = _unwrap_optional(tp)
-    if value is None:
-        if is_opt or inner is NoneType:
-            return None
-        raise TypeError(f"Expected {inner!r}, got None")
-    if isinstance(inner, type):
-        return _decode_type(inner, value)
-    if (origin := get_origin(inner)) is not None:
-        return _decode_container(origin, get_args(inner), value)
+        return _map_container(spec, origin, get_args(inner), value)
     raise TypeError(f"Unsupported JSONB dataclass field type: {inner!r}")
 
 
@@ -318,8 +274,8 @@ def _encode_dataclass(dc_cls: type[object], value: object) -> dict[str, _JsonVal
     if not isinstance(value, dc_cls):
         raise TypeError(f"Expected {dc_cls.__name__}, got {type(value).__name__}")
     hints = get_type_hints(dc_cls, include_extras=True)
-    return {
-        f.name: _encode_value(hints[f.name], getattr(value, f.name))
+    return {  # ty: ignore[invalid-explicit-return]
+        f.name: _map_value(_ENCODE_SPEC, hints[f.name], getattr(value, f.name))
         for f in fields(dc_cls)  # ty: ignore[invalid-argument-type]
     }
 
@@ -335,10 +291,28 @@ def _decode_dataclass(dc_cls: type[object], value: object) -> object:
     kwargs: dict[str, object] = {}
     for f in dc_fields:
         if f.name in value:
-            kwargs[f.name] = _decode_value(hints[f.name], value[f.name])
+            kwargs[f.name] = _map_value(_DECODE_SPEC, hints[f.name], value[f.name])
         elif f.default is MISSING and f.default_factory is MISSING:
             raise ValueError(f"Missing required field {f.name!r} for {dc_cls.__name__}")
     return dc_cls(**kwargs)
+
+
+_ENCODE_SPEC = _CodecSpec(
+    scalars=_SCALAR_ENCODERS,
+    enum_fn=_encode_enum,
+    dc_fn=_encode_dataclass,
+    tuple_types=tuple,
+    tuple_label="tuple",
+    tuple_out=lambda xs: xs,
+)
+_DECODE_SPEC = _CodecSpec(
+    scalars=_SCALAR_DECODERS,
+    enum_fn=_decode_enum,
+    dc_fn=_decode_dataclass,
+    tuple_types=(list, tuple),
+    tuple_label="list or tuple",
+    tuple_out=tuple,
+)
 
 
 class _DataclassJsonbAdapter:

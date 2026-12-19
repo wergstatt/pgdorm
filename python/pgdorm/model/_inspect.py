@@ -3,9 +3,8 @@
 from collections.abc import Sequence
 from typing import Literal
 
-from pgdorm._pgdorm import auto_fk_indexes
 from pgdorm.enums import ConstraintKind, IndexMethod, _require_opt_enum
-from pgdorm.model._auto_ident import auto_pk_ident, auto_uq_ident
+from pgdorm.model._auto_ident import auto_pk_ident, auto_uq_ident, expr_slug
 from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
     Check,
@@ -15,8 +14,7 @@ from pgdorm.model._constraints import (
 )
 from pgdorm.model._expr import BoolPredicate, ExprBase, coerce_bool_predicate
 from pgdorm.model._expr_ops import OrderSpec
-from pgdorm.model._ir_specs import ResolvedIndex
-from pgdorm.model._rules_constraints import _expr_slug
+from pgdorm.model._rules_constraints import all_table_indexes
 from pgdorm.model._table import AnyTable
 
 type ConstraintKindArg = ConstraintKind | Literal["fk", "unique", "check", "temporal", "pk"]
@@ -118,19 +116,9 @@ def _index_arg_name(table: AnyTable, item: IndexColArg) -> str:
         case OrderSpec(column=col_name):
             return col_name
         case ExprBase():
-            return _expr_slug(item._rust.to_ddl_sql())
+            return expr_slug(item._rust.to_ddl_sql())
         case _:
             return _resolve_table_cols(table, (item,))[0]
-
-
-def _all_table_indexes(table: AnyTable) -> list[ResolvedIndex]:
-    out = list(table.__pg_resolved_indexes__)
-    if not table.__pg_read_only__ and not table.__pg_abstract__:
-        out.extend(
-            ResolvedIndex(name=name, columns=tuple(cols), where_sql=where_sql)
-            for name, cols, where_sql in auto_fk_indexes(table._to_ir_spec())
-        )
-    return out
 
 
 def index_name(
@@ -155,7 +143,7 @@ def index_name(
     )
     matches = [
         idx
-        for idx in _all_table_indexes(table)
+        for idx in all_table_indexes(table)
         if (not col_names or idx.columns == col_names)
         and (unique is None or idx.unique is unique)
         and (partial is None or (idx.where_sql is not None) is partial)

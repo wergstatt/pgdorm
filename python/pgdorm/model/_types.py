@@ -32,8 +32,14 @@ from uuid import UUID
 
 lazy from pydantic import BaseModel, RootModel, TypeAdapter
 
+from pgdorm._pgdorm import (
+    validate_custom_pg_type as _rust_validate_custom_pg_type,
+)
+from pgdorm._pgdorm import (
+    validate_pg_operator as _rust_validate_pg_operator,
+)
 from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits, PgInfinity, _require_enum
-from pgdorm.model._jsonb_dc import _DataclassJsonbAdapter
+from pgdorm.model._jsonb_dc import _DataclassJsonbAdapter, _unwrap_hint
 
 type JsonScalar = bool | int | float | str | None
 
@@ -167,8 +173,6 @@ _EXT_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 _EXT_SCHEMA_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
 _EXT_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _AM_NAME_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
-_PG_OP_CHARS = frozenset("+-*/<>=~!@#%^&|`?")
-_PG_SPECIAL_OP_CHARS = frozenset("~!@#%^&|`?")
 
 
 def _validate_extension_name(name: str) -> str:
@@ -255,24 +259,16 @@ class IndexAccessMethod:
 
 
 def validate_pg_operator(symbol: str) -> str:
-    """Validate PostgreSQL §4.1.3 operator syntax (matching `pgdorm-ir::validate_pg_operator`)."""
+    """Validate PostgreSQL §4.1.3 operator syntax via `pgdorm-ir::validate_pg_operator`."""
     if not isinstance(symbol, str):
         raise TypeError(f"PostgreSQL operator symbol must be a str, got {type(symbol).__name__}")
-    if (
-        not symbol
-        or len(symbol) > _PG_MAX_IDENT_BYTES
-        or not all(ch in _PG_OP_CHARS for ch in symbol)
-        or any(bad in symbol for bad in ("--", "/*", "*/"))
-        or (
-            len(symbol) > 1
-            and symbol[-1] in "+-"
-            and not any(ch in _PG_SPECIAL_OP_CHARS for ch in symbol)
-        )
-    ):
+    try:
+        _rust_validate_pg_operator(symbol)
+    except ValueError as exc:
         raise SchemaLintError(
             f"Invalid PostgreSQL operator symbol {symbol!r}; must obey PostgreSQL §4.1.3 "
             "operator lexical rules."
-        )
+        ) from exc
     return symbol
 
 
@@ -347,15 +343,7 @@ def _reject_json_pg_type(raw_pg_type: str) -> None:
 
 
 _IDENT_PART = r'(?:[A-Za-z_][A-Za-z0-9_$]*|"(?:""|[^"])+")'
-_TYPMOD_ARG = r"(?:\d+|[A-Za-z_][A-Za-z0-9_]*)"
 _QUAL_IDENT_RE = re.compile(rf"^{_IDENT_PART}(?:\.{_IDENT_PART})?$")
-_PG_TYPE_RE = re.compile(
-    rf"^(?:{_IDENT_PART}(?:\.{_IDENT_PART})?"
-    r"|(?:double\s+precision|character\s+varying|bit\s+varying)"
-    r"|(?:time|timestamp)(?:\s*\(\s*\d+\s*\))?\s+(?:with|without)\s+time\s+zone)"
-    rf"(?:\s*\(\s*{_TYPMOD_ARG}(?:\s*,\s*{_TYPMOD_ARG}){{0,3}}\s*\))?(?:\[\])*$",
-    re.IGNORECASE,
-)
 
 
 def validate_qual_ident(kind: str, raw: str) -> str:
@@ -369,10 +357,12 @@ def validate_pg_type_name(raw: str, *, allow_custom_prefix: bool = False) -> str
     cleaned = raw.strip()
     has_prefix = allow_custom_prefix and cleaned.startswith("custom:")
     body = cleaned.removeprefix("custom:").strip() if has_prefix else cleaned
-    if not body or not _PG_TYPE_RE.fullmatch(body):
+    try:
+        _rust_validate_custom_pg_type(body)
+    except ValueError as exc:
         raise SchemaLintError(
             f"PostgreSQL type name must be a non-empty valid type identifier, got {raw!r}"
-        )
+        ) from exc
     return f"custom:{body}" if has_prefix else body
 
 
@@ -420,10 +410,7 @@ class TypeDecorator[PyT, WireT: PgValue]:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MaxLen:
-    length: int
-
-    def __init__(self, length: int) -> None:
-        object.__setattr__(self, "length", length)
+    length: int = field(kw_only=False)
 
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
         return replace(inner, pg_type=f"varchar({self.length})", max_length=self.length)
@@ -431,12 +418,8 @@ class MaxLen:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Numeric:
-    precision: int
-    scale: int | None = None
-
-    def __init__(self, precision: int, scale: int | None = None) -> None:
-        object.__setattr__(self, "precision", precision)
-        object.__setattr__(self, "scale", scale)
+    precision: int = field(kw_only=False)
+    scale: int | None = field(default=None, kw_only=False)
 
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
         pg_ty = (
@@ -532,14 +515,7 @@ def _is_valid_jsonb_leaf(
     base_model_cls: type[BaseModel],
     root_model_cls: type[RootModel[object]],
 ) -> bool:
-    unwrapped: object = tp
-    while True:
-        if isinstance(unwrapped, TypeAliasType):
-            unwrapped = unwrapped.__value__
-        elif get_origin(unwrapped) is Annotated:
-            unwrapped = get_args(unwrapped)[0]
-        else:
-            break
+    unwrapped = _unwrap_hint(tp)
     if not isinstance(unwrapped, type):
         return False
     if issubclass(unwrapped, base_model_cls):

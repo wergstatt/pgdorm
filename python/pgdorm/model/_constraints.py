@@ -1,10 +1,10 @@
 import math
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm._pgdorm import validate_storage_param as _rust_validate_storage_param
 from pgdorm.enums import (
     IndexMethod,
     IndexOrder,
@@ -39,31 +39,6 @@ from pgdorm.model._types import (
 type ColRefArg = ColBase
 type StorageParamValue = bool | int | float | str
 
-_STORAGE_KEY_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
-_STORAGE_NUM_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
-_STORAGE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_STORAGE_BOOL_WORDS = frozenset({"true", "false", "on", "off"})
-_PG_MAX_IDENT_BYTES = 63
-
-
-def _is_valid_single_quoted_sql(raw: str) -> bool:
-    if len(raw) < 2 or not (raw.startswith("'") and raw.endswith("'")):
-        return False
-    return "'" not in raw[1:-1].replace("''", "")
-
-
-def _format_storage_str(key: str, raw: str) -> str:
-    if not raw or "\0" in raw:
-        raise SchemaLintError(f"Invalid index storage parameter {key!r} value: {raw!r}")
-    if (
-        raw.lower() in _STORAGE_BOOL_WORDS
-        or _STORAGE_NUM_RE.fullmatch(raw)
-        or _is_valid_single_quoted_sql(raw)
-        or _STORAGE_IDENT_RE.fullmatch(raw)
-    ):
-        return raw
-    raise SchemaLintError(f"Invalid index storage parameter {key!r} value: {raw!r}")
-
 
 def _format_storage_val(key: str, val: object) -> str:
     if isinstance(val, bool):
@@ -77,7 +52,7 @@ def _format_storage_val(key: str, val: object) -> str:
             )
         return repr(val)
     if isinstance(val, str):
-        return _format_storage_str(key, val)
+        return val
     raise TypeError(
         f"Index storage parameter {key!r} value must be bool | int | float | str, "
         f"got {type(val).__name__}"
@@ -95,12 +70,14 @@ def _normalize_storage_params(
     for key, val in with_.items():
         if not isinstance(key, str):
             raise TypeError(f"Index storage parameter key must be str, got {type(key).__name__}")
-        if not _STORAGE_KEY_RE.fullmatch(key) or len(key.encode("utf-8")) > _PG_MAX_IDENT_BYTES:
+        raw_val = _format_storage_val(key, val)
+        try:
+            formatted = _rust_validate_storage_param(key, raw_val)
+        except ValueError as exc:
             raise SchemaLintError(
-                f"Invalid index storage parameter key {key!r}; expected lowercase identifier "
-                "matching `^[a-z_][a-z0-9_]*$` up to 63 bytes."
-            )
-        out.append((key, _format_storage_val(key, val)))
+                f"Invalid index storage parameter key/value ({key!r}={val!r}): {exc}"
+            ) from exc
+        out.append((key, formatted))
     return tuple(out)
 
 
@@ -276,16 +253,8 @@ class ForeignKey:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalForeignKey:
+class TemporalForeignKey(ForeignKey):
     """PostgreSQL 18 `FOREIGN KEY (k..., PERIOD range_col) REFERENCES ... (k..., PERIOD r)`."""
-
-    local_refs: tuple[ColRefArg, ...]
-    ref_cols: tuple[ColRefArg, ...]
-    on_delete: OnDelete | SetNull
-    auto_index: bool = True
-    deferrable: bool = False
-    initially_deferred: bool = False
-    enforced: bool = True
 
     def __init__(
         self,
@@ -298,24 +267,20 @@ class TemporalForeignKey:
         initially_deferred: bool = False,
         enforced: bool = True,
     ) -> None:
-        if not isinstance(on_delete, SetNull):
-            _require_enum(on_delete, OnDelete, param="on_delete")
         if on_delete is OnDelete.RESTRICT:
             raise SchemaLintError(
                 "TemporalForeignKey does not support OnDelete.RESTRICT: PostgreSQL 18+ rejects "
                 "ON DELETE RESTRICT on PERIOD foreign keys (0A000). Use OnDelete.NO_ACTION, "
                 "OnDelete.CASCADE, OnDelete.SET_NULL, OnDelete.SET_DEFAULT, or pg.SetNull(...)."
             )
-        validate_fk_deferrable(None, deferrable=deferrable, initially_deferred=initially_deferred)
         if len(local_refs) < 2 or len(ref_cols) < 2:
             raise SchemaLintError(
                 "TemporalForeignKey requires at least two columns on both local and referenced "
                 "sides (one or more key columns plus a trailing range column for PERIOD)."
             )
-        _set_attrs(
-            self,
-            local_refs=local_refs,
-            ref_cols=ref_cols,
+        super().__init__(
+            local_refs,
+            ref_cols,
             on_delete=on_delete,
             auto_index=auto_index,
             deferrable=deferrable,

@@ -292,8 +292,28 @@ class TypeTableMeta(EnumType):
         return created
 
 
-class _TypeTableBase:
+class _TableSchemaAttrs:
+    """Shared `__pg_*__` hook stubs for `Table` and `TypeTable`."""
+
+    __slots__ = ()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[TableConstraint, ...]:
+        return ()
+
+    @classmethod
+    def __policies__(cls) -> tuple[Policy, ...]:
+        return ()
+
+    @classmethod
+    def __generated__(cls) -> tuple[Generated, ...]:
+        return ()
+
+
+class _TypeTableBase(_TableSchemaAttrs):
     """Non-Enum mixin carrying TypeTable metadata & descriptors so mypy permits subclassing."""
+
+    __slots__ = ()
 
     pk = _TypeTablePkDescriptor()
     code = _TypeTableCodeDescriptor()
@@ -339,18 +359,6 @@ class _TypeTableBase:
     __pg_unlogged__: ClassVar[bool] = False
     __pg_comment__: ClassVar[str | None] = None
     __pg_filters__: ClassVar[tuple[Callable[[TableRef], Expr[bool] | None], ...]] = ()
-
-    @classmethod
-    def __constraints__(cls) -> tuple[TableConstraint, ...]:
-        return ()
-
-    @classmethod
-    def __policies__(cls) -> tuple[Policy, ...]:
-        return ()
-
-    @classmethod
-    def __generated__(cls) -> tuple[Generated, ...]:
-        return ()
 
     @classmethod
     def _to_ir_spec(cls) -> TableIrSpec:
