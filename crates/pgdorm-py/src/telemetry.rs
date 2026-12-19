@@ -131,7 +131,7 @@ pub(crate) fn active_traces(
     pool_id: Option<usize>,
 ) -> PyResult<Vec<TraceRecorder>> {
     let cvar = ACTIVE_TRACES_CVAR.get_or_try_init(py, || -> PyResult<Py<PyAny>> {
-        let mod_trace = py.import("pgdorm.runtime._trace")?;
+        let mod_trace = py.import("pgdorm.runtime._primitives._trace")?;
         Ok(mod_trace.getattr("_ACTIVE_TRACES")?.unbind())
     })?;
     let val = cvar.bind(py).call_method0(pyo3::intern!(py, "get"))?;
