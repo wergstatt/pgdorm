@@ -429,18 +429,17 @@ def test_inspect_registry_expr_and_query_boundary_branches() -> None:
     # constraint_name & index_name edge branches
     with pytest.raises(TypeError, match="Expected Col descriptors"):
         pg.constraint_name(Guest, "email")  # ty: ignore[invalid-argument-type]
-    assert pg.constraint_name(Guest, Guest.email, kind="unique").startswith("uq__guest__email__")
-    assert pg.constraint_name(
-        Guest, Guest.email, kind=pg.enums.ConstraintKind.UNIQUE
-    ) == pg.constraint_name(Guest, Guest.email, kind="unique")
-    assert pg.constraint_name(Guest, kind=pg.enums.ConstraintKind.PK) == pg.constraint_name(
-        Guest, kind="pk"
+    with pytest.raises(TypeError, match="ConstraintKind enum member"):
+        pg.constraint_name(Guest, Guest.email, kind="unique")  # ty: ignore[invalid-argument-type]
+    assert pg.constraint_name(Guest, Guest.email, kind=pg.enums.ConstraintKind.UNIQUE).startswith(
+        "uq__guest__email__"
     )
+    assert pg.constraint_name(Guest, kind=pg.enums.ConstraintKind.PK).startswith("pk__guest__")
     assert pg.enums.ConstraintKind is pgm.enums.ConstraintKind
     with pytest.raises(ValueError, match="cannot combine"):
         pg.constraint_name(Guest, Guest.email, check=Room.max_weight_kg >= 500)
     with pytest.raises(LookupError, match="no primary key"):
-        pg.constraint_name(StageGuestFeed, kind="pk")
+        pg.constraint_name(StageGuestFeed, kind=pg.enums.ConstraintKind.PK)
     with pytest.raises(ValueError, match="requires column"):
         pg.constraint_name(Guest)
     with pytest.raises(ValueError, match="Multiple constraints"):

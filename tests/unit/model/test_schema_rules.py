@@ -221,11 +221,11 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
         species_type_id: pg.Col[SpeciesType | None] = pg.col(default=None)
         primary_species_type_id: pg.Col[SpeciesType] = pg.col(default=SpeciesType.SAVANNA)
         unbound: pg.Col[UnboundCode] = pg.col(default=UnboundCode.X)
-        email: pg.Col[str] = pg.col(max_len=120, unique=True)
-        balance: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal("0.00"))
-        ratio: pg.Col[Decimal] = pg.col(precision=6, default=Decimal(1))
+        email: pg.Col[Annotated[str, pg.MaxLen(120)]] = pg.col(unique=True)
+        balance: pg.Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.col(default=Decimal("0.00"))
+        ratio: pg.Col[Annotated[Decimal, pg.Numeric(6)]] = pg.col(default=Decimal(1))
         fallback_schema_rule_sample_id: pg.Col[int | None] = pg.self_fk(
-            "schema_rule_sample_id",
+            target_col="schema_rule_sample_id",
             deferrable=True,
             initially_deferred=True,
             default=None,
@@ -525,7 +525,7 @@ def test_pydantic_sti_client_uuid_and_generated_models() -> None:
     assert "guest_id" not in guest_dto
     assert "public_id" not in guest_dto
     assert pg.Patch(Region, name=pg.UNSET).dirty_mask == 0
-    assert pg.Patch(Payment, amount=Decimal("10.00")).to_values() == {"amount": Decimal("10.00")}
+    assert pg.Patch(Payment, amount=Decimal("10.00")).to_dict() == {"amount": Decimal("10.00")}
     assert (
         "card_last4"
         in pg.Create(CardPayment, booking_id=1, amount=Decimal("5.00"), card_last4="4242").to_dict()
@@ -1036,7 +1036,7 @@ def test_sti_variant_propagates_fks_indexes_checks_and_validates_conflicts() -> 
         bonus_code="VIP",
     ).to_dict()
     assert after_create["bonus_code"] == "VIP"
-    assert pg.Patch(StiFkRoot, bonus_code="X").to_values() == {"bonus_code": "X"}
+    assert pg.Patch(StiFkRoot, bonus_code="X").to_dict() == {"bonus_code": "X"}
     assert StiFkRoot._to_ir_spec().checks
 
     fk_targets = {(fk.columns, fk.ref_table) for fk in StiFkRoot.__pg_resolved_fks__}

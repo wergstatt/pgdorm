@@ -39,10 +39,6 @@ class _DtoToDictProto(Protocol):
     def to_dict(self) -> dict[str, PgValue]: ...
 
 
-class _DtoToValuesProto(Protocol):
-    def to_values(self) -> dict[str, PgValue]: ...
-
-
 def _col_schema(col: ColBase, handler: PydanticSchemaHandler) -> PydanticCoreSchema:
     inner: core_schema.CoreSchema
     if col.py_type is str and col.max_length is not None:
@@ -257,7 +253,7 @@ def build_create_core_schema[DtoT: _DtoToDictProto](
     )
 
 
-def build_patch_core_schema[DtoT: _DtoToValuesProto](
+def build_patch_core_schema[DtoT: _DtoToDictProto](
     patch_cls: type[object],
     target: _PydanticMetaCls,
     patch_fields: tuple[str, ...],
@@ -278,5 +274,5 @@ def build_patch_core_schema[DtoT: _DtoToValuesProto](
         "Patch",
         fields,
         from_validated=from_validated,
-        to_dict=lambda inst: inst.to_values(),
+        to_dict=lambda inst: inst.to_dict(),
     )
