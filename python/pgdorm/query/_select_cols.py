@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Literal, Never, Self, cast, overload
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.enums import RowLockMode, RowLockWait
+from pgdorm.enums import OnCommit, PoolMode, RowLockMode, RowLockWait, _require_enum
 from pgdorm.model import (
     AnyTable,
     BoolPredicate,
@@ -43,6 +43,23 @@ type CteJoinKey = CteJoinCol | Sequence[CteJoinCol]
 
 class UnsafeDmlError(QueryBuildError):
     """Raised when an UPDATE/DELETE lacks a WHERE clause or targets a read-only / TypeTable."""
+
+
+def validate_temp_table_for_pool_mode(
+    table: type[Table], pool_mode: PoolMode, *, context: str, kind: str = "staging"
+) -> None:
+    """Validate that `table` is a `pg_temp` table safe to use with `pool_mode`."""
+    _require_enum(pool_mode, PoolMode, param="pool_mode")
+    if table.__pg_temp_mode__ is None:
+        raise QueryBuildError(
+            f"{table.__name__} must be declared with `temp=True` to use {context}"
+        )
+    if pool_mode is PoolMode.TRANSACTION and table.__pg_temp_mode__ is OnCommit.DELETE_ROWS:
+        raise QueryBuildError(
+            f"{table.__name__} uses `on_commit=OnCommit.DELETE_ROWS`, which is incompatible with "
+            "pool_mode=PoolMode.TRANSACTION (PgBouncer can swap backend connections between "
+            f"transactions). Declare the {kind} table with `on_commit=OnCommit.DROP` instead."
+        )
 
 
 def ensure_writable(table: type[Table], op: str) -> None:
@@ -492,23 +509,32 @@ class SelectedExprs:
 type Projection = AllTableCols | SelectedCols | SelectedExprs
 
 
-def _pg_type_family(pg_type: str) -> str:
-    base = pg_type.strip().lower().removeprefix("custom:")
-    if base.endswith("[]"):
-        return f"{_pg_type_family(base[:-2])}[]"
-    if base in ("int2", "int4", "int8", "smallint", "integer", "bigint"):
-        return "int"
-    if (
-        base in ("float4", "float8", "real", "double precision")
-        or base == "numeric"
-        or base.startswith("numeric(")
-    ):
-        return "num"
-    if base in ("text", "varchar", "bpchar", "citext") or base.startswith(
-        ("varchar(", "character varying")
-    ):
-        return "text"
-    return base
+_PG_TYPE_FAMILY: frozendict[str, str] = frozendict(
+    {
+        alias: fam
+        for fam, names in (
+            ("string", "text|varchar|character varying|char|character|bpchar|citext"),
+            ("int", "int2|smallint|int4|int|integer|int8|bigint"),
+            ("number", "float4|real|float8|double precision|numeric|decimal"),
+            (
+                "timestamp",
+                "timestamp|timestamptz|timestamp without time zone|timestamp with time zone",
+            ),
+            ("bool", "bool|boolean"),
+        )
+        for alias in names.split("|")
+    }
+)
+
+
+def pg_type_family(pg_type: str) -> str:
+    norm = pg_type.strip().lower()
+    if norm.startswith("custom:"):
+        return norm
+    if norm.endswith("[]"):
+        return f"{pg_type_family(norm[:-2])}[]"
+    base = norm.split("(", 1)[0].strip()
+    return _PG_TYPE_FAMILY.get(base, base)
 
 
 def extract_select_projected_cols(
@@ -590,7 +616,7 @@ def resolve_projected_col_ref[T](
     if (
         proj_ty is not None
         and key_ty is not None
-        and _pg_type_family(proj_ty) != _pg_type_family(key_ty)
+        and pg_type_family(proj_ty) != pg_type_family(key_ty)
     ):
         raise QueryBuildError(
             f"Column {col_name!r} on {owner_desc} has PostgreSQL type {proj_ty!r}, "

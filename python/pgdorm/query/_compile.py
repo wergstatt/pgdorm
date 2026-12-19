@@ -16,6 +16,7 @@ from pgdorm.model import (
     func,
     unwrap_table_alias,
 )
+from pgdorm.query._by_name import reject_str_exclude
 from pgdorm.query._compile_dml import (
     _compile_on_conflict,
     compile_delete,
@@ -67,7 +68,14 @@ from pgdorm.query._joins import (
     NearestLateralSpec,
     TableSource,
 )
-from pgdorm.query._select import AllTableCols, Select, SelectedCols, select_expr
+from pgdorm.query._select import (
+    AllTableCols,
+    Select,
+    SelectedCols,
+    exprs_projected_col_pairs,
+    select_expr,
+    select_tables_map,
+)
 from pgdorm.query._select_cols import (
     Executable,
     Returning,
@@ -76,6 +84,7 @@ from pgdorm.query._select_cols import (
     _ReturningMixin,
     _TaggableMixin,
     build_tuple_hydration_target,
+    validate_temp_table_for_pool_mode,
     wrap_into_if_flat,
 )
 
@@ -110,14 +119,27 @@ def _visit_target(
             order.append(target)
 
 
-def _visit_expr_subqueries(
-    expr: object,
-    bound: frozenset[str],
-    seen: dict[str, Cte],
-    order: list[Cte],
-) -> None:
+def _walk_expr_subqueries(expr: object, on_select: Callable[[Select[object]], None]) -> None:
     for sub in getattr(expr, "_subqueries", ()):
-        _visit_select(sub, bound, seen, order)
+        on_select(sub)
+
+
+def _walk_select_subqueries(
+    node: Select[object],
+    on_select: Callable[[Select[object]], None],
+    on_proj: Callable[[object], None],
+) -> None:
+    for j in node._joins:
+        _walk_expr_subqueries(getattr(j.predicate, "expr", None), on_select)
+    for sj in node._semi_joins:
+        _walk_expr_subqueries(sj.predicate, on_select)
+    for inc in node._includes:
+        _walk_expr_subqueries(inc.where, on_select)
+    for expr in (node._filter, node._having):
+        _walk_expr_subqueries(expr, on_select)
+    if isinstance(node._projection, SelectedExprs):
+        for sub in node._projection.subqueries:
+            on_proj(sub)
 
 
 def _visit_select(
@@ -126,25 +148,18 @@ def _visit_select(
     seen: dict[str, Cte],
     order: list[Cte],
 ) -> None:
+    def on_sel(sub: Select[object]) -> None:
+        _visit_select(sub, bound, seen, order)
+
     for src in (node._source, *(j.target for j in node._joins)):
         match src:
             case CteSource(target=tgt) if tgt is not None:
                 _visit_target(tgt, bound, seen, order)
             case LateralSource(subquery=Select() as sub):
-                _visit_select(sub, bound, seen, order)
+                on_sel(sub)
             case FuncSource(func_expr=fe):
-                _visit_expr_subqueries(fe, bound, seen, order)
-    for j in node._joins:
-        _visit_expr_subqueries(getattr(j.predicate, "expr", None), bound, seen, order)
-    for sj in node._semi_joins:
-        _visit_expr_subqueries(sj.predicate, bound, seen, order)
-    for inc in node._includes:
-        _visit_expr_subqueries(inc.where, bound, seen, order)
-    for expr in (node._filter, node._having):
-        _visit_expr_subqueries(expr, bound, seen, order)
-    if isinstance(node._projection, SelectedExprs):
-        for sub in node._projection.subqueries:
-            _visit_node(sub, bound, seen, order)
+                _walk_expr_subqueries(fe, on_sel)
+    _walk_select_subqueries(node, on_sel, lambda sub: _visit_node(sub, bound, seen, order))
 
 
 def _visit_node(
@@ -164,7 +179,7 @@ def _visit_node(
         case Update(_from_tables=srcs, _filter=flt) | Delete(_using_tables=srcs, _filter=flt):
             for src in srcs:
                 _visit_target(src, bound, seen, order)
-            _visit_expr_subqueries(flt, bound, seen, order)
+            _walk_expr_subqueries(flt, lambda sub: _visit_select(sub, bound, seen, order))
         case InsertFromSelect(_source=src):
             _visit_node(src, bound, seen, order)
         case Merge(_source=MergeSelectSource(stmt=sub)):
@@ -318,19 +333,10 @@ def compile(
 def _validate_stage_args(
     table: type[Table], pool_mode: PoolMode, by_name: bool, exclude: Sequence[ColBase | str]
 ) -> None:
-    _require_enum(pool_mode, PoolMode, param="pool_mode")
-    if table.__pg_temp_mode__ is None:
-        raise QueryBuildError(f"{table.__name__} must be declared with `temp=True` to use stage()")
-    if pool_mode is PoolMode.TRANSACTION and table.__pg_temp_mode__ is OnCommit.DELETE_ROWS:
-        raise QueryBuildError(
-            f"{table.__name__} uses `on_commit=OnCommit.DELETE_ROWS`, which is incompatible with "
-            "pool_mode=PoolMode.TRANSACTION (PgBouncer can swap backend connections between "
-            "transactions). Declare the staging table with `on_commit=OnCommit.DROP` instead."
-        )
+    validate_temp_table_for_pool_mode(table, pool_mode, context="stage()", kind="staging")
     if not by_name and exclude:
         raise QueryBuildError("stage(exclude=...) requires by_name=True")
-    if isinstance(exclude, str):
-        raise QueryBuildError("stage(exclude=...) expects a sequence, not a bare str")
+    reject_str_exclude(exclude, "stage")
 
 
 def _normalize_lock_timeout(timeout: str | timedelta) -> str:
@@ -482,40 +488,6 @@ def _same_hydration_target(left: HydrationTarget, right: HydrationTarget) -> boo
     return False
 
 
-def _select_tables_map(stmt: Select[object], tbl: AnyTable | None) -> dict[str, AnyTable]:
-    by_tbl: dict[str, AnyTable] = {}
-    if tbl is not None:
-        by_tbl[tbl.__pg_table__] = tbl
-        if isinstance(stmt._source, TableSource) and stmt._source.alias is not None:
-            by_tbl[stmt._source.alias] = tbl
-    for j in stmt._joins:
-        if isinstance(j.target, TableSource):
-            by_tbl[j.target.alias or j.target.table.__pg_table__] = j.target.table
-            by_tbl[j.target.table.__pg_table__] = j.target.table
-    return by_tbl
-
-
-def _resolve_expr_col_ref(
-    by_tbl: dict[str, AnyTable], tbl: AnyTable | None, ref: tuple[str | None, str] | None
-) -> ColBase | None:
-    if ref is None:
-        return None
-    ref_tbl = by_tbl.get(ref[0]) if ref[0] is not None else tbl
-    return ref_tbl.__pg_columns__.get(ref[1]) if ref_tbl is not None else None
-
-
-def _exprs_projected_col_pairs(
-    stmt: Select[object], tbl: AnyTable | None, proj: SelectedExprs
-) -> list[tuple[str | None, ColBase | None]]:
-    by_tbl = _select_tables_map(stmt, tbl)
-    return [
-        (cname, col_desc or _resolve_expr_col_ref(by_tbl, tbl, col_ref))
-        for (cname, _), col_desc, col_ref in zip(
-            proj.meta, proj.col_descs, proj.col_refs, strict=True
-        )
-    ]
-
-
 def _select_projected_col_pairs(stmt: Select[object]) -> list[tuple[str | None, ColBase | None]]:
     tbl = stmt._source.table if isinstance(stmt._source, TableSource) else None
     match stmt._projection:
@@ -528,7 +500,7 @@ def _select_projected_col_pairs(stmt: Select[object]) -> list[tuple[str | None, 
         case SelectedCols(cols=sel_cols, col_descs=descs):
             return [(cname, col) for (_, cname), col in zip(sel_cols, descs, strict=True)]
         case SelectedExprs() as proj:
-            return _exprs_projected_col_pairs(stmt, tbl, proj)
+            return exprs_projected_col_pairs(stmt._source, stmt._joins, tbl, proj)
         case _:
             assert_never(stmt._projection)
 
@@ -633,7 +605,7 @@ def _table_all_cols(tbl: AnyTable) -> list[ColBase | None]:
 def _selected_result_cols(
     stmt: Select[object], tbl: AnyTable, sel_cols: tuple[tuple[str | None, str], ...]
 ) -> list[ColBase | None]:
-    by_tbl = _select_tables_map(stmt, tbl)
+    by_tbl = select_tables_map(stmt._source, stmt._joins, tbl)
     return [
         (by_tbl.get(t, tbl) if t is not None else tbl).__pg_columns__.get(cname)
         for t, cname in sel_cols
@@ -1076,32 +1048,24 @@ def _collect_source_not_null(src: object, out: _SchemaColAcc, seen: set[int]) ->
         case LateralSource(subquery=AsofLateralSpec(target=tgt) | NearestLateralSpec(target=tgt)):
             _record_table_not_null(out, tgt.table, alias=tgt.alias)
         case FuncSource(func_expr=fe):
-            _collect_expr_subqueries_not_null(fe, out, seen)
-
-
-def _collect_expr_subqueries_not_null(expr: object, out: _SchemaColAcc, seen: set[int]) -> None:
-    for sub in getattr(expr, "_subqueries", ()):
-        _collect_select_not_null(sub, out, seen)
+            _walk_expr_subqueries(fe, lambda sub: _collect_select_not_null(sub, out, seen))
 
 
 def _collect_select_not_null(node: Select[object], out: _SchemaColAcc, seen: set[int]) -> None:
     _collect_source_not_null(node._source, out, seen)
     for j in node._joins:
         _collect_source_not_null(j.target, out, seen)
-        _collect_expr_subqueries_not_null(getattr(j.predicate, "expr", None), out, seen)
     for sj in node._semi_joins:
         _record_table_not_null(out, sj.target.table, alias=sj.target.alias)
-        _collect_expr_subqueries_not_null(sj.predicate, out, seen)
     for inc in node._includes:
         _record_table_not_null(out, inc.child.table, alias=inc.child.alias)
         if inc.through is not None:
             _record_table_not_null(out, inc.through.table, alias=inc.through.alias)
-        _collect_expr_subqueries_not_null(inc.where, out, seen)
-    for expr in (node._filter, node._having):
-        _collect_expr_subqueries_not_null(expr, out, seen)
-    if isinstance(node._projection, SelectedExprs):
-        for sub in node._projection.subqueries:
-            _collect_stmt_not_null(sub, out, seen)
+    _walk_select_subqueries(
+        node,
+        lambda sub: _collect_select_not_null(sub, out, seen),
+        lambda sub: _collect_stmt_not_null(sub, out, seen),
+    )
 
 
 def _collect_dml_sources_not_null(
@@ -1153,7 +1117,7 @@ def _collect_stmt_not_null(node: object, out: _SchemaColAcc, seen: set[int]) -> 
         ):
             _record_table_not_null(out, tbl)
             _collect_dml_sources_not_null(srcs, out, seen)
-            _collect_expr_subqueries_not_null(flt, out, seen)
+            _walk_expr_subqueries(flt, lambda sub: _collect_select_not_null(sub, out, seen))
         case Merge():
             _collect_merge_not_null(node, out, seen)
         case _:

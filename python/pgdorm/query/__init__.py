@@ -24,6 +24,7 @@ from pgdorm.query._compile_select import (
     in_subquery,
     not_exists,
     not_in_subquery,
+    resolve_partition_target,
     subquery,
 )
 from pgdorm.query._compose import (
@@ -240,6 +241,7 @@ __all__ = [
     "rank",
     "recursive_cte",
     "registered_prepared_queries",
+    "resolve_partition_target",
     "rollup",
     "row_number",
     "select",
