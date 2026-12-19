@@ -87,7 +87,7 @@ async def typed_jsonb_evolution(pool: pg.Pool) -> None:
 
 Declare extension dependencies (`pg.Extension`), custom index access methods (`pg.IndexAccessMethod`), index storage parameters (`pg.Index(..., using=..., with_=...)`), and typed infix operators (`pg.InfixOp` + `Expr.op()`) so PostgreSQL GiST, GIN, HNSW, and IVFFlat indexes fire naturally from typed Python queries.
 
-Use `pg.int4()`, `pg.text_array()`, `pg.RegConfig`, `pg.ts_headline()`, `pg.select_from_func()` (returning a `pg.FuncSelect`), and `pg.ExternalPartition` for extension-managed partitions (such as hypertables):
+Use `pg.lit(..., pg_type=pg.Int4)`, `pg.lit(..., pg_type=list[str])`, `pg.RegConfig`, `pg.ts_headline()`, `pg.select_from_func()` (returning a `pg.FuncSelect`), and `pg.ExternalPartition` for extension-managed partitions (such as hypertables):
 
 <!-- dorm:code extensions_and_jsonb#extension_toolkit_and_srfs -->
 ```python title="examples/extensions_and_jsonb.py · extension_toolkit_and_srfs" hl_lines="18 31 35"

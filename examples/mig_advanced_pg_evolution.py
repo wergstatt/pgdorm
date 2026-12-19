@@ -1,6 +1,7 @@
 # Advanced PG evolution: SyncTypeTable, self-FK, RLS policies, partitions & extensions.
 
 import asyncio
+from typing import Annotated
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -176,7 +177,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
 
 def verify_not_enforced_constraint_plan() -> None:
     # Compile constraint, RLS toggle, and typed snapshot DDL statically without a DB round trip.
-    dorm_fk = pg.constraint_name(Room, Room.dormitory_id, kind="fk")
+    dorm_fk = pg.constraint_name(Room, Room.dormitory_id, kind=pg.enums.ConstraintKind.FK)
     audit_table = pgm.TableSnapshot(
         name="audit_log",
         schema="ops",
@@ -226,10 +227,70 @@ def verify_not_enforced_constraint_plan() -> None:
     ]
 
 
+async def collations_covering_and_opclasses(pool: pg.Pool) -> None:
+    # Create an ICU natural-sort collation, covering INCLUDE index, and per-column opclasses.
+    await pgm.apply_ddl(
+        pool,
+        pgm.CreateCollation(
+            schema="ops",
+            name="room_natural",
+            provider="icu",
+            locale="und-u-kn-true",
+            deterministic=False,
+        ),
+        schema="ops",
+    )
+
+    class RoomLabel(pg.Table, schema="ops"):
+        room_label_id: pg.Col[int] = pg.pk()
+        code: pg.Col[str]
+        label: pg.Col[Annotated[str, pg.Collate("ops.room_natural")]]
+        wing: pg.Col[str]
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Index(
+                    pg.Index.col(cls.code, opclass="text_pattern_ops"),
+                    cls.label,
+                    include=(cls.wing,),
+                ),
+            )
+
+    await pool.create_all(RoomLabel)
+    await pool.execute(
+        pg.insert_many(
+            RoomLabel,
+            [
+                {"code": "A10", "label": "Room 10", "wing": "east"},
+                {"code": "A2", "label": "Room 2", "wing": "west"},
+                {"code": "A1", "label": "Room 1", "wing": "east"},
+            ],
+            by_name=True,
+        )
+    )
+    ordered = await pool.scalars(
+        pg.select(RoomLabel).columns(RoomLabel.label).order_by(RoomLabel.label.asc())
+    )
+    print(f"natural sort: {ordered}")
+    # => natural sort: ['Room 1', 'Room 2', 'Room 10']
+    ops_snap = await pgm.introspect_schema(pool, "ops")
+    idx = ops_snap.tables["room_label"].indexes[0]
+    print(f"index include={idx.include} opclasses={idx.opclasses}")
+    # => index include=('wing',) opclasses=('text_pattern_ops', None)
+    await pgm.apply_ddl(
+        pool,
+        pgm.DropTable(table="ops.room_label"),
+        pgm.DropCollation(name="room_natural", schema="ops", if_exists=True),
+        schema="ops",
+    )
+
+
 async def run(pool: pg.Pool) -> None:
     await evolve_type_tables_lock_free(pool)
     await deferrable_fk_and_rls_migrations(pool)
     await extensions_explicit_and_inferred(pool)
+    await collations_covering_and_opclasses(pool)
     verify_not_enforced_constraint_plan()
 
 

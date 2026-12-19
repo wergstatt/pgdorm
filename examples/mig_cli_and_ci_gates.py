@@ -141,11 +141,21 @@ async def verify_offline_migration_tools(pool: pg.Pool) -> None:
         assert rc_sq == 0
         assert len(pgm.discover_migrations(migs_dir)) == 1
 
-    # Verify LegacyMigrationRecord ledger table and adopt_schema preflight guard.
-    adopted_rows = await pool.all(pg.select(pgm.LegacyMigrationRecord))
+    # Preview pending upgrades read-only via plan_upgrade -> UpgradeDryRunPlan.
+    dry_plan: pgm.UpgradeDryRunPlan = await pgm.plan_upgrade(
+        pool, rebased, schema=SCHEMA, tables=ACT1_TABLES
+    )
+    assert isinstance(dry_plan, pgm.UpgradeDryRunPlan)
+
+    # Verify LegacyMigrationRecord ledger table, adopted_history, AdoptOptions & AdoptResult.
+    adopted_rows = await pgm.adopted_history(pool, schema=SCHEMA)
     assert adopted_rows == []
+    adopt_opts = pgm.AdoptOptions(ignore_tables=frozenset())
     try:
-        await pgm.adopt_schema(pool, ACT1_TABLES, source="alembic")
+        adopt_res: pgm.AdoptResult = await pgm.adopt_schema(
+            pool, ACT1_TABLES, source="alembic", options=adopt_opts
+        )
+        assert isinstance(adopt_res, pgm.AdoptResult)
     except pgm.MigrationError as exc:
         assert "alembic_version" in str(exc)
 

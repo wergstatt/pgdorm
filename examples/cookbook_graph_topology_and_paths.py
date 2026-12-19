@@ -654,7 +654,7 @@ async def _solve_barrier_cut_sv(
         pu = parent.alias("pu")
         pv = parent.alias("pv")
         return (
-            pg.delete(SvHook).allow_full_table(reason="reset SV hook buffer"),
+            pg.truncate(SvHook),
             pg.insert(SvHook).from_select(
                 pg.select(SvPairEdge)
                 .join(pu, on=pu.node_id == SvPairEdge.src_id)
@@ -672,7 +672,7 @@ async def _solve_barrier_cut_sv(
             .where(
                 (parent.node_id == SvHook.target_id) & (SvHook.new_parent_id < parent.parent_id)
             ),
-            pg.delete(SvSnap).allow_full_table(reason="reset SV pointer-jump snapshot"),
+            pg.truncate(SvSnap),
             pg.insert(SvSnap).from_select(
                 pg.select(parent).columns(parent.node_id, parent.parent_id)
             ),
