@@ -15,7 +15,7 @@ static TUPLE_VALIDATOR_HELPER: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
 fn tuple_validator_helper(py: Python<'_>) -> PyResult<&Py<PyAny>> {
     TUPLE_VALIDATOR_HELPER.get_or_try_init(py, || {
-        let m = py.import("pgdorm.query._into")?;
+        let m = py.import("pgdorm.query._clauses._into_targets")?;
         Ok(m.getattr("compile_pydantic_tuple_validator")?.unbind())
     })
 }
