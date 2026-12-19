@@ -2,6 +2,7 @@
 
 pub(crate) mod pipeline;
 pub mod probe;
+pub(crate) mod sql_lex;
 mod startup;
 
 use std::collections::{HashMap, HashSet};
@@ -641,27 +642,32 @@ pub(crate) enum SimpleExecMode {
 }
 
 pub(crate) fn requires_pg19_simple_sql(sql: &str) -> bool {
-    let upper = sql.trim_start().to_ascii_uppercase();
-    upper == "REPACK" || upper.starts_with("REPACK ") || upper.starts_with("REPACK(")
+    sql_lex::matches_leading_keywords(sql, &["REPACK"])
+}
+
+fn is_bare_leading_stmt(sql: &str) -> bool {
+    let mut scanner = sql_lex::SqlScanner::new(sql);
+    let Some(first) = scanner.next_token() else {
+        return true;
+    };
+    let sql_lex::SqlToken::Word(word) = first else {
+        return false;
+    };
+    if ["BEGIN", "COMMIT", "ROLLBACK", "REPACK"]
+        .iter()
+        .any(|kw| word.eq_ignore_ascii_case(kw))
+    {
+        return true;
+    }
+    (word.eq_ignore_ascii_case("CREATE") || word.eq_ignore_ascii_case("DROP"))
+        && matches!(
+            scanner.next_token(),
+            Some(sql_lex::SqlToken::Word(second)) if second.eq_ignore_ascii_case("DATABASE")
+        )
 }
 
 pub(crate) fn classify_simple_exec(sql: &str) -> SimpleExecMode {
-    let trimmed = sql.trim();
-    if trimmed.is_empty() {
-        return SimpleExecMode::Bare;
-    }
-    let upper = trimmed.to_ascii_uppercase();
-    if matches!(upper.as_str(), "BEGIN" | "COMMIT" | "ROLLBACK" | "REPACK")
-        || upper.starts_with("BEGIN ")
-        || upper.starts_with("BEGIN;")
-        || upper.starts_with("COMMIT;")
-        || upper.starts_with("ROLLBACK;")
-        || upper.starts_with("CREATE DATABASE ")
-        || upper.starts_with("DROP DATABASE ")
-        || upper.starts_with("REPACK ")
-        || upper.starts_with("REPACK(")
-        || upper.contains("VACUUM")
-        || upper.contains("CONCURRENTLY")
+    if is_bare_leading_stmt(sql) || sql_lex::contains_any_keyword(sql, &["VACUUM", "CONCURRENTLY"])
     {
         return SimpleExecMode::Bare;
     }
@@ -730,6 +736,89 @@ mod unit_tests {
         assert!(!requires_pg19_simple_sql(
             "CREATE INDEX CONCURRENTLY ix ON dorm.room (id)"
         ));
+    }
+
+    #[test]
+    fn classifies_simple_exec_with_comments_whitespace_and_word_boundaries() {
+        // Positive cases: tabs, newlines, leading line/nested-block comments, parentheses.
+        for sql in [
+            "",
+            "   \t\n",
+            "-- comment only",
+            "/* nested /* comment */ only */",
+            "BEGIN",
+            "BEGIN;",
+            "/* lead */ BEGIN\tISOLATION LEVEL SERIALIZABLE",
+            "COMMIT;",
+            "-- note\nCOMMIT\t",
+            "ROLLBACK",
+            "ROLLBACK;",
+            "ROLLBACK\nTO SAVEPOINT sp",
+            "CREATE\tDATABASE\tapp_db",
+            "/* c */ DROP\nDATABASE app_db",
+            "VACUUM",
+            "VACUUM\t(FULL, ANALYZE)\tdorm.room",
+            "-- lead\nVACUUM dorm.room",
+            "/* outer /* inner */ */ VACUUM dorm.room",
+            "SELECT 1; VACUUM dorm.room",
+            "CREATE\tINDEX\nCONCURRENTLY\tix ON dorm.room (code)",
+            "DROP INDEX CONCURRENTLY ix",
+            "REPACK",
+            "REPACK;",
+            "REPACK\tdorm.room",
+            "-- lead\nREPACK\n(CONCURRENTLY) dorm.room",
+        ] {
+            assert_eq!(classify_simple_exec(sql), SimpleExecMode::Bare, "{sql:?}");
+        }
+
+        // Negative cases: identifier substrings, quoted identifiers, literals, comments.
+        for sql in [
+            "CREATE TABLE vacuum_log (id int)",
+            "CREATE TABLE repack_jobs (id int)",
+            "CREATE TABLE concurrently_audit (id int)",
+            "CREATE TABLE begin_events (id int)",
+            "CREATE TABLE commit_log (id int)",
+            "CREATE TABLE rollback_state (id int)",
+            "CREATE TABLE create_database_notes (id int)",
+            r#"CREATE TABLE "VACUUM" (id int)"#,
+            r#"CREATE TABLE "CONCURRENTLY" (id int)"#,
+            r#"CREATE TABLE "REPACK" (id int)"#,
+            "SELECT 'VACUUM'",
+            "SELECT E'escaped\\' VACUUM'",
+            "SELECT $$CONCURRENTLY$$",
+            "SELECT $tag$VACUUM$tag$",
+            "/* VACUUM */ SELECT 1",
+            "-- REPACK\nSELECT 1",
+            r#"CREATE "DATABASE" foo"#,
+            "CREATE TABLE t (id int)",
+        ] {
+            assert_eq!(classify_simple_exec(sql), SimpleExecMode::Normal, "{sql:?}");
+        }
+    }
+
+    #[test]
+    fn gates_repack_pg19_with_comments_whitespace_and_word_boundaries() {
+        for sql in [
+            "REPACK",
+            "REPACK;",
+            "REPACK\tdorm.room",
+            "REPACK\n(CONCURRENTLY) dorm.room",
+            "-- lead\nREPACK dorm.room",
+            "/* outer /* inner */ */ repack(analyze) dorm.room",
+        ] {
+            assert!(requires_pg19_simple_sql(sql), "{sql:?}");
+        }
+        for sql in [
+            "REPACK_jobs",
+            "CREATE TABLE repack_jobs (id int)",
+            r#""REPACK" dorm.room"#,
+            "SELECT 'REPACK'",
+            "/* REPACK */ SELECT 1",
+            "-- REPACK\nSELECT 1",
+            "",
+        ] {
+            assert!(!requires_pg19_simple_sql(sql), "{sql:?}");
+        }
     }
 
     #[test]

@@ -105,9 +105,7 @@ impl BatchBufs {
 }
 
 pub(crate) fn is_drop_table_sql(sql: &str) -> bool {
-    sql.trim_start()
-        .get(..10)
-        .is_some_and(|p| p.eq_ignore_ascii_case("DROP TABLE"))
+    crate::conn::sql_lex::matches_leading_keywords(sql, &["DROP", "TABLE"])
 }
 
 pub(crate) fn is_read_only_select_sql(sql: &str) -> bool {
@@ -926,5 +924,41 @@ fn extract_explain_json(qr: &QueryResult) -> Result<String, WireError> {
         other => Err(WireError::Codec(format!(
             "expected EXPLAIN JSON text, got {other:?}"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::is_drop_table_sql;
+
+    #[test]
+    fn identifies_drop_table_with_comments_whitespace_and_word_boundaries() {
+        for sql in [
+            "DROP TABLE t",
+            "drop table if exists dorm.room",
+            "DROP\tTABLE\ndorm.room",
+            "DROP TABLE;",
+            "-- note\nDROP TABLE t",
+            "/* outer /* inner */ */ DROP /* mid */ TABLE t",
+        ] {
+            assert!(is_drop_table_sql(sql), "{sql:?}");
+        }
+        for sql in [
+            "DROP TABLE_audit",
+            "DROP TABLESPACE ts",
+            "DROP_TABLE t",
+            "CREATE TABLE drop_table_audit (id int)",
+            r#"CREATE TABLE "DROP TABLE" (id int)"#,
+            r#""DROP TABLE""#,
+            r#""DROP" TABLE t"#,
+            r#"DROP "TABLE" t"#,
+            "SELECT 'DROP TABLE t'",
+            "/* DROP TABLE t */ SELECT 1",
+            "-- DROP TABLE t",
+            "DROP",
+            "",
+        ] {
+            assert!(!is_drop_table_sql(sql), "{sql:?}");
+        }
     }
 }
