@@ -352,22 +352,31 @@ async def _run_policy_canon_tx(
     all_schemas: Sequence[str],
     policy_targets: Sequence[tuple[str, TableSnapshot]],
     handles: list[tuple[str, PipeHandle[tuple[str, str, str]]]],
+    *,
+    known_existing: tuple[frozenset[str], frozenset[tuple[str, str]]] | None = None,
 ) -> None:
     async with pool.transaction(local_settings=pooler_search_path(pool)) as tx:
-        async with tx.pipeline(commit=False) as probe:
-            h_ns = probe.add(
-                select(PgNamespace)
-                .columns(PgNamespace.nspname)
-                .where(PgNamespace.nspname.in_any(all_schemas))
-            )
-            h_rels = probe.add(
-                select(PgClass)
-                .columns(PgNamespace.nspname, PgClass.relname)
-                .join(PgNamespace)
-                .where(PgNamespace.nspname.in_any(all_schemas) & PgClass.relkind.in_any(["r", "p"]))
-            )
-        existing_schemas = {str(r[0]) for r in h_ns.all()}
-        existing_rels = {(str(r[0]), str(r[1])) for r in h_rels.all()}
+        if known_existing is not None:
+            existing_schemas_s, existing_rels_s = known_existing
+            existing_schemas = set(existing_schemas_s)
+            existing_rels = set(existing_rels_s)
+        else:
+            async with tx.pipeline(commit=False) as probe:
+                h_ns = probe.add(
+                    select(PgNamespace)
+                    .columns(PgNamespace.nspname)
+                    .where(PgNamespace.nspname.in_any(all_schemas))
+                )
+                h_rels = probe.add(
+                    select(PgClass)
+                    .columns(PgNamespace.nspname, PgClass.relname)
+                    .join(PgNamespace)
+                    .where(
+                        PgNamespace.nspname.in_any(all_schemas) & PgClass.relkind.in_any(["r", "p"])
+                    )
+                )
+            existing_schemas = {str(r[0]) for r in h_ns.all()}
+            existing_rels = {(str(r[0]), str(r[1])) for r in h_rels.all()}
         async with tx.pipeline(commit=False) as pipe:
             _enqueue_policy_stubs(pipe, desired, all_schemas, existing_schemas, existing_rels)
             handles.extend(
@@ -380,6 +389,8 @@ async def _fetch_uncached_policies(
     pool: Pool,
     desired: SchemaSnapshot,
     policy_targets: Sequence[tuple[str, TableSnapshot]],
+    *,
+    known_existing: tuple[frozenset[str], frozenset[tuple[str, str]]] | None = None,
 ) -> dict[str, dict[str, tuple[str | None, str | None]]]:
     """Canonicalize RLS policy predicates in a rolled-back transaction using `pg_temp` tables."""
     if not policy_targets:
@@ -387,7 +398,14 @@ async def _fetch_uncached_policies(
     all_schemas = sorted({tbl.schema or desired.schema for tbl in desired.tables.values()})
     handles: list[tuple[str, PipeHandle[tuple[str, str, str]]]] = []
     with contextlib.suppress(_RollbackCanonError):
-        await _run_policy_canon_tx(pool, desired, all_schemas, policy_targets, handles)
+        await _run_policy_canon_tx(
+            pool,
+            desired,
+            all_schemas,
+            policy_targets,
+            handles,
+            known_existing=known_existing,
+        )
 
     out: dict[str, dict[str, tuple[str | None, str | None]]] = {
         tname: {} for tname, _ in policy_targets
@@ -532,6 +550,7 @@ async def _fetch_uncached_canon(
     uncached: Sequence[tuple[str, TableSnapshot, _CanonCacheKey]],
     *,
     has_pg_trgm: bool = True,
+    known_existing: tuple[frozenset[str], frozenset[tuple[str, str]]] | None = None,
 ) -> dict[str, _CanonTableResult]:
     expr_maps = await _fetch_expr_canon(
         pool,
@@ -539,7 +558,10 @@ async def _fetch_uncached_canon(
         has_pg_trgm=has_pg_trgm,
     )
     policies_by_table = await _fetch_uncached_policies(
-        pool, desired, [(tname, tbl) for tname, tbl, _ in uncached if tbl.policies]
+        pool,
+        desired,
+        [(tname, tbl) for tname, tbl, _ in uncached if tbl.policies],
+        known_existing=known_existing,
     )
 
     fetched: dict[str, _CanonTableResult] = {}
@@ -565,6 +587,7 @@ async def canonicalize_snapshot_with_pg(
     desired: SchemaSnapshot,
     *,
     installed_extensions: frozenset[str] | None = None,
+    known_existing: tuple[frozenset[str], frozenset[tuple[str, str]]] | None = None,
 ) -> SchemaSnapshot:
     """Canonicalize CHECK/DEFAULT/generated/index/policy expressions on PostgreSQL."""
     targets = [
@@ -587,6 +610,12 @@ async def canonicalize_snapshot_with_pg(
 
     if uncached:
         results.update(
-            await _fetch_uncached_canon(pool, desired, uncached, has_pg_trgm=has_pg_trgm)
+            await _fetch_uncached_canon(
+                pool,
+                desired,
+                uncached,
+                has_pg_trgm=has_pg_trgm,
+                known_existing=known_existing,
+            )
         )
     return _apply_canon_results(desired, results)

@@ -4,7 +4,8 @@ import hashlib
 import json
 import os
 import socket
-from collections.abc import Awaitable, Callable
+from collections import defaultdict
+from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from functools import cache
@@ -12,7 +13,7 @@ from typing import assert_never
 from uuid import UUID
 from weakref import WeakKeyDictionary
 
-from pgdorm._pgdorm import PostgresError, RustCompiledDdl, UniqueViolationError
+from pgdorm._pgdorm import PostgresError, RustCompiledDdl, UniqueViolationError, ddl_as_query
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
     DdlAction,
@@ -26,6 +27,7 @@ from pgdorm.migrate._catalog import (
     PythonAction,
     QueryAction,
     SchemaSnapshot,
+    as_int,
     introspect_schema,
     snapshot_from_tables,
 )
@@ -44,14 +46,17 @@ from pgdorm.migrate._exec._schema import (
 from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots
 from pgdorm.query import (
     Insert,
+    ResultRow,
     Select,
     Update,
     currval,
+    func,
     insert,
     select,
+    select_expr,
     update,
 )
-from pgdorm.runtime import Pool, ReadPool, Transaction
+from pgdorm.runtime import Pipeline, Pool, ReadPool
 
 _PGDORM_TYPE_TABLES = tuple(t for t in PGDORM_LEDGER_TABLES if t.__pg_is_type_table__)
 
@@ -98,9 +103,9 @@ async def stamped_layout_is_current(pool: ReadPool) -> bool:
     return True
 
 
-async def stamp_layout(tx: Transaction) -> None:
+def _stamp_layout_query() -> Insert[LedgerLayout]:
     stamp = LedgerLayout(ledger_layout_id=1, fingerprint=ledger_fingerprint())
-    await tx.execute(
+    return (
         insert(LedgerLayout)
         .values(stamp)
         .on_conflict_do_update(
@@ -138,7 +143,7 @@ def _runner_id() -> str:
     return f"{socket.gethostname()}:{os.getpid()}"
 
 
-def _target_schema(pool: Pool, schema: str | None) -> str:
+def _target_schema(pool: ReadPool, schema: str | None) -> str:
     return schema or pool._search_path or "public"
 
 
@@ -158,32 +163,37 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
     desired = snapshot_from_tables(*PGDORM_LEDGER_TABLES, schema=PGDORM_SCHEMA)
     # Serialize bootstrap/self-migration across concurrent workers via PgBouncer-safe advisory lock.
     async with pool.transaction() as tx:
-        await tx.advisory_xact_lock("pgdorm:_pgdorm_bootstrap")
-        if (
-            await tx.one_or_none(select(PgNamespace).where(PgNamespace.nspname == PGDORM_SCHEMA))
-            is None
-        ):
-            await tx._execute_ddl(RustCompiledDdl.create_schema(PGDORM_SCHEMA, if_not_exists=True))
-        live = await introspect_schema(tx, PGDORM_SCHEMA, type_tables=_PGDORM_TYPE_TABLES)
-        if ops := diff_snapshots(live, desired):
-            plan = compile_plan(
-                ops,
-                schema=PGDORM_SCHEMA,
-                version="self_bootstrap",
-                title="ensure_pgdorm_schema",
-                online=False,
+        async with tx.pipeline(commit=False) as init_pipe:
+            init_pipe.add(
+                select_expr(
+                    func("pg_advisory_xact_lock", func("hashtext", "pgdorm:_pgdorm_bootstrap"))
+                ).allow_unprobeable(reason="serializes _pgdorm bootstrap across concurrent workers")
             )
-            for step in plan.steps:
-                match step.action:
-                    case DdlAction(ddl=d):
-                        await tx._execute_ddl(d)
-                    case QueryAction(query=q):
-                        await tx._execute_compiled(q)
-                    case PythonAction():  # pragma: no cover - pure DDL
-                        raise AssertionError("Bootstrap plan contains non-DDL step")
-                    case _:
-                        assert_never(step.action)
-        await stamp_layout(tx)
+            init_pipe._add_compiled(
+                ddl_as_query(RustCompiledDdl.create_schema(PGDORM_SCHEMA, if_not_exists=True))
+            )
+        live = await introspect_schema(tx, PGDORM_SCHEMA, type_tables=_PGDORM_TYPE_TABLES)
+        ops = diff_snapshots(live, desired)
+        async with tx.pipeline(commit=True) as apply_pipe:
+            if ops:
+                plan = compile_plan(
+                    ops,
+                    schema=PGDORM_SCHEMA,
+                    version="self_bootstrap",
+                    title="ensure_pgdorm_schema",
+                    online=False,
+                )
+                for step in plan.steps:
+                    match step.action:
+                        case DdlAction(ddl=d):
+                            apply_pipe._add_compiled(ddl_as_query(d))
+                        case QueryAction(query=q):
+                            apply_pipe._add_compiled(q)
+                        case PythonAction():  # pragma: no cover - pure DDL
+                            raise AssertionError("Bootstrap plan contains non-DDL step")
+                        case _:
+                            assert_never(step.action)
+            apply_pipe.add(_stamp_layout_query())
     remember_current_layout(pool)
 
 
@@ -273,15 +283,59 @@ def _event_insert(
     )
 
 
-async def renew_lease(pool: Pool, *, migration_record_id: int, lease_seconds: int = 300) -> None:
-    """Extend `lease_expires_at` on the active RUNNING migration row (1 RTT)."""
+def _renew_lease_query(migration_record_id: int, lease_seconds: int) -> Update[MigrationRecord]:
     new_expiry = datetime.now(UTC) + timedelta(seconds=lease_seconds)
-    await pool.execute(
+    return (
         update(MigrationRecord)
         .set(lease_expires_at=new_expiry)
         .where(
             (MigrationRecord.migration_record_id == migration_record_id)
             & (MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING)
+        )
+    )
+
+
+async def renew_lease(pool: Pool, *, migration_record_id: int, lease_seconds: int = 300) -> None:
+    """Extend `lease_expires_at` on the active RUNNING migration row (1 RTT)."""
+    await pool.execute(_renew_lease_query(migration_record_id, lease_seconds))
+
+
+def _enqueue_step_record(
+    pipe: Pipeline,
+    *,
+    migration_record_id: int,
+    step_index: int,
+    step: MigrationStep,
+    status: MigrationStatusEnum,
+    duration_ms: int,
+    error_detail: str | None = None,
+    event: tuple[MigrationEventTypeEnum, str | None],
+) -> None:
+    event_type, detail = event
+    pipe.add(
+        insert(MigrationStepRecord).values(
+            MigrationStepRecord(
+                migration_record_id=migration_record_id,
+                step_index=step_index,
+                op_kind=step.op_kind,
+                target_table=step.target_table,
+                sql_text=step.sql,
+                lock_mode_type_id=LockModeType(step.lock_mode),
+                hazard_level_type_id=HazardLevelType(step.hazard_level),
+                transactional=step.transactional,
+                migration_status_type_id=MigrationStatusType(status),
+                duration_ms=duration_ms,
+                error_detail=error_detail,
+            )
+        )
+    )
+    pipe.add(
+        _event_insert(
+            event_type,
+            detail,
+            migration_record_id=migration_record_id,
+            step_index=step_index,
+            duration_ms=duration_ms,
         )
     )
 
@@ -298,33 +352,39 @@ async def record_step(
     event: tuple[MigrationEventTypeEnum, str | None],
 ) -> None:
     """Record a step row, plus its `event` (STEP_OK / STEP_FAIL) in the same round trip."""
-    event_type, detail = event
     async with pool.pipeline() as pipe:
-        pipe.add(
-            insert(MigrationStepRecord).values(
-                MigrationStepRecord(
-                    migration_record_id=migration_record_id,
-                    step_index=step_index,
-                    op_kind=step.op_kind,
-                    target_table=step.target_table,
-                    sql_text=step.sql,
-                    lock_mode_type_id=LockModeType(step.lock_mode),
-                    hazard_level_type_id=HazardLevelType(step.hazard_level),
-                    transactional=step.transactional,
-                    migration_status_type_id=MigrationStatusType(status),
-                    duration_ms=duration_ms,
-                    error_detail=error_detail,
-                )
-            )
+        _enqueue_step_record(
+            pipe,
+            migration_record_id=migration_record_id,
+            step_index=step_index,
+            step=step,
+            status=status,
+            duration_ms=duration_ms,
+            error_detail=error_detail,
+            event=event,
         )
-        pipe.add(
-            _event_insert(
-                event_type,
-                detail,
-                migration_record_id=migration_record_id,
-                step_index=step_index,
-                duration_ms=duration_ms,
-            )
+
+
+async def record_step_with_lease(
+    pool: Pool,
+    *,
+    migration_record_id: int,
+    step_index: int,
+    step: MigrationStep,
+    duration_ms: int,
+    lease_seconds: int,
+) -> None:
+    """Renew lease and record an applied step + STEP_OK event in one round trip."""
+    async with pool.pipeline() as pipe:
+        pipe.add(_renew_lease_query(migration_record_id, lease_seconds))
+        _enqueue_step_record(
+            pipe,
+            migration_record_id=migration_record_id,
+            step_index=step_index,
+            step=step,
+            status=MigrationStatusEnum.APPLIED,
+            duration_ms=duration_ms,
+            event=(MigrationEventTypeEnum.STEP_OK, step.description),
         )
 
 
@@ -398,39 +458,65 @@ def _applied_query(target_schema: str, *, desc: bool = False) -> Select[Migratio
     )
 
 
+def _applied_and_failed_query(target_schema: str) -> Select[MigrationRecord]:
+    return (
+        select(MigrationRecord)
+        .where(
+            (MigrationRecord.target_schema == target_schema)
+            & MigrationRecord.migration_status_type_id.in_any(
+                [MigrationStatusType.APPLIED, MigrationStatusType.FAILED]
+            )
+        )
+        .order_by(MigrationRecord.migration_record_id.asc())
+    )
+
+
 async def latest_applied(pool: Pool, *, target_schema: str) -> MigrationRecord | None:
     return await read_ledger(
         pool, lambda: pool.one_or_none(_applied_query(target_schema, desc=True).limit(1)), None
     )
 
 
-async def list_applied(pool: Pool, *, target_schema: str) -> list[MigrationRecord]:
+async def list_applied(pool: ReadPool, *, target_schema: str) -> list[MigrationRecord]:
     return await read_ledger(pool, lambda: pool.all(_applied_query(target_schema)), [])
 
 
-async def _applied_step_indices_for_failed_attempts(
+async def list_applied_and_failed(pool: Pool, *, target_schema: str) -> list[MigrationRecord]:
+    return await read_ledger(pool, lambda: pool.all(_applied_and_failed_query(target_schema)), [])
+
+
+async def fetch_failed_attempt_steps(
     pool: Pool,
     target_schema: str,
-    version: str,
-    checksum: UUID,
-) -> frozenset[int]:
-    """Return step indices already APPLIED in prior FAILED attempts after the latest APPLIED."""
-    latest = await latest_applied(pool, target_schema=target_schema)
-    min_id = latest.migration_record_id if latest is not None else 0
+    min_id: int,
+    versions: Sequence[str],
+) -> dict[tuple[str, UUID], frozenset[int]]:
+    """Return applied step indices from FAILED attempts after `min_id`, keyed by (ver, sum)."""
+    if not versions:
+        return {}
     query = (
         select(MigrationStepRecord)
         .join(MigrationRecord)
+        .columns(
+            MigrationRecord.version,
+            MigrationRecord.checksum,
+            MigrationStepRecord.step_index,
+        )
         .where(
             (MigrationRecord.target_schema == target_schema)
             & (MigrationRecord.migration_status_type_id == MigrationStatusType.FAILED)
             & (MigrationRecord.migration_record_id > min_id)
-            & (MigrationRecord.version == version)
-            & (MigrationRecord.checksum == checksum)
+            & MigrationRecord.version.in_any(list(versions))
             & (MigrationStepRecord.migration_status_type_id == MigrationStatusType.APPLIED)
         )
     )
-    rows = await read_ledger(pool, lambda: pool.all(query), [])
-    return frozenset(row.step_index for row in rows)
+    rows: list[ResultRow] = await read_ledger(pool, lambda: pool.all(query), [])
+    grouped: dict[tuple[str, UUID], set[int]] = defaultdict(set)
+    for ver_r, sum_r, idx_r in rows:
+        grouped[(str(ver_r), sum_r if isinstance(sum_r, UUID) else UUID(str(sum_r)))].add(
+            as_int(idx_r)
+        )
+    return {k: frozenset(v) for k, v in grouped.items()}
 
 
 async def migration_history(pool: Pool, *, schema: str | None = None) -> list[MigrationRecord]:

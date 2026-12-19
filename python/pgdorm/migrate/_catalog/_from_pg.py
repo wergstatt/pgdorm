@@ -712,6 +712,8 @@ async def _introspect_target_schemas(
     async with catalog_pipeline(conn) as pipe:
         h_attrs = pipe.add(
             select(PgAttribute)
+            .left_join(PgType, on=PgAttribute.atttypid == PgType.oid)
+            .left_join(PgNamespace, on=PgType.typnamespace == PgNamespace.oid)
             .columns(
                 PgAttribute.attrelid,
                 PgAttribute.attnum,
@@ -722,6 +724,7 @@ async def _introspect_target_schemas(
                 PgAttribute.attgenerated,
                 PgAttribute.atttypid,
                 PgAttribute.attndims,
+                PgNamespace.nspname,
             )
             .where(
                 PgAttribute.attrelid.in_any(table_oids)
@@ -798,12 +801,6 @@ async def _introspect_target_schemas(
             )
             .where(PgPartitionedTable.partrelid.in_any(table_oids))
         )
-        h_user_types = pipe.add(
-            select(PgType)
-            .columns(PgType.oid, PgNamespace.nspname)
-            .join(PgNamespace)
-            .where(PgNamespace.nspname != "pg_catalog")
-        )
         h_policies = pipe.add(
             select(PgPolicy)
             .columns(
@@ -841,7 +838,11 @@ async def _introspect_target_schemas(
 
     con_rows = h_cons.all()
     pol_rows = h_policies.all()
-    attname_by_rel, attrs_by_rel = _index_attr_rows(h_attrs.all())
+    attr_rows = h_attrs.all()
+    attname_by_rel, attrs_by_rel = _index_attr_rows(attr_rows)
+    user_type_nsp = {
+        as_int(r[7]): str(r[9]) for r in attr_rows if r[9] is not None and str(r[9]) != "pg_catalog"
+    }
     await _resolve_external_fk_targets(conn, con_rows, rel_name_by_oid, attname_by_rel)
     role_names = await _resolve_policy_roles(conn, pol_rows)
     tracked_roles = explicit_roles | {r for r in role_names.values() if r != "PUBLIC"}
@@ -867,7 +868,7 @@ async def _introspect_target_schemas(
         rel_name_by_oid=rel_name_by_oid,
         nnd_by_idx_oid=nnd_by_idx_oid,
         part_by_rel={relid: (strat, list(attrs)) for relid, strat, attrs in h_parts.all()},
-        user_type_nsp={as_int(r[0]): str(r[1]) for r in h_user_types.all()},
+        user_type_nsp=user_type_nsp,
         live_seeds={
             key: tuple(sorted((str(r[0]), str(r[1])) for r in h.all())) for key, h in seed_handles
         },

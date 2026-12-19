@@ -29,6 +29,7 @@ from pgdorm.query import ResultRow, select
 from pgdorm.runtime import Pool, Transaction
 
 _FALSE = False
+_PG_CLASS_OID = 1259
 
 
 def build_ext_owner_map(
@@ -100,34 +101,29 @@ def _verify_external_fk_refs(
 
 
 async def validate_external_fks(conn: Pool | Transaction, desired: SchemaSnapshot) -> None:
-    """Verify FKs targeting tables outside `desired.tables` exist in `pg_catalog`."""
+    """Verify FKs targeting tables outside `desired.tables` exist in `pg_catalog` (1 RTT)."""
     ext_refs = _collect_external_fk_refs(desired)
     if not ext_refs:
         return
-    rel_rows = await conn.all(
+    rows = await conn.all(
         select(PgClass)
-        .columns(PgClass.oid, PgNamespace.nspname, PgClass.relname)
+        .columns(PgClass.oid, PgNamespace.nspname, PgClass.relname, PgAttribute.attname)
         .join(PgNamespace)
+        .join(PgAttribute, on=PgAttribute.attrelid == PgClass.oid)
         .where(
             PgNamespace.nspname.in_any(sorted({r[3] for r in ext_refs}))
             & PgClass.relname.in_any(sorted({r[4] for r in ext_refs}))
             & PgClass.relkind.in_any(["r", "p"])
+            & (PgAttribute.attnum > 0)
+            & (PgAttribute.attisdropped == _FALSE)
         )
     )
-    oid_by_key = {(str(r[1]), str(r[2])): as_int(r[0]) for r in rel_rows}
+    oid_by_key: dict[tuple[str, str], int] = {}
     cols_by_oid: dict[int, set[str]] = defaultdict(set)
-    if found_oids := sorted(oid_by_key.values()):
-        attr_rows = await conn.all(
-            select(PgAttribute)
-            .columns(PgAttribute.attrelid, PgAttribute.attname)
-            .where(
-                PgAttribute.attrelid.in_any(found_oids)
-                & (PgAttribute.attnum > 0)
-                & (PgAttribute.attisdropped == _FALSE)
-            )
-        )
-        for relid, attname in attr_rows:
-            cols_by_oid[as_int(relid)].add(str(attname))
+    for oid_r, nsp_r, rel_r, att_r in rows:
+        oid = as_int(oid_r)
+        oid_by_key[(str(nsp_r), str(rel_r))] = oid
+        cols_by_oid[oid].add(str(att_r))
     _verify_external_fk_refs(ext_refs, oid_by_key, cols_by_oid)
 
 
@@ -182,7 +178,7 @@ async def fetch_schemas_rels_and_exts(
         h_ext_deps = pipe.add(
             select(PgDepend)
             .columns(PgDepend.objid, PgDepend.refobjid)
-            .where(PgDepend.deptype == "e")
+            .where((PgDepend.deptype == "e") & (PgDepend.classid == _PG_CLASS_OID))
         )
         h_exts = pipe.add(
             select(PgExtension)

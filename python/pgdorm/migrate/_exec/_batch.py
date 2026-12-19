@@ -9,6 +9,7 @@ from typing import cast as typing_cast
 from pgdorm._pgdorm import PostgresError, RustCompiledDdl, RustCompiledQuery, ddl_as_query
 from pgdorm.enums import ExtractField
 from pgdorm.migrate._catalog import (
+    CrossBoundaryFk,
     DdlAction,
     LockPolicy,
     MigrationError,
@@ -20,10 +21,10 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     canonicalize_snapshot_with_pg,
     enforce_closed_world_fks,
-    fetch_existing_schemas,
     introspect_schema,
     introspect_schemas,
     merge_extension_specs,
+    raise_if_fk_violations,
     snapshot_from_tables,
 )
 from pgdorm.migrate._exec._schema import (
@@ -55,7 +56,9 @@ from pgdorm.query import (
     func,
     insert,
     lit,
+    select,
     select_expr,
+    unnest,
 )
 from pgdorm.runtime import Pool, Transaction
 
@@ -196,58 +199,70 @@ def _elapsed_ms() -> Expr[int]:
 
 
 def group_ledger_rows(
-    migration_record_id: int, group: Sequence[tuple[int, MigrationStep]]
-) -> tuple[InsertFromSelect[MigrationStepRecord] | InsertFromSelect[MigrationEventRecord], ...]:
-    """Step rows and STEP_OK events that commit atomically with the group's DDL."""
-    rows: list[InsertFromSelect[MigrationStepRecord] | InsertFromSelect[MigrationEventRecord]] = []
-    for idx, step in group:
-        rows.append(
-            insert(MigrationStepRecord).from_select(
-                select_expr(
-                    lit(migration_record_id),
-                    lit(idx),
-                    lit(step.op_kind),
-                    lit(step.target_table, "text"),
-                    lit(step.sql, "text"),
-                    lit(LockModeType(step.lock_mode)),
-                    lit(HazardLevelType(step.hazard_level)),
-                    lit(True),
-                    lit(MigrationStatusType(MigrationStatusEnum.APPLIED)),
-                    _elapsed_ms(),
-                ),
-                columns=[
-                    MigrationStepRecord.migration_record_id,
-                    MigrationStepRecord.step_index,
-                    MigrationStepRecord.op_kind,
-                    MigrationStepRecord.target_table,
-                    MigrationStepRecord.sql_text,
-                    MigrationStepRecord.lock_mode_type_id,
-                    MigrationStepRecord.hazard_level_type_id,
-                    MigrationStepRecord.transactional,
-                    MigrationStepRecord.migration_status_type_id,
-                    MigrationStepRecord.duration_ms,
-                ],
-            )
-        )
-        rows.append(
-            insert(MigrationEventRecord).from_select(
-                select_expr(
-                    lit(migration_record_id),
-                    lit(MigrationEventType(MigrationEventTypeEnum.STEP_OK)),
-                    lit(idx),
-                    _elapsed_ms(),
-                    lit(step.description, "text"),
-                ),
-                columns=[
-                    MigrationEventRecord.migration_record_id,
-                    MigrationEventRecord.migration_event_type_id,
-                    MigrationEventRecord.step_index,
-                    MigrationEventRecord.duration_ms,
-                    MigrationEventRecord.detail,
-                ],
-            )
-        )
-    return tuple(rows)
+    migration_record_id: int,
+    group: Sequence[tuple[int, MigrationStep]],
+    *,
+    event_type: MigrationEventTypeEnum = MigrationEventTypeEnum.STEP_OK,
+    zero_duration: bool = False,
+) -> tuple[InsertFromSelect[MigrationStepRecord], InsertFromSelect[MigrationEventRecord]]:
+    """Batch step rows and events into 2 constant-shape UNNEST inserts."""
+    duration = lit(0) if zero_duration else _elapsed_ms()
+    step_u = unnest(
+        step_index=[idx for idx, _ in group],
+        op_kind=[step.op_kind for _, step in group],
+        target_table=[step.target_table for _, step in group],
+        sql_text=[step.sql for _, step in group],
+        lock_mode=[int(LockModeType(step.lock_mode)) for _, step in group],
+        hazard=[int(HazardLevelType(step.hazard_level)) for _, step in group],
+        transactional=[step.transactional for _, step in group],
+    )
+    event_u = unnest(
+        step_index=[idx for idx, _ in group],
+        detail=[step.description for _, step in group],
+    )
+    steps_ins = insert(MigrationStepRecord).from_select(
+        select(step_u).columns(
+            lit(migration_record_id),
+            step_u.step_index,
+            step_u.op_kind,
+            step_u.target_table,
+            step_u.sql_text,
+            step_u.lock_mode,
+            step_u.hazard,
+            step_u.transactional,
+            lit(MigrationStatusType(MigrationStatusEnum.APPLIED)),
+            duration,
+        ),
+        columns=[
+            MigrationStepRecord.migration_record_id,
+            MigrationStepRecord.step_index,
+            MigrationStepRecord.op_kind,
+            MigrationStepRecord.target_table,
+            MigrationStepRecord.sql_text,
+            MigrationStepRecord.lock_mode_type_id,
+            MigrationStepRecord.hazard_level_type_id,
+            MigrationStepRecord.transactional,
+            MigrationStepRecord.migration_status_type_id,
+            MigrationStepRecord.duration_ms,
+        ],
+    )
+    events_ins = insert(MigrationEventRecord).from_select(
+        select(event_u).columns(
+            lit(migration_record_id),
+            lit(MigrationEventType(event_type)),
+            event_u.step_index,
+            duration,
+            event_u.detail,
+        ),
+        columns=[
+            MigrationEventRecord.migration_record_id,
+            MigrationEventRecord.migration_event_type_id,
+            MigrationEventRecord.step_index,
+            MigrationEventRecord.duration_ms,
+            MigrationEventRecord.detail,
+        ],
+    )
+    return steps_ins, events_ins
 
 
 def _app_schemas(tables: Sequence[AnyTable], default_schema: str) -> tuple[str, ...]:
@@ -280,14 +295,9 @@ async def introspect_for_tables(
             roles=roles,
         )
     sch = eff_schemas[0]
-    snap = await introspect_schema(
+    return await introspect_schema(
         conn, sch, ignore_tables=ignore_tables, type_tables=tts, roles=roles
     )
-    if sch not in {target_schema, "public"} and (
-        existing := await fetch_existing_schemas(conn, (sch,))
-    ):
-        return replace(snap, schemas=existing)
-    return snap
 
 
 _DEFAULT_LOCK_POLICY = LockPolicy()
@@ -330,6 +340,7 @@ class ManagedScope:
     ignore_tables: frozenset[str] = frozenset()
     roles: tuple[Role, ...] = ()
     extensions: tuple[Extension, ...] = ()
+    known_invalid_indexes: frozenset[tuple[str, str]] | None = None
 
     @property
     def type_tables(self) -> tuple[AnyTable, ...]:
@@ -359,6 +370,16 @@ def preserve_live_rls(target: SchemaSnapshot, live: SchemaSnapshot) -> SchemaSna
     return replace(target, tables=updated)
 
 
+def snapshot_invalid_index_keys(live: SchemaSnapshot) -> frozenset[tuple[str, str]]:
+    """Return `(schema_name, index_name)` pairs for invalid indexes in `live`."""
+    return frozenset(
+        (tbl.schema or live.schema, idx.name)
+        for tbl in live.tables.values()
+        for idx in tbl.indexes
+        if not idx.valid
+    )
+
+
 async def plan_with_snapshot(
     pool: Pool,
     scope: ManagedScope,
@@ -366,6 +387,7 @@ async def plan_with_snapshot(
     title: str,
     online: bool,
     before_snapshot: SchemaSnapshot | None = None,
+    live_violations: Sequence[CrossBoundaryFk] | None = None,
 ) -> MigrationPlan:
     managed = tuple(scope.schemas) if scope.schemas else (scope.target_schema,)
     live = (
@@ -387,14 +409,28 @@ async def plan_with_snapshot(
         roles=scope.roles,
         extensions=scope.extensions,
     )
-    await enforce_closed_world_fks(
-        pool,
-        managed,
-        desired=raw_desired,
-        skip_live_check=(not live.tables and not scope.ignore_tables),
+    if live_violations is not None:
+        raise_if_fk_violations(managed, desired=raw_desired, live_violations=live_violations)
+    else:
+        await enforce_closed_world_fks(
+            pool,
+            managed,
+            desired=raw_desired,
+            skip_live_check=(not live.tables and not scope.ignore_tables),
+        )
+    known_existing = (
+        (
+            frozenset(live.schemas or ((live.schema,) if live.tables else ())),
+            frozenset((t.schema or live.schema, t.name) for t in live.tables.values()),
+        )
+        if not scope.ignore_tables
+        else None
     )
     canon_desired = await canonicalize_snapshot_with_pg(
-        pool, raw_desired, installed_extensions=frozenset(live.extensions)
+        pool,
+        raw_desired,
+        installed_extensions=frozenset(live.extensions),
+        known_existing=known_existing,
     )
     all_exts = merge_extension_specs(required_extension_specs(scope.tables), scope.extensions)
     ext_schemas = {e.name: e.schema for e in all_exts if e.schema != EXTENSION_SCHEMA}

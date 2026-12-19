@@ -556,6 +556,24 @@ async def test_resume_with_snapshot_hashes_and_multi_attempt_cumulative_skip(
     with pytest.raises(pg.UniqueViolationError):
         await pgm.upgrade_schema(pg_db, [m_cumul], schema="core")
 
+    # Seed an unrelated FAILED attempt in another schema so failed-attempt lookup exercises
+    # both target_schema != $1 and migration_record_id <= min_applied_id branches.
+    async def _fail_step(_tx: pg.Transaction) -> None:
+        raise RuntimeError("intentional failure")
+
+    await pg_db.create_schema("other_mig", if_not_exists=True)
+    with pytest.raises(RuntimeError, match="intentional failure"):
+        await pgm.upgrade_schema(
+            pg_db,
+            [
+                pgm.Migration(
+                    version=pgm.new_migration_version(),
+                    title="other_schema_fail",
+                    ops=(pgm.RunPython(name="boom", fn=_fail_step),),
+                )
+            ],
+            schema="other_mig",
+        )
     # Fix parent_region_id duplicates; Attempt 3 skips steps 0 & 1, applies step 2, and verifies
     # after_snapshot_hash on completion!
     await pg_db.execute(pg.update(Region).set(parent_region_id=None).where(Region.code == "CM2"))
@@ -574,3 +592,19 @@ async def test_resume_with_snapshot_hashes_and_multi_attempt_cumulative_skip(
         pgm.MigrationEventType.STEP_OK,
         pgm.MigrationEventType.COMPLETE,
     ]
+    # Trigger one more failed-attempt lookup now that prior FAILED rows precede min_applied_id
+    # and another FAILED version exists in the same schema after min_applied_id.
+    m_post_fail = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="post_applied_fail_lookup",
+        ops=(pgm.RunPython(name="boom_post", fn=_fail_step),),
+    )
+    m_post_other = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="post_applied_other_ver",
+        ops=(pgm.RunPython(name="boom_other", fn=_fail_step),),
+    )
+    with pytest.raises(RuntimeError, match="intentional failure"):
+        await pgm.upgrade_schema(pg_db, [m_cumul, m_post_fail], schema="core")
+    with pytest.raises(RuntimeError, match="intentional failure"):
+        await pgm.upgrade_schema(pg_db, [m_cumul, m_post_other], schema="core")

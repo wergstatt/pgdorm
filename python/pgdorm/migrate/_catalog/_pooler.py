@@ -251,7 +251,6 @@ def build_table_columns(
             default_sql=normalize_sql_expr(expr_raw) if (not is_gen and not is_id) else None,
             generated_expr=normalize_sql_expr(expr_raw) if is_gen else None,
             generated_stored=(row[6] == "s"),
-            comment=str(row[9]) if len(row) > 9 and row[9] is not None else None,
         )
         for row in attr_rows
         for attnum_i, is_id, is_gen in ((as_int(row[1]), bool(row[5]), bool(row[6])),)
