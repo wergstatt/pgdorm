@@ -139,7 +139,7 @@ Adopt an existing live schema into the `_pgdorm` ledger without executing DDL, r
 ### `adopt`
 
 <!-- dorm:cli-usage adopt -->
-Used in: [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md)
+Used in: [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [Glossary](../guide/glossary.md) · [Migrations Quickstart](../guide/migrations-quickstart.md) · [Migration Cookbook](../migrations/cookbook.md)
 <!-- /dorm:cli-usage -->
 
 Adopt an existing database managed by an external migration tool into `_pgdorm`, importing its applied revision provenance into `_pgdorm.legacy_migration_record` and recording a baseline snapshot (automatically ignoring the legacy version table). See [Adopting Existing Databases](../assimilation/index.md) and [Coming From Another ORM?](../guide/coming-from-other-orms.md).
