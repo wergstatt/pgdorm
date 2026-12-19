@@ -110,6 +110,16 @@ def _visit_target(
             order.append(target)
 
 
+def _visit_expr_subqueries(
+    expr: object,
+    bound: frozenset[str],
+    seen: dict[str, Cte],
+    order: list[Cte],
+) -> None:
+    for sub in getattr(expr, "_subqueries", ()):
+        _visit_select(sub, bound, seen, order)
+
+
 def _visit_select(
     node: Select[object],
     bound: frozenset[str],
@@ -123,13 +133,15 @@ def _visit_select(
             case LateralSource(subquery=Select() as sub):
                 _visit_select(sub, bound, seen, order)
             case FuncSource(func_expr=fe):
-                for sub in getattr(fe, "_subqueries", ()):
-                    _visit_select(sub, bound, seen, order)
-    for sub in getattr(node._filter, "_subqueries", ()):
-        _visit_select(sub, bound, seen, order)
+                _visit_expr_subqueries(fe, bound, seen, order)
+    for j in node._joins:
+        _visit_expr_subqueries(getattr(j.predicate, "expr", None), bound, seen, order)
+    for sj in node._semi_joins:
+        _visit_expr_subqueries(sj.predicate, bound, seen, order)
     for inc in node._includes:
-        for sub in getattr(inc.where, "_subqueries", ()):
-            _visit_select(sub, bound, seen, order)
+        _visit_expr_subqueries(inc.where, bound, seen, order)
+    for expr in (node._filter, node._having):
+        _visit_expr_subqueries(expr, bound, seen, order)
     if isinstance(node._projection, SelectedExprs):
         for sub in node._projection.subqueries:
             _visit_node(sub, bound, seen, order)
@@ -149,9 +161,10 @@ def _visit_node(
         case SetOpBase(_left=left, _right=right):
             _visit_node(left, bound, seen, order)
             _visit_node(right, bound, seen, order)
-        case Update(_from_tables=srcs) | Delete(_using_tables=srcs):
+        case Update(_from_tables=srcs, _filter=flt) | Delete(_using_tables=srcs, _filter=flt):
             for src in srcs:
                 _visit_target(src, bound, seen, order)
+            _visit_expr_subqueries(flt, bound, seen, order)
         case InsertFromSelect(_source=src):
             _visit_node(src, bound, seen, order)
         case Merge(_source=MergeSelectSource(stmt=sub)):

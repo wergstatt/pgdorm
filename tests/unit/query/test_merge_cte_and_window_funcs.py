@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -12,6 +12,9 @@ from pgdorm.query import (
     hydration_target,
 )
 from tests.test_support.dorm import (
+    Booking,
+    BookingChannelType,
+    BookingStatusType,
     DoorEvent,
     Guest,
     GuestReview,
@@ -357,3 +360,80 @@ def test_percent_rank_cume_dist_and_create_partition_if_not_exists() -> None:
     )
     assert "CREATE TABLE security.door_event_2026_01" in ddl_strict.sql
     assert "IF NOT EXISTS" not in ddl_strict.sql
+
+
+def test_on_conflict_stamp_merge_defaults_cte_hoist_and_prepare_cache() -> None:
+    # 1. Explicit updated_at in ON CONFLICT DO UPDATE must not emit a duplicate SET updated_at.
+    now_ts = datetime(2026, 6, 1, tzinfo=UTC)
+    b = Booking(
+        dormitory_id=1,
+        primary_guest_id=1,
+        booking_status_type_id=BookingStatusType.PENDING,
+        booking_channel_type_id=BookingChannelType.DIRECT,
+        stay=pg.Range(date(2026, 7, 1), date(2026, 7, 2)),
+        reference_code="REF-STAMP",
+    )
+    oc_sql = pg.compile(
+        pg.insert(Booking)
+        .values(b)
+        .on_conflict_do_update(Booking.reference_code, updated_at=now_ts)
+    ).sql
+    assert oc_sql.count("updated_at = ") == 1
+
+    # 2. Merge.using_rows preserves mixed omitted default_sql columns and rejects mixed row types.
+    g_default = Guest(
+        email="d1@dorm.test",
+        first_name="A",
+        last_name="B",
+        species_type_id=Species.SAVANNA,
+    )
+    g_explicit = Guest(
+        email="d2@dorm.test",
+        first_name="C",
+        last_name="D",
+        species_type_id=Species.SAVANNA,
+        created_at=now_ts,
+    )
+    merge_sql = pg.compile(
+        pg.merge(Guest)
+        .using_rows([g_default, g_explicit])
+        .on(Guest.email)
+        .when_matched_update(peanut_points=Guest.peanut_points)
+    ).sql
+    assert "CASE WHEN" in merge_sql
+    with pytest.raises(TypeError, match="expected homogeneous Guest rows"):
+        pg.merge(Guest).using_rows([g_default, Region(code="XX", name="Nope")])  # ty: ignore[invalid-argument-type]
+
+    # 3. Unbound CTEs inside HAVING, ON expr, semi_join ON, UPDATE/DELETE WHERE are hoisted.
+    c_reg = pg.cte("c_reg", pg.select(Region).columns(Region.region_id))
+    cte_exists = pg.exists(pg.select(c_reg).columns(c_reg[Region.region_id]))
+    q_having = (
+        pg.select(Booking)
+        .columns(Booking.dormitory_id, pg.count())
+        .group_by(Booking.dormitory_id)
+        .having(cte_exists)
+    )
+    assert pg.compile(q_having).sql.startswith("WITH c_reg AS (")
+    q_join_on = (
+        pg.select(Booking)
+        .columns(Booking.booking_id)
+        .join(Region, on=(Booking.dormitory_id == Region.region_id) & cte_exists)
+    )
+    assert pg.compile(q_join_on).sql.startswith("WITH c_reg AS (")
+    q_semi = (
+        pg.select(Booking)
+        .columns(Booking.booking_id)
+        .semi_join(Region, on=(Booking.dormitory_id == Region.region_id) & cte_exists)
+    )
+    assert pg.compile(q_semi).sql.startswith("WITH c_reg AS (")
+    q_upd = pg.update(Region).set(name="Z").where(cte_exists)
+    assert pg.compile(q_upd).sql.startswith("WITH c_reg AS (")
+    q_del = pg.delete(Region).where(cte_exists)
+    assert pg.compile(q_del).sql.startswith("WITH c_reg AS (")
+
+    # 4. PreparedQuery._cache stays bounded across many distinct search_path values.
+    pq = pg.prepare(lambda rid: pg.select(Region).where(Region.region_id == rid))
+    for i in range(70):
+        pq._template(search_path=f"tenant_{i}")
+    assert len(pq._cache) <= 64
+    assert pq._template(search_path="tenant_69").sql is not None

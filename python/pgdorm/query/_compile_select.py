@@ -351,7 +351,9 @@ def _compile_join_spec(
             return replace(
                 spec,
                 on_pairs=[JoinOnPairSpec.from_tuple(p) for p in opairs],
-                extra_filter=rel_f._rust if rel_f is not None else None,
+                extra_filter=(
+                    rel_f._rust_for_search_path(search_path) if rel_f is not None else None
+                ),
             ), None
         case OnExprJoin(expr=oexpr):
             combined_on = oexpr if rel_f is None else (oexpr & rel_f)

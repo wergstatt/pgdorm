@@ -126,7 +126,8 @@ def _encode_set_pairs(
                     UpdateSetSpec(column=k, value=col._bind_value(v), pg_type=col.rust_pg_type)
                 )
     sets.extend(
-        UpdateSetSpec(column=n, expr=RustExpr.func("now", [])) for n in touched_stamp_columns(tbl)
+        UpdateSetSpec(column=n, expr=RustExpr.func("now", []))
+        for n in touched_stamp_columns(tbl, skip={k for k, _ in pairs})
     )
     return sets
 
@@ -367,13 +368,14 @@ def compile_merge[TargetT: Table, SourceT: Table](
     use_user_filters = stmt._unfiltered_reason is None
     match stmt._source:
         case MergeUnnestSource(table=src_tbl, rows=rows):
-            src_cols, src_arrays, _ = extract_table_columns(src_tbl, rows)
+            src_cols, src_arrays, src_defaults = extract_table_columns(src_tbl, rows)
             source_spec = MergeSourceCompileSpec(
                 kind="unnest",
                 table=src_tbl.__pg_table__,
                 columns=src_cols,
                 column_types=[src_tbl.__pg_columns__[n].rust_pg_type for n in src_cols],
                 column_arrays=src_arrays,
+                column_defaults=src_defaults,
             )
         case MergeSelectSource(stmt=sub_sel):
             source_spec = MergeSourceCompileSpec(
@@ -410,7 +412,11 @@ def compile_merge[TargetT: Table, SourceT: Table](
             on_never=stmt._on_never,
             clauses=clauses,
             returning=stmt._returning,
-            target_filter=target_rel_f._rust if target_rel_f is not None else None,
+            target_filter=(
+                target_rel_f._rust_for_search_path(search_path)
+                if target_rel_f is not None
+                else None
+            ),
             tag=stmt._tag,
         )
     )
