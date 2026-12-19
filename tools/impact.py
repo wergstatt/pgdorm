@@ -1,8 +1,9 @@
 """Symbol-level impact analysis & fast inner-loop verifier powered by CodeGraph.
 
-Bridges the PyO3 FFI boundary (`python/pgdorm/_pgdorm.pyi` <-> `crates/pgdorm-py/src/`)
-and avoids Python `__init__.py` barrel-import fan-out by traversing symbol edges
-(`calls`, `references`, `instantiates`, `extends`, `implements`) in `.codegraph/codegraph.db`.
+Bridges the PyO3 FFI boundary bidirectionally (`python/pgdorm/_pgdorm.pyi` <->
+`crates/pgdorm-py/src/`) and avoids Python `__init__.py` barrel-import fan-out by
+traversing symbol edges (`calls`, `references`, `instantiates`, `extends`, `implements`)
+in `.codegraph/codegraph.db`.
 
 Usage:
     uv run --no-sync python tools/impact.py
@@ -25,11 +26,22 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 
+from impact_ffi import (
+    PYI_PATH,
+    DbSchema,
+    FfiBridgeCtx,
+    FfiHop,
+    NodeRec,
+    bridge_python_to_rust,
+    bridge_rust_to_python,
+    inspect_db_schema,
+    iter_pyi_fallback_callers,
+    parse_pyi_symbols,
+    parse_pyo3_exports,
+)
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUSTUP_BIN = "/opt/homebrew/opt/rustup/bin"
-PYI_PATH = "python/pgdorm/_pgdorm.pyi"
-PYO3_PREFIX = "crates/pgdorm-py/src/"
-
 SYMBOL_NODE_KINDS_JSON = json.dumps(
     ["class", "enum", "function", "method", "struct", "trait", "type_alias", "variable"]
 )
@@ -37,16 +49,46 @@ SYMBOL_EDGE_KINDS_JSON = json.dumps(
     ["calls", "extends", "implements", "instantiates", "references"]
 )
 MAX_TEST_HOPS = 4
-MIN_FFI_NAME_LEN = 3
+MAX_DISPLAY_HOPS = 25
+
+_SQL_SEED_FILES = (
+    "SELECT id, name, qualified_name, file_path FROM nodes "
+    "WHERE file_path IN (SELECT value FROM json_each(?)) "
+    "AND kind IN (SELECT value FROM json_each(?))",
+    "SELECT id, name, name, file_path FROM nodes "
+    "WHERE file_path IN (SELECT value FROM json_each(?)) "
+    "AND kind IN (SELECT value FROM json_each(?))",
+)
+_SQL_SEED_SYMS = (
+    "SELECT id, name, qualified_name, file_path FROM nodes "
+    "WHERE (name IN (SELECT value FROM json_each(?)) "
+    "OR qualified_name IN (SELECT value FROM json_each(?))) "
+    "AND kind IN (SELECT value FROM json_each(?))",
+    "SELECT id, name, name, file_path FROM nodes "
+    "WHERE name IN (SELECT value FROM json_each(?)) AND kind IN (SELECT value FROM json_each(?))",
+)
+_SQL_STEP_REV = (
+    "SELECT DISTINCT n.id, n.name, n.qualified_name, n.file_path "
+    "FROM edges e JOIN nodes n ON n.id = e.source "
+    "WHERE e.target = ? AND e.kind IN (SELECT value FROM json_each(?)) "
+    "AND n.kind NOT IN ('file', 'import')",
+    "SELECT DISTINCT n.id, n.name, n.name, n.file_path "
+    "FROM edges e JOIN nodes n ON n.id = e.source "
+    "WHERE e.target = ? AND e.kind IN (SELECT value FROM json_each(?)) "
+    "AND n.kind NOT IN ('file', 'import')",
+)
+_SQL_STEP_FWD_CRATES = (
+    "SELECT DISTINCT n.id, n.name, n.qualified_name, n.file_path "
+    "FROM edges e JOIN nodes n ON n.id = e.target "
+    "WHERE e.source = ? AND e.kind IN (SELECT value FROM json_each(?)) "
+    "AND n.kind NOT IN ('file', 'import') AND n.file_path LIKE 'crates/%'",
+    "SELECT DISTINCT n.id, n.name, n.name, n.file_path "
+    "FROM edges e JOIN nodes n ON n.id = e.target "
+    "WHERE e.source = ? AND e.kind IN (SELECT value FROM json_each(?)) "
+    "AND n.kind NOT IN ('file', 'import') AND n.file_path LIKE 'crates/%'",
+)
 
 app = App(help="CodeGraph-backed symbol impact analysis and fast inner-loop test runner.")
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class FfiHop:
-    symbol: str
-    from_path: str
-    to_path: str
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -79,8 +121,7 @@ class ImpactReport:
 
 
 def _find_codegraph_bin() -> str | None:
-    found = shutil.which("codegraph")
-    if found:
+    if found := shutil.which("codegraph"):
         return found
     local_bin = Path.home() / ".local" / "bin" / "codegraph"
     return str(local_bin) if local_bin.is_file() else None
@@ -92,13 +133,7 @@ def detect_changed_files(root: Path) -> list[str]:
         ["jj", "--no-pager", "diff", "--name-only"],
         ["git", "diff", "--name-only", "HEAD"],
     ):
-        proc = subprocess.run(
-            cmd,
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, check=False)
         if proc.returncode == 0:
             return sorted({line.strip() for line in proc.stdout.splitlines() if line.strip()})
     return []
@@ -106,9 +141,7 @@ def detect_changed_files(root: Path) -> list[str]:
 
 def _crate_from_path(rel_path: str) -> str | None:
     parts = Path(rel_path).parts
-    if len(parts) >= 2 and parts[0] == "crates":
-        return parts[1]
-    return None
+    return parts[1] if len(parts) >= 2 and parts[0] == "crates" else None
 
 
 def _rust_test_target(rel_path: str) -> tuple[str, str] | None:
@@ -120,193 +153,94 @@ def _rust_test_target(rel_path: str) -> tuple[str, str] | None:
     return None
 
 
-def _is_py_unit_test(rel_path: str) -> bool:
-    if rel_path.startswith(("tests/unit/", "tests/typing/", "tests/architecture/")):
-        return Path(rel_path).name.startswith("test_") and rel_path.endswith(".py")
-    return rel_path.startswith("tools/test_") and rel_path.endswith(".py")
-
-
-def _is_py_integration_test(rel_path: str) -> bool:
+def _is_py_test(rel_path: str, prefixes: tuple[str, ...]) -> bool:
     return (
-        rel_path.startswith("tests/integration/")
-        and Path(rel_path).name.startswith("test_")
-        and rel_path.endswith(".py")
-    )
-
-
-def _is_py_docs_test(rel_path: str) -> bool:
-    return (
-        rel_path.startswith("tests/docs/")
+        rel_path.startswith(prefixes)
         and Path(rel_path).name.startswith("test_")
         and rel_path.endswith(".py")
     )
 
 
 def _fetch_seed_nodes(
-    con: sqlite3.Connection,
-    files: Sequence[str],
-    symbols: Sequence[str],
-) -> list[tuple[str, str, str]]:
-    seeds: dict[str, tuple[str, str, str]] = {}
-
+    con: sqlite3.Connection, schema: DbSchema, files: Sequence[str], symbols: Sequence[str]
+) -> list[NodeRec]:
+    seeds: dict[str, NodeRec] = {}
+    q_idx = 0 if schema.has_qualified_name else 1
     if files:
-        sql = (
-            "SELECT id, name, file_path FROM nodes "
-            "WHERE file_path IN (SELECT value FROM json_each(?)) "
-            "AND kind IN (SELECT value FROM json_each(?))"
-        )
-        for nid, name, fpath in con.execute(sql, (json.dumps(list(files)), SYMBOL_NODE_KINDS_JSON)):
-            seeds[nid] = (nid, name, fpath)
-
-    if symbols:
-        sql = (
-            "SELECT id, name, file_path FROM nodes "
-            "WHERE name IN (SELECT value FROM json_each(?)) "
-            "AND kind IN (SELECT value FROM json_each(?))"
-        )
-        for nid, name, fpath in con.execute(
-            sql, (json.dumps(list(symbols)), SYMBOL_NODE_KINDS_JSON)
+        for nid, name, qname, fpath in con.execute(
+            _SQL_SEED_FILES[q_idx], (json.dumps(list(files)), SYMBOL_NODE_KINDS_JSON)
         ):
-            seeds[nid] = (nid, name, fpath)
-
+            seeds[nid] = NodeRec(node_id=nid, name=name, qname=qname, file_path=fpath)
+    if symbols:
+        sym_json = json.dumps(list(symbols))
+        params = (
+            (sym_json, sym_json, SYMBOL_NODE_KINDS_JSON)
+            if schema.has_qualified_name
+            else (sym_json, SYMBOL_NODE_KINDS_JSON)
+        )
+        for nid, name, qname, fpath in con.execute(_SQL_SEED_SYMS[q_idx], params):
+            seeds[nid] = NodeRec(node_id=nid, name=name, qname=qname, file_path=fpath)
     return list(seeds.values())
 
 
-def _bridge_direction(
+def _bfs_into(
     con: sqlite3.Connection,
-    sql: str,
-    path_arg: str,
-    names: dict[str, str],
-    visited: dict[str, tuple[str, str]],
-    *,
-    from_fixed: str | None,
-) -> tuple[list[tuple[str, str, str]], list[FfiHop]]:
-    if not names:
-        return [], []
-    new_nodes: list[tuple[str, str, str]] = []
-    hops: list[FfiHop] = []
-    for nid, name, fpath in con.execute(sql, (path_arg, json.dumps(list(names)))):
-        if nid in visited:
-            continue
-        new_nodes.append((nid, name, fpath))
-        origin = from_fixed if from_fixed is not None else names[name]
-        hops.append(FfiHop(symbol=name, from_path=origin, to_path=fpath))
-    return new_nodes, hops
-
-
-def _expand_ffi_bridge(
-    con: sqlite3.Connection,
-    visited: dict[str, tuple[str, str]],
-) -> tuple[list[tuple[str, str, str]], list[FfiHop]]:
-    """Cross between `python/pgdorm/_pgdorm.pyi` and `crates/pgdorm-py/src/` by symbol name."""
-    pyi_names = {
-        name: fpath
-        for name, fpath in visited.values()
-        if fpath == PYI_PATH and len(name) >= MIN_FFI_NAME_LEN and not name.startswith("__")
-    }
-    pyo3_names = {
-        name: fpath
-        for name, fpath in visited.values()
-        if fpath.startswith(PYO3_PREFIX)
-        and len(name) >= MIN_FFI_NAME_LEN
-        and not name.startswith("__")
-    }
-    pyi_to_rs = (
-        "SELECT id, name, file_path FROM nodes "
-        "WHERE file_path LIKE ? AND name IN (SELECT value FROM json_each(?)) AND kind != 'import'"
-    )
-    rs_to_pyi = (
-        "SELECT id, name, file_path FROM nodes "
-        "WHERE file_path = ? AND name IN (SELECT value FROM json_each(?)) AND kind != 'import'"
-    )
-    nodes_a, hops_a = _bridge_direction(
-        con, pyi_to_rs, f"{PYO3_PREFIX}%", pyi_names, visited, from_fixed=PYI_PATH
-    )
-    nodes_b, hops_b = _bridge_direction(
-        con, rs_to_pyi, PYI_PATH, pyo3_names, visited, from_fixed=None
-    )
-    return nodes_a + nodes_b, hops_a + hops_b
-
-
-def _reverse_bfs(
-    con: sqlite3.Connection,
-    seed_ids: Sequence[str],
+    schema: DbSchema,
+    seeds: Sequence[NodeRec],
+    visited: dict[str, NodeRec],
     *,
     max_depth: int,
-) -> dict[str, tuple[str, str]]:
-    """Walk reverse symbol edges (excluding `imports` to prevent `__init__.py` fan-out)."""
-    visited: dict[str, tuple[str, str]] = {}
+    reverse: bool,
+) -> None:
+    """Walk symbol edges (`reverse=True` callers, `reverse=False` `crates/` callees)."""
+    if not seeds:
+        return
+    q_idx = 0 if schema.has_qualified_name else 1
     queue: deque[tuple[str, int]] = deque()
+    for node in seeds:
+        visited.setdefault(node.node_id, node)
+        queue.append((node.node_id, 0))
 
-    if not seed_ids:
-        return visited
-
-    init_sql = "SELECT id, name, file_path FROM nodes WHERE id IN (SELECT value FROM json_each(?))"
-    for nid, name, fpath in con.execute(init_sql, (json.dumps(list(seed_ids)),)):
-        visited[nid] = (name, fpath)
-        queue.append((nid, 0))
-
-    step_sql = (
-        "SELECT DISTINCT n.id, n.name, n.file_path "
-        "FROM edges e JOIN nodes n ON n.id = e.source "
-        "WHERE e.target = ? "
-        "AND e.kind IN (SELECT value FROM json_each(?)) "
-        "AND n.kind NOT IN ('file', 'import')"
-    )
+    step_sql = (_SQL_STEP_REV if reverse else _SQL_STEP_FWD_CRATES)[q_idx]
     while queue:
         cur_id, depth = queue.popleft()
         if depth >= max_depth:
             continue
-        for nid, name, fpath in con.execute(step_sql, (cur_id, SYMBOL_EDGE_KINDS_JSON)):
+        for nid, name, qname, fpath in con.execute(step_sql, (cur_id, SYMBOL_EDGE_KINDS_JSON)):
             if nid not in visited:
-                visited[nid] = (name, fpath)
+                visited[nid] = NodeRec(node_id=nid, name=name, qname=qname, file_path=fpath)
                 queue.append((nid, depth + 1))
 
-    return visited
 
-
-def _collect_rust_import_tests(
-    con: sqlite3.Connection,
-    crates: set[str],
-) -> set[tuple[str, str]]:
-    """Include Rust `crates/<crate>/tests/*.rs` targets referencing impacted crates."""
+def _collect_rust_import_tests(con: sqlite3.Connection, crates: set[str]) -> set[tuple[str, str]]:
     targets: set[tuple[str, str]] = set()
     for crate in crates:
-        prefix = f"crates/{crate}/tests/%"
-        for (fpath,) in con.execute("SELECT path FROM files WHERE path LIKE ?", (prefix,)):
-            target = _rust_test_target(fpath)
-            if target is not None:
+        for (fpath,) in con.execute(
+            "SELECT path FROM files WHERE path LIKE ?", (f"crates/{crate}/tests/%",)
+        ):
+            if (target := _rust_test_target(fpath)) is not None:
                 targets.add(target)
     return targets
 
 
 def _classify_paths(
-    impacted_paths: set[str],
-    con: sqlite3.Connection,
+    impacted_paths: set[str], con: sqlite3.Connection
 ) -> tuple[set[str], set[tuple[str, str]], set[str], set[str], set[str]]:
-    rust_crates: set[str] = set()
-    rust_targets: set[tuple[str, str]] = set()
-    py_unit: set[str] = set()
-    py_integ: set[str] = set()
-    py_docs: set[str] = set()
-
+    rust_crates, rust_targets = set[str](), set[tuple[str, str]]()
+    py_unit, py_integ, py_docs = set[str](), set[str](), set[str]()
     for path in impacted_paths:
-        crate = _crate_from_path(path)
-        if crate is not None:
+        if (crate := _crate_from_path(path)) is not None:
             rust_crates.add(crate)
-        target = _rust_test_target(path)
-        if target is not None:
+        if (target := _rust_test_target(path)) is not None:
             rust_targets.add(target)
-        if _is_py_unit_test(path):
+        if _is_py_test(path, ("tests/unit/", "tests/typing/", "tests/architecture/", "tools/")):
             py_unit.add(path)
-        elif _is_py_integration_test(path):
+        elif _is_py_test(path, ("tests/integration/",)):
             py_integ.add(path)
-        elif _is_py_docs_test(path):
+        elif _is_py_test(path, ("tests/docs/",)):
             py_docs.add(path)
-
     if rust_crates and not rust_targets:
         rust_targets.update(_collect_rust_import_tests(con, rust_crates))
-
     return rust_crates, rust_targets, py_unit, py_integ, py_docs
 
 
@@ -316,74 +250,77 @@ def compute_impact(
     files: Sequence[str] = (),
     symbols: Sequence[str] = (),
     max_depth: int = MAX_TEST_HOPS,
+    root: Path | None = None,
 ) -> ImpactReport:
-    """Compute impacted Rust crates/tests, Python tests, and PyO3 FFI hops."""
+    """Compute impacted Rust crates/tests, Python tests, and bidirectional PyO3 FFI hops."""
     norm_files = tuple(sorted({f.lstrip("./") for f in files if f.strip()}))
     norm_symbols = tuple(sorted({s.strip() for s in symbols if s.strip()}))
+    ws_root = root or (
+        db_path.parent.parent if db_path.parent.name == ".codegraph" else db_path.parent
+    )
 
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
-        seeds = _fetch_seed_nodes(con, norm_files, norm_symbols)
-        visited = _reverse_bfs(con, [s[0] for s in seeds], max_depth=max_depth)
-
-        # Bridge once across PyO3 FFI boundary and continue reverse BFS on the other side.
-        ffi_nodes, ffi_hops = _expand_ffi_bridge(con, visited)
-        if ffi_nodes:
-            extra = _reverse_bfs(con, [n[0] for n in ffi_nodes], max_depth=max_depth)
-            visited.update(extra)
-
-        impacted_paths: set[str] = set(norm_files)
-        impacted_paths.update(fpath for _name, fpath in visited.values())
+        schema = inspect_db_schema(con)
+        ctx = FfiBridgeCtx(
+            con=con,
+            schema=schema,
+            ffi=parse_pyo3_exports(ws_root),
+            pyi_symbols=parse_pyi_symbols(ws_root),
+        )
+        seeds = _fetch_seed_nodes(con, schema, norm_files, norm_symbols)
+        visited: dict[str, NodeRec] = {}
+        _bfs_into(con, schema, seeds, visited, max_depth=max_depth, reverse=True)
+        if PYI_PATH in norm_files and not schema.has_pyi_nodes:
+            fb = iter_pyi_fallback_callers(ctx, visited)
+            _bfs_into(con, schema, fb, visited, max_depth=max_depth, reverse=True)
+        py_nodes, hops_rs_py = bridge_rust_to_python(ctx, norm_files, visited)
+        _bfs_into(con, schema, py_nodes, visited, max_depth=max_depth, reverse=True)
+        rs_nodes, hops_py_rs = bridge_python_to_rust(ctx, seeds, norm_files, visited)
+        _bfs_into(con, schema, rs_nodes, visited, max_depth=max_depth, reverse=False)
+        impacted_paths = set(norm_files) | {n.file_path for n in visited.values()}
         rust_crates, rust_targets, py_unit, py_integ, py_docs = _classify_paths(impacted_paths, con)
         if PYI_PATH in norm_files:
             py_unit.add("tests/architecture/test_typing_invariants.py")
     finally:
         con.close()
 
-    py_changed_code = tuple(
+    dedup_hops = tuple(
+        sorted(set(hops_rs_py + hops_py_rs), key=lambda h: (h.symbol, h.from_path, h.to_path))
+    )
+    py_changed = tuple(
         f for f in norm_files if f.endswith((".py", ".pyi")) and not f.startswith("docs/")
     )
     rust_touched = any(f.startswith("crates/") for f in norm_files)
-    needs_maturin = rust_touched and bool(py_unit or py_integ or ffi_hops)
-    seed_names = tuple(sorted({s[1] for s in seeds}))
-
     return ImpactReport(
         changed_files=norm_files,
-        seed_symbols=seed_names,
-        ffi_hops=tuple(sorted(ffi_hops, key=lambda h: (h.symbol, h.from_path, h.to_path))),
+        seed_symbols=tuple(sorted({s.name for s in seeds})),
+        ffi_hops=dedup_hops,
         rust_crates=tuple(sorted(rust_crates)),
         rust_test_targets=tuple(sorted(rust_targets)),
         py_unit_tests=tuple(sorted(py_unit)),
         py_integration_tests=tuple(sorted(py_integ)),
         py_docs_tests=tuple(sorted(py_docs)),
-        py_changed_code=py_changed_code,
-        needs_maturin=needs_maturin,
+        py_changed_code=py_changed,
+        needs_maturin=rust_touched and bool(py_unit or py_integ or dedup_hops),
     )
 
 
 def _sync_codegraph(root: Path, db_path: Path) -> None:
-    cg_bin = _find_codegraph_bin()
-    if cg_bin is None:
+    if (cg_bin := _find_codegraph_bin()) is None:
         return
     cmd = [cg_bin, "sync", str(root)] if db_path.is_file() else [cg_bin, "init", str(root)]
     subprocess.run(cmd, cwd=root, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def _py_cmd(*args: str) -> list[str]:
-    return [sys.executable, "-m", *args]
-
-
 def _build_commands(
-    report: ImpactReport,
-    *,
-    include_integration: bool,
-    allow_maturin: bool = True,
+    report: ImpactReport, *, include_integration: bool, allow_maturin: bool = True
 ) -> list[tuple[str, list[str], bool]]:
-    """Return `(label, argv, needs_rust_path)` commands for the fast inner loop."""
+    py = [sys.executable, "-m"]
     cmds: list[tuple[str, list[str], bool]] = [
-        (f"cargo test -p {crate}", ["cargo", "test", "-p", crate], True)
-        for crate in report.rust_crates
-        if crate != "pgdorm-py"
+        (f"cargo test -p {c}", ["cargo", "test", "-p", c], True)
+        for c in report.rust_crates
+        if c != "pgdorm-py"
     ]
     if report.needs_maturin and allow_maturin:
         cmds.append(("maturin develop", ["uv", "run", "--no-sync", "maturin", "develop"], True))
@@ -391,7 +328,7 @@ def _build_commands(
         cmds.append(
             (
                 f"pytest unit ({len(report.py_unit_tests)} files)",
-                [*_py_cmd("pytest"), "-q", *report.py_unit_tests],
+                [*py, "pytest", "-q", *report.py_unit_tests],
                 False,
             )
         )
@@ -399,47 +336,37 @@ def _build_commands(
         cmds.append(
             (
                 f"pytest integration ({len(report.py_integration_tests)} files)",
-                [*_py_cmd("pytest"), "-q", *report.py_integration_tests],
+                [*py, "pytest", "-q", *report.py_integration_tests],
                 False,
             )
         )
     if report.py_changed_code:
         cmds.append(
-            (
-                "ruff check (changed)",
-                [*_py_cmd("ruff"), "check", *report.py_changed_code],
-                False,
-            )
+            ("ruff check (changed)", [*py, "ruff", "check", *report.py_changed_code], False)
         )
-        cmds.append(
-            (
-                "repo_lint",
-                [sys.executable, "tools/repo_lint.py"],
-                False,
-            )
-        )
+        cmds.append(("repo_lint", [sys.executable, "tools/repo_lint.py"], False))
     return cmds
 
 
-def _print_list_section(title: str, items: Sequence[str]) -> None:
+def _print_list_section(title: str, items: Sequence[str], *, limit: int | None = None) -> None:
     if not items:
         return
     print(f"\n{title} ({len(items)}):")
-    for item in items:
+    for item in items[:limit] if limit is not None else items:
         print(f"  {item}")
+    if limit is not None and len(items) > limit:
+        print(f"  ... and {len(items) - limit} more (use --json for full list)")
 
 
 def _print_report(
-    report: ImpactReport,
-    *,
-    include_integration: bool,
-    allow_maturin: bool = True,
+    report: ImpactReport, *, include_integration: bool, allow_maturin: bool = True
 ) -> None:
-    changed_str = ", ".join(report.changed_files) or "(none)"
-    print(f"Changed files ({len(report.changed_files)}): {changed_str}")
+    changed = ", ".join(report.changed_files) or "(none)"
+    print(f"Changed files ({len(report.changed_files)}): {changed}")
     _print_list_section(
         "PyO3 FFI boundary hops",
         [f"{h.symbol}: {h.from_path} -> {h.to_path}" for h in report.ffi_hops],
+        limit=MAX_DISPLAY_HOPS,
     )
     if report.rust_crates:
         print(
@@ -449,15 +376,13 @@ def _print_report(
     _print_list_section("Impacted Python integration tests", report.py_integration_tests)
     _print_list_section("Impacted docs tests", report.py_docs_tests)
     cmds = _build_commands(
-        report,
-        include_integration=include_integration,
-        allow_maturin=allow_maturin,
+        report, include_integration=include_integration, allow_maturin=allow_maturin
     )
-    formatted_cmds = [
+    formatted = [
         f"{f'PATH="{RUSTUP_BIN}:$PATH" ' if needs_rust else ''}{' '.join(argv)}"
         for _label, argv, needs_rust in cmds
     ]
-    _print_list_section("Suggested fast inner-loop commands", formatted_cmds)
+    _print_list_section("Suggested fast inner-loop commands", formatted)
 
 
 def _run_commands(root: Path, cmds: Sequence[tuple[str, list[str], bool]]) -> int:
@@ -477,27 +402,22 @@ def _run_commands(root: Path, cmds: Sequence[tuple[str, list[str], bool]]) -> in
     return 0
 
 
+_FILES_OPT = Parameter(consume_multiple=True, help="Workspace-relative file paths.")
+_SYMBOL_OPT = Parameter(consume_multiple=True, help="Symbol names to analyze.")
+_JSON_OPT = Parameter(name="--json", help="Emit machine-readable JSON.")
+
+
 @app.default
 def main(
     *,
-    files: Annotated[
-        list[str] | None,
-        Parameter(consume_multiple=True, help="Workspace-relative file paths."),
-    ] = None,
-    symbol: Annotated[
-        list[str] | None,
-        Parameter(consume_multiple=True, help="Symbol names to analyze."),
-    ] = None,
-    root: Annotated[Path, Parameter(help="Workspace root directory.")] = REPO_ROOT,
-    sync: Annotated[bool, Parameter(help="Sync CodeGraph index before querying.")] = True,
-    run: Annotated[bool, Parameter(help="Execute fast inner-loop test & lint commands.")] = False,
-    integration: Annotated[
-        bool, Parameter(help="Include live-PG integration tests when using --run.")
-    ] = False,
-    maturin: Annotated[
-        bool, Parameter(help="Allow running maturin develop in the main workspace.")
-    ] = True,
-    as_json: Annotated[bool, Parameter(name="--json", help="Emit machine-readable JSON.")] = False,
+    files: Annotated[list[str] | None, _FILES_OPT] = None,
+    symbol: Annotated[list[str] | None, _SYMBOL_OPT] = None,
+    root: Path = REPO_ROOT,
+    sync: bool = True,
+    run: bool = False,
+    integration: bool = False,
+    maturin: bool = True,
+    as_json: Annotated[bool, _JSON_OPT] = False,
 ) -> int:
     resolved_root = root.resolve()
     db_path = resolved_root / ".codegraph" / "codegraph.db"
@@ -506,24 +426,17 @@ def main(
     if not db_path.is_file():
         print(f"CodeGraph DB not found at {db_path}. Run `codegraph init` first.", file=sys.stderr)
         return 2
-
     target_files = list(files) if files else ([] if symbol else detect_changed_files(resolved_root))
-    report = compute_impact(db_path, files=target_files, symbols=symbol or ())
+    report = compute_impact(db_path, files=target_files, symbols=symbol or (), root=resolved_root)
     allow_maturin = maturin and resolved_root == REPO_ROOT
-
     if as_json:
         print(json.dumps(report.to_dict(), indent=2))
     else:
         _print_report(report, include_integration=integration, allow_maturin=allow_maturin)
-
     if run:
         return _run_commands(
             resolved_root,
-            _build_commands(
-                report,
-                include_integration=integration,
-                allow_maturin=allow_maturin,
-            ),
+            _build_commands(report, include_integration=integration, allow_maturin=allow_maturin),
         )
     return 0
 

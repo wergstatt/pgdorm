@@ -1,0 +1,16 @@
+{
+  "extensions": {
+    ".pyi": "python"
+  },
+  "exclude": [
+    "docs/**",
+    "starter/**",
+    ".gitlab-ci.yml",
+    ".pre-commit-config.yaml",
+    "mkdocs.yml"
+  ],
+  "deprioritize": [
+    "bench/**",
+    "examples/**"
+  ]
+}
