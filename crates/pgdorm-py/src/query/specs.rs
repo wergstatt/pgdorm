@@ -293,6 +293,8 @@ pub(super) struct PyMergeSourceSpec<'py> {
     pub(super) columns: Vec<String>,
     pub(super) column_types: Vec<Bound<'py, PyAny>>,
     pub(super) column_arrays: Vec<Bound<'py, PyList>>,
+    #[pyo3(default)]
+    pub(super) column_defaults: Option<Vec<PyColDefault>>,
 }
 
 #[derive(FromPyObject)]

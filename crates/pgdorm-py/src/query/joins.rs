@@ -48,8 +48,8 @@ pub(super) fn parse_unnest_table(spec: PyUnnestSpec<'_>) -> PyResult<UnnestTable
     let (column_types, column_arrays) = parse_typed_column_arrays(
         &spec.alias,
         &spec.columns,
-        &spec.column_types,
-        &spec.column_arrays,
+        spec.column_types.iter(),
+        spec.column_arrays.iter(),
     )?;
     Ok(UnnestTable {
         alias: spec.alias,

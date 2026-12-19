@@ -224,18 +224,8 @@ fn parse_temp_mode(temp_mode: Option<&str>) -> PyResult<Option<TempMode>> {
 }
 
 fn validate_opt_comment(comment: Option<String>) -> PyResult<Option<String>> {
-    if let Some(ref text) = comment {
-        if text.is_empty() {
-            return Err(PyValueError::new_err(
-                "empty SQL comment is forbidden (omit comment or pass None)",
-            ));
-        }
-        if text.contains('\0') {
-            return Err(PyValueError::new_err(
-                "SQL comment must not contain NUL bytes",
-            ));
-        }
-    }
+    pgdorm_ir::validate_opt_comment(comment.as_deref())
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     Ok(comment)
 }
 

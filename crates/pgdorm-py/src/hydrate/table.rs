@@ -5,11 +5,11 @@ use pyo3::exceptions::PyValueError;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyDict, PyInt, PyList, PyString};
+use pyo3::types::{PyDict, PyList, PyString};
 
 use crate::convert::{py_types, PyTypeCache};
 use crate::decode_py::decode_row_col_to_py;
-use crate::hydrate::json_coerce::{coerce_json_cell, JsonColKind};
+use crate::hydrate::json_coerce::{coerce_json_cell, parse_json_uint, JsonColKind};
 use crate::hydrate::{ClassSlotPlan, ColPostProcess, SlotTarget};
 
 static OBJECT_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
@@ -394,7 +394,14 @@ impl TableHydrationPlan {
                 expected
             )));
         }
-        if !res.columns.is_empty() && res.columns.len() >= expected {
+        if !res.columns.is_empty() {
+            if res.columns.len() < expected {
+                return Err(PyValueError::new_err(format!(
+                    "Column count mismatch hydrating table: query returned {}, expected {}",
+                    res.columns.len(),
+                    expected
+                )));
+            }
             self.check_column_oids(&res.columns, 0)?;
         }
         let xmin_col = if has_xmin { Some(expected) } else { None };
@@ -418,14 +425,7 @@ fn decode_json_xmin(py: Python<'_>, raw: &Bound<'_, PyAny>) -> PyResult<Option<P
     if raw.is_none() {
         return Ok(None);
     }
-    if let Ok(v) = raw.extract::<i64>() {
-        return Ok(Some(PyInt::new(py, v).into_any().unbind()));
-    }
-    let s: String = raw.extract()?;
-    let v: i64 = s
-        .parse()
-        .map_err(|_| PyValueError::new_err(format!("invalid xmin JSON value: {s:?}")))?;
-    Ok(Some(PyInt::new(py, v).into_any().unbind()))
+    parse_json_uint(py, raw, "xmin").map(Some)
 }
 
 pub(super) fn get_or_build_plan<'py>(

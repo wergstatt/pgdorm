@@ -9,8 +9,8 @@ use pgdorm_compiler::{
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-use crate::convert::extract_pg_type;
-use crate::convert::py_to_value_ctx;
+use crate::convert::{extract_pg_type, py_to_value_ctx};
+use crate::query::insert_select::parse_typed_column_arrays;
 use crate::query::specs::{
     parse_merge_returning, PyMergeAssignSpec, PyMergeSpec, PyOrderBySpec, PyReturningSpec,
 };
@@ -149,31 +149,24 @@ fn parse_merge_source(
                 .ok_or_else(|| PyValueError::new_err("MERGE USING cte requires CTE name"))?,
         )),
         "unnest" => {
-            let mut column_types = Vec::with_capacity(src.column_types.len());
-            let mut column_arrays = Vec::with_capacity(src.column_arrays.len());
-            for (col_idx, (ty_obj, py_list)) in src
-                .column_types
-                .iter()
-                .zip(src.column_arrays.iter())
-                .enumerate()
-            {
-                let ty = extract_pg_type(ty_obj)?;
-                let col_name = src.columns.get(col_idx).map(String::as_str).unwrap_or("?");
-                let vals = py_list
-                    .iter()
-                    .enumerate()
-                    .map(|(row_idx, item)| {
-                        py_to_value_ctx(&item, &ty, target_table, col_name, Some(row_idx))
-                    })
-                    .collect::<PyResult<Vec<_>>>()?;
-                column_types.push(ty);
-                column_arrays.push(vals);
+            let (column_types, column_arrays) = parse_typed_column_arrays(
+                target_table,
+                &src.columns,
+                src.column_types.into_iter(),
+                src.column_arrays.into_iter().map(Bound::into_any),
+            )?;
+            let column_defaults = src.column_defaults.unwrap_or_default();
+            if !column_defaults.is_empty() && column_defaults.len() != src.columns.len() {
+                return Err(PyValueError::new_err(
+                    "columns and column_defaults length mismatch",
+                ));
             }
             Ok(MergeSource::Unnest {
                 table: src.table,
                 columns: src.columns,
                 column_types,
                 column_arrays,
+                column_defaults,
             })
         }
         "select" => match src

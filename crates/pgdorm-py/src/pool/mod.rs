@@ -64,10 +64,16 @@ struct PyConnectSpec {
 #[pyclass(name = "RustSession")]
 pub struct PySession {
     conn: Arc<AsyncMutex<Option<PgConn>>>,
+    pool_id: usize,
 }
 
 #[pymethods]
 impl PySession {
+    #[getter]
+    fn pool_id(&self) -> usize {
+        self.pool_id
+    }
+
     #[pyo3(signature = (query))]
     fn execute_compiled_silent<'py>(
         &self,
@@ -96,7 +102,7 @@ impl PySession {
         hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let slot = Arc::clone(&self.conn);
-        let hooks = FlushHooks::with_traces(active_traces(py, None)?);
+        let hooks = FlushHooks::with_traces(active_traces(py, Some(self.pool_id))?);
         crate::spawn_py_future(py, async move {
             let mut guard = slot.lock().await;
             let conn = guard.as_mut().ok_or_else(|| {
@@ -237,12 +243,14 @@ fn wrap_after_connect(
         let cb = Python::attach(|py| cb.clone_ref(py));
         let locals = locals.clone();
         Box::pin(async move {
+            let pool_id = conn.pool_id();
             let slot = Arc::new(AsyncMutex::new(Some(conn)));
             let fut = Python::attach(|py| -> PyResult<_> {
                 let py_sess = Py::new(
                     py,
                     PySession {
                         conn: Arc::clone(&slot),
+                        pool_id,
                     },
                 )?;
                 let coro = cb.bind(py).call1((py_sess,))?;
@@ -440,7 +448,7 @@ impl PyPool {
         server_mode: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         self.target(py)?
-            .execute_json(py, query, single_object, server_mode)
+            .execute_json(py, query, single_object, server_mode, false)
     }
 
     #[pyo3(signature = (queries, hydrate_classes=None))]
