@@ -2,9 +2,9 @@
 
 Default `--fast` (~3s, 0 Docker) runs in strict topological order:
   1. `examples/_tools.py gen-erds`
-  2. `tools/docsgen sync`
-  3. `pytest tests/architecture/test_readme.py --update-readmes`
-  4. `tools/archmap update`
+  2. `tools/archmap update`
+  3. `tools/docsgen sync`
+  4. `pytest tests/architecture/test_readme.py --update-readmes`
 
 `--live` (PG 19) refreshes live PostgreSQL snapshots first, then runs `--fast`:
   1. `pytest tests/docs/test_examples.py --update-examples`
@@ -33,6 +33,7 @@ class SyncStep:
 def build_plan(*, live: bool = False, python: str = sys.executable) -> tuple[SyncStep, ...]:
     fast_steps: tuple[SyncStep, ...] = (
         SyncStep(name="gen-erds", cmd=(python, "examples/_tools.py", "gen-erds")),
+        SyncStep(name="archmap-update", cmd=(python, "tools/archmap", "update")),
         SyncStep(name="docsgen-sync", cmd=(python, "tools/docsgen", "sync")),
         SyncStep(
             name="tests-readme",
@@ -45,7 +46,6 @@ def build_plan(*, live: bool = False, python: str = sys.executable) -> tuple[Syn
                 "-q",
             ),
         ),
-        SyncStep(name="archmap-update", cmd=(python, "tools/archmap", "update")),
     )
     if not live:
         return fast_steps

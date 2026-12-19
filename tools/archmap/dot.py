@@ -52,9 +52,6 @@ def packages_dot(graph: PyGraph) -> str:
                 n = len(graph.members(group))
                 text = f"{_short(group)}\n{n} module{'s' if n != 1 else ''}"
                 lines.append(f"  {_q(group)} {_attrs(label=text, **{'class': 'k-' + kind})};")
-        if kind == "core":
-            peers = ("pgdorm.view", "pgdorm.routine", "pgdorm.plpgsql", "pgdorm.trigger")
-            lines.append("  { rank=same; " + "; ".join(_q(p) for p in peers) + "; }")
         lines.append("}")
     lines.append(
         f"{_q(RUST_EXT)} {_attrs(label='_pgdorm\nRust extension', **{'class': 'k-rust'})};"
