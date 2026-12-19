@@ -401,7 +401,14 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
         if not rows:
             raise QueryBuildError("Merge.using_rows(...) requires at least 1 row")
         row_tuple = tuple(rows)
-        return self._with_source(MergeUnnestSource(table=type(row_tuple[0]), rows=row_tuple))
+        src_tbl = type(row_tuple[0])
+        for item in row_tuple[1:]:
+            if not isinstance(item, src_tbl):
+                raise TypeError(
+                    f"Merge.using_rows(...) expected homogeneous {src_tbl.__name__} rows, "
+                    f"got {type(item).__name__}"
+                )
+        return self._with_source(MergeUnnestSource(table=src_tbl, rows=row_tuple))
 
     def on(
         self, *keys: ColBase | tuple[ColBase, ColBase | NamedExprBase]

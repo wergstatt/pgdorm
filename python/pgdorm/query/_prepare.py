@@ -75,6 +75,8 @@ class PreparedQuery[RetT]:
         if cached is not None:
             return cached
         compiled = self._compile_fn(search_path)
+        if len(self._cache) >= _MAX_SEARCH_PATH_CACHE:
+            self._cache.pop(next(iter(self._cache)))
         self._cache[search_path] = compiled
         return compiled
 
@@ -116,6 +118,7 @@ class ReadPreparedQuery[RetT](PreparedQuery[RetT]):
         return ReadBoundQuery(_prepared=self, _bindings=self._resolve_bindings(args, kwargs))
 
 
+_MAX_SEARCH_PATH_CACHE = 64
 _PREPARED_REGISTRY: WeakSet[PreparedQuery[object]] = WeakSet()
 
 

@@ -69,6 +69,7 @@ class MergeSourceCompileSpec:
     columns: list[str] = field(default_factory=list)
     column_types: Sequence[RustPgType] = ()
     column_arrays: Sequence[Sequence[PgValue]] = ()
+    column_defaults: list[tuple[list[bool], str | None] | None] | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
