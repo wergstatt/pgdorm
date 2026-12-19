@@ -259,7 +259,33 @@ pub fn auto_ix_ident(
     using: Option<&str>,
     opclass: Option<&str>,
 ) -> String {
-    let mut parts = Vec::with_capacity(cols.len() + orders.len() + 9);
+    auto_ix_ident_with_opclasses(table, cols, orders, unique, where_sql, using, &[opclass])
+}
+
+/// Deterministic auto-index identifier incorporating per-column operator classes.
+///
+/// Trailing `None` / whitespace-only entries are dropped so `[Some("foo"), None]` matches scalar
+/// `Some("foo")`, while positional differences such as `[None, Some("foo")]` stay distinct.
+pub fn auto_ix_ident_with_opclasses(
+    table: &str,
+    cols: &[&str],
+    orders: &[&str],
+    unique: bool,
+    where_sql: Option<&str>,
+    using: Option<&str>,
+    opclasses: &[Option<&str>],
+) -> String {
+    let normalized_ocs: Vec<&str> = opclasses
+        .iter()
+        .map(|oc| oc.map_or("", str::trim))
+        .collect();
+    let end = normalized_ocs
+        .iter()
+        .rposition(|s| !s.is_empty())
+        .map_or(0, |i| i + 1);
+    let active_ocs = &normalized_ocs[..end];
+
+    let mut parts = Vec::with_capacity(cols.len() + orders.len() + active_ocs.len() + 8);
     parts.extend_from_slice(cols);
     parts.push("|");
     parts.extend_from_slice(orders);
@@ -275,9 +301,9 @@ pub fn auto_ix_ident(
         parts.push("|u:");
         parts.push(u.as_str());
     }
-    if let Some(oc) = opclass.map(str::trim).filter(|s| !s.is_empty()) {
+    if !active_ocs.is_empty() {
         parts.push("|oc:");
-        parts.push(oc);
+        parts.extend_from_slice(active_ocs);
     }
     auto_pg_ident(ConstraintKind::Ix, table, &parts)
 }
@@ -528,6 +554,95 @@ mod tests {
             split_hash_suffix(&multi_ix).0,
             "ix__guest__last_name__expr_1a2b3c4d"
         );
+    }
+
+    #[test]
+    fn auto_ix_ident_with_opclasses_distinguishes_positions_and_preserves_scalar() {
+        let scalar = auto_ix_ident(
+            "guest",
+            &["first_name", "last_name"],
+            &[],
+            false,
+            None,
+            None,
+            Some("text_pattern_ops"),
+        );
+        let first_only = auto_ix_ident_with_opclasses(
+            "guest",
+            &["first_name", "last_name"],
+            &[],
+            false,
+            None,
+            None,
+            &[Some("text_pattern_ops"), None],
+        );
+        let second_only = auto_ix_ident_with_opclasses(
+            "guest",
+            &["first_name", "last_name"],
+            &[],
+            false,
+            None,
+            None,
+            &[None, Some("text_pattern_ops")],
+        );
+        let both_same = auto_ix_ident_with_opclasses(
+            "guest",
+            &["first_name", "last_name"],
+            &[],
+            false,
+            None,
+            None,
+            &[Some("text_pattern_ops"), Some("text_pattern_ops")],
+        );
+        let both_swapped = auto_ix_ident_with_opclasses(
+            "guest",
+            &["first_name", "last_name"],
+            &[],
+            false,
+            None,
+            None,
+            &[Some("text_pattern_ops"), Some("varchar_pattern_ops")],
+        );
+        let both_reversed = auto_ix_ident_with_opclasses(
+            "guest",
+            &["first_name", "last_name"],
+            &[],
+            false,
+            None,
+            None,
+            &[Some("varchar_pattern_ops"), Some("text_pattern_ops")],
+        );
+        let none_all = auto_ix_ident_with_opclasses(
+            "guest",
+            &["first_name", "last_name"],
+            &[],
+            false,
+            None,
+            None,
+            &[None, Some("   ")],
+        );
+        let base = auto_ix_ident(
+            "guest",
+            &["first_name", "last_name"],
+            &[],
+            false,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(scalar, first_only);
+        assert_eq!(base, none_all);
+        let distinct: std::collections::HashSet<&str> = [
+            base.as_str(),
+            first_only.as_str(),
+            second_only.as_str(),
+            both_same.as_str(),
+            both_swapped.as_str(),
+            both_reversed.as_str(),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(distinct.len(), 6);
     }
 
     #[test]
