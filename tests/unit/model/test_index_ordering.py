@@ -187,7 +187,7 @@ def test_collate_annotation_auto_ex_ident_and_unlogged_external_partition() -> N
     assert ex_id.startswith("ex__booking__")
     assert len(ex_id.encode("utf-8")) <= 63
 
-    with pytest.raises(pg.SchemaLintError, match="unlogged=True"):
+    with pytest.raises(pg.SchemaLintError, match=r"unlogged=True.*ExternalPartition") as exc_info:
 
         class UnloggedExtPart(pg.Table, schema="public", unlogged=True):
             unlogged_ext_part_id: pg.Col[int] = pg.pk()
@@ -196,6 +196,8 @@ def test_collate_annotation_auto_ex_ident_and_unlogged_external_partition() -> N
             @classmethod
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
                 return (pg.ExternalPartition(pg.Extension("timescaledb"), cls.ts),)
+
+    assert "PartitionBy" not in str(exc_info.value)
 
 
 def test_cidr_inet_column_resolution_and_network_ops() -> None:

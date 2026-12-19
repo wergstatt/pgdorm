@@ -282,9 +282,8 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
             cls.__name__,
             unlogged=cls.__pg_unlogged__,
             temp=False,
-            partitioned=(
-                cls.__pg_partition_by__ is not None or cls.__pg_external_partition__ is not None
-            ),
+            partitioned=cls.__pg_partition_by__ is not None,
+            external_partition=cls.__pg_external_partition__ is not None,
         )
         if sti_root is not None:
             propagate_sti_variant_constraints(sti_root, cls)
