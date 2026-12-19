@@ -7,7 +7,11 @@ from pathlib import Path
 
 from pgdorm.migrate._catalog import MigrationError
 from pgdorm.migrate._plan._manifest import DiscoveredMigration, discover_migration_files
-from pgdorm.migrate._plan._version import next_migration_version_after, parse_migration_version
+from pgdorm.migrate._plan._version import (
+    next_migration_version_after,
+    parse_migration_version,
+    validate_migration_versions,
+)
 
 __all__ = [
     "RebaseResult",
@@ -189,6 +193,7 @@ def rebase_migration_files(
         raise MigrationError(str(exc)) from exc
 
     discovered = discover_migration_files(directory)
+    validate_migration_versions([item.migration.version for item in discovered])
     selected = _select_rebase_targets(
         discovered,
         after_version=after_version,

@@ -784,7 +784,11 @@ def _diff_excludes(
         if sig in des_by_sig:
             ops.extend(_rename_only(tname, cur_ex.name, des_by_sig[sig].name))
         elif cur_ex.name not in preserved:
-            ops.append(DropConstraint(table=tname, name=cur_ex.name))
+            ops.append(
+                DropConstraint(
+                    table=tname, name=cur_ex.name, constraint_kind=ConstraintKind.EXCLUDE
+                )
+            )
     ops.extend(
         AddExclude(table=tname, exclude=des_ex)
         for sig, des_ex in des_by_sig.items()
