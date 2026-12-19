@@ -114,7 +114,7 @@ async def _run_doctor(common: CommonOptions, cmd: DoctorCmd, dsn: str) -> int:
             max_size=2,
             search_path=common.schema,
             pool_mode=common.pool_mode,
-            prepared_statements=cmd.prepared_statements,
+            prepared_statements=common.prepared_statements,
         ) as pool:
             report = await doctor(pool, write_probe=cmd.write_probe)
     except (PostgresError, TimeoutError, OSError, RuntimeError) as exc:
@@ -144,7 +144,13 @@ async def _run_handled(coro: Awaitable[int]) -> int:
 
 
 def _connect_cli_pool(dsn: str, target_schema: str, common: CommonOptions) -> Awaitable[Pool]:
-    return Pool.connect(dsn, max_size=2, search_path=target_schema, pool_mode=common.pool_mode)
+    return Pool.connect(
+        dsn,
+        max_size=2,
+        search_path=target_schema,
+        pool_mode=common.pool_mode,
+        prepared_statements=common.prepared_statements,
+    )
 
 
 async def _exec_app_cmd(ctx: AppContext, cmd: AppCmd) -> int:

@@ -60,7 +60,7 @@ async def test_cli_init_new_and_version_flag(
     assert "pgdorm " in capsys.readouterr().out
 
     # 1. pgdorm init (fresh + idempotent)
-    assert await pgm.run_cli(["init", "--package", "mydorm", "--dir", str(tmp_path)]) == 0
+    assert await pgm.run_cli(["init", "--package", "mydorm", "--project-dir", str(tmp_path)]) == 0
     assert (tmp_path / "pyproject.toml").is_file()
     assert (tmp_path / "mydorm" / "db.py").is_file()
     models_src = (tmp_path / "mydorm" / "models.py").read_text(encoding="utf-8")
@@ -69,16 +69,16 @@ async def test_cli_init_new_and_version_flag(
     assert "default=pg.identity()" not in models_src
     assert "SCHEMA = pg.Registry(Region, Dormitory)" in models_src
     assert "pgm.MigrationApp(\n    SCHEMA," in db_src
-    assert await pgm.run_cli(["init", "--package", "mydorm", "--dir", str(tmp_path)]) == 0
+    assert await pgm.run_cli(["init", "--package", "mydorm", "--project-dir", str(tmp_path)]) == 0
     assert "Nothing to create" in capsys.readouterr().out
 
-    # 2. pgdorm migration new (stdout + --out-dir)
+    # 2. pgdorm migration new (stdout + --dir)
     assert await pgm.run_cli(["migration", "new", "--title", "backfill_phones"]) == 0
     assert "MIGRATION = pgm.Migration(" in capsys.readouterr().out
     migs_dir = tmp_path / "mydorm" / "migrations"
     assert (
         await pgm.run_cli(
-            ["migration", "new", "--title", "backfill_phones", "--out-dir", str(migs_dir)]
+            ["migration", "new", "--title", "backfill_phones", "--dir", str(migs_dir)]
         )
         == 0
     )

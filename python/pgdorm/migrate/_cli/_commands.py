@@ -377,6 +377,8 @@ def _resolve_migrations(ctx: AppContext) -> tuple[Migration, ...]:
 async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
     if cmd.as_sql and not cmd.dry_run:
         raise MigrationError("--sql requires --dry-run on 'migration upgrade'.")
+    if cmd.check and not cmd.dry_run:
+        raise MigrationError("--check requires --dry-run on 'migration upgrade'.")
     if cmd.as_sql and ctx.as_json:
         raise MigrationError("--json and --sql cannot be combined.")
     policy = _app_policy(
@@ -395,7 +397,8 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
             policy=policy,
         )
         return CmdResult(
-            output=format_upgrade_dry_run(dry_run, as_json=ctx.as_json, as_sql=cmd.as_sql)
+            output=format_upgrade_dry_run(dry_run, as_json=ctx.as_json, as_sql=cmd.as_sql),
+            exit_code=2 if (cmd.check and not dry_run.is_empty) else 0,
         )
     applied = await upgrade_schema(
         ctx.pool,

@@ -67,7 +67,7 @@ async def test_pgdorm_init_scaffolds_valid_conftest_db_fixture_and_starter_parit
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    rc = await pgm.run_cli(["init", "--package", "savanna", "--dir", str(tmp_path)])
+    rc = await pgm.run_cli(["init", "--package", "savanna", "--project-dir", str(tmp_path)])
     assert rc == 0
     out = capsys.readouterr().out
     assert "pgdorm[cli,testing]" in out

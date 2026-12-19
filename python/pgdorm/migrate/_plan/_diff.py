@@ -20,7 +20,7 @@ from pgdorm.migrate._catalog import (
     normalize_sql_sig,
     normalize_storage_param_value,
 )
-from pgdorm.migrate._plan._op_base import normalize_index_order
+from pgdorm.migrate._plan._op_base import index_include, index_opclasses, normalize_index_order
 from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
@@ -298,7 +298,8 @@ type _IdxSig = tuple[
     bool,
     str | None,
     str,
-    str | None,
+    tuple[str | None, ...],
+    tuple[str, ...],
     tuple[str | None, ...],
     tuple[tuple[str, str], ...],
 ]
@@ -340,7 +341,8 @@ def _index_sig(idx: IndexSnapshot) -> _IdxSig:
         idx.nulls_not_distinct,
         normalize_sql_sig(idx.where_sql),
         idx.using.lower(),
-        idx.opclass,
+        index_opclasses(idx),
+        index_include(idx),
         exprs,
         storage,
     )
