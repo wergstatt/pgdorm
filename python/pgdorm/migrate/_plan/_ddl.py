@@ -17,26 +17,6 @@ from pgdorm.migrate._plan._ops import (
 from pgdorm.migrate._plan._version import new_migration_version, validate_migration_title
 
 
-def analyze_op_hazards(op: MigrationOp, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-    """Classify breaking, destructive, and rewrite hazards for one `MigrationOp`."""
-    return op.hazards(is_new_table=is_new_table)
-
-
-def compile_op_steps(
-    op: MigrationOp,
-    *,
-    schema: str,
-    online: bool,
-    is_new_table: bool,
-    op_hazards: tuple[MigrationHazard, ...],
-) -> tuple[MigrationStep, ...]:
-    """Compile one `MigrationOp` into sealed Rust DDL/query steps."""
-    ctx = CompileContext(
-        schema=schema, online=online, is_new_table=is_new_table, op_hazards=op_hazards
-    )
-    return op.compile_steps(ctx)
-
-
 def _collect_table_schemas(*snaps: SchemaSnapshot | None) -> dict[str, str]:
     by_bare: dict[str, set[str]] = defaultdict(set)
     table_schemas: dict[str, str] = {}
@@ -98,13 +78,12 @@ def compile_plan(
         eff_schema, is_new = _resolve_op_target(
             op, schema=schema, new_tables=new_tables, table_schemas=table_schemas
         )
-        op_hazards = analyze_op_hazards(op, is_new_table=is_new)
+        op_hazards = op.hazards(is_new_table=is_new)
         hazards.extend(op_hazards)
-        steps.extend(
-            compile_op_steps(
-                op, schema=eff_schema, online=online, is_new_table=is_new, op_hazards=op_hazards
-            )
+        ctx = CompileContext(
+            schema=eff_schema, online=online, is_new_table=is_new, op_hazards=op_hazards
         )
+        steps.extend(op.compile_steps(ctx))
         if isinstance(op, RenameTable):
             ren_schema = op.schema or eff_schema
             if (ren_schema, op.old_name) in new_tables:

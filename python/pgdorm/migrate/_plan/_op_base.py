@@ -386,6 +386,11 @@ def parse_seed_pk(raw: str, pg_type: str) -> int | UUID | str:
     return UUID(raw) if pg_type == "uuid" else raw
 
 
+def as_str(val: object) -> str:
+    assert isinstance(val, str)
+    return val
+
+
 def max_hazard_level(hazards: tuple[MigrationHazard, ...]) -> HazardLevel:
     return max((h.level for h in hazards), default=HazardLevel.SAFE)
 
@@ -447,7 +452,8 @@ class _TableOp(_BaseOp):
         object.__setattr__(self, "table", resolve_table_ref(self.table))
 
     def _table_str(self) -> str:
-        return resolve_table_ref(self.table)
+        assert isinstance(self.table, str)
+        return self.table
 
     @property
     def target_table(self) -> str | None:
@@ -487,4 +493,5 @@ class _ColumnOp(_TableOp):
         object.__setattr__(self, "column", resolve_column_ref(self.column, self._table_str()))
 
     def _col_str(self) -> str:
-        return resolve_column_ref(self.column, self._table_str())
+        assert isinstance(self.column, str)
+        return self.column

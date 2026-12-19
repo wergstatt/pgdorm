@@ -24,6 +24,7 @@ from pgdorm.migrate._plan._op_base import (
     OperationDependency,
     TableRef,
     _TableOp,
+    as_str,
     dep,
     dep_absent,
     expr_referenced_columns,
@@ -225,8 +226,7 @@ class AddPrimaryKey(_TableOp):
         )
 
     def _col_strs(self) -> tuple[str, ...]:
-        tname = self._table_str()
-        return tuple(resolve_column_ref(c, tname) for c in self.columns)
+        return tuple(as_str(c) for c in self.columns)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.name, self._table_str())

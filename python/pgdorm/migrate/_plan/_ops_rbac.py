@@ -1,6 +1,6 @@
 """Declarative RBAC role and privilege migration operations."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -19,6 +19,7 @@ from pgdorm.migrate._plan._op_base import (
     TableRef,
     _BaseOp,
     _TableOp,
+    as_str,
     dep,
     dep_absent,
     hazard,
@@ -97,12 +98,10 @@ def _normalize_object_kind(raw: DefaultPrivilegeObject | str) -> str:
 
 
 def _role_dep(role_name: str) -> frozenset[OperationDependency]:
-    if role_name == "PUBLIC":
-        return frozenset()
-    return frozenset({dep("role", "", "", role_name)})
+    return frozenset() if role_name == "PUBLIC" else frozenset({dep("role", "", "", role_name)})
 
 
-def _priv_tuple(privileges: tuple[Privilege | str, ...]) -> list[str]:
+def _priv_list(privileges: tuple[Privilege | str, ...]) -> list[str]:
     return [str(p) for p in privileges]
 
 
@@ -116,27 +115,26 @@ class CreateRole(_BaseOp):
     def __post_init__(self) -> None:
         object.__setattr__(self, "name", resolve_role_ref(self.name, allow_public=False))
 
-    def _name_str(self) -> str:
-        return resolve_role_ref(self.name, allow_public=False)
-
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
         del schema, current
-        return frozenset({dep("role", "", "", self._name_str()), dep("cluster_roles", "", "")})
+        return frozenset({dep("role", "", "", as_str(self.name)), dep("cluster_roles", "", "")})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         del ctx
-        rname = self._name_str()
-        ddl = RustCompiledDdl.create_role(rname)
-        return (self._step(ddl, f"Create role {rname}", lock=LockMode.NONE),)
+        rname = as_str(self.name)
+        return (
+            self._step(
+                RustCompiledDdl.create_role(rname), f"Create role {rname}", lock=LockMode.NONE
+            ),
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class GrantRole(_BaseOp):
-    """Grant membership in `role` to `grantee`."""
-
-    op_kind: ClassVar[str] = "grant_role"
+class _RolePairOp(_BaseOp):
+    _revoke: ClassVar[bool]
+    _ddl_fn: ClassVar[Callable[[str, str], RustCompiledDdl]]
     role: RoleRef
     grantee: RoleRef
 
@@ -148,58 +146,57 @@ class GrantRole(_BaseOp):
             self, "grantee", resolve_role_ref(self.grantee, allow_public=False, label="grantee")
         )
 
-    def _pair(self) -> tuple[str, str]:
-        return (
-            resolve_role_ref(self.role, allow_public=False, label="role"),
-            resolve_role_ref(self.grantee, allow_public=False, label="grantee"),
-        )
-
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
         del schema, current
-        role, grantee = self._pair()
-        return frozenset({dep("role_grant", "", grantee, role)})
+        role, grantee = as_str(self.role), as_str(self.grantee)
+        item = (
+            dep_absent("role_grant", "", grantee, role)
+            if self._revoke
+            else dep("role_grant", "", grantee, role)
+        )
+        return frozenset({item})
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         del schema, known_cols_by_table
-        role, grantee = self._pair()
-        return frozenset({dep("role", "", "", role), dep("role", "", "", grantee)})
+        return frozenset(
+            {dep("role", "", "", as_str(self.role)), dep("role", "", "", as_str(self.grantee))}
+        )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         del ctx
-        role, grantee = self._pair()
-        ddl = RustCompiledDdl.grant_role(role, grantee)
-        return (self._step(ddl, f"Grant role {role} to {grantee}", lock=LockMode.NONE),)
+        role, grantee = as_str(self.role), as_str(self.grantee)
+        verb, prep = ("Revoke", "from") if self._revoke else ("Grant", "to")
+        lvl = HazardLevel.BREAKING if self._revoke else HazardLevel.SAFE
+        ddl = self._ddl_fn(role, grantee)
+        return (
+            self._step(ddl, f"{verb} role {role} {prep} {grantee}", lock=LockMode.NONE, hazard=lvl),
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class RevokeRole(_BaseOp):
+class GrantRole(_RolePairOp):
+    """Grant membership in `role` to `grantee`."""
+
+    op_kind: ClassVar[str] = "grant_role"
+    _revoke: ClassVar[bool] = False
+    _ddl_fn: ClassVar[Callable[[str, str], RustCompiledDdl]] = RustCompiledDdl.grant_role
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RevokeRole(_RolePairOp):
     """Revoke membership in `role` from `grantee`."""
 
     op_kind: ClassVar[str] = "revoke_role"
-    role: RoleRef
-    grantee: RoleRef
-
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self, "role", resolve_role_ref(self.role, allow_public=False, label="role")
-        )
-        object.__setattr__(
-            self, "grantee", resolve_role_ref(self.grantee, allow_public=False, label="grantee")
-        )
-
-    def _pair(self) -> tuple[str, str]:
-        return (
-            resolve_role_ref(self.role, allow_public=False, label="role"),
-            resolve_role_ref(self.grantee, allow_public=False, label="grantee"),
-        )
+    _revoke: ClassVar[bool] = True
+    _ddl_fn: ClassVar[Callable[[str, str], RustCompiledDdl]] = RustCompiledDdl.revoke_role
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
-        role, grantee = self._pair()
+        role, grantee = as_str(self.role), as_str(self.grantee)
         return (
             hazard(
                 HazardLevel.BREAKING,
@@ -210,39 +207,16 @@ class RevokeRole(_BaseOp):
             ),
         )
 
-    def provides(
-        self, schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del schema, current
-        role, grantee = self._pair()
-        return frozenset({dep_absent("role_grant", "", grantee, role)})
-
-    def requires(
-        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del schema, known_cols_by_table
-        role, grantee = self._pair()
-        return frozenset({dep("role", "", "", role), dep("role", "", "", grantee)})
-
-    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        del ctx
-        role, grantee = self._pair()
-        ddl = RustCompiledDdl.revoke_role(role, grantee)
-        return (
-            self._step(
-                ddl,
-                f"Revoke role {role} from {grantee}",
-                lock=LockMode.NONE,
-                hazard=HazardLevel.BREAKING,
-            ),
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class GrantSchema(_BaseOp):
-    """Grant schema privileges (`USAGE`, `CREATE`) to a role."""
-
-    op_kind: ClassVar[str] = "grant_schema"
+class _SchemaPrivOp(_BaseOp):
+    _allowed: ClassVar[frozenset[str]]
+    _label: ClassVar[str]
+    _dep_kind: ClassVar[str]
+    _obj_noun: ClassVar[str]
+    _revoke: ClassVar[bool]
+    _hazard_suffix: ClassVar[str] = "restricts access."
+    _ddl_fn: ClassVar[Callable[[str, str, list[str]], RustCompiledDdl]]
     schema: str
     role: RoleRef
     privileges: tuple[Privilege | str, ...]
@@ -253,80 +227,22 @@ class GrantSchema(_BaseOp):
         object.__setattr__(
             self,
             "privileges",
-            _normalize_privs(self.privileges, allowed=_SCHEMA_PRIVS, label="schema"),
+            _normalize_privs(self.privileges, allowed=self._allowed, label=self._label),
         )
-
-    def _role_str(self) -> str:
-        return resolve_role_ref(self.role)
-
-    def provides(
-        self, schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del schema, current
-        return frozenset(
-            {
-                dep("schema_grant", self.schema, "", self._role_str()),
-                dep("rbac_grants", self.schema, ""),
-            }
-        )
-
-    def requires(
-        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del schema, known_cols_by_table
-        return frozenset(
-            {
-                dep("schema", self.schema, ""),
-                dep("schema_tables", self.schema, ""),
-                *_role_dep(self._role_str()),
-            }
-        )
-
-    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        del ctx
-        role = self._role_str()
-        privs = _priv_tuple(self.privileges)
-        ddl = RustCompiledDdl.grant_schema(self.schema, role, privs)
-        return (
-            self._step(
-                ddl,
-                f"Grant {', '.join(privs)} on schema {self.schema} to {role}",
-                lock=LockMode.NONE,
-            ),
-        )
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class RevokeSchema(_BaseOp):
-    """Revoke schema privileges (`USAGE`, `CREATE`) from a role."""
-
-    op_kind: ClassVar[str] = "revoke_schema"
-    schema: str
-    role: RoleRef
-    privileges: tuple[Privilege | str, ...]
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "schema", _normalize_schema_name(self.schema))
-        object.__setattr__(self, "role", resolve_role_ref(self.role))
-        object.__setattr__(
-            self,
-            "privileges",
-            _normalize_privs(self.privileges, allowed=_SCHEMA_PRIVS, label="schema"),
-        )
-
-    def _role_str(self) -> str:
-        return resolve_role_ref(self.role)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
-        role = self._role_str()
-        privs = ", ".join(_priv_tuple(self.privileges))
+        if not self._revoke:
+            return ()
+        role = as_str(self.role)
+        privs = ", ".join(_priv_list(self.privileges))
         return (
             hazard(
                 HazardLevel.BREAKING,
-                "revoke_schema",
+                self.op_kind,
                 None,
-                f"Revoking {privs} on schema {self.schema!r} from {role!r} restricts access.",
+                f"Revoking {privs} on {self._obj_noun} {self.schema!r} "
+                f"from {role!r} {self._hazard_suffix}",
                 "Verify active workloads or pass allow_breaking=True.",
             ),
         )
@@ -335,34 +251,67 @@ class RevokeSchema(_BaseOp):
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
         del schema, current
-        return frozenset({dep_absent("schema_grant", self.schema, "", self._role_str())})
+        role = as_str(self.role)
+        if self._revoke:
+            return frozenset({dep_absent(self._dep_kind, self.schema, "", role)})
+        return frozenset(
+            {dep(self._dep_kind, self.schema, "", role), dep("rbac_grants", self.schema, "")}
+        )
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         del schema, known_cols_by_table
-        return frozenset({dep("schema", self.schema, ""), *_role_dep(self._role_str())})
+        reqs = {dep("schema", self.schema, ""), *_role_dep(as_str(self.role))}
+        if not self._revoke:
+            reqs.add(dep("schema_tables", self.schema, ""))
+        return frozenset(reqs)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         del ctx
-        role = self._role_str()
-        privs = _priv_tuple(self.privileges)
-        ddl = RustCompiledDdl.revoke_schema(self.schema, role, privs)
-        return (
-            self._step(
-                ddl,
-                f"Revoke {', '.join(privs)} on schema {self.schema} from {role}",
-                lock=LockMode.NONE,
-                hazard=HazardLevel.BREAKING,
-            ),
-        )
+        role = as_str(self.role)
+        privs = _priv_list(self.privileges)
+        verb, prep = ("Revoke", "from") if self._revoke else ("Grant", "to")
+        lvl = HazardLevel.BREAKING if self._revoke else HazardLevel.SAFE
+        ddl = self._ddl_fn(self.schema, role, privs)
+        desc = f"{verb} {', '.join(privs)} on {self._obj_noun} {self.schema} {prep} {role}"
+        return (self._step(ddl, desc, lock=LockMode.NONE, hazard=lvl),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class GrantTable(_TableOp):
-    """Grant DML/DDL privileges on a table to a role."""
+class GrantSchema(_SchemaPrivOp):
+    """Grant schema privileges (`USAGE`, `CREATE`) to a role."""
 
-    op_kind: ClassVar[str] = "grant_table"
+    op_kind: ClassVar[str] = "grant_schema"
+    _allowed: ClassVar[frozenset[str]] = _SCHEMA_PRIVS
+    _label: ClassVar[str] = "schema"
+    _dep_kind: ClassVar[str] = "schema_grant"
+    _obj_noun: ClassVar[str] = "schema"
+    _revoke: ClassVar[bool] = False
+    _ddl_fn: ClassVar[Callable[[str, str, list[str]], RustCompiledDdl]] = (
+        RustCompiledDdl.grant_schema
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RevokeSchema(_SchemaPrivOp):
+    """Revoke schema privileges (`USAGE`, `CREATE`) from a role."""
+
+    op_kind: ClassVar[str] = "revoke_schema"
+    _allowed: ClassVar[frozenset[str]] = _SCHEMA_PRIVS
+    _label: ClassVar[str] = "schema"
+    _dep_kind: ClassVar[str] = "schema_grant"
+    _obj_noun: ClassVar[str] = "schema"
+    _revoke: ClassVar[bool] = True
+    _ddl_fn: ClassVar[Callable[[str, str, list[str]], RustCompiledDdl]] = (
+        RustCompiledDdl.revoke_schema
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _TablePrivOp(_TableOp):
+    _revoke: ClassVar[bool]
+    _ddl_fn: ClassVar[Callable[[str, str, str, list[str]], RustCompiledDdl]]
     table: TableRef
     schema: str | None = None
     role: RoleRef
@@ -378,79 +327,13 @@ class GrantTable(_TableOp):
             "privileges",
             _normalize_privs(self.privileges, allowed=_TABLE_PRIVS, label="table"),
         )
-
-    def _role_str(self) -> str:
-        return resolve_role_ref(self.role)
-
-    def provides(
-        self, schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del current
-        eff, bare = split_table(self._table_str(), schema, self.schema)
-        return frozenset(
-            {
-                dep("table_grant", eff, bare, self._role_str()),
-                dep("rbac_grants", eff, ""),
-                dep("rbac_grants", eff, bare),
-            }
-        )
-
-    def requires(
-        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        eff, bare = split_table(self._table_str(), schema, self.schema)
-        return frozenset(
-            {
-                dep("schema", eff, ""),
-                dep("table", eff, bare),
-                dep("schema_tables", eff, ""),
-                *_role_dep(self._role_str()),
-            }
-        )
-
-    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        eff, bare = split_table(self._table_str(), ctx.schema, self.schema)
-        role = self._role_str()
-        privs = _priv_tuple(self.privileges)
-        ddl = RustCompiledDdl.grant_table(eff, bare, role, privs)
-        return (
-            self._step(
-                ddl,
-                f"Grant {', '.join(privs)} on table {bare} to {role}",
-                lock=LockMode.NONE,
-            ),
-        )
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class RevokeTable(_TableOp):
-    """Revoke DML/DDL privileges on a table from a role."""
-
-    op_kind: ClassVar[str] = "revoke_table"
-    table: TableRef
-    schema: str | None = None
-    role: RoleRef
-    privileges: tuple[Privilege | str, ...]
-
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        if self.schema is not None:
-            object.__setattr__(self, "schema", _normalize_schema_name(self.schema))
-        object.__setattr__(self, "role", resolve_role_ref(self.role))
-        object.__setattr__(
-            self,
-            "privileges",
-            _normalize_privs(self.privileges, allowed=_TABLE_PRIVS, label="table"),
-        )
-
-    def _role_str(self) -> str:
-        return resolve_role_ref(self.role)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
-        tname, role = self._table_str(), self._role_str()
-        privs = ", ".join(_priv_tuple(self.privileges))
+        if not self._revoke:
+            return ()
+        tname, role = self._table_str(), as_str(self.role)
+        privs = ", ".join(_priv_list(self.privileges))
         return (
             hazard(
                 HazardLevel.BREAKING,
@@ -466,149 +349,90 @@ class RevokeTable(_TableOp):
     ) -> frozenset[OperationDependency]:
         del current
         eff, bare = split_table(self._table_str(), schema, self.schema)
-        return frozenset({dep_absent("table_grant", eff, bare, self._role_str())})
+        role = as_str(self.role)
+        if self._revoke:
+            return frozenset({dep_absent("table_grant", eff, bare, role)})
+        return frozenset(
+            {
+                dep("table_grant", eff, bare, role),
+                dep("rbac_grants", eff, ""),
+                dep("rbac_grants", eff, bare),
+            }
+        )
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         del known_cols_by_table
         eff, bare = split_table(self._table_str(), schema, self.schema)
-        return frozenset({dep("table", eff, bare), *_role_dep(self._role_str())})
+        reqs = {dep("table", eff, bare), *_role_dep(as_str(self.role))}
+        if not self._revoke:
+            reqs.add(dep("schema", eff, ""))
+            reqs.add(dep("schema_tables", eff, ""))
+        return frozenset(reqs)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff, bare = split_table(self._table_str(), ctx.schema, self.schema)
-        role = self._role_str()
-        privs = _priv_tuple(self.privileges)
-        ddl = RustCompiledDdl.revoke_table(eff, bare, role, privs)
-        return (
-            self._step(
-                ddl,
-                f"Revoke {', '.join(privs)} on table {bare} from {role}",
-                lock=LockMode.NONE,
-                hazard=HazardLevel.BREAKING,
-            ),
-        )
+        role = as_str(self.role)
+        privs = _priv_list(self.privileges)
+        verb, prep = ("Revoke", "from") if self._revoke else ("Grant", "to")
+        lvl = HazardLevel.BREAKING if self._revoke else HazardLevel.SAFE
+        ddl = self._ddl_fn(eff, bare, role, privs)
+        desc = f"{verb} {', '.join(privs)} on table {bare} {prep} {role}"
+        return (self._step(ddl, desc, lock=LockMode.NONE, hazard=lvl),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class GrantSchemaSequences(_BaseOp):
+class GrantTable(_TablePrivOp):
+    """Grant DML/DDL privileges on a table to a role."""
+
+    op_kind: ClassVar[str] = "grant_table"
+    _revoke: ClassVar[bool] = False
+    _ddl_fn: ClassVar[Callable[[str, str, str, list[str]], RustCompiledDdl]] = (
+        RustCompiledDdl.grant_table
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RevokeTable(_TablePrivOp):
+    """Revoke DML/DDL privileges on a table from a role."""
+
+    op_kind: ClassVar[str] = "revoke_table"
+    _revoke: ClassVar[bool] = True
+    _ddl_fn: ClassVar[Callable[[str, str, str, list[str]], RustCompiledDdl]] = (
+        RustCompiledDdl.revoke_table
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GrantSchemaSequences(_SchemaPrivOp):
     """Grant privileges on all sequences in a schema to a role."""
 
     op_kind: ClassVar[str] = "grant_schema_sequences"
-    schema: str
-    role: RoleRef
-    privileges: tuple[Privilege | str, ...]
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "schema", _normalize_schema_name(self.schema))
-        object.__setattr__(self, "role", resolve_role_ref(self.role))
-        object.__setattr__(
-            self,
-            "privileges",
-            _normalize_privs(self.privileges, allowed=_SEQUENCE_PRIVS, label="sequences"),
-        )
-
-    def _role_str(self) -> str:
-        return resolve_role_ref(self.role)
-
-    def provides(
-        self, schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del schema, current
-        return frozenset(
-            {
-                dep("schema_sequences_grant", self.schema, "", self._role_str()),
-                dep("rbac_grants", self.schema, ""),
-            }
-        )
-
-    def requires(
-        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del schema, known_cols_by_table
-        return frozenset(
-            {
-                dep("schema", self.schema, ""),
-                dep("schema_tables", self.schema, ""),
-                *_role_dep(self._role_str()),
-            }
-        )
-
-    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        del ctx
-        role = self._role_str()
-        privs = _priv_tuple(self.privileges)
-        ddl = RustCompiledDdl.grant_schema_sequences(self.schema, role, privs)
-        return (
-            self._step(
-                ddl,
-                f"Grant {', '.join(privs)} on sequences in schema {self.schema} to {role}",
-                lock=LockMode.NONE,
-            ),
-        )
+    _allowed: ClassVar[frozenset[str]] = _SEQUENCE_PRIVS
+    _label: ClassVar[str] = "sequences"
+    _dep_kind: ClassVar[str] = "schema_sequences_grant"
+    _obj_noun: ClassVar[str] = "sequences in schema"
+    _revoke: ClassVar[bool] = False
+    _ddl_fn: ClassVar[Callable[[str, str, list[str]], RustCompiledDdl]] = (
+        RustCompiledDdl.grant_schema_sequences
+    )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class RevokeSchemaSequences(_BaseOp):
+class RevokeSchemaSequences(_SchemaPrivOp):
     """Revoke privileges on all sequences in a schema from a role."""
 
     op_kind: ClassVar[str] = "revoke_schema_sequences"
-    schema: str
-    role: RoleRef
-    privileges: tuple[Privilege | str, ...]
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "schema", _normalize_schema_name(self.schema))
-        object.__setattr__(self, "role", resolve_role_ref(self.role))
-        object.__setattr__(
-            self,
-            "privileges",
-            _normalize_privs(self.privileges, allowed=_SEQUENCE_PRIVS, label="sequences"),
-        )
-
-    def _role_str(self) -> str:
-        return resolve_role_ref(self.role)
-
-    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        del is_new_table
-        role = self._role_str()
-        privs = ", ".join(_priv_tuple(self.privileges))
-        return (
-            hazard(
-                HazardLevel.BREAKING,
-                "revoke_schema_sequences",
-                None,
-                f"Revoking {privs} on sequences in schema {self.schema!r} from {role!r} "
-                "restricts sequence access.",
-                "Verify active workloads or pass allow_breaking=True.",
-            ),
-        )
-
-    def provides(
-        self, schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del schema, current
-        return frozenset({dep_absent("schema_sequences_grant", self.schema, "", self._role_str())})
-
-    def requires(
-        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del schema, known_cols_by_table
-        return frozenset({dep("schema", self.schema, ""), *_role_dep(self._role_str())})
-
-    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
-        del ctx
-        role = self._role_str()
-        privs = _priv_tuple(self.privileges)
-        ddl = RustCompiledDdl.revoke_schema_sequences(self.schema, role, privs)
-        return (
-            self._step(
-                ddl,
-                f"Revoke {', '.join(privs)} on sequences in schema {self.schema} from {role}",
-                lock=LockMode.NONE,
-                hazard=HazardLevel.BREAKING,
-            ),
-        )
+    _allowed: ClassVar[frozenset[str]] = _SEQUENCE_PRIVS
+    _label: ClassVar[str] = "sequences"
+    _dep_kind: ClassVar[str] = "schema_sequences_grant"
+    _obj_noun: ClassVar[str] = "sequences in schema"
+    _revoke: ClassVar[bool] = True
+    _hazard_suffix: ClassVar[str] = "restricts sequence access."
+    _ddl_fn: ClassVar[Callable[[str, str, list[str]], RustCompiledDdl]] = (
+        RustCompiledDdl.revoke_schema_sequences
+    )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -635,24 +459,18 @@ class AlterDefaultPrivileges(_BaseOp):
             _normalize_privs(self.privileges, allowed=allowed, label=label),
         )
 
-    def _role_str(self) -> str:
-        return resolve_role_ref(self.role)
-
-    def _kind_str(self) -> str:
-        return str(self.object_kind)
-
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         del is_new_table
         if not self.revoke:
             return ()
-        role = self._role_str()
-        privs = ", ".join(_priv_tuple(self.privileges))
+        role, kind = as_str(self.role), as_str(self.object_kind)
+        privs = ", ".join(_priv_list(self.privileges))
         return (
             hazard(
                 HazardLevel.BREAKING,
                 "revoke_default_privileges",
                 None,
-                f"Revoking default {privs} on {self._kind_str()} in schema {self.schema!r} "
+                f"Revoking default {privs} on {kind} in schema {self.schema!r} "
                 f"from {role!r} restricts access to future objects.",
                 "Verify active workloads or pass allow_breaking=True.",
             ),
@@ -662,35 +480,31 @@ class AlterDefaultPrivileges(_BaseOp):
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
         del schema, current
-        kind_tag = f"default_{self._kind_str().lower()}"
+        kind_tag = f"default_{as_str(self.object_kind).lower()}"
+        role = as_str(self.role)
         if self.revoke:
-            return frozenset({dep_absent(kind_tag, self.schema, "", self._role_str())})
+            return frozenset({dep_absent(kind_tag, self.schema, "", role)})
         return frozenset(
-            {
-                dep(kind_tag, self.schema, "", self._role_str()),
-                dep("rbac_grants", self.schema, ""),
-            }
+            {dep(kind_tag, self.schema, "", role), dep("rbac_grants", self.schema, "")}
         )
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         del schema, known_cols_by_table
-        reqs = {dep("schema", self.schema, ""), *_role_dep(self._role_str())}
+        reqs = {dep("schema", self.schema, ""), *_role_dep(as_str(self.role))}
         if not self.revoke:
             reqs.add(dep("schema_tables", self.schema, ""))
         return frozenset(reqs)
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         del ctx
-        role = self._role_str()
-        kind = self._kind_str()
-        privs = _priv_tuple(self.privileges)
+        role, kind = as_str(self.role), as_str(self.object_kind)
+        privs = _priv_list(self.privileges)
         ddl = RustCompiledDdl.alter_default_privileges(
             self.schema, role, kind, privs, revoke=self.revoke
         )
-        verb = "Revoke" if self.revoke else "Grant"
-        prep = "from" if self.revoke else "to"
+        verb, prep = ("Revoke", "from") if self.revoke else ("Grant", "to")
         desc = f"{verb} default {', '.join(privs)} on {kind} in schema {self.schema} {prep} {role}"
         return (
             self._step(

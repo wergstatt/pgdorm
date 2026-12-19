@@ -1,6 +1,7 @@
 """CLI commands for forward-only `_pgdorm` migrations."""
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import assert_never
@@ -441,6 +442,13 @@ def _prepare_from_empty_inputs(
     return SchemaSnapshot(schema=target_schema, tables={}), raw_desired, ext_schemas
 
 
+def _wrap_value_error[T](fn: Callable[[], T]) -> T:
+    try:
+        return fn()
+    except ValueError as exc:
+        raise MigrationError(str(exc)) from exc
+
+
 def run_rebase_command(
     migrations_dir: Path,
     cmd: RebaseCmd,
@@ -449,15 +457,14 @@ def run_rebase_command(
     applied_versions: frozenset[str] = frozenset(),
     as_json: bool = False,
 ) -> CmdResult:
-    try:
-        res = rebase_migration_files(
+    res = _wrap_value_error(
+        lambda: rebase_migration_files(
             migrations_dir,
             after_version=after_version,
             applied_versions=applied_versions,
             targets=cmd.versions or None,
         )
-    except ValueError as exc:
-        raise MigrationError(str(exc)) from exc
+    )
     return CmdResult(output=format_rebase(res, as_json=as_json))
 
 
@@ -486,8 +493,8 @@ def run_squash_command(
     applied_versioned: frozenset[str] = frozenset(),
     as_json: bool = False,
 ) -> CmdResult:
-    try:
-        res = squash_migration_files(
+    res = _wrap_value_error(
+        lambda: squash_migration_files(
             migrations_dir,
             through=cmd.through,
             title=cmd.title,
@@ -495,8 +502,7 @@ def run_squash_command(
             applied_versioned=applied_versioned,
             force=cmd.force,
         )
-    except ValueError as exc:
-        raise MigrationError(str(exc)) from exc
+    )
     return CmdResult(output=format_squash(res, as_json=as_json))
 
 
@@ -616,9 +622,8 @@ async def _cmd_adopt(ctx: AppContext, cmd: AdoptCmd) -> CmdResult:
     rendered_path: Path | None = None
     if init_plan is not None:
         target_dir = cmd.out_dir or ctx.migrations_dir
-        target_dir.mkdir(parents=True, exist_ok=True)
+        write_migration_file(target_dir, init_plan.slug, render_python_migration(init_plan))
         rendered_path = target_dir / f"{init_plan.slug}.py"
-        rendered_path.write_text(render_python_migration(init_plan), encoding="utf-8")
     return CmdResult(output=format_adopt(res, rendered_path=rendered_path, as_json=ctx.as_json))
 
 

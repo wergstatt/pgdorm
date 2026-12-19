@@ -369,11 +369,9 @@ class RenameColumn(_TableOp):
         super().__post_init__()
         object.__setattr__(self, "old_name", resolve_column_ref(self.old_name, self._table_str()))
 
-    def _old_col_str(self) -> str:
-        return resolve_column_ref(self.old_name, self._table_str())
-
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        tname, old_col = self._table_str(), self._old_col_str()
+        assert isinstance(self.old_name, str)
+        tname, old_col = self._table_str(), self.old_name
         return (
             *ident_len_hazards(self.new_name, tname),
             hazard(
@@ -389,17 +387,19 @@ class RenameColumn(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
+        assert isinstance(self.old_name, str)
         eff, bare = split_table(self._table_str(), schema, self.schema)
         return frozenset(
             {
-                dep_absent("col", eff, bare, self._old_col_str()),
+                dep_absent("col", eff, bare, self.old_name),
                 dep("col", eff, bare, self.new_name),
             }
         )
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        assert isinstance(self.old_name, str)
         eff, bare = split_table(self._table_str(), ctx.schema, self.schema)
-        old_col = self._old_col_str()
+        old_col = self.old_name
         ddl = RustCompiledDdl.rename_column(eff, bare, old_col, self.new_name)
         return (
             self._step(
