@@ -226,3 +226,34 @@ Collapse a prefix of local migration files through `--through` into a single con
 - `--through` (required): Inclusive upper-bound migration version to squash through.
 - `--title` (default `None`): Optional title for the squashed migration (defaults to the tip migration's title).
 - `--force`: Permit squashing migrations that are already recorded as live-applied `VERSIONED` entries in `_pgdorm`.
+
+---
+
+## `pgdorm-codegraph`
+
+Optional **`pgdorm[codegraph]`** CLI and stdio MCP server (`pgdorm-codegraph` or `python -m pgdorm.codegraph`) for indexing Rust, PyO3 FFI stubs, Python `pg.Table` models, and Markdown documentation into the disposable `cg` schema inside PostgreSQL. See **[Postgres CodeGraph](../guide/codegraph.md)** for architecture, Copy-on-Write overlays, and MCP tool details.
+
+```bash
+uv add "pgdorm[codegraph]"
+export PGDORM_CODEGRAPH_DSN="postgresql://localhost:5432/pgd"
+```
+
+### Environment Variable
+
+- **`PGDORM_CODEGRAPH_DSN`**: Default PostgreSQL connection DSN for `pgdorm-codegraph` when `--dsn` is omitted.
+
+### Subcommands
+
+| Command | Description |
+| :--- | :--- |
+| `pgdorm-codegraph init [--reset] [--dsn DSN]` | Create the disposable `cg` schema idempotently (`--reset` drops and rebuilds cleanly without touching `_pgdorm`). |
+| `pgdorm-codegraph sync [--workspace NAME] [--root PATH] [--dsn DSN]` | Incrementally extract and sync the repository into `workspace="main"` (default) or a Copy-on-Write delta overlay workspace. |
+| `pgdorm-codegraph status [--workspace NAME] [--root PATH] [--dsn DSN]` | Print repository, workspace, file, symbol, and edge counts stored in `cg.*`. |
+| `pgdorm-codegraph query <text> [--workspace NAME] [--limit N] [--offset N]` | Search symbols across Rust, Python, `pg.Table`, and Markdown `DOC_SECTION` nodes. |
+| `pgdorm-codegraph explore <text> [--workspace NAME] [--limit N]` | Render a token-lean area overview of matching symbols, snippets, and local neighborhood. |
+| `pgdorm-codegraph node <symbol> [--workspace NAME]` | Show a container's structural outline or a symbol's line-numbered snippet plus direct callers and callees. |
+| `pgdorm-codegraph callers <symbol> [--workspace NAME] [--limit N] [--offset N]` | List incoming callers and cross-layer references for `<symbol>`. |
+| `pgdorm-codegraph callees <symbol> [--workspace NAME] [--limit N] [--offset N]` | List outgoing calls, table queries, and bindings from `<symbol>`. |
+| `pgdorm-codegraph impact <symbol> [--workspace NAME] [--max-depth N]` | Trace recursive blast radius grouped by Rust files, FFI hops, Python source, tests, and doc sections. |
+| `pgdorm-codegraph affected <files...> [--workspace NAME] [--max-depth N]` | Map changed file paths to impacted Rust crates, FFI hops, unit/integration tests, and affected Markdown doc sections. |
+| `pgdorm-codegraph serve --mcp [--dsn DSN]` | Start the 7-tool stdio JSON-RPC MCP server (`pgdorm_cg_explore`, `pgdorm_cg_node`, `pgdorm_cg_search`, `pgdorm_cg_callers`, `pgdorm_cg_callees`, `pgdorm_cg_impact`, `pgdorm_cg_affected`). |

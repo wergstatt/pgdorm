@@ -156,6 +156,7 @@ nav:
           - "7 · The Foreman's Toolkit": migrations/07_cli_and_ci_gates.md
       - "SQL Branch Coverage & Testing":
           - "SQL Branch Coverage": guide/sql-branch-coverage.md
+          - "Postgres CodeGraph": guide/codegraph.md
           - "Testing Your App": story/20_testing_your_app.md
   - "The Story":
       - story/index.md

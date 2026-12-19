@@ -138,6 +138,17 @@ TESTING_GUIDE_PAGES: tuple[Page, ...] = (
         tech_nav="Structural SQL AST Branch Coverage, Pytest Plugin & xdist",
     ),
     Page(
+        path="guide/codegraph.md",
+        title="Postgres CodeGraph (MCP)",
+        nav="Postgres CodeGraph",
+        kind="guide",
+        section="Feature Guides",
+        group="SQL Branch Coverage & Testing",
+        example="codegraph_on_postgres",
+        wire=False,
+        tech_nav="4-Layer CoW Code Graph, CLI & 7-Tool MCP Server",
+    ),
+    Page(
         path="story/20_testing_your_app.md",
         title="Testing Your App",
         nav="Testing Your App",
