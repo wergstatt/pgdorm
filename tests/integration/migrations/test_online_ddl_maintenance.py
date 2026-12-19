@@ -1,5 +1,7 @@
 """Online DDL barriers, rename overrides, collation/index introspection, and maintenance ops."""
 
+from typing import Annotated
+
 import pytest
 
 import pgdorm as pg
@@ -254,10 +256,15 @@ async def test_online_maintenance_collations_unique_using_index_and_cyclic_fks(
         "INSERT INTO core.nat_label (nat_label_id, label) "
         "VALUES (1, 'Room 10'), (2, 'Room 2'), (3, 'Room 1');",
     )
+
+    class NatLabel(pg.Table, schema="core"):
+        nat_label_id: pg.Col[int] = pg.pk()
+        label: pg.Col[Annotated[str, pg.Collate("core.nat_sort")]] = pg.col()
+
     sorted_labels = await pg_db.scalars(
-        pg.select_expr(pg.lit("ok")).allow_unprobeable(reason="smoke")
+        pg.select(NatLabel).columns(NatLabel.label).order_by(NatLabel.label.asc())
     )
-    del sorted_labels
+    assert sorted_labels == ["Room 1", "Room 2", "Room 10"]
 
     # CreateTable primary_key_name + mutual cyclic FKs ordered cleanly
     node_a = pgm.TableSnapshot(
