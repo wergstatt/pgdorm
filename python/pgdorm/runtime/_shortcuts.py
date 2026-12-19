@@ -22,13 +22,9 @@ from pgdorm.query import insert as build_insert
 from pgdorm.query import select as build_select
 from pgdorm.query import update as build_update
 
-_GET_COL_TEMPLATE_CACHE: WeakKeyDictionary[
-    type[Table], dict[tuple[str, str | None], tuple[ColBase, Select[object], RustCompiledQuery]]
-] = WeakKeyDictionary()
-
-_EXISTS_COL_TEMPLATE_CACHE: WeakKeyDictionary[
+_COL_TEMPLATE_CACHE: WeakKeyDictionary[
     type[Table],
-    dict[tuple[str, str | None], tuple[ColBase, Select[tuple[bool]], RustCompiledQuery]],
+    dict[tuple[str, str, str | None], tuple[ColBase, Select[object], RustCompiledQuery]],
 ] = WeakKeyDictionary()
 
 
@@ -77,17 +73,22 @@ def validate_lookup_col(col: ColBase, *, op: str, require_unique: bool) -> type[
     return owner
 
 
-def _get_col_template(
-    table: type[Table], col: ColBase, search_path: str | None
+def _lookup_col_template(
+    kind: str,
+    table: type[Table],
+    col: ColBase,
+    search_path: str | None,
 ) -> tuple[ColBase, Select[object], RustCompiledQuery]:
-    per_table = _GET_COL_TEMPLATE_CACHE.setdefault(table, {})
-    key = (col.name, search_path)
+    per_table = _COL_TEMPLATE_CACHE.setdefault(table, {})
+    key = (kind, col.name, search_path)
     entry = per_table.get(key)
     if entry is None:
+        slot_name = "pk" if kind == "get" else "k"
         pred: Expr[bool] = Expr(
-            RustExpr.binary(col._rust_col(), "=", RustExpr.param_slot("pk", col.rust_pg_type))
+            RustExpr.binary(col._rust_col(), "=", RustExpr.param_slot(slot_name, col.rust_pg_type))
         )
-        stmt: Select[object] = build_select(table).where(pred)
+        base = build_select(table).where(pred)
+        stmt: Select[object] = base if kind == "get" else select_expr(pg_exists(base))
         entry = (col, stmt, compile_statement(stmt, search_path=search_path))
         per_table[key] = entry
     return entry
@@ -97,7 +98,7 @@ def get_pk_template[T: Table](
     table: type[T], search_path: str | None
 ) -> tuple[ColBase, Select[object], RustCompiledQuery]:
     pk_col = _require_single_pk_col(table, op="get()")
-    return _get_col_template(table, pk_col, search_path)
+    return _lookup_col_template("get", table, pk_col, search_path)
 
 
 def prepare_get_query(
@@ -107,7 +108,7 @@ def prepare_get_query(
         table = validate_lookup_col(target, op="get()", require_unique=True)
         if value is None:
             raise QueryBuildError(f"get({table.__name__}.{target.name}, ...) cannot look up NULL")
-        col, stmt, tmpl = _get_col_template(table, target, search_path)
+        col, stmt, tmpl = _lookup_col_template("get", table, target, search_path)
     else:
         table = target
         col, stmt, tmpl = get_pk_template(table, search_path)
@@ -116,33 +117,17 @@ def prepare_get_query(
     return table, stmt, tmpl.bind_slots({"pk": col._bind_value(value)})
 
 
-def _exists_col_template(
-    table: type[Table], col: ColBase, search_path: str | None
-) -> tuple[ColBase, Select[tuple[bool]], RustCompiledQuery]:
-    per_table = _EXISTS_COL_TEMPLATE_CACHE.setdefault(table, {})
-    key = (col.name, search_path)
-    entry = per_table.get(key)
-    if entry is None:
-        pred: Expr[bool] = Expr(
-            RustExpr.binary(col._rust_col(), "=", RustExpr.param_slot("k", col.rust_pg_type))
-        )
-        stmt: Select[tuple[bool]] = select_expr(pg_exists(build_select(table).where(pred)))
-        entry = (col, stmt, compile_statement(stmt, search_path=search_path))
-        per_table[key] = entry
-    return entry
-
-
 def prepare_exists_query(
     target: Select[object] | type[Table] | ColBase,
     value: object,
     *,
     has_value: bool,
     search_path: str | None,
-) -> tuple[Select[tuple[bool]], RustCompiledQuery]:
+) -> tuple[Select[object], RustCompiledQuery]:
     if isinstance(target, Select):
         if has_value:
             raise QueryBuildError("exists(Select) does not accept a second argument")
-        stmt = select_expr(pg_exists(target))
+        stmt: Select[object] = select_expr(pg_exists(target))
         return stmt, compile_statement(stmt, search_path=search_path)
     if not has_value:
         raise QueryBuildError(
@@ -154,12 +139,12 @@ def prepare_exists_query(
             raise QueryBuildError(
                 f"exists({table.__name__}.{target.name}, ...) cannot look up NULL"
             )
-        col, stmt, tmpl = _exists_col_template(table, target, search_path)
+        col, stmt, tmpl = _lookup_col_template("exists", table, target, search_path)
         return stmt, tmpl.bind_slots({"k": col._bind_value(value)})
     col = _require_single_pk_col(target, op="exists()")
     if value is None:
         raise QueryBuildError(f"exists({target.__name__}, ...) cannot look up NULL")
-    _, stmt, tmpl = _exists_col_template(target, col, search_path)
+    _, stmt, tmpl = _lookup_col_template("exists", target, col, search_path)
     return stmt, tmpl.bind_slots({"k": col._bind_value(value)})
 
 
@@ -186,6 +171,12 @@ def build_insert_stmt[T: Table](
 def build_insert_stmt[T: Table, OutT](
     row: T | Create[T], *, into: type[OutT], tag: str | None = None
 ) -> Returning[OutT]: ...
+
+
+@overload
+def build_insert_stmt[T: Table, OutT](
+    row: T | Create[T], *, into: type[OutT] | None = None, tag: str | None = None
+) -> Returning[T] | Returning[OutT]: ...
 
 
 def build_insert_stmt[T: Table, OutT](

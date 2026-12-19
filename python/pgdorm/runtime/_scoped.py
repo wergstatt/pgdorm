@@ -1,13 +1,11 @@
-from collections.abc import AsyncGenerator, Callable, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import Callable, Sequence
+from contextlib import AbstractAsyncContextManager
 from types import TracebackType
 from typing import ClassVar, Literal, overload
 
 from pgdorm._pgdorm import (
     RustCompiledQuery,
     RustPool,
-    RustRowStream,
-    RustTraceRecorder,
     RustTx,
 )
 from pgdorm.enums import IsolationLevel, JsonMode, PoolMode
@@ -19,9 +17,11 @@ from pgdorm.runtime._executors import (
     _ReadExecutor,
     _run_with_probe,
     _WriteExecutor,
+    open_ro_tx_stream,
+    run_ro_pipeline_one,
 )
 from pgdorm.runtime._pipeline import Pipeline, ReadPipeline
-from pgdorm.runtime._trace import _ACTIVE_TRACES, ExplainPlan, Trace
+from pgdorm.runtime._trace import ExplainPlan, Trace, trace_context
 from pgdorm.runtime._tx import (
     LocalSettings,
     ReadTransaction,
@@ -29,7 +29,9 @@ from pgdorm.runtime._tx import (
     _normalize_local_settings,
     _NormalizedSettings,
     _TxContext,
+    extract_active_role,
     prepare_tx_settings,
+    run_explain_compiled,
 )
 lazy from pgdorm.runtime._listen import NotifyPayload, encode_notify_payload
 
@@ -98,10 +100,7 @@ class _ScopedPipelineContext[P: ReadPipeline](AbstractAsyncContextManager[P]):
             search_path=self._search_path,
             pool_mode=self._pool_mode,
             commit=True,
-            active_role=next(
-                (val for key, val in self._base_settings if key.strip().lower() == "role"),
-                None,
-            ),
+            active_role=extract_active_role(self._base_settings),
         )
         self._rust_tx = rust_tx
         self._pipe = pipe
@@ -173,18 +172,13 @@ class ScopedReadPool(_ReadExecutor):
         hydrate_cls: HydrationTarget,
     ) -> tuple[Sequence[object], int]:
         # Fuses lazy BEGIN + set_config('role', ..., true) + local_settings + query + COMMIT.
-        rust_tx = await self._rust.begin(
+        return await run_ro_pipeline_one(
+            self._rust,
+            compiled,
+            hydrate_cls=hydrate_cls,
             read_only=self._read_only_wrap,
             local_settings=list(self._base_settings),
         )
-        try:
-            results = await rust_tx.execute_pipeline(
-                [compiled], commit=True, hydrate_classes=[hydrate_cls]
-            )
-        except BaseException:
-            await rust_tx.rollback()
-            raise
-        return results[0]
 
     async def _run_read_compiled(
         self, compiled: RustCompiledQuery, *, hydrate_cls: HydrationTarget
@@ -228,26 +222,14 @@ class ScopedReadPool(_ReadExecutor):
         hydrate_cls: HydrationTarget,
         on_open: Callable[[], None] | None = None,
     ) -> RowStream[RetT]:
-        tx_box: list[RustTx] = []
-
-        async def _open() -> RustRowStream:
-            rust_tx = await self._rust.begin(
-                read_only=True,
-                local_settings=list(self._base_settings),
-            )
-            tx_box.append(rust_tx)
-            stream = await rust_tx.open_stream(
-                compiled, batch_size=batch_size, hydrate_cls=hydrate_cls
-            )
-            if on_open is not None:
-                on_open()
-            return stream
-
-        async def _close() -> None:
-            if tx_box:
-                await tx_box.pop().rollback()
-
-        return RowStream(_open, on_close=_close)
+        return open_ro_tx_stream(
+            self._rust,
+            compiled,
+            batch_size=batch_size,
+            hydrate_cls=hydrate_cls,
+            local_settings=list(self._base_settings),
+            on_open=on_open,
+        )
 
     def read_transaction(
         self,
@@ -296,7 +278,8 @@ class ScopedReadPool(_ReadExecutor):
             local_settings=list(merged.pairs),
         )
         try:
-            raw_json = await rust_tx.explain_compiled(
+            return await run_explain_compiled(
+                rust_tx,
                 compiled,
                 disable_seqscan=disable_seqscan,
                 analyze=analyze,
@@ -305,7 +288,6 @@ class ScopedReadPool(_ReadExecutor):
             )
         finally:
             await rust_tx.rollback()
-        return ExplainPlan(compiled.sql, raw_json)
 
     async def explain(
         self,
@@ -326,16 +308,8 @@ class ScopedReadPool(_ReadExecutor):
             local_settings=local_settings,
         )
 
-    @asynccontextmanager
-    async def trace(self) -> AsyncGenerator[Trace]:
-        recorder = RustTraceRecorder(self._rust)
-        tr = Trace(recorder)
-        token = _ACTIVE_TRACES.set((*_ACTIVE_TRACES.get(), recorder))
-        try:
-            yield tr
-        finally:
-            _ACTIVE_TRACES.reset(token)
-            tr._finalize()
+    def trace(self) -> AbstractAsyncContextManager[Trace]:
+        return trace_context(self._rust)
 
 
 class ScopedPool(_WriteExecutor, ScopedReadPool):
@@ -346,10 +320,11 @@ class ScopedPool(_WriteExecutor, ScopedReadPool):
 
     def read_only(self) -> ScopedReadPool:
         """Return a narrowed read-only scoped view sharing this role and local settings."""
+        non_role = tuple(pair for pair in self._base_settings if pair[0].strip().lower() != "role")
         return ScopedReadPool(
             self._rust,
             self._role,
-            local_settings=_NormalizedSettings(self._base_settings[1:]),
+            local_settings=_NormalizedSettings(non_role),
             search_path=self._search_path,
             pool_mode=self._pool_mode,
         )

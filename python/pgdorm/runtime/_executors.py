@@ -217,6 +217,53 @@ class RowStream[RetT](AsyncIterator[list[RetT]]):
                 await cb()
 
 
+async def run_ro_pipeline_one(
+    rust_pool: RustPool,
+    compiled: RustCompiledQuery,
+    *,
+    hydrate_cls: HydrationTarget,
+    read_only: bool = True,
+    local_settings: list[tuple[str, str]] | None = None,
+) -> tuple[Sequence[object], int]:
+    """Execute one compiled query in a fused BEGIN (+ local_settings) + COMMIT pipeline RTT."""
+    rust_tx = await rust_pool.begin(read_only=read_only, local_settings=local_settings)
+    try:
+        results = await rust_tx.execute_pipeline(
+            [compiled], commit=True, hydrate_classes=[hydrate_cls]
+        )
+    except BaseException:
+        await rust_tx.rollback()
+        raise
+    return results[0]
+
+
+def open_ro_tx_stream[RetT](
+    rust_pool: RustPool,
+    compiled: RustCompiledQuery,
+    *,
+    batch_size: int,
+    hydrate_cls: HydrationTarget,
+    local_settings: list[tuple[str, str]] | None = None,
+    on_open: Callable[[], None] | None = None,
+) -> RowStream[RetT]:
+    """Open a read-only transactional row stream that rolls back its tx on close."""
+    tx_box: list[RustTx] = []
+
+    async def _open() -> RustRowStream:
+        rust_tx = await rust_pool.begin(read_only=True, local_settings=local_settings)
+        tx_box.append(rust_tx)
+        stream = await rust_tx.open_stream(compiled, batch_size=batch_size, hydrate_cls=hydrate_cls)
+        if on_open is not None:
+            on_open()
+        return stream
+
+    async def _close() -> None:
+        if tx_box:
+            await tx_box.pop().rollback()
+
+    return RowStream(_open, on_close=_close)
+
+
 class _ReadExecutor:
     """Read-only typed query surface shared by pools and transactions."""
 
@@ -528,11 +575,7 @@ class _WriteExecutor(_ReadExecutor):
     async def insert[T: Table, OutT](
         self, row: T | Create[T], *, into: type[OutT] | None = None, tag: str | None = None
     ) -> T | OutT:
-        stmt = (
-            build_insert_stmt(row, into=into, tag=tag)
-            if into is not None
-            else build_insert_stmt(row, tag=tag)
-        )
+        stmt = build_insert_stmt(row, into=into, tag=tag)
         return await self.one(stmt)
 
     @overload

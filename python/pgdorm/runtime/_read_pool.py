@@ -1,6 +1,6 @@
 import math
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from types import TracebackType
 from typing import ClassVar, Self
@@ -8,18 +8,20 @@ from typing import ClassVar, Self
 from pgdorm._pgdorm import (
     RustCompiledQuery,
     RustPool,
-    RustRowStream,
     RustSession,
-    RustTraceRecorder,
-    RustTx,
 )
 from pgdorm.enums import IsolationLevel, PoolMode, _require_enum
 from pgdorm.model import Role
 from pgdorm.query import Executable, HydrationTarget, ReadQuery
-from pgdorm.runtime._executors import RowStream, _ReadExecutor
+from pgdorm.runtime._executors import (
+    RowStream,
+    _ReadExecutor,
+    open_ro_tx_stream,
+    run_ro_pipeline_one,
+)
 from pgdorm.runtime._pipeline import ReadPipeline
 from pgdorm.runtime._scoped import ScopedReadPool
-from pgdorm.runtime._trace import _ACTIVE_TRACES, ExplainPlan, Trace, wire_flush_from_raw
+from pgdorm.runtime._trace import ExplainPlan, Trace, trace_context, wire_flush_from_raw
 from pgdorm.runtime._tx import (
     Connection,
     LocalSettings,
@@ -27,6 +29,7 @@ from pgdorm.runtime._tx import (
     _PipelineContext,
     _TxContext,
     prepare_tx_settings,
+    run_explain_compiled,
 )
 lazy from pgdorm.runtime._trace import PoolStats, TelemetryHook
 
@@ -194,15 +197,13 @@ class ReadPool(_ReadExecutor):
         if not self._read_only_wrap:
             return await _ReadExecutor._run_read_compiled(self, compiled, hydrate_cls=hydrate_cls)
         # Fuses `BEGIN READ ONLY` + query + `COMMIT` into 1 single wire RTT.
-        rust_tx = await self._rust.begin(read_only=True)
-        try:
-            results = await rust_tx.execute_pipeline(
-                [compiled], commit=True, hydrate_classes=[hydrate_cls]
-            )
-        except BaseException:
-            await rust_tx.rollback()
-            raise
-        return results[0][0]
+        rows, _ = await run_ro_pipeline_one(
+            self._rust,
+            compiled,
+            hydrate_cls=hydrate_cls,
+            read_only=True,
+        )
+        return rows
 
     async def _run_read_json(
         self, compiled: RustCompiledQuery, *, single_object: bool, server_mode: bool = False
@@ -232,23 +233,13 @@ class ReadPool(_ReadExecutor):
             return _ReadExecutor._stream_compiled(
                 self, compiled, batch_size=batch_size, hydrate_cls=hydrate_cls, on_open=on_open
             )
-        tx_box: list[RustTx] = []
-
-        async def _open() -> RustRowStream:
-            rust_tx = await self._rust.begin(read_only=True)
-            tx_box.append(rust_tx)
-            stream = await rust_tx.open_stream(
-                compiled, batch_size=batch_size, hydrate_cls=hydrate_cls
-            )
-            if on_open is not None:
-                on_open()
-            return stream
-
-        async def _close() -> None:
-            if tx_box:
-                await tx_box.pop().rollback()
-
-        return RowStream(_open, on_close=_close)
+        return open_ro_tx_stream(
+            self._rust,
+            compiled,
+            batch_size=batch_size,
+            hydrate_cls=hydrate_cls,
+            on_open=on_open,
+        )
 
     def set_telemetry(self, hook: TelemetryHook | None) -> None:
         self._rust.set_telemetry_callback(
@@ -330,19 +321,17 @@ class ReadPool(_ReadExecutor):
             raise ValueError("explain() cannot combine generic_plan=True with analyze=True")
         prepared = prepare_tx_settings(local_settings, role=role)
         compiled = self._compile(stmt)
-        if self._read_only_wrap and not isinstance(stmt, ReadQuery):
-            rust_tx = await self._rust.begin(read_only=True)
-            try:
-                await rust_tx.execute_compiled(compiled)
-            finally:
-                await rust_tx.rollback()
-        if prepared is not None:
+        needs_tx = prepared is not None or (
+            self._read_only_wrap and not isinstance(stmt, ReadQuery)
+        )
+        if needs_tx:
             rust_tx = await self._rust.begin(
                 read_only=self._read_only_wrap,
-                local_settings=list(prepared.pairs),
+                local_settings=None if prepared is None else list(prepared.pairs),
             )
             try:
-                raw_json = await rust_tx.explain_compiled(
+                return await run_explain_compiled(
+                    rust_tx,
                     compiled,
                     disable_seqscan=disable_seqscan,
                     analyze=analyze,
@@ -351,15 +340,14 @@ class ReadPool(_ReadExecutor):
                 )
             finally:
                 await rust_tx.rollback()
-        else:
-            raw_json = await self._rust.explain_compiled(
-                compiled,
-                disable_seqscan=disable_seqscan,
-                analyze=analyze,
-                buffers=buffers,
-                generic_plan=generic_plan,
-            )
-        return ExplainPlan(compiled.sql, raw_json)
+        return await run_explain_compiled(
+            self._rust,
+            compiled,
+            disable_seqscan=disable_seqscan,
+            analyze=analyze,
+            buffers=buffers,
+            generic_plan=generic_plan,
+        )
 
     async def explain(
         self,
@@ -416,13 +404,5 @@ class ReadPool(_ReadExecutor):
             local_settings=prepared,
         )
 
-    @asynccontextmanager
-    async def trace(self) -> AsyncGenerator[Trace]:
-        recorder = RustTraceRecorder(self._rust)
-        tr = Trace(recorder)
-        token = _ACTIVE_TRACES.set((*_ACTIVE_TRACES.get(), recorder))
-        try:
-            yield tr
-        finally:
-            _ACTIVE_TRACES.reset(token)
-            tr._finalize()
+    def trace(self) -> AbstractAsyncContextManager[Trace]:
+        return trace_context(self._rust)

@@ -2,10 +2,10 @@
 
 import hashlib
 import json
-import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
+lazy import xml.etree.ElementTree as ET
 
 from pgdorm.enums import SqlBranchKind
 
@@ -337,13 +337,23 @@ def _build_codequality_findings(
     return findings
 
 
-def _build_unprobeable_codequality_findings(
+def _build_ack_codequality_findings(
     queries: tuple[_QueryProto, ...],
     base_dir: Path,
+    *,
+    expect_unprobeable: bool,
+    tag: str,
+    check_name: str,
+    severity: str,
 ) -> list[dict[str, object]]:
     items: list[tuple[str, int, str, _QueryProto]] = []
     for q in queries:
-        if q.unprobeable_reason is None or q.unprobeable_ack_reason is not None or not q.callsites:
+        if not q.callsites:
+            continue
+        if expect_unprobeable:
+            if q.unprobeable_reason is None or q.unprobeable_ack_reason is not None:
+                continue
+        elif q.unprobeable_reason is not None or q.unprobeable_ack_reason is None:
             continue
         cs = q.callsites[0]
         rel_path = _rel_posix_path(cs.file, base_dir)
@@ -351,54 +361,23 @@ def _build_unprobeable_codequality_findings(
     items.sort(key=lambda item: (item[0], item[1], item[2]))
     findings: list[dict[str, object]] = []
     for rel_path, line_no, shape_hash, q in items:
-        fp = hashlib.sha256(f"{shape_hash}:unprobeable:{rel_path}:{line_no}".encode()).hexdigest()[
-            :32
-        ]
-        findings.append(
-            {
-                "description": (
-                    f"Unacknowledged unprobeable SQL query ({q.unprobeable_reason}): "
-                    "refactor to the coverage-verifiable arm or call "
-                    ".allow_unprobeable(reason=...)"
-                ),
-                "check_name": "pgdorm.sql_coverage.unprobeable",
-                "fingerprint": fp,
-                "severity": "major",
-                "location": {
-                    "path": rel_path,
-                    "lines": {"begin": line_no},
-                },
-            }
+        fp = hashlib.sha256(f"{shape_hash}:{tag}:{rel_path}:{line_no}".encode()).hexdigest()[:32]
+        desc = (
+            f"Unacknowledged unprobeable SQL query ({q.unprobeable_reason}): "
+            "refactor to the coverage-verifiable arm or call "
+            ".allow_unprobeable(reason=...)"
+            if expect_unprobeable
+            else (
+                f"Stale .allow_unprobeable(reason={q.unprobeable_ack_reason!r}) "
+                "acknowledgment: query is now probeable; remove the stale annotation"
+            )
         )
-    return findings
-
-
-def _build_stale_ack_codequality_findings(
-    queries: tuple[_QueryProto, ...],
-    base_dir: Path,
-) -> list[dict[str, object]]:
-    items: list[tuple[str, int, str, _QueryProto]] = []
-    for q in queries:
-        if q.unprobeable_reason is not None or q.unprobeable_ack_reason is None or not q.callsites:
-            continue
-        cs = q.callsites[0]
-        rel_path = _rel_posix_path(cs.file, base_dir)
-        items.append((rel_path, cs.line, q.shape_hash, q))
-    items.sort(key=lambda item: (item[0], item[1], item[2]))
-    findings: list[dict[str, object]] = []
-    for rel_path, line_no, shape_hash, q in items:
-        fp = hashlib.sha256(f"{shape_hash}:stale_ack:{rel_path}:{line_no}".encode()).hexdigest()[
-            :32
-        ]
         findings.append(
             {
-                "description": (
-                    f"Stale .allow_unprobeable(reason={q.unprobeable_ack_reason!r}) "
-                    "acknowledgment: query is now probeable; remove the stale annotation"
-                ),
-                "check_name": "pgdorm.sql_coverage.stale_unprobeable_ack",
+                "description": desc,
+                "check_name": check_name,
                 "fingerprint": fp,
-                "severity": "minor",
+                "severity": severity,
                 "location": {
                     "path": rel_path,
                     "lines": {"begin": line_no},
@@ -518,8 +497,26 @@ def render_codequality(report: _ReportProto, *, base_dir: Path, indent: int = 2)
     findings: list[dict[str, object]] = []
     for rel_path, entries in by_file.items():
         findings.extend(_build_codequality_findings(rel_path, entries))
-    findings.extend(_build_unprobeable_codequality_findings(report.queries, base_dir))
-    findings.extend(_build_stale_ack_codequality_findings(report.queries, base_dir))
+    findings.extend(
+        _build_ack_codequality_findings(
+            report.queries,
+            base_dir,
+            expect_unprobeable=True,
+            tag="unprobeable",
+            check_name="pgdorm.sql_coverage.unprobeable",
+            severity="major",
+        )
+    )
+    findings.extend(
+        _build_ack_codequality_findings(
+            report.queries,
+            base_dir,
+            expect_unprobeable=False,
+            tag="stale_ack",
+            check_name="pgdorm.sql_coverage.stale_unprobeable_ack",
+            severity="minor",
+        )
+    )
     return json.dumps(findings, indent=indent)
 
 

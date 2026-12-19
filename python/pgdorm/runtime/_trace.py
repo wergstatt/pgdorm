@@ -1,12 +1,19 @@
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import AsyncGenerator, Iterable, Mapping
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from itertools import groupby
 from typing import Protocol, runtime_checkable
 
-from pgdorm._pgdorm import RustExecutedStmt, RustPoolStats, RustTraceRecorder, RustWireFlush
+from pgdorm._pgdorm import (
+    RustExecutedStmt,
+    RustPool,
+    RustPoolStats,
+    RustTraceRecorder,
+    RustWireFlush,
+)
 from pgdorm.model import JsonValue, Table
 
 _ACTIVE_TRACES: ContextVar[tuple[RustTraceRecorder, ...]] = ContextVar(
@@ -363,6 +370,18 @@ class PoolStats:
             errors_total=raw.errors_total,
             acquire_wait_us_total=raw.acquire_wait_us_total,
         )
+
+
+@asynccontextmanager
+async def trace_context(rust_pool: RustPool) -> AsyncGenerator[Trace]:
+    recorder = RustTraceRecorder(rust_pool)
+    tr = Trace(recorder)
+    token = _ACTIVE_TRACES.set((*_ACTIVE_TRACES.get(), recorder))
+    try:
+        yield tr
+    finally:
+        _ACTIVE_TRACES.reset(token)
+        tr._finalize()
 
 
 @runtime_checkable

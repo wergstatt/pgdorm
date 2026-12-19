@@ -5,7 +5,7 @@ from datetime import timedelta
 from types import TracebackType
 from typing import Literal, Protocol, overload
 
-from pgdorm._pgdorm import RustExpr, RustPool, RustSession, RustTx
+from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPool, RustSession, RustTx
 from pgdorm.enums import IsolationLevel, PoolMode, TableLockMode, _require_opt_enum
 from pgdorm.model import ColBase, Expr, Role, SettingBase, SettingValue, Table, lit
 from pgdorm.query import (
@@ -72,6 +72,31 @@ class _NormalizedSettings:
 
     def items(self) -> tuple[tuple[str, str], ...]:
         return self.pairs
+
+
+def extract_active_role(pairs: Sequence[tuple[str, str]] | None) -> str | None:
+    if not pairs:
+        return None
+    return next((val for key, val in pairs if key.strip().lower() == "role"), None)
+
+
+async def run_explain_compiled(
+    rust: RustPool | RustTx,
+    compiled: RustCompiledQuery,
+    *,
+    disable_seqscan: bool = True,
+    analyze: bool = False,
+    buffers: bool = False,
+    generic_plan: bool = False,
+) -> ExplainPlan:
+    raw_json = await rust.explain_compiled(
+        compiled,
+        disable_seqscan=disable_seqscan,
+        analyze=analyze,
+        buffers=buffers,
+        generic_plan=generic_plan,
+    )
+    return ExplainPlan(compiled.sql, raw_json)
 
 
 def validate_role(role: object) -> Role:
@@ -183,14 +208,14 @@ class ReadTransaction(_ReadExecutor):
         if generic_plan and analyze:
             raise ValueError("explain() cannot combine generic_plan=True with analyze=True")
         compiled = self._compile(stmt)
-        raw_json = await self._rust.explain_compiled(
+        return await run_explain_compiled(
+            self._rust,
             compiled,
             disable_seqscan=disable_seqscan,
             analyze=analyze,
             buffers=buffers,
             generic_plan=generic_plan,
         )
-        return ExplainPlan(compiled.sql, raw_json)
 
     async def explain(
         self,
@@ -484,14 +509,7 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
         )
         self._rust_tx = rust_tx
         tx_cls: type[ReadTransaction] = ReadTransaction if self._read_only else Transaction
-        active_role = (
-            next(
-                (val for key, val in self._local_settings if key.strip().lower() == "role"),
-                None,
-            )
-            if self._local_settings
-            else None
-        )
+        active_role = extract_active_role(self._local_settings)
         tx = tx_cls(
             rust_tx,
             search_path=self._search_path,

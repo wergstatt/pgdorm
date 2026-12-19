@@ -268,21 +268,30 @@ def record_dml_schema_outcome(
         )
 
 
+def cols_for_tables(
+    tables: Sequence[type[Table]],
+    extractor: Callable[[type[Table]], tuple[str, ...]],
+) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Map unqualified and schema-qualified table names to extracted column tuples."""
+    out: dict[str, tuple[str, ...]] = {}
+    for tbl in tables:
+        cols = extractor(tbl)
+        out.setdefault(tbl.__pg_table__, cols)
+        if tbl.__pg_schema__ is not None:
+            out.setdefault(f"{tbl.__pg_schema__}.{tbl.__pg_table__}", cols)
+    return tuple(out.items())
+
+
 def _table_coverage_schema(
     tbl: type[Table],
 ) -> tuple[
     tuple[tuple[str, tuple[str, ...]], ...],
     tuple[tuple[str, tuple[str, ...]], ...],
 ]:
-    nn = table_not_null_cols(tbl)
-    rc = table_range_cols(tbl)
-    not_null: list[tuple[str, tuple[str, ...]]] = [(tbl.__pg_table__, nn)]
-    ranges: list[tuple[str, tuple[str, ...]]] = [(tbl.__pg_table__, rc)]
-    if tbl.__pg_schema__ is not None:
-        qual = f"{tbl.__pg_schema__}.{tbl.__pg_table__}"
-        not_null.append((qual, nn))
-        ranges.append((qual, rc))
-    return tuple(not_null), tuple(ranges)
+    return (
+        cols_for_tables((tbl,), table_not_null_cols),
+        cols_for_tables((tbl,), table_range_cols),
+    )
 
 
 def _gen_probe_stmt(tbl: type[Table], col_name: str, expr: RustExpr) -> Select[object]:

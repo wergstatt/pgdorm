@@ -1,34 +1,9 @@
 """Partition attach/detach helpers with `pg_inherits.inhdetachpending` FINALIZE auto-resume."""
 
-from pgdorm.model import Col, Table, col
+from pgdorm.model import Table
 from pgdorm.query import compile_detach_partition, func, select
+from pgdorm.runtime._pg_catalog import PgClass, PgInherits, PgNamespace
 from pgdorm.runtime._read_pool import ReadPool
-
-
-class _PgNamespace(Table, schema="pg_catalog", read_only=True):
-    oid: Col[int] = col()
-    nspname: Col[str] = col()
-
-
-_PgNamespace.__pg_table__ = "pg_namespace"
-
-
-class _PgClass(Table, schema="pg_catalog", read_only=True):
-    oid: Col[int] = col()
-    relname: Col[str] = col()
-    relnamespace: Col[int] = col()
-
-
-_PgClass.__pg_table__ = "pg_class"
-
-
-class _PgInherits(Table, schema="pg_catalog", read_only=True):
-    inhrelid: Col[int] = col()
-    inhparent: Col[int] = col()
-    inhdetachpending: Col[bool] = col()
-
-
-_PgInherits.__pg_table__ = "pg_inherits"
 
 
 def _resolve_part_schema_name(
@@ -52,10 +27,10 @@ async def is_detach_pending(
     """Return True when `pg_inherits.inhdetachpending` is set from an interrupted detach."""
     parent_schema = parent.__pg_schema__ or search_path
     part_schema, part_name = _resolve_part_schema_name(partition, parent_schema)
-    p_cls = _PgClass.alias("p")
-    p_ns = _PgNamespace.alias("pn")
-    c_cls = _PgClass.alias("c")
-    c_ns = _PgNamespace.alias("cn")
+    p_cls = PgClass.alias("p")
+    p_ns = PgNamespace.alias("pn")
+    c_cls = PgClass.alias("c")
+    c_ns = PgNamespace.alias("cn")
     parent_ns_cond = (
         p_ns.nspname == parent_schema
         if parent_schema
@@ -67,12 +42,12 @@ async def is_detach_pending(
         else c_ns.nspname == func("current_schema", returns=str)
     )
     stmt = (
-        select(_PgInherits)
-        .join(p_cls, on=_PgInherits.inhparent == p_cls.oid)
+        select(PgInherits)
+        .join(p_cls, on=PgInherits.inhparent == p_cls.oid)
         .join(p_ns, on=p_cls.relnamespace == p_ns.oid)
-        .join(c_cls, on=_PgInherits.inhrelid == c_cls.oid)
+        .join(c_cls, on=PgInherits.inhrelid == c_cls.oid)
         .join(c_ns, on=c_cls.relnamespace == c_ns.oid)
-        .columns(_PgInherits.inhdetachpending)
+        .columns(PgInherits.inhdetachpending)
         .where(
             parent_ns_cond
             & part_ns_cond

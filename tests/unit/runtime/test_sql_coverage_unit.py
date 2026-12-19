@@ -760,11 +760,12 @@ def test_sql_cov_internal_edge_branches() -> None:
     import importlib
 
     sql_cov_mod = importlib.import_module("pgdorm.runtime._sql_cov")
-    # _not_null_for_tables and _range_cols_for_tables with schema-qualified and schema-less tables
-    nn_map = dict(sql_cov_mod._not_null_for_tables((Region, StageGuestFeed)))
+    sch_mod = importlib.import_module("pgdorm.runtime._sql_cov_schema")
+    # cols_for_tables with schema-qualified and schema-less tables
+    nn_map = dict(sch_mod.cols_for_tables((Region, StageGuestFeed), pg.query.table_not_null_cols))
     assert "region" in nn_map
     assert "stage_guest_feed" in nn_map
-    rng_map = dict(sql_cov_mod._range_cols_for_tables((Booking, StageGuestFeed)))
+    rng_map = dict(sch_mod.cols_for_tables((Booking, StageGuestFeed), pg.query.table_range_cols))
     assert rng_map["booking"] == ("stay",)
     assert rng_map["desk.booking"] == ("stay",)
     assert rng_map["stage_guest_feed"] == ()
