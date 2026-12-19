@@ -54,7 +54,7 @@ def _effective_ignore_tables(
 
 
 def _effective_schemas(app: MigrationApp, common: CommonOptions) -> tuple[str, ...]:
-    if len(common.schemas) > 1:  # pragma: no cover - explicit multi-schema CLI override
+    if common.schemas:
         return common.schemas
     return tuple(app.schemas)
 

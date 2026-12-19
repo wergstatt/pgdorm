@@ -355,11 +355,9 @@ class DropConstraint(_TableOp):
         _require_enum(self.constraint_kind, ConstraintKind, param="constraint_kind")
 
     def _is_pk_name(self, pk_name: str | None) -> bool:
-        return (
-            self.constraint_kind is ConstraintKind.PK
-            or pk_name == self.name
-            or self.name.endswith("_pkey")
-        )
+        if self.constraint_kind is not ConstraintKind.UNKNOWN:
+            return self.constraint_kind is ConstraintKind.PK
+        return pk_name == self.name or self.name.endswith("_pkey")
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         tname = self._table_str()
@@ -414,7 +412,7 @@ class DropConstraint(_TableOp):
             self._step(
                 ddl,
                 f"Drop constraint {self.name} on {bare}",
-                hazard=HazardLevel.LOCK_SENSITIVE,
+                hazard=HazardLevel.BREAKING,
                 retry=True,
             ),
         )

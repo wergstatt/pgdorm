@@ -134,3 +134,127 @@ def test_order_ops_pk_swap_rename_and_dependencies() -> None:
         schema="app",
     )
     assert len(adhoc) == 3
+
+
+def test_order_ops_breaks_mutual_create_table_fk_cycles() -> None:
+    alpha = pgm.TableSnapshot(
+        name="alpha",
+        columns=(
+            pgm.ColumnSnapshot(name="alpha_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="beta_id", pg_type="bigint", nullable=True),
+        ),
+        primary_key_name="pk_alpha_custom",
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="fk_alpha_beta",
+                columns=("beta_id",),
+                ref_table="beta",
+                ref_columns=("beta_id",),
+            ),
+            pgm.FkSnapshot(
+                name="fk_alpha_self",
+                columns=("alpha_id",),
+                ref_table="alpha",
+                ref_columns=("alpha_id",),
+            ),
+        ),
+    )
+    beta = pgm.TableSnapshot(
+        name="beta",
+        columns=(
+            pgm.ColumnSnapshot(name="beta_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="alpha_id", pg_type="bigint", nullable=True),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="fk_beta_alpha",
+                columns=("alpha_id",),
+                ref_table="alpha",
+                ref_columns=("alpha_id",),
+            ),
+        ),
+    )
+    gamma = pgm.TableSnapshot(
+        name="gamma",
+        columns=(pgm.ColumnSnapshot(name="gamma_id", pg_type="bigint", primary_key=True),),
+    )
+    ordered = pgm.order_ops_by_dependencies(
+        (
+            pgm.CreateTable(table=alpha, defer_fks=("fk_alpha_self",)),
+            pgm.CreateTable(table=beta),
+            pgm.CreateTable(table=gamma),
+        ),
+        schema="app",
+    )
+    assert [op.op_kind for op in ordered] == [
+        "create_table",
+        "create_table",
+        "create_table",
+        "add_foreign_key",
+    ]
+    alpha_op = next(
+        op for op in ordered if isinstance(op, pgm.CreateTable) and op.table.name == "alpha"
+    )
+    assert alpha_op.defer_fks == ("fk_alpha_beta", "fk_alpha_self")
+    trailing_fk = ordered[-1]
+    assert isinstance(trailing_fk, pgm.AddForeignKey)
+    assert trailing_fk.fk.name == "fk_alpha_beta"
+
+    plan = pgm.compile_plan(ordered, schema="app")
+    alpha_sql = next(
+        s.sql for s in plan.steps if s.sql and "CREATE TABLE IF NOT EXISTS app.alpha" in s.sql
+    )
+    assert "CONSTRAINT pk_alpha_custom PRIMARY KEY (alpha_id)" in alpha_sql
+    assert "fk_alpha_beta" not in alpha_sql
+    assert any(s.sql and "fk_alpha_beta" in s.sql for s in plan.steps)
+
+
+def test_index_order_asc_normalization_and_drop_constraint_contracts() -> None:
+    idx_asc = pgm.IndexSnapshot(
+        name="ix_item_label",
+        columns=("label", "created_at"),
+        column_orders=("ASC", "desc"),
+    )
+    idx_default = pgm.IndexSnapshot(
+        name="ix_item_label",
+        columns=("label", "created_at"),
+        column_orders=("", "DESC"),
+    )
+    plan = pgm.compile_plan((pgm.CreateIndex(table="item", index=idx_asc),), schema="app")
+    assert plan.steps[0].sql == (
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_item_label\n"
+        "  ON app.item (label, created_at DESC)"
+    )
+    cur = pgm.SchemaSnapshot(
+        schema="app",
+        tables={
+            "item": pgm.TableSnapshot(
+                name="item",
+                columns=(
+                    pgm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True),
+                    pgm.ColumnSnapshot(name="label", pg_type="text"),
+                    pgm.ColumnSnapshot(name="created_at", pg_type="timestamp with time zone"),
+                ),
+                indexes=(idx_default,),
+            )
+        },
+    )
+    des = pgm.SchemaSnapshot(
+        schema="app",
+        tables={
+            "item": pgm.TableSnapshot(
+                name="item",
+                columns=cur.tables["item"].columns,
+                indexes=(idx_asc,),
+            )
+        },
+    )
+    assert pgm.diff_snapshots(cur, des) == ()
+
+    drop_check_named_pkey = pgm.DropConstraint(
+        table="item", name="item_weird_pkey", constraint_kind=pgm.enums.ConstraintKind.CHECK
+    )
+    assert drop_check_named_pkey.requires("app", known_cols_by_table={}) == frozenset()
+    drop_plan = pgm.compile_plan((drop_check_named_pkey,), schema="app")
+    assert drop_plan.hazards[0].level is pgm.HazardLevel.BREAKING
+    assert drop_plan.steps[0].hazard_level is pgm.HazardLevel.BREAKING
