@@ -844,6 +844,9 @@ all = [
 cli = [
     { name = "cyclopts" },
 ]
+codegraph = [
+    { name = "cyclopts" },
+]
 pydantic = [
     { name = "pydantic" },
 ]
@@ -890,12 +893,13 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "cyclopts", marker = "extra == 'cli'", specifier = ">=5.0" },
-    { name = "pgdorm", extras = ["cli", "pydantic"], marker = "extra == 'all'" },
+    { name = "cyclopts", marker = "extra == 'codegraph'", specifier = ">=5.0" },
+    { name = "pgdorm", extras = ["cli", "codegraph", "pydantic"], marker = "extra == 'all'" },
     { name = "pydantic", marker = "extra == 'pydantic'", specifier = ">=2.10" },
     { name = "syrupy", marker = "extra == 'testing'", specifier = ">=4.8" },
     { name = "testcontainers", extras = ["postgres"], marker = "extra == 'testing'", specifier = ">=4.9" },
 ]
-provides-extras = ["all", "cli", "pydantic", "testing"]
+provides-extras = ["all", "cli", "codegraph", "pydantic", "testing"]
 
 [package.metadata.requires-dev]
 bench = [
