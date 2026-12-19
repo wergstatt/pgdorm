@@ -16,6 +16,7 @@ import pgdorm as pg
 from pgdorm.enums import ExtractField, IndexMethod
 from pgdorm.model import (
     CustomType,
+    ExprBase,
     Int4,
     RegConfig,
     int4,
@@ -828,7 +829,7 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
     sub_ts = pg.subquery(pg.select(DoorEvent).columns(DoorEvent.scanned_at).limit(1))
 
     big_fields = {f"k{i}": sub_str if i == 0 else i for i in range(52)}
-    wrapped: tuple[pg.ExprBase, ...] = (
+    wrapped: tuple[ExprBase, ...] = (
         sub_int % 3,
         sub_str.concat("-x"),
         sub_str.like("a%"),
