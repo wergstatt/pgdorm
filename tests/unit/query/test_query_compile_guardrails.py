@@ -1,0 +1,446 @@
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+
+import pgdorm as pg
+from tests.test_support.dorm import (
+    Booking,
+    CardPayment,
+    DoorEvent,
+    Dormitory,
+    Guest,
+    GuestReviewArchive,
+    Region,
+    Room,
+    RoomAssignment,
+    SecurityShift,
+    Task,
+)
+from tests.test_support.external_fk_fixtures import (
+    AuthUser,
+    ExternalOrder,
+    ExternalOrderMirror,
+    LegacyCustomer,
+)
+from tests.unit.query.test_query_compile import _CTE_REGION, _REG_ALIAS
+
+_CAST_EXPR = Region.name.cast("text")
+_BAD_DELETE: Any = pg.delete(Region).where(Region.region_id == 1)
+_WRONG_PATCH: Any = pg.Patch(Dormitory, name="x")
+_BAD_CTE_AS_TBL: Any = _CTE_REGION
+_BAD_TBL_AS_CTE: Any = Region
+
+
+@pytest.mark.parametrize(
+    ("action", "exc_cls", "match"),
+    [
+        pytest.param(lambda: _CAST_EXPR == None, TypeError, "is_null", id="eq-none"),  # noqa: E711 — tests TypeError guardrail on == None
+        pytest.param(lambda: _CAST_EXPR != None, TypeError, "is_not_null", id="ne-none"),  # noqa: E711 — tests TypeError guardrail on != None
+        pytest.param(
+            lambda: _CAST_EXPR.filter(Region.name == "a"),
+            TypeError,
+            "aggregate",
+            id="filter-non-agg",
+        ),
+        pytest.param(_CAST_EXPR.over, TypeError, "window", id="over-non-win"),
+        pytest.param(
+            lambda: _CAST_EXPR.asc(nulls_first=True, nulls_last=True),
+            ValueError,
+            "nulls_first",
+            id="asc-nulls-conflict",
+        ),
+        pytest.param(
+            lambda: _CAST_EXPR.desc(nulls_first=True, nulls_last=True),
+            ValueError,
+            "nulls_first",
+            id="desc-nulls-conflict",
+        ),
+        pytest.param(
+            lambda: pg.tuple_(Region.region_id, Region.name) == (1,),
+            ValueError,
+            "arity mismatch",
+            id="tuple-arity",
+        ),
+        pytest.param(
+            lambda: pg.cte("c", _BAD_DELETE),
+            pg.QueryBuildError,
+            "returning",
+            id="write-cte-missing-returning",
+        ),
+        pytest.param(
+            lambda: pg.select(Region).for_update(nowait=True, skip_locked=True),
+            ValueError,
+            "nowait=True and skip_locked=True",
+            id="lock-nowait-skip-locked",
+        ),
+        pytest.param(
+            lambda: pg.select(Region).allow_seq_scan(reason=""),
+            ValueError,
+            "non-empty reason",
+            id="empty-seq-scan-reason",
+        ),
+        pytest.param(
+            lambda: pg.delete(Region).allow_full_table(reason=""),
+            ValueError,
+            "non-empty reason",
+            id="empty-delete-reason",
+        ),
+        pytest.param(
+            lambda: pg.update(Region).allow_full_table(reason=""),
+            ValueError,
+            "non-empty reason",
+            id="empty-update-reason",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.insert(Region)),
+            ValueError,
+            r"no \.values",
+            id="insert-no-values",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.insert_many(Region, [])),
+            ValueError,
+            "at least 1 row",
+            id="insert-many-empty",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.update(Region).where(Region.region_id == 1)),
+            ValueError,
+            r"at least one \.set",
+            id="update-no-set",
+        ),
+        pytest.param(
+            lambda: pg.update(Region).patch(_WRONG_PATCH),
+            TypeError,
+            "Cannot apply Patch",
+            id="update-wrong-patch",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.merge(Region)),
+            ValueError,
+            r"requires \.using",
+            id="merge-no-using",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.merge(Region).using(Dormitory)),
+            ValueError,
+            r"requires \.on",
+            id="merge-no-on",
+        ),
+    ],
+)
+def test_expr_and_statement_guardrails(
+    action: Callable[[], Any], exc_cls: type[Exception], match: str
+) -> None:
+    with pytest.raises(exc_cls, match=match):
+        action()
+
+
+@pytest.mark.parametrize(
+    ("action", "exc_cls", "match"),
+    [
+        pytest.param(
+            lambda: pg.select(Dormitory).join(Region, via=(Dormitory.region_id, Region.region_id)),
+            pg.JoinLintError,
+            "single table",
+            id="via-multi-table",
+        ),
+        pytest.param(
+            lambda: pg.select(Dormitory).join(Region, via=()),
+            TypeError,
+            "Col or non-empty tuple",
+            id="via-empty-tuple",
+        ),
+        pytest.param(
+            lambda: pg.select(Dormitory).join(Region, via=Dormitory.name),
+            pg.JoinLintError,
+            "No foreign key matching",
+            id="via-non-fk-col",
+        ),
+        pytest.param(
+            lambda: pg.select(Dormitory).join(_REG_ALIAS, via=Dormitory.name),
+            pg.JoinLintError,
+            "No foreign key matching",
+            id="aliased-non-fk-rejected",
+        ),
+        pytest.param(
+            lambda: pg.select(Dormitory).join(
+                _REG_ALIAS, via=Dormitory.region_id, require_using=True
+            ),
+            pg.JoinLintError,
+            "cannot use USING",
+            id="aliased-require-using",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.select(Guest).join(GuestReviewArchive)),
+            pg.JoinLintError,
+            "unindexed FK",
+            id="unindexed-fk-lint",
+        ),
+        pytest.param(
+            lambda: pg.select(Room).join(Dormitory).join(DoorEvent),
+            pg.JoinLintError,
+            r"ambiguous join.*door_event\(room_id\) -> room\(room_id\)",
+            id="ambiguous-reverse-fk",
+        ),
+        pytest.param(
+            lambda: pg.select(Region).join(SecurityShift),
+            pg.JoinLintError,
+            "No foreign key relationship",
+            id="unrelated-tables",
+        ),
+        pytest.param(
+            lambda: pg.select(Region).join(_BAD_CTE_AS_TBL),
+            TypeError,
+            "join_cte",
+            id="join-rejects-cte",
+        ),
+        pytest.param(
+            lambda: pg.select(Region).join_cte(_BAD_TBL_AS_CTE, Region.region_id, Region.region_id),
+            TypeError,
+            "Cte or CteRef",
+            id="join-cte-rejects-table",
+        ),
+        pytest.param(
+            lambda: pg.select(Region).join_cte(
+                _CTE_REGION, pg.lit(1), _CTE_REGION[Region.region_id]
+            ),
+            TypeError,
+            "Unsupported left join column",
+            id="join-cte-bad-left",
+        ),
+        pytest.param(
+            lambda: pg.select(Region).join_cte(_CTE_REGION, Region.region_id, pg.lit(1)),
+            TypeError,
+            "Unsupported right join column",
+            id="join-cte-bad-right",
+        ),
+        pytest.param(
+            lambda: pg.select(_CTE_REGION).join(Region),
+            TypeError,
+            "Cannot join a Table",
+            id="select-cte-join-table",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.with_(_CTE_REGION, query=pg.select(_CTE_REGION))),
+            pg.QueryBuildError,
+            r"requires \.columns\(",
+            id="select-cte-requires-columns",
+        ),
+        pytest.param(
+            lambda: pg.select(Dormitory).join(Region, via=Region.region_id),
+            pg.JoinLintError,
+            r"expects the child FK column.*try omitting via= or passing via=dormitory\.region_id",
+            id="via-parent-pk-hint",
+        ),
+    ],
+)
+def test_join_and_cte_guardrails(
+    action: Callable[[], Any], exc_cls: type[Exception], match: str
+) -> None:
+    with pytest.raises(exc_cls, match=match):
+        action()
+
+
+def test_func_name_cannot_smuggle_raw_sql() -> None:
+    for bad in ("now() --", "a.b.c", "1bad", "", "pg_sleep(1); SELECT 1", "a."):
+        with pytest.raises(ValueError, match="Invalid SQL function name"):
+            pg.func(bad)
+
+
+def test_fk_index_lint_checks_pk_unique_partial_and_column_unique(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pgdorm.model import ResolvedForeignKey
+
+    # 1. Single-column unindexed FK on a table with a PK, Unique, and partial Index must fail lint:
+    fk_unindexed_1col = ResolvedForeignKey(
+        name="fk_room_number_guest",
+        columns=("number",),
+        ref_schema=Guest.__pg_schema__,
+        ref_table=Guest.__pg_table__,
+        ref_columns=("guest_id",),
+        auto_index=False,
+    )
+    monkeypatch.setattr(Room, "__pg_resolved_fks__", (fk_unindexed_1col,))
+    with pytest.raises(pg.JoinLintError, match="unindexed FK"):
+        pg.compile(pg.select(Guest).join(Room))
+
+    # 2. Exact-length Unique(dormitory_id, number) satisfies auto_index=False composite FK:
+    fk_exact_unique = ResolvedForeignKey(
+        name="fk_room_uq_guest",
+        columns=("dormitory_id", "number"),
+        ref_schema=Guest.__pg_schema__,
+        ref_table=Guest.__pg_table__,
+        ref_columns=("guest_id", "email"),
+        auto_index=False,
+    )
+    monkeypatch.setattr(Room, "__pg_resolved_fks__", (fk_exact_unique,))
+    assert "JOIN ops.room" in pg.compile(pg.select(Guest).join(Room)).sql
+
+    # 3. Partial index (where_sql is not None) must NOT satisfy an unindexed FK:
+    fk_partial_only = ResolvedForeignKey(
+        name="fk_room_partial_guest",
+        columns=("dormitory_id", "room_category_type_id"),
+        ref_schema=Guest.__pg_schema__,
+        ref_table=Guest.__pg_table__,
+        ref_columns=("guest_id", "species_type_id"),
+        auto_index=False,
+    )
+    monkeypatch.setattr(Room, "__pg_resolved_fks__", (fk_partial_only,))
+    with pytest.raises(pg.JoinLintError, match="unindexed FK"):
+        pg.compile(pg.select(Guest).join(Room))
+
+    # 4. Composite FK starting with a 1-col unique=True column (Guest.email) is NOT fully indexed:
+    fk_comp_with_unique_lead = ResolvedForeignKey(
+        name="fk_guest_email_first_region",
+        columns=("email", "first_name"),
+        ref_schema=Region.__pg_schema__,
+        ref_table=Region.__pg_table__,
+        ref_columns=("code", "name"),
+        auto_index=False,
+    )
+    monkeypatch.setattr(Guest, "__pg_resolved_fks__", (fk_comp_with_unique_lead,))
+    with pytest.raises(pg.JoinLintError, match="unindexed FK"):
+        pg.compile(pg.select(Region).join(Guest))
+
+
+def test_multi_hop_using_collision_falls_back_to_on() -> None:
+    # Room -> RoomAssignment via USING (room_id) coalesces room_id, so Task may also use USING.
+    q_coalesced = pg.select(Room).join(RoomAssignment).join(Task)
+    sql_coalesced = pg.compile(q_coalesced).sql
+    assert "JOIN desk.room_assignment USING (room_id)" in sql_coalesced
+    assert "JOIN ops.task USING (room_id)" in sql_coalesced
+
+    # When Room -> RoomAssignment uses ON (not USING), room_id exists on both tables without
+    # coalescing, so joining Task via USING would trigger PG 42702 and must fall back to ON.
+    q_on = (
+        pg.select(Room).join(RoomAssignment, on=Room.room_id == RoomAssignment.room_id).join(Task)
+    )
+    sql_on = pg.compile(q_on).sql
+    assert "JOIN ops.task ON room.room_id = task.room_id" in sql_on
+
+    with pytest.raises(pg.JoinLintError, match=r"JoinLint\(require_using=True\)"):
+        (
+            pg.select(Room)
+            .join(RoomAssignment, on=Room.room_id == RoomAssignment.room_id)
+            .join(Task, require_using=True)
+        )
+
+
+def test_multi_arg_select_raises_guided_query_build_error() -> None:
+    multi_select: Any = pg.select
+    with pytest.raises(
+        pg.QueryBuildError,
+        match=r"pg\.select\(Guest\)\.columns\(Guest\.email, Guest\.first_name\)",
+    ):
+        multi_select(Guest.email, Guest.first_name)
+
+    with pytest.raises(pg.QueryBuildError, match=r"pg\.select_expr"):
+        multi_select(Guest.email, pg.func("upper", Guest.first_name))
+
+    with pytest.raises(pg.QueryBuildError, match=r"pg\.select_expr"):
+        multi_select(Guest, Booking)
+
+
+def test_query_guardrails_sti_merge_and_subquery_ctes() -> None:
+    # Merge with STI variant source filters the source relation cleanly.
+    merge_sti = pg.compile(
+        pg.merge(Booking)
+        .using(CardPayment)
+        .on((Booking.booking_id, CardPayment.booking_id))
+        .when_matched_update(Booking.reference_code.to(pg.lit("X")))
+    )
+    assert "USING (\nSELECT" in merge_sti.sql
+    assert "payment_method_type_id" in merge_sti.sql
+
+    # Explicit on= with require_using=True raises JoinLintError.
+    with pytest.raises(pg.JoinLintError, match=r"require_using=True"):
+        pg.select(Room).join(
+            Dormitory, on=Room.dormitory_id == Dormitory.dormitory_id, require_using=True
+        )
+
+    # Unbound read CTE inside EXISTS subquery is hoisted automatically.
+    vip = pg.cte("vip", pg.select(Guest).columns(Guest.guest_id).where(Guest.peanut_points > 10))
+    ex_sql = pg.compile(
+        pg.select(Booking).where(
+            pg.exists(
+                pg.select(vip)
+                .columns(vip[Guest.guest_id])
+                .where(vip[Guest.guest_id] == Booking.primary_guest_id)
+            )
+        )
+    ).sql
+    assert ex_sql.startswith("WITH vip AS")
+    assert "EXISTS" in ex_sql
+
+
+def test_query_dx_hints_for_compile_attr_and_insert_bulk_rows() -> None:
+    stmt: Any = pg.select(Guest)
+    with pytest.raises(AttributeError, match=r"Did you mean 'pg\.compile\(stmt\)'\?"):
+        _ = stmt.compile
+
+    upd_stmt: Any = pg.update(Guest).set(first_name="A").where(Guest.guest_id == 1)
+    with pytest.raises(AttributeError, match=r"Did you mean 'pg\.compile\(stmt\)'\?"):
+        _ = upd_stmt.compile
+
+    with pytest.raises(AttributeError, match="has no attribute 'no_such_method'"):
+        _ = stmt.no_such_method
+
+    g = Guest(first_name="Kofi", last_name="Mensah", email="k@dorm.io")
+    ins_vals: Any = pg.insert(Guest).values
+    with pytest.raises(
+        TypeError,
+        match=r"use pg\.insert_many\(Guest, rows\) for bulk inserts",
+    ):
+        ins_vals([g])
+    with pytest.raises(
+        TypeError,
+        match=r"use pg\.insert_many\(Guest, rows\) for bulk inserts",
+    ):
+        ins_vals((g,))
+
+
+def test_logical_fk_auto_joins_include_and_join_lint() -> None:
+    # Child -> read_only target auto-resolves ON child.auth_user_id = auth_user.id
+    q_c2p = pg.compile(pg.select(ExternalOrderMirror).join(AuthUser))
+    assert "JOIN auth.auth_user ON external_order_mirror.auth_user_id = auth_user.id" in q_c2p.sql
+
+    # Read_only target -> child auto-resolves ON auth_user.id = external_order_mirror.auth_user_id
+    q_p2c = pg.compile(pg.select(AuthUser).join(ExternalOrderMirror))
+    assert (
+        "JOIN ext.external_order_mirror ON auth_user.id = external_order_mirror.auth_user_id"
+        in q_p2c.sql
+    )
+
+    # Read_only target.include(child) auto-resolves 1-RTT LATERAL jsonb_agg
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _AuthUserWithMirrors:
+        id: int
+        code: str
+        external_order_mirror: list[ExternalOrderMirror]
+
+    q_inc = pg.compile(pg.select(AuthUser).include(ExternalOrderMirror).into(_AuthUserWithMirrors))
+    assert "CROSS JOIN LATERAL" in q_inc.sql
+    assert "external_order_mirror.auth_user_id = auth_user.id" in q_inc.sql
+
+    # Symmetric logical FK name uses USING
+    q_using = pg.compile(pg.select(ExternalOrder).join(LegacyCustomer))
+    assert "JOIN legacy.legacy_customer USING (legacy_customer_id)" in q_using.sql
+
+    # Multiple logical FKs require via= disambiguation
+    with pytest.raises(pg.JoinLintError, match="ambiguous join"):
+        pg.select(ExternalOrder).join(AuthUser)
+    q_via = pg.compile(pg.select(ExternalOrder).join(AuthUser, via=ExternalOrder.auth_user_id))
+    assert "ON external_order.auth_user_id = auth_user.id" in q_via.sql
+
+    # Unindexed logical_fk (auto_index=False) trips JoinLintError unless allow_seq_scan is set
+    unindexed = pg.select(AuthUser).join(ExternalOrder, via=ExternalOrder.approver_auth_user_code)
+    with pytest.raises(pg.JoinLintError, match="unindexed FK"):
+        pg.compile(unindexed)
+    assert (
+        "ON auth_user.code = external_order.approver_auth_user_code"
+        in pg.compile(unindexed.allow_seq_scan(reason="audit scan")).sql
+    )

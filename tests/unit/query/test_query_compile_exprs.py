@@ -1,0 +1,351 @@
+import subprocess
+import sys
+from decimal import Decimal
+from typing import Any
+
+import pytest
+
+import pgdorm as pg
+from pgdorm import typing as pgt
+from tests.test_support.dorm import (
+    Dormitory,
+    Guest,
+    GuestReview,
+    Region,
+    Room,
+    RoomCategoryType,
+)
+from tests.unit.query.test_query_compile import JoinCovSample
+
+_SHAPE_HASH_SNIPPET = """
+import pgdorm as pg
+
+class T(pg.Table, schema="public"):
+    t_id: pg.Col[int] = pg.pk()
+
+print(pg.compile(pg.select(T).where(T.t_id == 1)).shape_hash)
+"""
+
+
+def test_typed_window_frame_and_operator_precedence() -> None:
+    q = pg.select(Region).columns(
+        pg.sum(Region.region_id)
+        .over(
+            order_by=[Region.region_id.asc()],
+            frame=pg.rows_between(
+                (2, pg.enums.FrameOffsetDir.PRECEDING), (1, pg.enums.FrameOffsetDir.FOLLOWING)
+            ),
+        )
+        .alias("s1"),
+        pg.sum(Region.region_id)
+        .over(
+            order_by=[Region.region_id.asc()],
+            frame=pg.range_between(pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING),
+        )
+        .alias("s2"),
+        pg.sum(Region.region_id)
+        .over(
+            order_by=[Region.region_id.asc()],
+            frame=pg.groups_between(
+                pg.enums.FrameBoundKind.CURRENT_ROW, pg.enums.FrameBoundKind.UNBOUNDED_FOLLOWING
+            ),
+        )
+        .alias("s3"),
+    )
+    compiled = pg.compile(q)
+    assert "ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING" in compiled.sql
+    assert "RANGE UNBOUNDED PRECEDING" in compiled.sql
+    assert "GROUPS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING" in compiled.sql
+
+    # Raw string frame is rejected as a SQL-injection vector
+    raw_frame: Any = "ROWS UNBOUNDED PRECEDING) --"
+    with pytest.raises(TypeError, match="WindowFrame"):
+        pg.sum(Region.region_id).over(frame=raw_frame)
+
+    bad_bound: Any = "raw_sql"
+    with pytest.raises(TypeError, match="FrameBoundKind"):
+        pg.sum(Region.region_id).over(frame=pgt.WindowFrame(start=bad_bound))
+
+    bad_offset: Any = (-1, pg.enums.FrameOffsetDir.PRECEDING)
+    with pytest.raises(ValueError, match="non-negative integer"):
+        pg.sum(Region.region_id).over(frame=pgt.WindowFrame(start=bad_offset))
+
+    bad_dir: Any = (1, "sideways")
+    with pytest.raises(TypeError, match="FrameOffsetDir"):
+        pg.sum(Region.region_id).over(frame=pgt.WindowFrame(start=bad_dir))
+
+    # Non-associative comparison parenthesization (O6)
+    chained = pg.compile(pg.select(Region).where((Region.region_id == 1) == True))  # noqa: E712 — tests explicit == True on boolean Expr
+    assert "(region_id = $1) = $2" in chained.sql
+
+
+def test_sum_of_int4_is_typed_as_int8() -> None:
+    compiled = pg.compile(
+        pg.select(Room)
+        .columns(pg.sum(Room.max_weight_kg).alias("total"))
+        .having(pg.sum(Room.max_weight_kg) > 5_000_000_000)
+    )
+    assert compiled.param_types[-1] == "BIGINT"
+    # sum(int8) -> numeric; sum(Expr) preserves/widens correctly
+    big_sum = pg.compile(
+        pg.select(Region).columns(pg.sum(Region.region_id)).having(pg.sum(Region.region_id) > 1)
+    )
+    assert big_sum.param_types[-1] == "NUMERIC"
+
+
+def test_numeric_binds_values_beyond_28_significant_digits() -> None:
+    compiled = pg.compile(pg.select(GuestReview).where(GuestReview.score == Decimal(10**30)))
+    assert compiled.param_types == ("NUMERIC",)
+
+
+def test_shape_hash_is_stable_across_processes() -> None:
+    hashes = {
+        subprocess.run(
+            [sys.executable, "-c", _SHAPE_HASH_SNIPPET],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        for _ in range(3)
+    }
+    assert len(hashes) == 1, hashes
+    # M8 / O14: pre-resolved RustPgType on every Col unifies SQL/canonical/OID vocabularies
+    rt = Region.region_id.rust_pg_type
+    assert rt.sql == "BIGINT"
+    assert rt.canonical == "bigint"
+    assert rt.oid == 20
+
+
+def test_on_conflict_do_update_compile_and_guardrails() -> None:
+
+    q1 = pg.compile(
+        pg.insert(Guest)
+        .values(Guest(email="a@herd.org", first_name="Alpha", last_name="Herd", peanut_points=5))
+        .on_conflict_do_update(
+            Guest.email,
+            update_cols=(Guest.first_name,),
+            peanut_points=pg.excluded(Guest.peanut_points),
+            where=Guest.peanut_points < 100,
+        )
+        .returning(Guest)
+    )
+    assert "ON CONFLICT (email) DO UPDATE SET\n" in q1.sql
+    assert "first_name = EXCLUDED.first_name" in q1.sql
+    assert "peanut_points = EXCLUDED.peanut_points" in q1.sql
+    assert "WHERE guest.peanut_points < $" in q1.sql
+
+    # Single-column DO UPDATE + UNSET skip + InsertMany ON CONFLICT DO NOTHING / DO SELECT
+    q_single = pg.compile(
+        pg.insert(Guest)
+        .values(Guest(email="a@herd.org", first_name="Alpha", last_name="Herd", peanut_points=5))
+        .on_conflict_do_update(Guest.email, first_name="Fixed", peanut_points=pg.UNSET)
+    )
+    assert "ON CONFLICT (email) DO UPDATE SET first_name = $" in q_single.sql
+
+    q_many_dn = pg.compile(
+        pg.insert_many(
+            Guest, [Guest(email="a@herd.org", first_name="L", last_name="Herd", peanut_points=1)]
+        ).on_conflict_do_nothing(Guest.email)
+    )
+    assert "ON CONFLICT (email) DO NOTHING" in q_many_dn.sql
+
+    q_many_ds = pg.compile(
+        pg.insert_many(
+            Guest, [Guest(email="a@herd.org", first_name="L", last_name="Herd", peanut_points=1)]
+        ).on_conflict_do_select(Guest.email, for_lock=pg.enums.RowLockMode.UPDATE)
+    )
+    assert "ON CONFLICT (email) DO SELECT FOR UPDATE" in q_many_ds.sql
+    assert q_many_ds.requires_pg19
+
+    # Guardrails
+    with pytest.raises(pg.QueryBuildError, match="at least one conflict target"):
+        pg.insert(Guest).on_conflict_do_update(first_name="x")
+    with pytest.raises(pg.QueryBuildError, match="Unknown column"):
+        pg.insert(Guest).on_conflict_do_update(Guest.email, update_cols=(Region.name,))
+    with pytest.raises(pg.QueryBuildError, match="Unknown columns"):
+        pg.insert(Guest).on_conflict_do_update(Guest.email, bogus=1)
+    with pytest.raises(pg.QueryBuildError, match="generated column"):
+        pg.insert(Guest).on_conflict_do_update(Guest.email, full_name=1)
+    with pytest.raises(pg.QueryBuildError, match="at least one column assignment"):
+        pg.insert(Guest).on_conflict_do_update(Guest.email, first_name=pg.UNSET)
+
+
+def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
+
+    # Precedence: (n + 1) * 2 keeps parens; n + 2 * 3 omits them; n - (n - 1) keeps parens
+    q_math = pg.compile(
+        pg.select(Guest).columns(
+            ((Guest.peanut_points + 1) * 2).alias("m1"),
+            (Guest.peanut_points + Guest.peanut_points * 3).alias("m2"),
+            (Guest.peanut_points / 2 % 3).alias("m3"),
+            (Guest.peanut_points - (Guest.peanut_points - 1)).alias("m4"),
+            Guest.first_name.concat("!").collate("C").alias("c_name"),
+            Guest.created_at.at_time_zone("UTC").alias("ts_utc"),
+            Guest.created_at.at_time_zone(pg.lit("Europe/Berlin")).alias("ts_ber"),
+            pg.case(
+                (Guest.peanut_points > 10, "hi"), (Guest.peanut_points > 0, "mid"), else_="low"
+            ).alias("tier"),
+            pg.case((Guest.peanut_points > 0, 1)).alias("flag"),
+        )
+    )
+    assert "(peanut_points + $1) * $2" in q_math.sql
+    assert "peanut_points + peanut_points * $3" in q_math.sql
+    assert "peanut_points / $4 % $5" in q_math.sql
+    assert "peanut_points - (peanut_points - $6)" in q_math.sql
+    assert 'COLLATE "C"' in q_math.sql
+    assert "AT TIME ZONE" in q_math.sql
+    assert "CASE WHEN" in q_math.sql
+    assert "ELSE" in q_math.sql
+
+    # Predicates: between, is_true/false, ne_all, and subqueries
+    sub = pg.select(Room).columns(Room.room_id).where(Room.room_id == Guest.peanut_points)
+    q_pred = pg.compile(
+        pg.select(Guest).where(
+            Guest.peanut_points.between(1, 10)
+            & Guest.peanut_points.not_between(20, 30)
+            & Guest.marketing_opt_in.is_true()
+            & Guest.marketing_opt_in.is_false()
+            & Guest.marketing_opt_in.is_not_true()
+            & Guest.marketing_opt_in.is_not_false()
+            & Guest.peanut_points.ne_all([1, 2])
+            & pg.exists(sub)
+            & pg.not_exists(sub)
+            & pg.in_subquery(Guest.peanut_points, sub)
+            & pg.not_in_subquery(Guest.peanut_points + 1, sub)
+            & (Guest.peanut_points > pg.subquery(pg.select(Room).columns(pg.max(Room.room_id))))
+        )
+    )
+    for frag in (
+        "BETWEEN",
+        "NOT BETWEEN",
+        "IS TRUE",
+        "IS FALSE",
+        "IS NOT TRUE",
+        "IS NOT FALSE",
+        "<> ALL(",
+        "EXISTS (",
+        "NOT EXISTS (",
+        " IN (",
+        " NOT IN (",
+    ):
+        assert frag in q_pred.sql, (frag, q_pred.sql)
+
+    with pytest.raises(ValueError, match="at least one"):
+        pg.case()
+    with pytest.raises(ValueError, match="collation"):
+        Guest.first_name.collate("")
+
+
+def test_merge_target_validation_and_unnest_select_sources() -> None:
+
+    with pytest.raises(pg.QueryBuildError, match="at least one column mapping"):
+        pg.merge(Guest).when_matched_update()
+    with pytest.raises(pg.QueryBuildError, match="Unknown target column"):
+        pg.merge(Guest).when_matched_update(typo=Guest.peanut_points)
+    with pytest.raises(pg.QueryBuildError, match="generated column"):
+        pg.merge(Guest).when_not_matched_insert(full_name=Guest.peanut_points)
+    with pytest.raises(pg.QueryBuildError, match="at least 1 row"):
+        pg.merge(Guest).using_rows([])
+
+    c1 = pg.compile(
+        pg.merge(Guest)
+        .using_rows([Guest(email="a@herd.org", first_name="A", last_name="Herd", peanut_points=1)])
+        .on(Guest.email)
+        .when_matched_update(peanut_points=Guest.peanut_points)
+        .when_not_matched_insert(email=Guest.email, peanut_points=Guest.peanut_points)
+    )
+    c2 = pg.compile(
+        pg.merge(Guest)
+        .using_rows(
+            [
+                Guest(email="a@herd.org", first_name="A", last_name="Herd", peanut_points=1),
+                Guest(email="b@herd.org", first_name="B", last_name="Herd", peanut_points=2),
+            ]
+        )
+        .on(Guest.email)
+        .when_matched_update(peanut_points=Guest.peanut_points)
+        .when_not_matched_insert(email=Guest.email, peanut_points=Guest.peanut_points)
+    )
+    assert "FROM unnest(" in c1.sql
+    assert c1.cacheable
+    assert c1.shape_hash == c2.shape_hash
+
+
+def test_currval_in_update_on_conflict_and_merge() -> None:
+    upd_kw = pg.compile(
+        pg.update(Room)
+        .set(dormitory_id=pg.currval(Dormitory.dormitory_id))
+        .where(Room.room_id == 7)
+    )
+    assert (
+        "SET dormitory_id = currval(pg_get_serial_sequence('core.dormitory', 'dormitory_id'))"
+        in upd_kw.sql
+    )
+    assert upd_kw.param_types == ("BIGINT",)
+
+    upd_assign = pg.compile(
+        pg.update(Room)
+        .set(Room.dormitory_id.to(pg.currval(Dormitory.dormitory_id)))
+        .where(Room.room_id == 7)
+    )
+    assert upd_assign.sql == upd_kw.sql
+
+    oc_stmt = (
+        pg.insert(Room)
+        .values(
+            Room(
+                dormitory_id=1,
+                number="101",
+                room_category_type_id=RoomCategoryType.BUNK,
+                floor=1,
+                max_weight_kg=5000,
+                max_guests=2,
+            )
+        )
+        .on_conflict_do_update(
+            Room.room_id,
+            dormitory_id=pg.currval(Dormitory.dormitory_id),
+        )
+    )
+    oc_compiled = pg.compile(oc_stmt)
+    assert (
+        "dormitory_id = currval(pg_get_serial_sequence('core.dormitory', 'dormitory_id'))"
+        in oc_compiled.sql
+    )
+
+    mrg_compiled = pg.compile(
+        pg.merge(Room)
+        .using(Room)
+        .on(Room.room_id)
+        .when_matched_update(Room.dormitory_id.to(pg.currval(Dormitory.dormitory_id)))
+        .when_not_matched_insert(
+            Room.dormitory_id.to(pg.currval(Dormitory.dormitory_id)),
+            Room.number.to(Room.number),
+            Room.room_category_type_id.to(Room.room_category_type_id),
+            Room.floor.to(Room.floor),
+            Room.max_weight_kg.to(Room.max_weight_kg),
+            Room.max_guests.to(Room.max_guests),
+        )
+        .when_not_matched_by_source_update(
+            Room.dormitory_id.to(pg.currval(Dormitory.dormitory_id)),
+            where=Room.floor == 1,
+        )
+    )
+    assert (
+        mrg_compiled.sql.count("currval(pg_get_serial_sequence('core.dormitory', 'dormitory_id'))")
+        == 3
+    )
+
+    # Kwarg path on Merge with CurrvalRef
+    mrg_kw_fn: Any = pg.merge(Room).using(Room).on(Room.room_id).when_matched_update
+    mrg_kw = pg.compile(mrg_kw_fn(dormitory_id=pg.currval(Dormitory.dormitory_id)))
+    assert "currval(pg_get_serial_sequence('core.dormitory', 'dormitory_id'))" in mrg_kw.sql
+
+    # search_path fallback when target table has no explicit schema
+    upd_sp = pg.compile(
+        pg.update(Room)
+        .set(dormitory_id=pg.currval(JoinCovSample.extra_id))
+        .where(Room.room_id == 1),
+        search_path="custom_sp",
+    )
+    assert "currval(pg_get_serial_sequence('custom_sp.join_cov_sample', 'extra_id'))" in upd_sp.sql

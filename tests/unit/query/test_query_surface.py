@@ -10,15 +10,11 @@ import pgdorm as pg
 from pgdorm import typing as pgt
 from pgdorm.model import CustomType
 from pgdorm.query import (
-    compile_attach_partition,
     compile_create_partition,
-    compile_create_partitions,
     compile_stage_batch,
     compile_statement,
     compile_type_table_seed,
     hydration_target,
-    target_table_of,
-    truncate,
 )
 from tests.test_support.dorm import (
     Bath,
@@ -32,7 +28,6 @@ from tests.test_support.dorm import (
     Guest,
     GuestReviewArchive,
     Region,
-    Room,
     RoomFixture,
     SpeciesType,
     StageGuestFeed,
@@ -412,127 +407,3 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
         pq_stmt.bind(1, gid=2)
     with pytest.raises(TypeError, match="does not support \\*args"):
         pg.prepare(lambda *_args: pg.select(Guest))
-
-
-def test_compile_lock_table_batch_rules_and_ordering() -> None:
-    from datetime import timedelta
-
-    from pgdorm.query import compile_lock_table_batch
-    from tests.test_support.dorm import Booking, CardPayment, SecurityDeskLog
-
-    qs = compile_lock_table_batch(
-        (Room, Booking, CardPayment),
-        mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE,
-        timeout="2s",
-    )
-    assert len(qs) == 2
-    assert "set_config($1, $2, $3)" in qs[0].sql
-    assert qs[1].sql == (
-        "LOCK TABLE desk.booking, desk.payment, ops.room IN SHARE ROW EXCLUSIVE MODE"
-    )
-
-    qs_td = compile_lock_table_batch(
-        (Booking, Room),
-        mode=pg.enums.TableLockMode.EXCLUSIVE,
-        timeout=timedelta(milliseconds=250),
-    )
-    assert len(qs_td) == 2
-    assert qs_td[1].sql == "LOCK TABLE desk.booking, ops.room IN EXCLUSIVE MODE"
-
-    qs_nw = compile_lock_table_batch(
-        (Room,),
-        mode=pg.enums.TableLockMode.ACCESS_EXCLUSIVE,
-        nowait=True,
-        reason="cut over staging swap",
-    )
-    assert len(qs_nw) == 1
-    assert qs_nw[0].sql == "LOCK TABLE ops.room IN ACCESS EXCLUSIVE MODE NOWAIT"
-
-    with pytest.raises(ValueError, match="at least one"):
-        compile_lock_table_batch((), mode=pg.enums.TableLockMode.SHARE, nowait=True)
-    with pytest.raises(TypeError, match=r"concrete pg\.Table"):
-        compile_lock_table_batch((SecurityDeskLog,), mode=pg.enums.TableLockMode.SHARE, nowait=True)
-    with pytest.raises(ValueError, match="cannot combine timeout= with nowait=True"):
-        compile_lock_table_batch(
-            (Room,), mode=pg.enums.TableLockMode.SHARE, timeout="1s", nowait=True
-        )
-    with pytest.raises(ValueError, match=r"requires either timeout=.* or nowait=True"):
-        compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.SHARE)
-    with pytest.raises(ValueError, match="ACCESS_EXCLUSIVE requires a non-empty reason"):
-        compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.ACCESS_EXCLUSIVE, nowait=True)
-    with pytest.raises(ValueError, match="> 0ms"):
-        compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.SHARE, timeout=timedelta(0))
-    with pytest.raises(ValueError, match="non-empty PostgreSQL duration"):
-        compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.SHARE, timeout="   ")
-
-
-def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
-    trunc = truncate(StageDel).tag("staging.reset")
-    compiled = compile_statement(trunc)
-    assert compiled.sql == "TRUNCATE TABLE pg_temp.stage_del\n/* op:staging.reset */"
-    assert compiled.op_tag == "staging.reset"
-    assert hydration_target(trunc) is None
-    assert target_table_of(trunc) is StageDel
-
-    with pytest.raises(pg.QueryBuildError, match="temp=True"):
-        truncate(Guest)
-    with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table"):
-        truncate(pg.Table)
-    with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table"):
-        truncate(ChargeKindType)  # ty: ignore[invalid-argument-type]
-
-    bounds_a = pg.PartitionBounds.range(
-        datetime(2026, 1, 1, tzinfo=UTC),
-        datetime(2026, 2, 1, tzinfo=UTC),
-    )
-    bounds_b = pg.PartitionBounds.range(
-        datetime(2026, 2, 1, tzinfo=UTC),
-        datetime(2026, 3, 1, tzinfo=UTC),
-    )
-    batch_ddls = compile_create_partitions(
-        DoorEvent, [("door_event_2026_01", bounds_a), ("door_event_2026_02", bounds_b)]
-    )
-    assert len(batch_ddls) == 2
-    assert "door_event_2026_01" in batch_ddls[0].sql
-    assert "door_event_2026_02" in batch_ddls[1].sql
-    assert (
-        "ATTACH PARTITION"
-        in compile_attach_partition(DoorEvent, "door_event_2026_01", bounds=bounds_a).sql
-    )
-    with pytest.raises(pg.QueryBuildError, match="PartitionBounds"):
-        compile_create_partition(
-            DoorEvent,
-            name="bad",
-            bounds="DEFAULT",  # ty: ignore[invalid-argument-type]
-        )
-
-    assert pg.compile(pg.select(Guest).limit(0)).sql.endswith("LIMIT $1")
-    for bad_limit in (-1, True, 1.5):
-        with pytest.raises(pg.QueryBuildError, match="non-negative integer"):
-            pg.select(Guest).limit(bad_limit)  # ty: ignore[invalid-argument-type]
-
-    with pytest.raises(pg.QueryBuildError, match="non-empty reason"):
-        pg.delete(Guest).allow_full_table(reason="   ")
-
-    u = pg.unnest(email=["a@herd.org"], score=[10]).as_("u")
-    assert u.col("email", str)._pg_type == "text"
-    assert u.score._pg_type == "bigint"
-    assert u.col("ord", int)._pg_type == "int8"
-    u_cte = pg.cte("u_cte", pg.select(u))
-    assert u_cte[u.score]._pg_type == "bigint"
-    with pytest.raises(pg.QueryBuildError, match="incompatible"):
-        _ = u_cte[pg.lit("wrong").alias("score")]
-
-    ret5 = pg.compile(
-        pg.update(Guest)
-        .set(first_name="A")
-        .where(Guest.guest_id == 1)
-        .returning(
-            Guest.guest_id,
-            Guest.email,
-            Guest.first_name,
-            Guest.last_name,
-            Guest.peanut_points,
-        )
-    )
-    assert "RETURNING" in ret5.sql

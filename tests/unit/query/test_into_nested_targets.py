@@ -1,0 +1,217 @@
+from dataclasses import dataclass
+from enum import IntEnum
+
+import pgdorm as pg
+from pgdorm.query import hydration_target
+from tests.test_support.dorm import (
+    Booking,
+    BookingStatusType,
+    Guest,
+    Room,
+    RoomAssignment,
+)
+
+
+def test_type_table_enum_and_decorator_hydration_targets() -> None:
+    class _LocalFlag(IntEnum):
+        LOW = 1
+        HIGH = 2
+
+    @dataclass(frozen=True, slots=True)
+    class _PlainGuestDto:
+        guest_id: int
+        first_name: str
+
+    @dataclass(frozen=True, slots=True)
+    class _StatusDto:
+        booking_id: int
+        booking_status_type_id: BookingStatusType | None
+
+    @dataclass(frozen=True, slots=True)
+    class _RawIntStatusDto:
+        booking_id: int
+        booking_status_type_id: int
+
+    @dataclass(frozen=True, slots=True)
+    class _FlagDto:
+        booking_id: int
+        flag: _LocalFlag
+
+    # Plain DTO over plain columns has zero wrapper overhead
+    assert hydration_target(pg.select(Guest).into(_PlainGuestDto)) is _PlainGuestDto
+
+    # Flat .into(Dto) attaches BookingStatusType post-process from both Col.enum_type and DTO hint
+    t_opt = hydration_target(pg.select(Booking).into(_StatusDto))
+    assert getattr(t_opt, "__pg_into_plan__", None) == (
+        _StatusDto,
+        {"booking_status_type_id": (BookingStatusType, None)},
+    )
+    t_raw = hydration_target(pg.select(Booking).into(_RawIntStatusDto))
+    assert getattr(t_raw, "__pg_into_plan__", None) == (
+        _RawIntStatusDto,
+        {"booking_status_type_id": (BookingStatusType, None)},
+    )
+
+    # CTE / expression column hydrated from DTO IntEnum annotation (both projected & unprojected)
+    b_cte = pg.cte("b_cte", pg.select(Booking).columns(Booking.booking_id, pg.lit(1).alias("flag")))
+    t_flag = hydration_target(
+        pg.select(b_cte)
+        .columns(b_cte[Booking.booking_id], b_cte[pg.lit(1).alias("flag")])
+        .into(_FlagDto)
+    )
+    assert getattr(t_flag, "__pg_into_plan__", None) == (_FlagDto, {"flag": (_LocalFlag, None)})
+    t_flag_unproj = hydration_target(pg.select(b_cte).into(_FlagDto))
+    assert getattr(t_flag_unproj, "__pg_into_plan__", None) == (
+        _FlagDto,
+        {"flag": (_LocalFlag, None)},
+    )
+
+    # Tuple hydration for .columns(...), aliased columns, select_except, and DML RETURNING
+    t_cols = hydration_target(
+        pg.select(Booking).columns(Booking.booking_id, Booking.booking_status_type_id)
+    )
+    assert getattr(t_cols, "__pg_tuple_post__", None) == (None, (BookingStatusType, None))
+
+    b_alias = Booking.alias("bk")
+    t_aliased = hydration_target(
+        pg.select(b_alias).columns(
+            b_alias.booking_id,
+            b_alias.booking_status_type_id.alias("st"),
+            pg.lit(1).alias("one"),
+        )
+    )
+    assert getattr(t_aliased, "__pg_tuple_post__", None) == (
+        None,
+        (BookingStatusType, None),
+        None,
+    )
+
+    t_except = hydration_target(pg.select(Booking).select_except(Booking.reference_code))
+    assert (BookingStatusType, None) in getattr(t_except, "__pg_tuple_post__", ())
+
+    assert hydration_target(pg.select_expr(pg.lit(1).alias("x"))) is None
+
+    upd_ret = (
+        pg.update(Booking)
+        .set(reference_code="R2")
+        .where(Booking.booking_id == 1)
+        .returning(
+            Booking.booking_id,
+            pg.old(Booking.booking_status_type_id),
+            pg.new(Booking.booking_status_type_id),
+            Booking.booking_status_type_id.alias("st"),
+        )
+    )
+    assert getattr(hydration_target(upd_ret), "__pg_tuple_post__", None) == (
+        None,
+        (BookingStatusType, None),
+        (BookingStatusType, None),
+        (BookingStatusType, None),
+    )
+
+    # Returning(Table).into(Dto) and WriteWithQuery wrapping Returning
+    ret_into = (
+        pg.update(Booking)
+        .set(reference_code="R2")
+        .where(Booking.booking_id == 1)
+        .returning(Booking)
+        .into(_StatusDto)
+    )
+    assert getattr(hydration_target(ret_into), "__pg_into_plan__", None) == (
+        _StatusDto,
+        {"booking_status_type_id": (BookingStatusType, None)},
+    )
+    w_cte = pg.cte(
+        "upd_b",
+        pg.update(Booking)
+        .set(reference_code="R2")
+        .where(Booking.booking_id == 1)
+        .returning(Booking.booking_id),
+    )
+    wwq_ret = pg.with_(
+        w_cte,
+        query=pg.delete(Booking)
+        .where(Booking.booking_id == 1)
+        .returning(Booking.booking_status_type_id),
+    )
+    assert getattr(hydration_target(wwq_ret), "__pg_tuple_post__", None) == (
+        (BookingStatusType, None),
+    )
+    wwq_into = wwq_ret.into(_StatusDto)
+    assert getattr(hydration_target(wwq_into), "__pg_into_plan__", None) == (
+        _StatusDto,
+        {"booking_status_type_id": (BookingStatusType, None)},
+    )
+
+    # SetOp preserves matching tuple and flat-into hydration targets and drops mismatches
+    q_s1 = pg.select(Booking).columns(Booking.booking_status_type_id)
+    q_s2 = pg.select(Booking).columns(Booking.booking_status_type_id)
+    q_s3 = pg.select(Booking).columns(Booking.booking_id)
+    assert getattr(hydration_target(pg.union(q_s1, q_s2)), "__pg_tuple_post__", None) == (
+        (BookingStatusType, None),
+    )
+    assert hydration_target(pg.union(q_s1, q_s3)) is None
+    assert hydration_target(pg.union(q_s3, q_s1)) is None
+
+    # Nested join with root-level scalar TypeTable column from joined table
+    @dataclass(frozen=True, slots=True)
+    class _RoomWithBookingStatus:
+        room_id: int
+        booking_status_type_id: BookingStatusType | None
+
+    q_join_tt = (
+        pg.select(Room)
+        .left_join(RoomAssignment)
+        .left_join(Booking, via=RoomAssignment.booking_id)
+        .into(_RoomWithBookingStatus)
+    )
+    j_plan = getattr(hydration_target(q_join_tt), "__pg_nested_plan__", None)
+    assert j_plan is not None
+    assert j_plan[5][1] == ("booking_status_type_id", (1, BookingStatusType, None))
+
+    # Nested child model where TypeTable field belongs to non-root joined source
+    @dataclass(frozen=True, slots=True)
+    class _BookingStatusNested:
+        booking_id: int
+        booking_status_type_id: BookingStatusType
+
+    @dataclass(frozen=True, slots=True)
+    class _GuestWithBookingStatus:
+        guest_id: int
+        booking: _BookingStatusNested
+
+    q_child_tt = pg.select(Guest).join(Booking).into(_GuestWithBookingStatus)
+    c_plan = getattr(hydration_target(q_child_tt), "__pg_nested_plan__", None)
+    assert c_plan is not None
+    assert c_plan[5][1][1][5][1] == ("booking_status_type_id", (2, BookingStatusType, None))
+
+    # Non-root child model containing an actual joined TypeTable field (alias & table name)
+    @dataclass(frozen=True, slots=True)
+    class _BookingWithStatusObj:
+        booking_id: int
+        status: BookingStatusType
+
+    @dataclass(frozen=True, slots=True)
+    class _GuestWithStatusObj:
+        guest_id: int
+        booking: _BookingWithStatusObj
+
+    q_nested_tt_obj = (
+        pg.select(Guest)
+        .join(Booking)
+        .join(BookingStatusType, via=Booking.booking_status_type_id)
+        .into(_GuestWithStatusObj)
+    )
+    assert getattr(hydration_target(q_nested_tt_obj), "__pg_nested_plan__", None) is not None
+
+    @dataclass(frozen=True, slots=True)
+    class _BookingNamedStatus:
+        booking_id: int
+        booking_status_type: BookingStatusType
+
+    q_named_tt = (
+        pg.select(Booking)
+        .join(BookingStatusType, via=Booking.booking_status_type_id)
+        .into(_BookingNamedStatus)
+    )
+    assert getattr(hydration_target(q_named_tt), "__pg_nested_plan__", None) is not None
