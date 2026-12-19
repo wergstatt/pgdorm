@@ -24,11 +24,11 @@ from pgdorm.codegraph._sync._protocols import (
     SymbolRecordProto,
     SyncStats,
 )
+from pgdorm.codegraph._sync._workspace_ctx import BASE_WORKSPACE
 from pgdorm.migrate import PgClass, PgNamespace
 from pgdorm.query import delete, insert, insert_many, select
 from pgdorm.runtime import Pool, Transaction
 
-BASE_WORKSPACE = "main"
 _BATCH_SIZE = 5000
 
 
@@ -65,6 +65,25 @@ async def init_codegraph(pool: Pool, *, reset: bool = False) -> None:
 
     await pool.create_schema(CODEGRAPH_SCHEMA, if_not_exists=True)
     await pool.create_all(CODEGRAPH_REGISTRY)
+
+
+async def drop_workspace(pool: Pool, *, repo_key: str, workspace: str) -> bool:
+    """Delete a secondary workspace overlay via 1-RTT `ON DELETE CASCADE`."""
+    if workspace == BASE_WORKSPACE:
+        raise ValueError(
+            "Cannot drop base workspace 'main'; use init_codegraph(reset=True) instead."
+        )
+    deleted = await pool.one_or_none(
+        delete(CodeWorkspace)
+        .using(CodeRepo)
+        .where(
+            (CodeWorkspace.code_repo_id == CodeRepo.code_repo_id)
+            & (CodeRepo.repo_key == repo_key)
+            & (CodeWorkspace.name == workspace)
+        )
+        .returning(CodeWorkspace.code_workspace_id)
+    )
+    return deleted is not None
 
 
 async def _upsert_repo(tx: Transaction, *, repo_key: str, root_path: str) -> int:

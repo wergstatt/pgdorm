@@ -139,3 +139,74 @@ def test_clean_empty_base_and_invalid_names_and_cli_seed(tmp_path: Path) -> None
     rc = main(["seed", "--target", str(dst), "--source", str(src), "--no-sync"])
     assert rc == 0
     assert (dst / ".codegraph" / "codegraph.db").is_file()
+
+
+def test_clean_codegraph_drop_hook_unset_ok_and_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "pgdorm"
+    repo.mkdir()
+    base = tmp_path / "ws-base"
+    (base / "alpha").mkdir(parents=True)
+    cg_bin = repo / ".venv" / "bin" / "pgdorm-codegraph"
+    cg_bin.parent.mkdir(parents=True)
+    cg_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    jj_calls: list[list[str]] = []
+    cg_calls: list[tuple[list[str], Path]] = []
+
+    def fake_jj(args: Sequence[str], _cwd: Path) -> subprocess.CompletedProcess[str]:
+        jj_calls.append(list(args))
+        return subprocess.CompletedProcess(["jj", *args], 0, "", "")
+
+    def ok_cg(args: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        cg_calls.append((list(args), cwd))
+        return subprocess.CompletedProcess(list(args), 0, "Dropped pgdorm/alpha\n", "")
+
+    def failing_cg(args: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        cg_calls.append((list(args), cwd))
+        return subprocess.CompletedProcess(list(args), 1, "", "db unreachable")
+
+    monkeypatch.delenv("PGDORM_CODEGRAPH_DSN", raising=False)
+    res_unset = clean_workspaces(
+        "alpha", base=base, jj_root=repo, runner=fake_jj, cg_drop_runner=ok_cg
+    )
+    assert res_unset.removed == ("alpha",)
+    assert res_unset.cg_warnings == ()
+    assert cg_calls == []
+
+    monkeypatch.setenv("PGDORM_CODEGRAPH_DSN", "postgresql://postgres@localhost:5432/cg")
+    (base / "beta").mkdir()
+    res_ok = clean_workspaces("beta", base=base, jj_root=repo, runner=fake_jj, cg_drop_runner=ok_cg)
+    assert res_ok.forgotten_errors == ()
+    assert res_ok.cg_warnings == ()
+    assert cg_calls == [
+        ([str(cg_bin), "drop-workspace", "beta", "--repo-key", "pgdorm"], repo),
+    ]
+
+    (base / "gamma").mkdir()
+    res_warn = clean_workspaces(
+        "gamma", base=base, jj_root=repo, runner=fake_jj, cg_drop_runner=failing_cg
+    )
+    assert res_warn.removed == ("gamma",)
+    assert res_warn.forgotten_errors == ()
+    assert res_warn.cg_warnings == ("gamma: db unreachable",)
+    assert len(jj_calls) == 3
+
+    def oserror_cg(_args: Sequence[str], _cwd: Path) -> subprocess.CompletedProcess[str]:
+        raise OSError("exec failed")
+
+    (base / "delta").mkdir()
+    res_oserr = clean_workspaces(
+        "delta", base=base, jj_root=repo, runner=fake_jj, cg_drop_runner=oserror_cg
+    )
+    assert res_oserr.cg_warnings == ("delta: exec failed",)
+
+    no_bin_repo = tmp_path / "no_bin_repo"
+    no_bin_repo.mkdir()
+    (base / "epsilon").mkdir()
+    monkeypatch.setenv("PATH", "")
+    res_nobin = clean_workspaces(
+        "epsilon", base=base, jj_root=no_bin_repo, runner=fake_jj, cg_drop_runner=ok_cg
+    )
+    assert res_nobin.cg_warnings == ()
