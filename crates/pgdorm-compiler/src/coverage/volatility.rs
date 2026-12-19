@@ -150,6 +150,7 @@ fn is_dml_ast(ast: &QueryAst) -> bool {
             | QueryAst::Update(_)
             | QueryAst::Delete(_)
             | QueryAst::Merge(_)
+            | QueryAst::Truncate(_)
     )
 }
 
@@ -384,4 +385,57 @@ pub(crate) fn extract_sql_default_callees(sql: &str) -> Vec<String> {
         i += 1;
     }
     callees
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::TruncateStmt;
+    use crate::compose::{CteDef, WithStmt};
+
+    #[test]
+    fn truncate_cte_rejected_as_writable_cte_and_standalone_is_noop() {
+        let trunc = QueryAst::Truncate(Box::new(TruncateStmt {
+            schema: Some("pg_temp".into()),
+            table: "stage_items".into(),
+            tag: None,
+        }));
+        assert!(check_probe_safety(&trunc).is_ok());
+
+        let with_trunc = QueryAst::With(Box::new(WithStmt {
+            ctes: vec![CteDef {
+                name: "cleared".into(),
+                columns: Vec::new(),
+                recursive: false,
+                materialized: None,
+                base: trunc,
+                recursive_step: None,
+                search: None,
+                cycle: None,
+            }],
+            main: QueryAst::Select(Box::new(SelectStmt {
+                schema: Some("pg_temp".into()),
+                table: "cleared".into(),
+                table_alias: None,
+                is_cte_ref: true,
+                unnest_from: None,
+                from_source: None,
+                items: Vec::new(),
+                joins: Vec::new(),
+                filter: None,
+                group_by: Vec::new(),
+                having: None,
+                order_by: Vec::new(),
+                limit: None,
+                offset: None,
+                for_lock: None,
+                tag: None,
+            })),
+            tag: None,
+        }));
+        assert_eq!(
+            check_probe_safety(&with_trunc),
+            Err(ProbeSkipReason::WritableCte)
+        );
+    }
 }
