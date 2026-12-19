@@ -160,6 +160,7 @@ def _validate_server_default(expr: str) -> str:
 class ServerDefault:
     sql: str | None = None
     is_identity: bool = False
+    is_pk_mode: bool = False
     client_factory: Callable[[], PgValue] | None = None
 
     def __post_init__(self) -> None:

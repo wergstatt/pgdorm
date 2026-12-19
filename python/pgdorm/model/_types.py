@@ -410,7 +410,10 @@ class TypeDecorator[PyT, WireT: PgValue]:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MaxLen:
-    length: int = field(kw_only=False)
+    length: int
+
+    def __init__(self, length: int) -> None:
+        object.__setattr__(self, "length", length)
 
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
         return replace(inner, pg_type=f"varchar({self.length})", max_length=self.length)
@@ -418,8 +421,12 @@ class MaxLen:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Numeric:
-    precision: int = field(kw_only=False)
-    scale: int | None = field(default=None, kw_only=False)
+    precision: int
+    scale: int | None = None
+
+    def __init__(self, precision: int, scale: int | None = None) -> None:
+        object.__setattr__(self, "precision", precision)
+        object.__setattr__(self, "scale", scale)
 
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
         pg_ty = (

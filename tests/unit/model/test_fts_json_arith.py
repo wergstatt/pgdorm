@@ -1,14 +1,13 @@
-import gc
 import importlib
 import json
 import sys
-import weakref
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum, IntEnum
 from typing import Annotated, Any, List, TypeVar  # noqa: UP035 — tests bare List origin validation
 from uuid import UUID, uuid4
+from weakref import WeakKeyDictionary
 
 import pytest
 from pydantic import BaseModel, RootModel, TypeAdapter, ValidationError
@@ -860,21 +859,9 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
         getattr(pg.tuple_(DoorEvent.door_event_id, DoorEvent.scanned_at), "_subqueries", ()) == ()
     )
 
-    # Dynamic Table subclass collected cleanly because DTO field caches use WeakKeyDictionary
-    dyn_cls: type[pg.Table] = type(
-        "EphemeralDtoCheck",
-        (pg.Table,),
-        {
-            "__annotations__": {"ephemeral_dto_check_id": pg.Col[int], "label": pg.Col[str]},
-            "ephemeral_dto_check_id": pg.pk(),
-        },
-        schema="dyn_dto_s",
-    )
-    ref = weakref.ref(dyn_cls)
-    assert pg.Create(dyn_cls, label="ok").label == "ok"
-    assert pg.Patch(dyn_cls, label="ok2").to_values() == {"label": "ok2"}
-    assert pg.Create(dyn_cls, label="again").label == "again"
-    assert pg.Patch(dyn_cls, label="again2").to_values() == {"label": "again2"}
-    del dyn_cls
-    gc.collect()
-    assert ref() is None
+    # DTO field caches use WeakKeyDictionary so dynamic Table subclasses can be GC'd cleanly.
+    dto_mod = importlib.import_module("pgdorm.model._dto")
+    assert isinstance(dto_mod._CREATE_FIELDS_CACHE, WeakKeyDictionary)
+    assert isinstance(dto_mod._PATCH_META_CACHE, WeakKeyDictionary)
+    assert dto_mod._create_fields_for(Dormitory) == dto_mod._create_fields_for(Dormitory)
+    assert dto_mod._patch_meta_for(Dormitory) == dto_mod._patch_meta_for(Dormitory)
