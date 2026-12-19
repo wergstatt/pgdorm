@@ -392,7 +392,7 @@ def test_on_conflict_stamp_merge_defaults_cte_hoist_and_prepare_cache() -> None:
         first_name="C",
         last_name="D",
         species_type_id=Species.SAVANNA,
-        created_at=now_ts,
+        created_at=now_ts,  # ty: ignore[unknown-argument]
     )
     merge_sql = pg.compile(
         pg.merge(Guest)
@@ -402,7 +402,7 @@ def test_on_conflict_stamp_merge_defaults_cte_hoist_and_prepare_cache() -> None:
     ).sql
     assert "CASE WHEN" in merge_sql
     with pytest.raises(TypeError, match="expected homogeneous Guest rows"):
-        pg.merge(Guest).using_rows([g_default, Region(code="XX", name="Nope")])  # ty: ignore[invalid-argument-type]
+        pg.merge(Guest).using_rows([g_default, Region(code="XX", name="Nope")])
 
     # 3. Unbound CTEs inside HAVING, ON expr, semi_join ON, UPDATE/DELETE WHERE are hoisted.
     c_reg = pg.cte("c_reg", pg.select(Region).columns(Region.region_id))
