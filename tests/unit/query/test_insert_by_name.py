@@ -464,7 +464,6 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
             phone=pg.UNSET,
             assignments=[Guest.first_name.to(pg.excluded(Guest.first_name))],
             update_cols=(Guest.first_name,),
-            preserve=(),
         )
     )
     upd_many = q_many_tbl.sql.split("DO UPDATE SET")[1]
@@ -872,3 +871,26 @@ def test_immutable_column_dml_guards_and_auto_skip() -> None:
     assert "audit_meta =" not in matched_part
     assert "created_code" in insert_part
     assert "audit_meta" in insert_part
+
+
+def test_by_name_namedtuple_and_preserve_removal() -> None:
+    from typing import NamedTuple
+
+    class GuestTuple(NamedTuple):
+        email: str
+        first_name: str
+        last_name: str
+
+    row = GuestTuple(email="nt@herd.org", first_name="Nala", last_name="Herd")
+    q_single = pg.compile(pg.insert(Guest).values(row, by_name=True))
+    assert "INSERT INTO desk.guest" in q_single.sql
+    q_many = pg.compile(pg.insert_many(Guest, [row], by_name=True))
+    assert "unnest(" in q_many.sql
+
+    with pytest.raises(pg.QueryBuildError, match="unsupported source type: tuple"):
+        pg.insert_many(Guest, [("a@b.c", "A", "B")], by_name=True)
+
+    with pytest.raises(pg.QueryBuildError, match="preserve"):
+        pg.insert(Guest).values(
+            Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")
+        ).on_conflict_do_update(Guest.email, preserve=(Guest.first_name,))

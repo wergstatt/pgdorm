@@ -55,6 +55,7 @@ from pgdorm.query._select_cols import (
     UpdateValue,
     _and_preds,
     _FilterableReturningMixin,
+    _TaggableMixin,
     ensure_writable,
     normalize_returning,
 )
@@ -301,7 +302,7 @@ class _AllowFullTableMixin[T: Table](_FilterableReturningMixin[T]):
 
     def allow_full_table(self, *, reason: str) -> Self:
         if not reason.strip():
-            raise ValueError("allow_full_table requires a non-empty reason")
+            raise QueryBuildError("allow_full_table requires a non-empty reason")
         return replace(self, _allow_full_table_reason=reason)
 
 
@@ -636,7 +637,10 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
             raise QueryBuildError(
                 "Insert.values(...) has already been called on this Insert statement"
             )
-        if isinstance(instance, (list, tuple)):
+        if isinstance(instance, list) or (
+            isinstance(instance, tuple)
+            and not isinstance(getattr(type(instance), "_fields", None), tuple)
+        ):
             tname = self._table.__name__
             raise TypeError(
                 f"Insert({tname}).values(...) expects a single row, got "
@@ -833,6 +837,29 @@ def update[T: Table](target: type[T] | Patch[T]) -> Update[T]:
         return Update(_table=tbl).patch(target)
     ensure_writable(target, "UPDATE")
     return Update(_table=target)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Truncate[T: Table](_TaggableMixin, Executable[T]):
+    """Compile-time temp-only `TRUNCATE TABLE pg_temp.<table>` statement."""
+
+    _table: type[T]
+
+
+def truncate[T: Table](table: type[T]) -> Truncate[T]:
+    """Build a `TRUNCATE TABLE` statement restricted strictly to `temp=True` tables."""
+    if (
+        not (isinstance(table, type) and issubclass(table, Table))
+        or table is Table
+        or table.__pg_abstract__
+    ):
+        raise QueryBuildError("pg.truncate(...) requires a concrete pg.Table subclass")
+    if table.__pg_temp_mode__ is None:
+        raise QueryBuildError(
+            f"{table.__name__} must be declared with `temp=True` to use pg.truncate(...)"
+        )
+    ensure_writable(table, "TRUNCATE")
+    return Truncate(_table=table)
 
 
 def delete[T: Table](table: type[T]) -> Delete[T]:

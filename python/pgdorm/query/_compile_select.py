@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, assert_never, overload
 
@@ -87,22 +88,15 @@ class DetachPartitionDdlSpec:
 
 
 def _resolve_partition_bounds(
-    parent: type[Table],
-    *,
-    bounds: PartitionBounds | None,
-    for_values: str | None,
-    default: bool,
-    op_name: str,
+    parent: type[Table], bounds: PartitionBounds
 ) -> tuple[str | None, bool]:
-    if bounds is not None:
-        if for_values is not None or default:
-            raise QueryBuildError(
-                f"{op_name}() accepts either `bounds=...` or `for_values=`/`default=True`, not both"
-            )
-        parent_part = parent.__pg_partition_by__
-        expected = parent_part.strategy if parent_part is not None else None
-        return bounds.to_sql(expected_strategy=expected)
-    return for_values, default
+    if not isinstance(bounds, PartitionBounds):
+        raise QueryBuildError(
+            f"partition bounds must be a PartitionBounds instance, got {type(bounds).__name__}"
+        )
+    parent_part = parent.__pg_partition_by__
+    expected = parent_part.strategy if parent_part is not None else None
+    return bounds.to_sql(expected_strategy=expected)
 
 
 def resolve_partition_target(
@@ -120,15 +114,11 @@ def compile_create_partition(
     parent: type[Table],
     *,
     name: str,
-    bounds: PartitionBounds | None = None,
-    for_values: str | None = None,
-    default: bool = False,
+    bounds: PartitionBounds,
     if_not_exists: bool = True,
     search_path: str | None = None,
 ) -> RustCompiledDdl:
-    eff_values, eff_default = _resolve_partition_bounds(
-        parent, bounds=bounds, for_values=for_values, default=default, op_name="create_partition"
-    )
+    eff_values, eff_default = _resolve_partition_bounds(parent, bounds)
     return RustCompiledDdl.create_partition(
         parent.__pg_schema__ or search_path,
         parent.__pg_table__,
@@ -139,18 +129,34 @@ def compile_create_partition(
     )
 
 
+def compile_create_partitions(
+    parent: type[Table],
+    specs: Sequence[tuple[str, PartitionBounds]],
+    *,
+    if_not_exists: bool = True,
+    search_path: str | None = None,
+) -> list[RustCompiledDdl]:
+    """Compile a batch of `CREATE TABLE ... PARTITION OF` statements sharing `parent`."""
+    return [
+        compile_create_partition(
+            parent,
+            name=name,
+            bounds=bounds,
+            if_not_exists=if_not_exists,
+            search_path=search_path,
+        )
+        for name, bounds in specs
+    ]
+
+
 def compile_attach_partition(
     parent: type[Table],
     partition: type[Table] | str,
     *,
-    bounds: PartitionBounds | None = None,
-    for_values: str | None = None,
-    default: bool = False,
+    bounds: PartitionBounds,
     search_path: str | None = None,
 ) -> RustCompiledDdl:
-    eff_values, eff_default = _resolve_partition_bounds(
-        parent, bounds=bounds, for_values=for_values, default=default, op_name="attach_partition"
-    )
+    eff_values, eff_default = _resolve_partition_bounds(parent, bounds)
     parent_schema = parent.__pg_schema__ or search_path
     part_schema, part_name = resolve_partition_target(partition, parent_schema)
     return RustCompiledDdl.attach_partition(

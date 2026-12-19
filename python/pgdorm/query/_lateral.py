@@ -65,7 +65,7 @@ class RowLockMixin(_WhereOrderLimitMixin):
         skip_locked: bool = False,
     ) -> Self:
         if nowait and skip_locked:
-            raise ValueError("Cannot combine nowait=True and skip_locked=True")
+            raise QueryBuildError("Cannot combine nowait=True and skip_locked=True")
         rlw = RowLockWait
         wait = rlw.NOWAIT if nowait else (rlw.SKIP_LOCKED if skip_locked else rlw.WAIT)
         of_names = tuple(getattr(t, "__pg_alias__", None) or t.__pg_table__ for t in of)

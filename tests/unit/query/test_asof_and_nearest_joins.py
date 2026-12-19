@@ -255,3 +255,43 @@ def test_asof_index_lint_reads_the_single_table_root_for_variants() -> None:
     q = pg.select(Dormitory).asof_join(AsofPromoTariff, on_at=(at, AsofPromoTariff.effective_at))
     sql = pg.compile(q).sql
     assert "asof_tariff.dormitory_id = dormitory.dormitory_id" in sql
+
+
+@pytest.mark.unit
+def test_temporal_join_rejects_negative_tolerance_and_max_distance() -> None:
+    at = pg.lit(datetime(2026, 6, 1, tzinfo=UTC))
+    with pytest.raises(pg.QueryBuildError, match=r"tolerance.*non-negative"):
+        pg.select(Booking).asof_join(
+            AsofTariff,
+            by=(Booking.dormitory_id, AsofTariff.dormitory_id),
+            on_at=(Booking.created_at, AsofTariff.effective_at),
+            tolerance=timedelta(seconds=-1),
+        )
+    with pytest.raises(pg.QueryBuildError, match=r"max_distance.*non-negative"):
+        pg.select(Booking).knn_join(
+            AsofTariff,
+            by=(Booking.dormitory_id, AsofTariff.dormitory_id),
+            on_at=(Booking.created_at, AsofTariff.effective_at),
+            max_distance=-1,
+        )
+    with pytest.raises(pg.QueryBuildError, match=r"max_distance.*non-negative"):
+        pg.select(Booking).knn_join(
+            AsofTariff,
+            by=(Booking.dormitory_id, AsofTariff.dormitory_id),
+            on_at=(Booking.created_at, AsofTariff.effective_at),
+            max_distance=Decimal("-0.5"),
+        )
+    # Non-ordered or zero bounds pass without error.
+    ok_zero = pg.select(Booking).asof_join(
+        AsofTariff,
+        by=(Booking.dormitory_id, AsofTariff.dormitory_id),
+        on_at=(Booking.created_at, AsofTariff.effective_at),
+        tolerance=timedelta(0),
+    )
+    assert "LIMIT" in pg.compile(ok_zero).sql
+    ok_other = pg.select(Dormitory).knn_join(
+        AsofTariff,
+        on_at=(at, AsofTariff.effective_at),
+        max_distance=pg.lit(timedelta(days=1)),
+    )
+    assert "UNION ALL" in pg.compile(ok_other).sql

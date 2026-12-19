@@ -5,7 +5,16 @@ from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.enums import PoolMode
 from pgdorm.model import QueryBuildError, Table
 from pgdorm.query._compose import SetOpBase, WithQuery, WriteWithQuery
-from pgdorm.query._dml import Delete, Insert, InsertFromSelect, InsertMany, Merge, Update, delete
+from pgdorm.query._dml import (
+    Delete,
+    Insert,
+    InsertFromSelect,
+    InsertMany,
+    Merge,
+    Truncate,
+    Update,
+    delete,
+)
 from pgdorm.query._dml import insert as build_insert
 from pgdorm.query._select import Select
 from pgdorm.query._select_cols import Executable, Returning, validate_temp_table_for_pool_mode
@@ -14,7 +23,7 @@ type KeyedSeed = Select[object] | SetOpBase | WithQuery[object] | Executable[obj
 type KeyedStepResult = Executable[object] | Sequence[Executable[object]]
 type KeyedStepInput[T: Table] = Callable[[type[T]], KeyedStepResult] | KeyedStepResult
 
-_DML_TARGET_CLASSES = (Insert, InsertFromSelect, InsertMany, Update, Delete, Merge)
+_DML_TARGET_CLASSES = (Insert, InsertFromSelect, InsertMany, Update, Delete, Merge, Truncate)
 
 
 def target_table_of(stmt: Executable[object]) -> type[Table] | None:

@@ -248,7 +248,7 @@ class SelectClausesMixin(JoinSugarMixin):
 
     def allow_seq_scan(self, *, reason: str) -> Self:
         if not reason.strip():
-            raise ValueError("allow_seq_scan requires a non-empty reason")
+            raise QueryBuildError("allow_seq_scan requires a non-empty reason")
         return replace(self, _allow_seq_scan_reason=reason)
 
     def offset(self, n: int, *, reason: str | None = None) -> Self:

@@ -44,7 +44,6 @@ class _ConflictUpdateOpts:
     exclude: Sequence[ColBase | str]
     present_cols: frozenset[str] | None
     update_cols: Sequence[ColBase] | None
-    preserve: Sequence[ColBase] | None
     assignments: Sequence[Assign]
     where: Expr[bool] | None
     sets: dict[str, UpdateValue | UnsetType]
@@ -84,7 +83,6 @@ def _build_on_conflict_do_update(
         table,
         merged,
         update_cols=opts.update_cols,
-        preserve=opts.preserve,
         assignments=opts.assignments,
         sets=opts.sets,
     )
@@ -135,7 +133,6 @@ class _OnConflictMixin[T: Table](_ReturningMixin[T]):
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
         update_cols: Sequence[ColBase] | None = None,
-        preserve: Sequence[ColBase] | None = None,
         assignments: Assign[T] | Sequence[Assign[T]] = (),
         where: BoolPredicate | None = None,
         **sets: UpdateValue | UnsetType,
@@ -151,7 +148,6 @@ class _OnConflictMixin[T: Table](_ReturningMixin[T]):
                 exclude=exclude,
                 present_cols=self._insert_present_cols(),
                 update_cols=update_cols,
-                preserve=preserve,
                 assignments=norm_assignments,
                 where=None
                 if where is None
