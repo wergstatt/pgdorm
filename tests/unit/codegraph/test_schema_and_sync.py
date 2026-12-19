@@ -95,12 +95,12 @@ def test_compute_overlay_diff_handles_cow_tombstones_and_reverts() -> None:
     assert diff.unchanged_count == 3
 
 
-def test_codegraph_main_placeholder() -> None:
+def test_codegraph_main_entrypoint() -> None:
     proc = subprocess.run(
         [sys.executable, "-m", "pgdorm.codegraph"],
         capture_output=True,
         text=True,
         check=False,
     )
-    assert proc.returncode == 1
-    assert "not yet installed" in proc.stderr
+    assert proc.returncode == 0
+    assert "pgdorm-codegraph" in proc.stdout
