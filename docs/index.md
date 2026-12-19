@@ -5,7 +5,7 @@
 
 **pgdorm is the 100%-PostgreSQL typed ORM for Python.** One database, zero compromises: typed `__slots__` models, 1-RTT Rust binary wire pipelines, lock-safe online migrations, and structural SQL AST branch coverage proven directly inside live PostgreSQL.
 
-**[60-Second Quickstart →](guide/first-shift.md)** · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [Why pgdorm?](guide/why-pgdorm.md) · [Read The Story](story/00_prologue.md) · [Renovations (Migrations)](migrations/index.md) · [Coming From Another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md)
+**[60-Second Quickstart →](guide/first-shift.md)** · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [Postgres CodeGraph](guide/codegraph.md) · [Why pgdorm?](guide/why-pgdorm.md) · [Read The Story](story/00_prologue.md) · [Renovations (Migrations)](migrations/index.md) · [Coming From Another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md)
 
 !!! tip "Evaluating `pgdorm` for production?"
     Jump straight to **[House Rules & Error Fixes](guide/house-rules-and-errors.md)**, **[Field Notes](story/field_notes_uow_and_identity_map.md)**, and the **[API Reference](reference/index.md)** — or append `.md` to any page URL for clean Markdown.
@@ -170,6 +170,35 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 
 </details>
 
+<details class="contender" data-label="Postgres CodeGraph (MCP)" markdown="1">
+<summary>Postgres CodeGraph (MCP)</summary>
+
+Index Rust, PyO3 FFI stubs, Python `pg.Table` models, and live Markdown docs into a disposable `cg` schema with Copy-on-Write workspace overlays and a 7-tool MCP server — [Postgres CodeGraph](guide/codegraph.md).
+
+<!-- dorm:code codegraph_on_postgres#apply_cow_overlay -->
+```python title="examples/codegraph_on_postgres.py · apply_cow_overlay" hl_lines="17"
+async def apply_cow_overlay(pool: pg.Pool, repo_root: Path) -> None:
+    # Mutate 1 file and delete 1 doc; Copy-on-Write stores only the dirty/tombstoned deltas.
+    (repo_root / "python/myapp/service.py").write_text(_SERVICE_MODIFIED_PY, encoding="utf-8")
+    (repo_root / "docs/guide/scoring.md").unlink()
+    overlay_stats = await sync_extraction(
+        pool,
+        repo_key=REPO_KEY,
+        root_path=str(repo_root),
+        workspace="feature-branch",
+        result=extract_repository(repo_root),
+    )
+    print(
+        f"overlay: upserted={overlay_stats.files_upserted} "
+        f"tombstoned={overlay_stats.files_tombstoned} "
+        f"unchanged={overlay_stats.files_unchanged}"
+    )
+    # => overlay: upserted=1 tombstoned=1 unchanged=3
+```
+<!-- /dorm:code -->
+
+</details>
+
 <!-- site:skip -->
 ## Why teams pick a 100%-PostgreSQL ORM
 
@@ -182,7 +211,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**48** runnable programs · **355** outputs verified on every test run · **3,037** SQL statements captured live from PostgreSQL
+**49** runnable programs · **362** outputs verified on every test run · **3,037** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.

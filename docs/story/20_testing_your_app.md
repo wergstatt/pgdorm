@@ -387,5 +387,5 @@ FROM desk.guest;
 
 | Previous | Next |
 | :--- | ---: |
-| [← SQL Branch Coverage](../guide/sql-branch-coverage.md) | [Story Map →](index.md) |
+| [← Postgres CodeGraph](../guide/codegraph.md) | [Story Map →](index.md) |
 <!-- /dorm:nav -->

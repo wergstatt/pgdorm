@@ -848,5 +848,5 @@ FROM desk.guest;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 7 · The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) | [Testing Your App →](../story/20_testing_your_app.md) |
+| [← Chapter 7 · The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) | [Postgres CodeGraph →](codegraph.md) |
 <!-- /dorm:nav -->
