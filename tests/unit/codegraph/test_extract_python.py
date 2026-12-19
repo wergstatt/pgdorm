@@ -1,0 +1,203 @@
+"""Unit tests for the Python 3.15 AST extractor (`_extract/_py_extract.py`)."""
+
+from pathlib import Path
+
+from pgdorm.codegraph._extract import (
+    EdgeKind,
+    LanguageKind,
+    NodeKind,
+    extract_python_file,
+)
+from pgdorm.codegraph._extract._py_extract import (
+    detect_python_roots,
+    extract_python_details,
+    module_name_for_path,
+)
+from pgdorm.codegraph._extract._types import detect_language
+
+
+def test_detect_language_and_python_roots(tmp_path: Path) -> None:
+    assert detect_language("a.py") == LanguageKind.PYTHON
+    assert detect_language("a.pyi") == LanguageKind.PYTHON
+    assert detect_language("a.rs") == LanguageKind.RUST
+    assert detect_language("guide.md") == LanguageKind.MARKDOWN
+    assert detect_language("README.txt") is None
+    assert detect_language("a.ts") is None
+
+    assert detect_python_roots(tmp_path) == ()
+
+    bad = tmp_path / "pyproject.toml"
+    bad.write_text("[tool.maturin\nbroken", encoding="utf-8")
+    assert detect_python_roots(tmp_path) == ()
+
+    bad.write_text(
+        """
+[tool.maturin]
+python-source = "python"
+
+[tool.pyright]
+extraPaths = ["python", "tools", 123, ""]
+
+[tool.pytest.ini_options]
+pythonpath = ["examples"]
+
+[tool.setuptools.packages.find]
+where = ["src", "python"]
+""",
+        encoding="utf-8",
+    )
+    assert detect_python_roots(tmp_path) == ("python", "tools", "examples", "src")
+
+    # Non-dict intermediate table gracefully returns empty.
+    bad.write_text('tool = "not-a-table"\n', encoding="utf-8")
+    assert detect_python_roots(tmp_path) == ()
+
+
+def test_module_name_for_path_variants() -> None:
+    assert module_name_for_path("python/pkg/mod.py", ("python",)) == "pkg.mod"
+    assert module_name_for_path("python/pkg/__init__.py", ("python",)) == "pkg"
+    assert module_name_for_path("python/pkg/_native.pyi", ("python",)) == "pkg._native"
+    assert module_name_for_path("standalone.py", ()) == "standalone"
+    assert module_name_for_path("other/a.txt", ("python",)) == "other.a.txt"
+    assert module_name_for_path("__init__.py", ()) == ""
+
+
+def test_extract_python_pep810_pep695_and_pgdorm_semantics() -> None:
+    src = """
+import pgdorm as pg
+import os.path
+lazy import json as j
+lazy from pathlib import Path as P
+from . import helper as h
+from .sub import *
+from .* import ignored_star
+from pkg.models import Item as ItemAlias
+
+type UserId = int
+type Pair[T] = tuple[T, T]
+
+COUNT: int = 1
+raw_val = helper()
+a, b = (1, 2)
+__all__ = ["User", "fetch_users", 42]
+__all__ = not_a_list()
+
+
+class BaseEntity:
+    pass
+
+
+class User(pg.Table):
+    async def greet(self) -> str:
+        return j.dumps({"ok": True})
+
+
+class StatusType(pg.TypeTable):
+    pass
+
+
+class Child(BaseEntity, get_base()):
+    def build(self) -> User:
+        return User()
+
+
+def fetch_users() -> object:
+    return pg.select(User)
+
+
+async def mutate() -> None:
+    pg.insert(User)
+    pg.update(StatusType)
+    pg.delete(User)
+    pg.merge(User)
+    pg.select(123)
+    pg.select(get_tbl())
+    pg.select(bare_name)
+    select(User)
+    pg.select(User.col_ref)
+    get_cb()()
+    os.path.join("a", "b")
+    h.ping()
+    P("x")
+    ItemAlias()
+"""
+    src = src.replace("from .* import ignored_star\n", "from . import *\n")
+    det = extract_python_details("python/app/users.py", src, root_names=("python",))
+    res = det.result
+
+    sym_by_name = {s.name: s for s in res.symbols}
+    assert sym_by_name["User"].kind_id == NodeKind.PG_TABLE
+    assert sym_by_name["StatusType"].kind_id == NodeKind.PG_TABLE
+    assert sym_by_name["BaseEntity"].kind_id == NodeKind.CLASS
+    assert sym_by_name["greet"].kind_id == NodeKind.METHOD
+    assert sym_by_name["UserId"].kind_id == NodeKind.TYPE_ALIAS
+    assert sym_by_name["COUNT"].kind_id == NodeKind.VARIABLE
+    assert sym_by_name["fetch_users"].kind_id == NodeKind.FUNCTION
+    assert sym_by_name["mutate"].kind_id == NodeKind.FUNCTION
+    assert det.aliases["pg"] == "pgdorm"
+    assert det.aliases["j"] == "json"
+    assert det.aliases["P"] == "pathlib.Path"
+    assert det.exported_names == frozenset({"User", "fetch_users"})
+
+    queries = [e for e in res.edges if e.kind_id == EdgeKind.QUERIES_TABLE]
+    assert {e.target_key for e in queries} >= {"py:app.users.User", "py:app.users.StatusType"}
+    assert any(
+        e.kind_id == EdgeKind.EXTENDS and e.target_key == "py:pgdorm.Table" for e in res.edges
+    )
+    assert any(e.kind_id == EdgeKind.INSTANTIATES for e in res.edges)
+    assert any(e.kind_id == EdgeKind.CALLS and e.target_key == "py:json.dumps" for e in res.edges)
+    assert any(e.kind_id == EdgeKind.IMPORTS and e.target_key == "py:app.sub" for e in res.edges)
+    assert any(e.kind_id == EdgeKind.IMPORTS and e.target_key == "py:app.helper" for e in res.edges)
+
+
+def test_extract_python_init_reexports_and_relative_overflow() -> None:
+    src = """
+from ..deep import thing as th
+from ...too_high import outer
+from .core import Engine
+from . import *
+import bare
+
+PUBLIC_CONST = 7
+_PRIVATE = 9
+"""
+    det = extract_python_details("pkg/__init__.py", src)
+    assert det.reexports == {
+        "th": "deep.thing",
+        "outer": "too_high.outer",
+        "Engine": "pkg.core.Engine",
+    }
+    assert det.aliases["bare"] == "bare"
+    assert det.exported_names == frozenset({"PUBLIC_CONST"})
+
+    # Relative import with module=None and level=2 inside a regular module.
+    mod_det = extract_python_details("a/b.py", "from .. import c\n")
+    assert mod_det.aliases["c"] == "c"
+
+
+def test_extract_python_bare_module_and_syntax_error() -> None:
+    # No module name (standalone root file) + plain class without bases + no-args function.
+    res = extract_python_file(
+        "script.py",
+        "class Plain:\n    X = 1\ndef noop():\n    return 1\n"
+        "if __name__ == '__main__':\n    pass\n",
+        module_name="",
+    )
+    assert any(s.qualified_name == "Plain" and s.signature == "class Plain" for s in res.symbols)
+    assert any(s.signature == "def noop()" for s in res.symbols)
+
+    # Empty relative import inside a top-level file with module_name="" hits empty-base branch.
+    bare_star = extract_python_file("top.py", "from . import *\n", module_name="")
+    assert not any(e.kind_id == EdgeKind.IMPORTS for e in bare_star.edges)
+
+    # SyntaxError gracefully returns FILE node with 0 other symbols/edges.
+    broken = extract_python_file("broken.py", "def bad(:\n    pass\n")
+    assert len(broken.files) == 1
+    assert len(broken.symbols) == 1
+    assert broken.symbols[0].kind_id == NodeKind.FILE
+    assert broken.edges == ()
+
+    # Null byte ValueError also handled cleanly.
+    nul = extract_python_file("nul.py", "x = 1\x00y = 2")
+    assert len(nul.symbols) == 1
+    assert nul.symbols[0].kind_id == NodeKind.FILE
