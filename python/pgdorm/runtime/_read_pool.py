@@ -204,16 +204,21 @@ class ReadPool(_ReadExecutor):
             raise
         return results[0][0]
 
-    async def _run_in_ro[R](self, fn: Callable[[RustPool | RustTx], Awaitable[R]]) -> R:
-        if not self._read_only_wrap:
-            return await fn(self._rust)
-        async with self.read_transaction() as tx:
-            return await fn(tx._rust)
-
     async def _run_read_json(
         self, compiled: RustCompiledQuery, *, single_object: bool, server_mode: bool = False
     ) -> bytes:
-        return await self._run_in_ro(lambda r: r.execute_json(compiled, single_object, server_mode))
+        if not self._read_only_wrap:
+            return await self._rust.execute_json(
+                compiled, single_object=single_object, server_mode=server_mode
+            )
+        rust_tx = await self._rust.begin(read_only=True)
+        try:
+            return await rust_tx.execute_json(
+                compiled, single_object=single_object, server_mode=server_mode, commit=True
+            )
+        except BaseException:
+            await rust_tx.rollback()
+            raise
 
     def _stream_compiled[RetT](
         self,

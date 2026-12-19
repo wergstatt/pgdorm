@@ -144,15 +144,30 @@ def _check_transport_and_version(pool: ReadPool, *, repack_note: str = "") -> li
     ]
 
 
-async def _probe_encoding_and_pipeline(pool: ReadPool) -> tuple[list[DoctorCheck], str]:
-    [(enc, tz, wal_level, slots_raw)] = await pool.all(
-        select_expr(
-            func("current_setting", "client_encoding"),
-            func("current_setting", "TimeZone"),
-            func("current_setting", "wal_level"),
-            func("current_setting", "max_replication_slots"),
+async def _probe_read_checks(pool: ReadPool) -> tuple[list[DoctorCheck], list[DoctorCheck], str]:
+    # Batch the 4 independent read-only probes into a single 1-RTT pipeline wave.
+    async with pool.pipeline() as pipe:
+        h_settings = pipe.add(
+            select_expr(
+                func("current_setting", "client_encoding"),
+                func("current_setting", "TimeZone"),
+                func("current_setting", "wal_level"),
+                func("current_setting", "max_replication_slots"),
+            )
         )
-    )
+        h_uuid = pipe.scalar(
+            select_expr(func("uuidv7")).allow_unprobeable(
+                reason="probes native PostgreSQL 18 volatile uuidv7() generation"
+            )
+        )
+        h_cat = pipe.add(select(PgNamespace).where(PgNamespace.nspname == "pg_catalog"))
+        h_ext = pipe.add(
+            select(PgExtension).where(
+                PgExtension.extname.in_any(["btree_gist", "pg_stat_statements"])
+            )
+        )
+
+    enc, tz, wal_level, slots_raw = h_settings.one()
     enc_ok = str(enc).upper() == "UTF8" and str(tz).upper() in {"UTC", "GMT", "ETC/UTC"}
     wal, slots = str(wal_level).lower(), int(str(slots_raw))
     state = "ready" if wal != "minimal" and slots > 0 else "needs logical decoding"
@@ -167,7 +182,7 @@ async def _probe_encoding_and_pipeline(pool: ReadPool) -> tuple[list[DoctorCheck
             await rust_tx.rollback()
             raise
     pipe_ok = tr_pipe.rtts == 1 and pipe_res[0][0] == [(1,)] and pipe_res[1][0] == [(2,)]
-    return [
+    enc_checks = [
         _mk_check(
             "encoding_timezone",
             enc_ok,
@@ -181,66 +196,19 @@ async def _probe_encoding_and_pipeline(pool: ReadPool) -> tuple[list[DoctorCheck
             f"2-query read transaction pipeline completed in {tr_pipe.rtts} RTT",
             remediation="Verify proxy supports PG v3 Extended Query pipelining.",
         ),
-    ], repack_note
-
-
-async def _probe_prepared_and_rls(pool: ReadPool) -> list[DoctorCheck]:
-    prep_q = select_expr(lit(42))
-    async with pool.trace() as tr_prep:
-        await pool.one(prep_q)
-        await pool.one(prep_q)
-    if pool.prepared_statements:
-        hit = bool(tr_prep.statements and tr_prep.statements[-1].prepared_hit)
-        prep_chk = _mk_check(
-            "prepared_statements",
-            hit,
-            "protocol-level named prepared statements cached cleanly"
-            if hit
-            else "second execution did not hit prepared statement cache",
-            warn=True,
-            remediation="Behind max_prepared_statements=0 proxies, pass prepared_statements=False.",
-        )
-    else:
-        prep_chk = DoctorCheck(
-            name="prepared_statements",
-            status=CheckStatus.PASS,
-            detail="unnamed statement mode active (prepared_statements=False)",
-        )
-
-    async with pool.read_transaction(local_settings={"pgdorm.doctor_probe": "ok"}) as tx:
-        [(probe_val,)] = await tx.all(
-            select_expr(func("current_setting", "pgdorm.doctor_probe", True))
-        )
-    return [
-        prep_chk,
-        _mk_check(
-            "rls_local_settings",
-            probe_val == "ok",
-            "transaction-local set_config(..., true) verified",
-            remediation="Proxy failed to preserve transaction-local GUCs.",
-        ),
     ]
 
-
-async def _probe_pg18_and_catalog(pool: ReadPool) -> list[DoctorCheck]:
-    [(generated_uuid,)] = await pool.all(
-        select_expr(func("uuidv7")).allow_unprobeable(
-            reason="probes native PostgreSQL 18 volatile uuidv7() generation"
-        )
-    )
+    generated_uuid = h_uuid.scalar()
     uuid_ok = isinstance(generated_uuid, UUID) and generated_uuid.version == 7
-    cat_rows = await pool.all(select(PgNamespace).where(PgNamespace.nspname == "pg_catalog"))
+    cat_rows = h_cat.all()
     plan = await pool.explain(select_expr(lit(1)), disable_seqscan=False)
-    ext_rows = await pool.all(
-        select(PgExtension).where(PgExtension.extname.in_any(["btree_gist", "pg_stat_statements"]))
-    )
-    installed = {row.extname: row.extversion for row in ext_rows}
+    installed = {row.extname: row.extversion for row in h_ext.all()}
     ext_summary = (
         ", ".join(f"{k} {v}" for k, v in sorted(installed.items()))
         if installed
         else "none of (btree_gist, pg_stat_statements) installed"
     )
-    return [
+    catalog_checks = [
         _mk_check(
             "pg18_uuidv7",
             uuid_ok,
@@ -269,6 +237,46 @@ async def _probe_pg18_and_catalog(pool: ReadPool) -> list[DoctorCheck]:
             ),
         ),
     ]
+    return enc_checks, catalog_checks, repack_note
+
+
+async def _probe_prepared_and_rls(pool: ReadPool) -> list[DoctorCheck]:
+    prep_q = select_expr(lit(42))
+    async with pool.trace() as tr_prep:
+        await pool.one(prep_q)
+        await pool.one(prep_q)
+    if pool.prepared_statements:
+        hit = bool(tr_prep.statements and tr_prep.statements[-1].prepared_hit)
+        prep_chk = _mk_check(
+            "prepared_statements",
+            hit,
+            "protocol-level named prepared statements cached cleanly"
+            if hit
+            else "second execution did not hit prepared statement cache",
+            warn=True,
+            remediation="Behind max_prepared_statements=0 proxies, pass prepared_statements=False.",
+        )
+    else:
+        prep_chk = DoctorCheck(
+            name="prepared_statements",
+            status=CheckStatus.PASS,
+            detail="unnamed statement mode active (prepared_statements=False)",
+        )
+
+    async with (
+        pool.read_transaction(local_settings={"pgdorm.doctor_probe": "ok"}) as tx,
+        tx.pipeline(commit=True) as pipe,
+    ):
+        h_probe = pipe.scalar(select_expr(func("current_setting", "pgdorm.doctor_probe", True)))
+    return [
+        prep_chk,
+        _mk_check(
+            "rls_local_settings",
+            h_probe.scalar() == "ok",
+            "transaction-local set_config(..., true) verified",
+            remediation="Proxy failed to preserve transaction-local GUCs.",
+        ),
+    ]
 
 
 async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
@@ -277,15 +285,15 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
     can_create_schema = False
     with suppress(_RollbackProbeError):
         async with pool.transaction() as tx:
-            await tx.stage(
-                PgdormDoctorStage,
-                [
-                    PgdormDoctorStage(code="probe-a", val=1),
-                    PgdormDoctorStage(code="probe-b", val=2),
-                ],
-                analyze=False,
-            )
             async with tx.pipeline(commit=False) as pipe:
+                pipe.stage(
+                    PgdormDoctorStage,
+                    [
+                        PgdormDoctorStage(code="probe-a", val=1),
+                        PgdormDoctorStage(code="probe-b", val=2),
+                    ],
+                    analyze=False,
+                )
                 h_hit = pipe.add(
                     update(PgdormDoctorStage)
                     .set(val=10)
@@ -298,13 +306,13 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
                     .where(PgdormDoctorStage.code == "probe-none")
                     .returning(old(PgdormDoctorStage.val), new(PgdormDoctorStage.val))
                 )
+                h_priv = pipe.scalar(
+                    select_expr(func("has_database_privilege", func("current_database"), "CREATE"))
+                )
             updated = h_hit.one()
             miss_empty = h_miss.all() == []
             probe_old_new = (int(updated[0]), int(updated[1]))
-            [(can_create_raw,)] = await tx.all(
-                select_expr(func("has_database_privilege", func("current_database"), "CREATE"))
-            )
-            can_create_schema = bool(can_create_raw)
+            can_create_schema = bool(h_priv.scalar())
             raise _RollbackProbeError
     stage_ok = miss_empty and probe_old_new == (1, 10)
     return [
@@ -336,11 +344,11 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
 
 async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport:
     """Run live PostgreSQL 18+ compatibility checks (read-only unless `write_probe=True`)."""
-    enc_checks, repack_note = await _probe_encoding_and_pipeline(pool)
+    enc_checks, catalog_checks, repack_note = await _probe_read_checks(pool)
     checks = _check_transport_and_version(pool, repack_note=repack_note)
     checks.extend(enc_checks)
     checks.extend(await _probe_prepared_and_rls(pool))
-    checks.extend(await _probe_pg18_and_catalog(pool))
+    checks.extend(catalog_checks)
     if write_probe:
         if isinstance(pool, Pool):
             checks.extend(await _run_write_probes(pool))

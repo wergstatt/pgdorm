@@ -4,22 +4,56 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import assert_never
 
-from pgdorm._pgdorm import PostgresError, RustCompiledDdl, RustPool, ddl_as_query
-from pgdorm.enums import PoolMode
+from pgdorm._pgdorm import PostgresError, RustCompiledDdl, RustCompiledQuery, RustPool
 from pgdorm.model import (
     AnyTable,
+    Col,
     FrozenRegistry,
     Grant,
     Registry,
     RegistryItem,
     Role,
     SchemaLintError,
+    Table,
+    col,
+    pk,
 )
-from pgdorm.query import compile_statement, func, select_expr
-from pgdorm.runtime._tx import _TxContext
+from pgdorm.query import compile_statement, func, select, select_expr
 
 _DUPLICATE_OBJECT_SQLSTATE = "42710"
 _DEFAULT_SEQUENCE_PRIVS: tuple[str, ...] = ("USAGE", "SELECT")
+
+
+class _PgRoles(Table, schema="pg_catalog", read_only=True):
+    rolname: Col[str] = pk()
+
+
+_PgRoles.__pg_table__ = "pg_roles"
+
+
+class _PgNamespace(Table, schema="pg_catalog", read_only=True):
+    oid: Col[int] = pk()
+    nspname: Col[str] = col()
+
+
+_PgNamespace.__pg_table__ = "pg_namespace"
+
+
+class _PgClass(Table, schema="pg_catalog", read_only=True):
+    oid: Col[int] = pk()
+    relname: Col[str] = col()
+    relnamespace: Col[int] = col()
+
+
+_PgClass.__pg_table__ = "pg_class"
+
+
+class _PgPolicy(Table, schema="pg_catalog", read_only=True):
+    polrelid: Col[int] = col()
+    polname: Col[str] = col()
+
+
+_PgPolicy.__pg_table__ = "pg_policy"
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -259,50 +293,142 @@ async def _exec_ddl_if_absent(rust_pool: RustPool, ddl: RustCompiledDdl) -> bool
     return True
 
 
-async def _fetch_session_user(rust_pool: RustPool, *, search_path: str | None) -> str:
-    stmt = select_expr(func("current_setting", "session_authorization"))
-    rows, _ = await rust_pool.execute_compiled(compile_statement(stmt, search_path=search_path))
-    row = rows[0]
-    assert isinstance(row, tuple)
-    return str(row[0])
-
-
-async def bootstrap_rbac_and_rls(
+async def _fetch_rbac_existing_state(
     rust_pool: RustPool,
     tables: Sequence[AnyTable],
     roles: Sequence[Role],
     *,
-    search_path: str | None = None,
-    pool_mode: PoolMode = PoolMode.DIRECT,
-) -> list[str]:
-    """Idempotently bootstrap declared roles, grants, FORCE RLS, and policies."""
-    current_user = await _fetch_session_user(rust_pool, search_path=search_path) if roles else None
+    search_path: str | None,
+) -> tuple[str | None, frozenset[str], frozenset[tuple[str, str, str]]]:
+    role_names = [role.name for role in roles]
+    policy_schemas = list(
+        dict.fromkeys(
+            tbl.__pg_schema__ or search_path or "public"
+            for tbl in tables
+            if tbl.__pg_temp_mode__ is None
+            and not tbl.__pg_read_only__
+            and tbl.__pg_resolved_policies__
+        )
+    )
+    queries: list[RustCompiledQuery] = []
+    idx_user: int | None = None
+    idx_roles: int | None = None
+    idx_policies: int | None = None
+    if role_names:
+        idx_user = len(queries)
+        queries.append(
+            compile_statement(
+                select_expr(func("current_setting", "session_authorization")),
+                search_path=search_path,
+            )
+        )
+        idx_roles = len(queries)
+        queries.append(
+            compile_statement(
+                select(_PgRoles)
+                .columns(_PgRoles.rolname)
+                .where(_PgRoles.rolname.in_any(role_names)),
+                search_path=search_path,
+            )
+        )
+    if policy_schemas:
+        idx_policies = len(queries)
+        queries.append(
+            compile_statement(
+                select(_PgPolicy)
+                .join(_PgClass, on=_PgPolicy.polrelid == _PgClass.oid)
+                .join(_PgNamespace, on=_PgClass.relnamespace == _PgNamespace.oid)
+                .columns(_PgNamespace.nspname, _PgClass.relname, _PgPolicy.polname)
+                .where(_PgNamespace.nspname.in_any(policy_schemas)),
+                search_path=search_path,
+            )
+        )
+    if not queries:
+        return None, frozenset(), frozenset()
+    results = await rust_pool.execute_pipeline(queries)
+    current_user: str | None = None
+    if idx_user is not None:
+        user_row = results[idx_user][0][0]
+        assert isinstance(user_row, tuple)
+        current_user = str(user_row[0])
+    existing_roles: frozenset[str] = frozenset()
+    if idx_roles is not None:
+        existing_roles = frozenset(
+            str(row[0]) for row in results[idx_roles][0] if isinstance(row, tuple)
+        )
+    existing_policies: frozenset[tuple[str, str, str]] = frozenset()
+    if idx_policies is not None:
+        existing_policies = frozenset(
+            (str(row[0]), str(row[1]), str(row[2]))
+            for row in results[idx_policies][0]
+            if isinstance(row, tuple)
+        )
+    return current_user, existing_roles, existing_policies
+
+
+def _filter_missing_roles_and_policies(
+    tables: Sequence[AnyTable],
+    roles: Sequence[Role],
+    *,
+    current_user: str | None,
+    existing_roles: frozenset[str],
+    existing_policies: frozenset[tuple[str, str, str]],
+    search_path: str | None,
+) -> tuple[RustCompiledDdl, ...]:
+    missing_roles = [role for role in roles if role.name not in existing_roles]
     plan = plan_rbac_bootstrap_ddls(
         tables,
         roles,
         current_user=current_user,
         search_path=search_path,
     )
-    executed: list[str] = []
-    for ddl in plan.role_ddls:
-        if await _exec_ddl_if_absent(rust_pool, ddl):
-            executed.append(ddl.sql)
-    async with _TxContext(
+    missing_role_sqls = {RustCompiledDdl.create_role(role.name).sql for role in missing_roles}
+    policy_ddls: list[RustCompiledDdl] = []
+    seen_policies: set[str] = set()
+    for tbl in tables:
+        if tbl.__pg_temp_mode__ is not None or tbl.__pg_read_only__:
+            continue
+        schema = tbl.__pg_schema__ or search_path or "public"
+        for pol in tbl.__pg_resolved_policies__:
+            if (schema, tbl.__pg_table__, pol.name) in existing_policies:
+                continue
+            spec = _PolicyDdlSpec(
+                schema=schema,
+                table=tbl.__pg_table__,
+                name=pol.name,
+                using_sql=pol.using_sql,
+                with_check_sql=pol.with_check_sql,
+                cmd=pol.cmd.value,
+                permissive=pol.permissive,
+                roles=pol.roles,
+            )
+            _append_unique(policy_ddls, seen_policies, RustCompiledDdl.create_policy(spec))
+    return (
+        *(ddl for ddl in plan.role_ddls if ddl.sql in missing_role_sqls),
+        *plan.grant_and_rls_ddls,
+        *policy_ddls,
+    )
+
+
+async def prepare_rbac_bootstrap_ddls(
+    rust_pool: RustPool,
+    tables: Sequence[AnyTable],
+    roles: Sequence[Role],
+    *,
+    search_path: str | None = None,
+) -> tuple[RustCompiledDdl, ...]:
+    """Fetch existing roles/policies in at most 1 RTT and return missing RBAC/RLS DDLs."""
+    current_user, existing_roles, existing_policies = await _fetch_rbac_existing_state(
         rust_pool,
+        tables,
+        roles,
         search_path=search_path,
-        pool_mode=pool_mode,
-        isolation=None,
-        read_only=False,
-        deferrable=False,
-        local_settings=None,
-    ) as tx:
-        await tx._rust.execute_pipeline(
-            [ddl_as_query(ddl) for ddl in plan.grant_and_rls_ddls],
-            commit=True,
-        )
-        tx._committed = True
-    executed.extend(ddl.sql for ddl in plan.grant_and_rls_ddls)
-    for ddl in plan.policy_ddls:
-        if await _exec_ddl_if_absent(rust_pool, ddl):
-            executed.append(ddl.sql)
-    return executed
+    )
+    return _filter_missing_roles_and_policies(
+        tables,
+        roles,
+        current_user=current_user,
+        existing_roles=existing_roles,
+        existing_policies=existing_policies,
+        search_path=search_path,
+    )

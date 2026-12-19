@@ -81,8 +81,7 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
         )
 
     assert tr.rtts == 1
-    expected_stmts = 8 if pg_db.pool_mode == "transaction" else 7
-    assert tr.statement_count == expected_stmts
+    assert tr.statement_count == 6
     dorm = h_dorm.one()
     plan = h_plan.one()
     reg = h_reg.one()

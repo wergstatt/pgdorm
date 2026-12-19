@@ -192,22 +192,20 @@ class ScopedReadPool(_ReadExecutor):
         rows, _ = await self._run_scoped_pipeline(compiled, hydrate_cls=hydrate_cls)
         return rows
 
-    def _open_scoped_tx(self) -> AbstractAsyncContextManager[ReadTransaction]:
-        return _TxContext(
-            self._rust,
-            search_path=self._search_path,
-            pool_mode=self._pool_mode,
-            isolation=None,
-            read_only=self._read_only_wrap,
-            deferrable=False,
-            local_settings=_NormalizedSettings(self._base_settings),
-        )
-
     async def _run_read_json(
         self, compiled: RustCompiledQuery, *, single_object: bool, server_mode: bool = False
     ) -> bytes:
-        async with self._open_scoped_tx() as tx:
-            return await tx._rust.execute_json(compiled, single_object, server_mode)
+        rust_tx = await self._rust.begin(
+            read_only=self._read_only_wrap,
+            local_settings=list(self._base_settings),
+        )
+        try:
+            return await rust_tx.execute_json(
+                compiled, single_object=single_object, server_mode=server_mode, commit=True
+            )
+        except BaseException:
+            await rust_tx.rollback()
+            raise
 
     async def _exec_json_one_or_none(
         self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT

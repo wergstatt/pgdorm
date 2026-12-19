@@ -28,14 +28,12 @@
   ]
 # ---
 # name: test_1rtt_transactional_currval_and_rls_local_settings[rls_currval_1rtt_trace]
-  Trace(rtts=1, statements=7, flushes=[
+  Trace(rtts=1, statements=6, flushes=[
     Wave(sync=1, sql=[
       ---
         BEGIN
       ---
-        SELECT set_config($1, $2, true)
-      ---
-        SELECT set_config($1, $2, true)
+        SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u
       ---
         INSERT INTO core.dormitory (region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)

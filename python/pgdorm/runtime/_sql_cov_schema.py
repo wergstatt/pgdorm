@@ -358,22 +358,32 @@ async def _probe_exclude_predicates(
     search_path: str | None,
     record_rollup: RecordRollupFn,
 ) -> None:
+    partial = [
+        (ex.name, ex.where_sql, Expr(ex.where_expr))
+        for ex in dml_table.__pg_resolved_excludes__
+        if ex.where_expr is not None and ex.where_sql is not None
+    ]
+    if not partial:
+        return
+    cols = [
+        agg
+        for _, _, expr in partial
+        for agg in (bool_or(expr.is_true()), bool_or(expr.is_not_true()))
+    ]
+    stmt = select(dml_table).columns(*cols)
+    rows = await _exec_silent_rows(rust, compile_statement(stmt, search_path=search_path))
+    if not (rows and isinstance(rows[0], tuple) and len(rows[0]) == len(cols)):
+        return
     tkey = table_key_of(dml_table)
-    for ex in dml_table.__pg_resolved_excludes__:
-        if ex.where_expr is None or ex.where_sql is None:
-            continue
-        expr: Expr[bool] = Expr(ex.where_expr)
-        stmt = select(dml_table).columns(bool_or(expr.is_true()), bool_or(expr.is_not_true()))
-        compiled = compile_statement(stmt, search_path=search_path)
-        rows = await _exec_silent_rows(rust, compiled)
-        if rows and isinstance(rows[0], tuple) and len(rows[0]) == 2:
-            checked, exempt = bool(rows[0][0]), bool(rows[0][1])
-            record_rollup(
-                dml_table,
-                f"schema_exclude:{tkey}:{ex.name}",
-                _exclude_branches(ex.name, ex.where_sql),
-                [checked, exempt, False],
-            )
+    row = rows[0]
+    for idx, (ex_name, where_sql, _) in enumerate(partial):
+        checked, exempt = bool(row[idx * 2]), bool(row[idx * 2 + 1])
+        record_rollup(
+            dml_table,
+            f"schema_exclude:{tkey}:{ex_name}",
+            _exclude_branches(ex_name, where_sql),
+            [checked, exempt, False],
+        )
 
 
 async def _probe_generated_columns(
