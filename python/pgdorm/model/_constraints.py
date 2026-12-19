@@ -20,7 +20,7 @@ from pgdorm.model._defaults import (
     validate_fk_deferrable,
 )
 from pgdorm.model._expr import BoolPredicate, ExprBase, coerce_bool_predicate
-from pgdorm.model._expr_ops import OrderSpec, ValueExpr
+from pgdorm.model._expr_ops import ValueExpr
 from pgdorm.model._ir_specs import (
     PartitionBy,
     PolicySubqueryCheck,
@@ -94,20 +94,59 @@ def _set_attrs(obj: object, **attrs: object) -> None:
         object.__setattr__(obj, k, v)
 
 
+def _make_index_order(
+    col: ColRefArg | ExprBase,
+    *,
+    desc: bool,
+    nulls_first: bool,
+    nulls_last: bool,
+    opclass: str | None,
+) -> _IndexOrder:
+    if not isinstance(col, (ColBase, ExprBase)):
+        raise TypeError(
+            f"pg.Index column item expects a Col descriptor or Expr, got {type(col).__name__}"
+        )
+    if nulls_first and nulls_last:
+        raise ValueError("Index column cannot specify both nulls_first=True and nulls_last=True.")
+    return _IndexOrder(
+        col_ref=col,
+        desc=desc,
+        nulls_first=nulls_first,
+        nulls_last=nulls_last,
+        opclass=validate_qual_ident("opclass", opclass) if opclass is not None else None,
+    )
+
+
+def _normalize_include_refs(include: Sequence[ColRefArg]) -> tuple[ColRefArg, ...]:
+    if isinstance(include, (ColBase, str, bytes)) or not isinstance(include, Sequence):
+        raise TypeError(
+            "pg.Index(..., include=...) expects a sequence of Col descriptors, "
+            f"got {type(include).__name__}"
+        )
+    out: list[ColRefArg] = []
+    for item in include:
+        if not isinstance(item, ColBase):
+            raise TypeError(
+                "pg.Index(..., include=...) entries must be Col descriptors (not expressions), "
+                f"got {type(item).__name__}"
+            )
+        out.append(item)
+    return tuple(out)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _IndexOrder:
-    col_ref: ColRefArg
+    col_ref: ColRefArg | ExprBase
     desc: bool = False
     nulls_first: bool = False
     nulls_last: bool = False
+    opclass: str | None = None
 
 
-type IndexColArg = ColRefArg | _IndexOrder | OrderSpec | ExprBase
+type IndexColArg = ColRefArg | _IndexOrder | ExprBase
 
 
 def canonical_index_order(*, desc: bool, nulls_first: bool, nulls_last: bool) -> IndexOrder:
-    if nulls_first and nulls_last:
-        raise ValueError("Index column cannot specify both nulls_first=True and nulls_last=True.")
     if desc:
         return IndexOrder.DESC_NULLS_LAST if nulls_last else IndexOrder.DESC
     return IndexOrder.ASC_NULLS_FIRST if nulls_first else IndexOrder.ASC
@@ -115,7 +154,7 @@ def canonical_index_order(*, desc: bool, nulls_first: bool, nulls_last: bool) ->
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Index:
-    """Declarative table-level index (B-tree/GIN/GiST/BRIN/Hash/custom AM, opclass, `with_`)."""
+    """Declarative table-level index (B-tree/GIN/GiST/BRIN/Hash/custom AM, `include`, `with_`)."""
 
     col_refs: tuple[IndexColArg, ...]
     unique: bool = False
@@ -123,7 +162,7 @@ class Index:
     where_sql: str | None = None
     where_cols: tuple[str, ...] = ()
     using: IndexMethod | IndexAccessMethod = IndexMethod.BTREE
-    opclass: str | None = None
+    include_refs: tuple[ColRefArg, ...] = ()
     storage_params: tuple[tuple[str, str], ...] = ()
 
     def __init__(
@@ -134,11 +173,12 @@ class Index:
         nulls: UniqueNulls | None = None,
         where: BoolPredicate | None = None,
         using: IndexMethod | IndexAccessMethod = IndexMethod.BTREE,
-        opclass: str | None = None,
+        include: Sequence[ColRefArg] = (),
         with_: Mapping[str, StorageParamValue] | None = None,
     ) -> None:
         _require_opt_enum(nulls, UniqueNulls, param="nulls")
         validated_using = _validate_index_using(using)
+        include_refs = _normalize_include_refs(include)
         coerced_where = (
             coerce_bool_predicate(where, context="pg.Index(..., where=...)")
             if where is not None
@@ -154,17 +194,46 @@ class Index:
                 tuple(coerced_where._rust.referenced_columns()) if coerced_where is not None else ()
             ),
             using=validated_using,
-            opclass=validate_qual_ident("opclass", opclass) if opclass is not None else None,
+            include_refs=include_refs,
             storage_params=_normalize_storage_params(with_),
         )
 
     @staticmethod
-    def asc(col: ColRefArg, *, nulls_first: bool = False, nulls_last: bool = False) -> _IndexOrder:
-        return _IndexOrder(col_ref=col, desc=False, nulls_first=nulls_first, nulls_last=nulls_last)
+    def col(
+        col: ColRefArg | ExprBase,
+        *,
+        desc: bool = False,
+        nulls_first: bool = False,
+        nulls_last: bool = False,
+        opclass: str | None = None,
+    ) -> _IndexOrder:
+        return _make_index_order(
+            col, desc=desc, nulls_first=nulls_first, nulls_last=nulls_last, opclass=opclass
+        )
 
     @staticmethod
-    def desc(col: ColRefArg, *, nulls_first: bool = False, nulls_last: bool = False) -> _IndexOrder:
-        return _IndexOrder(col_ref=col, desc=True, nulls_first=nulls_first, nulls_last=nulls_last)
+    def asc(
+        col: ColRefArg | ExprBase,
+        *,
+        nulls_first: bool = False,
+        nulls_last: bool = False,
+        opclass: str | None = None,
+    ) -> _IndexOrder:
+        return _make_index_order(
+            col, desc=False, nulls_first=nulls_first, nulls_last=nulls_last, opclass=opclass
+        )
+
+    @staticmethod
+    def desc(
+        col: ColRefArg | ExprBase,
+        *,
+        nulls_first: bool = False,
+        nulls_last: bool = False,
+        opclass: str | None = None,
+    ) -> _IndexOrder:
+        return _make_index_order(
+            col, desc=True, nulls_first=nulls_first, nulls_last=nulls_last, opclass=opclass
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

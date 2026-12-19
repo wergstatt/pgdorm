@@ -1,7 +1,7 @@
 import hashlib
 from collections.abc import Sequence
 
-from pgdorm._pgdorm import auto_pg_ident, clamp_pg_ident
+from pgdorm._pgdorm import auto_pg_ident
 
 
 def auto_pk_ident(table: str, cols: Sequence[str]) -> str:
@@ -16,6 +16,15 @@ def auto_fk_ident(table: str, cols: Sequence[str], ref_table: str, ref_cols: Seq
     return auto_pg_ident("fk", table, [*cols, "->", ref_table, *ref_cols])
 
 
+def _normalize_active_opclasses(opclasses: Sequence[str | None]) -> tuple[str, ...]:
+    trimmed = [oc.strip() if oc is not None else "" for oc in opclasses]
+    end = 0
+    for idx, entry in enumerate(trimmed):
+        if entry:
+            end = idx + 1
+    return tuple(trimmed[:end])
+
+
 def auto_ix_ident(
     table: str,
     cols: Sequence[str],
@@ -24,7 +33,7 @@ def auto_ix_ident(
     unique: bool = False,
     where_sql: str | None = None,
     using: str | None = None,
-    opclass: str | None = None,
+    opclasses: Sequence[str | None] = (),
 ) -> str:
     parts = [
         *cols,
@@ -39,10 +48,9 @@ def auto_ix_ident(
         using_norm = using.strip().lower()
         if using_norm and using_norm != "btree":
             parts.extend(("|u:", using_norm))
-    if opclass is not None:
-        oc_norm = opclass.strip()
-        if oc_norm:
-            parts.extend(("|oc:", oc_norm))
+    active_ocs = _normalize_active_opclasses(opclasses)
+    if active_ocs:
+        parts.extend(("|oc:", *active_ocs))
     return auto_pg_ident("ix", table, parts)
 
 
@@ -69,14 +77,9 @@ def auto_ex_ident(
     elements: Sequence[tuple[str, str]],
     where_sql: str | None = None,
 ) -> str:
-    payload = "|".join(
-        (
-            table,
-            using.strip().lower(),
-            ",".join(f"{col}:{op}" for col, op in elements),
-            where_sql.strip() if where_sql is not None else "",
-        )
-    )
-    digest = hashlib.blake2b(payload.encode("utf-8"), digest_size=3).hexdigest()
-    cols_slug = "__".join(col for col, _ in elements)
-    return clamp_pg_ident(f"ex__{table}__{cols_slug}__{digest}")
+    parts = [
+        using.strip().lower(),
+        *(f"{col}:{op}" for col, op in elements),
+        where_sql.strip() if where_sql is not None else "",
+    ]
+    return auto_pg_ident("ex", table, parts)

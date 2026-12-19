@@ -114,7 +114,8 @@ class ResolvedIndex:
     nulls_not_distinct: bool = False
     where_sql: str | None = None
     using: IndexMethod | str = IndexMethod.BTREE
-    opclass: str | None = None
+    opclasses: tuple[str | None, ...] = ()
+    include: tuple[str, ...] = ()
     exprs: tuple[str | None, ...] = ()
     storage_params: tuple[tuple[str, str], ...] = ()
 
@@ -166,6 +167,7 @@ class ColumnIrSpec:
     is_discriminator: bool = False
     default_sql: str | None = None
     generated: GeneratedSpec | None = None
+    collation: str | None = None
     comment: str | None = None
 
 
@@ -206,6 +208,7 @@ def build_table_ir_spec(
             is_discriminator=c.name == disc_col,
             default_sql=c.default_sql,
             generated=c.generated,
+            collation=c.collation,
             comment=c.comment,
         )
         for name in cls.__pg_own_columns__

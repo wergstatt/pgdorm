@@ -44,7 +44,6 @@ from pgdorm.model._defaults import (
     _FieldSpec,
 )
 from pgdorm.model._expr import ExprBase
-from pgdorm.model._expr_ops import OrderSpec
 from pgdorm.model._ir_specs import (
     ResolvedCheck,
     ResolvedExclude,
@@ -387,12 +386,15 @@ def format_index_details(
     columns: Sequence[str],
     *,
     using: str = "btree",
-    opclass: str | None = None,
+    opclasses: Sequence[str | None] = (),
+    include: Sequence[str] = (),
     where_sql: str | None = None,
 ) -> str:
     parts = [f"columns=({', '.join(columns)})", f"using={using}"]
-    if opclass is not None:
-        parts.append(f"opclass={opclass!r}")
+    if any(oc is not None for oc in opclasses):
+        parts.append(f"opclasses={tuple(opclasses)!r}")
+    if include:
+        parts.append(f"include=({', '.join(include)})")
     if where_sql is not None:
         parts.append(f"where={where_sql!r}")
     return ", ".join(parts)
@@ -608,36 +610,61 @@ def _resolve_index_col(
     item: IndexColArg,
     columns: dict[str, ColBase],
     resolve_ref: Callable[[ColRefArg], str],
-) -> tuple[str, IndexOrder, str | None]:
+) -> tuple[str, IndexOrder, str | None, str | None]:
     match item:
-        case _IndexOrder(col_ref=ref, desc=d, nulls_first=nf, nulls_last=nl):
-            return (
-                resolve_ref(ref),
-                canonical_index_order(desc=d, nulls_first=nf, nulls_last=nl),
-                None,
-            )
-        case OrderSpec(column=col_name, descending=d, nulls_first=nf, nulls_last=nl):
-            if not col_name:
-                raise SchemaLintError(
-                    f"Index on table {cls.__name__!r} only accepts column references in OrderSpec."
+        case _IndexOrder(col_ref=ref, desc=d, nulls_first=nf, nulls_last=nl, opclass=oc):
+            order = canonical_index_order(desc=d, nulls_first=nf, nulls_last=nl)
+            if isinstance(ref, ExprBase):
+                _reject_virtual_generated_cols(
+                    cls.__name__, "Index(expr)", ref._rust.referenced_columns(), columns
                 )
-            if col_name not in columns:
-                raise SchemaLintError(
-                    f"Index on {cls.__name__!r} references unknown column {col_name!r}"
-                )
-            return (
-                col_name,
-                canonical_index_order(desc=d, nulls_first=nf, nulls_last=nl),
-                None,
-            )
+                sql = ref._rust.to_ddl_sql()
+                return (expr_slug(sql), order, sql, oc)
+            return (resolve_ref(ref), order, None, oc)
         case ExprBase():
             _reject_virtual_generated_cols(
                 cls.__name__, "Index(expr)", item._rust.referenced_columns(), columns
             )
             sql = item._rust.to_ddl_sql()
-            return (expr_slug(sql), IndexOrder.ASC, sql)
+            return (expr_slug(sql), IndexOrder.ASC, sql, None)
+        case ColBase():
+            return (resolve_ref(item), IndexOrder.ASC, None, None)
         case _:
-            return (resolve_ref(item), IndexOrder.ASC, None)
+            raise SchemaLintError(
+                f"Index on table {cls.__name__!r} does not accept {type(item).__name__}; "
+                "use Col, Expr, or pg.Index.asc/desc/col(...)."
+            )
+
+
+def _resolve_index_include(
+    cls: SchemaTableCls,
+    include_refs: Sequence[ColRefArg],
+    key_cols: tuple[str, ...],
+    columns: dict[str, ColBase],
+    resolve_ref: Callable[[ColRefArg], str],
+) -> tuple[str, ...]:
+    if not include_refs:
+        return ()
+    key_set = set(key_cols)
+    seen: set[str] = set()
+    out: list[str] = []
+    for ref in include_refs:
+        name = resolve_ref(ref)
+        if name in key_set:
+            raise SchemaLintError(
+                f"{cls.__name__}.Index({', '.join(key_cols)}): include column {name!r} "
+                "overlaps with index key columns."
+            )
+        if name in seen:
+            raise SchemaLintError(
+                f"{cls.__name__}.Index({', '.join(key_cols)}): duplicate include column {name!r}."
+            )
+        seen.add(name)
+        out.append(name)
+    _reject_virtual_generated_cols(
+        cls.__name__, f"Index({', '.join(key_cols)}, include=...)", out, columns
+    )
+    return tuple(out)
 
 
 def _resolve_index_constraint(
@@ -648,16 +675,21 @@ def _resolve_index_constraint(
     seen_index_names: dict[str, str],
 ) -> ResolvedIndex:
     resolved = [_resolve_index_col(cls, r, columns, resolve_ref) for r in constraint.col_refs]
-    col_names = tuple(c for c, _, _ in resolved)
+    col_names = tuple(c for c, _, _, _ in resolved)
     _reject_virtual_generated_cols(
         cls.__name__, f"Index({', '.join(col_names)})", col_names, columns
     )
     _reject_virtual_generated_cols(
         cls.__name__, f"Index({', '.join(col_names)}, where=...)", constraint.where_cols, columns
     )
-    orders = tuple(o for _, o, _ in resolved)
-    exprs_raw = tuple(e for _, _, e in resolved)
+    include_cols = _resolve_index_include(
+        cls, constraint.include_refs, col_names, columns, resolve_ref
+    )
+    orders = tuple(o for _, o, _, _ in resolved)
+    exprs_raw = tuple(e for _, _, e, _ in resolved)
     exprs = exprs_raw if any(e is not None for e in exprs_raw) else ()
+    opclasses_raw = tuple(oc for _, _, _, oc in resolved)
+    opclasses = opclasses_raw if any(oc is not None for oc in opclasses_raw) else ()
     column_orders = orders if any(orders) else ()
     using_val: IndexMethod | str = (
         constraint.using.name
@@ -671,12 +703,13 @@ def _resolve_index_constraint(
         unique=constraint.unique,
         where_sql=constraint.where_sql,
         using=str(using_val),
-        opclass=constraint.opclass,
+        opclasses=opclasses,
     )
     details = format_index_details(
         col_names,
         using=str(using_val),
-        opclass=constraint.opclass,
+        opclasses=opclasses,
+        include=include_cols,
         where_sql=constraint.where_sql,
     )
     if final_idx_name in seen_index_names:
@@ -701,7 +734,8 @@ def _resolve_index_constraint(
         nulls_not_distinct=nnd,
         where_sql=constraint.where_sql,
         using=using_val,
-        opclass=constraint.opclass,
+        opclasses=opclasses,
+        include=include_cols,
         exprs=exprs,
         storage_params=constraint.storage_params,
     )
@@ -1329,7 +1363,8 @@ def resolve_table_index_entries(cls: SchemaTableCls) -> tuple[tuple[str, str], .
             format_index_details(
                 idx.columns,
                 using=str(idx.using),
-                opclass=idx.opclass,
+                opclasses=idx.opclasses,
+                include=idx.include,
                 where_sql=idx.where_sql,
             ),
         )

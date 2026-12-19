@@ -281,7 +281,9 @@ class Table(_TableSchemaAttrs, metaclass=TableMeta):
             cls.__name__,
             unlogged=cls.__pg_unlogged__,
             temp=False,
-            partitioned=cls.__pg_partition_by__ is not None,
+            partitioned=(
+                cls.__pg_partition_by__ is not None or cls.__pg_external_partition__ is not None
+            ),
         )
         if sti_root is not None:
             propagate_sti_variant_constraints(sti_root, cls)
@@ -378,7 +380,9 @@ def required_extension_specs(tables: Iterable[AnyTable]) -> tuple[Extension, ...
         if _table_needs_btree_gist(tbl) and "btree_gist" not in by_name:
             _add_required_ext(by_name, Extension("btree_gist"))
         if "pg_trgm" not in by_name and any(
-            idx.opclass in ("gin_trgm_ops", "gist_trgm_ops") for idx in tbl.__pg_resolved_indexes__
+            oc in ("gin_trgm_ops", "gist_trgm_ops")
+            for idx in tbl.__pg_resolved_indexes__
+            for oc in idx.opclasses
         ):
             _add_required_ext(by_name, Extension("pg_trgm"))
         for ext in tbl.__pg_extensions__:
