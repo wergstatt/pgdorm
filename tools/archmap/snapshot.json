@@ -78,11 +78,11 @@
       ],
       [
         "pgdorm.enums",
-        73
+        72
       ],
       [
         "pgdorm.query",
-        46
+        45
       ],
       [
         "pgdorm.migrate._catalog",
@@ -199,18 +199,13 @@
       ],
       [
         "pgdorm.codegraph._query",
-        "pgdorm.enums",
-        1
-      ],
-      [
-        "pgdorm.codegraph._query",
         "pgdorm.model",
         1
       ],
       [
         "pgdorm.codegraph._query",
         "pgdorm.query",
-        5
+        4
       ],
       [
         "pgdorm.codegraph._query",
