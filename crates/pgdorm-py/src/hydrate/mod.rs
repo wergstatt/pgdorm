@@ -2,6 +2,7 @@
 
 mod json_coerce;
 mod nested;
+mod nested_slots;
 mod table;
 
 use std::ffi::c_void;

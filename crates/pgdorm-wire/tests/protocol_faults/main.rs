@@ -7,11 +7,17 @@
 #![allow(clippy::unwrap_used, clippy::too_many_lines)]
 
 mod auth_handshake;
+mod cloud_resilience;
 mod framing_and_cancel;
 mod harness;
+mod listener_reconnect;
 mod pipeline_and_retries;
+mod pipeline_reconcile;
 mod pool_and_tx;
+mod pool_and_tx_guards;
+mod pool_and_tx_server;
 mod pooler_and_fusion;
+mod probes_abort_recovery;
 mod probes_pipeline;
+mod probes_streams;
 mod probes_tx_recovery;
-mod resilience_and_listener;

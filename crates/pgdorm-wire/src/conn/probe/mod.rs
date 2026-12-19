@@ -1,16 +1,22 @@
 //! Interleaved `SAVEPOINT _pgdorm_cov` coverage-probe pipeline execution with suffix recovery.
 
-use pgdorm_compiler::{CompiledQuery, ProbeTiming};
-use pgdorm_ir::Value;
+mod salvage;
 
-use crate::conn::pipeline::{
-    is_drop_table_sql, is_read_only_select_sql, BatchBufs, PipelineResponses, PreparedBind,
-};
+use pgdorm_compiler::{CompiledQuery, ProbeTiming};
+
+use crate::conn::pipeline::{is_drop_table_sql, BatchBufs, PipelineResponses, PreparedBind};
 use crate::conn::PgConn;
 use crate::error::WireError;
-use crate::observer::{ExecutedStmt, FlushHooks, FlushSummary};
+use crate::observer::FlushHooks;
 use crate::row::QueryResult;
 use crate::tx::control_query;
+
+pub use salvage::decode_probe_result;
+pub(crate) use salvage::standalone_begin_sql;
+use salvage::{
+    collect_completed_probes, collect_completed_slots, emit_probed_hooks,
+    record_and_remap_failed_slots, FlushMetrics, RawSlotFlush,
+};
 
 const COV_SAVEPOINT: &str = "SAVEPOINT _pgdorm_cov";
 const COV_RELEASE: &str = "RELEASE SAVEPOINT _pgdorm_cov";
@@ -112,66 +118,6 @@ impl SlotKind {
     }
 }
 
-/// Decode a 1-row coverage probe result (`bool[]` or `(bool[], int8)`).
-pub fn decode_probe_result(
-    res: &QueryResult,
-    needs_attempted_count: bool,
-) -> Result<WireProbeOutcome, WireError> {
-    let Some(row) = res.rows.first() else {
-        return Err(WireError::Protocol(
-            "coverage probe returned 0 rows".to_owned(),
-        ));
-    };
-    let sql_hits = match row.decode_col(0)? {
-        Value::Array(_, elems) => elems
-            .into_iter()
-            .map(|v| matches!(v, Value::Bool(true)))
-            .collect(),
-        Value::Null => Vec::new(),
-        other => {
-            return Err(WireError::Codec(format!(
-                "expected bool[] from coverage probe, got {other:?}"
-            )));
-        }
-    };
-    let attempted_rows = if needs_attempted_count {
-        match row.decode_col(1)? {
-            Value::Int8(n) => Some(n.max(0) as u64),
-            Value::Int4(n) => Some(i64::from(n).max(0) as u64),
-            other => {
-                return Err(WireError::Codec(format!(
-                    "expected int8 attempted_rows from coverage probe, got {other:?}"
-                )));
-            }
-        }
-    } else {
-        None
-    };
-    Ok(WireProbeOutcome::Hits {
-        sql_hits,
-        attempted_rows,
-    })
-}
-
-/// Choose standalone wrapper `BEGIN` SQL: `REPEATABLE READ READ ONLY` only when every item
-/// has a compiler-verified unlocked read-only probe, plain `BEGIN` (`READ COMMITTED`) whenever
-/// any item has DML, row locks, or no probe (unprobeable/branchless statements may lock or write).
-pub(crate) fn standalone_begin_sql(items: &[ProbedQuery]) -> &'static str {
-    let pure_read = !items.is_empty()
-        && items.iter().all(|item| {
-            let probe_ok = item
-                .probe
-                .as_ref()
-                .is_some_and(|p| p.timing == ProbeTiming::ReadOnly && !p.has_row_lock);
-            probe_ok && is_read_only_select_sql(&item.query.sql)
-        });
-    if pure_read {
-        "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
-    } else {
-        "BEGIN"
-    }
-}
-
 /// Build the interleaved wire slots for `items[start_idx..]` with optional wrapper/preamble/commit.
 pub(crate) fn build_interleaved_slots(
     prefix: Vec<(CompiledQuery, SlotKind)>,
@@ -261,37 +207,6 @@ fn push_probe_triplet(slots: &mut Vec<WireSlot>, user_idx: usize, is_before: boo
         kind: SlotKind::ProbeRelease { user_idx },
         force_unnamed: true,
     });
-}
-
-struct FlushMetrics {
-    visible_stmts: Vec<ExecutedStmt>,
-    visible_stmt_count: u64,
-    visible_hits: u64,
-    bytes_sent: usize,
-    bytes_recv: usize,
-    wall_us: u64,
-}
-
-impl FlushMetrics {
-    fn new() -> Self {
-        Self {
-            visible_stmts: Vec::new(),
-            visible_stmt_count: 0,
-            visible_hits: 0,
-            bytes_sent: 0,
-            bytes_recv: 0,
-            wall_us: 0,
-        }
-    }
-}
-
-struct RawSlotFlush {
-    pending: Vec<PreparedBind>,
-    results: Vec<QueryResult>,
-    pg_err: Option<(usize, WireError)>,
-    bytes_sent: usize,
-    bytes_recv: usize,
-    wall_us: u64,
 }
 
 impl PgConn {
@@ -522,156 +437,4 @@ impl PgConn {
             wall_us,
         })
     }
-}
-
-fn collect_completed_slots(
-    slots: &[WireSlot],
-    pending: &[PreparedBind],
-    results: Vec<QueryResult>,
-    completed_count: usize,
-    user_results: &mut [Option<QueryResult>],
-    probe_outcomes: &mut [WireProbeOutcome],
-    metrics: &mut FlushMetrics,
-) {
-    for (i, res) in results.into_iter().take(completed_count).enumerate() {
-        let slot = &slots[i];
-        let prep = &pending[i];
-        if slot.kind.is_visible() {
-            metrics.visible_stmt_count += 1;
-            if !prep.need_parse {
-                metrics.visible_hits += 1;
-            }
-            metrics.visible_stmts.push(ExecutedStmt {
-                sql: prep.sql.clone(),
-                op_tag: prep.op_tag.clone(),
-                shape_hash: prep.shape_hash,
-                prepared_hit: !prep.need_parse,
-                rows: res.rows.len(),
-                rows_affected: res.rows_affected,
-            });
-        }
-        match slot.kind {
-            SlotKind::UserExec { user_idx } => {
-                if let Some(target) = user_results.get_mut(user_idx) {
-                    *target = Some(res);
-                }
-            }
-            SlotKind::ProbeExec {
-                user_idx,
-                needs_attempted_count,
-                ..
-            } => {
-                if let Some(target) = probe_outcomes.get_mut(user_idx) {
-                    *target = decode_probe_result(&res, needs_attempted_count)
-                        .unwrap_or_else(|e| WireProbeOutcome::Error(e.to_string()));
-                }
-            }
-            SlotKind::WrapperControl
-            | SlotKind::VisibleControl
-            | SlotKind::ProbeSavepoint { .. }
-            | SlotKind::ProbeRelease { .. } => {}
-        }
-    }
-}
-
-fn record_failed_visible_slot(slot: &WireSlot, prep: &PreparedBind, metrics: &mut FlushMetrics) {
-    if slot.kind.is_visible() {
-        metrics.visible_stmt_count += 1;
-        if !prep.need_parse {
-            metrics.visible_hits += 1;
-        }
-        metrics.visible_stmts.push(ExecutedStmt {
-            sql: prep.sql.clone(),
-            op_tag: prep.op_tag.clone(),
-            shape_hash: prep.shape_hash,
-            prepared_hit: !prep.need_parse,
-            rows: 0,
-            rows_affected: 0,
-        });
-    }
-}
-
-fn record_and_remap_failed_slots(
-    err: &mut WireError,
-    failed_kind: Option<SlotKind>,
-    items: &[ProbedQuery],
-    tail_slots: &[WireSlot],
-    tail_pending: &[PreparedBind],
-    metrics: &mut FlushMetrics,
-) -> Option<usize> {
-    for (slot, prep) in tail_slots.iter().zip(tail_pending) {
-        record_failed_visible_slot(slot, prep, metrics);
-    }
-    remap_probed_error_index(err, failed_kind, items)
-}
-
-fn remap_probed_error_index(
-    err: &mut WireError,
-    failed_kind: Option<SlotKind>,
-    items: &[ProbedQuery],
-) -> Option<usize> {
-    let failed_user_idx = match failed_kind {
-        Some(
-            SlotKind::UserExec { user_idx }
-            | SlotKind::ProbeSavepoint { user_idx }
-            | SlotKind::ProbeRelease { user_idx },
-        ) => Some(user_idx),
-        _ => None,
-    };
-    let WireError::Postgres(ref mut pg) = err else {
-        return failed_user_idx;
-    };
-    match failed_kind {
-        Some(SlotKind::UserExec { user_idx }) => {
-            pg.stmt_index = (items.len() > 1).then_some(user_idx);
-        }
-        Some(SlotKind::ProbeSavepoint { user_idx } | SlotKind::ProbeRelease { user_idx }) => {
-            pg.stmt_index = (items.len() > 1).then_some(user_idx);
-            if let Some(item) = items.get(user_idx) {
-                pg.sql = Some(item.query.sql.clone());
-                pg.op_tag = item.query.op_tag.clone();
-            }
-        }
-        Some(SlotKind::VisibleControl | SlotKind::WrapperControl) => {
-            pg.stmt_index = None;
-        }
-        _ => {}
-    }
-    failed_user_idx
-}
-
-fn collect_completed_probes(
-    user_results: &[Option<QueryResult>],
-    probe_outcomes: Vec<WireProbeOutcome>,
-) -> Vec<CompletedProbe> {
-    user_results
-        .iter()
-        .zip(probe_outcomes)
-        .enumerate()
-        .filter_map(|(user_idx, (res, outcome))| {
-            if res.is_some() || !matches!(outcome, WireProbeOutcome::Skipped) {
-                Some(CompletedProbe {
-                    user_idx,
-                    rows_affected: res.as_ref().map(|r| r.rows_affected),
-                    outcome,
-                })
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
-fn emit_probed_hooks(hooks: &FlushHooks, metrics: &FlushMetrics, err: Option<&WireError>) {
-    hooks.emit_result(
-        FlushSummary {
-            stmt_count: metrics.visible_stmt_count,
-            hits: metrics.visible_hits,
-            bytes_sent: metrics.bytes_sent,
-            bytes_recv: metrics.bytes_recv,
-            wall_us: metrics.wall_us,
-            err,
-        },
-        || metrics.visible_stmts.clone(),
-    );
 }
