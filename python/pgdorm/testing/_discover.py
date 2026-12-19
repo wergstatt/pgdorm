@@ -1,6 +1,7 @@
 """Opt-in static discovery of module-level `PreparedQuery` and zero-arg query builders."""
 
 import annotationlib
+import ast
 import importlib
 import inspect
 import pkgutil
@@ -44,6 +45,16 @@ def _iter_target_modules(root: ModuleType) -> list[ModuleType]:
     return modules
 
 
+def _matches_query_annotation(node: ast.expr) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in _QUERY_RETURN_TOKENS
+    if isinstance(node, ast.Attribute):
+        return node.attr in _QUERY_RETURN_TOKENS
+    if isinstance(node, ast.Subscript):
+        return _matches_query_annotation(node.value)
+    return False
+
+
 def _has_query_return_annotation(fn: FunctionType) -> bool:
     try:
         anns = annotationlib.get_annotations(fn, format=annotationlib.Format.STRING)
@@ -52,7 +63,11 @@ def _has_query_return_annotation(fn: FunctionType) -> bool:
     ret = anns.get("return")
     if not isinstance(ret, str):
         return False
-    return any(tok in ret for tok in _QUERY_RETURN_TOKENS)
+    try:
+        expr = ast.parse(ret, mode="eval").body
+    except SyntaxError:
+        return False
+    return _matches_query_annotation(expr)
 
 
 def _is_zero_arg_query_builder(fn: object, mod_name: str) -> bool:

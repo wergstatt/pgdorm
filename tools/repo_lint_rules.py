@@ -57,6 +57,7 @@ CORE_BENCH_FILES: frozenset[str] = frozenset(
         "bench/run.py",
         "bench/worker.py",
         "bench/worker_stay.py",
+        "bench/worker_tradeoffs.py",
         "bench/worker_workflows.py",
         "bench/profile.py",
         "bench/proxy.py",

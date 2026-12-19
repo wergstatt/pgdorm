@@ -16,6 +16,7 @@ TY_TARGETS: tuple[str, ...] = (
     "bench/run.py",
     "bench/worker.py",
     "bench/worker_stay.py",
+    "bench/worker_tradeoffs.py",
     "bench/worker_workflows.py",
     "bench/profile.py",
     "bench/proxy.py",
@@ -30,6 +31,8 @@ TY_TARGETS: tuple[str, ...] = (
 )
 
 TOOL_TESTS: tuple[str, ...] = (
+    "tools/test_ci_dedup.py",
+    "tools/test_dist_smoke_check.py",
     "tools/test_release.py",
     "tools/test_repo_hygiene.py",
     "tools/test_compat.py",
