@@ -70,7 +70,7 @@
     "fan_in": [
       [
         "pgdorm._pgdorm",
-        66
+        67
       ],
       [
         "pgdorm.model",
@@ -78,7 +78,7 @@
       ],
       [
         "pgdorm.enums",
-        59
+        58
       ],
       [
         "pgdorm.migrate._catalog",
@@ -86,7 +86,7 @@
       ],
       [
         "pgdorm.query",
-        29
+        30
       ]
     ],
     "fan_out": [
@@ -107,8 +107,8 @@
         14
       ],
       [
-        "pgdorm.model._table_builder",
-        12
+        "pgdorm.query._compile",
+        13
       ]
     ],
     "group_edges": [
@@ -235,7 +235,7 @@
       [
         "pgdorm.migrate._exec",
         "pgdorm._pgdorm",
-        4
+        5
       ],
       [
         "pgdorm.migrate._exec",
@@ -260,7 +260,7 @@
       [
         "pgdorm.migrate._exec",
         "pgdorm.query",
-        5
+        6
       ],
       [
         "pgdorm.migrate._exec",
@@ -330,7 +330,7 @@
       [
         "pgdorm.runtime",
         "pgdorm.enums",
-        13
+        12
       ],
       [
         "pgdorm.runtime",
@@ -395,7 +395,7 @@
       "pgdorm.migrate.enums": 1,
       "pgdorm.model": 28,
       "pgdorm.query": 20,
-      "pgdorm.runtime": 21,
+      "pgdorm.runtime": 22,
       "pgdorm.testing": 8,
       "pgdorm.typing": 1
     }

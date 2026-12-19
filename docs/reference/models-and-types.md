@@ -24,7 +24,7 @@ Union alias (`type[Table] | type[TypeTable]`) accepted by schema, DDL, and read-
 
 <!-- dorm:sig pgdorm:Table -->
 ```python title="signature"
-class Table(metaclass=TableMeta):
+class Table(_TableSchemaAttrs, metaclass=TableMeta):
     @property
     def xmin(self) -> int | None: ...
     @classmethod
@@ -1108,7 +1108,7 @@ Typed infix PostgreSQL operator descriptor (`symbol`, `returns`, optional `exten
 <!-- dorm:sig pgdorm:TemporalForeignKey -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalForeignKey:
+class TemporalForeignKey(ForeignKey):
     def __init__(
         self,
         local_refs: tuple[ColRefArg, ...],
@@ -1120,13 +1120,6 @@ class TemporalForeignKey:
         initially_deferred: bool = False,
         enforced: bool = True,
     ) -> None: ...
-    local_refs: tuple[ColRefArg, ...]
-    ref_cols: tuple[ColRefArg, ...]
-    on_delete: OnDelete | SetNull
-    auto_index: bool = True
-    deferrable: bool = False
-    initially_deferred: bool = False
-    enforced: bool = True
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)

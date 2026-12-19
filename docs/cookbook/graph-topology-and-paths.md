@@ -232,7 +232,7 @@ async def simulate_valve_shutoff_zones(pool: pg.Pool, seeded: SeededWaterworks) 
 
 <!-- dorm:wire cookbook_graph_topology_and_paths -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 127 statements in 38 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 127 statements in 34 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 8 statements pipelined ──
@@ -270,7 +270,7 @@ FROM ops.pressure_reducer
 WHERE in_service;
 -- → 3 affected
 
--- ── round trip 2 · 3 statements pipelined ──
+-- ── round trip 2 · 4 statements pipelined ──
 CREATE TEMP TABLE IF NOT EXISTS sp_state (
   node_id BIGINT NOT NULL,
   source_node_id BIGINT NOT NULL,
@@ -287,6 +287,18 @@ SELECT pipe_junction_id, pipe_junction_id, cast(NULL AS BIGINT), $1, $2
 FROM ops.water_pump
 WHERE in_service;
 -- → 2 affected
+INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
+SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
+FROM pg_temp.sp_state
+JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ON CONFLICT (node_id) DO UPDATE SET
+  source_node_id = EXCLUDED.source_node_id,
+  prev_node_id = EXCLUDED.prev_node_id,
+  min_cost = EXCLUDED.min_cost,
+  hops = EXCLUDED.hops
+WHERE EXCLUDED.min_cost < sp_state.min_cost;
+-- → 2 affected
 
 -- ── round trip 3 ──
 INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
@@ -300,7 +312,7 @@ ON CONFLICT (node_id) DO UPDATE SET
   min_cost = EXCLUDED.min_cost,
   hops = EXCLUDED.hops
 WHERE EXCLUDED.min_cost < sp_state.min_cost;
--- → 2 affected
+-- → 5 affected
 
 -- ── round trip 4 ──
 INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
@@ -328,7 +340,7 @@ ON CONFLICT (node_id) DO UPDATE SET
   min_cost = EXCLUDED.min_cost,
   hops = EXCLUDED.hops
 WHERE EXCLUDED.min_cost < sp_state.min_cost;
--- → 5 affected
+-- → 1 affected
 
 -- ── round trip 6 ──
 INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
@@ -370,27 +382,13 @@ ON CONFLICT (node_id) DO UPDATE SET
   min_cost = EXCLUDED.min_cost,
   hops = EXCLUDED.hops
 WHERE EXCLUDED.min_cost < sp_state.min_cost;
--- → 1 affected
 
 -- ── round trip 9 ──
-INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
-SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
-FROM pg_temp.sp_state
-JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
-ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
-ON CONFLICT (node_id) DO UPDATE SET
-  source_node_id = EXCLUDED.source_node_id,
-  prev_node_id = EXCLUDED.prev_node_id,
-  min_cost = EXCLUDED.min_cost,
-  hops = EXCLUDED.hops
-WHERE EXCLUDED.min_cost < sp_state.min_cost;
-
--- ── round trip 10 ──
 SELECT count(*)
 FROM pg_temp.sp_state;
 -- → 1 row
 
--- ── round trip 11 ──
+-- ── round trip 10 ──
 SELECT water_pump.name, count(*) AS junctions, max(sp_state.min_cost) AS furthest_m
 FROM pg_temp.sp_state
 JOIN ops.water_pump ON water_pump.pipe_junction_id = sp_state.source_node_id
@@ -398,7 +396,7 @@ GROUP BY water_pump.name
 ORDER BY water_pump.name ASC;
 -- → 2 rows
 
--- ── round trip 12 ──
+-- ── round trip 11 ──
 SELECT code
 FROM ops.pipe_junction
 WHERE NOT EXISTS (
@@ -409,10 +407,10 @@ WHERE NOT EXISTS (
 ORDER BY code ASC;
 -- → 2 rows
 
--- ── round trip 13 ──
+-- ── round trip 12 ──
 COMMIT;
 
--- ── round trip 14 · 9 statements pipelined ──
+-- ── round trip 13 · 9 statements pipelined ──
 BEGIN;
 CREATE TEMP TABLE IF NOT EXISTS sv_barrier (
   node_id BIGINT NOT NULL,
@@ -481,7 +479,7 @@ WHERE NOT (EXISTS (
 )));
 -- → 7 affected
 
--- ── round trip 15 · 2 statements pipelined ──
+-- ── round trip 14 · 8 statements pipelined ──
 CREATE TEMP TABLE IF NOT EXISTS sv_parent (
   node_id BIGINT NOT NULL,
   parent_id BIGINT NOT NULL,
@@ -497,8 +495,6 @@ WHERE NOT (EXISTS (
   WHERE sv_barrier.node_id = pipe_junction.pipe_junction_id
 ));
 -- → 14 affected
-
--- ── round trip 16 · 6 statements pipelined ──
 DELETE FROM pg_temp.sv_hook;
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
@@ -523,7 +519,7 @@ SET parent_id = sv_snap.parent_id
 FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id;
 
--- ── round trip 17 · 6 statements pipelined ──
+-- ── round trip 15 · 6 statements pipelined ──
 DELETE FROM pg_temp.sv_hook;
 -- → 6 affected
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)

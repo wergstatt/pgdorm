@@ -284,26 +284,22 @@ async def tenant_safe_rate_plans(pool: pg.Pool, lis_id: int, opo_id: int) -> Non
 
 <!-- dorm:wire multitenancy_rls -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 31 statements in 14 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 26 statements in 14 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 · 5 statements pipelined ──
+-- ── round trip 1 · 4 statements pipelined ──
 BEGIN;
-SELECT set_config($1, $2, true);
--- → 1 row
-SELECT set_config($1, $2, true);
--- → 1 row
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u;
+-- → 2 rows
 INSERT INTO ops.front_desk_note (dormitory_id, room_id, message)
 VALUES ($1, $2, $3);
 -- → 1 affected
 COMMIT;
 
--- ── round trip 2 · 4 statements pipelined ──
+-- ── round trip 2 · 3 statements pipelined ──
 BEGIN;
-SELECT set_config($1, $2, true);
--- → 1 row
-SELECT set_config($1, $2, true);
--- → 1 row
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u;
+-- → 2 rows
 INSERT INTO ops.front_desk_note (dormitory_id, room_id, message)
 VALUES ($1, $2, $3);
 -- → 1 affected
@@ -311,12 +307,10 @@ VALUES ($1, $2, $3);
 -- ── round trip 3 ──
 COMMIT;
 
--- ── round trip 4 · 4 statements pipelined ──
+-- ── round trip 4 · 3 statements pipelined ──
 BEGIN READ ONLY;
-SELECT set_config($1, $2, true);
--- → 1 row
-SELECT set_config($1, $2, true);
--- → 1 row
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u;
+-- → 2 rows
 SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM ops.front_desk_note;
 -- → 1 row
@@ -324,12 +318,10 @@ FROM ops.front_desk_note;
 -- ── round trip 5 ──
 COMMIT;
 
--- ── round trip 6 · 4 statements pipelined ──
+-- ── round trip 6 · 3 statements pipelined ──
 BEGIN READ ONLY;
-SELECT set_config($1, $2, true);
--- → 1 row
-SELECT set_config($1, $2, true);
--- → 1 row
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u;
+-- → 2 rows
 SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
 FROM ops.front_desk_note;
 -- → 1 row
@@ -337,12 +329,9 @@ FROM ops.front_desk_note;
 -- ── round trip 7 ──
 COMMIT;
 
--- ── round trip 8 · 4 statements pipelined ──
+-- ── round trip 8 · 3 statements pipelined ──
 BEGIN;
-SELECT set_config($1, $2, true);
--- → 1 row
-SELECT set_config($1, $2, true);
--- → 1 row
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u;
 INSERT INTO ops.front_desk_note (dormitory_id, room_id, message)
 VALUES ($1, $2, $3);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 42501

@@ -403,7 +403,7 @@ Expand the live PostgreSQL capture from `examples/extensions_and_jsonb.py`:
 
 <!-- dorm:wire extensions_and_jsonb -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 37 statements in 24 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 35 statements in 22 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -460,18 +460,20 @@ ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 4 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
-WHERE deptype = $1;
--- → 348 rows
+WHERE deptype = $1 AND classid = $2;
+-- → 2 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 9 · 8 statements pipelined ──
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
+-- ── round trip 9 · 7 statements pipelined ──
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
 FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC;
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
+ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
 -- → 18 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
@@ -492,11 +494,6 @@ ORDER BY idx_cls.relname ASC;
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1);
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1;
--- → 176 rows
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
@@ -506,41 +503,38 @@ FROM pg_catalog.pg_description
 WHERE classoid = $1 AND objoid = ANY($2);
 
 -- ── round trip 10 ──
-BEGIN;
-
--- ── round trip 11 ──
 COMMIT;
 
--- ── round trip 12 · 2 statements pipelined ──
+-- ── round trip 11 · 2 statements pipelined ──
 BEGIN ISOLATION LEVEL SERIALIZABLE;
 SELECT count(*)
 FROM ext_jsonb.guest_preference
 WHERE is_active;
 -- → 1 row
 
--- ── round trip 13 ──
+-- ── round trip 12 ──
 COMMIT;
 
--- ── round trip 14 ──
+-- ── round trip 13 ──
 SELECT legacy_customer_id, email
 FROM ext_legacy.legacy_customer
 ORDER BY legacy_customer_id ASC;
 -- → 1 row
 
--- ── round trip 15 ──
+-- ── round trip 14 ──
 INSERT INTO ext_jsonb.external_order (order_uuid, legacy_customer_id, origin_code, delta_cents, notes)
 VALUES ($1, $2, $3, $4, $5)
 RETURNING external_order_id, order_uuid, legacy_customer_id, origin_code, delta_cents, notes;
 -- → 1 row
 
--- ── round trip 16 ──
+-- ── round trip 15 ──
 SELECT legacy_customer.email, -external_order.delta_cents
 FROM ext_jsonb.external_order
 JOIN ext_legacy.legacy_customer USING (legacy_customer_id)
 WHERE external_order.order_uuid = $1;
 -- → 1 row
 
--- ── round trip 17 ──
+-- ── round trip 16 ──
 INSERT INTO ext_jsonb.external_order (order_uuid, legacy_customer_id, origin_code, delta_cents, notes)
 VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (order_uuid) DO UPDATE SET
@@ -549,7 +543,7 @@ ON CONFLICT (order_uuid) DO UPDATE SET
 RETURNING external_order_id, order_uuid, legacy_customer_id, origin_code, delta_cents, notes;
 -- → 1 row
 
--- ── round trip 18 · 3 statements pipelined ──
+-- ── round trip 17 · 4 statements pipelined ──
 BEGIN;
 CREATE TEMP TABLE IF NOT EXISTS stage_node_root (
   node_id BIGINT NOT NULL,
@@ -562,39 +556,37 @@ SELECT u.c0, u.c1
 FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
 ORDER BY u.ord;
 -- → 5 affected
-
--- ── round trip 19 ──
 UPDATE pg_temp.stage_node_root
 SET root_id = gp.root_id
 FROM pg_temp.stage_node_root AS gp
 WHERE stage_node_root.root_id = gp.node_id AND gp.root_id <> stage_node_root.root_id;
 -- → 3 affected
 
--- ── round trip 20 ──
+-- ── round trip 18 ──
 UPDATE pg_temp.stage_node_root
 SET root_id = gp.root_id
 FROM pg_temp.stage_node_root AS gp
 WHERE stage_node_root.root_id = gp.node_id AND gp.root_id <> stage_node_root.root_id;
 -- → 2 affected
 
--- ── round trip 21 ──
+-- ── round trip 19 ──
 UPDATE pg_temp.stage_node_root
 SET root_id = gp.root_id
 FROM pg_temp.stage_node_root AS gp
 WHERE stage_node_root.root_id = gp.node_id AND gp.root_id <> stage_node_root.root_id;
 
--- ── round trip 22 ──
+-- ── round trip 20 ──
 SELECT count(*)
 FROM pg_temp.stage_node_root;
 -- → 1 row
 
--- ── round trip 23 ──
+-- ── round trip 21 ──
 SELECT node_id, root_id
 FROM pg_temp.stage_node_root
 ORDER BY node_id ASC;
 -- → 5 rows
 
--- ── round trip 24 ──
+-- ── round trip 22 ──
 COMMIT;
 ```
 

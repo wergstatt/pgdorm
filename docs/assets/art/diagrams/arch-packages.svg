@@ -1,4 +1,4 @@
-<!-- archmap source sha256=4f20082adc378b4f73d6a1c30bb0af499f6c1d874250cfbf8ddc60183d83285c -->
+<!-- archmap source sha256=8e4a878952ef73f9f236aefdc0ea658426e5d58d41bacd837131e7ac4cdf359d -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 812.00 686.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:1083px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -73,7 +73,7 @@
 <title>pgdorm.runtime</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M382.03,-219.04C382.03,-219.04 321.97,-219.04 321.97,-219.04 316.51,-219.04 311.05,-213.58 311.05,-208.12 311.05,-208.12 311.05,-197.2 311.05,-197.2 311.05,-191.74 316.51,-186.28 321.97,-186.28 321.97,-186.28 382.03,-186.28 382.03,-186.28 387.49,-186.28 392.95,-191.74 392.95,-197.2 392.95,-197.2 392.95,-208.12 392.95,-208.12 392.95,-213.58 387.49,-219.04 382.03,-219.04"/>
 <text xml:space="preserve" text-anchor="middle" x="352" y="-205.71" font-family="Courier,monospace" font-size="11.00">runtime</text>
-<text xml:space="preserve" text-anchor="middle" x="352" y="-192.21" font-family="Courier,monospace" font-size="11.00">21 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="352" y="-192.21" font-family="Courier,monospace" font-size="11.00">22 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm&#45;&gt;pgdorm.runtime</title>

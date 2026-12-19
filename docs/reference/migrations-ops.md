@@ -769,10 +769,8 @@ Create a cluster-global `NOLOGIN NOBYPASSRLS` capability role.
 <!-- dorm:sig pgdorm.migrate:GrantRole -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class GrantRole(_BaseOp):
+class GrantRole(_RolePairOp):
     op_kind: ClassVar[str] = "grant_role"
-    role: RoleRef
-    grantee: RoleRef
 ```
 
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -785,10 +783,8 @@ Grant membership in a capability role to a grantee role.
 <!-- dorm:sig pgdorm.migrate:RevokeRole -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class RevokeRole(_BaseOp):
+class RevokeRole(_RolePairOp):
     op_kind: ClassVar[str] = "revoke_role"
-    role: RoleRef
-    grantee: RoleRef
 ```
 
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -801,11 +797,8 @@ Revoke membership in a capability role from a grantee role.
 <!-- dorm:sig pgdorm.migrate:GrantSchema -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class GrantSchema(_BaseOp):
+class GrantSchema(_SchemaPrivOp):
     op_kind: ClassVar[str] = "grant_schema"
-    schema: str
-    role: RoleRef
-    privileges: tuple[Privilege | str, ...]
 ```
 
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -818,11 +811,8 @@ Grant schema-level privileges (`USAGE`, `CREATE`) to a role.
 <!-- dorm:sig pgdorm.migrate:RevokeSchema -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class RevokeSchema(_BaseOp):
+class RevokeSchema(_SchemaPrivOp):
     op_kind: ClassVar[str] = "revoke_schema"
-    schema: str
-    role: RoleRef
-    privileges: tuple[Privilege | str, ...]
 ```
 
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -835,12 +825,8 @@ Revoke schema-level privileges (`USAGE`, `CREATE`) from a role.
 <!-- dorm:sig pgdorm.migrate:GrantTable -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class GrantTable(_TableOp):
+class GrantTable(_TablePrivOp):
     op_kind: ClassVar[str] = "grant_table"
-    table: TableRef
-    schema: str | None = None
-    role: RoleRef
-    privileges: tuple[Privilege | str, ...]
 ```
 
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -853,12 +839,8 @@ Grant DML/DDL privileges on a table to a role.
 <!-- dorm:sig pgdorm.migrate:RevokeTable -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class RevokeTable(_TableOp):
+class RevokeTable(_TablePrivOp):
     op_kind: ClassVar[str] = "revoke_table"
-    table: TableRef
-    schema: str | None = None
-    role: RoleRef
-    privileges: tuple[Privilege | str, ...]
 ```
 
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -871,11 +853,8 @@ Revoke DML/DDL privileges on a table from a role.
 <!-- dorm:sig pgdorm.migrate:GrantSchemaSequences -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class GrantSchemaSequences(_BaseOp):
+class GrantSchemaSequences(_SchemaPrivOp):
     op_kind: ClassVar[str] = "grant_schema_sequences"
-    schema: str
-    role: RoleRef
-    privileges: tuple[Privilege | str, ...]
 ```
 
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -888,11 +867,8 @@ Grant privileges on all sequences in a schema to a role.
 <!-- dorm:sig pgdorm.migrate:RevokeSchemaSequences -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class RevokeSchemaSequences(_BaseOp):
+class RevokeSchemaSequences(_SchemaPrivOp):
     op_kind: ClassVar[str] = "revoke_schema_sequences"
-    schema: str
-    role: RoleRef
-    privileges: tuple[Privilege | str, ...]
 ```
 
 Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)

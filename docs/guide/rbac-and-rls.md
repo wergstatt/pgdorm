@@ -285,45 +285,32 @@ Expand the live PostgreSQL capture from `examples/rbac_and_rls.py` to inspect ev
 
 <!-- dorm:wire rbac_and_rls -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 64 statements in 17 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 53 statements in 15 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 · 6 statements pipelined ──
+-- ── round trip 1 · 4 statements pipelined ──
 BEGIN;
-SELECT set_config($1, $2, true);
--- → 1 row
-SELECT set_config($1, $2, true);
--- → 1 row
-SELECT set_config($1, $2, true);
--- → 1 row
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u;
+-- → 3 rows
 INSERT INTO rbac_wing.wing_journal (dorm_wing_id, is_public, entry)
 VALUES ($1, $2, $3)
 RETURNING wing_journal_id, dorm_wing_id, is_public, entry;
 -- → 1 row
 COMMIT;
 
--- ── round trip 2 · 6 statements pipelined ──
+-- ── round trip 2 · 4 statements pipelined ──
 BEGIN READ ONLY;
-SELECT set_config($1, $2, true);
--- → 1 row
-SELECT set_config($1, $2, true);
--- → 1 row
-SELECT set_config($1, $2, true);
--- → 1 row
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u;
+-- → 3 rows
 SELECT wing_journal_id, dorm_wing_id, is_public, entry
 FROM rbac_wing.wing_journal
 ORDER BY entry ASC;
 -- → 2 rows
 COMMIT;
 
--- ── round trip 3 · 6 statements pipelined ──
+-- ── round trip 3 · 4 statements pipelined ──
 BEGIN;
-SELECT set_config($1, $2, true);
--- → 1 row
-SELECT set_config($1, $2, true);
--- → 1 row
-SELECT set_config($1, $2, true);
--- → 1 row
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u;
 INSERT INTO rbac_wing.wing_journal (dorm_wing_id, is_public, entry)
 VALUES ($1, $2, $3);
 COMMIT;
@@ -351,12 +338,10 @@ FROM rbac_wing.wing_journal;
 -- ── round trip 6 ──
 COMMIT;
 
--- ── round trip 7 · 6 statements pipelined ──
+-- ── round trip 7 · 5 statements pipelined ──
 BEGIN READ ONLY;
-SELECT set_config($1, $2, true);
--- → 1 row
-SELECT set_config($1, $2, true);
--- → 1 row
+SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u;
+-- → 2 rows
 SELECT entry
 FROM rbac_wing.wing_journal
 ORDER BY entry ASC;
@@ -380,18 +365,20 @@ ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
 -- → 3 rows
 SELECT objid, refobjid
 FROM pg_catalog.pg_depend
-WHERE deptype = $1;
--- → 348 rows
+WHERE deptype = $1 AND classid = $2;
+-- → 2 rows
 SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 9 · 8 statements pipelined ──
-SELECT attrelid, attnum, attname, pg_catalog.format_type(atttypid, atttypmod), attnotnull, attidentity, attgenerated, atttypid, attndims
+-- ── round trip 9 · 7 statements pipelined ──
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
 FROM pg_catalog.pg_attribute
-WHERE attrelid = ANY($1) AND attnum > $2 AND attisdropped = $3
-ORDER BY attrelid ASC, attnum ASC;
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
+ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
 -- → 9 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
@@ -412,11 +399,6 @@ ORDER BY idx_cls.relname ASC;
 SELECT partrelid, partstrat, partattrs
 FROM pg_catalog.pg_partitioned_table
 WHERE partrelid = ANY($1);
-SELECT pg_type.oid, pg_namespace.nspname
-FROM pg_catalog.pg_type
-JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname <> $1;
--- → 192 rows
 SELECT polrelid, polname, polcmd, polpermissive, pg_catalog.pg_get_expr(polqual, polrelid), pg_catalog.pg_get_expr(polwithcheck, polrelid), cast(polroles AS BIGINT[])
 FROM pg_catalog.pg_policy
 WHERE polrelid = ANY($1)
@@ -426,7 +408,52 @@ SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = $1 AND objoid = ANY($2);
 
--- … 23 more statements in examples/__wire__/rbac_and_rls.sql
+-- ── round trip 10 ──
+SELECT oid, rolname
+FROM pg_catalog.pg_roles
+WHERE oid = ANY($1);
+-- → 2 rows
+
+-- ── round trip 11 · 5 statements pipelined ──
+SELECT rolname
+FROM pg_catalog.pg_roles
+WHERE rolname = ANY($1)
+ORDER BY rolname ASC;
+-- → 2 rows
+SELECT pg_roles.rolname, pg_namespace.nspname, pg_catalog.has_schema_privilege(pg_roles.oid, pg_namespace.oid, $1), pg_catalog.has_schema_privilege(pg_roles.oid, pg_namespace.oid, $2)
+FROM pg_catalog.pg_roles
+CROSS JOIN pg_catalog.pg_namespace
+WHERE pg_roles.rolname = ANY($3) AND pg_namespace.nspname = ANY($4);
+-- → 2 rows
+SELECT pg_roles.rolname, pg_namespace.nspname, pg_class.relname, pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $1), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $2), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $3), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $4), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $5), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $6), pg_catalog.has_table_privilege(pg_roles.oid, pg_class.oid, $7)
+FROM pg_catalog.pg_roles
+CROSS JOIN pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_roles.rolname = ANY($8) AND pg_class.oid = ANY($9);
+-- → 6 rows
+SELECT pg_roles.rolname, pg_namespace.nspname, pg_class.relname, pg_catalog.has_sequence_privilege(pg_roles.oid, pg_class.oid, $1), pg_catalog.has_sequence_privilege(pg_roles.oid, pg_class.oid, $2), pg_catalog.has_sequence_privilege(pg_roles.oid, pg_class.oid, $3)
+FROM pg_catalog.pg_roles
+CROSS JOIN pg_catalog.pg_class
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_roles.rolname = ANY($4) AND pg_namespace.nspname = ANY($5) AND pg_class.relkind = $6;
+-- → 6 rows
+SELECT pg_namespace.nspname, pg_default_acl.defaclobjtype, cast(pg_default_acl.defaclacl AS TEXT[])
+FROM pg_catalog.pg_default_acl
+JOIN pg_catalog.pg_namespace ON pg_default_acl.defaclnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1);
+-- → 2 rows
+
+-- ── round trip 12 ──
+SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
+FROM pg_catalog.pg_constraint
+JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
+JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
+JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
+ORDER BY pg_constraint.conname ASC;
+
+-- … 13 more statements in examples/__wire__/rbac_and_rls.sql
 ```
 
 </details>
