@@ -858,7 +858,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
 
     with pytest.raises(ValueError, match="No RLS USING policies"):
         await assert_rls_coverage(
-            pg_db, Document, role="unknown_role", policies=("workspace_restrictive",)
+            pg_db, Document, role=pg.Role("unknown_role"), policies=("workspace_restrictive",)
         )
 
     # 4. Branching Generated.expr on Step2.Room (heavy_duty := max_weight_kg >= 6000) + json error.

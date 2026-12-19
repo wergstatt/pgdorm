@@ -45,9 +45,7 @@ def pooler_search_path(pool: Pool) -> dict[str, str]:
     """Transaction-local `search_path` matching direct mode on transaction poolers."""
     if pool.pool_mode is not PoolMode.TRANSACTION:
         return {}
-    raw_schemas = getattr(pool, "_search_path_schemas", ())
-    if not raw_schemas and pool.search_path:
-        raw_schemas = tuple(s.strip() for s in pool.search_path.split(",") if s.strip())
+    raw_schemas = pool._search_path_schemas
     parts = [quote_ident(s.strip()) for s in raw_schemas if s.strip()]
     if not parts:
         return {}

@@ -8,15 +8,15 @@ ffi_call_arity = 8  # Max args+kwargs on `_pgdorm` / `Rust*` / `._rust.*` FFI ca
 typing_casts = 15  # Max `typing.cast(...)` calls in `python/pgdorm/` (ratcheted)
 typing_any = 21  # Max `typing.Any` references in `python/pgdorm/` (ratcheted)
 stub_objects = 0  # Max `object` annotations in `python/pgdorm/_pgdorm.pyi`
-public_api_root = 205  # Max symbols in `pgdorm.__all__`
-public_api_migrate = 118  # Max symbols in `pgdorm.migrate.__all__`
+public_api_root = 202  # Max symbols in `pgdorm.__all__`
+public_api_migrate = 126  # Max symbols in `pgdorm.migrate.__all__`
 docs_branch_cov = 70.0  # Docs example branch coverage floor (%)
 rust_diff_cov = 90.0  # Added/modified Rust executable line coverage floor (%)
 sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 
 # Grandfathered public APIs over `function_args`: path::function = parameter cap.
 [function_args]
-"python/pgdorm/model/_fields.py::col" = 12
+"python/pgdorm/model/_fields.py::col" = 9
 "python/pgdorm/model/_fields.py::fk" = 11
 "python/pgdorm/model/_fields.py::self_fk" = 11
 "python/pgdorm/model/_table.py::Table::__init_subclass__" = 10
@@ -99,7 +99,6 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
   "AddForeignKey",
   "AddPrimaryKey",
   "AddTemporalConstraint",
-  "AddUnique",
   "AlterColumnExpression",
   "AlterColumnType",
   "CreateSchema",
@@ -109,7 +108,6 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
   "DropColumnDefault",
   "DropIndex",
   "DropSchema",
-  "DropTable",
   "HazardLevel",
   "LockMode",
   "MigrationHazard",

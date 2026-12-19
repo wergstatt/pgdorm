@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `mig_online_ddl_and_hazards`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 50
+-- round trips: 56
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -247,10 +247,12 @@ ORDER BY extname ASC
 
 -- flush 7 · 1 RTT
 -- [1] → 26 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 3 rows
@@ -338,10 +340,12 @@ ORDER BY extname ASC
 
 -- flush 12 · 1 RTT
 -- [1] → 26 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 3 rows
@@ -489,10 +493,12 @@ ORDER BY extname ASC
 
 -- flush 16 · 1 RTT
 -- [1] → 26 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 3 rows
@@ -671,10 +677,12 @@ ORDER BY extname ASC
 
 -- flush 25 · 1 RTT
 -- [1] → 27 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 4 rows
@@ -735,6 +743,37 @@ FROM ops.room
 WHERE number = $1
 
 -- flush 28 · 1 RTT
+-- [1]
+SELECT pg_index.indisvalid
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class ON pg_index.indexrelid = pg_class.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2
+
+-- flush 29 · 1 RTT
+-- [1]
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uix_room_code_inc
+  ON ops.room (dormitory_id, number) INCLUDE (floor)
+
+-- flush 30 · 1 RTT
+-- [1]
+ALTER TABLE ops.room
+  ADD CONSTRAINT uq_room_promoted UNIQUE USING INDEX uix_room_code_inc
+
+-- flush 31 · 1 RTT
+-- [1]
+REINDEX INDEX CONCURRENTLY ops.uq_room_promoted
+
+-- flush 32 · 1 RTT
+-- [1]
+REPACK (CONCURRENTLY, ANALYZE) ops.room
+
+-- flush 33 · 1 RTT
+-- [1]
+ALTER TABLE ops.room
+  DROP CONSTRAINT IF EXISTS uq_room_promoted
+
+-- flush 34 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -755,12 +794,14 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 29 · 1 RTT
+-- flush 35 · 1 RTT
 -- [1] → 27 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 4 rows
@@ -797,7 +838,7 @@ SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 30 · 1 RTT
+-- flush 36 · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -814,7 +855,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
 ORDER BY pg_constraint.conname ASC
 
--- flush 31 · 1 RTT
+-- flush 37 · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -864,7 +905,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 -- [8]
 COMMIT
 
--- flush 32 · 1 RTT
+-- flush 38 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -885,12 +926,14 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 33 · 1 RTT
+-- flush 39 · 1 RTT
 -- [1] → 27 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 4 rows
@@ -927,7 +970,7 @@ SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 34 · 1 RTT
+-- flush 40 · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -944,7 +987,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
 ORDER BY pg_constraint.conname ASC
 
--- flush 35 · 1 RTT
+-- flush 41 · 1 RTT
 -- [1]
 BEGIN
 -- [2]
@@ -981,7 +1024,7 @@ WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relnam
 -- [6]
 COMMIT
 
--- flush 36 · 1 RTT
+-- flush 42 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -1002,12 +1045,14 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 37 · 1 RTT
+-- flush 43 · 1 RTT
 -- [1] → 27 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 4 rows
@@ -1044,7 +1089,7 @@ SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 38 · 1 RTT
+-- flush 44 · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -1061,7 +1106,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
 ORDER BY pg_constraint.conname ASC
 
--- flush 39 · 1 RTT
+-- flush 45 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration_record
 SET
@@ -1077,11 +1122,11 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
 
--- flush 40 · 1 RTT
+-- flush 46 · 1 RTT
 -- [1]
 DROP INDEX CONCURRENTLY IF EXISTS ops.ix__room__dormitory_id__room_category_type_id__cgjpzw
 
--- flush 41 · 1 RTT
+-- flush 47 · 1 RTT
 -- [1] → 1 affected
 UPDATE _pgdorm.migration_record
 SET lease_expires_at = $1
@@ -1093,12 +1138,12 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 42 · 1 RTT
+-- flush 48 · 1 RTT
 -- [1]
 CREATE INDEX CONCURRENTLY IF NOT EXISTS ix__room__dormitory_id__room_category_type_id__amhvzr
   ON ops.room (dormitory_id, room_category_type_id)
 
--- flush 43 · 1 RTT
+-- flush 49 · 1 RTT
 -- [1] → 1 affected
 UPDATE _pgdorm.migration_record
 SET lease_expires_at = $1
@@ -1110,7 +1155,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 44 · 1 RTT
+-- flush 50 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 2 rows
@@ -1131,7 +1176,7 @@ FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord)
 -- [7]
 COMMIT
 
--- flush 45 · 1 RTT
+-- flush 51 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -1152,12 +1197,14 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 46 · 1 RTT
+-- flush 52 · 1 RTT
 -- [1] → 26 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 3 rows
@@ -1194,7 +1241,7 @@ SELECT cast(room_category_type_id AS INTEGER), code
 FROM core.room_category_type
 ORDER BY room_category_type_id ASC
 
--- flush 47 · 1 RTT
+-- flush 53 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration_record
 SET
@@ -1211,7 +1258,7 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 48 · 1 RTT
+-- flush 54 · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -1219,7 +1266,7 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
 
--- flush 49 · 1 RTT
+-- flush 55 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -1240,12 +1287,14 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 50 · 1 RTT
+-- flush 56 · 1 RTT
 -- [1] → 26 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 3 rows

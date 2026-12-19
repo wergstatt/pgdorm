@@ -67,7 +67,7 @@ Once backfilled and enforced, contract `Guest` by dropping `phone` and locking d
      country: Col[Country | None] = pg.col(default=None)
      birth_date: Col[date | None] = pg.col(default=None)
      ...
-                 opclass="gin_trgm_ops",
+                 using=pg.enums.IndexMethod.GIN,
              ),
 +            pg.Check(pg.func("length", cls.phone_e164, returns=int) > 0),
          )
@@ -109,7 +109,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     phone_idx_name = pg.index_name(AfterContract.Guest, AfterContract.Guest.phone_e164)
     phone_chk_name = pg.constraint_name(
         AfterContract.Guest,
-        kind="check",
+        kind=pg.enums.ConstraintKind.CHECK,
         check=pg.func("length", AfterContract.Guest.phone_e164, returns=int) > 0,
     )
     m_expand = pgm.Migration(
@@ -187,7 +187,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         pool,
         AfterContract.Guest,
         where=AfterContract.Guest.peanut_points == 0,
-        set={AfterContract.Guest.peanut_points: 10},
+        values={AfterContract.Guest.peanut_points: 10},
         batch_size=2,
     )
     assert batched == 3
@@ -207,7 +207,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_backfills_expand_contract -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 151 statements in 44 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 151 statements in 43 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 2 statements pipelined ──
@@ -279,10 +279,12 @@ ORDER BY extname ASC;
 -- → 4 rows
 
 -- ── round trip 5 · 7 statements pipelined ──
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
 -- → 23 rows

@@ -255,3 +255,47 @@ class AliasedJsonbDoc(pg.Table, schema="ext"):
     aliased_jsonb_doc_id: pg.Col[int] = pg.pk()
     payload: pg.Col[AnnotatedUnionPayload] = jsonb()
     bare_prefs: ProfilePrefs = jsonb(default_factory=ProfilePrefs)
+
+
+class CollatedEntry(pg.Table, schema="public"):
+    collated_entry_id: pg.Col[int] = pg.pk()
+    label: pg.Col[Annotated[str, pg.Collate("C")]]
+    icu_label: pg.Col[Annotated[str, pg.MaxLen(32), pg.Collate('"en-US-x-icu"')]]
+    alt_label: pg.Col[Annotated[str, pg.Collate("pg_catalog.C")]]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Index(
+                pg.Index.col(pg.func("lower", cls.label), opclass="gin_trgm_ops"),
+                using=pg.enums.IndexMethod.GIN,
+            ),
+        )
+
+
+class ExcludeEventA(pg.Table, schema="sch_a"):
+    exclude_event_a_id: pg.Col[int] = pg.pk()
+    room_code: pg.Col[str]
+    span: pg.Col[pg.Range[int]]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Exclude((cls.room_code, "="), (cls.span, "&&")),)
+
+
+class SameNameA:
+    class SharedRow(pg.Table, schema="sch_a"):
+        shared_row_id: pg.Col[int] = pg.pk()
+        code: pg.Col[str] = pg.col(unique=True)
+
+
+class SameNameB:
+    class SharedRow(pg.Table, schema="sch_b"):
+        shared_row_id: pg.Col[int] = pg.pk()
+        code: pg.Col[str] = pg.col(unique=True)
+
+
+class SlotHold(pg.Table, schema="booking_s"):
+    slot_hold_id: pg.Col[int] = pg.pk()
+    room_code: pg.Col[str] = pg.col(unique=True)
+    span: pg.Col[pg.Range[int]]

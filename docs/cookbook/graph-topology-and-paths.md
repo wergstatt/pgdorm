@@ -495,7 +495,7 @@ WHERE NOT (EXISTS (
   WHERE sv_barrier.node_id = pipe_junction.pipe_junction_id
 ));
 -- → 14 affected
-DELETE FROM pg_temp.sv_hook;
+TRUNCATE TABLE pg_temp.sv_hook;
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
 FROM pg_temp.sv_pair_edge
@@ -509,7 +509,7 @@ SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id;
 -- → 6 affected
-DELETE FROM pg_temp.sv_snap;
+TRUNCATE TABLE pg_temp.sv_snap;
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
 FROM pg_temp.sv_parent;
@@ -520,8 +520,7 @@ FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id;
 
 -- ── round trip 15 · 6 statements pipelined ──
-DELETE FROM pg_temp.sv_hook;
--- → 6 affected
+TRUNCATE TABLE pg_temp.sv_hook;
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
 FROM pg_temp.sv_pair_edge
@@ -533,8 +532,7 @@ UPDATE pg_temp.sv_parent
 SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id;
-DELETE FROM pg_temp.sv_snap;
--- → 14 affected
+TRUNCATE TABLE pg_temp.sv_snap;
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
 FROM pg_temp.sv_parent;

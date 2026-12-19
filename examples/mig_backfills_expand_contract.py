@@ -130,7 +130,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     phone_idx_name = pg.index_name(AfterContract.Guest, AfterContract.Guest.phone_e164)
     phone_chk_name = pg.constraint_name(
         AfterContract.Guest,
-        kind="check",
+        kind=pg.enums.ConstraintKind.CHECK,
         check=pg.func("length", AfterContract.Guest.phone_e164, returns=int) > 0,
     )
     m_expand = pgm.Migration(

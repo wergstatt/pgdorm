@@ -91,7 +91,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `testing` | 8 | `pgdorm`, `typing` | 0 | 1.00 |
 | `pgdorm` | 1 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.83 |
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `query`, `model`, `enums` | 1 | 0.86 |
-| `migrate` | 2 | `migrate._cli`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `model` | 1 | 0.86 |
+| `migrate` | 2 | `migrate._cli`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 1 | 0.83 |
 | `migrate._cli` | 7 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.89 |
 | `migrate._exec` | 11 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
 | `migrate._plan` | 18 | `migrate._catalog`, `migrate.enums`, `model`, `enums`, `_pgdorm` | 3 | 0.62 |
@@ -99,12 +99,12 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate.enums` | 1 | `enums` | 3 | 0.25 |
 | `runtime` | 22 | `query`, `model`, `enums`, `_pgdorm` | 5 | 0.44 |
 | `query` | 20 | `model`, `enums`, `_pgdorm` | 6 | 0.33 |
-| `model` | 28 | `enums`, `_pgdorm` | 9 | 0.18 |
+| `model` | 28 | `enums`, `_pgdorm` | 8 | 0.20 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm._pgdorm` (67), `pgdorm.model` (62), `pgdorm.enums` (58), `pgdorm.migrate._catalog` (31), `pgdorm.query` (30).
+**Most imported from other packages:** `pgdorm._pgdorm` (67), `pgdorm.model` (61), `pgdorm.enums` (58), `pgdorm.migrate._catalog` (31), `pgdorm.query` (30).
 
-**Widest importers:** `pgdorm.model` (23), `pgdorm.model._table` (14), `pgdorm.query` (14), `pgdorm.runtime._pool` (14), `pgdorm.query._compile` (13).
+**Widest importers:** `pgdorm.model` (23), `pgdorm.runtime._pool` (15), `pgdorm.model._table` (14), `pgdorm.query` (14), `pgdorm.query._compile` (13).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -206,7 +206,7 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 <!-- dorm:arch budget -->
 - **Parameter count:** 4 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 205, `pgdorm.migrate.__all__` ≤ 118.
+- **Boundary & surface caps:** FFI call arity ≤ 8, typing casts ≤ 15, `_pgdorm.pyi` `object` annotations ≤ 0, `pgdorm.__all__` ≤ 202, `pgdorm.migrate.__all__` ≤ 126.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%, added/modified Rust lines ≥ 90.0%.
 
 <details markdown="1">
@@ -214,10 +214,10 @@ Because `pgdorm` compiles every query from a typed Rust AST with zero raw SQL, s
 
 | Function | Cap |
 | :--- | ---: |
-| `pgdorm/model/_fields.py::col` | 12 |
 | `pgdorm/model/_fields.py::fk` | 11 |
 | `pgdorm/model/_fields.py::self_fk` | 11 |
 | `pgdorm/model/_table.py::Table::__init_subclass__` | 10 |
+| `pgdorm/model/_fields.py::col` | 9 |
 
 </details>
 <!-- /dorm:arch -->

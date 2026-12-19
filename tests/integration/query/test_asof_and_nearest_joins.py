@@ -28,7 +28,9 @@ async def _setup_asof_tables(pg_db: TestDB) -> tuple[Dormitory, Room]:
         DoorEvent,
         TariffQuote,
     )
-    await pg_db.create_partition(DoorEvent, name="door_event_default", default=True)
+    await pg_db.create_partition(
+        DoorEvent, name="door_event_default", bounds=pg.PartitionBounds.default()
+    )
     dorm = await pg_db.one(
         pg.insert(Dormitory)
         .values(

@@ -40,7 +40,9 @@ async def test_scalar_and_composite_codec_boundaries(
     request: pytest.FixtureRequest,
 ) -> None:
     await pg_db.create_all(*ACT4_TABLES)
-    await pg_db.create_partition(DoorEvent, name="door_event_default", default=True)
+    await pg_db.create_partition(
+        DoorEvent, name="door_event_default", bounds=pg.PartitionBounds.default()
+    )
     dorm, rooms, guests = await seed_lisbon(pg_db)
     room_id = rooms[0].room_id
     guest_id = guests[0].guest_id

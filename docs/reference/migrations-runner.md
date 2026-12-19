@@ -29,7 +29,7 @@ async def apply_ddl(
 ) -> MigrationPlan: ...
 ```
 
-Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md) · +1 more
 <!-- /dorm:sig -->
 
 Compile and execute typed `MigrationOp`s directly without writing to the ledger.
@@ -43,7 +43,7 @@ async def backfill_batches[T: Table](
     table: type[T],
     *,
     where: Expr[bool],
-    set: Mapping[ColBase | str, BackfillValue],
+    values: Mapping[ColBase | str, BackfillValue],
     batch_size: int = 5_000,
     lock_timeout: str = "500ms",
     max_batches: int | None = None,
@@ -97,6 +97,57 @@ Used in: [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_bluepri
 <!-- /dorm:sig -->
 
 Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration_record`. Enforces closed-world foreign-key closure across the managed `schemas=` boundary so unmanaged cross-schema FK targets fail loudly before recording a baseline. Returns a persisted `MigrationRecord` ledger row — **not** a code-defined `pgm.Migration`. Do not pass the return value of `baseline_schema()` (or `sync_schema()`) into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, both of which reject `MigrationRecord` entries with `TypeError`.
+
+### `AdoptOptions` {#AdoptOptions}
+
+<!-- dorm:sig pgdorm.migrate:AdoptOptions -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AdoptOptions:
+    version_table_schema: str | None = None
+    schemas: Sequence[str] | None = None
+    title: str | None = None
+    as_of: Migration | None = None
+    ignore_tables: frozenset[str] = frozenset()
+```
+
+Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
+<!-- /dorm:sig -->
+
+Configuration dataclass for `adopt_schema(...)` (ignore tables, title override, and adoption flags). See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
+
+### `AdoptResult` {#AdoptResult}
+
+<!-- dorm:sig pgdorm.migrate:AdoptResult -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AdoptResult:
+    baseline: MigrationRecord
+    source_tool: str
+    version_table: str
+    version_table_schema: str
+    imported: tuple[LegacyMigrationRecord, ...]
+    heads: tuple[str, ...]
+```
+
+Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
+<!-- /dorm:sig -->
+
+Result returned by `adopt_schema(...)`, containing the recorded baseline row, imported `LegacyMigrationRecord` provenance rows, and inferred ignore tables. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
+
+### `adopted_history` {#adopted_history}
+
+<!-- dorm:sig pgdorm.migrate:adopted_history -->
+```python title="signature"
+async def adopted_history(
+    pool: ReadPool, *, schema: str | None = None
+) -> list[LegacyMigrationRecord]: ...
+```
+
+Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
+<!-- /dorm:sig -->
+
+Returns imported `LegacyMigrationRecord` provenance rows from `_pgdorm.legacy_migration_record` for `schema=`. Accepts any `ReadPool`. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
 
 ### `adopt_schema` {#adopt_schema}
 
@@ -175,7 +226,7 @@ Execute one compiler-produced `MigrationStep` (sealed Rust DDL, binary query, or
 <!-- dorm:sig pgdorm.migrate:migration_events -->
 ```python title="signature"
 async def migration_events(
-    pool: Pool, *, schema: str | None = None, migration_record_id: int | None = None
+    pool: ReadPool, *, schema: str | None = None, migration_record_id: int | None = None
 ) -> list[MigrationEventRecord]: ...
 ```
 
@@ -188,7 +239,7 @@ Return `_pgdorm.migration_event_record` rows as hydrated `MigrationEventRecord`s
 
 <!-- dorm:sig pgdorm.migrate:migration_history -->
 ```python title="signature"
-async def migration_history(pool: Pool, *, schema: str | None = None) -> list[MigrationRecord]: ...
+async def migration_history(pool: ReadPool, *, schema: str | None = None) -> list[MigrationRecord]: ...
 ```
 
 Used in: [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md)
@@ -201,7 +252,7 @@ Return all `_pgdorm.migration_record` rows for `schema` as hydrated `MigrationRe
 <!-- dorm:sig pgdorm.migrate:migration_steps -->
 ```python title="signature"
 async def migration_steps(
-    pool: Pool, *, schema: str | None = None, migration_record_id: int | None = None
+    pool: ReadPool, *, schema: str | None = None, migration_record_id: int | None = None
 ) -> list[MigrationStepRecord]: ...
 ```
 
@@ -293,6 +344,42 @@ Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) ·
 <!-- /dorm:sig -->
 
 Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration_record` record.
+
+### `plan_upgrade` {#plan_upgrade}
+
+<!-- dorm:sig pgdorm.migrate:plan_upgrade -->
+```python title="signature"
+async def plan_upgrade(
+    pool: ReadPool,
+    migrations: Sequence[Migration],
+    *,
+    schema: str | None = None,
+    schemas: Sequence[str] | None = None,
+    tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
+    to: str | None = None,
+    policy: MigrationPolicy = _DEFAULT_POLICY,
+) -> UpgradeDryRunPlan: ...
+```
+
+Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
+<!-- /dorm:sig -->
+
+Computes a read-only dry-run plan (`UpgradeDryRunPlan`) of pending versioned migrations, transaction batches, lock levels, hazards, and compiled SQL without executing DDL or mutating `_pgdorm`. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
+
+### `UpgradeDryRunPlan` {#UpgradeDryRunPlan}
+
+<!-- dorm:sig pgdorm.migrate:UpgradeDryRunPlan -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class UpgradeDryRunPlan:
+    schema: str
+    migrations: tuple[PlannedMigrationUpgrade, ...]
+```
+
+Used in: [Renovations Ch. 7 — The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md)
+<!-- /dorm:sig -->
+
+Dry-run preview returned by `plan_upgrade(...)` and `pgdorm migration upgrade --dry-run`. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
 
 ### `upgrade_schema` {#upgrade_schema}
 
@@ -571,7 +658,7 @@ Strict `StrEnum` option namespaces exposed as `pgm.enums.*` and re-exported as t
 from pgdorm.migrate import enums as enums
 ```
 
-Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 Submodule namespace holding all migration `StrEnum` option types (`pgm.enums.*`).
@@ -590,7 +677,7 @@ class ConstraintKind(StrEnum):
     UNKNOWN = "unknown"
 ```
 
-Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 Constraint classification accepted by `DropConstraint` (`FK`, `PK`, `UNIQUE`, `CHECK`, `TEMPORAL`, `UNKNOWN`).

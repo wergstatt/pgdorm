@@ -4,7 +4,7 @@
 
 ## 1. One database, on purpose
 
-`pgdorm` targets modern PostgreSQL only ([requirements](first-shift.md#requirements)). That buys modern features on day one with zero dialect translation overhead: `WITHOUT OVERLAPS` temporal constraints, `MERGE … RETURNING OLD/NEW`, `uuidv7()`, virtual generated columns, `NULLS NOT DISTINCT`, covering `INCLUDE` indexes, ICU collations (`pg.Collate`), `REPACK (CONCURRENTLY)` on PostgreSQL 19+, and `UNNEST WITH ORDINALITY`. It also costs portability: if you need SQLite or MySQL, stop here.
+`pgdorm` targets modern PostgreSQL only ([requirements](first-shift.md#requirements)). That buys modern features on day one with zero dialect translation overhead: `WITHOUT OVERLAPS` temporal constraints, `MERGE … RETURNING OLD/NEW`, `uuidv7()`, virtual generated columns, `NULLS NOT DISTINCT`, covering `INCLUDE` indexes, ICU collations (`pg.Collate`), capability-gated `REPACK (CONCURRENTLY)`, and `UNNEST WITH ORDINALITY`. It also costs portability: if you need SQLite or MySQL, stop here.
 
 - See it: [Ch. 6 · No Double Bookings](../story/06_temporal_bookings.md), [Ch. 13 · The Nightly Feed](../story/13_staging_and_merge_import.md).
 
@@ -45,7 +45,7 @@ Schema and query rules are enforced before anything hits the wire:
 
 ## 6. Online migrations and gradual schema coexistence
 
-Versioned migrations are planned from your models, checked for lock hazards, and executed online (`CREATE INDEX CONCURRENTLY`, `NOT VALID` + `VALIDATE`, `AddUnique(using_index=...)`, `ReindexIndex(concurrently=True)`, and PostgreSQL 19+ `RepackTable(concurrently=True)`). Full catalog introspection tracks covering `INCLUDE` indexes, per-column opclasses, and ICU collations in zero extra RTTs. `pgdorm` is designed first for greenfield PostgreSQL services; teams adopting it beside an existing database can coexist in dedicated PostgreSQL schemas (`schema="..."`) and audit legacy tables before bringing them under typed models.
+Versioned migrations are planned from your models, checked for lock hazards, and executed online (`CREATE INDEX CONCURRENTLY`, `NOT VALID` + `VALIDATE`, `AddUnique(using_index=...)`, `ReindexIndex(concurrently=True)`, and capability-gated `RepackTable(concurrently=True)`). Full catalog introspection tracks covering `INCLUDE` indexes, per-column opclasses, and ICU collations in zero extra RTTs. `pgdorm` is designed first for greenfield PostgreSQL services; teams adopting it beside an existing database can coexist in dedicated PostgreSQL schemas (`schema="..."`) and audit legacy tables before bringing them under typed models.
 
 - See it: [Migrations Quickstart](migrations-quickstart.md), [Migration Cookbook](../migrations/cookbook.md), [When NOT to Use pgdorm](when-not-to-use.md), [Adopting Existing Databases](../assimilation/index.md).
 

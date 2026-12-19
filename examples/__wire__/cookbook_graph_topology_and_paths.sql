@@ -278,7 +278,7 @@ WHERE NOT (EXISTS (
   WHERE sv_barrier.node_id = pipe_junction.pipe_junction_id
 ))
 -- [3]
-DELETE FROM pg_temp.sv_hook
+TRUNCATE TABLE pg_temp.sv_hook
 -- [4] → 6 affected
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
@@ -293,7 +293,7 @@ SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id
 -- [6]
-DELETE FROM pg_temp.sv_snap
+TRUNCATE TABLE pg_temp.sv_snap
 -- [7] → 14 affected
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
@@ -305,8 +305,8 @@ FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
 -- flush 15 · 1 RTT
--- [1] → 6 affected
-DELETE FROM pg_temp.sv_hook
+-- [1]
+TRUNCATE TABLE pg_temp.sv_hook
 -- [2]
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
@@ -320,8 +320,8 @@ UPDATE pg_temp.sv_parent
 SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id
--- [4] → 14 affected
-DELETE FROM pg_temp.sv_snap
+-- [4]
+TRUNCATE TABLE pg_temp.sv_snap
 -- [5] → 14 affected
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
@@ -458,7 +458,7 @@ WHERE NOT (EXISTS (
   WHERE sv_barrier.node_id = pipe_junction.pipe_junction_id
 ))
 -- [3]
-DELETE FROM pg_temp.sv_hook
+TRUNCATE TABLE pg_temp.sv_hook
 -- [4] → 13 affected
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
@@ -473,7 +473,7 @@ SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id
 -- [6]
-DELETE FROM pg_temp.sv_snap
+TRUNCATE TABLE pg_temp.sv_snap
 -- [7] → 16 affected
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
@@ -485,8 +485,8 @@ FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
 -- flush 21 · 1 RTT
--- [1] → 13 affected
-DELETE FROM pg_temp.sv_hook
+-- [1]
+TRUNCATE TABLE pg_temp.sv_hook
 -- [2] → 4 affected
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
@@ -500,8 +500,8 @@ UPDATE pg_temp.sv_parent
 SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id
--- [4] → 16 affected
-DELETE FROM pg_temp.sv_snap
+-- [4]
+TRUNCATE TABLE pg_temp.sv_snap
 -- [5] → 16 affected
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
@@ -513,8 +513,8 @@ FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
 -- flush 22 · 1 RTT
--- [1] → 4 affected
-DELETE FROM pg_temp.sv_hook
+-- [1]
+TRUNCATE TABLE pg_temp.sv_hook
 -- [2] → 1 affected
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
@@ -528,8 +528,8 @@ UPDATE pg_temp.sv_parent
 SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id
--- [4] → 16 affected
-DELETE FROM pg_temp.sv_snap
+-- [4]
+TRUNCATE TABLE pg_temp.sv_snap
 -- [5] → 16 affected
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
@@ -541,8 +541,8 @@ FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
 -- flush 23 · 1 RTT
--- [1] → 1 affected
-DELETE FROM pg_temp.sv_hook
+-- [1]
+TRUNCATE TABLE pg_temp.sv_hook
 -- [2]
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
@@ -556,8 +556,8 @@ UPDATE pg_temp.sv_parent
 SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id
--- [4] → 16 affected
-DELETE FROM pg_temp.sv_snap
+-- [4]
+TRUNCATE TABLE pg_temp.sv_snap
 -- [5] → 16 affected
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
@@ -694,7 +694,7 @@ WHERE NOT (EXISTS (
   WHERE sv_barrier.node_id = pipe_junction.pipe_junction_id
 ))
 -- [3]
-DELETE FROM pg_temp.sv_hook
+TRUNCATE TABLE pg_temp.sv_hook
 -- [4] → 13 affected
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
@@ -709,7 +709,7 @@ SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id
 -- [6]
-DELETE FROM pg_temp.sv_snap
+TRUNCATE TABLE pg_temp.sv_snap
 -- [7] → 16 affected
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
@@ -721,8 +721,8 @@ FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
 -- flush 29 · 1 RTT
--- [1] → 13 affected
-DELETE FROM pg_temp.sv_hook
+-- [1]
+TRUNCATE TABLE pg_temp.sv_hook
 -- [2] → 3 affected
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
@@ -736,8 +736,8 @@ UPDATE pg_temp.sv_parent
 SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id
--- [4] → 16 affected
-DELETE FROM pg_temp.sv_snap
+-- [4]
+TRUNCATE TABLE pg_temp.sv_snap
 -- [5] → 16 affected
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
@@ -749,8 +749,8 @@ FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
 -- flush 30 · 1 RTT
--- [1] → 3 affected
-DELETE FROM pg_temp.sv_hook
+-- [1]
+TRUNCATE TABLE pg_temp.sv_hook
 -- [2] → 1 affected
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
@@ -764,8 +764,8 @@ UPDATE pg_temp.sv_parent
 SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id
--- [4] → 16 affected
-DELETE FROM pg_temp.sv_snap
+-- [4]
+TRUNCATE TABLE pg_temp.sv_snap
 -- [5] → 16 affected
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id
@@ -777,8 +777,8 @@ FROM pg_temp.sv_snap
 WHERE sv_parent.parent_id = sv_snap.node_id AND sv_snap.parent_id <> sv_parent.parent_id
 
 -- flush 31 · 1 RTT
--- [1] → 1 affected
-DELETE FROM pg_temp.sv_hook
+-- [1]
+TRUNCATE TABLE pg_temp.sv_hook
 -- [2]
 INSERT INTO pg_temp.sv_hook (target_id, new_parent_id)
 SELECT greatest(pu.parent_id, pv.parent_id), min(least(pu.parent_id, pv.parent_id))
@@ -792,8 +792,8 @@ UPDATE pg_temp.sv_parent
 SET parent_id = least(sv_parent.parent_id, sv_hook.new_parent_id)
 FROM pg_temp.sv_hook
 WHERE sv_parent.node_id = sv_hook.target_id AND sv_hook.new_parent_id < sv_parent.parent_id
--- [4] → 16 affected
-DELETE FROM pg_temp.sv_snap
+-- [4]
+TRUNCATE TABLE pg_temp.sv_snap
 -- [5] → 16 affected
 INSERT INTO pg_temp.sv_snap (node_id, parent_id)
 SELECT node_id, parent_id

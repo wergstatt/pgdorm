@@ -250,6 +250,19 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     assert parsed_upg.cmd.check is True
     assert parsed_upg.common.prepared_statements is False
 
+    # Edge-case unit branches for index expression parser, backfill max PK, and DDL regex guards.
+    pooler = importlib.import_module("pgdorm.migrate._catalog._pooler")
+    backfill = importlib.import_module("pgdorm.migrate._exec._backfill")
+    batch = importlib.import_module("pgdorm.migrate._exec._batch")
+
+    assert pooler._extract_expr_and_opclass("(COALESCE(kind, 'a b')) text_pattern_ops")[2] == (
+        "text_pattern_ops"
+    )
+    assert pooler._extract_expr_and_opclass("lower(name) and 'x'")[2] is None
+    assert backfill._max_pk([5, 2]) == 5
+    assert batch.parse_add_nn_nv("SELECT 1") is None
+    assert batch.parse_validate_con("SELECT 1") is None
+
     # Public facade exports
     for sym in (
         "AdoptOptions",

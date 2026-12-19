@@ -132,6 +132,7 @@ class ColumnSnapshot(_ToDictMixin):
     generated_stored: bool = False
     server_managed: bool = False
     comment: str | None = None
+    collation: str | None = None
 ```
 
 Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
@@ -238,12 +239,13 @@ class IndexSnapshot(_ToDictMixin):
     where_sql: str | None = None
     valid: bool = True
     using: str = "btree"
-    opclass: str | None = None
+    opclasses: tuple[str | None, ...] = ()
+    include: tuple[str, ...] = ()
     exprs: tuple[str | None, ...] = ()
     storage_params: tuple[tuple[str, str], ...] = ()
 ```
 
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 IndexSnapshot(*, name: str, columns: tuple[str, ...], column_orders: tuple[str, ...] = (), unique: bool = False, where_sql: str | None = None, valid: bool = True)
@@ -425,7 +427,7 @@ class UniqueSnapshot(_ToDictMixin):
     nulls_not_distinct: bool = False
 ```
 
-Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 UniqueSnapshot(*, name: str, columns: tuple[str, ...])
@@ -520,7 +522,7 @@ Foreign key crossing the closed-world managed-schema boundary (`outward` or `inw
 
 ### `PartitionBounds` {#PartitionBounds}
 
-<!-- dorm:sig pgdorm.migrate:PartitionBounds -->
+<!-- dorm:sig pgdorm:PartitionBounds -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PartitionBounds:

@@ -71,7 +71,7 @@ Used in: [Quickstart](../guide/first-shift.md) · [Migrations Quickstart](../gui
 Scaffold a starter `pgdorm` project layout (`pyproject.toml`, `<pkg>/models.py`, `<pkg>/db.py`, `<pkg>/migrations/__init__.py`, `tests/test_migrations.py`) with no DB connection required.
 
 - `--package` (default `"dorm"`): Python package name to scaffold.
-- `--dir` (`PATH`, default `.`): Target directory to initialize.
+- `--project-dir` (`PATH`, default `.`): Target directory to initialize.
 
 ### `doctor`
 
@@ -213,7 +213,7 @@ Used in: [Coming From Another ORM?](../guide/coming-from-other-orms.md) · [Migr
 Re-stamp unapplied local migration files with strictly newer monotonic UTC versions after the latest applied ledger revision (or past `--after` offline), rewriting filenames and `M_<VERSION>_<SLUG>` symbols cleanly when parallel branches collide.
 
 - `--after` (default `None`): Rebase offline past this canonical UTC version without connecting to PostgreSQL.
-- `--version` (repeatable): Specific local migration version(s) to rebase (defaults to all unapplied revisions behind the target tip).
+- `--rev` (repeatable): Specific local migration version(s) to rebase (defaults to all unapplied revisions behind the target tip).
 
 ### `migration squash`
 

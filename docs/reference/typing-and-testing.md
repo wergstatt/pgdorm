@@ -273,7 +273,6 @@ class ReadPipeline:
     @overload
     def exists[T: Table, V](self, col: BoundCol[T, V], value: V, /) -> PipeHandle[bool]: ...
     def scalar[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> PipeHandle[T]: ...
-    def scalar_or_none[T](self, target: Expr[T] | ReadQuery[tuple[T]]) -> PipeHandle[T]: ...
     def wave(self, builder: Callable[[Self], None]) -> Callable[[Self], None]: ...
     async def flush(self) -> None: ...
 ```
@@ -453,6 +452,60 @@ class ResolvedExclude:
 <!-- /dorm:sig -->
 
 Compiled table-level `EXCLUDE` constraint descriptor attached to `Table.__pg_resolved_excludes__` and passed across the Rust FFI schema boundary.
+
+### `AsofDirection` {#AsofDirection}
+
+<!-- dorm:sig pgdorm.typing:AsofDirection -->
+```python title="signature"
+class AsofDirection(StrEnum):
+    BACKWARD = "backward"
+    FORWARD = "forward"
+    BACKWARD_STRICT = "backward_strict"
+    FORWARD_STRICT = "forward_strict"
+```
+<!-- /dorm:sig -->
+
+Direction enum for temporal as-of joins (`LEFT` / `BACKWARD` / `FORWARD` bounds).
+
+### `IndexMethod` {#IndexMethod}
+
+<!-- dorm:sig pgdorm.typing:IndexMethod -->
+```python title="signature"
+class IndexMethod(StrEnum):
+    BTREE = "btree"
+    GIN = "gin"
+    GIST = "gist"
+    BRIN = "brin"
+    HASH = "hash"
+```
+<!-- /dorm:sig -->
+
+PostgreSQL index access method enum (`BTREE`, `HASH`, `GIST`, `SPGIST`, `GIN`, `BRIN`).
+
+### `UniqueNulls` {#UniqueNulls}
+
+<!-- dorm:sig pgdorm.typing:UniqueNulls -->
+```python title="signature"
+class UniqueNulls(StrEnum):
+    DISTINCT = "distinct"
+    NOT_DISTINCT = "not_distinct"
+```
+<!-- /dorm:sig -->
+
+Null handling mode enum for `UNIQUE` constraints and indexes (`DISTINCT` / `NOT DISTINCT`).
+
+### `Volatility` {#Volatility}
+
+<!-- dorm:sig pgdorm.typing:Volatility -->
+```python title="signature"
+class Volatility(StrEnum):
+    IMMUTABLE = "immutable"
+    STABLE = "stable"
+    VOLATILE = "volatile"
+```
+<!-- /dorm:sig -->
+
+PostgreSQL function volatility enum (`IMMUTABLE`, `STABLE`, `VOLATILE`).
 
 ### Re-exported Symbols in `pgdorm.typing`
 
@@ -742,10 +795,10 @@ Compile `stmt` without a database connection and assert exact canonical SQL plus
 <!-- dorm:sig pgdorm.testing:assert_rls_coverage -->
 ```python title="signature"
 async def assert_rls_coverage(
-    admin_pool: Pool,
+    admin_pool: ReadPool,
     table: type[Table],
     *,
-    role: Role | str,
+    role: Role,
     local_settings: LocalSettings | None = None,
     policies: Sequence[str] | None = None,
     fail_on_missing: bool = True,
@@ -896,8 +949,8 @@ Per-test async context manager that provisions an isolated `TestDB` database (op
 ```python title="signature"
 async def reset_tables(
     pool: Pool,
-    *tables: AnyTable,
-    exclude: Sequence[AnyTable] = (),
+    *tables: _ResetItem,
+    exclude: Sequence[_ResetItem] = (),
 ) -> list[str]: ...
 ```
 

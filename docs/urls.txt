@@ -747,6 +747,7 @@
 /reference/models-and-types/#float4-float4
 /reference/models-and-types/#numeric-numeric
 /reference/models-and-types/#maxlen-maxlen
+/reference/models-and-types/#collate-collate
 /reference/models-and-types/#timestamp-timestamp
 /reference/models-and-types/#inet-inet
 /reference/models-and-types/#cidr-cidr
@@ -767,8 +768,6 @@
 /reference/models-and-types/#exclude-exclude
 /reference/models-and-types/#externalpartition-externalpartition
 /reference/models-and-types/#regconfig-regconfig
-/reference/models-and-types/#int4-int4_1
-/reference/models-and-types/#text_array-text_array
 /reference/models-and-types/#erd-engine-introspection
 /reference/models-and-types/#to_svg_erd-to_svg_erd
 /reference/models-and-types/#engine_version-engine_version
@@ -800,6 +799,7 @@
 /reference/queries-and-dml/#update-update_1
 /reference/queries-and-dml/#assign-assign
 /reference/queries-and-dml/#delete-delete
+/reference/queries-and-dml/#truncate-truncate
 /reference/queries-and-dml/#delete-delete_1
 /reference/queries-and-dml/#merge-merge
 /reference/queries-and-dml/#merge-merge_1
@@ -998,6 +998,9 @@
 /reference/migrations-runner/#backfill_batches-backfill_batches
 /reference/migrations-runner/#migrationpolicy-migrationpolicy
 /reference/migrations-runner/#baseline_schema-baseline_schema
+/reference/migrations-runner/#adoptoptions-adoptoptions
+/reference/migrations-runner/#adoptresult-adoptresult
+/reference/migrations-runner/#adopted_history-adopted_history
 /reference/migrations-runner/#adopt_schema-adopt_schema
 /reference/migrations-runner/#check_drift-check_drift
 /reference/migrations-runner/#ensure_pgdorm_schema-ensure_pgdorm_schema
@@ -1010,6 +1013,8 @@
 /reference/migrations-runner/#run_cli-run_cli
 /reference/migrations-runner/#lockpolicy-lockpolicy
 /reference/migrations-runner/#sync_schema-sync_schema
+/reference/migrations-runner/#plan_upgrade-plan_upgrade
+/reference/migrations-runner/#upgradedryrunplan-upgradedryrunplan
 /reference/migrations-runner/#upgrade_schema-upgrade_schema
 /reference/migrations-runner/#migration-chains-ledger
 /reference/migrations-runner/#verify_migration_chain-verify_migration_chain
@@ -1086,10 +1091,12 @@
 /reference/migrations-ops/#analyzetable-analyzetable
 /reference/migrations-ops/#createindex-createindex
 /reference/migrations-ops/#createpolicy-createpolicy
+/reference/migrations-ops/#createcollation-createcollation
 /reference/migrations-ops/#createextension-createextension
 /reference/migrations-ops/#createschema-createschema
 /reference/migrations-ops/#createtable-createtable
 /reference/migrations-ops/#disablerls-disablerls
+/reference/migrations-ops/#dropcollation-dropcollation
 /reference/migrations-ops/#dropcolumn-dropcolumn
 /reference/migrations-ops/#dropcolumndefault-dropcolumndefault
 /reference/migrations-ops/#dropconstraint-dropconstraint
@@ -1113,6 +1120,8 @@
 /reference/migrations-ops/#synctypetable-synctypetable
 /reference/migrations-ops/#validateconstraint-validateconstraint
 /reference/migrations-ops/#rename-operations
+/reference/migrations-ops/#reindexindex-reindexindex
+/reference/migrations-ops/#repacktable-repacktable
 /reference/migrations-ops/#renameconstraint-renameconstraint
 /reference/migrations-ops/#renameindex-renameindex
 /reference/migrations-ops/#programmable-object-sequence-operations
@@ -1184,6 +1193,10 @@
 /reference/typing-and-testing/#boolpredicate-boolpredicate
 /reference/typing-and-testing/#infixopbase-infixopbase
 /reference/typing-and-testing/#resolvedexclude-resolvedexclude
+/reference/typing-and-testing/#asofdirection-asofdirection
+/reference/typing-and-testing/#indexmethod-indexmethod
+/reference/typing-and-testing/#uniquenulls-uniquenulls
+/reference/typing-and-testing/#volatility-volatility
 /reference/typing-and-testing/#re-exported-symbols-in-pgdormtyping
 /reference/typing-and-testing/#pgdormtesting-zero-mock-test-helpers
 /reference/typing-and-testing/#pg18_image-pg18_image

@@ -300,11 +300,6 @@ def _renew_lease_query(migration_record_id: int, lease_seconds: int) -> Update[M
     )
 
 
-async def renew_lease(pool: Pool, *, migration_record_id: int, lease_seconds: int = 300) -> None:
-    """Extend `lease_expires_at` on the active RUNNING migration row (1 RTT)."""
-    await pool.execute(_renew_lease_query(migration_record_id, lease_seconds))
-
-
 def _enqueue_step_record(
     pipe: Pipeline,
     *,

@@ -40,9 +40,8 @@ class GuestPreference(pg.Table, schema=SCHEMA):
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
             pg.Index(
-                cls.bio,
+                pg.Index.col(cls.bio, opclass="gin_trgm_ops"),
                 using=GIN_AM,
-                opclass="gin_trgm_ops",
                 with_={"fastupdate": False},
             ),
         )
@@ -111,12 +110,12 @@ async def extension_toolkit_and_srfs(pool: pg.Pool) -> None:
     # => trgm+headline=[('jumbo', 'Loves quiet <b>savanna</b> mornings')]
 
     series_q: pg.FuncSelect = pg.select_from_func(
-        pg.func("generate_series", pg.int4(1), pg.int4(3)),
+        pg.func("generate_series", pg.lit(1, pg_type=pg.Int4), pg.lit(3, pg_type=pg.Int4)),
         alias="gs",
     )
     nums = await pool.scalars(series_q.columns(series_q.col("gs", int)))
     tags_q = pg.select_from_func(
-        pg.func("unnest", pg.text_array(["quiet", "ramp"])),
+        pg.func("unnest", pg.lit(["quiet", "ramp"], pg_type=list[str])),
         alias="tag",
     )
     tags = await pool.scalars(tags_q.columns(tags_q.col("tag", str)))
@@ -468,10 +467,12 @@ ORDER BY extname ASC;
 -- → 4 rows
 
 -- ── round trip 9 · 7 statements pipelined ──
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
 -- → 18 rows

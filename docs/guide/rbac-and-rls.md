@@ -58,7 +58,7 @@ class WingJournal(pg.Table, schema=SCHEMA):
         return (
             pg.Policy(
                 "wing_read",
-                cmd=pg.PolicyCmd.SELECT,
+                cmd=pg.enums.PolicyCmd.SELECT,
                 roles=(WING_APP_ROLE, _AUDITOR_BASE),
                 using=cls.is_public
                 | pg.exists(
@@ -72,7 +72,7 @@ class WingJournal(pg.Table, schema=SCHEMA):
             ),
             pg.Policy(
                 "wing_write",
-                cmd=pg.PolicyCmd.INSERT,
+                cmd=pg.enums.PolicyCmd.INSERT,
                 roles=(WING_APP_ROLE,),
                 with_check=cls.dorm_wing_id == CURRENT_WING.current(),
             ),
@@ -116,36 +116,36 @@ async def declarative_rbac_migrations(pool: pg.Pool) -> None:
             pgm.GrantSchema(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.Privilege.USAGE,),
+                privileges=(pg.enums.Privilege.USAGE,),
             ),
             pgm.GrantTable(
                 table=WingJournal,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.Privilege.SELECT,),
+                privileges=(pg.enums.Privilege.SELECT,),
             ),
             pgm.GrantSchemaSequences(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.Privilege.USAGE, pg.Privilege.SELECT),
+                privileges=(pg.enums.Privilege.USAGE, pg.enums.Privilege.SELECT),
             ),
             pgm.AlterDefaultPrivileges(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                object_kind=pg.DefaultPrivilegeObject.TABLES,
-                privileges=(pg.Privilege.SELECT,),
+                object_kind=pg.enums.DefaultPrivilegeObject.TABLES,
+                privileges=(pg.enums.Privilege.SELECT,),
             ),
             pgm.RevokeTable(
                 table=WingJournal,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.Privilege.SELECT,),
+                privileges=(pg.enums.Privilege.SELECT,),
             ),
             pgm.RevokeSchemaSequences(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.Privilege.USAGE, pg.Privilege.SELECT),
+                privileges=(pg.enums.Privilege.USAGE, pg.enums.Privilege.SELECT),
             ),
             pgm.RevokeSchema(
-                schema=SCHEMA, role=WING_AUDITOR_ROLE, privileges=(pg.Privilege.USAGE,)
+                schema=SCHEMA, role=WING_AUDITOR_ROLE, privileges=(pg.enums.Privilege.USAGE,)
             ),
             pgm.RevokeRole(role=WING_AUDITOR_ROLE, grantee=WING_APP_ROLE),
         ),
@@ -373,10 +373,12 @@ ORDER BY extname ASC;
 -- → 4 rows
 
 -- ── round trip 9 · 7 statements pipelined ──
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
 -- → 9 rows

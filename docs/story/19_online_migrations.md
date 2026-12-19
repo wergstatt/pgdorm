@@ -69,9 +69,8 @@ class Guest(DeskTable, comment="Registered elephant guests across all dormitorie
         return (
             pg.Index(cls.last_name, cls.guest_id),
             pg.Index(
-                pg.func("lower", cls.last_name),
+                pg.Index.col(pg.func("lower", cls.last_name), opclass="gin_trgm_ops"),
                 using=pg.enums.IndexMethod.GIN,
-                opclass="gin_trgm_ops",
             ),
         )
 ```
@@ -117,9 +116,8 @@ class V2:
             return (
                 pg.Index(cls.last_name, cls.guest_id),
                 pg.Index(
-                    pg.func("lower", cls.last_name),
+                    pg.Index.col(pg.func("lower", cls.last_name), opclass="gin_trgm_ops"),
                     using=pg.enums.IndexMethod.GIN,
-                    opclass="gin_trgm_ops",
                 ),
                 pg.Check(cls.tusk_span_cm.is_null() | (cls.tusk_span_cm > 0)),
             )

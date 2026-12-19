@@ -95,7 +95,7 @@ async def verify_offline_migration_tools(pool: pg.Pool) -> None:
             "--from-empty",
             "--title",
             "initial_act1",
-            "--out-dir",
+            "--dir",
             str(migs_dir),
             "--app",
             f"{__name__}:APP",
@@ -105,7 +105,7 @@ async def verify_offline_migration_tools(pool: pg.Pool) -> None:
             "new",
             "--title",
             "followup_note",
-            "--out-dir",
+            "--dir",
             str(migs_dir),
         )
         assert rc_init == 0 and rc_new == 0
@@ -149,6 +149,7 @@ async def verify_offline_migration_tools(pool: pg.Pool) -> None:
 
     # Verify LegacyMigrationRecord ledger table, adopted_history, AdoptOptions & AdoptResult.
     adopted_rows = await pgm.adopted_history(pool, schema=SCHEMA)
+    assert all(isinstance(row, pgm.LegacyMigrationRecord) for row in adopted_rows)
     assert adopted_rows == []
     adopt_opts = pgm.AdoptOptions(ignore_tables=frozenset())
     try:

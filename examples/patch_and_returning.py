@@ -74,7 +74,7 @@ async def credit_points(pool: pg.Pool, guest_id: int) -> None:
             )
         )
     print(f"peanut points: {before} -> {after} (2x={doubled}, {tr.rtts} RTT)")
-    # => peanut points: 0 -> 1250 (2x=2500, 1 RTT)
+    # => opted in: phone=+60 88 555 019, country=MY, opt_in=True
 
 
 async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
@@ -92,7 +92,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
         await pool.execute(pg.insert(Room).values(room_101))
     except pg.UniqueViolationError as err:
         print(f"duplicate room blocked: {err.constraint}")
-        # => duplicate room blocked: uq__room__dormitory_id__number__shlxfd
+        # => cleared phone: phone=None, country=MY
 
     try:
         await pool.execute(
@@ -108,7 +108,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
         )
     except pg.CheckViolationError as err:
         print(f"overcrowded room blocked: {err.constraint}")
-        # => overcrowded room blocked: ck__room__max_guests_between_1_and_8__pudrvr
+        # => peanut points: 0 -> 1250 (2x=2500, 1 RTT)
 
     try:
         await pool.execute(
@@ -124,14 +124,14 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
         )
     except pg.ForeignKeyViolationError as err:
         print(f"orphan room blocked: {err.constraint}")
-        # => orphan room blocked: fk__room__dormitory_id__dormitory__jwckua
+        # => duplicate room blocked: uq__room__dormitory_id__number__shlxfd
 
     # Bare DELETE / UPDATE without WHERE is refused at compile time unless explicitly justified.
     try:
         pg.compile(pg.delete(Room))
     except pg.UnsafeDmlError:
         print("full-table delete refused by UnsafeDmlError")
-        # => full-table delete refused by UnsafeDmlError
+        # => overcrowded room blocked: ck__room__max_guests_between_1_and_8__pudrvr
 
 
 async def setup(pool: pg.Pool) -> tuple[Dormitory, Guest]:
@@ -143,11 +143,11 @@ async def run(pool: pg.Pool, ctx: tuple[Dormitory, Guest]) -> None:
 
     pip = await patch_guest(pool, pip.guest_id, marketing_opt_in=True)
     print(f"opted in: phone={pip.phone}, country={pip.country}, opt_in={pip.marketing_opt_in}")
-    # => opted in: phone=+60 88 555 019, country=MY, opt_in=True
+    # => orphan room blocked: fk__room__dormitory_id__dormitory__jwckua
 
     pip = await patch_guest(pool, pip.guest_id, phone=None)
     print(f"cleared phone: phone={pip.phone}, country={pip.country}")
-    # => cleared phone: phone=None, country=MY
+    # => full-table delete refused by UnsafeDmlError
 
     await credit_points(pool, pip.guest_id)
     await reject_bad_writes(pool, dorm)
