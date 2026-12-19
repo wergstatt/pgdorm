@@ -1,9 +1,12 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import overload
+from uuid import UUID
 
+from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
+    CrossBoundaryFk,
     DriftError,
     DriftReport,
     HistoryDivergenceError,
@@ -13,8 +16,11 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     canonicalize_snapshot_with_pg,
     check_desired_fk_closure,
-    enforce_closed_world_fks,
+    cross_boundary_fk_query,
+    find_live_cross_boundary_fks,
     format_fk_closure_error,
+    parse_cross_boundary_fk_rows,
+    raise_if_fk_violations,
     snapshot_from_tables,
 )
 from pgdorm.migrate._exec._batch import (
@@ -24,17 +30,24 @@ from pgdorm.migrate._exec._batch import (
     introspect_for_tables,
     plan_with_snapshot,
     preserve_live_rls,
+    snapshot_invalid_index_keys,
     type_tables,
     unpack_schema_source,
 )
 from pgdorm.migrate._exec._ledger import (
-    _applied_step_indices_for_failed_attempts,
+    _applied_and_failed_query,
+    _applied_query,
     acquire_running,
     complete_migration,
+    fetch_failed_attempt_steps,
+    forget_layout,
+    is_stale_ledger_error,
+    knows_current_layout,
     latest_applied,
     list_applied,
+    list_applied_and_failed,
 )
-from pgdorm.migrate._exec._schema import MigrationModeType, MigrationRecord
+from pgdorm.migrate._exec._schema import MigrationModeType, MigrationRecord, MigrationStatusType
 from pgdorm.migrate._exec._step_exec import enforce_hazards, execute_plan, execute_step
 from pgdorm.migrate._exec._verify import (
     build_drift_report,
@@ -57,6 +70,7 @@ from pgdorm.migrate._plan import (
     validate_migration_versions,
 )
 from pgdorm.model import AnyTable, FrozenRegistry, Registry
+from pgdorm.query import Select
 from pgdorm.runtime import Pool, Transaction
 
 __all__ = [
@@ -71,6 +85,85 @@ __all__ = [
 ]
 
 _DEFAULT_POLICY = MigrationPolicy()
+
+
+class _Unset:
+    pass
+
+
+_UNSET = _Unset()
+
+
+def _select_record_query(
+    target_schema: str, *, include_failed: bool, latest_only: bool
+) -> Select[MigrationRecord]:
+    if latest_only:
+        return _applied_query(target_schema, desc=True).limit(1)
+    if include_failed:
+        return _applied_and_failed_query(target_schema)
+    return _applied_query(target_schema)
+
+
+async def _fetch_records_fallback(
+    pool: Pool, target_schema: str, *, include_failed: bool, latest_only: bool
+) -> list[MigrationRecord]:
+    if latest_only:
+        rec = await latest_applied(pool, target_schema=target_schema)
+        return [rec] if rec is not None else []
+    if include_failed:
+        return await list_applied_and_failed(pool, target_schema=target_schema)
+    return await list_applied(pool, target_schema=target_schema)
+
+
+async def _fetch_records_and_fks(
+    pool: Pool,
+    target_schema: str,
+    managed: Sequence[str],
+    *,
+    include_failed: bool = False,
+    skip_fk: bool = False,
+    latest_only: bool = False,
+) -> tuple[list[MigrationRecord], tuple[CrossBoundaryFk, ...]]:
+    """Fetch ledger rows and cross-boundary FKs in 1 RTT when the ledger layout is cached."""
+    fk_query = None if skip_fk else cross_boundary_fk_query(managed)
+    if knows_current_layout(pool) and fk_query is not None:
+        rec_query = _select_record_query(
+            target_schema, include_failed=include_failed, latest_only=latest_only
+        )
+        try:
+            async with pool.pipeline() as pipe:
+                h_recs = pipe.add(rec_query)
+                h_fks = pipe.add(fk_query)
+            return h_recs.all(), parse_cross_boundary_fk_rows(h_fks.all(), managed)
+        except PostgresError as exc:  # pragma: no cover - stale ledger retry
+            if not is_stale_ledger_error(exc):
+                raise
+            forget_layout(pool)
+    records = await _fetch_records_fallback(
+        pool, target_schema, include_failed=include_failed, latest_only=latest_only
+    )
+    violations = () if skip_fk else await find_live_cross_boundary_fks(pool, managed)
+    return records, violations
+
+
+async def _load_failed_steps_if_needed(
+    pool: Pool,
+    target_schema: str,
+    all_records: Sequence[MigrationRecord],
+    applied: Sequence[MigrationRecord],
+    compiled: Sequence[tuple[Migration, MigrationPlan]],
+) -> dict[tuple[str, UUID], frozenset[int]]:
+    min_applied_id = applied[-1].migration_record_id if applied else 0
+    has_recent_failure = any(
+        r.migration_status_type_id is MigrationStatusType.FAILED
+        and r.migration_record_id > min_applied_id
+        for r in all_records
+    )
+    if not (has_recent_failure and compiled):
+        return {}
+    return await fetch_failed_attempt_steps(
+        pool, target_schema, min_applied_id, [mig.version for mig, _ in compiled]
+    )
 
 
 def _effective_schemas(
@@ -278,47 +371,62 @@ async def check_drift(
     schemas: Sequence[str] | None = None,
     tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
     ignore_tables: frozenset[str] = frozenset(),
+    live: SchemaSnapshot | None = None,
+    latest: MigrationRecord | _Unset | None = _UNSET,
 ) -> DriftReport:
     """Compare last `_pgdorm.migration_record` canonical snapshot hash against live `pg_catalog`."""
     require_write_pool(pool)
     phys_tables, phys_roles, phys_exts = unpack_schema_source(tables)
     role_names = tuple(r.name for r in phys_roles)
     target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=schemas)
-    latest = await latest_applied(pool, target_schema=target_schema)
+    eff_latest = (
+        await latest_applied(pool, target_schema=target_schema)
+        if isinstance(latest, _Unset)
+        else latest
+    )
     eff_schemas: Sequence[str] | None = schemas
-    if eff_schemas is None and not phys_tables and latest is not None and latest.managed_schemas:
-        eff_schemas = tuple(latest.managed_schemas)
+    if (
+        eff_schemas is None
+        and not phys_tables
+        and eff_latest is not None
+        and eff_latest.managed_schemas
+    ):
+        eff_schemas = tuple(eff_latest.managed_schemas)
     tts = type_tables(phys_tables)
-    live = await introspect_for_tables(
-        pool,
-        target_schema,
-        phys_tables,
-        ignore_tables,
-        tts,
-        schemas=eff_schemas,
-        roles=role_names,
+    eff_live = (
+        await introspect_for_tables(
+            pool,
+            target_schema,
+            phys_tables,
+            ignore_tables,
+            tts,
+            schemas=eff_schemas,
+            roles=role_names,
+        )
+        if live is None
+        else live
     )
     expected: SchemaSnapshot | None = None
     if (
         phys_tables
-        and latest is not None
-        and latest.after_snapshot_hash is not None
-        and live.canonical_hash() != latest.after_snapshot_hash
+        and eff_latest is not None
+        and eff_latest.after_snapshot_hash is not None
+        and eff_live.canonical_hash() != eff_latest.after_snapshot_hash
     ):
         expected = preserve_live_rls(
             await canonicalize_snapshot_with_pg(
                 pool,
                 snapshot_from_tables(
                     *phys_tables,
-                    schema=live.schema,
+                    schema=eff_live.schema,
                     roles=phys_roles,
                     extensions=phys_exts,
                 ),
-                installed_extensions=frozenset(live.extensions),
+                installed_extensions=frozenset(eff_live.extensions),
             ),
-            live,
+            eff_live,
         )
-    return build_drift_report(target_schema, live, latest, expected=expected, tts=tts)
+    return build_drift_report(target_schema, eff_live, eff_latest, expected=expected, tts=tts)
 
 
 async def plan_migration(
@@ -389,8 +497,17 @@ async def sync_schema(
     )
     latest: MigrationRecord | None = None
     latest_loaded = False
+    live_violations: tuple[CrossBoundaryFk, ...] | None = None
+    skip_fk = not live.tables and not eff_ignore
     if not policy.allow_drift:
-        latest = await latest_applied(pool, target_schema=target_schema)
+        latest_rows, live_violations = await _fetch_records_and_fks(
+            pool,
+            target_schema,
+            managed,
+            skip_fk=skip_fk,
+            latest_only=True,
+        )
+        latest = latest_rows[0] if latest_rows else None
         latest_loaded = True
         report = build_drift_report(target_schema, live, latest, tts=tts)
         if not report.in_sync:
@@ -412,9 +529,15 @@ async def sync_schema(
         ignore_tables=eff_ignore,
         roles=phys_roles,
         extensions=phys_exts,
+        known_invalid_indexes=snapshot_invalid_index_keys(live),
     )
     plan = await plan_with_snapshot(
-        pool, plan_scope, title=clean_title, online=policy.online, before_snapshot=live
+        pool,
+        plan_scope,
+        title=clean_title,
+        online=policy.online,
+        before_snapshot=live,
+        live_violations=live_violations,
     )
     if plan.is_empty:
         return None
@@ -469,7 +592,16 @@ async def upgrade_schema(
     target_schema = resolve_schema(
         pool, schema, tables=phys_tables, schemas=eff_schemas, ops=all_ops
     )
-    applied = await list_applied(pool, target_schema=target_schema)
+    managed = resolve_managed_schemas(
+        target_schema,
+        phys_tables,
+        eff_schemas,
+        ops=all_ops,
+    )
+    all_records, live_violations = await _fetch_records_and_fks(
+        pool, target_schema, managed, include_failed=True
+    )
+    applied = [r for r in all_records if r.migration_status_type_id is MigrationStatusType.APPLIED]
     pending = _filter_pending_to(
         resolve_pending_migrations(
             migrations,
@@ -480,13 +612,7 @@ async def upgrade_schema(
         migrations,
         to,
     )
-    managed = resolve_managed_schemas(
-        target_schema,
-        phys_tables,
-        eff_schemas,
-        ops=all_ops,
-    )
-    await enforce_closed_world_fks(pool, managed)
+    raise_if_fk_violations(managed, live_violations=live_violations)
     results: list[MigrationRecord] = []
     parent_version = applied[-1].version if applied else None
     prev_after_hash = applied[-1].after_snapshot_hash if applied else None
@@ -501,6 +627,9 @@ async def upgrade_schema(
         managed=frozenset(managed),
         hazards=hazards,
     )
+    failed_steps_map = await _load_failed_steps_if_needed(
+        pool, target_schema, all_records, applied, compiled
+    )
     before_snapshot: SchemaSnapshot | None = None
     exec_scope = ManagedScope(
         target_schema=target_schema,
@@ -511,9 +640,7 @@ async def upgrade_schema(
         extensions=phys_exts,
     )
     for mig, plan in compiled:
-        already_applied_steps = await _applied_step_indices_for_failed_attempts(
-            pool, target_schema, mig.version, plan.checksum
-        )
+        already_applied_steps = failed_steps_map.get((mig.version, plan.checksum), frozenset())
         if mig.before_snapshot_hash is not None and not already_applied_steps:
             live_before = (
                 before_snapshot
@@ -531,13 +658,22 @@ async def upgrade_schema(
             verify_live_snapshot_hash(
                 live_before, mig.before_snapshot_hash, phase="before", slug=plan.slug
             )
+            before_snapshot = live_before
+        step_scope = (
+            replace(
+                exec_scope,
+                known_invalid_indexes=snapshot_invalid_index_keys(before_snapshot),
+            )
+            if before_snapshot is not None
+            else exec_scope
+        )
         exec_plan = _with_before_hash(plan, mig.before_snapshot_hash or prev_after_hash)
         after_hash = mig.after_snapshot_hash
         slug = exec_plan.slug
         rec, before_snapshot = await execute_plan(
             pool,
             exec_plan,
-            scope=exec_scope,
+            scope=step_scope,
             mode=MigrationModeEnum.VERSIONED,
             parent_version=parent_version,
             policy=policy,
@@ -573,12 +709,13 @@ async def baseline_schema(
     phys_tables, phys_roles, phys_exts = unpack_schema_source(tables)
     clean_title = validate_migration_title(title)
     target_schema = resolve_schema(pool, schema, tables=phys_tables, schemas=schemas)
-    if existing := await list_applied(pool, target_schema=target_schema):
+    managed = resolve_managed_schemas(target_schema, phys_tables, schemas)
+    existing, live_violations = await _fetch_records_and_fks(pool, target_schema, managed)
+    if existing:
         raise HistoryDivergenceError(
             f"Cannot baseline schema {target_schema!r}: already has {len(existing)} applied "
             "migration(s)."
         )
-    managed = resolve_managed_schemas(target_schema, phys_tables, schemas)
     raw_desired = (
         snapshot_from_tables(
             *phys_tables,
@@ -589,7 +726,7 @@ async def baseline_schema(
         if phys_tables
         else None
     )
-    await enforce_closed_world_fks(pool, managed, desired=raw_desired)
+    raise_if_fk_violations(managed, desired=raw_desired, live_violations=live_violations)
     live = await introspect_for_tables(
         pool,
         target_schema,

@@ -5,9 +5,12 @@ from pgdorm.migrate._catalog._boundary import (
 )
 from pgdorm.migrate._catalog._boundary_pg import (
     check_desired_fk_closure,
+    cross_boundary_fk_query,
     enforce_closed_world_fks,
     find_live_cross_boundary_fks,
     format_fk_closure_error,
+    parse_cross_boundary_fk_rows,
+    raise_if_fk_violations,
 )
 from pgdorm.migrate._catalog._canon import (
     CreateIndexDdlSpec,
@@ -169,6 +172,7 @@ __all__ = [
     "check_desired_fk_closure",
     "clamp_pg_ident",
     "clear_canon_cache",
+    "cross_boundary_fk_query",
     "dataclass_to_json_dict",
     "enforce_closed_world_fks",
     "extension_installed",
@@ -183,9 +187,11 @@ __all__ = [
     "normalize_sql_expr",
     "normalize_sql_sig",
     "normalize_storage_param_value",
+    "parse_cross_boundary_fk_rows",
     "parse_exclude_condef",
     "parse_reloptions",
     "pooler_search_path",
+    "raise_if_fk_violations",
     "snapshot_from_tables",
     "validate_external_fks",
     "validate_opclass",

@@ -39,7 +39,7 @@ from pgdorm.migrate._exec._ledger import (
     complete_migration,
     fail_migration,
     record_step,
-    renew_lease,
+    record_step_with_lease,
 )
 from pgdorm.migrate._exec._schema import MigrationRecord
 from pgdorm.migrate._plan import MigrationPlan
@@ -58,9 +58,15 @@ __all__ = [
 
 
 async def _drop_invalid_concurrent_index(
-    conn: Pool | Transaction, schema: str, index_name: str
+    conn: Pool | Transaction,
+    schema: str,
+    index_name: str,
+    *,
+    known_invalid_indexes: frozenset[tuple[str, str]] | None = None,
 ) -> None:
     """Drop a leftover `INVALID` index before `CREATE INDEX CONCURRENTLY IF NOT EXISTS`."""
+    if known_invalid_indexes is not None and (schema, index_name) not in known_invalid_indexes:
+        return
     row = await conn.one_or_none(
         select(PgIndex)
         .columns(PgIndex.indisvalid)
@@ -73,10 +79,16 @@ async def _drop_invalid_concurrent_index(
 
 
 async def _execute_ddl_step(
-    conn: Pool | Transaction, step: MigrationStep, action: DdlAction
+    conn: Pool | Transaction,
+    step: MigrationStep,
+    action: DdlAction,
+    *,
+    known_invalid_indexes: frozenset[tuple[str, str]] | None = None,
 ) -> None:
     if action.concurrent_index is not None:
-        await _drop_invalid_concurrent_index(conn, *action.concurrent_index)
+        await _drop_invalid_concurrent_index(
+            conn, *action.concurrent_index, known_invalid_indexes=known_invalid_indexes
+        )
     if step.op_kind != "create_role":
         await conn._execute_ddl(action.ddl)
         return
@@ -91,11 +103,16 @@ async def _execute_ddl_step(
             raise
 
 
-async def execute_step(conn: Pool | Transaction, step: MigrationStep) -> None:
+async def execute_step(
+    conn: Pool | Transaction,
+    step: MigrationStep,
+    *,
+    known_invalid_indexes: frozenset[tuple[str, str]] | None = None,
+) -> None:
     """Execute one compiler-produced `MigrationStep` (sealed Rust DDL, binary query, or Python)."""
     match step.action:
         case DdlAction() as action:
-            await _execute_ddl_step(conn, step, action)
+            await _execute_ddl_step(conn, step, action, known_invalid_indexes=known_invalid_indexes)
         case QueryAction(query=q):
             await conn._execute_compiled(q)
         case PythonAction(fn=fn, atomic=atomic):
@@ -288,22 +305,19 @@ async def _run_non_tx_step(
     idx: int,
     step: MigrationStep,
     lease_seconds: int = 300,
+    known_invalid_indexes: frozenset[tuple[str, str]] | None = None,
 ) -> None:
     t0 = time.monotonic()
     token = ACTIVE_LEASE.set((migration_record_id, lease_seconds))
     try:
-        await execute_step(pool, step)
-        await renew_lease(
-            pool, migration_record_id=migration_record_id, lease_seconds=lease_seconds
-        )
-        await record_step(
+        await execute_step(pool, step, known_invalid_indexes=known_invalid_indexes)
+        await record_step_with_lease(
             pool,
             migration_record_id=migration_record_id,
             step_index=idx,
             step=step,
-            status=MigrationStatusEnum.APPLIED,
             duration_ms=int((time.monotonic() - t0) * 1000),
-            event=(MigrationEventTypeEnum.STEP_OK, step.description),
+            lease_seconds=lease_seconds,
         )
     except BaseException as exc:
         await _record_step_failure(
@@ -320,16 +334,17 @@ async def _record_skipped_group(
     migration_record_id: int,
     group: Sequence[tuple[int, MigrationStep]],
 ) -> None:
-    for idx, step in group:
-        await record_step(
-            pool,
-            migration_record_id=migration_record_id,
-            step_index=idx,
-            step=step,
-            status=MigrationStatusEnum.APPLIED,
-            duration_ms=0,
-            event=(MigrationEventTypeEnum.STEP_SKIP, step.description),
-        )
+    if not group:  # pragma: no cover - callers only pass non-empty groups
+        return
+    steps_ins, events_ins = group_ledger_rows(
+        migration_record_id,
+        group,
+        event_type=MigrationEventTypeEnum.STEP_SKIP,
+        zero_duration=True,
+    )
+    async with pool.pipeline() as pipe:
+        pipe.add(steps_ins)
+        pipe.add(events_ins)
 
 
 async def _run_plan_groups(
@@ -365,6 +380,7 @@ async def _run_plan_groups(
                 idx=idx,
                 step=step,
                 lease_seconds=lock_policy.lease_seconds,
+                known_invalid_indexes=scope.known_invalid_indexes,
             )
 
 
