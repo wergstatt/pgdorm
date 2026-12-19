@@ -259,6 +259,56 @@ async def test_rbac_introspection_filtering_policy_canon_and_role_errors_live(
     assert all(g.role != other_role_name for g in live.grants)
     assert all(g.role != unpriv_role_name for g in live.grants)
 
+    # 2b. Policy canonicalization succeeds when a new RLS policy references a newly added column
+    #     on an existing table (rolled-back stub adds the missing column temporarily).
+    #     Add + drop a scratch column so `_probe_existing_catalog` also filters `attisdropped=true`.
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.AddColumn(
+            table="workspace",
+            column=pgm.ColumnSnapshot(name="dropped_scratch", pg_type="text", nullable=True),
+        ),
+        pgm.DropColumn(table="workspace", column="dropped_scratch"),
+        schema="workspace",
+    )
+    base_snap = await pgm.introspect_schema(pg_db, "workspace")
+    ws_tbl = base_snap.tables["workspace"]
+    doc_tbl = base_snap.tables["document_temporal_access"]
+    new_col_ws = pgm.ColumnSnapshot(name="tenant_flag", pg_type="boolean", nullable=True)
+    ws_with_col = pgm.TableSnapshot(
+        name=ws_tbl.name,
+        schema=ws_tbl.schema,
+        columns=(*ws_tbl.columns, new_col_ws),
+        primary_key_columns=ws_tbl.primary_key_columns,
+        primary_key_name=ws_tbl.primary_key_name,
+    )
+    doc_with_pol = pgm.TableSnapshot(
+        name=doc_tbl.name,
+        schema=doc_tbl.schema,
+        columns=doc_tbl.columns,
+        primary_key_columns=doc_tbl.primary_key_columns,
+        primary_key_name=doc_tbl.primary_key_name,
+        rls_enabled=True,
+        policies=(
+            pgm.PolicySnapshot(
+                name="pol_new_col_ref",
+                using_sql=(
+                    "EXISTS (SELECT 1 FROM workspace.workspace w "
+                    "WHERE w.workspace_id = document_temporal_access.workspace_id "
+                    "AND w.tenant_flag IS TRUE)"
+                ),
+            ),
+        ),
+    )
+    desired_new_col = pgm.SchemaSnapshot(
+        schema="workspace",
+        tables={"workspace": ws_with_col, "document_temporal_access": doc_with_pol},
+    )
+    canon_new = await pgm.canonicalize_snapshot_with_pg(pg_db, desired_new_col)
+    pol_using = canon_new.tables["document_temporal_access"].policies[0].using_sql
+    assert pol_using is not None
+    assert "tenant_flag" in pol_using
+
     # 3. Non-duplicate PostgresError (42501 InsufficientPrivilegeError) during CreateRole re-raises
     #    both in direct apply_ddl and inside transactional upgrade_schema batches.
     denied_role = pg.Role(f"rbac_denied_{uuid4().hex[:8]}")

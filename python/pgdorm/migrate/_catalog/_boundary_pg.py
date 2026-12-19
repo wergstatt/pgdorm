@@ -7,7 +7,7 @@ from pgdorm.migrate._catalog._models import MigrationError
 from pgdorm.migrate._catalog._pg_catalog import PgClass, PgConstraint, PgNamespace
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.query import ResultRow, Select, select
-from pgdorm.runtime import Pool, Transaction
+from pgdorm.runtime import ReadPool, Transaction
 
 
 def check_desired_fk_closure(
@@ -122,7 +122,7 @@ def parse_cross_boundary_fk_rows(
 
 
 async def find_live_cross_boundary_fks(
-    conn: Pool | Transaction,
+    conn: ReadPool | Transaction,
     managed_schemas: Sequence[str],
 ) -> tuple[CrossBoundaryFk, ...]:
     """Query `pg_constraint` for any outward or inward FK crossing `managed_schemas`."""
@@ -155,7 +155,7 @@ def raise_if_fk_violations(
 
 
 async def enforce_closed_world_fks(
-    conn: Pool | Transaction,
+    conn: ReadPool | Transaction,
     managed_schemas: Sequence[str],
     *,
     desired: SchemaSnapshot | None = None,

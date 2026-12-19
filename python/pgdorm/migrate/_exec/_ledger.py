@@ -114,17 +114,22 @@ def _stamp_layout_query() -> Insert[LedgerLayout]:
     )
 
 
+async def table_exists(pool: ReadPool, *, schema: str, table_name: str) -> bool:
+    """Return whether relation `schema.table_name` exists in `pg_catalog.pg_class`."""
+    row = await pool.one_or_none(
+        select(PgClass)
+        .columns(PgClass.relname)
+        .join(PgNamespace)
+        .where((PgNamespace.nspname == schema) & (PgClass.relname == table_name))
+    )
+    return row is not None
+
+
 async def ledger_tables_exist(pool: ReadPool) -> bool:
     """Whether a ledger exists at all, stamped or not (a ledger written by an older pgdorm)."""
     if knows_current_layout(pool) or await stamped_layout_is_current(pool):
         return True
-    rows = await pool.all(
-        select(PgClass)
-        .columns(PgClass.relname)
-        .join(PgNamespace)
-        .where((PgNamespace.nspname == PGDORM_SCHEMA) & (PgClass.relname == "migration_record"))
-    )
-    return bool(rows)
+    return await table_exists(pool, schema=PGDORM_SCHEMA, table_name="migration_record")
 
 
 async def read_ledger[R](pool: ReadPool, read: Callable[[], Awaitable[R]], empty: R) -> R:

@@ -33,7 +33,7 @@ from pgdorm.migrate._catalog._pooler import (
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.model import DdlFkSpec
 from pgdorm.query import ResultRow, func, select
-from pgdorm.runtime import PipeHandle, Pipeline, Pool
+from pgdorm.runtime import PipeHandle, Pipeline, Pool, Transaction
 
 type _ColDdlKey = tuple[str, str, bool, bool, bool, str | None, str | None, bool]
 type _ChkDdlKey = tuple[str, str]
@@ -50,6 +50,7 @@ type _TableDdlKey = tuple[
 type _CanonCacheKey = tuple[int, str, str, bool, _TableDdlKey]
 type _CixTarget = tuple[str, str, bool, bool, bool]
 _BUILTIN_INDEX_METHODS = frozenset(m.value for m in IndexMethod)
+_FALSE = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -79,6 +80,7 @@ class CreateIndexDdlSpec:
     using: IndexMethod | str | None = None
     opclass: str | None = None
     exprs: list[str | None] = field(default_factory=list)
+    storage_params: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -290,21 +292,42 @@ def _stub_cols(tbl: TableSnapshot) -> list[DdlColSpec]:
     return [DdlColSpec(name=c.name, pg_type=c.pg_type, nullable=c.nullable) for c in tbl.columns]
 
 
+def _enqueue_missing_cols(
+    pipe: Pipeline,
+    eff_sch: str,
+    tbl: TableSnapshot,
+    live_cols: frozenset[str],
+) -> None:
+    for col in tbl.columns:
+        if col.name not in live_cols:
+            pipe._add_compiled(
+                ddl_as_query(
+                    RustCompiledDdl.add_column(
+                        eff_sch,
+                        tbl.name,
+                        DdlColSpec(name=col.name, pg_type=col.pg_type, nullable=True),
+                    )
+                )
+            )
+
+
 def _enqueue_policy_stubs(
     pipe: Pipeline,
     desired: SchemaSnapshot,
     all_schemas: Sequence[str],
-    existing_schemas: set[str],
-    existing_rels: set[tuple[str, str]],
+    existing: KnownExistingCatalog,
 ) -> None:
     for sch in all_schemas:
-        if sch not in existing_schemas:
+        if sch not in existing.schemas:
             pipe._add_compiled(ddl_as_query(RustCompiledDdl.create_schema(sch, if_not_exists=True)))
     for tbl in desired.tables.values():
         eff_sch = tbl.schema or desired.schema
-        if (eff_sch, tbl.name) not in existing_rels:
+        key = (eff_sch, tbl.name)
+        if key not in existing.rels:
             stub = _StubTableDdlSpec(schema=eff_sch, name=tbl.name, columns=_stub_cols(tbl))
             pipe._add_compiled(ddl_as_query(RustCompiledDdl.create_table(stub)))
+        elif (live_cols := existing.cols_by_rel.get(key)) is not None:
+            _enqueue_missing_cols(pipe, eff_sch, tbl, live_cols)
 
 
 class _RollbackCanonError(Exception):
@@ -346,6 +369,46 @@ def _enqueue_table_policy_canon(
     return handle
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class KnownExistingCatalog:
+    """Pre-fetched schemas, tables, and column names avoiding a probe RTT in policy canon."""
+
+    schemas: frozenset[str]
+    rels: frozenset[tuple[str, str]]
+    cols_by_rel: Mapping[tuple[str, str], frozenset[str]] = field(default_factory=dict)
+
+
+async def _probe_existing_catalog(
+    tx: Transaction, all_schemas: Sequence[str]
+) -> KnownExistingCatalog:
+    async with tx.pipeline(commit=False) as probe:
+        h_ns = probe.add(
+            select(PgNamespace)
+            .columns(PgNamespace.nspname)
+            .where(PgNamespace.nspname.in_any(all_schemas))
+        )
+        h_rels = probe.add(
+            select(PgClass)
+            .columns(PgNamespace.nspname, PgClass.relname, PgAttribute.attname)
+            .join(PgNamespace)
+            .join(PgAttribute, on=PgAttribute.attrelid == PgClass.oid)
+            .where(
+                PgNamespace.nspname.in_any(all_schemas)
+                & PgClass.relkind.in_any(["r", "p"])
+                & (PgAttribute.attnum > 0)
+                & (PgAttribute.attisdropped == _FALSE)
+            )
+        )
+    cols_acc: dict[tuple[str, str], set[str]] = {}
+    for sch_r, rel_r, att_r in h_rels.all():
+        cols_acc.setdefault((str(sch_r), str(rel_r)), set()).add(str(att_r))
+    return KnownExistingCatalog(
+        schemas=frozenset(str(r[0]) for r in h_ns.all()),
+        rels=frozenset(cols_acc),
+        cols_by_rel={k: frozenset(v) for k, v in cols_acc.items()},
+    )
+
+
 async def _run_policy_canon_tx(
     pool: Pool,
     desired: SchemaSnapshot,
@@ -353,32 +416,16 @@ async def _run_policy_canon_tx(
     policy_targets: Sequence[tuple[str, TableSnapshot]],
     handles: list[tuple[str, PipeHandle[tuple[str, str, str]]]],
     *,
-    known_existing: tuple[frozenset[str], frozenset[tuple[str, str]]] | None = None,
+    known_existing: KnownExistingCatalog | None = None,
 ) -> None:
     async with pool.transaction(local_settings=pooler_search_path(pool)) as tx:
-        if known_existing is not None:
-            existing_schemas_s, existing_rels_s = known_existing
-            existing_schemas = set(existing_schemas_s)
-            existing_rels = set(existing_rels_s)
-        else:
-            async with tx.pipeline(commit=False) as probe:
-                h_ns = probe.add(
-                    select(PgNamespace)
-                    .columns(PgNamespace.nspname)
-                    .where(PgNamespace.nspname.in_any(all_schemas))
-                )
-                h_rels = probe.add(
-                    select(PgClass)
-                    .columns(PgNamespace.nspname, PgClass.relname)
-                    .join(PgNamespace)
-                    .where(
-                        PgNamespace.nspname.in_any(all_schemas) & PgClass.relkind.in_any(["r", "p"])
-                    )
-                )
-            existing_schemas = {str(r[0]) for r in h_ns.all()}
-            existing_rels = {(str(r[0]), str(r[1])) for r in h_rels.all()}
+        existing = (
+            known_existing
+            if known_existing is not None
+            else await _probe_existing_catalog(tx, all_schemas)
+        )
         async with tx.pipeline(commit=False) as pipe:
-            _enqueue_policy_stubs(pipe, desired, all_schemas, existing_schemas, existing_rels)
+            _enqueue_policy_stubs(pipe, desired, all_schemas, existing)
             handles.extend(
                 (tname, _enqueue_table_policy_canon(pipe, tbl)) for tname, tbl in policy_targets
             )
@@ -390,7 +437,7 @@ async def _fetch_uncached_policies(
     desired: SchemaSnapshot,
     policy_targets: Sequence[tuple[str, TableSnapshot]],
     *,
-    known_existing: tuple[frozenset[str], frozenset[tuple[str, str]]] | None = None,
+    known_existing: KnownExistingCatalog | None = None,
 ) -> dict[str, dict[str, tuple[str | None, str | None]]]:
     """Canonicalize RLS policy predicates in a rolled-back transaction using `pg_temp` tables."""
     if not policy_targets:
@@ -550,7 +597,7 @@ async def _fetch_uncached_canon(
     uncached: Sequence[tuple[str, TableSnapshot, _CanonCacheKey]],
     *,
     has_pg_trgm: bool = True,
-    known_existing: tuple[frozenset[str], frozenset[tuple[str, str]]] | None = None,
+    known_existing: KnownExistingCatalog | None = None,
 ) -> dict[str, _CanonTableResult]:
     expr_maps = await _fetch_expr_canon(
         pool,
@@ -587,7 +634,7 @@ async def canonicalize_snapshot_with_pg(
     desired: SchemaSnapshot,
     *,
     installed_extensions: frozenset[str] | None = None,
-    known_existing: tuple[frozenset[str], frozenset[tuple[str, str]]] | None = None,
+    known_existing: KnownExistingCatalog | None = None,
 ) -> SchemaSnapshot:
     """Canonicalize CHECK/DEFAULT/generated/index/policy expressions on PostgreSQL."""
     targets = [

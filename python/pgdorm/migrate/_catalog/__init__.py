@@ -14,6 +14,7 @@ from pgdorm.migrate._catalog._boundary_pg import (
 )
 from pgdorm.migrate._catalog._canon import (
     CreateIndexDdlSpec,
+    KnownExistingCatalog,
     canonicalize_snapshot_with_pg,
     clear_canon_cache,
 )
@@ -130,6 +131,7 @@ __all__ = [
     "IndexSnapshot",
     "JsonData",
     "JsonDict",
+    "KnownExistingCatalog",
     "LockMode",
     "LockPolicy",
     "MigrationError",
