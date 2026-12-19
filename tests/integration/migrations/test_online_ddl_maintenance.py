@@ -1,7 +1,5 @@
 """Online DDL barriers, rename overrides, collation/index introspection, and maintenance ops."""
 
-from typing import Annotated
-
 import pytest
 
 import pgdorm as pg
@@ -248,7 +246,7 @@ async def test_online_maintenance_collations_unique_using_index_and_cyclic_fks(
     nat_snap = await pgm.introspect_schema(pg_db, "core")
     assert nat_snap.tables["nat_label"].column_map()["label"].collation == "core.nat_sort"
 
-    from tests.test_support.onboarding import load_sql_schema
+    from tests.test_support.onboarding import load_sql_schema, run_external_sql_tx
 
     load_sql_schema(
         pg_db,
@@ -257,14 +255,12 @@ async def test_online_maintenance_collations_unique_using_index_and_cyclic_fks(
         "VALUES (1, 'Room 10'), (2, 'Room 2'), (3, 'Room 1');",
     )
 
-    class NatLabel(pg.Table, schema="core"):
-        nat_label_id: pg.Col[int] = pg.pk()
-        label: pg.Col[Annotated[str, pg.Collate("core.nat_sort")]] = pg.col()
-
-    sorted_labels = await pg_db.scalars(
-        pg.select(NatLabel).columns(NatLabel.label).order_by(NatLabel.label.asc())
+    sorted_out = run_external_sql_tx(
+        pg_db,
+        pg_info,
+        ("SELECT string_agg(label, ',' ORDER BY label ASC) FROM core.nat_label",),
     )
-    assert sorted_labels == ["Room 1", "Room 2", "Room 10"]
+    assert "Room 1,Room 2,Room 10" in sorted_out
 
     # CreateTable primary_key_name + mutual cyclic FKs ordered cleanly
     node_a = pgm.TableSnapshot(

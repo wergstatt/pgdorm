@@ -751,7 +751,7 @@
       "pgdorm.codegraph._extract": 7,
       "pgdorm.codegraph._query": 6,
       "pgdorm.codegraph._schema": 2,
-      "pgdorm.codegraph._sync": 5,
+      "pgdorm.codegraph._sync": 6,
       "pgdorm.enums": 1,
       "pgdorm.migrate": 2,
       "pgdorm.migrate._catalog": 16,

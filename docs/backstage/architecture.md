@@ -102,7 +102,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `codegraph` | 2 | `codegraph._cli`, `codegraph._query`, `codegraph._sync`, `codegraph._schema`, `codegraph._extract` | 0 | 1.00 |
 | `codegraph._cli` | 4 | `codegraph._query`, `codegraph._sync`, `runtime`, `_pgdorm` | 1 | 0.80 |
 | `codegraph._query` | 6 | `codegraph._sync`, `codegraph._schema`, `codegraph._extract`, `runtime`, `query`, `model` | 2 | 0.75 |
-| `codegraph._sync` | 5 | `codegraph._schema`, `migrate`, `runtime`, `query`, `_pgdorm` | 3 | 0.62 |
+| `codegraph._sync` | 6 | `codegraph._schema`, `migrate`, `runtime`, `query`, `_pgdorm` | 3 | 0.62 |
 | `codegraph._schema` | 2 | `model`, `enums` | 3 | 0.40 |
 | `codegraph._extract` | 7 | — | 2 | 0.00 |
 | `testing` | 9 | `pgdorm`, `typing` | 0 | 1.00 |

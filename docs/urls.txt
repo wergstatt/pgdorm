@@ -1171,7 +1171,7 @@
 /reference/cli/#migration-rebase
 /reference/cli/#migration-squash
 /reference/cli/#pgdorm-codegraph
-/reference/cli/#environment-variable
+/reference/cli/#environment-variables
 /reference/cli/#subcommands
 /reference/typing-and-testing/
 /reference/typing-and-testing/#typing-testing-reference
