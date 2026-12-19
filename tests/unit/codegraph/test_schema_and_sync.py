@@ -95,6 +95,53 @@ def test_compute_overlay_diff_handles_cow_tombstones_and_reverts() -> None:
     assert diff.unchanged_count == 3
 
 
+def test_compute_delta_diffs_base_and_overlay() -> None:
+    base_existing = {"a.py": "h1", "b.py": "h2", "removed.py": "h3"}
+    base_present = frozenset({"a.py", "b.py", "added.py"})
+    base_changed = [
+        _FileRec(file_path="a.py", content_hash="h1"),
+        _FileRec(file_path="b.py", content_hash="h2-new"),
+        _FileRec(file_path="added.py", content_hash="h4"),
+    ]
+    bdiff = cg.compute_base_delta_diff(base_existing, base_present, base_changed)
+    assert [f.file_path for f in bdiff.upsert_files] == ["b.py", "added.py"]
+    assert bdiff.delete_files == ("removed.py",)
+    assert bdiff.unchanged_count == 1
+
+    # Zero-change base delta produces zero writes.
+    noop = cg.compute_base_delta_diff({"a.py": "h1", "b.py": "h2"}, frozenset({"a.py", "b.py"}), ())
+    assert noop.upsert_files == ()
+    assert noop.delete_files == ()
+    assert noop.unchanged_count == 2
+
+    # Overlay delta: modify, revert-to-base, delete->tombstone, drop ws-only, skip unchanged.
+    base_hashes = {
+        "inherited.py": "h_inh",
+        "reverted.py": "h_rev",
+        "modified.py": "h_mod",
+        "still_mod.py": "h_sm",
+        "deleted.py": "h_del",
+        "already_tomb.py": "h_at",
+    }
+    overlay_rows = {
+        "reverted.py": ("h_old_ov", False),
+        "still_mod.py": ("h_sm_ov", False),
+        "already_tomb.py": ("", True),
+        "ws_dropped.py": ("h_ws_old", False),
+    }
+    present = frozenset({"inherited.py", "reverted.py", "modified.py", "still_mod.py", "ws_new.py"})
+    changed = [
+        _FileRec(file_path="reverted.py", content_hash="h_rev"),
+        _FileRec(file_path="modified.py", content_hash="h_mod_ov"),
+        _FileRec(file_path="ws_new.py", content_hash="h_ws_new"),
+    ]
+    odiff = cg.compute_overlay_delta_diff(base_hashes, overlay_rows, present, changed)
+    assert [f.file_path for f in odiff.upsert_files] == ["modified.py", "ws_new.py"]
+    assert odiff.tombstone_files == ("deleted.py",)
+    assert odiff.delete_overlay_files == ("reverted.py", "ws_dropped.py")
+    assert odiff.unchanged_count == 3
+
+
 def test_codegraph_main_entrypoint() -> None:
     proc = subprocess.run(
         [sys.executable, "-m", "pgdorm.codegraph"],

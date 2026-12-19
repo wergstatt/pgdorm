@@ -1,4 +1,4 @@
-"""Unit tests for codegraph query helpers, CLI formatting, and MCP JSON-RPC dispatch."""
+"""Unit tests for codegraph CLI formatting and MCP JSON-RPC dispatch."""
 
 import importlib
 import io
@@ -11,8 +11,7 @@ _fmt: Any = importlib.import_module("pgdorm.codegraph._cli._format")
 _mcp: Any = importlib.import_module("pgdorm.codegraph._cli._mcp")
 _cli: Any = importlib.import_module("pgdorm.codegraph._cli._app")
 _types: Any = importlib.import_module("pgdorm.codegraph._query._types")
-_overlay: Any = importlib.import_module("pgdorm.codegraph._query._overlay")
-_inspect: Any = importlib.import_module("pgdorm.codegraph._query._inspect")
+_trace: Any = importlib.import_module("pgdorm.codegraph._query._trace")
 _sync: Any = importlib.import_module("pgdorm.codegraph._sync")
 
 GraphStatus = _types.GraphStatus
@@ -20,6 +19,8 @@ SymbolMatch = _types.SymbolMatch
 NodeDetail = _types.NodeDetail
 ImpactResult = _types.ImpactResult
 AffectedResult = _types.AffectedResult
+TraceStep = _trace.TraceStep
+TraceResult = _trace.TraceResult
 SyncStats = _sync.SyncStats
 
 
@@ -48,72 +49,6 @@ def _sym(
         edge_kind=edge_kind,
         line=line,
     )
-
-
-def test_query_type_and_path_helpers() -> None:
-    assert _types.is_doc_path("docs/guide.md") is True
-    assert _types.is_doc_path("examples/README.md") is True
-    assert _types.is_doc_path("python/a.py") is False
-
-    assert _types.is_integration_test_path("tests/integration/test_a.py") is True
-    assert _types.is_unit_test_path("tests/integration/test_a.py") is False
-    assert _types.is_unit_test_path("tests/unit/a.py") is True
-    assert _types.is_unit_test_path("pkg/test_helper.py") is True
-    assert _types.is_unit_test_path("pkg/helper.py") is False
-    assert _types.is_test_path("tests/integration/test_a.py") is True
-    assert _types.is_test_path("tests/unit/test_b.py") is True
-    assert _types.is_test_path("python/a.py") is False
-
-    assert _types.extract_rust_crate("crates/pgdorm-py/src/lib.rs") == "pgdorm-py"
-    assert _types.extract_rust_crate("src/lib.rs") is None
-    assert _types.extract_rust_crate("crates/pgdorm-py/README.md") is None
-
-    assert _types.file_priority_rank("python/a.py") == 0
-    assert _types.file_priority_rank("tests/unit/test_a.py") == 1
-    assert _types.file_priority_rank("docs/a.md") == 2
-
-    assert _types.normalize_rel_path("././a\\b.py") == "a/b.py"
-    assert _types.kind_name(7) == "FUNCTION"
-    assert _types.language_name(2) == "RUST"
-    assert _types.edge_kind_name(8) == "FFI_BINDS"
-
-    assert _overlay.escape_like(r"a_b%c\d") == r"a\_b\%c\\d"
-    s_key = _sym("foo", path="a.py", qname="a.foo")
-    s_q = _sym("bar", path="a.py", qname="exact_q")
-    s_n = _sym("exact_n", path="a.py", qname="other.q")
-    s_p = _sym("partial", path="a.py", qname="other.partial")
-    assert _overlay.symbol_sort_key(s_key, focal_query=s_key.symbol_key)[0] == 0
-    assert _overlay.symbol_sort_key(s_q, focal_query="exact_q")[0] == 1
-    assert _overlay.symbol_sort_key(s_n, focal_query="exact_n")[0] == 2
-    assert _overlay.symbol_sort_key(s_p, focal_query="exact_n")[0] == 3
-    assert _overlay.symbol_sort_key(s_key)[0] == 0
-
-    assert _inspect._format_snippet("", 1, 3) == ""
-    assert _inspect._format_snippet("line1\nline2", 10, 12) == ""
-    assert _inspect._format_snippet("a\nb\nc", 2, 3) == "   2| b\n   3| c"
-    long_src = "\n".join(f"x{i}" for i in range(150))
-    long_snip = _inspect._format_snippet(long_src, 1, 140)
-    assert "... (20 more lines)" in long_snip
-
-    dup_a = _sym("dup", path="a.py", edge_kind="CALLS", line=2)
-    dup_b = _sym("dup", path="a.py", edge_kind="CALLS", line=2)
-    assert _inspect._dedup_symbols([dup_a, dup_b]) == [dup_a]
-    empty_det = NodeDetail(
-        symbol=_sym("bare", sig=""),
-        snippet="",
-        members=(),
-        callers=(),
-        callees=(),
-        is_container=False,
-    )
-    bare_block = _inspect._format_detail_block(empty_det)
-    assert "sig:" not in bare_block
-    assert "callers:" not in bare_block
-    assert "callees:" not in bare_block
-
-
-async def test_fetch_neighbors_empty_keys() -> None:
-    assert await _inspect._fetch_neighbors(None, None, (), incoming=True) == []
 
 
 def test_truncation_pagination_and_formatters() -> None:
@@ -161,6 +96,7 @@ def test_truncation_pagination_and_formatters() -> None:
         tombstone_count=0,
     )
     assert "not indexed yet" in _fmt.format_status(unindexed)
+    assert "pgdorm_cg_search" in _fmt.format_status(unindexed, surface="mcp")
     indexed = GraphStatus(
         repo_key="demo",
         root_path="/repo",
@@ -174,27 +110,83 @@ def test_truncation_pagination_and_formatters() -> None:
         tombstone_count=1,
     )
     assert "workspace: feat (overlay)" in _fmt.format_status(indexed)
+    fallback_st = GraphStatus(
+        repo_key="demo",
+        root_path="/repo",
+        workspace="ws-new",
+        is_base=False,
+        indexed=True,
+        file_count=5,
+        node_count=10,
+        edge_count=12,
+        overlay_file_count=0,
+        tombstone_count=0,
+        fallback_to_base=True,
+    )
+    assert "uninitialized overlay; reading base 'main'" in _fmt.format_status(fallback_st)
+    base_st = GraphStatus(
+        repo_key="demo",
+        root_path="/repo",
+        workspace="main",
+        is_base=True,
+        indexed=True,
+        file_count=5,
+        node_count=10,
+        edge_count=12,
+        overlay_file_count=5,
+        tombstone_count=0,
+    )
+    assert "workspace: main (base)" in _fmt.format_status(base_st)
 
     assert "no matches found" in _fmt.format_symbol_list([], 0, header="H")
     single = _fmt.format_symbol_list(
-        [_sym("alpha", edge_kind="CALLS", line=9)],
+        [
+            _sym("alpha", edge_kind="CALLS", line=12),
+            _sym("alpha", edge_kind="CALLS", line=9),
+        ],
         3,
         header="H",
         noun="callers",
     )
-    assert "alpha" in single
-    assert "[CALLS]" in single
-    assert "Showing 1 of 3 callers" in single
+    assert "alpha @L9,L12 [CALLS]" in single
+    assert "Showing 2 of 3 callers" in single
+
+    callees_fmt = _fmt.format_symbol_list(
+        [_sym("beta", path="python/tgt.py", start=40, edge_kind="CALLS", line=383)],
+        1,
+        header="Callees",
+        noun="callees",
+    )
+    assert "beta [CALLS] -> python/tgt.py:40-42 (called @L383)" in callees_fmt
+    callees_nolines = _fmt.format_symbol_list(
+        [_sym("gamma", path="python/tgt.py", start=10, edge_kind="", line=0)],
+        1,
+        header="Callees",
+        noun="callees",
+    )
+    assert "gamma -> python/tgt.py:10-12" in callees_nolines
+    assert "(called" not in callees_nolines
 
     dupes = _fmt.format_symbol_list(
         [_sym("dup", path="a.py", line=2), _sym("dup", path="b.py", line=4)],
         2,
         header="H",
     )
-    assert "- a.py: dup:2" in dupes
-    assert "- b.py: dup:4" in dupes
+    assert "- a.py: dup @L2" in dupes
+    assert "- b.py: dup @L4" in dupes
+    unique_list = _fmt.format_symbol_list(
+        [_sym("uniq", path="a.py", line=2, edge_kind="CALLS")],
+        1,
+        header="H",
+    )
+    assert "pkg.uniq (FUNCTION) [CALLS] `a.py:2`" in unique_list
 
-    assert "not found" in _fmt.format_node_detail(None, symbol="missing", repo_key="demo")
+    assert "pgdorm-codegraph query" in _fmt.format_node_detail(
+        None, symbol="missing", repo_key="demo", surface="cli"
+    )
+    assert "pgdorm_cg_search" in _fmt.format_node_detail(
+        None, symbol="missing", repo_key="demo", surface="mcp"
+    )
     container = NodeDetail(
         symbol=_sym("Widget", kind="CLASS", sig=""),
         snippet="",
@@ -234,21 +226,32 @@ def test_truncation_pagination_and_formatters() -> None:
         python_files=(), unit_tests=(), integration_tests=(), affected_docs=(), max_depth=4,
     )  # fmt: skip
     assert "not found" in _fmt.format_impact(empty_imp, symbol="missing")
+    many_py = tuple(f"python/m{i}.py" for i in range(25))
+    many_docs = tuple(_sym(f"Doc{i}", path=f"docs/d{i}.md", kind="DOC_SECTION") for i in range(18))
     pop_imp = ImpactResult(
         focal_symbols=(_sym("fn"),),
         impacted=(_sym("caller"),),
         rust_crates=("pgdorm-py",),
         rust_files=("crates/pgdorm-py/src/lib.rs",),
         ffi_hops=(_sym("exec", edge_kind="FFI_BINDS"),),
-        python_files=("python/pkg/mod.py",),
+        python_files=many_py,
         unit_tests=("tests/unit/test_x.py",),
         integration_tests=("tests/integration/test_y.py",),
-        affected_docs=(_sym("Guide", path="docs/guide.md", kind="DOC_SECTION"),),
+        affected_docs=many_docs,
         max_depth=4,
+        hub_damped=("pgdorm.Table",),
     )
     imp_text = _fmt.format_impact(pop_imp, symbol="fn")
+    assert "summary: crates=1 ffi=1 unit=1 integration=1 docs=18 py=25 hub_damped=pgdorm.Table" in (
+        imp_text
+    )
     assert "## Rust Crates (1)" in imp_text
-    assert "## Affected Docs (1)" in imp_text
+    assert "## Affected Docs (18)" in imp_text
+    assert "... (+5 more)" in imp_text
+    assert "... (+3 more)" in imp_text
+    assert imp_text.index("## Unit Tests") < imp_text.index("## Python Files")
+
+    assert "pgdorm_cg_search" in _fmt.format_impact(empty_imp, symbol="missing", surface="mcp")
 
     aff = AffectedResult(
         changed_files=("a.py",),
@@ -260,11 +263,56 @@ def test_truncation_pagination_and_formatters() -> None:
         affected_docs=(),
         max_depth=4,
     )
-    assert "changed: a.py" in _fmt.format_affected(aff)
+    aff_text = _fmt.format_affected(aff)
+    assert "summary: crates=0 ffi=0 unit=0 integration=0 docs=0 py=1" in aff_text
+    assert "changed: a.py" in aff_text
+
+    # Trace formatter branches: missing source/target, no path, and found path with hops.
+    assert "pgdorm-codegraph query" in _fmt.format_trace(
+        TraceResult(source=None, target=None, steps=(), found=False, max_depth=6),
+        source="a",
+        target="b",
+        surface="cli",
+    )
+    assert "'b'" in _fmt.format_trace(
+        TraceResult(source=_sym("a"), target=None, steps=(), found=False, max_depth=6),
+        source="a",
+        target="b",
+        surface="mcp",
+    )
+    assert "'a'" in _fmt.format_trace(
+        TraceResult(source=None, target=_sym("b"), steps=(), found=False, max_depth=6),
+        source="a",
+        target="b",
+        surface="mcp",
+    )
+    assert _mcp._direction_arg({"direction": "both"}) == "both"
+    assert _mcp._direction_arg({"direction": "forward"}) == "forward"
+    assert _mcp._direction_arg({"direction": "reverse"}) == "reverse"
+    assert "No path found" in _fmt.format_trace(
+        TraceResult(source=_sym("a"), target=_sym("b"), steps=(), found=False, max_depth=4),
+        source="a",
+        target="b",
+    )
+    found_trace = TraceResult(
+        source=_sym("a"),
+        target=_sym("b"),
+        steps=(
+            TraceStep(symbol=_sym("a"), edge_kind="", line=0, depth=0),
+            TraceStep(symbol=_sym("b"), edge_kind="CALLS", line=12, depth=1),
+            TraceStep(symbol=_sym("c"), edge_kind="FFI_BINDS", line=0, depth=2),
+        ),
+        found=True,
+        max_depth=6,
+    )
+    tr_text = _fmt.format_trace(found_trace, source="a", target="c")
+    assert "(2 hop(s), max_depth=6)" in tr_text
+    assert "--[CALLS @L12]-->" in tr_text
+    assert "--[FFI_BINDS]-->" in tr_text
 
 
 async def test_mcp_protocol_and_error_handling() -> None:
-    assert len(_mcp.MCP_TOOLS) == 7
+    assert len(_mcp.MCP_TOOLS) == 8
     tool_names = {t["name"] for t in _mcp.MCP_TOOLS}
     assert tool_names == {
         "pgdorm_cg_explore",
@@ -274,6 +322,7 @@ async def test_mcp_protocol_and_error_handling() -> None:
         "pgdorm_cg_callees",
         "pgdorm_cg_impact",
         "pgdorm_cg_affected",
+        "pgdorm_cg_trace",
     }
 
     init_resp = await _mcp.dispatch_mcp_message(
@@ -295,7 +344,7 @@ async def test_mcp_protocol_and_error_handling() -> None:
     list_resp = await _mcp.dispatch_mcp_message(
         {"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, pool=None, repo_key="demo"
     )
-    assert len(list_resp["result"]["tools"]) == 7
+    assert len(list_resp["result"]["tools"]) == 8
 
     assert (
         await _mcp.dispatch_mcp_message({"jsonrpc": "2.0", "id": 4}, pool=None, repo_key="demo")

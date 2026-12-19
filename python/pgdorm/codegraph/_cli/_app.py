@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Annotated, TextIO
 
 from pgdorm._pgdorm import PostgresError
+from pgdorm.codegraph._cli._diff_parse import collect_diff_spans
 from pgdorm.codegraph._cli._format import (
     format_affected,
     format_impact,
@@ -15,9 +16,11 @@ from pgdorm.codegraph._cli._format import (
     format_status,
     format_symbol_list,
     format_sync_stats,
+    format_trace,
 )
 from pgdorm.codegraph._cli._mcp import serve_mcp
 from pgdorm.codegraph._query import (
+    TraceDirection,
     codegraph_status,
     compute_impact,
     explore_area,
@@ -27,6 +30,7 @@ from pgdorm.codegraph._query import (
     get_node,
     search_symbols,
     sync_workspace,
+    trace_path,
 )
 from pgdorm.codegraph._sync import (
     BASE_WORKSPACE,
@@ -40,6 +44,17 @@ from pgdorm.runtime import Pool
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class _RepoOpts:
+    workspace: str | None = None
+    root: Path = Path()
+    repo_key: str | None = None
+    dsn: str | None = None
+
+
+_DEFAULT_REPO_OPTS = _RepoOpts()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class _ParsedCommand:
     name: str
     dsn: str | None = None
@@ -48,7 +63,12 @@ class _ParsedCommand:
     workspace: str | None = None
     query: str = ""
     symbol: str = ""
+    target: str = ""
     files: tuple[str, ...] = ()
+    diff: bool = False
+    rev: str | None = None
+    direction: TraceDirection = "both"
+    include_tests: bool = False
     reset: bool = False
     include_code: bool = True
     limit: int = 20
@@ -81,192 +101,132 @@ def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
 
     @app.command(name="sync", help="Extract and sync repository checkout into `cg`.")
     def _cmd_sync(
-        *,
-        workspace: str | None = None,
-        root: Path = Path(),
-        repo_key: str | None = None,
+        *, workspace: str | None = None, root: Path = Path(), repo_key: str | None = None,
         dsn: str | None = None,
-    ) -> _ParsedCommand:
+    ) -> _ParsedCommand:  # fmt: skip
         return _ParsedCommand(
             name="sync", dsn=dsn, root=root, repo_key=repo_key, workspace=workspace
         )
 
     @app.command(name="status", help="Show workspace file/node/edge/tombstone counts.")
     def _cmd_status(
-        *,
-        workspace: str | None = None,
-        root: Path = Path(),
-        repo_key: str | None = None,
+        *, workspace: str | None = None, root: Path = Path(), repo_key: str | None = None,
         dsn: str | None = None,
-    ) -> _ParsedCommand:
+    ) -> _ParsedCommand:  # fmt: skip
         return _ParsedCommand(
             name="status", dsn=dsn, root=root, repo_key=repo_key, workspace=workspace
         )
 
     @app.command(name="query", help="Search symbols by name, qualified name, or path.")
     def _cmd_query(
-        text: str,
-        *,
-        workspace: str | None = None,
-        limit: int = 20,
-        offset: int = 0,
-        root: Path = Path(),
-        repo_key: str | None = None,
-        dsn: str | None = None,
-    ) -> _ParsedCommand:
+        text: str, *, workspace: str | None = None, limit: int = 20, offset: int = 0,
+        root: Path = Path(), repo_key: str | None = None, dsn: str | None = None,
+    ) -> _ParsedCommand:  # fmt: skip
         return _ParsedCommand(
-            name="query",
-            dsn=dsn,
-            root=root,
-            repo_key=repo_key,
-            workspace=workspace,
-            query=text,
-            limit=limit,
-            offset=offset,
-        )
+            name="query", dsn=dsn, root=root, repo_key=repo_key, workspace=workspace,
+            query=text, limit=limit, offset=offset,
+        )  # fmt: skip
 
     @app.command(name="explore", help="Show top symbols, snippets, and neighborhood.")
     def _cmd_explore(
-        text: str,
-        *,
-        workspace: str | None = None,
-        limit: int = 5,
-        root: Path = Path(),
-        repo_key: str | None = None,
-        dsn: str | None = None,
-    ) -> _ParsedCommand:
+        text: str, *, workspace: str | None = None, limit: int = 5,
+        root: Path = Path(), repo_key: str | None = None, dsn: str | None = None,
+    ) -> _ParsedCommand:  # fmt: skip
         return _ParsedCommand(
-            name="explore",
-            dsn=dsn,
-            root=root,
-            repo_key=repo_key,
-            workspace=workspace,
-            query=text,
-            limit=limit,
-        )
+            name="explore", dsn=dsn, root=root, repo_key=repo_key, workspace=workspace,
+            query=text, limit=limit,
+        )  # fmt: skip
 
     @app.command(name="node", help="Inspect one symbol (outline or snippet plus neighbors).")
     def _cmd_node(
-        symbol: str,
-        *,
-        workspace: str | None = None,
-        include_code: bool = True,
-        root: Path = Path(),
-        repo_key: str | None = None,
-        dsn: str | None = None,
-    ) -> _ParsedCommand:
+        symbol: str, *, workspace: str | None = None, include_code: bool = True,
+        root: Path = Path(), repo_key: str | None = None, dsn: str | None = None,
+    ) -> _ParsedCommand:  # fmt: skip
         return _ParsedCommand(
-            name="node",
-            dsn=dsn,
-            root=root,
-            repo_key=repo_key,
-            workspace=workspace,
-            symbol=symbol,
-            include_code=include_code,
-        )
+            name="node", dsn=dsn, root=root, repo_key=repo_key, workspace=workspace,
+            symbol=symbol, include_code=include_code,
+        )  # fmt: skip
 
     @app.command(name="callers", help="List direct callers/referencers of a symbol.")
     def _cmd_callers(
-        symbol: str,
-        *,
-        workspace: str | None = None,
-        limit: int = 50,
-        offset: int = 0,
-        root: Path = Path(),
-        repo_key: str | None = None,
-        dsn: str | None = None,
-    ) -> _ParsedCommand:
+        symbol: str, *, workspace: str | None = None, limit: int = 50, offset: int = 0,
+        root: Path = Path(), repo_key: str | None = None, dsn: str | None = None,
+    ) -> _ParsedCommand:  # fmt: skip
         return _ParsedCommand(
-            name="callers",
-            dsn=dsn,
-            root=root,
-            repo_key=repo_key,
-            workspace=workspace,
-            symbol=symbol,
-            limit=limit,
-            offset=offset,
-        )
+            name="callers", dsn=dsn, root=root, repo_key=repo_key, workspace=workspace,
+            symbol=symbol, limit=limit, offset=offset,
+        )  # fmt: skip
 
     @app.command(name="callees", help="List direct callees/targets of a symbol.")
     def _cmd_callees(
-        symbol: str,
-        *,
-        workspace: str | None = None,
-        limit: int = 50,
-        offset: int = 0,
-        root: Path = Path(),
-        repo_key: str | None = None,
-        dsn: str | None = None,
-    ) -> _ParsedCommand:
+        symbol: str, *, workspace: str | None = None, limit: int = 50, offset: int = 0,
+        root: Path = Path(), repo_key: str | None = None, dsn: str | None = None,
+    ) -> _ParsedCommand:  # fmt: skip
         return _ParsedCommand(
-            name="callees",
-            dsn=dsn,
-            root=root,
-            repo_key=repo_key,
-            workspace=workspace,
-            symbol=symbol,
-            limit=limit,
-            offset=offset,
-        )
+            name="callees", dsn=dsn, root=root, repo_key=repo_key, workspace=workspace,
+            symbol=symbol, limit=limit, offset=offset,
+        )  # fmt: skip
 
     @app.command(name="impact", help="Compute transitive Rust/FFI/Python/test/doc impact.")
     def _cmd_impact(
-        symbol: str,
-        *,
-        workspace: str | None = None,
-        max_depth: int = 4,
-        root: Path = Path(),
-        repo_key: str | None = None,
-        dsn: str | None = None,
-    ) -> _ParsedCommand:
+        symbol: str, *, workspace: str | None = None, max_depth: int = 4,
+        root: Path = Path(), repo_key: str | None = None, dsn: str | None = None,
+    ) -> _ParsedCommand:  # fmt: skip
         return _ParsedCommand(
-            name="impact",
-            dsn=dsn,
-            root=root,
-            repo_key=repo_key,
-            workspace=workspace,
-            symbol=symbol,
-            max_depth=max_depth,
-        )
+            name="impact", dsn=dsn, root=root, repo_key=repo_key, workspace=workspace,
+            symbol=symbol, max_depth=max_depth,
+        )  # fmt: skip
 
-    @app.command(name="affected", help="Map changed files to affected crates, tests, and docs.")
+    @app.command(name="affected", help="Map changed files or diff hunks to crates, tests, docs.")
     def _cmd_affected(
         *files: str,
-        workspace: str | None = None,
-        max_depth: int = 4,
-        root: Path = Path(),
-        repo_key: str | None = None,
-        dsn: str | None = None,
+        diff: Annotated[bool, Parameter(negative="", help="Read hunks from jj/git diff.")] = False,
+        rev: str | None = None, workspace: str | None = None, max_depth: int = 4,
+        root: Path = Path(), repo_key: str | None = None, dsn: str | None = None,
+    ) -> _ParsedCommand:  # fmt: skip
+        return _ParsedCommand(
+            name="affected", dsn=dsn, root=root, repo_key=repo_key, workspace=workspace,
+            files=files, diff=diff, rev=rev, max_depth=max_depth,
+        )  # fmt: skip
+
+    @app.command(name="trace", help="Find the shortest cross-layer path between two symbols.")
+    def _cmd_trace(
+        source: str,
+        target: str,
+        *,
+        direction: TraceDirection = "both",
+        max_depth: int = 6,
+        include_tests: Annotated[
+            bool, Parameter(negative="", help="Include test files in traversal.")
+        ] = False,
+        opts: Annotated[_RepoOpts, Parameter(name="*")] = _DEFAULT_REPO_OPTS,
     ) -> _ParsedCommand:
         return _ParsedCommand(
-            name="affected",
-            dsn=dsn,
-            root=root,
-            repo_key=repo_key,
-            workspace=workspace,
-            files=files,
+            name="trace",
+            dsn=opts.dsn,
+            root=opts.root,
+            repo_key=opts.repo_key,
+            workspace=opts.workspace,
+            symbol=source,
+            target=target,
+            direction=direction,
             max_depth=max_depth,
+            include_tests=include_tests,
         )
 
     @app.command(name="drop-workspace", help="Delete a secondary workspace overlay by cascade.")
     def _cmd_drop_workspace(
-        workspace: str,
-        *,
-        repo_key: str | None = None,
-        dsn: str | None = None,
-    ) -> _ParsedCommand:
+        workspace: str, *, repo_key: str | None = None, dsn: str | None = None,
+    ) -> _ParsedCommand:  # fmt: skip
         return _ParsedCommand(
             name="drop-workspace", dsn=dsn, repo_key=repo_key, workspace=workspace
         )
 
-    @app.command(name="serve", help="Run the 7-tool stdio JSON-RPC 2.0 MCP server.")
+    @app.command(name="serve", help="Run the 8-tool stdio JSON-RPC 2.0 MCP server.")
     def _cmd_serve(
-        *,
-        mcp: Annotated[bool, Parameter(negative="", help="Enable stdio MCP mode.")] = True,
-        root: Path = Path(),
-        repo_key: str | None = None,
-        dsn: str | None = None,
-    ) -> _ParsedCommand:
+        *, mcp: Annotated[bool, Parameter(negative="", help="Enable stdio MCP mode.")] = True,
+        root: Path = Path(), repo_key: str | None = None, dsn: str | None = None,
+    ) -> _ParsedCommand:  # fmt: skip
         return _ParsedCommand(name="serve", dsn=dsn, root=root, repo_key=repo_key, mcp=mcp)
 
     res: object = app(list(raw_argv), result_action="return_value")
@@ -277,60 +237,41 @@ def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
 async def _dispatch_nav_cmd(pool: Pool, cmd: _ParsedCommand, repo_key: str, workspace: str) -> str:
     if cmd.name == "node":
         detail = await get_node(
-            pool,
-            cmd.symbol,
-            repo_key=repo_key,
-            workspace=workspace,
-            include_code=cmd.include_code,
+            pool, cmd.symbol, repo_key=repo_key, workspace=workspace, include_code=cmd.include_code
         )
-        return format_node_detail(detail, symbol=cmd.symbol, repo_key=repo_key)
+        return format_node_detail(detail, symbol=cmd.symbol, repo_key=repo_key, surface="cli")
     if cmd.name == "callers":
         items, total = await find_callers(
-            pool,
-            cmd.symbol,
-            repo_key=repo_key,
-            workspace=workspace,
-            limit=cmd.limit,
-            offset=cmd.offset,
-        )
+            pool, cmd.symbol, repo_key=repo_key, workspace=workspace,
+            limit=cmd.limit, offset=cmd.offset,
+        )  # fmt: skip
         return format_symbol_list(
-            items,
-            total,
-            header=f"Callers of {cmd.symbol} ({workspace})",
-            noun="callers",
-            offset=cmd.offset,
-        )
+            items, total, header=f"Callers of {cmd.symbol} ({workspace})",
+            noun="callers", offset=cmd.offset,
+        )  # fmt: skip
     if cmd.name == "callees":
         items, total = await find_callees(
-            pool,
-            cmd.symbol,
-            repo_key=repo_key,
-            workspace=workspace,
-            limit=cmd.limit,
-            offset=cmd.offset,
-        )
+            pool, cmd.symbol, repo_key=repo_key, workspace=workspace,
+            limit=cmd.limit, offset=cmd.offset,
+        )  # fmt: skip
         return format_symbol_list(
-            items,
-            total,
-            header=f"Callees of {cmd.symbol} ({workspace})",
-            noun="callees",
-            offset=cmd.offset,
-        )
+            items, total, header=f"Callees of {cmd.symbol} ({workspace})",
+            noun="callees", offset=cmd.offset,
+        )  # fmt: skip
     if cmd.name == "impact":
         res = await compute_impact(
-            pool,
-            cmd.symbol,
-            repo_key=repo_key,
-            workspace=workspace,
-            max_depth=cmd.max_depth,
+            pool, cmd.symbol, repo_key=repo_key, workspace=workspace, max_depth=cmd.max_depth
         )
-        return format_impact(res, symbol=cmd.symbol)
+        return format_impact(res, symbol=cmd.symbol, surface="cli")
+    if cmd.name == "trace":
+        tr = await trace_path(
+            pool, cmd.symbol, cmd.target, repo_key=repo_key, workspace=workspace,
+            direction=cmd.direction, max_depth=cmd.max_depth, include_tests=cmd.include_tests,
+        )  # fmt: skip
+        return format_trace(tr, source=cmd.symbol, target=cmd.target, surface="cli")
+    specs = (*cmd.files, *collect_diff_spans(cmd.root, rev=cmd.rev)) if cmd.diff else cmd.files
     res_aff = await find_affected(
-        pool,
-        cmd.files,
-        repo_key=repo_key,
-        workspace=workspace,
-        max_depth=cmd.max_depth,
+        pool, specs, repo_key=repo_key, workspace=workspace, max_depth=cmd.max_depth
     )
     return format_affected(res_aff)
 
@@ -340,31 +281,25 @@ async def _dispatch_query_cmd(
 ) -> str:
     if cmd.name == "status":
         status = await codegraph_status(pool, repo_key=repo_key, workspace=workspace)
-        return format_status(status)
+        return format_status(status, surface="cli")
     if cmd.name == "query":
         items, total = await search_symbols(
-            pool,
-            cmd.query,
-            repo_key=repo_key,
-            workspace=workspace,
-            limit=cmd.limit,
-            offset=cmd.offset,
-        )
+            pool, cmd.query, repo_key=repo_key, workspace=workspace,
+            limit=cmd.limit, offset=cmd.offset,
+        )  # fmt: skip
         return format_symbol_list(
             items, total, header=f"Search {cmd.query!r} ({workspace})", offset=cmd.offset
         )
     if cmd.name == "explore":
         return await explore_area(
-            pool, cmd.query, repo_key=repo_key, workspace=workspace, limit=cmd.limit
-        )
+            pool, cmd.query, repo_key=repo_key, workspace=workspace,
+            limit=cmd.limit, surface="cli",
+        )  # fmt: skip
     return await _dispatch_nav_cmd(pool, cmd, repo_key, workspace)
 
 
 async def _execute_command(
-    cmd: _ParsedCommand,
-    *,
-    in_stream: TextIO | None,
-    out_stream: TextIO,
+    cmd: _ParsedCommand, *, in_stream: TextIO | None, out_stream: TextIO
 ) -> int:
     repo_key, workspace = _resolve_context(cmd)
     if cmd.name == "drop-workspace" and workspace == BASE_WORKSPACE:

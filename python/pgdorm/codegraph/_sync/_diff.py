@@ -113,3 +113,40 @@ def compute_overlay_diff(
         delete_overlay_files=tuple(sorted(set(to_delete) | set(extra_delete))),
         unchanged_count=unchanged_in + unchanged_out,
     )
+
+
+def compute_base_delta_diff(
+    existing_hashes: Mapping[str, str],
+    present_paths: frozenset[str],
+    changed_files: Sequence[FileRecordProto],
+) -> BaseDiff:
+    """Compute base (`main`) file changes from an incremental extraction delta."""
+    to_upsert = tuple(
+        rec for rec in changed_files if existing_hashes.get(rec.file_path) != rec.content_hash
+    )
+    upserted_paths = {rec.file_path for rec in to_upsert}
+    to_delete = tuple(sorted(fp for fp in existing_hashes if fp not in present_paths))
+    unchanged = sum(1 for fp in present_paths if fp not in upserted_paths)
+    return BaseDiff(upsert_files=to_upsert, delete_files=to_delete, unchanged_count=unchanged)
+
+
+def compute_overlay_delta_diff(
+    base_hashes: Mapping[str, str],
+    overlay_rows: Mapping[str, tuple[str, bool]],
+    present_paths: frozenset[str],
+    changed_files: Sequence[FileRecordProto],
+) -> OverlayDiff:
+    """Compute CoW overlay changes from an incremental extraction delta."""
+    changed_paths, to_upsert, to_delete, unchanged_in = _classify_overlay_incoming(
+        base_hashes, overlay_rows, changed_files
+    )
+    to_tombstone, extra_delete, unchanged_out = _collect_overlay_removals(
+        base_hashes, overlay_rows, set(present_paths)
+    )
+    skipped_present = sum(1 for fp in present_paths if fp not in changed_paths)
+    return OverlayDiff(
+        upsert_files=tuple(to_upsert),
+        tombstone_files=tuple(to_tombstone),
+        delete_overlay_files=tuple(sorted(set(to_delete) | set(extra_delete))),
+        unchanged_count=unchanged_in + skipped_present + unchanged_out,
+    )
