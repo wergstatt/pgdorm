@@ -1,20 +1,9 @@
 """Partition attach/detach helpers with `pg_inherits.inhdetachpending` FINALIZE auto-resume."""
 
 from pgdorm.model import Table
-from pgdorm.query import compile_detach_partition, func, select
+from pgdorm.query import compile_detach_partition, func, resolve_partition_target, select
 from pgdorm.runtime._pg_catalog import PgClass, PgInherits, PgNamespace
 from pgdorm.runtime._read_pool import ReadPool
-
-
-def _resolve_part_schema_name(
-    partition: type[Table] | str, fallback_schema: str | None
-) -> tuple[str | None, str]:
-    if isinstance(partition, str):
-        if "." in partition:
-            p_sch, p_name = partition.split(".", 1)
-            return p_sch, p_name
-        return fallback_schema, partition
-    return partition.__pg_schema__ or fallback_schema, partition.__pg_table__
 
 
 async def is_detach_pending(
@@ -26,7 +15,7 @@ async def is_detach_pending(
 ) -> bool:
     """Return True when `pg_inherits.inhdetachpending` is set from an interrupted detach."""
     parent_schema = parent.__pg_schema__ or search_path
-    part_schema, part_name = _resolve_part_schema_name(partition, parent_schema)
+    part_schema, part_name = resolve_partition_target(partition, parent_schema)
     p_cls = PgClass.alias("p")
     p_ns = PgNamespace.alias("pn")
     c_cls = PgClass.alias("c")

@@ -330,11 +330,6 @@ def _parse_on_delete(raw: str | None) -> tuple[OnDelete | None, tuple[str, ...]]
 _BUILTIN_INDEX_METHODS = frozenset(m.value for m in IndexMethod)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _CreateIndexWithParamsSpec(CreateIndexDdlSpec):
-    storage_params: tuple[tuple[str, str], ...] = ()
-
-
 def fk_spec(fk: FkSnapshot) -> DdlFkSpec:
     on_del, on_del_cols = _parse_on_delete(fk.on_delete)
     return DdlFkSpec(
@@ -363,7 +358,7 @@ def index_ddl_spec(
     using: IndexMethod | str = (
         IndexMethod(using_raw) if using_raw in _BUILTIN_INDEX_METHODS else using_raw
     )
-    return _CreateIndexWithParamsSpec(
+    return CreateIndexDdlSpec(
         schema=schema,
         table=table,
         name=idx.name,
