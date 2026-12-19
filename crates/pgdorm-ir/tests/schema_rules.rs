@@ -306,6 +306,10 @@ fn parses_and_formats_referential_actions() {
             "col2".into()
         ]))
     );
+    assert_eq!(
+        ReferentialAction::parse("SET NULL (\"a, b\", \"c\")", vec![]),
+        Ok(ReferentialAction::SetNull(vec!["a, b".into(), "c".into()]))
+    );
     assert!(matches!(
         ReferentialAction::parse("INVALID", vec![]),
         Err(IrError::InvalidReferentialAction { .. })
@@ -750,4 +754,80 @@ fn period_fk_auto_generates_gist_index_and_deduplicates_against_temporal_and_gis
         storage_params: vec![],
     });
     assert_eq!(with_partial_gist.resolved_indexes().len(), 2);
+}
+
+#[test]
+fn expression_index_does_not_suppress_auto_fk_index() {
+    let mut table = TableDef {
+        schema: None,
+        name: "invite".into(),
+        columns: vec![
+            test_col("invite_id", PgType::Int8, true, false),
+            test_col("tenant_id", PgType::Int8, false, false),
+            test_col("email", PgType::Text, false, false),
+        ],
+        pk_order: vec![],
+        foreign_keys: vec![
+            test_fk(
+                &["email"],
+                "account",
+                &["email"],
+                ReferentialAction::Cascade,
+            ),
+            test_fk(
+                &["tenant_id"],
+                "tenant",
+                &["tenant_id"],
+                ReferentialAction::Cascade,
+            ),
+        ],
+        unique_constraints: vec![],
+        indexes: vec![IndexDef {
+            name: "ix_invite_lower_email".into(),
+            columns: vec!["email".into()],
+            column_orders: vec![],
+            unique: false,
+            nulls_not_distinct: false,
+            where_sql: None,
+            method: IndexMethod::Btree,
+            opclass: None,
+            exprs: vec![Some("lower(email)".into())],
+            storage_params: vec![],
+        }],
+        temporal_constraints: vec![],
+        excludes: vec![],
+        checks: vec![],
+        partition_by: None,
+        external_partition: false,
+        temp_mode: None,
+        unlogged: false,
+        comment: None,
+    };
+
+    // Pure expression index on lower(email) must NOT suppress auto-FK on email.
+    let resolved = table.resolved_indexes();
+    assert_eq!(resolved.len(), 3);
+    assert!(resolved
+        .iter()
+        .any(|ix| ix.columns == ["email"] && ix.exprs.is_empty()));
+    assert!(resolved.iter().any(|ix| ix.columns == ["tenant_id"]));
+
+    // Mixed (tenant_id, lower(email)) covers plain prefix ["tenant_id"] only, not ["email"].
+    table.indexes = vec![IndexDef {
+        name: "ix_invite_tenant_lower_email".into(),
+        columns: vec!["tenant_id".into(), "email".into()],
+        column_orders: vec![],
+        unique: false,
+        nulls_not_distinct: false,
+        where_sql: None,
+        method: IndexMethod::Btree,
+        opclass: None,
+        exprs: vec![None, Some("lower(email)".into())],
+        storage_params: vec![],
+    }];
+    let resolved_mixed = table.resolved_indexes();
+    assert_eq!(resolved_mixed.len(), 2);
+    assert!(resolved_mixed
+        .iter()
+        .any(|ix| ix.columns == ["email"] && ix.exprs.is_empty()));
 }

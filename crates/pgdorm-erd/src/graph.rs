@@ -2,6 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use pgdorm_ir::schema::{ForeignKeyDef, TableDef};
 
+use super::style::is_pk_like_col;
+
 type TableKey<'a> = (Option<&'a str>, &'a str);
 
 pub(super) struct TableIndex<'a> {
@@ -345,24 +347,56 @@ impl Emphasis {
     }
 }
 
-fn touches(a: &TableDef, b: &TableDef) -> bool {
-    a.foreign_keys.iter().any(|fk| fk.ref_table == b.name)
-        || b.foreign_keys.iter().any(|fk| fk.ref_table == a.name)
+fn fk_points_to(
+    index: &TableIndex<'_>,
+    owner: &TableDef,
+    fk: &ForeignKeyDef,
+    target: usize,
+) -> bool {
+    index.resolve_fk_target(owner, fk) == Some(target)
 }
 
-/// Trim a neighbour to its key columns and to the FKs that point into the focus set.
-fn ghost_of(t: &TableDef, focus: &HashSet<String>) -> TableDef {
+fn touches_idx(index: &TableIndex<'_>, tables: &[TableDef], a_idx: usize, b_idx: usize) -> bool {
+    let (a, b) = (&tables[a_idx], &tables[b_idx]);
+    a.foreign_keys
+        .iter()
+        .any(|fk| fk_points_to(index, a, fk, b_idx))
+        || b.foreign_keys
+            .iter()
+            .any(|fk| fk_points_to(index, b, fk, a_idx))
+}
+
+/// Trim a neighbour to its key columns, columns referenced by focus FKs, and FKs into focus.
+fn ghost_of(
+    index: &TableIndex<'_>,
+    tables: &[TableDef],
+    t_idx: usize,
+    focus_set: &HashSet<usize>,
+) -> TableDef {
+    let t = &tables[t_idx];
     let fks: Vec<_> = t
         .foreign_keys
         .iter()
-        .filter(|fk| focus.contains(&fk.ref_table))
+        .filter(|fk| {
+            index
+                .resolve_fk_target(t, fk)
+                .is_some_and(|tgt| focus_set.contains(&tgt))
+        })
         .cloned()
         .collect();
-    let keep = |name: &str| fks.iter().any(|fk| fk.columns.iter().any(|c| c == name));
+    let keep_fk_col = |name: &str| fks.iter().any(|fk| fk.columns.iter().any(|c| c == name));
+    let keep_ref_col = |name: &str| {
+        focus_set.iter().any(|&fi| {
+            let f = &tables[fi];
+            f.foreign_keys.iter().any(|fk| {
+                fk_points_to(index, f, fk, t_idx) && fk.ref_columns.iter().any(|c| c == name)
+            })
+        })
+    };
     let columns = t
         .columns
         .iter()
-        .filter(|c| c.primary_key || keep(&c.name))
+        .filter(|c| is_pk_like_col(t, c) || keep_fk_col(&c.name) || keep_ref_col(&c.name))
         .cloned()
         .collect();
     TableDef {
@@ -380,17 +414,27 @@ fn ghost_of(t: &TableDef, focus: &HashSet<String>) -> TableDef {
 /// Select focus tables (in full) plus one-hop neighbours (as ghosts), preserving input order.
 /// Lookup (`*_type`) neighbours stay whole: they render as badges and in the lookup strip.
 pub(super) fn excerpt(tables: &[TableDef], focus: &HashSet<String>) -> Vec<TableDef> {
-    let focus_tables: Vec<&TableDef> = tables.iter().filter(|t| focus.contains(&t.name)).collect();
+    let index = TableIndex::new(tables);
+    let focus_set: HashSet<usize> = tables
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| focus.contains(&t.name))
+        .map(|(i, _)| i)
+        .collect();
     tables
         .iter()
-        .filter_map(|t| {
-            if focus.contains(&t.name) {
+        .enumerate()
+        .filter_map(|(i, t)| {
+            if focus_set.contains(&i) {
                 Some(t.clone())
-            } else if focus_tables.iter().any(|f| touches(f, t)) {
+            } else if focus_set
+                .iter()
+                .any(|&fi| touches_idx(&index, tables, fi, i))
+            {
                 Some(if is_lookup_table(t) {
                     t.clone()
                 } else {
-                    ghost_of(t, focus)
+                    ghost_of(&index, tables, i, &focus_set)
                 })
             } else {
                 None

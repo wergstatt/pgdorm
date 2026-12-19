@@ -56,6 +56,7 @@ pub mod oid {
     pub const INT4_ARRAY: u32 = 1007;
     pub const TEXT_ARRAY: u32 = 1009;
     pub const TID_ARRAY: u32 = 1010;
+    pub const XID_ARRAY: u32 = 1011;
     pub const BPCHAR_ARRAY: u32 = 1014;
     pub const VARCHAR_ARRAY: u32 = 1015;
     pub const INT8_ARRAY: u32 = 1016;
@@ -286,7 +287,7 @@ impl PgType {
             ($(($var:ident, $sql:literal, $oid:ident, $arr:ident)),* $(,)?) => {
                 match self {
                     $(PgType::$var => oid::$arr,)*
-                    PgType::Xid => oid::INT4_ARRAY,
+                    PgType::Xid => oid::XID_ARRAY,
                     PgType::Varchar(_) => oid::VARCHAR_ARRAY,
                     PgType::Numeric { .. } => oid::NUMERIC_ARRAY,
                     PgType::Range(sub) => sub.array_oid(),
@@ -320,6 +321,7 @@ impl PgType {
                     oid::OID => Some(PgType::Int8),
                     oid::OID_ARRAY => Some(PgType::Array(Box::new(PgType::Int8))),
                     oid::XID => Some(PgType::Xid),
+                    oid::XID_ARRAY => Some(PgType::Array(Box::new(PgType::Xid))),
                     oid::BPCHAR | oid::VARCHAR | oid::MACADDR | oid::MACADDR8 => {
                         Some(PgType::Text)
                     }
