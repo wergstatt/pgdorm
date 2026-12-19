@@ -1,4 +1,5 @@
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -61,6 +62,46 @@ def recorded_round_trips(text: str) -> int | None:
     """The `-- round trips: N` budget line of a pinned transcript (None for legacy files)."""
     m = _TOTAL_RE.search(text)
     return int(m.group(1)) if m else None
+
+
+def check_wire_budget(
+    example_name: str,
+    pinned_text: str,
+    flushes: Sequence[Flush],
+    *,
+    accept_growth: bool = False,
+) -> None:
+    """Ratchet: regenerating a transcript may lower RTTs/statements, never silently raise them."""
+    if accept_growth or not pinned_text.strip():
+        return
+    budget_rtts = recorded_round_trips(pinned_text)
+    pinned_flushes = parse_transcript(pinned_text)
+    budget_stmts = (
+        sum(len(fl.statements) for fl in pinned_flushes)
+        if pinned_flushes or budget_rtts is not None
+        else None
+    )
+    live_rtts = sum(fl.rtts for fl in flushes)
+    live_stmts = sum(len(fl.statements) for fl in flushes)
+    rtts_grew = budget_rtts is not None and live_rtts > budget_rtts
+    stmts_grew = budget_stmts is not None and live_stmts > budget_stmts
+    if not (rtts_grew or stmts_grew):
+        return
+    details = [
+        f"{label} {budget} -> {live}"
+        for label, budget, live in (
+            ("round trips", budget_rtts, live_rtts),
+            ("statements", budget_stmts, live_stmts),
+        )
+        if budget is not None
+    ]
+    raise AssertionError(
+        f"{example_name}: wire budget grew ({', '.join(details)}). "
+        "Inspect `jj diff -- examples/__wire__/` and try pipelining (`pool.pipeline()`), "
+        "reusing fetched snapshots/rows, coalescing into constant-shape `UNNEST`/`LEFT JOIN`, "
+        "or fusing `BEGIN`/`set_config`/`COMMIT` before re-running with "
+        "PGDORM_ACCEPT_RTT_GROWTH=1 and justifying the growth in review."
+    )
 
 
 def parse_transcript(text: str) -> list[Flush]:

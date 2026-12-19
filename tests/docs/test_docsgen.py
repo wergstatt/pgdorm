@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from docsgen import (
     art,
     bench,
@@ -154,6 +156,52 @@ def test_wire_roundtrip_setup_split_and_book_render() -> None:
     assert "schema setup (create_all): 1 statements omitted" in book_sql
     assert "4 statements pipelined" in book_sql
     assert "SQLSTATE 23505" in book_sql
+
+
+def test_wire_budget_ratchets_round_trips_and_statements() -> None:
+    pinned_flushes = [
+        wire.Flush(
+            rtts=1,
+            statements=(wire.Stmt(sql="SELECT 1"), wire.Stmt(sql="SELECT 2")),
+        ),
+        wire.Flush(rtts=1, statements=(wire.Stmt(sql="SELECT 3"),)),
+    ]
+    pinned = wire.format_transcript("budget_demo", pinned_flushes)
+
+    # Empty snapshot and unchanged/lowered RTTs & statements pass.
+    wire.check_wire_budget("budget_demo.py", "", pinned_flushes)
+    wire.check_wire_budget("budget_demo.py", pinned, pinned_flushes)
+    wire.check_wire_budget(
+        "budget_demo.py",
+        pinned,
+        [wire.Flush(rtts=1, statements=(wire.Stmt(sql="SELECT 1"), wire.Stmt(sql="SELECT 2")))],
+    )
+
+    # Same RTTs with more statements fails unless accept_growth=True.
+    more_stmts = [
+        wire.Flush(
+            rtts=1,
+            statements=(
+                wire.Stmt(sql="SELECT 1"),
+                wire.Stmt(sql="SELECT 2"),
+                wire.Stmt(sql="SELECT 4"),
+            ),
+        ),
+        wire.Flush(rtts=1, statements=(wire.Stmt(sql="SELECT 3"),)),
+    ]
+    with pytest.raises(AssertionError, match=r"round trips 2 -> 2, statements 3 -> 4"):
+        wire.check_wire_budget("budget_demo.py", pinned, more_stmts)
+    wire.check_wire_budget("budget_demo.py", pinned, more_stmts, accept_growth=True)
+
+    # Higher RTTs fails unless accept_growth=True (even with fewer statements).
+    more_rtts = [
+        wire.Flush(rtts=1, statements=(wire.Stmt(sql="SELECT 1"),)),
+        wire.Flush(rtts=1, statements=(wire.Stmt(sql="SELECT 2"),)),
+        wire.Flush(rtts=1, statements=(wire.Stmt(sql="SELECT 3"),)),
+    ]
+    with pytest.raises(AssertionError, match=r"round trips 2 -> 3, statements 3 -> 3"):
+        wire.check_wire_budget("budget_demo.py", pinned, more_rtts)
+    wire.check_wire_budget("budget_demo.py", pinned, more_rtts, accept_growth=True)
 
 
 def test_components_helpers() -> None:
