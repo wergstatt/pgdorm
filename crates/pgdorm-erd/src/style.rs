@@ -184,7 +184,7 @@ pub(super) fn is_fk_col(t: &TableDef, col: &ColumnDef) -> bool {
         .any(|fk| fk.columns.iter().any(|c| c == &col.name))
 }
 
-pub(super) fn column_badges(t: &TableDef, col: &ColumnDef) -> Vec<BadgeKind> {
+pub(super) fn column_badges(t: &TableDef, col: &ColumnDef) -> [Option<BadgeKind>; 2] {
     let is_pk = is_pk_like_col(t, col);
     let is_fk = is_fk_col(t, col);
     let is_tmp = t
@@ -194,26 +194,30 @@ pub(super) fn column_badges(t: &TableDef, col: &ColumnDef) -> Vec<BadgeKind> {
         || t.foreign_keys
             .iter()
             .any(|fk| fk.period && fk.columns.last().is_some_and(|c| c == &col.name));
-    let mut out = Vec::with_capacity(2);
-    if is_pk {
-        out.push(BadgeKind::Pk);
+    let primary = if is_pk {
+        Some(BadgeKind::Pk)
     } else if col.is_discriminator {
-        out.push(BadgeKind::Dsc);
+        Some(BadgeKind::Dsc)
     } else if col.generated.is_some() {
-        out.push(BadgeKind::Gen);
+        Some(BadgeKind::Gen)
     } else if is_tmp {
-        out.push(BadgeKind::Tmp);
+        Some(BadgeKind::Tmp)
     } else if col.unique {
-        out.push(BadgeKind::Uk);
+        Some(BadgeKind::Uk)
+    } else {
+        None
+    };
+    let fk_badge = is_fk.then_some(BadgeKind::Fk);
+    match (primary, fk_badge) {
+        (Some(p), Some(f)) => [Some(p), Some(f)],
+        (Some(p), None) => [Some(p), None],
+        (None, Some(f)) => [Some(f), None],
+        (None, None) => [None, None],
     }
-    if is_fk {
-        out.push(BadgeKind::Fk);
-    }
-    out
 }
 
 pub(super) fn card_col_x_offset(t: &TableDef) -> i32 {
-    if t.columns.iter().any(|c| column_badges(t, c).len() >= 2) {
+    if t.columns.iter().any(|c| column_badges(t, c)[1].is_some()) {
         70
     } else {
         46
@@ -267,27 +271,19 @@ pub(super) fn format_period_cols(cols: &[String], period: bool) -> String {
         .join(", ")
 }
 
-pub(super) fn collect_footers(t: &TableDef, card_w: i32) -> Vec<FooterEntry> {
-    let max_chars = (((card_w - 24).max(160)) / 6) as usize;
-    let push = |out: &mut Vec<FooterEntry>, raw: String| {
-        let display = truncate_chars(&raw, max_chars);
-        out.push(FooterEntry { display, full: raw });
-    };
+pub(super) fn collect_raw_footers(t: &TableDef) -> Vec<String> {
     let mut footers = Vec::new();
     for tc in &t.temporal_constraints {
         let kind = if tc.is_primary_key { "PK" } else { "UQ" };
         let mut cols = tc.columns.clone();
         cols.push(format!("{} WITHOUT OVERLAPS", tc.range_column));
-        push(&mut footers, format!("{kind} ({})", cols.join(", ")));
+        footers.push(format!("{kind} ({})", cols.join(", ")));
     }
     for fk in &t.foreign_keys {
         if fk.period && !fk.columns.is_empty() {
             let cols = format_period_cols(&fk.columns, true);
             let rcols = format_period_cols(&fk.ref_columns, true);
-            push(
-                &mut footers,
-                format!("FK ({cols}) → {} ({rcols})", fk.ref_table),
-            );
+            footers.push(format!("FK ({cols}) → {} ({rcols})", fk.ref_table));
         }
     }
     for ex in &t.excludes {
@@ -316,18 +312,15 @@ pub(super) fn collect_footers(t: &TableDef, card_w: i32) -> Vec<FooterEntry> {
                 elems.join(", ")
             )
         };
-        push(&mut footers, line);
+        footers.push(line);
     }
     if !t.external_partition {
         if let Some(p) = &t.partition_by {
-            push(
-                &mut footers,
-                format!(
-                    "PARTITION BY {} ({})",
-                    p.strategy.as_sql(),
-                    p.columns.join(", ")
-                ),
-            );
+            footers.push(format!(
+                "PARTITION BY {} ({})",
+                p.strategy.as_sql(),
+                p.columns.join(", ")
+            ));
         }
     }
     for uq in &t.unique_constraints {
@@ -335,7 +328,7 @@ pub(super) fn collect_footers(t: &TableDef, card_w: i32) -> Vec<FooterEntry> {
             Some(name) => format!("UQ {name} ({})", uq.columns.join(", ")),
             None => format!("UQ ({})", uq.columns.join(", ")),
         };
-        push(&mut footers, line);
+        footers.push(line);
     }
     for chk in &t.checks {
         let clean = chk.expr_sql.replace('"', "");
@@ -343,19 +336,34 @@ pub(super) fn collect_footers(t: &TableDef, card_w: i32) -> Vec<FooterEntry> {
             Some(name) => format!("CHECK {name}: {clean}"),
             None => format!("CHECK ({clean})"),
         };
-        push(&mut footers, line);
+        footers.push(line);
     }
     for idx in t.resolved_indexes() {
         let prefix = if idx.unique { "UQ" } else { "IDX" };
-        push(
-            &mut footers,
-            format!("{prefix} {} ({})", idx.name, idx.columns.join(", ")),
-        );
+        footers.push(format!(
+            "{prefix} {} ({})",
+            idx.name,
+            idx.columns.join(", ")
+        ));
     }
     footers
 }
 
-pub(super) fn estimate_card_width(t: &TableDef, lookup_badges: &HashMap<&str, &str>) -> i32 {
+pub(super) fn finalize_footers(raw: Vec<String>, card_w: i32) -> Vec<FooterEntry> {
+    let max_chars = (((card_w - 24).max(160)) / 6) as usize;
+    raw.into_iter()
+        .map(|full| {
+            let display = truncate_chars(&full, max_chars);
+            FooterEntry { display, full }
+        })
+        .collect()
+}
+
+pub(super) fn estimate_card_width(
+    t: &TableDef,
+    lookup_badges: &HashMap<&str, &str>,
+    raw_footers: &[String],
+) -> i32 {
     let gutter = card_col_x_offset(t);
     let mut col_max = MIN_CARD_W.max((t.name.len() as i32) * 8 + 96);
     for c in &t.columns {
@@ -367,10 +375,9 @@ pub(super) fn estimate_card_width(t: &TableDef, lookup_badges: &HashMap<&str, &s
             gutter + (c.name.len() as i32) * 8 + 24 + (ty_len as i32) * 7 + lookup_extra + 16;
         col_max = col_max.max(row_w);
     }
-    let raw_footers = collect_footers(t, MAX_CARD_W);
     let mut footer_want = 0;
-    for f in &raw_footers {
-        footer_want = footer_want.max(26 + (f.full.chars().count() as i32) * 6);
+    for full in raw_footers {
+        footer_want = footer_want.max(26 + (full.chars().count() as i32) * 6);
     }
     col_max.max(footer_want.min(MAX_CARD_W))
 }

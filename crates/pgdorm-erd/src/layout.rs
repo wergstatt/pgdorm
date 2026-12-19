@@ -5,9 +5,9 @@ use pgdorm_ir::schema::TableDef;
 use super::cards::{legend_height, wrap_legend_lines};
 use super::graph::{build_layered_graph, is_lookup_table, EntityEdge, LayerSlot, TableIndex};
 use super::style::{
-    collect_footers, estimate_card_width, pk_split_index, FooterEntry, BASE_GAP_X, BASE_GAP_Y,
-    FOOTER_LINE_H, HEADER_H, H_LANE_STEP, LOOKUP_COLS, LOOKUP_STRIP_GAP, MIN_CARD_W, PAD,
-    PK_DIVIDER_H, ROW_H, TRACK_STEP,
+    collect_raw_footers, estimate_card_width, finalize_footers, pk_split_index, FooterEntry,
+    BASE_GAP_X, BASE_GAP_Y, FOOTER_LINE_H, HEADER_H, H_LANE_STEP, LOOKUP_COLS, LOOKUP_STRIP_GAP,
+    MIN_CARD_W, PAD, PK_DIVIDER_H, ROW_H, TRACK_STEP,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -31,14 +31,20 @@ pub(super) struct CardLayout<'a> {
     pub(super) footers: Vec<FooterEntry>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ResolvedFk {
+    pub(super) child_glob: usize,
+    pub(super) fk_idx: usize,
+    pub(super) parent_glob: usize,
+    pub(super) edge_id: Option<usize>,
+}
+
 pub(super) struct ErdLayout<'a> {
-    pub(super) index: TableIndex<'a>,
-    pub(super) lookup_set: HashSet<usize>,
     pub(super) layouts: Vec<CardLayout<'a>>,
     pub(super) glob_to_layout: HashMap<usize, usize>,
     pub(super) gutters: Vec<GutterSpan>,
     pub(super) dummy_y: HashMap<(usize, usize), i32>,
-    pub(super) fk_edge_ids: HashMap<(usize, usize), usize>,
+    pub(super) resolved_fks: Vec<ResolvedFk>,
     pub(super) top_corridor_y: i32,
     pub(super) bottom_corridor_y: i32,
     pub(super) lookup_strip_top: Option<i32>,
@@ -53,27 +59,39 @@ pub(super) struct ErdLayout<'a> {
     pub(super) total_fks: usize,
 }
 
+pub(super) fn count_gutter_spans(
+    n_gutters: usize,
+    rank_pairs: impl IntoIterator<Item = (usize, usize)>,
+) -> Vec<usize> {
+    let mut counts = vec![0usize; n_gutters];
+    for (r1, r2) in rank_pairs {
+        if r1 == r2 {
+            if let Some(slot) = counts.get_mut(r1 + 1) {
+                *slot += 1;
+            }
+        } else {
+            let (lo, hi) = (r1.min(r2), r1.max(r2));
+            for slot in counts.iter_mut().take(hi + 1).skip(lo + 1) {
+                *slot += 1;
+            }
+        }
+    }
+    counts
+}
+
 fn compute_gutter_widths(
     n_ranks: usize,
     ranks: &[usize],
     edges: &[EntityEdge],
     self_fk_counts: &[usize],
 ) -> Vec<i32> {
-    let mut counts = vec![0usize; n_ranks + 1];
+    let mut counts = count_gutter_spans(
+        n_ranks + 1,
+        edges.iter().map(|e| (ranks[e.parent], ranks[e.child])),
+    );
     for (loc, &sc) in self_fk_counts.iter().enumerate() {
         if sc > 0 && loc < ranks.len() {
             counts[ranks[loc] + 1] += sc;
-        }
-    }
-    for e in edges {
-        let (ru, rv) = (ranks[e.parent], ranks[e.child]);
-        if ru == rv {
-            counts[ru + 1] += 1;
-        } else {
-            let (lo, hi) = (ru.min(rv), ru.max(rv));
-            for slot in counts.iter_mut().take(hi + 1).skip(lo + 1) {
-                *slot += 1;
-            }
         }
     }
     (0..=n_ranks)
@@ -247,6 +265,72 @@ fn place_cards<'a>(
     }
 }
 
+struct FkGraph<'a> {
+    lookup_badges: Vec<HashMap<&'a str, &'a str>>,
+    entity_edges: Vec<EntityEdge>,
+    resolved_fks: Vec<ResolvedFk>,
+    self_fk_counts: Vec<usize>,
+}
+
+fn collect_fk_graph<'a>(
+    tables: &'a [TableDef],
+    index: &TableIndex<'a>,
+    lookup_set: &HashSet<usize>,
+    entity_indices: &[usize],
+) -> FkGraph<'a> {
+    let entity_local: HashMap<usize, usize> = entity_indices
+        .iter()
+        .enumerate()
+        .map(|(loc, &glob)| (glob, loc))
+        .collect();
+    let mut lookup_badges: Vec<HashMap<&str, &str>> = vec![HashMap::new(); tables.len()];
+    let mut entity_edges = Vec::new();
+    let mut resolved_fks = Vec::new();
+    let mut self_fk_counts = vec![0usize; entity_indices.len()];
+
+    for (child_glob, t) in tables.iter().enumerate() {
+        for (fk_idx, fk) in t.foreign_keys.iter().enumerate() {
+            let Some(parent_glob) = index.resolve_fk_target(t, fk) else {
+                continue;
+            };
+            if lookup_set.contains(&parent_glob) {
+                for col in &fk.columns {
+                    lookup_badges[child_glob]
+                        .insert(col.as_str(), tables[parent_glob].name.as_str());
+                }
+            } else if let (Some(&p_loc), Some(&c_loc)) = (
+                entity_local.get(&parent_glob),
+                entity_local.get(&child_glob),
+            ) {
+                let edge_id = if p_loc == c_loc {
+                    self_fk_counts[c_loc] += 1;
+                    None
+                } else {
+                    let eid = entity_edges.len();
+                    entity_edges.push(EntityEdge {
+                        id: eid,
+                        parent: p_loc,
+                        child: c_loc,
+                    });
+                    Some(eid)
+                };
+                resolved_fks.push(ResolvedFk {
+                    child_glob,
+                    fk_idx,
+                    parent_glob,
+                    edge_id,
+                });
+            }
+        }
+    }
+    FkGraph {
+        lookup_badges,
+        entity_edges,
+        resolved_fks,
+        self_fk_counts,
+    }
+}
+
 pub(super) fn build_layout(tables: &[TableDef]) -> ErdLayout<'_> {
     let index = TableIndex::new(tables);
     let has_entities = tables.iter().any(|t| !is_lookup_table(t));
@@ -267,50 +351,21 @@ pub(super) fn build_layout(tables: &[TableDef]) -> ErdLayout<'_> {
     let lookup_indices: Vec<usize> = (0..tables.len())
         .filter(|i| lookup_set.contains(i))
         .collect();
-    let entity_local: HashMap<usize, usize> = entity_indices
-        .iter()
-        .enumerate()
-        .map(|(loc, &glob)| (glob, loc))
-        .collect();
+    let fk_graph = collect_fk_graph(tables, &index, &lookup_set, &entity_indices);
 
-    let mut all_lookup_badges: Vec<HashMap<&str, &str>> = vec![HashMap::new(); tables.len()];
-    let mut entity_edges: Vec<EntityEdge> = Vec::new();
-    let mut fk_edge_ids: HashMap<(usize, usize), usize> = HashMap::new();
-    let mut self_fk_counts = vec![0usize; entity_indices.len()];
-
-    for (child_glob, t) in tables.iter().enumerate() {
-        for (fk_idx, fk) in t.foreign_keys.iter().enumerate() {
-            let Some(parent_glob) = index.resolve_fk_target(t, fk) else {
-                continue;
-            };
-            if lookup_set.contains(&parent_glob) {
-                for col in &fk.columns {
-                    all_lookup_badges[child_glob]
-                        .insert(col.as_str(), tables[parent_glob].name.as_str());
-                }
-            } else if let (Some(&p_loc), Some(&c_loc)) = (
-                entity_local.get(&parent_glob),
-                entity_local.get(&child_glob),
-            ) {
-                if p_loc == c_loc {
-                    self_fk_counts[c_loc] += 1;
-                } else {
-                    let edge_id = entity_edges.len();
-                    entity_edges.push(EntityEdge {
-                        id: edge_id,
-                        parent: p_loc,
-                        child: c_loc,
-                    });
-                    fk_edge_ids.insert((child_glob, fk_idx), edge_id);
-                }
-            }
-        }
-    }
-
-    let mut metrics = compute_card_metrics(tables, all_lookup_badges);
-    let lg = build_layered_graph(entity_indices.len(), &entity_edges, tables, &entity_indices);
-    let gutter_widths =
-        compute_gutter_widths(lg.layers.len(), &lg.ranks, &entity_edges, &self_fk_counts);
+    let mut metrics = compute_card_metrics(tables, fk_graph.lookup_badges);
+    let lg = build_layered_graph(
+        entity_indices.len(),
+        &fk_graph.entity_edges,
+        tables,
+        &entity_indices,
+    );
+    let gutter_widths = compute_gutter_widths(
+        lg.layers.len(),
+        &lg.ranks,
+        &fk_graph.entity_edges,
+        &fk_graph.self_fk_counts,
+    );
     let p = place_cards(
         tables,
         &entity_indices,
@@ -331,13 +386,11 @@ pub(super) fn build_layout(tables: &[TableDef]) -> ErdLayout<'_> {
     let total_h = legend_y + legend_h + PAD / 2;
 
     ErdLayout {
-        index,
-        lookup_set,
         layouts: p.layouts,
         glob_to_layout: p.glob_to_layout,
         gutters: p.gutters,
         dummy_y: p.dummy_y,
-        fk_edge_ids,
+        resolved_fks: fk_graph.resolved_fks,
         top_corridor_y: p.top_corridor_y,
         bottom_corridor_y: p.bottom_corridor_y,
         lookup_strip_top: p.lookup_strip_top,
@@ -388,8 +441,9 @@ pub(super) fn compute_card_metrics<'a>(
     let mut splits = Vec::with_capacity(tables.len());
     let mut footers = Vec::with_capacity(tables.len());
     for (i, t) in tables.iter().enumerate() {
-        let w = estimate_card_width(t, &lookup_badges[i]);
-        let f = collect_footers(t, w);
+        let raw_footers = collect_raw_footers(t);
+        let w = estimate_card_width(t, &lookup_badges[i], &raw_footers);
+        let f = finalize_footers(raw_footers, w);
         let split = pk_split_index(t);
         let div_h = if split.is_some() { PK_DIVIDER_H } else { 0 };
         let footer_h = if f.is_empty() {

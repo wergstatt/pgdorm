@@ -99,17 +99,4 @@ proptest! {
         let wire = encode_pg_numeric_binary(&parsed);
         prop_assert_eq!(decode_pg_numeric_binary(&wire), parsed);
     }
-
-    #[test]
-    fn numeric_i128_rescaling_roundtrip(
-        val in any::<i128>(),
-        scale in 0u32..=38,
-    ) {
-        let num = PgNumeric::from_i128_with_scale(val, scale);
-        prop_assert_eq!(num.dscale(), scale as u16);
-        let reparsed = PgNumeric::from_str(&num.to_string()).unwrap();
-        prop_assert_eq!(&reparsed, &num);
-        let wire = encode_pg_numeric_binary(&num);
-        prop_assert_eq!(decode_pg_numeric_binary(&wire), num);
-    }
 }

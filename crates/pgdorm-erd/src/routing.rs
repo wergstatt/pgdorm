@@ -3,7 +3,7 @@ use std::fmt::Write;
 
 use pgdorm_ir::schema::{ForeignKeyDef, ReferentialAction, TableDef};
 
-use super::layout::{CardLayout, ErdLayout, GutterSpan};
+use super::layout::{count_gutter_spans, CardLayout, ErdLayout, GutterSpan};
 use super::style::{format_period_cols, CORNER_R, HEADER_H};
 
 pub(super) struct RoutedFk {
@@ -84,22 +84,15 @@ pub(super) fn route_all_fks(layout: &ErdLayout<'_>) -> Vec<RoutedFk> {
 }
 
 fn count_gutter_requests(layout: &ErdLayout<'_>, pending: &[PendingFk<'_>]) -> Vec<usize> {
-    let mut totals = vec![0usize; layout.gutters.len()];
-    for p in pending {
-        let pr = layout.layouts[p.parent_idx].rank;
-        let cr = layout.layouts[p.child_idx].rank;
-        if pr == cr {
-            if let Some(slot) = totals.get_mut(pr + 1) {
-                *slot += 1;
-            }
-        } else {
-            let (lo, hi) = (pr.min(cr), pr.max(cr));
-            for slot in totals.iter_mut().take(hi + 1).skip(lo + 1) {
-                *slot += 1;
-            }
-        }
-    }
-    totals
+    count_gutter_spans(
+        layout.gutters.len(),
+        pending.iter().map(|p| {
+            (
+                layout.layouts[p.parent_idx].rank,
+                layout.layouts[p.child_idx].rank,
+            )
+        }),
+    )
 }
 
 fn alloc_track_x(gutters: &[GutterSpan], g: usize, used: &mut [usize], totals: &[usize]) -> i32 {
@@ -133,7 +126,6 @@ fn build_waypoints(
 ) -> Vec<(i32, i32)> {
     let pr = layout.layouts[p.parent_idx].rank;
     let cr = layout.layouts[p.child_idx].rank;
-    let child_glob = layout.layouts[p.child_idx].idx;
     if pr == cr {
         let tx = alloc_track_x(&layout.gutters, pr + 1, used, totals);
         return vec![(px, p.py), (tx, p.py), (tx, p.cy), (cx, p.cy)];
@@ -143,37 +135,32 @@ fn build_waypoints(
         let tx = alloc_track_x(&layout.gutters, g, used, totals);
         return vec![(px, p.py), (tx, p.py), (tx, p.cy), (cx, p.cy)];
     }
-    let edge_id = layout.fk_edge_ids.get(&(child_glob, p.fk_idx)).copied();
     let mut pts = vec![(px, p.py)];
-    if pr < cr {
-        let mut cur_y = p.py;
-        for r in (pr + 1)..cr {
-            let tx = alloc_track_x(&layout.gutters, r, used, totals);
-            let lane_y = edge_id
-                .and_then(|eid| layout.dummy_y.get(&(eid, r)).copied())
-                .unwrap_or(layout.top_corridor_y);
-            pts.push((tx, cur_y));
-            pts.push((tx, lane_y));
-            cur_y = lane_y;
-        }
-        let tx_end = alloc_track_x(&layout.gutters, cr, used, totals);
-        pts.push((tx_end, cur_y));
-        pts.push((tx_end, p.cy));
+    let mut cur_y = p.py;
+    let (forward, corridor_y, end_gutter) = if pr < cr {
+        (true, layout.top_corridor_y, cr)
     } else {
-        let mut cur_y = p.py;
-        for r in ((cr + 1)..pr).rev() {
-            let tx = alloc_track_x(&layout.gutters, r + 1, used, totals);
-            let lane_y = edge_id
-                .and_then(|eid| layout.dummy_y.get(&(eid, r)).copied())
-                .unwrap_or(layout.bottom_corridor_y);
-            pts.push((tx, cur_y));
-            pts.push((tx, lane_y));
-            cur_y = lane_y;
-        }
-        let tx_end = alloc_track_x(&layout.gutters, cr + 1, used, totals);
-        pts.push((tx_end, cur_y));
-        pts.push((tx_end, p.cy));
+        (false, layout.bottom_corridor_y, cr + 1)
+    };
+    let mid_ranks: Vec<usize> = if forward {
+        ((pr + 1)..cr).collect()
+    } else {
+        ((cr + 1)..pr).rev().collect()
+    };
+    for r in mid_ranks {
+        let g = if forward { r } else { r + 1 };
+        let tx = alloc_track_x(&layout.gutters, g, used, totals);
+        let lane_y = p
+            .edge_id
+            .and_then(|eid| layout.dummy_y.get(&(eid, r)).copied())
+            .unwrap_or(corridor_y);
+        pts.push((tx, cur_y));
+        pts.push((tx, lane_y));
+        cur_y = lane_y;
     }
+    let tx_end = alloc_track_x(&layout.gutters, end_gutter, used, totals);
+    pts.push((tx_end, cur_y));
+    pts.push((tx_end, p.cy));
     pts.push((cx, p.cy));
     pts
 }
@@ -294,6 +281,7 @@ fn polyline_to_rounded_d(pts: &[(i32, i32)], radius: i32) -> String {
 
 pub(super) struct PendingFk<'a> {
     pub(super) fk_idx: usize,
+    pub(super) edge_id: Option<usize>,
     pub(super) fk: &'a ForeignKeyDef,
     pub(super) child_idx: usize,
     pub(super) parent_idx: usize,
@@ -308,48 +296,46 @@ pub(super) struct PendingFk<'a> {
 }
 
 pub(super) fn collect_pending_fks<'a>(layout: &'a ErdLayout<'a>) -> Vec<PendingFk<'a>> {
-    let mut pending = Vec::new();
-    for (child_idx, child) in layout.layouts.iter().enumerate() {
-        for (fk_idx, fk) in child.table.foreign_keys.iter().enumerate() {
-            let Some(parent_glob) = layout.index.resolve_fk_target(child.table, fk) else {
-                continue;
-            };
-            if layout.lookup_set.contains(&parent_glob) {
-                continue;
-            }
-            let Some(&parent_idx) = layout.glob_to_layout.get(&parent_glob) else {
-                continue;
-            };
-            let parent = &layout.layouts[parent_idx];
-            let (dir_p, dir_c) = if parent.rank < child.rank {
-                (1, -1)
-            } else if parent.rank > child.rank {
-                (-1, 1)
-            } else {
-                (1, 1)
-            };
-            let child_col = fk.columns.first().map_or("", String::as_str);
-            let parent_col = fk.ref_columns.first().map_or("", String::as_str);
-            let raw_cy = *child.col_y.get(child_col).unwrap_or(&(child.y + HEADER_H));
-            let raw_py = *parent
-                .col_y
-                .get(parent_col)
-                .unwrap_or(&(parent.y + HEADER_H));
-            pending.push(PendingFk {
-                fk_idx,
-                fk,
-                child_idx,
-                parent_idx,
-                dir_p,
-                dir_c,
-                parent_col,
-                child_col,
-                raw_py,
-                raw_cy,
-                py: raw_py,
-                cy: raw_cy,
-            });
-        }
+    let mut pending = Vec::with_capacity(layout.resolved_fks.len());
+    for rf in &layout.resolved_fks {
+        let (Some(&child_idx), Some(&parent_idx)) = (
+            layout.glob_to_layout.get(&rf.child_glob),
+            layout.glob_to_layout.get(&rf.parent_glob),
+        ) else {
+            continue;
+        };
+        let child = &layout.layouts[child_idx];
+        let parent = &layout.layouts[parent_idx];
+        let fk = &child.table.foreign_keys[rf.fk_idx];
+        let (dir_p, dir_c) = if parent.rank < child.rank {
+            (1, -1)
+        } else if parent.rank > child.rank {
+            (-1, 1)
+        } else {
+            (1, 1)
+        };
+        let child_col = fk.columns.first().map_or("", String::as_str);
+        let parent_col = fk.ref_columns.first().map_or("", String::as_str);
+        let raw_cy = *child.col_y.get(child_col).unwrap_or(&(child.y + HEADER_H));
+        let raw_py = *parent
+            .col_y
+            .get(parent_col)
+            .unwrap_or(&(parent.y + HEADER_H));
+        pending.push(PendingFk {
+            fk_idx: rf.fk_idx,
+            edge_id: rf.edge_id,
+            fk,
+            child_idx,
+            parent_idx,
+            dir_p,
+            dir_c,
+            parent_col,
+            child_col,
+            raw_py,
+            raw_cy,
+            py: raw_py,
+            cy: raw_cy,
+        });
     }
     pending.sort_by_key(|p| {
         let dy = p.raw_cy - p.raw_py;
