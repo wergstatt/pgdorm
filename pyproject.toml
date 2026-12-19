@@ -44,8 +44,9 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-all = ["pgdorm[cli,pydantic]"]
+all = ["pgdorm[cli,codegraph,pydantic]"]
 cli = ["cyclopts>=5.0"]
+codegraph = ["cyclopts>=5.0"]
 pydantic = ["pydantic>=2.10"]
 testing = ["syrupy>=4.8", "testcontainers[postgres]>=4.9"]
 
@@ -58,6 +59,7 @@ Changelog = "https://gitlab.com/wergstatt/pgdorm/-/releases"
 
 [project.scripts]
 pgdorm = "pgdorm.migrate._cli:main"
+pgdorm-codegraph = "pgdorm.codegraph._cli:main"
 
 [project.entry-points.pytest11]
 pgdorm = "_pgdorm_pytest"
@@ -288,10 +290,10 @@ include_external_packages = false
 
 [[tool.importlinter.contracts]]
 id = "spine"
-name = "Subpackages flow strictly downward (testing > typing > migrate > runtime > query > model > enums)"
+name = "Subpackages flow strictly downward (codegraph > testing > typing > migrate > runtime > query > model > enums)"
 type = "layers"
 containers = ["pgdorm"]
-layers = ["testing", "typing", "migrate", "runtime", "query", "model", "enums"]
+layers = ["codegraph", "testing", "typing", "migrate", "runtime", "query", "model", "enums"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -327,6 +329,14 @@ layers = ["__main__", "_cli", "_exec", "_plan", "_catalog", "enums"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
+id = "codegraph-layers"
+name = "pgdorm.codegraph sub-layers flow strictly downward (__main__ > _cli > _query > _sync > _schema > _extract)"
+type = "layers"
+containers = ["pgdorm.codegraph"]
+layers = ["__main__", "(_cli)", "(_query)", "_sync", "_schema", "(_extract)"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
 id = "facades"
 name = "Private `_modules` are imported only inside their own package (cross-package imports use facades)"
 type = "private_modules"
@@ -347,8 +357,8 @@ allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 id = "root-facade"
-name = "Only pgdorm.testing imports the root `pgdorm` facade (no internal module reaches back up)"
+name = "Only pgdorm.testing and pgdorm.codegraph import the root `pgdorm` facade (no internal module reaches back up)"
 type = "protected"
 protected_modules = ["pgdorm"]
-allowed_importers = ["pgdorm.testing"]
+allowed_importers = ["pgdorm.testing", "pgdorm.codegraph"]
 as_packages = false

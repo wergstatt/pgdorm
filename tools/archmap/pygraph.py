@@ -36,8 +36,14 @@ GROUPS = (
     "pgdorm.typing",
     "pgdorm",
     "pgdorm.testing",
+    "pgdorm.codegraph._extract",
+    "pgdorm.codegraph._schema",
+    "pgdorm.codegraph._sync",
+    "pgdorm.codegraph._query",
+    "pgdorm.codegraph._cli",
+    "pgdorm.codegraph",
 )
-_LAYERED_PACKAGES = frozenset({"model", "query", "runtime", "migrate"})
+_LAYERED_PACKAGES = frozenset({"model", "query", "runtime", "migrate", "codegraph"})
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
