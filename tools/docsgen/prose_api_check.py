@@ -147,7 +147,7 @@ def _public_surface() -> tuple[
 ]:
     pg_all = _parse_all(_PGDORM_DIR / "__init__.py") | {"enums", "migrate", "testing", "typing"}
     pgm_all = _parse_all(_PGDORM_DIR / "migrate" / "__init__.py") | {"enums"}
-    exec_files = tuple(sorted((_PGDORM_DIR / "runtime").glob("*.py")))
+    exec_files = tuple(sorted((_PGDORM_DIR / "runtime").rglob("*.py")))
     base_exec = _collect_class_methods(exec_files, frozenset({"_ReadExecutor", "_WriteExecutor"}))
     pool_methods = base_exec | _collect_class_methods(exec_files, frozenset({"ReadPool", "Pool"}))
     tx_methods = base_exec | _collect_class_methods(

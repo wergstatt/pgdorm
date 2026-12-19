@@ -16,10 +16,10 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 
 # Grandfathered public APIs over `function_args`: path::function = parameter cap.
 [function_args]
-"python/pgdorm/model/_fields.py::col" = 9
-"python/pgdorm/model/_fields.py::fk" = 11
-"python/pgdorm/model/_fields.py::self_fk" = 11
-"python/pgdorm/model/_table.py::Table::__init_subclass__" = 10
+"python/pgdorm/model/_fields/_fields.py::col" = 9
+"python/pgdorm/model/_fields/_fields.py::fk" = 11
+"python/pgdorm/model/_fields/_fields.py::self_fk" = 11
+"python/pgdorm/model/_schema/_table.py::Table::__init_subclass__" = 10
 
 # Legacy test files declaring their own tables instead of using the Elephant Dormitory
 # (tests/test_support/dorm.py): path = count. Only shrinks; tables inside

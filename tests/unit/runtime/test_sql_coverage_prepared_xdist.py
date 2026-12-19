@@ -115,7 +115,7 @@ def test_prepared_query_weak_registry_unexecuted_injection_and_xdist_dedup(
     semi_where = pg.select(Guest).semi_join(Booking, where=Booking.reference_code != "")
     semi_cov = pg.inspect_coverage(semi_where)
     assert any(b.kind is SqlBranchKind.WHERE_PREDICATE for b in semi_cov.branches)
-    cs_mod = importlib.import_module("pgdorm.query._compile_select")
+    cs_mod = importlib.import_module("pgdorm.query._compile._compile_joins")
     sub_expr = pg.exists(pg.select(Guest))
     tagged_sub = cs_mod._tag_expr(sub_expr, "default_filter", "guest")
     assert isinstance(tagged_sub, cs_mod._SubqueryCarrierExpr)

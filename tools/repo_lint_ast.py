@@ -11,7 +11,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 _TYPING_BOUNDARY_RE = re.compile(r"#\s*typing-boundary:\s*\S+")
 _ALLOWED_TYPED_DICTS: frozenset[tuple[str, str]] = frozenset(
     {
-        ("python/pgdorm/runtime/_trace.py", "RawPlanNodeDict"),
         ("python/pgdorm/runtime/_primitives/_trace.py", "RawPlanNodeDict"),
     }
 )
