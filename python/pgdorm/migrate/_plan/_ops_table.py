@@ -411,3 +411,38 @@ class RenameColumn(_TableOp):
                 retry=True,
             ),
         )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RepackTable(_TableOp):
+    """Compact and reorganize a PostgreSQL table using `REPACK` (PG 19+)."""
+
+    op_kind: ClassVar[str] = "repack_table"
+    table: TableRef
+    using_index: str | None = None
+    concurrently: bool = True
+    analyze: bool = False
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff, bare = split_table(self._table_str(), ctx.schema)
+        ddl = RustCompiledDdl.repack_table(
+            eff,
+            bare,
+            using_index=self.using_index,
+            concurrently=self.concurrently,
+            analyze=self.analyze,
+        )
+        return (
+            self._step(
+                ddl,
+                f"Repack table {bare}",
+                transactional=False,
+                lock=(
+                    LockMode.SHARE_UPDATE_EXCLUSIVE
+                    if self.concurrently
+                    else LockMode.ACCESS_EXCLUSIVE
+                ),
+                hazard=HazardLevel.SAFE if self.concurrently else HazardLevel.LOCK_SENSITIVE,
+                retry=False,
+            ),
+        )

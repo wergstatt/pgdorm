@@ -27,6 +27,18 @@ def format_pg_error(exc: PostgresError) -> str:
     return "\n".join(lines)
 
 
+def _step_to_json_dict(step: MigrationStep) -> dict[str, object]:
+    return {
+        "description": step.description,
+        "sql": step.sql,
+        "op_kind": step.op_kind,
+        "lock_mode": step.lock_mode.name,
+        "hazard_level": step.hazard_level.label,
+        "transactional": step.transactional,
+        "separate_tx": step.separate_tx,
+    }
+
+
 def format_plan(plan: MigrationPlan, *, as_json: bool) -> str:
     if as_json:
         return json.dumps(
@@ -35,16 +47,7 @@ def format_plan(plan: MigrationPlan, *, as_json: bool) -> str:
                 "title": plan.title,
                 "slug": plan.slug,
                 "checksum": str(plan.checksum),
-                "steps": [
-                    {
-                        "description": s.description,
-                        "sql": s.sql,
-                        "lock_mode": s.lock_mode.label,
-                        "transactional": s.transactional,
-                        "separate_tx": s.separate_tx,
-                    }
-                    for s in plan.steps
-                ],
+                "steps": [_step_to_json_dict(s) for s in plan.steps],
                 "hazards": [
                     {"level": h.level.label, "code": h.code, "message": h.message}
                     for h in plan.hazards
@@ -122,18 +125,7 @@ def _format_upgrade_dry_run_json(dry_run: UpgradeDryRunPlan) -> str:
                     "groups": [
                         {
                             "transactional": grp.transactional,
-                            "steps": [
-                                {
-                                    "description": s.description,
-                                    "sql": s.sql,
-                                    "op_kind": s.op_kind,
-                                    "lock_mode": s.lock_mode.label,
-                                    "hazard_level": s.hazard_level.label,
-                                    "transactional": s.transactional,
-                                    "separate_tx": s.separate_tx,
-                                }
-                                for s in grp.steps
-                            ],
+                            "steps": [_step_to_json_dict(s) for s in grp.steps],
                         }
                         for grp in item.groups
                     ],

@@ -26,12 +26,14 @@ from pgdorm.migrate._plan._ops_constraint import (
     DropConstraint,
     ValidateConstraint,
 )
-from pgdorm.migrate._plan._ops_index import CreateIndex, DropIndex
+from pgdorm.migrate._plan._ops_index import CreateIndex, DropIndex, ReindexIndex
 from pgdorm.migrate._plan._ops_misc import (
     AnalyzeTable,
+    CreateCollation,
     CreateExtension,
     CreatePolicy,
     DisableRls,
+    DropCollation,
     DropPolicy,
     EnableRls,
     ForceRls,
@@ -60,6 +62,7 @@ from pgdorm.migrate._plan._ops_table import (
     RenameConstraint,
     RenameIndex,
     RenameTable,
+    RepackTable,
 )
 
 type MigrationOp = (
@@ -91,6 +94,10 @@ type MigrationOp = (
     | CreateIndex
     | DropIndex
     | RenameIndex
+    | ReindexIndex
+    | RepackTable
+    | CreateCollation
+    | DropCollation
     | SyncTypeTable
     | AnalyzeTable
     | SetComment

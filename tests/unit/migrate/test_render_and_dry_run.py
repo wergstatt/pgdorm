@@ -69,7 +69,7 @@ async def test_render_from_empty_offline_stdout_and_out_dir(
         "--from-empty",
         "--title",
         "initial_schema",
-        "--out-dir",
+        "--dir",
         str(out_dir),
         "--app",
         "offline_dorm_app:APP",

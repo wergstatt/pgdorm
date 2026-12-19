@@ -149,6 +149,12 @@ class AddUnique(_TableOp):
     table: TableRef
     unique: UniqueSnapshot
     transactional_only: bool = False
+    using_index: str | None = None
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.using_index is not None and not self.using_index.strip():
+            raise ValueError("AddUnique(using_index=...) must be a non-empty index name.")
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return ident_len_hazards(self.unique.name, self._table_str())
@@ -174,6 +180,16 @@ class AddUnique(_TableOp):
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff, bare = split_table(self._table_str(), ctx.schema)
         uq = self.unique
+        if self.using_index is not None:
+            return (
+                self._step(
+                    RustCompiledDdl.add_unique_using_index(eff, bare, uq.name, self.using_index),
+                    f"Attach UNIQUE constraint {uq.name} via index {self.using_index}",
+                    separate_tx=True,
+                    hazard=HazardLevel.LOCK_SENSITIVE,
+                    retry=True,
+                ),
+            )
         if ctx.online and not ctx.is_new_table and not self.transactional_only:
             idx_ddl = RustCompiledDdl.create_index(
                 CreateIndexDdlSpec(

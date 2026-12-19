@@ -669,6 +669,92 @@ class CreateExtension(_BaseOp):
         return (self._step(ddl, f"Create extension {self.name}", lock=LockMode.NONE),)
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _CreateCollationDdlSpec:
+    schema: str
+    name: str
+    provider: str = "icu"
+    locale: str
+    deterministic: bool = True
+    if_not_exists: bool = True
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateCollation(_BaseOp):
+    """Create a PostgreSQL collation (default `provider='icu'`)."""
+
+    op_kind: ClassVar[str] = "create_collation"
+    name: str
+    locale: str
+    provider: str = "icu"
+    deterministic: bool = True
+    schema: str | None = None
+    if_not_exists: bool = True
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        del current
+        return frozenset({dep("collation", self.schema or schema, "", self.name)})
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        del schema, known_cols_by_table
+        return frozenset({dep("schema", self.schema, "")}) if self.schema else frozenset()
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff = self.schema or ctx.schema
+        spec = _CreateCollationDdlSpec(
+            schema=eff,
+            name=self.name,
+            provider=self.provider,
+            locale=self.locale,
+            deterministic=self.deterministic,
+            if_not_exists=self.if_not_exists,
+        )
+        ddl = RustCompiledDdl.create_collation(spec)
+        return (self._step(ddl, f"Create collation {self.name}", lock=LockMode.NONE),)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropCollation(_BaseOp):
+    """Drop a PostgreSQL collation (`DROP COLLATION`)."""
+
+    op_kind: ClassVar[str] = "drop_collation"
+    name: str
+    schema: str | None = None
+    if_exists: bool = True
+    cascade: bool = False
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        del is_new_table
+        return (
+            hazard(
+                HazardLevel.DESTRUCTIVE,
+                "drop_collation",
+                None,
+                f"Dropping collation {self.name!r} removes it from the schema.",
+                "Verify no columns or indexes depend on this collation or pass "
+                "allow_destructive=True.",
+            ),
+        )
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff = self.schema or ctx.schema
+        ddl = RustCompiledDdl.drop_collation(
+            eff, self.name, if_exists=self.if_exists, cascade=self.cascade
+        )
+        return (
+            self._step(
+                ddl,
+                f"Drop collation {self.name}",
+                hazard=HazardLevel.DESTRUCTIVE,
+                retry=True,
+            ),
+        )
+
+
 def extension_ops(
     current: SchemaSnapshot,
     desired: SchemaSnapshot,

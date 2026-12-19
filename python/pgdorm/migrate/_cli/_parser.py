@@ -88,6 +88,15 @@ class DbOptions:
         Path | None,
         Parameter(name="--dir", group=_CONN_GROUP, help="Override migrations directory."),
     ] = None
+    prepared_statements: Annotated[
+        bool,
+        Parameter(
+            name=(),
+            negative="--no-prepared-statements",
+            group=_CONN_GROUP,
+            help="Run with unnamed statements (for max_prepared_statements=0 proxies).",
+        ),
+    ] = True
 
     def to_common(self, *, app: str | None = None) -> CommonOptions:
         schemas = normalize_schemas(self.schema)
@@ -101,6 +110,7 @@ class DbOptions:
             pool_mode=self.pool_mode,
             as_json=self.as_json,
             migrations_dir=self.migrations_dir,
+            prepared_statements=self.prepared_statements,
         )
 
 
@@ -147,7 +157,9 @@ _APP.command(_MIGRATION_APP)
 def _cmd_init(
     *,
     package: Annotated[str, Parameter(help="Python package name (default: dorm).")] = "dorm",
-    directory: Annotated[Path, Parameter(name="--dir", help="Target project directory.")] = Path(),
+    directory: Annotated[
+        Path, Parameter(name="--project-dir", help="Target project directory.")
+    ] = Path(),
 ) -> ParsedCli:
     return ParsedCli(common=CommonOptions(), cmd=InitCmd(package=package, directory=directory))
 
@@ -166,20 +178,9 @@ def _cmd_doctor(
             help="Also exercise pg_temp, UNNEST, and RETURNING OLD/NEW inside a rolled-back tx.",
         ),
     ] = False,
-    prepared_statements: Annotated[
-        bool,
-        Parameter(
-            name=(),
-            negative="--no-prepared-statements",
-            help="Run probes with unnamed statements (for max_prepared_statements=0 proxies).",
-        ),
-    ] = True,
     db: Annotated[DbOptions, Parameter(name="*")] = DbOptions(),
 ) -> ParsedCli:
-    return ParsedCli(
-        common=db.to_common(),
-        cmd=DoctorCmd(write_probe=write_probe, prepared_statements=prepared_statements),
-    )
+    return ParsedCli(common=db.to_common(), cmd=DoctorCmd(write_probe=write_probe))
 
 
 @_APP.command(
@@ -291,10 +292,6 @@ def _cmd_adopt(
             help="Render a canonical initial Migration from models and baseline as_of it.",
         ),
     ] = False,
-    out_dir: Annotated[
-        Path | None,
-        Parameter(help="Directory to write the rendered initial migration (default: --dir)."),
-    ] = None,
     title: Annotated[
         str | None,
         Parameter(help="Optional title for the baseline/initial migration."),
@@ -308,7 +305,7 @@ def _cmd_adopt(
             from_django=from_django,
             version_table_schema=version_table_schema,
             render_initial=render_initial,
-            out_dir=out_dir,
+            out_dir=opts.db.migrations_dir,
             title=title,
         ),
     )
@@ -321,7 +318,8 @@ def _cmd_migration_new(
     *,
     title: Annotated[str, Parameter(help="Human title for the new migration.")],
     out_dir: Annotated[
-        Path | None, Parameter(help="Directory to write `<version>_<slug>.py` into.")
+        Path | None,
+        Parameter(name="--dir", help="Directory to write `<version>_<slug>.py` into."),
     ] = None,
 ) -> ParsedCli:
     return ParsedCli(common=CommonOptions(), cmd=NewCmd(title=title, out_dir=out_dir))
@@ -334,10 +332,6 @@ def _cmd_migration_new(
 def _cmd_migration_render(
     *,
     title: Annotated[str, Parameter(help="Human title for the rendered migration.")],
-    out_dir: Annotated[
-        Path | None,
-        Parameter(help="Optional directory to write `<version>_<slug>.py` instead of stdout."),
-    ] = None,
     var_name: Annotated[
         str | None, Parameter(help="Python variable name for the migration.")
     ] = None,
@@ -370,7 +364,7 @@ def _cmd_migration_render(
         common=opts.to_common(),
         cmd=RenderCmd(
             title=title,
-            out_dir=out_dir,
+            out_dir=opts.db.migrations_dir,
             var_name=var_name,
             renames=rename,
             rename_tables=rename_table,
@@ -413,6 +407,13 @@ def _cmd_migration_upgrade(
             help="Emit pure reviewable SQL for pending migrations (requires --dry-run).",
         ),
     ] = False,
+    check: Annotated[
+        bool,
+        Parameter(
+            negative="",
+            help="Exit 2 when pending migrations exist (requires --dry-run).",
+        ),
+    ] = False,
     opts: Annotated[AppOptions, Parameter(name="*")] = AppOptions(),
 ) -> ParsedCli:
     return ParsedCli(
@@ -424,6 +425,7 @@ def _cmd_migration_upgrade(
             to=to,
             dry_run=dry_run,
             as_sql=as_sql,
+            check=check,
         ),
     )
 
@@ -450,7 +452,7 @@ def _cmd_migration_rebase(
     version: Annotated[
         tuple[str, ...],
         Parameter(
-            name="--version",
+            name="--rev",
             negative="",
             help="Specific local migration version(s) to rebase (repeatable).",
         ),

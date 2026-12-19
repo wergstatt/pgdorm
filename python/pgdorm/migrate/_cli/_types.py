@@ -24,6 +24,7 @@ class CommonOptions:
     pool_mode: PoolMode = PoolMode.DIRECT
     as_json: bool = False
     migrations_dir: Path | None = None
+    prepared_statements: bool = True
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -73,6 +74,7 @@ class UpgradeCmd:
     to: str | None = None
     dry_run: bool = False
     as_sql: bool = False
+    check: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -126,7 +128,6 @@ class InitCmd:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DoctorCmd:
     write_probe: bool
-    prepared_statements: bool
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

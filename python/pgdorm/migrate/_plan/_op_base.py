@@ -28,6 +28,31 @@ from pgdorm.migrate._catalog import (
 from pgdorm.migrate.enums import DependencyState
 from pgdorm.model import AnyTable, ColBase, DdlFkSpec, Expr, SchemaLintError, Table, TypeTable
 
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _PlanDdlColSpec(DdlColSpec):
+    collation: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _PlanCreateIndexDdlSpec(CreateIndexDdlSpec):
+    opclasses: tuple[str | None, ...] = ()
+    include: tuple[str, ...] = ()
+
+
+def index_opclasses(idx: IndexSnapshot) -> tuple[str | None, ...]:
+    """Return normalized per-column opclasses, falling back to legacy scalar `opclass`."""
+    raw = getattr(idx, "opclasses", ())
+    if raw:
+        return tuple(raw)
+    return (idx.opclass,) if idx.opclass is not None else ()
+
+
+def index_include(idx: IndexSnapshot) -> tuple[str, ...]:
+    """Return covering `INCLUDE (...)` column names for `idx`."""
+    return tuple(getattr(idx, "include", ()))
+
+
 type TableRef = AnyTable | str
 type ColumnRef = ColBase | str
 
@@ -298,10 +323,10 @@ def resolve_table_key(snap: SchemaSnapshot, table: str, schema: str | None = Non
     return qualified if qualified in snap.tables else table
 
 
-def col_spec(col: ColumnSnapshot) -> DdlColSpec:
+def col_spec(col: ColumnSnapshot) -> _PlanDdlColSpec:
     validate_sql_fragment(col.default_sql, label=f"default on {col.name!r}")
     validate_sql_fragment(col.generated_expr, label=f"generated expression on {col.name!r}")
-    return DdlColSpec(
+    return _PlanDdlColSpec(
         name=col.name,
         pg_type=col.pg_type,
         nullable=col.nullable,
@@ -309,6 +334,7 @@ def col_spec(col: ColumnSnapshot) -> DdlColSpec:
         default_sql=col.default_sql,
         generated_expr=col.generated_expr,
         generated_stored=col.generated_stored,
+        collation=getattr(col, "collation", None),
     )
 
 
@@ -357,8 +383,10 @@ def fk_spec(fk: FkSnapshot) -> DdlFkSpec:
 
 def index_ddl_spec(
     schema: str, table: str, idx: IndexSnapshot, *, concurrently: bool = False
-) -> CreateIndexDdlSpec:
-    validate_opclass(idx.opclass)
+) -> _PlanCreateIndexDdlSpec:
+    opclasses = index_opclasses(idx)
+    for oc in opclasses:
+        validate_opclass(oc)
     validate_sql_fragment(idx.where_sql, label=f"index WHERE on {idx.name!r}")
     for e in idx.exprs:
         validate_sql_fragment(e, label=f"index expression on {idx.name!r}")
@@ -366,7 +394,7 @@ def index_ddl_spec(
     using: IndexMethod | str = (
         IndexMethod(using_raw) if using_raw in _BUILTIN_INDEX_METHODS else using_raw
     )
-    return CreateIndexDdlSpec(
+    return _PlanCreateIndexDdlSpec(
         schema=schema,
         table=table,
         name=idx.name,
@@ -377,7 +405,9 @@ def index_ddl_spec(
         where_sql=idx.where_sql,
         column_orders=[normalize_index_order(o) for o in idx.column_orders] or None,
         using=using,
-        opclass=idx.opclass,
+        opclass=None,
+        opclasses=opclasses,
+        include=index_include(idx),
         exprs=list(idx.exprs),
         storage_params=idx.storage_params,
     )

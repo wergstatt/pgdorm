@@ -9,6 +9,7 @@ import pytest
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from pgdorm.model import PartitionBounds
 from pgdorm.query import (
     compile_attach_partition,
     compile_create_partition,
@@ -26,15 +27,15 @@ class _SampleCode(IntEnum):
 def test_partition_bounds_builders_escaping_and_validation() -> None:
     lo_dt = datetime(2026, 5, 1, 0, 0, tzinfo=UTC)
     hi_dt = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
-    b_range = pgm.PartitionBounds.range(lo_dt, hi_dt)
+    b_range = PartitionBounds.range(lo_dt, hi_dt)
     assert b_range.to_sql(expected_strategy="RANGE") == (
         "FROM ('2026-05-01T00:00:00+00:00') TO ('2026-06-01T00:00:00+00:00')",
         False,
     )
 
-    b_multi = pgm.PartitionBounds.range(
-        (pgm.PartitionBounds.MINVALUE, date(2026, 1, 1)),
-        (pgm.PartitionBounds.MAXVALUE, date(2026, 12, 31)),
+    b_multi = PartitionBounds.range(
+        (PartitionBounds.MINVALUE, date(2026, 1, 1)),
+        (PartitionBounds.MAXVALUE, date(2026, 12, 31)),
     )
     assert b_multi.to_sql(expected_strategy="range") == (
         "FROM (MINVALUE, '2026-01-01') TO (MAXVALUE, '2026-12-31')",
@@ -42,7 +43,7 @@ def test_partition_bounds_builders_escaping_and_validation() -> None:
     )
 
     u = UUID("01900000-0000-7000-8000-000000000001")
-    b_list = pgm.PartitionBounds.list(
+    b_list = PartitionBounds.list(
         "O'Brien", _SampleCode.ALPHA, True, False, Decimal("12.50"), u, None
     )
     assert b_list.to_sql(expected_strategy="LIST") == (
@@ -50,40 +51,40 @@ def test_partition_bounds_builders_escaping_and_validation() -> None:
         False,
     )
 
-    b_hash = pgm.PartitionBounds.hash(modulus=4, remainder=2)
+    b_hash = PartitionBounds.hash(modulus=4, remainder=2)
     assert b_hash.to_sql(expected_strategy="HASH") == ("WITH (MODULUS 4, REMAINDER 2)", False)
 
-    b_def = pgm.PartitionBounds.default()
+    b_def = PartitionBounds.default()
     assert b_def.to_sql(expected_strategy="RANGE") == (None, True)
 
     # Validation errors
     with pytest.raises(ValueError, match="cannot be empty"):
-        pgm.PartitionBounds.range((), (1,))
+        PartitionBounds.range((), (1,))
     with pytest.raises(ValueError, match="equal arity"):
-        pgm.PartitionBounds.range((1, 2), (3,))
+        PartitionBounds.range((1, 2), (3,))
     with pytest.raises(ValueError, match="at least one value"):
-        pgm.PartitionBounds.list()
+        PartitionBounds.list()
     with pytest.raises(ValueError, match="modulus must be >= 1"):
-        pgm.PartitionBounds.hash(modulus=0, remainder=0)
+        PartitionBounds.hash(modulus=0, remainder=0)
     with pytest.raises(ValueError, match="remainder must satisfy"):
-        pgm.PartitionBounds.hash(modulus=4, remainder=4)
+        PartitionBounds.hash(modulus=4, remainder=4)
     with pytest.raises(ValueError, match="remainder must satisfy"):
-        pgm.PartitionBounds.hash(modulus=4, remainder=-1)
+        PartitionBounds.hash(modulus=4, remainder=-1)
     with pytest.raises(ValueError, match="does not match parent table"):
         b_range.to_sql(expected_strategy="LIST")
     with pytest.raises(ValueError, match="only valid in RANGE"):
-        pgm.PartitionBounds.list(pgm.PartitionBounds.MINVALUE).to_sql()
+        PartitionBounds.list(PartitionBounds.MINVALUE).to_sql()
     with pytest.raises(ValueError, match="only valid in LIST"):
-        pgm.PartitionBounds.range(None, 10).to_sql()
+        PartitionBounds.range(None, 10).to_sql()
     with pytest.raises(TypeError, match="Unsupported partition bound literal"):
-        pgm.PartitionBounds.list(object()).to_sql()  # ty: ignore[invalid-argument-type]
+        PartitionBounds.list(object()).to_sql()  # ty: ignore[invalid-argument-type]
 
 
 def test_partition_ddl_compilation_create_attach_detach() -> None:
     ddl_range = compile_create_partition(
         DoorEvent,
         name="door_event_2026_05",
-        bounds=pgm.PartitionBounds.range(date(2026, 5, 1), date(2026, 6, 1)),
+        bounds=PartitionBounds.range(date(2026, 5, 1), date(2026, 6, 1)),
     )
     assert ddl_range.sql == (
         "CREATE TABLE IF NOT EXISTS security.door_event_2026_05 "
@@ -93,7 +94,7 @@ def test_partition_ddl_compilation_create_attach_detach() -> None:
     ddl_list = compile_attach_partition(
         SecurityAlert,
         "security_alert_east",
-        bounds=pgm.PartitionBounds.list("EAST", "WEST"),
+        bounds=PartitionBounds.list("EAST", "WEST"),
     )
     assert ddl_list.sql == (
         "ALTER TABLE security.security_alert ATTACH PARTITION "
@@ -103,7 +104,7 @@ def test_partition_ddl_compilation_create_attach_detach() -> None:
     ddl_hash = compile_attach_partition(
         KeycardIssue,
         "archive.keycard_issue_p0",
-        bounds=pgm.PartitionBounds.hash(modulus=2, remainder=0),
+        bounds=PartitionBounds.hash(modulus=2, remainder=0),
     )
     assert ddl_hash.sql == (
         "ALTER TABLE security.keycard_issue ATTACH PARTITION "
@@ -111,7 +112,7 @@ def test_partition_ddl_compilation_create_attach_detach() -> None:
     )
 
     ddl_def = compile_attach_partition(
-        DoorEvent, DoorEventDefault, bounds=pgm.PartitionBounds.default()
+        DoorEvent, DoorEventDefault, bounds=PartitionBounds.default()
     )
     assert ddl_def.sql == (
         "ALTER TABLE security.door_event ATTACH PARTITION security.door_event_default DEFAULT"
@@ -138,14 +139,14 @@ def test_partition_ddl_compilation_create_attach_detach() -> None:
         compile_create_partition(
             DoorEvent,
             name="bad",
-            bounds=pgm.PartitionBounds.default(),
+            bounds=PartitionBounds.default(),
             for_values="FROM ('2026-01-01') TO ('2026-02-01')",
         )
     with pytest.raises(ValueError, match="does not match parent table"):
         compile_attach_partition(
             SecurityAlert,
             "bad",
-            bounds=pgm.PartitionBounds.hash(modulus=2, remainder=0),
+            bounds=PartitionBounds.hash(modulus=2, remainder=0),
         )
     with pytest.raises(ValueError, match="attach_partition requires"):
         compile_attach_partition(DoorEvent, "bad")

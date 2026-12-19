@@ -15,12 +15,14 @@ from pgdorm.migrate._plan._op_base import (
     CompileContext,
     OperationDependency,
     TableRef,
+    _BaseOp,
     _TableOp,
     dep,
     dep_absent,
     expr_referenced_columns,
     ident_len_hazards,
     index_ddl_spec,
+    index_include,
     resolve_table_key,
     split_table,
 )
@@ -50,6 +52,7 @@ class CreateIndex(_TableOp):
                 for i, c in enumerate(self.index.columns)
                 if i >= len(self.index.exprs) or self.index.exprs[i] is None
             ),
+            *(dep("col", eff, bare, c) for c in index_include(self.index)),
         }
         known = known_cols_by_table.get(tname) or known_cols_by_table.get(bare, set())
         if self.index.where_sql is not None:
@@ -112,5 +115,29 @@ class DropIndex(_TableOp):
                 ),
                 hazard=HazardLevel.LOCK_SENSITIVE,
                 retry=not use_concurrent,
+            ),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ReindexIndex(_BaseOp):
+    """Rebuild an existing PostgreSQL index (`REINDEX INDEX [CONCURRENTLY]`)."""
+
+    op_kind: ClassVar[str] = "reindex_index"
+    name: str
+    concurrently: bool = True
+    schema: str | None = None
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        eff = self.schema or ctx.schema
+        ddl = RustCompiledDdl.reindex_index(eff, self.name, concurrently=self.concurrently)
+        return (
+            self._step(
+                ddl,
+                f"Reindex {self.name}",
+                transactional=not self.concurrently,
+                lock=(LockMode.SHARE_UPDATE_EXCLUSIVE if self.concurrently else LockMode.SHARE),
+                hazard=HazardLevel.SAFE if self.concurrently else HazardLevel.LOCK_SENSITIVE,
+                retry=not self.concurrently,
             ),
         )
