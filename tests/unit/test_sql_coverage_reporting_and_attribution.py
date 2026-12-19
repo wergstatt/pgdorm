@@ -826,6 +826,8 @@ def test_pytest_cov_and_pgdorm_sql_cov_together_clean_100_pct() -> None:
             "--pgdorm-sql-cov",
             "--pgdorm-sql-cov-fail-under=0",
             "tests/unit/runtime/test_sql_coverage_unit.py",
+            "tests/unit/runtime/test_sql_coverage_export_and_xdist.py",
+            "tests/unit/runtime/test_sql_coverage_inspect.py",
             "tests/unit/test_sql_coverage_plugin.py",
         ],
         capture_output=True,
