@@ -5,12 +5,10 @@ use std::collections::{HashMap, HashSet};
 use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
-    BinOp, DeleteStmt, Expr, ExprOrigin, FromSource, FuncExpr, GroupByItem, InsertFromSelectStmt,
-    InsertStmt, InsertValue, JoinClause, JoinCondition, MergeAction, MergeClause,
-    MergeReturningItem, MergeSource, MergeStmt, MergeValue, OnConflict, OnConflictAction, OrderBy,
-    ReturningItem, SelectItem, SelectStmt, UpdateStmt, UpdateValue, WindowSpec,
+    BinOp, Expr, ExprOrigin, FromSource, FuncExpr, GroupByItem, InsertValue, JoinCondition,
+    OrderBy, SelectItem, SelectStmt,
 };
-use crate::compose::{write_query_ast, CteDef, QueryAst, SetOpStmt, WithStmt};
+use crate::compose::{write_query_ast, QueryAst};
 use crate::coverage::builtins::{lookup_builtin, BuiltinKind};
 use crate::coverage::nullability::{expr_can_be_null, NullabilityEnv};
 use crate::coverage::types::{ResultDerivedRule, SchemaNullability, SqlBranchKind, SqlBranchSpec};
@@ -1351,69 +1349,19 @@ pub(crate) fn expr_contains_aggregate_in_schema(
     expr: &Expr,
     schema: Option<&SchemaNullability>,
 ) -> bool {
-    match expr {
-        Expr::Func(f) => {
-            is_aggregate_func_in_schema(f, schema)
-                || f.args
-                    .iter()
-                    .any(|a| expr_contains_aggregate_in_schema(a, schema))
+    struct AggFinder<'a>(Option<&'a SchemaNullability>);
+    impl crate::visit::AstVisitor for AggFinder<'_> {
+        type Break = ();
+        fn visit_expr(&mut self, expr: &Expr) -> crate::visit::WalkAction {
+            if let Expr::Func(f) = expr {
+                if is_aggregate_func_in_schema(f, self.0) {
+                    return crate::visit::WalkAction::Break(());
+                }
+            }
+            crate::visit::WalkAction::Continue
         }
-        Expr::Binary { left, right, .. } => {
-            expr_contains_aggregate_in_schema(left, schema)
-                || expr_contains_aggregate_in_schema(right, schema)
-        }
-        Expr::Between {
-            expr, low, high, ..
-        } => {
-            expr_contains_aggregate_in_schema(expr, schema)
-                || expr_contains_aggregate_in_schema(low, schema)
-                || expr_contains_aggregate_in_schema(high, schema)
-        }
-        Expr::LikeEscape {
-            expr,
-            pattern,
-            escape,
-            ..
-        } => {
-            expr_contains_aggregate_in_schema(expr, schema)
-                || expr_contains_aggregate_in_schema(pattern, schema)
-                || expr_contains_aggregate_in_schema(escape, schema)
-        }
-        Expr::Case { whens, else_expr } => {
-            whens.iter().any(|(c, r)| {
-                expr_contains_aggregate_in_schema(c, schema)
-                    || expr_contains_aggregate_in_schema(r, schema)
-            }) || else_expr
-                .as_deref()
-                .is_some_and(|e| expr_contains_aggregate_in_schema(e, schema))
-        }
-        Expr::AtTimeZone { expr, tz } => {
-            expr_contains_aggregate_in_schema(expr, schema)
-                || expr_contains_aggregate_in_schema(tz, schema)
-        }
-        Expr::InList { expr, list, .. } => {
-            expr_contains_aggregate_in_schema(expr, schema)
-                || list
-                    .iter()
-                    .any(|e| expr_contains_aggregate_in_schema(e, schema))
-        }
-        Expr::EqAny { expr, .. }
-        | Expr::EqAnySlot { expr, .. }
-        | Expr::NeAll { expr, .. }
-        | Expr::IsBool { expr, .. }
-        | Expr::Collate { expr, .. }
-        | Expr::IsNull(expr)
-        | Expr::IsNotNull(expr)
-        | Expr::Not(expr)
-        | Expr::UnaryMinus(expr)
-        | Expr::Cast { expr, .. }
-        | Expr::Extract { source: expr, .. }
-        | Expr::Annotated { expr, .. } => expr_contains_aggregate_in_schema(expr, schema),
-        Expr::Tuple(items) => items
-            .iter()
-            .any(|e| expr_contains_aggregate_in_schema(e, schema)),
-        _ => false,
     }
+    crate::visit::walk_expr(expr, &mut AggFinder(schema)).is_break()
 }
 
 fn is_aggregate_func_name(raw: &str, schema: Option<&SchemaNullability>) -> bool {
@@ -1423,49 +1371,18 @@ fn is_aggregate_func_name(raw: &str, schema: Option<&SchemaNullability>) -> bool
 
 /// Returns `true` if `expr` contains any window function (`OVER (...)`).
 pub fn expr_contains_window(expr: &Expr) -> bool {
-    match expr {
-        Expr::Func(f) => f.over.is_some() || f.args.iter().any(expr_contains_window),
-        Expr::Binary { left, right, .. } => {
-            expr_contains_window(left) || expr_contains_window(right)
+    struct WinFinder;
+    impl crate::visit::AstVisitor for WinFinder {
+        type Break = ();
+        fn visit_expr(&mut self, expr: &Expr) -> crate::visit::WalkAction {
+            if matches!(expr, Expr::Func(f) if f.over.is_some()) {
+                crate::visit::WalkAction::Break(())
+            } else {
+                crate::visit::WalkAction::Continue
+            }
         }
-        Expr::Between {
-            expr, low, high, ..
-        } => expr_contains_window(expr) || expr_contains_window(low) || expr_contains_window(high),
-        Expr::LikeEscape {
-            expr,
-            pattern,
-            escape,
-            ..
-        } => {
-            expr_contains_window(expr)
-                || expr_contains_window(pattern)
-                || expr_contains_window(escape)
-        }
-        Expr::Case { whens, else_expr } => {
-            whens
-                .iter()
-                .any(|(c, r)| expr_contains_window(c) || expr_contains_window(r))
-                || else_expr.as_deref().is_some_and(expr_contains_window)
-        }
-        Expr::AtTimeZone { expr, tz } => expr_contains_window(expr) || expr_contains_window(tz),
-        Expr::InList { expr, list, .. } => {
-            expr_contains_window(expr) || list.iter().any(expr_contains_window)
-        }
-        Expr::EqAny { expr, .. }
-        | Expr::EqAnySlot { expr, .. }
-        | Expr::NeAll { expr, .. }
-        | Expr::IsBool { expr, .. }
-        | Expr::Collate { expr, .. }
-        | Expr::IsNull(expr)
-        | Expr::IsNotNull(expr)
-        | Expr::Not(expr)
-        | Expr::UnaryMinus(expr)
-        | Expr::Cast { expr, .. }
-        | Expr::Extract { source: expr, .. }
-        | Expr::Annotated { expr, .. } => expr_contains_window(expr),
-        Expr::Tuple(items) => items.iter().any(expr_contains_window),
-        _ => false,
     }
+    crate::visit::walk_expr(expr, &mut WinFinder).is_break()
 }
 
 struct OuterRefScope<'a> {
@@ -1661,141 +1578,78 @@ fn group_bys_ref_outer(items: &[GroupByItem], scope: &OuterRefScope<'_>) -> bool
 }
 
 fn expr_refs_outer(expr: &Expr, scope: &OuterRefScope<'_>, allow_alias: bool) -> bool {
-    match expr {
-        Expr::Column { table: Some(t), .. } | Expr::TableRow(t) | Expr::QualifiedStar(t) => {
-            scope.is_outer_table(t)
-        }
-        Expr::Column { table: None, name } => scope.is_unqualified_outer(name, allow_alias),
-        Expr::Excluded(_) => true,
-        Expr::Binary { left, right, .. } => {
-            expr_refs_outer(left, scope, allow_alias) || expr_refs_outer(right, scope, allow_alias)
-        }
-        Expr::Between {
-            expr, low, high, ..
-        } => {
-            expr_refs_outer(expr, scope, allow_alias)
-                || expr_refs_outer(low, scope, allow_alias)
-                || expr_refs_outer(high, scope, allow_alias)
-        }
-        Expr::LikeEscape {
-            expr,
-            pattern,
-            escape,
-            ..
-        } => {
-            expr_refs_outer(expr, scope, allow_alias)
-                || expr_refs_outer(pattern, scope, allow_alias)
-                || expr_refs_outer(escape, scope, allow_alias)
-        }
-        Expr::Case { whens, else_expr } => {
-            whens.iter().any(|(c, r)| {
-                expr_refs_outer(c, scope, allow_alias) || expr_refs_outer(r, scope, allow_alias)
-            }) || else_expr
-                .as_deref()
-                .is_some_and(|e| expr_refs_outer(e, scope, allow_alias))
-        }
-        Expr::Func(f) => {
-            f.args
-                .iter()
-                .any(|a| expr_refs_outer(a, scope, allow_alias))
-                || f.filter
-                    .as_deref()
-                    .is_some_and(|e| expr_refs_outer(e, scope, allow_alias))
-                || order_bys_ref_outer(&f.order_by, scope, false)
-                || order_bys_ref_outer(&f.within_group, scope, false)
-                || f.over.as_ref().is_some_and(|w| {
-                    w.partition_by
-                        .iter()
-                        .any(|p| expr_refs_outer(p, scope, false))
-                        || order_bys_ref_outer(&w.order_by, scope, false)
-                })
-        }
-        Expr::Exists { subquery, .. } | Expr::ScalarSubquery(subquery) => {
-            is_subquery_correlated(subquery, scope.outer)
-        }
-        Expr::InSubquery { expr, subquery, .. } => {
-            expr_refs_outer(expr, scope, allow_alias)
-                || is_subquery_correlated(subquery, scope.outer)
-        }
-        Expr::AtTimeZone { expr, tz } => {
-            expr_refs_outer(expr, scope, allow_alias) || expr_refs_outer(tz, scope, allow_alias)
-        }
-        Expr::InList { expr, list, .. } => {
-            expr_refs_outer(expr, scope, allow_alias)
-                || list.iter().any(|e| expr_refs_outer(e, scope, allow_alias))
-        }
-        Expr::EqAny { expr, .. }
-        | Expr::EqAnySlot { expr, .. }
-        | Expr::NeAll { expr, .. }
-        | Expr::IsBool { expr, .. }
-        | Expr::Collate { expr, .. }
-        | Expr::IsNull(expr)
-        | Expr::IsNotNull(expr)
-        | Expr::Not(expr)
-        | Expr::UnaryMinus(expr)
-        | Expr::Cast { expr, .. }
-        | Expr::Extract { source: expr, .. }
-        | Expr::Annotated { expr, .. } => expr_refs_outer(expr, scope, allow_alias),
-        Expr::Tuple(items) => items.iter().any(|e| expr_refs_outer(e, scope, allow_alias)),
-        _ => false,
+    struct OuterFinder<'a, 'b> {
+        scope: &'a OuterRefScope<'b>,
+        allow_alias: bool,
     }
+    impl crate::visit::AstVisitor for OuterFinder<'_, '_> {
+        type Break = ();
+        fn visit_expr(&mut self, expr: &Expr) -> crate::visit::WalkAction {
+            match expr {
+                Expr::Column { table: Some(t), .. }
+                | Expr::TableRow(t)
+                | Expr::QualifiedStar(t)
+                    if self.scope.is_outer_table(t) =>
+                {
+                    crate::visit::WalkAction::Break(())
+                }
+                Expr::Column { table: None, name }
+                    if self.scope.is_unqualified_outer(name, self.allow_alias) =>
+                {
+                    crate::visit::WalkAction::Break(())
+                }
+                Expr::Excluded(_) => crate::visit::WalkAction::Break(()),
+                Expr::Func(f) => {
+                    let hit = f
+                        .args
+                        .iter()
+                        .any(|a| expr_refs_outer(a, self.scope, self.allow_alias))
+                        || f.filter
+                            .as_deref()
+                            .is_some_and(|e| expr_refs_outer(e, self.scope, self.allow_alias))
+                        || order_bys_ref_outer(&f.order_by, self.scope, false)
+                        || order_bys_ref_outer(&f.within_group, self.scope, false)
+                        || f.over.as_ref().is_some_and(|w| {
+                            w.partition_by
+                                .iter()
+                                .any(|p| expr_refs_outer(p, self.scope, false))
+                                || order_bys_ref_outer(&w.order_by, self.scope, false)
+                        });
+                    if hit {
+                        crate::visit::WalkAction::Break(())
+                    } else {
+                        crate::visit::WalkAction::Skip
+                    }
+                }
+                _ => crate::visit::WalkAction::Continue,
+            }
+        }
+        fn visit_subquery(&mut self, sub: &SelectStmt) -> crate::visit::WalkAction {
+            if is_subquery_correlated(sub, self.scope.outer) {
+                crate::visit::WalkAction::Break(())
+            } else {
+                crate::visit::WalkAction::Skip
+            }
+        }
+    }
+    crate::visit::walk_expr(expr, &mut OuterFinder { scope, allow_alias }).is_break()
 }
 
 /// Rewrite `Expr::Excluded(col)` -> `Expr::Column { table: Some(src_alias), name: col }` for `ON CONFLICT` probes.
 pub(crate) fn rewrite_excluded_in_expr(expr: &Expr, src_alias: &str) -> Expr {
-    map_expr_leaves(expr, &|e| match e {
-        Expr::Excluded(col) => Some(Expr::Column {
-            table: Some(src_alias.to_owned()),
-            name: col.clone(),
-        }),
-        Expr::Exists { subquery, negated } => Some(Expr::Exists {
-            subquery: Box::new(rewrite_excluded_in_select(subquery, src_alias)),
-            negated: *negated,
-        }),
-        Expr::ScalarSubquery(subquery) => Some(Expr::ScalarSubquery(Box::new(
-            rewrite_excluded_in_select(subquery, src_alias),
-        ))),
-        Expr::InSubquery {
-            expr,
-            subquery,
-            negated,
-        } => Some(Expr::InSubquery {
-            expr: Box::new(rewrite_excluded_in_expr(expr, src_alias)),
-            subquery: Box::new(rewrite_excluded_in_select(subquery, src_alias)),
-            negated: *negated,
-        }),
-        _ => None,
-    })
-}
-
-fn rewrite_excluded_in_select(s: &SelectStmt, src_alias: &str) -> SelectStmt {
-    SelectStmt {
-        items: s
-            .items
-            .iter()
-            .map(|item| match item {
-                SelectItem::Column(c) => SelectItem::Column(c.clone()),
-                SelectItem::Expr { expr, alias } => SelectItem::Expr {
-                    expr: rewrite_excluded_in_expr(expr, src_alias),
-                    alias: alias.clone(),
-                },
-                SelectItem::Distinct(es) => SelectItem::Distinct(
-                    es.iter()
-                        .map(|e| rewrite_excluded_in_expr(e, src_alias))
-                        .collect(),
-                ),
-            })
-            .collect(),
-        filter: s
-            .filter
-            .as_ref()
-            .map(|e| rewrite_excluded_in_expr(e, src_alias)),
-        having: s
-            .having
-            .as_ref()
-            .map(|e| rewrite_excluded_in_expr(e, src_alias)),
-        ..s.clone()
+    struct ExcludedRewriter<'a>(&'a str);
+    impl crate::visit::AstMapper for ExcludedRewriter<'_> {
+        fn replace_expr(&mut self, expr: &Expr) -> Option<Expr> {
+            match expr {
+                Expr::Excluded(col) => Some(Expr::Column {
+                    table: Some(self.0.to_owned()),
+                    name: col.clone(),
+                }),
+                _ => None,
+            }
+        }
     }
+    crate::visit::map_expr(expr, &mut ExcludedRewriter(src_alias))
 }
 
 /// Rewrite column references and optional `merge_action()` inside a `ProbeBool` for post-image `RETURNING` probes.
@@ -1854,589 +1708,60 @@ fn map_probe_bool_exprs(pb: &ProbeBool, f: &impl Fn(&Expr) -> Expr) -> ProbeBool
 
 /// Top-down non-recursive leaf replacement over `Expr` (does not re-walk returned replacements).
 pub fn map_expr_leaves(expr: &Expr, f: &impl Fn(&Expr) -> Option<Expr>) -> Expr {
-    if let Some(repl) = f(expr) {
-        return repl;
+    struct LeafMapper<'a, F>(&'a F);
+    impl<F: Fn(&Expr) -> Option<Expr>> crate::visit::AstMapper for LeafMapper<'_, F> {
+        fn replace_expr(&mut self, expr: &Expr) -> Option<Expr> {
+            (self.0)(expr)
+        }
+        fn map_subquery(&mut self, sub: &SelectStmt) -> SelectStmt {
+            sub.clone()
+        }
     }
-    match expr {
-        Expr::Binary { left, op, right } => Expr::Binary {
-            left: Box::new(map_expr_leaves(left, f)),
-            op: op.clone(),
-            right: Box::new(map_expr_leaves(right, f)),
-        },
-        Expr::Between {
-            expr,
-            low,
-            high,
-            negated,
-        } => Expr::Between {
-            expr: Box::new(map_expr_leaves(expr, f)),
-            low: Box::new(map_expr_leaves(low, f)),
-            high: Box::new(map_expr_leaves(high, f)),
-            negated: *negated,
-        },
-        Expr::LikeEscape {
-            expr,
-            pattern,
-            escape,
-            negated,
-            case_insensitive,
-        } => Expr::LikeEscape {
-            expr: Box::new(map_expr_leaves(expr, f)),
-            pattern: Box::new(map_expr_leaves(pattern, f)),
-            escape: Box::new(map_expr_leaves(escape, f)),
-            negated: *negated,
-            case_insensitive: *case_insensitive,
-        },
-        Expr::Case { whens, else_expr } => Expr::Case {
-            whens: whens
-                .iter()
-                .map(|(c, r)| (map_expr_leaves(c, f), map_expr_leaves(r, f)))
-                .collect(),
-            else_expr: else_expr
-                .as_deref()
-                .map(|e| Box::new(map_expr_leaves(e, f))),
-        },
-        Expr::Func(func) => Expr::Func(Box::new(FuncExpr {
-            name: func.name.clone(),
-            args: func.args.iter().map(|a| map_expr_leaves(a, f)).collect(),
-            distinct: func.distinct,
-            order_by: func.order_by.clone(),
-            within_group: func.within_group.clone(),
-            filter: func
-                .filter
-                .as_deref()
-                .map(|e| Box::new(map_expr_leaves(e, f))),
-            over: func.over.clone(),
-        })),
-        other => map_expr_leaves_unary(other, f),
-    }
-}
-
-fn map_expr_leaves_unary(expr: &Expr, f: &impl Fn(&Expr) -> Option<Expr>) -> Expr {
-    match expr {
-        Expr::EqAny {
-            expr,
-            elem_type,
-            values,
-        } => Expr::EqAny {
-            expr: Box::new(map_expr_leaves(expr, f)),
-            elem_type: elem_type.clone(),
-            values: values.clone(),
-        },
-        Expr::NeAll {
-            expr,
-            elem_type,
-            values,
-        } => Expr::NeAll {
-            expr: Box::new(map_expr_leaves(expr, f)),
-            elem_type: elem_type.clone(),
-            values: values.clone(),
-        },
-        Expr::IsBool {
-            expr,
-            expected,
-            negated,
-        } => Expr::IsBool {
-            expr: Box::new(map_expr_leaves(expr, f)),
-            expected: *expected,
-            negated: *negated,
-        },
-        Expr::IsNull(e) => Expr::IsNull(Box::new(map_expr_leaves(e, f))),
-        Expr::IsNotNull(e) => Expr::IsNotNull(Box::new(map_expr_leaves(e, f))),
-        Expr::Not(e) => Expr::Not(Box::new(map_expr_leaves(e, f))),
-        Expr::UnaryMinus(e) => Expr::UnaryMinus(Box::new(map_expr_leaves(e, f))),
-        Expr::InList {
-            expr,
-            list,
-            negated,
-        } => Expr::InList {
-            expr: Box::new(map_expr_leaves(expr, f)),
-            list: list.iter().map(|e| map_expr_leaves(e, f)).collect(),
-            negated: *negated,
-        },
-        Expr::Cast { expr, pg_type } => Expr::Cast {
-            expr: Box::new(map_expr_leaves(expr, f)),
-            pg_type: pg_type.clone(),
-        },
-        Expr::Extract { field, source } => Expr::Extract {
-            field: *field,
-            source: Box::new(map_expr_leaves(source, f)),
-        },
-        Expr::Collate { expr, collation } => Expr::Collate {
-            expr: Box::new(map_expr_leaves(expr, f)),
-            collation: collation.clone(),
-        },
-        Expr::AtTimeZone { expr, tz } => Expr::AtTimeZone {
-            expr: Box::new(map_expr_leaves(expr, f)),
-            tz: Box::new(map_expr_leaves(tz, f)),
-        },
-        Expr::Tuple(items) => Expr::Tuple(items.iter().map(|e| map_expr_leaves(e, f)).collect()),
-        Expr::Annotated { expr, origin } => Expr::Annotated {
-            expr: Box::new(map_expr_leaves(expr, f)),
-            origin: origin.clone(),
-        },
-        other => other.clone(),
-    }
+    crate::visit::map_expr(expr, &mut LeafMapper(f))
 }
 
 /// Substitute `ParamSlot` / `EqAnySlot` / `InsertValue::ParamSlot` with concrete bound values.
 pub(crate) fn substitute_slots_in_ast(ast: &QueryAst, slots: &HashMap<String, Value>) -> QueryAst {
-    match ast {
-        QueryAst::Select(s) => QueryAst::Select(Box::new(subst_select(s, slots))),
-        QueryAst::SetOp(s) => QueryAst::SetOp(Box::new(SetOpStmt {
-            op: s.op,
-            left: substitute_slots_in_ast(&s.left, slots),
-            right: substitute_slots_in_ast(&s.right, slots),
-            order_by: subst_order_bys(&s.order_by, slots),
-            limit: s.limit,
-            tag: s.tag.clone(),
-        })),
-        QueryAst::With(s) => QueryAst::With(Box::new(WithStmt {
-            ctes: s
-                .ctes
-                .iter()
-                .map(|c| CteDef {
-                    name: c.name.clone(),
-                    columns: c.columns.clone(),
-                    recursive: c.recursive,
-                    materialized: c.materialized,
-                    base: substitute_slots_in_ast(&c.base, slots),
-                    recursive_step: c
-                        .recursive_step
-                        .as_ref()
-                        .map(|(ua, st)| (*ua, substitute_slots_in_ast(st, slots))),
-                    search: c.search.clone(),
-                    cycle: c.cycle.clone(),
-                })
-                .collect(),
-            main: substitute_slots_in_ast(&s.main, slots),
-            tag: s.tag.clone(),
-        })),
-        QueryAst::Insert(s) => QueryAst::Insert(Box::new(InsertStmt {
-            schema: s.schema.clone(),
-            table: s.table.clone(),
-            columns: s.columns.clone(),
-            values: s
-                .values
-                .iter()
-                .map(|v| subst_insert_val(v, slots))
-                .collect(),
-            on_conflict: s
-                .on_conflict
-                .as_ref()
-                .map(|oc| subst_on_conflict(oc, slots)),
-            returning: subst_returning(&s.returning, slots),
-            tag: s.tag.clone(),
-        })),
-        QueryAst::InsertMany(s) => QueryAst::InsertMany(s.clone()),
-        QueryAst::InsertFromSelect(s) => {
-            QueryAst::InsertFromSelect(Box::new(InsertFromSelectStmt {
-                schema: s.schema.clone(),
-                table: s.table.clone(),
-                columns: s.columns.clone(),
-                source: substitute_slots_in_ast(&s.source, slots),
-                on_conflict: s
-                    .on_conflict
-                    .as_ref()
-                    .map(|oc| subst_on_conflict(oc, slots)),
-                returning: subst_returning(&s.returning, slots),
-                tag: s.tag.clone(),
-            }))
-        }
-        QueryAst::Update(s) => QueryAst::Update(Box::new(UpdateStmt {
-            schema: s.schema.clone(),
-            table: s.table.clone(),
-            table_alias: s.table_alias.clone(),
-            sets: subst_update_sets(&s.sets, slots),
-            from: s.from.clone(),
-            filter: s.filter.as_ref().map(|e| subst_expr(e, slots)),
-            returning: subst_returning(&s.returning, slots),
-            tag: s.tag.clone(),
-            origin: s.origin,
-        })),
-        QueryAst::Delete(s) => QueryAst::Delete(Box::new(DeleteStmt {
-            schema: s.schema.clone(),
-            table: s.table.clone(),
-            table_alias: s.table_alias.clone(),
-            using: s.using.clone(),
-            filter: s.filter.as_ref().map(|e| subst_expr(e, slots)),
-            returning: subst_returning(&s.returning, slots),
-            tag: s.tag.clone(),
-        })),
-        QueryAst::Merge(s) => QueryAst::Merge(Box::new(subst_merge(s, slots))),
-    }
-}
-
-fn subst_select(s: &SelectStmt, slots: &HashMap<String, Value>) -> SelectStmt {
-    SelectStmt {
-        schema: s.schema.clone(),
-        table: s.table.clone(),
-        table_alias: s.table_alias.clone(),
-        is_cte_ref: s.is_cte_ref,
-        unnest_from: s.unnest_from.clone(),
-        from_source: s.from_source.as_ref().map(|src| match src {
-            FromSource::Function { func, alias } => FromSource::Function {
-                func: subst_func_expr(func, slots),
-                alias: alias.clone(),
-            },
-        }),
-        items: s
-            .items
-            .iter()
-            .map(|item| match item {
-                SelectItem::Column(c) => SelectItem::Column(c.clone()),
-                SelectItem::Expr { expr, alias } => SelectItem::Expr {
-                    expr: subst_expr(expr, slots),
-                    alias: alias.clone(),
-                },
-                SelectItem::Distinct(es) => {
-                    SelectItem::Distinct(es.iter().map(|e| subst_expr(e, slots)).collect())
-                }
-            })
-            .collect(),
-        joins: s.joins.iter().map(|j| subst_join(j, slots)).collect(),
-        filter: s.filter.as_ref().map(|e| subst_expr(e, slots)),
-        group_by: s
-            .group_by
-            .iter()
-            .map(|g| match g {
-                GroupByItem::Expr(e) => GroupByItem::Expr(subst_expr(e, slots)),
-                GroupByItem::Rollup(es) => {
-                    GroupByItem::Rollup(es.iter().map(|e| subst_expr(e, slots)).collect())
-                }
-                GroupByItem::Cube(es) => {
-                    GroupByItem::Cube(es.iter().map(|e| subst_expr(e, slots)).collect())
-                }
-                GroupByItem::GroupingSets(sets) => GroupByItem::GroupingSets(
-                    sets.iter()
-                        .map(|set| set.iter().map(|e| subst_expr(e, slots)).collect())
-                        .collect(),
-                ),
-            })
-            .collect(),
-        having: s.having.as_ref().map(|e| subst_expr(e, slots)),
-        order_by: subst_order_bys(&s.order_by, slots),
-        limit: s.limit,
-        offset: s.offset,
-        for_lock: s.for_lock.clone(),
-        tag: s.tag.clone(),
-    }
-}
-
-fn subst_join(j: &JoinClause, slots: &HashMap<String, Value>) -> JoinClause {
-    JoinClause {
-        kind: j.kind,
-        schema: j.schema.clone(),
-        table: j.table.clone(),
-        alias: j.alias.clone(),
-        condition: match &j.condition {
-            JoinCondition::OnExpr(e) => JoinCondition::OnExpr(subst_expr(e, slots)),
-            other => other.clone(),
-        },
-        extra_filter: j.extra_filter.as_ref().map(|e| subst_expr(e, slots)),
-        lateral_subquery: j
-            .lateral_subquery
-            .as_deref()
-            .map(|ast| Box::new(substitute_slots_in_ast(ast, slots))),
-        unnest: j.unnest.clone(),
-        origin: j.origin,
-    }
-}
-
-fn subst_merge(s: &MergeStmt, slots: &HashMap<String, Value>) -> MergeStmt {
-    MergeStmt {
-        target_schema: s.target_schema.clone(),
-        target_table: s.target_table.clone(),
-        source: match &s.source {
-            MergeSource::Select(sub) => MergeSource::Select(Box::new(subst_select(sub, slots))),
-            other => other.clone(),
-        },
-        on: s.on.clone(),
-        on_never: s.on_never,
-        target_filter: s.target_filter.as_ref().map(|e| subst_expr(e, slots)),
-        clauses: s
-            .clauses
-            .iter()
-            .map(|c| MergeClause {
-                kind: c.kind,
-                condition: c.condition.as_ref().map(|e| subst_expr(e, slots)),
-                action: match &c.action {
-                    MergeAction::Update { sets } => MergeAction::Update {
-                        sets: subst_merge_vals(sets, slots),
-                    },
-                    MergeAction::Insert { columns } => MergeAction::Insert {
-                        columns: subst_merge_vals(columns, slots),
-                    },
-                    MergeAction::Delete => MergeAction::Delete,
-                    MergeAction::DoNothing => MergeAction::DoNothing,
-                },
-            })
-            .collect(),
-        returning: s
-            .returning
-            .iter()
-            .map(|r| match r {
-                MergeReturningItem::Expr { expr, alias } => MergeReturningItem::Expr {
-                    expr: subst_expr(expr, slots),
-                    alias: alias.clone(),
-                },
-                other => other.clone(),
-            })
-            .collect(),
-        tag: s.tag.clone(),
-    }
-}
-
-fn subst_merge_vals(
-    items: &[(String, MergeValue)],
-    slots: &HashMap<String, Value>,
-) -> Vec<(String, MergeValue)> {
-    items
-        .iter()
-        .map(|(k, v)| {
-            let nv = match v {
-                MergeValue::SourceCol(sc) => MergeValue::SourceCol(sc.clone()),
-                MergeValue::Expr(e) => MergeValue::Expr(subst_expr(e, slots)),
-            };
-            (k.clone(), nv)
-        })
-        .collect()
-}
-
-fn subst_insert_val(v: &InsertValue, slots: &HashMap<String, Value>) -> InsertValue {
-    match v {
-        InsertValue::ParamSlot(name, ty) => {
-            if let Some(val) = slots.get(name) {
-                InsertValue::Param(val.clone(), ty.clone())
-            } else {
-                InsertValue::ParamSlot(name.clone(), ty.clone())
-            }
-        }
-        InsertValue::Expr(e) => InsertValue::Expr(subst_expr(e, slots)),
-        other => other.clone(),
-    }
-}
-
-fn subst_on_conflict(oc: &OnConflict, slots: &HashMap<String, Value>) -> OnConflict {
-    OnConflict {
-        target_columns: oc.target_columns.clone(),
-        action: match &oc.action {
-            OnConflictAction::DoUpdate { sets, where_clause } => OnConflictAction::DoUpdate {
-                sets: subst_update_sets(sets, slots),
-                where_clause: where_clause
-                    .as_deref()
-                    .map(|e| Box::new(subst_expr(e, slots))),
-            },
-            other => other.clone(),
-        },
-    }
-}
-
-fn subst_update_sets(
-    sets: &[(String, UpdateValue)],
-    slots: &HashMap<String, Value>,
-) -> Vec<(String, UpdateValue)> {
-    sets.iter()
-        .map(|(c, v)| {
-            let nv = match v {
-                UpdateValue::Expr(e) => UpdateValue::Expr(subst_expr(e, slots)),
-                other => other.clone(),
-            };
-            (c.clone(), nv)
-        })
-        .collect()
-}
-
-fn subst_returning(items: &[ReturningItem], slots: &HashMap<String, Value>) -> Vec<ReturningItem> {
-    items
-        .iter()
-        .map(|r| match r {
-            ReturningItem::Expr { expr, alias } => ReturningItem::Expr {
-                expr: subst_expr(expr, slots),
-                alias: alias.clone(),
-            },
-            other => other.clone(),
-        })
-        .collect()
-}
-
-fn subst_order_bys(items: &[OrderBy], slots: &HashMap<String, Value>) -> Vec<OrderBy> {
-    items
-        .iter()
-        .map(|ob| OrderBy {
-            expr: ob.expr.as_ref().map(|e| subst_expr(e, slots)),
-            ..ob.clone()
-        })
-        .collect()
-}
-
-fn subst_expr(expr: &Expr, slots: &HashMap<String, Value>) -> Expr {
-    match expr {
-        Expr::ParamSlot { name, pg_type } => match slots.get(name) {
-            Some(val) => Expr::Param {
-                value: val.clone(),
-                pg_type: pg_type.clone(),
-            },
-            None => expr.clone(),
-        },
-        Expr::EqAnySlot {
-            expr: inner,
-            name,
-            elem_type,
-        } => {
-            let inner = Box::new(subst_expr(inner, slots));
-            if let Some(Value::Array(_, vals)) = slots.get(name) {
-                Expr::EqAny {
-                    expr: inner,
-                    elem_type: elem_type.clone(),
-                    values: vals.clone(),
-                }
-            } else {
+    struct SlotSubst<'a>(&'a HashMap<String, Value>);
+    impl crate::visit::AstMapper for SlotSubst<'_> {
+        fn replace_expr(&mut self, expr: &Expr) -> Option<Expr> {
+            match expr {
+                Expr::ParamSlot { name, pg_type } => self.0.get(name).map(|val| Expr::Param {
+                    value: val.clone(),
+                    pg_type: pg_type.clone(),
+                }),
                 Expr::EqAnySlot {
                     expr: inner,
-                    name: name.clone(),
-                    elem_type: elem_type.clone(),
+                    name,
+                    elem_type,
+                } => {
+                    let inner = Box::new(crate::visit::map_expr(inner, self));
+                    Some(match self.0.get(name) {
+                        Some(Value::Array(_, vals)) => Expr::EqAny {
+                            expr: inner,
+                            elem_type: elem_type.clone(),
+                            values: vals.clone(),
+                        },
+                        _ => Expr::EqAnySlot {
+                            expr: inner,
+                            name: name.clone(),
+                            elem_type: elem_type.clone(),
+                        },
+                    })
                 }
+                _ => None,
             }
         }
-        Expr::Binary { left, op, right } => Expr::Binary {
-            left: Box::new(subst_expr(left, slots)),
-            op: op.clone(),
-            right: Box::new(subst_expr(right, slots)),
-        },
-        Expr::Between {
-            expr,
-            low,
-            high,
-            negated,
-        } => Expr::Between {
-            expr: Box::new(subst_expr(expr, slots)),
-            low: Box::new(subst_expr(low, slots)),
-            high: Box::new(subst_expr(high, slots)),
-            negated: *negated,
-        },
-        Expr::LikeEscape {
-            expr,
-            pattern,
-            escape,
-            negated,
-            case_insensitive,
-        } => Expr::LikeEscape {
-            expr: Box::new(subst_expr(expr, slots)),
-            pattern: Box::new(subst_expr(pattern, slots)),
-            escape: Box::new(subst_expr(escape, slots)),
-            negated: *negated,
-            case_insensitive: *case_insensitive,
-        },
-        Expr::Case { whens, else_expr } => Expr::Case {
-            whens: whens
-                .iter()
-                .map(|(c, r)| (subst_expr(c, slots), subst_expr(r, slots)))
-                .collect(),
-            else_expr: else_expr.as_deref().map(|e| Box::new(subst_expr(e, slots))),
-        },
-        Expr::Exists { subquery, negated } => Expr::Exists {
-            subquery: Box::new(subst_select(subquery, slots)),
-            negated: *negated,
-        },
-        Expr::InSubquery {
-            expr,
-            subquery,
-            negated,
-        } => Expr::InSubquery {
-            expr: Box::new(subst_expr(expr, slots)),
-            subquery: Box::new(subst_select(subquery, slots)),
-            negated: *negated,
-        },
-        Expr::ScalarSubquery(sub) => Expr::ScalarSubquery(Box::new(subst_select(sub, slots))),
-        Expr::Func(f) => Expr::Func(Box::new(subst_func_expr(f, slots))),
-        other => subst_expr_unary(other, slots),
+        fn map_insert_value(&mut self, val: &InsertValue) -> InsertValue {
+            match val {
+                InsertValue::ParamSlot(name, ty) => match self.0.get(name) {
+                    Some(v) => InsertValue::Param(v.clone(), ty.clone()),
+                    None => InsertValue::ParamSlot(name.clone(), ty.clone()),
+                },
+                InsertValue::Expr(e) => InsertValue::Expr(crate::visit::map_expr(e, self)),
+                other => other.clone(),
+            }
+        }
     }
-}
-
-fn subst_func_expr(f: &FuncExpr, slots: &HashMap<String, Value>) -> FuncExpr {
-    FuncExpr {
-        name: f.name.clone(),
-        args: f.args.iter().map(|a| subst_expr(a, slots)).collect(),
-        distinct: f.distinct,
-        order_by: subst_order_bys(&f.order_by, slots),
-        within_group: subst_order_bys(&f.within_group, slots),
-        filter: f.filter.as_deref().map(|e| Box::new(subst_expr(e, slots))),
-        over: f.over.as_ref().map(|w| WindowSpec {
-            partition_by: w
-                .partition_by
-                .iter()
-                .map(|p| subst_expr(p, slots))
-                .collect(),
-            order_by: subst_order_bys(&w.order_by, slots),
-            frame: w.frame.clone(),
-        }),
-    }
-}
-
-fn subst_expr_unary(expr: &Expr, slots: &HashMap<String, Value>) -> Expr {
-    match expr {
-        Expr::EqAny {
-            expr,
-            elem_type,
-            values,
-        } => Expr::EqAny {
-            expr: Box::new(subst_expr(expr, slots)),
-            elem_type: elem_type.clone(),
-            values: values.clone(),
-        },
-        Expr::NeAll {
-            expr,
-            elem_type,
-            values,
-        } => Expr::NeAll {
-            expr: Box::new(subst_expr(expr, slots)),
-            elem_type: elem_type.clone(),
-            values: values.clone(),
-        },
-        Expr::IsBool {
-            expr,
-            expected,
-            negated,
-        } => Expr::IsBool {
-            expr: Box::new(subst_expr(expr, slots)),
-            expected: *expected,
-            negated: *negated,
-        },
-        Expr::Collate { expr, collation } => Expr::Collate {
-            expr: Box::new(subst_expr(expr, slots)),
-            collation: collation.clone(),
-        },
-        Expr::AtTimeZone { expr, tz } => Expr::AtTimeZone {
-            expr: Box::new(subst_expr(expr, slots)),
-            tz: Box::new(subst_expr(tz, slots)),
-        },
-        Expr::IsNull(e) => Expr::IsNull(Box::new(subst_expr(e, slots))),
-        Expr::IsNotNull(e) => Expr::IsNotNull(Box::new(subst_expr(e, slots))),
-        Expr::Not(e) => Expr::Not(Box::new(subst_expr(e, slots))),
-        Expr::UnaryMinus(e) => Expr::UnaryMinus(Box::new(subst_expr(e, slots))),
-        Expr::InList {
-            expr,
-            list,
-            negated,
-        } => Expr::InList {
-            expr: Box::new(subst_expr(expr, slots)),
-            list: list.iter().map(|e| subst_expr(e, slots)).collect(),
-            negated: *negated,
-        },
-        Expr::Tuple(items) => Expr::Tuple(items.iter().map(|e| subst_expr(e, slots)).collect()),
-        Expr::Cast { expr, pg_type } => Expr::Cast {
-            expr: Box::new(subst_expr(expr, slots)),
-            pg_type: pg_type.clone(),
-        },
-        Expr::Extract { field, source } => Expr::Extract {
-            field: *field,
-            source: Box::new(subst_expr(source, slots)),
-        },
-        Expr::Annotated { expr, origin } => Expr::Annotated {
-            expr: Box::new(subst_expr(expr, slots)),
-            origin: origin.clone(),
-        },
-        other => other.clone(),
-    }
+    crate::visit::map_query(ast, &mut SlotSubst(slots))
 }

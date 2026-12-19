@@ -982,88 +982,22 @@ impl Expr {
     }
 
     fn collect_tables(&self, out: &mut Vec<String>) {
-        match self {
-            Self::Column { table: Some(t), .. } | Self::TableRow(t) | Self::QualifiedStar(t) => {
-                if !out.iter().any(|existing| existing == t) {
-                    out.push(t.clone());
+        struct TableCollector<'a>(&'a mut Vec<String>);
+        impl crate::visit::AstVisitor for TableCollector<'_> {
+            type Break = ();
+            fn visit_expr(&mut self, expr: &Expr) -> crate::visit::WalkAction {
+                if let Expr::Column { table: Some(t), .. }
+                | Expr::TableRow(t)
+                | Expr::QualifiedStar(t) = expr
+                {
+                    if !self.0.iter().any(|existing| existing == t) {
+                        self.0.push(t.clone());
+                    }
                 }
+                crate::visit::WalkAction::Continue
             }
-            Self::Binary { left, right, .. }
-            | Self::AtTimeZone {
-                expr: left,
-                tz: right,
-            } => {
-                left.collect_tables(out);
-                right.collect_tables(out);
-            }
-            Self::EqAny { expr, .. }
-            | Self::EqAnySlot { expr, .. }
-            | Self::NeAll { expr, .. }
-            | Self::IsBool { expr, .. }
-            | Self::InSubquery { expr, .. }
-            | Self::Collate { expr, .. }
-            | Self::Cast { expr, .. }
-            | Self::Extract { source: expr, .. }
-            | Self::IsNull(expr)
-            | Self::IsNotNull(expr)
-            | Self::Not(expr)
-            | Self::UnaryMinus(expr)
-            | Self::Annotated { expr, .. } => expr.collect_tables(out),
-            Self::InList { expr, list, .. } => {
-                expr.collect_tables(out);
-                for item in list {
-                    item.collect_tables(out);
-                }
-            }
-            Self::Between {
-                expr, low, high, ..
-            } => {
-                expr.collect_tables(out);
-                low.collect_tables(out);
-                high.collect_tables(out);
-            }
-            Self::LikeEscape {
-                expr,
-                pattern,
-                escape,
-                ..
-            } => {
-                expr.collect_tables(out);
-                pattern.collect_tables(out);
-                escape.collect_tables(out);
-            }
-            Self::Case { whens, else_expr } => {
-                for (c, r) in whens {
-                    c.collect_tables(out);
-                    r.collect_tables(out);
-                }
-                if let Some(el) = else_expr {
-                    el.collect_tables(out);
-                }
-            }
-            Self::Tuple(items) => {
-                for item in items {
-                    item.collect_tables(out);
-                }
-            }
-            Self::Func(f) => {
-                for arg in &f.args {
-                    arg.collect_tables(out);
-                }
-                if let Some(flt) = &f.filter {
-                    flt.collect_tables(out);
-                }
-            }
-            Self::Column { table: None, .. }
-            | Self::Param { .. }
-            | Self::ParamSlot { .. }
-            | Self::Exists { .. }
-            | Self::ScalarSubquery(_)
-            | Self::Star
-            | Self::Null
-            | Self::Excluded(_)
-            | Self::Currval { .. } => {}
         }
+        let _ = crate::visit::walk_expr(self, &mut TableCollector(out));
     }
 }
 

@@ -687,108 +687,61 @@ fn collect_local_qualifiers(stmt: &SelectStmt) -> Vec<String> {
     quals
 }
 
-fn collect_shallow_cols<'a>(expr: &'a Expr, out: &mut Vec<(Option<&'a str>, &'a str)>) {
-    match expr {
-        Expr::Column { table, name } => out.push((table.as_deref(), name.as_str())),
-        Expr::Binary { left, right, .. }
-        | Expr::AtTimeZone {
-            expr: left,
-            tz: right,
-        } => {
-            collect_shallow_cols(left, out);
-            collect_shallow_cols(right, out);
-        }
-        Expr::UnaryMinus(e)
-        | Expr::EqAny { expr: e, .. }
-        | Expr::EqAnySlot { expr: e, .. }
-        | Expr::NeAll { expr: e, .. }
-        | Expr::IsBool { expr: e, .. }
-        | Expr::InSubquery { expr: e, .. }
-        | Expr::Collate { expr: e, .. }
-        | Expr::IsNull(e)
-        | Expr::IsNotNull(e)
-        | Expr::Not(e)
-        | Expr::Cast { expr: e, .. }
-        | Expr::Extract { source: e, .. }
-        | Expr::Annotated { expr: e, .. } => collect_shallow_cols(e, out),
-        Expr::InList { expr, list, .. } => {
-            collect_shallow_cols(expr, out);
-            list.iter().for_each(|e| collect_shallow_cols(e, out));
-        }
-        Expr::Between {
-            expr, low, high, ..
-        }
-        | Expr::LikeEscape {
-            expr,
-            pattern: low,
-            escape: high,
-            ..
-        } => {
-            collect_shallow_cols(expr, out);
-            collect_shallow_cols(low, out);
-            collect_shallow_cols(high, out);
-        }
-        Expr::Case { whens, else_expr } => {
-            for (c, r) in whens {
-                collect_shallow_cols(c, out);
-                collect_shallow_cols(r, out);
+fn collect_shallow_cols(expr: &Expr, out: &mut Vec<(Option<String>, String)>) {
+    struct ColCollector<'a>(&'a mut Vec<(Option<String>, String)>);
+    impl crate::visit::AstVisitor for ColCollector<'_> {
+        type Break = ();
+        fn visit_expr(&mut self, expr: &Expr) -> crate::visit::WalkAction {
+            if let Expr::Column { table, name } = expr {
+                self.0.push((table.clone(), name.clone()));
             }
-            if let Some(el) = else_expr {
-                collect_shallow_cols(el, out);
-            }
+            crate::visit::WalkAction::Continue
         }
-        Expr::Tuple(items) => items.iter().for_each(|e| collect_shallow_cols(e, out)),
-        Expr::Func(f) => {
-            f.args.iter().for_each(|e| collect_shallow_cols(e, out));
-            if let Some(flt) = f.filter.as_deref() {
-                collect_shallow_cols(flt, out);
+        fn visit_order_by(&mut self, ob: &OrderBy) -> std::ops::ControlFlow<()> {
+            if let Some(e) = &ob.expr {
+                let _ = crate::visit::walk_expr(e, self);
+            } else if !ob.column.is_empty() {
+                self.0.push((ob.table.clone(), ob.column.clone()));
             }
-            collect_order_shallow_cols(&f.order_by, out);
-            collect_order_shallow_cols(&f.within_group, out);
-            if let Some(w) = &f.over {
-                w.partition_by
-                    .iter()
-                    .for_each(|e| collect_shallow_cols(e, out));
-                collect_order_shallow_cols(&w.order_by, out);
-            }
+            std::ops::ControlFlow::Continue(())
         }
-        _ => {}
     }
+    let _ = crate::visit::walk_expr(expr, &mut ColCollector(out));
 }
 
-fn collect_order_shallow_cols<'a>(
-    orders: &'a [OrderBy],
-    out: &mut Vec<(Option<&'a str>, &'a str)>,
-) {
+fn collect_order_shallow_cols(orders: &[OrderBy], out: &mut Vec<(Option<String>, String)>) {
     for ob in orders {
         if let Some(e) = &ob.expr {
             collect_shallow_cols(e, out);
         } else if !ob.column.is_empty() {
-            out.push((ob.table.as_deref(), ob.column.as_str()));
+            out.push((ob.table.clone(), ob.column.clone()));
         }
     }
 }
 
-fn collect_join_filter_cols<'a>(
-    j: &'a JoinClause,
-    primary_qual: Option<&'a str>,
-    out: &mut Vec<(Option<&'a str>, &'a str)>,
+fn collect_join_filter_cols(
+    j: &JoinClause,
+    primary_qual: Option<&str>,
+    out: &mut Vec<(Option<String>, String)>,
 ) {
     match &j.condition {
         JoinCondition::Using(cols) => {
             for c in cols {
                 if let Some(pq) = primary_qual {
-                    out.push((Some(pq), c.as_str()));
+                    out.push((Some(pq.to_owned()), c.clone()));
                 }
                 if !j.table.is_empty() {
-                    out.push((Some(j.alias.as_deref().unwrap_or(&j.table)), c.as_str()));
+                    out.push((
+                        Some(j.alias.as_deref().unwrap_or(&j.table).to_owned()),
+                        c.clone(),
+                    ));
                 }
             }
         }
         JoinCondition::On(pairs) => {
             for (lt, lc, rt, rc) in pairs {
-                out.push((Some(lt.as_str()), lc.as_str()));
-                out.push((Some(rt.as_str()), rc.as_str()));
+                out.push((Some(lt.clone()), lc.clone()));
+                out.push((Some(rt.clone()), rc.clone()));
             }
         }
         JoinCondition::OnExpr(e) => collect_shallow_cols(e, out),
@@ -805,7 +758,7 @@ fn is_subquery_correlated(stmt: &SelectStmt, local_quals: &[String]) -> bool {
         .then(|| stmt.table_alias.as_deref().unwrap_or(stmt.table.as_str()));
     for item in &stmt.items {
         match item {
-            SelectItem::Column(c) => cols.push((c.table.as_deref(), c.name.as_str())),
+            SelectItem::Column(c) => cols.push((c.table.clone(), c.name.clone())),
             SelectItem::Expr { expr, .. } => collect_shallow_cols(expr, &mut cols),
             SelectItem::Distinct(es) => es.iter().for_each(|e| collect_shallow_cols(e, &mut cols)),
         }
@@ -834,7 +787,7 @@ fn is_subquery_correlated(stmt: &SelectStmt, local_quals: &[String]) -> bool {
     }
     collect_order_shallow_cols(&stmt.order_by, &mut cols);
     cols.iter()
-        .filter_map(|(t, _)| *t)
+        .filter_map(|(t, _)| t.as_deref())
         .any(|q| !local_quals.iter().any(|lq| lq == q))
 }
 
@@ -856,12 +809,12 @@ fn collect_filtered_cols_for_table(
     }
     let mut cols = Vec::new();
     for (qual, name) in raw {
-        let matched = match qual {
+        let matched = match qual.as_deref() {
             Some(q) => matches_table_qual(q, schema, table, alias),
             None => allow_unqualified,
         };
         if matched {
-            push_unique_str(&mut cols, name);
+            push_unique_str(&mut cols, &name);
         }
     }
     cols
@@ -979,69 +932,19 @@ fn walk_query_ast_subqueries(ast: &QueryAst, out: &mut Vec<PolicySubqueryRef>) {
 }
 
 fn walk_expr_for_subqueries(expr: &Expr, out: &mut Vec<PolicySubqueryRef>) {
-    match expr {
-        Expr::Exists { subquery, .. } | Expr::ScalarSubquery(subquery) => {
-            walk_select_subqueries(subquery, out);
+    struct SubqueryWalker<'a>(&'a mut Vec<PolicySubqueryRef>);
+    impl crate::visit::AstVisitor for SubqueryWalker<'_> {
+        type Break = ();
+        fn visit_subquery(&mut self, sub: &SelectStmt) -> crate::visit::WalkAction {
+            walk_select_subqueries(sub, self.0);
+            crate::visit::WalkAction::Skip
         }
-        Expr::InSubquery { expr, subquery, .. } => {
-            walk_expr_for_subqueries(expr, out);
-            walk_select_subqueries(subquery, out);
+        fn visit_select(&mut self, sub: &SelectStmt) -> crate::visit::WalkAction {
+            walk_select_subqueries(sub, self.0);
+            crate::visit::WalkAction::Skip
         }
-        Expr::Binary { left, right, .. }
-        | Expr::AtTimeZone {
-            expr: left,
-            tz: right,
-        } => {
-            walk_expr_for_subqueries(left, out);
-            walk_expr_for_subqueries(right, out);
-        }
-        Expr::UnaryMinus(e)
-        | Expr::EqAny { expr: e, .. }
-        | Expr::EqAnySlot { expr: e, .. }
-        | Expr::NeAll { expr: e, .. }
-        | Expr::IsBool { expr: e, .. }
-        | Expr::Collate { expr: e, .. }
-        | Expr::IsNull(e)
-        | Expr::IsNotNull(e)
-        | Expr::Not(e)
-        | Expr::Cast { expr: e, .. }
-        | Expr::Extract { source: e, .. }
-        | Expr::Annotated { expr: e, .. } => walk_expr_for_subqueries(e, out),
-        Expr::InList { expr, list, .. } => {
-            walk_expr_for_subqueries(expr, out);
-            list.iter().for_each(|e| walk_expr_for_subqueries(e, out));
-        }
-        Expr::Between {
-            expr, low, high, ..
-        }
-        | Expr::LikeEscape {
-            expr,
-            pattern: low,
-            escape: high,
-            ..
-        } => {
-            walk_expr_for_subqueries(expr, out);
-            walk_expr_for_subqueries(low, out);
-            walk_expr_for_subqueries(high, out);
-        }
-        Expr::Case { whens, else_expr } => {
-            for (c, r) in whens {
-                walk_expr_for_subqueries(c, out);
-                walk_expr_for_subqueries(r, out);
-            }
-            if let Some(el) = else_expr {
-                walk_expr_for_subqueries(el, out);
-            }
-        }
-        Expr::Tuple(items) => items.iter().for_each(|e| walk_expr_for_subqueries(e, out)),
-        Expr::Func(f) => {
-            f.args.iter().for_each(|e| walk_expr_for_subqueries(e, out));
-            if let Some(flt) = f.filter.as_deref() {
-                walk_expr_for_subqueries(flt, out);
-            }
-        }
-        _ => {}
     }
+    let _ = crate::visit::walk_expr(expr, &mut SubqueryWalker(out));
 }
 
 #[cfg(test)]
