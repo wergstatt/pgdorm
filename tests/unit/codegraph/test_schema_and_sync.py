@@ -4,10 +4,7 @@ from dataclasses import dataclass
 
 import pytest
 
-import pgdorm as pg
 import pgdorm.codegraph as cg
-import pgdorm.migrate as pgm
-import pgdorm.migrate._catalog as pgm_catalog
 
 pytestmark = pytest.mark.unit
 
@@ -22,29 +19,8 @@ class _FileRec:
     source_text: str = ""
 
 
-def test_reserved_schema_rejects_user_models_extensions_and_migrations() -> None:
-    with pytest.raises(pg.SchemaLintError, match="'_pgdorm_codegraph' is reserved"):
-
-        class UserGraphTable(pg.Table, schema="_pgdorm_codegraph"):
-            user_graph_table_id: pg.Col[int] = pg.pk()
-
-    with pytest.raises(pg.SchemaLintError, match="'_pgdorm_codegraph' is reserved"):
-
-        class UserGraphType(pg.TypeTable, schema="_pgdorm_codegraph"):
-            ALPHA = 1
-
-    with pytest.raises(pg.SchemaLintError, match="extension schema '_pgdorm_codegraph'"):
-        pg.Extension("pg_trgm", schema="_pgdorm_codegraph")
-
-    with pytest.raises(ValueError, match="'_pgdorm_codegraph' is reserved"):
-        pgm_catalog.normalize_managed_schemas(["_pgdorm_codegraph"])
-
-    with pytest.raises(ValueError, match="'_pgdorm_codegraph' is reserved"):
-        pgm.MigrationApp(schemas=("_pgdorm_codegraph",), tables=())
-
-
 def test_codegraph_schema_registry_and_type_tables() -> None:
-    assert cg.CODEGRAPH_SCHEMA == "_pgdorm_codegraph"
+    assert cg.CODEGRAPH_SCHEMA == "cg"
     assert cg.CODEGRAPH_SCHEMA_VERSION == 1
     assert cg.BASE_WORKSPACE == "main"
     assert len(cg.CODEGRAPH_REGISTRY.tables) == 9

@@ -1,4 +1,4 @@
-"""Schema initialization and batched Copy-on-Write synchronization for `_pgdorm_codegraph`."""
+"""Schema initialization and batched Copy-on-Write synchronization for `cg`."""
 
 from collections.abc import Sequence
 
@@ -53,7 +53,7 @@ async def _schema_version_matches(pool: Pool) -> bool:
 
 
 async def init_codegraph(pool: Pool, *, reset: bool = False) -> None:
-    """Create `_pgdorm_codegraph` idempotently; reset on `reset=True` or version mismatch."""
+    """Create `cg` idempotently; reset on `reset=True` or version mismatch."""
     should_reset = reset
     if not should_reset and await _has_code_repo_table(pool):
         if await _schema_version_matches(pool):

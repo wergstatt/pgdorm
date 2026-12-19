@@ -69,8 +69,6 @@ def camel_to_snake(name: str) -> str:
 def validate_reserved_schema(owner: str, schema: str | None, *, module: object = "") -> None:
     if schema == "_pgdorm" and module != "pgdorm.migrate._exec._schema":
         raise SchemaLintError(f"{owner}: schema '_pgdorm' is reserved for pgdorm.")
-    if schema == "_pgdorm_codegraph" and not str(module).startswith("pgdorm.codegraph._schema"):
-        raise SchemaLintError(f"{owner}: schema '_pgdorm_codegraph' is reserved for pgdorm.")
 
 
 def validate_required_schema(cls_name: str, schema: str | None) -> str:

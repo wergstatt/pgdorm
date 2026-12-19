@@ -171,7 +171,7 @@ def _validate_extension_schema(schema: str) -> str:
     if (
         not _EXT_SCHEMA_RE.fullmatch(schema)
         or len(schema.encode("utf-8")) > _PG_MAX_IDENT_BYTES
-        or schema in {"_pgdorm", "_pgdorm_codegraph"}
+        or schema == "_pgdorm"
         or schema.startswith("pg_")
     ):
         raise SchemaLintError(
