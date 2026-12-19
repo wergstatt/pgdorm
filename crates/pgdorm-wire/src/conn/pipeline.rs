@@ -38,6 +38,50 @@ pub(super) struct PipelineResponses {
     pub(super) pg_err: Option<WireError>,
 }
 
+struct FlushStats {
+    stmt_count: u64,
+    hits: u64,
+    bytes_sent: usize,
+    bytes_recv: usize,
+    wall_us: u64,
+}
+
+fn emit_pipeline_hooks(
+    hooks: &FlushHooks,
+    pending: &[PreparedBind],
+    results: &[QueryResult],
+    stats: &FlushStats,
+    err: Option<&WireError>,
+) {
+    hooks.emit_result(
+        FlushSummary {
+            stmt_count: stats.stmt_count,
+            hits: stats.hits,
+            bytes_sent: stats.bytes_sent,
+            bytes_recv: stats.bytes_recv,
+            wall_us: stats.wall_us,
+            err,
+        },
+        || {
+            pending
+                .iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    let r = results.get(i);
+                    ExecutedStmt {
+                        sql: p.sql.clone(),
+                        op_tag: p.op_tag.clone(),
+                        shape_hash: p.shape_hash,
+                        prepared_hit: !p.need_parse,
+                        rows: r.map_or(0, |res| res.rows.len()),
+                        rows_affected: r.map_or(0, |res| res.rows_affected),
+                    }
+                })
+                .collect()
+        },
+    );
+}
+
 pub(crate) struct BatchBufs {
     pub(crate) parsed: Vec<((u64, Vec<u32>), String)>,
     pub(crate) used_names: Vec<String>,
@@ -131,29 +175,39 @@ fn next_slot_columns(
         .unwrap_or_else(|| Arc::new(Vec::new()))
 }
 
-fn collect_text_fallback_retries(
-    queries: &[CompiledQuery],
-    pending: &[PreparedBind],
-    results: &[QueryResult],
-) -> Vec<(usize, CompiledQuery)> {
-    results
-        .iter()
-        .enumerate()
-        .filter_map(|(i, res)| {
-            if pending[i].need_parse
-                && is_read_only_select_sql(&pending[i].sql)
+/// Collect read-only SELECT queries whose cold binary response included unsupported OIDs so
+/// they can be re-executed once with explicit text result format (`format = 0`).
+pub(crate) fn collect_text_fallback_queries<'a, Q, R>(
+    items: impl IntoIterator<Item = (usize, &'a Q, &'a R)>,
+    get_query: impl Fn(&Q) -> &CompiledQuery,
+    get_result: impl Fn(&R) -> &QueryResult,
+    should_check: impl Fn(usize) -> bool,
+) -> Vec<(usize, CompiledQuery)>
+where
+    Q: 'a,
+    R: 'a,
+{
+    items
+        .into_iter()
+        .filter_map(|(orig_idx, q_item, r_item)| {
+            if !should_check(orig_idx) {
+                return None;
+            }
+            let q = get_query(q_item);
+            let res = get_result(r_item);
+            if is_read_only_select_sql(&q.sql)
                 && res
                     .columns
                     .iter()
                     .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid))
             {
-                let mut q = queries[i].clone();
-                q.result_formats = res
+                let mut fixed = q.clone();
+                fixed.result_formats = res
                     .columns
                     .iter()
                     .map(|c| i16::from(is_binary_supported_oid(c.pg_oid)))
                     .collect();
-                Some((i, q))
+                Some((orig_idx, fixed))
             } else {
                 None
             }
@@ -418,12 +472,8 @@ impl PgConn {
         (to_close, evicted, is_deallocated_all)
     }
 
-    pub(crate) async fn close_evicted_statements(&mut self, names: Vec<String>) {
-        if self.is_idle() {
-            for name in names {
-                self.close_statement(&name).await.ok();
-            }
-        }
+    pub(crate) fn queue_close_evicted_statements(&mut self, names: Vec<String>) {
+        self.pending_close_stmts.extend(names);
     }
 
     /// Execute `queries` in a **single PostgreSQL Extended Query pipeline round-trip** (1 `Sync`).
@@ -435,6 +485,16 @@ impl PgConn {
         queries: &[CompiledQuery],
         hooks: &FlushHooks,
     ) -> Result<Vec<QueryResult>, WireError> {
+        self.query_pipeline_with_rollback(queries, hooks, false)
+            .await
+    }
+
+    pub(crate) async fn query_pipeline_with_rollback(
+        &mut self,
+        queries: &[CompiledQuery],
+        hooks: &FlushHooks,
+        rollback_on_err: bool,
+    ) -> Result<Vec<QueryResult>, WireError> {
         if queries.is_empty() {
             return Ok(Vec::new());
         }
@@ -442,12 +502,19 @@ impl PgConn {
             self.check_query_capabilities(q)?;
         }
 
-        match self.exec_pipeline_once(queries, hooks, false).await {
-            Ok(res) => Ok(res),
+        let (res, pending, stats) = self.exec_pipeline_raw(queries, hooks, false).await?;
+        match res {
+            Ok(results) => {
+                emit_pipeline_hooks(hooks, &pending, &results, &stats, None);
+                Ok(results)
+            }
             Err(err) if err.is_stale_plan() => {
                 let (to_close, evicted, is_deallocated_all) =
                     self.evict_stale_plan_entries(queries, &err);
-                self.close_evicted_statements(to_close).await;
+                self.queue_close_evicted_statements(to_close);
+                if rollback_on_err && (self.tx_status == b'E' || self.tx_status == b'T') {
+                    let _ = self.execute_simple("ROLLBACK").await;
+                }
                 if evicted && self.is_idle() {
                     // PgBouncer 1.21+ deduplicates named prepared statements by SQL text on the
                     // backend, so re-parsing a new named statement still hits PgBouncer's stale
@@ -455,11 +522,42 @@ impl PgConn {
                     // forces PostgreSQL to re-plan cleanly!
                     let force_unnamed =
                         self.pool_mode == PoolMode::Transaction && !is_deallocated_all;
-                    return self.exec_pipeline_once(queries, hooks, force_unnamed).await;
+                    let (retry_res, retry_pending, retry_stats) = self
+                        .exec_pipeline_raw(queries, hooks, force_unnamed)
+                        .await?;
+                    return match retry_res {
+                        Ok(results) => {
+                            emit_pipeline_hooks(
+                                hooks,
+                                &retry_pending,
+                                &results,
+                                &retry_stats,
+                                None,
+                            );
+                            Ok(results)
+                        }
+                        Err(retry_err) => {
+                            emit_pipeline_hooks(
+                                hooks,
+                                &retry_pending,
+                                &[],
+                                &retry_stats,
+                                Some(&retry_err),
+                            );
+                            Err(retry_err)
+                        }
+                    };
                 }
+                emit_pipeline_hooks(hooks, &pending, &[], &stats, Some(&err));
                 Err(err)
             }
-            Err(err) => Err(err),
+            Err(err) => {
+                if rollback_on_err && (self.tx_status == b'E' || self.tx_status == b'T') {
+                    let _ = self.execute_simple("ROLLBACK").await;
+                }
+                emit_pipeline_hooks(hooks, &pending, &[], &stats, Some(&err));
+                Err(err)
+            }
         }
     }
 
@@ -556,12 +654,19 @@ impl PgConn {
         })
     }
 
-    async fn exec_pipeline_once(
+    async fn exec_pipeline_raw(
         &mut self,
         queries: &[CompiledQuery],
         hooks: &FlushHooks,
         force_unnamed: bool,
-    ) -> Result<Vec<QueryResult>, WireError> {
+    ) -> Result<
+        (
+            Result<Vec<QueryResult>, WireError>,
+            Vec<PreparedBind>,
+            FlushStats,
+        ),
+        WireError,
+    > {
         self.drain_pending_reply().await?;
         let mut pending: Vec<PreparedBind> = Vec::with_capacity(queries.len());
         // Queue unrelated LRU eviction Close(S) at the front of the pipeline and defer any
@@ -596,6 +701,13 @@ impl PgConn {
         self.queries_executed = self.queries_executed.saturating_add(results.len() as u64);
         let stmt_count = pending.len() as u64;
         let hits = pending.iter().filter(|p| !p.need_parse).count() as u64;
+        let stats = FlushStats {
+            stmt_count,
+            hits,
+            bytes_sent,
+            bytes_recv,
+            wall_us,
+        };
 
         if pg_err.is_none() && queries.iter().any(|q| is_drop_table_sql(&q.sql)) {
             self.clear_temp_initialized();
@@ -604,51 +716,40 @@ impl PgConn {
         // explicit text format for unsupported OIDs (never re-executing DML/writable CTEs!).
         let ended_tx = queries.last().is_some_and(|q| q.sql == "COMMIT");
         if pg_err.is_none() && !ended_tx && results.len() == queries.len() {
-            let retry_indices = collect_text_fallback_retries(queries, &pending, &results);
+            let retry_indices = collect_text_fallback_queries(
+                queries
+                    .iter()
+                    .zip(results.iter())
+                    .enumerate()
+                    .map(|(i, (q, r))| (i, q, r)),
+                |q| q,
+                |r| r,
+                |i| pending[i].need_parse,
+            );
             if !retry_indices.is_empty() {
                 if let Some(counters) = &hooks.counters {
                     counters.record_flush(stmt_count, hits, stmt_count.saturating_sub(hits), false);
                 }
                 let retry_qs: Vec<CompiledQuery> =
                     retry_indices.iter().map(|(_, q)| q.clone()).collect();
-                let retried = Box::pin(self.exec_pipeline_once(&retry_qs, hooks, false)).await?;
-                for ((orig_idx, _), fixed) in retry_indices.into_iter().zip(retried) {
-                    results[orig_idx] = fixed;
+                let (retry_res, retry_pending, retry_stats) =
+                    Box::pin(self.exec_pipeline_raw(&retry_qs, hooks, false)).await?;
+                match retry_res {
+                    Ok(retried) => {
+                        for ((orig_idx, _), fixed) in retry_indices.into_iter().zip(retried) {
+                            results[orig_idx] = fixed;
+                        }
+                        return Ok((Ok(results), retry_pending, retry_stats));
+                    }
+                    Err(e) => return Ok((Err(e), retry_pending, retry_stats)),
                 }
-                return Ok(results);
             }
         }
-        hooks.emit_result(
-            FlushSummary {
-                stmt_count,
-                hits,
-                bytes_sent,
-                bytes_recv,
-                wall_us,
-                err: pg_err.as_ref(),
-            },
-            || {
-                pending
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| {
-                        let r = results.get(i);
-                        ExecutedStmt {
-                            sql: p.sql.clone(),
-                            op_tag: p.op_tag.clone(),
-                            shape_hash: p.shape_hash,
-                            prepared_hit: !p.need_parse,
-                            rows: r.map_or(0, |res| res.rows.len()),
-                            rows_affected: r.map_or(0, |res| res.rows_affected),
-                        }
-                    })
-                    .collect()
-            },
-        );
-        match pg_err {
+        let outcome = match pg_err {
             Some(err) => Err(err),
             None => Ok(results),
-        }
+        };
+        Ok((outcome, pending, stats))
     }
 
     /// Run `EXPLAIN (FORMAT JSON...)` inside a rolled-back transaction, optionally setting
