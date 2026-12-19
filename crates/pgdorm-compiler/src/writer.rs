@@ -1,8 +1,9 @@
 //! Core SQL writer with clause-per-line formatting, `$1..$N` bind numbering, and `ShapeHash`.
 
-use std::hash::Hasher;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
-use pgdorm_ir::{IrError, PgType, Value};
+use pgdorm_ir::{IrError, PgNumeric, PgRange, PgType, Value};
 use siphasher::sip::SipHasher24;
 
 use crate::ast::{Expr, GroupByItem, OrderBy, ReturningItem, UpdateValue};
@@ -80,6 +81,7 @@ pub(crate) struct SqlWriter {
     pub(crate) strict_ddl: bool,
     pub(crate) ddl_expr_root: bool,
     pub(crate) inline_error: Option<IrError>,
+    probe_bind_dedupe: Option<HashMap<ProbeBindKey, usize>>,
 }
 
 impl SqlWriter {
@@ -103,7 +105,15 @@ impl SqlWriter {
             strict_ddl: false,
             ddl_expr_root: false,
             inline_error: None,
+            probe_bind_dedupe: None,
         }
+    }
+
+    pub(crate) fn new_probe() -> Self {
+        let mut w = Self::new(None);
+        w.cacheable = false;
+        w.probe_bind_dedupe = Some(HashMap::new());
+        w
     }
 
     pub(crate) fn new_inline_literals() -> Self {
@@ -373,6 +383,21 @@ impl SqlWriter {
             }
             return;
         }
+        if let Some(dedupe) = self.probe_bind_dedupe.as_mut() {
+            if slot.is_none() && pg_type.pg_oid() != 0 {
+                let key = ProbeBindKey {
+                    value: value.clone(),
+                    pg_type: pg_type.clone(),
+                };
+                if let Some(&idx) = dedupe.get(&key) {
+                    self.sql.push('$');
+                    self.sql.push_str(self.itoa_buf.format(idx));
+                    return;
+                }
+                let idx = self.params.len() + 1;
+                dedupe.insert(key, idx);
+            }
+        }
         self.params.push(value);
         self.param_types.push(pg_type);
         self.param_slots.push(slot);
@@ -501,4 +526,371 @@ pub(crate) fn compute_shape_hash(sql: &str, param_types: &[PgType]) -> u64 {
         hash_pg_type(&mut hasher, ty);
     }
     hasher.finish()
+}
+
+/// Bind key used exclusively by SQL coverage probes to deduplicate identical `(Value, PgType)`
+/// pairs while preserving bit-level float equality and distinct PostgreSQL type slots.
+struct ProbeBindKey {
+    value: Value,
+    pg_type: PgType,
+}
+
+impl PartialEq for ProbeBindKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.pg_type == other.pg_type && eq_value(&self.value, &other.value)
+    }
+}
+
+impl Eq for ProbeBindKey {}
+
+impl Hash for ProbeBindKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.pg_type.hash(state);
+        hash_value(&self.value, state);
+    }
+}
+
+fn eq_opt_value(a: Option<&Value>, b: Option<&Value>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => eq_value(x, y),
+        _ => false,
+    }
+}
+
+fn eq_value_slice(a: &[Value], b: &[Value]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| eq_value(x, y))
+}
+
+fn eq_range(a: &PgRange, b: &PgRange) -> bool {
+    a.empty == b.empty
+        && a.lower_inc == b.lower_inc
+        && a.upper_inc == b.upper_inc
+        && eq_opt_value(a.lower.as_deref(), b.lower.as_deref())
+        && eq_opt_value(a.upper.as_deref(), b.upper.as_deref())
+}
+
+fn eq_value(a: &Value, b: &Value) -> bool {
+    match a {
+        Value::Null => matches!(b, Value::Null),
+        Value::Bool(x) => matches!(b, Value::Bool(y) if x == y),
+        Value::Int2(x) => matches!(b, Value::Int2(y) if x == y),
+        Value::Int4(x) => matches!(b, Value::Int4(y) if x == y),
+        Value::Int8(x) => matches!(b, Value::Int8(y) if x == y),
+        Value::Float4(x) => matches!(b, Value::Float4(y) if x.to_bits() == y.to_bits()),
+        Value::Float8(x) => matches!(b, Value::Float8(y) if x.to_bits() == y.to_bits()),
+        Value::Text(x) => matches!(b, Value::Text(y) if x == y),
+        Value::Bytea(x) => matches!(b, Value::Bytea(y) if x == y),
+        other => eq_value_ids_and_time(other, b),
+    }
+}
+
+fn eq_value_ids_and_time(a: &Value, b: &Value) -> bool {
+    match a {
+        Value::Uuid(x) => matches!(b, Value::Uuid(y) if x == y),
+        Value::Oid8(x) => matches!(b, Value::Oid8(y) if x == y),
+        Value::Xid8(x) => matches!(b, Value::Xid8(y) if x == y),
+        Value::PgLsn(x) => matches!(b, Value::PgLsn(y) if x == y),
+        Value::Tid(xb, xo) => matches!(b, Value::Tid(yb, yo) if xb == yb && xo == yo),
+        Value::DateDays(x) => matches!(b, Value::DateDays(y) if x == y),
+        Value::TimeMicros(x) => matches!(b, Value::TimeMicros(y) if x == y),
+        Value::TimestampMicros(x) => matches!(b, Value::TimestampMicros(y) if x == y),
+        Value::TimestamptzMicros(x) => matches!(b, Value::TimestamptzMicros(y) if x == y),
+        other => eq_value_structured(other, b),
+    }
+}
+
+fn eq_value_structured(a: &Value, b: &Value) -> bool {
+    match a {
+        Value::Interval {
+            micros,
+            days,
+            months,
+        } => {
+            matches!(b, Value::Interval { micros: m2, days: d2, months: mo2 } if micros == m2 && days == d2 && months == mo2)
+        }
+        Value::Numeric(x) => matches!(b, Value::Numeric(y) if x == y),
+        Value::Json(x) => matches!(b, Value::Json(y) if x == y),
+        Value::Jsonb(x) => matches!(b, Value::Jsonb(y) if x == y),
+        Value::Inet { family, bits, addr } => {
+            matches!(b, Value::Inet { family: f2, bits: b2, addr: a2 } if family == f2 && bits == b2 && addr == a2)
+        }
+        Value::Cidr { family, bits, addr } => {
+            matches!(b, Value::Cidr { family: f2, bits: b2, addr: a2 } if family == f2 && bits == b2 && addr == a2)
+        }
+        Value::Range(st, r) => matches!(b, Value::Range(st2, r2) if st == st2 && eq_range(r, r2)),
+        Value::Array(ty, xs) => {
+            matches!(b, Value::Array(ty2, ys) if ty == ty2 && eq_value_slice(xs, ys))
+        }
+        Value::Record(xs) => matches!(b, Value::Record(ys) if eq_value_slice(xs, ys)),
+        _ => false,
+    }
+}
+
+fn hash_numeric<H: Hasher>(n: &PgNumeric, state: &mut H) {
+    std::mem::discriminant(n).hash(state);
+    if let PgNumeric::Finite {
+        negative,
+        weight,
+        dscale,
+        digits,
+    } = n
+    {
+        negative.hash(state);
+        weight.hash(state);
+        dscale.hash(state);
+        digits.hash(state);
+    }
+}
+
+fn hash_range<H: Hasher>(r: &PgRange, state: &mut H) {
+    r.empty.hash(state);
+    r.lower_inc.hash(state);
+    r.upper_inc.hash(state);
+    r.lower.is_some().hash(state);
+    if let Some(v) = &r.lower {
+        hash_value(v, state);
+    }
+    r.upper.is_some().hash(state);
+    if let Some(v) = &r.upper {
+        hash_value(v, state);
+    }
+}
+
+fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
+    std::mem::discriminant(value).hash(state);
+    match value {
+        Value::Null => {}
+        Value::Bool(v) => v.hash(state),
+        Value::Int2(v) => v.hash(state),
+        Value::Int4(v) => v.hash(state),
+        Value::Int8(v) => v.hash(state),
+        Value::Float4(v) => v.to_bits().hash(state),
+        Value::Float8(v) => v.to_bits().hash(state),
+        Value::Text(v) | Value::Json(v) | Value::Jsonb(v) => v.hash(state),
+        Value::Bytea(v) => v.hash(state),
+        Value::Uuid(v) => v.hash(state),
+        Value::DateDays(v) => v.hash(state),
+        Value::TimeMicros(v) | Value::TimestampMicros(v) | Value::TimestamptzMicros(v) => {
+            v.hash(state);
+        }
+        Value::Interval {
+            micros,
+            days,
+            months,
+        } => {
+            micros.hash(state);
+            days.hash(state);
+            months.hash(state);
+        }
+        Value::Numeric(n) => hash_numeric(n, state),
+        Value::Inet { family, bits, addr } | Value::Cidr { family, bits, addr } => {
+            family.hash(state);
+            bits.hash(state);
+            addr.hash(state);
+        }
+        Value::Range(st, r) => {
+            st.hash(state);
+            hash_range(r, state);
+        }
+        Value::Array(ty, items) => {
+            ty.hash(state);
+            items.len().hash(state);
+            for item in items {
+                hash_value(item, state);
+            }
+        }
+        Value::Oid8(v) | Value::Xid8(v) | Value::PgLsn(v) => v.hash(state),
+        Value::Tid(b, o) => {
+            b.hash(state);
+            o.hash(state);
+        }
+        Value::Record(items) => {
+            items.len().hash(state);
+            for item in items {
+                hash_value(item, state);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pgdorm_ir::RangeSubType;
+
+    #[test]
+    fn probe_mode_deduplicates_identical_value_and_type_pairs() {
+        let mut w = SqlWriter::new_probe();
+        w.push_param(Value::Int4(42), PgType::Int4);
+        w.push_str(", ");
+        w.push_param(Value::Int4(42), PgType::Int4);
+        w.push_str(", ");
+        w.push_param(Value::Int4(7), PgType::Int4);
+        w.push_str(", ");
+        w.push_param(Value::Int4(42), PgType::Int4);
+        let q = w.finish();
+        assert_eq!(q.sql, "$1, $1, $2, $1");
+        assert_eq!(q.params, vec![Value::Int4(42), Value::Int4(7)]);
+        assert_eq!(q.param_types, vec![PgType::Int4, PgType::Int4]);
+        assert!(!q.is_safe_to_cache_prepared);
+    }
+
+    #[test]
+    fn production_mode_does_not_deduplicate_binds() {
+        let mut w = SqlWriter::new(None);
+        w.push_param(Value::Int4(42), PgType::Int4);
+        w.push_str(", ");
+        w.push_param(Value::Int4(42), PgType::Int4);
+        let q = w.finish();
+        assert_eq!(q.sql, "$1, $2");
+        assert_eq!(q.params.len(), 2);
+        assert!(q.is_safe_to_cache_prepared);
+    }
+
+    #[test]
+    fn probe_mode_isolates_distinct_types_and_zero_oid_and_slots() {
+        let mut w = SqlWriter::new_probe();
+        w.push_param(Value::Int4(1), PgType::Int4);
+        w.push_str(", ");
+        w.push_param(Value::Int8(1), PgType::Int8);
+        w.push_str(", ");
+        w.push_param(Value::Text("english".into()), PgType::Text);
+        w.push_str(", ");
+        w.push_param(Value::Text("english".into()), PgType::Regconfig);
+        w.push_str(", ");
+        w.push_param(Value::Text("x".into()), PgType::Unknown);
+        w.push_str(", ");
+        w.push_param(Value::Text("x".into()), PgType::Unknown);
+        w.push_str(", ");
+        w.push_param(
+            Value::Text("active".into()),
+            PgType::Custom("dorm.status".into()),
+        );
+        w.push_str(", ");
+        w.push_param(
+            Value::Text("active".into()),
+            PgType::Custom("dorm.status".into()),
+        );
+        w.push_str(", ");
+        w.push_param_slot("p".into(), PgType::Int4);
+        w.push_str(", ");
+        w.push_param_slot("p".into(), PgType::Int4);
+        let q = w.finish();
+        assert_eq!(q.sql, "$1, $2, $3, $4, $5, $6, $7, $8, $9, $10");
+        assert_eq!(q.params.len(), 10);
+    }
+
+    #[test]
+    fn probe_mode_float_bits_and_compound_values() {
+        let mut w = SqlWriter::new_probe();
+        w.push_param(Value::Float8(0.0), PgType::Float8);
+        w.push_str(", ");
+        w.push_param(Value::Float8(-0.0), PgType::Float8);
+        w.push_str(", ");
+        w.push_param(Value::Float8(0.0), PgType::Float8);
+        w.push_str(", ");
+        w.push_param(Value::Float4(f32::NAN), PgType::Float4);
+        w.push_str(", ");
+        w.push_param(Value::Float4(f32::NAN), PgType::Float4);
+        let rng = Value::Range(
+            RangeSubType::Int4,
+            PgRange {
+                empty: false,
+                lower: Some(Box::new(Value::Int4(1))),
+                upper: Some(Box::new(Value::Int4(10))),
+                lower_inc: true,
+                upper_inc: false,
+            },
+        );
+        w.push_str(", ");
+        w.push_param(rng.clone(), PgType::Range(RangeSubType::Int4));
+        w.push_str(", ");
+        w.push_param(rng, PgType::Range(RangeSubType::Int4));
+        let num = Value::Numeric(PgNumeric::Finite {
+            negative: false,
+            weight: 0,
+            dscale: 2,
+            digits: vec![1, 5000],
+        });
+        let num_ty = PgType::Numeric {
+            precision: Some(10),
+            scale: Some(2),
+        };
+        w.push_str(", ");
+        w.push_param(num.clone(), num_ty.clone());
+        w.push_str(", ");
+        w.push_param(num, num_ty);
+        let arr = Value::Array(PgType::Int4, vec![Value::Int4(1), Value::Int4(2)]);
+        w.push_str(", ");
+        w.push_param(arr.clone(), PgType::Array(Box::new(PgType::Int4)));
+        w.push_str(", ");
+        w.push_param(arr, PgType::Array(Box::new(PgType::Int4)));
+        w.push_str(", ");
+        let u = Default::default();
+        w.push_param(Value::Uuid(u), PgType::Uuid);
+        w.push_str(", ");
+        w.push_param(Value::Uuid(u), PgType::Uuid);
+        let q = w.finish();
+        assert_eq!(q.sql, "$1, $2, $1, $3, $3, $4, $4, $5, $5, $6, $6, $7, $7");
+        assert_eq!(q.params.len(), 7);
+    }
+
+    #[test]
+    fn probe_mode_dedupes_all_remaining_value_variants() {
+        let pairs: Vec<(Value, PgType)> = vec![
+            (Value::Null, PgType::Text),
+            (Value::Bool(true), PgType::Bool),
+            (Value::Int2(3), PgType::Int2),
+            (Value::Int8(9), PgType::Int8),
+            (Value::Bytea(vec![1, 2]), PgType::Bytea),
+            (Value::DateDays(10), PgType::Date),
+            (Value::TimeMicros(20), PgType::Time),
+            (Value::TimestampMicros(30), PgType::Timestamp),
+            (Value::TimestamptzMicros(40), PgType::Timestamptz),
+            (
+                Value::Interval {
+                    micros: 1,
+                    days: 2,
+                    months: 3,
+                },
+                PgType::Interval,
+            ),
+            (Value::Json("{}".into()), PgType::Json),
+            (Value::Jsonb("{}".into()), PgType::Jsonb),
+            (
+                Value::Inet {
+                    family: 2,
+                    bits: 32,
+                    addr: vec![127, 0, 0, 1],
+                },
+                PgType::Inet,
+            ),
+            (
+                Value::Cidr {
+                    family: 2,
+                    bits: 24,
+                    addr: vec![10, 0, 0, 0],
+                },
+                PgType::Cidr,
+            ),
+            (Value::Oid8(11), PgType::Oid8),
+            (Value::Xid8(12), PgType::Xid8),
+            (Value::PgLsn(13), PgType::PgLsn),
+            (Value::Tid(1, 2), PgType::Tid),
+            (
+                Value::Record(vec![Value::Int4(1), Value::Text("a".into())]),
+                PgType::Record,
+            ),
+        ];
+        let mut w = SqlWriter::new_probe();
+        for (v, ty) in &pairs {
+            w.push_param(v.clone(), ty.clone());
+            w.push_str(", ");
+            w.push_param(v.clone(), ty.clone());
+            w.push_str("; ");
+        }
+        let q = w.finish();
+        assert_eq!(q.params.len(), pairs.len());
+    }
 }

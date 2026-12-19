@@ -2105,8 +2105,7 @@ pub(crate) fn emit_probe_plan(
         return None;
     }
 
-    let mut w = SqlWriter::new(None);
-    w.mark_uncacheable();
+    let mut w = SqlWriter::new_probe();
 
     let single_flat = plan.user_ctes.is_empty()
         && plan.stages.len() == 1

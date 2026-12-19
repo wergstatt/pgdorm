@@ -41,7 +41,7 @@ _cov_p3 AS (
 _cov_p4 AS (
   SELECT ARRAY[
     count(*) FILTER (WHERE (resident_id > $2) IS TRUE) > 0,
-    count(*) FILTER (WHERE (resident_id > $3) IS FALSE) > 0
+    count(*) FILTER (WHERE (resident_id > $2) IS FALSE) > 0
   ] AS b
   FROM dorm.resident
 ),
@@ -55,7 +55,7 @@ _cov_p5 AS (
     count(*) FILTER (WHERE (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $4
+    WHERE room.capacity > $3
   ) AND EXISTS (
     SELECT 1
     FROM dorm.booking
@@ -64,7 +64,7 @@ _cov_p5 AS (
     count(*) FILTER (WHERE (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $5
+    WHERE room.capacity > $3
   ) AND EXISTS (
     SELECT 1
     FROM dorm.booking
@@ -73,22 +73,22 @@ _cov_p5 AS (
     count(*) FILTER (WHERE (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $6
+    WHERE room.capacity > $3
   )) IS TRUE) > 0,
     count(*) FILTER (WHERE (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $7
+    WHERE room.capacity > $3
   )) IS FALSE) > 0,
     count(*) FILTER (WHERE (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $8
+    WHERE room.capacity > $3
   )) IS NULL) > 0,
     count(*) FILTER (WHERE CASE WHEN (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $9
+    WHERE room.capacity > $3
   )) IS NOT FALSE THEN (EXISTS (
     SELECT 1
     FROM dorm.booking
@@ -97,7 +97,7 @@ _cov_p5 AS (
     count(*) FILTER (WHERE CASE WHEN (ub.room_id IN (
     SELECT room.room_id, room.name
     FROM dorm.room
-    WHERE room.capacity > $10
+    WHERE room.capacity > $3
   )) IS NOT FALSE THEN (EXISTS (
     SELECT 1
     FROM dorm.booking
@@ -110,17 +110,17 @@ _cov_p5 AS (
   FROM (SELECT true AS _cov_base, * FROM unknown_base) AS ub
   LEFT JOIN dorm.booking AS b ON ub.room_id = b.room_id AND b.notes IS NOT NULL
   RIGHT JOIN (SELECT true AS _cov_j1, * FROM cte_r) AS cte_r USING (room_id)
-  FULL JOIN (SELECT true AS _cov_j2, * FROM unnest($11) WITH ORDINALITY AS u(id, ord)) AS u ON ub.id = u.id
+  FULL JOIN (SELECT true AS _cov_j2, * FROM unnest($1) WITH ORDINALITY AS u(id, ord)) AS u ON ub.id = u.id
   LEFT JOIN LATERAL (SELECT true AS _cov_j3, * FROM (
     SELECT resident.resident_id, resident.name
     FROM dorm.resident
-    WHERE resident.resident_id > $12
+    WHERE resident.resident_id > $2
   ) AS _cov_lat) AS lat ON TRUE
   LEFT JOIN LATERAL (
     SELECT CASE WHEN ((ub.room_id IN (
       SELECT room.room_id, room.name
       FROM dorm.room
-      WHERE room.capacity > $13
+      WHERE room.capacity > $3
     )) IS NOT FALSE) THEN (
       SELECT ARRAY[
         count(*) FILTER (WHERE (booking.room_id = ub.room_id) IS TRUE) > 0,
@@ -133,8 +133,8 @@ _cov_p5 AS (
 ),
 _cov_p6 AS (
   SELECT ARRAY[
-    count(*) FILTER (WHERE (capacity > $14) IS TRUE) > 0,
-    count(*) FILTER (WHERE (capacity > $15) IS FALSE) > 0
+    count(*) FILTER (WHERE (capacity > $3) IS TRUE) > 0,
+    count(*) FILTER (WHERE (capacity > $3) IS FALSE) > 0
   ] AS b
   FROM dorm.room
 )

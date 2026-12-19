@@ -4,13 +4,13 @@ expression: q.sql
 ---
 SELECT ARRAY[
   count(*) FILTER (WHERE (capacity > $1 AND (notes = $2 OR notes IS NOT NULL)) IS TRUE) > 0,
-  count(*) FILTER (WHERE (capacity > $3 AND (notes = $4 OR notes IS NOT NULL)) IS NOT TRUE) > 0,
-  count(*) FILTER (WHERE (capacity > $5) IS TRUE) > 0,
-  count(*) FILTER (WHERE (capacity > $6) IS FALSE) > 0,
-  count(*) FILTER (WHERE CASE WHEN (capacity > $7) IS NOT FALSE THEN (notes = $8) IS TRUE ELSE false END) > 0,
-  count(*) FILTER (WHERE CASE WHEN (capacity > $9) IS NOT FALSE THEN (notes = $10) IS FALSE ELSE false END) > 0,
-  count(*) FILTER (WHERE CASE WHEN (capacity > $11) IS NOT FALSE THEN (notes = $12) IS NULL ELSE false END) > 0,
-  count(*) FILTER (WHERE CASE WHEN (capacity > $13) IS NOT FALSE THEN CASE WHEN (notes = $14) IS NOT TRUE THEN (notes IS NOT NULL) IS TRUE ELSE false END ELSE false END) > 0,
-  count(*) FILTER (WHERE CASE WHEN (capacity > $15) IS NOT FALSE THEN CASE WHEN (notes = $16) IS NOT TRUE THEN (notes IS NOT NULL) IS FALSE ELSE false END ELSE false END) > 0
+  count(*) FILTER (WHERE (capacity > $1 AND (notes = $2 OR notes IS NOT NULL)) IS NOT TRUE) > 0,
+  count(*) FILTER (WHERE (capacity > $1) IS TRUE) > 0,
+  count(*) FILTER (WHERE (capacity > $1) IS FALSE) > 0,
+  count(*) FILTER (WHERE CASE WHEN (capacity > $1) IS NOT FALSE THEN (notes = $2) IS TRUE ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (capacity > $1) IS NOT FALSE THEN (notes = $2) IS FALSE ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (capacity > $1) IS NOT FALSE THEN (notes = $2) IS NULL ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (capacity > $1) IS NOT FALSE THEN CASE WHEN (notes = $2) IS NOT TRUE THEN (notes IS NOT NULL) IS TRUE ELSE false END ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (capacity > $1) IS NOT FALSE THEN CASE WHEN (notes = $2) IS NOT TRUE THEN (notes IS NOT NULL) IS FALSE ELSE false END ELSE false END) > 0
 ]
 FROM dorm.room

@@ -6949,3 +6949,87 @@ fn include_limit_asof_inner_knn_where_and_strict_plain_distinct_offset_slots() {
     };
     assert!(compile_coverage_probe(&QueryAst::Merge(Box::new(merge_sel_cte)), &schema).is_ok());
 }
+
+#[test]
+fn probe_deduplicates_repeated_binds_and_isolates_distinct_types() {
+    let schema = dorm_schema();
+    let mut sel = base_select("room");
+    sel.filter = Some(Expr::Binary {
+        left: Box::new(Expr::Binary {
+            left: Box::new(col(None, "capacity")),
+            op: BinOp::Gt,
+            right: Box::new(Expr::Param {
+                value: Value::Int4(4),
+                pg_type: PgType::Int4,
+            }),
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::Binary {
+            left: Box::new(Expr::Binary {
+                left: Box::new(col(None, "notes")),
+                op: BinOp::Eq,
+                right: Box::new(Expr::Param {
+                    value: Value::Text("loft".into()),
+                    pg_type: PgType::Text,
+                }),
+            }),
+            op: BinOp::Or,
+            right: Box::new(Expr::IsNotNull(Box::new(col(None, "notes")))),
+        }),
+    });
+
+    let probe = compile_coverage_probe(&QueryAst::Select(Box::new(sel)), &schema).unwrap();
+    let pq = probe.probe_query.as_ref().unwrap();
+    let placeholder_refs = pq.sql.matches('$').count();
+    assert_eq!(placeholder_refs, 16);
+    assert_eq!(pq.params.len(), 2);
+    assert_eq!(pq.params, vec![Value::Int4(4), Value::Text("loft".into())]);
+    assert_eq!(pq.param_types, vec![PgType::Int4, PgType::Text]);
+
+    let mut typed_sel = base_select("room");
+    let cmp_param = |col_name: &str, value: Value, pg_type: PgType| Expr::Binary {
+        left: Box::new(col(None, col_name)),
+        op: BinOp::Eq,
+        right: Box::new(Expr::Param { value, pg_type }),
+    };
+    typed_sel.filter = Some(Expr::Binary {
+        left: Box::new(Expr::Binary {
+            left: Box::new(cmp_param("capacity", Value::Int4(1), PgType::Int4)),
+            op: BinOp::And,
+            right: Box::new(cmp_param("capacity", Value::Int8(1), PgType::Int8)),
+        }),
+        op: BinOp::And,
+        right: Box::new(Expr::Binary {
+            left: Box::new(cmp_param(
+                "notes",
+                Value::Text("english".into()),
+                PgType::Text,
+            )),
+            op: BinOp::And,
+            right: Box::new(cmp_param(
+                "notes",
+                Value::Text("english".into()),
+                PgType::Regconfig,
+            )),
+        }),
+    });
+    let typed_probe =
+        compile_coverage_probe(&QueryAst::Select(Box::new(typed_sel)), &schema).unwrap();
+    let tpq = typed_probe.probe_query.as_ref().unwrap();
+    assert_eq!(tpq.params.len(), 4);
+    assert_eq!(
+        tpq.param_types,
+        vec![PgType::Int4, PgType::Int8, PgType::Text, PgType::Regconfig]
+    );
+    assert!(tpq.sql.matches('$').count() > tpq.params.len());
+
+    let mut dup_sel = base_select("room");
+    dup_sel.filter = Some(Expr::Binary {
+        left: Box::new(cmp_param("capacity", Value::Int4(4), PgType::Int4)),
+        op: BinOp::And,
+        right: Box::new(cmp_param("capacity", Value::Int4(4), PgType::Int4)),
+    });
+    let prod_q = compile_select(&dup_sel);
+    assert_eq!(prod_q.params.len(), 2);
+    assert!(prod_q.sql.contains("$1") && prod_q.sql.contains("$2"));
+}

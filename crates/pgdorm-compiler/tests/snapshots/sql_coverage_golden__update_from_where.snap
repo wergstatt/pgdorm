@@ -8,6 +8,6 @@ SELECT ARRAY[
   count(*) FILTER (WHERE CASE WHEN (room.room_id = b.room_id) IS TRUE THEN (room.notes) IS NOT NULL ELSE false END) > 0,
   count(*) FILTER (WHERE CASE WHEN (room.room_id = b.room_id) IS TRUE THEN CASE WHEN (room.notes) IS NULL THEN ($1) IS NOT NULL ELSE false END ELSE false END) > 0,
   count(*) FILTER (WHERE CASE WHEN (room.room_id = b.room_id) IS TRUE THEN ((room.capacity) = ($2)) IS TRUE ELSE false END) > 0,
-  count(*) FILTER (WHERE CASE WHEN (room.room_id = b.room_id) IS TRUE THEN ((room.capacity) = ($3)) IS NOT TRUE ELSE false END) > 0
+  count(*) FILTER (WHERE CASE WHEN (room.room_id = b.room_id) IS TRUE THEN ((room.capacity) = ($2)) IS NOT TRUE ELSE false END) > 0
 ]
 FROM dorm.room, dorm.booking AS b
