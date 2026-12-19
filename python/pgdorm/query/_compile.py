@@ -1,22 +1,36 @@
-from collections.abc import Callable, Sequence
+"""Statement compilation coordinator, hydration targets, and wire result formats."""
+
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Literal, assert_never, overload
 
-from pgdorm._pgdorm import RustCompiledQuery, RustExpr
-from pgdorm.enums import GroupByKind, JoinKind, OnCommit, PoolMode, TableLockMode, _require_enum
+from pgdorm._pgdorm import RustCompiledQuery
+from pgdorm.enums import OnCommit, PoolMode, TableLockMode, _require_enum
 from pgdorm.model import (
     AnyTable,
     ColBase,
-    ExprBase,
     PgValue,
     QueryBuildError,
     StiVariantInfo,
     Table,
     func,
-    unwrap_table_alias,
 )
 from pgdorm.query._by_name import reject_str_exclude
+from pgdorm.query._compile_coverage import (
+    extract_coverage_cols,
+    extract_coverage_meta,
+    extract_not_null_cols,
+    extract_unprobeable_ack_reason,
+    table_not_null_cols,
+    table_range_cols,
+)
+from pgdorm.query._compile_ctes import (
+    collect_unbound_ctes,
+    compile_insert_source,
+    compile_set_op,
+    compile_with_query,
+)
 from pgdorm.query._compile_dml import (
     _compile_on_conflict,
     compile_delete,
@@ -30,46 +44,26 @@ from pgdorm.query._compile_select import (
     compile_select,
     resolve_schema,
 )
-from pgdorm.query._compile_specs import (
-    CteCompileSpec,
-    CteCycleSpec,
-    CteSearchSpec,
-)
 from pgdorm.query._compose import (
-    Cte,
     SetOp,
     SetOpBase,
     WithQuery,
-    WriteCte,
     WriteWithQuery,
-    set_op_has_row_lock,
 )
 from pgdorm.query._dml import (
     Delete,
     Insert,
     InsertMany,
     Merge,
-    MergeCteSource,
-    MergeSelectSource,
-    MergeUnnestSource,
     Truncate,
     Update,
     _build_insert_many,
 )
 from pgdorm.query._insert_select import (
     InsertFromSelect,
-    InsertSourceQuery,
     compile_insert_from_select,
 )
-from pgdorm.query._joins import (
-    AsofLateralSpec,
-    CteSource,
-    CteTarget,
-    FuncSource,
-    LateralSource,
-    NearestLateralSpec,
-    TableSource,
-)
+from pgdorm.query._joins import TableSource
 from pgdorm.query._select import (
     AllTableCols,
     Select,
@@ -90,214 +84,25 @@ from pgdorm.query._select_cols import (
     wrap_into_if_flat,
 )
 
+__all__ = [
+    "CompiledQuery",
+    "HydrationTarget",
+    "compile",
+    "compile_lock_table_batch",
+    "compile_stage_batch",
+    "compile_statement",
+    "extract_coverage_cols",
+    "extract_coverage_meta",
+    "extract_not_null_cols",
+    "extract_unprobeable_ack_reason",
+    "hydration_target",
+    "table_not_null_cols",
+    "table_range_cols",
+]
+
 _TEXT_RESULT_PG_TYPES: frozenset[str] = frozenset({"tsvector", "tsquery", "jsonpath", "regconfig"})
 
 _SENTINEL = object()
-
-
-def _visit_target(
-    target: object,
-    bound: frozenset[str],
-    seen: dict[str, Cte],
-    order: list[Cte],
-) -> None:
-    match target:
-        case WriteCte(name=name) if name not in bound:
-            raise QueryBuildError(
-                f"Writable CTE {name!r} is referenced without being attached; "
-                f"wrap the statement in pg.with_({name}, query=...)"
-            )
-        case Cte(name=name) if name not in bound:
-            existing = seen.get(name)
-            if existing is not None:
-                if existing is not target:
-                    raise QueryBuildError(f"Duplicate CTE name {name!r} referenced in query")
-                return
-            inner_bound = bound | {name}
-            _visit_node(target.base, inner_bound, seen, order)
-            if target.recursive_step is not None:
-                _visit_node(target.recursive_step[1], inner_bound, seen, order)
-            seen[name] = target
-            order.append(target)
-
-
-def _walk_expr_subqueries(expr: object, on_select: Callable[[Select[object]], None]) -> None:
-    for sub in getattr(expr, "_subqueries", ()):
-        on_select(sub)
-
-
-def _walk_select_subqueries(
-    node: Select[object],
-    on_select: Callable[[Select[object]], None],
-    on_proj: Callable[[object], None],
-) -> None:
-    for j in node._joins:
-        _walk_expr_subqueries(getattr(j.predicate, "expr", None), on_select)
-    for sj in node._semi_joins:
-        _walk_expr_subqueries(sj.predicate, on_select)
-    for inc in node._includes:
-        _walk_expr_subqueries(inc.where, on_select)
-    for expr in (node._filter, node._having):
-        _walk_expr_subqueries(expr, on_select)
-    if isinstance(node._projection, SelectedExprs):
-        for sub in node._projection.subqueries:
-            on_proj(sub)
-
-
-def _visit_select(
-    node: Select[object],
-    bound: frozenset[str],
-    seen: dict[str, Cte],
-    order: list[Cte],
-) -> None:
-    def on_sel(sub: Select[object]) -> None:
-        _visit_select(sub, bound, seen, order)
-
-    for src in (node._source, *(j.target for j in node._joins)):
-        match src:
-            case CteSource(target=tgt) if tgt is not None:
-                _visit_target(tgt, bound, seen, order)
-            case LateralSource(subquery=Select() as sub):
-                on_sel(sub)
-            case FuncSource(func_expr=fe):
-                _walk_expr_subqueries(fe, on_sel)
-    _walk_select_subqueries(node, on_sel, lambda sub: _visit_node(sub, bound, seen, order))
-
-
-def _visit_node(
-    node: object,
-    bound: frozenset[str],
-    seen: dict[str, Cte],
-    order: list[Cte],
-) -> None:
-    match node:
-        case Returning(_stmt=inner):
-            _visit_node(inner, bound, seen, order)
-        case Select():
-            _visit_select(node, bound, seen, order)
-        case SetOpBase(_left=left, _right=right):
-            _visit_node(left, bound, seen, order)
-            _visit_node(right, bound, seen, order)
-        case Update(_from_tables=srcs, _filter=flt) | Delete(_using_tables=srcs, _filter=flt):
-            for src in srcs:
-                _visit_target(src, bound, seen, order)
-            _walk_expr_subqueries(flt, lambda sub: _visit_select(sub, bound, seen, order))
-        case InsertFromSelect(_source=src):
-            _visit_node(src, bound, seen, order)
-        case Merge(_source=MergeSelectSource(stmt=sub)):
-            _visit_select(sub, bound, seen, order)
-        case Merge(_source=MergeCteSource(cte=cte_tgt)):
-            _visit_target(cte_tgt, bound, seen, order)
-        case _:
-            return
-
-
-def collect_unbound_ctes(node: object, *, bound: frozenset[str] = frozenset()) -> tuple[Cte, ...]:
-    """Collect referenced read `Cte`s in topological order; reject unbound `WriteCte`s."""
-    seen: dict[str, Cte] = {}
-    order: list[Cte] = []
-    _visit_node(node, bound, seen, order)
-    return tuple(order)
-
-
-def compile_set_op(stmt: SetOpBase, *, search_path: str | None) -> RustCompiledQuery:
-    if set_op_has_row_lock(stmt):
-        raise QueryBuildError(
-            f"Row-level locking (FOR UPDATE/SHARE) is not allowed with {stmt._op}."
-        )
-    return RustCompiledQuery.compile_set_op(
-        stmt._op,
-        compile_subquery(stmt._left, search_path=search_path),
-        compile_subquery(stmt._right, search_path=search_path),
-        order_by=stmt._order_by or None,
-        limit=stmt._limit,
-        tag=stmt._tag,
-    )
-
-
-def compile_subquery(
-    q: Select[object] | SetOpBase, *, search_path: str | None
-) -> RustCompiledQuery:
-    match q:
-        case Select():
-            return compile_select(q, search_path=search_path)
-        case SetOpBase():
-            return compile_set_op(q, search_path=search_path)
-        case _:
-            assert_never(q)
-
-
-def _compile_cte_spec(
-    c: Cte | WriteCte,
-    *,
-    search_path: str | None,
-    compile_body: Callable[[Executable[object] | SetOpBase], RustCompiledQuery],
-) -> CteCompileSpec:
-    if isinstance(c, WriteCte):
-        return CteCompileSpec(
-            name=c.name,
-            columns=list(c.columns),
-            materialized=c.materialized,
-            base=compile_body(c.base),
-        )
-    rs, srch, cyc = c.recursive_step, c.search, c.cycle
-    return CteCompileSpec(
-        name=c.name,
-        columns=list(c.columns),
-        recursive=c.recursive,
-        materialized=c.materialized,
-        base=compile_subquery(c.base, search_path=search_path),
-        recursive_step=(rs[0], compile_subquery(rs[1], search_path=search_path)) if rs else None,
-        search=CteSearchSpec(order=srch[0], by_columns=list(srch[1]), set_column=srch[2])
-        if srch
-        else None,
-        cycle=CteCycleSpec(columns=list(cyc[0]), set_column=cyc[1], using_column=cyc[2])
-        if cyc
-        else None,
-    )
-
-
-def _collect_extra_ctes(stmt: WithQuery[object] | WriteWithQuery[object]) -> tuple[Cte, ...]:
-    explicit = frozenset(c.name for c in stmt._ctes)
-    roots: list[object] = [stmt._main, *(c.base for c in stmt._ctes)]
-    roots.extend(c.recursive_step[1] for c in stmt._ctes if isinstance(c, Cte) and c.recursive_step)
-    seen: dict[str, Cte] = {}
-    for root in roots:
-        for h in collect_unbound_ctes(root, bound=explicit):
-            seen.setdefault(h.name, h)
-    return tuple(seen.values())
-
-
-def compile_with_query[RetT](
-    stmt: WithQuery[RetT] | WriteWithQuery[RetT],
-    *,
-    search_path: str | None,
-    compile_body: Callable[[Executable[object] | SetOpBase], RustCompiledQuery] | None = None,
-) -> RustCompiledQuery:
-    extra = _collect_extra_ctes(stmt)
-    body_fn = compile_body or (
-        lambda q: (
-            compile_subquery(q, search_path=search_path)
-            if isinstance(q, (Select, SetOpBase))
-            else (_ for _ in ()).throw(TypeError(f"Unsupported CTE body: {type(q).__name__}"))
-        )
-    )
-    cte_specs = [
-        _compile_cte_spec(c, search_path=search_path, compile_body=body_fn)
-        for c in (*extra, *stmt._ctes)
-    ]
-    return RustCompiledQuery.compile_with_ctes(cte_specs, body_fn(stmt._main), tag=stmt._tag)
-
-
-def compile_insert_source(
-    q: InsertSourceQuery, *, search_path: str | None, hoist: bool = True
-) -> RustCompiledQuery:
-    if isinstance(q, WithQuery):
-        return compile_with_query(q, search_path=search_path)
-    if hoist and (hoisted := collect_unbound_ctes(q)):
-        return compile_with_query(WithQuery(_ctes=hoisted, _main=q), search_path=search_path)
-    return compile_subquery(q, search_path=search_path)
-
 
 type HydrationTarget = type[object] | None
 
@@ -752,421 +557,3 @@ def compile_statement(
     if (formats := _result_formats_for_stmt(inner)) is not None:
         compiled = compiled.with_result_formats(formats)
     return compiled.with_statement_timeout(timeout_ms) if timeout_ms is not None else compiled
-
-
-_RANGE_PG_TYPES: frozenset[str] = frozenset(
-    {
-        "daterange",
-        "int4range",
-        "int8range",
-        "numrange",
-        "tsrange",
-        "tstzrange",
-        "datemultirange",
-        "int4multirange",
-        "int8multirange",
-        "nummultirange",
-        "tsmultirange",
-        "tstzmultirange",
-    }
-)
-
-
-class _SchemaColAcc:
-    __slots__ = ("not_null", "ranges", "tables")
-
-    def __init__(self) -> None:
-        self.not_null: dict[str, tuple[str, ...]] = {}
-        self.ranges: dict[str, tuple[str, ...]] = {}
-        self.tables: dict[str, type[Table]] = {}
-
-
-def table_not_null_cols(tbl: AnyTable) -> tuple[str, ...]:
-    """Return ordered NOT NULL column names for `tbl`, with primary key columns first."""
-    base, _ = unwrap_table_alias(tbl)
-    pks = [n for n in base.__pg_column_order__ if base.__pg_columns__[n].primary_key]
-    rest = [
-        n
-        for n in base.__pg_column_order__
-        if not base.__pg_columns__[n].primary_key and not base.__pg_columns__[n].nullable
-    ]
-    return (*pks, *rest)
-
-
-def table_range_cols(tbl: AnyTable) -> tuple[str, ...]:
-    """Return ordered PostgreSQL range/multirange column names for `tbl`."""
-    base, _ = unwrap_table_alias(tbl)
-    return tuple(
-        n
-        for n in base.__pg_column_order__
-        if base.__pg_columns__[n].pg_type.removeprefix("custom:") in _RANGE_PG_TYPES
-    )
-
-
-def _record_table_not_null(
-    out: _SchemaColAcc,
-    tbl: AnyTable,
-    *,
-    alias: str | None = None,
-) -> None:
-    base, tbl_alias = unwrap_table_alias(tbl)
-    cols = table_not_null_cols(base)
-    rcols = table_range_cols(base)
-    out.not_null.setdefault(base.__pg_table__, cols)
-    out.ranges.setdefault(base.__pg_table__, rcols)
-    if issubclass(base, Table):
-        out.tables.setdefault(base.__pg_table__, base)
-    if base.__pg_schema__ is not None:
-        qual = f"{base.__pg_schema__}.{base.__pg_table__}"
-        out.not_null.setdefault(qual, cols)
-        out.ranges.setdefault(qual, rcols)
-        if issubclass(base, Table):
-            out.tables.setdefault(qual, base)
-    eff_alias = alias or tbl_alias
-    if eff_alias is not None:
-        out.not_null.setdefault(eff_alias, cols)
-        out.ranges.setdefault(eff_alias, rcols)
-
-
-def _source_qualifier(src: object) -> str | None:
-    if isinstance(src, TableSource):
-        return src.alias or src.table.__pg_table__
-    if isinstance(src, CteSource):
-        return src.name
-    return None
-
-
-def _outer_join_nullable_quals(node: Select[object]) -> set[str]:
-    nullable: set[str] = set()
-    seen: list[str] = []
-    if (root_q := _source_qualifier(node._source)) is not None:
-        seen.append(root_q)
-    for j in node._joins:
-        if j.kind in (JoinKind.RIGHT, JoinKind.FULL):
-            nullable.update(seen)
-        q = _source_qualifier(j.target)
-        if q is not None:
-            if j.kind in (JoinKind.LEFT, JoinKind.FULL):
-                nullable.add(q)
-            seen.append(q)
-    return nullable
-
-
-def _lookup_qual_not_null(out: _SchemaColAcc, qual: str, cte_quals: set[str]) -> tuple[str, ...]:
-    if qual in cte_quals:
-        return out.not_null.get(f"cte:{qual}", ())
-    return out.not_null.get(qual, ())
-
-
-def _is_non_null_rust_lit(arg: RustExpr) -> bool:
-    if arg.referenced_columns() or arg.referenced_tables() or arg.referenced_functions():
-        return False
-    try:
-        sql = arg.to_ddl_sql()
-    except ValueError:
-        return False
-    return sql != "NULL" and not sql.startswith("CAST(NULL ")
-
-
-def _expr_item_is_not_null(
-    item: ColBase | ExprBase,
-    nullable_quals: set[str],
-    cte_quals: set[str],
-    out: _SchemaColAcc,
-) -> bool:
-    if isinstance(item, ColBase):
-        return item.qualifier not in nullable_quals and not item.nullable
-    if item._col_ref is not None:
-        qual, cname = item._col_ref
-        return (
-            qual is not None
-            and qual not in nullable_quals
-            and cname in _lookup_qual_not_null(out, qual, cte_quals)
-        )
-    if item._func is not None:
-        fn = item._func.name.rsplit(".", 1)[-1].lower()
-        if fn == "count":
-            return True
-        if fn == "coalesce":
-            return any(_is_non_null_rust_lit(arg) for arg in item._func.args)
-        return False
-    return not item._is_null_lit and _is_non_null_rust_lit(item._rust)
-
-
-def _all_table_projected_not_null(
-    src: object, nullable_quals: set[str], out: _SchemaColAcc
-) -> list[tuple[str | None, bool]]:
-    if isinstance(src, TableSource):
-        root_q = src.alias or src.table.__pg_table__
-        nn = set(table_not_null_cols(src.table)) if root_q not in nullable_quals else set()
-        cols: list[tuple[str | None, bool]] = [(n, n in nn) for n in src.table.__pg_column_order__]
-        if src.table.__pg_optimistic_lock__:
-            cols.append(("xmin", root_q not in nullable_quals))
-        return cols
-    if isinstance(src, CteSource) and src.target is not None:
-        nn = (
-            set(out.not_null.get(f"cte:{src.name}", ()))
-            if src.name not in nullable_quals
-            else set()
-        )
-        return [(n, n in nn) for n in getattr(src.target, "_projected_cols", ())]
-    return []
-
-
-def _selected_cols_not_null(
-    node: Select[object],
-    proj: SelectedCols,
-    nullable_quals: set[str],
-    cte_quals: set[str],
-    out: _SchemaColAcc,
-) -> list[tuple[str | None, bool]]:
-    root_q = _source_qualifier(node._source)
-    res: list[tuple[str | None, bool]] = []
-    for idx, (qual, cname) in enumerate(proj.cols):
-        desc = proj.col_descs[idx] if idx < len(proj.col_descs) else None
-        eff_q = desc.qualifier if desc is not None else (qual or root_q)
-        is_nn = (
-            eff_q is not None
-            and eff_q not in nullable_quals
-            and (
-                not desc.nullable
-                if desc is not None
-                else cname in _lookup_qual_not_null(out, eff_q, cte_quals)
-            )
-        )
-        res.append((cname, is_nn))
-    return res
-
-
-def _is_count_expr(item: ColBase | ExprBase) -> bool:
-    return (
-        isinstance(item, ExprBase)
-        and item._func is not None
-        and item._func.name.rsplit(".", 1)[-1].lower() == "count"
-    )
-
-
-def _select_projected_not_null(
-    node: Select[object], out: _SchemaColAcc
-) -> list[tuple[str | None, bool]]:
-    if any(g.kind is not GroupByKind.EXPR for g in node._group_by):
-        if isinstance(node._projection, SelectedExprs):
-            return [
-                (cname, _is_count_expr(it))
-                for (cname, _), it in zip(
-                    node._projection.meta, node._projection.raw_items, strict=True
-                )
-            ]
-        return []
-    nullable_quals = _outer_join_nullable_quals(node)
-    cte_quals = {
-        src.name
-        for src in (node._source, *(j.target for j in node._joins))
-        if isinstance(src, CteSource)
-    }
-    match node._projection:
-        case AllTableCols():
-            return _all_table_projected_not_null(node._source, nullable_quals, out)
-        case SelectedCols() as proj:
-            return _selected_cols_not_null(node, proj, nullable_quals, cte_quals, out)
-        case SelectedExprs(meta=meta, raw_items=raw_items):
-            return [
-                (cname, _expr_item_is_not_null(it, nullable_quals, cte_quals, out))
-                for (cname, _), it in zip(meta, raw_items, strict=True)
-            ]
-        case _:
-            assert_never(node._projection)
-
-
-def _query_projected_not_null(
-    node: Select[object] | SetOpBase, out: _SchemaColAcc
-) -> list[tuple[str | None, bool]]:
-    if isinstance(node, Select):
-        return _select_projected_not_null(node, out)
-    left = _query_projected_not_null(node._left, out)
-    right = _query_projected_not_null(node._right, out)
-    if len(left) != len(right):
-        return []
-    return [(lname, lnn and rnn) for (lname, lnn), (_, rnn) in zip(left, right, strict=True)]
-
-
-def _intersect_recursive_not_null(
-    cte_key: str,
-    names: tuple[str | None, ...],
-    nn_flags: list[bool],
-    step_query: Select[object],
-    out: _SchemaColAcc,
-) -> list[bool]:
-    while True:
-        out.not_null[cte_key] = tuple(
-            name for name, nn in zip(names, nn_flags, strict=False) if name is not None and nn
-        )
-        step_proj = _query_projected_not_null(step_query, out)
-        next_flags = (
-            [b and s for b, (_, s) in zip(nn_flags, step_proj, strict=True)]
-            if len(step_proj) == len(nn_flags)
-            else [False] * len(nn_flags)
-        )
-        if next_flags == nn_flags:
-            return nn_flags
-        nn_flags = next_flags
-
-
-def _record_cte_not_null(cte_obj: Cte, out: _SchemaColAcc) -> None:
-    base_proj = _query_projected_not_null(cte_obj.base, out)
-    if not base_proj:
-        return
-    names: tuple[str | None, ...] = cte_obj.columns or tuple(name for name, _ in base_proj)
-    nn_flags = [nn for _, nn in base_proj]
-    cte_key = f"cte:{cte_obj.name}"
-    if cte_obj.recursive_step is not None:
-        nn_flags = _intersect_recursive_not_null(
-            cte_key, names, nn_flags, cte_obj.recursive_step[1], out
-        )
-    final_cols = tuple(
-        name for name, nn in zip(names, nn_flags, strict=False) if name is not None and nn
-    )
-    if final_cols:
-        out.not_null[cte_key] = final_cols
-    else:
-        out.not_null.pop(cte_key, None)
-
-
-def _collect_cte_not_null(cte_obj: Cte | WriteCte, out: _SchemaColAcc, seen: set[int]) -> None:
-    if id(cte_obj) in seen:
-        return
-    seen.add(id(cte_obj))
-    _collect_stmt_not_null(cte_obj.base, out, seen)
-    if isinstance(cte_obj, Cte):
-        if cte_obj.recursive_step is not None:
-            _collect_stmt_not_null(cte_obj.recursive_step[1], out, seen)
-        _record_cte_not_null(cte_obj, out)
-
-
-def _collect_source_not_null(src: object, out: _SchemaColAcc, seen: set[int]) -> None:
-    match src:
-        case TableSource(table=tbl, alias=alias):
-            _record_table_not_null(out, tbl, alias=alias)
-        case CteSource(target=Cte() as cte_obj):
-            _collect_cte_not_null(cte_obj, out, seen)
-        case LateralSource(subquery=Select() as sub):
-            _collect_select_not_null(sub, out, seen)
-        case LateralSource(subquery=AsofLateralSpec(target=tgt) | NearestLateralSpec(target=tgt)):
-            _record_table_not_null(out, tgt.table, alias=tgt.alias)
-        case FuncSource(func_expr=fe):
-            _walk_expr_subqueries(fe, lambda sub: _collect_select_not_null(sub, out, seen))
-
-
-def _collect_select_not_null(node: Select[object], out: _SchemaColAcc, seen: set[int]) -> None:
-    _collect_source_not_null(node._source, out, seen)
-    for j in node._joins:
-        _collect_source_not_null(j.target, out, seen)
-    for sj in node._semi_joins:
-        _record_table_not_null(out, sj.target.table, alias=sj.target.alias)
-    for inc in node._includes:
-        _record_table_not_null(out, inc.child.table, alias=inc.child.alias)
-        if inc.through is not None:
-            _record_table_not_null(out, inc.through.table, alias=inc.through.alias)
-    _walk_select_subqueries(
-        node,
-        lambda sub: _collect_select_not_null(sub, out, seen),
-        lambda sub: _collect_stmt_not_null(sub, out, seen),
-    )
-
-
-def _collect_dml_sources_not_null(
-    srcs: Sequence[AnyTable | CteTarget], out: _SchemaColAcc, seen: set[int]
-) -> None:
-    for src in srcs:
-        if isinstance(src, Cte):
-            _collect_cte_not_null(src, out, seen)
-        elif hasattr(src, "__pg_table__"):
-            # typing-boundary: __pg_table__ sentinel narrows Table or TableAlias to AnyTable
-            _record_table_not_null(out, src)  # ty: ignore[invalid-argument-type]
-
-
-def _collect_merge_not_null(node: Merge[Table, Table], out: _SchemaColAcc, seen: set[int]) -> None:
-    _record_table_not_null(out, node._table)
-    src = node._source
-    if isinstance(src, MergeUnnestSource):
-        _record_table_not_null(out, src.table)
-    elif isinstance(src, MergeSelectSource):
-        _collect_select_not_null(src.stmt, out, seen)
-    elif isinstance(src, MergeCteSource):
-        if isinstance(src.cte, (Cte, WriteCte)):
-            _collect_cte_not_null(src.cte, out, seen)
-    elif src is not None:
-        _record_table_not_null(out, src)
-
-
-def _collect_stmt_not_null(node: object, out: _SchemaColAcc, seen: set[int]) -> None:
-    match node:
-        case Returning(_stmt=inner):
-            _collect_stmt_not_null(inner, out, seen)
-        case Select():
-            _collect_select_not_null(node, out, seen)
-        case SetOpBase(_left=left, _right=right):
-            _collect_stmt_not_null(left, out, seen)
-            _collect_stmt_not_null(right, out, seen)
-        case WithQuery(_ctes=ctes, _main=main) | WriteWithQuery(_ctes=ctes, _main=main):
-            for c in ctes:
-                _collect_cte_not_null(c, out, seen)
-            _collect_stmt_not_null(main, out, seen)
-        case Insert(_table=tbl) | InsertMany(_table=tbl):
-            _record_table_not_null(out, tbl)
-        case InsertFromSelect(_table=tbl, _source=src):
-            _record_table_not_null(out, tbl)
-            _collect_stmt_not_null(src, out, seen)
-        case (
-            Update(_table=tbl, _from_tables=srcs, _filter=flt)
-            | Delete(_table=tbl, _using_tables=srcs, _filter=flt)
-        ):
-            _record_table_not_null(out, tbl)
-            _collect_dml_sources_not_null(srcs, out, seen)
-            _walk_expr_subqueries(flt, lambda sub: _collect_select_not_null(sub, out, seen))
-        case Merge():
-            _collect_merge_not_null(node, out, seen)
-        case _:
-            return
-
-
-def extract_coverage_meta(
-    stmt: Executable[object],
-) -> tuple[
-    tuple[tuple[str, tuple[str, ...]], ...],
-    tuple[tuple[str, tuple[str, ...]], ...],
-    dict[str, type[Table]],
-]:
-    """Lazily collect `(not_null_cols, range_cols, tables_by_key)` for SQL coverage."""
-    inner: object = getattr(stmt, "_cov_stmt", stmt)
-    acc = _SchemaColAcc()
-    _collect_stmt_not_null(inner, acc, set())
-    return tuple(acc.not_null.items()), tuple(acc.ranges.items()), acc.tables
-
-
-def extract_coverage_cols(
-    stmt: Executable[object],
-) -> tuple[
-    tuple[tuple[str, tuple[str, ...]], ...],
-    tuple[tuple[str, tuple[str, ...]], ...],
-]:
-    """Lazily collect `(not_null_cols, range_cols)` table mappings for SQL coverage."""
-    not_null, ranges, _ = extract_coverage_meta(stmt)
-    return not_null, ranges
-
-
-def extract_not_null_cols(stmt: Executable[object]) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    """Lazily collect `(table_or_alias, not_null_cols)` pairs with PK columns first."""
-    not_null, _ = extract_coverage_cols(stmt)
-    return not_null
-
-
-def extract_unprobeable_ack_reason(stmt: Executable[object] | None) -> str | None:
-    """Return the trimmed `.allow_unprobeable(reason=...)` annotation on `stmt`, if any."""
-    if stmt is None:
-        return None
-    inner: object = getattr(stmt, "_cov_stmt", stmt)
-    if isinstance(inner, Returning):
-        inner = inner._stmt
-    reason: str | None = getattr(inner, "_allow_unprobeable_reason", None)
-    return reason
