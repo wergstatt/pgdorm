@@ -85,3 +85,10 @@ def test_compute_impact_by_symbol_name(tmp_path: Path) -> None:
     assert report.py_unit_tests == ("tests/unit/query/test_query_compile.py",)
     assert report.py_integration_tests == ("tests/integration/crud/test_crud_verbs.py",)
     assert report.needs_maturin is False
+
+
+def test_compute_impact_pyi_includes_typing_invariants(tmp_path: Path) -> None:
+    db_path = _make_db(tmp_path)
+    report = compute_impact(db_path, files=["python/pgdorm/_pgdorm.pyi"])
+
+    assert "tests/architecture/test_typing_invariants.py" in report.py_unit_tests

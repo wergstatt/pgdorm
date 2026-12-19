@@ -1,6 +1,6 @@
 # AGENTS.md — `pgdorm` Engineering Principles & Navigation
 
-`pgdorm` pairs a typed Python 3.15+ ORM surface with a compiled Rust core (`pgdorm-ir`, `pgdorm-erd`, `pgdorm-compiler`, `pgdorm-wire`, `pgdorm-py`, `pgdorm-wirecov`) targeting PostgreSQL 18+.
+`pgdorm` pairs a typed Python 3.15+ ORM surface with a compiled Rust core (`pgdorm-ir`, `pgdorm-erd`, `pgdorm-compiler`, `pgdorm-wire`, `pgdorm-py`) targeting PostgreSQL 18+.
 
 ```
 Python user code (model/, query/, runtime/)
@@ -12,7 +12,7 @@ Python user code (model/, query/, runtime/)
 
 | Area | Scoped Guide | What lives there |
 | :--- | :--- | :--- |
-| `crates/` | [crates/AGENTS.md](crates/AGENTS.md) | Rust core (`ir`, `erd`, `compiler`, `wire`, `py`, `wirecov`), clippy denies, FFI parity, PG wire invariants |
+| `crates/` | [crates/AGENTS.md](crates/AGENTS.md) | Rust core (`ir`, `erd`, `compiler`, `wire`, `py`), clippy denies, FFI parity, PG wire invariants |
 | `python/pgdorm/` | [python/pgdorm/AGENTS.md](python/pgdorm/AGENTS.md) | Layered facades (`_pgdorm` <- `model/` <- `query/` <- `runtime/` <- `migrate/` <- `typing` <- `pgdorm` <- `testing`), Python 3.15+ typing & ergonomics |
 | `tests/` | [tests/AGENTS.md](tests/AGENTS.md) | 4-tier 0-mock test pyramid (`unit/`, `integration/`, `docs/`, `typing/`, `architecture/`), Dormitory-first, 100% coverage gates |
 | `docs/` & `examples/` | [examples/AGENTS.md](examples/AGENTS.md) | Executable *Elephant Dormitory* tutorials, cookbook recipes, MkDocs site, marketing positioning |
@@ -35,10 +35,9 @@ Python user code (model/, query/, runtime/)
 Prefer **CodeGraph** over blind grep/glob loops to preserve context and find exact call paths:
 
 - **MCP tools** (in main workspace) or **CLI** (`~/.local/bin/codegraph`, works in every workspace):
-  - `codegraph explore "<area>"` — relevant symbols + source + call paths in one shot.
-  - `codegraph node <symbol>` / `codegraph callers <symbol>` / `codegraph impact <symbol>` — exact blast radius.
-  - `codegraph query <name>` — FTS5 search across both Python and Rust.
-- **PyO3 FFI Boundary Rule:** Static Tree-sitter edges stop at `python/pgdorm/_pgdorm.pyi` <-> `crates/pgdorm-py/src/`. Whenever editing or tracing across the extension boundary, run `codegraph query <symbol>` on the shared symbol name OR run `tools/impact.py` (which bridges `_pgdorm.pyi` <-> `crates/pgdorm-py/src/` automatically).
+  - Prefer exact symbol/stem queries: `codegraph query <name>` (FTS5 across Python + Rust), `codegraph node <symbol>`, `codegraph callers <symbol>`, `codegraph impact <symbol>` (avoid broad natural-language `explore` queries, which return noisy multi-file dumps).
+  - Note: CodeGraph indexes functions, methods, classes, structs, enums, and variables — **not** Rust struct fields; `rg` a struct field to get its accessor method, then pass the method to `codegraph callers`.
+- **PyO3 FFI Boundary Rule:** Static Tree-sitter edges stop at `python/pgdorm/_pgdorm.pyi` <-> `crates/pgdorm-py/src/`. Whenever editing or tracing across the extension boundary, run `codegraph query <stem>` (e.g. `Returning` to catch both `ReturningRef` and `ReturningItem`) OR run `tools/impact.py` (which bridges `_pgdorm.pyi` <-> `crates/pgdorm-py/src/` automatically).
 - **Fast Inner Loop (seconds, 0 Docker):**
   - Inspect impacted crates, FFI hops, and exact tests:
     `uv run --no-sync python tools/impact.py` (or `--files ...` / `--symbol ...`)

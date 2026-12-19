@@ -172,49 +172,60 @@ def _fetch_seed_nodes(
     return list(seeds.values())
 
 
+def _bridge_direction(
+    con: sqlite3.Connection,
+    sql: str,
+    path_arg: str,
+    names: dict[str, str],
+    visited: dict[str, tuple[str, str]],
+    *,
+    from_fixed: str | None,
+) -> tuple[list[tuple[str, str, str]], list[FfiHop]]:
+    if not names:
+        return [], []
+    new_nodes: list[tuple[str, str, str]] = []
+    hops: list[FfiHop] = []
+    for nid, name, fpath in con.execute(sql, (path_arg, json.dumps(list(names)))):
+        if nid in visited:
+            continue
+        new_nodes.append((nid, name, fpath))
+        origin = from_fixed if from_fixed is not None else names[name]
+        hops.append(FfiHop(symbol=name, from_path=origin, to_path=fpath))
+    return new_nodes, hops
+
+
 def _expand_ffi_bridge(
     con: sqlite3.Connection,
     visited: dict[str, tuple[str, str]],
 ) -> tuple[list[tuple[str, str, str]], list[FfiHop]]:
     """Cross between `python/pgdorm/_pgdorm.pyi` and `crates/pgdorm-py/src/` by symbol name."""
-    pyi_names: dict[str, str] = {}
-    pyo3_names: dict[str, str] = {}
-    for name, fpath in visited.values():
-        if len(name) < MIN_FFI_NAME_LEN or name.startswith("__"):
-            continue
-        if fpath == PYI_PATH:
-            pyi_names[name] = fpath
-        elif fpath.startswith(PYO3_PREFIX):
-            pyo3_names[name] = fpath
-
-    new_nodes: list[tuple[str, str, str]] = []
-    hops: list[FfiHop] = []
-
-    if pyi_names:
-        sql = (
-            "SELECT id, name, file_path FROM nodes "
-            "WHERE file_path LIKE ? "
-            "AND name IN (SELECT value FROM json_each(?)) "
-            "AND kind != 'import'"
-        )
-        for nid, name, fpath in con.execute(sql, (f"{PYO3_PREFIX}%", json.dumps(list(pyi_names)))):
-            if nid not in visited:
-                new_nodes.append((nid, name, fpath))
-                hops.append(FfiHop(symbol=name, from_path=PYI_PATH, to_path=fpath))
-
-    if pyo3_names:
-        sql = (
-            "SELECT id, name, file_path FROM nodes "
-            "WHERE file_path = ? "
-            "AND name IN (SELECT value FROM json_each(?)) "
-            "AND kind != 'import'"
-        )
-        for nid, name, fpath in con.execute(sql, (PYI_PATH, json.dumps(list(pyo3_names)))):
-            if nid not in visited:
-                new_nodes.append((nid, name, fpath))
-                hops.append(FfiHop(symbol=name, from_path=pyo3_names[name], to_path=fpath))
-
-    return new_nodes, hops
+    pyi_names = {
+        name: fpath
+        for name, fpath in visited.values()
+        if fpath == PYI_PATH and len(name) >= MIN_FFI_NAME_LEN and not name.startswith("__")
+    }
+    pyo3_names = {
+        name: fpath
+        for name, fpath in visited.values()
+        if fpath.startswith(PYO3_PREFIX)
+        and len(name) >= MIN_FFI_NAME_LEN
+        and not name.startswith("__")
+    }
+    pyi_to_rs = (
+        "SELECT id, name, file_path FROM nodes "
+        "WHERE file_path LIKE ? AND name IN (SELECT value FROM json_each(?)) AND kind != 'import'"
+    )
+    rs_to_pyi = (
+        "SELECT id, name, file_path FROM nodes "
+        "WHERE file_path = ? AND name IN (SELECT value FROM json_each(?)) AND kind != 'import'"
+    )
+    nodes_a, hops_a = _bridge_direction(
+        con, pyi_to_rs, f"{PYO3_PREFIX}%", pyi_names, visited, from_fixed=PYI_PATH
+    )
+    nodes_b, hops_b = _bridge_direction(
+        con, rs_to_pyi, PYI_PATH, pyo3_names, visited, from_fixed=None
+    )
+    return nodes_a + nodes_b, hops_a + hops_b
 
 
 def _reverse_bfs(
@@ -324,6 +335,8 @@ def compute_impact(
         impacted_paths: set[str] = set(norm_files)
         impacted_paths.update(fpath for _name, fpath in visited.values())
         rust_crates, rust_targets, py_unit, py_integ, py_docs = _classify_paths(impacted_paths, con)
+        if PYI_PATH in norm_files:
+            py_unit.add("tests/architecture/test_typing_invariants.py")
     finally:
         con.close()
 
@@ -364,6 +377,7 @@ def _build_commands(
     report: ImpactReport,
     *,
     include_integration: bool,
+    allow_maturin: bool = True,
 ) -> list[tuple[str, list[str], bool]]:
     """Return `(label, argv, needs_rust_path)` commands for the fast inner loop."""
     cmds: list[tuple[str, list[str], bool]] = [
@@ -371,7 +385,7 @@ def _build_commands(
         for crate in report.rust_crates
         if crate != "pgdorm-py"
     ]
-    if report.needs_maturin:
+    if report.needs_maturin and allow_maturin:
         cmds.append(("maturin develop", ["uv", "run", "--no-sync", "maturin", "develop"], True))
     if report.py_unit_tests:
         cmds.append(
@@ -407,34 +421,43 @@ def _build_commands(
     return cmds
 
 
-def _print_report(report: ImpactReport, *, include_integration: bool) -> None:
+def _print_list_section(title: str, items: Sequence[str]) -> None:
+    if not items:
+        return
+    print(f"\n{title} ({len(items)}):")
+    for item in items:
+        print(f"  {item}")
+
+
+def _print_report(
+    report: ImpactReport,
+    *,
+    include_integration: bool,
+    allow_maturin: bool = True,
+) -> None:
     changed_str = ", ".join(report.changed_files) or "(none)"
     print(f"Changed files ({len(report.changed_files)}): {changed_str}")
-    if report.ffi_hops:
-        print(f"\nPyO3 FFI boundary hops ({len(report.ffi_hops)}):")
-        for hop in report.ffi_hops:
-            print(f"  {hop.symbol}: {hop.from_path} -> {hop.to_path}")
+    _print_list_section(
+        "PyO3 FFI boundary hops",
+        [f"{h.symbol}: {h.from_path} -> {h.to_path}" for h in report.ffi_hops],
+    )
     if report.rust_crates:
-        crates_str = ", ".join(report.rust_crates)
-        print(f"\nImpacted Rust crates ({len(report.rust_crates)}): {crates_str}")
-    if report.py_unit_tests:
-        print(f"\nImpacted Python unit/arch/typing tests ({len(report.py_unit_tests)}):")
-        for path in report.py_unit_tests:
-            print(f"  {path}")
-    if report.py_integration_tests:
-        print(f"\nImpacted Python integration tests ({len(report.py_integration_tests)}):")
-        for path in report.py_integration_tests:
-            print(f"  {path}")
-    if report.py_docs_tests:
-        print(f"\nImpacted docs tests ({len(report.py_docs_tests)}):")
-        for path in report.py_docs_tests:
-            print(f"  {path}")
-    cmds = _build_commands(report, include_integration=include_integration)
-    if cmds:
-        print("\nSuggested fast inner-loop commands:")
-        for _label, argv, needs_rust in cmds:
-            prefix = f'PATH="{RUSTUP_BIN}:$PATH" ' if needs_rust else ""
-            print(f"  {prefix}{' '.join(argv)}")
+        print(
+            f"\nImpacted Rust crates ({len(report.rust_crates)}): {', '.join(report.rust_crates)}"
+        )
+    _print_list_section("Impacted Python unit/arch/typing tests", report.py_unit_tests)
+    _print_list_section("Impacted Python integration tests", report.py_integration_tests)
+    _print_list_section("Impacted docs tests", report.py_docs_tests)
+    cmds = _build_commands(
+        report,
+        include_integration=include_integration,
+        allow_maturin=allow_maturin,
+    )
+    formatted_cmds = [
+        f"{f'PATH="{RUSTUP_BIN}:$PATH" ' if needs_rust else ''}{' '.join(argv)}"
+        for _label, argv, needs_rust in cmds
+    ]
+    _print_list_section("Suggested fast inner-loop commands", formatted_cmds)
 
 
 def _run_commands(root: Path, cmds: Sequence[tuple[str, list[str], bool]]) -> int:
@@ -466,12 +489,14 @@ def main(
         Parameter(consume_multiple=True, help="Symbol names to analyze."),
     ] = None,
     root: Annotated[Path, Parameter(help="Workspace root directory.")] = REPO_ROOT,
-    depth: Annotated[int, Parameter(help="Max reverse symbol-graph hop depth.")] = MAX_TEST_HOPS,
     sync: Annotated[bool, Parameter(help="Sync CodeGraph index before querying.")] = True,
     run: Annotated[bool, Parameter(help="Execute fast inner-loop test & lint commands.")] = False,
     integration: Annotated[
         bool, Parameter(help="Include live-PG integration tests when using --run.")
     ] = False,
+    maturin: Annotated[
+        bool, Parameter(help="Allow running maturin develop in the main workspace.")
+    ] = True,
     as_json: Annotated[bool, Parameter(name="--json", help="Emit machine-readable JSON.")] = False,
 ) -> int:
     resolved_root = root.resolve()
@@ -483,17 +508,22 @@ def main(
         return 2
 
     target_files = list(files) if files else ([] if symbol else detect_changed_files(resolved_root))
-    report = compute_impact(db_path, files=target_files, symbols=symbol or (), max_depth=depth)
+    report = compute_impact(db_path, files=target_files, symbols=symbol or ())
+    allow_maturin = maturin and resolved_root == REPO_ROOT
 
     if as_json:
         print(json.dumps(report.to_dict(), indent=2))
     else:
-        _print_report(report, include_integration=integration)
+        _print_report(report, include_integration=integration, allow_maturin=allow_maturin)
 
     if run:
         return _run_commands(
             resolved_root,
-            _build_commands(report, include_integration=integration),
+            _build_commands(
+                report,
+                include_integration=integration,
+                allow_maturin=allow_maturin,
+            ),
         )
     return 0
 

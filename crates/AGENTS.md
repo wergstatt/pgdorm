@@ -6,7 +6,6 @@ This guide applies to all workspace crates under `crates/`:
 - `pgdorm-compiler` — `SqlWriter`, AST, DDL/DML/SELECT emitters, `ShapeHash`, SQL branch coverage probes
 - `pgdorm-wire` — Tokio PG v3 binary wire protocol, pipelining, pool, streaming Arrow `COPY`, `WireError`
 - `pgdorm-py` — PyO3 (`abi3t-py315`) FFI specs & slot/JSON/Arrow hydration (`hydrate.rs`)
-- `pgdorm-wirecov` — PG wire SQL parser & coverage proxy
 
 ## Fast Inner Loop
 
@@ -26,7 +25,7 @@ PATH="/opt/homebrew/opt/rustup/bin:$PATH" uv run --no-sync maturin develop
 
 ## Clippy, Error & Formatting Discipline
 
-- Workspace denies: `unused_crate_dependencies`, `std::sync::Mutex` (use `parking_lot::Mutex`), `format_push_string`, `unwrap_used`, `too_many_arguments`, `cognitive_complexity`, and `too_many_lines` (> 100 lines; test targets exempt).
+- Workspace denies: `unused_crate_dependencies`, `std::sync::Mutex` (use `parking_lot::Mutex`), `format_push_string`, `unwrap_used`, `too_many_arguments`, `cognitive_complexity`, and `too_many_lines` (> 100 lines, enforced under `--all-targets` including integration tests).
 - Centralize SQL identifier quoting and 63-byte clamping in `pgdorm_ir::{quote_ident, push_quoted_ident, clamp_pg_ident}` using `SqlWriter` + `itoa`.
 - Return typed `thiserror::Error` enums (`IrError`, `WireError`) at crate boundaries.
 - **Canonical SQL formatting:** Clause-per-line uppercase keywords/types, lowercase function calls (`count(*)`, `coalesce(...)`, `cast(x AS INTEGER)`), 2-space indent for >3-column projections / multi-field `SET` / `MERGE` arms, and optional trailing `\n/* op:<area>.<op> */` when `.tag(...)` is set.
