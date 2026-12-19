@@ -50,36 +50,46 @@ async def test_run_python_non_atomic_lease_renewal_and_backfill_batches_resumabi
     # Validation guards on backfill_batches
     with pytest.raises(ValueError, match="batch_size must be >= 1"):
         await pgm.backfill_batches(
-            pg_db, Region, where=Region.name == "PENDING", set={Region.name: "DONE"}, batch_size=0
+            pg_db,
+            Region,
+            where=Region.name == "PENDING",
+            values={Region.name: "DONE"},
+            batch_size=0,
         )
     with pytest.raises(ValueError, match="max_batches must be >= 1"):
         await pgm.backfill_batches(
-            pg_db, Region, where=Region.name == "PENDING", set={Region.name: "DONE"}, max_batches=0
+            pg_db,
+            Region,
+            where=Region.name == "PENDING",
+            values={Region.name: "DONE"},
+            max_batches=0,
         )
     with pytest.raises(pgm.MigrationError, match="non-empty"):
-        await pgm.backfill_batches(pg_db, Region, where=Region.name == "PENDING", set={})
+        await pgm.backfill_batches(pg_db, Region, where=Region.name == "PENDING", values={})
     with pytest.raises(pgm.MigrationError, match="Unknown column"):
         await pgm.backfill_batches(
-            pg_db, Region, where=Region.name == "PENDING", set={"no_such_col": "x"}
+            pg_db, Region, where=Region.name == "PENDING", values={"no_such_col": "x"}
         )
     with pytest.raises(pgm.MigrationError, match="single-column primary key"):
         await pgm.backfill_batches(
             pg_db,
             SecurityAlert,
             where=SecurityAlert.message == "x",
-            set={SecurityAlert.message: "y"},
+            values={SecurityAlert.message: "y"},
         )
 
     # Deterministic partial backfill via max_batches=1, then resume via RunPython(atomic=False)
-    partial = await pgm.backfill_batches(
-        pg_db,
-        Region,
-        where=Region.name == "PENDING",
-        set={Region.name: "BACKFILLED"},
-        batch_size=2,
-        max_batches=1,
-    )
+    async with pg_db.trace() as tr_partial:
+        partial = await pgm.backfill_batches(
+            pg_db,
+            Region,
+            where=Region.name == "PENDING",
+            values={Region.name: "BACKFILLED"},
+            batch_size=2,
+            max_batches=1,
+        )
     assert partial == 2
+    assert tr_partial.rtts == 1
 
     observed_leases: list[datetime] = []
 
@@ -93,14 +103,17 @@ async def test_run_python_non_atomic_lease_renewal_and_backfill_batches_resumabi
         assert isinstance(before_row[0], datetime)
         observed_leases.append(before_row[0])
         await asyncio.sleep(0.02)
-        updated = await pgm.backfill_batches(
-            pool,
-            Region,
-            where=Region.name == "PENDING",
-            set={"name": "BACKFILLED"},
-            batch_size=2,
-        )
+        async with pool.trace() as tr_leased:
+            updated = await pgm.backfill_batches(
+                pool,
+                Region,
+                where=Region.name == "PENDING",
+                values={"name": "BACKFILLED"},
+                batch_size=2,
+            )
         assert updated == 5
+        # 3 non-empty batches (2+2+1) + 1 terminal empty batch = 4 RTTs (lease renewal fused!)
+        assert tr_leased.rtts == 4
         after_row = await pool.one(
             pg.select(pgm.MigrationRecord)
             .columns(pgm.MigrationRecord.lease_expires_at)
@@ -121,11 +134,17 @@ async def test_run_python_non_atomic_lease_renewal_and_backfill_batches_resumabi
     assert len(observed_leases) == 2
     assert observed_leases[1] > observed_leases[0]
 
-    # Idempotent re-run updates 0 rows
-    again = await pgm.backfill_batches(
-        pg_db, Region, where=Region.name == "PENDING", set={Region.name: "BACKFILLED"}, batch_size=2
-    )
+    # Idempotent re-run updates 0 rows in 1 RTT
+    async with pg_db.trace() as tr_empty:
+        again = await pgm.backfill_batches(
+            pg_db,
+            Region,
+            where=Region.name == "PENDING",
+            values={Region.name: "BACKFILLED"},
+            batch_size=2,
+        )
     assert again == 0
+    assert tr_empty.rtts == 1
     remaining = await pg_db.all(pg.select(Region).where(Region.name != "BACKFILLED"))
     assert remaining == []
 
@@ -157,7 +176,7 @@ async def test_backfill_batches_retries_55p03_without_skipping_rows(pg_db: TestD
         pg_db,
         Region,
         where=Region.name == "TODO",
-        set={Region.name: "LOCK_SAFE"},
+        values={Region.name: "LOCK_SAFE"},
         batch_size=3,
         lock_timeout="40ms",
     )
@@ -188,7 +207,7 @@ async def test_backfill_batches_retries_55p03_without_skipping_rows(pg_db: TestD
                 pg_db,
                 Region,
                 where=Region.name == "STILL_LOCKED",
-                set={Region.name: "NEVER"},
+                values={Region.name: "NEVER"},
                 batch_size=3,
                 lock_timeout="15ms",
             )
