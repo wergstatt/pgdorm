@@ -47,19 +47,20 @@ pub fn wrap_server_json(
         wrapped.push_str(&suffix);
     }
     let shape_hash = compute_shape_hash(&wrapped, &query.param_types);
-    Ok(CompiledQuery {
-        sql: wrapped,
+    let mut out = CompiledQuery::new(
+        wrapped,
         shape_hash,
-        param_types: query.param_types.clone(),
-        params: query.params.clone(),
-        param_slots: query.param_slots.clone(),
-        is_safe_to_cache_prepared: query.is_safe_to_cache_prepared,
-        requires_pg19: query.requires_pg19,
-        temp_init_key: query.temp_init_key.clone(),
-        op_tag: query.op_tag.clone(),
-        result_formats: vec![1],
-        statement_timeout_ms: query.statement_timeout_ms,
-    })
+        query.param_types.clone(),
+        query.params.clone(),
+        query.is_safe_to_cache_prepared,
+    );
+    out.param_slots = query.param_slots.clone();
+    out.requires_pg19 = query.requires_pg19;
+    out.temp_init_key = query.temp_init_key.clone();
+    out.op_tag = query.op_tag.clone();
+    out.result_formats = vec![1];
+    out.statement_timeout_ms = query.statement_timeout_ms;
+    Ok(out)
 }
 
 #[cfg(test)]

@@ -188,6 +188,10 @@ pub(crate) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
             w.push_str(&quote_ident(alias));
         }
     }
+    write_join_condition_only(w, j);
+}
+
+pub(crate) fn write_join_condition_only(w: &mut SqlWriter, j: &JoinClause) {
     match &j.condition {
         JoinCondition::Using(cols) => {
             w.push_str(" USING (");

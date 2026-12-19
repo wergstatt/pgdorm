@@ -64,7 +64,7 @@ fn validate_non_public_role(raw: &str, label: &str) -> Result<(), IrError> {
     Ok(())
 }
 
-fn format_role_target(role: &str) -> String {
+pub(super) fn format_role_target(role: &str) -> String {
     if role.trim().eq_ignore_ascii_case("public") {
         "PUBLIC".to_owned()
     } else {

@@ -947,6 +947,7 @@ pub enum MergeSource {
         columns: Vec<String>,
         column_types: Vec<PgType>,
         column_arrays: Vec<Vec<Value>>,
+        column_defaults: Vec<Option<(Vec<bool>, Option<String>)>>,
     },
     Select(Box<SelectStmt>),
 }

@@ -1,12 +1,13 @@
 //! UPDATE, DELETE, and MERGE SQL emitters.
 
-use pgdorm_ir::{PgType, Value};
-
 use crate::ast::{
     DeleteStmt, FromTable, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt,
     MergeValue, UpdateStmt,
 };
 use crate::ddl::{qualify_table, quote_ident};
+use crate::emit::insert::{
+    write_columnar_unnest, write_columnar_values, ColumnarMode, ColumnarSource,
+};
 use crate::emit::write_select;
 use crate::writer::{CompiledQuery, SqlWriter};
 
@@ -95,46 +96,20 @@ pub(crate) fn write_merge_source(w: &mut SqlWriter, source: &MergeSource) -> boo
             columns,
             column_types,
             column_arrays,
+            column_defaults,
             ..
         } => {
-            if column_types.iter().any(|t| matches!(t, PgType::Array(_))) {
-                let row_count = column_arrays.first().map_or(0, Vec::len);
-                w.push_str("(\n  SELECT * FROM (VALUES ");
-                for row_idx in 0..row_count {
-                    if row_idx > 0 {
-                        w.push_str(", ");
-                    }
-                    w.push_str("(");
-                    for (col_idx, (ty, arr)) in
-                        column_types.iter().zip(column_arrays.iter()).enumerate()
-                    {
-                        if col_idx > 0 {
-                            w.push_str(", ");
-                        }
-                        w.push_param(arr[row_idx].clone(), ty.clone());
-                    }
-                    w.push_str(")");
-                }
-                w.push_str(") AS u(");
-                w.write_idents(columns);
-                w.push_str(")\n)");
+            let src = ColumnarSource {
+                columns,
+                column_types,
+                column_arrays,
+                column_defaults,
+            };
+            if src.needs_values() {
+                write_columnar_values(w, src, ColumnarMode::MergeSource);
                 return true;
             }
-            w.push_str("(\n  SELECT ");
-            w.write_sep(columns, ", ", |w, col| {
-                w.push_str("u.");
-                w.push_str(&quote_ident(col));
-            });
-            w.push_str("\n  FROM unnest(");
-            for (i, (ty, arr)) in column_types.iter().zip(column_arrays.iter()).enumerate() {
-                if i > 0 {
-                    w.push_str(", ");
-                }
-                w.push_array_bind(Value::Array(ty.clone(), arr.clone()), ty, None);
-            }
-            w.push_str(") WITH ORDINALITY AS u(");
-            w.write_idents(columns);
-            w.push_str(", ord)\n  ORDER BY u.ord\n)");
+            write_columnar_unnest(w, src, ColumnarMode::MergeSource);
             false
         }
         MergeSource::Cte(name) => {
@@ -189,17 +164,7 @@ fn write_merge_clause(w: &mut SqlWriter, clause: &MergeClause) {
 }
 
 fn write_merge_returning(w: &mut SqlWriter, returning: &[MergeReturningItem]) {
-    if returning.is_empty() {
-        return;
-    }
-    let sep = if returning.len() > 3 {
-        w.push_str("\nRETURNING\n  ");
-        ",\n  "
-    } else {
-        w.push_str("\nRETURNING ");
-        ", "
-    };
-    w.write_sep(returning, sep, |w, item| match item {
+    w.write_returning_sep(returning, true, |w, item| match item {
         MergeReturningItem::MergeAction => w.push_str("merge_action()"),
         MergeReturningItem::TargetCol(c) => {
             w.push_str("t.");
@@ -305,19 +270,17 @@ pub fn compile_explain_opts(
     } else {
         (query.param_types.clone(), query.params.clone())
     };
-    CompiledQuery {
-        sql: format!("EXPLAIN ({})\n{}", opts.join(", "), query.sql),
-        shape_hash: 0,
+    let mut out = CompiledQuery::new(
+        format!("EXPLAIN ({})\n{}", opts.join(", "), query.sql),
+        0,
         param_types,
         params,
-        param_slots: Vec::new(),
-        is_safe_to_cache_prepared: false,
-        requires_pg19: query.requires_pg19,
-        temp_init_key: None,
-        op_tag: query.op_tag.clone(),
-        result_formats: Vec::new(),
-        statement_timeout_ms: query.statement_timeout_ms,
-    }
+        false,
+    );
+    out.requires_pg19 = query.requires_pg19;
+    out.op_tag = query.op_tag.clone();
+    out.statement_timeout_ms = query.statement_timeout_ms;
+    out
 }
 
 /// PostgreSQL table lock mode for `LOCK TABLE ... IN <mode> MODE`.
@@ -392,19 +355,13 @@ pub fn compile_lock_table(
     let nw = if nowait { " NOWAIT" } else { "" };
     let sql = format!("LOCK TABLE {targets} IN {} MODE{nw}", mode.as_sql());
     let shape_hash = crate::writer::compute_shape_hash(&sql, &[]);
-    Ok(CompiledQuery {
+    Ok(CompiledQuery::new(
         sql,
         shape_hash,
-        param_types: Vec::new(),
-        params: Vec::new(),
-        param_slots: Vec::new(),
-        is_safe_to_cache_prepared: false,
-        requires_pg19: false,
-        temp_init_key: None,
-        op_tag: None,
-        result_formats: Vec::new(),
-        statement_timeout_ms: None,
-    })
+        Vec::new(),
+        Vec::new(),
+        false,
+    ))
 }
 
 #[cfg(test)]
@@ -453,5 +410,90 @@ mod lock_table_tests {
         );
         assert!(compile_lock_table(&[], TableLockMode::Share, false).is_err());
         assert!("bogus".parse::<TableLockMode>().is_err());
+    }
+
+    #[test]
+    fn merge_unnest_emits_mixed_omission_column_defaults() {
+        use super::compile_merge;
+        use crate::ast::{
+            MergeAction, MergeClause, MergeMatchKind, MergeSource, MergeStmt, MergeValue,
+        };
+        use pgdorm_ir::{PgType, Value};
+
+        let q = compile_merge(&MergeStmt {
+            target_schema: Some("dorm".into()),
+            target_table: "room".into(),
+            source: MergeSource::Unnest {
+                table: Some("room".into()),
+                columns: vec!["room_id".into(), "status".into()],
+                column_types: vec![PgType::Int8, PgType::Text],
+                column_arrays: vec![
+                    vec![Value::Int8(1), Value::Int8(2)],
+                    vec![Value::Text("vip".into()), Value::Null],
+                ],
+                column_defaults: vec![None, Some((vec![true, false], Some("'std'::text".into())))],
+            },
+            on: vec![("room_id".into(), "room_id".into())],
+            on_never: false,
+            target_filter: None,
+            clauses: vec![MergeClause {
+                kind: MergeMatchKind::NotMatchedByTarget,
+                condition: None,
+                action: MergeAction::Insert {
+                    columns: vec![
+                        ("room_id".into(), MergeValue::SourceCol("room_id".into())),
+                        ("status".into(), MergeValue::SourceCol("status".into())),
+                    ],
+                },
+            }],
+            returning: vec![],
+            tag: None,
+        });
+        assert!(
+            q.sql
+                .contains("CASE WHEN u.p1 THEN u.c1 ELSE ('std'::text) END AS status"),
+            "unexpected sql:\n{}",
+            q.sql
+        );
+        assert!(q.is_safe_to_cache_prepared);
+
+        let q_vals = compile_merge(&MergeStmt {
+            target_schema: Some("dorm".into()),
+            target_table: "room".into(),
+            source: MergeSource::Unnest {
+                table: Some("room".into()),
+                columns: vec!["room_id".into(), "tags".into(), "status".into()],
+                column_types: vec![
+                    PgType::Int8,
+                    PgType::Array(Box::new(PgType::Text)),
+                    PgType::Text,
+                ],
+                column_arrays: vec![
+                    vec![Value::Int8(1), Value::Int8(2)],
+                    vec![
+                        Value::Array(PgType::Text, vec![]),
+                        Value::Array(PgType::Text, vec![]),
+                    ],
+                    vec![Value::Text("vip".into()), Value::Null],
+                ],
+                column_defaults: vec![
+                    None,
+                    None,
+                    Some((vec![true, false], Some("'std'::text".into()))),
+                ],
+            },
+            on: vec![("room_id".into(), "room_id".into())],
+            on_never: false,
+            target_filter: None,
+            clauses: vec![],
+            returning: vec![],
+            tag: None,
+        });
+        assert!(
+            q_vals.sql.contains("('std'::text)::TEXT"),
+            "unexpected sql:\n{}",
+            q_vals.sql
+        );
+        assert!(!q_vals.is_safe_to_cache_prepared);
     }
 }

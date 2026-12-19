@@ -7,10 +7,6 @@ use crate::ddl::{
 
 use super::{alter_col, alter_table, format_column_ddl, format_pg_type_sql, DdlStmt};
 
-fn alter_col_sql(schema: &str, table: &str, col: &str, sql: &str) -> String {
-    alter_col(schema, table, col, format_args!("{sql}"))
-}
-
 pub(super) fn compile_column_structure_ddl(stmt: &DdlStmt) -> String {
     match stmt {
         DdlStmt::AddColumn {
@@ -94,7 +90,7 @@ pub(super) fn compile_column_attr_ddl(stmt: &DdlStmt) -> String {
             schema,
             table,
             column,
-        } => alter_col_sql(schema, table, column, "DROP DEFAULT"),
+        } => alter_col(schema, table, column, format_args!("DROP DEFAULT")),
         DdlStmt::AddNotNullNotValid {
             schema,
             table,
@@ -113,12 +109,12 @@ pub(super) fn compile_column_attr_ddl(stmt: &DdlStmt) -> String {
             schema,
             table,
             column,
-        } => alter_col_sql(schema, table, column, "SET NOT NULL"),
+        } => alter_col(schema, table, column, format_args!("SET NOT NULL")),
         DdlStmt::DropNotNull {
             schema,
             table,
             column,
-        } => alter_col_sql(schema, table, column, "DROP NOT NULL"),
+        } => alter_col(schema, table, column, format_args!("DROP NOT NULL")),
         _ => unreachable!("non-column-attr variant"),
     }
 }

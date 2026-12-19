@@ -1,8 +1,8 @@
 //! Schema, table, index, and RLS DDL emitters.
 
 use crate::ddl::{
-    format_check_clause, format_exclude_clause, format_fk_clause, format_ident_list,
-    format_temporal_clause, format_unique_clause, qualify_table, quote_ident, FkClauseSpec,
+    format_check_clause, format_partition_clause, format_table_constraints, qualify_table,
+    quote_ident, FkClauseSpec, TableConstraintsSpec,
 };
 
 use crate::layout::push_indented;
@@ -60,53 +60,41 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
         unreachable!("expected DdlStmt::CreateTable");
     };
     let col_defs: Vec<String> = columns.iter().map(format_column_ddl).collect();
-    let mut con_defs: Vec<String> = Vec::new();
-    if !pk_columns.is_empty() && !temporals.iter().any(|(_, _, _, is_pk)| *is_pk) {
-        let pk_refs: Vec<&str> = pk_columns.iter().map(String::as_str).collect();
-        let pk_name = pgdorm_ir::auto_pk_ident(name, &pk_refs);
-        con_defs.push(format!(
-            "CONSTRAINT {} PRIMARY KEY ({})",
-            quote_ident(&pk_name),
-            format_ident_list(pk_columns)
-        ));
-    }
-    con_defs.extend(
-        uniques
+    let pk_refs: Vec<&str> = pk_columns.iter().map(String::as_str).collect();
+    let con_defs = format_table_constraints(&TableConstraintsSpec {
+        table: name,
+        default_schema: Some(schema),
+        pk_columns: &pk_refs,
+        uniques: uniques
             .iter()
-            .map(|(n, c, nnd)| format_unique_clause(Some(n), c, *nnd)),
-    );
-    con_defs.extend(
-        temporals
+            .map(|(n, c, nnd)| (n.clone(), c.as_slice(), *nnd))
+            .collect(),
+        temporals: temporals
             .iter()
-            .map(|(n, c, r, pk)| format_temporal_clause(Some(n), c, r, *pk)),
-    );
-    con_defs.extend(excludes.iter().map(format_exclude_clause));
-    con_defs.extend(fks.iter().map(|fk| {
-        format_fk_clause(&FkClauseSpec {
-            name: Some(&fk.name),
-            cols: &fk.columns,
-            ref_schema: Some(fk.ref_schema.as_deref().unwrap_or(schema)),
-            ref_table: &fk.ref_table,
-            ref_cols: &fk.ref_columns,
-            on_delete: fk.on_delete.as_ref(),
-            deferrable: fk.deferrable,
-            initially_deferred: fk.initially_deferred,
-            enforced: fk.enforced,
-            period: fk.period,
-        })
-    }));
-    con_defs.extend(
-        checks
+            .map(|(n, c, r, pk)| (n.clone(), c.as_slice(), r.as_str(), *pk))
+            .collect(),
+        excludes,
+        fks: fks
             .iter()
-            .map(|(n, e, enf)| format_check_clause(Some(n), e, *enf)),
-    );
-    let part_sql = partition_by.as_ref().map_or_else(String::new, |p| {
-        format!(
-            " PARTITION BY {} ({})",
-            p.strategy.as_sql(),
-            format_ident_list(&p.columns)
-        )
+            .map(|fk| FkClauseSpec {
+                name: Some(&fk.name),
+                cols: &fk.columns,
+                ref_schema: fk.ref_schema.as_deref(),
+                ref_table: &fk.ref_table,
+                ref_cols: &fk.ref_columns,
+                on_delete: fk.on_delete.as_ref(),
+                deferrable: fk.deferrable,
+                initially_deferred: fk.initially_deferred,
+                enforced: fk.enforced,
+                period: fk.period,
+            })
+            .collect(),
+        checks: checks
+            .iter()
+            .map(|(n, e, enf)| (n.clone(), e.as_str(), *enf))
+            .collect(),
     });
+    let part_sql = format_partition_clause(partition_by.as_ref());
     format!(
         "CREATE TABLE IF NOT EXISTS {} ({}){part_sql}",
         qualify_table(Some(schema), name),
@@ -405,11 +393,7 @@ fn format_create_policy_sql(spec: &CreatePolicySpec) -> String {
             if idx > 0 {
                 sql.push_str(", ");
             }
-            if role.eq_ignore_ascii_case("public") {
-                sql.push_str("PUBLIC");
-            } else {
-                sql.push_str(&quote_ident(role));
-            }
+            sql.push_str(&super::rbac::format_role_target(role));
         }
     }
     if let Some(u) = spec.using_sql.as_deref() {

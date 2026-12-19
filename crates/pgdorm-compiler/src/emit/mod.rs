@@ -7,7 +7,7 @@ use crate::ddl::{qualify_table, quote_ident};
 use crate::writer::{compute_shape_hash, CompiledQuery, OrderQualify, SqlWriter};
 
 mod dml;
-mod insert;
+pub(crate) mod insert;
 mod json_server;
 mod select;
 pub use dml::{
@@ -25,7 +25,8 @@ pub(crate) use insert::{write_insert, write_insert_many, write_insert_value};
 pub use json_server::wrap_server_json;
 use select::write_select_projection;
 pub(crate) use select::{
-    write_from_source, write_group_by_clause, write_join_clause, write_unnest_table,
+    write_from_source, write_group_by_clause, write_join_clause, write_join_condition_only,
+    write_unnest_table,
 };
 
 pub(crate) fn write_select_body(
@@ -92,6 +93,18 @@ pub(crate) fn write_select_body(
     });
 }
 
+pub(crate) fn write_limit_offset(w: &mut SqlWriter, stmt: &SelectStmt) {
+    if let Some(limit) = stmt.limit {
+        w.push_str("\nLIMIT ");
+        w.push_param(Value::Int8(limit), PgType::Int8);
+    }
+
+    if let Some(offset) = stmt.offset {
+        w.push_str("\nOFFSET ");
+        w.push_param(Value::Int8(offset), PgType::Int8);
+    }
+}
+
 pub(super) fn write_select_tail(w: &mut SqlWriter, stmt: &SelectStmt, qualify: bool) {
     if !stmt.order_by.is_empty() {
         w.push_str("\nORDER BY ");
@@ -103,15 +116,7 @@ pub(super) fn write_select_tail(w: &mut SqlWriter, stmt: &SelectStmt, qualify: b
         w.write_order_by(&stmt.order_by, q);
     }
 
-    if let Some(limit) = stmt.limit {
-        w.push_str("\nLIMIT ");
-        w.push_param(Value::Int8(limit), PgType::Int8);
-    }
-
-    if let Some(offset) = stmt.offset {
-        w.push_str("\nOFFSET ");
-        w.push_param(Value::Int8(offset), PgType::Int8);
-    }
+    write_limit_offset(w, stmt);
 
     if let Some(lock) = &stmt.for_lock {
         w.push_str("\n");
@@ -160,19 +165,7 @@ pub fn compile_raw(
     } else {
         0
     };
-    CompiledQuery {
-        sql,
-        shape_hash,
-        param_types,
-        params,
-        param_slots: Vec::new(),
-        is_safe_to_cache_prepared: cache_prepared,
-        requires_pg19: false,
-        temp_init_key: None,
-        op_tag: None,
-        result_formats: Vec::new(),
-        statement_timeout_ms: None,
-    }
+    CompiledQuery::new(sql, shape_hash, param_types, params, cache_prepared)
 }
 
 #[cfg(test)]

@@ -36,6 +36,26 @@ impl SqlWriter {
         true
     }
 
+    fn reject_inline(&mut self, ddl_msg: &str, policy_msg: &str) -> bool {
+        if !self.inline_literals {
+            return false;
+        }
+        self.record_inline_err(crate::ddl_expr::ddl_err(if self.strict_ddl {
+            ddl_msg
+        } else {
+            policy_msg
+        }));
+        true
+    }
+
+    fn reject_ddl_root(&mut self, msg: &str) -> bool {
+        if !self.ddl_expr_root {
+            return false;
+        }
+        self.record_inline_err(crate::ddl_expr::ddl_err(msg));
+        true
+    }
+
     pub(crate) fn write_expr(&mut self, expr: &Expr, parent_prec: u8, qualify_tables: bool) {
         if let Expr::Annotated { expr: inner, .. } = expr {
             self.write_expr(inner, parent_prec, qualify_tables);
@@ -46,17 +66,20 @@ impl SqlWriter {
         }
         match expr {
             Expr::Column { table, name } => {
-                self.write_column_expr(table.as_deref(), name, qualify_tables);
+                if self.ddl_expr_root {
+                    self.sql.push_str(&quote_ident(name));
+                } else {
+                    self.write_column_expr(table.as_deref(), name, qualify_tables);
+                }
             }
             Expr::Param { value, pg_type } => self.push_param(value.clone(), pg_type.clone()),
             Expr::ParamSlot { name, pg_type } => {
-                self.push_param_slot(name.clone(), pg_type.clone())
+                if !self.reject_slot_inline() {
+                    self.push_param_slot(name.clone(), pg_type.clone());
+                }
             }
             Expr::Null => self.sql.push_str("NULL"),
-            Expr::QualifiedStar(tbl) => {
-                self.sql.push_str(&quote_ident(tbl));
-                self.sql.push_str(".*");
-            }
+            Expr::QualifiedStar(tbl) => self.write_whole_row_or_star(Some(tbl), true),
             Expr::Binary { left, op, right } => {
                 self.write_binary_expr(left, op, right, parent_prec, qualify_tables);
             }
@@ -81,48 +104,57 @@ impl SqlWriter {
                 expr: e,
                 name,
                 elem_type,
-            } => self.with_parens(4 < parent_prec, |w| {
-                w.write_expr(e, 5, qualify_tables);
-                w.sql.push_str(" = ANY(");
-                w.push_array_bind(Value::Null, elem_type, Some(name.clone()));
-                w.sql.push(')');
-            }),
+            } => {
+                if !self.reject_slot_inline() {
+                    self.with_parens(4 < parent_prec, |w| {
+                        w.write_expr(e, 5, qualify_tables);
+                        w.sql.push_str(" = ANY(");
+                        w.push_array_bind(Value::Null, elem_type, Some(name.clone()));
+                        w.sql.push(')');
+                    });
+                }
+            }
             Expr::Case { whens, else_expr } => {
                 self.write_case_expr(whens, else_expr.as_deref(), qualify_tables);
             }
-            Expr::Star => self.sql.push('*'),
+            Expr::Star => self.write_whole_row_or_star(None, false),
             Expr::Tuple(items) => self.with_parens(true, |w| {
                 w.write_sep(items, ", ", |w, item| w.write_expr(item, 0, qualify_tables));
             }),
             Expr::Excluded(col) => {
-                if self.inline_literals {
-                    self.record_inline_err(crate::ddl_expr::ddl_err(
-                        "EXCLUDED references are not valid in RLS policy expressions",
-                    ));
-                    return;
+                if !self.reject_inline(
+                    "EXCLUDED references are not valid in DDL expressions",
+                    "EXCLUDED references are not valid in RLS policy expressions",
+                ) {
+                    self.push_str("EXCLUDED.");
+                    self.sql.push_str(&quote_ident(col));
                 }
-                self.push_str("EXCLUDED.");
-                self.sql.push_str(&quote_ident(col));
             }
-            Expr::TableRow(table) => self.sql.push_str(&quote_ident(table)),
+            Expr::TableRow(table) => self.write_whole_row_or_star(Some(table), false),
             Expr::Func(func) => self.write_func_expr(func, qualify_tables),
             Expr::Annotated { .. } => unreachable!("Expr::Annotated unwrapped at write_expr entry"),
-            Expr::Currval { .. }
-            | Expr::Between { .. }
-            | Expr::LikeEscape { .. }
-            | Expr::IsBool { .. }
-            | Expr::Exists { .. }
-            | Expr::InSubquery { .. }
-            | Expr::ScalarSubquery(_)
-            | Expr::Collate { .. }
-            | Expr::AtTimeZone { .. }
-            | Expr::IsNull(_)
-            | Expr::IsNotNull(_)
-            | Expr::Not(_)
-            | Expr::UnaryMinus(_)
-            | Expr::InList { .. }
-            | Expr::Cast { .. }
-            | Expr::Extract { .. } => self.write_predicate_expr(expr, parent_prec, qualify_tables),
+            _ => self.write_predicate_expr(expr, parent_prec, qualify_tables),
+        }
+    }
+
+    fn reject_slot_inline(&mut self) -> bool {
+        self.reject_inline(
+            "parameter slots ($N) are not valid in DDL expressions",
+            "parameter slots ($N) are not valid in RLS policy expressions",
+        )
+    }
+
+    fn write_whole_row_or_star(&mut self, table: Option<&str>, with_dot_star: bool) {
+        if self.reject_ddl_root("whole-row or * references are not valid in DDL expressions") {
+            return;
+        }
+        match (table, with_dot_star) {
+            (Some(tbl), true) => {
+                self.sql.push_str(&quote_ident(tbl));
+                self.sql.push_str(".*");
+            }
+            (Some(tbl), false) => self.sql.push_str(&quote_ident(tbl)),
+            (None, _) => self.sql.push('*'),
         }
     }
 
@@ -179,27 +211,21 @@ impl SqlWriter {
             Expr::Exists { .. } | Expr::InSubquery { .. } | Expr::ScalarSubquery(_) => {
                 self.write_subquery_expr(expr, parent_prec, qualify_tables);
             }
-            Expr::Collate { expr, collation } => self.with_parens(5 < parent_prec, |w| {
-                w.write_expr(expr, 9, qualify_tables);
-                w.sql.push_str(" COLLATE ");
-                w.sql.push_str(&quote_ident(collation));
-            }),
-            Expr::AtTimeZone { expr, tz } => self.with_parens(5 < parent_prec, |w| {
-                w.write_expr(expr, 9, qualify_tables);
-                w.sql.push_str(" AT TIME ZONE ");
-                w.write_expr(tz, 9, qualify_tables);
-            }),
-            Expr::IsNull(inner) | Expr::IsNotNull(inner) => {
-                self.with_parens(3 < parent_prec, |w| {
-                    w.write_expr(inner, 4, qualify_tables);
-                    w.sql.push_str(if matches!(expr, Expr::IsNull(_)) {
-                        " IS NULL"
-                    } else {
-                        " IS NOT NULL"
-                    });
-                })
+            Expr::Collate { .. } | Expr::AtTimeZone { .. } => {
+                self.write_postfix_expr(expr, parent_prec, qualify_tables);
             }
-            Expr::Not(inner) => self.with_parens(2 < parent_prec, |w| {
+            Expr::IsNull(inner) | Expr::IsNotNull(inner) => {
+                let suffix = if matches!(expr, Expr::IsNull(_)) {
+                    " IS NULL"
+                } else {
+                    " IS NOT NULL"
+                };
+                self.with_parens(!self.ddl_expr_root && 3 < parent_prec, |w| {
+                    w.write_expr(inner, 4, qualify_tables);
+                    w.sql.push_str(suffix);
+                });
+            }
+            Expr::Not(inner) => self.with_parens(!self.ddl_expr_root && 2 < parent_prec, |w| {
                 w.sql.push_str("NOT ");
                 w.with_parens(true, |w| w.write_expr(inner, 0, qualify_tables));
             }),
@@ -231,42 +257,92 @@ impl SqlWriter {
                 table,
                 column,
             } => {
-                if self.inline_literals {
-                    self.record_inline_err(crate::ddl_expr::ddl_err(
-                        "currval(...) is not valid in RLS policy expressions",
-                    ));
-                    return;
+                if !self.reject_inline(
+                    "currval(...) is not valid in DDL expressions",
+                    "currval(...) is not valid in RLS policy expressions",
+                ) {
+                    self.write_currval(schema.as_deref(), table, column);
                 }
-                self.write_currval(schema.as_deref(), table, column);
             }
             _ => unreachable!("non-predicate Expr routed to write_predicate_expr"),
         }
     }
 
+    fn write_postfix_expr(&mut self, expr: &Expr, parent_prec: u8, qualify_tables: bool) {
+        let min_prec = if self.ddl_expr_root { 9 } else { 5 };
+        self.with_parens(min_prec < parent_prec, |w| match expr {
+            Expr::Collate { expr, collation } => {
+                w.write_expr(expr, 9, qualify_tables);
+                w.sql.push_str(" COLLATE ");
+                w.sql.push_str(&quote_ident(collation));
+            }
+            Expr::AtTimeZone { expr, tz } => {
+                w.write_expr(expr, 9, qualify_tables);
+                w.sql.push_str(" AT TIME ZONE ");
+                w.write_expr(tz, 9, qualify_tables);
+            }
+            _ => unreachable!("non-postfix Expr routed to write_postfix_expr"),
+        });
+    }
+
     fn write_subquery_expr(&mut self, expr: &Expr, parent_prec: u8, qualify_tables: bool) {
+        if self.strict_ddl {
+            self.record_inline_err(crate::ddl_expr::ddl_err(
+                "subqueries are not valid in DDL expressions",
+            ));
+            return;
+        }
+        let prev_root = std::mem::replace(&mut self.ddl_expr_root, false);
         match expr {
             Expr::Exists { subquery, negated } => {
+                let prev_schema = if self.inline_literals {
+                    self.replace_default_schema(subquery.schema.clone())
+                } else {
+                    self.default_schema.clone()
+                };
                 self.push_str(if *negated { "NOT EXISTS " } else { "EXISTS " });
                 self.with_indented_parens(|w| {
                     crate::emit::write_select_subquery(w, subquery, true)
                 });
+                if self.inline_literals {
+                    self.default_schema = prev_schema;
+                }
             }
             Expr::InSubquery {
                 expr,
                 subquery,
                 negated,
             } => self.with_parens(4 < parent_prec, |w| {
+                w.ddl_expr_root = prev_root;
                 w.write_expr(expr, 5, qualify_tables);
+                w.ddl_expr_root = false;
+                let prev_schema = if w.inline_literals {
+                    w.replace_default_schema(subquery.schema.clone())
+                } else {
+                    w.default_schema.clone()
+                };
                 w.push_str(if *negated { " NOT IN " } else { " IN " });
                 w.with_indented_parens(|w| crate::emit::write_select_subquery(w, subquery, false));
+                if w.inline_literals {
+                    w.default_schema = prev_schema;
+                }
             }),
             Expr::ScalarSubquery(subquery) => {
+                let prev_schema = if self.inline_literals {
+                    self.replace_default_schema(subquery.schema.clone())
+                } else {
+                    self.default_schema.clone()
+                };
                 self.with_indented_parens(|w| {
                     crate::emit::write_select_subquery(w, subquery, false)
                 });
+                if self.inline_literals {
+                    self.default_schema = prev_schema;
+                }
             }
             _ => unreachable!("non-subquery Expr routed to write_subquery_expr"),
         }
+        self.ddl_expr_root = prev_root;
     }
 
     fn write_between_expr(
@@ -322,7 +398,12 @@ impl SqlWriter {
         parent_prec: u8,
         qualify_tables: bool,
     ) {
-        let op = if is_ne_all { " <> ALL(" } else { " = ANY(" };
+        let op = match (is_ne_all, self.ddl_expr_root) {
+            (true, true) => " <> ALL (",
+            (true, false) => " <> ALL(",
+            (false, true) => " = ANY (",
+            (false, false) => " = ANY(",
+        };
         self.with_parens(4 < parent_prec, |w| {
             w.write_expr(expr, 5, qualify_tables);
             w.sql.push_str(op);
@@ -365,12 +446,31 @@ impl SqlWriter {
         } else {
             prec
         };
+        let ddl_bool = self.ddl_expr_root && matches!(op, BinOp::And | BinOp::Or);
+        let need_bool_parens = |e: &Expr| {
+            !matches!(
+                e.peel(),
+                Expr::Column { .. } | Expr::Param { .. } | Expr::Func(_) | Expr::Exists { .. }
+            )
+        };
         self.with_parens(prec < parent_prec, |w| {
-            w.write_expr(left, left_prec, qualify_tables);
+            if ddl_bool {
+                w.with_parens(need_bool_parens(left), |w| {
+                    w.write_expr(left, 0, qualify_tables)
+                });
+            } else {
+                w.write_expr(left, left_prec, qualify_tables);
+            }
             w.sql.push(' ');
             w.sql.push_str(op.as_sql());
             w.sql.push(' ');
-            w.write_expr(right, prec + 1, qualify_tables);
+            if ddl_bool {
+                w.with_parens(need_bool_parens(right), |w| {
+                    w.write_expr(right, 0, qualify_tables)
+                });
+            } else {
+                w.write_expr(right, prec + 1, qualify_tables);
+            }
         });
     }
 
@@ -395,6 +495,18 @@ impl SqlWriter {
     }
 
     pub(crate) fn write_func_expr(&mut self, func: &FuncExpr, qualify_tables: bool) {
+        if self.ddl_expr_root
+            && (func.distinct
+                || !func.order_by.is_empty()
+                || !func.within_group.is_empty()
+                || func.filter.is_some()
+                || func.over.is_some())
+        {
+            self.record_inline_err(crate::ddl_expr::ddl_err(
+                "window and aggregate clauses are not valid in DDL expressions",
+            ));
+            return;
+        }
         let q = if qualify_tables {
             OrderQualify::Table
         } else {

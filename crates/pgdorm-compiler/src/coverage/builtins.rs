@@ -771,20 +771,36 @@ pub const BUILTIN_FUNC_TABLE: &[BuiltinFuncMeta] = &[
     scalar("xpath_exists", Immutable, Strict),
 ];
 
-fn normalize_pg_catalog_name(raw_name: &str) -> Option<String> {
-    let lower = raw_name.to_ascii_lowercase();
-    let base = lower.strip_prefix("pg_catalog.").unwrap_or(&lower);
-    if base.contains('.') {
-        return None;
-    }
-    Some(base.to_owned())
+fn normalize_pg_catalog_name(raw_name: &str) -> Option<std::borrow::Cow<'_, str>> {
+    let lower = if raw_name.bytes().any(|b| b.is_ascii_uppercase()) {
+        std::borrow::Cow::Owned(raw_name.to_ascii_lowercase())
+    } else {
+        std::borrow::Cow::Borrowed(raw_name)
+    };
+    let stripped = match &lower {
+        std::borrow::Cow::Borrowed(s) => {
+            let base = s.strip_prefix("pg_catalog.").unwrap_or(s);
+            if base.contains('.') {
+                return None;
+            }
+            std::borrow::Cow::Borrowed(base)
+        }
+        std::borrow::Cow::Owned(s) => {
+            let base = s.strip_prefix("pg_catalog.").unwrap_or(s.as_str());
+            if base.contains('.') {
+                return None;
+            }
+            std::borrow::Cow::Owned(base.to_owned())
+        }
+    };
+    Some(stripped)
 }
 
 /// Binary-search `BUILTIN_FUNC_TABLE` for an unqualified or `pg_catalog.`-qualified built-in name.
 pub fn lookup_builtin(raw_name: &str) -> Option<&'static BuiltinFuncMeta> {
     let base = normalize_pg_catalog_name(raw_name)?;
     BUILTIN_FUNC_TABLE
-        .binary_search_by_key(&base.as_str(), |m| m.name)
+        .binary_search_by_key(&base.as_ref(), |m| m.name)
         .ok()
         .map(|idx| &BUILTIN_FUNC_TABLE[idx])
 }
@@ -795,7 +811,7 @@ pub fn is_deceptive_stable_builtin(raw_name: &str) -> bool {
         return false;
     };
     DECEPTIVE_STABLE_BUILTINS
-        .binary_search(&base.as_str())
+        .binary_search(&base.as_ref())
         .is_ok()
 }
 

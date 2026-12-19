@@ -832,6 +832,7 @@ fn golden_dml_update_delete_insert_on_conflict_and_merge() {
             columns: vec!["room_id".into(), "name".into()],
             column_types: vec![PgType::Int8, PgType::Text],
             column_arrays: vec![vec![Value::Int8(1)], vec![Value::Text("S".into())]],
+            column_defaults: vec![],
         },
         on: vec![("room_id".into(), "room_id".into())],
         on_never: false,
@@ -2523,8 +2524,8 @@ fn unified_builtins_3vl_nullability_and_srf_classification() {
         let p = compile_coverage_probe(&QueryAst::Select(Box::new(s)), &schema).unwrap();
         let sql = &p.probe_query.as_ref().unwrap().sql;
         assert!(
-            sql.contains("_cov_g") && sql.contains("_cov_b"),
-            "{stat_agg} must be placed in post-agg stages, got:\n{sql}"
+            sql.contains("_cov_g") && !sql.contains("_cov_b"),
+            "{stat_agg} must fuse post-agg probes into single _cov_g stage, got:\n{sql}"
         );
         assert!(
             p.branches
