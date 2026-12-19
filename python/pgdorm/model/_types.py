@@ -449,6 +449,23 @@ class Range[T]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class Collate:
+    """`Annotated` metadata marker attaching a PostgreSQL `COLLATE` clause to a column."""
+
+    name: str
+
+    def __init__(self, name: str) -> None:
+        if not isinstance(name, str):
+            raise TypeError(f"pg.Collate name must be a str, got {type(name).__name__}")
+        if "\0" in name:
+            raise SchemaLintError(f"Invalid PostgreSQL collation identifier: {name!r}")
+        object.__setattr__(self, "name", validate_qual_ident("collation", name))
+
+    def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
+        return replace(inner, collation=self.name)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ResolvedColType:
     pg_type: str
     nullable: bool
@@ -458,6 +475,7 @@ class ResolvedColType:
     max_length: int | None = None
     numeric_precision: int | None = None
     numeric_scale: int | None = None
+    collation: str | None = None
     type_decorator: BindParamProto | None = None
     extension: Extension | None = None
     array_dims: int = 0

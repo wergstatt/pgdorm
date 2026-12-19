@@ -42,6 +42,7 @@ class ColBase:
     """Non-generic column descriptor base so heterogeneous column collections avoid `Col[Any]`."""
 
     __slots__ = (
+        "collation",
         "comment",
         "default",
         "default_factory",
@@ -96,6 +97,7 @@ class ColBase:
             resolved.numeric_precision,
             resolved.numeric_scale,
         )
+        self.collation = resolved.collation
         self.type_decorator = resolved.type_decorator
         self.extension = resolved.extension
         self.primary_key, self.partition_key, self.identity = (
@@ -135,6 +137,7 @@ class ColBase:
                 max_length=self.max_length,
                 numeric_precision=self.numeric_precision,
                 numeric_scale=self.numeric_scale,
+                collation=self.collation,
                 type_decorator=self.type_decorator,
                 extension=self.extension,
             ),

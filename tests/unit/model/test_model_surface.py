@@ -449,7 +449,7 @@ def test_inspect_registry_expr_and_query_boundary_branches() -> None:
     with pytest.raises(LookupError):
         pg.index_name(Room, pg.Index.desc(Room.number))
     with pytest.raises(LookupError):
-        pg.index_name(Room, Room.number.desc())
+        pg.index_name(Guest, pg.Index.col(pg.func("lower", Guest.email)))
     with pytest.raises(LookupError):
         pg.index_name(Guest, pg.func("lower", Guest.email))
     with pytest.raises(LookupError):

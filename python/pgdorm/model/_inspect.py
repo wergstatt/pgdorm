@@ -13,7 +13,6 @@ from pgdorm.model._constraints import (
     _IndexOrder,
 )
 from pgdorm.model._expr import BoolPredicate, ExprBase, coerce_bool_predicate
-from pgdorm.model._expr_ops import OrderSpec
 from pgdorm.model._rules_constraints import all_table_indexes
 from pgdorm.model._table import AnyTable
 
@@ -112,9 +111,9 @@ def constraint_name(
 def _index_arg_name(table: AnyTable, item: IndexColArg) -> str:
     match item:
         case _IndexOrder(col_ref=ref):
+            if isinstance(ref, ExprBase):
+                return expr_slug(ref._rust.to_ddl_sql())
             return _resolve_table_cols(table, (ref,))[0]
-        case OrderSpec(column=col_name):
-            return col_name
         case ExprBase():
             return expr_slug(item._rust.to_ddl_sql())
         case _:

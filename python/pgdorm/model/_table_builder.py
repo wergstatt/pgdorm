@@ -103,7 +103,7 @@ def scoped_variant_constraints[TableClsT: TableRef](
                 unique=True,
                 where_sql=sw,
                 using=str(ix.using),
-                opclass=ix.opclass,
+                opclasses=ix.opclasses,
             ),
             columns=ix.columns,
             column_orders=ix.column_orders,
@@ -111,7 +111,8 @@ def scoped_variant_constraints[TableClsT: TableRef](
             nulls_not_distinct=ix.nulls_not_distinct,
             where_sql=sw,
             using=ix.using,
-            opclass=ix.opclass,
+            opclasses=ix.opclasses,
+            include=ix.include,
             exprs=ix.exprs,
             storage_params=ix.storage_params,
         )

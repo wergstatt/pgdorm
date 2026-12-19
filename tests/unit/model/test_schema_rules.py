@@ -269,7 +269,7 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
                     pg.Index.desc(cls.rank, nulls_last=True),
                 ),
                 pg.Index(pg.Index.asc(cls.tenant_code)),
-                pg.Index(cls.email.desc(nulls_last=True)),
+                pg.Index(pg.Index.desc(cls.email, nulls_last=True)),
             )
 
     assert SchemaRuleSample.__pg_columns__["species_type_id"].fk is not None
@@ -1267,7 +1267,7 @@ def test_explicit_schema_required_on_concrete_tables_and_type_tables() -> None:
 
 def test_schema_validation_guardrails_and_sti_dispatch() -> None:
     with pytest.raises(pg.SchemaLintError, match="opclass"):
-        pg.Index(Region.code, opclass="text_pattern_ops) WHERE (1=1")
+        pg.Index.col(Region.code, opclass="text_pattern_ops) WHERE (1=1")
 
     with pytest.raises(pg.SchemaLintError, match="secret=True"):
 
