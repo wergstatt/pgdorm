@@ -30,6 +30,7 @@ from tests.test_support.dorm import (
     Task,
     TaskKindType,
 )
+from tests.test_support.model_fixtures import ExplicitNoneFilterTable
 
 
 def test_column_descriptors_and_operators() -> None:
@@ -302,21 +303,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     assert len(NoneFilterTable.__pg_filters__) == 1
     assert NoneFilterTable.__pg_filters__[0](NoneFilterTable) is None
     assert "WHERE" not in pg.compile(pg.select(NoneFilterTable)).sql
-
-    class _FilterStubBase:
-        pass
-
-    class _ExplicitNoneStub(_FilterStubBase):
-        __default_filter__ = None
-
-    from pgdorm.model._schema._table_slots import collect_default_filters
-
-    assert (
-        collect_default_filters(
-            "_ExplicitNoneStub", (_ExplicitNoneStub, _FilterStubBase), _FilterStubBase
-        )
-        == ()
-    )
+    assert ExplicitNoneFilterTable.__pg_filters__ == ()
     # Single-column Table Pydantic serializer fast path (`len(col_names) == 1`)
     ta_single = TypeAdapter(NoneFilterTable)
     sc_obj = ta_single.validate_python({"none_filter_table_id": 7})
