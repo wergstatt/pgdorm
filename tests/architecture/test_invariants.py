@@ -309,3 +309,31 @@ def test_no_rust_coverage_suppression_attributes() -> None:
         "Coverage-suppression attributes are forbidden in Rust source files:\n  "
         + "\n  ".join(hits)
     )
+
+
+_RUST_PY_IMPORT_RE = re.compile(r'py\.import(?:_bound)?\(\s*"(pgdorm(?:\.[A-Za-z0-9_]+)*)"')
+
+
+def _pgdorm_module_exists(module: str) -> bool:
+    parts = module.split(".")[1:]
+    base = PKG_ROOT.joinpath(*parts) if parts else PKG_ROOT
+    return base.with_suffix(".py").is_file() or (base / "__init__.py").is_file()
+
+
+def test_rust_py_import_targets_exist() -> None:
+    """Every `py.import("pgdorm...")` literal in `pgdorm-py` must resolve under `python/pgdorm/`."""
+    missing: list[str] = []
+    checked = 0
+    for p in sorted((REPO_ROOT / "crates" / "pgdorm-py" / "src").rglob("*.rs")):
+        src = p.read_text(encoding="utf-8")
+        for match in _RUST_PY_IMPORT_RE.finditer(src):
+            module = match.group(1)
+            checked += 1
+            if not _pgdorm_module_exists(module):
+                lineno = src.count("\n", 0, match.start()) + 1
+                missing.append(f"{p.relative_to(REPO_ROOT)}:{lineno}: {module}")
+    assert checked > 0, 'Expected at least one py.import("pgdorm...") literal in pgdorm-py'
+    assert not missing, (
+        'Rust `py.import("pgdorm...")` references missing Python modules under python/pgdorm/:\n  '
+        + "\n  ".join(missing)
+    )

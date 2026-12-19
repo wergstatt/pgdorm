@@ -68,24 +68,31 @@ def _known_pkg_modules() -> frozenset[str]:
     return frozenset(mods)
 
 
+def _extract_import_from(node: ast.ImportFrom, known_mods: frozenset[str]) -> set[str]:
+    if not node.module:
+        return set()
+    found: set[str] = set()
+    has_non_module = False
+    for alias in node.names:
+        candidate = f"{node.module}.{alias.name}"
+        if alias.name != "*" and candidate in known_mods:
+            found.add(candidate)
+        else:
+            has_non_module = True
+    if has_non_module:
+        found.add(node.module)
+    return found
+
+
 def parse_imports(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     known_mods = _known_pkg_modules()
     found: set[str] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module:
-            has_non_module = False
-            for alias in node.names:
-                candidate = f"{node.module}.{alias.name}"
-                if alias.name != "*" and candidate in known_mods:
-                    found.add(candidate)
-                else:
-                    has_non_module = True
-            if has_non_module:
-                found.add(node.module)
+        if isinstance(node, ast.ImportFrom):
+            found.update(_extract_import_from(node, known_mods))
         elif isinstance(node, ast.Import):
-            for alias in node.names:
-                found.add(alias.name)
+            found.update(alias.name for alias in node.names)
     return sorted(found)
 
 
