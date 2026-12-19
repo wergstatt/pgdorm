@@ -29,15 +29,16 @@ Non-blank, non-comment SLOC across the repository (excluding vendored `upstream/
 <!-- dorm:arch contracts -->
 | Contract | import-linter type |
 | :--- | :--- |
-| Subpackages flow strictly downward (testing > typing > migrate > runtime > query > model > enums) | `layers` |
+| Subpackages flow strictly downward (codegraph > testing > typing > migrate > runtime > query > model > enums) | `layers` |
 | pgdorm.model sub-layers flow strictly downward (_schema > _rules > _fields > _expr) | `layers` |
 | pgdorm.query sub-layers flow strictly downward (_compile > _ast > _clauses) | `layers` |
 | pgdorm.runtime sub-layers flow strictly downward (_pool > _exec > _sql_cov > _primitives) | `layers` |
 | pgdorm.migrate sub-layers flow strictly downward (_cli > _exec > _plan > _catalog > enums) | `layers` |
+| pgdorm.codegraph sub-layers flow strictly downward (__main__ > _cli > _query > _sync > _schema > _extract) | `layers` |
 | Private `_modules` are imported only inside their own package (cross-package imports use facades) | `private modules` |
 | No import cycles between sibling modules at any depth | `acyclic siblings` |
 | pgdorm.testing builds only on the root `pgdorm` and `pgdorm.typing` facades | `forbidden` |
-| Only pgdorm.testing imports the root `pgdorm` facade (no internal module reaches back up) | `protected` |
+| Only pgdorm.testing and pgdorm.codegraph import the root `pgdorm` facade (no internal module reaches back up) | `protected` |
 <!-- /dorm:arch -->
 
 A few rules have no import-linter contract type and stay as AST checks in `tests/architecture/test_layers.py`:
@@ -84,6 +85,13 @@ A few rules have no import-linter contract type and stay as AST checks in `tests
 
 </details>
 
+<details markdown="1">
+<summary><code>pgdorm.codegraph</code>: five sub-layers, from extractors and schema up to the CLI and MCP server</summary>
+
+![Module dependencies inside the five pgdorm.codegraph sub-layers](../assets/art/diagrams/arch-codegraph.svg)
+
+</details>
+
 ## Coupling
 
 Afferent coupling (Ca) counts the packages that import a package, and efferent coupling (Ce) counts the packages it imports. Instability, Ce/(Ca+Ce), runs from 0 (everything depends on it, so change it with care) to 1 (nothing depends on it, so it is free to change). In a healthy layering, instability rises as you move up the layers.
@@ -91,32 +99,38 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 <!-- dorm:arch coupling -->
 | Package | Modules | Imports (efferent, Ce) | Imported by (afferent, Ca) | Instability |
 | :--- | ---: | :--- | ---: | ---: |
+| `codegraph` | 2 | `codegraph._cli`, `codegraph._query`, `codegraph._sync`, `codegraph._schema`, `codegraph._extract` | 0 | 1.00 |
+| `codegraph._cli` | 4 | `codegraph._query`, `codegraph._sync`, `runtime`, `_pgdorm` | 1 | 0.80 |
+| `codegraph._query` | 6 | `codegraph._sync`, `codegraph._schema`, `codegraph._extract`, `runtime`, `query`, `model` | 2 | 0.75 |
+| `codegraph._sync` | 5 | `codegraph._schema`, `migrate`, `runtime`, `query`, `_pgdorm` | 3 | 0.62 |
+| `codegraph._schema` | 2 | `model`, `enums` | 3 | 0.40 |
+| `codegraph._extract` | 7 | — | 2 | 0.00 |
 | `testing` | 9 | `pgdorm`, `typing` | 0 | 1.00 |
 | `pgdorm` | 1 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.83 |
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `query`, `model`, `enums` | 1 | 0.86 |
-| `migrate` | 2 | `migrate._cli`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 1 | 0.83 |
+| `migrate` | 2 | `migrate._cli`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 2 | 0.71 |
 | `migrate._cli` | 8 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.89 |
 | `migrate._exec` | 12 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.78 |
 | `migrate._plan` | 21 | `migrate._catalog`, `migrate.enums`, `model`, `enums`, `_pgdorm` | 3 | 0.62 |
 | `migrate._catalog` | 16 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 4 | 0.56 |
 | `migrate.enums` | 1 | `enums` | 3 | 0.25 |
-| `runtime` | 1 | `runtime._pool`, `runtime._exec`, `runtime._sql_cov`, `runtime._primitives` | 5 | 0.44 |
+| `runtime` | 1 | `runtime._pool`, `runtime._exec`, `runtime._sql_cov`, `runtime._primitives` | 8 | 0.33 |
 | `runtime._pool` | 6 | `runtime._exec`, `runtime._primitives`, `query`, `model`, `enums`, `_pgdorm` | 1 | 0.86 |
 | `runtime._exec` | 12 | `runtime._sql_cov`, `runtime._primitives`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.75 |
 | `runtime._sql_cov` | 11 | `runtime._primitives`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.71 |
 | `runtime._primitives` | 6 | `query`, `model`, `_pgdorm` | 4 | 0.43 |
-| `query` | 1 | `query._compile`, `query._ast`, `query._clauses`, `model`, `_pgdorm` | 9 | 0.36 |
+| `query` | 1 | `query._compile`, `query._ast`, `query._clauses`, `model`, `_pgdorm` | 11 | 0.31 |
 | `query._compile` | 9 | `query._ast`, `query._clauses`, `model`, `enums`, `_pgdorm` | 1 | 0.83 |
 | `query._ast` | 9 | `query._clauses`, `model`, `enums`, `_pgdorm` | 2 | 0.67 |
 | `query._clauses` | 16 | `model`, `enums`, `_pgdorm` | 3 | 0.50 |
-| `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr`, `enums` | 14 | 0.26 |
+| `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr`, `enums` | 16 | 0.24 |
 | `model._schema` | 12 | `model._rules`, `model._fields`, `model._expr`, `enums`, `_pgdorm` | 1 | 0.83 |
 | `model._rules` | 8 | `model._fields`, `model._expr`, `enums`, `_pgdorm` | 2 | 0.67 |
 | `model._fields` | 9 | `model._expr`, `enums`, `_pgdorm` | 3 | 0.50 |
 | `model._expr` | 12 | `enums`, `_pgdorm` | 4 | 0.33 |
-| `enums` | 1 | — | 18 | 0.00 |
+| `enums` | 1 | — | 19 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (85), `pgdorm._pgdorm` (83), `pgdorm.enums` (71), `pgdorm.query` (40), `pgdorm.migrate._catalog` (36).
+**Most imported from other packages:** `pgdorm.model` (87), `pgdorm._pgdorm` (86), `pgdorm.enums` (72), `pgdorm.query` (44), `pgdorm.migrate._catalog` (36).
 
 **Widest importers:** `pgdorm.query._clauses` (13), `pgdorm.migrate._catalog` (12), `pgdorm.runtime._exec._scoped` (12), `pgdorm.migrate._exec._runner_steps` (11), `pgdorm.model._expr` (11).
 <!-- /dorm:arch -->

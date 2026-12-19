@@ -16,10 +16,10 @@ from pgdorm.codegraph import (
     GraphFile,
     SymbolEdge,
     SymbolNode,
+    extract_repository,
     init_codegraph,
     sync_extraction,
 )
-from pgdorm.codegraph._extract import extract_repository
 from schema import DATABASE_URL
 
 REPO_KEY = "mini-dorm"

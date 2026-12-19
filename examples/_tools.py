@@ -37,6 +37,7 @@ ALLOWED_PGDORM_IMPORTS = frozenset(
         "pgdorm.migrate",
         "pgdorm.typing",
         "pgdorm.testing",
+        "pgdorm.codegraph",
     }
 )
 _TABLE_BASE_NAMES = frozenset(

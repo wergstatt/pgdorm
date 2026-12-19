@@ -18,8 +18,8 @@ Tests that need PostgreSQL start a throwaway container on their own (pass `--pg=
 
 | Folder | Marker | Needs PostgreSQL | Proves that… | Modules |
 | :--- | :--- | :---: | :--- | :---: |
-| [`tests/unit/`](./unit/) | `unit` | no | Pure logic: SQL compilation, schema rules, migration planning | 105 |
-| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against live PostgreSQL 18/19, directly and behind PgBouncer, with 1-RTT, `EXPLAIN`, and SQL AST branch coverage proofs | 134 |
+| [`tests/unit/`](./unit/) | `unit` | no | Pure logic: SQL compilation, schema rules, migration planning | 110 |
+| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against live PostgreSQL 18/19, directly and behind PgBouncer, with 1-RTT, `EXPLAIN`, and SQL AST branch coverage proofs | 136 |
 | [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, live `__wire__/` and `__probes__/` SQL included | 4 |
 | [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
 | [`tests/typing/`](./typing/) | `typing` | no | Correct code type-checks; wrong code is rejected | 4 |
@@ -38,7 +38,7 @@ These hold for every commit; the architecture tests fail otherwise.
 
 | Rule | Checked in |
 | :--- | :--- |
-| Import layering, facade-only cross-package imports, no sibling cycles (9 contracts in `pyproject.toml`) | `lint-imports` via [`test_archmap.py`](./architecture/test_archmap.py) |
+| Import layering, facade-only cross-package imports, no sibling cycles (10 contracts in `pyproject.toml`) | `lint-imports` via [`test_archmap.py`](./architecture/test_archmap.py) |
 | File-size and cognitive-complexity ratchet (`tools/archmap/budget.toml`) | [`test_archmap.py`](./architecture/test_archmap.py) |
 | Architecture diagrams and `tools/archmap/snapshot.json` match the live code | [`test_archmap.py`](./architecture/test_archmap.py) |
 | `_`-prefixed private modules, no import of an enclosing package facade, no `if TYPE_CHECKING:` | [`test_layers.py`](./architecture/test_layers.py) |
@@ -52,11 +52,12 @@ These hold for every commit; the architecture tests fail otherwise.
 Every test module, grouped by folder. *Shared helpers* lists what a folder borrows from elsewhere in `tests/`.
 
 <details>
-<summary><strong><code>tests/unit/</code></strong> — 8 scopes · 105 modules</summary>
+<summary><strong><code>tests/unit/</code></strong> — 9 scopes · 110 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
 | [`tests/unit/`](./unit/) | `test_cte_hoist_unnest_ergonomics`, `test_public_submodules`, `test_py315_features`, `test_testing_helpers` | `test_support`, `test_support.dorm` |
+| [`codegraph/`](./unit/codegraph/) | `test_cli_and_mcp`, `test_extract_md_and_linker`, `test_extract_python`, `test_extract_rust_and_ffi`, `test_schema_and_sync` | — |
 | [`docs/`](./unit/docs/) | `test_doc_guide_recipes`, `test_doc_guide_snippets` | `test_support.dorm` |
 | [`migrate/`](./unit/migrate/) | `test_adopt_alembic`, `test_backfill_and_partitions`, `test_cli_init_and_doctor`, `test_closed_world_and_objects`, `test_comments`, `test_ddl_wire_features`, `test_ergonomics`, `test_ident_and_type_canonicalization`, `test_index_canon_enum_backfill_and_composite_fk`, `test_migrate_pure`, `test_migrate_surface`, `test_migration_versioning`, `test_multischema_and_enums`, `test_multischema_cli`, `test_not_enforced_constraints`, `test_plan_diet`, `test_policy_cmd_and_typed_ops`, `test_prerequisites`, `test_rbac_migrations`, `test_rebase_and_squash`, `test_render_and_dry_run`, `test_replay_and_order`, `test_required_extensions`, `test_scaffold_and_constraints`, `test_unified_registry_and_objects` | `test_support.dorm`, `test_support.model_fixtures`, `test_support.rbac_fixtures` |
 | [`migrations/`](./unit/migrations/) | `test_deferrable_fks` | `test_support.dorm` |
@@ -68,12 +69,13 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 </details>
 
 <details>
-<summary><strong><code>tests/integration/</code></strong> — 30 scopes · 134 modules</summary>
+<summary><strong><code>tests/integration/</code></strong> — 31 scopes · 136 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
 | [`analytics/`](./integration/analytics/) | `test_keyset_and_locks`, `test_rollup_and_grouping`, `test_self_join`, `test_windows_and_qualify` | `test_support.dorm`, `test_support.factories` |
 | [`codecs/`](./integration/codecs/) | `test_codec_boundary_invariants`, `test_codecs`, `test_pg18_capability_gating` | `test_support.dorm`, `test_support.factories` |
+| [`codegraph/`](./integration/codegraph/) | `test_query_live`, `test_sync_live` | `test_support.dorm` |
 | [`crud/`](./integration/crud/) | `test_crud_verbs`, `test_into_include_live`, `test_into_nested_tables_live`, `test_into_projections`, `test_into_pydantic_and_dml`, `test_quickstart`, `test_readonly` | `test_support.dorm`, `test_support.factories` |
 | [`ddl/`](./integration/ddl/) | `test_ddl_wire_pg18` | `test_support.dorm` |
 | [`docs/`](./integration/docs/) | `test_doc_quickstart_and_library`, `test_field_notes_enums`, `test_field_notes_hydration`, `test_field_notes_uow`, `test_field_notes_wire_json` | `test_support.dorm` |
@@ -151,4 +153,4 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (270 test modules across 44 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (277 test modules across 46 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
