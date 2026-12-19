@@ -203,7 +203,7 @@ FROM _cov_p0;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 9 · python/pgdorm/migrate/_catalog/_ext_filter.py:139 (fetch_schemas_rels_and_exts) ══
+-- ══ query 9 · python/pgdorm/migrate/_catalog/_ext_filter.py:135 (fetch_schemas_rels_and_exts) ══
 -- coverage: 2/2 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -223,7 +223,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_namespace;
 
--- ══ query 10 · python/pgdorm/migrate/_catalog/_ext_filter.py:145 (fetch_schemas_rels_and_exts) ══
+-- ══ query 10 · python/pgdorm/migrate/_catalog/_ext_filter.py:141 (fetch_schemas_rels_and_exts) ══
 -- coverage: 7/8 branches (87.5%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -257,7 +257,7 @@ SELECT ARRAY[
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid;
 
--- ══ query 11 · python/pgdorm/migrate/_catalog/_ext_filter.py:163 (fetch_schemas_rels_and_exts) ══
+-- ══ query 11 · python/pgdorm/migrate/_catalog/_ext_filter.py:159 (fetch_schemas_rels_and_exts) ══
 -- coverage: 6/6 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -284,7 +284,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_depend;
 
--- ══ query 12 · python/pgdorm/migrate/_catalog/_ext_filter.py:168 (fetch_schemas_rels_and_exts) ══
+-- ══ query 12 · python/pgdorm/migrate/_catalog/_ext_filter.py:164 (fetch_schemas_rels_and_exts) ══
 -- coverage: 0/0 branches (100.0%) · 3 execs
 --
 -- application SQL:
@@ -296,7 +296,7 @@ FROM pg_catalog.pg_depend;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:715 (_introspect_target_schemas) ══
+-- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:111 (_introspect_target_schemas) ══
 -- coverage: 22/26 branches (84.6%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -406,7 +406,7 @@ _cov_p4 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4;
 
--- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:742 (_introspect_target_schemas) ══
+-- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:138 (_introspect_target_schemas) ══
 -- coverage: 2/2 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -425,7 +425,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_attrdef;
 
--- ══ query 15 · python/pgdorm/migrate/_catalog/_from_pg.py:751 (_introspect_target_schemas) ══
+-- ══ query 15 · python/pgdorm/migrate/_catalog/_from_pg.py:147 (_introspect_target_schemas) ══
 -- coverage: 6/8 branches (75.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -457,7 +457,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_constraint;
 
--- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:777 (_introspect_target_schemas) ══
+-- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:173 (_introspect_target_schemas) ══
 -- coverage: 6/6 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -489,7 +489,7 @@ FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
 JOIN pg_catalog.pg_am ON idx_cls.relam = pg_am.oid;
 
--- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:801 (_introspect_target_schemas) ══
+-- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:197 (_introspect_target_schemas) ══
 -- coverage: 0/2 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -508,7 +508,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_partitioned_table;
 
--- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:810 (_introspect_target_schemas) ══
+-- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:206 (_introspect_target_schemas) ══
 -- coverage: 0/2 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -528,7 +528,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_policy;
 
--- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:824 (_introspect_target_schemas) ══
+-- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:220 (_introspect_target_schemas) ══
 -- coverage: 5/6 branches (83.3%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -555,7 +555,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_description;
 
--- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:841 (_introspect_target_schemas) ══
+-- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:237 (_introspect_target_schemas) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -567,7 +567,7 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 21 · python/pgdorm/migrate/_catalog/_from_pg.py:841 (_introspect_target_schemas) ══
+-- ══ query 21 · python/pgdorm/migrate/_catalog/_from_pg.py:237 (_introspect_target_schemas) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -579,7 +579,7 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 22 · python/pgdorm/migrate/_catalog/_from_pg.py:841 (_introspect_target_schemas) ══
+-- ══ query 22 · python/pgdorm/migrate/_catalog/_from_pg.py:237 (_introspect_target_schemas) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -591,7 +591,7 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 23 · python/pgdorm/migrate/_catalog/_from_pg.py:841 (_introspect_target_schemas) ══
+-- ══ query 23 · python/pgdorm/migrate/_catalog/_from_pg.py:237 (_introspect_target_schemas) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -603,7 +603,7 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 24 · python/pgdorm/migrate/_catalog/_from_pg.py:841 (_introspect_target_schemas) ══
+-- ══ query 24 · python/pgdorm/migrate/_catalog/_from_pg.py:237 (_introspect_target_schemas) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -743,7 +743,7 @@ FROM _pgdorm.migration_record;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 31 · python/pgdorm/migrate/_exec/_runner.py:140 (_fetch_records_and_fks) ══
+-- ══ query 31 · python/pgdorm/migrate/_exec/_runner_steps.py:101 (_fetch_records_and_fks) ══
 -- coverage: 2/6 branches (33.3%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -771,7 +771,7 @@ SELECT ARRAY[
 ]
 FROM _pgdorm.migration_record;
 
--- ══ query 32 · python/pgdorm/migrate/_exec/_runner.py:140 (_fetch_records_and_fks) ══
+-- ══ query 32 · python/pgdorm/migrate/_exec/_runner_steps.py:101 (_fetch_records_and_fks) ══
 -- coverage: 5/6 branches (83.3%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -799,7 +799,7 @@ SELECT ARRAY[
 ]
 FROM _pgdorm.migration_record;
 
--- ══ query 33 · python/pgdorm/migrate/_exec/_runner.py:141 (_fetch_records_and_fks) ══
+-- ══ query 33 · python/pgdorm/migrate/_exec/_runner_steps.py:102 (_fetch_records_and_fks) ══
 -- coverage: 16/20 branches (80.0%) · 2 execs · timing: read_only
 --
 -- application SQL:
