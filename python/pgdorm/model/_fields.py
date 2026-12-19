@@ -201,6 +201,31 @@ def public_id(
     )
 
 
+def _build_fk_spec(
+    target: ColBase | TableRef,
+    *,
+    on_delete: OnDelete,
+    auto_index: bool = True,
+    deferrable: bool = False,
+    initially_deferred: bool = False,
+    enforced: bool = True,
+) -> ForeignKeySpec:
+    ref_schema, ref_table, ref_col, ref_tt, ref_ro, ref_pg_type = _resolve_fk_target(target)
+    return ForeignKeySpec(
+        ref_table=ref_table,
+        ref_column=ref_col,
+        ref_schema=ref_schema,
+        on_delete=on_delete,
+        auto_index=auto_index,
+        deferrable=deferrable,
+        initially_deferred=initially_deferred,
+        enforced=enforced,
+        ref_type_table=ref_tt,
+        ref_read_only=ref_ro,
+        ref_pg_type=ref_pg_type,
+    )
+
+
 def partition_key(
     fk: ColBase | TableRef | None = None,
     *,
@@ -217,17 +242,7 @@ def partition_key(
                 "pg.partition_key(fk, ...) requires an explicit `on_delete=pg.enums.OnDelete.*`."
             )
         _require_enum(on_delete, OnDelete, param="on_delete")
-        ref_schema, ref_table, ref_col, ref_tt, ref_ro, ref_pg_type = _resolve_fk_target(fk)
-        fk_spec = ForeignKeySpec(
-            ref_table=ref_table,
-            ref_column=ref_col,
-            ref_schema=ref_schema,
-            on_delete=on_delete,
-            auto_index=auto_index,
-            ref_type_table=ref_tt,
-            ref_read_only=ref_ro,
-            ref_pg_type=ref_pg_type,
-        )
+        fk_spec = _build_fk_spec(fk, on_delete=on_delete, auto_index=auto_index)
     elif on_delete is not None:
         raise SchemaLintError("pg.partition_key(on_delete=...) is only valid when `fk` is given.")
     return _with_default(
@@ -277,19 +292,13 @@ def fk(  # noqa: PLR0913 — grandfathered public API (archmap budget: 11)
 ) -> _FieldSpecReturn:
     _require_enum(on_delete, OnDelete, param="on_delete")
     _require_opt_enum(nulls, UniqueNulls, param="nulls")
-    ref_schema, ref_table, ref_col, ref_tt, ref_ro, ref_pg_type = _resolve_fk_target(target)
-    fk_spec = ForeignKeySpec(
-        ref_table=ref_table,
-        ref_column=ref_col,
-        ref_schema=ref_schema,
+    fk_spec = _build_fk_spec(
+        target,
         on_delete=on_delete,
         auto_index=auto_index,
         deferrable=deferrable,
         initially_deferred=initially_deferred,
         enforced=enforced,
-        ref_type_table=ref_tt,
-        ref_read_only=ref_ro,
-        ref_pg_type=ref_pg_type,
     )
     return _with_default(
         _FieldSpec(unique=unique, nulls=nulls, immutable=immutable, fk=fk_spec, comment=comment),

@@ -1,4 +1,3 @@
-import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from enum import Enum
@@ -13,6 +12,7 @@ from pgdorm.model._auto_ident import (
     auto_ix_ident,
     auto_temporal_ident,
     auto_uq_ident,
+    expr_slug,
 )
 from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._constraints import (
@@ -603,10 +603,6 @@ def _resolve_foreign_key_constraint(
     )
 
 
-def _expr_slug(expr_sql: str) -> str:
-    return f"expr_{hashlib.blake2b(expr_sql.encode(), digest_size=4).hexdigest()}"
-
-
 def _resolve_index_col(
     cls: SchemaTableCls,
     item: IndexColArg,
@@ -639,7 +635,7 @@ def _resolve_index_col(
                 cls.__name__, "Index(expr)", item._rust.referenced_columns(), columns
             )
             sql = item._rust.to_ddl_sql()
-            return (_expr_slug(sql), IndexOrder.ASC, sql)
+            return (expr_slug(sql), IndexOrder.ASC, sql)
         case _:
             return (resolve_ref(item), IndexOrder.ASC, None)
 
@@ -993,34 +989,52 @@ def _logical_fk_from_spec(col_name: str, lfk: LogicalForeignKeySpec) -> Resolved
     )
 
 
-def _btree_leading_cols(
-    columns: dict[str, ColBase],
-    order: list[str],
-    pk_order: tuple[str, ...],
-    bucket: _ConstraintBucket,
+def leftmost_indexed_cols(
+    columns: Mapping[str, ColBase],
+    pk_order: Sequence[str],
+    uniques: Sequence[ResolvedUnique],
+    indexes: Sequence[ResolvedIndex],
+    *,
+    temporal: Sequence[ResolvedTemporal] = (),
+    fks: Sequence[ResolvedForeignKey] = (),
+    btree_only_non_partial: bool = False,
 ) -> set[str]:
     leading: set[str] = set(pk_order[:1])
-    leading.update(n for n in order if columns[n].unique)
-    leading.update(uq.columns[0] for uq in bucket.uniques)
-    leading.update(
-        idx.columns[0]
-        for idx in bucket.indexes
-        if idx.where_sql is None and str(idx.using) == "btree"
-    )
+    leading.update(c.name for c in columns.values() if c.unique)
+    leading.update(uq.columns[0] for uq in uniques if uq.columns)
+    leading.update(tc.columns[0] if tc.columns else tc.range_column for tc in temporal)
+    if btree_only_non_partial:
+        leading.update(
+            idx.columns[0]
+            for idx in indexes
+            if idx.columns and idx.where_sql is None and str(idx.using) == "btree"
+        )
+    else:
+        leading.update(
+            idx.columns[0]
+            for idx in indexes
+            if idx.columns and not (idx.exprs and idx.exprs[0] is not None)
+        )
+    leading.update(rfk.columns[0] for rfk in fks if rfk.auto_index and rfk.columns)
     return leading
 
 
 def _append_logical_fk_auto_indexes(
     cls: SchemaTableCls,
     columns: dict[str, ColBase],
-    order: list[str],
     pk_order: tuple[str, ...],
     bucket: _ConstraintBucket,
     logical_fks: list[ResolvedForeignKey],
 ) -> None:
     if not logical_fks:
         return
-    covered = _btree_leading_cols(columns, order, pk_order, bucket)
+    covered = leftmost_indexed_cols(
+        columns,
+        pk_order,
+        bucket.uniques,
+        bucket.indexes,
+        btree_only_non_partial=True,
+    )
     for lfk in logical_fks:
         col_name = lfk.columns[0]
         if not lfk.auto_index or col_name in covered:
@@ -1065,7 +1079,7 @@ def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order:
         for col_name in order
         if (lfk := columns[col_name].logical_fk) is not None
     ]
-    _append_logical_fk_auto_indexes(cls, columns, order, pk_order, bucket, logical_fks)
+    _append_logical_fk_auto_indexes(cls, columns, pk_order, bucket, logical_fks)
     cls.__pg_pk_order__ = pk_order
     cls.__pg_resolved_fks__ = tuple(bucket.fks)
     cls.__pg_logical_fks__ = tuple(logical_fks)
@@ -1296,24 +1310,28 @@ def build_and_attach_col[TableClsT: TableRef](
     return descriptor, spec
 
 
+def all_table_indexes(cls: SchemaTableCls) -> list[ResolvedIndex]:
+    """Return explicit + auto-FK indexes (from Rust `auto_fk_indexes`) for a concrete table."""
+    out = list(cls.__pg_resolved_indexes__)
+    if not cls.__pg_read_only__ and not cls.__pg_abstract__:
+        out.extend(
+            ResolvedIndex(name=name, columns=tuple(cols), where_sql=where_sql)
+            for name, cols, where_sql in auto_fk_indexes(cls._to_ir_spec())
+        )
+    return out
+
+
 def resolve_table_index_entries(cls: SchemaTableCls) -> tuple[tuple[str, str], ...]:
     """Return `(name, details)` pairs for explicit + auto-FK indexes for collision detection."""
-    auto = auto_fk_indexes(cls._to_ir_spec())
-    return (
-        *(
-            (
-                idx.name,
-                format_index_details(
-                    idx.columns,
-                    using=str(idx.using),
-                    opclass=idx.opclass,
-                    where_sql=idx.where_sql,
-                ),
-            )
-            for idx in cls.__pg_resolved_indexes__
-        ),
-        *(
-            (name, format_index_details(cols, where_sql=where_sql))
-            for name, cols, where_sql in auto
-        ),
+    return tuple(
+        (
+            idx.name,
+            format_index_details(
+                idx.columns,
+                using=str(idx.using),
+                opclass=idx.opclass,
+                where_sql=idx.where_sql,
+            ),
+        )
+        for idx in all_table_indexes(cls)
     )

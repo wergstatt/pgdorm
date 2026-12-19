@@ -12,6 +12,7 @@ from pgdorm.model._rules_constraints import (
     InheritanceTableCls,
     SchemaTableCls,
     build_and_attach_col,
+    leftmost_indexed_cols,
     pg_ident_key,
     resolve_constraints,
     resolve_discriminator_pg_type,
@@ -282,19 +283,16 @@ def _validate_unreferenced_id_columns(permanent_tables: Sequence[SchemaTableCls]
 
 
 def _leftmost_indexed_columns(tbl: SchemaTableCls) -> frozenset[str]:
-    cols: set[str] = set(tbl.__pg_pk_order__[:1])
-    cols.update(c.name for c in tbl.__pg_columns__.values() if c.unique)
-    cols.update(uq.columns[0] for uq in tbl.__pg_resolved_uniques__ if uq.columns)
-    cols.update(
-        tc.columns[0] if tc.columns else tc.range_column for tc in tbl.__pg_resolved_temporal__
+    return frozenset(
+        leftmost_indexed_cols(
+            tbl.__pg_columns__,
+            tbl.__pg_pk_order__,
+            tbl.__pg_resolved_uniques__,
+            tbl.__pg_resolved_indexes__,
+            temporal=tbl.__pg_resolved_temporal__,
+            fks=tbl.__pg_resolved_fks__,
+        )
     )
-    cols.update(
-        idx.columns[0]
-        for idx in tbl.__pg_resolved_indexes__
-        if idx.columns and not (idx.exprs and idx.exprs[0] is not None)
-    )
-    cols.update(rfk.columns[0] for rfk in tbl.__pg_resolved_fks__ if rfk.auto_index and rfk.columns)
-    return frozenset(cols)
 
 
 def _index_roles(roles: Sequence[Role]) -> dict[str, Role]:

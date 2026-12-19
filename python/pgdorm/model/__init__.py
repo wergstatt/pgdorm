@@ -8,6 +8,7 @@ from pgdorm.model._auto_ident import (
     auto_pk_ident,
     auto_temporal_ident,
     auto_uq_ident,
+    expr_slug,
 )
 from pgdorm.model._columns import (
     Assign,
@@ -314,6 +315,7 @@ __all__ = [
     "current_date",
     "discriminator",
     "dump_json",
+    "expr_slug",
     "extract",
     "extract_class_annotations",
     "fixed_variant",

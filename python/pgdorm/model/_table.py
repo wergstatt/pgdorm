@@ -15,12 +15,9 @@ from pgdorm.model._columns import ColBase, alias_table
 from pgdorm.model._constraints import (
     PLAIN_INHERITANCE,
     ExternalPartition,
-    Generated,
     InheritanceInfo,
     PartitionBy,
-    Policy,
     StiVariantInfo,
-    TableConstraint,
 )
 from pgdorm.model._defaults import _FieldSpec, validate_comment
 from pgdorm.model._expr import BoolPredicate
@@ -69,7 +66,7 @@ from pgdorm.model._table_builder import (
     validate_table_class_attrs,
     validate_table_subclass_kwargs,
 )
-from pgdorm.model._type_table import TypeTable
+from pgdorm.model._type_table import TypeTable, _TableSchemaAttrs
 from pgdorm.model._types import (
     Extension,
     PgValue,
@@ -81,7 +78,7 @@ from pgdorm.model._types import (
 
 @disjoint_base
 @dataclass_transform(kw_only_default=True, field_specifiers=_spec.FIELD_SPECIFIERS)
-class Table(metaclass=TableMeta):
+class Table(_TableSchemaAttrs, metaclass=TableMeta):
     __slots__ = ("_pg_omitted_mask", "_pg_xmin")
     __hash__ = None
     _pg_omitted_mask: int
@@ -125,18 +122,6 @@ class Table(metaclass=TableMeta):
     __pg_extensions__: ClassVar[tuple[Extension, ...]] = ()
     __pg_unlogged__: ClassVar[bool] = False
     __pg_comment__: ClassVar[str | None] = None
-
-    @classmethod
-    def __constraints__(cls) -> tuple[TableConstraint, ...]:
-        return ()
-
-    @classmethod
-    def __policies__(cls) -> tuple[Policy, ...]:
-        return ()
-
-    @classmethod
-    def __generated__(cls) -> tuple[Generated, ...]:
-        return ()
 
     @classmethod
     def __default_filter__(cls) -> BoolPredicate | None:

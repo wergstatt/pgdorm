@@ -330,12 +330,16 @@ def _to_rust_or_param(other: object, pg_type: str) -> RustExpr:
     return RustExpr.param(other, pg_type)  # ty: ignore[invalid-argument-type]
 
 
+def _coerce_param_or_rust(value: object, *, default_pg_type: str) -> RustExpr | None:
+    reject_setting_in_expr(value)
+    if isinstance(value, ParamRefBase):
+        return RustExpr.param_slot(value.name, value.pg_type or default_pg_type)
+    return _call_to_rust_value(value)
+
+
 def _json_key_rust(key: object) -> RustExpr:
-    reject_setting_in_expr(key)
-    if isinstance(key, ParamRefBase):
-        return RustExpr.param_slot(key.name, key.pg_type or "text")
-    if (key_rust := _call_to_rust_value(key)) is not None:
-        return key_rust
+    if (rust := _coerce_param_or_rust(key, default_pg_type="text")) is not None:
+        return rust
     if isinstance(key, str):
         return RustExpr.param(key, "text")
     if isinstance(key, int) and not isinstance(key, bool):
@@ -344,32 +348,23 @@ def _json_key_rust(key: object) -> RustExpr:
 
 
 def _json_str_key_rust(key: object) -> RustExpr:
-    reject_setting_in_expr(key)
-    if isinstance(key, ParamRefBase):
-        return RustExpr.param_slot(key.name, key.pg_type or "text")
-    if (key_rust := _call_to_rust_value(key)) is not None:
-        return key_rust
+    if (rust := _coerce_param_or_rust(key, default_pg_type="text")) is not None:
+        return rust
     if isinstance(key, str):
         return RustExpr.param(key, "text")
     raise TypeError(f".json_has_key(...) expects a str key, got {type(key).__name__}")
 
 
 def _json_contains_rust(value: object) -> RustExpr:
-    reject_setting_in_expr(value)
-    if isinstance(value, ParamRefBase):
-        return RustExpr.param_slot(value.name, value.pg_type or "jsonb")
-    if (val_rust := _call_to_rust_value(value)) is not None:
-        return val_rust
+    if (rust := _coerce_param_or_rust(value, default_pg_type="jsonb")) is not None:
+        return rust
     # typing-boundary: JSONB containment probe accepts Pydantic model, dataclass, or JSON dict/list
     return RustExpr.param(value, "jsonb")  # ty: ignore[invalid-argument-type]
 
 
 def _json_keys_rust(keys: object, *, method: str) -> RustExpr:
-    reject_setting_in_expr(keys)
-    if isinstance(keys, ParamRefBase):
-        return RustExpr.param_slot(keys.name, keys.pg_type or "text[]")
-    if (keys_rust := _call_to_rust_value(keys)) is not None:
-        return keys_rust
+    if (rust := _coerce_param_or_rust(keys, default_pg_type="text[]")) is not None:
+        return rust
     if isinstance(keys, (str, bytes, bytearray)) or not isinstance(keys, Sequence):
         raise TypeError(f".{method}(...) expects a sequence of str keys, got {type(keys).__name__}")
     key_list = list(keys)

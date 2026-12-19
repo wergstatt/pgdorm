@@ -160,7 +160,6 @@ def _validate_server_default(expr: str) -> str:
 class ServerDefault:
     sql: str | None = None
     is_identity: bool = False
-    is_pk_mode: bool = False
     client_factory: Callable[[], PgValue] | None = None
 
     def __post_init__(self) -> None:
@@ -175,14 +174,13 @@ class ServerDefaultExprBase:
 
     sql: str | None
     is_identity: bool
-    is_pk_mode: bool
     client_factory: Callable[[], PgValue] | None
 
 
 class ServerDefaultExpr[T](Expr[T], ServerDefaultExprBase):
     """Expression that also acts as a PostgreSQL server-side column `DEFAULT` (e.g. `pg.now()`)."""
 
-    __slots__ = ("client_factory", "is_identity", "is_pk_mode", "sql")
+    __slots__ = ("client_factory", "is_identity", "sql")
 
     def __init__(
         self,
@@ -194,7 +192,6 @@ class ServerDefaultExpr[T](Expr[T], ServerDefaultExprBase):
         super().__init__(rust, pg_type=pg_type)
         self.sql = sql
         self.is_identity = False
-        self.is_pk_mode = False
         self.client_factory = None
 
 
