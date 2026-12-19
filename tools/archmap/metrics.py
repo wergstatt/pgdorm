@@ -10,6 +10,7 @@ lazy import complexipy
 from archmap.local_tables import local_table_counts
 from archmap.paths import BENCH_DIR, BUDGET_TOML, CRATES_DIR, PKG_ROOT, TOOLS_DIR, rel
 from docsgen.usage_index import UNREFERENCED_API_SECTIONS, collect_unreferenced_public_api
+from repo_lint_rules import collect_typing_aliases, is_typing_any_ref, is_typing_cast_call
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -83,10 +84,14 @@ class Overrun:
         return f"{self.key}: {self.value} {unit} > grandfathered cap {self.cap} (debt grew)"
 
 
+@cache
+def _python_source_files() -> tuple[Path, ...]:
+    return tuple(sorted(p for root in (PKG_ROOT, TOOLS_DIR, BENCH_DIR) for p in root.rglob("*.py")))
+
+
 def source_files() -> list[Path]:
-    py = sorted(p for root in (PKG_ROOT, TOOLS_DIR, BENCH_DIR) for p in root.rglob("*.py"))
     rs = sorted(p for p in CRATES_DIR.glob("*/src/**/*.rs"))
-    return [*py, *rs]
+    return [*_python_source_files(), *rs]
 
 
 def loc(path: Path) -> int:
@@ -131,7 +136,7 @@ def _walk_fn_args(
 def function_arg_counts() -> dict[str, int]:
     """Non-self/cls parameter count per `path::function` (excluding `@overload` stubs)."""
     counts: dict[str, int] = {}
-    for path in sorted(p for root in (PKG_ROOT, TOOLS_DIR, BENCH_DIR) for p in root.rglob("*.py")):
+    for path in _python_source_files():
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         _walk_fn_args(tree.body, rel(path), (), counts)
     return counts
@@ -141,7 +146,7 @@ def function_arg_counts() -> dict[str, int]:
 def function_complexity() -> dict[str, int]:
     """Cognitive complexity (SonarSource rules, via complexipy) per `path::function`."""
     scores: dict[str, int] = {}
-    for path in sorted(p for root in (PKG_ROOT, TOOLS_DIR, BENCH_DIR) for p in root.rglob("*.py")):
+    for path in _python_source_files():
         for fn in complexipy.file_complexity(str(path)).functions:
             key = f"{rel(path)}::{fn.name}"
             scores[key] = max(scores.get(key, 0), fn.complexity)
@@ -157,65 +162,20 @@ def file_complexity() -> dict[str, int]:
     return totals
 
 
-def _record_typing_from(
-    node: ast.ImportFrom, cast_aliases: set[str], any_aliases: set[str]
-) -> None:
-    for alias in node.names:
-        bound = alias.asname or alias.name
-        if alias.name == "cast":
-            cast_aliases.add(bound)
-        elif alias.name == "Any":
-            any_aliases.add(bound)
-
-
-def _typing_aliases(tree: ast.AST) -> tuple[set[str], set[str], set[str]]:
-    cast_aliases: set[str] = set()
-    any_aliases: set[str] = set()
-    typing_aliases: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "typing":
-            _record_typing_from(node, cast_aliases, any_aliases)
-        elif isinstance(node, ast.Import):
-            typing_aliases.update(a.asname or a.name for a in node.names if a.name == "typing")
-    return cast_aliases, any_aliases, typing_aliases
-
-
-def _is_typing_cast(node: ast.Call, cast_aliases: set[str], typing_aliases: set[str]) -> bool:
-    if isinstance(node.func, ast.Name) and node.func.id in cast_aliases:
-        return True
-    return (
-        isinstance(node.func, ast.Attribute)
-        and node.func.attr == "cast"
-        and isinstance(node.func.value, ast.Name)
-        and node.func.value.id in typing_aliases
-    )
-
-
-def _is_typing_any(
-    node: ast.Name | ast.Attribute, any_aliases: set[str], typing_aliases: set[str]
-) -> bool:
-    if isinstance(node, ast.Name) and node.id in any_aliases:
-        return True
-    return (
-        isinstance(node, ast.Attribute)
-        and node.attr == "Any"
-        and isinstance(node.value, ast.Name)
-        and node.value.id in typing_aliases
-    )
-
-
 def _count_typing_refs(pkg_root: Path) -> tuple[int, int]:
     casts = 0
     anys = 0
     for path in sorted(pkg_root.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        cast_aliases, any_aliases, typing_aliases = _typing_aliases(tree)
+        cast_aliases, any_aliases, typing_aliases = collect_typing_aliases(tree)
         if not (cast_aliases or any_aliases or typing_aliases):
             continue
         for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and _is_typing_cast(node, cast_aliases, typing_aliases):
+            if isinstance(node, ast.Call) and is_typing_cast_call(
+                node, cast_aliases, typing_aliases
+            ):
                 casts += 1
-            elif isinstance(node, (ast.Name, ast.Attribute)) and _is_typing_any(
+            elif isinstance(node, (ast.Name, ast.Attribute)) and is_typing_any_ref(
                 node, any_aliases, typing_aliases
             ):
                 anys += 1

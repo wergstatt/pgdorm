@@ -23,6 +23,7 @@ from typing import Annotated
 from cyclopts import App, Parameter
 
 from release import Version
+from subproc import run_git
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ACCEPTED = REPO_ROOT / "tests" / "compat" / "accepted_breaks.toml"
@@ -35,14 +36,11 @@ def normalize_example_name(name: str) -> str:
 
 
 def latest_tag() -> str:
-    out = subprocess.run(
-        ["git", "describe", "--tags", "--abbrev=0", "--match", "v*"],
+    return run_git(
+        ["describe", "--tags", "--abbrev=0", "--match", "v*"],
         cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
         check=True,
-    )
-    return out.stdout.strip()
+    ).stdout.strip()
 
 
 def workspace_version() -> Version:

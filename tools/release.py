@@ -24,6 +24,7 @@ from release_notes import (
     generate_release_notes,
     parse_conventional_commit,
 )
+from subproc import run_git, run_uv
 
 __all__ = [
     "BREAKING_FOOTER_RE",
@@ -150,11 +151,11 @@ def read_cargo_lock_version(root: Path = REPO_ROOT, package_name: str = "pgdorm-
 
 
 def _run_git(args: Sequence[str], *, root: Path = REPO_ROOT) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], cwd=root, text=True, capture_output=True, check=False)
+    return run_git(args, cwd=root)
 
 
 def _run_uv(args: Sequence[str], root: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["uv", *args], cwd=root, text=True, capture_output=True, check=False)
+    return run_uv(args, cwd=root)
 
 
 def build_macos_wheel(

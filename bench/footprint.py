@@ -25,6 +25,7 @@ from packaging.tags import sys_tags
 from packaging.utils import canonicalize_name, parse_wheel_filename
 
 from bench.footprint_contenders import CONTENDERS, ContenderSpec
+from bench.run import vcs_revision
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LOCK_PATH = REPO_ROOT / "uv.lock"
@@ -224,16 +225,6 @@ def _measure_contender(
     )
 
 
-def _vcs_revision() -> str:
-    try:
-        tmpl = 'change_id.short(12) ++ "/" ++ commit_id.short(12)'
-        cmd = ["jj", "--no-pager", "log", "-r", "@", "-T", tmpl, "--no-graph"]
-        out = subprocess.check_output(cmd, cwd=REPO_ROOT, text=True, stderr=subprocess.DEVNULL)
-        return out.strip() or "unknown"
-    except OSError, subprocess.SubprocessError:
-        return "unknown"
-
-
 def collect_footprint() -> dict[str, Any]:
     lock = _load_lock()
     raw_env = default_environment()
@@ -248,7 +239,7 @@ def collect_footprint() -> dict[str, Any]:
             "arch": platform.machine(),
             "python": platform.python_version(),
             "wheel_tag": str(next(iter(sys_tags()))),
-            "vcs_revision": _vcs_revision(),
+            "vcs_revision": vcs_revision(),
         },
         "contender_order": [item.key for item in items],
         "contenders": {item.key: asdict(item) for item in items},

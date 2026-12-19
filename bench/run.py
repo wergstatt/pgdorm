@@ -64,7 +64,7 @@ def vcs_revision() -> str:
                 "@",
                 "--no-graph",
                 "-T",
-                "change_id.short() ++ '/' ++ commit_id.short()",
+                "change_id.short(12) ++ '/' ++ commit_id.short(12)",
             ],
             cwd=REPO_ROOT,
             text=True,

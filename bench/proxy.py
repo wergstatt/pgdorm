@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import threading
 from dataclasses import dataclass
+from urllib.parse import urlparse, urlunparse
 
 _SSL_OR_GSS_CODES = frozenset({80877103, 80877104})
 _PARSE_TAG = ord("P")
@@ -32,6 +33,21 @@ class WireStats:
             "bytes_tx": self.bytes_tx,
             "bytes_rx": self.bytes_rx,
         }
+
+
+def rewrite_dsn_for_proxy(dsn: str, proxy_port: int) -> str:
+    parsed = urlparse(dsn)
+    auth = ""
+    if parsed.username:
+        auth = parsed.username
+        if parsed.password is not None:
+            auth += f":{parsed.password}"
+        auth += "@"
+    return urlunparse(parsed._replace(netloc=f"{auth}127.0.0.1:{proxy_port}"))
+
+
+def normalize_sql_shape(sql: str) -> str:
+    return " ".join(sql.split())
 
 
 class PgWireProxy:
