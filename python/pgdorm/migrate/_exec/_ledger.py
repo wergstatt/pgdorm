@@ -497,8 +497,6 @@ async def fetch_failed_attempt_steps(
     versions: Sequence[str],
 ) -> dict[tuple[str, UUID], frozenset[int]]:
     """Return applied step indices from FAILED attempts after `min_id`, keyed by (ver, sum)."""
-    if not versions:
-        return {}
     query = (
         select(MigrationStepRecord)
         .join(MigrationRecord)

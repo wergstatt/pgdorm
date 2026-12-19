@@ -203,7 +203,7 @@ FROM _cov_p0;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 9 · python/pgdorm/migrate/_catalog/_ext_filter.py:154 (fetch_schemas_rels_and_exts) ══
+-- ══ query 9 · python/pgdorm/migrate/_catalog/_ext_filter.py:140 (fetch_schemas_rels_and_exts) ══
 -- coverage: 2/2 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -223,7 +223,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_namespace;
 
--- ══ query 10 · python/pgdorm/migrate/_catalog/_ext_filter.py:160 (fetch_schemas_rels_and_exts) ══
+-- ══ query 10 · python/pgdorm/migrate/_catalog/_ext_filter.py:146 (fetch_schemas_rels_and_exts) ══
 -- coverage: 7/8 branches (87.5%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -257,7 +257,7 @@ SELECT ARRAY[
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid;
 
--- ══ query 11 · python/pgdorm/migrate/_catalog/_ext_filter.py:178 (fetch_schemas_rels_and_exts) ══
+-- ══ query 11 · python/pgdorm/migrate/_catalog/_ext_filter.py:164 (fetch_schemas_rels_and_exts) ══
 -- coverage: 6/6 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -284,7 +284,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_depend;
 
--- ══ query 12 · python/pgdorm/migrate/_catalog/_ext_filter.py:183 (fetch_schemas_rels_and_exts) ══
+-- ══ query 12 · python/pgdorm/migrate/_catalog/_ext_filter.py:169 (fetch_schemas_rels_and_exts) ══
 -- coverage: 0/0 branches (100.0%) · 3 execs
 --
 -- application SQL:

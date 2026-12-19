@@ -43,20 +43,6 @@ def build_ext_owner_map(
     }
 
 
-async def fetch_existing_schemas(
-    conn: Pool | Transaction, schemas: Sequence[str]
-) -> tuple[str, ...]:
-    if not schemas:  # pragma: no cover
-        return ()
-    rows = await conn.all(
-        select(PgNamespace)
-        .columns(PgNamespace.nspname)
-        .where(PgNamespace.nspname.in_any(list(schemas)))
-        .order_by(PgNamespace.nspname.asc())
-    )
-    return tuple(str(r[0]) for r in rows)
-
-
 async def extension_installed(conn: Pool | Transaction, extname: str) -> bool:
     """Return whether PostgreSQL extension `extname` is installed in `pg_catalog.pg_extension`."""
     row = await conn.one_or_none(

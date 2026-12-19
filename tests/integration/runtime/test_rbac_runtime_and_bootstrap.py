@@ -80,6 +80,31 @@ async def test_create_all_bootstraps_rbac_rls_and_is_idempotent(pg_db: TestDB) -
     with pytest.raises(pg.PostgresError) as err_info:
         await boot._exec_ddl_if_absent(pg_db._rust, bad_policy)
     assert err_info.value.sqlstate == "42P01"
+    # Existing role returns False (42710), fresh role returns True.
+    assert (
+        await boot._exec_ddl_if_absent(
+            pg_db._rust, rust_mod.RustCompiledDdl.create_role(fresh_role.name)
+        )
+        is False
+    )
+    tmp_role_name = f"rbac_tmp_{uuid.uuid4().hex[:8]}"
+    assert (
+        await boot._exec_ddl_if_absent(
+            pg_db._rust, rust_mod.RustCompiledDdl.create_role(tmp_role_name)
+        )
+        is True
+    )
+    # Cover empty, role-only, and read-only table paths in prepare_rbac_bootstrap_ddls.
+    pg_ns = importlib.import_module("pgdorm.migrate._catalog._pg_catalog").PgNamespace
+    assert await boot.prepare_rbac_bootstrap_ddls(pg_db._rust, (pg_ns,), ()) == ()
+    tmp_role_ddls = await boot.prepare_rbac_bootstrap_ddls(
+        pg_db._rust, (pg_ns,), (pg.Role(tmp_role_name),)
+    )
+    assert all("CREATE POLICY" not in d.sql for d in tmp_role_ddls)
+    role_only_ddls = await boot.prepare_rbac_bootstrap_ddls(
+        pg_db._rust, (Workspace, pg_ns), (pg.Role(tmp_role_name),)
+    )
+    assert all("CREATE POLICY" not in d.sql for d in role_only_ddls)
 
 
 async def test_create_all_bootstraps_rls_without_roles(pg_db: TestDB) -> None:
