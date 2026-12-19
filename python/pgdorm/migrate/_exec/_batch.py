@@ -158,7 +158,7 @@ def parse_validate_con(sql: str) -> tuple[str | None, str, str] | None:
 async def _has_validated_not_null(
     conn: Pool | Transaction, schema: str | None, table: str, col: str
 ) -> bool:
-    eff_schema = schema or conn._search_path or "public"
+    eff_schema = schema or conn.search_path or "public"
     rows = await conn.all(
         select(PgConstraint)
         .columns(PgAttribute.attnum, PgConstraint.conkey, PgConstraint.convalidated)
@@ -276,6 +276,13 @@ async def run_steps_committed(
                         active_step = (orig_idx, step)
                         await run_idempotent_not_null(tx, ddl, parsed_nn)
                         active_step = None
+                    elif (
+                        step.op_kind == "validate_constraint"
+                        and (skipped_nn := SKIPPED_NN_CONSTRAINTS.get())
+                        and (parsed_val := parse_validate_con(ddl.sql)) is not None
+                        and parsed_val in skipped_nn
+                    ):
+                        continue
                     else:
                         batch.append(ddl_as_query(ddl))
                         batch_owners.append((orig_idx, step))

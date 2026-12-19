@@ -55,19 +55,19 @@ def test_secret_column_redacts_pydantic_json_serialization() -> None:
 
 
 @pytest.mark.unit
-def test_on_conflict_preserve_shorthand_compiles_excluded() -> None:
+def test_on_conflict_update_cols_and_prepare() -> None:
     g = Guest(email="maya@dorm.pt", first_name="Maya", last_name="Herd", phone="+351")
     q_single = pg.compile(
         pg.insert(Guest)
         .values(g)
-        .on_conflict_do_update(Guest.email, preserve=(Guest.first_name, Guest.phone))
+        .on_conflict_do_update(Guest.email, update_cols=(Guest.first_name, Guest.phone))
     )
     assert "ON CONFLICT (email) DO UPDATE SET" in q_single.sql
     assert "first_name = EXCLUDED.first_name" in q_single.sql
     assert "phone = EXCLUDED.phone" in q_single.sql
 
     q_many = pg.compile(
-        pg.insert_many(Guest, [g]).on_conflict_do_update(Guest.email, preserve=(Guest.phone,))
+        pg.insert_many(Guest, [g]).on_conflict_do_update(Guest.email, update_cols=(Guest.phone,))
     )
     assert "phone = EXCLUDED.phone" in q_many.sql
 

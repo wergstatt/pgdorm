@@ -58,9 +58,8 @@ class AfterExpand:
             return (
                 pg.Index(cls.last_name, cls.guest_id),
                 pg.Index(
-                    pg.func("lower", cls.last_name),
+                    pg.Index.col(pg.func("lower", cls.last_name), opclass="gin_trgm_ops"),
                     using=pg.enums.IndexMethod.GIN,
-                    opclass="gin_trgm_ops",
                 ),
             )
 
@@ -99,9 +98,8 @@ class AfterContract:
             return (
                 pg.Index(cls.last_name, cls.guest_id),
                 pg.Index(
-                    pg.func("lower", cls.last_name),
+                    pg.Index.col(pg.func("lower", cls.last_name), opclass="gin_trgm_ops"),
                     using=pg.enums.IndexMethod.GIN,
-                    opclass="gin_trgm_ops",
                 ),
                 pg.Check(pg.func("length", cls.phone_e164, returns=int) > 0),
             )
@@ -210,7 +208,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         pool,
         AfterContract.Guest,
         where=AfterContract.Guest.peanut_points == 0,
-        set={AfterContract.Guest.peanut_points: 10},
+        values={AfterContract.Guest.peanut_points: 10},
         batch_size=2,
     )
     assert batched == 3

@@ -307,21 +307,21 @@ async def test_partition_bounds_attach_detach_and_finalize_auto_resume(
     )
 
     # Typed RANGE, LIST, HASH, and DEFAULT partition creation
-    b_may = pgm.PartitionBounds.range(
+    b_may = pg.PartitionBounds.range(
         datetime(2026, 5, 1, tzinfo=UTC), datetime(2026, 6, 1, tzinfo=UTC)
     )
     sql_may = await pg_db.create_partition(DoorEvent, name="door_event_2026_05", bounds=b_may)
     assert "FOR VALUES FROM" in sql_may
 
     sql_list = await pg_db.create_partition(
-        SecurityAlert, name="security_alert_east", bounds=pgm.PartitionBounds.list("EAST", "NORTH")
+        SecurityAlert, name="security_alert_east", bounds=pg.PartitionBounds.list("EAST", "NORTH")
     )
     assert "IN ('EAST', 'NORTH')" in sql_list
 
     sql_hash = await pg_db.create_partition(
         KeycardIssue,
         name="keycard_issue_h0",
-        bounds=pgm.PartitionBounds.hash(modulus=2, remainder=0),
+        bounds=pg.PartitionBounds.hash(modulus=2, remainder=0),
     )
     assert "MODULUS 2, REMAINDER 0" in sql_hash
 
@@ -376,7 +376,7 @@ async def test_partition_bounds_attach_detach_and_finalize_auto_resume(
 
     # DEFAULT partition creation via PartitionBounds.default() + Table-class detach
     sql_def = await pg_db.create_partition(
-        DoorEvent, name="door_event_default", bounds=pgm.PartitionBounds.default()
+        DoorEvent, name="door_event_default", bounds=pg.PartitionBounds.default()
     )
     assert sql_def.endswith("DEFAULT")
     # PG rejects CONCURRENTLY when a DEFAULT partition exists (55000); synchronous detach succeeds.

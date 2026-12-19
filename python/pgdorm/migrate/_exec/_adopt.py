@@ -216,7 +216,7 @@ async def adopted_history(
     pool: ReadPool, *, schema: str | None = None
 ) -> list[LegacyMigrationRecord]:
     """Return imported `LegacyMigrationRecord` provenance rows for `schema`."""
-    eff_schema = schema or pool._search_path or "public"
+    eff_schema = schema or pool.search_path or "public"
     query = (
         select(LegacyMigrationRecord)
         .where(LegacyMigrationRecord.target_schema == eff_schema)

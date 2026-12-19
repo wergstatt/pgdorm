@@ -71,7 +71,7 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
     # and stays 100% safe under PgBouncer transaction pooling (settings reset at COMMIT).
     async with (
         pool.trace() as tr,
-        pool.transaction(local_settings={"role": RLS_ROLE, DORM_ID_SETTING: lis_id}) as tx,
+        pool.transaction(role=pg.Role(RLS_ROLE), local_settings={DORM_ID_SETTING: lis_id}) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         pipe.add(
@@ -82,7 +82,9 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
     print(f"Lisbon write fused with set_config in {tr.rtts} RTT")
     # => Lisbon write fused with set_config in 1 RTT
 
-    async with pool.transaction(local_settings={"role": RLS_ROLE, DORM_ID_SETTING: opo_id}) as tx:
+    async with pool.transaction(
+        role=pg.Role(RLS_ROLE), local_settings={DORM_ID_SETTING: opo_id}
+    ) as tx:
         await tx.execute(
             pg.insert(FrontDeskNote).values(
                 FrontDeskNote(dormitory_id=opo_id, message="Warm mud bath for Bram")
@@ -92,7 +94,8 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
     # Lisbon front desk sees ONLY Lisbon rows; Porto sees ONLY Porto rows.
     async with pool.transaction(
         read_only=True,
-        local_settings={"role": RLS_ROLE, DORM_ID_SETTING: lis_id},
+        role=pg.Role(RLS_ROLE),
+        local_settings={DORM_ID_SETTING: lis_id},
     ) as tx_lis:
         lis_notes = await tx_lis.all(pg.select(FrontDeskNote))
     print("Lisbon sees:", [(n.dormitory_id, n.message) for n in lis_notes])
@@ -100,7 +103,8 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
 
     async with pool.transaction(
         read_only=True,
-        local_settings={"role": RLS_ROLE, DORM_ID_SETTING: opo_id},
+        role=pg.Role(RLS_ROLE),
+        local_settings={DORM_ID_SETTING: opo_id},
     ) as tx_opo:
         opo_notes = await tx_opo.all(pg.select(FrontDeskNote))
     print("Porto sees:", [(n.dormitory_id, n.message) for n in opo_notes])
@@ -109,7 +113,7 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
     # Cross-tenant write attempt is blocked by PostgreSQL RLS WITH CHECK (SQLSTATE 42501).
     try:
         async with pool.transaction(
-            local_settings={"role": RLS_ROLE, DORM_ID_SETTING: lis_id}
+            role=pg.Role(RLS_ROLE), local_settings={DORM_ID_SETTING: lis_id}
         ) as tx_bad:
             await tx_bad.execute(
                 pg.insert(FrontDeskNote).values(

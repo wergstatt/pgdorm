@@ -141,7 +141,6 @@ def test_effective_schemas_respects_single_schema_override() -> None:
 
 def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     import json
-    from dataclasses import dataclass
 
     cli_format = importlib.import_module("pgdorm.migrate._cli._format")
     cli_parser = importlib.import_module("pgdorm.migrate._cli._parser")
@@ -205,41 +204,8 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     assert maint_plan.steps[3].lock_mode is pgm.LockMode.ACCESS_EXCLUSIVE
     assert maint_plan.steps[3].hazard_level is pgm.HazardLevel.LOCK_SENSITIVE
 
-    # Forward-compatible IndexSnapshot include + opclasses and ColumnSnapshot collation
-    @dataclass(frozen=True, kw_only=True, slots=True)
-    class _RichCol:
-        name: str
-        pg_type: str
-        nullable: bool = False
-        not_null_constraint: str | None = None
-        not_null_validated: bool = True
-        primary_key: bool = False
-        identity: bool = False
-        default_sql: str | None = None
-        generated_expr: str | None = None
-        generated_stored: bool = False
-        server_managed: bool = False
-        comment: str | None = None
-        collation: str | None = None
-
-    @dataclass(frozen=True, kw_only=True, slots=True)
-    class _RichIdx:
-        name: str
-        columns: tuple[str, ...]
-        column_orders: tuple[str, ...] = ()
-        unique: bool = False
-        nulls_not_distinct: bool = False
-        where_sql: str | None = None
-        valid: bool = True
-        using: str = "btree"
-        opclass: str | None = None
-        opclasses: tuple[str | None, ...] = ()
-        include: tuple[str, ...] = ()
-        exprs: tuple[str | None, ...] = ()
-        storage_params: tuple[tuple[str, str], ...] = ()
-
-    rich_col = _RichCol(name="label", pg_type="text", collation="en_US")
-    rich_idx = _RichIdx(
+    rich_col = pgm.ColumnSnapshot(name="label", pg_type="text", collation="en_US")
+    rich_idx = pgm.IndexSnapshot(
         name="ix_rich",
         columns=("label",),
         opclasses=("text_pattern_ops",),
@@ -247,11 +213,11 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     )
     op_base = importlib.import_module("pgdorm.migrate._plan._op_base")
     cli_types = importlib.import_module("pgdorm.migrate._cli._types")
-    assert op_base.col_spec(rich_col).collation == "en_US"  # ty: ignore[invalid-argument-type]
-    rich_idx_spec = op_base.index_ddl_spec("app", "item", rich_idx)  # ty: ignore[invalid-argument-type]
+    assert op_base.col_spec(rich_col).collation == "en_US"
+    rich_idx_spec = op_base.index_ddl_spec("app", "item", rich_idx)
     assert rich_idx_spec.opclasses == ("text_pattern_ops",)
     assert rich_idx_spec.include == ("extra",)
-    rich_idx_op = pgm.CreateIndex(table="item", index=rich_idx)  # ty: ignore[invalid-argument-type]
+    rich_idx_op = pgm.CreateIndex(table="item", index=rich_idx)
     assert any(
         d.kind == "col" and d.name == "extra"
         for d in rich_idx_op.requires("app", known_cols_by_table={})

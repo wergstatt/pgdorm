@@ -200,10 +200,13 @@ def test_assert_sql_cov_unprobeable_handling_and_combined_diagnostics() -> None:
 
 
 async def test_assert_rls_coverage_requires_role_and_testdb_defaults_non_owning() -> None:
+    import importlib
+
     import pgdorm as pg
     from pgdorm.testing import TestDB, assert_rls_coverage
-    from pgdorm.testing._db import _flatten_reset_items
     from tests.test_support.dorm import Guest, Region, SpeciesType
+
+    _flatten_reset_items = importlib.import_module("pgdorm.testing._db")._flatten_reset_items
 
     with pytest.raises(TypeError, match=r"role must be a pg\.Role instance"):
         await assert_rls_coverage(

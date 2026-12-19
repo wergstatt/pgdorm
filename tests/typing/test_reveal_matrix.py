@@ -449,7 +449,7 @@ def check_positive_type_reveals(
 def check_model_sugar_typing() -> None:
     class SugarOwner(pg.Table, schema="public"):
         sugar_owner_id: pg.Col[int] = pg.pk()
-        handle: pg.Col[str] = pg.col(max_len=80, unique=True, index=True)
+        handle: pg.Col[Annotated[str, pg.MaxLen(80)]] = pg.col(unique=True, index=True)
         parent_id: pg.Col[int | None] = pg.self_fk(
             on_delete=pg.enums.OnDelete.SET_NULL, default=None
         )
@@ -464,7 +464,7 @@ def check_model_sugar_typing() -> None:
         sugar_owner_id: pg.Col[int] = pg.fk(
             SugarOwner, on_delete=pg.enums.OnDelete.CASCADE, unique=True
         )
-        amount: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal("0.00"))
+        amount: pg.Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.col(default=Decimal("0.00"))
 
     owner = SugarOwner(handle="kofi", bio="keeper")
     owner_explicit = SugarOwner(sugar_owner_id=10, handle="kofi", bio="keeper")
@@ -688,7 +688,7 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
         # Declarative RBAC & RLS model types
         _role = pg.Role("app_user").grant(
             pg.Grant.schema("dorm"),
-            pg.Grant.table(Guest, privileges=(pg.Privilege.SELECT,)),
+            pg.Grant.table(Guest, privileges=(pg.enums.Privilege.SELECT,)),
             pg.Grant.tables("dorm"),
             pg.Grant.sequences("dorm"),
         )
@@ -696,7 +696,7 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
         assert_type(_role.grants, tuple[pgt.Grant, ...])
         _pol = pg.Policy(
             "guest_read",
-            cmd=pg.PolicyCmd.SELECT,
+            cmd=pg.enums.PolicyCmd.SELECT,
             roles=(_role, "PUBLIC"),
             using=Guest.marketing_opt_in,
         )
@@ -704,7 +704,7 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
         _rbac_reg = pg.Registry(Guest, roles=(_role,))
         assert_type(_rbac_reg.roles, tuple[pgt.Role, ...])
         assert_type(_rbac_reg.freeze().roles, tuple[pgt.Role, ...])
-        assert_type(pg.DefaultPrivilegeObject("TABLES"), pgt.DefaultPrivilegeObject)
+        assert_type(pg.enums.DefaultPrivilegeObject("TABLES"), pgt.DefaultPrivilegeObject)
 
         # Typed role= transactions and ScopedPool / ScopedReadPool views
         _t_scoped_rw: type[pgt.ScopedPool] = pg.ScopedPool

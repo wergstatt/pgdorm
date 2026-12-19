@@ -54,9 +54,8 @@ class GuestPreference(pg.Table, schema=SCHEMA):
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
         return (
             pg.Index(
-                cls.bio,
+                pg.Index.col(cls.bio, opclass="gin_trgm_ops"),
                 using=GIN_AM,
-                opclass="gin_trgm_ops",
                 with_={"fastupdate": False},
             ),
         )
@@ -182,12 +181,12 @@ async def extension_toolkit_and_srfs(pool: pg.Pool) -> None:
     # => trgm+headline=[('jumbo', 'Loves quiet <b>savanna</b> mornings')]
 
     series_q: pg.FuncSelect = pg.select_from_func(
-        pg.func("generate_series", pg.int4(1), pg.int4(3)),
+        pg.func("generate_series", pg.lit(1, pg_type=pg.Int4), pg.lit(3, pg_type=pg.Int4)),
         alias="gs",
     )
     nums = await pool.scalars(series_q.columns(series_q.col("gs", int)))
     tags_q = pg.select_from_func(
-        pg.func("unnest", pg.text_array(["quiet", "ramp"])),
+        pg.func("unnest", pg.lit(["quiet", "ramp"], pg_type=list[str])),
         alias="tag",
     )
     tags = await pool.scalars(tags_q.columns(tags_q.col("tag", str)))

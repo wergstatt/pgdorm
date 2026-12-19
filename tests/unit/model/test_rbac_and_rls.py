@@ -51,18 +51,15 @@ def _any(val: object) -> Any:
 
 
 def test_rbac_enums_and_facade_identity() -> None:
-    assert pg.PolicyCmd is pg.enums.PolicyCmd
-    assert pg.PolicyCmd is pgm.enums.PolicyCmd
-    assert pg.PolicyCmd is pgm.PolicyCmd
-    assert pg.PolicyCmd is pgt.PolicyCmd
-    assert pg.Privilege is pg.enums.Privilege
-    assert pg.Privilege is pgt.Privilege
-    assert pg.DefaultPrivilegeObject is pg.enums.DefaultPrivilegeObject
-    assert pg.DefaultPrivilegeObject is pgt.DefaultPrivilegeObject
-    assert [m.value for m in pg.PolicyCmd] == ["ALL", "SELECT", "INSERT", "UPDATE", "DELETE"]
-    assert [m.value for m in pg.DefaultPrivilegeObject] == ["TABLES", "SEQUENCES"]
-    assert pg.Privilege.SELECT.value == "SELECT"
-    assert pg.Privilege.ALL.value == "ALL"
+    assert pg.enums.PolicyCmd is pgm.enums.PolicyCmd
+    assert pg.enums.PolicyCmd is pgm.PolicyCmd
+    assert pg.enums.PolicyCmd is pgt.PolicyCmd
+    assert pg.enums.Privilege is pgt.Privilege
+    assert pg.enums.DefaultPrivilegeObject is pgt.DefaultPrivilegeObject
+    assert [m.value for m in pg.enums.PolicyCmd] == ["ALL", "SELECT", "INSERT", "UPDATE", "DELETE"]
+    assert [m.value for m in pg.enums.DefaultPrivilegeObject] == ["TABLES", "SEQUENCES"]
+    assert pg.enums.Privilege.SELECT.value == "SELECT"
+    assert pg.enums.Privilege.ALL.value == "ALL"
 
 
 def test_role_and_grant_ergonomics_and_validation() -> None:
@@ -70,15 +67,15 @@ def test_role_and_grant_ergonomics_and_validation() -> None:
     assert g_schema.kind == "schema"
     assert g_schema.schema_name == "workspace"
     assert g_schema.table_name is None
-    assert g_schema.privileges == (pg.Privilege.USAGE,)
+    assert g_schema.privileges == (pg.enums.Privilege.USAGE,)
     assert g_schema.include_sequences is True
 
     g_schema_custom = pg.Grant.schema(
         "workspace",
-        privileges=(pg.Privilege.USAGE, pg.Privilege.CREATE, pg.Privilege.USAGE),
+        privileges=(pg.enums.Privilege.USAGE, pg.enums.Privilege.CREATE, pg.enums.Privilege.USAGE),
         include_sequences=False,
     )
-    assert g_schema_custom.privileges == (pg.Privilege.USAGE, pg.Privilege.CREATE)
+    assert g_schema_custom.privileges == (pg.enums.Privilege.USAGE, pg.enums.Privilege.CREATE)
     assert g_schema_custom.include_sequences is False
 
     g_table = pg.Grant.table(Workspace)
@@ -86,16 +83,18 @@ def test_role_and_grant_ergonomics_and_validation() -> None:
     assert g_table.schema_name == "workspace"
     assert g_table.table_name == "workspace"
     assert g_table.privileges == (
-        pg.Privilege.SELECT,
-        pg.Privilege.INSERT,
-        pg.Privilege.UPDATE,
-        pg.Privilege.DELETE,
+        pg.enums.Privilege.SELECT,
+        pg.enums.Privilege.INSERT,
+        pg.enums.Privilege.UPDATE,
+        pg.enums.Privilege.DELETE,
     )
 
-    g_type_table = pg.Grant.table(SpeciesType, privileges=(pg.Privilege.SELECT,))
+    g_type_table = pg.Grant.table(SpeciesType, privileges=(pg.enums.Privilege.SELECT,))
     assert g_type_table.table_name == "species_type"
 
-    g_sti = pg.Grant.table(CardPayment, privileges=(pg.Privilege.SELECT, pg.Privilege.UPDATE))
+    g_sti = pg.Grant.table(
+        CardPayment, privileges=(pg.enums.Privilege.SELECT, pg.enums.Privilege.UPDATE)
+    )
     assert g_sti.table_name == "payment"
 
     g_tables = pg.Grant.tables("workspace")
@@ -106,7 +105,7 @@ def test_role_and_grant_ergonomics_and_validation() -> None:
 
     g_seqs = pg.Grant.sequences("workspace")
     assert g_seqs.kind == "sequences"
-    assert g_seqs.privileges == (pg.Privilege.USAGE, pg.Privilege.SELECT)
+    assert g_seqs.privileges == (pg.enums.Privilege.USAGE, pg.enums.Privilege.SELECT)
 
     base_role = pg.Role("app_reader")
     assert base_role.name == "app_reader"
@@ -133,15 +132,17 @@ def test_role_and_grant_ergonomics_and_validation() -> None:
 
     # Grant validation errors
     with pytest.raises(pg.SchemaLintError, match="Unsupported Grant kind"):
-        pg.Grant(kind=_any("bogus"), schema_name="workspace", privileges=(pg.Privilege.USAGE,))
+        pg.Grant(
+            kind=_any("bogus"), schema_name="workspace", privileges=(pg.enums.Privilege.USAGE,)
+        )
     with pytest.raises(pg.SchemaLintError, match="non-empty table_name"):
-        pg.Grant(kind="table", schema_name="workspace", privileges=(pg.Privilege.SELECT,))
+        pg.Grant(kind="table", schema_name="workspace", privileges=(pg.enums.Privilege.SELECT,))
     with pytest.raises(pg.SchemaLintError, match="cannot specify `table_name=`"):
         pg.Grant(
             kind="schema",
             schema_name="workspace",
             table_name="workspace",
-            privileges=(pg.Privilege.USAGE,),
+            privileges=(pg.enums.Privilege.USAGE,),
         )
     with pytest.raises(TypeError, match="Grant schema must be a str"):
         pg.Grant.schema(_any(123))
@@ -154,11 +155,11 @@ def test_role_and_grant_ergonomics_and_validation() -> None:
     with pytest.raises(TypeError, match="Privilege enum member"):
         pg.Grant.schema("workspace", privileges=_any(("USAGE",)))
     with pytest.raises(pg.SchemaLintError, match="Invalid table privilege"):
-        pg.Grant.table(Workspace, privileges=(pg.Privilege.USAGE,))
+        pg.Grant.table(Workspace, privileges=(pg.enums.Privilege.USAGE,))
     with pytest.raises(pg.SchemaLintError, match="Invalid schema privilege"):
-        pg.Grant.schema("workspace", privileges=(pg.Privilege.DELETE,))
+        pg.Grant.schema("workspace", privileges=(pg.enums.Privilege.DELETE,))
     with pytest.raises(pg.SchemaLintError, match="Invalid sequences privilege"):
-        pg.Grant.sequences("workspace", privileges=(pg.Privilege.DELETE,))
+        pg.Grant.sequences("workspace", privileges=(pg.enums.Privilege.DELETE,))
     with pytest.raises(pg.SchemaLintError, match="requires at least one Privilege"):
         pg.Grant.tables("workspace", privileges=())
 
@@ -182,7 +183,7 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
     select_pol = Document.__pg_resolved_policies__[0]
     assert isinstance(select_pol, ResolvedPolicy)
     assert select_pol.name == "workspace_select"
-    assert select_pol.cmd is pg.PolicyCmd.SELECT
+    assert select_pol.cmd is pg.enums.PolicyCmd.SELECT
     assert select_pol.permissive is True
     assert select_pol.roles == ("app_user", "PUBLIC")
     assert select_pol.using_sql is not None
@@ -194,7 +195,7 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
     assert select_pol.subquery_checks[0].is_correlated is True
 
     insert_pol = Document.__pg_resolved_policies__[1]
-    assert insert_pol.cmd is pg.PolicyCmd.INSERT
+    assert insert_pol.cmd is pg.enums.PolicyCmd.INSERT
     assert insert_pol.using_sql is None
     assert insert_pol.with_check_sql is not None
     assert "current_setting('app.tenant_id', TRUE)" in insert_pol.with_check_sql
@@ -250,18 +251,18 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
     with pytest.raises(pg.SchemaLintError, match="param"):
         pg.Policy("good_name", using=Document.workspace_id == pg.param("wid", int))
     with pytest.raises(pg.SchemaLintError, match="INSERT forbids `using`"):
-        pg.Policy("good_name", cmd=pg.PolicyCmd.INSERT, using=Document.is_public)
+        pg.Policy("good_name", cmd=pg.enums.PolicyCmd.INSERT, using=Document.is_public)
     with pytest.raises(pg.SchemaLintError, match="SELECT forbids `with_check`"):
         pg.Policy(
             "good_name",
-            cmd=pg.PolicyCmd.SELECT,
+            cmd=pg.enums.PolicyCmd.SELECT,
             using=Document.is_public,
             with_check=Document.is_public,
         )
     with pytest.raises(pg.SchemaLintError, match="DELETE forbids `with_check`"):
         pg.Policy(
             "good_name",
-            cmd=pg.PolicyCmd.DELETE,
+            cmd=pg.enums.PolicyCmd.DELETE,
             using=Document.is_public,
             with_check=Document.is_public,
         )
@@ -324,7 +325,7 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
             def __policies__(cls) -> tuple[pg.Policy, ...]:
                 return (
                     pg.Policy("same_pol", using=cls.flag),
-                    pg.Policy("same_pol", cmd=pg.PolicyCmd.SELECT, using=cls.flag),
+                    pg.Policy("same_pol", cmd=pg.enums.PolicyCmd.SELECT, using=cls.flag),
                 )
 
     with pytest.raises(pg.SchemaLintError, match="cannot be assigned as a class attribute"):
@@ -412,7 +413,7 @@ def test_registry_roles_merging_and_rbac_schema_linting() -> None:
     u_src = pg.unnest(tag=["vip"])
     unnest_pol = pg.Policy(
         "unnest_join_read",
-        cmd=pg.PolicyCmd.SELECT,
+        cmd=pg.enums.PolicyCmd.SELECT,
         roles=(APP_ROLE,),
         using=pg.exists(
             pg.select(Member)

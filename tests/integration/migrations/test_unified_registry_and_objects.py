@@ -281,7 +281,7 @@ async def test_multischema_upgrade_chain_infers_full_boundary_without_tables(
     )
 
     async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
-        assert pool._search_path is None
+        assert pool.search_path is None
         applied1 = await pgm.upgrade_schema(pool, [m1])
         assert [r.version for r in applied1] == [m1.version]
 
@@ -325,7 +325,7 @@ async def test_non_public_schema_upgrade_without_search_path(pg_db: TestDB) -> N
     )
 
     async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
-        assert pool._search_path is None
+        assert pool.search_path is None
         assert len(await pgm.upgrade_schema(pool, [m1])) == 1
         assert len(await pgm.upgrade_schema(pool, [m1, m2])) == 1
 
@@ -341,7 +341,7 @@ async def test_non_public_sync_plan_baseline_and_schemas_parity_without_search_p
 
     reg = pg.Registry(Region, Dormitory, RoomCategoryType, Room)
     async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
-        assert pool._search_path is None
+        assert pool.search_path is None
         plan0 = await pgm.plan_migration(pool, reg, title="plan_no_sp")
         assert not plan0.is_empty
 
@@ -362,7 +362,7 @@ async def test_non_public_baseline_without_search_path(pg_db: TestDB) -> None:
     await pg_db.create_all(Region)
 
     async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
-        assert pool._search_path is None
+        assert pool.search_path is None
         rec = await pgm.baseline_schema(pool, (Region,), schemas=("core",), title="base_core")
         assert rec.target_schema == "core"
         assert rec.migration_mode_type_id is pgm.MigrationMode.BASELINE
@@ -393,7 +393,7 @@ async def test_migration_app_async_plan_upgrade_and_drift(pg_db: TestDB) -> None
     app = pgm.MigrationApp(reg, migrations=(m1,))
 
     async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
-        assert pool._search_path is None
+        assert pool.search_path is None
         plan0 = await app.plan(pool, title="app_plan_initial")
         assert not plan0.is_empty
 
@@ -418,7 +418,7 @@ async def test_migration_app_async_sync_and_baseline(pg_db: TestDB) -> None:
     app = pgm.MigrationApp(reg)
 
     async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
-        assert pool._search_path is None
+        assert pool.search_path is None
         rec = await app.sync(pool, title="app_sync_initial")
         assert rec is not None
         assert (await app.check_drift(pool)).in_sync
@@ -434,7 +434,7 @@ async def test_migration_app_async_baseline(pg_db: TestDB) -> None:
     app = pgm.MigrationApp(reg)
 
     async with await pg.Pool.connect(pg_db.dsn, max_size=2) as pool:
-        assert pool._search_path is None
+        assert pool.search_path is None
         rec = await app.baseline(pool, title="app_baseline_initial")
         assert rec.migration_mode_type_id is pgm.MigrationMode.BASELINE
         assert (await app.check_drift(pool)).in_sync

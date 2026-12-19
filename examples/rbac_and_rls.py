@@ -15,7 +15,7 @@ CURRENT_STAFF = pg.setting("app.staff_handle", str)
 WING_APP_ROLE = pg.Role("dorm_wing_app").grant(pg.Grant.tables(SCHEMA))
 _AUDITOR_BASE = pg.Role("dorm_wing_auditor").grant(
     pg.Grant.schema(SCHEMA, include_sequences=False),
-    pg.Grant.sequences(SCHEMA, privileges=(pg.Privilege.USAGE, pg.Privilege.SELECT)),
+    pg.Grant.sequences(SCHEMA, privileges=(pg.enums.Privilege.USAGE, pg.enums.Privilege.SELECT)),
 )
 
 
@@ -41,7 +41,7 @@ class WingJournal(pg.Table, schema=SCHEMA):
         return (
             pg.Policy(
                 "wing_read",
-                cmd=pg.PolicyCmd.SELECT,
+                cmd=pg.enums.PolicyCmd.SELECT,
                 roles=(WING_APP_ROLE, _AUDITOR_BASE),
                 using=cls.is_public
                 | pg.exists(
@@ -55,7 +55,7 @@ class WingJournal(pg.Table, schema=SCHEMA):
             ),
             pg.Policy(
                 "wing_write",
-                cmd=pg.PolicyCmd.INSERT,
+                cmd=pg.enums.PolicyCmd.INSERT,
                 roles=(WING_APP_ROLE,),
                 with_check=cls.dorm_wing_id == CURRENT_WING.current(),
             ),
@@ -63,8 +63,8 @@ class WingJournal(pg.Table, schema=SCHEMA):
 
 
 WING_AUDITOR_ROLE = _AUDITOR_BASE.grant(
-    pg.Grant.table(WingStaff, privileges=(pg.Privilege.SELECT,)),
-    pg.Grant.table(WingJournal, privileges=(pg.Privilege.SELECT,)),
+    pg.Grant.table(WingStaff, privileges=(pg.enums.Privilege.SELECT,)),
+    pg.Grant.table(WingJournal, privileges=(pg.enums.Privilege.SELECT,)),
 )
 
 RBAC_REGISTRY = pg.Registry(
@@ -166,36 +166,36 @@ async def declarative_rbac_migrations(pool: pg.Pool) -> None:
             pgm.GrantSchema(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.Privilege.USAGE,),
+                privileges=(pg.enums.Privilege.USAGE,),
             ),
             pgm.GrantTable(
                 table=WingJournal,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.Privilege.SELECT,),
+                privileges=(pg.enums.Privilege.SELECT,),
             ),
             pgm.GrantSchemaSequences(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.Privilege.USAGE, pg.Privilege.SELECT),
+                privileges=(pg.enums.Privilege.USAGE, pg.enums.Privilege.SELECT),
             ),
             pgm.AlterDefaultPrivileges(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                object_kind=pg.DefaultPrivilegeObject.TABLES,
-                privileges=(pg.Privilege.SELECT,),
+                object_kind=pg.enums.DefaultPrivilegeObject.TABLES,
+                privileges=(pg.enums.Privilege.SELECT,),
             ),
             pgm.RevokeTable(
                 table=WingJournal,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.Privilege.SELECT,),
+                privileges=(pg.enums.Privilege.SELECT,),
             ),
             pgm.RevokeSchemaSequences(
                 schema=SCHEMA,
                 role=WING_AUDITOR_ROLE,
-                privileges=(pg.Privilege.USAGE, pg.Privilege.SELECT),
+                privileges=(pg.enums.Privilege.USAGE, pg.enums.Privilege.SELECT),
             ),
             pgm.RevokeSchema(
-                schema=SCHEMA, role=WING_AUDITOR_ROLE, privileges=(pg.Privilege.USAGE,)
+                schema=SCHEMA, role=WING_AUDITOR_ROLE, privileges=(pg.enums.Privilege.USAGE,)
             ),
             pgm.RevokeRole(role=WING_AUDITOR_ROLE, grantee=WING_APP_ROLE),
         ),

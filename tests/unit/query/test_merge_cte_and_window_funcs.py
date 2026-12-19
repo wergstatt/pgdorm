@@ -5,7 +5,6 @@ from decimal import Decimal
 import pytest
 
 import pgdorm as pg
-import pgdorm.migrate as pgm
 from pgdorm.query import (
     compile_create_partition,
     extract_coverage_cols,
@@ -341,7 +340,7 @@ def test_percent_rank_cume_dist_and_create_partition_if_not_exists() -> None:
     assert "percent_rank() OVER (ORDER BY score ASC) AS pct_rank" in compiled.sql
     assert "cume_dist() OVER (ORDER BY score ASC) AS cum_dist" in compiled.sql
 
-    bounds = pgm.PartitionBounds.range(
+    bounds = pg.PartitionBounds.range(
         datetime(2026, 1, 1, tzinfo=UTC),
         datetime(2026, 2, 1, tzinfo=UTC),
     )

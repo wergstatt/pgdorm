@@ -265,7 +265,7 @@ app = "myapp.db:APP"
 > **Why committed Mode B migrations should be self-contained:**
 > The runnable script keeps stage snapshots in memory only so one short script can run end-to-end. In a real repository with a single `app/models.py`, **never** reference live `models.py` classes inside old migrations — if a later PR renames or drops a column on `models.py`, every historical migration referencing that class would break or change its MD5 `UUID` checksum (`ChecksumMismatchError`).
 >
-> Instead, generate each revision with `pgdorm migration render --title "..." --out-dir app/migrations`: it stamps a monotonic UTC version automatically and emits **self-contained** ops (`pgm.TableSnapshot.from_dict(...)`, literal table/column names) whose checksum never drifts when `app/models.py` moves on.
+> Instead, generate each revision with `pgdorm migration render --title "..." --dir app/migrations`: it stamps a monotonic UTC version automatically and emits **self-contained** ops (`pgm.TableSnapshot.from_dict(...)`, literal table/column names) whose checksum never drifts when `app/models.py` moves on.
 
 ### Running upgrades in CI / deploy & multi-replica startup
 
@@ -275,7 +275,7 @@ Run `pgdorm migration upgrade` as a dedicated **pre-deploy release step** (Kuber
 pgdorm migration upgrade --dsn "$DATABASE_URL"
 ```
 
-Configure lock timeouts and retries directly on `MigrationApp(lock_timeout="2s", lock_retries=3)` (or `upgrade_schema(..., lock_policy=LockPolicy(...))`). If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdorm.migration_record` acquires a database-backed lease (`MigrationLockError` on contention, configurable via `LockPolicy(lease_seconds=...)`) so two runners never double-apply the same revision.
+Configure lock timeouts and retries directly on `MigrationApp(lock_timeout="2s", lock_retries=3)` (or `upgrade_schema(..., policy=MigrationPolicy(lock_policy=LockPolicy(...)))`). If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdorm.migration_record` acquires a database-backed lease (`MigrationLockError` on contention, configurable via `LockPolicy(lease_seconds=...)`) so two runners never double-apply the same revision.
 
 ## What PostgreSQL actually received
 

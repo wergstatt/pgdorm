@@ -115,7 +115,7 @@ async def test_declarative_rbac_and_correlated_rls_full_lifecycle_live(pg_db: Te
             )
         )
 
-    async with pg_db.transaction(local_settings={"role": APP_ROLE.name}) as tx:
+    async with pg_db.transaction(role=APP_ROLE) as tx:
         visible = await tx.all(pg.select(Document).order_by(Document.title.asc()))
         assert [d.title for d in visible] == ["Alice Secret", "Beta Public"]
 
@@ -312,7 +312,7 @@ async def test_rbac_introspection_filtering_policy_canon_and_role_errors_live(
     # 3. Non-duplicate PostgresError (42501 InsufficientPrivilegeError) during CreateRole re-raises
     #    both in direct apply_ddl and inside transactional upgrade_schema batches.
     denied_role = pg.Role(f"rbac_denied_{uuid4().hex[:8]}")
-    async with pg_db.transaction(local_settings={"role": "pgdorm_rls_user"}) as tx:
+    async with pg_db.transaction(role=pg.Role("pgdorm_rls_user")) as tx:
         with pytest.raises(pg.InsufficientPrivilegeError):
             await pgm.apply_ddl(tx, pgm.CreateRole(name=denied_role))
 

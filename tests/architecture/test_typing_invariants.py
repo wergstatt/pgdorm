@@ -161,6 +161,7 @@ def test_pgdorm_ffi_spec_stub_field_parity() -> None:
         ("AttachPartitionDdlSpec", "_AttachPartitionDdlSpecProto"),
         ("DetachPartitionDdlSpec", "_DetachPartitionDdlSpecProto"),
         ("CreatePolicyDdlSpec", "_CreatePolicyDdlSpecProto"),
+        ("CreateCollationDdlSpec", "_CreateCollationSpecProto"),
         ("OrderSpec", "_OrderBySpecProto"),
         ("GroupBySpec", "_GroupBySpecProto"),
         ("RowLockSpec", "_RowLockSpecProto"),

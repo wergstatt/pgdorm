@@ -56,7 +56,6 @@ from pgdorm.model._types import (
     TypeFormLike,
     UnsetType,
     _ModelDumpable,
-    is_plain_int,
     reject_setting_in_expr,
     resolve_pg_type,
     validate_pg_type_name,
@@ -393,25 +392,6 @@ def extract(field: ExtractField, source: ColBase | ExprBase | PgValue) -> Expr[D
 def lit[T: PgValue](value: T, pg_type: str | CustomType | TypeFormLike | None = None) -> Expr[T]:
     """Bind a typed scalar literal parameter into an expression or `select_expr(...)`."""
     return make_lit_expr(value, pg_type=pg_type)
-
-
-def int4(value: int) -> Expr[int]:
-    """Bind an explicit 32-bit PostgreSQL `INTEGER` (`int4`) literal parameter."""
-    if not is_plain_int(value):
-        raise TypeError(f"pg.int4(...) expects an int, got {type(value).__name__}")
-    return make_lit_expr(value, pg_type="int4")
-
-
-def text_array(values: Sequence[str]) -> Expr[list[str]]:
-    """Bind an explicit PostgreSQL `TEXT[]` array literal parameter."""
-    if isinstance(values, (str, bytes, bytearray)) or not isinstance(values, Sequence):
-        raise TypeError(
-            f"pg.text_array(...) expects a sequence of str, got {type(values).__name__}"
-        )
-    items = list(values)
-    if not all(isinstance(v, str) for v in items):
-        raise TypeError("pg.text_array(...) elements must all be str")
-    return make_lit_expr(items, pg_type="text[]")
 
 
 @overload

@@ -108,7 +108,7 @@ async def test_adopt_alembic_multi_head_render_initial_and_history_live(
             "--from-alembic",
             str(versions_dir),
             "--render-initial",
-            "--out-dir",
+            "--dir",
             str(out_migs),
             *common,
         )

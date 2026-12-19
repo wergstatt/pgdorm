@@ -307,7 +307,7 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
         name="ix_guest_trgm",
         columns=("last_name",),
         using=pg.enums.IndexMethod.GIN,
-        opclass="gin_trgm_ops",
+        opclasses=("gin_trgm_ops",),
     )
     gin_plan = pgm.compile_plan((pgm.CreateIndex(table="guest", index=gin_idx),), schema="desk")
     gin_src = pgm.render_python_migration(gin_plan)

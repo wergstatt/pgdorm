@@ -14,14 +14,11 @@ async def test_create_partition_rejects_injected_for_values_clause(dorm_db: Test
     env = await seed_full_dorm(dorm_db)
     assert len(env.bookings) > 0
 
-    with pytest.raises((pg.QueryBuildError, pg.SchemaLintError, ValueError)):
+    with pytest.raises((pg.QueryBuildError, pg.SchemaLintError, ValueError, TypeError)):
         await dorm_db.create_partition(
             DoorEvent,
             name="door_event_injected_bounds",
-            for_values=(
-                "FROM ('2026-05-01 00:00:00+00') TO ('2026-06-01 00:00:00+00'); "
-                "DELETE FROM desk.booking; --"
-            ),
+            bounds=pg.PartitionBounds.list("EAST'); DELETE FROM desk.booking; --"),
         )
 
     remaining = await dorm_db.all(pg.select(Booking))
@@ -79,8 +76,10 @@ async def test_index_opclass_rejects_raw_sql_fragment(pg_db: TestDB) -> None:
             def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
                 return (
                     pg.Index(
-                        cls.label,
-                        opclass="text_pattern_ops) WHERE (label <> 'hidden'",
+                        pg.Index.col(
+                            cls.label,
+                            opclass="text_pattern_ops) WHERE (label <> 'hidden'",
+                        ),
                     ),
                 )
 

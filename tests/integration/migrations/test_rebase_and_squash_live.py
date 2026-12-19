@@ -54,8 +54,6 @@ async def test_cli_rebase_and_squash_online_live(
         "--from-empty",
         "--title",
         "init_schema",
-        "--out-dir",
-        str(migs_dir),
         *common,
     )
     assert rc == 0, err
@@ -83,7 +81,7 @@ async def test_cli_rebase_and_squash_online_live(
 
     # Online rebase refuses explicit already-applied target
     rc_refuse, _, err_refuse = await _invoke(
-        capsys, "migration", "rebase", "--version", init_mig.version, *common
+        capsys, "migration", "rebase", "--rev", init_mig.version, *common
     )
     assert rc_refuse == 1
     assert "already-applied" in err_refuse

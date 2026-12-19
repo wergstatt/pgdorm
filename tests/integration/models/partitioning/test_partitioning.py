@@ -24,12 +24,16 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(pg_db: 
     await pg_db.create_partition(
         DoorEvent,
         name="door_event_2026_05",
-        for_values="FROM ('2026-05-01 00:00:00+00') TO ('2026-06-01 00:00:00+00')",
+        bounds=pg.PartitionBounds.range(
+            datetime(2026, 5, 1, tzinfo=UTC), datetime(2026, 6, 1, tzinfo=UTC)
+        ),
     )
     await pg_db.create_partition(
         DoorEvent,
         name="door_event_2026_06",
-        for_values="FROM ('2026-06-01 00:00:00+00') TO ('2026-07-01 00:00:00+00')",
+        bounds=pg.PartitionBounds.range(
+            datetime(2026, 6, 1, tzinfo=UTC), datetime(2026, 7, 1, tzinfo=UTC)
+        ),
     )
 
     def scan(at: datetime, badge: str) -> DoorEvent:

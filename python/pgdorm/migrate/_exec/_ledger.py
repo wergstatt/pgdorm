@@ -149,7 +149,7 @@ def _runner_id() -> str:
 
 
 def _target_schema(pool: ReadPool, schema: str | None) -> str:
-    return schema or pool._search_path or "public"
+    return schema or pool.search_path or "public"
 
 
 def _snapshot_managed_schemas(snapshot: SchemaSnapshot) -> list[str]:

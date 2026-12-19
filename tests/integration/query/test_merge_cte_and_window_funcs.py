@@ -5,7 +5,6 @@ from decimal import Decimal
 import pytest
 
 import pgdorm as pg
-import pgdorm.migrate as pgm
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import DoorEvent, Guest, GuestReview, Species, StageGuestFeed
 
@@ -237,7 +236,7 @@ async def test_percent_rank_and_cume_dist_live(dorm_db: TestDB) -> None:
 
 async def test_create_partition_if_not_exists_live(dorm_db: TestDB) -> None:
     part_name = f"door_event_2031_{uuid.uuid4().hex[:6]}"
-    bounds = pgm.PartitionBounds.range(
+    bounds = pg.PartitionBounds.range(
         datetime(2031, 1, 1, tzinfo=UTC),
         datetime(2031, 2, 1, tzinfo=UTC),
     )
