@@ -2,8 +2,11 @@
 
 pub(crate) mod pipeline;
 pub mod probe;
+mod simple_exec;
 pub(crate) mod sql_lex;
 mod startup;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
@@ -13,17 +16,24 @@ use std::time::{Duration, Instant};
 use bytes::BytesMut;
 use fallible_iterator::FallibleIterator;
 use lru::LruCache;
-use pgdorm_compiler::CompiledQuery;
 use pgdorm_ir::PgCapabilities;
-use postgres_protocol::message::backend::{ErrorResponseBody, Message, RowDescriptionBody};
+use postgres_protocol::message::backend::Message;
 use postgres_protocol::message::frontend;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::config::{LoadBalanceHosts, PgConfig, PgHost, PoolMode, SslMode, TargetSessionAttrs};
-use crate::error::{PgError, WireError};
+use crate::config::{PgConfig, PgHost, PoolMode, SslMode, TargetSessionAttrs};
+use crate::error::WireError;
 use crate::row::ColumnMeta;
-use crate::transport::{connect_stream, send_cancel_request_to_host, PgStream};
-use crate::tx::TxOptions;
+use crate::transport::{connect_stream, PgStream};
+
+#[cfg(test)]
+pub(crate) use simple_exec::format_search_path_option;
+pub use simple_exec::parse_command_tag_rows;
+pub(crate) use simple_exec::{
+    apply_pooler_search_path, classify_simple_exec, format_config_search_path_option,
+    parse_pg_error, parse_row_description, pooler_search_path_guc, requires_pg19_simple_sql,
+    set_local_search_path_query, spawn_cancel_request, spawn_terminate, SimpleExecMode,
+};
 
 const STMT_CACHE_CAPACITY: usize = 256;
 const DEFAULT_READ_BUF_CAP: usize = 65_536;
@@ -226,7 +236,7 @@ impl PgConn {
     }
 
     pub async fn connect(config: &PgConfig) -> Result<Self, WireError> {
-        let order = host_connect_order(config.hosts.len(), config.load_balance_hosts);
+        let order = simple_exec::host_connect_order(config.hosts.len(), config.load_balance_hosts);
         let deadline = config.connect_timeout.map(|d| Instant::now() + d);
         let mut last_err: Option<WireError> = None;
 
@@ -395,73 +405,6 @@ impl PgConn {
         }
     }
 
-    /// Execute a simple-protocol `'Q'` query, draining until `ReadyForQuery` while invoking
-    /// `on_msg` for non-error, non-RFQ backend messages and surfacing the first `ErrorResponse`.
-    pub(crate) async fn run_simple_query(
-        &mut self,
-        sql: &str,
-        mut on_msg: impl FnMut(Message) -> Result<(), WireError>,
-    ) -> Result<(), WireError> {
-        self.drain_pending_reply().await?;
-        self.write_buf.clear();
-        frontend::query(sql, &mut self.write_buf)?;
-        self.flush_write().await?;
-
-        let mut pg_err: Option<WireError> = None;
-        let mut handler_err: Option<WireError> = None;
-        loop {
-            match self.read_message().await? {
-                Message::ReadyForQuery(rfq) => {
-                    self.mark_ready(rfq.status());
-                    break;
-                }
-                Message::ErrorResponse(err) if pg_err.is_none() => {
-                    pg_err = Some(parse_pg_error(&err));
-                }
-                other if handler_err.is_none() => {
-                    if let Err(err) = on_msg(other) {
-                        handler_err = Some(err);
-                    }
-                }
-                _ => {}
-            }
-        }
-        if let Some(err) = handler_err {
-            return Err(err);
-        }
-        if let Some(err) = pg_err {
-            return Err(err);
-        }
-        Ok(())
-    }
-
-    /// Execute a simple SQL query with no bind parameters and return column 0 of the last row.
-    pub(crate) async fn query_simple_scalar(&mut self, sql: &str) -> Result<String, WireError> {
-        let mut out: Option<String> = None;
-        self.run_simple_query(sql, |msg| {
-            if let Message::DataRow(dr) = msg {
-                if let Ok(Some(Some(range))) = dr.ranges().next() {
-                    out = Some(String::from_utf8_lossy(&dr.buffer()[range]).into_owned());
-                }
-            }
-            Ok(())
-        })
-        .await?;
-        out.ok_or_else(|| WireError::Protocol("EXPLAIN returned no rows".into()))
-    }
-
-    /// Execute a simple DDL or utility SQL statement (no bind parameters).
-    pub async fn execute_simple(&mut self, sql: &str) -> Result<(), WireError> {
-        if requires_pg19_simple_sql(sql) && !self.capabilities.is_pg19_or_newer() {
-            return Err(WireError::UnsupportedFeature {
-                feature: "PostgreSQL 19 DDL feature (REPACK)",
-                required_major: 19,
-                actual: self.capabilities.server_version_num(),
-            });
-        }
-        self.run_simple_query(sql, |_| Ok(())).await
-    }
-
     pub(crate) async fn flush_write(&mut self) -> Result<(), WireError> {
         self.in_flight = true;
         self.write_dirty = true;
@@ -483,361 +426,5 @@ impl PgConn {
             }
             self.bytes_read_counter += n;
         }
-    }
-}
-
-pub(crate) fn parse_row_description(
-    desc: &RowDescriptionBody,
-) -> Result<Vec<ColumnMeta>, WireError> {
-    let mut cols = Vec::new();
-    let mut fields = desc.fields();
-    while let Some(field) = fields
-        .next()
-        .map_err(|e| WireError::Protocol(format!("RowDescription error: {e}")))?
-    {
-        cols.push(ColumnMeta {
-            name: field.name().to_owned(),
-            pg_oid: field.type_oid(),
-            format: field.format(),
-        });
-    }
-    Ok(cols)
-}
-
-pub(crate) fn parse_pg_error(err: &ErrorResponseBody) -> WireError {
-    let mut pg = PgError {
-        sqlstate: String::from("XX000"),
-        message: String::from("unknown PostgreSQL error"),
-        detail: None,
-        hint: None,
-        schema: None,
-        table: None,
-        column: None,
-        constraint: None,
-        position: None,
-        context: None,
-        routine: None,
-        stmt_index: None,
-        op_tag: None,
-        sql: None,
-    };
-    let mut fields = err.fields();
-    while let Ok(Some(field)) = fields.next() {
-        let val = || String::from_utf8_lossy(field.value_bytes()).into_owned();
-        match field.type_() {
-            b'C' => pg.sqlstate = val(),
-            b'M' => pg.message = val(),
-            b'D' => pg.detail = Some(val()),
-            b'H' => pg.hint = Some(val()),
-            b's' => pg.schema = Some(val()),
-            b't' => pg.table = Some(val()),
-            b'c' => pg.column = Some(val()),
-            b'n' => pg.constraint = Some(val()),
-            b'P' => pg.position = val().parse::<u32>().ok(),
-            b'W' => pg.context = Some(val()),
-            b'R' => pg.routine = Some(val()),
-            _ => {}
-        }
-    }
-    WireError::Postgres(Box::new(pg))
-}
-
-pub fn parse_command_tag_rows(tag: &str) -> u64 {
-    tag.rsplit(' ')
-        .next()
-        .and_then(|n| n.parse::<u64>().ok())
-        .unwrap_or(0)
-}
-
-/// Fire a best-effort out-of-band PostgreSQL `CancelRequest` on a short-lived socket so a
-/// cancelled query does not keep consuming server resources after the client drops its future.
-pub(crate) fn spawn_cancel_request(host: PgHost, process_id: i32, secret_key: i32) {
-    if let Ok(handle) = tokio::runtime::Handle::try_current() {
-        handle.spawn(async move {
-            let _ = tokio::time::timeout(
-                Duration::from_secs(2),
-                send_cancel_request_to_host(&host, process_id, secret_key),
-            )
-            .await;
-        });
-    }
-}
-
-/// Send a best-effort PostgreSQL `Terminate ('X')` frame when an idle connection is closed or evicted.
-pub(crate) fn spawn_terminate(mut conn: PgConn) {
-    if conn.is_in_flight() || conn.write_dirty {
-        return;
-    }
-    if let Ok(handle) = tokio::runtime::Handle::try_current() {
-        handle.spawn(async move {
-            let _ = tokio::time::timeout(Duration::from_millis(500), conn.send_terminate()).await;
-        });
-    }
-}
-
-fn host_connect_order(len: usize, policy: LoadBalanceHosts) -> Vec<usize> {
-    use std::collections::hash_map::RandomState;
-    use std::hash::BuildHasher;
-
-    let mut order: Vec<usize> = (0..len).collect();
-    if policy == LoadBalanceHosts::Random && len > 1 {
-        let hasher = RandomState::new();
-        for i in (1..len).rev() {
-            let r = hasher.hash_one(i as u64);
-            let j = (r as usize) % (i + 1);
-            order.swap(i, j);
-        }
-    }
-    order
-}
-
-pub(crate) fn format_config_search_path_option(config: &PgConfig) -> Option<String> {
-    if !config.search_path_schemas.is_empty() {
-        let joined = config
-            .search_path_schemas
-            .iter()
-            .map(|s| pgdorm_ir::quote_ident(s))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let escaped = joined.replace('\\', "\\\\").replace(' ', "\\ ");
-        return Some(format!("-c search_path={escaped}"));
-    }
-    config.search_path.as_deref().map(format_search_path_option)
-}
-
-pub(crate) fn format_search_path_option(search_path: &str) -> String {
-    let escaped = search_path
-        .replace('\\', "\\\\")
-        .replace('"', "\"\"")
-        .replace(' ', "\\ ");
-    format!("-c search_path=\"{escaped}\",public")
-}
-
-pub(crate) fn pooler_search_path_guc(config: &PgConfig) -> Option<String> {
-    if config.pool_mode != PoolMode::Transaction {
-        return None;
-    }
-    if !config.search_path_schemas.is_empty() {
-        Some(
-            config
-                .search_path_schemas
-                .iter()
-                .map(|s| pgdorm_ir::quote_ident(s))
-                .collect::<Vec<_>>()
-                .join(", "),
-        )
-    } else {
-        config.search_path.as_deref().map(pgdorm_ir::quote_ident)
-    }
-}
-
-pub(crate) fn set_local_search_path_query(guc: String) -> CompiledQuery {
-    crate::tx::set_local_setting_query("search_path".to_owned(), guc)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SimpleExecMode {
-    Normal,
-    Bare,
-}
-
-pub(crate) fn requires_pg19_simple_sql(sql: &str) -> bool {
-    sql_lex::matches_leading_keywords(sql, &["REPACK"])
-}
-
-fn is_bare_leading_stmt(sql: &str) -> bool {
-    let mut scanner = sql_lex::SqlScanner::new(sql);
-    let Some(first) = scanner.next_token() else {
-        return true;
-    };
-    let sql_lex::SqlToken::Word(word) = first else {
-        return false;
-    };
-    if ["BEGIN", "COMMIT", "ROLLBACK", "REPACK"]
-        .iter()
-        .any(|kw| word.eq_ignore_ascii_case(kw))
-    {
-        return true;
-    }
-    (word.eq_ignore_ascii_case("CREATE") || word.eq_ignore_ascii_case("DROP"))
-        && matches!(
-            scanner.next_token(),
-            Some(sql_lex::SqlToken::Word(second)) if second.eq_ignore_ascii_case("DATABASE")
-        )
-}
-
-pub(crate) fn classify_simple_exec(sql: &str) -> SimpleExecMode {
-    if is_bare_leading_stmt(sql) || sql_lex::contains_any_keyword(sql, &["VACUUM", "CONCURRENTLY"])
-    {
-        return SimpleExecMode::Bare;
-    }
-    SimpleExecMode::Normal
-}
-
-pub(crate) fn apply_pooler_search_path(config: &PgConfig, options: &mut TxOptions) {
-    if options
-        .local_settings
-        .iter()
-        .any(|(k, _)| k == "search_path")
-    {
-        return;
-    }
-    if let Some(val) = pooler_search_path_guc(config) {
-        options
-            .local_settings
-            .insert(0, ("search_path".to_owned(), val));
-    }
-}
-
-#[cfg(test)]
-mod unit_tests {
-    use super::{
-        classify_simple_exec, host_connect_order, requires_pg19_simple_sql, SimpleExecMode,
-    };
-    use crate::config::LoadBalanceHosts;
-
-    #[test]
-    fn classifies_concurrently_and_repack_bare_and_gates_repack_pg19() {
-        assert_eq!(
-            classify_simple_exec("CREATE INDEX CONCURRENTLY ix ON dorm.room (code)"),
-            SimpleExecMode::Bare
-        );
-        assert_eq!(
-            classify_simple_exec("REPACK (CONCURRENTLY) dorm.room"),
-            SimpleExecMode::Bare
-        );
-        assert_eq!(
-            classify_simple_exec("REPACK dorm.room"),
-            SimpleExecMode::Bare
-        );
-        assert_eq!(
-            classify_simple_exec(r#"REPACK "s"."t""#),
-            SimpleExecMode::Bare
-        );
-        assert_eq!(
-            classify_simple_exec(r#"REPACK (CONCURRENTLY) "s"."t""#),
-            SimpleExecMode::Bare
-        );
-        assert_eq!(
-            classify_simple_exec(r#"REPACK (CONCURRENTLY, ANALYZE) "s"."t" USING INDEX "ix""#),
-            SimpleExecMode::Bare
-        );
-        assert_eq!(
-            classify_simple_exec("CREATE TABLE dorm.t (id int)"),
-            SimpleExecMode::Normal
-        );
-        assert!(requires_pg19_simple_sql("REPACK (CONCURRENTLY) dorm.room"));
-        assert!(requires_pg19_simple_sql(r#"REPACK "s"."t""#));
-        assert!(requires_pg19_simple_sql(r#"REPACK (CONCURRENTLY) "s"."t""#));
-        assert!(requires_pg19_simple_sql(
-            r#"REPACK (CONCURRENTLY, ANALYZE) "s"."t" USING INDEX "ix""#
-        ));
-        assert!(requires_pg19_simple_sql("  repack(analyze) dorm.room"));
-        assert!(!requires_pg19_simple_sql(
-            "CREATE INDEX CONCURRENTLY ix ON dorm.room (id)"
-        ));
-    }
-
-    #[test]
-    fn classifies_simple_exec_with_comments_whitespace_and_word_boundaries() {
-        // Positive cases: tabs, newlines, leading line/nested-block comments, parentheses.
-        for sql in [
-            "",
-            "   \t\n",
-            "-- comment only",
-            "/* nested /* comment */ only */",
-            "BEGIN",
-            "BEGIN;",
-            "/* lead */ BEGIN\tISOLATION LEVEL SERIALIZABLE",
-            "COMMIT;",
-            "-- note\nCOMMIT\t",
-            "ROLLBACK",
-            "ROLLBACK;",
-            "ROLLBACK\nTO SAVEPOINT sp",
-            "CREATE\tDATABASE\tapp_db",
-            "/* c */ DROP\nDATABASE app_db",
-            "VACUUM",
-            "VACUUM\t(FULL, ANALYZE)\tdorm.room",
-            "-- lead\nVACUUM dorm.room",
-            "/* outer /* inner */ */ VACUUM dorm.room",
-            "SELECT 1; VACUUM dorm.room",
-            "CREATE\tINDEX\nCONCURRENTLY\tix ON dorm.room (code)",
-            "DROP INDEX CONCURRENTLY ix",
-            "REPACK",
-            "REPACK;",
-            "REPACK\tdorm.room",
-            "-- lead\nREPACK\n(CONCURRENTLY) dorm.room",
-        ] {
-            assert_eq!(classify_simple_exec(sql), SimpleExecMode::Bare, "{sql:?}");
-        }
-
-        // Negative cases: identifier substrings, quoted identifiers, literals, comments.
-        for sql in [
-            "CREATE TABLE vacuum_log (id int)",
-            "CREATE TABLE repack_jobs (id int)",
-            "CREATE TABLE concurrently_audit (id int)",
-            "CREATE TABLE begin_events (id int)",
-            "CREATE TABLE commit_log (id int)",
-            "CREATE TABLE rollback_state (id int)",
-            "CREATE TABLE create_database_notes (id int)",
-            r#"CREATE TABLE "VACUUM" (id int)"#,
-            r#"CREATE TABLE "CONCURRENTLY" (id int)"#,
-            r#"CREATE TABLE "REPACK" (id int)"#,
-            "SELECT 'VACUUM'",
-            "SELECT E'escaped\\' VACUUM'",
-            "SELECT $$CONCURRENTLY$$",
-            "SELECT $tag$VACUUM$tag$",
-            "/* VACUUM */ SELECT 1",
-            "-- REPACK\nSELECT 1",
-            r#"CREATE "DATABASE" foo"#,
-            "CREATE TABLE t (id int)",
-        ] {
-            assert_eq!(classify_simple_exec(sql), SimpleExecMode::Normal, "{sql:?}");
-        }
-    }
-
-    #[test]
-    fn gates_repack_pg19_with_comments_whitespace_and_word_boundaries() {
-        for sql in [
-            "REPACK",
-            "REPACK;",
-            "REPACK\tdorm.room",
-            "REPACK\n(CONCURRENTLY) dorm.room",
-            "-- lead\nREPACK dorm.room",
-            "/* outer /* inner */ */ repack(analyze) dorm.room",
-        ] {
-            assert!(requires_pg19_simple_sql(sql), "{sql:?}");
-        }
-        for sql in [
-            "REPACK_jobs",
-            "CREATE TABLE repack_jobs (id int)",
-            r#""REPACK" dorm.room"#,
-            "SELECT 'REPACK'",
-            "/* REPACK */ SELECT 1",
-            "-- REPACK\nSELECT 1",
-            "",
-        ] {
-            assert!(!requires_pg19_simple_sql(sql), "{sql:?}");
-        }
-    }
-
-    #[test]
-    fn host_connect_order_preserves_or_permutes_hosts() {
-        assert_eq!(
-            host_connect_order(3, LoadBalanceHosts::Disable),
-            vec![0, 1, 2]
-        );
-        assert_eq!(host_connect_order(1, LoadBalanceHosts::Random), vec![0]);
-        let mut saw_non_identity = false;
-        for _ in 0..32 {
-            let ord = host_connect_order(4, LoadBalanceHosts::Random);
-            let mut sorted = ord.clone();
-            sorted.sort_unstable();
-            assert_eq!(sorted, vec![0, 1, 2, 3]);
-            if ord != vec![0, 1, 2, 3] {
-                saw_non_identity = true;
-            }
-        }
-        assert!(saw_non_identity);
     }
 }

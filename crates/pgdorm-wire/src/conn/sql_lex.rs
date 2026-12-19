@@ -192,9 +192,60 @@ pub(crate) fn contains_any_keyword(sql: &str, keywords: &[&str]) -> bool {
     false
 }
 
+const READ_ONLY_LEADING_KEYWORDS: &[&str] = &["SELECT", "WITH", "VALUES", "TABLE"];
+const WRITE_OR_DDL_KEYWORDS: &[&str] = &[
+    "INSERT", "UPDATE", "DELETE", "MERGE", "COPY", "CREATE", "ALTER", "DROP", "TRUNCATE", "GRANT",
+    "REVOKE", "REPACK", "VACUUM", "CALL", "DO",
+];
+
+/// Return `true` when `sql` starts with a read-only query keyword (`SELECT`, `WITH`, `VALUES`,
+/// or `TABLE`) after skipping leading trivia/comments, contains no unquoted data-modifying or DDL
+/// keyword (including writable CTEs and `FOR UPDATE`), and has no top-level `SELECT ... INTO`.
+pub(crate) fn is_read_only_query_sql(sql: &str) -> bool {
+    let mut scanner = SqlScanner::new(sql);
+    let Some(SqlToken::Word(first)) = scanner.next_token() else {
+        return false;
+    };
+    if !READ_ONLY_LEADING_KEYWORDS
+        .iter()
+        .any(|kw| first.eq_ignore_ascii_case(kw))
+    {
+        return false;
+    }
+
+    let mut paren_depth = 0usize;
+    let mut in_top_level_select = first.eq_ignore_ascii_case("SELECT");
+    while let Some(tok) = scanner.next_token() {
+        match tok {
+            SqlToken::Punct(b'(') => paren_depth += 1,
+            SqlToken::Punct(b')') => paren_depth = paren_depth.saturating_sub(1),
+            SqlToken::Word(w) => {
+                if WRITE_OR_DDL_KEYWORDS
+                    .iter()
+                    .any(|kw| w.eq_ignore_ascii_case(kw))
+                {
+                    return false;
+                }
+                if paren_depth == 0 {
+                    if w.eq_ignore_ascii_case("SELECT") {
+                        in_top_level_select = true;
+                    } else if in_top_level_select && w.eq_ignore_ascii_case("INTO") {
+                        return false;
+                    }
+                }
+            }
+            SqlToken::QuotedIdent | SqlToken::StringLit | SqlToken::Punct(_) => {}
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{contains_any_keyword, matches_leading_keywords, SqlScanner, SqlToken};
+    use super::{
+        contains_any_keyword, is_read_only_query_sql, matches_leading_keywords, SqlScanner,
+        SqlToken,
+    };
 
     fn collect_tokens(sql: &str) -> Vec<SqlToken<'_>> {
         let mut scanner = SqlScanner::new(sql);
@@ -279,5 +330,88 @@ mod tests {
             &["DROP", "TABLE"]
         ));
         assert!(!matches_leading_keywords("DROP", &["DROP", "TABLE"]));
+    }
+
+    #[test]
+    fn classifies_read_only_queries_with_comments_literals_and_quoted_idents() {
+        for sql in [
+            "SELECT 1",
+            "select\t1\nfrom\tdorm.room",
+            "-- leading line comment\nSELECT id FROM dorm.room",
+            "/* op:room.list */ SELECT id FROM dorm.room",
+            "/* outer /* inner */ */ select id from dorm.room",
+            "WITH cte AS (SELECT id FROM dorm.room) SELECT * FROM cte",
+            "/* lead */ with recursive r as (select 1 union all select n + 1 from r where n < 5) select * from r",
+            "VALUES (1, 'a'), (2, 'b')",
+            "/* op:room.values */ values (1, 'INSERT INTO t')",
+            "TABLE dorm.room",
+            "/* note */ table dorm.room",
+            "SELECT 'UPDATE ', 'DELETE FROM t', 'INSERT INTO t', 'INTO new_tbl'",
+            "SELECT E'escaped\\' UPDATE DELETE'",
+            "SELECT $$DROP TABLE t$$, $body$MERGE INTO t$body$",
+            r#"SELECT "INSERT", "UPDATE", "DELETE", "INTO" FROM "CREATE""#,
+            "SELECT updated_at, insert_id, drop_reason, create_time, do_work FROM audit_log",
+            "SELECT (SELECT 1) AS x, json_build_object('drop', 1)",
+            "SELECT 1 FROM dorm.room WHERE note = 'ALTER TABLE x'",
+            "SELECT (SELECT a FROM sub) FROM t",
+        ] {
+            assert!(is_read_only_query_sql(sql), "expected read-only: {sql:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_mutations_ddl_select_into_and_non_query_statements() {
+        for sql in [
+            "",
+            "   \t\n",
+            "-- comment only",
+            "/* op:noop */",
+            r#""SELECT" 1"#,
+            "'SELECT 1'",
+            "(SELECT 1)",
+            "EXPLAIN SELECT 1",
+            "INSERT INTO t VALUES (1)",
+            "UPDATE t SET a = 1",
+            "DELETE FROM t",
+            "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE",
+            "COPY (SELECT 1) TO STDOUT",
+            "CREATE TABLE t AS SELECT 1",
+            "ALTER TABLE t ADD COLUMN x int",
+            "DROP TABLE t",
+            "TRUNCATE t",
+            "GRANT SELECT ON t TO r",
+            "REVOKE SELECT ON t FROM r",
+            "REPACK (CONCURRENTLY) dorm.room",
+            "VACUUM dorm.room",
+            "CALL my_proc()",
+            "DO $$ BEGIN PERFORM 1; END $$",
+            "WITH w AS (UPDATE t SET a = 1 RETURNING *) SELECT * FROM w",
+            "WITH w AS (INSERT INTO t VALUES (1) RETURNING *) SELECT * FROM w",
+            "WITH w AS (DELETE FROM t RETURNING *) SELECT * FROM w",
+            "WITH w AS (MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE RETURNING *) SELECT * FROM w",
+            "WITH c AS (SELECT 1) INSERT INTO t SELECT * FROM c",
+            "SELECT * INTO new_tbl FROM dorm.room",
+            "SELECT /* c */ 'ok' /* c */ into temp_tbl FROM dorm.room",
+            "SELECT (SELECT 1) INTO target FROM t",
+            "WITH c AS (SELECT 1) SELECT * INTO new_tbl FROM c",
+            "SELECT * FROM dorm.room FOR UPDATE",
+            "SELECT 1; DELETE FROM dorm.room",
+            "SELECT 1; /* c */ DROP TABLE dorm.room",
+            "SELECT 1; CALL my_proc()",
+            "SELECT 1; DO $$ BEGIN END $$",
+            "SELECT 1; CREATE TABLE x (id int)",
+            "SELECT 1; ALTER TABLE x ADD COLUMN y int",
+            "SELECT 1; TRUNCATE x",
+            "SELECT 1; GRANT ALL ON x TO u",
+            "SELECT 1; REVOKE ALL ON x FROM u",
+            "SELECT 1; REPACK x",
+            "SELECT 1; VACUUM x",
+            "SELECT 1; COPY x FROM STDIN",
+        ] {
+            assert!(
+                !is_read_only_query_sql(sql),
+                "expected non-read-only: {sql:?}"
+            );
+        }
     }
 }
