@@ -468,3 +468,59 @@ fn erd_emits_table_and_column_comment_titles_only_when_present() {
         .contains("<title>room — Main &amp; &lt;special&gt; sleeping quarters</title>"));
     assert!(commented_svg.contains("<title>Short &amp; unique &quot;code&quot;</title>code</text>"));
 }
+
+#[test]
+fn focus_excerpt_is_schema_aware_and_retains_referenced_non_pk_ghost_columns() {
+    let mut room_a = tbl(
+        "room",
+        vec![
+            col("room_id", PgType::Int8, true, false),
+            col("code", PgType::Text, false, false),
+            col("notes", PgType::Text, false, true),
+        ],
+        vec![],
+    );
+    room_a.schema = Some("alpha".into());
+    room_a.columns[1].unique = true;
+
+    let mut room_b = tbl(
+        "room",
+        vec![
+            col("room_id", PgType::Int8, true, false),
+            col("other_secret", PgType::Text, false, false),
+        ],
+        vec![],
+    );
+    room_b.schema = Some("beta".into());
+
+    let mut fk_to_alpha_code = fk(&["room_code"], "room", &["code"], None);
+    fk_to_alpha_code.ref_schema = Some("alpha".into());
+    let mut booking = tbl(
+        "booking",
+        vec![
+            col("booking_id", PgType::Int8, true, false),
+            col("room_code", PgType::Text, false, false),
+        ],
+        vec![fk_to_alpha_code],
+    );
+    booking.schema = Some("alpha".into());
+
+    let subset = super::graph::excerpt(&[room_a, room_b, booking], &["booking".into()].into());
+    assert_eq!(subset.len(), 2);
+    let Some(ghost) = subset.iter().find(|t| t.name == "room") else {
+        panic!("missing alpha.room ghost");
+    };
+    assert_eq!(ghost.schema.as_deref(), Some("alpha"));
+    assert!(ghost.columns.iter().any(|c| c.name == "code"));
+    assert!(!ghost.columns.iter().any(|c| c.name == "notes"));
+    assert!(!ghost.columns.iter().any(|c| c.name == "other_secret"));
+
+    // Verify the connector attaches to the retained `code` row, not the header border.
+    let layout = build_layout(&subset);
+    let routed = route_all_fks(&layout);
+    assert_eq!(routed.len(), 1);
+    let Some(ghost_card) = layout.layouts.iter().find(|c| c.table.name == "room") else {
+        panic!("missing room card");
+    };
+    assert_eq!(routed[0].py, ghost_card.col_y["code"]);
+}

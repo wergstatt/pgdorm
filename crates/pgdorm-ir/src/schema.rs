@@ -248,7 +248,10 @@ impl TableDef {
         }
         for idx in &self.indexes {
             if idx.where_sql.is_none() && idx.method == IndexMethod::Btree {
-                prefixes.push(idx.columns.iter().map(String::as_str).collect());
+                let prefix = plain_leading_columns(idx);
+                if !prefix.is_empty() {
+                    prefixes.push(prefix);
+                }
             }
         }
         prefixes
@@ -263,7 +266,10 @@ impl TableDef {
         }
         for idx in &self.indexes {
             if idx.where_sql.is_none() && idx.method == IndexMethod::Gist {
-                prefixes.push(idx.columns.iter().map(String::as_str).collect());
+                let prefix = plain_leading_columns(idx);
+                if !prefix.is_empty() {
+                    prefixes.push(prefix);
+                }
             }
         }
         prefixes
@@ -278,6 +284,15 @@ impl TableDef {
             .find(|c| c.name == cols[0] && c.nullable)
             .map(|c| format!("{} IS NOT NULL", quote_ident(&c.name)))
     }
+}
+
+fn plain_leading_columns(idx: &IndexDef) -> Vec<&str> {
+    idx.columns
+        .iter()
+        .enumerate()
+        .take_while(|(i, _)| idx.exprs.get(*i).is_none_or(Option::is_none))
+        .map(|(_, c)| c.as_str())
+        .collect()
 }
 
 fn is_covered_by(needle: &[&str], existing: &[Vec<&str>], added: &[Vec<String>]) -> bool {
@@ -321,8 +336,7 @@ impl ReferentialAction {
                 .strip_prefix('(')
                 .and_then(|s| s.strip_suffix(')'))
             {
-                let parsed: Vec<String> = inner
-                    .split(',')
+                let parsed: Vec<String> = split_outside_double_quotes(inner, ',')
                     .map(|c| {
                         let c = c.trim();
                         if c.starts_with('"') && c.ends_with('"') && c.len() >= 2 {
@@ -373,6 +387,34 @@ impl ReferentialAction {
             ReferentialAction::SetNull(cols) => format!("set null({})", cols.join(",")),
         }
     }
+}
+
+fn split_outside_double_quotes(raw: &str, delim: char) -> impl Iterator<Item = &str> {
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut in_quotes = false;
+    let bytes = raw.as_bytes();
+    let delim_byte = delim as u8;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                if in_quotes && bytes.get(i + 1) == Some(&b'"') {
+                    i += 1;
+                } else {
+                    in_quotes = !in_quotes;
+                }
+            }
+            b if b == delim_byte && !in_quotes => {
+                parts.push(&raw[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    parts.push(&raw[start..]);
+    parts.into_iter()
 }
 
 /// Validate a plain lowercase PostgreSQL identifier (`^[a-z_][a-z0-9_]*$`, `<= 63` bytes).

@@ -232,6 +232,7 @@ mod tests {
         }
 
         for (pg_oid, arr_oid, ty, sql) in [
+            (oid::XID, oid::XID_ARRAY, PgType::Xid, "XID"),
             (oid::OID8, oid::OID8_ARRAY, PgType::Oid8, "OID8"),
             (oid::XID8, oid::XID8_ARRAY, PgType::Xid8, "XID8"),
             (oid::PG_LSN, oid::PG_LSN_ARRAY, PgType::PgLsn, "PG_LSN"),
