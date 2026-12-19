@@ -162,12 +162,12 @@ async def index_main_workspace(pool: pg.Pool, repo_root: Path) -> None:
         f"main: upserted={stats.files_upserted} unchanged={stats.files_unchanged} "
         f"symbols={stats.symbols_written} edges={stats.edges_written}"
     )
-    # => main: upserted=5 unchanged=0 symbols=10 edges=16
+    # => main: upserted=5 unchanged=0 symbols=12 edges=18
     print(
         f"cross-layer: ffi={counts['FFI_BINDS']} "
         f"queries_table={counts['QUERIES_TABLE']} documents={counts['DOCUMENTS']}"
     )
-    # => cross-layer: ffi=1 queries_table=1 documents=1
+    # => cross-layer: ffi=1 queries_table=1 documents=0
 ```
 <!-- /dorm:code -->
 

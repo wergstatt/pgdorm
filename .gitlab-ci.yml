@@ -199,7 +199,7 @@ python-lint:
     - uv run --no-sync python examples/_tools.py check
     - uv run --no-sync python tools/repo_hygiene.py
     - uv run --no-sync python tools/repo_lint.py
-    - uv run --no-sync pytest tools/test_ci_dedup.py tools/test_dist_smoke_check.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_positioning.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py tools/test_loc_chart.py tools/test_rust_cov_check.py tools/test_rust_cov_ffi.py tools/test_impact.py tools/test_agents_status.py tools/test_ws.py -q
+    - uv run --no-sync pytest tools/test_ci_dedup.py tools/test_dist_smoke_check.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_positioning.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_local_tables.py tools/test_loc_chart.py tools/test_rust_cov_check.py tools/test_rust_cov_ffi.py tools/test_impact.py tools/test_agents_status.py tools/test_ws.py tools/test_repo_lint.py -q
     - git fetch origin --tags --quiet || true
     - uv run --no-sync python tools/compat.py api
     - |

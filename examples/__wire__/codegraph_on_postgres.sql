@@ -230,7 +230,7 @@ ON CONFLICT (code_workspace_id, file_path) DO UPDATE SET
   source_text = EXCLUDED.source_text
 
 -- flush 10 · 1 RTT
--- [1] → 10 affected
+-- [1] → 12 affected
 INSERT INTO cg.symbol_node (code_workspace_id, file_path, symbol_key, node_kind_type_id, language_type_id, name, qualified_name, signature, start_line, end_line, is_exported)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
@@ -247,7 +247,7 @@ ON CONFLICT (code_workspace_id, symbol_key) DO UPDATE SET
   is_exported = EXCLUDED.is_exported
 
 -- flush 11 · 1 RTT
--- [1] → 16 affected
+-- [1] → 18 affected
 INSERT INTO cg.symbol_edge (code_workspace_id, file_path, source_key, target_key, edge_kind_type_id, provenance_type_id, line)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6
 FROM unnest($1, $2, $3, $4, $5, $6, $7) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, ord)
@@ -258,7 +258,7 @@ ORDER BY u.ord
 COMMIT
 
 -- flush 13 · 1 RTT
--- [1] → 16 rows
+-- [1] → 18 rows
 SELECT symbol_edge.edge_kind_type_id
 FROM cg.symbol_edge
 JOIN cg.code_workspace USING (code_workspace_id)
@@ -271,9 +271,7 @@ BEGIN
 -- [2] → 1 row
 INSERT INTO cg.code_repo (repo_key, root_path, schema_version)
 VALUES ($1, $2, $3)
-ON CONFLICT (repo_key) DO UPDATE SET
-  root_path = $4,
-  schema_version = $5
+ON CONFLICT (repo_key) DO UPDATE SET schema_version = $4
 RETURNING code_repo_id
 
 -- flush 15 · 1 RTT
@@ -343,7 +341,7 @@ ON CONFLICT (code_workspace_id, symbol_key) DO UPDATE SET
   is_exported = EXCLUDED.is_exported
 
 -- flush 23 · 1 RTT
--- [1] → 8 affected
+-- [1] → 9 affected
 INSERT INTO cg.symbol_edge (code_workspace_id, file_path, source_key, target_key, edge_kind_type_id, provenance_type_id, line)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6
 FROM unnest($1, $2, $3, $4, $5, $6, $7) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, ord)
