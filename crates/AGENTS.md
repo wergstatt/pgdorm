@@ -15,6 +15,7 @@ Iterate inside the edited crate before rebuilding the Python extension:
 ```bash
 PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo test -p pgdorm-wire
 PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo clippy -p pgdorm-wire --all-targets -- -D warnings
+PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo fmt -p pgdorm-wire -- --check
 ```
 
 Rebuild the Python extension only when crossing into Python tests:
