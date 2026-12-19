@@ -301,7 +301,8 @@
 /guide/codegraph/#4-layer-end-to-end-trace
 /guide/codegraph/#copy-on-write-multi-workspace-overlays
 /guide/codegraph/#60-second-setup
-/guide/codegraph/#the-7-mcp-tools
+/guide/codegraph/#agent-focused-impact-tracing-workflows
+/guide/codegraph/#the-8-mcp-tools
 /guide/codegraph/#live-walkthrough-indexing-and-cow-overlays
 /guide/codegraph/#1-bootstrap-the-disposable-cg-schema
 /guide/codegraph/#2-index-all-4-layers-into-workspacemain
@@ -1173,6 +1174,7 @@
 /reference/cli/#pgdorm-codegraph
 /reference/cli/#environment-variables
 /reference/cli/#subcommands
+/reference/cli/#mcp-tools
 /reference/typing-and-testing/
 /reference/typing-and-testing/#typing-testing-reference
 /reference/typing-and-testing/#pgdormtyping-typing-only-protocols-aliases

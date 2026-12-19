@@ -173,7 +173,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 <details class="contender" data-label="Postgres CodeGraph (MCP)" markdown="1">
 <summary>Postgres CodeGraph (MCP)</summary>
 
-Index Rust, PyO3 FFI stubs, Python `pg.Table` models, and live Markdown docs into a disposable `cg` schema with Copy-on-Write workspace overlays and a 7-tool MCP server — [Postgres CodeGraph](guide/codegraph.md).
+Index Rust, PyO3 FFI stubs, Python `pg.Table` models, and live Markdown docs into a disposable `cg` schema with Copy-on-Write workspace overlays, diff-hunk impact analysis, cross-layer path tracing, and an 8-tool MCP server — [Postgres CodeGraph](guide/codegraph.md).
 
 <!-- dorm:code codegraph_on_postgres#apply_cow_overlay -->
 ```python title="examples/codegraph_on_postgres.py · apply_cow_overlay" hl_lines="17"
