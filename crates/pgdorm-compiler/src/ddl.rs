@@ -30,10 +30,21 @@ pub(crate) struct ColumnDdlSpec<'a> {
     pub default_sql: Option<&'a str>,
     pub generated_expr: Option<&'a str>,
     pub generated_stored: bool,
+    pub collation: Option<&'a str>,
+}
+
+pub(crate) fn format_collation_name(raw: &str) -> String {
+    match pgdorm_ir::parse_collation_name(raw) {
+        Ok((schema, name)) => qualify_table(schema.as_deref(), &name),
+        Err(_) => quote_ident(raw),
+    }
 }
 
 pub(crate) fn format_column_def(spec: &ColumnDdlSpec<'_>) -> String {
     let mut line = format!("{} {}", quote_ident(spec.name), spec.type_sql);
+    if let Some(coll) = spec.collation {
+        let _ = write!(line, " COLLATE {}", format_collation_name(coll));
+    }
     if let Some(gen_expr) = spec.generated_expr {
         let mode = if spec.generated_stored {
             "STORED"
@@ -298,6 +309,7 @@ fn collect_table_defs(
                 default_sql: col.default_sql.as_deref(),
                 generated_expr: col.generated.as_ref().map(|g| g.expr_sql.as_str()),
                 generated_stored: col.generated.as_ref().is_some_and(|g| g.stored),
+                collation: col.collation.as_deref(),
             })
         })
         .collect();

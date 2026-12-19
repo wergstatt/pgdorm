@@ -133,6 +133,7 @@ pub(crate) fn collect_ast_probe_with_outer(
             collect_merge_probe(s, schema, catalog, plan);
             None
         }
+        QueryAst::Truncate(_) => None,
     }
 }
 
@@ -145,7 +146,8 @@ fn probe_timing_for(ast: &QueryAst) -> ProbeTiming {
         | QueryAst::InsertFromSelect(_)
         | QueryAst::Update(_)
         | QueryAst::Delete(_)
-        | QueryAst::Merge(_) => ProbeTiming::BeforeMain,
+        | QueryAst::Merge(_)
+        | QueryAst::Truncate(_) => ProbeTiming::BeforeMain,
     }
 }
 

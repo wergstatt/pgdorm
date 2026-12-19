@@ -875,6 +875,13 @@ pub struct DeleteStmt {
     pub tag: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TruncateStmt {
+    pub schema: Option<String>,
+    pub table: String,
+    pub tag: Option<String>,
+}
+
 /// Value assigned to a target column in a `MERGE` `UPDATE SET` or `INSERT VALUES` arm.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MergeValue {

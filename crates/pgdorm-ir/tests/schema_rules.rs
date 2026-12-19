@@ -15,6 +15,7 @@ fn test_col(name: &str, pg_type: PgType, primary_key: bool, identity: bool) -> C
         is_discriminator: false,
         default_sql: None,
         generated: None,
+        collation: None,
         comment: None,
     }
 }
@@ -865,4 +866,76 @@ fn validates_index_opclass_identifier_paths() {
         validate_opclasses(&[None, Some("bad; DROP".into())]),
         Err(IrError::InvalidIndexOpclass { .. })
     ));
+}
+
+#[test]
+fn validates_collation_names_and_definitions() {
+    use pgdorm_ir::{parse_collation_name, validate_collation_def};
+
+    assert_eq!(parse_collation_name("C"), Ok((None, "C".into())));
+    assert_eq!(
+        parse_collation_name("case_insensitive"),
+        Ok((None, "case_insensitive".into()))
+    );
+    assert_eq!(
+        parse_collation_name("dorm.case_insensitive"),
+        Ok((Some("dorm".into()), "case_insensitive".into()))
+    );
+    assert_eq!(
+        parse_collation_name("\"MySchema\".\"en-US\""),
+        Ok((Some("MySchema".into()), "en-US".into()))
+    );
+    assert_eq!(
+        parse_collation_name("\"a\"\"b\""),
+        Ok((None, "a\"b".into()))
+    );
+    for bad in [
+        "",
+        "   ",
+        "bad\0name",
+        "a.b.c",
+        "\"unclosed",
+        "\"\"",
+        "\"a\"b\"",
+        "ci; DROP TABLE room",
+        "123bad",
+    ] {
+        assert!(
+            matches!(
+                parse_collation_name(bad),
+                Err(IrError::InvalidCollation { .. })
+            ),
+            "expected InvalidCollation for {bad:?}"
+        );
+    }
+
+    assert_eq!(
+        validate_collation_def("dorm", "ci", "icu", "und-u-ks-level2"),
+        Ok(())
+    );
+    assert_eq!(
+        validate_collation_def("dorm", "posix_ci", "LIBC", "en_US.UTF-8"),
+        Ok(())
+    );
+    assert_eq!(
+        validate_collation_def("dorm", "utf8_bin", "builtin", "C.UTF-8"),
+        Ok(())
+    );
+    for (s, n, p, l) in [
+        ("", "ci", "icu", "und"),
+        ("dorm\0", "ci", "icu", "und"),
+        ("dorm", "  ", "icu", "und"),
+        ("dorm", "ci\0", "icu", "und"),
+        ("dorm", "ci", "unknown", "und"),
+        ("dorm", "ci", "icu", ""),
+        ("dorm", "ci", "icu", "und\0"),
+    ] {
+        assert!(
+            matches!(
+                validate_collation_def(s, n, p, l),
+                Err(IrError::InvalidCollation { .. })
+            ),
+            "expected InvalidCollation for ({s:?}, {n:?}, {p:?}, {l:?})"
+        );
+    }
 }

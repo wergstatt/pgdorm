@@ -13,6 +13,7 @@ fn col(name: &str, default_sql: Option<&str>) -> DdlColumn {
         default_sql: default_sql.map(Into::into),
         generated_expr: None,
         generated_stored: false,
+        collation: None,
     }
 }
 

@@ -9,6 +9,7 @@ pub struct DdlColumn {
     pub default_sql: Option<String>,
     pub generated_expr: Option<String>,
     pub generated_stored: bool,
+    pub collation: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -256,6 +257,32 @@ pub enum DdlStmt {
         schema: String,
         old_name: String,
         new_name: String,
+    },
+    ReindexIndex {
+        schema: String,
+        name: String,
+        concurrently: bool,
+    },
+    RepackTable {
+        schema: String,
+        table: String,
+        using_index: Option<String>,
+        concurrently: bool,
+        analyze: bool,
+    },
+    CreateCollation {
+        schema: String,
+        name: String,
+        provider: String,
+        locale: String,
+        deterministic: bool,
+        if_not_exists: bool,
+    },
+    DropCollation {
+        schema: String,
+        name: String,
+        if_exists: bool,
+        cascade: bool,
     },
     AnalyzeTable {
         schema: String,

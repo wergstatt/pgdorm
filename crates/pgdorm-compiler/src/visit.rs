@@ -367,6 +367,7 @@ pub(crate) fn walk_query<V: AstVisitor + ?Sized>(
             walk_returning(&s.returning, v)
         }
         QueryAst::Merge(s) => walk_merge(s, v),
+        QueryAst::Truncate(_) => ControlFlow::Continue(()),
     }
 }
 
@@ -815,6 +816,7 @@ pub(crate) fn map_query<M: AstMapper + ?Sized>(ast: &QueryAst, m: &mut M) -> Que
             ..(**s).clone()
         })),
         QueryAst::Merge(s) => QueryAst::Merge(Box::new(map_merge(s, m))),
+        QueryAst::Truncate(s) => QueryAst::Truncate(s.clone()),
     }
 }
 
@@ -1011,5 +1013,18 @@ mod tests {
         } else {
             panic!("expected Func");
         }
+    }
+
+    #[test]
+    fn map_query_preserves_truncate() {
+        struct IdentityMapper;
+        impl crate::visit::AstMapper for IdentityMapper {}
+
+        let ast = QueryAst::Truncate(Box::new(crate::ast::TruncateStmt {
+            schema: Some("pg_temp".into()),
+            table: "stage_buf".into(),
+            tag: None,
+        }));
+        assert_eq!(crate::visit::map_query(&ast, &mut IdentityMapper), ast);
     }
 }

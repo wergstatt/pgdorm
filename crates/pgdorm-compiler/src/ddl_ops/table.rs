@@ -325,6 +325,10 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
                 qualify_table(Some(schema), name)
             )
         }
+        DdlStmt::ReindexIndex { .. }
+        | DdlStmt::RepackTable { .. }
+        | DdlStmt::CreateCollation { .. }
+        | DdlStmt::DropCollation { .. } => compile_maintenance_and_collation_ddl(stmt),
         DdlStmt::AnalyzeTable { schema, table } => {
             format!("ANALYZE {}", qualify_table(Some(schema), table))
         }
@@ -342,6 +346,81 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
         DdlStmt::DeallocateAll => "DEALLOCATE ALL".to_string(),
         _ => unreachable!("non-admin variant routed to compile_index_and_admin_ddl"),
     }
+}
+
+fn compile_maintenance_and_collation_ddl(stmt: &DdlStmt) -> String {
+    match stmt {
+        DdlStmt::ReindexIndex {
+            schema,
+            name,
+            concurrently,
+        } => {
+            let conc = if *concurrently { "CONCURRENTLY " } else { "" };
+            format!("REINDEX INDEX {conc}{}", qualify_table(Some(schema), name))
+        }
+        DdlStmt::RepackTable {
+            schema,
+            table,
+            using_index,
+            concurrently,
+            analyze,
+        } => format_repack_table(
+            schema,
+            table,
+            using_index.as_deref(),
+            *concurrently,
+            *analyze,
+        ),
+        DdlStmt::CreateCollation {
+            schema,
+            name,
+            provider,
+            locale,
+            deterministic,
+            if_not_exists,
+        } => {
+            let ine = if *if_not_exists { "IF NOT EXISTS " } else { "" };
+            let prov = quote_ident(&provider.trim().to_ascii_lowercase());
+            let loc = locale.replace('\'', "''");
+            format!(
+                "CREATE COLLATION {ine}{} (provider = {prov}, locale = '{loc}', deterministic = {deterministic})",
+                qualify_table(Some(schema), name)
+            )
+        }
+        DdlStmt::DropCollation {
+            schema,
+            name,
+            if_exists,
+            cascade,
+        } => drop_obj_sql(
+            "COLLATION",
+            &qualify_table(Some(schema), name),
+            *if_exists,
+            *cascade,
+        ),
+        _ => unreachable!("non-maintenance/collation variant"),
+    }
+}
+
+fn format_repack_table(
+    schema: &str,
+    table: &str,
+    using_index: Option<&str>,
+    concurrently: bool,
+    analyze: bool,
+) -> String {
+    let mut sql = match (concurrently, analyze) {
+        (true, true) => "REPACK (CONCURRENTLY, ANALYZE) ".to_owned(),
+        (true, false) => "REPACK (CONCURRENTLY) ".to_owned(),
+        (false, true) => "REPACK (ANALYZE) ".to_owned(),
+        (false, false) => "REPACK ".to_owned(),
+    };
+    sql.push_str(&qualify_table(Some(schema), table));
+    if let Some(idx) = using_index.map(str::trim).filter(|s| !s.is_empty()) {
+        sql.push_str(" USING INDEX ");
+        pgdorm_ir::push_quoted_ident(&mut sql, idx);
+    }
+    sql
 }
 
 pub(super) fn compile_security_ddl(stmt: &DdlStmt) -> String {

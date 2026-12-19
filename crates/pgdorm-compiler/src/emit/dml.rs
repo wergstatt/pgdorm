@@ -2,7 +2,7 @@
 
 use crate::ast::{
     DeleteStmt, FromTable, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt,
-    MergeValue, UpdateStmt,
+    MergeValue, TruncateStmt, UpdateStmt,
 };
 use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::insert::{
@@ -74,6 +74,18 @@ pub fn compile_delete(stmt: &DeleteStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
     w.default_schema = stmt.schema.clone();
     write_delete(&mut w, stmt);
+    w.finish()
+}
+
+pub(crate) fn write_truncate(w: &mut SqlWriter, stmt: &TruncateStmt) {
+    w.push_str("TRUNCATE TABLE ");
+    w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
+}
+
+pub fn compile_truncate(stmt: &TruncateStmt) -> CompiledQuery {
+    let mut w = SqlWriter::new(stmt.tag.as_deref());
+    w.default_schema = stmt.schema.clone();
+    write_truncate(&mut w, stmt);
     w.finish()
 }
 
