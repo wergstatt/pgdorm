@@ -458,7 +458,8 @@ fn resolved_indexes_handles_pk_order_nullable_fk_unique_col_and_explicit_indexes
             nulls_not_distinct: false,
             where_sql: None,
             method: IndexMethod::Btree,
-            opclass: None,
+            opclasses: vec![],
+            include: vec![],
             exprs: vec![],
             storage_params: vec![],
         }],
@@ -727,7 +728,8 @@ fn period_fk_auto_generates_gist_index_and_deduplicates_against_temporal_and_gis
         nulls_not_distinct: false,
         where_sql: None,
         method: IndexMethod::Gist,
-        opclass: None,
+        opclasses: vec![],
+        include: vec![],
         exprs: vec![],
         storage_params: vec![],
     });
@@ -747,7 +749,8 @@ fn period_fk_auto_generates_gist_index_and_deduplicates_against_temporal_and_gis
         nulls_not_distinct: false,
         where_sql: Some("room_id > 0".into()),
         method: IndexMethod::Gist,
-        opclass: None,
+        opclasses: vec![],
+        include: vec![],
         exprs: vec![],
         storage_params: vec![],
     });
@@ -788,7 +791,8 @@ fn expression_index_does_not_suppress_auto_fk_index() {
             nulls_not_distinct: false,
             where_sql: None,
             method: IndexMethod::Btree,
-            opclass: None,
+            opclasses: vec![],
+            include: vec![],
             exprs: vec![Some("lower(email)".into())],
             storage_params: vec![],
         }],
@@ -819,7 +823,8 @@ fn expression_index_does_not_suppress_auto_fk_index() {
         nulls_not_distinct: false,
         where_sql: None,
         method: IndexMethod::Btree,
-        opclass: None,
+        opclasses: vec![],
+        include: vec![],
         exprs: vec![None, Some("lower(email)".into())],
         storage_params: vec![],
     }];
@@ -828,4 +833,36 @@ fn expression_index_does_not_suppress_auto_fk_index() {
     assert!(resolved_mixed
         .iter()
         .any(|ix| ix.columns == ["email"] && ix.exprs.is_empty()));
+}
+
+#[test]
+fn validates_index_opclass_identifier_paths() {
+    use pgdorm_ir::{validate_opclass, validate_opclasses};
+
+    assert_eq!(validate_opclass(""), Ok(()));
+    assert_eq!(validate_opclass("   "), Ok(()));
+    assert_eq!(validate_opclass("varchar_pattern_ops"), Ok(()));
+    assert_eq!(validate_opclass("pg_catalog.text_ops"), Ok(()));
+    assert_eq!(validate_opclass("\"MySchema\".\"MyOps\""), Ok(()));
+    assert!(matches!(
+        validate_opclass("text_ops; DROP TABLE room"),
+        Err(IrError::InvalidIndexOpclass { .. })
+    ));
+    assert!(matches!(
+        validate_opclass("a.b.c"),
+        Err(IrError::InvalidIndexOpclass { .. })
+    ));
+
+    assert_eq!(
+        validate_opclasses(&[
+            Some("varchar_pattern_ops".into()),
+            None,
+            Some("pg_catalog.text_ops".into()),
+        ]),
+        Ok(())
+    );
+    assert!(matches!(
+        validate_opclasses(&[None, Some("bad; DROP".into())]),
+        Err(IrError::InvalidIndexOpclass { .. })
+    ));
 }

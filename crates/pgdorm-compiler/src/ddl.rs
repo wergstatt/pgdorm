@@ -177,11 +177,14 @@ pub(crate) fn format_check_clause(name: Option<&str>, expr_sql: &str, enforced: 
     format!("{}CHECK ({expr_sql}){suffix}", constraint_prefix(name))
 }
 
-pub use crate::ddl_ops::table::{format_create_index_sql, CreateIndexSqlSpec};
+pub use crate::ddl_ops::table::{
+    format_create_index_sql, format_create_index_sql_checked, CreateIndexSqlSpec,
+};
 
 pub(crate) struct TableConstraintsSpec<'a> {
     pub table: &'a str,
     pub default_schema: Option<&'a str>,
+    pub pk_name: Option<&'a str>,
     pub pk_columns: &'a [&'a str],
     pub uniques: Vec<(String, &'a [String], bool)>,
     pub temporals: Vec<(String, &'a [String], &'a str, bool)>,
@@ -193,10 +196,17 @@ pub(crate) struct TableConstraintsSpec<'a> {
 pub(crate) fn format_table_constraints(spec: &TableConstraintsSpec<'_>) -> Vec<String> {
     let mut constraints = Vec::new();
     if !spec.pk_columns.is_empty() && !spec.temporals.iter().any(|(_, _, _, is_pk)| *is_pk) {
-        let pk_name = auto_pk_ident(spec.table, spec.pk_columns);
+        let auto_pk;
+        let pk_name = match spec.pk_name.filter(|n| !n.is_empty()) {
+            Some(name) => name,
+            None => {
+                auto_pk = auto_pk_ident(spec.table, spec.pk_columns);
+                &auto_pk
+            }
+        };
         constraints.push(format!(
             "CONSTRAINT {} PRIMARY KEY ({})",
-            quote_ident(&pk_name),
+            quote_ident(pk_name),
             format_ident_list(spec.pk_columns)
         ));
     }
@@ -356,6 +366,7 @@ fn collect_table_defs(
     let constraints = format_table_constraints(&TableConstraintsSpec {
         table: &table.name,
         default_schema,
+        pk_name: None,
         pk_columns: &pk_cols,
         uniques,
         temporals,
@@ -417,7 +428,8 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
             column_orders: &idx.column_orders,
             where_sql: idx.where_sql.as_deref(),
             method: &idx.method,
-            opclass: idx.opclass.as_deref(),
+            opclasses: &idx.opclasses,
+            include: &idx.include,
             exprs: &idx.exprs,
             storage_params: &idx.storage_params,
         }));

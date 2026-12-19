@@ -54,6 +54,7 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
         schema: "dorm".into(),
         name: "room".into(),
         columns: vec![id_col, col("dormitory_id", "bigint"), gen_col],
+        primary_key_name: None,
         pk_columns: vec!["room_id".into()],
         uniques: vec![("uq_room".into(), vec!["dormitory_id".into()], false)],
         temporals: vec![(
@@ -436,6 +437,9 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
             nulls_not_distinct: false,
             concurrently: true,
             where_sql: Some("out_of_service IS FALSE".into()),
+            method: pgdorm_ir::IndexMethod::Btree,
+            opclasses: vec![],
+            include: vec![],
         }),
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_avail\n  ON dorm.room (dormitory_id, category)\n  WHERE out_of_service IS FALSE"
     );
@@ -449,6 +453,9 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
             nulls_not_distinct: true,
             concurrently: true,
             where_sql: None,
+            method: pgdorm_ir::IndexMethod::Btree,
+            opclasses: vec![],
+            include: vec![],
         }),
         "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_ext_nnd\n  ON dorm.room (external_code) NULLS NOT DISTINCT"
     );
@@ -905,7 +912,8 @@ fn compiles_custom_index_storage_params_period_fks_excludes_and_external_partiti
             nulls_not_distinct: false,
             where_sql: Some("active IS TRUE".into()),
             method: IndexMethod::Custom("hnsw".into()),
-            opclass: Some("vector_cosine_ops".into()),
+            opclasses: vec![Some("vector_cosine_ops".into())],
+            include: vec![],
             exprs: vec![],
             storage_params: vec![
                 StorageParam::new("m", "16")?,
@@ -1113,6 +1121,112 @@ fn compiles_comment_on_table_and_column_ddl_and_rejects_invalid_comments(
     assert_eq!(
         with_comments[2],
         "COMMENT ON COLUMN dorm.room.code IS 'Short room code'"
+    );
+    Ok(())
+}
+
+#[test]
+fn compiles_create_table_explicit_primary_key_name() {
+    let ct = compile_ddl(&DdlStmt::CreateTable {
+        schema: "dorm".into(),
+        name: "guest".into(),
+        columns: vec![col("guest_id", "bigint"), col("name", "text")],
+        primary_key_name: Some("pk_guest_custom".into()),
+        pk_columns: vec!["guest_id".into()],
+        uniques: vec![],
+        temporals: vec![],
+        excludes: vec![],
+        fks: vec![],
+        checks: vec![],
+        partition_by: None,
+    });
+    assert!(
+        ct.contains("CONSTRAINT pk_guest_custom PRIMARY KEY (guest_id)"),
+        "{ct}"
+    );
+
+    let ct_quoted = compile_ddl(&DdlStmt::CreateTable {
+        schema: "dorm".into(),
+        name: "guest".into(),
+        columns: vec![col("guest_id", "bigint")],
+        primary_key_name: Some("GuestPK".into()),
+        pk_columns: vec!["guest_id".into()],
+        uniques: vec![],
+        temporals: vec![],
+        excludes: vec![],
+        fks: vec![],
+        checks: vec![],
+        partition_by: None,
+    });
+    assert!(
+        ct_quoted.contains("CONSTRAINT \"GuestPK\" PRIMARY KEY (guest_id)"),
+        "{ct_quoted}"
+    );
+}
+
+#[test]
+fn compiles_create_index_with_include_and_per_column_opclasses(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use pgdorm_compiler::compile_ddl_checked;
+    use pgdorm_compiler::ddl::{format_create_index_sql_checked, CreateIndexSqlSpec};
+    use pgdorm_ir::{IndexColumnOrder, IndexMethod, IrError};
+
+    let sql = compile_ddl_checked(&DdlStmt::CreateIndex {
+        schema: "dorm".into(),
+        table: "guest".into(),
+        name: "ix_guest_lookup".into(),
+        columns: vec!["last_name".into(), "dormitory_id".into(), "code".into()],
+        unique: true,
+        nulls_not_distinct: true,
+        concurrently: false,
+        where_sql: Some("active IS TRUE".into()),
+        method: IndexMethod::Btree,
+        opclasses: vec![
+            Some("varchar_pattern_ops".into()),
+            None,
+            Some("pg_catalog.text_ops".into()),
+        ],
+        include: vec!["email".into(), "phone".into()],
+    })?;
+    assert_eq!(
+        sql,
+        "CREATE UNIQUE INDEX IF NOT EXISTS ix_guest_lookup\n  ON dorm.guest (last_name varchar_pattern_ops, dormitory_id, code pg_catalog.text_ops) INCLUDE (email, phone) NULLS NOT DISTINCT\n  WHERE active IS TRUE"
+    );
+
+    let bad = compile_ddl_checked(&DdlStmt::CreateIndex {
+        schema: "dorm".into(),
+        table: "guest".into(),
+        name: "ix_bad".into(),
+        columns: vec!["last_name".into()],
+        unique: false,
+        nulls_not_distinct: false,
+        concurrently: false,
+        where_sql: None,
+        method: IndexMethod::Gist,
+        opclasses: vec![Some("ops; DROP TABLE guest".into())],
+        include: vec![],
+    });
+    assert!(matches!(bad, Err(IrError::InvalidIndexOpclass { .. })));
+
+    let checked_spec = format_create_index_sql_checked(&CreateIndexSqlSpec {
+        unique: false,
+        nulls_not_distinct: false,
+        concurrently: true,
+        name: "ix_guest_gist",
+        schema: Some("dorm"),
+        table: "guest",
+        cols: &["last_name".into(), "note".into()],
+        column_orders: &[IndexColumnOrder::Asc, IndexColumnOrder::Desc],
+        where_sql: None,
+        method: &IndexMethod::Gist,
+        opclasses: &[Some("gist_trgm_ops".into()), None],
+        include: &["email".into()],
+        exprs: &[],
+        storage_params: &[],
+    })?;
+    assert_eq!(
+        checked_spec,
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_guest_gist\n  ON dorm.guest USING gist (last_name gist_trgm_ops, note DESC) INCLUDE (email)"
     );
     Ok(())
 }

@@ -61,6 +61,7 @@ pub enum DdlStmt {
         schema: String,
         name: String,
         columns: Vec<DdlColumn>,
+        primary_key_name: Option<String>,
         pk_columns: Vec<String>,
         uniques: Vec<(String, Vec<String>, bool)>,
         temporals: Vec<(String, Vec<String>, String, bool)>,
@@ -242,6 +243,9 @@ pub enum DdlStmt {
         nulls_not_distinct: bool,
         concurrently: bool,
         where_sql: Option<String>,
+        method: pgdorm_ir::IndexMethod,
+        opclasses: Vec<Option<String>>,
+        include: Vec<String>,
     },
     DropIndex {
         schema: String,
