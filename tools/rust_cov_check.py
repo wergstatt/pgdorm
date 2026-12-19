@@ -19,6 +19,8 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 
+from subproc import run_git
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BUDGET = REPO_ROOT / "tools" / "archmap" / "budget.toml"
 RUSTUP_BIN = "/opt/homebrew/opt/rustup/bin"
@@ -382,13 +384,7 @@ def _run_checked(
 
 
 def _try_git(args: Sequence[str], *, cwd: Path = REPO_ROOT) -> str | None:
-    proc = subprocess.run(
-        ["git", *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = run_git(args, cwd=cwd)
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 

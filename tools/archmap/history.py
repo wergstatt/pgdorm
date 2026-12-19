@@ -1,10 +1,10 @@
 import re
-import subprocess
 from collections import Counter
 from dataclasses import dataclass
 
 from archmap.metrics import file_complexity, module_sizes
 from archmap.paths import REPO_ROOT
+from subproc import run_jj
 
 _BRACE_RE = re.compile(r"^(?P<pre>.*)\{(?P<old>.*) => (?P<new>.*)\}(?P<post>.*)$")
 _SEP = "@@commit@@"
@@ -34,12 +34,10 @@ def _rename(spec: str) -> tuple[str, str]:
 
 def revisions(revset: str = "::@- ~ root()") -> Counter[str]:
     """Commits touching each *current* path, following renames back through history."""
-    out = subprocess.run(
-        ["jj", "log", "-r", revset, "--no-graph", "-T", f'"{_SEP}\\n"', "--summary"],
+    out = run_jj(
+        ["log", "-r", revset, "--no-graph", "-T", f'"{_SEP}\\n"', "--summary"],
         cwd=REPO_ROOT,
         check=True,
-        capture_output=True,
-        text=True,
     ).stdout
     alias: dict[str, str] = {}  # historical path -> path at the tip
     counts: Counter[str] = Counter()

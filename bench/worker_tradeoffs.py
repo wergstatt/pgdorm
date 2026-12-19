@@ -1,47 +1,17 @@
 """Worker runners for Workloads 12 & 13 (honest everyday ORM trade-offs)."""
 
-import asyncio
-from collections.abc import Callable
 from typing import Any
-from urllib.parse import urlparse
 
 from bench.base import OrmAdapter
 from bench.dataset import ScaleConfig
 from bench.metrics import measure_memory, measure_work
-from bench.proxy import PgWireProxy, WireStats
 from bench.server_counters import ServerProbes
 from bench.stay_graph import make_stay_graph_dataset
 from bench.worker_workflows import (
     WORKFLOW_RUNNERS,
     WORKFLOW_SCENARIO_NAMES,
-    rewrite_dsn_for_proxy,
+    measure_wire,
 )
-
-
-async def _measure_wire(
-    adapter: OrmAdapter,
-    dsn: str,
-    schema: str,
-    run_fn: Callable[[OrmAdapter], Any],
-) -> WireStats:
-    parsed = urlparse(dsn)
-    proxy = PgWireProxy(parsed.hostname or "127.0.0.1", parsed.port or 5432)
-    proxy_port = await proxy.start()
-    proxy_dsn = rewrite_dsn_for_proxy(dsn, proxy_port)
-    await adapter.close()
-    try:
-        await adapter.connect(proxy_dsn, schema)
-        for _ in range(2):
-            await run_fn(adapter)
-        await asyncio.sleep(0.01)
-        proxy.reset(capture_sql=False)
-        await run_fn(adapter)
-        await asyncio.sleep(0.01)
-        return proxy.snapshot()
-    finally:
-        await adapter.close()
-        await proxy.close()
-        await adapter.connect(dsn, schema)
 
 
 async def _ensure_guests_seeded(adapter: OrmAdapter, cfg: ScaleConfig, needed: int) -> list[int]:
@@ -94,7 +64,7 @@ async def run_point_lookup(
         repeats=cfg.repeats,
     )
     mem = await measure_memory(op, verify=verify, rows=expected_len)
-    wire = await _measure_wire(adapter, dsn, schema, lambda a: a.point_lookup_guests(ids))
+    wire = await measure_wire(adapter, dsn, schema, lambda a: a.point_lookup_guests(ids))
     out: dict[str, Any] = {
         "work": work.to_dict(),
         "memory": mem.to_dict(),
@@ -117,7 +87,7 @@ async def run_point_lookup(
         warmup=cfg.warmup,
         repeats=cfg.repeats,
     )
-    prep_wire = await _measure_wire(
+    prep_wire = await measure_wire(
         adapter, dsn, schema, lambda a: a.point_lookup_guests_prepared(ids)
     )
     out["prepared_variant"] = {"work": prep_work.to_dict(), "wire": prep_wire.to_dict()}
@@ -152,7 +122,7 @@ async def run_identity_map_read(
         repeats=cfg.repeats,
     )
     mem = await measure_memory(op, verify=verify, rows=expected_len)
-    wire = await _measure_wire(adapter, dsn, schema, lambda a: a.repeated_pk_service_reads(ids))
+    wire = await measure_wire(adapter, dsn, schema, lambda a: a.repeated_pk_service_reads(ids))
     return {
         "work": work.to_dict(),
         "memory": mem.to_dict(),

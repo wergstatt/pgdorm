@@ -4,28 +4,17 @@ import asyncio
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlparse
 
 from bench.base import OrmAdapter
 from bench.dataset import ScaleConfig
 from bench.metrics import measure_memory, measure_work
-from bench.proxy import PgWireProxy, WireStats
+from bench.proxy import PgWireProxy, WireStats, rewrite_dsn_for_proxy
 from bench.server_counters import ServerProbes
 from bench.stay_graph import BookingStatus, make_stay_graph_dataset
 
 
-def rewrite_dsn_for_proxy(dsn: str, proxy_port: int) -> str:
-    parsed = urlparse(dsn)
-    auth = ""
-    if parsed.username:
-        auth = parsed.username
-        if parsed.password is not None:
-            auth += f":{parsed.password}"
-        auth += "@"
-    return urlunparse(parsed._replace(netloc=f"{auth}127.0.0.1:{proxy_port}"))
-
-
-async def _measure_wire(
+async def measure_wire(
     adapter: OrmAdapter,
     dsn: str,
     schema: str,
@@ -100,7 +89,7 @@ async def run_workflow_checkin(
         repeats=cfg.repeats,
     )
     mem = await measure_memory(op, verify=verify, rows=6)
-    wire = await _measure_wire(
+    wire = await measure_wire(
         adapter,
         dsn,
         schema,
@@ -128,7 +117,7 @@ async def run_workflow_checkin(
         warmup=cfg.warmup,
         repeats=cfg.repeats,
     )
-    prep_wire = await _measure_wire(
+    prep_wire = await measure_wire(
         adapter,
         dsn,
         schema,
@@ -170,7 +159,7 @@ async def run_workflow_escalation(
         repeats=cfg.repeats,
     )
     mem = await measure_memory(op, verify=verify, rows=6)
-    wire = await _measure_wire(adapter, dsn, schema, lambda a: a.workflow_escalation(booking_id))
+    wire = await measure_wire(adapter, dsn, schema, lambda a: a.workflow_escalation(booking_id))
     return {
         "work": work.to_dict(),
         "memory": mem.to_dict(),

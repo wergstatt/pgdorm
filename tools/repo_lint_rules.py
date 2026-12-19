@@ -644,7 +644,7 @@ def _record_typing_from(
             any_aliases.add(bound)
 
 
-def _collect_typing_aliases(tree: ast.AST) -> tuple[set[str], set[str], set[str]]:
+def collect_typing_aliases(tree: ast.AST) -> tuple[set[str], set[str], set[str]]:
     cast_aliases: set[str] = set()
     any_aliases: set[str] = set()
     typing_aliases: set[str] = set()
@@ -656,7 +656,7 @@ def _collect_typing_aliases(tree: ast.AST) -> tuple[set[str], set[str], set[str]
     return cast_aliases, any_aliases, typing_aliases
 
 
-def _is_typing_cast_call(node: ast.Call, cast_aliases: set[str], typing_aliases: set[str]) -> bool:
+def is_typing_cast_call(node: ast.Call, cast_aliases: set[str], typing_aliases: set[str]) -> bool:
     if isinstance(node.func, ast.Name) and node.func.id in cast_aliases:
         return True
     return (
@@ -667,7 +667,7 @@ def _is_typing_cast_call(node: ast.Call, cast_aliases: set[str], typing_aliases:
     )
 
 
-def _is_typing_any_ref(
+def is_typing_any_ref(
     node: ast.Name | ast.Attribute, any_aliases: set[str], typing_aliases: set[str]
 ) -> bool:
     if isinstance(node, ast.Name) and node.id in any_aliases:
@@ -683,13 +683,13 @@ def _is_typing_any_ref(
 def check_typing_boundaries(tree: ast.AST, lines: list[str], rel: str, out: list[LintIssue]) -> int:
     if not rel.startswith("python/pgdorm/"):
         return 0
-    cast_aliases, any_aliases, typing_aliases = _collect_typing_aliases(tree)
+    cast_aliases, any_aliases, typing_aliases = collect_typing_aliases(tree)
     if not (cast_aliases or any_aliases or typing_aliases):
         return 0
 
     casts = 0
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and _is_typing_cast_call(node, cast_aliases, typing_aliases):
+        if isinstance(node, ast.Call) and is_typing_cast_call(node, cast_aliases, typing_aliases):
             casts += 1
             if not has_typing_boundary_comment(lines, node.lineno):
                 out.append(
@@ -702,7 +702,7 @@ def check_typing_boundaries(tree: ast.AST, lines: list[str], rel: str, out: list
                 )
         elif (
             isinstance(node, (ast.Name, ast.Attribute))
-            and _is_typing_any_ref(node, any_aliases, typing_aliases)
+            and is_typing_any_ref(node, any_aliases, typing_aliases)
             and not has_typing_boundary_comment(lines, node.lineno)
         ):
             out.append(

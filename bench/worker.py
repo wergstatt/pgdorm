@@ -27,13 +27,12 @@ from bench.dataset import (
     make_tenant_items,
 )
 from bench.metrics import WorkStats, ensure_release_pgdorm, measure_memory, measure_work
-from bench.proxy import PgWireProxy, WireStats
+from bench.proxy import PgWireProxy, WireStats, normalize_sql_shape, rewrite_dsn_for_proxy
 from bench.server_counters import ServerInstructionReader, ServerProbes, ServerTimeReader
 from bench.worker_stay import run_deep_join_graph
 from bench.worker_tradeoffs import (
     TRADEOFF_RUNNERS,
     TRADEOFF_SCENARIO_NAMES,
-    rewrite_dsn_for_proxy,
 )
 
 ALL_SCENARIOS: tuple[str, ...] = (
@@ -48,12 +47,6 @@ ALL_SCENARIOS: tuple[str, ...] = (
     "deep_join_graph",
     *TRADEOFF_SCENARIO_NAMES,
 )
-
-_rewrite_dsn_for_proxy = rewrite_dsn_for_proxy
-
-
-def _normalize_sql_shape(sql: str) -> str:
-    return " ".join(sql.split())
 
 
 async def _measure(
@@ -88,7 +81,7 @@ async def _wire_audit(
     parsed = urlparse(dsn)
     proxy = PgWireProxy(parsed.hostname or "127.0.0.1", parsed.port or 5432)
     proxy_port = await proxy.start()
-    proxy_dsn = _rewrite_dsn_for_proxy(dsn, proxy_port)
+    proxy_dsn = rewrite_dsn_for_proxy(dsn, proxy_port)
     await adapter.close()
     try:
         await adapter.connect(proxy_dsn, schema)
@@ -206,7 +199,7 @@ async def _run_bulk_insert(
     parsed = urlparse(dsn)
     proxy = PgWireProxy(parsed.hostname or "127.0.0.1", parsed.port or 5432)
     proxy_port = await proxy.start()
-    proxy_dsn = _rewrite_dsn_for_proxy(dsn, proxy_port)
+    proxy_dsn = rewrite_dsn_for_proxy(dsn, proxy_port)
     await adapter.close()
     try:
         await adapter.connect(proxy_dsn, schema)
@@ -223,7 +216,7 @@ async def _run_bulk_insert(
         ins_snap = proxy.snapshot()
 
         insert_shapes = {
-            _normalize_sql_shape(sql)
+            normalize_sql_shape(sql)
             for sql in ins_snap.sql_statements
             if "INSERT" in sql.upper() and "DOOR_EVENT" in sql.upper()
         }
@@ -242,7 +235,7 @@ async def _run_bulk_insert(
         in_snap = proxy.snapshot()
 
         in_shapes = {
-            _normalize_sql_shape(sql)
+            normalize_sql_shape(sql)
             for sql in in_snap.sql_statements
             if "SELECT" in sql.upper() and "DOOR_EVENT" in sql.upper()
         }

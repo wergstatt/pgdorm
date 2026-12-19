@@ -3,12 +3,12 @@
 import asyncio
 from collections.abc import Callable, Sequence
 from typing import Any
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlparse
 
 from bench.base import OrmAdapter
 from bench.dataset import ScaleConfig
 from bench.metrics import measure_memory, measure_work
-from bench.proxy import PgWireProxy, WireStats
+from bench.proxy import PgWireProxy, WireStats, normalize_sql_shape, rewrite_dsn_for_proxy
 from bench.server_counters import ServerProbes
 from bench.stay_graph import (
     TARGET_REGION_CODES,
@@ -16,21 +16,6 @@ from bench.stay_graph import (
     make_stay_graph_dataset,
     verify_stay_graph,
 )
-
-
-def _rewrite_dsn_for_proxy(dsn: str, proxy_port: int) -> str:
-    parsed = urlparse(dsn)
-    auth = ""
-    if parsed.username:
-        auth = parsed.username
-        if parsed.password is not None:
-            auth += f":{parsed.password}"
-        auth += "@"
-    return urlunparse(parsed._replace(netloc=f"{auth}127.0.0.1:{proxy_port}"))
-
-
-def _normalize_sql(sql: str) -> str:
-    return " ".join(sql.split())
 
 
 async def _wire_audit_stay(
@@ -43,7 +28,7 @@ async def _wire_audit_stay(
     parsed = urlparse(dsn)
     proxy = PgWireProxy(parsed.hostname or "127.0.0.1", parsed.port or 5432)
     proxy_port = await proxy.start()
-    proxy_dsn = _rewrite_dsn_for_proxy(dsn, proxy_port)
+    proxy_dsn = rewrite_dsn_for_proxy(dsn, proxy_port)
     await adapter.close()
     try:
         await adapter.connect(proxy_dsn, schema)
@@ -65,7 +50,7 @@ async def _wire_audit_stay(
         await asyncio.sleep(0.01)
         shape_snap = proxy.snapshot()
         select_shapes = {
-            _normalize_sql(sql)
+            normalize_sql_shape(sql)
             for sql in shape_snap.sql_statements
             if "SELECT" in sql.upper()
             and any(tbl in sql.upper() for tbl in ("BOOKING", "CHARGE", "PAYMENT"))
