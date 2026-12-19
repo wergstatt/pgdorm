@@ -128,17 +128,8 @@ impl WireError {
         )
     }
 
-    /// Returns true for PostgreSQL retryable transaction conflicts (`40001` / `40P01`).
-    pub fn is_retryable(&self) -> bool {
-        matches!(
-            self,
-            WireError::Postgres(pg)
-                if pg.sqlstate == "40001" || pg.sqlstate == "40P01"
-        )
-    }
-
     /// Returns true when the failure is a broken transport before any reply arrived.
-    pub fn is_transport_closed(&self) -> bool {
+    pub(crate) fn is_transport_closed(&self) -> bool {
         match self {
             WireError::Io(_) => true,
             WireError::Protocol(m) => m.contains("closed unexpectedly"),

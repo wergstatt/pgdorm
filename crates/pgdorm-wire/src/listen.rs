@@ -139,30 +139,15 @@ impl PgListener {
     }
 
     async fn exec_preserving_notifications(&mut self, sql: &str) -> Result<(), WireError> {
-        self.conn.drain_pending_reply().await?;
-        self.conn.write_buf.clear();
-        frontend::query(sql, &mut self.conn.write_buf)?;
-        self.conn.flush_write().await?;
-        let mut pg_err: Option<WireError> = None;
-        loop {
-            match self.conn.read_message().await? {
-                Message::NotificationResponse(body) => {
-                    self.buffered.push_back(parse_notification(&body, false)?);
+        let buffered = &mut self.buffered;
+        self.conn
+            .run_simple_query(sql, |msg| {
+                if let Message::NotificationResponse(body) = msg {
+                    buffered.push_back(parse_notification(&body, false)?);
                 }
-                Message::ReadyForQuery(rfq) => {
-                    self.conn.mark_ready(rfq.status());
-                    break;
-                }
-                Message::ErrorResponse(err) if pg_err.is_none() => {
-                    pg_err = Some(crate::conn::parse_pg_error(&err));
-                }
-                _ => {}
-            }
-        }
-        if let Some(err) = pg_err {
-            return Err(err);
-        }
-        Ok(())
+                Ok(())
+            })
+            .await
     }
 
     pub async fn listen(&mut self, channel: &str) -> Result<(), WireError> {

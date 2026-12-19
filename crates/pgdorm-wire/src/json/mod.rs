@@ -71,34 +71,62 @@ pub fn query_result_to_json_object(res: &QueryResult) -> Result<Vec<u8>, WireErr
     Ok(out)
 }
 
-fn precompute_key_prefixes(res: &QueryResult) -> Vec<Vec<u8>> {
-    res.columns
-        .iter()
-        .enumerate()
-        .map(|(i, col)| {
-            let mut key = Vec::with_capacity(col.name.len() + 4);
-            if i > 0 {
-                key.push(b',');
-            }
-            write_json_str(&col.name, &mut key);
-            key.push(b':');
-            key
-        })
-        .collect()
+struct KeyPrefixes {
+    buf: Vec<u8>,
+    ranges: Vec<(usize, usize)>,
+}
+
+fn precompute_key_prefixes(res: &QueryResult) -> KeyPrefixes {
+    let total_est = res.columns.iter().map(|c| c.name.len() + 4).sum();
+    let mut buf = Vec::with_capacity(total_est);
+    let mut ranges = Vec::with_capacity(res.columns.len());
+    for (i, col) in res.columns.iter().enumerate() {
+        let start = buf.len();
+        if i > 0 {
+            buf.push(b',');
+        }
+        write_json_str(&col.name, &mut buf);
+        buf.push(b':');
+        ranges.push((start, buf.len()));
+    }
+    KeyPrefixes { buf, ranges }
 }
 
 fn write_row_object(
     row: &PgRow,
-    key_prefixes: &[Vec<u8>],
+    key_prefixes: &KeyPrefixes,
     out: &mut Vec<u8>,
 ) -> Result<(), WireError> {
     out.push(b'{');
-    for (i, prefix) in key_prefixes.iter().enumerate() {
-        out.extend_from_slice(prefix);
+    for (i, &(start, end)) in key_prefixes.ranges.iter().enumerate() {
+        out.extend_from_slice(&key_prefixes.buf[start..end]);
         write_cell_json(row, i, out)?;
     }
     out.push(b'}');
     Ok(())
+}
+
+#[inline]
+fn write_json_uuid(u: Uuid, out: &mut Vec<u8>) {
+    let mut hex = [0u8; 36];
+    let s = u.hyphenated().encode_lower(&mut hex);
+    out.push(b'"');
+    out.extend_from_slice(s.as_bytes());
+    out.push(b'"');
+}
+
+#[inline]
+fn write_json_lsn(v: u64, out: &mut Vec<u8>) {
+    out.push(b'"');
+    let _ = write!(ByteWriter(out), "{:X}/{:X}", (v >> 32) as u32, v as u32);
+    out.push(b'"');
+}
+
+#[inline]
+fn write_json_tid(block: u32, offset: u16, out: &mut Vec<u8>) {
+    out.push(b'"');
+    let _ = write!(ByteWriter(out), "({block},{offset})");
+    out.push(b'"');
 }
 
 fn fixed_slice<const N: usize>(slice: &[u8], label: &str) -> Result<[u8; N], WireError> {
@@ -139,8 +167,8 @@ fn write_raw_pg_value(slice: &[u8], pg_oid: u32, out: &mut Vec<u8>) -> Result<()
             if slice[0] == 0 {
                 out.extend_from_slice(b"\"\"");
             } else {
-                let s = String::from(slice[0] as char);
-                write_json_str(&s, out);
+                let mut utf8 = [0u8; 4];
+                write_json_str((slice[0] as char).encode_utf8(&mut utf8), out);
             }
         }
         oid::TEXT | 19 /* NAME */ | 1042 /* BPCHAR */ | 1043 /* VARCHAR */ => {
@@ -165,11 +193,7 @@ fn write_raw_pg_value(slice: &[u8], pg_oid: u32, out: &mut Vec<u8>) -> Result<()
             let arr: [u8; 16] = slice
                 .try_into()
                 .map_err(|_| WireError::Codec("invalid uuid length".into()))?;
-            let mut hex = [0u8; 36];
-            let s = Uuid::from_bytes(arr).hyphenated().encode_lower(&mut hex);
-            out.push(b'"');
-            out.extend_from_slice(s.as_bytes());
-            out.push(b'"');
+            write_json_uuid(Uuid::from_bytes(arr), out);
         }
         oid::NUMERIC => {
             out.push(b'"');
@@ -186,19 +210,12 @@ fn write_raw_pg_value(slice: &[u8], pg_oid: u32, out: &mut Vec<u8>) -> Result<()
             )?;
         }
         oid::BYTEA => write_json_base64(slice, out),
-        oid::PG_LSN => {
-            let v = u64::from_be_bytes(fixed_slice(slice, "pg_lsn")?);
-            out.push(b'"');
-            let _ = write!(ByteWriter(out), "{:X}/{:X}", (v >> 32) as u32, v as u32);
-            out.push(b'"');
-        }
+        oid::PG_LSN => write_json_lsn(u64::from_be_bytes(fixed_slice(slice, "pg_lsn")?), out),
         oid::TID => {
             let raw = fixed_slice::<6>(slice, "tid")?;
             let b = u32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]]);
             let o = u16::from_be_bytes([raw[4], raw[5]]);
-            out.push(b'"');
-            let _ = write!(ByteWriter(out), "({b},{o})");
-            out.push(b'"');
+            write_json_tid(b, o, out);
         }
         _ => {
             let val = decode_value(slice, pg_oid)?;
@@ -219,13 +236,7 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
         Value::Float8(v) => write_json_f64(*v, out),
         Value::Text(s) => write_json_str(s, out),
         Value::Bytea(b) => write_json_base64(b, out),
-        Value::Uuid(u) => {
-            let mut hex = [0u8; 36];
-            let s = u.hyphenated().encode_lower(&mut hex);
-            out.push(b'"');
-            out.extend_from_slice(s.as_bytes());
-            out.push(b'"');
-        }
+        Value::Uuid(u) => write_json_uuid(*u, out),
         Value::DateDays(d) => write_json_date(*d, out),
         Value::TimeMicros(us) => write_json_time(*us, out)?,
         Value::TimestampMicros(us) => write_json_timestamp(*us, false, out)?,
@@ -261,16 +272,8 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
         Value::Oid8(v) | Value::Xid8(v) => {
             out.extend_from_slice(itoa::Buffer::new().format(*v).as_bytes());
         }
-        Value::PgLsn(v) => {
-            out.push(b'"');
-            let _ = write!(ByteWriter(out), "{:X}/{:X}", (*v >> 32) as u32, *v as u32);
-            out.push(b'"');
-        }
-        Value::Tid(b, o) => {
-            out.push(b'"');
-            let _ = write!(ByteWriter(out), "({b},{o})");
-            out.push(b'"');
-        }
+        Value::PgLsn(v) => write_json_lsn(*v, out),
+        Value::Tid(b, o) => write_json_tid(*b, *o, out),
         Value::Array(_, items) | Value::Record(items) => {
             out.push(b'[');
             for (i, item) in items.iter().enumerate() {

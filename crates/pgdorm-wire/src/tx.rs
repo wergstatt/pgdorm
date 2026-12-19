@@ -22,7 +22,7 @@ pub enum IsolationLevel {
 }
 
 impl IsolationLevel {
-    pub const fn as_sql(self) -> &'static str {
+    pub(crate) const fn as_sql(self) -> &'static str {
         match self {
             IsolationLevel::ReadCommitted => "READ COMMITTED",
             IsolationLevel::RepeatableRead => "REPEATABLE READ",
@@ -331,20 +331,25 @@ impl PgTx {
         }
     }
 
+    fn check_temp_init_key(
+        conn: &crate::conn::PgConn,
+        pending_temp_inits: &HashSet<String>,
+        key: &str,
+    ) -> Result<bool, WireError> {
+        if conn.pool_mode() == PoolMode::Transaction {
+            return Err(WireError::Protocol(format!(
+                "temp table {key:?} uses ON COMMIT DELETE ROWS caching, which is incompatible with pool_mode='transaction'; use on_commit='drop'"
+            )));
+        }
+        Ok(!(conn.is_temp_initialized(key) || pending_temp_inits.contains(key)))
+    }
+
     /// Execute `queries` in a single 1-RTT pipeline on this pinned connection.
     ///
     /// - Fuses lazy `BEGIN` + `local_settings` into Wave 1 at 0 extra RTT.
     /// - Skips any `temp_init_key` DDL already initialized on this physical connection (zero
     ///   `pg_attribute` catalog churn for `ON COMMIT DELETE ROWS` staging tables!).
     /// - When `commit` is `true`, fuses `COMMIT` into the same 1-RTT flush.
-    pub async fn query_pipeline(
-        &mut self,
-        queries: &[CompiledQuery],
-        commit: bool,
-    ) -> Result<Vec<QueryResult>, WireError> {
-        self.query_pipeline_with_traces(queries, commit, &[]).await
-    }
-
     pub async fn query_pipeline_with_traces(
         &mut self,
         queries: &[CompiledQuery],
@@ -386,12 +391,7 @@ impl PgTx {
                 .ok_or_else(|| WireError::Protocol("transaction already finished".into()))?;
             for (orig_idx, q) in queries.iter().enumerate() {
                 if let Some(key) = &q.temp_init_key {
-                    if conn.pool_mode() == PoolMode::Transaction {
-                        return Err(WireError::Protocol(format!(
-                            "temp table {key:?} uses ON COMMIT DELETE ROWS caching, which is incompatible with pool_mode='transaction'; use on_commit='drop'"
-                        )));
-                    }
-                    if conn.is_temp_initialized(key) || self.pending_temp_inits.contains(key) {
+                    if !Self::check_temp_init_key(conn, &self.pending_temp_inits, key)? {
                         slots.push(Slot::Skipped);
                         continue;
                     }
@@ -456,15 +456,6 @@ impl PgTx {
         Ok(out)
     }
 
-    /// Execute a single compiled query inside this pinned transaction (pipelining lazy `BEGIN`
-    /// + `local_settings` into the same 1 RTT if this is the first statement!).
-    pub async fn query_compiled(
-        &mut self,
-        query: &CompiledQuery,
-    ) -> Result<QueryResult, WireError> {
-        self.query_compiled_with_traces(query, &[]).await
-    }
-
     /// Execute a read-only catalog query silently on the pinned connection (zero trace/counter impact).
     pub async fn query_compiled_silent(
         &mut self,
@@ -491,15 +482,6 @@ impl PgTx {
 
     /// Execute `items` with interleaved `SAVEPOINT _pgdorm_cov` coverage probing inside this
     /// pinned transaction, always prepending lazy `BEGIN` + `local_settings` before any probe.
-    pub async fn query_pipeline_with_probes(
-        &mut self,
-        items: &[ProbedQuery],
-        commit: bool,
-    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
-        self.query_pipeline_with_probes_and_traces(items, commit, &[])
-            .await
-    }
-
     pub async fn query_pipeline_with_probes_and_traces(
         &mut self,
         items: &[ProbedQuery],
@@ -536,13 +518,7 @@ impl PgTx {
                 .ok_or_else(|| WireError::Protocol("transaction already finished".into()))?;
             for (orig_idx, item) in items.iter().enumerate() {
                 if let Some(key) = &item.query.temp_init_key {
-                    if conn.pool_mode() == PoolMode::Transaction {
-                        return Err(WireError::Protocol(format!(
-                            "temp table {key:?} uses ON COMMIT DELETE ROWS caching, which is incompatible with pool_mode='transaction'; use on_commit='drop'"
-                        ))
-                        .into());
-                    }
-                    if conn.is_temp_initialized(key) || self.pending_temp_inits.contains(key) {
+                    if !Self::check_temp_init_key(conn, &self.pending_temp_inits, key)? {
                         item_map.push(None);
                         continue;
                     }
@@ -595,20 +571,12 @@ impl PgTx {
     /// Execute compiler-emitted DDL inside this transaction (never returns rows).
     pub async fn execute_ddl(&mut self, sql: &str) -> Result<(), WireError> {
         let q = control_query(sql.to_string());
-        self.query_compiled(&q).await?;
+        self.query_compiled_with_traces(&q, &[]).await?;
         Ok(())
     }
 
     /// Run `EXPLAIN (FORMAT JSON...)` inside a savepoint of this active transaction, preserving
     /// its `role` and `local_settings` while rolling back any `SET LOCAL` / `ANALYZE` effects.
-    pub async fn explain_compiled(
-        &mut self,
-        query: &CompiledQuery,
-        opts: ExplainOptions,
-    ) -> Result<String, WireError> {
-        self.explain_compiled_with_traces(query, opts, &[]).await
-    }
-
     pub async fn explain_compiled_with_traces(
         &mut self,
         query: &CompiledQuery,
@@ -633,10 +601,6 @@ impl PgTx {
     }
 
     /// Create a deterministic `SAVEPOINT sp_N`, enforcing the 64-SubXact guardrail.
-    pub async fn savepoint(&mut self) -> Result<String, WireError> {
-        self.savepoint_with_traces(&[]).await
-    }
-
     pub async fn savepoint_with_traces(
         &mut self,
         traces: &[TraceRecorder],
@@ -662,10 +626,6 @@ impl PgTx {
         Ok(name)
     }
 
-    pub async fn release_savepoint(&mut self, name: &str) -> Result<(), WireError> {
-        self.release_savepoint_with_traces(name, &[]).await
-    }
-
     pub async fn release_savepoint_with_traces(
         &mut self,
         name: &str,
@@ -684,10 +644,6 @@ impl PgTx {
             self.savepoint_temp_stack.truncate(pos);
         }
         Ok(())
-    }
-
-    pub async fn rollback_to_savepoint(&mut self, name: &str) -> Result<(), WireError> {
-        self.rollback_to_savepoint_with_traces(name, &[]).await
     }
 
     pub async fn rollback_to_savepoint_with_traces(
@@ -714,10 +670,6 @@ impl PgTx {
         Ok(())
     }
 
-    pub async fn commit(&mut self) -> Result<(), WireError> {
-        self.commit_with_traces(&[]).await
-    }
-
     pub async fn commit_with_traces(&mut self, traces: &[TraceRecorder]) -> Result<(), WireError> {
         self.drain_active_stream().await?;
         if self.finished {
@@ -736,10 +688,6 @@ impl PgTx {
         }
         self.conn.take();
         Ok(())
-    }
-
-    pub async fn rollback(&mut self) -> Result<(), WireError> {
-        self.rollback_with_traces(&[]).await
     }
 
     pub async fn rollback_with_traces(

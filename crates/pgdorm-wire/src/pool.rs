@@ -12,7 +12,7 @@ use pgdorm_ir::PgCapabilities;
 use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore, TryAcquireError};
 
 use crate::config::{PgConfig, PoolMode};
-use crate::conn::pipeline::collect_text_fallback_queries;
+use crate::conn::pipeline::{collect_text_fallback_queries, is_drop_table_sql};
 use crate::conn::probe::{
     standalone_begin_sql, ProbedPipelineError, ProbedQuery, SlotKind, WireProbeOutcome,
 };
@@ -478,10 +478,7 @@ impl PgPool {
             SimpleExecMode::Bare => None,
             SimpleExecMode::Normal => pooler_search_path_guc(self.config()),
         };
-        let is_drop_table = sql
-            .trim_start()
-            .get(..10)
-            .is_some_and(|p| p.eq_ignore_ascii_case("DROP TABLE"));
+        let is_drop_table = is_drop_table_sql(sql);
         self.with_reused_retry(|mut guard| {
             let sp = sp.clone();
             async move {
@@ -565,11 +562,6 @@ impl PgPool {
             .collect())
     }
 
-    pub async fn query_compiled(&self, query: &CompiledQuery) -> Result<QueryResult, WireError> {
-        self.query_compiled_with_traces(query, &[]).await
-    }
-
-    /// Execute a read-only catalog query silently (zero trace, telemetry, or `PoolCounters` impact).
     pub async fn query_compiled_silent(
         &self,
         query: &CompiledQuery,
@@ -592,13 +584,6 @@ impl PgPool {
             (guard, res)
         })
         .await
-    }
-
-    pub async fn query_pipeline(
-        &self,
-        queries: &[CompiledQuery],
-    ) -> Result<Vec<QueryResult>, WireError> {
-        self.query_pipeline_with_traces(queries, &[]).await
     }
 
     pub async fn query_pipeline_with_traces(
@@ -668,15 +653,6 @@ impl PgPool {
         };
         retry_unknown_oid_selects(conn, items, &mut pairs, sp_opt).await?;
         Ok(pairs)
-    }
-
-    /// Execute `items` in a 1-RTT probed pipeline wrapped in a standalone transaction
-    /// (`REPEATABLE READ READ ONLY` for unlocked reads, `READ COMMITTED` for DML/locking).
-    pub async fn query_pipeline_with_probes(
-        &self,
-        items: &[ProbedQuery],
-    ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
-        self.query_pipeline_with_probes_and_traces(items, &[]).await
     }
 
     /// Like `query_pipeline_with_probes`, attaching per-call task-isolated `TraceRecorder`s.

@@ -224,7 +224,7 @@ impl PgConn {
     }
 
     /// Drain remaining messages until `ReadyForQuery` so an interrupted transaction stream stays synced.
-    pub async fn drain_stream(
+    pub(crate) async fn drain_stream(
         &mut self,
         state: &mut PgStreamState,
         hooks: &FlushHooks,
@@ -304,16 +304,23 @@ impl PgRowStream {
     }
 }
 
+fn build_pool_stream_preamble(
+    begin_sql: &str,
+    sp: Option<String>,
+    timeout_ms: Option<u64>,
+) -> Vec<CompiledQuery> {
+    let mut preamble = vec![control_query(begin_sql.to_owned())];
+    if let Some(sp_guc) = sp {
+        preamble.push(set_local_search_path_query(sp_guc));
+    }
+    if let Some(ms) = timeout_ms {
+        preamble.push(set_local_statement_timeout_query(ms));
+    }
+    preamble
+}
+
 impl PgPool {
     /// Open an incremental row stream executing `query` with `Execute { max_rows: 0 }`.
-    pub async fn open_stream(
-        &self,
-        query: &CompiledQuery,
-        batch_size: usize,
-    ) -> Result<PgRowStream, WireError> {
-        self.open_stream_with_traces(query, batch_size, &[]).await
-    }
-
     pub async fn open_stream_with_traces(
         &self,
         query: &CompiledQuery,
@@ -325,14 +332,7 @@ impl PgPool {
         let sp = pooler_search_path_guc(self.config());
         let in_implicit_tx = sp.is_some() || query.statement_timeout_ms.is_some();
         let preamble = if in_implicit_tx {
-            let mut p = vec![control_query("BEGIN".to_string())];
-            if let Some(sp_guc) = sp {
-                p.push(set_local_search_path_query(sp_guc));
-            }
-            if let Some(ms) = query.statement_timeout_ms {
-                p.push(set_local_statement_timeout_query(ms));
-            }
-            p
+            build_pool_stream_preamble("BEGIN", sp, query.statement_timeout_ms)
         } else {
             Vec::new()
         };
@@ -357,16 +357,6 @@ impl PgPool {
     }
 
     /// Open a streaming query while running its read-only coverage probe inside the same snapshot.
-    pub async fn open_stream_with_probe(
-        &self,
-        query: &CompiledQuery,
-        probe: &ProbeSpec,
-        batch_size: usize,
-    ) -> Result<(PgRowStream, WireProbeOutcome), WireError> {
-        self.open_stream_with_probe_and_traces(query, probe, batch_size, &[])
-            .await
-    }
-
     pub async fn open_stream_with_probe_and_traces(
         &self,
         query: &CompiledQuery,
@@ -382,13 +372,7 @@ impl PgPool {
         } else {
             "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
         };
-        let mut preamble = vec![control_query(begin_sql.to_owned())];
-        if let Some(sp_guc) = sp {
-            preamble.push(set_local_search_path_query(sp_guc));
-        }
-        if let Some(ms) = query.statement_timeout_ms {
-            preamble.push(set_local_statement_timeout_query(ms));
-        }
+        let preamble = build_pool_stream_preamble(begin_sql, sp, query.statement_timeout_ms);
         let outcome = match guard
             .conn_or_err()?
             .run_silent_savepoint_probe(&preamble, probe)
@@ -447,10 +431,6 @@ impl PgTx {
     }
 
     /// Start an incremental row stream inside this pinned transaction (sending lazy `BEGIN` first).
-    pub async fn start_stream(&mut self, query: &CompiledQuery) -> Result<(), WireError> {
-        self.start_stream_with_traces(query, &[]).await
-    }
-
     pub async fn start_stream_with_traces(
         &mut self,
         query: &CompiledQuery,
@@ -473,15 +453,6 @@ impl PgTx {
     }
 
     /// Start a streaming query inside this pinned transaction after running its silent coverage probe.
-    pub async fn start_stream_with_probe(
-        &mut self,
-        query: &CompiledQuery,
-        probe: &ProbeSpec,
-    ) -> Result<WireProbeOutcome, WireError> {
-        self.start_stream_with_probe_and_traces(query, probe, &[])
-            .await
-    }
-
     pub async fn start_stream_with_probe_and_traces(
         &mut self,
         query: &CompiledQuery,

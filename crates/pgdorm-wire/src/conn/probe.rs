@@ -314,25 +314,7 @@ impl PgConn {
             });
         }
         let probe_slot_idx = slots.len() + 1;
-        slots.push(WireSlot {
-            query: control_query(COV_SAVEPOINT.to_owned()),
-            kind: SlotKind::ProbeSavepoint { user_idx: 0 },
-            force_unnamed: true,
-        });
-        slots.push(WireSlot {
-            query: probe.probe_query.clone(),
-            kind: SlotKind::ProbeExec {
-                user_idx: 0,
-                is_before: true,
-                needs_attempted_count: probe.needs_attempted_count,
-            },
-            force_unnamed: true,
-        });
-        slots.push(WireSlot {
-            query: control_query(COV_RELEASE.to_owned()),
-            kind: SlotKind::ProbeRelease { user_idx: 0 },
-            force_unnamed: true,
-        });
+        push_probe_triplet(&mut slots, 0, true, probe);
         let flush = self.flush_wire_slots(&slots).await?;
         match flush.pg_err {
             None => match flush.results.get(probe_slot_idx) {

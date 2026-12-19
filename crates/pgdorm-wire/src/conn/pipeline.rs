@@ -122,6 +122,68 @@ pub(crate) fn is_read_only_select_sql(sql: &str) -> bool {
         && !s.contains("MERGE INTO ")
 }
 
+fn ensure_column_formats(
+    cols: Arc<Vec<ColumnMeta>>,
+    result_formats: &[i16],
+) -> Arc<Vec<ColumnMeta>> {
+    let matches = cols.iter().enumerate().all(|(i, c)| {
+        let want = if result_formats.len() == 1 {
+            result_formats[0]
+        } else {
+            *result_formats.get(i).unwrap_or(&1)
+        };
+        c.format == want
+    });
+    if matches {
+        return cols;
+    }
+    let mut updated: Vec<ColumnMeta> = cols.as_ref().clone();
+    overlay_result_formats(&mut updated, result_formats);
+    Arc::new(updated)
+}
+
+fn encode_stmt_frames(
+    query: &CompiledQuery,
+    stmt_name: &str,
+    param_oids: &[u32],
+    need_parse: bool,
+    need_describe_p: bool,
+    result_formats: &[i16],
+    frame: &mut BytesMut,
+) -> Result<(), WireError> {
+    if need_parse {
+        frontend::parse(stmt_name, &query.sql, param_oids.iter().copied(), frame)?;
+        frontend::describe(b'S', stmt_name, frame)?;
+    }
+    let param_formats = query
+        .param_types
+        .iter()
+        .map(|ty| i16::from(!ty.uses_text_param_format()));
+    frontend::bind(
+        "",
+        stmt_name,
+        param_formats,
+        query.params.iter(),
+        |val, buf| {
+            encode_value(val, buf)
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Sync + Send>)
+        },
+        result_formats.iter().copied(),
+        frame,
+    )
+    .map_err(|e| match e {
+        frontend::BindError::Conversion(err) => WireError::Codec(err.to_string()),
+        frontend::BindError::Serialization(io) => WireError::Io(io),
+    })?;
+    // Transaction pooling (PgBouncer) can switch backends after ALTER COLUMN TYPE without 0A000.
+    if need_describe_p {
+        frontend::describe(b'P', "", frame)?;
+    }
+    frontend::execute("", 0, frame)?;
+    frontend::close(b'P', "", frame)?;
+    Ok(())
+}
+
 /// Overlay `Bind`'s requested result formats onto `ColumnMeta` (`Describe` always reports `0`).
 pub(crate) fn overlay_result_formats(cols: &mut [ColumnMeta], result_formats: &[i16]) {
     for (i, col) in cols.iter_mut().enumerate() {
@@ -333,7 +395,7 @@ impl PgConn {
         bufs: &mut BatchBufs,
     ) -> Result<PreparedBind, WireError> {
         let param_oids: Vec<u32> = query.param_types.iter().map(|t| t.pg_oid()).collect();
-        let cache_key = (query.shape_hash, param_oids.clone());
+        let cache_key = (query.shape_hash, param_oids);
         let cacheable = self.should_cache_shape(query, &cache_key, force_unnamed);
         let cached = cacheable
             .then(|| self.stmt_cache.get(&cache_key).cloned())
@@ -356,51 +418,26 @@ impl PgConn {
             (String::new(), true, false, None)
         };
 
-        let mut frame = BytesMut::with_capacity(256);
-        if need_parse {
-            frontend::parse(
-                &stmt_name,
-                &query.sql,
-                param_oids.iter().copied(),
-                &mut frame,
-            )?;
-            frontend::describe(b'S', &stmt_name, &mut frame)?;
-        }
-        let param_formats = query
-            .param_types
-            .iter()
-            .map(|ty| i16::from(!ty.uses_text_param_format()));
         let result_formats = resolve_result_formats(
             &query.result_formats,
             cached_columns.as_deref().map(Vec::as_slice),
         );
-        let cached_columns = cached_columns.map(|cols| {
-            let mut updated: Vec<ColumnMeta> = cols.as_ref().clone();
-            overlay_result_formats(&mut updated, &result_formats);
-            Arc::new(updated)
-        });
-        frontend::bind(
-            "",
+        let saved_len = bufs.stmts.len();
+        let need_describe_p = !need_parse && self.pool_mode == PoolMode::Transaction;
+        if let Err(err) = encode_stmt_frames(
+            query,
             &stmt_name,
-            param_formats,
-            query.params.iter(),
-            |val, buf| {
-                encode_value(val, buf)
-                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Sync + Send>)
-            },
-            result_formats.iter().copied(),
-            &mut frame,
-        )
-        .map_err(|e| match e {
-            frontend::BindError::Conversion(err) => WireError::Codec(err.to_string()),
-            frontend::BindError::Serialization(io) => WireError::Io(io),
-        })?;
-        // Transaction pooling (PgBouncer) can switch backends after ALTER COLUMN TYPE without 0A000.
-        if !need_parse && self.pool_mode == PoolMode::Transaction {
-            frontend::describe(b'P', "", &mut frame)?;
+            &cache_key.1,
+            need_parse,
+            need_describe_p,
+            &result_formats,
+            &mut bufs.stmts,
+        ) {
+            bufs.stmts.truncate(saved_len);
+            return Err(err);
         }
-        frontend::execute("", 0, &mut frame)?;
-        frontend::close(b'P', "", &mut frame)?;
+        let cached_columns =
+            cached_columns.map(|cols| ensure_column_formats(cols, &result_formats));
 
         if allocated_new {
             self.commit_prepared_alloc(&cache_key, &stmt_name, bufs)?;
@@ -408,7 +445,6 @@ impl PgConn {
         if !stmt_name.is_empty() {
             bufs.used_names.push(stmt_name.clone());
         }
-        bufs.stmts.extend_from_slice(&frame);
         Ok(PreparedBind {
             sql: query.sql.clone(),
             op_tag: query.op_tag.clone(),
@@ -589,18 +625,20 @@ impl PgConn {
                     let mut parsed = parse_row_description(&desc)?;
                     if let Some(p) = pending.get(idx) {
                         overlay_result_formats(&mut parsed, &p.result_formats);
-                    }
-                    cur_cols = Arc::new(parsed);
-                    if idx < pending.len() {
-                        newly_described
-                            .push((pending[idx].stmt_name.clone(), Arc::clone(&cur_cols)));
+                        cur_cols = Arc::new(parsed);
+                        if p.need_parse && p.cacheable {
+                            newly_described.push((p.stmt_name.clone(), Arc::clone(&cur_cols)));
+                        }
+                    } else {
+                        cur_cols = Arc::new(parsed);
                     }
                 }
                 Message::NoData => {
                     cur_cols = Arc::new(Vec::new());
-                    if idx < pending.len() {
-                        newly_described
-                            .push((pending[idx].stmt_name.clone(), Arc::clone(&cur_cols)));
+                    if let Some(p) = pending.get(idx) {
+                        if p.need_parse && p.cacheable {
+                            newly_described.push((p.stmt_name.clone(), Arc::clone(&cur_cols)));
+                        }
                     }
                 }
                 Message::DataRow(body) => {
