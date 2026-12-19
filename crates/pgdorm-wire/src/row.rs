@@ -136,12 +136,6 @@ impl PgRow {
         }
     }
 
-    /// Borrow the raw binary wire slice and PostgreSQL OID for column `idx` without allocating.
-    #[inline]
-    pub fn raw_col(&self, idx: usize) -> Result<Option<(&[u8], u32)>, WireError> {
-        Ok(self.raw_col_with_format(idx)?.map(|c| (c.bytes, c.pg_oid)))
-    }
-
     /// Decode column `idx` directly from its binary or text-fallback wire slice.
     pub fn decode_col(&self, idx: usize) -> Result<Value, WireError> {
         match self.raw_col_with_format(idx)? {

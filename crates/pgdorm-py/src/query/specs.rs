@@ -195,6 +195,13 @@ pub(super) struct PyMergeSpec<'py> {
     pub(super) tag: Option<String>,
 }
 
+pub(super) fn parse_returning_expr(r: PyReturningSpec) -> PyResult<(Expr, Option<String>)> {
+    let expr = r
+        .expr
+        .ok_or_else(|| PyValueError::new_err("returning expr missing inner expr"))?;
+    Ok((expr.inner, r.alias))
+}
+
 pub(super) fn parse_merge_returning(
     items: Vec<PyReturningSpec>,
 ) -> PyResult<Vec<MergeReturningItem>> {
@@ -207,13 +214,8 @@ pub(super) fn parse_merge_returning(
             "old" => Ok(MergeReturningItem::Old(r.column)),
             "new" => Ok(MergeReturningItem::New(r.column)),
             "expr" => {
-                let expr = r
-                    .expr
-                    .ok_or_else(|| PyValueError::new_err("returning expr missing inner expr"))?;
-                Ok(MergeReturningItem::Expr {
-                    expr: expr.inner,
-                    alias: r.alias,
-                })
+                let (expr, alias) = parse_returning_expr(r)?;
+                Ok(MergeReturningItem::Expr { expr, alias })
             }
             other => Err(PyValueError::new_err(format!(
                 "unknown merge returning kind: {other}"

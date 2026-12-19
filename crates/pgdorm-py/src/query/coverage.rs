@@ -169,10 +169,11 @@ impl PyCoverageProbe {
         Ok(compile_coverage_probe_with_slots(ast, &schema_nn, &slots))
     }
 
-    pub(crate) fn from_compiled(
+    fn build_probe(
         ast: Option<&QueryAst>,
         compiled: &CompiledQuery,
         schema: PyCoverageSchemaSpec,
+        attach: bool,
     ) -> PyResult<(Option<Arc<AttachedProbe>>, Self)> {
         match Self::compile_probe(ast, compiled, schema)? {
             Err(reason) => Ok((None, Self::unprobeable(reason.reason_string()))),
@@ -194,18 +195,30 @@ impl PyCoverageProbe {
                 }
                 let probe_sql = probe.probe_query.as_ref().map(|q| q.sql.clone());
                 let probe_timing = Some(probe.timing.as_str().to_owned());
-                let attached = Arc::new(AttachedProbe::new(probe));
+                let (attached, probe_compiled) = if attach {
+                    (Some(Arc::new(AttachedProbe::new(probe))), None)
+                } else {
+                    (None, probe.probe_query)
+                };
                 let handle = Self {
                     branches,
                     unprobeable_reason: None,
                     probe_sql,
                     probe_timing,
-                    probe_compiled: None,
-                    attached: Some(Arc::clone(&attached)),
+                    probe_compiled,
+                    attached: attached.clone(),
                 };
-                Ok((Some(attached), handle))
+                Ok((attached, handle))
             }
         }
+    }
+
+    pub(crate) fn from_compiled(
+        ast: Option<&QueryAst>,
+        compiled: &CompiledQuery,
+        schema: PyCoverageSchemaSpec,
+    ) -> PyResult<(Option<Arc<AttachedProbe>>, Self)> {
+        Self::build_probe(ast, compiled, schema, true)
     }
 
     pub(crate) fn inspect_compiled(
@@ -213,34 +226,7 @@ impl PyCoverageProbe {
         compiled: &CompiledQuery,
         schema: PyCoverageSchemaSpec,
     ) -> PyResult<Self> {
-        match Self::compile_probe(ast, compiled, schema)? {
-            Err(reason) => Ok(Self::unprobeable(reason.reason_string())),
-            Ok(probe) => {
-                let branches: Vec<PyBranchSpec> =
-                    probe.branches.iter().map(PyBranchSpec::from).collect();
-                if branches.is_empty() {
-                    return Ok(Self {
-                        branches,
-                        unprobeable_reason: None,
-                        probe_sql: None,
-                        probe_timing: None,
-                        probe_compiled: None,
-                        attached: None,
-                    });
-                }
-                let probe_sql = probe.probe_query.as_ref().map(|q| q.sql.clone());
-                let probe_timing = Some(probe.timing.as_str().to_owned());
-                let probe_compiled = probe.probe_query;
-                Ok(Self {
-                    branches,
-                    unprobeable_reason: None,
-                    probe_sql,
-                    probe_timing,
-                    probe_compiled,
-                    attached: None,
-                })
-            }
-        }
+        Self::build_probe(ast, compiled, schema, false).map(|(_, probe)| probe)
     }
 }
 

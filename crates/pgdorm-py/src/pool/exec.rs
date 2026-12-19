@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use pgdorm_compiler::CompiledQuery;
+use pgdorm_wire::conn::probe::ProbedPipelineError;
 use pgdorm_wire::{
     query_result_to_json_array, query_result_to_json_object, PgPool, PgTx, ProbedQuery,
     QueryResult, TraceRecorder, WireProbeOutcome,
@@ -26,6 +27,35 @@ pub(super) enum ExecTargetKind {
 pub(super) struct ExecTarget {
     kind: ExecTargetKind,
     traces: Vec<TraceRecorder>,
+}
+
+pub(super) fn record_probe_err(queries: &[PyCompiledQuery], pe: ProbedPipelineError) -> PyErr {
+    for completed in pe.completed_probes {
+        if let Some(attached) = queries
+            .get(completed.user_idx)
+            .and_then(|q| q.probe.as_ref())
+        {
+            attached.record_outcome(completed.outcome, completed.rows_affected);
+        }
+    }
+    wire_err_to_py(pe.error)
+}
+
+pub(super) fn finish_single_probe(
+    attached: &AttachedProbe,
+    res: Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError>,
+) -> PyResult<QueryResult> {
+    let mut pairs = res.map_err(|pe| {
+        for completed in pe.completed_probes {
+            if completed.user_idx == 0 {
+                attached.record_outcome(completed.outcome, completed.rows_affected);
+            }
+        }
+        wire_err_to_py(pe.error)
+    })?;
+    let (qr, outcome) = pairs.remove(0);
+    attached.record_outcome(outcome, qr.rows_affected);
+    Ok(qr)
 }
 
 impl ExecTarget {
@@ -99,20 +129,7 @@ impl ExecTarget {
                         .await
                 }
             };
-            let mut pairs = match res {
-                Ok(pairs) => pairs,
-                Err(pe) => {
-                    for completed in pe.completed_probes {
-                        if completed.user_idx == 0 {
-                            attached.record_outcome(completed.outcome, completed.rows_affected);
-                        }
-                    }
-                    return Err(wire_err_to_py(pe.error));
-                }
-            };
-            let (res, outcome) = pairs.remove(0);
-            attached.record_outcome(outcome, res.rows_affected);
-            return Ok(res);
+            return finish_single_probe(attached, res);
         }
         let res = self.run_compiled(&query.inner).await?;
         attached.record_outcome(WireProbeOutcome::Skipped, res.rows_affected);
@@ -149,20 +166,7 @@ impl ExecTarget {
                         .await
                 }
             };
-            let pairs = match res {
-                Ok(pairs) => pairs,
-                Err(pe) => {
-                    for completed in pe.completed_probes {
-                        if let Some(attached) = queries
-                            .get(completed.user_idx)
-                            .and_then(|q| q.probe.as_ref())
-                        {
-                            attached.record_outcome(completed.outcome, completed.rows_affected);
-                        }
-                    }
-                    return Err(wire_err_to_py(pe.error));
-                }
-            };
+            let pairs = res.map_err(|pe| record_probe_err(queries, pe))?;
             let mut out = Vec::with_capacity(pairs.len());
             for (q, (res, outcome)) in queries.iter().zip(pairs) {
                 if let Some(attached) = &q.probe {
@@ -181,6 +185,21 @@ impl ExecTarget {
             }
         }
         Ok(results)
+    }
+
+    pub(super) fn execute_compiled_silent<'py>(
+        self,
+        py: Python<'py>,
+        query: PyCompiledQuery,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        crate::spawn_py_future(py, async move {
+            let res = match self.kind {
+                ExecTargetKind::Pool(pool) => pool.query_compiled_silent(&query.inner).await,
+                ExecTargetKind::Tx(tx) => tx.lock().await.query_compiled_silent(&query.inner).await,
+            }
+            .map_err(wire_err_to_py)?;
+            hydrate_query_result(res, None)
+        })
     }
 
     pub(super) fn execute_compiled<'py>(
@@ -238,22 +257,13 @@ impl ExecTarget {
     ) -> PyResult<Bound<'py, PyAny>> {
         crate::spawn_py_future(py, async move {
             match self.kind {
-                ExecTargetKind::Pool(pool) => {
-                    if ddl.requires_pg19 && !pool.capabilities().is_pg19_or_newer() {
-                        return Err(wire_err_to_py(pgdorm_wire::WireError::UnsupportedFeature {
-                            feature: "PostgreSQL 19 DDL feature (REPACK)",
-                            required_major: 19,
-                            actual: pool.capabilities().server_version_num(),
-                        }));
-                    }
-                    pool.execute_simple_with_traces(&ddl.sql, &self.traces)
-                        .await
-                        .map_err(wire_err_to_py)
-                }
+                ExecTargetKind::Pool(pool) => pool
+                    .execute_simple_with_traces(&ddl.sql, &self.traces)
+                    .await
+                    .map_err(wire_err_to_py),
                 ExecTargetKind::Tx(tx) => {
                     let mut guard = tx.lock().await;
-                    let mut q = pgdorm_wire::tx::control_query(ddl.sql);
-                    q.requires_pg19 = ddl.requires_pg19;
+                    let q = pgdorm_wire::tx::control_query(ddl.sql);
                     guard
                         .query_compiled_with_traces(&q, &self.traces)
                         .await

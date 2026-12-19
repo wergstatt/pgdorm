@@ -9,38 +9,30 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::query::PyCompiledQuery;
-use crate::schema::{parse_exclude_constraint, PyExcludeIrSpec, PyTableIrSpec};
+use crate::schema::{parse_exclude_constraint, PyExcludeIrSpec, PyForeignKeyIrSpec, PyTableIrSpec};
 use specs::*;
 
 #[pyclass(name = "RustCompiledDdl", frozen, from_py_object)]
 #[derive(Clone)]
 pub struct PyCompiledDdl {
     pub(crate) sql: String,
-    pub(crate) requires_pg19: bool,
 }
 
 impl PyCompiledDdl {
     pub(crate) fn from_stmt(stmt: &DdlStmt) -> Self {
         Self {
             sql: compile_ddl(stmt),
-            requires_pg19: false,
         }
     }
 
     pub(crate) fn from_rbac_stmt(stmt: &DdlStmt) -> PyResult<Self> {
         let sql = compile_rbac_ddl(stmt).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(Self {
-            sql,
-            requires_pg19: false,
-        })
+        Ok(Self { sql })
     }
 
     pub(crate) fn from_checked_stmt(stmt: &DdlStmt) -> PyResult<Self> {
         let sql = compile_ddl_checked(stmt).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(Self {
-            sql,
-            requires_pg19: false,
-        })
+        Ok(Self { sql })
     }
 }
 
@@ -61,10 +53,7 @@ impl PyCompiledDdl {
         Ok(
             pgdorm_compiler::compile_create_table(&table, default_schema.as_deref())
                 .into_iter()
-                .map(|sql| Self {
-                    sql,
-                    requires_pg19: false,
-                })
+                .map(|sql| Self { sql })
                 .collect(),
         )
     }
@@ -315,7 +304,7 @@ impl PyCompiledDdl {
     fn add_foreign_key(
         schema: String,
         table: String,
-        fk: PyDdlFkSpec,
+        fk: PyForeignKeyIrSpec,
         not_valid: bool,
         enforced: bool,
     ) -> PyResult<Self> {
@@ -442,7 +431,6 @@ impl PyCompiledDdl {
     fn create_index(spec: PyCreateIndexSpec) -> PyResult<Self> {
         Ok(Self {
             sql: compile_create_index_sql(spec)?,
-            requires_pg19: false,
         })
     }
 
@@ -644,14 +632,11 @@ impl PyCompiledDdl {
 pub fn create_extension_ddl(name: &str, schema: &str) -> PyCompiledDdl {
     PyCompiledDdl {
         sql: compile_create_extension(name, schema),
-        requires_pg19: false,
     }
 }
 
 /// Wrap DDL as an unprepared control query so a whole schema can share one pipeline (one RTT).
 #[pyfunction]
 pub fn ddl_as_query(ddl: PyCompiledDdl) -> PyCompiledQuery {
-    let mut q = pgdorm_wire::tx::control_query(ddl.sql);
-    q.requires_pg19 = ddl.requires_pg19;
-    PyCompiledQuery::from_compiled(q)
+    PyCompiledQuery::from_compiled(pgdorm_wire::tx::control_query(ddl.sql))
 }

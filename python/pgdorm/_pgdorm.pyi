@@ -33,6 +33,7 @@ from pgdorm.enums import (
     RowLockWait,
     SearchOrder,
     SetOpKind,
+    SqlBranchKind,
     TableLockMode,
 )
 
@@ -91,32 +92,6 @@ type _OnConflictAction = Literal["do_nothing", "do_update", "do_select"]
 type _MergeSourceKind = Literal["table", "select", "unnest", "cte"]
 type _MergeClauseKind = Literal["matched", "not_matched", "not_matched_by_source"]
 type _MergeClauseAction = Literal["update", "insert", "delete", "do_nothing"]
-type _SqlBranchKind = Literal[
-    "where_clause",
-    "where_predicate",
-    "having_clause",
-    "having_predicate",
-    "agg_filter_clause",
-    "agg_filter_predicate",
-    "case_arm",
-    "case_predicate",
-    "coalesce_arg",
-    "nullif_outcome",
-    "join_match",
-    "join_predicate",
-    "set_op_branch",
-    "recursive_cte",
-    "dml_match",
-    "on_conflict_outcome",
-    "merge_arm",
-    "include_children",
-    "seek_cursor",
-    "optimistic_lock",
-    "greatest_least_arg",
-    "limit_offset",
-    "distinct_outcome",
-    "array_pred_outcome",
-]
 type _ExprOriginKind = Literal[
     "default_filter",
     "sti_discriminator",
@@ -1372,7 +1347,7 @@ class RustBranchSpec:
     @property
     def branch_id(self) -> _FreeText: ...
     @property
-    def kind(self) -> _SqlBranchKind: ...
+    def kind(self) -> SqlBranchKind: ...
     @property
     def outcome(self) -> _FreeText: ...
     @property

@@ -11,10 +11,8 @@ use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 use crate::convert::py_types;
 use crate::decode_py::decode_row_col_to_py;
 use crate::hydrate::json_coerce::{coerce_json_cell, JsonColKind};
-use crate::hydrate::table::{
-    get_or_build_plan, object_new_fn, oids_compatible, RowHydrateCtx, TableHydrationPlan,
-};
-use crate::hydrate::ColPostProcess;
+use crate::hydrate::table::{get_or_build_plan, oids_compatible, TableHydrationPlan};
+use crate::hydrate::{with_hydrate_ctx, ColPostProcess, RowHydrateCtx};
 
 static TUPLE_VALIDATOR_HELPER: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
@@ -111,7 +109,7 @@ struct NestedNode {
 fn all_cells_null(row: &PgRow, start: usize, end: usize) -> PyResult<bool> {
     for idx in start..end {
         let raw = row
-            .raw_col(idx)
+            .raw_col_with_format(idx)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         if raw.is_some() {
             return Ok(false);
@@ -225,6 +223,43 @@ fn wrap_collection(py: Python<'_>, items: Vec<Py<PyAny>>, as_tuple: bool) -> PyR
     }
 }
 
+struct ModelCtor<'a> {
+    cls: &'a Py<PyAny>,
+    tuple_validate: Option<&'a Py<PyAny>>,
+    model_validate: Option<&'a Py<PyAny>>,
+    kw_only: bool,
+}
+
+fn call_model_ctor<'a>(
+    py: Python<'_>,
+    ctor: &ModelCtor<'_>,
+    count: usize,
+    name_at: impl Fn(usize) -> &'a Py<PyString>,
+    val_at: impl Fn(usize) -> PyResult<Py<PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    if ctor.tuple_validate.is_none() && (ctor.model_validate.is_some() || ctor.kw_only) {
+        let kwargs = PyDict::new(py);
+        for i in 0..count {
+            kwargs.set_item(name_at(i).bind(py), val_at(i)?)?;
+        }
+        let inst = match ctor.model_validate {
+            Some(validate_fn) => validate_fn.bind(py).call1((&kwargs,))?,
+            None => ctor.cls.bind(py).call((), Some(&kwargs))?,
+        };
+        return Ok(inst.unbind());
+    }
+    let mut vals = Vec::with_capacity(count);
+    for i in 0..count {
+        vals.push(val_at(i)?);
+    }
+    let tup = PyTuple::new(py, vals)?;
+    let inst = match ctor.tuple_validate {
+        Some(validate_fn) => validate_fn.bind(py).call1((tup,))?,
+        None => ctor.cls.bind(py).call1(tup)?,
+    };
+    Ok(inst.unbind())
+}
+
 fn hydrate_dto_collection_item(
     py: Python<'_>,
     spec: &DtoCollectionSpec,
@@ -238,30 +273,62 @@ fn hydrate_dto_collection_item(
             spec.fields.len()
         )));
     }
-    if spec.tuple_validate.is_none() && (spec.model_validate.is_some() || spec.kw_only) {
-        let kwargs = PyDict::new(py);
-        for (i, f) in spec.fields.iter().enumerate() {
-            let coerced = coerce_json_cell(py, &arr.get_item(i)?, &f.kind, ctx.cache)?;
-            let val = f.post.apply(py, coerced)?;
-            kwargs.set_item(f.name.bind(py), val)?;
-        }
-        let inst = match &spec.model_validate {
-            Some(validate_fn) => validate_fn.bind(py).call1((&kwargs,))?,
-            None => spec.cls.bind(py).call((), Some(&kwargs))?,
-        };
-        return Ok(inst.unbind());
-    }
-    let mut vals = Vec::with_capacity(spec.fields.len());
-    for (i, f) in spec.fields.iter().enumerate() {
-        let coerced = coerce_json_cell(py, &arr.get_item(i)?, &f.kind, ctx.cache)?;
-        vals.push(f.post.apply(py, coerced)?);
-    }
-    let tup = PyTuple::new(py, vals)?;
-    let inst = match &spec.tuple_validate {
-        Some(validate_fn) => validate_fn.bind(py).call1((tup,))?,
-        None => spec.cls.bind(py).call1(tup)?,
+    let ctor = ModelCtor {
+        cls: &spec.cls,
+        tuple_validate: spec.tuple_validate.as_ref(),
+        model_validate: spec.model_validate.as_ref(),
+        kw_only: spec.kw_only,
     };
-    Ok(inst.unbind())
+    call_model_ctor(
+        py,
+        &ctor,
+        spec.fields.len(),
+        |i| &spec.fields[i].name,
+        |i| {
+            let f = &spec.fields[i];
+            let coerced = coerce_json_cell(py, &arr.get_item(i)?, &f.kind, ctx.cache)?;
+            f.post.apply(py, coerced)
+        },
+    )
+}
+
+fn decode_json_collection(
+    py: Python<'_>,
+    row: &PgRow,
+    col_idx: usize,
+    as_tuple: bool,
+    ctx: &RowHydrateCtx<'_>,
+    map_item: impl Fn(&Bound<'_, PyList>) -> PyResult<Py<PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    let raw_list = decode_row_col_to_py(py, row, col_idx, ctx.cache)?;
+    if raw_list.is_none(py) {
+        return wrap_collection(py, Vec::new(), as_tuple);
+    }
+    let seq = raw_list.bind(py).cast::<PyList>()?;
+    let mut out = Vec::with_capacity(seq.len());
+    for item in seq.iter() {
+        out.push(map_item(item.cast::<PyList>()?)?);
+    }
+    wrap_collection(py, out, as_tuple)
+}
+
+fn check_non_null_field(
+    row: &PgRow,
+    col_offset: usize,
+    col_end: usize,
+    nullable: bool,
+    cls_name: &str,
+    label: &str,
+) -> PyResult<bool> {
+    if col_offset < col_end && all_cells_null(row, col_offset, col_end)? {
+        if nullable {
+            return Ok(true);
+        }
+        return Err(PyValueError::new_err(format!(
+            "Non-optional nested {label} field {cls_name} received all-NULL columns; annotate as {cls_name} | None for outer joins"
+        )));
+    }
+    Ok(false)
 }
 
 fn hydrate_collection_field(
@@ -277,55 +344,25 @@ fn hydrate_collection_field(
             as_tuple,
             col_idx,
         } => {
-            let raw_list = decode_row_col_to_py(py, row, *col_idx, ctx.cache)?;
-            if raw_list.is_none(py) {
-                return wrap_collection(py, Vec::new(), *as_tuple);
-            }
-            let seq = raw_list.bind(py).cast::<PyList>()?;
             let plan_ref = plan.bind(py).borrow();
-            let mut out = Vec::with_capacity(seq.len());
-            for item in seq.iter() {
-                out.push(plan_ref.hydrate_from_json_row(py, item.cast::<PyList>()?, kinds, ctx)?);
-            }
-            wrap_collection(py, out, *as_tuple)
+            decode_json_collection(py, row, *col_idx, *as_tuple, ctx, |arr| {
+                plan_ref.hydrate_from_json_row(py, arr, kinds, ctx)
+            })
         }
         NestedFieldKind::TypeTableCollection {
             cls,
             as_tuple,
             col_idx,
         } => {
-            let raw_list = decode_row_col_to_py(py, row, *col_idx, ctx.cache)?;
-            if raw_list.is_none(py) {
-                return wrap_collection(py, Vec::new(), *as_tuple);
-            }
-            let seq = raw_list.bind(py).cast::<PyList>()?;
             let cls_bound = cls.bind(py);
-            let mut out = Vec::with_capacity(seq.len());
-            for item in seq.iter() {
-                out.push(
-                    cls_bound
-                        .call1((item.cast::<PyList>()?.get_item(0)?,))?
-                        .unbind(),
-                );
-            }
-            wrap_collection(py, out, *as_tuple)
+            decode_json_collection(py, row, *col_idx, *as_tuple, ctx, |arr| {
+                Ok(cls_bound.call1((arr.get_item(0)?,))?.unbind())
+            })
         }
         NestedFieldKind::DtoCollection(spec) => {
-            let raw_list = decode_row_col_to_py(py, row, spec.col_idx, ctx.cache)?;
-            if raw_list.is_none(py) {
-                return wrap_collection(py, Vec::new(), spec.as_tuple);
-            }
-            let seq = raw_list.bind(py).cast::<PyList>()?;
-            let mut out = Vec::with_capacity(seq.len());
-            for item in seq.iter() {
-                out.push(hydrate_dto_collection_item(
-                    py,
-                    spec,
-                    item.cast::<PyList>()?,
-                    ctx,
-                )?);
-            }
-            wrap_collection(py, out, spec.as_tuple)
+            decode_json_collection(py, row, spec.col_idx, spec.as_tuple, ctx, |arr| {
+                hydrate_dto_collection_item(py, spec, arr, ctx)
+            })
         }
         _ => unreachable!("non-collection kind in hydrate_collection_field"),
     }
@@ -453,13 +490,8 @@ impl NestedNode {
                 col_offset,
                 col_end,
             } => {
-                if *col_offset < *col_end && all_cells_null(row, *col_offset, *col_end)? {
-                    if *nullable {
-                        return Ok(py.None());
-                    }
-                    return Err(PyValueError::new_err(format!(
-                        "Non-optional nested table field {cls_name} received all-NULL columns; annotate as {cls_name} | None for outer joins"
-                    )));
+                if check_non_null_field(row, *col_offset, *col_end, *nullable, cls_name, "table")? {
+                    return Ok(py.None());
                 }
                 let plan_ref = plan.bind(py).borrow();
                 let xmin_col = (*col_end == *col_offset + plan_ref.col_order_len() + 1)
@@ -473,13 +505,15 @@ impl NestedNode {
                 col_offset,
                 col_end,
             } => {
-                if *col_offset < *col_end && all_cells_null(row, *col_offset, *col_end)? {
-                    if *nullable {
-                        return Ok(py.None());
-                    }
-                    return Err(PyValueError::new_err(format!(
-                        "Non-optional nested TypeTable field {cls_name} received all-NULL columns; annotate as {cls_name} | None for outer joins"
-                    )));
+                if check_non_null_field(
+                    row,
+                    *col_offset,
+                    *col_end,
+                    *nullable,
+                    cls_name,
+                    "TypeTable",
+                )? {
+                    return Ok(py.None());
                 }
                 let pk_val = decode_row_col_to_py(py, row, *col_offset, ctx.cache)?;
                 Ok(cls.bind(py).call1((pk_val,))?.unbind())
@@ -501,32 +535,19 @@ impl NestedNode {
             return Ok(py.None());
         }
 
-        if self.tuple_validate.is_none() && (self.model_validate.is_some() || self.kw_only) {
-            let kwargs = PyDict::new(py);
-            for field in &self.fields {
-                kwargs.set_item(
-                    field.name.bind(py),
-                    Self::hydrate_field(py, field, row, ctx)?,
-                )?;
-            }
-            let inst = match &self.model_validate {
-                Some(validate_fn) => validate_fn.bind(py).call1((&kwargs,))?,
-                None => self.cls.bind(py).call((), Some(&kwargs))?,
-            };
-            return Ok(inst.unbind());
-        }
-
-        let args = self
-            .fields
-            .iter()
-            .map(|f| Self::hydrate_field(py, f, row, ctx))
-            .collect::<PyResult<Vec<_>>>()?;
-        let args_tup = PyTuple::new(py, args)?;
-        let inst = match &self.tuple_validate {
-            Some(validate_fn) => validate_fn.bind(py).call1((args_tup,))?,
-            None => self.cls.bind(py).call1(args_tup)?,
+        let ctor = ModelCtor {
+            cls: &self.cls,
+            tuple_validate: self.tuple_validate.as_ref(),
+            model_validate: self.model_validate.as_ref(),
+            kw_only: self.kw_only,
         };
-        Ok(inst.unbind())
+        call_model_ctor(
+            py,
+            &ctor,
+            self.fields.len(),
+            |i| &self.fields[i].name,
+            |i| Self::hydrate_field(py, &self.fields[i], row, ctx),
+        )
     }
 }
 
@@ -555,19 +576,13 @@ pub(super) fn hydrate_nested_model(
         }
         root.check_oids(py, &res.columns)?;
     }
-    let zero_obj = 0u8.into_pyobject(py)?;
-    let none_obj = py.None();
-    let ctx = RowHydrateCtx {
-        cache: py_types(py)?,
-        obj_new: object_new_fn(py)?,
-        zero_ptr: zero_obj.as_ptr(),
-        none_ptr: none_obj.as_ptr(),
-    };
-    let mut out = Vec::with_capacity(res.rows.len());
-    for row in &res.rows {
-        out.push(root.hydrate(py, row, &ctx)?);
-    }
-    Ok(out)
+    with_hydrate_ctx(py, |ctx| {
+        let mut out = Vec::with_capacity(res.rows.len());
+        for row in &res.rows {
+            out.push(root.hydrate(py, row, ctx)?);
+        }
+        Ok(out)
+    })
 }
 
 pub(super) fn hydrate_into_plan(

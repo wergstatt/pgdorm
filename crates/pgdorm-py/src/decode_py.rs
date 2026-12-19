@@ -1,6 +1,6 @@
 //! Single-pass PostgreSQL binary wire slice -> Python object decoders (`abi3`-compatible).
 
-use std::ffi::{c_char, c_long, c_void};
+use std::ffi::{c_char, c_long};
 
 use pgdorm_ir::types::oid;
 use pgdorm_ir::{civil_from_pg_days, civil_from_pg_micros};
@@ -13,6 +13,7 @@ use pyo3::types::{PyBytes, PyString, PyTuple};
 
 use crate::convert::{value_to_py, PyTypeCache};
 use crate::errors::wire_err_to_py;
+use crate::hydrate::{extract_tp_alloc, resolve_descr_set};
 
 #[inline]
 pub(crate) unsafe fn owned_from_ptr(
@@ -224,18 +225,21 @@ fn decode_scalar_to_py(
     match pg_oid {
         oid::BOOL => Some(fixed_bytes::<1>(slice, "bool").and_then(|[b]| py_bool(py, b != 0))),
         OID_VOID => Some(Ok(py.None())),
-        oid::INT2 => {
-            Some(fixed_bytes::<2>(slice, "int2").and_then(|a| py_int(py, i64::from(i16::from_be_bytes(a)))))
-        }
-        oid::INT4 => {
-            Some(fixed_bytes::<4>(slice, "int4").and_then(|a| py_int(py, i64::from(i32::from_be_bytes(a)))))
-        }
-        oid::OID | oid::XID | oid::CID => {
-            Some(fixed_bytes::<4>(slice, "oid/xid").and_then(|a| py_int(py, i64::from(u32::from_be_bytes(a)))))
-        }
-        oid::OID8 | oid::XID8 => {
-            Some(fixed_bytes::<8>(slice, "oid8/xid8").and_then(|a| py_uint(py, u64::from_be_bytes(a))))
-        }
+        oid::INT2 => Some(
+            fixed_bytes::<2>(slice, "int2")
+                .and_then(|a| py_int(py, i64::from(i16::from_be_bytes(a)))),
+        ),
+        oid::INT4 => Some(
+            fixed_bytes::<4>(slice, "int4")
+                .and_then(|a| py_int(py, i64::from(i32::from_be_bytes(a)))),
+        ),
+        oid::OID | oid::XID | oid::CID => Some(
+            fixed_bytes::<4>(slice, "oid/xid")
+                .and_then(|a| py_int(py, i64::from(u32::from_be_bytes(a)))),
+        ),
+        oid::OID8 | oid::XID8 => Some(
+            fixed_bytes::<8>(slice, "oid8/xid8").and_then(|a| py_uint(py, u64::from_be_bytes(a))),
+        ),
         oid::PG_LSN => Some(fixed_bytes::<8>(slice, "pg_lsn").and_then(|a| {
             let s = pgdorm_ir::value::format_pg_lsn(u64::from_be_bytes(a));
             py_str_from_bytes(py, s.as_bytes())
@@ -245,20 +249,21 @@ fn decode_scalar_to_py(
             let o = py_int(py, i64::from(u16::from_be_bytes([a[4], a[5]])))?;
             Ok(PyTuple::new(py, [b, o])?.into_any().unbind())
         })),
-        oid::INT8 => Some(fixed_bytes::<8>(slice, "int8").and_then(|a| py_int(py, i64::from_be_bytes(a)))),
-        oid::FLOAT4 => {
-            Some(fixed_bytes::<4>(slice, "float4").and_then(|a| py_float(py, f64::from(f32::from_be_bytes(a)))))
+        oid::INT8 => {
+            Some(fixed_bytes::<8>(slice, "int8").and_then(|a| py_int(py, i64::from_be_bytes(a))))
         }
-        oid::FLOAT8 => {
-            Some(fixed_bytes::<8>(slice, "float8").and_then(|a| py_float(py, f64::from_be_bytes(a))))
-        }
-        oid::TEXT | OID_NAME | oid::BPCHAR | oid::VARCHAR => {
-            Some(py_str_from_bytes(py, slice))
-        }
-        oid::BYTEA => Some(py_bytes(py, slice)),
-        oid::UUID => Some(
-            fixed_bytes::<16>(slice, "uuid").and_then(|a| uuid_bytes_to_py(py, &a, cache)),
+        oid::FLOAT4 => Some(
+            fixed_bytes::<4>(slice, "float4")
+                .and_then(|a| py_float(py, f64::from(f32::from_be_bytes(a)))),
         ),
+        oid::FLOAT8 => Some(
+            fixed_bytes::<8>(slice, "float8").and_then(|a| py_float(py, f64::from_be_bytes(a))),
+        ),
+        oid::TEXT | OID_NAME | oid::BPCHAR | oid::VARCHAR => Some(py_str_from_bytes(py, slice)),
+        oid::BYTEA => Some(py_bytes(py, slice)),
+        oid::UUID => {
+            Some(fixed_bytes::<16>(slice, "uuid").and_then(|a| uuid_bytes_to_py(py, &a, cache)))
+        }
         oid::NUMERIC => Some(decode_numeric_to_py(py, slice, cache)),
         oid::DATE | oid::TIME | oid::TIMESTAMP | oid::TIMESTAMPTZ => {
             Some(decode_temporal_to_py(py, slice, pg_oid, cache))
@@ -325,46 +330,22 @@ unsafe impl Sync for UuidFastCtor {}
 static UUID_FAST_CTOR: PyOnceLock<Option<UuidFastCtor>> = PyOnceLock::new();
 
 fn resolve_uuid_descr(
+    py: Python<'_>,
     cls: &Bound<'_, PyAny>,
     attr: &str,
 ) -> Option<(Py<PyAny>, ffi::descrsetfunc)> {
-    let descr = cls.getattr(attr).ok()?;
-    // SAFETY: `descr` is a live Python object under `Python<'_>`; `Py_tp_descr_set` yields a `descrsetfunc`.
-    unsafe {
-        let dtype = ffi::Py_TYPE(descr.as_ptr());
-        if dtype.is_null() {
-            return None;
-        }
-        let raw: *mut c_void = ffi::PyType_GetSlot(dtype, ffi::Py_tp_descr_set);
-        if raw.is_null() {
-            return None;
-        }
-        Some((
-            descr.unbind(),
-            std::mem::transmute::<*mut c_void, ffi::descrsetfunc>(raw),
-        ))
-    }
+    let name = PyString::intern(py, attr);
+    let (descr, setter) = resolve_descr_set(cls, &name);
+    Some((descr?, setter?))
 }
 
 fn uuid_fast_ctor(py: Python<'_>, cache: &PyTypeCache) -> Option<&'static UuidFastCtor> {
     UUID_FAST_CTOR
         .get_or_init(py, || {
             let cls = cache.uuid_cls.bind(py);
-            let cls_ptr = cls.as_ptr();
-            // SAFETY: `cls_ptr` is a valid borrowed Python object pointer under `Python<'_>`.
-            if unsafe { ffi::PyType_Check(cls_ptr) } == 0 {
-                return None;
-            }
-            // SAFETY: `cls_ptr` passed `PyType_Check`; `Py_tp_alloc` yields an `allocfunc` pointer.
-            let raw_alloc: *mut c_void =
-                unsafe { ffi::PyType_GetSlot(cls_ptr as *mut ffi::PyTypeObject, ffi::Py_tp_alloc) };
-            if raw_alloc.is_null() {
-                return None;
-            }
-            // SAFETY: `raw_alloc` is a non-null `Py_tp_alloc` slot function pointer.
-            let tp_alloc = unsafe { std::mem::transmute::<*mut c_void, ffi::allocfunc>(raw_alloc) };
-            let (int_descr, int_set) = resolve_uuid_descr(cls, "int")?;
-            let (is_safe_descr, is_safe_set) = resolve_uuid_descr(cls, "is_safe")?;
+            let tp_alloc = extract_tp_alloc(cls)?;
+            let (int_descr, int_set) = resolve_uuid_descr(py, cls, "int")?;
+            let (is_safe_descr, is_safe_set) = resolve_uuid_descr(py, cls, "is_safe")?;
             let safe_unknown = py
                 .import("uuid")
                 .ok()?
@@ -374,7 +355,7 @@ fn uuid_fast_ctor(py: Python<'_>, cache: &PyTypeCache) -> Option<&'static UuidFa
                 .ok()?
                 .unbind();
             Some(UuidFastCtor {
-                uuid_cls: cls_ptr as *mut ffi::PyTypeObject,
+                uuid_cls: cls.as_ptr() as *mut ffi::PyTypeObject,
                 tp_alloc,
                 int_descr,
                 int_set,

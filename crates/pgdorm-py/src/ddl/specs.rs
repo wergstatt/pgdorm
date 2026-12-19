@@ -11,7 +11,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::schema::{
-    parse_exclude_constraint, parse_index_method, parse_storage_params, PyExcludeIrSpec,
+    parse_exclude_constraint, parse_index_method, parse_storage_params, PyCheckIrSpec,
+    PyExcludeIrSpec, PyForeignKeyIrSpec, PyPartitionSpec, PyTemporalIrSpec, PyUniqueIrSpec,
 };
 
 #[derive(FromPyObject)]
@@ -26,63 +27,18 @@ pub(crate) struct PyDdlColSpec {
 }
 
 #[derive(FromPyObject)]
-pub(crate) struct PyDdlFkSpec {
-    pub(crate) name: String,
-    pub(crate) columns: Vec<String>,
-    pub(crate) ref_schema: Option<String>,
-    pub(crate) ref_table: String,
-    pub(crate) ref_columns: Vec<String>,
-    pub(crate) on_delete: Option<String>,
-    #[pyo3(default)]
-    pub(crate) on_delete_columns: Vec<String>,
-    pub(crate) deferrable: bool,
-    pub(crate) initially_deferred: bool,
-    pub(crate) enforced: bool,
-    #[pyo3(default)]
-    pub(crate) period: bool,
-}
-
-#[derive(FromPyObject)]
-pub(crate) struct PyDdlUniqueSpec {
-    pub(crate) name: String,
-    pub(crate) columns: Vec<String>,
-    pub(crate) nulls_not_distinct: bool,
-}
-
-#[derive(FromPyObject)]
-pub(crate) struct PyDdlTemporalSpec {
-    pub(crate) name: String,
-    pub(crate) columns: Vec<String>,
-    pub(crate) range_column: String,
-    pub(crate) is_primary_key: bool,
-}
-
-#[derive(FromPyObject)]
-pub(crate) struct PyDdlCheckSpec {
-    pub(crate) name: String,
-    pub(crate) expr_sql: String,
-    pub(crate) enforced: bool,
-}
-
-#[derive(FromPyObject)]
-pub(crate) struct PyDdlPartitionSpec {
-    pub(crate) strategy: String,
-    pub(crate) columns: Vec<String>,
-}
-
-#[derive(FromPyObject)]
 pub(crate) struct PyCreateTableSpec {
     pub(crate) schema: String,
     pub(crate) name: String,
     pub(crate) columns: Vec<PyDdlColSpec>,
     pub(crate) pk_columns: Vec<String>,
-    pub(crate) uniques: Vec<PyDdlUniqueSpec>,
-    pub(crate) temporals: Vec<PyDdlTemporalSpec>,
+    pub(crate) uniques: Vec<PyUniqueIrSpec>,
+    pub(crate) temporals: Vec<PyTemporalIrSpec>,
     #[pyo3(default)]
     pub(crate) excludes: Vec<PyExcludeIrSpec>,
-    pub(crate) fks: Vec<PyDdlFkSpec>,
-    pub(crate) checks: Vec<PyDdlCheckSpec>,
-    pub(crate) partition_by: Option<PyDdlPartitionSpec>,
+    pub(crate) fks: Vec<PyForeignKeyIrSpec>,
+    pub(crate) checks: Vec<PyCheckIrSpec>,
+    pub(crate) partition_by: Option<PyPartitionSpec>,
 }
 
 #[derive(FromPyObject)]
@@ -125,10 +81,16 @@ impl From<PyDdlColSpec> for DdlColumn {
     }
 }
 
-impl TryFrom<PyDdlFkSpec> for DdlFk {
+fn require_ddl_name(name: Option<String>, kind: &str) -> PyResult<String> {
+    name.filter(|s| !s.is_empty())
+        .ok_or_else(|| PyValueError::new_err(format!("DDL {kind} requires non-empty name")))
+}
+
+impl TryFrom<PyForeignKeyIrSpec> for DdlFk {
     type Error = PyErr;
 
-    fn try_from(s: PyDdlFkSpec) -> PyResult<Self> {
+    fn try_from(s: PyForeignKeyIrSpec) -> PyResult<Self> {
+        let name = require_ddl_name(s.name, "foreign key")?;
         let on_delete = s
             .on_delete
             .as_deref()
@@ -136,7 +98,7 @@ impl TryFrom<PyDdlFkSpec> for DdlFk {
             .transpose()
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(Self {
-            name: s.name,
+            name,
             columns: s.columns,
             ref_schema: s.ref_schema,
             ref_table: s.ref_table,
@@ -161,6 +123,34 @@ pub(crate) fn build_create_table(spec: PyCreateTableSpec) -> PyResult<DdlStmt> {
         .into_iter()
         .map(DdlFk::try_from)
         .collect::<PyResult<Vec<_>>>()?;
+    let uniques = spec
+        .uniques
+        .into_iter()
+        .map(|u| {
+            Ok((
+                require_ddl_name(u.name, "unique")?,
+                u.columns,
+                u.nulls_not_distinct,
+            ))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let temporals = spec
+        .temporals
+        .into_iter()
+        .map(|t| {
+            Ok((
+                require_ddl_name(t.name, "temporal")?,
+                t.columns,
+                t.range_column,
+                t.is_primary_key,
+            ))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let checks = spec
+        .checks
+        .into_iter()
+        .map(|c| Ok((require_ddl_name(c.name, "check")?, c.expr_sql, c.enforced)))
+        .collect::<PyResult<Vec<_>>>()?;
     let partition_by = spec
         .partition_by
         .map(|part| parse_partition_spec(&part.strategy, part.columns))
@@ -170,23 +160,11 @@ pub(crate) fn build_create_table(spec: PyCreateTableSpec) -> PyResult<DdlStmt> {
         name: spec.name,
         columns: spec.columns.into_iter().map(Into::into).collect(),
         pk_columns: spec.pk_columns,
-        uniques: spec
-            .uniques
-            .into_iter()
-            .map(|u| (u.name, u.columns, u.nulls_not_distinct))
-            .collect(),
-        temporals: spec
-            .temporals
-            .into_iter()
-            .map(|t| (t.name, t.columns, t.range_column, t.is_primary_key))
-            .collect(),
+        uniques,
+        temporals,
         excludes,
         fks,
-        checks: spec
-            .checks
-            .into_iter()
-            .map(|c| (c.name, c.expr_sql, c.enforced))
-            .collect(),
+        checks,
         partition_by,
     })
 }
