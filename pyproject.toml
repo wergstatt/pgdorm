@@ -333,7 +333,7 @@ id = "codegraph-layers"
 name = "pgdorm.codegraph sub-layers flow strictly downward (__main__ > _cli > _query > _sync > _schema > _extract)"
 type = "layers"
 containers = ["pgdorm.codegraph"]
-layers = ["__main__", "(_cli)", "(_query)", "_sync", "_schema", "(_extract)"]
+layers = ["__main__", "_cli", "_query", "_sync", "_schema", "_extract"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
