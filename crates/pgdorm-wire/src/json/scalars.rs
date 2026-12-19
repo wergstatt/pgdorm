@@ -440,17 +440,50 @@ fn write_sparse_frac(
     out.push_slice(b"E-") && out.push_slice(ibuf.format(dscale).as_bytes())
 }
 
-fn write_numeric_to_sink(bytes: &[u8], out: &mut impl NumericSink) -> Result<bool, WireError> {
+pub(crate) struct NumericHeader {
+    pub(crate) ndigits: usize,
+    pub(crate) weight: i16,
+    pub(crate) sign: u16,
+    pub(crate) dscale: u16,
+}
+
+pub(crate) fn parse_numeric_header(bytes: &[u8]) -> Result<NumericHeader, WireError> {
     if bytes.len() < 8 {
         return Err(WireError::Codec("numeric header truncated".into()));
     }
     let ndigits = u16::from_be_bytes([bytes[0], bytes[1]]) as usize;
     let weight = i16::from_be_bytes([bytes[2], bytes[3]]);
     let sign = u16::from_be_bytes([bytes[4], bytes[5]]);
-    let dscale = u16::from_be_bytes([bytes[6], bytes[7]]) as usize;
+    let dscale = u16::from_be_bytes([bytes[6], bytes[7]]);
     if bytes.len() != 8 + ndigits * 2 {
         return Err(WireError::Codec("numeric body length mismatch".into()));
     }
+    Ok(NumericHeader {
+        ndigits,
+        weight,
+        sign,
+        dscale,
+    })
+}
+
+pub(crate) fn read_checked_numeric_digit(bytes: &[u8], idx: usize) -> Result<u16, WireError> {
+    let d = u16::from_be_bytes([bytes[8 + idx * 2], bytes[9 + idx * 2]]);
+    if d >= 10_000 {
+        return Err(WireError::Codec(format!(
+            "invalid NUMERIC base-10000 digit {d}"
+        )));
+    }
+    Ok(d)
+}
+
+fn write_numeric_to_sink(bytes: &[u8], out: &mut impl NumericSink) -> Result<bool, WireError> {
+    let NumericHeader {
+        ndigits,
+        weight,
+        sign,
+        dscale,
+    } = parse_numeric_header(bytes)?;
+    let dscale = dscale as usize;
     match sign {
         NUMERIC_NAN => return Ok(out.push_slice(b"NaN")),
         NUMERIC_PINF => return Ok(out.push_slice(b"Infinity")),
@@ -472,12 +505,7 @@ fn write_numeric_to_sink(bytes: &[u8], out: &mut impl NumericSink) -> Result<boo
         );
     }
     for i in 0..ndigits {
-        let d = u16::from_be_bytes([bytes[8 + i * 2], bytes[9 + i * 2]]);
-        if d >= 10_000 {
-            return Err(WireError::Codec(format!(
-                "invalid NUMERIC base-10000 digit {d}"
-            )));
-        }
+        let _ = read_checked_numeric_digit(bytes, i)?;
     }
     let negative = sign == NUMERIC_NEG;
     let int_groups = (i32::from(weight) + 1).max(0) as usize;

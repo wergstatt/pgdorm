@@ -198,6 +198,22 @@ async fn connect_unix_socket(dir: &str, port: u16) -> Result<UnixStream, WireErr
     Ok(UnixStream::connect(&sock_path).await?)
 }
 
+async fn finish_tls_handshake(
+    tcp: TcpStream,
+    host: &str,
+    config: &PgConfig,
+    label: &str,
+) -> Result<PgStream, WireError> {
+    let tls_cfg = build_tls_config(config)?;
+    let connector = TlsConnector::from(tls_cfg);
+    let sni = server_name_for_host(host)?;
+    let tls = connector
+        .connect(sni, tcp)
+        .await
+        .map_err(|e| WireError::Protocol(format!("{label}: {e}")))?;
+    Ok(PgStream::Tls(Box::new(tls)))
+}
+
 /// Open a transport stream to `host` obeying `sslmode`, `sslrootcert`, `sslcert`/`sslkey`,
 /// `sslnegotiation`, TCP keepalives, and `connect_timeout`.
 pub async fn connect_stream(
@@ -254,13 +270,8 @@ pub async fn connect_stream(
                 }
 
                 if config.sslnegotiation == SslNegotiation::Direct {
-                    let tls_cfg = build_tls_config(config)?;
-                    let connector = TlsConnector::from(tls_cfg);
-                    let sni = server_name_for_host(h)?;
-                    let tls = connector.connect(sni, tcp).await.map_err(|e| {
-                        WireError::Protocol(format!("direct TLS handshake failed: {e}"))
-                    })?;
-                    return Ok(PgStream::Tls(Box::new(tls)));
+                    return finish_tls_handshake(tcp, h, config, "direct TLS handshake failed")
+                        .await;
                 }
 
                 let accepted = negotiate_pg_ssl(&mut tcp).await?;
@@ -273,14 +284,7 @@ pub async fn connect_stream(
                     return Ok(PgStream::Tcp(tcp));
                 }
 
-                let tls_cfg = build_tls_config(config)?;
-                let connector = TlsConnector::from(tls_cfg);
-                let sni = server_name_for_host(h)?;
-                let tls = connector
-                    .connect(sni, tcp)
-                    .await
-                    .map_err(|e| WireError::Protocol(format!("TLS handshake failed: {e}")))?;
-                Ok(PgStream::Tls(Box::new(tls)))
+                finish_tls_handshake(tcp, h, config, "TLS handshake failed").await
             }
         }
     })

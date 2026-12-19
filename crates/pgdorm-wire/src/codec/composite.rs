@@ -113,17 +113,12 @@ pub(super) fn encode_numeric(n: &PgNumeric, buf: &mut BytesMut) -> Result<(), Wi
 
 /// Decode PostgreSQL binary `NUMERIC` directly into arbitrary-precision `PgNumeric`.
 pub(super) fn decode_numeric(bytes: &[u8]) -> Result<PgNumeric, WireError> {
-    if bytes.len() < 8 {
-        return Err(WireError::Codec("numeric header truncated".into()));
-    }
-    let ndigits = u16::from_be_bytes([bytes[0], bytes[1]]) as usize;
-    let weight = i16::from_be_bytes([bytes[2], bytes[3]]);
-    let sign = u16::from_be_bytes([bytes[4], bytes[5]]);
-    let dscale = u16::from_be_bytes([bytes[6], bytes[7]]);
-
-    if bytes.len() != 8 + ndigits * 2 {
-        return Err(WireError::Codec("numeric body length mismatch".into()));
-    }
+    let crate::json::scalars::NumericHeader {
+        ndigits,
+        weight,
+        sign,
+        dscale,
+    } = crate::json::scalars::parse_numeric_header(bytes)?;
 
     match sign {
         NUMERIC_NAN => Ok(PgNumeric::NaN),
@@ -135,13 +130,7 @@ pub(super) fn decode_numeric(bytes: &[u8]) -> Result<PgNumeric, WireError> {
             }
             let mut digits = Vec::with_capacity(ndigits);
             for i in 0..ndigits {
-                let d = u16::from_be_bytes([bytes[8 + i * 2], bytes[9 + i * 2]]);
-                if d >= 10_000 {
-                    return Err(WireError::Codec(format!(
-                        "invalid NUMERIC base-10000 digit {d}"
-                    )));
-                }
-                digits.push(d);
+                digits.push(crate::json::scalars::read_checked_numeric_digit(bytes, i)?);
             }
             Ok(PgNumeric::Finite {
                 negative: sign == NUMERIC_NEG,

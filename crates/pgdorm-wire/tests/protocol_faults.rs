@@ -445,7 +445,11 @@ fn cancelled_in_flight_future_evicts_conn_and_sends_cancel_request() {
         let pool = PgPool::connect(cfg, 2).await.unwrap();
         let q = simple_select_query("SELECT 99, 'fresh'");
 
-        let res = tokio::time::timeout(Duration::from_millis(30), pool.query_compiled(&q)).await;
+        let res = tokio::time::timeout(
+            Duration::from_millis(30),
+            pool.query_compiled_with_traces(&q, &[]),
+        )
+        .await;
         assert!(res.is_err());
 
         for _ in 0..20 {
@@ -457,7 +461,7 @@ fn cancelled_in_flight_future_evicts_conn_and_sends_cancel_request() {
         assert!(saw_cancel.load(Ordering::SeqCst));
         assert!(pool.stats().connections_closed >= 1);
 
-        let fresh = pool.query_compiled(&q).await.unwrap();
+        let fresh = pool.query_compiled_with_traces(&q, &[]).await.unwrap();
         assert_eq!(fresh.rows[0].decode_col(0).unwrap(), Value::Int8(99));
         pool.close();
         let _ = tokio::time::timeout(Duration::from_millis(200), srv).await;
@@ -992,7 +996,7 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
         // Warm 2 connections so one sits idle during DROP TABLE
         let tx_hold = pool.begin(pgdorm_wire::TxOptions::default()).await.unwrap();
         let _ = pool
-            .query_compiled(&simple_select_query("SELECT 2"))
+            .query_compiled_with_traces(&simple_select_query("SELECT 2"), &[])
             .await
             .unwrap();
         drop(tx_hold);
@@ -1027,7 +1031,7 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
             .unwrap();
         // open_stream fuses preamble into start_stream; server preamble failure arrives on next_batch() and rolls back
         let mut bad_st = bad_sp_pool
-            .open_stream(&simple_select_query("SELECT 1"), 10)
+            .open_stream_with_traces(&simple_select_query("SELECT 1"), 10, &[])
             .await
             .unwrap();
         assert!(bad_st.next_batch().await.is_err());
@@ -1035,7 +1039,7 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
 
         // Stale plan 0A000 retry inside PoolMode::Transaction implicit batch
         let _ = pool
-            .query_compiled(&simple_select_query("SELECT 'STALE_0A000'"))
+            .query_compiled_with_traces(&simple_select_query("SELECT 'STALE_0A000'"), &[])
             .await
             .unwrap();
 
@@ -1066,7 +1070,7 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
         // PgTx::explain_compiled runs inside a savepoint and fails cleanly after finish
         let mut ex_tx = pool.begin(TxOptions::default()).await.unwrap();
         let tx_plan = ex_tx
-            .explain_compiled(
+            .explain_compiled_with_traces(
                 &q,
                 pgdorm_wire::ExplainOptions {
                     disable_seqscan: true,
@@ -1074,12 +1078,13 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
                     buffers: false,
                     generic_plan: false,
                 },
+                &[],
             )
             .await
             .unwrap();
         assert!(tx_plan.contains("Seq Scan"));
         let tx_gplan = ex_tx
-            .explain_compiled(
+            .explain_compiled_with_traces(
                 &q,
                 pgdorm_wire::ExplainOptions {
                     disable_seqscan: false,
@@ -1087,12 +1092,13 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
                     buffers: false,
                     generic_plan: true,
                 },
+                &[],
             )
             .await
             .unwrap();
         assert!(tx_gplan.contains("Seq Scan"));
         assert!(ex_tx
-            .explain_compiled(
+            .explain_compiled_with_traces(
                 &simple_select_query("FAIL_EXPLAIN"),
                 pgdorm_wire::ExplainOptions {
                     disable_seqscan: true,
@@ -1100,12 +1106,13 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
                     buffers: false,
                     generic_plan: true,
                 },
+                &[]
             )
             .await
             .is_err());
-        ex_tx.rollback().await.unwrap();
+        ex_tx.rollback_with_traces(&[]).await.unwrap();
         assert!(ex_tx
-            .explain_compiled(
+            .explain_compiled_with_traces(
                 &q,
                 pgdorm_wire::ExplainOptions {
                     disable_seqscan: false,
@@ -1113,54 +1120,62 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
                     buffers: false,
                     generic_plan: false,
                 },
+                &[]
             )
             .await
             .is_err());
 
         // Pool query & multi-query pipeline with statement_timeout_ms + pooler search_path
-        let _ = pool.query_compiled(&q).await.unwrap();
+        let _ = pool.query_compiled_with_traces(&q, &[]).await.unwrap();
         let _ = pool
-            .query_pipeline(&[q.clone(), simple_select_query("SELECT 2")])
+            .query_pipeline_with_traces(&[q.clone(), simple_select_query("SELECT 2")], &[])
             .await
             .unwrap();
         // Unknown-OID read-only text fallback through PoolMode::Transaction (SELECT + WITH)
         let _ = pool
-            .query_compiled(&simple_select_query("SELECT 'UNK_OID'"))
+            .query_compiled_with_traces(&simple_select_query("SELECT 'UNK_OID'"), &[])
             .await
             .unwrap();
         let _ = pool
-            .query_compiled(&simple_select_query(
-                "WITH cte AS (SELECT 1) SELECT 'UNK_OID' FROM cte",
-            ))
+            .query_compiled_with_traces(
+                &simple_select_query("WITH cte AS (SELECT 1) SELECT 'UNK_OID' FROM cte"),
+                &[],
+            )
             .await
             .unwrap();
         // Error inside implicit pooler tx triggers ROLLBACK recovery
         assert!(pool
-            .query_compiled(&simple_select_query("SELECT 'FAIL_TX'"))
+            .query_compiled_with_traces(&simple_select_query("SELECT 'FAIL_TX'"), &[])
             .await
             .is_err());
 
         // Pool open_stream with statement_timeout_ms + pooler search_path (finished, err, suspended, start err)
-        let mut st = pool.open_stream(&q, 10).await.unwrap();
+        let mut st = pool.open_stream_with_traces(&q, 10, &[]).await.unwrap();
         let _ = st.next_batch().await.unwrap();
         let _ = st.next_batch().await.unwrap();
         st.close();
         let mut one_row_q = simple_select_query("SELECT 'ONE_ROW_STREAM'");
         one_row_q.statement_timeout_ms = Some(250);
-        let mut st_one = pool.open_stream(&one_row_q, 10).await.unwrap();
+        let mut st_one = pool
+            .open_stream_with_traces(&one_row_q, 10, &[])
+            .await
+            .unwrap();
         assert!(st_one.next_batch().await.unwrap().is_some());
         assert!(st_one.next_batch().await.unwrap().is_none());
         let mut st_err = pool
-            .open_stream(&simple_select_query("SELECT 'FAIL_TX_STREAM'"), 10)
+            .open_stream_with_traces(&simple_select_query("SELECT 'FAIL_TX_STREAM'"), 10, &[])
             .await
             .unwrap();
         assert!(st_err.next_batch().await.is_err());
         let mut bad_start_q = simple_select_query("SELECT $1");
         bad_start_q.params = vec![Value::Record(vec![Value::Int4(1)])];
         bad_start_q.param_types = vec![pgdorm_ir::PgType::Text];
-        assert!(pool.open_stream(&bad_start_q, 10).await.is_err());
+        assert!(pool
+            .open_stream_with_traces(&bad_start_q, 10, &[])
+            .await
+            .is_err());
         let mut st2 = pool
-            .open_stream(&simple_select_query("SELECT 'SUSPEND_STREAM'"), 1)
+            .open_stream_with_traces(&simple_select_query("SELECT 'SUSPEND_STREAM'"), 1, &[])
             .await
             .unwrap();
         let b = st2.next_batch().await.unwrap();
@@ -1169,25 +1184,30 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
 
         // Pinned Tx in transaction mode: savepoint + timeout + stream drain + DROP TABLE
         let mut tx = pool.begin(pgdorm_wire::TxOptions::default()).await.unwrap();
-        let _ = tx.query_compiled(&q).await.unwrap();
-        let sp = tx.savepoint().await.unwrap();
+        let _ = tx.query_compiled_with_traces(&q, &[]).await.unwrap();
+        let sp = tx.savepoint_with_traces(&[]).await.unwrap();
         let temp_q = CompiledQuery::from_ddl_sql(
             "CREATE TEMP TABLE stg (id int)".into(),
             Some("stg".into()),
         );
-        assert!(tx.query_compiled(&temp_q).await.is_err());
-        tx.rollback_to_savepoint(&sp).await.unwrap();
-        tx.start_stream(&q).await.unwrap();
+        assert!(tx.query_compiled_with_traces(&temp_q, &[]).await.is_err());
+        tx.rollback_to_savepoint_with_traces(&sp, &[])
+            .await
+            .unwrap();
+        tx.start_stream_with_traces(&q, &[]).await.unwrap();
         let _ = tx.next_stream_batch(10).await.unwrap();
-        tx.start_stream(&simple_select_query("SELECT 'SUSPEND_STREAM'"))
+        tx.start_stream_with_traces(&simple_select_query("SELECT 'SUSPEND_STREAM'"), &[])
             .await
             .unwrap();
         tx.drain_active_stream().await.unwrap();
         let _ = tx
-            .query_compiled(&CompiledQuery::from_ddl_sql("DROP TABLE stg".into(), None))
+            .query_compiled_with_traces(
+                &CompiledQuery::from_ddl_sql("DROP TABLE stg".into(), None),
+                &[],
+            )
             .await
             .unwrap();
-        tx.commit().await.unwrap();
+        tx.commit_with_traces(&[]).await.unwrap();
         pool.close();
         drop(pool);
 
@@ -1198,31 +1218,45 @@ fn pool_simple_exec_modes_explain_streams_and_tx_timeout_and_savepoint_temp_roll
         )
         .unwrap();
         let direct_pool = PgPool::connect(direct_cfg, 1).await.unwrap();
-        let _ = direct_pool.query_compiled(&q).await.unwrap();
+        let _ = direct_pool
+            .query_compiled_with_traces(&q, &[])
+            .await
+            .unwrap();
         let mut dtx = direct_pool
             .begin(pgdorm_wire::TxOptions::default())
             .await
             .unwrap();
-        let sp2 = dtx.savepoint().await.unwrap();
-        let _ = dtx.query_compiled(&temp_q).await.unwrap();
-        dtx.rollback_to_savepoint(&sp2).await.unwrap();
-        let sp3 = dtx.savepoint().await.unwrap();
-        let _ = dtx.query_compiled(&temp_q).await.unwrap();
-        dtx.release_savepoint(&sp3).await.unwrap();
-        dtx.commit().await.unwrap();
+        let sp2 = dtx.savepoint_with_traces(&[]).await.unwrap();
+        let _ = dtx.query_compiled_with_traces(&temp_q, &[]).await.unwrap();
+        dtx.rollback_to_savepoint_with_traces(&sp2, &[])
+            .await
+            .unwrap();
+        let sp3 = dtx.savepoint_with_traces(&[]).await.unwrap();
+        let _ = dtx.query_compiled_with_traces(&temp_q, &[]).await.unwrap();
+        dtx.release_savepoint_with_traces(&sp3, &[]).await.unwrap();
+        dtx.commit_with_traces(&[]).await.unwrap();
         direct_pool.execute_simple("DROP TABLE stg").await.unwrap();
         // Fill prepared-statement LRU cache (256) and trigger both in-batch & post-close evictions
         let q_first = simple_select_query("SELECT 10000");
-        let _ = direct_pool.query_compiled(&q_first).await.unwrap();
+        let _ = direct_pool
+            .query_compiled_with_traces(&q_first, &[])
+            .await
+            .unwrap();
         let fill: Vec<CompiledQuery> = (10001..10260)
             .map(|i| simple_select_query(&format!("SELECT {i}")))
             .collect();
-        let _ = direct_pool.query_pipeline(&fill).await.unwrap();
+        let _ = direct_pool
+            .query_pipeline_with_traces(&fill, &[])
+            .await
+            .unwrap();
         let mut in_batch_evict = vec![simple_select_query("SELECT 10005")];
         for i in 10260..10265 {
             in_batch_evict.push(simple_select_query(&format!("SELECT {i}")));
         }
-        let _ = direct_pool.query_pipeline(&in_batch_evict).await.unwrap();
+        let _ = direct_pool
+            .query_pipeline_with_traces(&in_batch_evict, &[])
+            .await
+            .unwrap();
         direct_pool.close();
         drop(direct_pool);
         srv.abort();
@@ -1467,7 +1501,10 @@ fn probed_pool_pipeline_is_1rtt_and_invisible_to_trace_and_counters() {
                 has_row_lock: false,
             }),
         };
-        let out1 = pool.query_pipeline_with_probes(&[ro_item]).await.unwrap();
+        let out1 = pool
+            .query_pipeline_with_probes_and_traces(&[ro_item], &[])
+            .await
+            .unwrap();
         assert_eq!(out1.len(), 1);
         assert_eq!(
             out1[0].1,
@@ -1491,7 +1528,10 @@ fn probed_pool_pipeline_is_1rtt_and_invisible_to_trace_and_counters() {
                 has_row_lock: false,
             }),
         };
-        let out2 = pool.query_pipeline_with_probes(&[dml_item]).await.unwrap();
+        let out2 = pool
+            .query_pipeline_with_probes_and_traces(&[dml_item], &[])
+            .await
+            .unwrap();
         assert_eq!(out2[0].0.rows_affected, 3);
         assert_eq!(
             out2[0].1,
@@ -1659,7 +1699,10 @@ fn probe_error_suffix_recovery_for_before_main_and_read_only_and_user_error() {
                 }),
             },
         ];
-        let res1 = tx.query_pipeline_with_probes(&items1, true).await.unwrap();
+        let res1 = tx
+            .query_pipeline_with_probes_and_traces(&items1, true, &[])
+            .await
+            .unwrap();
         assert_eq!(res1.len(), 3);
         assert_eq!(
             res1[0].1,
@@ -1694,7 +1737,10 @@ fn probe_error_suffix_recovery_for_before_main_and_read_only_and_user_error() {
                 probe: None,
             },
         ];
-        let res2 = pool.query_pipeline_with_probes(&items2).await.unwrap();
+        let res2 = pool
+            .query_pipeline_with_probes_and_traces(&items2, &[])
+            .await
+            .unwrap();
         assert_eq!(
             res2[0].0.rows[0].decode_col(0).unwrap(),
             Value::Text("q0".into())
@@ -1716,7 +1762,10 @@ fn probe_error_suffix_recovery_for_before_main_and_read_only_and_user_error() {
                 probe: None,
             },
         ];
-        let pe = pool.query_pipeline_with_probes(&items3).await.unwrap_err();
+        let pe = pool
+            .query_pipeline_with_probes_and_traces(&items3, &[])
+            .await
+            .unwrap_err();
         assert!(
             matches!(pe.error, WireError::Postgres(ref pg) if pg.sqlstate == "23505" && pg.stmt_index == Some(1))
         );
@@ -1812,7 +1861,10 @@ fn probed_pool_and_tx_streams_run_silent_probe_and_stream_rows() {
             has_row_lock: false,
         };
         let q = simple_select_query("SELECT 'streamed'");
-        let (mut stream, outcome) = pool.open_stream_with_probe(&q, &probe, 10).await.unwrap();
+        let (mut stream, outcome) = pool
+            .open_stream_with_probe_and_traces(&q, &probe, 10, &[])
+            .await
+            .unwrap();
         assert_eq!(
             outcome,
             WireProbeOutcome::Hits {
@@ -1828,14 +1880,17 @@ fn probed_pool_and_tx_streams_run_silent_probe_and_stream_rows() {
         assert!(stream.next_batch().await.unwrap().is_none());
 
         let mut tx = pool.begin(TxOptions::default()).await.unwrap();
-        let tx_out = tx.start_stream_with_probe(&q, &probe).await.unwrap();
+        let tx_out = tx
+            .start_stream_with_probe_and_traces(&q, &probe, &[])
+            .await
+            .unwrap();
         assert!(matches!(tx_out, WireProbeOutcome::Error(ref m) if m.contains("probe div0")));
         let b2 = tx.next_stream_batch(10).await.unwrap().unwrap();
         assert_eq!(
             b2.rows[0].decode_col(0).unwrap(),
             Value::Text("tx_streamed".into())
         );
-        tx.commit().await.unwrap();
+        tx.commit_with_traces(&[]).await.unwrap();
         srv.await.unwrap();
     });
 }
@@ -1932,7 +1987,10 @@ fn probed_timeout_search_path_temp_skip_and_empty_probe_decode() {
                 has_row_lock: false,
             }),
         };
-        let out1 = pool.query_pipeline_with_probes(&[item1]).await.unwrap();
+        let out1 = pool
+            .query_pipeline_with_probes_and_traces(&[item1], &[])
+            .await
+            .unwrap();
         assert!(matches!(out1[0].1, WireProbeOutcome::Error(ref m) if m.contains("0 rows")));
 
         // Verify PoolMode::Transaction rejects temp_init_key in PgTx::query_pipeline_with_probes
@@ -1942,12 +2000,13 @@ fn probed_timeout_search_path_temp_skip_and_empty_probe_decode() {
             Some("temp_t".into()),
         );
         let pe = tx_bad
-            .query_pipeline_with_probes(
+            .query_pipeline_with_probes_and_traces(
                 &[ProbedQuery {
                     query: temp_q.clone(),
                     probe: None,
                 }],
                 false,
+                &[],
             )
             .await
             .unwrap_err();
@@ -1958,12 +2017,13 @@ fn probed_timeout_search_path_temp_skip_and_empty_probe_decode() {
         temp_q.temp_init_key = None;
         let mut tx_ok = pool.begin(TxOptions::default()).await.unwrap();
         let res_tx = tx_ok
-            .query_pipeline_with_probes(
+            .query_pipeline_with_probes_and_traces(
                 &[ProbedQuery {
                     query: temp_q,
                     probe: None,
                 }],
                 true,
+                &[],
             )
             .await
             .unwrap();
@@ -1978,7 +2038,7 @@ fn probed_timeout_search_path_temp_skip_and_empty_probe_decode() {
             has_row_lock: true,
         };
         let (mut st, out_s) = pool
-            .open_stream_with_probe(&ql, &lock_probe, 10)
+            .open_stream_with_probe_and_traces(&ql, &lock_probe, 10, &[])
             .await
             .unwrap();
         assert_eq!(
@@ -2152,7 +2212,10 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
                 probe: None,
             },
         ];
-        let res1 = pool.query_pipeline_with_probes(&mixed).await.unwrap();
+        let res1 = pool
+            .query_pipeline_with_probes_and_traces(&mixed, &[])
+            .await
+            .unwrap();
         assert_eq!(res1.len(), 2);
 
         // Deferred COMMIT failure in PgTx: stmt_index == None and completed_probes preserved
@@ -2173,7 +2236,7 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
             },
         ];
         let pe = tx
-            .query_pipeline_with_probes(&deferred_items, true)
+            .query_pipeline_with_probes_and_traces(&deferred_items, true, &[])
             .await
             .unwrap_err();
         assert!(
@@ -2194,10 +2257,13 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
 
         // WrapperControl failure -> stmt_index == None
         let pe_wrap = pool
-            .query_pipeline_with_probes(&[ProbedQuery {
-                query: simple_select_query("SELECT 'x'"),
-                probe: Some(ro_probe.clone()),
-            }])
+            .query_pipeline_with_probes_and_traces(
+                &[ProbedQuery {
+                    query: simple_select_query("SELECT 'x'"),
+                    probe: Some(ro_probe.clone()),
+                }],
+                &[],
+            )
             .await
             .unwrap_err();
         assert!(matches!(pe_wrap.error, WireError::Postgres(ref pg) if pg.stmt_index.is_none()));
@@ -2208,10 +2274,13 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
         let mut q_to = simple_select_query("SELECT 'to_ok'");
         q_to.statement_timeout_ms = Some(500);
         let out_to = pool
-            .query_pipeline_with_probes(&[ProbedQuery {
-                query: q_to,
-                probe: Some(ro_probe),
-            }])
+            .query_pipeline_with_probes_and_traces(
+                &[ProbedQuery {
+                    query: q_to,
+                    probe: Some(ro_probe),
+                }],
+                &[],
+            )
             .await
             .unwrap();
         assert!(matches!(out_to[0].1, WireProbeOutcome::Error(_)));
@@ -2227,12 +2296,13 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
         );
         let mut tx_init = pool.begin(TxOptions::default()).await.unwrap();
         tx_init
-            .query_pipeline_with_probes(
+            .query_pipeline_with_probes_and_traces(
                 &[ProbedQuery {
                     query: temp_q.clone(),
                     probe: None,
                 }],
                 true,
+                &[],
             )
             .await
             .unwrap();
@@ -2263,7 +2333,7 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
             },
         ];
         let pe_part = tx_part
-            .query_pipeline_with_probes(&part_items, false)
+            .query_pipeline_with_probes_and_traces(&part_items, false, &[])
             .await
             .unwrap_err();
         assert!(
@@ -2278,7 +2348,7 @@ fn probed_mixed_begin_deferred_commit_partial_probes_and_observability() {
                 attempted_rows: None,
             }
         );
-        tx_part.rollback().await.unwrap();
+        tx_part.rollback_with_traces(&[]).await.unwrap();
         srv.await.unwrap();
     });
 }
@@ -2380,7 +2450,7 @@ fn probed_transaction_pool_mode_observability_and_0a000_unnamed_recovery() {
 
         // First call: 4 visible statements (BEGIN, set_config, SELECT, COMMIT)
         let out1 = pool
-            .query_pipeline_with_probes(std::slice::from_ref(&item))
+            .query_pipeline_with_probes_and_traces(std::slice::from_ref(&item), &[])
             .await
             .unwrap();
         assert_eq!(
@@ -2393,7 +2463,10 @@ fn probed_transaction_pool_mode_observability_and_0a000_unnamed_recovery() {
         assert_eq!(pool.stats().queries_executed, 4);
 
         // Second call: hits 0A000, pins unnamed, retries, and succeeds!
-        let out2 = pool.query_pipeline_with_probes(&[item]).await.unwrap();
+        let out2 = pool
+            .query_pipeline_with_probes_and_traces(&[item], &[])
+            .await
+            .unwrap();
         assert_eq!(
             out2[0].0.rows[0].decode_col(0).unwrap(),
             Value::Text("v2".into())
@@ -2533,12 +2606,13 @@ fn probed_aborted_tx_savepoint_remap_recovery_salvage_and_before_timeout_isolati
         // 1) Aborted-tx 25P02: BeforeMain DML & tx.start_stream_with_probe never leak _pgdorm_cov!
         let mut tx = pool.begin(TxOptions::default()).await.unwrap();
         let _ = tx
-            .query_pipeline_with_probes(
+            .query_pipeline_with_probes_and_traces(
                 &[ProbedQuery {
                     query: simple_select_query("SELECT 1 / 0"),
                     probe: None,
                 }],
                 false,
+                &[],
             )
             .await
             .unwrap_err();
@@ -2552,12 +2626,13 @@ fn probed_aborted_tx_savepoint_remap_recovery_salvage_and_before_timeout_isolati
             has_row_lock: false,
         };
         let pe_abort = tx
-            .query_pipeline_with_probes(
+            .query_pipeline_with_probes_and_traces(
                 &[ProbedQuery {
                     query: upd_q,
                     probe: Some(before_probe.clone()),
                 }],
                 false,
+                &[],
             )
             .await
             .unwrap_err();
@@ -2574,7 +2649,7 @@ fn probed_aborted_tx_savepoint_remap_recovery_salvage_and_before_timeout_isolati
         let mut stream_q = simple_select_query("SELECT 'stream_after_abort'");
         stream_q.op_tag = Some("safety.aborted_stream".into());
         let stream_outcome = tx
-            .start_stream_with_probe(
+            .start_stream_with_probe_and_traces(
                 &stream_q,
                 &ProbeSpec {
                     probe_query: compile_raw("SELECT ARRAY[true]".into(), vec![], vec![], false),
@@ -2582,6 +2657,7 @@ fn probed_aborted_tx_savepoint_remap_recovery_salvage_and_before_timeout_isolati
                     needs_attempted_count: false,
                     has_row_lock: false,
                 },
+                &[],
             )
             .await
             .unwrap();
@@ -2595,16 +2671,19 @@ fn probed_aborted_tx_savepoint_remap_recovery_salvage_and_before_timeout_isolati
             }
             other => panic!("expected Postgres 25P02 on stream, got {other:?}"),
         }
-        tx.rollback().await.unwrap();
+        tx.rollback_with_traces(&[]).await.unwrap();
 
         // 2) BeforeMain DML with statement_timeout_ms brackets ONLY UserExec!
         let mut upd_to = compile_raw("UPDATE room SET capacity = 2".into(), vec![], vec![], false);
         upd_to.statement_timeout_ms = Some(25);
         let out2 = pool
-            .query_pipeline_with_probes(&[ProbedQuery {
-                query: upd_to,
-                probe: Some(before_probe.clone()),
-            }])
+            .query_pipeline_with_probes_and_traces(
+                &[ProbedQuery {
+                    query: upd_to,
+                    probe: Some(before_probe.clone()),
+                }],
+                &[],
+            )
             .await
             .unwrap();
         assert_eq!(out2[0].0.rows_affected, 1);
@@ -2620,10 +2699,13 @@ fn probed_aborted_tx_savepoint_remap_recovery_salvage_and_before_timeout_isolati
         let mut upd_rel = compile_raw("UPDATE room SET capacity = 3".into(), vec![], vec![], false);
         upd_rel.op_tag = Some("safety.rel_cancel".into());
         let pe_rel = pool
-            .query_pipeline_with_probes(&[ProbedQuery {
-                query: upd_rel,
-                probe: Some(before_probe),
-            }])
+            .query_pipeline_with_probes_and_traces(
+                &[ProbedQuery {
+                    query: upd_rel,
+                    probe: Some(before_probe),
+                }],
+                &[],
+            )
             .await
             .unwrap_err();
         match pe_rel.error {
@@ -2645,16 +2727,19 @@ fn probed_aborted_tx_savepoint_remap_recovery_salvage_and_before_timeout_isolati
             has_row_lock: false,
         };
         let pe_rec = pool
-            .query_pipeline_with_probes(&[
-                ProbedQuery {
-                    query: simple_select_query("SELECT 'ok0'"),
-                    probe: Some(ro_probe.clone()),
-                },
-                ProbedQuery {
-                    query: simple_select_query("SELECT 'ok1'"),
-                    probe: Some(ro_probe),
-                },
-            ])
+            .query_pipeline_with_probes_and_traces(
+                &[
+                    ProbedQuery {
+                        query: simple_select_query("SELECT 'ok0'"),
+                        probe: Some(ro_probe.clone()),
+                    },
+                    ProbedQuery {
+                        query: simple_select_query("SELECT 'ok1'"),
+                        probe: Some(ro_probe),
+                    },
+                ],
+                &[],
+            )
             .await
             .unwrap_err();
         assert_eq!(pe_rec.completed_probes.len(), 2);
@@ -2858,17 +2943,17 @@ fn pool_and_tx_fail_closed_guardrails() {
             .is_err_and(|e| e.to_string().contains("deferrable=true")));
 
         let mut tx = pool.begin(TxOptions::default()).await.unwrap();
-        tx.query_pipeline(&[], true).await.unwrap();
+        tx.query_pipeline_with_traces(&[], true, &[]).await.unwrap();
         assert!(tx
-            .query_pipeline(&[], false)
+            .query_pipeline_with_traces(&[], false, &[])
             .await
             .is_err_and(|e| e.to_string().contains("already finished")));
         assert!(tx
-            .query_pipeline_with_probes(&[], false)
+            .query_pipeline_with_probes_and_traces(&[], false, &[])
             .await
             .is_err_and(|e| e.error.to_string().contains("already finished")));
         assert!(tx
-            .savepoint()
+            .savepoint_with_traces(&[])
             .await
             .is_err_and(|e| e.to_string().contains("already finished")));
 
@@ -3272,7 +3357,7 @@ fn cloud_resilience_terminate_shrink_57p03_backoff_closed_pool_and_cold_result_f
         .unwrap();
         let big_sql = format!("SELECT 'BIG_PAYLOAD' -- {}", "a".repeat(300 * 1024));
         let big_res = direct_pool
-            .query_compiled(&simple_select_query(&big_sql))
+            .query_compiled_with_traces(&simple_select_query(&big_sql), &[])
             .await
             .unwrap();
         assert_eq!(big_res.rows.len(), 1);
@@ -3282,7 +3367,7 @@ fn cloud_resilience_terminate_shrink_57p03_backoff_closed_pool_and_cold_result_f
         pool.close();
         direct_pool.close();
         let closed_err = pool
-            .query_compiled(&simple_select_query("SELECT 1"))
+            .query_compiled_with_traces(&simple_select_query("SELECT 1"), &[])
             .await
             .unwrap_err();
         assert!(
@@ -3654,16 +3739,16 @@ fn caller_relative_stmt_index_remaps_across_tx_and_pool_wrappers() {
             .await
             .unwrap();
         let e1 = tx1
-            .query_pipeline(&[q0.clone(), q1.clone()], false)
+            .query_pipeline_with_traces(&[q0.clone(), q1.clone()], false, &[])
             .await
             .unwrap_err();
         assert!(matches!(e1, WireError::Postgres(ref pg) if pg.stmt_index == Some(1)));
-        tx1.rollback().await.unwrap();
+        tx1.rollback_with_traces(&[]).await.unwrap();
 
         // 2. PgTx deferred COMMIT failure -> None
         let mut tx2 = pool.begin(TxOptions::default()).await.unwrap();
         let e2 = tx2
-            .query_pipeline(&[q1.clone(), q1.clone()], true)
+            .query_pipeline_with_traces(&[q1.clone(), q1.clone()], true, &[])
             .await
             .unwrap_err();
         assert!(matches!(e2, WireError::Postgres(ref pg) if pg.stmt_index.is_none()));
@@ -3675,26 +3760,26 @@ fn caller_relative_stmt_index_remaps_across_tx_and_pool_wrappers() {
             Some("temp_k2".into()),
         );
         let mut tx3 = pool.begin(TxOptions::default()).await.unwrap();
-        tx3.query_pipeline(std::slice::from_ref(&temp_q), true)
+        tx3.query_pipeline_with_traces(std::slice::from_ref(&temp_q), true, &[])
             .await
             .unwrap();
 
         // 4. Already-started tx with skipped temp_k leaves combined.len()==1 -> stmt_index=Some(1)
         let mut tx4 = pool.begin(TxOptions::default()).await.unwrap();
-        tx4.query_compiled(&simple_select_query("SELECT 1"))
+        tx4.query_compiled_with_traces(&simple_select_query("SELECT 1"), &[])
             .await
             .unwrap();
         let e4 = tx4
-            .query_pipeline(&[temp_q.clone(), q1.clone()], false)
+            .query_pipeline_with_traces(&[temp_q.clone(), q1.clone()], false, &[])
             .await
             .unwrap_err();
         assert!(matches!(e4, WireError::Postgres(ref pg) if pg.stmt_index == Some(1)));
-        tx4.rollback().await.unwrap();
+        tx4.rollback_with_traces(&[]).await.unwrap();
 
         // 5. Probed tx with skipped temp_k leaves active_items.len()==1 -> stmt_index=Some(1)
         let mut tx5 = pool.begin(TxOptions::default()).await.unwrap();
         let pe5 = tx5
-            .query_pipeline_with_probes(
+            .query_pipeline_with_probes_and_traces(
                 &[
                     ProbedQuery {
                         query: temp_q,
@@ -3706,21 +3791,25 @@ fn caller_relative_stmt_index_remaps_across_tx_and_pool_wrappers() {
                     },
                 ],
                 false,
+                &[],
             )
             .await
             .unwrap_err();
         assert!(matches!(pe5.error, WireError::Postgres(ref pg) if pg.stmt_index == Some(1)));
-        tx5.rollback().await.unwrap();
+        tx5.rollback_with_traces(&[]).await.unwrap();
 
         // 6. Pool exec_batch_on_guard user query failure -> Some(1)
         let e6 = pool
-            .query_pipeline(&[q0.clone(), q1.clone()])
+            .query_pipeline_with_traces(&[q0.clone(), q1.clone()], &[])
             .await
             .unwrap_err();
         assert!(matches!(e6, WireError::Postgres(ref pg) if pg.stmt_index == Some(1)));
 
         // 7. Pool exec_batch_on_guard timeout wrapper control failure -> None
-        let e7 = pool.query_pipeline(&[q0, q1]).await.unwrap_err();
+        let e7 = pool
+            .query_pipeline_with_traces(&[q0, q1], &[])
+            .await
+            .unwrap_err();
         assert!(matches!(e7, WireError::Postgres(ref pg) if pg.stmt_index.is_none()));
 
         srv.await.unwrap();
@@ -4277,15 +4366,18 @@ fn before_main_probe_is_salvaged_with_none_rows_affected_when_user_exec_fails() 
             has_row_lock: false,
         };
         let pe = pool
-            .query_pipeline_with_probes(&[ProbedQuery {
-                query: compile_raw(
-                    "UPDATE room SET capacity = -1".into(),
-                    vec![],
-                    vec![],
-                    false,
-                ),
-                probe: Some(before_probe),
-            }])
+            .query_pipeline_with_probes_and_traces(
+                &[ProbedQuery {
+                    query: compile_raw(
+                        "UPDATE room SET capacity = -1".into(),
+                        vec![],
+                        vec![],
+                        false,
+                    ),
+                    probe: Some(before_probe),
+                }],
+                &[],
+            )
             .await
             .unwrap_err();
         assert!(matches!(pe.error, WireError::Postgres(ref pg) if pg.sqlstate == "23514"));
@@ -4345,7 +4437,7 @@ fn query_compiled_silent_has_zero_counter_and_trace_impact_on_pool_and_tx() {
         let st2 = pool.stats();
         assert_eq!(st2.queries_executed, 0);
         assert_eq!(st2.rtts_total, 0);
-        tx.rollback().await.unwrap();
+        tx.rollback_with_traces(&[]).await.unwrap();
         let err = tx.query_compiled_silent(&q).await.unwrap_err();
         assert!(matches!(err, WireError::Protocol(_)));
         srv.await.unwrap();
@@ -4443,7 +4535,10 @@ fn pooler_batch_text_fallback_never_reexecutes_committed_dml() {
 
         let ins = compile_raw("INSERT INTO t VALUES (1)".into(), vec![], vec![], false);
         let sel = simple_select_query("SELECT x FROM t");
-        let res = pool.query_pipeline(&[ins, sel]).await.unwrap();
+        let res = pool
+            .query_pipeline_with_traces(&[ins, sel], &[])
+            .await
+            .unwrap();
         assert_eq!(res.len(), 2);
         assert_eq!(res[0].rows_affected, 1);
         assert_eq!(
@@ -4532,7 +4627,10 @@ fn probed_pooler_text_fallback_preserves_search_path() {
                 has_row_lock: false,
             }),
         };
-        let out = pool.query_pipeline_with_probes(&[item]).await.unwrap();
+        let out = pool
+            .query_pipeline_with_probes_and_traces(&[item], &[])
+            .await
+            .unwrap();
         assert_eq!(
             out[0].0.rows[0].decode_col(0).unwrap(),
             Value::Text("probed-text".into())
@@ -4617,11 +4715,11 @@ fn pooler_batch_stale_plan_retry_emits_hooks_once_and_queues_closes() {
         q.shape_hash = 0xDEAD_BEEF_0001;
         q.is_safe_to_cache_prepared = true;
 
-        let r1 = pool.query_compiled(&q).await.unwrap();
+        let r1 = pool.query_compiled_with_traces(&q, &[]).await.unwrap();
         assert_eq!(r1.rows[0].decode_col(0).unwrap(), Value::Text("v1".into()));
         tr.clear();
 
-        let r2 = pool.query_compiled(&q).await.unwrap();
+        let r2 = pool.query_compiled_with_traces(&q, &[]).await.unwrap();
         assert_eq!(r2.rows[0].decode_col(0).unwrap(), Value::Text("v2".into()));
         let events = tr.snapshot();
         assert_eq!(events.len(), 1);
@@ -4706,7 +4804,7 @@ fn coalesces_multiple_local_settings_and_fuses_tx_stream_and_explain_into_one_rt
             .await
             .unwrap();
         let out = tx1
-            .query_pipeline(&[simple_select_query("SELECT 1")], true)
+            .query_pipeline_with_traces(&[simple_select_query("SELECT 1")], true, &[])
             .await
             .unwrap();
         assert_eq!(
@@ -4725,7 +4823,7 @@ fn coalesces_multiple_local_settings_and_fuses_tx_stream_and_explain_into_one_rt
             })
             .await
             .unwrap();
-        tx2.start_stream(&simple_select_query("SELECT 'stream_fused'"))
+        tx2.start_stream_with_traces(&simple_select_query("SELECT 'stream_fused'"), &[])
             .await
             .unwrap();
         let batch = tx2.next_stream_batch(10).await.unwrap().unwrap();
@@ -4733,13 +4831,148 @@ fn coalesces_multiple_local_settings_and_fuses_tx_stream_and_explain_into_one_rt
             batch.rows[0].decode_col(0).unwrap(),
             Value::Text("streamed".into())
         );
-        tx2.rollback().await.unwrap();
+        tx2.rollback_with_traces(&[]).await.unwrap();
 
         let plan = pool
             .explain_compiled(&simple_select_query("SELECT 1"), true, false, false, false)
             .await
             .unwrap();
         assert!(plan.contains("Plan"));
+        srv.await.unwrap();
+    });
+}
+
+#[test]
+fn covers_explain_in_tx_errors_and_stale_plan_retry_failure() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "19.0").await;
+
+            // 1. Unstarted tx explain generic_plan=true -> preamble pipeline then simple EXPLAIN
+            let _p1 = read_wave_sqls(&mut s).await;
+            let mut rp1 = Vec::new();
+            push_cmd_ok(&mut rp1, "BEGIN");
+            rp1.extend_from_slice(&ready_frame(b'T'));
+            s.write_all(&rp1).await.unwrap();
+
+            let _ex1 = read_wave_msgs(&mut s).await;
+            let mut rex1 = Vec::new();
+            rex1.extend_from_slice(&data_row_single_text("Generic Plan"));
+            push_cmd_ok(&mut rex1, "ROLLBACK");
+            rex1.extend_from_slice(&ready_frame(b'T'));
+            s.write_all(&rex1).await.unwrap();
+
+            // 2. Active tx explain generic_plan=false fails -> ROLLBACK TO SAVEPOINT recovery
+            let _ex2 = read_wave_sqls(&mut s).await;
+            let mut rex2 = Vec::new();
+            push_cmd_ok(&mut rex2, "SAVEPOINT");
+            rex2.extend_from_slice(&error_frame("42601", "bad explain"));
+            rex2.extend_from_slice(&ready_frame(b'E'));
+            s.write_all(&rex2).await.unwrap();
+
+            let _rec2 = read_wave_msgs(&mut s).await;
+            let mut rrec2 = Vec::new();
+            push_cmd_ok(&mut rrec2, "ROLLBACK");
+            rrec2.extend_from_slice(&ready_frame(b'T'));
+            s.write_all(&rrec2).await.unwrap();
+
+            // Commit tx
+            let _c = read_wave_sqls(&mut s).await;
+            let mut rc = Vec::new();
+            push_cmd_ok(&mut rc, "COMMIT");
+            rc.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&rc).await.unwrap();
+
+            // 3. Stale-plan 0A000 on uncached query (!evicted) returns err directly
+            let _u1 = read_wave_msgs(&mut s).await;
+            let mut ru1 = Vec::new();
+            ru1.extend_from_slice(&error_frame_with_routine(
+                "0A000",
+                "stale",
+                "RevalidateCachedQuery",
+            ));
+            ru1.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&ru1).await.unwrap();
+
+            // 4. Warm cached query, then 0A000 triggers retry which ALSO fails
+            let _w1 = read_wave_msgs(&mut s).await;
+            let mut rw1 = Vec::new();
+            push_select_text_ok(&mut rw1, "warm");
+            rw1.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&rw1).await.unwrap();
+
+            let _w2 = read_wave_msgs(&mut s).await;
+            let mut rw2 = Vec::new();
+            rw2.extend_from_slice(&error_frame_with_routine(
+                "0A000",
+                "stale",
+                "RevalidateCachedQuery",
+            ));
+            rw2.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&rw2).await.unwrap();
+
+            let _w3 = read_wave_msgs(&mut s).await;
+            let mut rw3 = Vec::new();
+            put_msg(&mut rw3, b'3', &[]);
+            rw3.extend_from_slice(&error_frame("42601", "retry failed"));
+            rw3.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&rw3).await.unwrap();
+        });
+
+        let cfg =
+            PgConfig::from_dsn(&format!("postgresql://u:p@127.0.0.1:{port}/db"), None).unwrap();
+        let pool = PgPool::connect(cfg, 1).await.unwrap();
+
+        let mut tx = pool.begin(TxOptions::default()).await.unwrap();
+        let g = tx
+            .explain_compiled_with_traces(
+                &simple_select_query("SELECT 1"),
+                pgdorm_wire::ExplainOptions {
+                    disable_seqscan: false,
+                    analyze: false,
+                    buffers: false,
+                    generic_plan: true,
+                },
+                &[],
+            )
+            .await
+            .unwrap();
+        assert_eq!(g, "Generic Plan");
+        let e = tx
+            .explain_compiled_with_traces(
+                &simple_select_query("SELECT 'bad'"),
+                pgdorm_wire::ExplainOptions {
+                    disable_seqscan: false,
+                    analyze: false,
+                    buffers: false,
+                    generic_plan: false,
+                },
+                &[],
+            )
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("bad explain"));
+        tx.commit_with_traces(&[]).await.unwrap();
+
+        let uncached = simple_select_query("SELECT 'uncached'");
+        assert!(pool
+            .query_compiled_with_traces(&uncached, &[])
+            .await
+            .is_err());
+
+        let mut cached = simple_select_query("SELECT 'cached_retry_fail'");
+        cached.shape_hash = 0x1122_3344_5566;
+        cached.is_safe_to_cache_prepared = true;
+        let _ = pool.query_compiled_with_traces(&cached, &[]).await.unwrap();
+        let err = pool
+            .query_compiled_with_traces(&cached, &[])
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("retry failed"));
         srv.await.unwrap();
     });
 }

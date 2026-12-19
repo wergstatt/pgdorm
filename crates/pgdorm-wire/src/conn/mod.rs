@@ -13,7 +13,7 @@ use bytes::BytesMut;
 use fallible_iterator::FallibleIterator;
 use lru::LruCache;
 use pgdorm_compiler::CompiledQuery;
-use pgdorm_ir::{PgCapabilities, PgType, Value};
+use pgdorm_ir::PgCapabilities;
 use postgres_protocol::message::backend::{ErrorResponseBody, Message, RowDescriptionBody};
 use postgres_protocol::message::frontend;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -115,38 +115,22 @@ impl PgConn {
     }
 
     async fn check_is_read_only(&mut self) -> Result<bool, WireError> {
-        self.write_buf.clear();
-        frontend::query("SHOW transaction_read_only", &mut self.write_buf)?;
-        self.flush_write().await?;
         let mut is_ro = false;
-        let mut pg_err: Option<WireError> = None;
-        loop {
-            match self.read_message().await? {
-                Message::DataRow(body) => {
-                    let mut ranges = body.ranges();
-                    if let Some(Some(range)) = ranges
-                        .next()
-                        .map_err(|e| WireError::Protocol(format!("invalid DataRow: {e}")))?
-                    {
-                        let slice = &body.buffer()[range];
-                        if slice.eq_ignore_ascii_case(b"on") {
-                            is_ro = true;
-                        }
+        self.run_simple_query("SHOW transaction_read_only", |msg| {
+            if let Message::DataRow(body) = msg {
+                let mut ranges = body.ranges();
+                if let Some(Some(range)) = ranges
+                    .next()
+                    .map_err(|e| WireError::Protocol(format!("invalid DataRow: {e}")))?
+                {
+                    if body.buffer()[range].eq_ignore_ascii_case(b"on") {
+                        is_ro = true;
                     }
                 }
-                Message::ErrorResponse(err) if pg_err.is_none() => {
-                    pg_err = Some(parse_pg_error(&err));
-                }
-                Message::ReadyForQuery(rfq) => {
-                    self.mark_ready(rfq.status());
-                    break;
-                }
-                _ => {}
             }
-        }
-        if let Some(err) = pg_err {
-            return Err(err);
-        }
+            Ok(())
+        })
+        .await?;
         Ok(is_ro)
     }
 
@@ -400,15 +384,20 @@ impl PgConn {
         }
     }
 
-    /// Execute a simple SQL query with no bind parameters and return column 0 of the last row.
-    pub(crate) async fn query_simple_scalar(&mut self, sql: &str) -> Result<String, WireError> {
+    /// Execute a simple-protocol `'Q'` query, draining until `ReadyForQuery` while invoking
+    /// `on_msg` for non-error, non-RFQ backend messages and surfacing the first `ErrorResponse`.
+    pub(crate) async fn run_simple_query(
+        &mut self,
+        sql: &str,
+        mut on_msg: impl FnMut(Message) -> Result<(), WireError>,
+    ) -> Result<(), WireError> {
         self.drain_pending_reply().await?;
         self.write_buf.clear();
         frontend::query(sql, &mut self.write_buf)?;
         self.flush_write().await?;
 
         let mut pg_err: Option<WireError> = None;
-        let mut out: Option<String> = None;
+        let mut handler_err: Option<WireError> = None;
         loop {
             match self.read_message().await? {
                 Message::ReadyForQuery(rfq) => {
@@ -418,18 +407,35 @@ impl PgConn {
                 Message::ErrorResponse(err) if pg_err.is_none() => {
                     pg_err = Some(parse_pg_error(&err));
                 }
-                Message::DataRow(dr) => {
-                    if let Ok(Some(Some(range))) = dr.ranges().next() {
-                        let bytes = &dr.buffer()[range];
-                        out = Some(String::from_utf8_lossy(bytes).into_owned());
+                other if handler_err.is_none() => {
+                    if let Err(err) = on_msg(other) {
+                        handler_err = Some(err);
                     }
                 }
                 _ => {}
             }
         }
+        if let Some(err) = handler_err {
+            return Err(err);
+        }
         if let Some(err) = pg_err {
             return Err(err);
         }
+        Ok(())
+    }
+
+    /// Execute a simple SQL query with no bind parameters and return column 0 of the last row.
+    pub(crate) async fn query_simple_scalar(&mut self, sql: &str) -> Result<String, WireError> {
+        let mut out: Option<String> = None;
+        self.run_simple_query(sql, |msg| {
+            if let Message::DataRow(dr) = msg {
+                if let Ok(Some(Some(range))) = dr.ranges().next() {
+                    out = Some(String::from_utf8_lossy(&dr.buffer()[range]).into_owned());
+                }
+            }
+            Ok(())
+        })
+        .await?;
         out.ok_or_else(|| WireError::Protocol("EXPLAIN returned no rows".into()))
     }
 
@@ -442,28 +448,7 @@ impl PgConn {
                 actual: self.capabilities.server_version_num(),
             });
         }
-        self.drain_pending_reply().await?;
-        self.write_buf.clear();
-        frontend::query(sql, &mut self.write_buf)?;
-        self.flush_write().await?;
-
-        let mut pg_err: Option<WireError> = None;
-        loop {
-            match self.read_message().await? {
-                Message::ReadyForQuery(rfq) => {
-                    self.mark_ready(rfq.status());
-                    break;
-                }
-                Message::ErrorResponse(err) if pg_err.is_none() => {
-                    pg_err = Some(parse_pg_error(&err));
-                }
-                _ => {}
-            }
-        }
-        if let Some(err) = pg_err {
-            return Err(err);
-        }
-        Ok(())
+        self.run_simple_query(sql, |_| Ok(())).await
     }
 
     pub(crate) async fn flush_write(&mut self) -> Result<(), WireError> {
@@ -636,19 +621,7 @@ pub(crate) fn pooler_search_path_guc(config: &PgConfig) -> Option<String> {
 }
 
 pub(crate) fn set_local_search_path_query(guc: String) -> CompiledQuery {
-    CompiledQuery {
-        sql: "SELECT set_config($1, $2, true)".to_string(),
-        shape_hash: 0x5E7_C0AF_1600_0001,
-        param_types: vec![PgType::Text, PgType::Text],
-        params: vec![Value::Text("search_path".to_owned()), Value::Text(guc)],
-        param_slots: Vec::new(),
-        is_safe_to_cache_prepared: true,
-        requires_pg19: false,
-        temp_init_key: None,
-        op_tag: None,
-        result_formats: Vec::new(),
-        statement_timeout_ms: None,
-    }
+    crate::tx::set_local_setting_query("search_path".to_owned(), guc)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
