@@ -24,7 +24,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_prepare_tx_settings_role_validation_and_ordering() -> None:
-    tx_mod = importlib.import_module("pgdorm.runtime._tx")
+    tx_mod = importlib.import_module("pgdorm.runtime._exec._tx_settings")
     prepare = tx_mod.prepare_tx_settings
 
     assert prepare(None) is None
@@ -77,10 +77,10 @@ def _stub_pool[P](
 
 
 def test_scoped_pool_views_slots_settings_and_escalation_guardrails() -> None:
-    pool_mod = importlib.import_module("pgdorm.runtime._pool")
-    read_pool_mod = importlib.import_module("pgdorm.runtime._read_pool")
-    scoped_mod = importlib.import_module("pgdorm.runtime._scoped")
-    tx_mod = importlib.import_module("pgdorm.runtime._tx")
+    pool_mod = importlib.import_module("pgdorm.runtime._pool._pool")
+    read_pool_mod = importlib.import_module("pgdorm.runtime._pool._read_pool")
+    scoped_mod = importlib.import_module("pgdorm.runtime._exec._scoped")
+    tx_mod = importlib.import_module("pgdorm.runtime._exec._tx")
 
     sentinel_rust = object()
     raw_pool = _stub_pool(
@@ -166,7 +166,7 @@ def test_scoped_pool_views_slots_settings_and_escalation_guardrails() -> None:
 
 
 def test_rbac_bootstrap_role_extraction_and_ddl_planning() -> None:
-    boot = importlib.import_module("pgdorm.runtime._rbac_bootstrap")
+    boot = importlib.import_module("pgdorm.runtime._exec._rbac_bootstrap")
 
     reg_a = pg.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
     reg_b = pg.Registry(Workspace, AnalyticsMetric, roles=(APP_ROLE, AUDITOR_ROLE)).freeze()
@@ -294,8 +294,8 @@ def test_rbac_bootstrap_role_extraction_and_ddl_planning() -> None:
 
 
 async def test_create_all_rejects_undeclared_policy_role_before_io() -> None:
-    pool_mod = importlib.import_module("pgdorm.runtime._pool")
-    tx_mod = importlib.import_module("pgdorm.runtime._tx")
+    pool_mod = importlib.import_module("pgdorm.runtime._pool._pool")
+    tx_mod = importlib.import_module("pgdorm.runtime._exec._tx")
     raw_pool = _stub_pool(
         pool_mod.Pool,
         object(),

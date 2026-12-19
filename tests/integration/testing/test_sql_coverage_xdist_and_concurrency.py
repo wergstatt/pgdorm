@@ -31,7 +31,7 @@ class _SqlCovModProto(Protocol):
 
 
 def _current_session_recorder() -> SqlCoverageRecorder | None:
-    mod = cast(_SqlCovModProto, importlib.import_module("pgdorm.runtime._sql_cov"))
+    mod = cast(_SqlCovModProto, importlib.import_module("pgdorm.runtime._sql_cov._sql_cov"))
     return mod._STATE.session
 
 

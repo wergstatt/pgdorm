@@ -176,7 +176,7 @@ async def _noop_coro() -> None:
 def test_registry_extension_extraction_and_merging() -> None:
     from tests.test_support.dorm import Region
 
-    ext_mod = importlib.import_module("pgdorm.runtime._extensions")
+    ext_mod = importlib.import_module("pgdorm.runtime._exec._extensions")
     extract = ext_mod.extract_registry_extensions
     merge = ext_mod.merge_extension_specs
 
@@ -203,7 +203,7 @@ def test_registry_extension_extraction_and_merging() -> None:
 
 
 def test_tx_deferrable_guardrail() -> None:
-    tx_mod = importlib.import_module("pgdorm.runtime._tx")
+    tx_mod = importlib.import_module("pgdorm.runtime._exec._tx")
     tx_ctx = tx_mod._TxContext
 
     for iso, ro in (
@@ -239,7 +239,7 @@ def test_tx_deferrable_guardrail() -> None:
 def test_local_settings_normalization_for_typed_settings_and_strings() -> None:
     from tests.test_support.dorm import TaskKindType
 
-    tx_mod = importlib.import_module("pgdorm.runtime._tx")
+    tx_mod = importlib.import_module("pgdorm.runtime._exec._tx_settings")
     normalize = tx_mod._normalize_local_settings
     dorm_id = pg.setting("app.dormitory_id", int)
     role_name = pg.setting("app.role", str)
@@ -280,7 +280,7 @@ def test_local_settings_normalization_for_typed_settings_and_strings() -> None:
 
 
 def test_notify_payload_encoding_and_size_limit() -> None:
-    listen_mod = importlib.import_module("pgdorm.runtime._listen")
+    listen_mod = importlib.import_module("pgdorm.runtime._primitives._listen")
     encode = listen_mod.encode_notify_payload
 
     assert encode("plain-text") == "plain-text"
@@ -326,7 +326,7 @@ def test_notify_payload_encoding_and_size_limit() -> None:
 
 
 def test_payload_decoders_dataclass_pydantic_and_zero_pydantic_cold_start() -> None:
-    listen_mod = importlib.import_module("pgdorm.runtime._listen")
+    listen_mod = importlib.import_module("pgdorm.runtime._primitives._listen")
     encode = listen_mod.encode_notify_payload
     build_decoder = listen_mod.build_payload_decoder
 
@@ -378,7 +378,7 @@ def test_payload_decoders_dataclass_pydantic_and_zero_pydantic_cold_start() -> N
                 "import sys\n"
                 "from dataclasses import dataclass\n"
                 "import pgdorm\n"
-                "from pgdorm.runtime import _listen\n"
+                "from pgdorm.runtime._primitives import _listen\n"
                 "@dataclass(frozen=True, kw_only=True, slots=True)\n"
                 "class Ev:\n    x: int\n"
                 "dec = _listen.build_payload_decoder(Ev)\n"

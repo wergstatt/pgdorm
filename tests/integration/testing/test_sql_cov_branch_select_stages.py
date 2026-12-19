@@ -1,0 +1,323 @@
+"""Live PostgreSQL 19 branch-evaluation semantics for structural SQL AST branch coverage."""
+
+import pgdorm as pg
+from pgdorm.testing import SqlBranchKind, TestDB, sql_coverage
+from tests.integration.testing._branch_helpers import (
+    _guest,
+    _hits_by_outcome,
+    _single_query,
+)
+from tests.test_support.dorm import (
+    Guest,
+)
+
+
+async def test_select_6stage_limit_offset_distinct_on_bounds_stage6(dorm_db: TestDB) -> None:
+    await dorm_db.all(
+        pg.insert_many(
+            Guest,
+            [
+                _guest("hi@savanna.org", country="PT", peanut_points=100),
+                _guest("lo@savanna.org", country="PT", peanut_points=10),
+            ],
+        ).returning(Guest.guest_id)
+    )
+
+    tier_case = pg.case((Guest.peanut_points >= 50, pg.lit("vip")), else_=pg.lit("reg"))
+
+    with sql_coverage() as cov_lim:
+        rows = await dorm_db.all(
+            pg.select(Guest)
+            .columns(Guest.guest_id, tier_case)
+            .order_by(Guest.peanut_points.desc())
+            .limit(1)
+        )
+    assert [r[1] for r in rows] == ["vip"]
+    q_lim = _single_query(cov_lim)
+    assert q_lim.probe_errors == ()
+    assert _hits_by_outcome(q_lim, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": False}
+
+    with sql_coverage() as cov_off:
+        rows = await dorm_db.all(
+            pg.select(Guest)
+            .columns(Guest.guest_id, tier_case)
+            .order_by(Guest.peanut_points.desc())
+            .offset(1, reason="verify stage-6 offset bounding")
+        )
+    assert [r[1] for r in rows] == ["reg"]
+    q_off = _single_query(cov_off)
+    assert q_off.probe_errors == ()
+    assert _hits_by_outcome(q_off, SqlBranchKind.CASE_ARM) == {"when[0]": False, "else": True}
+
+    with sql_coverage() as cov_don:
+        rows = await dorm_db.all(
+            pg.select(Guest)
+            .distinct(Guest.country)
+            .columns(Guest.country, tier_case)
+            .order_by(Guest.country.asc(), Guest.peanut_points.desc())
+        )
+    assert rows == [("PT", "vip")]
+    q_don = _single_query(cov_don)
+    assert q_don.probe_errors == ()
+    assert _hits_by_outcome(q_don, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": False}
+
+
+async def test_select_stage3_agg_filter_and_arg_guarding(dorm_db: TestDB) -> None:
+    await dorm_db.all(
+        pg.insert_many(
+            Guest,
+            [
+                _guest("f1@savanna.org", country="PT", peanut_points=10),
+                _guest("f2@savanna.org", country="PT", peanut_points=100),
+            ],
+        ).returning(Guest.guest_id)
+    )
+
+    agg_expr = pg.count(pg.case((Guest.peanut_points >= 100, pg.lit(1)), else_=pg.lit(0))).filter(
+        Guest.peanut_points >= 50
+    )
+    with sql_coverage() as cov:
+        rows = await dorm_db.all(
+            pg.select(Guest)
+            .columns(Guest.country, agg_expr)
+            .group_by(Guest.country)
+            .having(pg.count() > 100)
+        )
+    assert rows == []
+    q = _single_query(cov)
+    assert q.probe_errors == ()
+    assert _hits_by_outcome(q, SqlBranchKind.AGG_FILTER_PREDICATE) == {
+        "true": True,
+        "false": True,
+    }
+    assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": False}
+    assert _hits_by_outcome(q, SqlBranchKind.HAVING_PREDICATE) == {"true": False, "false": True}
+
+
+async def test_select_post_agg_case_must_respect_having(dorm_db: TestDB) -> None:
+    await dorm_db.all(
+        pg.insert_many(
+            Guest,
+            [
+                _guest("pt@savanna.org", country="PT", peanut_points=100),
+                _guest("ke@savanna.org", country="KE", peanut_points=0),
+            ],
+        ).returning(Guest.guest_id)
+    )
+
+    with sql_coverage() as cov:
+        rows = await dorm_db.all(
+            pg.select(Guest)
+            .columns(
+                Guest.country,
+                pg.case((pg.sum(Guest.peanut_points) > 50, pg.lit("hi")), else_=pg.lit("lo")),
+            )
+            .group_by(Guest.country)
+            .having(pg.sum(Guest.peanut_points) > 50)
+        )
+    assert rows == [("PT", "hi")]
+    q = _single_query(cov)
+    assert q.probe_errors == ()
+    assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": False}
+
+
+async def test_select_post_agg_case_having_div_by_zero_guard(dorm_db: TestDB) -> None:
+    await dorm_db.all(
+        pg.insert_many(
+            Guest,
+            [
+                _guest("ptd@savanna.org", country="PT", peanut_points=100),
+                _guest("ked@savanna.org", country="KE", peanut_points=0),
+            ],
+        ).returning(Guest.guest_id)
+    )
+
+    with sql_coverage() as cov:
+        rows = await dorm_db.all(
+            pg.select(Guest)
+            .columns(
+                Guest.country,
+                pg.case(
+                    ((pg.lit(100) / pg.sum(Guest.peanut_points)) > 0, pg.lit("pos")),
+                    else_=pg.lit("other"),
+                ),
+            )
+            .group_by(Guest.country)
+            .having(pg.sum(Guest.peanut_points) > 0)
+        )
+    assert rows == [("PT", "pos")]
+    q = _single_query(cov)
+    assert q.probe_errors == ()
+
+
+async def test_select_coalesce_wrapping_agg_with_row_level_case(dorm_db: TestDB) -> None:
+    await dorm_db.all(
+        pg.insert_many(
+            Guest,
+            [
+                _guest("ca1@savanna.org", country="PT", peanut_points=100),
+                _guest("ca2@savanna.org", country="PT", peanut_points=10),
+            ],
+        ).returning(Guest.guest_id)
+    )
+
+    expr = pg.coalesce(
+        pg.sum(pg.case((Guest.peanut_points > 50, pg.lit(1)), else_=pg.lit(0))),
+        pg.lit(0),
+    )
+    with sql_coverage() as cov:
+        rows = await dorm_db.all(
+            pg.select(Guest).columns(Guest.country, expr).group_by(Guest.country)
+        )
+    assert rows == [("PT", 1)]
+    q = _single_query(cov)
+    assert q.probe_errors == ()
+    assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": True}
+
+
+async def test_select_having_with_agg_filter_must_not_probe_error(dorm_db: TestDB) -> None:
+    await dorm_db.all(
+        pg.insert_many(
+            Guest,
+            [
+                _guest("hf1@savanna.org", country="PT", peanut_points=100),
+                _guest("hf2@savanna.org", country="PT", peanut_points=10),
+            ],
+        ).returning(Guest.guest_id)
+    )
+
+    with sql_coverage() as cov:
+        rows = await dorm_db.all(
+            pg.select(Guest)
+            .columns(Guest.country, pg.count())
+            .group_by(Guest.country)
+            .having(pg.count().filter(Guest.peanut_points > 50) > 0)
+        )
+    assert rows == [("PT", 2)]
+    q = _single_query(cov)
+    assert q.probe_errors == ()
+    assert _hits_by_outcome(q, SqlBranchKind.AGG_FILTER_PREDICATE) == {
+        "true": True,
+        "false": True,
+    }
+
+
+async def test_select_window_case_must_respect_limit(dorm_db: TestDB) -> None:
+    await dorm_db.all(
+        pg.insert_many(
+            Guest,
+            [
+                _guest("w1@savanna.org", peanut_points=10),
+                _guest("w2@savanna.org", peanut_points=20),
+            ],
+        ).returning(Guest.guest_id)
+    )
+
+    win_case = pg.case(
+        (pg.row_number().over(order_by=[Guest.guest_id.asc()]) == 1, pg.lit("first")),
+        else_=pg.lit("other"),
+    )
+    with sql_coverage() as cov:
+        rows = await dorm_db.all(
+            pg.select(Guest)
+            .columns(Guest.guest_id, win_case)
+            .order_by(Guest.guest_id.asc())
+            .limit(1)
+        )
+    assert [r[1] for r in rows] == ["first"]
+    q = _single_query(cov)
+    assert q.probe_errors == ()
+    assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": False}
+
+
+async def test_select_distinct_with_order_by_must_not_probe_error(dorm_db: TestDB) -> None:
+    await dorm_db.all(
+        pg.insert_many(
+            Guest,
+            [
+                _guest("d1@savanna.org", country="KE", peanut_points=100),
+                _guest("d2@savanna.org", country="PT", peanut_points=10),
+            ],
+        ).returning(Guest.guest_id)
+    )
+
+    with sql_coverage() as cov:
+        rows = await dorm_db.all(
+            pg.select(Guest)
+            .distinct()
+            .columns(
+                Guest.country,
+                pg.case((Guest.peanut_points > 50, pg.lit("vip")), else_=pg.lit("reg")),
+            )
+            .order_by(Guest.country.asc())
+        )
+    assert rows == [("KE", "vip"), ("PT", "reg")]
+    q = _single_query(cov)
+    assert q.probe_errors == ()
+    assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": True}
+
+
+async def test_select_window_cte_and_case_branch_probe(dorm_db: TestDB) -> None:
+    await dorm_db.all(
+        pg.insert_many(
+            Guest,
+            [
+                _guest("q1@savanna.org", peanut_points=100),
+                _guest("q2@savanna.org", peanut_points=10),
+            ],
+        ).returning(Guest.guest_id)
+    )
+
+    tier_expr = pg.case((Guest.peanut_points > 50, pg.lit("vip")), else_=pg.lit("reg")).alias(
+        "tier"
+    )
+    rn_expr = pg.row_number().over(order_by=[Guest.peanut_points.desc()]).alias("rn")
+    ranked = pg.cte(
+        "ranked",
+        pg.select(Guest).columns(
+            Guest.guest_id,
+            Guest.peanut_points,
+            tier_expr,
+            rn_expr,
+        ),
+    )
+    with sql_coverage() as cov:
+        rows = await dorm_db.all(
+            pg.with_(
+                ranked,
+                query=pg.select(ranked)
+                .columns(ranked[Guest.guest_id], ranked[tier_expr])
+                .where((ranked[rn_expr] == 1) & (ranked[Guest.peanut_points] >= 0)),
+            )
+        )
+    assert [r[1] for r in rows] == ["vip"]
+    q = _single_query(cov)
+    assert q.probe_errors == ()
+    assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": True}
+
+
+async def test_select_order_by_case_under_limit_must_capture_all_sorted_rows(
+    dorm_db: TestDB,
+) -> None:
+    await dorm_db.all(
+        pg.insert_many(
+            Guest,
+            [
+                _guest("ob1@savanna.org", peanut_points=100),
+                _guest("ob2@savanna.org", peanut_points=10),
+            ],
+        ).returning(Guest.guest_id)
+    )
+
+    sort_case = pg.case((Guest.peanut_points >= 50, pg.lit(1)), else_=pg.lit(2))
+    with sql_coverage() as cov:
+        rows = await dorm_db.all(
+            pg.select(Guest)
+            .columns(Guest.email)
+            .order_by(sort_case.asc(), Guest.guest_id.asc())
+            .limit(1)
+        )
+    assert rows == [("ob1@savanna.org",)]
+    q = _single_query(cov)
+    assert q.probe_errors == ()
+    assert _hits_by_outcome(q, SqlBranchKind.CASE_ARM) == {"when[0]": True, "else": True}

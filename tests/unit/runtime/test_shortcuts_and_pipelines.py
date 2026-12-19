@@ -33,7 +33,7 @@ class _GuestSummary:
 
 
 def test_prepare_get_query_validation_and_template_caching() -> None:
-    sc = importlib.import_module("pgdorm.runtime._shortcuts")
+    sc = importlib.import_module("pgdorm.runtime._primitives._shortcuts")
 
     # Single-column PK (cached across calls)
     tbl1, _, q1 = sc.prepare_get_query(Guest, 1, search_path=None)
@@ -77,7 +77,7 @@ def test_prepare_get_query_validation_and_template_caching() -> None:
 
 
 def test_prepare_exists_query_validation_and_template_caching() -> None:
-    sc = importlib.import_module("pgdorm.runtime._shortcuts")
+    sc = importlib.import_module("pgdorm.runtime._primitives._shortcuts")
 
     # Select form
     _, q_sel = sc.prepare_exists_query(
@@ -117,7 +117,7 @@ def test_prepare_exists_query_validation_and_template_caching() -> None:
 
 
 def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
-    sc = importlib.import_module("pgdorm.runtime._shortcuts")
+    sc = importlib.import_module("pgdorm.runtime._primitives._shortcuts")
 
     # F1-full insert(row, into=, tag=)
     g_create = pg.Create(Guest, email="a@b.org", first_name="A", last_name="B")
@@ -277,8 +277,8 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
 
 async def test_active_traces_contextvar_isolation_and_read_tx_lifecycle() -> None:
     ext = importlib.import_module("pgdorm._pgdorm")
-    trace_mod = importlib.import_module("pgdorm.runtime._trace")
-    tx_mod = importlib.import_module("pgdorm.runtime._tx")
+    trace_mod = importlib.import_module("pgdorm.runtime._primitives._trace")
+    tx_mod = importlib.import_module("pgdorm.runtime._exec._tx")
     active_traces = trace_mod._ACTIVE_TRACES
 
     assert active_traces.get() == ()

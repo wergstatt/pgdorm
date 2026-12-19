@@ -1,0 +1,232 @@
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from typing import Self, assert_never, cast
+
+from pgdorm._pgdorm import (
+    RustCompiledQuery,
+    RustPool,
+    RustRowStream,
+    RustSession,
+    RustTx,
+)
+from pgdorm.enums import JsonMode, _require_enum
+from pgdorm.model import (
+    MultipleResultsError,
+    NoResultError,
+    QueryBuildError,
+)
+from pgdorm.query import (
+    Executable,
+    HydrationTarget,
+    compile_statement,
+    hydration_target,
+)
+from pgdorm.runtime._sql_cov import (
+    _STATE,
+    _PendingProbe,
+    ensure_safe_functions,
+    finish_probe,
+    finish_probe_if_completed,
+    finish_schema_probes,
+    prepare_query_probe,
+)
+
+
+async def _probe_compiled(
+    rust: RustPool | RustTx | RustSession,
+    stmt: Executable[object],
+    compiled: RustCompiledQuery,
+    *,
+    search_path: str | None,
+    active_role: str | None = None,
+) -> tuple[RustCompiledQuery, _PendingProbe | None]:
+    if _STATE.active:
+        safe_funcs = await ensure_safe_functions(rust, compiled, search_path=search_path)
+        return prepare_query_probe(
+            stmt,
+            compiled,
+            safe_functions=safe_funcs,
+            active_role=active_role,
+            search_path=search_path,
+        )
+    return compiled, None
+
+
+def _cast_hydrated_rows[RetT](rows: Sequence[object]) -> list[RetT]:
+    # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
+    return cast(list[RetT], rows)
+
+
+async def _run_with_probe[R](
+    rust: RustPool | RustTx | RustSession,
+    pending: _PendingProbe | None,
+    op: Awaitable[R],
+    *,
+    rows_affected: Callable[[R], int | None] | None = None,
+) -> R:
+    try:
+        out = await op
+    except Exception as exc:
+        if pending is not None:
+            finish_probe_if_completed(pending, exc=exc)
+        raise
+    if pending is not None:
+        affected = rows_affected(out) if rows_affected is not None else None
+        finish_probe(pending, rows_affected=affected)
+        await finish_schema_probes(rust, pending)
+    return out
+
+
+async def exec_compiled_all[RetT](
+    rust: RustPool | RustTx | RustSession, stmt: Executable[RetT], *, search_path: str | None
+) -> list[RetT]:
+    compiled, pending = await _probe_compiled(
+        rust, stmt, compile_statement(stmt, search_path=search_path), search_path=search_path
+    )
+    rows, _ = await _run_with_probe(
+        rust,
+        pending,
+        rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt)),
+        rows_affected=lambda res: res[1],
+    )
+    return _cast_hydrated_rows(rows)
+
+
+async def exec_compiled_affected(
+    rust: RustPool | RustTx | RustSession, stmt: Executable[object], *, search_path: str | None
+) -> int:
+    compiled, pending = await _probe_compiled(
+        rust, stmt, compile_statement(stmt, search_path=search_path), search_path=search_path
+    )
+    _, rows_affected = await _run_with_probe(
+        rust,
+        pending,
+        rust.execute_compiled(compiled),
+        rows_affected=lambda res: res[1],
+    )
+    return rows_affected
+
+
+def pick_one[R](rows: Sequence[R]) -> R:
+    if not rows:
+        raise NoResultError("Expected exactly 1 row, got 0")
+    if len(rows) > 1:
+        raise MultipleResultsError(f"Expected exactly 1 row, got {len(rows)}")
+    return rows[0]
+
+
+def prepare_json_query(
+    compiled: RustCompiledQuery, *, single_object: bool, mode: JsonMode
+) -> tuple[RustCompiledQuery, bool]:
+    _require_enum(mode, JsonMode, param="mode")
+    match mode:
+        case JsonMode.CLIENT:
+            return compiled, False
+        case JsonMode.SERVER:
+            try:
+                return compiled.wrap_server_json(single_object), True
+            except ValueError as exc:
+                raise QueryBuildError(str(exc)) from exc
+        case _:
+            assert_never(mode)
+
+
+def translate_json_lookup_error(exc: LookupError) -> NoResultError | MultipleResultsError:
+    msg = str(exc)
+    return NoResultError(msg) if "got 0" in msg else MultipleResultsError(msg)
+
+
+def validate_retry_args(max_attempts: int, base_delay: float, max_delay: float) -> None:
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be >= 1")
+    if base_delay < 0 or max_delay < 0:
+        raise ValueError("base_delay and max_delay must be >= 0")
+
+
+class RowStream[RetT](AsyncIterator[list[RetT]]):
+    """Incremental async batch stream avoiding PEP 525 lazy generator retention on `break`."""
+
+    __slots__ = ("_close_cb", "_open_fn", "_rust")
+
+    def __init__(
+        self,
+        open_fn: Callable[[], Awaitable[RustRowStream]],
+        *,
+        on_close: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
+        self._open_fn = open_fn
+        self._close_cb = on_close
+        self._rust: RustRowStream | None = None
+
+    def __aiter__(self) -> Self:
+        return self
+
+    async def __anext__(self) -> list[RetT]:
+        try:
+            if self._rust is None:
+                self._rust = await self._open_fn()
+            batch = await self._rust.next_batch()
+        except BaseException:
+            await self.aclose()
+            raise
+        if batch is None:
+            await self.aclose()
+            raise StopAsyncIteration
+        # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
+        return cast(list[RetT], batch)
+
+    async def aclose(self) -> None:
+        rust, self._rust = self._rust, None
+        cb, self._close_cb = self._close_cb, None
+        try:
+            if rust is not None:
+                await rust.close()
+        finally:
+            if cb is not None:
+                await cb()
+
+
+async def run_ro_pipeline_one(
+    rust_pool: RustPool,
+    compiled: RustCompiledQuery,
+    *,
+    hydrate_cls: HydrationTarget,
+    read_only: bool = True,
+    local_settings: list[tuple[str, str]] | None = None,
+) -> tuple[Sequence[object], int]:
+    """Execute one compiled query in a fused BEGIN (+ local_settings) + COMMIT pipeline RTT."""
+    rust_tx = await rust_pool.begin(read_only=read_only, local_settings=local_settings)
+    try:
+        results = await rust_tx.execute_pipeline(
+            [compiled], commit=True, hydrate_classes=[hydrate_cls]
+        )
+    except BaseException:
+        await rust_tx.rollback()
+        raise
+    return results[0]
+
+
+def open_ro_tx_stream[RetT](
+    rust_pool: RustPool,
+    compiled: RustCompiledQuery,
+    *,
+    batch_size: int,
+    hydrate_cls: HydrationTarget,
+    local_settings: list[tuple[str, str]] | None = None,
+    on_open: Callable[[], None] | None = None,
+) -> RowStream[RetT]:
+    """Open a read-only transactional row stream that rolls back its tx on close."""
+    tx_box: list[RustTx] = []
+
+    async def _open() -> RustRowStream:
+        rust_tx = await rust_pool.begin(read_only=True, local_settings=local_settings)
+        tx_box.append(rust_tx)
+        stream = await rust_tx.open_stream(compiled, batch_size=batch_size, hydrate_cls=hydrate_cls)
+        if on_open is not None:
+            on_open()
+        return stream
+
+    async def _close() -> None:
+        if tx_box:
+            await tx_box.pop().rollback()
+
+    return RowStream(_open, on_close=_close)
