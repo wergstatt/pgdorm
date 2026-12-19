@@ -45,6 +45,15 @@ class PgAttribute(Table, schema="pg_catalog", read_only=True):
     attisdropped: Col[bool] = col()
     attidentity: Col[str] = col()
     attgenerated: Col[str] = col()
+    attcollation: Col[int] = col()
+
+
+class PgCollation(Table, schema="pg_catalog", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_collation`."""
+
+    oid: Col[int] = pk()
+    collname: Col[str] = col()
+    collnamespace: Col[int] = fk(PgNamespace.oid, on_delete=OnDelete.RESTRICT)
 
 
 class PgAttrdef(Table, schema="pg_catalog", read_only=True):

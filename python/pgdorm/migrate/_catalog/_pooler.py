@@ -71,13 +71,6 @@ def decode_indoptions(raw_opts: list[int], nkey: int) -> tuple[str, ...]:
     return orders if any(orders) else ()
 
 
-def unmanaged_index_reason(
-    am_str: str, key_attnums: list[int], natts: int, nkey: int
-) -> str | None:
-    _ = am_str, key_attnums
-    return "include_columns" if natts > nkey else None
-
-
 def parse_reloptions(raw: object) -> tuple[tuple[str, str], ...]:
     """Parse PostgreSQL `pg_class.reloptions` (`text[]`) into sorted `(key, value)` pairs."""
     if not raw or not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
@@ -187,11 +180,49 @@ def _strip_expr_order_suffix(raw: str) -> str:
     return s
 
 
-def _parse_expr_key(raw_k: str) -> tuple[str, str]:
+_EXPR_NON_OPCLASS_PREV = frozenset(
+    {"as", "and", "or", "is", "not", "collate", "then", "else", "when", "case", "cast", "null"}
+)
+_OPCLASS_TOKEN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?$")
+
+
+def _last_top_level_space(text: str) -> int:
+    depth, quote, last_space = 0, "", -1
+    for i, ch in enumerate(text):
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "()":
+            depth += 1 if ch == "(" else -1
+        elif ch.isspace() and depth == 0:
+            last_space = i
+    return last_space
+
+
+def _is_expr_opclass_split(head: str, tail: str) -> bool:
+    return (
+        bool(head)
+        and _OPCLASS_TOKEN_RE.match(tail) is not None
+        and tail.lower() not in _ORDER_TOKENS
+        and (head[-1] in ")\"'_" or head[-1].isalnum())
+        and head.rsplit(None, 1)[-1].lower() not in _EXPR_NON_OPCLASS_PREV
+    )
+
+
+def _extract_expr_and_opclass(raw_k: str) -> tuple[str, str, str | None]:
     expr_txt = _strip_expr_order_suffix(raw_k)
+    opclass: str | None = None
+    last_space = _last_top_level_space(expr_txt)
+    if last_space > 0:
+        head = expr_txt[:last_space].rstrip()
+        tail = expr_txt[last_space + 1 :].strip()
+        if _is_expr_opclass_split(head, tail):
+            opclass = tail
+            expr_txt = head
     if expr_txt.startswith("(") and expr_txt.endswith(")") and _balanced_outer_parens(expr_txt):
         expr_txt = expr_txt[1:-1].strip()
-    return expr_slug(expr_txt), expr_txt
+    return expr_slug(expr_txt), expr_txt, opclass
 
 
 def _extract_opclass(raw_k: str) -> str | None:
@@ -201,32 +232,47 @@ def _extract_opclass(raw_k: str) -> str | None:
 
 def parse_indexdef_keys(
     indexdef: str, key_attnums: list[int], col_map: dict[int, str]
-) -> tuple[tuple[str, ...], tuple[str | None, ...], str | None]:
-    """Extract (columns, exprs, opclass) from `pg_get_indexdef(...)`."""
+) -> tuple[tuple[str, ...], tuple[str | None, ...], tuple[str | None, ...]]:
+    """Extract (columns, exprs, opclasses) from `pg_get_indexdef(...)`."""
     body = _extract_indexdef_body(indexdef)
     if body is None:  # pragma: no cover - defensive fallback
-        return tuple(col_map[n] for n in key_attnums if n > 0 and n in col_map), (), None
+        return tuple(col_map[n] for n in key_attnums if n > 0 and n in col_map), (), ()
     raw_keys = _split_top_level_commas(body)
     cols: list[str] = []
     exprs: list[str | None] = []
-    opclass: str | None = None
+    opclasses: list[str | None] = []
     for idx, attnum in enumerate(key_attnums):
         raw_k = raw_keys[idx] if idx < len(raw_keys) else ""
         if attnum == 0:
-            slug, expr_txt = _parse_expr_key(raw_k)
+            slug, expr_txt, oc = _extract_expr_and_opclass(raw_k)
             cols.append(slug)
             exprs.append(expr_txt)
+            opclasses.append(oc)
         elif attnum in col_map:  # pragma: no branch
             cols.append(col_map[attnum])
             exprs.append(None)
-            opclass = opclass or _extract_opclass(raw_k)
-    return tuple(cols), (tuple(exprs) if any(e is not None for e in exprs) else ()), opclass
+            opclasses.append(_extract_opclass(raw_k))
+    return (
+        tuple(cols),
+        (tuple(exprs) if any(e is not None for e in exprs) else ()),
+        (tuple(opclasses) if any(o is not None for o in opclasses) else ()),
+    )
 
 
 def format_col_type(raw_fmt: str, atttypid: int, user_type_nsp: Mapping[int, str]) -> str:
     fmt = normalize_pg_type(raw_fmt)
     nsp = user_type_nsp.get(atttypid)
     return f"{nsp}.{fmt}" if nsp is not None and "." not in fmt else fmt
+
+
+def _format_collation(coll_name: object, coll_nsp: object) -> str | None:
+    if coll_name is None:
+        return None
+    name = str(coll_name)
+    nsp = str(coll_nsp) if coll_nsp is not None else "pg_catalog"
+    if nsp == "pg_catalog" and name == "default":
+        return None
+    return name if nsp == "pg_catalog" else f"{nsp}.{name}"
 
 
 def build_table_columns(
@@ -254,6 +300,7 @@ def build_table_columns(
             default_sql=normalize_sql_expr(expr_raw) if (not is_gen and not is_id) else None,
             generated_expr=normalize_sql_expr(expr_raw) if is_gen else None,
             generated_stored=(row[6] == "s"),
+            collation=_format_collation(row[10], row[11]) if len(row) > 11 else None,
         )
         for row in attr_rows
         for attnum_i, is_id, is_gen in ((as_int(row[1]), bool(row[5]), bool(row[6])),)

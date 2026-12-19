@@ -8,8 +8,10 @@ from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 from pgdorm.migrate._catalog._models import (
+    ColumnSnapshot,
     GrantSnapshot,
     HazardLevel,
+    IndexSnapshot,
     JsonData,
     JsonDict,
     LockMode,
@@ -37,25 +39,52 @@ def normalize_storage_param_value(val: str) -> str:
     return _STORAGE_BOOL_NORM.get(s.lower(), s)
 
 
+def _norm_column(c: ColumnSnapshot) -> JsonDict:
+    return {
+        "name": c.name,
+        "pg_type": normalize_pg_type(c.pg_type),
+        "nullable": c.nullable,
+        "primary_key": c.primary_key,
+        "identity": c.identity,
+        "default_sql": normalize_sql_expr(c.default_sql),
+        "generated_expr": normalize_sql_expr(c.generated_expr),
+        "generated_stored": c.generated_stored,
+        **({"collation": c.collation} if c.collation is not None else {}),
+        **({"comment": c.comment} if c.comment is not None else {}),
+    }
+
+
+def _norm_index(idx: IndexSnapshot) -> JsonDict:
+    return {
+        "name": idx.name,
+        "columns": list(idx.columns),
+        "column_orders": list(idx.column_orders),
+        "unique": idx.unique,
+        "nulls_not_distinct": idx.nulls_not_distinct,
+        "where_sql": normalize_sql_expr(idx.where_sql),
+        "using": idx.using.lower(),
+        **({"opclasses": list(idx.opclasses)} if any(idx.opclasses) else {}),
+        **({"include": list(idx.include)} if idx.include else {}),
+        "exprs": [normalize_sql_expr(e) if e is not None else None for e in idx.exprs],
+        **(
+            {
+                "storage_params": [
+                    [k.lower(), normalize_storage_param_value(v)]
+                    for k, v in sorted(idx.storage_params, key=lambda kv: kv[0].lower())
+                ]
+            }
+            if idx.storage_params
+            else {}
+        ),
+    }
+
+
 def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
     eff_schema = tbl.schema or default_schema
     return {
         "schema": eff_schema,
         "name": tbl.name,
-        "columns": [
-            {
-                "name": c.name,
-                "pg_type": normalize_pg_type(c.pg_type),
-                "nullable": c.nullable,
-                "primary_key": c.primary_key,
-                "identity": c.identity,
-                "default_sql": normalize_sql_expr(c.default_sql),
-                "generated_expr": normalize_sql_expr(c.generated_expr),
-                "generated_stored": c.generated_stored,
-                **({"comment": c.comment} if c.comment is not None else {}),
-            }
-            for c in sorted(tbl.columns, key=lambda c: c.name)
-        ],
+        "columns": [_norm_column(c) for c in sorted(tbl.columns, key=lambda c: c.name)],
         "primary_key_columns": list(tbl.pk_columns()),
         "foreign_keys": [
             {
@@ -108,30 +137,7 @@ def _norm_table(tbl: TableSnapshot, default_schema: str) -> JsonDict:
             if tbl.excludes
             else {}
         ),
-        "indexes": [
-            {
-                "name": idx.name,
-                "columns": list(idx.columns),
-                "column_orders": list(idx.column_orders),
-                "unique": idx.unique,
-                "nulls_not_distinct": idx.nulls_not_distinct,
-                "where_sql": normalize_sql_expr(idx.where_sql),
-                "using": idx.using.lower(),
-                "opclass": idx.opclass,
-                "exprs": [normalize_sql_expr(e) if e is not None else None for e in idx.exprs],
-                **(
-                    {
-                        "storage_params": [
-                            [k.lower(), normalize_storage_param_value(v)]
-                            for k, v in sorted(idx.storage_params, key=lambda kv: kv[0].lower())
-                        ]
-                    }
-                    if idx.storage_params
-                    else {}
-                ),
-            }
-            for idx in sorted(tbl.indexes, key=lambda i: i.name)
-        ],
+        "indexes": [_norm_index(idx) for idx in sorted(tbl.indexes, key=lambda i: i.name)],
         "partition_by": (
             {
                 "strategy": tbl.partition_by.strategy.upper(),

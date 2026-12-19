@@ -25,7 +25,7 @@ async def test_apply_ddl_rejects_multi_statement_payloads_in_index_opclass_and_c
                 index=pgm.IndexSnapshot(
                     name="idx_region_name_expr",
                     columns=("name",),
-                    opclass='text_pattern_ops); DELETE FROM "core"."region"; --',
+                    opclasses=('text_pattern_ops); DELETE FROM "core"."region"; --',),
                 ),
             ),
             schema="core",

@@ -49,9 +49,7 @@ async def test_pooler_search_path_quotes_each_schema_separately(pg_db: TestDB) -
         pool_mode=pg.enums.PoolMode.TRANSACTION,
     )
     try:
-        assert pgm_catalog.pooler_search_path(pool) == {
-            "search_path": 'core,"MySchema",public'
-        }
+        assert pgm_catalog.pooler_search_path(pool) == {"search_path": 'core,"MySchema",public'}
     finally:
         await pool.close()
 
@@ -62,9 +60,7 @@ async def test_pooler_search_path_quotes_each_schema_separately(pg_db: TestDB) -
         pool_mode=pg.enums.PoolMode.TRANSACTION,
     )
     try:
-        assert pgm_catalog.pooler_search_path(already_public) == {
-            "search_path": "core,public"
-        }
+        assert pgm_catalog.pooler_search_path(already_public) == {"search_path": "core,public"}
     finally:
         await already_public.close()
 
