@@ -7,13 +7,16 @@ from pathlib import Path
 
 __all__ = [
     "EdgeKind",
+    "ExistingFileMeta",
     "ExtractedEdge",
     "ExtractedFile",
     "ExtractedSymbol",
     "ExtractionResult",
+    "IncrementalExtractionResult",
     "LanguageKind",
     "NodeKind",
     "ProvenanceKind",
+    "SeedSymbol",
     "content_hash_sha256",
     "detect_language",
     "file_symbol_key",
@@ -100,6 +103,34 @@ class ExtractionResult:
     files: tuple[ExtractedFile, ...]
     symbols: tuple[ExtractedSymbol, ...]
     edges: tuple[ExtractedEdge, ...]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ExistingFileMeta:
+    file_path: str
+    content_hash: str
+    size_bytes: int
+    mtime_ns: int
+    language_id: int
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SeedSymbol:
+    file_path: str
+    symbol_key: str
+    kind_id: int
+    language_id: int
+    name: str
+    qualified_name: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class IncrementalExtractionResult:
+    present_paths: frozenset[str]
+    changed_files: tuple[ExtractedFile, ...]
+    symbols: tuple[ExtractedSymbol, ...]
+    edges: tuple[ExtractedEdge, ...]
+    unchanged_count: int
 
 
 _SUFFIX_LANGUAGES: dict[str, LanguageKind] = {

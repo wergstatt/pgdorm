@@ -18,7 +18,9 @@ from pgdorm.codegraph._extract._types import (
     file_symbol_key,
 )
 
-__all__ = ["extract_markdown_file", "slugify_heading"]
+__all__ = ["extract_markdown_file", "scan_doc_anchors", "slugify_heading"]
+
+_DOC_ANCHOR_RE = re.compile(r"#\s*---\s*doc:([A-Za-z0-9_.-]+)\s*---")
 
 _HEADING_RE = re.compile(r"^(#{1,3})\s+(.+?)\s*#*\s*$")
 _FENCE_RE = re.compile(r"^(`{3,}|~{3,})\s*([A-Za-z0-9_+-]*)")
@@ -75,36 +77,38 @@ def _unique_slug(title: str, seen: dict[str, int]) -> str:
     return base if count == 1 else f"{base}-{count}"
 
 
-def _extract_code_block_refs(source: str) -> set[str]:
-    refs: set[str] = {m.group(1) for m in _PG_REF_RE.finditer(source)}
+def _extract_code_block_refs(source: str) -> list[tuple[str, str]]:
+    refs: dict[tuple[str, str], None] = {
+        ("doc_ref", m.group(1)): None for m in _PG_REF_RE.finditer(source)
+    }
     try:
         tree = ast.parse(source)
     except SyntaxError, ValueError:
-        return refs
+        return sorted(refs)
     for node in ast.walk(tree):
         if (
             isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Name)
             and node.value.id in ("pg", "pgdorm")
         ):
-            refs.add(node.attr)
+            refs[("doc_ref", node.attr)] = None
         elif (
             isinstance(node, ast.Name)
             and node.id not in _NON_API_WORDS
             and _PASCAL_RE.match(node.id)
         ):
-            refs.add(node.id)
-    return refs
+            refs[("doc_bare", node.id)] = None
+    return sorted(refs)
 
 
-def _extract_inline_refs(line: str) -> list[str]:
-    refs: list[str] = []
+def _extract_inline_refs(line: str) -> list[tuple[str, str]]:
+    refs: list[tuple[str, str]] = []
     for span in _INLINE_CODE_RE.findall(line):
         stripped = span.strip()
-        if (m := _PG_REF_RE.match(stripped)) or (
-            (m := _PASCAL_RE.match(stripped)) and m.group(1) not in _NON_API_WORDS
-        ):
-            refs.append(m.group(1))
+        if m := _PG_REF_RE.match(stripped):
+            refs.append(("doc_ref", m.group(1)))
+        elif (m := _PASCAL_RE.match(stripped)) and m.group(1) not in _NON_API_WORDS:
+            refs.append(("doc_bare", m.group(1)))
     return refs
 
 
@@ -164,9 +168,9 @@ def _step_fence(acc: _MdAcc, fence: _FenceState, line: str, scope_key: str) -> _
     stripped = line.strip()
     if stripped.startswith(fence.char * fence.length) and not stripped.strip(fence.char):
         if fence.lang in ("python", "py"):
-            for ref in sorted(_extract_code_block_refs("\n".join(fence.lines))):
+            for prefix, ref in _extract_code_block_refs("\n".join(fence.lines)):
                 acc.edges.append(
-                    _doc_edge(acc.file_path, scope_key, f"doc_ref:{ref}", fence.start_line)
+                    _doc_edge(acc.file_path, scope_key, f"{prefix}:{ref}", fence.start_line)
                 )
         return _FenceState()
     fence.lines.append(line)
@@ -198,8 +202,21 @@ def _scan_lines(acc: _MdAcc, lines: list[str]) -> None:
                 )
             )
             continue
-        for ref in _extract_inline_refs(line):
-            acc.edges.append(_doc_edge(acc.file_path, scope_key, f"doc_ref:{ref}", idx))
+        for prefix, ref in _extract_inline_refs(line):
+            acc.edges.append(_doc_edge(acc.file_path, scope_key, f"{prefix}:{ref}", idx))
+
+
+def scan_doc_anchors(source_text: str, fkey: str, symbols: list[ExtractedSymbol]) -> dict[str, str]:
+    anchors: dict[str, str] = {}
+    for line_no, line in enumerate(source_text.splitlines(), start=1):
+        if (match := _DOC_ANCHOR_RE.search(line)) is None:
+            continue
+        target = fkey
+        for sym in symbols:
+            if sym.kind_id != NodeKind.FILE and sym.start_line <= line_no <= sym.end_line:
+                target = sym.symbol_key
+        anchors[match.group(1)] = target
+    return anchors
 
 
 def extract_markdown_file(

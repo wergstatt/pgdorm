@@ -75,9 +75,9 @@ def broken(
     assert "doc_test:tests/unit/test_demo.py#good_anchor" in doc_targets
     assert "doc_test:tests/unit/test_file_only.py" in doc_targets
     assert "doc_ref:select" in doc_targets
-    assert "doc_ref:RustPool" in doc_targets
+    assert "doc_bare:RustPool" in doc_targets
     assert "doc_ref:update" in doc_targets
-    assert "doc_ref:Elephant" in doc_targets
+    assert "doc_bare:Elephant" in doc_targets
     assert "doc_ref:Table" in doc_targets
     assert "doc_ref:None" not in doc_targets
     assert "doc_ref:not-a-markdown-heading" not in doc_targets
@@ -240,9 +240,11 @@ def test_discover_and_extract_repository_full_stack(tmp_path: Path) -> None:
     assert "file:tests/test_sample.py" in doc_targets
     assert "py:pgdorm.models.select" in doc_targets
     assert "py:pgdorm.models.Table" in doc_targets
-    assert "py:app.domain.Elephant" in doc_targets
+    assert "py:app.domain.Elephant" not in doc_targets
     assert "py:pgdorm._pgdorm.RustPool" in doc_targets
-    assert not any(t.startswith(("doc_code:", "doc_test:", "doc_ref:")) for t in doc_targets)
+    assert not any(
+        t.startswith(("doc_code:", "doc_test:", "doc_ref:", "doc_bare:")) for t in doc_targets
+    )
 
     # Rust crate::, super::, self::, and external links.
     assert any(
