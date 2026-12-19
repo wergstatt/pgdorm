@@ -1,7 +1,7 @@
 # Chapter 2 — Knocking Down Walls Safely
 
 <!-- dorm:hero -->
-**Renovations · Act I · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 9 min read · 🥜🥜🥜◌◌
+**Renovations · Act I · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 11 min read · 🥜🥜🥜◌◌
 
 `LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID` · `view_dependency`
 
@@ -90,7 +90,7 @@ Edit `Room` in place to widen `number` from `Code` (`VARCHAR(8)`) to `str` (`TEX
 When `online=True` (the default), `plan_migration()` automatically splits the diff into autocommit and separate-transaction phases:
 
 <!-- dorm:code mig_online_ddl_and_hazards#online_choreography_and_widenings -->
-```python title="examples/mig_online_ddl_and_hazards.py · online_choreography_and_widenings" hl_lines="34 40 52 57"
+```python title="examples/mig_online_ddl_and_hazards.py · online_choreography_and_widenings" hl_lines="34 40 52 57 101"
 async def online_choreography_and_widenings(pool: pg.Pool) -> None:
     await pgm.sync_schema(pool, BASE_TABLES, title="init_rooms")
     (dorm_id,) = await pool.one(
@@ -148,6 +148,50 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
     row = await pool.one(pg.select(OnlineHardened.Room).where(OnlineHardened.Room.number == "101"))
     print(f"preserved row: number={row.number} heavy_duty={row.heavy_duty}")
     # => preserved row: number=101 heavy_duty=True
+
+    # Promote a prebuilt UNIQUE covering index, REINDEX CONCURRENTLY, and PG 19 REPACK.
+    await pgm.apply_ddl(
+        pool,
+        pgm.CreateIndex(
+            table="ops.room",
+            index=pgm.IndexSnapshot(
+                name="uix_room_code_inc",
+                columns=("dormitory_id", "number"),
+                unique=True,
+                include=("floor",),
+            ),
+        ),
+        pgm.AddUnique(
+            table="ops.room",
+            unique=pgm.UniqueSnapshot(
+                name="uq_room_promoted",
+                columns=("dormitory_id", "number"),
+            ),
+            using_index="uix_room_code_inc",
+        ),
+        pgm.ReindexIndex(name="uq_room_promoted", concurrently=True, schema="ops"),
+        schema="ops",
+        online=True,
+    )
+    if pool.server_version_num >= 190_000:
+        await pgm.apply_ddl(
+            pool,
+            pgm.RepackTable(table="ops.room", concurrently=True, analyze=True),
+            schema="ops",
+            online=True,
+        )
+    await pgm.apply_ddl(
+        pool,
+        pgm.DropConstraint(
+            table="ops.room",
+            name="uq_room_promoted",
+            constraint_kind=pgm.enums.ConstraintKind.UNIQUE,
+        ),
+        schema="ops",
+        online=True,
+    )
+    print(f"online maintenance complete (repack_supported={pool.server_version_num >= 190_000})")
+    # => online maintenance complete (repack_supported=True)
 ```
 <!-- /dorm:code -->
 
@@ -242,7 +286,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_online_ddl_and_hazards -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 238 statements in 50 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 244 statements in 56 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──
@@ -463,7 +507,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- … 197 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
+-- … 203 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
 ```
 
 </details>

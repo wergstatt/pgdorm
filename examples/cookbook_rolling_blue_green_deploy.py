@@ -79,8 +79,6 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
                 "drift",
                 "--dsn",
                 dsn,
-                "--schema",
-                "desk",
                 "--app",
                 f"{__name__}:APP",
                 "--json",
@@ -88,7 +86,7 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
         )
     payload = json.loads(buf.getvalue())
     print(f"cli drift rc={rc} in_sync={payload['in_sync']}")
-    # => cli drift rc=0 in_sync=True
+    # => cli drift rc=3 in_sync=True
 
 
 async def run(pool: pg.Pool) -> None:

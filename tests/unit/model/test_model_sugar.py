@@ -154,29 +154,15 @@ def test_column_first_sugar_validation_errors() -> None:
 
 
 def test_constraint_name_exclude_and_schema_isolation() -> None:
-    class EventA(pg.Table, schema="sch_a"):
-        event_a_id: pg.Col[int] = pg.pk()
-        room_code: pg.Col[str]
-        span: pg.Col[pg.Range[int]]
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Exclude((cls.room_code, "="), (cls.span, "&&")),)
+    from tests.test_support.model_fixtures import ExcludeEventA, SameNameA, SameNameB
 
     ex_name = pg.constraint_name(
-        EventA, EventA.room_code, EventA.span, kind=pg.enums.ConstraintKind.EXCLUDE
+        ExcludeEventA,
+        ExcludeEventA.room_code,
+        ExcludeEventA.span,
+        kind=pg.enums.ConstraintKind.EXCLUDE,
     )
-    assert ex_name == EventA.__pg_resolved_excludes__[0].name
-
-    class SameNameA:
-        class SharedRow(pg.Table, schema="sch_a"):
-            shared_row_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.col(unique=True)
-
-    class SameNameB:
-        class SharedRow(pg.Table, schema="sch_b"):
-            shared_row_id: pg.Col[int] = pg.pk()
-            code: pg.Col[str] = pg.col(unique=True)
+    assert ex_name == ExcludeEventA.__pg_resolved_excludes__[0].name
 
     with pytest.raises(ValueError, match="does not belong"):
         pg.constraint_name(SameNameA.SharedRow, SameNameB.SharedRow.code)
@@ -184,11 +170,7 @@ def test_constraint_name_exclude_and_schema_isolation() -> None:
 
 def test_error_match_schema_checks_and_new_violation_matchers() -> None:
     from pgdorm.model import auto_ex_ident, auto_temporal_ident, auto_uq_ident
-
-    class SlotHold(pg.Table, schema="booking_s"):
-        slot_hold_id: pg.Col[int] = pg.pk()
-        room_code: pg.Col[str] = pg.col(unique=True)
-        span: pg.Col[pg.Range[int]]
+    from tests.test_support.model_fixtures import SlotHold
 
     tu = pg.TemporalUnique(SlotHold.room_code, SlotHold.span)
     ex = pg.Exclude((SlotHold.room_code, "="), (SlotHold.span, "&&"))

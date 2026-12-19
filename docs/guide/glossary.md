@@ -109,8 +109,8 @@ Server JSON Aggregation (`pool.json(..., mode="server")`)
 Migration Adoption (`pgdorm adopt`)
 : Non-destructive onboarding workflow that introspects an existing live database, baselines its current schema into the `_pgdorm` migration ledger without rewriting existing tables, and verifies drift against typed models. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
 
-Online Maintenance (`ReindexIndex` & PostgreSQL 19 `RepackTable`)
-: Lock-safe index rebuilds (`REINDEX INDEX CONCURRENTLY`) and PostgreSQL 19+ online heap repacking (`REPACK (CONCURRENTLY)`) modeled as typed non-transactional migration ops. `RepackTable` is capability-gated before hitting the wire on PostgreSQL 18. See [Online DDL & Hazards](../migrations/02_online_ddl_and_hazards.md).
+Online Maintenance (`ReindexIndex` & `RepackTable`)
+: Lock-safe index rebuilds (`REINDEX INDEX CONCURRENTLY`) and online heap repacking (`REPACK (CONCURRENTLY)`) modeled as typed non-transactional migration ops. `RepackTable` is capability-gated before hitting the wire on older servers. See [Online DDL & Hazards](../migrations/02_online_ddl_and_hazards.md).
 
 Online migration
 : Schema evolution broken into lock-friendly steps (`CREATE INDEX CONCURRENTLY`, `ADD CONSTRAINT ... NOT VALID`, `VALIDATE CONSTRAINT`) guarded by `lock_timeout` / `statement_timeout` so production reads and writes stay unblocked. Provided by `pgdorm.migrate`. See [Chapter 19](../story/19_online_migrations.md).

@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `mig_backfills_expand_contract`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 44
+-- round trips: 43
 
 -- flush 1 · 1 RTT
 -- [1]
@@ -79,10 +79,12 @@ ORDER BY extname ASC
 
 -- flush 5 · 1 RTT
 -- [1] → 23 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 10 rows
@@ -216,10 +218,12 @@ ORDER BY extname ASC
 
 -- flush 15 · 1 RTT
 -- [1] → 23 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 10 rows
@@ -292,26 +296,38 @@ BEGIN
 SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u
 -- [3] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2))
--- [4]
+
+-- flush 19 · 1 RTT
+-- [1]
+SAVEPOINT sp_1
+
+-- flush 20 · 1 RTT
+-- [1]
 ALTER TABLE desk.guest
   ADD CONSTRAINT nn__guest__phone_e164__hdjlsc NOT NULL phone_e164 NOT VALID
--- [5]
+
+-- flush 21 · 1 RTT
+-- [1]
+RELEASE SAVEPOINT sp_1
+
+-- flush 22 · 1 RTT
+-- [1]
 ALTER TABLE desk.guest
   ADD CONSTRAINT ck__guest__length_phone_e164_0__jerxkp CHECK (length(phone_e164) > 0) NOT VALID
--- [6]
+-- [2]
 ANALYZE desk.guest
--- [7] → 3 affected
+-- [3] → 3 affected
 INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
 SELECT $1, u.step_index, u.op_kind, u.target_table, u.sql_text, u.lock_mode, u.hazard, u.transactional, $2, cast(extract(EPOCH FROM clock_timestamp() - now()) * $3 AS INTEGER)
 FROM unnest($4, $5, $6, $7, $8, $9, $10) WITH ORDINALITY AS u(step_index, op_kind, target_table, sql_text, lock_mode, hazard, transactional, ord)
--- [8] → 3 affected
+-- [4] → 3 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 SELECT $1, $2, u.step_index, cast(extract(EPOCH FROM clock_timestamp() - now()) * $3 AS INTEGER), u.detail
 FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord)
--- [9]
+-- [5]
 COMMIT
 
--- flush 19 · 1 RTT
+-- flush 23 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 2 rows
@@ -332,7 +348,7 @@ FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord)
 -- [7]
 COMMIT
 
--- flush 20 · 1 RTT
+-- flush 24 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 2 rows
@@ -353,12 +369,12 @@ FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord)
 -- [7]
 COMMIT
 
--- flush 21 · 1 RTT
+-- flush 25 · 1 RTT
 -- [1]
 CREATE INDEX CONCURRENTLY IF NOT EXISTS ix__guest__phone_e164__ojvxlx
   ON desk.guest (phone_e164)
 
--- flush 22 · 1 RTT
+-- flush 26 · 1 RTT
 -- [1] → 1 affected
 UPDATE _pgdorm.migration_record
 SET lease_expires_at = $1
@@ -370,7 +386,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 23 · 1 RTT
+-- flush 27 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -391,12 +407,14 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 24 · 1 RTT
+-- flush 28 · 1 RTT
 -- [1] → 23 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 10 rows
@@ -429,7 +447,7 @@ SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = $1 AND objoid = ANY($2)
 
--- flush 25 · 1 RTT
+-- flush 29 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration_record
 SET
@@ -446,7 +464,7 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 26 · 1 RTT
+-- flush 30 · 1 RTT
 -- [1] → 3 rows
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -462,7 +480,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
 ORDER BY pg_constraint.conname ASC
 
--- flush 27 · 1 RTT
+-- flush 31 · 1 RTT
 -- [1]
 UPDATE _pgdorm.migration_record
 SET
@@ -478,7 +496,7 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4)
 
--- flush 28 · 1 RTT
+-- flush 32 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 2 rows
@@ -499,7 +517,7 @@ FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord)
 -- [7]
 COMMIT
 
--- flush 29 · 1 RTT
+-- flush 33 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -520,12 +538,14 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 30 · 1 RTT
+-- flush 34 · 1 RTT
 -- [1] → 22 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 10 rows
@@ -566,7 +586,7 @@ SELECT cast(loyalty_tier_type_id AS INTEGER), code
 FROM core.loyalty_tier_type
 ORDER BY loyalty_tier_type_id ASC
 
--- flush 31 · 1 RTT
+-- flush 35 · 1 RTT
 -- [1] → 1 row
 UPDATE _pgdorm.migration_record
 SET
@@ -583,62 +603,58 @@ RETURNING migration_record_id, target_schema, version, parent_version, title, mi
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 32 · 1 RTT
+-- flush 36 · 1 RTT
 -- [1] → 3 rows
 SELECT first_name, phone_e164
 FROM desk.guest
 ORDER BY guest_id ASC
 
--- flush 33 · 1 RTT
+-- flush 37 · 1 RTT
 -- [1]
 ANALYZE desk.guest
 
--- flush 34 · 1 RTT
+-- flush 38 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
 SELECT set_config($1, $2, true)
 -- [3] → 2 rows
-SELECT guest_id
-FROM desk.guest
-WHERE peanut_points = $1
-ORDER BY guest_id ASC
-LIMIT $2
-FOR UPDATE
-
--- flush 35 · 1 RTT
--- [1] → 2 rows
+WITH claimed AS (
+  SELECT guest_id
+  FROM desk.guest
+  WHERE peanut_points = $1
+  ORDER BY guest_id ASC
+  LIMIT $2
+  FOR UPDATE
+)
 UPDATE desk.guest
-SET peanut_points = $1
-WHERE guest_id = ANY($2)
-RETURNING guest_id
-
--- flush 36 · 1 RTT
--- [1]
+SET peanut_points = $3
+FROM claimed
+WHERE guest.guest_id = claimed.guest_id
+RETURNING guest.guest_id
+-- [4]
 COMMIT
 
--- flush 37 · 1 RTT
+-- flush 39 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
 SELECT set_config($1, $2, true)
 -- [3] → 1 row
-SELECT guest_id
-FROM desk.guest
-WHERE guest_id > $1 AND peanut_points = $2
-ORDER BY guest_id ASC
-LIMIT $3
-FOR UPDATE
-
--- flush 38 · 1 RTT
--- [1] → 1 row
+WITH claimed AS (
+  SELECT guest_id
+  FROM desk.guest
+  WHERE guest_id > $1 AND peanut_points = $2
+  ORDER BY guest_id ASC
+  LIMIT $3
+  FOR UPDATE
+)
 UPDATE desk.guest
-SET peanut_points = $1
-WHERE guest_id = ANY($2)
-RETURNING guest_id
-
--- flush 39 · 1 RTT
--- [1]
+SET peanut_points = $4
+FROM claimed
+WHERE guest.guest_id = claimed.guest_id
+RETURNING guest.guest_id
+-- [4]
 COMMIT
 
 -- flush 40 · 1 RTT
@@ -647,18 +663,23 @@ BEGIN
 -- [2] → 1 row
 SELECT set_config($1, $2, true)
 -- [3]
-SELECT guest_id
-FROM desk.guest
-WHERE guest_id > $1 AND peanut_points = $2
-ORDER BY guest_id ASC
-LIMIT $3
-FOR UPDATE
-
--- flush 41 · 1 RTT
--- [1]
+WITH claimed AS (
+  SELECT guest_id
+  FROM desk.guest
+  WHERE guest_id > $1 AND peanut_points = $2
+  ORDER BY guest_id ASC
+  LIMIT $3
+  FOR UPDATE
+)
+UPDATE desk.guest
+SET peanut_points = $4
+FROM claimed
+WHERE guest.guest_id = claimed.guest_id
+RETURNING guest.guest_id
+-- [4]
 COMMIT
 
--- flush 42 · 1 RTT
+-- flush 41 · 1 RTT
 -- [1] → 1 row
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
@@ -666,7 +687,7 @@ WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3
 
--- flush 43 · 1 RTT
+-- flush 42 · 1 RTT
 -- [1] → 2 rows
 SELECT nspname
 FROM pg_catalog.pg_namespace
@@ -687,12 +708,14 @@ SELECT oid, extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
--- flush 44 · 1 RTT
+-- flush 43 · 1 RTT
 -- [1] → 22 rows
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 -- [2] → 10 rows

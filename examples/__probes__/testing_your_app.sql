@@ -18,7 +18,7 @@
 -- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
 SELECT ARRAY[
   count(*) FILTER (WHERE (dormitory_id = $1) IS TRUE) > 0, -- [ 1] HIT
-  count(*) FILTER (WHERE (dormitory_id = $2) IS FALSE) > 0 -- [ 2] MISS
+  count(*) FILTER (WHERE (dormitory_id = $1) IS FALSE) > 0 -- [ 2] MISS
 ]
 FROM core.dormitory;
 
@@ -37,7 +37,7 @@ FROM core.dormitory;
 -- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
 SELECT ARRAY[
   count(*) FILTER (WHERE (dormitory_id = $1) IS TRUE) > 0, -- [ 1] HIT
-  count(*) FILTER (WHERE (dormitory_id = $2) IS FALSE) > 0 -- [ 2] MISS
+  count(*) FILTER (WHERE (dormitory_id = $1) IS FALSE) > 0 -- [ 2] MISS
 ]
 FROM ops.room;
 
@@ -58,7 +58,7 @@ FROM ops.room;
 -- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
 SELECT ARRAY[
   count(*) FILTER (WHERE (email = ANY($1)) IS TRUE) > 0, -- [ 1] HIT
-  count(*) FILTER (WHERE (email = ANY($2)) IS FALSE) > 0 -- [ 2] HIT
+  count(*) FILTER (WHERE (email = ANY($1)) IS FALSE) > 0 -- [ 2] HIT
 ]
 FROM desk.guest;
 

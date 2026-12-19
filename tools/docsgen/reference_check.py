@@ -290,13 +290,15 @@ def check_sig_region_coverage(
     docs: RefDocs | None = None,
 ) -> list[str]:
     loaded = docs if docs is not None else _load_reference_docs(ref_dir)
+    enum_exports = collect_public_exports(("pgdorm.enums",))
+    all_sig_exports = {**enum_exports, **exports}
     covered: set[str] = set()
     errors: list[str] = []
     for name, text in loaded:
         for m in _SIG_REGION_RE.finditer(text):
             pkg, sym = m.group("pkg"), m.group("sym")
             covered.add(sym)
-            if sym not in exports.get(pkg, ()):
+            if sym not in all_sig_exports.get(pkg, ()):
                 errors.append(
                     f"reference/{name}: dorm:sig `{pkg}:{sym}` is not exported by `{pkg}`"
                 )

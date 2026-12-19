@@ -59,41 +59,44 @@ class DoorEvent(SecurityTable):
 Now create the monthly partitions, add a catch-all default partition, and insert events spanning May, June, and August:
 
 <!-- dorm:code partitioning_door_events#setup_partitions_and_events -->
-```python title="examples/partitioning_door_events.py · setup_partitions_and_events" hl_lines="77"
+```python title="examples/partitioning_door_events.py · setup_partitions_and_events" hl_lines="80"
 async def setup_partitions_and_events(
     pool: pg.Pool, dormitory_id: int, room_ids: list[int]
 ) -> None:
-    await pool.create_partition(
+    await pool.create_partitions(
         DoorEvent,
-        name="door_event_2026_05",
-        bounds=pgm.PartitionBounds.range(
-            datetime(2026, 5, 1, tzinfo=UTC),
-            datetime(2026, 6, 1, tzinfo=UTC),
-        ),
+        [
+            (
+                "door_event_2026_05",
+                pg.PartitionBounds.range(
+                    datetime(2026, 5, 1, tzinfo=UTC),
+                    datetime(2026, 6, 1, tzinfo=UTC),
+                ),
+            ),
+            (
+                "door_event_2026_06",
+                pg.PartitionBounds.range(
+                    datetime(2026, 6, 1, tzinfo=UTC),
+                    datetime(2026, 7, 1, tzinfo=UTC),
+                ),
+            ),
+            ("door_event_default", pg.PartitionBounds.default()),
+        ],
         if_not_exists=True,
     )
-    # Re-running with if_not_exists=True (the default) is a safe idempotent no-op.
-    await pool.create_partition(
+    # Re-running with if_not_exists=True is a safe idempotent no-op in 1 RTT.
+    await pool.create_partitions(
         DoorEvent,
-        name="door_event_2026_05",
-        bounds=pgm.PartitionBounds.range(
-            datetime(2026, 5, 1, tzinfo=UTC),
-            datetime(2026, 6, 1, tzinfo=UTC),
-        ),
+        [
+            (
+                "door_event_2026_05",
+                pg.PartitionBounds.range(
+                    datetime(2026, 5, 1, tzinfo=UTC),
+                    datetime(2026, 6, 1, tzinfo=UTC),
+                ),
+            ),
+        ],
         if_not_exists=True,
-    )
-    await pool.create_partition(
-        DoorEvent,
-        name="door_event_2026_06",
-        bounds=pgm.PartitionBounds.range(
-            datetime(2026, 6, 1, tzinfo=UTC),
-            datetime(2026, 7, 1, tzinfo=UTC),
-        ),
-    )
-    await pool.create_partition(
-        DoorEvent,
-        name="door_event_default",
-        bounds=pgm.PartitionBounds.default(),
     )
 
     # PostgreSQL routes each row transparently to May, June, or the default partition.
@@ -255,22 +258,24 @@ class KeycardIssue(SecurityDeskLog):
 <!-- /dorm:schema -->
 
 <!-- dorm:code partitioning_door_events#security_desk_partitions -->
-```python title="examples/partitioning_door_events.py · security_desk_partitions" hl_lines="43 62"
+```python title="examples/partitioning_door_events.py · security_desk_partitions" hl_lines="45 64"
 async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: list[int]) -> None:
     # Alerts are LIST-partitioned by wing; keycards are HASH-partitioned by guest to spread
     # busy guests. Both share the abstract `SecurityDeskLog` columns (logged_by, shift_code).
-    await pool.create_partition(
-        SecurityAlert, name="security_alert_east", bounds=pgm.PartitionBounds.list("east")
+    await pool.create_partitions(
+        SecurityAlert,
+        [
+            ("security_alert_east", pg.PartitionBounds.list("east")),
+            ("security_alert_other", pg.PartitionBounds.default()),
+        ],
     )
-    await pool.create_partition(
-        SecurityAlert, name="security_alert_other", bounds=pgm.PartitionBounds.default()
+    await pool.create_partitions(
+        KeycardIssue,
+        [
+            (f"keycard_issue_{remainder}", pg.PartitionBounds.hash(modulus=2, remainder=remainder))
+            for remainder in (0, 1)
+        ],
     )
-    for remainder in (0, 1):
-        await pool.create_partition(
-            KeycardIssue,
-            name=f"keycard_issue_{remainder}",
-            bounds=pgm.PartitionBounds.hash(modulus=2, remainder=remainder),
-        )
     await pool.execute(
         pg.insert_many(
             SecurityAlert,
@@ -331,10 +336,10 @@ async def security_desk_partitions(pool: pg.Pool, dormitory_id: int, guest_ids: 
 
 <!-- dorm:wire partitioning_door_events -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 11 statements in 11 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 15 statements in 9 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/partitioning_door_events.sql
+-- ⚙ schema setup (create_all): 8 statements omitted · full transcript in examples/__wire__/partitioning_door_events.sql
 
 -- ── round trip 1 ──
 INSERT INTO security.door_event (scanned_at, dormitory_id, room_id, badge_code, species_type_id, granted, weight_kg, tariff_eur, tags)
@@ -360,32 +365,32 @@ FROM security.door_event_default
 ORDER BY scanned_at ASC;
 -- → 1 row
 
--- ── round trip 5 ──
-CREATE TABLE IF NOT EXISTS security.security_alert_east PARTITION OF security.security_alert FOR VALUES IN ('east');
+-- ── round trip 5 · 4 statements pipelined ──
+BEGIN;
+CREATE TABLE security.security_alert_east PARTITION OF security.security_alert FOR VALUES IN ('east');
+CREATE TABLE security.security_alert_other PARTITION OF security.security_alert DEFAULT;
+COMMIT;
 
--- ── round trip 6 ──
-CREATE TABLE IF NOT EXISTS security.security_alert_other PARTITION OF security.security_alert DEFAULT;
+-- ── round trip 6 · 4 statements pipelined ──
+BEGIN;
+CREATE TABLE security.keycard_issue_0 PARTITION OF security.keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 0);
+CREATE TABLE security.keycard_issue_1 PARTITION OF security.keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 1);
+COMMIT;
 
 -- ── round trip 7 ──
-CREATE TABLE IF NOT EXISTS security.keycard_issue_0 PARTITION OF security.keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 0);
-
--- ── round trip 8 ──
-CREATE TABLE IF NOT EXISTS security.keycard_issue_1 PARTITION OF security.keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 1);
-
--- ── round trip 9 ──
 INSERT INTO security.security_alert (logged_by, shift_code, wing, dormitory_id, message)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4
 FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)
 ORDER BY u.ord;
 -- → 2 affected
 
--- ── round trip 10 ──
+-- ── round trip 8 ──
 SELECT message, logged_by
 FROM security.security_alert
 WHERE wing = $1;
 -- → 1 row
 
--- ── round trip 11 ──
+-- ── round trip 9 ──
 INSERT INTO security.keycard_issue (logged_by, shift_code, guest_id, badge_code)
 SELECT u.c0, u.c1, u.c2, u.c3
 FROM unnest($1, $2, $3, $4) WITH ORDINALITY AS u(c0, c1, c2, c3, ord)

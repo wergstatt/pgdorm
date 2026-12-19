@@ -372,7 +372,7 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
     from datetime import UTC, datetime
 
     from pgdorm.testing import reset_tables
-    from tests.test_support.dorm import ALL_TABLES, DoorEvent, Region
+    from tests.test_support.dorm import DoorEvent, Region, SpeciesType
 
     seed = await seed_full_dorm(dorm_db)
     jumbo = seed.guests[0]
@@ -456,19 +456,20 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
         )
         assert len(tx_sqls) == 1
 
-    # 4. Pipeline.advisory_xact_lock & Pipeline.notify in 1 RTT
-    async with dorm_db.listen("pipe_notify_ch") as listener:
-        async with (
-            dorm_db.trace() as tr_pn,
-            dorm_db.transaction() as tx,
-            tx.pipeline(commit=True) as p,
-        ):
-            p.advisory_xact_lock("dorm:pipe-lock")
-            p.notify("pipe_notify_ch", "ping")
-        assert tr_pn.rtts == 1
-        note = await listener.recv(timeout=2.0)
-        assert note is not None
-        assert note.payload == "ping"
+    # 4. Pipeline.advisory_xact_lock & Pipeline.notify in 1 RTT (direct pool only)
+    if dorm_db.pool_mode == pg.enums.PoolMode.DIRECT:
+        async with dorm_db.listen("pipe_notify_ch") as listener:
+            async with (
+                dorm_db.trace() as tr_pn,
+                dorm_db.transaction() as tx,
+                tx.pipeline(commit=True) as p,
+            ):
+                p.advisory_xact_lock("dorm:pipe-lock")
+                p.notify("pipe_notify_ch", "ping")
+            assert tr_pn.rtts == 1
+            note = await listener.recv(timeout=2.0)
+            assert note is not None
+            assert note.payload == "ping"
 
     # 5. TestDB(pool, schema=...) does not close caller's pool; reset_tables accepts Registry
     wrapped = TestDB(dorm_db, schema=dorm_db.schema)
@@ -476,7 +477,7 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
     assert await dorm_db.scalar(pg.lit(1)) == 1
 
     await dorm_db.insert(Region(code="RST-1", name="Reset Me"))
-    reg = pg.Registry(*ALL_TABLES)
+    reg = pg.Registry(Region, SpeciesType)
     cleared = await reset_tables(dorm_db, reg)
     assert "region" in cleared
     assert "species_type" not in cleared

@@ -22,7 +22,7 @@ def select[TT: TypeTable](table: type[TT]) -> Select[TT]: ...
 def select(table: CteTarget | UnnestSource) -> Select[ResultRow]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +36 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +35 more
 <!-- /dorm:sig -->
 
 Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
@@ -338,7 +338,6 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
         update_cols: Sequence[ColBase] | None = None,
-        preserve: Sequence[ColBase] | None = None,
         assignments: Assign[T] | Sequence[Assign[T]] = (),
         where: BoolPredicate | None = None,
         **sets: UpdateValue | UnsetType,
@@ -365,6 +364,69 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
         c4: ReturningExpr[T4],
         /,
     ) -> Returning[tuple[T1, T2, T3, T4]]: ...
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5]]: ...
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6]]: ...
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+        T8: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        c8: ReturningExpr[T8],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
     @overload
     def returning(
         self, *targets: ColBase | ReturningRefBase | ExprBase
@@ -390,7 +452,6 @@ class InsertFromSelect[T: Table](_OnConflictMixin[T], Executable[T]):
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
         update_cols: Sequence[ColBase] | None = None,
-        preserve: Sequence[ColBase] | None = None,
         assignments: Assign[T] | Sequence[Assign[T]] = (),
         where: BoolPredicate | None = None,
         **sets: UpdateValue | UnsetType,
@@ -417,6 +478,69 @@ class InsertFromSelect[T: Table](_OnConflictMixin[T], Executable[T]):
         c4: ReturningExpr[T4],
         /,
     ) -> Returning[tuple[T1, T2, T3, T4]]: ...
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5]]: ...
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6]]: ...
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+        T8: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        c8: ReturningExpr[T8],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
     @overload
     def returning(
         self, *targets: ColBase | ReturningRefBase | ExprBase
@@ -450,7 +574,7 @@ def insert_many[T: Table](
 ) -> InsertMany[T]: ...
 ```
 
-Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +21 more
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +22 more
 <!-- /dorm:sig -->
 
 Starts a constant-shape bulk `INSERT` using PostgreSQL `UNNEST(...) WITH ORDINALITY ORDER BY u.ord` so any batch size shares one prepared statement. See [Bulk Insert & Upsert](../story/03_bulk_insert_and_upsert.md).
@@ -468,7 +592,6 @@ class InsertMany[T: Table](_OnConflictMixin[T], Executable[T]):
         by_name: bool = False,
         exclude: Sequence[ColBase | str] = (),
         update_cols: Sequence[ColBase] | None = None,
-        preserve: Sequence[ColBase] | None = None,
         assignments: Assign[T] | Sequence[Assign[T]] = (),
         where: BoolPredicate | None = None,
         **sets: UpdateValue | UnsetType,
@@ -495,6 +618,69 @@ class InsertMany[T: Table](_OnConflictMixin[T], Executable[T]):
         c4: ReturningExpr[T4],
         /,
     ) -> Returning[tuple[T1, T2, T3, T4]]: ...
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5]]: ...
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6]]: ...
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+        T8: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        c8: ReturningExpr[T8],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
     @overload
     def returning(
         self, *targets: ColBase | ReturningRefBase | ExprBase
@@ -557,6 +743,69 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
         /,
     ) -> Returning[tuple[T1, T2, T3, T4]]: ...
     @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5]]: ...
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6]]: ...
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+        T8: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        c8: ReturningExpr[T8],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+    @overload
     def returning(
         self, *targets: ColBase | ReturningRefBase | ExprBase
     ) -> Returning[ResultRow]: ...
@@ -592,10 +841,22 @@ Column assignment pair constructed with `pg.Assign(column=..., value=...)` and p
 def delete[T: Table](table: type[T]) -> Delete[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · +6 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 7 — Payments & Chores](../story/07_inheritance_payments_tasks.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · +5 more
 <!-- /dorm:sig -->
 
 Starts a `DELETE FROM <table>` builder. Raises `UnsafeDmlError` if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
+
+### `truncate` {#truncate}
+
+<!-- dorm:sig pgdorm:truncate -->
+```python title="signature"
+def truncate[T: Table](table: type[T]) -> Truncate[T]: ...
+```
+
+Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
+<!-- /dorm:sig -->
+
+Builds a `TRUNCATE <table>` statement strictly restricted to `temp=True` (`pg_temp`) tables. Refuses permanent tables at compile time with `QueryBuildError`. See [Graph Topology & Paths](../cookbook/graph-topology-and-paths.md).
 
 ### `Delete` {#Delete}
 
@@ -628,6 +889,69 @@ class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]):
         c4: ReturningExpr[T4],
         /,
     ) -> Returning[tuple[T1, T2, T3, T4]]: ...
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5]]: ...
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6]]: ...
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+        T8: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        c8: ReturningExpr[T8],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
     @overload
     def returning(
         self, *targets: ColBase | ReturningRefBase | ExprBase
@@ -725,6 +1049,69 @@ class Merge[TargetT: Table, SourceT: Table](_AllowFullTableMixin[TargetT], Execu
         c4: ReturningExpr[T4],
         /,
     ) -> Returning[tuple[T1, T2, T3, T4]]: ...
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5]]: ...
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6]]: ...
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+        T8: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        c8: ReturningExpr[T8],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
     @overload
     def returning(
         self, *targets: ColBase | ReturningRefBase | ExprBase

@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import NamedTuple, assert_type
+from typing import Annotated, NamedTuple, assert_type
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel
@@ -613,8 +613,8 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
             assert_type(h_ex, pgt.PipeHandle[bool])
             h_cnt = rpipe.scalar(pg.count())
             assert_type(h_cnt, pgt.PipeHandle[int])
-            h_opt = rpipe.scalar_or_none(pg.select(Guest).columns(Guest.email))
-            assert_type(h_opt, pgt.PipeHandle[str])
+            h_opt = rpipe.add(pg.select(Guest).columns(Guest.email))
+            assert_type(h_opt, pgt.PipeHandle[tuple[str]])
             h_col = rpipe.add(pg.select(Guest).columns(Guest.guest_id))
             assert_type(h_col, pgt.PipeHandle[tuple[int]])
         assert_type(h_g.one_or_none(), Guest | None)

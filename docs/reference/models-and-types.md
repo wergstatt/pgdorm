@@ -59,8 +59,6 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         values: Sequence[T] | ParamRef[Sequence[T]] | ParamRef[list[T]] | UntypedParamRef,
     ) -> Expr[bool]: ...
     def ne_all(self, values: Sequence[T]) -> Expr[bool]: ...
-    def overlaps(self, other: TypedOperand[T]) -> Expr[bool]: ...
-    def contains(self, other: ExprArg) -> Expr[bool]: ...
     def to(self, value: TypedOperand[T] | UnsetType) -> Assign[Never]: ...
     @classmethod
     def from_resolved(
@@ -79,9 +77,9 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def is_not_null(self) -> Expr[bool]: ...
     def is_distinct_from(self, o: _TOp[T]) -> Expr[bool]: ...
     def is_not_distinct_from(self, o: _TOp[T]) -> Expr[bool]: ...
-    def like(self, p: str) -> Expr[bool]: ...
-    def not_like(self, p: str) -> Expr[bool]: ...
-    def ilike(self, p: str) -> Expr[bool]: ...
+    def like(self, p: str | ValueExpr[str]) -> Expr[bool]: ...
+    def not_like(self, p: str | ValueExpr[str]) -> Expr[bool]: ...
+    def ilike(self, p: str | ValueExpr[str]) -> Expr[bool]: ...
     def concat(self, other: TypedOperand[T]) -> Expr[T]: ...
     def between(self, lo: TypedOperand[T], hi: TypedOperand[T]) -> Expr[bool]: ...
     def not_between(self, lo: TypedOperand[T], hi: TypedOperand[T]) -> Expr[bool]: ...
@@ -94,6 +92,8 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def iregex(self, p: str | ValueExpr[str]) -> Expr[bool]: ...
     def not_regex(self, p: str | ValueExpr[str]) -> Expr[bool]: ...
     def not_iregex(self, p: str | ValueExpr[str]) -> Expr[bool]: ...
+    def overlaps(self, other: TypedOperand[T]) -> Expr[bool]: ...
+    def contains(self, other: ExprArg) -> Expr[bool]: ...
     def contained_by(self, other: ExprArg) -> Expr[bool]: ...
     def inet_contained_by(self, other: ExprArg) -> Expr[bool]: ...
     def inet_contained_by_or_eq(self, other: ExprArg) -> Expr[bool]: ...
@@ -153,9 +153,6 @@ def col(
     unique: bool = False,
     nulls: UniqueNulls | None = None,
     index: bool = False,
-    max_len: int | None = None,
-    precision: int | None = None,
-    scale: int | None = None,
     server_managed: bool = False,
     immutable: bool = False,
     secret: bool = False,
@@ -165,7 +162,7 @@ def col(
 ) -> _FieldSpecReturn: ...
 ```
 
-Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +13 more
+Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +14 more
 <!-- /dorm:sig -->
 
 Declares column metadata on a `Table` field: uniqueness (`unique`), server-populated values (`server_managed`), write-once immutability (`immutable=True`, allowed on `INSERT`, rejected on `UPDATE`/`Patch`, and auto-skipped on `by_name=True` upserts), redaction in `repr`/logs (`secret`), literal/server-side/client-side defaults, and PostgreSQL column descriptions via `comment=` (also supported across `fk`, `logical_fk`, `self_fk`, `public_id`, `partition_key`, `generated`, `created_at`, `updated_at`, `discriminator`, and `jsonb`; empty strings and NUL bytes raise `SchemaLintError`).
@@ -233,9 +230,9 @@ Declares a logical (non-DDL) foreign key to an external `read_only=True` table (
 <!-- dorm:sig pgdorm:self_fk -->
 ```python title="signature"
 def self_fk(
-    target_col: str | None = None,
     *,
     on_delete: OnDelete,
+    target_col: str | None = None,
     auto_index: bool = True,
     unique: bool = False,
     nulls: UniqueNulls | None = None,
@@ -575,7 +572,7 @@ class Index:
         nulls: UniqueNulls | None = None,
         where: BoolPredicate | None = None,
         using: IndexMethod | IndexAccessMethod = IndexMethod.BTREE,
-        opclass: str | None = None,
+        include: Sequence[ColRefArg] = (),
         with_: Mapping[str, StorageParamValue] | None = None,
     ) -> None: ...
     col_refs: tuple[IndexColArg, ...]
@@ -584,7 +581,7 @@ class Index:
     where_sql: str | None = None
     where_cols: tuple[str, ...] = ()
     using: IndexMethod | IndexAccessMethod = IndexMethod.BTREE
-    opclass: str | None = None
+    include_refs: tuple[ColRefArg, ...] = ()
     storage_params: tuple[tuple[str, str], ...] = ()
 ```
 
@@ -713,7 +710,7 @@ class Patch[T: Table = Table](_DtoBase[T]):
     def set[V: PgValue](self, column: Col[V], value: V | UnsetType) -> Self: ...
     def get[V: PgValue](self, column: Col[V]) -> V | UnsetType: ...
     def dirty_fields(self) -> tuple[str, ...]: ...
-    def to_values(self) -> dict[str, PgValue]: ...
+    def to_dict(self) -> dict[str, PgValue]: ...
     @property
     def target(self) -> type[T]: ...
 ```
@@ -801,7 +798,7 @@ Maps a Python `int` field to PostgreSQL `SMALLINT` (`int2`).
 type Int4 = Annotated[int, _PgTypeHint(pg_type="int4", explicit_int_width=True)]
 ```
 
-Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · [Dormitory Schema (Full Example)](dormitory-schema.md) · [TypeTable vs. ENUM Evolution](../story/field_notes_type_tables_and_enums.md)
 <!-- /dorm:sig -->
 
 Maps a Python `int` field to PostgreSQL `INTEGER` (`int4`).
@@ -907,6 +904,21 @@ Used in: [Dormitory Schema (Full Example)](dormitory-schema.md)
 
 `Annotated` metadata marker for `str` fields, emitting `VARCHAR(length)`.
 
+### `Collate` {#Collate}
+
+<!-- dorm:sig pgdorm:Collate -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Collate:
+    def __init__(self, name: str) -> None: ...
+    name: str
+```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+<!-- /dorm:sig -->
+
+`Annotated` metadata marker for `str` fields binding an explicit PostgreSQL collation (for example `Annotated[str, pg.Collate("ops.room_natural")]`). See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+
 ### `Timestamp` {#Timestamp}
 
 <!-- dorm:sig pgdorm:Timestamp -->
@@ -943,17 +955,15 @@ Type alias for PostgreSQL `CIDR` network blocks (`IPv4Network | IPv6Network`). A
 
 ### `PgInfinity` {#PgInfinity}
 
-<!-- dorm:sig pgdorm:PgInfinity -->
+<!-- dorm:sig pgdorm.enums:PgInfinity -->
 ```python title="signature"
 class PgInfinity(StrEnum):
     POSITIVE = "infinity"
     NEGATIVE = "-infinity"
 ```
-
-Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
-Lossless PostgreSQL `'infinity'` / `'-infinity'` sentinel (`POSITIVE` / `NEGATIVE`) for `DATE`, `TIMESTAMP`, `TIMESTAMPTZ`, and unbounded `Range` endpoints. Also exported from `pgdorm.enums` and `pgdorm.typing`.
+Lossless PostgreSQL `'infinity'` / `'-infinity'` sentinel (`POSITIVE` / `NEGATIVE`) for `DATE`, `TIMESTAMP`, `TIMESTAMPTZ`, and unbounded `Range` endpoints. Exported from `pgdorm.enums` and `pgdorm.typing`.
 
 ### `Range` {#Range}
 
@@ -1180,30 +1190,6 @@ Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 
 PostgreSQL `regconfig` text-search configuration type marker (`Annotated[str, ...]`) accepted by `pg.cast(..., pg.RegConfig)`, `pg.lit(..., pg_type=pg.RegConfig)`, and `pg.ts_headline(..., config=...)`.
 
-### `int4` {#int4}
-
-<!-- dorm:sig pgdorm:int4 -->
-```python title="signature"
-def int4(value: int) -> Expr[int]: ...
-```
-
-Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
-<!-- /dorm:sig -->
-
-Binds an explicit PostgreSQL `INTEGER` (`int4`) literal expression, useful when calling PostgreSQL functions or set-returning functions with strict `int4` overload signatures.
-
-### `text_array` {#text_array}
-
-<!-- dorm:sig pgdorm:text_array -->
-```python title="signature"
-def text_array(values: Sequence[str]) -> Expr[list[str]]: ...
-```
-
-Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
-<!-- /dorm:sig -->
-
-Binds an explicit PostgreSQL `TEXT[]` array literal expression, useful for array operators and set-returning functions such as `unnest(pg.text_array(...))`.
-
 ---
 
 ## ERD & Engine Introspection
@@ -1289,7 +1275,7 @@ class Role:
     grants: tuple[Grant, ...] = ()
 ```
 
-Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
+Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
 Declarative PostgreSQL capability role (`NOLOGIN NOBYPASSRLS`, zero passwords) carrying immutable `pg.Grant` entries and registered via `pg.Registry(..., roles=...)`.
@@ -1348,7 +1334,7 @@ Declarative Row-Level Security policy declared inside `Table.__constraints__(cls
 
 ### `Privilege` {#Privilege}
 
-<!-- dorm:sig pgdorm:Privilege -->
+<!-- dorm:sig pgdorm.enums:Privilege -->
 ```python title="signature"
 class Privilege(StrEnum):
     USAGE = "USAGE"
@@ -1362,25 +1348,21 @@ class Privilege(StrEnum):
     TRIGGER = "TRIGGER"
     ALL = "ALL"
 ```
-
-Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
-Strict `StrEnum` of PostgreSQL schema, table, and sequence privilege keywords (`USAGE`, `CREATE`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER`, `ALL`).
+Strict `StrEnum` of PostgreSQL schema, table, and sequence privilege keywords (`USAGE`, `CREATE`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER`, `ALL`). Exported from `pgdorm.enums`.
 
 ### `DefaultPrivilegeObject` {#DefaultPrivilegeObject}
 
-<!-- dorm:sig pgdorm:DefaultPrivilegeObject -->
+<!-- dorm:sig pgdorm.enums:DefaultPrivilegeObject -->
 ```python title="signature"
 class DefaultPrivilegeObject(StrEnum):
     TABLES = "TABLES"
     SEQUENCES = "SEQUENCES"
 ```
-
-Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
-Strict `StrEnum` targeting future objects in `ALTER DEFAULT PRIVILEGES` (`TABLES`, `SEQUENCES`).
+Strict `StrEnum` targeting future objects in `ALTER DEFAULT PRIVILEGES` (`TABLES`, `SEQUENCES`). Exported from `pgdorm.enums`.
 
 
 

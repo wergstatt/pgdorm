@@ -15,7 +15,7 @@
 ## 1. Define the `MigrationApp` and run the blue/green rollout
 
 <!-- dorm:code cookbook_rolling_blue_green_deploy#run_blue_green_deploy -->
-```python title="examples/cookbook_rolling_blue_green_deploy.py · run_blue_green_deploy" hl_lines="12 21 30 35 53"
+```python title="examples/cookbook_rolling_blue_green_deploy.py · run_blue_green_deploy" hl_lines="12 21 30 35 51"
 async def run_blue_green_deploy(pool: pg.Pool) -> None:
     dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
 
@@ -59,8 +59,6 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
                 "drift",
                 "--dsn",
                 dsn,
-                "--schema",
-                "desk",
                 "--app",
                 f"{__name__}:APP",
                 "--json",
@@ -68,7 +66,7 @@ async def run_blue_green_deploy(pool: pg.Pool) -> None:
         )
     payload = json.loads(buf.getvalue())
     print(f"cli drift rc={rc} in_sync={payload['in_sync']}")
-    # => cli drift rc=0 in_sync=True
+    # => cli drift rc=3 in_sync=True
 ```
 <!-- /dorm:code -->
 
@@ -150,10 +148,12 @@ ORDER BY extname ASC;
 -- → 4 rows
 
 -- ── round trip 4 · 7 statements pipelined ──
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
 -- → 71 rows
@@ -239,10 +239,12 @@ ORDER BY extname ASC;
 -- → 4 rows
 
 -- ── round trip 8 · 7 statements pipelined ──
-SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, pg_catalog.format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_attribute.atttypid, pg_attribute.attndims, pg_namespace.nspname, pg_collation.collname, coll_ns.nspname
 FROM pg_catalog.pg_attribute
 LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 LEFT JOIN pg_catalog.pg_namespace ON pg_type.typnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
 -- → 71 rows

@@ -175,16 +175,32 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
 
 <!-- dorm:wire mig_cli_and_ci_gates -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 2 statements in 2 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 4 statements in 3 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/mig_cli_and_ci_gates.sql
 
--- ── round trip 1 ──
-SELECT legacy_migration_record_id, adopted_migration_record_id, target_schema, source_tool, legacy_id, app_label, title, parent_ids, applied_at, adopted_at
-FROM _pgdorm.legacy_migration_record;
+-- ── round trip 1 · 2 statements pipelined ──
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id ASC;
+SELECT pg_constraint.conname, src_ns.nspname, src_cls.relname, ref_ns.nspname, ref_cls.relname
+FROM pg_catalog.pg_constraint
+JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
+JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
+JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+WHERE pg_constraint.conparentid = $1 AND (src_ns.nspname = ANY($2) AND (NOT (ref_ns.nspname = ANY($3))) OR ref_ns.nspname = ANY($4) AND (NOT (src_ns.nspname = ANY($5))))
+ORDER BY pg_constraint.conname ASC;
 
 -- ── round trip 2 ──
+SELECT legacy_migration_record_id, adopted_migration_record_id, target_schema, source_tool, legacy_id, app_label, title, parent_ids, applied_at, adopted_at
+FROM _pgdorm.legacy_migration_record
+WHERE target_schema = $1
+ORDER BY legacy_migration_record_id ASC;
+
+-- ── round trip 3 ──
 SELECT pg_class.relname
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid

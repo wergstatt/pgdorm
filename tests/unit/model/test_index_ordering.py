@@ -163,24 +163,8 @@ def test_auto_ix_ident_opclasses_and_method_non_collision() -> None:
 
 
 def test_collate_annotation_auto_ex_ident_and_unlogged_external_partition() -> None:
-    from typing import Annotated
-
     from pgdorm.model import Collate, auto_ex_ident, required_extension_specs
-
-    class CollatedEntry(pg.Table, schema="public"):
-        collated_entry_id: pg.Col[int] = pg.pk()
-        label: pg.Col[Annotated[str, Collate("C")]]
-        icu_label: pg.Col[Annotated[str, pg.MaxLen(32), Collate('"en-US-x-icu"')]]
-        alt_label: pg.Col[Annotated[str, Collate("pg_catalog.C")]]
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.Index(
-                    pg.Index.col(pg.func("lower", cls.label), opclass="gin_trgm_ops"),
-                    using=pg.enums.IndexMethod.GIN,
-                ),
-            )
+    from tests.test_support.model_fixtures import CollatedEntry
 
     ir = CollatedEntry._to_ir_spec()
     by_name = {c.name: c for c in ir.columns}

@@ -239,6 +239,14 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         reason="RLS-enabled FrontDeskNote state matching the applied policy migration.",
     ),
     CompanionEntry(
+        example_slug="mig_advanced_pg_evolution",
+        class_name="RoomLabel",
+        category=CompanionCategory.TYPE_DEMO,
+        reason=(
+            "Collated label table showcasing CreateCollation, pg.Collate, INCLUDE, and opclasses."
+        ),
+    ),
+    CompanionEntry(
         example_slug="mig_backfills_expand_contract",
         class_name="Guest",
         category=CompanionCategory.MIGRATION_STATE,

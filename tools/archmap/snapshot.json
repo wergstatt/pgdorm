@@ -74,7 +74,7 @@
       ],
       [
         "pgdorm.model",
-        62
+        61
       ],
       [
         "pgdorm.enums",
@@ -95,15 +95,15 @@
         23
       ],
       [
+        "pgdorm.runtime._pool",
+        15
+      ],
+      [
         "pgdorm.model._table",
         14
       ],
       [
         "pgdorm.query",
-        14
-      ],
-      [
-        "pgdorm.runtime._pool",
         14
       ],
       [
@@ -160,11 +160,6 @@
       [
         "pgdorm.migrate",
         "pgdorm.migrate.enums",
-        1
-      ],
-      [
-        "pgdorm.migrate",
-        "pgdorm.model",
         1
       ],
       [

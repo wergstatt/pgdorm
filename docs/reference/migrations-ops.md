@@ -108,7 +108,10 @@ class AddUnique(_TableOp):
     table: TableRef
     unique: UniqueSnapshot
     transactional_only: bool = False
+    using_index: str | None = None
 ```
+
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md)
 <!-- /dorm:sig -->
 
 AddUnique(*, table: str, unique: pgdorm.migrate._catalog._models.UniqueSnapshot, transactional_only: bool = False)
@@ -191,7 +194,7 @@ class CreateIndex(_TableOp):
     partitioned: bool = False
 ```
 
-Used in: [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 CreateIndex(*, table: str, index: pgdorm.migrate._catalog._models.IndexSnapshot, partitioned: bool = False)
@@ -218,6 +221,26 @@ Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) ·
 <!-- /dorm:sig -->
 
 CreatePolicy(*, table: str, name: str, using_sql: str, with_check_sql: str | None = None)
+
+### `CreateCollation` {#CreateCollation}
+
+<!-- dorm:sig pgdorm.migrate:CreateCollation -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateCollation(_BaseOp):
+    op_kind: ClassVar[str] = "create_collation"
+    name: str
+    locale: str
+    provider: str = "icu"
+    deterministic: bool = True
+    schema: str | None = None
+    if_not_exists: bool = True
+```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+<!-- /dorm:sig -->
+
+Creates a PostgreSQL collation (such as a deterministic or natural-sort ICU collation). See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
 
 ### `CreateExtension` {#CreateExtension}
 
@@ -282,6 +305,24 @@ Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/
 
 Disable row-level security (`ALTER TABLE ... NO FORCE ROW LEVEL SECURITY` / `DISABLE ROW LEVEL SECURITY`); emitted automatically when reversing `EnableRls` (`HazardLevel.BREAKING`).
 
+### `DropCollation` {#DropCollation}
+
+<!-- dorm:sig pgdorm.migrate:DropCollation -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropCollation(_BaseOp):
+    op_kind: ClassVar[str] = "drop_collation"
+    name: str
+    schema: str | None = None
+    if_exists: bool = True
+    cascade: bool = False
+```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+<!-- /dorm:sig -->
+
+Drops a PostgreSQL collation (supports `if_exists=True` and `cascade=True`). See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+
 ### `DropColumn` {#DropColumn}
 
 <!-- dorm:sig pgdorm.migrate:DropColumn -->
@@ -325,7 +366,7 @@ class DropConstraint(_TableOp):
     schema: str | None = None
 ```
 
-Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 DropConstraint(*, table: str, name: str, constraint_kind: Literal['fk', 'pk', 'unique', 'check', 'temporal', 'unknown'] = 'unknown')
@@ -404,6 +445,8 @@ class DropTable(_TableOp):
     schema: str | None = None
     cascade: bool = False
 ```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
 <!-- /dorm:sig -->
 
 DropTable(*, table: str, cascade: bool = False)
@@ -520,6 +563,10 @@ type MigrationOp = (
     | CreateIndex
     | DropIndex
     | RenameIndex
+    | ReindexIndex
+    | RepackTable
+    | CreateCollation
+    | DropCollation
     | SyncTypeTable
     | AnalyzeTable
     | SetComment
@@ -710,6 +757,41 @@ ValidateConstraint(*, table: str, name: str)
 <!-- /dorm:nav -->
 
 ## Rename Operations
+
+### `ReindexIndex` {#ReindexIndex}
+
+<!-- dorm:sig pgdorm.migrate:ReindexIndex -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ReindexIndex(_BaseOp):
+    op_kind: ClassVar[str] = "reindex_index"
+    name: str
+    concurrently: bool = True
+    schema: str | None = None
+```
+
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md)
+<!-- /dorm:sig -->
+
+Rebuilds an existing index online via `REINDEX INDEX CONCURRENTLY` (non-transactional maintenance op). See [Online DDL & Hazards](../migrations/02_online_ddl_and_hazards.md).
+
+### `RepackTable` {#RepackTable}
+
+<!-- dorm:sig pgdorm.migrate:RepackTable -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RepackTable(_TableOp):
+    op_kind: ClassVar[str] = "repack_table"
+    table: TableRef
+    using_index: str | None = None
+    concurrently: bool = True
+    analyze: bool = False
+```
+
+Used in: [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md)
+<!-- /dorm:sig -->
+
+Reclaims table bloat online via `REPACK (CONCURRENTLY)` (non-transactional maintenance op, capability-gated before hitting the wire on older servers). See [Online DDL & Hazards](../migrations/02_online_ddl_and_hazards.md).
 
 ### `RenameConstraint` {#RenameConstraint}
 

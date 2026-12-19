@@ -40,7 +40,7 @@ async def rls_tenant_request(
     # BEGIN + set_config(role, tenant) + SELECT (RLS-filtered) + UPDATE + COMMIT in 1 RTT.
     async with (
         self._pool.transaction(
-            local_settings={"role": RLS_ROLE, "app.tenant_id": tenant_id}
+            role=pg.Role(RLS_ROLE), local_settings={"app.tenant_id": tenant_id}
         ) as tx,
         tx.pipeline(commit=True) as pipe,
     ):

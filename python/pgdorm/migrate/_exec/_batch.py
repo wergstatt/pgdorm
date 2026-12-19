@@ -112,7 +112,6 @@ async def _run_create_role_savepoint(tx: Transaction, ddl: RustCompiledDdl) -> N
 
 
 _OBJECT_NOT_IN_PREREQ_SQLSTATE = "55000"
-_TRUE = True
 _ADD_NN_NV_RE = re.compile(
     r'^ALTER TABLE (?:"([^"]+)"|([^.\s"]+))?(?:\.(?:"([^"]+)"|([^\s"]+)))?\n'
     r'  ADD CONSTRAINT (?:"([^"]+)"|([^\s"]+)) NOT NULL (?:"([^"]+)"|([^\s"]+)) NOT VALID$'
@@ -161,7 +160,12 @@ async def _has_validated_not_null(
     eff_schema = schema or conn.search_path or "public"
     rows = await conn.all(
         select(PgConstraint)
-        .columns(PgAttribute.attnum, PgConstraint.conkey, PgConstraint.convalidated)
+        .columns(
+            PgAttribute.attnum,
+            PgAttribute.attnotnull,
+            PgConstraint.conkey,
+            PgConstraint.convalidated,
+        )
         .join(PgClass, via=PgConstraint.conrelid)
         .join(PgNamespace, via=PgClass.relnamespace)
         .join(
@@ -172,12 +176,11 @@ async def _has_validated_not_null(
             (PgNamespace.nspname == eff_schema)
             & (PgClass.relname == table)
             & (PgConstraint.contype == "n")
-            & (PgAttribute.attnotnull == _TRUE)
         )
     )
     return any(
-        bool(validated) and isinstance(conkey, Sequence) and attnum in conkey
-        for attnum, conkey, validated in rows
+        bool(attnotnull) and bool(validated) and isinstance(conkey, Sequence) and attnum in conkey
+        for attnum, attnotnull, conkey, validated in rows
     )
 
 

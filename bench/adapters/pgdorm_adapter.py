@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import TypeAdapter
 
@@ -27,7 +27,7 @@ class DoorEvent(pg.Table, schema="bench_pgdorm"):
     door_event_id: Col[int] = pg.pk()
     category: Col[str]
     code: Col[pg.Int4]
-    amount: Col[Decimal] = pg.col(precision=12, scale=2)
+    amount: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()
     active: Col[bool]
     recorded_at: Col[datetime]
 
@@ -37,7 +37,7 @@ class CheckoutBooking(pg.Table, schema="bench_pgdorm"):
     reference_code: Col[str]
     guest_name: Col[str]
     nights: Col[pg.Int4]
-    total_eur: Col[Decimal] = pg.col(precision=12, scale=2)
+    total_eur: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()
 
 
 class CheckoutCharge(pg.Table, schema="bench_pgdorm"):
@@ -45,21 +45,21 @@ class CheckoutCharge(pg.Table, schema="bench_pgdorm"):
     checkout_booking_id: Col[int] = pg.fk(CheckoutBooking, on_delete=pg.enums.OnDelete.CASCADE)
     description: Col[str]
     quantity: Col[pg.Int4]
-    unit_price: Col[Decimal] = pg.col(precision=12, scale=2)
+    unit_price: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()
 
 
 class RateFeed(pg.Table, schema="bench_pgdorm"):
     rate_feed_id: Col[int] = pg.pk()
     sku: Col[str] = pg.col(unique=True)
     label: Col[str]
-    rate: Col[Decimal] = pg.col(precision=10, scale=2)
+    rate: Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.col()
     active: Col[bool]
 
 
 class StageRateFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     sku: Col[str]
     label: Col[str]
-    rate: Col[Decimal] = pg.col(precision=10, scale=2)
+    rate: Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.col()
     active: Col[bool]
 
 
@@ -67,7 +67,7 @@ class FrontDeskNote(pg.Table, schema="bench_pgdorm"):
     front_desk_note_id: Col[int] = pg.pk()
     tenant_id: Col[str]
     code: Col[str] = pg.col(unique=True)
-    balance: Col[Decimal] = pg.col(precision=12, scale=2)
+    balance: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
@@ -359,7 +359,7 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
         # BEGIN + set_config(role, tenant) + SELECT (RLS-filtered) + UPDATE + COMMIT in 1 RTT.
         async with (
             self._pool.transaction(
-                local_settings={"role": RLS_ROLE, "app.tenant_id": tenant_id}
+                role=pg.Role(RLS_ROLE), local_settings={"app.tenant_id": tenant_id}
             ) as tx,
             tx.pipeline(commit=True) as pipe,
         ):

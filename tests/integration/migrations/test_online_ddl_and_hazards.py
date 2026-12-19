@@ -593,6 +593,7 @@ async def test_online_set_not_null_is_idempotent_when_already_validated(
             """
             CREATE TABLE core.unval_item (
                 unval_item_id bigint PRIMARY KEY,
+                name text,
                 label text
             );
             ALTER TABLE core.unval_item ADD CONSTRAINT nn_unval_label NOT NULL label NOT VALID;
@@ -607,6 +608,13 @@ async def test_online_set_not_null_is_idempotent_when_already_validated(
             online=True,
         )
     assert exc_info.value.sqlstate == "55000"
+
+    # With a sibling table holding a nullable column, direct execute_step skips the validated
+    # NOT NULL column cleanly even when SKIPPED_NN_CONSTRAINTS is unbound.
+    step_nn = pgm.compile_plan(
+        (pgm.SetNotNull(table="region", column="name"),), schema="core", online=True
+    ).steps[0]
+    await pgm.execute_step(pg_db, step_nn)
 
 
 async def test_online_maintenance_collations_unique_using_index_and_cyclic_fks(
@@ -750,20 +758,31 @@ async def test_online_maintenance_collations_unique_using_index_and_cyclic_fks(
 async def test_pg_truncate_temp_table_and_1rtt_create_partitions(pg_db: TestDB) -> None:
     from datetime import UTC, datetime
 
-    from schema.core import StageRegionDepthSession
+    from schema.core import StageRegionDepth, StageRegionDepthSession
 
-    await pg_db.create_all(StageRegionDepthSession)
-    async with pg_db.transaction() as tx:
-        await tx.execute(
-            pg.insert_many(
-                StageRegionDepthSession,
+    if pg_db.pool_mode == pg.enums.PoolMode.DIRECT:
+        await pg_db.create_all(StageRegionDepthSession)
+        async with pg_db.transaction() as tx:
+            await tx.execute(
+                pg.insert_many(
+                    StageRegionDepthSession,
+                    [{"region_id": 1, "depth": 0}, {"region_id": 2, "depth": 1}],
+                    by_name=True,
+                )
+            )
+            assert len(await tx.all(pg.select(StageRegionDepthSession))) == 2
+            await tx.execute(pg.truncate(StageRegionDepthSession))
+            assert await tx.all(pg.select(StageRegionDepthSession)) == []
+    else:
+        async with pg_db.transaction() as tx:
+            await tx.stage(
+                StageRegionDepth,
                 [{"region_id": 1, "depth": 0}, {"region_id": 2, "depth": 1}],
                 by_name=True,
             )
-        )
-        assert len(await tx.all(pg.select(StageRegionDepthSession))) == 2
-        await tx.execute(pg.truncate(StageRegionDepthSession))
-        assert await tx.all(pg.select(StageRegionDepthSession)) == []
+            assert len(await tx.all(pg.select(StageRegionDepth))) == 2
+            await tx.execute(pg.truncate(StageRegionDepth))
+            assert await tx.all(pg.select(StageRegionDepth)) == []
 
     # 1-RTT batch create_partitions on both Pool and Transaction
     for sch in ("security", "desk", "core"):

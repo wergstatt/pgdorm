@@ -205,7 +205,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_advanced_pg_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 277 statements in 55 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 300 statements in 64 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──
@@ -469,7 +469,7 @@ FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord);
 -- → 21 affected
 COMMIT;
 
--- … 228 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
+-- … 251 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
 ```
 
 </details>

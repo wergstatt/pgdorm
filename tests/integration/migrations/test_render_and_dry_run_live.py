@@ -96,12 +96,18 @@ async def test_render_from_empty_online_plan_sql_and_upgrade_dry_run_live(
         encoding="utf-8",
     )
 
-    # 3. `upgrade --sql` without `--dry-run` fails cleanly without running DDL
+    # 3. `upgrade --sql` and `--check` without `--dry-run` fail cleanly without running DDL
     rc_err, _, err_msg = await _invoke(
         capsys, "migration", "upgrade", "--sql", "--dir", str(migs_dir), *common
     )
     assert rc_err == 1
     assert "--sql requires --dry-run" in err_msg
+
+    rc_chk, _, err_chk = await _invoke(
+        capsys, "migration", "upgrade", "--check", "--dir", str(migs_dir), *common
+    )
+    assert rc_chk == 1
+    assert "--check requires --dry-run" in err_chk
 
     # `--dry-run --sql --json` conflict fails cleanly
     rc_cfl, _, err_cfl = await _invoke(
