@@ -3,7 +3,14 @@ from pathlib import Path
 import pytest
 
 from archmap.metrics import load_budget
-from repo_hygiene import MAX_FILE_BYTES, MAX_SVG_BYTES, check_files, is_allowed_path
+from repo_hygiene import (
+    MAX_CODE_FILE_BYTES,
+    MAX_CODE_FILE_LINES,
+    MAX_FILE_BYTES,
+    MAX_SVG_BYTES,
+    check_files,
+    is_allowed_path,
+)
 from repo_lint import lint_file, lint_file_issues, lint_repo_report
 
 
@@ -43,6 +50,41 @@ def test_size_caps_and_nul_byte_detection(tmp_path: Path) -> None:
     bin_py.write_bytes(b"\x00\x01binary")
     errs_bin = check_files([Path("fake.py")], root=tmp_path)
     assert any("NUL bytes" in e for e in errs_bin)
+
+
+def test_code_file_line_and_byte_ceilings(tmp_path: Path) -> None:
+    def _write(rel: str, data: bytes) -> Path:
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return Path(rel)
+
+    at_line_limit = _write("tools/exact_lines.py", b"x = 1\n" * MAX_CODE_FILE_LINES)
+    assert check_files([at_line_limit], root=tmp_path) == []
+
+    over_lines = _write("tools/too_many_lines.py", b"x = 1\n" * (MAX_CODE_FILE_LINES + 1))
+    errs_lines = check_files([over_lines], root=tmp_path)
+    assert any(f"{MAX_CODE_FILE_LINES}-line code file ceiling" in e for e in errs_lines)
+
+    at_byte_limit = _write("crates/demo/src/exact.rs", b"/" * MAX_CODE_FILE_BYTES)
+    assert check_files([at_byte_limit], root=tmp_path) == []
+
+    over_bytes = _write("crates/demo/src/wide.rs", b"/" * (MAX_CODE_FILE_BYTES + 1))
+    errs_bytes = check_files([over_bytes], root=tmp_path)
+    assert any(f"{MAX_CODE_FILE_BYTES:,}-byte code file ceiling" in e for e in errs_bytes)
+
+    both = _write("tools/huge_both.py", (b"x" * 100 + b"\n") * (MAX_CODE_FILE_LINES + 1))
+    errs_both = check_files([both], root=tmp_path)
+    assert any("line code file ceiling" in e for e in errs_both)
+    assert any("byte code file ceiling" in e for e in errs_both)
+
+    # Exempt paths and non-code files are unaffected.
+    pyi_stub = _write(
+        "python/pgdorm/_pgdorm.pyi", (b"x" * 100 + b"\n") * (MAX_CODE_FILE_LINES + 10)
+    )
+    example_py = _write("examples/long_story.py", (b"x" * 100 + b"\n") * (MAX_CODE_FILE_LINES + 10))
+    long_md = _write("docs/long.md", b"text\n" * (MAX_CODE_FILE_LINES + 10))
+    assert check_files([pyi_stub, example_py, long_md], root=tmp_path) == []
 
 
 def test_svg_hygiene_checks(tmp_path: Path) -> None:

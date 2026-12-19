@@ -169,8 +169,13 @@ max-args = 8
 "python/pgdorm/__init__.py" = ["A004"]
 "python/pgdorm/_pgdorm.pyi" = ["A002"]
 "python/pgdorm/model/_expr_builders.py" = ["A002"]
+"python/pgdorm/model/_schema/_expr_builders.py" = ["A002"]
 "python/pgdorm/query/__init__.py" = ["A004"]
+"python/pgdorm/query/_clauses/__init__.py" = ["A004"]
+"python/pgdorm/query/_clauses/_funcs.py" = ["A001", "A002"]
 "python/pgdorm/query/_compile.py" = ["A001"]
+"python/pgdorm/query/_compile/__init__.py" = ["A004"]
+"python/pgdorm/query/_compile/_compile.py" = ["A001"]
 "python/pgdorm/query/_funcs.py" = ["A001", "A002"]
 "python/pgdorm/migrate/_cli/_app.py" = ["T201"]
 "examples/**" = ["PT", "T201", "INP001"]
@@ -190,7 +195,7 @@ max-args = 8
 "tools/test_*.py" = ["PLC0415", "PLR0915"]
 "tools/test_rust_cov_ffi.py" = ["S108"]
 "tools/test_verify.py" = ["S108"]
-"tools/release.py" = ["PLR0911", "S310"]
+"tools/release_git.py" = ["PLR0911", "S310"]
 "tools/repo_hygiene.py" = ["S314"]
 "tests/**" = ["ARG001", "DTZ001", "N806", "T201", "INP001", "PLC0415", "PLR0912", "PLR0915", "S105", "S106", "S603", "S607"]
 "tests/integration/migrations/test_cli.py" = ["S608"]
@@ -290,6 +295,30 @@ name = "Subpackages flow strictly downward (testing > typing > migrate > runtime
 type = "layers"
 containers = ["pgdorm"]
 layers = ["testing", "typing", "migrate", "runtime", "query", "model", "enums"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+id = "model-layers"
+name = "pgdorm.model sub-layers flow strictly downward (_schema > _rules > _fields > _expr)"
+type = "layers"
+containers = ["pgdorm.model"]
+layers = ["_schema", "_rules", "_fields", "_expr"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+id = "query-layers"
+name = "pgdorm.query sub-layers flow strictly downward (_compile > _ast > _clauses)"
+type = "layers"
+containers = ["pgdorm.query"]
+layers = ["_compile", "_ast", "_clauses"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+id = "runtime-layers"
+name = "pgdorm.runtime sub-layers flow strictly downward (_pool > _exec > _sql_cov > _primitives)"
+type = "layers"
+containers = ["pgdorm.runtime"]
+layers = ["_pool", "_exec", "_sql_cov", "_primitives"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]

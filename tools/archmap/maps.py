@@ -9,6 +9,9 @@ from archmap.pygraph import python_graph
 from archmap.rustgraph import crates, rust_modules
 
 type Source = Literal["python", "cargo", "cargo-modules"]
+MODEL = tuple(f"pgdorm.model.{n}" for n in ("_expr", "_fields", "_rules", "_schema"))
+QUERY = tuple(f"pgdorm.query.{n}" for n in ("_clauses", "_ast", "_compile"))
+RUNTIME = tuple(f"pgdorm.runtime.{n}" for n in ("_primitives", "_sql_cov", "_exec", "_pool"))
 MIGRATE = tuple(f"pgdorm.migrate.{n}" for n in ("_catalog", "_plan", "_exec", "_cli"))
 RUST_CRATES = (
     "pgdorm-ir",
@@ -49,21 +52,21 @@ DIAGRAMS: tuple[Diagram, ...] = (
     ),
     Diagram(
         stem="arch-model",
-        title="Module dependencies inside pgdorm.model",
+        title="Module dependencies inside the four pgdorm.model sub-layers",
         source="python",
-        build=lambda: modules_dot(python_graph(), ("pgdorm.model",), "model"),
+        build=lambda: modules_dot(python_graph(), MODEL, "model"),
     ),
     Diagram(
         stem="arch-query",
-        title="Module dependencies inside pgdorm.query",
+        title="Module dependencies inside the three pgdorm.query sub-layers",
         source="python",
-        build=lambda: modules_dot(python_graph(), ("pgdorm.query",), "query"),
+        build=lambda: modules_dot(python_graph(), QUERY, "query"),
     ),
     Diagram(
         stem="arch-runtime",
-        title="Module dependencies inside pgdorm.runtime",
+        title="Module dependencies inside the four pgdorm.runtime sub-layers",
         source="python",
-        build=lambda: modules_dot(python_graph(), ("pgdorm.runtime",), "runtime"),
+        build=lambda: modules_dot(python_graph(), RUNTIME, "runtime"),
     ),
     Diagram(
         stem="arch-migrate",

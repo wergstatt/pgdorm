@@ -13,8 +13,19 @@ RUST_EXT = "pgdorm._pgdorm"
 GROUPS = (
     RUST_EXT,
     "pgdorm.enums",
+    "pgdorm.model._expr",
+    "pgdorm.model._fields",
+    "pgdorm.model._rules",
+    "pgdorm.model._schema",
     "pgdorm.model",
+    "pgdorm.query._clauses",
+    "pgdorm.query._ast",
+    "pgdorm.query._compile",
     "pgdorm.query",
+    "pgdorm.runtime._primitives",
+    "pgdorm.runtime._sql_cov",
+    "pgdorm.runtime._exec",
+    "pgdorm.runtime._pool",
     "pgdorm.runtime",
     "pgdorm.migrate.enums",
     "pgdorm.migrate._catalog",
@@ -26,6 +37,7 @@ GROUPS = (
     "pgdorm",
     "pgdorm.testing",
 )
+_LAYERED_PACKAGES = frozenset({"model", "query", "runtime", "migrate"})
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -53,11 +65,11 @@ class PyGraph:
 
 
 def group_of(module: str) -> str:
-    """The drawn group of a module: a subpackage, a migrate sub-layer, or a top-level module."""
+    """The drawn group of a module: a subpackage, a depth-3 sub-layer, or a top-level module."""
     if module == RUST_EXT:
         return RUST_EXT
     parts = module.split(".")
-    if len(parts) >= 3 and parts[1] == "migrate" and parts[2] != "__main__":
+    if len(parts) >= 3 and parts[1] in _LAYERED_PACKAGES and parts[2] != "__main__":
         return ".".join(parts[:3])
     return ".".join(parts[:2])
 

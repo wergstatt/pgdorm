@@ -32,20 +32,9 @@ def _group_kind(group: str) -> str:
         return "rust"
     if group.startswith("pgdorm.migrate"):
         return "migrate"
-    return (
-        "core"
-        if group
-        in (
-            "pgdorm.model",
-            "pgdorm.query",
-            "pgdorm.plpgsql",
-            "pgdorm.routine",
-            "pgdorm.view",
-            "pgdorm.trigger",
-            "pgdorm.runtime",
-        )
-        else "surface"
-    )
+    if group.startswith(("pgdorm.model", "pgdorm.query", "pgdorm.runtime")):
+        return "core"
+    return "surface"
 
 
 def packages_dot(graph: PyGraph) -> str:
