@@ -28,8 +28,8 @@ pub use ast::{
     InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition, JoinKind, JoinOrigin,
     LockMode, MergeAction, MergeClause, MergeMatchKind, MergeReturningItem, MergeSource, MergeStmt,
     MergeValue, OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait,
-    SelectColumn, SelectItem, SelectStmt, TableFilterKind, UnnestTable, UpdateStmt, UpdateValue,
-    WindowFrame, WindowSpec,
+    SelectColumn, SelectItem, SelectStmt, TableFilterKind, TruncateStmt, UnnestTable, UpdateStmt,
+    UpdateValue, WindowFrame, WindowSpec,
 };
 pub use compose::{
     compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, QueryAst,
@@ -54,8 +54,8 @@ pub use ddl_ops::{
 pub use emit::{
     compile_delete, compile_explain, compile_explain_opts, compile_insert,
     compile_insert_from_select, compile_insert_many, compile_lock_table, compile_merge,
-    compile_raw, compile_select, compile_type_table_prune, compile_type_table_seed, compile_update,
-    wrap_server_json, TableLockMode,
+    compile_raw, compile_select, compile_truncate, compile_type_table_prune,
+    compile_type_table_seed, compile_update, wrap_server_json, TableLockMode,
 };
 pub use error::CompileError;
 pub use refs::{

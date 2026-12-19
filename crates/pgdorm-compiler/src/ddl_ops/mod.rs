@@ -43,6 +43,7 @@ pub(super) fn format_column_ddl(col: &DdlColumn) -> String {
         default_sql: col.default_sql.as_deref(),
         generated_expr: col.generated_expr.as_deref(),
         generated_stored: col.generated_stored,
+        collation: col.collation.as_deref(),
     })
 }
 
@@ -133,6 +134,10 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::ValidateConstraint { .. }
         | DdlStmt::CreateIndex { .. }
         | DdlStmt::DropIndex { .. }
+        | DdlStmt::ReindexIndex { .. }
+        | DdlStmt::RepackTable { .. }
+        | DdlStmt::CreateCollation { .. }
+        | DdlStmt::DropCollation { .. }
         | DdlStmt::AnalyzeTable { .. }
         | DdlStmt::CommentOnTable { .. }
         | DdlStmt::CommentOnColumn { .. }
@@ -173,6 +178,41 @@ pub fn compile_ddl_checked(stmt: &DdlStmt) -> Result<String, pgdorm_ir::IrError>
         }
         DdlStmt::CreateIndex { opclasses, .. } => {
             pgdorm_ir::validate_opclasses(opclasses)?;
+            Ok(compile_ddl(stmt))
+        }
+        DdlStmt::CreateTable { columns, .. } => {
+            for col in columns {
+                if let Some(coll) = col.collation.as_deref() {
+                    pgdorm_ir::parse_collation_name(coll)?;
+                }
+            }
+            Ok(compile_ddl(stmt))
+        }
+        DdlStmt::AddColumn { column, .. } => {
+            if let Some(coll) = column.collation.as_deref() {
+                pgdorm_ir::parse_collation_name(coll)?;
+            }
+            Ok(compile_ddl(stmt))
+        }
+        DdlStmt::CreateCollation {
+            schema,
+            name,
+            provider,
+            locale,
+            ..
+        } => {
+            pgdorm_ir::validate_collation_def(schema, name, provider, locale)?;
+            Ok(compile_ddl(stmt))
+        }
+        DdlStmt::DropCollation { schema, name, .. } => {
+            if schema.trim().is_empty() || schema.contains('\0') {
+                return Err(pgdorm_ir::IrError::InvalidCollation {
+                    raw: schema.clone(),
+                });
+            }
+            if name.trim().is_empty() || name.contains('\0') {
+                return Err(pgdorm_ir::IrError::InvalidCollation { raw: name.clone() });
+            }
             Ok(compile_ddl(stmt))
         }
         _ => Ok(compile_ddl(stmt)),

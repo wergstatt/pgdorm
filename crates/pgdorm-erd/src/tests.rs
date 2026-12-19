@@ -17,6 +17,7 @@ fn col(name: &str, pg_type: PgType, pk: bool, nullable: bool) -> ColumnDef {
         is_discriminator: false,
         default_sql: None,
         generated: None,
+        collation: None,
         comment: None,
     }
 }

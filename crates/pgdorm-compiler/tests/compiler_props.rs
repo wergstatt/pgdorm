@@ -291,6 +291,7 @@ fn ddl_compiler_produces_balanced_sql_250_cases() {
                         default_sql: None,
                         generated_expr: None,
                         generated_stored: false,
+                        collation: None,
                     },
                     DdlColumn {
                         name: col_name,
@@ -300,6 +301,7 @@ fn ddl_compiler_produces_balanced_sql_250_cases() {
                         default_sql: Some("'default_val'".into()),
                         generated_expr: None,
                         generated_stored: false,
+                        collation: None,
                     },
                 ],
                 primary_key_name: None,
@@ -333,6 +335,7 @@ fn ddl_compiler_produces_balanced_sql_250_cases() {
                     default_sql: Some("0".into()),
                     generated_expr: None,
                     generated_stored: false,
+                    collation: None,
                 },
             },
             2 => DdlStmt::AlterColumnType {

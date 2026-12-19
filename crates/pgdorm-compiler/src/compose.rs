@@ -5,12 +5,12 @@ use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
     sql_enum, DeleteStmt, InsertFromSelectStmt, InsertManyStmt, InsertStmt, MergeStmt, OrderBy,
-    SelectStmt, UpdateStmt,
+    SelectStmt, TruncateStmt, UpdateStmt,
 };
 use crate::ddl::quote_ident;
 use crate::emit::{
     write_delete, write_insert, write_insert_from_select, write_insert_many, write_merge,
-    write_select, write_update,
+    write_select, write_truncate, write_update,
 };
 use crate::writer::{CompiledQuery, OrderQualify, SqlWriter};
 
@@ -195,6 +195,7 @@ pub enum QueryAst {
     Update(Box<UpdateStmt>),
     Delete(Box<DeleteStmt>),
     Merge(Box<MergeStmt>),
+    Truncate(Box<TruncateStmt>),
 }
 
 pub(crate) fn write_query_ast(w: &mut SqlWriter, ast: &QueryAst) {
@@ -208,5 +209,25 @@ pub(crate) fn write_query_ast(w: &mut SqlWriter, ast: &QueryAst) {
         QueryAst::Update(stmt) => write_update(w, stmt),
         QueryAst::Delete(stmt) => write_delete(w, stmt),
         QueryAst::Merge(stmt) => write_merge(w, stmt),
+        QueryAst::Truncate(stmt) => write_truncate(w, stmt),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_query_ast_emits_truncate() {
+        let mut w = SqlWriter::new(None);
+        write_query_ast(
+            &mut w,
+            &QueryAst::Truncate(Box::new(TruncateStmt {
+                schema: Some("pg_temp".into()),
+                table: "stage_buf".into(),
+                tag: None,
+            })),
+        );
+        assert_eq!(w.finish().sql, "TRUNCATE TABLE pg_temp.stage_buf");
     }
 }

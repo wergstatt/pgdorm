@@ -30,6 +30,7 @@ fn plain_col(name: impl Into<String>, pg_type: PgType, primary_key: bool) -> Col
         is_discriminator: false,
         default_sql: None,
         generated: None,
+        collation: None,
         comment: None,
     }
 }

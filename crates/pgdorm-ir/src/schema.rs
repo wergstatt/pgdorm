@@ -34,6 +34,7 @@ pub struct ColumnDef {
     pub is_discriminator: bool,
     pub default_sql: Option<String>,
     pub generated: Option<GeneratedCol>,
+    pub collation: Option<String>,
     pub comment: Option<String>,
 }
 
@@ -114,6 +115,83 @@ pub fn validate_opclass(opclass: &str) -> Result<(), IrError> {
 pub fn validate_opclasses(opclasses: &[Option<String>]) -> Result<(), IrError> {
     for oc in opclasses.iter().flatten() {
         validate_opclass(oc)?;
+    }
+    Ok(())
+}
+
+fn unquote_collation_segment(raw: &str, seg: &str) -> Result<String, IrError> {
+    let s = seg.trim();
+    if let Some(inner) = s.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')) {
+        if inner.is_empty() || !is_valid_doubled_quote_body(inner, '"') {
+            return Err(IrError::InvalidCollation {
+                raw: raw.to_owned(),
+            });
+        }
+        return Ok(inner.replace("\"\"", "\""));
+    }
+    let mut chars = s.chars();
+    let valid = matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
+    if !valid {
+        return Err(IrError::InvalidCollation {
+            raw: raw.to_owned(),
+        });
+    }
+    Ok(s.to_owned())
+}
+
+/// Parse and strictly validate a 1- or 2-segment PostgreSQL collation identifier path
+/// (`name` or `schema.name`, optionally double-quoted).
+pub fn parse_collation_name(raw: &str) -> Result<(Option<String>, String), IrError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err(IrError::InvalidCollation {
+            raw: raw.to_owned(),
+        });
+    }
+    let (parts, unclosed) = split_outside_double_quotes(trimmed, '.');
+    if unclosed || !(1..=2).contains(&parts.len()) {
+        return Err(IrError::InvalidCollation {
+            raw: raw.to_owned(),
+        });
+    }
+    if parts.len() == 2 {
+        Ok((
+            Some(unquote_collation_segment(raw, parts[0])?),
+            unquote_collation_segment(raw, parts[1])?,
+        ))
+    } else {
+        Ok((None, unquote_collation_segment(raw, parts[0])?))
+    }
+}
+
+/// Validate `CREATE COLLATION` target identifiers, provider (`icu`, `libc`, `builtin`), and locale.
+pub fn validate_collation_def(
+    schema: &str,
+    name: &str,
+    provider: &str,
+    locale: &str,
+) -> Result<(), IrError> {
+    if schema.trim().is_empty() || schema.contains('\0') {
+        return Err(IrError::InvalidCollation {
+            raw: schema.to_owned(),
+        });
+    }
+    if name.trim().is_empty() || name.contains('\0') {
+        return Err(IrError::InvalidCollation {
+            raw: name.to_owned(),
+        });
+    }
+    let prov = provider.trim().to_ascii_lowercase();
+    if !matches!(prov.as_str(), "icu" | "libc" | "builtin") {
+        return Err(IrError::InvalidCollation {
+            raw: provider.to_owned(),
+        });
+    }
+    if locale.is_empty() || locale.contains('\0') {
+        return Err(IrError::InvalidCollation {
+            raw: locale.to_owned(),
+        });
     }
     Ok(())
 }
