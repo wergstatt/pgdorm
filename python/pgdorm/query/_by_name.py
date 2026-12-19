@@ -166,20 +166,18 @@ def apply_explicit_conflict_sets(
     merged: dict[str, UpdateValue],
     *,
     update_cols: Sequence[ColBase] | None,
-    preserve: Sequence[ColBase] | None,
     assignments: Sequence[Assign],
     sets: Mapping[str, UpdateValue | UnsetType],
 ) -> set[str]:
     explicit: set[str] = set()
-    for col_group in (update_cols, preserve):
-        if col_group is not None:
-            for c in col_group:
-                if c.name not in table.__pg_columns__:
-                    raise QueryBuildError(
-                        f"Unknown column {c.name!r} in update_cols for {table.__name__}"
-                    )
-                merged[c.name] = excluded(c)
-                explicit.add(c.name)
+    if update_cols is not None:
+        for c in update_cols:
+            if c.name not in table.__pg_columns__:
+                raise QueryBuildError(
+                    f"Unknown column {c.name!r} in update_cols for {table.__name__}"
+                )
+            merged[c.name] = excluded(c)
+            explicit.add(c.name)
     explicit |= merge_assignments(table, assignments, merged)
     if unknown := sorted(set(sets) - set(table.__pg_columns__)):
         raise QueryBuildError(
@@ -211,6 +209,10 @@ def attr_field_names(obj: object) -> list[str] | None:
         return None
     if dataclasses.is_dataclass(obj):
         return [f.name for f in dataclasses.fields(obj)]
+    if isinstance(obj, tuple) and isinstance(
+        nt_fields := getattr(type(obj), "_fields", None), tuple
+    ):
+        return [str(f) for f in nt_fields]
     mf: object = getattr(type(obj), "model_fields", None)
     return [str(k) for k in mf] if isinstance(mf, Mapping) else None
 

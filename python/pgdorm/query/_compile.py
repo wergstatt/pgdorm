@@ -23,6 +23,7 @@ from pgdorm.query._compile_dml import (
     compile_insert,
     compile_insert_many,
     compile_merge,
+    compile_truncate,
     compile_update,
 )
 from pgdorm.query._compile_select import (
@@ -51,6 +52,7 @@ from pgdorm.query._dml import (
     MergeCteSource,
     MergeSelectSource,
     MergeUnnestSource,
+    Truncate,
     Update,
     _build_insert_many,
 )
@@ -590,6 +592,8 @@ def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
             out = _tuple_hydration_target(target)
         case _ if isinstance(target, _DML_CLASSES):
             out = target._table if target._hydrate_table else _tuple_hydration_target(target)
+        case Truncate():
+            out = None
         case _:
             raise TypeError(f"Unsupported statement type: {type(target).__name__}")
     return out
@@ -712,6 +716,8 @@ def _compile_raw(
             out = compile_update(inner, search_path=sp)
         case Delete():
             out = compile_delete(inner, search_path=sp)
+        case Truncate():
+            out = compile_truncate(inner, search_path=sp)
         case Merge():
             out = compile_merge(inner, search_path=sp)
         case _:

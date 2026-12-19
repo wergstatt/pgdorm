@@ -51,6 +51,7 @@ from pgdorm.query._dml import (
     MergeCteSource,
     MergeSelectSource,
     MergeUnnestSource,
+    Truncate,
     Update,
     touched_stamp_columns,
 )
@@ -324,6 +325,15 @@ def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> Rus
             tag=stmt._tag,
             origin=getattr(stmt, "_origin", None),
         )
+    )
+
+
+def compile_truncate[T: Table](stmt: Truncate[T], *, search_path: str | None) -> RustCompiledQuery:
+    tbl = stmt._table
+    return RustCompiledQuery.compile_truncate(
+        resolve_schema(tbl, search_path),
+        tbl.__pg_table__,
+        op_tag=stmt._tag,
     )
 
 

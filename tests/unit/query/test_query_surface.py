@@ -7,14 +7,19 @@ import pytest
 from pydantic import BaseModel
 
 import pgdorm as pg
+from pgdorm import migrate as pgm
 from pgdorm import typing as pgt
 from pgdorm.model import CustomType
 from pgdorm.query import (
+    compile_attach_partition,
     compile_create_partition,
+    compile_create_partitions,
     compile_stage_batch,
     compile_statement,
     compile_type_table_seed,
     hydration_target,
+    target_table_of,
+    truncate,
 )
 from tests.test_support.dorm import (
     Bath,
@@ -118,15 +123,15 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
     ):
         assert "FOR " in compile_statement(locked).sql
 
-    with pytest.raises(ValueError, match="nowait=True and skip_locked=True"):
+    with pytest.raises(pg.QueryBuildError, match="nowait=True and skip_locked=True"):
         pg.select(Guest).for_update(nowait=True, skip_locked=True)
     with pytest.raises(ValueError, match="positive finite duration"):
         pg.select(Guest).timeout(0)
     with pytest.raises(ValueError, match="positive finite duration"):
         pg.select(Guest).timeout(float("inf"))
-    with pytest.raises(ValueError, match="non-empty reason"):
+    with pytest.raises(pg.QueryBuildError, match="non-empty reason"):
         pg.select(FilteredAccount).unfiltered(reason="   ")
-    with pytest.raises(ValueError, match="non-empty reason"):
+    with pytest.raises(pg.QueryBuildError, match="non-empty reason"):
         pg.select(Guest).allow_seq_scan(reason="  ")
 
     q_seq = pg.select(Guest).join(GuestReviewArchive).allow_seq_scan(reason="batch")
@@ -383,7 +388,9 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
 
     seed_sql, _ = compile_type_table_seed(SpeciesType)
     assert "ON CONFLICT" in seed_sql
-    part_ddl = compile_create_partition(DoorEvent, name="door_event_p1", default=True)
+    part_ddl = compile_create_partition(
+        DoorEvent, name="door_event_p1", bounds=pgm.PartitionBounds.default()
+    )
     assert "PARTITION OF" in part_ddl.sql
 
     pq_stmt = pg.prepare(pg.select(Guest).where(Guest.guest_id == pg.param("gid", int)))
@@ -458,3 +465,75 @@ def test_compile_lock_table_batch_rules_and_ordering() -> None:
         compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.SHARE, timeout=timedelta(0))
     with pytest.raises(ValueError, match="non-empty PostgreSQL duration"):
         compile_lock_table_batch((Room,), mode=pg.enums.TableLockMode.SHARE, timeout="   ")
+
+
+def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
+    trunc = truncate(StageDel).tag("staging.reset")
+    compiled = compile_statement(trunc)
+    assert compiled.sql == "TRUNCATE TABLE pg_temp.stage_del\n/* op:staging.reset */"
+    assert compiled.op_tag == "staging.reset"
+    assert hydration_target(trunc) is None
+    assert target_table_of(trunc) is StageDel
+
+    with pytest.raises(pg.QueryBuildError, match="temp=True"):
+        truncate(Guest)
+    with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table"):
+        truncate(pg.Table)
+    with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table"):
+        truncate(ChargeKindType)  # ty: ignore[invalid-argument-type]
+
+    bounds_a = pgm.PartitionBounds.range(
+        datetime(2026, 1, 1, tzinfo=UTC),
+        datetime(2026, 2, 1, tzinfo=UTC),
+    )
+    bounds_b = pgm.PartitionBounds.range(
+        datetime(2026, 2, 1, tzinfo=UTC),
+        datetime(2026, 3, 1, tzinfo=UTC),
+    )
+    batch_ddls = compile_create_partitions(
+        DoorEvent, [("door_event_2026_01", bounds_a), ("door_event_2026_02", bounds_b)]
+    )
+    assert len(batch_ddls) == 2
+    assert "door_event_2026_01" in batch_ddls[0].sql
+    assert "door_event_2026_02" in batch_ddls[1].sql
+    assert (
+        "ATTACH PARTITION"
+        in compile_attach_partition(DoorEvent, "door_event_2026_01", bounds=bounds_a).sql
+    )
+    with pytest.raises(pg.QueryBuildError, match="PartitionBounds"):
+        compile_create_partition(
+            DoorEvent,
+            name="bad",
+            bounds="DEFAULT",  # ty: ignore[invalid-argument-type]
+        )
+
+    assert pg.compile(pg.select(Guest).limit(0)).sql.endswith("LIMIT $1")
+    for bad_limit in (-1, True, 1.5):
+        with pytest.raises(pg.QueryBuildError, match="non-negative integer"):
+            pg.select(Guest).limit(bad_limit)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(pg.QueryBuildError, match="non-empty reason"):
+        pg.delete(Guest).allow_full_table(reason="   ")
+
+    u = pg.unnest(email=["a@herd.org"], score=[10]).as_("u")
+    assert u.col("email", str)._pg_type == "text"
+    assert u.score._pg_type == "bigint"
+    assert u.col("ord", int)._pg_type == "int8"
+    u_cte = pg.cte("u_cte", pg.select(u))
+    assert u_cte[u.score]._pg_type == "bigint"
+    with pytest.raises(pg.QueryBuildError, match="incompatible"):
+        _ = u_cte[pg.lit("wrong").alias("score")]
+
+    ret5 = pg.compile(
+        pg.update(Guest)
+        .set(first_name="A")
+        .where(Guest.guest_id == 1)
+        .returning(
+            Guest.guest_id,
+            Guest.email,
+            Guest.first_name,
+            Guest.last_name,
+            Guest.peanut_points,
+        )
+    )
+    assert "RETURNING" in ret5.sql

@@ -1,5 +1,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from datetime import timedelta
+from decimal import Decimal
 from typing import Literal, Self
 
 from pgdorm._pgdorm import RustExpr
@@ -199,6 +201,19 @@ def _wrap_temporal(
     )
 
 
+def _validate_non_negative_bound(value: PgValue | None, *, context: str) -> None:
+    if value is None:
+        return
+    if isinstance(value, timedelta):
+        is_neg = value < timedelta(0)
+    elif isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
+        is_neg = value < 0
+    else:
+        return
+    if is_neg:
+        raise QueryBuildError(f"{context} must be non-negative, got {value!r}")
+
+
 def build_asof_join(
     source: FromSource,
     joins: tuple[JoinSpec, ...],
@@ -209,6 +224,7 @@ def build_asof_join(
     tolerance: PgValue | None,
 ) -> JoinSpec:
     _require_enum(direction, AsofDirection, param="direction")
+    _validate_non_negative_bound(tolerance, context="asof_join(tolerance=...)")
     tbl_src, target_qual, eq_pairs, _, lint_msg = resolve_temporal_join(
         source, joins, target, on_at=args.on_at, by=args.by, via=args.via, kind=args.kind
     )
@@ -244,6 +260,7 @@ def build_knn_join(
 ) -> JoinSpec:
     if isinstance(k, bool) or not isinstance(k, int) or k < 1:
         raise QueryBuildError(f"knn_join(k=...) requires an integer >= 1, got {k!r}")
+    _validate_non_negative_bound(max_distance, context="knn_join(max_distance=...)")
     tbl_src, target_qual, eq_pairs, _, lint_msg = resolve_temporal_join(
         source, joins, target, on_at=args.on_at, by=args.by, via=args.via, kind=args.kind
     )

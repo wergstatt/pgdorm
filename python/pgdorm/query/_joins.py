@@ -92,6 +92,18 @@ class UnnestSource:
     @overload
     def col(self, col_name: str, py_type: None = None) -> NamedExpr[PgValue]: ...
 
+    def _named_col(self, col_name: str) -> NamedExpr[PgValue]:
+        pg_type = (
+            "int8"
+            if col_name == "ord"
+            else self.column_types[self.columns.index(col_name)].canonical
+        )
+        return NamedExpr(
+            RustExpr.column(col_name, self.alias),
+            pg_type=pg_type,
+            col_ref=(self.alias, col_name),
+        )
+
     def col[R: PgValue](
         self, col_name: str, _py_type: type[R] | None = None
     ) -> NamedExpr[R] | NamedExpr[PgValue]:
@@ -100,11 +112,11 @@ class UnnestSource:
                 f"Unknown column {col_name!r} on UnnestSource {self.alias!r}; "
                 f"available columns: {(*self.columns, 'ord')}"
             )
-        return NamedExpr(RustExpr.column(col_name, self.alias), col_ref=(self.alias, col_name))
+        return self._named_col(col_name)
 
     def __getattr__(self, name: str) -> NamedExpr[PgValue]:
         if name in self.columns:
-            return NamedExpr(RustExpr.column(name, self.alias), col_ref=(self.alias, name))
+            return self._named_col(name)
         raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
 

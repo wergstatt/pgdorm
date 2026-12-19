@@ -126,7 +126,7 @@ class _TimeoutMixin:
 
 def _require_unfiltered_reason(reason: str) -> str:
     if not reason.strip():
-        raise ValueError("unfiltered requires a non-empty reason")
+        raise QueryBuildError("unfiltered requires a non-empty reason")
     return reason
 
 
@@ -167,6 +167,8 @@ class _OrderLimitMixin(_TaggableMixin):
         return replace(self, _order_by=(*self._order_by, *norm))
 
     def limit(self, n: int) -> Self:
+        if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+            raise QueryBuildError(f"limit(n) requires a non-negative integer, got {n!r}")
         return replace(self, _limit=n)
 
     def _copy_order_limit[Q: _OrderLimitMixin](self, target: Q) -> Q:
@@ -320,6 +322,73 @@ class _ReturningMixin[T: Table](_ReturningStmtBase):
         c4: ReturningExpr[T4],
         /,
     ) -> Returning[tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+        T8: PgValue,
+    ](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        c8: ReturningExpr[T8],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
 
     @overload
     def returning(
@@ -550,7 +619,10 @@ def extract_select_projected_cols(
                 cols.append(("xmin", "xid"))
             return cols
         if isinstance(source, UnnestSource):
-            return [(name, None) for name in source.columns]
+            return [
+                (name, ty.canonical)
+                for name, ty in zip(source.columns, source.column_types, strict=True)
+            ]
         if isinstance(source, FuncSource):
             return [(source.alias, source.func_expr._pg_type)]
         return []
