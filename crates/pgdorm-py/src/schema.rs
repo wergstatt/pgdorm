@@ -78,8 +78,6 @@ pub(crate) struct PyIndexIrSpec {
     #[pyo3(default)]
     using: Option<String>,
     #[pyo3(default)]
-    opclass: Option<String>,
-    #[pyo3(default)]
     opclasses: Vec<Option<String>>,
     #[pyo3(default)]
     include: Vec<String>,
@@ -285,7 +283,7 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         .indexes
         .into_iter()
         .map(|idx| -> PyResult<IndexDef> {
-            let opclasses = resolve_index_opclasses(idx.opclasses, idx.opclass)?;
+            let opclasses = resolve_index_opclasses(idx.opclasses)?;
             let storage_params = parse_storage_params(&idx.storage_params)?;
             let column_orders = parse_index_orders(&idx.column_orders)?;
             let method = parse_index_method(idx.using.as_deref())?;

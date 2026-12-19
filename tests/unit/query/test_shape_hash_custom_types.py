@@ -24,7 +24,7 @@ class _IndexSpec:
     where_sql: str | None = None
     column_orders: list[str] | None = None
     using: str | None = None
-    opclass: str | None = None
+    opclasses: tuple[str | None, ...] = ()
     exprs: list[str | None] = field(default_factory=list)
 
 
@@ -94,7 +94,7 @@ def test_ffi_ddl_partition_index_table_and_grant_validation() -> None:
 
     with pytest.raises(ValueError, match="operator class"):
         ddl_cls.create_index(
-            _IndexSpec(opclass="gist_trgm_ops; DROP TABLE x")  # ty: ignore[invalid-argument-type]
+            _IndexSpec(opclasses=("gist_trgm_ops; DROP TABLE x",))  # ty: ignore[invalid-argument-type]
         )
     with pytest.raises(ValueError, match="SIDEWAYS"):
         ddl_cls.create_index(
@@ -127,9 +127,9 @@ def test_ffi_pg_type_and_expr_param_validation() -> None:
     with pytest.raises(TypeError, match=r"naive datetime\.time"):
         expr_cls.param(time(12, 0, tzinfo=UTC), "time")
     with pytest.raises(TypeError, match="PgInfinity"):
-        expr_cls.param(pg.PgInfinity.POSITIVE, "text")
+        expr_cls.param(pg.enums.PgInfinity.POSITIVE, "text")
     with pytest.raises(TypeError, match="PgInfinity"):
-        expr_cls.param(pg.PgInfinity.NEGATIVE, "text")
+        expr_cls.param(pg.enums.PgInfinity.NEGATIVE, "text")
 
     _ = expr_cls.param(ip_network("10.0.0.0/8"), "cidr")
     _ = expr_cls.param(ip_network("2001:db8::/32"), "inet")

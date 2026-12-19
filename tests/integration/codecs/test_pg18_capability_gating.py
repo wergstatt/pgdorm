@@ -3,6 +3,7 @@
 import pytest
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Region
 
@@ -21,3 +22,15 @@ async def test_on_conflict_do_select_rejected_before_wire_on_pg18(pg_db: TestDB)
     )
     with pytest.raises(RuntimeError, match="PostgreSQL 19"):
         await pg_db.one(stmt)
+
+
+@pytest.mark.pg("==18")
+async def test_repack_table_rejected_before_wire_on_pg18(pg_db: TestDB) -> None:
+    assert not pg_db.is_pg19
+    await pg_db.create_all(Region)
+    with pytest.raises(RuntimeError, match="PostgreSQL 19"):
+        await pgm.apply_ddl(
+            pg_db,
+            pgm.RepackTable(table=Region, concurrently=True, analyze=True),
+            schema="core",
+        )

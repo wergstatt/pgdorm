@@ -187,6 +187,10 @@ class ReadTransaction(_ReadExecutor):
         self._active_role: str | None = active_role
         self._committed = False
 
+    @property
+    def search_path(self) -> str | None:
+        return self._search_path
+
     def _ensure_open(self) -> None:
         if self._committed:
             raise RuntimeError("Transaction has already committed via pipeline(commit=True).")

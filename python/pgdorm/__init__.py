@@ -28,6 +28,7 @@ from pgdorm.model import (
     Check,
     Cidr,
     Col,
+    Collate,
     Create,
     CustomType,
     Exclude,
@@ -184,6 +185,7 @@ from pgdorm.query import (
     string_agg,
     subquery,
     sum,
+    truncate,
     ts_headline,
     tuple_,
     union,
@@ -212,7 +214,7 @@ lazy from pgdorm.runtime import (
 # fmt: off
 __all__ = [
     "UNSET", "AdminShutdownError", "AnyTable", "Assign", "BigInt",
-    "Check", "CheckViolationError", "Cidr", "Col", "Create", "CustomType",
+    "Check", "CheckViolationError", "Cidr", "Col", "Collate", "Create", "CustomType",
     "DatumVersionMismatchError", "DoctorCheck", "DoctorReport",
     "DualPool", "DualPoolStats",
     "Exclude", "ExclusionViolationError", "Executable", "Expr", "Extension",
@@ -252,7 +254,7 @@ __all__ = [
     "recursive_cte", "rollup", "row_number", "row_to_json", "rows_between", "select",
     "select_expr", "select_from_func", "self_fk", "setting",
     "string_agg", "subquery", "sum", "table_row", "to_jsonb", "to_svg_erd",
-    "to_tsquery", "to_tsvector", "ts_headline", "ts_rank",
+    "to_tsquery", "to_tsvector", "truncate", "ts_headline", "ts_rank",
     "ts_rank_cd", "tuple_", "union", "union_all", "unnest", "update", "updated_at", "uuidv4",
     "uuidv7", "websearch_to_tsquery", "with_", "xmin",
 ]

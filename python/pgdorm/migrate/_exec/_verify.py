@@ -143,7 +143,7 @@ def resolve_schema(
     schemas: Sequence[str] | None = None,
     ops: Sequence[MigrationOp] = (),
 ) -> str:
-    return infer_target_schema(schema, pool._search_path, tables=tables, schemas=schemas, ops=ops)
+    return infer_target_schema(schema, pool.search_path, tables=tables, schemas=schemas, ops=ops)
 
 
 def _wiped_type_table_items(

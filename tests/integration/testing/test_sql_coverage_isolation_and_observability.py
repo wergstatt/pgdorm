@@ -377,7 +377,8 @@ async def test_rls_local_settings_and_set_config_visible_inside_before_main_prob
     )
     with sql_coverage() as cov_de:
         async with pg_db.transaction(
-            local_settings={"role": "pgdorm_rls_user", "app.tenant_id": "DE"}
+            role=pg.Role("pgdorm_rls_user"),
+            local_settings={"app.tenant_id": "DE"},
         ) as tx:
             assert await tx.execute(upd_fr) == 0
 
@@ -391,7 +392,8 @@ async def test_rls_local_settings_and_set_config_visible_inside_before_main_prob
     # MUST see FR's row and hit where_predicate:true + dml_match:non_zero_rows.
     with sql_coverage() as cov_fr:
         async with pg_db.transaction(
-            local_settings={"role": "pgdorm_rls_user", "app.tenant_id": "DE"}
+            role=pg.Role("pgdorm_rls_user"),
+            local_settings={"app.tenant_id": "DE"},
         ) as tx:
             await tx.execute(
                 pg.select_expr(

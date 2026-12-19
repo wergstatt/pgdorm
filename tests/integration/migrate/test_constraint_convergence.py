@@ -57,7 +57,7 @@ async def test_live_rename_constraint_and_index_convergence(pg_db: TestDB) -> No
 
 
 async def test_live_drift_no_baseline_flag(pg_db: TestDB) -> None:
-    schema = pg_db._search_path or "public"
+    schema = pg_db.search_path or "public"
     report = await pgm.check_drift(pg_db, schema=schema)
     assert report.has_baseline is False
     assert report.in_sync is True

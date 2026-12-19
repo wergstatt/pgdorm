@@ -144,14 +144,20 @@ async def test_door_event_partition_pruning(pg_db: TestDB, pg_snapshot: Any) -> 
     await pg_db.create_partition(
         DoorEvent,
         name="door_event_2026_05",
-        for_values="FROM ('2026-05-01 00:00:00+00') TO ('2026-06-01 00:00:00+00')",
+        bounds=pg.PartitionBounds.range(
+            datetime(2026, 5, 1, tzinfo=UTC), datetime(2026, 6, 1, tzinfo=UTC)
+        ),
     )
     await pg_db.create_partition(
         DoorEvent,
         name="door_event_2026_06",
-        for_values="FROM ('2026-06-01 00:00:00+00') TO ('2026-07-01 00:00:00+00')",
+        bounds=pg.PartitionBounds.range(
+            datetime(2026, 6, 1, tzinfo=UTC), datetime(2026, 7, 1, tzinfo=UTC)
+        ),
     )
-    await pg_db.create_partition(DoorEvent, name="door_event_default", default=True)
+    await pg_db.create_partition(
+        DoorEvent, name="door_event_default", bounds=pg.PartitionBounds.default()
+    )
 
     q = pg.select(DoorEvent).where(
         (DoorEvent.scanned_at >= datetime(2026, 5, 10, tzinfo=UTC))

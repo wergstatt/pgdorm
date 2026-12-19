@@ -1,5 +1,6 @@
 from datetime import date, datetime, time
 from decimal import Decimal
+from typing import Annotated
 from uuid import UUID
 
 import pgdorm as pg
@@ -21,7 +22,7 @@ class Dormitory(pg.Table, schema="public"):
     timezone: Col[str]
     check_in: Col[time] = pg.col(default=time(15, 0))
     check_out: Col[time] = pg.col(default=time(11, 0))
-    city_tax: Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal("2.50"))
+    city_tax: Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.col(default=Decimal("2.50"))
     opened_on: Col[date]
 
 

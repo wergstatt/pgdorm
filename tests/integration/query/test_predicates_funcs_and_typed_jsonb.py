@@ -9,7 +9,7 @@ from pydantic import BaseModel
 import pgdorm as pg
 from pgdorm import migrate as pgm
 from pgdorm.migrate import _catalog as pgm_catalog
-from pgdorm.model import InfixOp, int4
+from pgdorm.model import InfixOp
 from pgdorm.query import (
     array_agg,
     avg,
@@ -262,7 +262,10 @@ async def test_select_from_func_ts_headline_and_params_live(dorm_db: TestDB) -> 
     assert "[elephants]" in snippet
 
     # select_from_func with scalar SRF (generate_series) + where/order_by/limit/into
-    gen = select_from_func(pg.func("generate_series", int4(1), int4(5)), alias="n")
+    gen = select_from_func(
+        pg.func("generate_series", pg.lit(1, pg_type=pg.Int4), pg.lit(5, pg_type=pg.Int4)),
+        alias="n",
+    )
     n_col = gen.col("n", int)
     filtered_gen = gen.where(n_col >= 2).order_by(n_col.desc()).limit(3).into(SeriesItem)
     assert pg.compile(filtered_gen).params == (1, 5, 2, 3)

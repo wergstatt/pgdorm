@@ -62,8 +62,6 @@ pub(crate) struct PyCreateIndexSpec {
     #[pyo3(default)]
     pub(crate) using: Option<String>,
     #[pyo3(default)]
-    pub(crate) opclass: Option<String>,
-    #[pyo3(default)]
     pub(crate) opclasses: Vec<Option<String>>,
     #[pyo3(default)]
     pub(crate) include: Vec<String>,
@@ -326,24 +324,12 @@ pub(crate) fn build_detach_partition(spec: PyDetachPartitionSpec) -> PyResult<Dd
 
 pub(crate) fn resolve_index_opclasses(
     opclasses: Vec<Option<String>>,
-    opclass: Option<String>,
 ) -> PyResult<Vec<Option<String>>> {
     if !opclasses.is_empty() {
         pgdorm_ir::validate_opclasses(&opclasses)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        return Ok(opclasses);
     }
-    match opclass {
-        Some(oc) => {
-            pgdorm_ir::validate_opclass(&oc).map_err(|e| PyValueError::new_err(e.to_string()))?;
-            if oc.trim().is_empty() {
-                Ok(Vec::new())
-            } else {
-                Ok(vec![Some(oc)])
-            }
-        }
-        None => Ok(Vec::new()),
-    }
+    Ok(opclasses)
 }
 
 pub(crate) fn parse_index_orders(raw: &[String]) -> PyResult<Vec<IndexColumnOrder>> {
@@ -366,7 +352,7 @@ pub(crate) fn parse_partition_spec(
 }
 
 pub(crate) fn compile_create_index_sql(spec: PyCreateIndexSpec) -> PyResult<String> {
-    let opclasses = resolve_index_opclasses(spec.opclasses, spec.opclass)?;
+    let opclasses = resolve_index_opclasses(spec.opclasses)?;
     let storage_params = parse_storage_params(&spec.storage_params)?;
     let orders = parse_index_orders(&spec.column_orders.unwrap_or_default())?;
     let method = parse_index_method(spec.using.as_deref())?;

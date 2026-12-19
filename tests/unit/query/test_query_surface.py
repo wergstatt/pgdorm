@@ -7,7 +7,6 @@ import pytest
 from pydantic import BaseModel
 
 import pgdorm as pg
-from pgdorm import migrate as pgm
 from pgdorm import typing as pgt
 from pgdorm.model import CustomType
 from pgdorm.query import (
@@ -389,7 +388,7 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     seed_sql, _ = compile_type_table_seed(SpeciesType)
     assert "ON CONFLICT" in seed_sql
     part_ddl = compile_create_partition(
-        DoorEvent, name="door_event_p1", bounds=pgm.PartitionBounds.default()
+        DoorEvent, name="door_event_p1", bounds=pg.PartitionBounds.default()
     )
     assert "PARTITION OF" in part_ddl.sql
 
@@ -482,11 +481,11 @@ def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
     with pytest.raises(pg.QueryBuildError, match=r"concrete pg\.Table"):
         truncate(ChargeKindType)  # ty: ignore[invalid-argument-type]
 
-    bounds_a = pgm.PartitionBounds.range(
+    bounds_a = pg.PartitionBounds.range(
         datetime(2026, 1, 1, tzinfo=UTC),
         datetime(2026, 2, 1, tzinfo=UTC),
     )
-    bounds_b = pgm.PartitionBounds.range(
+    bounds_b = pg.PartitionBounds.range(
         datetime(2026, 2, 1, tzinfo=UTC),
         datetime(2026, 3, 1, tzinfo=UTC),
     )

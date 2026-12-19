@@ -678,7 +678,7 @@ async def run_app_command(ctx: AppContext, cmd: AppCmd) -> CmdResult:
             res = await _cmd_adopt(ctx, cmd)
         case HistoryCmd():
             hist = await migration_history(ctx.pool, schema=ctx.schema)
-            adopted = await adopted_history(ctx.pool, target_schema=ctx.schema)
+            adopted = await adopted_history(ctx.pool, schema=ctx.schema)
             res = CmdResult(output=format_history(hist, as_json=ctx.as_json, adopted=adopted))
         case RenderCmd():
             res = await _cmd_render(ctx, cmd)

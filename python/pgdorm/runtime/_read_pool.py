@@ -115,7 +115,14 @@ class ConnectSpec:
 class ReadPool(_ReadExecutor):
     """Read-only pool enforcing `BEGIN READ ONLY` at runtime and rejecting writes statically."""
 
-    __slots__ = ("__weakref__", "_owns_pool", "_pool_mode", "_rust", "_search_path")
+    __slots__ = (
+        "__weakref__",
+        "_owns_pool",
+        "_pool_mode",
+        "_rust",
+        "_search_path",
+        "_search_path_schemas",
+    )
     _read_only_wrap: ClassVar[bool] = True
 
     def __init__(
@@ -141,6 +148,7 @@ class ReadPool(_ReadExecutor):
         _require_enum(pool_mode, PoolMode, param="pool_mode")
         self._rust: RustPool = rust_pool
         self._search_path = search_path
+        self._search_path_schemas: tuple[str, ...] = (search_path,) if search_path else ()
         self._pool_mode: PoolMode = pool_mode
         self._owns_pool = owns_pool
 
@@ -195,6 +203,10 @@ class ReadPool(_ReadExecutor):
         )
         rust_pool = await RustPool.connect(spec)
         pool = cls(rust_pool, search_path=default_schema, pool_mode=pool_mode, owns_pool=True)
+        if isinstance(wire_search_path, list):
+            pool._search_path_schemas = tuple(wire_search_path)
+        elif isinstance(wire_search_path, str):
+            pool._search_path_schemas = (wire_search_path,)
         if telemetry is not None:
             pool.set_telemetry(telemetry)
         return pool

@@ -86,7 +86,7 @@ def _build_columns_and_uniques(
             generated_stored=bool(c.generated.stored) if c.generated else False,
             server_managed=bool(col_descs[c.name].server_managed) if c.name in col_descs else False,
             comment=col_descs[c.name].comment if c.name in col_descs else None,
-            collation=getattr(c, "collation", None),
+            collation=c.collation,
         )
         for c in tbl.columns
     )
@@ -110,16 +110,6 @@ def _build_columns_and_uniques(
     return cols, tuple(sorted(uniques, key=lambda u: u.name))
 
 
-def _index_opclasses(spec: object, col_count: int) -> tuple[str | None, ...]:
-    raw_multi = getattr(spec, "opclasses", None)
-    if isinstance(raw_multi, tuple):
-        return tuple(raw_multi) if any(o is not None for o in raw_multi) else ()
-    raw_single = getattr(spec, "opclass", None)
-    if raw_single is None:
-        return ()
-    return (str(raw_single), *([None] * max(0, col_count - 1)))
-
-
 def _build_fks_and_indexes(
     tbl: TableIrSpec, schema: str
 ) -> tuple[tuple[FkSnapshot, ...], tuple[IndexSnapshot, ...]]:
@@ -133,8 +123,8 @@ def _build_fks_and_indexes(
             where_sql=normalize_sql_expr(s.where_sql),
             valid=True,
             using=str(s.using),
-            opclasses=_index_opclasses(s, len(s.columns)),
-            include=tuple(getattr(s, "include", ())),
+            opclasses=s.opclasses if any(s.opclasses) else (),
+            include=s.include,
             exprs=tuple(normalize_sql_expr(e) if e is not None else None for e in s.exprs),
             storage_params=s.storage_params,
         )

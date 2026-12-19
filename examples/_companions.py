@@ -175,7 +175,7 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         category=CompanionCategory.TYPE_DEMO,
         reason=(
             "Network subnet table showcasing pg.Inet, pg.Cidr, inet_contained_by, "
-            "and pg.PgInfinity range bounds."
+            "and pg.enums.PgInfinity range bounds."
         ),
     ),
     CompanionEntry(

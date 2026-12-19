@@ -19,11 +19,9 @@ from pgdorm.model import (
     ExprBase,
     Int4,
     RegConfig,
-    int4,
     jsonb,
     resolve_jsonb_type,
     resolve_pg_type,
-    text_array,
 )
 from tests.test_support.dorm import DoorEvent, Dormitory, GuestReview
 from tests.test_support.model_fixtures import (
@@ -667,7 +665,7 @@ def test_jsonb_query_operators_and_typed_literals() -> None:
             MemberProfile.prefs.json_has_key(GuestReview.title),
             MemberProfile.prefs.json_has_any_key(["theme", "alerts"]),
             MemberProfile.prefs.json_has_any_key(p_keys),
-            MemberProfile.prefs.json_has_any_key(text_array(["a", "b"])),
+            MemberProfile.prefs.json_has_any_key(pg.lit(["a", "b"], pg_type=list[str])),
             MemberProfile.prefs.json_has_all_keys(("theme", "tags")),
         )
         .where(MemberProfile.prefs.json_text("theme") == "dark")
@@ -692,8 +690,8 @@ def test_jsonb_query_operators_and_typed_literals() -> None:
     assert resolve_pg_type(pg.Col[RegConfig], col_origin=pg.Col).pg_type == "regconfig"
     q_lits = pg.compile(
         pg.select_expr(
-            int4(7),
-            text_array(("x", "y")),
+            pg.lit(7, pg_type=Int4),
+            pg.lit(["x", "y"], pg_type=list[str]),
             pg.lit(12, pg_type=Int4),
             pg.lit("english", pg_type=RegConfig),
             pg.lit("[1,2]", pg_type=CustomType("vector(2)")),
@@ -707,13 +705,6 @@ def test_jsonb_query_operators_and_typed_literals() -> None:
     assert "AS REGCONFIG" in q_lits.sql
     assert "AS vector(2)" in q_lits.sql
     assert "AS citext" in q_lits.sql
-
-    with pytest.raises(TypeError, match=r"pg\.int4.*expects an int"):
-        int4(True)
-    with pytest.raises(TypeError, match=r"pg\.text_array.*expects a sequence of str"):
-        text_array("abc")
-    with pytest.raises(TypeError, match=r"pg\.text_array.*elements must all be str"):
-        text_array(["ok", bad])
 
     with pytest.raises(ValueError, match="Multiple indexes match"):
         pg.index_name(MemberProfile, MemberProfile.prefs)

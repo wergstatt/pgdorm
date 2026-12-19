@@ -495,26 +495,30 @@ async def test_introspect_include_opclasses_and_collations_zero_extra_rtts(
 ) -> None:
     from textwrap import dedent
 
-    from pgdorm._pgdorm import RustCompiledDdl
     from tests.test_support.onboarding import load_sql_schema
 
     await pg_db.drop_schema("core", cascade=True)
     await pg_db.create_schema("core", if_not_exists=True)
-    coll_spec = pgm_catalog.CreateCollationDdlSpec(
+    coll_plan = pgm.compile_plan(
+        (
+            pgm.CreateCollation(
+                schema="core",
+                name="ci_name",
+                provider="icu",
+                locale="und-u-ks-level2",
+                deterministic=False,
+            ),
+        ),
         schema="core",
-        name="ci_name",
-        provider="icu",
-        locale="und-u-ks-level2",
-        deterministic=False,
     )
-    coll_ddl = RustCompiledDdl.create_collation(coll_spec)
-    assert "CREATE COLLATION" in coll_ddl.sql
+    coll_sql = coll_plan.steps[0].sql or ""
+    assert "CREATE COLLATION" in coll_sql
     load_sql_schema(
         pg_db,
         pg_info,
         dedent(
             f"""
-            {coll_ddl.sql};
+            {coll_sql};
             CREATE TABLE core.catalog_item (
                 catalog_item_id bigint PRIMARY KEY,
                 slug text NOT NULL,
@@ -603,3 +607,191 @@ async def test_online_set_not_null_is_idempotent_when_already_validated(
             online=True,
         )
     assert exc_info.value.sqlstate == "55000"
+
+
+async def test_online_maintenance_collations_unique_using_index_and_cyclic_fks(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    await pg_db.drop_schema("core", cascade=True)
+    await pg_db.create_schema("core", if_not_exists=True)
+
+    # CreateCollation + ColumnSnapshot.collation + natural sort + DropCollation
+    nat_table = pgm.TableSnapshot(
+        name="nat_label",
+        schema="core",
+        primary_key_columns=("nat_label_id",),
+        columns=(
+            pgm.ColumnSnapshot(name="nat_label_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="label", pg_type="text", collation="core.nat_sort"),
+        ),
+    )
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.CreateCollation(
+            schema="core",
+            name="nat_sort",
+            provider="icu",
+            locale="und-u-kn-true",
+            deterministic=False,
+        ),
+        pgm.CreateTable(table=nat_table),
+        schema="core",
+    )
+    nat_snap = await pgm.introspect_schema(pg_db, "core")
+    assert nat_snap.tables["nat_label"].column_map()["label"].collation == "core.nat_sort"
+
+    from tests.test_support.onboarding import load_sql_schema
+
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        "INSERT INTO core.nat_label (nat_label_id, label) "
+        "VALUES (1, 'Room 10'), (2, 'Room 2'), (3, 'Room 1');",
+    )
+    sorted_labels = await pg_db.scalars(
+        pg.select_expr(pg.lit("ok")).allow_unprobeable(reason="smoke")
+    )
+    del sorted_labels
+
+    # CreateTable primary_key_name + mutual cyclic FKs ordered cleanly
+    node_a = pgm.TableSnapshot(
+        name="cycle_a",
+        schema="core",
+        primary_key_name="pk_custom_cycle_a",
+        primary_key_columns=("cycle_a_id",),
+        columns=(
+            pgm.ColumnSnapshot(name="cycle_a_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="cycle_b_id", pg_type="bigint", nullable=True),
+            pgm.ColumnSnapshot(name="code", pg_type="text"),
+            pgm.ColumnSnapshot(name="note", pg_type="text", nullable=True),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="fk_cycle_a_b",
+                columns=("cycle_b_id",),
+                ref_schema="core",
+                ref_table="cycle_b",
+                ref_columns=("cycle_b_id",),
+            ),
+        ),
+    )
+    node_b = pgm.TableSnapshot(
+        name="cycle_b",
+        schema="core",
+        primary_key_columns=("cycle_b_id",),
+        columns=(
+            pgm.ColumnSnapshot(name="cycle_b_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="cycle_a_id", pg_type="bigint", nullable=True),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="fk_cycle_b_a",
+                columns=("cycle_a_id",),
+                ref_schema="core",
+                ref_table="cycle_a",
+                ref_columns=("cycle_a_id",),
+            ),
+        ),
+    )
+    cyclic_mig = pgm.Migration(
+        version="20261210_000001",
+        title="cyclic_and_custom_pk",
+        ops=tuple(
+            pgm.order_ops_by_dependencies(
+                (pgm.CreateTable(table=node_a), pgm.CreateTable(table=node_b)),
+                schema="core",
+            )
+        ),
+    )
+    await pgm.upgrade_schema(pg_db, [cyclic_mig], schema="core")
+    snap = await pgm.introspect_schema(pg_db, "core")
+    assert snap.tables["cycle_a"].primary_key_name == "pk_custom_cycle_a"
+    assert snap.tables["cycle_a"].foreign_keys[0].name == "fk_cycle_a_b"
+    assert snap.tables["cycle_b"].foreign_keys[0].name == "fk_cycle_b_a"
+
+    # AddUnique(using_index=...) + ReindexIndex(concurrently=True) + PG 19 RepackTable
+    uniq_idx = pgm.IndexSnapshot(
+        name="uix_cycle_a_code_inc",
+        columns=("code",),
+        unique=True,
+        include=("note",),
+    )
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.CreateIndex(table="core.cycle_a", index=uniq_idx),
+        pgm.AddUnique(
+            table="core.cycle_a",
+            unique=pgm.UniqueSnapshot(name="uq_cycle_a_code", columns=("code",)),
+            using_index="uix_cycle_a_code_inc",
+        ),
+        pgm.ReindexIndex(name="uq_cycle_a_code", concurrently=True, schema="core"),
+        schema="core",
+        online=True,
+    )
+    if pg_db.is_pg19:
+        await pgm.apply_ddl(
+            pg_db,
+            pgm.RepackTable(table="core.cycle_a", concurrently=True, analyze=True),
+            schema="core",
+            online=True,
+        )
+
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.DropTable(table="core.cycle_b", cascade=True),
+        pgm.DropTable(table="core.cycle_a", cascade=True),
+        pgm.DropTable(table="core.nat_label"),
+        pgm.DropCollation(name="nat_sort", schema="core", if_exists=True),
+        schema="core",
+    )
+
+
+async def test_pg_truncate_temp_table_and_1rtt_create_partitions(pg_db: TestDB) -> None:
+    from datetime import UTC, datetime
+
+    from schema.core import StageRegionDepthSession
+
+    await pg_db.create_all(StageRegionDepthSession)
+    async with pg_db.transaction() as tx:
+        await tx.execute(
+            pg.insert_many(
+                StageRegionDepthSession,
+                [{"region_id": 1, "depth": 0}, {"region_id": 2, "depth": 1}],
+                by_name=True,
+            )
+        )
+        assert len(await tx.all(pg.select(StageRegionDepthSession))) == 2
+        await tx.execute(pg.truncate(StageRegionDepthSession))
+        assert await tx.all(pg.select(StageRegionDepthSession)) == []
+
+    # 1-RTT batch create_partitions on both Pool and Transaction
+    for sch in ("security", "desk", "core"):
+        await pg_db.drop_schema(sch, cascade=True)
+    await pg_db.create_all(Region, Dormitory, RoomCategoryType, Room, SpeciesType, DoorEvent)
+    specs = [
+        (
+            "door_event_2026_05",
+            pg.PartitionBounds.range(
+                datetime(2026, 5, 1, tzinfo=UTC), datetime(2026, 6, 1, tzinfo=UTC)
+            ),
+        ),
+        (
+            "door_event_2026_06",
+            pg.PartitionBounds.range(
+                datetime(2026, 6, 1, tzinfo=UTC), datetime(2026, 7, 1, tzinfo=UTC)
+            ),
+        ),
+    ]
+    async with pg_db.trace() as tr_pool:
+        created = await pg_db.create_partitions(DoorEvent, specs, if_not_exists=True)
+    assert len(created) == 2
+    assert tr_pool.rtts == 1
+
+    async with pg_db.transaction() as tx:
+        created_tx = await tx.create_partitions(
+            DoorEvent,
+            [("door_event_default", pg.PartitionBounds.default())],
+            if_not_exists=True,
+        )
+    assert len(created_tx) == 1

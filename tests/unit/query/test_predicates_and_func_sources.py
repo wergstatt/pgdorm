@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 import pgdorm as pg
 from pgdorm.enums import JoinKind, LateralJoinKind
-from pgdorm.model import int4
+from pgdorm.model import Int4
 from pgdorm.query import (
     array_agg,
     avg,
@@ -248,7 +248,9 @@ def test_compiled_query_params_select_from_func_and_ts_headline() -> None:
     assert c_params.params == (10, "Ada")
 
     # Scalar SRF default projection + col() + where + order_by + limit + params
-    gen = select_from_func(pg.func("generate_series", int4(1), int4(5)), alias="n")
+    gen = select_from_func(
+        pg.func("generate_series", pg.lit(1, pg_type=Int4), pg.lit(5, pg_type=Int4)), alias="n"
+    )
     c_default = pg.compile(gen)
     assert c_default.sql == "SELECT n.n\nFROM generate_series($1, $2) AS n"
     assert c_default.params == (1, 5)
@@ -289,7 +291,9 @@ def test_compiled_query_params_select_from_func_and_ts_headline() -> None:
     assert "JOIN desk.guest ON guest.peanut_points = n.n" in c_join_fn.sql
 
     max_pts = pg.subquery(pg.select(Guest).columns(pg_max(Guest.peanut_points)))
-    sub_gen = select_from_func(pg.func("generate_series", int4(1), max_pts), alias="s")
+    sub_gen = select_from_func(
+        pg.func("generate_series", pg.lit(1, pg_type=Int4), max_pts), alias="s"
+    )
     c_sub_gen = pg.compile(sub_gen)
     assert "SELECT max(guest.peanut_points)" in c_sub_gen.sql
     nn_cols, _ = extract_coverage_cols(sub_gen)

@@ -4,6 +4,7 @@ from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, create_extension_ddl
 from pgdorm.migrate._catalog import (
+    CreateCollationDdlSpec,
     CreatePolicyDdlSpec,
     HazardLevel,
     LockMode,
@@ -670,16 +671,6 @@ class CreateExtension(_BaseOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class _CreateCollationDdlSpec:
-    schema: str
-    name: str
-    provider: str = "icu"
-    locale: str
-    deterministic: bool = True
-    if_not_exists: bool = True
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class CreateCollation(_BaseOp):
     """Create a PostgreSQL collation (default `provider='icu'`)."""
 
@@ -705,7 +696,7 @@ class CreateCollation(_BaseOp):
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         eff = self.schema or ctx.schema
-        spec = _CreateCollationDdlSpec(
+        spec = CreateCollationDdlSpec(
             schema=eff,
             name=self.name,
             provider=self.provider,

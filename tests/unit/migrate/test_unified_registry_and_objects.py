@@ -113,7 +113,9 @@ def test_full_policy_snapshot_ddl_serialization_and_hash() -> None:
     assert "USING" not in sql
 
     # Typed Table + Expr inputs across RLS and constraint ops (using pg.constraint_name!)
-    fk_room_dorm = pg.constraint_name(Room, Room.dormitory_id, kind="fk")
+    fk_room_dorm = pg.constraint_name(
+        Room, Room.dormitory_id, kind=pg.enums.ConstraintKind.FOREIGN_KEY
+    )
     rls_plan = pgm.compile_plan(
         (
             pgm.EnableRls(table=Dormitory, force=False),

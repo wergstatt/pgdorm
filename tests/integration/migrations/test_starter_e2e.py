@@ -34,7 +34,7 @@ async def test_starter_project_cli_end_to_end(
                 "render",
                 "--title",
                 "initial_schema",
-                "--out-dir",
+                "--dir",
                 str(migs_dir),
                 "--app",
                 "dorm.db:APP",

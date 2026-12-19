@@ -60,7 +60,7 @@ def test_ddl_fragment_validation_multischema_keying_and_drift_guards() -> None:
     bad_idx = pgm.CreateIndex(
         table="region",
         index=pgm.IndexSnapshot(
-            name="ix_bad", columns=("code",), opclass="text_ops); DROP TABLE x"
+            name="ix_bad", columns=("code",), opclasses=("text_ops); DROP TABLE x",)
         ),
     )
     with pytest.raises(ValueError, match="Invalid index opclass"):
@@ -135,7 +135,7 @@ def test_non_btree_and_expression_index_snapshots() -> None:
         name="ix_guest_email_gin",
         columns=("email",),
         using="gin",
-        opclass="gin_trgm_ops",
+        opclasses=("gin_trgm_ops",),
         exprs=("lower(email)",),
     )
     assert pgm.IndexSnapshot.from_dict(gin_snap.to_dict()) == gin_snap

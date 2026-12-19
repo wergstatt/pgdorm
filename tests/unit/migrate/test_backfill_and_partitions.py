@@ -135,21 +135,14 @@ def test_partition_ddl_compilation_create_attach_detach() -> None:
         "ALTER TABLE security.door_event DETACH PARTITION archive.door_event_old"
     )
 
-    with pytest.raises(ValueError, match="not both"):
-        compile_create_partition(
-            DoorEvent,
-            name="bad",
-            bounds=PartitionBounds.default(),
-            for_values="FROM ('2026-01-01') TO ('2026-02-01')",
-        )
     with pytest.raises(ValueError, match="does not match parent table"):
         compile_attach_partition(
             SecurityAlert,
             "bad",
             bounds=PartitionBounds.hash(modulus=2, remainder=0),
         )
-    with pytest.raises(ValueError, match="attach_partition requires"):
-        compile_attach_partition(DoorEvent, "bad")
+    with pytest.raises(TypeError, match="bounds"):
+        compile_attach_partition(DoorEvent, "bad")  # ty: ignore[missing-argument]
     with pytest.raises(ValueError, match="cannot combine"):
         compile_detach_partition(DoorEvent, "bad", concurrently=True, finalize=True)
 

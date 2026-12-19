@@ -86,8 +86,8 @@ def test_runtime_rejects_bare_strings_for_migrate_enums() -> None:
 
 @pytest.mark.unit
 def test_pg_infinity_ordering_and_exports() -> None:
-    pos = pg.PgInfinity.POSITIVE
-    neg = pg.PgInfinity.NEGATIVE
+    pos = pg.enums.PgInfinity.POSITIVE
+    neg = pg.enums.PgInfinity.NEGATIVE
     assert pos is pg.enums.PgInfinity.POSITIVE
     assert neg is pg.enums.PgInfinity.NEGATIVE
     assert pos is pgt.PgInfinity.POSITIVE
@@ -98,8 +98,8 @@ def test_pg_infinity_ordering_and_exports() -> None:
     dt = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 
     # PgInfinity vs PgInfinity
-    pos2 = pg.PgInfinity("infinity")
-    neg2 = pg.PgInfinity("-infinity")
+    pos2 = pg.enums.PgInfinity("infinity")
+    neg2 = pg.enums.PgInfinity("-infinity")
     assert neg < pos
     assert neg <= pos
     assert neg <= neg2

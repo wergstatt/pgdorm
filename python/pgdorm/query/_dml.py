@@ -748,7 +748,7 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
             raise QueryBuildError(
                 f"Cannot apply empty Patch[{self._table.__name__}] with no dirty fields"
             )
-        return self.set(**patch.to_values())
+        return self.set(**patch.to_dict())
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

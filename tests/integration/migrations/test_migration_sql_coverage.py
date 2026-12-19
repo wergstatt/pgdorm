@@ -319,7 +319,7 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
 
         directions = {fk.direction for fk in cross_fks}
         assert {"outward", "inward"}.issubset(directions)
-        assert live_snap.tables["region"].unmanaged_indexes
+        assert any(ix.include for ix in live_snap.tables["region"].indexes)
         report = cov.report()
         assert report.probe_error_queries == ()
         assert report.unacknowledged_unprobeable_queries == ()

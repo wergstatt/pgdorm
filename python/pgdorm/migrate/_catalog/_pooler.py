@@ -43,13 +43,17 @@ _WHERE_LEAD_RE = re.compile(r"^WHERE\s+", re.IGNORECASE)
 
 def pooler_search_path(pool: Pool) -> dict[str, str]:
     """Transaction-local `search_path` matching direct mode on transaction poolers."""
-    if pool.pool_mode is PoolMode.TRANSACTION and pool._search_path:
-        parts = [quote_ident(s.strip()) for s in pool._search_path.split(",") if s.strip()]
-        if parts:
-            if "public" not in parts:
-                parts.append("public")
-            return {"search_path": ",".join(parts)}
-    return {}
+    if pool.pool_mode is not PoolMode.TRANSACTION:
+        return {}
+    raw_schemas = getattr(pool, "_search_path_schemas", ())
+    if not raw_schemas and pool.search_path:
+        raw_schemas = tuple(s.strip() for s in pool.search_path.split(",") if s.strip())
+    parts = [quote_ident(s.strip()) for s in raw_schemas if s.strip()]
+    if not parts:
+        return {}
+    if "public" not in parts:
+        parts.append("public")
+    return {"search_path": ",".join(parts)}
 
 
 @asynccontextmanager

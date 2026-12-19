@@ -141,7 +141,7 @@ async def demonstrate_typed_error_contracts(pool: pg.Pool, dorm: Dormitory) -> N
 
     # 5. Compile INET/CIDR/PG-19 system types and verify PgInfinity & SQLSTATE hierarchy cleanly.
     assert issubclass(pg.DatumVersionMismatchError, pg.PostgresError)
-    assert date(2026, 1, 1) < pg.PgInfinity.POSITIVE
+    assert date(2026, 1, 1) < pg.enums.PgInfinity.POSITIVE
     subnet_q = pg.select(GatewaySubnet).where(
         GatewaySubnet.host_ip.inet_contained_by(IPv4Network("10.0.0.0/8"))
         & GatewaySubnet.active_window.overlaps(pg.Range(lower=date(2026, 1, 1), upper=None))

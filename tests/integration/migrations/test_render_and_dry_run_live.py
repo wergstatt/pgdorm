@@ -58,7 +58,7 @@ async def test_render_from_empty_online_plan_sql_and_upgrade_dry_run_live(
         "--from-empty",
         "--title",
         "init_online",
-        "--out-dir",
+        "--dir",
         str(migs_dir),
         *common,
     )

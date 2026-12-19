@@ -657,7 +657,7 @@ async def canonicalize_snapshot_with_pg(
     ]
     if not targets:
         return desired
-    ver, search_path = pool.server_version_num, pool._search_path or ""
+    ver, search_path = pool.server_version_num, pool.search_path or ""
     has_pg_trgm = installed_extensions is None or "pg_trgm" in installed_extensions
     results: dict[str, _CanonTableResult] = {}
     uncached: list[tuple[str, TableSnapshot, _CanonCacheKey]] = []

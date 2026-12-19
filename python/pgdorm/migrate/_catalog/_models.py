@@ -388,6 +388,7 @@ class DdlColSpec:
     default_sql: str | None = None
     generated_expr: str | None = None
     generated_stored: bool = False
+    collation: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

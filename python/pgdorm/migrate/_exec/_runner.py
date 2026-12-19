@@ -362,7 +362,7 @@ async def apply_ddl(
 ) -> MigrationPlan:
     """Compile and execute typed `MigrationOp`s directly without writing to the ledger."""
     norm_ops = normalize_migration_ops(ops, caller="apply_ddl")
-    target_schema = schema or conn._search_path or "public"
+    target_schema = schema or conn.search_path or "public"
     forbid_reserved_schema(target_schema)
     plan = compile_plan(norm_ops, schema=target_schema, online=online)
     token = SKIPPED_NN_CONSTRAINTS.set(set())

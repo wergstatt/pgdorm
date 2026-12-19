@@ -296,32 +296,35 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(dorm_db: TestDB)
             pg.cast(pg.lit("-infinity"), "timestamptz"),
         )
     )
-    assert d_pos is pg.PgInfinity.POSITIVE
-    assert d_neg is pg.PgInfinity.NEGATIVE
-    assert ts_pos is pg.PgInfinity.POSITIVE
-    assert ts_neg is pg.PgInfinity.NEGATIVE
-    assert tz_pos is pg.PgInfinity.POSITIVE
-    assert tz_neg is pg.PgInfinity.NEGATIVE
+    assert d_pos is pg.enums.PgInfinity.POSITIVE
+    assert d_neg is pg.enums.PgInfinity.NEGATIVE
+    assert ts_pos is pg.enums.PgInfinity.POSITIVE
+    assert ts_neg is pg.enums.PgInfinity.NEGATIVE
+    assert tz_pos is pg.enums.PgInfinity.POSITIVE
+    assert tz_neg is pg.enums.PgInfinity.NEGATIVE
 
     [(rt_d_pos, rt_d_neg, rt_ts_pos, rt_tz_neg, inf_arr, inf_rng)] = await dorm_db.all(
         pg.select_expr(
-            pg.lit(pg.PgInfinity.POSITIVE, pg_type="date"),
-            pg.lit(pg.PgInfinity.NEGATIVE, pg_type="date"),
-            pg.lit(pg.PgInfinity.POSITIVE, pg_type="timestamp"),
-            pg.lit(pg.PgInfinity.NEGATIVE, pg_type="timestamptz"),
-            pg.lit([pg.PgInfinity.NEGATIVE, pg.PgInfinity.POSITIVE], pg_type="timestamptz[]"),
+            pg.lit(pg.enums.PgInfinity.POSITIVE, pg_type="date"),
+            pg.lit(pg.enums.PgInfinity.NEGATIVE, pg_type="date"),
+            pg.lit(pg.enums.PgInfinity.POSITIVE, pg_type="timestamp"),
+            pg.lit(pg.enums.PgInfinity.NEGATIVE, pg_type="timestamptz"),
             pg.lit(
-                pg.Range(lower=date(2026, 1, 1), upper=pg.PgInfinity.POSITIVE),
+                [pg.enums.PgInfinity.NEGATIVE, pg.enums.PgInfinity.POSITIVE],
+                pg_type="timestamptz[]",
+            ),
+            pg.lit(
+                pg.Range(lower=date(2026, 1, 1), upper=pg.enums.PgInfinity.POSITIVE),
                 pg_type="daterange",
             ),
         )
     )
-    assert rt_d_pos is pg.PgInfinity.POSITIVE
-    assert rt_d_neg is pg.PgInfinity.NEGATIVE
-    assert rt_ts_pos is pg.PgInfinity.POSITIVE
-    assert rt_tz_neg is pg.PgInfinity.NEGATIVE
-    assert inf_arr == [pg.PgInfinity.NEGATIVE, pg.PgInfinity.POSITIVE]
-    assert inf_rng == pg.Range(lower=date(2026, 1, 1), upper=pg.PgInfinity.POSITIVE)
+    assert rt_d_pos is pg.enums.PgInfinity.POSITIVE
+    assert rt_d_neg is pg.enums.PgInfinity.NEGATIVE
+    assert rt_ts_pos is pg.enums.PgInfinity.POSITIVE
+    assert rt_tz_neg is pg.enums.PgInfinity.NEGATIVE
+    assert inf_arr == [pg.enums.PgInfinity.NEGATIVE, pg.enums.PgInfinity.POSITIVE]
+    assert inf_rng == pg.Range(lower=date(2026, 1, 1), upper=pg.enums.PgInfinity.POSITIVE)
 
     # Native CIDR (IPv4Network / IPv6Network) round-trip + network containment operators
     net_v4 = IPv4Network("10.0.0.0/8")
@@ -524,11 +527,11 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
         pg.update(ExtendedCodecRow)
         .set(
             date_rng_hi=pg.lit(
-                pg.Range(lower=date(2026, 1, 1), upper=pg.PgInfinity.POSITIVE),
+                pg.Range(lower=date(2026, 1, 1), upper=pg.enums.PgInfinity.POSITIVE),
                 pg_type="daterange",
             ),
             date_rng_lo=pg.lit(
-                pg.Range(lower=pg.PgInfinity.NEGATIVE, upper=date(2026, 1, 2)),
+                pg.Range(lower=pg.enums.PgInfinity.NEGATIVE, upper=date(2026, 1, 2)),
                 pg_type="daterange",
             ),
         )
@@ -552,8 +555,8 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert got.iface_ip == IPv4Interface("10.0.0.5/24")
     assert got.net_cidr == IPv4Network("10.0.0.0/8")
     assert got.ts_naive == datetime(2026, 7, 2, 12, 30, 0)
-    assert got.date_rng_hi == pg.Range(lower=date(2026, 1, 1), upper=pg.PgInfinity.POSITIVE)
-    assert got.date_rng_lo == pg.Range(lower=pg.PgInfinity.NEGATIVE, upper=date(2026, 1, 2))
+    assert got.date_rng_hi == pg.Range(lower=date(2026, 1, 1), upper=pg.enums.PgInfinity.POSITIVE)
+    assert got.date_rng_lo == pg.Range(lower=pg.enums.PgInfinity.NEGATIVE, upper=date(2026, 1, 2))
     assert got.int_rng == pg.Range(lower=1, upper=5)
     assert got.num_rng == pg.Range(lower=Decimal("1.5"), upper=Decimal("9.5"))
     assert got.tstz_rng == pg.Range(lower=ts_lo, upper=ts_hi)

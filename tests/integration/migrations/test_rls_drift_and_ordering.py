@@ -283,6 +283,6 @@ async def test_create_policy_with_correlated_exists_subquery_live(pg_db: TestDB)
     await pg_db._rust.execute_ddl(ddl_cls.grant_table("core", "dormitory", role_name, ["SELECT"]))
     await pg_db._rust.execute_ddl(ddl_cls.grant_table("ops", "room", role_name, ["SELECT"]))
 
-    async with pg_db.transaction(local_settings={"role": role_name}) as tx:
+    async with pg_db.transaction(role=pg.Role(role_name)) as tx:
         visible = await tx.all(pg.select(Dormitory))
         assert [d.name for d in visible] == ["Big Hall"]

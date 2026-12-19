@@ -61,7 +61,7 @@ async def test_cli_end_to_end(
 
     out_dir = tmp_path / "rendered_migs"
     rc, out, err = await _invoke(
-        capsys, "migration", "render", "--title", "cli_init", "--out-dir", str(out_dir), *common
+        capsys, "migration", "render", "--title", "cli_init", "--dir", str(out_dir), *common
     )
     assert rc == 0, err
     written = list(out_dir.glob("*_cli_init.py"))
@@ -237,6 +237,15 @@ async def test_cli_baseline_upgrade_and_config_guards(
 
     # Also verify human-readable `baseline --as-of` output on an isolated sibling schema
     base_schema = f"{pg_db.schema}_cli_base"
+    base_app_file = tmp_path / "base_only_app.py"
+    base_app_file.write_text(
+        "import pgdorm.migrate as pgm\n"
+        "from tests.integration.migrations.schema import CLI_MIGRATION_APP\n"
+        f"APP = pgm.MigrationApp(schemas=({base_schema!r},), "
+        "migrations=CLI_MIGRATION_APP.migrations)\n",
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
     await pgm.apply_ddl(pg_db, pgm.CreateSchema(schema=base_schema, if_not_exists=True))
     try:
         rc, out, err = await _invoke(
@@ -247,7 +256,7 @@ async def test_cli_baseline_upgrade_and_config_guards(
             "--as-of",
             "20990101_aaaaaa",
             "--app",
-            "tests.integration.migrations.schema:CLI_MIGRATION_APP",
+            "base_only_app:APP",
             "--dsn",
             pg_db.dsn,
             "--schema",
@@ -259,6 +268,8 @@ async def test_cli_baseline_upgrade_and_config_guards(
         assert "Baselined" in out
         assert "20990101_aaaaaa_cli_text" in out
     finally:
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop("base_only_app", None)
         await pgm.apply_ddl(pg_db, pgm.DropSchema(schema=base_schema, if_exists=True, cascade=True))
 
 
@@ -366,7 +377,7 @@ async def test_cli_upgrade_discovers_migrations_from_dir(
         "render",
         "--title",
         "dir_init",
-        "--out-dir",
+        "--dir",
         str(custom_dir),
         *base_args,
     )
