@@ -334,10 +334,20 @@ def reject_virtual_generated_cols(
 
 
 def validate_unlogged_table(
-    cls_name: str, *, unlogged: bool, temp: bool, partitioned: bool
+    cls_name: str,
+    *,
+    unlogged: bool,
+    temp: bool,
+    partitioned: bool,
+    external_partition: bool = False,
 ) -> None:
     if unlogged and temp:
         raise SchemaLintError(f"{cls_name}: `unlogged=True` cannot be combined with `temp=True`.")
+    if unlogged and external_partition:
+        raise SchemaLintError(
+            f"{cls_name}: `unlogged=True` cannot be combined with `pg.ExternalPartition(...)` "
+            "(externally partitioned tables do not support UNLOGGED storage)."
+        )
     if unlogged and partitioned:
         raise SchemaLintError(
             f"{cls_name}: `unlogged=True` cannot be combined with `pg.PartitionBy(...)` "
