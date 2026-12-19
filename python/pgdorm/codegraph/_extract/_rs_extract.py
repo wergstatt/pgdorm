@@ -4,7 +4,11 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from pgdorm.codegraph._extract._rs_lex import strip_rust_comments_and_strings
+from pgdorm.codegraph._extract._rs_lex import (
+    collect_use_stmt,
+    expand_use_bindings,
+    strip_rust_comments_and_strings,
+)
 from pgdorm.codegraph._extract._types import (
     EdgeKind,
     ExtractedEdge,
@@ -38,8 +42,11 @@ _RS_KEYWORDS: frozenset[str] = frozenset(
 _ATTR_NAME_RE = re.compile(r'\bname\s*=\s*"([^"]+)"')
 _CREATE_EXC_RE = re.compile(r"\bcreate_exception!\s*\(\s*[^,]+,\s*([A-Za-z_]\w*)\s*,")
 _MOD_RE = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\b")
-_USE_RE = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);")
+_USE_START_RE = re.compile(r"^(pub(?:\([^)]*\))?\s+)?use\s+(.*)$")
 _TYPE_ITEM_RE = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(struct|enum|trait|type)\s+([A-Za-z_]\w*)\b")
+_CONST_RE = re.compile(
+    r"^(?:pub(?:\([^)]*\))?\s+)?(?:const|static)(?:\s+mut)?\s+([A-Za-z_]\w*)\s*:"
+)
 _FN_RE = re.compile(
     r"^(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*)\b"
 )
@@ -72,6 +79,8 @@ class RustFileDetails:
     result: ExtractionResult
     pyo3_exports: tuple[PyO3Export, ...]
     defined_names: dict[str, str]
+    use_imports: tuple[tuple[str, str], ...] = ()
+    pub_reexports: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -83,20 +92,17 @@ class _RsAcc:
     edges: list[ExtractedEdge] = field(default_factory=list)
     exports: list[PyO3Export] = field(default_factory=list)
     defined_names: dict[str, str] = field(default_factory=dict)
+    use_imports: list[tuple[str, str]] = field(default_factory=list)
+    pub_reexports: list[tuple[str, str]] = field(default_factory=list)
 
 
 def _find_matching_brace_line(lines: list[str], start_idx: int) -> int:
-    depth = 0
-    saw_open = False
+    depth, saw_open = 0, False
     for idx in range(start_idx, len(lines)):
-        opens = lines[idx].count("{")
-        closes = lines[idx].count("}")
-        if opens:
-            saw_open = True
+        opens, closes = lines[idx].count("{"), lines[idx].count("}")
+        saw_open = saw_open or bool(opens)
         depth += opens - closes
-        if saw_open and depth <= 0:
-            return idx + 1
-        if not saw_open and ";" in lines[idx]:
+        if (saw_open and depth <= 0) or (not saw_open and ";" in lines[idx]):
             return idx + 1
     return len(lines)
 
@@ -112,8 +118,7 @@ def _collect_attr_lines(raw_lines: list[str], idx: int) -> tuple[str, int]:
 
 
 def _module_prefix(file_path: str) -> str:
-    clean = file_path.replace("\\", "/").removesuffix(".rs")
-    parts = [p for p in clean.split("/") if p]
+    parts = [p for p in file_path.replace("\\", "/").removesuffix(".rs").split("/") if p]
     if "src" in parts:
         parts = parts[parts.index("src") + 1 :]
     if parts and parts[-1] in ("lib", "main", "mod"):
@@ -121,25 +126,22 @@ def _module_prefix(file_path: str) -> str:
     return "::".join(parts)
 
 
-def _expand_use_targets(expr: str) -> list[str]:
-    text = expr.strip()
-    if "{" not in text or "}" not in text:
-        return [text.split(" as ")[0].strip()]
-    head, rest = text.split("{", maxsplit=1)
-    inner = rest.rsplit("}", maxsplit=1)[0]
-    prefix = head.strip().rstrip(":")
-    targets: list[str] = []
-    for item in inner.split(","):
-        leaf = item.split(" as ")[0].strip()
-        if leaf and leaf != "self":
-            targets.append(f"{prefix}::{leaf}" if prefix else leaf)
-        elif leaf == "self" and prefix:
-            targets.append(prefix)
-    return targets
-
-
 def _qual(prefix: str, name: str) -> str:
     return f"{prefix}::{name}" if prefix else name
+
+
+def _edge(
+    file_path: str,
+    source_key: str,
+    target_key: str,
+    kind_id: int,
+    line: int,
+    prov: int = ProvenanceKind.AST,
+) -> ExtractedEdge:
+    return ExtractedEdge(
+        file_path=file_path, source_key=source_key, target_key=target_key,
+        kind_id=kind_id, provenance_id=prov, line=line,
+    )  # fmt: skip
 
 
 def _emit_sym(
@@ -148,33 +150,21 @@ def _emit_sym(
     name: str,
     qname: str,
     sig: str,
-    start_line: int,
-    end_line: int,
+    span: tuple[int, int],
     parent_key: str,
 ) -> str:
     key = f"rs:{qname}"
+    start_line, end_line = span
     acc.symbols.append(
         ExtractedSymbol(
-            file_path=acc.file_path,
-            symbol_key=key,
-            kind_id=kind,
-            language_id=LanguageKind.RUST,
-            name=name,
-            qualified_name=qname,
-            signature=sig,
-            start_line=start_line,
-            end_line=end_line,
-            is_exported=sig.lstrip().startswith("pub"),
+            file_path=acc.file_path, symbol_key=key, kind_id=kind, language_id=LanguageKind.RUST,
+            name=name, qualified_name=qname, signature=sig, start_line=start_line,
+            end_line=end_line, is_exported=sig.lstrip().startswith("pub"),
         )
-    )
+    )  # fmt: skip
     acc.edges.append(
-        ExtractedEdge(
-            file_path=acc.file_path,
-            source_key=parent_key,
-            target_key=key,
-            kind_id=EdgeKind.CONTAINS,
-            provenance_id=ProvenanceKind.STRUCTURAL,
-            line=start_line,
+        _edge(
+            acc.file_path, parent_key, key, EdgeKind.CONTAINS, start_line, ProvenanceKind.STRUCTURAL
         )
     )
     acc.defined_names[name] = key
@@ -190,23 +180,24 @@ def _export(
     )  # fmt: skip
 
 
-def _edge(
-    file_path: str, source_key: str, target_key: str, kind_id: int, line: int
-) -> ExtractedEdge:
-    return ExtractedEdge(
-        file_path=file_path, source_key=source_key, target_key=target_key,
-        kind_id=kind_id, provenance_id=ProvenanceKind.AST, line=line,
-    )  # fmt: skip
-
-
-def _emit_calls(acc: _RsAcc, scope_key: str, clean_lines: list[str], start: int, end: int) -> None:
+def _emit_calls(
+    acc: _RsAcc,
+    scope_key: str,
+    clean_lines: list[str],
+    span: tuple[int, int],
+    self_owner: str = "",
+) -> None:
+    start, end = span
     for line_idx in range(start, min(end, len(clean_lines))):
         for match in _CALL_RE.finditer(clean_lines[line_idx]):
             callee = match.group(1)
             leaf = callee.rsplit("::", maxsplit=1)[-1]
             if leaf in _RS_KEYWORDS:
                 continue
-            target = acc.defined_names.get(callee, f"rs:{callee}")
+            if self_owner and callee.startswith("Self::"):
+                target = f"rs:{self_owner}::{callee.removeprefix('Self::')}"
+            else:
+                target = acc.defined_names.get(callee, f"rs:{callee}")
             acc.edges.append(_edge(acc.file_path, scope_key, target, EdgeKind.CALLS, line_idx + 1))
 
 
@@ -234,10 +225,10 @@ def _scan_impl_block(
     is_pymethods: bool,
 ) -> int:
     end_line = _find_matching_brace_line(clean_lines, start_idx)
-    owner_qname = _qual(acc.module_prefix, impl_type.rsplit("::", maxsplit=1)[-1])
+    owner = impl_type.rsplit("::", maxsplit=1)[-1]
+    owner_qname = _qual(acc.module_prefix, owner)
     owner_key = acc.defined_names.get(impl_type, f"rs:{owner_qname}")
-    idx = start_idx + 1
-    pending_name: str | None = None
+    idx, pending_name = start_idx + 1, None
     while idx < end_line:
         raw_s = raw_lines[idx].strip()
         if raw_s.startswith("#["):
@@ -247,15 +238,36 @@ def _scan_impl_block(
             idx += 1
             continue
         clean_s = clean_lines[idx].strip()
+        if match := _CONST_RE.match(clean_s):
+            name = match.group(1)
+            cend = _find_matching_brace_line(clean_lines, idx)
+            sig = raw_s.split("=", maxsplit=1)[0].strip().rstrip(";")
+            _emit_sym(
+                acc,
+                NodeKind.VARIABLE,
+                name,
+                f"{owner_qname}::{name}",
+                sig,
+                (idx + 1, cend),
+                owner_key,
+            )
+            idx = cend
+            continue
         if match := _FN_RE.match(clean_s):
             name = match.group(1)
             fn_end = _find_matching_brace_line(clean_lines, idx)
             sig = raw_s.split("{", maxsplit=1)[0].strip()
-            mqname = f"{owner_qname}::{name}"
-            mkey = _emit_sym(acc, NodeKind.METHOD, name, mqname, sig, idx + 1, fn_end, owner_key)
-            _emit_calls(acc, mkey, clean_lines, idx + 1, fn_end)
+            mkey = _emit_sym(
+                acc,
+                NodeKind.METHOD,
+                name,
+                f"{owner_qname}::{name}",
+                sig,
+                (idx + 1, fn_end),
+                owner_key,
+            )
+            _emit_calls(acc, mkey, clean_lines, (idx + 1, fn_end), self_owner=owner_qname)
             if is_pymethods:
-                owner = impl_type.rsplit("::", maxsplit=1)[-1]
                 acc.exports.append(
                     _export("pymethod", name, pending_name or name, mkey, idx + 1, owner)
                 )
@@ -266,65 +278,44 @@ def _scan_impl_block(
     return end_line
 
 
-def _scan_top_item(
+def _scan_use_item(acc: _RsAcc, clean_lines: list[str], idx: int, is_pub: bool, rest: str) -> int:
+    expr, next_idx = collect_use_stmt(clean_lines, idx, rest)
+    for local, full in expand_use_bindings(expr):
+        acc.use_imports.append((local, full))
+        if is_pub:
+            acc.pub_reexports.append((local, full))
+        acc.edges.append(
+            _edge(acc.file_path, acc.file_key, f"rs:{full}", EdgeKind.IMPORTS, idx + 1)
+        )
+    return next_idx
+
+
+def _scan_decl_item(
     acc: _RsAcc,
     clean_lines: list[str],
     raw_lines: list[str],
     idx: int,
     attr_kind: str | None,
     attr_name: str | None,
-) -> int:
+) -> int | None:
     clean_s, raw_s = clean_lines[idx].strip(), raw_lines[idx].strip()
-    if match := _USE_RE.match(clean_s):
-        for target in _expand_use_targets(match.group(1)):
-            acc.edges.append(
-                _edge(acc.file_path, acc.file_key, f"rs:{target}", EdgeKind.IMPORTS, idx + 1)
-            )
-        return idx + 1
-    if match := _MOD_RE.match(clean_s):
-        name = match.group(1)
-        end_line = _find_matching_brace_line(clean_lines, idx)
-        _emit_sym(
-            acc,
-            NodeKind.MODULE,
-            name,
-            _qual(acc.module_prefix, name),
-            raw_s.rstrip(";{"),
-            idx + 1,
-            end_line,
-            acc.file_key,
-        )
-        return idx + 1
     if match := _TYPE_ITEM_RE.match(clean_s):
         kw, name = match.group(1), match.group(2)
         end_line = _find_matching_brace_line(clean_lines, idx)
         key = _emit_sym(
-            acc,
-            _ITEM_KINDS[kw],
-            name,
-            _qual(acc.module_prefix, name),
-            raw_s.split("{", maxsplit=1)[0].strip(),
-            idx + 1,
-            end_line,
-            acc.file_key,
-        )
+            acc, _ITEM_KINDS[kw], name, _qual(acc.module_prefix, name),
+            raw_s.split("{", maxsplit=1)[0].strip(), (idx + 1, end_line), acc.file_key,
+        )  # fmt: skip
         if attr_kind == "pyclass":
             acc.exports.append(_export("pyclass", name, attr_name or name, key, idx + 1))
         return end_line
     if match := _FN_RE.match(clean_s):
-        name = match.group(1)
-        end_line = _find_matching_brace_line(clean_lines, idx)
+        name, end_line = match.group(1), _find_matching_brace_line(clean_lines, idx)
         key = _emit_sym(
-            acc,
-            NodeKind.FUNCTION,
-            name,
-            _qual(acc.module_prefix, name),
-            raw_s.split("{", maxsplit=1)[0].strip(),
-            idx + 1,
-            end_line,
-            acc.file_key,
-        )
-        _emit_calls(acc, key, clean_lines, idx + 1, end_line)
+            acc, NodeKind.FUNCTION, name, _qual(acc.module_prefix, name),
+            raw_s.split("{", maxsplit=1)[0].strip(), (idx + 1, end_line), acc.file_key,
+        )  # fmt: skip
+        _emit_calls(acc, key, clean_lines, (idx + 1, end_line))
         if attr_kind == "pyfunction":
             acc.exports.append(_export("pyfunction", name, attr_name or name, key, idx + 1))
         return end_line
@@ -340,47 +331,62 @@ def _scan_top_item(
         return _scan_impl_block(
             acc, clean_lines, raw_lines, idx, target_type, attr_kind == "pymethods"
         )
-    return idx + 1
+    return None
 
 
-def extract_rust_details(
-    file_path: str,
-    source_text: str,
-    *,
-    mtime_ns: int = 0,
-) -> RustFileDetails:
+def _scan_top_item(
+    acc: _RsAcc,
+    clean_lines: list[str],
+    raw_lines: list[str],
+    idx: int,
+    attr_kind: str | None,
+    attr_name: str | None,
+) -> int:
+    clean_s, raw_s = clean_lines[idx].strip(), raw_lines[idx].strip()
+    if match := _USE_START_RE.match(clean_s):
+        return _scan_use_item(acc, clean_lines, idx, bool(match.group(1)), match.group(2))
+    if match := _MOD_RE.match(clean_s):
+        name, end_line = match.group(1), _find_matching_brace_line(clean_lines, idx)
+        _emit_sym(
+            acc, NodeKind.MODULE, name, _qual(acc.module_prefix, name),
+            raw_s.rstrip(";{"), (idx + 1, end_line), acc.file_key,
+        )  # fmt: skip
+        return idx + 1
+    if match := _CONST_RE.match(clean_s):
+        name, end_line = match.group(1), _find_matching_brace_line(clean_lines, idx)
+        sig = raw_s.split("=", maxsplit=1)[0].strip().rstrip(";")
+        _emit_sym(
+            acc, NodeKind.VARIABLE, name, _qual(acc.module_prefix, name),
+            sig, (idx + 1, end_line), acc.file_key,
+        )  # fmt: skip
+        return end_line
+    decl_end = _scan_decl_item(acc, clean_lines, raw_lines, idx, attr_kind, attr_name)
+    return decl_end if decl_end is not None else idx + 1
+
+
+def extract_rust_details(file_path: str, source_text: str, *, mtime_ns: int = 0) -> RustFileDetails:
     raw_bytes = source_text.encode("utf-8")
     ext_file = ExtractedFile(
-        file_path=file_path,
-        language_id=LanguageKind.RUST,
-        content_hash=content_hash_sha256(raw_bytes),
-        size_bytes=len(raw_bytes),
-        mtime_ns=mtime_ns,
-        source_text=source_text,
-    )
-    fkey = file_symbol_key(file_path)
-    prefix = _module_prefix(file_path)
+        file_path=file_path, language_id=LanguageKind.RUST,
+        content_hash=content_hash_sha256(raw_bytes), size_bytes=len(raw_bytes),
+        mtime_ns=mtime_ns, source_text=source_text,
+    )  # fmt: skip
+    fkey, prefix = file_symbol_key(file_path), _module_prefix(file_path)
     raw_lines = source_text.splitlines()
     clean_lines = strip_rust_comments_and_strings(source_text).splitlines()
     file_node = ExtractedSymbol(
-        file_path=file_path,
-        symbol_key=fkey,
-        kind_id=NodeKind.FILE,
-        language_id=LanguageKind.RUST,
-        name=Path(file_path).name,
-        qualified_name=prefix or file_path,
-        signature="",
-        start_line=1,
-        end_line=max(1, len(raw_lines)),
-    )
+        file_path=file_path, symbol_key=fkey, kind_id=NodeKind.FILE, language_id=LanguageKind.RUST,
+        name=Path(file_path).name, qualified_name=prefix or file_path, signature="",
+        start_line=1, end_line=max(1, len(raw_lines)),
+    )  # fmt: skip
     acc = _RsAcc(file_path=file_path, file_key=fkey, module_prefix=prefix, symbols=[file_node])
     for match in _CREATE_EXC_RE.finditer(source_text):
         exc_name = match.group(1)
         line = source_text[: match.start()].count("\n") + 1
-        sig = f"create_exception!({exc_name})"
         sym_key = _emit_sym(
-            acc, NodeKind.CLASS, exc_name, _qual(prefix, exc_name), sig, line, line, fkey
-        )
+            acc, NodeKind.CLASS, exc_name, _qual(prefix, exc_name),
+            f"create_exception!({exc_name})", (line, line), fkey,
+        )  # fmt: skip
         acc.exports.append(_export("exception", exc_name, exc_name, sym_key, line))
     idx, attr_kind, attr_name = 0, None, None
     while idx < len(clean_lines):
@@ -397,16 +403,10 @@ def extract_rust_details(
         attr_kind, attr_name = None, None
         idx = max(idx + 1, next_idx)
     resolved_edges = [
-        _edge(
-            e.file_path,
-            e.source_key,
-            acc.defined_names[e.target_key.removeprefix("rs:")],
-            e.kind_id,
-            e.line,
-        )
+        _edge(e.file_path, e.source_key, acc.defined_names[e.target_key[3:]], e.kind_id, e.line)
         if e.kind_id == EdgeKind.CALLS
         and e.target_key.startswith("rs:")
-        and e.target_key.removeprefix("rs:") in acc.defined_names
+        and e.target_key[3:] in acc.defined_names
         else e
         for e in acc.edges
     ]
@@ -416,6 +416,8 @@ def extract_rust_details(
         ),
         pyo3_exports=tuple(acc.exports),
         defined_names=acc.defined_names,
+        use_imports=tuple(acc.use_imports),
+        pub_reexports=tuple(acc.pub_reexports),
     )
 
 

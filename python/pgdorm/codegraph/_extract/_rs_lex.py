@@ -1,6 +1,10 @@
 """Lexical stripper replacing Rust comments and literals with spaces."""
 
-__all__ = ["strip_rust_comments_and_strings"]
+__all__ = [
+    "collect_use_stmt",
+    "expand_use_bindings",
+    "strip_rust_comments_and_strings",
+]
 
 
 def _skip_raw_string(text: str, pos: int, out: list[str]) -> int:
@@ -116,3 +120,64 @@ def strip_rust_comments_and_strings(text: str) -> str:
             out.append(ch)
             pos += 1
     return "".join(out)
+
+
+def _split_top_commas(text: str) -> list[str]:
+    parts: list[str] = []
+    depth, start = 0, 0
+    for idx, ch in enumerate(text):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(text[start:idx])
+            start = idx + 1
+    parts.append(text[start:])
+    return parts
+
+
+def _bind_use_leaf(item: str, prefix: str) -> tuple[str, str] | None:
+    leaf_part, sep, alias_part = item.partition(" as ")
+    leaf = leaf_part.strip()
+    if leaf == "self" and prefix:
+        local = alias_part.strip() if sep else prefix.rsplit("::", maxsplit=1)[-1]
+        return (local, prefix)
+    if leaf and leaf != "self":
+        full = f"{prefix}::{leaf}" if prefix else leaf
+        return (alias_part.strip() if sep else leaf, full)
+    return None
+
+
+def _bind_plain_use(text: str) -> list[tuple[str, str]]:
+    full_part, sep, alias_part = text.partition(" as ")
+    full = full_part.strip()
+    local = alias_part.strip() if sep else full.rsplit("::", maxsplit=1)[-1]
+    return [(local, full)] if full else []
+
+
+def expand_use_bindings(expr: str) -> list[tuple[str, str]]:
+    text = expr.strip()
+    if "{" not in text or "}" not in text:
+        return _bind_plain_use(text)
+    head, rest = text.split("{", maxsplit=1)
+    inner = rest.rsplit("}", maxsplit=1)[0]
+    prefix = head.strip().rstrip(":")
+    bindings: list[tuple[str, str]] = []
+    for raw_item in _split_top_commas(inner):
+        if not (item := raw_item.strip()):
+            continue
+        if "{" in item:
+            bindings.extend(expand_use_bindings(f"{prefix}::{item}" if prefix else item))
+        elif (pair := _bind_use_leaf(item, prefix)) is not None:
+            bindings.append(pair)
+    return bindings
+
+
+def collect_use_stmt(clean_lines: list[str], start_idx: int, rest: str) -> tuple[str, int]:
+    parts = [rest]
+    idx = start_idx
+    while ";" not in parts[-1] and idx + 1 < len(clean_lines):
+        idx += 1
+        parts.append(clean_lines[idx].strip())
+    return " ".join(parts).split(";", maxsplit=1)[0], idx + 1

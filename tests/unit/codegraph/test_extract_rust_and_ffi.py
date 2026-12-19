@@ -161,3 +161,52 @@ def test_extract_rust_root_file_and_unclosed_brace() -> None:
     # Multi-line attribute reaching EOF without closing bracket still terminates cleanly.
     res3 = extract_rust_file("eof_attr.rs", '#[pyclass(\n    name = "X"')
     assert len(res3.symbols) == 1
+
+
+def test_extract_rust_const_static_multiline_use_and_self_calls() -> None:
+    src = """
+pub use crate::a::{
+    alpha,
+    nested::{beta, gamma as g, self as ns},
+    ,
+};
+pub use crate::single as renamed_single;
+pub const MAX_ROWS: usize = 100;
+static GLOBAL_COUNT: i64 = 0;
+
+pub struct Engine;
+
+impl Engine {
+    pub const VERSION: u32 = 1;
+    pub fn start() {
+        Self::helper();
+    }
+    fn helper() {}
+}
+"""
+    det = extract_rust_details("crates/pgdorm-ir/src/engine.rs", src)
+    sym_by_q = {s.qualified_name: s for s in det.result.symbols}
+    assert sym_by_q["engine::MAX_ROWS"].kind_id == NodeKind.VARIABLE
+    assert sym_by_q["engine::GLOBAL_COUNT"].kind_id == NodeKind.VARIABLE
+    assert sym_by_q["engine::Engine::VERSION"].kind_id == NodeKind.VARIABLE
+    assert any(
+        e.kind_id == EdgeKind.CONTAINS
+        and e.source_key == "rs:engine::Engine"
+        and e.target_key == "rs:engine::Engine::VERSION"
+        for e in det.result.edges
+    )
+    assert any(
+        e.kind_id == EdgeKind.CALLS
+        and e.source_key == "rs:engine::Engine::start"
+        and e.target_key == "rs:engine::Engine::helper"
+        for e in det.result.edges
+    )
+    assert dict(det.pub_reexports) == {
+        "alpha": "crate::a::alpha",
+        "beta": "crate::a::nested::beta",
+        "g": "crate::a::nested::gamma",
+        "ns": "crate::a::nested",
+        "renamed_single": "crate::single",
+    }
+    # Bare empty use expression and braced self-without-prefix are ignored safely.
+    assert extract_rust_file("empty_use.rs", "use ;\nuse {self};\n").edges == ()

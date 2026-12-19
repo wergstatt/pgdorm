@@ -53,6 +53,10 @@ where = ["src", "python"]
     bad.write_text('tool = "not-a-table"\n', encoding="utf-8")
     assert detect_python_roots(tmp_path) == ()
 
+    # Existing `tools/` directory is auto-detected even without pyproject.toml entries.
+    (tmp_path / "tools").mkdir()
+    assert detect_python_roots(tmp_path) == ("tools",)
+
 
 def test_module_name_for_path_variants() -> None:
     assert module_name_for_path("python/pkg/mod.py", ("python",)) == "pkg.mod"
@@ -202,3 +206,59 @@ def test_extract_python_bare_module_and_syntax_error() -> None:
     nul = extract_python_file("nul.py", "x = 1\x00y = 2")
     assert len(nul.symbols) == 1
     assert nul.symbols[0].kind_id == NodeKind.FILE
+
+
+def test_forward_calls_class_attrs_and_imported_refs() -> None:
+    src = """
+from app.constants import DIAGRAMS
+from app import submod
+
+def ping_a():
+    submod.run()
+    return ping_b(), Later(), DIAGRAMS
+
+def ping_b():
+    return DIAGRAMS
+
+type LaterId = int
+LATER_FLAG: bool = True
+
+class Later:
+    __pg_external_partition__: object | None = None
+    DEFAULT_MODE = "range"
+    def work(self):
+        return ping_b()
+"""
+    det = extract_python_details("python/app/svc.py", src, root_names=("python",))
+    res = det.result
+    sym_by_q = {s.qualified_name: s for s in res.symbols}
+    assert sym_by_q["app.svc.Later.__pg_external_partition__"].kind_id == NodeKind.VARIABLE
+    assert sym_by_q["app.svc.Later.DEFAULT_MODE"].kind_id == NodeKind.VARIABLE
+    assert any(
+        e.kind_id == EdgeKind.CONTAINS
+        and e.source_key == "py:app.svc.Later"
+        and e.target_key == "py:app.svc.Later.__pg_external_partition__"
+        for e in res.edges
+    )
+    assert any(
+        e.kind_id == EdgeKind.CALLS
+        and e.source_key == "py:app.svc.ping_a"
+        and e.target_key == "py:app.svc.ping_b"
+        for e in res.edges
+    )
+    assert any(
+        e.kind_id == EdgeKind.INSTANTIATES
+        and e.source_key == "py:app.svc.ping_a"
+        and e.target_key == "py:app.svc.Later"
+        for e in res.edges
+    )
+    refs = {(e.source_key, e.target_key) for e in res.edges if e.kind_id == EdgeKind.REFERENCES}
+    assert ("py:app.svc.ping_a", "py:app.constants.DIAGRAMS") in refs
+    assert ("py:app.svc.ping_b", "py:app.constants.DIAGRAMS") in refs
+    assert not any(tgt == "py:app.submod" for _, tgt in refs)
+
+    # `import X as Y` inside `__init__.py` registers a package re-export.
+    init_det = extract_python_details(
+        "python/pkg/__init__.py", "import pkg.enums as enums\n", root_names=("python",)
+    )
+    assert init_det.reexports == {"enums": "pkg.enums"}

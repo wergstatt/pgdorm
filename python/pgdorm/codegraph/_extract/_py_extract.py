@@ -1,11 +1,11 @@
 """Pure-stdlib Python 3.15 AST extractor for `.py` and `.pyi` modules."""
 
 import ast
-import re
-import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from pgdorm.codegraph._extract._discover import detect_python_roots, module_name_for_path
+from pgdorm.codegraph._extract._md_extract import scan_doc_anchors
 from pgdorm.codegraph._extract._types import (
     EdgeKind,
     ExtractedEdge,
@@ -30,7 +30,6 @@ __all__ = [
 _PG_TABLE_BASES: frozenset[str] = frozenset({"Table", "TypeTable"})
 _PG_QUERY_FUNCS: frozenset[str] = frozenset({"select", "insert", "update", "delete", "merge"})
 _PG_MODULE_SUFFIX = "pgdorm"
-_DOC_ANCHOR_RE = re.compile(r"#\s*---\s*doc:([A-Za-z0-9_.-]+)\s*---")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -41,6 +40,7 @@ class PythonFileDetails:
     reexports: dict[str, str]
     exported_names: frozenset[str]
     doc_anchors: dict[str, str]
+    star_imports: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -52,61 +52,12 @@ class _PyAcc:
     edges: list[ExtractedEdge] = field(default_factory=list)
     aliases: dict[str, str] = field(default_factory=dict)
     reexports: dict[str, str] = field(default_factory=dict)
+    from_imports: set[str] = field(default_factory=set)
+    star_imports: list[str] = field(default_factory=list)
     local_kinds: dict[str, int] = field(default_factory=dict)
     local_keys: dict[str, str] = field(default_factory=dict)
     explicit_all: set[str] = field(default_factory=set)
     has_all: bool = False
-
-
-def _add_str_paths(target: list[str], value: object) -> None:
-    if isinstance(value, str) and value:
-        target.append(value.strip("/"))
-    elif isinstance(value, list):
-        for item in value:
-            if isinstance(item, str) and item:
-                target.append(item.strip("/"))
-
-
-def _get_table(data: dict[str, object], *keys: str) -> dict[str, object]:
-    cur: object = data
-    for key in keys:
-        if not isinstance(cur, dict):
-            return {}
-        cur = cur.get(key)
-    return cur if isinstance(cur, dict) else {}
-
-
-def detect_python_roots(root: Path) -> tuple[str, ...]:
-    pyproject = root / "pyproject.toml"
-    if not pyproject.is_file():
-        return ()
-    try:
-        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-    except OSError, tomllib.TOMLDecodeError:
-        return ()
-    roots: list[str] = []
-    _add_str_paths(roots, _get_table(data, "tool", "maturin").get("python-source"))
-    _add_str_paths(roots, _get_table(data, "tool", "pyright").get("extraPaths"))
-    _add_str_paths(roots, _get_table(data, "tool", "pytest", "ini_options").get("pythonpath"))
-    _add_str_paths(roots, _get_table(data, "tool", "setuptools", "packages", "find").get("where"))
-    return tuple(dict.fromkeys(r for r in roots if r))
-
-
-def module_name_for_path(file_path: str, roots: tuple[str, ...] = ()) -> str:
-    rel = file_path.replace("\\", "/").lstrip("/")
-    for root in sorted(roots, key=len, reverse=True):
-        prefix = f"{root}/"
-        if rel.startswith(prefix):
-            rel = rel[len(prefix) :]
-            break
-    for suffix in (".pyi", ".py"):
-        if rel.endswith(suffix):
-            rel = rel[: -len(suffix)]
-            break
-    parts = [p for p in rel.split("/") if p]
-    if parts and parts[-1] == "__init__":
-        parts = parts[:-1]
-    return ".".join(parts)
 
 
 def _attr_dotted(node: ast.expr) -> str | None:
@@ -130,18 +81,17 @@ def _resolve_dotted(dotted: str, aliases: dict[str, str]) -> str:
 
 
 def _is_pgdorm_symbol(resolved: str, targets: frozenset[str]) -> bool:
-    leaf = resolved.rsplit(".", maxsplit=1)[-1]
-    if leaf not in targets:
-        return False
     if "." not in resolved:
         return False
-    prefix = resolved.rsplit(".", maxsplit=1)[0]
-    return prefix == _PG_MODULE_SUFFIX or prefix.startswith(f"{_PG_MODULE_SUFFIX}.")
+    prefix, leaf = resolved.rsplit(".", maxsplit=1)
+    return leaf in targets and (
+        prefix == _PG_MODULE_SUFFIX or prefix.startswith(f"{_PG_MODULE_SUFFIX}.")
+    )
 
 
-def _relative_base(module_name: str, is_package_init: bool, level: int, mod: str | None) -> str:
+def _relative_base(module_name: str, is_init: bool, level: int, mod: str | None) -> str:
     parts = module_name.split(".") if module_name else []
-    up = level - 1 if is_package_init else level
+    up = level - 1 if is_init else level
     if up > 0:
         parts = parts[:-up] if up <= len(parts) else []
     if mod:
@@ -163,14 +113,18 @@ def _edge(
     )  # fmt: skip
 
 
-def _record_import(acc: _PyAcc, node: ast.Import) -> None:
+def _emit_import(acc: _PyAcc, target: str, line: int) -> None:
+    acc.edges.append(_edge(acc.file_path, acc.file_key, f"py:{target}", EdgeKind.IMPORTS, line))
+
+
+def _record_import(acc: _PyAcc, node: ast.Import, is_init: bool) -> None:
     for alias in node.names:
         target = alias.name
         local = alias.asname or target.split(".")[0]
         acc.aliases[local] = target if alias.asname else local
-        acc.edges.append(
-            _edge(acc.file_path, acc.file_key, f"py:{target}", EdgeKind.IMPORTS, node.lineno)
-        )
+        if is_init and alias.asname:
+            acc.reexports[local] = target
+        _emit_import(acc, target, node.lineno)
 
 
 def _record_import_from(acc: _PyAcc, node: ast.ImportFrom, is_init: bool) -> None:
@@ -182,18 +136,16 @@ def _record_import_from(acc: _PyAcc, node: ast.ImportFrom, is_init: bool) -> Non
     for alias in node.names:
         if alias.name == "*":
             if base:
-                acc.edges.append(
-                    _edge(acc.file_path, acc.file_key, f"py:{base}", EdgeKind.IMPORTS, node.lineno)
-                )
+                acc.star_imports.append(base)
+                _emit_import(acc, base, node.lineno)
             continue
         full = f"{base}.{alias.name}" if base else alias.name
         local = alias.asname or alias.name
         acc.aliases[local] = full
+        acc.from_imports.add(local)
         if is_init:
             acc.reexports[local] = full
-        acc.edges.append(
-            _edge(acc.file_path, acc.file_key, f"py:{full}", EdgeKind.IMPORTS, node.lineno)
-        )
+        _emit_import(acc, full, node.lineno)
 
 
 def _qual(module_name: str, name: str) -> str:
@@ -241,52 +193,95 @@ def _extract_all_names(value: ast.expr) -> set[str] | None:
     return {e.value for e in value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
 
 
-def _record_var_assign(acc: _PyAcc, stmt: ast.Assign | ast.AnnAssign) -> _PyAcc:
-    targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
-    for target in targets:
-        if not isinstance(target, ast.Name):
-            continue
-        if target.id == "__all__" and stmt.value is not None:
-            names = _extract_all_names(stmt.value)
-            if names is not None:
-                acc.explicit_all.update(names)
-                return replace(acc, has_all=True)
-        qname = _qual(acc.module_name, target.id)
+def _assign_targets(stmt: ast.Assign | ast.AnnAssign) -> list[ast.Name]:
+    raw = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+    return [t for t in raw if isinstance(t, ast.Name)]
+
+
+def _record_var_assign(
+    acc: _PyAcc, stmt: ast.Assign | ast.AnnAssign, parent_key: str, prefix: str
+) -> _PyAcc:
+    is_top = parent_key == acc.file_key
+    for target in _assign_targets(stmt):
+        if (
+            is_top
+            and target.id == "__all__"
+            and stmt.value is not None
+            and (names := _extract_all_names(stmt.value)) is not None
+        ):
+            acc.explicit_all.update(names)
+            return replace(acc, has_all=True)
+        qname = _qual(prefix, target.id)
         sig = (
             f"{target.id}: {ast.unparse(stmt.annotation)}"
             if isinstance(stmt, ast.AnnAssign)
             else target.id
         )
-        key = _record_symbol(acc, NodeKind.VARIABLE, target.id, qname, sig, stmt, acc.file_key)
-        acc.local_keys[target.id] = key
-        acc.local_kinds[target.id] = NodeKind.VARIABLE
+        key = _record_symbol(acc, NodeKind.VARIABLE, target.id, qname, sig, stmt, parent_key)
+        if is_top:
+            acc.local_keys[target.id] = key
+            acc.local_kinds[target.id] = NodeKind.VARIABLE
     return acc
 
 
+def _record_call(acc: _PyAcc, scope_key: str, node: ast.Call) -> None:
+    dotted = _attr_dotted(node.func)
+    if dotted is None:
+        return
+    resolved = _resolve_dotted(dotted, acc.aliases)
+    target_key = acc.local_keys.get(dotted, f"py:{resolved}")
+    kind = (
+        EdgeKind.INSTANTIATES
+        if acc.local_kinds.get(dotted) in (NodeKind.CLASS, NodeKind.PG_TABLE)
+        else EdgeKind.CALLS
+    )
+    acc.edges.append(_edge(acc.file_path, scope_key, target_key, kind, node.lineno))
+    if _is_pgdorm_symbol(resolved, _PG_QUERY_FUNCS):
+        _emit_table_queries(acc, scope_key, node)
+
+
 def _emit_calls_and_queries(acc: _PyAcc, scope_key: str, body: list[ast.stmt]) -> None:
+    skip_ids: set[int] = set()
     for stmt in body:
         for node in ast.walk(stmt):
-            if not isinstance(node, ast.Call):
-                continue
-            dotted = _attr_dotted(node.func)
-            if dotted is None:
-                continue
-            resolved = _resolve_dotted(dotted, acc.aliases)
-            target_key = acc.local_keys.get(dotted, f"py:{resolved}")
-            kind = (
-                EdgeKind.INSTANTIATES
-                if acc.local_kinds.get(dotted) in (NodeKind.CLASS, NodeKind.PG_TABLE)
-                else EdgeKind.CALLS
-            )
-            acc.edges.append(_edge(acc.file_path, scope_key, target_key, kind, node.lineno))
-            if _is_pgdorm_symbol(resolved, _PG_QUERY_FUNCS):
-                _emit_table_queries(acc, scope_key, node)
+            if isinstance(node, ast.Call):
+                skip_ids.add(id(node.func))
+                _record_call(acc, scope_key, node)
+            elif isinstance(node, ast.Attribute):
+                skip_ids.add(id(node.value))
+    _emit_imported_refs(acc, scope_key, body, skip_ids, set())
+
+
+def _emit_imported_refs(
+    acc: _PyAcc, scope_key: str, body: list[ast.stmt], skip_ids: set[int], seen_refs: set[str]
+) -> None:
+    if not acc.from_imports:
+        return
+    for stmt in body:
+        for node in ast.walk(stmt):
+            if (
+                isinstance(node, ast.Name)
+                and isinstance(node.ctx, ast.Load)
+                and id(node) not in skip_ids
+                and node.id in acc.from_imports
+                and node.id not in acc.local_keys
+                and node.id not in seen_refs
+            ):
+                seen_refs.add(node.id)
+                acc.edges.append(
+                    _edge(
+                        acc.file_path,
+                        scope_key,
+                        f"py:{acc.aliases[node.id]}",
+                        EdgeKind.REFERENCES,
+                        node.lineno,
+                    )
+                )
 
 
 def _emit_table_queries(acc: _PyAcc, scope_key: str, call: ast.Call) -> None:
     for arg in call.args:
-        dotted = _attr_dotted(arg)
-        if dotted is None:
+        if (dotted := _attr_dotted(arg)) is None:
             continue
         target = acc.local_keys.get(dotted, f"py:{_resolve_dotted(dotted, acc.aliases)}")
         acc.edges.append(
@@ -295,11 +290,7 @@ def _emit_table_queries(acc: _PyAcc, scope_key: str, call: ast.Call) -> None:
 
 
 def _is_pg_table(bases: list[str], aliases: dict[str, str]) -> bool:
-    for base in bases:
-        resolved = _resolve_dotted(base, aliases)
-        if _is_pgdorm_symbol(resolved, _PG_TABLE_BASES):
-            return True
-    return False
+    return any(_is_pgdorm_symbol(_resolve_dotted(b, aliases), _PG_TABLE_BASES) for b in bases)
 
 
 def _record_class(acc: _PyAcc, node: ast.ClassDef) -> None:
@@ -312,16 +303,18 @@ def _record_class(acc: _PyAcc, node: ast.ClassDef) -> None:
     acc.local_keys[node.name] = cls_key
     acc.local_kinds[node.name] = kind
     for base in raw_bases:
-        resolved = _resolve_dotted(base, acc.aliases)
-        target = acc.local_keys.get(base, f"py:{resolved}")
+        target = acc.local_keys.get(base, f"py:{_resolve_dotted(base, acc.aliases)}")
         acc.edges.append(_edge(acc.file_path, cls_key, target, EdgeKind.EXTENDS, node.lineno))
     for item in node.body:
         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            mqname = f"{qname}.{item.name}"
             prefix = "async def" if isinstance(item, ast.AsyncFunctionDef) else "def"
             msig = f"{prefix} {item.name}({_sig_args(item.args)})"
-            mkey = _record_symbol(acc, NodeKind.METHOD, item.name, mqname, msig, item, cls_key)
+            mkey = _record_symbol(
+                acc, NodeKind.METHOD, item.name, f"{qname}.{item.name}", msig, item, cls_key
+            )
             _emit_calls_and_queries(acc, mkey, item.body)
+        elif isinstance(item, (ast.Assign, ast.AnnAssign)):
+            _record_var_assign(acc, item, cls_key, qname)
 
 
 def _record_func(acc: _PyAcc, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
@@ -334,10 +327,30 @@ def _record_func(acc: _PyAcc, node: ast.FunctionDef | ast.AsyncFunctionDef) -> N
     _emit_calls_and_queries(acc, fkey, node.body)
 
 
+def _prescan_declarations(acc: _PyAcc, body: list[ast.stmt]) -> None:
+    """Pass 1: seed module-level declarations so forward calls resolve within the file."""
+    for stmt in body:
+        kind: NodeKind | None = None
+        names: list[str] = []
+        if isinstance(stmt, ast.ClassDef):
+            kind, names = NodeKind.CLASS, [stmt.name]
+        elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            kind, names = NodeKind.FUNCTION, [stmt.name]
+        elif isinstance(stmt, ast.TypeAlias):
+            kind, names = NodeKind.TYPE_ALIAS, [stmt.name.id]
+        elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+            kind = NodeKind.VARIABLE
+            names = [t.id for t in _assign_targets(stmt) if t.id != "__all__"]
+        if kind is not None:
+            for name in names:
+                acc.local_keys[name] = f"py:{_qual(acc.module_name, name)}"
+                acc.local_kinds[name] = kind
+
+
 def _walk_body(acc: _PyAcc, body: list[ast.stmt], is_init: bool) -> _PyAcc:
     for stmt in body:
         if isinstance(stmt, ast.Import):
-            _record_import(acc, stmt)
+            _record_import(acc, stmt, is_init)
         elif isinstance(stmt, ast.ImportFrom):
             _record_import_from(acc, stmt, is_init)
         elif isinstance(stmt, ast.ClassDef):
@@ -346,28 +359,12 @@ def _walk_body(acc: _PyAcc, body: list[ast.stmt], is_init: bool) -> _PyAcc:
             _record_func(acc, stmt)
         elif isinstance(stmt, ast.TypeAlias):
             qname = _qual(acc.module_name, stmt.name.id)
-            sig = ast.unparse(stmt)
-            _record_symbol(acc, NodeKind.TYPE_ALIAS, stmt.name.id, qname, sig, stmt, acc.file_key)
+            _record_symbol(
+                acc, NodeKind.TYPE_ALIAS, stmt.name.id, qname, ast.unparse(stmt), stmt, acc.file_key
+            )
         elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
-            acc = _record_var_assign(acc, stmt)
+            acc = _record_var_assign(acc, stmt, acc.file_key, acc.module_name)
     return acc
-
-
-def _scan_doc_anchors(
-    source_text: str, fkey: str, symbols: list[ExtractedSymbol]
-) -> dict[str, str]:
-    anchors: dict[str, str] = {}
-    for line_no, line in enumerate(source_text.splitlines(), start=1):
-        match = _DOC_ANCHOR_RE.search(line)
-        if match is None:
-            continue
-        name = match.group(1)
-        target = fkey
-        for sym in symbols:
-            if sym.kind_id != NodeKind.FILE and sym.start_line <= line_no <= sym.end_line:
-                target = sym.symbol_key
-        anchors[name] = target
-    return anchors
 
 
 def extract_python_details(
@@ -380,9 +377,7 @@ def extract_python_details(
 ) -> PythonFileDetails:
     raw = source_text.encode("utf-8")
     mod = module_name if module_name is not None else module_name_for_path(file_path, root_names)
-    is_init = file_path.replace("\\", "/").endswith(
-        ("/__init__.py", "/__init__.pyi", "__init__.py", "__init__.pyi")
-    )
+    is_init = Path(file_path).name in ("__init__.py", "__init__.pyi")
     ext_file = ExtractedFile(
         file_path=file_path, language_id=LanguageKind.PYTHON,
         content_hash=content_hash_sha256(raw), size_bytes=len(raw),
@@ -400,35 +395,24 @@ def extract_python_details(
     except SyntaxError, ValueError:
         return PythonFileDetails(
             result=ExtractionResult(files=(ext_file,), symbols=(file_node,), edges=()),
-            module_name=mod,
-            aliases={},
-            reexports={},
-            exported_names=frozenset(),
-            doc_anchors={},
-        )
+            module_name=mod, aliases={}, reexports={}, exported_names=frozenset(), doc_anchors={},
+        )  # fmt: skip
     acc = _PyAcc(file_path=file_path, module_name=mod, file_key=fkey, symbols=[file_node])
-    # Two-pass class/function declaration order keeps forward refs clean; emit top-level calls too.
+    _prescan_declarations(acc, tree.body)
     acc = _walk_body(acc, tree.body, is_init)
     non_decl = (ast.Import, ast.ImportFrom, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-    top_stmts = [s for s in tree.body if not isinstance(s, non_decl)]
-    _emit_calls_and_queries(acc, fkey, top_stmts)
+    _emit_calls_and_queries(acc, fkey, [s for s in tree.body if not isinstance(s, non_decl)])
     exported = (
         frozenset(acc.explicit_all)
         if acc.has_all
         else frozenset(n for n in acc.local_keys if not n.startswith("_"))
     )
+    res = ExtractionResult(files=(ext_file,), symbols=tuple(acc.symbols), edges=tuple(acc.edges))
     return PythonFileDetails(
-        result=ExtractionResult(
-            files=(ext_file,),
-            symbols=tuple(acc.symbols),
-            edges=tuple(acc.edges),
-        ),
-        module_name=mod,
-        aliases=acc.aliases,
-        reexports=acc.reexports,
-        exported_names=exported,
-        doc_anchors=_scan_doc_anchors(source_text, fkey, acc.symbols),
-    )
+        result=res, module_name=mod, aliases=acc.aliases, reexports=acc.reexports,
+        exported_names=exported, doc_anchors=scan_doc_anchors(source_text, fkey, acc.symbols),
+        star_imports=tuple(acc.star_imports),
+    )  # fmt: skip
 
 
 def extract_python_file(
@@ -440,9 +424,5 @@ def extract_python_file(
     root_names: tuple[str, ...] = (),
 ) -> ExtractionResult:
     return extract_python_details(
-        file_path,
-        source_text,
-        mtime_ns=mtime_ns,
-        module_name=module_name,
-        root_names=root_names,
+        file_path, source_text, mtime_ns=mtime_ns, module_name=module_name, root_names=root_names
     ).result
