@@ -382,6 +382,38 @@ async def test_hub_dampening_hunk_affected_and_trace_live(pg_db: TestDB, tmp_pat
         )
     ).found is False
 
+    # Exercise reverse frontier expansion and MegaHub traversal without blowing up.
+    tr_hub = await cg.trace_path(
+        pool, "fan_00", "core_fn", repo_key="hubrepo", direction="both", max_depth=6
+    )
+    assert tr_hub.found is True
+    assert tr_hub.steps[0].symbol.name == "fan_00"
+    assert tr_hub.steps[-1].symbol.name == "core_fn"
+    assert (
+        await cg.trace_path(
+            pool,
+            "test_direct",
+            "core_fn",
+            repo_key="hubrepo",
+            workspace="feat",
+            direction="both",
+            max_depth=2,
+            include_tests=False,
+        )
+    ).found is False
+    assert (
+        await cg.trace_path(
+            pool,
+            "core_fn",
+            "test_helper",
+            repo_key="hubrepo",
+            workspace="feat",
+            direction="both",
+            max_depth=2,
+            include_tests=False,
+        )
+    ).found is False
+
     # CLI trace + affected --diff against a real temporary git repo.
     git_repo = tmp_path / "git_diff_repo"
     _init_git_diff_fixture(git_repo)

@@ -54,6 +54,7 @@ __all__ = [
     "check_type_ignore_comments",
     "check_typing_boundaries",
     "collect_typing_aliases",
+    "is_str_subscript_allowlisted",
     "is_typing_any_ref",
     "is_typing_cast_call",
     "load_lint_limits",
@@ -244,8 +245,31 @@ def _is_literal_annotation(node: ast.Subscript) -> bool:
     return isinstance(node.value, ast.Attribute) and node.value.attr == "Literal"
 
 
-def check_str_subscript(node: ast.Subscript, rel: str, out: list[LintIssue]) -> None:
-    if not rel.startswith("python/pgdorm/") or Path(rel).name in STR_SUBSCRIPT_ALLOWLIST:
+def is_str_subscript_allowlisted(
+    rel: str,
+    allowlist: frozenset[str] = STR_SUBSCRIPT_ALLOWLIST,
+) -> bool:
+    """Match bare filenames or normalized relative path suffixes on `/` boundaries."""
+    norm = Path(rel).as_posix().lstrip("/")
+    name = Path(norm).name
+    for entry in allowlist:
+        target = entry.replace("\\", "/").lstrip("/")
+        if "/" in target:
+            if norm == target or norm.endswith(f"/{target}"):
+                return True
+        elif name == target:
+            return True
+    return False
+
+
+def check_str_subscript(
+    node: ast.Subscript,
+    rel: str,
+    out: list[LintIssue],
+    *,
+    allowlist: frozenset[str] = STR_SUBSCRIPT_ALLOWLIST,
+) -> None:
+    if not rel.startswith("python/pgdorm/") or is_str_subscript_allowlisted(rel, allowlist):
         return
     if _is_literal_annotation(node):
         return
