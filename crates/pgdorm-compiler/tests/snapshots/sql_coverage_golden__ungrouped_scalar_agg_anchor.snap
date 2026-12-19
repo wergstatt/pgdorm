@@ -5,17 +5,17 @@ expression: p_ungrp.probe_query.as_ref().unwrap().sql
 WITH _cov_p0 AS (
   SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0] AS b
   FROM (
-    SELECT (($1 > $2) IS TRUE) AS _c0, (($3 > $4) IS FALSE) AS _c1, count(*) AS _cov_agg_anchor
+    SELECT (($1 > $2) IS TRUE) AS _c0, (($1 > $2) IS FALSE) AS _c1, count(*) AS _cov_agg_anchor
     FROM dorm.room
   ) AS _cov_g
 ),
 _cov_p1 AS (
   SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0] AS b
   FROM (
-    SELECT (($5 > $6) IS TRUE) AS _c0, (CASE WHEN ($7 > $8) IS NOT TRUE THEN true ELSE false END) AS _c1, count(*) AS _cov_agg_anchor
+    SELECT (($1 > $2) IS TRUE) AS _c0, (CASE WHEN ($1 > $2) IS NOT TRUE THEN true ELSE false END) AS _c1, count(*) AS _cov_agg_anchor
     FROM dorm.room
-    HAVING $9 > $10
-    OFFSET $11
+    HAVING $1 > $2
+    OFFSET $3
   ) AS _cov_b
 )
 SELECT _cov_p0.b || _cov_p1.b

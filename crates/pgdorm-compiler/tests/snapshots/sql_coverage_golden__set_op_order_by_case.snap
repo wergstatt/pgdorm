@@ -14,7 +14,7 @@ WITH _cov_p0 AS (
 _cov_p1 AS (
   SELECT ARRAY[
     count(*) FILTER (WHERE (name = $1) IS TRUE) > 0,
-    count(*) FILTER (WHERE CASE WHEN (name = $2) IS NOT TRUE THEN true ELSE false END) > 0
+    count(*) FILTER (WHERE CASE WHEN (name = $1) IS NOT TRUE THEN true ELSE false END) > 0
   ] AS b
   FROM (
     (

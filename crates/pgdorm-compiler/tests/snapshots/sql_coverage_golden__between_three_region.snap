@@ -4,7 +4,7 @@ expression: p_btw.probe_query.as_ref().unwrap().sql
 ---
 SELECT ARRAY[
   count(*) FILTER (WHERE (capacity >= $1 AND capacity <= $2) IS TRUE) > 0,
-  count(*) FILTER (WHERE (capacity < $3) IS TRUE) > 0,
-  count(*) FILTER (WHERE (capacity > $4) IS TRUE) > 0
+  count(*) FILTER (WHERE (capacity < $1) IS TRUE) > 0,
+  count(*) FILTER (WHERE (capacity > $2) IS TRUE) > 0
 ]
 FROM dorm.room

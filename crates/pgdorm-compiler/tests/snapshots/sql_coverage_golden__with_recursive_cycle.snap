@@ -19,9 +19,9 @@ _cov_nc_tree AS (
 ),
 _cov_p0 AS (
   SELECT ARRAY[
-    count(*) FILTER (WHERE (depth < $2) IS TRUE) > 0,
-    count(*) FILTER (WHERE (depth < $3) IS FALSE) > 0,
-    count(*) FILTER (WHERE (depth < $4) IS NULL) > 0
+    count(*) FILTER (WHERE (depth < $1) IS TRUE) > 0,
+    count(*) FILTER (WHERE (depth < $1) IS FALSE) > 0,
+    count(*) FILTER (WHERE (depth < $1) IS NULL) > 0
   ] AS b
   FROM _cov_nc_tree AS tree
 ),
@@ -32,9 +32,9 @@ _cov_p1 AS (
   ), EXISTS (
     SELECT tree.tree_id, tree.name
     FROM _cov_nc_tree AS tree
-    WHERE depth < $5
+    WHERE depth < $1
   ), EXISTS (
-    SELECT $6
+    SELECT $2
     FROM tree
     WHERE is_cycle IS TRUE
   )] AS b

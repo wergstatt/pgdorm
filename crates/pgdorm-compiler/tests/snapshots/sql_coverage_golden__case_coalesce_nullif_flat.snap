@@ -4,14 +4,14 @@ expression: sql
 ---
 SELECT ARRAY[
   count(*) FILTER (WHERE (capacity >= $1) IS TRUE) > 0,
-  count(*) FILTER (WHERE (capacity >= $2) IS FALSE) > 0,
-  count(*) FILTER (WHERE CASE WHEN (capacity >= $3) IS TRUE THEN (capacity >= $4) IS TRUE ELSE false END) > 0,
-  count(*) FILTER (WHERE CASE WHEN (capacity >= $5) IS TRUE THEN CASE WHEN (capacity >= $6) IS NOT TRUE THEN (capacity >= $7) IS TRUE ELSE false END ELSE false END) > 0,
-  count(*) FILTER (WHERE CASE WHEN (capacity >= $8) IS TRUE THEN CASE WHEN (capacity >= $9) IS NOT TRUE THEN CASE WHEN (capacity >= $10) IS NOT TRUE THEN true ELSE false END ELSE false END ELSE false END) > 0,
-  count(*) FILTER (WHERE CASE WHEN (capacity >= $11) IS TRUE THEN (nickname) IS NOT NULL ELSE false END) > 0,
-  count(*) FILTER (WHERE CASE WHEN (capacity >= $12) IS TRUE THEN CASE WHEN (nickname) IS NULL THEN (notes) IS NOT NULL ELSE false END ELSE false END) > 0,
-  count(*) FILTER (WHERE CASE WHEN (capacity >= $13) IS TRUE THEN CASE WHEN (nickname) IS NULL THEN CASE WHEN (notes) IS NULL THEN true ELSE false END ELSE false END ELSE false END) > 0,
-  count(*) FILTER (WHERE CASE WHEN (capacity >= $14) IS TRUE THEN ((capacity) = ($15)) IS TRUE ELSE false END) > 0,
-  count(*) FILTER (WHERE CASE WHEN (capacity >= $16) IS TRUE THEN ((capacity) = ($17)) IS NOT TRUE ELSE false END) > 0
+  count(*) FILTER (WHERE (capacity >= $1) IS FALSE) > 0,
+  count(*) FILTER (WHERE CASE WHEN (capacity >= $1) IS TRUE THEN (capacity >= $2) IS TRUE ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (capacity >= $1) IS TRUE THEN CASE WHEN (capacity >= $2) IS NOT TRUE THEN (capacity >= $3) IS TRUE ELSE false END ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (capacity >= $1) IS TRUE THEN CASE WHEN (capacity >= $2) IS NOT TRUE THEN CASE WHEN (capacity >= $3) IS NOT TRUE THEN true ELSE false END ELSE false END ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (capacity >= $1) IS TRUE THEN (nickname) IS NOT NULL ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (capacity >= $1) IS TRUE THEN CASE WHEN (nickname) IS NULL THEN (notes) IS NOT NULL ELSE false END ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (capacity >= $1) IS TRUE THEN CASE WHEN (nickname) IS NULL THEN CASE WHEN (notes) IS NULL THEN true ELSE false END ELSE false END ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (capacity >= $1) IS TRUE THEN ((capacity) = ($4)) IS TRUE ELSE false END) > 0,
+  count(*) FILTER (WHERE CASE WHEN (capacity >= $1) IS TRUE THEN ((capacity) = ($4)) IS NOT TRUE ELSE false END) > 0
 ]
 FROM dorm.room

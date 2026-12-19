@@ -12,8 +12,8 @@ _cov_mgsrc_0 AS (
 _cov_p0 AS (
   SELECT ARRAY[
     count(*) FILTER (WHERE CASE WHEN NOT (t.room_id IS NOT NULL) THEN (s.capacity > $1) IS TRUE ELSE false END) > 0,
-    count(*) FILTER (WHERE CASE WHEN NOT (t.room_id IS NOT NULL) THEN (s.capacity > $2) IS NULL ELSE false END) > 0,
-    count(*) FILTER (WHERE CASE WHEN NOT (t.room_id IS NOT NULL) THEN CASE WHEN (s.capacity > $3) IS NOT TRUE THEN true ELSE false END ELSE false END) > 0
+    count(*) FILTER (WHERE CASE WHEN NOT (t.room_id IS NOT NULL) THEN (s.capacity > $1) IS NULL ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN NOT (t.room_id IS NOT NULL) THEN CASE WHEN (s.capacity > $1) IS NOT TRUE THEN true ELSE false END ELSE false END) > 0
   ] AS b
   FROM _cov_mgsrc_0 AS s
   LEFT JOIN dorm.room AS t ON FALSE

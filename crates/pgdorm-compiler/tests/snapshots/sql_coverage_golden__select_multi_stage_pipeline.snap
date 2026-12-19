@@ -7,30 +7,30 @@ WITH _cov_p0 AS (
     count(*) FILTER (WHERE (notes) IS NOT NULL) > 0,
     count(*) FILTER (WHERE CASE WHEN (notes) IS NULL THEN ($1) IS NOT NULL ELSE false END) > 0,
     count(*) FILTER (WHERE (capacity > $2) IS TRUE) > 0,
-    count(*) FILTER (WHERE (capacity > $3) IS FALSE) > 0,
-    count(*) FILTER (WHERE CASE WHEN (capacity > $4) IS TRUE THEN (capacity > $5) IS TRUE ELSE false END) > 0,
-    count(*) FILTER (WHERE CASE WHEN (capacity > $6) IS TRUE THEN CASE WHEN (capacity > $7) IS NOT TRUE THEN true ELSE false END ELSE false END) > 0
+    count(*) FILTER (WHERE (capacity > $2) IS FALSE) > 0,
+    count(*) FILTER (WHERE CASE WHEN (capacity > $2) IS TRUE THEN (capacity > $3) IS TRUE ELSE false END) > 0,
+    count(*) FILTER (WHERE CASE WHEN (capacity > $2) IS TRUE THEN CASE WHEN (capacity > $3) IS NOT TRUE THEN true ELSE false END ELSE false END) > 0
   ] AS b
   FROM dorm.room
 ),
 _cov_p1 AS (
   SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0, count(*) FILTER (WHERE _c2) > 0, count(*) FILTER (WHERE _c3) > 0] AS b
   FROM (
-    SELECT ((count(*) > $8) IS TRUE) AS _c0, ((count(*) > $9) IS FALSE) AS _c1, (CASE WHEN (count(*) > $10) IS TRUE THEN ((capacity) = ($11)) IS TRUE ELSE false END) AS _c2, (CASE WHEN (count(*) > $12) IS TRUE THEN ((capacity) = ($13)) IS NOT TRUE ELSE false END) AS _c3
+    SELECT ((count(*) > $4) IS TRUE) AS _c0, ((count(*) > $4) IS FALSE) AS _c1, (CASE WHEN (count(*) > $4) IS TRUE THEN ((capacity) = ($5)) IS TRUE ELSE false END) AS _c2, (CASE WHEN (count(*) > $4) IS TRUE THEN ((capacity) = ($5)) IS NOT TRUE ELSE false END) AS _c3
     FROM dorm.room
-    GROUP BY coalesce(notes, $14), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
+    GROUP BY coalesce(notes, $1), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
   ) AS _cov_g
 ),
 _cov_p2 AS (
   SELECT ARRAY[count(*) FILTER (WHERE _c0) > 0, count(*) FILTER (WHERE _c1) > 0, count(*) FILTER (WHERE _c2) > 0, count(*) FILTER (WHERE _c3) > 0, count(*) FILTER (WHERE _c4) > 0, count(*) FILTER (WHERE _c5) > 0] AS b
   FROM (
-    SELECT DISTINCT ON (room_id) ((sum(capacity)) IS NOT NULL) AS _c0, (CASE WHEN (sum(capacity)) IS NULL THEN ($15) IS NOT NULL ELSE false END) AS _c1, ((notes) IS NOT NULL) AS _c2, (CASE WHEN (notes) IS NULL THEN ($16) IS NOT NULL ELSE false END) AS _c3, ((notes) IS NOT NULL) AS _c4, (CASE WHEN (notes) IS NULL THEN ($17) IS NOT NULL ELSE false END) AS _c5
+    SELECT DISTINCT ON (room_id) ((sum(capacity)) IS NOT NULL) AS _c0, (CASE WHEN (sum(capacity)) IS NULL THEN ($6) IS NOT NULL ELSE false END) AS _c1, ((notes) IS NOT NULL) AS _c2, (CASE WHEN (notes) IS NULL THEN ($7) IS NOT NULL ELSE false END) AS _c3, ((notes) IS NOT NULL) AS _c4, (CASE WHEN (notes) IS NULL THEN ($8) IS NOT NULL ELSE false END) AS _c5
     FROM dorm.room
-    GROUP BY coalesce(notes, $18), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
-    HAVING count(*) > $19
-    ORDER BY nullif(capacity, $20) ASC
-    LIMIT $21
-    OFFSET $22
+    GROUP BY coalesce(notes, $1), ROLLUP (room_id), CUBE (capacity), GROUPING SETS ((name))
+    HAVING count(*) > $4
+    ORDER BY nullif(capacity, $5) ASC
+    LIMIT $9
+    OFFSET $4
   ) AS _cov_b
 )
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
