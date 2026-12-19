@@ -466,20 +466,6 @@ impl PgConn {
         Ok(())
     }
 
-    pub(super) async fn close_statement(&mut self, name: &str) -> Result<(), WireError> {
-        self.write_buf.clear();
-        frontend::close(b'S', name, &mut self.write_buf)?;
-        frontend::sync(&mut self.write_buf);
-        self.flush_write().await?;
-        loop {
-            if let Message::ReadyForQuery(rfq) = self.read_message().await? {
-                self.mark_ready(rfq.status());
-                break;
-            }
-        }
-        Ok(())
-    }
-
     pub(crate) async fn flush_write(&mut self) -> Result<(), WireError> {
         self.in_flight = true;
         self.write_dirty = true;

@@ -358,13 +358,8 @@ fn stale_plan_0a000_pins_unnamed_and_retries_cleanly() {
             s.write_all(&stale).await.unwrap();
 
             let _ = read_until_sync(&mut s).await;
-            let mut closed = Vec::new();
-            put_msg(&mut closed, b'3', &[]);
-            closed.extend_from_slice(&ready_frame(b'I'));
-            s.write_all(&closed).await.unwrap();
-
-            let _ = read_until_sync(&mut s).await;
             let mut ok2 = Vec::new();
+            put_msg(&mut ok2, b'3', &[]); // CloseComplete for queued evicted statement
             put_msg(&mut ok2, b'1', &[]);
             put_msg(&mut ok2, b't', &0i16.to_be_bytes());
             ok2.extend_from_slice(&row_desc_int8_text());
@@ -2345,21 +2340,15 @@ fn probed_transaction_pool_mode_observability_and_0a000_unnamed_recovery() {
             r_rb.extend_from_slice(&ready_frame(b'I'));
             s.write_all(&r_rb).await.unwrap();
 
-            // Two Close(S) + Sync calls from evict_stale_plans (for s1 and s2)
-            for _ in 0..2 {
-                let _ = read_wave_parses(&mut s).await;
-                let mut rc = Vec::new();
-                put_msg(&mut rc, b'3', &[]);
-                rc.extend_from_slice(&ready_frame(b'I'));
-                s.write_all(&rc).await.unwrap();
-            }
-
-            // Wave 3: Retry MUST parse unnamed "" for both set_config and SELECT!
+            // Wave 3: Retry MUST queue Close(S) for evicted s1 & s2 in the same flush and parse
+            // unnamed "" for both set_config and SELECT!
             let p3 = read_wave_parses(&mut s).await;
             assert_eq!(p3[1].0, "");
             assert_eq!(p3[2].0, "");
             assert_eq!(p3[2].1, "SELECT 'after_alter'");
             let mut r3 = Vec::new();
+            put_msg(&mut r3, b'3', &[]);
+            put_msg(&mut r3, b'3', &[]);
             push_cmd_ok(&mut r3, "BEGIN");
             push_cmd_ok(&mut r3, "SELECT 1");
             push_select_text_ok(&mut r3, "v2");
@@ -4364,6 +4353,284 @@ fn query_compiled_silent_has_zero_counter_and_trace_impact_on_pool_and_tx() {
         tx.rollback().await.unwrap();
         let err = tx.query_compiled_silent(&q).await.unwrap_err();
         assert!(matches!(err, WireError::Protocol(_)));
+        srv.await.unwrap();
+    });
+}
+
+async fn read_wave_msgs(stream: &mut TcpStream) -> Vec<(u8, Vec<u8>)> {
+    let mut msgs = Vec::new();
+    loop {
+        let mut hdr = [0u8; 5];
+        if stream.read_exact(&mut hdr).await.is_err() {
+            break;
+        }
+        let tag = hdr[0];
+        let len = i32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
+        let mut body = vec![0u8; len.saturating_sub(4)];
+        if !body.is_empty() {
+            stream.read_exact(&mut body).await.unwrap();
+        }
+        msgs.push((tag, body));
+        if tag == b'S' || tag == b'Q' {
+            break;
+        }
+    }
+    msgs
+}
+
+#[test]
+fn pooler_batch_text_fallback_never_reexecutes_committed_dml() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "19.0").await;
+
+            // Wave 1: BEGIN + set_config('search_path', ...) + INSERT + SELECT(unknown OID) + COMMIT
+            let w1 = read_wave_sqls(&mut s).await;
+            assert_eq!(w1.len(), 5);
+            assert!(w1[2].starts_with("INSERT INTO"));
+            let mut r1 = Vec::new();
+            push_cmd_ok(&mut r1, "BEGIN");
+            push_cmd_ok(&mut r1, "SELECT 1");
+            push_cmd_ok(&mut r1, "INSERT 0 1");
+            put_msg(&mut r1, b'1', &[]);
+            put_msg(&mut r1, b't', &0i16.to_be_bytes());
+            r1.extend_from_slice(&row_desc_single("x", 99_999, 1));
+            put_msg(&mut r1, b'2', &[]);
+            r1.extend_from_slice(&data_row_single_text("raw"));
+            r1.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut r1, b'3', &[]);
+            push_cmd_ok(&mut r1, "COMMIT");
+            r1.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r1).await.unwrap();
+
+            // Wave 2: Retry MUST run ONLY the SELECT wrapped in BEGIN + set_config (cached Bind) + COMMIT, never INSERT!
+            let w2 = read_wave_msgs(&mut s).await;
+            let w2_binds = w2.iter().filter(|(tag, _)| *tag == b'B').count();
+            let w2_parses: Vec<String> = w2
+                .iter()
+                .filter(|(tag, _)| *tag == b'P')
+                .map(|(_, body)| {
+                    let parts: Vec<&[u8]> = body.split(|&b| b == 0).collect();
+                    String::from_utf8_lossy(parts.get(1).copied().unwrap_or(&[])).into_owned()
+                })
+                .collect();
+            assert_eq!(w2_binds, 4); // BEGIN, cached set_config, cached SELECT, COMMIT
+            assert_eq!(w2_parses, vec!["BEGIN", "COMMIT"]);
+            let mut r2 = Vec::new();
+            push_cmd_ok(&mut r2, "BEGIN");
+            put_msg(&mut r2, b'2', &[]);
+            put_msg(&mut r2, b'n', &[]);
+            r2.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut r2, b'3', &[]);
+            put_msg(&mut r2, b'2', &[]);
+            r2.extend_from_slice(&row_desc_single("x", 99_999, 0));
+            r2.extend_from_slice(&data_row_single_text("clean-text"));
+            r2.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut r2, b'3', &[]);
+            push_cmd_ok(&mut r2, "COMMIT");
+            r2.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r2).await.unwrap();
+        });
+
+        let cfg = PgConfig::from_dsn(
+            &format!("postgresql://u:p@127.0.0.1:{port}/db"),
+            Some("core".into()),
+        )
+        .unwrap()
+        .with_pool_mode(PoolMode::Transaction);
+        let pool = PgPool::connect(cfg, 1).await.unwrap();
+        let tr = TraceRecorder::new();
+        pool.set_observer(Some(tr.clone()));
+
+        let ins = compile_raw("INSERT INTO t VALUES (1)".into(), vec![], vec![], false);
+        let sel = simple_select_query("SELECT x FROM t");
+        let res = pool.query_pipeline(&[ins, sel]).await.unwrap();
+        assert_eq!(res.len(), 2);
+        assert_eq!(res[0].rows_affected, 1);
+        assert_eq!(
+            res[1].rows[0].decode_col(0).unwrap(),
+            Value::Text("clean-text".into())
+        );
+        // Trace must record the caller's batch once, not double-emit DML.
+        let events = tr.snapshot();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].statements.len(), 5);
+        srv.await.unwrap();
+    });
+}
+
+#[test]
+fn probed_pooler_text_fallback_preserves_search_path() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "19.0").await;
+
+            // Wave 1: probed batch returning unknown OID 99999
+            let _w1 = read_wave_sqls(&mut s).await;
+            let mut r1 = Vec::new();
+            push_cmd_ok(&mut r1, "BEGIN");
+            push_cmd_ok(&mut r1, "SELECT 1");
+            put_msg(&mut r1, b'1', &[]);
+            put_msg(&mut r1, b't', &0i16.to_be_bytes());
+            r1.extend_from_slice(&row_desc_single("x", 99_999, 1));
+            put_msg(&mut r1, b'2', &[]);
+            r1.extend_from_slice(&data_row_single_text("raw"));
+            r1.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut r1, b'3', &[]);
+            push_cmd_ok(&mut r1, "SAVEPOINT");
+            push_probe_ok(&mut r1, &[true], None);
+            push_cmd_ok(&mut r1, "RELEASE");
+            push_cmd_ok(&mut r1, "COMMIT");
+            r1.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r1).await.unwrap();
+
+            // Wave 2: Retry MUST re-establish transaction-local search_path (cached set_config Bind)!
+            let w2 = read_wave_msgs(&mut s).await;
+            let w2_binds = w2.iter().filter(|(tag, _)| *tag == b'B').count();
+            let w2_parses: Vec<String> = w2
+                .iter()
+                .filter(|(tag, _)| *tag == b'P')
+                .map(|(_, body)| {
+                    let parts: Vec<&[u8]> = body.split(|&b| b == 0).collect();
+                    String::from_utf8_lossy(parts.get(1).copied().unwrap_or(&[])).into_owned()
+                })
+                .collect();
+            assert_eq!(w2_binds, 4); // BEGIN, cached set_config, cached SELECT, COMMIT
+            assert_eq!(w2_parses, vec!["BEGIN", "COMMIT"]);
+            let mut r2 = Vec::new();
+            push_cmd_ok(&mut r2, "BEGIN");
+            put_msg(&mut r2, b'2', &[]);
+            put_msg(&mut r2, b'n', &[]);
+            r2.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut r2, b'3', &[]);
+            put_msg(&mut r2, b'2', &[]);
+            r2.extend_from_slice(&row_desc_single("x", 99_999, 0));
+            r2.extend_from_slice(&data_row_single_text("probed-text"));
+            r2.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut r2, b'3', &[]);
+            push_cmd_ok(&mut r2, "COMMIT");
+            r2.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r2).await.unwrap();
+        });
+
+        let cfg = PgConfig::from_dsn(
+            &format!("postgresql://u:p@127.0.0.1:{port}/db"),
+            Some("core".into()),
+        )
+        .unwrap()
+        .with_pool_mode(PoolMode::Transaction);
+        let pool = PgPool::connect(cfg, 1).await.unwrap();
+        let item = ProbedQuery {
+            query: simple_select_query("SELECT x FROM t"),
+            probe: Some(ProbeSpec {
+                probe_query: compile_raw("SELECT ARRAY[true]".into(), vec![], vec![], false),
+                timing: ProbeTiming::ReadOnly,
+                needs_attempted_count: false,
+                has_row_lock: false,
+            }),
+        };
+        let out = pool.query_pipeline_with_probes(&[item]).await.unwrap();
+        assert_eq!(
+            out[0].0.rows[0].decode_col(0).unwrap(),
+            Value::Text("probed-text".into())
+        );
+        srv.await.unwrap();
+    });
+}
+
+#[test]
+fn pooler_batch_stale_plan_retry_emits_hooks_once_and_queues_closes() {
+    block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = read_startup(&mut s).await;
+            write_handshake(&mut s, "19.0").await;
+
+            // Wave 1: warm cache for set_config (s1) & SELECT (s2)
+            let _w1 = read_wave_msgs(&mut s).await;
+            let mut r1 = Vec::new();
+            push_cmd_ok(&mut r1, "BEGIN");
+            push_cmd_ok(&mut r1, "SELECT 1");
+            push_select_text_ok(&mut r1, "v1");
+            push_cmd_ok(&mut r1, "COMMIT");
+            r1.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r1).await.unwrap();
+
+            // Wave 2: 0A000 stale plan on SELECT
+            let _w2 = read_wave_msgs(&mut s).await;
+            let mut r2 = Vec::new();
+            push_cmd_ok(&mut r2, "BEGIN");
+            put_msg(&mut r2, b'2', &[]);
+            put_msg(&mut r2, b'n', &[]);
+            r2.extend_from_slice(&command_complete_frame("SELECT 1"));
+            put_msg(&mut r2, b'3', &[]);
+            r2.extend_from_slice(&error_frame_with_routine(
+                "0A000",
+                "cached plan must not change result type",
+                "RevalidateCachedQuery",
+            ));
+            r2.extend_from_slice(&ready_frame(b'E'));
+            s.write_all(&r2).await.unwrap();
+
+            // Rollback
+            let rb = read_wave_msgs(&mut s).await;
+            assert_eq!(rb[0].0, b'Q');
+            let mut r_rb = Vec::new();
+            r_rb.extend_from_slice(&command_complete_frame("ROLLBACK"));
+            r_rb.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r_rb).await.unwrap();
+
+            // Wave 3: Retry MUST carry Close(S) frames inline before Parse("", ...) — 0 extra RTTs!
+            let w3 = read_wave_msgs(&mut s).await;
+            let close_stmts = w3
+                .iter()
+                .filter(|(tag, body)| *tag == b'C' && body.first() == Some(&b'S'))
+                .count();
+            assert_eq!(close_stmts, 2);
+            let mut r3 = Vec::new();
+            put_msg(&mut r3, b'3', &[]);
+            put_msg(&mut r3, b'3', &[]);
+            push_cmd_ok(&mut r3, "BEGIN");
+            push_cmd_ok(&mut r3, "SELECT 1");
+            push_select_text_ok(&mut r3, "v2");
+            push_cmd_ok(&mut r3, "COMMIT");
+            r3.extend_from_slice(&ready_frame(b'I'));
+            s.write_all(&r3).await.unwrap();
+        });
+
+        let cfg = PgConfig::from_dsn(
+            &format!("postgresql://u:p@127.0.0.1:{port}/db"),
+            Some("core".into()),
+        )
+        .unwrap()
+        .with_pool_mode(PoolMode::Transaction);
+        let pool = PgPool::connect(cfg, 1).await.unwrap();
+        let tr = TraceRecorder::new();
+        pool.set_observer(Some(tr.clone()));
+
+        let mut q = simple_select_query("SELECT 'stale_batch'");
+        q.shape_hash = 0xDEAD_BEEF_0001;
+        q.is_safe_to_cache_prepared = true;
+
+        let r1 = pool.query_compiled(&q).await.unwrap();
+        assert_eq!(r1.rows[0].decode_col(0).unwrap(), Value::Text("v1".into()));
+        tr.clear();
+
+        let r2 = pool.query_compiled(&q).await.unwrap();
+        assert_eq!(r2.rows[0].decode_col(0).unwrap(), Value::Text("v2".into()));
+        let events = tr.snapshot();
+        assert_eq!(events.len(), 1);
+        assert!(events[0].error_sqlstate.is_none());
         srv.await.unwrap();
     });
 }

@@ -11,9 +11,8 @@ use pgdorm_compiler::CompiledQuery;
 use pgdorm_ir::PgCapabilities;
 use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore, TryAcquireError};
 
-use crate::codec::is_binary_supported_oid;
 use crate::config::{PgConfig, PoolMode};
-use crate::conn::pipeline::is_read_only_select_sql;
+use crate::conn::pipeline::collect_text_fallback_queries;
 use crate::conn::probe::{
     standalone_begin_sql, ProbedPipelineError, ProbedQuery, SlotKind, WireProbeOutcome,
 };
@@ -528,82 +527,37 @@ impl PgPool {
         traces: &[TraceRecorder],
     ) -> Result<Vec<QueryResult>, WireError> {
         let hooks = self.flush_hooks(guard.take_wait_us(), traces);
-        let sp = pooler_search_path_guc(self.config());
+        let sp_opt = pooler_search_path_guc(self.config());
         let any_timeout = queries.iter().any(|q| q.statement_timeout_ms.is_some());
         let conn = guard.conn_or_err()?;
-        if sp.is_none() && !any_timeout {
+        if sp_opt.is_none() && !any_timeout {
             return conn.query_pipeline(queries, &hooks).await;
         }
-        let mut batch = Vec::with_capacity(queries.len() * 3 + 3);
-        let mut batch_to_caller: Vec<Option<usize>> = Vec::with_capacity(queries.len() * 3 + 3);
-        batch.push(control_query("BEGIN".to_string()));
-        batch_to_caller.push(None);
-        if let Some(sp) = sp {
-            batch.push(set_local_search_path_query(sp));
-            batch_to_caller.push(None);
-        }
-        let mut result_indices = Vec::with_capacity(queries.len());
-        for (orig_idx, q) in queries.iter().enumerate() {
-            if let Some(ms) = q.statement_timeout_ms {
-                batch.push(save_and_set_local_statement_timeout_query(ms));
-                batch_to_caller.push(None);
-                result_indices.push(batch.len());
-                batch.push(q.clone());
-                batch_to_caller.push(Some(orig_idx));
-                batch.push(restore_local_statement_timeout_query());
-                batch_to_caller.push(None);
-            } else {
-                result_indices.push(batch.len());
-                batch.push(q.clone());
-                batch_to_caller.push(Some(orig_idx));
-            }
-        }
-        batch.push(control_query("COMMIT".to_string()));
-        batch_to_caller.push(None);
+        let (batch, batch_to_caller, result_indices) = build_pooler_batch(queries, sp_opt.clone());
 
-        let mut raw = match conn.query_pipeline(&batch, &hooks).await {
-            Ok(r) => r,
-            Err(mut err) => {
-                if conn.tx_status() == b'E' || conn.tx_status() == b'T' {
-                    let _ = conn.execute_simple("ROLLBACK").await;
-                }
-                if err.is_stale_plan() {
-                    conn.query_pipeline(&batch, &hooks).await.map_err(|mut e| {
-                        remap_batch_error_index(&mut e, &batch_to_caller, queries.len());
-                        e
-                    })?
-                } else {
-                    remap_batch_error_index(&mut err, &batch_to_caller, queries.len());
-                    return Err(err);
-                }
-            }
-        };
-        let needs_text_retry = result_indices.iter().enumerate().any(|(qi, &bi)| {
-            is_read_only_select_sql(&queries[qi].sql)
-                && raw[bi]
-                    .columns
-                    .iter()
-                    .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid))
-        });
-        if needs_text_retry {
-            for (qi, &bi) in result_indices.iter().enumerate() {
-                if is_read_only_select_sql(&queries[qi].sql)
-                    && raw[bi]
-                        .columns
-                        .iter()
-                        .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid))
-                {
-                    batch[bi].result_formats = raw[bi]
-                        .columns
-                        .iter()
-                        .map(|c| i16::from(is_binary_supported_oid(c.pg_oid)))
-                        .collect();
-                }
-            }
-            raw = conn.query_pipeline(&batch, &hooks).await.map_err(|mut e| {
-                remap_batch_error_index(&mut e, &batch_to_caller, queries.len());
-                e
+        let mut raw = conn
+            .query_pipeline_with_rollback(&batch, &hooks, true)
+            .await
+            .map_err(|mut err| {
+                remap_batch_error_index(&mut err, &batch_to_caller, queries.len());
+                err
             })?;
+        // Only re-execute read-only SELECTs that hit unsupported binary OIDs; never re-run a
+        // committed batch that may contain DML statements.
+        let retries = collect_text_fallback_queries(
+            result_indices
+                .iter()
+                .enumerate()
+                .map(|(qi, &bi)| (qi, &queries[qi], &raw[bi])),
+            |q| q,
+            |r| r,
+            |_| true,
+        );
+        if !retries.is_empty() {
+            let fixed = exec_text_fallback_selects(conn, sp_opt, &retries, queries.len()).await?;
+            for (qi, res) in fixed {
+                raw[result_indices[qi]] = res;
+            }
         }
         Ok(result_indices
             .into_iter()
@@ -669,13 +623,13 @@ impl PgPool {
         traces: &[TraceRecorder],
     ) -> Result<Vec<(QueryResult, WireProbeOutcome)>, ProbedPipelineError> {
         let hooks = self.flush_hooks(guard.take_wait_us(), traces);
-        let sp = pooler_search_path_guc(self.config());
+        let sp_opt = pooler_search_path_guc(self.config());
         let any_timeout = items
             .iter()
             .any(|it| it.query.statement_timeout_ms.is_some());
         let conn = guard.conn_or_err()?;
 
-        let wrapper_kind = if sp.is_some() || any_timeout {
+        let wrapper_kind = if sp_opt.is_some() || any_timeout {
             SlotKind::VisibleControl
         } else {
             SlotKind::WrapperControl
@@ -684,7 +638,7 @@ impl PgPool {
             control_query(standalone_begin_sql(items).to_owned()),
             wrapper_kind,
         )];
-        if let Some(sp_guc) = sp {
+        if let Some(sp_guc) = sp_opt.clone() {
             prefix.push((
                 set_local_search_path_query(sp_guc),
                 SlotKind::VisibleControl,
@@ -706,13 +660,13 @@ impl PgPool {
                         .chain(suffix.iter().map(|(q, _)| q)),
                     &pe.error,
                 );
-                conn.close_evicted_statements(to_close).await;
+                conn.queue_close_evicted_statements(to_close);
                 conn.query_pipeline_with_probes(prefix, items, suffix, &hooks, true)
                     .await?
             }
             Err(pe) => return Err(pe),
         };
-        retry_unknown_oid_selects(conn, items, &mut pairs).await?;
+        retry_unknown_oid_selects(conn, items, &mut pairs, sp_opt).await?;
         Ok(pairs)
     }
 
@@ -818,43 +772,101 @@ impl PgPool {
     }
 }
 
-/// Report a simple-protocol statement (`CREATE INDEX CONCURRENTLY`, schema DDL) as one flush, so
-/// traces and RTT counters see every round trip, not only extended-protocol pipelines.
+fn build_pooler_batch(
+    queries: &[CompiledQuery],
+    sp: Option<String>,
+) -> (Vec<CompiledQuery>, Vec<Option<usize>>, Vec<usize>) {
+    let mut batch = Vec::with_capacity(queries.len() * 3 + 3);
+    let mut batch_to_caller: Vec<Option<usize>> = Vec::with_capacity(queries.len() * 3 + 3);
+    batch.push(control_query("BEGIN".to_string()));
+    batch_to_caller.push(None);
+    if let Some(sp) = sp {
+        batch.push(set_local_search_path_query(sp));
+        batch_to_caller.push(None);
+    }
+    let mut result_indices = Vec::with_capacity(queries.len());
+    for (orig_idx, q) in queries.iter().enumerate() {
+        if let Some(ms) = q.statement_timeout_ms {
+            batch.push(save_and_set_local_statement_timeout_query(ms));
+            batch_to_caller.push(None);
+            result_indices.push(batch.len());
+            batch.push(q.clone());
+            batch_to_caller.push(Some(orig_idx));
+            batch.push(restore_local_statement_timeout_query());
+            batch_to_caller.push(None);
+        } else {
+            result_indices.push(batch.len());
+            batch.push(q.clone());
+            batch_to_caller.push(Some(orig_idx));
+        }
+    }
+    batch.push(control_query("COMMIT".to_string()));
+    batch_to_caller.push(None);
+    (batch, batch_to_caller, result_indices)
+}
+
+async fn exec_text_fallback_selects(
+    conn: &mut PgConn,
+    sp: Option<String>,
+    retries: &[(usize, CompiledQuery)],
+    caller_len: usize,
+) -> Result<Vec<(usize, QueryResult)>, WireError> {
+    let any_timeout = retries
+        .iter()
+        .any(|(_, q)| q.statement_timeout_ms.is_some());
+    let qs: Vec<CompiledQuery> = retries.iter().map(|(_, q)| q.clone()).collect();
+    let mut results = if sp.is_some() || any_timeout {
+        let (batch, batch_to_caller, result_indices) = build_pooler_batch(&qs, sp);
+        let mapped_to_caller: Vec<Option<usize>> = batch_to_caller
+            .into_iter()
+            .map(|idx| idx.map(|i| retries[i].0))
+            .collect();
+        let mut raw = conn
+            .query_pipeline_with_rollback(&batch, &FlushHooks::default(), true)
+            .await
+            .map_err(|mut err| {
+                remap_batch_error_index(&mut err, &mapped_to_caller, caller_len);
+                err
+            })?;
+        result_indices
+            .into_iter()
+            .map(|bi| std::mem::take(&mut raw[bi]))
+            .collect()
+    } else {
+        conn.query_pipeline(&qs, &FlushHooks::default()).await?
+    };
+    Ok(retries
+        .iter()
+        .zip(results.drain(..))
+        .map(|((orig_idx, _), res)| (*orig_idx, res))
+        .collect())
+}
+
+/// Re-run cold read-only SELECTs whose binary response returned unsupported OIDs in text format.
+/// When `sp` is `Some(...)` (e.g. after a wrapper `COMMIT`), re-establishes transaction-local
+/// `search_path` so `PoolMode::Transaction` retries resolve the caller's schema.
 pub(crate) async fn retry_unknown_oid_selects(
     conn: &mut PgConn,
     items: &[ProbedQuery],
     pairs: &mut [(QueryResult, WireProbeOutcome)],
+    sp: Option<String>,
 ) -> Result<(), WireError> {
-    let retries: Vec<(usize, CompiledQuery)> = pairs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, (res, _))| {
-            let q = &items[i].query;
-            if is_read_only_select_sql(&q.sql)
-                && res
-                    .columns
-                    .iter()
-                    .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid))
-            {
-                let mut fixed = q.clone();
-                fixed.result_formats = res
-                    .columns
-                    .iter()
-                    .map(|c| i16::from(is_binary_supported_oid(c.pg_oid)))
-                    .collect();
-                Some((i, fixed))
-            } else {
-                None
-            }
-        })
-        .collect();
+    let retries = collect_text_fallback_queries(
+        items
+            .iter()
+            .zip(pairs.iter())
+            .enumerate()
+            .map(|(i, (it, p))| (i, it, p)),
+        |it| &it.query,
+        |(res, _)| res,
+        |_| true,
+    );
     if retries.is_empty() {
         return Ok(());
     }
-    let qs: Vec<CompiledQuery> = retries.iter().map(|(_, q)| q.clone()).collect();
-    let fixed_res = conn.query_pipeline(&qs, &FlushHooks::default()).await?;
-    for ((orig_idx, _), fixed) in retries.into_iter().zip(fixed_res) {
-        pairs[orig_idx].0 = fixed;
+    let fixed = exec_text_fallback_selects(conn, sp, &retries, items.len()).await?;
+    for (orig_idx, res) in fixed {
+        pairs[orig_idx].0 = res;
     }
     Ok(())
 }

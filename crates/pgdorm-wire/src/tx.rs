@@ -535,7 +535,7 @@ impl PgTx {
             }
         };
         if !commit {
-            retry_unknown_oid_selects(conn, &active_items, &mut active_pairs).await?;
+            retry_unknown_oid_selects(conn, &active_items, &mut active_pairs, None).await?;
         }
 
         let has_drop = items
