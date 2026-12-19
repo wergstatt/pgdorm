@@ -1,4 +1,3 @@
-import hashlib
 import re
 from collections import defaultdict
 from collections.abc import AsyncGenerator, Mapping, Sequence
@@ -12,7 +11,7 @@ from pgdorm.migrate._catalog._models import (
     normalize_pg_type,
     normalize_sql_expr,
 )
-from pgdorm.model import PgValue
+from pgdorm.model import PgValue, expr_slug
 from pgdorm.query import ResultRow
 from pgdorm.runtime import Pipeline, Pool, Transaction
 
@@ -188,7 +187,7 @@ def _parse_expr_key(raw_k: str) -> tuple[str, str]:
     expr_txt = _strip_expr_order_suffix(raw_k)
     if expr_txt.startswith("(") and expr_txt.endswith(")") and _balanced_outer_parens(expr_txt):
         expr_txt = expr_txt[1:-1].strip()
-    return f"expr_{hashlib.blake2b(expr_txt.encode(), digest_size=4).hexdigest()}", expr_txt
+    return expr_slug(expr_txt), expr_txt
 
 
 def _extract_opclass(raw_k: str) -> str | None:

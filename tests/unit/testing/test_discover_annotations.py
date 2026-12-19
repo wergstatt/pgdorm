@@ -5,8 +5,8 @@ from typing import Never
 
 import pytest
 
+import pgdorm as pg
 from pgdorm.testing import discover_queries
-from pgdorm.testing._discover import _has_query_return_annotation
 
 pytestmark = pytest.mark.unit
 
@@ -47,7 +47,34 @@ def test_discover_queries_skips_substring_and_container_annotations() -> None:
         called.append("build_union")
         return None
 
-    for fn in (build_selected, build_update, build_delete, build_list, build_union):
+    def bad_syntax() -> Never:
+        called.append("bad_syntax")
+        raise AssertionError
+
+    bad_syntax.__annotations__ = {"return": "Select["}
+
+    def list_of_query() -> object:
+        called.append("list_of_query")
+        return object()
+
+    list_of_query.__annotations__ = {"return": "list[Select[object]]"}
+
+    def non_str() -> object:
+        called.append("non_str")
+        return object()
+
+    non_str.__annotations__ = {"return": 123}
+
+    for fn in (
+        build_selected,
+        build_update,
+        build_delete,
+        build_list,
+        build_union,
+        bad_syntax,
+        list_of_query,
+        non_str,
+    ):
         fn.__module__ = mod.__name__
         setattr(mod, fn.__name__, fn)
 
@@ -55,38 +82,23 @@ def test_discover_queries_skips_substring_and_container_annotations() -> None:
     assert called == []
 
 
-def test_has_query_return_annotation_exact_forms() -> None:
-    def plain() -> object:
-        return object()
-
-    def bad_syntax() -> Never:
-        raise AssertionError
-
-    bad_syntax.__annotations__ = {"return": "Select["}
+def test_discover_queries_accepts_qualified_and_bare_annotations() -> None:
+    sample_select = pg.select_expr(pg.lit(1))
+    sample_prepared = pg.prepare(sample_select)
+    mod = types.ModuleType("discover_annotation_accept_sample")
 
     def attr_sub() -> object:
-        return object()
+        return sample_select
 
     attr_sub.__annotations__ = {"return": "pg.Select[object]"}
 
     def bare_name() -> object:
-        return object()
+        return sample_prepared
 
     bare_name.__annotations__ = {"return": "PreparedQuery"}
 
-    def list_of_query() -> object:
-        return object()
+    for fn in (attr_sub, bare_name):
+        fn.__module__ = mod.__name__
+        setattr(mod, fn.__name__, fn)
 
-    list_of_query.__annotations__ = {"return": "list[Select[object]]"}
-
-    def non_str() -> object:
-        return object()
-
-    non_str.__annotations__ = {"return": 123}
-
-    assert not _has_query_return_annotation(plain)
-    assert not _has_query_return_annotation(bad_syntax)
-    assert not _has_query_return_annotation(list_of_query)
-    assert not _has_query_return_annotation(non_str)
-    assert _has_query_return_annotation(attr_sub)
-    assert _has_query_return_annotation(bare_name)
+    assert discover_queries(mod) == (sample_select, sample_prepared)

@@ -50,6 +50,7 @@ from pgdorm.migrate._cli._types import (
 )
 from pgdorm.migrate._exec import (
     AdoptOptions,
+    ManagedScope,
     MigrationApp,
     MigrationMode,
     MigrationPolicy,
@@ -59,10 +60,15 @@ from pgdorm.migrate._exec import (
     adopted_history,
     baseline_schema,
     check_drift,
+    introspect_for_tables,
     migration_history,
     plan_migration,
     plan_upgrade,
+    plan_with_snapshot,
+    resolve_managed_schemas,
     sync_schema,
+    type_tables,
+    unpack_schema_source,
     upgrade_schema,
 )
 from pgdorm.migrate._plan import (
@@ -244,18 +250,42 @@ def _status_migration_checks(
 
 async def _cmd_status(ctx: AppContext) -> CmdResult:
     hist = await migration_history(ctx.pool, schema=ctx.schema)
+    applied = [r for r in hist if r.migration_status_type_id is MigrationStatus.APPLIED]
+    latest = applied[-1] if applied else None
+    src = ctx.app._schema_source()
+    phys_tables, phys_roles, phys_exts = unpack_schema_source(src)
+    managed = resolve_managed_schemas(ctx.schema, phys_tables, ctx.schemas)
+    live = await introspect_for_tables(
+        ctx.pool,
+        ctx.schema,
+        phys_tables,
+        ctx.ignore_tables,
+        type_tables(phys_tables),
+        schemas=managed,
+        roles=tuple(r.name for r in phys_roles),
+    )
     drift = await check_drift(
         ctx.pool,
         schema=ctx.schema,
         schemas=ctx.schemas,
-        tables=ctx.app._schema_source(),
+        tables=src,
         ignore_tables=ctx.ignore_tables,
+        live=live,
+        latest=latest,
     )
-    plan = await plan_migration(
+    plan = await plan_with_snapshot(
         ctx.pool,
-        ctx.app._schema_source(),
-        schema=ctx.schema,
-        policy=_app_policy(ctx),
+        ManagedScope(
+            target_schema=ctx.schema,
+            tables=phys_tables,
+            schemas=managed,
+            ignore_tables=ctx.ignore_tables,
+            roles=phys_roles,
+            extensions=phys_exts,
+        ),
+        title="plan",
+        online=ctx.app.online,
+        before_snapshot=live,
     )
     pending_migs, checksum_mismatches = _status_migration_checks(hist, _resolve_migrations(ctx))
     drift_status = (
