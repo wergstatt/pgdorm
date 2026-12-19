@@ -85,7 +85,7 @@ type _BinOp = Literal[
     "/",
     "%",
 ]
-type _AutoIdentKind = Literal["pk", "fk", "uq", "ck", "ix", "nn", "tp", "tu"]
+type _AutoIdentKind = Literal["pk", "fk", "uq", "ck", "ix", "nn", "tp", "tu", "ex"]
 type _ReturningKind = Literal["col", "source_col", "old", "new", "merge_action", "expr"]
 type _InsertValueKind = Literal["param", "currval", "param_slot", "expr"]
 type _OnConflictAction = Literal["do_nothing", "do_update", "do_select"]
@@ -768,6 +768,20 @@ class _CreatePolicyDdlSpecProto(Protocol):
     @property
     def roles(self) -> Sequence[_PgIdent]: ...
 
+class _CreateCollationSpec(Protocol):
+    @property
+    def schema(self) -> _PgIdent: ...
+    @property
+    def name(self) -> _PgIdent: ...
+    @property
+    def provider(self) -> _PgIdent: ...
+    @property
+    def locale(self) -> _FreeText: ...
+    @property
+    def deterministic(self) -> bool: ...
+    @property
+    def if_not_exists(self) -> bool: ...
+
 class RustCompiledDdl:
     @property
     def sql(self) -> _SqlFragment: ...
@@ -930,6 +944,27 @@ class RustCompiledDdl:
     @staticmethod
     def drop_index(
         schema: _PgIdent, name: _PgIdent, concurrently: bool = False
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def reindex_index(
+        schema: _PgIdent, name: _PgIdent, concurrently: bool = False
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def repack_table(
+        schema: _PgIdent,
+        table: _PgIdent,
+        using_index: _PgIdent | None = None,
+        concurrently: bool = True,
+        analyze: bool = False,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def create_collation(spec: _CreateCollationSpec) -> RustCompiledDdl: ...
+    @staticmethod
+    def drop_collation(
+        schema: _PgIdent,
+        name: _PgIdent,
+        if_exists: bool = True,
+        cascade: bool = False,
     ) -> RustCompiledDdl: ...
     @staticmethod
     def analyze_table(schema: _PgIdent, table: _PgIdent) -> RustCompiledDdl: ...
@@ -1426,6 +1461,12 @@ class RustCompiledQuery:
         returning: Sequence[_ReturningSpecProto] | None = None,
         tag: _OpTag | None = None,
         using_tables: Sequence[_FromTableCompileSpecProto] | None = None,
+    ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_truncate(
+        schema: _PgIdent | None,
+        table: _PgIdent,
+        op_tag: _OpTag | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
     def compile_type_table_seed(

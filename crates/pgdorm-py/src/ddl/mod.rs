@@ -160,7 +160,7 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     fn create_table(spec: PyCreateTableSpec) -> PyResult<Self> {
-        build_create_table(spec).map(|s| Self::from_stmt(&s))
+        Self::from_checked_stmt(&build_create_table(spec)?)
     }
 
     #[staticmethod]
@@ -207,8 +207,8 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    fn add_column(schema: String, table: String, column: PyDdlColSpec) -> Self {
-        Self::from_stmt(&DdlStmt::AddColumn {
+    fn add_column(schema: String, table: String, column: PyDdlColSpec) -> PyResult<Self> {
+        Self::from_checked_stmt(&DdlStmt::AddColumn {
             schema,
             table,
             column: column.into(),
@@ -441,6 +441,55 @@ impl PyCompiledDdl {
             schema,
             name,
             concurrently,
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, name, concurrently=false))]
+    fn reindex_index(schema: String, name: String, concurrently: bool) -> Self {
+        Self::from_stmt(&DdlStmt::ReindexIndex {
+            schema,
+            name,
+            concurrently,
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, using_index=None, concurrently=true, analyze=false))]
+    fn repack_table(
+        schema: String,
+        table: String,
+        using_index: Option<String>,
+        concurrently: bool,
+        analyze: bool,
+    ) -> Self {
+        Self::from_stmt(&DdlStmt::RepackTable {
+            schema,
+            table,
+            using_index,
+            concurrently,
+            analyze,
+        })
+    }
+
+    #[staticmethod]
+    fn create_collation(spec: PyCreateCollationSpec) -> PyResult<Self> {
+        Self::from_checked_stmt(&build_create_collation(spec))
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, name, if_exists=true, cascade=false))]
+    fn drop_collation(
+        schema: String,
+        name: String,
+        if_exists: bool,
+        cascade: bool,
+    ) -> PyResult<Self> {
+        Self::from_checked_stmt(&DdlStmt::DropCollation {
+            schema,
+            name,
+            if_exists,
+            cascade,
         })
     }
 

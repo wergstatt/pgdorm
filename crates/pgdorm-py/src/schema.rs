@@ -10,7 +10,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::convert::PyPgTypeArg;
-use crate::ddl::specs::{parse_index_orders, parse_partition_spec, validate_opclass};
+use crate::ddl::specs::{parse_index_orders, parse_partition_spec, resolve_index_opclasses};
 
 #[derive(FromPyObject)]
 struct PyGeneratedSpec {
@@ -31,6 +31,8 @@ struct PyColumnIrSpec {
     is_discriminator: bool,
     default_sql: Option<String>,
     generated: Option<PyGeneratedSpec>,
+    #[pyo3(default)]
+    collation: Option<String>,
     #[pyo3(default)]
     comment: Option<String>,
 }
@@ -77,6 +79,10 @@ pub(crate) struct PyIndexIrSpec {
     using: Option<String>,
     #[pyo3(default)]
     opclass: Option<String>,
+    #[pyo3(default)]
+    opclasses: Vec<Option<String>>,
+    #[pyo3(default)]
+    include: Vec<String>,
     #[pyo3(default)]
     exprs: Vec<Option<String>>,
     #[pyo3(default)]
@@ -232,6 +238,9 @@ fn validate_opt_comment(comment: Option<String>) -> PyResult<Option<String>> {
 }
 
 fn parse_column_def(c: PyColumnIrSpec) -> PyResult<ColumnDef> {
+    if let Some(coll) = c.collation.as_deref() {
+        pgdorm_ir::parse_collation_name(coll).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    }
     Ok(ColumnDef {
         name: c.name,
         pg_type: c.pg_type.0,
@@ -246,6 +255,7 @@ fn parse_column_def(c: PyColumnIrSpec) -> PyResult<ColumnDef> {
             expr_sql: g.expr_sql,
             stored: g.stored,
         }),
+        collation: c.collation,
         comment: validate_opt_comment(c.comment)?,
     })
 }
@@ -275,7 +285,7 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         .indexes
         .into_iter()
         .map(|idx| -> PyResult<IndexDef> {
-            validate_opclass(idx.opclass.as_deref())?;
+            let opclasses = resolve_index_opclasses(idx.opclasses, idx.opclass)?;
             let storage_params = parse_storage_params(&idx.storage_params)?;
             let column_orders = parse_index_orders(&idx.column_orders)?;
             let method = parse_index_method(idx.using.as_deref())?;
@@ -287,7 +297,8 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
                 nulls_not_distinct: idx.nulls_not_distinct,
                 where_sql: idx.where_sql,
                 method,
-                opclass: idx.opclass,
+                opclasses,
+                include: idx.include,
                 exprs: idx.exprs,
                 storage_params,
             })
