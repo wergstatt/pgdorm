@@ -94,7 +94,7 @@ fn collate_at_time_zone_and_boolean_precedence_in_between_and_comparisons() {
 }
 
 #[test]
-fn golden_sqlfpc_upgrades_and_soundness_fixes() {
+fn golden_sqlfpc_where_precedence_and_null_semantics() {
     let schema = dorm_schema();
     let i32_p = |n: i32| Expr::Param {
         value: Value::Int4(n),

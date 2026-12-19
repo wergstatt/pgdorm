@@ -197,17 +197,38 @@ def test_parse_unified_diff_spans_and_vcs_detection(tmp_path: Path) -> None:
 def test_trace_path_reconstruction_and_step_assembly() -> None:
     calls_id = 3
     ffi_id = 8
-    rows = [
+    hop1_rows = [
         ("a", "b", calls_id, 10),
         ("a", "b", calls_id, 10),  # duplicate edge deduplicated
         ("a", "c", calls_id, 12),
-        ("b", "d", calls_id, 20),
-        ("c", "b", calls_id, 14),  # cycle/revisit skipped
-        ("d", "e", ffi_id, 30),
     ]
-    path = _trace._reconstruct_shortest_path(rows, frozenset({"a"}), frozenset({"e"}))
+    hop1_edges = _trace._dedupe_hop_edges(hop1_rows)
+    assert hop1_edges == [("a", "b", "CALLS", 10), ("a", "c", "CALLS", 12)]
+
+    fwd_parent: dict[str, tuple[str, str, int] | None] = {"a": None}
+    rev_parent: dict[str, tuple[str, str, int] | None] = {"e": None, "d": ("e", "FFI_BINDS", 30)}
+    meet, next_fwd = _trace._advance_frontier(hop1_edges, fwd_parent, rev_parent)
+    assert meet is None
+    assert next_fwd == ("b", "c")
+
+    # Frontier cap bounds expansion without hiding meeting hits.
+    _, capped = _trace._advance_frontier(
+        [("b", "x", "CALLS", 1), ("b", "y", "CALLS", 2)],
+        {"b": None},
+        {},
+        max_frontier=1,
+    )
+    assert capped == ("x",)
+
+    # Cycle/revisit skipped; first meeting hit reconstructs shortest path across both halves.
+    hop2_edges = _trace._dedupe_hop_edges(
+        [("c", "b", calls_id, 14), ("b", "d", calls_id, 20), ("d", "e", ffi_id, 30)]
+    )
+    hit, next_after_hit = _trace._advance_frontier(hop2_edges, fwd_parent, rev_parent)
+    assert hit == "d"
+    assert next_after_hit == ()
+    path = _trace._reconstruct_meeting_path(hit, fwd_parent, rev_parent)
     assert path == [("a", "", 0), ("b", "CALLS", 10), ("d", "CALLS", 20), ("e", "FFI_BINDS", 30)]
-    assert _trace._reconstruct_shortest_path(rows, frozenset({"a"}), frozenset({"zzz"})) == []
 
     hydrated = {"a": _sym("a"), "e": _sym("e")}
     assert (
