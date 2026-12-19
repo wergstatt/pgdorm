@@ -111,14 +111,14 @@ def _returning_ref_col_type(
     tbl: type[Table], ref: ReturningRefBase
 ) -> tuple[str | None, str | None]:
     if ref.kind == "expr":
-        return (ref.alias, ref.pg_type)
+        return (ref.output_alias, ref.pg_type)
     if ref.kind == "merge_action":
-        return (ref.alias or "merge_action", "text")
+        return (ref.output_alias or "merge_action", "text")
     if ref.kind == "source_col":
-        return (ref.alias or ref.column, ref.pg_type)
+        return (ref.output_alias or ref.column, ref.pg_type)
     col_desc = tbl.__pg_columns__.get(ref.column)
     pg_ty = col_desc.pg_type if col_desc is not None else ("xid" if ref.column == "xmin" else None)
-    return (ref.alias or ref.column, pg_ty)
+    return (ref.output_alias or ref.column, pg_ty)
 
 
 def _extract_write_projected_cols(

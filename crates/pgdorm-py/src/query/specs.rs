@@ -62,16 +62,52 @@ pub(super) struct PyReturningSpec {
     #[pyo3(default)]
     pub(super) expr: Option<PyExpr>,
     #[pyo3(default)]
-    pub(super) alias: Option<String>,
+    pub(super) output_alias: Option<String>,
+}
+
+pub(super) fn validate_returning_alias(alias: Option<String>) -> PyResult<Option<String>> {
+    match alias {
+        Some(a) if a.trim().is_empty() => {
+            Err(PyValueError::new_err("returning alias must be non-empty"))
+        }
+        other => Ok(other),
+    }
+}
+
+pub(super) fn wrap_returning_alias(
+    item: ReturningItem,
+    alias: Option<String>,
+) -> PyResult<ReturningItem> {
+    Ok(match validate_returning_alias(alias)? {
+        Some(alias) => ReturningItem::Aliased {
+            item: Box::new(item),
+            alias,
+        },
+        None => item,
+    })
+}
+
+fn wrap_merge_returning_alias(
+    item: MergeReturningItem,
+    alias: Option<String>,
+) -> PyResult<MergeReturningItem> {
+    Ok(match validate_returning_alias(alias)? {
+        Some(alias) => MergeReturningItem::Aliased {
+            item: Box::new(item),
+            alias,
+        },
+        None => item,
+    })
 }
 
 impl PyReturningSpec {
     /// `RETURNING col`, or `qualifier.col` once FROM / USING tables share the statement.
-    pub(super) fn into_column_item(self) -> ReturningItem {
-        match self.table {
+    pub(super) fn into_column_item(self) -> PyResult<ReturningItem> {
+        let base = match self.table {
             Some(q) => ReturningItem::Qualified(q, self.column),
             None => ReturningItem::Column(self.column),
-        }
+        };
+        wrap_returning_alias(base, self.output_alias)
     }
 }
 
@@ -199,7 +235,7 @@ pub(super) fn parse_returning_expr(r: PyReturningSpec) -> PyResult<(Expr, Option
     let expr = r
         .expr
         .ok_or_else(|| PyValueError::new_err("returning expr missing inner expr"))?;
-    Ok((expr.inner, r.alias))
+    Ok((expr.inner, validate_returning_alias(r.output_alias)?))
 }
 
 pub(super) fn parse_merge_returning(
@@ -208,11 +244,17 @@ pub(super) fn parse_merge_returning(
     items
         .into_iter()
         .map(|r| match r.kind.as_str() {
-            "merge_action" => Ok(MergeReturningItem::MergeAction),
-            "col" => Ok(MergeReturningItem::TargetCol(r.column)),
-            "source_col" => Ok(MergeReturningItem::SourceCol(r.column)),
-            "old" => Ok(MergeReturningItem::Old(r.column)),
-            "new" => Ok(MergeReturningItem::New(r.column)),
+            "merge_action" => {
+                wrap_merge_returning_alias(MergeReturningItem::MergeAction, r.output_alias)
+            }
+            "col" => {
+                wrap_merge_returning_alias(MergeReturningItem::TargetCol(r.column), r.output_alias)
+            }
+            "source_col" => {
+                wrap_merge_returning_alias(MergeReturningItem::SourceCol(r.column), r.output_alias)
+            }
+            "old" => wrap_merge_returning_alias(MergeReturningItem::Old(r.column), r.output_alias),
+            "new" => wrap_merge_returning_alias(MergeReturningItem::New(r.column), r.output_alias),
             "expr" => {
                 let (expr, alias) = parse_returning_expr(r)?;
                 Ok(MergeReturningItem::Expr { expr, alias })

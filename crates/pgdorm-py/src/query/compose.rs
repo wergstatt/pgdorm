@@ -12,8 +12,8 @@ use pyo3::prelude::*;
 use crate::convert::{extract_pg_type, py_to_value_ctx};
 use crate::query::insert_select::parse_typed_column_arrays;
 use crate::query::specs::{
-    parse_merge_returning, parse_returning_expr, PyMergeAssignSpec, PyMergeSpec, PyOrderBySpec,
-    PyReturningSpec,
+    parse_merge_returning, parse_returning_expr, wrap_returning_alias, PyMergeAssignSpec,
+    PyMergeSpec, PyOrderBySpec, PyReturningSpec,
 };
 use crate::query::specs::{PyCteDefSpec, PyOnConflictSpec, PyUpdateSetSpec};
 use crate::query::PyCompiledQuery;
@@ -26,9 +26,9 @@ pub(super) fn parse_returning_items(items: Vec<PyReturningSpec>) -> PyResult<Vec
     items
         .into_iter()
         .map(|r| match r.kind.as_str() {
-            "col" => Ok(r.into_column_item()),
-            "old" => Ok(ReturningItem::Old(r.column)),
-            "new" => Ok(ReturningItem::New(r.column)),
+            "col" => r.into_column_item(),
+            "old" => wrap_returning_alias(ReturningItem::Old(r.column), r.output_alias),
+            "new" => wrap_returning_alias(ReturningItem::New(r.column), r.output_alias),
             "expr" => {
                 let (expr, alias) = parse_returning_expr(r)?;
                 Ok(ReturningItem::Expr { expr, alias })

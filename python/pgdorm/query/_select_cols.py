@@ -428,12 +428,17 @@ class ReturningRefBase:
     column: str = ""
     table: str | None = None
     expr: RustExpr | None = None
-    alias: str | None = None
+    output_alias: str | None = None
     pg_type: str | None = None
 
 
 class ReturningRef[T = PgValue](ReturningRefBase):
     __slots__ = ()
+
+    def alias(self, name: str) -> ReturningRef[T]:
+        if not isinstance(name, str) or not name.strip():
+            raise QueryBuildError("ReturningRef .alias(...) requires a non-empty alias name")
+        return replace(self, output_alias=name)
 
 
 def old[T: PgValue](col: Col[T]) -> ReturningRef[T]:
@@ -506,7 +511,7 @@ def _normalize_returning_item(
                     None,
                 )
             ref = ReturningRef(
-                kind="expr", expr=item._rust, alias=item._alias, pg_type=item._pg_type
+                kind="expr", expr=item._rust, output_alias=item._alias, pg_type=item._pg_type
             )
             desc = (
                 table.__pg_columns__.get(item._col_ref[1])
