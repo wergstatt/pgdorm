@@ -69,46 +69,46 @@
   "python": {
     "fan_in": [
       [
-        "pgdorm._pgdorm",
-        69
+        "pgdorm.model",
+        85
       ],
       [
-        "pgdorm.model",
-        63
+        "pgdorm._pgdorm",
+        83
       ],
       [
         "pgdorm.enums",
-        61
-      ],
-      [
-        "pgdorm.migrate._catalog",
-        31
+        71
       ],
       [
         "pgdorm.query",
-        30
+        40
+      ],
+      [
+        "pgdorm.migrate._catalog",
+        36
       ]
     ],
     "fan_out": [
       [
-        "pgdorm.model",
-        23
+        "pgdorm.query._clauses",
+        13
       ],
       [
-        "pgdorm.runtime._pool",
-        15
+        "pgdorm.migrate._catalog",
+        12
       ],
       [
-        "pgdorm.model._table",
-        14
+        "pgdorm.runtime._exec._scoped",
+        12
       ],
       [
-        "pgdorm.query",
-        14
+        "pgdorm.migrate._exec._runner_steps",
+        11
       ],
       [
-        "pgdorm.query._compile",
-        14
+        "pgdorm.model._expr",
+        11
       ]
     ],
     "group_edges": [
@@ -165,7 +165,7 @@
       [
         "pgdorm.migrate._catalog",
         "pgdorm._pgdorm",
-        5
+        6
       ],
       [
         "pgdorm.migrate._catalog",
@@ -175,17 +175,17 @@
       [
         "pgdorm.migrate._catalog",
         "pgdorm.model",
-        6
+        7
       ],
       [
         "pgdorm.migrate._catalog",
         "pgdorm.query",
-        5
+        8
       ],
       [
         "pgdorm.migrate._catalog",
         "pgdorm.runtime",
-        6
+        8
       ],
       [
         "pgdorm.migrate._cli",
@@ -200,17 +200,17 @@
       [
         "pgdorm.migrate._cli",
         "pgdorm.migrate._catalog",
-        3
+        4
       ],
       [
         "pgdorm.migrate._cli",
         "pgdorm.migrate._exec",
-        5
+        6
       ],
       [
         "pgdorm.migrate._cli",
         "pgdorm.migrate._plan",
-        2
+        3
       ],
       [
         "pgdorm.migrate._cli",
@@ -240,17 +240,17 @@
       [
         "pgdorm.migrate._exec",
         "pgdorm.migrate._catalog",
+        11
+      ],
+      [
+        "pgdorm.migrate._exec",
+        "pgdorm.migrate._plan",
         10
       ],
       [
         "pgdorm.migrate._exec",
-        "pgdorm.migrate._plan",
-        9
-      ],
-      [
-        "pgdorm.migrate._exec",
         "pgdorm.model",
-        8
+        9
       ],
       [
         "pgdorm.migrate._exec",
@@ -260,12 +260,12 @@
       [
         "pgdorm.migrate._exec",
         "pgdorm.runtime",
-        9
+        10
       ],
       [
         "pgdorm.migrate._plan",
         "pgdorm._pgdorm",
-        7
+        8
       ],
       [
         "pgdorm.migrate._plan",
@@ -275,7 +275,7 @@
       [
         "pgdorm.migrate._plan",
         "pgdorm.migrate._catalog",
-        17
+        20
       ],
       [
         "pgdorm.migrate._plan",
@@ -285,7 +285,7 @@
       [
         "pgdorm.migrate._plan",
         "pgdorm.model",
-        6
+        9
       ],
       [
         "pgdorm.migrate.enums",
@@ -294,48 +294,303 @@
       ],
       [
         "pgdorm.model",
-        "pgdorm._pgdorm",
-        14
+        "pgdorm.enums",
+        1
       ],
       [
         "pgdorm.model",
+        "pgdorm.model._expr",
+        1
+      ],
+      [
+        "pgdorm.model",
+        "pgdorm.model._fields",
+        1
+      ],
+      [
+        "pgdorm.model",
+        "pgdorm.model._rules",
+        1
+      ],
+      [
+        "pgdorm.model",
+        "pgdorm.model._schema",
+        1
+      ],
+      [
+        "pgdorm.model._expr",
+        "pgdorm._pgdorm",
+        7
+      ],
+      [
+        "pgdorm.model._expr",
         "pgdorm.enums",
-        17
+        4
+      ],
+      [
+        "pgdorm.model._fields",
+        "pgdorm._pgdorm",
+        5
+      ],
+      [
+        "pgdorm.model._fields",
+        "pgdorm.enums",
+        5
+      ],
+      [
+        "pgdorm.model._fields",
+        "pgdorm.model._expr",
+        8
+      ],
+      [
+        "pgdorm.model._rules",
+        "pgdorm._pgdorm",
+        1
+      ],
+      [
+        "pgdorm.model._rules",
+        "pgdorm.enums",
+        6
+      ],
+      [
+        "pgdorm.model._rules",
+        "pgdorm.model._expr",
+        7
+      ],
+      [
+        "pgdorm.model._rules",
+        "pgdorm.model._fields",
+        7
+      ],
+      [
+        "pgdorm.model._schema",
+        "pgdorm._pgdorm",
+        4
+      ],
+      [
+        "pgdorm.model._schema",
+        "pgdorm.enums",
+        5
+      ],
+      [
+        "pgdorm.model._schema",
+        "pgdorm.model._expr",
+        11
+      ],
+      [
+        "pgdorm.model._schema",
+        "pgdorm.model._fields",
+        10
+      ],
+      [
+        "pgdorm.model._schema",
+        "pgdorm.model._rules",
+        6
       ],
       [
         "pgdorm.query",
         "pgdorm._pgdorm",
-        20
+        1
       ],
       [
         "pgdorm.query",
+        "pgdorm.model",
+        1
+      ],
+      [
+        "pgdorm.query",
+        "pgdorm.query._ast",
+        1
+      ],
+      [
+        "pgdorm.query",
+        "pgdorm.query._clauses",
+        1
+      ],
+      [
+        "pgdorm.query",
+        "pgdorm.query._compile",
+        1
+      ],
+      [
+        "pgdorm.query._ast",
+        "pgdorm._pgdorm",
+        6
+      ],
+      [
+        "pgdorm.query._ast",
         "pgdorm.enums",
+        4
+      ],
+      [
+        "pgdorm.query._ast",
+        "pgdorm.model",
+        8
+      ],
+      [
+        "pgdorm.query._ast",
+        "pgdorm.query._clauses",
+        8
+      ],
+      [
+        "pgdorm.query._clauses",
+        "pgdorm._pgdorm",
+        9
+      ],
+      [
+        "pgdorm.query._clauses",
+        "pgdorm.enums",
+        9
+      ],
+      [
+        "pgdorm.query._clauses",
+        "pgdorm.model",
         15
       ],
       [
-        "pgdorm.query",
-        "pgdorm.model",
-        22
-      ],
-      [
-        "pgdorm.runtime",
+        "pgdorm.query._compile",
         "pgdorm._pgdorm",
-        15
+        7
       ],
       [
-        "pgdorm.runtime",
+        "pgdorm.query._compile",
         "pgdorm.enums",
-        12
+        3
       ],
       [
-        "pgdorm.runtime",
+        "pgdorm.query._compile",
         "pgdorm.model",
-        18
+        8
+      ],
+      [
+        "pgdorm.query._compile",
+        "pgdorm.query._ast",
+        7
+      ],
+      [
+        "pgdorm.query._compile",
+        "pgdorm.query._clauses",
+        8
       ],
       [
         "pgdorm.runtime",
+        "pgdorm.runtime._exec",
+        1
+      ],
+      [
+        "pgdorm.runtime",
+        "pgdorm.runtime._pool",
+        1
+      ],
+      [
+        "pgdorm.runtime",
+        "pgdorm.runtime._primitives",
+        1
+      ],
+      [
+        "pgdorm.runtime",
+        "pgdorm.runtime._sql_cov",
+        1
+      ],
+      [
+        "pgdorm.runtime._exec",
+        "pgdorm._pgdorm",
+        11
+      ],
+      [
+        "pgdorm.runtime._exec",
+        "pgdorm.enums",
+        8
+      ],
+      [
+        "pgdorm.runtime._exec",
+        "pgdorm.model",
+        11
+      ],
+      [
+        "pgdorm.runtime._exec",
         "pgdorm.query",
-        16
+        11
+      ],
+      [
+        "pgdorm.runtime._exec",
+        "pgdorm.runtime._primitives",
+        8
+      ],
+      [
+        "pgdorm.runtime._exec",
+        "pgdorm.runtime._sql_cov",
+        3
+      ],
+      [
+        "pgdorm.runtime._pool",
+        "pgdorm._pgdorm",
+        2
+      ],
+      [
+        "pgdorm.runtime._pool",
+        "pgdorm.enums",
+        4
+      ],
+      [
+        "pgdorm.runtime._pool",
+        "pgdorm.model",
+        5
+      ],
+      [
+        "pgdorm.runtime._pool",
+        "pgdorm.query",
+        5
+      ],
+      [
+        "pgdorm.runtime._pool",
+        "pgdorm.runtime._exec",
+        3
+      ],
+      [
+        "pgdorm.runtime._pool",
+        "pgdorm.runtime._primitives",
+        5
+      ],
+      [
+        "pgdorm.runtime._primitives",
+        "pgdorm._pgdorm",
+        3
+      ],
+      [
+        "pgdorm.runtime._primitives",
+        "pgdorm.model",
+        5
+      ],
+      [
+        "pgdorm.runtime._primitives",
+        "pgdorm.query",
+        2
+      ],
+      [
+        "pgdorm.runtime._sql_cov",
+        "pgdorm._pgdorm",
+        5
+      ],
+      [
+        "pgdorm.runtime._sql_cov",
+        "pgdorm.enums",
+        5
+      ],
+      [
+        "pgdorm.runtime._sql_cov",
+        "pgdorm.model",
+        4
+      ],
+      [
+        "pgdorm.runtime._sql_cov",
+        "pgdorm.query",
+        5
+      ],
+      [
+        "pgdorm.runtime._sql_cov",
+        "pgdorm.runtime._primitives",
+        1
       ],
       [
         "pgdorm.testing",
@@ -345,7 +600,7 @@
       [
         "pgdorm.testing",
         "pgdorm.typing",
-        8
+        9
       ],
       [
         "pgdorm.typing",
@@ -383,15 +638,26 @@
       "pgdorm._pgdorm": 0,
       "pgdorm.enums": 1,
       "pgdorm.migrate": 2,
-      "pgdorm.migrate._catalog": 12,
-      "pgdorm.migrate._cli": 7,
-      "pgdorm.migrate._exec": 11,
-      "pgdorm.migrate._plan": 18,
+      "pgdorm.migrate._catalog": 16,
+      "pgdorm.migrate._cli": 8,
+      "pgdorm.migrate._exec": 12,
+      "pgdorm.migrate._plan": 21,
       "pgdorm.migrate.enums": 1,
-      "pgdorm.model": 30,
-      "pgdorm.query": 22,
-      "pgdorm.runtime": 22,
-      "pgdorm.testing": 8,
+      "pgdorm.model": 1,
+      "pgdorm.model._expr": 12,
+      "pgdorm.model._fields": 9,
+      "pgdorm.model._rules": 8,
+      "pgdorm.model._schema": 12,
+      "pgdorm.query": 1,
+      "pgdorm.query._ast": 9,
+      "pgdorm.query._clauses": 16,
+      "pgdorm.query._compile": 9,
+      "pgdorm.runtime": 1,
+      "pgdorm.runtime._exec": 12,
+      "pgdorm.runtime._pool": 6,
+      "pgdorm.runtime._primitives": 6,
+      "pgdorm.runtime._sql_cov": 11,
+      "pgdorm.testing": 9,
       "pgdorm.typing": 1
     }
   }

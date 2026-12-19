@@ -36,8 +36,9 @@ def test_lazy_imports_defer_pydantic_and_optional_runtime_modules() -> None:
         "import sys, pgdorm\n"
         "assert 'pydantic' not in sys.modules, 'pydantic was imported eagerly'\n"
         "assert 'pydantic_core' not in sys.modules, 'pydantic_core was imported eagerly'\n"
-        "assert 'pgdorm.runtime._doctor' not in sys.modules, '_doctor was imported eagerly'\n"
-        "assert 'pgdorm.runtime._listen' not in sys.modules, '_listen was imported eagerly'\n"
+        "assert 'pgdorm.runtime._pool._doctor' not in sys.modules, '_doctor was imported eagerly'\n"
+        "assert 'pgdorm.runtime._primitives._listen' not in sys.modules, "
+        "'_listen was imported eagerly'\n"
         "assert 'pgdorm.runtime._telemetry' not in sys.modules, '_telemetry was imported eagerly'\n"
     )
     res = subprocess.run(
@@ -53,7 +54,8 @@ def test_lazy_imports_defer_migrate_and_pydantic_on_pgdorm_typing_import() -> No
     code = (
         "import sys, pgdorm.typing\n"
         "assert 'pgdorm.migrate' not in sys.modules, 'pgdorm.migrate was imported eagerly'\n"
-        "assert 'pgdorm.runtime._listen' not in sys.modules, '_listen was imported eagerly'\n"
+        "assert 'pgdorm.runtime._primitives._listen' not in sys.modules, "
+        "'_listen was imported eagerly'\n"
         "assert 'pgdorm.runtime._telemetry' not in sys.modules, '_telemetry was imported eagerly'\n"
         "assert 'pydantic' not in sys.modules, 'pydantic was imported eagerly'\n"
         "assert 'pydantic_core' not in sys.modules, 'pydantic_core was imported eagerly'\n"

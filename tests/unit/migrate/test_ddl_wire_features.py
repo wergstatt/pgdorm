@@ -25,11 +25,11 @@ pytestmark = pytest.mark.unit
 
 
 def test_nd_array_type_resolution_and_auto_check() -> None:
-    resolved_2d = pg.model._types.resolve_pg_type(list[list[pg.Int4]], col_origin=pg.Col)
+    resolved_2d = pg.model.resolve_pg_type(list[list[pg.Int4]], col_origin=pg.Col)
     assert resolved_2d.pg_type == "int4[][]"
     assert resolved_2d.array_dims == 2
 
-    resolved_3d = pg.model._types.resolve_pg_type(list[list[list[str]]], col_origin=pg.Col)
+    resolved_3d = pg.model.resolve_pg_type(list[list[list[str]]], col_origin=pg.Col)
     assert resolved_3d.pg_type == "text[][][]"
     assert resolved_3d.array_dims == 3
 

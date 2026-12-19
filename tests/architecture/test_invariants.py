@@ -100,7 +100,13 @@ def test_ffi_call_arity_cap() -> None:
 def test_read_write_executor_boundaries() -> None:
     """Enforce read-only pool/tx isolation and prevent redundant `_WriteExecutor` method copies."""
     tx_hits: list[str] = []
-    for fname in ("_pool.py", "_read_pool.py", "_executors.py", "_tx.py"):
+    for fname in (
+        "_pool/_pool.py",
+        "_pool/_read_pool.py",
+        "_exec/_read_executor.py",
+        "_exec/_write_executor.py",
+        "_exec/_tx.py",
+    ):
         path = PKG_ROOT / "runtime" / fname
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for cls in tree.body:
@@ -118,18 +124,21 @@ def test_read_write_executor_boundaries() -> None:
         + "\n  ".join(tx_hits)
     )
 
-    exec_path = PKG_ROOT / "runtime" / "_executors.py"
-    exec_tree = ast.parse(exec_path.read_text(encoding="utf-8"), filename=str(exec_path))
-    classes = {n.name: n for n in exec_tree.body if isinstance(n, ast.ClassDef)}
+    read_path = PKG_ROOT / "runtime" / "_exec" / "_read_executor.py"
+    write_path = PKG_ROOT / "runtime" / "_exec" / "_write_executor.py"
+    read_tree = ast.parse(read_path.read_text(encoding="utf-8"), filename=str(read_path))
+    write_tree = ast.parse(write_path.read_text(encoding="utf-8"), filename=str(write_path))
+    read_cls = next(
+        n for n in read_tree.body if isinstance(n, ast.ClassDef) and n.name == "_ReadExecutor"
+    )
+    write_cls = next(
+        n for n in write_tree.body if isinstance(n, ast.ClassDef) and n.name == "_WriteExecutor"
+    )
     read_defs = {
-        n.name: n
-        for n in classes["_ReadExecutor"].body
-        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        n.name: n for n in read_cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
     write_defs = {
-        n.name: n
-        for n in classes["_WriteExecutor"].body
-        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        n.name: n for n in write_cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
 
     dup_violations: list[str] = []

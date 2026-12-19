@@ -63,7 +63,7 @@ async def test_create_all_bootstraps_rbac_rls_and_is_idempotent(pg_db: TestDB) -
     assert "ALTER TABLE workspace.document\n  FORCE ROW LEVEL SECURITY" in second_ddls
 
     # Non-42710 DDL errors inside _exec_ddl_if_absent still propagate cleanly.
-    boot = importlib.import_module("pgdorm.runtime._rbac_bootstrap")
+    boot = importlib.import_module("pgdorm.runtime._exec._rbac_bootstrap")
     rust_mod = importlib.import_module("pgdorm._pgdorm")
     bad_policy = rust_mod.RustCompiledDdl.create_policy(
         boot._PolicyDdlSpec(
