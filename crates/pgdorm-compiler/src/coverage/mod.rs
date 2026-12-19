@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use pgdorm_ir::Value;
 
-use crate::ast::{Expr, GroupByItem, JoinCondition, OrderBy, SelectItem, SelectStmt};
+use crate::ast::SelectStmt;
 use crate::compose::QueryAst;
 pub use crate::coverage::builtins::{
     is_deceptive_stable_builtin, is_session_mutating_builtin, lookup_builtin, BuiltinFuncMeta,
@@ -150,119 +150,29 @@ fn probe_timing_for(ast: &QueryAst) -> ProbeTiming {
 }
 
 fn ast_has_row_lock(ast: &QueryAst) -> bool {
-    match ast {
-        QueryAst::Select(s) => select_has_row_lock(s),
-        QueryAst::SetOp(s) => {
-            ast_has_row_lock(&s.left)
-                || ast_has_row_lock(&s.right)
-                || order_bys_have_row_lock(&s.order_by)
+    struct RowLockFinder;
+    impl crate::visit::AstVisitor for RowLockFinder {
+        type Break = ();
+        fn visit_query(&mut self, ast: &QueryAst) -> crate::visit::WalkAction {
+            match ast {
+                QueryAst::Select(_) | QueryAst::SetOp(_) | QueryAst::With(_) => {
+                    crate::visit::WalkAction::Continue
+                }
+                _ => crate::visit::WalkAction::Skip,
+            }
         }
-        QueryAst::With(w) => {
-            ast_has_row_lock(&w.main)
-                || w.ctes.iter().any(|c| {
-                    ast_has_row_lock(&c.base)
-                        || c.recursive_step
-                            .as_ref()
-                            .is_some_and(|(_, st)| ast_has_row_lock(st))
-                })
+        fn visit_select(&mut self, s: &SelectStmt) -> crate::visit::WalkAction {
+            if s.for_lock.is_some() {
+                crate::visit::WalkAction::Break(())
+            } else {
+                crate::visit::WalkAction::Continue
+            }
         }
-        _ => false,
+        fn visit_subquery(&mut self, _sub: &SelectStmt) -> crate::visit::WalkAction {
+            crate::visit::WalkAction::Continue
+        }
     }
-}
-
-fn select_has_row_lock(s: &SelectStmt) -> bool {
-    s.for_lock.is_some()
-        || s.joins.iter().any(|j| {
-            j.lateral_subquery.as_deref().is_some_and(ast_has_row_lock)
-                || matches!(&j.condition, JoinCondition::OnExpr(e) if expr_has_row_lock(e))
-                || opt_expr_has_row_lock(j.extra_filter.as_ref())
-        })
-        || s.items.iter().any(|item| match item {
-            SelectItem::Column(_) => false,
-            SelectItem::Expr { expr, .. } => expr_has_row_lock(expr),
-            SelectItem::Distinct(es) => es.iter().any(expr_has_row_lock),
-        })
-        || opt_expr_has_row_lock(s.filter.as_ref())
-        || s.group_by.iter().any(|gb| match gb {
-            GroupByItem::Expr(e) => expr_has_row_lock(e),
-            GroupByItem::Rollup(es) | GroupByItem::Cube(es) => es.iter().any(expr_has_row_lock),
-            GroupByItem::GroupingSets(sets) => sets.iter().any(|g| g.iter().any(expr_has_row_lock)),
-        })
-        || opt_expr_has_row_lock(s.having.as_ref())
-        || order_bys_have_row_lock(&s.order_by)
-}
-
-fn opt_expr_has_row_lock(expr: Option<&Expr>) -> bool {
-    expr.is_some_and(expr_has_row_lock)
-}
-
-fn order_bys_have_row_lock(items: &[OrderBy]) -> bool {
-    items
-        .iter()
-        .any(|ob| opt_expr_has_row_lock(ob.expr.as_ref()))
-}
-
-fn expr_has_row_lock(expr: &Expr) -> bool {
-    match expr {
-        Expr::Exists { subquery, .. } | Expr::ScalarSubquery(subquery) => {
-            select_has_row_lock(subquery)
-        }
-        Expr::InSubquery { expr, subquery, .. } => {
-            expr_has_row_lock(expr) || select_has_row_lock(subquery)
-        }
-        Expr::Binary { left, right, .. } => expr_has_row_lock(left) || expr_has_row_lock(right),
-        Expr::Between {
-            expr, low, high, ..
-        } => expr_has_row_lock(expr) || expr_has_row_lock(low) || expr_has_row_lock(high),
-        Expr::LikeEscape {
-            expr,
-            pattern,
-            escape,
-            ..
-        } => expr_has_row_lock(expr) || expr_has_row_lock(pattern) || expr_has_row_lock(escape),
-        Expr::Case { whens, else_expr } => {
-            whens
-                .iter()
-                .any(|(c, r)| expr_has_row_lock(c) || expr_has_row_lock(r))
-                || opt_expr_has_row_lock(else_expr.as_deref())
-        }
-        Expr::Func(f) => {
-            f.args.iter().any(expr_has_row_lock)
-                || opt_expr_has_row_lock(f.filter.as_deref())
-                || order_bys_have_row_lock(&f.order_by)
-                || order_bys_have_row_lock(&f.within_group)
-                || f.over.as_ref().is_some_and(|w| {
-                    w.partition_by.iter().any(expr_has_row_lock)
-                        || order_bys_have_row_lock(&w.order_by)
-                })
-        }
-        Expr::AtTimeZone { expr, tz } => expr_has_row_lock(expr) || expr_has_row_lock(tz),
-        Expr::InList { expr, list, .. } => {
-            expr_has_row_lock(expr) || list.iter().any(expr_has_row_lock)
-        }
-        Expr::EqAny { expr, .. }
-        | Expr::EqAnySlot { expr, .. }
-        | Expr::NeAll { expr, .. }
-        | Expr::IsBool { expr, .. }
-        | Expr::Collate { expr, .. }
-        | Expr::IsNull(expr)
-        | Expr::IsNotNull(expr)
-        | Expr::Not(expr)
-        | Expr::UnaryMinus(expr)
-        | Expr::Cast { expr, .. }
-        | Expr::Extract { source: expr, .. }
-        | Expr::Annotated { expr, .. } => expr_has_row_lock(expr),
-        Expr::Tuple(items) => items.iter().any(expr_has_row_lock),
-        Expr::Column { .. }
-        | Expr::Param { .. }
-        | Expr::ParamSlot { .. }
-        | Expr::Null
-        | Expr::Star
-        | Expr::QualifiedStar(_)
-        | Expr::Excluded(_)
-        | Expr::TableRow(_)
-        | Expr::Currval { .. } => false,
-    }
+    crate::visit::walk_query(ast, &mut RowLockFinder).is_break()
 }
 
 /// Merge SQL probe booleans and optional `CommandComplete` `rows_affected` into final per-branch hit flags.

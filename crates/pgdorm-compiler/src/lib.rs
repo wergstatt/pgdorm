@@ -19,6 +19,7 @@ pub mod error;
 mod expr;
 mod layout;
 pub mod refs;
+mod visit;
 pub mod writer;
 
 pub use ast::{

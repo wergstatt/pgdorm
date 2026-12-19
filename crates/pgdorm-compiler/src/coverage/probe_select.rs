@@ -1916,75 +1916,68 @@ fn build_cycle_detect_ast(cte_name: &str, set_column: &str) -> QueryAst {
 }
 
 fn rewrite_cte_ref_in_ast(ast: &QueryAst, old_name: &str, new_name: &str) -> QueryAst {
-    match ast {
-        QueryAst::Select(s) => {
-            let mut copy = (**s).clone();
-            if copy.table == old_name && copy.schema.is_none() {
-                copy.table = new_name.to_owned();
-                if copy.table_alias.is_none() {
-                    copy.table_alias = Some(old_name.to_owned());
-                }
-            }
-            for j in &mut copy.joins {
-                if j.table == old_name && j.schema.is_none() {
-                    j.table = new_name.to_owned();
-                    if j.alias.is_none() {
-                        j.alias = Some(old_name.to_owned());
-                    }
-                }
-            }
-            QueryAst::Select(Box::new(copy))
-        }
-        QueryAst::SetOp(s) => QueryAst::SetOp(Box::new(SetOpStmt {
-            op: s.op,
-            left: rewrite_cte_ref_in_ast(&s.left, old_name, new_name),
-            right: rewrite_cte_ref_in_ast(&s.right, old_name, new_name),
-            order_by: s.order_by.clone(),
-            limit: s.limit,
-            tag: s.tag.clone(),
-        })),
-        other => other.clone(),
+    struct CteRenamer<'a> {
+        old: &'a str,
+        new: &'a str,
     }
+    impl crate::visit::AstMapper for CteRenamer<'_> {
+        fn map_query_override(&mut self, ast: &QueryAst) -> Option<QueryAst> {
+            match ast {
+                QueryAst::Select(s) => {
+                    let mut copy = (**s).clone();
+                    if copy.table == self.old && copy.schema.is_none() {
+                        copy.table = self.new.to_owned();
+                        if copy.table_alias.is_none() {
+                            copy.table_alias = Some(self.old.to_owned());
+                        }
+                    }
+                    for j in &mut copy.joins {
+                        if j.table == self.old && j.schema.is_none() {
+                            j.table = self.new.to_owned();
+                            if j.alias.is_none() {
+                                j.alias = Some(self.old.to_owned());
+                            }
+                        }
+                    }
+                    Some(QueryAst::Select(Box::new(copy)))
+                }
+                QueryAst::SetOp(_) => None,
+                other => Some(other.clone()),
+            }
+        }
+    }
+    crate::visit::map_query(
+        ast,
+        &mut CteRenamer {
+            old: old_name,
+            new: new_name,
+        },
+    )
 }
 
 pub(crate) fn strip_locks_in_ast(ast: &QueryAst) -> QueryAst {
-    match ast {
-        QueryAst::Select(s) => {
-            let mut copy = (**s).clone();
+    struct LockStripper;
+    impl crate::visit::AstMapper for LockStripper {
+        fn map_select_override(&mut self, s: &SelectStmt) -> SelectStmt {
+            let mut copy = crate::visit::map_select(s, self);
             copy.for_lock = None;
             copy.tag = None;
-            for j in &mut copy.joins {
-                if let Some(sub) = &j.lateral_subquery {
-                    j.lateral_subquery = Some(Box::new(strip_locks_in_ast(sub)));
-                }
-            }
-            QueryAst::Select(Box::new(copy))
+            copy
         }
-        QueryAst::SetOp(s) => QueryAst::SetOp(Box::new(SetOpStmt {
-            op: s.op,
-            left: strip_locks_in_ast(&s.left),
-            right: strip_locks_in_ast(&s.right),
-            order_by: s.order_by.clone(),
-            limit: s.limit,
-            tag: None,
-        })),
-        QueryAst::With(s) => QueryAst::With(Box::new(WithStmt {
-            ctes: s
-                .ctes
-                .iter()
-                .map(|c| CteDef {
-                    base: strip_locks_in_ast(&c.base),
-                    recursive_step: c
-                        .recursive_step
-                        .as_ref()
-                        .map(|(ua, st)| (*ua, strip_locks_in_ast(st))),
-                    ..c.clone()
-                })
-                .collect(),
-            main: strip_locks_in_ast(&s.main),
-            tag: None,
-        })),
-        other => other.clone(),
+        fn map_subquery(&mut self, sub: &SelectStmt) -> SelectStmt {
+            self.map_select_override(sub)
+        }
+    }
+    match crate::visit::map_query(ast, &mut LockStripper) {
+        QueryAst::SetOp(mut s) => {
+            s.tag = None;
+            QueryAst::SetOp(s)
+        }
+        QueryAst::With(mut w) => {
+            w.tag = None;
+            QueryAst::With(w)
+        }
+        other => other,
     }
 }
 
