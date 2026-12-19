@@ -7,6 +7,7 @@ Usage:
     uv run --no-sync python tools/ws.py clean [my-ws]
 """
 
+import os
 import shutil
 import subprocess
 import sys
@@ -21,12 +22,14 @@ from subproc import REPO_ROOT, run_jj
 
 type JjRunner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[str]]
 type SyncRunner = Callable[[Path, Path], subprocess.CompletedProcess[str]]
+type CgDropRunner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[str]]
 
 DEFAULT_SOURCE = Path("/Users/jawerg/wergstatt/pgdorm")
 DEFAULT_WS_BASE = Path("/tmp/pgdorm-ws")  # noqa: S108
 _CODEGRAPH_DB_REL = Path(".codegraph") / "codegraph.db"
 _EXT_DIR_REL = Path("python") / "pgdorm"
 _EXT_GLOB = "_pgdorm*.so"
+_CG_DSN_ENV = "PGDORM_CODEGRAPH_DSN"
 
 app = App(
     name="ws.py",
@@ -47,6 +50,7 @@ class SeedResult:
 class CleanResult:
     removed: tuple[str, ...]
     forgotten_errors: tuple[str, ...]
+    cg_warnings: tuple[str, ...] = ()
 
 
 def _default_jj_runner(args: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -200,12 +204,49 @@ def _forget_and_remove(name: str, target: Path, jj_root: Path, exec_jj: JjRunner
     return forget_err
 
 
+def find_pgdorm_codegraph_bin(jj_root: Path) -> Path | None:
+    """Locate `pgdorm-codegraph` in `<jj_root>/.venv/bin` or on `PATH`."""
+    venv_bin = jj_root / ".venv" / "bin" / "pgdorm-codegraph"
+    if venv_bin.is_file():
+        return venv_bin
+    found = shutil.which("pgdorm-codegraph")
+    return Path(found) if found else None
+
+
+def _default_cg_drop_runner(args: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(args, cwd=cwd, text=True, capture_output=True, check=False)
+
+
+def _maybe_drop_codegraph_workspace(
+    ws_name: str,
+    jj_root: Path,
+    *,
+    cg_drop_runner: CgDropRunner | None,
+) -> str | None:
+    if not os.environ.get(_CG_DSN_ENV, "").strip():
+        return None
+    cg_bin = find_pgdorm_codegraph_bin(jj_root)
+    if cg_bin is None:
+        return None
+    exec_cg = cg_drop_runner or _default_cg_drop_runner
+    cmd = [str(cg_bin), "drop-workspace", ws_name, "--repo-key", jj_root.name]
+    try:
+        proc = exec_cg(cmd, jj_root)
+    except OSError as exc:
+        return f"{ws_name}: {exc}"
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()
+        return f"{ws_name}: {detail or f'exit {proc.returncode}'}"
+    return None
+
+
 def clean_workspaces(
     name: str | None = None,
     *,
     base: Path = DEFAULT_WS_BASE,
     jj_root: Path = REPO_ROOT,
     runner: JjRunner | None = None,
+    cg_drop_runner: CgDropRunner | None = None,
 ) -> CleanResult:
     """Forget and delete one workspace under `base`, or all workspaces under `base`."""
     exec_jj = runner or _default_jj_runner
@@ -219,12 +260,20 @@ def clean_workspaces(
 
     removed: list[str] = []
     errors: list[str] = []
+    cg_warnings: list[str] = []
     for ws_name, ws_path in targets:
         err = _forget_and_remove(ws_name, ws_path, jj_root, exec_jj)
         if err is not None:
             errors.append(err)
+        cg_warn = _maybe_drop_codegraph_workspace(ws_name, jj_root, cg_drop_runner=cg_drop_runner)
+        if cg_warn is not None:
+            cg_warnings.append(cg_warn)
         removed.append(ws_name)
-    return CleanResult(removed=tuple(removed), forgotten_errors=tuple(errors))
+    return CleanResult(
+        removed=tuple(removed),
+        forgotten_errors=tuple(errors),
+        cg_warnings=tuple(cg_warnings),
+    )
 
 
 def _format_seed_summary(res: SeedResult) -> str:
@@ -316,6 +365,8 @@ def _cmd_clean(
         print(f"Cleaned workspace(s): {', '.join(res.removed)}")
     for err in res.forgotten_errors:
         print(f"Warning (jj forget): {err}", file=sys.stderr)
+    for warn in res.cg_warnings:
+        print(f"Warning (codegraph drop-workspace): {warn}", file=sys.stderr)
     return 1 if res.forgotten_errors else 0
 
 

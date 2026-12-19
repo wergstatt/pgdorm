@@ -238,9 +238,10 @@ uv add "pgdorm[codegraph]"
 export PGDORM_CODEGRAPH_DSN="postgresql://localhost:5432/pgd"
 ```
 
-### Environment Variable
+### Environment Variables
 
 - **`PGDORM_CODEGRAPH_DSN`**: Default PostgreSQL connection DSN for `pgdorm-codegraph` when `--dsn` is omitted.
+- **`PGDORM_CODEGRAPH_WORKSPACE`**: Optional default workspace overlay name overriding Jujutsu/Git auto-detection (`main` for base/standalone checkouts, directory name for secondary workspaces/worktrees).
 
 ### Subcommands
 
@@ -256,4 +257,5 @@ export PGDORM_CODEGRAPH_DSN="postgresql://localhost:5432/pgd"
 | `pgdorm-codegraph callees <symbol> [--workspace NAME] [--limit N] [--offset N]` | List outgoing calls, table queries, and bindings from `<symbol>`. |
 | `pgdorm-codegraph impact <symbol> [--workspace NAME] [--max-depth N]` | Trace recursive blast radius grouped by Rust files, FFI hops, Python source, tests, and doc sections. |
 | `pgdorm-codegraph affected <files...> [--workspace NAME] [--max-depth N]` | Map changed file paths to impacted Rust crates, FFI hops, unit/integration tests, and affected Markdown doc sections. |
+| `pgdorm-codegraph drop-workspace <workspace> [--repo-key KEY] [--dsn DSN]` | Delete a secondary workspace overlay and cascade-remove its `GraphFile`, `SymbolNode`, and `SymbolEdge` rows (`main` is protected). |
 | `pgdorm-codegraph serve --mcp [--dsn DSN]` | Start the 7-tool stdio JSON-RPC MCP server (`pgdorm_cg_explore`, `pgdorm_cg_node`, `pgdorm_cg_search`, `pgdorm_cg_callers`, `pgdorm_cg_callees`, `pgdorm_cg_impact`, `pgdorm_cg_affected`). |

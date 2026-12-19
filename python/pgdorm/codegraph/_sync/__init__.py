@@ -12,11 +12,17 @@ from pgdorm.codegraph._sync._protocols import (
     SymbolRecordProto,
     SyncStats,
 )
-from pgdorm.codegraph._sync._sync import BASE_WORKSPACE, init_codegraph, sync_extraction
+from pgdorm.codegraph._sync._sync import drop_workspace, init_codegraph, sync_extraction
+from pgdorm.codegraph._sync._workspace_ctx import (
+    BASE_WORKSPACE,
+    ENV_WORKSPACE_VAR,
+    detect_workspace_context,
+)
 
 __all__ = [
     "BASE_WORKSPACE",
     "ENV_DSN_VAR",
+    "ENV_WORKSPACE_VAR",
     "BaseDiff",
     "EdgeRecordProto",
     "ExtractionResultProto",
@@ -26,6 +32,8 @@ __all__ = [
     "SyncStats",
     "compute_base_diff",
     "compute_overlay_diff",
+    "detect_workspace_context",
+    "drop_workspace",
     "ensure_database",
     "init_codegraph",
     "resolve_dsn",

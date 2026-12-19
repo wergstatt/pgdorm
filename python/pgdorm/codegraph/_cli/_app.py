@@ -28,7 +28,14 @@ from pgdorm.codegraph._query import (
     search_symbols,
     sync_workspace,
 )
-from pgdorm.codegraph._sync import BASE_WORKSPACE, ensure_database, init_codegraph, resolve_dsn
+from pgdorm.codegraph._sync import (
+    BASE_WORKSPACE,
+    detect_workspace_context,
+    drop_workspace,
+    ensure_database,
+    init_codegraph,
+    resolve_dsn,
+)
 from pgdorm.runtime import Pool
 
 
@@ -38,7 +45,7 @@ class _ParsedCommand:
     dsn: str | None = None
     root: Path = Path()
     repo_key: str | None = None
-    workspace: str = BASE_WORKSPACE
+    workspace: str | None = None
     query: str = ""
     symbol: str = ""
     files: tuple[str, ...] = ()
@@ -50,8 +57,10 @@ class _ParsedCommand:
     mcp: bool = False
 
 
-def _resolve_repo_key(root: Path, repo_key: str | None) -> str:
-    return repo_key or root.resolve().name
+def _resolve_context(cmd: _ParsedCommand) -> tuple[str, str]:
+    target = Path.cwd() if cmd.name == "drop-workspace" else cmd.root
+    detected_repo, detected_ws = detect_workspace_context(target)
+    return cmd.repo_key or detected_repo, cmd.workspace or detected_ws
 
 
 def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
@@ -73,7 +82,7 @@ def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
     @app.command(name="sync", help="Extract and sync repository checkout into `cg`.")
     def _cmd_sync(
         *,
-        workspace: str = BASE_WORKSPACE,
+        workspace: str | None = None,
         root: Path = Path(),
         repo_key: str | None = None,
         dsn: str | None = None,
@@ -85,7 +94,7 @@ def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
     @app.command(name="status", help="Show workspace file/node/edge/tombstone counts.")
     def _cmd_status(
         *,
-        workspace: str = BASE_WORKSPACE,
+        workspace: str | None = None,
         root: Path = Path(),
         repo_key: str | None = None,
         dsn: str | None = None,
@@ -98,7 +107,7 @@ def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
     def _cmd_query(
         text: str,
         *,
-        workspace: str = BASE_WORKSPACE,
+        workspace: str | None = None,
         limit: int = 20,
         offset: int = 0,
         root: Path = Path(),
@@ -120,7 +129,7 @@ def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
     def _cmd_explore(
         text: str,
         *,
-        workspace: str = BASE_WORKSPACE,
+        workspace: str | None = None,
         limit: int = 5,
         root: Path = Path(),
         repo_key: str | None = None,
@@ -140,7 +149,7 @@ def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
     def _cmd_node(
         symbol: str,
         *,
-        workspace: str = BASE_WORKSPACE,
+        workspace: str | None = None,
         include_code: bool = True,
         root: Path = Path(),
         repo_key: str | None = None,
@@ -160,7 +169,7 @@ def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
     def _cmd_callers(
         symbol: str,
         *,
-        workspace: str = BASE_WORKSPACE,
+        workspace: str | None = None,
         limit: int = 50,
         offset: int = 0,
         root: Path = Path(),
@@ -182,7 +191,7 @@ def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
     def _cmd_callees(
         symbol: str,
         *,
-        workspace: str = BASE_WORKSPACE,
+        workspace: str | None = None,
         limit: int = 50,
         offset: int = 0,
         root: Path = Path(),
@@ -204,7 +213,7 @@ def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
     def _cmd_impact(
         symbol: str,
         *,
-        workspace: str = BASE_WORKSPACE,
+        workspace: str | None = None,
         max_depth: int = 4,
         root: Path = Path(),
         repo_key: str | None = None,
@@ -223,7 +232,7 @@ def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
     @app.command(name="affected", help="Map changed files to affected crates, tests, and docs.")
     def _cmd_affected(
         *files: str,
-        workspace: str = BASE_WORKSPACE,
+        workspace: str | None = None,
         max_depth: int = 4,
         root: Path = Path(),
         repo_key: str | None = None,
@@ -237,6 +246,17 @@ def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
             workspace=workspace,
             files=files,
             max_depth=max_depth,
+        )
+
+    @app.command(name="drop-workspace", help="Delete a secondary workspace overlay by cascade.")
+    def _cmd_drop_workspace(
+        workspace: str,
+        *,
+        repo_key: str | None = None,
+        dsn: str | None = None,
+    ) -> _ParsedCommand:
+        return _ParsedCommand(
+            name="drop-workspace", dsn=dsn, repo_key=repo_key, workspace=workspace
         )
 
     @app.command(name="serve", help="Run the 7-tool stdio JSON-RPC 2.0 MCP server.")
@@ -254,13 +274,13 @@ def _parse_cli_args(raw_argv: Sequence[str]) -> _ParsedCommand | None:
     return res
 
 
-async def _dispatch_nav_cmd(pool: Pool, cmd: _ParsedCommand, repo_key: str) -> str:
+async def _dispatch_nav_cmd(pool: Pool, cmd: _ParsedCommand, repo_key: str, workspace: str) -> str:
     if cmd.name == "node":
         detail = await get_node(
             pool,
             cmd.symbol,
             repo_key=repo_key,
-            workspace=cmd.workspace,
+            workspace=workspace,
             include_code=cmd.include_code,
         )
         return format_node_detail(detail, symbol=cmd.symbol, repo_key=repo_key)
@@ -269,14 +289,14 @@ async def _dispatch_nav_cmd(pool: Pool, cmd: _ParsedCommand, repo_key: str) -> s
             pool,
             cmd.symbol,
             repo_key=repo_key,
-            workspace=cmd.workspace,
+            workspace=workspace,
             limit=cmd.limit,
             offset=cmd.offset,
         )
         return format_symbol_list(
             items,
             total,
-            header=f"Callers of {cmd.symbol} ({cmd.workspace})",
+            header=f"Callers of {cmd.symbol} ({workspace})",
             noun="callers",
             offset=cmd.offset,
         )
@@ -285,14 +305,14 @@ async def _dispatch_nav_cmd(pool: Pool, cmd: _ParsedCommand, repo_key: str) -> s
             pool,
             cmd.symbol,
             repo_key=repo_key,
-            workspace=cmd.workspace,
+            workspace=workspace,
             limit=cmd.limit,
             offset=cmd.offset,
         )
         return format_symbol_list(
             items,
             total,
-            header=f"Callees of {cmd.symbol} ({cmd.workspace})",
+            header=f"Callees of {cmd.symbol} ({workspace})",
             noun="callees",
             offset=cmd.offset,
         )
@@ -301,7 +321,7 @@ async def _dispatch_nav_cmd(pool: Pool, cmd: _ParsedCommand, repo_key: str) -> s
             pool,
             cmd.symbol,
             repo_key=repo_key,
-            workspace=cmd.workspace,
+            workspace=workspace,
             max_depth=cmd.max_depth,
         )
         return format_impact(res, symbol=cmd.symbol)
@@ -309,37 +329,35 @@ async def _dispatch_nav_cmd(pool: Pool, cmd: _ParsedCommand, repo_key: str) -> s
         pool,
         cmd.files,
         repo_key=repo_key,
-        workspace=cmd.workspace,
+        workspace=workspace,
         max_depth=cmd.max_depth,
     )
     return format_affected(res_aff)
 
 
 async def _dispatch_query_cmd(
-    pool: Pool,
-    cmd: _ParsedCommand,
-    repo_key: str,
+    pool: Pool, cmd: _ParsedCommand, repo_key: str, workspace: str
 ) -> str:
     if cmd.name == "status":
-        status = await codegraph_status(pool, repo_key=repo_key, workspace=cmd.workspace)
+        status = await codegraph_status(pool, repo_key=repo_key, workspace=workspace)
         return format_status(status)
     if cmd.name == "query":
         items, total = await search_symbols(
             pool,
             cmd.query,
             repo_key=repo_key,
-            workspace=cmd.workspace,
+            workspace=workspace,
             limit=cmd.limit,
             offset=cmd.offset,
         )
         return format_symbol_list(
-            items, total, header=f"Search {cmd.query!r} ({cmd.workspace})", offset=cmd.offset
+            items, total, header=f"Search {cmd.query!r} ({workspace})", offset=cmd.offset
         )
     if cmd.name == "explore":
         return await explore_area(
-            pool, cmd.query, repo_key=repo_key, workspace=cmd.workspace, limit=cmd.limit
+            pool, cmd.query, repo_key=repo_key, workspace=workspace, limit=cmd.limit
         )
-    return await _dispatch_nav_cmd(pool, cmd, repo_key)
+    return await _dispatch_nav_cmd(pool, cmd, repo_key, workspace)
 
 
 async def _execute_command(
@@ -348,8 +366,12 @@ async def _execute_command(
     in_stream: TextIO | None,
     out_stream: TextIO,
 ) -> int:
+    repo_key, workspace = _resolve_context(cmd)
+    if cmd.name == "drop-workspace" and workspace == BASE_WORKSPACE:
+        raise ValueError(
+            "Cannot drop base workspace 'main'; use init_codegraph(reset=True) instead."
+        )
     dsn = resolve_dsn(cmd.dsn)
-    repo_key = _resolve_repo_key(cmd.root, cmd.repo_key)
     if cmd.name == "init":
         await ensure_database(dsn)
         async with await Pool.connect(dsn, max_size=2) as pool:
@@ -359,14 +381,19 @@ async def _execute_command(
     async with await Pool.connect(dsn, max_size=4) as pool:
         if cmd.name == "sync":
             await init_codegraph(pool)
-            stats = await sync_workspace(pool, cmd.root, repo_key=repo_key, workspace=cmd.workspace)
+            stats = await sync_workspace(pool, cmd.root, repo_key=repo_key, workspace=workspace)
             out_stream.write(format_sync_stats(stats, repo_key=repo_key) + "\n")
+            return 0
+        if cmd.name == "drop-workspace":
+            dropped = await drop_workspace(pool, repo_key=repo_key, workspace=workspace)
+            label = "Dropped" if dropped else "Workspace not found:"
+            out_stream.write(f"{label} {repo_key}/{workspace}\n")
             return 0
         if cmd.name == "serve":
             return await serve_mcp(
                 pool, repo_key=repo_key, in_stream=in_stream, out_stream=out_stream
             )
-        output = await _dispatch_query_cmd(pool, cmd, repo_key)
+        output = await _dispatch_query_cmd(pool, cmd, repo_key, workspace)
         out_stream.write(output + "\n")
         return 0
 
