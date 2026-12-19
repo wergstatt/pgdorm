@@ -226,7 +226,7 @@ def python_label(rel_parts: tuple[str, ...]) -> str:
         return "SQL coverage & testing"
     sub = rel_parts[2] if len(rel_parts) >= 3 and rel_parts[1] == "pgdorm" else ""
     if sub == "runtime":
-        if rel_parts[-1].startswith(("_sql_cov", "_wire_proxy")):
+        if "_sql_cov" in rel_parts or rel_parts[-1].startswith(("_sql_cov", "_wire_proxy")):
             return "SQL coverage & testing"
         return "Pools, pipelines & runtime"
     return _PYTHON_SUB_LABELS.get(sub, "Models, types & routines")

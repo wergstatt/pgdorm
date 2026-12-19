@@ -56,6 +56,11 @@ ALLOWED_EXACT_NAMES: frozenset[str] = frozenset(
 MAX_FILE_BYTES = 512 * 1024  # 512 KiB (largest today: uv.lock ~262 KiB)
 MAX_SVG_BYTES = 192 * 1024  # 192 KiB: the full-Dormitory ERDs grow with the story (~135 KiB)
 MAX_TOTAL_BYTES = 14 * 1024 * 1024  # 14 MiB working-tree budget (today: ~12.0 MiB)
+MAX_CODE_FILE_LINES = 800
+MAX_CODE_FILE_BYTES = 46_080  # 45 KiB hard ceiling for `.py` and `.rs` source/test files
+CODE_FILE_SUFFIXES: frozenset[str] = frozenset({".py", ".rs"})
+CODE_SIZE_EXEMPT_EXACT: frozenset[str] = frozenset({"python/pgdorm/_pgdorm.pyi"})
+CODE_SIZE_EXEMPT_PREFIXES: tuple[str, ...] = ("examples/",)
 
 
 def is_allowed_path(path: Path) -> bool:
@@ -106,6 +111,25 @@ def check_svg_content(path: Path, data: bytes) -> list[str]:
     return errors
 
 
+def check_code_file_size(path: Path, data: bytes) -> list[str]:
+    if path.suffix.lower() not in CODE_FILE_SUFFIXES:
+        return []
+    posix = path.as_posix()
+    if posix in CODE_SIZE_EXEMPT_EXACT or posix.startswith(CODE_SIZE_EXEMPT_PREFIXES):
+        return []
+    errors: list[str] = []
+    line_count = len(data.splitlines())
+    if line_count > MAX_CODE_FILE_LINES:
+        errors.append(
+            f"{path}: exceeds {MAX_CODE_FILE_LINES}-line code file ceiling ({line_count} lines)."
+        )
+    if len(data) > MAX_CODE_FILE_BYTES:
+        errors.append(
+            f"{path}: exceeds {MAX_CODE_FILE_BYTES:,}-byte code file ceiling ({len(data):,} bytes)."
+        )
+    return errors
+
+
 def check_files(paths: Sequence[Path], *, root: Path = REPO_ROOT) -> list[str]:
     errors: list[str] = []
     total_bytes = 0
@@ -136,6 +160,8 @@ def check_files(paths: Sequence[Path], *, root: Path = REPO_ROOT) -> list[str]:
                 f"{rel}: exceeds {MAX_FILE_BYTES // 1024} KiB single-file cap "
                 f"({size / 1024:.1f} KiB)."
             )
+
+        errors.extend(check_code_file_size(rel, data))
 
         if rel.suffix.lower() == ".svg":
             errors.extend(check_svg_content(rel, data))
