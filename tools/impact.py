@@ -206,6 +206,27 @@ def _maybe_ffi_hop(
     return FfiHop(symbol=nxt_sym.name, from_path=cur_sym.file_path, to_path=nxt_sym.file_path)
 
 
+def _expand_offline_node(
+    cur_sym: ExtractedSymbol | None,
+    neighbors: list[tuple[str, int]],
+    sym_by_key: dict[str, ExtractedSymbol],
+    visited: dict[str, ExtractedSymbol],
+    ffi_hops: list[FfiHop],
+) -> list[str]:
+    file_kind = int(NodeKind.FILE)
+    added: list[str] = []
+    for nxt_key, kind_id in neighbors:
+        nxt_sym = sym_by_key.get(nxt_key)
+        if nxt_sym is None or nxt_sym.kind_id == file_kind:
+            continue
+        if (hop := _maybe_ffi_hop(cur_sym, nxt_sym, kind_id)) is not None:
+            ffi_hops.append(hop)
+        if nxt_key not in visited:
+            visited[nxt_key] = nxt_sym
+            added.append(nxt_key)
+    return added
+
+
 def _walk_offline_graph(
     seeds: list[ExtractedSymbol],
     sym_by_key: dict[str, ExtractedSymbol],
@@ -217,21 +238,15 @@ def _walk_offline_graph(
     visited: dict[str, ExtractedSymbol] = {s.symbol_key: s for s in seeds}
     ffi_hops: list[FfiHop] = []
     queue: deque[tuple[str, int]] = deque((s.symbol_key, 0) for s in seeds)
-    file_kind = int(NodeKind.FILE)
     while queue:
         cur_key, depth = queue.popleft()
         if depth >= max_depth:
             continue
-        cur_sym = sym_by_key.get(cur_key)
-        for nxt_key, kind_id in _offline_neighbors(cur_key, sym_by_key, rev_adj, fwd_adj):
-            nxt_sym = sym_by_key.get(nxt_key)
-            if nxt_sym is None or nxt_sym.kind_id == file_kind:
-                continue
-            if (hop := _maybe_ffi_hop(cur_sym, nxt_sym, kind_id)) is not None:
-                ffi_hops.append(hop)
-            if nxt_key not in visited:
-                visited[nxt_key] = nxt_sym
-                queue.append((nxt_key, depth + 1))
+        neighbors = _offline_neighbors(cur_key, sym_by_key, rev_adj, fwd_adj)
+        for nxt_key in _expand_offline_node(
+            sym_by_key.get(cur_key), neighbors, sym_by_key, visited, ffi_hops
+        ):
+            queue.append((nxt_key, depth + 1))
     return {s.file_path for s in visited.values()}, ffi_hops
 
 
@@ -280,6 +295,48 @@ def compute_impact_offline(
     )
 
 
+async def _collect_live_file_impact(
+    pool: Pool,
+    files: tuple[str, ...],
+    *,
+    repo_key: str,
+    workspace: str,
+    max_depth: int,
+) -> tuple[set[str], list[FfiHop]]:
+    if not files:
+        return set(), []
+    aff = await cg_find_affected(
+        pool, files, repo_key=repo_key, workspace=workspace, max_depth=max_depth
+    )
+    paths = set(aff.python_files) | set(aff.unit_tests) | set(aff.integration_tests)
+    paths.update(f"crates/{crate}/src/lib.rs" for crate in aff.rust_crates)
+    hops = [FfiHop(symbol=h.name, from_path=PYI_PATH, to_path=h.file_path) for h in aff.ffi_hops]
+    return paths, hops
+
+
+async def _collect_live_symbol_impact(
+    pool: Pool,
+    symbols: tuple[str, ...],
+    *,
+    repo_key: str,
+    workspace: str,
+    max_depth: int,
+) -> tuple[set[str], set[str], list[FfiHop]]:
+    seed_names: set[str] = set(symbols)
+    paths: set[str] = set()
+    hops: list[FfiHop] = []
+    for sym in symbols:
+        res = await cg_compute_impact(
+            pool, sym, repo_key=repo_key, workspace=workspace, max_depth=max_depth
+        )
+        seed_names.update(f.name for f in res.focal_symbols)
+        paths.update(res.rust_files, res.python_files, res.unit_tests, res.integration_tests)
+        hops.extend(
+            FfiHop(symbol=h.name, from_path=PYI_PATH, to_path=h.file_path) for h in res.ffi_hops
+        )
+    return seed_names, paths, hops
+
+
 async def _compute_impact_live(
     dsn: str,
     root: Path,
@@ -294,43 +351,20 @@ async def _compute_impact_live(
         async with await Pool.connect(dsn, max_size=2) as pool:
             if sync:
                 await sync_workspace(pool, root, repo_key=repo_key, workspace=workspace)
-            impacted_paths: set[str] = set(files)
-            seed_names: set[str] = set(symbols)
-            ffi_hops: list[FfiHop] = []
-            if files:
-                aff = await cg_find_affected(
-                    pool, files, repo_key=repo_key, workspace=workspace, max_depth=max_depth
-                )
-                impacted_paths.update(aff.python_files)
-                impacted_paths.update(aff.unit_tests)
-                impacted_paths.update(aff.integration_tests)
-                for crate in aff.rust_crates:
-                    impacted_paths.add(f"crates/{crate}/src/lib.rs")
-                for hop in aff.ffi_hops:
-                    ffi_hops.append(
-                        FfiHop(symbol=hop.name, from_path=PYI_PATH, to_path=hop.file_path)
-                    )
-            for sym in symbols:
-                res = await cg_compute_impact(
-                    pool, sym, repo_key=repo_key, workspace=workspace, max_depth=max_depth
-                )
-                seed_names.update(f.name for f in res.focal_symbols)
-                impacted_paths.update(res.rust_files)
-                impacted_paths.update(res.python_files)
-                impacted_paths.update(res.unit_tests)
-                impacted_paths.update(res.integration_tests)
-                for hop in res.ffi_hops:
-                    ffi_hops.append(
-                        FfiHop(symbol=hop.name, from_path=PYI_PATH, to_path=hop.file_path)
-                    )
+            file_paths, file_hops = await _collect_live_file_impact(
+                pool, files, repo_key=repo_key, workspace=workspace, max_depth=max_depth
+            )
+            seed_names, sym_paths, sym_hops = await _collect_live_symbol_impact(
+                pool, symbols, repo_key=repo_key, workspace=workspace, max_depth=max_depth
+            )
     except Exception:  # noqa: BLE001
         return None
     return _build_report(
         root=root,
         norm_files=files,
         seed_symbols=tuple(sorted(seed_names)),
-        impacted_paths=impacted_paths,
-        ffi_hops=ffi_hops,
+        impacted_paths=set(files) | file_paths | sym_paths,
+        ffi_hops=[*file_hops, *sym_hops],
     )
 
 

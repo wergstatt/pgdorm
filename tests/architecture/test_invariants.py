@@ -97,8 +97,17 @@ def test_ffi_call_arity_cap() -> None:
     )
 
 
-def test_read_write_executor_boundaries() -> None:
-    """Enforce read-only pool/tx isolation and prevent redundant `_WriteExecutor` method copies."""
+def _class_transaction_calls(fname: str, cls: ast.ClassDef) -> list[str]:
+    return [
+        f"runtime/{fname}:{node.lineno} ({cls.name})"
+        for node in ast.walk(cls)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "Transaction"
+    ]
+
+
+def _find_readonly_transaction_instantiations() -> list[str]:
     tx_hits: list[str] = []
     for fname in (
         "_pool/_pool.py",
@@ -110,52 +119,51 @@ def test_read_write_executor_boundaries() -> None:
         path = PKG_ROOT / "runtime" / fname
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for cls in tree.body:
-            if not isinstance(cls, ast.ClassDef) or cls.name not in ("ReadPool", "ReadTransaction"):
-                continue
-            for node in ast.walk(cls):
-                if (
-                    isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Name)
-                    and node.func.id == "Transaction"
-                ):
-                    tx_hits.append(f"runtime/{fname}:{node.lineno} ({cls.name})")
+            if isinstance(cls, ast.ClassDef) and cls.name in ("ReadPool", "ReadTransaction"):
+                tx_hits.extend(_class_transaction_calls(fname, cls))
+    return tx_hits
+
+
+def _load_class_methods(
+    rel_path: str, class_name: str
+) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    path = PKG_ROOT / rel_path
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == class_name)
+    return {n.name: n for n in cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+
+def _is_duplicate_override(
+    w_fn: ast.FunctionDef | ast.AsyncFunctionDef,
+    r_fn: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> bool:
+    w_body = [s for s in w_fn.body if not _is_docstring_stmt(s)]
+    r_body = [s for s in r_fn.body if not _is_docstring_stmt(s)]
+    same_body = ast.dump(ast.Module(body=w_body, type_ignores=[])) == ast.dump(
+        ast.Module(body=r_body, type_ignores=[])
+    )
+    same_sig = ast.unparse(w_fn.args) == ast.unparse(r_fn.args)
+    return same_body and (same_sig or len(w_body) > 1)
+
+
+def _find_duplicate_write_overrides() -> list[str]:
+    read_defs = _load_class_methods("runtime/_exec/_read_executor.py", "_ReadExecutor")
+    write_defs = _load_class_methods("runtime/_exec/_write_executor.py", "_WriteExecutor")
+    return [
+        f"_WriteExecutor.{name} (line {w_fn.lineno}) duplicates _ReadExecutor.{name}"
+        for name, w_fn in sorted(write_defs.items())
+        if (r_fn := read_defs.get(name)) is not None and _is_duplicate_override(w_fn, r_fn)
+    ]
+
+
+def test_read_write_executor_boundaries() -> None:
+    """Enforce read-only pool/tx isolation and prevent redundant `_WriteExecutor` method copies."""
+    tx_hits = _find_readonly_transaction_instantiations()
     assert not tx_hits, (
         "ReadPool and ReadTransaction must never instantiate writable Transaction(...):\n  "
         + "\n  ".join(tx_hits)
     )
-
-    read_path = PKG_ROOT / "runtime" / "_exec" / "_read_executor.py"
-    write_path = PKG_ROOT / "runtime" / "_exec" / "_write_executor.py"
-    read_tree = ast.parse(read_path.read_text(encoding="utf-8"), filename=str(read_path))
-    write_tree = ast.parse(write_path.read_text(encoding="utf-8"), filename=str(write_path))
-    read_cls = next(
-        n for n in read_tree.body if isinstance(n, ast.ClassDef) and n.name == "_ReadExecutor"
-    )
-    write_cls = next(
-        n for n in write_tree.body if isinstance(n, ast.ClassDef) and n.name == "_WriteExecutor"
-    )
-    read_defs = {
-        n.name: n for n in read_cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-    write_defs = {
-        n.name: n for n in write_cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-
-    dup_violations: list[str] = []
-    for name, w_fn in sorted(write_defs.items()):
-        r_fn = read_defs.get(name)
-        if r_fn is None:
-            continue
-        w_body = [s for s in w_fn.body if not _is_docstring_stmt(s)]
-        r_body = [s for s in r_fn.body if not _is_docstring_stmt(s)]
-        same_body = ast.dump(ast.Module(body=w_body, type_ignores=[])) == ast.dump(
-            ast.Module(body=r_body, type_ignores=[])
-        )
-        same_sig = ast.unparse(w_fn.args) == ast.unparse(r_fn.args)
-        if same_body and (same_sig or len(w_body) > 1):
-            dup_violations.append(
-                f"_WriteExecutor.{name} (line {w_fn.lineno}) duplicates _ReadExecutor.{name}"
-            )
+    dup_violations = _find_duplicate_write_overrides()
     assert not dup_violations, (
         "_WriteExecutor overrides of _ReadExecutor methods must only be 1-line type-widening "
         "delegations (ReadQuery -> Executable), never identical or multi-line duplicates:\n  "
@@ -206,6 +214,18 @@ def _scan_process_file_stems() -> list[str]:
     return hits
 
 
+def _scan_file_process_defs(rel: str, tree: ast.Module) -> list[str]:
+    hits: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if (rel, node.name) in _TIMELESS_DEF_ALLOWLIST:
+            continue
+        if _PROCESS_TOKEN_RE.search(node.name) or _PROCESS_PASCAL_RE.search(node.name):
+            hits.append(f"symbol: {rel}:{node.lineno} {node.name}")
+    return hits
+
+
 def _scan_process_defs() -> list[str]:
     hits: list[str] = []
     for root_name in ("python", "tests", "tools", "bench"):
@@ -215,14 +235,28 @@ def _scan_process_defs() -> list[str]:
         for p in sorted(root.rglob("*.py")):
             rel = p.relative_to(REPO_ROOT).as_posix()
             tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
-            for node in ast.walk(tree):
-                if not isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-                    continue
-                if (rel, node.name) in _TIMELESS_DEF_ALLOWLIST:
-                    continue
-                if _PROCESS_TOKEN_RE.search(node.name) or _PROCESS_PASCAL_RE.search(node.name):
-                    hits.append(f"symbol: {rel}:{node.lineno} {node.name}")
+            hits.extend(_scan_file_process_defs(rel, tree))
     return hits
+
+
+def _scan_file_docstrings(rel: str, tree: ast.Module) -> list[str]:
+    hits: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        doc = ast.get_docstring(node, clean=False)
+        if doc and (m := _PROCESS_COMMENT_RE.search(doc)):
+            lineno = getattr(node, "lineno", 1)
+            hits.append(f"docstring: {rel}:{lineno} ({m.group(0)!r})")
+    return hits
+
+
+def _scan_file_comments(rel: str, src: str) -> list[str]:
+    return [
+        f"comment: {rel}:{tok.start[0]} ({m.group(0)!r})"
+        for tok in tokenize.generate_tokens(io.StringIO(src).readline)
+        if tok.type == tokenize.COMMENT and (m := _PROCESS_COMMENT_RE.search(tok.string))
+    ]
 
 
 def _scan_process_comments_and_docstrings() -> list[str]:
@@ -233,17 +267,8 @@ def _scan_process_comments_and_docstrings() -> list[str]:
             rel = p.relative_to(REPO_ROOT).as_posix()
             src = p.read_text(encoding="utf-8")
             tree = ast.parse(src, filename=str(p))
-            for node in ast.walk(tree):
-                if isinstance(
-                    node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-                ):
-                    doc = ast.get_docstring(node, clean=False)
-                    if doc and (m := _PROCESS_COMMENT_RE.search(doc)):
-                        lineno = getattr(node, "lineno", 1)
-                        hits.append(f"docstring: {rel}:{lineno} ({m.group(0)!r})")
-            for tok in tokenize.generate_tokens(io.StringIO(src).readline):
-                if tok.type == tokenize.COMMENT and (m := _PROCESS_COMMENT_RE.search(tok.string)):
-                    hits.append(f"comment: {rel}:{tok.start[0]} ({m.group(0)!r})")
+            hits.extend(_scan_file_docstrings(rel, tree))
+            hits.extend(_scan_file_comments(rel, src))
     return hits
 
 

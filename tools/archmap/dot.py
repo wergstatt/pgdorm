@@ -6,7 +6,7 @@ from pathlib import Path
 from archmap.paths import CRATES_DIR, REPO_ROOT
 from archmap.pygraph import GROUPS, RUST_EXT, PyGraph, group_of
 from archmap.rustgraph import Crate, RustModules
-from cg_offline import EdgeKind, extract_repository
+from cg_offline import EdgeKind, ExtractedEdge, ExtractedFile, extract_repository
 
 HEADER = (
     "graph [rankdir=TB, newrank=true, compound=true, concentrate=true, nodesep=0.22,"
@@ -124,6 +124,40 @@ def _package_node_line(
     return f"{_q(group)} {_attrs(label=text, **{'class': cls})};"
 
 
+def _emit_facade_cluster_rows(
+    graph: PyGraph,
+    cid: str,
+    ncls: str,
+    members: list[str],
+    inst: dict[str, str],
+) -> list[str]:
+    facade = members[-1]
+    sub = [m for m in members if m != facade]
+    n = len(graph.members(facade))
+    facade_text = f"{_short(facade)}\n{n} mod · {inst[facade]}"
+    lines = [f"  {_q(facade)} {_attrs(label=facade_text, **{'class': 'k-facade'})};"]
+    mid = (len(sub) + 1) // 2
+    for row in (sub[mid:], sub[:mid]):
+        if row:
+            nodes = " ".join(_package_node_line(graph, m, cid, ncls, inst) for m in row)
+            lines.append(f"  {{ rank=same; {nodes} }}")
+    return lines
+
+
+def _emit_plain_cluster_rows(
+    graph: PyGraph,
+    cid: str,
+    ncls: str,
+    members: list[str],
+    inst: dict[str, str],
+) -> list[str]:
+    lines = ["  " + _package_node_line(graph, m, cid, ncls, inst) for m in members]
+    if cid in {"foundation", "facades"} and len(members) > 1:
+        joined = " ".join(f"{_q(m)};" for m in members)
+        lines.append(f"  {{ rank=same; {joined} }}")
+    return lines
+
+
 def _emit_package_cluster(
     graph: PyGraph,
     spec: tuple[str, str, str, str, bool],
@@ -135,22 +169,9 @@ def _emit_package_cluster(
         f'subgraph cluster_{cid} {{ style="rounded,filled"; class={_q(ccls)}; label={_q(label)};'
     ]
     if has_facade and len(members) > 2:
-        facade = members[-1]
-        sub = [m for m in members if m != facade]
-        n = len(graph.members(facade))
-        facade_text = f"{_short(facade)}\n{n} mod · {inst[facade]}"
-        lines.append(f"  {_q(facade)} {_attrs(label=facade_text, **{'class': 'k-facade'})};")
-        mid = (len(sub) + 1) // 2
-        for row in (sub[mid:], sub[:mid]):
-            if row:
-                nodes = " ".join(_package_node_line(graph, m, cid, ncls, inst) for m in row)
-                lines.append(f"  {{ rank=same; {nodes} }}")
+        lines.extend(_emit_facade_cluster_rows(graph, cid, ncls, members, inst))
     else:
-        for m in members:
-            lines.append("  " + _package_node_line(graph, m, cid, ncls, inst))
-        if cid in {"foundation", "facades"} and len(members) > 1:
-            joined = " ".join(f"{_q(m)};" for m in members)
-            lines.append(f"  {{ rank=same; {joined} }}")
+        lines.extend(_emit_plain_cluster_rows(graph, cid, ncls, members, inst))
     lines.append("}")
     return lines
 
@@ -307,6 +328,51 @@ def _workspace_crate_edges(crates_dir: Path = CRATES_DIR) -> list[tuple[str, str
     return edges
 
 
+def _collect_fullstack_paths(root: Path) -> list[str]:
+    paths: list[str] = []
+    for base in ("python/pgdorm", "crates"):
+        base_dir = root / base
+        if not base_dir.is_dir():
+            continue
+        for p in base_dir.rglob("*"):
+            if p.is_file() and p.suffix in {".py", ".pyi", ".rs", ".toml"}:
+                paths.append(p.relative_to(root).as_posix())
+    return sorted(paths)
+
+
+def _count_fullstack_files(
+    files: tuple[ExtractedFile, ...],
+) -> tuple[dict[str, int], dict[str, int]]:
+    py_counts: Counter[str] = Counter()
+    rs_counts: Counter[str] = Counter()
+    for f in files:
+        if f.file_path.startswith("python/pgdorm/") and f.file_path.endswith(".py"):
+            top = f.file_path.removeprefix("python/pgdorm/").split("/")[0].removesuffix(".py")
+            if top != "__init__":
+                py_counts[top] += 1
+        elif f.file_path.startswith("crates/") and f.file_path.endswith(".rs"):
+            rs_counts[f.file_path.split("/")[1]] += 1
+    return dict(py_counts), dict(rs_counts)
+
+
+def _count_fullstack_ffi(edges: tuple[ExtractedEdge, ...]) -> tuple[dict[str, int], int]:
+    stub_imports: Counter[str] = Counter()
+    ffi_count = 0
+    for e in edges:
+        if e.kind_id == EdgeKind.FFI_BINDS:
+            ffi_count += 1
+            continue
+        if (
+            e.kind_id == EdgeKind.IMPORTS
+            and e.file_path.startswith("python/pgdorm/")
+            and e.file_path != "python/pgdorm/_pgdorm.pyi"
+            and e.target_key.startswith("py:pgdorm._pgdorm")
+        ):
+            top = e.file_path.removeprefix("python/pgdorm/").split("/")[0].removesuffix(".py")
+            stub_imports[top] += 1
+    return dict(stub_imports), ffi_count
+
+
 @cache
 def _fullstack_facts(
     root: Path,
@@ -317,38 +383,11 @@ def _fullstack_facts(
     int,
     tuple[tuple[str, str], ...],
 ]:
-    paths = sorted(
-        p.relative_to(root).as_posix()
-        for base in ("python/pgdorm", "crates")
-        if (root / base).is_dir()
-        for p in (root / base).rglob("*")
-        if p.is_file() and p.suffix in {".py", ".pyi", ".rs", ".toml"}
-    )
-    extraction = extract_repository(root, paths=paths)
-    py_counts: Counter[str] = Counter()
-    rs_counts: Counter[str] = Counter()
-    for f in extraction.files:
-        if f.file_path.startswith("python/pgdorm/") and f.file_path.endswith(".py"):
-            top = f.file_path.removeprefix("python/pgdorm/").split("/")[0].removesuffix(".py")
-            if top != "__init__":
-                py_counts[top] += 1
-        elif f.file_path.startswith("crates/") and f.file_path.endswith(".rs"):
-            rs_counts[f.file_path.split("/")[1]] += 1
-    stub_imports: Counter[str] = Counter()
-    ffi_count = 0
-    for e in extraction.edges:
-        if e.kind_id == EdgeKind.FFI_BINDS:
-            ffi_count += 1
-        elif (
-            e.kind_id == EdgeKind.IMPORTS
-            and e.file_path.startswith("python/pgdorm/")
-            and e.file_path != "python/pgdorm/_pgdorm.pyi"
-            and e.target_key.startswith("py:pgdorm._pgdorm")
-        ):
-            top = e.file_path.removeprefix("python/pgdorm/").split("/")[0].removesuffix(".py")
-            stub_imports[top] += 1
+    extraction = extract_repository(root, paths=_collect_fullstack_paths(root))
+    py_counts, rs_counts = _count_fullstack_files(extraction.files)
+    stub_imports, ffi_count = _count_fullstack_ffi(extraction.edges)
     crate_edges = tuple(_workspace_crate_edges(root / "crates"))
-    return dict(py_counts), dict(stub_imports), dict(rs_counts), ffi_count, crate_edges
+    return py_counts, stub_imports, rs_counts, ffi_count, crate_edges
 
 
 def _py_stack_cls(pkg: str) -> str:
