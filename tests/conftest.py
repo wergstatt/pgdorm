@@ -182,8 +182,8 @@ def _start_pg_container(
         if network is not None:
             network.remove()
         raise RuntimeError(f"Failed to bootstrap PG {pg_version}: {output.decode()}")
-    # Create an idle template database with extensions/roles so per-worker and per-test
-    # `CREATE DATABASE ... TEMPLATE pgdorm_template` is fast and 100% isolated across schemas.
+    # Clone the bootstrapped `pgdorm` database directly into an idle template so per-worker and
+    # per-test `CREATE DATABASE ... TEMPLATE pgdorm_template` avoids a second extension bootstrap.
     t_code, t_out = container.exec(
         [
             "psql",
@@ -194,23 +194,9 @@ def _start_pg_container(
             "-v",
             "ON_ERROR_STOP=1",
             "-c",
-            "CREATE DATABASE pgdorm_template;",
+            "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;",
         ]
     )
-    if t_code == 0:
-        t_code, t_out = container.exec(
-            [
-                "psql",
-                "-U",
-                "postgres",
-                "-d",
-                "pgdorm_template",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-c",
-                _BOOTSTRAP_SQL,
-            ]
-        )
     if t_code != 0:
         container.stop()
         if network is not None:

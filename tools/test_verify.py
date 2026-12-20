@@ -103,6 +103,8 @@ def test_dag_rejects_cycles_and_filter_pulls_deps() -> None:
         "pytest-pgbouncer",
     }
     assert "origin-main-ancestry" in by_name
+    for xdist_task in ("pytest-integration", "pytest-pgbouncer", "compat-old-examples"):
+        assert "--dist=worksteal" in by_name[xdist_task].cmd
     assert "cargo-llvm-cov" in by_name
     assert "--check-base-ratchet" in by_name["cargo-llvm-cov"].cmd
     assert "rust-cov-prepare" in by_name

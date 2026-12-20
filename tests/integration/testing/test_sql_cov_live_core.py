@@ -183,6 +183,7 @@ async def test_sql_coverage_live_sources_filter(dorm_db: TestDB) -> None:
         assert all("tests/" not in cs.file for cs in q.callsites)
 
 
+@pytest.mark.pool_mode("direct")
 def test_sql_coverage_pytest_xdist_cli_live(
     pg_info: PgContainerInfo,
     dorm_seeded: DormSeededEnv,

@@ -278,8 +278,7 @@ def _shared_pg_server(needed: bool) -> Generator[tuple[str | None, str | None]]:
     with postgres_container(image="postgres:19-alpine", command=cmd) as ctr:
         for db, sql in (
             ("pgdorm", _SHARED_PG_BOOTSTRAP),
-            ("postgres", "CREATE DATABASE pgdorm_template;"),
-            ("pgdorm_template", _SHARED_PG_BOOTSTRAP),
+            ("postgres", "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"),
         ):
             code, out = ctr.exec(
                 ["psql", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1", "-c", sql]
