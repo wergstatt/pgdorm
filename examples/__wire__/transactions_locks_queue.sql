@@ -190,7 +190,7 @@ SELECT set_config($1, $2, $3)
 -- [3]
 LOCK TABLE desk.guest IN SHARE ROW EXCLUSIVE MODE
 -- [4] → 1 row
-SELECT peanut_points
+SELECT peanut_points, xmax
 FROM desk.guest
 WHERE guest_id = $1
 -- [5]

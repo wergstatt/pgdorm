@@ -295,18 +295,6 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         reason="Online DDL hazard states (OnlineHardened, RewriteBlocked, DropOutOfService).",
     ),
     CompanionEntry(
-        example_slug="mig_versioned_migrations",
-        class_name="Guest",
-        category=CompanionCategory.MIGRATION_STATE,
-        reason="Versioned migration target state for Guest.",
-    ),
-    CompanionEntry(
-        example_slug="online_migrations",
-        class_name="Guest",
-        category=CompanionCategory.MIGRATION_STATE,
-        reason="V2 Guest state for online migration demonstration.",
-    ),
-    CompanionEntry(
         example_slug="rbac_and_rls",
         class_name="DormWing",
         category=CompanionCategory.TYPE_DEMO,

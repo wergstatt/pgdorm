@@ -23,7 +23,7 @@ SCHEMA = "ex_cookbook_bulk_reconciliation_staging"
 class ReconciliationBatch(pg.Table, schema="desk"):
     reconciliation_batch_id: pg.Col[int] = pg.pk()
     dormitory_id: pg.Col[int] = pg.fk(
-        Dormitory, on_delete=pg.enums.OnDelete.CASCADE, enforced=False
+        Dormitory, on_delete=pg.enums.OnDelete.CASCADE, options=pg.FkOptions(enforced=False)
     )
     batch_code: pg.Col[str] = pg.col(unique=True)
     row_count: pg.Col[int] = pg.col(default=0)
@@ -91,7 +91,11 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
 
     # Fuse pg_temp staging (TEMP + UNNEST + INDEX + ANALYZE), MERGE, clamp, and COMMIT into 1 RTT.
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.stage(StageGuestFeed, feed_rows, index_on=(StageGuestFeed.email,), analyze=True)
+        pipe.stage(
+            StageGuestFeed,
+            feed_rows,
+            pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
+        )
         h_deltas = pipe.add(merge_stmt)
         h_clamped = pipe.add(clamp_stmt)
 

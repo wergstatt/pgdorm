@@ -53,8 +53,7 @@ class Region(CoreTable):
     name: Col[str]
     parent_region_id: Col[int | None] = pg.self_fk(
         on_delete=pg.enums.OnDelete.SET_NULL,
-        deferrable=True,
-        initially_deferred=True,
+        defer=pg.enums.DeferMode.DEFERRED,
         default=None,
     )
 ```
@@ -205,7 +204,7 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_advanced_pg_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 300 statements in 64 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 286 statements in 63 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──
@@ -469,7 +468,7 @@ FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord);
 -- → 21 affected
 COMMIT;
 
--- … 251 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
+-- … 237 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
 ```
 
 </details>

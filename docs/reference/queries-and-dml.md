@@ -149,18 +149,18 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
     def into[M](self, model: type[M]) -> Select[M]: ...
     def join(
         self,
-        target: AnyTable | UnnestSource,
+        target: AnyTable | UnnestSource | CteTarget,
         *,
         kind: JoinKind = JoinKind.INNER,
-        via: ColBase | tuple[ColBase, ...] | None = None,
+        via: ColBase | Sequence[ColBase] | None = None,
         on: BoolPredicate | None = None,
         require_using: bool = False,
     ) -> Self: ...
     def left_join(
         self,
-        target: AnyTable | UnnestSource,
+        target: AnyTable | UnnestSource | CteTarget,
         *,
-        via: ColBase | tuple[ColBase, ...] | None = None,
+        via: ColBase | Sequence[ColBase] | None = None,
         on: BoolPredicate | None = None,
         require_using: bool = False,
     ) -> Self: ...
@@ -168,7 +168,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
         self,
         target: AnyTable,
         *,
-        via: ColBase | tuple[ColBase, ...] | None = None,
+        via: ColBase | Sequence[ColBase] | None = None,
         on: BoolPredicate | None = None,
         where: BoolPredicate | None = None,
     ) -> Self: ...
@@ -176,7 +176,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
         self,
         target: AnyTable,
         *,
-        via: ColBase | tuple[ColBase, ...] | None = None,
+        via: ColBase | Sequence[ColBase] | None = None,
         on: BoolPredicate | None = None,
         where: BoolPredicate | None = None,
     ) -> Self: ...
@@ -197,6 +197,21 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
         where: BoolPredicate | None = None,
         order_by: IncludeOrderBy = None,
         limit: int | None = None,
+    ) -> Self: ...
+    @overload
+    def join_cte(
+        self,
+        target: CteTarget,
+        *,
+        on: BoolPredicate,
+        kind: JoinKind = JoinKind.INNER,
+    ) -> Self: ...
+    @overload
+    def join_cte(
+        self,
+        target: CteTarget,
+        *,
+        kind: Literal[JoinKind.CROSS],
     ) -> Self: ...
     @overload
     def join_cte(
@@ -228,7 +243,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
         *,
         on_at: tuple[ColBase | ExprBase, ColBase],
         by: TemporalBy | None = None,
-        via: ColBase | tuple[ColBase, ...] | None = None,
+        via: ColBase | Sequence[ColBase] | None = None,
         direction: AsofDirection = AsofDirection.BACKWARD,
         tolerance: PgValue | None = None,
         where: BoolPredicate | None = None,
@@ -241,7 +256,7 @@ class Select[RetT](SelectClausesMixin, ReadQuery[RetT]):
         on_at: tuple[ColBase | ExprBase, ColBase],
         k: int = 1,
         by: TemporalBy | None = None,
-        via: ColBase | tuple[ColBase, ...] | None = None,
+        via: ColBase | Sequence[ColBase] | None = None,
         max_distance: PgValue | None = None,
         where: BoolPredicate | None = None,
         kind: LateralJoinKind = LateralJoinKind.LEFT,
@@ -704,7 +719,7 @@ def update[T: Table](target: type[T]) -> Update[T]: ...
 def update[T: Table](target: Patch[T]) -> Update[T]: ...
 ```
 
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +16 more
+Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · +17 more
 <!-- /dorm:sig -->
 
 Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
@@ -715,7 +730,7 @@ Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute i
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
-    def from_(self, *sources: AnyTable | CteTarget) -> Update[T]: ...
+    def from_(self, *sources: AnyTable | CteTarget | UnnestSource) -> Update[T]: ...
     def set(self, *assignments: Assign[T], **values: UpdateValue | UnsetType) -> Update[T]: ...
     def patch(self, patch: Patch[T]) -> Update[T]: ...
     def where(self, *predicates: BoolPredicate | None) -> Self: ...
@@ -856,7 +871,7 @@ def truncate[T: Table](table: type[T]) -> Truncate[T]: ...
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
 <!-- /dorm:sig -->
 
-Builds a `TRUNCATE <table>` statement strictly restricted to `temp=True` (`pg_temp`) tables. Refuses permanent tables at compile time with `QueryBuildError`. See [Graph Topology & Paths](../cookbook/graph-topology-and-paths.md).
+Builds a `TRUNCATE <table>` statement strictly restricted to temporary (`temp=pg.enums.OnCommit.*`, `pg_temp`) tables. Refuses permanent tables at compile time with `QueryBuildError`. See [Graph Topology & Paths](../cookbook/graph-topology-and-paths.md).
 
 ### `Delete` {#Delete}
 
@@ -864,7 +879,7 @@ Builds a `TRUNCATE <table>` statement strictly restricted to `temp=True` (`pg_te
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]):
-    def using(self, *sources: AnyTable | CteTarget) -> Delete[T]: ...
+    def using(self, *sources: AnyTable | CteTarget | UnnestSource) -> Delete[T]: ...
     def where(self, *predicates: BoolPredicate | None) -> Self: ...
     def allow_full_table(self, *, reason: str) -> Self: ...
     def unfiltered(self, *, reason: str) -> Self: ...
@@ -1249,15 +1264,47 @@ def recursive_cte(
     *,
     union_all: bool = True,
     columns: Sequence[str] = (),
-    search: tuple[SearchOrder, Sequence[CteKeyArg], str] | None = None,
-    cycle: tuple[Sequence[CteKeyArg], str, str] | None = None,
+    search: SearchClause | None = None,
+    cycle: CycleClause | None = None,
 ) -> Cte: ...
 ```
 
 Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
 <!-- /dorm:sig -->
 
-Defines a `WITH RECURSIVE` CTE with optional SQL-standard `SEARCH DEPTH/BREADTH FIRST` and `CYCLE` detection clauses. See [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md).
+Defines a `WITH RECURSIVE` CTE with optional SQL-standard `SEARCH DEPTH/BREADTH FIRST` (`SearchClause`) and `CYCLE` (`CycleClause`) detection clauses. See [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md).
+
+### `SearchClause` {#SearchClause}
+
+<!-- dorm:sig pgdorm:SearchClause -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SearchClause:
+    order: SearchOrder
+    by: CteKeyArg | Sequence[CteKeyArg]
+    set_col: str
+```
+
+Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
+<!-- /dorm:sig -->
+
+Typed `SEARCH DEPTH/BREADTH FIRST BY <cols> SET <set_col>` clause passed to `pg.recursive_cte(..., search=pg.SearchClause(...))`. See [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md).
+
+### `CycleClause` {#CycleClause}
+
+<!-- dorm:sig pgdorm:CycleClause -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CycleClause:
+    columns: CteKeyArg | Sequence[CteKeyArg]
+    set_col: str = "is_cycle"
+    using_col: str = "path"
+```
+
+Used in: [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md)
+<!-- /dorm:sig -->
+
+Typed `CYCLE <cols> SET <set_col> USING <using_col>` cycle-detection clause passed to `pg.recursive_cte(..., cycle=pg.CycleClause(...))`. See [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md).
 
 ### `Cte` {#Cte}
 
@@ -1271,8 +1318,8 @@ class Cte(_CteColMixin):
     materialized: bool | None = None
     base: Select[object] | SetOpBase
     recursive_step: tuple[bool, Select[object]] | None = None
-    search: tuple[SearchOrder, tuple[str, ...], str] | None = None
-    cycle: tuple[tuple[str, ...], str, str] | None = None
+    search: SearchClause | None = None
+    cycle: CycleClause | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -1335,7 +1382,7 @@ class KeyedFixpointPlan[T: Table]:
 ```
 <!-- /dorm:sig -->
 
-Compiled pure-SQL plan executed by [`Transaction.iterate_keyed(...)`](runtime-and-pool.md#Transaction) for `USING KEY` fixpoint recursion over a keyed `pg_temp` state table (`temp=True` + `pg.pk()`). Bundles temp-table DDL, optional reset/seed statements, and per-round DML statements whose `rows_affected` sum (`tracked_indices`) drives convergence until `0`. Declare `state_table` with `on_commit=pg.enums.OnCommit.DROP` for PgBouncer `PoolMode.TRANSACTION` compatibility. See [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md).
+Compiled pure-SQL plan executed by [`Transaction.iterate_keyed(...)`](runtime-and-pool.md#Transaction) for `USING KEY` fixpoint recursion over a keyed `pg_temp` state table (`temp=pg.enums.OnCommit.DROP` + `pg.pk()`). Bundles temp-table DDL, optional reset/seed statements, and per-round DML statements whose `rows_affected` sum (`tracked_indices`) drives convergence until `0`. Declare `state_table` with `temp=pg.enums.OnCommit.DROP` for PgBouncer `PoolMode.TRANSACTION` compatibility. See [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md).
 
 ### `KeyedSeed` {#KeyedSeed}
 

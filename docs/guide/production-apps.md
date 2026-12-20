@@ -55,7 +55,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(pg.UniqueViolationError)
     async def _conflict(_req: Request, exc: pg.UniqueViolationError) -> JSONResponse:
-        return JSONResponse({"detail": exc.constraint or "Already exists"}, status_code=409)
+        return JSONResponse({"detail": exc.constraint_name or "Already exists"}, status_code=409)
 
     @app.exception_handler(pg.OptimisticLockError)
     async def _stale(_req: Request, _exc: pg.OptimisticLockError) -> JSONResponse:
@@ -77,7 +77,9 @@ def create_app() -> FastAPI:
 
     @app.get("/tenants/{tenant_id}/guests/{guest_id}")
     async def get_tenant_guest(tenant_id: str, guest_id: int, pool: PoolDep) -> GuestSummaryOut:
-        async with pool.read_transaction(local_settings={"app.tenant_id": tenant_id}) as tx:
+        async with pool.read_transaction(
+            pg.TxOptions(local_settings={"app.tenant_id": tenant_id})
+        ) as tx:
             return await tx.one(
                 pg.select(DormGuest)
                 .columns(DormGuest.guest_id, DormGuest.email, DormGuest.full_name)
@@ -240,10 +242,10 @@ def create_pgbouncer_app() -> FastAPI:
 | `pgdorm` Exception | Suggested HTTP Status | Notes |
 | :--- | :---: | :--- |
 | `pg.NoResultError` | `404` | Raised by `pool.one(q)` when 0 rows match |
-| `pg.UniqueViolationError` | `409` | Inspect `exc.constraint` for the exact unique index/constraint |
+| `pg.UniqueViolationError` | `409` | Inspect `exc.constraint_name` for the exact unique index/constraint |
 | `pg.OptimisticLockError` | `409` | Stale `xmin` on `pool.update_versioned(...)` |
-| `pg.ForeignKeyViolationError` | `409` / `422` | Inspect `exc.constraint` |
-| `pg.CheckViolationError` | `422` | Inspect `exc.constraint` |
+| `pg.ForeignKeyViolationError` | `409` / `422` | Inspect `exc.constraint_name` |
+| `pg.CheckViolationError` | `422` | Inspect `exc.constraint_name` |
 | `pg.RetryablePgError` | `503` (or retry) | SQLSTATE `40001` / `40P01` — safe to retry the transaction |
 
 > [!TIP]

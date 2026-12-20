@@ -39,7 +39,7 @@ class ExternalOrder(pg.Table, schema=SCHEMA):
     )
     origin_code: pg.Col[str] = pg.col(immutable=True)
     delta_cents: pg.Col[int]
-    notes: pg.Col[str] = pg.col(default="")
+    notes: pg.Col[str] = pg.col(default=pg.ServerDefault(sql="'initial'"))
 ```
 <!-- /dorm:code -->
 

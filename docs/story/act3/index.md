@@ -18,14 +18,14 @@
 | 10 | [Harbour Wi-Fi](../10_pipelining_prepared_stream.md) | BEGIN, two inserts and COMMIT in a single round trip, even over terrible Wi-Fi. | `pipeline()` `currval()` `pg.prepare()` |
 | 11 | [The Morning Revenue Digest](../11_analytics_revenue_report.md) | Subtotals, grand totals and top-N per group without pulling a single row into Python. | `FILTER (WHERE …)` `ROLLUP` `grouping()` |
 | 12 | [Mapping the Empire](../12_hierarchy_regions_cte.md) | Walk a whole tree in one typed recursive query, with cycle protection built in. | `Table.alias()` `recursive_cte()` `SEARCH DEPTH FIRST` |
-| 13 | [The Nightly Feed](../13_staging_and_merge_import.md) | Stage a whole partner feed and MERGE it with full OLD/NEW reporting in one round trip. | `temp=True tables` `pipe.stage()` `pg.merge()` |
-| 14 | [Lisbon Can't See Porto](../14_multitenancy_rls.md) | Tenant isolation enforced by PostgreSQL itself, and still one round trip behind PgBouncer. | `enable_rls()` `create_policy()` `local_settings=` |
+| 13 | [The Nightly Feed](../13_staging_and_merge_import.md) | Stage a whole partner feed and MERGE it with full OLD/NEW reporting in one round trip. | `temp=OnCommit.DROP tables` `pipe.stage()` `pg.merge()` |
+| 14 | [Lisbon Can't See Porto](../14_multitenancy_rls.md) | Tenant isolation enforced by PostgreSQL itself, and still one round trip behind PgBouncer. | `enable_rls()` `create_policy()` `TxOptions(local_settings=...)` |
 | 15 | [A Million Door Scans](../15_partitioning_door_events.md) | Monthly partitions with a safety-net default, and EXPLAIN proof that old months are skipped. | `PartitionBy.range()` `create_partition()` `default partition` |
 <!-- /dorm:chapters -->
 
 ## The Act III schema additions
 
-Act III introduces the monthly range-partitioned `DoorEvent` telemetry table (alongside `SecurityShift`, `SecurityAlert`, `KeycardIssue`, `GuestReview`, and ephemeral `temp=True` staging tables) from [`examples/schema/__init__.py`](../../../examples/schema/__init__.py):
+Act III introduces the monthly range-partitioned `DoorEvent` telemetry table (alongside `SecurityShift`, `SecurityAlert`, `KeycardIssue`, `GuestReview`, and ephemeral `temp=pg.enums.OnCommit.DROP` staging tables) from [`examples/schema/__init__.py`](../../../examples/schema/__init__.py):
 
 <!-- dorm:schema DoorEvent -->
 ```python title="examples/schema/ · DoorEvent"

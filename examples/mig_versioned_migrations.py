@@ -1,20 +1,14 @@
-# Versioned migrations: Migration, Python files, explicit renames, chain checks & checksum guards.
+# Versioned migrations: offline replay, historical_table backfills, CreatePolicy & checksum guards.
 
 import asyncio
 import tempfile
-from datetime import date, datetime
 from pathlib import Path
-from uuid import UUID
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-from _variants import replace_tables
 from schema import (
     DATABASE_URL,
-    Country,
-    Email,
     Guest,
-    LoyaltyTier,
     LoyaltyTierType,
     Species,
     SpeciesType,
@@ -25,52 +19,11 @@ SCHEMA = "ex_mig_versioned_migrations"
 BASE_TABLES: tuple[pg.AnyTable, ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 
-class RenamedPhone:
-    class Guest(
-        pg.Table, schema="desk", comment="Registered elephant guests across all dormitories."
-    ):
-        guest_id: pg.Col[int] = pg.pk()
-        public_id: pg.Col[UUID] = pg.public_id()
-        email: pg.Col[Email] = pg.col(
-            unique=True, comment="Primary contact email for booking confirmations."
-        )
-        first_name: pg.Col[str]
-        last_name: pg.Col[str]
-        full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species_type_id: pg.Col[Species] = pg.col(default=Species.SAVANNA)
-        contact_phone: pg.Col[str | None] = pg.col(default=None)
-        country: pg.Col[Country | None] = pg.col(default=None)
-        birth_date: pg.Col[date | None] = pg.col(default=None)
-        loyalty_tier_type_id: pg.Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
-        peanut_points: pg.Col[int] = pg.col(default=0)
-        reinforced_floor: pg.Col[bool] = pg.col(default=False)
-        extra_peanuts: pg.Col[bool] = pg.col(default=False)
-        mud_bath_access: pg.Col[bool] = pg.col(default=False)
-        pillow: pg.Col[str | None] = pg.col(default=None)
-        marketing_opt_in: pg.Col[bool] = pg.col(default=False)
-        created_at: pg.Col[datetime] = pg.created_at()
-
-        @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.Index(cls.last_name, cls.guest_id),
-                pg.Index(
-                    pg.Index.col(pg.func("lower", cls.last_name), opclass="gin_trgm_ops"),
-                    using=pg.enums.IndexMethod.GIN,
-                ),
-            )
-
-
-RENAMED_TABLES = replace_tables(BASE_TABLES, RenamedPhone.Guest)
-
-
 async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
-    # 1. Dry-run the initial schema and render a reviewable Python Migration constant for Git.
-    plan1 = await pgm.plan_migration(pool, BASE_TABLES, title="init_guests")
+    # 1. Plan the initial migration offline from a single models.py Registry (zero DB needed)
+    #    and render a reviewable Python Migration constant for Git.
+    app = pgm.MigrationApp(pg.Registry(*BASE_TABLES))
+    plan1 = app.plan_offline(from_empty=True, title="init_guests")
     rendered = pgm.render_python_migration(plan1, var_name="M_INIT_GUESTS")
     first_line = next(ln for ln in rendered.splitlines() if ln.startswith("M_INIT_GUESTS"))
     print(f"rendered: {first_line}")
@@ -83,7 +36,7 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
     print(f"applied init: {[(r.slug, r.migration_mode_type_id.name) for r in applied]}")
     # => applied init: [('<UTC_VER>_init_guests', 'VERSIONED')]
 
-    # Seed a live Guest row before renaming `phone` -> `contact_phone`.
+    # Seed a live Guest row before renaming `phone` -> `contact_phone` and backfilling badges.
     await pool.execute(
         pg.insert(Guest).values(
             Guest(
@@ -98,44 +51,101 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
     return [m_init]
 
 
-async def detect_and_apply_explicit_rename(
+async def offline_replay_rename_and_backfill(
     pool: pg.Pool, migrations: list[pgm.Migration]
 ) -> list[pgm.Migration]:
-    # Pure diff sees DropColumn + AddColumn; detect_potential_renames spots the rename!
-    live = await pgm.introspect_schema(pool, "desk")
-    desired = pgm.snapshot_from_tables(RenamedPhone.Guest, schema="desk")
-    candidates = pgm.detect_potential_renames(live, desired)
-    assert len(candidates) > 0
-    print(f"rename hints: {candidates}")
-    # => rename hints: (('guest', 'phone', 'contact_phone'),)
-
-    # Author an explicit RenameColumn migration so zero rows are lost!
+    # 2. Author an explicit RenameColumn + additive badge_code + RLS policy migration.
+    m_init = migrations[0]
     m_rename = pgm.Migration(
         version=pgm.new_migration_version(),
-        title="rename_phone_to_contact_phone",
-        ops=(pgm.RenameColumn(table="guest", old_name="phone", new_name="contact_phone"),),
+        title="rename_phone_and_add_badge",
+        ops=(
+            pgm.RenameColumn(table="guest", old_name="phone", new_name="contact_phone"),
+            pgm.AddColumn(
+                table="guest",
+                column=pgm.ColumnSnapshot(name="badge_code", pg_type="TEXT", nullable=True),
+            ),
+            pgm.EnableRls(table="desk.guest", force=True),
+            pgm.CreatePolicy(
+                table="desk.guest",
+                name="p_guest_tenant",
+                using=pg.lit(True),
+            ),
+        ),
     )
-    app = pgm.MigrationApp(
-        pg.Registry(*RENAMED_TABLES),
-        migrations=(*migrations, m_rename),
+
+    # Replay committed migrations offline (the engine behind `pgdorm migration render --offline`)
+    # so rename detection and historical backfill tables need zero duplicated model wrappers.
+    before_snap = pgm.replay_migrations_to_snapshot(
+        (m_init,), schema="desk", schemas=("core", "desk")
     )
+    after_snap = pgm.replay_migrations_to_snapshot(
+        (m_init, m_rename), schema="desk", schemas=("core", "desk")
+    )
+    candidates = pgm.detect_potential_renames(before_snap, after_snap)
+    assert len(candidates) > 0
+    print(f"offline replay rename hints: {candidates}")
+    # => offline replay rename hints: (('desk.guest', 'phone', 'contact_phone'),)
+
+    # Build a frozen historical Table from the replayed snapshot for RunPython backfills —
+    # immune to any future column renames or drops in live models.py.
+    hist = pgm.SnapshotTables.from_migrations(
+        (m_init, m_rename), schema="desk", schemas=("core", "desk")
+    )
+    guest_at_m2 = pgm.historical_table(after_snap, "guest", schema="desk")
+    assert guest_at_m2.__pg_table__ == hist.table("guest", schema="desk").__pg_table__
+
+    async def backfill_badge_codes(tx: pg.Transaction) -> None:
+        first_col = hist.col("guest", "first_name", schema="desk")
+        phone_col = hist.col("guest", "contact_phone", schema="desk")
+        badge_expr = (
+            pg.func("upper", first_col, returns=str)
+            .concat("-")
+            .concat(
+                pg.func(
+                    "right",
+                    pg.coalesce(phone_col, "000"),
+                    pg.lit(3, pg_type=pg.Int4),
+                    returns=str,
+                )
+            )
+        )
+        await tx.execute(
+            pg.update(guest_at_m2)
+            .set(badge_code=badge_expr)
+            .where(hist.col("guest", "badge_code", schema="desk").is_null())
+        )
+
+    m_backfill = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="backfill_guest_badges",
+        ops=(pgm.RunPython(name="backfill_badge_codes", fn=backfill_badge_codes),),
+    )
+
+    chain = [m_init, m_rename, m_backfill]
     applied = await pgm.upgrade_schema(
         pool,
-        app.migrations,
-        tables=app.tables,
+        chain,
         schema="desk",
-        policy=pgm.MigrationPolicy(schemas=app.schemas, allow_breaking=True),
+        policy=pgm.MigrationPolicy(schemas=("core", "desk"), allow_breaking=True),
     )
-    guest = await pool.one(
-        pg.select(RenamedPhone.Guest).where(RenamedPhone.Guest.email == "pip@borneo.org")
+    contact_phone, badge_code = await pool.one(
+        pg.select(guest_at_m2)
+        .columns(
+            hist.col("guest", "contact_phone", schema="desk"),
+            hist.col("guest", "badge_code", schema="desk"),
+        )
+        .where(hist.col("guest", "email", schema="desk") == "pip@borneo.org")
     )
-    print(f"upgraded={[r.slug for r in applied]} preserved={guest.contact_phone!r}")
-    # => upgraded=['<UTC_VER>_rename_phone_to_contact_phone'] preserved='+60-89-555-010'
-    return list(app.migrations)
+    print(f"upgraded={[r.slug for r in applied]}")
+    # => upgraded=['<UTC_VER>_rename_phone_and_add_badge', '<UTC_VER>_backfill_guest_badges']
+    print(f"preserved={contact_phone!r} badge={badge_code!r}")
+    # => preserved='+60-89-555-010' badge='PIP-010'
+    return chain
 
 
 async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Migration]) -> None:
-    m_init, m_rename = migrations
+    m_init, m_rename, m_backfill = migrations
 
     # Editing an already-applied migration trips ChecksumMismatchError.
     tampered = pgm.Migration(
@@ -146,7 +156,7 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
     try:
         await pgm.upgrade_schema(
             pool,
-            (m_init, tampered),
+            (m_init, tampered, m_backfill),
             schema="desk",
             policy=pgm.MigrationPolicy(schemas=("core", "desk"), allow_breaking=True),
         )
@@ -172,49 +182,46 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 
 
 def python_migration_files_and_chain_verification(migrations: list[pgm.Migration]) -> None:
-    # Render versioned Python migration files, discover them from disk, and verify chain order.
-    m_init, m_rename = migrations
+    # Render pure-DDL Python migration files (including CreatePolicy), discover from disk,
+    # and verify linear chain order.
+    m_init, m_rename = migrations[0], migrations[1]
     p_init = pgm.compile_plan(m_init.ops, schema="desk", version=m_init.version, title=m_init.title)
     p_rename = pgm.compile_plan(
         m_rename.ops, schema="desk", version=m_rename.version, title=m_rename.title
     )
+    rendered_rename = pgm.render_python_migration(p_rename, var_name="MIGRATION")
+    assert "pgm.CreatePolicy(" in rendered_rename
     with tempfile.TemporaryDirectory() as tmp_dir:
         migs_dir = Path(tmp_dir)
         (migs_dir / f"{p_init.slug}.py").write_text(
             pgm.render_python_migration(p_init, var_name="MIGRATION"), encoding="utf-8"
         )
-        (migs_dir / f"{p_rename.slug}.py").write_text(
-            pgm.render_python_migration(p_rename, var_name="MIGRATION"), encoding="utf-8"
-        )
+        (migs_dir / f"{p_rename.slug}.py").write_text(rendered_rename, encoding="utf-8")
         discovered = pgm.discover_migrations(migs_dir)
         pgm.verify_migration_chain(discovered)
 
-    # Typed RLS and comment ops compile directly from Python Table + Expr[bool] with zero raw SQL.
-    rls_plan = pgm.compile_plan(
-        (
-            pgm.EnableRls(table=RenamedPhone.Guest, force=True),
-            pgm.CreatePolicy(table=RenamedPhone.Guest, name="p_tenant", using=pg.lit(True)),
-        ),
-        schema="desk",
-    )
+    # Self-contained comment ops compile cleanly from literal table/column identifiers.
     comment_plan = pgm.compile_plan(
         (
             pgm.SetComment(
-                table=RenamedPhone.Guest,
-                column=RenamedPhone.Guest.contact_phone,
+                table="desk.guest",
+                column="contact_phone",
                 comment="Primary guest contact phone",
             ),
         ),
         schema="desk",
     )
     assert any(s.sql and "COMMENT ON COLUMN" in s.sql for s in comment_plan.steps)
-    print(f"python files={len(discovered)} rls_steps={[s.op_kind for s in rls_plan.steps]}")
+    policy_steps = [
+        s.op_kind for s in p_rename.steps if "rls" in s.op_kind or "policy" in s.op_kind
+    ]
+    print(f"python files={len(discovered)} rls_steps={policy_steps}")
     # => python files=2 rls_steps=['enable_rls', 'enable_rls', 'create_policy']
 
 
 async def run(pool: pg.Pool) -> None:
     migs = await render_and_apply_versioned(pool)
-    migs = await detect_and_apply_explicit_rename(pool, migs)
+    migs = await offline_replay_rename_and_backfill(pool, migs)
     await checksum_and_divergence_guards(pool, migs)
     python_migration_files_and_chain_verification(migs)
 

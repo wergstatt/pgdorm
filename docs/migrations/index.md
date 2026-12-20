@@ -22,8 +22,8 @@
 
 `pgdorm.migrate` lets you pick the workflow that matches your project stage without switching tools:
 
-- **Mode A — Zero-file declarative sync (`pgm.sync_schema()` / `pgdorm sync`):** Diff your Python `pg.Table` models directly against live `pg_catalog`, review hazards, execute lock-safe online DDL, and record the resulting snapshot in `_pgdorm`.
-- **Mode B — Code-defined versioned releases (`pgm.Migration` + `pgm.MigrationApp` / `pgdorm migration upgrade`):** Commit explicit, code-reviewed, MD5-UUID-checksummed Python `Migration` values (generated with `pgm.render_python_migration()` / `pgdorm migration render --title ...`, indexed automatically by UTC millisecond) for deterministic staging → production rollouts, explicit renames, and `RunPython` zero-raw-SQL data backfills.
+- **Mode A — Zero-file declarative sync (`pgm.sync_schema()` / `pgdorm sync`):** Diff your single `models.py` `pg.Table` models directly against live `pg_catalog`, review hazards, execute lock-safe online DDL, and record the resulting snapshot in `_pgdorm`.
+- **Mode B — Code-defined versioned releases (`pgm.Migration` + `pgm.MigrationApp` / `pgdorm migration upgrade`):** Keep **one** `models.py` and commit explicit, code-reviewed, MD5-UUID-checksummed Python `Migration` modules — generated from live diffs or offline migration replay (`pgdorm migration render --offline` / `pgm.replay_migrations_to_snapshot()`), indexed automatically by UTC millisecond, with declarative `CreatePolicy`, `CreatePartitions`, `CreateAppendOnlyTrigger`, and frozen `SnapshotTables` / `historical_table()` handles for `RunPython` zero-raw-SQL data backfills.
 
 <!-- dorm:chapters migrations -->
 | Ch. | Renovation | What you'll get | Superpowers |

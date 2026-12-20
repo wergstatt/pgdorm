@@ -152,7 +152,7 @@ async def test_interrupted_concurrent_index_invalid_recovery(pg_db: TestDB) -> N
         )
     )
 
-    with SqlCoverageRecorder(sources=("pgdorm.migrate",)) as cov:
+    with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
         # Step 1: CREATE UNIQUE INDEX CONCURRENTLY fails on duplicates -> leaves an INVALID index.
         with pytest.raises(pg.UniqueViolationError):
             await app.upgrade(pg_db)
@@ -218,7 +218,9 @@ async def test_interrupted_concurrent_index_invalid_recovery(pg_db: TestDB) -> N
             )
         assert ("region", broken_parent_idx) in (await app.check_drift(pg_db)).invalid_indexes
 
-        sync_rec = await app.sync(pg_db, title="recover_invalid_via_sync", allow_drift=True)
+        sync_rec = await app.sync(
+            pg_db, title="recover_invalid_via_sync", policy=pgm.MigrationPolicy(allow_drift=True)
+        )
         assert sync_rec is not None
         assert sync_rec.migration_status_type_id is pgm.MigrationStatus.APPLIED
         final_drift = await app.check_drift(pg_db)

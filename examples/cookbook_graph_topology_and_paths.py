@@ -98,13 +98,13 @@ WATERWORKS_TABLES: tuple[pg.AnyTable, ...] = (
 
 
 # Userland pg_temp tables (ON COMMIT DROP for full PoolMode.TRANSACTION / PgBouncer safety).
-class SpEdge(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class SpEdge(pg.Table, temp=pg.enums.OnCommit.DROP):
     src_id: pg.Col[int] = pg.col(index=True)
     dst_id: pg.Col[int] = pg.col()
     weight: pg.Col[int] = pg.col()
 
 
-class SpState(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class SpState(pg.Table, temp=pg.enums.OnCommit.DROP):
     node_id: pg.Col[int] = pg.pk()
     source_node_id: pg.Col[int] = pg.col(index=True)
     prev_node_id: pg.Col[int | None] = pg.col()
@@ -112,34 +112,34 @@ class SpState(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     hops: pg.Col[int] = pg.col()
 
 
-class SvBarrier(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class SvBarrier(pg.Table, temp=pg.enums.OnCommit.DROP):
     node_id: pg.Col[int] = pg.pk()
 
 
-class SvRawEdge(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class SvRawEdge(pg.Table, temp=pg.enums.OnCommit.DROP):
     edge_seq: pg.Col[int] = pg.pk()
     src_id: pg.Col[int] = pg.col()
     dst_id: pg.Col[int] = pg.col()
     served_rooms: pg.Col[int] = pg.col()
 
 
-class SvPairEdge(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class SvPairEdge(pg.Table, temp=pg.enums.OnCommit.DROP):
     edge_seq: pg.Col[int] = pg.pk()
     src_id: pg.Col[int] = pg.col()
     dst_id: pg.Col[int] = pg.col()
 
 
-class SvParent(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class SvParent(pg.Table, temp=pg.enums.OnCommit.DROP):
     node_id: pg.Col[int] = pg.pk()
     parent_id: pg.Col[int] = pg.col()
 
 
-class SvHook(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class SvHook(pg.Table, temp=pg.enums.OnCommit.DROP):
     target_id: pg.Col[int] = pg.pk()
     new_parent_id: pg.Col[int] = pg.col()
 
 
-class SvSnap(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class SvSnap(pg.Table, temp=pg.enums.OnCommit.DROP):
     node_id: pg.Col[int] = pg.pk()
     parent_id: pg.Col[int] = pg.col()
 
@@ -437,7 +437,7 @@ async def compute_voronoi_shortest_paths(pool: pg.Pool) -> None:
     # Multi-source weighted Voronoi shortest paths from active pumps via tx.iterate_keyed().
     async with pool.transaction() as tx:
         async with tx.pipeline() as pipe:
-            pipe.stage(SpEdge, [], analyze=False)
+            pipe.stage(SpEdge, [], pg.StageOptions(analyze=False))
             pipe.add(
                 pg.insert(SpEdge).from_select(
                     pg.select(WaterPipe)
@@ -589,7 +589,7 @@ async def _solve_barrier_cut_sv(
     )
     async with tx.pipeline() as pipe:
         for tbl in (SvBarrier, SvRawEdge, SvPairEdge, SvHook, SvSnap):
-            pipe.stage(tbl, [], analyze=False)
+            pipe.stage(tbl, [], pg.StageOptions(analyze=False))
         pipe.add(pg.insert(SvBarrier).from_select(barrier_select.distinct()))
 
         src_col = WaterPipe.from_pipe_junction_id.alias("src_id")

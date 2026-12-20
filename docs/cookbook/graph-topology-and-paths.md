@@ -8,7 +8,7 @@ With `tx.iterate_keyed()`, `pgdorm` gives you one general, PgBouncer-safe pure-S
 
 ## Architecture at a glance
 
-- **Zero graph primitives in core**: Every table (`SpEdge`, `SpState`, `SvBarrier`, `SvParent`, `SvHook`, `SvSnap`) is an ordinary `pg.Table(..., temp=True, on_commit=pg.enums.OnCommit.DROP)` declared right next to your domain code.
+- **Zero graph primitives in core**: Every table (`SpEdge`, `SpState`, `SvBarrier`, `SvParent`, `SvHook`, `SvSnap`) is an ordinary `pg.Table(..., temp=pg.enums.OnCommit.DROP)` declared right next to your domain code.
 - **Multi-source Voronoi shortest paths**: Stage directed weighted edges once in 1 pipelined RTT, seed active pumps into `SpState`, and let `tx.iterate_keyed()` relax `DISTINCT ON (dst_id)` + `ON CONFLICT (node_id) DO UPDATE ... WHERE excluded.min_cost < SpState.min_cost` until `rows_affected == 0`.
 - **Shiloach-Vishkin barrier-cut connected components**: Strip edges touching barrier nodes (such as `Manifold`s or `PressureReducer` inlets) from the union-find edge set, run Hook + Pointer-Jumping rounds inside `tx.iterate_keyed()` (`O(log V)` rounds), and classify radial branches, rings, internal cycles, meshes, and dry islands in 1 SQL query.
 - **What-if valve shutoff simulation**: Filter out one `PipeValve` in the edge query and re-run the same userland solver inside a fresh transaction to verify how supply zones partition before closing a valve in production.
@@ -25,7 +25,7 @@ async def compute_voronoi_shortest_paths(pool: pg.Pool) -> None:
     # Multi-source weighted Voronoi shortest paths from active pumps via tx.iterate_keyed().
     async with pool.transaction() as tx:
         async with tx.pipeline() as pipe:
-            pipe.stage(SpEdge, [], analyze=False)
+            pipe.stage(SpEdge, [], pg.StageOptions(analyze=False))
             pipe.add(
                 pg.insert(SpEdge).from_select(
                     pg.select(WaterPipe)

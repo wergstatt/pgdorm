@@ -131,7 +131,7 @@ Host applications frequently run behind PgBouncer or Supavisor in transaction-po
 | :--- | :--- | :--- | :--- |
 | Standard queries & `tx.pipeline()` | Supported | Supported | Safe everywhere |
 | `local_settings=` (`set_config(..., true)`) | Supported | Supported | Always use transaction-scoped settings |
-| `pg_temp` staging (`on_commit=pg.enums.OnCommit.DROP`) | Supported | Supported | Always use `OnCommit.DROP` (never `OnCommit.DELETE_ROWS`) |
+| `pg_temp` staging (`temp=pg.enums.OnCommit.DROP`) | Supported | Supported | Always use `OnCommit.DROP` (never `OnCommit.DELETE_ROWS`) |
 | Prepared statements | Enabled by default | Optional (`prepared_statements=False`) | Works transparently with unnamed statements |
 | Session-level `LISTEN / NOTIFY` | Supported | **Not supported** | Require a dedicated direct connection for listeners |
 | Session advisory locks (`pg_advisory_lock`) | Supported | **Not safe** | Use transaction-scoped `pg_advisory_xact_lock` instead |

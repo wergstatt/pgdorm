@@ -91,7 +91,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
     try:
         await pool.execute(pg.insert(Room).values(room_101))
     except pg.UniqueViolationError as err:
-        print(f"duplicate room blocked: {err.constraint}")
+        print(f"duplicate room blocked: {err.constraint_name}")
         # => cleared phone: phone=None, country=MY
 
     try:
@@ -107,7 +107,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
             )
         )
     except pg.CheckViolationError as err:
-        print(f"overcrowded room blocked: {err.constraint}")
+        print(f"overcrowded room blocked: {err.constraint_name}")
         # => peanut points: 0 -> 1250 (2x=2500, 1 RTT)
 
     try:
@@ -123,7 +123,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
             )
         )
     except pg.ForeignKeyViolationError as err:
-        print(f"orphan room blocked: {err.constraint}")
+        print(f"orphan room blocked: {err.constraint_name}")
         # => duplicate room blocked: uq__room__dormitory_id__number__shlxfd
 
     # Bare DELETE / UPDATE without WHERE is refused at compile time unless explicitly justified.

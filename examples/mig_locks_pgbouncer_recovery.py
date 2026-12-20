@@ -148,7 +148,7 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
 
 
 async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
-    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
+    (schema_name,) = await pool.one(pg.select_expr(pg.current_schema()))
     assert isinstance(schema_name, str)
 
     # Another runner behind PgBouncer holds an active RUNNING lease in _pgdorm.migration_record.

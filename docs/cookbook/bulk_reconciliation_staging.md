@@ -6,7 +6,7 @@
 
 ## Architecture at a glance
 
-- **`temp=True` + `pipe.stage(..., index_on=..., analyze=True)`** streams the batch into an ephemeral `pg_temp` table via `UNNEST(...) WITH ORDINALITY`, indexes the join key, runs `ANALYZE`, and fuses the `MERGE` and `COMMIT` into **1 RTT**.
+- **`temp=pg.enums.OnCommit.DROP` + `pipe.stage(..., pg.StageOptions(index_on=..., analyze=True))`** streams the batch into an ephemeral `pg_temp` table via `UNNEST(...) WITH ORDINALITY`, indexes the join key, runs `ANALYZE`, and fuses the `MERGE` and `COMMIT` into **1 RTT**.
 - **`pg.least` & `pg.greatest`** clamp point balances inside SQL before hydration into **`ReconciliationDelta` (`BaseModel`)** via `.into(ReconciliationDelta)`.
 - **`pg.Assign` & `pg.excluded`** express type-checked `ON CONFLICT DO UPDATE` high-water-mark updates on `ReconciliationBatch`.
 - **`Check(..., enforced=False)` & `AlterConstraintEnforced`** defer constraint enforcement during ingestion and promote the foreign key to `ENFORCED` once verified.
@@ -16,7 +16,7 @@
 ## 1. Stage, merge, and hydrate Pydantic deltas in 1 RTT
 
 <!-- dorm:code cookbook_bulk_reconciliation_staging#reconcile_guest_feed -->
-```python title="examples/cookbook_bulk_reconciliation_staging.py · reconcile_guest_feed" hl_lines="60 63 64 66"
+```python title="examples/cookbook_bulk_reconciliation_staging.py · reconcile_guest_feed" hl_lines="64 67 68 70"
 async def reconcile_guest_feed(pool: pg.Pool) -> int:
     # Build the inbound OTA batch and stage it for 1-RTT MERGE + point clamping.
     feed_rows = [
@@ -68,7 +68,11 @@ async def reconcile_guest_feed(pool: pg.Pool) -> int:
 
     # Fuse pg_temp staging (TEMP + UNNEST + INDEX + ANALYZE), MERGE, clamp, and COMMIT into 1 RTT.
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.stage(StageGuestFeed, feed_rows, index_on=(StageGuestFeed.email,), analyze=True)
+        pipe.stage(
+            StageGuestFeed,
+            feed_rows,
+            pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
+        )
         h_deltas = pipe.add(merge_stmt)
         h_clamped = pipe.add(clamp_stmt)
 
@@ -152,7 +156,7 @@ async def record_batch_and_enforce_fk(pool: pg.Pool, dorm: Dormitory, processed_
 
 **Key takeaways**
 
-- Staging rows into `pg_temp` with `index_on=(StageGuestFeed.email,)` and `analyze=True` lets PostgreSQL choose a clean join plan for `MERGE` while keeping the entire transaction in 1 RTT.
+- Staging rows into `pg_temp` with `pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True)` lets PostgreSQL choose a clean join plan for `MERGE` while keeping the entire transaction in 1 RTT.
 - Promoting a `NOT ENFORCED` foreign key with `AlterConstraintEnforced(..., enforced=True)` validates existing rows and enforces referential integrity for all future writes.
 
 ---

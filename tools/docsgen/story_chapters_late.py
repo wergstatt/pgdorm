@@ -102,7 +102,7 @@ STORY_LATE_PAGES: tuple[Page, ...] = (
             example="staging_and_merge_import",
             difficulty=4,
             features=(
-                "temp=True tables",
+                "temp=OnCommit.DROP tables",
                 "pipe.stage()",
                 "pg.merge()",
                 "merge_action()",
@@ -126,7 +126,12 @@ STORY_LATE_PAGES: tuple[Page, ...] = (
             clock="Month 6 · 09:00",
             example="multitenancy_rls",
             difficulty=4,
-            features=("enable_rls()", "create_policy()", "local_settings=", "PgBouncer-safe"),
+            features=(
+                "enable_rls()",
+                "create_policy()",
+                "TxOptions(local_settings=...)",
+                "PgBouncer-safe",
+            ),
             pitch=(
                 "Tenant isolation enforced by PostgreSQL itself, "
                 "and still one round trip behind PgBouncer."

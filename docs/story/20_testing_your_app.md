@@ -23,7 +23,7 @@ Mocking your database hides every bug that matters: missing indexes, N+1 round t
 
 1. **Static SQL shape & tags:** assert `= ANY($1)` and trailing `/* op:... */` comments via `pool.compile(...)` with zero DB cost,
 2. **Hard RTT budgets:** assert `tr.rtts == 1` across a 3-query pipeline with `pool.trace()`,
-3. **Planner index proofs:** assert `plan.assert_no_seq_scan()` and `plan.assert_uses_index("idx_guest_directory")` via `pool.explain(..., disable_seqscan=True)`,
+3. **Planner index proofs:** assert `plan.assert_no_seq_scan()` and `plan.assert_uses_index("idx_guest_directory")` via `pool.explain(..., pg.ExplainOptions(disable_seqscan=True))`,
 4. **Always-fresh ERDs:** generate deterministic pure-Rust SVG diagrams straight from your Python tables with `pg.to_svg_erd(...)`,
 5. **Structural SQL AST branch coverage:** prove every SQL `WHERE`, `CASE`, `JOIN`, `ON CONFLICT`, and `MERGE` branch actually executed in PostgreSQL via `pytest --pgdorm-sql-cov` and `sql_coverage()` (see the [SQL Branch Coverage Guide](../guide/sql-branch-coverage.md)).
 
@@ -120,7 +120,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     dir_idx = next(
         i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
     )
-    plan = await pool.explain(dir_q, disable_seqscan=True)
+    plan = await pool.explain(dir_q, pg.ExplainOptions(disable_seqscan=True))
     plan.assert_no_seq_scan()
     plan.assert_uses_index(dir_idx)
     print(f"planner index verified: {dir_idx in plan.summary()}")
@@ -138,7 +138,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 
 - `pool.compile(lookup_q)` compiles the query locally in Rust — proving constant-shape `= ANY($1)` (one prepared statement regardless of list length) and the exact trailing `/* op:desk.lookup_herd */` tag.
 - `async with pool.trace() as tr:` measures the live wire traffic and proves all 3 pipelined statements finished in **1 RTT** (`assert tr.rtts == 1`). If a future refactor accidentally breaks the pipeline into 3 sequential `await`s, CI fails loudly on that exact line.
-- `pool.explain(dir_q, disable_seqscan=True)` proves PostgreSQL *can* satisfy the directory query via `idx_guest_directory` (with zero sequential scans even on a 3-row test table; as [Chapter 9](09_keyset_pagination_plans.md) notes, production plan choice still depends on live table statistics).
+- `pool.explain(dir_q, pg.ExplainOptions(disable_seqscan=True))` proves PostgreSQL *can* satisfy the directory query via `idx_guest_directory` (with zero sequential scans even on a 3-row test table; as [Chapter 9](09_keyset_pagination_plans.md) notes, production plan choice still depends on live table statistics).
 - `pg.to_svg_erd(*ACT1_TABLES)` generates a deterministic SVG entity-relationship diagram directly from your models in Rust — zero Graphviz installation needed, and zero stale hand-drawn diagrams.
 
 > [!TIP]
@@ -151,9 +151,10 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 Beyond live traces and `EXPLAIN` proofs, `pgdorm.testing` ships first-class helpers for offline SQL assertions, deterministic snapshot normalization, single-source PostgreSQL containers, session-scoped `TemplateDatabase` cloning, per-test `isolated_db(...)`, and 1-RTT `reset_tables(...)`:
 
 <!-- dorm:code testing_your_app#verify_testing_toolkit -->
-```python title="examples/testing_your_app.py · verify_testing_toolkit" hl_lines="19 39 57 62"
+```python title="examples/testing_your_app.py · verify_testing_toolkit" hl_lines="20 40 58 63"
 async def verify_testing_toolkit(pool: pg.Pool) -> None:
     # 5. Offline SQL compilation & assertions with pgdorm.testing (zero DB needed).
+    assert pg.engine_version() and pg.min_postgres_version() >= 18
     probe_q = (
         pg.select(Dormitory)
         .columns(Dormitory.code)
@@ -316,7 +317,7 @@ SELECT ARRAY[
 ]
 FROM desk.guest;
 
--- ══ query 4 · examples/testing_your_app.py:138 (verify_testing_toolkit) ══
+-- ══ query 4 · examples/testing_your_app.py:139 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -327,7 +328,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 5 · examples/testing_your_app.py:146 (verify_testing_toolkit) ══
+-- ══ query 5 · examples/testing_your_app.py:147 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -339,7 +340,7 @@ FROM desk.guest;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 6 · examples/testing_your_app.py:147 (verify_testing_toolkit) ══
+-- ══ query 6 · examples/testing_your_app.py:148 (verify_testing_toolkit) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:

@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Act III · Chapter 14** · 🕛 Month 6 · 09:00 · ⏱ 11 min read · 🥜🥜🥜🥜◌
 
-`enable_rls()` · `create_policy()` · `local_settings=` · `PgBouncer-safe`
+`enable_rls()` · `create_policy()` · `TxOptions(local_settings=...)` · `PgBouncer-safe`
 
 ▶ Run it yourself: [`examples/multitenancy_rls.py`](../../examples/multitenancy_rls.py)
 <!-- /dorm:hero -->
@@ -23,7 +23,7 @@ Application-level `WHERE tenant_id = ...` filters fail open: forget it once and 
 
 1. enable forced RLS on `FrontDeskNote` with typed `pgdorm.migrate` DDL operations,
 2. attach a `USING` + `WITH CHECK` policy bound to `current_setting('app.dormitory_id', true)::bigint`,
-3. pass `role=pg.Role(RLS_ROLE), local_settings={"app.dormitory_id": str(lis_id)}` into `pool.transaction(...)` so `set_config(..., true)` is transaction-scoped and fused into the same 1-RTT pipeline.
+3. pass `pg.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pg.Role(RLS_ROLE)` into `pool.transaction(...)` so `set_config(..., true)` is transaction-scoped and fused into the same 1-RTT pipeline.
 
 > [!WARNING]
 > **🦒 Gerald's plan**
@@ -114,13 +114,15 @@ async def configure_rls(pool: pg.Pool) -> tuple[int, int]:
 Now Lisbon and Porto run the **exact same unfiltered `pg.select(FrontDeskNote)`** — and PostgreSQL guarantees each city only ever sees and writes its own rows:
 
 <!-- dorm:code multitenancy_rls#exercise_tenant_isolation -->
-```python title="examples/multitenancy_rls.py · exercise_tenant_isolation" hl_lines="15 34 43 57"
+```python title="examples/multitenancy_rls.py · exercise_tenant_isolation" hl_lines="17 36 45 59"
 async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> None:
     # `local_settings` fuses `BEGIN` + `set_config(..., true)` + DML + `COMMIT` in 1 RTT
     # and stays 100% safe under PgBouncer transaction pooling (settings reset at COMMIT).
     async with (
         pool.trace() as tr,
-        pool.transaction(role=pg.Role(RLS_ROLE), local_settings={DORM_ID_SETTING: lis_id}) as tx,
+        pool.transaction(
+            pg.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pg.Role(RLS_ROLE)
+        ) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         pipe.add(
@@ -132,7 +134,7 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
     # => Lisbon write fused with set_config in 1 RTT
 
     async with pool.transaction(
-        role=pg.Role(RLS_ROLE), local_settings={DORM_ID_SETTING: opo_id}
+        pg.TxOptions(local_settings={DORM_ID_SETTING: opo_id}), role=pg.Role(RLS_ROLE)
     ) as tx:
         await tx.execute(
             pg.insert(FrontDeskNote).values(
@@ -142,18 +144,18 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
 
     # Lisbon front desk sees ONLY Lisbon rows; Porto sees ONLY Porto rows.
     async with pool.transaction(
+        pg.TxOptions(local_settings={DORM_ID_SETTING: lis_id}),
         read_only=True,
         role=pg.Role(RLS_ROLE),
-        local_settings={DORM_ID_SETTING: lis_id},
     ) as tx_lis:
         lis_notes = await tx_lis.all(pg.select(FrontDeskNote))
     print("Lisbon sees:", [(n.dormitory_id, n.message) for n in lis_notes])
     # => Lisbon sees: [(1, 'Extra peanuts for Jumbo')]
 
     async with pool.transaction(
+        pg.TxOptions(local_settings={DORM_ID_SETTING: opo_id}),
         read_only=True,
         role=pg.Role(RLS_ROLE),
-        local_settings={DORM_ID_SETTING: opo_id},
     ) as tx_opo:
         opo_notes = await tx_opo.all(pg.select(FrontDeskNote))
     print("Porto sees:", [(n.dormitory_id, n.message) for n in opo_notes])
@@ -162,7 +164,7 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
     # Cross-tenant write attempt is blocked by PostgreSQL RLS WITH CHECK (SQLSTATE 42501).
     try:
         async with pool.transaction(
-            role=pg.Role(RLS_ROLE), local_settings={DORM_ID_SETTING: lis_id}
+            pg.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pg.Role(RLS_ROLE)
         ) as tx_bad:
             await tx_bad.execute(
                 pg.insert(FrontDeskNote).values(
@@ -177,7 +179,7 @@ async def exercise_tenant_isolation(pool: pg.Pool, lis_id: int, opo_id: int) -> 
 
 **What just happened**
 
-- `pool.transaction(role=pg.Role(RLS_ROLE), local_settings={"app.dormitory_id": str(lis_id)})` compiles `set_config('role', $1, true)` and `set_config('app.dormitory_id', $2, true)`. The `true` flag means **transaction-local** (`SET LOCAL`): the moment `COMMIT` or `ROLLBACK` runs, PostgreSQL resets every setting automatically — 100% safe for Rocco's transaction pooler!
+- `pool.transaction(pg.TxOptions(local_settings={DORM_ID_SETTING: lis_id}), role=pg.Role(RLS_ROLE))` compiles `set_config('role', $1, true)` and `set_config('app.dormitory_id', $2, true)`. The `true` flag means **transaction-local** (`SET LOCAL`): the moment `COMMIT` or `ROLLBACK` runs, PostgreSQL resets every setting automatically — 100% safe for Rocco's transaction pooler!
 - Fused with `tx.pipeline(commit=True)`, `BEGIN` + `set_config` + `INSERT` + `COMMIT` all cross the wire in **1 RTT** (`tr.rtts == 1`).
 - Reading `pg.select(FrontDeskNote)` with **no `.where(...)` clause at all** returns only Lisbon's note for Lisbon and only Porto's note for Porto.
 - When Lisbon attempts to insert a row tagged `dormitory_id=opo_id`, PostgreSQL's `WITH CHECK` policy rejects it with SQLSTATE `42501` (`insufficient_privilege`).

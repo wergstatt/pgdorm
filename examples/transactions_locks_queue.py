@@ -55,7 +55,7 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
         return updated[0]
 
     total_pts = await pool.retry_transaction(
-        award_bonus, isolation=pg.enums.IsolationLevel.SERIALIZABLE
+        award_bonus, options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE)
     )
     print(f"after serializable retry_transaction: {total_pts} pts")
     # => after serializable retry_transaction: 250 pts
@@ -179,11 +179,14 @@ async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Roo
 async def table_locks_with_timeout(pool: pg.Pool, guest: Guest) -> None:
     # Acquire a deterministic, timeout-guarded table lock fused with the query + COMMIT in 1 RTT.
     async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.lock(Guest, mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout="2s")
+        pipe.lock(Guest, mode=pg.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout=2.0)
         h_pts = pipe.add(
-            pg.select(Guest).columns(Guest.peanut_points).where(Guest.guest_id == guest.guest_id)
+            pg.select(Guest)
+            .columns(Guest.peanut_points, pg.xmax(Guest))
+            .where(Guest.guest_id == guest.guest_id)
         )
-    (pts,) = h_pts.one()
+    pts, row_xmax = h_pts.one()
+    assert isinstance(row_xmax, int) and row_xmax >= 0
     print(f"pipelined table lock verified peanut_points: {pts}")
     # => pipelined table lock verified peanut_points: 250
 

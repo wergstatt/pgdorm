@@ -131,7 +131,7 @@ Raised by `Pool.update_versioned(...)` (or `Transaction.update_versioned(...)`) 
 
 <!-- dorm:sig pgdorm:PostgresError -->
 ```python title="signature"
-class PostgresError(RuntimeError): ...
+class PostgresError(PgdormError, RuntimeError): ...
 ```
 
 Used in: [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
@@ -251,7 +251,7 @@ class QueryCanceledError(PostgresError): ...
 ```
 <!-- /dorm:sig -->
 
-PostgreSQL SQLSTATE `57014` (`query_canceled`). Raised when a statement is canceled by `statement_timeout`, `.timeout_ms(...)`, or `pg_cancel_backend`.
+PostgreSQL SQLSTATE `57014` (`query_canceled`). Raised when a statement is canceled by `statement_timeout`, `.timeout(...)`, or `pg_cancel_backend`.
 
 ### `ReadOnlyTransactionError` {#ReadOnlyTransactionError}
 
@@ -299,7 +299,7 @@ PostgreSQL SQLSTATE `57P01` (`admin_shutdown`), `57P02` (`crash_shutdown`), or `
 
 <!-- dorm:sig pgdorm:TooManyRequestsError -->
 ```python title="signature"
-class TooManyRequestsError(RuntimeError): ...
+class TooManyRequestsError(PgdormError, RuntimeError): ...
 ```
 <!-- /dorm:sig -->
 
@@ -309,7 +309,7 @@ Inherits directly from `RuntimeError`. Raised when the connection pool wait queu
 
 <!-- dorm:sig pgdorm:SubtransactionLimitError -->
 ```python title="signature"
-class SubtransactionLimitError(RuntimeError): ...
+class SubtransactionLimitError(PgdormError, RuntimeError): ...
 ```
 <!-- /dorm:sig -->
 

@@ -55,7 +55,9 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
     # MERGE ... RETURNING OLD/NEW + COMMIT all execute in 1 single RTT.
     async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         pipe.stage(
-            StageRateFeed, feed, by_name=True, index_on=(StageRateFeed.sku,), analyze=True
+            StageRateFeed,
+            feed,
+            pg.StageOptions(by_name=True, index_on=(StageRateFeed.sku,), analyze=True),
         )
         h_deltas = pipe.add(_MERGE_FEED_STMT)
     return [(str(a), str(sku), old, new) for a, sku, old, new in h_deltas.all()]

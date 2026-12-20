@@ -286,7 +286,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_online_ddl_and_hazards -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 244 statements in 56 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 240 statements in 56 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──
@@ -507,7 +507,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- … 203 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
+-- … 199 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
 ```
 
 </details>

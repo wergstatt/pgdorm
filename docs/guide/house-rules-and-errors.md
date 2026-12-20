@@ -72,8 +72,7 @@ class Region(CoreTable):
     name: Col[str]
     parent_region_id: Col[int | None] = pg.self_fk(
         on_delete=pg.enums.OnDelete.SET_NULL,
-        deferrable=True,
-        initially_deferred=True,
+        defer=pg.enums.DeferMode.DEFERRED,
         default=None,
     )
 ```
@@ -169,7 +168,7 @@ PostgreSQL requires every `PRIMARY KEY` / `UNIQUE` constraint on a partitioned t
 - **`IMMUTABLE` volatility on generated & index expressions**: PostgreSQL requires expressions inside `pg.Generated(...)`, expression `pg.Index(...)`, and `pg.PartitionBy(...)` to be `IMMUTABLE` (not `STABLE` or `VOLATILE`, e.g. `pg.now()` or timezone-dependent casts). `pgdorm` rejects non-`IMMUTABLE` expressions with `SchemaLintError` at model definition time.
 - **Explicit `on_delete`**: Every `pg.fk(...)`, `pg.self_fk(...)`, and `pg.ForeignKey(...)` must declare `on_delete=pg.enums.OnDelete.<ACTION>` (or `pg.SetNull(...)`). Implicit `TypeTable` auto-FKs (`room_category_type_id: Col[RoomCategoryType]`) and `pg.discriminator(...)` default to `OnDelete.RESTRICT` (raising `pg.RestrictViolationError` / SQLSTATE `23001` when deleting an in-use lookup value).
 - **Unified FK column naming**: Every FK column must be named `<ref_col>` (e.g. `guest_id`) or `<role>_<ref_col>` (e.g. `primary_guest_id`, `primary_voltage_level_type_id`).
-- **Explicit `nulls=` on nullable `UNIQUE`**: Any nullable `pg.col(unique=True)`, `pg.Unique(...)`, or unguarded `pg.Index(..., unique=True)` must specify `nulls=pg.enums.UniqueNulls.DISTINCT` or `pg.enums.UniqueNulls.NOT_DISTINCT`.
+- **Explicit `UniqueNulls` on nullable `UNIQUE`**: Any nullable `pg.col(unique=...)` or unguarded `pg.Index(..., unique=...)` must specify `unique=pg.enums.UniqueNulls.DISTINCT` or `unique=pg.enums.UniqueNulls.NOT_DISTINCT` (and `pg.Unique(..., nulls=...)` requires explicit `nulls=pg.enums.UniqueNulls.*`).
 - **PostgreSQL keyword hygiene**: Table and column names must match `^[a-z][a-z0-9_]*$` and cannot be any of PostgreSQL's `R`/`T`/`C` keywords (`order`, `user`, `group`, `window`, `table`, etc.).
 
 ### 7. Untyped JSON / JSONB columns are forbidden
@@ -335,7 +334,7 @@ PostgreSQL raises SQLSTATE `40001` (`serialization_failure`) under `SERIALIZABLE
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_raw_serializable_tx -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_raw_serializable_tx"
 # Raw transaction without retry — crashes on transient 40001 / 40P01
-async with pool.transaction(isolation=pg.enums.IsolationLevel.SERIALIZABLE) as tx:
+async with pool.transaction(pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE)) as tx:
     await transfer_balance(tx, from_id, to_id, amount)
 ```
 <!-- /dorm:test-code -->
@@ -349,7 +348,7 @@ async def _step(tx: pg.Transaction) -> None:
 
 await pool.retry_transaction(
     _step,
-    isolation=pg.enums.IsolationLevel.SERIALIZABLE,
+    options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE),
     retry=pg.RetryPolicy(max_attempts=5),
 )
 ```

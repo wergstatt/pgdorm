@@ -197,9 +197,13 @@ def test_removed_feature_prose_guard_flags_all_cut_tokens() -> None:
         "StayPreferences",
         "typed PL/pgSQL trigger",
         "shifts & triggers",
-        "--offline",
+        "pgdorm plan --offline",
     ):
         assert f"`{token}`" in joined
+
+    # `pgdorm migration render --offline` is a live CLI command and must remain allowed.
+    ok_offline = "Run `pgdorm migration render --offline`.\n"
+    assert check_removed_feature_prose(_FAKE_DOC, ok_offline) == []
 
     # Also enforced through `check_prose_api_names` including fenced bash snippets.
     fenced_bash = "```bash\nuv add pgdorm[arrow]\n```\n"

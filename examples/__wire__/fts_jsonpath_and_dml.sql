@@ -7,8 +7,8 @@
 -- [1] → 2 rows
 SELECT title, ts_rank(to_tsvector(cast($1 AS REGCONFIG), body), websearch_to_tsquery(cast($2 AS REGCONFIG), $3)) AS rank, ts_rank_cd(to_tsvector(cast($4 AS REGCONFIG), body), phraseto_tsquery(cast($5 AS REGCONFIG), $6)) AS cd_rank
 FROM desk.guest_review
-WHERE to_tsvector(cast($7 AS REGCONFIG), body) @@ websearch_to_tsquery(cast($8 AS REGCONFIG), $9) OR to_tsvector(cast($10 AS REGCONFIG), body) @@ plainto_tsquery(cast($11 AS REGCONFIG), $12)
-ORDER BY ts_rank(to_tsvector(cast($13 AS REGCONFIG), body), websearch_to_tsquery(cast($14 AS REGCONFIG), $15)) DESC, guest_review_id ASC
+WHERE to_tsvector(cast($7 AS REGCONFIG), body) @@ websearch_to_tsquery(cast($8 AS REGCONFIG), $9) OR to_tsvector(cast($10 AS REGCONFIG), body) @@ plainto_tsquery(cast($11 AS REGCONFIG), $12) OR to_tsvector(cast($13 AS REGCONFIG), body) @@ to_tsquery(cast($14 AS REGCONFIG), $15)
+ORDER BY ts_rank(to_tsvector(cast($16 AS REGCONFIG), body), websearch_to_tsquery(cast($17 AS REGCONFIG), $18)) DESC, guest_review_id ASC
 
 -- flush 2 · 1 RTT
 -- [1] → 2 rows
@@ -49,7 +49,7 @@ ORDER BY score DESC
 
 -- flush 5 · 1 RTT
 -- [1] → 1 row
-SELECT string_agg(title, $1 ORDER BY score DESC) AS titles, percentile_cont($2) WITHIN GROUP (ORDER BY score ASC) AS p95
+SELECT string_agg(title, $1 ORDER BY score DESC) AS titles, percentile_cont($2) WITHIN GROUP (ORDER BY score ASC) AS p95, array_agg(title ORDER BY score DESC) AS titles_arr, jsonb_agg(to_jsonb(title) ORDER BY score DESC) AS titles_json
 FROM desk.guest_review
 
 -- flush 6 · 1 RTT

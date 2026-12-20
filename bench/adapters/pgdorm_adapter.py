@@ -56,7 +56,7 @@ class RateFeed(pg.Table, schema="bench_pgdorm"):
     active: Col[bool]
 
 
-class StageRateFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class StageRateFeed(pg.Table, temp=pg.enums.OnCommit.DROP):
     sku: Col[str]
     label: Col[str]
     rate: Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.col()
@@ -339,7 +339,9 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
         # MERGE ... RETURNING OLD/NEW + COMMIT all execute in 1 single RTT.
         async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
             pipe.stage(
-                StageRateFeed, feed, by_name=True, index_on=(StageRateFeed.sku,), analyze=True
+                StageRateFeed,
+                feed,
+                pg.StageOptions(by_name=True, index_on=(StageRateFeed.sku,), analyze=True),
             )
             h_deltas = pipe.add(_MERGE_FEED_STMT)
         return [(str(a), str(sku), old, new) for a, sku, old, new in h_deltas.all()]
@@ -359,7 +361,8 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
         # BEGIN + set_config(role, tenant) + SELECT (RLS-filtered) + UPDATE + COMMIT in 1 RTT.
         async with (
             self._pool.transaction(
-                role=pg.Role(RLS_ROLE), local_settings={"app.tenant_id": tenant_id}
+                pg.TxOptions(local_settings={"app.tenant_id": tenant_id}),
+                role=pg.Role(RLS_ROLE),
             ) as tx,
             tx.pipeline(commit=True) as pipe,
         ):

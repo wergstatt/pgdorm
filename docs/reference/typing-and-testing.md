@@ -29,7 +29,7 @@ class BoundCol[OwnerT, T](Col[T]):
 ```
 <!-- /dorm:sig -->
 
-Column descriptor parameterized by both its owning `Table` subclass (`OwnerT`) and value type (`T`), enabling overloaded table-typed lookups such as `pool.get(Guest.public_id, badge)` and `pool.update(patch, key, by=Guest.email)`.
+Column descriptor parameterized by both its owning `Table` subclass (`OwnerT`) and value type (`T`), enabling overloaded table-typed lookups such as `pool.get(Guest.public_id, badge)` and `pool.update(key, patch, by=Guest.email)`.
 
 ### `ColBase` {#ColBase}
 
@@ -69,7 +69,7 @@ class LocalSettings(Protocol):
 ```
 <!-- /dorm:sig -->
 
-Structural mapping protocol accepted by `local_settings=` across `Pool.transaction(...)`, `Pool.as_role(...)`, `Pool.explain(...)`, and `assert_rls_coverage(...)`, binding typed `pg.setting(...)` descriptors or GUC names to transaction-scoped `set_config(..., true)` values.
+Structural mapping protocol accepted by `TxOptions(local_settings=...)`, `ExplainOptions(local_settings=...)`, `Pool.as_role(..., local_settings=...)`, and `assert_rls_coverage(..., local_settings=...)`, binding typed `pg.setting(...)` descriptors or GUC names to transaction-scoped `set_config(..., true)` values.
 
 ### `LockPolicy` {#LockPolicy}
 
@@ -195,7 +195,7 @@ JSON scalar leaf type used in `JsonValue` and `JsonObject`.
 
 <!-- dorm:sig pgdorm.typing:NamedExpr -->
 ```python title="signature"
-class NamedExpr[T = PgValue](Expr[T], NamedExprBase): ...
+class NamedExpr[T = PgValue](Expr[T], _eb.NamedExprBase): ...
 ```
 <!-- /dorm:sig -->
 
@@ -221,7 +221,7 @@ Base dataclass for named query parameters (`ParamRef[T]` and `UntypedParamRef`).
 type PgScalar = (
     bool | int | float | str | bytes | bytearray | UUID | date | time | datetime | timedelta
     | Decimal | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface
-    | IPv4Network | IPv6Network | PgInfinity | Enum
+    | IPv4Network | IPv6Network | PgInfinity | Point | Box | Enum
     | _RangeLike | _ModelDumpable | _DataclassLike | None
 )
 ```
@@ -613,6 +613,27 @@ Used in: [SQL Branch Coverage](../guide/sql-branch-coverage.md)
 
 Python source location (`file`, `line`, `function`, `is_definition`) where a profiled SQL statement was built or executed. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
 
+### `SqlCoverageConfig` {#SqlCoverageConfig}
+
+<!-- dorm:sig pgdorm.testing:SqlCoverageConfig -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlCoverageConfig:
+    sources: Sequence[str] = ()
+    include_internal: bool = False
+    capture_probe_sql: bool = False
+    root: Path | str | None = None
+    strict: bool = False
+    include_unexecuted_prepared: bool = False
+    exact_counts: bool = False
+    omit: Sequence[str] = ()
+```
+
+Used in: [Cookbook · Probing Complex & Migration SQL](../cookbook/probing_complex_and_migration_sql.md)
+<!-- /dorm:sig -->
+
+Immutable configuration (`sources`, `include_internal`, `capture_probe_sql`, `root`, `strict`, `include_unexecuted_prepared`, `exact_counts`, `omit`) passed to `sql_coverage(...)` and `SqlCoverageRecorder(...)`. See [SQL Branch Coverage](../guide/sql-branch-coverage.md).
+
 ### `SqlCoverageRecorder` {#SqlCoverageRecorder}
 
 <!-- dorm:sig pgdorm.testing:SqlCoverageRecorder -->
@@ -964,15 +985,7 @@ Delete all rows from `tables` in reverse foreign-key dependency order inside a s
 <!-- dorm:sig pgdorm.testing:sql_coverage -->
 ```python title="signature"
 def sql_coverage(
-    *,
-    sources: Sequence[str] = (),
-    include_internal: bool = False,
-    capture_probe_sql: bool = False,
-    root: Path | str | None = None,
-    strict: bool = False,
-    include_unexecuted_prepared: bool = False,
-    exact_counts: bool = False,
-    omit: Sequence[str] = (),
+    config: SqlCoverageConfig = _DEFAULT_SQL_COV_CONFIG,
 ) -> Generator[SqlCoverageRecorder]: ...
 ```
 
@@ -1000,7 +1013,7 @@ All discrete ORM choices live under `pg.enums` (`pgdorm.enums`) and are re-expor
 from pgdorm import enums as enums
 ```
 
-Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · +22 more
+Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · +20 more
 <!-- /dorm:sig -->
 
 Submodule namespace exposing all strict ORM `StrEnum` option types (`pg.enums.OnDelete.CASCADE`, `pg.enums.PoolMode.TRANSACTION`, `pg.enums.IsolationLevel.SERIALIZABLE`, etc.).

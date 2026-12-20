@@ -83,7 +83,7 @@ Shared execution policy (`schemas`, `online`, `lock_policy`, `ignore_tables`, `v
 ```python title="signature"
 async def baseline_schema(
     pool: Pool,
-    tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
+    tables: TargetSource = (),
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
@@ -178,7 +178,7 @@ async def check_drift(
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
+    tables: TargetSource = (),
     ignore_tables: frozenset[str] = frozenset(),
     live: SchemaSnapshot | None = None,
     latest: MigrationRecord | _Unset | None = _UNSET,
@@ -267,7 +267,7 @@ Return `_pgdorm.migration_step_record` rows as hydrated `MigrationStepRecord`s.
 ```python title="signature"
 async def plan_migration(
     pool: Pool,
-    tables: Sequence[AnyTable] | Registry | FrozenRegistry,
+    tables: TargetSource = (),
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
@@ -278,7 +278,7 @@ async def plan_migration(
 ) -> MigrationPlan: ...
 ```
 
-Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +4 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 0 — The Internship](../migrations/00_internship.md) · [Renovations Ch. 1 — Opening the Blueprints](../migrations/01_blueprints_and_sync.md) · [Renovations Ch. 2 — Knocking Down Walls Safely](../migrations/02_online_ddl_and_hazards.md) · +3 more
 <!-- /dorm:sig -->
 
 Dry-run diff of `tables` against live `pg_catalog` and compile online steps.
@@ -290,7 +290,7 @@ Dry-run diff of `tables` against live `pg_catalog` and compile online steps.
 def new_migration_version(*, now: datetime | None = None) -> str: ...
 ```
 
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 5 — Hard Hats, Locks & Power Cuts](../migrations/05_locks_pgbouncer_recovery.md)
 <!-- /dorm:sig -->
 
 Generate a strictly monotonic UTC migration version (`YYYYMMDD_<6-char base-26 ms-of-day>`).
@@ -325,13 +325,30 @@ Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md)
 
 Lock timeout, retry, and lease settings for online migration execution (`sync_schema` and `upgrade_schema`). Multi-schema migrations acquire blocking PostgreSQL advisory locks in deterministic sorted schema order with retry on transient lock contention, preventing AB-BA deadlocks across concurrent workers.
 
+### `MigrationTarget` {#MigrationTarget}
+
+<!-- dorm:sig pgdorm.migrate:MigrationTarget -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class MigrationTarget:
+    tables: Sequence[AnyTable] | Registry | FrozenRegistry = ()
+    schema: str | None = None
+    schemas: Sequence[str] | None = None
+    ignore_tables: frozenset[str] = frozenset()
+```
+
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md)
+<!-- /dorm:sig -->
+
+Structured schema-boundary and table/registry target (`tables`, `schema`, `schemas`, `ignore_tables`) accepted by `plan_migration`, `sync_schema`, `baseline_schema`, `upgrade_schema`, and `check_drift`. See [Online Migrations](../story/19_online_migrations.md).
+
 ### `sync_schema` {#sync_schema}
 
 <!-- dorm:sig pgdorm.migrate:sync_schema -->
 ```python title="signature"
 async def sync_schema(
     pool: Pool,
-    tables: Sequence[AnyTable] | Registry | FrozenRegistry,
+    tables: TargetSource = (),
     *,
     title: str,
     schema: str | None = None,
@@ -355,7 +372,7 @@ async def plan_upgrade(
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
+    tables: TargetSource = (),
     to: str | None = None,
     policy: MigrationPolicy = _DEFAULT_POLICY,
 ) -> UpgradeDryRunPlan: ...
@@ -391,13 +408,13 @@ async def upgrade_schema(
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    tables: Sequence[AnyTable] | Registry | FrozenRegistry = (),
+    tables: TargetSource = (),
     to: str | None = None,
     policy: MigrationPolicy = _DEFAULT_POLICY,
 ) -> list[MigrationRecord]: ...
 ```
 
-Used in: [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · +2 more
+Used in: [Ch. 19 — Renovating While Open](../story/19_online_migrations.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) · +3 more
 <!-- /dorm:sig -->
 
 Mode B: apply ordered `pgm.Migration` values with checksum & baseline verification. `MigrationApp.resolve_migrations(migrations_dir=...)` resolves revisions uniformly across programmatic `app.upgrade()` / `app.baseline()` and CLI `pgdorm migration upgrade` / `pgdorm baseline` (explicit `migrations_dir` override → `app.migrations` → auto-discovered `app.migrations_dir`). When a mixed transactional and non-transactional migration fails mid-way, re-running resumes safely from the first incomplete step, recording already-applied steps as `MigrationEventType.STEP_SKIP` in `_pgdorm.migration_event_record` and attributing exact failing steps inside transactional DDL batches via caller-relative `stmt_index`. Raises `TypeError` if `migrations` contains any non-`Migration` entry (such as a persisted `MigrationRecord` row returned by `baseline_schema()` or `sync_schema()`).
@@ -693,6 +710,36 @@ class DependencyState(StrEnum):
 <!-- /dorm:sig -->
 
 Dependency graph edge target state (`PRESENT`, `ABSENT`).
+
+### `CollationProvider` {#CollationProvider}
+
+<!-- dorm:sig pgdorm.typing:CollationProvider -->
+```python title="signature"
+class CollationProvider(StrEnum):
+    ICU = "icu"
+    LIBC = "libc"
+    BUILTIN = "builtin"
+```
+
+Used in: [Renovations Ch. 6 — Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md)
+<!-- /dorm:sig -->
+
+PostgreSQL collation provider enum (`ICU`, `LIBC`, `BUILTIN`) accepted by `pgm.CreateCollation(..., provider=pgm.enums.CollationProvider.ICU)`. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+
+### `GrantTargetKind` {#GrantTargetKind}
+
+<!-- dorm:sig pgdorm.typing:GrantTargetKind -->
+```python title="signature"
+class GrantTargetKind(StrEnum):
+    SCHEMA = "schema"
+    TABLE = "table"
+    SEQUENCES = "sequences"
+    DEFAULT_TABLES = "default_tables"
+    DEFAULT_SEQUENCES = "default_sequences"
+```
+<!-- /dorm:sig -->
+
+Object scope discriminator (`SCHEMA`, `TABLE`, `SEQUENCES`, `DEFAULT_TABLES`, `DEFAULT_SEQUENCES`) carried by `GrantSnapshot` entries during RBAC introspection and diffing. See [Declarative RBAC & Row-Level Security](../guide/rbac-and-rls.md).
 
 <!-- dorm:nav -->
 ---

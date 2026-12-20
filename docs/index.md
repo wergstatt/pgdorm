@@ -101,7 +101,7 @@ async def merge_and_enforce_reports(
 Stage a partner feed in `pg_temp`, reconcile inserts and updates with `MERGE … RETURNING OLD/NEW`, and commit — **7 statements fused into 1 RTT** ([Ch. 13](story/13_staging_and_merge_import.md) · [Benchmark #7](benchmarks/staging-merge.md)).
 
 <!-- dorm:code staging_and_merge_import#sync_ota_feed -->
-```python title="examples/staging_and_merge_import.py · sync_ota_feed" hl_lines="19 22 23"
+```python title="examples/staging_and_merge_import.py · sync_ota_feed" hl_lines="23 26 27"
 async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
     merge_stmt = (
         pg.merge(Guest)
@@ -115,7 +115,11 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 
     # BEGIN + CREATE TEMP (ON COMMIT DROP) + UNNEST + INDEX + ANALYZE + MERGE + COMMIT = 1 RTT!
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.stage(StageGuestFeed, feed_rows, index_on=(StageGuestFeed.email,), analyze=True)
+        pipe.stage(
+            StageGuestFeed,
+            feed_rows,
+            pg.StageOptions(index_on=(StageGuestFeed.email,), analyze=True),
+        )
         h_deltas = pipe.add(merge_stmt)
 
     deltas = sorted(h_deltas.all(), key=lambda r: r[1])
@@ -212,7 +216,7 @@ async def apply_cow_overlay(pool: pg.Pool, repo_root: Path) -> None:
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**49** runnable programs · **362** outputs verified on every test run · **3,091** SQL statements captured live from PostgreSQL
+**49** runnable programs · **363** outputs verified on every test run · **3,024** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.

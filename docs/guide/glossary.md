@@ -14,7 +14,7 @@ Covering Index (`INCLUDE`)
 : A native PostgreSQL temporal constraint (`UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (scalar key columns use the `btree_gist` extension, which pgdorm installs for you) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
 
 ICU Collation (`pg.Collate` / `CreateCollation`)
-: Locale-aware sorting and comparison rules managed natively in PostgreSQL (`provider="icu"`, such as natural numeric ordering `und-u-kn-true` so `"Room 2"` sorts before `"Room 10"`). Declared on columns via `Annotated[str, pg.Collate("schema.name")]` and introspected in zero extra RTTs. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+: Locale-aware sorting and comparison rules managed natively in PostgreSQL (`provider=pgm.enums.CollationProvider.ICU`, such as natural numeric ordering `und-u-kn-true` so `"Room 2"` sorts before `"Room 10"`). Declared on columns via `Annotated[str, pg.Collate("schema.name")]` and introspected in zero extra RTTs. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
 
 Logical Foreign Key (`pg.logical_fk`)
 : A declarative join relationship linking a managed table to a `read_only=True` external stub without emitting cross-schema `FOREIGN KEY` DDL. Preserves join typing, auto-resolution, and join linting while keeping external tables unmanaged. See [Schema Guardrails](../story/field_notes_schema_guardrails.md).
@@ -119,7 +119,7 @@ SQL AST Branch Coverage (`sql_coverage` / `--pgdorm-sql-cov`)
 : Proof-grade branch coverage measured directly on compiled PostgreSQL AST predicates (`WHERE`, `CASE`, `ON CONFLICT`, `CHECK`, `RLS`, and `Exclude` constraints) via companion probe queries and combined across unit, docs, integration, and PgBouncer runs. See [SQL Branch Coverage](sql-branch-coverage.md).
 
 Temp-Only `pg.truncate()`
-: Typed `TRUNCATE` helper strictly restricted to `temp=True` (`pg_temp`) tables, refusing permanent tables at compile time with `QueryBuildError` so ephemeral staging and iterative graph buffers can be reset cleanly with minimal overhead. See [Graph Topology & Paths](../cookbook/graph-topology-and-paths.md).
+: Typed `TRUNCATE` helper strictly restricted to temporary (`temp=pg.enums.OnCommit.*`, `pg_temp`) tables, refusing permanent tables at compile time with `QueryBuildError` so ephemeral staging and iterative graph buffers can be reset cleanly with minimal overhead. See [Graph Topology & Paths](../cookbook/graph-topology-and-paths.md).
 
 <!-- dorm:nav -->
 ---

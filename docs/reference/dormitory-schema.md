@@ -27,7 +27,7 @@ Every chapter, cookbook recipe, benchmark projection, and feature guide in `pgdo
 | `ops.FrontDeskNote` | `optimistic_lock=True` + Row-Level Security policies behind PgBouncer | [Ch. 14 · Multi-Tenancy & RLS](../story/14_multitenancy_rls.md) · [Renovations Ch. 6](../migrations/06_advanced_pg_evolution.md) |
 | `ops.RoomFixture` / `Bath` / `MudBath` / `TrunkShower` | Composable 1:1 role hierarchy via unique foreign keys (`unique=True`) | [Ch. 7 · Payments & Chores](../story/07_inheritance_payments_tasks.md) |
 | `security.DoorEvent` / `SecurityAlert` / `KeycardIssue` | `PartitionBy.range`, `PartitionBy.list`, `PartitionBy.hash`, plus abstract mixin `SecurityDeskLog` | [Ch. 15 · Partitioning Door Events](../story/15_partitioning_door_events.md) |
-| `StageGuestFeed` / `RoomAvailability` / `DoorEventDefault` | `temp=True` (`ON COMMIT DROP`) 1-RTT `MERGE` staging, `unlogged=True` cache, `read_only=True` partition stub | [Ch. 13 · Staging & MERGE](../story/13_staging_and_merge_import.md) · [Ch. 15](../story/15_partitioning_door_events.md) |
+| `StageGuestFeed` / `RoomAvailability` / `DoorEventDefault` | `temp=OnCommit.DROP` 1-RTT `MERGE` staging, `unlogged=True` cache, `read_only=True` partition stub | [Ch. 13 · Staging & MERGE](../story/13_staging_and_merge_import.md) · [Ch. 15](../story/15_partitioning_door_events.md) |
 
 ## Schema conventions
 
@@ -158,8 +158,7 @@ class Region(CoreTable):
     name: Col[str]
     parent_region_id: Col[int | None] = pg.self_fk(
         on_delete=pg.enums.OnDelete.SET_NULL,
-        deferrable=True,
-        initially_deferred=True,
+        defer=pg.enums.DeferMode.DEFERRED,
         default=None,
     )
 
@@ -366,7 +365,9 @@ class GuestReviewTag(DeskTable):
 
 class GuestReviewArchive(DeskTable):
     guest_review_archive_id: Col[int] = pg.pk()
-    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE, auto_index=False)
+    guest_id: Col[int] = pg.fk(
+        Guest, on_delete=pg.enums.OnDelete.CASCADE, options=FkOptions(auto_index=False)
+    )
     title: Col[str]
     score: Col[Decimal]
     archived_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
@@ -531,13 +532,13 @@ class KeycardIssue(SecurityDeskLog):
 
 Three specialized models live outside `ALL_TABLES` because PostgreSQL manages their lifecycle differently:
 
-- **`StageGuestFeed` (`TEMP_TABLES`, `temp=True`, `ON COMMIT DROP`):** session-local `pg_temp` staging table for 1-RTT `MERGE` ingestion.
+- **`StageGuestFeed` (`TEMP_TABLES`, `temp=OnCommit.DROP`):** session-local `pg_temp` staging table for 1-RTT `MERGE` ingestion.
 - **`RoomAvailability` (`UNLOGGED_TABLES`, `OpsTable, unlogged=True`):** WAL-free ephemeral availability cache for fast front-desk lookups.
 - **`DoorEventDefault` (`READ_ONLY_TABLES`, `SecurityTable, read_only=True`):** read-only model targeting `DoorEvent`'s catch-all default partition.
 
 <!-- dorm:schema StageGuestFeed, RoomAvailability, DoorEventDefault -->
 ```python title="examples/schema/ · StageGuestFeed, RoomAvailability, DoorEventDefault"
-class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class StageGuestFeed(pg.Table, temp=pg.enums.OnCommit.DROP):
     email: Col[str]
     first_name: Col[str]
     last_name: Col[str]

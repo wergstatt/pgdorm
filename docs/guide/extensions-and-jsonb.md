@@ -142,6 +142,8 @@ class CabanaWindow(pg.Table, schema=SCHEMA):
     cabana_window_id: pg.Col[int] = pg.pk()
     cabana_code: pg.Col[str]
     during: pg.Col[pg.Range[date]]
+    location: pg.Col[pg.Point | None] = pg.col(default=None)
+    bounds: pg.Col[pg.Box | None] = pg.col(default=None)
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
@@ -246,7 +248,7 @@ async def dual_pool_retry_and_tx_explain(pool: pg.Pool) -> None:
 
     active = await pool.retry_transaction(
         _count_active,
-        isolation=pg.enums.IsolationLevel.SERIALIZABLE,
+        options=pg.TxOptions(isolation=pg.enums.IsolationLevel.SERIALIZABLE),
         retry=pg.RetryPolicy(max_attempts=3),
     )
 
@@ -288,7 +290,7 @@ class ExternalOrder(pg.Table, schema=SCHEMA):
     )
     origin_code: pg.Col[str] = pg.col(immutable=True)
     delta_cents: pg.Col[int]
-    notes: pg.Col[str] = pg.col(default="")
+    notes: pg.Col[str] = pg.col(default=pg.ServerDefault(sql="'initial'"))
 ```
 <!-- /dorm:code -->
 
@@ -343,11 +345,11 @@ async def logical_fk_and_immutability(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
-- **`tx.iterate_keyed()` & `Update.from_(Table.alias(...))`**: Run pure-SQL keyed fixpoint recursion (`USING KEY` semantics in a keyed `pg_temp` table with `on_commit=pg.enums.OnCommit.DROP` for PgBouncer safety) paired with self-join `Update.from_(state.alias(...))` pointer-jumping until `rows_affected == 0`:
+- **`tx.iterate_keyed()` & `Update.from_(Table.alias(...))`**: Run pure-SQL keyed fixpoint recursion (`USING KEY` semantics in a keyed `pg_temp` table with `temp=pg.enums.OnCommit.DROP` for PgBouncer safety) paired with self-join `Update.from_(state.alias(...))` pointer-jumping until `rows_affected == 0`:
 
 <!-- dorm:code extensions_and_jsonb#StageNodeRoot -->
 ```python title="examples/extensions_and_jsonb.py · StageNodeRoot"
-class StageNodeRoot(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+class StageNodeRoot(pg.Table, temp=pg.enums.OnCommit.DROP):
     node_id: pg.Col[int] = pg.pk()
     root_id: pg.Col[int] = pg.col()
 ```
@@ -475,7 +477,7 @@ LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oi
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_attribute.attrelid = ANY($1) AND pg_attribute.attnum > $2 AND pg_attribute.attisdropped = $3
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
--- → 18 rows
+-- → 20 rows
 SELECT adrelid, adnum, pg_catalog.pg_get_expr(adbin, adrelid)
 FROM pg_catalog.pg_attrdef
 WHERE adrelid = ANY($1);
