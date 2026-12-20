@@ -6,7 +6,7 @@ from pathlib import Path
 from archmap.paths import CRATES_DIR, REPO_ROOT
 from archmap.pygraph import GROUPS, RUST_EXT, PyGraph, group_of
 from archmap.rustgraph import Crate, RustModules
-from pgdorm.codegraph import EdgeKindType, extract_repository
+from cg_offline import EdgeKind, extract_repository
 
 HEADER = (
     "graph [rankdir=TB, newrank=true, compound=true, concentrate=true, nodesep=0.22,"
@@ -337,10 +337,10 @@ def _fullstack_facts(
     stub_imports: Counter[str] = Counter()
     ffi_count = 0
     for e in extraction.edges:
-        if e.kind_id == EdgeKindType.FFI_BINDS:
+        if e.kind_id == EdgeKind.FFI_BINDS:
             ffi_count += 1
         elif (
-            e.kind_id == EdgeKindType.IMPORTS
+            e.kind_id == EdgeKind.IMPORTS
             and e.file_path.startswith("python/pgdorm/")
             and e.file_path != "python/pgdorm/_pgdorm.pyi"
             and e.target_key.startswith("py:pgdorm._pgdorm")
