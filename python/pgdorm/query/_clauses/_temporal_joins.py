@@ -100,7 +100,7 @@ def _resolve_fk_eq_pairs(
     source: TableSource,
     joins: tuple[JoinSpec, ...],
     target: AnyTable,
-    via: ColBase | tuple[ColBase, ...] | None,
+    via: ColBase | Sequence[ColBase] | None,
 ) -> tuple[tuple[tuple[str, str, str, str], ...], tuple[str, ...]]:
     existing = existing_tables(source, joins)
     if via is None and not has_fk_relation(existing, target):
@@ -125,7 +125,7 @@ def resolve_temporal_join(
     *,
     on_at: tuple[ColBase | ExprBase, ColBase],
     by: TemporalBy | None,
-    via: ColBase | tuple[ColBase, ...] | None,
+    via: ColBase | Sequence[ColBase] | None,
     kind: LateralJoinKind,
 ) -> tuple[TableSource, str, tuple[tuple[str, str, str, str], ...], tuple[str, ...], str | None]:
     if getattr(target, "__pg_is_cte__", False):
@@ -188,7 +188,7 @@ def _left_operand(left_at: ColBase | ExprBase) -> tuple[RustExpr, str | None]:
 class _TemporalJoinArgs:
     on_at: tuple[ColBase | ExprBase, ColBase]
     by: TemporalBy | None = None
-    via: ColBase | tuple[ColBase, ...] | None = None
+    via: ColBase | Sequence[ColBase] | None = None
     where: Expr[bool] | None = None
     kind: LateralJoinKind = LateralJoinKind.LEFT
 
@@ -313,7 +313,7 @@ class JoinSugarMixin(RowLockMixin):
         *,
         on_at: tuple[ColBase | ExprBase, ColBase],
         by: TemporalBy | None = None,
-        via: ColBase | tuple[ColBase, ...] | None = None,
+        via: ColBase | Sequence[ColBase] | None = None,
         direction: AsofDirection = AsofDirection.BACKWARD,
         tolerance: PgValue | None = None,
         where: BoolPredicate | None = None,
@@ -343,7 +343,7 @@ class JoinSugarMixin(RowLockMixin):
         on_at: tuple[ColBase | ExprBase, ColBase],
         k: int = 1,
         by: TemporalBy | None = None,
-        via: ColBase | tuple[ColBase, ...] | None = None,
+        via: ColBase | Sequence[ColBase] | None = None,
         max_distance: PgValue | None = None,
         where: BoolPredicate | None = None,
         kind: LateralJoinKind = LateralJoinKind.LEFT,

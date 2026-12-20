@@ -118,6 +118,8 @@ async def test_with_recursive_search_and_cycle_soundness(dorm_db: TestDB) -> Non
         pg.insert(Region).values(Region(code="R0", name="Root")).returning(Region)
     )
 
+    from pgdorm.query import CycleClause, SearchClause
+
     def _build_tree_query() -> pgt.WithQuery[tuple[object, ...]]:
         tree = pg.recursive_cte(
             "tree",
@@ -130,8 +132,10 @@ async def test_with_recursive_search_and_cycle_soundness(dorm_db: TestDB) -> Non
                 .columns(Region.region_id, Region.code)
             ),
             columns=("region_id", "code"),
-            search=(pg.enums.SearchOrder.BREADTH, ("region_id",), "seq"),
-            cycle=(("region_id",), "is_cycle", "path"),
+            search=SearchClause(
+                order=pg.enums.SearchOrder.BREADTH, by=("region_id",), set_col="seq"
+            ),
+            cycle=CycleClause(columns=("region_id",), set_col="is_cycle", using_col="path"),
         )
         return pg.with_(
             tree,
@@ -234,6 +238,8 @@ async def test_with_recursive_cycle_step_probe_must_not_feed_cycle_rows(dorm_db:
     #   step1: reads depth=0 -> emits (CY1, depth=1, is_cycle=false)
     #   step2: reads depth=1 -> emits (CY0, depth=2, is_cycle=true) -> STOPPED BY CYCLE!
     # Therefore `step` NEVER sees a row with `depth >= 2` in PostgreSQL!
+    from pgdorm.query import CycleClause
+
     depth_zero = pg.lit(0).alias("depth")
     tree = pg.recursive_cte(
         "cyc_tree",
@@ -250,7 +256,7 @@ async def test_with_recursive_cycle_step_probe_must_not_feed_cycle_rows(dorm_db:
             )
         ),
         columns=("region_id", "depth"),
-        cycle=(("region_id",), "is_cycle", "path"),
+        cycle=CycleClause(columns=("region_id",), set_col="is_cycle", using_col="path"),
     )
     with sql_coverage() as cov:
         rows = await dorm_db.all(

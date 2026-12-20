@@ -152,6 +152,8 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
     assert "string_agg(description, $2 ORDER BY charge_id ASC)" in q_order.sql
     assert "jsonb_agg(charge_id ORDER BY charge_id DESC)" in q_order.sql
 
+    from pgdorm.query import CycleClause, SearchClause
+
     # String column names remain accepted in recursive CTE SEARCH/CYCLE clauses
     base_str = pg.select(Guest).columns(Guest.guest_id)
     rec_str = pg.recursive_cte(
@@ -162,8 +164,8 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
             .join_cte(ref, Guest.guest_id, ref[Guest.guest_id])
             .columns(Guest.guest_id)
         ),
-        search=(pg.enums.SearchOrder.DEPTH, ("guest_id",), "ord_col"),
-        cycle=(("guest_id",), "is_cyc", "cyc_path"),
+        search=SearchClause(order=pg.enums.SearchOrder.DEPTH, by=("guest_id",), set_col="ord_col"),
+        cycle=CycleClause(columns=("guest_id",), set_col="is_cyc", using_col="cyc_path"),
     )
     assert (
         "SEARCH DEPTH FIRST BY guest_id"

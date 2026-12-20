@@ -4,11 +4,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm.enums import SearchOrder, _require_enum
 from pgdorm.model import (
     Col,
     ColBase,
     ExprBase,
     NamedExpr,
+    NamedExprBase,
     QueryBuildError,
 )
 from pgdorm.query._clauses._joins import (
@@ -21,6 +23,77 @@ from pgdorm.query._clauses._joins import (
 
 type CteJoinCol = ColBase | ExprBase | str
 type CteJoinKey = CteJoinCol | Sequence[CteJoinCol]
+type CteKeyArg = ColBase | NamedExprBase | str
+
+
+def _extract_clause_key_names(
+    raw: CteKeyArg | Sequence[CteKeyArg],
+    *,
+    clause: str,
+) -> tuple[str, ...]:
+    if isinstance(raw, (ColBase, NamedExpr, str)):
+        items: tuple[object, ...] = (raw,)
+    elif isinstance(raw, Sequence) and not isinstance(raw, (bytes, bytearray, ExprBase)):
+        items = tuple(raw)
+    else:
+        raise QueryBuildError(
+            f"{clause} expects Col, aliased Expr, column name, or a non-empty sequence of them, "
+            f"got {raw!r}"
+        )
+    if not items:
+        raise QueryBuildError(f"{clause} requires at least one column")
+    names: list[str] = []
+    for key in items:
+        if isinstance(key, (ColBase, NamedExpr)):
+            names.append(key.name)
+        elif isinstance(key, str) and key.strip():
+            names.append(key)
+        else:
+            raise QueryBuildError(
+                f"{clause} expects Col, aliased Expr, or non-empty column name, got {key!r}"
+            )
+    return tuple(names)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SearchClause:
+    """Typed `SEARCH DEPTH|BREADTH FIRST BY <by> SET <set_col>` clause for `recursive_cte`."""
+
+    order: SearchOrder
+    by: CteKeyArg | Sequence[CteKeyArg]
+    set_col: str
+
+    def __post_init__(self) -> None:
+        _require_enum(self.order, SearchOrder, param="order")
+        _extract_clause_key_names(self.by, clause="SearchClause(by=...)")
+        if not isinstance(self.set_col, str) or not self.set_col.strip():
+            raise QueryBuildError("SearchClause(set_col=...) requires a non-empty output column")
+
+    def _key_names(self) -> tuple[str, ...]:
+        return _extract_clause_key_names(self.by, clause="SearchClause(by=...)")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CycleClause:
+    """Typed `CYCLE <columns> SET <set_col> USING <using_col>` clause for `recursive_cte`."""
+
+    columns: CteKeyArg | Sequence[CteKeyArg]
+    set_col: str = "is_cycle"
+    using_col: str = "path"
+
+    def __post_init__(self) -> None:
+        _extract_clause_key_names(self.columns, clause="CycleClause(columns=...)")
+        if not isinstance(self.set_col, str) or not self.set_col.strip():
+            raise QueryBuildError("CycleClause(set_col=...) requires a non-empty output column")
+        if not isinstance(self.using_col, str) or not self.using_col.strip():
+            raise QueryBuildError("CycleClause(using_col=...) requires a non-empty output column")
+        if self.set_col == self.using_col:
+            raise QueryBuildError(
+                f"CycleClause set_col and using_col must differ (both are {self.set_col!r})"
+            )
+
+    def _key_names(self) -> tuple[str, ...]:
+        return _extract_clause_key_names(self.columns, clause="CycleClause(columns=...)")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

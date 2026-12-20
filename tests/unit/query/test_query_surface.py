@@ -216,6 +216,8 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     assert "UNION" in compile_statement(u).sql
     assert "LIMIT" in compile_statement(u2).sql
 
+    from pgdorm.query import CycleClause, SearchClause
+
     base_cte = pg.cte("base_c", s1)
     rec = pg.recursive_cte(
         "walk",
@@ -226,8 +228,10 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
             .columns(Region.region_id)
         ),
         columns=("region_id",),
-        search=(pg.enums.SearchOrder.DEPTH, (Region.region_id,), "order_seq"),
-        cycle=((Region.region_id,), "is_cycle", "path"),
+        search=SearchClause(
+            order=pg.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_seq"
+        ),
+        cycle=CycleClause(columns=(Region.region_id,), set_col="is_cycle", using_col="path"),
     )
     wq = pg.with_(base_cte, rec, query=pg.select(rec).columns(rec[Region.region_id])).tag("ops.cte")
     assert "WITH RECURSIVE" in compile_statement(wq).sql

@@ -3,15 +3,23 @@ from dataclasses import dataclass
 from typing import ClassVar, overload
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.enums import SearchOrder, SetOpKind, _require_enum
-from pgdorm.model import Col, ColBase, NamedExpr, NamedExprBase, PgValue, QueryBuildError, Table
+from pgdorm.enums import SetOpKind
+from pgdorm.model import (
+    Col,
+    NamedExpr,
+    PgValue,
+    QueryBuildError,
+    Table,
+)
 from pgdorm.query._ast._select import Select
 from pgdorm.query._clauses import (
+    CycleClause,
     Executable,
     ReadQuery,
     ResultRow,
     Returning,
     ReturningRefBase,
+    SearchClause,
     _OrderLimitMixin,
     _ReturningMixin,
     _TaggableMixin,
@@ -20,8 +28,6 @@ from pgdorm.query._clauses import (
     resolve_projected_col_ref,
     row_model_fields,
 )
-
-type CteKeyArg = ColBase | NamedExprBase | str
 
 
 class _CteColMixin:
@@ -50,22 +56,22 @@ class Cte(_CteColMixin):
     materialized: bool | None = None
     base: Select[object] | SetOpBase
     recursive_step: tuple[bool, Select[object]] | None = None
-    search: tuple[SearchOrder, tuple[str, ...], str] | None = None
-    cycle: tuple[tuple[str, ...], str, str] | None = None
+    search: SearchClause | None = None
+    cycle: CycleClause | None = None
     _projected_cols: frozendict[str, str | None] = frozendict()
 
     @property
     def search_col(self) -> NamedExpr[PgValue]:
         if self.search is None:
             raise QueryBuildError(f"CTE {self.name!r} has no SEARCH clause")
-        col_name = self.search[2]
+        col_name = self.search.set_col
         return NamedExpr(RustExpr.column(col_name, self.name), col_ref=(self.name, col_name))
 
     @property
     def cycle_flag(self) -> NamedExpr[bool]:
         if self.cycle is None:
             raise QueryBuildError(f"CTE {self.name!r} has no CYCLE clause")
-        col_name = self.cycle[1]
+        col_name = self.cycle.set_col
         return NamedExpr(
             RustExpr.column(col_name, self.name), pg_type="bool", col_ref=(self.name, col_name)
         )
@@ -74,7 +80,7 @@ class Cte(_CteColMixin):
     def cycle_path(self) -> NamedExpr[PgValue]:
         if self.cycle is None:
             raise QueryBuildError(f"CTE {self.name!r} has no CYCLE clause")
-        col_name = self.cycle[2]
+        col_name = self.cycle.using_col
         return NamedExpr(RustExpr.column(col_name, self.name), col_ref=(self.name, col_name))
 
 
@@ -138,39 +144,24 @@ def _extract_write_projected_cols(
     return [_returning_ref_col_type(tbl, ref) for ref in inner._returning]
 
 
-def _normalize_cte_key_cols(
+def _validate_projected_key_names(
     cte_name: str,
     clause: str,
-    keys: Sequence[CteKeyArg],
+    names: tuple[str, ...],
     projected: frozendict[str, str | None],
 ) -> tuple[str, ...]:
-    names: list[str] = []
-    for key in keys:
-        if isinstance(key, (ColBase, NamedExpr)):
-            cname = key.name
-        elif isinstance(key, str) and key.strip():
-            cname = key
-        else:
-            raise QueryBuildError(
-                f"pg.recursive_cte({cte_name!r}, {clause}=...) expects Col, aliased Expr, "
-                f"or non-empty column name, got {key!r}"
-            )
+    for cname in names:
         if projected and cname not in projected:
             raise QueryBuildError(
                 f"pg.recursive_cte({cte_name!r}, {clause}=...) column {cname!r} is not "
                 f"projected by base query (available: {sorted(projected)})"
             )
-        names.append(cname)
-    return tuple(names)
+    return names
 
 
 def _register_extra_cte_col(
     cte_name: str, clause: str, col_name: str, pg_type: str | None, cols: dict[str, str | None]
 ) -> str:
-    if not isinstance(col_name, str) or not col_name.strip():
-        raise QueryBuildError(
-            f"pg.recursive_cte({cte_name!r}, {clause}=...) requires a non-empty output column name"
-        )
     if col_name in cols:
         raise QueryBuildError(
             f"pg.recursive_cte({cte_name!r}, {clause}=...) output column {col_name!r} "
@@ -252,8 +243,8 @@ def recursive_cte(
     *,
     union_all: bool = True,
     columns: Sequence[str] = (),
-    search: tuple[SearchOrder, Sequence[CteKeyArg], str] | None = None,
-    cycle: tuple[Sequence[CteKeyArg], str, str] | None = None,
+    search: SearchClause | None = None,
+    cycle: CycleClause | None = None,
 ) -> Cte:
     if not name.strip():
         raise QueryBuildError("pg.recursive_cte(name, ...) requires a non-empty CTE name")
@@ -269,18 +260,27 @@ def recursive_cte(
         "pg.recursive_cte(step=...)",
     )
     full_cols: dict[str, str | None] = dict(base_projected)
-    norm_search: tuple[SearchOrder, tuple[str, ...], str] | None = None
+    norm_search: SearchClause | None = None
     if search is not None:
-        order = _require_enum(search[0], SearchOrder, param="search[0]")
-        by_cols = _normalize_cte_key_cols(name, "search", search[1], base_projected)
-        set_col = _register_extra_cte_col(name, "search", search[2], None, full_cols)
-        norm_search = (order, by_cols, set_col)
-    norm_cycle: tuple[tuple[str, ...], str, str] | None = None
+        if not isinstance(search, SearchClause):
+            raise TypeError(
+                "pg.recursive_cte(..., search=...) requires a pg.SearchClause instance, "
+                f"got {type(search).__name__}"
+            )
+        by_cols = _validate_projected_key_names(name, "search", search._key_names(), base_projected)
+        set_col = _register_extra_cte_col(name, "search", search.set_col, None, full_cols)
+        norm_search = SearchClause(order=search.order, by=by_cols, set_col=set_col)
+    norm_cycle: CycleClause | None = None
     if cycle is not None:
-        cyc_cols = _normalize_cte_key_cols(name, "cycle", cycle[0], base_projected)
-        flag_col = _register_extra_cte_col(name, "cycle", cycle[1], "bool", full_cols)
-        path_col = _register_extra_cte_col(name, "cycle", cycle[2], None, full_cols)
-        norm_cycle = (cyc_cols, flag_col, path_col)
+        if not isinstance(cycle, CycleClause):
+            raise TypeError(
+                "pg.recursive_cte(..., cycle=...) requires a pg.CycleClause instance, "
+                f"got {type(cycle).__name__}"
+            )
+        cyc_cols = _validate_projected_key_names(name, "cycle", cycle._key_names(), base_projected)
+        flag_col = _register_extra_cte_col(name, "cycle", cycle.set_col, "bool", full_cols)
+        path_col = _register_extra_cte_col(name, "cycle", cycle.using_col, None, full_cols)
+        norm_cycle = CycleClause(columns=cyc_cols, set_col=flag_col, using_col=path_col)
     return Cte(
         name=name,
         columns=col_tuple,

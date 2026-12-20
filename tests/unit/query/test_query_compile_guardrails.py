@@ -150,7 +150,7 @@ def test_expr_and_statement_guardrails(
         pytest.param(
             lambda: pg.select(Dormitory).join(Region, via=()),
             TypeError,
-            "Col or non-empty tuple",
+            "Col or non-empty sequence",
             id="via-empty-tuple",
         ),
         pytest.param(
@@ -193,9 +193,9 @@ def test_expr_and_statement_guardrails(
         ),
         pytest.param(
             lambda: pg.select(Region).join(_BAD_CTE_AS_TBL),
-            TypeError,
-            "join_cte",
-            id="join-rejects-cte",
+            pg.QueryBuildError,
+            "requires on=<predicate> or kind=JoinKind.CROSS",
+            id="join-cte-requires-predicate",
         ),
         pytest.param(
             lambda: pg.select(Region).join_cte(_BAD_TBL_AS_CTE, Region.region_id, Region.region_id),

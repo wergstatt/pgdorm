@@ -188,10 +188,18 @@ def _compile_cte_spec(
         materialized=c.materialized,
         base=compile_subquery(c.base, search_path=search_path),
         recursive_step=(rs[0], compile_subquery(rs[1], search_path=search_path)) if rs else None,
-        search=CteSearchSpec(order=srch[0], by_columns=list(srch[1]), set_column=srch[2])
+        search=CteSearchSpec(
+            order=srch.order,
+            by_columns=list(srch._key_names()),
+            set_column=srch.set_col,
+        )
         if srch
         else None,
-        cycle=CteCycleSpec(columns=list(cyc[0]), set_column=cyc[1], using_column=cyc[2])
+        cycle=CteCycleSpec(
+            columns=list(cyc._key_names()),
+            set_column=cyc.set_col,
+            using_column=cyc.using_col,
+        )
         if cyc
         else None,
     )

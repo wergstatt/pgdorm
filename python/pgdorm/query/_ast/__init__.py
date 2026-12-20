@@ -1,6 +1,8 @@
 from pgdorm.query._ast._compose import (
     Cte,
     CteRef,
+    CycleClause,
+    SearchClause,
     SetOp,
     SetOpBase,
     WithQuery,
@@ -68,6 +70,7 @@ from pgdorm.query._ast._select_clauses import (
 __all__ = [
     "Cte",
     "CteRef",
+    "CycleClause",
     "Delete",
     "FuncSelect",
     "Insert",
@@ -83,6 +86,7 @@ __all__ = [
     "MergeSelectSource",
     "MergeUnnestSource",
     "OnConflictSpec",
+    "SearchClause",
     "Select",
     "SetOp",
     "SetOpBase",
