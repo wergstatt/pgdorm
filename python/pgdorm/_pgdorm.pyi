@@ -1019,6 +1019,22 @@ class RustCompiledDdl:
         schema: _PgIdent, table: _PgIdent, name: _PgIdent, if_exists: bool = True
     ) -> RustCompiledDdl: ...
     @staticmethod
+    def create_append_only_trigger(
+        schema: _PgIdent,
+        table: _PgIdent,
+        name: _PgIdent,
+        function_name: _PgIdent,
+        message: _FreeText,
+    ) -> list[RustCompiledDdl]: ...
+    @staticmethod
+    def drop_append_only_trigger(
+        schema: _PgIdent,
+        table: _PgIdent,
+        name: _PgIdent,
+        function_name: _PgIdent,
+        if_exists: bool = True,
+    ) -> list[RustCompiledDdl]: ...
+    @staticmethod
     def create_role(name: _PgIdent) -> RustCompiledDdl: ...
     @staticmethod
     def grant_role(role: _PgIdent, grantee: _PgIdent) -> RustCompiledDdl: ...

@@ -369,6 +369,29 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
+    fn create_append_only_trigger(
+        schema: String,
+        table: String,
+        name: String,
+        function_name: String,
+        message: String,
+    ) -> PyResult<Vec<Self>> {
+        objects::create_append_only_trigger(schema, table, name, function_name, message)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, name, function_name, if_exists=true))]
+    fn drop_append_only_trigger(
+        schema: String,
+        table: String,
+        name: String,
+        function_name: String,
+        if_exists: bool,
+    ) -> PyResult<Vec<Self>> {
+        objects::drop_append_only_trigger(schema, table, name, function_name, if_exists)
+    }
+
+    #[staticmethod]
     fn create_role(name: String) -> PyResult<Self> {
         objects::create_role(name)
     }

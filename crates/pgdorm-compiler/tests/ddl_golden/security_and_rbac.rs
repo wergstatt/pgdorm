@@ -257,3 +257,133 @@ fn rbac_ddl_rejects_invalid_privileges_object_kinds_and_identifiers() {
         );
     }
 }
+
+#[test]
+fn append_only_trigger_and_function_ddl_escaping_and_validation() {
+    use pgdorm_compiler::compile_ddl_checked;
+    use pgdorm_ir::IrError;
+
+    assert_eq!(
+        compile_ddl_checked(&DdlStmt::CreateAppendOnlyTriggerFn {
+            schema: "audit".into(),
+            function_name: "prevent_audit_mutation".into(),
+            message: "audit_log is append-only; rows can't be modified".into(),
+        }),
+        Ok(concat!(
+            "CREATE OR REPLACE FUNCTION audit.prevent_audit_mutation()\n",
+            "RETURNS trigger\n",
+            "LANGUAGE plpgsql\n",
+            "SET search_path = ''\n",
+            "AS $pgdorm$\n",
+            "BEGIN\n",
+            "  RAISE EXCEPTION '%', 'audit_log is append-only; rows can''t be modified';\n",
+            "END;\n",
+            "$pgdorm$",
+        )
+        .to_owned())
+    );
+
+    // Message containing $pgdorm$ and $pgdorm_1$ automatically picks $pgdorm_2$.
+    let Ok(collided_fn_sql) = compile_ddl_checked(&DdlStmt::CreateAppendOnlyTriggerFn {
+        schema: "audit".into(),
+        function_name: "prevent_audit_mutation".into(),
+        message: "do not break $pgdorm$ or $pgdorm_1$ delimiter".into(),
+    }) else {
+        panic!("expected Ok SQL for dollar-tag collision case");
+    };
+    assert!(collided_fn_sql.contains("AS $pgdorm_2$\n"));
+    assert!(collided_fn_sql.ends_with("\n$pgdorm_2$"));
+
+    assert_eq!(
+        compile_ddl_checked(&DdlStmt::CreateAppendOnlyTrigger {
+            schema: "audit".into(),
+            table: "redispatch_audit_log".into(),
+            name: "trg_append_only_audit".into(),
+            function_name: "prevent_audit_mutation".into(),
+        }),
+        Ok(concat!(
+            "CREATE OR REPLACE TRIGGER trg_append_only_audit\n",
+            "  BEFORE UPDATE OR DELETE ON audit.redispatch_audit_log\n",
+            "  FOR EACH ROW EXECUTE FUNCTION audit.prevent_audit_mutation()",
+        )
+        .to_owned())
+    );
+
+    assert_eq!(
+        compile_ddl_checked(&DdlStmt::DropTrigger {
+            schema: "audit".into(),
+            table: "redispatch_audit_log".into(),
+            name: "trg_append_only_audit".into(),
+            if_exists: true,
+        }),
+        Ok("DROP TRIGGER IF EXISTS trg_append_only_audit ON audit.redispatch_audit_log".to_owned())
+    );
+    assert_eq!(
+        compile_ddl_checked(&DdlStmt::DropTrigger {
+            schema: "audit".into(),
+            table: "redispatch_audit_log".into(),
+            name: "order".into(),
+            if_exists: false,
+        }),
+        Ok("DROP TRIGGER \"order\" ON audit.redispatch_audit_log".to_owned())
+    );
+    assert_eq!(
+        compile_ddl_checked(&DdlStmt::DropFunction {
+            schema: "audit".into(),
+            function_name: "prevent_audit_mutation".into(),
+            if_exists: true,
+        }),
+        Ok("DROP FUNCTION IF EXISTS audit.prevent_audit_mutation()".to_owned())
+    );
+    assert_eq!(
+        compile_ddl_checked(&DdlStmt::DropFunction {
+            schema: "audit".into(),
+            function_name: "prevent_audit_mutation".into(),
+            if_exists: false,
+        }),
+        Ok("DROP FUNCTION audit.prevent_audit_mutation()".to_owned())
+    );
+
+    for bad in [
+        DdlStmt::CreateAppendOnlyTriggerFn {
+            schema: " ".into(),
+            function_name: "fn_ok".into(),
+            message: "ok".into(),
+        },
+        DdlStmt::CreateAppendOnlyTriggerFn {
+            schema: "audit".into(),
+            function_name: "fn\0bad".into(),
+            message: "ok".into(),
+        },
+        DdlStmt::CreateAppendOnlyTriggerFn {
+            schema: "audit".into(),
+            function_name: "fn_ok".into(),
+            message: "nul\0msg".into(),
+        },
+        DdlStmt::CreateAppendOnlyTrigger {
+            schema: "audit".into(),
+            table: "".into(),
+            name: "trg".into(),
+            function_name: "fn_ok".into(),
+        },
+        DdlStmt::DropTrigger {
+            schema: "audit".into(),
+            table: "t".into(),
+            name: " ".into(),
+            if_exists: true,
+        },
+        DdlStmt::DropFunction {
+            schema: "audit".into(),
+            function_name: "".into(),
+            if_exists: true,
+        },
+    ] {
+        assert!(
+            matches!(
+                compile_ddl_checked(&bad),
+                Err(IrError::InvalidDdlExpression { .. })
+            ),
+            "expected error for {bad:?}"
+        );
+    }
+}
