@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from archmap.dot import crates_dot, modules_dot, packages_dot, rust_modules_dot
+from archmap.dot import crates_dot, fullstack_dot, modules_dot, packages_dot, rust_modules_dot
 from archmap.paths import DIAGRAMS_DIR
 from archmap.pygraph import python_graph
 from archmap.rustgraph import crates, rust_modules
@@ -88,6 +88,15 @@ DIAGRAMS: tuple[Diagram, ...] = (
         title="Module dependencies inside the five pgdorm.codegraph sub-layers",
         source="python",
         build=lambda: modules_dot(python_graph(), CODEGRAPH, "codegraph"),
+    ),
+    Diagram(
+        stem="arch-fullstack",
+        title=(
+            "Cross-FFI full-stack architecture from Python packages through "
+            "_pgdorm.pyi and Rust crates to PostgreSQL"
+        ),
+        source="python",
+        build=fullstack_dot,
     ),
     Diagram(
         stem="arch-crates",

@@ -18,7 +18,13 @@ Non-blank, non-comment SLOC across the repository (excluding vendored `upstream/
 
 - An arrow **A → B** means *A imports B*. Imports only ever point down, toward the Rust core.
 - Each map is drawn as a **transitive reduction**: an import that a longer chain of arrows already implies is left out. The full import counts are in the [coupling table](#coupling).
-- **Bold blue boxes** are package facades (`__init__.py` or `lib.rs`). **Dashed arrows** are `lazy` imports. **Dashed grey boxes** are other packages that the modules import.
+- **Bold blue boxes** are package facades (`__init__.py` or `lib.rs`). **Tinted rounded clusters** group related packages or Rust namespaces, and each node on the package map shows its module count and instability (`I = Ce/(Ca+Ce)`). **Dashed arrows** are `lazy` imports. **Dashed grey boxes** are external packages imported by the group.
+
+## Cross-FFI full-stack architecture
+
+![Cross-FFI full-stack architecture from Python packages through _pgdorm.pyi and Rust crates to PostgreSQL](../assets/art/diagrams/arch-fullstack.svg)
+
+Generated deterministically offline from `pgdorm.codegraph.extract_repository` (zero live database required) and workspace `Cargo.toml` manifests: Python packages call into the typed `_pgdorm.pyi` stub (edge labels show import reference counts), which maps onto `pgdorm-py` via `FFI_BINDS` edges, down through the Rust compiler and Tokio wire client to PostgreSQL 18/19 over the 1-RTT v3 binary wire protocol.
 
 ## Python package layers
 
