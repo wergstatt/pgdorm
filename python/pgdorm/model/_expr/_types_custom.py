@@ -18,6 +18,9 @@ from typing import Annotated, Any, ClassVar, Never, Protocol, TypeForm, TypeGuar
 from uuid import UUID
 
 from pgdorm._pgdorm import (
+    PgdormError,
+)
+from pgdorm._pgdorm import (
     validate_custom_pg_type as _rust_validate_custom_pg_type,
 )
 from pgdorm._pgdorm import (
@@ -85,10 +88,6 @@ class TableRef(Protocol):
     def __pg_table__(self) -> str: ...
     @property
     def __pg_schema__(self) -> str | None: ...
-
-
-class PgdormError(Exception):
-    pass
 
 
 class SchemaLintError(PgdormError, ValueError):

@@ -25,6 +25,7 @@ from pgdorm.model import (
     AnyTable,
     Assign,
     BigInt,
+    Box,
     Check,
     Cidr,
     Col,
@@ -35,6 +36,7 @@ from pgdorm.model import (
     Expr,
     Extension,
     ExternalPartition,
+    FkOptions,
     Float4,
     ForeignKey,
     Generated,
@@ -59,6 +61,7 @@ from pgdorm.model import (
     PgdormError,
     PgLsn,
     PgValue,
+    Point,
     Policy,
     QueryBuildError,
     Range,
@@ -120,6 +123,7 @@ from pgdorm.model import (
     uuidv4,
     uuidv7,
     websearch_to_tsquery,
+    xmax,
     xmin,
 )
 from pgdorm.query import (
@@ -213,12 +217,12 @@ lazy from pgdorm.runtime import (
 
 # fmt: off
 __all__ = [
-    "UNSET", "AdminShutdownError", "AnyTable", "Assign", "BigInt",
+    "UNSET", "AdminShutdownError", "AnyTable", "Assign", "BigInt", "Box",
     "Check", "CheckViolationError", "Cidr", "Col", "Collate", "Create", "CustomType",
     "DatumVersionMismatchError", "DoctorCheck", "DoctorReport",
     "DualPool", "DualPoolStats",
     "Exclude", "ExclusionViolationError", "Executable", "Expr", "Extension",
-    "ExternalPartition", "Float4",
+    "ExternalPartition", "FkOptions", "Float4",
     "ForeignKey", "ForeignKeyViolationError", "FuncSelect", "Generated", "Grant",
     "Index", "IndexAccessMethod", "Inet", "InfixOp",
     "InsufficientPrivilegeError", "Int2", "Int4", "IntegrityError",
@@ -227,7 +231,7 @@ __all__ = [
     "MaxLen", "MultipleResultsError",
     "NoResultError", "NotNullViolationError", "Numeric", "Oid8",
     "OptimisticLockError", "PartitionBounds", "PartitionBy", "Patch", "PgLsn", "PgValue",
-    "PgdormError", "Policy", "Pool", "PoolConfig",
+    "PgdormError", "Point", "Policy", "Pool", "PoolConfig",
     "PostgresError", "QueryBuildError", "QueryCanceledError",
     "Range", "ReadOnlyTransactionError", "RegConfig",
     "Registry", "RestrictViolationError", "ResultRow",
@@ -256,7 +260,7 @@ __all__ = [
     "string_agg", "subquery", "sum", "table_row", "to_jsonb", "to_svg_erd",
     "to_tsquery", "to_tsvector", "truncate", "ts_headline", "ts_rank",
     "ts_rank_cd", "tuple_", "union", "union_all", "unnest", "update", "updated_at", "uuidv4",
-    "uuidv7", "websearch_to_tsquery", "with_", "xmin",
+    "uuidv7", "websearch_to_tsquery", "with_", "xmax", "xmin",
 ]
 # fmt: on
 __version__ = engine_version()
