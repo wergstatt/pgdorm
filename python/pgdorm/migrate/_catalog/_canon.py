@@ -37,7 +37,7 @@ from pgdorm.migrate._catalog._pooler import as_int, pooler_search_path
 from pgdorm.migrate._catalog._snapshot import SchemaSnapshot
 from pgdorm.migrate._catalog._sql_norm import is_builtin_pg_type, normalize_sql_expr
 from pgdorm.query import func, select
-from pgdorm.runtime import PipeHandle, Pipeline, Pool, Transaction
+from pgdorm.runtime import PipeHandle, Pipeline, Pool, Transaction, TxOptions
 
 __all__ = [
     "CreateIndexDdlSpec",
@@ -128,7 +128,7 @@ async def _run_policy_canon_tx(
     *,
     known_existing: KnownExistingCatalog | None = None,
 ) -> None:
-    async with pool.transaction(local_settings=pooler_search_path(pool)) as tx:
+    async with pool.transaction(TxOptions(local_settings=pooler_search_path(pool))) as tx:
         existing = (
             known_existing
             if known_existing is not None
@@ -200,7 +200,7 @@ async def _fetch_expr_canon(
     # Single 1-RTT fused pipeline: BEGIN + optional search_path + CREATE TEMP TABLE
     # ON COMMIT DROP + scratch indexes + catalog SELECTs + COMMIT.
     async with (
-        pool.transaction(local_settings=pooler_search_path(pool)) as tx,
+        pool.transaction(TxOptions(local_settings=pooler_search_path(pool))) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         for scratch, (_, tbl, _) in zip(scratch_to_orig, expr_uncached, strict=True):

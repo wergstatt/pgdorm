@@ -157,13 +157,18 @@ lazy from pgdorm.migrate import (
     MigrationPlan,
     MigrationPolicy,
     MigrationStep,
+    MigrationTarget,
+    PartitionSpec,
     PolicySnapshot,
     SchemaSnapshot,
+    SnapshotTables,
 )
 lazy from pgdorm.migrate import LockMode as DdlLockMode
 lazy from pgdorm.migrate.enums import (
+    CollationProvider,
     ConstraintKind,
     DependencyState,
+    GrantTargetKind,
 )
 lazy from pgdorm.runtime import (
     Connection,
@@ -219,6 +224,7 @@ __all__ = [
     "Cidr",
     "Col",
     "ColBase",
+    "CollationProvider",
     "CompiledQuery",
     "Connection",
     "ConstraintKind",
@@ -262,6 +268,7 @@ __all__ = [
     "GeneratedMode",
     "Grant",
     "GrantKind",
+    "GrantTargetKind",
     "GroupByKind",
     "GroupBySpec",
     "HazardLevel",
@@ -301,6 +308,7 @@ __all__ = [
     "MigrationPlan",
     "MigrationPolicy",
     "MigrationStep",
+    "MigrationTarget",
     "NPlusOnePattern",
     "NamedExpr",
     "Notification",
@@ -312,6 +320,7 @@ __all__ = [
     "ParamRef",
     "ParamRefBase",
     "PartitionBounds",
+    "PartitionSpec",
     "PartitionStrategy",
     "Patch",
     "PgInfinity",
@@ -361,6 +370,7 @@ __all__ = [
     "SetOp",
     "SetOpKind",
     "Setting",
+    "SnapshotTables",
     "SqlBranch",
     "SqlBranchDelta",
     "SqlBranchKind",

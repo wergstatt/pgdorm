@@ -55,7 +55,7 @@ ALLOWED_EXACT_NAMES: frozenset[str] = frozenset(
 
 MAX_FILE_BYTES = 512 * 1024  # 512 KiB (largest today: uv.lock ~262 KiB)
 MAX_SVG_BYTES = 192 * 1024  # 192 KiB: the full-Dormitory ERDs grow with the story (~135 KiB)
-MAX_TOTAL_BYTES = 14 * 1024 * 1024  # 14 MiB working-tree budget (today: ~12.0 MiB)
+MAX_TOTAL_BYTES = 16 * 1024 * 1024  # 16 MiB working-tree budget (today: ~14.4 MiB)
 MAX_CODE_FILE_LINES = 800
 MAX_CODE_FILE_BYTES = 46_080  # 45 KiB hard ceiling for `.py` and `.rs` source/test files
 CODE_FILE_SUFFIXES: frozenset[str] = frozenset({".py", ".rs"})
